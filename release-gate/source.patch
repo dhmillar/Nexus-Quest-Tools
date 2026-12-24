@@ -1,253 +1,242 @@
-diff --git a/NQT/KillToLevel.lua b/NQT/KillToLevel.lua
---- a/NQT/KillToLevel.lua
-+++ b/NQT/KillToLevel.lua
-@@ -1,6 +1,7 @@
- local _, AT = ...
- -- Estimate only from completed, localized native kill-XP notifications that
---- can be paired with the player's visible, recently defeated target. This
-+-- can be paired with the player's visible, recently observed target type.
-+-- A named kill award can arrive after the target disappears. This
- -- deliberately does not read the combat log, infer restricted target data,
- -- automate input, or guess a monster's XP from a cross-expansion formula.
- local min, max, floor, ceil = math.min, math.max, math.floor, math.ceil
-@@ -39,6 +40,9 @@
-     {"COMBATLOG_XPGAIN_EXHAUSTION1_GROUP",true,"party"},
-     {"COMBATLOG_XPGAIN_EXHAUSTION1_RAID",true,"raid"},
-     {"COMBATLOG_XPGAIN_EXHAUSTION1",true},
-+    {"COMBATLOG_XPGAIN_EXHAUSTION2_GROUP",true,"party"},
-+    {"COMBATLOG_XPGAIN_EXHAUSTION2_RAID",true,"raid"},
-+    {"COMBATLOG_XPGAIN_EXHAUSTION2",true},
-     {"COMBATLOG_XPGAIN_FIRSTPERSON_GROUP",false,"party"},
-     {"COMBATLOG_XPGAIN_FIRSTPERSON_RAID",false,"raid"},
-     {"COMBATLOG_XPGAIN_FIRSTPERSON",false},
-@@ -82,6 +86,17 @@
-         end
-     end
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -14,6 +14,8 @@
+ -- the existence of a row or native tracking icon alone does not.
+ local gatheringLines={herb={182,2944},ore={186,2946}}
+ local observingNative=false
++local initialRetry, pausedNotice=false,false
++local recoveryAt, recoveryCount, recoveryWindow, reseedElapsed = 0,0,0,0
+ local DEFAULT_SIZE,DEFAULT_OFFSET=112,-48
+ local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
+ local inWorld=true
+@@ -343,20 +345,27 @@
+     if next(ledger)==nil then AT.db.gathererCVarRestore=nil;started=false;observingNative=false;return true end
+     return false
  end
-+local function displayName(value)
-+    -- Use only the visible name of a readable native unit hyperlink.
-+    -- Ignore the hyperlink payload; never recover identities from it.
-+    local name=str(value)
-+    if not name then return end
-+    local stripped=name:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
-+    local shown=stripped:match("^|Hunit:[^|]+|h%[([^|]+)%]|h$")
-+    if shown then stripped=shown end
-+    if stripped:find("|",1,true) then return end
-+    return str(stripped)
++local function nativeAvailable()
++    return UIParent and type(UIParent.CreateLine)=="function" and type(SetUnitCursorTexture)=="function"
++        and type(UnitIsGameObject)=="function" and C_NamePlate and type(C_NamePlate.GetNamePlateForUnit)=="function"
 +end
- local function parseXP(message)
-     if not str(message) and not (plain(message) and type(message)=="string" and #message>0 and #message<=1024) then return end
-     if not patterns then buildPatterns() end
-@@ -90,18 +105,20 @@
-         if #caps==#p.slots then
-             local a={}
-             for i,idx in ipairs(p.slots) do a[idx]=caps[i] end
--            local name,xp=str(a[1]),tonumber(a[2])
-+            local name,xp=displayName(a[1]),tonumber(a[2])
-             if name and num(xp) and xp>0 and xp<=100000000 and xp==floor(xp) then return name,xp,p.rested,p.group end
-         end
-     end
- end
- 
- local samples,order={},{}
--local target,lastDead,serial,epoch=nil,nil,0,0
-+local target,lastDead,lastLive,lastEstimate,serial,epoch=nil,nil,nil,nil,0,0
-+local retired,claimed,seenLines={},{},{}
- local context
- local function clearObservations()
-     samples,order={},{}
--    target,lastDead=nil,nil
-+    retired,claimed,seenLines={},{},{}
-+    target,lastDead,lastLive,lastEstimate=nil,nil,nil,nil
-     serial=serial+1
-     epoch=epoch+1
- end
-@@ -114,11 +131,15 @@
-     if size and size>0 and not raidKnown then return end
-     local amount,restKnown=read(GetXPExhaustion)
-     local rest=restKnown and (amount==nil or num(amount)~=nil) and ((num(amount) or 0)>0 and "rested" or "normal") or "unknown"
--    if not level or level<=0 or not size or size<0 then return end
-+    if not level or level<=0 or not size or size<0 or rest=="unknown" then return end
-     return tostring(level)..":"..tostring(size)..":"..(raid==true and "raid" or (size>0 and "party" or "solo"))..":"..rest,rest,size,raid==true
- end
- local function ensureContext()
-     local key,rest,size,raid=playerContext()
-+    -- A temporarily unavailable ordinary API is not proof the context
-+    -- changed. Retain the previous observations, but do not consume or
-+    -- display them until the current context is positively readable.
-+    if not key then return end
-     if key~=context then clearObservations();context=key end
-     return key,rest,size,raid
- end
-@@ -141,9 +162,22 @@
-     if attack~=true and not (deathKnown and dead==true and same) then return end
-     return {name=name,level=level,guid=guid,classification=classification,key=name..":"..tostring(level)..":"..classification,dead=deathKnown and dead==true,serial=serial}
- end
-+local function retireObserved()
-+    local r=lastLive
-+    if not r or r.epoch~=epoch or now()-r.at>60 or r.serial~=serial or claimed[r.serial] then return end
-+    if retired[#retired] and retired[#retired].serial==r.serial then return end
-+    local copy={name=r.name,key=r.key,serial=r.serial,epoch=epoch,at=now()}
-+    retired[#retired+1]=copy
-+    while #retired>8 do table.remove(retired,1) end
-+end
- local function observe()
-     if not ensureContext() then return end
-     local live=readTarget()
-+    if live and not live.dead then
-+        lastLive={name=live.name,key=live.key,serial=live.serial,epoch=epoch,at=now()}
-+    elseif live==nil and read(UnitExists,"target")==false then
-+        retireObserved()
+ local function apply()
+     if started then return true end
+     if not enabled() or not inWorld or not outOfCombat() or lueurLoaded() or isGamepad() then return false end
+     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
+     if not restore() then return false end
+-    if not UIParent or type(UIParent.CreateLine)~="function" or type(SetUnitCursorTexture)~="function"
+-        or type(UnitIsGameObject)~="function" or not C_NamePlate or type(C_NamePlate.GetNamePlateForUnit)~="function" then
+-        sessionPaused=true;notify("Gatherer paused: native object highlighting is not available on this client.");return false
+-    end
++    if not nativeAvailable() then
++        sessionPaused=true
++        if not pausedNotice then pausedNotice=true;notify("Gatherer is waiting for native object highlighting to become available.") end
++        return false
 +    end
-     if live and live.dead and target and not target.dead and target.serial==live.serial and target.name==live.name and target.level==live.level and (not target.guid or not live.guid or target.guid==live.guid) then
-         if not lastDead or lastDead.serial~=live.serial or lastDead.key~=live.key or (lastDead.guid and live.guid and lastDead.guid~=live.guid) then
-             lastDead={name=live.name,key=live.key,level=live.level,guid=live.guid,serial=live.serial,at=now(),epoch=epoch}
-@@ -158,21 +192,44 @@
-         if #order>=128 then samples[table.remove(order,1)]=nil end
-         row={};samples[key]=row;order[#order+1]=key
-     end
--    if row.at and now()-row.at>1200 then for i=#row,1,-1 do row[i]=nil end end
-+    if row.at and now()-row.at>1200 then for i=#row,1,-1 do row[i]=nil end;row.estimated=nil end
-     row[#row+1]=xp
-     while #row>3 do table.remove(row,1) end
-     row.at=now()
- end
--local function accept(name,xp,rested,group,atEpoch)
--    local _,rest,size,raid=ensureContext()
--    if atEpoch~=epoch or not lastDead or lastDead.epoch~=epoch or lastDead.used or now()-lastDead.at>1.5 or lastDead.name~=name then return false end
--    -- Avoid keeping a last partially rested kill for a normal-XP estimate.
-+local function accept(name,xp,rested,group,atEpoch,atSerial)
-+    local key,rest,size,raid=ensureContext()
-+    if not key or atEpoch~=epoch then return false end
-+    -- A change in the active rested/group context invalidates the sample.
-     if rest=="unknown" or (rest=="rested")~=rested then return false end
-     if group=="party" and (size==0 or raid) or group=="raid" and not raid then return false end
--    -- Name and readable dead target observation match; one sample per
--    -- observed target death even if duplicate native messages are delivered.
--    lastDead.used=true
--    remember(lastDead.key,xp)
-+    local receipt
-+    if lastDead and lastDead.epoch==epoch and lastDead.serial<=atSerial and lastDead.name==name and now()-lastDead.at<=2 then
-+        if claimed[lastDead.serial] then return false end
-+        receipt=lastDead
-+    else
-+        -- The client's readable NAMED kill-XP message supplies kill evidence.
-+        -- A recently retired visible target supplies a type estimate, not
-+        -- proof of a particular dead GUID. Reject ambiguous known types.
-+        local key
-+        for i=#retired,1,-1 do
-+            local r=retired[i]
-+            if r.epoch==epoch and r.serial<=atSerial and now()-r.at<=2 and r.name==name then
-+                if key and key~=r.key then return false end
-+                key=r.key
-+                if not claimed[r.serial] and not receipt then receipt=r end
-+            end
++    sessionPaused=false;pausedNotice=false
+     local plan={}
+     for _,spec in ipairs(cvars) do
+         local current=cget(spec[1])
+         if not current then
+-            started=true;observingNative=true;notify("Gatherer is using available native object markers without changing Interact settings.");return true
++            started=true;observingNative=true;initialRetry=true
++            notify("Gatherer is using available native object markers while Interact settings load.");return true
+         end
+         if not sameValue(current,spec[2]) and (not spec[3] or (tonumber(current) or 0)<tonumber(spec[2])) then
+             plan[#plan+1]={spec[1],current,spec[2]}
+@@ -366,20 +375,82 @@
+     for _,row in ipairs(plan) do
+         AT.db.gathererCVarRestore[row[1]]={original=row[2],applied=row[3]}
+         if not cset(row[1],row[3]) then
+-            restore();started=true;observingNative=true;notify("Gatherer is using available native object markers; WoW did not accept a setting.");return true
+-        end
+-    end
+-    started=true;observingNative=false
++            restore();started=true;observingNative=true;initialRetry=true
++            notify("Gatherer is using available native object markers; WoW did not accept a setting.");return true
 +        end
-+        if receipt and target and target.name==name and target.key~=receipt.key then return false end
-+        if receipt and lastLive and lastLive.name==name and lastLive.key~=receipt.key and now()-lastLive.at<=2 then return false end
 +    end
-+    if not receipt or claimed[receipt.serial] then return false end
-+    claimed[receipt.serial]=now()
-+    -- Bound duplicate tracking to the lifetime of possible receipts.
-+    for key,at in pairs(claimed) do if now()-at>4 then claimed[key]=nil end end
-+    remember(receipt.key,xp)
-+    if receipt~=lastDead then samples[receipt.key].estimated=true end
-+    lastEstimate={key=receipt.key,name=receipt.name}
++    started=true;observingNative=false;initialRetry=false
      return true
  end
- local function xpState()
-@@ -260,7 +317,7 @@
-             GameTooltip:SetOwner(self,"ANCHOR_TOP")
-             GameTooltip:SetText("Kill-to-Level Counter",.36,.88,.78)
-             GameTooltip:AddLine("Drag the widget to move it. Drag its bottom-right corner to resize.",1,1,1,true)
--            GameTooltip:AddLine("Uses up to three recent, observed XP awards for the same defeated target type and level. Estimates change with rested XP, group and other bonuses.",.75,.8,.86,true)
-+            GameTooltip:AddLine("Uses up to three recent named kill XP awards matched to the same observed target type and level. Estimates change with rested XP, group and other bonuses.",.75,.8,.86,true)
-             GameTooltip:Show()
-         end
-     end)
-@@ -272,19 +329,23 @@
-     makeWidget()
-     local xp,maximum=xpState()
-     local live=observe()
--    widget.targetText:SetText(live and live.name or "No enemy target")
-+    local absent=read(UnitExists,"target")==false
-+    local last=absent and playerContext()~=nil and lastEstimate
-+    if last and (not samples[last.key] or now()-(samples[last.key].at or 0)>1200) then last=nil end
-+    local shown=live or last
-+    widget.targetText:SetText(live and live.name or shown and ("Last: "..shown.name) or "No enemy target")
-     if not xp or not maximum then
-         widget.count:SetText("—");widget.subtitle:SetText("XP unavailable / max level");widget.progress:SetValue(0)
-     else
-         local remaining=max(0,maximum-xp)
-         widget.progress:SetValue(xp/maximum)
--        local row=live and samples[live.key]
-+        local row=shown and samples[shown.key]
-         if row and row.at and now()-row.at<=1200 and #row>0 then
-             local sum=0;for _,n in ipairs(row)do sum=sum+n end
-             local average=sum/#row
-             local count=average>0 and ceil(remaining/average) or nil
-             widget.count:SetText(count and (count>99999 and "99k+" or tostring(count)).." kills" or "—")
--            widget.subtitle:SetText(compact(average).." XP/kill  •  "..compact(remaining).." XP to go")
-+            widget.subtitle:SetText(compact(average)..(row.estimated and " est. XP/kill  •  " or " XP/kill  •  ")..compact(remaining).." XP to go")
-         elseif live then
-             widget.count:SetText("— kills")
-             widget.subtitle:SetText("Kill target to calibrate XP")
-@@ -312,25 +373,43 @@
-     end
-     if on then render() elseif widget then widget:Hide() end
+-local function settingsStillOwned()
+-    if not started then return true end
++-- Distinguish a temporary unreadable setting from a proven reset. A
++-- player/addon choosing any new value must be respected. Only reapply
++-- a value previously owned by this opt-in feature that returned to the
++-- recorded pre-enable value, with a small recovery budget per window.
++local function settingDrift()
++    if not started then return "ready" end
++    local ledger=AT.db and AT.db.gathererCVarRestore
++    local resets={}
+     for _,spec in ipairs(cvars) do
+-        local v=cget(spec[1])
+-        local matches=spec[3] and v and (tonumber(v) or -1)>=tonumber(spec[2]) or sameValue(v,spec[2])
+-        if not matches then return false end
+-    end
+-    return true
++        local k=spec[1];local v=cget(k)
++        if v==nil then return "unreadable" end
++        local matches=spec[3] and (tonumber(v) or -1)>=tonumber(spec[2]) or sameValue(v,spec[2])
++        if not matches then
++            local row=type(ledger)=="table" and ledger[k]
++            if type(row)~="table" or type(row.original)~="string" or type(row.applied)~="string"
++                or not sameValue(v,row.original) or not sameValue(row.applied,spec[2]) then return "external" end
++            resets[#resets+1]={k, row.original, row.applied}
++        end
++    end
++    return #resets>0 and "reset" or "ready",resets
++end
++local function relinquishChangedSettings()
++    observingNative=true;initialRetry=false
++    local ledger=AT.db and AT.db.gathererCVarRestore
++    if type(ledger)=="table" then
++        for _,spec in ipairs(cvars)do
++            local k=spec[1];local row=ledger[k];local curr=cget(k)
++            if type(row)=="table" and curr and not sameValue(curr,row.applied) then ledger[k]=nil end
++        end
++    end
++    notify("Gatherer is now following the game's native Interact settings without overriding the changed setting.")
++end
++local function recoveryPermit()
++    local t=read(GetTime)
++    if type(t)~="number" then return false end
++    if t-recoveryWindow>=60 then recoveryWindow=t;recoveryCount=0 end
++    if recoveryCount>=2 then return false end
++    if recoveryCount>0 and t-recoveryAt<3 then return nil end
++    recoveryAt=t;recoveryCount=recoveryCount+1;return true
++end
++local function recoverNative()
++    if not outOfCombat() or changing or lueurLoaded() or isGamepad() then return end
++    if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
++    if initialRetry then
++        -- Retry initialization only when the native settings are all readable
++        -- and the visual path is unavailable. A failed try is not an endless
++        -- CVar fight; retain ordinary observation instead.
++        if activePlate then return end
++        for _,spec in ipairs(cvars)do if cget(spec[1])==nil then return end end
++        local allowed=recoveryPermit()
++        if allowed==false then initialRetry=false;return end
++        if not allowed then return end
++        started=false;initialRetry=false
++        apply()
++        return
++    end
++    if observingNative then return end
++    local status,resets=settingDrift()
++    if status=="unreadable" or status=="ready" then return end
++    if status=="external" then relinquishChangedSettings();return end
++    local allowed=recoveryPermit()
++    if allowed==false then return end
++    if not allowed then return end
++    for _,row in ipairs(resets) do
++        -- Recheck exact original immediately before each allowed write.
++        if not sameValue(cget(row[1]),row[2]) or not cset(row[1],row[3]) then
++            relinquishChangedSettings();return
++        end
++    end
  end
--events:SetScript("OnEvent",function(_,event,arg)
-+events:SetScript("OnEvent",function(_,event,payload,...)
-     if not enabled() then AT.RefreshKillToLevel();return end
--    if event=="PLAYER_TARGET_CHANGED" then serial=serial+1;target=nil
-+    if event=="PLAYER_TARGET_CHANGED" then
-+        retireObserved();serial=serial+1;target,lastLive=nil,nil
-     elseif event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" or event=="GROUP_ROSTER_UPDATE" then
-         context=nil;clearObservations()
--    elseif event=="PLAYER_XP_UPDATE" and (not plain(arg) or (arg~=nil and arg~="player")) then return
--    elseif event=="UNIT_HEALTH" and (not plain(arg) or arg~="target") then return
-+    elseif event=="PLAYER_XP_UPDATE" and (not plain(payload) or (payload~=nil and payload~="player")) then return
-+    elseif event=="UNIT_HEALTH" and (not plain(payload) or payload~="target") then return
+ local function prepareCursor()
+     if probe or not UIParent or not SetUnitCursorTexture then return end
+@@ -493,16 +564,18 @@
+     if not C_NamePlate or type(C_NamePlate.GetNamePlates)~="function" then return end
+     local plates=read(C_NamePlate.GetNamePlates,false)
+     if type(plates)~="table" then return end
+-    -- One bounded native enumeration when the feature starts. Later
+-    -- additions/removals use nameplate events, not full-tick scans.
+-    local count=0
++    -- Bounded exposed native enumeration only. Event cache can miss an
++    -- object whose identity was not ready when NAME_PLATE_UNIT_ADDED fired.
++    -- During recovery, reconcile only positively accessible visible objects.
++    local count,fresh=0,{}
+     for _,p in pairs(plates)do
+-        count=count+1;if count>200 then break end
+-        if ordinary(p) and method(p,"IsForbidden")==false then
++        count=count+1;if count>200 then return end
++        if ordinary(p) and method(p,"IsForbidden")==false and method(p,"IsShown")==true and method(p,"IsVisible")~=false then
+             local u=method(p,"GetUnit")
+-            if type(u)=="string" and u:match("^nameplate%d+$") and read(UnitIsGameObject,u)==true then visibleUnits[u]=p end
+-        end
+-    end
++            if type(u)=="string" and u:match("^nameplate%d+$") and read(UnitIsGameObject,u)==true then fresh[u]=p end
++        end
++    end
++    visibleUnits=fresh
+ end
+ local function candidate(u,p,requireReach)
+     if not p or read(UnitIsGameObject,u)~=true then return nil end
+@@ -800,28 +873,34 @@
+     show(u,p,blocked)
+ end
+ local function tick(_,dt)
+-    elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt
++    elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt;reseedElapsed=reseedElapsed+dt
+     if professionElapsed>=.5 then professionDirty=true end
+-    if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then
+-        hide(); if sessionPaused or not enabled() then watch:SetScript("OnUpdate",nil) end
++    if not enabled() or not inWorld or lueurLoaded() or isGamepad() then
++        hide(); if not enabled() then watch:SetScript("OnUpdate",nil) end
+         return
      end
-     observe()
-     if event=="CHAT_MSG_COMBAT_XP_GAIN" then
--        local name,xp,rested,group=parseXP(arg)
-+        local name,xp,rested,group=parseXP(payload)
-         if name and xp then
--            local ticket,atSerial=epoch,serial
--            if not accept(name,xp,rested,group,ticket) and C_Timer and C_Timer.After then
--                C_Timer.After(.22,function()
--                    if not enabled() or ticket~=epoch or atSerial~=serial then return end
--                    observe()
--                    if accept(name,xp,rested,group,ticket) then render() end
--                end)
-+            -- The native chat line ID is optional; match only positive,
-+            -- readable IDs and expire in a bounded time window.
-+            local line=num(select(10,...))
-+            if line and line>0 and line==floor(line) then
-+                if seenLines[line] then render();return end
-+                seenLines[line]=now()
-+                local count=0
-+                for k,at in pairs(seenLines)do
-+                    if now()-at>4 then seenLines[k]=nil else count=count+1 end
-+                end
-+                if count>64 then seenLines={[line]=now()} end
-+            end
-+            local ticket,atSerial,accepted=epoch,serial,false
-+            accepted=accept(name,xp,rested,group,ticket,atSerial)
-+            if not accepted and C_Timer and C_Timer.After then
-+                -- Health/death and target-change updates may precede OR
-+                -- follow the XP chat message; allow a finite settlement.
-+                for _,delay in ipairs({.20,.55,1.0}) do
-+                    C_Timer.After(delay,function()
-+                        if accepted or not enabled() or ticket~=epoch then return end
-+                        observe()
-+                        if accept(name,xp,rested,group,ticket,atSerial) then accepted=true;render() end
-+                    end)
-+                end
-             end
-         end
+     if cvarElapsed>=.50 then
+         cvarElapsed=0
+-        if not started then if outOfCombat() and apply() then seedVisibleObjects() end
+-        elseif not observingNative and not settingsStillOwned() and not changing then
+-            observingNative=true
+-            local ledger=AT.db.gathererCVarRestore
+-            if type(ledger)=="table" then
+-                for _,spec in ipairs(cvars)do
+-                    local k=spec[1];local row=ledger[k];local curr=cget(k)
+-                    if type(row)=="table" and curr and not sameValue(curr,row.applied) then ledger[k]=nil end
+-                end
+-            end
+-            notify("Gatherer is now following the game's native Interact settings without overriding the changed setting.")
+-        end
+-    end
++        if sessionPaused then
++            if not nativeAvailable() then hide();return end
++            sessionPaused=false
++        end
++        if not started then
++            if outOfCombat() and apply() then seedVisibleObjects() end
++        else recoverNative() end
++    end
++    if sessionPaused then hide();return end
+     if elapsed>=.12 then elapsed=0;evaluate() end
++    -- No radar, no protected minimap or hidden node coordinates. Recover a
++    -- missing marker from the currently exposed native nameplate list only,
++    -- at most once per second while no valid marker is active.
++    if reseedElapsed>=1 then
++        reseedElapsed=0
++        if not activePlate then
++            local soft=read(UnitIsGameObject,SOFT)
++            if type(soft)=="boolean" then seedVisibleObjects();evaluate() end
++        end
++    end
+     local m=activeMode=="combat" and combatMarker or marker
+     if activePlate and m then
+         local currentCombat=read(InCombatLockdown)
+@@ -867,15 +946,19 @@
+ function AT.RefreshGatherer(reset)
+     if not watch or not AT.db then return end
+     professionDirty=true
+-    if reset then sessionPaused=false end
++    if reset then
++        sessionPaused=false;pausedNotice=false;initialRetry=false
++        recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
++    end
+     hide()
+-    if not enabled() then watch:SetScript("OnUpdate",nil);restore();return end
++    if not enabled() then initialRetry=false;watch:SetScript("OnUpdate",nil);restore();return end
+     if lueurLoaded() then
+         watch:SetScript("OnUpdate",nil)
+         if reset then notify("Gatherer is paused while Lueur is loaded. Disable Lueur in AddOns and restart WoW to prevent duplicate markers.") end
+         return
      end
+     watch:SetScript("OnUpdate",tick)
++    if sessionPaused and nativeAvailable() then sessionPaused=false end
+     if not sessionPaused then local wasStarted=started;apply();if started and (not wasStarted or reset) then seedVisibleObjects() end;evaluate() end
+ end
+ function AT.InitGatherer()
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -255,8 +244,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2311
-+## Version: 1.5.2312
+-## Version: 1.5.2312
++## Version: 1.5.2313
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
