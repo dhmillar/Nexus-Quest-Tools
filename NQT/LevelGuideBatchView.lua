@@ -1797,6 +1797,27 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
             candidates[#candidates+1]={area=a,rank=score,tier=tier,localStart=localStart,withoutLocal=withoutLocal}
         end
     end
+    -- The same complete zone forecast used by Top 10 contributes to
+    -- dynamic recommendation score, but only within existing evidence
+    -- tiers. Do not turn a group-only/dungeon/catalog lead into a pickup.
+    if snapshot and AT.GetLevelingZoneOpportunityStats then
+        local totals=AT.GetLevelingZoneOpportunityStats(snapshot)
+        for _,candidate in ipairs(candidates) do
+            local z=totals[candidate.area.id]
+            local t=z and z.total
+            if t and t.known>0 and t.xp>0 then
+                -- Comparable normalized XP and rate anchors tied to the
+                -- player's level; incomplete XP receives only a coverage-
+                -- weighted bonus, missing rates receive no rate bonus.
+                local coverage=t.count>0 and t.known/t.count or 0
+                local bonus=.42*coverage*t.xp/(t.xp+4*xpAnchor)
+                if t.xpHour and t.xpHour>0 then bonus=bonus+.28*t.xpHour/(t.xpHour+2*xpAnchor) end
+                candidate.rank=candidate.rank+bonus
+                if candidate.withoutLocal then candidate.withoutLocal=candidate.withoutLocal+bonus end
+                candidate.opportunityBonus=bonus
+            end
+        end
+    end
     table.sort(candidates,function(a,b)
         if a.tier~=b.tier then return a.tier>b.tier end
         if a.rank~=b.rank then return a.rank>b.rank end
@@ -3722,6 +3743,23 @@ do
             z.seen=nil
         end
         return result
+    end
+    -- Per-census opportunity read used by both the ranker and dashboard.
+    -- A snapshot belongs to a single character, level, faction and chart.
+    local opportunitySnapshot,opportunityOwner,opportunityGUID,opportunityLevel,opportunityTotals
+    function AT.GetLevelingZoneOpportunityStats(s)
+        local t=s and s.levelingOfferIdentity
+        local who=characterKey()
+        if not (s and t and t.owner==AT.char and t.guid and t.guid==who
+            and t.level==s.level and s.level==read(UnitLevel,"player")
+            and t.faction==read(UnitFactionGroup,"player") and s.historyLoaded==true) then return {} end
+        if opportunitySnapshot==s and opportunityOwner==AT.char and opportunityGUID==who and opportunityLevel==s.level then
+            return opportunityTotals
+        end
+        local scope=read(AT.LevelGuideCurrentRewardScope,AT.char,who,t.faction,s.level)
+        local totals=AT.GetLevelingTop10ZoneTotals(s,scope)
+        opportunitySnapshot,opportunityOwner,opportunityGUID,opportunityLevel,opportunityTotals=s,AT.char,who,s.level,totals
+        return totals
     end
     -- Combined reward is the main rank basis. Rate breaks close comparisons
     -- (within 10% of the highest XP in a band); unknown XP/time never imply
@@ -8646,6 +8684,12 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             upside=(safeTitle(evidence.otherName) or "Other zone").." / XP incomplete"
         end
         local reasonTitle="WHY THIS ZONE"
+        local opportunity=AT.GetLevelingZoneOpportunityStats and AT.GetLevelingZoneOpportunityStats(w.result)[a.id]
+        if opportunity and opportunity.total.known>0 and not self.preview and not self.followHere then
+            local t=opportunity.total
+            comparison=fmt(t.xp).." total quest XP"..(t.unknown>0 and "+" or "")
+            upside=t.xpHour and (fmt(t.xpHour).." est. XP/hr · including dungeons") or "Combined regular & dungeon XP; rate incomplete"
+        end
         self.reason.receipt=nil
         if self.preview or self.followHere then
             reasonTitle=self.followHere and "LOCAL PREVIEW" or "AREA PREVIEW"
@@ -13755,7 +13799,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:ReturnToLeveling(true) end
         if self.areaPicker.fieldGuide then self.areaPicker.fieldGuide:Reset(true) end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
-        self.areaMode="leveling";self.areaPicker:Show();self:Show()
+        self.areaMode="leveling";self.levelingOverviewMode="overview";self.areaPicker:Show();self:Show()
         self:RefreshNearbyPartyForVisit()
         if previous and AT.MoveLevelingPaidUnlockTab then AT.MoveLevelingPaidUnlockTab(w,previous) end
         if self.RefreshCarriedForecastForVisit then self:RefreshCarriedForecastForVisit() end
@@ -16562,6 +16606,38 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     local desk=dynamic and newFieldGuide(areaPicker,frame,w,canvas,theme,openRankedMap,trackProspect,
         forecastTrack,shownRankedMap,function() areaNotice=nil end)
     if desk then
+        if AT.CreateSuggestedLevelingDashboard then
+            areaPicker.suggestedDashboard=AT.CreateSuggestedLevelingDashboard(areaPicker,theme,function()
+                frame.levelingOverviewMode="steps";frame:Update()
+            end)
+            desk.overviewToggle=theme.button(desk,"Overview",82,19,0,0,function()
+                if not (desk:IsShown() and desk.overviewToggle:IsShown() and frame.areaMode=="leveling"
+                    and desk.census==w.result and desk.mapOwner==AT.char and desk.mapCharacter==characterKey()) then return end
+                frame.levelingOverviewMode="overview";frame:Update()
+            end)
+            desk.overviewToggle:Hide()
+            function frame:PaintSuggestedDashboard(a,rank,passive)
+                local d=areaPicker.suggestedDashboard
+                if not (d and self.areaMode=="leveling" and w.result and self.levelingOverviewMode~="steps"
+                    and not (areaPicker.planBoard and areaPicker.planBoard:IsShown())
+                    and not (areaPicker.expeditionFollow and areaPicker.expeditionFollow.sheet:IsShown())
+                    and not (desk.reading or desk.focusStamp or desk.roadbook or desk.chapterRun or desk.legChoice
+                        or desk.pickupHandoff or desk.chosen or desk.followHere or desk.preview)) then return false end
+                local totals=AT.GetLevelingZoneOpportunityStats(w.result)
+                if not a and passive then
+                    local candidates={}
+                    for _,z in pairs(totals) do
+                        if z.total.known>0 and z.total.xp>0 and z.place and z.place.kind=="zone" then candidates[#candidates+1]=z.place end
+                    end
+                    AT.SortLevelingTop10ZoneTotals(candidates,totals);a=candidates[1]
+                    rank=a and 1 or nil
+                end
+                if not (a and totals[a.id]) then return false end
+                return d:Paint(a,w.result,totals[a.id],rank,passive,
+                    math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT),
+                    math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM))
+            end
+        end
         areaPicker.expeditionFollow=newExpeditionFollow(areaPicker,frame,w,canvas,theme,desk,function(old,item,new,step)
             if new then return step and sameStart(old,item,new,step) end
             local fresh=freshRankedArea(old)
@@ -20103,6 +20179,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return {name=q.name,actor=actor}
     end
     local function updateAreas(guideKey)
+        if areaPicker.suggestedDashboard then areaPicker.suggestedDashboard:Hide() end
         areaPicker.ordinaryTop10Paint=nil
         local restoreTop=areaPicker.ordinaryTop10Pending
         areaPicker.ordinaryTop10Pending=nil
@@ -20342,6 +20419,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             desk:Paint(selected,topZones,rank,areaNotice,exteriorScene)
             if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
             frame:RefreshPlanBoard()
+            if desk.overviewToggle then
+                local allow=not (desk.reading or desk.focusStamp or desk.roadbook or desk.chapterRun or desk.legChoice
+                    or desk.pickupHandoff or desk.chosen or desk.followHere or desk.preview)
+                desk.overviewToggle:SetShown(allow)
+                if allow then
+                    local split=math.floor(desk:GetWidth()*.39)
+                    desk.overviewToggle:ClearAllPoints()
+                    desk.overviewToggle:SetPoint("TOPLEFT",desk,"TOPLEFT",split-94,-3)
+                    desk.rank:SetWidth(math.max(50,split-157))
+                    if frame:PaintSuggestedDashboard(selected,rank,false) then desk.overviewToggle:Hide() end
+                end
+            end
             return
         end
         if desk then desk:Hide();desk:Reset(top or planner and (not knownLocation or desk.chapterRun~=nil)) end
@@ -20413,7 +20502,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local stamp=w.result.levelingOfferIdentity
             local scope=stamp and read(AT.LevelGuideCurrentRewardScope,AT.char,stamp.guid,stamp.faction,level)
             local other,materials,current,ranked={},{},nil,{}
-            local zoneTotals=AT.GetLevelingTop10ZoneTotals(w.result,scope)
+            local zoneTotals=AT.GetLevelingZoneOpportunityStats(w.result)
+            if not next(zoneTotals) and not w.result.levelingOfferIdentity then
+                zoneTotals=AT.GetLevelingTop10ZoneTotals(w.result,scope)
+            end
             local candidates,existing={},{}
             for _,a in ipairs(areas) do candidates[#candidates+1]=a;existing[a.id]=true end
             for key,z in pairs(zoneTotals) do
@@ -20793,6 +20885,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 or capacityHandIn or partyWork or autoNext or payout or nearbyFinish or afterRun or finalObjective
                 or frame.nearbyExteriorPrep or gate or outdoorWork or bag or heldReview or dungeonPlan or continueField
                 or emptyPane.destination=="known_remote" or planBoard and planBoard:IsShown())
+            if atlasBrowseEmpty and (not scoutRecovery or scoutRecovery=="scout") and frame.PaintSuggestedDashboard
+                and not (frame.mainTurnIn or w.result.localStarterUnreadable or w:HasQueuedGuideCensus()) then
+                frame:PaintSuggestedDashboard(nil,nil,true)
+            end
         end
         local comparing=top and not selected and not recordedOnly and #output>0
         comparison:SetShown(comparing)
