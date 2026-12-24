@@ -7084,11 +7084,17 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
     end
     local function outdoorName(m,allowCapital)
         local chart=id(m) and read(C_Map and C_Map.GetMapInfo,m)
-        if type(chart)=="table" and ordinary(chart.mapType) and chart.mapType==3 then return safeTitle(chart.name) end
         if allowCapital and id(m) and m>=1453 and m<=1458 then
             local city=safeTitle(read(AT.GetLevelGuideCapitalItineraryName,m))
             if city then return city,true end
+            local version,build
+            if type(GetBuildInfo)=="function" then
+                local ok,v,b=pcall(GetBuildInfo)
+                if ok and ordinary(v) and ordinary(b) then version,build=v,b end
+            end
+            if version=="1.60.1" and (build==71542 or build=="71542" or build==71619 or build=="71619") then return end
         end
+        if type(chart)=="table" and ordinary(chart) and ordinary(chart.mapType) and chart.mapType==3 then return safeTitle(chart.name) end
     end
     local function sameLeg(a,b)
         return a and b and a.key==b.key and a.map==b.map and a.zone==b.zone and a.direction==b.direction

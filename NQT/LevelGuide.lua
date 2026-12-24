@@ -8141,19 +8141,37 @@ function AT.ViewLevelingProspectZone(map)
     return positive(map) and outdoor(map)==map and openMap(map) or false
 end
 
--- Capital charts are type 2 on this client, like continents. Only the
--- existing six city IDs can be a read-only itinerary leg, never a route.
+-- Only six source-verified capital charts may be read-only itinerary
+-- legs, never route evidence. Older native variants can expose type 2;
+-- current 71542/71619 Wago UiMap records identify the exact six Type 3
+-- city IDs and parent IDs. Permit a readable matching native city row
+-- (2 or 3), not an arbitrary continent or interior.
+-- https://wago.tools/db2/UiMap/csv?build=1.60.1.71619
 do
+    local capitals={
+        [1453]={1415,"Stormwind City"},[1454]={1414,"Orgrimmar"},
+        [1455]={1415,"Ironforge"},[1456]={1414,"Thunder Bluff"},
+        [1457]={1414,"Darnassus"},[1458]={1415,"Undercity"},
+    }
     local function capitalItineraryBuild(v,b)
         if not (plain(v) and plain(b) and v=="1.60.1") then return false end
         b=(type(b)=="string" or type(b)=="number") and tonumber(b)
-        return b==71139 or b==71309 or b==71346
+        return b==71139 or b==71309 or b==71346 or b==71542 or b==71619
     end
     -- Pure chart classification; callers must first establish live world scope.
     function AT.GetLevelGuideCapitalChartName(map,info,v,b)
         if not (positive(map) and map>=1453 and map<=1458 and map%1==0 and capitalItineraryBuild(v,b)) then return end
-        local name=field(info,"name")
-        if field(info,"mapID")==map and field(info,"mapType")==2 and validName(name) then return name end
+        local name,kind=field(info,"name"),field(info,"mapType")
+        if field(info,"mapID")~=map or not validName(name) then return end
+        local current=b==71542 or b=="71542" or b==71619 or b=="71619"
+        if not current then if kind==2 then return name end;return end
+        local proof=capitals[map]
+        if not proof or (kind~=2 and kind~=3) or field(info,"parentMapID")~=proof[1]
+            or #name>80 or name:find("[|$%c]") then return end
+        local locale=safe(GetLocale)
+        if (locale=="enUS" or locale=="enGB") and name~=proof[2]
+            and not (map==1453 and name=="Stormwind") then return end
+        return name
     end
     function AT.GetLevelGuideCapitalItineraryName(map)
         if not (positive(map) and map>=1453 and map<=1458 and map%1==0
@@ -16046,6 +16064,31 @@ end
 
 -- A newly corroborated native completion contact is a Steps preview only.
 -- Older packaged endpoints or a live incompatible context can veto it.
+do
+(function()
+-- Efficient Games (https://efficient.games), CC BY 4.0, exact 71542
+-- and 71619 quest captures. Positive named recipient and locality in the
+-- objective record corroborate an existing signed actor/chart profile.
+-- Exact Wago AreaTable parent and UiMapAssignment identify locality at
+-- chart level only. No raw text, positions, or new recipient inference.
+-- The final flag denotes independent current 71619 capture (not a carryover).
+local currentHandInWitnesses={
+    [161]={16,18,"ffffffffffffffff",1073,1437,"Ashlan Stonesmirk","Wetlands",1415,false},
+    [202]={30,40,"ffffffffffffffff",469,1434,"Lieutenant Doren","Stranglethorn Vale",1415,true},
+    [876]={12,20,"ffffffffffffffff",3449,1413,"Darsok Swiftdagger","The Barrens",1414,false},
+    [1132]={30,30,"ffffffffffffffff",4456,1445,"Fiora Longears","Dustwallow Marsh",1414,true},
+    [1949]={30,38,"ffffffffffffffff",6548,1441,"Magus Tirth","Thousand Needles",1414,false},
+    [2178]={9,12,"ffffffffffffffff",3702,1439,"Alanndarian Nightsong","Darkshore",1414,true},
+    [3128]={40,50,"ffffffffffffffff",8115,1444,"Witch Doctor Uzer'i","Feralas",1414,false},
+    [3783]={52,56,"ffffffffffffffff",10305,1452,"Umi Rumplesnicker","Winterspring",1414,true},
+    [4296]={50,50,"ffffffffffffffff",9536,1428,"Maxwort Uberglint","Burning Steppes",1415,false},
+    [4507]={50,54,"ffffffffffffffff",5594,1446,"Alchemist Pestlezugg","Tanaris",1414,false},
+    [4763]={15,18,"ffffffffffffffff",3649,1439,"Thundris Windweaver","Darkshore",1414,true},
+    [9063]={50,52,"ffffffffffffffff",9619,1449,"Torwa Pathfinder","Un'Goro Crater",1414,false},
+    [81924]={40,50,"ffffffffffffffff",221985,1444,"Tyrisius","Feralas",1414,false},
+    [94887]={36,47,"55155555b1354c4d",257250,2548,"Marshal Ryan","Riverglades",1415,true},
+    [96083]={36,40,"55155555b1354c4d",262031,2548,"Sister Rowland","Riverglades",1415,false},
+}
 function AT.GetLevelGuideNativeHandInPreview(qid,finisher,finishMap)
     if not positive(qid) or qid~=floor(qid) or finisher~=nil or finishMap~=nil then return end
     local profiles=field(AT.ForeverNamedHandInPreviews,qid)
@@ -16054,8 +16097,12 @@ function AT.GetLevelGuideNativeHandInPreview(qid,finisher,finishMap)
     if locale~="enUS" and locale~="enGB" then return end
     local version,rawBuild=safe(GetBuildInfo)
     local build=plain(rawBuild) and (type(rawBuild)=="string" or type(rawBuild)=="number") and tonumber(rawBuild)
-    if not plain(version) or version~="1.60.1" or not positive(build) or build~=floor(build)
-        or (build~=71139 and build~=71309 and build~=71346) then return end
+    if not plain(version) or version~="1.60.1" or not positive(build) or build~=floor(build) then return end
+    local current=build==71542 or build==71619
+    local witness=current and field(currentHandInWitnesses,qid)
+    if current then
+        if not witness or build==71619 and witness[9]~=true then return end
+    elseif build~=71139 and build~=71309 and build~=71346 then return end
     local side=safe(UnitFactionGroup,"player")
     side=side=="Alliance" and 1 or side=="Horde" and 2
     local r=side and field(profiles,side)
@@ -16070,10 +16117,18 @@ function AT.GetLevelGuideNativeHandInPreview(qid,finisher,finishMap)
         or safe(Q and Q.IsQuestDisabledForSession,qid)==true or safe(Q and Q.IsFailed,qid)==true
         or safe(Q and Q.ReadyForTurnIn,qid)==true then return end
     local npc,m,actor=r[1],r[2],r[3]
+    if current then
+        local level=safe(UnitLevel,"player")
+        if field(def,1)~=witness[1] or field(def,2)~=witness[2] or field(def,5)~=witness[3]
+            or npc~=witness[4] or m~=witness[5] or actor~=witness[6]
+            or not positive(level) or level~=floor(level) or level<witness[1]
+            or safe(Q and Q.IsQuestDisabledForSession,qid)~=false then return end
+    end
     local chart=mapInfo(m)
     local label=field(chart,"name")
     if field(chart,"mapType")~=3 or not validName(actor) or not validName(label)
         or #actor>92 or #label>72 or actor:find("[|$%c]") or label:find("[|$%c]") then return end
+    if current and (field(chart,"mapID")~=m or label~=witness[7] or field(chart,"parentMapID")~=witness[8]) then return end
     local function agrees(records)
         local list=field(records,qid)
         for _,x in ipairs(type(list)=="table" and list or {}) do
@@ -16096,6 +16151,8 @@ function AT.GetLevelGuideNativeHandInPreview(qid,finisher,finishMap)
     local oldName=field(old,2)
     if (oldSide==side or oldSide==0) and validName(oldName) and oldName~=actor then return end
     return actor.." in "..label,m
+end
+end)()
 end
 
 -- Keep existing authored descriptions first. Their neighborhood label can
