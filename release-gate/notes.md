@@ -1,11 +1,10 @@
-# Nexus Quest Tools 1.5.2322
+# Nexus Quest Tools 1.5.2323
 
-## Level Guide: clearer quest instructions before and after pickup
-- Restored detailed recorded field directions for 29 independently corroborated current Forever 71619 quest templates and 50 preceding 71542 templates. The existing exact direction is only shown when its signed quest title, minimum/quest levels, area, race/class and objective vector agree with the recorded native source.
-- In the confirmed mock Westfall and Elwynn offer fixtures, Poor Old Blanchy now explains the farms southwest of the wagon and The Jasperlode Mine shows the Tower of Azora landmark. Existing eligibility and XP results are unchanged.
-- Restored the recorded-objective panel for 13 current and 21 preceding source-verified single objective held quests when the native objective details are genuinely unavailable. The Follow view clearly labels progress unavailable; actual hydrated counts override the recorded brief. Exact visible log identity, ordinary outdoor chart, faction, class, objective template, and negative completion/failure/readiness checks are required. No inferred objective completion, navigation position, or additional waypoint action.
-- Missing, conflicting, secret, unreadable or unsupported identity data does not become confirmed progress. No route geometry, tracking, or actual in-client test changes.
+## Level Guide: cross-zone deliveries and dungeon catalogue
+- Restored exact recorded cross-zone courier classification for two independently captured current Forever 71619 quests and 13 preceding 71542 quests. A current named native offer (or exact open NPC identity), consistent current quest and recipient, and exact map identity must agree. The courier card explicitly identifies delivery of the supplied item or report; travel, ready rewards and route authority remain unverified.
+- Overseas Delivery and All's Well That Ends Well now clearly show the supplied-item delivery to Friz Frazzlespark in Riverglades on both supported builds. Existing estimated XP (290 and 3,150 in the test fixtures), availability and intentional Hand-in map click are unchanged.
+- Restored six positively source-matched related dungeon Browse rows on build 71619: The Sunken Temple, An Unholy Alliance, Lingering Essence, Lost Relic Carry, Bad News for Folkar, and Unending Torment. The Sunken Temple also returns on 71542. Exact native AreaTable, quest identity, level, race/class and typed objective vector corroborate each row.
+- The restored rows remain Availability unknown until the native game proves an offer. Existing XP references are distinct from confirmed XP. These catalogue entries do not add actionable dungeon membership, a pickup, an entrance or navigation. No hidden or unverified placeholder quest was newly admitted.
 
 ## Verification
-- 5,129 offline checks: 2,279 exact direction guards and legacy parity; 28 actual Guide pickup Steps checks; 2,433 held brief identity and progress controls; 44 mock Follow selection/acceptance/hydration checks; 345 packaged routing checks.
-- All 136 Lua 5.1 modules parsed; deterministic 161-file ZIP and forward/reverse source patch verified. No actual WoW client or SavedVariables access.
+- 1,708 offline checks: 974 actual census courier and negative scope checks, 60 actual Steps/map UI checks, 287 current dungeon identity/legacy controls, 42 actual Browse/dossier checks, 345 packaged routing checks. All 136 Lua 5.1 modules compiled; deterministic 161-file ZIP and reversible source patch. No actual WoW client or SavedVariables access.

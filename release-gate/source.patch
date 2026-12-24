@@ -1,170 +1,138 @@
+diff --git a/NQT/DungeonCatalog.lua b/NQT/DungeonCatalog.lua
+--- a/NQT/DungeonCatalog.lua
++++ b/NQT/DungeonCatalog.lua
+@@ -95,7 +95,7 @@
+ -- KroldokQuestEvidence (16842), AlcazQuestEvidence (16620), and
+ -- LordaeronQuestEvidence (16611). Exact current category observations
+ -- supplement Browse only; no inferred journal or actionable membership.
+-local currentBrowseOnly={["sunken temple"]={82081},["dire maul"]={98685,97269,5519,7429},["blackrock depths"]={4295},["razorfen downs"]={6522},
++local currentBrowseOnly={["sunken temple"]={82081,3380},["dire maul"]={98685,97269,5519,7429},["blackrock depths"]={4295},["razorfen downs"]={6522},
+     ["krol'dok stronghold"]={94997,95056},["alcaz prison"]={96369,96379},["ruins of lordaeron"]={97289,97291,97292},
+     ["excavation site: wetlands"]={95663,95737,95810}}
+ function AT.GetForeverDungeonBrowseIDs(name)
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -15952,8 +15952,14 @@
-         local exactApproach=stage==approach
-         local supported=exactApproach and stage[8][n]
-             or not exactApproach and (n==71139 or n==71346 or n==71309 and stage[5])
--        local currentTitle=exactApproach and safe(Q and Q.GetTitleForQuestID,qid)
--        if plain(version) and version=="1.60.1" and supported
-+        -- Later builds are admitted only by exact per-quest native source
-+        -- witnesses. They authorize recorded description text, never live
-+        -- eligibility, an objective location, a route or progress.
-+        local witness=field(AT.ForeverFieldDirectionBuilds,qid)
-+        local witnessed=field(witness,n)==true and def and def[1]==witness[1] and def[2]==witness[2]
-+        local currentTitle=(exactApproach or witnessed) and safe(Q and Q.GetTitleForQuestID,qid)
-+        if plain(version) and version=="1.60.1" and (supported or witnessed)
-+            and (not witnessed or currentTitle==nil or currentTitle==stage[1])
-             and side and positive(race) and positive(class) and race==floor(race) and class==floor(class)
-             and (not exactApproach or ((stage[9]==0 or stage[9]==side) and (not currentTitle or currentTitle==stage[1])))
-             and def and def[9]==stage[1] and def[3]==stage[2] and def[5]==stage[3] and def[8]==stage[4]
-@@ -15977,6 +15983,57 @@
- -- native objective text is cold. This is not a live progress claim.
- function AT.GetLevelGuideHeldRecordedBrief(q)
-     local id=field(q,"id")
-+    local current=field(AT.ForeverCurrentHeldRecordedBriefs,id)
-+    local version,build=safe(GetBuildInfo)
-+    local n=plain(build) and (type(build)=="number" or type(build)=="string") and tonumber(build)
-+    if current and field(current[15],n)==true and version=="1.60.1" then
-+        local map,title=current[1],current[4]
-+        local side=safe(UnitFactionGroup,"player")
-+        side=side=="Alliance" and 1 or side=="Horde" and 2
-+        local _,_,race=safe(UnitRace,"player")
-+        local _,_,class=safe(UnitClass,"player")
-+        local d=field(AT.ForeverLevelGuideQuests,id)
-+        local vec=field(d,10)
-+        local row=field(vec,1)
-+        local chart=safe(M and M.GetMapInfo,map)
-+        local locale=safe(GetLocale)
-+        local ready=safe(Q and Q.ReadyForTurnIn,id)
-+        if not (q.confirmed==true and q.held==true and q.name==title and q.status=="In log"
-+            and not q.journeyUnavailable and not q.journeyFailed and not q.journeyActiveRepeat and characterAcceptances()[id]~=false
-+            and exactVisibleProgressHold(id,title)
-+            and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
-+            and safe(Q and Q.IsQuestDisabledForSession,id)==false and safe(Q and Q.IsFailed,id)==false
-+            and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
-+            and (ready==false or ready==0)
-+            and (locale=="enUS" or locale=="enGB") and side and (current[13]==0 or side==current[13])
-+            and positive(race) and race==floor(race) and positive(class) and class==floor(class)
-+            and d and d[9]==title and d[1]==current[5] and d[2]==current[6] and d[3]==current[7]
-+            and d[5]==current[8] and d[8]==current[9]
-+            and AT.QuestCatalogRaceAllows(d[5],race,side) and maskHas(recordedClassMask[id] or d[8],class)
-+            and type(vec)=="table" and #vec==1 and next(vec,1)==nil
-+            and field(row,1)==current[10] and field(row,2)==current[11] and field(row,3)==current[12]
-+            and field(chart,"mapID")==map and field(chart,"parentMapID")==current[2]
-+            and field(chart,"name")==current[3] and field(chart,"mapType")==3
-+            and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map) then return end
-+        local source=Q and Q.GetQuestObjectives
-+        if type(source)~="function" then return end
-+        local ok,list=pcall(source,id)
-+        if not ok or not plain(list) or list~=nil and (type(list)~="table" or getmetatable(list)~=nil) then return end
-+        if list and next(list) then
-+            local o=field(list,1)
-+            if #list~=1 or next(list,1)~=nil or type(o)~="table" or getmetatable(o)~=nil
-+                or field(o,"finished")~=false or not plain(o.text)
-+                or o.text~=nil and (type(o.text)~="string" or o.text:find("%S")) then return end
-+            local typ=field(o,"type")
-+            if not plain(o.type) or typ~=nil and typ~="unknown" and
-+                not (current[10]==1 and (typ=="monster" or typ=="kill") or current[10]==2 and typ=="item") then return end
-+            for _,k in ipairs({"npcID","creatureID","monsterID","itemID","itemId","objectiveID","objectiveId",
-+                "objectID","objectId","gameObjectID","gameObjectId","spellID","areaTriggerID","numRequired","numFulfilled"}) do
-+                if not plain(o[k]) or o[k]~=nil then return end
-+            end
-+        end
-+        return current[14]
-+    end
-     local map=id==275 and 1437 or id==3883 and 1449
-     if not map or not q.confirmed or not q.held or q.status~="In log" or q.journeyUnavailable or q.journeyFailed
-         or characterAcceptances()[id]==false or not exactVisibleProgressHold(id)
-diff --git a/NQT/LevelGuideObjectiveText.lua b/NQT/LevelGuideObjectiveText.lua
---- a/NQT/LevelGuideObjectiveText.lua
-+++ b/NQT/LevelGuideObjectiveText.lua
-@@ -5154,3 +5154,85 @@
-  [95165]={"See Ya, Scallywags!",16591,"ffffffffffffffff",0,false,{{3,0,1},{3,0,1},{3,0,1},{2,268505,1}},"Board all three Eastsea boats. Plant one charge in each hull near the cannons, then leave the ships before Whizzbuzz detonates them.",{[71139]=true,[71309]=true,[71346]=true},0},
-  [96435]={"A Fitting End",616,"ffffffffffffffff",0,false,{{1,266513,1}},"Follow the road west to the large bone pile by the slime pools. Throw the warlock bones onto that pile.",{[71139]=true,[71309]=true,[71346]=true},0},
+@@ -95,9 +95,38 @@
+     [5519]={"Dire Maul","The Gordok Ogre Suit",56,60,2557,81,"ffffffffffffffff"},
+     [7429]={"Dire Maul","Free Knot!",56,60,2557,81,"ffffffffffffffff"},
  }
-+
-+-- Exact native English field-description witnesses for 71542/71619.
-+-- Efficient Games quest data (CC BY 4.0); these are static recorded directions only.
-+-- Missing build/quest rows are deliberately not rolled forward.
-+AT.ForeverFieldDirectionBuilds={
-+ [76]={4,10,[71542]=true,[71619]=true},
-+ [151]={9,14,[71542]=true,[71619]=true},
-+ [201]={28,32,[71542]=true},
-+ [437]={10,14,[71542]=true},
-+ [591]={30,46,[71542]=true},
-+ [592]={30,46,[71542]=true},
-+ [621]={35,44,[71542]=true,[71619]=true},
-+ [1265]={28,35,[71542]=true,[71619]=true},
-+ [4505]={49,54,[71542]=true,[71619]=true},
-+ [4726]={50,52,[71542]=true},
-+ [6395]={3,5,[71542]=true,[71619]=true},
-+ [91794]={54,59,[71542]=true,[71619]=true},
-+ [91883]={55,59,[71542]=true,[71619]=true},
-+ [91923]={54,57,[71542]=true},
-+ [92011]={54,58,[71542]=true},
-+ [92329]={54,60,[71542]=true,[71619]=true},
-+ [92514]={4,6,[71542]=true},
-+ [92679]={5,9,[71542]=true,[71619]=true},
-+ [92685]={5,9,[71542]=true,[71619]=true},
-+ [92959]={55,56,[71542]=true},
-+ [93065]={7,12,[71542]=true},
-+ [93127]={54,60,[71542]=true,[71619]=true},
-+ [93319]={4,7,[71542]=true,[71619]=true},
-+ [93406]={56,56,[71542]=true,[71619]=true},
-+ [93422]={54,60,[71542]=true,[71619]=true},
-+ [93430]={30,35,[71542]=true,[71619]=true},
-+ [93746]={4,9,[71542]=true,[71619]=true},
-+ [93825]={54,57,[71542]=true},
-+ [93827]={54,58,[71542]=true,[71619]=true},
-+ [93951]={4,7,[71542]=true},
-+ [94411]={4,6,[71542]=true,[71619]=true},
-+ [94748]={38,44,[71542]=true},
-+ [94887]={36,47,[71542]=true,[71619]=true},
-+ [95059]={36,36,[71542]=true,[71619]=true},
-+ [95062]={36,36,[71542]=true},
-+ [95123]={38,44,[71542]=true},
-+ [95124]={38,45,[71542]=true,[71619]=true},
-+ [95165]={38,44,[71542]=true,[71619]=true},
-+ [95322]={36,40,[71542]=true,[71619]=true},
-+ [95568]={54,56,[71542]=true},
-+ [95951]={36,38,[71542]=true},
-+ [95982]={36,38,[71542]=true,[71619]=true},
-+ [96063]={36,38,[71542]=true,[71619]=true},
-+ [96108]={36,40,[71542]=true},
-+ [96252]={55,58,[71542]=true,[71619]=true},
-+ [96303]={54,60,[71542]=true,[71619]=true},
-+ [96435]={54,58,[71542]=true},
-+ [96616]={54,57,[71542]=true},
-+ [96971]={54,59,[71542]=true},
-+ [98389]={2,4,[71542]=true,[71619]=true},
++-- Exact native 71542/71619 quest-category rows (Efficient Games CC BY 4.0,
++-- Wago AreaTable). These core records supplement passive dungeon Browse
++-- only, including related pre/after-instance steps. They do not change
++-- dungeon membership, confirmed offer, eligibility, XP, or navigation.
++local currentDungeonCoreBrowse={
++    [3380]={"Sunken Temple","The Sunken Temple",46,51,1417,81,"ffffffffffffffff",0,{},{[71542]=true,[71619]=true}},
++    [6522]={"Razorfen Downs","An Unholy Alliance",28,36,722,81,"ffffffffffffffff",0,{{2,17008,1}},{[71619]=true}},
++    [94997]={"Krol'dok Stronghold","Lingering Essence",38,42,16842,0,"55155555b1354c4d",0,{},{[71619]=true}},
++    [95810]={"Excavation Site: Wetlands","Lost Relic Carry",24,31,16732,81,"55155555b1354c4d",0,{{2,270865,1}},{[71619]=true}},
++    [96369]={"Alcaz Prison","Bad News for Folkar",48,53,16620,81,"aa2aaaaa4e0ab3b2",0,{},{[71619]=true}},
++    [97289]={"Ruins of Lordaeron","Unending Torment",15,21,16611,0,"aa2aaaaa4e0ab3b2",0,{{2,268518,1}},{[71619]=true}},
 +}
-+
-+-- Exact held, cold single-objective English recorded brief source witnesses.
-+-- No live count, route, objective coordinate or ready-payment claim.
-+AT.ForeverCurrentHeldRecordedBriefs={
-+ [151]={1436,1415,"Westfall","Poor Old Blanchy",9,14,40,"ffffffffffffffff",0,2,1528,8,1,"Gather 8 Handfuls of Oats around the farms in Westfall. Start with the farms southwest of the broken wagon, then return to Verna Furlbrow.", {[71542]=true,[71619]=true}},
-+ [275]={1437,1415,"Wetlands","Blisters on the Land",20,26,11,"ffffffffffffffff",0,1,1040,12,1,"Defeat 12 Fen Creepers along the Wetlands waterways, then report to Rethiel the Greenwarden.", {[71542]=true,[71619]=true}},
-+ [591]={1434,1415,"Stranglethorn Vale","The Mind's Eye",30,46,33,"ffffffffffffffff",0,2,3616,1,0,"Go deep into the Mosh'Ogg ogre mound in eastern Stranglethorn. Defeat Mai'Zoth, recover the Mind's Eye, and bring it to Kin'weelay at Grom'gol Base Camp.", {[71542]=true}},
-+ [621]={1434,1415,"Stranglethorn Vale","Zanzil's Secret",35,44,33,"ffffffffffffffff",0,2,4016,12,0,"Look for Zanzil's followers in the Jubuwai and Aboraz ruins northeast of Booty Bay. Gather 12 samples of their mixture and return to Crank Fizzlebub.", {[71542]=true,[71619]=true}},
-+ [3883]={1449,1414,"Un'Goro Crater","Alien Ecology",48,52,490,"ffffffffffffffff",0,2,11131,1,0,"Use the Scraping Vial on a hive wall near the hanging larvae in a Gorishi hatchery in southern Un'Goro. Bring the sample to Hol'anyee Marshal.", {[71542]=true}},
-+ [4505]={1448,1414,"Felwood","Well of Corruption",49,54,361,"ffffffffffffffff",0,2,12567,1,0,"Find the Jadefire satyrs' moonwell at the Ruins of Constellas in Felwood, south of Bloodvenom Post. Collect a sample of its water for Winna Hazzard.", {[71542]=true,[71619]=true}},
-+ [91883]={2482,1414,"Mount Hyjal","Spear of the Skylord",55,59,616,"ffffffffffffffff",0,2,268998,1,0,"Look for the stealthy Zarrat Wormwing patrolling among the harpies. Recover Omnuron’s stolen spear and bring it back.", {[71542]=true,[71619]=true}},
-+ [92685]={2521,947,"Zephras Isle","The Hills Have Eyes",5,9,16593,"ffffffffffffffff",0,2,253596,7,0,"Search the bandit camp in the hills north of the orchard. Recover 7 Blood-Stained Bandit Masks from the highwaymen.", {[71542]=true,[71619]=true}},
-+ [93319]={2521,947,"Zephras Isle","Pilfered Windstones",4,7,16593,"ffffffffffffffff",0,2,257945,10,0,"Search around the bandit cave north of the quest giver. Recover 10 stolen Windstones from the Highlands Bandits.", {[71542]=true,[71619]=true}},
-+ [93430]={1435,1415,"Swamp of Sorrows","Taking the Bait Back",30,35,8,"ffffffffffffffff",0,2,258530,1,0,"Search the eastern riverbanks for the Lost One Fisherman who stole Pelluk's lure. Retrieve the lure and bring it back to Pelluk.", {[71542]=true,[71619]=true}},
-+ [93746]={2521,947,"Zephras Isle","A Firm Response",4,9,16593,"aa2aaaaa4e0ab3b2",0,1,256247,1,2,"Look on the road heading north toward the Shrine of Akir. Intercept Belathaan Brightwish along the way, rather than searching inside the shrine.", {[71542]=true,[71619]=true}},
-+ [93825]={2482,1414,"Mount Hyjal","Barkbound Blessings",54,57,616,"ffffffffffffffff",0,2,262802,12,0,"Find mist-shrouded old trees on Hyjal and gather 12 clumps of Moonveil Moss off their bark for Suma Mossmane.", {[71542]=true}},
-+ [93827]={2482,1414,"Mount Hyjal","Windswept Wards",54,58,616,"ffffffffffffffff",0,2,263028,16,0,"Search the high crags in northeastern Mount Hyjal for harpies. Collect 16 Enchanted Harpy Amulets and return to Thobon Sapclaw.", {[71542]=true,[71619]=true}},
-+ [93951]={2521,947,"Zephras Isle","A Little Beauty",4,7,16593,"ffffffffffffffff",0,2,263493,8,0,"Look for 8 fallen Hippogryph Down feathers around the nesting grounds southwest of the village.", {[71542]=true}},
-+ [94411]={2521,947,"Zephras Isle","Meddlesome Mages",4,6,16593,"aa2aaaaa4e0ab3b2",0,1,257521,6,2,"Go to the standing stones north of the village. Defeat 6 High Order Apprentices there.", {[71542]=true,[71619]=true}},
-+ [95123]={2548,1415,"Riverglades","A Blast Ye Scurvy Dogs!",38,44,16591,"ffffffffffffffff",0,2,268346,5,0,"Look near the recently burned settlement north of the quest giver. Recover 5 Eastsea Powder Kegs for Wharfmaster Whizzbuzz.", {[71542]=true}},
-+ [95568]={2482,1414,"Mount Hyjal","Seeds for a New Season",54,56,616,"ffffffffffffffff",0,2,260176,10,0,"Look for small red or yellow flowers in the wilds east of Ketharas. Collect 10 Untainted Seeds and bring them back to him.", {[71542]=true}},
-+ [96063]={2548,1415,"Riverglades","Gaseous Gold",36,38,16591,"ffffffffffffffff",0,2,272004,8,0,"Look for gas vents beside the marshy ponds southwest of Sleebo Fizzlespout. Collect 8 Marsh Gas Vials and return to him.", {[71542]=true,[71619]=true}},
-+ [96108]={2548,1415,"Riverglades","Poison Tips",36,40,16591,"aa2aaaaa4e0ab3b2",0,2,271776,4,0,"Look for Glade Vipers by the pools south of Rog'mar. Gather 4 samples of Glade Viper Venom and bring them to Neza Bloodsnout.", {[71542]=true}},
-+ [96252]={2482,1414,"Mount Hyjal","Tarnished Treasures",55,58,616,"ffffffffffffffff",0,2,273164,8,0,"Search Wormwing Harpy nests for 8 Tarnished Highfeather Bangles. The bangles are stashed with the unhatched eggs; the quest asks for the jewelry, not the eggs.", {[71542]=true,[71619]=true}},
-+ [96616]={2482,1414,"Mount Hyjal","Herbs for the Bruised and Weary",54,57,616,"aa2aaaaa4e0ab3b2",0,2,274979,12,0,"Look for blue-flowered Hyjal Silphium in the valley north of the quest giver. Gather 12 plants and return with them.", {[71542]=true}},
+ function AT.GetCurrentDungeonBrowseMetadata(q,dungeon)
+     local version,build=safe(GetBuildInfo)
+     local locale=safe(GetLocale)
++    local numberBuild=plain(build) and (type(build)=="number" or type(build)=="string") and tonumber(build)
++    local proof=field(currentDungeonCoreBrowse,q)
++    if proof and field(proof[10],numberBuild)==true then
++        if version~="1.60.1" or (locale~="enUS" and locale~="enGB") or dungeon~=proof[1] then return end
++        local d=field(AT.ForeverLevelGuideQuests,q)
++        local list=field(d,10)
++        if not (field(d,9)==proof[2] and field(d,1)==proof[3] and field(d,2)==proof[4]
++            and field(d,3)==proof[5] and field(d,4)==proof[6] and field(d,5)==proof[7]
++            and field(d,8)==proof[8] and type(list)=="table" and #list==#proof[9]) then return end
++        for i,row in ipairs(proof[9]) do
++            local record=field(list,i)
++            if field(record,1)~=row[1] or field(record,2)~=row[2] or field(record,3)~=row[3] then return end
++        end
++        -- Exact passive metadata only. Source absence never allows a
++        -- generic core definition to bypass the existing build gate.
++        return d
++    end
+     local w=field(currentDungeonBrowse,q)
+         or (build==71619 or build=="71619") and field(currentDungeonBrowse71619,q)
+     if not w or dungeon~=w[1] then return end
+diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
+--- a/NQT/LevelingActivityPlanner.lua
++++ b/NQT/LevelingActivityPlanner.lua
+@@ -880,6 +880,24 @@
+     [95327]={36,40,16591,0,"All's Well That Ends Well",0,1434,0.2736,0.7414,3945,"Caravaneer Ruzzgot",268810,true,2548,255897,"Friz Frazzlespark","item"},
+     [97332]={36,41,33,0,"Twice Misplaced Trust",0,1434,0.2638,0.7357,4631,"Wharfmaster Lozgil",277974,true,2548,259961,"Wharfmaster Whizzbuzz","item"},
+ }
++-- Positive current native report/parcel witness. Source: Efficient Games
++-- quest and NPC records (CC BY 4.0), Wago build-specific UiMap.
++-- Only named confirmed offers and exact recipient/zone records qualify.
++local currentCourierWitness={
++    [493]={"ffffffffffffffff",0,"Silverpine Forest",1415,"Hillsbrad Foothills",1415, {[71542]=true}},
++    [1115]={"ffffffffffffffff",0,"Thousand Needles",1414,"Stranglethorn Vale",1415, {[71542]=true}},
++    [2874]={"ffffffffffffffff",0,"Tanaris",1414,"Stranglethorn Vale",1415, {[71542]=true}},
++    [5762]={"ffffffffffffffff",0,"Thousand Needles",1414,"Stranglethorn Vale",1415, {[71542]=true}},
++    [5763]={"ffffffffffffffff",0,"Desolace",1414,"Stranglethorn Vale",1415, {[71542]=true}},
++    [6030]={"ffffffffffffffff",0,"Winterspring",1414,"Eastern Plaguelands",1415, {[71542]=true}},
++    [91734]={"aa2aaaaa4e0ab3b2",0,"Undercity",1415,"Azshara",1414, {[71542]=true}},
++    [91735]={"aa2aaaaa4e0ab3b2",0,"Orgrimmar",1414,"Azshara",1414, {[71542]=true}},
++    [91737]={"aa2aaaaa4e0ab3b2",0,"Thunder Bluff",1414,"Azshara",1414, {[71542]=true}},
++    [93197]={"ffffffffffffffff",0,"Mount Hyjal",1414,"Winterspring",1414, {[71542]=true}},
++    [95141]={"aa2aaaaa4e0ab3b2",0,"Stranglethorn Vale",1415,"Riverglades",1415, {[71542]=true}},
++    [95144]={"ffffffffffffffff",0,"Tanaris",1414,"Riverglades",1415, {[71542]=true,[71619]=true}},
++    [95327]={"ffffffffffffffff",0,"Stranglethorn Vale",1415,"Riverglades",1415, {[71542]=true,[71619]=true}},
 +}
+ local function courierSide(s)
+     local stamp=type(s)=="table" and s.levelingOfferIdentity
+     if type(stamp)~="table" or type(AT.char)~="table" or stamp.owner~=AT.char
+@@ -928,19 +946,40 @@
+         and type(s.completed)=="table" and s.completed[idq]==false) then return end
+     local locale=get(GetLocale)
+     if locale~="enUS" and locale~="enGB" then return end
++    local witness
+     if r[17] then
+         if type(GetBuildInfo)~="function" then return end
+         local ok,v,build=pcall(GetBuildInfo)
+         if not (ok and ordinary(v) and v=="1.60.1" and ordinary(build)) then return end
+         build=type(build)=="string" and tonumber(build) or build
+-        if build~=71139 and build~=71309 and build~=71346 then return end
++        if build==71542 or build==71619 then
++            witness=currentCourierWitness[idq]
++            local Q=C_QuestLog
++            local rok,_,_,race=pcall(UnitRace,"player")
++            local cok,_,_,class=pcall(UnitClass,"player")
++            if not rok or not cok or not ordinary(race) or not ordinary(class) then return end
++            local chart=get(C_Map and C_Map.GetMapInfo,r[7])
++            local nativeTitle=get(Q and Q.GetTitleForQuestID,idq)
++            if not (witness and witness[7][build] and q.eligible==true and q.name==r[5]
++                and not q.journeyActiveRepeat and (nativeTitle==nil or nativeTitle==r[5]) and id(race) and id(class)
++                and d[5]==witness[1] and d[8]==witness[2] and witness[2]==0
++                and get(AT.QuestCatalogRaceAllows,d[5],race,side)==true
++                and get(Q and Q.IsOnQuest,idq)==false and get(Q and Q.IsQuestFlaggedCompleted,idq)==false
++                and get(Q and Q.IsQuestDisabledForSession,idq)==false and get(Q and Q.IsFailed,idq)==false
++                and get(UnitOnTaxi,"player")==false
++                and type(chart)=="table" and ordinary(chart.mapID) and ordinary(chart.name)
++                and ordinary(chart.parentMapID) and ordinary(chart.mapType)
++                and chart.mapID==r[7] and chart.name==witness[3] and chart.parentMapID==witness[4]
++                and (chart.mapType==3 or chart.mapType==2 and r[7]>=1453 and r[7]<=1458)) then return end
++        elseif build~=71139 and build~=71309 and build~=71346 then return end
+     end
+     local method=q.journeyOffers and q.journeyOffers[offer.id]
+     if method=="map_offer" then
+         local p=q.levelingOfferPoints and q.levelingOfferPoints[offer.id]
+         local actor=get(AT.GetLevelGuideOfferActor,q,offer.id)
+         if not (p and p.map==r[7] and coordinate(p.x) and coordinate(p.y)
+-            and math.abs(p.x-r[8])+math.abs(p.y-r[9])<=.0035 and (not actor or actor==r[11])) then return end
++            and math.abs(p.x-r[8])+math.abs(p.y-r[9])<=.0035 and (not actor or actor==r[11])
++            and (not witness or q.journeyNativeOfferActors and q.journeyNativeOfferActors[offer.id]==r[11])) then return end
+     elseif method=="gossip" or method=="greeting" or method=="detail" then
+         if not (s.currentMap==r[7] and q.journeyLiveOfferEntity==r[10] and q.journeyLiveOfferActor==r[11]) then return end
+     else return end
+@@ -955,6 +994,9 @@
+     if not (f and f.map==r[14] and f.entity==r[15] and f.actor==r[16] and f.map~=r[7]) then return end
+     local chart=get(C_Map and C_Map.GetMapInfo,f.map)
+     if not (chart and (chart.mapType==2 or chart.mapType==3) and text(chart.name)) then return end
++    if witness and not (ordinary(chart.mapID) and ordinary(chart.name) and ordinary(chart.parentMapID) and ordinary(chart.mapType)
++        and chart.mapID==r[14] and chart.name==witness[5] and chart.parentMapID==witness[6]
++        and (chart.mapType==3 or chart.mapType==2 and r[14]>=1453 and r[14]<=1458)) then return end
+     return {map=f.map,actor=f.actor,area=chart.name,item=id(r[12]) and r[12] or nil,
+         report=r[17]=="report" or nil}
+ end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -172,8 +140,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2321
-+## Version: 1.5.2322
+-## Version: 1.5.2322
++## Version: 1.5.2323
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
