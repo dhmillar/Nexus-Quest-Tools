@@ -396,20 +396,45 @@ local sameTitleFaction={
     [95991]={95992,"Alliance","WANTED: Ghostmaw",16591,42},
     [97173]={97198,"Alliance","Blackmaw Magic",16554,59},
 }
+-- Exact 71619 publisher title/area/level/opposite-race-mask pairs.
+-- A pair must still be exactly the two displayed catalogue matches.
+local sameTitleFaction71619={
+    [1222]={1270,"Alliance","Stinky's Escape",15,37},
+    [4101]={4102,"Alliance","Cleansing Felwood",361,55},
+    [89001]={91488,"Alliance","Home on the Range",16,48},
+    [89015]={91611,"Alliance","Deadliest Catch",16,56},
+    [91881]={94782,"Alliance","The Western Post",616,57},
+    [92433]={97119,"Alliance","Now We're Cooking",616,57},
+    [92449]={95026,"Alliance","Blight No More",616,58},
+    [92591]={92592,"Alliance","Final Death",616,59},
+    [92609]={95027,"Horde","Feathers in Flight",616,57},
+    [92646]={93835,"Horde","Confront Lorthuna",16593,12},
+    [94745]={94889,"Horde","Carving a Path",16591,44},
+    [94768]={94890,"Horde","Bring Me His Head",16591,46},
+    [94972]={94984,"Horde","Tome of Twilight",16842,44},
+    [94974]={94981,"Horde","Key Ingredients",16842,41},
+    [95991]={95992,"Alliance","WANTED: Ghostmaw",16591,42},
+    [96773]={97196,"Alliance","The Coldbringer's Eye",722,41},
+    [94969]={95056,"Alliance","Krol'dok No More!",16842,42},
+}
 local sameTitleFactionBuild
 local function factionBranchScope()
     if sameTitleFactionBuild~=nil then return sameTitleFactionBuild end
     local get=GetBuildInfo
     local ok,version,build
     if plain(get) and type(get)=="function" then ok,version,build=pcall(get) end
-    sameTitleFactionBuild=not not (ok and plain(version) and version=="1.60.1"
-        and plain(build) and (build==71542 or build=="71542") and call(GetLocale)=="enUS")
+    sameTitleFactionBuild=false
+    if ok and plain(version) and version=="1.60.1" and plain(build) and call(GetLocale)=="enUS" then
+        if build==71542 or build=="71542" then sameTitleFactionBuild=71542
+        elseif build==71619 or build=="71619" then sameTitleFactionBuild=71619 end
+    end
     return sameTitleFactionBuild
 end
 local function annotateFactionBranches(found,total,offset,input)
     if offset~=0 or total~=2 or #found~=2 then return end
     local a,b=found[1],found[2]
-    local pair=sameTitleFaction[a.id]
+    local build=factionBranchScope()
+    local pair=build==71619 and sameTitleFaction71619[a.id] or build==71542 and sameTitleFaction[a.id]
     if not (pair and b.id==pair[1] and a.source=="catalog" and b.source=="catalog"
         and a.title==pair[3] and b.title==a.title and input:lower()==a.title:lower()
         and a.level==pair[5] and b.level==a.level and a.zoneKey==b.zoneKey and a.zoneKey~="unknown") then return end
@@ -421,7 +446,7 @@ local function annotateFactionBranches(found,total,offset,input)
         and field(first,3)==pair[4] and field(second,3)==pair[4]
         and field(first,2)==pair[5] and field(second,2)==pair[5]
         and field(first,5)==(pair[2]=="Alliance" and alliance or horde)
-        and field(second,5)==(opposite=="Alliance" and alliance or horde) and factionBranchScope() then
+        and field(second,5)==(opposite=="Alliance" and alliance or horde) then
         a.branchFaction,b.branchFaction=pair[2],opposite
     end
 end
@@ -509,6 +534,43 @@ local currentParentSearch={
     [89340]={16335,"Preposterously Prosed Postage",60},
     [89381]={16335,"Pin Cushion",60,true},
 }
+-- Exact native 71619 quest AreaTable category joins. Quest Search only:
+-- no addition to dungeon membership, playable availability, route or map
+-- geometry. An existing non-unknown location or contrary source wins.
+local searchDungeonCategory71619={
+    [2199]={"Uldaman","Lore for a Price",37,41,1517,81,"55155555b1354c4d",0,{{2,2842,5}}},
+    [2923]={"Gnomeregan","Tinkmaster Overspark",20,26,133,81,"ffffffffffffffff",0,{}},
+    [2953]={"Gnomeregan","More Sparklematic Action",25,30,133,81,"ffffffffffffffff",0,{{2,9308,1},{3,0,300}}},
+    [4601]={"Gnomeregan","The Sparklematic 5200!",25,30,133,81,"ffffffffffffffff",0,{{2,9308,1},{3,0,300}}},
+    [4602]={"Gnomeregan","The Sparklematic 5200!",25,30,133,81,"ffffffffffffffff",0,{{2,9308,1},{3,0,300}}},
+    [4603]={"Gnomeregan","More Sparklematic Action",25,30,133,81,"ffffffffffffffff",0,{{2,9308,1},{3,0,300}}},
+    [4606]={"Gnomeregan","The Sparklematic 5200!",25,30,133,81,"ffffffffffffffff",0,{}},
+    [94997]={"Krol'dok Stronghold","Lingering Essence",38,42,16842,0,"55155555b1354c4d",0,{}},
+    [95056]={"Krol'dok Stronghold","Krol'dok No More!",40,42,16842,81,"aa2aaaaa4e0ab3b2",0,{}},
+    [95810]={"Excavation Site: Wetlands","Lost Relic Carry",24,31,16732,81,"55155555b1354c4d",0,{{2,270865,1}}},
+    [96369]={"Alcaz Prison","Bad News for Folkar",48,53,16620,81,"aa2aaaaa4e0ab3b2",0,{}},
+}
+local function currentSearchDungeonCategory(q,record,name,area,level)
+    local w=searchDungeonCategory71619[q]
+    if not w or factionBranchScope()~=71619 or name~=w[2] or area~=w[5] or level~=w[4] then return end
+    if field(record,9)~=w[2] or field(record,1)~=w[3] or field(record,2)~=w[4]
+        or field(record,3)~=w[5] or field(record,4)~=w[6] or field(record,5)~=w[7]
+        or field(record,8)~=w[8] or call(AT.ForeverDungeonName,nil,w[1])~=w[1] then return end
+    local goals=field(record,10)
+    if type(goals)~="table" or #goals~=#w[9] then return end
+    local n=0
+    for k in pairs(goals) do
+        if not id(k) or k>#w[9] then return end
+        n=n+1
+    end
+    if n~=#w[9] then return end
+    for i,t in ipairs(w[9]) do
+        local o=field(goals,i)
+        if field(o,1)~=t[1] or field(o,2)~=t[2] or field(o,3)~=t[3] then return end
+    end
+    local scope="dungeon:"..(strlower or string.lower)(w[1]):gsub("’","'"):gsub("^the%s+",""):gsub("%s+$","")
+    return scope,w[1]
+end
 local cache
 local function build()
     if cache then return cache end
@@ -542,9 +604,13 @@ local function build()
                     if dungeon then key,label="dungeon:"..fold(dungeon),dungeon end
                 end
             end
+            local level=field(live,2) or field(old,2)
+            if not development and not older[q] and not linked and (not key or key=="unknown") then
+                local category,categoryLabel=currentSearchDungeonCategory(q,old,name,area,level)
+                if category then key,label=category,categoryLabel end
+            end
             if development then key,label="internal","Internal catalog records" end
             key,label=key or "unknown",label or unknown
-            local level=field(live,2) or field(old,2)
             if not id(level) then level=nil end
             local row={id=q,title=name,zoneKey=key,zoneLabel=label,level=level,previewMap=not development and field(place,"previewMap") or nil,
                 source=development and "internal" or older[q] and "archive" or "catalog",observedBuild=older[q],normalized=fold(name)}
