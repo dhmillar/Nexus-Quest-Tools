@@ -1,13 +1,14 @@
-# Nexus Quest Tools 1.5.2334
+# Nexus Quest Tools 1.5.2335
 
-## Flight countdown reliability
-- Repairs route timing when an addon replaces the native booking function after the taxi map has already opened. A subsequent visible native board update rebinds only the current public secure hook, preserving exact itinerary and known duration instead of incorrectly falling back to an unidentified elapsed timer.
-- Detects late replacements of the early-landing function during a confirmed flight. Observed early landing clears the countdown; a ride with an uncertain hook gap cannot be used to learn a full-route duration. Failed rebinding is throttled and there is no new background taxi-map scan.
+## Druid Smart Shift
+- Compact equivalent native conditions to accommodate longer localized shapeshift names within WoW's 255-byte macro limit.
+- Retains the exact Aquatic/preferred alternation, Bear/Cat combat alternation, Travel/preferred outdoor alternation, and native next-cast tooltip. No spell is cast by addon code.
+- If a fully known learned-form bar cannot fit the macro limit, the existing owned character macro is temporarily made inert outside combat instead of retaining stale stance indices. It becomes usable again when an ordinary valid body is available; no new idle macro is created.
 
-## Leftover quest item bag markers
-- Restores the centered red trash marker on current, ordinary visible bag buttons when Blizzard, Baganator or EnhanceQoL supplies or replaces a layout method after its initial setup. Old bag buttons are cleared on layout changes, and retired wrapper callbacks no longer repaint twice.
-- Keeps the original 30% icon size and the strict existing quest-item eligibility and future-use protection. Unreadable replay flags or native button state cannot authorize a red marker.
-- Defers marker creation, hook registration and geometry changes while combat lockdown is active or unreadable. Ordinary stable markers stay usable; layout changes resume after combat. The existing Shift-right-click and tooltips remain intact.
+## Clam shortcut
+- Prevents the one-click clam action when a loaded merchant, bank, trading or other interaction surface cannot positively confirm it is hidden, or the native cursor state is unavailable.
+- Rechecks the same native carried-bag API and exact slot identity before the hardware-click action, including changes during the census. A retired bag reader cannot authorize use of a stale slot.
+- When the previous visible clam's bag source is temporarily unavailable, retain the dimmed icon with an unknown count and no armed item action. Normal readable inventory refresh restores the actual item icon/count and one-clam-per-click action. Combat protection and existing quest-start notifications remain unchanged.
 
 ## Verification
-12,992 offline assertions: 620 flight countdown, 12,027 bag catalog/marker/lifecycle and independent quest-link checks, and 345 packaged routing checks. All 136 Lua 5.1 files compile; deterministic 161-file ZIP and reversible three-file patch. No actual WoW client or SavedVariables access.
+16,644 offline assertions: 16,122 Druid macro conditional/byte-limit, 177 clam behavior/interaction and stale-source guard checks, and 345 packaged routing checks. All 136 Lua 5.1 files compile; deterministic 161-file ZIP and reversible three-file patch. No actual WoW client or SavedVariables access.
