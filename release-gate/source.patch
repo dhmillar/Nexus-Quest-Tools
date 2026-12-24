@@ -1,3 +1,40 @@
+diff --git a/NQT/HunterAmmoVendor.lua b/NQT/HunterAmmoVendor.lua
+--- a/NQT/HunterAmmoVendor.lua
++++ b/NQT/HunterAmmoVendor.lua
+@@ -51,13 +51,17 @@
+     listenStock(not settled)
+ end
+ local function lowAmmo()
+-    if not enabled() then return end
++    if not enabled() then
++        local _,class=call(UnitClass,"player")
++        return nil,explicitOptOut() or type(class)=="string" and class~="" and class~="HUNTER"
++    end
+     local ammo = AT.HunterAmmo and call(AT.HunterAmmo.GetState)
+     if type(ammo)~="table" or not number(ammo.count,0,1e9) or not number(ammo.itemID,1,1e9)
+-        or (ammo.kind~="arrow" and ammo.kind~="bullet") then return end
++        or not plain(ammo.kind) or (ammo.kind~="arrow" and ammo.kind~="bullet") then return end
+     local threshold = AT.db.hunterAmmoVendorThreshold
+     if not number(threshold,0,1e9) then threshold=400 end
+     if ammo.count<=threshold then return ammo end
++    return nil,true -- an actual count above threshold retires the dismissal
+ end
+ local function itemKind(id)
+     local reader = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+@@ -256,9 +260,11 @@
+     prompt:SetPoint("BOTTOM",UIParent,"BOTTOMLEFT",x,y)
+ end
+ local function refresh()
+-    local ammo=lowAmmo()
++    local ammo,settled=lowAmmo()
+     if not ammo then
+-        seenItem,ignored=nil,{}
++        -- Missing inventory metadata is not a refill or a new ammo type.
++        -- Hide the stale prompt but retain the player's Not now decision.
++        if settled then seenItem,ignored=nil,{} end
+         hide()
+         return
+     end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,122 +42,48 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2339
-+## Version: 1.5.2340
+-## Version: 1.5.2340
++## Version: 1.5.2341
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -598,12 +598,31 @@
- do
-     local Q=C_QuestLog
-     local prior,departed,queue,accepting={},{},{},{}
--    local active,scanPending,sendPending
-+    local active,scanPending,sendPending,rosterKey
-     local function id(v) return number(v) and v>0 and v%1==0 end
-     local function partyChat()
-         if not AT.db or AT.db.enabled==false or AT.db.rankQuestPartyAnnouncements~=true
-             or not eq(call(IsInGroup),true) or not eq(call(IsInRaid),false) then return nil end
-         return C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
+diff --git a/NQT/PetBar.lua b/NQT/PetBar.lua
+--- a/NQT/PetBar.lua
++++ b/NQT/PetBar.lua
+@@ -55,8 +55,17 @@
+     leasePending=nil
+     settingMode=wanted
+     local leased=db.petBarNameplateLease
+-    if (leased==modernPetCVar or leased==legacyPetCVar) and (not wanted or getPetCVar(leased)~="1") then
+-        if getPetCVar(leased)~="1" or setPetCVar(leased,"0") then db.petBarNameplateLease=nil end
++    if leased==modernPetCVar or leased==legacyPetCVar then
++        local current=getPetCVar(leased)
++        -- A cold or restricted read is not an external edit. Keep the
++        -- exact previous ownership record and retry on a later normal
++        -- refresh; never infer the value or write to another category.
++        if current~="0" and current~="1" then settingMode=nil;return end
++        if current=="0" then db.petBarNameplateLease=nil
++        elseif not wanted then
++            if setPetCVar(leased,"0") then db.petBarNameplateLease=nil
++            elseif getPetCVar(leased)==nil then settingMode=nil end
++        end
+     end
+     if not wanted then return end
+     -- Opt into only the companion category: do not change player/NPC plates
+@@ -75,7 +84,15 @@
+     if type(lease)~="table" then lease=nil end
+     local prior=lease and tonumber(lease.prior)
+     local applied=lease and tonumber(lease.applied)
+-    local owned=prior and applied and prior>0 and applied>prior and applied<=45 and value==applied
++    local validLease=prior and applied and prior>0 and applied>prior and applied<=45
++    -- An unreadable native distance cannot establish either restoration
++    -- or a later external edit. Keep a valid lease until a readable value
++    -- arrives on an ordinary refresh, without forcing the CVar.
++    if not value or value~=value or value<=0 or value>=math.huge then
++        if not wanted then rangeMode=false end
++        if validLease then return end
 +    end
-+    -- Party announcements do not depend on the optional party-progress
-+    -- feature. Coalesce a roster notification only when the complete public
-+    -- membership is positively unchanged (slot order is not membership).
-+    local function rosterIdentity()
-+        if type(GetNumSubgroupMembers)~="function" or type(UnitGUID)~="function" then return false end
-+        local count=call(GetNumSubgroupMembers)
-+        if not id(count) or count>4 then return end
-+        local owner=call(UnitGUID,"player")
-+        if not is(owner,"string") or not owner:match("^Player%-[%w%-]+$") then return end
-+        local members,seen={}, {[owner]=true}
-+        for i=1,count do
-+            local guid=call(UnitGUID,"party"..i)
-+            if not is(guid,"string") or not guid:match("^Player%-[%w%-]+$") or seen[guid] then return end
-+            seen[guid]=true
-+            members[#members+1]=guid
-+        end
-+        table.sort(members)
-+        return owner..":"..table.concat(members,"|")
-     end
-     local function cleanChatText(text)
-         if not is(text,"string") then return end
-@@ -620,11 +639,17 @@
-     end
-     local function reset()
-         prior,departed,queue,accepting={},{},{},{}
--        active,scanPending,sendPending=nil,nil,nil
-+        active,scanPending,sendPending,rosterKey=nil,nil,nil,nil
-     end
-     local function sendNext()
-         local send=partyChat()
-         if type(send)~="function" then reset();return end
-+        local live=rosterIdentity()
-+        if live==nil or live~=rosterKey then
-+            -- A timer can run before GROUP_ROSTER_UPDATE is delivered.
-+            -- Keep the legacy event-only behavior only when APIs are absent.
-+            queue={};scanPending=nil;rosterKey=live;return
-+        end
-         local message=table.remove(queue,1)
-         if not message then return end
-         call(send,message,"PARTY")
-@@ -712,7 +737,7 @@
-     end
-     function AT.RefreshRankQuestAnnouncements()
-         reset()
--        if type(partyChat())=="function" then active=true;activeQuestScan(false) end
-+        if type(partyChat())=="function" then active=true;rosterKey=rosterIdentity();activeQuestScan(false) end
-     end
-     local function onEvent(_,event,a,b)
-         if type(partyChat())~="function" then reset();return end
-@@ -721,8 +746,11 @@
-             if event~="QUEST_ACCEPTED" then return end
-         end
-         if event=="GROUP_ROSTER_UPDATE" then
--            queue={} -- do not replay pending chat to a changed roster
-+            local live=rosterIdentity()
-+            if type(live)=="string" and live==rosterKey then return end
-+            queue={} -- do not replay pending chat to a changed or unknown roster
-             scanPending=nil
-+            rosterKey=live
-             activeQuestScan(false)
-             return
-         end
-diff --git a/NQT/QuestStartAlert.lua b/NQT/QuestStartAlert.lua
---- a/NQT/QuestStartAlert.lua
-+++ b/NQT/QuestStartAlert.lua
-@@ -119,20 +119,29 @@
-     if not bags or not quests or type(bags.GetContainerItemQuestInfo)~="function" then return end
-     local index=witnessIndex()
-     if not guideSlots or guideSlotIndex~=index or guideSlotOwner~=AT.char then
--        guideSlots,guideSlotIndex,guideSlotOwner,guidePhaseCounts={},index,AT.char,{}
-+        -- A partially loaded bag layout is not an empty bag census. Don't
-+        -- cache it or authorize a single-copy phase while another bag is
-+        -- unreadable. A later ordinary Guide refresh can recover without
-+        -- requiring a bag move or a reload.
-+        AT.InvalidateLevelGuideBagStarts()
-+        local slots,phaseCounts={},{}
-         if possibleGuideStarter(index) then
-             local last=positive(NUM_BAG_SLOTS) and math.min(4,NUM_BAG_SLOTS) or 4
-             for bag=0,last do
-                 local size=call(bags.GetContainerNumSlots,bag)
--                for slot=1,positive(size) and math.min(100,size) or 0 do
-+                if not readable(size,"number") or size<0 or size>100 or size%1~=0 then
-+                    return {}
-+                end
-+                for slot=1,size do
-                     local item=itemAt(bag,slot)
-                     if positive(item) and (positive(index[item]) or guideNativePhases[item]) then
--                        guideSlots[#guideSlots+1]={bag=bag,slot=slot,item=item}
--                        if guideNativePhases[item] then guidePhaseCounts[item]=(guidePhaseCounts[item] or 0)+1 end
-+                        slots[#slots+1]={bag=bag,slot=slot,item=item}
-+                        if guideNativePhases[item] then phaseCounts[item]=(phaseCounts[item] or 0)+1 end
-                     end
-                 end
-             end
-         end
-+        guideSlots,guideSlotIndex,guideSlotOwner,guidePhaseCounts=slots,index,AT.char,phaseCounts
-     end
-     local found={}
-     for _,r in ipairs(guideSlots) do
++    local owned=validLease and value==applied
+     if not wanted then
+         rangeMode=false
+         if owned then setPetCVar(key,tostring(prior)) end
