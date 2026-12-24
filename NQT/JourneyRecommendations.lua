@@ -10,6 +10,7 @@ end
 local function id(v)return number(v) and v>0 and v%1==0 end
 local function scoreN(v,cap) return number(v) and math.min(cap,math.max(0,v)) or 0 end
 local function text(v) return type(v)=="string" and v~="" and v or nil end
+local function flag(v) return (not issecretvalue or not issecretvalue(v)) and v==true end
 local function classify(q,locked)
  -- Rows in the prerequisite bucket are previews, even if retained fields
  -- contain an old offer or held state. A genuine journal row is separate.
@@ -64,7 +65,7 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
  local allowDungeon=profile.dungeons==true
  local catchup=type(profile.catchup)=="table" and profile.catchup or {}
  local signals=type(profile.signals)=="table" and profile.signals or {}
- local rowsByQuest,plans={},{}
+ local rowsByQuest,plans,negative={}, {}, {}
  local rowsSeen=0
  for _,p in ipairs(type(snapshot.places)=="table" and snapshot.places or {}) do
   if type(p)=="table" and kinds[p.kind] and (id(p.id or p.map) or text(p.id)) then
@@ -83,6 +84,16 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
        if s.completed==true then action,allowed,reason="complete",false,"completed"
        elseif s.eligible==false then allowed,reason=false,"not_eligible"
        elseif action=="pick_up" and s.offer==false then allowed,reason=false,"offer_lost" end
+      end
+      -- Current held failure or unavailable state is a negative fact,
+      -- not an actionable objective. Native failure can arrive after a
+      -- snapshot was painted. A second zone/dungeon mirror cannot erase
+      -- the same quest's positive negative-state evidence.
+      local failed=flag(q.journeyFailed) or type(s)=="table" and flag(s.failed)
+      local unavailable=flag(q.journeyUnavailable)
+      if failed or unavailable then
+       if failed or not negative[q.id] then negative[q.id]=failed and "failed" or "not_eligible" end
+       if action~="complete" then allowed,reason=false,negative[q.id] end
       end
       if not reason and p.kind=="dungeon" and not allowDungeon then allowed,reason=false,"dungeon_opt_in"
       elseif not reason and action=="pick_up" and slots==0 then allowed,reason=false,"log_full"
@@ -137,6 +148,10 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
     end
    end
   end
+ end
+ for q,reason in pairs(negative) do
+  local row=rowsByQuest[q]
+  if row then row.actionable,row.blockedReason,row.route,row.requiresRevalidation=false,reason,nil,false end
  end
  local sequence
  local S=AT.GuidedSequence

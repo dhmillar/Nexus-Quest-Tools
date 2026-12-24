@@ -12581,7 +12581,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     nearby=pickupProximity(source.q,place,map,originForPickup)
                     if nearby then withPosition=withPosition+1 end
                 end
-                evidence[q]={completed=f.turnedIn,offer=source.offer,eligible=f.eligible,proximity=nearby}
+                evidence[q]={completed=f.turnedIn,offer=source.offer,eligible=f.eligible,failed=f.failed,proximity=nearby}
             end
             if withPosition>=2 then pickupMotion=origin
             else

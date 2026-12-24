@@ -25,7 +25,14 @@ local function enabled()
     return AT.db and AT.db.enabled~=false and AT.db.groupEscortConfirm~=false
 end
 local function grouped()
-    return read(IsInGroup)==true or read(IsInRaid)==true
+    -- A positive group or raid state is sufficient, but an unreadable
+    -- native value is not proof the player is solo. Avoid an unintended
+    -- accept while the group roster is still settling.
+    local group=read(IsInGroup)
+    if group==true then return true end
+    local raid=read(IsInRaid)
+    if raid==true then return true end
+    if group==false and raid==false then return false end
 end
 local function qid(v)
     return ordinary(v) and type(v)=="number" and v>0 and v%1==0 and v<2147483648
@@ -76,7 +83,11 @@ function AT.GetGroupEscortReason(id,objectiveText)
     return nil
 end
 local function detail()
-    return method(QuestFrame,"IsShown")==true and method(QuestFrameDetailPanel,"IsShown")==true
+    local quest=method(QuestFrame,"IsShown")
+    if quest==false then return false end
+    local detail=method(QuestFrameDetailPanel,"IsShown")
+    if detail==false then return false end
+    if quest==true and detail==true then return true end
 end
 local function manualOffer(id)
     if not qid(id) or not detail() or read(GetQuestID)~=id then return false end
@@ -96,7 +107,7 @@ local function clear()
     end
 end
 local function valid(data)
-    return data and data==pending and enabled() and grouped() and read(InCombatLockdown)==false
+    return data and data==pending and enabled() and grouped()==true and read(InCombatLockdown)==false
         and rawequal(data.button,button) and rawequal(button,QuestFrameAcceptButton)
         and rawequal(data.callback,original) and StaticPopupDialogs and rawequal(StaticPopupDialogs[KEY],ownedDialog)
         and manualOffer(data.id) and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
@@ -131,7 +142,15 @@ local function guardedClick(self,mouse,...)
     -- replacement offer, even if its numeric ID happens to be unchanged.
     if not rawequal(self,button) or not rawequal(button,QuestFrameAcceptButton)
         or not safeButton(button) or method(button,"GetScript","OnClick")~=wrapper then return end
-    if not enabled() or not grouped() or not detail() then return original(self,mouse,...) end
+    if not enabled() then return original(self,mouse,...) end
+    local group=grouped()
+    if group==false then return original(self,mouse,...) end
+    local shown=detail()
+    if shown==false then return original(self,mouse,...) end
+    if shown~=true then
+        say("Quest confirmation is waiting for the native quest window. Reopen the offer and try again.")
+        return
+    end
     local id=read(GetQuestID)
     if not qid(id) then
         say("Escort confirmation could not read this quest ID. Read the quest and use the native Accept button after disabling the guard if needed.")
@@ -141,6 +160,10 @@ local function guardedClick(self,mouse,...)
     if read(QuestGetAutoAccept)==true or read(C_QuestLog and C_QuestLog.IsOnQuest,id)==true then return original(self,mouse,...) end
     local reason=AT.GetGroupEscortReason(id,read(GetObjectiveText))
     if not reason then return original(self,mouse,...) end
+    if group~=true then
+        say("Escort confirmation is waiting for your group status. Click Accept again once it is available.")
+        return
+    end
     if read(InCombatLockdown)~=false or not manualOffer(id) or not installDialog() then
         say("Cannot confirm this group quest right now. Leave combat or open the quest offer again.")
         return
