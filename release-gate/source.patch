@@ -1,242 +1,141 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -14,6 +14,8 @@
- -- the existence of a row or native tracking icon alone does not.
- local gatheringLines={herb={182,2944},ore={186,2946}}
- local observingNative=false
-+local initialRetry, pausedNotice=false,false
-+local recoveryAt, recoveryCount, recoveryWindow, reseedElapsed = 0,0,0,0
- local DEFAULT_SIZE,DEFAULT_OFFSET=112,-48
- local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
- local inWorld=true
-@@ -343,20 +345,27 @@
-     if next(ledger)==nil then AT.db.gathererCVarRestore=nil;started=false;observingNative=false;return true end
-     return false
+diff --git a/NQT/CharacterGear.lua b/NQT/CharacterGear.lua
+--- a/NQT/CharacterGear.lua
++++ b/NQT/CharacterGear.lua
+@@ -11,7 +11,9 @@
+ -- verified against Gethe/wow-ui-source 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac.
+ local equippedWeaponSkillBuilds={ [71427]=true,[71542]=true,[71619]=true }
+ local weaponSkillRetryBuilds={ [71542]=true,[71619]=true }
+-local gearCombatReceiptBuilds={ [71427]=true,[71542]=true }
++-- Verified stock 71619 layout and positive tooltip/item receipts.
++-- No additional missing-enhancement eligibility is conferred.
++local gearCombatReceiptBuilds={ [71427]=true,[71542]=true,[71619]=true }
+ local missingEnhancementBuilds={ [71427]=true }
+ -- Names, positions and native inventory IDs are checked against the active
+ -- stock paper doll. Cosmetic/stack counters (shirt/tabard/ammo) are not gear.
+@@ -1062,6 +1064,8 @@
+     local rules,verifyAbsence,gearBuild
+     if checkDetail then rules,verifyAbsence,gearBuild=knownRules(missingEnhancementBuilds) end
+     local ch=_G.CharacterFrame
++    local currentPositiveReceipt=gearBuild==71619 and paper==_G.PaperDollFrame and shown(ch)
++        and field(ch,"activeSubframe")=="PaperDollFrame" and type(AT.char)=="table"
+     local strict71542=gearBuild==71542 and paper==_G.PaperDollFrame and shown(ch)
+         and field(ch,"activeSubframe")=="PaperDollFrame" and type(AT.char)=="table"
+     local ilvlSize=points("characterGearILVLTextSize",12,9,16)
+@@ -1126,7 +1130,7 @@
+                 -- qualify here; unreadable levels or GUID-only proof stay quiet.
+                 local capture=exactEmpty and (not checkLevel or iLevel or noItemLevel)
+                 label,gems,tooltipUncertain,typedTooltip,proof,inventoryNoResult,identityConflict=
+-                    enchantData(slot,id,verifyAbsence,capture,strict71542 and visible[token][3] and link)
++                    enchantData(slot,id,verifyAbsence,capture,(strict71542 or currentPositiveReceipt) and visible[token][3] and link)
+                 local ranged=token=="RangedSlot"
+                 local scope=rules and ranged and scopeTarget(link,id,iLevel)
+                 local unnamed=not label and enchant and enchant>0
+@@ -1243,7 +1247,7 @@
+             if paper~=panel then return end
+             if not combat() then queue();return end
+             local version,build=safe(GetBuildInfo)
+-            local check=version=="1.60.1" and tonumber(build)==71542
++            local check=version=="1.60.1" and (tonumber(build)==71542 or tonumber(build)==71619)
+             local pending=paintCombat(nil,check)
+             if not pending or combatReopen or not (C_Timer and type(C_Timer.After)=="function") then return end
+             local receipt,rev=renderReceipt,revision
+diff --git a/NQT/CharacterStats.lua b/NQT/CharacterStats.lua
+--- a/NQT/CharacterStats.lua
++++ b/NQT/CharacterStats.lua
+@@ -549,12 +549,18 @@
+     return call(ch.IsShown,ch)==false and call(paper.IsShown,paper)==true and call(pane.IsShown,pane)==true
  end
-+local function nativeAvailable()
-+    return UIParent and type(UIParent.CreateLine)=="function" and type(SetUnitCursorTexture)=="function"
-+        and type(UnitIsGameObject)=="function" and C_NamePlate and type(C_NamePlate.GetNamePlateForUnit)=="function"
+ 
++-- Current native CharacterFrame close/reopen and equipped skill contracts
++-- verified at Forever 71619, Gethe/wow-ui-source 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac.
++local function supportedCombatSkillProjection()
++    local version,build=call(GetBuildInfo)
++    build=tonumber(build)
++    return version=="1.60.1" and (build==71427 or build==71542 or build==71619)
 +end
- local function apply()
-     if started then return true end
-     if not enabled() or not inWorld or not outOfCombat() or lueurLoaded() or isGamepad() then return false end
-     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
-     if not restore() then return false end
--    if not UIParent or type(UIParent.CreateLine)~="function" or type(SetUnitCursorTexture)~="function"
--        or type(UnitIsGameObject)~="function" or not C_NamePlate or type(C_NamePlate.GetNamePlateForUnit)~="function" then
--        sessionPaused=true;notify("Gatherer paused: native object highlighting is not available on this client.");return false
--    end
-+    if not nativeAvailable() then
-+        sessionPaused=true
-+        if not pausedNotice then pausedNotice=true;notify("Gatherer is waiting for native object highlighting to become available.") end
-+        return false
-+    end
-+    sessionPaused=false;pausedNotice=false
-     local plan={}
-     for _,spec in ipairs(cvars) do
-         local current=cget(spec[1])
-         if not current then
--            started=true;observingNative=true;notify("Gatherer is using available native object markers without changing Interact settings.");return true
-+            started=true;observingNative=true;initialRetry=true
-+            notify("Gatherer is using available native object markers while Interact settings load.");return true
++
+ local function parkClosedProjection()
+     if not UI.character or call(UI.character.IsShown,UI.character)~=false then return false end
+     clearWeaponLoad()
+-    local version,build=call(GetBuildInfo)
+-    build=tonumber(build)
+-    if version~="1.60.1" or (build~=71427 and build~=71542) then return false end
++    if not supportedCombatSkillProjection() then return false end
+     local p,ch,paper,pane=exactProjection()
+     if not (p and not UI.edit and closedProjection(ch,paper,pane)
+         and field(pane,"elementData")==UI.raw) then return false end
+@@ -598,10 +604,8 @@
+     -- only the three public equipped weapon slots and their skill lines;
+     -- never refresh protected stock stats, create rows or move frames.
+     if not exactProjection() then release();return end
+-    local version,build=call(GetBuildInfo)
+-    build=tonumber(build)
+     local verified={}
+-    if version=="1.60.1" and (build==71427 or build==71542) then
++    if supportedCombatSkillProjection() then
+         local needed=false
+         for _,panel in pairs(UI.panels or {}) do
+             for _,card in ipairs(panel.cards) do
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -1883,7 +1883,7 @@
          end
-         if not sameValue(current,spec[2]) and (not spec[3] or (tonumber(current) or 0)<tonumber(spec[2])) then
-             plan[#plan+1]={spec[1],current,spec[2]}
-@@ -366,20 +375,82 @@
-     for _,row in ipairs(plan) do
-         AT.db.gathererCVarRestore[row[1]]={original=row[2],applied=row[3]}
-         if not cset(row[1],row[3]) then
--            restore();started=true;observingNative=true;notify("Gatherer is using available native object markers; WoW did not accept a setting.");return true
--        end
--    end
--    started=true;observingNative=false
-+            restore();started=true;observingNative=true;initialRetry=true
-+            notify("Gatherer is using available native object markers; WoW did not accept a setting.");return true
-+        end
-+    end
-+    started=true;observingNative=false;initialRetry=false
-     return true
- end
--local function settingsStillOwned()
--    if not started then return true end
-+-- Distinguish a temporary unreadable setting from a proven reset. A
-+-- player/addon choosing any new value must be respected. Only reapply
-+-- a value previously owned by this opt-in feature that returned to the
-+-- recorded pre-enable value, with a small recovery budget per window.
-+local function settingDrift()
-+    if not started then return "ready" end
-+    local ledger=AT.db and AT.db.gathererCVarRestore
-+    local resets={}
-     for _,spec in ipairs(cvars) do
--        local v=cget(spec[1])
--        local matches=spec[3] and v and (tonumber(v) or -1)>=tonumber(spec[2]) or sameValue(v,spec[2])
--        if not matches then return false end
--    end
--    return true
-+        local k=spec[1];local v=cget(k)
-+        if v==nil then return "unreadable" end
-+        local matches=spec[3] and (tonumber(v) or -1)>=tonumber(spec[2]) or sameValue(v,spec[2])
-+        if not matches then
-+            local row=type(ledger)=="table" and ledger[k]
-+            if type(row)~="table" or type(row.original)~="string" or type(row.applied)~="string"
-+                or not sameValue(v,row.original) or not sameValue(row.applied,spec[2]) then return "external" end
-+            resets[#resets+1]={k, row.original, row.applied}
-+        end
-+    end
-+    return #resets>0 and "reset" or "ready",resets
-+end
-+local function relinquishChangedSettings()
-+    observingNative=true;initialRetry=false
-+    local ledger=AT.db and AT.db.gathererCVarRestore
-+    if type(ledger)=="table" then
-+        for _,spec in ipairs(cvars)do
-+            local k=spec[1];local row=ledger[k];local curr=cget(k)
-+            if type(row)=="table" and curr and not sameValue(curr,row.applied) then ledger[k]=nil end
-+        end
-+    end
-+    notify("Gatherer is now following the game's native Interact settings without overriding the changed setting.")
-+end
-+local function recoveryPermit()
-+    local t=read(GetTime)
-+    if type(t)~="number" then return false end
-+    if t-recoveryWindow>=60 then recoveryWindow=t;recoveryCount=0 end
-+    if recoveryCount>=2 then return false end
-+    if recoveryCount>0 and t-recoveryAt<3 then return nil end
-+    recoveryAt=t;recoveryCount=recoveryCount+1;return true
-+end
-+local function recoverNative()
-+    if not outOfCombat() or changing or lueurLoaded() or isGamepad() then return end
-+    if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
-+    if initialRetry then
-+        -- Retry initialization only when the native settings are all readable
-+        -- and the visual path is unavailable. A failed try is not an endless
-+        -- CVar fight; retain ordinary observation instead.
-+        if activePlate then return end
-+        for _,spec in ipairs(cvars)do if cget(spec[1])==nil then return end end
-+        local allowed=recoveryPermit()
-+        if allowed==false then initialRetry=false;return end
-+        if not allowed then return end
-+        started=false;initialRetry=false
-+        apply()
-+        return
-+    end
-+    if observingNative then return end
-+    local status,resets=settingDrift()
-+    if status=="unreadable" or status=="ready" then return end
-+    if status=="external" then relinquishChangedSettings();return end
-+    local allowed=recoveryPermit()
-+    if allowed==false then return end
-+    if not allowed then return end
-+    for _,row in ipairs(resets) do
-+        -- Recheck exact original immediately before each allowed write.
-+        if not sameValue(cget(row[1]),row[2]) or not cset(row[1],row[3]) then
-+            relinquishChangedSettings();return
-+        end
-+    end
- end
- local function prepareCursor()
-     if probe or not UIParent or not SetUnitCursorTexture then return end
-@@ -493,16 +564,18 @@
-     if not C_NamePlate or type(C_NamePlate.GetNamePlates)~="function" then return end
-     local plates=read(C_NamePlate.GetNamePlates,false)
-     if type(plates)~="table" then return end
--    -- One bounded native enumeration when the feature starts. Later
--    -- additions/removals use nameplate events, not full-tick scans.
--    local count=0
-+    -- Bounded exposed native enumeration only. Event cache can miss an
-+    -- object whose identity was not ready when NAME_PLATE_UNIT_ADDED fired.
-+    -- During recovery, reconcile only positively accessible visible objects.
-+    local count,fresh=0,{}
-     for _,p in pairs(plates)do
--        count=count+1;if count>200 then break end
--        if ordinary(p) and method(p,"IsForbidden")==false then
-+        count=count+1;if count>200 then return end
-+        if ordinary(p) and method(p,"IsForbidden")==false and method(p,"IsShown")==true and method(p,"IsVisible")~=false then
-             local u=method(p,"GetUnit")
--            if type(u)=="string" and u:match("^nameplate%d+$") and read(UnitIsGameObject,u)==true then visibleUnits[u]=p end
--        end
--    end
-+            if type(u)=="string" and u:match("^nameplate%d+$") and read(UnitIsGameObject,u)==true then fresh[u]=p end
-+        end
-+    end
-+    visibleUnits=fresh
- end
- local function candidate(u,p,requireReach)
-     if not p or read(UnitIsGameObject,u)~=true then return nil end
-@@ -800,28 +873,34 @@
-     show(u,p,blocked)
- end
- local function tick(_,dt)
--    elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt
-+    elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt;reseedElapsed=reseedElapsed+dt
-     if professionElapsed>=.5 then professionDirty=true end
--    if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then
--        hide(); if sessionPaused or not enabled() then watch:SetScript("OnUpdate",nil) end
-+    if not enabled() or not inWorld or lueurLoaded() or isGamepad() then
-+        hide(); if not enabled() then watch:SetScript("OnUpdate",nil) end
-         return
      end
-     if cvarElapsed>=.50 then
-         cvarElapsed=0
--        if not started then if outOfCombat() and apply() then seedVisibleObjects() end
--        elseif not observingNative and not settingsStillOwned() and not changing then
--            observingNative=true
--            local ledger=AT.db.gathererCVarRestore
--            if type(ledger)=="table" then
--                for _,spec in ipairs(cvars)do
--                    local k=spec[1];local row=ledger[k];local curr=cget(k)
--                    if type(row)=="table" and curr and not sameValue(curr,row.applied) then ledger[k]=nil end
--                end
--            end
--            notify("Gatherer is now following the game's native Interact settings without overriding the changed setting.")
--        end
--    end
-+        if sessionPaused then
-+            if not nativeAvailable() then hide();return end
-+            sessionPaused=false
+     local factors={}
+-    return function(q,relative,qLevel,playerLevel,noPeer,referenceTitle,forecast)
++    return function(q,relative,qLevel,playerLevel,noPeer,referenceTitle,forecast,heldReference)
+         local measured,blocked=AT.ReadLevelGuideCurrentObservedXP(q,playerLevel,currentObserved)
+         if measured or blocked then return measured,measured and "observed" or "conflict" end
+         -- Identical reference inputs to Top 10 for actual outdoor leveling
+@@ -1909,6 +1909,16 @@
+                 end
+             end
+             if agreed then return agreed end
 +        end
-+        if not started then
-+            if outOfCombat() and apply() then seedVisibleObjects() end
-+        else recoverNative() end
-+    end
-+    if sessionPaused then hide();return end
-     if elapsed>=.12 then elapsed=0;evaluate() end
-+    -- No radar, no protected minimap or hidden node coordinates. Recover a
-+    -- missing marker from the currently exposed native nameplate list only,
-+    -- at most once per second while no valid marker is active.
-+    if reseedElapsed>=1 then
-+        reseedElapsed=0
-+        if not activePlate then
-+            local soft=read(UnitIsGameObject,SOFT)
-+            if type(soft)=="boolean" then seedVisibleObjects();evaluate() end
-+        end
-+    end
-     local m=activeMode=="combat" and combatMarker or marker
-     if activePlate and m then
-         local currentCombat=read(InCombatLockdown)
-@@ -867,15 +946,19 @@
- function AT.RefreshGatherer(reset)
-     if not watch or not AT.db then return end
-     professionDirty=true
--    if reset then sessionPaused=false end
-+    if reset then
-+        sessionPaused=false;pausedNotice=false;initialRetry=false
-+        recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
-+    end
-     hide()
--    if not enabled() then watch:SetScript("OnUpdate",nil);restore();return end
-+    if not enabled() then initialRetry=false;watch:SetScript("OnUpdate",nil);restore();return end
-     if lueurLoaded() then
-         watch:SetScript("OnUpdate",nil)
-         if reset then notify("Gatherer is paused while Lueur is loaded. Disable Lueur in AddOns and restart WoW to prevent duplicate markers.") end
-         return
-     end
-     watch:SetScript("OnUpdate",tick)
-+    if sessionPaused and nativeAvailable() then sessionPaused=false end
-     if not sessionPaused then local wasStarted=started;apply();if started and (not wasStarted or reset) then seedVisibleObjects() end;evaluate() end
- end
- function AT.InitGatherer()
++        -- On the exact current Forever build a held outdoor/dungeon quest
++        -- can have a cold native XP reward even when its identity and nominal
++        -- reward have current source coverage. Prefer this exact positive
++        -- reference to a population curve; same-quest observations above and
++        -- a native positive reward still win. Conditional or unproved rows,
++        -- zero payouts and older/unknown builds retain their previous rules.
++        if heldReference and referenceBuild and build==71619 then
++            local nominal,quality=AT.EstimateLevelGuideQuestRewardForBuild(q,playerLevel,referenceTitle,qLevel,build)
++            if quality=="current" and positive(nominal) then return nominal,quality end
+         end
+         if noPeer then return end
+         local ratio=factors[qLevel]
+@@ -5278,6 +5288,11 @@
+             local header=listed and hidden~=true and field(v,"isHeader")
+             if listed and hidden~=true and header~=true then
+                 local title,questLevel=field(v,"title"),knownLevel(field(v,"level"))
++                if header==false and hidden==false and field(v,"isTask")==false
++                    and validName(title) and questLevel and q==floor(q) then
++                    fieldPoints.heldRewardIdentity=fieldPoints.heldRewardIdentity or {}
++                    fieldPoints.heldRewardIdentity[q]={title=title,level=questLevel}
++                end
+                 if q==2991 and fieldPoints.nekrumExteriorProgress and hidden==false and header==false
+                     and field(v,"isTask")==false and title=="Nekrum's Medallion" then
+                     fieldPoints.nekrumExteriorListed=true
+@@ -6964,8 +6979,17 @@
+             if q.levelingForecast then
+                 q.estimatedXP=q.levelingEstimatedXP
+             else
++                local witness=field(fieldPoints.heldRewardIdentity,q.id)
++                local eligibleReference=not q.exactXP and q.potential>0 and q.held==true and q.confirmed==true and q.eligible==true
++                    and witness and witness.title==q.name and witness.level==q.level
++                    and not (hiddenQuestIDs[q.id] or retired[q.id] or pending[q.id]
++                        or field(fieldPoints.duplicateListedQuestIDs,q.id) or q.journeyUnavailable or q.journeyFailed
++                        or q.levelingNoPayout or q.levelingPayoutDelay or q.journeyActiveRepeat or q.lowXP)
++                    and pickupOwner==AT.char and validName(pickupGUID) and pickupGUID:match("^Player%-%d+%-%x+$")
++                    and pickupGUID==safe(UnitGUID,"player") and level==reported and level==safe(UnitLevel,"player") and faction==safe(UnitFactionGroup,"player")
++                    and safe(Q and Q.IsOnQuest,q.id)==true and nonrepeatable(q.id)
+                 q.estimatedXP=not q.exactXP and q.potential>0
+-                    and estimate(q.id,q.potential,q.level,level) or nil
++                    and estimate(q.id,q.potential,q.level,level,nil,q.name,false,eligibleReference) or nil
+             end
+             local xp=q.exactXP or q.estimatedXP
+             if ratio and xp and q.potential>0 then q.potential=xp/ratio;q.efficiency=q.potential/sqrt(q.work) end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -244,8 +143,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2312
-+## Version: 1.5.2313
+-## Version: 1.5.2313
++## Version: 1.5.2314
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
