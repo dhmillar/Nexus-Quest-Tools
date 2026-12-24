@@ -1,9 +1,13 @@
-# Nexus Quest Tools 1.5.2332
+# Nexus Quest Tools 1.5.2333
 
-## Raid Group Finder reliability
-- Restores role, class, search and area filters for grouped Raid listings on the current Forever build 71619 when Blizzard's normal direct leader packet is absent, but the exact leader is verifiable in public indexed member data. The scan uses bounded reads and the actual advertised leader instead of assuming that the first group member is leader.
-- Corrects the inverse case for solo Raid applicants: when the indexed player packet is normally absent, a verified directly returned leader packet can populate the class, role and zone filters. The recovered display row cannot send a ready-check whisper until ordinary indexed evidence is available.
-- Both recoveries require exact current public listing identity and explicit unlocked native reads. Protected, errored, conflicting and stale results do not trigger alternate reads; existing grouped listings remain ineligible for ready-check whisper. Legacy/unsupported build behaviors are preserved.
+## Nexus Quest priority tracking
+- Fixed a numbered quest-chain member missing permanently when the exact native quest identity is available before the full quest-log snapshot has hydrated. The existing priority HUD now retries failed model reconciliation on bounded backoff using fresh ordinary native evidence.
+- The member returns to its original numbered chain when the log settles, without changing priorities, stock quest watches, selected map pins, or navigation ownership.
+- Settled priority rosters keep the existing four-ID idle read limit and no unnecessary full log scans; hidden, disabled, wrong-character, unreadable and combat-locked views still do not trigger recovery.
+
+## Kill-to-Level Counter
+- Two or more rapid same-type kills can now contribute their distinct native XP notifications even when both visible deaths happen before the first notification, or the later target disappears before its health update.
+- Each observed death receipt is consumed once. Matching is limited to recent ordinary target-type evidence and readable distinct native line IDs; ambiguous same-name creatures of different types, duplicates and unavailable context cannot add samples. The counter retains its two-label square/circle appearance and resize behavior.
 
 ## Verification
-626 offline assertions: 202 grouped Raid filter and safety checks, 79 solo and contact eligibility checks, and 345 packaged routing regression checks. All 136 Lua 5.1 modules compile; deterministic 161-file ZIP and reversible two-file patch. No actual WoW client access.
+1,131 offline assertions: 423 priority HUD, 363 kill calibration/layout and safety, and 345 packaged routing checks. All 136 Lua 5.1 modules compile; deterministic 161-file ZIP and reversible three-file patch. No actual WoW client or SavedVariables access.
