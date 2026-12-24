@@ -7453,8 +7453,10 @@ end
 local function questSearchReferenceXP(id,row,e)
     -- Only same-quest, same-character-level observations from the existing
     -- Guide tables. Do not run the population fit for an unconfirmed quest.
+    if e.build==71619 and (field(e.progress.hiddenLogged,id) or field(e.progress.logged,id)) then return end
     local data=field(AT.ForeverLevelGuideQuests,id)
     local minLevel,qLevel=field(data,1),field(data,2)
+    if e.build==71619 and field(row,"level")~=nil and field(row,"level")~=qLevel then return end
     if not (positive(minLevel) and minLevel<=e.level and positive(qLevel)
         and (qLevel<=60 or e.build==71619)
         and (e.green and qLevel>=e.level-e.green or e.sameLevelReference and qLevel==e.level
@@ -7477,7 +7479,7 @@ local function questSearchReferenceXP(id,row,e)
         -- Exact current source only, never promote an inactive catalogue
         -- reference to a confirmed available or character-reported reward.
         local amount,quality=AT.EstimateLevelGuideQuestRewardForBuild(id,e.level,field(row,"title"),qLevel,e.build)
-        return quality=="current" and questSearchXpNumber(amount) or nil
+        if quality=="current" and number(amount) and amount>=0 and amount%1==0 then return amount end
     end
     local db=AT.NQTDB
     local reference=questSearchXpNumber(field(field(field(db,"GuideMeasuredQuestXP"),id),e.level))

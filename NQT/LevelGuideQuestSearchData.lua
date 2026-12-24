@@ -1110,6 +1110,26 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
     local db=rewardRows and AT.NQTDB
     local measured=db and db.GuideMeasuredQuestXP
     local observed=db and db.GuideSameLevelObservedXP
+    -- Current signed XP references do not require a historical payout in
+    -- GuideMeasuredQuestXP. Retain identity/provenance from the already
+    -- matched catalogue, not an invented row or another native quest scan.
+    local referenceLevel
+    if rewardRows and countProgress and type(field(snapshot,"current71619Titles"))=="table"
+        and type(AT.EstimateLevelGuideQuestRewardForBuild)=="function" and type(GetBuildInfo)=="function" then
+        local ok,version,build=pcall(GetBuildInfo)
+        local level=call(AT.GetLiveLevelGuideLevel)
+        if ok and plain(version) and version=="1.60.1" and plain(build)
+            and (build==71619 or build=="71619") and id(level) and level<60 then referenceLevel=level end
+    end
+    local function currentReference(row)
+        if not referenceLevel or row.source~="catalog" or field(snapshot.hiddenLogged,row.id)
+            or field(snapshot.logged,row.id) then return false end
+        local model=field(AT.ForeverLevelGuideQuests,row.id)
+        if not model or field(model,9)~=row.title or not id(field(model,2)) or field(model,2)~=row.level then return false end
+        local amount,quality=AT.EstimateLevelGuideQuestRewardForBuild(row.id,referenceLevel,row.title,model[2],71619)
+        return quality=="current" and plain(amount) and type(amount)=="number"
+            and amount>=0 and amount<2147483648 and amount%1==0
+    end
     local recorded=rewardRows and countProgress and searchEarnedLedger(snapshot.owner,snapshot.guid)
     local paidCandidates
     -- Membership and initial unpaid state are already determined by this
@@ -1172,8 +1192,8 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
                 -- provenance only where a recorded reference might apply or
                 -- an explicit internal row must be excluded by the reducer.
                 if row and (row.source=="internal" or state=="not_completed" and row.source~="archive"
-                    and (measured and measured[id] or observed and observed[id])) then
-                    rewardRows[index]={id=id,title=row.title,source=row.source,status=state}
+                    and (measured and measured[id] or observed and observed[id] or currentReference(row))) then
+                    rewardRows[index]={id=id,title=row.title,level=row.level,source=row.source,status=state}
                 else rewardRows[index]=id end
             end
         end

@@ -47,6 +47,13 @@ local function xpHeadline(data,filterHeader)
         local amount=((e>0 or estimated) and "Est. " or "")..formattedXP(r+e).." XP"
         return partial and amount.." + ?" or "Remaining: "..amount
     end
+    -- A source-backed inactive catalogue reference is not a confirmed
+    -- available reward. Show a separate, compact reference label instead
+    -- of concealing all known catalogue XP behind "unknown".
+    if not data.unavailable and xpInt(data.referenceCount)>0 then
+        local reference=(filterHeader and "Catalog ref: " or "Ref. ")..formattedXP(data.referenceXP).." XP"
+        return filterHeader and xpInt(data.unknownCount)>0 and reference.." + ?" or reference
+    end
     if xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0 or data.unavailable then return "Remaining: unknown" end
     return "Remaining: none known"
 end
@@ -2665,7 +2672,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             local scene,build=currentFilterScene(self)
             if scene then
                 shown.compact={scene=scene,build=build,race=scene.race,class=scene.class,rows=picks,count=completed,confirmed={},
-                    xp=xp and not xp.unavailable and xp or nil,historyRows=filterStats and filterStats.historyRows}
+                    xp=xp and not xp.unavailable and xp or nil,historyRows=filterStats and filterStats.historyRows,
+                    edges=data.matchedEdges}
             end
         end
         -- The exact deliberate query already counted every match, across
@@ -3478,6 +3486,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if self.levelReward~=change or self.tree~=change.tree or self.treeRevision~=self.progressRevision
             or self.guideXPSource~=change.source or self.owner~=change.owner or self.character~=change.guid
             or not (self:IsShown() and absolute(chainRewardBar)) then return end
+        if e and e.build==71619 and (e.race~=change.race or e.class~=change.class) then e=nil end
         local xp=change.capped and {levelOnlyCap=true}
             or e and tab(invoke(AT.ReuseLevelGuideQuestSearchLevelXP,
                 self.treeXPRows,self.treeXPEdges,e,self.treeXPSnapshot,change.source,raw))
@@ -3487,6 +3496,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
         if xp then
             self.levelReward=nil
+            if e and e.valid and e.owner==change.owner and e.guid==change.guid and e.level==change.level then
+                self.lastRewardScope={owner=e.owner,guid=e.guid,faction=e.faction,level=e.level}
+            end
             -- Keep an existing exact earned projection; do not recompute
             -- payout history just to change a remaining-reward label.
             if not change.capped then
@@ -3494,6 +3506,93 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     xp=xp,earned=self.shownChainEarned}
             end
         end
+    end
+    -- Reprice only an unchanged, fully drawn, small filter on a verified
+    -- current-build level transition. Reuse the stored deliberate query
+    -- membership/edges and one fresh bounded native log snapshot; never
+    -- issue a new hidden list query or promote a chain reward to the filter.
+    function pane:RepriceCompactLevelFilter(change,progress,e,raw)
+        local shown=self.shownRewardFilter
+        local c=shown and shown.compact
+        local old=self.treeXPSnapshot
+        local scene,build=currentFilterScene(self)
+        local prior=self:CurrentPaidFilterStats()
+        if not (c and build==71619 and c.build==build and not change.capped and not change.outstandingPayment
+            and tab(c.edges) and #c.edges<=192 and #c.rows>0 and #c.rows<=8
+            and self.leftMode=="map" and absolute(catalogStats) and self.resultOffset==0
+            and self.resultTotal==#c.rows and self.resultTotal<=self.resultCap
+            and shown.query==trim(search:GetText() or "") and self.zone==shown.zone
+            and self.tree==change.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
+            and e and e.valid==true and e.build==build and e.owner==self.owner and e.guid==self.character
+            and e.level==change.level and e.raw==raw and raw==scene.rawMapID
+            and scene.owner==c.scene.owner and scene.guid==c.scene.guid and scene.faction==c.scene.faction
+            and scene.race==c.race and scene.class==c.class and scene.level==change.level
+            and c.scene.level==change.priorLevel and c.scene.rawMapID==raw
+            and progress and progress.typedOpenLog==true and progress.historyAvailable==true
+            and old and old.typedOpenLog==true and old.historyAvailable==true
+            and progress.owner==self.owner and progress.guid==self.character
+            and old.owner==self.owner and old.guid==self.character
+            and shown.earned and shown.earned.total==#c.rows and shown.earned.completed==c.count) then return end
+        -- A payout or an acceptance receipt crossing the level boundary
+        -- keeps its existing history owner. Do not discard it to reprice.
+        if prior and (not prior.levelHistoryOnly or prior.level~=change.level or prior.completed~=c.count
+            or prior.historyRows~=c.historyRows or prior.pending and next(prior.pending)
+            or prior.historySettled and next(prior.historySettled) or prior.late and next(prior.late)) then return end
+        local rewardRows,candidates,lateCandidates,confirmed={}, {}, {}, {}
+        local count,selected=0,false
+        for i,row in ipairs(c.rows) do
+            local q=row.id
+            local node=self.tree.rows[self.tree.index[q]]
+            if not (idOf(q) and rows[i] and rows[i].quest==row and row.source=="catalog"
+                and not row.currentPaidRepeat and node and node.id==q and node.title==row.title
+                and not (tab(progress.hiddenLogged) and progress.hiddenLogged[q])
+                and old.logged[q]==progress.logged[q]
+                and (old.completed[q]==true)==(progress.completed[q]==true)) then return end
+            if row==self.selectedRow and q==self.selected then selected=true end
+            local state=node.state
+            local paid=progress.completed[q]==true or tab(self.owner.levelGuideTurnIns) and self.owner.levelGuideTurnIns[q]==true
+            if state=="completed" then
+                if not paid or progress.logged[q] then return end
+                count=count+1;confirmed[q]=true
+            elseif paid then return
+            elseif state=="ready" or state=="in_progress" then
+                if progress.logged[q]~=state or invoke(C_QuestLog and C_QuestLog.IsOnQuest,q)~=true then return end
+                candidates[q]=true
+            elseif state=="failed" or state=="unavailable" then
+                if progress.logged[q]~=state then return end
+            elseif state=="not_completed" then
+                if progress.logged[q] or progress.status[q]=="unknown" or progress.status[q]=="completed"
+                    or not explicitFalse(C_QuestLog and C_QuestLog.IsOnQuest,q)
+                    or not explicitFalse(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,q) then return end
+                lateCandidates[q]=true
+            else return end
+            rewardRows[i]={id=q,title=row.title,level=row.level,source=row.source,status=state}
+        end
+        if not selected or count~=c.count then return end
+        local earned=invoke(AT.SummarizeLevelGuideQuestSearchEarned,c.rows,progress)
+        if not (earned and earned.total==#c.rows and earned.completed==count
+            and earned.recorded==shown.earned.recorded and earned.xp==shown.earned.xp
+            and earned.partial==shown.earned.partial) then return end
+        local stats={candidates=candidates,lateCandidates=lateCandidates,captureHistory=true}
+        local xp=tab(invoke(AT.SummarizeLevelGuideQuestSearchXP,rewardRows,c.edges,e,stats))
+        if not xp or xp.unavailable or not stats.historyRows or self.shownRewardFilter~=shown
+            or currentFilterScene(self)~=scene then return end
+        c.scene,c.race,c.class,c.last,c.confirmed=scene,scene.race,scene.class,progress,confirmed
+        c.xp,c.historyRows=xp,stats.historyRows
+        stats.candidates,stats.lateCandidates=nil,nil
+        stats.query,stats.zone,stats.character=shown.query,shown.zone,self.character
+        stats.total,stats.completed,stats.complete=#c.rows,count,true
+        stats.earned,stats.xp=earned,xp
+        self.paidFilterStats=stats.rows and (next(stats.rows) or stats.lateRows and next(stats.lateRows)) and stats or nil
+        self:PaintFilterStats(#c.rows,count,true,earned,xp)
+        self.shownRewardFilter.compact=c
+        if self.lastRewardScope and self.lastRewardScope.level~=e.level then
+            self.lastRewardScope={owner=e.owner,guid=e.guid,faction=e.faction,level=e.level}
+        end
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
+            tip(catalogStats,"Current quest filter",self.resultXPFootnote)
+        end
+        return true
     end
     function pane:FindSettledRewardLevelChange(owner,guid,previous,result)
         local witness=self.lastRewardScope
@@ -3506,7 +3605,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and idOf(a.level) and idOf(b.level) and a.level==previous.level and b.level==result.level
             and a.level==witness.level and b.level>a.level and b.level<=60) then return end
         return {owner=owner,guid=guid,source=result,tree=self.tree,capped=b.level==60,
-            level=b.level,priorLevel=a.level,faction=b.faction,raw=b.rawMapID}
+            level=b.level,priorLevel=a.level,faction=b.faction,raw=b.rawMapID,race=a.race,class=a.class}
     end
     pane:SetScript("OnShow",function()
         pane.paidFilterStats=nil;pane.levelReward=nil;pane:InvalidateProgress()
@@ -3547,6 +3646,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             self.rebinding=true;search:SetText("");self.rebinding=nil
         end
         local paidFilter=self:CurrentPaidFilterStats()
+        if levelChange and paidFilter then
+            levelChange.outstandingPayment=paidFilter.pending and next(paidFilter.pending)~=nil
+                or paidFilter.historySettled and next(paidFilter.historySettled)~=nil
+                or paidFilter.late and next(paidFilter.late)~=nil
+        end
         if paidFilter and levelChange and paidFilter.owner==levelChange.owner and paidFilter.guid==levelChange.guid
             and paidFilter.faction==levelChange.faction and paidFilter.raw==levelChange.raw
             and paidFilter.level==levelChange.priorLevel then
@@ -3598,6 +3702,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 exact,exactRevision,warm={id=searchMapPayout.id},self.progressRevision,true
             end
         end
+        -- An actual level transition can make more catalogue rows fit;
+        -- the visible list's old level-scoped metadata must not be reused.
+        if levelChange and self.leftMode=="search" then
+            self.cachedResults,self.resultProgress,self.earnedFilter=nil,nil,nil
+        end
         self:RefreshResults();self:RefreshTree(false,nil,nil,exact);self:RefreshPaidFilterStats()
         self:RefreshMapCompletion()
         if exact and (exact.paid or exact.aggregate) and exact.unheld==2 and self.treeRevision==exactRevision then
@@ -3634,10 +3743,23 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
         if levelChange then
             local filter=self.shownRewardFilter
-            if self.leftMode=="map" and filter and filter.zone==self.zone and filter.query==trim(search:GetText() or "")
-                and absolute(catalogStats) then
-                -- The map shares the displayed header, but never rebuilds
-                -- a hidden list. No old-level numbers survive here.
+            local e,raw,progress,repriced
+            if self.leftMode=="map" and not levelChange.capped and self.selected
+                and self.tree==levelChange.tree then
+                local scene,build=currentFilterScene(self)
+                if scene and build==71619 and scene.race==levelChange.race and scene.class==levelChange.class then
+                    progress=tab(invoke(AT.GetLevelGuideQuestSearchSnapshot))
+                    if progress and progress.typedOpenLog==true and progress.historyAvailable==true then
+                        e=tab(invoke(AT.PrepareLevelGuideQuestSearchXP,self.guideXPSource,progress))
+                        raw=scene.rawMapID
+                        repriced=self:RepriceCompactLevelFilter(levelChange,progress,e,raw)
+                    end
+                end
+            end
+            if self.leftMode=="map" and not repriced and filter and filter.zone==self.zone
+                and filter.query==trim(search:GetText() or "") and absolute(catalogStats) then
+                -- Broad or changing filters still require their own visible
+                -- census. Never retain old-level numbers on the map header.
                 local xp=levelChange.capped and {levelOnlyCap=true}
                 resultXP:SetText(xpHeadline(xp))
                 self.resultXPFootnote=xpFootnote(filter.earned,xp,"All quests matching the current name and zone filters, across pages")
@@ -3645,7 +3767,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     tip(catalogStats,"Current quest filter",self.resultXPFootnote)
                 end
             end
-            if self.tree==levelChange.tree and self.selected then self:RepaintSettledChainReward(levelChange) end
+            if self.tree==levelChange.tree and self.selected then self:RepaintSettledChainReward(levelChange,e,raw) end
         end
         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
         local recorded=active and (active.objectPreview or active.npcOfferPreview)
