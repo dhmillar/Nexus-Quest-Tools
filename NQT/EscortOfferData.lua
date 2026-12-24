@@ -160,3 +160,20 @@ AT.EscortOfferPartyStart={
  [94979]=true,[94992]=true,[95056]=true,[95063]=true,[96067]=true,[96204]=true,[96811]=true,[96983]=true,[97331]=true,[98325]=true,[98430]=true,[99053]=true,
  [99123]=true,[99144]=true,
 }
+
+-- Exact current/previous Forever objective text, same source above.
+-- Positive escort evidence only; party-start flags remain separate.
+AT.EscortOfferObjectiveWitness={
+ [71542]={
+  [155]=true,[435]=true,[648]=true,[660]=true,[665]=true,[836]=true,[898]=true,[938]=true,[945]=true,[994]=true,
+  [1144]=true,[1222]=true,[1270]=true,[1393]=true,[1440]=true,[2742]=true,[2767]=true,[2904]=true,[3525]=true,[4121]=true,
+  [4245]=true,[4261]=true,[4770]=true,[4901]=true,[4904]=true,[5203]=true,[5321]=true,[5821]=true,[5943]=true,[5944]=true,
+  [6132]=true,[6403]=true,[6482]=true,[6523]=true,[6544]=true,[87491]=true,[88857]=true,[91696]=true,[93125]=true,[93585]=true,
+  [94556]=true,[94969]=true,[96204]=true,[96811]=true,[97331]=true,[98430]=true,[99053]=true,[99123]=true,[99144]=true,[99435]=true,
+ },
+ [71619]={
+  [435]=true,[648]=true,[660]=true,[665]=true,[836]=true,[938]=true,[945]=true,[994]=true,[1222]=true,[1270]=true,
+  [1393]=true,[1440]=true,[3525]=true,[4901]=true,[5321]=true,[5821]=true,[5943]=true,[5944]=true,[6132]=true,[6403]=true,
+  [88857]=true,[91696]=true,[93585]=true,[94969]=true,[99053]=true,[99144]=true,[99435]=true,
+ },
+}

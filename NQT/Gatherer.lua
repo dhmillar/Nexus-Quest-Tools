@@ -4,7 +4,7 @@ local _, AT = ...
 -- protected minimap tooltips, derives world coordinates, or interacts.
 local SOFT = "softinteract"
 local watch, marker, probe, activePlate, activeUnit, activeStyle
-local livePreview, combatMarker, activeMode
+local livePreview, combatMarker, activeMode, activeResolution
 local samplePreviews={}
 local learnedGathering={}
 local professionDirty=true
@@ -244,6 +244,7 @@ local catalogNames={
 }
 
 local nativeIDs={}
+local cursorIDAttempts,cursorIDRetryAt=0,0
 local nativeCursors = {
     GatherHerbs="herb", GatherHerb="herb", Gather="herb", Mine="ore", Mining="ore",
     Quest="quest", QuestInteract="quest", QuestTurnIn="quest",
@@ -452,11 +453,15 @@ local function recoverNative()
         end
     end
 end
-local function prepareCursor()
-    if probe or not UIParent or not SetUnitCursorTexture then return end
-    local ok,t=pcall(UIParent.CreateTexture,UIParent,nil,"BACKGROUND")
-    if not ok or not t then return end
-    probe=t;probe:Hide()
+local function refreshCursorIDs()
+    -- Native file-ID resolution can be unavailable before art is ready.
+    -- At most three bounded passes per world entry or explicit reset,
+    -- and only for a genuinely unclassified numeric native cursor.
+    if type(GetFileIDFromPath)~="function" or cursorIDAttempts>=3 then return end
+    local t=read(GetTime)
+    if type(t)~="number" or t<cursorIDRetryAt then return end
+    cursorIDAttempts=cursorIDAttempts+1
+    cursorIDRetryAt=t+(cursorIDAttempts==1 and 1 or 3)
     for k,category in pairs(nativeCursors) do
         for _,prefix in ipairs({"","Unable"}) do
             local path="Interface\\Cursor\\"..prefix..k
@@ -465,6 +470,13 @@ local function prepareCursor()
             if type(id)=="number" and id>0 then nativeIDs[id]={category,prefix~=""} end
         end
     end
+end
+local function prepareCursor()
+    if probe or not UIParent or not SetUnitCursorTexture then return end
+    local ok,t=pcall(UIParent.CreateTexture,UIParent,nil,"BACKGROUND")
+    if not ok or not t then return end
+    probe=t;probe:Hide()
+    refreshCursorIDs()
 end
 -- Cursor classification by documented SetUnitCursorTexture; only readable
 -- native cursor art, never tooltips from protected minimap pixels.
@@ -533,6 +545,10 @@ local function classify(unit)
         end
         kind,blocked=classifyArt(raw)
         if not kind then kind,blocked=classifyArt(atlas) end
+        if not kind and type(raw)=="number" and raw>0 then
+            refreshCursorIDs()
+            kind,blocked=classifyArt(raw)
+        end
         if kind=="herb" or kind=="ore" then return kind,blocked end
     end
     -- No stale probe texture read after false; no fallback on a secret
@@ -625,7 +641,7 @@ local function resolve()
                 u,p,k,b=a,q,c,d
             end
         end
-        if count==1 then return u,p,k,b end
+        if count==1 then return u,p,k,b,"unique" end
     end
 end
 -- Original art: vector-like line textures, no external artwork.
@@ -788,7 +804,7 @@ local function hide()
         pcall(marker.Hide,marker)
         if outOfCombat() then pcall(marker.ClearAllPoints,marker) end
     end
-    activePlate,activeUnit,activeStyle,activeMode=nil,nil,nil,nil
+    activePlate,activeUnit,activeStyle,activeMode,activeResolution=nil,nil,nil,nil,nil
 end
 -- Preserve native visibility and never force a hidden/zero-alpha plate.
 -- A visible native object may be dim; the addon owns its marker opacity.
@@ -868,9 +884,10 @@ local function evaluate()
     local combat=read(InCombatLockdown)
     if type(combat)~="boolean" or not started and not combat then hide();return end
     if professionDirty then refreshProfessions() end
-    local u,p,k,blocked=resolve()
+    local u,p,k,blocked,resolution=resolve()
     if not u or not k then hide();return end
     show(u,p,blocked)
+    if activePlate then activeResolution=resolution end
 end
 local function tick(_,dt)
     elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt;reseedElapsed=reseedElapsed+dt
@@ -893,10 +910,12 @@ local function tick(_,dt)
     if elapsed>=.12 then elapsed=0;evaluate() end
     -- No radar, no protected minimap or hidden node coordinates. Recover a
     -- missing marker from the currently exposed native nameplate list only,
-    -- at most once per second while no valid marker is active.
+    -- at most once per second while no valid marker is active, or when
+    -- the marker depends on there being exactly one visible native object.
+    -- A late second plate may invalidate uniqueness without an add event.
     if reseedElapsed>=1 then
         reseedElapsed=0
-        if not activePlate then
+        if not activePlate or activeResolution=="unique" then
             local soft=read(UnitIsGameObject,SOFT)
             if type(soft)=="boolean" then seedVisibleObjects();evaluate() end
         end
@@ -949,6 +968,7 @@ function AT.RefreshGatherer(reset)
     if reset then
         sessionPaused=false;pausedNotice=false;initialRetry=false
         recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
+        cursorIDAttempts,cursorIDRetryAt=0,0
     end
     hide()
     if not enabled() then initialRetry=false;watch:SetScript("OnUpdate",nil);restore();return end
@@ -984,7 +1004,7 @@ function AT.InitGatherer()
         elseif event=="PLAYER_LOGOUT" then hide();restore();return
         elseif event=="PLAYER_LEAVING_WORLD" then inWorld=false;visibleUnits={};learnedGathering={};professionDirty=true;hide();return
         elseif event=="PLAYER_REGEN_DISABLED" then hide();evaluate();return
-        elseif event=="PLAYER_ENTERING_WORLD" then inWorld=true;AT.RefreshGatherer();if enabled() and started then seedVisibleObjects();evaluate() end;return
+        elseif event=="PLAYER_ENTERING_WORLD" then inWorld=true;cursorIDAttempts,cursorIDRetryAt=0,0;AT.RefreshGatherer();if enabled() and started then seedVisibleObjects();evaluate() end;return
         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_INTERFACE_STYLE_CHANGED" then AT.RefreshGatherer();return
         end
         if enabled() and not sessionPaused then evaluate() else hide() end

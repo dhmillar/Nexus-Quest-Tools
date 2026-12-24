@@ -3,7 +3,7 @@ local _,AT=...
 -- The game's party-start QUEST_ACCEPT_CONFIRM dialog remains untouched.
 -- Never accept from an event, timer, another addon, or a direct Lua action.
 local KEY="NQT_GROUP_ESCORT_CONFIRM"
-local frame,button,original,wrapper,pending
+local frame,button,original,wrapper,pending,ownedDialog
 local notified=false
 local function ordinary(v)
     if type(issecretvalue)~="function" then return true end
@@ -59,6 +59,16 @@ function AT.GetGroupEscortReason(id,objectiveText)
         if ok and ordinary(v) and v==84 then return "escort" end
     end
     if escortText(objectiveText) then return "escort" end
+    -- A localized, blank or temporarily unreadable live objective must not
+    -- lose a source-verified escort identity on its exact signed build.
+    local witnesses=AT.EscortOfferObjectiveWitness
+    if type(witnesses)=="table" and type(GetBuildInfo)=="function" then
+        local ok,version,build=pcall(GetBuildInfo)
+        local numeric=ok and ordinary(version) and version=="1.60.1" and ordinary(build)
+            and (type(build)=="string" or type(build)=="number") and tonumber(build)
+        local exact=numeric and witnesses[numeric]
+        if exact and exact[id]==true then return "escort" end
+    end
     if AT.EscortOfferPartyStart and AT.EscortOfferPartyStart[id] then return "group-event" end
     -- New or not-yet-cataloged quests are treated conservatively in groups.
     -- This lets future escorts prompt even before the catalog is refreshed.
@@ -71,7 +81,7 @@ end
 local function manualOffer(id)
     if not qid(id) or not detail() or read(GetQuestID)~=id then return false end
     if read(QuestGetAutoAccept)~=false then return false end
-    if read(C_QuestLog and C_QuestLog.IsOnQuest,id)==true then return false end
+    if read(C_QuestLog and C_QuestLog.IsOnQuest,id)~=false then return false end
     return true
 end
 local function safeButton(b)
@@ -81,21 +91,25 @@ end
 local function clear()
     if not pending then return end
     pending=nil
-    if StaticPopup_Hide then pcall(StaticPopup_Hide,KEY) end
+    if StaticPopup_Hide and StaticPopupDialogs and rawequal(StaticPopupDialogs[KEY],ownedDialog) then
+        pcall(StaticPopup_Hide,KEY)
+    end
 end
 local function valid(data)
     return data and data==pending and enabled() and grouped() and read(InCombatLockdown)==false
+        and rawequal(data.button,button) and rawequal(button,QuestFrameAcceptButton)
+        and rawequal(data.callback,original) and StaticPopupDialogs and rawequal(StaticPopupDialogs[KEY],ownedDialog)
         and manualOffer(data.id) and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
 end
 local function installDialog()
     if not StaticPopupDialogs or not StaticPopup_Show then return false end
-    if StaticPopupDialogs[KEY] then return true end
-    StaticPopupDialogs[KEY]={
+    if StaticPopupDialogs[KEY] then return rawequal(StaticPopupDialogs[KEY],ownedDialog) end
+    local dialog={
         text="%s\n\nIs your group ready to start this quest now?",
         button1=YES or "Yes",button2=NO or "No",timeout=0,hideOnEscape=1,
         OnAccept=function(_,data)
             if not valid(data) then if pending==data then pending=nil end;return end
-            local callback=original;local b=button;local mouse=data.mouse
+            local callback=data.callback;local b=data.button;local mouse=data.mouse
             pending=nil
             -- Native accept handler performs its own PvP confirmation and
             -- server validation. This is the user's explicit Yes click.
@@ -109,9 +123,14 @@ local function installDialog()
         end,
         OnHide=function(_,data)if pending==data then pending=nil end end,
     }
+    StaticPopupDialogs[KEY]=dialog;ownedDialog=dialog
     return true
 end
 local function guardedClick(self,mouse,...)
+    -- A retired quest detail button cannot forward a click into the
+    -- replacement offer, even if its numeric ID happens to be unchanged.
+    if not rawequal(self,button) or not rawequal(button,QuestFrameAcceptButton)
+        or not safeButton(button) or method(button,"GetScript","OnClick")~=wrapper then return end
     if not enabled() or not grouped() or not detail() then return original(self,mouse,...) end
     local id=read(GetQuestID)
     if not qid(id) then
@@ -132,7 +151,7 @@ local function guardedClick(self,mouse,...)
     if type(title)~="string" or title=="" then title="Quest #"..id end
     title=title:gsub("[%c]"," "):sub(1,200)
     local label=reason=="escort" and "Escort quest" or reason=="group-event" and "Group event quest" or "Uncataloged group quest"
-    pending={id=id,mouse=mouse}
+    pending={id=id,mouse=mouse,button=button,callback=original}
     local shown=read(StaticPopup_Show,KEY,label..": "..title,nil,pending)
     if not shown then pending=nil;say("Confirmation window was unavailable. Click Accept again after closing other dialogs.") end
 end
@@ -158,8 +177,16 @@ function AT.RefreshEscortConfirm()
         if not notified then notified=true;say("Escort confirmation cannot guard a modified quest Accept button. Disable conflicting quest auto-accept addons.") end
         return
     end
-    button,original=b,current
     if not installDialog() then return end
+    -- Retire only our own old ordinary button handler, never a foreign or
+    -- protected script. Its pending confirmation cannot cross the rebind.
+    if button and not rawequal(button,b) then
+        clear()
+        if safeButton(button) and method(button,"GetScript","OnClick")==wrapper then
+            pcall(button.SetScript,button,"OnClick",original)
+        end
+    end
+    button,original=b,current
     pcall(b.SetScript,b,"OnClick",wrapper)
 end
 function AT.InitEscortConfirm()
