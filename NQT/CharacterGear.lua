@@ -11,7 +11,9 @@ local supportedBuilds={ [71139]=true,[71309]=true,[71346]=true }
 -- verified against Gethe/wow-ui-source 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac.
 local equippedWeaponSkillBuilds={ [71427]=true,[71542]=true,[71619]=true }
 local weaponSkillRetryBuilds={ [71542]=true,[71619]=true }
-local gearCombatReceiptBuilds={ [71427]=true,[71542]=true }
+-- Verified stock 71619 layout and positive tooltip/item receipts.
+-- No additional missing-enhancement eligibility is conferred.
+local gearCombatReceiptBuilds={ [71427]=true,[71542]=true,[71619]=true }
 local missingEnhancementBuilds={ [71427]=true }
 -- Names, positions and native inventory IDs are checked against the active
 -- stock paper doll. Cosmetic/stack counters (shirt/tabard/ammo) are not gear.
@@ -1062,6 +1064,8 @@ paint=function()
     local rules,verifyAbsence,gearBuild
     if checkDetail then rules,verifyAbsence,gearBuild=knownRules(missingEnhancementBuilds) end
     local ch=_G.CharacterFrame
+    local currentPositiveReceipt=gearBuild==71619 and paper==_G.PaperDollFrame and shown(ch)
+        and field(ch,"activeSubframe")=="PaperDollFrame" and type(AT.char)=="table"
     local strict71542=gearBuild==71542 and paper==_G.PaperDollFrame and shown(ch)
         and field(ch,"activeSubframe")=="PaperDollFrame" and type(AT.char)=="table"
     local ilvlSize=points("characterGearILVLTextSize",12,9,16)
@@ -1126,7 +1130,7 @@ paint=function()
                 -- qualify here; unreadable levels or GUID-only proof stay quiet.
                 local capture=exactEmpty and (not checkLevel or iLevel or noItemLevel)
                 label,gems,tooltipUncertain,typedTooltip,proof,inventoryNoResult,identityConflict=
-                    enchantData(slot,id,verifyAbsence,capture,strict71542 and visible[token][3] and link)
+                    enchantData(slot,id,verifyAbsence,capture,(strict71542 or currentPositiveReceipt) and visible[token][3] and link)
                 local ranged=token=="RangedSlot"
                 local scope=rules and ranged and scopeTarget(link,id,iLevel)
                 local unnamed=not label and enchant and enchant>0
@@ -1243,7 +1247,7 @@ local function attach()
             if paper~=panel then return end
             if not combat() then queue();return end
             local version,build=safe(GetBuildInfo)
-            local check=version=="1.60.1" and tonumber(build)==71542
+            local check=version=="1.60.1" and (tonumber(build)==71542 or tonumber(build)==71619)
             local pending=paintCombat(nil,check)
             if not pending or combatReopen or not (C_Timer and type(C_Timer.After)=="function") then return end
             local receipt,rev=renderReceipt,revision

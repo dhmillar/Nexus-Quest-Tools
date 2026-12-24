@@ -1883,7 +1883,7 @@ local function xpEstimator(data,records,sameLevel,currentObserved)
         end
     end
     local factors={}
-    return function(q,relative,qLevel,playerLevel,noPeer,referenceTitle,forecast)
+    return function(q,relative,qLevel,playerLevel,noPeer,referenceTitle,forecast,heldReference)
         local measured,blocked=AT.ReadLevelGuideCurrentObservedXP(q,playerLevel,currentObserved)
         if measured or blocked then return measured,measured and "observed" or "conflict" end
         -- Identical reference inputs to Top 10 for actual outdoor leveling
@@ -1909,6 +1909,16 @@ local function xpEstimator(data,records,sameLevel,currentObserved)
                 end
             end
             if agreed then return agreed end
+        end
+        -- On the exact current Forever build a held outdoor/dungeon quest
+        -- can have a cold native XP reward even when its identity and nominal
+        -- reward have current source coverage. Prefer this exact positive
+        -- reference to a population curve; same-quest observations above and
+        -- a native positive reward still win. Conditional or unproved rows,
+        -- zero payouts and older/unknown builds retain their previous rules.
+        if heldReference and referenceBuild and build==71619 then
+            local nominal,quality=AT.EstimateLevelGuideQuestRewardForBuild(q,playerLevel,referenceTitle,qLevel,build)
+            if quality=="current" and positive(nominal) then return nominal,quality end
         end
         if noPeer then return end
         local ratio=factors[qLevel]
@@ -5278,6 +5288,11 @@ function AT.BuildLevelGuide(playerLevel,size)
             local header=listed and hidden~=true and field(v,"isHeader")
             if listed and hidden~=true and header~=true then
                 local title,questLevel=field(v,"title"),knownLevel(field(v,"level"))
+                if header==false and hidden==false and field(v,"isTask")==false
+                    and validName(title) and questLevel and q==floor(q) then
+                    fieldPoints.heldRewardIdentity=fieldPoints.heldRewardIdentity or {}
+                    fieldPoints.heldRewardIdentity[q]={title=title,level=questLevel}
+                end
                 if q==2991 and fieldPoints.nekrumExteriorProgress and hidden==false and header==false
                     and field(v,"isTask")==false and title=="Nekrum's Medallion" then
                     fieldPoints.nekrumExteriorListed=true
@@ -6964,8 +6979,17 @@ function AT.BuildLevelGuide(playerLevel,size)
             if q.levelingForecast then
                 q.estimatedXP=q.levelingEstimatedXP
             else
+                local witness=field(fieldPoints.heldRewardIdentity,q.id)
+                local eligibleReference=not q.exactXP and q.potential>0 and q.held==true and q.confirmed==true and q.eligible==true
+                    and witness and witness.title==q.name and witness.level==q.level
+                    and not (hiddenQuestIDs[q.id] or retired[q.id] or pending[q.id]
+                        or field(fieldPoints.duplicateListedQuestIDs,q.id) or q.journeyUnavailable or q.journeyFailed
+                        or q.levelingNoPayout or q.levelingPayoutDelay or q.journeyActiveRepeat or q.lowXP)
+                    and pickupOwner==AT.char and validName(pickupGUID) and pickupGUID:match("^Player%-%d+%-%x+$")
+                    and pickupGUID==safe(UnitGUID,"player") and level==reported and level==safe(UnitLevel,"player") and faction==safe(UnitFactionGroup,"player")
+                    and safe(Q and Q.IsOnQuest,q.id)==true and nonrepeatable(q.id)
                 q.estimatedXP=not q.exactXP and q.potential>0
-                    and estimate(q.id,q.potential,q.level,level) or nil
+                    and estimate(q.id,q.potential,q.level,level,nil,q.name,false,eligibleReference) or nil
             end
             local xp=q.exactXP or q.estimatedXP
             if ratio and xp and q.potential>0 then q.potential=xp/ratio;q.efficiency=q.potential/sqrt(q.work) end

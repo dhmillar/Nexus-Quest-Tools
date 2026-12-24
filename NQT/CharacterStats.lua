@@ -549,12 +549,18 @@ local function closedProjection(ch,paper,pane)
     return call(ch.IsShown,ch)==false and call(paper.IsShown,paper)==true and call(pane.IsShown,pane)==true
 end
 
+-- Current native CharacterFrame close/reopen and equipped skill contracts
+-- verified at Forever 71619, Gethe/wow-ui-source 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac.
+local function supportedCombatSkillProjection()
+    local version,build=call(GetBuildInfo)
+    build=tonumber(build)
+    return version=="1.60.1" and (build==71427 or build==71542 or build==71619)
+end
+
 local function parkClosedProjection()
     if not UI.character or call(UI.character.IsShown,UI.character)~=false then return false end
     clearWeaponLoad()
-    local version,build=call(GetBuildInfo)
-    build=tonumber(build)
-    if version~="1.60.1" or (build~=71427 and build~=71542) then return false end
+    if not supportedCombatSkillProjection() then return false end
     local p,ch,paper,pane=exactProjection()
     if not (p and not UI.edit and closedProjection(ch,paper,pane)
         and field(pane,"elementData")==UI.raw) then return false end
@@ -598,10 +604,8 @@ local function refreshCombatWeaponRows()
     -- only the three public equipped weapon slots and their skill lines;
     -- never refresh protected stock stats, create rows or move frames.
     if not exactProjection() then release();return end
-    local version,build=call(GetBuildInfo)
-    build=tonumber(build)
     local verified={}
-    if version=="1.60.1" and (build==71427 or build==71542) then
+    if supportedCombatSkillProjection() then
         local needed=false
         for _,panel in pairs(UI.panels or {}) do
             for _,card in ipairs(panel.cards) do
