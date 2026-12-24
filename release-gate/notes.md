@@ -1,12 +1,12 @@
-# Nexus Quest Tools 1.5.2337
+# Nexus Quest Tools 1.5.2338
 
-## Level Guide / Journey
-- Corrects a cross-chart stale mirror: failed or session-disabled held quests now carry the same current-census exclusion across all area copies. Best Areas no longer counts an unavailable quest as confirmed work or includes its XP because another chart retained an older state.
-- Healthy offers still remain discoverable when the quest log is full, and failed saved steps remain reviewable. A new healthy census clears the exclusion. No native action, route, or acceptance authority is added.
+## Quest Search and chain XP
+- An exact zero-XP native dialogue reward is now shown as 0 XP for a confirmed current offer, rather than excluded or confused with missing data. A confirmed current nominal-zero forecast stays explicitly estimated. A generic API zero, expired or conflicting evidence, and older-build data are not substituted for a confirmed reward.
+- Both the filter and connected-chain headers show when the displayed XP subtotal is partial. The tooltip still distinguishes game-reported, estimated, catalogue reference and unknown rewards. A completed zero-XP contribution is retired exactly once. No new acceptance, routing or leveling rank authority is added.
 
-## Flight timer accuracy
-- A ride detected through positive taxi state without a verified departure timestamp still gets its ordinary countdown or elapsed timer, but the countdown is marked estimated and the late start cannot overwrite an accurate learned route duration.
-- Known departure receipts still record measured rides. Early landing, speed changes, incomplete rides, and existing hook safety remain guarded. The exact current Forever 71542/71619 contracts apply; legacy behavior is unchanged.
+## Kill-to-Level widget
+- A repeated group-roster notification while positively solo no longer discards the current XP-per-kill calibration. A real group or context change still clears samples safely; same-size groups can have different members and shares.
+- A single cancellable timer now expires a visible old estimate even without another target or XP event. New samples replace that timer, and disabling the widget cancels it. The square/circle appearance and existing matching rules remain unchanged.
 
 ## Verification
-125,415 focused offline assertions: 4,216 cross-area model and caller checks, 3,840 flight learning/display checks, 1 retained late-native-failure caller check, and 117,358 final package assertions over 14 recovered applicable route/Journey tests at exact baseline parity. Historic baseline-broken fixtures were not counted as passing. All 136 Lua 5.1 modules compile; deterministic 161-file ZIP, three-file reversible patch. No actual WoW client or SavedVariables access.
+120,617 focused offline assertions: 1,916 Quest Search reward/visibility/guard checks, 1,343 Kill-to-Level event/state/expiration checks, and 117,358 package assertions over 14 recovered applicable routing/Journey tests with baseline parity. All 136 Lua 5.1 modules compile; deterministic 161-file ZIP and reversible four-file patch. No actual WoW client or SavedVariables access.
