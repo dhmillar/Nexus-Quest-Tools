@@ -953,7 +953,12 @@ function AT.RefreshQuestOrderBadges()
         local ok,v,b=pcall(GetBuildInfo)
         if ok and readable(v) and readable(b) then version,build=v,b end
     end
-    local secretTracker=version=="1.60.1" and (build=="71542" or build==71542)
+    -- 71619 retains the shared stock tracker/scenario aura layout.
+    -- Only readable legacy Forever builds use the old direct tracker
+    -- click wrappers; unknown/newer clients keep native layout untouched.
+    local numeric=(type(build)=="string" or type(build)=="number") and tonumber(build)
+    local secretTracker=not (version=="1.60.1" and type(numeric)=="number" and numeric>0
+        and numeric%1==0 and numeric<71542)
     if not secretTracker then
         pcall(scanNativeTracker, QuestObjectiveTracker)
         pcall(scanNativeTracker, CampaignQuestObjectiveTracker)

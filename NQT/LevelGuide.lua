@@ -1912,13 +1912,13 @@ local function xpEstimator(data,records,sameLevel,currentObserved)
         end
         -- On the exact current Forever build a held outdoor/dungeon quest
         -- can have a cold native XP reward even when its identity and nominal
-        -- reward have current source coverage. Prefer this exact positive
-        -- reference to a population curve; same-quest observations above and
-        -- a native positive reward still win. Conditional or unproved rows,
-        -- zero payouts and older/unknown builds retain their previous rules.
+        -- reward have current source coverage. Prefer the exact reference
+        -- to a population curve; same-quest observations above and a native
+        -- positive reward still win. A nominal zero is an estimate, never
+        -- proof of no payout, and must not borrow positive peer XP.
         if heldReference and referenceBuild and build==71619 then
             local nominal,quality=AT.EstimateLevelGuideQuestRewardForBuild(q,playerLevel,referenceTitle,qLevel,build)
-            if quality=="current" and positive(nominal) then return nominal,quality end
+            if quality=="current" and number(nominal) and nominal>=0 then return nominal,quality end
         end
         if noPeer then return end
         local ratio=factors[qLevel]
@@ -6969,6 +6969,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 end
                 q.levelingForecast=true
             end
+            q.heldEstimatedZero=nil
             -- A capped character can still work on this quest, but neither
             -- a stale native amount nor an estimate is earnable leveling XP.
             if level>=60 then q.exactXP,q.estimatedXP=nil,nil;return end
@@ -6988,11 +6989,19 @@ function AT.BuildLevelGuide(playerLevel,size)
                     and pickupOwner==AT.char and validName(pickupGUID) and pickupGUID:match("^Player%-%d+%-%x+$")
                     and pickupGUID==safe(UnitGUID,"player") and level==reported and level==safe(UnitLevel,"player") and faction==safe(UnitFactionGroup,"player")
                     and safe(Q and Q.IsOnQuest,q.id)==true and nonrepeatable(q.id)
-                q.estimatedXP=not q.exactXP and q.potential>0
-                    and estimate(q.id,q.potential,q.level,level,nil,q.name,false,eligibleReference) or nil
+                local quality
+                if not q.exactXP and q.potential>0 then
+                    q.estimatedXP,quality=estimate(q.id,q.potential,q.level,level,nil,q.name,false,eligibleReference)
+                else q.estimatedXP=nil end
+                -- Keep the real held quest (including any chain/contact
+                -- value) but do not count a model-zero as positive XP.
+                if eligibleReference and quality=="current" and q.estimatedXP==0 then
+                    q.heldEstimatedZero=true
+                end
             end
             local xp=q.exactXP or q.estimatedXP
-            if ratio and xp and q.potential>0 then q.potential=xp/ratio;q.efficiency=q.potential/sqrt(q.work) end
+            if q.heldEstimatedZero then q.potential,q.efficiency=0,0
+            elseif ratio and xp and q.potential>0 then q.potential=xp/ratio;q.efficiency=q.potential/sqrt(q.work) end
         end
         for _,q in ipairs(p.quests) do normalize(q) end
         for _,q in ipairs(p.lockedChains or {}) do normalize(q) end
@@ -7235,9 +7244,10 @@ local function questSearchXPPlayer()
     local build=plain(raw) and (type(raw)=="number" or type(raw)=="string") and tonumber(raw)
     if type(owner)=="table" and type(guid)=="string" and guid:match("^Player%-%d+%-%x+$")
         and (faction=="Alliance" or faction=="Horde") and level and version=="1.60.1"
-        and (build==71139 or build==71309 or build==71346 or build==71542) then
-        if build==71542 then
+        and (build==71139 or build==71309 or build==71346 or build==71542 or build==71619) then
+        if build==71542 or build==71619 then
             local _,raceToken,race=safe(UnitRace,"player")
+            if build==71619 and not (validName(raceToken) and positive(race) and race%1==0) then return end
             return owner,guid,faction,level,build,raceToken,race
         end
         return owner,guid,faction,level,build
@@ -7298,9 +7308,10 @@ function AT.PrepareLevelGuideQuestSearchXP(result,progress)
     if not (owner and field(progress,"owner")==owner and field(progress,"guid")==guid
         and type(field(progress,"logged"))=="table" and type(field(progress,"completed"))=="table"
         and type(field(progress,"status"))=="table") then return receipt end
+    receipt.race,receipt.class=AT.ReadLevelGuideRaceIdentity(),AT.ReadLevelGuideClassIdentity()
+    if build==71619 and not (positive(receipt.race) and receipt.race==race and positive(receipt.class)) then return receipt end
     receipt.valid=true
     receipt.alternates=guideQuestSearchAlternatives()
-    receipt.race,receipt.class=AT.ReadLevelGuideRaceIdentity(),AT.ReadLevelGuideClassIdentity()
     receipt.side=faction=="Alliance" and 1 or 2
     if build==71542 then receipt.currentObserved=AT.LevelGuideCurrentRewardScope(owner,guid,faction,level) end
     local green=safe(GetQuestGreenRange)
@@ -7317,7 +7328,7 @@ function AT.PrepareLevelGuideQuestSearchXP(result,progress)
     local stamp=field(result,"levelingOfferIdentity")
     if not (field(stamp,"owner")==owner and field(stamp,"guid")==guid and field(stamp,"faction")==faction
         and field(stamp,"level")==level and field(result,"level")==level
-        and (build~=71542 or field(stamp,"race")==receipt.race and field(stamp,"class")==receipt.class)) then return receipt end
+        and (build~=71542 and build~=71619 or field(stamp,"race")==receipt.race and field(stamp,"class")==receipt.class)) then return receipt end
     receipt.guideCompleted=field(result,"completed")
     receipt.capped=level>=60
     if receipt.capped then return receipt end
@@ -7344,6 +7355,7 @@ function AT.PrepareLevelGuideQuestSearchXP(result,progress)
                     or field(q,"levelingPayoutDelay") or field(q,"dungeonNeedsPrior")
                     or field(field(result,"hiddenQuestIDs"),id) or field(field(result,"retiredPending"),id)
                     or field(field(result,"levelingLocalExclusions"),id)
+                    or build==71619 and field(field(result,"duplicateListedQuestIDs"),id)
                 if prohibited then receipt.blocked[id]=true end
                 if not prohibited and field(q,"confirmed")==true and field(q,"eligible")==true
                     and field(q,"availableHere")==true and (held or pickup) then
@@ -7351,6 +7363,8 @@ function AT.PrepareLevelGuideQuestSearchXP(result,progress)
                     local exact=questSearchXpNumber(field(q,"exactXP"))
                     local estimated=not exact and (questSearchXpNumber(field(q,"levelingEstimatedXP"))
                         or questSearchXpNumber(field(q,"estimatedXP")))
+                    if build==71619 and held and not exact and field(q,"heldEstimatedZero")==true
+                        and field(q,"estimatedXP")==0 then estimated=0 end
                     if exact then
                         if receipt.reported[id] and receipt.reported[id]~=exact then conflicting[id]=true end
                         receipt.reported[id]=exact
@@ -7375,7 +7389,8 @@ local function questSearchReferenceXP(id,row,e)
     -- Guide tables. Do not run the population fit for an unconfirmed quest.
     local data=field(AT.ForeverLevelGuideQuests,id)
     local minLevel,qLevel=field(data,1),field(data,2)
-    if not (positive(minLevel) and minLevel<=e.level and positive(qLevel) and qLevel<=60
+    if not (positive(minLevel) and minLevel<=e.level and positive(qLevel)
+        and (qLevel<=60 or e.build==71619)
         and (e.green and qLevel>=e.level-e.green or e.sameLevelReference and qLevel==e.level
             or e.build==71542 and not e.green)
         and field(data,9)==field(row,"title") and positive(field(data,7))) then return end
@@ -7392,6 +7407,11 @@ local function questSearchReferenceXP(id,row,e)
     if field(data,4)==81 or id==1878 or id==WATER_POUCH_REPEAT then return end
     if e.build==71542 then
         return AT.ReadLevelGuideCurrentObservedXP(id,e.level,e.currentObserved)
+    elseif e.build==71619 then
+        -- Exact current source only, never promote an inactive catalogue
+        -- reference to a confirmed available or character-reported reward.
+        local amount,quality=AT.EstimateLevelGuideQuestRewardForBuild(id,e.level,field(row,"title"),qLevel,e.build)
+        return quality=="current" and questSearchXpNumber(amount) or nil
     end
     local db=AT.NQTDB
     local reference=questSearchXpNumber(field(field(field(db,"GuideMeasuredQuestXP"),id),e.level))
@@ -7437,7 +7457,7 @@ local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw)
     if filterStats and valid and positive(raw) then
         filterStats.owner,filterStats.guid,filterStats.faction,filterStats.level,filterStats.build,filterStats.raw=
             e.owner,e.guid,e.faction,e.level,e.build,raw
-        filterStats.raceToken,filterStats.currentRace=e.raceToken,e.currentRace
+        filterStats.raceToken,filterStats.currentRace,filterStats.currentClass=e.raceToken,e.currentRace,e.class
         filterStats.rows={}
         if field(filterStats,"lateCandidates") then filterStats.lateRows={} end
         if e.build==71542 and filterStats.captureHistory==true then filterStats.historyRows={} end
@@ -7510,7 +7530,8 @@ end
 function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e,filterStats)
     local owner,guid,faction,level,build,raceToken,race=questSearchXPPlayer()
     local valid=field(e,"valid")==true and owner~=nil and owner==e.owner and guid==e.guid and faction==e.faction
-        and level==e.level and build==e.build and (build~=71542 or raceToken==e.raceToken and race==e.currentRace)
+        and level==e.level and build==e.build and (build~=71542 and build~=71619 or raceToken==e.raceToken and race==e.currentRace)
+        and (build~=71619 or AT.ReadLevelGuideClassIdentity()==e.class)
     local raw=valid and (filterStats or positive(e.raw)) and safe(M and M.GetBestMapForUnit,"player")
     return summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw),raw
 end
@@ -7524,7 +7545,8 @@ function AT.ReuseLevelGuideQuestSearchLevelXP(rows,edges,e,treeProgress,result,r
         or type(AT.char)~="table" or field(e,"valid")~=true
         or field(scope,"owner")~=AT.char or e.owner~=AT.char or e.guid~=field(scope,"guid")
         or e.level~=field(scope,"level") or e.level~=field(result,"level") or e.faction~=field(scope,"faction")
-        or e.build==71542 and field(scope,"race")~=e.race
+        or (e.build==71542 or e.build==71619) and field(scope,"race")~=e.race
+        or e.build==71619 and field(scope,"class")~=e.class
         or field(treeProgress,"owner")~=e.owner or field(treeProgress,"guid")~=e.guid
         or field(prior,"owner")~=e.owner or field(prior,"guid")~=e.guid
         or positive(e.raw) and (e.raw~=raw or raw~=field(scope,"rawMapID")) then return end
@@ -7578,7 +7600,8 @@ function AT.ApplyLevelGuideQuestSearchFilterPayment(q,stats,progress)
     if not (row or history) or stats.levelHistoryOnly and not safe(AT.HasSettledLevelFilterPayment,q,stats.owner,stats.guid,progress) then return end
     local owner,guid,faction,level,build,raceToken,race=questSearchXPPlayer()
     if not (owner and owner==stats.owner and guid==stats.guid and faction==stats.faction and level==stats.level
-        and build==stats.build and (build~=71542 or stats.raceToken==raceToken and stats.currentRace==race)
+        and build==stats.build and (build~=71542 and build~=71619 or stats.raceToken==raceToken and stats.currentRace==race)
+        and (build~=71619 or stats.currentClass==AT.ReadLevelGuideClassIdentity())
         and stats.raw==safe(M and M.GetBestMapForUnit,"player")) then return end
     local paid,earnedXP=AT.ReadLevelGuideQuestSearchFilterPayment(q,owner,guid)
     if paid~=true then return end

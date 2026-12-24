@@ -7953,8 +7953,13 @@ local hiddenStock,stockHooked,stockOpacity,applyingOpacity={},{},{},{}
 local syncPending, syncing
 local function stockTrackerSecretBuild()
     local version,build=call(GetBuildInfo)
-    return is(version,"string") and version=="1.60.1"
-        and (is(build,"string") and build=="71542" or is(build,"number") and build==71542)
+    local numeric=(is(build,"string") or is(build,"number")) and tonumber(build)
+    -- The 71619 native tracker still lays out the Maw aura container
+    -- under the shared stock wrapper. Keep the 71542 defensive path on
+    -- current and later Forever builds; absent/unknown client identity
+    -- is not evidence that insecure stock visibility writes are safe.
+    return not (is(version,"string") and version=="1.60.1"
+        and type(numeric)=="number" and numeric>0 and numeric%1==0 and numeric<71542)
 end
 local function nativeContents(frame)
     local height=frame and call(frame.GetContentsHeight,frame)
@@ -7966,7 +7971,8 @@ local function nativeContents(frame)
 end
 local function setStockAlpha(frame,alpha)
     if not frame or not frame.SetAlpha then return end
-    if stockTrackerSecretBuild() and (call(frame.IsForbidden,frame)==true or call(frame.IsProtected,frame)==true) then return end
+    if stockTrackerSecretBuild() and (call(InCombatLockdown)~=false
+        or call(frame.IsForbidden,frame)~=false or call(frame.IsProtected,frame)~=false) then return end
     applyingOpacity[frame]=true
     local ok=pcall(frame.SetAlpha,frame,alpha)
     applyingOpacity[frame]=nil
@@ -7974,9 +7980,10 @@ local function setStockAlpha(frame,alpha)
 end
 local function stockAlpha(frame,suppress)
     if not frame then return end
-    if stockTrackerSecretBuild() and (call(InCombatLockdown)==true
-        or call(frame.IsForbidden,frame)==true or call(frame.IsProtected,frame)==true) then return end
+    if stockTrackerSecretBuild() and (call(InCombatLockdown)~=false
+        or call(frame.IsForbidden,frame)~=false or call(frame.IsProtected,frame)~=false) then return end
     local old=stockOpacity[frame]
+    if not suppress and old==nil then return end
     local alpha=call(frame.GetAlpha,frame)
     if stockTrackerSecretBuild() and not is(alpha,"number") then return end
     if suppress then
@@ -8016,7 +8023,10 @@ local function deferNativeSync()
     end)
 end
 local function stockUpdate()
-    if not lifecycle.wants() then return end
+    if not lifecycle.wants() then
+        if next(stockOpacity) then deferNativeSync() end
+        return
+    end
     -- On the secret-aura client, do not mutate the native tracker while
     -- its secure layout stack is in flight. Reconcile our pixels later.
     if not stockTrackerSecretBuild() and AT.SyncBlizzardQuestHUD then AT.SyncBlizzardQuestHUD(true) end
@@ -8024,6 +8034,8 @@ local function stockUpdate()
 end
 local function observeStock(frame,layout)
     if not frame or stockHooked[frame] then return end
+    if stockTrackerSecretBuild() and (call(InCombatLockdown)~=false
+        or call(frame.IsForbidden,frame)~=false or call(frame.IsProtected,frame)~=false) then return end
     stockHooked[frame]=true
     if frame.HookScript then pcall(frame.HookScript,frame,"OnShow",stockUpdate) end
     if hooksecurefunc then
@@ -8032,6 +8044,9 @@ local function observeStock(frame,layout)
             pcall(hooksecurefunc,frame,"SetAlpha",function(self,alpha)
                 if self~=frame or applyingOpacity[frame] or stockOpacity[frame]==nil then return end
                 if not is(alpha,"number") or alpha<0 or alpha>1 then return end
+                -- A native/addon alpha change after disabling is no longer
+                -- ours to suppress or restore. Release the opacity receipt.
+                if not lifecycle.wants() then stockOpacity[frame]=nil;return end
                 stockOpacity[frame]=alpha
                 if alpha~=0 then
                     if stockTrackerSecretBuild() then deferNativeSync()
@@ -8054,6 +8069,16 @@ function AT.SyncBlizzardQuestHUD(presentationOnly)
     observeStock(container,true)
     local active=AT.db and AT.db.enabled and AT.db.questHUDEnabled and hud
     local edit=EditModeManagerFrame and call(EditModeManagerFrame.IsEditModeActive,EditModeManagerFrame)==true
+    if secretTracker then
+        -- The native wrapper owns its scenario/aura and child-module
+        -- layouts. No visibility changes or module scans on these clients.
+        -- Only the ordinary unprotected quest module's owned opacity may
+        -- be changed or restored, outside combat.
+        stockAlpha(questFrame,active and not edit)
+        stockAlpha(container,false)
+        syncing=false
+        return
+    end
     local isCollapsed=call(container.IsCollapsed,container)==true
     local hasQuest=nativeContents(questFrame)
     local other=false
@@ -8141,7 +8166,7 @@ end
 function lifecycle.sync()
     if not lifecycle.watcher then return end
     local active=not not lifecycle.wants()
-    local restore=not active and next(hiddenStock)~=nil
+    local restore=not active and (next(hiddenStock)~=nil or next(stockOpacity)~=nil)
     local tickerWanted=active and not AT.db.questHUDCollapsed
     if lifecycle.active~=active or lifecycle.restore~=restore then
         lifecycle.active,lifecycle.restore=active,restore
@@ -8174,7 +8199,7 @@ function AT.RefreshQuestHUD()
     end
     if AT.RefreshWorldQuestMobs then AT.RefreshWorldQuestMobs() end
     if not lifecycle.wants() then
-        if hud and (lifecycle.active or hud:IsShown() or model or next(hiddenStock)) then
+        if hud and (lifecycle.active or hud:IsShown() or model or next(hiddenStock) or next(stockOpacity)) then
             if lifecycle.timer then call(lifecycle.timer.Cancel,lifecycle.timer) end
             lifecycle.timer=nil;refreshPending,initialPaintPending=nil,nil
             if AT.SetRankQuestItemTargets then AT.SetRankQuestItemTargets() end

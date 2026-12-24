@@ -98,8 +98,9 @@ function AT.BuildJourneyRecommendations(snapshot,profile)
        estimate,relative=q.levelingEstimatedXP,q.levelingPotential
       end
       local xp=xpConfirmed and scoreN(q.exactXP,250000) or scoreN(estimate,250000)
-       local modelZero=not xpConfirmed and action=="pick_up" and p.kind=="zone" and q.levelingForecast==true
-          and q.levelingEstimatedZero==true and estimate==0
+       local modelZero=not xpConfirmed and estimate==0 and
+          (action=="pick_up" and p.kind=="zone" and q.levelingForecast==true and q.levelingEstimatedZero==true
+              or (action=="objective" or action=="turn_in") and q.held==true and q.heldEstimatedZero==true)
       relative=scoreN(relative,250000)
       if q.lowXP then xp,xpConfirmed,relative=0,false,0 end
       local localArea=here~=nil and placeID==here or here==nil and world~=nil and p.map==world
