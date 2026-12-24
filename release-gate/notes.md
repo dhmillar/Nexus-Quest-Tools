@@ -1,12 +1,12 @@
-# Nexus Quest Tools 1.5.2338
+# Nexus Quest Tools 1.5.2339
 
-## Quest Search and chain XP
-- An exact zero-XP native dialogue reward is now shown as 0 XP for a confirmed current offer, rather than excluded or confused with missing data. A confirmed current nominal-zero forecast stays explicitly estimated. A generic API zero, expired or conflicting evidence, and older-build data are not substituted for a confirmed reward.
-- Both the filter and connected-chain headers show when the displayed XP subtotal is partial. The tooltip still distinguishes game-reported, estimated, catalogue reference and unknown rewards. A completed zero-XP contribution is retired exactly once. No new acceptance, routing or leveling rank authority is added.
+## Gatherer recovery
+- If WoW refuses to restore a previously owned Interact setting, Gatherer can still display an already exposed, ordinary native gathering marker instead of shutting off and repeatedly trying to change that setting.
+- The original restore ledger remains intact, retry attempts are bounded, and an unfamiliar changed setting is respected. Profession gating, native visibility, the selected design and range limitations remain in place. No new CVar or protected-frame authority is added.
 
-## Kill-to-Level widget
-- A repeated group-roster notification while positively solo no longer discards the current XP-per-kill calibration. A real group or context change still clears samples safely; same-size groups can have different members and shares.
-- A single cancellable timer now expires a visible old estimate even without another target or XP event. New samples replace that timer, and disabling the widget cancels it. The square/circle appearance and existing matching rules remain unchanged.
+## NPC service icons
+- Corrects stale service artwork when the native nameplate pool reuses the same token or plate for another NPC without a matching removal event. The addon now hides its old artwork, reclassifies a positively observed replacement out of combat, and recovers the original icon after a brief unreadable native owner without inventing a target.
+- Permanently missing native owners are retired on bounded ordinary polls. Icon-size updates cannot revive stale artwork. Existing quest-marker side alignment and stock native quest indicators remain unchanged; no protected native frame or target mutation was added.
 
 ## Verification
-120,617 focused offline assertions: 1,916 Quest Search reward/visibility/guard checks, 1,343 Kill-to-Level event/state/expiration checks, and 117,358 package assertions over 14 recovered applicable routing/Journey tests with baseline parity. All 136 Lua 5.1 modules compile; deterministic 161-file ZIP and reversible four-file patch. No actual WoW client or SavedVariables access.
+121,495 focused offline assertions: 1,833 Gatherer lifecycle/profession checks including all 127 bundled verified gathering-node identities, 1,670 vendor ownership/visibility/cold-replacement checks, 634 unchanged applicable historical vendor prefix assertions, and 117,358 final packaged assertions over 14 applicable route/Journey fixtures. The historic vendor fixture's final obsolete local-toggle subscription expectation fails identically on the baseline and candidate and is not counted. 136 Lua 5.1 modules compile; deterministic 161-file ZIP; reversible three-file patch. No actual WoW client or SavedVariables access.

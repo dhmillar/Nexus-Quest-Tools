@@ -1,161 +1,69 @@
-diff --git a/NQT/KillToLevel.lua b/NQT/KillToLevel.lua
---- a/NQT/KillToLevel.lua
-+++ b/NQT/KillToLevel.lua
-@@ -438,23 +438,50 @@
-     setWidgetValues("— kills","— XP/kill")
-     reflow();f:Hide()
- end
--local function render()
--    if not enabled() then return end
-+local expiryTimer,expiryAt,expiryToken
-+local render
-+local function cancelExpiry()
-+    local timer=expiryTimer
-+    expiryTimer,expiryAt,expiryToken=nil,nil,nil
-+    if timer then pcall(function() if timer.Cancel then timer:Cancel() end end) end
-+end
-+local function scheduleExpiry(row)
-+    local expires=row and num(row.at) and row.at+1200
-+    if not expires or not (C_Timer and type(C_Timer.NewTimer)=="function") then cancelExpiry();return end
-+    if expiryTimer and expiryAt==expires then return end
-+    cancelExpiry()
-+    -- Only one owned timer for the estimate that is actually visible.
-+    -- The sample must visibly expire even if no native event follows.
-+    local token={}
-+    expiryToken,expiryAt=token,expires
-+    local ok,timer=pcall(C_Timer.NewTimer,max(.05,min(1200.1,expires-now()+.05)),function()
-+        if expiryToken~=token then return end
-+        expiryTimer,expiryAt,expiryToken=nil,nil,nil
-+        if enabled() then render() end
-+    end)
-+    if ok and plain(timer) and timer and (type(timer)=="table" or type(timer)=="userdata") then expiryTimer=timer
-+    else expiryTimer,expiryAt,expiryToken=nil,nil,nil end
-+end
-+render=function()
-+    if not enabled() then cancelExpiry();return end
-     makeWidget()
-     local xp,maximum=xpState()
-     local live=observe()
-     local absent=read(UnitExists,"target")==false
-     local last=absent and playerContext()~=nil and lastEstimate
--    if last and (not samples[last.key] or now()-(samples[last.key].at or 0)>1200) then last=nil end
-+    local t=now()
-+    if last and (not samples[last.key] or t<(samples[last.key].at or 0) or t-(samples[last.key].at or 0)>1200) then last=nil end
-     local shown=live or last
-     widget.sampleTarget=live and live.name or shown and ("Last: "..shown.name) or nil
-     local killText,xpText="— kills","— XP/kill"
-+    local activeRow
-     if not xp or not maximum then
-         widget.sampleMessage="XP unavailable or max level."
-     else
-         local remaining=max(0,maximum-xp)
-         local row=shown and samples[shown.key]
--        if row and row.at and now()-row.at<=1200 and #row>0 then
-+        if row and row.at and t>=row.at and t-row.at<=1200 and #row>0 then
-+            activeRow=row
-             local sum=0;for _,n in ipairs(row)do sum=sum+n end
-             local average=sum/#row
-             local count=average>0 and ceil(remaining/average) or nil
-@@ -469,6 +496,7 @@
-         end
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -14,7 +14,7 @@
+ -- the existence of a row or native tracking icon alone does not.
+ local gatheringLines={herb={182,2944},ore={186,2946}}
+ local observingNative=false
+-local initialRetry, pausedNotice=false,false
++local initialRetry, pausedNotice, restorePendingNotice, pendingRestore=false,false,false,false
+ local recoveryAt, recoveryCount, recoveryWindow, reseedElapsed = 0,0,0,0
+ local DEFAULT_SIZE,DEFAULT_OFFSET=112,-48
+ local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
+@@ -354,13 +354,25 @@
+     if started then return true end
+     if not enabled() or not inWorld or not outOfCombat() or lueurLoaded() or isGamepad() then return false end
+     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
+-    if not restore() then return false end
+     if not nativeAvailable() then
+         sessionPaused=true
+         if not pausedNotice then pausedNotice=true;notify("Gatherer is waiting for native object highlighting to become available.") end
+         return false
      end
-     setWidgetValues(killText,xpText)
-+    scheduleExpiry(activeRow)
-     widget:Show()
- end
- function AT.RefreshKillToLevel()
-@@ -486,13 +514,19 @@
-             registered={};context=nil;clearObservations()
-         end
+     sessionPaused=false;pausedNotice=false
++    if not restore() then
++        -- An unresolved owned rollback must not make an already exposed
++        -- native gathering marker disappear or retry writes every tick.
++        -- Keep the exact ledger and follow existing native visibility; the
++        -- bounded initialization retry can run only without a valid marker.
++        started=true;observingNative=true;initialRetry=true;pendingRestore=true
++        if not restorePendingNotice then
++            restorePendingNotice=true
++            notify("Gatherer is using native object markers while a previous Interact setting settles.")
++        end
++        return true
++    end
++    restorePendingNotice=false;pendingRestore=false
+     local plan={}
+     for _,spec in ipairs(cvars) do
+         local current=cget(spec[1])
+@@ -431,6 +443,17 @@
+         -- and the visual path is unavailable. A failed try is not an endless
+         -- CVar fight; retain ordinary observation instead.
+         if activePlate then return end
++        if pendingRestore then
++            local ledger=AT.db and AT.db.gathererCVarRestore
++            -- A third value while the old rollback is pending is an
++            -- external decision, not a reset of our original setting.
++            for _,spec in ipairs(cvars) do
++                local k=spec[1];local row=type(ledger)=="table" and ledger[k];local curr=cget(k)
++                if type(row)=="table" and curr and not sameValue(curr,row.applied) and not sameValue(curr,row.original) then
++                    pendingRestore=false;relinquishChangedSettings();return
++                end
++            end
++        end
+         for _,spec in ipairs(cvars)do if cget(spec[1])==nil then return end end
+         local allowed=recoveryPermit()
+         if allowed==false then initialRetry=false;return end
+@@ -966,7 +989,7 @@
+     if not watch or not AT.db then return end
+     professionDirty=true
+     if reset then
+-        sessionPaused=false;pausedNotice=false;initialRetry=false
++        sessionPaused=false;pausedNotice=false;initialRetry=false;restorePendingNotice=false;pendingRestore=false
+         recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
+         cursorIDAttempts,cursorIDRetryAt=0,0
      end
--    if on then render() elseif widget then widget:Hide() end
-+    if on then render() else cancelExpiry();if widget then widget:Hide() end end
- end
- events:SetScript("OnEvent",function(_,event,payload,...)
-     if not enabled() then AT.RefreshKillToLevel();return end
-     if event=="PLAYER_TARGET_CHANGED" then
-         retireObserved();serial=serial+1;target,lastLive=nil,nil
--    elseif event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" or event=="GROUP_ROSTER_UPDATE" then
-+    elseif event=="GROUP_ROSTER_UPDATE" then
-+        -- A repeated roster event while positively solo changes nothing.
-+        -- In a group, even same-sized rosters may have different members
-+        -- and XP shares; continue using the conservative reset there.
-+        local key,_,size,raid=playerContext()
-+        if not (key and key==context and size==0 and raid==false) then context=nil;clearObservations() end
-+    elseif event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
-         context=nil;clearObservations()
-     elseif event=="PLAYER_XP_UPDATE" and (not plain(payload) or (payload~=nil and payload~="player")) then return
-     elseif event=="UNIT_HEALTH" and (not plain(payload) or payload~="target") then return
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -7420,21 +7420,34 @@
-                 local pickup=offerFresh and raw==field(result,"rawPlayerMap") and live==nil and status=="Pick up"
-                     and type(field(q,"journeyOffers"))=="table"
-                     and not field(field(result,"pendingAccepted"),id)
-+                local liveRow=field(q,"confirmed")==true and field(q,"eligible")==true
-+                    and field(q,"availableHere")==true and (held or pickup)
-+                -- ScoreLevelGuideQuest sets this flag only for an explicit
-+                -- native dialogue reward of zero, not a generic API zero.
-+                -- Search may report that exact amount without promoting it
-+                -- into a leveling plan. A stale or unconfirmed row stays excluded.
-+                local reportedZero=build==71619 and liveRow and not field(field(progress,"hiddenLogged"),id)
-+                    and field(q,"levelingNoPayout")==true and field(q,"exactXP")==0
-                 local prohibited=field(q,"journeyFailed") or field(q,"journeyUnavailable") or field(q,"journeyActiveRepeat")
--                    or field(q,"lowXP") or field(q,"levelingNoPayout") or field(q,"levelingReputationDelay")
-+                    or field(q,"lowXP") or field(q,"levelingNoPayout") and not reportedZero or field(q,"levelingReputationDelay")
-                     or field(q,"levelingPayoutDelay") or field(q,"dungeonNeedsPrior")
-                     or field(field(result,"hiddenQuestIDs"),id) or field(field(result,"retiredPending"),id)
-                     or field(field(result,"levelingLocalExclusions"),id)
-                     or build==71619 and field(field(result,"duplicateListedQuestIDs"),id)
-                 if prohibited then receipt.blocked[id]=true end
--                if not prohibited and field(q,"confirmed")==true and field(q,"eligible")==true
--                    and field(q,"availableHere")==true and (held or pickup) then
-+                if not prohibited and liveRow then
-                     if held then receipt.held[id]=true end
--                    local exact=questSearchXpNumber(field(q,"exactXP"))
-+                    local exact=reportedZero and 0 or questSearchXpNumber(field(q,"exactXP"))
-                     local estimated=not exact and (questSearchXpNumber(field(q,"levelingEstimatedXP"))
-                         or questSearchXpNumber(field(q,"estimatedXP")))
--                    if build==71619 and held and not exact and field(q,"heldEstimatedZero")==true
--                        and field(q,"estimatedXP")==0 then estimated=0 end
-+                    if build==71619 and not exact then
-+                        if held and field(q,"heldEstimatedZero")==true and field(q,"estimatedXP")==0 then estimated=0
-+                        -- A current nominal zero remains an estimate. The
-+                        -- existing fresh live pickup witness still must match.
-+                        elseif pickup and not field(field(progress,"hiddenLogged"),id)
-+                            and field(q,"levelingForecast")==true and field(q,"levelingEstimatedZero")==true
-+                            and field(q,"levelingXPQuality")=="current" and field(q,"levelingEstimatedXP")==0 then estimated=0 end
-+                    end
-                     if exact then
-                         if receipt.reported[id] and receipt.reported[id]~=exact then conflicting[id]=true end
-                         receipt.reported[id]=exact
-diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -42,8 +42,11 @@
-     if data.levelOnlyCap or data.capped then return "Remaining: level cap" end
-     local r,e=xpInt(data.reportedXP),xpInt(data.estimatedXP)
-     local estimated=xpInt(data.estimatedCount)>0
--    if r+e>0 or estimated then
--        local partial=filterHeader and (xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0)
-+    local reported=xpInt(data.reportedCount)>0
-+    if not data.unavailable and (r+e>0 or estimated or reported) then
-+        -- Exact zero is a known reward, not an empty subtotal. Show partial
-+        -- coverage on both the whole-filter and connected-chain headers.
-+        local partial=xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0
-         local amount=((e>0 or estimated) and "Est. " or "")..formattedXP(r+e).." XP"
-         return partial and amount.." + ?" or "Remaining: "..amount
-     end
-@@ -52,7 +55,7 @@
-     -- of concealing all known catalogue XP behind "unknown".
-     if not data.unavailable and xpInt(data.referenceCount)>0 then
-         local reference=(filterHeader and "Catalog ref: " or "Ref. ")..formattedXP(data.referenceXP).." XP"
--        return filterHeader and xpInt(data.unknownCount)>0 and reference.." + ?" or reference
-+        return xpInt(data.unknownCount)>0 and reference.." + ?" or reference
-     end
-     if xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0 or data.unavailable then return "Remaining: unknown" end
-     return "Remaining: none known"
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -163,8 +71,114 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2337
-+## Version: 1.5.2338
+-## Version: 1.5.2338
++## Version: 1.5.2339
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
+--- a/NQT/VendorIcons.lua
++++ b/NQT/VendorIcons.lua
+@@ -423,7 +423,7 @@
+     if old then
+         overlays[token]=nil
+         if old.token==token then
+-            old.token,old.nameRegion=nil,nil
++            old.token,old.nameRegion,old.identityWait=nil,nil,nil
+             old.frame:Hide()
+         end
+     end
+@@ -1596,7 +1596,7 @@
+     if not pcall(entry.frame.SetPoint,entry.frame,"BOTTOM",plate,"TOP",0,2) then return false end
+     entry.roles,entry.labelName=roles,name or ""
+     entry.npcID,entry.guid=creatureID(guid),guid
+-    entry.token=token
++    entry.token=token;entry.identityWait=nil
+     local beside=questMarkerState(entry)
+     paint(entry,beside,vendorNameAnchor(entry))
+     local previous=overlays[token]
+@@ -1643,15 +1643,61 @@
+         end)
+     end
+ end
++-- Vendor art is parented to UIParent, not the recycled native plate.
++-- An old token/plate may outlive a missed removal event, so revalidate
++-- the existing owner's readable native identity before retaining its art.
++-- Hide only our own frame; no nameplate/CVar/target changes or new scan.
++local function reconcileVendorOverlays(force)
++    local pending={}
++    local combat=safe(InCombatLockdown)
++    for token,entry in pairs(overlays) do
++        local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
++        local visible=plate and safe(plate.IsForbidden,plate)==false
++            and (not plate.IsVisible or safe(plate.IsVisible,plate)==true)
++            and safe(UnitExists,token)~=false
++        local guid=visible and safe(UnitGUID,token)
++        local named=type(guid)=="string" and guid~=""
++        local oldNamed=type(entry.guid)=="string" and entry.guid~=""
++        local name=visible and not oldNamed and not named and textOnly(safe(UnitName,token)) or ""
++        local replaced=visible and (plate~=entry.plate or named and guid~=entry.guid
++            or name~="" and entry.labelName~="" and clean(name)~=clean(entry.labelName))
++        if replaced then
++            entry.frame:Hide()
++            -- Defer mutation until after the overlay iteration. The same
++            -- normal event path can classify a fresh visible service, or
++            -- reject it; its existing bounded native delayed retry applies.
++            -- This is an extra recovery path, not a native event. Do
++            -- not create/reanchor fresh artwork to a replacement plate
++            -- while combat state is locked or unreadable.
++            if combat==false then pending[#pending+1]={token,entry,true}
++            else entry.identityWait=entry.identityWait or 0 end
++        elseif not visible or oldNamed and not named then
++            entry.frame:Hide()
++            entry.identityWait=(entry.identityWait or 0)+((force or combat~=false) and 0 or 1)
++            -- A brief ordinary API gap is not destruction. Recover the
++            -- same native owner on our next poll; retire absent ones after
++            -- eight ordinary out-of-combat polls, not on a size
++            -- slider change or temporary combat-protected identity.
++            if entry.identityWait>=8 then pending[#pending+1]={token,entry,false} end
++        else
++            local recovered=entry.identityWait~=nil
++            entry.identityWait=nil
++            local beside=questMarkerState(entry)
++            local label,marked=vendorNameAnchor(entry)
++            if force or recovered or beside~=entry.beside or label~=entry.nameRegion or marked~=entry.marked then
++                paint(entry,beside,label,marked)
++            end
++        end
++    end
++    for _,r in ipairs(pending) do
++        if overlays[r[1]]==r[2] then
++            if r[3] then added(r[1]) else clear(r[1]) end
++        end
++    end
++end
+ function AT.RefreshVendorIconSizes()
+     if not active() then return end
+-    for token,entry in pairs(overlays) do
+-        if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
+-            and safe(entry.plate.IsForbidden,entry.plate)==false then
+-            local beside=questMarkerState(entry)
+-            paint(entry,beside,vendorNameAnchor(entry))
+-        end
+-    end
++    reconcileVendorOverlays(true)
+ end
+ function AT.RefreshVendorIcons()
+     syncAvailability()
+@@ -1821,14 +1867,7 @@
+         elapsed=elapsed+dt
+         if elapsed<.4 then return end
+         elapsed=0
+-        for token,entry in pairs(overlays) do
+-            if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
+-                and safe(entry.plate.IsForbidden,entry.plate)==false then
+-                local beside=questMarkerState(entry)
+-                local label,marked=vendorNameAnchor(entry)
+-                if beside~=entry.beside or label~=entry.nameRegion or marked~=entry.marked then paint(entry,beside,label,marked) end
+-            end
+-        end
++        reconcileVendorOverlays(false)
+     end
+     eventFrame:SetScript("OnEvent",function(_,event,token)
+         if event=="NAME_PLATE_UNIT_ADDED" then added(token)
