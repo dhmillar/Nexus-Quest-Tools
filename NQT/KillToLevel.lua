@@ -438,23 +438,50 @@ local function makeWidget()
     setWidgetValues("— kills","— XP/kill")
     reflow();f:Hide()
 end
-local function render()
-    if not enabled() then return end
+local expiryTimer,expiryAt,expiryToken
+local render
+local function cancelExpiry()
+    local timer=expiryTimer
+    expiryTimer,expiryAt,expiryToken=nil,nil,nil
+    if timer then pcall(function() if timer.Cancel then timer:Cancel() end end) end
+end
+local function scheduleExpiry(row)
+    local expires=row and num(row.at) and row.at+1200
+    if not expires or not (C_Timer and type(C_Timer.NewTimer)=="function") then cancelExpiry();return end
+    if expiryTimer and expiryAt==expires then return end
+    cancelExpiry()
+    -- Only one owned timer for the estimate that is actually visible.
+    -- The sample must visibly expire even if no native event follows.
+    local token={}
+    expiryToken,expiryAt=token,expires
+    local ok,timer=pcall(C_Timer.NewTimer,max(.05,min(1200.1,expires-now()+.05)),function()
+        if expiryToken~=token then return end
+        expiryTimer,expiryAt,expiryToken=nil,nil,nil
+        if enabled() then render() end
+    end)
+    if ok and plain(timer) and timer and (type(timer)=="table" or type(timer)=="userdata") then expiryTimer=timer
+    else expiryTimer,expiryAt,expiryToken=nil,nil,nil end
+end
+render=function()
+    if not enabled() then cancelExpiry();return end
     makeWidget()
     local xp,maximum=xpState()
     local live=observe()
     local absent=read(UnitExists,"target")==false
     local last=absent and playerContext()~=nil and lastEstimate
-    if last and (not samples[last.key] or now()-(samples[last.key].at or 0)>1200) then last=nil end
+    local t=now()
+    if last and (not samples[last.key] or t<(samples[last.key].at or 0) or t-(samples[last.key].at or 0)>1200) then last=nil end
     local shown=live or last
     widget.sampleTarget=live and live.name or shown and ("Last: "..shown.name) or nil
     local killText,xpText="— kills","— XP/kill"
+    local activeRow
     if not xp or not maximum then
         widget.sampleMessage="XP unavailable or max level."
     else
         local remaining=max(0,maximum-xp)
         local row=shown and samples[shown.key]
-        if row and row.at and now()-row.at<=1200 and #row>0 then
+        if row and row.at and t>=row.at and t-row.at<=1200 and #row>0 then
+            activeRow=row
             local sum=0;for _,n in ipairs(row)do sum=sum+n end
             local average=sum/#row
             local count=average>0 and ceil(remaining/average) or nil
@@ -469,6 +496,7 @@ local function render()
         end
     end
     setWidgetValues(killText,xpText)
+    scheduleExpiry(activeRow)
     widget:Show()
 end
 function AT.RefreshKillToLevel()
@@ -486,13 +514,19 @@ function AT.RefreshKillToLevel()
             registered={};context=nil;clearObservations()
         end
     end
-    if on then render() elseif widget then widget:Hide() end
+    if on then render() else cancelExpiry();if widget then widget:Hide() end end
 end
 events:SetScript("OnEvent",function(_,event,payload,...)
     if not enabled() then AT.RefreshKillToLevel();return end
     if event=="PLAYER_TARGET_CHANGED" then
         retireObserved();serial=serial+1;target,lastLive=nil,nil
-    elseif event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" or event=="GROUP_ROSTER_UPDATE" then
+    elseif event=="GROUP_ROSTER_UPDATE" then
+        -- A repeated roster event while positively solo changes nothing.
+        -- In a group, even same-sized rosters may have different members
+        -- and XP shares; continue using the conservative reset there.
+        local key,_,size,raid=playerContext()
+        if not (key and key==context and size==0 and raid==false) then context=nil;clearObservations() end
+    elseif event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
         context=nil;clearObservations()
     elseif event=="PLAYER_XP_UPDATE" and (not plain(payload) or (payload~=nil and payload~="player")) then return
     elseif event=="UNIT_HEALTH" and (not plain(payload) or payload~="target") then return

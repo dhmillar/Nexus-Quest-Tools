@@ -7420,21 +7420,34 @@ function AT.PrepareLevelGuideQuestSearchXP(result,progress)
                 local pickup=offerFresh and raw==field(result,"rawPlayerMap") and live==nil and status=="Pick up"
                     and type(field(q,"journeyOffers"))=="table"
                     and not field(field(result,"pendingAccepted"),id)
+                local liveRow=field(q,"confirmed")==true and field(q,"eligible")==true
+                    and field(q,"availableHere")==true and (held or pickup)
+                -- ScoreLevelGuideQuest sets this flag only for an explicit
+                -- native dialogue reward of zero, not a generic API zero.
+                -- Search may report that exact amount without promoting it
+                -- into a leveling plan. A stale or unconfirmed row stays excluded.
+                local reportedZero=build==71619 and liveRow and not field(field(progress,"hiddenLogged"),id)
+                    and field(q,"levelingNoPayout")==true and field(q,"exactXP")==0
                 local prohibited=field(q,"journeyFailed") or field(q,"journeyUnavailable") or field(q,"journeyActiveRepeat")
-                    or field(q,"lowXP") or field(q,"levelingNoPayout") or field(q,"levelingReputationDelay")
+                    or field(q,"lowXP") or field(q,"levelingNoPayout") and not reportedZero or field(q,"levelingReputationDelay")
                     or field(q,"levelingPayoutDelay") or field(q,"dungeonNeedsPrior")
                     or field(field(result,"hiddenQuestIDs"),id) or field(field(result,"retiredPending"),id)
                     or field(field(result,"levelingLocalExclusions"),id)
                     or build==71619 and field(field(result,"duplicateListedQuestIDs"),id)
                 if prohibited then receipt.blocked[id]=true end
-                if not prohibited and field(q,"confirmed")==true and field(q,"eligible")==true
-                    and field(q,"availableHere")==true and (held or pickup) then
+                if not prohibited and liveRow then
                     if held then receipt.held[id]=true end
-                    local exact=questSearchXpNumber(field(q,"exactXP"))
+                    local exact=reportedZero and 0 or questSearchXpNumber(field(q,"exactXP"))
                     local estimated=not exact and (questSearchXpNumber(field(q,"levelingEstimatedXP"))
                         or questSearchXpNumber(field(q,"estimatedXP")))
-                    if build==71619 and held and not exact and field(q,"heldEstimatedZero")==true
-                        and field(q,"estimatedXP")==0 then estimated=0 end
+                    if build==71619 and not exact then
+                        if held and field(q,"heldEstimatedZero")==true and field(q,"estimatedXP")==0 then estimated=0
+                        -- A current nominal zero remains an estimate. The
+                        -- existing fresh live pickup witness still must match.
+                        elseif pickup and not field(field(progress,"hiddenLogged"),id)
+                            and field(q,"levelingForecast")==true and field(q,"levelingEstimatedZero")==true
+                            and field(q,"levelingXPQuality")=="current" and field(q,"levelingEstimatedXP")==0 then estimated=0 end
+                    end
                     if exact then
                         if receipt.reported[id] and receipt.reported[id]~=exact then conflicting[id]=true end
                         receipt.reported[id]=exact

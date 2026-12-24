@@ -42,8 +42,11 @@ local function xpHeadline(data,filterHeader)
     if data.levelOnlyCap or data.capped then return "Remaining: level cap" end
     local r,e=xpInt(data.reportedXP),xpInt(data.estimatedXP)
     local estimated=xpInt(data.estimatedCount)>0
-    if r+e>0 or estimated then
-        local partial=filterHeader and (xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0)
+    local reported=xpInt(data.reportedCount)>0
+    if not data.unavailable and (r+e>0 or estimated or reported) then
+        -- Exact zero is a known reward, not an empty subtotal. Show partial
+        -- coverage on both the whole-filter and connected-chain headers.
+        local partial=xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0
         local amount=((e>0 or estimated) and "Est. " or "")..formattedXP(r+e).." XP"
         return partial and amount.." + ?" or "Remaining: "..amount
     end
@@ -52,7 +55,7 @@ local function xpHeadline(data,filterHeader)
     -- of concealing all known catalogue XP behind "unknown".
     if not data.unavailable and xpInt(data.referenceCount)>0 then
         local reference=(filterHeader and "Catalog ref: " or "Ref. ")..formattedXP(data.referenceXP).." XP"
-        return filterHeader and xpInt(data.unknownCount)>0 and reference.." + ?" or reference
+        return xpInt(data.unknownCount)>0 and reference.." + ?" or reference
     end
     if xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0 or data.unavailable then return "Remaining: unknown" end
     return "Remaining: none known"
