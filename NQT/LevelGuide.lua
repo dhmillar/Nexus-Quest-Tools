@@ -10135,7 +10135,16 @@ function AT.GetHeldLevelGuideExploration(qid,rows,detail)
     build=plain(build) and (type(build)=="string" or type(build)=="number") and tonumber(build)
     local locale=safe(GetLocale)
     if not (plain(version) and version=="1.60.1") then return end
-    strict=strict and build==71542 and locale=="enUS" and strict or nil
+    local current71619=strict and build==71619 and locale=="enUS"
+    strict=strict and (build==71542 or current71619) and locale=="enUS" and strict or nil
+    if current71619 then
+        -- Exact 71619 QuestObjective/UiMap witnesses for these two selected
+        -- exploration stages; no general expansion of the old cohort.
+        local name=qid==92009 and "Mount Hyjal" or "Shen'dralas"
+        local m=mapInfo(strict)
+        if field(m,"mapID")~=strict or field(m,"name")~=name or field(m,"mapType")~=3
+            or field(m,"parentMapID")~=1414 or field(d,8)~=0 then return end
+    end
     if strict then
         local s,q=detail.snapshot,detail.quest
         if type(s)~="table" or type(q)~="table" then return end
@@ -10183,6 +10192,7 @@ function AT.GetHeldLevelGuideExploration(qid,rows,detail)
             for _,k in ipairs({"npcID","npcId","creatureID","creatureId","monsterID","monsterId"}) do
                 if not plain(o[k]) or o[k]~=nil then return end
             end
+            if current71619 and (not plain(o.isHidden) or o.isHidden==true) then return end
             for _,k in ipairs({"questID","questId"}) do
                 if not plain(o[k]) or o[k]~=nil and o[k]~=qid then return end
             end
@@ -10210,6 +10220,17 @@ function AT.GetHeldLevelGuideExploration(qid,rows,detail)
                 end
             end
             if spec then
+                if current71619 then
+                    local slot=qid==92009 and 1 or spec[1]-465811
+                    for _,k in ipairs({"storageIndex","objectiveIndex"}) do
+                        if not plain(o[k]) or o[k]~=nil and (k=="objectiveIndex" or o[k]~=slot) then return end
+                    end
+                    for _,k in ipairs({"itemID","itemId","triggerID","triggerId","objectiveType","typeID","typeId"}) do
+                        local want=(k=="triggerID" or k=="triggerId") and spec[2]
+                            or (k=="objectiveType" or k=="typeID" or k=="typeId") and 19 or nil
+                        if not plain(o[k]) or o[k]~=nil and o[k]~=want then return end
+                    end
+                end
                 local need,have,done=o.numRequired,o.numFulfilled,o.finished
                 if recognized[spec]~=nil or type(done)~="boolean" then return end
                 -- Type 19 may reveal an explicit Boolean with no count or
@@ -10230,6 +10251,7 @@ function AT.GetHeldLevelGuideExploration(qid,rows,detail)
                 local expected=(k=="objectiveID" or k=="objectiveId") and 464541 or 250725
                 if not plain(o[k]) or o[k]~=nil and o[k]~=expected then return end
             end
+            if current71619 and (not plain(o.storageIndex) or o.storageIndex~=nil and o.storageIndex~=0) then return end
             carried=true
         end
     end

@@ -1562,6 +1562,24 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
         return recordedSourceClient
     end
+    -- Current 71619 authored quest text is not a new giver or drop
+    -- witness. Keep the earlier recorded-source notes build-scoped.
+    local function currentAuthoredSource()
+        local version,build=invoke(GetBuildInfo)
+        return s(version)=="1.60.1" and (s(build)=="71619" or idOf(build)==71619)
+            and s(invoke(GetLocale))=="enUS"
+    end
+    local authoredItemText71619={
+        [5582]="Shed by a plagued dragon hatchling.",
+        [92070]="Find the necklace's Blackmaw owner.",
+    }
+    -- Current publisher-recorded money and typed item slots for these
+    -- three recipes, not a forecast, current offer, or NPC/object pin.
+    local authoredRecipe71619={
+        [5063]={{2,12731,1},{2,12735,5},{2,12363,8},{2,12734,5},{3,0,500000}},
+        [5067]={{2,12731,1},{2,12735,5},{2,12360,5},{2,12736,5},{3,0,500000}},
+        [5068]={{2,12731,1},{2,12735,10},{2,12360,5},{2,12753,5},{3,0,500000}},
+    }
     -- Exact, independently corroborated Forever item/apparent-source pairs.
     -- The existing ItemStarterWitnesses and packed item facts must still agree.
     -- This is historical acquisition text only, never loot/offer or location authority.
@@ -1607,6 +1625,17 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and guideValue(AT.ForeverQuestItemNames,e[1])==e[2]) then return end
         if recordedSourceClientMatches() then
             return e[2],e[7] and (e[8].." · "..e[9]) or (e[9].." enemies")
+        end
+        local text=authoredItemText71619[q]
+        local snap=tab(self.treeXPSnapshot)
+        if text and currentAuthoredSource() and guideValue(d,8)==0
+            and self.treeRevision==self.progressRevision
+            and rawequal(guideValue(snap,"owner"),self.owner) and guideValue(snap,"guid")==self.character
+            and guideValue(snap,"typedOpenLog")==true and guideValue(snap,"historyAvailable")==true
+            and guideValue(guideValue(snap,"status"),q)=="not_completed"
+            and payload(guideValue(snap,"hiddenLogged"),"nil")
+            and guideValue(self.selectedRow,"level")==e[5] then
+            return e[2],text,"Quest text"
         end
     end
     local function recordedCatalogueSourceText(self)
@@ -1656,6 +1685,27 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
         if recordedSourceClientMatches() then
             return "Recorded object: Malyfous's Catalogue\nWinterspring · Current offer not verified."
+        end
+        local facts=authoredRecipe71619[q]
+        if facts and currentAuthoredSource() then
+            local d=tab(guideValue(AT.ForeverCurrentHeldQuestDetails71619,q))
+            local goals=tab(guideValue(d,10))
+            -- Validate the complete captured definition. Merely displaying
+            -- authored cost in Search does not admit it into an unheld plan.
+            if not (d and guideValue(d,1)==57 and guideValue(d,2)==60 and guideValue(d,3)==618
+                and guideValue(d,4)==1 and guideValue(d,5)=="ffffffffffffffff"
+                and guideValue(d,8)==0 and guideValue(d,9)==title and goals and #goals==#facts) then return end
+            local count=0
+            for k in pairs(goals) do
+                if not idOf(k) or k>#facts then return end
+                count=count+1
+            end
+            if count~=#facts then return end
+            for k,f in ipairs(facts) do
+                local g=tab(guideValue(goals,k))
+                if not (g and guideValue(g,1)==f[1] and guideValue(g,2)==f[2] and guideValue(g,3)==f[3]) then return end
+            end
+            return "Quest text: 50g + 4 types of material.\nMalyfous Darkhammer · Current offer not verified."
         end
     end
     -- These item references coexist with actual NPC offer and accept-window
@@ -1729,9 +1779,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local function paintRecordedGiverName(self,itemContact)
         local name=recordedGiverName(self)
         if not name then
-            local itemName,itemSource=staticItemSource(self,self.giverData)
+            local itemName,itemSource,sourceLabel=staticItemSource(self,self.giverData)
             if itemName then
-                clipped(recordedGiverNote,("Starter item: %s\nRecorded source: %s"):format(itemName,itemSource),self.giverW-20)
+                clipped(recordedGiverNote,("Starter item: %s\n%s: %s"):format(itemName,sourceLabel or "Recorded source",itemSource),self.giverW-20)
                 recordedGiverNote:Show()
                 return
             end

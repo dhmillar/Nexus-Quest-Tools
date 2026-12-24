@@ -10593,6 +10593,20 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
         if not (side and id(race) and (race<=64 or race==95 or race==96)
             and read(AT.QuestCatalogRaceAllows,p[3],race,side)==true) then return end
+        local version,build=read(GetBuildInfo)
+        local current71619=version=="1.60.1" and ordinary(build) and tonumber(build)==71619
+        if current71619 then
+            -- Exact 71619 Wake Memories source and map witness; item and
+            -- event rows remain separate and the scabbard is not arrival.
+            local m=read(C_Map and C_Map.GetMapInfo,map)
+            if q.id~=93510 or d[1]~=54 or d[2]~=58 or d[8]~=0
+                or q.min~=54 or q.level~=58 or q.name~="Wake Memories"
+                or not (type(m)=="table" and ordinary(m.mapID) and ordinary(m.name)
+                    and ordinary(m.mapType) and ordinary(m.parentMapID) and m.mapID==1433
+                    and m.name=="Redridge Mountains" and m.mapType==3 and m.parentMapID==1415)
+                or s.pendingLogSlots~=0 or not s.historyLoaded
+                or s.duplicateListedQuestIDs and s.duplicateListedQuestIDs[q.id] then return end
+        end
         local seenItem,seenTrigger
         for i,o in pairs(list) do
             if (i~=1 and i~=2) or not (ordinary(o) and type(o)=="table"
@@ -10608,11 +10622,13 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             if not (aliases({"questID","questId"},q.id)
                 and aliases({"npcID","npcId","creatureID","creatureId","monsterID","monsterId","unitID","unitId",
                     "criteriaID","criteriaId","criteriaTreeID","criteriaTreeId"},nil)) then return end
+            if current71619 and (not ordinary(o.isHidden) or o.isHidden==true) then return end
             if not seenItem and o.type=="item" and o.finished==true and o.numRequired==1 and o.numFulfilled==1
                 and (o.text=="Embroidered Scabbard" or o.text=="Embroidered Scabbard: 1/1")
                 and aliases({"itemID","itemId","objectID","objectId"},274795)
                 and aliases({"areaTriggerID","areaTriggerId","triggerID","triggerId"},nil)
-                and aliases({"objectiveID","objectiveId"},nil)
+                and aliases({"objectiveID","objectiveId"},current71619 and 477676 or nil)
+                and (not current71619 or aliases({"storageIndex"},0))
                 and aliases({"objectiveType","typeID","typeId"},1) then
                 seenItem=true
             elseif not seenTrigger and (o.type=="event" or o.type=="areaTriggerEnter"
@@ -10622,6 +10638,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                 and aliases({"itemID","itemId"},nil)
                 and aliases({"objectiveID","objectiveId"},p[4])
                 and aliases({"objectID","objectId","areaTriggerID","areaTriggerId","triggerID","triggerId"},p[5])
+                and (not current71619 or aliases({"storageIndex"},1))
                 and aliases({"objectiveType","typeID","typeId"},19) then
                 seenTrigger=true
             else return end
@@ -10631,7 +10648,9 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if (locale~="enUS" and locale~="enGB") or version~="1.60.1"
             or not ordinary(build) or (type(build)~="string" and type(build)~="number") then return end
         build=tonumber(build)
-        if build==71542 then
+        if current71619 then
+            if locale~="enUS" or q.id~=93510 then return end
+        elseif build==71542 then
             -- Independently verified enUS objectives for these two stages on 71542.
             if locale~="enUS" or (q.id~=93510 and q.id~=92101) then return end
         elseif build~=71139 and build~=71309 and build~=71346 then return end
@@ -10700,6 +10719,16 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                     if hint and #hint<=174 and not hint:find("%$") and not detail then
                         detail,detailObjective=hint,text
                     end
+                end
+            end
+        end
+        if not detail and first and quest==92914 and ready==false then
+            local version,build=read(GetBuildInfo)
+            if version=="1.60.1" and ordinary(build) and tonumber(build)==71619 then
+                local _,inspect=read(AT.GetHeldLevelGuideExploration,quest,nil,{snapshot=s,quest=q})
+                local evidence=type(inspect)=="function" and read(inspect,list)
+                if evidence and evidence.pending and #evidence.pending>0 then
+                    detail=table.concat(evidence.pending," ")
                 end
             end
         end
