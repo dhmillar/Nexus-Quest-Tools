@@ -1,11 +1,10 @@
-# Nexus Quest Tools 1.5.2317
+# Nexus Quest Tools 1.5.2318
 
-## Quest Search and Level Guide
-- Current Forever build 71619 now keeps the selected-map whole-filter completion, earned XP and remaining XP totals synchronized when a verified quest finishes, including off-page members of the selected chain. The map stays open and no hidden full-catalog replacement query is issued. A later native payment credits earned XP once without counting the same completion twice.
-- A genuinely held quest can lack verified planner placement. Its signed current-build XP now contributes to Search when two native log samples establish the same visible, non-repeatable quest identity, level and character scope. Examples include Rift Away (10,550 nominal XP at level 58 or 59), Camping 101 variants and other verified current source records. This does not create a zone, route, pickup or Journey ranking; native positive reward takes precedence over the estimate.
-- Quest Search uses explicit **Est.** labels instead of the tilde, including a known nominal zero. Unclassified and inactive reference amounts remain distinct from current held XP.
-- Hidden, duplicate, stale, unsupported, failed, unavailable, replayable, conditional/unverified and restricted-scope cases never gain current held reward authority.
+## Level Guide and Quest Search
+- Current Forever 71619 Search now keeps exact signed catalog reward identities that were previously lost when no historical measured payout existed. Inactive, source-backed references display separately as **Catalog ref:** (including nominal zero), not as available or paid XP. The existing held/native rewards continue to take priority. Current known-unpaid identity, title, level, class/race/faction, completion and client-build guards apply; hidden, contradictory, conditional, archived and unsupported evidence is not promoted.
+- The full-filter reference calculation matches the level-adjusted source model across the whole catalog and zone filters, without an additional per-quest native flag or log scan. Browsing an inactive quest does not make it available or create a route.
+- Selected-map and quest-chain XP can now reprice when the player gains a level, for an unchanged small fully rendered filter with matching native history and current character scope. For example, a modeled 900 XP reference or held estimate at level 17 becomes 725 XP at level 18 without closing the map. One-time payments and completion remain synchronized; an outstanding payout, broad selection, unverified phase, or changed identity is never guessed. Broad map totals still request a fresh visible census; the old numbers are withdrawn. The visible Search list automatically refreshes newly eligible catalog references as the player levels.
+- Level cap handling remains explicit. No change to route geometry, new offer eligibility, or actual reward authority.
 
 ## Verification
-- 521 focused offline Lua fixture assertions: 374 selected-map completion, payment, scope and label checks plus 147 unplaced held quest, native reward, payment and no-route checks. Includes current, legacy and unsupported-build controls, full-filter and zone off-page cases, and ten actual quest/level fixtures.
-- All 136 Lua 5.1 modules compiled; exact deterministic reversible 161-member archive. No actual WoW client or SavedVariables access.
+- 304 final offline Lua assertions across signed catalog references, nominal zero, full-filter parity, level transitions, native payout, scope, and retained Search behavior. 345 additional packaged routing-gate assertions passed. All 136 Lua 5.1 scripts compiled; deterministic reversible 161-member archive. No actual WoW client or SavedVariables access.
