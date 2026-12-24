@@ -7969,7 +7969,23 @@ AT.BrowseQuestHUD=browse
 -- Only own the visibility we changed. Native watch/focus state, the game's
 -- current module layout, and all third-party trackers are untouched.
 local hiddenStock,stockHooked,stockOpacity,applyingOpacity={},{},{},{}
-local syncPending, syncing
+local syncPending, syncing, stockLayoutPending
+local function deferStockLayoutSync()
+    if stockLayoutPending or not (C_Timer and C_Timer.After) then return end
+    if not (lifecycle.wants and lifecycle.wants()) and not next(stockOpacity) and not next(hiddenStock) then return end
+    stockLayoutPending=true
+    C_Timer.After(.1,function()
+        stockLayoutPending=nil
+        if AT.SyncBlizzardQuestHUD then AT.SyncBlizzardQuestHUD() end
+    end)
+end
+-- Native Forever 71619 EditModeManager.lua:1495 updates protected systems
+-- via secureexecuterange. Observe notifications; never write its layout data
+-- or perform stock presentation writes in the layout-change event.
+if EventRegistry and type(EventRegistry.RegisterCallback)=="function" then
+    pcall(EventRegistry.RegisterCallback,EventRegistry,"EditMode.Enter",deferStockLayoutSync,lifecycle)
+    pcall(EventRegistry.RegisterCallback,EventRegistry,"EditMode.Exit",deferStockLayoutSync,lifecycle)
+end
 local function stockTrackerSecretBuild()
     local version,build=call(GetBuildInfo)
     local numeric=(is(build,"string") or is(build,"number")) and tonumber(build)
@@ -8068,7 +8084,7 @@ local function stockRestore(frame,displayable)
     end
 end
 local function deferNativeSync()
-    if syncing or syncPending or not (C_Timer and C_Timer.After) then return end
+    if syncing or syncPending or stockLayoutPending or not (C_Timer and C_Timer.After) then return end
     syncPending=true
     C_Timer.After(0,function()
         syncPending=false
@@ -8110,7 +8126,7 @@ local function observeStock(frame,layout)
     end
 end
 function AT.SyncBlizzardQuestHUD(presentationOnly)
-    if syncing or (not lifecycle.wants() and not next(hiddenStock) and not next(stockOpacity)) then return end
+    if syncing or stockLayoutPending or (not lifecycle.wants() and not next(hiddenStock) and not next(stockOpacity)) then return end
     local secretTracker=stockTrackerSecretBuild()
     -- Native Hide/Show can invoke Blizzard slide/layout callbacks from
     -- addon execution and taint the shared scenario/secret-aura update.
@@ -8817,10 +8833,11 @@ function AT.InitQuestHUD()
     hud:SetScript("OnSizeChanged",pushRefresh)
     local watcher=CreateFrame("Frame")
     lifecycle.watcher=watcher
-    lifecycle.events={"PLAYER_ENTERING_WORLD","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_LOG_UPDATE",
+    lifecycle.events={"PLAYER_ENTERING_WORLD","EDIT_MODE_LAYOUTS_UPDATED","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_LOG_UPDATE",
         "QUEST_ITEM_UPDATE","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_GREETING",
         "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","SCENARIO_UPDATE","TRACKED_ACHIEVEMENT_LIST_CHANGED","TRACKED_ACHIEVEMENT_UPDATE","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
     watcher:SetScript("OnEvent",function(_,event,first,second)
+        if event=="EDIT_MODE_LAYOUTS_UPDATED" then deferStockLayoutSync();return end
         if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
         if event=="SCENARIO_UPDATE" or event=="TRACKED_ACHIEVEMENT_LIST_CHANGED" or event=="TRACKED_ACHIEVEMENT_UPDATE" then
             deferNativeSync()

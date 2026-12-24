@@ -106,9 +106,9 @@ local function overlayTiles(out,row,w,h,tw,th)
     end
     return true
 end
-local function readOverlayArtwork(map,artID,w,h,tw,th)
+local function readOverlayArtwork(map,artID,w,h,tw,th,allowCatalog)
     local version,build=read(GetBuildInfo)
-    local data=version=="1.60.1" and (build=="71619" or build==71619) and id(artID) and field(AT.LevelGuideMapReveal,artID)
+    local data=allowCatalog~=false and version=="1.60.1" and (build=="71619" or build==71619) and id(artID) and field(AT.LevelGuideMapReveal,artID)
     local out={}
     if tbl(data) then
         local keys={}
@@ -144,24 +144,68 @@ local function readOverlayArtwork(map,artID,w,h,tw,th)
     return out,"native",count
 end
 
--- Native base-art tiles for this exact chart, never a guessed parent,
--- texture asset, or an exploration/quest map request.
-function AT.ReadSuggestedLevelingAtlasArt(map)
+-- The current build has an exact phase-0 map-to-art and row-major base
+-- tile receipt for every shipped chart. Treat only absent/partial native
+-- values as a cold read; contradictory positive evidence is never blindly
+-- filled with another map's textures. Native complete artwork remains
+-- authoritative if it differs from the recorded build.
+local function pinnedBase(map,info,layer,nativeFiles,nativeArtID,version,build)
+    local src=version=="1.60.1" and tonumber(build)==71619 and field(AT.LevelGuideAtlasBase71619,map)
+    local style=src and field(AT.LevelGuideAtlasStyles71619,field(src,4))
+    local files=field(src,5)
+    if not (tbl(src) and tbl(style) and tbl(files) and id(field(src,1))) then return end
+    local typ,parent=field(info,"mapType"),field(info,"parentMapID")
+    local nativeID=field(info,"mapID")
+    -- Some APIs label capital cities as City while DB2 stores a zone.
+    local city=map>=1453 and map<=1458 and typ==2 and src[2]==3
+    if nativeID~=nil and nativeID~=map or typ~=nil and typ~=src[2] and not city
+        or parent~=nil and parent~=src[3] then return end
+    local keys={"layerWidth","layerHeight","tileWidth","tileHeight"}
+    for i,k in ipairs(keys) do
+        local v=field(layer,k)
+        if v~=nil and v~=0 and v~=style[i] then return end
+    end
+    local count=0
+    if tbl(nativeFiles) then
+        for i,v in pairs(nativeFiles) do
+            if not id(i) or i>#files or not plain(v) or (v~=0 and v~=files[i]) then return end
+            if v==files[i] then count=count+1 end
+        end
+    elseif nativeFiles~=nil then return end
+    -- If the whole current native tile vector agrees, a transient art-ID
+    -- read cannot confuse overlay ownership. Otherwise a positive foreign
+    -- art ID is a contradiction and blocks the cold fallback.
+    if id(nativeArtID) and nativeArtID~=src[1] and count~=#files then return end
+    return src,style,count==#files
+end
+-- Shared read-only map artwork for dashboard, local review, guide and
+-- dungeon/preview panels. Never requests a map load, changes exploration,
+-- or writes a waypoint. General panels may read native instance maps.
+function AT.ReadLevelGuideAtlasArtwork(map,allowOtherTypes)
     if not id(map) then return end
     local api=C_Map
     local info=read(api and api.GetMapInfo,map)
-    if field(info,"mapID")~=map then return end
-    local chartType=field(info,"mapType")
+    local version,build=read(GetBuildInfo)
+    local receipt=version=="1.60.1" and tonumber(build)==71619 and field(AT.LevelGuideAtlasBase71619,map)
+    local infoID=field(info,"mapID")
+    if infoID~=nil and infoID~=map then return end
+    if not allowOtherTypes and infoID~=map and not receipt then return end
+    local chartType=field(info,"mapType") or field(receipt,2)
     local m=Enum and Enum.UIMapType
-    if chartType~=(m and m.Zone or 3) and chartType~=(m and m.Micro or 5)
+    if not allowOtherTypes and chartType~=(m and m.Zone or 3) and chartType~=(m and m.Micro or 5)
         and not (chartType==(m and m.City or 2) and map>=1453 and map<=1458) then return end
-    local layer=field(read(api.GetMapArtLayers,map),1)
+    local layer=field(read(api and api.GetMapArtLayers,map),1)
     local w,h,tw,th=field(layer,"layerWidth"),field(layer,"layerHeight"),field(layer,"tileWidth"),field(layer,"tileHeight")
+    local ids=read(api and api.GetMapArtLayerTextures,map,1)
+    local artID=read(api and api.GetMapArtID,map)
+    local exact,style,complete=pinnedBase(map,info,layer,ids,artID,version,build)
+    if exact then
+        w,h,tw,th=style[1],style[2],style[3],style[4]
+        ids,artID=exact[5],exact[1]
+    end
     if not (id(w) and id(h) and id(tw) and id(th) and w<=16384 and h<=16384 and tw<=4096 and th<=4096) then return end
     local cols,rows=math.ceil(w/tw),math.ceil(h/th)
-    if cols*rows>144 then return end
-    local ids=read(api.GetMapArtLayerTextures,map,1)
-    if not tbl(ids) or #ids~=cols*rows then return end
+    if cols*rows>144 or not tbl(ids) or #ids~=cols*rows then return end
     local tiles={}
     for i=1,#ids do
         local file=field(ids,i)
@@ -170,11 +214,38 @@ function AT.ReadSuggestedLevelingAtlasArt(map)
         local dw,dh=math.min(tw,w-x),math.min(th,h-y)
         tiles[i]={file=file,x=x,y=y,w=dw,h=dh,tw=tw,th=th,u=dw/tw,v=dh/th}
     end
-    local artID=read(api.GetMapArtID,map)
-    local overlays,mode,regions=readOverlayArtwork(map,artID,w,h,tw,th)
+    local overlays,mode,regions
+    if exact and field(exact,6)==0 then overlays,mode,regions={},"base",0
+    else
+        -- If a complete native chart contradicts the current DB2 receipt,
+        -- retain its native base art and native explored overlays only.
+        -- Never paint a known art ID's fully revealed tiles on another chart.
+        overlays,mode,regions=readOverlayArtwork(map,artID,w,h,tw,th,not receipt or exact~=nil)
+    end
     for _,tile in ipairs(overlays) do tiles[#tiles+1]=tile end
     return {mapID=map,artID=artID,width=w,height=h,w=w,h=h,tileWidth=tw,tileHeight=th,tw=tw,th=th,tiles=tiles,
-        revealMode=mode,revealedRegions=regions,overlayTileCount=#overlays}
+        revealMode=mode,revealedRegions=regions,overlayTileCount=#overlays,
+        sourceMode=exact and not complete and "current-chart" or "native",
+        awaitingReveal=not id(artID) or nil}
+end
+function AT.ReadSuggestedLevelingAtlasArt(map)
+    return AT.ReadLevelGuideAtlasArtwork(map,false)
+end
+-- A same-chart cold read should be retried without rebuilding the whole
+-- character census or resetting the user's zoom. The exact pinned current
+-- chart is complete immediately and therefore never polls.
+function AT.RefreshLevelGuideAtlasArtwork(atlas)
+    if not tbl(atlas) or not id(atlas.mapID) or atlas.art and not atlas.art.awaitingReveal then return false end
+    local now=read(GetTime)
+    if type(now)=="number" and now<(atlas.artRetryAt or 0) then return false end
+    if type(now)=="number" then atlas.artRetryAt=now+.25 end
+    local fresh=AT.ReadSuggestedLevelingAtlasArt(atlas.mapID)
+    if fresh then
+        atlas.art=fresh
+        if tbl(atlas.coverage) then atlas.coverage.artAvailable=true end
+        return true
+    end
+    return false
 end
 local function sameZone(p,map)
     if p.kind=="zone" then return p.map==map and p.id=="zone:"..map end

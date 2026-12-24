@@ -666,9 +666,15 @@ local function statusArt(v)
         v=safe(C_Texture and C_Texture.GetFilenameFromFileDataID,v)
     end
     if type(v)~="string" or #v>200 then return false end
-    local k=v:lower():gsub("\\","/"):match("([^/]+)$")
+    local full=v:lower():gsub("\\","/")
+    local k=full:match("([^/]+)$")
     if not k then return false end
-    k=k:gsub("%.blp$","")
+    if k:match("%.dds$") then
+        local cue=k:gsub("%.dds$","")
+        if not questAssets[cue] or full~="interface/cursor/"..k
+            and full~="interface/gossipframe/"..k then return false end
+        k=cue
+    else k=k:gsub("%.blp$","") end
     if questAssets[k] then return true end
     -- Standard native atlases for available, turn-in and incomplete status.
     if k:match("^quest%-available") or k:match("^quest%-turnin") or k:match("^quest%-complete")
@@ -724,8 +730,12 @@ local function nativeQuestCursor(entry)
     -- The engine overhead marker need not be a Lua region. Query the public
     -- native cursor status for this exact live NPC into OUR hidden texture.
     -- No CVar changes, target changes, stock frame writes or secret probing.
+    local function same()
+        return entry.token and safe(UnitGUID,entry.token)==entry.guid
+            and (not entry.plate or safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,entry.token,false)==entry.plate)
+    end
     if not entry.token or type(entry.guid)~="string" or type(SetUnitCursorTexture)~="function"
-        or safe(UnitGUID,entry.token)~=entry.guid then return false end
+        or not same() then return false end
     if not questProbe then
         local ok,t=pcall(UIParent.CreateTexture,UIParent,nil,"BACKGROUND")
         if not ok or not t then return false end
@@ -735,19 +745,25 @@ local function nativeQuestCursor(entry)
     if type(questProbe.SetTexture)~="function" or not pcall(questProbe.SetTexture,questProbe,nil) then return false end
     local ok,has=pcall(SetUnitCursorTexture,questProbe,entry.token,nil,true,false)
     if not ok or not plain(has) or has~=true then return false end
-    return readArt(questProbe)
+    -- Nameplate pools can recycle while the native cursor receipt settles.
+    -- Refuse art unless the exact same readable owner still exists.
+    return readArt(questProbe) and same() or false
 end
 
 local function markerIndex()
     local m,q=C_Map,C_QuestLog
     local map=safe(m and m.GetBestMapForUnit,"player")
     local now=safe(GetTime) or 0
-    if questMarkers and questMarkers.map==map and now-questMarkers.at<2 then return questMarkers end
-    local idx={map=map,at=now,ids={},names={}}
-    questMarkers=idx
-    if type(map)~="number" or not q then return idx end
     local faction=safe(UnitFactionGroup,"player")
-    local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
+    local guid=safe(UnitGUID,"player")
+    if questMarkers and questMarkers.map==map and questMarkers.faction==faction
+        and questMarkers.guid==guid and questMarkers.owner==AT.char
+        and now>=questMarkers.at and now-questMarkers.at<2 then return questMarkers end
+    local idx={map=map,at=now,ids={},names={},faction=faction,guid=guid,owner=AT.char}
+    questMarkers=idx
+    if type(map)~="number" or not q or type(guid)~="string"
+        or (faction~="Alliance" and faction~="Horde") then return idx end
+    local side=faction=="Alliance" and 1 or 2
     local function record(id,name)
         if type(id)=="number" and id>0 then idx.ids[id]=true
         else
@@ -845,7 +861,11 @@ local function currentQuestCursor(soft)
     for _,method in ipairs({"UpdateSoftTargetIcon","UpdateSoftTargetIconInternal"}) do
         if driver[method]~=mixin[method] or safe(issecurevariable,driver,method)~=true then return end
     end
-    return {unit=unit,plate=plate,icon=icon,guid=guid,driver=driver,owner=AT.char,db=AT.db}
+    return {soft=soft,unit=unit,plate=plate,icon=icon,guid=guid,driver=driver,owner=AT.char,db=AT.db}
+end
+local function sameQuestCursor(r,fresh)
+    return fresh and fresh.unit==r.unit and fresh.guid==r.guid and fresh.plate==r.plate
+        and fresh.icon==r.icon and fresh.driver==r.driver and fresh.owner==r.owner and fresh.db==r.db
 end
 local function questCursorProved(r)
     -- Do not count the native SoftTargetFrame icon itself as proof that
@@ -854,7 +874,8 @@ local function questCursorProved(r)
     -- nameplate cursor, this query explicitly includes low-priority quest
     -- status and prefers the ordinary cursor, not gamepad art.
     if not readArt(r.icon) then return false end
-    return nativeQuestCursor({token=r.unit,guid=r.guid})
+    return nativeQuestCursor({token=r.unit,guid=r.guid,plate=r.plate})
+        and sameQuestCursor(r,currentQuestCursor(r.soft))
 end
 local function syncQuestCursors()
     if safe(InCombatLockdown)~=false then return end
@@ -872,7 +893,9 @@ local function syncQuestCursors()
             questCursorReceipts[icon]=nil
             -- Restore only on same current native identity, with the
             -- unmodified stock driver; never Show() stale pooled artwork.
-            if same then safe(r.driver.UpdateSoftTargetIcon,r.driver,r.plate) end
+            if same and sameQuestCursor(r,currentQuestCursor(r.soft)) then
+                safe(r.driver.UpdateSoftTargetIcon,r.driver,r.plate)
+            end
         end
     end
     if enabled then

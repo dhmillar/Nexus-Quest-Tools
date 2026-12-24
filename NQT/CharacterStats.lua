@@ -1979,7 +1979,18 @@ refresh=function(nativeUpdated)
         if retry and eventFrame and UI.groups==groups and visible(UI.panel) then
             retry.owner,retry.guid,retry.raw,retry.groups=o,g,raw,groups
             UI.weaponLoad=retry
-            eventFrame:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+            local itemWaiting,skillWaiting
+            for _,pending in ipairs(retry.pending) do
+                if pending.kind=="skill" then skillWaiting=true else itemWaiting=true end
+            end
+            if itemWaiting then eventFrame:RegisterEvent("ITEM_DATA_LOAD_RESULT") end
+            if skillWaiting and C_Timer and type(C_Timer.After)=="function" then
+                -- One deferred exact-slot read for this same visible
+                -- projection; no polling and no unrelated native stats.
+                pcall(C_Timer.After,.35,function()
+                    if UI.weaponLoad==retry then UI.settleWeaponLoad(nil,nil,retry) end
+                end)
+            end
         end
     else
         release(true);showGear();showStockButton()
@@ -1992,7 +2003,7 @@ local function attach()
     if not pane or UI.stock and UI.stock~=pane then return end
     if UI.stock then return true end
     if combatState()~=false or type(hooksecurefunc)~="function" then return end
-    -- Native post-update is the authoritative point; no OnUpdate, timer,
+    -- Native post-update is the authoritative point; no OnUpdate, timer-driven full stat reads,
     -- native reinitialization, equipment interactions, or parallel stat polling.
     local ok=pcall(hooksecurefunc,pane,"UpdateStats",function(self)
         if self==UI.stock and isEnabled() then
@@ -2037,12 +2048,17 @@ local function attach()
     return true
 end
 
-local function settleWeaponLoad(itemID,ok)
+function UI.settleWeaponLoad(itemID,ok,skillRetry)
     local retry=UI.weaponLoad
-    if not (retry and number(itemID) and plain(ok) and ok==true) then return end
+    if not retry then return end
+    if skillRetry then
+        if retry~=skillRetry then return end
+    elseif not (number(itemID) and plain(ok) and ok==true) then return end
     local matches,remaining={},{}
     for _,pending in ipairs(retry.pending) do
-        local to=pending.id==itemID and matches or remaining
+        local match=skillRetry and pending.kind=="skill"
+            or not skillRetry and pending.kind~="skill" and pending.id==itemID
+        local to=match and matches or remaining
         to[#to+1]=pending
     end
     if #matches==0 then return end
@@ -2051,7 +2067,7 @@ local function settleWeaponLoad(itemID,ok)
     if not (p and visible(p) and visible(ch) and visible(paper) and visible(pane)
         and UI.owner==retry.owner and UI.guid==retry.guid
         and UI.groups==retry.groups and field(pane,"elementData")==retry.raw) then clearWeaponLoad();return end
-    -- Consume each matching item-ready receipt exactly once. Other cold
+    -- Consume each matching item or deferred skill receipt exactly once. Other cold
     -- slots may settle later and their receipts remain independently live.
     retry.pending=remaining
     if #remaining==0 then clearWeaponLoad() end
@@ -2077,7 +2093,7 @@ local function settleWeaponLoad(itemID,ok)
     invalidate();repaint()
 end
 local function event(_,ev,name,ok)
-    if ev=="ITEM_DATA_LOAD_RESULT" then settleWeaponLoad(name,ok);return end
+    if ev=="ITEM_DATA_LOAD_RESULT" then UI.settleWeaponLoad(name,ok);return end
     if ev=="ADDON_LOADED" and name~="Blizzard_UIPanels_Game" then return end
     if ev=="PLAYER_REGEN_DISABLED" then UI.combatEvent=true;refresh();return end
     if ev=="PLAYER_REGEN_ENABLED" then

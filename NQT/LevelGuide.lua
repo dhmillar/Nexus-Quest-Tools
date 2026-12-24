@@ -29,7 +29,10 @@ local function plausibleQuest(q,title)
     local name=lower(title):match("^%s*(.*)$")
     local prefix=name:match("^<([%a]+)>") or name:match("^%[([%a]+)%]")
     return not (internalQuestTags[prefix] or name:match("^test quest") or name:match("^qa[%s:_]")
-        or name:match("^unused[:%s]") or name:match("^deprecated[:%s]"))
+        or name:match("^unused[:%s]") or name:match("^deprecated[:%s]")
+        or name=="unused" or name=="reuse me" or name:match("^%(%s*unused%s*%)")
+        or name:match("^zzold[%s:_]") or name:match("%(%s*temp disabled%s*%)%s*$")
+        or name:match("^hunter test quest") or name:match("^lee's ultimate test quest"))
 end
 -- Current-build supplemental details never enter prospective data.
 -- Only the exact, currently visible native log identity and owner may
@@ -1594,6 +1597,34 @@ function AT.GetLevelGuideOutdoorPaidPrior(q,d,place,offerEligibility)
         and place.kind=="zone" and (type(rule[10])~="table" or place.map==rule[7])
         and (not rule[11] or outdoorAlternativeVerified(q,rule)) then return rule end
 end
+-- Forecast-only alternative dependencies, not native offer/marker authority.
+-- Efficient Games CC BY 4.0 exact 71619 public snapshot (blob 92c75534c44e1c260f61b67ca3f7274b98d90c80).
+-- Every option below independently preserves the authored faction-specific
+-- parent relation and is present with its exact identity and nextQuestId.
+-- Do not enable the older live-marker gate for the new build.
+do
+local forecastAlternative71619={
+    [737]={{737,30,40,3,"ffffffffffffffff","Forbidden Knowledge"},{735,30,44,3,"55155555b1354c4d","The Star, the Hand and the Heart"},{736,30,44,1497,"aa2aaaaa4e0ab3b2","The Star, the Hand and the Heart"}},
+    [1123]={{1123,54,55,1638,"ffffffffffffffff","Rabine Saturna"},{1000,54,55,1638,"ffffffffffffffff","The New Frontier"},{1004,54,55,1497,"ffffffffffffffff","The New Frontier"},{1018,54,55,1637,"ffffffffffffffff","The New Frontier"}},
+    [4496]={{4496,50,53,440,"ffffffffffffffff","Bungle in the Jungle"},{4493,50,53,1657,"ffffffffffffffff","March of the Silithid"},{4494,50,53,1637,"ffffffffffffffff","March of the Silithid"}},
+    [6761]={{6761,54,55,1657,"ffffffffffffffff","The New Frontier"},{1015,54,55,1519,"ffffffffffffffff","The New Frontier"},{1019,54,55,1537,"ffffffffffffffff","The New Frontier"},{1047,54,55,1657,"ffffffffffffffff","The New Frontier"}},
+}
+function AT.GetLevelGuideForecastOutdoorAlternative(q,d,place,build)
+    local evidence=build==71619 and forecastAlternative71619[q]
+    local rule=evidence and outdoorPaidAlternative[q]
+    if not (rule and d and place.kind=="zone" and place.map==rule[7]
+        and d[1]==rule[1] and d[2]==rule[2] and d[3]==rule[3] and d[4]==rule[4] and d[9]==rule[5]
+        and #evidence==#rule[10]+1) then return end
+    local data=AT.ForeverLevelGuideQuests or {}
+    for i,w in ipairs(evidence) do
+        local def=data[w[1]]
+        if not (def and (i==1 and w[1]==q or i>1 and w[1]==rule[10][i-1])
+            and def[1]==w[2] and def[2]==w[3] and def[3]==w[4] and def[5]==w[5] and def[9]==w[6]) then return end
+    end
+    return rule
+end
+end
+
 -- Project only signed Guide relationships into the read-only catalog. A
 -- faction-specific alternative is a separate branch, not another required turn-in.
 function AT.GetLevelGuideQuestSearchOutdoorEdges()
@@ -1969,6 +2000,431 @@ local function xpEstimator(data,records,sameLevel,currentObserved)
         return ratio and max(25,25*floor(relative*ratio/25+.5)) or nil
     end
 end
+-- Some quest chains use the new zone's category for a fully remote
+-- chapter. Exact public quest records and existing giver observations
+-- identify these complete stages (pickup, objectives and hand-in) as
+-- Winterspring, Tanaris or Stranglethorn. No new coordinates or offers.
+do
+    local remoteCatalogWork71619={
+        [93406]={56,56,616,0,"ffffffffffffffff","Unfrozen Deliveries",1452,11118}, -- https://questing.wiki/wow-forever/quests/93406/
+        [95312]={36,40,16591,0,"ffffffffffffffff","Coming to Collect",1446,260857}, -- https://www.wowhead.com/forever/quest=95312/coming-to-collect
+        [95321]={36,40,16591,0,"ffffffffffffffff","Tazzik's Dues",1446,220984}, -- https://www.wowhead.com/forever/quest=95321/tazziks-dues
+        [95322]={36,40,16591,0,"ffffffffffffffff","Get the Goods",1434,3945}, -- https://questing.wiki/wow-forever/quests/95322/
+        [95325]={36,40,16591,0,"ffffffffffffffff","We've Been Robbed!",1434,3945}, -- https://questing.wiki/wow-forever/quests/95325/
+        [95326]={36,39,16591,0,"ffffffffffffffff","The Big Payback",1434,630887}, -- https://questing.wiki/wow-forever/quests/95326/
+        [95383]={36,40,16591,0,"ffffffffffffffff","Shipping and Handling",1446,260405}, -- older catalog, corroborated https://questing.wiki/wow-forever/quests/95383/
+    }
+    function AT.GetLevelGuideNewZoneWorkChart(q,d,build)
+        local r=build==71619 and remoteCatalogWork71619[q]
+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4] and d[5]==r[5] and d[9]==r[6]) then return end
+        for _,set in ipairs({AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {}}) do
+            for _,g in ipairs(set[q] or {}) do
+                if g[1]==r[7] and g[4]==0 and g[5]==r[8] and validName(g[6])
+                    and number(g[2]) and g[2]>0 and g[2]<1
+                    and number(g[3]) and g[3]>0 and g[3]<1 then return r[7] end
+            end
+        end
+    end
+end
+-- Current Forever Mithril Order profession category and faction branches.
+-- Exact 71619 quest identities/objectives: Efficient Games, CC BY 4.0.
+-- Profession requirements are corroborated public Forever records (including
+-- https://questing.wiki/wow-forever/quests/2760/ and #2757, #2759, #2761-3).
+-- Older Classic skill thresholds differ from current player observations for
+-- the *first* introduction, so do not assume its old 210 threshold.
+-- These rules qualify the passive XP census only, never native offers.
+do
+    local rules={
+        [2756]={40,40,5,"The Old Ways",{{2,7963,4},{2,7922,4}},2,1,1454},
+        [2757]={40,40,3,"Booty Bay or Bust!",{{2,8663,1}},2,210,1454},
+        [2758]={40,40,5,"The Origins of Smithing",{{2,6040,6}},1,185,1453},
+        [2759]={40,40,3,"In Search of Galvan",{{2,8663,1}},1,210,1453},
+        [2760]={40,40,5,"The Mithril Order",{{2,8686,1}},0,210,1434},
+        [2761]={40,45,5,"Smelt On, Smelt Off",{{2,3575,40},{2,3860,40}},0,210,1434},
+        [2762]={40,45,5,"The Great Silver Deceiver",{{2,3860,40},{2,6037,5}},0,210,1434},
+        [2763]={40,45,5,"The Art of the Imbue",{{2,3860,40},{2,3864,4}},0,210,1434},
+        [2771]={40,45,5,"A Good Head On Your Shoulders",{{2,7931,2},{2,7928,1}},0,210,1446},
+        [2772]={40,45,5,"The World At Your Feet",{{2,7933,2},{2,7926,1}},0,210,1446},
+        [2773]={40,45,5,"The Mithril Kid",{{2,7930,2},{2,7927,1}},0,210,1446},
+    }
+    function AT.GetLevelGuideMithrilForecastRule(q,d,build)
+        local r=build==71619 and rules[q]
+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==0 and d[4]==0
+            and d[5]=="ffffffffffffffff" and d[6]==r[3] and d[7]==1 and d[8]==0
+            and d[9]==r[4] and type(d[10])=="table" and #d[10]==#r[5]) then return end
+        for i,v in ipairs(r[5]) do
+            local a=d[10][i]
+            if type(a)~="table" or a[1]~=v[1] or a[2]~=v[2] or a[3]~=v[3] then return end
+        end
+        return r
+    end
+    function AT.ReadLevelGuideMithrilForecastRank()
+        local row=safe(C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID,164)
+        local rank=field(row,"rank")
+        if field(row,"skillID")~=164 or field(row,"isHeader")~=false
+            or not number(rank) or rank~=floor(rank) or rank<0 or rank>1000 then return false end
+        -- Compare relevant threshold tiers; don't recensus on every skill point.
+        return rank>=210 and 210 or rank>=185 and 185 or rank>=1 and 1 or 0
+    end
+    function AT.LevelGuideMithrilForecastRankChanged(snapshot)
+        local tier=snapshot and snapshot.mithrilForecastRank
+        local owner=snapshot and snapshot.levelingOfferIdentity
+        if tier==nil or not owner or owner.owner~=AT.char or owner.guid~=safe(UnitGUID,"player")
+            or owner.faction~=safe(UnitFactionGroup,"player") or snapshot.level~=AT.GetLiveLevelGuideLevel() then return false end
+        return AT.ReadLevelGuideMithrilForecastRank()~=tier
+    end
+end
+-- Forever random Tier 0.5 assignment: four independent stages with
+-- four exclusive branches each. The modern Wowhead Forever guide
+-- explicitly says assignment is random even within the same class and
+-- faction: https://www.wowhead.com/forever/guide/tier-05-dungeon-set-2-quest-locations-rewards
+-- Exact identities/objective vectors are from bundled/current capture;
+-- four older identities are corroborated by the current guide's own
+-- quest links. No legacy class mask or preferred random roll is inferred.
+do
+    local titles={"Components of Importance","The Left Piece of Lord Valthalak's Amulet",
+        "More Components of Importance","The Right Piece of Lord Valthalak's Amulet"}
+    local stages={
+        [8962]={1,25,1,5,1,{{2,22226,1}},1451},
+        [8963]={1,25,1,5,1,{{2,22227,1}},1452},
+        [8964]={1,25,1,5,1,{{2,22228,1}},1423},
+        [8965]={1,25,1,5,1,{{2,22229,1}},1424},
+        [8966]={2,1583,81,6,2,{{1,16080,1},{2,21984,1},{2,22049,1}}},
+        [8967]={2,2557,81,6,2,{{1,16097,1},{2,21984,1},{2,22050,1}}},
+        [8968]={2,2017,81,6,2,{{1,16101,1},{1,16102,1},{2,21984,1},{2,22051,1}}},
+        [8969]={2,2057,81,6,2,{{1,16118,1},{2,21984,1},{2,22052,1}}},
+        [8985]={3,25,1,5,1,{{2,22227,1}},1452},
+        [8986]={3,25,1,5,1,{{2,22226,1}},1451},
+        [8987]={3,25,1,5,1,{{2,22228,1}},1423},
+        [8988]={3,25,1,5,1,{{2,22229,1}},1424},
+        [8989]={4,1583,81,6,2,{{1,16080,1},{2,22048,1},{2,22049,1}}},
+        [8990]={4,2557,81,6,2,{{1,16097,1},{2,22048,1},{2,22050,1}}},
+        [8991]={4,2017,81,6,2,{{1,16101,1},{1,16102,1},{2,22048,1},{2,22051,1}}},
+        [8992]={4,2057,81,6,2,{{1,16118,1},{2,22048,1},{2,22052,1}}},
+    }
+    function AT.GetLevelGuideRandomTierStage(q,d,build)
+        local r=build==71619 and stages[q]
+        if not (r and d and d[1]==58 and d[2]==60 and d[3]==r[2] and d[4]==r[3]
+            and d[5]=="ffffffffffffffff" and d[6]==r[4] and d[7]==r[5] and d[8]==0
+            and d[9]==titles[r[1]] and type(d[10])=="table" and #d[10]==#r[6]) then return end
+        for i,v in ipairs(r[6]) do
+            local o=d[10][i]
+            if type(o)~="table" or o[1]~=v[1] or o[2]~=v[2] or o[3]~=v[3] then return end
+        end
+        return r[1],r[7]
+    end
+    function AT.IsLevelGuideRandomTierOffer(q,d,g,build)
+        if not (AT.GetLevelGuideRandomTierStage(q,d,build) and g and g.entity==16033
+            and g.name=="Bodley" and g.title==d[9]) then return false end
+        -- Current live gossip data is collected only from the shown frame.
+        -- A refresh of that same menu need not be a new GOSSIP_SHOW event.
+        local gossip=_G.GossipFrame
+        return g.direct==true or g.detail==true or safe(gossip and gossip.IsShown,gossip)==true
+    end
+    function AT.GetLevelGuideTierCommonForecastPlacement(q,d,build)
+        if not (build==71619 and d and d[1]==58 and d[2]==60
+            and d[5]=="ffffffffffffffff" and d[6]==5 and d[7]==1 and d[8]==0 and type(d[10])=="table") then return end
+        if q==8970 and d[3]==2079 and d[4]==1 and d[9]=="I See Alcaz Island In Your Future..."
+            and #d[10]==1 and d[10][1][1]==2 and d[10][1][2]==22094 and d[10][1][3]==20 then return "zone",1445 end
+        if q==8994 and d[3]==25 and d[4]==81 and d[9]=="Final Preparations"
+            and #d[10]==2 and d[10][1][1]==2 and d[10][1][2]==22138 and d[10][1][3]==40
+            and d[10][2][1]==2 and d[10][2][2]==13512 and d[10][2][3]==1 then return "dungeon","Blackrock Spire" end
+    end
+end
+-- Exact Alliance quest series with neutral follow-up cache masks.
+-- Current Forever series corroborate all stages; older 286 and
+-- 98190/98191 retain archived numerical quality, not new native offers.
+-- https://questing.wiki/wow-forever/quests/series/210/
+-- https://questing.wiki/wow-forever/quests/series/279/
+-- https://questing.wiki/wow-forever/quests/series/317/
+do
+    local fieldChains={
+        [210]={32,37,33,"ffffffffffffffff",3,"Krazek's Cookery",{{2,4085,1}},1434,0,627,0},
+        [627]={32,37,33,"ffffffffffffffff",4,"Favor for Krazek",{{2,4278,4}},1434,210,622,0},
+        [622]={32,37,33,"ffffffffffffffff",5,"Return to Corporal Kaleb",{{2,1987,1}},1434,627,0,0},
+        [279]={20,22,11,"ffffffffffffffff",5,"Claws from the Deep",{{1,1024,12},{2,3618,1}},1437,0,281,1453},
+        [281]={20,25,11,"ffffffffffffffff",2,"Reclaiming Goods",{},1437,279,284,1453},
+        [284]={20,25,11,"ffffffffffffffff",2,"The Search Continues",{},1437,281,285,1453},
+        [285]={20,25,11,"ffffffffffffffff",3,"Search More Hovels",{},1437,284,286,1453},
+        [286]={20,25,11,"ffffffffffffffff",4,"Return the Statuette",{{2,2625,1}},1437,285,98189,1453},
+        [98189]={20,25,11,"55155555b1354c4d",1,"Return the Statuette",{{2,279589,1}},1437,286,98190,1453},
+        [98190]={20,25,1519,"55155555b1354c4d",1,"A Friend of the Family",{{2,279595,1}},1437,98189,98191,1453},
+        [98191]={20,25,1519,"55155555b1354c4d",5,"A Friend of the Family",{{2,279598,1}},1437,98190,0,1453},
+        [317]={2,6,1,"ffffffffffffffff",6,"Stocking Jetsteam",{{2,769,4},{2,6952,2}},1426,0,318,0},
+        [318]={2,7,1,"ffffffffffffffff",2,"Evershine",{},1426,317,319,0},
+        [319]={2,8,1,"ffffffffffffffff",4,"A Favor for Evershine",{{1,1196,6},{1,1127,8},{1,1201,8}},1426,318,320,0},
+        [320]={2,8,1,"ffffffffffffffff",6,"Return to Bellowfiz",{{2,2696,1}},1426,319,0,0},
+    }
+    function AT.GetLevelGuideAllianceFieldForecast(q,d,build)
+        local r=build==71619 and fieldChains[q]
+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==0
+            and d[5]==r[4] and d[6]==r[5] and d[7]==1 and d[8]==0 and d[9]==r[6]
+            and type(d[10])=="table" and #d[10]==#r[7]) then return end
+        for i,o in ipairs(r[7]) do
+            local v=d[10][i]
+            if type(v)~="table" or v[1]~=o[1] or v[2]~=o[2] or v[3]~=o[3] then return end
+        end
+        return r
+    end
+end
+-- Six current Forever racial flight-training series. The follow-up
+-- cache race masks are often neutral even though the original starter
+-- and current public series explicitly restrict the whole chain.
+-- The original quest data, native route/offer and actual progress are
+-- untouched. Supplied letters/crates are deliveries, not monster drops.
+do
+    local training={
+        [6181]={40,2,"0000000000000001","A Swift Message",15998,1,"0000000000000001",1436,0,6281,0,0,1453},
+        [6281]={40,3,"ffffffffffffffff","Continue to Stormwind",15998,1,"0000000000000001",1436,6181,6261,4,2,1453},
+        [6261]={40,2,"ffffffffffffffff","Dungar Longdrink",16115,1,"0000000000000001",1436,6281,6285,0,0,1453},
+        [6285]={40,6,"ffffffffffffffff","Return to Lewis",16115,1,"0000000000000001",1436,6261,0,2,4,1453},
+        [6387]={38,2,"0000000000000044","Honor Students",16310,1,"0000000000000044",1432,0,6391,0,0,1455},
+        [6391]={38,3,"ffffffffffffffff","Ride to Ironforge",16310,1,"0000000000000044",1432,6387,6388,8,6,1455},
+        [6388]={38,2,"ffffffffffffffff","Gryth Thurden",16311,1,"0000000000000044",1432,6391,6392,0,0,1455},
+        [6392]={38,6,"ffffffffffffffff","Return to Brock",16311,1,"0000000000000044",1432,6388,0,6,8,1455},
+        [6321]={130,2,"0000000000000010","Supplying the Sepulcher",16209,2,"0000000000000010",1421,0,6323,0,0,1458},
+        [6323]={130,3,"ffffffffffffffff","Ride to the Undercity",16209,2,"0000000000000010",1421,6321,6322,10,11,1458},
+        [6322]={130,2,"ffffffffffffffff","Michael Garrett",16210,2,"0000000000000010",1421,6323,6324,0,0,1458},
+        [6324]={130,6,"ffffffffffffffff","Return to Podrig",16210,2,"0000000000000010",1421,6322,0,11,10,1458},
+        [6344]={1657,2,"0000000000000008","Nessa Shadowsong",0,1,"0000000000000008",1438,0,6341,0,0,1457},
+        [6341]={148,2,"0000000000000008","The Bounty of Teldrassil",16262,1,"0000000000000008",1438,6344,6342,0,0,1457},
+        [6342]={148,3,"ffffffffffffffff","Flight to Auberdine",16262,1,"0000000000000008",1439,6341,6343,27,26,1457},
+        [6343]={148,6,"ffffffffffffffff","Return to Nessa",16263,1,"0000000000000008",1438,6342,0,26,27,1457},
+        [6361]={17,2,"0000000000000020","A Bundle of Hides",16282,2,"0000000000000020",1413,0,6362,0,0,1456},
+        [6362]={17,3,"ffffffffffffffff","Ride to Thunder Bluff",16282,2,"0000000000000020",1413,6361,6363,25,22,1456},
+        [6363]={17,2,"ffffffffffffffff","Tal the Wind Rider Master",16283,2,"0000000000000020",1413,6362,6364,0,0,1456},
+        [6364]={17,6,"ffffffffffffffff","Return to Jahan",16283,2,"0000000000000020",1413,6363,0,22,25,1456},
+        [6365]={17,2,"0000000000000082","Meats to Orgrimmar",16306,2,"0000000000000082",1413,0,6384,0,0,1454},
+        [6384]={17,3,"ffffffffffffffff","Ride to Orgrimmar",16306,2,"0000000000000082",1413,6365,6385,25,23,1454},
+        [6385]={17,2,"ffffffffffffffff","Doras the Wind Rider Master",16307,2,"0000000000000082",1413,6384,6386,0,0,1454},
+        [6386]={17,6,"ffffffffffffffff","Return to the Crossroads",16307,2,"0000000000000082",1413,6385,0,23,25,1454},
+    }
+    function AT.GetLevelGuideFlightTrainingForecast(q,d,build)
+        local r=build==71619 and training[q]
+        if not (r and d and d[1]==10 and d[2]==10 and d[3]==r[1] and d[4]==0
+            and d[5]==r[3] and d[6]==r[2] and d[7]==1 and d[8]==0 and d[9]==r[4]
+            and type(d[10])=="table" and #d[10]==(r[5]==0 and 0 or 1)) then return end
+        if r[5]~=0 then
+            local o=d[10][1]
+            if type(o)~="table" or o[1]~=2 or o[2]~=r[5] or o[3]~=1 then return end
+        end
+        return r
+    end
+end
+-- Sealed Althalaxx series: exact current Forever records (966 and
+-- 1167 have archived 71542 XP records, independently confirmed in the
+-- current quest series); correct only the passive leveling forecast.
+-- https://questing.wiki/wow-forever/quests/series/965/
+-- https://questing.wiki/wow-forever/quests/1140/
+do
+    local chain={
+        [965]={18,148,3,{},1439,nil,966},
+        [966]={18,148,5,{{2,5348,4}},1439,965,967},
+        [967]={18,148,4,{{2,5354,1}},1440,966,970},
+        [970]={21,148,5,{{2,5366,1}},1440,967,973},
+        [973]={24,148,5,{{2,5533,1}},1440,970,1140},
+        [1140]={28,331,5,{{3,0,1},{3,0,1}},1440,973,1167},
+        [1167]={28,148,2,{},1439,1140,1143},
+        [1143]={31,148,5,{{2,5383,1}},1439,1167,981},
+        [981]={31,148,5,{},1440,1143},
+    }
+    function AT.GetLevelGuideAlthalaxxForecast(q,d,build)
+        local r=build==71619 and chain[q]
+        if not (r and d and d[1]==13 and d[2]==r[1] and d[3]==r[2] and d[4]==0
+            and d[5]=="ffffffffffffffff" and d[6]==r[3] and d[7]==1 and d[8]==0
+            and d[9]=="The Tower of Althalaxx" and type(d[10])=="table" and #d[10]==#r[4]) then return end
+        for i,o in ipairs(r[4]) do
+            local v=d[10][i]
+            if type(v)~="table" or v[1]~=o[1] or v[2]~=o[2] or v[3]~=o[3] then return end
+        end
+        return r
+    end
+end
+-- Exact current Silverpine item-start chains. The older community
+-- Horde-only listing of Offering Stone is contradicted by the current
+-- Forever neutral race mask and independent Alliance completion reports.
+-- https://www.wowhead.com/forever/quest=95884/the-offering-stone
+-- https://www.wowhead.com/forever/item=281673/loop-of-sacrifice
+do
+    local silverpine={
+        [460]={12,17,0,"aa2aaaaa4e0ab3b2",3,"Resting in Pieces",{{2,3317,1}}},
+        [461]={12,18,0,"ffffffffffffffff",3,"The Hidden Niche",{{2,3318,1}},460},
+        [491]={12,18,0,"ffffffffffffffff",6,"Wand to Bethor",{{2,3425,1}},461},
+        [95884]={20,23,0,"ffffffffffffffff",1,"The Offering Stone",{}},
+        [95883]={20,23,0,"ffffffffffffffff",4,"The Tortured Soul",{{2,271350,1}},95884},
+        [95885]={20,23,1,"ffffffffffffffff",5,"The Offering of Blood",{{3,0,1},{3,0,1},{1,212753,1}},95883},
+    }
+    function AT.GetLevelGuideSilverpineForecast(q,d,build)
+        local r=build==71619 and silverpine[q]
+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==130 and d[4]==r[3]
+            and d[5]==r[4] and d[6]==r[5] and d[7]==1 and d[8]==0 and d[9]==r[6]
+            and type(d[10])=="table" and #d[10]==#r[7]) then return end
+        for i,o in ipairs(r[7]) do
+            local a=d[10][i]
+            if type(a)~="table" or a[1]~=o[1] or a[2]~=o[2] or a[3]~=o[3] then return end
+        end
+        return r
+    end
+end
+-- Exact Myzrael chain; the Alliance #653 older record is corroborated
+-- by the current Forever quest series, but its XP remains archived.
+-- https://questing.wiki/wow-forever/quests/series/653/
+-- https://www.wowhead.com/forever/quest=653/myzraels-allies
+do
+    local myzrael={
+        [642]={37,45,0,"ffffffffffffffff",5,"The Princess Trapped",{{2,4435,12}},1417},
+        [651]={38,45,0,"ffffffffffffffff",5,"Stones of Binding",{{2,4483,1},{2,4484,1},{2,4485,1}},1417,642},
+        [652]={42,45,1,"ffffffffffffffff",5,"Breaking the Keystone",{{2,4469,1}},1417,651},
+        [653]={40,45,0,"55155555b1354c4d",4,"Myzrael's Allies",{},1417,652},
+        [688]={40,45,0,"aa2aaaaa4e0ab3b2",1,"Myzrael's Allies",{},1417,652},
+        [687]={40,45,0,"ffffffffffffffff",3,"Theldurin the Lost",{},1418},
+        [692]={41,3,0,"ffffffffffffffff",5,"The Lost Fragments",{{2,4518,1},{2,4519,1},{2,4520,1}},1418,687},
+        [656]={50,45,1,"ffffffffffffffff",7,"Summoning the Princess",{{2,4473,1}},1417,692},
+    }
+    function AT.GetLevelGuideMyzraelForecast(q,d,build)
+        local r=build==71619 and myzrael[q]
+        if not (r and d and d[1]==30 and d[2]==r[1] and d[3]==r[2] and d[4]==r[3]
+            and d[5]==r[4] and d[6]==r[5] and d[7]==1 and d[8]==0 and d[9]==r[6]
+            and type(d[10])=="table" and #d[10]==#r[7]) then return end
+        for i,o in ipairs(r[7]) do
+            local a=d[10][i]
+            if type(a)~="table" or a[1]~=o[1] or a[2]~=o[2] or a[3]~=o[3] then return end
+        end
+        return r
+    end
+end
+-- Exact current Krusk chain, all Horde. The source category is
+-- Hillsbrad but the three objective stages physically work in Alterac.
+-- A 2026 Forever player also reports #549 as an alternative opener;
+-- use the branch only as passive estimated workload, never native proof.
+-- https://www.wowhead.com/forever/quest=533/infiltration
+-- https://questing.wiki/wow-forever/leveling/hillsbrad/
+do
+    local rescue={
+        [498]={17,22,"The Rescue",6,{{3,0,1},{3,0,1}},1424},
+        [549]={17,22,"WANTED: Syndicate Personnel",5,{{1,2260,10},{1,2261,10}},1424},
+        [533]={29,34,"Infiltration",5,{{2,3601,1}},1416},
+        [503]={29,36,"Gol'dir",5,{{2,3704,1},{3,0,1}},1416,533},
+        [506]={29,36,"Blackmoore's Legacy",4,{},1424,503},
+        [507]={29,42,"Lord Aliden Perenolde",6,{{1,2423,1}},1416,506},
+        [508]={29,40,"Taretha's Gift",6,{{2,3498,1}},1424,507},
+    }
+    function AT.GetLevelGuideKruskForecast(q,d,build)
+        local r=build==71619 and rescue[q]
+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==267 and d[4]==0
+            and d[5]=="ffffffffffffffff" and d[6]==r[4] and d[7]==1 and d[8]==0 and d[9]==r[3]
+            and type(d[10])=="table" and #d[10]==#r[5]) then return end
+        for i,o in ipairs(r[5]) do
+            local a=d[10][i]
+            if type(a)~="table" or a[1]~=o[1] or a[2]~=o[2] or a[3]~=o[3] then return end
+        end
+        return r
+    end
+end
+-- Horde royal rescue chain, current Forever dungeon guide and 71619
+-- exact records; #4004's signed 71542 identity is corroborated by the
+-- current guide. Its archived reward quality remains unchanged.
+-- https://www.wowhead.com/forever/guide/blackrock-depths-dungeon-overview-location-rewards
+do
+    local royal={
+        [3981]={52,"Commander Gor'shak",5,1.85,{},3906,"approach"},
+        [3982]={54,"What Is Going On?",5,1.85,{},3981,"instance"},
+        [4001]={54,"What Is Going On?",6,1.85,{},3982,"continental"},
+        [4002]={54,"The Eastern Kingdoms",1,1,{},4001,"city"},
+        [4003]={59,"The Royal Rescue",6,2,{{1,9019,1}},4002,"continental"},
+        [4004]={60,"The Princess Saved?",7,2,{},4003,"continental"},
+    }
+    function AT.GetLevelGuideRoyalRescueForecast(q,d,build)
+        local r=build==71619 and royal[q]
+        if not (r and d and d[1]==48 and d[2]==r[1] and d[3]==1584 and d[4]==81
+            and d[5]=="ffffffffffffffff" and d[6]==r[3] and d[7]==r[4] and d[8]==0 and d[9]==r[2]
+            and type(d[10])=="table" and #d[10]==#r[5]) then return end
+        for i,o in ipairs(r[5]) do
+            local a=d[10][i]
+            if type(a)~="table" or a[1]~=o[1] or a[2]~=o[2] or a[3]~=o[3] then return end
+        end
+        return r
+    end
+end
+-- Exact current Alliance Shattered Necklace chain. Dungeon association
+-- differs from the physical work of the two Ironforge-only follow-ups.
+-- https://www.wowhead.com/forever/guide/uldaman-dungeon-overview-location-rewards
+-- https://questing.wiki/wow-forever/quests/2361/
+do
+    local necklace={
+        [2198]={41,"The Shattered Necklace",5,1.75,"55155555b1354c4d",{{2,7666,1}},nil,false},
+        [2199]={41,"Lore for a Price",4,1,"55155555b1354c4d",{{2,2842,5}},2198,true},
+        [2200]={42,"Back to Uldaman",4,1.75,"55155555b1354c4d",{},2199,false},
+        [2201]={43,"Find the Gems",5,1.75,"55155555b1354c4d",{{2,7669,1},{2,7670,1},{2,7671,1}},2200,false},
+        [2204]={44,"Restoring the Necklace",2,1.75,"55155555b1354c4d",{{2,7672,1}},2201,false},
+        [2361]={44,"Restoring the Necklace",7,1,"ffffffffffffffff",{},2204,true},
+    }
+    function AT.GetLevelGuideNecklaceForecast(q,d,build)
+        local r=build==71619 and necklace[q]
+        if not (r and d and d[1]==37 and d[2]==r[1] and d[3]==1517 and d[4]==81
+            and d[5]==r[5] and d[6]==r[3] and d[7]==r[4] and d[8]==0 and d[9]==r[2]
+            and type(d[10])=="table" and #d[10]==#r[6]) then return end
+        for i,o in ipairs(r[6]) do
+            local a=d[10][i]
+            if type(a)~="table" or a[1]~=o[1] or a[2]~=o[2] or a[3]~=o[3] then return end
+        end
+        return r
+    end
+end
+-- Current Forever Dreadmaul Rock chain: Kargath referral to Burning
+-- Steppes, then recover the ring and return to Kargath. Exact 71619
+-- identity and objective vector guard the passive work/time classification.
+-- https://questing.wiki/wow-forever/quests/3821/
+-- https://questing.wiki/wow-forever/quests/3822/
+function AT.GetLevelGuideDreadmaulForecast(q,d,build)
+    if not (build==71619 and d and d[1]==48 and d[4]==0 and d[5]=="ffffffffffffffff"
+        and d[6]==5 and d[7]==1 and d[8]==0 and type(d[10])=="table") then return end
+    if q==3821 and d[2]==52 and d[3]==3 and d[9]=="Dreadmaul Rock" and #d[10]==0 then return 1428 end
+    if q==3822 and d[2]==53 and d[3]==46 and d[9]=="Krom'Grul" and #d[10]==1
+        and d[10][1][1]==2 and d[10][1][2]==11058 and d[10][1][3]==1 then return 1428 end
+end
+-- Exact current dungeon-tagged tasks whose actual work is exterior.
+-- Public Forever quest/guide pages identify the faction, pickup, objective
+-- and destination. Only a passive XP/work receipt; this neither creates an
+-- offer nor expands native dungeon/journal/route authority.
+do
+    local exterior={
+        [3906]={48,52,25,"Disharmony of Flame",{{1,9026,1}},2,1428,1418,"Blackrock Depths","group",3907},
+        [4262]={48,52,25,"Overmaster Pyron",{{1,9026,1}},1,1428,1428,"Blackrock Depths","group",4263},
+        [6562]={17,22,719,"Trouble in the Deeps",{},2,1440,1442,"Blackfathom Deeps","referral",6563},
+    }
+    function AT.GetLevelGuideExteriorDungeonForecastRule(q,d,build)
+        local e=build==71619 and exterior[q]
+        if not (e and d and d[1]==e[1] and d[2]==e[2] and d[3]==e[3] and d[4]==81
+            and d[5]=="ffffffffffffffff" and d[9]==e[4] and type(d[10])=="table" and #d[10]==#e[5]) then return end
+        for i,v in ipairs(e[5]) do
+            local o=d[10][i]
+            if type(o)~="table" or o[1]~=v[1] or o[2]~=v[2] or o[3]~=v[3] then return end
+        end
+        return e
+    end
+end
+-- Exact current reward/work placement for two Timbermaw sub-area
+-- quests whose catalog category is not a UI map. These are passive
+-- census locations only, not new starters or navigation coordinates.
+-- https://questing.wiki/wow-forever/quests/86798/ (Azshara to Felwood)
+-- https://questing.wiki/wow-forever/quests/8481/ (Winterfall village)
+-- Both quest IDs, fields and objective vectors match 71619.
+function AT.GetLevelGuideForecastOnlyChart(q,d,build)
+    local smith=AT.GetLevelGuideMithrilForecastRule(q,d,build)
+    -- Only the exact missing city introductions; no new native pins or offers.
+    if smith and (q==2758 or q==2759) then return smith[8],"Stormwind City" end
+    if not (build==71619 and d and d[3]==1769 and d[5]=="ffffffffffffffff" and type(d[10])=="table") then return end
+    if q==86798 and d[1]==47 and d[2]==55 and d[4]==0 and d[9]=="Timbermaw Reinforcements" and #d[10]==0 then
+        local campaign=AT.GetLevelGuideCampaignRule(q,d)
+        if campaign and campaign[8]==1447 and campaign[9]==236573 and type(campaign[7])=="table"
+            and #campaign[7]==1 and campaign[7][1]==86797 then return 1448,"Azshara" end
+    elseif q==8481 and d[1]==45 and d[2]==60 and d[4]==1 and d[9]=="The Root of All Evil"
+        and #d[10]==2 and d[10][1][1]==2 and d[10][1][2]==21144 and d[10][1][3]==1
+        and d[10][2][1]==2 and d[10][2][2]==21145 and d[10][2][3]==1 then
+        return 1452,"Felwood"
+    end
+end
 local function mapSet()
     local places,zones,categories,dungeonAreas,dungeons,dungeonMaps={},{},{},{},{},{}
     local function addMap(id,name,lo,hi)
@@ -2006,6 +2462,40 @@ local function mapSet()
     local additionalNames={[2548]="Riverglades",[2521]="Zephras Isle"}
     for map in pairs(AT.LevelGuideZoneRanges or {}) do
         addMap(map,field(mapInfo(map),"name") or additionalNames[map])
+    end
+    -- Exact current game-data geography, not offer or pin evidence.
+    -- AreaTable and UiMap build 1.60.1.71619 (wago.tools DB2 exports);
+    -- all four areas have ParentAreaID 0 and matching named Type=3 maps.
+    -- A late remote C_Map result must not erase whole leveling zones.
+    -- Preserve a contradictory native map identity rather than overriding it.
+    do
+        local version,raw=safe(GetBuildInfo)
+        local build=plain(raw) and (type(raw)=="string" or type(raw)=="number") and tonumber(raw)
+        if version=="1.60.1" and build==71619 then
+            for _,r in ipairs({
+                {616,2482,1414,"Mount Hyjal"},
+                {16591,2548,1415,"Riverglades"},
+                {16593,2521,947,"Zephras Isle"},
+                {16651,2652,1414,"Shen'dralas"},
+            }) do
+                local info=mapInfo(r[2])
+                local nativeID,nativeType,nativeParent=field(info,"mapID"),field(info,"mapType"),field(info,"parentMapID")
+                if (nativeID==nil or nativeID==r[2]) and (nativeType==nil or nativeType==3)
+                    and (nativeParent==nil or nativeParent==r[3]) then
+                    local name=field(info,"name")
+                    local place=zones[r[2]] or addMap(r[2],validName(name) and name or r[4])
+                    if place then
+                        categories[r[1]]=place
+                        -- Captured quest-level band (not a Blizzard access
+                        -- restriction). 28 exact 71619 Shen'dralas catalog
+                        -- identities span quest levels 38–45, min req 35.
+                        if r[1]==16651 and not place.rangeKnown then
+                            place.lo,place.hi,place.rangeKnown=38,45,true
+                        end
+                    end
+                end
+            end
+        end
     end
     for m in pairs(AT.ObservedQuestStarts or {}) do
         local id,n=outdoor(m)
@@ -3383,6 +3873,232 @@ local heldShamanElementalMaps={
 -- browsable; it must not inflate the current character's catalog totals.
 -- No additional quest queries: the caller supplies the current census's
 -- player, level, disabled state, and already-observed offer/held proof.
+-- Quest-side evidence independent of a permissive race bitmask.
+-- Exact WoW Forever pages report Alliance for these distinct quest IDs:
+-- https://www.wowhead.com/forever/quest=932
+-- https://www.wowhead.com/forever/quest=2438
+-- https://www.wowhead.com/forever/quest=2459
+-- https://www.wowhead.com/forever/quest=98403
+-- Exact quest IDs/titles from the current WoW Forever pages, joined to
+-- the shipped source identity (current 71619 data when captured).
+do
+local forecastQuestSide71619={
+    [1066]={13,23,1638,0,"ffffffffffffffff","Blood of Innocents",2}, -- https://questing.wiki/wow-forever/quests/1066/
+    [1131]={20,30,1638,0,"ffffffffffffffff","Steelsnap",2}, -- https://www.wowhead.com/forever/quest=1131/steelsnap
+    [1197]={20,29,1638,0,"ffffffffffffffff","The Sacred Flame",2}, -- https://www.wowhead.com/forever/quest=1197/the-sacred-flame
+    [5726]={9,12,1637,0,"ffffffffffffffff","Hidden Enemies",2}, -- https://questing.wiki/wow-forever/quests/5726/
+    [97985]={25,33,1497,1,"aa2aaaaa4e0ab3b2","Thundering Hearts",2}, -- https://www.wowhead.com/forever/quest=97985/thundering-hearts
+    [98251]={18,23,1638,0,"aa2aaaaa4e0ab3b2","Never Coming Back",2}, -- https://www.wowhead.com/forever/quest=98251/never-coming-back
+    [5801]={55,57,440,0,"ffffffffffffffff","Fire Plume Forged",1}, -- https://www.wowhead.com/forever/quest=5801/fire-plume-forged
+    [5802]={55,57,440,0,"ffffffffffffffff","Fire Plume Forged",2}, -- https://questing.wiki/wow-forever/quests/5802/
+    [7488]={54,57,2557,81,"ffffffffffffffff","Lethtendris's Web",1}, -- https://questing.wiki/wow-forever/quests/7488/
+    [7489]={54,57,2557,81,"ffffffffffffffff","Lethtendris's Web",2}, -- https://questing.wiki/wow-forever/quests/7489/
+    [250]={16,18,38,0,"ffffffffffffffff","A Dark Threat Looms",1}, -- https://questing.wiki/wow-forever/quests/series/250/
+    [132]={14,18,40,0,"ffffffffffffffff","The Defias Brotherhood",1}, -- https://questing.wiki/wow-forever/quests/series/65/
+    [135]={14,18,40,0,"ffffffffffffffff","The Defias Brotherhood",1}, -- https://questing.wiki/wow-forever/quests/series/65/
+    [161]={16,18,38,0,"ffffffffffffffff","A Dark Threat Looms",1}, -- https://questing.wiki/wow-forever/quests/series/250/
+    [723]={35,40,3,0,"ffffffffffffffff","Prospect of Faith",1}, -- https://questing.wiki/wow-forever/quests/series/720/
+    [724]={35,40,3,0,"ffffffffffffffff","Prospect of Faith",1}, -- https://questing.wiki/wow-forever/quests/series/720/
+    [1195]={20,25,1638,0,"ffffffffffffffff","The Sacred Flame",2}, -- https://questing.wiki/wow-forever/quests/series/1195/
+    [1196]={20,29,1638,0,"ffffffffffffffff","The Sacred Flame",2}, -- https://questing.wiki/wow-forever/quests/series/1195/
+    [932]={4,8,141,0,"ffffffffffffffff","Twisted Hatred",1},
+    [2438]={1,6,141,0,"ffffffffffffffff","The Emerald Dreamcatcher",1},
+    [2459]={1,8,141,0,"ffffffffffffffff","Ferocitas the Dream Eater",1},
+    [98403]={4,12,141,1,"ffffffffffffffff","Twisted Hatred",1},
+    [317]={2,6,1,0,"ffffffffffffffff","Stocking Jetsteam",1}, -- https://www.wowhead.com/forever/quest%3D317/stocking-jetsteam
+    [2160]={1,5,1,0,"ffffffffffffffff","Supplies to Tannok",1}, -- https://www.wowhead.com/forever/quest%3D2160/supplies-to-tannok
+    [318]={2,7,1,0,"ffffffffffffffff","Evershine",1}, -- https://www.wowhead.com/forever/quest%3D318/evershine
+    [98322]={4,8,1,0,"ffffffffffffffff","Secure the Mountain",1}, -- https://www.wowhead.com/forever/quest%3D98322/secure-the-mountain
+    [313]={4,7,1,0,"ffffffffffffffff","The Grizzled Den",1}, -- https://www.wowhead.com/forever/quest%3D313/the-grizzled-den
+    [98326]={5,9,1,0,"ffffffffffffffff","Frosthowl",1}, -- https://www.wowhead.com/forever/quest%3D98326/frosthowl
+    [98321]={4,7,1,0,"ffffffffffffffff","Flintfire's Shipment",1}, -- https://www.wowhead.com/forever/quest%3D98321/flintfires-shipment
+    [400]={2,5,1,0,"ffffffffffffffff","Tools for Steelgrill",1}, -- https://www.wowhead.com/forever/quest%3D400/tools-for-steelgrill
+    [315]={5,9,1,0,"ffffffffffffffff","The Perfect Stout",1}, -- https://www.wowhead.com/forever/quest%3D315/the-perfect-stout
+    [308]={1,7,1,0,"ffffffffffffffff","Distracting Jarven",1}, -- https://www.wowhead.com/forever/quest%3D308/distracting-jarven
+    [432]={5,9,1,0,"ffffffffffffffff","Those Blasted Troggs!",1}, -- https://www.wowhead.com/forever/quest%3D432/those-blasted-troggs
+    [310]={2,6,1,0,"ffffffffffffffff","Bitter Rivals",1}, -- https://www.wowhead.com/forever/quest%3D310/bitter-rivals
+    [4731]={13,19,148,0,"ffffffffffffffff","Beached Sea Turtle",1}, -- https://www.wowhead.com/forever/quest%3D4731/beached-sea-turtle
+    [4732]={13,19,148,0,"ffffffffffffffff","Beached Sea Turtle",1}, -- https://www.wowhead.com/forever/quest%3D4732/beached-sea-turtle
+    [87760]={15,20,148,0,"ffffffffffffffff","Holy Diver",1}, -- https://www.wowhead.com/forever/quest%3D87760/holy-diver
+    [5713]={10,15,148,0,"ffffffffffffffff","One Shot. One Kill.",1}, -- https://www.wowhead.com/forever/quest%3D5713/one-shot-one-kill
+    [5321]={17,20,148,0,"ffffffffffffffff","The Sleeper Has Awakened",1}, -- https://www.wowhead.com/forever/quest%3D5321/the-sleeper-has-awakened
+    [951]={12,20,148,0,"ffffffffffffffff","Mathystra Relics",1}, -- https://www.wowhead.com/forever/quest%3D951/mathystra-relics
+    [4723]={11,13,148,0,"ffffffffffffffff","Beached Sea Creature",1}, -- https://www.wowhead.com/forever/quest%3D4723/beached-sea-creature
+    [4725]={12,15,148,0,"ffffffffffffffff","Beached Sea Turtle",1}, -- https://www.wowhead.com/forever/quest%3D4725/beached-sea-turtle
+    [98042]={12,17,148,0,"ffffffffffffffff","It's All Fun and Games Until...",1}, -- https://www.wowhead.com/forever/quest%3D98042/its-all-fun-and-games-until
+    [2098]={14,20,148,0,"ffffffffffffffff","Gyromast's Retrieval",1}, -- https://www.wowhead.com/forever/quest%3D2098/gyromasts-retrieval
+    [98013]={12,20,148,0,"ffffffffffffffff","Swelling Forces",1}, -- https://www.wowhead.com/forever/quest%3D98013/swelling-forces
+    [731]={15,20,148,0,"ffffffffffffffff","The Absent Minded Prospector",1}, -- https://www.wowhead.com/forever/quest%3D731/the-absent-minded-prospector
+    [4727]={12,15,148,0,"ffffffffffffffff","Beached Sea Turtle",1}, -- https://www.wowhead.com/forever/quest%3D4727/beached-sea-turtle
+    [4733]={13,19,148,0,"ffffffffffffffff","Beached Sea Creature",1}, -- https://www.wowhead.com/forever/quest%3D4733/beached-sea-creature
+    [945]={10,18,148,0,"ffffffffffffffff","Therylune's Escape",1}, -- https://www.wowhead.com/forever/quest%3D945/therylunes-escape
+    [942]={15,20,148,0,"ffffffffffffffff","The Absent Minded Prospector",1}, -- https://www.wowhead.com/forever/quest%3D942/the-absent-minded-prospector
+    [948]={12,17,148,0,"ffffffffffffffff","Onu",1}, -- https://www.wowhead.com/forever/quest%3D948/onu
+    [403]={1,1,1,0,"ffffffffffffffff","Guarded Thunderbrew Barrel",1}, -- https://www.wowhead.com/forever/quest%3D403/guarded-thunderbrew-barrel
+    [98323]={4,8,1,0,"ffffffffffffffff","Secure the Mountain",1}, -- https://www.wowhead.com/forever/quest%3D98323/secure-the-mountain
+    [952]={6,17,148,0,"ffffffffffffffff","Grove of the Ancients",1}, -- https://www.wowhead.com/forever/quest%3D952/grove-of-the-ancients
+    [4813]={12,14,148,0,"ffffffffffffffff","The Fragments Within",1}, -- https://www.wowhead.com/forever/quest%3D4813/the-fragments-within
+    [4740]={15,18,148,0,"ffffffffffffffff","WANTED: Murkdeep!",1}, -- https://www.wowhead.com/forever/quest%3D4740/wanted-murkdeep
+    [4722]={11,13,148,0,"ffffffffffffffff","Beached Sea Turtle",1}, -- https://www.wowhead.com/forever/quest%3D4722/beached-sea-turtle
+    [4728]={12,14,148,0,"ffffffffffffffff","Beached Sea Creature",1}, -- https://www.wowhead.com/forever/quest%3D4728/beached-sea-creature
+    [995]={10,20,148,0,"ffffffffffffffff","Escape Through Stealth",1}, -- https://www.wowhead.com/forever/quest%3D995/escape-through-stealth
+    [4730]={12,16,148,0,"ffffffffffffffff","Beached Sea Creature",1}, -- https://www.wowhead.com/forever/quest%3D4730/beached-sea-creature
+    [751]={5,8,215,0,"ffffffffffffffff","The Ravaged Caravan",2}, -- https://www.wowhead.com/forever/quest%3D751/the-ravaged-caravan
+    [926]={1,14,14,0,"ffffffffffffffff","Flawed Power Stone",2}, -- https://www.wowhead.com/forever/quest%3D926/flawed-power-stone
+    [873]={10,27,17,0,"ffffffffffffffff","Isha Awak",2}, -- https://www.wowhead.com/forever/quest%3D873/isha-awak
+    [3370]={10,25,17,0,"55155555b1354c4d","In Nightmares",1}, -- https://www.wowhead.com/forever/quest%3D3370/in-nightmares
+    [3513]={15,25,17,0,"ffffffffffffffff","The Runed Scroll",2}, -- https://www.wowhead.com/forever/quest%3D3513/the-runed-scroll
+    [3923]={10,18,17,0,"ffffffffffffffff","Rilli Greasygob",2}, -- https://www.wowhead.com/forever/quest%3D3923/rilli-greasygob
+    -- 95884 is both-faction as independently observed on live Forever.
+    -- Do not retain the old Horde-only classification from a beta compilation.
+    [91753]={5,7,12,0,"ffffffffffffffff","An Enchanting Lesson",1}, -- https://www.wowhead.com/forever/quest%3D91753/an-enchanting-lesson
+    [960]={1,1,148,0,"ffffffffffffffff","Onu is Meditating",1}, -- https://www.wowhead.com/forever/quest%3D960/onu-is-meditating
+    [961]={1,1,148,0,"ffffffffffffffff","Onu is Meditating",1}, -- https://www.wowhead.com/forever/quest%3D961/onu-is-meditating
+    [237]={10,15,38,0,"ffffffffffffffff","In Defense of the King's Lands",1}, -- https://www.wowhead.com/forever/quest%3D237/in-defense-of-the-kings-lands
+    [257]={11,16,38,0,"ffffffffffffffff","A Hunter's Boast",1}, -- https://www.wowhead.com/forever/quest%3D257/a-hunters-boast
+    [258]={11,17,38,0,"ffffffffffffffff","A Hunter's Challenge",1}, -- https://www.wowhead.com/forever/quest%3D258/a-hunters-challenge
+    [263]={10,15,38,0,"ffffffffffffffff","In Defense of the King's Lands",1}, -- https://www.wowhead.com/forever/quest%3D263/in-defense-of-the-kings-lands
+    [309]={10,15,38,0,"ffffffffffffffff","Protecting the Shipment",1}, -- https://www.wowhead.com/forever/quest%3D309/protecting-the-shipment
+    [385]={10,15,38,0,"ffffffffffffffff","Crocolisk Hunting",1}, -- https://www.wowhead.com/forever/quest%3D385/crocolisk-hunting
+    [3741]={12,15,44,0,"ffffffffffffffff","Hilary's Necklace",1}, -- https://www.wowhead.com/forever/quest%3D3741/hilarys-necklace
+    [466]={20,22,1,0,"ffffffffffffffff","Search for Incendicite",1}, -- https://www.wowhead.com/forever/quest%3D466/search-for-incendicite
+    [467]={20,23,1,0,"ffffffffffffffff","Stonegear's Search",1}, -- https://www.wowhead.com/forever/quest%3D467/stonegears-search
+    [199]={16,18,38,0,"ffffffffffffffff","A Dark Threat Looms",1}, -- https://www.wowhead.com/forever/quest%3D199/a-dark-threat-looms
+    [436]={13,18,38,0,"ffffffffffffffff","Ironband's Excavation",1}, -- https://www.wowhead.com/forever/quest%3D436/ironbands-excavation
+    [94]={20,21,44,0,"ffffffffffffffff","A Watchful Eye",1}, -- https://www.wowhead.com/forever/quest%3D94/a-watchful-eye
+    [180]={15,26,44,0,"ffffffffffffffff","WANTED: Lieutenant Fangore",1}, -- https://www.wowhead.com/forever/quest%3D180/wanted-lieutenant-fangore
+    [219]={19,25,44,0,"ffffffffffffffff","Missing In Action",1}, -- https://www.wowhead.com/forever/quest%3D219/missing-in-action
+    [973]={13,24,148,0,"ffffffffffffffff","The Tower of Althalaxx",1}, -- https://www.wowhead.com/forever/quest%3D973/the-tower-of-althalaxx
+    [1167]={13,28,148,0,"ffffffffffffffff","The Tower of Althalaxx",1}, -- https://www.wowhead.com/forever/quest%3D1167/the-tower-of-althalaxx
+    [78917]={25,25,719,0,"aa2aaaaa4e0ab3b2","The Heart of the Void",2}, -- https://www.wowhead.com/forever/quest%3D78917/the-heart-of-the-void
+    [77]={42,48,47,0,"ffffffffffffffff","A Sticky Situation",2}, -- https://questing.wiki/wow-forever/quests/77/
+    [298]={10,15,38,0,"ffffffffffffffff","Excavation Progress Report",1}, -- https://questing.wiki/wow-forever/quests/298/
+    [301]={10,15,38,0,"ffffffffffffffff","Report to Ironforge",1}, -- https://questing.wiki/wow-forever/quests/301/
+    [302]={10,15,38,0,"ffffffffffffffff","Powder to Ironband",1}, -- https://questing.wiki/wow-forever/quests/302/
+    [379]={38,46,440,0,"ffffffffffffffff","Slake That Thirst",2}, -- https://questing.wiki/wow-forever/quests/379/
+    [773]={3,10,215,0,"ffffffffffffffff","Rite of Wisdom",2}, -- https://questing.wiki/wow-forever/quests/773/
+    [1252]={30,40,15,0,"55155555b1354c4d","Lieutenant Paval Reethe",1}, -- https://questing.wiki/wow-forever/quests/1252/
+    [1259]={30,40,15,0,"ffffffffffffffff","Lieutenant Paval Reethe",1}, -- https://questing.wiki/wow-forever/quests/1259/
+    [1285]={30,38,15,0,"ffffffffffffffff","Daelin's Men",1}, -- https://questing.wiki/wow-forever/quests/1285/
+    [1286]={30,38,15,0,"ffffffffffffffff","The Deserters",1}, -- https://questing.wiki/wow-forever/quests/1286/
+    [1444]={38,44,47,0,"ffffffffffffffff","Return to Fel'Zerul",2}, -- https://questing.wiki/wow-forever/quests/1444/
+    [461]={12,18,130,0,"ffffffffffffffff","The Hidden Niche",2}, -- https://questing.wiki/wow-forever/quests/461/
+    [491]={12,18,130,0,"ffffffffffffffff","Wand to Bethor",2}, -- https://questing.wiki/wow-forever/quests/491/
+    [498]={17,22,267,0,"ffffffffffffffff","The Rescue",2}, -- https://questing.wiki/wow-forever/quests/498/
+    [503]={29,36,267,0,"ffffffffffffffff","Gol'dir",2}, -- https://questing.wiki/wow-forever/quests/503/
+    [506]={29,36,267,0,"ffffffffffffffff","Blackmoore's Legacy",2}, -- https://questing.wiki/wow-forever/quests/506/
+    [507]={29,42,267,0,"ffffffffffffffff","Lord Aliden Perenolde",2}, -- https://questing.wiki/wow-forever/quests/507/
+    [508]={29,40,267,0,"ffffffffffffffff","Taretha's Gift",2}, -- https://questing.wiki/wow-forever/quests/508/
+    [533]={29,34,267,0,"ffffffffffffffff","Infiltration",2}, -- https://questing.wiki/wow-forever/quests/533/
+    [549]={17,22,267,0,"ffffffffffffffff","WANTED: Syndicate Personnel",2}, -- https://questing.wiki/wow-forever/quests/549/
+    [2361]={37,44,1517,81,"ffffffffffffffff","Restoring the Necklace",1}, -- https://questing.wiki/wow-forever/quests/2361/
+    [2782]={42,47,47,0,"ffffffffffffffff","Rin'ji's Secret",2}, -- https://questing.wiki/wow-forever/quests/2782/
+    [2842]={20,35,133,0,"ffffffffffffffff","Chief Engineer Scooty",2}, -- https://questing.wiki/wow-forever/quests/2842/
+    [2843]={20,35,133,0,"ffffffffffffffff","Gnomer-gooooone!",2}, -- https://questing.wiki/wow-forever/quests/2843/
+    [2922]={20,26,133,81,"ffffffffffffffff","Save Techbot's Brain!",1}, -- https://questing.wiki/wow-forever/quests/2922/
+    [2930]={25,30,133,81,"ffffffffffffffff","Data Rescue",1}, -- https://questing.wiki/wow-forever/quests/2930/
+    [2991]={40,47,1176,81,"ffffffffffffffff","Nekrum's Medallion",1}, -- https://questing.wiki/wow-forever/quests/2991/
+    [2992]={40,47,47,0,"ffffffffffffffff","The Divination",1}, -- https://questing.wiki/wow-forever/quests/2992/
+    [2993]={40,47,47,1,"ffffffffffffffff","Return to the Hinterlands",1}, -- https://questing.wiki/wow-forever/quests/2993/
+    [3821]={48,52,3,0,"ffffffffffffffff","Dreadmaul Rock",2}, -- https://questing.wiki/wow-forever/quests/3821/
+    [3822]={48,53,46,0,"ffffffffffffffff","Krom'Grul",2}, -- https://questing.wiki/wow-forever/quests/3822/
+    [3906]={48,52,25,81,"ffffffffffffffff","Disharmony of Flame",2}, -- https://questing.wiki/wow-forever/quests/3906/
+    [3907]={48,56,1584,81,"ffffffffffffffff","Disharmony of Fire",2}, -- https://questing.wiki/wow-forever/quests/3907/
+    [3981]={48,52,1584,81,"ffffffffffffffff","Commander Gor'shak",2}, -- https://questing.wiki/wow-forever/quests/3981/
+    [3982]={48,54,1584,81,"ffffffffffffffff","What Is Going On?",2}, -- https://questing.wiki/wow-forever/quests/3982/
+    [4001]={48,54,1584,81,"ffffffffffffffff","What Is Going On?",2}, -- https://questing.wiki/wow-forever/quests/4001/
+    [4002]={48,54,1584,81,"ffffffffffffffff","The Eastern Kingdoms",2}, -- https://questing.wiki/wow-forever/quests/4002/
+    [4003]={48,59,1584,81,"ffffffffffffffff","The Royal Rescue",2}, -- https://questing.wiki/wow-forever/quests/4003/
+    [4004]={48,60,1584,81,"ffffffffffffffff","The Princess Saved?",2}, -- https://questing.wiki/wow-forever/quests/4004/
+    [4061]={52,54,46,0,"ffffffffffffffff","The Rise of the Machines",2}, -- https://questing.wiki/wow-forever/quests/4061/
+    [4062]={52,54,3,0,"ffffffffffffffff","The Rise of the Machines",2}, -- https://questing.wiki/wow-forever/quests/4062/
+    [4063]={52,58,1584,81,"ffffffffffffffff","The Rise of the Machines",2}, -- https://questing.wiki/wow-forever/quests/4063/
+    [4262]={48,52,25,81,"ffffffffffffffff","Overmaster Pyron",1}, -- https://questing.wiki/wow-forever/quests/4262/
+    [4263]={48,56,1584,81,"ffffffffffffffff","Incendius!",1}, -- https://questing.wiki/wow-forever/quests/4263/
+    [6388]={10,10,38,0,"ffffffffffffffff","Gryth Thurden",1}, -- https://questing.wiki/wow-forever/quests/6388/
+    [6501]={50,60,1519,62,"ffffffffffffffff","The Dragon's Eye",1}, -- https://questing.wiki/wow-forever/quests/6501/
+    [6502]={50,60,1583,81,"ffffffffffffffff","Drakefire Amulet",1}, -- https://questing.wiki/wow-forever/quests/6502/
+    [6562]={17,22,719,81,"ffffffffffffffff","Trouble in the Deeps",2}, -- https://questing.wiki/wow-forever/quests/6562/
+    [6563]={17,22,719,81,"ffffffffffffffff","The Essence of Aku'Mai",2}, -- https://questing.wiki/wow-forever/quests/6563/
+    [6564]={17,22,719,81,"ffffffffffffffff","Allegiance to the Old Gods",2}, -- https://questing.wiki/wow-forever/quests/6564/
+    [6565]={17,26,719,81,"ffffffffffffffff","Allegiance to the Old Gods",2}, -- https://questing.wiki/wow-forever/quests/6565/
+    [6921]={21,27,719,81,"ffffffffffffffff","Amongst the Ruins",2}, -- https://questing.wiki/wow-forever/quests/6921/
+    [6567]={55,60,1637,0,"ffffffffffffffff","The Champion of the Horde",2}, -- https://questing.wiki/wow-forever/quests/6567/
+    [6568]={55,60,405,0,"ffffffffffffffff","The Testament of Rexxar",2}, -- https://questing.wiki/wow-forever/quests/6568/
+    [6569]={55,60,1583,81,"ffffffffffffffff","Oculus Illusions",2}, -- https://questing.wiki/wow-forever/quests/6569/
+    [6585]={55,60,15,62,"ffffffffffffffff","The Test of Skulls, Axtroz",2}, -- https://questing.wiki/wow-forever/quests/6585/
+    [6601]={55,60,15,0,"ffffffffffffffff","Ascension...",2}, -- https://questing.wiki/wow-forever/quests/6601/
+    [6602]={55,60,1583,81,"ffffffffffffffff","Blood of the Black Dragon Champion",2}, -- https://questing.wiki/wow-forever/quests/6602/
+    [79007]={14,22,17,0,"aa2aaaaa4e0ab3b2","... and that note you found",2}, -- https://questing.wiki/wow-forever/quests/79007/
+    [79008]={14,22,40,0,"55155555b1354c4d","... and that note you found",1}, -- https://questing.wiki/wow-forever/quests/79008/
+    [79963]={35,40,0,81,"55155555b1354c4d","By The Light's Grace",1}, -- https://questing.wiki/wow-forever/quests/79963/
+    [79970]={35,40,0,0,"55155555b1354c4d","Aeonas the Vindicated",1}, -- https://questing.wiki/wow-forever/quests/79970/
+    [97169]={58,60,0,81,"ffffffffffffffff","The Darkreaver Menace",1}, -- https://questing.wiki/wow-forever/quests/97169/
+}
+-- Explicit class requirements from the public Forever quest identity pages
+-- (public Blizzard game-data records and explicit quest class fields; exact
+-- source URLs in the offline evidence). Supplement the zero-mask catalog
+-- only for the Top 10 forecast. This does not change native offers,
+-- pickup authority, quest markers, or class training walkthrough state.
+-- Never infer from the title of a quest or from the class category alone.
+local forecastQuestClass={
+    [1501]={10,11,0,0,"ffffffffffffffff","Creature of the Void",9}, -- https://www.wowhead.com/forever/quest=1501/creature-of-the-void
+    [1713]={30,40,0,1,"ffffffffffffffff","The Summoning",1}, -- https://legacyofwarcraft.com/db/forever/quest/1713.html
+    [1740]={20,25,0,81,"ffffffffffffffff","The Orb of Soran'ruk",9}, -- https://foreverdb.wiki/quest/1740-the-orb-of-soranruk/
+    [1839]={20,30,0,0,"ffffffffffffffff","Ula'elek and the Brutal Gauntlets",1}, -- https://foreverdb.wiki/quest/1839-ulaelek-and-the-brutal-gauntlets/
+    [1841]={20,30,0,0,"ffffffffffffffff","Velora Nitely and the Brutal Legguards",1}, -- https://foreverdb.wiki/quest/1841-velora-nitely-and-the-brutal-legguards/
+    [1961]={15,15,0,0,"ffffffffffffffff","Gathering Materials",8}, -- https://legacyofwarcraft.com/db/forever/quest/1961.html
+    [3082]={1,1,0,0,"0000000000000080","Etched Tablet",3}, -- https://legacyofwarcraft.com/db/forever/quest/3082.html
+    [3083]={1,1,0,0,"0000000000000080","Encrypted Tablet",4}, -- https://questcorehq.com/wowdb/forever/quest/3083/encrypted-tablet
+    [3092]={1,1,0,0,"0000000000000020","Etched Note",3}, -- https://www.wowhead.com/forever/quest=3092/etched-note
+    [3117]={1,1,0,0,"0000000000000008","Etched Sigil",3}, -- https://foreverdb.wiki/quest/3117-etched-sigil/
+    [78307]={1,23,0,0,"ffffffffffffffff","The Horn of Xelthos",4}, -- https://www.wowhead.com/forever/quest=78307/the-horn-of-xelthos
+    [78699]={25,35,0,0,"ffffffffffffffff","The Eye of Bhossca",4}, -- https://outof.games/realms/forever/quest/78699-the-eye-of-bhossca/
+    [79946]={35,40,0,81,"55155555b1354c4d","A Brother In Need",2}, -- https://www.wowhead.com/forever/quest=79946/a-brother-in-need
+    [98601]={1,1,0,0,"0000000000000010","A Difficult Path",2}, -- https://foreverquestlog.com/quests/98601/
+    [27]={16,16,0,0,"0000000200000020","A Lesson to Learn",11}, -- https://legacyofwarcraft.com/db/forever/quest/27.html
+    [28]={16,16,0,0,"0000000200000020","Trial of the Lake",11}, -- https://legacyofwarcraft.com/db/forever/quest/28.html
+    [29]={16,16,0,0,"0000000100000008","Trial of the Lake",11}, -- https://legacyofwarcraft.com/db/forever/quest/29.html
+    [30]={16,16,0,0,"00000002000000a0","Trial of the Sea Lion",11}, -- https://questcorehq.com/wowdb/forever/quest/30/trial-of-the-sea-lion
+    [31]={16,16,0,0,"00000002000000a0","Aquatic Form",11}, -- https://legacyofwarcraft.com/db/forever/quest/31.html
+    [100]={20,23,0,0,"aa2aaaaa4e0ab3b2","Call of Water",7}, -- https://legacyofwarcraft.com/db/forever/quest/100.html
+    [272]={16,16,0,0,"0000000100000008","Trial of the Sea Lion",11}, -- https://legacyofwarcraft.com/db/forever/quest/272.html
+    [1463]={4,4,0,0,"ffffffffffffffff","Earth Sapta",7}, -- https://legacyofwarcraft.com/db/forever/quest/1463.html
+    [1527]={10,13,0,0,"aa2aaaaa4e0ab3b2","Call of Fire",7}, -- https://legacyofwarcraft.com/db/forever/quest/1527.html
+    [1531]={30,30,0,0,"aa2aaaaa4e0ab3b2","Call of Air",7}, -- https://legacyofwarcraft.com/db/forever/quest/1531.html
+    [3084]={1,1,0,0,"0000000000000080","Rune-Inscribed Tablet",7}, -- https://legacyofwarcraft.com/db/forever/quest/3084.html
+    [3093]={1,1,0,0,"0000000000000020","Rune-Inscribed Note",7}, -- https://legacyofwarcraft.com/db/forever/quest/3093.html
+    [5061]={16,16,0,0,"0000000100000008","Aquatic Form",11}, -- https://legacyofwarcraft.com/db/forever/quest/5061.html
+    [79360]={30,33,0,81,"aa2aaaaa4e0ab3b2","Elemental Aid",7}, -- https://legacyofwarcraft.com/db/forever/quest/79360.html
+    [79361]={30,43,0,0,"ffffffffffffffff","Storm, Earth, and Fire",7}, -- https://legacyofwarcraft.com/db/forever/quest/79361.html
+    [79364]={30,33,0,0,"ffffffffffffffff","Eyes on the Sky",7}, -- https://legacyofwarcraft.com/db/forever/quest/79364.html
+    [79366]={30,40,0,1,"aa2aaaaa4e0ab3b2","Heed My Call",7}, -- https://legacyofwarcraft.com/db/forever/quest/79366.html
+    [79442]={30,40,0,0,"aa2aaaaa4e0ab3b2","The Tempest's Weapons",7}, -- https://legacyofwarcraft.com/db/forever/quest/79442.html
+    [81924]={40,50,0,0,"ffffffffffffffff","Wisdom of the Guardians",11}, -- https://legacyofwarcraft.com/db/forever/quest/81924.html
+    [92467]={4,4,16593,0,"aa2aaaaa4e0ab3b2","Call of Earth",7}, -- https://legacyofwarcraft.com/db/forever/quest/92467.html
+    [92468]={4,4,16593,0,"aa2aaaaa4e0ab3b2","Call of Earth",7}, -- https://foreverdb.wiki/quest/92468-call-of-earth/
+    [92484]={2,2,0,0,"ffffffffffffffff","Embracing the Elements",7}, -- https://legacyofwarcraft.com/db/forever/quest/92484.html
+    [92485]={2,2,0,0,"ffffffffffffffff","A Student of Nature",11}, -- https://legacyofwarcraft.com/db/forever/quest/92485.html
+    [92532]={2,2,0,0,"ffffffffffffffff","The Warrior's Path",1}, -- https://legacyofwarcraft.com/db/forever/quest/92532.html
+    [96016]={30,40,0,0,"55155555b1354c4d","The Tempest's Weapons",7}, -- https://legacyofwarcraft.com/db/forever/quest/96016.html
+    [96264]={30,33,0,81,"55155555b1354c4d","Elemental Aid",7}, -- https://legacyofwarcraft.com/db/forever/quest/96264.html
+    [98340]={20,20,0,0,"0000000200000020","The Great Cat Spirit",11}, -- https://legacyofwarcraft.com/db/forever/quest/98340.html
+    [98362]={20,20,0,0,"0000000200000020","To Thunder Bluff",11}, -- https://legacyofwarcraft.com/db/forever/quest/98362.html
+    [1949]={30,38,0,0,"ffffffffffffffff","Hidden Secrets",8}, -- https://questing.wiki/wow-forever/quests/1949/
+    [1950]={30,30,0,0,"ffffffffffffffff","Get the Scoop",8}, -- https://questing.wiki/wow-forever/quests/1950/
+    [1951]={30,40,0,81,"ffffffffffffffff","Rituals of Power",8}, -- https://questing.wiki/wow-forever/quests/1951/
+    [1952]={30,40,0,0,"ffffffffffffffff","Mage's Wand",8}, -- https://questing.wiki/wow-forever/quests/1952/
+    [1953]={35,40,0,0,"ffffffffffffffff","Return to the Marsh",8}, -- https://questing.wiki/wow-forever/quests/1953/
+    [1954]={35,40,0,0,"ffffffffffffffff","The Infernal Orb",8}, -- https://questing.wiki/wow-forever/quests/1954/
+    [1955]={35,40,0,1,"ffffffffffffffff","The Exorcism",8}, -- https://questing.wiki/wow-forever/quests/1955/
+    [1956]={35,40,0,81,"ffffffffffffffff","Power in Uldaman",8}, -- https://questing.wiki/wow-forever/quests/1956/
+    [1957]={35,40,0,0,"ffffffffffffffff","Mana Surges",8}, -- https://questing.wiki/wow-forever/quests/1957/
+    [1958]={35,40,0,0,"ffffffffffffffff","Celestial Power",8}, -- https://questing.wiki/wow-forever/quests/1958/
+    [79963]={35,40,0,81,"55155555b1354c4d","By The Light's Grace",2}, -- https://questing.wiki/wow-forever/quests/79963/
+    [79970]={35,40,0,0,"55155555b1354c4d","Aeonas the Vindicated",2}, -- https://questing.wiki/wow-forever/quests/79970/
+    [84330]={54,59,0,81,"ffffffffffffffff","A Wee Bit O' Necromancy",2}, -- https://questing.wiki/wow-forever/quests/84330/
+    [97169]={58,60,0,81,"ffffffffffffffff","The Darkreaver Menace",7}, -- https://questing.wiki/wow-forever/quests/97169/
+}
 function AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,factionRule,place,nativeProof)
     if (side~=1 and side~=2) or not (positive(race) and race%1==0
         and (race<=64 or race==95 or race==96)) or not (positive(class) and class%1==0 and class<=53)
@@ -3392,11 +4108,24 @@ function AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,f
     if d then
         local mask=field(d,5)
         local cm=field(d,8)
+        if side~=1 and AT.GetLevelGuideAllianceFieldForecast(q,d,71619) then return false end
+
+        local training=AT.GetLevelGuideFlightTrainingForecast(q,d,71619)
+        if training and (side~=training[6] or not nativeProof
+            and AT.QuestCatalogRaceAllows(training[7],race,side)~=true) then return false end
+        if side~=1 and AT.GetLevelGuideAlthalaxxForecast(q,d,71619) then return false end
+        local exactSide=forecastQuestSide71619[q]
+        if exactSide and d[1]==exactSide[1] and d[2]==exactSide[2] and d[3]==exactSide[3]
+            and d[4]==exactSide[4] and mask==exactSide[5] and d[9]==exactSide[6] and side~=exactSide[7] then return false end
         if not (type(mask)=="string" and #mask==16 and mask:match("^[0-9a-fA-F]+$")
             and number(cm) and cm>=0 and cm%1==0 and cm<2^53) then
             return false -- unknown restriction, not an unrestricted quest
         end
         if AT.QuestCatalogRaceAllows(mask:lower(),race,side)~=true then return false end
+        local exactClass=forecastQuestClass[q]
+        if exactClass and d[1]==exactClass[1] and d[2]==exactClass[2] and d[3]==exactClass[3]
+            and d[4]==exactClass[4] and mask==exactClass[5] and d[9]==exactClass[6]
+            and class~=exactClass[7] then return false end
         local authored=AT.GetLevelingGuideClassMask(q,d)
         if not maskHas(cm,class) or authored~=nil and not maskHas(authored,class) then return false end
         local campaign=AT.GetLevelGuideCampaignRule(q,d)
@@ -3453,9 +4182,28 @@ function AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,f
         end
         local own,opposite,any=vote({AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {},db.Starts or {}})
         if not any then own,opposite=vote({AT.LevelGuideHistoricalStartLeads or {},db.ClassicStarts or {}}) end
-        if opposite and not own then return false end
+        if opposite and not own then
+            -- Tabetha's Task has four faction-specific city trainers.
+            -- The current bundle contains only the Horde two; public
+            -- matching Forever quest data explicitly lists Bink and
+            -- Jennea Cannon on Alliance. This overrides a missing
+            -- starter *vote* for the forecast only, not a native offer.
+            -- https://www.wowhead.com/forever/quest=2861/tabethas-task
+            local version,b
+            if (q==2861 or q==687) and side==1 then version,b=safe(GetBuildInfo) end
+            local tabetha=q==2861 and side==1 and version=="1.60.1" and plain(b) and tonumber(b)==71619
+                and d and d[1]==40 and d[2]==46 and d[3]==1176 and d[4]==81 and d[5]=="ffffffffffffffff"
+                and d[9]=="Tabetha's Task" and type(d[10])=="table" and #d[10]==0
+            -- The current series identifies an explicit Alliance contact
+            -- (Gerrig Bonegrip), absent from the bundle that lists Zaruk.
+            -- Only authorize the passive forecast identity, not his offer.
+            local theldurin=q==687 and side==1 and version=="1.60.1" and plain(b)
+                and AT.GetLevelGuideMyzraelForecast(q,d,tonumber(b))
+            if not (tabetha or theldurin) then return false end
+        end
     end
     return true
+end
 end
 local heldCrossChartItems={
     -- Do not move Althalaxx objectives without an exact live Ashenvale marker.
@@ -4557,6 +5305,67 @@ local passivePreviewPriors={
     [806]={823,1411,2,3142,"Dark Storms","Report to Orgnil"},
     [1134]={1008,1440,1,3845,"Pridewings of Stonetalon","The Zoram Strand"},
 }
+-- A map marker that was already visible while a strict prerequisite was
+-- still held is not a newly observed offer on QUEST_TURNED_IN. Keep the
+-- forecast (including its XP), but withhold pickup authority until the
+-- current chart has returned a readable list without the premature ID.
+-- An independently opened native NPC offer is still allowed by the
+-- ordinary exact offer checks. Session-only, current character/map scope;
+-- no new map reads or persistent state.
+do
+local pending
+local function matches(owner,guid,faction,map)
+    return pending and pending.owner==owner and pending.guid==guid
+        and pending.faction==faction and pending.map==map
+end
+function AT.RememberLevelingPrematureStrictStarts(s,paid)
+    local t=s and s.levelingOfferIdentity
+    if not (t and t.owner==AT.char and t.guid==safe(UnitGUID,"player")
+        and t.faction==safe(UnitFactionGroup,"player") and s.currentMap==s.rawPlayerMap
+        and s.currentMap==safe(M and M.GetBestMapForUnit,"player")
+        and s.currentPlaceID=="zone:"..s.currentMap
+        and s.listedQuestIDs and s.listedQuestIDs[paid] and s.completed and s.completed[paid]~=true) then return end
+    for _,p in ipairs(s.places or {}) do
+        if p.id==s.currentPlaceID then
+            for _,entry in ipairs(p.levelingStrictStarts or {}) do
+                local required=entry.required or entry.campaign
+                local need,others=false,true
+                for _,q in ipairs(type(required)=="table" and required or {}) do
+                    if q==paid then need=true
+                    elseif s.completed[q]~=true or s.listedQuestIDs[q] then others=false end
+                end
+                if need and others and positive(entry.quest) then
+                    if not matches(t.owner,t.guid,t.faction,s.currentMap) then
+                        pending={owner=t.owner,guid=t.guid,faction=t.faction,map=s.currentMap,ids={}}
+                    end
+                    pending.ids[entry.quest]=true
+                end
+            end
+            break
+        end
+    end
+end
+function AT.RefreshLevelingPrematureStrictStarts(owner,guid,faction,map,rows)
+    if not pending then return end
+    if not matches(owner,guid,faction,map) then
+        -- Keep a temporary missing identity from erasing the receipt.
+        if owner and validName(guid) and validName(faction) and positive(map) then pending=nil end
+        return
+    end
+    if not (plain(rows) and type(rows)=="table" and #rows<=128) then return end
+    local seen={}
+    for _,row in ipairs(rows) do
+        local q=field(row,"questID")
+        if not positive(q) then return end
+        if pending.ids[q] then seen[q]=true end
+    end
+    for q in pairs(pending.ids) do if not seen[q] then pending.ids[q]=nil end end
+    if not next(pending.ids) then pending=nil end
+end
+function AT.LevelingPrematureStrictStart(owner,guid,faction,map,q)
+    return matches(owner,guid,faction,map) and pending.ids[q]==true
+end
+end
 function AT.BuildLevelGuide(playerLevel,size)
     local function knownLevel(v)
         if positive(v) and v==floor(v) then return v end
@@ -5110,6 +5919,9 @@ function AT.BuildLevelGuide(playerLevel,size)
         pinStarts(safe(C_QuestLine and C_QuestLine.GetAvailableQuestLines,map),p,true,map)
     end
     for map,p in pairs(dungeonMaps) do capturePOIs(map,p) end
+    AT.RefreshLevelingPrematureStrictStarts(pickupOwner,pickupGUID,faction,rawCurrent,
+        rawCurrent==currentMap and currentPOIs or nil)
+
     local function trivial(q,qLevel,clientKnown,localContact)
         local native=level==reported and safe(Q and Q.IsQuestTrivial,q)
         if native==true then return true end
@@ -5623,6 +6435,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     for q in pairs(hiddenQuestIDs) do candidates[q]=nil end
     for q in pairs(candidates) do
         local d,h=data[q],held[q]
+        fieldPoints.forecastOnlyArea=nil
         if d and not h and not retired[q] and not hiddenQuestIDs[q] and level==reported
             and pickupOwner==AT.char and validName(pickupGUID)
             and (dungeonAreas[d[3]] or safe(AT.ForeverDungeonForQuest,q)) then
@@ -5924,8 +6737,83 @@ function AT.BuildLevelGuide(playerLevel,size)
                     return first
                 end
             end
-            p=p or choose(liveStart) or unlistedBag and currentArea or area and categories[area] or choose(known[q]) or h and zones[h.destination]
+            p=p or choose(liveStart) or unlistedBag and currentArea
+                or not h and not liveStart and fieldPoints.currentContactBuild71619
+                    and zones[AT.GetLevelGuideNewZoneWorkChart(q,d,71619)]
+                or area and categories[area] or choose(known[q]) or h and zones[h.destination]
                 or recordedStartZone(q,h~=nil)
+            if fieldPoints.currentContactBuild71619 and q==687 and side==1 and p
+                and AT.GetLevelGuideMyzraelForecast(q,d,71619)
+                and not (h or liveStart or gossipOffer or carried or unlistedBag) then
+                -- Gerrig's unbundled Alliance starter is not a new marker.
+                fieldPoints.forecastOnlyArea=true
+            end
+            if fieldPoints.currentContactBuild71619 and q==4002 and side==2
+                and AT.GetLevelGuideRoyalRescueForecast(q,d,71619) then
+                -- Local Thrall conversation is tagged as a dungeon quest,
+                -- but it was missing from the passive BRD chain census.
+                if not p or not (outdoors or p.kind=="dungeon") then
+                    p=dungeons[dungeonKey("Blackrock Depths")]
+                    if p and not (h and listedQuestIDs[q] and safe(Q and Q.IsOnQuest,q)==true) then
+                        fieldPoints.forecastOnlyArea=true
+                    end
+                end
+            end
+            if fieldPoints.currentContactBuild71619 and q==2199 and side==1
+                and AT.GetLevelGuideNecklaceForecast(q,d,71619) then
+                -- The NPC conversation occurs entirely in Ironforge. The
+                -- dungeon tag previously left this payable stage out of the
+                -- census. Only its passive Uldaman association is restored.
+                if not p or not (outdoors or p.kind=="dungeon") then
+                    p=dungeons[dungeonKey("Uldaman")]
+                    if p and not (h and listedQuestIDs[q] and safe(Q and Q.IsOnQuest,q)==true) then
+                        fieldPoints.forecastOnlyArea=true
+                    end
+                end
+            end
+            if fieldPoints.currentContactBuild71619 then
+                local exterior=AT.GetLevelGuideExteriorDungeonForecastRule(q,d,71619)
+                if exterior and exterior[6]==side and zones[exterior[7]] then
+                    -- Exact current work even though the old dungeon tag
+                    -- left the prospect unplaced. Preserve an actual
+                    -- ready hand-in's native chart; no new action rows.
+                    if not (h and p and p.kind=="zone" and nativeReady(q)) then p=zones[exterior[7]] end
+                    outdoors=true
+                    -- An already-held native quest retains the normal
+                    -- progress/render path. Only cold prospects are passive.
+                    if not (h and listedQuestIDs[q] and safe(Q and Q.IsOnQuest,q)==true) then
+                        fieldPoints.forecastOnlyArea=true
+                    end
+                end
+            end
+            if fieldPoints.currentContactBuild71619 then
+                local stage,chart=AT.GetLevelGuideRandomTierStage(q,d,71619)
+                if not p and stage and chart and zones[chart] and (h and listedQuestIDs[q] and safe(Q and Q.IsOnQuest,q)==true
+                    or AT.IsLevelGuideRandomTierOffer(q,d,gossipOffer,71619)) then
+                    -- An exact native assignment may lack a supported UI map.
+                    -- The recorded outdoor objective chart is for the passive
+                    -- forecast only, never a newly invented live route/offer.
+                    p,outdoors=zones[chart],true;fieldPoints.forecastOnlyArea=true
+                else
+                    local kind,target=AT.GetLevelGuideTierCommonForecastPlacement(q,d,71619)
+                    local exactHeld=h and listedQuestIDs[q] and safe(Q and Q.IsOnQuest,q)==true
+                    local passive=not (h or liveStart or gossipOffer or carried or unlistedBag)
+                    if kind and (passive or exactHeld) then
+                        local expected=kind=="zone" and zones[target] or kind=="dungeon" and dungeons[dungeonKey(target)]
+                        if expected and (not p or p~=expected and (kind=="dungeon" or not (exactHeld and nativeReady(q)))) then
+                            p,outdoors=expected,kind=="zone";fieldPoints.forecastOnlyArea=true
+                        elseif expected and p==expected and kind=="zone" then outdoors=true end
+                    end
+                end
+            end
+            if not p and not (h or liveStart or gossipOffer or carried or unlistedBag)
+                and fieldPoints.currentContactBuild71619 then
+                local chart=AT.GetLevelGuideForecastOnlyChart(q,d,71619)
+                if chart and zones[chart] then
+                    p,outdoors=zones[chart],true
+                    fieldPoints.forecastOnlyArea=true
+                end
+            end
             -- The held orders have no static area; localize the handoff
             -- only once the precise item, conversation and map agree.
             if not p and h and q==79945 and area==0
@@ -6371,6 +7259,12 @@ function AT.BuildLevelGuide(playerLevel,size)
                     -- unknown-history case where a real NPC offer helps.
                     pendingChain,strictReady,canOffer,liveOffer="held_required_prior",false,false,false
                 end
+                -- Paid history unlocks forecasting, not a premature old map
+                -- marker. The exact local recorded contact remains browseable.
+                if liveOffer and not (h or gossipOffer or carried) and p==currentArea
+                    and AT.LevelingPrematureStrictStart(pickupOwner,pickupGUID,faction,rawCurrent,q) then
+                    liveOffer=false
+                end
                 local recordedGiver
                 if not (h or liveOffer or blockedStarts[q] or pendingChain) and isDone~=true and d and plausible and canOffer
                     and side>0 and positive(minLevel) and positive(qLevel) and safe(Q and Q.IsOnQuest,q)~=true then
@@ -6491,7 +7385,99 @@ function AT.BuildLevelGuide(playerLevel,size)
                 -- an eligible leveling forecast. Authorize both the static
                 -- census and native-only fallback with the same strict
                 -- current-character eligibility receipt.
-                fieldPoints.top10Eligible=canConsider and fieldPoints.top10SessionEvidence and type(pickupOwner)=="table"
+                do
+                    local smith=fieldPoints.currentContactBuild71619 and AT.GetLevelGuideMithrilForecastRule(q,d,71619)
+                    fieldPoints.mithrilForecastOkay=true
+                    if smith then
+                        if campingSkills.mithril==nil then
+                            campingSkills.mithril=level==reported and AT.ReadLevelGuideMithrilForecastRank() or false
+                        end
+                        local tier=campingSkills.mithril
+                        local actualHeld=h~=nil and listedQuestIDs[q] and safe(Q and Q.IsOnQuest,q)==true
+                        local actualOffer=liveOffer==true and gossipOffer~=nil and (gossipOffer.direct==true or gossipOffer.detail==true)
+                        fieldPoints.mithrilForecastOkay=(smith[6]==0 or smith[6]==side) and (number(tier) and tier>=smith[7]
+                            or actualHeld or actualOffer)
+                    end
+                end
+                do
+                    local stage=fieldPoints.currentContactBuild71619 and AT.GetLevelGuideRandomTierStage(q,d,71619)
+                    fieldPoints.randomTierAssigned=nil
+                    fieldPoints.randomTierForecastOkay=true
+                    if stage then
+                        local heldExact=h~=nil and listedQuestIDs[q] and safe(Q and Q.IsOnQuest,q)==true
+                        local exactOffer=liveOffer==true and AT.IsLevelGuideRandomTierOffer(q,d,gossipOffer,71619)
+                        fieldPoints.randomTierAssigned=heldExact and "held" or exactOffer and "offer" or nil
+                        fieldPoints.randomTierForecastOkay=fieldPoints.randomTierAssigned~=nil
+                    end
+                end
+                do
+                    local exterior=fieldPoints.currentContactBuild71619 and AT.GetLevelGuideExteriorDungeonForecastRule(q,d,71619)
+                    fieldPoints.exteriorForecastOkay=true
+                    local exactNative=h and listedQuestIDs[q] and safe(Q and Q.IsOnQuest,q)==true
+                        or liveOffer==true and gossipOffer and (gossipOffer.direct==true or gossipOffer.detail==true)
+                    if not exactNative and fieldPoints.currentContactBuild71619 then
+                        local chain=AT.GetLevelGuideAllianceFieldForecast(q,d,71619)
+                        local nextField=chain and chain[10]
+                        while nextField and nextField>0 do
+                            local follow=AT.GetLevelGuideAllianceFieldForecast(nextField,data[nextField],71619)
+                            if not follow then break end
+                            if done(nextField)==true or held[nextField] or listedQuestIDs[nextField] then
+                                fieldPoints.exteriorForecastOkay=false;break
+                            end
+                            nextField=follow[10]
+                        end
+                        local training=AT.GetLevelGuideFlightTrainingForecast(q,d,71619)
+                        local nextTrain=training and training[10]
+                        while nextTrain and nextTrain>0 do
+                            local follow=AT.GetLevelGuideFlightTrainingForecast(nextTrain,data[nextTrain],71619)
+                            if not follow then break end
+                            if done(nextTrain)==true or held[nextTrain] or listedQuestIDs[nextTrain] then
+                                fieldPoints.exteriorForecastOkay=false;break
+                            end
+                            nextTrain=follow[10]
+                        end
+                        local stage=AT.GetLevelGuideAlthalaxxForecast(q,d,71619)
+                        local nextID=stage and stage[7]
+                        while nextID do
+                            local nextStage=AT.GetLevelGuideAlthalaxxForecast(nextID,data[nextID],71619)
+                            if not nextStage then break end
+                            if done(nextID)==true or held[nextID] or listedQuestIDs[nextID] then
+                                fieldPoints.exteriorForecastOkay=false;break
+                            end
+                            nextID=nextStage[7]
+                        end
+                    end
+                    if not exactNative and (q==460 or q==461) and fieldPoints.currentContactBuild71619
+                        and AT.GetLevelGuideSilverpineForecast(q,d,71619) then
+                        local successor=q==460 and 461 or 491
+                        if AT.GetLevelGuideSilverpineForecast(successor,data[successor],71619)
+                            and (done(successor)==true or held[successor] or listedQuestIDs[successor]) then
+                            fieldPoints.exteriorForecastOkay=false
+                        end
+                    end
+                    if not exactNative and fieldPoints.currentContactBuild71619
+                        and AT.GetLevelGuideKruskForecast(q,d,71619) then
+                        local nextStage=q==498 and 533 or q==533 and 503 or q==503 and 506
+                            or q==506 and 507 or q==507 and 508
+                        if nextStage and AT.GetLevelGuideKruskForecast(nextStage,data[nextStage],71619)
+                            and (done(nextStage)==true or held[nextStage] or listedQuestIDs[nextStage]) then
+                            fieldPoints.exteriorForecastOkay=false
+                        end
+                    end
+                    if not exactNative and q==3821 and fieldPoints.currentContactBuild71619
+                        and AT.GetLevelGuideDreadmaulForecast(q,d,71619) then
+                        if done(3822)==true or held[3822] or listedQuestIDs[3822] then
+                            fieldPoints.exteriorForecastOkay=false
+                        end
+                    end
+                    if exterior and not exactNative then
+                        local successor=exterior[11]
+                        if done(successor)==true or held[successor] or listedQuestIDs[successor] then
+                            fieldPoints.exteriorForecastOkay=false
+                        end
+                    end
+                end
+                fieldPoints.top10Eligible=fieldPoints.exteriorForecastOkay and fieldPoints.randomTierForecastOkay and fieldPoints.mithrilForecastOkay and canConsider and fieldPoints.top10SessionEvidence and type(pickupOwner)=="table"
                     and validName(pickupGUID) and pickupGUID:match("^Player%-%d+%-%x+$")
                     and level==reported and historyLoaded and isDone==false and (d and plausible or not d)
                     and not (h and safe(Q and Q.IsFailed,q)==true or repeatHeld)
@@ -6506,10 +7492,11 @@ function AT.BuildLevelGuide(playerLevel,size)
                 if fieldPoints.top10Eligible and d and plausible then
                     p.top10Catalog=p.top10Catalog or {}
                     p.top10Catalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,top10Eligible=true,
-                        locked=not not pendingChain,held=h~=nil,offered=liveOffer==true}
+                        locked=not not pendingChain,held=h~=nil,offered=liveOffer==true,
+                        randomTierAssigned=fieldPoints.randomTierAssigned}
                 end
                 -- Passive future-level census: never grants a current offer, pin or route.
-                if not fieldPoints.top10Eligible and d and plausible and positive(minLevel) and minLevel>level
+                if fieldPoints.exteriorForecastOkay and fieldPoints.randomTierForecastOkay and fieldPoints.mithrilForecastOkay and not fieldPoints.top10Eligible and d and plausible and positive(minLevel) and minLevel>level
                     and minLevel<=60 and minLevel==d[1] and positive(qLevel) and qLevel==d[2]
                     and not fieldPoints.awaitingPlayer and factionOkay and raceOkay and classOkay and eligible
                     and fieldPoints.top10SessionEvidence and type(pickupOwner)=="table"
@@ -6523,7 +7510,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                     p.top10FutureCatalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,top10Eligible=false,
                         futureOnly=true,locked=not not pendingChain}
                 end
-                if (isDone~=true or repeatHeld) and (h or liveOffer or recordedGiver or carriedLead or locked) then
+                if not fieldPoints.forecastOnlyArea and (isDone~=true or repeatHeld)
+                    and (h or liveOffer or recordedGiver or carriedLead or locked) then
                     local failed=h~=nil and safe(Q and Q.IsFailed,q)
                     if q==2991 and fieldPoints.nekrumExteriorProgress then
                         fieldPoints.nekrumExteriorNotFailed=failed==false
@@ -7404,7 +8392,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         suntaraReportedOffer=currentMap==1427 and (nativeStarts[3368]~=nil or gossipOffers[3368]~=nil
             or observedStarts[3368]~=nil or dialogQuest==3368) or nil,
         awaitingRace=awaitingRace or nil,awaitingClass=awaitingClass or nil,
-        campingSkills=next(campingSkills) and campingSkills or nil,leatherEligibility=leather,salveSkills=campingSkills.salve,
+        campingSkills=next(campingSkills) and campingSkills or nil,leatherEligibility=leather,salveSkills=campingSkills.salve,mithrilForecastRank=campingSkills.mithril,
         pickupDialogue=race and positive(class) and pickupGUID and currentArea and currentArea.kind=="zone" and next(gossipOffers)
             and {owner=pickupOwner,guid=pickupGUID,faction=faction} or nil}
 end
@@ -8093,7 +9081,7 @@ local function drawGuideMap(frame)
         if xr>xl and yb>yt then
             local t=frame.tiles[i] or frame:CreateTexture(nil,"ARTWORK")
             frame.tiles[i]=t
-            t:SetDrawLayer("ARTWORK",piece.detail and 1 or 0)
+            t:SetDrawLayer("ARTWORK",piece.sublevel or (piece.detail and 1 or 0))
             t:ClearAllPoints();t:SetPoint("TOPLEFT",xl,-yt)
             t:SetSize(xr-xl,yb-yt)
             t:SetTexCoord((xl-left)/(piece.tw*scale),(xr-left)/(piece.tw*scale),
@@ -8207,28 +9195,44 @@ end
 local function art(frame,map,dungeon,pin,key)
     local id=tostring(map)..":"..tostring(dungeon)
     local changed=frame.artKey~=id
-    if changed then
-        frame.artKey,frame.baseArt,frame.mapGeometry=id,nil,nil
-        setIcon(frame.fallback,dungeon and GUIDE_DUNGEON or GUIDE_MAP)
+    local now=safe(GetTime)
+    local retry=not frame.baseArt or frame.baseArt.awaitingReveal
+    if changed or retry and (not number(now) or now>=(frame.artRetryAt or 0)) then
+        frame.artKey=id
+        if changed then
+            frame.baseArt,frame.mapGeometry=nil,nil
+            setIcon(frame.fallback,dungeon and GUIDE_DUNGEON or GUIDE_MAP)
+        end
+        frame.artRetryAt=number(now) and now+.25 or nil
         if positive(map) then
-            -- Native base art plus exploration detail independent of personal discoveries.
-            local layer=field(safe(M and M.GetMapArtLayers,map),1)
-            local w,h,tw,th=field(layer,"layerWidth"),field(layer,"layerHeight"),field(layer,"tileWidth"),field(layer,"tileHeight")
-            if positive(w) and positive(h) and positive(tw) and positive(th) then
-                local cols,rows=ceil(w/tw),ceil(h/th)
-                if cols*rows<=144 then
-                    local ids=safe(M.GetMapArtLayerTextures,map,1)
-                    if type(ids)=="table" and #ids==cols*rows then
-                        local src={tiles={},w=w,h=h,tw=tw,th=th}
-                        for i=1,#ids do
-                            local file=field(ids,i)
-                            if not positive(file) then break end
-                            local x,y=((i-1)%cols)*tw,floor((i-1)/cols)*th
-                            src.tiles[i]={file=file,x=x,y=y,w=min(tw,w-x),h=min(th,h-y),tw=tw,th=th}
-                        end
-                        if #src.tiles==#ids then
-                            appendMapReveal(src,safe(M.GetMapArtID,map))
-                            frame.baseArt=src
+            if AT.ReadLevelGuideAtlasArtwork then
+                -- Reuse the same current chart / native artwork and overlays
+                -- as the dashboard. Do not zero a partially loaded preview.
+                local src=safe(AT.ReadLevelGuideAtlasArtwork,map,true)
+                if src then frame.baseArt=src end
+            else
+                -- Compatibility for older modules/test harnesses loading the
+                -- Guide without the atlas reader. Native tiles only.
+                local layer=field(safe(M and M.GetMapArtLayers,map),1)
+                local w,h,tw,th=field(layer,"layerWidth"),field(layer,"layerHeight"),field(layer,"tileWidth"),field(layer,"tileHeight")
+                if positive(w) and positive(h) and positive(tw) and positive(th) then
+                    local cols,rows=ceil(w/tw),ceil(h/th)
+                    if cols*rows<=144 then
+                        local ids=safe(M.GetMapArtLayerTextures,map,1)
+                        if type(ids)=="table" and #ids==cols*rows then
+                            local src={tiles={},w=w,h=h,tw=tw,th=th}
+                            for i=1,#ids do
+                                local file=field(ids,i)
+                                if not positive(file) then break end
+                                local x,y=((i-1)%cols)*tw,floor((i-1)/cols)*th
+                                src.tiles[i]={file=file,x=x,y=y,w=min(tw,w-x),h=min(th,h-y),tw=tw,th=th}
+                            end
+                            if #src.tiles==#ids then
+                                local aid=safe(M.GetMapArtID,map)
+                                appendMapReveal(src,aid)
+                                src.awaitingReveal=not positive(aid) or nil
+                                frame.baseArt=src
+                            end
                         end
                     end
                 end
@@ -22192,10 +23196,9 @@ local function createJourneyChart(parent)
         -- field desk paints advisory markers, never a native quest pin.
         self.caption:Hide()
         self.shownMap=map
-        if not self.baseArt then self.artKey=nil end
         local key=tostring(map)..":"..tostring(x)..":"..tostring(y)
         if self.pinKey~=key or self.lastWidth~=self:GetWidth() or self.lastHeight~=self:GetHeight()
-            or not self.baseArt then
+            or not self.baseArt or self.baseArt.awaitingReveal then
             self.lastWidth,self.lastHeight=self:GetWidth(),self:GetHeight()
             art(self,map,nil,nil,key)
             if self.baseArt and x and y then
@@ -22231,7 +23234,8 @@ local function createJourneyChart(parent)
             self.cacheKey=tostring(qid)..":"..tostring(phase)..":"..tostring(map)..":"..tostring(x)..":"..tostring(y)
         end
         local width,height=self:GetWidth(),self:GetHeight()
-        if self.lastPaint~=self.cacheKey or self.lastWidth~=width or self.lastHeight~=height then
+        if self.lastPaint~=self.cacheKey or self.lastWidth~=width or self.lastHeight~=height
+            or not self.baseArt or self.baseArt.awaitingReveal then
             self.lastPaint,self.lastWidth,self.lastHeight=self.cacheKey,width,height
             art(self,self.shownMap,nil,self.journeyMarker,self.cacheKey)
         end
@@ -25544,6 +26548,7 @@ local function buildWindow()
             and (not plain(qid) or qid~="player") then return end
         local recordedPaid
         if event=="QUEST_TURNED_IN" and positive(qid) and qid~=WATER_POUCH_REPEAT and not pixDungeonWeekly[qid] then
+            AT.RememberLevelingPrematureStrictStarts(w.result,qid)
             recordedPaid=safe(AT.RecordLevelGuideQuestSearchEarnedXP,qid,second)
         end
         local acceptedID=event=="QUEST_ACCEPTED" and acceptedEventQuestID(qid,second)
@@ -25635,7 +26640,8 @@ local function buildWindow()
             if AT.db and AT.db.enabled~=false and w:IsShown()
                 and (AT.LevelGuideLeatherChanged(w.result,event=="SPELLS_CHANGED")
                     or event=="SKILL_LINES_CHANGED" and (AT.LevelGuideCampingSkillChanged(w.result)
-                        or AT.LevelGuideSalveSkillsChanged(w.result))) then queueRefresh() end
+                        or AT.LevelGuideSalveSkillsChanged(w.result)
+                        or AT.LevelGuideMithrilForecastRankChanged(w.result))) then queueRefresh() end
             return
         end
         if event=="PLAYER_XP_UPDATE" then
@@ -25658,6 +26664,8 @@ local function buildWindow()
             end
             if w:IsShown() and w.result and w.batchView and w.batchView:IsShown() then
                 safe(w.batchView.RefreshPayoutAffordability,w.batchView)
+                if w.result.levelingForecastMoneyRelevant
+                    and (w.batchView.areaMode=="leveling" or w.batchView.areaMode=="topZones") then queueRefresh() end
             end
             if w:IsShown() and w.result and w.mode=="dungeons" and w.selectedQuest==2951
                 and w.dungeonPlan and w.dungeonPlan.gnomereganGate and not (w.batchView and w.batchView:IsShown())
@@ -25810,7 +26818,8 @@ local function buildWindow()
                     or AT.HasLevelGuideAdditionalClothChange(result) then queueRefresh()
                 elseif w.batchView and w.batchView:IsShown()
                     and (w.batchView.areaMode=="leveling" or w.batchView.areaMode=="topZones")
-                    and safe(AT.CheckLevelingMaterialChange,result)==true then
+                    and (safe(AT.CheckLevelingMaterialChange,result)==true
+                        or safe(AT.CheckLevelingForecastMaterialChange,result)==true) then
                     safe(w.batchView.InvalidateLevelingMaterialProspects,w.batchView)
                     queueRefresh(false,true) -- exact carried-material evidence on the visible forecast only
                 elseif w.batchView and safe(w.batchView.HasMainOutdoorDungeonWorkChange,w.batchView)==true then

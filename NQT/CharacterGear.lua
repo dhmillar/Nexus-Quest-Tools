@@ -723,7 +723,7 @@ local function weaponSkill(token,link,id,memo,allowReceipt)
     local fn=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
     if type(fn)~="function" then return end
     local reported,_,_,loc,_,class,sub,noResult=weaponInstant(pcall(fn,link))
-    if allowReceipt and noResult then return nil,true end
+    if allowReceipt and noResult then return nil,"item" end
     local line=weaponSkillLines[sub]
     if reported~=id or class~=2 or not line then return end
     if token=="RangedSlot" then
@@ -732,9 +732,19 @@ local function weaponSkill(token,link,id,memo,allowReceipt)
     elseif rangedSkillTypes[sub] or (loc~="INVTYPE_WEAPON" and (token=="MainHandSlot"
         and loc~="INVTYPE_2HWEAPON" and loc~="INVTYPE_WEAPONMAINHAND"
         or token=="SecondaryHandSlot" and loc~="INVTYPE_WEAPONOFFHAND")) then return end
+    if memo[line]=="pending_skill" then return nil,allowReceipt and "skill" or nil end
     if memo[line]~=nil then return memo[line] or nil end
     memo[line]=false
-    local skill=safe(C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID,line)
+    local reader=C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID
+    if type(reader)~="function" then return end
+    local skill,_,_,_,_,_,_,noSkill=weaponInstant(pcall(reader,line))
+    if noSkill then
+        -- A typed equipped weapon may load before its skill line packet.
+        -- Only an ordinary wholly absent native result can defer this
+        -- exact slot; never retry restricted or contradictory metadata.
+        memo[line]="pending_skill"
+        return nil,allowReceipt and "skill" or nil
+    end
     local rank,cap=field(skill,"rank"),field(skill,"maxRank")
     local name=norm(field(skill,"name"))
     if field(skill,"skillID")~=line or field(skill,"isHeader")~=false or not name
@@ -768,7 +778,7 @@ function AT.GetCharacterEquippedWeaponSkills()
                 elseif pending and retryableWeaponLink(link) then
                     -- At most the three exact equipped slots; equal base
                     -- IDs still carry their own slot and full item link.
-                    receipts[#receipts+1]={slot=slot[1],id=id,link=link}
+                    receipts[#receipts+1]={slot=slot[1],id=id,link=link,kind=pending}
                 end
             end
         end
@@ -1037,10 +1047,11 @@ local function settleVisibleGear(wants,signature)
     end
     lease.wants=wants
     if lease.waiting or lease.attempt>=5 then return end
-    lease.waiting=true
+    local ticket={}
+    lease.waiting=ticket
     local delay=.5*2^lease.attempt
-    C_Timer.After(delay,function()
-        if gearSettlement~=lease then return end
+    local ok=pcall(C_Timer.After,delay,function()
+        if gearSettlement~=lease or lease.waiting~=ticket then return end
         lease.waiting=nil
         local _,detail=toggles()
         if not (watching and detail and not queued and not combat() and revision==lease.rev
@@ -1055,6 +1066,12 @@ local function settleVisibleGear(wants,signature)
         lease.attempt=lease.attempt+1
         paint()
     end)
+    if not ok and lease.waiting==ticket then
+        -- A failed optional timer must not suppress later real item events.
+        -- Do not retry inline or extend the finite settlement budget.
+        lease.waiting=nil
+        lease.attempt=lease.attempt+1
+    end
 end
 paint=function()
     local checkLevel,checkDetail=toggles()
@@ -1230,18 +1247,26 @@ paint=function()
 end
 local function queue()
     if not watching or not shown(paper) or queued then return end
-    if not (C_Timer and C_Timer.After) then paint();return end
+    if not (C_Timer and type(C_Timer.After)=="function") then paint();return end
     local rev=revision
-    queued=true
-    C_Timer.After(0,function()
-        if rev~=revision then return end
-        queued=false;paint()
-    end)
+    local ticket={}
+    queued=ticket
+    local function refresh()
+        if rev~=revision or queued~=ticket then return end
+        queued=false
+        if watching and shown(paper) then paint() end
+    end
+    -- A timer factory that throws or dispatches then throws must not
+    -- permanently wedge the gear notes or repaint twice.
+    if not pcall(C_Timer.After,0,refresh) then refresh() end
 end
 local hooked=setmetatable({},{__mode="k"})
 local function attach()
     local panel=PaperDollFrame
-    if panel~=paper then paper=panel;lastNoteLayout=nil;renderReceipt=nil;hide() end
+    if panel~=paper then
+        revision=revision+1;queued=false;gearSettlement=nil;combatReopen=nil
+        paper=panel;lastNoteLayout=nil;renderReceipt=nil;hide()
+    end
     if panel and not hooked[panel] and not combat() and type(panel.HookScript)=="function" then
         panel:HookScript("OnShow",function()
             if paper~=panel then return end
@@ -1255,12 +1280,13 @@ local function attach()
             combatReopen=token
             -- One fresh read after the warm paper doll settles. Keep the
             -- original lease, exact slots/links/bounds and no tooltip reads.
-            C_Timer.After(0,function()
+            local ok=pcall(C_Timer.After,0,function()
                 if combatReopen~=token then return end
                 combatReopen=nil
                 if watching and revision==rev and paper==panel and renderReceipt==receipt
                     and combat() and shown(panel) then paintCombat() end
             end)
+            if not ok and combatReopen==token then combatReopen=nil end
         end)
         panel:HookScript("OnSizeChanged",function()
             if paper==panel then

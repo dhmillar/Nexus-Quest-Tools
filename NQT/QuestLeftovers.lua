@@ -71,14 +71,18 @@ local function scan()
     if not enabled() or not C_QuestLog then pending={};scanOwner=nil;return end
     if not rawequal(scanOwner,AT.char) then pending={};scanOwner=AT.char end
     local shown,total=call(C_QuestLog.GetNumQuestLogEntries)
-    if not isa(shown,"number") or shown<0 or shown>1000 or not isa(total,"number") or total<0 or total>1000 then return end
+    if not isa(shown,"number") or shown<0 or shown>1000 or shown%1~=0
+        or not isa(total,"number") or total<0 or total>1000 or total%1~=0 then return end
     local count,covered=0,true
     local observed={}
     for i=1,shown do
         local row=call(C_QuestLog.GetInfo,i)
-        if not isa(row,"table") then covered=false end
+        local header=field(row,"isHeader")
         local qid=field(row,"questID")
-        if id(qid) and field(row,"isHeader")==false then
+        -- An unreadable header/quest classification is not full
+        -- character quest-log coverage for a ledger-only item.
+        if not isa(row,"table") or not isa(header,"boolean") or header==false and not id(qid) then covered=false end
+        if id(qid) and header==false then
             count=count+1
             local items,known=objectiveIDs(qid,i)
             if observed[qid] or not known then covered=false end
@@ -133,16 +137,19 @@ local function remember(qid,removed)
         end
     end
 end
+local function inactiveBagQuestInfo(bag,slot)
+    local info=call(C_Container.GetContainerItemQuestInfo,bag,slot)
+    if not isa(info,"table") then return false end
+    local starter=info.questID
+    return clean(starter) and (starter==nil or starter==0) and field(info,"isActive")==false
+end
 function AT.GetLeftoverQuestBagHint(bag,slot)
     if not enabled() or not scanned or not rawequal(scanOwner,AT.char) or not C_Container or not C_QuestLog or not C_Item
         or not isa(bag,"number") or bag<0 or bag>(NUM_BAG_SLOTS or 4) or bag%1~=0 or not id(slot) then return end
     local item=call(C_Container.GetContainerItemID,bag,slot)
     if not id(item) or active[item] or item==3898
         or AT.ForeverProtectedQuestItems and AT.ForeverProtectedQuestItems[item] then return end
-    local info=call(C_Container.GetContainerItemQuestInfo,bag,slot)
-    if not isa(info,"table") then return end
-    local starter=info.questID
-    if not clean(starter) or (starter~=nil and starter~=0) or field(info,"isActive")~=false then return end
+    if not inactiveBagQuestInfo(bag,slot) then return end
     local ledger=AT.char.leftoverQuestTurnins
     local quest=isa(ledger,"table") and ledger[item]
     local direct=AT.GetForeverObjectiveQuests and AT.GetForeverObjectiveQuests(item)
@@ -180,9 +187,17 @@ function AT.GetLeftoverQuestBagHint(bag,slot)
         or not clean(isOn) or isOn~=false or not clean(repeatable)
         or repeatable~=false and not (reviewOnly and repeatable==nil)
         or not clean(replayable) or replayable==true then return end
-    local _,_,_,_,_,class=call(C_Item.GetItemInfoInstant,item)
+    local reported,_,_,_,_,class=call(C_Item.GetItemInfoInstant,item)
     local questClass=Enum and Enum.ItemClass and Enum.ItemClass.Questitem or 12
-    if not clean(class) or class~=questClass then return end
+    if not id(reported) or reported~=item or not clean(class) or class~=questClass then return end
+    -- Native data can settle or the bag position can change across these
+    -- reads. Rebind the same item and its inactive status before showing
+    -- any discard-related marker or hint; never transfer it to a new slot.
+    local current=call(C_Container.GetContainerItemID,bag,slot)
+    if not id(current) or current~=item or not inactiveBagQuestInfo(bag,slot) then return end
+    current=call(C_Container.GetContainerItemID,bag,slot)
+    if not id(current) or current~=item or not enabled() or not scanned
+        or not rawequal(scanOwner,AT.char) or active[item] then return end
     return quest,item,reviewOnly and "review" or "turned-in"
 end
 -- Verified item relationship only. Do not feed this into the trash classifier:

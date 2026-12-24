@@ -483,6 +483,8 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
             if (not self.atlasPlace or not place or self.atlasPlace.id~=place.id) and self.ResetAtlasCamera then self:ResetAtlasCamera() end
             self.atlas=matches(s) and place and safe(AT.BuildSuggestedLevelingAtlas,place,s) or nil
             self.atlasPlace=place
+        elseif self.atlas and AT.RefreshLevelGuideAtlasArtwork and matches(s) then
+            safe(AT.RefreshLevelGuideAtlasArtwork,self.atlas)
         end
         self.snapshot=s
         local old=self.place

@@ -78,9 +78,20 @@ local labels = setmetatable({}, {__mode="k"})
 local anchors = setmetatable({}, {__mode="k"})
 local paint = setmetatable({}, {__mode="k"})
 local editedNative, originalAlpha, shownLabel
-local pending
+local pending, layoutPending
+-- Blizzard's 71619 layout handler calls UpdateSystems through a secure
+-- range. Never rebuild or reanchor our native presentation in that stack.
+local function queueLayoutRefresh()
+    if layoutPending or not (C_Timer and C_Timer.After) then return end
+    if not editedNative and not (AT.db and AT.db.enabled~=false and AT.db.playerXPPercent) then return end
+    layoutPending=true
+    C_Timer.After(.1,function()
+        layoutPending=nil
+        AT.RefreshPlayerXPBar()
+    end)
+end
 local function queueRefresh()
-    if pending or not AT.db or not AT.db.playerXPPercent or AT.db.enabled == false then return end
+    if pending or layoutPending or not AT.db or not AT.db.playerXPPercent or AT.db.enabled == false then return end
     if not C_Timer or not C_Timer.After then return end
     local ticket={}
     pending=ticket
@@ -141,6 +152,13 @@ function AT.RefreshPlayerXPBar()
     local db = AT.db
     local wanted = not not (db and db.enabled ~= false and db.playerXPPercent)
     watchEvents(wanted)
+    if layoutPending then return end
+    local edit=EditModeManagerFrame
+    if edit and type(edit.IsEditModeActive)=="function" then
+        local ok,active=pcall(edit.IsEditModeActive,edit)
+        if not ok or issecretvalue and issecretvalue(active) then return end
+        if active==true then restore();return end
+    end
     if not wanted or not UnitXP or not UnitXPMax then
         pending=nil
         restore()
@@ -207,6 +225,14 @@ events:SetScript("OnEvent", function(_,event,arg)
     if event == "PLAYER_XP_UPDATE" and arg and arg ~= "player" then return end
     if event == "CVAR_UPDATE" and type(arg)=="string" and arg:lower()~="xpbartext" then return end
     if event == "ADDON_LOADED" and arg ~= "Blizzard_ActionBar" and arg ~= "Blizzard_StatusTrackingBar" then return end
+    if event == "EDIT_MODE_LAYOUTS_UPDATED" then queueLayoutRefresh();return end
     AT.RefreshPlayerXPBar()
     queueRefresh()
 end)
+
+-- Observe the native lifecycle without registering a custom system, changing
+-- saved layouts, touching Questie, or calling protected Edit Mode methods.
+if EventRegistry and type(EventRegistry.RegisterCallback)=="function" then
+    pcall(EventRegistry.RegisterCallback,EventRegistry,"EditMode.Enter",queueLayoutRefresh,events)
+    pcall(EventRegistry.RegisterCallback,EventRegistry,"EditMode.Exit",queueLayoutRefresh,events)
+end

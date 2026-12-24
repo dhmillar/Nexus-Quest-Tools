@@ -476,15 +476,19 @@ local function recoverNative()
         end
     end
 end
-local function refreshCursorIDs()
-    -- Native file-ID resolution can be unavailable before art is ready.
-    -- At most three bounded passes per world entry or explicit reset,
-    -- and only for a genuinely unclassified numeric native cursor.
-    if type(GetFileIDFromPath)~="function" or cursorIDAttempts>=3 then return end
+local function refreshCursorIDs(unclassifiedNumeric)
+    -- Native file-ID metadata can settle after the initial three passes.
+    -- Only a positively returned, ordinary unclassified numeric cursor
+    -- can earn either of two later bounded retries in the same world
+    -- session. Never retry a protected/errored cursor, inspect hidden
+    -- objects, or poll the art registry once the cue is classified.
+    if type(GetFileIDFromPath)~="function" or cursorIDAttempts>=5
+        or cursorIDAttempts>=3 and unclassifiedNumeric~=true then return end
     local t=read(GetTime)
-    if type(t)~="number" or t<cursorIDRetryAt then return end
+    if type(t)~="number" or t~=t or t>=math.huge or t<cursorIDRetryAt then return end
     cursorIDAttempts=cursorIDAttempts+1
-    cursorIDRetryAt=t+(cursorIDAttempts==1 and 1 or 3)
+    local delays={1,3,15,30,math.huge}
+    cursorIDRetryAt=t+delays[cursorIDAttempts]
     for k,category in pairs(nativeCursors) do
         for _,prefix in ipairs({"","Unable"}) do
             local path="Interface\\Cursor\\"..prefix..k
@@ -508,6 +512,14 @@ local function classifyArt(val)
     if type(val)~="string" then return nil end
     local name=val:lower()
     local blocked=name:find("unable",1,true)~=nil
+    -- GetTexture may return the ordinary asset path, not its numeric ID.
+    -- Recognize the exact stock Cursor/Gather asset (including its Unable
+    -- variant) the same way as the existing native numeric mapping.
+    -- Do not treat arbitrary filenames containing "gather" as this cue.
+    local normalized=name:gsub("\\","/")
+    local basename=normalized:match("^interface/cursor/([^/]+)$")
+    if basename then basename=basename:gsub("%.blp$",""):gsub("%.dds$","") end
+    if basename=="gather" or basename=="unablegather" then return "herb",basename=="unablegather" end
     if name:find("gatherherb",1,true) or name:match("^gather$") or name:match("^unablegather$") or name:find("_gather_",1,true) or name:find("_unablegather_",1,true) then return "herb",blocked end
     if name:find("mine",1,true) or name:find("mining",1,true) then return "ore",blocked end
     if name:find("quest",1,true) then return "quest",blocked end
@@ -568,8 +580,8 @@ local function classify(unit)
         end
         kind,blocked=classifyArt(raw)
         if not kind then kind,blocked=classifyArt(atlas) end
-        if not kind and type(raw)=="number" and raw>0 then
-            refreshCursorIDs()
+        if not kind and type(raw)=="number" and raw>0 and raw<math.huge and raw%1==0 then
+            refreshCursorIDs(true)
             kind,blocked=classifyArt(raw)
         end
         if kind=="herb" or kind=="ore" then return kind,blocked end

@@ -104,27 +104,73 @@ function AT.ProjectLevelingZoneXP(level,currentXP,currentXPMax,zoneXP,options)
     return r
 end
 
--- Native snapshot is read synchronously and twice by level to reject a
--- transition occurring between the XP/max reads. No fallback to an estimated
--- current bar; without the player's data, show unavailable.
-function AT.ProjectCurrentLevelingZoneXP(zoneXP,expectedLevel,options)
+-- One read receipt for both now and overall projections. Reject a transition
+-- between reads rather than combine XP from two different player levels.
+function AT.ReadCurrentLevelingXPContext(expectedLevel)
     local level=read(UnitLevel,"player")
     local xp=read(UnitXP,"player")
     local maximum=read(UnitXPMax,"player")
     local again=read(UnitLevel,"player")
     if not integer(level) or not integer(again) or level~=again or
-        (expectedLevel~=nil and (not integer(expectedLevel) or expectedLevel~=level)) then
-        return AT.ProjectLevelingZoneXP(nil,nil,nil,zoneXP)
-    end
-    local version=read(GetBuildInfo)
+        (expectedLevel~=nil and (not integer(expectedLevel) or expectedLevel~=level)) then return end
+    return {level=level,xp=xp,maximum=maximum,version=read(GetBuildInfo)}
+end
+
+local function projectFromContext(context,zoneXP,options)
+    if type(context)~="table" then return AT.ProjectLevelingZoneXP(nil,nil,nil,zoneXP) end
     local config={}
     if plain(options) and type(options)=="table" then
         if integer(options.unknownRewards) then config.unknownRewards=options.unknownRewards end
         config.disableFutureCurve=options.disableFutureCurve==true
     end
-    if type(version)=="string" and version~="1.60.1" then config.disableFutureCurve=true end
-    if type(version)~="string" then config.disableFutureCurve=true end
-    local r=AT.ProjectLevelingZoneXP(level,xp,maximum,zoneXP,config)
-    r.clientVersion=version
+    if context.version~="1.60.1" then config.disableFutureCurve=true end
+    local r=AT.ProjectLevelingZoneXP(context.level,context.xp,context.maximum,zoneXP,config)
+    r.clientVersion=context.version
     return r
+end
+
+function AT.ProjectCurrentLevelingZoneXP(zoneXP,expectedLevel,options)
+    return projectFromContext(AT.ReadCurrentLevelingXPContext(expectedLevel),zoneXP,options)
+end
+
+-- The group reducer distinguishes known zero from unknown coverage.
+-- Never turn a withheld zone or an unknown-only subtotal into a fake +0.
+function AT.ProjectLevelingBudgetGroup(g,context)
+    if type(g)~="table" or g.unavailable==true or not integer(g.count)
+        or not integer(g.known) or not integer(g.unknown) or g.known+g.unknown~=g.count
+        or not integer(g.xp) or g.known==0 and (g.unknown>0 or g.xp~=0) then
+        return {status="unavailable",reason="Quest XP coverage unavailable"}
+    end
+    return projectFromContext(context,g.xp,{unknownRewards=g.unknown})
+end
+
+-- Display exact projected endpoint instead of rounding away meaningful
+-- partial-level progress. Unknown future thresholds/rewards are lower-bound
+-- estimates, not a prediction of a complete zone. Cap is explicit.
+function AT.FormatLevelingXPProjection(r)
+    if type(r)~="table" or not integer(r.levelsGained) or not integer(r.endLevel) then
+        return {gain="—",endpoint="Unknown",full="Unknown"}
+    end
+    local partial=r.minimumLevels==true or integer(r.unknownRewards) and r.unknownRewards>0
+    local gain=(partial and "≥" or "+")..r.levelsGained
+    local endpoint=(partial and "≥" or "").."L"..r.endLevel
+    if r.capReached==true then endpoint="L60 cap"
+    elseif type(r.endProgress)=="number" and r.endProgress>=0 and r.endProgress<1 then
+        local percent=integer(r.endXP) and integer(r.endXPMax) and r.endXPMax>0
+            and math.floor(r.endXP*100/r.endXPMax) or math.floor(100*r.endProgress)
+        endpoint=endpoint.." "..math.min(99,percent).."%"
+    end
+    return {gain=gain,endpoint=endpoint,full=gain.." → "..endpoint,partial=partial}
+end
+
+function AT.GetLevelingXPComparison(optimal,total,context)
+    local now=AT.ProjectLevelingBudgetGroup(optimal,context)
+    local overall=AT.ProjectLevelingBudgetGroup(total,context)
+    local start
+    if type(context)=="table" and integer(context.level) and context.level>=1 and context.level<60
+        and integer(context.xp) and integer(context.maximum) and context.maximum>0 and context.xp<context.maximum then
+        start="L"..context.level.." "..math.min(99,math.floor(100*context.xp/context.maximum)).."%"
+    elseif type(context)=="table" and context.level==60 then start="L60 cap" end
+    return {now=AT.FormatLevelingXPProjection(now),overall=AT.FormatLevelingXPProjection(overall),
+        start=start or "Unknown",current=now,full=overall}
 end

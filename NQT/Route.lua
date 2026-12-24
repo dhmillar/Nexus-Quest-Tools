@@ -3526,6 +3526,173 @@ local function showTurnCue(cue,segment,fraction,resize)
     end
 end
 
+-- Another navigation addon may draw its yard counter on the same
+-- bottom-center minimap pixels. This is display coexistence only.
+-- Inspect visible, ordinary FontStrings in the minimap host tree and
+-- suppress OUR numeric caption only on a positive screen-space collision.
+-- Never change another frame, navigation ownership, waypoint, or route.
+function padOpenWake.meterCoexistence()
+    if not (meter and meter.label and type(meter.label.SetAlpha)=="function") then return end
+    local label,host=meter.label,Minimap
+    local function captionText(t)
+        if not ordinary(t) or type(t)~="string" or #t>80 then return end
+        return t:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    end
+    local function distanceText(t)
+        t=captionText(t)
+        if not t then return false end
+        return t:match("^%s*~?%d[%d,.]*%s*[yY][dD][sS]?%s*$")~=nil
+            or t:match("^%s*~?%d[%d,.]*%s*[yY][aA][rR][dD][sS]?%s*$")~=nil
+    end
+    local function coordinateText(t)
+        t=captionText(t)
+        if not t then return false end
+        local a,b=t:match("^%s*(%d+%.%d+)%s*[,/]%s*(%d+%.%d+)%s*$")
+        if not a then a,b=t:match("^%s*(%d+%.%d+)%s+(%d+%.%d+)%s*$") end
+        a,b=tonumber(a),tonumber(b)
+        return finite(a) and finite(b) and a>=0 and a<=100 and b>=0 and b<=100
+    end
+    local function readable(f)
+        return ordinary(f) and (type(f)=="table" or type(f)=="userdata")
+            and (type(f.IsForbidden)~="function" or call(f.IsForbidden,f)==false)
+            and (type(f.CanBeAccessedInContext)~="function" or call(f.CanBeAccessedInContext,f)==true)
+    end
+    local function rect(f,owner)
+        if not readable(f) then return end
+        local scale=call(f.GetEffectiveScale,f)
+        if not finite(scale) and readable(owner) then scale=call(owner.GetEffectiveScale,owner) end
+        if not finite(scale) or scale<=0 then return end
+        local l,r,b,t=call(f.GetLeft,f),call(f.GetRight,f),call(f.GetBottom,f),call(f.GetTop,f)
+        if not (finite(l) and finite(r) and finite(b) and finite(t)) and type(f.GetRect)=="function" then
+            local ok,x,y,w,h=pcall(f.GetRect,f)
+            if ok and finite(x) and finite(y) and finite(w) and finite(h) and w>0 and h>0 then
+                l,r,b,t=x,x+w,y,y+h
+            end
+        end
+        if not (finite(l) and finite(r) and finite(b) and finite(t) and r>l and t>b) then return end
+        return l*scale,r*scale,b*scale,t*scale
+    end
+    local function visible(f)
+        if not readable(f) or call(f.IsVisible,f)~=true then return false end
+        local a=call(f.GetEffectiveAlpha,f)
+        if not finite(a) then a=call(f.GetAlpha,f) end
+        return finite(a) and a>.05
+    end
+    local active=readable(host) and padOpenWake.miniReady() and call(meter.IsVisible,meter)==true
+        and distanceText(label.lastATText)
+    local now=call(GetTime)
+    -- Main navigation can repaint at 75ms; this optional presentation scan
+    -- is throttled independently, at most three times per second.
+    if active and rawequal(meter.collisionHost,host) and finite(now)
+        and finite(meter.collisionAt) and now>=meter.collisionAt and now-meter.collisionAt<.35 then return end
+    meter.collisionHost,meter.collisionAt=host,now
+    local collision,lift=false,0
+    if active then
+        local l,r,b,t=rect(label,meter)
+        local scale=call(host.GetEffectiveScale,host)
+        if l and finite(scale) and scale>0 then
+            -- Inspect the normal unshifted caption location, so a prior
+            -- coordinate collision cannot make the next scan oscillate.
+            local baseOK,base=pcall(meterOffset)
+            if not baseOK or not finite(base) then base=5 end
+            local current=finite(meter.atOffset) and meter.atOffset or base
+            b,t=b-(current-base)*scale,t-(current-base)*scale
+            local visited,count,regions={},0,0
+            local rows={}
+            -- SexyMap's optional coordinate module has one public, named
+            -- frame rooted at Minimap. Its integer "34,59" format is not
+            -- generically identifiable as coordinates, so admit only this
+            -- positively identified visible frame, without touching it.
+            local coord=SexyMapCoordFrame
+            if visible(coord) and rawequal(call(coord.GetParent,coord),host) then
+                local x,y,z,w=rect(coord,host)
+                if x and math.min(r,y)-math.max(l,x)>=math.min(r-l,y-x)*.35
+                    and w>=b-2*scale and z<=t+25*scale then
+                    rows[#rows+1]={bottom=z,top=w,yards=false}
+                end
+            end
+            local function scan(root,depth)
+                if count>=72 or regions>=160 or not readable(root)
+                    or rawequal(root,meter) or rawequal(root,frame) or visited[root] then return end
+                if not rawequal(root,host) and call(root.IsVisible,root)~=true then return end
+                visited[root]=true;count=count+1
+                if type(root.GetRegions)=="function" then
+                    local result={pcall(root.GetRegions,root)}
+                    if result[1]==true then
+                        for i=2,math.min(#result,161-regions) do
+                            regions=regions+1
+                            local region=result[i]
+                            if not rawequal(region,label) and not rawequal(region,meter.turnCue) and visible(region)
+                                and call(region.GetObjectType,region)=="FontString" then
+                                local text=call(region.GetText,region)
+                                local yards=distanceText(text)
+                                local coord=not yards and coordinateText(text)
+                                if yards or coord then
+                                    local x,y,z,w=rect(region,root)
+                                    if x and math.min(r,y)-math.max(l,x)>=math.min(r-l,y-x)*.35
+                                        and w>=b-2*scale and z<=t+25*scale then
+                                        rows[#rows+1]={bottom=z,top=w,yards=yards==true}
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                if depth>0 and type(root.GetChildren)=="function" then
+                    local children={pcall(root.GetChildren,root)}
+                    if children[1]==true then
+                        for i=2,math.min(#children,73-count) do
+                            scan(children[i],depth-1)
+                            if count>=72 or regions>=160 then return end
+                        end
+                    end
+                end
+            end
+            scan(host,2)
+            local parent=call(host.GetParent,host)
+            if readable(parent) and not rawequal(parent,UIParent) and not rawequal(parent,host) then scan(parent,1) end
+            local function overlap(row,shift)
+                return math.min(t+shift,row.top)-math.max(b+shift,row.bottom)
+                    >=math.min(t-b,row.top-row.bottom)*.5
+            end
+            for _,row in ipairs(rows) do
+                if row.yards and overlap(row,0) then collision=true;break end
+            end
+            if not collision then
+                -- A coordinate readout is not a second route. Lift our
+                -- caption only enough to clear the actual adjoining text.
+                local changed=true
+                while changed and lift<=24 do
+                    changed=false
+                    for _,row in ipairs(rows) do
+                        if overlap(row,lift*scale) then
+                            if row.yards then collision=true;break end
+                            local need=math.ceil((row.top-b)/scale+2)
+                            if need>lift then lift=need;changed=true end
+                        end
+                    end
+                    if collision then break end
+                end
+                -- Do not displace the sole route counter excessively.
+                lift=math.min(24,lift)
+            end
+        end
+    end
+    if collision~=not not meter.distanceSuppressed then
+        -- Alpha keeps the owned anchor readable for the next sample.
+        if pcall(label.SetAlpha,label,collision and 0 or 1) then meter.distanceSuppressed=collision end
+    end
+    if collision then lift=0 end
+    if lift~=(meter.coordLift or 0) then
+        local ok,base=pcall(meterOffset)
+        if not ok or not finite(base) then base=5 end
+        meter.coordLift=lift
+        meter:ClearAllPoints();meter:SetPoint("BOTTOM",host,"BOTTOM",0,base+lift)
+        meter.atOffset=base+lift
+    end
+
+end
+
 local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified,serviceDirection)
     if not meter then return end
     if routeStatus=="routed" and painted and painted.turnSeenAt==lastRefreshAt and finite(yards) then
@@ -3552,6 +3719,7 @@ local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified
     if not finite(yards) and serviceDirection==nil then meter:Hide(); return end
     local ok,offset=pcall(meterOffset)
     if not ok then offset=5 end
+    offset=offset+(meter.coordLift or 0)
     if meter.atOffset~=offset then
         meter:ClearAllPoints()
         meter:SetPoint("BOTTOM",Minimap,"BOTTOM",0,offset)
@@ -4065,6 +4233,7 @@ function swNotice.bind(host)
         meter:SetPoint("BOTTOM",host,"BOTTOM",0,5)
         meter:SetFrameLevel(level+12)
         meter.atOffset=5
+        meter.coordLift,meter.collisionHost,meter.collisionAt=0,nil,nil
     end
     if rawequal(host,Minimap) and rawequal(frame:GetParent(),host)
         and (not meter or rawequal(meter:GetParent(),host)) then
@@ -4735,6 +4904,7 @@ refresh=function(periodic,diagnostic)
     end
     if meter and not padOpenWake.miniReady() then call(meter.Hide,meter)
     else pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified,serviceDirection) end
+    pcall(padOpenWake.meterCoexistence)
     pcall(updateStockQuestArrow)
     -- Share one same-pulse visibility read. Only terminal idle consumers
     -- can omit their otherwise unused quest fallback, not their pin reads.
@@ -5163,7 +5333,7 @@ local function pulseRoute()
     local selectionPrepared=eventPending and watchedSwitch.beforeSelectedPoll and watchedSwitch.beforeSelectedPoll()
     if not selectionPrepared and not repaintWorld then
         local ok,cached=pcall(fastMinimap)
-        if ok and cached then return end
+        if ok and cached then pcall(padOpenWake.meterCoexistence);return end
     end
     refresh(true)
     -- A cold chart can settle on a poll without an event-driven refresh.
@@ -5190,14 +5360,40 @@ local function tick(_,dt)
     pulseRoute()
 end
 
+function padOpenWake.cancelRouteTimer()
+    local prior=routeTimer
+    -- Retire callback authority before cancellation. A timer callback
+    -- already dispatched must not clear another generation's timer.
+    padOpenWake.routePollTicket,routeTimer=nil,nil
+    if prior then call(call(function() return prior.Cancel end),prior) end
+end
+
 local function queuePoll()
-    if routeTimer or not routePolling or not wantRoute() or not (C_Timer and C_Timer.NewTimer) then return end
-    routeTimer=C_Timer.NewTimer(routeDelay(),function()
-        routeTimer=nil
+    if routeTimer or not routePolling or not wantRoute() then return end
+    local factory=C_Timer and C_Timer.NewTimer
+    if not ordinary(factory) or type(factory)~="function" then observer:SetScript("OnUpdate",tick);return end
+    local ticket={}
+    padOpenWake.routePollTicket=ticket
+    local ok,timer=pcall(factory,routeDelay(),function()
+        if padOpenWake.routePollTicket~=ticket then return end
+        if not routeTimer then ticket.early=true;return end
+        padOpenWake.routePollTicket,routeTimer=nil,nil
         if not routePolling or not wantRoute() then return end
         pulseRoute()
         queuePoll()
     end)
+    local cancel=ok and ordinary(timer) and timer and call(function()return timer.Cancel end)
+    if ordinary(cancel) and type(cancel)=="function" and not ticket.early and padOpenWake.routePollTicket==ticket
+        and routePolling and wantRoute() then
+        routeTimer=timer
+        observer:SetScript("OnUpdate",nil)
+    else
+        -- If the optional timer service is cold, use the existing
+        -- paced frame poll. Never leave both poll mechanisms running.
+        if padOpenWake.routePollTicket==ticket then padOpenWake.routePollTicket=nil end
+        if ordinary(cancel) and type(cancel)=="function" then call(cancel,timer) end
+        if routePolling and wantRoute() and not routeTimer then observer:SetScript("OnUpdate",tick) end
+    end
 end
 
 local routeEvents={"SUPER_TRACKING_CHANGED","SUPER_TRACKING_PATH_UPDATED","WAYPOINT_UPDATE","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
@@ -5206,7 +5402,7 @@ local function updateObserver()
     local active=not not wantRoute()
     if routePolling~=active then
         routePolling=active;elapsed=0
-        if routeTimer then call(routeTimer.Cancel,routeTimer);routeTimer=nil end
+        padOpenWake.cancelRouteTimer()
         if active and C_Timer and C_Timer.NewTimer then
             observer:SetScript("OnUpdate",nil)
             queuePoll()
@@ -6288,7 +6484,7 @@ end
 -- minimap/world-map repaint instead of waiting for an unrelated poll.
 function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard,verifyScopedPaint)
     if not (observer and wantRoute() and type(stillCurrent)=="function"
-        and type(path)=="table" and C_Timer and C_Timer.After) then call(discard);return end
+        and type(path)=="table" and C_Timer and type(C_Timer.After)=="function") then call(discard);return end
     if autoPaintPending then
         if autoPaintPending.path~=path then call(autoPaintPending.discard) end
         autoPaintPending.valid,autoPaintPending.path,autoPaintPending.discard=stillCurrent,path,discard
@@ -6297,7 +6493,7 @@ function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard,verifyScopedPai
     end
     local pending={valid=stillCurrent,path=path,discard=discard,verifyScopedPaint=verifyScopedPaint==true}
     autoPaintPending=pending
-    C_Timer.After(0,function()
+    local ok=pcall(C_Timer.After,0,function()
         if autoPaintPending~=pending then return end
         autoPaintPending=nil
         if mapRoute and mapRoute.path==pending.path then return end
@@ -6317,6 +6513,13 @@ function AT.QueueCurrentAutoQuestPaint(path,stillCurrent,discard,verifyScopedPai
             call(pending.discard)
         end
     end)
+    if not ok and autoPaintPending==pending then
+        -- The optional deferred transport failed; release only this scoped
+        -- solve and let the existing ordinary route poll reconcile. A late
+        -- dispatched callback can no longer paint or discard newer work.
+        autoPaintPending=nil
+        call(pending.discard)
+    end
 end
 
 function AT.RefreshQuestRoute(key,diagnostic)
@@ -6329,7 +6532,7 @@ function AT.RefreshQuestRoute(key,diagnostic)
         local hadTarget=statusQuest~=nil
         refresh(nil,diagnostic)
         if routePolling and routeTimer and hadTarget~=(statusQuest~=nil) then
-            call(routeTimer.Cancel,routeTimer);routeTimer=nil;queuePoll()
+            padOpenWake.cancelRouteTimer();queuePoll()
         end
     else
         padOpenWake.clear()
@@ -6879,8 +7082,10 @@ function AT.InitQuestRoute()
             pcall(updateStockQuestArrow);updateObserver();return
         end
         if eventPending then return end
-        eventPending=true
+        local ticket={}
+        eventPending=ticket
         local function update()
+            if eventPending~=ticket then return end
             local placement=selectedTaxiEvents.withNativePinPlacement
             selectedTaxiEvents.withNativePinPlacement=nil
             if placement then return selectedTaxiEvents.placed(placement,update) end
@@ -7104,7 +7309,7 @@ function AT.InitQuestRoute()
                 selectedTaxiEvents.watch.armReadyRole(nil)
             elseif normal and enabled() then refreshControl() end
         end
-        if C_Timer and C_Timer.After then C_Timer.After(0,update) else update() end
+        if not (C_Timer and type(C_Timer.After)=="function" and pcall(C_Timer.After,0,update)) then update() end
     end
     observer:SetScript("OnEvent",onEvent)
     padOpenWake.waitMini,padOpenWake.waitMap=not Minimap,not WorldMapFrame

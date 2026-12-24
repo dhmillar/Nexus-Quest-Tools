@@ -3581,6 +3581,498 @@ function AT.GetLevelingTop10XPComparison(area,level,review,solo,snapshot,scope)
     c.totalCount=c.planCount+c.planZero+c.starts
     return c
 end
+-- Forecast-only prerequisites. Exact current build 71619 Efficient Games
+-- quest identity + nextQuestId (CC BY 4.0, blob 92c75534c44e1c260f61b67ca3f7274b98d90c80).
+-- Independent Forever player observations explicitly report completion first:
+-- https://foreverdb.net/fr/quest/86-pie-for-billy (earlier quest)
+-- https://foreverdb.net/ko/quest/230-svens-camp (earlier and following)
+-- This small source-backed table never changes live offers, pickup or route gates.
+-- Current 71619 exact before/after quest identities, distinct XP reward
+-- records and nextQuestId edges (Efficient Games CC BY 4.0 capture blob
+-- 92c75534c44e1c260f61b67ca3f7274b98d90c80), independently corroborated
+-- by the individual Forever sequence pages. These stages hand the same
+-- item to different actors in order. Same title + same item is NOT an
+-- alternate reward when both quests pay separately.
+-- Forecast only: never grants a live offer, route, or actual pickup.
+local distinctForecastStages71619={
+    {1,1327,{132,14,18,40,0,"ffffffffffffffff",3,1,0,"The Defias Brotherhood"},{135,14,18,40,0,"ffffffffffffffff",3,1,0,"The Defias Brotherhood"}}, -- https://questing.wiki/wow-forever/quests/series/65/
+    {1,2563,{199,16,18,38,0,"ffffffffffffffff",5,1,0,"A Dark Threat Looms"},{161,16,18,38,0,"ffffffffffffffff",5,1,0,"A Dark Threat Looms"}}, -- https://questing.wiki/wow-forever/quests/series/250/
+    {1,4635,{723,35,40,3,0,"ffffffffffffffff",4,1,0,"Prospect of Faith"},{724,35,40,3,0,"ffffffffffffffff",5,1,0,"Prospect of Faith"}}, -- https://questing.wiki/wow-forever/quests/series/720/
+    {0,5080,{890,9,14,17,0,"ffffffffffffffff",1,1,0,"The Missing Shipment"},{892,9,14,17,0,"ffffffffffffffff",1,1,0,"The Missing Shipment"}}, -- https://questing.wiki/wow-forever/quests/892/
+    {2,5868,{1195,20,25,1638,0,"ffffffffffffffff",6,1,0,"The Sacred Flame"},{1196,20,29,1638,0,"ffffffffffffffff",2,1,0,"The Sacred Flame"}}, -- https://questing.wiki/wow-forever/quests/series/1195/
+}
+local distinctForecastByID71619={}
+for _,r in ipairs(distinctForecastStages71619) do
+    distinctForecastByID71619[r[3][1]]=r
+    distinctForecastByID71619[r[4][1]]=r
+end
+local function distinctForecastStage71619(q,d,build,side)
+    local r=build==71619 and distinctForecastByID71619[q]
+    if not (r and d and (r[1]==0 or r[1]==side)) then return end
+    for i=3,4 do
+        local w=r[i]
+        local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[w[1]]
+        if not def then return end
+        for j=1,9 do if def[j]~=w[j+1] then return end end
+        local goals=def[10]
+        if not (type(goals)=="table" and #goals==1 and goals[1][1]==2
+            and goals[1][2]==r[2] and goals[1][3]==1) then return end
+    end
+    return r
+end
+-- Forecast-only capital-category corrections. Exact current 71619
+-- quest identities, whole objective vectors and outdoor workload chart
+-- are corroborated by the public Forever quest records and the bundled
+-- quest-specific giver/objective spots. A capital remains a non-ranking
+-- contact, but actual outdoor work must not disappear from XP totals.
+-- No new offers, pins, pathing, actual objective credit or client reads.
+local forecastCityWork71619={
+    [1066]={1456,1424,2216,0,2,{13,23,1638,0,"ffffffffffffffff",5,1,0,"Blood of Innocents",{{2,5620,5}}}}, -- https://questing.wiki/wow-forever/quests/1066/
+    [1131]={1456,1441,0,1,2,{20,30,1638,0,"ffffffffffffffff",5,1,0,"Steelsnap",{{2,5837,1}}}}, -- https://www.wowhead.com/forever/quest=1131/steelsnap
+    [1197]={1456,1441,4722,0,2,{20,29,1638,0,"ffffffffffffffff",5,1,0,"The Sacred Flame",{{2,5869,1}}}}, -- https://www.wowhead.com/forever/quest=1197/the-sacred-flame
+    [5726]={1454,1411,0,4,2,{9,12,1637,0,"ffffffffffffffff",5,1,0,"Hidden Enemies",{{2,14544,1}}}}, -- https://questing.wiki/wow-forever/quests/5726/
+    [97985]={1458,1441,0,3,2,{25,33,1497,1,"aa2aaaaa4e0ab3b2",6,1,0,"Thundering Hearts",{{2,279186,1}}}}, -- https://www.wowhead.com/forever/quest=97985/thundering-hearts
+    [98251]={1456,1440,267214,0,2,{18,23,1638,0,"aa2aaaaa4e0ab3b2",4,1,0,"Never Coming Back",{{1,3817,6},{1,3809,6}}}}, -- https://www.wowhead.com/forever/quest=98251/never-coming-back
+}
+local function forecastOutdoorCityWork71619(q,d,p,build,side,quest)
+    local r=build==71619 and forecastCityWork71619[q]
+    if not (r and d and p.kind=="zone" and p.map==r[1] and side==r[5]) then return end
+    local sig=r[6]
+    for i=1,9 do if d[i]~=sig[i] then return end end
+    local objectives=d[10]
+    if not (type(objectives)=="table" and #objectives==#sig[10]) then return end
+    for i,o in ipairs(sig[10]) do
+        local actual=objectives[i]
+        if not (type(actual)=="table" and actual[1]==o[1] and actual[2]==o[2] and actual[3]==o[3]) then return end
+    end
+    -- Do not direct a ready hand-in back to completed field work.
+    if quest and quest.held and quest.status=="Turn in" and quest.journeyTurnInMap~=r[2] then return end
+    if r[3]>0 then
+        local found=false
+        for _,g in ipairs(AT.LevelGuideQuestGivers and AT.LevelGuideQuestGivers[q] or {}) do
+            if g[1]==r[2] and g[4]==side and g[5]==r[3] and safeTitle(g[6])
+                and ordinary(g[2]) and type(g[2])=="number" and g[2]>0 and g[2]<1
+                and ordinary(g[3]) and type(g[3])=="number" and g[3]>0 and g[3]<1 then found=true end
+        end
+        if not found then return end
+    else
+        local observed=AT.NQTDB and AT.NQTDB.ObjectiveSpots and AT.NQTDB.ObjectiveSpots[q]
+        if not (type(observed)=="table" and #observed==#objectives) then return end
+        for i,o in ipairs(objectives) do
+            local s=observed[i]
+            if not (s and s[1]==(o[1]==1 and "monster" or "item") and s[2]==o[2] and s[3]==o[3]
+                and type(s[4])=="table" and #s[4]>=r[4]) then return end
+            for _,v in ipairs(s[4]) do
+                if v[1]~=r[2] or type(v[2])~="number" or v[2]<=0 or v[2]>=1
+                    or type(v[3])~="number" or v[3]<=0 or v[3]>=1 then return end
+            end
+        end
+    end
+    return r[2]
+end
+local forecastPaid71619={
+    [1197]={{1456,1441},2,{1197,20,29,1638,0,"ffffffffffffffff","The Sacred Flame"},{1196,20,29,1638,0,"ffffffffffffffff","The Sacred Flame"}}, -- https://questing.wiki/wow-forever/quests/1197/
+    [199]={1432,1,{199,16,18,38,0,"ffffffffffffffff","A Dark Threat Looms"},{250,16,18,38,0,"ffffffffffffffff","A Dark Threat Looms"}}, -- https://foreverdb.net/zh/quest/199-a-dark-threat-looms
+    [86]={1429,1,{86,5,6,12,0,"ffffffffffffffff","Pie for Billy"},{85,5,6,12,0,"ffffffffffffffff","Lost Necklace"}},
+    [230]={1431,1,{230,20,25,10,0,"ffffffffffffffff","Sven's Camp"},{95,20,25,10,0,"ffffffffffffffff","Sven's Revenge"}},
+    [262]={1431,1,{262,20,25,10,0,"ffffffffffffffff","The Shadowy Figure"},{230,20,25,10,0,"ffffffffffffffff","Sven's Camp"}},
+}
+local function forecastPaidPrior71619(q,d,place,build,side)
+    -- Stepping Stones has two explicit paid faction alternatives, not
+    -- the older one-sided GuideChainPredecessors receipt. Both parents
+    -- and the child match the 71619 capture, including distinct masks.
+    -- https://questing.wiki/wow-forever/quests/79192/ (Requirements).
+    -- Forecast only; no live pickup or route authority.
+    if build==71619 and q==79192 then
+        if not (d and place and place.kind=="zone" and place.map==1413 and (side==1 or side==2)) then return false end
+        local base=AT.ForeverLevelGuideQuests or {}
+        for _,sig in ipairs({
+            {79192,14,24,17,0,"ffffffffffffffff","Stepping Stones"},
+            {79008,14,22,40,0,"55155555b1354c4d","... and that note you found"},
+            {79007,14,22,17,0,"aa2aaaaa4e0ab3b2","... and that note you found"}
+        }) do
+            local r=base[sig[1]]
+            if not (r and r[1]==sig[2] and r[2]==sig[3] and r[3]==sig[4] and r[4]==sig[5]
+                and r[5]==sig[6] and r[9]==sig[7]) then return false end
+        end
+        return side==1 and 79008 or 79007
+    end
+    local e=build==71619 and forecastPaid71619[q]
+    if not e then return end
+    if not (d and place and place.kind=="zone" and side==e[2]) then return false end
+    local mapOK=place.map==e[1]
+    if type(e[1])=="table" then
+        for _,m in ipairs(e[1]) do if place.map==m then mapOK=true;break end end
+    end
+    if not mapOK then return false end
+    local data=AT.ForeverLevelGuideQuests or {}
+    for i=3,4 do
+        local w=e[i]
+        local r=data[w[1]]
+        if not (r and r[1]==w[2] and r[2]==w[3] and r[3]==w[4] and r[4]==w[5]
+            and r[5]==w[6] and r[9]==w[7]) then return false end
+    end
+    return e[4][1]
+end
+
+-- Forecast-only current-build resource objectives, not reward values.
+-- Exact 71619 Efficient Games CC BY 4.0 quest observations (blob
+-- 92c75534c44e1c260f61b67ca3f7274b98d90c80). Type 6 is minimum
+-- reputation, stored as native reaction threshold (Neutral = 4,
+-- Friendly = 5, Honored = 6, Revered = 7, Exalted = 8); type 8
+-- is required money in copper. Do not alter pickup, routing or payment.
+local forecastResource71619={
+    [1367]={30,33,405,0,"ffffffffffffffff","Magram Alliance",{{6,93,5}}},
+    [1369]={30,33,405,0,"ffffffffffffffff","Broken Tears",{{6,93,5}}},
+    [1371]={30,35,405,0,"ffffffffffffffff","Gizmo for Warug",{{6,93,5}}},
+    [1382]={30,35,405,0,"ffffffffffffffff","Strange Alliance",{{6,92,5}}},
+    [1384]={30,32,405,0,"ffffffffffffffff","Raid on the Kolkar",{{6,92,5}}},
+    [1385]={30,35,405,0,"ffffffffffffffff","Brutal Politics",{{6,93,5}}},
+    [2945]={28,34,133,81,"ffffffffffffffff","Grime-Encrusted Ring",{{8,0,300}}},
+    [2948]={28,35,1537,0,"ffffffffffffffff","Gnome Improvement",{{8,0,3000}}},
+    [2951]={25,30,133,81,"ffffffffffffffff","The Sparklematic 5200!",{{8,0,300}}},
+    [2953]={25,30,133,81,"ffffffffffffffff","More Sparklematic Action",{{8,0,300}}},
+    [4463]={50,55,46,0,"ffffffffffffffff","Libram of Rumination",{{8,0,300000}}},
+    [4481]={50,55,46,0,"ffffffffffffffff","Libram of Constitution",{{8,0,300000}}},
+    [4482]={50,55,46,0,"ffffffffffffffff","Libram of Tenacity",{{8,0,300000}}},
+    [4483]={50,55,46,0,"ffffffffffffffff","Libram of Resilience",{{8,0,300000}}},
+    [4484]={50,55,46,0,"ffffffffffffffff","Libram of Voracity",{{8,0,300000}}},
+    [4601]={25,30,133,81,"ffffffffffffffff","The Sparklematic 5200!",{{8,0,300}}},
+    [4602]={25,30,133,81,"ffffffffffffffff","The Sparklematic 5200!",{{8,0,300}}},
+    [4603]={25,30,133,81,"ffffffffffffffff","More Sparklematic Action",{{8,0,300}}},
+    [4604]={25,30,133,81,"ffffffffffffffff","More Sparklematic Action",{{8,0,300}}},
+    [5504]={55,60,28,0,"ffffffffffffffff","Mantles of the Dawn",{{6,529,7}}},
+    [5507]={55,60,28,0,"ffffffffffffffff","Mantles of the Dawn",{{6,529,7}}},
+    [5513]={55,60,139,0,"ffffffffffffffff","Mantles of the Dawn",{{6,529,7}}},
+    [5514]={55,57,28,0,"ffffffffffffffff","Mold Rhymes With...",{{8,0,150000}}},
+    [5517]={55,60,139,0,"ffffffffffffffff","Chromatic Mantle of the Dawn",{{6,529,8}}},
+    [5521]={55,60,28,0,"ffffffffffffffff","Chromatic Mantle of the Dawn",{{6,529,8}}},
+    [5538]={55,57,28,0,"ffffffffffffffff","Mold Rhymes With...",{{8,0,150000}}},
+    [7637]={60,60,0,0,"ffffffffffffffff","Emphasis on Sacrifice",{{8,0,1500000}}},
+    [7642]={60,60,0,81,"ffffffffffffffff","Collection of Goods",{{8,0,1500000}}},
+    [7645]={60,60,0,0,"ffffffffffffffff","Manna-Enriched Horse Feed",{{8,0,500000}}},
+    [8053]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Freethinker's Armguards",{{6,270,5}}},
+    [8054]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Freethinker's Belt",{{6,270,6}}},
+    [8055]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Freethinker's Breastplate",{{6,270,7}}},
+    [8056]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Augur's Bracers",{{6,270,5}}},
+    [8058]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Vindicator's Armguards",{{6,270,5}}},
+    [8060]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Illusionist's Wraps",{{6,270,5}}},
+    [8061]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Confessor's Wraps",{{6,270,5}}},
+    [8064]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Haruspex's Belt",{{6,270,6}}},
+    [8065]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Haruspex's Tunic",{{6,270,7}}},
+    [8067]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Predator's Mantle",{{6,270,7}}},
+    [8068]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Illusionist's Mantle",{{6,270,6}}},
+    [8070]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Confessor's Bindings",{{6,270,6}}},
+    [8072]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Madcap's Mantle",{{6,270,6}}},
+    [8073]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Madcap's Tunic",{{6,270,7}}},
+    [8074]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Augur's Belt",{{6,270,6}}},
+    [8075]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Augur's Hauberk",{{6,270,7}}},
+    [8076]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Demoniac's Mantle",{{6,270,6}}},
+    [8077]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Demoniac's Robes",{{6,270,7}}},
+    [8078]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Vindicator's Belt",{{6,270,6}}},
+    [8260]={25,34,3358,0,"ffffffffffffffff","Arathor Basic Care Package",{{6,509,5}}},
+    [8261]={35,44,3358,0,"ffffffffffffffff","Arathor Standard Care Package",{{6,509,5}}},
+    [8263]={25,34,3358,0,"ffffffffffffffff","Defiler's Basic Care Package",{{6,510,5}}},
+    [8264]={35,44,3358,0,"ffffffffffffffff","Defiler's Standard Care Package",{{6,510,5}}},
+    [8265]={45,60,3358,0,"ffffffffffffffff","Defiler's Advanced Care Package",{{6,510,5}}},
+    [8470]={45,55,361,0,"ffffffffffffffff","Deadwood Ritual Totem",{{6,576,4}}},
+    [8471]={50,56,618,0,"ffffffffffffffff","Winterfall Ritual Totem",{{6,576,4}}},
+    [8481]={45,60,1769,1,"ffffffffffffffff","The Root of All Evil",{{6,576,8}}},
+    [8905]={58,60,1537,81,"ffffffffffffffff","An Earnest Proposition",{{8,0,200000}}},
+    [8906]={58,60,1537,81,"ffffffffffffffff","An Earnest Proposition",{{8,0,200000}}},
+    [8907]={58,60,1537,81,"ffffffffffffffff","An Earnest Proposition",{{8,0,200000}}},
+    [8908]={58,60,1537,81,"ffffffffffffffff","An Earnest Proposition",{{8,0,200000}}},
+    [8910]={58,60,1537,81,"ffffffffffffffff","An Earnest Proposition",{{8,0,200000}}},
+    [8911]={58,60,1537,81,"ffffffffffffffff","An Earnest Proposition",{{8,0,200000}}},
+    [8913]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [8914]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [8916]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [8918]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [8919]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [8920]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [8921]={58,60,440,0,"ffffffffffffffff","The Ectoplasmic Distiller",{{8,0,400000}}},
+    [9121]={60,60,139,0,"ffffffffffffffff","The Dread Citadel - Naxxramas",{{6,529,6},{8,0,600000}}},
+    [9122]={60,60,139,0,"ffffffffffffffff","The Dread Citadel - Naxxramas",{{6,529,7},{8,0,300000}}},
+    [84148]={58,60,1537,81,"ffffffffffffffff","An Earnest Proposition",{{8,0,200000}}},
+    [84149]={58,60,1537,81,"ffffffffffffffff","An Earnest Proposition",{{8,0,200000}}},
+    [84150]={58,60,1537,81,"ffffffffffffffff","An Earnest Proposition",{{8,0,200000}}},
+    [84151]={58,60,1537,81,"ffffffffffffffff","An Earnest Proposition",{{8,0,200000}}},
+    [84152]={58,60,1537,81,"ffffffffffffffff","An Earnest Proposition",{{8,0,200000}}},
+    [84153]={58,60,1537,81,"ffffffffffffffff","An Earnest Proposition",{{8,0,200000}}},
+    [84154]={58,60,1537,81,"ffffffffffffffff","An Earnest Proposition",{{8,0,200000}}},
+    [84155]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [84156]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [84157]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [84158]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [84159]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [84160]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [84161]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [84162]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [92754]={30,35,405,0,"ffffffffffffffff","A New Need for Shadow Protection",{{6,93,5}}},
+    [92755]={30,35,405,0,"ffffffffffffffff","Mysterious Mysticism",{{6,92,5}}},
+    [92814]={30,35,405,0,"ffffffffffffffff","I Need a Tailor",{{6,92,5}}},
+    [92817]={30,35,405,0,"ffffffffffffffff","Leather Technique",{{6,92,5}}},
+    [92818]={30,35,405,0,"ffffffffffffffff","Big, No, MASSIVE Iron Axes",{{6,93,5}}},
+    [92844]={35,42,16651,0,"ffffffffffffffff","Mountain of Bones",{{6,93,6}}},
+    [92847]={35,42,16651,0,"ffffffffffffffff","Corrupting Tears",{{6,93,6}}},
+    [92893]={35,42,16651,0,"ffffffffffffffff","No Mercy for the Weak",{{6,93,6}}},
+    [92894]={35,40,16651,0,"ffffffffffffffff","Bone Raising",{{6,93,6}}},
+    [93034]={35,38,16651,0,"ffffffffffffffff","Valley of Bones",{{6,92,6}}},
+    [93035]={35,38,16651,0,"ffffffffffffffff","Ravaging Ravagers",{{6,92,6}}},
+    [93037]={35,40,16651,0,"ffffffffffffffff","Outing Outcasts",{{6,92,6}}},
+    [93041]={35,38,16651,0,"ffffffffffffffff","Facing the Truth",{{6,92,6}}},
+    [93044]={35,38,405,0,"ffffffffffffffff","A Cleansing Cry",{{6,92,6}}},
+    [93045]={35,38,405,0,"ffffffffffffffff","Test Your Theory",{{6,92,6}}},
+    [93058]={35,42,16651,0,"ffffffffffffffff","Saving Our Own",{{6,92,6}}},
+    [93062]={35,42,16651,0,"ffffffffffffffff","Bone Burying",{{6,92,6}}},
+    [93066]={35,43,16651,0,"ffffffffffffffff","Bristleback Retreat",{{6,93,6}}},
+    [93128]={35,42,405,0,"ffffffffffffffff","Khan Jehn",{{6,92,6}}},
+    [93129]={35,43,16651,0,"ffffffffffffffff","Threat of Starvation",{{6,93,6}}},
+    [93188]={35,43,16651,0,"ffffffffffffffff","Return to Orgrul",{{6,93,6}}},
+    [93226]={30,45,405,0,"ffffffffffffffff","Buying Friendship: Magram",{{6,93,4}}},
+    [93227]={30,45,405,0,"ffffffffffffffff","Buying Friendship: Gelkis",{{6,92,4}}},
+    [94504]={54,57,616,0,"ffffffffffffffff","Barkskin Beginnings",{{6,2747,4}}},
+    [94669]={36,41,16591,0,"aa2aaaaa4e0ab3b2","Pay to Play",{{8,0,10000}}},
+    [96666]={54,57,616,0,"ffffffffffffffff","Burrow Bonding",{{6,2747,5}}},
+    [97175]={60,60,0,0,"aa2aaaaa4e0ab3b2","Due Sacrifice",{{8,0,1500000}}},
+    [97179]={60,60,0,81,"aa2aaaaa4e0ab3b2","Collection of Goods",{{8,0,1500000}}},
+    [97186]={60,60,0,0,"ffffffffffffffff","Manna-Enriched Horse Feed",{{8,0,500000}}},
+    [97411]={58,60,1637,81,"aa2aaaaa4e0ab3b2","An Earnest Proposition",{{8,0,200000}}},
+    [97447]={58,60,1537,81,"55155555b1354c4d","An Earnest Proposition",{{8,0,200000}}},
+    [98910]={30,39,16606,0,"ffffffffffffffff","Darkspear's Basic Care Package",{{6,2798,5}}},
+    [98911]={40,49,16606,0,"ffffffffffffffff","Darkspear's Standard Care Package",{{6,2798,5}}},
+    [98913]={30,39,16606,0,"ffffffffffffffff","Theramore Basic Care Package",{{6,2799,5}}},
+    [98915]={50,60,16606,0,"ffffffffffffffff","Theramore Advanced Care Package",{{6,2799,5}}},
+}
+local function resourceDefinition71619(q,d,build)
+    local r=build==71619 and forecastResource71619[q]
+    if not r then return end
+    if not (d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
+        and d[5]==r[5] and d[9]==r[6]) then return false end
+    return r[7]
+end
+
+-- Current-build, forecast-only objective workload correction. The exact
+-- 71619 Efficient Games CC BY 4.0 source (92c75534c44e1c260f61b67ca3f7274b98d90c80)
+-- distinguishes legacy generic placeholders from kills, items, visits
+-- and already-accounted-for resource requirements. Preserve the real
+-- catalog, objective tracking, NPC pins and held/native progress intact.
+-- Criteria/unsupported objectives are not reconstructed.
+local forecastTiming71619={
+    [461]={12,18,130,0,"ffffffffffffffff","The Hidden Niche",{{2,3318,1}},{}}, -- supplied remains, no new drop
+    [491]={12,18,130,0,"ffffffffffffffff","Wand to Bethor",{{2,3425,1}},{}}, -- supplied wand, no new drop
+
+    [498]={17,22,267,0,"ffffffffffffffff","The Rescue",{{3,0,1},{3,0,1}},{{1,2427,1},{1,2428,1},{3,0,1},{3,0,1}}}, -- acquire both jailors' keys before unlocking the objects
+    [508]={29,40,267,0,"ffffffffffffffff","Taretha's Gift",{{2,3498,1}},{}}, -- supplied pendant, no loot acquisition
+
+    [62]={4,7,12,0,"ffffffffffffffff","The Fargodeep Mine",{},{{3,0,1}}},
+    [273]={10,15,38,0,"ffffffffffffffff","Resupplying the Excavation",{},{{3,0,1}}},
+    [1125]={54,55,1377,0,"ffffffffffffffff","The Spirits of Southwind",{{3,0,8},{3,0,8}},{{1,12178,8},{1,12179,8}}},
+    [1367]={30,33,405,0,"ffffffffffffffff","Magram Alliance",{{3,0,3000}},{}},
+    [1369]={30,33,405,0,"ffffffffffffffff","Broken Tears",{{2,6083,3},{3,0,3000}},{{2,6083,3}}},
+    [1371]={30,35,405,0,"ffffffffffffffff","Gizmo for Warug",{{2,4392,1},{3,0,3000}},{{2,4392,1}}},
+    [1382]={30,35,405,0,"ffffffffffffffff","Strange Alliance",{{3,0,3000}},{}},
+    [1384]={30,32,405,0,"ffffffffffffffff","Raid on the Kolkar",{{2,6079,10},{3,0,3000}},{{2,6079,10}}},
+    [1385]={30,35,405,0,"ffffffffffffffff","Brutal Politics",{{3,0,3000}},{}},
+    [1471]={10,10,0,0,"ffffffffffffffff","The Binding",{{3,0,1},{2,6284,1}},{{1,5676,1},{2,6284,1}}},
+    [1474]={20,20,0,0,"ffffffffffffffff","The Binding",{{3,0,1},{2,6286,1}},{{1,5677,1},{2,6286,1}}},
+    [1689]={10,10,0,0,"ffffffffffffffff","The Binding",{{3,0,1},{2,6928,1}},{{1,5676,1},{2,6928,1}}},
+    [1795]={30,30,0,0,"ffffffffffffffff","The Binding",{{3,0,1},{2,6999,1}},{{1,6268,1},{2,6999,1}}},
+    [2118]={10,14,148,0,"ffffffffffffffff","Plagued Lands",{{3,0,1}},{{1,11836,1}}},
+    [2945]={28,34,133,81,"ffffffffffffffff","Grime-Encrusted Ring",{{2,9326,1},{3,0,300}},{{2,9326,1}}},
+    [2948]={28,35,1537,0,"ffffffffffffffff","Gnome Improvement",{{2,9362,1},{2,2842,1},{2,1206,1},{3,0,3000}},{{2,9362,1},{2,2842,1},{2,1206,1}}},
+    [2951]={25,30,133,81,"ffffffffffffffff","The Sparklematic 5200!",{{2,9308,1},{3,0,300}},{{2,9308,1}}},
+    [2953]={25,30,133,81,"ffffffffffffffff","More Sparklematic Action",{{2,9308,1},{3,0,300}},{{2,9308,1}}},
+    [3520]={40,44,440,0,"ffffffffffffffff","Screecher Spirits",{{3,0,3},{2,10699,1}},{{1,8612,3},{2,10699,1}}},
+    [4362]={50,59,1584,81,"ffffffffffffffff","The Fate of the Kingdom",{{3,0,1}},{{1,9019,1}}},
+    [4601]={25,30,133,81,"ffffffffffffffff","The Sparklematic 5200!",{{2,9308,1},{3,0,300}},{{2,9308,1}}},
+    [4602]={25,30,133,81,"ffffffffffffffff","The Sparklematic 5200!",{{2,9308,1},{3,0,300}},{{2,9308,1}}},
+    [4603]={25,30,133,81,"ffffffffffffffff","More Sparklematic Action",{{2,9308,1},{3,0,300}},{{2,9308,1}}},
+    [4604]={25,30,133,81,"ffffffffffffffff","More Sparklematic Action",{{2,9308,1},{3,0,300}},{{2,9308,1}}},
+    [5211]={50,55,139,0,"ffffffffffffffff","Defenders of Darrowshire",{{3,0,15}},{{1,11064,15}}},
+    [5282]={55,60,2017,81,"ffffffffffffffff","The Restless Souls",{{3,0,15}},{{1,11122,15}}},
+    [5321]={17,20,148,0,"ffffffffffffffff","The Sleeper Has Awakened",{{2,13536,1},{3,0,1}},{{2,13536,1},{1,11218,1}}},
+    [5625]={5,4,0,0,"0000000000000044","Garments of the Light",{{3,0,1}},{{1,12427,1}}},
+    [5650]={5,4,0,0,"0000000000000010","Garments of Darkness",{{3,0,1}},{{1,12428,1}}},
+    [6661]={10,12,2257,0,"ffffffffffffffff","Deeprun Rat Roundup",{{3,0,5},{2,17117,1}},{{1,13017,5},{2,17117,1}}},
+    [7101]={51,60,2597,41,"ffffffffffffffff","Towers and Bunkers",{{3,0,1}},{{1,13778,1}}},
+    [7122]={51,60,2597,41,"ffffffffffffffff","Capture a Mine",{{3,0,1}},{{1,13796,1}}},
+    [7124]={51,60,2597,41,"ffffffffffffffff","Capture a Mine",{{3,0,1}},{{1,13796,1}}},
+    [8053]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Freethinker's Armguards",{{2,19716,1},{3,0,3000}},{{2,19716,1}}},
+    [8056]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Augur's Bracers",{{2,19717,1},{3,0,3000}},{{2,19717,1}}},
+    [8058]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Vindicator's Armguards",{{2,19717,1},{3,0,3000}},{{2,19717,1}}},
+    [8060]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Illusionist's Wraps",{{2,19716,1},{3,0,3000}},{{2,19716,1}}},
+    [8061]={58,60,19,62,"ffffffffffffffff","Paragons of Power: The Confessor's Wraps",{{2,19718,1},{3,0,3000}},{{2,19718,1}}},
+    [8260]={25,34,3358,0,"ffffffffffffffff","Arathor Basic Care Package",{{3,0,3000}},{}},
+    [8261]={35,44,3358,0,"ffffffffffffffff","Arathor Standard Care Package",{{3,0,3000}},{}},
+    [8263]={25,34,3358,0,"ffffffffffffffff","Defiler's Basic Care Package",{{3,0,3000}},{}},
+    [8264]={35,44,3358,0,"ffffffffffffffff","Defiler's Standard Care Package",{{3,0,3000}},{}},
+    [8265]={45,60,3358,0,"ffffffffffffffff","Defiler's Advanced Care Package",{{3,0,3000}},{}},
+    [8746]={40,60,0,0,"ffffffffffffffff","Metzen the Reindeer",{{3,0,1},{2,21211,1}},{{1,15664,1},{2,21211,1}}},
+    [8762]={40,60,0,0,"ffffffffffffffff","Metzen the Reindeer",{{3,0,1},{2,21211,1}},{{1,15664,1},{2,21211,1}}},
+    [8945]={58,60,2017,81,"ffffffffffffffff","Dead Man's Plea",{{3,0,1}},{{1,16031,1}}},
+    [9664]={55,60,139,41,"55155555b1354c4d","Establishing New Outposts",{{3,0,1},{3,0,1},{3,0,1},{3,0,1}},{{1,17689,1},{1,17690,1},{1,17696,1},{1,17698,1}}},
+    [9665]={55,60,139,41,"aa2aaaaa4e0ab3b2","Bolstering Our Defenses",{{3,0,1},{3,0,1},{3,0,1},{3,0,1}},{{1,17689,1},{1,17690,1},{1,17696,1},{1,17698,1}}},
+    [65603]={20,20,0,0,"ffffffffffffffff","The Binding",{{3,0,1},{2,190186,1}},{{1,185335,1},{2,190186,1}}},
+    [65604]={20,20,0,0,"ffffffffffffffff","The Binding",{{3,0,1},{2,190187,1}},{{1,185335,1},{2,190187,1}}},
+    [79492]={25,60,0,62,"ffffffffffffffff","Metzen the Reindeer",{{3,0,1},{2,21211,1}},{{1,15664,1},{2,21211,1}}},
+    [79495]={25,60,0,62,"ffffffffffffffff","Metzen the Reindeer",{{3,0,1},{2,21211,1}},{{1,15664,1},{2,21211,1}}},
+    [79963]={35,40,0,81,"55155555b1354c4d","By The Light's Grace",{{3,0,1}},{{1,218007,1}}},
+    [81745]={23,27,10,1,"ffffffffffffffff","Duskwood Mission XVI: Rescue Kroll Mountainshade",{{3,0,1}},{{1,221210,1}}},
+    [81746]={23,27,10,1,"ffffffffffffffff","Duskwood Mission XVII: Rescue Alara Grovemender",{{3,0,1}},{{1,221215,1}}},
+    [81747]={23,27,10,1,"ffffffffffffffff","Duskwood Mission XVIII: Rescue Elenora Marshwalker",{{3,0,1}},{{1,221216,1}}},
+    [81783]={37,42,331,1,"ffffffffffffffff","Ashenvale Mission XVI: Rescue Alyssian Windcaller",{{3,0,1}},{{1,221270,1}}},
+    [81784]={37,42,331,1,"ffffffffffffffff","Ashenvale Mission XVII: Rescue Doran Dreambough",{{3,0,1}},{{1,221268,1}}},
+    [81785]={37,42,331,1,"ffffffffffffffff","Ashenvale Mission XVIII: Rescue Maseara Autumnmoon",{{3,0,1}},{{1,3605,1}}},
+    [81851]={47,52,47,1,"ffffffffffffffff","Hinterlands Mission XVII: Rescue Serlina Starbright",{{3,0,1}},{{1,221336,1}}},
+    [81874]={47,52,357,1,"ffffffffffffffff","Feralas Mission XVIII: Rescue Jamniss Treemender",{{3,0,1}},{{1,221399,1}}},
+    [82068]={47,52,0,1,"ffffffffffffffff","Fight the Nightmare Incursions",{{3,0,1}},{{1,221479,1}}},
+    [90902]={2,2,0,0,"0000000000000010","Rediscovering the Light",{{3,0,5}},{{1,259377,5}}},
+    [92009]={54,56,616,0,"ffffffffffffffff","Crate Expectations",{{2,250725,1}},{{3,0,1},{2,250725,1}}},
+    [92064]={54,56,616,0,"55155555b1354c4d","Tree Free",{{3,0,1}},{{1,254501,1}}},
+    [92101]={54,58,616,0,"00000002000000aa","Lifted by Legacy",{{2,274795,1}},{{3,0,1},{2,274795,1}}},
+    [92401]={15,22,16611,81,"aa2aaaaa4e0ab3b2","A Frightened Request",{},{{3,0,1}}},
+    [92593]={54,59,616,0,"55155555b1354c4d","Avalanche of Corruption",{},{{3,0,1}}},
+    [92754]={30,35,405,0,"ffffffffffffffff","A New Need for Shadow Protection",{{2,13459,3},{3,0,3000}},{{2,13459,3}}},
+    [92755]={30,35,405,0,"ffffffffffffffff","Mysterious Mysticism",{{2,11135,3},{3,0,3000}},{{2,11135,3}}},
+    [92814]={30,35,405,0,"ffffffffffffffff","I Need a Tailor",{{2,10008,1},{3,0,3000}},{{2,10008,1}}},
+    [92817]={30,35,405,0,"ffffffffffffffff","Leather Technique",{{2,5739,1},{3,0,3000}},{{2,5739,1}}},
+    [92818]={30,35,405,0,"ffffffffffffffff","Big, No, MASSIVE Iron Axes",{{2,3855,2},{3,0,3000}},{{2,3855,2}}},
+    [92914]={35,43,16651,0,"ffffffffffffffff","Strange Pylons",{},{{3,0,1},{3,0,1},{3,0,1}}},
+    [93058]={35,42,16651,0,"ffffffffffffffff","Saving Our Own",{{3,0,5}},{{1,254825,5}}},
+    [93122]={35,43,16651,0,"ffffffffffffffff","Checking Things Out",{},{{3,0,1},{3,0,1}}},
+    [93341]={35,43,16651,0,"ffffffffffffffff","Forlorn Gardens",{},{{3,0,1}}},
+    [93510]={54,58,616,0,"0000000100000055","Wake Memories",{{2,274795,1}},{{2,274795,1},{3,0,1}}},
+    [94489]={8,12,16593,0,"ffffffffffffffff","The Wounds of Betrayal",{{3,0,7},{3,0,1},{3,0,1},{3,0,1},{3,0,1},{3,0,1},{3,0,1},{3,0,1},{3,0,1}},{{1,257964,7},{1,258130,1},{1,258134,1},{1,258137,1},{1,258138,1},{1,258275,1},{1,258277,1},{1,258288,1},{1,258289,1}}},
+    [94748]={38,44,16591,0,"aa2aaaaa4e0ab3b2","Break Their Chains",{{3,0,5}},{{1,272737,5}}},
+    [94888]={38,44,16591,0,"55155555b1354c4d","No Soldier Left Behind",{{3,0,5}},{{1,272737,5}}},
+    [94907]={36,44,16591,0,"55155555b1354c4d","A Small Favor",{{3,0,1},{2,268646,1}},{{1,271293,1},{2,268646,1}}},
+    [95770]={30,40,33,0,"aa2aaaaa4e0ab3b2","Locating the Lost City",{},{{3,0,1}}},
+    [96301]={54,60,616,0,"ffffffffffffffff","Power Wash",{{2,274163,1}},{{3,0,1},{2,274163,1}}},
+    [96322]={54,58,616,0,"ffffffffffffffff","A Revenge Now Bitter",{{3,0,1}},{{1,264707,1}}},
+    [96476]={45,53,0,0,"55155555b1354c4d","In Search of Aeonas",{{1,221832,1},{3,0,1}},{{1,221832,1},{3,0,1},{3,0,1}}},
+    [96666]={54,57,616,0,"ffffffffffffffff","Burrow Bonding",{{3,0,3000}},{}},
+    [96674]={54,56,16848,0,"55155555b1354c4d","Ewe Wandered Off",{{3,0,6}},{{1,265988,6}}},
+    [98319]={4,8,1,0,"ffffffffffffffff","Secure the Mountain",{},{{3,0,1}}},
+    [98389]={2,4,154,0,"aa2aaaaa4e0ab3b2","A Light in the Darkness",{{3,0,6}},{{1,271961,6}}},
+    [98910]={30,39,16606,0,"ffffffffffffffff","Darkspear's Basic Care Package",{{3,0,3000}},{}},
+    [98911]={40,49,16606,0,"ffffffffffffffff","Darkspear's Standard Care Package",{{3,0,3000}},{}},
+    [98913]={30,39,16606,0,"ffffffffffffffff","Theramore Basic Care Package",{{3,0,3000}},{}},
+    [98915]={50,60,16606,0,"ffffffffffffffff","Theramore Advanced Care Package",{{3,0,3000}},{}},
+    [99435]={50,60,1519,62,"ffffffffffffffff","The Great Masquerade",{{3,0,1}},{{1,12580,1}}},
+}
+local function timingDefinition71619(q,d,build)
+    local r=build==71619 and forecastTiming71619[q]
+    if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
+        and d[5]==r[5] and d[9]==r[6] and type(d[10])=="table" and #d[10]==#r[7]) then return end
+    for i,old in ipairs(r[7]) do
+        local actual=d[10][i]
+        if not (type(actual)=="table" and actual[1]==old[1] and actual[2]==old[2] and actual[3]==old[3]) then return end
+    end
+    return r[8]
+end
+
+-- Exact current cross-zone deliveries. Source quest pages identify
+-- both endpoints; UiMapAssignment 1.60.1.71619 full-rectangle world
+-- transforms supply straight-line distance, not a walkable route.
+-- Add the 7 yd/s on-foot equivalent of that distance to the existing
+-- objective model for inactive quests. Actual flight paths, mounts,
+-- terrain, portals and held progress vary; this is a modeled component.
+local forecastTransfer71619={
+    [461]={12,18,130,0,"ffffffffffffffff","The Hidden Niche",105}, -- shallow grave to dusty shelf
+    [491]={12,18,130,0,"ffffffffffffffff","Wand to Bethor",1021}, -- dusty shelf to Bethor in Undercity
+    [95884]={20,23,130,0,"ffffffffffffffff","The Offering Stone",126}, -- reported drop area to altar
+
+    [498]={17,22,267,0,"ffffffffffffffff","The Rescue",1240}, -- Tarren Mill to Durnholde search area and return
+    [533]={29,34,267,0,"ffffffffffffffff","Infiltration",559}, -- Tarren Mill to reported Alterac search area 58.68,68.42 and return
+    [503]={29,36,267,0,"ffffffffffffffff","Gol'dir",724}, -- Tarren Mill to Gol'dir, one-way
+    [506]={29,36,267,0,"ffffffffffffffff","Blackmoore's Legacy",724}, -- Gol'dir to Tarren Mill
+    [507]={29,42,267,0,"ffffffffffffffff","Lord Aliden Perenolde",1423}, -- Tarren Mill to Elysa's manor area
+    [508]={29,40,267,0,"ffffffffffffffff","Taretha's Gift",1423}, -- Elysa to Tarren Mill
+
+    [3981]={48,52,1584,81,"ffffffffffffffff","Commander Gor'shak",1552}, -- Galamav in Kargath to BRD entrance
+
+    [2198]={37,41,1517,81,"55155555b1354c4d","The Shattered Necklace",2655}, -- Uldaman entrance to Ironforge
+    [2200]={37,42,1517,81,"55155555b1354c4d","Back to Uldaman",2655}, -- Ironforge to Uldaman entrance
+    [2204]={37,44,1517,81,"55155555b1354c4d","Restoring the Necklace",2655}, -- Uldaman entrance to Ironforge
+
+    [3821]={48,52,3,0,"ffffffffffffffff","Dreadmaul Rock",1308}, -- Kargath to Sha'ni, one way
+    [3822]={48,53,46,0,"ffffffffffffffff","Krom'Grul",1308}, -- Sha'ni's outdoor work area to Kargath, one way
+
+    [3906]={48,52,25,81,"ffffffffffffffff","Disharmony of Flame",3007}, -- Kargath to BRD exterior approach and return; not a route
+    [4262]={48,52,25,81,"ffffffffffffffff","Overmaster Pyron",3506}, -- Morgan's Vigil to BRD exterior approach and return
+    [6562]={17,22,719,81,"ffffffffffffffff","Trouble in the Deeps",2534}, -- Tsunaman to Zoram'gar, one-way
+    [2759]={40,40,0,0,"ffffffffffffffff","In Search of Galvan",6206}, -- same-world Stormwind to Booty Bay
+    [2760]={40,40,0,0,"ffffffffffffffff","The Mithril Order",2722}, -- Booty Bay to Galvan
+    [86798]={47,55,1769,0,"ffffffffffffffff","Timbermaw Reinforcements",4075}, -- https://questing.wiki/wow-forever/quests/86798/
+    [92009]={54,56,616,0,"ffffffffffffffff","Crate Expectations",2521}, -- https://questing.wiki/wow-forever/quests/92009/
+    [93269]={56,58,616,0,"ffffffffffffffff","Top of the Post",2036}, -- https://questing.wiki/wow-forever/quests/93269/
+    [93034]={35,38,16651,0,"ffffffffffffffff","Valley of Bones",1049}, -- https://questing.wiki/wow-forever/quests/93034/
+    [93773]={54,58,616,0,"ffffffffffffffff","The Pact",3699}, -- https://questing.wiki/wow-forever/quests/93773/
+}
+function AT.GetLevelingForecastTransferMinutes(record,d,build,side)
+    if side==1 and record and not record.held and read(AT.GetLevelGuideAllianceFieldForecast,record.id,d,build)
+        and record.name==d[9] and record.level==d[2] then
+        -- Same-world straight-line endpoint/search-area model from the
+        -- 71619 world transform; not a navigable path or taxi promise.
+        local q=record.id
+        local yards=q==210 and 3223 or q==622 and 3223 or q==279 and 1189
+            or q==281 and 517 or q==284 and 87 or q==285 and 98 or q==286 and 693
+            or q==98189 and 71 or q==98190 and 4846 or q==98191 and 563
+            or q==318 and 949 or q==320 and 949
+        if yards then return yards/420 end
+    end
+    if side==1 and record and not record.held and read(AT.GetLevelGuideAlthalaxxForecast,record.id,d,build)
+        and record.name==d[9] and record.level==d[2] then
+        -- Straight-line estimates from exact chart transforms and reported
+        -- source/search points, not a walkable path or native route.
+        local yards=record.id==965 and 1326 or record.id==967 and 4149
+            or record.id==970 and 856 or record.id==973 and 1701
+            or record.id==1140 and 6574 or record.id==1167 and 4149
+            or record.id==981 and 4149
+        if yards then return yards/420 end
+    end
+    if build==71619 and record and not record.held and read(AT.GetLevelGuideMyzraelForecast,record.id,d,build)
+        and record.name==d[9] and record.level==d[2] then
+        local yards=record.id==653 and side==1 and 3253 or record.id==688 and side==2 and 1479
+            or record.id==687 and (side==1 and 3407 or side==2 and 6178)
+            or record.id==656 and (side==1 or side==2) and 6223
+        if yards then return yards/420 end
+    end
+    local r=build==71619 and record and not record.held and forecastTransfer71619[record.id]
+    if r and d and (record.id~=461 and record.id~=491 and record.id~=95884
+            or read(AT.GetLevelGuideSilverpineForecast,record.id,d,build))
+        and (record.id~=498 and record.id~=503 and record.id~=506 and record.id~=507 and record.id~=508 and record.id~=533
+            or read(AT.GetLevelGuideKruskForecast,record.id,d,build))
+        and (record.id~=3981 or read(AT.GetLevelGuideRoyalRescueForecast,record.id,d,build))
+        and (record.id~=2198 and record.id~=2200 and record.id~=2204
+            or read(AT.GetLevelGuideNecklaceForecast,record.id,d,build))
+        and (record.id~=3821 and record.id~=3822
+            or read(AT.GetLevelGuideDreadmaulForecast,record.id,d,build))
+        and (record.id~=3906 and record.id~=4262 and record.id~=6562
+            or read(AT.GetLevelGuideExteriorDungeonForecastRule,record.id,d,build))
+        and (record.id~=2759 and record.id~=2760
+            or read(AT.GetLevelGuideMithrilForecastRule,record.id,d,build))
+        and record.name==r[6] and record.level==r[2]
+        and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4] and d[5]==r[5] and d[9]==r[6] then
+        return r[7]/420
+    end
+end
+-- Both exact instances of this breadcrumb were present in 71619.
+-- The current Forever player report and guide explicitly confirm
+-- Tabetha's Task is not a required completion for Tiara of the Deep.
+-- Only the old sequence-only inference is relaxed, never an authored hard
+-- prior, campaign requirement, live quest-log restriction or actual offer.
+-- https://www.wowhead.com/forever/quest=2861/tabethas-task
+-- https://www.foreverwiki.net/w/Tabetha%27s_Task/
+local function forecastOptionalBreadcrumb71619(q,d,place,build)
+    local parent=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[2861]
+    if build==71619 and q==2846 and d and d[1]==40 and d[2]==46 and d[3]==1176 and d[4]==81
+        and d[5]=="ffffffffffffffff" and d[9]=="Tiara of the Deep"
+        and parent and parent[1]==40 and parent[2]==46 and parent[3]==1176 and parent[4]==81
+        and parent[5]=="ffffffffffffffff" and parent[9]=="Tabetha's Task"
+        and place and place.kind=="dungeon" and place.name=="Zul'Farrak" then return 2861 end
+end
 -- Top 10 area-wide opportunity model. Separate from the actionable prospect
 -- reducer and Auto/Journey. A catalog projection never grants an action.
 do
@@ -3597,7 +4089,17 @@ do
     -- effort unit above the usual five-unit fixed overhead. Harder
     -- quests use the existing relative challenge penalty. These are
     -- assumptions, not measured completion times or full clear times.
-    function AT.EstimateTop10QuestMinutes(record,quest,data,dungeon,playerLevel)
+    -- Use only the exact prior-build Forever directed taxi duration,
+    -- already shipped in the addon's measured-leg dataset. No taxi
+    -- execution, fare claim, speed perk assumption or live API read.
+    function AT.GetLevelingFlightTrainingTaxiMinutes(record,data,build,side)
+        local r=record and not record.held and read(AT.GetLevelGuideFlightTrainingForecast, record.id,data,build)
+        if not (r and side==r[6] and record.name==data[9] and record.level==data[2] and r[11]>0 and r[12]>0) then return end
+        local rows=AT.ForeverTaxiLegEstimates and AT.ForeverTaxiLegEstimates["71542"]
+        local seconds=rows and rows[r[11]] and rows[r[11]][r[12]]
+        if ordinary(seconds) and type(seconds)=="number" and seconds>0 and seconds<3600 then return seconds/60 end
+    end
+    function AT.EstimateTop10QuestMinutes(record,quest,data,dungeon,playerLevel,build,side,materialCounts)
         local t=AT.ForeverTop10QuestTime and AT.ForeverTop10QuestTime[record.id]
         if t and t.title==record.name and t.level==record.level and t.source=="Wowhead"
             and type(t.url)=="string" and (t.url:match("^https://www%.wowhead%.com/forever/quest="..record.id.."[^%d]")
@@ -3606,23 +4108,140 @@ do
             return t.minutes,"Wowhead"
         end
         if quest and quest.status=="Turn in" and quest.journeyLiveIncomplete~=true then return 2,"model" end
+        local royal=read(AT.GetLevelGuideRoyalRescueForecast,record.id,data,build)
+        if royal and royal[7]=="continental" then
+            -- Actual required route crosses continents. No reliable
+            -- unlocked travel/flight/zeppelin timing evidence. Never
+            -- substitute a local dungeon overhead for the complete trip.
+            return nil,"unknown"
+        end
+        local smith=read(AT.GetLevelGuideMithrilForecastRule,record.id,data,build)
+        if smith and record.id==2757 then return nil,"unknown" end -- cross-continent route/time not measured
         local base=dungeon and 15 or 3
+        local training=not record.held and read(AT.GetLevelGuideFlightTrainingForecast,record.id,data,build)
+        if training and side==training[6] and record.name==data[9] and record.level==data[2] then
+            -- Supplied items and conversation/local handoffs have no
+            -- acquisition effort. Directed leg includes actual ride estimate;
+            -- three modeled minutes allow local handoffs/walk to contacts.
+            -- If the measured leg is missing, retain XP and unknown time.
+            if training[11]>0 then
+                local taxi=AT.GetLevelingFlightTrainingTaxiMinutes(record,data,build,side)
+                if not taxi then return nil,"unknown" end
+                return base+taxi,"model"
+            end
+            return base,"model"
+        end
+        local transfer=AT.GetLevelingForecastTransferMinutes(record,data,build,side) or 0
         local challenge=id(playerLevel) and id(record.level) and 1+.14*math.max(0,record.level-playerLevel-3) or 1
+        local fieldChain=read(AT.GetLevelGuideAllianceFieldForecast,record.id,data,build)
+        if fieldChain and side==1 and record.name==data[9] and record.level==data[2] then
+            local q=record.id
+            local function carried(item)
+                local v=read(C_Item and C_Item.GetItemCount,item,false,false,false,false)
+                v=quantity(v) and v or false
+                if materialCounts then materialCounts[item]=v end
+                return v
+            end
+            if q==627 then
+                -- Bloodstone ore is traded/mined in Arathi, not a local
+                -- kill drop. No local completion rate without four ore
+                -- already in carried inventory. XP remains in total.
+                local ore=carried(4278)
+                if ore==false or ore<4 then return nil,"unknown" end
+                return base,"model"
+            end
+            if not record.held then
+                if q==317 then
+                    -- Public Forever samples: Crag Boar meat 12842/28215,
+                    -- Young Black Bear fur 3633/9061. Model only missing
+                    -- stacks; no guarantee of an individual drop and no
+                    -- shopping or acquisition action.
+                    local meat,fur=carried(769),carried(6952)
+                    local needMeat,needFur=math.max(0,4-(meat or 0)),math.max(0,2-(fur or 0))
+                    return (base+(needMeat*28215/12842+needFur*9061/3633)*.5)*challenge,"model"
+                end
+                -- Verified supplied-item / object / local handoff stages do
+                -- not require acquiring the quest item a second time.
+                if q~=317 and q~=319 and q~=279 then return base+transfer,"model" end
+                if q==279 then
+                    -- Exact goal: 12 Bluegill and one separate Gobbler head.
+                    -- Public Forever sample 2988/3821, not personal drop odds.
+                    return (base+(12+3821/2988)*.5)*challenge+transfer,"model"
+                end
+            end
+        end
+
+        -- Model exact Althalaxx objectives using public drop samples,
+        -- not guaranteed player-specific rates. The letter is supplied.
+        -- 966: Fanatic 6769/22489; 970: four documented source types
+        -- 1100/23557 combined; 973: Ilkrud 399/433; 1143: Athrikus 179/472.
+        if side==1 and not record.held and read(AT.GetLevelGuideAlthalaxxForecast,record.id,data,build)
+            and record.name==data[9] and record.level==data[2] then
+            local q=record.id
+            local effort=q==966 and 4*22489/6769*.5 or q==970 and 23557/1100*.5
+                or q==973 and 433/399*.5 or q==1143 and 472/179*.5 or q==1140 and 5 or 0
+            return (base+effort)*challenge+transfer,"model"
+        end
+        -- Current public loot observations for the two actual item starters.
+        -- These are observed sample counts, not guaranteed individual drop
+        -- odds. Use expected kill effort only before the item is in bags.
+        -- https://www.wowhead.com/forever/npc=1939/rot-hide-brute (735/32369)
+        -- https://www.wowhead.com/forever/item=271343/note-scrap (1380/24405)
+        if not record.held and read(AT.GetLevelGuideSilverpineForecast,record.id,data,build) then
+            local expected=record.id==460 and 32369/735 or record.id==95884 and 24405/1380
+            if expected then
+                local carried=quest and quest.giver and quest.giver.carried==true
+                    and quest.giver.item==(record.id==460 and 3317 or 271343)
+                return (base+(carried and 0 or expected*.5))*challenge+transfer,"model"
+            end
+        end
+        -- Only inactive forecast rows use the newer static objective mix.
+        -- Use the existing effort reducer (including known drop rates),
+        -- not a second made-up completion-time scale. No live reward query.
+        local timingRows=not record.held and timingDefinition71619(record.id,data,build)
+        if timingRows then
+            local timingData={}
+            for k,value in pairs(data) do timingData[k]=value end
+            timingData[10]=timingRows
+            local score=read(AT.ScoreLevelGuideQuest,record.id,timingData,playerLevel,1,
+                {held=false,status="In range",level=record.level,queryReward=false})
+            if score and ordinary(score.work) and type(score.work)=="number" and score.work>=0 and score.work<100000 then
+                return (base+math.max(0,score.work-5)*.5)*challenge+transfer,"model"
+            end
+            -- The exact source rows still allow the existing fallback
+            -- effort model if the optional scorer is unavailable.
+            data=timingData;quest=nil
+        end
         if quest and not quest.workEstimateIncomplete and ordinary(quest.work) and type(quest.work)=="number"
             and quest.work>=0 and quest.work<100000 then
-            return (base+math.max(0,quest.work-5)*.5)*challenge,"model"
+            return (base+math.max(0,quest.work-5)*.5)*challenge+transfer,"model"
         end
         if not data or type(data[10])~="table" or record.held then return end
-        local minutes=base
+        local minutes,hasItems=base,false
         for _,o in ipairs(data[10]) do
             if not quantity(o[3]) or o[3]==0 then return end
             if o[1]==1 then minutes=minutes+o[3]*.5
-            elseif o[1]==2 then minutes=minutes+o[3]*1.25
+            elseif o[1]==2 then minutes=minutes+o[3]*1.25;hasItems=true
             else minutes=minutes+math.min(o[3],3)*2.5 end
+        end
+        -- An eligible catalog-only quest may have no rendered giver row,
+        -- but its exact objective IDs can still have bundled drop evidence.
+        -- Use the same solo effort reducer used by a recorded quest row;
+        -- otherwise missing giver coordinates would make rare drops appear
+        -- artificially fast (or plentiful drops artificially slow). No
+        -- native reward/quest-progress read, no new offer or route evidence.
+        -- Keep the ordinary fixed estimates where no drop evidence exists.
+        if hasItems and not timingRows then
+            local score=read(AT.ScoreLevelGuideQuest,record.id,data,playerLevel,1,
+                {held=false,status="In range",level=record.level,queryReward=false})
+            if score and score.lootEvidence and ordinary(score.work) and type(score.work)=="number"
+                and score.work>=0 and score.work<100000 then
+                return (base+math.max(0,score.work-5)*.5)*challenge+transfer,"model"
+            end
         end
         -- Dungeon quest estimates are individually summed, as requested;
         -- they do not include group finder wait or shared-run savings.
-        return minutes*challenge,"model"
+        return minutes*challenge+transfer,"model"
     end
     local function add(g,xp,quality,minutes,timing,conditional)
         g.count=g.count+1
@@ -3647,6 +4266,25 @@ do
             and id(snapshot.level) and snapshot.level<60 and t.level==snapshot.level
             and snapshot.level==read(UnitLevel,"player") and snapshot.historyLoaded==true
     end
+    -- A one-off three-minute quest is not a sustainable leveling zone.
+    -- Use the player's actual XP remaining to next level as a transparent
+    -- plan horizon; do not invent inter-zone travel minutes. The displayed
+    -- raw XP/hour and total XP remain unchanged, while a short prospect
+    -- receives proportionally less ranking weight. A complete level's worth
+    -- of eligible work preserves the original rate-first order.
+    function AT.RefreshLevelingZoneRankingScores(stats,expectedLevel)
+        if type(stats)~="table" then return end
+        local c=read(AT.ReadCurrentLevelingXPContext,expectedLevel)
+        local gap=c and quantity(c.xp) and quantity(c.maximum) and c.maximum>c.xp and c.maximum-c.xp
+        for _,z in pairs(stats) do
+            local o=z.optimal
+            if o then
+                o.nextLevelGap=gap or nil
+                o.nextLevelCoverage=gap and math.min(1,o.xp/gap) or nil
+                o.rankScore=o.xpHour and o.nextLevelCoverage and o.xpHour*o.nextLevelCoverage or nil
+            end
+        end
+    end
     function AT.GetLevelingTop10ZoneTotals(snapshot,scope)
         local result={}
         if not AT.IsLevelingTop10SnapshotEligible(snapshot) then return result end
@@ -3655,7 +4293,42 @@ do
         if version~="1.60.1" or not ordinary(build) then return result end
         build=tonumber(build)
         if build~=71542 and build~=71619 then return result end
-        local byName,byMap,records,witnesses={},{},{},{}
+        local byName,byMap,records,witnesses,forecastNodes={},{},{},{},{}
+        local resourceReactions,purse={},nil
+        local purseRead=false
+        snapshot.levelingForecastMoneyRelevant=nil
+        local forecastMaterialCounts={}
+        snapshot.levelingForecastMaterialCounts=forecastMaterialCounts
+        local function resourceState(qid,d)
+            local rows=resourceDefinition71619(qid,d,build)
+            if rows==false then return false,0 end
+            if not rows then return true,0 end
+            local fee,covered=0,true
+            for _,r in ipairs(rows) do
+                if r[1]==8 then
+                    fee=fee+r[3]
+                    snapshot.levelingForecastMoneyRelevant=true
+                    if not purseRead then
+                        purseRead=true;local coins=read(GetMoney)
+                        if ordinary(coins) and type(coins)=="number" and coins>=0
+                            and coins<=9007199254740991 and coins%1==0 then purse=coins end
+                    end
+                elseif r[1]==6 then
+                    local reaction=resourceReactions[r[2]]
+                    if reaction==nil then
+                        local f=read(C_Reputation and C_Reputation.GetFactionDataByID,r[2])
+                        if ordinary(f) and type(f)=="table" and ordinary(f.factionID)
+                            and f.factionID==r[2] and ordinary(f.isHeader) and f.isHeader==false and ordinary(f.reaction)
+                            and type(f.reaction)=="number" and f.reaction>=1 and f.reaction<=8
+                            and f.reaction%1==0 then reaction=f.reaction else reaction=false end
+                        resourceReactions[r[2]]=reaction
+                    end
+                    if reaction==false or reaction<r[3] then covered=false end
+                end
+            end
+            if fee>0 and (purse==nil or fee>purse) then covered=false end
+            return covered,fee
+        end
         local function witness(q)
             if id(q.id) then
                 local list=witnesses[q.id] or {}
@@ -3705,6 +4378,48 @@ do
                     records[q.id]={place=p,record={id=q.id,name=q.name,min=q.min,level=q.level,
                         held=q.held,offered=q.status=="Pick up",top10Eligible=true}}
                 end
+            end
+        end
+        -- A randomly assigned stage is one payout, not four hypothetical
+        -- zone/dungeon opportunities. Require the actual census assignment.
+        -- A paid sibling settles the family, conflicting simultaneous claims
+        -- are withheld rather than picking a random ID. No action is created.
+        local randomFamilies={{8962,8963,8964,8965},{8966,8967,8968,8969},
+            {8985,8986,8987,8988},{8989,8990,8991,8992}}
+        local function paidTier(qid)
+            return snapshot.completed and snapshot.completed[qid]==true
+                and not (snapshot.listedQuestIDs and snapshot.listedQuestIDs[qid]
+                    or snapshot.pendingAccepted and snapshot.pendingAccepted[qid]
+                    or snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[qid]
+                    or snapshot.retiredPending and snapshot.retiredPending[qid])
+        end
+        for stage,list in ipairs(randomFamilies) do
+            local choice,conflict,settled=nil,false,false
+            for _,qid in ipairs(list) do
+                local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+                if read(AT.GetLevelGuideRandomTierStage,qid,d,build)==stage then
+                    if paidTier(qid) then settled=true end
+                    local r=records[qid] and records[qid].record
+                    if r then
+                        local q=matchingWitness(qid,r)
+                        local exact=r.randomTierAssigned=="held" and r.held==true
+                            and snapshot.listedQuestIDs and snapshot.listedQuestIDs[qid]==true
+                            or r.randomTierAssigned=="offer" and r.offered==true
+                        -- Native-only fallback has no typed census marker;
+                        -- corroborate an actual held row, not a map hint.
+                        exact=exact or q and q.held==true and q.confirmed==true and r.held==true
+                            and snapshot.listedQuestIDs and snapshot.listedQuestIDs[qid]==true
+                        if exact then
+                            if choice and choice~=qid then conflict=true end
+                            choice=qid
+                        end
+                    end
+                end
+            end
+            for _,qid in ipairs(list) do
+                local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+                if read(AT.GetLevelGuideRandomTierStage,qid,d,build)==stage
+                    and (settled or conflict or qid~=choice) then records[qid]=nil end
             end
         end
         local ids={}
@@ -3766,8 +4481,17 @@ do
                     addTarget(map,name)
                 end
                 for _,name in ipairs(type(membership)=="table" and membership or {}) do addDungeon(name) end
+                local exterior=read(AT.GetLevelGuideExteriorDungeonForecastRule,qid,exactData,build)
+                local referral=exterior and exterior[10]=="referral"
+                local necklace=read(AT.GetLevelGuideNecklaceForecast,qid,exactData,build)
+                local necklaceCity=necklace and necklace[8]
+                if necklace then addDungeon("Uldaman") end
+                local royal=read(AT.GetLevelGuideRoyalRescueForecast,qid,exactData,build)
+                local royalCity=royal and royal[7]=="city"
+                if royal then addDungeon("Blackrock Depths") end
+                if exterior then addDungeon(exterior[9]) end
                 if #dungeonNames==0 and p.kind=="dungeon" then addDungeon(p.name) end
-                local handinMap
+                local handinMap,cityWorkMap
                 if #dungeonNames>0 then
                     -- A quest can be collected in a different zone from the
                     -- instance entrance. Both are genuine dungeon quest
@@ -3777,8 +4501,18 @@ do
                     local function contact(map)
                         for _,name in ipairs(dungeonNames) do addTarget(map,name) end
                     end
+                    -- The optional Zul'Farrak referral ends outdoors in
+                    -- Dustwallow Marsh. Count that destination alongside
+                    -- the dungeon association, never fabricate a start.
+                    if build==71619 and qid==2861 and exactData and exactData[1]==40 and exactData[2]==46
+                        and exactData[3]==1176 and exactData[4]==81 and exactData[5]=="ffffffffffffffff"
+                        and exactData[9]=="Tabetha's Task" then contact(1445) end
                     local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
                     if p.kind=="zone" and exactData then contact(p.map) end
+                    -- Both the recorded outdoor work chart and exact
+                    -- faction's pickup chart are related dungeon prep;
+                    -- count each payout only once per zone.
+                    if exterior and exterior[6]==side then contact(exterior[7]);contact(exterior[8]) end
                     -- Authoritative static quest-specific giver rows, not an
                     -- arbitrary actor or the player's present location. A
                     -- neutral/unspecified row cannot override opposing evidence.
@@ -3824,32 +4558,98 @@ do
                         and not q.journeyLiveIncomplete and id(q.journeyTurnInMap) and byMap[q.journeyTurnInMap] then
                         handinMap=q.journeyTurnInMap;contact(handinMap)
                     end
-                elseif byMap[p.map] then addTarget(p.map) end
+                elseif byMap[p.map] then
+                    local _,componentChart=read(AT.GetLevelGuideRandomTierStage,qid,exactData,build)
+                    local fieldChain=read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build)
+                    local training=read(AT.GetLevelGuideFlightTrainingForecast,qid,exactData,build)
+                    local althalaxx=read(AT.GetLevelGuideAlthalaxxForecast,qid,exactData,build)
+                    local krusk=read(AT.GetLevelGuideKruskForecast,qid,exactData,build)
+                    local myzrael=read(AT.GetLevelGuideMyzraelForecast,qid,exactData,build)
+                    local chart=componentChart or fieldChain and fieldChain[8] or training and training[8] or althalaxx and althalaxx[5] or myzrael and myzrael[8] or krusk and krusk[6] or exactData and read(AT.GetLevelGuideDreadmaulForecast,qid,exactData,build)
+                        or exactData and read(AT.GetLevelGuideNewZoneWorkChart,qid,exactData,build)
+                    if chart and byMap[chart] and not (q and q.held and q.status=="Turn in"
+                        and id(q.journeyTurnInMap) and q.journeyTurnInMap~=chart) then addTarget(chart)
+                    else addTarget(p.map) end
+                else
+                    local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
+                    cityWorkMap=forecastOutdoorCityWork71619(qid,exactData,p,build,side,q)
+                    local fieldChain=read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build)
+                    if not cityWorkMap and fieldChain and side==1 and p.kind=="zone"
+                        and fieldChain[11]>0 and p.map==fieldChain[11] then
+                        -- Associate the actual final city deliveries with
+                        -- their originating Wetlands chain, never a city rank.
+                        cityWorkMap=fieldChain[8]
+                    end
+
+                    local training=read(AT.GetLevelGuideFlightTrainingForecast,qid,exactData,build)
+                    if not cityWorkMap and training and side==training[6] and p.kind=="zone" and p.map==training[13] then
+                        cityWorkMap=training[8]
+                    end
+
+                    local smith=read(AT.GetLevelGuideMithrilForecastRule,qid,exactData,build)
+                    if not cityWorkMap and smith and smith[6]==side and p.map==smith[8]
+                        and (qid==2757 or qid==2759)
+                        and not (q and q.held and q.status=="Turn in" and q.journeyTurnInMap~=1434) then cityWorkMap=1434 end
+                    if cityWorkMap then addTarget(cityWorkMap) end
+                end
+                -- Forecast nodes stay separate from actual pickup/route state.
+                -- Retain even a city prerequisite as work, never as a ranked city.
+                -- The exact exterior travel-only referral is dungeon-related
+                -- XP for display, but does not require an instance or group.
+                -- Preserve the source tag and rewards; only the pure current
+                -- fitness classifier receives the signed solo travel phase.
+                local fitData=exactData
+                if referral then
+                    fitData={};for k,v in pairs(exactData) do fitData[k]=v end
+                    fitData[4]=0
+                end
+                local instance=not referral and #dungeonNames>0 and (byName[dungeonNames[1]] or true) or nil
+                local minutes,timing=AT.EstimateTop10QuestMinutes(r,q,exactData,not necklaceCity and not royalCity and not referral and #dungeonNames>0,rewardLevel,build,
+                    snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2,forecastMaterialCounts)
+                local fit=AT.ClassifyLevelingOptimalQuest and AT.ClassifyLevelingOptimalQuest(r,q,fitData,snapshot,instance)
+                local locked=r.locked or q and q.locked
+                local openFit=locked and exactData and AT.ClassifyLevelingOptimalQuest
+                    and AT.ClassifyLevelingOptimalQuest(r,q,fitData,snapshot,instance,true) or fit
+                local prerequisiteFit=exactData and AT.ClassifyLevelingOptimalQuest
+                    and AT.ClassifyLevelingOptimalQuest(r,q,fitData,snapshot,instance,true,true)
+                local resourceCovered,fee=false,0
+                if openFit and openFit.bucket=="now" or prerequisiteFit and prerequisiteFit.bucket=="now" then
+                    resourceCovered,fee=resourceState(qid,exactData)
+                    if qid==2757 and not minutes and read(AT.GetLevelGuideMithrilForecastRule,qid,exactData,build) then resourceCovered=false end
+                    if qid==627 and not minutes and read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build) then resourceCovered=false end
+                end
+                local distinctStage=distinctForecastStage71619(qid,exactData,build,
+                    snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2)
+                local node={id=qid,record=r,witness=q,data=exactData,place=p,targets=targets,
+                    distinctStage=distinctStage,
+                    resourceCovered=resourceCovered,fee=fee,
+                    amount=amount,quality=quality,minutes=minutes,timing=timing,
+                    fit=fit,openFit=openFit,prerequisiteFit=prerequisiteFit,locked=not not locked,
+                    dungeon=not referral and #dungeonNames>0,handinMap=handinMap,
+                    exteriorPrep=exterior and exterior[10] or necklaceCity and "city" or royalCity and "orgrimmar_city"
+                        or royal and royal[7]=="continental" and "orgrimmar_transfer" or nil}
+                forecastNodes[qid]=node
                 for map,names in pairs(targets) do
                     local zone=result["zone:"..map]
                     if not zone then
-                        zone={outdoor=group(),dungeon=group(),total=group(),optimal=group(),deferred=group(),bands={},dungeons={},seen={},place=byMap[map]}
+                        zone={outdoor=group(),dungeon=group(),total=group(),optimal=group(),deferred=group(),bands={},dungeons={},seen={},entries={},place=byMap[map]}
                         result["zone:"..map]=zone
                     end
                     -- Count the same reward once per zone, even when it
                     -- has multiple dungeon memberships or duplicate starts.
-                    local variant=q and q.variantKey
+                    local variant=not distinctStage and not read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build)
+                        and q and q.variantKey
                     if not zone.seen[qid] and not (variant and zone.seen[variant]) then
                         zone.seen[qid]=true
                         if variant then zone.seen[variant]=true end
                         local conditional=r.locked or not (r.held or r.offered)
                             or q and (q.levelingPayoutDelay or q.levelingReputationDelay)
-                        local minutes,timing=AT.EstimateTop10QuestMinutes(r,q,exactData,#names>0,rewardLevel)
-                        local instance=#names>0 and (byName[names[1]] or true) or nil
-                        local fit=AT.ClassifyLevelingOptimalQuest and AT.ClassifyLevelingOptimalQuest(r,q,exactData,snapshot,instance)
-                        local now=fit and fit.bucket=="now" and (#names==0 or map==handinMap)
+                        zone.entries[#zone.entries+1]={node=node,conditional=conditional,dungeonNames=#names>0 and names or nil}
                         add(zone.total,amount,quality,minutes,timing,conditional)
-                        add(now and zone.optimal or zone.deferred,amount,quality,minutes,timing,conditional)
                         if fit and fit.bandMin then
                             local b=zone.bands[fit.bandMin] or {label=fit.bandLabel,total=group(),optimal=group()}
                             zone.bands[fit.bandMin]=b
                             add(b.total,amount,quality,minutes,timing,conditional)
-                            if now then add(b.optimal,amount,quality,minutes,timing,conditional) end
                         end
                         if #names>0 then
                             add(zone.dungeon,amount,quality,minutes,timing,conditional)
@@ -3857,27 +4657,452 @@ do
                             local name=table.concat(names," / ")
                             zone.dungeons[name]=zone.dungeons[name] or group()
                             add(zone.dungeons[name],amount,quality,minutes,timing,conditional)
-                        else add(zone.outdoor,amount,quality,minutes,timing,conditional) end
+                        else
+                            add(zone.outdoor,amount,quality,minutes,timing,conditional)
+                            if cityWorkMap and map==cityWorkMap then
+                                zone.capitalWork=zone.capitalWork or group()
+                                add(zone.capitalWork,amount,quality,minutes,timing,conditional)
+                            end
+                        end
                     end
                 end
             end
         end
-        for _,z in pairs(result) do
-            for _,t in ipairs({z.total,z.optimal,z.deferred}) do
-                if t.unknown==0 and t.timed==t.count and t.minutes>0 then t.xpHour=math.floor(t.xp*60/t.minutes+.5) end
-            end
-            z.seen=nil
+        -- A locked follow-up is forecastable only when its entire remaining
+        -- prerequisite graph is reachable at the current character level.
+        -- Hard AND groups stay AND, signed alternatives stay faction-filtered
+        -- OR, and the recorded sequence is a forecast, never offer authority.
+        local db=AT.NQTDB or {}
+        local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
+        local function paid(qid)
+            return snapshot.completed[qid]==true and not (snapshot.listedQuestIDs and snapshot.listedQuestIDs[qid]
+                or snapshot.pendingAccepted and snapshot.pendingAccepted[qid]
+                or snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[qid]
+                or snapshot.retiredPending and snapshot.retiredPending[qid])
         end
+        local function requirements(n)
+            local groups={}
+            local function all(list)
+                for _,v in ipairs(type(list)=="table" and list or {}) do
+                    if id(v) then groups[#groups+1]={v} end
+                end
+            end
+            local function any(list)
+                if type(list)=="table" and #list>0 then groups[#groups+1]=list end
+            end
+            local qid=n.id
+            local distinct=n.distinctStage
+            if distinct and distinct[4][1]==qid then all({distinct[3][1]}) end
+            all(db.RecordedStartPrerequisites and db.RecordedStartPrerequisites[qid])
+            local campaign=n.data and read(AT.GetLevelGuideCampaignRule,qid,n.data)
+            all(campaign and campaign[7])
+            local outdoor=n.data and (read(AT.GetLevelGuideForecastOutdoorAlternative,qid,n.data,n.place,build)
+                or read(AT.GetLevelGuideOutdoorPaidPrior,qid,n.data,n.place))
+            if outdoor then
+                local priors=type(outdoor[10])=="table" and outdoor[10] or {outdoor[10]}
+                if outdoor[11] then
+                    local eligible={}
+                    for i,v in ipairs(priors) do
+                        if outdoor[11][i]==0 or outdoor[11][i]==side then eligible[#eligible+1]=v end
+                    end
+                    if #eligible==0 then return nil end
+                    any(eligible)
+                else all(priors) end
+            end
+            local signed=recordedCatalogParents[qid]
+            if signed and n.place.map==signed[2] and (signed[4]==0 or signed[4]==side) then all({signed[1]}) end
+            local prior=n.data and read(AT.GetLevelingCatalogPayoutPrerequisite,qid,n.record.name)
+            if prior==false then return nil end
+            if id(prior) then all({prior}) end
+            -- The observed current faction branch for the Mithril Order
+            -- is not the old single Alliance-only sequence edge. Its
+            -- three lessons share one earlier paid stage. Forecast only.
+            local smith=n.data and read(AT.GetLevelGuideMithrilForecastRule,qid,n.data,build)
+            if smith then
+                local function exact(v)
+                    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[v]
+                    return read(AT.GetLevelGuideMithrilForecastRule,v,d,build)
+                end
+                if qid==2757 then
+                    if not exact(2756) then return nil end
+                    all({2756})
+                elseif qid==2759 then
+                    if not exact(2758) then return nil end
+                    -- The older alternate Origins record is listed separately
+                    -- on Wowhead; accept only a genuinely observed paid flag.
+                    local choices={2758}
+                    local older=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[80241]
+                    if paid(80241) and older and older[1]==40 and older[2]==40 and older[3]==0
+                        and older[4]==0 and older[5]=="ffffffffffffffff" and older[9]=="The Origins of Smithing"
+                        and type(older[10])=="table" and #older[10]==1 and older[10][1][1]==2
+                        and older[10][1][2]==6040 and older[10][1][3]==6 then choices[#choices+1]=80241 end
+                    any(choices)
+                elseif qid==2760 then
+                    local parent=side==1 and 2759 or 2757
+                    if not exact(parent) then return nil end
+                    all({parent})
+                elseif qid==2761 or qid==2762 or qid==2763 then
+                    if not exact(2760) then return nil end
+                    all({2760})
+                end
+            end
+            -- Current Forever assignments are independent across four
+            -- exclusive stages. Common follow-ups accept any one paid
+            -- branch, not the arbitrary sequence predecessor in the cache.
+            local stage=n.data and read(AT.GetLevelGuideRandomTierStage,qid,n.data,build)
+            local common=n.data and read(AT.GetLevelGuideTierCommonForecastPlacement,qid,n.data,build)
+            local prev=stage==2 and 1 or stage==4 and 3
+                or common and qid==8970 and 2 or common and qid==8994 and 4
+            if prev then
+                local choices={}
+                for _,v in ipairs(randomFamilies[prev]) do
+                    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[v]
+                    if read(AT.GetLevelGuideRandomTierStage,v,d,build)==prev then choices[#choices+1]=v end
+                end
+                if #choices==0 then return nil end
+                any(choices)
+            end
+            if qid==8995 and n.data and n.data[1]==58 and n.data[2]==60 and n.data[3]==1583 and n.data[4]==81
+                and n.data[5]=="ffffffffffffffff" and n.data[9]=="Mea Culpa, Lord Valthalak"
+                and #n.data[10]==2 and n.data[10][1][1]==1 and n.data[10][1][2]==16042 and n.data[10][1][3]==1
+                and n.data[10][2][1]==2 and n.data[10][2][2]==22048 and n.data[10][2][3]==1 then
+                local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[8994]
+                if read(AT.GetLevelGuideTierCommonForecastPlacement,8994,d,build)~="dungeon" then return nil end
+                all({8994})
+            end
+            if build==71619 and n.data then
+                local parent=qid==3907 and 3906 or qid==4263 and 4262
+                if parent and n.data[1]==48 and n.data[2]==56 and n.data[3]==1584 and n.data[4]==81
+                    and n.data[5]=="ffffffffffffffff" and n.data[9]==(qid==3907 and "Disharmony of Fire" or "Incendius!")
+                    and type(n.data[10])=="table" and #n.data[10]==(qid==3907 and 2 or 1)
+                    and n.data[10][1][1]==1 and n.data[10][1][2]==9017 and n.data[10][1][3]==1
+                    and (qid~=3907 or n.data[10][2][1]==2 and n.data[10][2][2]==11126 and n.data[10][2][3]==1) then
+                    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[parent]
+                    local e=read(AT.GetLevelGuideExteriorDungeonForecastRule,parent,d,build)
+                    if not (e and e[6]==side) then return nil end
+                    all({parent})
+                end
+            end
+            local fieldChain=read(AT.GetLevelGuideAllianceFieldForecast,qid,n.data,build)
+            if fieldChain and fieldChain[9]>0 then
+                local parent=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[fieldChain[9]]
+                if side~=1 or not read(AT.GetLevelGuideAllianceFieldForecast,fieldChain[9],parent,build) then return nil end
+                all({fieldChain[9]})
+            end
+            local training=read(AT.GetLevelGuideFlightTrainingForecast,qid,n.data,build)
+            if training and training[9]>0 then
+                local parent=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[training[9]]
+                if side~=training[6] or not read(AT.GetLevelGuideFlightTrainingForecast,training[9],parent,build) then return nil end
+                all({training[9]})
+            end
+            local tower=read(AT.GetLevelGuideAlthalaxxForecast,qid,n.data,build)
+            if tower and tower[6] then
+                local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[tower[6]]
+                if side~=1 or not read(AT.GetLevelGuideAlthalaxxForecast,tower[6],d,build) then return nil end
+                all({tower[6]})
+            end
+            local silverpine=read(AT.GetLevelGuideSilverpineForecast,qid,n.data,build)
+            if silverpine and silverpine[8] then
+                local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[silverpine[8]]
+                if not read(AT.GetLevelGuideSilverpineForecast,silverpine[8],d,build) then return nil end
+                all({silverpine[8]})
+            end
+            local myzrael=read(AT.GetLevelGuideMyzraelForecast,qid,n.data,build)
+            if myzrael then
+                local parent=qid==687 and (side==1 and 653 or 688) or myzrael[9]
+                if parent then
+                    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[parent]
+                    if not read(AT.GetLevelGuideMyzraelForecast,parent,d,build) then return nil end
+                    all({parent})
+                end
+            end
+            local krusk=read(AT.GetLevelGuideKruskForecast,qid,n.data,build)
+            if krusk and qid==533 then
+                local choices={}
+                for _,v in ipairs({498,549})do
+                    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[v]
+                    if read(AT.GetLevelGuideKruskForecast,v,d,build) then choices[#choices+1]=v end
+                end
+                if side~=2 or #choices==0 then return nil end
+                any(choices)
+            elseif krusk and krusk[7] then
+                local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[krusk[7]]
+                if side~=2 or not read(AT.GetLevelGuideKruskForecast,krusk[7],d,build) then return nil end
+                all({krusk[7]})
+            end
+            local royal=read(AT.GetLevelGuideRoyalRescueForecast,qid,n.data,build)
+            if royal then
+                local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[royal[6]]
+                local validParent=royal[6]==3906 and read(AT.GetLevelGuideExteriorDungeonForecastRule,3906,d,build)
+                    or read(AT.GetLevelGuideRoyalRescueForecast,royal[6],d,build)
+                if side~=2 or not validParent then return nil end
+                all({royal[6]})
+            end
+            local necklace=read(AT.GetLevelGuideNecklaceForecast,qid,n.data,build)
+            if necklace and necklace[7] then
+                local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[necklace[7]]
+                if side~=1 or not read(AT.GetLevelGuideNecklaceForecast,necklace[7],d,build) then return nil end
+                all({necklace[7]})
+            end
+            if qid==3822 and read(AT.GetLevelGuideDreadmaulForecast,qid,n.data,build) then
+                local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[3821]
+                if side~=2 or not read(AT.GetLevelGuideDreadmaulForecast,3821,d,build) then return nil end
+                all({3821})
+            end
+            local observedPrior=forecastPaidPrior71619(qid,n.data,n.place,build,side)
+            if observedPrior==false then return nil end
+            if id(observedPrior) then all({observedPrior}) end
+            if #groups==0 and n.locked then
+                -- The same recorded sequence used by the census is a
+                -- prospective dependency only. Ambiguous branch options
+                -- use one reachable predecessor, not all faction variants.
+                local candidates={}
+                local optional=forecastOptionalBreadcrumb71619(qid,n.data,n.place,build)
+                local matchedOptional=false
+                for _,v in ipairs(db.GuideChainPredecessors and db.GuideChainPredecessors[qid] or {}) do
+                    if optional and v==optional then matchedOptional=true
+                    elseif id(v) and v~=qid and not (AT.QuestSearchDifferentEligibility and AT.QuestSearchDifferentEligibility[v]==qid
+                        or AT.QuestSearchUnpaired and AT.QuestSearchUnpaired[v]==qid) then candidates[#candidates+1]=v end
+                end
+                any(candidates)
+                if matchedOptional and #groups==0 then return groups end
+            end
+            if n.locked and #groups==0 then return nil end
+            return groups
+        end
+        local memo,visiting={},{}
+        local function resolve(qid,depth)
+            if paid(qid) then return {} end
+            if visiting[qid] or depth>128 then return end
+            local n=forecastNodes[qid]
+            if not n or not n.resourceCovered or not (n.openFit and n.openFit.bucket=="now" or depth>0 and n.prerequisiteFit
+                and n.prerequisiteFit.bucket=="now") or n.dungeon and not n.handinMap then return end
+            if memo[qid]~=nil then return memo[qid] or nil end
+            visiting[qid]=true
+            local closure={[qid]=true}
+            local live=n.fit and n.fit.confirmed and n.fit.bucket=="now" and (n.record.held or n.record.offered)
+            local groups=live and {} or requirements(n)
+            if not groups then visiting[qid]=nil;return end
+            for _,choices in ipairs(groups) do
+                local best,bestCost,bestID
+                for _,parent in ipairs(choices) do
+                    local branch=resolve(parent,depth+1)
+                    if branch then
+                        local cost=0
+                        for v in pairs(branch) do
+                            if not closure[v] then cost=cost+(forecastNodes[v].minutes or 100000) end
+                        end
+                        if not best or cost<bestCost or cost==bestCost and parent<bestID then
+                            best,bestCost,bestID=branch,cost,parent
+                        end
+                    end
+                end
+                if not best then visiting[qid]=nil;return end
+                for v in pairs(best) do closure[v]=true end
+            end
+            visiting[qid]=nil;memo[qid]=closure;return closure
+        end
+        -- A separate all-level workload graph. It uses only the same
+        -- typed eligible census and recorded prerequisites, but may model
+        -- later levels and group quests. It never affects the current
+        -- ranking or the actionable offer path.
+        local laterMemo,laterVisiting={},{}
+        local function resolveLater(qid,depth)
+            if paid(qid) then return {} end
+            if laterVisiting[qid] or depth>128 then return end
+            local n=forecastNodes[qid]
+            if not n or not n.fit or n.fit.bucket=="blocked" or n.fit.bucket=="unknown" then return end
+            if memo[qid] then return memo[qid] end
+            if laterMemo[qid] then return laterMemo[qid] end
+            laterVisiting[qid]=true
+            local closure={[qid]=true}
+            local live=n.fit.confirmed and (n.record.held or n.record.offered)
+            local groups=live and {} or requirements(n)
+            if not groups then laterVisiting[qid]=nil;return end
+            for _,choices in ipairs(groups) do
+                local best,bestCost,bestID
+                for _,parent in ipairs(choices) do
+                    local branch=resolveLater(parent,depth+1)
+                    if branch then
+                        local cost=0
+                        for v in pairs(branch) do
+                            if not closure[v] then cost=cost+(forecastNodes[v].minutes or 100000) end
+                        end
+                        if not best or cost<bestCost or cost==bestCost and parent<bestID then
+                            best,bestCost,bestID=branch,cost,parent
+                        end
+                    end
+                end
+                if not best then laterVisiting[qid]=nil;return end
+                for v in pairs(best) do closure[v]=true end
+            end
+            laterVisiting[qid]=nil;laterMemo[qid]=closure;return closure
+        end
+        for _,z in pairs(result) do
+            local current,dependencies={},{}
+            local candidates={}
+            local function closureFee(closure,paidWork)
+                local fee=0
+                for v in pairs(closure) do
+                    if not paidWork[v] then fee=fee+(forecastNodes[v].fee or 0) end
+                end
+                return fee
+            end
+            for _,e in ipairs(z.entries) do
+                local n=e.node
+                local closure=(not n.dungeon or z.place.map==n.handinMap) and resolve(n.id,0)
+                if closure then
+                    candidates[#candidates+1]={node=n,closure=closure,fee=closureFee(closure,{})}
+                end
+            end
+            -- Independent free quests never lose to a paid one. When the
+            -- purse cannot fund every fee, choose the higher-efficiency
+            -- prospective branch first and debit each distinct stage once.
+            table.sort(candidates,function(a,b)
+                if (a.fee==0)~=(b.fee==0) then return a.fee==0 end
+                local x,y=a.node,b.node
+                local xr=x.amount and x.minutes and x.minutes>0 and x.amount/x.minutes or 0
+                local yr=y.amount and y.minutes and y.minutes>0 and y.amount/y.minutes or 0
+                if xr~=yr then return xr>yr end
+                return x.id<y.id
+            end)
+            local reserved=0
+            for _,e in ipairs(candidates) do
+                local extra=closureFee(e.closure,dependencies)
+                if extra==0 or purse and reserved+extra<=purse then
+                    reserved=reserved+extra
+                    current[e.node.id]=true
+                    for v in pairs(e.closure) do dependencies[v]=true end
+                end
+            end
+            if reserved>0 then z.optimal.feeCopper=reserved end
+            z.forecastByID={}
+            for _,e in ipairs(z.entries) do
+                local n=e.node
+                -- A low/zero-XP stage that unlocks a useful chain is still
+                -- required work. Include its own local payout once, not
+                -- unrelated trivial quests.
+                local needed=dependencies[n.id] and (not n.dungeon or z.place.map==n.handinMap)
+                local now=current[n.id] or needed
+                -- A display receipt for the exact same unique payout that
+                -- feeds the rank. No NPC/offer/route authority is exported.
+                local oreRequirement=n.id==627 and forecastMaterialCounts[4278]~=nil
+                    and side==1 and read(AT.GetLevelGuideAllianceFieldForecast,n.id,n.data,build)~=nil
+                local oreRemaining=oreRequirement and quantity(forecastMaterialCounts[4278])
+                    and math.max(0,4-forecastMaterialCounts[4278]) or nil
+                z.forecastByID[n.id]={id=n.id,name=n.record.name,level=n.record.level,min=n.record.min,
+                    xp=n.amount,quality=n.quality,minutes=n.minutes,now=not not now,
+                    modeledTransfer=n.timing=="model" and AT.GetLevelingForecastTransferMinutes(n.record,n.data,build,side) or nil,
+                    modeledTaxi=n.timing=="model" and AT.GetLevelingFlightTrainingTaxiMinutes(n.record,n.data,build,side) or nil,
+                    oreRequirement=oreRequirement or nil,oreRemaining=oreRemaining,
+                    conditional=not not e.conditional,locked=n.locked,held=not not n.record.held,
+                    sourceName=safeTitle(n.place.name),sourceMap=n.place.map,exteriorPrep=n.exteriorPrep,
+                    dungeon=e.dungeonNames and table.concat(e.dungeonNames," / ") or nil}
+                add(now and z.optimal or z.deferred,n.amount,n.quality,n.minutes,n.timing,e.conditional)
+                if now then
+                    current[n.id]=true
+                    if n.locked or n.distinctStage and n.distinctStage[4][1]==n.id
+                        and not paid(n.distinctStage[3][1]) then
+                        z.optimal.chainCount=(z.optimal.chainCount or 0)+1
+                    end
+                    if n.fit and n.fit.bandMin then
+                        add(z.bands[n.fit.bandMin].optimal,n.amount,n.quality,n.minutes,n.timing,e.conditional)
+                    end
+                end
+            end
+            -- Time for unpaid prerequisites outside the zone must be paid
+            -- too. Count each once, while not crediting another zone's XP.
+            -- In-zone prerequisite time is already included in its own row.
+            for qid in pairs(dependencies) do
+                if not current[qid] then
+                    local n=forecastNodes[qid]
+                    z.externalPrerequisites=z.externalPrerequisites or {}
+                    z.externalPrerequisites[qid]={id=qid,name=n.record.name,level=n.record.level,
+                        minutes=n.minutes,sourceMap=n.place.map,sourceName=safeTitle(n.place.name)}
+                    z.optimal.prerequisiteCount=(z.optimal.prerequisiteCount or 0)+1
+                    -- The all-level subtotal already includes its own
+                    -- deferred records. Only add known outside work not
+                    -- represented by one of those records. Later chains'
+                    -- unknown effort is not invented.
+                    local extraTotal=not z.forecastByID[qid]
+                    if extraTotal then z.total.prerequisiteCount=(z.total.prerequisiteCount or 0)+1 end
+                    if n.minutes then
+                        z.optimal.minutes=z.optimal.minutes+n.minutes
+                        z.optimal.prerequisiteMinutes=(z.optimal.prerequisiteMinutes or 0)+n.minutes
+                        if extraTotal then
+                            z.total.minutes=z.total.minutes+n.minutes
+                            z.total.prerequisiteMinutes=(z.total.prerequisiteMinutes or 0)+n.minutes
+                        end
+                    else
+                        z.optimal.prerequisiteTimeUnknown=true
+                        if extraTotal then z.total.prerequisiteTimeUnknown=true end
+                    end
+                end
+            end
+        end
+        -- Finish every current rank before using its settled dependency
+        -- memos for independent future-only estimates.
+        for _,z in pairs(result) do
+            -- All remaining quest levels include known prerequisites of
+            -- deferred chains as well. Their own in-zone time is already
+            -- in the census; distinct outside stages add time only once.
+            -- An incomplete graph cannot claim a complete all-level rate.
+            local laterDependencies={}
+            for _,e in ipairs(z.entries) do
+                local n=e.node
+                if not z.forecastByID[n.id].now then
+                    local closure=resolveLater(n.id,0)
+                    if closure then
+                        for qid in pairs(closure) do
+                            if not z.forecastByID[qid] and not (z.externalPrerequisites and z.externalPrerequisites[qid]) then laterDependencies[qid]=true end
+                        end
+                    else z.total.prerequisiteTimeUnknown=true end
+                end
+            end
+            for qid in pairs(laterDependencies) do
+                local n=forecastNodes[qid]
+                z.laterPrerequisites=z.laterPrerequisites or {}
+                z.laterPrerequisites[qid]={id=qid,name=n.record.name,level=n.record.level,
+                    minutes=n.minutes,sourceMap=n.place.map,sourceName=safeTitle(n.place.name),later=true}
+                z.total.prerequisiteCount=(z.total.prerequisiteCount or 0)+1
+                if n.minutes then
+                    z.total.minutes=z.total.minutes+n.minutes
+                    z.total.prerequisiteMinutes=(z.total.prerequisiteMinutes or 0)+n.minutes
+                else z.total.prerequisiteTimeUnknown=true end
+            end
+            for _,t in ipairs({z.total,z.optimal,z.deferred}) do
+                if t.unknown==0 and t.timed==t.count and t.minutes>0 and not t.prerequisiteTimeUnknown then
+                    t.xpHour=math.floor(t.xp*60/t.minutes+.5)
+                end
+            end
+            z.seen,z.entries=nil,nil
+        end
+        AT.RefreshLevelingZoneRankingScores(result,level)
         return result
     end
     -- Per-census opportunity read used by both the ranker and dashboard.
     -- A snapshot belongs to a single character, level, faction and chart.
     local opportunitySnapshot,opportunityOwner,opportunityGUID,opportunityLevel,opportunityTotals
+    function AT.CheckLevelingForecastMaterialChange(s)
+        local counts=s and s.levelingForecastMaterialCounts
+        if type(counts)~="table" or not next(counts) or not AT.IsLevelingTop10SnapshotEligible(s) then return false end
+        for item,prior in pairs(counts) do
+            local value=read(C_Item and C_Item.GetItemCount,item,false,false,false,false)
+            value=quantity(value) and value or false
+            if value~=prior then return true end
+        end
+        return false
+    end
+    function AT.InvalidateLevelingZoneOpportunityStats(s)
+        if s==opportunitySnapshot then opportunitySnapshot,opportunityTotals=nil,nil end
+    end
     function AT.GetLevelingZoneOpportunityStats(s)
         local t=s and s.levelingOfferIdentity
         local who=characterKey()
         if not AT.IsLevelingTop10SnapshotEligible(s) then return {} end
-        if opportunitySnapshot==s and opportunityOwner==AT.char and opportunityGUID==who and opportunityLevel==s.level then
+        if opportunitySnapshot==s and opportunityOwner==AT.char and opportunityGUID==who and opportunityLevel==s.level
+            and not AT.CheckLevelingForecastMaterialChange(s) then
+            AT.RefreshLevelingZoneRankingScores(opportunityTotals,s.level)
             return opportunityTotals
         end
         local scope=read(AT.LevelGuideCurrentRewardScope,AT.char,who,t.faction,s.level)
@@ -3899,6 +5124,8 @@ do
             if (x.xp>0)~=(y.xp>0) then return x.xp>0 end
             if (x.known>0)~=(y.known>0) then return x.known>0 end
             if (x.xpHour~=nil)~=(y.xpHour~=nil) then return x.xpHour~=nil end
+            local xr,yr=x.rankScore or x.xpHour,y.rankScore or y.xpHour
+            if xr and yr and xr~=yr then return xr>yr end
             if x.xpHour and x.xpHour~=y.xpHour then return x.xpHour>y.xpHour end
             if x.xp~=y.xp then return x.xp>y.xp end
             if x.unknown~=y.unknown then return x.unknown<y.unknown end
@@ -4233,6 +5460,14 @@ local function prospectProgress(area,level,plan)
     return projection and (unknown>0 and projection.." from listed XP" or projection)
 end
 local function prospectPreview(area,level,top,comparison)
+    local z=top and comparison and comparison.zoneTotal
+    if z then
+        local t,o=z.total,z.optimal
+        return ("Now: %d quests · %s XP  /  All levels: %d quests · %s XP%s"):format(
+            o.count,o.known>0 and rewardNumber(o.xp) or o.count==0 and "0" or "Unknown",
+            t.count,t.known>0 and rewardNumber(t.xp) or "Unknown",
+            t.unknown>0 and (" · "..t.unknown.." unknown rewards") or "")
+    end
     local count,reported,estimated,unknown,scouts,zero,modelZero=prospectEvidence(area)
     local parts,partyPlan
     if top and (area.preferredCount or count)<count then
@@ -15104,7 +16339,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         -- The unflagged call is the existing PLAYER_XP_UPDATE handler.
         if not skipRank and self.areaMode=="topZones" and not focusedArea and not affordability then return self:Update() end
         if not skipRank and areaPicker.suggestedDashboard and areaPicker.suggestedDashboard:IsShown()
-            and areaPicker.suggestedDashboard.RefreshXPProjection then areaPicker.suggestedDashboard:RefreshXPProjection() end
+            and areaPicker.suggestedDashboard.RefreshXPProjection then
+            local d=areaPicker.suggestedDashboard
+            if self.areaMode=="leveling" and not affordability and self.levelingOverviewMode~="steps" and w.result then
+                local target=AT.GetOptimalLevelingZone(w.result)
+                if target and d.area and target.id~=d.area.id then return self:Update() end
+            end
+            d:RefreshXPProjection()
+        end
         if not skipRank and self.RefreshNextLevelForecast and self:RefreshNextLevelForecast(nil,nil,not affordability) then return self:Update() end
         local chapter=areaPicker.fieldGuide and areaPicker.fieldGuide.chapterRun
         if self.areaMode=="leveling" and chapter and chapter.twoContacts and chapter.waiting
@@ -15294,6 +16536,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local scope=stamp and read(AT.LevelGuideCurrentRewardScope,AT.char,stamp.guid,stamp.faction,s.level)
             local review,currentSolo,reviewed=self:Top10CatalogReview(s)
             c=AT.GetLevelingTop10XPComparison(area,s.level,review,currentSolo,s,scope)
+            c.zoneTotal=AT.GetLevelingZoneOpportunityStats(s)[area.id]
             active=reviewed
         else c=AT.GetLevelingCatalogComparison(area,s.level,active and comparison.exclude,solo) end
         c.reviewed=active
@@ -15721,7 +16964,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not g or g.timed==0 then return "Time unknown" end
         local m=math.ceil(g.minutes)
         local t=m>=60 and ("%dh %02dm"):format(math.floor(m/60),m%60) or (m.."m")
-        return "Est. "..t..(g.timed<g.count and " +" or "")
+        return "Est. "..t..((g.timed<g.count or g.prerequisiteTimeUnknown) and " +" or "")
+    end
+    function AT.FormatLevelingQuestTime(minutes)
+        if type(minutes)~="number" or minutes<=0 then return "Time unknown" end
+        local m=math.ceil(minutes)
+        return m>=60 and ("Est. %dh %02dm"):format(math.floor(m/60),m%60) or ("Est. %dm"):format(m)
     end
     local function compareColumns()
         local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-28)
@@ -15772,9 +17020,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         board.filterMode="all"
         local modes={{"all","All"},{"plan","Plan"},{"catalog","Other quests"},{"review","Review"}}
         function board:Classify(item,stats)
+            local z=stats and stats.zoneTotal
+            if z and z.forecastByID then
+                local r=z.forecastByID[item.id]
+                return r and (r.now and "plan" or "catalog") or "review"
+            end
             local ref=stats and stats.xpByID and stats.xpByID[item.id]
             if not ref or ref.quality=="conditional" then return "review" end
-            return ref.confirmed==true and "plan" or "estimate"
+            return ref.confirmed==true and "plan" or "catalog"
         end
         for i,mode in ipairs(modes) do
             local key,label=mode[1],mode[2]
@@ -15802,11 +17055,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             b:SetScript("OnEnter",function(btn)
                 if not (board:Current() and GameTooltip and btn:IsVisible()) then return end
                 GameTooltip:SetOwner(btn,"ANCHOR_CURSOR")
-                GameTooltip:AddLine(label,.98,.83,.54,true)
+                local forecast=areaPicker.catalogPreview and areaPicker.catalogPreview.zoneTotal
+                GameTooltip:AddLine(forecast and (key=="plan" and "Now" or key=="catalog" and "Later"
+                    or key=="review" and "Extra" or label) or label,.98,.83,.54,true)
                 GameTooltip:AddLine(key=="all" and "Every quest in this preview."
-                    or key=="plan" and "Confirmed starts included in the zone comparison."
-                    or key=="catalog" and "Possible quests included conditionally if offered."
-                    or "Not counted or conditional rewards; review separately.",.85,.81,.72,true)
+                    or key=="plan" and (forecast and "Current-level quest and chain forecast." or "Confirmed starts included in the zone comparison.")
+                    or key=="catalog" and (forecast and "Later, group or otherwise deferred quests." or "Possible quests included conditionally if offered.")
+                    or (forecast and "Extra contacts and prerequisite work outside the ranked zone XP." or "Additional contacts outside the XP totals."),.85,.81,.72,true)
                 GameTooltip:AddLine("Only the list is filtered; the zone XP total is unchanged.",.72,.82,.77,true)
                 GameTooltip:Show()
             end)
@@ -15815,7 +17070,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end)
         end
         function board:FilteredRows(output,stats)
-            if not (stats and stats.rewardModel and type(stats.xpByID)=="table") then
+            if not (stats and (stats.zoneTotal and stats.zoneTotal.forecastByID
+                or stats.rewardModel and type(stats.xpByID)=="table")) then
                 self.filters:Hide()
                 return output
             end
@@ -15831,6 +17087,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local b=self.filters.buttons[i]
                 local bw=math.floor((self.rowWidth-15)/4)
                 column(b,self.filters,(i-1)*(bw+5),0,bw,24)
+                if stats.zoneTotal then label=key=="plan" and "Now" or key=="catalog" and "Later"
+                    or key=="review" and "Extra" or label end
                 b.caption:SetText(("%s %d"):format(label,all[key]))
                 if b.bg then
                     local active=self.filterMode==key
@@ -15862,7 +17120,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local q=r and r.quest
             local g=q and q.giver
             if not (self:Current() and AT.IsLevelingTop10SnapshotEligible(w.result)
-                and row:IsVisible() and q and q.top10Eligible==true and g and id(g.npc)
+                and item and item.action~="forecast_reward" and item.action~="forecast_prerequisite" and row:IsVisible() and q and q.top10Eligible==true and g and id(g.npc)
                 and id(g.map) and type(g.x)=="number" and type(g.y)=="number"
                 and g.x>0 and g.x<1 and g.y>0 and g.y<1
                 and not (g.pickup or g.object or g.approximate or item.objectStarter)
@@ -15935,6 +17193,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local parts={stats and stats.planReported or 0,stats and stats.planEstimated or 0,stats and stats.estimated or 0}
             local denom=known and math.max(1,stats.totalXP) or 1
             local total=bw-20;local start=0
+            local z=stats and stats.zoneTotal
+            if z then
+                local t,o=z.total,z.optimal
+                known=t.known>0
+                self.total:SetText((known and rewardNumber(t.xp) or "Unknown").."  TOTAL XP")
+                self.summary:SetText(("%d now · %d later · %d total"):format(o.count,z.deferred.count,t.count))
+                parts={o.xp,0,z.deferred.xp}
+                denom=math.max(1,t.xp)
+            end
             column(self.bar,self,10,75,total,7);self.bar:SetShown(not not known)
             for i,value in ipairs(parts) do
                 local finish=math.min(total,math.floor((start+value/denom*total)+.5))
@@ -15945,6 +17212,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 or stats and stats.totalUnknown>0 and (stats.totalUnknown.." rewards unknown; partial subtotal.")
                 or stats and stats.archived>0 and (stats.archived.." older reward estimates.")
                 or estimated and "Possible XP depends on quest availability." or known and "Reported rewards only." or "Review the individual quest steps."
+            if z then
+                caption=("%s now · %s · %s"):format(rewardNumber(z.optimal.xp),
+                    top10Duration(z.optimal),
+                    z.optimal.xpHour and (rewardNumber(z.optimal.xpHour).." XP/hr") or "Rate unavailable")
+                    ..((z.optimal.prerequisiteCount or 0)>0 and (" · "..z.optimal.prerequisiteCount.." extra prerequisites") or "")
+                    ..(z.total.unknown>0 and (" · "..z.total.unknown.." unknown rewards") or "")
+            end
             self.note:SetText(caption)
             self.note:SetWordWrap(true)
             local mapTop,mapHeight=89,math.max(28,bh-164)
@@ -16159,10 +17433,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if o then
                     GameTooltip:AddLine(("Optimal now: %d quests · %s · %s"):format(o.count,top10XP(o),
                         o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"),.53,.93,.68,true)
-                    GameTooltip:AddLine("Current solo-fit only · "..top10Duration(o),.53,.93,.68,true)
+                    GameTooltip:AddLine("Current solo-fit, including reachable chains · "..top10Duration(o),.53,.93,.68,true)
+                    if (o.chainCount or 0)>0 then GameTooltip:AddLine(o.chainCount.." reachable follow-up quests included.",.53,.93,.68,true) end
+                    if (o.prerequisiteCount or 0)>0 then GameTooltip:AddLine(o.prerequisiteCount.." prerequisite quests outside the current zone XP included in time, not XP.",.53,.93,.68,true) end
+                    if (o.feeCopper or 0)>0 then GameTooltip:AddLine(("Required quest fees included: %dg %ds %dc."):format(math.floor(o.feeCopper/10000),math.floor(o.feeCopper/100)%100,o.feeCopper%100),.92,.77,.56,true) end
                 end
                 GameTooltip:AddLine("All remaining quest levels (not used for ranking)",.92,.77,.56,true)
                 GameTooltip:AddLine(("Regular quests: %d · %s"):format(z.outdoor.count,top10XP(z.outdoor)),.53,.87,.72,true)
+                if z.capitalWork and z.capitalWork.count>0 then
+                    GameTooltip:AddLine(("Includes %d outdoor quests listed under a capital · %s"):format(
+                        z.capitalWork.count,top10XP(z.capitalWork)),.53,.87,.72,true)
+                end
                 GameTooltip:AddLine(("Dungeon quests: %d · %s"):format(z.dungeon.count,top10XP(z.dungeon)),.62,.78,.99,true)
                 local names={}
                 for n in pairs(z.dungeons) do names[#names+1]=n end
@@ -16174,16 +17455,34 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local t=z.total
                 GameTooltip:AddLine(("Total: %d quests · %s"):format(t.count,top10XP(t)),.98,.83,.46,true)
                 GameTooltip:AddLine(top10Duration(t)..(t.xpHour and (" · "..rewardNumber(t.xpHour).." XP/hr") or " · XP/hr unavailable"),.98,.83,.46,true)
+                if (t.prerequisiteCount or 0)>0 then
+                    GameTooltip:AddLine(("Includes %d additional prerequisite stages across current and later chains (%s)."):format(t.prerequisiteCount,
+                        AT.FormatLevelingQuestTime(t.prerequisiteMinutes)),.85,.81,.72,true)
+                end
+                if t.prerequisiteTimeUnknown then
+                    GameTooltip:AddLine("Some remaining chain requirements have no complete time estimate.",.85,.81,.72,true)
+                end
                 GameTooltip:AddLine(("%d timed, %d estimated, %d unknown; excludes group queue and shared runs."):format(t.wowhead,t.modeled,t.count-t.timed),.83,.81,.74,true)
                 if t.conditional>0 then GameTooltip:AddLine(t.conditional.." possible quests; availability and prerequisites may vary.",.92,.77,.56,true) end
                 if t.archived>0 then GameTooltip:AddLine(t.archived.." older-build XP estimates.",.92,.77,.56,true) end
                 if t.unknown>0 then GameTooltip:AddLine(t.unknown.." quest XP values unknown; subtotal only.",.92,.77,.56,true) end
                 if o then
+                    local forecast=card.xpComparison
+                    if forecast then
+                        GameTooltip:AddLine("Current "..forecast.start.." · Optimal "..forecast.now.full.." · Overall "..forecast.overall.full,.88,.81,.62,true)
+                        if forecast.now.partial or forecast.overall.partial then
+                            GameTooltip:AddLine("≥ is a lower-bound estimate from the known XP budget; missing rewards or future XP costs may change it.",.92,.77,.56,true)
+                        end
+                    end
                     for k=1,96,5 do local b=z.bands[k]
                         if b then GameTooltip:AddLine(("Levels %s: %d quests · %s (%d optimal)"):format(b.label,b.total.count,top10XP(b.total),b.optimal.count),.71,.78,.87,true) end
                     end
                 end
-                GameTooltip:AddLine("Ranks current solo-fit XP/hour, then reachable XP. Future, harder and group quests appear in overall totals only. Forecast assumes current/reference quest XP; rewards may change as you level.",.79,.79,.73,true)
+                if o and o.rankScore and o.nextLevelCoverage then
+                    GameTooltip:AddLine(("Ranking score %s · %d%% of XP to next level"):format(rewardNumber(math.floor(o.rankScore+.5)),math.floor(o.nextLevelCoverage*100+.5)),.92,.77,.56,true)
+                    GameTooltip:AddLine("Short quest pockets are weighted by how much of the next level they can supply. Full-level opportunities retain their XP/hour rank.",.79,.79,.73,true)
+                end
+                GameTooltip:AddLine("Current solo-fit XP only. Future, harder and group quests remain in overall totals. Rewards may change as you level.",.79,.79,.73,true)
                 GameTooltip:Show();return
             end
             if c and c.starts>0 then
@@ -16212,7 +17511,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,b)==true then GameTooltip:Hide() end
         end)
         function card:Clear()
-            self.view=nil
+            self.view=nil;self.xpComparison=nil
             for _,k in ipairs({"back","accent","iconBack","icon","total","totalTag","caution","live","catalog",
                 "liveBG","catalogBG","fit","fitMarker","xpBack","hit","splitOutdoor","splitDungeon","dungeonNames","timeRate","optimal","projection","bands"}) do self[k]:Hide() end
             for _,bar in ipairs(self.xp) do bar:Hide() end
@@ -16267,7 +17566,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local o=z.optimal or {count=0,xp=0,known=0,unknown=0,minutes=0,timed=0}
                 self.totalTag:SetText("XP NOW")
                 self.total:SetText(o.count==0 and "0" or o.known>0 and rewardNumber(o.xp)..(o.unknown>0 and "+" or "") or "Unknown")
-                self.caution:SetText(o.xpHour and (rewardNumber(o.xpHour).." XP/hr")
+                self.caution:SetText(o.rankScore and o.nextLevelCoverage and o.nextLevelCoverage<1
+                    and ("Rank "..rewardNumber(math.floor(o.rankScore+.5)).." · "..math.floor(o.nextLevelCoverage*100+.5).."%")
+                    or o.xpHour and (rewardNumber(o.xpHour).." XP/hr")
                     or o.count==0 and "No current fit" or o.unknown>0 and (o.unknown.." XP unknown") or "Rate unknown")
                 self.live:SetText(("Now · %d"):format(o.count))
                 self.catalog:SetText(("All levels · %d"):format(t.count))
@@ -16285,13 +17586,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 for i,n in ipairs(names) do names[i]=n.." · "..top10XP(z.dungeons[n]) end
                 column(self.dungeonNames,row,10,168,width-20,30)
                 self.dungeonNames:SetText(#names>0 and table.concat(names,"  •  ") or "No dungeon quests");self.dungeonNames:Show()
-                local function projection(g)
-                    local pr=AT.ProjectCurrentLevelingZoneXP and AT.ProjectCurrentLevelingZoneXP(g.xp,level,{unknownRewards=g.unknown})
-                    if not pr or pr.levelsGained==nil then return "unknown" end
-                    return ((pr.minimumLevels or g.unknown>0) and "at least " or "")..tostring(pr.levelsGained).." levels"
-                end
+                local projection=AT.GetLevelingXPComparison and AT.GetLevelingXPComparison(o,t,comparison.xpContext)
+                self.xpComparison=projection
                 column(self.projection,row,10,96,width-20,16)
-                self.projection:SetText("Est. gain now: "..projection(o).."  ·  All levels: "..projection(t));self.projection:Show()
+                self.projection:SetText(projection and ("Now "..projection.now.full.."  /  All "..projection.overall.full) or "XP projection unavailable");self.projection:Show()
                 local bands={}
                 for k=1,96,5 do local b=z.bands and z.bands[k]
                     if b then bands[#bands+1]=("%s: %d · %s"):format(b.label,b.total.count,top10XP(b.total)) end
@@ -16476,10 +17774,32 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local phase=item.action
                 local tone=item.actionable and (tones[phase=="objective" and "objectives" or phase] or neutralTone)
                     or {.87,.68,.31,"Interface\\GossipFrame\\AvailableQuestIcon"}
-                local label=phase=="locked_followup" and "LOCKED" or phase=="materials_check" and "CHECK BAGS"
+                local label=phase=="forecast_prerequisite" and "PREREQUISITE" or phase=="forecast_reward" and "FORECAST" or phase=="locked_followup" and "LOCKED" or phase=="materials_check" and "CHECK BAGS"
                     or phase=="recorded_work_reference" and "WORK REFERENCE" or phase=="investigate" and "POSSIBLE"
                     or phase=="pick_up" and "PICK UP" or phase=="objective" and "OBJECTIVE" or phase=="turn_in" and "TURN IN" or "REVIEW"
+                local stats=areaPicker.catalogPreview
+                local z=stats and stats.zoneTotal
+                local forecast=z and z.forecastByID and z.forecastByID[item.id]
+                local extra=z and (z.externalPrerequisites and z.externalPrerequisites[item.id]
+                    or z.laterPrerequisites and z.laterPrerequisites[item.id])
                 self.original=row.detail:GetText()
+                if forecast or extra then
+                    local time=AT.FormatLevelingQuestTime((forecast or extra).minutes)
+                    local exterior=forecast and forecast.exteriorPrep
+                    local prep=exterior=="referral" and "Exterior referral · no instance needed · "
+                        or exterior=="group" and "Exterior group approach · "
+                        or exterior=="city" and "Ironforge follow-up · no instance needed · "
+                        or exterior=="orgrimmar_city" and "Orgrimmar follow-up · no instance needed · "
+                        or exterior=="orgrimmar_transfer" and "Orgrimmar transfer · " or ""
+                    local ore=forecast and forecast.oreRemaining
+                    local material=forecast and forecast.oreRequirement and (ore==0 and "4 Lesser Bloodstone Ore carried · "
+                        or ore and ("Need %d Lesser Bloodstone Ore · "):format(ore)
+                        or "Requires 4 Lesser Bloodstone Ore · ") or ""
+                    self.original=time.." · "..prep..material..(forecast and forecast.modeledTransfer and "On-foot transfer estimate included · " or "")
+                        ..(forecast and forecast.modeledTaxi and "Flight time estimate included · " or "")
+                        ..(extra and forecast and "Required work now · " or "")..self.original
+                    row.detail:SetText(self.original)
+                end
                 column(self.bg,row,0,0,width,66);self.bg:Show()
                 self.stripe:SetColorTexture(tone[1],tone[2],tone[3],1)
                 column(self.stripe,row,0,0,3,66);self.stripe:Show()
@@ -16491,7 +17811,6 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 row.name:SetWordWrap(false)
                 self.phase:SetText(label);self.phase:SetTextColor(tone[1],tone[2],tone[3],1)
                 column(self.phase,row,39,25,115,14);self.phase:Show()
-                local stats=areaPicker.catalogPreview
                 local reference=stats and stats.xpByID and stats.xpByID[item.id]
                 local excluded=stats and (stats.omit and stats.omit[item.id]
                     or stats.rewardModel and type(stats.xpByID)=="table" and not reference)
@@ -16504,7 +17823,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or item.actionable and item.xpConfidence=="verified" and (rewardNumber(item.xp).." XP")
                     or item.actionable and item.xpConfidence=="estimate" and (rewardNumber(item.xp).." EST. XP")
                     or "XP UNKNOWN"
-                if item.action=="materials_check" or item.action=="recorded_work_reference" then reward="NOT COUNTED" end
+                if forecast then
+                    reward=(type(forecast.xp)=="number" and rewardNumber(forecast.xp).." XP" or "XP UNKNOWN")
+                        ..(forecast.now and " · NOW" or " · LATER")
+                elseif extra then reward="TIME ONLY"
+                elseif z or item.action=="materials_check" or item.action=="recorded_work_reference" then reward="NOT COUNTED" end
                 self.reward:SetText(reward);self.reward:SetJustifyH("RIGHT")
                 column(self.reward,row,width-160,25,150,14);self.reward:Show()
                 local pin=areaPicker.previewBoard:PinChoice(row)
@@ -16841,15 +18164,36 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     if desk then
         if AT.CreateSuggestedLevelingDashboard then
             areaPicker.suggestedDashboard=AT.CreateSuggestedLevelingDashboard(areaPicker,theme,function(area,snapshot)
-                if snapshot~=w.result or not AT.IsLevelingTop10SnapshotEligible(snapshot) then return end
-                local target=AT.GetOptimalLevelingZone(snapshot)
-                if target and target.id~=area.id then return end
-                -- The selected target is advisory; the live plan continuously
-                -- re-ranks and preserves verified hand-ins and tracked work.
-                frame.adaptiveLevelingPlan={owner=AT.char,guid=characterKey(),target=target and target.id,
-                    selected=area.id}
+                local stamp=snapshot and snapshot.levelingOfferIdentity
+                local guid=characterKey()
+                if not (area and stamp and guid and stamp.owner==AT.char and stamp.guid==guid
+                    and stamp.faction==read(UnitFactionGroup,"player") and snapshot==w.result
+                    and w:IsShown() and frame:IsShown() and areaPicker:IsShown()
+                    and frame.areaMode=="leveling" and frame.levelingOverviewMode~="steps") then
+                    return false,"Guide changed. Reopen Leveling to refresh."
+                end
+                -- Open the adaptive planner against an explicit fresh census.
+                -- A completion or level change can arrive just before the
+                -- coalesced redraw, so never freeze the old painted target.
+                local owner,faction=stamp.owner,stamp.faction
+                if not w:RefreshJourneyEvidence() then return false,"Quest data could not refresh. Try Plan again." end
+                local fresh=w.result
+                local now=fresh and fresh.levelingOfferIdentity
+                if not (now and now.owner==owner and owner==AT.char and now.guid==guid
+                    and guid==characterKey() and now.faction==faction and faction==read(UnitFactionGroup,"player")
+                    and AT.IsLevelingTop10SnapshotEligible(fresh)) then
+                    frame:Update()
+                    return false,"Quest history or character data is not ready. Try Plan again."
+                end
+                local target=AT.GetOptimalLevelingZone(fresh)
+                -- The selected target is advisory; the plan re-ranks after
+                -- later events and preserves verified hand-ins and explicit
+                -- tracking/waypoint ownership. No acceptance or navigation.
+                frame.adaptiveLevelingPlan={owner=owner,guid=guid,target=target and target.id,
+                    selected=area.id,recalculated=target and target.id~=area.id or false}
                 frame.levelingOverviewMode="steps";frame:Update()
                 if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
+                return true
             end)
             desk.overviewToggle=theme.button(desk,"Overview",82,19,0,0,function()
                 if not (desk:IsShown() and desk.overviewToggle:IsShown() and frame.areaMode=="leveling"
@@ -20288,8 +21632,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     -- only the already-watched carried quantities, not the quest log.
     function frame:RefreshCarriedForecastForVisit()
         local s=autoProspectSnapshot(w)
-        if s and w:IsShown() and prospectCensus==s and read(AT.CheckLevelingMaterialChange,s)==true then
-            prospectCensus=nil
+        if s and w:IsShown() and prospectCensus==s and (read(AT.CheckLevelingMaterialChange,s)==true
+            or read(AT.CheckLevelingForecastMaterialChange,s)==true) then
+            self:InvalidateLevelingMaterialProspects()
             return true
         end
     end
@@ -20312,7 +21657,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
     end
     function frame:InvalidateLevelingMaterialProspects()
-        prospectCensus=nil
+        prospectCensus,rankedCensus,nextAreaResult=nil,nil,nil
+        AT.InvalidateLevelingZoneOpportunityStats(w.result)
     end
     function frame:InvalidateLevelingPartyProspects()
         prospectCensus,rankedCensus,nextAreaResult=nil,nil,nil
@@ -20928,6 +22274,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or top and not selected and (w.result.historyLoaded and
                 "Completed and active quests excluded. Scouts are unconfirmed."
                 or "History incomplete. Only confirmed offers count as available.")
+            or top and selected and areaPicker.catalogPreview and areaPicker.catalogPreview.zoneTotal
+                and "Remaining quest rewards, including chains and dungeon quests. Now / Later filters use the zone totals."
             or top and selected and selected.prospects and selected.remoteStartKey==false
                 and "Map offers unavailable. Only confirmed starts count. Possible XP depends on quest availability."
             or selected and selected.prospects and "New quests only. Possible quests are estimates until the game confirms the offer."
@@ -21199,6 +22547,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- Scale across all ranked cards, not just this page; no new
             -- native reads and no relative-position rank assumptions.
             comparison.cardScale=0
+            comparison.xpContext=AT.ReadCurrentLevelingXPContext and AT.ReadCurrentLevelingXPContext(level)
             for _,a in ipairs(output) do
                 local stats=catalogByArea and catalogByArea[a.id]
                 local o=stats and stats.zoneTotal and stats.zoneTotal.optimal
@@ -21225,6 +22574,44 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if before and now.guid==guideKey and before.guid==guideKey and before.owner==AT.char
                 and before.rawMapID==now.rawMapID and before.level==now.level and before.faction==now.faction then
                 for _,entry in ipairs(offChart.rows) do output[#output+1]=entry end
+            end
+        end
+        local totals=top and selected and not areaPicker.frontierMode and not showLeads
+            and areaPicker.catalogPreview and areaPicker.catalogPreview.zoneTotal
+        if totals and totals.forecastByID then
+            local seen,missing={},{}
+            for _,item in ipairs(output) do seen[item.id]=true end
+            for qid,r in pairs(totals.forecastByID) do
+                if not seen[qid] then missing[#missing+1]=r end
+            end
+            table.sort(missing,function(a,b)
+                if a.now~=b.now then return a.now end
+                if a.level~=b.level then return a.level<b.level end
+                return a.id<b.id
+            end)
+            for _,r in ipairs(missing) do
+                local source=r.sourceMap~=selected.map and r.sourceName and (" · Catalog region: "..r.sourceName) or ""
+                output[#output+1]={id=r.id,name=r.name,action="forecast_reward",actionable=false,
+                    recordedDetail=(r.held and "In quest log" or r.locked and "Quest chain" or r.now and "Current-level quest" or "Deferred quest")
+                        ..(r.dungeon and (" · "..r.dungeon) or "")..source,
+                    forecastXP=r.xp,forecastNow=r.now,forecastMinutes=r.minutes}
+                seen[r.id]=true
+            end
+            local extra={}
+            for qid,r in pairs(totals.externalPrerequisites or {}) do
+                if not seen[qid] then extra[#extra+1]=r;seen[qid]=true end
+            end
+            for qid,r in pairs(totals.laterPrerequisites or {}) do
+                if not seen[qid] then extra[#extra+1]=r;seen[qid]=true end
+            end
+            table.sort(extra,function(a,b)
+                if not not a.later~=not not b.later then return not a.later end
+                return a.id<b.id
+            end)
+            for _,r in ipairs(extra) do
+                output[#output+1]={id=r.id,name=r.name,action="forecast_prerequisite",actionable=false,
+                    recordedDetail=(r.later and "Later chain prerequisite" or "Required outside current zone XP")..(r.sourceName and (" · "..r.sourceName) or ""),
+                    forecastMinutes=r.minutes}
             end
         end
         local preview=top and selected and not areaPicker.frontierMode and not showLeads
@@ -21392,6 +22779,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     row.detail:SetWidth(math.max(200,canvas:GetWidth()-56))
                     row.detail:SetText(item.recordedDetail)
                     row.preview:Hide();row.browse:Hide()
+                elseif selected and (item.action=="forecast_reward" or item.action=="forecast_prerequisite") then
+                    row.name:SetText(item.name)
+                    row.detail:SetText((not preview and AT.FormatLevelingQuestTime(item.forecastMinutes).." · " or "")..item.recordedDetail
+                        ..(not preview and item.action=="forecast_reward" and
+                        (" · "..(type(item.forecastXP)=="number" and rewardNumber(item.forecastXP).." XP" or "XP unknown")) or ""))
+                    row.preview:Hide();row.browse:Hide();row.map:Hide()
                 elseif selected and item.action=="recorded_work_reference" then
                     row.name:SetText(item.name.." | Work: "..item.workName)
                     row.name:SetWidth(math.max(200,canvas:GetWidth()-56))
@@ -21426,7 +22819,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         or ((item.actionable or item==firstCheck) and " | XP unknown" or "")
                     local rewards=top and selected.prospects and areaPicker.catalogPreview
                     local reference=rewards and rewards.xpByID and rewards.xpByID[item.id]
-                    if reference then
+                    local forecast=rewards and rewards.zoneTotal and rewards.zoneTotal.forecastByID[item.id]
+                    if forecast then
+                        xp=type(forecast.xp)=="number" and (" | "..rewardNumber(forecast.xp).." XP") or " | XP unknown"
+                    elseif reference then
                         xp=reference.xp~=nil and (" | %d %s"):format(reference.xp,
                             reference.quality=="reported" and "XP" or reference.confirmed and "estimated XP"
                             or "XP if offered") or reference.conditionalXP~=nil and

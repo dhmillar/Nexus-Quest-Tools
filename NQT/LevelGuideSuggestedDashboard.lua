@@ -21,7 +21,7 @@ end
 local function time(g)
     if not g or g.unavailable or g.timed==0 then return "Unknown" end
     local m=math.ceil(g.minutes)
-    return (m>=60 and ("%dh %02dm"):format(math.floor(m/60),m%60) or (m.."m"))..(g.count>g.timed and "+" or "")
+    return (m>=60 and ("%dh %02dm"):format(math.floor(m/60),m%60) or (m.."m"))..((g.count>g.timed or g.prerequisiteTimeUnknown) and "+" or "")
 end
 local function clean(v)
     return type(v)=="string" and not v:find("[%z\1-\31|]") and v or nil
@@ -31,10 +31,14 @@ local kindIcon={quest="Interface\\GossipFrame\\AvailableQuestIcon",
     ["item-area"]="Interface\\AddOns\\NQT\\LevelGuideItemPouch.tga"}
 local kindColor={quest=gold,flight=blue,inn=mint,["item-area"]={.95,.69,.91,1}}
 local kindTitle={quest="Quest starts",flight="Flight masters",inn="Inns",["item-area"]="Item areas"}
-local function validContext(s)
+local function sameCharacter(s)
     local t=s and s.levelingOfferIdentity
     return t and t.owner==AT.char and t.guid and t.guid==safe(UnitGUID,"player")
-        and t.level==s.level and t.level==safe(UnitLevel,"player") and t.faction==safe(UnitFactionGroup,"player")
+        and t.faction==safe(UnitFactionGroup,"player")
+end
+local function validContext(s)
+    local t=s and s.levelingOfferIdentity
+    return sameCharacter(s) and t.level==s.level and t.level==safe(UnitLevel,"player")
 end
 -- Group only visually overlapping points at the current rendered scale.
 -- Every group is anchored to its first exact source point (never an
@@ -180,9 +184,18 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
     end
     fill(d,deep):SetAllPoints()
     d.head=fill(d,panel);d.accent=fill(d,gold,"ARTWORK")
-    d.heading=text(d,ink,24);d.subtitle=text(d,muted,12);d.zoneSplit=text(d,muted,11)
+    d.heading=text(d,ink,24);d.subtitle=text(d,muted,12);d.zoneSplit=text(d,muted,11);d.projectionLine=text(d,mint,11)
     d.steps=theme.button(d,"Plan  >",112,24,0,0,function()
-        if d:IsShown() and d.area and validContext(d.snapshot) then showSteps(d.area,d.snapshot) end
+        if not (d:IsShown() and d.area and d.snapshot) then return end
+        if not sameCharacter(d.snapshot) then
+            d.subtitle:SetText("Character changed. Reopen Leveling to refresh.")
+            return
+        end
+        local ok,notice=showSteps(d.area,d.snapshot)
+        if ok~=true and notice and d:IsShown() then
+            d.subtitle:SetText(notice)
+            if d.steps.caption then d.steps.caption:SetText("Retry Plan") end
+        end
     end)
     d.actionStrip=CreateFrame("Frame",nil,d);fill(d.actionStrip,panel):SetAllPoints()
     d.actionIcon=d.actionStrip:CreateTexture(nil,"ARTWORK")
@@ -532,15 +545,16 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
     end
     function d:RefreshXPProjection()
         local z,s=self.zoneTotals,self.snapshot
-        if not (z and s and validContext(s) and AT.ProjectCurrentLevelingZoneXP) then return end
-        local o=z.optimal or z.total
-        local function levels(g)
-            local r=AT.ProjectCurrentLevelingZoneXP(g.xp,s.level,{unknownRewards=g.unknown})
-            if r and r.levelsGained~=nil then return (r.minimumLevels or g.unknown>0) and tostring(r.levelsGained).."+" or tostring(r.levelsGained) end
-            return "—"
+        if not (z and s and validContext(s) and AT.GetLevelingXPComparison and AT.ReadCurrentLevelingXPContext) then
+            self.metrics[5].value:SetText("— / —")
+            self.metrics[5].note:SetText("From current XP")
+            self.projectionLine:SetText("XP forecast unavailable")
+            return
         end
-        self.metrics[5].value:SetText(levels(o).." / "..levels(z.total))
+        local forecast=AT.GetLevelingXPComparison(z.optimal or z.total,z.total,AT.ReadCurrentLevelingXPContext(s.level))
+        self.metrics[5].value:SetText(forecast.now.gain.." / "..forecast.overall.gain)
         self.metrics[5].note:SetText("Now / overall estimate")
+        self.projectionLine:SetText("Current "..forecast.start.."  ·  Now "..forecast.now.full.."  ·  Overall "..forecast.overall.full)
     end
     function d:Paint(a,s,z,rank,passive,width,height,actionPane,nextAction,summary,guide)
         if not (validContext(s) and a and z and z.total and width>=560 and height>=330) then self:Hide();return false end
@@ -553,7 +567,11 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
             if not self.area or self.area.id~=a.id then self:ResetAtlasCamera() end
         end
         self.snapshot,self.area=s,a
-        if changed or not self.atlas or not self.atlas.art then
+        if changed or not self.atlas then
+            self.atlas=AT.BuildSuggestedLevelingAtlas and safe(AT.BuildSuggestedLevelingAtlas,a,s)
+        elseif AT.RefreshLevelGuideAtlasArtwork then
+            safe(AT.RefreshLevelGuideAtlasArtwork,self.atlas)
+        elseif not self.atlas.art then
             self.atlas=AT.BuildSuggestedLevelingAtlas and safe(AT.BuildSuggestedLevelingAtlas,a,s)
         end
         if changed or self.rewardDirty or not self.rewards then self:RefreshRewards() end
@@ -561,18 +579,19 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         box(self.head,self,0,0,width,56);box(self.accent,self,0,0,3,56)
         lab(self.heading,self,13,5,width-146,28,(guide and "Guide · " or "")..(clean(a.name) or "Suggested zone"))
         lab(self.subtitle,self,13,34,width-146,16,(guide and (rank==1 and "CURRENT LEVELING PLAN" or "LIVE NEXT ACTION · Current location")
-            or rank==1 and "BEST CURRENT XP RATE · Estimated quest fit" or "SUGGESTED LEVELING AREA · Check available offers")..
+            or rank==1 and "BEST LEVELING VALUE · XP rate and progress" or "SUGGESTED LEVELING AREA · Check available offers")..
             "  ·  Level "..s.level.."  ·  "..(clean(s.levelingOfferIdentity.faction) or "Faction unavailable")..(rank and rank>0 and "  ·  #"..rank or ""))
         box(self.steps,self,width-126,16,112,25)
         self.steps:SetShown(not guide)
+        if self.steps.caption then self.steps.caption:SetText("Plan  >") end
         local t=z.total
         local o=z.optimal or t
         self.zoneTotals=z
         lab(self.zoneSplit,self,8,128,width-16,15,"Regular: "..shortXP(z.outdoor).."  ·  Dungeon: "..shortXP(z.dungeon).."  ·  Deferred: "..shortXP(z.deferred or t))
         local function count(g) return g.unavailable and "Total unavailable" or g.count.." quests" end
-        local specs={{"OPTIMAL NOW XP",shortXP(o),count(o)},
+        local specs={{"OPTIMAL NOW XP",shortXP(o),count(o)..((o.chainCount or 0)>0 and (" · "..o.chainCount.." follow-ups") or "")},
             {"TOTAL QUEST XP",shortXP(t),count(t)},
-            {"OPTIMAL TIME",time(o),o.modeled>0 and "Estimated time" or "Estimated time"},
+            {"OPTIMAL TIME",time(o),(o.prerequisiteCount or 0)>0 and "Includes prerequisite time" or "Estimated time"},
             {"OPTIMAL XP / HOUR",o.xpHour and fmt(o.xpHour) or "Unknown",o.unknown>0 and "Partial XP coverage" or "Current solo-fit quests"},
             {"LEVELS GAINED","—","From current XP"}}
         local cw=math.floor((width-24)/5)
@@ -584,18 +603,19 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
             lab(f.value,f,7,22,cw-14,24,v[2])
             lab(f.note,f,7,47,cw-14,13,v[3])
         end
+        box(self.projectionLine,self,8,145,width-16,15)
         self:RefreshXPProjection()
-        local top=148
+        local top=166
         local actionTitle=clean(nextAction)
         self.actionStrip:SetShown(not guide and actionTitle~=nil)
         if not guide and actionTitle then
-            box(self.actionStrip,self,4,148,width-8,58)
+            box(self.actionStrip,self,4,166,width-8,58)
             box(self.actionIcon,self.actionStrip,10,10,32,32)
             lab(self.actionTitle,self.actionStrip,52,7,width-70,19,"CURRENT STEP · "..actionTitle)
             local caption=type(summary)=="string" and (not issecretvalue or not issecretvalue(summary))
                 and clean((summary:gsub("[%c]"," "))) or nil
             lab(self.actionSummary,self.actionStrip,52,28,width-70,26,caption or "Open Guide for the current step.")
-            top=212
+            top=230
         end
         local available=height-top-5
         local atlasArt=self.atlas and self.atlas.art

@@ -11,7 +11,7 @@ function AT.GetLevelingOptimalQuestBand(level)
     local lo=math.floor((level-1)/5)*5+1
     return lo,lo+4,tostring(lo).."–"..tostring(lo+4)
 end
-function AT.ClassifyLevelingOptimalQuest(r,q,d,s,dungeon)
+function AT.ClassifyLevelingOptimalQuest(r,q,d,s,dungeon,forecastChainUnlocked,forecastPrerequisite)
     local level=type(s)=="table" and s.level
     local function result(bucket,reason,confirmed)
         local lo,hi,label=AT.GetLevelingOptimalQuestBand(type(r)=="table" and r.level)
@@ -48,13 +48,13 @@ function AT.ClassifyLevelingOptimalQuest(r,q,d,s,dungeon)
         return result("blocked","Unavailable or pending quest state",live)
     end
     if r.min>level then return result("future","Minimum level "..r.min,live) end
-    if q and (q.levelingNoPayout or q.lowXP) or d and d[7]==0 then
+    if not forecastPrerequisite and (q and (q.levelingNoPayout or q.lowXP) or d and d[7]==0) then
         return result("trivial","Low or no leveling XP",live)
     end
     -- Same gray cutoff already used by BuildLevelGuide if its native
     -- GetQuestGreenRange is unavailable. A matching current score carries
     -- its own lowXP result, and a completed objective needs no combat.
-    if (not q or q.lowXP==nil) and r.level<level-(5+math.floor(level/10)) then
+    if not forecastPrerequisite and (not q or q.lowXP==nil) and r.level<level-(5+math.floor(level/10)) then
         return result("trivial","Below estimated gray quest cutoff",false)
     end
     if q and (q.levelingPayoutDelay or q.levelingReputationDelay or q.waitingForWool
@@ -64,7 +64,7 @@ function AT.ClassifyLevelingOptimalQuest(r,q,d,s,dungeon)
     if held and q.status=="Turn in" and not q.journeyLiveIncomplete then
         return result("now","Held: ready to turn in",true)
     end
-    if r.locked or q and q.locked then
+    if (r.locked or q and q.locked) and forecastChainUnlocked~=true then
         return result("conditional","Prerequisite chain not yet satisfied",live)
     end
     if r.level-level>5 then

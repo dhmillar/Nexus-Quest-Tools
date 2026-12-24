@@ -247,9 +247,11 @@ local function draw(t)
     elseif hasCountdown then
         seconds=trip.duration-elapsed
         value=elapsed/trip.duration
-        unit=(trip.observedETA or trip.community or trip.departureObserved==false) and "EST. TIME LEFT" or "TIME LEFT"
+        unit=(trip.observedETA or trip.community or trip.departureObserved==false or trip.speedVerifiedLate) and "EST. TIME LEFT" or "TIME LEFT"
         if trip.departureObserved==false then
             note="Departure timing uncertain"
+        elseif trip.speedVerifiedLate then
+            note="Speed verified after boarding"
         elseif trip.timingKind=="measured" then
             note="Recorded route"
         elseif trip.timingKind=="legs" and not trip.factor then
@@ -466,6 +468,15 @@ local function tick(_, elapsed)
                     and table.concat({build, trip.side, boost, chain}, ":") or nil
                 local profile = trip.key and trip.profiles and trip.profiles[boost]
                 trip.observed = profile and profile.chain == chain and profile or nil
+                -- Native talent/speed data can settle after the booking.
+                -- Retain only an exact current-build witnessed itinerary
+                -- for a small display-only recovery window. It can never
+                -- create a recording key without known departure speed.
+                local guid=not factor and currentBuild and chain and safe(UnitGUID,"player")
+                if type(guid)=="string" and guid:match("^Player%-%d+%-%x+$") and type(NQT.char)=="table" then
+                    trip.speedReceipt={chain=chain,profiles=trip.profiles,at=t,next=t+.5,attempt=0,
+                        guid=guid,character=NQT.char,settings=NQT.db,side=trip.side}
+                end
             else
                 trip.key, trip.observed, trip.pooled, trip.legEstimate = nil, nil, nil, nil
                 trip.factor, trip.boost = nil, nil
@@ -477,7 +488,32 @@ local function tick(_, elapsed)
     end
     if type(trip.since) ~= "number" or t - trip.since > 5500 then endTrip(); return end
     if taxi == true then
-        trip.absent = nil
+        -- Positive native ride evidence starts a fresh arrival window.
+        trip.absent,trip.arrivalUnknown = nil,nil
+        local receipt=trip.speedReceipt
+        if receipt then
+            if trip.cancelled or trip.partial or trip.early or trip.dismissed or t<receipt.at or t-receipt.at>5
+                or not rawequal(receipt.character,NQT.char) or not rawequal(receipt.settings,NQT.db)
+                or receipt.guid~=safe(UnitGUID,"player") or receipt.side~=faction() then
+                trip.speedReceipt=nil
+            elseif t>=receipt.next then
+                receipt.attempt=receipt.attempt+1
+                receipt.next=t+1
+                local factor,boost=speed()
+                if factor and (boost==0 or boost==1) then
+                    trip.speedReceipt=nil
+                    trip.factor,trip.boost,trip.speedVerifiedLate=factor,boost,true
+                    local chain=receipt.chain
+                    local profile=receipt.profiles and receipt.profiles[boost]
+                    trip.observed=profile and profile.chain==chain and profile or nil
+                    -- A prior learned sample may inform the display, but
+                    -- never be overwritten using this late speed witness.
+                    trip.key=table.concat({build,receipt.side,boost,chain},":")
+                    trip.duration,trip.community,trip.observedETA,trip.timingKind=lookup(trip)
+                    trip.key=nil
+                elseif receipt.attempt>=4 then trip.speedReceipt=nil end
+            end
+        end
         -- A delayed addon may replace the ordinary public early-landing
         -- function without ADDON_LOADED. Rebind only while the native taxi
         -- state is positive, with a bounded retry after a failed hook.
@@ -488,13 +524,21 @@ local function tick(_, elapsed)
         end
         draw(initialPaint or t)
     elseif taxi == false then
+        trip.speedReceipt=nil
         if not trip.absent then trip.absent = t end
         if t - trip.absent >= 0.45 then
-            if trip.gainedAt and math.abs(trip.gainedAt - trip.absent) < 1.25 then
+            if not trip.arrivalUnknown and trip.gainedAt and math.abs(trip.gainedAt - trip.absent) < 1.25 then
                 store(trip, trip.absent - trip.since)
             end
             endTrip()
         end
+    else
+        -- A missing/opaque taxi state cannot be treated as uninterrupted
+        -- ground time. Keep the current timer alive, restart the grounded
+        -- debounce on the next readable sample, and do not learn a
+        -- duration unless native ride evidence first recovers.
+        trip.speedReceipt=nil
+        trip.absent,trip.arrivalUnknown=nil,true
     end
 end
 

@@ -438,29 +438,64 @@ local function makeWidget()
     setWidgetValues("— kills","— XP/kill")
     reflow();f:Hide()
 end
-local expiryTimer,expiryAt,expiryToken
+local expiryTimer,expiryAt,expiryToken,expiryFallback
 local render
 local function cancelExpiry()
     local timer=expiryTimer
     expiryTimer,expiryAt,expiryToken=nil,nil,nil
+    if expiryFallback then events:SetScript("OnUpdate",nil);expiryFallback=nil end
     if timer then pcall(function() if timer.Cancel then timer:Cancel() end end) end
 end
 local function scheduleExpiry(row)
     local expires=row and num(row.at) and row.at+1200
-    if not expires or not (C_Timer and type(C_Timer.NewTimer)=="function") then cancelExpiry();return end
-    if expiryTimer and expiryAt==expires then return end
+    if not expires then cancelExpiry();return end
+    if (expiryTimer or expiryFallback) and expiryAt==expires then return end
     cancelExpiry()
-    -- Only one owned timer for the estimate that is actually visible.
-    -- The sample must visibly expire even if no native event follows.
+    -- One owned expiry mechanism, with a bounded once-per-second frame
+    -- check only while a sample is visible if the optional timer is unusable.
     local token={}
     expiryToken,expiryAt=token,expires
-    local ok,timer=pcall(C_Timer.NewTimer,max(.05,min(1200.1,expires-now()+.05)),function()
+    local armed=false
+    local premature=false
+    local function fallback()
         if expiryToken~=token then return end
-        expiryTimer,expiryAt,expiryToken=nil,nil,nil
-        if enabled() then render() end
-    end)
-    if ok and plain(timer) and timer and (type(timer)=="table" or type(timer)=="userdata") then expiryTimer=timer
-    else expiryTimer,expiryAt,expiryToken=nil,nil,nil end
+        expiryTimer=nil
+        expiryFallback=true
+        local elapsed=0
+        events:SetScript("OnUpdate",function(_,dt)
+            if expiryToken~=token then return end
+            elapsed=elapsed+(num(dt) or 0)
+            if elapsed<1 then return end
+            elapsed=0
+            if not enabled() then cancelExpiry();return end
+            local t=now()
+            if t<row.at or t>expires then
+                cancelExpiry()
+                render()
+            end
+        end)
+    end
+    if C_Timer and type(C_Timer.NewTimer)=="function" then
+        local ok,timer=pcall(C_Timer.NewTimer,max(.05,min(1200.1,expires-now()+.05)),function()
+            if expiryToken~=token or expiryFallback then return end
+            if not armed then premature=true;return end
+            -- Early or malformed provider callback cannot recursively
+            -- reschedule at the same timestamp or discard a fresh estimate.
+            if now()<=expires and now()>=row.at then fallback();return end
+            expiryTimer,expiryAt,expiryToken=nil,nil,nil
+            if enabled() then render() end
+        end)
+        local handleOK,hasCancel=pcall(function()
+            return ok and plain(timer) and timer and (type(timer)=="table" or type(timer)=="userdata") and type(timer.Cancel)=="function"
+        end)
+        if handleOK and hasCancel and not premature then
+            expiryTimer=timer
+            armed=true
+            return
+        end
+        if handleOK and hasCancel then pcall(function()timer:Cancel()end) end
+    end
+    fallback()
 end
 render=function()
     if not enabled() then cancelExpiry();return end
