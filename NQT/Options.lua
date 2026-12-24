@@ -83,6 +83,7 @@ end
 local function updateState()
     -- Honor the global enable/pause immediately, even if a later unrelated
     -- settings refresh reports a client error.
+    if AT.RefreshKillToLevel then AT.RefreshKillToLevel() end
     if AT.RefreshGatherer then AT.RefreshGatherer() end
     if AT.RefreshEscortConfirm then AT.RefreshEscortConfirm() end
     if AT.CancelTrainerRankPrompt and not AT.db.enabled then AT.CancelTrainerRankPrompt() end
@@ -993,6 +994,8 @@ local function buildPanel()
         "Snap Nearby Services flush to the nearest edge, or both edges when dragged to a corner. Expanded and minimized positions are saved separately.")
 
 
+    option(general,"killToLevelEnabled","Enable Kill-to-Level Counter",-308,
+        "Show an estimated kill count for your current target using recent observed XP for the same name, level and creature classification. Drag the widget to move it; drag the bottom-right corner to resize. Off by default.",14,278)
     option(general,"groupEscortConfirm","Confirm group escort quests",-291,
         "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",310,250)
     option(general,"dungeonFinderTools","Enable LFG Filters",-257,

@@ -28,6 +28,11 @@ local defaults = {
     writCompletion = false,
     playerXPPercent = false,
     playerXPPercentSize = 12,
+    killToLevelEnabled = false,
+    killToLevelWidth = 238,
+    killToLevelHeight = 116,
+    killToLevelX = 230,
+    killToLevelY = -150,
     autoFocus = true,
     hideCompleted = true,
     quietTarget = false,
@@ -217,6 +222,7 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Character stats", AT.RefreshCharacterStats)
         safeInit("Player ILVL", AT.RefreshPlayerILVL)
         safeInit("Flight timer", AT.RefreshFlightTimer)
+        safeInit("Kill-to-level counter", AT.RefreshKillToLevel)
         safeInit("Settings", AT.InitOptions)
     end
 end)
