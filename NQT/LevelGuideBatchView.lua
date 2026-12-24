@@ -3242,7 +3242,9 @@ function AT.GetLevelingCatalogComparison(area,level,review,solo)
             if reason then
                 c.omit=c.omit or {}
                 c.omit[row.id]=reason
-                if reason==true then c.groups=(c.groups or 0)+1
+                if reason==true or reason=="unverified_party" then
+                    c.groups=(c.groups or 0)+1
+                    if reason=="unverified_party" then c.unverifiedGroups=(c.unverifiedGroups or 0)+1 end
                 else c.requires=(c.requires or 0)+1 end
             else
                 c.starts=c.starts+1
@@ -14830,12 +14832,38 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and id(t.class) and t.class==read(AT.ReadLevelGuideClassIdentity)
             and id(t.race) and t.race==read(AT.ReadLevelGuideRaceIdentity)
             and id(s.rawPlayerMap) and t.rawMapID==s.rawPlayerMap and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
-            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-            and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true and read(IsInGroup)==false)) then return end
-        return comparison.currentSoloTop10Exclude,true,true
+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
+        if w.partyAuto==false then return comparison.currentSoloTop10Exclude,true,true end
+        if w.partyAuto~=true then return end
+        local grouped=read(IsInGroup)
+        if s.levelingCatalogSolo==true then
+            -- A roster transition during a queued or inconsistent census
+            -- may not reuse the previous solo comparison.
+            if grouped==false then return comparison.currentSoloTop10Exclude,true,true end
+            return
+        end
+        if grouped==false then return end -- wait for the native solo census
+        local nearby=s.levelingNearbyParty
+        if grouped==true and read(IsInRaid)==false and type(nearby)=="table" and nearby.owner==AT.char
+            and nearby.guid==t.guid and nearby.faction==t.faction and nearby.playerLevel==s.level
+            and nearby.map==s.currentMap and nearby.rawMap==t.rawMapID and type(nearby.levels)=="table"
+            and #nearby.levels>=1 and #nearby.levels<=4 then
+            local verified=true
+            for _,lv in ipairs(nearby.levels) do if not id(lv) or lv>60 then verified=false;break end end
+            if verified then return end -- retain the existing nearby-party catalog comparison
+        end
+        -- Auto with no verified nearby assistance is not proven Solo;
+        -- preserve these signed catalog rows in Review instead of adding
+        -- their XP to the ranked total. Do not affect confirmed offers.
+        if type(IsInGroup)=="function" then return comparison.currentUnverifiedPartyExclude,false,true end
     end
     function comparison.currentSoloTop10Exclude(area,row,q,solo)
         if solo and area.kind=="zone" then return read(AT.IsVerifiedCurrentTop10GroupReference,q,row,w.result) end
+    end
+    function comparison.currentUnverifiedPartyExclude(area,row,q)
+        if area.kind=="zone" and read(AT.IsVerifiedCurrentTop10GroupReference,q,row,w.result)==true then
+            return "unverified_party"
+        end
     end
     function frame:CatalogStats(area,s)
         if not s then return end
@@ -15674,6 +15702,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         c.conditionalCount,rewardNumber(c.conditionalXP)),.92,.77,.56,true)
                 end
                 if c.archived>0 then GameTooltip:AddLine(c.archived.." older-build reward estimates",.92,.77,.56,true) end
+                if (c.unverifiedGroups or 0)>0 then
+                    GameTooltip:AddLine(c.unverifiedGroups.." recorded group quests excluded while nearby party is unverified.",.92,.77,.56,true)
+                end
             end
             GameTooltip:AddLine("Bar compares known XP with the highest known total on this list. Green: reported; blue: estimated live rewards; gold: catalog if offered.",.79,.79,.73,true)
             GameTooltip:AddLine("Click to preview quests. Pickup and travel are confirmed separately.",.97,.84,.58,true)
@@ -20738,9 +20769,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         and comparison:RecordedNoticePayee(selected,item,w.result,guideKey)
                     local check=top and item.action=="investigate" and areaPicker.catalogPreview
                     local excluded=check and check.omit and check.omit[item.id]
-                    local prior=excluded and excluded~=true and excluded or top and areaChoice and areaChoice.id==selected.id
+                    local prior=excluded and excluded~=true and excluded~="unverified_party" and excluded or top and areaChoice and areaChoice.id==selected.id
                         and frame:PassivePreviewPrior(selected,item,w.result,guideKey)
-                    if excluded==true then group="Recorded group quest, excluded from Solo" end
+                    if excluded==true then group="Recorded group quest, excluded from Solo"
+                    elseif excluded=="unverified_party" then group="Recorded group quest, nearby party unverified" end
                     if previewCapacity and item.action=="pick_up" and item.actionable==true
                         and not (prior or noticePayee or item.recordedDetail) and record and record.quest.id==item.id
                         and record.quest.confirmed==true and record.quest.waitingForSpace=="unknown" then
@@ -20748,7 +20780,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         areaHint:SetText("Check quest-log space first. Recorded starts are unconfirmed.")
                     end
                     if prior then row.detail:SetWidth(math.max(200,canvas:GetWidth()-56)) end
-                    row.detail:SetText(excluded and excluded~=true and ("Check prerequisite: "..excluded)
+                    row.detail:SetText(excluded and excluded~=true and excluded~="unverified_party" and ("Check prerequisite: "..excluded)
                         or prior and ("Finish "..prior.." first"..xp)
                         or item.recordedDetail or noticePayee or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
                         or stage..source..(not item.recordedObject and item.recordedPoint and " | "..item.recordedPoint or "")..reason

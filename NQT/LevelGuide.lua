@@ -1698,8 +1698,12 @@ end
 function AT.ScoreLevelGuideQuest(q,data,level,size,info)
     local qLevel=(positive(info.level) and info.level) or data and data[2] or level
     local kills,items,other,unknown,collectionWork=0,0,0,0,0
-    local speed=({1,1.55,1.9})[size] or 1
-    local personalLoot=({1,1.65,2.20})[size] or 1
+    -- Four- and five-player planning uses the same last supported effort
+    -- coefficients as three players; the native group recommendation is
+    -- compared with the actual selected size. Do not invent faster rates.
+    local effortSize=(positive(size) and size%1==0 and size<=5) and min(size,3) or 1
+    local speed=({1,1.55,1.9})[effortSize]
+    local personalLoot=({1,1.65,2.20})[effortSize]
     local shared=partyDrops[q]
     local killByMob,collectByMob={},{}
     local slowest,someKills,someItems,lootEvidence
@@ -4328,7 +4332,7 @@ function AT.LevelGuidePartyPreference(w)
     w.partyOwner,w.partyGUID=owner,guid
     local choice=owner and owner.levelGuidePartySize
     if plain(choice) and type(choice)=="string" then choice=tonumber(choice) end
-    local manual=positive(choice) and choice%1==0 and choice<=3
+    local manual=positive(choice) and choice%1==0 and choice<=5
     w.partyAuto=not manual
     w.size=manual and choice or 1
 end
@@ -4481,7 +4485,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     end
     local reported=AT.GetLiveLevelGuideLevel()
     local level=positive(playerLevel) and playerLevel<=60 and playerLevel%1==0 and playerLevel or reported
-    size=positive(size) and max(1,min(3,floor(size))) or 1
+    size=positive(size) and max(1,min(5,floor(size))) or 1
     -- A delayed/restricted player read is not a level-one character. Return
     -- an empty non-actionable snapshot without scanning offers or estimating XP.
     if not level then
@@ -20649,7 +20653,10 @@ render=function(reopenArt,searchMapPayout)
     for i,b in ipairs(w.group) do active(b,not w.partyAuto and i==w.size) end
     active(w.partyAutoButton,w.partyAuto)
     local nearby=result.levelingNearbyParty
-    w.partyChoice.caption:SetText(w.partyAuto and (nearby and ("Auto ("..(1+#nearby.levels)..")") or "Auto: Solo")
+    local version,build=safe(GetBuildInfo)
+    local autoUnknown=version=="1.60.1" and tonumber(build)==71619 and result.levelingOfferIdentity
+        and result.levelingCatalogSolo~=true and not nearby
+    w.partyChoice.caption:SetText(w.partyAuto and (nearby and ("Auto ("..(1+#nearby.levels)..")") or autoUnknown and "Auto: Check" or "Auto: Solo")
         or w.size==1 and "Solo" or (w.size.." players"))
     w.sectionNav:Paint(journey and (ranking and "rank" or "leveling") or w.mode)
     local levelText=not positive(result.level) and "Level unavailable" or ("Level %d"):format(result.level)
@@ -24111,7 +24118,7 @@ local function buildWindow()
     w.group={}
     local menu=CreateFrame("Frame",nil,canvas)
     w.partyMenu=menu
-    menu:SetSize(74,92);menu:SetPoint("TOPRIGHT",-81,-37)
+    menu:SetSize(74,136);menu:SetPoint("TOPRIGHT",-81,-37)
     menu:SetFrameLevel(close:GetFrameLevel()+15)
     menu:EnableMouse(true)
     local menuBg=fill(menu,nil,{.10,.10,.093,1});menuBg:SetAllPoints()
@@ -24122,6 +24129,20 @@ local function buildWindow()
     end)
     w.partyChoice:ClearAllPoints();w.partyChoice:SetPoint("TOPRIGHT",-81,-10)
     w.partyChoice:SetFrameLevel(close:GetFrameLevel())
+    w.partyChoice:SetScript("OnEnter",function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Level Guide party planning",.98,.83,.54)
+        GameTooltip:AddLine("Select 1–5 players or Auto Party. This changes recommendations, not your actual group.",.85,.82,.74,true)
+        GameTooltip:AddLine("For four or five players, estimated effort retains the three-player baseline.",.85,.82,.74,true)
+        if w.partyAuto and self.caption:GetText()=="Auto: Check" then
+            GameTooltip:AddLine("Nearby party is not verified. Recorded group quests stay in Review until nearby help is verified or you select a party size.",.92,.77,.56,true)
+        end
+        GameTooltip:Show()
+    end)
+    w.partyChoice:SetScript("OnLeave",function(self)
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
     -- The popup belongs to the fixed outer window, never the scaled canvas.
     local scaleMenu=CreateFrame("Frame",nil,w)
     w.scaleMenu=scaleMenu
@@ -24179,7 +24200,7 @@ local function buildWindow()
     w.scaleButton:SetScript("OnLeave",function(self)
         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
-    for i,n in ipairs({"Solo","2 players","3 players"}) do
+    for i,n in ipairs({"Solo","2 players","3 players","4 players","5 players"}) do
         local size=i
         w.group[i]=button(menu,n,70,21,2,-2-(i-1)*22,function()
             if w.size~=size or w.partyAuto then AT.InvalidateLevelingPaidUnlockTab(w) end
@@ -24191,7 +24212,7 @@ local function buildWindow()
             queueRefresh(true)
         end)
     end
-    w.partyAutoButton=button(menu,"Auto Party",70,21,2,-68,function()
+    w.partyAutoButton=button(menu,"Auto Party",70,21,2,-112,function()
         if w.size~=1 or not w.partyAuto then AT.InvalidateLevelingPaidUnlockTab(w) end
         menu:Hide();w.size,w.partyAuto=1,true
         if AT.char then AT.char.levelGuidePartySize="auto" end
