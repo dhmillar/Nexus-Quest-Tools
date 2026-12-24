@@ -3510,7 +3510,7 @@ function AT.GetLevelingTop10XPComparison(area,level,review,solo,snapshot,scope)
         local q=source and source.quest
         local live=q and row.action=="pick_up" and row.actionable==true and not row.partyDeferred
         local candidate=not live and AT.GetLevelingTop10CatalogQuest(area,row)
-        if q and q.id==row.id and not unavailable(q) and not seen[q.id]
+        if q and q.id==row.id and q.top10Eligible==true and not unavailable(q) and not seen[q.id]
             and not seen[tostring(q.variantKey or q.id)]
             and (live or candidate and q.fits==true and q.eligible==true and not row.catalogRequirement
                 and not (c.omit and c.omit[row.id])) then
@@ -3621,27 +3621,59 @@ do
         end
         if conditional then g.conditional=g.conditional+1 end
     end
+    function AT.IsLevelingTop10SnapshotEligible(snapshot)
+        local t=snapshot and snapshot.levelingOfferIdentity
+        local _,_,race=read(UnitRace,"player")
+        local _,_,class=read(UnitClass,"player")
+        local faction=read(UnitFactionGroup,"player")
+        local guid=characterKey()
+        return t and type(AT.char)=="table" and t.owner==AT.char and guid and t.guid==guid
+            and (faction=="Alliance" or faction=="Horde") and t.faction==faction
+            and id(race) and id(class) and t.race==race and t.class==class
+            and id(snapshot.level) and snapshot.level<60 and t.level==snapshot.level
+            and snapshot.level==read(UnitLevel,"player") and snapshot.historyLoaded==true
+    end
     function AT.GetLevelingTop10ZoneTotals(snapshot,scope)
         local result={}
-        if not (snapshot and snapshot.historyLoaded==true and id(snapshot.level) and snapshot.level<60) then return result end
+        if not AT.IsLevelingTop10SnapshotEligible(snapshot) then return result end
         local level=snapshot.level
         local version,build=read(GetBuildInfo)
         if version~="1.60.1" or not ordinary(build) then return result end
         build=tonumber(build)
         if build~=71542 and build~=71619 then return result end
-        local byName,byMap,records,best={},{},{},{}
+        local byName,byMap,records,witnesses={},{},{},{}
+        local function witness(q)
+            if id(q.id) then
+                local list=witnesses[q.id] or {}
+                witnesses[q.id]=list
+                list[#list+1]=q
+            end
+        end
+        local function matchingWitness(qid,r)
+            local best,priority
+            for _,q in ipairs(witnesses[qid] or {}) do
+                if type(q.top10Eligible)=="boolean" and q.name==r.name and q.level==r.level then
+                    -- Retain the strongest matching current row rather
+                    -- than the first cross-zone copy or a mismatched name.
+                    local score=q.confirmed and (q.held and (q.status=="Turn in" and 6 or 5)
+                        or q.status=="Pick up" and 4 or 3) or q.held and 2 or 1
+                    if not best or score>priority then best,priority=q,score end
+                end
+            end
+            return best
+        end
         for _,p in ipairs(snapshot.places or {}) do
             if p.kind=="zone" and id(p.map) then byMap[p.map]=p
             elseif p.kind=="dungeon" and safeTitle(p.name) then byName[p.name]=p end
             for _,q in ipairs(p.quests or {}) do
-                if id(q.id) and (not best[q.id] or q.held and not best[q.id].held or q.confirmed and not best[q.id].confirmed) then best[q.id]=q end
+                witness(q)
             end
             for _,q in ipairs(p.lockedChains or {}) do
-                if id(q.id) and not best[q.id] then best[q.id]=q end
+                witness(q)
             end
             for qid,r in pairs(p.top10Catalog or {}) do
                 -- Capture is primary placement, not a clone per dungeon.
-                if id(qid) and r.id==qid and not records[qid] then records[qid]={place=p,record=r} end
+                if id(qid) and r.id==qid and r.top10Eligible==true and not records[qid] then records[qid]={place=p,record=r} end
             end
         end
         -- Native-only, positively observed quests can also exist before
@@ -3649,10 +3681,10 @@ do
         -- query a remote offer or infer that it is available.
         for _,p in ipairs(snapshot.places or {}) do
             for _,q in ipairs(p.quests or {}) do
-                if id(q.id) and not records[q.id] and q.eligible==true and q.confirmed
+                if id(q.id) and not records[q.id] and q.top10Eligible==true and q.eligible==true and q.confirmed
                     and (q.held or q.status=="Pick up") and safeTitle(q.name) and id(q.min) and id(q.level) then
                     records[q.id]={place=p,record={id=q.id,name=q.name,min=q.min,level=q.level,
-                        held=q.held,offered=q.status=="Pick up"}}
+                        held=q.held,offered=q.status=="Pick up",top10Eligible=true}}
                 end
             end
         end
@@ -3661,7 +3693,8 @@ do
         table.sort(ids)
         for _,qid in ipairs(ids) do
             local entry=records[qid]
-            local r,p,q=entry.record,entry.place,best[qid]
+            local r,p=entry.record,entry.place
+            local q=matchingWitness(qid,r)
             local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
             local exactData=d and d[9]==r.name and d[2]==r.level and d or nil
             if id(r.min) and r.min<=level and safeTitle(r.name) and id(r.level)
@@ -3669,7 +3702,7 @@ do
                 and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[qid]
                     or snapshot.pendingAccepted and snapshot.pendingAccepted[qid]
                     or snapshot.retiredPending and snapshot.retiredPending[qid]
-                    or q and (q.journeyFailed or q.journeyUnavailable or q.journeyActiveRepeat))
+                    or q and (q.top10Eligible==false or q.journeyFailed or q.journeyUnavailable or q.journeyActiveRepeat))
                 and qid~=1878 then
                 local amount,quality
                 -- Never borrow a native payout from a mismatched identity.
@@ -3750,9 +3783,7 @@ do
     function AT.GetLevelingZoneOpportunityStats(s)
         local t=s and s.levelingOfferIdentity
         local who=characterKey()
-        if not (s and t and t.owner==AT.char and t.guid and t.guid==who
-            and t.level==s.level and s.level==read(UnitLevel,"player")
-            and t.faction==read(UnitFactionGroup,"player") and s.historyLoaded==true) then return {} end
+        if not AT.IsLevelingTop10SnapshotEligible(s) then return {} end
         if opportunitySnapshot==s and opportunityOwner==AT.char and opportunityGUID==who and opportunityLevel==s.level then
             return opportunityTotals
         end
@@ -12128,7 +12159,11 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.chapter,self.work,self.unlockGate,self.shownPayout,self.afterSlot,self.remotePlan,self.shownAfterRun=nil,nil,nil,nil,nil,nil,nil
         self.nearbyPickup,self.catalogJourney=nil,nil
         self.resume:Hide();self.localWork:Hide();self.unlock:Hide();self.lastAward:Hide()
-        local width=math.max(320,math.min(690,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-48))
+        local available=canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT
+        local width=math.max(320,math.min(690,available-48))
+        if frame.areaMode=="leveling" and frame.levelingOverviewMode=="steps" then
+            width=math.max(320,math.min(width,math.floor(available*.48)))
+        end
         place(self,parent,14,14,width,194)
         place(stripe,self,0,0,3,194)
         local title,summary,nextText,destination
@@ -13791,7 +13826,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if self.activityCache then self.activityCache.outdoors=nil end
         return true
     end
-    function frame:ShowLeveling(searchResume)
+    function frame:ShowLeveling(searchResume,guideMode)
         local previous=self.areaMode=="topZones" and self:GetLevelingPassiveUnlockTabScope()
         self:ForgetOrdinaryTop10Return()
         self.levelingUnlockScope={}
@@ -13799,7 +13834,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:ReturnToLeveling(true) end
         if self.areaPicker.fieldGuide then self.areaPicker.fieldGuide:Reset(true) end
         nextAreaPreviewRecord,nextAreaPreviewSteps,areaChoice,areaPage,areaNotice=nil,nil,nil,1,nil
-        self.areaMode="leveling";self.levelingOverviewMode="overview";self.areaPicker:Show();self:Show()
+        self.areaMode="leveling";self.levelingOverviewMode=guideMode and "steps" or "overview";self.areaPicker:Show();self:Show()
         self:RefreshNearbyPartyForVisit()
         if previous and AT.MoveLevelingPaidUnlockTab then AT.MoveLevelingPaidUnlockTab(w,previous) end
         if self.RefreshCarriedForecastForVisit then self:RefreshCarriedForecastForVisit() end
@@ -15715,6 +15750,19 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 and self.owner==AT.char and self.who==characterKey()
                 and not w:HasQueuedGuideCensus()
         end
+        function board:PinChoice(row)
+            local item=row and row.item
+            local r=row and row.area==self.area and item and row.area.sources and row.area.sources[item.id]
+            local q=r and r.quest
+            local g=q and q.giver
+            if not (self:Current() and AT.IsLevelingTop10SnapshotEligible(w.result)
+                and row:IsVisible() and q and q.top10Eligible==true and g and id(g.npc)
+                and id(g.map) and type(g.x)=="number" and type(g.y)=="number"
+                and g.x>0 and g.x<1 and g.y>0 and g.y<1
+                and not (g.pickup or g.object or g.approximate or item.objectStarter)
+                and (item.action=="investigate" or item.action=="pick_up")) then return end
+            return {npc=g.npc,map=g.map,x=g.x,y=g.y}
+        end
         function board:Inspect(row)
             if not (self:Current() and row:IsVisible() and row.area==self.area and row.item) then return end
             self.selected=row.item.id
@@ -15834,12 +15882,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if row:IsVisible() and pt and pt.map==board.area.map and ordinary(pt.x) and ordinary(pt.y)
                         and type(pt.x)=="number" and type(pt.y)=="number" and pt.x>=0 and pt.x<=1 and pt.y>=0 and pt.y<=1 then
                         local x,y=g.x+pt.x*g.w,g.y+pt.y*g.h
-                        if x>=11 and y>=11 and x<=self:GetWidth()-11 and y<=self:GetHeight()-11 then
+                        if x>=18 and y>=18 and x<=self:GetWidth()-18 and y<=self:GetHeight()-18 then
                             local clear=true
-                            for _,v in ipairs(used) do if math.abs(x-v[1])<20 and math.abs(y-v[2])<20 then clear=false;break end end
+                            for _,v in ipairs(used) do if math.abs(x-v[1])<36 and math.abs(y-v[2])<36 then clear=false;break end end
                             if clear then
                                 local i=#used+1;used[i]={x,y}
-                                local b=self.marks[i] or theme.button(self,"",22,22,0,0,function(btn)
+                                local b=self.marks[i] or theme.button(self,"",36,36,0,0,function(btn)
                                     local press=btn.press;btn.press=nil
                                     if press and btn.row==press.row and btn.row.item==press.item
                                         and board.snapshot==press.snapshot and board:Current() then board:Inspect(btn.row) end
@@ -15860,9 +15908,22 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                                 b:SetScript("OnLeave",function(btn)
                                     if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,btn)==true then GameTooltip:Hide() end
                                 end)
-                                b.caption:SetText(item.id==board.selected and "●" or item.actionable and "!" or "?")
-                                if b.bg then b.bg:SetColorTexture(item.actionable and .24 or .64,item.actionable and .55 or .42,.13,1) end
-                                column(b,self,x-11,y-11,22,22);b:Show()
+                                b.caption:SetText(item.actionable and "!" or "?")
+                                local face,_,flags=read(b.caption.GetFont,b.caption)
+                                if face and b.caption.SetFont then b.caption:SetFont(face,22,"OUTLINE") end
+                                b.caption:SetTextColor(item.actionable and .50 or 1,item.actionable and 1 or .89,item.actionable and .61 or .28,1)
+                                if b.bg then b.bg:SetColorTexture(.035,.048,.055,.98) end
+                                if not b.rims then
+                                    b.rims={}
+                                    for j=1,4 do b.rims[j]=theme.fill(b,"OVERLAY",{1,.85,.30,1}) end
+                                end
+                                local selected=item.id==board.selected
+                                local rr,gg,bb=item.actionable and .35 or 1,item.actionable and 1 or .79,item.actionable and .55 or .20
+                                for _,rim in ipairs(b.rims) do rim:SetColorTexture(rr,gg,bb,1) end
+                                local thick=selected and 4 or 2
+                                column(b.rims[1],b,0,0,36,thick);column(b.rims[2],b,0,36-thick,36,thick)
+                                column(b.rims[3],b,0,0,thick,36);column(b.rims[4],b,36-thick,0,thick,36)
+                                column(b,self,x-18,y-18,36,36);b:Show()
                             end
                         end
                     end
@@ -16217,6 +16278,32 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 btn.press=mouse=="LeftButton" and row.item and {item=row.item,area=row.area,snapshot=w.result,
                     owner=AT.char,who=characterKey()} or false
             end)
+            c.pin=theme.button(row,"Pin",52,20,0,0,function(btn)
+                local press=btn.press;btn.press=nil
+                local board=areaPicker.previewBoard
+                local choice=board:PinChoice(row)
+                if not (press and choice and btn:IsVisible() and press.item==row.item and press.area==row.area
+                    and press.snapshot==w.result and press.owner==AT.char and press.who==characterKey()
+                    and choice.npc==press.choice.npc and choice.map==press.choice.map
+                    and choice.x==press.choice.x and choice.y==press.choice.y) then return end
+                local status,receipt=read(AT.PinLevelGuideQuestSearchGiver,row.item.id,choice,AT.char,press.who,btn.confirm)
+                btn.confirm=nil
+                if status=="replace" or status=="switch" then
+                    btn.confirm=receipt;btn.caption:SetText("Replace?")
+                    board.note:SetText("Click Replace? to replace the current navigation with this recorded quest-giver point.")
+                elseif status=="pinned" then
+                    btn.caption:SetText("Pinned")
+                    board.note:SetText("Waypoint placed. Your existing route engine can guide you there.")
+                else
+                    btn.caption:SetText("Pin")
+                    board.note:SetText("This quest-giver waypoint is unavailable; current navigation was kept.")
+                end
+            end)
+            c.pin:SetScript("OnMouseDown",function(btn,mouse)
+                local choice=areaPicker.previewBoard:PinChoice(row)
+                btn.press=mouse=="LeftButton" and choice and {item=row.item,area=row.area,snapshot=w.result,
+                    owner=AT.char,who=characterKey(),choice=choice} or false
+            end)
             c.hit=CreateFrame("Button",nil,row)
             c.hit:RegisterForClicks("LeftButtonUp")
             theme.fill(c.hit,"HIGHLIGHT",{.95,.72,.35,.09}):SetAllPoints()
@@ -16242,9 +16329,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,btn)==true then GameTooltip:Hide() end
             end)
             function c:Clear()
-                self.original=nil;self.hit.press=false;self.chain.press=false
+                self.original=nil;self.hit.press=false;self.chain.press=false;self.pin.press=false;self.pin.confirm=nil
                 if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,self.hit)==true then GameTooltip:Hide() end
-                for _,o in ipairs({self.bg,self.stripe,self.icon,self.phase,self.reward,self.hit,self.chain}) do o:Hide() end
+                for _,o in ipairs({self.bg,self.stripe,self.icon,self.phase,self.reward,self.hit,self.chain,self.pin}) do o:Hide() end
             end
             function c:Paint(item,width)
                 local phase=item.action
@@ -16281,9 +16368,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if item.action=="materials_check" or item.action=="recorded_work_reference" then reward="NOT COUNTED" end
                 self.reward:SetText(reward);self.reward:SetJustifyH("RIGHT")
                 column(self.reward,row,width-160,25,150,14);self.reward:Show()
-                local control=(row.map:IsShown() and row.map:GetWidth()+6 or 0)+(row.browse:IsShown() and row.browse:GetWidth()+6 or 0)
+                local pin=areaPicker.previewBoard:PinChoice(row)
+                self.pin:SetShown(not not pin and type(AT.PinLevelGuideQuestSearchGiver)=="function")
+                self.pin.caption:SetText("Pin");self.pin.confirm=nil
+                local right=row.browse:IsShown() and row.browse:GetWidth()+6 or 0
+                self.pin:ClearAllPoints();self.pin:SetPoint("BOTTOMRIGHT",row,"BOTTOMRIGHT",-5-right,5)
+                self.pin:SetWidth(62);self.pin:SetFrameLevel(row:GetFrameLevel()+3)
+                local pinWidth=self.pin:IsShown() and 68 or 0
+                local control=(row.map:IsShown() and row.map:GetWidth()+6 or 0)+right+pinWidth
                 column(row.detail,row,39,45,math.max(60,width-49-control),14)
-                row.map:ClearAllPoints();row.map:SetPoint("BOTTOMRIGHT",row,"BOTTOMRIGHT",row.browse:IsShown() and -82 or -5,5)
+                row.map:ClearAllPoints();row.map:SetPoint("BOTTOMRIGHT",row,"BOTTOMRIGHT",-5-right-pinWidth,5)
                 row.browse:ClearAllPoints();row.browse:SetPoint("BOTTOMRIGHT",row,"BOTTOMRIGHT",-5,5)
                 if row.map.SetFrameLevel then row.map:SetFrameLevel(row:GetFrameLevel()+3);row.browse:SetFrameLevel(row:GetFrameLevel()+3) end
                 column(self.hit,row,0,0,width,66);self.hit:SetFrameLevel(row:GetFrameLevel()+1);self.hit:Show()
@@ -16609,22 +16703,33 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if AT.CreateSuggestedLevelingDashboard then
             areaPicker.suggestedDashboard=AT.CreateSuggestedLevelingDashboard(areaPicker,theme,function()
                 frame.levelingOverviewMode="steps";frame:Update()
+                if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
             end)
             desk.overviewToggle=theme.button(desk,"Overview",82,19,0,0,function()
                 if not (desk:IsShown() and desk.overviewToggle:IsShown() and frame.areaMode=="leveling"
                     and desk.census==w.result and desk.mapOwner==AT.char and desk.mapCharacter==characterKey()) then return end
                 frame.levelingOverviewMode="overview";frame:Update()
+                if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
             end)
             desk.overviewToggle:Hide()
-            function frame:PaintSuggestedDashboard(a,rank,passive)
+            function frame:PaintSuggestedDashboard(a,rank,passive,actionPane)
                 local d=areaPicker.suggestedDashboard
-                if not (d and self.areaMode=="leveling" and w.result and self.levelingOverviewMode~="steps"
+                local guide=self.levelingOverviewMode=="steps"
+                if not (d and self.areaMode=="leveling" and w.result and (not guide or actionPane)
                     and not (areaPicker.planBoard and areaPicker.planBoard:IsShown())
                     and not (areaPicker.expeditionFollow and areaPicker.expeditionFollow.sheet:IsShown())
-                    and not (desk.reading or desk.focusStamp or desk.roadbook or desk.chapterRun or desk.legChoice
-                        or desk.pickupHandoff or desk.chosen or desk.followHere or desk.preview)) then return false end
+                    and (not guide or not (desk.reading or desk.focusStamp or desk.roadbook or desk.chapterRun or desk.legChoice
+                        or desk.pickupHandoff or desk.chosen or desk.followHere or desk.preview))) then return false end
                 local totals=AT.GetLevelingZoneOpportunityStats(w.result)
-                if not a and passive then
+                local currentZone
+                for _,p in ipairs(w.result.places or {}) do
+                    if p.kind=="zone" and p.map==w.result.currentMap then currentZone=p;break end
+                end
+                if guide then a=currentZone;rank=nil
+                elseif passive then
+                    if a and not totals[a.id] then a=nil end
+                end
+                if not guide and not a and passive then
                     local candidates={}
                     for _,z in pairs(totals) do
                         if z.total.known>0 and z.total.xp>0 and z.place and z.place.kind=="zone" then candidates[#candidates+1]=z.place end
@@ -16632,10 +16737,21 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     AT.SortLevelingTop10ZoneTotals(candidates,totals);a=candidates[1]
                     rank=a and 1 or nil
                 end
-                if not (a and totals[a.id]) then return false end
-                return d:Paint(a,w.result,totals[a.id],rank,passive,
+                a=a or currentZone
+                if not a then return false end
+                local z=totals[a.id]
+                if not z then
+                    -- Empty/withheld coverage must not pretend that a cold
+                    -- character's complete quest rewards are known.
+                    local function empty() return {count=0,xp=0,known=0,unknown=0,minutes=0,timed=0,modeled=0,unavailable=true} end
+                    z={outdoor=empty(),dungeon=empty(),total=empty(),dungeons={}}
+                end
+                local nextAction=actionPane and safeTitle(read(actionPane.title.GetText,actionPane.title))
+                local summary=actionPane and read(actionPane.summary.GetText,actionPane.summary)
+                return d:Paint(a,w.result,z,rank,passive,
                     math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT),
-                    math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM))
+                    math.floor(canvas:GetHeight()-JOURNEY_TOP-JOURNEY_BOTTOM),guide and actionPane or nil,
+                    nextAction,summary,guide)
             end
         end
         areaPicker.expeditionFollow=newExpeditionFollow(areaPicker,frame,w,canvas,theme,desk,function(old,item,new,step)
@@ -20179,7 +20295,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return {name=q.name,actor=actor}
     end
     local function updateAreas(guideKey)
-        if areaPicker.suggestedDashboard then areaPicker.suggestedDashboard:Hide() end
+        if areaPicker.suggestedDashboard then
+            if areaPicker.suggestedDashboard.DetachActionPane then areaPicker.suggestedDashboard:DetachActionPane() end
+            areaPicker.suggestedDashboard:Hide()
+        end
         areaPicker.ordinaryTop10Paint=nil
         local restoreTop=areaPicker.ordinaryTop10Pending
         areaPicker.ordinaryTop10Pending=nil
@@ -20428,7 +20547,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     desk.overviewToggle:ClearAllPoints()
                     desk.overviewToggle:SetPoint("TOPLEFT",desk,"TOPLEFT",split-94,-3)
                     desk.rank:SetWidth(math.max(50,split-157))
-                    if frame:PaintSuggestedDashboard(selected,rank,false) then desk.overviewToggle:Hide() end
+                end
+                if frame.levelingOverviewMode~="steps" and frame:PaintSuggestedDashboard(selected,rank,false) then
+                    desk.overviewToggle:Hide()
                 end
             end
             return
@@ -20479,7 +20600,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
                 for _,q in ipairs(selected.rows) do
                     if (not needsBags or not q.actionable)
-                        and (not top or q.action~="investigate" or AT.GetLevelingTop10CatalogQuest(selected,q)) then
+                        and (not top or q.action~="investigate" or AT.GetLevelingTop10CatalogQuest(selected,q)
+                            or q.catalogDeferred==true) then
                         output[#output+1]=q
                     end
                 end
@@ -20492,6 +20614,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             if recordedPreview or showLeads then
                 for _,q in ipairs(selected.recorded or {}) do output[#output+1]=q end
+            end
+            if top and not areaPicker.frontierMode then
+                local eligible={}
+                for _,r in ipairs(output) do
+                    local q=selected.sources and selected.sources[r.id] and selected.sources[r.id].quest
+                    if q and q.top10Eligible==true then eligible[#eligible+1]=r end
+                end
+                output=eligible
             end
         elseif top and not selected and not recordedOnly and knownLevel and not capped then
             comparisonRanks,catalogRanks={},{}
@@ -20524,6 +20654,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local t=z.total
                     c.zoneTotal=z;c.totalXP=t.xp;c.totalCount=t.count;c.totalUnknown=t.unknown
                     c.known=t.known;c.archived=t.archived
+                else
+                    -- A ranked row without an exact eligible census total
+                    -- must not borrow the legacy comparison's XP/count.
+                    c.totalXP,c.totalCount,c.totalUnknown,c.known,c.archived=0,0,0,0,0
                 end
                 catalogByArea[a.id]=c
                 if a.here and a.id==w.result.currentPlaceID and AT.LevelingPartyDeferredArea(a) then current=a end
@@ -20885,9 +21019,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 or capacityHandIn or partyWork or autoNext or payout or nearbyFinish or afterRun or finalObjective
                 or frame.nearbyExteriorPrep or gate or outdoorWork or bag or heldReview or dungeonPlan or continueField
                 or emptyPane.destination=="known_remote" or planBoard and planBoard:IsShown())
-            if atlasBrowseEmpty and (not scoutRecovery or scoutRecovery=="scout") and frame.PaintSuggestedDashboard
-                and not (frame.mainTurnIn or w.result.localStarterUnreadable or w:HasQueuedGuideCensus()) then
-                frame:PaintSuggestedDashboard(nil,nil,true)
+            -- The old recovery pane is an action receipt, not the
+            -- Leveling dashboard. Render the overview for all ordinary
+            -- fallback states; the separately selected Guide keeps its
+            -- actual buttons and live local-next-step evidence.
+            if planner and knownLocation and not capped and frame.PaintSuggestedDashboard
+                and not (planBoard and planBoard:IsShown()) then
+                local guide=frame.levelingOverviewMode=="steps"
+                local candidate=not guide and frame.activityBestArea or nil
+                if frame:PaintSuggestedDashboard(candidate,nil,true,emptyPane) then
+                    atlasBrowseEmpty=false
+                    if not guide then emptyPane:Hide() end
+                end
             end
         end
         local comparing=top and not selected and not recordedOnly and #output>0

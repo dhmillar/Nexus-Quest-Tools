@@ -384,12 +384,12 @@ local function zoneQuestIDs(s,zoneMap,onlyID)
         end
         for _,q in ipairs(p.lockedChains or {}) do if id(q.id) and not best[q.id] then best[q.id]=q end end
         for k,q in pairs(p.top10Catalog or {}) do
-            if id(k) and q.id==k and not records[k] then records[k]={place=p,row=q} end
+            if id(k) and q.id==k and q.top10Eligible==true and not records[k] then records[k]={place=p,row=q} end
         end
     end
     for _,p in ipairs(s.places or {}) do
         for _,q in ipairs(p.quests or {}) do
-            if id(q.id) and not records[q.id] and q.eligible==true and q.confirmed
+            if id(q.id) and not records[q.id] and q.top10Eligible==true and q.eligible==true and q.confirmed
                 and (q.held or q.status=="Pick up") then
                 records[q.id]={place=p,row={id=q.id,name=q.name,min=q.min,level=q.level,
                     held=q.held,offered=q.status=="Pick up"}}

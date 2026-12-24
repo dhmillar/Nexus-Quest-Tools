@@ -3378,6 +3378,85 @@ local heldShamanElementalMaps={
     [94502]={1436,1432},
     [94505]={1432,1432},
 }
+-- Ranking eligibility is deliberately stricter than the held-work browser.
+-- A stale/missing native restriction can leave an existing held quest
+-- browsable; it must not inflate the current character's catalog totals.
+-- No additional quest queries: the caller supplies the current census's
+-- player, level, disabled state, and already-observed offer/held proof.
+function AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,factionRule,place,nativeProof)
+    if (side~=1 and side~=2) or not (positive(race) and race%1==0
+        and (race<=64 or race==95 or race==96)) or not (positive(class) and class%1==0 and class<=53)
+        or not (positive(level) and level%1==0 and level<=60)
+        or not (positive(minLevel) and minLevel%1==0 and minLevel<=level) then return false end
+    if factionRule and factionRule~="Both" and factionRule~=(side==1 and "Alliance" or "Horde") then return false end
+    if d then
+        local mask=field(d,5)
+        local cm=field(d,8)
+        if not (type(mask)=="string" and #mask==16 and mask:match("^[0-9a-fA-F]+$")
+            and number(cm) and cm>=0 and cm%1==0 and cm<2^53) then
+            return false -- unknown restriction, not an unrestricted quest
+        end
+        if AT.QuestCatalogRaceAllows(mask:lower(),race,side)~=true then return false end
+        local authored=AT.GetLevelingGuideClassMask(q,d)
+        if not maskHas(cm,class) or authored~=nil and not maskHas(authored,class) then return false end
+        local campaign=AT.GetLevelGuideCampaignRule(q,d)
+        if campaign and positive(campaign[6]) and campaign[6]~=side then return false end
+        if place and place.kind=="dungeon" then
+            local rule=AT.GetLevelGuideDungeonPrerequisite(q,d,place)
+            if rule and positive(rule[5]) and rule[5]~=side then return false end
+        end
+    elseif not nativeProof then return false end
+
+    -- These exact class/race/faction identities already power the held
+    -- training walkthroughs. Use them only as exclusion evidence, never
+    -- as a new starter, a location, a prerequisite, or a reward assertion.
+    local lane=heldTrainingZones[q]
+    if lane and (class~=(lane[3] or 11) or lane[2]~=0 and lane[2]~=side
+        or lane[4] and lane[4]~=race) then return false end
+    local garment=heldPriestGarments[q]
+    if garment and (class~=5 or garment[2]~=side) then return false end
+    if heldWarriorArmorMaps[q] and class~=1 or heldShamanElementalMaps[q] and class~=7 then return false end
+    if d then
+        local title=field(d,9)
+        if q==1442 and title=="Seeking the Kor Gem" and (class~=2 or side~=1) then return false end
+        if q==7631 and title=="Dreadsteed of Xoroth" and class~=9 then return false end
+        if q==7647 and title=="Judgment and Redemption" and (class~=2 or side~=1 or race~=1 and race~=3) then return false end
+        if q==97185 and title=="Justice and Retribution" and (class~=2 or side~=2 or race~=5) then return false end
+        if title=="Moonglade" and (q==94913 or q==94914)
+            and (class~=11 or q==94913 and side~=2 or q==94914 and side~=1) then return false end
+    end
+    local item=field(AT.LevelGuideItemStarts,q)
+    if item and (field(item,3)==1 or field(item,3)==2) and item[3]~=side then return false end
+    -- A compatible explicitly recorded neutral/same-side NPC is useful
+    -- catalog evidence. A neutral record of the very same NPC cannot
+    -- silently override an explicit opposing-faction record. If all
+    -- source-backed starts are opposing-only, withhold that forecast
+    -- unless the current native hold or exact open NPC offer proves it.
+    if not nativeProof then
+        local db=AT.NQTDB or {}
+        local function vote(sources)
+            local own,opposite,neutral,any=false,false,{},false
+            local opposingActors={}
+            for _,source in ipairs(sources) do
+                for _,r in ipairs(field(source,q) or {}) do
+                    if positive(field(r,1)) and validPoint(field(r,2),field(r,3)) and positive(field(r,5))
+                        and validName(field(r,6)) and (r[7]==nil or r[7]==0 or r[7]==1) then
+                        local f=r[4]
+                        if f==side then own,any=true,true
+                        elseif f==3-side then opposite,any=true,true;opposingActors[r[5]]=true
+                        elseif f==0 then neutral[#neutral+1]=r[5];any=true end
+                    end
+                end
+            end
+            for _,actor in ipairs(neutral) do if not opposingActors[actor] then own=true;break end end
+            return own,opposite,any
+        end
+        local own,opposite,any=vote({AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {},db.Starts or {}})
+        if not any then own,opposite=vote({AT.LevelGuideHistoricalStartLeads or {},db.ClassicStarts or {}}) end
+        if opposite and not own then return false end
+    end
+    return true
+end
 local heldCrossChartItems={
     -- Do not move Althalaxx objectives without an exact live Ashenvale marker.
     [970]={5366,381151,1,"Alliance",true}, [973]={5533,381095,1,"Alliance",true},
@@ -5951,6 +6030,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 do
                     local sessionBlocked,nativeSessionBlocked=blocked(q)
                     eligible=not sessionBlocked
+                    fieldPoints.top10SessionEvidence=nativeSessionBlocked==false
                     if q==2991 and fieldPoints.nekrumExteriorProgress then
                         fieldPoints.nekrumExteriorEnabled=nativeSessionBlocked==false
                     end
@@ -6408,17 +6488,25 @@ function AT.BuildLevelGuide(playerLevel,size)
                         end
                     end
                 end
-                -- Read-only Top 10 catalog census: include eligible unfinished
-                -- quests with no currently known giver and locked follow-ups.
-                -- None of these records can create a start, route or pickup.
-                if canConsider and side>0 and historyLoaded and isDone==false and d and plausible
-                    and positive(minLevel) and minLevel<=level and positive(qLevel)
-                    and not (blockedStarts[q] or hiddenQuestIDs[q] or retired[q] or pending[q])
+                -- A broad browseable row (especially a held row) is not
+                -- an eligible leveling forecast. Authorize both the static
+                -- census and native-only fallback with the same strict
+                -- current-character eligibility receipt.
+                fieldPoints.top10Eligible=canConsider and fieldPoints.top10SessionEvidence and type(pickupOwner)=="table"
+                    and validName(pickupGUID) and pickupGUID:match("^Player%-%d+%-%x+$")
+                    and level==reported and historyLoaded and isDone==false and (d and plausible or not d)
+                    and not (h and safe(Q and Q.IsFailed,q)==true or repeatHeld)
+                    and positive(qLevel) and qLevel%1==0
+                    and not (blockedStarts[q] or hiddenQuestIDs[q] or retired[q] or pending[q]
+                        or field(fieldPoints.duplicateListedQuestIDs,q))
                     and (not listedQuestIDs[q] or h) and (p.kind=="zone" or p.kind=="dungeon")
-                    and (p.kind~="dungeon" or not (positive(field(AT.GetLevelGuideDungeonPrerequisite(q,d,p),5))
-                        and field(AT.GetLevelGuideDungeonPrerequisite(q,d,p),5)~=side)) then
+                    and AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,factionRule,p,
+                        h~=nil and listedQuestIDs[q]==true and safe(Q and Q.IsOnQuest,q)==true
+                            or liveOffer==true and gossipOffer~=nil)
+                -- None of these records create a start, route or pickup.
+                if fieldPoints.top10Eligible and d and plausible then
                     p.top10Catalog=p.top10Catalog or {}
-                    p.top10Catalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,
+                    p.top10Catalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,top10Eligible=true,
                         locked=not not pendingChain,held=h~=nil,offered=liveOffer==true}
                 end
                 if (isDone~=true or repeatHeld) and (h or liveOffer or recordedGiver or carriedLead or locked) then
@@ -6468,6 +6556,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                             and live[q] and live[q][currentArea.id] and openRewardXP or nil,
                         queryReward=not unlistedBag and level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
+                    score.top10Eligible=not not (fieldPoints.top10Eligible and not failed and not repeatHeld)
                     if p.kind=="zone" and not h and liveOffer and not xpTooLow then
                         if groupAdvice[q]==nil then
                             local hint,exact,tag=AT.ReadLevelGuideGroupAdvice(q)
@@ -8134,6 +8223,18 @@ local function rangeEntry(parent,x,y,width,limit,numeric)
 end
 local function range(p)
     if p.rangeKnown and p.lo then return ("%d-%d"):format(p.lo,p.hi or p.lo) end
+end
+-- Compare against the closest edge of the recommended dungeon band.
+-- A player still inside a broad dungeon's range must not see gray just
+-- because its lowest recommended level is far below them.
+function AT.GetDungeonLevelRangeColor(level,p)
+    local lo,hi=p and p.rangeKnown and p.lo,p and (p.hi or p.lo)
+    if not (positive(level) and positive(lo) and positive(hi) and hi>=lo) then return unpack(palette.dim) end
+    if level-hi>=5 then return .56,.58,.60 end
+    local gap=lo-level
+    if gap>=4 then return 1,.30,.28 end
+    if gap>=2 then return 1,.82,.23 end
+    return .46,.91,.51
 end
 local function contains(text,search)
     local function key(value)
@@ -12068,7 +12169,7 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
     end
     local info=location or startDescription(q.giver)
     if dossier then
-        panel.start:SetText(dossier.status..(dossier.variantLabel and "  /  "..dossier.variantLabel or "").."\n"..dossier.xp)
+        panel.start:SetText((dossier.displayStatus or dossier.status)..(dossier.variantLabel and "  /  "..dossier.variantLabel or "").."\n"..dossier.xp)
         local pickup=AT.GetDungeonDossierPickupText(dossier.places[w.dungeonDossierChoice],dossier.reason,dossier.itemStarter)
         if chainView then
             local chain=dossier.chain
@@ -20684,10 +20785,11 @@ render=function(reopenArt,searchMapPayout)
         and result.levelingCatalogSolo~=true and not nearby
     w.partyChoice.caption:SetText(w.partyAuto and (nearby and ("Auto ("..(1+#nearby.levels)..")") or autoUnknown and "Auto: Check" or "Auto: Solo")
         or w.size==1 and "Solo" or (w.size.." players"))
-    w.sectionNav:Paint(journey and (ranking and "rank" or "leveling") or w.mode)
+    local guideTab=journey and not ranking and w.batchView.levelingOverviewMode=="steps"
+    w.sectionNav:Paint(journey and (ranking and "rank" or guideTab and "guide" or "leveling") or w.mode)
     local levelText=not positive(result.level) and "Level unavailable" or ("Level %d"):format(result.level)
     if journey and result.awaitingPlayer then levelText=levelText.."   /   Waiting for player details" end
-    local section=journey and (ranking and "Top 10 Zones" or "Leveling")
+    local section=journey and (ranking and "Top 10 Zones" or guideTab and "Guide" or "Leveling")
         or questSearch and "Quest Search" or w.mode=="dungeons" and "Dungeons" or "Zone details"
     w.headerSub:SetText(questSearch and levelText or section.."   /   "..levelText)
     w.RefreshSuntaraRecovery()
@@ -21406,10 +21508,12 @@ render=function(reopenArt,searchMapPayout)
         if g then
             map=g.map
             local objectArea=g.source=="object_offer_area"
+            local itemArea=g.source=="item_source_area"
             dest=g.x and {map=g.map,x=g.x,y=g.y,name=g.name,phase="pickup",
-                offerArea=(objectArea or g.source=="npc_offer_area") or nil} or nil
+                offerArea=(objectArea or itemArea or g.source=="npc_offer_area") or nil} or nil
             pinKey=dest and ("%d:%d:%d:%.5f:%.5f"):format(d.id,d.focus,g.map,g.x,g.y) or nil
-            dossierLabel=objectArea and "OBJECT AREA (APPROX.)" or g.source=="npc_offer_area" and "NPC OFFER (APPROX.)"
+            dossierLabel=itemArea and (dest and "ITEM SOURCE (APPROX.)" or "ITEM SOURCE AREA")
+                or objectArea and "OBJECT AREA (APPROX.)" or g.source=="npc_offer_area" and "NPC OFFER (APPROX.)"
                 or (not dest and (g.source=="lead" and "LEAD AREA" or "PICKUP AREA")) or (g.source=="current" and "CURRENT PICKUP" or "RECORDED PICKUP")
         else
             -- An explicit pickup lookup for a held quest must not swap in
@@ -21584,7 +21688,9 @@ render=function(reopenArt,searchMapPayout)
             local inset=w.mode=="forYou" and not browseOnly and 25 or 8
             row.name:ClearAllPoints();row.name:SetPoint("TOPLEFT",inset,-3)
             fitLine(row.name,w.areaWidth-inset-68)
-            row.detail:ClearAllPoints();row.detail:SetPoint("TOPLEFT",inset,-17)
+            row.detail:ClearAllPoints();row.detail:SetPoint("TOPLEFT",inset,-19)
+            if w.mode=="dungeons" then row.detail:SetTextColor(AT.GetDungeonLevelRangeColor(result.level,p))
+            else row.detail:SetTextColor(unpack(palette.dim)) end
             row.detail:SetWordWrap(false);fitLine(row.detail,w.areaWidth-inset-68)
             local sum=summaries[p.id]
             row.summary=sum
@@ -21743,7 +21849,10 @@ render=function(reopenArt,searchMapPayout)
             if picked and starterSlotUnverified then row.detail:SetText("Check the quest offer on this item.") end
             if showHeld then
                 local phase,caption=AT.GetDungeonBrowseViewState(q,picked and starterSlotUnverified,browsePaymentWaits[q.id])
-                row.status:SetText(rootUnknown and status or picked and w.lordaeronReadyConflict==q.id and "In progress · check credit" or caption)
+                local explicit=not (rootUnknown or picked and (starterSlotUnverified or w.lordaeronReadyConflict==q.id))
+                    and safe(AT.GetDungeonDossierProgressBadge,q,phase,caption,chosen,result) or nil
+                row.status:SetText(rootUnknown and status or picked and w.lordaeronReadyConflict==q.id and "Held · check credit"
+                    or explicit or caption)
                 if rootUnknown then phase="unknown"
                 elseif picked and w.lordaeronReadyConflict==q.id then phase="inProgress" end
                 local treatment=row.phaseArt[phase] or row.phaseArt.unknown
@@ -23803,7 +23912,7 @@ local function buildWindow()
             if w.layout then w.layout() end
             render()
         end)
-        w.sectionNav:Attach(w.tabs[mode],mode,d[2],"Instance quests",3)
+        w.sectionNav:Attach(w.tabs[mode],mode,d[2],"Instance quests",4)
     end
     function w:HasJourneyLocationChanged()
         local result=self.result
@@ -23978,7 +24087,7 @@ local function buildWindow()
     if AT.CreateLevelGuideBatchView then
         w.batchView=AT.CreateLevelGuideBatchView(w,page,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
         if w.batchView then
-            w.batchTab=button(w.sectionNav,"Leveling",107,21,0,0,function()
+            local function openLeveling(guideMode)
                 local leavingSearch=w.questSearchPanel and w.questSearchPanel:IsVisible()
                 local resumingPayout=leavingSearch and w.deferredSearchPayout
                 local searchResume=leavingSearch and w.result
@@ -24006,7 +24115,7 @@ local function buildWindow()
                 if w.partyMenu then w.partyMenu:Hide() end
                 if w.scaleMenu then w.scaleMenu:Hide() end
                 w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
-                if w.batchView.ShowLeveling then w.batchView:ShowLeveling(searchResume)
+                if w.batchView.ShowLeveling then w.batchView:ShowLeveling(searchResume,guideMode)
                 else w.batchView:ShowJourney() end
                 render()
                 if resumingPayout then
@@ -24014,8 +24123,11 @@ local function buildWindow()
                         AT.WatchLevelingPaidUnlock(w,entry.paid,resumingPayout.before,entry.expires)
                     end
                 end
-            end)
-            w.sectionNav:Attach(w.batchTab,"leveling","Leveling","What to do next",1)
+            end
+            w.batchTab=button(w.sectionNav,"Leveling",107,21,0,0,function()openLeveling(false)end)
+            w.guideTab=button(w.sectionNav,"Guide",107,21,0,0,function()openLeveling(true)end)
+            w.sectionNav:Attach(w.batchTab,"leveling","Leveling","Best place to level",1)
+            w.sectionNav:Attach(w.guideTab,"guide","Guide","Live quest steps",2)
             if w.batchView.ShowTopZones then
                 w.rankTab=button(w.sectionNav,"Top 10 Zones",105,21,0,0,function()
                     rememberCurrentBrowseTab()
@@ -24029,7 +24141,7 @@ local function buildWindow()
                         w.headerSub:SetText("Top 10 could not refresh. Click Top 10 Zones to retry.")
                     end
                 end)
-                w.sectionNav:Attach(w.rankTab,"rank","Top 10 Zones","Compare areas",2)
+                w.sectionNav:Attach(w.rankTab,"rank","Top 10 Zones","Compare areas",3)
             end
         end
     end
@@ -24057,7 +24169,7 @@ local function buildWindow()
             if w.layout then w.layout() end
             render()
         end)
-        w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",4)
+        w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",5)
     end
     function w:RecheckStockadeCollectReview(work)
         local r=self.result
@@ -24577,7 +24689,7 @@ local function buildWindow()
         return w.dungeonDossier and w.mode=="dungeons" and w:IsShown()
             and w.selectedQuest==w.dungeonDossier.id and w.renderedPlaceID==w.dungeonDossierScopePlace
     end
-    w.dungeonDossierTab=button(details,"Chain",57,19,0,0,function(self)
+    w.dungeonDossierTab=button(details,"Quest chain",80,19,0,0,function(self)
         if not dungeonDossierVisible() or not self:IsShown() then return end
         w.dungeonDossierInputEpoch=(w.dungeonDossierInputEpoch or 0)+1
         w.dungeonDossierChain=not w.dungeonDossierChain
@@ -24676,6 +24788,13 @@ local function buildWindow()
             and not self:HasQueuedGuideCensus() and (self.dungeonDossierPage or 1) or nil
         local d=scope and AT.GetLevelGuideDungeonQuestDossier and AT.GetLevelGuideDungeonQuestDossier(
             self.dungeonDossierCache,q,place,result,live,self.dungeonDossierFocus,self.dungeonDossierChain and review or nil,earnedPage)
+        -- Selecting an unheld dungeon quest immediately exposes its
+        -- verified chain (if any), while the map remains the selected
+        -- quest's pickup. A held quest retains its actual current phase.
+        if d and not before and q and not q.held and d.chain and #d.chain.list>=2 then
+            self.dungeonDossierChain=true
+            self.dungeonDossierPage=1
+        end
         if d and q and d.id==q.id and selectedCheckCredit and not d.rootPhaseUnknown then
             d.selectedCheckCredit=selectedCheckCredit
             if d.focus==d.id then d.status=selectedCheckCredit end
@@ -24693,11 +24812,13 @@ local function buildWindow()
             end
         end
         self.dungeonDossierTab:SetShown(not not d)
-        self.dungeonDossierTab.caption:SetText(self.dungeonDossierChain and "Details" or "Chain")
+        self.dungeonDossierTab.caption:SetText(self.dungeonDossierChain and "Quest details" or "Quest chain")
         active(self.dungeonDossierTab,self.dungeonDossierChain)
         local focused=d and d.focus~=d.id
         local phase=focused and d.focusPhase
-        local showMap=d and (focused and phase or not focused and not q.dungeonReference and (q.held or #d.places>0))
+        -- Passive catalog or completed quests have no current action,
+        -- but their verified historical starter is still a map preview.
+        local showMap=d and (focused and phase or not focused and (q.held or #d.places>0))
         local readyOnly=phase and phase.passiveExternal and phase.phase=="turn_in" and #d.places==0
         if not showMap or readyOnly then self.dungeonDossierMap=nil end
         local choices=d and #d.places or 0
@@ -25239,8 +25360,11 @@ local function buildWindow()
         w.objectives.text:SetWidth(questW-18)
         local first=bodyTop+heading
         local stride=rowStride
+        -- Location rows have two 115%-sized font lines plus a progress
+        -- bar. Reserve independent height; the quest list keeps its density.
+        local areaStride=40
         local available=floor((questHeight-heading-listPadding+.01)/stride)
-        w.areaLimit=min(#w.areas,max(1,floor((bodyHeight-heading-listPadding)/stride)))
+        w.areaLimit=min(#w.areas,max(1,floor((bodyHeight-heading-listPadding)/areaStride)))
         w.questLimit=min(#w.quests,rowCap,max(1,available))
         w.areaWidth,w.questWidth=areaW,questW
         anchor(w.areaTitle,areaX+4,-first+21)
@@ -25252,9 +25376,10 @@ local function buildWindow()
         anchor(w.areaSurface,areaX,-bodyTop);w.areaSurface:SetSize(areaW,bodyHeight)
         anchor(w.questSurface,questX,-bodyTop);w.questSurface:SetSize(questW,questHeight)
         for i,row in ipairs(w.areas) do
-            anchor(row,areaX,-first-(i-1)*stride)
-            row:SetSize(areaW,stride-2)
-            row.bar:ClearAllPoints();row.bar:SetPoint("TOPLEFT",4,-stride+3)
+            anchor(row,areaX,-first-(i-1)*areaStride)
+            row:SetSize(areaW,areaStride-2)
+            row.bar:ClearAllPoints();row.bar:SetPoint("BOTTOMLEFT",4,2)
+            row.chain:ClearAllPoints();row.chain:SetPoint("TOPRIGHT",-8,-19)
         end
         for i,row in ipairs(w.quests) do
             anchor(row,questX,-first-(i-1)*stride)

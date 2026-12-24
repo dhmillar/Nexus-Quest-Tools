@@ -1715,11 +1715,13 @@ local dungeonOffers={
  [5282]={"The Restless Souls",55,2017,"Stratholme",13289,11140,"Egan",1423,1141,2657},
  [5463]={"Menethil's Gift",57,2017,"Stratholme",13585,11036,"Leonid Barthalomew the Revered",1423,7186,4834},
 }
-function AT.GetDungeonRecordedOffer(q)
+local function dungeonRecordedOffer(q,priorPreview)
     local w=id(q) and dungeonOffers[q]
     if not w or call(GetLocale)~="enUS" or type(GetBuildInfo)~="function" then return end
     local ok,version,b=pcall(GetBuildInfo)
-    if not (ok and plain(version) and version=="1.60.1" and plain(b) and (b=="71542" or b==71542)) then return end
+    local build=plain(b) and tonumber(b)
+    if not (ok and plain(version) and version=="1.60.1"
+        and ((not priorPreview and build==71542) or priorPreview and build==71619)) then return end
     local d=field(AT.ForeverLevelGuideQuests,q)
     local links=call(AT.ForeverDungeonsForQuest,q)
     local f=call(UnitFactionGroup,"player")
@@ -1742,7 +1744,7 @@ function AT.GetDungeonRecordedOffer(q)
             and absent(AT.LiveOnlyItemStarterWitnesses,w[5])) then return end
     elseif not absent(AT.LevelGuideItemStarts,q) then return end
     local offer={quest=q,title=w[1],actor=w[6],name=w[7],item=w[5],owner=owner,character=AT.char,side=side,
-        recordedDungeon=true}
+        recordedDungeon=true,sourceBuild=71542,priorPreview=priorPreview==true or nil}
     local map=w[8]
     local info=call(C_Map and C_Map.GetMapInfo,map)
     local area=caption(field(info,"name"))
@@ -1750,6 +1752,15 @@ function AT.GetDungeonRecordedOffer(q)
         offer.area,offer.map,offer.x,offer.y=area,map,w[9]/10000,w[10]/10000
     end
     return offer
+end
+function AT.GetDungeonRecordedOffer(q)
+    return dungeonRecordedOffer(q,false)
+end
+-- Prior-build known dossier location, only for the explicit read-only
+-- Dungeon Browse map on 71619. The original planner/search gates above
+-- cannot consume it. It is not current offer or route evidence.
+function AT.GetDungeonDossierPriorRecordedOffer(q)
+    return dungeonRecordedOffer(q,true)
 end
 local function previewDungeonOffer(q,row,data)
     local offer=AT.GetDungeonRecordedOffer(q)

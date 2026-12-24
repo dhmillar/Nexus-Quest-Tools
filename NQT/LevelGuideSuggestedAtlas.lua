@@ -188,14 +188,14 @@ function AT.BuildSuggestedLevelingAtlas(area,snapshot,options)
         if tbl(p) and (p.kind=="zone" or p.kind=="dungeon") then
             if history and tbl(p.top10Catalog) then
                 for q,r in pairs(p.top10Catalog) do
-                    if tbl(r) and r.id==q and field(field(snapshot,"completed"),q)==false
+                    if tbl(r) and r.id==q and r.top10Eligible==true and field(field(snapshot,"completed"),q)==false
                         and id(r.min) and r.min<=snapshot.level then admit(q,r.name,r,belongs(q,p)) end
                 end
             end
             -- Capture native chart points only from the already-admitted,
             -- current census. No new quest offer or per-quest native scan.
             for _,q in ipairs(tbl(p.quests) and p.quests or {}) do
-                if tbl(q) and q.eligible==true and q.confirmed==true and not excluded(q.id)
+                if tbl(q) and q.top10Eligible==true and q.eligible==true and q.confirmed==true and not excluded(q.id)
                     and not (q.journeyFailed or q.journeyUnavailable or q.journeyActiveRepeat)
                     and (q.held==true or q.status=="Pick up") and id(q.min) and q.min<=snapshot.level then
                     admit(q.id,q.name,q,belongs(q.id,p))

@@ -15,11 +15,11 @@ local function fmt(n)
     return (tostring(math.floor(n+.5)):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
 end
 local function shortXP(g)
-    if not g or g.known==0 and g.count>0 then return "Unknown" end
+    if not g or g.unavailable or g.known==0 and g.count>0 then return "Unknown" end
     return fmt(g.xp)..(g.unknown>0 and "+" or "")
 end
 local function time(g)
-    if not g or g.timed==0 then return "Unknown" end
+    if not g or g.unavailable or g.timed==0 then return "Unknown" end
     local m=math.ceil(g.minutes)
     return (m>=60 and ("%dh %02dm"):format(math.floor(m/60),m%60) or (m.."m"))..(g.count>g.timed and "+" or "")
 end
@@ -36,6 +36,76 @@ local function validContext(s)
     return t and t.owner==AT.char and t.guid and t.guid==safe(UnitGUID,"player")
         and t.level==s.level and t.level==safe(UnitLevel,"player") and t.faction==safe(UnitFactionGroup,"player")
 end
+-- Group only visually overlapping points at the current rendered scale.
+-- Every group is anchored to its first exact source point (never an
+-- invented average). Distinct anchor icons cannot obscure each other.
+function AT.ClusterSuggestedAtlasDisplay(atlas,filters,width,height)
+    local out,grid={},{}
+    if not (atlas and number(width) and width>0 and number(height) and height>0) then return out end
+    local function bucket(x,y) return x..":"..y end
+    local function add(m)
+        if not (m and kindIcon[m.kind] and filters[m.kind] and number(m.x) and m.x<=1 and number(m.y) and m.y<=1) then return end
+        local x,y=m.x*width,m.y*height
+        local gx,gy=math.floor(x/20),math.floor(y/20)
+        local best,dist
+        for bx=gx-1,gx+1 do for by=gy-1,gy+1 do
+            for _,g in ipairs(grid[bucket(bx,by)] or {}) do
+                local dx,dy=math.abs(x-g.px),math.abs(y-g.py)
+                if dx<20 and dy<20 then
+                    local d=dx*dx+dy*dy
+                    if not best or d<dist or d==dist and g.order<best.order then best,dist=g,d end
+                end
+            end
+        end end
+        if not best then
+            best={px=x,py=y,order=#out+1,members={}}
+            out[#out+1]=best
+            local k=bucket(gx,gy);grid[k]=grid[k] or {};grid[k][#grid[k]+1]=best
+        end
+        best.members[#best.members+1]=m
+    end
+    for _,m in ipairs(atlas.markers or {}) do add(m) end
+    for _,m in ipairs(atlas.itemStartAreas or {}) do add(m) end
+    for i,g in ipairs(out) do
+        local m=g.members[1]
+        if #g.members==1 then out[i]=m
+        else out[i]={kind=m.kind,x=m.x,y=m.y,name=#g.members.." nearby map locations",members=g.members,status=m.status} end
+    end
+    return out
+end
+-- Full, readable location list is independent of rendering and never
+-- chooses a tracking target. Distinguish item-source centres from NPCs.
+function AT.GetSuggestedAtlasLocationLines(marker)
+    local lines={}
+    if not marker then return lines end
+    for _,m in ipairs(marker.members or {marker}) do
+        if number(m.x) and number(m.y) then
+            local pos=("%.1f, %.1f"):format(100*m.x,100*m.y)
+            local kind=kindTitle[m.kind] or "Location"
+            lines[#lines+1]={title=kind.." · "..(clean(m.name) or "Recorded site"),detail=
+                (m.kind=="item-area" and "Approx. area centre: " or "Location: ")..pos,
+                kind=m.kind,x=m.x,y=m.y,source=clean(m.source)}
+            for _,q in ipairs(m.quests or {}) do
+                local status=q.status=="confirmed" and "Available" or q.status=="held" and "In log"
+                    or q.status=="locked" and "Follow-up" or "Catalog"
+                if clean(q.title) then lines[#lines+1]={title=q.title,detail=status.." · "..pos,kind="quest",quest=q.id,
+                    x=m.x,y=m.y,source=clean(q.source or m.source)} end
+            end
+        end
+    end
+    return lines
+end
+local function markerSignature(marker)
+    local parts={}
+    for _,m in ipairs(marker.members or {marker}) do
+        parts[#parts+1]=table.concat({m.kind or "",tostring(m.entityID or m.questID or ""),tostring(m.x),tostring(m.y),clean(m.name) or ""},":")
+        for _,q in ipairs(m.quests or {}) do
+            parts[#parts+1]=table.concat({tostring(q.id or ""),clean(q.title) or "",q.status or ""},":")
+        end
+    end
+    return table.concat(parts,"\n")
+end
+
 function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
     local d=CreateFrame("Frame",nil,parent)
     d:SetFrameLevel(parent:GetFrameLevel()+12);d:EnableMouse(true);d:Hide()
@@ -57,9 +127,14 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
     fill(d,deep):SetAllPoints()
     d.head=fill(d,panel);d.accent=fill(d,gold,"ARTWORK")
     d.heading=text(d,ink,24);d.subtitle=text(d,muted,12)
-    d.steps=theme.button(d,"Quest steps  >",112,24,0,0,function()
+    d.steps=theme.button(d,"Open Guide  >",112,24,0,0,function()
         if d:IsShown() and validContext(d.snapshot) then showSteps() end
     end)
+    d.actionStrip=CreateFrame("Frame",nil,d);fill(d.actionStrip,panel):SetAllPoints()
+    d.actionIcon=d.actionStrip:CreateTexture(nil,"ARTWORK")
+    d.actionIcon:SetTexture([[Interface\GossipFrame\ActiveQuestIcon]])
+    d.actionTitle=text(d.actionStrip,gold,15)
+    d.actionSummary=text(d.actionStrip,ink,12,true)
     d.metrics={}
     for i=1,5 do
         local f=CreateFrame("Frame",nil,d)
@@ -96,24 +171,77 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         if not m or not validContext(d.snapshot) or not GameTooltip then return end
         GameTooltip:SetOwner(btn,"ANCHOR_CURSOR")
         GameTooltip:SetText(clean(m.name) or kindTitle[m.kind] or "Map location")
-        GameTooltip:AddLine(("%.1f, %.1f"):format(100*m.x,100*m.y),.76,.83,.88)
-        if m.members then
-            for _,member in ipairs(m.members) do
-                GameTooltip:AddLine((kindTitle[member.kind] or "Location").." · "..(clean(member.name) or "Recorded site"),1,.83,.52,true)
-                for _,q in ipairs(member.quests or {}) do
-                    if clean(q.title) then GameTooltip:AddLine("  "..(q.status=="confirmed" and "Available · " or q.status=="held" and "In log · " or q.status=="locked" and "Follow-up · " or "Catalog · ")..q.title,.84,.88,.92,true) end
-                end
-            end
-        elseif m.kind=="quest" then
-            for _,q in ipairs(m.quests or {}) do
-                local title=clean(q.title)
-                if title then GameTooltip:AddLine((q.status=="confirmed" and "Available · " or q.status=="held" and "In log · " or q.status=="locked" and "Follow-up · " or "Catalog · ")..title,1,.83,.52,true) end
-            end
-        elseif m.kind=="item-area" then GameTooltip:AddLine("Recorded item-source area; not an exact pickup point.",.95,.76,.55,true)
-        elseif m.factionStatus then GameTooltip:AddLine(clean(m.factionStatus) or "Faction-compatible location",.73,.87,.79,true) end
-        if m.source then GameTooltip:AddLine("Source: "..(clean(m.source) or "Recorded location"),.67,.73,.75,true) end
+        local lines=AT.GetSuggestedAtlasLocationLines(m)
+        for i=1,math.min(5,#lines) do
+            local row=lines[i]
+            GameTooltip:AddLine(row.title.." · "..row.detail,.84,.88,.92,true)
+        end
+        GameTooltip:AddLine(#lines>5 and ("Click for all "..#lines.." details") or "Click for full location details",1,.8,.48,true)
         GameTooltip:Show()
     end
+    -- The detail sheet makes all overlapping markers and their exact
+    -- individual coordinates reachable by click, not an oversized tooltip.
+    local detail=CreateFrame("Frame",nil,d.mapFrame)
+    detail:SetFrameLevel(d.mapFrame:GetFrameLevel()+12);detail:EnableMouse(true);detail:Hide()
+    fill(detail,deep):SetAllPoints()
+    detail.title=text(detail,ink,15);detail.pageText=text(detail,muted,11)
+    detail.rows={}
+    function d:CloseMarkerDetails()
+        detail:Hide()
+        detail.marker,detail.snapshot,detail.key,detail.page=nil,nil,nil,nil
+    end
+    local function detailAccess()
+        return detail.marker and detail.snapshot==d.snapshot and validContext(d.snapshot)
+    end
+    function d:LayoutMarkerDetails()
+        if not detailAccess() then self:CloseMarkerDetails();return end
+        local w,h=self.mapFrame:GetWidth()-12,self.mapFrame:GetHeight()-12
+        if w<130 or h<100 then self:CloseMarkerDetails();return end
+        box(detail,self.mapFrame,6,6,w,h)
+        lab(detail.title,detail,8,6,w-66,21,"Location details")
+        box(detail.close,detail,w-57,5,51,20)
+        local lines=AT.GetSuggestedAtlasLocationLines(detail.marker)
+        local slots=math.max(1,math.floor((h-61)/32))
+        local pages=math.max(1,math.ceil(#lines/slots))
+        detail.page=math.max(1,math.min(detail.page or 1,pages))
+        for i=1,math.max(slots,#detail.rows) do
+            local r=detail.rows[i]
+            if not r then
+                r=CreateFrame("Frame",nil,detail);r:EnableMouse(true)
+                r.bg=fill(r,light);r.bg:SetAllPoints()
+                r.title=text(r,ink,11);r.description=text(r,muted,10)
+                r:SetScript("OnEnter",function(row)
+                    local line=row.line
+                    if not (line and detailAccess() and GameTooltip) then return end
+                    GameTooltip:SetOwner(row,"ANCHOR_CURSOR");GameTooltip:SetText(line.title)
+                    GameTooltip:AddLine(line.detail,.84,.88,.92,true)
+                    if line.source then GameTooltip:AddLine(line.source,.7,.76,.8,true) end
+                    GameTooltip:Show()
+                end)
+                r:SetScript("OnLeave",tooltipHide);r:SetScript("OnHide",tooltipHide)
+                detail.rows[i]=r
+            end
+            local line=i<=slots and lines[(detail.page-1)*slots+i]
+            r.line=line
+            if line then
+                box(r,detail,7,29+(i-1)*32,w-14,30)
+                lab(r.title,r,5,3,w-24,12,line.title)
+                lab(r.description,r,5,16,w-24,12,line.detail);r:Show()
+            else r:Hide() end
+        end
+        box(detail.prev,detail,7,h-24,26,19);box(detail.next,detail,w-33,h-24,26,19)
+        lab(detail.pageText,detail,39,h-22,w-78,18,("%d / %d · %d details"):format(detail.page,pages,#lines))
+        detail.prev:SetShown(detail.page>1);detail.next:SetShown(detail.page<pages)
+        detail:Show()
+    end
+    detail.close=theme.button(detail,"Close",51,20,0,0,function()d:CloseMarkerDetails()end)
+    detail.prev=theme.button(detail,"<",26,19,0,0,function()
+        if detailAccess() and detail:IsShown() and detail.prev:IsShown() then detail.page=detail.page-1;d:LayoutMarkerDetails() end
+    end)
+    detail.next=theme.button(detail,">",26,19,0,0,function()
+        if detailAccess() and detail:IsShown() and detail.next:IsShown() then detail.page=detail.page+1;d:LayoutMarkerDetails() end
+    end)
+    d.markerDetails=detail
     local function pin()
         local f=CreateFrame("Button",nil,d.mapFrame)
         f:SetFrameLevel(d.mapFrame:GetFrameLevel()+4)
@@ -126,7 +254,11 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         f:SetScript("OnHide",tooltipHide)
         f:RegisterForClicks("LeftButtonUp")
         f:SetScript("OnClick",function(btn)
-            if btn.marker and validContext(d.snapshot) and d:IsShown() then markerTooltip(btn) end
+            if btn.marker and validContext(d.snapshot) and d:IsShown() and btn:IsShown() then
+                tooltipHide(btn)
+                detail.marker,detail.snapshot,detail.key,detail.page=btn.marker,d.snapshot,markerSignature(btn.marker),1
+                d:LayoutMarkerDetails()
+            end
         end)
         return f
     end
@@ -137,7 +269,7 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         local art=atlas and atlas.art
         if not (art and number(art.width) and art.width>0 and number(art.height) and art.height>0 and type(art.tiles)=="table" and #art.tiles>0) then
             lab(self.noMap,self.mapFrame,8,math.max(6,self.mapFrame:GetHeight()/2-20),self.mapFrame:GetWidth()-16,45,"Map art unavailable\nExact locations are not plotted on a blank chart.")
-            self.noMap:Show();return
+            self.noMap:Show();self:CloseMarkerDetails();return
         end
         self.noMap:Hide()
         local mw,mh=self.mapFrame:GetWidth(),self.mapFrame:GetHeight()
@@ -151,21 +283,13 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
             if t.SetTexCoord then t:SetTexCoord(0,tile.u or 1,0,tile.v or 1) end
             box(t,self.mapFrame,x0+tile.x*scale,y0+tile.y*scale,tile.w*scale,tile.h*scale);t:Show()
         end
-        local markers={}
-        if atlas.markerClusters then
-            for _,c in ipairs(atlas.markerClusters) do
-                local visible={}
-                for _,m in ipairs(c.members or {}) do if self.filters[m.kind] then visible[#visible+1]=m end end
-                if #visible==1 then markers[#markers+1]=visible[1]
-                elseif #visible>1 then
-                    local first=visible[1]
-                    markers[#markers+1]={kind=first.kind,x=c.x,y=c.y,name="Shared map location",members=visible}
-                end
-            end
-        else
-            for _,m in ipairs(atlas.markers or {}) do markers[#markers+1]=m end
+        local markers=AT.ClusterSuggestedAtlasDisplay(atlas,self.filters,aw,ah)
+        local retained
+        if detailAccess() then
+            for _,m in ipairs(markers) do if markerSignature(m)==detail.key then retained=m;break end end
         end
-        for _,m in ipairs(atlas.itemStartAreas or {}) do markers[#markers+1]=m end
+        if retained then detail.marker=retained;self:LayoutMarkerDetails()
+        else self:CloseMarkerDetails() end
         local n=0
         for _,m in ipairs(markers) do
             if self.filters[m.kind] and number(m.x) and m.x<=1 and number(m.y) and m.y<=1 then
@@ -191,7 +315,7 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         local key=k
         local b=theme.button(d.mapPanel,kindTitle[k],88,20,0,0,function()
             if d:IsShown() and validContext(d.snapshot) then
-                d.filters[key]=not d.filters[key];d:LayoutLegend();d:DrawMap()
+                d:CloseMarkerDetails();d.filters[key]=not d.filters[key];d:LayoutLegend();d:DrawMap()
             end
         end)
         b.ico=b:CreateTexture(nil,"ARTWORK");b.ico:SetTexture(kindIcon[k])
@@ -284,31 +408,62 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
     d.prev=theme.button(d.rewardPanel,"<",25,19,0,0,function()d.rewardPage=d.rewardPage-1;d:PaintRewards()end)
     d.next=theme.button(d.rewardPanel,">",25,19,0,0,function()d.rewardPage=d.rewardPage+1;d:PaintRewards()end)
     d.rewardPageLabel=text(d.rewardPanel,muted,11)
+    local function showRewardState(self)
+        self.rewardSubtitle:SetText(clean(self.rewardCoverageData.specLabel) or "Possible upgrades · Compare current gear")
+        self:PaintRewards()
+    end
     function d:RefreshRewards()
-        if not (self.area and validContext(self.snapshot)) then return end
         self.rewardDirty=nil
+        if not (self.area and validContext(self.snapshot)) then
+            self.rewards,self.rewardCoverageData={}, {status="Waiting for current character"}
+            return
+        end
         local rows,coverage=safe(AT.GetLevelGuideRewardUpgradeRows,self.snapshot,self.area.map,1000)
         self.rewards,self.rewardCoverageData=type(rows)=="table" and rows or {},type(coverage)=="table" and coverage or {}
     end
     if d.RegisterEvent then
         for _,event in ipairs({"PLAYER_EQUIPMENT_CHANGED","PLAYER_TALENT_UPDATE","ACTIVE_TALENT_GROUP_CHANGED",
-            "PLAYER_SPECIALIZATION_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT"}) do pcall(d.RegisterEvent,d,event) end
-        d:SetScript("OnEvent",function(self)
+            "PLAYER_SPECIALIZATION_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT",
+            "PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED"}) do pcall(d.RegisterEvent,d,event) end
+        d:SetScript("OnEvent",function(self,event)
             self.rewardDirty=true
-            if self.rewardQueued or not self:IsShown() or not (C_Timer and C_Timer.After) then return end
-            self.rewardQueued=true
-            C_Timer.After(.25,function()
+            if event=="PLAYER_REGEN_DISABLED" then
                 self.rewardQueued=nil
-                if self:IsShown() and validContext(self.snapshot) and self.area then
-                    self:RefreshRewards()
-                    self.rewardSubtitle:SetText(clean(self.rewardCoverageData.specLabel) or "Possible upgrades · Compare current gear")
-                    self:PaintRewards()
+                self.rewards,self.rewardCoverageData={}, {status="Reward comparison pauses in combat"}
+                if self:IsVisible() then showRewardState(self) end
+                return
+            end
+            if not self:IsVisible() then return end
+            if event~="GET_ITEM_INFO_RECEIVED" and event~="ITEM_DATA_LOAD_RESULT" then
+                -- These events can invalidate an already displayed upgrade.
+                -- Do not wait on an optional timer to remove stale advice.
+                self.rewardQueued=nil
+                self:RefreshRewards();showRewardState(self)
+                return
+            end
+            if self.rewardQueued then return end
+            local ticket={}
+            self.rewardQueued=ticket
+            local function settle()
+                if self.rewardQueued~=ticket then return end
+                self.rewardQueued=nil
+                if self:IsVisible() then
+                    self:RefreshRewards();showRewardState(self)
                 end
-            end)
+            end
+            if not (C_Timer and type(C_Timer.After)=="function" and pcall(C_Timer.After,.25,settle)) then settle() end
         end)
     end
-    function d:Paint(a,s,z,rank,passive,width,height)
+    function d:DetachActionPane()
+        local p=self.actionPane
+        if p and self.actionPaneLevel and p.SetFrameLevel then p:SetFrameLevel(self.actionPaneLevel) end
+        self.actionPane,self.actionPaneLevel=nil,nil
+    end
+    function d:Paint(a,s,z,rank,passive,width,height,actionPane,nextAction,summary,guide)
         if not (validContext(s) and a and z and z.total and width>=560 and height>=330) then self:Hide();return false end
+        self:DetachActionPane()
+        if guide and (not actionPane or not actionPane:IsShown() or width<actionPane:GetWidth()+310
+            or height<actionPane:GetHeight()+265) then self:Hide();return false end
         local changed=self.snapshot~=s or not self.area or self.area.id~=a.id
         if changed then self.rewardPage=1 end
         self.snapshot,self.area=s,a
@@ -318,14 +473,17 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         if changed or self.rewardDirty or not self.rewards then self:RefreshRewards() end
         box(self,parent,0,0,width,height)
         box(self.head,self,0,0,width,56);box(self.accent,self,0,0,3,56)
-        lab(self.heading,self,13,5,width-146,28,clean(a.name) or "Suggested zone")
-        lab(self.subtitle,self,13,34,width-146,16,(passive and "CATALOG OPPORTUNITY · No confirmed start" or "SUGGESTED LEVELING AREA")..
-            "  ·  Level "..s.level..(rank and rank>0 and "  ·  #"..rank or ""))
+        lab(self.heading,self,13,5,width-146,28,(guide and "Guide · " or "")..(clean(a.name) or "Suggested zone"))
+        lab(self.subtitle,self,13,34,width-146,16,(guide and "LIVE NEXT ACTION · Current location"
+            or passive and "CATALOG OPPORTUNITY · Preview; availability may change" or "SUGGESTED LEVELING AREA")..
+            "  ·  Level "..s.level.."  ·  "..(clean(s.levelingOfferIdentity.faction) or "Faction unavailable")..(rank and rank>0 and "  ·  #"..rank or ""))
         box(self.steps,self,width-126,16,112,25)
+        self.steps:SetShown(not guide)
         local t=z.total
-        local specs={{"TOTAL QUEST XP",shortXP(t),t.count.." quests"},
-            {"REGULAR XP",shortXP(z.outdoor),z.outdoor.count.." quests"},
-            {"DUNGEON XP",shortXP(z.dungeon),z.dungeon.count.." quests"},
+        local function count(g) return g.unavailable and "No verified total" or g.count.." eligible quests" end
+        local specs={{"TOTAL QUEST XP",shortXP(t),count(t)},
+            {"REGULAR XP",shortXP(z.outdoor),count(z.outdoor)},
+            {"DUNGEON XP",shortXP(z.dungeon),count(z.dungeon)},
             {"EST. TIME",time(t),t.modeled>0 and "Modeled estimate" or "Source estimate"},
             {"EST. XP / HOUR",t.xpHour and fmt(t.xpHour) or "Unknown",t.unknown>0 and "Partial XP coverage" or "Quest XP only"}}
         local cw=math.floor((width-24)/5)
@@ -337,10 +495,33 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
             lab(f.value,f,7,22,cw-14,24,v[2])
             lab(f.note,f,7,47,cw-14,13,v[3])
         end
-        local available=height-135
-        local lw=math.floor(width*.58)
-        box(self.mapPanel,self,4,130,lw-6,available)
-        box(self.rewardPanel,self,lw+3,130,width-lw-7,available)
+        local top=130
+        local actionTitle=clean(nextAction)
+        self.actionStrip:SetShown(not guide and actionTitle~=nil)
+        if not guide and actionTitle then
+            box(self.actionStrip,self,4,130,width-8,58)
+            box(self.actionIcon,self.actionStrip,10,10,32,32)
+            lab(self.actionTitle,self.actionStrip,52,7,width-70,19,"CURRENT STEP · "..actionTitle)
+            local caption=type(summary)=="string" and (not issecretvalue or not issecretvalue(summary))
+                and clean((summary:gsub("[%c]"," "))) or nil
+            lab(self.actionSummary,self.actionStrip,52,28,width-70,26,caption or "Open Guide for the current step.")
+            top=194
+        end
+        local available=height-top-5
+        local lw=guide and (width-actionPane:GetWidth()-16) or math.floor(width*.58)
+        box(self.mapPanel,self,4,top,lw-6,available)
+        local rewardTop=top
+        local rewardHeight=available
+        if guide then
+            local ph=actionPane:GetHeight()
+            self.actionPane,self.actionPaneLevel=actionPane,actionPane:GetFrameLevel()
+            actionPane:ClearAllPoints()
+            actionPane:SetPoint("TOPLEFT",self,"TOPLEFT",lw+3,-top)
+            actionPane:SetFrameLevel(self:GetFrameLevel()+3)
+            rewardTop=top+ph+6
+            rewardHeight=available-ph-6
+        end
+        box(self.rewardPanel,self,lw+3,rewardTop,width-lw-7,rewardHeight)
         lab(self.mapTitle,self.mapPanel,8,8,lw-18,19,"Zone atlas")
         box(self.mapFrame,self.mapPanel,8,59,lw-22,available-106)
         self:LayoutLegend()
@@ -368,7 +549,7 @@ function AT.CreateLevelGuideUpgradeReminder()
     if not CreateFrame or not UIParent then return end
     local events=CreateFrame("Frame",nil,UIParent)
     local reminder
-    local queued,opened=false,false
+    local queued,opened=nil,false
     local function build()
         local f=CreateFrame("Frame",nil,UIParent)
         f:SetFrameStrata("DIALOG");f:SetFrameLevel(30)
@@ -400,7 +581,7 @@ function AT.CreateLevelGuideUpgradeReminder()
     end
     local function hide() if reminder then reminder:Hide() end end
     local function update()
-        queued=false
+        queued=nil
         local q=QuestFrame
         if not (opened and AT.db and AT.db.enabled~=false and q and safe(q.IsVisible,q)==true
             and safe(InCombatLockdown)==false and type(AT.GetLevelGuideOpenRewardReminder)=="function") then hide();return end
@@ -436,15 +617,30 @@ function AT.CreateLevelGuideUpgradeReminder()
         f:SetSize(310,51+math.min(4,#items)*39);f:Show()
     end
     events:SetScript("OnEvent",function(_,event)
-        if event=="QUEST_FINISHED" or event=="PLAYER_REGEN_DISABLED" or event=="PLAYER_ENTERING_WORLD" then opened=false;hide();return end
-        if event=="QUEST_DETAIL" or event=="QUEST_COMPLETE" or event=="QUEST_PROGRESS" then opened=true;hide();update()
-        elseif event=="GET_ITEM_INFO_RECEIVED" and opened and QuestFrame and safe(QuestFrame.IsVisible,QuestFrame)==true then
-            if queued then return end
-            if C_Timer and C_Timer.After then queued=true;C_Timer.After(.25,update) else update() end
-        end
+        if event=="QUEST_FINISHED" or event=="PLAYER_ENTERING_WORLD" then opened=false;queued=nil;hide();return end
+        if event=="PLAYER_REGEN_DISABLED" then queued=nil;hide();return end
+        if event=="QUEST_DETAIL" or event=="QUEST_COMPLETE" or event=="QUEST_PROGRESS" then opened=true;queued=nil;hide();update()
+        elseif opened and QuestFrame and safe(QuestFrame.IsVisible,QuestFrame)==true then
+            if event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT" then
+                if queued then return end
+                local ticket={}
+                queued=ticket
+                local function settle()
+                    if queued==ticket then update() end
+                end
+                if not (C_Timer and type(C_Timer.After)=="function" and pcall(C_Timer.After,.25,settle)) then settle() end
+            else
+                -- Exact currently visible native pane must be compared with
+                -- the changed equipment/spec; never leave a stale toast.
+                queued=nil;hide();update()
+            end
+        else queued=nil;hide() end
     end)
     for _,event in ipairs({"QUEST_DETAIL","QUEST_COMPLETE","QUEST_PROGRESS","QUEST_FINISHED","GET_ITEM_INFO_RECEIVED",
-        "PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD"}) do pcall(events.RegisterEvent,events,event) end
+        "ITEM_DATA_LOAD_RESULT","PLAYER_EQUIPMENT_CHANGED","PLAYER_TALENT_UPDATE","ACTIVE_TALENT_GROUP_CHANGED",
+        "PLAYER_SPECIALIZATION_CHANGED","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD"}) do
+        pcall(events.RegisterEvent,events,event)
+    end
     return events
 end
 AT.LevelGuideUpgradeReminderEvents=AT.CreateLevelGuideUpgradeReminder()

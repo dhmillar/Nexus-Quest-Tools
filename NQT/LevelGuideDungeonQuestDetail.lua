@@ -21,7 +21,7 @@ local stateText={completed="Completed",ready="Ready to turn in",failed="Failed",
 local paths={hard_all="Required",hard_any="One of these",sequence="Recorded order",breadcrumb="Breadcrumb"}
 local importance={hard_all=1,hard_any=2,sequence=3,breadcrumb=4}
 local function chart(n) return id(n) and text(get(call(C_Map and C_Map.GetMapInfo,n),"name")) end
-local priority={current=1,recorded=2,area=3,lead=4}
+local priority={current=1,recorded=2,npc_offer_area=3,object_offer_area=3,item_source_area=4,area=5,lead=6}
 local function addPickup(out,x)
     if not x then return end
     for _,g in ipairs(out) do
@@ -84,7 +84,7 @@ local function itemStarter(q,result,liveRow,reason,who)
         build=tonumber(build)
     end
     local locale=call(GetLocale)
-    local currentOnly=build==71542
+    local currentOnly=build==71542 or build==71619
     if not (side and version=="1.60.1" and (currentOnly or build==71139 or build==71309 or build==71346)
         and (locale=="enUS" or locale=="enGB")) then return end
     local raw=get(AT.LevelGuideItemStarts,q)
@@ -113,20 +113,45 @@ local function itemStarter(q,result,liveRow,reason,who)
         and call(AT.RecheckLevelGuideCarriedStarter,q,reported)==true
     -- The current build can prove an exact starter in a bag now. It does
     -- not authenticate historical drops, coordinates, or known non-carried items.
-    if currentOnly and not carried then return end
+    -- 71619 restores the exact current carried-item path. A positively
+    -- archived witness may also describe the historical item, not a live
+    -- start, acquisition route, or evidence that startItemId means pickup.
+    local priorItem=build==71619 and not carried and signed~=nil
+    if currentOnly and not carried and not priorItem then return end
     if not signed and carried then signed=reported end
     if not signed or rawItem and signed~=rawItem then return end
     local displayName=text(call(C_Item and C_Item.GetItemNameByID,signed))
         or (currentOnly and text(call(GetItemInfo,signed))) or text(get(AT.ForeverQuestItemNames,signed))
     local name=displayName or ("Item #%d"):format(signed)
     local sources={}
-    if currentOnly then
+    if currentOnly and carried then
         local slots=call(AT.GetLevelGuideFreeSlots,C_QuestLog,result)
         return {id=signed,name=name,sources=sources,carried=true,space=not not id(slots),
             missingName=not displayName}
     end
     local label=text(get(witness,4))
     local area=text(get(witness,5))
+    local points={}
+    local typedWitness=id(get(witness,1))==signed and (get(witness,2)==1 or get(witness,2)==2)
+        and id(get(witness,3)) and label
+    local creatures=get(AT.QuestMobData,"creatures")
+    -- Source coordinates are recorded loot-window interaction samples,
+    -- not a fixed mob or spawn. Only exact source IDs, names, faction and
+    -- chart are admitted; the in-panel marker is always approximate.
+    if priorItem and rawItem==signed then
+        for _,r in ipairs(get(raw,2) or {}) do
+            local map,x,y,kind,entity,n,territory=get(r,1),get(r,2),get(r,3),get(r,5),
+                get(r,6),text(get(r,7)),get(r,9)
+            local confirmed=kind==1 and id(entity) and n and get(get(creatures,entity),1)==n
+                or typedWitness and kind==get(witness,2) and entity==get(witness,3) and n==label
+            local name=chart(map)
+            if confirmed and name and xy(x) and xy(y)
+                and (territory==nil or territory==0 or territory==side) and #points<8 then
+                addPickup(points,{map=map,x=x,y=y,name=n,area=name,npc=kind==1 and entity or nil,
+                    source="item_source_area",sourceBuild=71139})
+            end
+        end
+    end
     if id(get(witness,1))==signed and (get(witness,2)==1 or get(witness,2)==2) and label then
         sources[1]=label..(area and (" · "..area) or "")
     else
@@ -152,14 +177,19 @@ local function itemStarter(q,result,liveRow,reason,who)
     end
     table.sort(sources)
     local slots=carried and call(AT.GetLevelGuideFreeSlots,C_QuestLog,result)
-    return {id=signed,name=name,sources=sources,carried=carried==true,space=not not (carried and id(slots))}
+    return {id=signed,name=name,sources=sources,carried=carried==true,space=not not (carried and id(slots)),
+        priorItem=priorItem,points=points,starterRoleUnverified=priorItem and not typedWitness and #points==0 or nil}
 end
 
 function AT.GetDungeonDossierPickupText(g,reason,item)
     if g and g.source=="object_offer_area" then
         return "Recorded object area (approx.)\nObject: "..g.name.." · "..g.area..". Pickup unconfirmed."
     elseif g and g.source=="npc_offer_area" then
-        return "Recorded NPC offer (approx.)\n"..g.name.." · "..g.area..". Check availability."
+        return "Recorded NPC offer (approx.)"..(g.sourceBuild and (" · b"..g.sourceBuild) or "").."\n"
+            ..g.name.." · "..g.area..". Check availability."
+    elseif g and g.source=="item_source_area" then
+        return "Recorded item acquisition area (approx.)\n"..g.name.." · "..g.area
+            ..(item and ("\nItem: "..item.name) or "")..". Not an exact spawn or live pickup."
     elseif g and g.x then
         return ("%s: %s\n%s (%.1f, %.1f)"):format(g.source=="current" and "Current pickup" or "Recorded pickup",
             g.name,g.area,100*g.x,100*g.y)
@@ -167,7 +197,8 @@ function AT.GetDungeonDossierPickupText(g,reason,item)
         return (g.source=="lead" and "Recorded pickup lead: " or "Pickup area: ")..g.area
             ..(g.name and (" · "..g.name) or "").."\nExact location not verified"
     elseif item then
-        local lines={"Starting item: "..item.name}
+        local lines={(item.starterRoleUnverified and "Recorded quest item (starter role unverified): "
+            or item.priorItem and "Historical item starter: " or "Starting item: ")..item.name}
         if item.carried then
             lines[#lines+1]=item.space and "In your bags. Open it to review the quest offer."
                 or "In your bags. Check quest-log space before taking it."
@@ -196,6 +227,98 @@ local function scopedPhase(row)
     local status=text(get(row,"dungeonCatalogText"))
     if status=="In progress" and get(row,"held")==true then return "Accepted · In progress" end
     return status
+end
+-- Display-only progress annotations. The planning state remains the
+-- existing dungeon census; unknown history does not become Not completed.
+function AT.GetDungeonDossierProgressBadge(q,phase,captionText,place,result)
+    if not q then return end
+    if get(q,"held")==true then
+        if get(q,"journeyFailed")==true or captionText=="Quest failed" then return "Held · Failed"
+        elseif get(q,"journeyUnavailable")==true or captionText=="In log · unavailable" then return "Held · Unavailable" end
+        if phase=="ready" then return "Held · Ready"
+        elseif phase=="inProgress" then
+            return captionText and captionText:find("gated",1,true) and "Held · Gated" or "Held · In log"
+        elseif phase=="failed" then return "Held · Failed"
+        elseif phase=="restricted" or phase=="unavailable" then return "Held · Unavailable" end
+        return "Held · Check status"
+    elseif phase=="completed" then return "Completed" end
+    local quest=id(get(q,"id"))
+    local stamp=get(result,"levelingOfferIdentity")
+    local current=quest and rawequal(get(stamp,"owner"),AT.char) and get(stamp,"guid")==call(UnitGUID,"player")
+        and get(stamp,"faction")==call(UnitFactionGroup,"player") and get(stamp,"level")==call(UnitLevel,"player")
+    local notStarted=phase=="available" or phase=="waiting"
+        or get(q,"dungeonHistoryKnown")==true
+        or current and (get(get(result,"completed"),quest)==false
+            or get(get(get(place,"dungeonCatalogFacts"),quest),"done")==false)
+    if notStarted then
+        if phase=="available" then return "Not started · Ready"
+        elseif phase=="waiting" then return "Not started · Log"
+        elseif phase=="locked" then return "Not started · Locked"
+        elseif phase=="restricted" or phase=="ineligible" then return "Not started · Gated" end
+        return "Not started"
+    end
+    return "Progress unknown"
+end
+local function displayProgress(node,scoped,status)
+    if get(scoped,"held")==true then
+        if status=="Ready to turn in" then return "Held · Ready to turn in"
+        elseif status=="Current phase not verified" then return "Held · Current phase not verified"
+        elseif status=="Failed" or status=="Quest failed" then return "Held · Failed"
+        elseif status=="In log · unavailable" or status=="Unavailable" then return "Held · Unavailable" end
+        return "Held · In progress"
+    end
+    if status=="Completed" then return "Completed" end
+    if node and (node.status=="ready" or node.status=="in_progress" or node.status=="failed" or node.status=="unavailable") then
+        local labels={ready="Ready to turn in",in_progress="In progress",failed="Failed",unavailable="Unavailable"}
+        return "Held · "..(labels[node.status] or status or "Progress unknown")
+    end
+    if node and node.status=="not_completed" then
+        return status=="Not completed" and "Not started" or "Not started · "..(status or "Offer unconfirmed")
+    elseif node and node.status=="unknown" then
+        return status=="Progress unknown" and status or "Progress unknown · "..(status or "Offer unconfirmed")
+    end
+    return status
+end
+local function historicalObjectPickup(q,node,place,reason,who)
+    -- Only the exact source-backed, already reviewed giver tuple may
+    -- supply a historical approximate point. No quest-item conflation.
+    local version,build
+    if type(GetBuildInfo)=="function" then local ok;ok,version,build=pcall(GetBuildInfo);if not ok then return end end
+    if not (reason=="object" and plain(version) and version=="1.60.1" and plain(build)
+        and tonumber(build)==71619 and call(UnitGUID,"player")==who and text(node.title)) then return end
+    local faction=call(UnitFactionGroup,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local definition=get(AT.ForeverLevelGuideQuests,q)
+    if not (side and get(definition,9)==node.title and call(AT.QuestCatalogRaceAllows,get(definition,5),nil,side)==true) then return end
+    local base=AT.NQTDB
+    local rows={}
+    for _,set in ipairs({AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {},get(base,"Starts") or {}}) do
+        for _,r in ipairs(get(set,q) or {}) do
+            local map,x,y,sideOf,entity,n,kind=get(r,1),get(r,2),get(r,3),get(r,4),get(r,5),text(get(r,6)),get(r,7)
+            local area=chart(map)
+            if kind==1 and (sideOf==0 or sideOf==side) and area and id(entity) and n and xy(x) and xy(y)
+                and call(AT.MatchLevelGuideRecordedObject,q,node.title,{map=map,x=x,y=y,entity=entity,name=n},side)==entity then
+                addPickup(rows,{map=map,x=x,y=y,name=n,area=area,source="object_offer_area"})
+            end
+        end
+    end
+    if #rows==0 then
+        -- Authored multiple-site record intentionally has no coordinates.
+        local w=get(AT.LevelGuideWorldStartAreas,q)
+        local area=chart(get(w,1))
+        if area and (get(w,2)==0 or get(w,2)==side) and text(get(w,3)) then
+            addPickup(rows,{map=w[1],area=area,name=w[3],source="object_offer_area"})
+        end
+    end
+    if #rows>0 then return rows end
+end
+local function priorNpcOffer(q,node,who)
+    local g=call(AT.GetDungeonDossierPriorRecordedOffer,q)
+    if not (get(g,"priorPreview")==true and get(g,"sourceBuild")==71542 and get(g,"quest")==q
+        and get(g,"title")==node.title and get(g,"owner")==who and rawequal(get(g,"character"),AT.char)
+        and get(g,"recordedDungeon")==true and id(get(g,"actor")) and id(get(g,"map"))
+        and chart(g.map)==get(g,"area") and xy(get(g,"x")) and xy(get(g,"y")) and text(get(g,"name"))) then return end
+    return {{map=g.map,x=g.x,y=g.y,name=g.name,area=g.area,npc=g.actor,source="npc_offer_area",sourceBuild=71542}}
 end
 local function buildChain(q,cache,place)
     if cache.root==q and cache.chain then return cache.chain end
@@ -621,7 +744,17 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
     -- Quest Search has already reviewed the apparent item/NPC conflict.
     -- Reuse only its passive area, never a starter, waypoint or live offer.
     local places,g=cache.places,cache.offerArea
-    local recorded=not (item or live or restricted) and #places==0 and call(AT.GetDungeonRecordedOffer,node.id)
+    local priorPlaces
+    if not restricted and #places==0 and not (node.id==quest and live) and not (node.id==quest and q.dungeonBrowseCheckingLog) then
+        -- The new prior-source layer is only in Dungeon Browse display, so
+        -- it cannot change native pickup proof, track, route or chain gates.
+        if cache.reason=="missing" or cache.reason=="item" then
+            priorPlaces=priorNpcOffer(node.id,node,who)
+            if priorPlaces then item=nil end -- associated item alone is not a starter
+        elseif cache.reason=="object" then priorPlaces=historicalObjectPickup(node.id,node,place,cache.reason,who) end
+        if not priorPlaces and item and item.points and #item.points>0 then priorPlaces=item.points end
+    end
+    local recorded=not (item or live or restricted or priorPlaces) and #places==0 and call(AT.GetDungeonRecordedOffer,node.id)
     if g and g.recordedDungeon then g=recorded end
     if g and not item and not live and not restricted and #places==0
         and (cache.reason=="item" or cache.reason=="missing" and g==recorded and not g.item)
@@ -641,6 +774,7 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
             places={{source="npc_offer_area",recordedDungeon=g.recordedDungeon,map=g.map,name=g.name,area=g.area,x=g.x,y=g.y}}
         end
     end
+    if priorPlaces and #places==0 then places=priorPlaces end
     local contactText
     if stamp and #places==0 and not (item or phase or restricted or live or review) then
         local object=cache.objectArea
@@ -692,7 +826,8 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
         and call(AT.GetQuestCatalogVariantLabel,node.id,node.title) or nil
     return {id=quest,focus=node.id,node=node,root=root,chain=chain,places=places,variantLabel=variant,
         reason=recorded and recorded.item and cache.reason=="item" and "associated_item" or cache.reason,
-        itemStarter=item,recordedContact=contactText,status=status,focusPhase=phase,xp=xp,rootPhaseUnknown=rootPhaseUnknown,
+        itemStarter=item,recordedContact=contactText,status=status,displayStatus=displayProgress(node,scoped,status),
+        focusPhase=phase,xp=xp,rootPhaseUnknown=rootPhaseUnknown,
         chainEarned=chainEarned,chainEarnedPage=earned and earned.page}
 end
 -- Exact historical continuation context only. The client templates in
@@ -809,5 +944,6 @@ function AT.GetDungeonDossierChainText(chain,node)
     for k in pairs(alternative) do keys[#keys+1]=k end
     table.sort(keys,function(a,b)return tostring(a)<tostring(b)end)
     for _,k in ipairs(keys) do context[#context+1]=dungeonAlternativeText(alternative[k],chain.characterSide) end
-    return node.dungeonScopeStatus or stateText[node.status] or stateText.unknown, #context>0 and table.concat(context,"\n") or nil
+    local status=node.dungeonScopeStatus or stateText[node.status] or stateText.unknown
+    return displayProgress(node,nil,status), #context>0 and table.concat(context,"\n") or nil
 end
