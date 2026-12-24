@@ -1,138 +1,105 @@
-diff --git a/NQT/DungeonCatalog.lua b/NQT/DungeonCatalog.lua
---- a/NQT/DungeonCatalog.lua
-+++ b/NQT/DungeonCatalog.lua
-@@ -95,7 +95,7 @@
- -- KroldokQuestEvidence (16842), AlcazQuestEvidence (16620), and
- -- LordaeronQuestEvidence (16611). Exact current category observations
- -- supplement Browse only; no inferred journal or actionable membership.
--local currentBrowseOnly={["sunken temple"]={82081},["dire maul"]={98685,97269,5519,7429},["blackrock depths"]={4295},["razorfen downs"]={6522},
-+local currentBrowseOnly={["sunken temple"]={82081,3380},["dire maul"]={98685,97269,5519,7429},["blackrock depths"]={4295},["razorfen downs"]={6522},
-     ["krol'dok stronghold"]={94997,95056},["alcaz prison"]={96369,96379},["ruins of lordaeron"]={97289,97291,97292},
-     ["excavation site: wetlands"]={95663,95737,95810}}
- function AT.GetForeverDungeonBrowseIDs(name)
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -95,9 +95,38 @@
-     [5519]={"Dire Maul","The Gordok Ogre Suit",56,60,2557,81,"ffffffffffffffff"},
-     [7429]={"Dire Maul","Free Knot!",56,60,2557,81,"ffffffffffffffff"},
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -2066,10 +2066,43 @@
  }
-+-- Exact native 71542/71619 quest-category rows (Efficient Games CC BY 4.0,
-+-- Wago AreaTable). These core records supplement passive dungeon Browse
-+-- only, including related pre/after-instance steps. They do not change
-+-- dungeon membership, confirmed offer, eligibility, XP, or navigation.
-+local currentDungeonCoreBrowse={
-+    [3380]={"Sunken Temple","The Sunken Temple",46,51,1417,81,"ffffffffffffffff",0,{},{[71542]=true,[71619]=true}},
-+    [6522]={"Razorfen Downs","An Unholy Alliance",28,36,722,81,"ffffffffffffffff",0,{{2,17008,1}},{[71619]=true}},
-+    [94997]={"Krol'dok Stronghold","Lingering Essence",38,42,16842,0,"55155555b1354c4d",0,{},{[71619]=true}},
-+    [95810]={"Excavation Site: Wetlands","Lost Relic Carry",24,31,16732,81,"55155555b1354c4d",0,{{2,270865,1}},{[71619]=true}},
-+    [96369]={"Alcaz Prison","Bad News for Folkar",48,53,16620,81,"aa2aaaaa4e0ab3b2",0,{},{[71619]=true}},
-+    [97289]={"Ruins of Lordaeron","Unending Torment",15,21,16611,0,"aa2aaaaa4e0ab3b2",0,{{2,268518,1}},{[71619]=true}},
+ -- Only these complete bundled item/chart joins are admitted after a
+ -- matching acceptance. This neither adds work charts nor expands ranking.
++-- Exact native 71619 one-item cross-chart source witnesses. The retained
++-- bundled objective spots and native quest waypoint still own the chart;
++-- this only restores the recorded work-area/accepted-step interpretation.
++local currentAtlasWork71619={
++    [557]={"Bracers of Binding",30,33,267,"ffffffffffffffff",0,1424,1416,2437,3715,4,380565,0,"Hillsbrad Foothills","Alterac Mountains",1415},
++    [580]={"Whiskey Slim's Lost Grog",40,50,33,"ffffffffffffffff",0,1434,1425,2491,3900,12,380447,0,"Stranglethorn Vale","The Hinterlands",1415},
++    [1069]={"Deepmoss Spider Eggs",15,20,17,"ffffffffffffffff",0,1413,1442,3446,5570,15,381044,0,"The Barrens","Stonetalon Mountains",1414},
++    [4502]={"Volcanic Activity",49,55,490,"ffffffffffffffff",0,1413,1449,8496,11829,9,382587,0,"The Barrens","Un'Goro Crater",1414},
++    [4504]={"Super Sticky",48,54,440,"ffffffffffffffff",0,1446,1449,7876,11834,12,383126,0,"Tanaris","Un'Goro Crater",1414},
 +}
- function AT.GetCurrentDungeonBrowseMetadata(q,dungeon)
-     local version,build=safe(GetBuildInfo)
-     local locale=safe(GetLocale)
-+    local numberBuild=plain(build) and (type(build)=="number" or type(build)=="string") and tonumber(build)
-+    local proof=field(currentDungeonCoreBrowse,q)
-+    if proof and field(proof[10],numberBuild)==true then
-+        if version~="1.60.1" or (locale~="enUS" and locale~="enGB") or dungeon~=proof[1] then return end
-+        local d=field(AT.ForeverLevelGuideQuests,q)
-+        local list=field(d,10)
-+        if not (field(d,9)==proof[2] and field(d,1)==proof[3] and field(d,2)==proof[4]
-+            and field(d,3)==proof[5] and field(d,4)==proof[6] and field(d,5)==proof[7]
-+            and field(d,8)==proof[8] and type(list)=="table" and #list==#proof[9]) then return end
-+        for i,row in ipairs(proof[9]) do
-+            local record=field(list,i)
-+            if field(record,1)~=row[1] or field(record,2)~=row[2] or field(record,3)~=row[3] then return end
-+        end
-+        -- Exact passive metadata only. Source absence never allows a
-+        -- generic core definition to bypass the existing build gate.
-+        return d
++function AT.GetCurrentAtlasWorkWitness71619(q)
++    local w=currentAtlasWork71619[q]
++    local version,build=read(GetBuildInfo)
++    local d=w and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
++    if not (w and d and version=="1.60.1" and ordinary(build) and tonumber(build)==71619
++        and d[9]==w[1] and d[1]==w[2] and d[2]==w[3] and d[3]==w[4]
++        and d[5]==w[5] and d[8]==w[6] and d[4]==0 and type(d[10])=="table" and #d[10]==1) then return end
++    local t=d[10][1]
++    if not (type(t)=="table" and t[1]==2 and t[2]==w[10] and t[3]==w[11]) then return end
++    for i=1,2 do
++        local id=w[6+i]
++        local m=read(C_Map and C_Map.GetMapInfo,id)
++        if not (type(m)=="table" and ordinary(m.mapID) and m.mapID==id
++            and ordinary(m.name) and m.name==w[13+i] and ordinary(m.mapType) and m.mapType==3
++            and ordinary(m.parentMapID) and m.parentMapID==w[16]) then return end
 +    end
-     local w=field(currentDungeonBrowse,q)
-         or (build==71619 or build=="71619") and field(currentDungeonBrowse71619,q)
-     if not w or dungeon~=w[1] then return end
-diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -880,6 +880,24 @@
-     [95327]={36,40,16591,0,"All's Well That Ends Well",0,1434,0.2736,0.7414,3945,"Caravaneer Ruzzgot",268810,true,2548,255897,"Friz Frazzlespark","item"},
-     [97332]={36,41,33,0,"Twice Misplaced Trust",0,1434,0.2638,0.7357,4631,"Wharfmaster Lozgil",277974,true,2548,259961,"Wharfmaster Whizzbuzz","item"},
- }
-+-- Positive current native report/parcel witness. Source: Efficient Games
-+-- quest and NPC records (CC BY 4.0), Wago build-specific UiMap.
-+-- Only named confirmed offers and exact recipient/zone records qualify.
-+local currentCourierWitness={
-+    [493]={"ffffffffffffffff",0,"Silverpine Forest",1415,"Hillsbrad Foothills",1415, {[71542]=true}},
-+    [1115]={"ffffffffffffffff",0,"Thousand Needles",1414,"Stranglethorn Vale",1415, {[71542]=true}},
-+    [2874]={"ffffffffffffffff",0,"Tanaris",1414,"Stranglethorn Vale",1415, {[71542]=true}},
-+    [5762]={"ffffffffffffffff",0,"Thousand Needles",1414,"Stranglethorn Vale",1415, {[71542]=true}},
-+    [5763]={"ffffffffffffffff",0,"Desolace",1414,"Stranglethorn Vale",1415, {[71542]=true}},
-+    [6030]={"ffffffffffffffff",0,"Winterspring",1414,"Eastern Plaguelands",1415, {[71542]=true}},
-+    [91734]={"aa2aaaaa4e0ab3b2",0,"Undercity",1415,"Azshara",1414, {[71542]=true}},
-+    [91735]={"aa2aaaaa4e0ab3b2",0,"Orgrimmar",1414,"Azshara",1414, {[71542]=true}},
-+    [91737]={"aa2aaaaa4e0ab3b2",0,"Thunder Bluff",1414,"Azshara",1414, {[71542]=true}},
-+    [93197]={"ffffffffffffffff",0,"Mount Hyjal",1414,"Winterspring",1414, {[71542]=true}},
-+    [95141]={"aa2aaaaa4e0ab3b2",0,"Stranglethorn Vale",1415,"Riverglades",1415, {[71542]=true}},
-+    [95144]={"ffffffffffffffff",0,"Tanaris",1414,"Riverglades",1415, {[71542]=true,[71619]=true}},
-+    [95327]={"ffffffffffffffff",0,"Stranglethorn Vale",1415,"Riverglades",1415, {[71542]=true,[71619]=true}},
-+}
- local function courierSide(s)
-     local stamp=type(s)=="table" and s.levelingOfferIdentity
-     if type(stamp)~="table" or type(AT.char)~="table" or stamp.owner~=AT.char
-@@ -928,19 +946,40 @@
-         and type(s.completed)=="table" and s.completed[idq]==false) then return end
-     local locale=get(GetLocale)
-     if locale~="enUS" and locale~="enGB" then return end
-+    local witness
-     if r[17] then
-         if type(GetBuildInfo)~="function" then return end
-         local ok,v,build=pcall(GetBuildInfo)
-         if not (ok and ordinary(v) and v=="1.60.1" and ordinary(build)) then return end
-         build=type(build)=="string" and tonumber(build) or build
--        if build~=71139 and build~=71309 and build~=71346 then return end
-+        if build==71542 or build==71619 then
-+            witness=currentCourierWitness[idq]
-+            local Q=C_QuestLog
-+            local rok,_,_,race=pcall(UnitRace,"player")
-+            local cok,_,_,class=pcall(UnitClass,"player")
-+            if not rok or not cok or not ordinary(race) or not ordinary(class) then return end
-+            local chart=get(C_Map and C_Map.GetMapInfo,r[7])
-+            local nativeTitle=get(Q and Q.GetTitleForQuestID,idq)
-+            if not (witness and witness[7][build] and q.eligible==true and q.name==r[5]
-+                and not q.journeyActiveRepeat and (nativeTitle==nil or nativeTitle==r[5]) and id(race) and id(class)
-+                and d[5]==witness[1] and d[8]==witness[2] and witness[2]==0
-+                and get(AT.QuestCatalogRaceAllows,d[5],race,side)==true
-+                and get(Q and Q.IsOnQuest,idq)==false and get(Q and Q.IsQuestFlaggedCompleted,idq)==false
-+                and get(Q and Q.IsQuestDisabledForSession,idq)==false and get(Q and Q.IsFailed,idq)==false
-+                and get(UnitOnTaxi,"player")==false
-+                and type(chart)=="table" and ordinary(chart.mapID) and ordinary(chart.name)
-+                and ordinary(chart.parentMapID) and ordinary(chart.mapType)
-+                and chart.mapID==r[7] and chart.name==witness[3] and chart.parentMapID==witness[4]
-+                and (chart.mapType==3 or chart.mapType==2 and r[7]>=1453 and r[7]<=1458)) then return end
-+        elseif build~=71139 and build~=71309 and build~=71346 then return end
++    return w
++end
+ function AT.GetLevelingAcceptedAtlasFieldRule(q)
+     -- Extend only the current, signed ordinary one-item work joins.
+     -- Prior clients retain the original deliberately narrow six rows.
+     local version,build=read(GetBuildInfo)
++    if version=="1.60.1" and ordinary(build) and tonumber(build)==71619 and currentAtlasWork71619[q] then
++        local w=AT.GetCurrentAtlasWorkWitness71619(q)
++        if w then return w[7],w[8],w[9],w[10],w[11] end
++        return
++    end
+     if version=="1.60.1" and ordinary(build) and tonumber(build)==71542 then
+         local function ordinaryWorkCharts(r)
+             local a,b=r and read(C_Map and C_Map.GetMapInfo,r[1]),r and read(C_Map and C_Map.GetMapInfo,r[2])
+@@ -2116,6 +2149,7 @@
+     [1153]={"A New Ore Sample",25,29,17,"ffffffffffffffff",{{2,5842,1}}}, -- Thousand Needles
+     [2934]={"Undamaged Venom Sac",40,45,47,"ffffffffffffffff",{{2,9322,1}}}, -- Hinterlands, Shadra Alor
+     [4061]={"The Rise of the Machines",52,54,46,"ffffffffffffffff",{{2,11266,10}}}, -- Burning Steppes
++    [4502]={"Volcanic Activity",49,55,490,"ffffffffffffffff",{{2,11829,9}}}, -- explicit Un'Goro ash, 71542 current source
+     [4504]={"Super Sticky",48,54,440,"ffffffffffffffff",{{2,11834,12}}}, -- northern Un Goro tar pits
+     [97538]={"Pigments for Paints",20,26,406,"aa2aaaaa4e0ab3b2",{{2,278201,30}}}, -- Mirkfallon Lake, Stonetalon
+     [564]={"Costly Menace",30,34,267,"ffffffffffffffff",{{1,2406,8},{1,2407,10}}}, -- Alterac Mountains
+@@ -2135,6 +2169,10 @@
+     local r=type(q)=="table" and evidence[q.id]
+     local d=r and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+     local version,build=read(GetBuildInfo)
++    local current=type(q)=="table" and AT.GetCurrentAtlasWorkWitness71619(q.id)
++    if current then
++        return q.name==current[1] and q.min==current[2] and q.level==current[3] and q.eligible==true or nil
++    end
+     if not (r and d and version=="1.60.1" and ordinary(build) and tonumber(build)==71542
+         and q.name==r[1] and d[9]==r[1] and d[1]==r[2] and d[2]==r[3] and d[3]==r[4] and d[5]==r[5]
+         and q.min==r[2] and q.level==r[3] and q.eligible==true) then return end
+@@ -11013,6 +11051,16 @@
+             local id=o[key]
+             if not ordinary(id) or id~=nil and id~=r.item then frame.acceptedAtlasField=nil;return end
+         end
++        if r.currentWork71619 then
++            local signed=read(AT.GetCurrentAtlasWorkWitness71619,r.id)
++            if not signed then frame.acceptedAtlasField=nil;return end
++            for _,key in ipairs({"objectiveID","objectiveId","storageIndex"}) do
++                local v=o[key]
++                if not ordinary(v) or v~=nil and v~=(key=="storageIndex" and signed[13] or signed[12]) then
++                    frame.acceptedAtlasField=nil;return
++                end
++            end
++        end
+         local line=safeTitle(o.text)
+         local label,n,d
+         if line then label,n,d=line:match("^(.+):%s*(%d+)%s*/%s*(%d+)%s*$") end
+@@ -12403,7 +12451,8 @@
+             and read(C_Map and C_Map.GetBestMapForUnit,"player")==home) then return end
+         local version,build=read(GetBuildInfo)
+         local locale=read(GetLocale)
+-        local current=version=="1.60.1" and ordinary(build) and tonumber(build)==71542
++        local current71619=read(AT.GetCurrentAtlasWorkWitness71619,qid)
++        local current=version=="1.60.1" and ordinary(build) and (tonumber(build)==71542 or current71619~=nil)
+         if not (version=="1.60.1" and ordinary(build) and (tonumber(build)==71139 or tonumber(build)==71309 or tonumber(build)==71346
+             or current and read(AT.MatchCurrentLevelingWorkDefinition,quest)==true)
+             and (locale=="enUS" or locale=="enGB")) then return end
+@@ -12423,7 +12472,7 @@
+         end
+         self.acceptedAtlasField={id=qid,scope=scope,source=stamp,origin=home,target=target,area=a.name,
+             owner=stamp.owner,guid=stamp.guid,faction=stamp.faction,level=stamp.level,questName=def[9],item=object,name=name,count=count,
+-            currentWork=current and true or nil}
++            currentWork=current and true or nil,currentWork71619=current71619 and true or nil}
      end
-     local method=q.journeyOffers and q.journeyOffers[offer.id]
-     if method=="map_offer" then
-         local p=q.levelingOfferPoints and q.levelingOfferPoints[offer.id]
-         local actor=get(AT.GetLevelGuideOfferActor,q,offer.id)
-         if not (p and p.map==r[7] and coordinate(p.x) and coordinate(p.y)
--            and math.abs(p.x-r[8])+math.abs(p.y-r[9])<=.0035 and (not actor or actor==r[11])) then return end
-+            and math.abs(p.x-r[8])+math.abs(p.y-r[9])<=.0035 and (not actor or actor==r[11])
-+            and (not witness or q.journeyNativeOfferActors and q.journeyNativeOfferActors[offer.id]==r[11])) then return end
-     elseif method=="gossip" or method=="greeting" or method=="detail" then
-         if not (s.currentMap==r[7] and q.journeyLiveOfferEntity==r[10] and q.journeyLiveOfferActor==r[11]) then return end
-     else return end
-@@ -955,6 +994,9 @@
-     if not (f and f.map==r[14] and f.entity==r[15] and f.actor==r[16] and f.map~=r[7]) then return end
-     local chart=get(C_Map and C_Map.GetMapInfo,f.map)
-     if not (chart and (chart.mapType==2 or chart.mapType==3) and text(chart.name)) then return end
-+    if witness and not (ordinary(chart.mapID) and ordinary(chart.name) and ordinary(chart.parentMapID) and ordinary(chart.mapType)
-+        and chart.mapID==r[14] and chart.name==witness[5] and chart.parentMapID==witness[6]
-+        and (chart.mapType==3 or chart.mapType==2 and r[14]>=1453 and r[14]<=1458)) then return end
-     return {map=f.map,actor=f.actor,area=chart.name,item=id(r[12]) and r[12] or nil,
-         report=r[17]=="report" or nil}
- end
+     frame:HookScript("OnHide",function(self)
+         self.acceptedAtlasField,self.atlasDetailScope=nil,nil
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -140,8 +107,133 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2322
-+## Version: 1.5.2323
+-## Version: 1.5.2323
++## Version: 1.5.2324
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/QuestMobs.lua b/NQT/QuestMobs.lua
+--- a/NQT/QuestMobs.lua
++++ b/NQT/QuestMobs.lua
+@@ -8102,6 +8102,37 @@
+         [98291]={"Death to the Dragonmaw","55155555b1354c4d","A",11,{"dragonmaw reclaimer",477279,271351,"monster",0,8,71346,"Follow the road east toward Dragonmaw Retreat. Reclaimers, Soulbinders and Infiltrators count separately.",false,0,false},{"dragonmaw soulbinder",477280,271348,"monster",0,5,71346,"Follow the road east toward Dragonmaw Retreat. Reclaimers, Soulbinders and Infiltrators count separately.",false,1,false},{"dragonmaw infiltrator",477281,271346,"monster",0,3,71346,"Follow the road east toward Dragonmaw Retreat. Reclaimers, Soulbinders and Infiltrators count separately.",false,2,false}},
+         [99156]={"Rear Guard Patrol","aa2aaaaa4e0ab3b2","H",85,{"riptear's heart",479477,286326,"item",1,1,71346,"Look for Riptear in eastern Tirisfal Glades near Venomweb Vale. The quest recommends allies.",false,0,false}},
+     }
++    -- Current native held field-direction witnesses, Efficient Games CC BY 4.0.
++    -- Exact authored objective record/typed subject/count/slot, description,
++    -- complete packaged objective vector and native build. Read-only text.
++    local currentAuthoredFieldWitness={
++        [11]={6,10,0,{{2,782,8}},{[71542]=true,[71619]=true},{{380027,782,1,8,0}}},
++        [58]={18,30,0,{{1,604,20}},{[71542]=true,[71619]=true},{{379961,604,0,20,0}}},
++        [77]={42,48,0,{{2,8684,10}},{[71542]=true,[71619]=true},{{380096,8684,1,10,0}}},
++        [87]={5,8,0,{{2,981,1}},{[71542]=true,[71619]=true},{{380146,981,1,1,0}}},
++        [88]={6,9,0,{{2,1006,1}},{[71542]=true,[71619]=true},{{380912,1006,1,1,0}}},
++        [204]={30,34,0,{{2,2633,7},{2,2634,1}},{[71542]=true,[71619]=true},{{381028,2633,1,7,0},{381029,2634,1,1,1}}},
++        [245]={17,21,0,{{1,539,15}},{[71542]=true,[71619]=true},{{380231,539,0,15,0}}},
++        [705]={30,37,0,{{2,4611,9}},{[71542]=true,[71619]=true},{{380219,4611,1,9,0}}},
++        [2746]={16,31,0,{{2,4306,3},{2,8683,2}},{[71542]=true,[71619]=true},{{381799,4306,1,3,0},{381800,8683,1,2,1}}},
++        [2987]={38,43,0,{{2,9463,12},{2,9466,1}},{[71542]=true,[71619]=true},{{382175,9463,1,12,0},{382176,9466,1,1,1}}},
++        [3161]={43,48,0,{{2,8443,30},{2,9978,1}},{[71542]=true,[71619]=true},{{382197,8443,1,30,0},{382198,9978,1,1,1}}},
++        [7734]={40,48,0,{{2,18947,10}},{[71542]=true,[71619]=true},{{384157,18947,1,10,0}}},
++        [8551]={35,47,0,{{2,3932,1}},{[71542]=true,[71619]=true},{{384811,3932,1,1,0}}},
++        [91733]={7,10,0,{{2,247817,1},{2,247813,1},{2,247818,1}},{[71542]=true,[71619]=true},{{463348,247817,1,1,1},{463349,247813,1,1,2},{463350,247818,1,1,3}}},
++        [92465]={2,3,0,{{1,251160,7},{1,251143,6}},{[71542]=true,[71619]=true},{{464772,251160,0,7,0},{464773,251143,0,6,1}}},
++        [92960]={54,59,0,{{2,271220,6}},{[71542]=true,[71619]=true},{{471580,271220,1,6,0}}},
++        [93165]={8,13,0,{{2,258771,5}},{[71542]=true,[71619]=true},{{466623,258771,1,5,0}}},
++        [93172]={8,13,0,{{1,251676,10}},{[71542]=true,[71619]=true},{{466278,251676,0,10,1}}},
++        [93407]={57,60,0,{{2,263227,18}},{[71542]=true,[71619]=true},{{470404,263227,1,18,0}}},
++        [93444]={56,60,0,{{1,264867,1},{2,274162,1}},{[71542]=true,[71619]=true},{{472989,264867,0,1,0},{473078,274162,1,1,1}}},
++        [94411]={4,6,0,{{1,257521,6}},{[71542]=true,[71619]=true},{{468519,257521,0,6,1}}},
++        [95992]={38,42,0,{{2,271828,1}},{[71542]=true,[71619]=true},{{471785,271828,1,1,0}}},
++        [96262]={54,57,0,{{2,273304,10}},{[71542]=true,[71619]=true},{{472654,273304,1,10,0}}},
++        [97253]={9,15,0,{{2,277331,5}},{[71542]=true,[71619]=true},{{475641,277331,1,5,0}}},
++        [98283]={22,30,0,{{2,280331,1},{2,280330,1}},{[71542]=true,[71619]=true},{{477866,280331,1,1,1},{477263,280330,1,1,0}}},
++        [98291]={22,30,0,{{1,271351,8},{1,271348,5},{1,271346,3}},{[71542]=true,[71619]=true},{{477279,271351,0,8,0},{477280,271348,0,5,1},{477281,271346,0,3,2}}},
++    }
+     local function visibleObjective(o,qid,r)
+         if not public(o,"table") or not public(o.text,"string") or #o.text>190 then return end
+         for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
+@@ -8156,11 +8187,82 @@
+         end
+         if ours~=1 or same~=1 then return end
+         local build,version=cohortClientBuild()
++        if not build and type(GetBuildInfo)=="function" then
++            local ok,v,raw=pcall(GetBuildInfo)
++            local n=ok and (public(raw,"string") or public(raw,"number")) and tonumber(raw)
++            if n==71542 or n==71619 then build,version=n,v end
++        end
+         local locale=value(GetLocale)
+-        if not public(version,"string") or version~="1.60.1" or build~=71346
++        local witness=currentAuthoredFieldWitness[qid]
++        local current=public(build,"number") and witness and witness[5][build]==true
++        if not public(version,"string") or version~="1.60.1" or (build~=71346 and not current)
+             or not public(locale,"string") or locale~="enUS" and locale~="enGB" then return end
+         local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+         if not def or def[3]~=p[4] or def[5]~=p[2] or def[9]~=p[1] then return end
++        if current then
++            local vector=def[10]
++            if def[1]~=witness[1] or def[2]~=witness[2] or def[8]~=witness[3]
++                or not public(vector,"table") or #vector~=#witness[4] or #list~=#vector then return end
++            local seen=0
++            for k in pairs(list) do
++                if not pos(k) or k>#list then return end
++                seen=seen+1
++            end
++            if seen~=#list then return end
++            for i,row in ipairs(witness[4]) do
++                local d=vector[i]
++                if not public(d,"table") or d[1]~=row[1] or d[2]~=row[2] or d[3]~=row[3] then return end
++            end
++            -- Every visible counter must have a unique compatible native
++            -- source identity. Do not use a contradictory completed row to
++            -- advance the Guide. Missing optional IDs can match by exact
++            -- authored caption or a single unambiguous typed counter.
++            local seenRows={}
++            for _,entry in ipairs(list) do
++                local have,need,done=entry.numFulfilled,entry.numRequired,entry.finished
++                for _,key in ipairs({"questID","questId"}) do
++                    local value=entry[key]
++                    if not public(value,"nil") and (not public(value,"number") or value~=qid) then return end
++                end
++                for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
++                    local value=entry[key]
++                    if not public(value,"nil") and (not public(value,"boolean") or value==(key~="isAvailable")) then return end
++                end
++                if not public(have,"number") or have%1~=0 or have<0
++                    or not pos(need) or have>need or not public(done,"boolean") or done~=(have==need) then return end
++                local only
++                for j,signed in ipairs(witness[6]) do
++                    local fields=signed[3]==1 and fieldItemSubject or fieldNPCSubject
++                    local kind=signed[3]==1 and "item" or "monster"
++                    if public(entry.type,"string") and entry.type==kind and need==signed[4]
++                        and nativeActionIdentity(entry,fieldRecordFields,signed[1])
++                        and nativeActionIdentity(entry,fields,signed[2])
++                        and nativeActionIdentity(entry,fieldGenericSubject,signed[2])
++                        and (public(entry.storageIndex,"nil") or public(entry.storageIndex,"number") and entry.storageIndex==signed[5]) then
++                        local matches=true
++                        for _,key in ipairs({"objectiveType","typeID","typeId"}) do
++                            local value=entry[key]
++                            if not public(value,"nil") and (not public(value,"number") or value~=signed[3]) then matches=false;break end
++                        end
++                        for _,other in ipairs(fieldTypedSubjects) do
++                            if other~=fields then for _,k in ipairs(other) do
++                                if not public(entry[k],"nil") then matches=false;break end
++                            end end
++                        end
++                        -- The exact selected authored record is already
++                        -- established by nativeFieldMatch; use it to reject
++                        -- any other equal-sized candidate for that entry.
++                        if entry==o and signed[1]~=r[2] then matches=false end
++                        if matches then
++                            if only then return end
++                            only=j
++                        end
++                    end
++                end
++                if not only or seenRows[only] then return end
++                seenRows[only]=true
++            end
++        end
+         local f=value(UnitFactionGroup,"player")
+         local side=f=="Alliance" and "A" or f=="Horde" and "H"
+         if not side or p[3]~="" and p[3]~=side or type(UnitRace)~="function" then return end
