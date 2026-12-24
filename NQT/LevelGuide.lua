@@ -6408,6 +6408,19 @@ function AT.BuildLevelGuide(playerLevel,size)
                         end
                     end
                 end
+                -- Read-only Top 10 catalog census: include eligible unfinished
+                -- quests with no currently known giver and locked follow-ups.
+                -- None of these records can create a start, route or pickup.
+                if canConsider and side>0 and historyLoaded and isDone==false and d and plausible
+                    and positive(minLevel) and minLevel<=level and positive(qLevel)
+                    and not (blockedStarts[q] or hiddenQuestIDs[q] or retired[q] or pending[q])
+                    and (not listedQuestIDs[q] or h) and (p.kind=="zone" or p.kind=="dungeon")
+                    and (p.kind~="dungeon" or not (positive(field(AT.GetLevelGuideDungeonPrerequisite(q,d,p),5))
+                        and field(AT.GetLevelGuideDungeonPrerequisite(q,d,p),5)~=side)) then
+                    p.top10Catalog=p.top10Catalog or {}
+                    p.top10Catalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,
+                        locked=not not pendingChain,held=h~=nil,offered=liveOffer==true}
+                end
                 if (isDone~=true or repeatHeld) and (h or liveOffer or recordedGiver or carriedLead or locked) then
                     local failed=h~=nil and safe(Q and Q.IsFailed,q)
                     if q==2991 and fieldPoints.nekrumExteriorProgress then
