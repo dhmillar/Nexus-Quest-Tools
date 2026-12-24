@@ -1,69 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -14,7 +14,7 @@
- -- the existence of a row or native tracking icon alone does not.
- local gatheringLines={herb={182,2944},ore={186,2946}}
- local observingNative=false
--local initialRetry, pausedNotice=false,false
-+local initialRetry, pausedNotice, restorePendingNotice, pendingRestore=false,false,false,false
- local recoveryAt, recoveryCount, recoveryWindow, reseedElapsed = 0,0,0,0
- local DEFAULT_SIZE,DEFAULT_OFFSET=112,-48
- local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
-@@ -354,13 +354,25 @@
-     if started then return true end
-     if not enabled() or not inWorld or not outOfCombat() or lueurLoaded() or isGamepad() then return false end
-     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
--    if not restore() then return false end
-     if not nativeAvailable() then
-         sessionPaused=true
-         if not pausedNotice then pausedNotice=true;notify("Gatherer is waiting for native object highlighting to become available.") end
-         return false
-     end
-     sessionPaused=false;pausedNotice=false
-+    if not restore() then
-+        -- An unresolved owned rollback must not make an already exposed
-+        -- native gathering marker disappear or retry writes every tick.
-+        -- Keep the exact ledger and follow existing native visibility; the
-+        -- bounded initialization retry can run only without a valid marker.
-+        started=true;observingNative=true;initialRetry=true;pendingRestore=true
-+        if not restorePendingNotice then
-+            restorePendingNotice=true
-+            notify("Gatherer is using native object markers while a previous Interact setting settles.")
-+        end
-+        return true
-+    end
-+    restorePendingNotice=false;pendingRestore=false
-     local plan={}
-     for _,spec in ipairs(cvars) do
-         local current=cget(spec[1])
-@@ -431,6 +443,17 @@
-         -- and the visual path is unavailable. A failed try is not an endless
-         -- CVar fight; retain ordinary observation instead.
-         if activePlate then return end
-+        if pendingRestore then
-+            local ledger=AT.db and AT.db.gathererCVarRestore
-+            -- A third value while the old rollback is pending is an
-+            -- external decision, not a reset of our original setting.
-+            for _,spec in ipairs(cvars) do
-+                local k=spec[1];local row=type(ledger)=="table" and ledger[k];local curr=cget(k)
-+                if type(row)=="table" and curr and not sameValue(curr,row.applied) and not sameValue(curr,row.original) then
-+                    pendingRestore=false;relinquishChangedSettings();return
-+                end
-+            end
-+        end
-         for _,spec in ipairs(cvars)do if cget(spec[1])==nil then return end end
-         local allowed=recoveryPermit()
-         if allowed==false then initialRetry=false;return end
-@@ -966,7 +989,7 @@
-     if not watch or not AT.db then return end
-     professionDirty=true
-     if reset then
--        sessionPaused=false;pausedNotice=false;initialRetry=false
-+        sessionPaused=false;pausedNotice=false;initialRetry=false;restorePendingNotice=false;pendingRestore=false
-         recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
-         cursorIDAttempts,cursorIDRetryAt=0,0
-     end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -71,114 +5,122 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2338
-+## Version: 1.5.2339
+-## Version: 1.5.2339
++## Version: 1.5.2340
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
---- a/NQT/VendorIcons.lua
-+++ b/NQT/VendorIcons.lua
-@@ -423,7 +423,7 @@
-     if old then
-         overlays[token]=nil
-         if old.token==token then
--            old.token,old.nameRegion=nil,nil
-+            old.token,old.nameRegion,old.identityWait=nil,nil,nil
-             old.frame:Hide()
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -598,12 +598,31 @@
+ do
+     local Q=C_QuestLog
+     local prior,departed,queue,accepting={},{},{},{}
+-    local active,scanPending,sendPending
++    local active,scanPending,sendPending,rosterKey
+     local function id(v) return number(v) and v>0 and v%1==0 end
+     local function partyChat()
+         if not AT.db or AT.db.enabled==false or AT.db.rankQuestPartyAnnouncements~=true
+             or not eq(call(IsInGroup),true) or not eq(call(IsInRaid),false) then return nil end
+         return C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
++    end
++    -- Party announcements do not depend on the optional party-progress
++    -- feature. Coalesce a roster notification only when the complete public
++    -- membership is positively unchanged (slot order is not membership).
++    local function rosterIdentity()
++        if type(GetNumSubgroupMembers)~="function" or type(UnitGUID)~="function" then return false end
++        local count=call(GetNumSubgroupMembers)
++        if not id(count) or count>4 then return end
++        local owner=call(UnitGUID,"player")
++        if not is(owner,"string") or not owner:match("^Player%-[%w%-]+$") then return end
++        local members,seen={}, {[owner]=true}
++        for i=1,count do
++            local guid=call(UnitGUID,"party"..i)
++            if not is(guid,"string") or not guid:match("^Player%-[%w%-]+$") or seen[guid] then return end
++            seen[guid]=true
++            members[#members+1]=guid
++        end
++        table.sort(members)
++        return owner..":"..table.concat(members,"|")
+     end
+     local function cleanChatText(text)
+         if not is(text,"string") then return end
+@@ -620,11 +639,17 @@
+     end
+     local function reset()
+         prior,departed,queue,accepting={},{},{},{}
+-        active,scanPending,sendPending=nil,nil,nil
++        active,scanPending,sendPending,rosterKey=nil,nil,nil,nil
+     end
+     local function sendNext()
+         local send=partyChat()
+         if type(send)~="function" then reset();return end
++        local live=rosterIdentity()
++        if live==nil or live~=rosterKey then
++            -- A timer can run before GROUP_ROSTER_UPDATE is delivered.
++            -- Keep the legacy event-only behavior only when APIs are absent.
++            queue={};scanPending=nil;rosterKey=live;return
++        end
+         local message=table.remove(queue,1)
+         if not message then return end
+         call(send,message,"PARTY")
+@@ -712,7 +737,7 @@
+     end
+     function AT.RefreshRankQuestAnnouncements()
+         reset()
+-        if type(partyChat())=="function" then active=true;activeQuestScan(false) end
++        if type(partyChat())=="function" then active=true;rosterKey=rosterIdentity();activeQuestScan(false) end
+     end
+     local function onEvent(_,event,a,b)
+         if type(partyChat())~="function" then reset();return end
+@@ -721,8 +746,11 @@
+             if event~="QUEST_ACCEPTED" then return end
          end
+         if event=="GROUP_ROSTER_UPDATE" then
+-            queue={} -- do not replay pending chat to a changed roster
++            local live=rosterIdentity()
++            if type(live)=="string" and live==rosterKey then return end
++            queue={} -- do not replay pending chat to a changed or unknown roster
+             scanPending=nil
++            rosterKey=live
+             activeQuestScan(false)
+             return
+         end
+diff --git a/NQT/QuestStartAlert.lua b/NQT/QuestStartAlert.lua
+--- a/NQT/QuestStartAlert.lua
++++ b/NQT/QuestStartAlert.lua
+@@ -119,20 +119,29 @@
+     if not bags or not quests or type(bags.GetContainerItemQuestInfo)~="function" then return end
+     local index=witnessIndex()
+     if not guideSlots or guideSlotIndex~=index or guideSlotOwner~=AT.char then
+-        guideSlots,guideSlotIndex,guideSlotOwner,guidePhaseCounts={},index,AT.char,{}
++        -- A partially loaded bag layout is not an empty bag census. Don't
++        -- cache it or authorize a single-copy phase while another bag is
++        -- unreadable. A later ordinary Guide refresh can recover without
++        -- requiring a bag move or a reload.
++        AT.InvalidateLevelGuideBagStarts()
++        local slots,phaseCounts={},{}
+         if possibleGuideStarter(index) then
+             local last=positive(NUM_BAG_SLOTS) and math.min(4,NUM_BAG_SLOTS) or 4
+             for bag=0,last do
+                 local size=call(bags.GetContainerNumSlots,bag)
+-                for slot=1,positive(size) and math.min(100,size) or 0 do
++                if not readable(size,"number") or size<0 or size>100 or size%1~=0 then
++                    return {}
++                end
++                for slot=1,size do
+                     local item=itemAt(bag,slot)
+                     if positive(item) and (positive(index[item]) or guideNativePhases[item]) then
+-                        guideSlots[#guideSlots+1]={bag=bag,slot=slot,item=item}
+-                        if guideNativePhases[item] then guidePhaseCounts[item]=(guidePhaseCounts[item] or 0)+1 end
++                        slots[#slots+1]={bag=bag,slot=slot,item=item}
++                        if guideNativePhases[item] then phaseCounts[item]=(phaseCounts[item] or 0)+1 end
+                     end
+                 end
+             end
+         end
++        guideSlots,guideSlotIndex,guideSlotOwner,guidePhaseCounts=slots,index,AT.char,phaseCounts
      end
-@@ -1596,7 +1596,7 @@
-     if not pcall(entry.frame.SetPoint,entry.frame,"BOTTOM",plate,"TOP",0,2) then return false end
-     entry.roles,entry.labelName=roles,name or ""
-     entry.npcID,entry.guid=creatureID(guid),guid
--    entry.token=token
-+    entry.token=token;entry.identityWait=nil
-     local beside=questMarkerState(entry)
-     paint(entry,beside,vendorNameAnchor(entry))
-     local previous=overlays[token]
-@@ -1643,15 +1643,61 @@
-         end)
-     end
- end
-+-- Vendor art is parented to UIParent, not the recycled native plate.
-+-- An old token/plate may outlive a missed removal event, so revalidate
-+-- the existing owner's readable native identity before retaining its art.
-+-- Hide only our own frame; no nameplate/CVar/target changes or new scan.
-+local function reconcileVendorOverlays(force)
-+    local pending={}
-+    local combat=safe(InCombatLockdown)
-+    for token,entry in pairs(overlays) do
-+        local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
-+        local visible=plate and safe(plate.IsForbidden,plate)==false
-+            and (not plate.IsVisible or safe(plate.IsVisible,plate)==true)
-+            and safe(UnitExists,token)~=false
-+        local guid=visible and safe(UnitGUID,token)
-+        local named=type(guid)=="string" and guid~=""
-+        local oldNamed=type(entry.guid)=="string" and entry.guid~=""
-+        local name=visible and not oldNamed and not named and textOnly(safe(UnitName,token)) or ""
-+        local replaced=visible and (plate~=entry.plate or named and guid~=entry.guid
-+            or name~="" and entry.labelName~="" and clean(name)~=clean(entry.labelName))
-+        if replaced then
-+            entry.frame:Hide()
-+            -- Defer mutation until after the overlay iteration. The same
-+            -- normal event path can classify a fresh visible service, or
-+            -- reject it; its existing bounded native delayed retry applies.
-+            -- This is an extra recovery path, not a native event. Do
-+            -- not create/reanchor fresh artwork to a replacement plate
-+            -- while combat state is locked or unreadable.
-+            if combat==false then pending[#pending+1]={token,entry,true}
-+            else entry.identityWait=entry.identityWait or 0 end
-+        elseif not visible or oldNamed and not named then
-+            entry.frame:Hide()
-+            entry.identityWait=(entry.identityWait or 0)+((force or combat~=false) and 0 or 1)
-+            -- A brief ordinary API gap is not destruction. Recover the
-+            -- same native owner on our next poll; retire absent ones after
-+            -- eight ordinary out-of-combat polls, not on a size
-+            -- slider change or temporary combat-protected identity.
-+            if entry.identityWait>=8 then pending[#pending+1]={token,entry,false} end
-+        else
-+            local recovered=entry.identityWait~=nil
-+            entry.identityWait=nil
-+            local beside=questMarkerState(entry)
-+            local label,marked=vendorNameAnchor(entry)
-+            if force or recovered or beside~=entry.beside or label~=entry.nameRegion or marked~=entry.marked then
-+                paint(entry,beside,label,marked)
-+            end
-+        end
-+    end
-+    for _,r in ipairs(pending) do
-+        if overlays[r[1]]==r[2] then
-+            if r[3] then added(r[1]) else clear(r[1]) end
-+        end
-+    end
-+end
- function AT.RefreshVendorIconSizes()
-     if not active() then return end
--    for token,entry in pairs(overlays) do
--        if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
--            and safe(entry.plate.IsForbidden,entry.plate)==false then
--            local beside=questMarkerState(entry)
--            paint(entry,beside,vendorNameAnchor(entry))
--        end
--    end
-+    reconcileVendorOverlays(true)
- end
- function AT.RefreshVendorIcons()
-     syncAvailability()
-@@ -1821,14 +1867,7 @@
-         elapsed=elapsed+dt
-         if elapsed<.4 then return end
-         elapsed=0
--        for token,entry in pairs(overlays) do
--            if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
--                and safe(entry.plate.IsForbidden,entry.plate)==false then
--                local beside=questMarkerState(entry)
--                local label,marked=vendorNameAnchor(entry)
--                if beside~=entry.beside or label~=entry.nameRegion or marked~=entry.marked then paint(entry,beside,label,marked) end
--            end
--        end
-+        reconcileVendorOverlays(false)
-     end
-     eventFrame:SetScript("OnEvent",function(_,event,token)
-         if event=="NAME_PLATE_UNIT_ADDED" then added(token)
+     local found={}
+     for _,r in ipairs(guideSlots) do
