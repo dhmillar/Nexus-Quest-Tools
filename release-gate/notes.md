@@ -1,11 +1,13 @@
-# Nexus Quest Tools 1.5.2315
+# Nexus Quest Tools 1.5.2316
 
-## Kill-to-Level Counter
-- Redesigned the widget to show only two large centered values: kills remaining and XP per kill. Removed the colliding title, target label, XP remaining footer and progress bar from the visible widget. Target/calibration detail remains in its tooltip.
-- General settings now offer Square or Circle with a thick, layered metallic/teal button-style border. Position and calibrated observations persist when switching shapes. Drag the widget to move it; hover for the resizing grip. Both shapes keep equal dimensions while resizing. Existing rectangular sizes migrate to an equal-area bounded square.
-- Preserved the prior native kill-XP calibration and event engine exactly; no new gameplay automation.
+## Level Guide and Quest Search
+- An exact current source estimate of zero XP on a personally held quest now remains an **estimated zero**, not an invented positive reward from unrelated quest averages. It stays actionable so chain or contact progress is not lost; positive native XP and same-quest observations still take precedence. Quick/Experience strategies no longer assign positive XP ranking weight to that nominal zero.
+- Re-enabled current Forever build 71619's character-scoped Quest Search reward census, with fresh owner, level, race, class and quest identity checks. Reported native rewards and held estimates remain distinct from inactive catalog references. Stale or conflicting scope, hidden or duplicate rows and unsupported builds are not promoted to available XP.
+- Completed the verified QuestXP source table for all 100 quest levels while retaining the level-60 player cap. The one currently source-verified below-cap quest whose quest level is 62, Rift Away, can now have a 10,550 XP nominal reference at character level 58 or 59. No new availability, travel or route is inferred.
 
-## NPC quest indicators
-- On the exact current Forever 71619 nameplate driver, the friendly soft-target cursor can precede the interaction cursor and draw a small duplicate quest symbol even when the other cursor is suppressed. Reconcile only a verified ordinary stock NPC quest-status cursor after native repaint, with exact identity and unmodified native ownership checks.
-- The large native world quest marker, service icons/offsets, nonquest icons, and protected/opaque or foreign frames are untouched. No new CVar changes or gameplay actions.
-- 1,091 focused offline assertions (914 widget/settings and 177 native cursor/placement), plus 23 paired historical vendor suites matched. 136 Lua 5.1 scripts compile; deterministic reversible 161-member addon ZIP includes the new 32-bit alpha shape atlas. Actual game client testing was not performed.
+## Native tracker compatibility
+- Current Forever still uses a shared stock quest/scenario aura layout. The defensive path now fails closed for current and unknown modern builds: no stock visibility or shared-layout mutation, no insecure tracker click wrappers, and only specifically unprotected owned quest opacity outside combat. Native context menu actions remain available.
+- Disabling NQT during combat retains any owned opacity-restoration receipt until combat ends. External opacity changes while disabled win; no orphaned or stale native tracker opacity.
+
+## Verification
+- 1,397,358 exact current and reference quest/level/scope comparisons; 857 actual offline held quest, Quest Search, native tracker and retained portrait assertions. All 136 Lua 5.1 scripts compiled; deterministic reversible 161-member archive. Actual WoW client testing was not performed.
