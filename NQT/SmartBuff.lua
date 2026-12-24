@@ -932,6 +932,7 @@ end
 local shiftIDs={[5487]="bear",[9634]="bear",[768]="cat",[1066]="aquatic",[783]="travel"}
 local shiftFrame
 local shiftIdle="#showtooltip\n/stopmacro"
+local shiftTooLong="Smart Shift exceeds WoW's macro limit in this language."
 function AT.GetSmartShiftPreference()
     return AT.db and safe(AT.db.smartShiftCat)==true and safe(AT.db.smartShiftBear)~=true and "cat" or "bear"
 end
@@ -981,11 +982,17 @@ function AT.BuildSmartShiftMacro()
     end
     if preferred then
         local alternate=preferred==forms.bear and forms.cat or preferred==forms.cat and forms.bear
-        local condition="[combat,noform:"..indices(preferred).."]"
+        -- These travel and indoor alternatives also match the same
+        -- preferred form in combat. Removing redundant combat tests
+        -- preserves the native choice while saving macro-body bytes for
+        -- localized names. Without travel, both combat branches reduce
+        -- to one ordinary noform condition.
+        local preferredIndices=indices(preferred)
+        local condition
         if forms.travel then
-            condition=condition.."[nocombat,form:"..indices(forms.travel).."][nocombat,indoors,noform:"..indices(preferred).."]"
+            condition="[combat,noform:"..preferredIndices.."][form:"..indices(forms.travel).."][indoors,noform:"..preferredIndices.."]"
         else
-            condition=condition.."[nocombat,noform:"..indices(preferred).."]"
+            condition="[noform:"..preferredIndices.."]"
         end
         if forms.aquatic then condition="[swimming,form:"..indices(forms.aquatic).."]"..condition end
         add(condition,preferred)
@@ -997,14 +1004,21 @@ function AT.BuildSmartShiftMacro()
     end
     if #clauses==0 then return shiftIdle,"No usable shapeshift forms learned yet." end
     local command="#showtooltip\n/cast "..table.concat(clauses,";")
-    if #command+#"# NQT:smart-shift:v1"+1>255 then return nil,"Smart Shift exceeds WoW's macro limit in this language." end
+    if #command+#"# NQT:smart-shift:v1"+1>255 then return nil,shiftTooLong end
     return command
 end
 function AT.RefreshSmartShift()
     if not AT.db or shortClass()~="DRUID" or call(InCombatLockdown)~=false or not AT.SyncSmartShiftAction then return end
     if AT.db.enabled==false then return AT.SyncSmartShiftAction(shiftIdle,false) end
     local command,why=AT.BuildSmartShiftMacro()
-    if not command then return false,why end
+    if not command then
+        -- A completely known new form bar that exceeds the native limit
+        -- must not leave older stance indices on the character's owned
+        -- macro. Never create a new idle macro; normal refresh restores
+        -- it when a valid body becomes available.
+        if why==shiftTooLong then AT.SyncSmartShiftAction(shiftIdle,false) end
+        return false,why
+    end
     return AT.SyncSmartShiftAction(command,false)
 end
 function AT.SetSmartShiftPreference(key)

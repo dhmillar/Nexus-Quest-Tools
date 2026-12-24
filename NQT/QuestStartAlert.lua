@@ -457,12 +457,19 @@ do
             or positive(NUM_BAG_SLOTS) and NUM_BAG_SLOTS or 4
         return math.min(5,n) -- backpack and carried bags only, never bank storage
     end
+    local function sameBagSource(reader,slots)
+        return readable(bags,"table") and readable(C_Container,"table") and rawequal(bags,C_Container)
+            and readable(reader,"function") and readable(slots,"function")
+            and rawequal(bags.GetContainerItemInfo,reader) and rawequal(bags.GetContainerNumSlots,slots)
+    end
     local function snapshotClams(wanted)
+        local reader,slots=bags and bags.GetContainerItemInfo,bags and bags.GetContainerNumSlots
+        if not sameBagSource(reader,slots) then return end
         local total,first,usable,matching=0
         for bag=0,bagCount() do
-            local n=call(bags.GetContainerNumSlots,bag)
+            local n=call(slots,bag)
             for slot=1,positive(n) and math.min(100,n) or 0 do
-                local info=call(bags.GetContainerItemInfo,bag,slot)
+                local info=call(reader,bag,slot)
                 local id=field(info,"itemID")
                 local count=field(info,"stackCount")
                 if positive(id) and clamArt[id] and positive(count) then
@@ -476,7 +483,8 @@ do
                 end
             end
         end
-        return total,usable or first,usable~=nil,matching
+        if not sameBagSource(reader,slots) then return end
+        return total,usable or first,usable~=nil,matching,reader,slots
     end
     local function blockedInteraction()
         if lootOpen then return true end
@@ -486,12 +494,18 @@ do
             "MailFrame","OpenMailFrame","AuctionHouseFrame","AuctionFrame","LootFrame",
             "ItemSocketingFrame","ItemUpgradeFrame","ScrappingMachineFrame"}) do
             local f=_G[frame]
-            if f and call(f.IsShown,f)==true then return true end
+            if issecretvalue and issecretvalue(f) then return true end
+            if f then
+                -- A loaded interaction surface must positively report that
+                -- it is hidden. An opaque, errored, or not-yet-ready frame
+                -- cannot establish that a normal bag use is safe.
+                local ok,readShown=pcall(function()return f.IsShown end)
+                if not ok or not readable(readShown,"function") or call(readShown,f)~=false then return true end
+            end
         end
-        if type(GetCursorInfo)=="function" then
-            local ok,kind=pcall(GetCursorInfo)
-            if not ok or issecretvalue and issecretvalue(kind) or kind~=nil then return true end
-        end
+        if not readable(GetCursorInfo,"function") then return true end
+        local ok,kind=pcall(GetCursorInfo)
+        if not ok or issecretvalue and issecretvalue(kind) or kind~=nil then return true end
         return false
     end
     local function clearAction()
@@ -533,14 +547,24 @@ do
     local function refreshClam()
         if not clam or not safeCombat() then return end
         if not active() then hideClam();return end
-        local total,row,usable=snapshotClams()
+        local total,row,usable,_,reader,slots=snapshotClams()
+        if total==nil then
+            clearAction()
+            if shown then
+                shown.ready,shown.unknown=false,true
+                clam.icon:SetDesaturated(true)
+                clam.count:SetText("?")
+                clam:Show()
+            end
+            return
+        end
         if not row or total==0 then hideClam();return end
         local icon=row.icon
         if not positive(icon) and not (readable(icon,"string") and icon~="") then
             icon=C_Item and call(C_Item.GetItemIconByID,row.id)
         end
         if not positive(icon) and not (readable(icon,"string") and icon~="") then icon=clamArt[row.id] end
-        local ready=usable and not blockedInteraction()
+        local ready=usable and not blockedInteraction() and sameBagSource(reader,slots)
         shown=row
         shown.total,shown.ready=total,ready
         clam.icon:SetTexture(icon)
@@ -586,11 +610,12 @@ do
             -- Never open a different item than the icon the player clicked.
             local id=shown and shown.id
             if key~="LeftButton" or not active() or not id or blockedInteraction() then clearAction();return end
-            local _,_,_,row=snapshotClams(id)
-            if not row then clearAction();return end
-            local exact=call(bags.GetContainerItemInfo,row.bag,row.slot)
+            local _,_,_,row,reader,slots=snapshotClams(id)
+            if not row or not sameBagSource(reader,slots) then clearAction();return end
+            local exact=call(reader,row.bag,row.slot)
             if field(exact,"itemID")~=id or not positive(field(exact,"stackCount"))
-                or field(exact,"isLocked")~=false then clearAction();return end
+                or field(exact,"isLocked")~=false or blockedInteraction() or not sameBagSource(reader,slots)
+                then clearAction();return end
             setClamAction(row)
         end)
         clam:SetScript("PostClick",function()
@@ -604,7 +629,7 @@ do
                 and pcall(GameTooltip.SetHyperlink,GameTooltip,shown.link)) then
                 GameTooltip:SetText("Openable clam")
             end
-            GameTooltip:AddLine(shown.total.." clams in your bags",1,.85,.52,true)
+            GameTooltip:AddLine(shown.unknown and "Bag count temporarily unavailable." or shown.total.." clams in your bags",1,.85,.52,true)
             GameTooltip:AddLine(shown.ready and "Left-click to open one clam."
                 or "Clam opening unavailable while items are locked or another item interaction is open.",1,.85,.52,true)
             GameTooltip:Show()
