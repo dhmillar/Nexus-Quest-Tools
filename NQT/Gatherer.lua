@@ -14,6 +14,8 @@ local professionElapsed=0
 -- the existence of a row or native tracking icon alone does not.
 local gatheringLines={herb={182,2944},ore={186,2946}}
 local observingNative=false
+local initialRetry, pausedNotice=false,false
+local recoveryAt, recoveryCount, recoveryWindow, reseedElapsed = 0,0,0,0
 local DEFAULT_SIZE,DEFAULT_OFFSET=112,-48
 local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
 local inWorld=true
@@ -343,20 +345,27 @@ local function restore()
     if next(ledger)==nil then AT.db.gathererCVarRestore=nil;started=false;observingNative=false;return true end
     return false
 end
+local function nativeAvailable()
+    return UIParent and type(UIParent.CreateLine)=="function" and type(SetUnitCursorTexture)=="function"
+        and type(UnitIsGameObject)=="function" and C_NamePlate and type(C_NamePlate.GetNamePlateForUnit)=="function"
+end
 local function apply()
     if started then return true end
     if not enabled() or not inWorld or not outOfCombat() or lueurLoaded() or isGamepad() then return false end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
     if not restore() then return false end
-    if not UIParent or type(UIParent.CreateLine)~="function" or type(SetUnitCursorTexture)~="function"
-        or type(UnitIsGameObject)~="function" or not C_NamePlate or type(C_NamePlate.GetNamePlateForUnit)~="function" then
-        sessionPaused=true;notify("Gatherer paused: native object highlighting is not available on this client.");return false
+    if not nativeAvailable() then
+        sessionPaused=true
+        if not pausedNotice then pausedNotice=true;notify("Gatherer is waiting for native object highlighting to become available.") end
+        return false
     end
+    sessionPaused=false;pausedNotice=false
     local plan={}
     for _,spec in ipairs(cvars) do
         local current=cget(spec[1])
         if not current then
-            started=true;observingNative=true;notify("Gatherer is using available native object markers without changing Interact settings.");return true
+            started=true;observingNative=true;initialRetry=true
+            notify("Gatherer is using available native object markers while Interact settings load.");return true
         end
         if not sameValue(current,spec[2]) and (not spec[3] or (tonumber(current) or 0)<tonumber(spec[2])) then
             plan[#plan+1]={spec[1],current,spec[2]}
@@ -366,20 +375,82 @@ local function apply()
     for _,row in ipairs(plan) do
         AT.db.gathererCVarRestore[row[1]]={original=row[2],applied=row[3]}
         if not cset(row[1],row[3]) then
-            restore();started=true;observingNative=true;notify("Gatherer is using available native object markers; WoW did not accept a setting.");return true
+            restore();started=true;observingNative=true;initialRetry=true
+            notify("Gatherer is using available native object markers; WoW did not accept a setting.");return true
         end
     end
-    started=true;observingNative=false
+    started=true;observingNative=false;initialRetry=false
     return true
 end
-local function settingsStillOwned()
-    if not started then return true end
+-- Distinguish a temporary unreadable setting from a proven reset. A
+-- player/addon choosing any new value must be respected. Only reapply
+-- a value previously owned by this opt-in feature that returned to the
+-- recorded pre-enable value, with a small recovery budget per window.
+local function settingDrift()
+    if not started then return "ready" end
+    local ledger=AT.db and AT.db.gathererCVarRestore
+    local resets={}
     for _,spec in ipairs(cvars) do
-        local v=cget(spec[1])
-        local matches=spec[3] and v and (tonumber(v) or -1)>=tonumber(spec[2]) or sameValue(v,spec[2])
-        if not matches then return false end
+        local k=spec[1];local v=cget(k)
+        if v==nil then return "unreadable" end
+        local matches=spec[3] and (tonumber(v) or -1)>=tonumber(spec[2]) or sameValue(v,spec[2])
+        if not matches then
+            local row=type(ledger)=="table" and ledger[k]
+            if type(row)~="table" or type(row.original)~="string" or type(row.applied)~="string"
+                or not sameValue(v,row.original) or not sameValue(row.applied,spec[2]) then return "external" end
+            resets[#resets+1]={k, row.original, row.applied}
+        end
     end
-    return true
+    return #resets>0 and "reset" or "ready",resets
+end
+local function relinquishChangedSettings()
+    observingNative=true;initialRetry=false
+    local ledger=AT.db and AT.db.gathererCVarRestore
+    if type(ledger)=="table" then
+        for _,spec in ipairs(cvars)do
+            local k=spec[1];local row=ledger[k];local curr=cget(k)
+            if type(row)=="table" and curr and not sameValue(curr,row.applied) then ledger[k]=nil end
+        end
+    end
+    notify("Gatherer is now following the game's native Interact settings without overriding the changed setting.")
+end
+local function recoveryPermit()
+    local t=read(GetTime)
+    if type(t)~="number" then return false end
+    if t-recoveryWindow>=60 then recoveryWindow=t;recoveryCount=0 end
+    if recoveryCount>=2 then return false end
+    if recoveryCount>0 and t-recoveryAt<3 then return nil end
+    recoveryAt=t;recoveryCount=recoveryCount+1;return true
+end
+local function recoverNative()
+    if not outOfCombat() or changing or lueurLoaded() or isGamepad() then return end
+    if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
+    if initialRetry then
+        -- Retry initialization only when the native settings are all readable
+        -- and the visual path is unavailable. A failed try is not an endless
+        -- CVar fight; retain ordinary observation instead.
+        if activePlate then return end
+        for _,spec in ipairs(cvars)do if cget(spec[1])==nil then return end end
+        local allowed=recoveryPermit()
+        if allowed==false then initialRetry=false;return end
+        if not allowed then return end
+        started=false;initialRetry=false
+        apply()
+        return
+    end
+    if observingNative then return end
+    local status,resets=settingDrift()
+    if status=="unreadable" or status=="ready" then return end
+    if status=="external" then relinquishChangedSettings();return end
+    local allowed=recoveryPermit()
+    if allowed==false then return end
+    if not allowed then return end
+    for _,row in ipairs(resets) do
+        -- Recheck exact original immediately before each allowed write.
+        if not sameValue(cget(row[1]),row[2]) or not cset(row[1],row[3]) then
+            relinquishChangedSettings();return
+        end
+    end
 end
 local function prepareCursor()
     if probe or not UIParent or not SetUnitCursorTexture then return end
@@ -493,16 +564,18 @@ local function seedVisibleObjects()
     if not C_NamePlate or type(C_NamePlate.GetNamePlates)~="function" then return end
     local plates=read(C_NamePlate.GetNamePlates,false)
     if type(plates)~="table" then return end
-    -- One bounded native enumeration when the feature starts. Later
-    -- additions/removals use nameplate events, not full-tick scans.
-    local count=0
+    -- Bounded exposed native enumeration only. Event cache can miss an
+    -- object whose identity was not ready when NAME_PLATE_UNIT_ADDED fired.
+    -- During recovery, reconcile only positively accessible visible objects.
+    local count,fresh=0,{}
     for _,p in pairs(plates)do
-        count=count+1;if count>200 then break end
-        if ordinary(p) and method(p,"IsForbidden")==false then
+        count=count+1;if count>200 then return end
+        if ordinary(p) and method(p,"IsForbidden")==false and method(p,"IsShown")==true and method(p,"IsVisible")~=false then
             local u=method(p,"GetUnit")
-            if type(u)=="string" and u:match("^nameplate%d+$") and read(UnitIsGameObject,u)==true then visibleUnits[u]=p end
+            if type(u)=="string" and u:match("^nameplate%d+$") and read(UnitIsGameObject,u)==true then fresh[u]=p end
         end
     end
+    visibleUnits=fresh
 end
 local function candidate(u,p,requireReach)
     if not p or read(UnitIsGameObject,u)~=true then return nil end
@@ -800,28 +873,34 @@ local function evaluate()
     show(u,p,blocked)
 end
 local function tick(_,dt)
-    elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt
+    elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt;reseedElapsed=reseedElapsed+dt
     if professionElapsed>=.5 then professionDirty=true end
-    if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then
-        hide(); if sessionPaused or not enabled() then watch:SetScript("OnUpdate",nil) end
+    if not enabled() or not inWorld or lueurLoaded() or isGamepad() then
+        hide(); if not enabled() then watch:SetScript("OnUpdate",nil) end
         return
     end
     if cvarElapsed>=.50 then
         cvarElapsed=0
-        if not started then if outOfCombat() and apply() then seedVisibleObjects() end
-        elseif not observingNative and not settingsStillOwned() and not changing then
-            observingNative=true
-            local ledger=AT.db.gathererCVarRestore
-            if type(ledger)=="table" then
-                for _,spec in ipairs(cvars)do
-                    local k=spec[1];local row=ledger[k];local curr=cget(k)
-                    if type(row)=="table" and curr and not sameValue(curr,row.applied) then ledger[k]=nil end
-                end
-            end
-            notify("Gatherer is now following the game's native Interact settings without overriding the changed setting.")
+        if sessionPaused then
+            if not nativeAvailable() then hide();return end
+            sessionPaused=false
+        end
+        if not started then
+            if outOfCombat() and apply() then seedVisibleObjects() end
+        else recoverNative() end
+    end
+    if sessionPaused then hide();return end
+    if elapsed>=.12 then elapsed=0;evaluate() end
+    -- No radar, no protected minimap or hidden node coordinates. Recover a
+    -- missing marker from the currently exposed native nameplate list only,
+    -- at most once per second while no valid marker is active.
+    if reseedElapsed>=1 then
+        reseedElapsed=0
+        if not activePlate then
+            local soft=read(UnitIsGameObject,SOFT)
+            if type(soft)=="boolean" then seedVisibleObjects();evaluate() end
         end
     end
-    if elapsed>=.12 then elapsed=0;evaluate() end
     local m=activeMode=="combat" and combatMarker or marker
     if activePlate and m then
         local currentCombat=read(InCombatLockdown)
@@ -867,15 +946,19 @@ end
 function AT.RefreshGatherer(reset)
     if not watch or not AT.db then return end
     professionDirty=true
-    if reset then sessionPaused=false end
+    if reset then
+        sessionPaused=false;pausedNotice=false;initialRetry=false
+        recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
+    end
     hide()
-    if not enabled() then watch:SetScript("OnUpdate",nil);restore();return end
+    if not enabled() then initialRetry=false;watch:SetScript("OnUpdate",nil);restore();return end
     if lueurLoaded() then
         watch:SetScript("OnUpdate",nil)
         if reset then notify("Gatherer is paused while Lueur is loaded. Disable Lueur in AddOns and restart WoW to prevent duplicate markers.") end
         return
     end
     watch:SetScript("OnUpdate",tick)
+    if sessionPaused and nativeAvailable() then sessionPaused=false end
     if not sessionPaused then local wasStarted=started;apply();if started and (not wasStarted or reset) then seedVisibleObjects() end;evaluate() end
 end
 function AT.InitGatherer()
