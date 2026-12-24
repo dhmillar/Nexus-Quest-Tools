@@ -2171,14 +2171,15 @@ local evidence={
 -- by the existing signed single starter and every retained objective spot.
 -- This applies only to the prospective work chart; no new pickup, pin,
 -- route, accepted-objective credit, or requirement is authored.
-local currentKillWork71619={
+local currentExactFieldWork71619={
+    [705]={"Pearl Diving",30,37,3,1,1418,1434,1415,"Badlands","Stranglethorn Vale",{{2,4611,9}}},
     [545]={"Dalaran Patrols",30,35,36,0,1424,1416,1415,"Hillsbrad Foothills","Alterac Mountains",{{1,2358,6},{1,2359,8}}},
     [564]={"Costly Menace",30,34,267,0,1424,1416,1415,"Hillsbrad Foothills","Alterac Mountains",{{1,2406,8},{1,2407,10}}},
     [6548]={"Avenge My Village",12,18,406,0,1413,1442,1414,"The Barrens","Stonetalon Mountains",{{1,11910,8},{1,11911,6}}},
     [518]={"The Crown of Will",34,39,267,1,1424,1416,1415,"Hillsbrad Foothills","Alterac Mountains",{{1,2254,14}}},
 }
-local function matchCurrentKillWork71619(q)
-    local w=type(q)=="table" and currentKillWork71619[q.id]
+local function matchCurrentExactFieldWork71619(q)
+    local w=type(q)=="table" and currentExactFieldWork71619[q.id]
     local d=w and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
     local version,build=read(GetBuildInfo)
     if not (w and d and version=="1.60.1" and ordinary(build) and tonumber(build)==71619
@@ -2202,7 +2203,7 @@ function AT.MatchCurrentLevelingWorkDefinition(q)
     local r=type(q)=="table" and evidence[q.id]
     local d=r and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
     local version,build=read(GetBuildInfo)
-    if matchCurrentKillWork71619(q) then return true end
+    if matchCurrentExactFieldWork71619(q) then return true end
     local current=type(q)=="table" and AT.GetCurrentAtlasWorkWitness71619(q.id)
     if current then
         return q.name==current[1] and q.min==current[2] and q.level==current[3] and q.eligible==true or nil
@@ -2229,8 +2230,13 @@ function AT.HasCurrentLevelingWorkAreaEvidence(q,snapshot)
         and read(UnitOnTaxi,"player")==false
 end
 end
+-- This 71619-only item acquisition has ten retained matching spots
+-- and the current publisher explicitly names Vile Reef in Stranglethorn.
+-- A complete carried requirement removes the travel leg, not quest credit.
+local currentPearlWork={1418,1434,2817,"Pearl Diving",3,1,0,{{2,4611,9,2}}}
 local function workDestination(q,p,places,localArea,snapshot,materialCounts)
     local exact=remoteFieldWork[q.id]
+    if q.id==705 and AT.HasCurrentLevelingWorkAreaEvidence(q,snapshot) then exact=currentPearlWork end
     local multi=remoteMultiKillWork[q.id]
     local r=exact or multi or remoteWorldWork[q.id]
     if not (r and p.kind=="zone" and p.map==r[1] and q.confirmed and q.status=="Pick up"
@@ -2735,7 +2741,7 @@ function AT.BuildLevelingProspects(snapshot)
     for _,p in ipairs(places) do
         if p.kind=="zone" then
             for _,q in ipairs(p.quests or {}) do
-                if remoteWorldWork[q.id] or remoteMultiKillWork[q.id] or remoteFieldWork[q.id] then
+                if remoteWorldWork[q.id] or remoteMultiKillWork[q.id] or remoteFieldWork[q.id] or q.id==705 then
                     local dest,carried,pending=workDestination(q,p,byID,playerPlace,snapshot,materialCounts)
                     if carried then carriedField[q]=true end
                     if pending then unreadField[q]=true end
@@ -15297,6 +15303,94 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             board.parts[#board.parts+1]=theme.fill(board,"ARTWORK",color)
         end
         board.chart=theme.journeyChart and theme.journeyChart(board)
+        -- Filter the already-built preview list, never the rank census or
+        -- reward model. Review contains non-counted and conditional rows;
+        -- counted rows with an unknown amount stay in Plan or Catalog.
+        board.filters=CreateFrame("Frame",nil,areaPicker)
+        board.filters.buttons={}
+        board.filters.empty=comparisonInk(board.filters,"No quests match this filter.",{.79,.74,.64,1})
+        board.filters.empty:Hide()
+        board.filterMode="all"
+        local modes={{"all","All"},{"plan","Plan"},{"catalog","Catalog"},{"review","Review"}}
+        function board:Classify(item,stats)
+            local ref=stats and stats.xpByID and stats.xpByID[item.id]
+            if not ref or ref.quality=="conditional" then return "review" end
+            return ref.confirmed==true and "plan" or "catalog"
+        end
+        for i,mode in ipairs(modes) do
+            local key,label=mode[1],mode[2]
+            local b=theme.button(board.filters,label,70,22,0,0,function(btn)
+                local press=btn.filterPress;btn.filterPress=nil
+                if not (press and btn:IsVisible() and board:Current() and board.filters:IsVisible()
+                    and press.epoch==board.filterEpoch and press.snapshot==w.result
+                    and press.area==board.area and press.owner==AT.char and press.who==characterKey()) then return end
+                if board.filterMode==key then return end
+                board.filterMode=key
+                board.selected=nil
+                areaPage=1
+                frame:Update()
+            end)
+            board.filters.buttons[i]=b
+            b:RegisterForClicks("LeftButtonUp")
+            b:SetScript("OnMouseDown",function(btn,mouse)
+                btn.filterPress=mouse=="LeftButton" and board:Current() and btn:IsVisible()
+                    and {epoch=board.filterEpoch,snapshot=w.result,area=board.area,owner=AT.char,who=characterKey()} or false
+            end)
+            b:HookScript("OnHide",function(btn)
+                if btn.filterPress~=nil then btn.filterPress=false end
+                if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,btn)==true then GameTooltip:Hide() end
+            end)
+            b:SetScript("OnEnter",function(btn)
+                if not (board:Current() and GameTooltip and btn:IsVisible()) then return end
+                GameTooltip:SetOwner(btn,"ANCHOR_CURSOR")
+                GameTooltip:AddLine(label,.98,.83,.54,true)
+                GameTooltip:AddLine(key=="all" and "Every quest in this preview."
+                    or key=="plan" and "Confirmed starts included in the zone comparison."
+                    or key=="catalog" and "Recorded starts included conditionally if offered."
+                    or "Not counted or conditional rewards; review separately.",.85,.81,.72,true)
+                GameTooltip:AddLine("Only the list is filtered; the zone XP total is unchanged.",.72,.82,.77,true)
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave",function(btn)
+                if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,btn)==true then GameTooltip:Hide() end
+            end)
+        end
+        function board:FilteredRows(output,stats)
+            if not (stats and stats.rewardModel and type(stats.xpByID)=="table") then
+                self.filters:Hide()
+                return output
+            end
+            local all,visible={all=#output,plan=0,catalog=0,review=0},{}
+            for _,item in ipairs(output) do
+                local key=self:Classify(item,stats)
+                all[key]=all[key]+1
+                if self.filterMode=="all" or self.filterMode==key then visible[#visible+1]=item end
+            end
+            self.filterCounts=all
+            for i,mode in ipairs(modes) do
+                local key,label=mode[1],mode[2]
+                local b=self.filters.buttons[i]
+                local bw=math.floor((self.rowWidth-15)/4)
+                column(b,self.filters,(i-1)*(bw+5),0,bw,24)
+                b.caption:SetText(("%s %d"):format(label,all[key]))
+                if b.bg then
+                    local active=self.filterMode==key
+                    b.bg:SetColorTexture(active and .42 or .13,active and .31 or .14,active and .13 or .16,1)
+                end
+                b:Show()
+            end
+            column(self.filters,areaPicker,self.rowX,self.rowTop,self.rowWidth,28)
+            self.filters:Show()
+            self.rowTop=self.rowTop+28
+            column(self.filters.empty,self.filters,6,31,self.rowWidth-12,22)
+            self.filters.empty:SetShown(#visible==0)
+            if self.selected then
+                local kept=false
+                for _,item in ipairs(visible) do if item.id==self.selected then kept=true;break end end
+                if not kept then self.selected=nil end
+            end
+            return visible
+        end
         function board:Current()
             return self:IsVisible() and w:IsVisible() and areaPicker:IsVisible()
                 and frame.areaMode=="topZones" and self.snapshot==w.result and self.area==focusedArea
@@ -15331,6 +15425,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         function board:Reset()
             self.snapshot,self.area,self.owner,self.who=nil,nil,nil,nil
+            self.filters:Hide()
+            self.filters.empty:Hide()
+            self.filterCounts=nil
             self:Hide()
         end
         function board:Layout(area,output,stats,height)
@@ -15339,10 +15436,18 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local split=width>=690
             local bw=split and math.floor(width*.43) or width
             local bh=split and math.max(135,height-AREA_ROW_TOP-42) or math.min(190,math.max(125,math.floor(height*.40)))
+            -- If the compact map plus filter row cannot leave one full
+            -- quest card above the paging footer, use ordinary rows instead.
+            if not split and height<AREA_ROW_TOP+bh+8+28+66+AREA_FOOTER_INSET+AREA_BUTTON_HEIGHT+AREA_FOOTER_GAP then
+                self:Reset();return false
+            end
             local rx=split and 14+bw+10 or 14
             self.rowX,self.rowWidth,self.rowTop=rx,split and width-bw-10 or width,split and AREA_ROW_TOP or AREA_ROW_TOP+bh+8
             self.snapshot,self.owner,self.area,self.who=w.result,AT.char,area,characterKey()
-            if self.selectionArea~=area.id or self.selectionOwner~=self.owner or self.selectionWho~=self.who then self.selected=nil end
+            if self.selectionArea~=area.id or self.selectionOwner~=self.owner or self.selectionWho~=self.who then
+                self.selected=nil;self.filterMode="all"
+            end
+            self.filterEpoch=(self.filterEpoch or 0)+1
             self.selectionArea,self.selectionOwner,self.selectionWho=area.id,self.owner,self.who
             column(self,areaPicker,14,AREA_ROW_TOP,bw,bh)
             column(self.accent,self,0,0,bw,3)
@@ -15557,7 +15662,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local c=v.stats
             if c and c.starts>0 then
                 GameTooltip:AddLine(("%d catalog starts · %s if offered"):format(c.starts,
-                    c.estimated>0 and (rewardNumber(c.estimated).." estimated XP") or "XP unknown"),.70,.83,.96,true)
+                    c.estimated>0 and (rewardNumber(c.estimated).." estimated XP")
+                        or c.unknown<c.starts and "0 known XP" or "XP unknown"),.70,.83,.96,true)
                 if c.followups>0 then GameTooltip:AddLine(c.followups.." follow-up starts",.83,.81,.74,true) end
             end
             if c and c.totalCount>0 then
@@ -15790,7 +15896,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 column(self.phase,row,39,25,115,14);self.phase:Show()
                 local stats=areaPicker.catalogPreview
                 local reference=stats and stats.xpByID and stats.xpByID[item.id]
-                local excluded=stats and stats.omit and stats.omit[item.id]
+                local excluded=stats and (stats.omit and stats.omit[item.id]
+                    or stats.rewardModel and type(stats.xpByID)=="table" and not reference)
                 local value=reference and reference.xp
                 local reward=excluded and "NOT COUNTED"
                     or reference and type(value)=="number" and (rewardNumber(value)..
@@ -20378,6 +20485,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local preview=top and selected and not areaPicker.frontierMode and not showLeads
             and areaPicker.previewBoard:Layout(selected,output,areaPicker.catalogPreview,frameHeight)
+        if preview then output=areaPicker.previewBoard:FilteredRows(output,areaPicker.catalogPreview) end
         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP
             -(preview and areaPicker.previewBoard.rowTop or AREA_ROW_TOP)
             -(comparing and AREA_ROW_HEIGHT+62 or preview and 66 or AREA_ROW_HEIGHT)
@@ -20579,6 +20687,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                             reference.quality=="reported" and "XP" or reference.confirmed and "estimated XP"
                             or "XP if offered") or reference.conditionalXP~=nil and
                             (" | %d conditional XP; not ranked"):format(reference.conditionalXP) or " | XP unknown"
+                    elseif rewards and rewards.rewardModel and type(rewards.xpByID)=="table"
+                        and item.partyDeferred then
+                        -- Keep the native payout visible for review, but it
+                        -- must not look counted in the selected party plan.
+                        xp=item.xpConfidence=="verified" and type(item.xp)=="number"
+                            and (" | %d XP not counted"):format(item.xp)
+                            or item.xpConfidence=="estimate" and type(item.xp)=="number"
+                            and (" | %d estimated XP not counted"):format(item.xp) or " | XP not counted"
                     end
                     local carried=record and record.quest.journeyCarriedStartItem
                     local source=carried and " | Starts from your bags" or item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""

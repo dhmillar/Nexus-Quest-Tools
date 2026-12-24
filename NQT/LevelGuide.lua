@@ -13740,6 +13740,10 @@ do
 -- Data from Efficient Games (https://efficient.games), CC BY 4.0.
 -- https://creativecommons.org/licenses/by/4.0/ ; adapted from 71619 enUS.
 local currentScripted71619={
+    [95982]={36,38,"Not My Circus",{{2,274971,10}},
+        {{"item","Briny Seafood Stew",471736,274971,10,1,
+            "Cook or buy Briny Seafood Stew for Jasper Geartoggle in Powderfuse Port: %d/%d."}},
+        {16591,2548,"Riverglades",1415}},
     [96322]={54,58,"A Revenge Now Bitter",{{3,0,1}},
         {{"monster","Decide What to do with Felflick",472838,264707,1,0,
             "Speak to Felflick and decide what to do with him."}}},
@@ -13765,9 +13769,11 @@ function AT.GetCurrentScriptedLevelGuideHint(q,s,rows)
     local r=positive(k) and currentScripted71619[k]
     local d=r and field(AT.ForeverLevelGuideQuests,k)
     local stamp=s and s.levelingOfferIdentity
+    local area,map,mapName,parent=616,2482,"Mount Hyjal",1414
+    if r and r[6] then area,map,mapName,parent=unpack(r[6]) end
     if not (version=="1.60.1" and plain(build) and (build==71619 or build=="71619")
         and safe(GetLocale)=="enUS" and d and field(d,9)==r[3] and field(d,1)==r[1] and field(d,2)==r[2]
-        and field(d,3)==616 and field(d,4)==0 and field(d,5)=="ffffffffffffffff" and field(d,8)==0
+        and field(d,3)==area and field(d,4)==0 and field(d,5)=="ffffffffffffffff" and field(d,8)==0
         and q.name==r[3] and q.min==r[1] and q.level==r[2]
         and q.held==true and q.confirmed==true and q.eligible==true and q.status=="In log"
         and not (q.journeyFailed or q.journeyUnavailable or q.journeyReadyElsewhere)
@@ -13778,15 +13784,15 @@ function AT.GetCurrentScriptedLevelGuideHint(q,s,rows)
         and stamp and type(stamp.owner)=="table" and stamp.owner==AT.char and validName(stamp.guid) and stamp.guid==safe(UnitGUID,"player")
         and stamp.faction==safe(UnitFactionGroup,"player") and (stamp.faction=="Alliance" or stamp.faction=="Horde")
         and stamp.level==s.level and stamp.level==safe(UnitLevel,"player")
-        and stamp.rawMapID==2482 and s.rawPlayerMap==2482 and s.currentMap==2482
-        and q.journeyNativeMap==2482 and safe(M and M.GetBestMapForUnit,"player")==2482
-        and safe(Q and Q.GetQuestUiMapID,k,false)==2482 and safe(IsInInstance)==false
+        and stamp.rawMapID==map and s.rawPlayerMap==map and s.currentMap==map
+        and q.journeyNativeMap==map and safe(M and M.GetBestMapForUnit,"player")==map
+        and safe(Q and Q.GetQuestUiMapID,k,false)==map and safe(IsInInstance)==false
         and safe(IsIndoors)==false and safe(UnitOnTaxi,"player")==false
         and safe(Q and Q.IsOnQuest,k)==true and safe(Q and Q.IsQuestFlaggedCompleted,k)==false
         and safe(Q and Q.ReadyForTurnIn,k)==false and safe(Q and Q.IsFailed,k)==false
         and safe(Q and Q.IsQuestDisabledForSession,k)==false) then return end
-    local m=mapInfo(2482)
-    if field(m,"mapID")~=2482 or field(m,"name")~="Mount Hyjal" or field(m,"mapType")~=3 or field(m,"parentMapID")~=1414 then return end
+    local m=mapInfo(map)
+    if field(m,"mapID")~=map or field(m,"name")~=mapName or field(m,"mapType")~=3 or field(m,"parentMapID")~=parent then return end
     local index=safe(Q and Q.GetLogIndexForQuestID,k)
     local row=positive(index) and index==floor(index) and safe(Q and Q.GetInfo,index)
     if not (field(row,"questID")==k and field(row,"title")==r[3] and field(row,"isHeader")==false
