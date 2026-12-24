@@ -1,132 +1,159 @@
-diff --git a/NQT/EscortConfirm.lua b/NQT/EscortConfirm.lua
---- a/NQT/EscortConfirm.lua
-+++ b/NQT/EscortConfirm.lua
-@@ -25,7 +25,14 @@
-     return AT.db and AT.db.enabled~=false and AT.db.groupEscortConfirm~=false
- end
- local function grouped()
--    return read(IsInGroup)==true or read(IsInRaid)==true
-+    -- A positive group or raid state is sufficient, but an unreadable
-+    -- native value is not proof the player is solo. Avoid an unintended
-+    -- accept while the group roster is still settling.
-+    local group=read(IsInGroup)
-+    if group==true then return true end
-+    local raid=read(IsInRaid)
-+    if raid==true then return true end
-+    if group==false and raid==false then return false end
- end
- local function qid(v)
-     return ordinary(v) and type(v)=="number" and v>0 and v%1==0 and v<2147483648
-@@ -76,7 +83,11 @@
-     return nil
- end
- local function detail()
--    return method(QuestFrame,"IsShown")==true and method(QuestFrameDetailPanel,"IsShown")==true
-+    local quest=method(QuestFrame,"IsShown")
-+    if quest==false then return false end
-+    local detail=method(QuestFrameDetailPanel,"IsShown")
-+    if detail==false then return false end
-+    if quest==true and detail==true then return true end
- end
- local function manualOffer(id)
-     if not qid(id) or not detail() or read(GetQuestID)~=id then return false end
-@@ -96,7 +107,7 @@
-     end
- end
- local function valid(data)
--    return data and data==pending and enabled() and grouped() and read(InCombatLockdown)==false
-+    return data and data==pending and enabled() and grouped()==true and read(InCombatLockdown)==false
-         and rawequal(data.button,button) and rawequal(button,QuestFrameAcceptButton)
-         and rawequal(data.callback,original) and StaticPopupDialogs and rawequal(StaticPopupDialogs[KEY],ownedDialog)
-         and manualOffer(data.id) and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
-@@ -131,7 +142,15 @@
-     -- replacement offer, even if its numeric ID happens to be unchanged.
-     if not rawequal(self,button) or not rawequal(button,QuestFrameAcceptButton)
-         or not safeButton(button) or method(button,"GetScript","OnClick")~=wrapper then return end
--    if not enabled() or not grouped() or not detail() then return original(self,mouse,...) end
-+    if not enabled() then return original(self,mouse,...) end
-+    local group=grouped()
-+    if group==false then return original(self,mouse,...) end
-+    local shown=detail()
-+    if shown==false then return original(self,mouse,...) end
-+    if shown~=true then
-+        say("Quest confirmation is waiting for the native quest window. Reopen the offer and try again.")
-+        return
-+    end
-     local id=read(GetQuestID)
-     if not qid(id) then
-         say("Escort confirmation could not read this quest ID. Read the quest and use the native Accept button after disabling the guard if needed.")
-@@ -141,6 +160,10 @@
-     if read(QuestGetAutoAccept)==true or read(C_QuestLog and C_QuestLog.IsOnQuest,id)==true then return original(self,mouse,...) end
-     local reason=AT.GetGroupEscortReason(id,read(GetObjectiveText))
-     if not reason then return original(self,mouse,...) end
-+    if group~=true then
-+        say("Escort confirmation is waiting for your group status. Click Accept again once it is available.")
-+        return
-+    end
-     if read(InCombatLockdown)~=false or not manualOffer(id) or not installDialog() then
-         say("Cannot confirm this group quest right now. Leave combat or open the quest offer again.")
-         return
-diff --git a/NQT/JourneyRecommendations.lua b/NQT/JourneyRecommendations.lua
---- a/NQT/JourneyRecommendations.lua
-+++ b/NQT/JourneyRecommendations.lua
-@@ -10,6 +10,7 @@
- local function id(v)return number(v) and v>0 and v%1==0 end
- local function scoreN(v,cap) return number(v) and math.min(cap,math.max(0,v)) or 0 end
- local function text(v) return type(v)=="string" and v~="" and v or nil end
-+local function flag(v) return (not issecretvalue or not issecretvalue(v)) and v==true end
- local function classify(q,locked)
-  -- Rows in the prerequisite bucket are previews, even if retained fields
-  -- contain an old offer or held state. A genuine journal row is separate.
-@@ -64,7 +65,7 @@
-  local allowDungeon=profile.dungeons==true
-  local catchup=type(profile.catchup)=="table" and profile.catchup or {}
-  local signals=type(profile.signals)=="table" and profile.signals or {}
-- local rowsByQuest,plans={},{}
-+ local rowsByQuest,plans,negative={}, {}, {}
-  local rowsSeen=0
-  for _,p in ipairs(type(snapshot.places)=="table" and snapshot.places or {}) do
-   if type(p)=="table" and kinds[p.kind] and (id(p.id or p.map) or text(p.id)) then
-@@ -83,6 +84,16 @@
-        if s.completed==true then action,allowed,reason="complete",false,"completed"
-        elseif s.eligible==false then allowed,reason=false,"not_eligible"
-        elseif action=="pick_up" and s.offer==false then allowed,reason=false,"offer_lost" end
-+      end
-+      -- Current held failure or unavailable state is a negative fact,
-+      -- not an actionable objective. Native failure can arrive after a
-+      -- snapshot was painted. A second zone/dungeon mirror cannot erase
-+      -- the same quest's positive negative-state evidence.
-+      local failed=flag(q.journeyFailed) or type(s)=="table" and flag(s.failed)
-+      local unavailable=flag(q.journeyUnavailable)
-+      if failed or unavailable then
-+       if failed or not negative[q.id] then negative[q.id]=failed and "failed" or "not_eligible" end
-+       if action~="complete" then allowed,reason=false,negative[q.id] end
-       end
-       if not reason and p.kind=="dungeon" and not allowDungeon then allowed,reason=false,"dungeon_opt_in"
-       elseif not reason and action=="pick_up" and slots==0 then allowed,reason=false,"log_full"
-@@ -138,6 +149,10 @@
-    end
-   end
-  end
-+ for q,reason in pairs(negative) do
-+  local row=rowsByQuest[q]
-+  if row then row.actionable,row.blockedReason,row.route,row.requiresRevalidation=false,reason,nil,false end
-+ end
-  local sequence
-  local S=AT.GuidedSequence
-  local level=profile.level or snapshot.level
+diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
+--- a/NQT/FlightCountdown.lua
++++ b/NQT/FlightCountdown.lua
+@@ -247,8 +247,10 @@
+     elseif hasCountdown then
+         seconds=trip.duration-elapsed
+         value=elapsed/trip.duration
+-        unit=(trip.observedETA or trip.community) and "EST. TIME LEFT" or "TIME LEFT"
+-        if trip.timingKind=="measured" then
++        unit=(trip.observedETA or trip.community or trip.departureObserved==false) and "EST. TIME LEFT" or "TIME LEFT"
++        if trip.departureObserved==false then
++            note="Departure timing uncertain"
++        elseif trip.timingKind=="measured" then
+             note="Recorded route"
+         elseif trip.timingKind=="legs" and not trip.factor then
+             note="Normal-speed estimate"
+@@ -267,6 +269,8 @@
+         note="Flight route not identified"
+     elseif trip.partial then
+         note="Departure not observed"
++    elseif trip.confirmed and trip.departureObserved==false then
++        note="Departure time not observed"
+     elseif trip.confirmed and trip.key and not trip.cancelled then
+         note="Recording this flight"
+     else
+@@ -344,7 +348,10 @@
+ 
+ local function store(tr, elapsed)
+     if not (tr.key and tr.confirmed and not tr.cancelled and not tr.earlyHookChanged and minutes(elapsed)) then return end
+-    if currentBuild and TaxiRequestEarlyLanding~=earlyHook then return end
++    -- A positive taxi sample establishes a ride, not its precise start.
++    -- A missed control-loss/boarding receipt must never shorten a learned
++    -- route or replace an earlier verified duration with a partial one.
++    if currentBuild and (TaxiRequestEarlyLanding~=earlyHook or tr.departureObserved~=true) then return end
+     -- Never pool trips interrupted by loading, early landing, death or a speed-mode change.
+     local _, boost = speed()
+     if boost ~= tr.boost or faction() ~= tr.side or safe(UnitIsDeadOrGhost, "player") ~= false then return end
+@@ -444,6 +451,9 @@
+         trip.since = lostAt or t
+         initialPaint = lostAt
+         trip.confirmed = true
++        -- Current native board receipt can still supply a nominal ETA when
++        -- the control event was missed; its start is estimated, not learned.
++        if currentBuild then trip.departureObserved=lostAt~=nil end
+         if not trip.cancelled then
+             -- Click and confirmed boarding can be separated by an addon
+             -- prompt. Bind the duration and recording key to departure.
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -12581,7 +12581,7 @@
-                     nearby=pickupProximity(source.q,place,map,originForPickup)
-                     if nearby then withPosition=withPosition+1 end
+@@ -136,8 +136,30 @@
+         return read(AT.GetLevelGuideHeldItemArea,q,rule,s)
+     end
+ end
++-- A failed/session-disabled held quest is character-wide, not a property
++-- of its area's copy. Read only the existing census, never a new game scan.
++-- A positive negative witness on another held chart wins over a stale mirror.
++local function journeyStateReadable(q)
++    local a,b=q.journeyFailed,q.journeyUnavailable
++    return ordinary(a) and ordinary(b) and (a==nil or type(a)=="boolean") and (b==nil or type(b)=="boolean")
++end
++local function journeyNegativeRows(snapshot)
++    local negative={}
++    for _,place in ipairs(snapshot and snapshot.places or {}) do
++        for _,q in ipairs(place.quests or {}) do
++            if id(q.id) and ordinary(q.held) and q.held==true then
++                if ordinary(q.journeyFailed) and q.journeyFailed==true then negative[q.id]="failed"
++                elseif not negative[q.id] and ordinary(q.journeyUnavailable) and q.journeyUnavailable==true then
++                    negative[q.id]="not_eligible"
++                end
++            end
++        end
++    end
++    return negative
++end
+ local function gather(w,map,placeID,dungeons,within,dynamic)
+     local byID,candidates={},{}
++    local negative=journeyNegativeRows(w.result)
+     local partyReview
+     local hasLocal,outsideHeld,outsidePickup,outsideObjective=false,false,false,false
+     local outsideVerified
+@@ -160,7 +182,9 @@
+                         end
+                     end
                  end
--                evidence[q]={completed=f.turnedIn,offer=source.offer,eligible=f.eligible,proximity=nearby}
-+                evidence[q]={completed=f.turnedIn,offer=source.offer,eligible=f.eligible,failed=f.failed,proximity=nearby}
-             end
-             if withPosition>=2 then pickupMotion=origin
-             else
+-                local offered=placeID and hasOffer(q,placeID)
++                local denied=negative[q.id]
++                local readable=journeyStateReadable(q)
++                local offered=not denied and readable and placeID and hasOffer(q,placeID)
+                 if offered and dynamic and kind==false and p.id==placeID and (not within or within[q.id]==nil)
+                     and id(w.result.level) and w.result.level<60 then
+                     partyReview=partyReview or AT.LevelingPickupPartyReview(w.result)
+@@ -174,12 +198,12 @@
+                 if kind==true and q.held and q.status=="In log" and type(progress)=="table" then
+                     pending=progress[p.id]
+                 end
+-                local localAction=not q.journeyFailed and not q.journeyUnavailable and pending~=false and kind~=nil and (not kind or dungeons) and q.confirmed
++                local localAction=not denied and readable and pending~=false and kind~=nil and (not kind or dungeons) and q.confirmed
+                     and (q.held and onMap or offered)
+                 local previous=byID[q.id]
+                 if not previous or localAction and not previous.localAction
+                     or not localAction and not previous.localAction and pending==true and previous.pending~=true then
+-                    byID[q.id]={q=q,place=p,localAction=localAction,offer=offered and true or false,pending=pending}
++                    byID[q.id]={q=q,place=p,localAction=localAction,offer=offered and true or false,pending=pending,journeyNegative=denied}
+                 end
+                 if localAction then
+                     hasLocal=true
+@@ -243,13 +267,16 @@
+         if AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q]==true then done=true end
+     end
+     if held==true and shown and shown.journeyActiveRepeat and read(AT.IsLevelGuideActiveRepeat,q)==true then done=false end
++    local denied=candidate and candidate.journeyNegative
++    local shownFailed=shown and shown.held and ordinary(shown.journeyFailed) and shown.journeyFailed==true
++    local shownUnavailable=shown and shown.held and ordinary(shown.journeyUnavailable) and shown.journeyUnavailable==true
+     local nativeFailed
+-    if held==true and not (shown and shown.held and shown.journeyFailed==true) then
++    if held==true and not (shownFailed or denied=="failed") then
+         nativeFailed=boolean(read(Q and Q.IsFailed,q))
+     end
+-    local failed=held==true and ((shown and shown.held and shown.journeyFailed==true) or nativeFailed==true)
++    local failed=held==true and (shownFailed or denied=="failed" or nativeFailed==true)
+     local ready,nativeSharedReady
+-    if held==true and not failed then
++    if held==true and not failed and (not shown or journeyStateReadable(shown)) then
+         if shown and (shown.journeyLiveIncomplete or shown.levelingPayoutDelay) then ready=false
+         elseif strictShared then
+             -- This caller already owns two identical visible Turn in rows.
+@@ -266,7 +293,7 @@
+     local dungeon=dungeonKind(q,place)
+     if dungeon==nil then held,ready=nil,nil end
+     local nativeDisabled=boolean(read(Q and Q.IsQuestDisabledForSession,q))
+-    if nativeDisabled==true then eligible=false
++    if nativeDisabled==true or denied or shownFailed or shownUnavailable then eligible=false
+     elseif offered and shown and held~=true and done~=true and dungeon~=nil then
+         held,done,eligible,prerequisite=false,false,true,true -- current exact offer, never a saved record or catalog lead
+     end
+@@ -501,6 +528,7 @@
+     local currentMap,currentPlace=location(w.result)
+     local slots=questlogSlots(C_QuestLog,w.result)
+     local places=w.result.places or {}
++    local negative=journeyNegativeRows(w.result)
+     local areas,placesByID={},{}
+     local partyReview,deferredGroup,deferredDungeon
+     for _,p in ipairs(places) do placesByID[p.id]=p end
+@@ -565,7 +593,10 @@
+             local quests,signals,sources,lead,recorded={}, {},{},0,{}
+             local witnessedPickups,partialDungeon=0,nil
+             local function add(q,originalPlace,recipient)
+-                if not id(q.id) or q.journeyUnlistedBag or not q.held and q.levelingReputationDelay
++                -- Do not count a blocked held quest as a confirmed area's
++                -- work merely because the reducer removed it from the rows.
++                -- Native log / explicit quest review remain untouched.
++                if not id(q.id) or negative[q.id] or not journeyStateReadable(q) or q.journeyUnlistedBag or not q.held and q.levelingReputationDelay
+                     or q.levelingCentaurPayout and q.status~="In log"
+                     or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
+                 if grayOnly and (place.kind~="zone" or not q.lowXP) then return end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -134,8 +161,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2335
-+## Version: 1.5.2336
+-## Version: 1.5.2336
++## Version: 1.5.2337
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

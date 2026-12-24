@@ -1,14 +1,12 @@
-# Nexus Quest Tools 1.5.2336
+# Nexus Quest Tools 1.5.2337
 
-## Level Guide / Journey accuracy
-- Prevents a failed or unavailable held quest from ranking as actionable work or inflating the verified XP for a leveling area. If the same quest appears in multiple zones or dungeon mirrors, a confirmed failed/unavailable flag cannot be ignored by the duplicate.
-- Passes the fresh native failed-quest state into the Journey ranking, so a quest that fails after the prior guide snapshot cannot remain ahead of real actionable work. The failed step stays reviewable, does not consume a pickup slot, and cannot be promoted into the authored sequence or route.
-- Existing ordinary, completed, unknown and dungeon opt-in rules remain unchanged.
+## Level Guide / Journey
+- Corrects a cross-chart stale mirror: failed or session-disabled held quests now carry the same current-census exclusion across all area copies. Best Areas no longer counts an unavailable quest as confirmed work or includes its XP because another chart retained an older state.
+- Healthy offers still remain discoverable when the quest log is full, and failed saved steps remain reviewable. A new healthy census clears the exclusion. No native action, route, or acceptance authority is added.
 
-## Group escort confirmation
-- Distinguishes positive group/raid membership, positively confirmed solo status, and temporarily unreadable membership. A known group/escort or uncataloged offer no longer bypasses confirmation when the native group state or quest-detail window cannot be verified.
-- Positive ordinary solo status still uses the native accept behavior; ordinary known non-escort quests retain native behavior. When group state settles, the player's next explicit click can display the confirmation.
-- Existing signed escort/group-event catalog and native party acceptance remain unchanged.
+## Flight timer accuracy
+- A ride detected through positive taxi state without a verified departure timestamp still gets its ordinary countdown or elapsed timer, but the countdown is marked estimated and the late start cannot overwrite an accurate learned route duration.
+- Known departure receipts still record measured rides. Early landing, speed changes, incomplete rides, and existing hook safety remain guarded. The exact current Forever 71542/71619 contracts apply; legacy behavior is unchanged.
 
 ## Verification
-134,123 assertions over the focused offline gates: 16,728 escort catalog/confirmation checks, 37 Journey red-green and safety checks, and 117,358 final packaged assertions across 14 recovered repository route/Journey fixtures, with exact baseline assertion-count parity. Historical fixtures with pre-existing baseline failure were not counted as passing. All 136 Lua 5.1 files compile; deterministic 161-file ZIP and reversible four-file patch. No actual WoW client or SavedVariables access.
+125,415 focused offline assertions: 4,216 cross-area model and caller checks, 3,840 flight learning/display checks, 1 retained late-native-failure caller check, and 117,358 final package assertions over 14 recovered applicable route/Journey tests at exact baseline parity. Historic baseline-broken fixtures were not counted as passing. All 136 Lua 5.1 modules compile; deterministic 161-file ZIP, three-file reversible patch. No actual WoW client or SavedVariables access.
