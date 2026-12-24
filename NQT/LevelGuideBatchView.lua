@@ -51,8 +51,11 @@ local function questlogSlots(Q,snapshot,why)
         local seen={};n=0
         for i=1,entries do
             local row=read(Q and Q.GetInfo,i)
-            if type(row)~="table" or not ordinary(row.isHeader) then return end
-            if row.isHeader~=true then
+            -- Without the aggregate quest count, every row needs a
+            -- readable native Boolean classification. A quest ID on a
+            -- partially loaded row is not proof that it is not a header.
+            if type(row)~="table" or not ordinary(row.isHeader) or type(row.isHeader)~="boolean" then return end
+            if row.isHeader==false then
                 if not id(row.questID) or seen[row.questID] then return end
                 seen[row.questID]=true;n=n+1
             end

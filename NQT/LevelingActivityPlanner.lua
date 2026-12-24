@@ -109,6 +109,24 @@ local function normalize(context,p)
     ready.prepBelowBand=p.kind=="dungeon" and p.stage=="prep" and r.prepBelowBand==true or nil
     if ready.prepAboveBand and ready.prepBelowBand then return end
     local action=p.disposition=="actionable" and first.actionable and e.available>0
+    -- A current quest offer is still useful preview evidence while the
+    -- player is in a taxi or instance. It is not proof they can start
+    -- an outdoor pickup now. Require an ordinary, current world state
+    -- on both the initial decision and subsequent click revalidation.
+    if action and first.kind=="pickup" and (p.stage=="expedition" or p.stage=="prep") then
+        local outside=ordinary(context.inInstance) and context.inInstance==false
+        local grounded=ordinary(context.onTaxi) and context.onTaxi==false
+        if not outside or not grounded then
+            action=false
+            if ordinary(context.onTaxi) and context.onTaxi==true then
+                blockers[#blockers+1]="Finish the flight before starting this pickup."
+            elseif ordinary(context.inInstance) and context.inInstance==true then
+                blockers[#blockers+1]="Leave the instance before starting this pickup."
+            else
+                blockers[#blockers+1]="Current travel status is not readable; this is a preview."
+            end
+        end
+    end
     if first.kind=="pickup" or first.kind=="open_item" then
         if context.slots==0 then action=false;blockers[#blockers+1]="Free a quest-log slot before picking it up."
         elseif not id(context.slots) then action=false;blockers[#blockers+1]="Quest-log space is not readable." end
