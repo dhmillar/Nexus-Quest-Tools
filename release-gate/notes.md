@@ -1,13 +1,11 @@
-# Nexus Quest Tools 1.5.2314
+# Nexus Quest Tools 1.5.2315
 
-## Level Guide and Journey
-- Existing held outdoor and dungeon quests with a cold native reward read now use positively verified current Forever 1.60.1 build 71619 nominal quest XP when the exact, visible, personally held ID, title, level and current character match. This is shown as estimated XP, not a verified payout. Live positive reward and same-quest observed evidence still take precedence.
-- The exact current source covers 2,119 quest identities with positive nominal rewards across 63,016 player-level combinations. Conditional, unproved and zero-source rows, repeatable/failed tasks, duplicate or hidden log rows, and unsupported builds do not receive new positive XP authority. No new route or pickup authority.
-- Actual offline guide fixtures include People's Militia (900), Westfall Stew (900), Leaders of the Fang (4,300), Deviate Eradication (4,000), and more. Recommendations remain estimates until the game supplies a positive character reward.
+## Kill-to-Level Counter
+- Redesigned the widget to show only two large centered values: kills remaining and XP per kill. Removed the colliding title, target label, XP remaining footer and progress bar from the visible widget. Target/calibration detail remains in its tooltip.
+- General settings now offer Square or Circle with a thick, layered metallic/teal button-style border. Position and calibrated observations persist when switching shapes. Drag the widget to move it; hover for the resizing grip. Both shapes keep equal dimensions while resizing. Existing rectangular sizes migrate to an equal-area bounded square.
+- Preserved the prior native kill-XP calibration and event engine exactly; no new gameplay automation.
 
-## Character panel
-- Keep previously verified gear item levels and applied enhancement details visible when the unchanged current paper doll is opened or moved in combat; reject explicitly stale same-ID tooltip witnesses and suppress inconsistent slots or owners. No new missing-enchant/scope eligibility.
-- Preserve exact equipped weapon-skill rows through combat updates and warm character-panel reopening on build 71619. Unsupported builds remain guarded. No protected or geometry writes in combat.
-
-## Verification
-- 170 real held quest / Journey assertions, 108 identity and lifecycle guards, 6 visible browser label checks, and 393,652 current source/level and negative-scope comparisons. 2,208 combined combat and retained checks. All 136 Lua 5.1 files compile; deterministic and reversible 160-file archive. Actual WoW client testing was not performed.
+## NPC quest indicators
+- On the exact current Forever 71619 nameplate driver, the friendly soft-target cursor can precede the interaction cursor and draw a small duplicate quest symbol even when the other cursor is suppressed. Reconcile only a verified ordinary stock NPC quest-status cursor after native repaint, with exact identity and unmodified native ownership checks.
+- The large native world quest marker, service icons/offsets, nonquest icons, and protected/opaque or foreign frames are untouched. No new CVar changes or gameplay actions.
+- 1,091 focused offline assertions (914 widget/settings and 177 native cursor/placement), plus 23 paired historical vendor suites matched. 136 Lua 5.1 scripts compile; deterministic reversible 161-member addon ZIP includes the new 32-bit alpha shape atlas. Actual game client testing was not performed.
