@@ -2066,10 +2066,43 @@ local remoteFieldWork={
 }
 -- Only these complete bundled item/chart joins are admitted after a
 -- matching acceptance. This neither adds work charts nor expands ranking.
+-- Exact native 71619 one-item cross-chart source witnesses. The retained
+-- bundled objective spots and native quest waypoint still own the chart;
+-- this only restores the recorded work-area/accepted-step interpretation.
+local currentAtlasWork71619={
+    [557]={"Bracers of Binding",30,33,267,"ffffffffffffffff",0,1424,1416,2437,3715,4,380565,0,"Hillsbrad Foothills","Alterac Mountains",1415},
+    [580]={"Whiskey Slim's Lost Grog",40,50,33,"ffffffffffffffff",0,1434,1425,2491,3900,12,380447,0,"Stranglethorn Vale","The Hinterlands",1415},
+    [1069]={"Deepmoss Spider Eggs",15,20,17,"ffffffffffffffff",0,1413,1442,3446,5570,15,381044,0,"The Barrens","Stonetalon Mountains",1414},
+    [4502]={"Volcanic Activity",49,55,490,"ffffffffffffffff",0,1413,1449,8496,11829,9,382587,0,"The Barrens","Un'Goro Crater",1414},
+    [4504]={"Super Sticky",48,54,440,"ffffffffffffffff",0,1446,1449,7876,11834,12,383126,0,"Tanaris","Un'Goro Crater",1414},
+}
+function AT.GetCurrentAtlasWorkWitness71619(q)
+    local w=currentAtlasWork71619[q]
+    local version,build=read(GetBuildInfo)
+    local d=w and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+    if not (w and d and version=="1.60.1" and ordinary(build) and tonumber(build)==71619
+        and d[9]==w[1] and d[1]==w[2] and d[2]==w[3] and d[3]==w[4]
+        and d[5]==w[5] and d[8]==w[6] and d[4]==0 and type(d[10])=="table" and #d[10]==1) then return end
+    local t=d[10][1]
+    if not (type(t)=="table" and t[1]==2 and t[2]==w[10] and t[3]==w[11]) then return end
+    for i=1,2 do
+        local id=w[6+i]
+        local m=read(C_Map and C_Map.GetMapInfo,id)
+        if not (type(m)=="table" and ordinary(m.mapID) and m.mapID==id
+            and ordinary(m.name) and m.name==w[13+i] and ordinary(m.mapType) and m.mapType==3
+            and ordinary(m.parentMapID) and m.parentMapID==w[16]) then return end
+    end
+    return w
+end
 function AT.GetLevelingAcceptedAtlasFieldRule(q)
     -- Extend only the current, signed ordinary one-item work joins.
     -- Prior clients retain the original deliberately narrow six rows.
     local version,build=read(GetBuildInfo)
+    if version=="1.60.1" and ordinary(build) and tonumber(build)==71619 and currentAtlasWork71619[q] then
+        local w=AT.GetCurrentAtlasWorkWitness71619(q)
+        if w then return w[7],w[8],w[9],w[10],w[11] end
+        return
+    end
     if version=="1.60.1" and ordinary(build) and tonumber(build)==71542 then
         local function ordinaryWorkCharts(r)
             local a,b=r and read(C_Map and C_Map.GetMapInfo,r[1]),r and read(C_Map and C_Map.GetMapInfo,r[2])
@@ -2116,6 +2149,7 @@ local evidence={
     [1153]={"A New Ore Sample",25,29,17,"ffffffffffffffff",{{2,5842,1}}}, -- Thousand Needles
     [2934]={"Undamaged Venom Sac",40,45,47,"ffffffffffffffff",{{2,9322,1}}}, -- Hinterlands, Shadra Alor
     [4061]={"The Rise of the Machines",52,54,46,"ffffffffffffffff",{{2,11266,10}}}, -- Burning Steppes
+    [4502]={"Volcanic Activity",49,55,490,"ffffffffffffffff",{{2,11829,9}}}, -- explicit Un'Goro ash, 71542 current source
     [4504]={"Super Sticky",48,54,440,"ffffffffffffffff",{{2,11834,12}}}, -- northern Un Goro tar pits
     [97538]={"Pigments for Paints",20,26,406,"aa2aaaaa4e0ab3b2",{{2,278201,30}}}, -- Mirkfallon Lake, Stonetalon
     [564]={"Costly Menace",30,34,267,"ffffffffffffffff",{{1,2406,8},{1,2407,10}}}, -- Alterac Mountains
@@ -2135,6 +2169,10 @@ function AT.MatchCurrentLevelingWorkDefinition(q)
     local r=type(q)=="table" and evidence[q.id]
     local d=r and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
     local version,build=read(GetBuildInfo)
+    local current=type(q)=="table" and AT.GetCurrentAtlasWorkWitness71619(q.id)
+    if current then
+        return q.name==current[1] and q.min==current[2] and q.level==current[3] and q.eligible==true or nil
+    end
     if not (r and d and version=="1.60.1" and ordinary(build) and tonumber(build)==71542
         and q.name==r[1] and d[9]==r[1] and d[1]==r[2] and d[2]==r[3] and d[3]==r[4] and d[5]==r[5]
         and q.min==r[2] and q.level==r[3] and q.eligible==true) then return end
@@ -11013,6 +11051,16 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             local id=o[key]
             if not ordinary(id) or id~=nil and id~=r.item then frame.acceptedAtlasField=nil;return end
         end
+        if r.currentWork71619 then
+            local signed=read(AT.GetCurrentAtlasWorkWitness71619,r.id)
+            if not signed then frame.acceptedAtlasField=nil;return end
+            for _,key in ipairs({"objectiveID","objectiveId","storageIndex"}) do
+                local v=o[key]
+                if not ordinary(v) or v~=nil and v~=(key=="storageIndex" and signed[13] or signed[12]) then
+                    frame.acceptedAtlasField=nil;return
+                end
+            end
+        end
         local line=safeTitle(o.text)
         local label,n,d
         if line then label,n,d=line:match("^(.+):%s*(%d+)%s*/%s*(%d+)%s*$") end
@@ -12403,7 +12451,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and read(C_Map and C_Map.GetBestMapForUnit,"player")==home) then return end
         local version,build=read(GetBuildInfo)
         local locale=read(GetLocale)
-        local current=version=="1.60.1" and ordinary(build) and tonumber(build)==71542
+        local current71619=read(AT.GetCurrentAtlasWorkWitness71619,qid)
+        local current=version=="1.60.1" and ordinary(build) and (tonumber(build)==71542 or current71619~=nil)
         if not (version=="1.60.1" and ordinary(build) and (tonumber(build)==71139 or tonumber(build)==71309 or tonumber(build)==71346
             or current and read(AT.MatchCurrentLevelingWorkDefinition,quest)==true)
             and (locale=="enUS" or locale=="enGB")) then return end
@@ -12423,7 +12472,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         self.acceptedAtlasField={id=qid,scope=scope,source=stamp,origin=home,target=target,area=a.name,
             owner=stamp.owner,guid=stamp.guid,faction=stamp.faction,level=stamp.level,questName=def[9],item=object,name=name,count=count,
-            currentWork=current and true or nil}
+            currentWork=current and true or nil,currentWork71619=current71619 and true or nil}
     end
     frame:HookScript("OnHide",function(self)
         self.acceptedAtlasField,self.atlasDetailScope=nil,nil

@@ -8102,6 +8102,37 @@ do
         [98291]={"Death to the Dragonmaw","55155555b1354c4d","A",11,{"dragonmaw reclaimer",477279,271351,"monster",0,8,71346,"Follow the road east toward Dragonmaw Retreat. Reclaimers, Soulbinders and Infiltrators count separately.",false,0,false},{"dragonmaw soulbinder",477280,271348,"monster",0,5,71346,"Follow the road east toward Dragonmaw Retreat. Reclaimers, Soulbinders and Infiltrators count separately.",false,1,false},{"dragonmaw infiltrator",477281,271346,"monster",0,3,71346,"Follow the road east toward Dragonmaw Retreat. Reclaimers, Soulbinders and Infiltrators count separately.",false,2,false}},
         [99156]={"Rear Guard Patrol","aa2aaaaa4e0ab3b2","H",85,{"riptear's heart",479477,286326,"item",1,1,71346,"Look for Riptear in eastern Tirisfal Glades near Venomweb Vale. The quest recommends allies.",false,0,false}},
     }
+    -- Current native held field-direction witnesses, Efficient Games CC BY 4.0.
+    -- Exact authored objective record/typed subject/count/slot, description,
+    -- complete packaged objective vector and native build. Read-only text.
+    local currentAuthoredFieldWitness={
+        [11]={6,10,0,{{2,782,8}},{[71542]=true,[71619]=true},{{380027,782,1,8,0}}},
+        [58]={18,30,0,{{1,604,20}},{[71542]=true,[71619]=true},{{379961,604,0,20,0}}},
+        [77]={42,48,0,{{2,8684,10}},{[71542]=true,[71619]=true},{{380096,8684,1,10,0}}},
+        [87]={5,8,0,{{2,981,1}},{[71542]=true,[71619]=true},{{380146,981,1,1,0}}},
+        [88]={6,9,0,{{2,1006,1}},{[71542]=true,[71619]=true},{{380912,1006,1,1,0}}},
+        [204]={30,34,0,{{2,2633,7},{2,2634,1}},{[71542]=true,[71619]=true},{{381028,2633,1,7,0},{381029,2634,1,1,1}}},
+        [245]={17,21,0,{{1,539,15}},{[71542]=true,[71619]=true},{{380231,539,0,15,0}}},
+        [705]={30,37,0,{{2,4611,9}},{[71542]=true,[71619]=true},{{380219,4611,1,9,0}}},
+        [2746]={16,31,0,{{2,4306,3},{2,8683,2}},{[71542]=true,[71619]=true},{{381799,4306,1,3,0},{381800,8683,1,2,1}}},
+        [2987]={38,43,0,{{2,9463,12},{2,9466,1}},{[71542]=true,[71619]=true},{{382175,9463,1,12,0},{382176,9466,1,1,1}}},
+        [3161]={43,48,0,{{2,8443,30},{2,9978,1}},{[71542]=true,[71619]=true},{{382197,8443,1,30,0},{382198,9978,1,1,1}}},
+        [7734]={40,48,0,{{2,18947,10}},{[71542]=true,[71619]=true},{{384157,18947,1,10,0}}},
+        [8551]={35,47,0,{{2,3932,1}},{[71542]=true,[71619]=true},{{384811,3932,1,1,0}}},
+        [91733]={7,10,0,{{2,247817,1},{2,247813,1},{2,247818,1}},{[71542]=true,[71619]=true},{{463348,247817,1,1,1},{463349,247813,1,1,2},{463350,247818,1,1,3}}},
+        [92465]={2,3,0,{{1,251160,7},{1,251143,6}},{[71542]=true,[71619]=true},{{464772,251160,0,7,0},{464773,251143,0,6,1}}},
+        [92960]={54,59,0,{{2,271220,6}},{[71542]=true,[71619]=true},{{471580,271220,1,6,0}}},
+        [93165]={8,13,0,{{2,258771,5}},{[71542]=true,[71619]=true},{{466623,258771,1,5,0}}},
+        [93172]={8,13,0,{{1,251676,10}},{[71542]=true,[71619]=true},{{466278,251676,0,10,1}}},
+        [93407]={57,60,0,{{2,263227,18}},{[71542]=true,[71619]=true},{{470404,263227,1,18,0}}},
+        [93444]={56,60,0,{{1,264867,1},{2,274162,1}},{[71542]=true,[71619]=true},{{472989,264867,0,1,0},{473078,274162,1,1,1}}},
+        [94411]={4,6,0,{{1,257521,6}},{[71542]=true,[71619]=true},{{468519,257521,0,6,1}}},
+        [95992]={38,42,0,{{2,271828,1}},{[71542]=true,[71619]=true},{{471785,271828,1,1,0}}},
+        [96262]={54,57,0,{{2,273304,10}},{[71542]=true,[71619]=true},{{472654,273304,1,10,0}}},
+        [97253]={9,15,0,{{2,277331,5}},{[71542]=true,[71619]=true},{{475641,277331,1,5,0}}},
+        [98283]={22,30,0,{{2,280331,1},{2,280330,1}},{[71542]=true,[71619]=true},{{477866,280331,1,1,1},{477263,280330,1,1,0}}},
+        [98291]={22,30,0,{{1,271351,8},{1,271348,5},{1,271346,3}},{[71542]=true,[71619]=true},{{477279,271351,0,8,0},{477280,271348,0,5,1},{477281,271346,0,3,2}}},
+    }
     local function visibleObjective(o,qid,r)
         if not public(o,"table") or not public(o.text,"string") or #o.text>190 then return end
         for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
@@ -8156,11 +8187,82 @@ do
         end
         if ours~=1 or same~=1 then return end
         local build,version=cohortClientBuild()
+        if not build and type(GetBuildInfo)=="function" then
+            local ok,v,raw=pcall(GetBuildInfo)
+            local n=ok and (public(raw,"string") or public(raw,"number")) and tonumber(raw)
+            if n==71542 or n==71619 then build,version=n,v end
+        end
         local locale=value(GetLocale)
-        if not public(version,"string") or version~="1.60.1" or build~=71346
+        local witness=currentAuthoredFieldWitness[qid]
+        local current=public(build,"number") and witness and witness[5][build]==true
+        if not public(version,"string") or version~="1.60.1" or (build~=71346 and not current)
             or not public(locale,"string") or locale~="enUS" and locale~="enGB" then return end
         local def=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
         if not def or def[3]~=p[4] or def[5]~=p[2] or def[9]~=p[1] then return end
+        if current then
+            local vector=def[10]
+            if def[1]~=witness[1] or def[2]~=witness[2] or def[8]~=witness[3]
+                or not public(vector,"table") or #vector~=#witness[4] or #list~=#vector then return end
+            local seen=0
+            for k in pairs(list) do
+                if not pos(k) or k>#list then return end
+                seen=seen+1
+            end
+            if seen~=#list then return end
+            for i,row in ipairs(witness[4]) do
+                local d=vector[i]
+                if not public(d,"table") or d[1]~=row[1] or d[2]~=row[2] or d[3]~=row[3] then return end
+            end
+            -- Every visible counter must have a unique compatible native
+            -- source identity. Do not use a contradictory completed row to
+            -- advance the Guide. Missing optional IDs can match by exact
+            -- authored caption or a single unambiguous typed counter.
+            local seenRows={}
+            for _,entry in ipairs(list) do
+                local have,need,done=entry.numFulfilled,entry.numRequired,entry.finished
+                for _,key in ipairs({"questID","questId"}) do
+                    local value=entry[key]
+                    if not public(value,"nil") and (not public(value,"number") or value~=qid) then return end
+                end
+                for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable"}) do
+                    local value=entry[key]
+                    if not public(value,"nil") and (not public(value,"boolean") or value==(key~="isAvailable")) then return end
+                end
+                if not public(have,"number") or have%1~=0 or have<0
+                    or not pos(need) or have>need or not public(done,"boolean") or done~=(have==need) then return end
+                local only
+                for j,signed in ipairs(witness[6]) do
+                    local fields=signed[3]==1 and fieldItemSubject or fieldNPCSubject
+                    local kind=signed[3]==1 and "item" or "monster"
+                    if public(entry.type,"string") and entry.type==kind and need==signed[4]
+                        and nativeActionIdentity(entry,fieldRecordFields,signed[1])
+                        and nativeActionIdentity(entry,fields,signed[2])
+                        and nativeActionIdentity(entry,fieldGenericSubject,signed[2])
+                        and (public(entry.storageIndex,"nil") or public(entry.storageIndex,"number") and entry.storageIndex==signed[5]) then
+                        local matches=true
+                        for _,key in ipairs({"objectiveType","typeID","typeId"}) do
+                            local value=entry[key]
+                            if not public(value,"nil") and (not public(value,"number") or value~=signed[3]) then matches=false;break end
+                        end
+                        for _,other in ipairs(fieldTypedSubjects) do
+                            if other~=fields then for _,k in ipairs(other) do
+                                if not public(entry[k],"nil") then matches=false;break end
+                            end end
+                        end
+                        -- The exact selected authored record is already
+                        -- established by nativeFieldMatch; use it to reject
+                        -- any other equal-sized candidate for that entry.
+                        if entry==o and signed[1]~=r[2] then matches=false end
+                        if matches then
+                            if only then return end
+                            only=j
+                        end
+                    end
+                end
+                if not only or seenRows[only] then return end
+                seenRows[only]=true
+            end
+        end
         local f=value(UnitFactionGroup,"player")
         local side=f=="Alliance" and "A" or f=="Horde" and "H"
         if not side or p[3]~="" and p[3]~=side or type(UnitRace)~="function" then return end
