@@ -52,6 +52,8 @@ local status
 local widgets = {}
 local current, pending, trip, dormant, unidentifiedAt, resumeProbe
 local lastHook, earlyHook, hookedMap
+local getEarlyHook, earlyAttemptFn, earlyAttemptAt
+local boardHookAttemptFn, boardHookAttemptAt
 local bookingHookToken, landingHookToken, mapHookToken, mapHookMethod
 local listening = false
 local boardOpen, crossing
@@ -341,7 +343,8 @@ local function lookup(tr)
 end
 
 local function store(tr, elapsed)
-    if not (tr.key and tr.confirmed and not tr.cancelled and minutes(elapsed)) then return end
+    if not (tr.key and tr.confirmed and not tr.cancelled and not tr.earlyHookChanged and minutes(elapsed)) then return end
+    if currentBuild and TaxiRequestEarlyLanding~=earlyHook then return end
     -- Never pool trips interrupted by loading, early landing, death or a speed-mode change.
     local _, boost = speed()
     if boost ~= tr.boost or faction() ~= tr.side or safe(UnitIsDeadOrGhost, "player") ~= false then return end
@@ -465,6 +468,14 @@ local function tick(_, elapsed)
     if type(trip.since) ~= "number" or t - trip.since > 5500 then endTrip(); return end
     if taxi == true then
         trip.absent = nil
+        -- A delayed addon may replace the ordinary public early-landing
+        -- function without ADDON_LOADED. Rebind only while the native taxi
+        -- state is positive, with a bounded retry after a failed hook.
+        if currentBuild and trip.confirmed and type(TaxiRequestEarlyLanding)=="function"
+            and TaxiRequestEarlyLanding~=earlyHook and getEarlyHook
+            and (earlyAttemptFn~=TaxiRequestEarlyLanding or not earlyAttemptAt or t-earlyAttemptAt>=3) then
+            getEarlyHook(t)
+        end
         draw(initialPaint or t)
     elseif taxi == false then
         if not trip.absent then trip.absent = t end
@@ -950,16 +961,25 @@ local function getHooks()
         end)
         if ok then hookedMap,mapHookMethod,mapHookToken=host,host.SetMapID,token end
     end
-    if type(TaxiRequestEarlyLanding) == "function" and TaxiRequestEarlyLanding ~= earlyHook then
-        local token = {}
-        local ok = pcall(hooksecurefunc, "TaxiRequestEarlyLanding", function()
-            if landingHookToken~=token or TaxiRequestEarlyLanding~=earlyHook then return end
-            if trip then trip.cancelled, trip.early, trip.duration = true, true, nil end
-            if pending then pending.cancelled, pending.early = true, true end
-            if dormant then dormant.cancelled, dormant.early = true, true end
-        end)
-        if ok then earlyHook,landingHookToken=TaxiRequestEarlyLanding,token end
-    end
+    getEarlyHook(clock())
+end
+
+getEarlyHook=function(t)
+    if type(hooksecurefunc)~="function" or type(TaxiRequestEarlyLanding)~="function"
+        or TaxiRequestEarlyLanding==earlyHook then return end
+    -- The unhooked interval might have contained an early landing click.
+    -- Keep a previously grounded ETA visible, but never learn a duration
+    -- from the uncertain ride; an observed early request clears the ETA.
+    if currentBuild and trip and trip.confirmed then trip.earlyHookChanged=true end
+    earlyAttemptFn,earlyAttemptAt=TaxiRequestEarlyLanding,t
+    local token={}
+    local ok=pcall(hooksecurefunc,"TaxiRequestEarlyLanding",function()
+        if landingHookToken~=token or TaxiRequestEarlyLanding~=earlyHook then return end
+        if trip then trip.cancelled,trip.early,trip.duration=true,true,nil end
+        if pending then pending.cancelled,pending.early=true,true end
+        if dormant then dormant.cancelled,dormant.early=true,true end
+    end)
+    if ok then earlyHook,landingHookToken=TaxiRequestEarlyLanding,token end
 end
 
 local function resumePartial(resumed)
@@ -998,7 +1018,19 @@ frame:SetScript("OnEvent", function(_, event)
         end
         if enabled() then snapshot(true);probeColdFlightBoard() end
     elseif event == "TAXI_NODE_STATUS_CHANGED" then
-        if enabled() and boardOpen then snapshot() end
+        if enabled() and boardOpen then
+            -- Delayed addon wrappers can replace the booking global after
+            -- TAXIMAP_OPENED. Rebind its secure hook on this native board
+            -- event before reading the fresh exact itinerary.
+            if currentBuild and type(TakeTaxiNode)=="function" and TakeTaxiNode~=lastHook then
+                local t=clock()
+                if t and (boardHookAttemptFn~=TakeTaxiNode or not boardHookAttemptAt or t-boardHookAttemptAt>=3) then
+                    boardHookAttemptFn,boardHookAttemptAt=TakeTaxiNode,t
+                    getHooks()
+                end
+            end
+            snapshot()
+        end
     elseif event == "TAXIMAP_CLOSED" then
         boardOpen,coldBoard=false,nil
         if current and not current.closed then
