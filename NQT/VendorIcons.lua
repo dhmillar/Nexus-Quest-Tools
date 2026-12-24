@@ -423,7 +423,7 @@ local function clear(token)
     if old then
         overlays[token]=nil
         if old.token==token then
-            old.token,old.nameRegion=nil,nil
+            old.token,old.nameRegion,old.identityWait=nil,nil,nil
             old.frame:Hide()
         end
     end
@@ -1596,7 +1596,7 @@ local function update(token)
     if not pcall(entry.frame.SetPoint,entry.frame,"BOTTOM",plate,"TOP",0,2) then return false end
     entry.roles,entry.labelName=roles,name or ""
     entry.npcID,entry.guid=creatureID(guid),guid
-    entry.token=token
+    entry.token=token;entry.identityWait=nil
     local beside=questMarkerState(entry)
     paint(entry,beside,vendorNameAnchor(entry))
     local previous=overlays[token]
@@ -1643,15 +1643,61 @@ local function added(token)
         end)
     end
 end
-function AT.RefreshVendorIconSizes()
-    if not active() then return end
+-- Vendor art is parented to UIParent, not the recycled native plate.
+-- An old token/plate may outlive a missed removal event, so revalidate
+-- the existing owner's readable native identity before retaining its art.
+-- Hide only our own frame; no nameplate/CVar/target changes or new scan.
+local function reconcileVendorOverlays(force)
+    local pending={}
+    local combat=safe(InCombatLockdown)
     for token,entry in pairs(overlays) do
-        if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
-            and safe(entry.plate.IsForbidden,entry.plate)==false then
+        local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
+        local visible=plate and safe(plate.IsForbidden,plate)==false
+            and (not plate.IsVisible or safe(plate.IsVisible,plate)==true)
+            and safe(UnitExists,token)~=false
+        local guid=visible and safe(UnitGUID,token)
+        local named=type(guid)=="string" and guid~=""
+        local oldNamed=type(entry.guid)=="string" and entry.guid~=""
+        local name=visible and not oldNamed and not named and textOnly(safe(UnitName,token)) or ""
+        local replaced=visible and (plate~=entry.plate or named and guid~=entry.guid
+            or name~="" and entry.labelName~="" and clean(name)~=clean(entry.labelName))
+        if replaced then
+            entry.frame:Hide()
+            -- Defer mutation until after the overlay iteration. The same
+            -- normal event path can classify a fresh visible service, or
+            -- reject it; its existing bounded native delayed retry applies.
+            -- This is an extra recovery path, not a native event. Do
+            -- not create/reanchor fresh artwork to a replacement plate
+            -- while combat state is locked or unreadable.
+            if combat==false then pending[#pending+1]={token,entry,true}
+            else entry.identityWait=entry.identityWait or 0 end
+        elseif not visible or oldNamed and not named then
+            entry.frame:Hide()
+            entry.identityWait=(entry.identityWait or 0)+((force or combat~=false) and 0 or 1)
+            -- A brief ordinary API gap is not destruction. Recover the
+            -- same native owner on our next poll; retire absent ones after
+            -- eight ordinary out-of-combat polls, not on a size
+            -- slider change or temporary combat-protected identity.
+            if entry.identityWait>=8 then pending[#pending+1]={token,entry,false} end
+        else
+            local recovered=entry.identityWait~=nil
+            entry.identityWait=nil
             local beside=questMarkerState(entry)
-            paint(entry,beside,vendorNameAnchor(entry))
+            local label,marked=vendorNameAnchor(entry)
+            if force or recovered or beside~=entry.beside or label~=entry.nameRegion or marked~=entry.marked then
+                paint(entry,beside,label,marked)
+            end
         end
     end
+    for _,r in ipairs(pending) do
+        if overlays[r[1]]==r[2] then
+            if r[3] then added(r[1]) else clear(r[1]) end
+        end
+    end
+end
+function AT.RefreshVendorIconSizes()
+    if not active() then return end
+    reconcileVendorOverlays(true)
 end
 function AT.RefreshVendorIcons()
     syncAvailability()
@@ -1821,14 +1867,7 @@ function AT.InitVendorIcons()
         elapsed=elapsed+dt
         if elapsed<.4 then return end
         elapsed=0
-        for token,entry in pairs(overlays) do
-            if safe(C_NamePlate.GetNamePlateForUnit,token)==entry.plate
-                and safe(entry.plate.IsForbidden,entry.plate)==false then
-                local beside=questMarkerState(entry)
-                local label,marked=vendorNameAnchor(entry)
-                if beside~=entry.beside or label~=entry.nameRegion or marked~=entry.marked then paint(entry,beside,label,marked) end
-            end
-        end
+        reconcileVendorOverlays(false)
     end
     eventFrame:SetScript("OnEvent",function(_,event,token)
         if event=="NAME_PLATE_UNIT_ADDED" then added(token)

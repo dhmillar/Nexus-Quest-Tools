@@ -14,7 +14,7 @@ local professionElapsed=0
 -- the existence of a row or native tracking icon alone does not.
 local gatheringLines={herb={182,2944},ore={186,2946}}
 local observingNative=false
-local initialRetry, pausedNotice=false,false
+local initialRetry, pausedNotice, restorePendingNotice, pendingRestore=false,false,false,false
 local recoveryAt, recoveryCount, recoveryWindow, reseedElapsed = 0,0,0,0
 local DEFAULT_SIZE,DEFAULT_OFFSET=112,-48
 local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
@@ -354,13 +354,25 @@ local function apply()
     if started then return true end
     if not enabled() or not inWorld or not outOfCombat() or lueurLoaded() or isGamepad() then return false end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
-    if not restore() then return false end
     if not nativeAvailable() then
         sessionPaused=true
         if not pausedNotice then pausedNotice=true;notify("Gatherer is waiting for native object highlighting to become available.") end
         return false
     end
     sessionPaused=false;pausedNotice=false
+    if not restore() then
+        -- An unresolved owned rollback must not make an already exposed
+        -- native gathering marker disappear or retry writes every tick.
+        -- Keep the exact ledger and follow existing native visibility; the
+        -- bounded initialization retry can run only without a valid marker.
+        started=true;observingNative=true;initialRetry=true;pendingRestore=true
+        if not restorePendingNotice then
+            restorePendingNotice=true
+            notify("Gatherer is using native object markers while a previous Interact setting settles.")
+        end
+        return true
+    end
+    restorePendingNotice=false;pendingRestore=false
     local plan={}
     for _,spec in ipairs(cvars) do
         local current=cget(spec[1])
@@ -431,6 +443,17 @@ local function recoverNative()
         -- and the visual path is unavailable. A failed try is not an endless
         -- CVar fight; retain ordinary observation instead.
         if activePlate then return end
+        if pendingRestore then
+            local ledger=AT.db and AT.db.gathererCVarRestore
+            -- A third value while the old rollback is pending is an
+            -- external decision, not a reset of our original setting.
+            for _,spec in ipairs(cvars) do
+                local k=spec[1];local row=type(ledger)=="table" and ledger[k];local curr=cget(k)
+                if type(row)=="table" and curr and not sameValue(curr,row.applied) and not sameValue(curr,row.original) then
+                    pendingRestore=false;relinquishChangedSettings();return
+                end
+            end
+        end
         for _,spec in ipairs(cvars)do if cget(spec[1])==nil then return end end
         local allowed=recoveryPermit()
         if allowed==false then initialRetry=false;return end
@@ -966,7 +989,7 @@ function AT.RefreshGatherer(reset)
     if not watch or not AT.db then return end
     professionDirty=true
     if reset then
-        sessionPaused=false;pausedNotice=false;initialRetry=false
+        sessionPaused=false;pausedNotice=false;initialRetry=false;restorePendingNotice=false;pendingRestore=false
         recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
         cursorIDAttempts,cursorIDRetryAt=0,0
     end
