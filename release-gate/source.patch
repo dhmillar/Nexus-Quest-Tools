@@ -1,3 +1,132 @@
+diff --git a/NQT/EscortConfirm.lua b/NQT/EscortConfirm.lua
+--- a/NQT/EscortConfirm.lua
++++ b/NQT/EscortConfirm.lua
+@@ -25,7 +25,14 @@
+     return AT.db and AT.db.enabled~=false and AT.db.groupEscortConfirm~=false
+ end
+ local function grouped()
+-    return read(IsInGroup)==true or read(IsInRaid)==true
++    -- A positive group or raid state is sufficient, but an unreadable
++    -- native value is not proof the player is solo. Avoid an unintended
++    -- accept while the group roster is still settling.
++    local group=read(IsInGroup)
++    if group==true then return true end
++    local raid=read(IsInRaid)
++    if raid==true then return true end
++    if group==false and raid==false then return false end
+ end
+ local function qid(v)
+     return ordinary(v) and type(v)=="number" and v>0 and v%1==0 and v<2147483648
+@@ -76,7 +83,11 @@
+     return nil
+ end
+ local function detail()
+-    return method(QuestFrame,"IsShown")==true and method(QuestFrameDetailPanel,"IsShown")==true
++    local quest=method(QuestFrame,"IsShown")
++    if quest==false then return false end
++    local detail=method(QuestFrameDetailPanel,"IsShown")
++    if detail==false then return false end
++    if quest==true and detail==true then return true end
+ end
+ local function manualOffer(id)
+     if not qid(id) or not detail() or read(GetQuestID)~=id then return false end
+@@ -96,7 +107,7 @@
+     end
+ end
+ local function valid(data)
+-    return data and data==pending and enabled() and grouped() and read(InCombatLockdown)==false
++    return data and data==pending and enabled() and grouped()==true and read(InCombatLockdown)==false
+         and rawequal(data.button,button) and rawequal(button,QuestFrameAcceptButton)
+         and rawequal(data.callback,original) and StaticPopupDialogs and rawequal(StaticPopupDialogs[KEY],ownedDialog)
+         and manualOffer(data.id) and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
+@@ -131,7 +142,15 @@
+     -- replacement offer, even if its numeric ID happens to be unchanged.
+     if not rawequal(self,button) or not rawequal(button,QuestFrameAcceptButton)
+         or not safeButton(button) or method(button,"GetScript","OnClick")~=wrapper then return end
+-    if not enabled() or not grouped() or not detail() then return original(self,mouse,...) end
++    if not enabled() then return original(self,mouse,...) end
++    local group=grouped()
++    if group==false then return original(self,mouse,...) end
++    local shown=detail()
++    if shown==false then return original(self,mouse,...) end
++    if shown~=true then
++        say("Quest confirmation is waiting for the native quest window. Reopen the offer and try again.")
++        return
++    end
+     local id=read(GetQuestID)
+     if not qid(id) then
+         say("Escort confirmation could not read this quest ID. Read the quest and use the native Accept button after disabling the guard if needed.")
+@@ -141,6 +160,10 @@
+     if read(QuestGetAutoAccept)==true or read(C_QuestLog and C_QuestLog.IsOnQuest,id)==true then return original(self,mouse,...) end
+     local reason=AT.GetGroupEscortReason(id,read(GetObjectiveText))
+     if not reason then return original(self,mouse,...) end
++    if group~=true then
++        say("Escort confirmation is waiting for your group status. Click Accept again once it is available.")
++        return
++    end
+     if read(InCombatLockdown)~=false or not manualOffer(id) or not installDialog() then
+         say("Cannot confirm this group quest right now. Leave combat or open the quest offer again.")
+         return
+diff --git a/NQT/JourneyRecommendations.lua b/NQT/JourneyRecommendations.lua
+--- a/NQT/JourneyRecommendations.lua
++++ b/NQT/JourneyRecommendations.lua
+@@ -10,6 +10,7 @@
+ local function id(v)return number(v) and v>0 and v%1==0 end
+ local function scoreN(v,cap) return number(v) and math.min(cap,math.max(0,v)) or 0 end
+ local function text(v) return type(v)=="string" and v~="" and v or nil end
++local function flag(v) return (not issecretvalue or not issecretvalue(v)) and v==true end
+ local function classify(q,locked)
+  -- Rows in the prerequisite bucket are previews, even if retained fields
+  -- contain an old offer or held state. A genuine journal row is separate.
+@@ -64,7 +65,7 @@
+  local allowDungeon=profile.dungeons==true
+  local catchup=type(profile.catchup)=="table" and profile.catchup or {}
+  local signals=type(profile.signals)=="table" and profile.signals or {}
+- local rowsByQuest,plans={},{}
++ local rowsByQuest,plans,negative={}, {}, {}
+  local rowsSeen=0
+  for _,p in ipairs(type(snapshot.places)=="table" and snapshot.places or {}) do
+   if type(p)=="table" and kinds[p.kind] and (id(p.id or p.map) or text(p.id)) then
+@@ -83,6 +84,16 @@
+        if s.completed==true then action,allowed,reason="complete",false,"completed"
+        elseif s.eligible==false then allowed,reason=false,"not_eligible"
+        elseif action=="pick_up" and s.offer==false then allowed,reason=false,"offer_lost" end
++      end
++      -- Current held failure or unavailable state is a negative fact,
++      -- not an actionable objective. Native failure can arrive after a
++      -- snapshot was painted. A second zone/dungeon mirror cannot erase
++      -- the same quest's positive negative-state evidence.
++      local failed=flag(q.journeyFailed) or type(s)=="table" and flag(s.failed)
++      local unavailable=flag(q.journeyUnavailable)
++      if failed or unavailable then
++       if failed or not negative[q.id] then negative[q.id]=failed and "failed" or "not_eligible" end
++       if action~="complete" then allowed,reason=false,negative[q.id] end
+       end
+       if not reason and p.kind=="dungeon" and not allowDungeon then allowed,reason=false,"dungeon_opt_in"
+       elseif not reason and action=="pick_up" and slots==0 then allowed,reason=false,"log_full"
+@@ -138,6 +149,10 @@
+    end
+   end
+  end
++ for q,reason in pairs(negative) do
++  local row=rowsByQuest[q]
++  if row then row.actionable,row.blockedReason,row.route,row.requiresRevalidation=false,reason,nil,false end
++ end
+  local sequence
+  local S=AT.GuidedSequence
+  local level=profile.level or snapshot.level
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -12581,7 +12581,7 @@
+                     nearby=pickupProximity(source.q,place,map,originForPickup)
+                     if nearby then withPosition=withPosition+1 end
+                 end
+-                evidence[q]={completed=f.turnedIn,offer=source.offer,eligible=f.eligible,proximity=nearby}
++                evidence[q]={completed=f.turnedIn,offer=source.offer,eligible=f.eligible,failed=f.failed,proximity=nearby}
+             end
+             if withPosition>=2 then pickupMotion=origin
+             else
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,177 +134,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2334
-+## Version: 1.5.2335
+-## Version: 1.5.2335
++## Version: 1.5.2336
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestStartAlert.lua b/NQT/QuestStartAlert.lua
---- a/NQT/QuestStartAlert.lua
-+++ b/NQT/QuestStartAlert.lua
-@@ -457,12 +457,19 @@
-             or positive(NUM_BAG_SLOTS) and NUM_BAG_SLOTS or 4
-         return math.min(5,n) -- backpack and carried bags only, never bank storage
-     end
-+    local function sameBagSource(reader,slots)
-+        return readable(bags,"table") and readable(C_Container,"table") and rawequal(bags,C_Container)
-+            and readable(reader,"function") and readable(slots,"function")
-+            and rawequal(bags.GetContainerItemInfo,reader) and rawequal(bags.GetContainerNumSlots,slots)
-+    end
-     local function snapshotClams(wanted)
-+        local reader,slots=bags and bags.GetContainerItemInfo,bags and bags.GetContainerNumSlots
-+        if not sameBagSource(reader,slots) then return end
-         local total,first,usable,matching=0
-         for bag=0,bagCount() do
--            local n=call(bags.GetContainerNumSlots,bag)
-+            local n=call(slots,bag)
-             for slot=1,positive(n) and math.min(100,n) or 0 do
--                local info=call(bags.GetContainerItemInfo,bag,slot)
-+                local info=call(reader,bag,slot)
-                 local id=field(info,"itemID")
-                 local count=field(info,"stackCount")
-                 if positive(id) and clamArt[id] and positive(count) then
-@@ -476,7 +483,8 @@
-                 end
-             end
-         end
--        return total,usable or first,usable~=nil,matching
-+        if not sameBagSource(reader,slots) then return end
-+        return total,usable or first,usable~=nil,matching,reader,slots
-     end
-     local function blockedInteraction()
-         if lootOpen then return true end
-@@ -486,12 +494,18 @@
-             "MailFrame","OpenMailFrame","AuctionHouseFrame","AuctionFrame","LootFrame",
-             "ItemSocketingFrame","ItemUpgradeFrame","ScrappingMachineFrame"}) do
-             local f=_G[frame]
--            if f and call(f.IsShown,f)==true then return true end
--        end
--        if type(GetCursorInfo)=="function" then
--            local ok,kind=pcall(GetCursorInfo)
--            if not ok or issecretvalue and issecretvalue(kind) or kind~=nil then return true end
--        end
-+            if issecretvalue and issecretvalue(f) then return true end
-+            if f then
-+                -- A loaded interaction surface must positively report that
-+                -- it is hidden. An opaque, errored, or not-yet-ready frame
-+                -- cannot establish that a normal bag use is safe.
-+                local ok,readShown=pcall(function()return f.IsShown end)
-+                if not ok or not readable(readShown,"function") or call(readShown,f)~=false then return true end
-+            end
-+        end
-+        if not readable(GetCursorInfo,"function") then return true end
-+        local ok,kind=pcall(GetCursorInfo)
-+        if not ok or issecretvalue and issecretvalue(kind) or kind~=nil then return true end
-         return false
-     end
-     local function clearAction()
-@@ -533,14 +547,24 @@
-     local function refreshClam()
-         if not clam or not safeCombat() then return end
-         if not active() then hideClam();return end
--        local total,row,usable=snapshotClams()
-+        local total,row,usable,_,reader,slots=snapshotClams()
-+        if total==nil then
-+            clearAction()
-+            if shown then
-+                shown.ready,shown.unknown=false,true
-+                clam.icon:SetDesaturated(true)
-+                clam.count:SetText("?")
-+                clam:Show()
-+            end
-+            return
-+        end
-         if not row or total==0 then hideClam();return end
-         local icon=row.icon
-         if not positive(icon) and not (readable(icon,"string") and icon~="") then
-             icon=C_Item and call(C_Item.GetItemIconByID,row.id)
-         end
-         if not positive(icon) and not (readable(icon,"string") and icon~="") then icon=clamArt[row.id] end
--        local ready=usable and not blockedInteraction()
-+        local ready=usable and not blockedInteraction() and sameBagSource(reader,slots)
-         shown=row
-         shown.total,shown.ready=total,ready
-         clam.icon:SetTexture(icon)
-@@ -586,11 +610,12 @@
-             -- Never open a different item than the icon the player clicked.
-             local id=shown and shown.id
-             if key~="LeftButton" or not active() or not id or blockedInteraction() then clearAction();return end
--            local _,_,_,row=snapshotClams(id)
--            if not row then clearAction();return end
--            local exact=call(bags.GetContainerItemInfo,row.bag,row.slot)
-+            local _,_,_,row,reader,slots=snapshotClams(id)
-+            if not row or not sameBagSource(reader,slots) then clearAction();return end
-+            local exact=call(reader,row.bag,row.slot)
-             if field(exact,"itemID")~=id or not positive(field(exact,"stackCount"))
--                or field(exact,"isLocked")~=false then clearAction();return end
-+                or field(exact,"isLocked")~=false or blockedInteraction() or not sameBagSource(reader,slots)
-+                then clearAction();return end
-             setClamAction(row)
-         end)
-         clam:SetScript("PostClick",function()
-@@ -604,7 +629,7 @@
-                 and pcall(GameTooltip.SetHyperlink,GameTooltip,shown.link)) then
-                 GameTooltip:SetText("Openable clam")
-             end
--            GameTooltip:AddLine(shown.total.." clams in your bags",1,.85,.52,true)
-+            GameTooltip:AddLine(shown.unknown and "Bag count temporarily unavailable." or shown.total.." clams in your bags",1,.85,.52,true)
-             GameTooltip:AddLine(shown.ready and "Left-click to open one clam."
-                 or "Clam opening unavailable while items are locked or another item interaction is open.",1,.85,.52,true)
-             GameTooltip:Show()
-diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
---- a/NQT/SmartBuff.lua
-+++ b/NQT/SmartBuff.lua
-@@ -932,6 +932,7 @@
- local shiftIDs={[5487]="bear",[9634]="bear",[768]="cat",[1066]="aquatic",[783]="travel"}
- local shiftFrame
- local shiftIdle="#showtooltip\n/stopmacro"
-+local shiftTooLong="Smart Shift exceeds WoW's macro limit in this language."
- function AT.GetSmartShiftPreference()
-     return AT.db and safe(AT.db.smartShiftCat)==true and safe(AT.db.smartShiftBear)~=true and "cat" or "bear"
- end
-@@ -981,11 +982,17 @@
-     end
-     if preferred then
-         local alternate=preferred==forms.bear and forms.cat or preferred==forms.cat and forms.bear
--        local condition="[combat,noform:"..indices(preferred).."]"
-+        -- These travel and indoor alternatives also match the same
-+        -- preferred form in combat. Removing redundant combat tests
-+        -- preserves the native choice while saving macro-body bytes for
-+        -- localized names. Without travel, both combat branches reduce
-+        -- to one ordinary noform condition.
-+        local preferredIndices=indices(preferred)
-+        local condition
-         if forms.travel then
--            condition=condition.."[nocombat,form:"..indices(forms.travel).."][nocombat,indoors,noform:"..indices(preferred).."]"
-+            condition="[combat,noform:"..preferredIndices.."][form:"..indices(forms.travel).."][indoors,noform:"..preferredIndices.."]"
-         else
--            condition=condition.."[nocombat,noform:"..indices(preferred).."]"
-+            condition="[noform:"..preferredIndices.."]"
-         end
-         if forms.aquatic then condition="[swimming,form:"..indices(forms.aquatic).."]"..condition end
-         add(condition,preferred)
-@@ -997,14 +1004,21 @@
-     end
-     if #clauses==0 then return shiftIdle,"No usable shapeshift forms learned yet." end
-     local command="#showtooltip\n/cast "..table.concat(clauses,";")
--    if #command+#"# NQT:smart-shift:v1"+1>255 then return nil,"Smart Shift exceeds WoW's macro limit in this language." end
-+    if #command+#"# NQT:smart-shift:v1"+1>255 then return nil,shiftTooLong end
-     return command
- end
- function AT.RefreshSmartShift()
-     if not AT.db or shortClass()~="DRUID" or call(InCombatLockdown)~=false or not AT.SyncSmartShiftAction then return end
-     if AT.db.enabled==false then return AT.SyncSmartShiftAction(shiftIdle,false) end
-     local command,why=AT.BuildSmartShiftMacro()
--    if not command then return false,why end
-+    if not command then
-+        -- A completely known new form bar that exceeds the native limit
-+        -- must not leave older stance indices on the character's owned
-+        -- macro. Never create a new idle macro; normal refresh restores
-+        -- it when a valid body becomes available.
-+        if why==shiftTooLong then AT.SyncSmartShiftAction(shiftIdle,false) end
-+        return false,why
-+    end
-     return AT.SyncSmartShiftAction(command,false)
- end
- function AT.SetSmartShiftPreference(key)
