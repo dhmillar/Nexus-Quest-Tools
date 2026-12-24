@@ -7,7 +7,11 @@ local supportedBuilds={ [71139]=true,[71309]=true,[71346]=true }
 -- Forever b71427 exports identical stock PaperDoll weapon-skill and
 -- inventory/tooltip contracts. Admit these separately; other capabilities
 -- do not inherit either witness.
-local equippedWeaponSkillBuilds={ [71427]=true,[71542]=true }
+-- b71619 native SkillInfo/Item documentation and Camelot PaperDollFrameStats
+-- verified against Gethe/wow-ui-source 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac.
+local equippedWeaponSkillBuilds={ [71427]=true,[71542]=true,[71619]=true }
+local weaponSkillRetryBuilds={ [71542]=true,[71619]=true }
+local gearCombatReceiptBuilds={ [71427]=true,[71542]=true }
 local missingEnhancementBuilds={ [71427]=true }
 -- Names, positions and native inventory IDs are checked against the active
 -- stock paper doll. Cosmetic/stack counters (shirt/tabard/ammo) are not gear.
@@ -757,7 +761,7 @@ function AT.GetCharacterEquippedWeaponSkills()
             local link=safe(GetInventoryItemLink,"player",slot[1])
             local id=itemPayload(link)
             if id then
-                local known,pending=weaponSkill(slot[2],link,id,memo,build==71542 and native==slot[1])
+                local known,pending=weaponSkill(slot[2],link,id,memo,weaponSkillRetryBuilds[build]==true and native==slot[1])
                 if known then out[#out+1]={slot=slot[1],label=known.label,rank=known.rank}
                 elseif pending and retryableWeaponLink(link) then
                     -- At most the three exact equipped slots; equal base
@@ -773,7 +777,7 @@ function AT.ResolveCharacterEquippedWeaponSkill(receipt)
     local slotID,id,wanted=field(receipt,"slot"),field(receipt,"id"),field(receipt,"link")
     if not (integer(slotID,18) and integer(id,2147483647) and text(wanted)) then return end
     local supported,_,build=knownRules(equippedWeaponSkillBuilds)
-    if not supported or build~=71542 then return end
+    if not supported or not weaponSkillRetryBuilds[build] then return end
     for _,slot in ipairs(equippedWeaponSlots) do
         if slot[1]==slotID then
             if safe(GetInventorySlotInfo,slot[2])~=slot[1] then return end
@@ -1210,7 +1214,7 @@ paint=function()
             ui.frame:Show()
     end
     if wall then packNotes(notes,native,wall,noteSize) end
-    if (checkLevel or checkDetail) and (rules or knownRules(equippedWeaponSkillBuilds)) then
+    if (checkLevel or checkDetail) and (rules or knownRules(gearCombatReceiptBuilds)) then
         local ch,character,guid=gearOwner()
         if ch then
             renderReceipt={frame=ch,character=character,guid=guid,db=AT.db,paper=paper,level=checkLevel,detail=checkDetail,
