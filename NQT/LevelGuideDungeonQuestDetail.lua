@@ -244,8 +244,8 @@ function AT.GetDungeonDossierXP(row,cache,visibleEarned)
     end
     local picked=call(AT.SummarizeLevelGuideQuestSearchXP,{row},nil,cache.xp)
     if get(picked,"reportedCount")==1 then return showXP(picked.reportedXP).." XP · game reported" end
-    if get(picked,"estimatedCount")==1 then return "~"..showXP(picked.estimatedXP).." XP · estimate" end
-    if get(picked,"referenceCount")==1 then return "~"..showXP(picked.referenceXP).." XP · same-level reference" end
+    if get(picked,"estimatedCount")==1 then return showXP(picked.estimatedXP).." XP · estimate" end
+    if get(picked,"referenceCount")==1 then return showXP(picked.referenceXP).." XP · current-level reference" end
     if get(picked,"completedCount")==1 then return "Earned XP unrecorded" end
     if get(picked,"capped")==true then return "No leveling XP at cap" end
     return "XP not verified"

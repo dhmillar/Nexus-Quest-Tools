@@ -19463,6 +19463,7 @@ do
 -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/d74e924305bd6b602a99ee6973e0d3b0c6b6ea89/data/wowf/1.60.1.71346/quests.enUS.json
 -- These records do not assert a new completion prerequisite or a live offer.
 local separateFollowups={
+    [135]={132,"The Defias Brotherhood",1327,18,18,3,3},
     [161]={199,"A Dark Threat Looms",2563,18,18,5,5},
     [724]={723,"Prospect of Faith",4635,40,40,4,5},
     [831]={830,"The Admiral's Orders",4883,7,7,5,5},
@@ -19472,8 +19473,20 @@ local separateFollowups={
     [1319]={1253,"The Black Shield",5919,35,35,2,1},
     [4883]={4882,"Guarding Secrets",12558,59,59,3,5},
 }
-local function exactStep(d,name,item,level,tier)
-    if not (field(d,9)==name and field(d,2)==level and field(d,6)==tier) then return false end
+-- Efficient Games (https://efficient.games), CC BY 4.0. Exact 71542
+-- quest capture blob 6815dd40d4937bfd33050de2f3b331faa77ffdeb and
+-- exact 71619 capture blob b568b4e5 (partial capture). Include only
+-- distinct typed objective records with the exact nextQuestId edge and
+-- independently retained sole predecessor plus actual area membership.
+-- The narrower 71619 set deliberately does not inherit missing captures.
+local separateFollowupBuilds={
+    [71346]={[161]=true,[724]=true,[831]=true,[1183]=true,[1196]=true,[1245]=true,[1319]=true,[4883]=true},
+    [71542]={[135]=true,[161]=true,[724]=true,[831]=true,[1183]=true,[1196]=true,[1245]=true,[1319]=true,[4883]=true},
+    [71619]={[724]=true,[1319]=true},
+}
+local function exactStep(d,name,item,level,tier,strict)
+    if not (field(d,9)==name and field(d,2)==level and field(d,6)==tier)
+        or strict and field(d,7)~=1 then return false end
     local goals=field(d,10)
     local goal=field(goals,1)
     return type(goals)=="table" and #goals==1 and field(goal,1)==2 and field(goal,2)==item and field(goal,3)==1
@@ -19488,14 +19501,28 @@ function AT.IsLevelGuideSeparateLockedFollowup(parent,child,area,mode)
         or child.eligible~=true or child.lowXP or child.journeyUnavailable
         or parent.name~=proof[2] or child.name~=proof[2] then return false end
     local version,build=safe(GetBuildInfo)
-    if version~="1.60.1" or build~=71346 and build~="71346" then return false end
+    if version~="1.60.1" then return false end
+    local buildID= (build==71346 or build=="71346") and 71346
+        or (build==71542 or build=="71542") and 71542
+        or (build==71619 or build=="71619") and 71619
+    local admitted=buildID and separateFollowupBuilds[buildID]
+    if not admitted or not admitted[childID] then return false end
+    local strict=buildID~=71346
+    -- Recheck ordinary live ownership and disabled/failed state before
+    -- disambiguating the later reward on newer clients. This never makes
+    -- the still-locked follow-up actionable or counts it as current XP.
+    if strict and (parent.status~="In log" and parent.status~="Turn in"
+        or safe(Q and Q.IsFailed,proof[1])~=false
+        or safe(Q and Q.IsQuestDisabledForSession,proof[1])~=false
+        or safe(Q and Q.IsQuestDisabledForSession,childID)~=false
+        or safe(Q and Q.IsQuestFlaggedCompleted,proof[1])~=false) then return false end
     local locale=safe(GetLocale)
     if locale~="enUS" and locale~="enGB" then return false end
     local data=AT.ForeverLevelGuideQuests
     local chain=field(field(AT.NQTDB,"GuideChainPredecessors"),childID)
     return type(chain)=="table" and #chain==1 and field(chain,1)==proof[1]
-        and exactStep(field(data,proof[1]),proof[2],proof[3],proof[4],proof[6])
-        and exactStep(field(data,childID),proof[2],proof[3],proof[5],proof[7])
+        and exactStep(field(data,proof[1]),proof[2],proof[3],proof[4],proof[6],strict)
+        and exactStep(field(data,childID),proof[2],proof[3],proof[5],proof[7],strict)
         and safe(Q and Q.IsOnQuest,proof[1])==true and safe(Q and Q.IsFailed,proof[1])~=true
         and safe(Q and Q.IsOnQuest,childID)==false and safe(Q and Q.IsQuestFlaggedCompleted,childID)==false
 end
@@ -19606,14 +19633,17 @@ end
 function AT.ProjectLevelGuideCurrentLevels(level,xp)
     if not positive(level) or safe(UnitLevel,"player")~=level then return end
     local progress,threshold=safe(UnitXP,"player"),safe(UnitXPMax,"player")
-    local _,nativeBuild=safe(GetBuildInfo)
+    local version,nativeBuild=safe(GetBuildInfo)
     local levels=AT.NQTDB and AT.NQTDB.GuideLevelXP
     -- The current native bar is usable on its own. Future thresholds
-    -- require both the observed Forever build and a matching curve.
-    -- Native LevelExperience is identical through 71346 (all 59 steps).
-    -- An unknown future build or mismatched live XP bar still stops at the current threshold.
-    local matches=(nativeBuild==71139 or nativeBuild=="71139" or nativeBuild==71309 or nativeBuild=="71309"
-        or nativeBuild==71346 or nativeBuild=="71346")
+    -- require the exact Forever version/build and a matching live curve.
+    -- Wago LevelExperience ContentSetID 0, exact 1.60.1 builds 71427,
+    -- 71542 and 71619 all match all 59 shipped GuideLevelXP thresholds.
+    -- https://wago.tools/db2/LevelExperience/csv?build=1.60.1.71619
+    -- Unverified versions/builds or mismatched bars stop at this threshold.
+    local matches=version=="1.60.1" and (nativeBuild==71139 or nativeBuild=="71139" or nativeBuild==71309 or nativeBuild=="71309"
+        or nativeBuild==71346 or nativeBuild=="71346" or nativeBuild==71427 or nativeBuild=="71427"
+        or nativeBuild==71542 or nativeBuild=="71542" or nativeBuild==71619 or nativeBuild=="71619")
         and levels and positive(threshold) and levels[level]==threshold
     return AT.ProjectLevelGuideLevels(level,xp,progress,threshold,matches==true)
 end

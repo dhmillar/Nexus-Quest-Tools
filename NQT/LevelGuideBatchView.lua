@@ -3582,7 +3582,8 @@ local function prospectProgress(area,level,plan)
     local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,level,xp)
     local projection=gain and (ending==60 and "Est. level 60"
         or not full and ((estimated>0 and "Could reach level " or "At least level ")..ending)
-        or (gain<.01 and "Est. <0.01 levels" or ("Est. +%.2f levels"):format(math.floor(gain*100)/100)))
+        or (gain<.01 and "Est. <0.01 levels" or ("Est. +%.2f levels"):format(math.floor(gain*100)/100))
+            ..(id(ending) and ending>level and (" (L%d)"):format(ending) or ""))
     return projection and (unknown>0 and projection.." from listed XP" or projection)
 end
 local function prospectPreview(area,level,top,comparison)
@@ -3612,7 +3613,7 @@ local function prospectPreview(area,level,top,comparison)
         if catalog.requires then parts[#parts+1]=catalog.requires.." prerequisite checks" end
         if catalog.starts>0 then parts[#parts+1]=catalog.starts.." catalog starts to check" end
         if catalog.rewardModel and catalog.totalCount>0 then
-            parts[#parts+1]=catalog.known>0 and ("~"..rewardNumber(catalog.totalXP).." total XP at level "..level)
+            parts[#parts+1]=catalog.known>0 and ("Est. "..rewardNumber(catalog.totalXP).." catalog XP at level "..level)
                 or "Total XP unknown"
             if catalog.totalUnknown>0 then parts[#parts+1]=catalog.totalUnknown.." reward(s) unknown" end
         else
@@ -7598,7 +7599,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         else _,_,estimated,unknown,_,_,modelZero=AT.GetLevelingPartyPlanEvidence(a) end
         local info={}
         if estimated>0 then info[#info+1]=fmt(estimated).." est. XP" end
-        if modelZero>0 then info[#info+1]=modelZero.." at ~0 XP" end
+        if modelZero>0 then info[#info+1]=modelZero.." at est. 0 XP" end
         if unknown>0 then info[#info+1]=unknown.." unknown" end
         self.estimate:SetText(#info>0 and table.concat(info," / ") or "")
         local projection=prospectProgress(a,w.result.level,not preview)
@@ -7879,7 +7880,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             if alternate then chart:ShowFieldMap(variant.map,nil,nil)
             else chart:ShowFieldMap(e.map,e.x,e.y) end
         end
-        local info=item.fee and "Offer confirmed; payout deferred" or e.directActor and "Talking to the giver" or e.from and (e.from<8 and "At the marker" or ("~%d yd direct"):format(math.floor(e.from+.5)))
+        local info=item.fee and "Offer confirmed; payout deferred" or e.directActor and "Talking to the giver" or e.from and (e.from<8 and "At the marker" or ("Est. %d yd direct"):format(math.floor(e.from+.5)))
             or e.nativeChildPoint and "Verified native pickup marker"
             or not e.coords and "No exact start" or not item.actionable and "Recorded start" or at and "Local offer" or "Remote offer"
         if not alternate and info=="Remote offer" and id(exteriorScene) and exteriorScene==w.result.currentMap
@@ -11793,7 +11794,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             self.tag:SetText(here and ("CHAPTER CHECK / "..here) or "LOCAL CHAPTER CHECK")
             self.title:SetText("Check the next chapter nearby")
             self.summary:SetText(("%s / %s (%s)."):format(check.name,proof.actor,check.recordedPoint))
-            local xp=proof.estimatedXP and ("~"..rewardNumber(proof.estimatedXP).." XP if offered.") or "XP unknown."
+            local xp=proof.estimatedXP and ("Est. "..rewardNumber(proof.estimatedXP).." XP if offered.") or "XP unknown."
             local paid=proof.priorCount>1 and ("Completed all "..proof.priorCount.." required steps.")
                 or proof.priorTitle==check.name and "Previous step completed."
                 or ("Completed "..proof.priorTitle..".")
@@ -11917,12 +11918,12 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         end
         self.summary:SetText(courier and (courier[3].."\n"..courier[4].." / "..courier[5]) or summary)
         local prior=plan.prior and ("After "..plan.prior..". ") or ""
-        local reward=plan.estimate~=nil and ("First stop ~"..rewardNumber(plan.estimate).." XP.") or "First reward unknown."
+        local reward=plan.estimate~=nil and ("First stop: est. "..rewardNumber(plan.estimate).." XP.") or "First reward unknown."
         if plan.zoneEstimate~=nil and id(plan.referenceLevel) then
-            reward=("Zone ~%s XP at L%d if offered."):format(rewardNumber(plan.zoneEstimate),plan.referenceLevel)
+            reward=("Zone est. %s XP at L%d if offered."):format(rewardNumber(plan.zoneEstimate),plan.referenceLevel)
                 .. ((plan.zoneUnknown or 0)>0 and (" "..plan.zoneUnknown.." unknown.") or "")
                 .. ((plan.zoneArchived or 0)>0 and (" "..plan.zoneArchived.." older est.") or "")
-                .. (plan.estimate~=nil and (" First ~"..rewardNumber(plan.estimate).." XP.") or " First reward unknown.")
+                .. (plan.estimate~=nil and (" First est. "..rewardNumber(plan.estimate).." XP.") or " First reward unknown.")
         end
         local note=("%s%d recorded %s here. %s %s%s"):format(prior,plan.count,
             plan.count==1 and "start" or "starts",waiting and "Local offers are loading; pickup not confirmed." or "Pickup not confirmed.",

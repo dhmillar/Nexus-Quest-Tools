@@ -133,14 +133,14 @@ local function labels(e,dungeon)
         if e.dungeonOffers>a then scope=scope..(" / %d dungeon-wide"):format(e.dungeonOffers) end
         local picked=r>0 or z>0
         local xp=picked and ("This quest: %s XP reported"):format(numbers(r))
-            or s>0 and ("This quest: ~%s XP"):format(numbers(s)) or "This quest: XP unknown"
+            or s>0 and ("This quest: est. %s XP"):format(numbers(s)) or "This quest: XP unknown"
         return scope,xp,"Payout after quest completion"
     end
     return dungeon and (a==1 and "1 eligible pickup" or a.." eligible pickups")
         or (a==1 and "1 available quest" or a.." available quests"),
         ("Reported %s  /  Est. %s XP"):format((r>0 or z>0) and numbers(r) or "—",(s>0 or m>0) and numbers(s) or "—"),
         (dungeon and "Payout after quest completion"
-            or (u.." unknown "..(u==1 and "reward" or "rewards"))..(m>0 and ("  /  %d at ~0 XP"):format(m) or "")
+            or (u.." unknown "..(u==1 and "reward" or "rewards"))..(m>0 and ("  /  %d at est. 0 XP"):format(m) or "")
                 ..(l>0 and ("  /  %d scouts"):format(l) or ""))
 end
 local function sortedDecision(d)
