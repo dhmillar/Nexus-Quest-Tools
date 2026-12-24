@@ -4409,11 +4409,10 @@ function AT.LevelGuidePartyPreference(w)
     local owner,guid=AT.char,safe(UnitGUID,"player")
     if w.partyOwner==owner and w.partyGUID==guid then return end
     w.partyOwner,w.partyGUID=owner,guid
-    local choice=owner and owner.levelGuidePartySize
-    if plain(choice) and type(choice)=="string" then choice=tonumber(choice) end
-    local manual=positive(choice) and choice%1==0 and choice<=5
-    w.partyAuto=not manual
-    w.size=manual and choice or 1
+    -- The visible guide now always uses verified nearby party detection.
+    -- Ignore legacy manual party selections without rewriting saved data.
+    w.partyAuto=true
+    w.size=1
 end
 -- A required payout cannot already have happened while its exact
 -- prerequisite is live in this character's quest log. Restrict this
@@ -6508,6 +6507,21 @@ function AT.BuildLevelGuide(playerLevel,size)
                     p.top10Catalog=p.top10Catalog or {}
                     p.top10Catalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,top10Eligible=true,
                         locked=not not pendingChain,held=h~=nil,offered=liveOffer==true}
+                end
+                -- Passive future-level census: never grants a current offer, pin or route.
+                if not fieldPoints.top10Eligible and d and plausible and positive(minLevel) and minLevel>level
+                    and minLevel<=60 and minLevel==d[1] and positive(qLevel) and qLevel==d[2]
+                    and not fieldPoints.awaitingPlayer and factionOkay and raceOkay and classOkay and eligible
+                    and fieldPoints.top10SessionEvidence and type(pickupOwner)=="table"
+                    and validName(pickupGUID) and pickupGUID:match("^Player%-%d+%-%x+$")
+                    and level==reported and historyLoaded and isDone==false and not h and not liveOffer
+                    and not (blockedStarts[q] or hiddenQuestIDs[q] or retired[q] or pending[q] or listedQuestIDs[q])
+                    and not (AT.GetLevelGuideCampingSkill(q,d) or AT.GetLevelGuideSalveSkill(q,d) or campaign and campaign[10])
+                    and (p.kind=="zone" or p.kind=="dungeon")
+                    and AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,minLevel,minLevel,factionRule,p,false) then
+                    p.top10FutureCatalog=p.top10FutureCatalog or {}
+                    p.top10FutureCatalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,top10Eligible=false,
+                        futureOnly=true,locked=not not pendingChain}
                 end
                 if (isDone~=true or repeatHeld) and (h or liveOffer or recordedGiver or carriedLead or locked) then
                     local failed=h~=nil and safe(Q and Q.IsFailed,q)
@@ -20786,11 +20800,11 @@ render=function(reopenArt,searchMapPayout)
     w.partyChoice.caption:SetText(w.partyAuto and (nearby and ("Auto ("..(1+#nearby.levels)..")") or autoUnknown and "Auto: Check" or "Auto: Solo")
         or w.size==1 and "Solo" or (w.size.." players"))
     local guideTab=journey and not ranking and w.batchView.levelingOverviewMode=="steps"
-    w.sectionNav:Paint(journey and (ranking and "rank" or guideTab and "guide" or "leveling") or w.mode)
+    w.sectionNav:Paint(journey and (ranking and "rank" or guideTab and "guide" or "leveling") or w.mode=="zones" and w.localQuestReview and "localReview" or w.mode)
     local levelText=not positive(result.level) and "Level unavailable" or ("Level %d"):format(result.level)
     if journey and result.awaitingPlayer then levelText=levelText.."   /   Waiting for player details" end
     local section=journey and (ranking and "Top 10 Zones" or guideTab and "Guide" or "Leveling")
-        or questSearch and "Quest Search" or w.mode=="dungeons" and "Dungeons" or "Zone details"
+        or questSearch and "Quest Search" or w.mode=="dungeons" and "Dungeons" or w.localQuestReview and "Review Local Quest" or "Zone details"
     w.headerSub:SetText(questSearch and levelText or section.."   /   "..levelText)
     w.RefreshSuntaraRecovery()
     if questSearch then
@@ -23529,17 +23543,15 @@ local function buildWindow()
             if face then o:SetFont(face,size,flags) end
         end
         local header=label(n,"GameFontHighlightSmall","LEVEL GUIDE",accent);textSize(header,11)
-        local footer=label(n,"GameFontHighlightSmall","WOW FOREVER",dim);textSize(footer,10)
         local rule=fill(n,"BORDER",{.37,.29,.19,1})
         local selection,sidebar="leveling",false
         n.sections={}
         function n:Attach(b,key,caption,subtitle,order)
             -- Preserve the caller's exact callbacks and ownership rules.
             b.key,b.guideOrder=key,order
-            b.caption:SetWordWrap(false);textSize(b.caption,14)
+            b.caption:SetWordWrap(false);textSize(b.caption,(b.key=="guide" or b.key=="localReview") and 11 or 14)
             b.caption:SetJustifyH("LEFT")
-            b.subline=label(b,"GameFontHighlightSmall",subtitle,dim);textSize(b.subline,11)
-            b.subline:SetWordWrap(false)
+            b.subsection=key=="guide" or key=="localReview"
             b.stripe=fill(b,"BORDER",accent)
             b.rim=fill(b,"BORDER",{.45,.36,.23,1})
             b.wash:SetColorTexture(.98,.84,.58,.10)
@@ -23568,21 +23580,19 @@ local function buildWindow()
             self.railWidth=span
             place(self,canvas,13,sidebar and 66 or 55,sidebar and 143 or ww-26,
                 sidebar and hh-82 or 29)
-            header:SetShown(sidebar);footer:SetShown(sidebar);rule:SetShown(sidebar)
+            header:SetShown(sidebar);rule:SetShown(sidebar)
             if sidebar then
                 place(header,self,12,12,120,15)
                 place(rule,self,12,31,119,1)
-                place(footer,self,12,hh-108,120,15)
             end
             local compactWidth=math.floor((self:GetWidth()-16)/#self.sections)
             for i,b in ipairs(self.sections) do
-                local bw,bh=sidebar and 127 or compactWidth,sidebar and 49 or 27
-                place(b,self,sidebar and 8 or (i-1)*(bw+5),sidebar and (42+(i-1)*55) or 0,bw,bh)
+                local indent=sidebar and b.subsection and 16 or 0
+                local bw,bh=sidebar and 127-indent or compactWidth,sidebar and 30 or 27
+                place(b,self,sidebar and 8+indent or (i-1)*(bw+5),sidebar and (42+(i-1)*35) or 0,bw,bh)
                 place(b.rim,b,0,bh-1,bw,1)
                 place(b.stripe,b,0,1,3,bh-2)
-                place(b.caption,b,12,sidebar and 7 or 4,bw-19,19)
-                place(b.subline,b,12,27,bw-18,15)
-                b.subline:SetShown(sidebar)
+                place(b.caption,b,b.subsection and 6 or 10,sidebar and 6 or 4,bw-12,19)
             end
             return span
         end
@@ -23912,7 +23922,7 @@ local function buildWindow()
             if w.layout then w.layout() end
             render()
         end)
-        w.sectionNav:Attach(w.tabs[mode],mode,d[2],"Instance quests",4)
+        w.sectionNav:Attach(w.tabs[mode],mode,d[2],"Instance quests",5)
     end
     function w:HasJourneyLocationChanged()
         local result=self.result
@@ -24088,6 +24098,7 @@ local function buildWindow()
         w.batchView=AT.CreateLevelGuideBatchView(w,page,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
         if w.batchView then
             local function openLeveling(guideMode)
+                w.localQuestReview=nil
                 local leavingSearch=w.questSearchPanel and w.questSearchPanel:IsVisible()
                 local resumingPayout=leavingSearch and w.deferredSearchPayout
                 local searchResume=leavingSearch and w.result
@@ -24128,6 +24139,26 @@ local function buildWindow()
             w.guideTab=button(w.sectionNav,"Guide",107,21,0,0,function()openLeveling(true)end)
             w.sectionNav:Attach(w.batchTab,"leveling","Leveling","Best place to level",1)
             w.sectionNav:Attach(w.guideTab,"guide","Guide","Live quest steps",2)
+            w.localReviewTab=button(w.sectionNav,"Review Local Quest",107,21,0,0,function()
+                openLeveling(true)
+                if not (w.batchView and w.batchView:IsShown() and w.batchView.areaMode=="leveling"
+                    and w:RefreshJourneyEvidence()) then return end
+                local view=w.batchView
+                local snapshot=w.result
+                local recovery=view.areaPicker and view.areaPicker.recovery
+                local work=recovery and safe(recovery.ReadCurrentWork,recovery)
+                local place,quest=work and work.place,work and work.quest
+                if not place then
+                    for _,p in ipairs(snapshot.places or {}) do
+                        if p.kind=="zone" and p.map==snapshot.currentMap then place=p;break end
+                    end
+                end
+                if place and w.ShowJourneyAreaInBrowser then
+                    w.localQuestReview=true
+                    w.ShowJourneyAreaInBrowser(place,quest)
+                end
+            end)
+            w.sectionNav:Attach(w.localReviewTab,"localReview","Review Local Quest","Inspect current quest or local quest list",3)
             if w.batchView.ShowTopZones then
                 w.rankTab=button(w.sectionNav,"Top 10 Zones",105,21,0,0,function()
                     rememberCurrentBrowseTab()
@@ -24141,7 +24172,7 @@ local function buildWindow()
                         w.headerSub:SetText("Top 10 could not refresh. Click Top 10 Zones to retry.")
                     end
                 end)
-                w.sectionNav:Attach(w.rankTab,"rank","Top 10 Zones","Compare areas",3)
+                w.sectionNav:Attach(w.rankTab,"rank","Top 10 Zones","Compare areas",4)
             end
         end
     end
@@ -24169,7 +24200,7 @@ local function buildWindow()
             if w.layout then w.layout() end
             render()
         end)
-        w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",5)
+        w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",6)
     end
     function w:RecheckStockadeCollectReview(work)
         local r=self.result
@@ -24266,7 +24297,7 @@ local function buildWindow()
         if w.scaleMenu then w.scaleMenu:Hide() end
     end)
     w.partyChoice:ClearAllPoints();w.partyChoice:SetPoint("TOPRIGHT",-81,-10)
-    w.partyChoice:SetFrameLevel(close:GetFrameLevel())
+    w.partyChoice:SetFrameLevel(close:GetFrameLevel());w.partyChoice:Hide()
     w.partyChoice:SetScript("OnEnter",function(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
@@ -24324,7 +24355,7 @@ local function buildWindow()
         menu:Hide()
         if w.npcMenu then w.npcMenu:Hide() end
     end)
-    w.scaleButton:ClearAllPoints();w.scaleButton:SetPoint("TOPRIGHT",-163,-10)
+    w.scaleButton:ClearAllPoints();w.scaleButton:SetPoint("TOPRIGHT",-81,-10)
     w.scaleButton:SetFrameLevel(close:GetFrameLevel())
     guideWheel(w.scaleButton,function() end)
     local function scaleWheel(_,delta)

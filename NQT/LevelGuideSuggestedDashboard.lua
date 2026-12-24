@@ -126,9 +126,9 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
     end
     fill(d,deep):SetAllPoints()
     d.head=fill(d,panel);d.accent=fill(d,gold,"ARTWORK")
-    d.heading=text(d,ink,24);d.subtitle=text(d,muted,12)
-    d.steps=theme.button(d,"Open Guide  >",112,24,0,0,function()
-        if d:IsShown() and validContext(d.snapshot) then showSteps() end
+    d.heading=text(d,ink,24);d.subtitle=text(d,muted,12);d.zoneSplit=text(d,muted,11)
+    d.steps=theme.button(d,"Plan  >",112,24,0,0,function()
+        if d:IsShown() and d.area and validContext(d.snapshot) then showSteps(d.area,d.snapshot) end
     end)
     d.actionStrip=CreateFrame("Frame",nil,d);fill(d.actionStrip,panel):SetAllPoints()
     d.actionIcon=d.actionStrip:CreateTexture(nil,"ARTWORK")
@@ -459,6 +459,18 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         if p and self.actionPaneLevel and p.SetFrameLevel then p:SetFrameLevel(self.actionPaneLevel) end
         self.actionPane,self.actionPaneLevel=nil,nil
     end
+    function d:RefreshXPProjection()
+        local z,s=self.zoneTotals,self.snapshot
+        if not (z and s and validContext(s) and AT.ProjectCurrentLevelingZoneXP) then return end
+        local o=z.optimal or z.total
+        local function levels(g)
+            local r=AT.ProjectCurrentLevelingZoneXP(g.xp,s.level,{unknownRewards=g.unknown})
+            if r and r.levelsGained~=nil then return (r.minimumLevels or g.unknown>0) and tostring(r.levelsGained).."+" or tostring(r.levelsGained) end
+            return "—"
+        end
+        self.metrics[5].value:SetText(levels(o).." / "..levels(z.total))
+        self.metrics[5].note:SetText("Now / overall estimate")
+    end
     function d:Paint(a,s,z,rank,passive,width,height,actionPane,nextAction,summary,guide)
         if not (validContext(s) and a and z and z.total and width>=560 and height>=330) then self:Hide();return false end
         self:DetachActionPane()
@@ -474,18 +486,21 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         box(self,parent,0,0,width,height)
         box(self.head,self,0,0,width,56);box(self.accent,self,0,0,3,56)
         lab(self.heading,self,13,5,width-146,28,(guide and "Guide · " or "")..(clean(a.name) or "Suggested zone"))
-        lab(self.subtitle,self,13,34,width-146,16,(guide and "LIVE NEXT ACTION · Current location"
-            or passive and "CATALOG OPPORTUNITY · Preview; availability may change" or "SUGGESTED LEVELING AREA")..
+        lab(self.subtitle,self,13,34,width-146,16,(guide and (rank==1 and "LIVE PLAN TARGET · Verified current action first" or "LIVE NEXT ACTION · Current location")
+            or rank==1 and "BEST CURRENT XP RATE · Estimated quest fit" or "SUGGESTED LEVELING AREA · Check available offers")..
             "  ·  Level "..s.level.."  ·  "..(clean(s.levelingOfferIdentity.faction) or "Faction unavailable")..(rank and rank>0 and "  ·  #"..rank or ""))
         box(self.steps,self,width-126,16,112,25)
         self.steps:SetShown(not guide)
         local t=z.total
-        local function count(g) return g.unavailable and "No verified total" or g.count.." eligible quests" end
-        local specs={{"TOTAL QUEST XP",shortXP(t),count(t)},
-            {"REGULAR XP",shortXP(z.outdoor),count(z.outdoor)},
-            {"DUNGEON XP",shortXP(z.dungeon),count(z.dungeon)},
-            {"EST. TIME",time(t),t.modeled>0 and "Modeled estimate" or "Source estimate"},
-            {"EST. XP / HOUR",t.xpHour and fmt(t.xpHour) or "Unknown",t.unknown>0 and "Partial XP coverage" or "Quest XP only"}}
+        local o=z.optimal or t
+        self.zoneTotals=z
+        lab(self.zoneSplit,self,8,128,width-16,15,"Regular: "..shortXP(z.outdoor).."  ·  Dungeon: "..shortXP(z.dungeon).."  ·  Deferred: "..shortXP(z.deferred or t))
+        local function count(g) return g.unavailable and "No verified total" or g.count.." quests" end
+        local specs={{"OPTIMAL NOW XP",shortXP(o),count(o)},
+            {"TOTAL QUEST XP",shortXP(t),count(t)},
+            {"OPTIMAL TIME",time(o),o.modeled>0 and "Modeled estimate" or "Source estimate"},
+            {"OPTIMAL XP / HOUR",o.xpHour and fmt(o.xpHour) or "Unknown",o.unknown>0 and "Partial XP coverage" or "Current solo-fit quests"},
+            {"LEVELS GAINED","—","From current XP"}}
         local cw=math.floor((width-24)/5)
         for i,f in ipairs(self.metrics) do
             local v=specs[i]
@@ -495,17 +510,18 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
             lab(f.value,f,7,22,cw-14,24,v[2])
             lab(f.note,f,7,47,cw-14,13,v[3])
         end
-        local top=130
+        self:RefreshXPProjection()
+        local top=148
         local actionTitle=clean(nextAction)
         self.actionStrip:SetShown(not guide and actionTitle~=nil)
         if not guide and actionTitle then
-            box(self.actionStrip,self,4,130,width-8,58)
+            box(self.actionStrip,self,4,148,width-8,58)
             box(self.actionIcon,self.actionStrip,10,10,32,32)
             lab(self.actionTitle,self.actionStrip,52,7,width-70,19,"CURRENT STEP · "..actionTitle)
             local caption=type(summary)=="string" and (not issecretvalue or not issecretvalue(summary))
                 and clean((summary:gsub("[%c]"," "))) or nil
             lab(self.actionSummary,self.actionStrip,52,28,width-70,26,caption or "Open Guide for the current step.")
-            top=194
+            top=212
         end
         local available=height-top-5
         local lw=guide and (width-actionPane:GetWidth()-16) or math.floor(width*.58)

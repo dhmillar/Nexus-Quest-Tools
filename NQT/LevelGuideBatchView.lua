@@ -1804,7 +1804,7 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
         local totals=AT.GetLevelingZoneOpportunityStats(snapshot)
         for _,candidate in ipairs(candidates) do
             local z=totals[candidate.area.id]
-            local t=z and z.total
+            local t=z and z.optimal
             if t and t.known>0 and t.xp>0 then
                 -- Comparable normalized XP and rate anchors tied to the
                 -- player's level; incomplete XP receives only a coverage-
@@ -1814,12 +1814,14 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
                 if t.xpHour and t.xpHour>0 then bonus=bonus+.28*t.xpHour/(t.xpHour+2*xpAnchor) end
                 candidate.rank=candidate.rank+bonus
                 if candidate.withoutLocal then candidate.withoutLocal=candidate.withoutLocal+bonus end
-                candidate.opportunityBonus=bonus
+                candidate.opportunityBonus=bonus;candidate.optimalRate=t.xpHour;candidate.optimalXP=t.xp
             end
         end
     end
     table.sort(candidates,function(a,b)
         if a.tier~=b.tier then return a.tier>b.tier end
+        if (a.optimalRate~=nil)~=(b.optimalRate~=nil) then return a.optimalRate~=nil end
+        if a.optimalRate and a.optimalRate~=b.optimalRate then return a.optimalRate>b.optimalRate end
         if a.rank~=b.rank then return a.rank>b.rank end
         if a.area.verified~=b.area.verified then return a.area.verified>b.area.verified end
         if a.localStart~=b.localStart then return a.localStart==true end
@@ -3673,7 +3675,12 @@ do
             end
             for qid,r in pairs(p.top10Catalog or {}) do
                 -- Capture is primary placement, not a clone per dungeon.
-                if id(qid) and r.id==qid and r.top10Eligible==true and not records[qid] then records[qid]={place=p,record=r} end
+                if id(qid) and r.id==qid and r.top10Eligible==true and (not records[qid] or records[qid].record.futureOnly) then records[qid]={place=p,record=r} end
+            end
+            for qid,r in pairs(p.top10FutureCatalog or {}) do
+                if id(qid) and r.id==qid and r.futureOnly==true and r.top10Eligible==false and not records[qid] then
+                    records[qid]={place=p,record=r}
+                end
             end
         end
         -- Native-only, positively observed quests can also exist before
@@ -3681,7 +3688,7 @@ do
         -- query a remote offer or infer that it is available.
         for _,p in ipairs(snapshot.places or {}) do
             for _,q in ipairs(p.quests or {}) do
-                if id(q.id) and not records[q.id] and q.top10Eligible==true and q.eligible==true and q.confirmed
+                if id(q.id) and (not records[q.id] or records[q.id].record.futureOnly) and q.top10Eligible==true and q.eligible==true and q.confirmed
                     and (q.held or q.status=="Pick up") and safeTitle(q.name) and id(q.min) and id(q.level) then
                     records[q.id]={place=p,record={id=q.id,name=q.name,min=q.min,level=q.level,
                         held=q.held,offered=q.status=="Pick up",top10Eligible=true}}
@@ -3694,10 +3701,12 @@ do
         for _,qid in ipairs(ids) do
             local entry=records[qid]
             local r,p=entry.record,entry.place
-            local q=matchingWitness(qid,r)
+            local q=not r.futureOnly and matchingWitness(qid,r) or nil
             local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
             local exactData=d and d[9]==r.name and d[2]==r.level and d or nil
-            if id(r.min) and r.min<=level and safeTitle(r.name) and id(r.level)
+            local future=r.futureOnly==true and r.top10Eligible==false and exactData and id(r.min) and r.min==exactData[1] and r.min>level
+            local rewardLevel=future and math.max(r.min,math.min(60,r.level-3)) or level
+            if id(r.min) and (r.min<=level or future) and safeTitle(r.name) and id(r.level)
                 and snapshot.completed and snapshot.completed[qid]==false
                 and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[qid]
                     or snapshot.pendingAccepted and snapshot.pendingAccepted[qid]
@@ -3710,17 +3719,17 @@ do
                     and (q.held or q.status=="Pick up") and not (q.levelingPayoutDelay or q.levelingReputationDelay)
                     and (quantity(q.exactXP) and q.exactXP>0 or q.exactXP==0 and q.levelingNoPayout) then
                     amount,quality=q.exactXP,"reported"
-                elseif scope and AT.ReadLevelGuideCurrentObservedXP then
+                elseif not future and scope and AT.ReadLevelGuideCurrentObservedXP then
                     local v,conflict=AT.ReadLevelGuideCurrentObservedXP(qid,level,scope)
                     if conflict then quality="conflict" elseif quantity(v) and v>0 then amount,quality=v,"observed" end
                 end
                 if exactData and amount==nil and quality~="conflict" and AT.EstimateLevelGuideQuestRewardForBuild then
-                    amount,quality=AT.EstimateLevelGuideQuestRewardForBuild(qid,level,r.name,r.level,build)
+                    amount,quality=AT.EstimateLevelGuideQuestRewardForBuild(qid,rewardLevel,r.name,r.level,build)
                 end
                 -- A prior build can supply an explicitly labeled estimate,
                 -- never a claim of a current or confirmed reward.
                 if exactData and amount==nil and quality~="conflict" and AT.EstimateLevelGuideQuestReward71542 then
-                    amount=AT.EstimateLevelGuideQuestReward71542(qid,level,r.name,r.level)
+                    amount=AT.EstimateLevelGuideQuestReward71542(qid,rewardLevel,r.name,r.level)
                     if amount~=nil then quality="archived" end
                 end
                 local membership=read(AT.ForeverDungeonsForQuest,qid)
@@ -3746,7 +3755,7 @@ do
                 for map,names in pairs(targets) do
                     local zone=result["zone:"..map]
                     if not zone then
-                        zone={outdoor=group(),dungeon=group(),total=group(),dungeons={},seen={},place=byMap[map]}
+                        zone={outdoor=group(),dungeon=group(),total=group(),optimal=group(),deferred=group(),bands={},dungeons={},seen={},place=byMap[map]}
                         result["zone:"..map]=zone
                     end
                     -- Count the same reward once per zone, even when it
@@ -3757,8 +3766,18 @@ do
                         if variant then zone.seen[variant]=true end
                         local conditional=r.locked or not (r.held or r.offered)
                             or q and (q.levelingPayoutDelay or q.levelingReputationDelay)
-                        local minutes,timing=AT.EstimateTop10QuestMinutes(r,q,exactData,#names>0,level)
+                        local minutes,timing=AT.EstimateTop10QuestMinutes(r,q,exactData,#names>0,rewardLevel)
+                        local instance=#names>0 and (byName[names[1]] or true) or nil
+                        local fit=AT.ClassifyLevelingOptimalQuest and AT.ClassifyLevelingOptimalQuest(r,q,exactData,snapshot,instance)
+                        local now=fit and fit.bucket=="now"
                         add(zone.total,amount,quality,minutes,timing,conditional)
+                        add(now and zone.optimal or zone.deferred,amount,quality,minutes,timing,conditional)
+                        if fit and fit.bandMin then
+                            local b=zone.bands[fit.bandMin] or {label=fit.bandLabel,total=group(),optimal=group()}
+                            zone.bands[fit.bandMin]=b
+                            add(b.total,amount,quality,minutes,timing,conditional)
+                            if now then add(b.optimal,amount,quality,minutes,timing,conditional) end
+                        end
                         if #names>0 then
                             add(zone.dungeon,amount,quality,minutes,timing,conditional)
                             table.sort(names)
@@ -3771,8 +3790,9 @@ do
             end
         end
         for _,z in pairs(result) do
-            local t=z.total
-            if t.unknown==0 and t.timed==t.count and t.minutes>0 then t.xpHour=math.floor(t.xp*60/t.minutes+.5) end
+            for _,t in ipairs({z.total,z.optimal,z.deferred}) do
+                if t.unknown==0 and t.timed==t.count and t.minutes>0 then t.xpHour=math.floor(t.xp*60/t.minutes+.5) end
+            end
             z.seen=nil
         end
         return result
@@ -3792,20 +3812,15 @@ do
         opportunitySnapshot,opportunityOwner,opportunityGUID,opportunityLevel,opportunityTotals=s,AT.char,who,s.level,totals
         return totals
     end
-    -- Combined reward is the main rank basis. Rate breaks close comparisons
-    -- (within 10% of the highest XP in a band); unknown XP/time never imply
-    -- zero or artificially high efficiency. Bands keep sort transitive.
+    -- Current feasible rate determines the ranking; future, group-dependent,
+    -- trivial and unresolved opportunities never increase the ranked score.
     function AT.SortLevelingTop10ZoneTotals(areas,stats)
-        local highest=0
-        for _,a in ipairs(areas) do local s=stats[a.id];if s then highest=math.max(highest,s.total.xp) end end
-        local band=math.max(1,highest*.1)
         table.sort(areas,function(a,b)
             local x,y=stats[a.id],stats[b.id]
             if not x or not y then if not x and not y then return a.id<b.id end;return x~=nil end
-            x,y=x.total,y.total
+            x,y=x.optimal or x.total,y.optimal or y.total
+            if (x.xp>0)~=(y.xp>0) then return x.xp>0 end
             if (x.known>0)~=(y.known>0) then return x.known>0 end
-            local xb,yb=math.max(0,math.ceil(x.xp/band)-1),math.max(0,math.ceil(y.xp/band)-1)
-            if xb~=yb then return xb>yb end
             if (x.xpHour~=nil)~=(y.xpHour~=nil) then return x.xpHour~=nil end
             if x.xpHour and x.xpHour~=y.xpHour then return x.xpHour>y.xpHour end
             if x.xp~=y.xp then return x.xp>y.xp end
@@ -3813,6 +3828,17 @@ do
             return a.id<b.id
         end)
         return areas
+    end
+    function AT.GetOptimalLevelingZone(snapshot)
+        local totals=AT.GetLevelingZoneOpportunityStats(snapshot)
+        local candidates={}
+        for _,z in pairs(totals) do
+            if z.optimal and z.optimal.known>0 and z.optimal.xp>0 and z.place and z.place.kind=="zone" then
+                candidates[#candidates+1]=z.place
+            end
+        end
+        AT.SortLevelingTop10ZoneTotals(candidates,totals)
+        return candidates[1],totals
     end
 end
 
@@ -14999,6 +15025,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function frame:UpdateAreaProgress(skipRank,affordability)
         if not areaPicker:IsShown() then return end
         -- The unflagged call is the existing PLAYER_XP_UPDATE handler.
+        if not skipRank and self.areaMode=="topZones" and not focusedArea and not affordability then return self:Update() end
+        if not skipRank and areaPicker.suggestedDashboard and areaPicker.suggestedDashboard:IsShown()
+            and areaPicker.suggestedDashboard.RefreshXPProjection then areaPicker.suggestedDashboard:RefreshXPProjection() end
         if not skipRank and self.RefreshNextLevelForecast and self:RefreshNextLevelForecast(nil,nil,not affordability) then return self:Update() end
         local chapter=areaPicker.fieldGuide and areaPicker.fieldGuide.chapterRun
         if self.areaMode=="leveling" and chapter and chapter.twoContacts and chapter.waiting
@@ -15629,7 +15658,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         for j,h in ipairs(comparison.headings) do
             h:SetShown(j==1)
             if j==1 then
-                h:SetText("Remaining XP  •  click a zone to preview and inspect the breakdown")
+                h:SetText("Optimal now  •  click a zone to inspect the full quest forecast")
                 column(h,comparison,18,58,width-8,16)
             end
         end
@@ -15995,6 +16024,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             splitDungeon=comparisonInk(row,"",{.62,.78,.99,1}),
             dungeonNames=comparisonInk(row,"",{.75,.83,.95,1}),
             timeRate=comparisonInk(row,"",{1,.87,.53,1}),
+            optimal=comparisonInk(row,"",{.53,.93,.68,1}),
+            projection=comparisonInk(row,"",{.88,.81,.62,1}),
+            bands=comparisonInk(row,"",{.71,.78,.87,1}),
             liveBG=theme.fill(row,"BORDER",{.15,.22,.20,1}),
             catalogBG=theme.fill(row,"BORDER",{.23,.19,.12,1}),
             fit=theme.fill(row,"ARTWORK",{.23,.22,.18,1}),
@@ -16005,7 +16037,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         for _,color in ipairs({{.50,.78,.54,1},{.47,.68,.91,1},{.96,.73,.36,1}}) do
             card.xp[#card.xp+1]=theme.fill(row,"ARTWORK",color)
         end
-        card.dungeonNames:SetWordWrap(true)
+        card.dungeonNames:SetWordWrap(true);card.bands:SetWordWrap(true)
         card.total:SetWordWrap(false);card.total:SetJustifyH("RIGHT")
         card.totalTag:SetJustifyH("RIGHT");card.caution:SetJustifyH("RIGHT")
         card.hit=CreateFrame("Button",nil,row)
@@ -16062,7 +16094,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if t.conditional>0 then GameTooltip:AddLine(t.conditional.." catalog/conditional quests; check availability and prerequisites.",.92,.77,.56,true) end
                 if t.archived>0 then GameTooltip:AddLine(t.archived.." older-build XP estimates.",.92,.77,.56,true) end
                 if t.unknown>0 then GameTooltip:AddLine(t.unknown.." quest XP values unknown; subtotal only.",.92,.77,.56,true) end
-                GameTooltip:AddLine("Rank compares combined XP, then estimated rate in nearby XP bands. Click for available steps.",.79,.79,.73,true)
+                local o=z.optimal
+                if o then
+                    GameTooltip:AddLine(("Optimal now: %d quests · %s · %s"):format(o.count,top10XP(o),o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"),.53,.93,.68,true)
+                    for k=1,96,5 do local b=z.bands[k]
+                        if b then GameTooltip:AddLine(("Levels %s: %d quests · %s (%d optimal)"):format(b.label,b.total.count,top10XP(b.total),b.optimal.count),.71,.78,.87,true) end
+                    end
+                end
+                GameTooltip:AddLine("Ranks current solo-fit XP/hour, then reachable XP. Future, harder and group quests appear in overall totals only. Forecast assumes current/reference quest XP; rewards may change as you level.",.79,.79,.73,true)
                 GameTooltip:Show();return
             end
             if c and c.starts>0 then
@@ -16093,12 +16132,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         function card:Clear()
             self.view=nil
             for _,k in ipairs({"back","accent","iconBack","icon","total","totalTag","caution","live","catalog",
-                "liveBG","catalogBG","fit","fitMarker","xpBack","hit","splitOutdoor","splitDungeon","dungeonNames","timeRate"}) do self[k]:Hide() end
+                "liveBG","catalogBG","fit","fitMarker","xpBack","hit","splitOutdoor","splitDungeon","dungeonNames","timeRate","optimal","projection","bands"}) do self[k]:Hide() end
             for _,bar in ipairs(self.xp) do bar:Hide() end
         end
         function card:Paint(item,ordinal,refRank,count,reported,estimated,unknown,catalog,level)
             local width=comparison.cardWidth
-            local height=AREA_ROW_HEIGHT+144
+            local height=AREA_ROW_HEIGHT+214
             local color=ordinal and {.68,.55,.29,1} or refRank and {.39,.58,.81,1} or {.38,.37,.34,1}
             if ordinal==1 or refRank==1 then color=ordinal==1 and {.98,.75,.31,1} or {.58,.77,.98,1} end
             self.accent:SetColorTexture(unpack(color))
@@ -16159,27 +16198,45 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 for i,n in ipairs(names) do names[i]=n.." · "..top10XP(z.dungeons[n]) end
                 column(self.dungeonNames,row,10,114,width-20,31)
                 self.dungeonNames:SetText(#names>0 and table.concat(names,"  •  ") or "No dungeon quests");self.dungeonNames:Show()
-                column(self.timeRate,row,10,150,width-112,16)
-                self.timeRate:SetText(top10Duration(t)..(t.xpHour and ("  ·  "..rewardNumber(t.xpHour).." XP/hr") or "  ·  XP/hr unknown"));self.timeRate:Show()
+                column(self.timeRate,row,10,146,width-20,16)
+                self.timeRate:SetText("Total "..top10Duration(t).."  ·  "..(t.xpHour and rewardNumber(t.xpHour).." XP/hr" or "Rate unknown"));self.timeRate:Show()
+                local o=z.optimal or t
+                column(self.optimal,row,10,164,width-20,16)
+                self.optimal:SetText(("Optimal now · %d quests · %s · %s"):format(o.count,top10XP(o),o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"));self.optimal:Show()
+                local function projection(g)
+                    local pr=AT.ProjectCurrentLevelingZoneXP and AT.ProjectCurrentLevelingZoneXP(g.xp,level,{unknownRewards=g.unknown})
+                    if not pr or pr.levelsGained==nil then return "unknown" end
+                    return ((pr.minimumLevels or g.unknown>0) and "at least " or "")..tostring(pr.levelsGained).." levels"
+                end
+                column(self.projection,row,10,182,width-20,16)
+                self.projection:SetText("Gain: "..projection(o).." now / "..projection(t).." overall");self.projection:Show()
+                local bands={}
+                for k=1,96,5 do local b=z.bands and z.bands[k]
+                    if b then bands[#bands+1]=("%s: %d · %s"):format(b.label,b.total.count,top10XP(b.total)) end
+                end
+                column(self.bands,row,10,199,width-20,30)
+                local more=math.max(0,#bands-3)
+                while #bands>3 do bands[#bands]=nil end
+                self.bands:SetText(table.concat(bands,"  |  ")..(more>0 and ("  +"..more.." bands (hover)") or ""));self.bands:Show()
             else
-                for _,k in ipairs({"splitOutdoor","splitDungeon","dungeonNames","timeRate"}) do self[k]:Hide() end
+                for _,k in ipairs({"splitOutdoor","splitDungeon","dungeonNames","timeRate","optimal","projection","bands"}) do self[k]:Hide() end
             end
             local denom=comparison.cardScale
             local bw=math.max(20,width-111)
             local parts=z and {z.outdoor.xp,z.dungeon.xp,0} or {reported,estimated,catalog and catalog.estimated or 0}
             local known=catalog and catalog.known>0 and id(denom)
-            column(self.xpBack,row,10,z and 168 or 82,bw,7);self.xpBack:SetShown(not not known)
+            column(self.xpBack,row,10,z and 238 or 82,bw,7);self.xpBack:SetShown(not not known)
             local progress=0
             for i,n in ipairs(parts) do
                 local next=known and math.min(denom,progress+math.max(0,n)) or 0
                 local left,right=known and math.floor(bw*progress/denom+.5) or 0,known and math.floor(bw*next/denom+.5) or 0
-                column(self.xp[i],row,10+left,z and 168 or 82,math.max(1,right-left),7)
+                column(self.xp[i],row,10+left,z and 238 or 82,math.max(1,right-left),7)
                 self.xp[i]:SetShown(not not known and right>left)
                 progress=next
             end
             for j=2,#headings do row.comparison[j]:Hide() end
             row.catalogFollowups:Hide();row.catalogUnknown:Hide()
-            row.preview:ClearAllPoints();row.preview:SetPoint("TOPRIGHT",row,"TOPRIGHT",-9,z and -149 or -66)
+            row.preview:ClearAllPoints();row.preview:SetPoint("TOPRIGHT",row,"TOPRIGHT",-9,z and -226 or -66)
             row.preview:SetSize(82,24);row.preview:SetFrameLevel(row:GetFrameLevel()+3)
             if row.preview.bg then row.preview.bg:SetColorTexture(ordinal and .30 or .16,ordinal and .23 or .23,ordinal and .10 or .32,1) end
             self.view={name=safeTitle(item.name) or "Leveling area",band=band and ("Level %d–%d"):format(item.lo,item.hi) or nil,
@@ -16701,7 +16758,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         forecastTrack,shownRankedMap,function() areaNotice=nil end)
     if desk then
         if AT.CreateSuggestedLevelingDashboard then
-            areaPicker.suggestedDashboard=AT.CreateSuggestedLevelingDashboard(areaPicker,theme,function()
+            areaPicker.suggestedDashboard=AT.CreateSuggestedLevelingDashboard(areaPicker,theme,function(area,snapshot)
+                if snapshot~=w.result or not AT.IsLevelingTop10SnapshotEligible(snapshot) then return end
+                local target=AT.GetOptimalLevelingZone(snapshot)
+                if target and target.id~=area.id then return end
+                -- The selected target is advisory; the live plan continuously
+                -- re-ranks and preserves verified hand-ins and tracked work.
+                frame.adaptiveLevelingPlan={owner=AT.char,guid=characterKey(),target=target and target.id,
+                    selected=area.id}
                 frame.levelingOverviewMode="steps";frame:Update()
                 if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
             end)
@@ -16725,18 +16789,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 for _,p in ipairs(w.result.places or {}) do
                     if p.kind=="zone" and p.map==w.result.currentMap then currentZone=p;break end
                 end
-                if guide then a=currentZone;rank=nil
-                elseif passive then
-                    if a and not totals[a.id] then a=nil end
-                end
-                if not guide and not a and passive then
-                    local candidates={}
-                    for _,z in pairs(totals) do
-                        if z.total.known>0 and z.total.xp>0 and z.place and z.place.kind=="zone" then candidates[#candidates+1]=z.place end
-                    end
-                    AT.SortLevelingTop10ZoneTotals(candidates,totals);a=candidates[1]
-                    rank=a and 1 or nil
-                end
+                local target=AT.GetOptimalLevelingZone(w.result)
+                local plan=self.adaptiveLevelingPlan
+                if plan and (plan.owner~=AT.char or plan.guid~=characterKey()) then self.adaptiveLevelingPlan=nil;plan=nil end
+                if plan then plan.target=target and target.id or nil end
+                if guide then
+                    a=plan and target or currentZone;rank=plan and target and 1 or nil
+                elseif target then a=target;rank=1
+                elseif a and not totals[a.id] then a=nil end
                 a=a or currentZone
                 if not a then return false end
                 local z=totals[a.id]
@@ -16744,7 +16804,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     -- Empty/withheld coverage must not pretend that a cold
                     -- character's complete quest rewards are known.
                     local function empty() return {count=0,xp=0,known=0,unknown=0,minutes=0,timed=0,modeled=0,unavailable=true} end
-                    z={outdoor=empty(),dungeon=empty(),total=empty(),dungeons={}}
+                    z={outdoor=empty(),dungeon=empty(),total=empty(),optimal=empty(),deferred=empty(),dungeons={},bands={}}
                 end
                 local nextAction=actionPane and safeTitle(read(actionPane.title.GetText,actionPane.title))
                 local summary=actionPane and read(actionPane.summary.GetText,actionPane.summary)
@@ -20391,6 +20451,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil,nil,
                 (frame.areaMode==nil or frame.areaMode=="allAreas"),guideKey,dynamic and nextAreaPreviewSteps~=nil)
         end
+        if planner and frame.adaptiveLevelingPlan then
+            local plan=frame.adaptiveLevelingPlan
+            if plan.owner~=AT.char or plan.guid~=characterKey() then frame.adaptiveLevelingPlan=nil
+            else
+                local target=AT.GetOptimalLevelingZone(w.result)
+                plan.target=target and target.id or nil
+            end
+        end
         local recordedOnly
         local selected,rank,chapterReview,scoutRecovery,retainedOfferVerified,capacityBasis
         if planner then
@@ -20536,6 +20604,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             for _,row in ipairs(list) do row:Hide();row.item=nil;row.area=nil end
             for _,o in ipairs({areaTitle,areaHint,areaProgress,chooseAreas,browseArea,pageBack,pageNext,areaPicker.leadToggle}) do o:Hide() end
             desk:Paint(selected,topZones,rank,areaNotice,exteriorScene)
+            local plan=frame.adaptiveLevelingPlan
+            if plan and plan.target and plan.target~=selected.id then
+                local target=AT.GetOptimalLevelingZone(w.result)
+                if target then desk.rank:SetText("PLAN TARGET: "..target.name.." · Current action first") end
+            end
             if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
             frame:RefreshPlanBoard()
             if desk.overviewToggle then
@@ -20661,7 +20734,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
                 catalogByArea[a.id]=c
                 if a.here and a.id==w.result.currentPlaceID and AT.LevelingPartyDeferredArea(a) then current=a end
-                if c.totalCount>0 and c.known>0 then ranked[#ranked+1]=a
+                if c.totalCount>0 and c.known>0 and (not z or z.optimal and z.optimal.xp>0) then ranked[#ranked+1]=a
                 elseif c.totalCount>0 then other[#other+1]=a
                 elseif (a.materialChecks or 0)>0 then materials[#materials+1]=a
                 elseif c.deferred==0 or a.confirmed>0 or (a.reputationStarts or 0)>0 or (a.feeStarts or 0)>0 then
@@ -20763,7 +20836,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
                     and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
                 or w.result.pickupCapacity=="unknown" and "Check quest-log space. Confirmed plans and catalog checks are labeled separately."
-                or next(catalogRanks) and "Combined quest XP and estimated rate. Hover for dungeon breakdown, timing and coverage."
+                or next(catalogRanks) and "Ranked by optimal current XP/hour. Overall totals include deferred quests; hover for details."
                 or not next(comparisonRanks) and groupComparisons
                     and "Confirmed group offers are shown without a rank for this party choice."
                 or "Plan totals use your party choice. Preview other offers. Active and completed quests are excluded.")
@@ -21073,9 +21146,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if preview then output=areaPicker.previewBoard:FilteredRows(output,areaPicker.catalogPreview) end
         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP
             -(preview and areaPicker.previewBoard.rowTop or AREA_ROW_TOP)
-            -(comparing and AREA_ROW_HEIGHT+144 or preview and 66 or AREA_ROW_HEIGHT)
+            -(comparing and AREA_ROW_HEIGHT+214 or preview and 66 or AREA_ROW_HEIGHT)
         local slots=math.min(PAGE,(comparing and comparison.cardColumns or 1)
-            *math.max(1,1+math.floor(available/(comparing and AREA_ROW_STRIDE+146 or preview and 71 or AREA_ROW_STRIDE))))
+            *math.max(1,1+math.floor(available/(comparing and AREA_ROW_STRIDE+216 or preview and 71 or AREA_ROW_STRIDE))))
         if slots~=areaPageSize then
             areaPage=1+math.floor(((areaPage-1)*areaPageSize)/slots)
             areaPageSize=slots
@@ -21129,8 +21202,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             row:ClearAllPoints()
             if comparing then
                 row:SetPoint("TOPLEFT",14+((i-1)%comparison.cardColumns)*(comparison.cardWidth+8),
-                    -AREA_ROW_TOP-math.floor((i-1)/comparison.cardColumns)*(AREA_ROW_STRIDE+146))
-                row:SetSize(comparison.cardWidth,AREA_ROW_HEIGHT+144)
+                    -AREA_ROW_TOP-math.floor((i-1)/comparison.cardColumns)*(AREA_ROW_STRIDE+216))
+                row:SetSize(comparison.cardWidth,AREA_ROW_HEIGHT+214)
             elseif preview then
                 local board=areaPicker.previewBoard
                 row:SetPoint("TOPLEFT",board.rowX,-board.rowTop-(i-1)*71)
