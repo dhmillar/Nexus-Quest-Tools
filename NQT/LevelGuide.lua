@@ -15952,8 +15952,14 @@ function AT.GetLevelingFieldGoal(qid)
         local exactApproach=stage==approach
         local supported=exactApproach and stage[8][n]
             or not exactApproach and (n==71139 or n==71346 or n==71309 and stage[5])
-        local currentTitle=exactApproach and safe(Q and Q.GetTitleForQuestID,qid)
-        if plain(version) and version=="1.60.1" and supported
+        -- Later builds are admitted only by exact per-quest native source
+        -- witnesses. They authorize recorded description text, never live
+        -- eligibility, an objective location, a route or progress.
+        local witness=field(AT.ForeverFieldDirectionBuilds,qid)
+        local witnessed=field(witness,n)==true and def and def[1]==witness[1] and def[2]==witness[2]
+        local currentTitle=(exactApproach or witnessed) and safe(Q and Q.GetTitleForQuestID,qid)
+        if plain(version) and version=="1.60.1" and (supported or witnessed)
+            and (not witnessed or currentTitle==nil or currentTitle==stage[1])
             and side and positive(race) and positive(class) and race==floor(race) and class==floor(class)
             and (not exactApproach or ((stage[9]==0 or stage[9]==side) and (not currentTitle or currentTitle==stage[1])))
             and def and def[9]==stage[1] and def[3]==stage[2] and def[5]==stage[3] and def[8]==stage[4]
@@ -15977,6 +15983,57 @@ end
 -- native objective text is cold. This is not a live progress claim.
 function AT.GetLevelGuideHeldRecordedBrief(q)
     local id=field(q,"id")
+    local current=field(AT.ForeverCurrentHeldRecordedBriefs,id)
+    local version,build=safe(GetBuildInfo)
+    local n=plain(build) and (type(build)=="number" or type(build)=="string") and tonumber(build)
+    if current and field(current[15],n)==true and version=="1.60.1" then
+        local map,title=current[1],current[4]
+        local side=safe(UnitFactionGroup,"player")
+        side=side=="Alliance" and 1 or side=="Horde" and 2
+        local _,_,race=safe(UnitRace,"player")
+        local _,_,class=safe(UnitClass,"player")
+        local d=field(AT.ForeverLevelGuideQuests,id)
+        local vec=field(d,10)
+        local row=field(vec,1)
+        local chart=safe(M and M.GetMapInfo,map)
+        local locale=safe(GetLocale)
+        local ready=safe(Q and Q.ReadyForTurnIn,id)
+        if not (q.confirmed==true and q.held==true and q.name==title and q.status=="In log"
+            and not q.journeyUnavailable and not q.journeyFailed and not q.journeyActiveRepeat and characterAcceptances()[id]~=false
+            and exactVisibleProgressHold(id,title)
+            and safe(IsInInstance)==false and safe(UnitOnTaxi,"player")==false
+            and safe(Q and Q.IsQuestDisabledForSession,id)==false and safe(Q and Q.IsFailed,id)==false
+            and safe(Q and Q.IsQuestFlaggedCompleted,id)==false
+            and (ready==false or ready==0)
+            and (locale=="enUS" or locale=="enGB") and side and (current[13]==0 or side==current[13])
+            and positive(race) and race==floor(race) and positive(class) and class==floor(class)
+            and d and d[9]==title and d[1]==current[5] and d[2]==current[6] and d[3]==current[7]
+            and d[5]==current[8] and d[8]==current[9]
+            and AT.QuestCatalogRaceAllows(d[5],race,side) and maskHas(recordedClassMask[id] or d[8],class)
+            and type(vec)=="table" and #vec==1 and next(vec,1)==nil
+            and field(row,1)==current[10] and field(row,2)==current[11] and field(row,3)==current[12]
+            and field(chart,"mapID")==map and field(chart,"parentMapID")==current[2]
+            and field(chart,"name")==current[3] and field(chart,"mapType")==3
+            and safe(Q and Q.GetQuestUiMapID,id,false)==map and outdoor(map)==map) then return end
+        local source=Q and Q.GetQuestObjectives
+        if type(source)~="function" then return end
+        local ok,list=pcall(source,id)
+        if not ok or not plain(list) or list~=nil and (type(list)~="table" or getmetatable(list)~=nil) then return end
+        if list and next(list) then
+            local o=field(list,1)
+            if #list~=1 or next(list,1)~=nil or type(o)~="table" or getmetatable(o)~=nil
+                or field(o,"finished")~=false or not plain(o.text)
+                or o.text~=nil and (type(o.text)~="string" or o.text:find("%S")) then return end
+            local typ=field(o,"type")
+            if not plain(o.type) or typ~=nil and typ~="unknown" and
+                not (current[10]==1 and (typ=="monster" or typ=="kill") or current[10]==2 and typ=="item") then return end
+            for _,k in ipairs({"npcID","creatureID","monsterID","itemID","itemId","objectiveID","objectiveId",
+                "objectID","objectId","gameObjectID","gameObjectId","spellID","areaTriggerID","numRequired","numFulfilled"}) do
+                if not plain(o[k]) or o[k]~=nil then return end
+            end
+        end
+        return current[14]
+    end
     local map=id==275 and 1437 or id==3883 and 1449
     if not map or not q.confirmed or not q.held or q.status~="In log" or q.journeyUnavailable or q.journeyFailed
         or characterAcceptances()[id]==false or not exactVisibleProgressHold(id)
