@@ -113,11 +113,11 @@ end
 
 local samples,order={},{}
 local target,lastDead,lastLive,lastEstimate,serial,epoch=nil,nil,nil,nil,0,0
-local retired,claimed,seenLines={},{},{}
+local retired,deaths,claimed,seenLines={},{},{},{}
 local context
 local function clearObservations()
     samples,order={},{}
-    retired,claimed,seenLines={},{},{}
+    retired,deaths,claimed,seenLines={},{},{},{}
     target,lastDead,lastLive,lastEstimate=nil,nil,nil,nil
     serial=serial+1
     epoch=epoch+1
@@ -181,6 +181,8 @@ local function observe()
     if live and live.dead and target and not target.dead and target.serial==live.serial and target.name==live.name and target.level==live.level and (not target.guid or not live.guid or target.guid==live.guid) then
         if not lastDead or lastDead.serial~=live.serial or lastDead.key~=live.key or (lastDead.guid and live.guid and lastDead.guid~=live.guid) then
             lastDead={name=live.name,key=live.key,level=live.level,guid=live.guid,serial=live.serial,at=now(),epoch=epoch}
+            deaths[#deaths+1]=lastDead
+            while #deaths>8 do table.remove(deaths,1) end
         end
     end
     target=live
@@ -197,17 +199,41 @@ local function remember(key,xp)
     while #row>3 do table.remove(row,1) end
     row.at=now()
 end
-local function accept(name,xp,rested,group,atEpoch,atSerial)
+local function accept(name,xp,rested,group,atEpoch,atSerial,lineVerified)
     local key,rest,size,raid=ensureContext()
     if not key or atEpoch~=epoch then return false end
     -- A change in the active rested/group context invalidates the sample.
     if rest=="unknown" or (rest=="rested")~=rested then return false end
     if group=="party" and (size==0 or raid) or group=="raid" and not raid then return false end
-    local receipt
-    if lastDead and lastDead.epoch==epoch and lastDead.serial<=atSerial and lastDead.name==name and now()-lastDead.at<=2 then
+    local receipt,directWitness,claimedDeath
+    if lineVerified then
+        -- Rapid kills can complete before either native XP line arrives.
+        -- Consume each distinct, observed same-type death at most once.
+        -- The line ID is only duplicate evidence, never a creature identity.
+        -- Unclaimed same-name deaths of different types are ambiguous.
+        local key
+        for _,r in ipairs(deaths) do
+            if r.epoch==epoch and r.serial<=atSerial and r.name==name and now()-r.at<=2 then
+                if claimed[r.serial] then
+                    if not claimedDeath or r.serial>claimedDeath.serial then claimedDeath=r end
+                else
+                    if key and key~=r.key then return false,true end
+                    key=r.key
+                    if not receipt then receipt=r end
+                end
+            end
+        end
+        directWitness=receipt~=nil
+    elseif lastDead and lastDead.epoch==epoch and lastDead.serial<=atSerial and lastDead.name==name and now()-lastDead.at<=2 then
+        -- Without a readable line ID, keep the original one-death guard.
         if claimed[lastDead.serial] then return false end
-        receipt=lastDead
-    else
+        for _,r in ipairs(deaths) do
+            if r.epoch==epoch and r.serial<=atSerial and r.name==name and now()-r.at<=2
+                and not claimed[r.serial] and r.key~=lastDead.key then return false,true end
+        end
+        receipt,directWitness=lastDead,true
+    end
+    if not receipt then
         -- The client's readable NAMED kill-XP message supplies kill evidence.
         -- A recently retired visible target supplies a type estimate, not
         -- proof of a particular dead GUID. Reject ambiguous known types.
@@ -215,20 +241,22 @@ local function accept(name,xp,rested,group,atEpoch,atSerial)
         for i=#retired,1,-1 do
             local r=retired[i]
             if r.epoch==epoch and r.serial<=atSerial and now()-r.at<=2 and r.name==name then
-                if key and key~=r.key then return false end
-                key=r.key
-                if not claimed[r.serial] and not receipt then receipt=r end
+                if not claimedDeath or r.serial>claimedDeath.serial then
+                    if key and key~=r.key then return false,true end
+                    key=r.key
+                    if not claimed[r.serial] and not receipt then receipt=r end
+                end
             end
         end
-        if receipt and target and target.name==name and target.key~=receipt.key then return false end
-        if receipt and lastLive and lastLive.name==name and lastLive.key~=receipt.key and now()-lastLive.at<=2 then return false end
+        if receipt and target and target.name==name and target.key~=receipt.key then return false,true end
+        if receipt and lastLive and lastLive.name==name and lastLive.key~=receipt.key and now()-lastLive.at<=2 then return false,true end
     end
     if not receipt or claimed[receipt.serial] then return false end
     claimed[receipt.serial]=now()
     -- Bound duplicate tracking to the lifetime of possible receipts.
     for key,at in pairs(claimed) do if now()-at>4 then claimed[key]=nil end end
     remember(receipt.key,xp)
-    if receipt~=lastDead then samples[receipt.key].estimated=true end
+    if not directWitness then samples[receipt.key].estimated=true end
     lastEstimate={key=receipt.key,name=receipt.name}
     return true
 end
@@ -476,7 +504,8 @@ events:SetScript("OnEvent",function(_,event,payload,...)
             -- The native chat line ID is optional; match only positive,
             -- readable IDs and expire in a bounded time window.
             local line=num(select(10,...))
-            if line and line>0 and line==floor(line) then
+            local lineVerified=line and line>0 and line==floor(line) or false
+            if lineVerified then
                 if seenLines[line] then render();return end
                 seenLines[line]=now()
                 local count=0
@@ -485,16 +514,17 @@ events:SetScript("OnEvent",function(_,event,payload,...)
                 end
                 if count>64 then seenLines={[line]=now()} end
             end
-            local ticket,atSerial,accepted=epoch,serial,false
-            accepted=accept(name,xp,rested,group,ticket,atSerial)
-            if not accepted and C_Timer and C_Timer.After then
+            local ticket,atSerial,accepted,terminal=epoch,serial,false,false
+            accepted,terminal=accept(name,xp,rested,group,ticket,atSerial,lineVerified)
+            if not accepted and not terminal and C_Timer and C_Timer.After then
                 -- Health/death and target-change updates may precede OR
                 -- follow the XP chat message; allow a finite settlement.
                 for _,delay in ipairs({.20,.55,1.0}) do
                     C_Timer.After(delay,function()
-                        if accepted or not enabled() or ticket~=epoch then return end
+                        if accepted or terminal or not enabled() or ticket~=epoch then return end
                         observe()
-                        if accept(name,xp,rested,group,ticket,atSerial) then accepted=true;render() end
+                        accepted,terminal=accept(name,xp,rested,group,ticket,atSerial,lineVerified)
+                        if accepted then render() end
                     end)
                 end
             end

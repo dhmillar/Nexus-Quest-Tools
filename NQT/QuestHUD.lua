@@ -7322,7 +7322,8 @@ function lifecycle.rememberPriorityRoster(data,slots)
     if old and old.data==data and old.owner==owner and old.guid==guid and old.order==order and old.signature==signature then return end
     lifecycle.priorityRoster={data=data,owner=owner,guid=guid,order=order,anchors=anchors,groups=groups,
         signature=signature,cursors={0,0,0,0},
-        rejected=old and old.data==data and old.owner==owner and old.guid==guid and old.rejected or {}}
+        rejected=old and old.data==data and old.owner==owner and old.guid==guid and old.rejected or {},
+        nextRetry=old and old.owner==owner and old.guid==guid and old.order==order and old.nextRetry or nil}
 end
 
 function lifecycle.priorityRosterCurrent(w)
@@ -7351,7 +7352,20 @@ function lifecycle.refreshPriorityRoster()
         local previous=not not (row and not row.partyOnly)
         if not is(held,"boolean") then return end
         if held==previous then w.rejected[q]=nil;return end
-        if w.rejected[q]==held or type(indexReader)~="function" then return end
+        if type(indexReader)~="function" then return end
+        -- A normally rejected early wake must not strand an accepted or
+        -- removed family member forever when the native log hydrates later.
+        -- Retry only with fresh identical public evidence on a bounded
+        -- backoff; ordinary settled snapshots still perform no full reads.
+        local rejected=w.rejected[q]
+        local now=call(GetTime)
+        local timed=is(now,"number") and now==now and now>=0 and now<math.huge
+        local retry=rejected and rejected.held==held
+        if retry then
+            if not timed then return end
+            if not rejected.nextAt then rejected.nextAt=now+6;return end
+            if now<rejected.nextAt or w.nextRetry and now<w.nextRetry then return end
+        end
         local ok,index=pcall(indexReader,q)
         if not ok or not ordinary(index) then return end
         if held then
@@ -7379,7 +7393,12 @@ function lifecycle.refreshPriorityRoster()
         local fresh=model and model.rows[q]
         if not not (fresh and not fresh.partyOnly)~=held then
             local current=lifecycle.priorityRoster
-            if current and current.owner==w.owner and current.guid==w.guid and current.order==w.order then current.rejected[q]=held end
+            if current and current.owner==w.owner and current.guid==w.guid and current.order==w.order then
+                local attempt=retry and math.min(rejected.attempt+1,5) or 1
+                current.rejected[q]={held=held,attempt=attempt,
+                    nextAt=timed and now+math.min(60,6*2^(attempt-1)) or nil}
+                if retry and timed then current.nextRetry=now+3 end
+            end
         end
         return true
     end
