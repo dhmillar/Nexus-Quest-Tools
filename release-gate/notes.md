@@ -1,15 +1,12 @@
-# Nexus Quest Tools 1.5.2326
+# Nexus Quest Tools 1.5.2327
 
-## Level Guide: exploration and delivery instructions
-- Wake Memories: on the current Forever build 71619, an exactly held, unfinished anchor visit in Redridge now shows the next action at Lake Everstill rather than incorrectly recommending a departure for Mount Hyjal. Carrying the scabbard is not completion of the visit; the exact native event and existing source-backed chart must agree. No new route or marker is claimed.
-- Crate Expectations: the selected Browse detail restores the instruction to deliver the shipment to Kaylaena in Mount Hyjal before it expires. The carried crate alone does not satisfy the delivery objective.
-- Strange Pylons: the selected Browse detail and local Current Work guide show the remaining pylon locations in Shen'dralas. As an exact native exploration event finishes, that instruction disappears, while the remaining events stay visible. No guessed coordinates or walking route.
+## Quest Search: distinguish faction branches and find related dungeon quests
 
-## Quest Search: useful context without unreliable map claims
-- Healthy Dragon Scale and A Lost Memento show their exact starter item and a concise source-authored clue in the Quest Search map pane on build 71619. The game text describes the scale shed by a plagued dragon hatchling and the necklace's Blackmaw owner; this is not a verified current drop location or present offer.
-- Cap of the Scarlet Savant, Leggings of Arcana, and Breastplate of Bloodthirst now explicitly show the 50-gold crafting fee plus four material types and the recipient named by the quest text, Malyfous Darkhammer. The current offer remains unverified, and the giver pin stays disabled. These notes are passive catalogue requirements only, not new plan entries or a claim that the character can accept them.
-- The notes appear only for matching current source definitions and selected unheld rows with the expected history/ownership evidence. Stale, hidden, completed, contradictory, or unsupported records retain the existing behavior. Older builds retain their separate verified source guidance.
+- Current WoW Forever build 71619 now displays Alliance or Horde beside 17 pairs of same-name quests when an exact title search yields the two source-matched catalogue records. The label keeps the original quest ID and category, and both rows remain visible and selectable. Examples include Stinky's Escape, Cleansing Felwood, The Western Post, The Coldbringer's Eye, and Krol'dok No More! There is no change to the character's actual acceptance eligibility, and no inferred faction for ambiguous or partial searches.
+- Restored the associated dungeon category for 11 exact current records that previously appeared under Unsorted: six Gnomeregan quests, two Krol'dok Stronghold quests, Lore for a Price (Uldaman), Lost Relic Carry (Excavation Site: Wetlands), and Bad News for Folkar (Alcaz Prison). The records now appear under their matching Search filter, while the global directory retains exactly the same quest IDs and count.
+- These are confirmed authored category associations, not in-instance objective or giver locations. Existing verified giver information, actual dungeon membership, plan admission, XP and navigation are unchanged. Related contacts may be outdoors. Current source title, level, AreaID, race/class and complete typed objective requirements must agree; contradictory, unsupported, or already-classified rows retain the existing behavior.
+- Blackrock Mountain's two multi-instance records remain Unsorted; an existing Undercity association remains intact. Earlier client builds preserve their separate verified behavior.
 
 ## Verification
-- 849 offline assertions: 229 actual Guide and selected Browse details/identity checks; 275 actual Quest Search UI, visibility, current source and legacy parity checks; 345 packaged routing assertions. Separately corroborated eight quest templates across both 71542 and 71619 publisher snapshots (16 source rows).
-- All 136 Lua 5.1 modules parsed; deterministic 161-file archive and reversible four-file patch. No actual game client or SavedVariables access; no new route, XP, or credit authority.
+- 942 offline checks: 323 actual faction query/UI checks, 18 actual Horde viewer checks, 256 category/filter/guard checks, 345 packaged routing assertions. Verified direct publisher quest identities/AreaTable category matches, actual mock Quest Search results and clicks for both factions, current/legacy and contradictory-record guards, exact unchanged directory counts, and the packaged routing acceptance test.
+- All 136 Lua 5.1 modules parsed; deterministic 161-file archive and reversible two-file patch. No actual game client or SavedVariables access.

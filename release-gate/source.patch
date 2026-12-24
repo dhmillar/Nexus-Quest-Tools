@@ -1,219 +1,123 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -10135,7 +10135,16 @@
-     build=plain(build) and (type(build)=="string" or type(build)=="number") and tonumber(build)
-     local locale=safe(GetLocale)
-     if not (plain(version) and version=="1.60.1") then return end
--    strict=strict and build==71542 and locale=="enUS" and strict or nil
-+    local current71619=strict and build==71619 and locale=="enUS"
-+    strict=strict and (build==71542 or current71619) and locale=="enUS" and strict or nil
-+    if current71619 then
-+        -- Exact 71619 QuestObjective/UiMap witnesses for these two selected
-+        -- exploration stages; no general expansion of the old cohort.
-+        local name=qid==92009 and "Mount Hyjal" or "Shen'dralas"
-+        local m=mapInfo(strict)
-+        if field(m,"mapID")~=strict or field(m,"name")~=name or field(m,"mapType")~=3
-+            or field(m,"parentMapID")~=1414 or field(d,8)~=0 then return end
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -396,20 +396,45 @@
+     [95991]={95992,"Alliance","WANTED: Ghostmaw",16591,42},
+     [97173]={97198,"Alliance","Blackmaw Magic",16554,59},
+ }
++-- Exact 71619 publisher title/area/level/opposite-race-mask pairs.
++-- A pair must still be exactly the two displayed catalogue matches.
++local sameTitleFaction71619={
++    [1222]={1270,"Alliance","Stinky's Escape",15,37},
++    [4101]={4102,"Alliance","Cleansing Felwood",361,55},
++    [89001]={91488,"Alliance","Home on the Range",16,48},
++    [89015]={91611,"Alliance","Deadliest Catch",16,56},
++    [91881]={94782,"Alliance","The Western Post",616,57},
++    [92433]={97119,"Alliance","Now We're Cooking",616,57},
++    [92449]={95026,"Alliance","Blight No More",616,58},
++    [92591]={92592,"Alliance","Final Death",616,59},
++    [92609]={95027,"Horde","Feathers in Flight",616,57},
++    [92646]={93835,"Horde","Confront Lorthuna",16593,12},
++    [94745]={94889,"Horde","Carving a Path",16591,44},
++    [94768]={94890,"Horde","Bring Me His Head",16591,46},
++    [94972]={94984,"Horde","Tome of Twilight",16842,44},
++    [94974]={94981,"Horde","Key Ingredients",16842,41},
++    [95991]={95992,"Alliance","WANTED: Ghostmaw",16591,42},
++    [96773]={97196,"Alliance","The Coldbringer's Eye",722,41},
++    [94969]={95056,"Alliance","Krol'dok No More!",16842,42},
++}
+ local sameTitleFactionBuild
+ local function factionBranchScope()
+     if sameTitleFactionBuild~=nil then return sameTitleFactionBuild end
+     local get=GetBuildInfo
+     local ok,version,build
+     if plain(get) and type(get)=="function" then ok,version,build=pcall(get) end
+-    sameTitleFactionBuild=not not (ok and plain(version) and version=="1.60.1"
+-        and plain(build) and (build==71542 or build=="71542") and call(GetLocale)=="enUS")
++    sameTitleFactionBuild=false
++    if ok and plain(version) and version=="1.60.1" and plain(build) and call(GetLocale)=="enUS" then
++        if build==71542 or build=="71542" then sameTitleFactionBuild=71542
++        elseif build==71619 or build=="71619" then sameTitleFactionBuild=71619 end
 +    end
-     if strict then
-         local s,q=detail.snapshot,detail.quest
-         if type(s)~="table" or type(q)~="table" then return end
-@@ -10183,6 +10192,7 @@
-             for _,k in ipairs({"npcID","npcId","creatureID","creatureId","monsterID","monsterId"}) do
-                 if not plain(o[k]) or o[k]~=nil then return end
-             end
-+            if current71619 and (not plain(o.isHidden) or o.isHidden==true) then return end
-             for _,k in ipairs({"questID","questId"}) do
-                 if not plain(o[k]) or o[k]~=nil and o[k]~=qid then return end
-             end
-@@ -10210,6 +10220,17 @@
+     return sameTitleFactionBuild
+ end
+ local function annotateFactionBranches(found,total,offset,input)
+     if offset~=0 or total~=2 or #found~=2 then return end
+     local a,b=found[1],found[2]
+-    local pair=sameTitleFaction[a.id]
++    local build=factionBranchScope()
++    local pair=build==71619 and sameTitleFaction71619[a.id] or build==71542 and sameTitleFaction[a.id]
+     if not (pair and b.id==pair[1] and a.source=="catalog" and b.source=="catalog"
+         and a.title==pair[3] and b.title==a.title and input:lower()==a.title:lower()
+         and a.level==pair[5] and b.level==a.level and a.zoneKey==b.zoneKey and a.zoneKey~="unknown") then return end
+@@ -421,7 +446,7 @@
+         and field(first,3)==pair[4] and field(second,3)==pair[4]
+         and field(first,2)==pair[5] and field(second,2)==pair[5]
+         and field(first,5)==(pair[2]=="Alliance" and alliance or horde)
+-        and field(second,5)==(opposite=="Alliance" and alliance or horde) and factionBranchScope() then
++        and field(second,5)==(opposite=="Alliance" and alliance or horde) then
+         a.branchFaction,b.branchFaction=pair[2],opposite
+     end
+ end
+@@ -509,6 +534,43 @@
+     [89340]={16335,"Preposterously Prosed Postage",60},
+     [89381]={16335,"Pin Cushion",60,true},
+ }
++-- Exact native 71619 quest AreaTable category joins. Quest Search only:
++-- no addition to dungeon membership, playable availability, route or map
++-- geometry. An existing non-unknown location or contrary source wins.
++local searchDungeonCategory71619={
++    [2199]={"Uldaman","Lore for a Price",37,41,1517,81,"55155555b1354c4d",0,{{2,2842,5}}},
++    [2923]={"Gnomeregan","Tinkmaster Overspark",20,26,133,81,"ffffffffffffffff",0,{}},
++    [2953]={"Gnomeregan","More Sparklematic Action",25,30,133,81,"ffffffffffffffff",0,{{2,9308,1},{3,0,300}}},
++    [4601]={"Gnomeregan","The Sparklematic 5200!",25,30,133,81,"ffffffffffffffff",0,{{2,9308,1},{3,0,300}}},
++    [4602]={"Gnomeregan","The Sparklematic 5200!",25,30,133,81,"ffffffffffffffff",0,{{2,9308,1},{3,0,300}}},
++    [4603]={"Gnomeregan","More Sparklematic Action",25,30,133,81,"ffffffffffffffff",0,{{2,9308,1},{3,0,300}}},
++    [4606]={"Gnomeregan","The Sparklematic 5200!",25,30,133,81,"ffffffffffffffff",0,{}},
++    [94997]={"Krol'dok Stronghold","Lingering Essence",38,42,16842,0,"55155555b1354c4d",0,{}},
++    [95056]={"Krol'dok Stronghold","Krol'dok No More!",40,42,16842,81,"aa2aaaaa4e0ab3b2",0,{}},
++    [95810]={"Excavation Site: Wetlands","Lost Relic Carry",24,31,16732,81,"55155555b1354c4d",0,{{2,270865,1}}},
++    [96369]={"Alcaz Prison","Bad News for Folkar",48,53,16620,81,"aa2aaaaa4e0ab3b2",0,{}},
++}
++local function currentSearchDungeonCategory(q,record,name,area,level)
++    local w=searchDungeonCategory71619[q]
++    if not w or factionBranchScope()~=71619 or name~=w[2] or area~=w[5] or level~=w[4] then return end
++    if field(record,9)~=w[2] or field(record,1)~=w[3] or field(record,2)~=w[4]
++        or field(record,3)~=w[5] or field(record,4)~=w[6] or field(record,5)~=w[7]
++        or field(record,8)~=w[8] or call(AT.ForeverDungeonName,nil,w[1])~=w[1] then return end
++    local goals=field(record,10)
++    if type(goals)~="table" or #goals~=#w[9] then return end
++    local n=0
++    for k in pairs(goals) do
++        if not id(k) or k>#w[9] then return end
++        n=n+1
++    end
++    if n~=#w[9] then return end
++    for i,t in ipairs(w[9]) do
++        local o=field(goals,i)
++        if field(o,1)~=t[1] or field(o,2)~=t[2] or field(o,3)~=t[3] then return end
++    end
++    local scope="dungeon:"..(strlower or string.lower)(w[1]):gsub("’","'"):gsub("^the%s+",""):gsub("%s+$","")
++    return scope,w[1]
++end
+ local cache
+ local function build()
+     if cache then return cache end
+@@ -542,9 +604,13 @@
+                     if dungeon then key,label="dungeon:"..fold(dungeon),dungeon end
                  end
              end
-             if spec then
-+                if current71619 then
-+                    local slot=qid==92009 and 1 or spec[1]-465811
-+                    for _,k in ipairs({"storageIndex","objectiveIndex"}) do
-+                        if not plain(o[k]) or o[k]~=nil and (k=="objectiveIndex" or o[k]~=slot) then return end
-+                    end
-+                    for _,k in ipairs({"itemID","itemId","triggerID","triggerId","objectiveType","typeID","typeId"}) do
-+                        local want=(k=="triggerID" or k=="triggerId") and spec[2]
-+                            or (k=="objectiveType" or k=="typeID" or k=="typeId") and 19 or nil
-+                        if not plain(o[k]) or o[k]~=nil and o[k]~=want then return end
-+                    end
-+                end
-                 local need,have,done=o.numRequired,o.numFulfilled,o.finished
-                 if recognized[spec]~=nil or type(done)~="boolean" then return end
-                 -- Type 19 may reveal an explicit Boolean with no count or
-@@ -10230,6 +10251,7 @@
-                 local expected=(k=="objectiveID" or k=="objectiveId") and 464541 or 250725
-                 if not plain(o[k]) or o[k]~=nil and o[k]~=expected then return end
-             end
-+            if current71619 and (not plain(o.storageIndex) or o.storageIndex~=nil and o.storageIndex~=0) then return end
-             carried=true
-         end
-     end
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -10593,6 +10593,20 @@
-         local side=stamp.faction=="Alliance" and 1 or stamp.faction=="Horde" and 2
-         if not (side and id(race) and (race<=64 or race==95 or race==96)
-             and read(AT.QuestCatalogRaceAllows,p[3],race,side)==true) then return end
-+        local version,build=read(GetBuildInfo)
-+        local current71619=version=="1.60.1" and ordinary(build) and tonumber(build)==71619
-+        if current71619 then
-+            -- Exact 71619 Wake Memories source and map witness; item and
-+            -- event rows remain separate and the scabbard is not arrival.
-+            local m=read(C_Map and C_Map.GetMapInfo,map)
-+            if q.id~=93510 or d[1]~=54 or d[2]~=58 or d[8]~=0
-+                or q.min~=54 or q.level~=58 or q.name~="Wake Memories"
-+                or not (type(m)=="table" and ordinary(m.mapID) and ordinary(m.name)
-+                    and ordinary(m.mapType) and ordinary(m.parentMapID) and m.mapID==1433
-+                    and m.name=="Redridge Mountains" and m.mapType==3 and m.parentMapID==1415)
-+                or s.pendingLogSlots~=0 or not s.historyLoaded
-+                or s.duplicateListedQuestIDs and s.duplicateListedQuestIDs[q.id] then return end
-+        end
-         local seenItem,seenTrigger
-         for i,o in pairs(list) do
-             if (i~=1 and i~=2) or not (ordinary(o) and type(o)=="table"
-@@ -10608,11 +10622,13 @@
-             if not (aliases({"questID","questId"},q.id)
-                 and aliases({"npcID","npcId","creatureID","creatureId","monsterID","monsterId","unitID","unitId",
-                     "criteriaID","criteriaId","criteriaTreeID","criteriaTreeId"},nil)) then return end
-+            if current71619 and (not ordinary(o.isHidden) or o.isHidden==true) then return end
-             if not seenItem and o.type=="item" and o.finished==true and o.numRequired==1 and o.numFulfilled==1
-                 and (o.text=="Embroidered Scabbard" or o.text=="Embroidered Scabbard: 1/1")
-                 and aliases({"itemID","itemId","objectID","objectId"},274795)
-                 and aliases({"areaTriggerID","areaTriggerId","triggerID","triggerId"},nil)
--                and aliases({"objectiveID","objectiveId"},nil)
-+                and aliases({"objectiveID","objectiveId"},current71619 and 477676 or nil)
-+                and (not current71619 or aliases({"storageIndex"},0))
-                 and aliases({"objectiveType","typeID","typeId"},1) then
-                 seenItem=true
-             elseif not seenTrigger and (o.type=="event" or o.type=="areaTriggerEnter"
-@@ -10622,6 +10638,7 @@
-                 and aliases({"itemID","itemId"},nil)
-                 and aliases({"objectiveID","objectiveId"},p[4])
-                 and aliases({"objectID","objectId","areaTriggerID","areaTriggerId","triggerID","triggerId"},p[5])
-+                and (not current71619 or aliases({"storageIndex"},1))
-                 and aliases({"objectiveType","typeID","typeId"},19) then
-                 seenTrigger=true
-             else return end
-@@ -10631,7 +10648,9 @@
-         if (locale~="enUS" and locale~="enGB") or version~="1.60.1"
-             or not ordinary(build) or (type(build)~="string" and type(build)~="number") then return end
-         build=tonumber(build)
--        if build==71542 then
-+        if current71619 then
-+            if locale~="enUS" or q.id~=93510 then return end
-+        elseif build==71542 then
-             -- Independently verified enUS objectives for these two stages on 71542.
-             if locale~="enUS" or (q.id~=93510 and q.id~=92101) then return end
-         elseif build~=71139 and build~=71309 and build~=71346 then return end
-@@ -10700,6 +10719,16 @@
-                     if hint and #hint<=174 and not hint:find("%$") and not detail then
-                         detail,detailObjective=hint,text
-                     end
-+                end
++            local level=field(live,2) or field(old,2)
++            if not development and not older[q] and not linked and (not key or key=="unknown") then
++                local category,categoryLabel=currentSearchDungeonCategory(q,old,name,area,level)
++                if category then key,label=category,categoryLabel end
 +            end
-+        end
-+        if not detail and first and quest==92914 and ready==false then
-+            local version,build=read(GetBuildInfo)
-+            if version=="1.60.1" and ordinary(build) and tonumber(build)==71619 then
-+                local _,inspect=read(AT.GetHeldLevelGuideExploration,quest,nil,{snapshot=s,quest=q})
-+                local evidence=type(inspect)=="function" and read(inspect,list)
-+                if evidence and evidence.pending and #evidence.pending>0 then
-+                    detail=table.concat(evidence.pending," ")
-                 end
-             end
-         end
-diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -1562,6 +1562,24 @@
-         end
-         return recordedSourceClient
-     end
-+    -- Current 71619 authored quest text is not a new giver or drop
-+    -- witness. Keep the earlier recorded-source notes build-scoped.
-+    local function currentAuthoredSource()
-+        local version,build=invoke(GetBuildInfo)
-+        return s(version)=="1.60.1" and (s(build)=="71619" or idOf(build)==71619)
-+            and s(invoke(GetLocale))=="enUS"
-+    end
-+    local authoredItemText71619={
-+        [5582]="Shed by a plagued dragon hatchling.",
-+        [92070]="Find the necklace's Blackmaw owner.",
-+    }
-+    -- Current publisher-recorded money and typed item slots for these
-+    -- three recipes, not a forecast, current offer, or NPC/object pin.
-+    local authoredRecipe71619={
-+        [5063]={{2,12731,1},{2,12735,5},{2,12363,8},{2,12734,5},{3,0,500000}},
-+        [5067]={{2,12731,1},{2,12735,5},{2,12360,5},{2,12736,5},{3,0,500000}},
-+        [5068]={{2,12731,1},{2,12735,10},{2,12360,5},{2,12753,5},{3,0,500000}},
-+    }
-     -- Exact, independently corroborated Forever item/apparent-source pairs.
-     -- The existing ItemStarterWitnesses and packed item facts must still agree.
-     -- This is historical acquisition text only, never loot/offer or location authority.
-@@ -1608,6 +1626,17 @@
-         if recordedSourceClientMatches() then
-             return e[2],e[7] and (e[8].." · "..e[9]) or (e[9].." enemies")
-         end
-+        local text=authoredItemText71619[q]
-+        local snap=tab(self.treeXPSnapshot)
-+        if text and currentAuthoredSource() and guideValue(d,8)==0
-+            and self.treeRevision==self.progressRevision
-+            and rawequal(guideValue(snap,"owner"),self.owner) and guideValue(snap,"guid")==self.character
-+            and guideValue(snap,"typedOpenLog")==true and guideValue(snap,"historyAvailable")==true
-+            and guideValue(guideValue(snap,"status"),q)=="not_completed"
-+            and payload(guideValue(snap,"hiddenLogged"),"nil")
-+            and guideValue(self.selectedRow,"level")==e[5] then
-+            return e[2],text,"Quest text"
-+        end
-     end
-     local function recordedCatalogueSourceText(self)
-         local q=self.selected
-@@ -1656,6 +1685,27 @@
-         end
-         if recordedSourceClientMatches() then
-             return "Recorded object: Malyfous's Catalogue\nWinterspring · Current offer not verified."
-+        end
-+        local facts=authoredRecipe71619[q]
-+        if facts and currentAuthoredSource() then
-+            local d=tab(guideValue(AT.ForeverCurrentHeldQuestDetails71619,q))
-+            local goals=tab(guideValue(d,10))
-+            -- Validate the complete captured definition. Merely displaying
-+            -- authored cost in Search does not admit it into an unheld plan.
-+            if not (d and guideValue(d,1)==57 and guideValue(d,2)==60 and guideValue(d,3)==618
-+                and guideValue(d,4)==1 and guideValue(d,5)=="ffffffffffffffff"
-+                and guideValue(d,8)==0 and guideValue(d,9)==title and goals and #goals==#facts) then return end
-+            local count=0
-+            for k in pairs(goals) do
-+                if not idOf(k) or k>#facts then return end
-+                count=count+1
-+            end
-+            if count~=#facts then return end
-+            for k,f in ipairs(facts) do
-+                local g=tab(guideValue(goals,k))
-+                if not (g and guideValue(g,1)==f[1] and guideValue(g,2)==f[2] and guideValue(g,3)==f[3]) then return end
-+            end
-+            return "Quest text: 50g + 4 types of material.\nMalyfous Darkhammer · Current offer not verified."
-         end
-     end
-     -- These item references coexist with actual NPC offer and accept-window
-@@ -1729,9 +1779,9 @@
-     local function paintRecordedGiverName(self,itemContact)
-         local name=recordedGiverName(self)
-         if not name then
--            local itemName,itemSource=staticItemSource(self,self.giverData)
-+            local itemName,itemSource,sourceLabel=staticItemSource(self,self.giverData)
-             if itemName then
--                clipped(recordedGiverNote,("Starter item: %s\nRecorded source: %s"):format(itemName,itemSource),self.giverW-20)
-+                clipped(recordedGiverNote,("Starter item: %s\n%s: %s"):format(itemName,sourceLabel or "Recorded source",itemSource),self.giverW-20)
-                 recordedGiverNote:Show()
-                 return
-             end
+             if development then key,label="internal","Internal catalog records" end
+             key,label=key or "unknown",label or unknown
+-            local level=field(live,2) or field(old,2)
+             if not id(level) then level=nil end
+             local row={id=q,title=name,zoneKey=key,zoneLabel=label,level=level,previewMap=not development and field(place,"previewMap") or nil,
+                 source=development and "internal" or older[q] and "archive" or "catalog",observedBuild=older[q],normalized=fold(name)}
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -221,8 +125,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2325
-+## Version: 1.5.2326
+-## Version: 1.5.2326
++## Version: 1.5.2327
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
