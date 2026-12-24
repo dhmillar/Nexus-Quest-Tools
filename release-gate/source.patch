@@ -1,187 +1,178 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1698,8 +1698,12 @@
- function AT.ScoreLevelGuideQuest(q,data,level,size,info)
-     local qLevel=(positive(info.level) and info.level) or data and data[2] or level
-     local kills,items,other,unknown,collectionWork=0,0,0,0,0
--    local speed=({1,1.55,1.9})[size] or 1
--    local personalLoot=({1,1.65,2.20})[size] or 1
-+    -- Four- and five-player planning uses the same last supported effort
-+    -- coefficients as three players; the native group recommendation is
-+    -- compared with the actual selected size. Do not invent faster rates.
-+    local effortSize=(positive(size) and size%1==0 and size<=5) and min(size,3) or 1
-+    local speed=({1,1.55,1.9})[effortSize]
-+    local personalLoot=({1,1.65,2.20})[effortSize]
-     local shared=partyDrops[q]
-     local killByMob,collectByMob={},{}
-     local slowest,someKills,someItems,lootEvidence
-@@ -4328,7 +4332,7 @@
-     w.partyOwner,w.partyGUID=owner,guid
-     local choice=owner and owner.levelGuidePartySize
-     if plain(choice) and type(choice)=="string" then choice=tonumber(choice) end
--    local manual=positive(choice) and choice%1==0 and choice<=3
-+    local manual=positive(choice) and choice%1==0 and choice<=5
-     w.partyAuto=not manual
-     w.size=manual and choice or 1
+diff --git a/NQT/DungeonFinderTools.lua b/NQT/DungeonFinderTools.lua
+--- a/NQT/DungeonFinderTools.lua
++++ b/NQT/DungeonFinderTools.lua
+@@ -178,7 +178,10 @@
  end
-@@ -4481,7 +4485,7 @@
-     end
-     local reported=AT.GetLiveLevelGuideLevel()
-     local level=positive(playerLevel) and playerLevel<=60 and playerLevel%1==0 and playerLevel or reported
--    size=positive(size) and max(1,min(3,floor(size))) or 1
-+    size=positive(size) and max(1,min(5,floor(size))) or 1
-     -- A delayed/restricted player read is not a level-one character. Return
-     -- an empty non-actionable snapshot without scanning offers or estimating XP.
-     if not level then
-@@ -20649,7 +20653,10 @@
-     for i,b in ipairs(w.group) do active(b,not w.partyAuto and i==w.size) end
-     active(w.partyAutoButton,w.partyAuto)
-     local nearby=result.levelingNearbyParty
--    w.partyChoice.caption:SetText(w.partyAuto and (nearby and ("Auto ("..(1+#nearby.levels)..")") or "Auto: Solo")
-+    local version,build=safe(GetBuildInfo)
-+    local autoUnknown=version=="1.60.1" and tonumber(build)==71619 and result.levelingOfferIdentity
-+        and result.levelingCatalogSolo~=true and not nearby
-+    w.partyChoice.caption:SetText(w.partyAuto and (nearby and ("Auto ("..(1+#nearby.levels)..")") or autoUnknown and "Auto: Check" or "Auto: Solo")
-         or w.size==1 and "Solo" or (w.size.." players"))
-     w.sectionNav:Paint(journey and (ranking and "rank" or "leveling") or w.mode)
-     local levelText=not positive(result.level) and "Level unavailable" or ("Level %d"):format(result.level)
-@@ -24111,7 +24118,7 @@
-     w.group={}
-     local menu=CreateFrame("Frame",nil,canvas)
-     w.partyMenu=menu
--    menu:SetSize(74,92);menu:SetPoint("TOPRIGHT",-81,-37)
-+    menu:SetSize(74,136);menu:SetPoint("TOPRIGHT",-81,-37)
-     menu:SetFrameLevel(close:GetFrameLevel()+15)
-     menu:EnableMouse(true)
-     local menuBg=fill(menu,nil,{.10,.10,.093,1});menuBg:SetAllPoints()
-@@ -24122,6 +24129,20 @@
-     end)
-     w.partyChoice:ClearAllPoints();w.partyChoice:SetPoint("TOPRIGHT",-81,-10)
-     w.partyChoice:SetFrameLevel(close:GetFrameLevel())
-+    w.partyChoice:SetScript("OnEnter",function(self)
-+        if not GameTooltip then return end
-+        GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
-+        GameTooltip:AddLine("Level Guide party planning",.98,.83,.54)
-+        GameTooltip:AddLine("Select 1–5 players or Auto Party. This changes recommendations, not your actual group.",.85,.82,.74,true)
-+        GameTooltip:AddLine("For four or five players, estimated effort retains the three-player baseline.",.85,.82,.74,true)
-+        if w.partyAuto and self.caption:GetText()=="Auto: Check" then
-+            GameTooltip:AddLine("Nearby party is not verified. Recorded group quests stay in Review until nearby help is verified or you select a party size.",.92,.77,.56,true)
-+        end
-+        GameTooltip:Show()
-+    end)
-+    w.partyChoice:SetScript("OnLeave",function(self)
-+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-+    end)
-     -- The popup belongs to the fixed outer window, never the scaled canvas.
-     local scaleMenu=CreateFrame("Frame",nil,w)
-     w.scaleMenu=scaleMenu
-@@ -24179,7 +24200,7 @@
-     w.scaleButton:SetScript("OnLeave",function(self)
-         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-     end)
--    for i,n in ipairs({"Solo","2 players","3 players"}) do
-+    for i,n in ipairs({"Solo","2 players","3 players","4 players","5 players"}) do
-         local size=i
-         w.group[i]=button(menu,n,70,21,2,-2-(i-1)*22,function()
-             if w.size~=size or w.partyAuto then AT.InvalidateLevelingPaidUnlockTab(w) end
-@@ -24191,7 +24212,7 @@
-             queueRefresh(true)
-         end)
-     end
--    w.partyAutoButton=button(menu,"Auto Party",70,21,2,-68,function()
-+    w.partyAutoButton=button(menu,"Auto Party",70,21,2,-112,function()
-         if w.size~=1 or not w.partyAuto then AT.InvalidateLevelingPaidUnlockTab(w) end
-         menu:Hide();w.size,w.partyAuto=1,true
-         if AT.char then AT.char.levelGuidePartySize="auto" end
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -3242,7 +3242,9 @@
-             if reason then
-                 c.omit=c.omit or {}
-                 c.omit[row.id]=reason
--                if reason==true then c.groups=(c.groups or 0)+1
-+                if reason==true or reason=="unverified_party" then
-+                    c.groups=(c.groups or 0)+1
-+                    if reason=="unverified_party" then c.unverifiedGroups=(c.unverifiedGroups or 0)+1 end
-                 else c.requires=(c.requires or 0)+1 end
-             else
-                 c.starts=c.starts+1
-@@ -14830,12 +14832,38 @@
-             and id(t.class) and t.class==read(AT.ReadLevelGuideClassIdentity)
-             and id(t.race) and t.race==read(AT.ReadLevelGuideRaceIdentity)
-             and id(s.rawPlayerMap) and t.rawMapID==s.rawPlayerMap and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
--            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
--            and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true and read(IsInGroup)==false)) then return end
--        return comparison.currentSoloTop10Exclude,true,true
-+            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
-+        if w.partyAuto==false then return comparison.currentSoloTop10Exclude,true,true end
-+        if w.partyAuto~=true then return end
-+        local grouped=read(IsInGroup)
-+        if s.levelingCatalogSolo==true then
-+            -- A roster transition during a queued or inconsistent census
-+            -- may not reuse the previous solo comparison.
-+            if grouped==false then return comparison.currentSoloTop10Exclude,true,true end
-+            return
-+        end
-+        if grouped==false then return end -- wait for the native solo census
-+        local nearby=s.levelingNearbyParty
-+        if grouped==true and read(IsInRaid)==false and type(nearby)=="table" and nearby.owner==AT.char
-+            and nearby.guid==t.guid and nearby.faction==t.faction and nearby.playerLevel==s.level
-+            and nearby.map==s.currentMap and nearby.rawMap==t.rawMapID and type(nearby.levels)=="table"
-+            and #nearby.levels>=1 and #nearby.levels<=4 then
-+            local verified=true
-+            for _,lv in ipairs(nearby.levels) do if not id(lv) or lv>60 then verified=false;break end end
-+            if verified then return end -- retain the existing nearby-party catalog comparison
-+        end
-+        -- Auto with no verified nearby assistance is not proven Solo;
-+        -- preserve these signed catalog rows in Review instead of adding
-+        -- their XP to the ranked total. Do not affect confirmed offers.
-+        if type(IsInGroup)=="function" then return comparison.currentUnverifiedPartyExclude,false,true end
-     end
-     function comparison.currentSoloTop10Exclude(area,row,q,solo)
-         if solo and area.kind=="zone" then return read(AT.IsVerifiedCurrentTop10GroupReference,q,row,w.result) end
+ -- Forever 1.60.1.71542's generated C_LFGList documentation specifies
+ -- optional direct leader and indexed member records of the same typed
+--- LfgSearchResultPlayerInfo. Never infer a leader from member order.
++-- LfgSearchResultPlayerInfo. 71619 native generated LFGListInfo and ChatInfo
++-- docs (Gethe mirror 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac) retain those
++-- contracts and explicitly mark both records SecretInChatMessagingLockdown.
++-- Never infer a leader from member order.
+ local function raidGroupLeader(id,result,count,cache)
+     local api=C_LFGList
+     local get=api and api.GetSearchResultLeaderInfo
+@@ -198,9 +201,20 @@
+     -- build and an exact, public grouped listing identity. Do not inspect
+     -- more data to work around protected, errored or contradictory reads.
+     local version,build=call(GetBuildInfo)
++    local current=version=="1.60.1" and tonumber(build)==71619
++    local chat=current and C_ChatInfo
++    local check=chat and chat.InChatMessagingLockdown
++    local function readable()
++        -- Current API documents the security restriction. A missing,
++        -- protected, errored, or newly changed read cannot authorize
++        -- indexed recovery, even if the listing identity is public.
++        return not current or (not absent and C_ChatInfo==chat and chat and chat.InChatMessagingLockdown==check
++            and type(check)=="function" and call(check)==false)
 +    end
-+    function comparison.currentUnverifiedPartyExclude(area,row,q)
-+        if area.kind=="zone" and read(AT.IsVerifiedCurrentTop10GroupReference,q,row,w.result)==true then
-+            return "unverified_party"
-+        end
++    if not readable() then return end
+     local guid=clean(field(result,"partyGUID"),128)
+     local ids=field(result,"activityIDs")
+-    if version~="1.60.1" or tonumber(build)~=71542 or not (leaderName and guid
++    if version~="1.60.1" or (tonumber(build)~=71542 and not current) or not (leaderName and guid
+         and field(result,"searchResultID")==id and field(result,"hasSelf")==false
+         and field(result,"isDelisted")==false and field(result,"censored")==false
+         and type(count)=="number" and count>=2 and count<=40 and count%1==0
+@@ -214,8 +228,9 @@
+     local member=api.GetSearchResultPlayerInfo
+     if type(member)~="function" then return end
+     local function readMember(i)
++        if not readable() then return end
+         local ok,m=pcall(member,id,i)
+-        if C_LFGList~=api or not ok or not public(m) or type(m)~="table"
++        if not readable() or C_LFGList~=api or not ok or not public(m) or type(m)~="table"
+             or not public(m.isLeader) or type(m.isLeader)~="boolean" then return end
+         return m
      end
-     function frame:CatalogStats(area,s)
-         if not s then return end
-@@ -15674,6 +15702,9 @@
-                         c.conditionalCount,rewardNumber(c.conditionalXP)),.92,.77,.56,true)
-                 end
-                 if c.archived>0 then GameTooltip:AddLine(c.archived.." older-build reward estimates",.92,.77,.56,true) end
-+                if (c.unverifiedGroups or 0)>0 then
-+                    GameTooltip:AddLine(c.unverifiedGroups.." recorded group quests excluded while nearby party is unverified.",.92,.77,.56,true)
-+                end
-             end
-             GameTooltip:AddLine("Bar compares known XP with the highest known total on this list. Green: reported; blue: estimated live rewards; gold: catalog if offered.",.79,.79,.73,true)
-             GameTooltip:AddLine("Click to preview quests. Pickup and travel are confirmed separately.",.97,.84,.58,true)
-@@ -20738,9 +20769,10 @@
-                         and comparison:RecordedNoticePayee(selected,item,w.result,guideKey)
-                     local check=top and item.action=="investigate" and areaPicker.catalogPreview
-                     local excluded=check and check.omit and check.omit[item.id]
--                    local prior=excluded and excluded~=true and excluded or top and areaChoice and areaChoice.id==selected.id
-+                    local prior=excluded and excluded~=true and excluded~="unverified_party" and excluded or top and areaChoice and areaChoice.id==selected.id
-                         and frame:PassivePreviewPrior(selected,item,w.result,guideKey)
--                    if excluded==true then group="Recorded group quest, excluded from Solo" end
-+                    if excluded==true then group="Recorded group quest, excluded from Solo"
-+                    elseif excluded=="unverified_party" then group="Recorded group quest, nearby party unverified" end
-                     if previewCapacity and item.action=="pick_up" and item.actionable==true
-                         and not (prior or noticePayee or item.recordedDetail) and record and record.quest.id==item.id
-                         and record.quest.confirmed==true and record.quest.waitingForSpace=="unknown" then
-@@ -20748,7 +20780,7 @@
-                         areaHint:SetText("Check quest-log space first. Recorded starts are unconfirmed.")
-                     end
-                     if prior then row.detail:SetWidth(math.max(200,canvas:GetWidth()-56)) end
--                    row.detail:SetText(excluded and excluded~=true and ("Check prerequisite: "..excluded)
-+                    row.detail:SetText(excluded and excluded~=true and excluded~="unverified_party" and ("Check prerequisite: "..excluded)
-                         or prior and ("Finish "..prior.." first"..xp)
-                         or item.recordedDetail or noticePayee or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
-                         or stage..source..(not item.recordedObject and item.recordedPoint and " | "..item.recordedPoint or "")..reason
+@@ -229,11 +244,11 @@
+         return true
+     end
+     local function finish(m,index)
+-        if not exact(m) then return end
++        if not exact(m) or not readable() then return end
+         -- A complete unique native leader record never crosses a reused
+         -- result ID, changed party/leader/count, activity or listing state.
+         local fresh=call(api.GetSearchResultInfo,id)
+-        if C_LFGList~=api or field(fresh,"searchResultID")~=id or field(fresh,"partyGUID")~=guid
++        if not readable() or C_LFGList~=api or field(fresh,"searchResultID")~=id or field(fresh,"partyGUID")~=guid
+             or field(fresh,"leaderName")~=leaderName or field(fresh,"numMembers")~=count
+             or field(fresh,"hasSelf")~=false or field(fresh,"isDelisted")~=false
+             or field(fresh,"censored")~=false or not sameActivities(field(fresh,"activityIDs")) or not exact(m) then return end
+@@ -277,6 +292,60 @@
+     end
+     if matched then return finish(matched,index) end
+ end
++-- Current native solo results may have a normally absent indexed packet
++-- while the typed direct leader record is available. Recover display evidence
++-- only after an exact public listing identity and fresh native confirmation.
++-- A recovered-only row cannot initiate a ready-check whisper.
++local function currentRaidSoloMember(id,result,zone)
++    local api=C_LFGList
++    local chat=C_ChatInfo
++    local check=chat and chat.InChatMessagingLockdown
++    local indexed=api.GetSearchResultPlayerInfo
++    local direct=api.GetSearchResultLeaderInfo
++    local resultGetter=api.GetSearchResultInfo
++    local function readable()
++        return C_LFGList==api and C_ChatInfo==chat and chat and chat.InChatMessagingLockdown==check
++            and api.GetSearchResultPlayerInfo==indexed and api.GetSearchResultLeaderInfo==direct
++            and api.GetSearchResultInfo==resultGetter and type(check)=="function" and call(check)==false
++    end
++    local startingReadable=readable()
++    local ok,m=pcall(indexed,id,1)
++    if not ok or not public(m) then return end
++    if m~=nil then
++        -- Preserve ordinary indexed evidence. Do not attempt an alternate
++        -- source for opaque, errored, or contradictory packets.
++        if type(m)~="table" then return end
++        if zone and not clean(field(m,"areaName"),180) then
++            local contact=startingReadable and readable() and call(direct,id)
++            if field(contact,"isLeader")==true and readable() then return m,contact end
++        end
++        return m
++    end
++    if not startingReadable or not readable() or type(direct)~="function" then return end
++    local name=clean(field(result,"leaderName"),100)
++    local guid=clean(field(result,"partyGUID"),128)
++    local ids=field(result,"activityIDs")
++    if not (name and guid and field(result,"searchResultID")==id and field(result,"numMembers")==1
++        and field(result,"hasSelf")==false and field(result,"isDelisted")==false and field(result,"censored")==false
++        and type(ids)=="table" and #ids>=1 and #ids<=96) then return end
++    local activities={}
++    for i=1,#ids do
++        local activity=field(ids,i)
++        if type(activity)~="number" or activity<=0 or activity%1~=0 then return end
++        activities[i]=activity
++    end
++    local leader=call(direct,id)
++    if not readable() or field(leader,"isLeader")~=true or field(leader,"isLeaver")~=false
++        or clean(field(leader,"name"),100)~=name then return end
++    local fresh=call(resultGetter,id)
++    local freshIDs=field(fresh,"activityIDs")
++    if not readable() or field(fresh,"searchResultID")~=id or field(fresh,"partyGUID")~=guid
++        or field(fresh,"leaderName")~=name or field(fresh,"numMembers")~=1 or field(fresh,"hasSelf")~=false
++        or field(fresh,"isDelisted")~=false or field(fresh,"censored")~=false
++        or type(freshIDs)~="table" or #freshIDs~=#activities then return end
++    for i=1,#activities do if field(freshIDs,i)~=activities[i] then return end end
++    return leader,leader,true
++end
+ local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeonZone)
+     local result=call(C_LFGList.GetSearchResultInfo,id)
+     local count=field(result,"numMembers")
+@@ -288,12 +357,19 @@
+     local leader
+     if raid and count>1 then leader=raidGroupLeader(id,result,count,cache)
+     elseif count>1 or zone and not raid then leader=call(C_LFGList.GetSearchResultLeaderInfo,id) end
+-    local member
++    local member,recoveredOnly
+     if count==1 then
+-        member=call(C_LFGList.GetSearchResultPlayerInfo,id,1) or (not raid and leader)
+-        if raid and zone and not clean(field(member,"areaName"),180) then
+-            local contact=call(C_LFGList.GetSearchResultLeaderInfo,id)
+-            if field(contact,"isLeader")==true then leader=contact end
++        local version,build
++        if raid then version,build=call(GetBuildInfo) end
++        if version=="1.60.1" and tonumber(build)==71619 then
++            member,leader,recoveredOnly=currentRaidSoloMember(id,result,zone)
++            if not member then recoveredOnly=true end
++        else
++            member=call(C_LFGList.GetSearchResultPlayerInfo,id,1) or (not raid and leader)
++            if raid and zone and not clean(field(member,"areaName"),180) then
++                local contact=call(C_LFGList.GetSearchResultLeaderInfo,id)
++                if field(contact,"isLeader")==true then leader=contact end
++            end
+         end
+     else member=leader end
+     if field(member,"isLeaver")==true then return end
+@@ -310,7 +386,7 @@
+     dungeons=dungeons or activityList(result,cache,category,raid,observeDungeonZone)
+     if #dungeons==0 then return end
+     local lvl,age=field(member,"level"),field(result,"age")
+-    return {id=id,name=name or listingTitle or "",title=listingTitle,category=category or 2,solo=count==1,
++    return {id=id,name=name or listingTitle or "",title=listingTitle,category=category or 2,solo=count==1,recoveredOnly=recoveredOnly,
+         class=clean(field(member,"classFilename"),24) or "UNKNOWN",
+         level=type(lvl)=="number" and lvl>=1 and lvl<=1000 and lvl or nil,
+         age=type(age)=="number" and age>=0 and age or math.huge, roles=choices,dungeons=dungeons},result
+@@ -528,7 +604,7 @@
+     local fresh=candidate(row.id,cache,zone,false,category,raid)
+     local own=activeDungeons(cache,category,raid)
+     local to=fresh and destination(fresh,own,query:lower():match("^%s*(.-)%s*$"),nativeActivityIDs(LFGBrowseFrame))
+-    if not fresh or fresh.name~=row.name or not to or to.id~=row.destination.id then return false,"Listing changed. Refresh the results." end
++    if not fresh or fresh.recoveredOnly or fresh.name~=row.name or not to or to.id~=row.destination.id then return false,"Listing changed. Refresh the results." end
+     if (role~="ALL" and not fresh.roles[role]) or (class~="ALL" and fresh.class~=class) then return false,"Player's listed role changed." end
+     local recent=contacted[fresh.name]
+     local now=call(GetTime)
+@@ -801,7 +877,7 @@
+         or (cat and #rows==0 and (raid and "No raid listings match these filters." or "No dungeon listings match these filters."))
+     f.empty:SetText(msg or "");f.empty:SetShown(msg~=nil)
+     f.page:SetText(#rows==0 and "" or ("%d–%d of %d"):format(f.offset,math.min(#rows,f.offset+#f.rows-1),#rows))
+-    f.ready.entry=selected and selected.solo and selected.destination and selected or nil
++    f.ready.entry=selected and selected.solo and not selected.recoveredOnly and selected.destination and selected or nil
+     f.ready:SetEnabled(f.ready.entry~=nil)
+     f.footer:SetText("Use WoW’s result list for the native listing actions.")
+ end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -189,8 +180,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2330
-+## Version: 1.5.2331
+-## Version: 1.5.2331
++## Version: 1.5.2332
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
