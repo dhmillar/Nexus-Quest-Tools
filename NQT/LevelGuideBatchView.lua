@@ -311,7 +311,7 @@ local function facts(q,candidate,result,offered,strictShared,captureRecordedUnpa
 end
 local stages={
     turned_in="Turned in", skipped="Skipped", dungeon_opt_in="Dungeon opt-in is off",
-    turn_in="Turn in", objectives="Do objectives", unknown="Can't verify quest state",
+    turn_in="Turn in", objectives="Do objectives", unknown="Quest status unavailable",
     ineligible="Not eligible in this session", prerequisite="Prerequisite not confirmed",
     waiting_for_materials="Check Wool Cloth", failed="Quest failed; check your log",
     waiting_for_space="Waiting for quest-log space", capacity_unknown="Quest-log space unknown",
@@ -3231,12 +3231,12 @@ local function rankedMap(area,item,snapshot)
     if id(map) then return map,source.quest,phase end
 end
 local function availabilityHint(areas,selected,capped)
-    if capped then return "Level cap reached. Return to the guide for held quests, or open Dungeons." end
+    if capped then return "Level cap reached. Return to the guide for quests in log, or open Dungeons." end
     local full,unknown
     for _,a in ipairs(selected and {selected} or areas) do
         if #a.rows>0 then
             return selected and "Remote preview never changes pins, routes, or quest tracking."
-                or "Ranked by XP and estimated effort. Recorded leads are separate."
+                or "Ranked by XP and estimated effort. Possible quests are shown separately."
         end
         for _,q in ipairs(a.blocked) do
             full=full or q.blockedReason=="log_full"
@@ -3245,7 +3245,7 @@ local function availabilityHint(areas,selected,capped)
     end
     if unknown then return "Quest-log space unknown. Confirmed pickups are not shown as ready." end
     if full then return "Quest log is full. Free a slot before taking another quest." end
-    return "No confirmed quest actions. Browse recorded starts separately."
+    return "No confirmed quest actions. Browse possible quests separately."
 end
 -- Presentation only: never merge the reward evidence tiers into one total.
 local function rewardNumber(n)
@@ -4039,20 +4039,20 @@ function AT.FormatLevelingDecisionLine(receipt)
             :format(a.name,rewardNumber(r.reported),r.carriedPreparation and " with materials in bags" or "",
                 b.name,rewardNumber(r.comparedReported),r.pickupChart or "other zones")
     elseif r and r.carriedPreparation then
-        return ("%s: %s XP reported; materials already in bags. %s: %s XP; %s unverified.")
+        return ("%s: %s XP reported; materials already in bags. %s: %s XP; %s unknown.")
             :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported),r.timed and "timed work" or "onward travel")
     elseif r and r.timed then
-        return ("%s: %s reported XP from work here. %s: %s reported XP from timed quests; work time unverified.")
+        return ("%s: %s reported XP from work here. %s: %s reported XP from timed quests; work time unknown.")
             :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported))
     elseif r then
-        return ("%s: %s XP reported here. %s: %s XP after %s; onward travel unverified.")
+        return ("%s: %s XP reported here. %s: %s XP after %s; onward travel unknown.")
             :format(a.name,rewardNumber(r.reported),b.name,rewardNumber(r.comparedReported),
                 r.report and "off-chart hand-in" or "delivery")
     end
     local tail=(b.fees or 0)>0 and ("; %d need coins to finish"):format(b.fees)
         or b.paid>0 and ("; %d already done"):format(b.paid)
         or b.active>0 and ("; %d already in log"):format(b.active)
-        or b.scouts>0 and ("; %d scout only"):format(b.scouts) or ""
+        or b.scouts>0 and ("; %d possible quests"):format(b.scouts) or ""
     if receipt.incompleteComparison then
         return ("%s: %d vs %d %s in %s. XP incomplete."):format(a.name,
             receipt.xpProspects,receipt.comparedXpProspects,receipt.excludesZero and "XP prospects" or "confirmed",b.name)
@@ -4090,18 +4090,18 @@ local function showDecisionReceipt(button)
         tip:AddLine(("%s: %s reported XP after hand-in. Your pickup, work and hand-in are in this zone. %s has more confirmed starts, but their XP is not reported. No travel-time comparison.")
             :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name),.85,.84,.75,true)
     elseif advance and advance.remoteEstimated then
-        tip:AddLine(("%s: %s reported XP after hand-in. The confirmed pickup is nearby, and its recorded work and recipient are in this zone. %s only has estimated or unknown rewards. No travel-time comparison.")
+        tip:AddLine(("%s: %s reported XP after hand-in. The confirmed pickup is nearby, and its listed work and recipient are in this zone. %s only has estimated or unknown rewards. No travel-time comparison.")
             :format(advance.questName,rewardNumber(advance.localXP),decision.compared.name),.85,.84,.75,true)
     elseif advance and advance.prepared then
         tip:AddLine(("%s: you carry %s. Accept from %s and check credit before returning to the same NPC for %s reported XP. %s has %s total reported XP; travel time is unknown.")
             :format(advance.questName,advance.prepared.list,advance.prepared.actor,rewardNumber(advance.localXP),
                 decision.compared.name,rewardNumber(advance.remoteXP)),.85,.84,.75,true)
     elseif advance and advance.count>2 then
-        tip:AddLine(("%s: %s reported XP after all %d hand-ins to %s. All pickups and recorded work are here; %s has %s across more quests. No time comparison.")
+        tip:AddLine(("%s: %s reported XP after all %d hand-ins to %s. All pickups and listed work are here; %s has %s across more quests. No time comparison.")
             :format(table.concat(advance.titles,", "),rewardNumber(advance.localXP),advance.count,advance.actor,
                 decision.compared.name,rewardNumber(advance.remoteXP)),.85,.84,.75,true)
     elseif advance and advance.count==2 then
-        tip:AddLine(("%s and %s: %s reported XP after both hand-ins to %s. Both pickups and all recorded work are here; %s has %s across more quests. No time comparison.")
+        tip:AddLine(("%s and %s: %s reported XP after both hand-ins to %s. Both pickups and all listed work are here; %s has %s across more quests. No time comparison.")
             :format(advance.questName,advance.peerName,rewardNumber(advance.localXP),advance.actor,
                 decision.compared.name,rewardNumber(advance.remoteXP)),.85,.84,.75,true)
     elseif advance then
@@ -4111,15 +4111,15 @@ local function showDecisionReceipt(button)
     end
     local r=decision.localPayout
     if r and r.mixedTravel then
-        tip:AddLine(("%s reported XP from verified work and hand-ins here. The %s XP in the other plan requires another zone for every quest: %d cross-zone field pickup%s and %d off-zone hand-in%s. Travel time is unknown.")
+        tip:AddLine(("%s reported XP from available work and hand-ins here. The %s XP in the other plan requires another zone for every quest: %d cross-zone field pickup%s and %d off-zone hand-in%s. Travel time is unknown.")
             :format(rewardNumber(r.reported),rewardNumber(r.comparedReported),r.fieldCount,r.fieldCount==1 and "" or "s",
                 r.deliveryCount,r.deliveryCount==1 and "" or "s"),.85,.84,.75,true)
     elseif r and r.fieldWork then
-        tip:AddLine(("%s reported XP from verified work and hand-in here. The %s XP alternative has pickups in %s before the objectives in %s. Travel time is unknown.")
+        tip:AddLine(("%s reported XP from available work and hand-in here. The %s XP alternative has pickups in %s before the objectives in %s. Travel time is unknown.")
             :format(rewardNumber(r.reported),rewardNumber(r.comparedReported),r.pickupChart or "other zones",decision.compared.name),
             .85,.84,.75,true)
     elseif r and r.timed then
-        tip:AddLine(("%s reported XP from work with objectives and hand-in on this chart. %s reported XP from timed quests elsewhere. Finishing within those limits is not verified.")
+        tip:AddLine(("%s reported XP from work with objectives and hand-in on this chart. %s reported XP from timed quests elsewhere. Time to finish may vary.")
             :format(rewardNumber(r.reported),rewardNumber(r.comparedReported)),.85,.84,.75,true)
     elseif r then
         tip:AddLine(("%s reported XP from work with objectives and hand-in on this chart. %s reported XP after %s. This is a first-action preference, not a faster-trip claim.")
@@ -4128,17 +4128,17 @@ local function showDecisionReceipt(button)
                     or r.destination and ("delivery to "..r.destination) or "delivery to other charts"),.85,.84,.75,true)
     end
     if r and r.carriedPreparation then
-        tip:AddLine("The required materials for one quest are already in your bags. Accept it and verify credit before handing it in.",.85,.84,.75,true)
+        tip:AddLine("The required materials for one quest are already in your bags. Accept it and complete the quest before handing it in.",.85,.84,.75,true)
     end
     if r and r.nearbyGroup then
-        tip:AddLine(("Auto found enough nearby party members for the suggested group of %d. Check that they are joining the quest. No quest credit or route is verified.")
+        tip:AddLine(("Auto found enough nearby party members for the suggested group of %d. Check that they are joining the quest. No quest credit or route is available.")
             :format(r.nearbyGroup),.85,.84,.75,true)
     end
     if decision.incompleteComparison then
         tip:AddLine("Compared confirmed XP prospects because reward coverage differs.",.85,.84,.75,true)
     end
     if decision.historyIncomplete then tip:AddLine("Full quest history isn't available.",.85,.84,.75,true) end
-    tip:AddLine("Scout leads and already completed markers aren't future XP. This comparison doesn't measure travel time.",.85,.84,.75,true)
+    tip:AddLine("Possible quests and already completed markers aren't future XP. This comparison doesn't measure travel time.",.85,.84,.75,true)
     tip:Show()
 end
 local function prospectProgress(area,level,plan)
@@ -4180,14 +4180,14 @@ local function prospectPreview(area,level,top,comparison)
         local catalog=comparison or AT.GetLevelingCatalogComparison(area,level)
         if catalog.groups then parts[#parts+1]=catalog.groups.." group checks excluded" end
         if catalog.requires then parts[#parts+1]=catalog.requires.." prerequisite checks" end
-        if catalog.starts>0 then parts[#parts+1]=catalog.starts.." catalog starts to check" end
+        if catalog.starts>0 then parts[#parts+1]=catalog.starts.." possible quests to check" end
         if catalog.rewardModel and catalog.totalCount>0 then
-            parts[#parts+1]=catalog.known>0 and ("Est. "..rewardNumber(catalog.totalXP).." catalog XP at level "..level)
+            parts[#parts+1]=catalog.known>0 and ("Est. "..rewardNumber(catalog.totalXP).." possible XP at level "..level)
                 or "Total XP unknown"
             if catalog.totalUnknown>0 then parts[#parts+1]=catalog.totalUnknown.." reward(s) unknown" end
         else
-            if catalog.estimated>0 then parts[#parts+1]=rewardNumber(catalog.estimated).." catalog est. XP" end
-            if catalog.unknown>0 then parts[#parts+1]=catalog.unknown.." catalog rewards unknown" end
+            if catalog.estimated>0 then parts[#parts+1]=rewardNumber(catalog.estimated).." possible XP" end
+            if catalog.unknown>0 then parts[#parts+1]=catalog.unknown.." possible rewards unknown" end
         end
         if catalog.deferred>0 then parts[#parts+1]=catalog.deferred.." awaiting prerequisite review" end
     elseif scouts>0 then parts[#parts+1]=scouts.." scouts" end
@@ -4282,19 +4282,19 @@ local function areaProjection(area,level)
     if area.prospects and area.confirmed==0 then
         return band..((area.reputationStarts or 0)>0 and "  |  Confirmed starts; reputation needed for XP"
             or (area.feeStarts or 0)>0 and "  |  Confirmed starts; coins needed before payout"
-            or "  |  No confirmed pickups. Scout rewards depend on offers.")
+            or "  |  No confirmed pickups. Possible XP depends on available quests.")
     end
     local xp=area.prospects and (area.verified or 0)+(area.pickupEstimated or 0) or area.verified
     if not id(xp) then
         if area.prospects and (area.pickupZero or 0)>0 then
             return band.."  |  0 reported quest XP"..((area.pickupUnknown or 0)>0 and "; other rewards unknown" or "")
         end
-        return band.."  |  No verified quest XP to project"
+        return band.."  |  XP estimate unavailable"
     end
     if not id(level) or level>=60 then return band.."  |  Current XP unavailable" end
     local gain,ending,full=read(AT.ProjectLevelGuideCurrentLevels,level,xp)
     if gain==nil then return band.."  |  Current XP unavailable" end
-    local from=("%s  |  %d %squest XP: "):format(band,xp,area.prospects and (area.pickupEstimated or 0)>0 and "projected " or "verified ")
+    local from=("%s  |  %d %squest XP: "):format(band,xp,area.prospects and (area.pickupEstimated or 0)>0 and "projected " or "available ")
     -- This is an estimate at today's quest payouts, not a final reward
     -- promise when the character levels, conditions change, or a row expires.
     if ending==60 then return from.."est. reaches level 60 (cap)" end
@@ -5027,8 +5027,8 @@ local function contactPlanText(item,contact,group,total)
     local summary=count==2 and total==2 and "Pick up both" or ("Pick up %d of %d"):format(count,total)
     local remaining=count-#names
     if contact.currentAdvisory then
-        return ("Current map shows %d offers near recorded %s. Review %d at that contact: "):format(total,contact.actor,count)
-            ..table.concat(names,"; ")..". Verify each with the NPC; complete their objectives separately."
+        return ("Current map shows %d offers near listed %s. Review %d at that contact: "):format(total,contact.actor,count)
+            ..table.concat(names,"; ")..". Talk to the NPC for each quest; complete their objectives separately."
     end
     return summary.." from "..contact.actor.." before starting the objectives: "..table.concat(names,"; ")
         ..(remaining>0 and ("; %d more"):format(remaining) or "")..". Complete each quest’s objectives separately."
@@ -5957,7 +5957,7 @@ function AT.FormatLevelingCampaignContinuation(r,compact)
     return remaining.."\nStill needed: "..table.concat(r.waiting,", ").."."
         ..(#r.paid>0 and ("\nAlready handed in: "..table.concat(r.paid,", ")..".") or "")
         .."\nRecorded contact: "..contact..". Pickup not confirmed."
-        ..(r.dungeon and ("\nDungeon objectives: "..r.dungeon..". Party, entrance and route are not verified.") or "")
+        ..(r.dungeon and ("\nDungeon objectives: "..r.dungeon..". Party, entrance and route are unavailable.") or "")
 end
 
 -- Chapter continuation can use the independent stock POI + exact
@@ -6839,7 +6839,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local note=current and "The selected quest isn't confirmed right now. Your chapter stays selected; wait for the matching offer or resume Auto."
             or "This pickup is not confirmed. The guide will wait for the matching in-game offer."
         if not history then
-            stage,note="Waiting for quest history","Hand-in recorded. The game hasn't confirmed completion history yet."
+            stage,note="Waiting for quest history","Waiting for quest completion."
         elseif snap.completed and snap.completed[qid]==true then
             stage,note=current and "Chapter step already completed" or "Next quest already completed",
                 "The guide won't skip to a later step. Compare other plans or resume Auto."
@@ -6848,7 +6848,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                 "The game has disabled this quest for this session."
         elseif read(Q and Q.IsOnQuest,qid)==true then
             stage,note=current and "Chapter step already in your log" or "Next quest already in your log",
-                "The guide won't adopt a pickup that happened outside this chapter's verified sequence."
+                "The guide won't adopt a pickup that happened outside this quest chain."
         elseif read(Q and Q.IsQuestTrivial,qid)==true then
             stage,note=current and "Chapter step below your range" or "Next quest below your range",
                 "This quest is now marked trivial. Compare other plans or resume Auto."
@@ -7319,7 +7319,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if not (nav and api.version==2 and api.exactSingleGoal==true and api.progressCallbacks==true
             and type(api.WalkBestPath)=="function" and type(started)=="number" and started>=0 and started<math.huge
             and freshRemoteStock(p)) then
-            note("No verified walking route. Open map for the pickup area.");return
+            note("Walking route unavailable. Open map for the pickup area.");return
         end
         p.work=0;self.remoteGiverCheck=p
         local function current()
@@ -7358,7 +7358,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                     note("Walking to "..p.actor..".");return
                 end
             end
-            note("No verified walking route. Your navigation was kept.")
+            note("Walking route unavailable. Your navigation was kept.")
         end
         local ok,cancel=pcall(api.WalkBestPath,"NQTGuideRemotePickup",from,{goal},terminal,function()
             p.work=p.work+1
@@ -7706,7 +7706,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
         if destinationName and contact then
             out.handin={key="handin",map=destination,zone=destinationName,capital=endCapital,step=step,
-                direction="After the objectives: "..contact..". Recorded hand-in; not ready yet."}
+                direction="After the objectives: "..contact..". Quest turn-in; not ready yet."}
         end
         return out
     end
@@ -7806,7 +7806,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         chart.you:SetDrawLayer("OVERLAY",3)
         chart.you:Hide()
         chart.key={}
-        for i,v in ipairs({{1,"Confirmed",mint},{3,"Scout",gold},{5,"You",{.57,.84,1,1}}}) do
+        for i,v in ipairs({{1,"Confirmed",mint},{3,"Possible",gold},{5,"You",{.57,.84,1,1}}}) do
             chart.key[i]={icon=seal(desk,v[1]),label=ink(desk,12,v[3]),text=v[2]}
         end
         chart.status=ink(desk,12,muted)
@@ -7824,7 +7824,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             GameTooltip:AddLine(e.item.name,1,.94,.79,true)
             if e.item.giver then GameTooltip:AddLine(e.item.giver,1,1,1,true) end
             local c=e.item.actionable and mint or gold
-            GameTooltip:AddLine((e.item.actionable and "Confirmed offer" or "Scout only").."   /   "..e.coords,c[1],c[2],c[3],true)
+            GameTooltip:AddLine((e.item.actionable and "Confirmed offer" or "Possible quest").."   /   "..e.coords,c[1],c[2],c[3],true)
             if #e.camp.group>1 then GameTooltip:AddLine(#e.camp.group.." starts at this stop",.79,.84,.85,true) end
             GameTooltip:AddLine(e==desk.active and "Selected" or "Click to preview",.79,.84,.85,true)
             GameTooltip:Show()
@@ -7968,7 +7968,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                     label(button.name,button,7,2,pw-43,16,("%02d  %s"):format(e.camp.number,e.item.name))
                     label(button.source,button,7,18,pw-129,14,(e.item.giver or e.place).."  ("..e.coords..")")
                     label(button.tier,button,pw-114,18,85,14,e.item.actionable and
-                        (e.item.partyDeferred and "Group option" or "Confirmed") or "Scout lead")
+                        (e.item.partyDeferred and "Group option" or "Confirmed") or "Possible quest")
                     button.tier:SetTextColor(unpack(e.item.actionable and mint or gold))
                     button:Show()
                 else button.receipt=nil;button:Hide() end
@@ -8161,7 +8161,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         if preview then confirmed,reported,estimated,unknown,_,zero,modelZero=prospectEvidence(a)
         else confirmed,reported,estimated,unknown,_,zero,modelZero=AT.GetLevelingPartyPlanEvidence(a) end
         if confirmed==0 then return modelZero>0 and "0 XP estimated" or "No confirmed rewards" end
-        if reported>0 or zero and zero>0 then return fmt(reported).." verified XP" end
+        if reported>0 or zero and zero>0 then return fmt(reported).." available XP" end
         if estimated>0 then return "No game-reported XP" end
         return unknown>0 and "XP not reported" or "No game-reported XP"
     end
@@ -8335,7 +8335,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             and item.actionable and item.action=="pick_up"
         local bandText=id(a.lo) and id(a.hi) and ("  /  Lv %d-%d"):format(a.lo,a.hi) or ""
         local scope=self.chosen and self.chosen.id==a.id and self.chosen.scope
-        local mode=item.fee and "FEE PREVIEW" or AT.LevelingModelZeroOffer(item) and "OFFER REVIEW" or a.confirmed==0 and "SCOUT PREVIEW" or self.preview and "PREVIEW" or self.followHere and "LOCAL"
+        local mode=item.fee and "FEE PREVIEW" or AT.LevelingModelZeroOffer(item) and "OFFER REVIEW" or a.confirmed==0 and "AREA PREVIEW" or self.preview and "PREVIEW" or self.followHere and "LOCAL"
             or scope=="quick_level" and "NEXT LEVEL PLAN" or scope=="sustained" and "SUSTAINED PLAN"
             or self.chosen and self.chosen.id==a.id and "USING PLAN" or (coldRemote or checkedRemote) and "PICKUP OPTION" or "RECOMMENDED"
         label(self.rank,self,60,8,split-76,16,mode..(rank>0 and a.confirmed>0 and "   #"..rank or "")..bandText)
@@ -8353,7 +8353,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         label(self.offerMix,self,split,24,rightKey-split-12,14,("%d starts / %d follow-ups"):format(starts,chains))
         local boardSpace=picker.planBoard and 105 or 0
         label(self.risk,self,split,40,rightKey-split-12-boardSpace,14,
-            plan.scouts>0 and ("%d %s"):format(plan.scouts,plan.scouts==1 and "scout lead" or "scout leads") or "No scout leads")
+            plan.scouts>0 and ("%d %s"):format(plan.scouts,plan.scouts==1 and "possible quest" or "possible quests") or "No additional quests")
         self.compare:SetShown(not not picker.planBoard)
         if picker.planBoard then box(self.compare,self,rightKey-112,35,96,19) end
         label(self.reward,self,rightKey,6,width-rightKey-8,17,reward(a,preview))
@@ -8368,7 +8368,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local at=e.map==w.result.currentMap
         local blockedPickup=item.actionable and item.action=="pick_up" and (not cap or cap==0)
         local verb=(item.fee and "Confirmed offer in " or blockedPickup and "Offer in "
-            or item.actionable and "Travel to " or "Recorded lead in ")..(e.hub and (e.hub..", ") or "")..e.place
+            or item.actionable and "Travel to " or "Possible quest in ")..(e.hub and (e.hub..", ") or "")..e.place
         local point=e.directActor and "Offer open" or e.coords or "Area only"
         local travel=e.directActor or at and (e.hub or e.place) or verb
         if coldRemote or checkedRemote then
@@ -8386,7 +8386,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local chapterPickup=pickup and pickup.reason=="paid_chapter"
         local suffix=pickup and (atPickup and "  /  Pickup here"
                 or chapterPickup and "  /  Review nearby chapter >" or "  /  Review local pickup >")
-            or not here and "" or not self.localArea and (coldRemote and "  /  Offers unverified" or "  /  No starts")
+            or not here and "" or not self.localArea and (coldRemote and "  /  Offers unknown" or "  /  No starts")
             or canSwitch and "  /  View >" or "  /  Following"
         box(self.here,self,120,bodyTop,left-126,20)
         self.here.caption:SetWidth(left-136)
@@ -8456,7 +8456,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             else chart:ShowFieldMap(e.map,e.x,e.y) end
         end
         local info=item.fee and "Offer confirmed; payout deferred" or e.directActor and "Talking to the giver" or e.from and (e.from<8 and "At the marker" or ("Est. %d yd direct"):format(math.floor(e.from+.5)))
-            or e.nativeChildPoint and "Verified native pickup marker"
+            or e.nativeChildPoint and "Quest pickup marker"
             or not e.coords and "No exact start" or not item.actionable and "Recorded start" or at and "Local offer" or "Remote offer"
         if not alternate and info=="Remote offer" and id(exteriorScene) and exteriorScene==w.result.currentMap
             and w.result.localStarterUnreadable==true and a.kind=="zone" and a.map==e.map and e.map~=exteriorScene
@@ -8466,13 +8466,13 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             if q and q.id==item.id and q.confirmed and not q.held and q.status=="Pick up"
                 and src.offerMap==e.map and src.offerPlaceID==a.id and q.journeyOffers
                 and q.journeyOffers[a.id]=="map_offer" then
-                info="Local offers unverified"
+                info="Local offers unknown"
             end
         end
-        if coldRemote then info="Local offers not verified"
+        if coldRemote then info="Local offers unavailable"
         elseif checkedRemote then info="No local pickup confirmed" end
         label(self.compass,self,12,foot-25,left-22,18,
-            alternate and "Area only   /   No verified route" or info..(e.nativeChildPoint
+            alternate and "Area only   /   route unavailable" or info..(e.nativeChildPoint
                 and (trackState=="available" and "   /   Track to route" or trackState=="active" and "   /   Tracking" or "   /   Track unavailable")
                 or "   /   Not a walking route"))
         local top=bodyTop+(short and 7 or 13)
@@ -8497,9 +8497,9 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local source=item.actionable and not item.giver and not e.directActor and a.sources[item.id]
         local recordedContact=source and safeTitle(read(AT.GetLevelGuideRecordedStockContact,source.quest,source.offerPlaceID))
         local actor=e.directActor and ("Already speaking with "..e.directActor) or item.giver and ("Find "..item.giver..(e.hub and not at and (" at "..e.hub) or "")) or "Check the quest offer on the map"
-        if recordedContact then actor="Look for "..recordedContact.." (recorded giver)" end
+        if recordedContact then actor="Look for "..recordedContact.." (listed giver)" end
         if e.nativeChildPoint and not item.giver and not recordedContact then
-            actor="Follow the verified native pickup marker"
+            actor="Follow the quest pickup marker"
         end
         if item.objectStarter then actor="Interact with "..item.objectStarter end
         -- A passive Atlas caption on the exact selected local stock offer.
@@ -8564,7 +8564,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
         if gateCount>1 then gateProgress=("%d follow-ups need more hand-ins. See Steps."):format(gateCount) end
         if forks>0 then
-            local summary=("%d recorded follow-up%s after this hand-in. See Steps."):format(forks,forks==1 and "" or "s")
+            local summary=("%d listed follow-up%s after this hand-in. See Steps."):format(forks,forks==1 and "" or "s")
             gateProgress=gateProgress and (gateProgress.." "..summary) or summary
         end
         local goalLabel=heldTitle and "OPTIONAL PICKUP" or goal and (item.fee and "BEFORE PAYMENT" or item.actionable and "AFTER ACCEPTING" or "IF OFFERED") or "BEFORE MOVING ON"
@@ -8616,34 +8616,34 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local materials=item.materialsReady
         local instruction=materials and ("In your bags: "..materials.list..". After accepting, check credit before gathering more.")
             or goal or (item.actionable and "Read the objective at the giver before setting out."
-            or "Verify the offer with this NPC before planning the objective.")
+            or "Talk to this NPC to pick up the quest.")
         local full=shared and (instruction.."\n\n"..shared)
             or heldPair and (heldPair.detail.."\n\n"..instruction) or instruction
         if item.crossChartWork then
-            full="After pickup, do the objectives in "..item.crossChartWork..". Travel to that area is unverified.\n\n"..full
+            full="After pickup, do the objectives in "..item.crossChartWork..". Travel to that area is unknown.\n\n"..full
         elseif item.fieldItemsInBags and not materials then
             full="The listed items are in your bags. Check that WoW credits them after accepting.\n\n"..full
         end
         if item.delivery then
-            full=AT.FormatLevelingCourierLeg(item.delivery)..". Travel and readiness unverified.\n\n"..full
+            full=AT.FormatLevelingCourierLeg(item.delivery)..". Travel and readiness unknown.\n\n"..full
         end
         if item.completionWindow then full=AT.GetLevelGuideQuestTimerCaption(item.completionWindow).."\n\n"..full end
         if contactText then full=contactText.."\n\n"..full end
-        if recordedContact then full="Recorded giver near this map marker: "..recordedContact..".\n\n"..full end
+        if recordedContact then full="Quest giver near this map marker: "..recordedContact..".\n\n"..full end
         if unlock then full=full.."\n\n"..unlock end
         if group then
-            local context=item.recordedGroup and "The catalog lists this as a group quest. The game hasn't reported a party size. This is not an acceptance requirement."
+            local context=item.recordedGroup and "This is a group quest. The game hasn't reported a party size. This is not an acceptance requirement."
                 or item.groupAdvice==true and "The game marks this as a group quest but gives no group size. Check the objective or bring help."
-                or item.nearbyParty and ("%d nearby (including you); the game suggests %d. Quest credit for others is unverified."):format(item.nearbyParty,item.groupAdvice)
+                or item.nearbyParty and ("%d nearby (including you); the game suggests %d. Quest credit for others is unknown."):format(item.nearbyParty,item.groupAdvice)
                 or ("The game suggests %d players for the objectives. This is not a minimum requirement."):format(item.groupAdvice)
             full=context..(item.xp>0 and ("\nReward: "..fmt(item.xp)..(item.xpConfidence=="verified" and " XP." or " estimated XP.")) or "").."\n\n"..full
         end
         local elsewhere=(handoffMap or finishMap) and (handoffMap or finishMap)~=e.map
         local finish=materials and ("Return to "..materials.actor.." once the quest confirms the materials. The reward is not ready yet.")
-            or item.delivery and ("Turn in to "..item.delivery.actor.." in "..item.delivery.area..". This is a preview; no route or ready reward is verified.")
-            or handoff and ("Recorded hand-in: "..handoff..". This is a turn-in preview, not a ready quest.")
+            or item.delivery and ("Turn in to "..item.delivery.actor.." in "..item.delivery.area..". This is a preview; no route or ready reward is available.")
+            or handoff and ("Quest turn-in: "..handoff..". This is a turn-in preview, not a ready quest.")
             or finisher and ("Turn in to "..finisher.." in "..finishArea..". This is a turn-in preview, not a ready quest.")
-            or "No recorded turn-in to show. Check the quest log once the objectives are done."
+            or "No listed turn-in to show. Check the quest log once the objectives are done."
         local whyXP
         if item.fee then
             whyXP=item.fee.reportedXP and (fmt(item.fee.reportedXP).." XP after requirements. Not counted in this plan while coins are short.")
@@ -8719,7 +8719,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             end
         end
         local comparison=a.firstHere and "Confirmed start on this map" or match and ("Fits level "..w.result.level) or "Reward and effort"
-        if a.confirmed==0 then comparison="Scout leads, not ready pickups"
+        if a.confirmed==0 then comparison="Possible quests, not ready pickups"
         elseif a.preferredCount==0 then comparison="Check group suggestions"
         elseif alt and alt.confirmed>0 and alt.preferredCount==0 then comparison="Less group preparation"
         elseif alt and alt.confirmed==0 then comparison="Confirmed work first"
@@ -8733,7 +8733,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         end
         local deferred=a.preferredCount and a.confirmed-a.preferredCount or 0
         local upside=deferred>0 and ("%d group %s to check"):format(deferred,deferred==1 and "suggestion" or "suggestions")
-            or plan.scouts>0 and ("%d scout %s unconfirmed"):format(plan.scouts,plan.scouts==1 and "lead" or "leads")
+            or plan.scouts>0 and ("%d possible %s unconfirmed"):format(plan.scouts,plan.scouts==1 and "lead" or "leads")
         local evidence=not self.preview and not self.followHere and a.offerComparison
         if evidence and id(evidence.confirmed) and type(evidence.comparedConfirmed)=="number" then
             comparison=(evidence.excludesZero and "%d vs %d XP prospects" or "%d vs %d confirmed")
@@ -8754,7 +8754,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             upside="Resume Auto for a recommendation"
         elseif frame.directRankLead==a and rank==1 and not scope then
             reasonTitle="XP RECHECK"
-            comparison="Last observed lead"
+            comparison="Last known lead"
             upside="No new XP reported"
         elseif rank==1 and not scope then
             local r=AT.GetLevelingDecisionReceipt(a,zones,frame.levelingProspectAreas,w.result,frame)
@@ -8794,7 +8794,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
                         local detail=(here.fees or 0)>0 and ("%d need coins before payout"):format(here.fees)
                             or here.paid>0 and ("%d already done"):format(here.paid)
                             or here.active>0 and ("%d already in log"):format(here.active)
-                            or here.scouts>0 and ("%d scout only"):format(here.scouts)
+                            or here.scouts>0 and ("%d possible quests"):format(here.scouts)
                             or "no starts confirmed"
                         upside=here.name.." / "..detail
                     end
@@ -8845,8 +8845,8 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
         local optionTag,optionBody
         if localScout then
             optionTag="LOCAL QUEST LEADS  >"
-            optionBody=(scoutState=="pending" and "%d recorded / offers not loaded"
-                or "%d recorded / none confirmed"):format(scoutCount)
+            optionBody=(scoutState=="pending" and "%d listed / offers not loaded"
+                or "%d listed / none confirmed"):format(scoutCount)
         elseif alt and not AT.HasLiveLevelingZonePlan(alt) then
             if AT.LevelingPartyDeferredArea(alt) then
                 local _,_,_,_,groups=AT.GetLevelingPartyPlanEvidence(alt)
@@ -8855,7 +8855,7 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             elseif (alt.feeStarts or 0)>0 or (alt.reputationStarts or 0)>0 or (alt.materialChecks or 0)>0 then
                 optionTag,optionBody="OFFER PREVIEW  >","Check payout requirements"
             elseif alt.confirmed==0 then
-                optionTag,optionBody="CATALOG CHECK  >","Offer not confirmed"
+                optionTag,optionBody="QUEST PREVIEW  >","Offer not confirmed"
             else
                 optionTag,optionBody="OFFER PREVIEW  >","No XP-paying plan"
             end
@@ -8865,15 +8865,15 @@ local function newFieldGuide(picker,frame,w,canvas,theme,openMap,track,canTrack,
             if starts+groups==alt.confirmed and groups>0 then
                 optionTag=("COMPARE #2  /  %d GROUP OUTSIDE PLAN"):format(groups)
                 optionBody=("%d in plan  /  %s"):format(starts,unknown>0 and (unknown.." XP unknown")
-                    or reported>0 and (fmt(reported).." verified XP")
+                    or reported>0 and (fmt(reported).." available XP")
                     or estimated>0 and (fmt(estimated).." est. XP") or "XP not reported")
             end
         end
         card(self.option,2*cw+16,foot,width-2*cw-16,optionTag or alt and (rank==1 and "COMPARE   /   #2   >" or "RECOMMENDED   /   #1   >") or "ZONE OUTLOOK",
-            alt and alt.name or (a.leads>0 and "Check recorded offers" or "No other ranked zones"),
-            optionBody or alt and ("%d available  /  %s"):format(alt.confirmed,alt.confirmed==0 and "Scout only"
+            alt and alt.name or (a.leads>0 and "Possible quests" or "No other ranked zones"),
+            optionBody or alt and ("%d available  /  %s"):format(alt.confirmed,alt.confirmed==0 and "Possible quest"
                 or alt.pickupUnknown>0 and (alt.pickupUnknown.." XP unknown")
-                or alt.verified>0 and (fmt(alt.verified).." verified XP")
+                or alt.verified>0 and (fmt(alt.verified).." available XP")
                 or alt.pickupEstimated>0 and (fmt(alt.pickupEstimated).." est. XP") or "XP not reported")
                 or ("Level "..w.result.level.."   /   "..#zones.." ranked zone"),alt~=nil)
     end
@@ -9230,7 +9230,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             return "Unavailable","The game has disabled this quest for the current session."
         end
         local q=trackedRecord(qid)
-        if not q then return "Waiting for the quest log","The pickup was recorded. The game has not confirmed a readable quest-log entry yet." end
+        if not q then return "Waiting for the quest log","Waiting for the quest to appear in your log." end
         local failed=not q.journeyFailed and read(Q and Q.IsFailed,qid)
         if q.journeyFailed or failed==true then return "Quest failed","Check the in-game quest log for retry instructions." end
         local delay,requirement=read(AT.GetLevelGuideCentaurPayoutDelay,qid)
@@ -9392,7 +9392,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if #lines==0 and q.status=="In log" and ready~=true and ready~=1 then
             local brief=safeTitle(read(AT.GetLevelGuideHeldRecordedBrief,q))
             if brief then
-                return "Recorded objective",brief.."\n\nCurrent progress is unavailable.",nil,q,true
+                return "Quest objective",brief.."\n\nCurrent progress is unavailable.",nil,q,true
             end
             -- An actual empty native counter array for these three exact
             -- current courier/conversation quests is not unreadable progress.
@@ -9425,7 +9425,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
                     and characterKey()==stamp.guid and faction()==stamp.faction
                     and read(C_Map and C_Map.GetBestMapForUnit,"player")==chart
                     and snapshot==w.result and AT.char==stamp.owner and run==member then
-                    return "Recorded objective",summary.."\n\nLive counts are unavailable.","objectives",q
+                    return "Quest objective",summary.."\n\nLive counts are unavailable.","objectives",q
                 end
             end
         end
@@ -9826,7 +9826,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local refreshed=read(w.RefreshJourneyEvidence,w)
         if not (refreshed==true and run==scope and opened==scope and owns() and member.phase=="held") then
             if run==scope and opened==scope and owns() then
-                mapNote="Map evidence is unavailable. Check the quest log."
+                mapNote="Map location is unavailable. Check the quest log."
             end
             frame:Update();return
         end
@@ -10060,7 +10060,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             local group=follow.gossipShown and follow.gossipShown.others
                 or not (desk.chosen and desk.chosen.scope=="quick_level") and desk.active and desk.active.contact and desk.contactGroup
             local msg=follow.acceptedOffer and ("Continue "..follow.acceptedOffer.item.name.." after the game's confirmed pickup.")
-                or follow.retryOffer and ("Preview the verified pickup with "..follow.retryOffer.contact.actor..". Does not accept the quest.")
+                or follow.retryOffer and ("Preview the available pickup with "..follow.retryOffer.contact.actor..". Does not accept the quest.")
                 or run and run.quick and "Accept the selected quest from its giver. The Guide will open its next step."
                 or run and run.members and ("Follows the %d exact quests you selected at this stop."):format(#run.members)
                 or group and ("Follow %d confirmed quests at this contact after you accept them in game."):format(math.min(4,1+#group))
@@ -10456,7 +10456,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
             if armable or self.acceptedOffer or phase and phase~="withdrawn" then
                 desk.compass:SetWidth(left-133)
                 if desk.active and desk.active.coords and not (desk.legShown and desk.legShown.key~="pickup") then
-                    desk.compass:SetText(not desk.item.actionable and "Recorded point / Not a walking route"
+                    desk.compass:SetText(not desk.item.actionable and "Listed point / Not a walking route"
                         or (desk.active.map==w.result.currentMap and "Local offer" or "Remote offer").." / Not a walking route")
                 end
             else desk.compass:SetWidth(left-22) end
@@ -10579,7 +10579,7 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         if mapPhase=="at_hand_in" or mapPhase=="at_requirements" or waitingFee then mapNote=nil end
         self.mapNote:SetText(mapNote or focusNotice[navigation] or terrain and terrain.note or chart and ((here and "You're in " or "Map: ")..chart.."  /  Preview only")
             or not waitingFee and mapPhase and mapPhase~="objectives_settled" and mapPhase~="at_hand_in" and mapPhase~="at_requirements"
-                and "No verified map for this step." or "")
+                and "Map unavailable for this step." or "")
         local outcome=run.quickOutcome
         if outcome then
             local level=w.result.level
@@ -12133,11 +12133,11 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         if c.held then
             self.summary:SetText(c.objective or c.travel and ("Quest objective: take the skycutter from Zephras Isle to "..c.travel..".")
                 or "Check the objectives and turn-in details in your quest log.")
-            self.next:SetText((c.travel or c.objective) and "Transport and walking route unverified." or "No new pickup assumed.")
+            self.next:SetText((c.travel or c.objective) and "Transport and walking route unknown." or "No new pickup assumed.")
         else
             self.summary:SetText(("After %s, check with %s (%s)."):format(c.priorTitle,c.actor,c.point))
             self.next:SetText(c.loading and "Local offers unreadable. Pickup and XP unconfirmed."
-                or "Recorded contact only. Pickup and XP unconfirmed.")
+                or "Quest contact only. Pickup and XP unconfirmed.")
         end
     end
     function pane:PaintZoneChecks(top)
@@ -12162,7 +12162,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             place(self.next,self,15,y,width-31,50)
             self.title:SetText("Zones to check")
             self.summary:SetText(table.concat(rows,"\n"))
-            self.next:SetText(note.." Recorded contacts only. No verified starts yet.")
+            self.next:SetText(note.." No current quest offers.")
             self.action:Hide()
         else
             local g=a.quest.giver
@@ -12175,7 +12175,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             self.title:SetText("Check "..a.name)
             self.summary:SetText(("%s %d-%d  /  Ask %s (%.1f, %.1f) about %s."):format(
                 a.band and "Level" or "Quest levels",a.lo,a.hi,g.name,g.x*100,g.y*100,a.quest.name))
-            self.next:SetText(note.." No verified starts yet.")
+            self.next:SetText(note.." No available starts yet.")
             self.destination="rank"
             self.action.caption:SetText("Compare zones")
             self.action:Show()
@@ -12209,12 +12209,12 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                 or "Recommendations update once the game reports your location."
             destination=hasRows and frame.areaMode=="leveling" and "rank" or nil
         elseif not w.result.historyLoaded then
-            title="No verified starts yet"
+            title="No available starts yet"
             summary="Full quest history is unavailable. Unseen past quests cannot be counted as new work."
             nextText="The guide still checks new offers as the game reports them."
         else
             title="No qualifying quest starts"
-            summary="No new starts fit the guide's confirmed offers or recorded leads for this character right now."
+            summary="No new starts fit the guide's confirmed offers or possible quests for this character right now."
             nextText="Moving to another area or checking a quest giver will refresh available offers."
         end
         place(self.tag,self,15,12,width-30,15);self.tag:SetText("LEVELING WORKSPACE")
@@ -12273,13 +12273,13 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             place(self.summary,self,15,69,width-31,64)
             place(self.next,self,15,139,width-31,39)
         end
-        self.next:SetText(exit and "Keep playing your current run. Review the verified recipient before leaving."
+        self.next:SetText(exit and "Keep playing your current run. Review the available recipient before leaving."
             or openHandIn and "Review the quest here, then finish it in WoW’s open dialog."
             or preparation and "For this quest only. This does not plot a route or change your tracking."
             or handin and "Hand in the completed quest here. This does not estimate XP or plot a route."
-            or work.stage=="local_dungeon_item" and "Collect this item in the current dungeon. No specific floor or route is verified."
+            or work.stage=="local_dungeon_item" and "Collect this item in the current dungeon. No specific floor or route is available."
             or pickup and ("%s reported XP after hand-in. Accept in WoW if you want this quest."):format(rewardNumber(work.xp))
-            or work.personal and "Review your objectives on this floor. Party readiness and routes aren't verified."
+            or work.personal and "Review your objectives on this floor. Party readiness and routes aren't available."
             or "Your party is nearby on this floor. Review this quest's objectives; no new pickup or XP estimate.")
         self.dungeonWork.caption:SetText(exit and "Review after-run hand-in" or preparation and "Review quest step"
             or openHandIn and "Review open hand-in" or handin and "Review hand-in" or pickup and "Review current pickup"
@@ -12311,7 +12311,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             or "Quest XP not confirmed."
         local band=plan.readiness.prepAboveBand and "Above the normal run range. "
             or plan.readiness.prepBelowBand and "Below the normal run range. " or ""
-        self.next:SetText(payout.."\n"..band.."Check party and entry before travel. No route verified.")
+        self.next:SetText(payout.."\n"..band.."Check party and entry before travel. No route available.")
         place(self.compare,self,15,height-39,128,28)
         self.compare.caption:SetText("Review pickup")
         self.compare:Show()
@@ -12328,7 +12328,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.tag:SetText("ALREADY IN YOUR LOG / REPUTATION")
         self.title:SetText(work.ready and "Reputation before hand-in" or "Reputation for your current quest")
         self.summary:SetText(work.name..(work.objective and ("\nNext: "..work.objective) or ""))
-        self.next:SetText(work.hint.." XP is not counted while the requirement is unmet or unverified.")
+        self.next:SetText(work.hint.." XP is not counted while the requirement is unmet or unknown.")
         local width=self:GetWidth()
         place(self,parent,14,14,width,220);place(stripe,self,0,0,3,220)
         place(self.summary,self,15,69,width-31,51)
@@ -12366,7 +12366,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     function pane:PaintLocalOfferWait(hasZones)
         self.title:SetText("Waiting for local quest offers")
         self.summary:SetText("WoW hasn't reported a readable quest list for your current zone. This doesn't mean you're out of quests.")
-        self.next:SetText(hasZones and "Compare known zones while WoW loads local offers. Catalog quests aren't live pickups."
+        self.next:SetText(hasZones and "Compare known zones while WoW loads local offers. Possible quests aren't live pickups."
             or "The guide checks local offers again when the game reports them.")
     end
     function pane:PaintKnownRemotePlan(plan)
@@ -12374,14 +12374,14 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         local width=self:GetWidth()
         place(self,parent,14,14,width,229);place(stripe,self,0,0,3,229)
         self.tag:SetText("LOCAL OFFERS LOADING")
-        self.title:SetText("A verified plan elsewhere")
+        self.title:SetText("An available plan elsewhere")
         self.summary:SetText(("%s\n%d confirmed %s / %s reported XP after hand-ins."):format(
             plan.name,plan.count,plan.count==1 and "pickup" or "pickups",rewardNumber(plan.xp)))
         self.next:SetText("Local offers aren't readable yet. Preview this option without choosing a destination or changing your pin.")
         place(self.summary,self,15,68,width-31,59)
         place(self.next,self,15,130,width-31,49)
         self.destination="known_remote"
-        self.action.caption:SetText("Preview verified plan")
+        self.action.caption:SetText("Preview available plan")
         place(self.action,self,15,187,162,28)
         self.action:Show()
     end
@@ -12389,7 +12389,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.tag:SetText("NEXT ACTION / ALREADY IN YOUR LOG")
         self.title:SetText("Continue in "..work.area)
         self.summary:SetText(work.questName.."\n"..work.objective)
-        self.next:SetText("Objectives in "..work.area..". No travel route verified.")
+        self.next:SetText("Objectives in "..work.area..". No travel route available.")
         self.action:Hide()
         self.compare.caption:SetText("Compare future pickups")
         place(self.compare,self,15,154,156,28)
@@ -12440,7 +12440,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                 and afterFreeSlot(w.result,frame.activityContextForBoard,frame.activityCache,q,areas) or nil
             self.next:SetText(self.afterSlot and ("After hand-in, recheck %s with the same NPC when a slot opens."):format(self.afterSlot.name)
                 or why=="full" and "Your quest log is full. Finish a quest to make room for a new pickup."
-                or "No new leveling pickup is verified. This quest is already in your log.")
+                or "No new leveling pickup is available. This quest is already in your log.")
             self.localWork.caption:SetText(q.textOnly and q.phase=="turn_in" and "Review hand-in"
                 or q.textOnly and "Review quest steps" or "Review local quest")
             local actionY=154
@@ -12452,7 +12452,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                     or why=="full" and "Hand in to free a quest slot. " or "The game reports this quest ready. ")
                     or (q.hint and ("Current objective: "..q.objective.."\n") or "")
                         ..(q.team or "")..(why=="full" and "Quest log full. " or "")
-                self.next:SetText(detail.."No verified route for this step.")
+                self.next:SetText(detail.."Route unavailable for this step.")
                 local width=self:GetWidth()
                 local compact=width<490
                 local body,note=compact and 82 or 61,compact and 58 or 45
@@ -12526,7 +12526,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             self.title:SetText("Check the quest items in your bags")
             self.summary:SetText(("%s is offered%s in %s."):format(materials.name,
                 materials.giver and (" by "..materials.giver) or "",materials.offerPlaceName))
-            self.next:SetText(("Recorded work: %s. Bag count unavailable; travel may not be needed. %s")
+            self.next:SetText(("Quest objectives: %s. Bag count unavailable; travel may not be needed. %s")
                 :format(materials.objectiveArea,materials.xp and (rewardNumber(materials.xp)
                     .." reported XP after completion, not counted in the plan.") or "No XP reported."))
         elseif why=="group_deferred" then
@@ -12543,7 +12543,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                     break
                 end
             end
-            self.next:SetText(recorded and "Review the offer in Top 10. Party size has not been verified."
+            self.next:SetText(recorded and "Review the offer in Top 10. Party size unknown."
                 or "Compare these quests in Top 10, or change your party choice to see a suitable plan.")
         else
             -- Keep any useful scout or reoffer above. Add a truthful
@@ -12556,7 +12556,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                 self.tag:SetText("NEXT ACTION / ALREADY IN YOUR LOG")
                 self.title:SetText("Continue your current quest")
                 self.summary:SetText(work.name.."\n"..work.text)
-                self.next:SetText("No verified route for this step.")
+                self.next:SetText("Route unavailable for this step.")
             else
                 local snapshot=w.result
                 local proof=why=="scout" and frame.areaMode=="leveling" and snapshot.levelingOffChartContact
@@ -12575,11 +12575,11 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                     local paid=proof.priorCount>1 and ("Completed all "..proof.priorCount.." required steps.")
                         or proof.priorTitle==proof.title and "Previous step completed."
                         or ("Completed "..proof.priorTitle..".")
-                    self.next:SetText(paid.." Pickup unconfirmed. XP not verified.")
+                    self.next:SetText(paid.." Pickup unconfirmed. XP unavailable.")
                 else
                     catalogFallback=true
-                    self.title:SetText("No verified leveling pickup")
-                    self.summary:SetText("Recorded leads aren't confirmed quests. There isn't a verified reason to travel for them.")
+                    self.title:SetText("Leveling pickup unavailable")
+                    self.summary:SetText("Possible quests may not be available yet.")
                     self.next:SetText("The guide updates as the game reports new offers or quest history.")
                 end
             end
@@ -12606,18 +12606,18 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         local summary
         if plan.quest then
             if plan.object then
-                summary=("%s %s for %s%s."):format(plan.here and "First stop: check the object" or "Recorded object: check",
+                summary=("%s %s for %s%s."):format(plan.here and "First stop: check the object" or "Listed object: check",
                     plan.actor,plan.quest,plan.point and (" (approx. "..plan.point..")") or "")
             else
-                summary=("%s %s about %s%s."):format(plan.here and "First stop: ask" or "Recorded contact: ask",
+                summary=("%s %s about %s%s."):format(plan.here and "First stop: ask" or "Quest contact: ask",
                     plan.actor,plan.quest,plan.point and (" ("..plan.point..")") or "")
             end
         else
             summary=plan.requiredFirst and ("Prerequisite not completed: "..plan.requiredFirst..".")
-                or plan.soloGroup and "Recorded group quest here. No ordinary contact verified for Solo."
-                or plan.blocked and "Scout this zone; recorded prerequisites are still unfinished."
-                or plan.uncertain and "Scout this zone; prerequisite completion is not verified."
-                or "Scout this zone; no specific pickup contact is verified."
+                or plan.soloGroup and "Group quest here. No ordinary contact available for Solo."
+                or plan.blocked and "Preview this zone; listed prerequisites are still unfinished."
+                or plan.uncertain and "Preview this zone; prerequisite completion is unavailable."
+                or "Preview this zone; no specific pickup contact is available."
         end
         self.summary:SetText(courier and (courier[3].."\n"..courier[4].." / "..courier[5]) or summary)
         local prior=plan.prior and ("After "..plan.prior..". ") or ""
@@ -12628,10 +12628,10 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                 .. ((plan.zoneArchived or 0)>0 and (" "..plan.zoneArchived.." older est.") or "")
                 .. (plan.estimate~=nil and (" First est. "..rewardNumber(plan.estimate).." XP.") or " First reward unknown.")
         end
-        local note=("%s%d recorded %s here. %s %s%s"):format(prior,plan.count,
+        local note=("%s%d listed %s here. %s %s%s"):format(prior,plan.count,
             plan.count==1 and "start" or "starts",waiting and "Local offers are loading; pickup not confirmed." or "Pickup not confirmed.",
-            reward,plan.here and "" or plan.nearby and (" Local alternative: "..plan.nearby..".") or " Verify access before traveling.")
-        self.next:SetText(courier and "No verified route for this hand-in." or note)
+            reward,plan.here and "" or plan.nearby and (" Local alternative: "..plan.nearby..".") or " Complete the access requirements before traveling.")
+        self.next:SetText(courier and "Turn-in route unavailable." or note)
         self.destination="rank";self.action.caption:SetText("Compare leveling zones");self.action:Show()
         if remoteUnknownZone and width>=390 then
             -- The local comparison and its existing button stay exactly
@@ -12678,7 +12678,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         local pick=frame:GetLevelingColdScope()
             and nearbyReadyPickup(w.result,work,frame.activityBoardZones,frame.activityBestArea) or nil
         self.nearbyPickup=pick
-        local now=("%s reported XP at hand-in / %d yd direct. No walking path verified.")
+        local now=("%s reported XP at hand-in / %d yd direct. No walking path available.")
             :format(rewardNumber(work.xp),math.floor(work.yards+.5))
         if pick then
             local width=self:GetWidth()
@@ -12693,7 +12693,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             self.next:SetText(now..("\nThen, if still offered: %s at the same NPC. %s reported XP after completing it.")
                 :format(pick.name,rewardNumber(pick.xp)))
         else
-            self.next:SetText(("%s reported XP / %d yd direct. Hand in manually; no walking path is verified.")
+            self.next:SetText(("%s reported XP / %d yd direct. Hand in manually; no walking path is available.")
                 :format(rewardNumber(work.xp),math.floor(work.yards+.5)))
         end
     end
@@ -12707,7 +12707,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.tag:SetText("NEXT ACTION / FINAL OBJECTIVE")
         self.title:SetText("Finish one nearby objective")
         self.summary:SetText(work.name.."\n"..work.objective)
-        self.next:SetText(("%s reported XP after hand-in / objective marker %d yd direct. No walking path verified.")
+        self.next:SetText(("%s reported XP after hand-in / objective marker %d yd direct. No walking path available.")
             :format(rewardNumber(work.xp),math.floor(math.sqrt(work.finalDistance)+.5)))
     end
     function pane:PaintAfterRunHandIn(plan,nearby)
@@ -12716,9 +12716,9 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.tag:SetText(nearby and "READY NOW / DUNGEON HAND-IN" or "AFTER THE RUN / READY NEARBY")
         self.title:SetText("Hand in your dungeon quest")
         self.summary:SetText(("Hand in %s to %s."):format(plan.title,step.actor))
-        self.next:SetText(nearby and ("%s reported XP / %d yd direct. Hand in manually; no route verified.")
+        self.next:SetText(nearby and ("%s reported XP / %d yd direct. Hand in manually; no route available.")
             :format(rewardNumber(plan.evidence.reportedXP),math.floor(plan.directYards+.5))
-            or ("%s reported XP. Hand in manually; no route is verified."):format(rewardNumber(plan.evidence.reportedXP)))
+            or ("%s reported XP. Hand in manually; no route is available."):format(rewardNumber(plan.evidence.reportedXP)))
         self.compare.caption:SetText("Review hand-in")
         self.compare:Show()
         self.destination="rank"
@@ -12729,7 +12729,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     function pane:UpdatePayoutGap(payout)
         local prompt=payout.token and payout.token.method=="native_reward_dialog"
             and "You need %s XP. Finish the open hand-in in WoW."
-            or "You need %s XP. Hand in manually; no walking path is verified."
+            or "You need %s XP. Hand in manually; no walking path is available."
         self.next:SetText(prompt:format(rewardNumber(payout.evidence.xpToLevel)))
         self.shownPayout=payout
     end
@@ -12754,7 +12754,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
         self.chapter=chapter
         self.tag:SetText(chapter.scope.oneSlot and "FOLLOWING ONE-SLOT PLAN" or "FOLLOWING CHAPTER")
         self.title:SetText(chapter.stage)
-        self.summary:SetText((chapter.current and "Selected step: " or "Recorded next: ")..chapter.title.."  /  "..chapter.actor)
+        self.summary:SetText((chapter.current and "Selected step: " or "Listed next: ")..chapter.title.."  /  "..chapter.actor)
         self.next:SetText(chapter.note)
         self.action.caption:SetText("Compare zones")
         self.destination="rank"
@@ -12864,7 +12864,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             owner,current,offset,notice,acceptedLocal,inspected,openedOffer,closedBagOffer=key,nil,1,nil,nil,nil,nil,nil
             local c,all=records()
             local saved=all and all[key]
-            if not dynamic and c and saved then current=read(m.Restore,key,saved); if not current then notice="Saved plan could not be verified." end end
+            if not dynamic and c and saved then current=read(m.Restore,key,saved); if not current then notice="Saved plan unavailable." end end
             local preference,strategy=dungeonPreference(key),strategyPreference(key)
             if current then
                 dungeon=current.record.dungeons==true
@@ -13458,7 +13458,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         notice=success and "Step focused. Follow a walking route if one is available."
             or why=="waypoint" and "Your current map pin has priority and was left unchanged."
             or why=="other" and "Another quest is already being tracked; it was left unchanged."
-            or "This step does not have a verified available route now."
+            or "Route unavailable for this step."
         frame:Update()
     end
 
@@ -13470,7 +13470,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if status=="waiting_for_materials" then status="turn_in" end
         if status=="objectives" and read(AT.IsLevelGuideSplitDungeonStepCurrent,q)==false then
             refreshEvidence()
-            notice="That dungeon objective is no longer verified. Check the refreshed steps."
+            notice="That dungeon objective is no longer available. Check the refreshed steps."
             frame:Update()
             return
         end
@@ -13489,7 +13489,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
             if not fresh then
-                notice="That pickup is no longer verified."
+                notice="That pickup is no longer available."
                 frame:Update()
                 return
             end
@@ -13522,7 +13522,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             notice="The quest step changed. Review the new action before opening the map."
             frame:Update()
         else
-            notice="No verified map location for this step now."
+            notice="Map location unavailable for this step."
             frame:Update()
         end
     end
@@ -13600,7 +13600,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local obs,env=live(map,by,current,ids)
         local updated
         if op=="build" then
-            if not id(map) or #ids==0 then notice="No verified local candidates meet the current filters.";frame:Update();return end
+            if not id(map) or #ids==0 then notice="No local quests match these filters.";frame:Update();return end
             revision=revision+1
             local stamp=read(GetServerTime) or read(time)
             stamp=id(stamp) and stamp or 0
@@ -14323,7 +14323,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if kind=="npc" then opened=view(offered,"pick_up",true)
                 elseif read(AT.ViewLevelGuideJourneyStep,offered,"pick_up",currentMap)==true then
                     opened=true;notice=nil;frame:Update()
-                else notice="That local offer is no longer verified.";frame:Update() end
+                else notice="That local offer is no longer available.";frame:Update() end
                 local guid=characterKey()
                 if opened and current and current.active and guid and guid==owner then
                     openedOffer={id=q.id,map=currentMap,owner=guid,character=AT.char,record=current.record}
@@ -14336,7 +14336,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         openedOffer.objectiveMap=spec.to
                     end
                 end
-            else notice="That local offer is no longer verified.";frame:Update() end
+            else notice="That local offer is no longer available.";frame:Update() end
         elseif q and frame.outdoorDungeonProof then
             local proof=frame.outdoorDungeonProof
             local fresh
@@ -14346,7 +14346,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             end
             if fresh and fresh.id==q.id and read(AT.ViewLevelGuideJourneyStep,fresh,"objectives",proof.map,true)==true then
                 notice=nil
-            else notice="That local objective is no longer verified." end
+            else notice="That local objective is no longer available." end
             frame:Update()
         elseif q and frame.localHeldPreview then
             local m,key=resolve()
@@ -14358,7 +14358,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 fresh=localAcceptedStep(map,by,snap)
             end
             if fresh and fresh.id==q.id then view(fresh,"objectives")
-            else notice="That local objective is no longer verified.";frame:Update() end
+            else notice="That local objective is no longer available.";frame:Update() end
         elseif q then view(q,frame.nextStatus) end
     end)
     frame.mapNext:ClearAllPoints();frame.mapNext:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
@@ -14382,7 +14382,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
         end
-        notice="Current area cannot be verified yet."
+        notice="Current area unavailable."
         frame:Update()
     end)
     frame.browseCurrent:ClearAllPoints();frame.browseCurrent:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-14,-48)
@@ -15126,7 +15126,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and receipt and receipt[1]==1433 and receipt[4]==1 and receipt[5]==344
             and receipt[6]==1 and receipt[7]=="Magistrate Solomon" then
             -- This is an observed hand-in, not an assertion about starting.
-            return "Offer unconfirmed | Alliance turn-in recorded"
+            return "Offer unconfirmed | Alliance turn-in listed"
         end
     end
     -- Apply the same recorded-party and outstanding prerequisite evidence
@@ -15566,7 +15566,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             requiredFirst=requiredFirst,requiredFirstID=requiredFirstID,recordedFollowupID=recordedFollowupID,
             count=stats[area.id].starts,here=area.here==true,blocked=blocked,uncertain=uncertain,soloGroup=soloGroup,
             point=best and best.recordedPoint,object=best and best.recordedObject,
-            nearby=alternate and ("%s (%d recorded)"):format(alternate,nearby.starts),
+            nearby=alternate and ("%s (%d listed)"):format(alternate,nearby.starts),
             prior=best and best.projected and best.projected.paidGate and safeTitle(best.projected.priorTitle),
             estimate=quest and (id(quest.levelingEstimatedXP) or quest.levelingEstimatedXP==0 and quest.levelingEstimatedZero)
                 and quest.levelingEstimatedXP or nil,
@@ -15624,7 +15624,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end
     local headings={{"Area",{.91,.83,.70,1}},{"Plan starts",{.48,.88,.78,1}},{"Plan XP",{1,.78,.40,1}},
         {"Plan est. XP",{.67,.81,.95,1}},{"XP unknown",{.81,.79,.74,1}},
-        {"Catalog",{.86,.75,.54,1}},{"Total XP",{.86,.75,.54,1}}}
+        {"Other quests",{.86,.75,.54,1}},{"Total XP",{.86,.75,.54,1}}}
     local function comparisonInk(parent,caption,tint,font)
         local o=theme.label(parent,font or "GameFontHighlightSmall",caption,tint)
         o:SetWordWrap(false)
@@ -15693,11 +15693,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         board.filters.empty=comparisonInk(board.filters,"No quests match this filter.",{.79,.74,.64,1})
         board.filters.empty:Hide()
         board.filterMode="all"
-        local modes={{"all","All"},{"plan","Plan"},{"catalog","Catalog"},{"review","Review"}}
+        local modes={{"all","All"},{"plan","Plan"},{"catalog","Other quests"},{"review","Review"}}
         function board:Classify(item,stats)
             local ref=stats and stats.xpByID and stats.xpByID[item.id]
             if not ref or ref.quality=="conditional" then return "review" end
-            return ref.confirmed==true and "plan" or "catalog"
+            return ref.confirmed==true and "plan" or "estimate"
         end
         for i,mode in ipairs(modes) do
             local key,label=mode[1],mode[2]
@@ -15728,7 +15728,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 GameTooltip:AddLine(label,.98,.83,.54,true)
                 GameTooltip:AddLine(key=="all" and "Every quest in this preview."
                     or key=="plan" and "Confirmed starts included in the zone comparison."
-                    or key=="catalog" and "Recorded starts included conditionally if offered."
+                    or key=="catalog" and "Possible quests included conditionally if offered."
                     or "Not counted or conditional rewards; review separately.",.85,.81,.72,true)
                 GameTooltip:AddLine("Only the list is filtered; the zone XP total is unchanged.",.72,.82,.77,true)
                 GameTooltip:Show()
@@ -15852,7 +15852,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local estimated=known and (stats.starts>0 or stats.planEstimated>0)
             self.total:SetText(amount..(estimated and "  EST. XP" or "  XP"))
             column(self.total,self,10,31,bw-20,21)
-            self.summary:SetText(stats and ("%d plan   /   %d catalog"):format(stats.planCount or 0,stats.starts or 0)
+            self.summary:SetText(stats and ("%d plan   /   %d possible quests"):format(stats.planCount or 0,stats.starts or 0)
                 or "Comparable XP unavailable")
             column(self.summary,self,10,55,bw-20,17)
             local parts={stats and stats.planReported or 0,stats and stats.planEstimated or 0,stats and stats.estimated or 0}
@@ -15867,7 +15867,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local caption=stats and (stats.conditionalCount or 0)>0 and (("%d conditional rewards excluded; see rows."):format(stats.conditionalCount))
                 or stats and stats.totalUnknown>0 and (stats.totalUnknown.." rewards unknown; partial subtotal.")
                 or stats and stats.archived>0 and (stats.archived.." older reward estimates.")
-                or estimated and "Catalog estimates are conditional on offers." or known and "Reported rewards only." or "Review the individual quest steps."
+                or estimated and "Possible XP depends on quest availability." or known and "Reported rewards only." or "Review the individual quest steps."
             self.note:SetText(caption)
             self.note:SetWordWrap(true)
             local mapTop,mapHeight=89,math.max(28,bh-164)
@@ -15930,7 +15930,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                                     if board:Current() and r and r.item and GameTooltip then
                                         GameTooltip:SetOwner(btn,"ANCHOR_CURSOR")
                                         GameTooltip:AddLine(r.item.name,.98,.83,.55,true)
-                                        GameTooltip:AddLine(r.item.actionable and "Confirmed pickup — inspect" or "Recorded location — verify offer",.86,.78,.59,true)
+                                        GameTooltip:AddLine(r.item.actionable and "Confirmed pickup — inspect" or "Quest location · availability varies",.86,.78,.59,true)
                                         GameTooltip:Show()
                                     end
                                 end)
@@ -15979,7 +15979,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 GameTooltip:AddLine(item.name,.98,.82,.57,true)
                 GameTooltip:AddLine(("Current offer%s in %s."):format(item.giver and (" from "..item.giver) or "",
                     item.offerPlaceName),.90,.84,.73,true)
-                GameTooltip:AddLine("Recorded work: "..item.objectiveArea..". Check your bags before deciding whether to travel.",1,.95,.86,true)
+                GameTooltip:AddLine("Quest objectives: "..item.objectiveArea..". Check your bags before deciding whether to travel.",1,.95,.86,true)
                 GameTooltip:AddLine(item.xp and (rewardNumber(item.xp).." reported XP after completion; not counted in this plan.")
                     or "XP not reported; not counted in this plan.",.75,.74,.69,true)
                 GameTooltip:Show()
@@ -16090,8 +16090,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local t=z.total
                 GameTooltip:AddLine(("Total: %d quests · %s"):format(t.count,top10XP(t)),.98,.83,.46,true)
                 GameTooltip:AddLine(top10Duration(t)..(t.xpHour and (" · "..rewardNumber(t.xpHour).." XP/hr") or " · XP/hr unavailable"),.98,.83,.46,true)
-                GameTooltip:AddLine(("%d source-timed, %d modeled, %d time unknown; excludes queue waits and shared-run savings."):format(t.wowhead,t.modeled,t.count-t.timed),.83,.81,.74,true)
-                if t.conditional>0 then GameTooltip:AddLine(t.conditional.." catalog/conditional quests; check availability and prerequisites.",.92,.77,.56,true) end
+                GameTooltip:AddLine(("%d timed, %d estimated, %d unknown; excludes group queue and shared runs."):format(t.wowhead,t.modeled,t.count-t.timed),.83,.81,.74,true)
+                if t.conditional>0 then GameTooltip:AddLine(t.conditional.." possible quests; availability and prerequisites may vary.",.92,.77,.56,true) end
                 if t.archived>0 then GameTooltip:AddLine(t.archived.." older-build XP estimates.",.92,.77,.56,true) end
                 if t.unknown>0 then GameTooltip:AddLine(t.unknown.." quest XP values unknown; subtotal only.",.92,.77,.56,true) end
                 local o=z.optimal
@@ -16105,7 +16105,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 GameTooltip:Show();return
             end
             if c and c.starts>0 then
-                GameTooltip:AddLine(("%d catalog starts · %s if offered"):format(c.starts,
+                GameTooltip:AddLine(("%d possible quests · %s if offered"):format(c.starts,
                     c.estimated>0 and (rewardNumber(c.estimated).." estimated XP")
                         or c.unknown<c.starts and "0 known XP" or "XP unknown"),.70,.83,.96,true)
                 if c.followups>0 then GameTooltip:AddLine(c.followups.." follow-up starts",.83,.81,.74,true) end
@@ -16114,15 +16114,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 GameTooltip:AddLine(v.totalTag..": "..v.amount..(c.totalUnknown>0 and " (partial subtotal)" or ""),.95,.79,.46,true)
                 if c.totalUnknown>0 then GameTooltip:AddLine(c.totalUnknown.." total rewards unknown",.92,.77,.56,true) end
                 if (c.conditionalCount or 0)>0 then
-                    GameTooltip:AddLine(("%d conditional rewards (%s estimated XP if eligible) excluded from ranked XP. Current quest identity is incomplete."):format(
+                    GameTooltip:AddLine(("%d quests with additional reward requirements (%s estimated XP) are not included."):format(
                         c.conditionalCount,rewardNumber(c.conditionalXP)),.92,.77,.56,true)
                 end
                 if c.archived>0 then GameTooltip:AddLine(c.archived.." older-build reward estimates",.92,.77,.56,true) end
                 if (c.unverifiedGroups or 0)>0 then
-                    GameTooltip:AddLine(c.unverifiedGroups.." recorded group quests excluded while nearby party is unverified.",.92,.77,.56,true)
+                    GameTooltip:AddLine(c.unverifiedGroups.." group quests excluded while nearby party is unknown.",.92,.77,.56,true)
                 end
             end
-            GameTooltip:AddLine("Bar compares known XP with the highest known total on this list. Green: reported; blue: estimated live rewards; gold: catalog if offered.",.79,.79,.73,true)
+            GameTooltip:AddLine("Green: quest XP. Blue: estimated XP. Gold: possible XP.",.79,.79,.73,true)
             GameTooltip:AddLine("Click to preview quests. Pickup and travel are confirmed separately.",.97,.84,.58,true)
             GameTooltip:Show()
         end)
@@ -16178,14 +16178,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             column(self.catalogBG,row,16+chip,58,chip,16);self.catalogBG:Show()
             column(self.live,row,16,59,chip-8,14);self.live:SetText(("Plan · %d"):format(count));self.live:Show()
             column(self.catalog,row,22+chip,59,chip-8,14)
-            self.catalog:SetText(("Catalog · %d"):format(catalog and catalog.starts or 0));self.catalog:Show()
+            self.catalog:SetText(("Other quests · %d"):format(catalog and catalog.starts or 0));self.catalog:Show()
             local z=catalog and catalog.zoneTotal
             if z then
                 local t=z.total
                 self.totalTag:SetText("TOTAL EST. XP")
                 self.total:SetText(t.known>0 and rewardNumber(t.xp)..(t.unknown>0 and "+" or "") or "Unknown")
                 self.caution:SetText(t.unknown>0 and (t.unknown.." XP unknown") or
-                    t.archived>0 and (t.archived.." older est.") or "Including catalog")
+                    t.archived>0 and (t.archived.." older est.") or "Including possible quests")
                 self.live:SetText(("Quests · %d"):format(t.count))
                 self.catalog:SetText(("Plan · %d"):format(count))
                 column(self.splitOutdoor,row,10,79,width-20,15)
@@ -16347,7 +16347,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 btn.confirm=nil
                 if status=="replace" or status=="switch" then
                     btn.confirm=receipt;btn.caption:SetText("Replace?")
-                    board.note:SetText("Click Replace? to replace the current navigation with this recorded quest-giver point.")
+                    board.note:SetText("Click Replace? to replace the current navigation with this listed quest-giver point.")
                 elseif status=="pinned" then
                     btn.caption:SetText("Pinned")
                     board.note:SetText("Waypoint placed. Your existing route engine can guide you there.")
@@ -16395,7 +16395,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local tone=item.actionable and (tones[phase=="objective" and "objectives" or phase] or neutralTone)
                     or {.87,.68,.31,"Interface\\GossipFrame\\AvailableQuestIcon"}
                 local label=phase=="locked_followup" and "LOCKED" or phase=="materials_check" and "CHECK BAGS"
-                    or phase=="recorded_work_reference" and "WORK REFERENCE" or phase=="investigate" and "SCOUT"
+                    or phase=="recorded_work_reference" and "WORK REFERENCE" or phase=="investigate" and "POSSIBLE"
                     or phase=="pick_up" and "PICK UP" or phase=="objective" and "OBJECTIVE" or phase=="turn_in" and "TURN IN" or "REVIEW"
                 self.original=row.detail:GetText()
                 column(self.bg,row,0,0,width,66);self.bg:Show()
@@ -16462,7 +16462,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             areaPicker.localGroupReturn={scope=p.scope,area=fresh.id,index=index,owner=p.owner,
                 guid=p.guid,map=p.map,level=p.level,faction=p.faction,auto=p.auto,size=p.size}
             areaChoice,areaPage,areaNotice=fresh,1,p.recorded
-                and "Recorded group offers here; no party size confirmed."
+                and "Listed group offers here; no party size confirmed."
                 or "Group-only offers here; not included in your Solo plan."
         end
         frame:Update()
@@ -16510,7 +16510,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     end)
     browseArea:ClearAllPoints();browseArea:SetPoint("LEFT",chooseAreas,"RIGHT",6,0)
     if dynamic then
-        areaPicker.leadToggle=theme.button(areaPicker,"Recorded starts",128,21,0,0,function()
+        areaPicker.leadToggle=theme.button(areaPicker,"Possible quests",128,21,0,0,function()
             if not (w:IsShown() and frame:IsShown() and areaPicker:IsShown() and areaChoice
                 and areaPicker.leadToggle:IsShown()) then return end
             frame:ForgetOrdinaryTop10Return()
@@ -16856,9 +16856,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         elseif starts==0 then blocks[1]="No XP-bearing or unknown-reward starts for this plan."
         elseif capacity==0 then blocks[1]="Free a quest log slot before accepting."
         elseif not capacity then blocks[1]="Quest log capacity is not reported." end
-        if order.rewardFirst then blocks[1]="Finish the separate objectives and hand in each quest. No travel time verified." end
+        if order.rewardFirst then blocks[1]="Finish the separate objectives and hand in each quest. No travel time available." end
         local single=canChoose and not courseFirst and order.singleReward
-        if single then blocks[1]="This quest's reported XP is paid after hand-in. Travel time is not verified." end
+        if single then blocks[1]="This quest's reported XP is paid after hand-in. Travel time is unavailable." end
         local take={}
         local stopYield,stopOrder,compactSteps,sequentialStep,fieldPair,heldField,oneQuest
         if first then
@@ -16906,7 +16906,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             take[1]=pickup(first,names,buddies and contact.actor)
             if contact and contact.currentAdvisory then
                 take[1].title=("Review %d offers with %s"):format(#names,contact.actor)
-                take[1].detail="Current map offers: "..table.concat(names,"; ")..". Verify each with the NPC. Only the first pickup can be tracked from this plan."
+                take[1].detail="Current map offers: "..table.concat(names,"; ")..". Talk to the NPC for each quest. Only the first pickup can be tracked from this plan."
             end
             if stopYield and stopYield.covers then
                 local earned={}
@@ -16937,7 +16937,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local recorded=not (actor and place) and safeTitle(read(AT.GetLevelGuideNativeHandInPreview,q,actor,finishMap))
                     local recipient=actor and place and (actor.." in "..place) or recorded
                     take[i+4]={kind="turnin",title=e.item.name,questID=q,
-                        detail=recipient and "Recorded hand-in: "..recipient..". Not ready now."
+                        detail=recipient and "Quest turn-in: "..recipient..". Not ready now."
                             or "Check the recipient in your quest log after objectives.",
                         routeEvidence="unknown",actionable=false}
                 end
@@ -16976,9 +16976,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         or carries and "Check credit for carried items" or first.item.name,
                     detail=material and ("You already carry "..material.list..". Check credit after accepting.")
                         or carries and "The listed items are in your bags. Check that WoW credits them after accepting."
-                        or delivery and ("After pickup. Travel is unverified. "..(first.item.completionWindow
+                        or delivery and ("After pickup. Travel is unknown. "..(first.item.completionWindow
                         and AT.GetLevelGuideQuestTimerCaption(first.item.completionWindow) or ""))
-                        or work and ("Travel after pickup is unverified. "..objectiveText) or objectiveText,
+                        or work and ("Travel after pickup is unknown. "..objectiveText) or objectiveText,
                     questID=q,mapID=single and single.contact.map or delivery and delivery.map or work and a.map or nil,
                     routeEvidence="unknown",actionable=false}
                 take[3]={kind="turnin",title=actor and areaName and (actor.." in "..areaName) or recorded or "Check the quest log",
@@ -16986,8 +16986,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         or delivery and (delivery.report and "XP after reporting, not at pickup." or "XP after delivery, not at pickup.")
                         or material and "Once the quest confirms the materials, return to the same NPC. The reward is not ready yet."
                         or payoff and "A local hand-in comes before the optional out-of-area deliveries."
-                        or recorded and "Recorded hand-in after objectives. Not ready now; no route verified."
-                        or actor and areaName and "Recorded recipient. Verify after objectives." or "Check who to return to after objectives.",
+                        or recorded and "Quest turn-in after objectives. Not ready now; no route available."
+                        or actor and areaName and "Turn in after completing the objectives." or "Check who to return to after objectives.",
                     questID=q,actor=single and single.contact.actor or delivery and delivery.actor or nil,
                     mapID=single and single.contact.map or delivery and delivery.map or material and material.map or payoff and payoff.map or nil,
                     routeEvidence="unknown",actionable=false}
@@ -17003,7 +17003,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     take[#take+1]={kind="objectives",title=e.item.name,questID=q,
                         detail=goal or "Review this quest's own objectives after accepting.",routeEvidence="unknown",actionable=false}
                     take[#take+1]={kind="turnin",title=actor and place and (actor.." in "..place) or "Check the quest log",questID=q,
-                        detail="Verify the recipient after this quest's objectives. No ready reward or route is verified.",routeEvidence="unknown",actionable=false}
+                        detail="Complete the objectives before turning in. Route unavailable.",routeEvidence="unknown",actionable=false}
                 end
             end
             if not (stopOrder or single or fieldPair) then
@@ -17213,7 +17213,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     and AT.SameLevelingActivityChoice(shown.reference,proposed.reference)
                     and AT.SameLevelingActivityChoice(shown.candidate,proposed.candidate)
                     and walkPairUnstarted(proposed)) then
-                    frame.walkNote="The pickups changed or cannot be verified. Review your plans."
+                    frame.walkNote="Available pickups changed. Plans refreshed."
                     frame.walkNoteSnapshot=w.result
                     frame:RefreshPlanBoard()
                     return
@@ -17230,7 +17230,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     if shown and evidence and not walkPairUnstarted(proposed) then evidence=nil end
                     frame.walkBusy,frame.walkCancel,frame.walkEvidence=nil,nil,evidence
                     if visible() then
-                        frame.walkNote=not evidence and "No paired walking approaches verified. Travel time remains unknown." or nil
+                        frame.walkNote=not evidence and "No paired walking approaches available. Travel time remains unknown." or nil
                         frame.walkNoteSnapshot=frame.walkNote and w.result or nil
                         frame:RefreshLevelingActivity(true)
                         frame:RefreshPlanBoard()
@@ -17588,7 +17588,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             for _,q in ipairs(group.own.members) do
                 if not q.held and q.questID~=first.questID then
                     steps[#steps+1]={kind="pickup",title=q.name,questID=q.questID,
-                        detail="Also pick up from "..q.actor..". No checked route.",routeEvidence="unknown"}
+                        detail="Also pick up from "..q.actor..". Route unavailable.",routeEvidence="unknown"}
                 end
             end
         end
@@ -17629,8 +17629,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             if primary then add(primary) end
             for _,other in ipairs(options) do add(other) end
         end
-        steps[#steps+1]={kind="enter",title=upper and "Verify Upper-wing group access" or "Verify entry with your party",
-            detail=upper and "Confirm quest credit with the group before entering." or "Entrance and travel path not verified.",
+        steps[#steps+1]={kind="enter",title=upper and "Upper-wing group access" or "Enter with your party",
+            detail=upper and "Confirm quest credit with the group before entering." or "Entrance and travel path unavailable.",
             routeEvidence="unknown"}
         if remaining then
             for _,q in ipairs(remaining.own.members) do
@@ -17642,11 +17642,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
             end
         end
-        steps[#steps+1]={kind="objectives",title="Review objectives",detail=group and "Complete the listed dungeon quests. One run is not verified."
+        steps[#steps+1]={kind="objectives",title="Review objectives",detail=group and "Complete the listed dungeon quests. One run is unavailable."
             or goal or "Check the quest log after accepting.",routeEvidence="unknown"}
         steps[#steps+1]={kind="turnin",title=group and "Hand in the listed quests" or actor and place and (actor.." in "..place) or "Check the quest log",
-            detail=group and "XP is paid separately when each quest is handed in." or actor and place and "Recorded recipient only."
-                or "Verify the recipient after objectives.",routeEvidence="unknown"}
+            detail=group and "XP is paid separately when each quest is handed in." or actor and place and "Quest recipient only."
+                or "Finish the objectives, then turn in the quest.",routeEvidence="unknown"}
         return {kind=picked.kind,stage=picked.stage,id=picked.id,title=picked.title,
             mapID=picked.mapID,disposition=picked.disposition,evidence=picked.evidence,
             readiness=picked.readiness,provenance=picked.provenance,steps=steps,
@@ -20646,7 +20646,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         frame:UpdateAreaProgress(true)
         if leadButton then
             leadButton:SetShown(not not canBrowseLeads)
-            leadButton.caption:SetText(showLeads and "Quest steps" or "Recorded starts")
+            leadButton.caption:SetText(showLeads and "Quest steps" or "Possible quests")
         end
         if areaPicker.frontierToggle then
             if top and selected and areaChoice and not recordedOnly and AT.GetLevelingTop10FrontierSide(selected,w.result) then
@@ -20805,9 +20805,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         areaTitle:SetText(planner and (selected and ("Level next: "..selected.name)
                 or "Level Guide  /  "..(safeTitle(w.result and w.result.currentPlaceName) or "Locating player..."))
-            or showLeads and ("Recorded starts: "..selected.name)
+            or showLeads and ("Possible quests: "..selected.name)
             or areaPicker.frontierMode and "Locked follow-ups"
-            or selected and ("Preview: "..selected.name) or recordedOnly and "Recorded starts to check"
+            or selected and ("Preview: "..selected.name) or recordedOnly and "Possible quests"
             or (comparisonRanks and not next(comparisonRanks) and not next(catalogRanks) and #output>0 and "Zone previews / No ranked leveling plans"
                 or top and "Top 10 leveling zones" or "Best areas to level"))
         local first=planner and selected and selected.rows[1]
@@ -20822,20 +20822,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local contextHint=prospectView and (not knownLevel and "Waiting for your character level. Recommendations will resume when the game reports it."
             or capped and "Level cap reached. Open Dungeons for dungeon quests."
             or not knownLocation and (planner and "Your current location is unavailable. Preview known areas in Top 10 Zones."
-                or "Current location unavailable. Catalog choices still use your level and quest history.")
+                or "Current location unavailable. Other quests use your level and progress.")
             or top and not selected and (frame.localOffersPending or w.result.localStarterUnreadable)
-                and "Waiting for local offers. Catalog numbers are references, not current offers."
+                and "Waiting for local offers. Possible quests may not be available yet."
             or not selected and #output==0 and (not w.result.historyLoaded
-                and "No eligible quest starts verified. Full quest history is unavailable."
+                and "No eligible quest starts available. Full quest history is unavailable."
                 or "No eligible quest starts are confirmed for this character right now."))
         areaHint:SetText(areaPicker.frontierMode and "Finish the listed hand-ins first. Not included in the totals below."
-            or top and not selected and frame.directRankLead and "Last observed order. The game is rechecking quest XP."
+            or top and not selected and frame.directRankLead and "Last known order. The game is rechecking quest XP."
             or contextHint or areaNotice
             or firstStep and first.actionable and first.action=="pick_up" and not capacity and "Check quest-log space before planning this pickup."
             or firstStep and (capacity==0 and "Free a quest slot first.  |  " or "")..firstStep
             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
-                    and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
-                or w.result.pickupCapacity=="unknown" and "Check quest-log space. Confirmed plans and catalog checks are labeled separately."
+                    and "Quest log full. Plan ahead; possible quests and XP are not confirmed."
+                or w.result.pickupCapacity=="unknown" and "Check quest-log space. Confirmed plans and possible quests are labeled separately."
                 or next(catalogRanks) and "Ranked by optimal current XP/hour. Overall totals include deferred quests; hover for details."
                 or not next(comparisonRanks) and groupComparisons
                     and "Confirmed group offers are shown without a rank for this party choice."
@@ -20844,12 +20844,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 "Completed and active quests excluded. Scouts are unconfirmed."
                 or "History incomplete. Only confirmed offers count as available.")
             or top and selected and selected.prospects and selected.remoteStartKey==false
-                and "Map offers unavailable. Only confirmed starts count. Catalog XP is conditional."
-            or selected and selected.prospects and "New quests only. Recorded starts are estimates until the game confirms the offer."
+                and "Map offers unavailable. Only confirmed starts count. Possible XP depends on quest availability."
+            or selected and selected.prospects and "New quests only. Possible quests are estimates until the game confirms the offer."
             or showLeads and "Unconfirmed NPC offers. These do not count toward quest XP."
-            or recordedOnly and "No verified leveling steps. Check these NPCs to confirm their offers."
+            or recordedOnly and "No current leveling steps."
             or top and not selected and not capped and #output>0 and
-            ("Level %d  |  Ranked by quest XP, verified steps, effort, and level fit."):format(w.result.level)
+            ("Level %d  |  Ranked by quest XP, available steps, effort, and level fit."):format(w.result.level)
             or availabilityHint(areas,selected,capped))
         local atlasBrowseEmpty=false
         if emptyPane and prospectView and not selected and #output==0 then
@@ -20933,11 +20933,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or "Quest XP not confirmed. ")
                     ..(p.readiness.prepAboveBand and "Above the run's usual level range. "
                         or p.readiness.prepBelowBand and "Below the run's usual level range. " or "")
-                    .."Party, entry and travel not verified.")
+                    .."Party, entry and travel unavailable.")
                 if foregroundDungeon then
                     emptyPane.tag:SetText("OFFER OPEN / DUNGEON QUEST")
                     emptyPane.title:SetText("Accept the open quest in WoW")
-                    emptyPane.next:SetText(("%s reported XP after completion. Party, entry and travel are not verified.")
+                    emptyPane.next:SetText(("%s reported XP after completion. Party, entry and travel are unavailable.")
                         :format(rewardNumber(xp)))
                     emptyPane.compare.caption:SetText("Compare plans")
                 elseif not emptyPane:PaintDungeonPickupPoint(p,step) then
@@ -20987,7 +20987,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         emptyPane:PaintChapterReview(review)
                     elseif catalog then
                         if recentProjected and catalog.here==false then
-                            emptyPane.next:SetText("Pickup unconfirmed. XP not verified.")
+                            emptyPane.next:SetText("Pickup unconfirmed. XP unavailable.")
                         elseif waiting and catalog.here==false and catalog.id and not courier then
                             -- Keep the local recovery instead of naming an unconfirmed contact
                             -- elsewhere. Compare still uses the same catalog scope check.
@@ -21063,11 +21063,11 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             elseif heldReview and emptyPane.compare then
                 emptyPane.title:SetText("Dungeon quests already in progress")
                 local partial=held.token and held.token.unavailableProgressQuest
-                emptyPane.summary:SetText((partial and "Review verified work in " or "Review unfinished quests in ")
+                emptyPane.summary:SetText((partial and "Review available work in " or "Review unfinished quests in ")
                     ..held.title..". No new quest slots needed.")
-                emptyPane.next:SetText(partial and "Other quest progress unavailable. Entry and travel unverified."
-                    or "Party, entry, travel and a single run are not verified.")
-                emptyPane.compare.caption:SetText("Review held quests")
+                emptyPane.next:SetText(partial and "Other quest progress unavailable. Entry and travel unknown."
+                    or "Party, entry, travel and a single run are unavailable.")
+                emptyPane.compare.caption:SetText("Review quests in log")
                 emptyPane.compare:Show()
             elseif dungeonPlan and emptyPane.compare then
                 -- This is not an outdoor quest start. A dungeon quest
@@ -21251,7 +21251,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or catalog and catalog.groups and ("%d group excluded"):format(catalog.groups)
                     or catalog and catalog.requires and ("%d need review"):format(catalog.requires)
                     or refRank and catalog and catalog.continuingZone and (item.here and "Check here" or "Next zone check")
-                    or refRank and "Catalog check" or zero>0 and "Zero XP" or "Scout only")
+                    or refRank and "Quest preview" or zero>0 and "Zero XP" or "Possible quest")
                             ..(caption~="" and "  /  "..caption or "")
                     elseif groups>0 or unpayable>0 or fees>0 or materials>0 then
                         -- Put the exclusions first so the party count
@@ -21265,7 +21265,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         caption=table.concat(notes," | ")
                     end
                     if count==0 and groups==0 and unpayable==0 and fees==0 and materials==0 and (item.projectedCount or 0)>0 then
-                        caption=("%d recorded chapter %s"):format(item.projectedCount,item.projectedCount==1 and "check" or "checks")
+                        caption=("%d listed chapter %s"):format(item.projectedCount,item.projectedCount==1 and "check" or "checks")
                     end
                     row.detail:SetText(caption)
                     local hasCatalog=catalog and catalog.starts>0
@@ -21326,13 +21326,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local reason=item.blockedReason=="log_full" and " | Waiting for quest-log space"
                         or item.blockedReason=="capacity_unknown" and " | Quest-log space unknown"
                         or selected.prospects and not item.actionable and " | Offer unconfirmed"
-                        or not item.actionable and " | Cannot verify action" or ""
+                        or not item.actionable and " | Action unavailable" or ""
                     local record=selected.sources and selected.sources[item.id]
                     local shared=record and (record.sharedRecipient or record.sharedAlias)
                     local xp=selected.heldOnly and "" or record and record.sharedAlias and " | Shared XP listed at the turn-in area"
                         or item.dungeonXP=="split" and " | XP requires both dungeons"
                         or item.dungeonXP=="mixed" and " | XP requires work outside this dungeon"
-                        or item.dungeonXP=="unknown" and " | Dungeon progress unverified"
+                        or item.dungeonXP=="unknown" and " | Dungeon progress unknown"
                         or item.outdoorRewardDeferred and " | Reward not attributed here"
                         or item.xpConfidence=="verified" and (" | %d XP"):format(item.xp)
                         or item.xpConfidence=="estimate" and (" | %d %s"):format(item.xp,
@@ -21398,13 +21398,13 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     local excluded=check and check.omit and check.omit[item.id]
                     local prior=excluded and excluded~=true and excluded~="unverified_party" and excluded or top and areaChoice and areaChoice.id==selected.id
                         and frame:PassivePreviewPrior(selected,item,w.result,guideKey)
-                    if excluded==true then group="Recorded group quest, excluded from Solo"
-                    elseif excluded=="unverified_party" then group="Recorded group quest, nearby party unverified" end
+                    if excluded==true then group="Group quest, excluded from Solo"
+                    elseif excluded=="unverified_party" then group="Group quest, nearby party unknown" end
                     if previewCapacity and item.action=="pick_up" and item.actionable==true
                         and not (prior or noticePayee or item.recordedDetail) and record and record.quest.id==item.id
                         and record.quest.confirmed==true and record.quest.waitingForSpace=="unknown" then
                         previewCapacity=nil
-                        areaHint:SetText("Check quest-log space first. Recorded starts are unconfirmed.")
+                        areaHint:SetText("Check quest-log space first. Possible quests are unconfirmed.")
                     end
                     if prior then row.detail:SetWidth(math.max(200,canvas:GetWidth()-56)) end
                     row.detail:SetText(excluded and excluded~=true and excluded~="unverified_party" and ("Check prerequisite: "..excluded)
@@ -21439,7 +21439,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                         row.map:Show()
                     end
                 else
-                    local detail={recordedOnly and ("%d recorded starts | Unconfirmed"):format(#item.recorded)
+                    local detail={recordedOnly and ("%d possible quests | Unconfirmed"):format(#item.recorded)
                         or (item.prospects and ("%d quest%s"):format(#item.rows,#item.rows==1 and "" or "s")
                             or ordinal and ("%d step%s"):format(#item.rows,#item.rows==1 and "" or "s") or ("%d steps"):format(#item.rows))}
                     if ordinal and id(item.lo) and id(item.hi) then detail[#detail+1]=("Levels %d-%d"):format(item.lo,item.hi) end
@@ -21651,7 +21651,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if not name and anchored then name="map "..anchored end
         local quantities=snap and snap.counts or {}
         overview:SetText(snap and ("%s: %s | %d turned in | %d skipped | Rows %d-%d of %d"):format(current and "Journey" or "Preview",name or "Current location",quantities.turned_in or 0,quantities.skipped or 0,summaryOffset,math.min(count,summaryOffset+journeyPageSize-1),count)
-            or not id(map) and "Current area cannot be verified yet. Browse available areas."
+            or not id(map) and "Current area unavailable. Browse available areas."
             or dynamic and frame.deferredGroup=="local" and "Local group offers are available for review."
             or ("%d confirmed local quests. Compare other zones below."):format(#ids))
         local nextQuest=snap and snap.nextQuest
@@ -21673,7 +21673,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         end
         local blocked=(quantities.dungeon_opt_in or 0)+(quantities.unknown or 0)+(quantities.ineligible or 0)
             +(quantities.prerequisite or 0)+(quantities.waiting_for_space or 0)+(quantities.capacity_unknown or 0)+(quantities.failed or 0)
-        if blocked>0 then overview:SetText(overview:GetText()..(" | %d blocked or unverified"):format(blocked)) end
+        if blocked>0 then overview:SetText(overview:GetText()..(" | %d blocked or unknown"):format(blocked)) end
         local nextTitle=nextQuest and (by[nextQuest] and safeTitle(by[nextQuest].q.name) or safeTitle(read(C_QuestLog and C_QuestLog.GetTitleForQuestID,nextQuest)) or "Quest #"..nextQuest)
         frame.localOfferPreview,frame.localOfferKind,frame.localHeldPreview,frame.heldHandoff=nil,nil,nil,nil
         local transfer=localAcceptedHandoff(map,by,snap)
@@ -21761,7 +21761,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 if p and p.owner==key and p.record==choice.record and p.quest.id==choice.quest.id
                     and p.map==choice.map and p.from==choice.from and p.actor==choice.actor then readyPreview=choice end
             end
-            overview:SetText(("%d verified turn-ins  |  Select a quest to review its destination."):format(#readyChoices))
+            overview:SetText(("%d available turn-ins  |  Select a quest to review its destination."):format(#readyChoices))
         end
         frame.readyChoices,frame.readyPreview=readyChoices,readyPreview
         if motion and not readyPreview and characterKey()==key then
@@ -21842,7 +21842,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or (frame.localOfferPreview or frame.localHeldPreview) and "Here now: " or "Next Action: "
         nextLine:SetText(nextTitle and prefix..(nextStatus or "Review").." - "..nextTitle
             or snap and not snap.active and "Resume to check current objectives and turn-ins."
-            or readyChoices and (capacityHandoff and "Free quest-log space: choose a verified turn-in"
+            or readyChoices and (capacityHandoff and "Free quest-log space: choose a quest to turn in"
                 or "Ready to turn in: choose a quest")
             or newWork and (dynamic and (dungeon and "New local quests found. Open Best areas to review them."
                 or "New local quests found. Open Best zones to review them.")
@@ -21852,12 +21852,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 or (allSkipped and "No unskipped local work. " or failedHistory and "A saved quest failed. "
                     or current and "Journey complete. "
                     or dynamic and frame.deferredGroup=="local" and "Local group offers deferred. "
-                    or "No verified local work. ")).."Next area: "..(frame.nextAreaCandidate.pickupName or frame.nextAreaCandidate.name))
+                    or "No local quest work. ")).."Next area: "..(frame.nextAreaCandidate.pickupName or frame.nextAreaCandidate.name))
             or outsidePickup and env.logFull==true and (dynamic and "Free a quest-log slot to pick up another quest."
                 or "Free a quest-log slot, then choose Rebuild journey.")
             or outsidePickup and "New offers found. Check your quest-log space."
             or snap and (quantities.waiting_for_space or 0)>0 and "Free a quest-log slot to pick up another quest."
-            or snap and (quantities.capacity_unknown or 0)>0 and "Verified offers found. Check your quest-log space before picking them up."
+            or snap and (quantities.capacity_unknown or 0)>0 and "Available offers found. Check your quest-log space before picking them up."
             or dynamic and w.result and w.result.pickupCapacity=="unknown" and (dungeon
                 and "Check quest-log space before planning pickups. Open Best areas to compare."
                 or "Check quest-log space before planning pickups. Open Best zones to compare.")
@@ -21866,8 +21866,8 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             -- erase the same unconfirmed outdoor check or paid chapter.
             or dynamic and not (current or allSkipped) and frame:ZoneCheckLine(w.result)
             or dynamic and not current and frame.deferredGroup and "Review group quests in the Level Guide."
-            or dynamic and dungeon and "No verified quest action yet. Open Best areas to compare."
-            or (dynamic and "No verified quest action yet. Open Best zones to compare." or "No local quest action confirmed. Browse recorded starts or compare areas."))
+            or dynamic and dungeon and "No current quest action. Open Best areas to compare."
+            or (dynamic and "No current quest action. Open Best zones to compare." or "No local quest action confirmed. Browse possible quests or compare areas."))
         nextLine:SetWidth(math.max(1,canvas:GetWidth()-250))
         local tone = tones[frame.nextStatus] or neutralTone
         sigil:SetTexture(tone[4])
@@ -21912,7 +21912,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             or dynamic and frame.nextStatus=="pick_up" and nextTitle and
                 (frame.mapNext:IsShown() and "Map previews the pickup without changing your tracking."
                 or "Accept the quest in game to continue.")
-            or nextTitle and nextState~="available" and nextState~="active" and "No verified available route for the next step."
+            or nextTitle and nextState~="available" and nextState~="active" and "Route unavailable for the next step."
             or frame.localHeldPreview and not dynamic and "Rebuild journey to add this quest to your saved plan."
             or dynamic and dungeon and not (current or nextQuest or readyChoices or frame.nextAreaCandidate)
                 and id(map) and frame.deferredDungeonPickup and "Dungeon pickups deferred for your party. See Best areas."
@@ -21939,7 +21939,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 or subject and subjectStage=="ineligible" and stages.ineligible
                 or subject and safeTitle(read(AT.GetLevelGuideActionText,subject))
                 or readyChoices and "These destinations are confirmed. Choose which quest to preview without changing tracking."
-                or frame.nextAreaCandidate and "Preview this area to see the verified quests waiting there."
+                or frame.nextAreaCandidate and "Preview this area to see the available quests waiting there."
                 or "Select a step to inspect its details. Use Track when you want to change your route.")
         end
         local hintWidth=math.max(1,canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-86)
@@ -22003,7 +22003,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 row.status:SetTextColor(tint[1],tint[2],tint[3],1)
                 local stage=r.status=="waiting_for_materials" and q and q.extraClothMaterial and ("Check "..q.extraClothMaterial)
                     or r.status=="waiting_for_materials" and q and q.silkDonation and "Check Silk Cloth"
-                    or stages[r.status] or "Can't verify"
+                    or stages[r.status] or "Unavailable"
                 local remote=q and r.status=="turn_in" and id(q.journeyReadyElsewhere)
                     and read(C_Map and C_Map.GetMapInfo,q.journeyReadyElsewhere)
                 local region=type(remote)=="table" and safeTitle(remote.name)

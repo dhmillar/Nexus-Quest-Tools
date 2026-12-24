@@ -15,7 +15,7 @@ local function status(q)
     if q.held and q.confirmed then return q.status=="Turn in" and "Ready to turn in" or "In log",colors.green end
     if q.confirmed and q.status=="Pick up" then return "Available now",colors.green end
     if q.locked then return "Locked follow-up",colors.amber end
-    return "Recorded quest · verify offer",colors.muted
+    return "Possible quest",colors.muted
 end
 local function matches(s)
     local stamp=get(s,"levelingOfferIdentity")
@@ -84,7 +84,7 @@ local function rewardXP(n,s,q)
     local build=tonumber(rawBuild)
     if build==71619 or build==71542 then
         local amount,quality=safe(AT.EstimateLevelGuideQuestRewardForBuild,n.id,s.level,n.title,n.level,build)
-        if id(amount) or amount==0 then return amount,"Estimated XP · "..(text(quality) or "catalog") end
+        if id(amount) or amount==0 then return amount,"Estimated XP" end
     end
 end
 function AT.CreateLevelGuideLocalReview(parent,theme)
@@ -126,6 +126,9 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
     if p.mapArt.SetClipsChildren then p.mapArt:SetClipsChildren(true) end
     p.mapEmpty=label(p.mapArt,"Map artwork unavailable.",nil,colors.muted)
     p.mapTiles,p.mapPins={},{}
+    if AT.AttachLevelGuideAtlasCamera then AT.AttachLevelGuideAtlasCamera(p,p.mapArt,theme,function(self)self:PaintMap()end) end
+    p.mapMinus=theme.button(p.map,"−",22,20,0,0,function()if p.ZoomAtlas then p:ZoomAtlas(-1) end end)
+    p.mapPlus=theme.button(p.map,"+",22,20,0,0,function()if p.ZoomAtlas then p:ZoomAtlas(1) end end)
     local icons={quest="Interface\\GossipFrame\\AvailableQuestIcon",flight="Interface\\Minimap\\Tracking\\FlightMaster",
         inn="Interface\\Minimap\\Tracking\\Innkeeper",["item-area"]="Interface\\AddOns\\NQT\\LevelGuideItemPouch.tga"}
     local function closeTooltip(f)
@@ -164,6 +167,7 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
             GameTooltip:Show()
         end)
         f:SetScript("OnLeave",closeTooltip);f:SetScript("OnHide",closeTooltip)
+        theme.wheel(f,function(_,delta)if p.ZoomAtlas then p:ZoomAtlas(delta) end end)
         f:SetScript("OnClick",function(self)
             if not (self.marker and self:IsVisible() and p:IsVisible() and matches(p.snapshot)) then return end
             local list=candidates(self.marker)
@@ -187,9 +191,10 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
             self.mapEmpty:Show();self.mapNote:SetText("Exact map locations are unavailable.");return
         end
         self.mapEmpty:Hide()
-        local scale=math.min(w/art.width,h/art.height)
-        local aw,ah=art.width*scale,art.height*scale
-        local x0,y0=(w-aw)/2,(h-ah)/2
+        local g=AT.GetLevelGuideAtlasView and AT.GetLevelGuideAtlasView(art,w,h,self.mapCamera)
+        if not g then return end
+        self.mapGeometry=g
+        local scale,aw,ah,x0,y0=g.scale,g.aw,g.ah,g.x0,g.y0
         for i,t in ipairs(art.tiles) do
             local f=self.mapTiles[i]
             if not f then f=self.mapArt:CreateTexture(nil,"ARTWORK");self.mapTiles[i]=f end
@@ -201,7 +206,8 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
         local markers=safe(AT.ClusterSuggestedAtlasDisplay,self.atlas,{quest=true,flight=true,inn=true,["item-area"]=true},aw,ah) or {}
         local n=0
         for _,m in ipairs(markers) do
-            if icons[m.kind] and type(m.x)=="number" and m.x>=0 and m.x<=1 and type(m.y)=="number" and m.y>=0 and m.y<=1 then
+            if icons[m.kind] and type(m.x)=="number" and m.x>=0 and m.x<=1 and type(m.y)=="number" and m.y>=0 and m.y<=1
+                and x0+m.x*aw>=0 and x0+m.x*aw<=w and y0+m.y*ah>=0 and y0+m.y*ah<=h then
                 n=n+1
                 local f=self.mapPins[n] or pin();self.mapPins[n]=f;f.marker=m
                 local selected=false
@@ -292,7 +298,7 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
                 GameTooltip:SetHyperlink(r.link)
             else
                 GameTooltip:SetText(r.name)
-                GameTooltip:AddLine("Verified reward item #"..r.id.."; native item details not loaded.",.85,.85,.85,true)
+                GameTooltip:AddLine("Quest reward item #"..r.id.." · item details unavailable.",.85,.85,.85,true)
             end
             GameTooltip:Show()
         end)
@@ -376,11 +382,11 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
                 local indices,nodes={},{ }
                 for i,n in ipairs(chain.nodes) do indices[n.id]=i;nodes[n.id]=n end
                 local current=chain.currentQuestID and indices[chain.currentQuestID]
-                line(current and ("Current recorded step: "..current.." / "..#chain.nodes)
-                    or "No single current step verified. In-log steps are marked CURRENT.",colors.muted)
+                line(current and ("Current quest: "..current.." / "..#chain.nodes)
+                    or "Current step unknown. Active quests are marked CURRENT.",colors.muted)
                 if chain.chainCoverage~="connected" then
-                    line(chain.chainCoverage=="partial" and "Partial recorded chain · some links are missing or ambiguous."
-                        or "No verified chain links recorded.",colors.muted)
+                    line(chain.chainCoverage=="partial" and "Partial quest chain · some steps are missing."
+                        or "No linked quests available.",colors.muted)
                 end
                 for i,n in ipairs(chain.nodes) do
                     if n.id==q.id and n.title==q.name then selected=n end
@@ -406,7 +412,7 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
                     local details={}
                     for _,e in ipairs(incoming[n.id] or {}) do
                         local kind=e.kind=="hard_all" and "Requires" or e.kind=="hard_any" and "Alternative prerequisite"
-                            or "Recorded link"
+                            or "Story link"
                         details[#details+1]=kind.." "..tostring(indices[e.from] or "?")
                     end
                     if (outgoing[n.id] or 0)>1 then details[#details+1]="Branch point" end
@@ -421,32 +427,32 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
                     card.connector:SetShown(linked)
                 end
                 if #(chain.missingChoices or {})>0 then line("Some prerequisite alternatives are not identified.",colors.muted) end
-            else line("No matching recorded chain found.",colors.muted) end
+            else line("No linked quests available.",colors.muted) end
             local n=selected or {id=q.id,title=q.name,level=q.level}
             line(" ",colors.muted)
             line("02  QUEST REWARDS",colors.gold,true)
             local xp,xpLabel=rewardXP(n,s,q)
-            line(xp~=nil and (xpLabel..": "..xp.." XP") or "XP reward unverified",xp~=nil and colors.ink or colors.muted)
+            line(xp~=nil and (xpLabel..": "..xp.." XP") or "XP reward unavailable",xp~=nil and colors.ink or colors.muted)
             local r,d=rewardRef(n)
             if r then
-                line(r[1]==71619 and "Current-build item rewards" or ("Prior-build item rewards ("..r[1]..") · verify"),colors.muted)
+                line(r[1]==71619 and "Quest item rewards" or ("Earlier item reward list ("..r[1]..") · may differ"),colors.muted)
                 if r[11] then line("Reward list is partial.",colors.muted) end
                 local budget={n=8}
                 local count=rewards(r[9],false,budget)+rewards(r[10],true,budget)
-                if count==0 then line(r[11] and "No verified item reward in partial reference." or "No items in recorded rewards.",colors.muted) end
-            else line("Item rewards not verified for this quest.",colors.muted) end
+                if count==0 then line(r[11] and "Item reward list incomplete." or "No item rewards listed.",colors.muted) end
+            else line("Item rewards unavailable.",colors.muted) end
             line(" ",colors.muted)
             line("03  QUEST INFORMATION",colors.gold,true)
             local stat,col=status(q);line(stat,col)
             line("Quest #"..q.id..(id(q.level) and " · Level "..q.level or "")..(id(q.min) and " · Min "..q.min or ""),colors.ink)
-            if selected and text(selected.zoneLabel) then line("Recorded area: "..selected.zoneLabel,colors.ink) end
+            if selected and text(selected.zoneLabel) then line("Quest area: "..selected.zoneLabel,colors.ink) end
             local giver=q.giver
-            if giver and text(giver.name) then line("Starting contact: "..giver.name..(q.confirmed and "" or " (recorded, not confirmed)"),colors.ink)
+            if giver and text(giver.name) then line("Starting contact: "..giver.name..(q.confirmed and "" or " (availability varies)"),colors.ink)
             else
                 local info=safe(AT.GetLevelGuideQuestSearchGivers,q.id,true,true)
                 if info and type(info.options)=="table" and #info.options>0 then
-                    for _,g in ipairs(info.options) do if text(g.name) then line("Recorded contact: "..g.name,colors.muted) end end
-                else line("Starting contact not verified",colors.muted) end
+                    for _,g in ipairs(info.options) do if text(g.name) then line("Quest contact: "..g.name,colors.muted) end end
+                else line("Starting contact unavailable",colors.muted) end
             end
             if q.held and q.confirmed then
                 local objectives=safe(C_QuestLog and C_QuestLog.GetQuestObjectives,q.id)
@@ -458,7 +464,7 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
             elseif d and type(d[10])=="table" then
                 for _,o in ipairs(d[10]) do if id(o[3]) then
                     local what=o[1]==1 and "Creature" or o[1]==2 and "Item" or "Objective"
-                    line(what.." #"..tostring(o[2] or "?").." ×"..o[3].." (recorded)",colors.muted)
+                    line(what.." #"..tostring(o[2] or "?").." ×"..o[3].." (estimated)",colors.muted)
                 end end
             end
         end
@@ -474,6 +480,7 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
     end
     function p:Refresh(s,place,wanted)
         if self.snapshot~=s or self.atlasPlace~=place then
+            if (not self.atlasPlace or not place or self.atlasPlace.id~=place.id) and self.ResetAtlasCamera then self:ResetAtlasCamera() end
             self.atlas=matches(s) and place and safe(AT.BuildSuggestedLevelingAtlas,place,s) or nil
             self.atlasPlace=place
         end
@@ -485,19 +492,25 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
         if old~=self.place then self.selected=nil;self.listScroll:SetVerticalScroll(0);self.detailScroll:SetVerticalScroll(0) end
         self.selected=self.byID[self.selected] and self.selected or self.byID[wanted] and wanted or self.rows[1] and self.rows[1].id
         self.head:SetText(place and (place.name.." · Local quest review") or "Local quest review")
-        self.sub:SetText(matches(s) and "Select a quest to inspect its full recorded chain, rewards and information."
+        self.sub:SetText(matches(s) and "Select a quest to view its chain, rewards and details."
             or "Waiting for the current character and quest history.")
-        self:PaintList();self:PaintDetail();self:PaintMap()
+        if self.layoutW then self:Layout(self.layoutW,self.layoutH) else self:PaintList();self:PaintDetail();self:PaintMap() end
     end
     function p:Layout(w,h)
+        self.layoutW,self.layoutH=w,h
         local usable=math.max(300,w-42)
         local height=math.max(120,h-147)
         local wide=usable>=820
-        self.leftW=math.floor(usable*(wide and .27 or .42))
-        self.mapW=wide and math.floor(usable*.35) or self.leftW
+        self.leftW=math.floor(usable*(wide and .25 or .42))
+        local art=self.atlas and self.atlas.art
+        local ratio=art and type(art.width)=="number" and type(art.height)=="number" and art.height>0 and art.width/art.height or 1.5
+        self.mapW=wide and math.max(math.floor(usable*.30),math.min(usable-self.leftW-255,math.floor((height-64)*ratio+10))) or self.leftW
         self.rightW=wide and usable-self.leftW-self.mapW or usable-self.leftW
-        local listH=wide and height or math.floor((height-8)*.49)
-        local mapH=wide and height or height-8-listH
+        local mapH=wide and math.min(height,math.floor((self.mapW-10)/ratio+64))
+            or math.min(math.floor(height*.60),math.floor((self.mapW-10)/ratio+64))
+        local listH=wide and height or height-8-mapH
+        local artW=math.min(self.mapW-10,math.max(1,mapH-64)*ratio)
+        local artH=math.max(1,artW/ratio)
         box(self.head,self,17,77,usable,24);box(self.sub,self,17,101,usable,20)
         box(self.left,self,17,127,self.leftW,listH)
         box(self.map,self,wide and 25+self.leftW or 17,wide and 127 or 135+listH,self.mapW,mapH)
@@ -506,8 +519,9 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
         box(self.rightTitle,self.right,9,6,self.rightW-18,24)
         box(self.listScroll,self.left,8,50,self.leftW-16,math.max(1,listH-56))
         box(self.detailScroll,self.right,10,35,self.rightW-20,math.max(1,height-41))
-        box(self.mapTitle,self.map,8,6,self.mapW-16,21)
-        box(self.mapArt,self.map,5,31,self.mapW-10,math.max(1,mapH-64))
+        box(self.mapTitle,self.map,8,6,self.mapW-68,21)
+        box(self.mapMinus,self.map,self.mapW-54,5,22,20);box(self.mapPlus,self.map,self.mapW-28,5,22,20)
+        box(self.mapArt,self.map,5+(self.mapW-10-artW)/2,31,artW,artH)
         box(self.mapNote,self.map,8,math.max(31,mapH-29),self.mapW-16,28)
         self:PaintList();self:PaintDetail();self:PaintMap()
     end

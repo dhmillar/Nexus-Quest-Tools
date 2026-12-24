@@ -3325,7 +3325,7 @@ local heldTrainingZones={
     -- verified hand-ins, and the later summons, are in Stormwind.
     [1738]={1440,1,9}, [1739]={1453,1,9},
     -- Native Tome of Divinity tells each Paladin race where to resurrect
-    -- the target and where to gather the follow-up script. Held quests only.
+    -- the target and where to gather the follow-up script. Quest in logs only.
     [1783]={1426,1,2,3}, [1784]={1426,1,2,3},
     [1786]={1429,1,2,1}, [1787]={1429,1,2,1},
     -- The shared Felhunter lesson and the two faction tome quests are
@@ -6383,7 +6383,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                         recordedGiver=giver
                     end
                 end
-                -- Held quests have already passed acquisition checks. Keep their
+                -- Quest in logs have already passed acquisition checks. Keep their
                 -- progress and hand-ins separate from new pickups.
                 -- A documented follow-up can be counted before it unlocks,
                 -- but never displayed as ready or included in today's XP/rank.
@@ -7906,12 +7906,35 @@ local function active(b,selected)
     b.bg:SetColorTexture(selected and .28 or .115,selected and .205 or .121,selected and .124 or .127,1)
     b.caption:SetTextColor(unpack(selected and palette.gold or palette.ink))
 end
+function AT.LevelGuidePlayerText(value)
+    if type(value)~="string" or not plain(value) then return value end
+    local names={
+        {"Held · Ready to turn in","Ready to turn in"},{"Held · Ready","Ready to turn in"},
+        {"Held · In log","In log"},{"Held · ","In log · "},{"Recorded start","Possible quest"},
+        {"Current phase not verified","Quest progress unavailable"},{"Current quest phase not verified","Quest progress unavailable"},
+        {"Exact location not verified","Exact location unavailable"},{"location not verified","location unavailable"},
+        {"No pickup verified for this character","Pickup unavailable"},{"No verified pickup location","Pickup location unavailable"},
+        {"No fixed NPC pickup verified","No fixed NPC location"},{"No exact location verified","Location unavailable"},
+        {"Recorded order %(advisory%)","Story order"},{"Recorded order","Story order"},
+        {"Recorded object area","Object area"},{"Recorded NPC offer","Quest giver"},{"Recorded item acquisition area","Item area"},
+        {"Recorded pickup lead","Possible pickup"},{"Recorded pickup","Pickup location"},
+        {"Recorded quest item %(starter role unverified%)","Possible quest-start item"},
+        {"Recorded source","Item location"},{"Recorded contact","Quest contact"},
+        {"Recorded options","Quest options"},{"Faction scope unverified","Faction unknown"},
+        {"XP not verified","XP unavailable"},{"Pickup unverified","Pickup unknown"},
+        {"not verified","unavailable"},{"unverified","unknown"},
+    }
+    for _,pair in ipairs(names) do value=value:gsub(pair[1],pair[2]) end
+    return value
+end
 local function setIcon(tex,path)
     tex:SetTexture(path);tex:SetTexCoord(.075,.925,.075,.925)
 end
 -- Reveal entries describe larger patches split into ordinary client map tiles.
 local function appendMapReveal(src, artID)
-    local pieces=positive(artID) and AT.LevelGuideMapReveal and AT.LevelGuideMapReveal[artID]
+    local version,build=safe(GetBuildInfo)
+    local pieces=version=="1.60.1" and tonumber(build)==71619 and positive(artID)
+        and AT.LevelGuideMapReveal and AT.LevelGuideMapReveal[artID]
     if not pieces then return end
     local function padded(n)
         local size=1
@@ -8047,7 +8070,7 @@ local function drawGuideMap(frame)
         local msg
         if frame.hasServiceOptions then
             if not src then msg="No map artwork available"
-            elseif total==0 then msg="No enabled NPC services recorded here"
+            elseif total==0 then msg="No enabled NPC services listed here"
             elseif visible<total then msg=("%d / %d NPC icons in view"):format(visible,total)
             else msg=("%d NPC %s"):format(visible,visible==1 and "icon" or "icons") end
         end
@@ -8950,7 +8973,7 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor,bfdBrowse)
         end
         m=m or namedReadyBrowseMap(q.id)
         if positive(m) and positive(q.journeyTurnInMap) and m~=q.journeyTurnInMap then
-            return nil,nil,"Turn in location not verified"
+            return nil,nil,"Turn in location unavailable"
         end
     elseif mixedDungeonQuests[q.id] then
         local chart,caption=mixedDungeonObjective(q)
@@ -8968,7 +8991,7 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor,bfdBrowse)
         m,x,y,live=journeyDestination(q,"objectives")
         exact=m~=nil
         if bfdBrowse and not m and AT.IsLevelGuideBfdInteriorBrowse(q) then
-            return nil,nil,"Objective location not verified"
+            return nil,nil,"Objective location unavailable"
         end
         -- The dungeon's outdoor root is neither an objective nor a floor.
         -- Pass its provenance separately; other callers keep their map.
@@ -8982,10 +9005,10 @@ local function heldBrowseLocation(q,status,dialogMap,dialogActor,bfdBrowse)
             return m,{map=m,x=x,y=y,name=caption,phase=turnIn and "turn_in" or "objectives",nativeObjective=live}
         end
         local zone=field(mapInfo(m),"name")
-        return m,nil,validName(zone) and (kind.." area: "..zone) or (kind.." location not verified"),
+        return m,nil,validName(zone) and (kind.." area: "..zone) or (kind.." location unavailable"),
             rootFallback and validName(zone) and zone or nil
     end
-    return nil,nil,kind.." location not verified"
+    return nil,nil,kind.." location unavailable"
 end
 -- Use the already captured native ready packet and independently signed
 -- recipient. The general ready resolver also serves historic references
@@ -9057,7 +9080,7 @@ function AT.GetLevelGuideDungeonDossierLocation(q)
         -- The ordinary root view may show a dungeon entrance or world
         -- overview. A chain step's objective map needs actual work
         -- evidence, not either borrowed location.
-        return {text="Objective location not verified. Check this quest in your quest log."}
+        return {text="Objective location unavailable. Check this quest in your quest log."}
     end
     if point then
         local label=field(mapInfo(map),"name")
@@ -9277,7 +9300,7 @@ function AT.GetLevelingFollowTerrainStep(q,phase,snapshot)
         return {title="Exit for hand-in",
             text=named and ("Leave the Gaping Chasm, then return to "..actor.." in Gadgetzan.")
                 or "Leave the Gaping Chasm, then check the quest log for your recipient.",
-            note="No verified walking route inside the cave."}
+            note="Walking route inside the cave unavailable."}
     end
     if complete and phase=="objectives" and ready~=true and ready~=1 then
         return {title="Gear collected",text="The surveying gear is collected. Wait for the game to confirm the hand-in.",
@@ -9286,7 +9309,7 @@ function AT.GetLevelingFollowTerrainStep(q,phase,snapshot)
     if not pending or phase~="objectives" or q.status~="In log" or ready==true or ready==1 then return end
     if inside then
         return {title="Search the cave",text="Find Scrimshank's Surveying Gear inside the Gaping Chasm.\n\nSurveying Gear  0/1",
-            note="No verified walking route for this cave floor."}
+            note="Walking route for this cave floor unavailable."}
     end
     if indoor~=false then return end  -- an unrelated or unreadable interior is not the Gaping Chasm
     local x,y=safe(Q and Q.GetNextWaypointForMap,10,1446)
@@ -9311,7 +9334,7 @@ function AT.GetLevelingFollowTerrainStep(q,phase,snapshot)
     return {title=onStaging and "Outdoor route ends here" or "Cave approach",
         text=onStaging and "Look for the Gaping Chasm entrance from this outdoor staging area. Find the surveying gear inside."
             or "Head to the Gaping Chasm southeast of Gadgetzan. Find the surveying gear inside the cave.",
-        note=verified and "Surface map only. No cave-floor route verified." or "The game has not confirmed the area map.",
+        note=verified and "Surface map only. No cave-floor route available." or "The game has not confirmed the area map.",
         button="Area map",
         -- XY is only the signed native token for checking click freshness;
         -- no new map marker, pin, inferred cave floor, or route coordinates.
@@ -9336,7 +9359,7 @@ function AT.GetLevelGuideFollowLoreStep(q,phase,snapshot)
     local arrived=here==chart
     return {title=arrived and "Speak to the recipient" or "Travel to "..zone,
         text=instruction,
-        note=arrived and ("You're in "..zone.." / Area map only.") or "Area map only. No verified walking route.",
+        note=arrived and ("You're in "..zone.." / Area map only.") or "Area map only. Walking route unavailable.",
         button="Area map",
         preview={id=id,phase=phase,map=chart,zone=zone,terrain=arrived and "lore_arrived" or "lore_travel"}}
 end
@@ -11305,13 +11328,13 @@ function AT.GetDungeonGuideWalkthrough(q,p,result,dossier)
         elseif pickup and pickup.kind=="area" then
             local area=field(mapInfo(pickup.map),"name")
             step(when..(validName(pickup.actor) and ("Ask "..pickup.actor.." in "..area..".") or ("Check the offer in "..area.."."))
-                .." Exact position not verified.")
+                .." Exact position unavailable.")
         elseif result and q.confirmed and q.status=="Pick up" and not pickup then
-            step("No verified pickup map. Check the quest giver before entering.")
+            step("Pickup map unavailable. Check the quest giver before entering.")
         elseif area and area.source=="npc_offer_area" and area.recordedDungeon and not pickup and q.dungeonReference then
-            step((q.chain or q.locked) and "Check earlier steps before looking for the recorded NPC."
-                or "Check the recorded NPC area and confirm the offer before entering.")
-        elseif q.giver and q.giver.itemRoleUnknown then step("Confirm the pickup before traveling. The item alone does not verify a start.")
+            step((q.chain or q.locked) and "Check earlier steps before looking for the listed NPC."
+                or "Check the listed NPC area and confirm the offer before entering.")
+        elseif q.giver and q.giver.itemRoleUnknown then step("This item may start a quest. Check the item in your bags.")
         elseif q.giver and q.giver.pickup then step(when..source..". Use the item to begin the quest.")
         elseif q.giver and q.giver.startReference then step("Possible pickup: "..source..". Confirm the offer before traveling.")
         elseif area and area.source=="npc_offer_area" and q.dungeonReference
@@ -11329,9 +11352,9 @@ function AT.GetDungeonGuideWalkthrough(q,p,result,dossier)
             else
                 step("Look inside the ring for the quest giver before entering the dungeon.")
             end
-        elseif source~="" then step(when..(q.confirmed and "Pick up: " or "Check this recorded starter: ")..source..".")
+        elseif source~="" then step(when..(q.confirmed and "Pick up: " or "Check this listed starter: ")..source..".")
         elseif validName(q.journeyLiveOfferActor) then step(when.."Accept the quest from "..q.journeyLiveOfferActor..".")
-        else step("The pickup location is not recorded. Check the available quest marker before traveling.") end
+        else step("The pickup location is not listed. Check the available quest marker before traveling.") end
         local lead=dungeonKey(p.name)==dungeonKey("Sunken Temple") and outdoorDungeonLead(q.id)
         step(lead or "Complete the listed quest objectives for "..p.name..".")
     end
@@ -11944,7 +11967,7 @@ local function browseObservedLoot(w,q,place,original)
     if not validName(actor) or #actor>80 or not actor:find("%S") or actor:find("[|%c]") then return end
     if not current() or not objective(have) or field(sample,1)~=wantedNPC or field(sample,2)~=slots
         or field(sample,3)~=windows or field(sample,4)~=contrib or field(sample,5)~=71346 or field(sample,6)~=tier then return end
-    return ("Observed loot (historical): %s. %d item slots / %d opened %s loot windows (Forever b71346). Not a drop chance."):
+    return ("Past loot: %s. %d items from %d %s containers. Drop rate unknown."):
         format(actor,slots,windows,group and "party" or "solo")
 end
 
@@ -12201,7 +12224,7 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
     end
     local info=location or startDescription(q.giver)
     if dossier then
-        panel.start:SetText((dossier.displayStatus or dossier.status)..(dossier.variantLabel and "  /  "..dossier.variantLabel or "").."\n"..dossier.xp)
+        panel.start:SetText(AT.LevelGuidePlayerText((dossier.displayStatus or dossier.status)..(dossier.variantLabel and "  /  "..dossier.variantLabel or "").."\n"..dossier.xp))
         local pickup=AT.GetDungeonDossierPickupText(dossier.places[w.dungeonDossierChoice],dossier.reason,dossier.itemStarter)
         if chainView then
             local chain=dossier.chain
@@ -12211,13 +12234,13 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
             local page=min(max(1,w.dungeonDossierPage or 1),max(1,ceil(n/pageSize)))
             w.dungeonDossierPage=page
             if n<2 then
-                rows[#rows+1]={kind="description",text=advisory and "No verified prerequisite chain."
-                    or "No verified quest chain. Similar titles do not prove order."}
+                rows[#rows+1]={kind="description",text=advisory and "Prerequisites unavailable."
+                    or "Quest chain unavailable."}
                 if dossier.itemStarter then rows[#rows+1]={kind="description",text=pickup,focus=true} end
             else
                 local first,last=(page-1)*pageSize+1,min(n,page*pageSize)
-                local label=chain.cycle and "Recorded links (order partly unresolved)" or "Verified chain"
-                rows[#rows+1]={kind="description",text=("%s  •  %d–%d of %d\nSelect a step to review its current work or recorded pickup."):format(label,first,last,n)}
+                local label=chain.cycle and "Partial quest chain" or "Quest chain"
+                rows[#rows+1]={kind="description",text=("%s  •  %d–%d of %d\nSelect a step to review its current work or listed pickup."):format(label,first,last,n)}
                 if page>1 then rows[#rows+1]={kind="description",text="< Previous chain steps",page=page-1} end
                 for k=first,last do
                     local node=chain.list[k]
@@ -12238,7 +12261,7 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
                     end
                     if isFocus then
                         local current=dossier.focusPhase
-                        detail=detail.."\n"..(rootUnknown and w.dungeonDossierShowing=="quest" and "Current quest phase not verified."
+                        detail=detail.."\n"..(rootUnknown and w.dungeonDossierShowing=="quest" and "Quest progress unavailable."
                             or current and w.dungeonDossierShowing=="quest" and current.text or dossier.recordedContact or pickup)
                     end
                     rows[#rows+1]={kind="description",text=detail,node=node.id,inset=min(3,node.depth or 0)*6,focus=isFocus,
@@ -12252,7 +12275,7 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
                 rows[#rows+1]={kind="description",text=advisory}
             end
             if dossier.chain.coverage=="partial" or dossier.chain.cycle then
-                rows[#rows+1]={kind="description",text="Unverified links are not included."}
+                rows[#rows+1]={kind="description",text="Some quest links are unavailable."}
             end
         else
             if q.held and w.dungeonDossierShowing=="quest" and info~="" then
@@ -12272,7 +12295,7 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
     elseif w.mode=="dungeons" and q.held then
         local phase=AT.GetDungeonBrowseStatusText(q,w.dungeonRewardWaits and w.dungeonRewardWaits[q.id])
         panel.start:SetText(phase..(info~="" and "\n"..info or ""))
-    else panel.start:SetText(info~="" and info or "Quest start not recorded") end
+    else panel.start:SetText(info~="" and info or "Quest start not listed") end
     local startH=max(13,min(43,safe(panel.start.GetStringHeight,panel.start) or 13))
     panel.scroll:ClearAllPoints()
     panel.scroll:SetPoint("TOPLEFT",9,-31-startH)
@@ -12326,7 +12349,7 @@ drawGuideObjectives=function(w,q,location,place,carriedWake,inspectPrePortal)
         elseif validName(data.source) and not detail:find(data.source,1,true) then
             detail=detail.."  |cff9bd6d4Loot: "..data.source.."|r"
         end
-        row.text:SetText(detail)
+        row.text:SetText(AT.LevelGuidePlayerText(detail))
         row.text:SetTextColor(unpack(data.focus and palette.gold or data.done and palette.teal
             or data.page and palette.teal or data.node and palette.ink or data.kind=="description" and palette.dim or palette.ink))
         row.icon:SetShown(withIcon)
@@ -12357,7 +12380,7 @@ startDescription=function(g)
         end
         local what=validName(item) and item or ("item #"..g.item)
         if g.carried then return "In bags: "..what end
-        if g.itemRoleUnknown then return "Associated "..what.."  |  Pickup unverified" end
+        if g.itemRoleUnknown then return "Associated "..what.."  |  Pickup unknown" end
         if not mapName and validName(g.sourceArea) and (not GetLocale or GetLocale()=="enUS" or GetLocale()=="enGB") then mapName=g.sourceArea end
         if validName(g.sourceName) then
             if g.sourceKind==4 then return "Combine "..g.sourceName.." to make "..what..(mapName and ("  |  "..mapName) or "") end
@@ -12368,7 +12391,7 @@ startDescription=function(g)
     local who=validName(g.name) and g.name or "Quest start"
     if g.locationLead and validName(g.sourceArea) then return who.." at "..g.sourceArea.." | Confirm in game" end
     if g.startReference then who="Likely: "..who end
-    if not validPoint(g.x,g.y) then return who.."  |  Location not recorded" end
+    if not validPoint(g.x,g.y) then return who.."  |  Location not listed" end
     return ("%s  |  %s %.1f, %.1f"):format(who,mapName or "Map",g.x*100,g.y*100)
 end
 -- Single-quest read-only lookup for Share Verify. Reuse the source tables
@@ -19799,7 +19822,7 @@ function AT.GetLevelGuideActionText(q,point,snapshot,selectedDetails)
         if q.id==81766 and field(q.giver,"missiveReplacement")==true and AT.IsLevelGuideBloodyMissiveRecovery() then
             return "If you need a replacement Bloody Missive, buy one from Bartender Lillian at the Theramore Inn."
         end
-        return "Recorded lead: confirm availability in game."
+        return "Possible quest: confirm availability in game."
     end
 end
 end
@@ -20128,7 +20151,7 @@ local function renderAreaReward(w,level)
         local deferred=level<60 and (sum.deferredDungeonXP or 0) or 0
         if level<60 and currentXP==0 and sum.unknown==0 and deferred==0 and not sum.hasCurrentReward
             and sum.excludedHeldLow and (level<sum.excludedHeldLow or level>sum.excludedHeldHigh) then
-            rewards="Held quest XP is outside this plan"
+            rewards="XP from quests in log is not included"
         elseif currentXP>0 or sum.unknown>0 or deferred==0 then
             rewards="XP at current level: "..xpText(currentXP,level>=60 and 0 or sum.unknown,sum.estimated)
         end
@@ -20165,13 +20188,13 @@ function AT.GetLevelGuideDungeonPrep(result,place)
     local instanceID=type(GetInstanceInfo)=="function" and safe(function() return select(8,GetInstanceInfo()) end)
     if inside==true and kind=="party" and instanceID==2959 then
         return {stage="inside",fact="Inside City of Dalaran",action="You are already inside. Use the dungeon quest list.",
-            note="Entry verified for this visit only."}
+            note="Entrance open for this visit."}
     end
     local faction=safe(UnitFactionGroup,"player")
     local spec=faction=="Alliance" and {side=1,ids={92432},npc=247264,city="Southshore"}
         or faction=="Horde" and {side=2,ids={93680,544},npc=2410,city="Tarren Mill"}
     local unknown={stage="unknown",fact="Entry status unknown",action="Check attunement with your faction's contact.",
-        note="Instance access is not verified."}
+        note="Dungeon access unknown."}
     if not spec then return unknown end
     local pending,priority,complete=nil,-1,0
     for _,id in ipairs(spec.ids) do
@@ -20203,8 +20226,8 @@ function AT.GetLevelGuideDungeonPrep(result,place)
         end
     end
     if complete==#spec.ids then
-        return {stage="introduced",fact="Opening quests done",action="Verify sewer access before traveling to the dungeon.",
-            note="Opening quests are not proof the entrance is unlocked."}
+        return {stage="introduced",fact="Opening quests done",action="Finish the sewer access requirements before traveling to the dungeon.",
+            note="Opening quests are not confirmation the entrance is unlocked."}
     end
     local p=pending or unknown
     if not pending then return unknown end
@@ -20229,10 +20252,10 @@ function AT.GetLevelGuideDungeonPrep(result,place)
         p.fact="Entry status unknown"
         p.action="Check attunement with "..at.."."
     end
-    p.note=faction=="Horde" and complete==0 and "Horde opening: Key to the City and Prison Break In." or "Instance access is not verified."
+    p.note=faction=="Horde" and complete==0 and "Horde opening: Key to the City and Prison Break In." or "Dungeon access unknown."
     p.explain=faction=="Horde"
         and "The Horde introduction starts with Key to the City and Prison Break In. Finishing them does not confirm sewer access."
-        or "An Alarming Request begins the Alliance attunement. Check your quest log for the next stage and verify sewer access."
+        or "An Alarming Request begins the Alliance attunement. Check your quest log for the next stage and finish the sewer access requirements."
     return p
 end
 -- Browse-only default for an already entered, exact live floor. Never
@@ -21017,7 +21040,7 @@ render=function(reopenArt,searchMapPayout)
             end
         end
         confirmed=confirmed-legsDone
-        fact=((result.level>=chosen.lo and result.level<=chosen.hi) and (recommended and "Recommended  |  " or "In level range  |  ") or "Outside level band  |  ")..("%d confirmed  |  %d in log  |  %d cataloged"):format(confirmed,chosen.heldCount,chosen.catalogCount)
+        fact=((result.level>=chosen.lo and result.level<=chosen.hi) and (recommended and "Recommended  |  " or "In level range  |  ") or "Outside level band  |  ")..("%d confirmed  |  %d in log  |  %d listed"):format(confirmed,chosen.heldCount,chosen.catalogCount)
         if legsDone>0 then fact=fact..("  |  %d %s done"):format(legsDone,legsDone==1 and "leg" or "legs") end
     elseif offers>0 then fact=fact..("  |  %d ready to pick up"):format(offers) end
     if waiting>0 then
@@ -21025,7 +21048,7 @@ render=function(reopenArt,searchMapPayout)
             or result.pickupCapacity=="full" and ("  |  %d waiting for space"):format(waiting)
             or ("  |  %d later pickups"):format(waiting))
     end
-    if recorded>0 then fact=fact..("  |  %d unverified lead%s"):format(recorded,recorded==1 and "" or "s") end
+    if recorded>0 then fact=fact..("  |  %d possible quest%s"):format(recorded,recorded==1 and "" or "s") end
     local entryPrep=w.mode=="dungeons" and AT.GetLevelGuideDungeonPrep(result,chosen)
     local access
     if w.mode=="dungeons" and chosen and chosen.id=="dungeon:city of dalaran" then
@@ -21095,9 +21118,9 @@ render=function(reopenArt,searchMapPayout)
     if visitFloor and not selectedQuest then
         local step=field(dungeonPlan,"next")
         if visitRaid==true then
-            hereAction="Your group is a raid. Verify quest credit before continuing."
+            hereAction="Raid groups may not receive credit for these quests."
         elseif visitRaid~=false then
-            hereAction="Group type unavailable. Verify quest credit before continuing."
+            hereAction="Quest credit depends on your group type."
         else
             hereAction=not w.hideHeld and (AT.GetLevelGuideCurrentDungeonDialog(result,chosen,visitFloor,list)
                     or AT.GetLevelGuideCurrentDungeonHandoff(result,chosen,visitFloor,list)
@@ -21106,8 +21129,8 @@ render=function(reopenArt,searchMapPayout)
                     and field(step,"evidenceKind")=="verified_pickup_point" and field(step,"label")
                 or not w.hideHeld and field(AT.GetLevelGuideDungeonExitWork(result,chosen,list),"label")
                 or w.hideHeld and "Uncheck Hide In-Log Quests to show active dungeon objectives."
-                or turnIns>0 and "Select a ready quest to verify its hand-in."
-                or "No unfinished objectives verified on this floor. Select a quest to review."
+                or turnIns>0 and "Select a completed quest to view the hand-in."
+                or "No unfinished objectives available on this floor. Select a quest to review."
         end
     end
     if dungeonPlan then
@@ -21151,7 +21174,7 @@ render=function(reopenArt,searchMapPayout)
             shownView.ready=shownView.ready-1
             shownView.inProgress=shownView.inProgress+1
         end
-        fact=("%d cataloged  |  %d in list  |  %d available  |  %d in log  |  %d completed"):format(
+        fact=("%d listed  |  %d in list  |  %d available  |  %d in log  |  %d completed"):format(
             shownView.total,shownView.visible,shownView.available,shownView.inProgress+shownView.ready,shownView.completed)
     end
     local hiddenHeld=false
@@ -21178,15 +21201,15 @@ render=function(reopenArt,searchMapPayout)
         area=validName(area) and area or nil
         local actor=pickupProof and pickupProof.actor or selectedQuest.journeyLiveOfferActor
         if pickupProof and pickupProof.kind=="lead" then
-            location=area and ("Recorded lead in "..area..". Confirm the offer before traveling.")
-                or validName(actor) and ("Recorded lead: "..actor..". Pickup map not verified.")
-                or "Recorded lead. Pickup map not verified."
+            location=area and ("Possible quest in "..area..". Confirm the offer before traveling.")
+                or validName(actor) and ("Possible quest: "..actor..". Pickup map unavailable.")
+                or "Possible quest. Pickup map unavailable."
         else
             location=dest and ("Pick up before starting: "..startDescription(dest))
-                or area and ((validName(actor) and ("Ask "..actor.." in "..area) or "Pickup area: "..area)..". Exact position not verified.")
+                or area and ((validName(actor) and ("Ask "..actor.." in "..area) or "Pickup area: "..area)..". Exact position unavailable.")
                 or selectedStart and selectedStart.carried and startDescription(selectedStart)
-                or validName(actor) and ("Ask "..actor..". No verified pickup map.")
-                or "No verified pickup map. Check the quest giver before entering."
+                or validName(actor) and ("Ask "..actor..". Pickup map unavailable.")
+                or "Pickup map unavailable. Check the quest giver before entering."
         end
     end
     local exteriorBrowse=selectedHeld and field(selectedQuest,"dungeonExteriorPhase")
@@ -21214,7 +21237,7 @@ render=function(reopenArt,searchMapPayout)
         if heldPreview==1435 and not dest and dungeonPlan and dungeonPlan.next
             and dungeonPlan.next.evidenceKind=="recorded_magecraft_exterior_lead" then
             -- This is only the root dungeon fallback, not an independently verified objective.
-            heldPreview,location=nil,"Objective location not verified."
+            heldPreview,location=nil,"Objective location unavailable."
         end
         if dest then
             location=(dest.phase=="turn_in" and dest.name~="Turn in" and "Turn in: " or "")..startDescription(dest)
@@ -21228,8 +21251,8 @@ render=function(reopenArt,searchMapPayout)
     end
     if selectedHeld and w.mode=="dungeons" and not positive(heldPreview) and not validName(location) then
         location=selectedQuest.journeyFailed and "This quest failed. Check your quest log."
-            or selectedQuest.status=="Turn in" and "Turn-in location not verified."
-            or "Objective location not verified."
+            or selectedQuest.status=="Turn in" and "Turn-in location unavailable."
+            or "Objective location unavailable."
     end
     if w.lordaeronReadyConflict and selectedHeld then
         -- The existing exact scene rejects Ready. The recipient belongs to
@@ -21243,7 +21266,7 @@ render=function(reopenArt,searchMapPayout)
         selectedQuest,chosen,result,pickupProof,not w.openDungeonPrerequisite and prior or nil,lordaeronCheckCredit) end
     if w.dungeonDossier and w.dungeonDossier.rootPhaseUnknown then
         heldPreview,dest,pinKey,w.heldBrowse,exteriorBrowse=nil,nil,nil,nil,nil
-        location="Current quest phase not verified."
+        location="Quest progress unavailable."
         w.heroFact:SetText("Checking selected quest · counts from last census")
     end
     -- The legacy BFD place chart still identifies Darkshore quest work.
@@ -21266,7 +21289,7 @@ render=function(reopenArt,searchMapPayout)
         and heldPreview==w.heldBrowse.map and heldPreview==chosen.map
         and (not w.dungeonDossier or w.dungeonDossierShowing=="quest" and not w.dungeonDossier.focusPhase) then
         w.mapButton.entranceOnly=true
-        location="Objective map not verified. Entrance: "..(bfdEntrance and bfdEntrance.name or w.heldBrowse.root).."."
+        location="Objective map unavailable. Entrance: "..(bfdEntrance and bfdEntrance.name or w.heldBrowse.root).."."
     end
     local prePortal
     if selectedQuest then
@@ -21313,7 +21336,7 @@ render=function(reopenArt,searchMapPayout)
             and pickupProof.map==step.mapID and step.mapID==result.currentMap and result.rawPlayerMap==step.mapID
             and scope and scope.owner==pickupProof.owner and scope.guid==pickupProof.guid
             and validName(selectedQuest.name) and ("Map shows "..selectedQuest.name..". Confirm with "..step.actor.." in Grom'gol.")
-        w.heroAction:SetText(w.dungeonDossier and w.dungeonDossier.rootPhaseUnknown and "Current quest phase not verified."
+        w.heroAction:SetText(w.dungeonDossier and w.dungeonDossier.rootPhaseUnknown and "Quest progress unavailable."
             or exteriorBrowse and exteriorBrowse.text
             or pickupProof and pickupProof.repeatPickup and location
             or selectedQuest.dungeonPartialBrowse and (AT.IsLevelGuideDungeonExteriorUnitPartialID(selectedQuest.id)
@@ -21365,13 +21388,13 @@ render=function(reopenArt,searchMapPayout)
                 or result.pickupCapacity=="full" and "Free a quest-log slot to pick up more quests."
                 or "These are later pickups. You can use the open slot for one instead.")
             or hiddenHeld and "Uncheck Hide In-Log Quests to show your objectives and turn-ins."
-            or recorded>0 and "Unverified leads are not confirmed pickups."
+            or recorded>0 and "Quest availability may vary."
             or total>0 and (mix.kill>=mix.collect and "Start with the kill quests; group them by route." or "Start with the fastest quests; save slow drops for last.")
             or suggestion(nil))
     end
     local questPreparation=dungeonPlan and dungeonPlan.preparation
     w.heroNote:SetText(questPreparation and questPreparation.note
-        or access and not access.arrival.inside and "Instance access is not verified."
+        or access and not access.arrival.inside and "Dungeon access unknown."
         or entryPrep and entryPrep.note or chosen and chosen.note or "")
     for _,line in ipairs({w.heroName,w.heroBand,w.heroFact,w.heroAction,w.heroXP}) do
         if not prePortal or line~=w.heroAction then fitLine(line,w.hero:GetWidth()-25) end
@@ -21530,7 +21553,7 @@ render=function(reopenArt,searchMapPayout)
     local dossierLabel
     if w.dungeonDossier and w.dungeonDossier.rootPhaseUnknown and w.dungeonDossierShowing=="quest" then
         map,dest,pinKey=nil,nil,nil
-        dossierLabel="CURRENT PHASE NOT VERIFIED"
+        dossierLabel="QUEST PROGRESS UNAVAILABLE"
     elseif w.dungeonDossier and w.dungeonDossierShowing=="quest" and w.dungeonDossier.focusPhase then
         local d=w.dungeonDossier
         local current=d.focusPhase
@@ -21542,7 +21565,7 @@ render=function(reopenArt,searchMapPayout)
         pinKey=dest and ("%d:chain:%d:%s:%.5f:%.5f"):format(d.id,d.focus,current.phase,dest.x,dest.y) or nil
         dossierLabel=current.phase=="turn_in" and (map and "TURN-IN MAP" or "TURN-IN MAP UNKNOWN")
             or current.phase=="objectives" and (map and "QUEST OBJECTIVES" or "OBJECTIVE MAP UNKNOWN")
-            or "CURRENT PHASE NOT VERIFIED"
+            or "QUEST PROGRESS UNAVAILABLE"
     elseif w.dungeonDossier and w.dungeonDossierShowing=="pickup" then
         local d=w.dungeonDossier
         local g=d.places[w.dungeonDossierChoice]
@@ -21569,7 +21592,7 @@ render=function(reopenArt,searchMapPayout)
             -- its objective or suggest the entrance is the pickup.
             map=not selectedHeld and d.focus==d.id and chosen and (chosen.artMap or chosen.map) or nil
             dest,pinKey=nil,nil
-            dossierLabel=map and "DUNGEON OVERVIEW" or "NO VERIFIED PICKUP"
+            dossierLabel=map and "DUNGEON OVERVIEW" or "START LOCATION UNAVAILABLE"
         end
     elseif w.dungeonDossier and selectedHeld and not positive(heldPreview) then
         -- An already accepted quest does not return to its starter just
@@ -21589,7 +21612,7 @@ render=function(reopenArt,searchMapPayout)
         button:Hide();w.nextDungeonMap:Hide()
         button.map,button.quest,button.dungeonPickupProof,button.pickup,button.recipientProof,button.entryPrep=nil,nil,nil,nil,nil,nil
         w.nextDungeonMap.proof,w.nextDungeonMap.splitReview=nil,nil
-        w.heroAction:SetText("Current quest phase not verified.")
+        w.heroAction:SetText("Quest progress unavailable.")
     end
     local inspectedChainPhase=w.dungeonDossier and w.dungeonDossier.focusPhase
     if inspectedChainPhase and inspectedChainPhase.passiveExternal then
@@ -21809,7 +21832,7 @@ render=function(reopenArt,searchMapPayout)
     else w.questTitle:SetText("Quests") end
     if w.questWidth then fitLine(w.questTitle,room-4) end
     w.questEmpty:SetText(w.mode=="dungeons" and (not chosen and "No dungeons match your search or level filters."
-            or chosen.catalogCount==0 and "No quests are cataloged for this dungeon."
+            or chosen.catalogCount==0 and "No quests are listed for this dungeon."
             or w.hideHeld and w.questKind and "No quests match this type with in-log quests hidden."
             or w.questKind and "No quests match this type. Select the same filter again to show all quests."
             or w.hideHeld and "No quests are showing. Uncheck Hide In-Log Quests to include active quests."
@@ -21854,19 +21877,19 @@ render=function(reopenArt,searchMapPayout)
             elseif q.levelingStandingGoal then row.detail:SetText(q.levelingStandingGoal)
             elseif q.waitingForSpace then -- Keep the capacity warning visible; the detail panel shows the giver.
             elseif start and start.kind=="point" then row.detail:SetText(startDescription({map=start.map,x=start.x,y=start.y,name=start.actor}))
-            elseif start and start.kind=="area" then row.detail:SetText("Pickup area known; exact position not verified")
-            elseif start and start.kind=="lead" then row.detail:SetText("Confirm this recorded lead before traveling")
-            elseif preparing and q.confirmed and not field(g,"carried") then row.detail:SetText("No verified pickup map")
+            elseif start and start.kind=="area" then row.detail:SetText("Pickup area known; exact position unavailable")
+            elseif start and start.kind=="lead" then row.detail:SetText("Quest availability may vary")
+            elseif preparing and q.confirmed and not field(g,"carried") then row.detail:SetText("Pickup map unavailable")
             elseif g then row.detail:SetText(startDescription(g))
             elseif q.dungeonRepeatCycle then
                 row.detail:SetText("Current repeat in your quest log")
             elseif chosen and chosen.kind=="dungeon" and q.held then
                 row.detail:SetText(AT.GetLevelGuideActionText(q) or row.detail:GetText())
             elseif chosen and chosen.kind=="dungeon" then
-                row.detail:SetText(row.detail:GetText().."  |  Start not recorded")
+                row.detail:SetText(row.detail:GetText().."  |  Start not listed")
             end
             if q.chain then row.detail:SetText("Follow-up  |  "..row.detail:GetText())
-            elseif not q.confirmed and not q.dungeonReference then row.detail:SetText("Unverified lead  |  "..row.detail:GetText()) end
+            elseif not q.confirmed and not q.dungeonReference then row.detail:SetText("Possible quest  |  "..row.detail:GetText()) end
             if q.dungeonExteriorPhase then
                 row.detail:SetText((q.status=="Turn in" and "Hand-in outside dungeon" or "Objectives outside dungeon"))
             elseif q.dungeonReference and not g then row.detail:SetText(caption[q.kind] or "Quest") end
@@ -21874,12 +21897,12 @@ render=function(reopenArt,searchMapPayout)
             if payout then
                 local reason=payout=="mixed" and "XP requires work outside this dungeon"
                     or payout=="done_here" and "This dungeon leg is done"
-                    or payout=="split" and "XP requires both dungeons" or "Dungeon progress unverified"
+                    or payout=="split" and "XP requires both dungeons" or "Dungeon progress unknown"
                 row.detail:SetText(reason.."  |  "..row.detail:GetText())
             elseif q.exactXP then row.detail:SetText(("%d XP  |  "):format(q.exactXP)..row.detail:GetText())
             elseif q.estimatedXP then row.detail:SetText(("Est. %d XP  |  "):format(q.estimatedXP)..row.detail:GetText()) end
             if w.mode=="dungeons" and q.lowXP then row.detail:SetText("Low XP  |  "..row.detail:GetText()) end
-            if rootUnknown then row.detail:SetText("Current quest phase not verified.") end
+            if rootUnknown then row.detail:SetText("Quest progress unavailable.") end
             local selected=heldTrack=="active" or not heldTrack and canTrack and trackedGiver and trackedGiver.id==q.id
             row.waypoint.caption:SetText(heldTrack and (heldTrack=="active" and "Active" or "Track") or selected and "Stop" or "Track")
             active(row.waypoint,selected)
@@ -21893,15 +21916,15 @@ render=function(reopenArt,searchMapPayout)
             fitLine(row.detail,width)
             row.detail:Show()
             row.phaseStripe:Hide();row.phaseBadge:Hide()
-            local status=rootUnknown and "Current phase not verified" or picked and starterSlotUnverified and "Recorded start"
+            local status=rootUnknown and "Quest progress unavailable" or picked and starterSlotUnverified and "Recorded start"
                 or picked and w.lordaeronReadyConflict==q.id and "In log" or q.status
             if picked and starterSlotUnverified then row.detail:SetText("Check the quest offer on this item.") end
             if showHeld then
                 local phase,caption=AT.GetDungeonBrowseViewState(q,picked and starterSlotUnverified,browsePaymentWaits[q.id])
                 local explicit=not (rootUnknown or picked and (starterSlotUnverified or w.lordaeronReadyConflict==q.id))
                     and safe(AT.GetDungeonDossierProgressBadge,q,phase,caption,chosen,result) or nil
-                row.status:SetText(rootUnknown and status or picked and w.lordaeronReadyConflict==q.id and "Held · check credit"
-                    or explicit or caption)
+                row.status:SetText(AT.LevelGuidePlayerText(rootUnknown and status or picked and w.lordaeronReadyConflict==q.id and "In log · progress pending"
+                    or explicit or caption))
                 if rootUnknown then phase="unknown"
                 elseif picked and w.lordaeronReadyConflict==q.id then phase="inProgress" end
                 local treatment=row.phaseArt[phase] or row.phaseArt.unknown
@@ -21917,7 +21940,7 @@ render=function(reopenArt,searchMapPayout)
                 row.detail:ClearAllPoints();row.detail:SetPoint("TOPLEFT",row.phaseBadge,"TOPRIGHT",5,0)
                 fitLine(row.detail,math.max(20,width-badgeWidth-5));row.detail:SetShown(width-badgeWidth-5>=48)
             else
-                row.status:SetText(status)
+                row.status:SetText(AT.LevelGuidePlayerText(status))
                 row.status:SetJustifyH("RIGHT")
                 row.detail:ClearAllPoints();row.detail:SetPoint("TOPLEFT",27,-17)
             end
@@ -22215,7 +22238,7 @@ local function createJourneyChart(parent)
         self.caption:SetWidth(max(1,width-18))
         local areaName=validName(self.location) and self.location or ""
         self.caption:SetText(areaName..(areaName~="" and not self.journeyMarker and "  |  Area overview" or ""))
-        self.artMessage:SetText(self.shownMap and "Map art unavailable" or "No area verified yet")
+        self.artMessage:SetText(self.shownMap and "Map art unavailable" or "Area unavailable")
         self.artMessage:SetShown(not self.baseArt)
     end
     return f
@@ -24337,7 +24360,7 @@ local function buildWindow()
         GameTooltip:AddLine("Select 1–5 players or Auto Party. This changes recommendations, not your actual group.",.85,.82,.74,true)
         GameTooltip:AddLine("For four or five players, estimated effort retains the three-player baseline.",.85,.82,.74,true)
         if w.partyAuto and self.caption:GetText()=="Auto: Check" then
-            GameTooltip:AddLine("Nearby party is not verified. Recorded group quests stay in Review until nearby help is verified or you select a party size.",.92,.77,.56,true)
+            GameTooltip:AddLine("Group quests are shown separately until a party is available or you select a party size.",.92,.77,.56,true)
         end
         GameTooltip:Show()
     end)
@@ -25114,9 +25137,9 @@ local function buildWindow()
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT");GameTooltip:SetText(self.place.name)
             local catalog=self.dungeonCatalogSummary
             if catalog then
-                GameTooltip:AddLine(("%d cataloged · %d in list"):format(catalog.total,catalog.visible),.8,.9,.9)
+                GameTooltip:AddLine(("%d listed · %d in list"):format(catalog.total,catalog.visible),.8,.9,.9)
                 if catalog.extra>0 then
-                    GameTooltip:AddLine(("%d explicitly reviewed quest%s not in the catalog"):format(catalog.extra,catalog.extra==1 and "" or "s"),.74,.72,.67)
+                    GameTooltip:AddLine(("%d additional quest%s"):format(catalog.extra,catalog.extra==1 and "" or "s"),.74,.72,.67)
                 end
                 GameTooltip:AddLine(("%d available · %d active · %d ready to turn in"):format(catalog.available,catalog.inProgress,catalog.ready),.8,.9,.9)
                 GameTooltip:AddLine(("%d completed · %d prerequisite blocked · %d unknown"):format(catalog.completed,catalog.locked,catalog.unknown),.74,.72,.67)
@@ -25128,9 +25151,9 @@ local function buildWindow()
             end
             GameTooltip:AddLine(("%d confirmed starts"):format(v.starts),.8,.9,.9)
             GameTooltip:AddLine(("%d confirmed chain quests"):format(v.chain),.8,.9,.9)
-            if v.unclassified>0 then GameTooltip:AddLine(("%d held quests without a documented chain"):format(v.unclassified),.8,.9,.9) end
+            if v.unclassified>0 then GameTooltip:AddLine(("%d quests in log without a documented chain"):format(v.unclassified),.8,.9,.9) end
             if v.locked>0 then GameTooltip:AddLine(("%d locked follow-ups, not counted"):format(v.locked),.74,.72,.67) end
-            if v.leads>0 then GameTooltip:AddLine(("%d unverified leads, not counted"):format(v.leads),.74,.72,.67) end
+            if v.leads>0 then GameTooltip:AddLine(("%d unknown leads, not counted"):format(v.leads),.74,.72,.67) end
             if v.confirmed==0 then
                 GameTooltip:AddLine("No quests confirmed with the current filters. Counts update as WoW reports offers.",.74,.72,.67,true)
             end
@@ -25305,7 +25328,7 @@ local function buildWindow()
             local block=not selected and not g.pickup and giverWaypointBlock()
             local detail=selected and "Stop tracking this start." or g.pickup and "Highlights the pickup area."
                 or block=="waypoint" and "Your existing waypoint stays active. Clear it first to track this start."
-                or block=="unavailable" and "The game cannot verify your current waypoint."
+                or block=="unavailable" and "Your current waypoint is unavailable."
                 or "Sets a waypoint to the quest start."
             GameTooltip:AddLine(detail,.85,.85,.85,true)
             GameTooltip:Show()

@@ -4,8 +4,8 @@ local floor,min,max=math.floor,math.min,math.max
 local ink,gold,muted={.94,.91,.84,1},{1,.80,.49,1},{.70,.67,.61,1}
 local cold={.64,.65,.67,1}
 local pickupAreaInk={.58,.88,.92,1}
-local pickupAreaLabel="Recorded pickup area (approx.)"
-local npcOfferAreaLabel="Recorded NPC offer (approx.)"
+local pickupAreaLabel="Pickup area (approx.)"
+local npcOfferAreaLabel="Quest location (approx.)"
 local completedGreen={.36,1,.29,1}
 local tone={
     completed={"Completed",cold},
@@ -54,7 +54,7 @@ local function xpHeadline(data,filterHeader)
     -- available reward. Show a separate, compact reference label instead
     -- of concealing all known catalogue XP behind "unknown".
     if not data.unavailable and xpInt(data.referenceCount)>0 then
-        local reference=(filterHeader and "Catalog ref: " or "Ref. ")..formattedXP(data.referenceXP).." XP"
+        local reference=(filterHeader and "Possible XP: " or "Ref. ")..formattedXP(data.referenceXP).." XP"
         return xpInt(data.unknownCount)>0 and reference.." + ?" or reference
     end
     if xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0 or data.unavailable then return "Remaining: unknown" end
@@ -63,22 +63,22 @@ end
 local function earnedHeadline(data)
     if not data then return "Earned XP: unrecorded" end
     local value=data.recorded>0 and formattedXP(data.xp).." XP earned" or "Earned XP: —"
-    if data.partial and data.recorded>0 then return value..(" (%d recorded)"):format(data.recorded) end
+    if data.partial and data.recorded>0 then return value..(" (%d quests)"):format(data.recorded) end
     if not data.partial and data.completed>0 then return value..(" (%d/%d)"):format(data.recorded,data.completed) end
     return value
 end
 local function xpFootnote(earned,data,scope)
-    local history=not earned and "No verified earned-XP record."
-        or earned.recorded==0 and "No native turn-in XP was recorded in this selection."
-        or (formattedXP(earned.xp).." XP paid across "..earned.recorded..(earned.recorded==1 and " recorded turn-in." or " recorded turn-ins."))
+    local history=not earned and "Earned XP unavailable."
+        or earned.recorded==0 and "No earned XP available for these quests."
+        or (formattedXP(earned.xp).." XP paid across "..earned.recorded..(earned.recorded==1 and " completed quest." or " completed quests."))
     if earned and earned.completed>0 then
-        history=history..(" %d of %s%d confirmed completions have an XP receipt."):format(
+        history=history..(" Earned XP available for %d of %s%d completed quests."):format(
             earned.recorded,earned.partial and "at least " or "",earned.completed)
     end
     history=scope..". "..history
         .." Earlier unrecorded completions have unknown XP, not zero. One-time quest payments only."
     if data and (data.levelOnlyCap or data.capped) then return history.." Level cap reached; no further leveling XP." end
-    if not data then return history.." Remaining rewards are not verified." end
+    if not data then return history.." Remaining rewards unavailable." end
     return history..("\nRemaining rewards: %s XP game-reported + %s XP estimated. %s XP reference only (not included); %s without trusted rewards, %s excluded."):format(
         formattedXP(data.reportedXP),formattedXP(data.estimatedXP),formattedXP(data.referenceXP),
         formattedXP(data.unknownCount),formattedXP(data.excludedCount))
@@ -416,7 +416,7 @@ local function branchSummary(g)
     if #labels>0 then return text,labels,proof end
     local optional=g.root.sideLeaf
     for _,e in ipairs(g.alternatives) do optional=optional or e.kind=="breadcrumb" end
-    return text,{optional and "Optional side branch" or "Separate recorded branch"},"breadcrumb"
+    return text,{optional and "Optional side branch" or "Separate branch"},"breadcrumb"
 end
 
 local function projectTree(tree,expanded)
@@ -708,7 +708,7 @@ local function addEarlier(tree,view,selected,show)
         if seen[row.id] and not mandatory[row.id] then
             local context={}
             for k,v in pairs(row) do context[k]=v end
-            context.main=false;context.requiredLens=true;context.requirementLabel="Recorded earlier"
+            context.main=false;context.requiredLens=true;context.requirementLabel="Earlier quest"
             context.step=nil;context.sideLeaf=nil;context.contextEarlier=true;context.incoming={}
             for _,e in ipairs(row.incoming) do
                 if seen[e.from] and e.kind~="hard_any" then context.incoming[#context.incoming+1]=e end
@@ -767,8 +767,8 @@ local function discloseRequirements(view,expanded)
             local opened=count>0 and expanded and expanded[g.id]==true
             local labels={("For: %s (#%d)"):format(g.targetTitle,g.target)}
             if (g.missing or 0)>0 then
-                labels[#labels+1]=g.missing==1 and "One recorded option is not cataloged"
-                    or ("%d recorded options are not cataloged"):format(g.missing)
+                labels[#labels+1]=g.missing==1 and "One alternative is unavailable"
+                    or ("%d alternatives unavailable"):format(g.missing)
             end
             for _,option in ipairs(g.options) do
                 local state=tone[option.state or "unknown"][1]
@@ -777,8 +777,8 @@ local function discloseRequirements(view,expanded)
             end
             local side=factionName[g.faction]
             local line=g.foreignTarget and "Other faction" or g.done and "Choice met" or g.active and "In your log"
-                or g.unknown and "Unverified" or "Choose one"
-            local title=count==0 and "Options not cataloged"
+                or g.unknown and "Unknown" or "Choose one"
+            local title=count==0 and "Options not listed"
                 or g.foreignTarget and "Other faction's choices"
                 or (g.missing or 0)>0 and ("%d listed option%s"):format(count,count==1 and "" or "s")
                 or g.scoped and side and g.available<count and ("%d for %s"):format(g.available,side)
@@ -903,15 +903,15 @@ local function felsteedReferrals(tree)
 end
 
 local function edgeCopy(row,verbose,optionalReferrals)
-    if #row.incoming==0 then return row.depth==0 and "Earliest recorded step" or "No confirmed earlier step" end
+    if #row.incoming==0 then return row.depth==0 and "First quest" or "No confirmed earlier step" end
     local groups,ordered={},{}
     for _,e in ipairs(row.incoming) do
         local label=e.kind=="hard_all" and "Requires" or e.kind=="hard_any" and "Any of"
-            or e.kind=="breadcrumb" and "Optional lead from" or "Recorded after"
+            or e.kind=="breadcrumb" and "Optional lead from" or "After"
         if optionalReferrals then
             label=e.witnessBuild and ("Optional referral (build "..e.witnessBuild.."):") or "Optional referrals:"
         elseif e.witnessBuild and e.kind=="sequence" then label="Build "..e.witnessBuild.." sequence after" end
-        if e.kind=="hard_any" and not e.group then label="Alternative (unverified group):" end
+        if e.kind=="hard_any" and not e.group then label="Alternative (grouping unknown):" end
         local k=e.kind..":"..(e.group or e.kind=="hard_any" and ("unverified:"..e.from) or e.witnessBuild or "")
         local g=groups[k]
         if not g then g={label=label,ids={},separate=e.kind=="hard_all"};groups[k]=g;ordered[#ordered+1]=g end
@@ -929,7 +929,7 @@ local function edgeCopy(row,verbose,optionalReferrals)
 end
 
 local function branchState(row)
-    if row.sideLeaf then return "Side branch · not a recorded requirement" end
+    if row.sideLeaf then return "Side quest · not required" end
     if row.main then return "On selected path" end
     return "Connected branch"
 end
@@ -980,7 +980,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     pane.leftTabs,pane.leftMode,pane.mapCamera=tabs,"search",{zoom=1,x=.5,y=.5}
     pane.expandedBranches={}
     pane.fullChain=false
-    local subtitle=font(pane,"Find a quest, check verified requirements, and preview its giver.",muted)
+    local subtitle=font(pane,"Find quests, prerequisites and starting locations.",muted)
     local catalogStats=sheet(pane,{.102,.087,.060,1});pane.catalogStats=catalogStats
     pane.statsRule=fill(catalogStats,"BORDER",{.46,.33,.13,1})
     pane.statsTitle=font(catalogStats,"FILTER STATS",gold)
@@ -997,14 +997,14 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local mapTab=command(tabs,"Map",function() pane:ShowLeftTab("map") end)
     searchTab.rule=fill(searchTab,"ARTWORK",gold);mapTab.rule=fill(mapTab,"ARTWORK",gold)
     pane.searchTab,pane.mapTab,pane.browseResults=searchTab,mapTab,searchTab
-    searchTab:SetScript("OnEnter",function(self) tip(self,"Quest catalog","Search by name or exact quest ID. Use Up and Down to highlight a visible result, then Enter to open it. Filter by zone.") end)
+    searchTab:SetScript("OnEnter",function(self) tip(self,"Quest list","Search by name or exact quest ID. Use Up and Down to highlight a visible result, then Enter to open it. Filter by zone.") end)
     searchTab:SetScript("OnLeave",hideTip)
-    mapTab:SetScript("OnEnter",function(self) tip(self,"Quest giver map","Preview the selected quest’s verified giver. Pin only if you choose.") end)
+    mapTab:SetScript("OnEnter",function(self) tip(self,"Quest giver map","Preview the quest giver. Click to pin the location.") end)
     mapTab:SetScript("OnLeave",hideTip)
     local search=field(bar,120);pane.search=search
     local searchHint=font(bar,"Search by name or #quest ID",muted)
     local zoneButton=command(bar,"All zones",function() pane:ToggleZones() end);pane.zoneButton=zoneButton
-    zoneButton:SetScript("OnEnter",function(self) tip(self,pane.zoneLabel or "All zones","Filter search results only. Verified prerequisites can be in other zones.") end)
+    zoneButton:SetScript("OnEnter",function(self) tip(self,pane.zoneLabel or "All zones","Search results only. Prerequisites may be in other zones.") end)
     zoneButton:SetScript("OnLeave",hideTip)
     local resultEmpty=font(left,"",muted);resultEmpty:SetWordWrap(true);if resultEmpty.SetMaxLines then resultEmpty:SetMaxLines(3) end
     local previous=command(left,"Prev",function() pane:StepResults(-1) end)
@@ -1023,11 +1023,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         hoveredRecordRow=nil
         hideTip(frame)
     end
-    local chainKicker=font(right,"RECORDED QUEST CHAIN",gold)
+    local chainKicker=font(right,"QUEST CHAIN",gold)
     local proofKey=command(right,"Links",function() end)
     pane.linkLegend=proofKey
     proofKey:SetScript("OnEnter",function(self)
-        tip(self,"Read the connectors","Arrows point into the next recorded quest. Bright gold is a verified requirement to reach the selected quest. Violet is an any-one alternative. Teal is earlier story order, not a requirement. Muted lines are optional, later, or separate branches.")
+        tip(self,"Read the connectors","Gold: required quest. Violet: choose one. Teal: earlier story step. Gray: optional, later or separate branches.")
     end)
     proofKey:SetScript("OnLeave",hideTip)
     local chainTitle=font(right,"Select a quest",ink,"GameFontNormalLarge")
@@ -1038,7 +1038,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local chainXP=font(chainRewardBar,"",gold);pane.chainXP=chainXP;chainXP:SetJustifyH("RIGHT")
     chainRewardBar:EnableMouse(true)
     chainRewardBar:SetScript("OnEnter",function(self)
-        if pane.selected then tip(self,"Recorded quest-chain XP",pane.chainXPFootnote) end
+        if pane.selected then tip(self,"Quest chain XP",pane.chainXPFootnote) end
     end)
     chainRewardBar:SetScript("OnLeave",hideTip)
     local chainLegend=font(right,"",muted)
@@ -1054,12 +1054,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local earlierToggle=command(right,"Earlier steps",function() pane:ToggleEarlierSteps() end)
     pane.earlierStepsToggle=earlierToggle
     earlierToggle:SetScript("OnEnter",function(self)
-        tip(self,pane.showEarlier and "Hide earlier recorded steps" or "Show earlier recorded steps",
-            "Shows only earlier recorded quests that lead toward this selection. Their unlock requirements are not verified for this quest.")
+        tip(self,pane.showEarlier and "Hide earlier quests" or "Show earlier quests",
+            "Shows earlier story quests. These may not be required.")
     end)
     earlierToggle:SetScript("OnLeave",hideTip)
     chainMode:SetScript("OnEnter",function(self)
-        tip(self,pane.fullChain and "Show verified requirements only" or "Show full recorded chain",
+        tip(self,pane.fullChain and "Show required quests" or "Show full quest chain",
             "Story order and optional branches are not proofs of quest requirements.")
     end)
     chainMode:SetScript("OnLeave",hideTip)
@@ -1075,7 +1075,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     jumpCurrent:SetScript("OnEnter",function(self)
         if pane.tree and pane.tree.logQuests then
             tip(self,"Jump between quests in your log","Reveals the next active branch without changing the selected quest or its map.")
-        else tip(self,"Current quest","Jump to the one verified quest in your log for this chain.") end
+        else tip(self,"Current quest","Jump to the active quest in this chain.") end
     end)
     jumpCurrent:SetScript("OnLeave",hideTip)
     local treeScroll=CreateFrame("Slider",nil,right);pane.treeScroll=treeScroll
@@ -1156,8 +1156,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local giverWhy={
         internal="Internal entry; no playable giver.", character="Character information unavailable.",
         restricted="Not for your race or class.", item="Starts from an item, not an NPC.",
-        object="Starts at a world object, not an NPC.", faction="No recorded giver for your faction.",
-        chart="No verified giver map or floor.", missing="No verified NPC location.",
+        object="Starts at a world object, not an NPC.", faction="No quest giver available for your faction.",
+        chart="Quest map location unavailable.", missing="NPC location unavailable.",
         currentMapUnconfirmed="Pickup unconfirmed on this map.",
     }
     local pinWhy={
@@ -1171,7 +1171,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     local function giverDetail(g)
         return ("%s  /  %.1f, %.1f\n%s"):format(g.area,g.x*100,g.y*100,
-            g.source=="current" and "Confirmed on the game's offer map." or "Recorded starter location; availability may vary.")
+            g.source=="current" and "Confirmed on the game's offer map." or "Starting location; availability may vary.")
     end
     for _,ctrl in ipairs({chartLabel,location}) do
         -- Labels are not interactive; the adjacent map marker and pin
@@ -1221,7 +1221,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         -- The Guide ships verified exploration texture pieces indexed by
         -- exact art ID. Overlay those directly without asking for account
         -- exploration or touching any World Map/fog state.
-        local reveal=idOf(art) and AT.LevelGuideMapReveal and AT.LevelGuideMapReveal[art]
+        local version,build=GetBuildInfo()
+        local reveal=version=="1.60.1" and tonumber(build)==71619 and idOf(art)
+            and AT.LevelGuideMapReveal and AT.LevelGuideMapReveal[art]
         if reveal then
             local keys={}
             for k in pairs(reveal) do if type(k)=="string" then keys[#keys+1]=k end end
@@ -1678,7 +1680,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             if issecretvalue and issecretvalue(v) or v~=nil then return end
         end
         if recordedSourceClientMatches() then
-            return "Recorded object: Malyfous's Catalogue\nWinterspring · Current offer not verified."
+            return "Listed object: Malyfous's Catalogue\nWinterspring · Current offer unavailable."
         end
         local facts=authoredRecipe71619[q]
         if facts and currentAuthoredSource() then
@@ -1699,7 +1701,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 local g=tab(guideValue(goals,k))
                 if not (g and guideValue(g,1)==f[1] and guideValue(g,2)==f[2] and guideValue(g,3)==f[3]) then return end
             end
-            return "Quest text: 50g + 4 types of material.\nMalyfous Darkhammer · Current offer not verified."
+            return "Quest text: 50g + 4 types of material.\nMalyfous Darkhammer · Current offer unavailable."
         end
     end
     -- These item references coexist with actual NPC offer and accept-window
@@ -1775,18 +1777,18 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if not name then
             local itemName,itemSource,sourceLabel=staticItemSource(self,self.giverData)
             if itemName then
-                clipped(recordedGiverNote,("Starter item: %s\n%s: %s"):format(itemName,sourceLabel or "Recorded source",itemSource),self.giverW-20)
+                clipped(recordedGiverNote,("Starter item: %s\n%s: %s"):format(itemName,sourceLabel or "Quest location",itemSource),self.giverW-20)
                 recordedGiverNote:Show()
                 return
             end
         end
         local object=not name and recordedCatalogueSourceText(self)
         if name then
-            recordedGiverNote:SetText(("Recorded quest giver: %s\n%s · Current offer not verified."):format(name[2],name[3]))
+            recordedGiverNote:SetText(("Listed quest giver: %s\n%s · Current offer unavailable."):format(name[2],name[3]))
         elseif object then
             recordedGiverNote:SetText(object)
         elseif itemContact then
-            recordedGiverNote:SetText("Current offer not verified.")
+            recordedGiverNote:SetText("Quest availability varies.")
         end
         recordedGiverNote:SetShown(name~=nil or not not object or itemContact~=nil)
     end
@@ -1885,7 +1887,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local z=self.mapCamera.zoom
         available(mapMinus,src and z>1);available(mapPlus,src and z<6);available(mapFit,src and z>1)
         mapEmpty:SetText(not self.selected and "Select a quest to see its giver map."
-            or active and "Map artwork unavailable" or "No verified zone chart.")
+            or active and "Map artwork unavailable" or "Zone map unavailable.")
         mapEmpty:SetShown(not self.giverGeometry)
         mapArtStatus:SetText(src and (src.reveal and "Exploration detail included" or "Base map · full detail unavailable") or "")
         mapArtStatus:SetShown(src~=nil)
@@ -1895,10 +1897,10 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local actor=self.giverChoice and s(self.giverChoice.name)
         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
         local npc=active and active.npcOfferPreview
-        clipped(self.chainLegend,npc and npc.unknownActorFaction and "Recorded offer. Faction and availability unverified."
-            or npc and not npc.item and "Recorded offer. Current availability unverified."
-            or npc and ("Item #%d is listed separately; its start role is unverified."):format(npc.item)
-            or active and active.objectPreview and pickupAreaLabel or actor and ("Verified giver: "..actor) or "",self.rightW-22)
+        clipped(self.chainLegend,npc and npc.unknownActorFaction and "Quest faction and availability unknown."
+            or npc and not npc.item and "Quest availability varies."
+            or npc and ("Item #%d · may start the quest."):format(npc.item)
+            or active and active.objectPreview and pickupAreaLabel or actor and ("Quest giver: "..actor) or "",self.rightW-22)
     end
     local function foreignNativeDisplay(self,active,choice,old,empty,cold)
         if not (self.leftMode=="map" and absolute(pin) and self.tree and active and choice
@@ -2115,8 +2117,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if recorded then
             clipped(objectNote,("Pickup unconfirmed. Approx. %s (%.1f, %.1f)"):format(
                 recorded.area,recorded.x*100,recorded.y*100),w-20)
-        else objectNote:SetText(npc and (npc.unknownActorFaction and "Recorded offer · faction unverified" or npcOfferAreaLabel)
-            or object and object.unknownActorFaction and "Recorded object offer (approx.)" or pickupAreaLabel) end
+        else objectNote:SetText(npc and (npc.unknownActorFaction and "Quest · faction unknown" or npcOfferAreaLabel)
+            or object and object.unknownActorFaction and "Quest object (approx.)" or pickupAreaLabel) end
         objectNote:SetShown(object~=nil or npc~=nil or recorded~=nil)
         local many=#options>1 or #options==1 and data and #data.options>1
         giverPrev:SetShown(many);giverNext:SetShown(many)
@@ -2127,12 +2129,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         elseif npc then
             clipped(location,"NPC: "..npc.name,w-20)
         elseif recorded then
-            clipped(location,"Recorded NPC: "..recorded.name,w-20)
+            clipped(location,"Quest NPC: "..recorded.name,w-20)
         elseif itemContact then
-            clipped(location,"Recorded NPC offer: "..itemContact,w-20)
+            clipped(location,"Quest giver: "..itemContact,w-20)
         else
             location:SetText(choice and choice.name or (#options>0 and ("Choose a giver (%d)"):format(#options)
-                or data and data.itemRoleUnknown and "Item listed. Pickup unverified."
+                or data and data.itemRoleUnknown and "Item listed. Pickup location unavailable."
                 or self.selected and (giverWhy[data and data.reason] or giverWhy.missing) or "Select a quest"))
         end
         paintRecordedGiverName(self,itemContact)
@@ -2289,7 +2291,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             if q and GameTooltip then
                 local orderHint=type(AT.ChangeQuestTrackingOrderFromSearch)=="function"
                     and "\nCtrl-click to add or remove this chain in Tracking Order (must be active or have a known unfinished step)." or ""
-                tip(self,q.title,(q.variantLabel and q.variantLabel.."  /  " or "")..q.zoneLabel..(q.recordedAlternateArea and ("  /  Also recorded: "..q.recordedAlternateArea) or "").."  /  #"..q.id..witness(q)..orderHint)
+                tip(self,q.title,(q.variantLabel and q.variantLabel.."  /  " or "")..q.zoneLabel..(q.recordedAlternateArea and ("  /  Also: "..q.recordedAlternateArea) or "").."  /  #"..q.id..witness(q)..orderHint)
                 hoveredRecordRow=self
             end
         end)
@@ -2325,7 +2327,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             if q and q.choiceGroup then
                 local hint=q.group.scoped and "Only an option for the applicable faction can count."
                     or "Any one applicable option can count. Availability can differ."
-                local action=not q.canDisclose and "No options can be opened from this catalog."
+                local action=not q.canDisclose and "No available options."
                     or q.open and "Click to hide options." or "Click to see each listed option."
                 tip(self,q.title,("%s %s.\n%s\n\n%s"):format(hint,q.summary,action,table.concat(q.labels,"\n")))
             elseif q and q.stub then
@@ -2338,17 +2340,17 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             elseif q and q.id then
                 local status=tone[q.state or "unknown"][1]
                 local position=not referrals and q.step and ("Step "..q.step.."  ·  ") or ""
-                local context=referrals and (q.id==4490 and "Recorded destination" or "Optional referral")
+                local context=referrals and (q.id==4490 and "Destination" or "Optional referral")
                     or q.requiredLens and q.requirementLabel or branchState(q)
                 local before=q.requirementTargets and ("Needed for: "..table.concat(q.requirementTargets,", ")..".") or ""
-                local rules=q.contextEarlier and "Recorded before this quest. Not a verified requirement for the selected quest."
+                local rules=q.contextEarlier and "Earlier story step; not necessarily required."
                     or q.choiceOption and ((q.optionSide and (q.optionSide..". ") or "")
                         ..(q.otherOption and "This branch does not count for your faction's requirement."
                             or "This is one option, not an individual requirement.")
                         ..(#q.incoming>0 and ("\nFor this option: "..edgeCopy(q,true)) or ""))
                     or referrals and (q.id==4490 and edgeCopy(q,true,true) or "Optional lead to #4490; not required.")
                     or (not q.requiredLens or #q.incoming>0) and edgeCopy(q,true)
-                    or not q.requirementTargets and "No verified prerequisites in the catalog." or ""
+                    or not q.requirementTargets and "No prerequisites available." or ""
                 local proof=before..(before~="" and rules~="" and "\n" or "")..rules
                 local body=("%s#%d  /  %s\n%s  ·  %s\n\n%s"):format(position,q.id,q.zoneLabel..witness(q),
                     status,context,proof)
@@ -2382,7 +2384,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end)
         f.caption:SetJustifyH("LEFT")
         f:SetScript("OnEnter",function(self)
-            if self.item then tip(self,self.item.label,self.item.count and (self.item.count.." cataloged quests") or nil) end
+            if self.item then tip(self,self.item.label,self.item.count and (self.item.count.." listed quests") or nil) end
         end)
         f:SetScript("OnLeave",hideTip)
         return f
@@ -2504,7 +2506,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 function()return currentFilterScene(self)~=nil end))
             if data then self.cachedResults={q=q,zone=self.zone,offset=self.resultOffset,limit=self.resultCap,data=data} end
         end
-        if not data then err="Quest catalog not available yet." end
+        if not data then err="Quest list loading." end
         local validTotal=data and data.total
         self.resultTotal=payload(validTotal,"number") and validTotal>=0 and validTotal<2147483648 and floor(validTotal)==validTotal and validTotal or 0
         if data and self.resultTotal>0 and self.resultOffset>=self.resultTotal then
@@ -2581,8 +2583,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             filterStats.earned,filterStats.xp=earned,xp
             self.paidFilterStats=filterStats
         else self.paidFilterStats=nil end
-        if data and idOf(data.catalogCount) then subtitle:SetText(("Search %s cataloged quests, check verified requirements, and preview the giver."):format(data.catalogCount))
-        else subtitle:SetText("Find a quest, check verified requirements, and preview its giver.") end
+        if data and idOf(data.catalogCount) then subtitle:SetText(("Search %s quests, prerequisites and starting locations."):format(data.catalogCount))
+        else subtitle:SetText("Find quests, prerequisites and starting locations.") end
         resultEmpty:SetText(err or "No quests found. Try another name, ID, or zone.")
         resultEmpty:SetShown(#picks==0)
         local indexed,visibleIndex
@@ -3059,7 +3061,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             earlierToggle.caption:SetText(self.showEarlier and (width>=355 and "Hide earlier steps" or "Hide earlier")
                 or ("%s (%d)"):format(width>=355 and "Earlier steps" or "Earlier",view.earlierCount))
         end
-        chainKicker:SetText(full and "RECORDED QUEST CHAIN" or self.showEarlier and earlier and "REQUIRED & RECORDED EARLIER"
+        chainKicker:SetText(full and "QUEST CHAIN" or self.showEarlier and earlier and "REQUIRED & EARLIER QUESTS"
             or "REQUIRED FOR THIS QUEST")
         if full then
             local count=#rows
@@ -3069,12 +3071,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             elseif detail then
                 local held=0
                 for _,row in ipairs(rows) do if row.state=="ready" or row.state=="in_progress" or row.state=="unavailable" or row.state=="failed" then held=held+1 end end
-                visibleStatus=held==0 and "No current step verified" or (held.." in log; no single current step verified")
+                visibleStatus=held==0 and "No active step" or (held.." in log; multiple active steps")
             end
             local coverage=not detail and "Choose a quest in the Search tab."
-                or (tree.edgeCount or 0)>0 and ("%d connected quests  /  %d recorded links"):format(count,tree.edgeCount)
-                or "No verified chain links for this quest."
-            if tree.cycle then coverage=coverage.."  /  Order conflict" elseif tree.tail then coverage=coverage.."  /  Partial evidence" end
+                or (tree.edgeCount or 0)>0 and ("%d connected quests  /  %d links"):format(count,tree.edgeCount)
+                or "No linked quests available."
+            if tree.cycle then coverage=coverage.."  /  Order conflict" elseif tree.tail then coverage=coverage.."  /  Partial chain" end
             clipped(chainMeta,coverage,width-22)
             local roots,first=0
             if (tree.edgeCount or 0)>0 and not tree.cycle then
@@ -3083,10 +3085,10 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 end
             end
             local lead=referrals and "4 optional referrals" or roots==1 and ("First known: #%d %s"):format(first.id,first.title)
-                or roots>1 and ("%d recorded starting branches"):format(roots) or "Select any step to preview its giver map."
+                or roots>1 and ("%d starting branches"):format(roots) or "Select any step to preview its giver map."
             clipped(chainStartLabel,lead,width-22)
             local legend=detail and (#tree.groups>0 and ("%d branches · click + to reveal"):format(#tree.groups)
-                or "Recorded order is not a requirement") or "Only recorded links connect quests."
+                or "Story order is not a requirement") or "Some links may be missing."
             clipped(chainLegend,visibleStatus and (visibleStatus.."  ·  "..legend) or legend,width-22)
             chainLegend:SetTextColor(unpack(current and tone[current.state][2] or muted))
         else
@@ -3100,21 +3102,21 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             if choiceCount==1 then
                 parts[#parts+1]=view.choicesDone==1 and "Alternative completed"
                     or view.choicesActive==1 and "Finish one alternative"
-                    or view.choicesUnknown==1 and "Choice progress unverified" or "Choose one alternative"
+                    or view.choicesUnknown==1 and "Choice progress unknown" or "Choose one alternative"
             elseif choiceCount>1 then
                 parts[#parts+1]=("%d/%d choices met"):format(view.choicesDone,choiceCount)
             elseif view.choicesForeign>0 then
                 parts[#parts+1]="For a different faction"
             end
-            if view.unknownChoices>0 then parts[#parts+1]="Alternative grouping unverified" end
-            if view.partialRequirements then parts[#parts+1]="Partial prerequisite evidence" end
+            if view.unknownChoices>0 then parts[#parts+1]="Alternative grouping unknown" end
+            if view.partialRequirements then parts[#parts+1]="Some prerequisites unavailable" end
             local coverage=not detail and "Choose a quest in the Search tab."
-                or detail.source=="internal" and "Internal catalog entry. Not a playable quest recommendation."
+                or detail.source=="internal" and "Not a playable quest."
                 or #parts>0 and table.concat(parts,"  ·  ")
-                or (tree.tail or view.earlierPartial or tree.cycle) and "No verified requirements · partial records"
-                or earlier and "Earlier links recorded, not confirmed as requirements"
+                or (tree.tail or view.earlierPartial or tree.cycle) and "Prerequisites unavailable"
+                or earlier and "Earlier story steps may not be required"
                 or (tree.edgeCount or 0)>0 and "No earlier requirements found in these records"
-                or "No quest links recorded"
+                or "No linked quests available"
             clipped(chainMeta,phase and ("Status: "..phase[1]) or "",width-22)
             chainMeta:SetTextColor(unpack(phase and phase[2] or muted))
             clipped(chainStartLabel,coverage,width-22)
@@ -3122,7 +3124,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             chainLegend:SetTextColor(unpack(muted))
         end
         if full then chainMeta:SetTextColor(unpack(muted)) end
-        chainEmpty:SetText("Pick a result to see its verified prerequisites and giver.")
+        chainEmpty:SetText("Select a quest to view prerequisites and starting location.")
         chainEmpty:SetShown(not detail)
         jumpStart:SetShown(full and detail~=nil);jumpMatch:SetShown(full and detail~=nil)
         jumpCurrent:SetShown(full and (logCount or current and width>=330) and true or false)
@@ -3189,7 +3191,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                     local desc=(live and state[1].." · " or "")..(row.requiredLens and (row.requirementLabel.." · "..row.zoneLabel)
                         or row.sideLeaf and "Side branch" or row.zoneLabel)..("  /  #%d"):format(row.id)
                     if referrals and row.id~=4490 then desc="Optional referral · "..desc end
-                    if row.sideLeaf then desc=desc.."  /  Not a recorded requirement" end
+                    if row.sideLeaf then desc=desc.."  /  Not required" end
                     -- Relationship text can be long; exact titles and each AND/
                     -- OR/optional/sequence distinction remain in the tooltip.
                     if row.choiceOption then
@@ -3524,7 +3526,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     function pane:PaintRemainingChainReward(detail,xp,earned)
         chainXP:SetText(detail and xpHeadline(xp) or "")
-        self.chainXPFootnote=xpFootnote(earned,xp,"All recorded connected quests, including collapsed branches")
+        self.chainXPFootnote=xpFootnote(earned,xp,"All linked quests, including collapsed branches")
     end
     function pane:RepaintSettledChainReward(change,e,raw)
         if self.levelReward~=change or self.tree~=change.tree or self.treeRevision~=self.progressRevision
@@ -3536,7 +3538,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 self.treeXPRows,self.treeXPEdges,e,self.treeXPSnapshot,change.source,raw))
         self:PaintRemainingChainReward(self.selectedRow,xp,self.shownChainEarned)
         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(chainRewardBar) then
-            tip(chainRewardBar,"Recorded quest-chain XP",self.chainXPFootnote)
+            tip(chainRewardBar,"Quest chain XP",self.chainXPFootnote)
         end
         if xp then
             self.levelReward=nil

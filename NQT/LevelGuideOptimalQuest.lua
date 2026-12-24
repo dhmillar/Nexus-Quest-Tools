@@ -24,7 +24,7 @@ function AT.ClassifyLevelingOptimalQuest(r,q,d,s,dungeon)
         or type(r.name)~="string" or #r.name==0 or not integer(level,1,60)
         or not integer(r.min,1,60) or not integer(r.level,1,100)
         or not (s.completed and s.completed[r.id]==false) then
-        return result("unknown","Quest or current-character eligibility is not verified")
+        return result("unknown","Quest requirements unavailable")
     end
     if q and (type(q)~="table" or q.id~=r.id or q.name~=r.name or q.level~=r.level
         or q.top10Eligible~=true) then return result("unknown","Matching current quest evidence is unavailable") end
@@ -74,7 +74,7 @@ function AT.ClassifyLevelingOptimalQuest(r,q,d,s,dungeon)
     if dungeon then
         if type(dungeon)~="table" or not integer(dungeon.lo,1,60)
             or not integer(dungeon.hi,dungeon.lo,100) then
-            return result("conditional","Dungeon level range not verified",live)
+            return result("conditional","Dungeon level range unavailable",live)
         end
         if level<dungeon.lo then return result("future","Below dungeon level range",live) end
         if level>dungeon.hi then return result("conditional","Outside recommended dungeon range",live) end
@@ -82,7 +82,7 @@ function AT.ClassifyLevelingOptimalQuest(r,q,d,s,dungeon)
         -- Do not claim a run is ready or count its XP in the solo ranking.
         if size~=5 then return result("conditional","Dungeon requires a suitable group",live) end
         if r.level-level>3 then return result("stretch","Dungeon quest above normal difficulty window",live) end
-        return result("conditional","Five-player plan; group and run readiness unverified",live)
+        return result("conditional","Five-player dungeon; requires a suitable party",live)
     end
     local advice=q and q.levelingGroupAdvice
     local tag=d and d[4]
@@ -91,17 +91,17 @@ function AT.ClassifyLevelingOptimalQuest(r,q,d,s,dungeon)
         if not integer(advice,2,40) or not size or size<advice then
             return result("conditional","Group requirement not satisfied by selected plan",live)
         end
-        return result("conditional","Group size planned; actual group readiness unverified",live)
+        return result("conditional","Group quest; requires a suitable party",live)
     elseif integer(advice,2,40) then
         return result("conditional","Group-dependent completion",live)
     elseif tag~=0 then
-        return result("unknown","Solo quest type or group requirement not verified",live)
+        return result("unknown","Quest group requirements unavailable",live)
     end
     if not live and (r.held or r.offered) then
         return result("unknown","Held or offered state not corroborated",false)
     end
     if r.level-level>3 then return result("stretch","Quest four or five levels above player",live) end
     return result("now",held and "Held: remaining objectives"
-        or live and "Current verified solo offer"
+        or live and "Available solo quest"
         or "Catalog fit; actual offer not confirmed",live)
 end

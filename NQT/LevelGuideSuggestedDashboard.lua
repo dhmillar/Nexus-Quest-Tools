@@ -82,12 +82,12 @@ function AT.GetSuggestedAtlasLocationLines(marker)
         if number(m.x) and number(m.y) then
             local pos=("%.1f, %.1f"):format(100*m.x,100*m.y)
             local kind=kindTitle[m.kind] or "Location"
-            lines[#lines+1]={title=kind.." · "..(clean(m.name) or "Recorded site"),detail=
+            lines[#lines+1]={title=kind.." · "..(clean(m.name) or "Quest location"),detail=
                 (m.kind=="item-area" and "Approx. area centre: " or "Location: ")..pos,
                 kind=m.kind,x=m.x,y=m.y,source=clean(m.source)}
             for _,q in ipairs(m.quests or {}) do
                 local status=q.status=="confirmed" and "Available" or q.status=="held" and "In log"
-                    or q.status=="locked" and "Follow-up" or "Catalog"
+                    or q.status=="locked" and "Follow-up" or "Other quests"
                 if clean(q.title) then lines[#lines+1]={title=q.title,detail=status.." · "..pos,kind="quest",quest=q.id,
                     x=m.x,y=m.y,source=clean(q.source or m.source)} end
             end
@@ -104,6 +104,60 @@ local function markerSignature(marker)
         end
     end
     return table.concat(parts,"\n")
+end
+
+-- Responsive map viewport with a bounded camera. The chart is never stretched
+-- or projected beyond its own artwork; only the addon preview is zoomed.
+function AT.GetLevelGuideAtlasView(art,w,h,camera)
+    if not (art and number(art.width) and art.width>0 and number(art.height) and art.height>0
+        and number(w) and w>0 and number(h) and h>0) then return end
+    camera=camera or {zoom=1,x=.5,y=.5}
+    local zoom=math.max(1,math.min(6,camera.zoom or 1))
+    local scale=math.min(w/art.width,h/art.height)*zoom
+    local aw,ah=art.width*scale,art.height*scale
+    local function center(v,content,screen)
+        if content<=screen then return .5 end
+        local lo=screen/(2*content)
+        return math.max(lo,math.min(1-lo,v or .5))
+    end
+    camera.x,camera.y=center(camera.x,aw,w),center(camera.y,ah,h)
+    return {scale=scale,aw=aw,ah=ah,x0=w/2-camera.x*aw,y0=h/2-camera.y*ah,w=w,h=h}
+end
+function AT.AttachLevelGuideAtlasCamera(owner,canvas,theme,draw)
+    owner.mapCamera={zoom=1,x=.5,y=.5}
+    function owner:ResetAtlasCamera()
+        self.mapCamera={zoom=1,x=.5,y=.5};self.mapDrag=nil
+    end
+    function owner:ZoomAtlas(delta)
+        if type(delta)~="number" or delta~=delta or math.abs(delta)>20 or not self.atlas or not self.atlas.art then return end
+        self.mapCamera.zoom=math.max(1,math.min(6,self.mapCamera.zoom*1.3^delta))
+        if self.mapCamera.zoom==1 then self:ResetAtlasCamera() end
+        draw(self)
+    end
+    theme.wheel(canvas,function(_,delta)owner:ZoomAtlas(delta)end)
+    canvas:EnableMouse(true)
+    canvas:SetScript("OnMouseDown",function(_,button)
+        if button~="LeftButton" or owner.mapCamera.zoom<=1 then return end
+        local x,y
+        if GetCursorPosition then x,y=GetCursorPosition() end
+        if number(x) and number(y) then owner.mapDrag={x=x,y=y} end
+    end)
+    canvas:SetScript("OnMouseUp",function()owner.mapDrag=nil end)
+    canvas:SetScript("OnHide",function()owner.mapDrag=nil end)
+    canvas:SetScript("OnUpdate",function()
+        local drag,g=owner.mapDrag,owner.mapGeometry
+        if not (drag and g) then return end
+        if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then owner.mapDrag=nil;return end
+        local x,y
+        if GetCursorPosition then x,y=GetCursorPosition() end
+        if not (number(x) and number(y)) or x==drag.x and y==drag.y then return end
+        local scale=canvas.GetEffectiveScale and canvas:GetEffectiveScale() or 1
+        if not number(scale) or scale<=0 then return end
+        owner.mapCamera.x=owner.mapCamera.x-(x-drag.x)/(g.aw*scale)
+        owner.mapCamera.y=owner.mapCamera.y+(y-drag.y)/(g.ah*scale)
+        drag.x,drag.y=x,y
+        draw(owner)
+    end)
 end
 
 function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
@@ -157,6 +211,9 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
     d.noMap=text(d.mapFrame,muted,13,true);d.noMap:SetJustifyH("CENTER")
     d.mapNote=text(d.mapPanel,muted,11,true)
     d.mapSummary=text(d.mapPanel,mint,12)
+    AT.AttachLevelGuideAtlasCamera(d,d.mapFrame,theme,function(self)self:DrawMap()end)
+    d.mapMinus=theme.button(d.mapPanel,"−",23,22,0,0,function()d:ZoomAtlas(-1)end)
+    d.mapPlus=theme.button(d.mapPanel,"+",23,22,0,0,function()d:ZoomAtlas(1)end)
     d.rewardPanel=CreateFrame("Frame",nil,d);fill(d.rewardPanel,panel):SetAllPoints()
     d.rewardTitle=text(d.rewardPanel,ink,16)
     d.rewardSubtitle=text(d.rewardPanel,muted,11,true)
@@ -259,6 +316,7 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         if f.count.SetShadowOffset then f.count:SetShadowOffset(1,-1) end
         f:SetScript("OnEnter",markerTooltip);f:SetScript("OnLeave",tooltipHide)
         f:SetScript("OnHide",tooltipHide)
+        theme.wheel(f,function(_,delta)d:ZoomAtlas(delta)end)
         f:RegisterForClicks("LeftButtonUp")
         f:SetScript("OnClick",function(btn)
             if btn.marker and validContext(d.snapshot) and d:IsShown() and btn:IsShown() then
@@ -280,9 +338,10 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         end
         self.noMap:Hide()
         local mw,mh=self.mapFrame:GetWidth(),self.mapFrame:GetHeight()
-        local scale=math.min(mw/art.width,mh/art.height)
-        local aw,ah=art.width*scale,art.height*scale
-        local x0,y0=(mw-aw)/2,(mh-ah)/2
+        local g=AT.GetLevelGuideAtlasView(art,mw,mh,self.mapCamera)
+        if not g then return end
+        self.mapGeometry=g
+        local scale,aw,ah,x0,y0=g.scale,g.aw,g.ah,g.x0,g.y0
         for i,tile in ipairs(art.tiles) do
             local t=self.tiles[i]
             if not t then t=self.mapFrame:CreateTexture(nil,"ARTWORK");self.tiles[i]=t end
@@ -300,7 +359,8 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         else self:CloseMarkerDetails() end
         local n=0
         for _,m in ipairs(markers) do
-            if self.filters[m.kind] and number(m.x) and m.x<=1 and number(m.y) and m.y<=1 then
+            if self.filters[m.kind] and number(m.x) and m.x<=1 and number(m.y) and m.y<=1
+                and x0+m.x*aw>=0 and x0+m.x*aw<=mw and y0+m.y*ah>=0 and y0+m.y*ah<=mh then
                 n=n+1
                 local f=self.pins[n] or pin();self.pins[n]=f
                 f.marker=m
@@ -336,7 +396,7 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
             local list=key=="item-area" and d.atlas.itemStartAreas or d.atlas.markers
             for _,m in ipairs(list or {}) do
                 if m.kind==key then
-                    GameTooltip:AddLine(("%s · %.1f, %.1f"):format(clean(m.name) or "Recorded location",m.x*100,m.y*100),.83,.88,.92,true)
+                    GameTooltip:AddLine(("%s · %.1f, %.1f"):format(clean(m.name) or "Quest location",m.x*100,m.y*100),.83,.88,.92,true)
                 end
             end
             GameTooltip:AddLine(d.filters[key] and "Click to hide this marker type" or "Click to show this marker type",.95,.8,.48,true)
@@ -409,7 +469,7 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         local note=#rows>0 and ("%d possible upgrades · %d items checked"):format(total,analyzed)
             or pending>0 and "Item data loading; results refresh when available."
             or clean(coverage.status) or "No comparable upgrade shown. Unknown items are not scored."
-        if (coverage.unknownQuests or 0)>0 then note=note.." · "..coverage.unknownQuests.." quest rewards unverified" end
+        if (coverage.unknownQuests or 0)>0 then note=note.." · "..coverage.unknownQuests.." quest rewards unavailable" end
         if (coverage.partialQuests or 0)>0 then note=note.." · "..coverage.partialQuests.." partial quests" end
         if (coverage.partialItems or 0)>0 then note=note.." · "..coverage.partialItems.." item effects unscored" end
         lab(self.rewardCoverage,p,8,p:GetHeight()-43,p:GetWidth()-16,31,note)
@@ -488,7 +548,10 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         if guide and (not actionPane or not actionPane:IsShown() or width<actionPane:GetWidth()+310
             or height<actionPane:GetHeight()+265) then self:Hide();return false end
         local changed=self.snapshot~=s or not self.area or self.area.id~=a.id
-        if changed then self.rewardPage=1 end
+        if changed then
+            self.rewardPage=1
+            if not self.area or self.area.id~=a.id then self:ResetAtlasCamera() end
+        end
         self.snapshot,self.area=s,a
         if changed or not self.atlas or not self.atlas.art then
             self.atlas=AT.BuildSuggestedLevelingAtlas and safe(AT.BuildSuggestedLevelingAtlas,a,s)
@@ -497,7 +560,7 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         box(self,parent,0,0,width,height)
         box(self.head,self,0,0,width,56);box(self.accent,self,0,0,3,56)
         lab(self.heading,self,13,5,width-146,28,(guide and "Guide · " or "")..(clean(a.name) or "Suggested zone"))
-        lab(self.subtitle,self,13,34,width-146,16,(guide and (rank==1 and "LIVE PLAN TARGET · Verified current action first" or "LIVE NEXT ACTION · Current location")
+        lab(self.subtitle,self,13,34,width-146,16,(guide and (rank==1 and "CURRENT LEVELING PLAN" or "LIVE NEXT ACTION · Current location")
             or rank==1 and "BEST CURRENT XP RATE · Estimated quest fit" or "SUGGESTED LEVELING AREA · Check available offers")..
             "  ·  Level "..s.level.."  ·  "..(clean(s.levelingOfferIdentity.faction) or "Faction unavailable")..(rank and rank>0 and "  ·  #"..rank or ""))
         box(self.steps,self,width-126,16,112,25)
@@ -506,10 +569,10 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         local o=z.optimal or t
         self.zoneTotals=z
         lab(self.zoneSplit,self,8,128,width-16,15,"Regular: "..shortXP(z.outdoor).."  ·  Dungeon: "..shortXP(z.dungeon).."  ·  Deferred: "..shortXP(z.deferred or t))
-        local function count(g) return g.unavailable and "No verified total" or g.count.." quests" end
+        local function count(g) return g.unavailable and "Total unavailable" or g.count.." quests" end
         local specs={{"OPTIMAL NOW XP",shortXP(o),count(o)},
             {"TOTAL QUEST XP",shortXP(t),count(t)},
-            {"OPTIMAL TIME",time(o),o.modeled>0 and "Modeled estimate" or "Source estimate"},
+            {"OPTIMAL TIME",time(o),o.modeled>0 and "Estimated time" or "Estimated time"},
             {"OPTIMAL XP / HOUR",o.xpHour and fmt(o.xpHour) or "Unknown",o.unknown>0 and "Partial XP coverage" or "Current solo-fit quests"},
             {"LEVELS GAINED","—","From current XP"}}
         local cw=math.floor((width-24)/5)
@@ -535,8 +598,15 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
             top=212
         end
         local available=height-top-5
-        local lw=guide and (width-actionPane:GetWidth()-16) or math.floor(width*.58)
-        box(self.mapPanel,self,4,top,lw-6,available)
+        local atlasArt=self.atlas and self.atlas.art
+        local ratio=atlasArt and number(atlasArt.width) and number(atlasArt.height) and atlasArt.height>0
+            and atlasArt.width/atlasArt.height or 1.5
+        local lw=guide and (width-actionPane:GetWidth()-16)
+            or math.max(math.floor(width*.46),math.min(width-250,math.floor(math.max(60,available-106)*ratio+22)))
+        local artW=math.min(lw-22,math.max(1,available-106)*ratio)
+        local artH=math.max(1,artW/ratio)
+        local panelH=math.min(available,artH+106)
+        box(self.mapPanel,self,4,top,lw-6,panelH)
         local rewardTop=top
         local rewardHeight=available
         if guide then
@@ -549,15 +619,15 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
             rewardHeight=available-ph-6
         end
         box(self.rewardPanel,self,lw+3,rewardTop,width-lw-7,rewardHeight)
-        local atlasArt=self.atlas and self.atlas.art
-        lab(self.mapTitle,self.mapPanel,8,8,lw-18,19,atlasArt and atlasArt.revealMode=="catalog" and "Zone atlas · Revealed artwork" or "Zone atlas")
-        box(self.mapFrame,self.mapPanel,8,59,lw-22,available-106)
+        lab(self.mapTitle,self.mapPanel,8,8,lw-76,19,"Zone map")
+        box(self.mapMinus,self.mapPanel,lw-62,5,23,22);box(self.mapPlus,self.mapPanel,lw-34,5,23,22)
+        box(self.mapFrame,self.mapPanel,8+(lw-22-artW)/2,59,artW,artH)
         self:LayoutLegend()
         local c=self.atlas and self.atlas.coverage or {}
-        lab(self.mapSummary,self.mapPanel,8,available-41,lw-22,15,
+        lab(self.mapSummary,self.mapPanel,8,panelH-41,lw-22,15,
             ("%d quest sites · %d flight · %d inns"):format(c.questStartLocations or 0,c.flightMasters or 0,c.innkeepers or 0))
-        lab(self.mapNote,self.mapPanel,8,available-25,lw-22,24,
-            (c.localCatalogWithoutStart or 0)>0 and (c.localCatalogWithoutStart.." catalog quests without exact local start coordinates.") or "Catalog markers are previews, not confirmed pickups.")
+        lab(self.mapNote,self.mapPanel,8,panelH-25,lw-22,24,
+            (c.localCatalogWithoutStart or 0)>0 and (c.localCatalogWithoutStart.." quests without map locations.") or "Quest availability may vary.")
         self:DrawMap()
         local p=self.rewardPanel;local rw=p:GetWidth()
         lab(self.rewardTitle,p,8,7,rw-70,20,"Reward upgrades")

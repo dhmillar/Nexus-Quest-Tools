@@ -183,37 +183,37 @@ end
 
 function AT.GetDungeonDossierPickupText(g,reason,item)
     if g and g.source=="object_offer_area" then
-        return "Recorded object area (approx.)\nObject: "..g.name.." · "..g.area..". Pickup unconfirmed."
+        return "Object area (approx.)\nObject: "..g.name.." · "..g.area..". Pickup unconfirmed."
     elseif g and g.source=="npc_offer_area" then
-        return "Recorded NPC offer (approx.)"..(g.sourceBuild and (" · b"..g.sourceBuild) or "").."\n"
+        return "Quest giver area (approx.)".."\n"
             ..g.name.." · "..g.area..". Check availability."
     elseif g and g.source=="item_source_area" then
-        return "Recorded item acquisition area (approx.)\n"..g.name.." · "..g.area
+        return "Item area (approx.)\n"..g.name.." · "..g.area
             ..(item and ("\nItem: "..item.name) or "")..". Not an exact spawn or live pickup."
     elseif g and g.x then
-        return ("%s: %s\n%s (%.1f, %.1f)"):format(g.source=="current" and "Current pickup" or "Recorded pickup",
+        return ("%s: %s\n%s (%.1f, %.1f)"):format(g.source=="current" and "Current pickup" or "Pickup location",
             g.name,g.area,100*g.x,100*g.y)
     elseif g then
-        return (g.source=="lead" and "Recorded pickup lead: " or "Pickup area: ")..g.area
-            ..(g.name and (" · "..g.name) or "").."\nExact location not verified"
+        return (g.source=="lead" and "Possible pickup: " or "Pickup area: ")..g.area
+            ..(g.name and (" · "..g.name) or "").."\nExact location unavailable"
     elseif item then
-        local lines={(item.starterRoleUnverified and "Recorded quest item (starter role unverified): "
-            or item.priorItem and "Historical item starter: " or "Starting item: ")..item.name}
+        local lines={(item.starterRoleUnverified and "Possible quest-start item: "
+            or item.priorItem and "Starting item: " or "Starting item: ")..item.name}
         if item.carried then
             lines[#lines+1]=item.space and "In your bags. Open it to review the quest offer."
                 or "In your bags. Check quest-log space before taking it."
         elseif #item.sources>0 then
-            lines[#lines+1]="Recorded source: "..table.concat(item.sources," / ")
+            lines[#lines+1]="Item location: "..table.concat(item.sources," / ")
         else
-            lines[#lines+1]="Acquisition location not verified."
+            lines[#lines+1]="Item location unavailable."
         end
         return table.concat(lines,"\n")
     elseif reason=="checkingLog" then return "Checking quest log"
-    elseif reason=="associated_item" then return "Associated item recorded. Pickup unverified."
-    elseif reason=="item" then return "Item starts this quest. No fixed NPC pickup verified."
-    elseif reason=="object" then return "This quest starts at an object. No exact location verified."
-    elseif reason=="faction" or reason=="restricted" then return "No pickup verified for this character."
-    else return "No verified pickup location." end
+    elseif reason=="associated_item" then return "Related quest item. Pickup unknown."
+    elseif reason=="item" then return "This quest starts from an item."
+    elseif reason=="object" then return "This quest starts at an object. Location unavailable."
+    elseif reason=="faction" or reason=="restricted" then return "Pickup unavailable for this character."
+    else return "Pickup location unavailable." end
 end
 local function prepare(cache,result,who,place)
     if cache.result~=result or cache.owner~=AT.char or cache.guid~=who or cache.place~=place then
@@ -262,7 +262,7 @@ end
 local function displayProgress(node,scoped,status)
     if get(scoped,"held")==true then
         if status=="Ready to turn in" then return "Held · Ready to turn in"
-        elseif status=="Current phase not verified" then return "Held · Current phase not verified"
+        elseif status=="Current phase not verified" then return "In log · Quest progress unavailable"
         elseif status=="Failed" or status=="Quest failed" then return "Held · Failed"
         elseif status=="In log · unavailable" or status=="Unavailable" then return "Held · Unavailable" end
         return "Held · In progress"
@@ -371,7 +371,7 @@ function AT.GetDungeonDossierXP(row,cache,visibleEarned)
     if get(picked,"referenceCount")==1 then return showXP(picked.referenceXP).." XP · current-level reference" end
     if get(picked,"completedCount")==1 then return "Earned XP unrecorded" end
     if get(picked,"capped")==true then return "No leveling XP at cap" end
-    return "XP not verified"
+    return "XP unavailable"
 end
 -- No current phase is inferred from an archived chain relation. Inspect
 -- only the exact same-dungeon owned step. Unreadable or conflicting
@@ -425,7 +425,7 @@ local function linkedStockPending(q,root,place,result,stamp,row,index)
     if caption~=name..tail and not (kind=="item" and (caption=="0/1 "..name
         or alias and (caption==alias..tail or caption=="0/1 "..alias))) then return end
     return {phase="objectives",text="Current objective: "..(kind=="monster" and ("Defeat "..name) or name)..
-        " (0/1).\nObjective location not verified."}
+        " (0/1).\nObjective location unavailable."}
 end
 
 -- This two-quest receipt only names an existing current item objective.
@@ -469,7 +469,7 @@ local function currentStockLinkedItem(q,root,place,result,stamp,row,index,who)
         and rawequal(C_Map,M) and call(get(M,"GetBestMapForUnit"),"player")==witness[3]
         and rawequal(C_QuestLog,Q) and rawequal(get(Q,"GetQuestObjectives"),read)
         and call(get(Q,"ReadyForTurnIn"),q.id)==false) then return end
-    return {phase="objectives",text="Collect "..name.." (0/1).\nObjective location not verified."}
+    return {phase="objectives",text="Collect "..name.." (0/1).\nObjective location unavailable."}
 end
 
 local function focusedLivePhase(cache,q,place,result,who,root)
@@ -485,7 +485,7 @@ local function focusedLivePhase(cache,q,place,result,who,root)
     if not (get(stamp,"owner")==AT.char and get(stamp,"guid")==who and get(stamp,"faction")==call(UnitFactionGroup,"player")
         and get(stamp,"level")==call(UnitLevel,"player") and id(get(stamp,"rawMapID"))
         and get(stamp,"rawMapID")==call(C_Map and C_Map.GetBestMapForUnit,"player")) then
-        return {phase="unknown",text="Current quest phase not verified."}
+        return {phase="unknown",text="Quest progress unavailable."}
     end
     local phase=state=="ready" and get(q,"status")=="Turn in" and "turn_in"
         or state=="inProgress" and get(q,"status")=="In log" and "objectives"
@@ -510,7 +510,7 @@ local function focusedLivePhase(cache,q,place,result,who,root)
         or phase=="objectives" and (native==false or native==0)
             and (get(row,"isComplete")==false or get(row,"isComplete")==0))) then
         cache.livePhase=nil
-        return {phase="unknown",text="Current quest phase not verified."}
+        return {phase="unknown",text="Quest progress unavailable."}
     end
     -- Reuse expensive location proof only after checking the selected
     -- quest's current native phase. A snapshot can outlive an abandon,
@@ -526,7 +526,7 @@ local function focusedLivePhase(cache,q,place,result,who,root)
     local point=get(proof,"point")
     local exact=name and get(point,"map")==map and get(point,"phase")==phase
         and xy(get(point,"x")) and xy(get(point,"y")) and text(get(point,"name"))
-    local textHint=text(get(proof,"text")) or (phase=="turn_in" and "Turn-in location not verified." or "Objective location not verified.")
+    local textHint=text(get(proof,"text")) or (phase=="turn_in" and "Turn-in location unavailable." or "Objective location unavailable.")
     local view={phase=phase,map=name and map or nil,point=exact and point or nil,text=textHint}
     cache.livePhase={row=q,phase=phase,view=view}
     return view
@@ -560,7 +560,7 @@ local function externalObjectivePhase(q,node,place,result,who,review)
     end
     -- The past pickup may be inspected explicitly, but must not stand in
     -- for a missing current objective location.
-    return {phase="objectives",text=lead.."\nObjective location not verified. Check your quest log.",passiveExternal=true}
+    return {phase="objectives",text=lead.."\nObjective location unavailable. Check your quest log.",passiveExternal=true}
 end
 local function externalReadyPhase(q,node,place,result,who,review)
     local map=id(get(review,"recipientMap"))
@@ -894,7 +894,7 @@ function AT.GetDungeonDossierRecordedSequence(dossier,place,result)
     end
     local from,to=recordedChainDefinition(record[1],record[5]),recordedChainDefinition(record[2],record[5])
     if from and to then
-        return ("Recorded order (advisory)\n#%d %s, then #%d %s\nThis does not confirm pickup or prerequisites."):format(
+        return ("Story order\n#%d %s, then #%d %s\nThis does not confirm pickup or prerequisites."):format(
             record[1],from,record[2],to)
     end
 end
@@ -923,7 +923,7 @@ local function dungeonAlternativeText(options,characterSide)
     end
     if scoped then
         if foreign then prefix=chainFactionName[target].." only. Recorded options: "
-        elseif mixed or not character then prefix="Faction scope unverified. Recorded options: "
+        elseif mixed or not character then prefix="Faction unknown. Quest options: "
         elseif not matches then prefix="No option for "..character.." shown: "
         else prefix="Options for "..character..": " end
     end

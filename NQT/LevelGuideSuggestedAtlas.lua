@@ -198,6 +198,73 @@ local function markerSort(a,b)
     if a.name~=b.name then return a.name<b.name end
     return (a.entityID or 0)<(b.entityID or 0)
 end
+-- Exact current-build public recorded quest-offer contact references ONLY.
+-- Efficient Games (https://efficient.games), CC BY 4.0.
+-- https://creativecommons.org/licenses/by/4.0/
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/main/data/wowf/1.60.1.71619
+-- npcs.json blob 44ce28dba258b7f99ba7a5d9b3bb4c071b82dc9e, Dec 23-24 2026.
+-- SHA256 83dc3a19964f6cd93855c261cbc23e08f0fb634daccd777d9dfc010112bbe7c1.
+-- Joined exact currently shipped quest identity and 71619 QuestV2 ID evidence;
+-- chart identities validated against 71619 UiMap data.
+-- No claim of current character eligibility, quest unlock, neutral faction,
+-- exact object click reach, navigation/route proof, or actual native offer.
+-- Coordinates represent recorded actor positions in the offering dataset.
+-- Reported actor side UNKNOWN is not a proof of neutral or accessible.
+-- Separate preview catalogue: do not use these rows as automatic offer/route
+-- authority; the consumer independently verifies current character identity,
+-- permit/eligibility, and matching exact quest title/level/race before display.
+AT.LevelGuideRecordedCurrentStarts71619={
+ [17]={{kind="npc",entityID=1470,name="Ghak Healtouch",map=1432,x=0.3707,y=0.4925,instance=0,reportedSide="Alliance",sources=1,title="Uldaman Reagent Run",minimum=38,questLevel=42,raceMask="ffffffffffffffff"}},
+ [298]={{kind="npc",entityID=1344,name="Prospector Ironband",map=1432,x=0.6579,y=0.6553,instance=0,reportedSide="Alliance",sources=1,title="Excavation Progress Report",minimum=10,questLevel=15,raceMask="ffffffffffffffff"}},
+ [706]={{kind="npc",entityID=2860,name="Sigrun Ironhew",map=1418,x=0.5378,y=0.4342,instance=0,reportedSide="Alliance",sources=1,title="Fiery Blaze Enchantments",minimum=40,questLevel=45,raceMask="ffffffffffffffff"}},
+ [717]={{kind="npc",entityID=2888,name="Garek",map=1418,x=0.6188,y=0.5416,instance=0,reportedSide="UNKNOWN",sources=1,title="Tremors of the Earth",minimum=40,questLevel=50,raceMask="ffffffffffffffff"}},
+ [718]={{kind="npc",entityID=2860,name="Sigrun Ironhew",map=1418,x=0.5378,y=0.4342,instance=0,reportedSide="Alliance",sources=1,title="Mirages",minimum=35,questLevel=38,raceMask="ffffffffffffffff"}},
+ [719]={{kind="npc",entityID=2910,name="Prospector Ryedol",map=1418,x=0.5342,y=0.4353,instance=0,reportedSide="Alliance",sources=1,title="A Dwarf and His Tools",minimum=35,questLevel=35,raceMask="ffffffffffffffff"}},
+ [727]={{kind="npc",entityID=2785,name="Theldurin the Lost",map=1418,x=0.5123,y=0.7662,instance=0,reportedSide="UNKNOWN",sources=1,title="To Ironforge for Yagyin's Digest",minimum=30,questLevel=40,raceMask="55155555b1354c4d"}},
+ [732]={{kind="npc",entityID=2888,name="Garek",map=1418,x=0.6188,y=0.5416,instance=0,reportedSide="UNKNOWN",sources=1,title="Tremors of the Earth",minimum=40,questLevel=43,raceMask="ffffffffffffffff"}},
+ [733]={{kind="npc",entityID=2860,name="Sigrun Ironhew",map=1418,x=0.5378,y=0.4342,instance=0,reportedSide="Alliance",sources=1,title="Scrounging",minimum=35,questLevel=40,raceMask="ffffffffffffffff"}},
+ [738]={{kind="npc",entityID=1344,name="Prospector Ironband",map=1432,x=0.6579,y=0.6553,instance=0,reportedSide="Alliance",sources=1,title="Find Agmond",minimum=30,questLevel=38,raceMask="ffffffffffffffff"}},
+ [1204]={{kind="npc",entityID=4794,name="Morgan Stern",map=1445,x=0.6634,y=0.4544,instance=1,reportedSide="Alliance",sources=1,title="Mudrock Soup and Bugs",minimum=33,questLevel=38,raceMask="ffffffffffffffff"}},
+ [1219]={{kind="object",entityID=20985,name="Loose Dirt",map=1445,x=0.554,y=0.2592,instance=1,reportedSide="UNKNOWN",sources=1,title="The Orc Report",minimum=30,questLevel=35,raceMask="55155555b1354c4d"}},
+ [1220]={{kind="npc",entityID=4947,name="Theramore Lieutenant",map=1445,x=0.6505,y=0.4707,instance=1,reportedSide="Alliance",sources=1,title="Captain Vimes",minimum=30,questLevel=35,raceMask="ffffffffffffffff"}},
+ [1222]={{kind="npc",entityID=4880,name="\"Stinky\" Ignatz",map=1445,x=0.4686,y=0.1765,instance=1,reportedSide="UNKNOWN",sources=1,title="Stinky's Escape",minimum=30,questLevel=37,raceMask="55155555b1354c4d"}},
+ [1252]={{kind="object",entityID=21042,name="Theramore Guard Badge",map=1445,x=0.2979,y=0.4828,instance=1,reportedSide="UNKNOWN",sources=1,title="Lieutenant Paval Reethe",minimum=30,questLevel=40,raceMask="55155555b1354c4d"}},
+ [1253]={{kind="object",entityID=20992,name="Black Shield",map=1445,x=0.2964,y=0.4852,instance=1,reportedSide="UNKNOWN",sources=1,title="The Black Shield",minimum=30,questLevel=35,raceMask="55155555b1354c4d"}},
+ [1258]={{kind="npc",entityID=4794,name="Morgan Stern",map=1445,x=0.6634,y=0.4544,instance=1,reportedSide="Alliance",sources=1,title="... and Bugs",minimum=33,questLevel=40,raceMask="ffffffffffffffff"}},
+ [1259]={{kind="npc",entityID=4944,name="Captain Garran Vimes",map=1445,x=0.6821,y=0.4857,instance=1,reportedSide="Alliance",sources=1,title="Lieutenant Paval Reethe",minimum=30,questLevel=40,raceMask="ffffffffffffffff"}},
+ [1284]={{kind="object",entityID=21015,name="Hoofprints",map=1445,x=0.2971,y=0.4768,instance=1,reportedSide="UNKNOWN",sources=1,title="Suspicious Hoofprints",minimum=30,questLevel=35,raceMask="55155555b1354c4d"},{kind="object",entityID=21016,name="Hoofprints",map=1445,x=0.2966,y=0.4767,instance=1,reportedSide="UNKNOWN",sources=1,title="Suspicious Hoofprints",minimum=30,questLevel=35,raceMask="55155555b1354c4d"}},
+ [1285]={{kind="npc",entityID=4948,name="Adjutant Tesoran",map=1445,x=0.6804,y=0.4816,instance=1,reportedSide="Alliance",sources=1,title="Daelin's Men",minimum=30,questLevel=38,raceMask="ffffffffffffffff"}},
+ [1286]={{kind="npc",entityID=4944,name="Captain Garran Vimes",map=1445,x=0.6821,y=0.4857,instance=1,reportedSide="Alliance",sources=1,title="The Deserters",minimum=30,questLevel=38,raceMask="ffffffffffffffff"}},
+ [1287]={{kind="npc",entityID=5089,name="Balos Jacken",map=1445,x=0.3612,y=0.5429,instance=1,reportedSide="Alliance",sources=1,title="The Deserters",minimum=30,questLevel=38,raceMask="ffffffffffffffff"}},
+ [1319]={{kind="npc",entityID=4944,name="Captain Garran Vimes",map=1445,x=0.6821,y=0.4857,instance=1,reportedSide="Alliance",sources=1,title="The Black Shield",minimum=30,questLevel=35,raceMask="ffffffffffffffff"}},
+ [1320]={{kind="npc",entityID=4941,name="Caz Twosprocket",map=1445,x=0.6476,y=0.5038,instance=1,reportedSide="Alliance",sources=1,title="The Black Shield",minimum=30,questLevel=35,raceMask="ffffffffffffffff"}},
+ [2338]={{kind="npc",entityID=6868,name="Jarkal Mossmeld",map=1418,x=0.0258,y=0.4614,instance=0,reportedSide="Horde",sources=1,title="Translating the Journal",minimum=37,questLevel=42,raceMask="ffffffffffffffff"}},
+ [2398]={{kind="npc",entityID=1356,name="Prospector Stormpike",map=1455,x=0.7449,y=0.1159,instance=0,reportedSide="Alliance",sources=1,title="The Lost Dwarves",minimum=35,questLevel=40,raceMask="ffffffffffffffff"}},
+ [2500]={{kind="npc",entityID=1470,name="Ghak Healtouch",map=1432,x=0.3707,y=0.4925,instance=0,reportedSide="Alliance",sources=1,title="Badlands Reagent Run",minimum=36,questLevel=39,raceMask="ffffffffffffffff"}},
+ [2861]={{kind="npc",entityID=5497,name="Jennea Cannon",map=1453,x=0.4963,y=0.8612,instance=0,reportedSide="Alliance",sources=1,title="Tabetha's Task",minimum=40,questLevel=46,raceMask="ffffffffffffffff"}},
+ [3501]={{kind="npc",entityID=7363,name="Kum'isha the Collector",map=1419,x=0.519,y=0.3544,instance=0,reportedSide="UNKNOWN",sources=1,title="Everything Counts In Large Amounts",minimum=45,questLevel=55,raceMask="ffffffffffffffff"}},
+ [3636]={{kind="npc",entityID=1284,name="Archbishop Benedictus",map=1453,x=0.5024,y=0.4557,instance=0,reportedSide="Alliance",sources=1,title="Bring the Light",minimum=39,questLevel=42,raceMask="ffffffffffffffff"}},
+ [5211]={{kind="npc",entityID=11063,name="Carlin Redpath",map=1423,x=0.717,y=0.5014,instance=0,reportedSide="UNKNOWN",sources=1,title="Defenders of Darrowshire",minimum=50,questLevel=55,raceMask="ffffffffffffffff"}},
+ [5264]={{kind="npc",entityID=11039,name="Duke Nicholas Zverenhoff",map=1423,x=0.7155,y=0.4997,instance=0,reportedSide="UNKNOWN",sources=1,title="Lord Maxwell Tyrosus",minimum=55,questLevel=60,raceMask="ffffffffffffffff"}},
+ [5265]={{kind="npc",entityID=11034,name="Lord Maxwell Tyrosus",map=1423,x=0.7186,y=0.4847,instance=0,reportedSide="UNKNOWN",sources=1,title="The Argent Hold",minimum=55,questLevel=60,raceMask="ffffffffffffffff"}},
+ [5513]={{kind="npc",entityID=11536,name="Quartermaster Miranda Breechlock",map=1423,x=0.717,y=0.502,instance=0,reportedSide="UNKNOWN",sources=1,title="Mantles of the Dawn",minimum=55,questLevel=60,raceMask="ffffffffffffffff"}},
+ [7070]={{kind="npc",entityID=4967,name="Archmage Tervosh",map=1445,x=0.6639,y=0.4928,instance=1,reportedSide="Alliance",sources=1,title="Shadowshard Fragments",minimum=39,questLevel=42,raceMask="ffffffffffffffff"}},
+ [8367]={{kind="npc",entityID=15350,name="Horde Warbringer",map=1454,x=0.8052,y=0.3081,instance=1,reportedSide="Horde",sources=1,title="For Great Honor",minimum=51,questLevel=60,raceMask="ffffffffffffffff"}},
+ [8430]={{kind="npc",entityID=15350,name="Horde Warbringer",map=1454,x=0.8052,y=0.3081,instance=1,reportedSide="Horde",sources=1,title="Battle of Warsong Gulch",minimum=60,questLevel=60,raceMask="ffffffffffffffff"}},
+ [8439]={{kind="npc",entityID=15350,name="Horde Warbringer",map=1454,x=0.8052,y=0.3081,instance=1,reportedSide="Horde",sources=1,title="Conquering Arathi Basin",minimum=60,questLevel=60,raceMask="ffffffffffffffff"}},
+ [8995]={{kind="npc",entityID=16033,name="Bodley",map=1428,x=0.3227,y=0.2592,instance=0,reportedSide="UNKNOWN",sources=1,title="Mea Culpa, Lord Valthalak",minimum=58,questLevel=60,raceMask="ffffffffffffffff"}},
+ [8998]={{kind="npc",entityID=16033,name="Bodley",map=1428,x=0.3227,y=0.2592,instance=0,reportedSide="UNKNOWN",sources=1,title="Back to the Beginning",minimum=58,questLevel=60,raceMask="aa2aaaaa4e0ab3b2"}},
+ [84203]={{kind="npc",entityID=230317,name="Mokvar",map=1454,x=0.3506,y=0.3805,instance=1,reportedSide="Horde",sources=1,title="Saving the Best for Last",minimum=58,questLevel=60,raceMask="aa2aaaaa4e0ab3b2"}},
+ [91881]={{kind="npc",entityID=257753,name="Curious Crow",map=2482,x=0.4829,y=0.858,instance=1,reportedSide="UNKNOWN",sources=1,title="The Western Post",minimum=54,questLevel=57,raceMask="55155555b1354c4d"}},
+ [95219]={{kind="npc",entityID=255897,name="Friz Frazzlespark",map=2548,x=0.7715,y=0.5287,instance=0,reportedSide="UNKNOWN",sources=1,title="From Port to Port",minimum=40,questLevel=41,raceMask="55155555b1354c4d"}},
+ [96126]={{kind="npc",entityID=259057,name="Dunston Willis",map=2548,x=0.6872,y=0.1254,instance=0,reportedSide="Alliance",sources=1,title="An Ogre's Captive",minimum=38,questLevel=44,raceMask="55155555b1354c4d"}},
+ [96770]={{kind="npc",entityID=20735,name="Archmage Lan'dalock",map=1416,x=0.1538,y=0.7391,instance=0,reportedSide="Alliance",sources=1,title="The Witch Doctor's Head",minimum=39,questLevel=46,raceMask="55155555b1354c4d"}},
+ [96773]={{kind="npc",entityID=20735,name="Archmage Lan'dalock",map=1416,x=0.1538,y=0.7391,instance=0,reportedSide="Alliance",sources=1,title="The Coldbringer's Eye",minimum=34,questLevel=41,raceMask="55155555b1354c4d"}},
+ [97617]={{kind="npc",entityID=269577,name="Dorgaron",map=1418,x=0.5452,y=0.128,instance=0,reportedSide="Alliance",sources=1,title="Safety Checks",minimum=35,questLevel=40,raceMask="55155555b1354c4d"}},
+ [98233]={{kind="npc",entityID=271167,name="Guard Jameson",map=1445,x=0.6555,y=0.4556,instance=1,reportedSide="Alliance",sources=1,title="Sword in the Slime",minimum=36,questLevel=42,raceMask="55155555b1354c4d"}},
+ [98893]={{kind="npc",entityID=15350,name="Horde Warbringer",map=1454,x=0.8052,y=0.3081,instance=1,reportedSide="Horde",sources=1,title="Conflict at Darkspear Islands",minimum=60,questLevel=60,raceMask="ffffffffffffffff"}},
+}
+
 -- Records are indexed by quest ID, not by a single planner/prospect row.
 -- Remote pickup starts for another zone's dungeon/quest can appear on this
 -- chart, but do not add that other zone's quest XP to this zone.
@@ -223,7 +290,7 @@ function AT.BuildSuggestedLevelingAtlas(area,snapshot,options)
         questStartLocations=0,itemStartAreas=0,itemStartQuests=0,flightMasters=0,innkeepers=0,unknownFactionServices=0,
         nativeTaxiRead=false,nativeInnRead=false,artAvailable=false,ambiguousNativeServices=0}
     result.coverage=coverage
-    local records,relevant,live={},{},{}
+    local records,relevant,live,census={},{},{},{}
     local dungeonPlaces={}
     for _,p in ipairs(places) do
         if tbl(p) and p.kind=="dungeon" and name(p.name) then dungeonPlaces[p.name]=p end
@@ -265,7 +332,10 @@ function AT.BuildSuggestedLevelingAtlas(area,snapshot,options)
             if history and tbl(p.top10Catalog) then
                 for q,r in pairs(p.top10Catalog) do
                     if tbl(r) and r.id==q and r.top10Eligible==true and field(field(snapshot,"completed"),q)==false
-                        and id(r.min) and r.min<=snapshot.level then admit(q,r.name,r,belongs(q,p)) end
+                        and id(r.min) and r.min<=snapshot.level then
+                        admit(q,r.name,r,belongs(q,p))
+                        census[q]=true
+                    end
                 end
             end
             -- Capture native chart points only from the already-admitted,
@@ -348,6 +418,27 @@ function AT.BuildSuggestedLevelingAtlas(area,snapshot,options)
         questMarker(q,r[2],r[3],r[5],r[6],source,stateOf(records[q]),r[4],r[7]==1 and "object" or "npc")
         return true
     end
+    local version,build=read(GetBuildInfo)
+    local currentRecords=version=="1.60.1" and (build==71619 or build=="71619")
+    local function recordedCurrentOffer(q,r)
+        if not (currentRecords and census[q]) then return end
+        local d=field(AT.ForeverLevelGuideQuests,q)
+        if not tbl(d) then return end
+        local entries=field(AT.LevelGuideRecordedCurrentStarts71619,q)
+        if not tbl(entries) then return end
+        local sideName=side==1 and "Alliance" or "Horde"
+        for _,a in ipairs(entries) do
+            if tbl(a) and a.map==map and a.reportedSide==sideName
+                and a.title==r.title and a.title==d[9] and a.minimum==d[1] and a.questLevel==d[2] and a.raceMask==d[5]
+                and id(a.minimum) and a.minimum<=snapshot.level and point(a.x,a.y)
+                and id(a.entityID) and name(a.name) and (a.kind=="npc" or a.kind=="object") then
+                -- Explicit same-faction recorded contacts only, never
+                -- unknown/neutral or a newly inferred native offer.
+                -- Preserve an existing confirmed/native marker if grouped.
+                questMarker(q,a.x,a.y,a.entityID,a.name,"recorded-71619-contact",stateOf(r),side,a.kind)
+            end
+        end
+    end
     for _,q in ipairs(sortedIDs(records)) do
         local r=records[q]
         if not r.conflict then
@@ -375,6 +466,7 @@ function AT.BuildSuggestedLevelingAtlas(area,snapshot,options)
                     end
                 end
             else
+            recordedCurrentOffer(q,r)
             local hasRecorded
             for i,set in ipairs(primary) do
                 for _,row in ipairs(field(set,q) or {}) do

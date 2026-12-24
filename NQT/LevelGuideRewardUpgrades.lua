@@ -114,8 +114,8 @@ local function playerContext()
         alternatives=alternateProfiles[class]
         if alternatives then
             key="class-"..class
-            label=className.." · Role options (spec unverified)"
-        elseif key then label=className.." (class profile; spec unverified)"
+            label=className.." · Role options"
+        elseif key then label=className.." · Class profile"
         else return nil,"Current class profile unavailable" end
         specID=nil
     end
@@ -454,7 +454,7 @@ local function zoneQuestIDs(s,zoneMap,onlyID)
                 elseif p.kind=="zone" then here=p.map==zoneMap end
             end
             if here then
-                local stage=r.held and "Held quest" or r.offered and "Reported offer" or r.locked and "Locked follow-up" or "Catalog quest"
+                local stage=r.held and "Quest in log" or r.offered and "Reported offer" or r.locked and "Locked follow-up" or "Possible quest"
                 out[#out+1]={id=qid,name=r.name,min=r.min,level=r.level,held=r.held==true,offered=r.offered==true,
                     stage=stage,dungeon=names==true or p.kind=="dungeon"}
             end
@@ -481,8 +481,8 @@ local function evaluateRewards(rows,cover,ctx,p,slots,byID,q,build,guaranteed,ch
     elseif source=="current" then cover.currentQuests=cover.currentQuests+1
     else cover.priorQuests=cover.priorQuests+1 end
     if partial then cover.partialQuests=cover.partialQuests+1 end
-    local sourceLabel=native and "Native quest reward" or source=="current" and "Current build reference (71619)"
-        or ("Prior build reference ("..build..") — verify reward")
+    local sourceLabel=native and "Quest reward" or source=="current" and "Quest reward"
+        or ("Earlier reward list ("..build..") · may differ")
     local function group(items,choice)
         for _,r in ipairs(items or {}) do
             if id(r[1]) and integer(r[2],1,MAXID) then
@@ -510,7 +510,7 @@ local function evaluateRewards(rows,cover,ctx,p,slots,byID,q,build,guaranteed,ch
                     compare.specLabel=p.specLabel;compare.dungeon=q.dungeon==true
                     compare.detail=(compare.roleLabel and compare.roleLabel..": " or "")..compare.statDelta.." vs "..compare.oldItemName
                     compare.description="Possible stat upgrade • "..compare.slotName..(choice and " • Choose one" or " • Fixed reward item")
-                    compare.caution=(compare.roleLabel and "Alternative class role, not a detected specialization. " or "")
+                    compare.caution=(compare.roleLabel and "Role option, not your selected specialization. " or "")
                         .."Compare set bonuses, enchants, weapon damage/speed and effects before choosing."
                     rows[#rows+1]=compare
                 end
@@ -534,13 +534,13 @@ local function finalize(rows,cover,p,limit)
     cover.complete=cover.unknownQuests==0 and cover.partialQuests==0 and cover.unknownItems==0 and cover.pendingItems==0
         and cover.priorQuests==0 and cover.partialItems==0 and cover.unknownGear==0
     cover.status=cover.pendingItems>0 and "Item details loading; results are partial"
-        or not cover.complete and "Partial coverage; verify reward references and item effects"
+        or not cover.complete and "Some item details unavailable"
         or #rows==0 and (cover.itemCount==0 and "No equipment reward references for current eligible quests"
             or "No supported stat improvement over equipped items")
-        or "Possible stat upgrades (not guaranteed replacements)"
+        or "Possible stat upgrades"
     if #rows==0 and cover.complete==false and cover.pendingItems==0 then
-        cover.status=cover.itemCount==0 and "No verified equipment rewards in current eligible quests"
-            or "No comparable upgrade yet; some reward or item evidence is incomplete"
+        cover.status=cover.itemCount==0 and "No item rewards available for these quests"
+            or "No upgrade found · some item details unavailable"
     end
     if #rows==0 and cover.pendingGear>0 then cover.status="Equipped item data loading; results refresh when available" end
     cover.specLabel=p.specLabel
@@ -619,9 +619,9 @@ function AT.GetLevelGuideOpenRewardReminder()
     if not p then c.status=errorText;return {},c end
     c.specLabel=p.specLabel
     local q,name,actor,stage=openIdentity()
-    if not q then c.status="No exact native quest reward pane";return {},c end
+    if not q then c.status="No quest reward window open";return {},c end
     local guaranteed,choices,partial=readOpenRewardItems(q,name,actor,stage)
-    if not guaranteed then c.status="Native reward pane not ready";return {},c end
+    if not guaranteed then c.status="Quest rewards loading";return {},c end
     c.questCount=1;c.questID=q;c.questStage=stage
     local rows,ctx={}, {remaining=MAXITEMREQUESTS}
     local equipped,byID=gearSnapshot()
@@ -638,7 +638,7 @@ function AT.GetLevelGuideRewardReminder(snapshot,questID)
     -- No visible NPC pane: show the archive/current reference only on an
     -- exact held active quest, with the same fresh player and gear checks.
     if read(C_QuestLog and C_QuestLog.IsOnQuest,questID)~=true then
-        local c=coverage();c.status="Quest is not currently held";return {},c
+        local c=coverage();c.status="Quest is not in your log";return {},c
     end
     return evaluateCatalog(snapshot,nil,questID,nil)
 end
