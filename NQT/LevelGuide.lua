@@ -5857,6 +5857,41 @@ function AT.BuildLevelGuide(playerLevel,size)
             -- Native held Exorcising Terrordale lacks a zone ID. Its
             -- objective names Eastern Plaguelands; the hand-in is in Tirisfal.
             if not p and h and q==97176 and side==2 and area==0 then p,outdoors=zones[1423],true end
+            -- Reward-only receipt: a real held quest can lack any verified
+            -- planner placement. Do not manufacture a zone, route, pickup,
+            -- objective workload, or ranking just to preserve its XP.
+            -- Restrict this to the current typed outdoor/group catalogue.
+            if not p and h and fieldPoints.currentContactBuild71619 and d and rawequal(d,data[q])
+                and (tag==0 or tag==1) and (not positive(liveTag) or liveTag==tag)
+                and fieldPoints.heldRewardIdentity and not (hiddenQuestIDs[q] or retired[q] or pending[q]
+                    or field(fieldPoints.duplicateListedQuestIDs,q)) and listedQuestIDs[q]
+                and plausibleQuest(q,d[9]) and positive(minLevel) and minLevel<=level
+                and safe(Q and Q.IsOnQuest,q)==true and done(q)==false and nonrepeatable(q)
+                and safe(Q and Q.IsQuestReplayable,q)==false and safe(Q and Q.IsFailed,q)==false
+                and safe(Q and Q.IsQuestDisabledForSession,q)==false and safe(Q and Q.IsQuestTrivial,q)==false then
+                local witness=fieldPoints.heldRewardIdentity[q]
+                local classMask=AT.GetLevelingGuideClassMask(q,d)
+                local factionRule=bundledFaction[q] or dungeonFaction[q]
+                local campaign=AT.GetLevelGuideCampaignRule(q,d)
+                if witness and witness.title==d[9] and witness.level==qLevel and witness.level==d[2]
+                    and AT.QuestCatalogRaceAllows(d[5],race,side) and AT.QuestCatalogRaceAllows(d[5],nil,side)
+                    and (not classMask or maskHas(classMask,class))
+                    and (not factionRule or factionRule=="Both" or factionRule==faction)
+                    and (not field(campaign,6) or field(campaign,6)==0 or field(campaign,6)==side)
+                    and pickupOwner==AT.char and pickupGUID==safe(UnitGUID,"player")
+                    and faction==safe(UnitFactionGroup,"player") and level==safe(UnitLevel,"player")
+                    and rawCurrent==safe(M and M.GetBestMapForUnit,"player") then
+                    local nominal,quality=AT.EstimateLevelGuideQuestRewardForBuild(q,level,witness.title,witness.level,71619)
+                    if quality=="current" and number(nominal) and nominal>=0 then
+                        local reportedXP=safe(_G.GetQuestLogRewardXP,q)
+                        if not positive(reportedXP) or reportedXP%1~=0 then reportedXP=safe(Q and Q.GetQuestRewardXP,q) end
+                        if not positive(reportedXP) or reportedXP%1~=0 then reportedXP=nil end
+                        fieldPoints.unplacedSearchRewards=fieldPoints.unplacedSearchRewards or {}
+                        fieldPoints.unplacedSearchRewards[q]={title=witness.title,level=witness.level,
+                            reported=reportedXP,estimated=not reportedXP and nominal or nil}
+                    end
+                end
+            end
             if p and (outdoors or p.kind=="dungeon" or tag~=81 and liveTag~=81) and (positive(qLevel) or h or liveStart) then
                 if not p.rangeKnown and positive(qLevel) then
                     p.lo=min(p.lo or qLevel,qLevel);p.hi=max(p.hi or qLevel,qLevel)
@@ -7215,6 +7250,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         onyxiaNotePrerequisiteUnpaid=fieldPoints.onyxiaParentUnpaid and fieldPoints.onyxiaNoteUnpaid or nil,
         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
         duplicateListedQuestIDs=fieldPoints.duplicateListedQuestIDs,
+        unplacedSearchRewards=fieldPoints.unplacedSearchRewards,
         paymentDialog=currentArea and currentArea.paymentDialog,
         suntaraReportedOffer=currentMap==1427 and (nativeStarts[3368]~=nil or gossipOffers[3368]~=nil
             or observedStarts[3368]~=nil or dialogQuest==3368) or nil,
@@ -7338,12 +7374,13 @@ function AT.PrepareLevelGuideQuestSearchXP(result,progress)
     local offerFresh=type(localPOIs)=="table" and plain(localPOIs)
         and type(field(result,"offerKey"))=="string" and AT.LevelingOfferKey(localPOIs)==result.offerKey
     receipt.raw=raw
-    local conflicting={}
+    local conflicting,placed={},{}
     receipt.conflicting=conflicting
     for _,place in ipairs(field(result,"places") or {}) do
         for _,q in ipairs(field(place,"quests") or {}) do
             local id=questSearchXPId(field(q,"id"))
             if id then
+                placed[id]=true
                 local status=field(q,"status")
                 local live=field(progress.logged,id)
                 local held=field(q,"held")==true and (live=="in_progress" and status=="In log" or live=="ready" and status=="Turn in")
@@ -7372,6 +7409,35 @@ function AT.PrepareLevelGuideQuestSearchXP(result,progress)
                         if receipt.estimated[id] and receipt.estimated[id]~=estimated then conflicting[id]=true end
                         receipt.estimated[id]=estimated
                     end
+                end
+            end
+        end
+    end
+    -- The second, fresh native Search log sample must agree with the
+    -- Guide's exact reward-only census. No mapless row becomes a plan
+    -- or pickup; only the already-held XP contributes to Search totals.
+    if build==71619 and positive(raw) and raw==field(stamp,"rawMapID") and raw==field(result,"rawPlayerMap")
+        and progress.typedOpenLog==true and progress.historyAvailable==true then
+        for id,w in pairs(field(result,"unplacedSearchRewards") or {}) do
+            local live=field(progress.logged,id)
+            if questSearchXPId(id) and not placed[id] and not receipt.blocked[id]
+                and (live=="in_progress" or live=="ready")
+                and field(field(progress,"current71619RewardRows"),id)
+                and field(progress.current71619RewardRows[id],"title")==field(w,"title")
+                and field(progress.current71619RewardRows[id],"level")==field(w,"level")
+                and not (field(progress.completed,id) or field(receipt.guideCompleted,id)
+                    or field(field(owner,"levelGuideTurnIns"),id) or field(field(progress,"hiddenLogged"),id)
+                    or field(field(result,"duplicateListedQuestIDs"),id) or field(field(result,"hiddenQuestIDs"),id)
+                    or field(field(result,"retiredPending"),id) or field(field(result,"pendingAccepted"),id))
+                and safe(Q and Q.IsOnQuest,id)==true and safe(Q and Q.IsQuestDisabledForSession,id)==false
+                and safe(Q and Q.IsFailed,id)==false and safe(Q and Q.IsRepeatableQuest,id)==false
+                and safe(Q and Q.IsQuestReplayable,id)==false and safe(Q and Q.IsQuestTrivial,id)==false then
+                local exact=questSearchXpNumber(field(w,"reported"))
+                local estimate=field(w,"estimated")
+                if exact or number(estimate) and estimate>=0 and estimate%1==0 then
+                    receipt.held[id]=true
+                    receipt.reported[id]=exact or nil
+                    receipt.estimated[id]=not exact and estimate or nil
                 end
             end
         end
@@ -7460,7 +7526,10 @@ local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw)
         filterStats.raceToken,filterStats.currentRace,filterStats.currentClass=e.raceToken,e.currentRace,e.class
         filterStats.rows={}
         if field(filterStats,"lateCandidates") then filterStats.lateRows={} end
-        if e.build==71542 and filterStats.captureHistory==true then filterStats.historyRows={} end
+        -- The 71619 census uses its own character-scoped rewards. These
+        -- rows are a transient receipt for this exact rendered filter,
+        -- not a promotion of historical 71542 observations.
+        if (e.build==71542 or e.build==71619) and filterStats.captureHistory==true then filterStats.historyRows={} end
     end
     local scopeAlternatives,seen={groups={},byQuest={}},{ }
     markQuestSearchAlternatives(scopeAlternatives,edges)

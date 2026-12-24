@@ -41,9 +41,10 @@ local function xpHeadline(data,filterHeader)
     if not data then return "Remaining: unknown" end
     if data.levelOnlyCap or data.capped then return "Remaining: level cap" end
     local r,e=xpInt(data.reportedXP),xpInt(data.estimatedXP)
-    if r+e>0 then
+    local estimated=xpInt(data.estimatedCount)>0
+    if r+e>0 or estimated then
         local partial=filterHeader and (xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0)
-        local amount=(e>0 and "~" or "")..formattedXP(r+e).." XP"
+        local amount=((e>0 or estimated) and "Est. " or "")..formattedXP(r+e).." XP"
         return partial and amount.." + ?" or "Remaining: "..amount
     end
     if xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0 or data.unavailable then return "Remaining: unknown" end
@@ -2412,13 +2413,24 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local result=self.guideXPSource
         local stamp=tab(result) and tab(result.levelingOfferIdentity)
         local version,build=invoke(GetBuildInfo)
-        if s(version)=="1.60.1" and (s(build)=="71542" or idOf(build)==71542)
+        local buildID=(s(build)=="71542" or idOf(build)==71542) and 71542
+            or (s(build)=="71619" or idOf(build)==71619) and 71619
+        if s(version)=="1.60.1" and buildID
             and stamp and stamp.owner==self.owner and self.owner==AT.char and s(self.character)
             and stamp.guid==self.character and stamp.guid==s(invoke(UnitGUID,"player"))
             and (stamp.faction=="Alliance" or stamp.faction=="Horde") and stamp.faction==s(invoke(UnitFactionGroup,"player"))
             and idOf(stamp.level) and stamp.level==result.level and stamp.level==idOf(invoke(UnitLevel,"player"))
             and idOf(stamp.rawMapID) and stamp.rawMapID==result.rawPlayerMap
-            and stamp.rawMapID==idOf(invoke(C_Map and C_Map.GetBestMapForUnit,"player")) then return stamp end
+            and stamp.rawMapID==idOf(invoke(C_Map and C_Map.GetBestMapForUnit,"player"))
+            and (buildID==71542 or idOf(stamp.race) and stamp.race==idOf(invoke(AT.ReadLevelGuideRaceIdentity))
+                and idOf(stamp.class) and stamp.class==idOf(invoke(AT.ReadLevelGuideClassIdentity))) then
+            return stamp,buildID
+        end
+    end
+    local function sameHistoryScene(c,scene,build)
+        return c and scene and build==c.build and scene.owner==c.scene.owner and scene.guid==c.scene.guid
+            and scene.faction==c.scene.faction and scene.level==c.scene.level and scene.rawMapID==c.scene.rawMapID
+            and (build==71542 or scene.race==c.race and scene.class==c.class)
     end
     function pane:RefreshResults()
         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
@@ -2650,9 +2662,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local historyReceipt=filterStats and filterStats.historyRows
         if shown and q~="" and total>0 and total<=8 and total==#picks and self.resultOffset==0
             and progress and progress.typedOpenLog and (not self.paidFilterStats or historyReceipt) then
-            local scene=currentFilterScene(self)
+            local scene,build=currentFilterScene(self)
             if scene then
-                shown.compact={scene=scene,rows=picks,count=completed,confirmed={},
+                shown.compact={scene=scene,build=build,race=scene.race,class=scene.class,rows=picks,count=completed,confirmed={},
                     xp=xp and not xp.unavailable and xp or nil,historyRows=filterStats and filterStats.historyRows}
             end
         end
@@ -2665,9 +2677,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and total>0 and #picks>0 and earned and earned.total==total and earned.completed==completed
             and progress and progress.owner==self.owner and progress.guid==self.character
             and progress.typedOpenLog==true and progress.historyAvailable==true then
-            local scene=currentFilterScene(self)
+            local scene,build=currentFilterScene(self)
             if scene then
-                shown.broad={scene=scene,rows=picks,offset=self.resultOffset,limit=self.resultCap,
+                shown.broad={scene=scene,build=build,race=scene.race,class=scene.class,rows=picks,offset=self.resultOffset,limit=self.resultCap,
                     total=total,count=completed,confirmed={},unpaid=tab(data.unpaidCatalog),
                     xp=xp and not xp.unavailable and xp or nil,historyRows=filterStats and filterStats.historyRows}
             end
@@ -3243,13 +3255,15 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     local function permitsHistoryFilter(self,c)
         local stats=self.paidFilterStats
-        return not stats or stats.build==71542 and c.historyRows~=nil and stats.historyRows==c.historyRows
+        return not stats or stats.build==c.build and c.historyRows~=nil and stats.historyRows==c.historyRows
+            and (c.build==71542 or stats.currentRace==c.race and stats.currentClass==c.class)
             and stats.owner==c.scene.owner and stats.guid==c.scene.guid and stats.raw==c.scene.rawMapID
             and stats.faction==c.scene.faction and stats.level==c.scene.level and stats.completed==c.count
     end
     local function syncHistoryFilter(self,c,earned,ids)
         local stats=self.paidFilterStats
-        if not stats or stats.build~=71542 or stats.historyRows~=c.historyRows then return end
+        if not stats or stats.build~=c.build or stats.historyRows~=c.historyRows
+            or c.build==71619 and (stats.currentRace~=c.race or stats.currentClass~=c.class) then return end
         stats.completed,stats.earned,stats.xp=c.count,earned,c.xp
         if not c.xp then stats.levelHistoryOnly=true end
         stats.historySettled=stats.historySettled or {}
@@ -3263,8 +3277,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     function pane:RefreshVisibleBroadMapCompletion(shown)
         local c=shown and shown.broad
         local progress=self.treeXPSnapshot
-        local scene=currentFilterScene(self)
-        if not (c and scene and self.leftMode=="map" and permitsHistoryFilter(self,c) and absolute(catalogStats)
+        local scene,build=currentFilterScene(self)
+        if not (c and sameHistoryScene(c,scene,build) and self.leftMode=="map" and permitsHistoryFilter(self,c) and absolute(catalogStats)
             and self.resultOffset==c.offset and self.resultCap==c.limit and self.resultTotal==c.total
             and shown.query==trim(search:GetText() or "") and shown.zone==self.zone
             and self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
@@ -3272,8 +3286,6 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and progress.owner==self.owner and progress.guid==self.character
             and (progress~=c.last or self.chainView~=c.lastView or self.treeOffset~=c.lastOffset
                 or self.treeCap~=c.lastCap)
-            and scene.owner==c.scene.owner and scene.guid==c.scene.guid and scene.faction==c.scene.faction
-            and scene.level==c.scene.level and scene.rawMapID==c.scene.rawMapID
             and shown.earned and shown.earned.total==c.total and shown.earned.completed==c.count) then return end
         -- Verify every prior rendered page binding before adding any
         -- completion. The original filter membership is independent of the
@@ -3326,8 +3338,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             end
         end
         c.last,c.lastView,c.lastOffset,c.lastCap=progress,view,self.treeOffset,self.treeCap
+        local finalScene,finalBuild=currentFilterScene(self)
         if #pending==0 or c.count+#pending>c.total or self.shownRewardFilter~=shown or api~=C_QuestLog
-            or currentFilterScene(self)~=scene then return end
+            or finalScene~=scene or not sameHistoryScene(c,finalScene,finalBuild) then return end
         local earned={}
         for k,v in pairs(shown.earned) do earned[k]=v end
         for _,id in ipairs(pending) do c.confirmed[id]=true end
@@ -3364,9 +3377,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
             and progress and progress.typedOpenLog
             and progress.owner==self.owner and progress.guid==self.character and progress~=c.last) then return end
-        local scene=currentFilterScene(self)
-        if not scene or scene.owner~=c.scene.owner or scene.guid~=c.scene.guid or scene.faction~=c.scene.faction
-            or scene.level~=c.scene.level or scene.rawMapID~=c.scene.rawMapID then return end
+        local scene,build=currentFilterScene(self)
+        if not sameHistoryScene(c,scene,build) then return end
         local selected,complete,count=false,true,0
         local pending={}
         for i,row in ipairs(c.rows) do
@@ -3388,7 +3400,9 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
         if not selected then return end
         local earned=invoke(AT.SummarizeLevelGuideQuestSearchEarned,c.rows,progress)
-        if not (earned and earned.total==#c.rows and earned.completed==count) then return end
+        local finalScene,finalBuild=currentFilterScene(self)
+        if not (earned and earned.total==#c.rows and earned.completed==count)
+            or finalScene~=scene or not sameHistoryScene(c,finalScene,finalBuild) then return end
         c.last=progress
         if c.xp then
             if count==c.count+#pending then

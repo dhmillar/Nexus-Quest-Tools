@@ -2182,6 +2182,7 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
     local buildOK,version,buildID=pcall(GetBuildInfo)
     local currentTitles=buildOK and plain(version) and plain(buildID) and version=="1.60.1"
         and (buildID==71619 or buildID=="71619") and {} or nil
+    local currentRewardRows=currentTitles and {} or nil
     if type(paid)~="table" then
         paid={};list=call(q and q.GetAllCompletedQuestIDs)
         holdWitness=type(list)=="table"
@@ -2275,6 +2276,13 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
                     -- identity for a current supplemental catalogue row. Do not
                     -- query another log index or expand the native log scan.
                     if currentTitles[n]~=nil then currentTitles[n]=false else currentTitles[n]=title or false end
+                    local level=field(row,"level")
+                    if currentRewardRows[n]~=nil then currentRewardRows[n]=false
+                    else
+                        currentRewardRows[n]=header==false and hidden==false and field(row,"isTask")==false
+                            and field(row,"questLogIndex")==idx and title and id(level) and level<=100
+                            and {title=title,level=level} or false
+                    end
                 end
                 local done=call(q and q.ReadyForTurnIn,n)
                 local bit=field(row,"isComplete")
@@ -2305,7 +2313,8 @@ function AT.GetLevelGuideQuestSearchSnapshot(keyboardFirst,keyboardSecond,keyboa
     local collapsedLogGap=logComplete and typedRows and collapsed and type(total)=="number"
         and total>shownQuests and total<=1000 and total%1==0
     local snapshot={guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
-        hiddenLogged=hiddenLogged,current71619Titles=currentTitles,collapsedLogGap=collapsedLogGap or nil,
+        hiddenLogged=hiddenLogged,current71619Titles=currentTitles,current71619RewardRows=currentRewardRows,
+        collapsedLogGap=collapsedLogGap or nil,
         singleIndexedRepeatGap=singleIndexedRepeatGap or nil,
         typedOpenLog=logComplete and typedRows and strictlyVisible and total==shownQuests or nil}
     if snapshot.typedOpenLog then snapshot.indexedSearchRows=indexedSearchRows end
