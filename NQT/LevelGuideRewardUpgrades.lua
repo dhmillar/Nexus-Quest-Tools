@@ -64,6 +64,14 @@ local profiles={
 local classNames={[1]="WARRIOR",[2]="PALADIN",[3]="HUNTER",[4]="ROGUE",[5]="PRIEST",
     [7]="SHAMAN",[8]="MAGE",[9]="WARLOCK",[11]="DRUID"}
 local classFallback={[1]="sharedStr",[3]="ranged",[4]="agility",[5]="sharedInt",[8]="caster",[9]="caster"}
+-- Classic/Forever can legitimately have no specialization ID, even with
+-- talent points spent. Compare each relevant class profile independently;
+-- do not label one as the player's actual talent tree or role.
+local alternateProfiles={
+    [2]={{"strength","Melee"},{"tankHybrid","Tank"},{"healer","Healing"},{"caster","Spell damage"}},
+    [7]={{"strength","Melee"},{"agility","Agility melee"},{"tankHybrid","Tank"},{"caster","Caster"},{"healer","Healing"}},
+    [11]={{"agility","Feral damage"},{"tankAgi","Bear tank"},{"caster","Balance"},{"healer","Restoration"}},
+}
 local function profileFor(class,role,stat)
     if role=="HEALER" and stat==4 and (class==2 or class==5 or class==7 or class==11) then return "healer" end
     if role=="TANK" then
@@ -85,7 +93,7 @@ local function playerContext()
     local className,token,class=read(UnitClass,"player")
     local _,_,race=read(UnitRace,"player")
     local guid,faction,level=read(UnitGUID,"player"),read(UnitFactionGroup,"player"),read(UnitLevel,"player")
-    if not (classNames[class]==token and caption(className) and id(race)
+    if not (classNames[class] and classNames[class]==token and caption(className) and id(race)
         and type(guid)=="string" and guid:match("^Player%-%d+%-%x+$")
         and (faction=="Alliance" or faction=="Horde") and id(level)
         and type(AT.char)=="table") then return nil,"Player class, race or identity unavailable" end
@@ -99,17 +107,20 @@ local function playerContext()
         end
     end
     local key=specID and positiveNumber(spent) and profileFor(class,role,stat) or nil
-    local label
+    local label,alternatives
     if key then label=className.." / "..name
     else
         key=classFallback[class]
-        -- Do not infer hybrid roles or change profile from a guessed tree.
-        if not key then return nil,"Current specialization unavailable; no role-specific comparison" end
-        label=className.." (class profile; spec unverified)"
+        alternatives=alternateProfiles[class]
+        if alternatives then
+            key="class-"..class
+            label=className.." · Role options (spec unverified)"
+        elseif key then label=className.." (class profile; spec unverified)"
+        else return nil,"Current class profile unavailable" end
         specID=nil
     end
     return {class=class,race=race,token=token,guid=guid,faction=faction,level=level,
-        owner=AT.char,profile=key,weights=profiles[key],specID=specID,specLabel=label}
+        owner=AT.char,profile=key,weights=profiles[key],alternatives=alternatives,specID=specID,specLabel=label}
 end
 local function samePlayer(p)
     local now=playerContext()
@@ -229,6 +240,7 @@ local function gearSnapshot()
                 if i==nil and link==nil and tex==nil then e.state="empty"
                 elseif id(i) and linkID(link)==i then
                     byID[i]=true
+                    e.id=i;e.link=link
                     local item=exactItem(link,i)
                     if item then e.state="ready";e.item=item;e.id=i;e.link=link;ready=ready+1 end
                 end
@@ -248,8 +260,13 @@ local function sameShape(new,old)
     if new.class==2 then return new.sub==old.sub and new.loc==old.loc end
     if new.loc~=old.loc and not (new.loc=="INVTYPE_CHEST" and old.loc=="INVTYPE_ROBE"
         or new.loc=="INVTYPE_ROBE" and old.loc=="INVTYPE_CHEST") then return false end
-    -- Avoid suggesting lower armor types based on primary stats alone.
-    return new.sub==old.sub
+    -- Native usability already established for the current character.
+    -- Allow increasing armor tiers (e.g. Druid cloth -> leather), never
+    -- silently trade a higher armor tier for a lower one. Accessories
+    -- and other subclasses still require exact same subtype.
+    if new.sub==old.sub then return true end
+    return new.class==4 and old.class==4 and new.sub>=1 and new.sub<=4
+        and old.sub>=1 and old.sub<=4 and new.sub>old.sub
 end
 local function delta(upgrade,old,weights)
     local points,parts=0,{}
@@ -284,6 +301,17 @@ local function request(id,ctx)
         if ok then return "pending" end
     end
     return "unknown"
+end
+local function requestEquippedData(slots,ctx,cover)
+    for _,slot in ipairs(SLOT_NAMES) do
+        local e=slots[slot]
+        if not e or e.state=="unknown" then
+            cover.unknownGear=cover.unknownGear+1
+            if e and e.id and read(C_Item and C_Item.IsItemDataCachedByID,e.id)~=true then
+                if request(e.id,ctx)=="pending" then cover.pendingGear=cover.pendingGear+1 end
+            end
+        end
+    end
 end
 local function candidateItem(itemKey,p,ctx,rewardLink)
     if type(C_Item)~="table" then return nil,"unknown" end
@@ -343,9 +371,20 @@ local function compareItem(item,p,slots,byID)
                     and main.item.loc~="INVTYPE_2HWEAPON") then compatible=false end
             end
             if compatible then
-                local score,stats=delta(item,old,p.weights)
+                local score,stats,roleLabel
+                if p.alternatives then
+                    -- Each independently improving profile has its own exact
+                    -- positive deltas. The strongest heuristic orders the
+                    -- item, and its role label is shown on the row itself.
+                    for _,profile in ipairs(p.alternatives) do
+                        local value,parts=delta(item,old,profiles[profile[1]])
+                        if value and (not score or value>score) then
+                            score,stats,roleLabel=value,parts,profile[2]
+                        end
+                    end
+                else score,stats=delta(item,old,p.weights) end
                 if score and (not best or score>best.score) then
-                    best={score=score,statDelta=stats,slotID=e.slotID,slotName=SLOT_LABELS[slotName],
+                    best={score=score,statDelta=stats,roleLabel=roleLabel,slotID=e.slotID,slotName=SLOT_LABELS[slotName],
                         oldItemName=old and old.name or "Empty slot",oldItemID=old and old.id,oldItemLink=e.link,
                         itemLevel=item.ilvl,oldItemLevel=old and old.ilvl or 0}
                 end
@@ -358,7 +397,7 @@ end
 
 local function coverage()
     return {questCount=0,currentQuests=0,priorQuests=0,nativeQuests=0,unknownQuests=0,partialQuests=0,
-        itemCount=0,analyzedItems=0,unknownItems=0,pendingItems=0,partialItems=0,fullCount=0,complete=false,
+        itemCount=0,analyzedItems=0,unknownItems=0,pendingItems=0,partialItems=0,unknownGear=0,pendingGear=0,fullCount=0,complete=false,
         status="Read-only possible stat upgrades"}
 end
 local function sourceFor(q)
@@ -469,9 +508,10 @@ local function evaluateRewards(rows,cover,ctx,p,slots,byID,q,build,guaranteed,ch
                     compare.icon=item.icon;compare.choice=choice;compare.count=r[2]
                     compare.source=source;compare.sourceBuild=build;compare.sourceLabel=sourceLabel
                     compare.specLabel=p.specLabel;compare.dungeon=q.dungeon==true
-                    compare.detail=compare.statDelta.." vs "..compare.oldItemName
+                    compare.detail=(compare.roleLabel and compare.roleLabel..": " or "")..compare.statDelta.." vs "..compare.oldItemName
                     compare.description="Possible stat upgrade • "..compare.slotName..(choice and " • Choose one" or " • Fixed reward item")
-                    compare.caution="Compare set bonuses, enchants, weapon damage/speed and effects before choosing."
+                    compare.caution=(compare.roleLabel and "Alternative class role, not a detected specialization. " or "")
+                        .."Compare set bonuses, enchants, weapon damage/speed and effects before choosing."
                     rows[#rows+1]=compare
                 end
             else cover.unknownItems=cover.unknownItems+1 end
@@ -492,10 +532,17 @@ local function finalize(rows,cover,p,limit)
     end
     sortRows(rows);cover.fullCount=#rows
     cover.complete=cover.unknownQuests==0 and cover.partialQuests==0 and cover.unknownItems==0 and cover.pendingItems==0
-        and cover.priorQuests==0 and cover.partialItems==0
+        and cover.priorQuests==0 and cover.partialItems==0 and cover.unknownGear==0
     cover.status=cover.pendingItems>0 and "Item details loading; results are partial"
         or not cover.complete and "Partial coverage; verify reward references and item effects"
+        or #rows==0 and (cover.itemCount==0 and "No equipment reward references for current eligible quests"
+            or "No supported stat improvement over equipped items")
         or "Possible stat upgrades (not guaranteed replacements)"
+    if #rows==0 and cover.complete==false and cover.pendingItems==0 then
+        cover.status=cover.itemCount==0 and "No verified equipment rewards in current eligible quests"
+            or "No comparable upgrade yet; some reward or item evidence is incomplete"
+    end
+    if #rows==0 and cover.pendingGear>0 then cover.status="Equipped item data loading; results refresh when available" end
     cover.specLabel=p.specLabel
     if limit and integer(limit,1,200) then while #rows>limit do rows[#rows]=nil end end
     return rows,cover
@@ -510,6 +557,7 @@ local function evaluateCatalog(s,zoneMap,onlyID,limit)
     local records=zoneQuestIDs(s,zoneMap,onlyID)
     local rows,ctx={}, {remaining=MAXITEMREQUESTS}
     local equipped,byID=gearSnapshot()
+    requestEquippedData(equipped,ctx,c)
     for _,q in ipairs(records) do
         c.questCount=c.questCount+1
         local build,guaranteed,choices,partial=sourceFor(q)
@@ -577,6 +625,7 @@ function AT.GetLevelGuideOpenRewardReminder()
     c.questCount=1;c.questID=q;c.questStage=stage
     local rows,ctx={}, {remaining=MAXITEMREQUESTS}
     local equipped,byID=gearSnapshot()
+    requestEquippedData(equipped,ctx,c)
     evaluateRewards(rows,c,ctx,p,equipped,byID,{id=q,name=name,stage=stage},71619,guaranteed,choices,partial,true)
     local after,title,npc,nowStage=openIdentity()
     if after~=q or title~=name or npc~=actor or nowStage~=stage then c.status="Quest changed; refresh reward advice";return {},c end

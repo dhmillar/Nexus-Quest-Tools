@@ -8091,12 +8091,17 @@ local function drawGuideMap(frame)
                 seen[cell]=true;count=count+1
                 local mark=frame.startMarks[count]
                 if not mark then
-                    mark=frame:CreateTexture(nil,"OVERLAY",nil,2)
-                    mark:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
-                    mark:SetSize(12,14);mark:SetAlpha(.74)
+                    mark=CreateFrame("Frame",nil,frame)
+                    mark:SetFrameLevel(frame:GetFrameLevel()+4)
+                    mark:SetSize(18,18);mark:EnableMouse(false)
+                    mark.circle=mark:CreateTexture(nil,"BACKGROUND");mark.circle:SetAllPoints()
+                    mark.circle:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
+                    mark.icon=mark:CreateTexture(nil,"ARTWORK");mark.icon:SetPoint("CENTER")
+                    mark.icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+                    mark.icon:SetSize(10,13)
                     frame.startMarks[count]=mark
                 end
-                mark:ClearAllPoints();mark:SetPoint("BOTTOM",frame,"TOPLEFT",x,-y+1);mark:Show()
+                mark:ClearAllPoints();mark:SetPoint("CENTER",frame,"TOPLEFT",x,-y);mark:Show()
             end
         end
     end
@@ -8110,9 +8115,8 @@ local function drawGuideMap(frame)
                 icon=CreateFrame("Frame",nil,frame)
                 icon:SetFrameLevel(frame:GetFrameLevel()+7)
                 icon:SetSize(20,20);icon:EnableMouse(true)
-                local border=icon:CreateTexture(nil,"BACKGROUND");border:SetAllPoints();border:SetColorTexture(.74,.84,.68,1)
-                local backdrop=icon:CreateTexture(nil,"BORDER");backdrop:SetSize(18,18);backdrop:SetPoint("CENTER");backdrop:SetColorTexture(.06,.11,.09,1)
-                icon.picture=icon:CreateTexture(nil,"ARTWORK");icon.picture:SetPoint("CENTER");icon.picture:SetSize(16,16)
+                -- Map service glyphs have no surrounding border or fill.
+                icon.picture=icon:CreateTexture(nil,"ARTWORK");icon.picture:SetPoint("CENTER");icon.picture:SetSize(20,20)
                 icon.caption=label(icon,"GameFontNormalSmall","",palette.gold);icon.caption:SetPoint("CENTER")
                 icon:SetScript("OnEnter",function(self)
                     if not GameTooltip or not self.service then return end
@@ -8128,12 +8132,18 @@ local function drawGuideMap(frame)
                 frame.serviceMarks[i]=icon
             end
             icon.service=g
-            local side=g.kind==1 and 18 or 16
-            icon.picture:SetSize(side,side)
+            icon.picture:SetSize(20,20)
             local applied=safe(AT.SetFlightMasterIcon,icon.picture,g.kind==1)
-            if not applied then
+            if g.kind==2 then
                 icon.picture:SetTexCoord(0,1,0,1)
-                applied=safe(icon.picture.SetTexture,icon.picture,npcIcons[g.kind][3])
+                applied=safe(icon.picture.SetTexture,icon.picture,"Interface\\Minimap\\Tracking\\Innkeeper")
+            end
+            if not applied then
+                if icon.picture.SetVertexColor then icon.picture:SetVertexColor(1,1,1) end
+                local n=g.kind-1
+                local x,y=(n%4)/4,floor(n/4)/4
+                icon.picture:SetTexCoord(x,x+.25,y,y+.25)
+                applied=safe(icon.picture.SetTexture,icon.picture,"Interface\\AddOns\\NQT\\LevelGuideServiceIcons.tga")
             end
             icon.caption:SetText(npcIcons[g.kind][2]);icon.caption:SetShown(applied==false)
             icon.picture:SetShown(applied~=false)
@@ -8206,7 +8216,15 @@ local function art(frame,map,dungeon,pin,key)
         local phase=pin and pin.phase
         local icon=phase=="turn_in" and "Interface\\GossipFrame\\ActiveQuestIcon"
             or phase=="objectives" and GUIDE_MAP or "Interface\\GossipFrame\\AvailableQuestIcon"
-        frame.pin.marker:SetTexture(icon)
+        local starting=phase~="turn_in" and phase~="objectives"
+        frame.pin.marker:ClearAllPoints();frame.pin.marker:SetPoint("CENTER")
+        frame.pin.marker:SetSize(starting and 12 or 19,starting and 16 or 19)
+        frame.pin.marker:SetTexCoord(0,1,0,1)
+        if phase=="objectives" then
+            frame.pin.marker:SetTexture("Interface\\AddOns\\NQT\\LevelGuideServiceIcons.tga")
+            frame.pin.marker:SetTexCoord(.75,1,.75,1)
+        else frame.pin.marker:SetTexture(icon) end
+        frame.pin.ring:SetShown(starting)
         frame.pinKey=key
         frame.pin.pulse=0
         frame.pin.marker:SetAlpha(1);frame.pin.ring:SetAlpha(1)
@@ -20757,6 +20775,8 @@ render=function(reopenArt,searchMapPayout)
     if areaPress and (journey or w.mode~="dungeons") then areaPress.valid=false end
     if w.dungeonChainSettlement and (journey or w.mode~="dungeons") then w.dungeonChainSettlement=nil end
     local questSearch=not journey and w.mode=="questSearch" and w.questSearchPanel
+    local localReview=not journey and not questSearch and w.mode=="zones" and w.localQuestReview and w.localReviewPanel
+    if w.localReviewPanel then w.localReviewPanel:SetShown(not not localReview) end
     if w.questSearchPanel then w.questSearchPanel:SetShown(not not questSearch) end
     if not questSearch and w.deferredSearchPayout then
         w.deferredSearchPayout,w.searchPayoutFromAuto=nil,nil
@@ -20786,9 +20806,9 @@ render=function(reopenArt,searchMapPayout)
     if w.dungeonTrackButton and (journey or questSearch or w.mode~="dungeons") then
         AT.CancelDungeonBrowseTrackPress(w)
     end
-    w.browseLayer:SetShown(not (journey or questSearch))
-    if w.inQuestLog then w.inQuestLog:SetShown(not (journey or questSearch)) end
-    if journey or questSearch then w.npcMenu:Hide() end
+    w.browseLayer:SetShown(not (journey or questSearch or localReview))
+    if w.inQuestLog then w.inQuestLog:SetShown(not (journey or questSearch or localReview)) end
+    if journey or questSearch or localReview then w.npcMenu:Hide() end
     -- Party pace is shared by Journey and Browse; update the header before
     -- Journey returns to its own renderer.
     for i,b in ipairs(w.group) do active(b,not w.partyAuto and i==w.size) end
@@ -20813,6 +20833,21 @@ render=function(reopenArt,searchMapPayout)
         return
     end
     if journey then w.dalaranBrowseAccess=nil;w.batchView:Update();return end
+    if localReview then
+        w.dalaranBrowseAccess=nil
+        local place
+        for _,p in ipairs(result.places or {}) do
+            if p.kind=="zone" and p.map==result.currentMap then place=p;break end
+        end
+        if not place then
+            for _,p in ipairs(result.places or {}) do
+                if p.kind=="zone" and p.id==w.selection then place=p;break end
+            end
+        end
+        local wanted=w.browseQuest and w.browseQuest.place==field(place,"id") and w.browseQuest.id
+        localReview:Refresh(result,place,wanted)
+        return
+    end
     local manual=w.mode~="forYou"
     local browseChoice=manual and rememberedBrowseQuest(w,result)
     for _,f in ipairs(w.filters) do f:SetShown(manual) end
@@ -22114,12 +22149,9 @@ local function createJourneyChart(parent)
     f.pin.marker:SetAllPoints()
     f.pin.ring=CreateFrame("Frame",nil,f.pin)
     f.pin.ring:SetAllPoints()
-    for i=1,20 do
-        local d=f.pin.ring:CreateTexture(nil,"OVERLAY")
-        d:SetSize(2.5,2.5);d:SetColorTexture(1,.73,.28,1)
-        local a=i*math.pi/10
-        d:SetPoint("CENTER",f.pin.ring,"CENTER",13*math.cos(a),13*math.sin(a))
-    end
+    local circle=f.pin.ring:CreateTexture(nil,"BACKGROUND")
+    circle:SetPoint("CENTER");circle:SetSize(28,28)
+    circle:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
     f.pin:Hide()
     f.zoomIn=button(f,"+",22,22,0,0,function() zoomGuideMap(f,1) end)
     f.zoomOut=button(f,"-",22,22,0,0,function() zoomGuideMap(f,-1) end)
@@ -23549,7 +23581,7 @@ local function buildWindow()
         function n:Attach(b,key,caption,subtitle,order)
             -- Preserve the caller's exact callbacks and ownership rules.
             b.key,b.guideOrder=key,order
-            b.caption:SetWordWrap(false);textSize(b.caption,(b.key=="guide" or b.key=="localReview") and 11 or 14)
+            b.caption:SetWordWrap(false);textSize(b.caption,b.key=="localReview" and 10 or b.key=="guide" and 11 or 14)
             b.caption:SetJustifyH("LEFT")
             b.subsection=key=="guide" or key=="localReview"
             b.stripe=fill(b,"BORDER",accent)
@@ -23587,7 +23619,7 @@ local function buildWindow()
             end
             local compactWidth=math.floor((self:GetWidth()-16)/#self.sections)
             for i,b in ipairs(self.sections) do
-                local indent=sidebar and b.subsection and 16 or 0
+                local indent=sidebar and b.subsection and 12 or 0
                 local bw,bh=sidebar and 127-indent or compactWidth,sidebar and 30 or 27
                 place(b,self,sidebar and 8+indent or (i-1)*(bw+5),sidebar and (42+(i-1)*35) or 0,bw,bh)
                 place(b.rim,b,0,bh-1,bw,1)
@@ -24147,15 +24179,14 @@ local function buildWindow()
                 local snapshot=w.result
                 local recovery=view.areaPicker and view.areaPicker.recovery
                 local work=recovery and safe(recovery.ReadCurrentWork,recovery)
-                local place,quest=work and work.place,work and work.quest
-                if not place then
-                    for _,p in ipairs(snapshot.places or {}) do
-                        if p.kind=="zone" and p.map==snapshot.currentMap then place=p;break end
-                    end
+                local place,quest
+                for _,p in ipairs(snapshot.places or {}) do
+                    if p.kind=="zone" and p.map==snapshot.currentMap then place=p;break end
                 end
+                if place and work and work.place and work.place.id==place.id then quest=work.quest end
+                if not place and work and work.place and work.place.kind=="zone" then place,quest=work.place,work.quest end
                 if place and w.ShowJourneyAreaInBrowser then
-                    w.localQuestReview=true
-                    w.ShowJourneyAreaInBrowser(place,quest)
+                    w.ShowJourneyAreaInBrowser(place,quest,nil,true)
                 end
             end)
             w.sectionNav:Attach(w.localReviewTab,"localReview","Review Local Quest","Inspect current quest or local quest list",3)
@@ -24249,8 +24280,9 @@ local function buildWindow()
             and work.mapID==safe(M and M.GetBestMapForUnit,"player")) then return end
         w.ShowJourneyAreaInBrowser(work.place,work.quest,true)
     end
-    w.ShowJourneyAreaInBrowser=function(place,quest,transientDungeon)
+    w.ShowJourneyAreaInBrowser=function(place,quest,transientDungeon,localReview)
         if type(place)~="table" or not place.id then return end
+        w.localQuestReview=localReview==true and place.kind=="zone" or nil
         if w.batchView then w.batchView:Hide() end
         rememberCurrentBrowseTab()
         w.mode=place.kind=="dungeon" and "dungeons" or "zones"
@@ -24392,6 +24424,9 @@ local function buildWindow()
     if browse.SetClipsChildren then browse:SetClipsChildren(true) end
     browse:Hide()
     w.browseLayer=browse
+    if AT.CreateLevelGuideLocalReview then
+        w.localReviewPanel=AT.CreateLevelGuideLocalReview(page,{label=label,button=button,fill=fill,wheel=guideWheel})
+    end
     local rule=rect(browse,nil,{.31,.25,.18,1},17,-114,836,1);w.filterRule=rule
     local filterTitle=label(browse,"GameFontHighlightSmall","FIND",palette.gold);filterTitle:SetPoint("TOPLEFT",19,-93)
     w.search=rangeEntry(browse,70,-85,197,54)
@@ -24644,11 +24679,9 @@ local function buildWindow()
     local ring=CreateFrame("Frame",nil,pin);ring:SetAllPoints(pin);ring:EnableMouse(false)
     ring:SetFrameLevel(pin:GetFrameLevel())
     pin.marker,pin.ring=mark,ring
-    for i=1,36 do
-        local t=ring:CreateTexture(nil,"OVERLAY");local angle=i*math.pi/18
-        t:SetColorTexture(1,.78,.22,1);t:SetSize(2.6,2.6)
-        t:SetPoint("CENTER",ring,"CENTER",13*math.cos(angle),13*math.sin(angle))
-    end
+    local circle=ring:CreateTexture(nil,"BACKGROUND")
+    circle:SetPoint("CENTER");circle:SetSize(28,28)
+    circle:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
     pin:SetScript("OnUpdate",function(self,elapsed)
         self.pulse=((self.pulse or 0)+elapsed)%2.2
         local light=.5+.5*math.cos(self.pulse*math.pi/1.1)
@@ -25339,6 +25372,7 @@ local function buildWindow()
         local rail=w.sectionNav:Layout(ww,hh)
         page:ClearAllPoints();page:SetPoint("TOPLEFT",canvas,"TOPLEFT",rail,0)
         page:SetSize(ww-rail,hh)
+        if w.localReviewPanel then w.localReviewPanel:Layout(ww-rail,hh) end
         if w.questSearchPanel then
             local pane=w.questSearchPanel
             local scope=resultsAfterLayout==true and field(w.result,"levelingOfferIdentity")

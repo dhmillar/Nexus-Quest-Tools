@@ -7988,6 +7988,40 @@ local function nativeContents(frame)
         if is(has,"boolean") then return has end
     end
 end
+-- Forever 1.60.1.71619's stock All Objectives strip is a separate
+-- ObjectiveTrackerFrame.Header child, declared in Blizzard_ObjectiveTracker.xml
+-- (Gethe wow-ui-source 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac).
+-- Only inspect explicit, ordinary module presence; never call GetContentsHeight,
+-- Update, Hide, Show or any aura/layout API on the shared parent/scenario.
+local function stockQuestOnlyHeader(container,questFrame)
+    local version,build=call(GetBuildInfo)
+    if not (is(version,"string") and version=="1.60.1" and (is(build,"string") or is(build,"number"))
+        and tonumber(build)==71619 and call(InCombatLockdown)==false) then return end
+    local header=container.Header
+    if not (ordinary(header) and header) then return end
+    local parent=call(header.GetParent,header)
+    if not (ordinary(parent) and parent==container
+        and call(header.IsForbidden,header)==false and call(header.IsProtected,header)==false
+        and is(container.modules,"table")) then return end
+    local sawQuest=false
+    local count=0
+    for i,module in ipairs(container.modules) do
+        if not ordinary(module) or not module then return header,false end
+        count=count+1
+        if module==questFrame then sawQuest=true
+        else
+            -- HasContents is a plain boolean on the exact native module
+            -- mixin; collapse hides modules but does not erase their content.
+            -- Preserve the shared header for any other or unknown objective.
+            local shown=call(module.IsShown,module)
+            local has=call(module.HasContents,module)
+            if not (is(shown,"boolean") and shown==false and is(has,"boolean") and has==false) then
+                return header,false
+            end
+        end
+    end
+    return header,sawQuest and count==#container.modules
+end
 local function setStockAlpha(frame,alpha)
     if not frame or not frame.SetAlpha then return end
     if stockTrackerSecretBuild() and (call(InCombatLockdown)~=false
@@ -8089,12 +8123,25 @@ function AT.SyncBlizzardQuestHUD(presentationOnly)
     local active=AT.db and AT.db.enabled and AT.db.questHUDEnabled and hud
     local edit=EditModeManagerFrame and call(EditModeManagerFrame.IsEditModeActive,EditModeManagerFrame)==true
     if secretTracker then
-        -- The native wrapper owns its scenario/aura and child-module
-        -- layouts. No visibility changes or module scans on these clients.
-        -- Only the ordinary unprotected quest module's owned opacity may
-        -- be changed or restored, outside combat.
+        -- Keep the shared parent and its scenario/aura layout untouched.
+        -- The separately documented unprotected Header can be faded only
+        -- if every nonquest module is explicitly empty, outside combat.
+        -- Restore the precise owned alpha when another objective appears,
+        -- the addon is disabled or the player enters Edit Mode.
         stockAlpha(questFrame,active and not edit)
         stockAlpha(container,false)
+        local header,questOnly=stockQuestOnlyHeader(container,questFrame)
+        if header then observeStock(header) end
+        local previous=lifecycle.stockObjectiveHeader
+        if previous and previous~=header then stockAlpha(previous,false) end
+        if header then
+            stockAlpha(header,active and not edit and questOnly)
+            if stockOpacity[header]~=nil then lifecycle.stockObjectiveHeader=header
+            elseif previous==header then lifecycle.stockObjectiveHeader=nil end
+        end
+        if previous and previous~=header and stockOpacity[previous]==nil then
+            if lifecycle.stockObjectiveHeader==previous then lifecycle.stockObjectiveHeader=nil end
+        end
         syncing=false
         return
     end
@@ -8379,6 +8426,9 @@ end
 
 lifecycle.poll=function()
             if not lifecycle.wants() or AT.db.questHUDCollapsed or not model then return end
+            -- Recheck the ordinary header ownership if a protected parent
+            -- could not accept a post-layout observer. No new timer.
+            AT.SyncBlizzardQuestHUD()
             Share.refresh()
             local _,dungeon,insideDungeon=playerDungeon(nil,true)
             if playerZone(true)~=currentZone or (insideDungeon and (dungeon or true))~=currentDungeon
@@ -8769,9 +8819,13 @@ function AT.InitQuestHUD()
     lifecycle.watcher=watcher
     lifecycle.events={"PLAYER_ENTERING_WORLD","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_LOG_UPDATE",
         "QUEST_ITEM_UPDATE","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_GREETING",
-        "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
+        "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","SCENARIO_UPDATE","TRACKED_ACHIEVEMENT_LIST_CHANGED","TRACKED_ACHIEVEMENT_UPDATE","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
     watcher:SetScript("OnEvent",function(_,event,first,second)
         if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
+        if event=="SCENARIO_UPDATE" or event=="TRACKED_ACHIEVEMENT_LIST_CHANGED" or event=="TRACKED_ACHIEVEMENT_UPDATE" then
+            deferNativeSync()
+            return
+        end
         if event=="QUEST_ITEM_UPDATE" or event=="QUEST_FINISHED" or event=="QUEST_DETAIL"
             or event=="QUEST_PROGRESS" or event=="QUEST_GREETING" then
             if hud:IsShown() and not AT.db.questHUDCollapsed

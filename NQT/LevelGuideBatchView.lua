@@ -15941,17 +15941,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                                 local face,_,flags=read(b.caption.GetFont,b.caption)
                                 if face and b.caption.SetFont then b.caption:SetFont(face,22,"OUTLINE") end
                                 b.caption:SetTextColor(item.actionable and .50 or 1,item.actionable and 1 or .89,item.actionable and .61 or .28,1)
-                                if b.bg then b.bg:SetColorTexture(.035,.048,.055,.98) end
-                                if not b.rims then
-                                    b.rims={}
-                                    for j=1,4 do b.rims[j]=theme.fill(b,"OVERLAY",{1,.85,.30,1}) end
+                                if b.bg then b.bg:SetColorTexture(0,0,0,0) end
+                                if b.wash then b.wash:SetColorTexture(0,0,0,0) end
+                                if not b.questCircle then
+                                    b.questCircle=b:CreateTexture(nil,"BACKGROUND",nil,1)
+                                    b.questCircle:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
                                 end
                                 local selected=item.id==board.selected
-                                local rr,gg,bb=item.actionable and .35 or 1,item.actionable and 1 or .79,item.actionable and .55 or .20
-                                for _,rim in ipairs(b.rims) do rim:SetColorTexture(rr,gg,bb,1) end
-                                local thick=selected and 4 or 2
-                                column(b.rims[1],b,0,0,36,thick);column(b.rims[2],b,0,36-thick,36,thick)
-                                column(b.rims[3],b,0,0,thick,36);column(b.rims[4],b,36-thick,0,thick,36)
+                                local rr,gg,bb=item.actionable and .70 or 1,item.actionable and 1 or .91,item.actionable and .70 or .70
+                                if b.questCircle.SetVertexColor then b.questCircle:SetVertexColor(rr,gg,bb,1) end
+                                local size=selected and 36 or 31
+                                column(b.questCircle,b,(36-size)*.5,(36-size)*.5,size,size);b.questCircle:Show()
                                 column(b,self,x-18,y-18,36,36);b:Show()
                             end
                         end

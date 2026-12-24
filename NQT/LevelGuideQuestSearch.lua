@@ -1260,17 +1260,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             pane.giverChoice=self.choice;pane.giverOutcome=nil;pane.giverConfirm=nil;pane:PaintGiver()
         end)
         f.bg:SetColorTexture(0,0,0,0);f.wash:SetColorTexture(0,0,0,0)
-        f.glow,f.ring={},{}
-        -- Geometry, not a blinking animation. The gold ring remains the
-        -- same physical UI size at every map zoom level.
-        for i=1,24 do
-            local theta=2*math.pi*(i-1)/24
-            local x,y=11*math.cos(theta),11*math.sin(theta)
-            local haze=f:CreateTexture(nil,"ARTWORK",nil,1)
-            haze:SetPoint("CENTER",f,"CENTER",x,y);haze:SetSize(5,5);f.glow[i]=haze
-            local core=f:CreateTexture(nil,"ARTWORK",nil,2)
-            core:SetPoint("CENTER",f,"CENTER",x,y);core:SetSize(2.95,2.95);f.ring[i]=core
-        end
+        -- Match the other guide atlases: a transparent circular quest
+        -- start badge with no rectangular button backdrop.
+        f.circle=f:CreateTexture(nil,"ARTWORK",nil,1)
+        f.circle:SetPoint("CENTER");f.circle:SetSize(28,28)
+        f.circle:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
         f.exclaim=font(f,"!",gold,"GameFontNormalLarge");f.exclaim:SetPoint("CENTER",f,"CENTER",0,0)
         f.exclaim:SetJustifyH("CENTER")
         if f.exclaim.SetShadowColor then f.exclaim:SetShadowColor(.17,.08,.015,1);f.exclaim:SetShadowOffset(1,-1) end
@@ -1339,11 +1333,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 if not f then f=newGiverMarker();markerPool[i]=f end
                 local picked=g==choice
                 f.choice=g
-                f.glowAlpha=picked and .34 or .23
-                for j=1,#f.glow do
-                    f.glow[j]:SetColorTexture(1, .61, .11, f.glowAlpha)
-                    f.ring[j]:SetColorTexture(1, picked and .88 or .76, picked and .39 or .24, picked and 1 or .88)
-                end
+                if f.circle.SetVertexColor then f.circle:SetVertexColor(1,picked and 1 or .85,picked and 1 or .65,1) end
+                if f.circle.SetAlpha then f.circle:SetAlpha(picked and 1 or .83) end
                 f.exclaim:SetTextColor(1,picked and .87 or .78,picked and .34 or .2,1)
                 place(f,mapCanvas,x-size*.5,y-size*.5,size,size)
                 f:Show()

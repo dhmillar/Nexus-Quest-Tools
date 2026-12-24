@@ -27,8 +27,8 @@ local function clean(v)
     return type(v)=="string" and not v:find("[%z\1-\31|]") and v or nil
 end
 local kindIcon={quest="Interface\\GossipFrame\\AvailableQuestIcon",
-    flight="Interface\\Minimap\\Tracking\\FlightMaster",inn="Interface\\Icons\\INV_Misc_Rune_01",
-    ["item-area"]="Interface\\Icons\\INV_Misc_Bag_10"}
+    flight="Interface\\Minimap\\Tracking\\FlightMaster",inn="Interface\\Minimap\\Tracking\\Innkeeper",
+    ["item-area"]="Interface\\AddOns\\NQT\\LevelGuideItemPouch.tga"}
 local kindColor={quest=gold,flight=blue,inn=mint,["item-area"]={.95,.69,.91,1}}
 local kindTitle={quest="Quest starts",flight="Flight masters",inn="Inns",["item-area"]="Item areas"}
 local function validContext(s)
@@ -245,11 +245,18 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
     local function pin()
         local f=CreateFrame("Button",nil,d.mapFrame)
         f:SetFrameLevel(d.mapFrame:GetFrameLevel()+4)
-        f.border=fill(f,gold,"BORDER");f.border:SetAllPoints()
-        f.bg=fill(f,deep,"ARTWORK");box(f.bg,f,1,1,16,16)
+        f.questCircle=f:CreateTexture(nil,"ARTWORK")
+        f.questCircle:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
+        f.questCircle:SetAllPoints();f.questCircle:Hide()
         f.icon=f:CreateTexture(nil,"OVERLAY")
         box(f.icon,f,2,2,14,14)
-        f.count=text(f,ink,9);f.count:SetJustifyH("RIGHT")
+        f.badge=f:CreateTexture(nil,"OVERLAY")
+        f.badge:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
+        f.badge:Hide()
+        f.count=text(f,ink,9);f.count:SetJustifyH("CENTER")
+        if f.count.SetJustifyV then f.count:SetJustifyV("MIDDLE") end
+        if f.count.SetShadowColor then f.count:SetShadowColor(0,0,0,1) end
+        if f.count.SetShadowOffset then f.count:SetShadowOffset(1,-1) end
         f:SetScript("OnEnter",markerTooltip);f:SetScript("OnLeave",tooltipHide)
         f:SetScript("OnHide",tooltipHide)
         f:RegisterForClicks("LeftButtonUp")
@@ -279,6 +286,7 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         for i,tile in ipairs(art.tiles) do
             local t=self.tiles[i]
             if not t then t=self.mapFrame:CreateTexture(nil,"ARTWORK");self.tiles[i]=t end
+            if t.SetDrawLayer then t:SetDrawLayer("ARTWORK",tile.sublevel or 0) end
             t:SetTexture(tile.file)
             if t.SetTexCoord then t:SetTexCoord(0,tile.u or 1,0,tile.v or 1) end
             box(t,self.mapFrame,x0+tile.x*scale,y0+tile.y*scale,tile.w*scale,tile.h*scale);t:Show()
@@ -299,12 +307,15 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
                 local size=m.kind=="item-area" and 14 or 18
                 local x,y=x0+m.x*aw-size/2,y0+m.y*ah-size/2
                 box(f,self.mapFrame,math.max(0,math.min(mw-size,x)),math.max(0,math.min(mh-size,y)),size,size)
-                f.border:SetColorTexture(unpack(kindColor[m.kind] or gold))
-                box(f.bg,f,1,1,size-2,size-2);box(f.icon,f,2,2,size-4,size-4);f.icon:SetTexture(kindIcon[m.kind])
+                f.questCircle:SetShown(m.kind=="quest")
+                local inset=m.kind=="quest" and 3 or 0
+                box(f.icon,f,inset,inset,size-2*inset,size-2*inset);f.icon:SetTexture(kindIcon[m.kind])
                 if f.icon.SetAlpha then f.icon:SetAlpha(m.kind=="quest" and m.status~="confirmed" and .68 or 1) end
                 local c=m.members and #m.members or m.kind=="quest" and #(m.quests or {}) or 0
-                box(f.count,f,size-10,size-10,10,10)
-                f.count:SetText(c>1 and tostring(c) or "");f.count:SetShown(c>1)
+                local badgeSize=c>=100 and 21 or c>=10 and 17 or 13
+                box(f.badge,f,size-badgeSize+1,size-badgeSize+1,badgeSize,badgeSize)
+                box(f.count,f,size-badgeSize+1,size-badgeSize+1,badgeSize,badgeSize)
+                f.count:SetText(c>1 and tostring(c) or "");f.count:SetShown(c>1);f.badge:SetShown(c>1)
                 f:Show()
             end
         end
@@ -538,7 +549,8 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
             rewardHeight=available-ph-6
         end
         box(self.rewardPanel,self,lw+3,rewardTop,width-lw-7,rewardHeight)
-        lab(self.mapTitle,self.mapPanel,8,8,lw-18,19,"Zone atlas")
+        local atlasArt=self.atlas and self.atlas.art
+        lab(self.mapTitle,self.mapPanel,8,8,lw-18,19,atlasArt and atlasArt.revealMode=="catalog" and "Zone atlas · Revealed artwork" or "Zone atlas")
         box(self.mapFrame,self.mapPanel,8,59,lw-22,available-106)
         self:LayoutLegend()
         local c=self.atlas and self.atlas.coverage or {}

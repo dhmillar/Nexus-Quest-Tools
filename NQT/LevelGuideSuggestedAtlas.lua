@@ -72,6 +72,78 @@ local function owner(snapshot)
         or field(stamp,"class")~=nil and field(stamp,"class")~=class then return end
     return stamp,faction=="Alliance" and 1 or 2
 end
+-- Reuse the exact map-art indexed native file IDs already shipped with NQT
+-- in LevelGuideZoneRanges.lua. All 84 art records, 1073 regions and 1739 files
+-- were independently matched to build 1.60.1.71619 WorldMapOverlay/Tile data
+-- (via https://github.com/cjber/tweaks-forever/blob/main/Data/Overlays.lua).
+-- No artwork bytes or second copy of the data are bundled.
+local function whole0(v)
+    return plain(v) and type(v)=="number" and v>=0 and v<=16384 and v%1==0
+end
+local function pow2Texture(v)
+    local n=16
+    while n<v do n=n*2 end
+    return n
+end
+-- Separate exact map tile from its padded texture dimensions. Clip to the
+-- atlas canvas without stretching, and keep transparent edge UVs correct.
+local function overlayTiles(out,row,w,h,tw,th)
+    local x,y,ow,oh=field(row,"x"),field(row,"y"),field(row,"w"),field(row,"h")
+    local files=field(row,"files")
+    if not (whole0(x) and whole0(y) and id(ow) and id(oh) and ow<=16384 and oh<=16384 and tbl(files)) then return false end
+    local cols,rows=math.ceil(ow/tw),math.ceil(oh/th)
+    if cols*rows>144 or #files~=cols*rows then return false end
+    for i=1,#files do if not id(field(files,i)) then return false end end
+    for i,file in ipairs(files) do
+        local dx,dy=((i-1)%cols)*tw,math.floor((i-1)/cols)*th
+        local sw,sh=math.min(tw,ow-dx),math.min(th,oh-dy)
+        local fw,fh=pow2Texture(sw),pow2Texture(sh)
+        local tx,ty=x+dx,y+dy
+        local cw,ch=math.min(sw,w-tx),math.min(sh,h-ty)
+        if cw>0 and ch>0 then
+            out[#out+1]={file=file,x=tx,y=ty,w=cw,h=ch,tw=fw,th=fh,u=cw/fw,v=ch/fh,overlay=true,sublevel=row.top and 2 or 1}
+        end
+    end
+    return true
+end
+local function readOverlayArtwork(map,artID,w,h,tw,th)
+    local version,build=read(GetBuildInfo)
+    local data=version=="1.60.1" and (build=="71619" or build==71619) and id(artID) and field(AT.LevelGuideMapReveal,artID)
+    local out={}
+    if tbl(data) then
+        local keys={}
+        for k in pairs(data) do
+            if type(k)=="string" then keys[#keys+1]=k end
+        end
+        table.sort(keys)
+        for _,k in ipairs(keys) do
+            local rw,rh,x,y=k:match("^(%d+):(%d+):(%d+):(%d+)$")
+            local desc=field(data,k)
+            local files={}
+            if type(desc)=="string" then
+                for v in desc:gmatch("%d+") do files[#files+1]=tonumber(v) end
+            end
+            if not overlayTiles(out,{x=tonumber(x),y=tonumber(y),w=tonumber(rw),h=tonumber(rh),files=files},w,h,tw,th) then
+                out={};data=nil;break
+            end
+        end
+        if data and #out>0 then return out,"catalog",#keys end
+    end
+    -- Unsupported or mismatched map artwork: the public read-only API
+    -- still restores the explored pieces. Never fabricate undiscovered art.
+    local native=read(C_MapExplorationInfo and C_MapExplorationInfo.GetExploredMapTextures,map)
+    local count=0
+    if tbl(native) then
+        for _,r in ipairs(native) do
+            if tbl(r) and not field(r,"isShownByMouseOver") then
+                if overlayTiles(out,{x=field(r,"offsetX"),y=field(r,"offsetY"),w=field(r,"textureWidth"),h=field(r,"textureHeight"),
+                    files=field(r,"fileDataIDs"),top=field(r,"isDrawOnTopLayer")==true},w,h,tw,th) then count=count+1 end
+            end
+        end
+    end
+    return out,"native",count
+end
+
 -- Native base-art tiles for this exact chart, never a guessed parent,
 -- texture asset, or an exploration/quest map request.
 function AT.ReadSuggestedLevelingAtlasArt(map)
@@ -98,7 +170,11 @@ function AT.ReadSuggestedLevelingAtlasArt(map)
         local dw,dh=math.min(tw,w-x),math.min(th,h-y)
         tiles[i]={file=file,x=x,y=y,w=dw,h=dh,tw=tw,th=th,u=dw/tw,v=dh/th}
     end
-    return {mapID=map,width=w,height=h,w=w,h=h,tileWidth=tw,tileHeight=th,tw=tw,th=th,tiles=tiles}
+    local artID=read(api.GetMapArtID,map)
+    local overlays,mode,regions=readOverlayArtwork(map,artID,w,h,tw,th)
+    for _,tile in ipairs(overlays) do tiles[#tiles+1]=tile end
+    return {mapID=map,artID=artID,width=w,height=h,w=w,h=h,tileWidth=tw,tileHeight=th,tw=tw,th=th,tiles=tiles,
+        revealMode=mode,revealedRegions=regions,overlayTileCount=#overlays}
 end
 local function sameZone(p,map)
     if p.kind=="zone" then return p.map==map and p.id=="zone:"..map end
