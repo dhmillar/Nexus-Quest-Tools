@@ -1,13 +1,13 @@
-# Nexus Quest Tools 1.5.2333
+# Nexus Quest Tools 1.5.2334
 
-## Nexus Quest priority tracking
-- Fixed a numbered quest-chain member missing permanently when the exact native quest identity is available before the full quest-log snapshot has hydrated. The existing priority HUD now retries failed model reconciliation on bounded backoff using fresh ordinary native evidence.
-- The member returns to its original numbered chain when the log settles, without changing priorities, stock quest watches, selected map pins, or navigation ownership.
-- Settled priority rosters keep the existing four-ID idle read limit and no unnecessary full log scans; hidden, disabled, wrong-character, unreadable and combat-locked views still do not trigger recovery.
+## Flight countdown reliability
+- Repairs route timing when an addon replaces the native booking function after the taxi map has already opened. A subsequent visible native board update rebinds only the current public secure hook, preserving exact itinerary and known duration instead of incorrectly falling back to an unidentified elapsed timer.
+- Detects late replacements of the early-landing function during a confirmed flight. Observed early landing clears the countdown; a ride with an uncertain hook gap cannot be used to learn a full-route duration. Failed rebinding is throttled and there is no new background taxi-map scan.
 
-## Kill-to-Level Counter
-- Two or more rapid same-type kills can now contribute their distinct native XP notifications even when both visible deaths happen before the first notification, or the later target disappears before its health update.
-- Each observed death receipt is consumed once. Matching is limited to recent ordinary target-type evidence and readable distinct native line IDs; ambiguous same-name creatures of different types, duplicates and unavailable context cannot add samples. The counter retains its two-label square/circle appearance and resize behavior.
+## Leftover quest item bag markers
+- Restores the centered red trash marker on current, ordinary visible bag buttons when Blizzard, Baganator or EnhanceQoL supplies or replaces a layout method after its initial setup. Old bag buttons are cleared on layout changes, and retired wrapper callbacks no longer repaint twice.
+- Keeps the original 30% icon size and the strict existing quest-item eligibility and future-use protection. Unreadable replay flags or native button state cannot authorize a red marker.
+- Defers marker creation, hook registration and geometry changes while combat lockdown is active or unreadable. Ordinary stable markers stay usable; layout changes resume after combat. The existing Shift-right-click and tooltips remain intact.
 
 ## Verification
-1,131 offline assertions: 423 priority HUD, 363 kill calibration/layout and safety, and 345 packaged routing checks. All 136 Lua 5.1 modules compile; deterministic 161-file ZIP and reversible three-file patch. No actual WoW client or SavedVariables access.
+12,992 offline assertions: 620 flight countdown, 12,027 bag catalog/marker/lifecycle and independent quest-link checks, and 345 packaged routing checks. All 136 Lua 5.1 files compile; deterministic 161-file ZIP and reversible three-file patch. No actual WoW client or SavedVariables access.
