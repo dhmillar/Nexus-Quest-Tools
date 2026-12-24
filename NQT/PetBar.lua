@@ -55,8 +55,17 @@ local function syncPetCVar(wanted)
     leasePending=nil
     settingMode=wanted
     local leased=db.petBarNameplateLease
-    if (leased==modernPetCVar or leased==legacyPetCVar) and (not wanted or getPetCVar(leased)~="1") then
-        if getPetCVar(leased)~="1" or setPetCVar(leased,"0") then db.petBarNameplateLease=nil end
+    if leased==modernPetCVar or leased==legacyPetCVar then
+        local current=getPetCVar(leased)
+        -- A cold or restricted read is not an external edit. Keep the
+        -- exact previous ownership record and retry on a later normal
+        -- refresh; never infer the value or write to another category.
+        if current~="0" and current~="1" then settingMode=nil;return end
+        if current=="0" then db.petBarNameplateLease=nil
+        elseif not wanted then
+            if setPetCVar(leased,"0") then db.petBarNameplateLease=nil
+            elseif getPetCVar(leased)==nil then settingMode=nil end
+        end
     end
     if not wanted then return end
     -- Opt into only the companion category: do not change player/NPC plates
@@ -75,7 +84,15 @@ local function syncNamedRange(wanted)
     if type(lease)~="table" then lease=nil end
     local prior=lease and tonumber(lease.prior)
     local applied=lease and tonumber(lease.applied)
-    local owned=prior and applied and prior>0 and applied>prior and applied<=45 and value==applied
+    local validLease=prior and applied and prior>0 and applied>prior and applied<=45
+    -- An unreadable native distance cannot establish either restoration
+    -- or a later external edit. Keep a valid lease until a readable value
+    -- arrives on an ordinary refresh, without forcing the CVar.
+    if not value or value~=value or value<=0 or value>=math.huge then
+        if not wanted then rangeMode=false end
+        if validLease then return end
+    end
+    local owned=validLease and value==applied
     if not wanted then
         rangeMode=false
         if owned then setPetCVar(key,tostring(prior)) end

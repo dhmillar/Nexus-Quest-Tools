@@ -51,13 +51,17 @@ local function sleepWhenSettled()
     listenStock(not settled)
 end
 local function lowAmmo()
-    if not enabled() then return end
+    if not enabled() then
+        local _,class=call(UnitClass,"player")
+        return nil,explicitOptOut() or type(class)=="string" and class~="" and class~="HUNTER"
+    end
     local ammo = AT.HunterAmmo and call(AT.HunterAmmo.GetState)
     if type(ammo)~="table" or not number(ammo.count,0,1e9) or not number(ammo.itemID,1,1e9)
-        or (ammo.kind~="arrow" and ammo.kind~="bullet") then return end
+        or not plain(ammo.kind) or (ammo.kind~="arrow" and ammo.kind~="bullet") then return end
     local threshold = AT.db.hunterAmmoVendorThreshold
     if not number(threshold,0,1e9) then threshold=400 end
     if ammo.count<=threshold then return ammo end
+    return nil,true -- an actual count above threshold retires the dismissal
 end
 local function itemKind(id)
     local reader = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
@@ -256,9 +260,11 @@ local function position()
     prompt:SetPoint("BOTTOM",UIParent,"BOTTOMLEFT",x,y)
 end
 local function refresh()
-    local ammo=lowAmmo()
+    local ammo,settled=lowAmmo()
     if not ammo then
-        seenItem,ignored=nil,{}
+        -- Missing inventory metadata is not a refill or a new ammo type.
+        -- Hide the stale prompt but retain the player's Not now decision.
+        if settled then seenItem,ignored=nil,{} end
         hide()
         return
     end
