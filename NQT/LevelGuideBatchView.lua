@@ -2165,10 +2165,44 @@ local evidence={
     [5726]={"Hidden Enemies",9,12,1637,"ffffffffffffffff",{{2,14544,1}}}, -- Skull Rock, Durotar
     [97985]={"Thundering Hearts",25,33,1497,"aa2aaaaa4e0ab3b2",{{2,279186,1}}}, -- Thousand Needles
 }
+-- Data from Efficient Games (https://efficient.games), CC BY 4.0.
+-- https://creativecommons.org/licenses/by/4.0/ ; adapted from 71619 enUS quests.
+-- Exact 71619 publisher objective vectors and map identities, corroborated
+-- by the existing signed single starter and every retained objective spot.
+-- This applies only to the prospective work chart; no new pickup, pin,
+-- route, accepted-objective credit, or requirement is authored.
+local currentKillWork71619={
+    [545]={"Dalaran Patrols",30,35,36,0,1424,1416,1415,"Hillsbrad Foothills","Alterac Mountains",{{1,2358,6},{1,2359,8}}},
+    [564]={"Costly Menace",30,34,267,0,1424,1416,1415,"Hillsbrad Foothills","Alterac Mountains",{{1,2406,8},{1,2407,10}}},
+    [6548]={"Avenge My Village",12,18,406,0,1413,1442,1414,"The Barrens","Stonetalon Mountains",{{1,11910,8},{1,11911,6}}},
+    [518]={"The Crown of Will",34,39,267,1,1424,1416,1415,"Hillsbrad Foothills","Alterac Mountains",{{1,2254,14}}},
+}
+local function matchCurrentKillWork71619(q)
+    local w=type(q)=="table" and currentKillWork71619[q.id]
+    local d=w and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+    local version,build=read(GetBuildInfo)
+    if not (w and d and version=="1.60.1" and ordinary(build) and tonumber(build)==71619
+        and (read(GetLocale)=="enUS" or read(GetLocale)=="enGB")
+        and q.name==w[1] and q.min==w[2] and q.level==w[3] and q.eligible==true
+        and d[9]==w[1] and d[1]==w[2] and d[2]==w[3] and d[3]==w[4] and d[4]==w[5]
+        and d[5]=="ffffffffffffffff" and d[8]==0 and type(d[10])=="table" and #d[10]==#w[11]) then return end
+    for i,o in ipairs(w[11]) do
+        local t=d[10][i]
+        if not (type(t)=="table" and t[1]==o[1] and t[2]==o[2] and t[3]==o[3]) then return end
+    end
+    for i=1,2 do
+        local m=read(C_Map and C_Map.GetMapInfo,w[5+i])
+        if not (type(m)=="table" and ordinary(m.mapID) and m.mapID==w[5+i]
+            and ordinary(m.name) and m.name==w[8+i] and ordinary(m.mapType) and m.mapType==3
+            and ordinary(m.parentMapID) and m.parentMapID==w[8]) then return end
+    end
+    return true
+end
 function AT.MatchCurrentLevelingWorkDefinition(q)
     local r=type(q)=="table" and evidence[q.id]
     local d=r and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
     local version,build=read(GetBuildInfo)
+    if matchCurrentKillWork71619(q) then return true end
     local current=type(q)=="table" and AT.GetCurrentAtlasWorkWitness71619(q.id)
     if current then
         return q.name==current[1] and q.min==current[2] and q.level==current[3] and q.eligible==true or nil

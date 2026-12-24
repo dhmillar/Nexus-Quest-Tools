@@ -13737,7 +13737,17 @@ local exactNonKillCounterActions={
 -- exact current character and quest log, and original area must agree.
 -- These directions are display only, not coordinates or macro targets.
 do
+-- Data from Efficient Games (https://efficient.games), CC BY 4.0.
+-- https://creativecommons.org/licenses/by/4.0/ ; adapted from 71619 enUS.
 local currentScripted71619={
+    [96322]={54,58,"A Revenge Now Bitter",{{3,0,1}},
+        {{"monster","Decide What to do with Felflick",472838,264707,1,0,
+            "Speak to Felflick and decide what to do with him."}}},
+    [96979]={56,57,"Sacred Refreshment",{{1,267213,1},{2,275991,1}},
+        {{"monster","Galvinquam's Drinking Gourd refilled",474629,267213,1,2,
+            "Fill Galvinquam Leafsyre's drinking gourd at the waterfall ahead, then return to him."},
+         {"item","Galvinquam's Drinking Gourd",475369,275991,1,0,
+            "Obtain Galvinquam's Drinking Gourd before attempting to fill it."}}},
     [96550]={54,58,"Battle Recall",{{1,255038,1}},
         {{"monster","War Veteran's story told",473552,255038,1,0,
             "Use the Embroidered Scabbard at the overlook in Elderwild, then listen to the war veteran's story."}}},
@@ -13828,7 +13838,7 @@ function AT.GetCurrentScriptedLevelGuideHint(q,s,rows)
         if not done then pending[match]=text end
     end
     if n~=#r[5] then return end
-    if k==96303 and pending[2] then return r[5][2][7],pending[2] end
+    if (k==96303 or k==96979) and pending[2] then return r[5][2][7],pending[2] end
     for i,t in ipairs(r[5]) do
         if pending[i] then return t[7]:format(amounts[i],t[5]),pending[i] end
     end
