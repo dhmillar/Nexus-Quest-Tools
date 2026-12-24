@@ -7,6 +7,7 @@ local pools=setmetatable({},{__mode="k"})
 local eventFrame,writing,leasing,rangeActive,enemyNameActive
 local publicPaintEpoch=0
 local pump,maintain,pumpOn,timerPending
+local discoveryEnabled,discoveryPending
 local jobs,priority,healthWork,active={},{},{},{}
 local retries,retryFirst,retryLast={},{},{friend={},enemy={}}
 local census,censusSerial,refreshStyle,rosterPending
@@ -19,6 +20,7 @@ local function newHealthBinding(u)
 end
 local waiting,waitingWork={},{}
 local observedTokenLimit=60
+local discoveryProbe=1
 local stockHooked
 local sampledUnbound=setmetatable({},{__mode="k"})
 local function append(q,node)
@@ -393,6 +395,7 @@ local function clear(u)
     if f then
         if f.owner==u then
             forgetPublicPaint(f)
+            f.layout,f.nextMaskAudit=nil,nil
             f:Hide();f.horde:Hide();f.owner,f.guid,f.classToken=nil,nil,nil
             if f.active then detach(active,f.active);f.active=nil end
         end
@@ -499,6 +502,13 @@ local function maskPlate(plate,u)
     -- unit. Detached frames are left under their addon's control.
     if plate.GetChildren then maskOwned(plate,u,pcall(plate.GetChildren,plate)) end
     if plate.GetRegions then maskOwned(plate,u,pcall(plate.GetRegions,plate)) end
+end
+local function auditFriendlyMask(f,plate,u,force)
+    local now=safe(GetTime)
+    if force or not finite(now) or not f.nextMaskAudit or now>=f.nextMaskAudit then
+        maskPlate(plate,u)
+        f.nextMaskAudit=finite(now) and now+2.5 or nil
+    end
 end
 local function maskEnemyName(plate,u)
     local stock,custom=plate.UnitFrame,plate.unitFramePlater
@@ -635,10 +645,17 @@ local function update(u,recovery,lostHealth,returnHealth)
     if not names and not wantedBars and not hideName then clear(u);return end
     local f=attach(plate)
     if not f then clear(u);return end
-    -- All full paints, including the one-use Stock recovery, publish a fresh gauge.
-    forgetPublicPaint(f)
+    -- Preserve the previous ordinary gauge only for the same exact stock
+    -- owner and paint epoch; restricted or changed bindings stay fresh.
+    local stock=publicPaintStock(plate)
+    local same=f.owner==u and type(guid)=="string" and guid~="" and f.guid==guid
+        and f.publicHealthEpoch==publicPaintEpoch and stock and f.publicHealthStock==stock
+        and f.publicHealthBar==f.bar and not returnHealth and f.healthVisible
+    local priorPublic=same and f.publicHealth or nil
+    if not same then forgetPublicPaint(f) end
     local bars,public
-    if wantedBars then bars,public=paintHealth(f.bar,u,returnHealth~=nil) end
+    if wantedBars then bars,public=paintHealth(f.bar,u,returnHealth~=nil,priorPublic,f)
+    else forgetPublicPaint(f) end
     if returnHealth and (not bars or safe(nameplate.GetNamePlateForUnit,u)~=plate
         or safe(UnitGUID,u)~=guid or not healthStillOwned(u,returnHealth)) then return end
     if not names and not bars and not hideName then
@@ -655,26 +672,39 @@ local function update(u,recovery,lostHealth,returnHealth)
     end
     healthReturn[u]=nil
     if visual[u] and visual[u]~=f then clear(u) end
+    local fresh=f.owner~=u or f.guid~=guid or current[u]~=style or not f.layout
     visual[u],current[u],f.owner,f.guid,f.generation=f,style,u,guid,censusSerial
     f.classToken=style=="friend" and klass or nil
     if not f.active then f.active={u=u};append(active,f.active);scheduleMaintenance() end
+    local l=fresh and {} or f.layout
+    local font=STANDARD_TEXT_FONT or "Fonts\\ARIALN.TTF"
+    local size=fontSize(d.friendlyNameSize,style=="enemy")
+    local colorChanged=l.r~=c.r or l.g~=c.g or l.b~=c.b
     if names then
-        f.name:SetFont(STANDARD_TEXT_FONT or "Fonts\\ARIALN.TTF",fontSize(d.friendlyNameSize,style=="enemy"),"OUTLINE")
-        f.name:SetText(n);f.name:SetTextColor(c.r,c.g,c.b)
-        f.name:ClearAllPoints()
-        f.name:SetPoint("BOTTOM",bars and f.bar or f,bars and "TOP" or "BOTTOM",0,bars and 2 or 0)
+        if not l.names or l.font~=font or l.size~=size then f.name:SetFont(font,size,"OUTLINE") end
+        if not l.names or l.text~=n then f.name:SetText(n) end
+        if not l.names or colorChanged then f.name:SetTextColor(c.r,c.g,c.b) end
+        if not l.names or l.bars~=(bars==true) then
+            f.name:ClearAllPoints()
+            f.name:SetPoint("BOTTOM",bars and f.bar or f,bars and "TOP" or "BOTTOM",0,bars and 2 or 0)
+        end
     end
+    local w,h=dimension(d.friendlyBarWidth,32,160,64),dimension(d.friendlyBarHeight,4,26,9)
     if bars then
-        f.bar:SetSize(dimension(d.friendlyBarWidth,32,160,64),dimension(d.friendlyBarHeight,4,26,9))
-        f.bar:SetStatusBarColor(c.r,c.g,c.b)
+        if not l.bars or l.w~=w or l.h~=h then f.bar:SetSize(w,h) end
+        if not l.bars or colorChanged then f.bar:SetStatusBarColor(c.r,c.g,c.b) end
     end
-    syncEnemyBadge(f,style,source,u)
+    if style=="enemy" or fresh then syncEnemyBadge(f,style,source,u) end
     f.healthVisible=bars==true
-    f.name:SetShown(names);f.bar:SetShown(bars);f:Show()
+    if fresh or l.names~=names then f.name:SetShown(names) end
+    if fresh or l.bars~=(bars==true) then f.bar:SetShown(bars==true) end
+    if fresh or safe(f.IsVisible,f)~=true then f:Show() end
+    l.names,l.bars,l.font,l.size,l.text=names,bars==true,font,size,n
+    l.r,l.g,l.b,l.w,l.h=c.r,c.g,c.b,w,h;f.layout=l
     if bars then rememberPublicPaint(f,u,plate,guid,public) end
     if returnHealth then hideArt(returnHealth.stock,plate,u)
     elseif style=="enemy" then maskEnemyName(plate,u)
-    else maskPlate(plate,u) end
+    else auditFriendlyMask(f,plate,u,fresh) end
     return style
 end
 local function updateHealth(u)
@@ -808,6 +838,16 @@ local function beginCensus(findOnly,rosterOnly)
     if not findOnly then censusSerial=(censusSerial or 0)+1 end
     census={seen={},unknown=0,total=0,id=censusSerial,findOnly=findOnly,rosterOnly=rosterOnly}
 end
+local function scheduleDiscovery()
+    if not discoveryEnabled or discoveryPending or not (C_Timer and type(C_Timer.After)=="function") then return end
+    discoveryPending=true
+    C_Timer.After(2.5,function()
+        discoveryPending=false
+        if not discoveryEnabled or not friendOn() or not outdoor() then return end
+        if not census then beginCensus(true);work() end
+        scheduleDiscovery()
+    end)
+end
 function AT.RefreshFriendlyDisplay()
     if not eventFrame then return end
     if armingHealth then armingHealth=nil end
@@ -815,6 +855,8 @@ function AT.RefreshFriendlyDisplay()
     publicPaintEpoch=publicPaintEpoch+1
     local outside=outdoor()
     local friendlyHere=outside and friendOn()
+    discoveryEnabled=friendlyHere
+    scheduleDiscovery()
     local show=friendlyHere or (enemyOn() and enemyArea())
     local any=friendOn() or enemyOn()
     syncVisibility(friendlyHere)
@@ -870,6 +912,11 @@ function AT.RefreshFriendlyDisplay()
 end
 local function censusOwner(c,p,u)
     local f=visual[u]
+    if c.findOnly and not f then
+        -- The recurring recovery sweep is solely for visible, real player
+        -- frames. Do not enqueue known NPCs or hidden native anchors.
+        if not available(p) or safe(UnitExists,u)==true and safe(UnitIsPlayer,u)==false then return end
+    end
     if not f or f.plate~=p or not c.findOnly and f.generation~=c.id then enqueue(u,true,not f)
     elseif c.rosterOnly and (not available(p) or mode(u,p)~=current[u]
         or f.guid and safe(UnitGUID,u)~=f.guid) then
@@ -896,6 +943,14 @@ local function scanCensus(c)
         end
         c.enumerated=true
         c.limit=math.min(1024,math.max(c.total,observedTokenLimit))
+        -- A sparse fieldless native frame can be beyond the highest
+        -- observed token. Search a rotating 64-token window only when
+        -- the exact enumeration actually contains unresolved frames.
+        -- Never require a guessed unit or manufacture a missing plate.
+        if c.findOnly and c.unknown>0 then
+            c.fallback=discoveryProbe
+            c.limit=math.min(1024,discoveryProbe+63)
+        end
     end
     if c.unknown>0 and (c.fallback or 1)<=c.limit then
         -- An exact round-trip to one of the enumerated physical frames is
@@ -908,7 +963,13 @@ local function scanCensus(c)
             censusOwner(c,p,u)
             c.seen[p]=nil;c.unknown=c.unknown-1
         end
-    else census=nil end
+    else
+        if c.findOnly then
+            if c.unknown>0 and c.limit<1024 then discoveryProbe=c.limit+1
+            else discoveryProbe=1 end
+        end
+        census=nil
+    end
 end
 local function checkWaiting(now)
     local stop=waitingWork.last
@@ -1006,7 +1067,7 @@ maintain=function()
                 if style then enqueue(u,true)
                 elseif waitingGuid then rememberWaiting(u,waitingGuid) end
             elseif style=="enemy" then syncEnemyBadge(f,style,source,u);maskEnemyName(p,u)
-            else maskPlate(p,u) end
+            else auditFriendlyMask(f,p,u,false) end
         end
         if node==stop then break end
     end
@@ -1118,7 +1179,7 @@ function AT.InitFriendlyDisplay()
         end
         if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" then
             if e=="PLAYER_ENTERING_WORLD" then
-                census,rosterPending=nil,nil;observedTokenLimit=60
+                census,rosterPending=nil,nil;observedTokenLimit=60;discoveryProbe=1
                 attachStockWitness()
             end
             AT.RefreshFriendlyDisplay();return
@@ -1160,7 +1221,7 @@ function AT.InitFriendlyDisplay()
                 local old=prior.owner
                 forgetRetry(old);forgetWaiting(old);discard(old);clear(old)
             end
-            enqueue(u,true,true)
+            if not (safe(UnitExists,u)==true and safe(UnitIsPlayer,u)==false) then enqueue(u,true,true) end
         elseif e=="UNIT_HEALTH" or e=="UNIT_MAXHEALTH" then
             if current[u]=="friend" then enqueue(u,false)
             elseif healthReturn[u] and not healthTried[u] then
@@ -1173,7 +1234,7 @@ function AT.InitFriendlyDisplay()
                 end
             end
         elseif current[u] or e=="UNIT_NAME_UPDATE" or e=="UNIT_FACTION" or e=="PLAYER_FLAGS_CHANGED" then
-            enqueue(u,true,not current[u])
+            if current[u] or not (safe(UnitExists,u)==true and safe(UnitIsPlayer,u)==false) then enqueue(u,true,not current[u]) end
         end
     end)
     if type(SlashCmdList)=="table" then

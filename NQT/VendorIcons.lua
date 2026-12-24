@@ -1631,6 +1631,16 @@ local function added(token)
     if not tokenOK(token) then return end
     clear(token)
     if not active() then return end
+    -- A positively identified player cannot be a vendor or NPC label.
+    -- Still evict a stale pooled NPC owner if the native anchor was recycled.
+    -- This avoids two retry timers per player when a crowd comes into view.
+    local player=safe(UnitIsPlayer,token)
+    if player==true or player==1 then
+        local p=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
+        local cached=p and plateCache[p]
+        if cached and cached.token and cached.token~=token then clear(cached.token) end
+        return
+    end
     local generation=epochs[token]
     update(token)
     if C_Timer and C_Timer.After then

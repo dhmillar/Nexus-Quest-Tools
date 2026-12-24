@@ -113,13 +113,114 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
     end
     p.head=label(p,"Local quest review","GameFontNormalHuge",colors.gold)
     p.sub=label(p,"",nil,colors.muted)
-    p.left,p.right=panel(),panel()
+    p.left,p.right,p.map=panel(),panel(),panel()
     p.leftTitle=label(p.left,"QUESTS","GameFontNormal",colors.gold)
     p.leftCount=label(p.left,"",nil,colors.muted)
     p.rightTitle=label(p.right,"QUEST CHAIN / REWARDS / INFORMATION","GameFontNormal",colors.gold)
     p.listScroll,p.listContent=scroll(p.left)
     p.detailScroll,p.detailContent=scroll(p.right)
-    p.listRows,p.detailWidgets={},{}
+    p.listRows,p.detailWidgets,p.rewardSlots,p.chainCards={},{},{},{}
+    p.mapTitle=label(p.map,"ZONE MAP","GameFontNormal",colors.gold)
+    p.mapNote=label(p.map,"",nil,colors.muted)
+    p.mapArt=CreateFrame("Frame",nil,p.map)
+    if p.mapArt.SetClipsChildren then p.mapArt:SetClipsChildren(true) end
+    p.mapEmpty=label(p.mapArt,"Map artwork unavailable.",nil,colors.muted)
+    p.mapTiles,p.mapPins={},{}
+    local icons={quest="Interface\\GossipFrame\\AvailableQuestIcon",flight="Interface\\Minimap\\Tracking\\FlightMaster",
+        inn="Interface\\Minimap\\Tracking\\Innkeeper",["item-area"]="Interface\\AddOns\\NQT\\LevelGuideItemPouch.tga"}
+    local function closeTooltip(f)
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(f) then GameTooltip:Hide() end
+    end
+    local function candidates(m)
+        local out,seen={},{}
+        for _,entry in ipairs(m.members or {m}) do
+            for _,q in ipairs(entry.quests or {}) do
+                if p.byID and p.byID[q.id] and p.byID[q.id].name==q.title and not seen[q.id] then
+                    out[#out+1]=q.id;seen[q.id]=true
+                end
+            end
+            if entry.kind=="item-area" and id(entry.questID) and p.byID and p.byID[entry.questID] and not seen[entry.questID] then
+                out[#out+1]=entry.questID;seen[entry.questID]=true
+            end
+        end
+        return out
+    end
+    local function pin()
+        local f=CreateFrame("Button",nil,p.mapArt)
+        f.circle=f:CreateTexture(nil,"ARTWORK");f.circle:SetAllPoints()
+        f.circle:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
+        f.icon=f:CreateTexture(nil,"OVERLAY")
+        f.count=label(f,"",nil,colors.ink)
+        f:RegisterForClicks("LeftButtonUp")
+        f:SetScript("OnEnter",function(self)
+            if not (self.marker and matches(p.snapshot) and p:IsVisible() and GameTooltip) then return end
+            GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+            GameTooltip:SetText(self.marker.name or "Map location")
+            for _,r in ipairs(safe(AT.GetSuggestedAtlasLocationLines,self.marker) or {}) do
+                GameTooltip:AddLine(r.title.." · "..r.detail,.9,.9,.85,true)
+            end
+            local list=candidates(self.marker)
+            if #list>0 then GameTooltip:AddLine(#list>1 and "Click to cycle local quests" or "Click to review this quest",1,.8,.4,true) end
+            GameTooltip:Show()
+        end)
+        f:SetScript("OnLeave",closeTooltip);f:SetScript("OnHide",closeTooltip)
+        f:SetScript("OnClick",function(self)
+            if not (self.marker and self:IsVisible() and p:IsVisible() and matches(p.snapshot)) then return end
+            local list=candidates(self.marker)
+            if #list>0 then
+                local n=1
+                for i,v in ipairs(list) do if p.selected==v then n=i%#list+1;break end end
+                p:Select(list[n])
+            end
+        end)
+        return f
+    end
+    function p:PaintMap()
+        if not self.mapW then return end
+        for _,f in ipairs(self.mapTiles) do f:Hide() end
+        for _,f in ipairs(self.mapPins) do f.marker=nil;f:Hide() end
+        local art=self.atlas and self.atlas.art
+        local w,h=self.mapArt:GetWidth(),self.mapArt:GetHeight()
+        if not (art and type(art.width)=="number" and art.width>0 and type(art.height)=="number" and art.height>0
+            and type(art.tiles)=="table" and #art.tiles>0 and w>0 and h>0) then
+            box(self.mapEmpty,self.mapArt,8,math.max(4,h/2-12),math.max(1,w-16),36)
+            self.mapEmpty:Show();self.mapNote:SetText("Exact map locations are unavailable.");return
+        end
+        self.mapEmpty:Hide()
+        local scale=math.min(w/art.width,h/art.height)
+        local aw,ah=art.width*scale,art.height*scale
+        local x0,y0=(w-aw)/2,(h-ah)/2
+        for i,t in ipairs(art.tiles) do
+            local f=self.mapTiles[i]
+            if not f then f=self.mapArt:CreateTexture(nil,"ARTWORK");self.mapTiles[i]=f end
+            f:SetTexture(t.file)
+            if f.SetDrawLayer then f:SetDrawLayer("ARTWORK",t.sublevel or 0) end
+            if f.SetTexCoord then f:SetTexCoord(0,t.u or 1,0,t.v or 1) end
+            box(f,self.mapArt,x0+t.x*scale,y0+t.y*scale,t.w*scale,t.h*scale);f:Show()
+        end
+        local markers=safe(AT.ClusterSuggestedAtlasDisplay,self.atlas,{quest=true,flight=true,inn=true,["item-area"]=true},aw,ah) or {}
+        local n=0
+        for _,m in ipairs(markers) do
+            if icons[m.kind] and type(m.x)=="number" and m.x>=0 and m.x<=1 and type(m.y)=="number" and m.y>=0 and m.y<=1 then
+                n=n+1
+                local f=self.mapPins[n] or pin();self.mapPins[n]=f;f.marker=m
+                local selected=false
+                for _,q in ipairs(candidates(m)) do if q==self.selected then selected=true end end
+                local size=selected and 24 or 18
+                box(f,self.mapArt,math.max(0,math.min(w-size,x0+m.x*aw-size/2)),math.max(0,math.min(h-size,y0+m.y*ah-size/2)),size,size)
+                f.circle:SetShown(m.kind=="quest" or selected)
+                if f.circle.SetVertexColor then f.circle:SetVertexColor(selected and .42 or 1,selected and 1 or .8,selected and .58 or .35) end
+                local inset=m.kind=="quest" and 3 or 1
+                box(f.icon,f,inset,inset,size-2*inset,size-2*inset);f.icon:SetTexture(icons[m.kind])
+                local count=#candidates(m)
+                f.count:SetText(count>1 and tostring(count) or "")
+                box(f.count,f,size-10,size-12,12,12)
+                f:Show()
+            end
+        end
+        local c=self.atlas.coverage or {}
+        self.mapNote:SetText(("%d quest sites · %d flight · %d inns"):format(c.questStartLocations or 0,c.flightMasters or 0,c.innkeepers or 0))
+    end
     local function listRow(i)
         local f=p.listRows[i];if f then return f end
         f=theme.button(p.listContent,"",180,42,0,0,function(self)
@@ -164,16 +265,100 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
         p.detailY=p.detailY+h
     end
     local requested={}
-    local function itemName(i,budget)
-        local name,_,_,_,_,_,_,_,_,icon=safe(C_Item and C_Item.GetItemInfo,i)
+    local function itemInfo(i,budget)
+        local name,link,quality,_,_,_,_,_,_,icon=safe(C_Item and C_Item.GetItemInfo,i)
+        local linkID=type(link)=="string" and tonumber(link:match("|Hitem:(%d+):") or link:match("|Hitem:(%d+)|h"))
+        if linkID~=i then link=nil end
         if not name and budget.n>0 and not requested[i] and type(C_Item and C_Item.RequestLoadItemDataByID)=="function" then
             requested[i]=true;budget.n=budget.n-1;pcall(C_Item.RequestLoadItemDataByID,i)
         end
-        return text(name) or ("Item #"..i.." (details unavailable)"),id(icon) and icon or nil
+        if not id(icon) then
+            local found,_,_,_,image=safe(C_Item and C_Item.GetItemInfoInstant,i)
+            if found==i and id(image) then icon=image end
+        end
+        return text(name) or ("Item #"..i.." (details unavailable)"),id(icon) and icon or nil,link,quality
+    end
+    local function rewardSlot()
+        local f=CreateFrame("Button",nil,p.detailContent)
+        local bg=theme.fill(f,nil,{.14,.13,.10,1});bg:SetAllPoints()
+        f.icon=f:CreateTexture(nil,"ARTWORK")
+        f.count=label(f,"",nil,colors.ink)
+        f.name=label(f,"","GameFontNormal",colors.gold)
+        f:SetScript("OnEnter",function(self)
+            if not (self.reward and p:IsVisible() and self:IsVisible() and matches(p.snapshot) and GameTooltip) then return end
+            local r=self.reward
+            GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+            if r.link and GameTooltip.SetHyperlink then
+                GameTooltip:SetHyperlink(r.link)
+            else
+                GameTooltip:SetText(r.name)
+                GameTooltip:AddLine("Verified reward item #"..r.id.."; native item details not loaded.",.85,.85,.85,true)
+            end
+            GameTooltip:Show()
+        end)
+        f:SetScript("OnLeave",closeTooltip);f:SetScript("OnHide",closeTooltip)
+        return f
+    end
+    local function rewards(items,choice,budget)
+        local entries={}
+        for _,r in ipairs(items or {}) do if id(r[1]) and id(r[2]) then entries[#entries+1]=r end end
+        if #entries==0 then return 0 end
+        line(choice and "Choose one reward:" or "You will receive:",colors.gold)
+        local cols=p.rightW>=395 and 2 or 1
+        local gap=5;local width=math.floor((p.rightW-20-gap*(cols-1))/cols)
+        for i,r in ipairs(entries) do
+            p.rewardIndex=p.rewardIndex+1
+            local f=p.rewardSlots[p.rewardIndex] or rewardSlot();p.rewardSlots[p.rewardIndex]=f
+            local name,icon,link,quality=itemInfo(r[1],budget)
+            f.reward={id=r[1],link=link,name=name}
+            local col=(i-1)%cols;local row=math.floor((i-1)/cols)
+            box(f,p.detailContent,col*(width+gap),p.detailY+row*46,width,42)
+            box(f.icon,f,3,3,36,36);f.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+            box(f.count,f,19,24,18,17);f.count:SetText(r[2]>1 and tostring(r[2]) or "")
+            box(f.name,f,44,3,width-47,36);f.name:SetText(name)
+            local qc=ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+            f.name:SetTextColor(qc and qc.r or .96,qc and qc.g or .9,qc and qc.b or .72)
+            f:Show()
+        end
+        p.detailY=p.detailY+math.ceil(#entries/cols)*46
+        return #entries
+    end
+    local function chainCard(i,n,name,st,col,selected,details)
+        p.chainIndex=p.chainIndex+1
+        local f=p.chainCards[p.chainIndex]
+        if not f then
+            f=CreateFrame("Frame",nil,p.detailContent)
+            f.bg=theme.fill(f,nil,{.12,.13,.15,1});f.bg:SetAllPoints()
+            f.edge=f:CreateTexture(nil,"ARTWORK")
+            f.connector=f:CreateTexture(nil,"ARTWORK")
+            f.num=label(f,"","GameFontNormal",colors.gold)
+            f.title=label(f,"","GameFontNormal",colors.ink)
+            f.state=label(f,"",nil,colors.muted)
+            f.links=label(f,"",nil,colors.muted)
+            p.chainCards[p.chainIndex]=f
+        end
+        local width=math.max(1,p.rightW-20)
+        local chosen=n.status=="ready" or n.status=="in_progress"
+        local h=details~="" and 72 or 51
+        box(f,p.detailContent,0,p.detailY,width,h)
+        f.bg:SetColorTexture(chosen and .24 or .12,chosen and .19 or .13,chosen and .09 or .15,1)
+        box(f.edge,f,0,0,3,h);f.edge:SetColorTexture(unpack(col))
+        box(f.connector,f,18,h,2,9);f.connector:SetColorTexture(.55,.48,.32,1)
+        f.connector:SetShown(i>0)
+        box(f.num,f,7,6,25,22);f.num:SetText(("%02d"):format(i))
+        box(f.title,f,36,4,width-40,23);f.title:SetText((selected and "SELECTED · " or "")..name)
+        box(f.state,f,36,26,width-40,20);f.state:SetText(st);f.state:SetTextColor(unpack(col))
+        box(f.links,f,36,44,width-40,26);f.links:SetText(details);f.links:SetShown(details~="")
+        if details~="" then
+            local actual=safe(f.links.GetStringHeight,f.links) or 26
+            h=math.max(h,46+actual+4);f:SetHeight(h);f.edge:SetHeight(h);box(f.connector,f,18,h,2,9)
+        end
+        f:Show();p.detailY=p.detailY+h+9
+        return f
     end
     function p:PaintDetail()
         if not self.rightW then return end
-        self.drawIndex,self.detailY=0,0
+        self.drawIndex,self.detailY,self.chainIndex,self.rewardIndex=0,0,0,0
         local q=self.byID and self.byID[self.selected]
         if not q then line("Select a local quest.",colors.muted,true)
         else
@@ -218,16 +403,22 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
                         end
                         if locked then st,col="Locked · prerequisite not completed",colors.amber end
                     end
-                    local lead=n.id==q.id and "SELECTED  " or ""
-                    line(("%02d   %s%s%s"):format(i,lead,id(n.level) and "["..n.level.."] " or "",name),n.id==q.id and colors.gold or colors.ink)
-                    line("       "..st,col)
-                    local edges=incoming[n.id] or {}
-                    for _,e in ipairs(edges) do
+                    local details={}
+                    for _,e in ipairs(incoming[n.id] or {}) do
                         local kind=e.kind=="hard_all" and "Requires" or e.kind=="hard_any" and "Alternative prerequisite"
-                            or "Recorded link (not a verified requirement)"
-                        line("       "..kind.." · step "..tostring(indices[e.from] or "?"),colors.muted)
+                            or "Recorded link"
+                        details[#details+1]=kind.." "..tostring(indices[e.from] or "?")
                     end
-                    if (outgoing[n.id] or 0)>1 then line("       Branch point · multiple recorded successors",colors.muted) end
+                    if (outgoing[n.id] or 0)>1 then details[#details+1]="Branch point" end
+                    local card=chainCard(i,n,(id(n.level) and "["..n.level.."] " or "")..name,st,col,n.id==q.id,table.concat(details," · "))
+                    -- Only a recorded, unambiguous single sequential edge receives a connector.
+                    local nextNode=chain.nodes[i+1]
+                    local linked=false
+                    if nextNode and outgoing[n.id]==1 then
+                        local links=incoming[nextNode.id] or {}
+                        linked=#links==1 and links[1].from==n.id
+                    end
+                    card.connector:SetShown(linked)
                 end
                 if #(chain.missingChoices or {})>0 then line("Some prerequisite alternatives are not identified.",colors.muted) end
             else line("No matching recorded chain found.",colors.muted) end
@@ -238,19 +429,12 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
             line(xp~=nil and (xpLabel..": "..xp.." XP") or "XP reward unverified",xp~=nil and colors.ink or colors.muted)
             local r,d=rewardRef(n)
             if r then
-                line(r[1]==71619 and "Current-build equipment reference" or ("Prior-build equipment reference ("..r[1]..") · verify"),colors.muted)
+                line(r[1]==71619 and "Current-build item rewards" or ("Prior-build item rewards ("..r[1]..") · verify"),colors.muted)
                 if r[11] then line("Reward list is partial.",colors.muted) end
                 local budget={n=8}
-                local count=0
-                for group=9,10 do for _,it in ipairs(r[group] or {}) do
-                    if id(it[1]) and id(it[2]) then
-                        local name,icon=itemName(it[1],budget)
-                        line((icon and ("|T"..icon..":15|t  ") or "")..(group==10 and "Choice · " or "Fixed · ")..name..(it[2]>1 and " ×"..it[2] or ""),colors.ink)
-                        count=count+1
-                    end
-                end end
-                if count==0 then line(r[11] and "No verified equipment reward in partial reference." or "No equipment items in recorded rewards.",colors.muted) end
-            else line("Equipment rewards not verified for this quest.",colors.muted) end
+                local count=rewards(r[9],false,budget)+rewards(r[10],true,budget)
+                if count==0 then line(r[11] and "No verified item reward in partial reference." or "No items in recorded rewards.",colors.muted) end
+            else line("Item rewards not verified for this quest.",colors.muted) end
             line(" ",colors.muted)
             line("03  QUEST INFORMATION",colors.gold,true)
             local stat,col=status(q);line(stat,col)
@@ -279,14 +463,20 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
             end
         end
         for i=self.drawIndex+1,#self.detailWidgets do self.detailWidgets[i]:Hide() end
+        for i=self.rewardIndex+1,#self.rewardSlots do self.rewardSlots[i].reward=nil;self.rewardSlots[i]:Hide() end
+        for i=self.chainIndex+1,#self.chainCards do self.chainCards[i]:Hide() end
         self.detailContent:SetSize(math.max(1,self.rightW-20),math.max(1,self.detailY))
         self.detailScroll:SetVerticalScroll(math.min(self.detailScroll:GetVerticalScroll(),math.max(0,self.detailY-self.detailScroll:GetHeight())))
     end
     function p:Select(i)
         if not (self.byID and self.byID[i] and matches(self.snapshot)) then return end
-        self.selected=i;self.detailScroll:SetVerticalScroll(0);self:PaintList();self:PaintDetail()
+        self.selected=i;self.detailScroll:SetVerticalScroll(0);self:PaintList();self:PaintDetail();self:PaintMap()
     end
     function p:Refresh(s,place,wanted)
+        if self.snapshot~=s or self.atlasPlace~=place then
+            self.atlas=matches(s) and place and safe(AT.BuildSuggestedLevelingAtlas,place,s) or nil
+            self.atlasPlace=place
+        end
         self.snapshot=s
         local old=self.place
         self.place=place and place.id
@@ -297,19 +487,29 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
         self.head:SetText(place and (place.name.." · Local quest review") or "Local quest review")
         self.sub:SetText(matches(s) and "Select a quest to inspect its full recorded chain, rewards and information."
             or "Waiting for the current character and quest history.")
-        self:PaintList();self:PaintDetail()
+        self:PaintList();self:PaintDetail();self:PaintMap()
     end
     function p:Layout(w,h)
-        local usable=math.max(300,w-38);self.leftW=math.floor(usable*.37);self.rightW=usable-self.leftW
-        local height=math.max(120,h-115)
+        local usable=math.max(300,w-42)
+        local height=math.max(120,h-147)
+        local wide=usable>=820
+        self.leftW=math.floor(usable*(wide and .27 or .42))
+        self.mapW=wide and math.floor(usable*.35) or self.leftW
+        self.rightW=wide and usable-self.leftW-self.mapW or usable-self.leftW
+        local listH=wide and height or math.floor((height-8)*.49)
+        local mapH=wide and height or height-8-listH
         box(self.head,self,17,77,usable,24);box(self.sub,self,17,101,usable,20)
-        box(self.left,self,17,127,self.leftW,height-20)
-        box(self.right,self,25+self.leftW,127,self.rightW,height-20)
+        box(self.left,self,17,127,self.leftW,listH)
+        box(self.map,self,wide and 25+self.leftW or 17,wide and 127 or 135+listH,self.mapW,mapH)
+        box(self.right,self,wide and 33+self.leftW+self.mapW or 25+self.leftW,127,self.rightW,height)
         box(self.leftTitle,self.left,8,6,self.leftW-16,22);box(self.leftCount,self.left,8,28,self.leftW-16,17)
         box(self.rightTitle,self.right,9,6,self.rightW-18,24)
-        box(self.listScroll,self.left,8,50,self.leftW-16,height-76)
-        box(self.detailScroll,self.right,10,35,self.rightW-20,height-61)
-        self:PaintList();self:PaintDetail()
+        box(self.listScroll,self.left,8,50,self.leftW-16,math.max(1,listH-56))
+        box(self.detailScroll,self.right,10,35,self.rightW-20,math.max(1,height-41))
+        box(self.mapTitle,self.map,8,6,self.mapW-16,21)
+        box(self.mapArt,self.map,5,31,self.mapW-10,math.max(1,mapH-64))
+        box(self.mapNote,self.map,8,math.max(31,mapH-29),self.mapW-16,28)
+        self:PaintList();self:PaintDetail();self:PaintMap()
     end
     if p.RegisterEvent then
         for _,e in ipairs({"GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT"}) do pcall(p.RegisterEvent,p,e) end
