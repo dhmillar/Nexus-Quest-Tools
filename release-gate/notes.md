@@ -1,10 +1,11 @@
-# Nexus Quest Tools 1.5.2321
+# Nexus Quest Tools 1.5.2322
 
-## Level Guide: verified hand-in previews
-- Restored missing read-only capital hand-in itinerary tabs on Forever 71542 and 71619. Six exact capital chart IDs, native identities and parent-continent relationships are corroborated by the build-specific UiMap records. A native Type 2 or Type 3 city chart now works when its ordinary identity agrees, and conflicting named-city records are withheld.
-- In the recorded current-build courier fixtures, Letter to Stormpike and Delivering Closure now expose a deliberate Hand-in map action for Ironforge and Stormwind, even when the native city chart uses Type 2. No map opens automatically and no waypoint, quest tracking, route geometry, or travel authority changes.
-- Restored Steps recipient labels for six independently corroborated 71619 quest templates and fifteen prior 71542 templates (including Fiora Longears, Alanndarian Nightsong, Lieutenant Doren, and Thundris Windweaver). Exact native title/quest identity, faction/class/level, existing signed hand-in records, current objective and source AreaTable/UiMapAssignment data support each named locality. Missing or contradictory evidence remains unverified.
-- For the confirmed Fiora Longears offer in Wetlands, Steps now identifies the recipient in Dustwallow Marsh and the deliberate Hand-in map button opens that area's chart, without implying a ready reward or walking route.
+## Level Guide: clearer quest instructions before and after pickup
+- Restored detailed recorded field directions for 29 independently corroborated current Forever 71619 quest templates and 50 preceding 71542 templates. The existing exact direction is only shown when its signed quest title, minimum/quest levels, area, race/class and objective vector agree with the recorded native source.
+- In the confirmed mock Westfall and Elwynn offer fixtures, Poor Old Blanchy now explains the farms southwest of the wagon and The Jasperlode Mine shows the Tower of Azora landmark. Existing eligibility and XP results are unchanged.
+- Restored the recorded-objective panel for 13 current and 21 preceding source-verified single objective held quests when the native objective details are genuinely unavailable. The Follow view clearly labels progress unavailable; actual hydrated counts override the recorded brief. Exact visible log identity, ordinary outdoor chart, faction, class, objective template, and negative completion/failure/readiness checks are required. No inferred objective completion, navigation position, or additional waypoint action.
+- Missing, conflicting, secret, unreadable or unsupported identity data does not become confirmed progress. No route geometry, tracking, or actual in-client test changes.
 
 ## Verification
-- 1,415 offline checks including controlled baseline results: 497 exact capital chart/legacy/unknown guards, 64 courier UI and stale controls, 493 exact named hand-in scope/identity guards, 16 actual Steps/hand-in preview checks, 345 packaged routing checks. All 136 Lua 5.1 modules compiled; deterministic reversible 161-file archive. No actual WoW client or SavedVariables access.
+- 5,129 offline checks: 2,279 exact direction guards and legacy parity; 28 actual Guide pickup Steps checks; 2,433 held brief identity and progress controls; 44 mock Follow selection/acceptance/hydration checks; 345 packaged routing checks.
+- All 136 Lua 5.1 modules parsed; deterministic 161-file ZIP and forward/reverse source patch verified. No actual WoW client or SavedVariables access.
