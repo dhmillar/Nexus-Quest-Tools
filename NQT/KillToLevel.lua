@@ -1,6 +1,7 @@
 local _, AT = ...
 -- Estimate only from completed, localized native kill-XP notifications that
--- can be paired with the player's visible, recently defeated target. This
+-- can be paired with the player's visible, recently observed target type.
+-- A named kill award can arrive after the target disappears. This
 -- deliberately does not read the combat log, infer restricted target data,
 -- automate input, or guess a monster's XP from a cross-expansion formula.
 local min, max, floor, ceil = math.min, math.max, math.floor, math.ceil
@@ -39,6 +40,9 @@ local formatKeys={
     {"COMBATLOG_XPGAIN_EXHAUSTION1_GROUP",true,"party"},
     {"COMBATLOG_XPGAIN_EXHAUSTION1_RAID",true,"raid"},
     {"COMBATLOG_XPGAIN_EXHAUSTION1",true},
+    {"COMBATLOG_XPGAIN_EXHAUSTION2_GROUP",true,"party"},
+    {"COMBATLOG_XPGAIN_EXHAUSTION2_RAID",true,"raid"},
+    {"COMBATLOG_XPGAIN_EXHAUSTION2",true},
     {"COMBATLOG_XPGAIN_FIRSTPERSON_GROUP",false,"party"},
     {"COMBATLOG_XPGAIN_FIRSTPERSON_RAID",false,"raid"},
     {"COMBATLOG_XPGAIN_FIRSTPERSON",false},
@@ -82,6 +86,17 @@ local function buildPatterns()
         end
     end
 end
+local function displayName(value)
+    -- Use only the visible name of a readable native unit hyperlink.
+    -- Ignore the hyperlink payload; never recover identities from it.
+    local name=str(value)
+    if not name then return end
+    local stripped=name:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+    local shown=stripped:match("^|Hunit:[^|]+|h%[([^|]+)%]|h$")
+    if shown then stripped=shown end
+    if stripped:find("|",1,true) then return end
+    return str(stripped)
+end
 local function parseXP(message)
     if not str(message) and not (plain(message) and type(message)=="string" and #message>0 and #message<=1024) then return end
     if not patterns then buildPatterns() end
@@ -90,18 +105,20 @@ local function parseXP(message)
         if #caps==#p.slots then
             local a={}
             for i,idx in ipairs(p.slots) do a[idx]=caps[i] end
-            local name,xp=str(a[1]),tonumber(a[2])
+            local name,xp=displayName(a[1]),tonumber(a[2])
             if name and num(xp) and xp>0 and xp<=100000000 and xp==floor(xp) then return name,xp,p.rested,p.group end
         end
     end
 end
 
 local samples,order={},{}
-local target,lastDead,serial,epoch=nil,nil,0,0
+local target,lastDead,lastLive,lastEstimate,serial,epoch=nil,nil,nil,nil,0,0
+local retired,claimed,seenLines={},{},{}
 local context
 local function clearObservations()
     samples,order={},{}
-    target,lastDead=nil,nil
+    retired,claimed,seenLines={},{},{}
+    target,lastDead,lastLive,lastEstimate=nil,nil,nil,nil
     serial=serial+1
     epoch=epoch+1
 end
@@ -114,11 +131,15 @@ local function playerContext()
     if size and size>0 and not raidKnown then return end
     local amount,restKnown=read(GetXPExhaustion)
     local rest=restKnown and (amount==nil or num(amount)~=nil) and ((num(amount) or 0)>0 and "rested" or "normal") or "unknown"
-    if not level or level<=0 or not size or size<0 then return end
+    if not level or level<=0 or not size or size<0 or rest=="unknown" then return end
     return tostring(level)..":"..tostring(size)..":"..(raid==true and "raid" or (size>0 and "party" or "solo"))..":"..rest,rest,size,raid==true
 end
 local function ensureContext()
     local key,rest,size,raid=playerContext()
+    -- A temporarily unavailable ordinary API is not proof the context
+    -- changed. Retain the previous observations, but do not consume or
+    -- display them until the current context is positively readable.
+    if not key then return end
     if key~=context then clearObservations();context=key end
     return key,rest,size,raid
 end
@@ -141,9 +162,22 @@ local function readTarget()
     if attack~=true and not (deathKnown and dead==true and same) then return end
     return {name=name,level=level,guid=guid,classification=classification,key=name..":"..tostring(level)..":"..classification,dead=deathKnown and dead==true,serial=serial}
 end
+local function retireObserved()
+    local r=lastLive
+    if not r or r.epoch~=epoch or now()-r.at>60 or r.serial~=serial or claimed[r.serial] then return end
+    if retired[#retired] and retired[#retired].serial==r.serial then return end
+    local copy={name=r.name,key=r.key,serial=r.serial,epoch=epoch,at=now()}
+    retired[#retired+1]=copy
+    while #retired>8 do table.remove(retired,1) end
+end
 local function observe()
     if not ensureContext() then return end
     local live=readTarget()
+    if live and not live.dead then
+        lastLive={name=live.name,key=live.key,serial=live.serial,epoch=epoch,at=now()}
+    elseif live==nil and read(UnitExists,"target")==false then
+        retireObserved()
+    end
     if live and live.dead and target and not target.dead and target.serial==live.serial and target.name==live.name and target.level==live.level and (not target.guid or not live.guid or target.guid==live.guid) then
         if not lastDead or lastDead.serial~=live.serial or lastDead.key~=live.key or (lastDead.guid and live.guid and lastDead.guid~=live.guid) then
             lastDead={name=live.name,key=live.key,level=live.level,guid=live.guid,serial=live.serial,at=now(),epoch=epoch}
@@ -158,21 +192,44 @@ local function remember(key,xp)
         if #order>=128 then samples[table.remove(order,1)]=nil end
         row={};samples[key]=row;order[#order+1]=key
     end
-    if row.at and now()-row.at>1200 then for i=#row,1,-1 do row[i]=nil end end
+    if row.at and now()-row.at>1200 then for i=#row,1,-1 do row[i]=nil end;row.estimated=nil end
     row[#row+1]=xp
     while #row>3 do table.remove(row,1) end
     row.at=now()
 end
-local function accept(name,xp,rested,group,atEpoch)
-    local _,rest,size,raid=ensureContext()
-    if atEpoch~=epoch or not lastDead or lastDead.epoch~=epoch or lastDead.used or now()-lastDead.at>1.5 or lastDead.name~=name then return false end
-    -- Avoid keeping a last partially rested kill for a normal-XP estimate.
+local function accept(name,xp,rested,group,atEpoch,atSerial)
+    local key,rest,size,raid=ensureContext()
+    if not key or atEpoch~=epoch then return false end
+    -- A change in the active rested/group context invalidates the sample.
     if rest=="unknown" or (rest=="rested")~=rested then return false end
     if group=="party" and (size==0 or raid) or group=="raid" and not raid then return false end
-    -- Name and readable dead target observation match; one sample per
-    -- observed target death even if duplicate native messages are delivered.
-    lastDead.used=true
-    remember(lastDead.key,xp)
+    local receipt
+    if lastDead and lastDead.epoch==epoch and lastDead.serial<=atSerial and lastDead.name==name and now()-lastDead.at<=2 then
+        if claimed[lastDead.serial] then return false end
+        receipt=lastDead
+    else
+        -- The client's readable NAMED kill-XP message supplies kill evidence.
+        -- A recently retired visible target supplies a type estimate, not
+        -- proof of a particular dead GUID. Reject ambiguous known types.
+        local key
+        for i=#retired,1,-1 do
+            local r=retired[i]
+            if r.epoch==epoch and r.serial<=atSerial and now()-r.at<=2 and r.name==name then
+                if key and key~=r.key then return false end
+                key=r.key
+                if not claimed[r.serial] and not receipt then receipt=r end
+            end
+        end
+        if receipt and target and target.name==name and target.key~=receipt.key then return false end
+        if receipt and lastLive and lastLive.name==name and lastLive.key~=receipt.key and now()-lastLive.at<=2 then return false end
+    end
+    if not receipt or claimed[receipt.serial] then return false end
+    claimed[receipt.serial]=now()
+    -- Bound duplicate tracking to the lifetime of possible receipts.
+    for key,at in pairs(claimed) do if now()-at>4 then claimed[key]=nil end end
+    remember(receipt.key,xp)
+    if receipt~=lastDead then samples[receipt.key].estimated=true end
+    lastEstimate={key=receipt.key,name=receipt.name}
     return true
 end
 local function xpState()
@@ -260,7 +317,7 @@ local function makeWidget()
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
             GameTooltip:SetText("Kill-to-Level Counter",.36,.88,.78)
             GameTooltip:AddLine("Drag the widget to move it. Drag its bottom-right corner to resize.",1,1,1,true)
-            GameTooltip:AddLine("Uses up to three recent, observed XP awards for the same defeated target type and level. Estimates change with rested XP, group and other bonuses.",.75,.8,.86,true)
+            GameTooltip:AddLine("Uses up to three recent named kill XP awards matched to the same observed target type and level. Estimates change with rested XP, group and other bonuses.",.75,.8,.86,true)
             GameTooltip:Show()
         end
     end)
@@ -272,19 +329,23 @@ local function render()
     makeWidget()
     local xp,maximum=xpState()
     local live=observe()
-    widget.targetText:SetText(live and live.name or "No enemy target")
+    local absent=read(UnitExists,"target")==false
+    local last=absent and playerContext()~=nil and lastEstimate
+    if last and (not samples[last.key] or now()-(samples[last.key].at or 0)>1200) then last=nil end
+    local shown=live or last
+    widget.targetText:SetText(live and live.name or shown and ("Last: "..shown.name) or "No enemy target")
     if not xp or not maximum then
         widget.count:SetText("—");widget.subtitle:SetText("XP unavailable / max level");widget.progress:SetValue(0)
     else
         local remaining=max(0,maximum-xp)
         widget.progress:SetValue(xp/maximum)
-        local row=live and samples[live.key]
+        local row=shown and samples[shown.key]
         if row and row.at and now()-row.at<=1200 and #row>0 then
             local sum=0;for _,n in ipairs(row)do sum=sum+n end
             local average=sum/#row
             local count=average>0 and ceil(remaining/average) or nil
             widget.count:SetText(count and (count>99999 and "99k+" or tostring(count)).." kills" or "—")
-            widget.subtitle:SetText(compact(average).." XP/kill  •  "..compact(remaining).." XP to go")
+            widget.subtitle:SetText(compact(average)..(row.estimated and " est. XP/kill  •  " or " XP/kill  •  ")..compact(remaining).." XP to go")
         elseif live then
             widget.count:SetText("— kills")
             widget.subtitle:SetText("Kill target to calibrate XP")
@@ -312,25 +373,43 @@ function AT.RefreshKillToLevel()
     end
     if on then render() elseif widget then widget:Hide() end
 end
-events:SetScript("OnEvent",function(_,event,arg)
+events:SetScript("OnEvent",function(_,event,payload,...)
     if not enabled() then AT.RefreshKillToLevel();return end
-    if event=="PLAYER_TARGET_CHANGED" then serial=serial+1;target=nil
+    if event=="PLAYER_TARGET_CHANGED" then
+        retireObserved();serial=serial+1;target,lastLive=nil,nil
     elseif event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" or event=="GROUP_ROSTER_UPDATE" then
         context=nil;clearObservations()
-    elseif event=="PLAYER_XP_UPDATE" and (not plain(arg) or (arg~=nil and arg~="player")) then return
-    elseif event=="UNIT_HEALTH" and (not plain(arg) or arg~="target") then return
+    elseif event=="PLAYER_XP_UPDATE" and (not plain(payload) or (payload~=nil and payload~="player")) then return
+    elseif event=="UNIT_HEALTH" and (not plain(payload) or payload~="target") then return
     end
     observe()
     if event=="CHAT_MSG_COMBAT_XP_GAIN" then
-        local name,xp,rested,group=parseXP(arg)
+        local name,xp,rested,group=parseXP(payload)
         if name and xp then
-            local ticket,atSerial=epoch,serial
-            if not accept(name,xp,rested,group,ticket) and C_Timer and C_Timer.After then
-                C_Timer.After(.22,function()
-                    if not enabled() or ticket~=epoch or atSerial~=serial then return end
-                    observe()
-                    if accept(name,xp,rested,group,ticket) then render() end
-                end)
+            -- The native chat line ID is optional; match only positive,
+            -- readable IDs and expire in a bounded time window.
+            local line=num(select(10,...))
+            if line and line>0 and line==floor(line) then
+                if seenLines[line] then render();return end
+                seenLines[line]=now()
+                local count=0
+                for k,at in pairs(seenLines)do
+                    if now()-at>4 then seenLines[k]=nil else count=count+1 end
+                end
+                if count>64 then seenLines={[line]=now()} end
+            end
+            local ticket,atSerial,accepted=epoch,serial,false
+            accepted=accept(name,xp,rested,group,ticket,atSerial)
+            if not accepted and C_Timer and C_Timer.After then
+                -- Health/death and target-change updates may precede OR
+                -- follow the XP chat message; allow a finite settlement.
+                for _,delay in ipairs({.20,.55,1.0}) do
+                    C_Timer.After(delay,function()
+                        if accepted or not enabled() or ticket~=epoch then return end
+                        observe()
+                        if accept(name,xp,rested,group,ticket,atSerial) then accepted=true;render() end
+                    end)
+                end
             end
         end
     end
