@@ -1,12 +1,18 @@
-# Nexus Quest Tools 1.5.2327
+# Nexus Quest Tools 1.5.2328
 
-## Quest Search: distinguish faction branches and find related dungeon quests
+## Top 10 Zones: accurate solo XP comparison
 
-- Current WoW Forever build 71619 now displays Alliance or Horde beside 17 pairs of same-name quests when an exact title search yields the two source-matched catalogue records. The label keeps the original quest ID and category, and both rows remain visible and selectable. Examples include Stinky's Escape, Cleansing Felwood, The Western Post, The Coldbringer's Eye, and Krol'dok No More! There is no change to the character's actual acceptance eligibility, and no inferred faction for ambiguous or partial searches.
-- Restored the associated dungeon category for 11 exact current records that previously appeared under Unsorted: six Gnomeregan quests, two Krol'dok Stronghold quests, Lore for a Price (Uldaman), Lost Relic Carry (Excavation Site: Wetlands), and Bad News for Folkar (Alcaz Prison). The records now appear under their matching Search filter, while the global directory retains exactly the same quest IDs and count.
-- These are confirmed authored category associations, not in-instance objective or giver locations. Existing verified giver information, actual dungeon membership, plan admission, XP and navigation are unchanged. Related contacts may be outdoors. Current source title, level, AreaID, race/class and complete typed objective requirements must agree; contradictory, unsupported, or already-classified rows retain the existing behavior.
-- Blackrock Mountain's two multi-instance records remain Unsorted; an existing Undercity association remains intact. Earlier client builds preserve their separate verified behavior.
+- Current Forever build 71619 now excludes verified group-tagged, unconfirmed catalogue quests from the Solo Top 10 XP comparison. 132 exact current quest definitions were matched to publisher records. The player can still inspect those quests in the zone preview, where they are marked "Recorded group quest, excluded from Solo" and "NOT COUNTED". Their underlying rewards and offer status remain unchanged.
+- In the actual offline Level 20 Alliance fixture, Redridge's solo catalogue subtotal dropped from 14,015 to 8,815 XP because two group-tagged quests (2,650 and 2,550 XP) were no longer counted. Duskwood dropped from 14,340 to 10,690 XP. Darkshore's 12,900 XP remained unchanged and correctly rose to the first position in that scenario.
+- Switching the actual party selector to two players restores the applicable recorded comparison totals; switching back to Solo removes group-tagged references again. Confirmed group offers retain the existing independent party compatibility behavior. No changes to native acceptance eligibility, Journey routing, or reward values.
+
+## Level Guide: specific scripted objective instructions
+
+- Battle Recall: the current held quest and exact native event row now explain to use the Embroidered Scabbard at the Elderwild overlook and listen to the war veteran, instead of showing only the generic event caption.
+- A Thorny Solution: the guide and selected detail now identify the next unfinished seed location at the loyalist druid camp (inn, storage tower, or roadside trees). Finishing one event advances the instruction to the next verified unfinished row.
+- Memory Mist: selected quest details now explain to use the Enchanted Branch on wisps under Nordrassil's root canopy, show native progress, and advise obtaining the branch if the item's native requirement is incomplete. Finished or contradictory rows do not become new instructions.
+- These directions require exact current quest/owner/map/title, original authored objective identities and a complete compatible native progress vector. No new coordinates, markers, or readiness/credit assumptions are created. Older and unsupported builds retain their existing behavior.
 
 ## Verification
-- 942 offline checks: 323 actual faction query/UI checks, 18 actual Horde viewer checks, 256 category/filter/guard checks, 345 packaged routing assertions. Verified direct publisher quest identities/AreaTable category matches, actual mock Quest Search results and clicks for both factions, current/legacy and contradictory-record guards, exact unchanged directory counts, and the packaged routing acceptance test.
-- All 136 Lua 5.1 modules parsed; deterministic 161-file archive and reversible two-file patch. No actual game client or SavedVariables access.
+- 3,452 offline assertions: 2,809 actual ranking/party-selector/zone-preview and exhaustive current group identity checks; 16 confirmed group offer parity checks; 282 scripted objective native progress, actual Guide and Browse UI, completion and legacy controls; 345 packaged routing checks.
+- All 136 Lua 5.1 modules parsed; deterministic 161-file archive and reversible three-file patch. No actual WoW client or SavedVariables access.

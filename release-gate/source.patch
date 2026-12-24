@@ -1,123 +1,363 @@
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -396,20 +396,45 @@
-     [95991]={95992,"Alliance","WANTED: Ghostmaw",16591,42},
-     [97173]={97198,"Alliance","Blackmaw Magic",16554,59},
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -13732,6 +13732,108 @@
+         [477504]={271912,6,"tarantula egg destroyed","Destroy the Tarantula Eggs at Alther's Mill. Eggs destroyed: %d/%d."},
+     },
  }
-+-- Exact 71619 publisher title/area/level/opposite-race-mask pairs.
-+-- A pair must still be exactly the two displayed catalogue matches.
-+local sameTitleFaction71619={
-+    [1222]={1270,"Alliance","Stinky's Escape",15,37},
-+    [4101]={4102,"Alliance","Cleansing Felwood",361,55},
-+    [89001]={91488,"Alliance","Home on the Range",16,48},
-+    [89015]={91611,"Alliance","Deadliest Catch",16,56},
-+    [91881]={94782,"Alliance","The Western Post",616,57},
-+    [92433]={97119,"Alliance","Now We're Cooking",616,57},
-+    [92449]={95026,"Alliance","Blight No More",616,58},
-+    [92591]={92592,"Alliance","Final Death",616,59},
-+    [92609]={95027,"Horde","Feathers in Flight",616,57},
-+    [92646]={93835,"Horde","Confront Lorthuna",16593,12},
-+    [94745]={94889,"Horde","Carving a Path",16591,44},
-+    [94768]={94890,"Horde","Bring Me His Head",16591,46},
-+    [94972]={94984,"Horde","Tome of Twilight",16842,44},
-+    [94974]={94981,"Horde","Key Ingredients",16842,41},
-+    [95991]={95992,"Alliance","WANTED: Ghostmaw",16591,42},
-+    [96773]={97196,"Alliance","The Coldbringer's Eye",722,41},
-+    [94969]={95056,"Alliance","Krol'dok No More!",16842,42},
++-- Current 71619 source-authored non-kill actions. Native objective
++-- records may omit IDs; the entire matched typed caption/count vector,
++-- exact current character and quest log, and original area must agree.
++-- These directions are display only, not coordinates or macro targets.
++do
++local currentScripted71619={
++    [96550]={54,58,"Battle Recall",{{1,255038,1}},
++        {{"monster","War Veteran's story told",473552,255038,1,0,
++            "Use the Embroidered Scabbard at the overlook in Elderwild, then listen to the war veteran's story."}}},
++    [93547]={57,60,"A Thorny Solution",{{3,0,1},{3,0,1},{3,0,1}},
++        {{"object","Thorn seed planted near inn",466733,613773,1,0,"Plant a thorn seed by the inn at the loyalist druid camp."},
++         {"object","Thorn seed planted near storage tower",475072,659199,1,1,"Plant a thorn seed by the storage tower at the loyalist druid camp."},
++         {"object","Thorn seed planted near group of trees",475073,659200,1,2,"Plant a thorn seed by the trees near the road at the loyalist druid camp."}}},
++    [96303]={54,60,"Memory Mist",{{1,264715,5},{2,273857,1}},
++        {{"monster","Wisp released",472842,264715,5,0,"Use the Enchanted Branch on wisps under Nordrassil's root canopy. Wisps released: %d/%d."},
++         {"item","Enchanted Branch",472978,273857,1,1,"Obtain the Enchanted Branch before continuing."}}},
 +}
- local sameTitleFactionBuild
- local function factionBranchScope()
-     if sameTitleFactionBuild~=nil then return sameTitleFactionBuild end
-     local get=GetBuildInfo
-     local ok,version,build
-     if plain(get) and type(get)=="function" then ok,version,build=pcall(get) end
--    sameTitleFactionBuild=not not (ok and plain(version) and version=="1.60.1"
--        and plain(build) and (build==71542 or build=="71542") and call(GetLocale)=="enUS")
-+    sameTitleFactionBuild=false
-+    if ok and plain(version) and version=="1.60.1" and plain(build) and call(GetLocale)=="enUS" then
-+        if build==71542 or build=="71542" then sameTitleFactionBuild=71542
-+        elseif build==71619 or build=="71619" then sameTitleFactionBuild=71619 end
-+    end
-     return sameTitleFactionBuild
- end
- local function annotateFactionBranches(found,total,offset,input)
-     if offset~=0 or total~=2 or #found~=2 then return end
-     local a,b=found[1],found[2]
--    local pair=sameTitleFaction[a.id]
-+    local build=factionBranchScope()
-+    local pair=build==71619 and sameTitleFaction71619[a.id] or build==71542 and sameTitleFaction[a.id]
-     if not (pair and b.id==pair[1] and a.source=="catalog" and b.source=="catalog"
-         and a.title==pair[3] and b.title==a.title and input:lower()==a.title:lower()
-         and a.level==pair[5] and b.level==a.level and a.zoneKey==b.zoneKey and a.zoneKey~="unknown") then return end
-@@ -421,7 +446,7 @@
-         and field(first,3)==pair[4] and field(second,3)==pair[4]
-         and field(first,2)==pair[5] and field(second,2)==pair[5]
-         and field(first,5)==(pair[2]=="Alliance" and alliance or horde)
--        and field(second,5)==(opposite=="Alliance" and alliance or horde) and factionBranchScope() then
-+        and field(second,5)==(opposite=="Alliance" and alliance or horde) then
-         a.branchFaction,b.branchFaction=pair[2],opposite
-     end
- end
-@@ -509,6 +534,43 @@
-     [89340]={16335,"Preposterously Prosed Postage",60},
-     [89381]={16335,"Pin Cushion",60,true},
- }
-+-- Exact native 71619 quest AreaTable category joins. Quest Search only:
-+-- no addition to dungeon membership, playable availability, route or map
-+-- geometry. An existing non-unknown location or contrary source wins.
-+local searchDungeonCategory71619={
-+    [2199]={"Uldaman","Lore for a Price",37,41,1517,81,"55155555b1354c4d",0,{{2,2842,5}}},
-+    [2923]={"Gnomeregan","Tinkmaster Overspark",20,26,133,81,"ffffffffffffffff",0,{}},
-+    [2953]={"Gnomeregan","More Sparklematic Action",25,30,133,81,"ffffffffffffffff",0,{{2,9308,1},{3,0,300}}},
-+    [4601]={"Gnomeregan","The Sparklematic 5200!",25,30,133,81,"ffffffffffffffff",0,{{2,9308,1},{3,0,300}}},
-+    [4602]={"Gnomeregan","The Sparklematic 5200!",25,30,133,81,"ffffffffffffffff",0,{{2,9308,1},{3,0,300}}},
-+    [4603]={"Gnomeregan","More Sparklematic Action",25,30,133,81,"ffffffffffffffff",0,{{2,9308,1},{3,0,300}}},
-+    [4606]={"Gnomeregan","The Sparklematic 5200!",25,30,133,81,"ffffffffffffffff",0,{}},
-+    [94997]={"Krol'dok Stronghold","Lingering Essence",38,42,16842,0,"55155555b1354c4d",0,{}},
-+    [95056]={"Krol'dok Stronghold","Krol'dok No More!",40,42,16842,81,"aa2aaaaa4e0ab3b2",0,{}},
-+    [95810]={"Excavation Site: Wetlands","Lost Relic Carry",24,31,16732,81,"55155555b1354c4d",0,{{2,270865,1}}},
-+    [96369]={"Alcaz Prison","Bad News for Folkar",48,53,16620,81,"aa2aaaaa4e0ab3b2",0,{}},
-+}
-+local function currentSearchDungeonCategory(q,record,name,area,level)
-+    local w=searchDungeonCategory71619[q]
-+    if not w or factionBranchScope()~=71619 or name~=w[2] or area~=w[5] or level~=w[4] then return end
-+    if field(record,9)~=w[2] or field(record,1)~=w[3] or field(record,2)~=w[4]
-+        or field(record,3)~=w[5] or field(record,4)~=w[6] or field(record,5)~=w[7]
-+        or field(record,8)~=w[8] or call(AT.ForeverDungeonName,nil,w[1])~=w[1] then return end
-+    local goals=field(record,10)
-+    if type(goals)~="table" or #goals~=#w[9] then return end
++function AT.GetCurrentScriptedLevelGuideHint(q,s,rows)
++    local version,build=safe(GetBuildInfo)
++    local k=field(q,"id")
++    local r=positive(k) and currentScripted71619[k]
++    local d=r and field(AT.ForeverLevelGuideQuests,k)
++    local stamp=s and s.levelingOfferIdentity
++    if not (version=="1.60.1" and plain(build) and (build==71619 or build=="71619")
++        and safe(GetLocale)=="enUS" and d and field(d,9)==r[3] and field(d,1)==r[1] and field(d,2)==r[2]
++        and field(d,3)==616 and field(d,4)==0 and field(d,5)=="ffffffffffffffff" and field(d,8)==0
++        and q.name==r[3] and q.min==r[1] and q.level==r[2]
++        and q.held==true and q.confirmed==true and q.eligible==true and q.status=="In log"
++        and not (q.journeyFailed or q.journeyUnavailable or q.journeyReadyElsewhere)
++        and s.historyLoaded==true and s.pendingLogSlots==0 and s.listedQuestIDs and s.listedQuestIDs[k]
++        and s.completed and s.completed[k]==false
++        and not (s.hiddenQuestIDs and s.hiddenQuestIDs[k] or s.retiredPending and s.retiredPending[k]
++            or s.pendingAccepted and s.pendingAccepted[k] or s.duplicateListedQuestIDs and s.duplicateListedQuestIDs[k])
++        and stamp and type(stamp.owner)=="table" and stamp.owner==AT.char and validName(stamp.guid) and stamp.guid==safe(UnitGUID,"player")
++        and stamp.faction==safe(UnitFactionGroup,"player") and (stamp.faction=="Alliance" or stamp.faction=="Horde")
++        and stamp.level==s.level and stamp.level==safe(UnitLevel,"player")
++        and stamp.rawMapID==2482 and s.rawPlayerMap==2482 and s.currentMap==2482
++        and q.journeyNativeMap==2482 and safe(M and M.GetBestMapForUnit,"player")==2482
++        and safe(Q and Q.GetQuestUiMapID,k,false)==2482 and safe(IsInInstance)==false
++        and safe(IsIndoors)==false and safe(UnitOnTaxi,"player")==false
++        and safe(Q and Q.IsOnQuest,k)==true and safe(Q and Q.IsQuestFlaggedCompleted,k)==false
++        and safe(Q and Q.ReadyForTurnIn,k)==false and safe(Q and Q.IsFailed,k)==false
++        and safe(Q and Q.IsQuestDisabledForSession,k)==false) then return end
++    local m=mapInfo(2482)
++    if field(m,"mapID")~=2482 or field(m,"name")~="Mount Hyjal" or field(m,"mapType")~=3 or field(m,"parentMapID")~=1414 then return end
++    local index=safe(Q and Q.GetLogIndexForQuestID,k)
++    local row=positive(index) and index==floor(index) and safe(Q and Q.GetInfo,index)
++    if not (field(row,"questID")==k and field(row,"title")==r[3] and field(row,"isHeader")==false
++        and field(row,"isHidden")==false and field(row,"isTask")==false
++        and plain(row.questLogIndex) and (row.questLogIndex==nil or row.questLogIndex==index)
++        and plain(row.isComplete) and (row.isComplete==nil or row.isComplete==false or row.isComplete==0)) then return end
++    local goals=field(d,10)
++    if type(goals)~="table" or #goals~=#r[4] or not plain(rows) or type(rows)~="table" or #rows~=#r[5] then return end
 +    local n=0
-+    for k in pairs(goals) do
-+        if not id(k) or k>#w[9] then return end
-+        n=n+1
-+    end
-+    if n~=#w[9] then return end
-+    for i,t in ipairs(w[9]) do
++    for i in pairs(goals) do if not positive(i) or i~=floor(i) or i>#r[4] then return end;n=n+1 end
++    if n~=#r[4] then return end
++    for i,t in ipairs(r[4]) do
 +        local o=field(goals,i)
 +        if field(o,1)~=t[1] or field(o,2)~=t[2] or field(o,3)~=t[3] then return end
 +    end
-+    local scope="dungeon:"..(strlower or string.lower)(w[1]):gsub("’","'"):gsub("^the%s+",""):gsub("%s+$","")
-+    return scope,w[1]
++    local seen,amounts,pending={}, {},{}
++    n=0
++    for i,o in pairs(rows) do
++        n=n+1
++        if not positive(i) or i~=floor(i) or i>#r[5] or not plain(o) or type(o)~="table"
++            or not plain(o.isHidden) or o.isHidden==true then return end
++        local text,kind=field(o,"text"),field(o,"type")
++        local req,have,done=field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
++        if not (type(done)=="boolean" and number(req) and number(have) and have==floor(have) and have<=req
++            and done==(have==req) and validName(text)) then return end
++        local match
++        for j,t in ipairs(r[5]) do
++            if (kind==t[1] or kind=="gameObject" and t[1]=="object")
++                and req==t[5] and (text==t[2] or text==t[2]..": "..have.."/"..req) then
++                if match then return end
++                match=j
++            end
++        end
++        local t=match and r[5][match]
++        if not t or seen[match] then return end
++        local function aliases(keys,want)
++            for _,key in ipairs(keys) do local value=o[key]
++                if not plain(value) or value~=nil and value~=want then return false end
++            end
++            return true
++        end
++        local typ=t[1]=="monster" and 0 or t[1]=="item" and 1 or 2
++        if not (aliases({"questID","questId"},k) and aliases({"objectiveID","objectiveId"},t[3])
++            and aliases({"storageIndex"},t[6]) and aliases({"objectiveType","typeID","typeId"},typ)
++            and aliases({"npcID","npcId","monsterID","monsterId","creatureID","creatureId"},t[1]=="monster" and t[4] or nil)
++            and aliases({"objectID","objectId","gameObjectID","gameObjectId"},t[1]=="object" and t[4] or nil)
++            and aliases({"itemID","itemId"},t[1]=="item" and t[4] or nil)) then return end
++        seen[match]=true;amounts[match]=have
++        if not done then pending[match]=text end
++    end
++    if n~=#r[5] then return end
++    if k==96303 and pending[2] then return r[5][2][7],pending[2] end
++    for i,t in ipairs(r[5]) do
++        if pending[i] then return t[7]:format(amounts[i],t[5]),pending[i] end
++    end
 +end
- local cache
- local function build()
-     if cache then return cache end
-@@ -542,9 +604,13 @@
-                     if dungeon then key,label="dungeon:"..fold(dungeon),dungeon end
++end
+ local captureQuestTools={
+     [97176]={18752,"Exorcism Censer","the ","Make sure you have the Exorcism Censer before continuing.",475290},
+     [97663]={278515,"Mus'hale's Stolen Supplies",nil,"Recover Mus'hale's Stolen Supplies from the Dustbowl ogres first.",476287},
+@@ -19363,6 +19465,8 @@
+         -- Use this paint's ordinary objective rows, never a second query.
+         local pending=detailExploration and detailExploration(list)
+         if pending and #pending.pending>0 then return table.concat(pending.pending," ") end
++        local currentHint=snapshot and AT.GetCurrentScriptedLevelGuideHint(q,snapshot,list)
++        if currentHint then return currentHint end
+         if scriptedDetailReady then
+             local method=scriptedJourneyActions.SelectedDetail(q,snapshot,list)
+             if method then return method end
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
+--- a/NQT/LevelGuideBatchView.lua
++++ b/NQT/LevelGuideBatchView.lua
+@@ -3230,6 +3230,165 @@
+ end
+ -- Rank-only, current-build reward comparison. Do not convert catalog into
+ -- live availability, add a route, or change Auto/Journey ordering.
++-- Current-build source Group tag, checked against the ordinary bundled
++-- reference identity. This is a rank-only review, not a quest prohibition:
++-- recorded group quests remain inspectable and live offers have their own
++-- party-compatible proof. No general historical group-tag widening.
++do
++    local currentSoloGroup71619={
++        [55]={"Morbent Fel",20,32,10,"ffffffffffffffff",0},
++        [169]={"WANTED: Gath'Ilzogg",15,26,44,"ffffffffffffffff",0},
++        [193]={"Panther Mastery",28,40,33,"ffffffffffffffff",0},
++        [197]={"Raptor Mastery",28,43,33,"ffffffffffffffff",0},
++        [202]={"Colonel Kurzen",30,40,33,"ffffffffffffffff",0},
++        [206]={"Mai'Zoth",30,46,33,"ffffffffffffffff",0},
++        [208]={"Big Game Hunter",28,43,33,"ffffffffffffffff",0},
++        [211]={"Alas, Andorhal",50,60,28,"ffffffffffffffff",0},
++        [228]={"Mor'Ladim",28,35,10,"ffffffffffffffff",0},
++        [253]={"Bride of the Embalmer",20,30,10,"ffffffffffffffff",0},
++        [255]={"Mercenaries",15,19,38,"ffffffffffffffff",0},
++        [256]={"WANTED: Chok'sul",17,22,38,"ffffffffffffffff",0},
++        [303]={"The Dark Iron War",22,30,11,"ffffffffffffffff",0},
++        [304]={"A Grim Task",26,34,11,"ffffffffffffffff",0},
++        [314]={"Protecting the Herd",6,12,1,"ffffffffffffffff",0},
++        [474]={"Defeat Nek'rosh",23,32,11,"ffffffffffffffff",0},
++        [504]={"Crushridge Warmongers",30,40,36,"ffffffffffffffff",0},
++        [518]={"The Crown of Will",34,39,267,"ffffffffffffffff",0},
++        [540]={"Preserving Knowledge",20,38,267,"ffffffffffffffff",0},
++        [543]={"The Perenolde Tiara",30,40,1519,"ffffffffffffffff",0},
++        [613]={"Cracking Maury's Foot",30,44,33,"ffffffffffffffff",0},
++        [630]={"Message in a Bottle",45,51,33,"ffffffffffffffff",0},
++        [631]={"The Thandol Span",26,31,11,"ffffffffffffffff",0},
++        [639]={"Sigil of Strom",32,37,45,"aa2aaaaa4e0ab3b2",0},
++        [640]={"The Broken Sigil",32,40,45,"aa2aaaaa4e0ab3b2",0},
++        [652]={"Breaking the Keystone",30,42,45,"ffffffffffffffff",0},
++        [656]={"Summoning the Princess",30,50,45,"ffffffffffffffff",0},
++        [679]={"Call to Arms",30,40,45,"ffffffffffffffff",0},
++        [682]={"Stromgarde Badges",30,37,45,"ffffffffffffffff",0},
++        [684]={"WANTED: Marez Cowl",30,39,45,"ffffffffffffffff",0},
++        [685]={"WANTED: Otto and Falconcrest",30,40,45,"ffffffffffffffff",0},
++        [696]={"Attack on the Tower",30,39,45,"ffffffffffffffff",0},
++        [705]={"Pearl Diving",30,37,3,"ffffffffffffffff",0},
++        [706]={"Fiery Blaze Enchantments",40,45,3,"ffffffffffffffff",0},
++        [735]={"The Star, the Hand and the Heart",30,44,3,"55155555b1354c4d",0},
++        [762]={"An Ambassador of Evil",35,44,3,"ffffffffffffffff",0},
++        [969]={"Luck Be With You",55,60,618,"ffffffffffffffff",0},
++        [1090]={"Gerenzo's Orders",17,22,406,"ffffffffffffffff",0},
++        [1173]={"Challenge Overlord Mok'Morokk",38,45,15,"ffffffffffffffff",0},
++        [1448]={"In Search of The Temple",38,43,1519,"ffffffffffffffff",0},
++        [2935]={"Consult Master Gadrin",40,45,47,"ffffffffffffffff",0},
++        [2966]={"Seeing What Happens",45,50,1638,"ffffffffffffffff",0},
++        [2994]={"Saving Sharpbeak",40,51,47,"ffffffffffffffff",0},
++        [3127]={"Mountain Giant Muisek",40,50,357,"ffffffffffffffff",0},
++        [3181]={"The Horn of the Beast",40,48,51,"55155555b1354c4d",0},
++        [3911]={"The Last Element",48,54,1584,"ffffffffffffffff",0},
++        [4023]={"A Taste of Flame",52,54,46,"ffffffffffffffff",0},
++        [4182]={"Dragonkin Menace",48,54,46,"ffffffffffffffff",0},
++        [4787]={"The Ancient Egg",40,50,47,"ffffffffffffffff",0},
++        [5054]={"Ursius of the Shardtooth",53,56,618,"ffffffffffffffff",0},
++        [5056]={"Shy-Rotam",53,60,618,"ffffffffffffffff",0},
++        [5065]={"The Lost Tablets of Mosh'aru",40,58,139,"ffffffffffffffff",0},
++        [5098]={"All Along the Watchtowers",50,56,28,"ffffffffffffffff",0},
++        [5124]={"Fiery Plate Gauntlets",55,60,618,"ffffffffffffffff",0},
++        [5151]={"Hypercapacitor Gizmo",24,30,400,"ffffffffffffffff",0},
++        [5156]={"Verifying the Corruption",48,54,361,"ffffffffffffffff",0},
++        [5166]={"Breastplate of the Chromatic Flight",57,60,28,"ffffffffffffffff",0},
++        [5167]={"Legplates of the Chromatic Defier",57,60,28,"ffffffffffffffff",0},
++        [5168]={"Heroes of Darrowshire",50,56,139,"ffffffffffffffff",0},
++        [5264]={"Lord Maxwell Tyrosus",55,60,139,"ffffffffffffffff",0},
++        [5461]={"The Human, Ras Frostwhisper",57,60,28,"ffffffffffffffff",0},
++        [5803]={"Araj's Scarab",55,60,28,"ffffffffffffffff",0},
++        [5944]={"In Dreams",52,60,28,"ffffffffffffffff",0},
++        [6135]={"Duskwing, Oh How I Hate Thee...",56,60,139,"ffffffffffffffff",0},
++        [6136]={"The Corpulent One",56,60,139,"ffffffffffffffff",0},
++        [6145]={"The Crimson Courier",56,60,139,"ffffffffffffffff",0},
++        [6146]={"Nathanos' Ruse",56,60,139,"ffffffffffffffff",0},
++        [6182]={"The First and the Last",56,60,1519,"ffffffffffffffff",0},
++        [6570]={"Emberstrife",55,60,15,"ffffffffffffffff",0},
++        [7816]={"Gammerita, Mon!",44,48,47,"ffffffffffffffff",0},
++        [7845]={"Kidnapped Elder Torntusk!",46,51,47,"ffffffffffffffff",0},
++        [7847]={"Return to Primal Torntusk",46,51,47,"ffffffffffffffff",0},
++        [7862]={"Job Opening: Guard Captain of Revantusk Village",46,51,47,"ffffffffffffffff",0},
++        [8283]={"WANTED: Deathclasp, Terror of the Sands",54,59,1377,"ffffffffffffffff",0},
++        [8304]={"Dearest Natalia",58,60,1377,"ffffffffffffffff",0},
++        [8306]={"Into The Maw of Madness",58,60,1377,"ffffffffffffffff",0},
++        [8308]={"Brann Bronzebeard's Lost Letter",58,60,1377,"ffffffffffffffff",0},
++        [8332]={"Dukes of the Council",60,60,1377,"ffffffffffffffff",0},
++        [8481]={"The Root of All Evil",45,60,1769,"ffffffffffffffff",0},
++        [8551]={"The Captain's Chest",35,47,33,"ffffffffffffffff",0},
++        [8554]={"Facing Negolash",35,50,33,"ffffffffffffffff",0},
++        [8928]={"A Shifty Merchant",58,60,440,"ffffffffffffffff",0},
++        [8965]={"Components of Importance",58,60,25,"ffffffffffffffff",0},
++        [8986]={"More Components of Importance",58,60,25,"ffffffffffffffff",0},
++        [8988]={"More Components of Importance",58,60,25,"ffffffffffffffff",0},
++        [81919]={"Brought to Heel",45,54,4,"ffffffffffffffff",0},
++        [89015]={"Deadliest Catch",50,56,16,"55155555b1354c4d",0},
++        [91548]={"Vek'zol",44,55,4,"aa2aaaaa4e0ab3b2",0},
++        [91611]={"Deadliest Catch",50,56,16,"aa2aaaaa4e0ab3b2",0},
++        [91775]={"Book Return",1,6,12,"ffffffffffffffff",0},
++        [91777]={"Rare Books",1,7,12,"ffffffffffffffff",0},
++        [91794]={"Flags of Our Forebears",54,59,616,"aa2aaaaa4e0ab3b2",0},
++        [92169]={"Paying Back the Pact",54,59,616,"ffffffffffffffff",0},
++        [92329]={"Drum Up Trouble",54,60,616,"ffffffffffffffff",0},
++        [92833]={"Ve'han's Fall",54,60,616,"ffffffffffffffff",0},
++        [92858]={"WANTED: Ohk'zi",39,43,357,"55155555b1354c4d",0},
++        [92867]={"Ground to Keep",32,39,45,"ffffffffffffffff",0},
++        [93318]={"WANTED: Vulgara the Insatiable",4,9,16593,"ffffffffffffffff",0},
++        [93422]={"Blackthorne Blackout",54,60,616,"ffffffffffffffff",0},
++        [93444]={"Bait the Beast",56,60,616,"ffffffffffffffff",0},
++        [93604]={"Agamaggan's Blood",35,45,722,"ffffffffffffffff",0},
++        [94679]={"Snargl's Snout",36,40,16591,"55155555b1354c4d",0},
++        [94768]={"Bring Me His Head",38,46,16591,"aa2aaaaa4e0ab3b2",0},
++        [94890]={"Bring Me His Head",38,46,16591,"55155555b1354c4d",0},
++        [94926]={"Drop the Hammer",38,45,16591,"55155555b1354c4d",0},
++        [94962]={"Bloodmaster's Ring",36,42,16591,"aa2aaaaa4e0ab3b2",0},
++        [94965]={"Bloodmaster's Ring",36,44,16591,"aa2aaaaa4e0ab3b2",0},
++        [95120]={"WANTED: Old Rot-Chum",36,42,16591,"ffffffffffffffff",0},
++        [95273]={"Water of Hyjal",54,59,616,"ffffffffffffffff",0},
++        [95284]={"The Elite of the Elite",48,53,15,"aa2aaaaa4e0ab3b2",0},
++        [95882]={"WANTED: Scoutmaster Vargas",38,43,16591,"aa2aaaaa4e0ab3b2",0},
++        [95912]={"WANTED: Blademaster Kaijo",38,42,16591,"55155555b1354c4d",0},
++        [95991]={"WANTED: Ghostmaw",38,42,16591,"55155555b1354c4d",0},
++        [95992]={"WANTED: Ghostmaw",38,42,16591,"aa2aaaaa4e0ab3b2",0},
++        [95999]={"WANTED: Incinerator Gar'im",16,25,44,"55155555b1354c4d",0},
++        [96085]={"Upstream Contamination",36,42,16591,"55155555b1354c4d",0},
++        [96105]={"King of the Wild Plains",36,41,16591,"aa2aaaaa4e0ab3b2",0},
++        [96261]={"The Broodmother",23,30,215,"aa2aaaaa4e0ab3b2",0},
++        [96558]={"Soldier's Solace",56,60,616,"ffffffffffffffff",0},
++        [97005]={"Chol'aruk the Ravener",15,21,17,"55155555b1354c4d",0},
++        [97250]={"Wrongly Blamed, Justly Corrected",18,23,17,"aa2aaaaa4e0ab3b2",0},
++        [97405]={"Noise Complaints",38,44,33,"55155555b1354c4d",0},
++        [97821]={"Mirage Mirror",37,42,3,"ffffffffffffffff",0},
++        [98216]={"Understanding Our Present",23,31,11,"55155555b1354c4d",0},
++        [98283]={"Carnage",22,30,11,"ffffffffffffffff",0},
++        [98291]={"Death to the Dragonmaw",22,30,11,"55155555b1354c4d",0},
++        [98293]={"Forced Disarmament",22,30,11,"55155555b1354c4d",0},
++        [98297]={"Stopping the Cycle",24,34,11,"55155555b1354c4d",0},
++        [98310]={"Gleaning Our Future",24,32,11,"55155555b1354c4d",0},
++        [98403]={"Twisted Hatred",4,12,141,"ffffffffffffffff",0},
++        [98427]={"Ceasing Operations",5,12,215,"aa2aaaaa4e0ab3b2",0},
++        [98477]={"Unstable Magic",48,60,215,"aa2aaaaa4e0ab3b2",0},
++    }
++    function AT.IsVerifiedCurrentTop10GroupReference(q,row,s)
++        local version,build=read(GetBuildInfo)
++        if version~="1.60.1" or not ordinary(build) or tonumber(build)~=71619 or read(GetLocale)~="enUS" then return end
++        local w=type(q)=="table" and currentSoloGroup71619[q.id]
++        local d=w and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
++        if not (d and row and q.id==row.id and row.name==w[1] and q.name==w[1]
++            and q.min==w[2] and q.level==w[3] and q.status=="Recorded start"
++            and q.eligible==true and q.fits==true and row.action=="investigate" and row.actionable==false
++            and not (q.held or q.confirmed or q.journeyOffers or q.locked or q.journeyUnavailable
++                or row.projected or row.catalogDeferred or row.catalogRequirement or q.journeyActiveRepeat)
++            and s.completed and s.completed[q.id]==false and s.listedQuestIDs and s.pendingAccepted and s.hiddenQuestIDs
++            and not (s.listedQuestIDs[q.id] or s.pendingAccepted[q.id] or s.hiddenQuestIDs[q.id]
++                or s.retiredPending and s.retiredPending[q.id])
++            and d[9]==w[1] and d[1]==w[2] and d[2]==w[3] and d[3]==w[4] and d[4]==1 and d[5]==w[5] and d[8]==w[6]
++            and read(C_QuestLog and C_QuestLog.IsOnQuest,q.id)==false
++            and read(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,q.id)==false
++            and read(C_QuestLog and C_QuestLog.IsQuestDisabledForSession,q.id)==false) then return end
++        return true
++    end
++end
+ function AT.GetLevelingTop10XPComparison(area,level,review,solo,snapshot,scope)
+     local c=AT.GetLevelingCatalogComparison(area,level,review,solo)
+     c.rewardModel=true
+@@ -10731,6 +10890,10 @@
+                     detail=table.concat(evidence.pending," ")
                  end
              end
-+            local level=field(live,2) or field(old,2)
-+            if not development and not older[q] and not linked and (not key or key=="unknown") then
-+                local category,categoryLabel=currentSearchDungeonCategory(q,old,name,area,level)
-+                if category then key,label=category,categoryLabel end
-+            end
-             if development then key,label="internal","Internal catalog records" end
-             key,label=key or "unknown",label or unknown
--            local level=field(live,2) or field(old,2)
-             if not id(level) then level=nil end
-             local row={id=q,title=name,zoneKey=key,zoneLabel=label,level=level,previewMap=not development and field(place,"previewMap") or nil,
-                 source=development and "internal" or older[q] and "archive" or "catalog",observedBuild=older[q],normalized=fold(name)}
++        end
++        if not detail and first then
++            local hint,objective=read(AT.GetCurrentScriptedLevelGuideHint,q,s,list)
++            if hint and objective then detail,detailObjective=hint,objective end
+         end
+         if first then return {map=map,textOnly=true,objective=detailObjective or first,hint=detail,faction=faction,team=team} end
+     end
+@@ -14609,6 +14772,31 @@
+         if solo and d and d[4]==1 and d[9]==row.name and row.name==q.name then return true end
+         return comparison:RecordedPrerequisiteBeforeRemoteContact(area,row,s)
+     end
++    -- Top 10's current-build XP comparison is independent of the
++    -- historical recorded-contact/Journey review. In particular, do not
++    -- enable that older 71542 cohort for all of 71619.
++    function frame:Top10CatalogReview(s)
++        local active,solo=self:CatalogReviewScope(s)
++        if active then return comparison.exclude,solo,true end
++        local version,build=read(GetBuildInfo)
++        local t=s and s.levelingOfferIdentity
++        local tag=Enum and Enum.QuestTag and Enum.QuestTag.Group
++        if not (version=="1.60.1" and ordinary(build) and tonumber(build)==71619 and read(GetLocale)=="enUS"
++            and ordinary(tag) and tag==1 and s==w.result and s.size==1 and w.size==1
++            and s.historyLoaded==true and s.pendingLogSlots==0 and not w:HasQueuedGuideCensus()
++            and t and t.owner==AT.char and t.guid and t.guid==characterKey()
++            and t.level==s.level and s.level==read(AT.GetLiveLevelGuideLevel)
++            and (t.faction=="Alliance" or t.faction=="Horde") and t.faction==read(UnitFactionGroup,"player")
++            and id(t.class) and t.class==read(AT.ReadLevelGuideClassIdentity)
++            and id(t.race) and t.race==read(AT.ReadLevelGuideRaceIdentity)
++            and id(s.rawPlayerMap) and t.rawMapID==s.rawPlayerMap and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
++            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
++            and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true and read(IsInGroup)==false)) then return end
++        return comparison.currentSoloTop10Exclude,true,true
++    end
++    function comparison.currentSoloTop10Exclude(area,row,q,solo)
++        if solo and area.kind=="zone" then return read(AT.IsVerifiedCurrentTop10GroupReference,q,row,w.result) end
++    end
+     function frame:CatalogStats(area,s)
+         if not s then return end
+         local active,solo=self:CatalogReviewScope(s)
+@@ -14616,7 +14804,9 @@
+         if self.areaMode=="topZones" then
+             local stamp=s.levelingOfferIdentity
+             local scope=stamp and read(AT.LevelGuideCurrentRewardScope,AT.char,stamp.guid,stamp.faction,s.level)
+-            c=AT.GetLevelingTop10XPComparison(area,s.level,active and comparison.exclude,solo,s,scope)
++            local review,currentSolo,reviewed=self:Top10CatalogReview(s)
++            c=AT.GetLevelingTop10XPComparison(area,s.level,review,currentSolo,s,scope)
++            active=reviewed
+         else c=AT.GetLevelingCatalogComparison(area,s.level,active and comparison.exclude,solo) end
+         c.reviewed=active
+         return c
+@@ -19751,13 +19941,13 @@
+             -- Preserve the Journey/reference order, which has separate
+             -- locality and chapter rules. This board is a reward table.
+             comparison:CatalogOrder(areas,level)
+-            local active,solo=frame:CatalogReviewScope(w.result)
++            local review,solo=frame:Top10CatalogReview(w.result)
+             local stamp=w.result.levelingOfferIdentity
+             local scope=stamp and read(AT.LevelGuideCurrentRewardScope,AT.char,stamp.guid,stamp.faction,level)
+             local other,materials,current,ranked={},{},nil,{}
+             catalogByArea={}
+             for _,a in ipairs(areas) do
+-                local c=AT.GetLevelingTop10XPComparison(a,level,active and comparison.exclude,solo,w.result,scope)
++                local c=AT.GetLevelingTop10XPComparison(a,level,review,solo,w.result,scope)
+                 catalogByArea[a.id]=c
+                 if a.here and a.id==w.result.currentPlaceID and AT.LevelingPartyDeferredArea(a) then current=a end
+                 if c.totalCount>0 and c.known>0 then ranked[#ranked+1]=a
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -125,8 +365,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2326
-+## Version: 1.5.2327
+-## Version: 1.5.2327
++## Version: 1.5.2328
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
