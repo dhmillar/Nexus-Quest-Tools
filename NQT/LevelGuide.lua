@@ -9215,7 +9215,20 @@ function AT.GetLevelGuideHeldItemArea(q,rule,s)
     local stamp=s.levelingOfferIdentity
     local version,build=safe(GetBuildInfo)
     local side=safe(UnitFactionGroup,"player")
-    if not (version=="1.60.1" and (build=="71542" or build==71542)
+    local witness
+    if version=="1.60.1" and (build=="71619" or build==71619) then
+        -- Only these two verified cold-log joins otherwise appeared as
+        -- local work at their giver. Keep all other prior-client gates.
+        if k~=557 and k~=1069 then return end
+        witness=safe(AT.GetCurrentAtlasWorkWitness71619,k)
+        if not (type(witness)=="table" and rule[1]==witness[7] and chart==witness[8]
+            and rule[3]==2 and rule[4]==witness[9] and item==witness[10] and count==witness[11]
+            and q.name==witness[1] and q.min==witness[2] and q.level==witness[3]) then return end
+        local held,row,visible=logIdentity(k,true,true)
+        if not (held and visible==true and field(row,"title")==witness[1]
+            and field(row,"isTask")~=true and plain(row.isTask)) then return end
+    end
+    if not (version=="1.60.1" and (build=="71542" or build==71542 or witness)
         and Q==C_QuestLog and M==C_Map and q.held and q.confirmed and q.fits and q.eligible==true and q.status=="In log"
         and q.journeyMap==chart and q.journeyNativeMap==chart and not (q.journeyFailed or q.journeyUnavailable
             or q.lowXP or q.journeyActiveRepeat or q.journeyReadyElsewhere or q.levelingPayoutDelay)
@@ -9255,6 +9268,18 @@ function AT.GetLevelGuideHeldItemArea(q,rule,s)
         and field(o,"finished")==false and field(o,"numRequired")==count
         and number(n) and n==floor(n) and n<count) then return end
     for index in pairs(live) do if index~=1 then return end end
+    if witness then
+        for _,key in ipairs({"itemId","objectiveID","objectiveId","storageIndex"}) do
+            local v=o[key]
+            local expected=key=="itemId" and item or key=="storageIndex" and witness[13] or witness[12]
+            if not plain(v) or v~=nil and v~=expected then return end
+        end
+        local name=AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[item]
+        local line=field(o,"text")
+        local label,done,total
+        if validName(line) then label,done,total=line:match("^(.+):%s*(%d+)%s*/%s*(%d+)%s*$") end
+        if not (validName(name) and label==name and tonumber(done)==n and tonumber(total)==count) then return end
+    end
     local specific=heldCrossChartItems[k]
     if specific and exactLocalHeldObjective(k,chart)~=chart then return end
     local proof=AT.GetLevelGuideFollowHeldMapProof(q,"objectives",s)

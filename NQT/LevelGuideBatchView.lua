@@ -11073,6 +11073,79 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
     -- The wide forecast remains about unfinished quests the character
     -- can still pick up. Interrupt only an automatic departure for one
     -- precisely verified, ordinary final kill close to its native marker.
+    -- Exact 71542/71619 ordinary single-kill templates from native source
+    -- and existing signed objective spots. No new position, kill credit,
+    -- reward, or walking path; only the final-nearby review can use these.
+    local currentFinalNearbyKill={
+        [7]={"Kobold Camp Cleanup",1,2,9,"ffffffffffffffff",0,1429,"Kobold Vermin",6,10,380079,0,"Elwynn Forest",1415},
+        [9]={"The Killing Fields",8,15,40,"ffffffffffffffff",0,1436,"Harvest Watcher",114,20,381068,0,"Westfall",1415},
+        [15]={"Investigate Echo Ridge",1,3,9,"ffffffffffffffff",0,1429,"Kobold Worker",257,10,380062,0,"Elwynn Forest",1415},
+        [21]={"Skirmish at Echo Ridge",1,5,9,"ffffffffffffffff",0,1429,"Kobold Laborer",80,12,380028,0,"Elwynn Forest",1415},
+        [58]={"The Night Watch",18,30,10,"ffffffffffffffff",0,1431,"Plague Spreader",604,20,379961,0,"Duskwood",1415},
+        [128]={"Blackrock Bounty",20,25,44,"ffffffffffffffff",0,1433,"Blackrock Champion",435,15,380005,0,"Redridge Mountains",1415},
+        [192]={"Panther Mastery",28,38,33,"ffffffffffffffff",0,1434,"Shadowmaw Panther",684,10,380120,0,"Stranglethorn Vale",1415},
+        [196]={"Raptor Mastery",28,41,33,"ffffffffffffffff",0,1434,"Jungle Stalker",687,10,380077,0,"Stranglethorn Vale",1415},
+        [245]={"Eight-Legged Menaces",17,21,10,"ffffffffffffffff",0,1431,"Pygmy Venom Web Spider",539,15,380231,0,"Duskwood",1415},
+        [421]={"Prove Your Worth",9,11,130,"ffffffffffffffff",0,1421,"Moonrage Whitescalp",1769,5,380207,0,"Silverpine Forest",1415},
+        [487]={"The Road to Darnassus",5,8,141,"ffffffffffffffff",0,1438,"Gnarlpine Ambusher",2152,6,380210,0,"Teldrassil",1414},
+        [792]={"Vile Familiars",2,4,363,"ffffffffffffffff",0,1411,"Vile Familiar",3101,12,380790,0,"Durotar",1414},
+        [1201]={"Theramore Spies",30,35,15,"ffffffffffffffff",0,1445,"Theramore Infiltrator",4834,9,381124,0,"Dustwallow Marsh",1414},
+        [7815]={"Snapjaws, Mon!",44,50,47,"ffffffffffffffff",0,1425,"Saltwater Snapjaw",2505,15,383840,0,"The Hinterlands",1415},
+        [91723]={"Delicate Instruments",6,8,12,"ffffffffffffffff",0,1429,"Kobold Geomancer",476,8,463305,2,"Elwynn Forest",1415},
+        [91724]={"Delicate Instruments",6,10,12,"ffffffffffffffff",0,1429,"Defias Rogue Wizard",474,8,463306,0,"Elwynn Forest",1415},
+        [93429]={"Blood of My Blood",30,35,8,"ffffffffffffffff",0,1435,"Lost One",254797,10,466545,1,"Swamp of Sorrows",1415},
+        [93952]={"Balance Through Strength",54,57,616,"ffffffffffffffff",0,2482,"Deadwood Den Guardian",252063,9,469631,1,"Mount Hyjal",1414},
+        [94924]={"Hunting the Hunters",36,39,16591,"55155555b1354c4d",0,2548,"Rog'mar Poacher",259052,12,469336,2,"Riverglades",1415},
+        [95064]={"Preventative Measures",36,39,16591,"55155555b1354c4d",0,2548,"Rog'mar Trainee",256749,12,473740,0,"Riverglades",1415},
+        [95318]={"Taste of Ash",54,57,616,"ffffffffffffffff",0,2482,"Ashen Acolyte",260422,12,470268,0,"Mount Hyjal",1414},
+        [95793]={"Stemming the Demon Tide",54,59,616,"ffffffffffffffff",0,2482,"Felguard Sentinel",249229,12,471579,2,"Mount Hyjal",1414},
+        [98512]={"Al'Aketh Assassins",6,11,16593,"ffffffffffffffff",0,2521,"Al'Aketh Assassin",254626,10,477937,2,"Zephras Isle",947},
+    }
+    local function currentFinalKillMatches(q,def,map,o)
+        local w=currentFinalNearbyKill[q.id]
+        local chart=read(C_Map and C_Map.GetMapInfo,map)
+        local raceOK,_,_,race=pcall(UnitRace,"player")
+        local classOK,_,_,class=pcall(UnitClass,"player")
+        local faction=read(UnitFactionGroup,"player")
+        local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+        if not (w and q.name==w[1] and q.min==w[2] and q.level==w[3] and q.eligible==true
+            and raceOK and classOK and id(race) and id(class) and side
+            and read(AT.QuestCatalogRaceAllows,w[5],race,side)==true and w[6]==0
+            and def[9]==w[1] and def[1]==w[2]
+            and def[2]==w[3] and def[3]==w[4] and def[5]==w[5] and def[8]==w[6] and map==w[7]
+            and type(chart)=="table" and ordinary(chart.mapID) and chart.mapID==map
+            and ordinary(chart.name) and chart.name==w[13] and ordinary(chart.parentMapID) and chart.parentMapID==w[14]
+            and ordinary(chart.mapType) and chart.mapType==3
+            and read(C_QuestLog and C_QuestLog.GetQuestUiMapID,q.id,false)==map) then return end
+        local index=read(C_QuestLog.GetLogIndexForQuestID,q.id)
+        local live=id(index) and read(C_QuestLog.GetInfo,index)
+        if not (type(live)=="table" and ordinary(live) and ordinary(live.questID) and live.questID==q.id
+            and ordinary(live.title) and live.title==w[1] and ordinary(live.isHidden) and live.isHidden==false
+            and ordinary(live.isHeader) and live.isHeader==false and ordinary(live.isTask) and live.isTask==false) then return end
+        local target=def[10] and def[10][1]
+        if not (type(target)=="table" and #def[10]==1 and target[1]==1 and target[2]==w[9] and target[3]==w[10]
+            and type(o)=="table" and ordinary(o) and o.type=="monster" and o.numRequired==w[10]) then return end
+        for _,key in ipairs({"questID","questId","objectiveID","objectiveId","creatureID","creatureId","monsterID","monsterId",
+            "npcID","npcId","objectID","objectId","storageIndex","objectiveType","typeID","typeId"}) do
+            local got=o[key]
+            local want=(key=="questID" or key=="questId") and q.id or (key=="objectiveID" or key=="objectiveId") and w[11]
+                or key=="storageIndex" and w[12] or (key=="objectiveType" or key=="typeID" or key=="typeId") and 0 or w[9]
+            if not ordinary(got) or got~=nil and got~=want then return end
+        end
+        for _,key in ipairs({"isHidden","hidden","isLocked","isAvailable","itemID","itemId","spellID","areaTriggerID"}) do
+            local got=o[key]
+            if not ordinary(got) or got~=nil and (key~="isAvailable" and key~="isHidden" and key~="hidden" and key~="isLocked"
+                or got~=(key=="isAvailable")) then return end
+        end
+        local caption=safeTitle(o.text)
+        if not caption then return end
+        local actor,have,need=caption:match("^(.-):%s*(%d+)%s*/%s*(%d+)%s*$")
+        if not actor or tonumber(have)~=o.numFulfilled or tonumber(need)~=w[10] then return end
+        actor=actor:lower():gsub(" slain$",""):gsub("^%s+",""):gsub("%s+$","")
+        if actor~=w[8]:lower() then return end
+        local locale=read(GetLocale)
+        return locale=="enUS" or locale=="enGB"
+    end
     function pane:ReadFinalNearbyObjective()
         local s,Q=w.result,C_QuestLog
         local map=s and s.currentMap
@@ -11087,7 +11160,8 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
             and read(UnitOnTaxi,"player")==false and read(UnitIsDeadOrGhost,"player")==false) then return end
         local v,b=read(GetBuildInfo)
         b=tonumber(b)
-        if v~="1.60.1" or not (b==71139 or b==71309 or b==71346) then return end
+        local current=b==71542 or b==71619
+        if v~="1.60.1" or not (b==71139 or b==71309 or b==71346 or current) then return end
         local here=currentRankingPosition(map)
         local best,checked
         local contacts={}
@@ -11123,6 +11197,7 @@ local function newPlannerEmptyPane(parent,w,frame,canvas,theme)
                             local o=n==1 and rows[1]
                             local x,y=read(Q.GetNextWaypointForMap,quest,map)
                             if o and o.type=="monster" and not o.finished and o.numRequired-o.numFulfilled==1
+                                and (not current or currentFinalKillMatches(q,def,map,o))
                                 and type(x)=="number" and x>0 and x<1 and type(y)=="number" and y>0 and y<1 then
                                 do
                                     local matching=false
