@@ -1,931 +1,1911 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -4409,11 +4409,10 @@
-     local owner,guid=AT.char,safe(UnitGUID,"player")
-     if w.partyOwner==owner and w.partyGUID==guid then return end
-     w.partyOwner,w.partyGUID=owner,guid
--    local choice=owner and owner.levelGuidePartySize
--    if plain(choice) and type(choice)=="string" then choice=tonumber(choice) end
--    local manual=positive(choice) and choice%1==0 and choice<=5
--    w.partyAuto=not manual
--    w.size=manual and choice or 1
-+    -- The visible guide now always uses verified nearby party detection.
-+    -- Ignore legacy manual party selections without rewriting saved data.
-+    w.partyAuto=true
-+    w.size=1
- end
- -- A required payout cannot already have happened while its exact
- -- prerequisite is live in this character's quest log. Restrict this
-@@ -6508,6 +6507,21 @@
-                     p.top10Catalog=p.top10Catalog or {}
-                     p.top10Catalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,top10Eligible=true,
-                         locked=not not pendingChain,held=h~=nil,offered=liveOffer==true}
-+                end
-+                -- Passive future-level census: never grants a current offer, pin or route.
-+                if not fieldPoints.top10Eligible and d and plausible and positive(minLevel) and minLevel>level
-+                    and minLevel<=60 and minLevel==d[1] and positive(qLevel) and qLevel==d[2]
-+                    and not fieldPoints.awaitingPlayer and factionOkay and raceOkay and classOkay and eligible
-+                    and fieldPoints.top10SessionEvidence and type(pickupOwner)=="table"
-+                    and validName(pickupGUID) and pickupGUID:match("^Player%-%d+%-%x+$")
-+                    and level==reported and historyLoaded and isDone==false and not h and not liveOffer
-+                    and not (blockedStarts[q] or hiddenQuestIDs[q] or retired[q] or pending[q] or listedQuestIDs[q])
-+                    and not (AT.GetLevelGuideCampingSkill(q,d) or AT.GetLevelGuideSalveSkill(q,d) or campaign and campaign[10])
-+                    and (p.kind=="zone" or p.kind=="dungeon")
-+                    and AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,minLevel,minLevel,factionRule,p,false) then
-+                    p.top10FutureCatalog=p.top10FutureCatalog or {}
-+                    p.top10FutureCatalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,top10Eligible=false,
-+                        futureOnly=true,locked=not not pendingChain}
+@@ -8091,12 +8091,17 @@
+                 seen[cell]=true;count=count+1
+                 local mark=frame.startMarks[count]
+                 if not mark then
+-                    mark=frame:CreateTexture(nil,"OVERLAY",nil,2)
+-                    mark:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+-                    mark:SetSize(12,14);mark:SetAlpha(.74)
++                    mark=CreateFrame("Frame",nil,frame)
++                    mark:SetFrameLevel(frame:GetFrameLevel()+4)
++                    mark:SetSize(18,18);mark:EnableMouse(false)
++                    mark.circle=mark:CreateTexture(nil,"BACKGROUND");mark.circle:SetAllPoints()
++                    mark.circle:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
++                    mark.icon=mark:CreateTexture(nil,"ARTWORK");mark.icon:SetPoint("CENTER")
++                    mark.icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
++                    mark.icon:SetSize(10,13)
+                     frame.startMarks[count]=mark
                  end
-                 if (isDone~=true or repeatHeld) and (h or liveOffer or recordedGiver or carriedLead or locked) then
-                     local failed=h~=nil and safe(Q and Q.IsFailed,q)
-@@ -20786,11 +20800,11 @@
-     w.partyChoice.caption:SetText(w.partyAuto and (nearby and ("Auto ("..(1+#nearby.levels)..")") or autoUnknown and "Auto: Check" or "Auto: Solo")
-         or w.size==1 and "Solo" or (w.size.." players"))
-     local guideTab=journey and not ranking and w.batchView.levelingOverviewMode=="steps"
--    w.sectionNav:Paint(journey and (ranking and "rank" or guideTab and "guide" or "leveling") or w.mode)
-+    w.sectionNav:Paint(journey and (ranking and "rank" or guideTab and "guide" or "leveling") or w.mode=="zones" and w.localQuestReview and "localReview" or w.mode)
-     local levelText=not positive(result.level) and "Level unavailable" or ("Level %d"):format(result.level)
-     if journey and result.awaitingPlayer then levelText=levelText.."   /   Waiting for player details" end
-     local section=journey and (ranking and "Top 10 Zones" or guideTab and "Guide" or "Leveling")
--        or questSearch and "Quest Search" or w.mode=="dungeons" and "Dungeons" or "Zone details"
-+        or questSearch and "Quest Search" or w.mode=="dungeons" and "Dungeons" or w.localQuestReview and "Review Local Quest" or "Zone details"
-     w.headerSub:SetText(questSearch and levelText or section.."   /   "..levelText)
-     w.RefreshSuntaraRecovery()
-     if questSearch then
-@@ -23529,17 +23543,15 @@
-             if face then o:SetFont(face,size,flags) end
+-                mark:ClearAllPoints();mark:SetPoint("BOTTOM",frame,"TOPLEFT",x,-y+1);mark:Show()
++                mark:ClearAllPoints();mark:SetPoint("CENTER",frame,"TOPLEFT",x,-y);mark:Show()
+             end
          end
-         local header=label(n,"GameFontHighlightSmall","LEVEL GUIDE",accent);textSize(header,11)
--        local footer=label(n,"GameFontHighlightSmall","WOW FOREVER",dim);textSize(footer,10)
-         local rule=fill(n,"BORDER",{.37,.29,.19,1})
-         local selection,sidebar="leveling",false
-         n.sections={}
+     end
+@@ -8110,9 +8115,8 @@
+                 icon=CreateFrame("Frame",nil,frame)
+                 icon:SetFrameLevel(frame:GetFrameLevel()+7)
+                 icon:SetSize(20,20);icon:EnableMouse(true)
+-                local border=icon:CreateTexture(nil,"BACKGROUND");border:SetAllPoints();border:SetColorTexture(.74,.84,.68,1)
+-                local backdrop=icon:CreateTexture(nil,"BORDER");backdrop:SetSize(18,18);backdrop:SetPoint("CENTER");backdrop:SetColorTexture(.06,.11,.09,1)
+-                icon.picture=icon:CreateTexture(nil,"ARTWORK");icon.picture:SetPoint("CENTER");icon.picture:SetSize(16,16)
++                -- Map service glyphs have no surrounding border or fill.
++                icon.picture=icon:CreateTexture(nil,"ARTWORK");icon.picture:SetPoint("CENTER");icon.picture:SetSize(20,20)
+                 icon.caption=label(icon,"GameFontNormalSmall","",palette.gold);icon.caption:SetPoint("CENTER")
+                 icon:SetScript("OnEnter",function(self)
+                     if not GameTooltip or not self.service then return end
+@@ -8128,12 +8132,18 @@
+                 frame.serviceMarks[i]=icon
+             end
+             icon.service=g
+-            local side=g.kind==1 and 18 or 16
+-            icon.picture:SetSize(side,side)
++            icon.picture:SetSize(20,20)
+             local applied=safe(AT.SetFlightMasterIcon,icon.picture,g.kind==1)
++            if g.kind==2 then
++                icon.picture:SetTexCoord(0,1,0,1)
++                applied=safe(icon.picture.SetTexture,icon.picture,"Interface\\Minimap\\Tracking\\Innkeeper")
++            end
+             if not applied then
+-                icon.picture:SetTexCoord(0,1,0,1)
+-                applied=safe(icon.picture.SetTexture,icon.picture,npcIcons[g.kind][3])
++                if icon.picture.SetVertexColor then icon.picture:SetVertexColor(1,1,1) end
++                local n=g.kind-1
++                local x,y=(n%4)/4,floor(n/4)/4
++                icon.picture:SetTexCoord(x,x+.25,y,y+.25)
++                applied=safe(icon.picture.SetTexture,icon.picture,"Interface\\AddOns\\NQT\\LevelGuideServiceIcons.tga")
+             end
+             icon.caption:SetText(npcIcons[g.kind][2]);icon.caption:SetShown(applied==false)
+             icon.picture:SetShown(applied~=false)
+@@ -8206,7 +8216,15 @@
+         local phase=pin and pin.phase
+         local icon=phase=="turn_in" and "Interface\\GossipFrame\\ActiveQuestIcon"
+             or phase=="objectives" and GUIDE_MAP or "Interface\\GossipFrame\\AvailableQuestIcon"
+-        frame.pin.marker:SetTexture(icon)
++        local starting=phase~="turn_in" and phase~="objectives"
++        frame.pin.marker:ClearAllPoints();frame.pin.marker:SetPoint("CENTER")
++        frame.pin.marker:SetSize(starting and 12 or 19,starting and 16 or 19)
++        frame.pin.marker:SetTexCoord(0,1,0,1)
++        if phase=="objectives" then
++            frame.pin.marker:SetTexture("Interface\\AddOns\\NQT\\LevelGuideServiceIcons.tga")
++            frame.pin.marker:SetTexCoord(.75,1,.75,1)
++        else frame.pin.marker:SetTexture(icon) end
++        frame.pin.ring:SetShown(starting)
+         frame.pinKey=key
+         frame.pin.pulse=0
+         frame.pin.marker:SetAlpha(1);frame.pin.ring:SetAlpha(1)
+@@ -20757,6 +20775,8 @@
+     if areaPress and (journey or w.mode~="dungeons") then areaPress.valid=false end
+     if w.dungeonChainSettlement and (journey or w.mode~="dungeons") then w.dungeonChainSettlement=nil end
+     local questSearch=not journey and w.mode=="questSearch" and w.questSearchPanel
++    local localReview=not journey and not questSearch and w.mode=="zones" and w.localQuestReview and w.localReviewPanel
++    if w.localReviewPanel then w.localReviewPanel:SetShown(not not localReview) end
+     if w.questSearchPanel then w.questSearchPanel:SetShown(not not questSearch) end
+     if not questSearch and w.deferredSearchPayout then
+         w.deferredSearchPayout,w.searchPayoutFromAuto=nil,nil
+@@ -20786,9 +20806,9 @@
+     if w.dungeonTrackButton and (journey or questSearch or w.mode~="dungeons") then
+         AT.CancelDungeonBrowseTrackPress(w)
+     end
+-    w.browseLayer:SetShown(not (journey or questSearch))
+-    if w.inQuestLog then w.inQuestLog:SetShown(not (journey or questSearch)) end
+-    if journey or questSearch then w.npcMenu:Hide() end
++    w.browseLayer:SetShown(not (journey or questSearch or localReview))
++    if w.inQuestLog then w.inQuestLog:SetShown(not (journey or questSearch or localReview)) end
++    if journey or questSearch or localReview then w.npcMenu:Hide() end
+     -- Party pace is shared by Journey and Browse; update the header before
+     -- Journey returns to its own renderer.
+     for i,b in ipairs(w.group) do active(b,not w.partyAuto and i==w.size) end
+@@ -20813,6 +20833,21 @@
+         return
+     end
+     if journey then w.dalaranBrowseAccess=nil;w.batchView:Update();return end
++    if localReview then
++        w.dalaranBrowseAccess=nil
++        local place
++        for _,p in ipairs(result.places or {}) do
++            if p.kind=="zone" and p.map==result.currentMap then place=p;break end
++        end
++        if not place then
++            for _,p in ipairs(result.places or {}) do
++                if p.kind=="zone" and p.id==w.selection then place=p;break end
++            end
++        end
++        local wanted=w.browseQuest and w.browseQuest.place==field(place,"id") and w.browseQuest.id
++        localReview:Refresh(result,place,wanted)
++        return
++    end
+     local manual=w.mode~="forYou"
+     local browseChoice=manual and rememberedBrowseQuest(w,result)
+     for _,f in ipairs(w.filters) do f:SetShown(manual) end
+@@ -22114,12 +22149,9 @@
+     f.pin.marker:SetAllPoints()
+     f.pin.ring=CreateFrame("Frame",nil,f.pin)
+     f.pin.ring:SetAllPoints()
+-    for i=1,20 do
+-        local d=f.pin.ring:CreateTexture(nil,"OVERLAY")
+-        d:SetSize(2.5,2.5);d:SetColorTexture(1,.73,.28,1)
+-        local a=i*math.pi/10
+-        d:SetPoint("CENTER",f.pin.ring,"CENTER",13*math.cos(a),13*math.sin(a))
+-    end
++    local circle=f.pin.ring:CreateTexture(nil,"BACKGROUND")
++    circle:SetPoint("CENTER");circle:SetSize(28,28)
++    circle:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
+     f.pin:Hide()
+     f.zoomIn=button(f,"+",22,22,0,0,function() zoomGuideMap(f,1) end)
+     f.zoomOut=button(f,"-",22,22,0,0,function() zoomGuideMap(f,-1) end)
+@@ -23549,7 +23581,7 @@
          function n:Attach(b,key,caption,subtitle,order)
              -- Preserve the caller's exact callbacks and ownership rules.
              b.key,b.guideOrder=key,order
--            b.caption:SetWordWrap(false);textSize(b.caption,14)
-+            b.caption:SetWordWrap(false);textSize(b.caption,(b.key=="guide" or b.key=="localReview") and 11 or 14)
+-            b.caption:SetWordWrap(false);textSize(b.caption,(b.key=="guide" or b.key=="localReview") and 11 or 14)
++            b.caption:SetWordWrap(false);textSize(b.caption,b.key=="localReview" and 10 or b.key=="guide" and 11 or 14)
              b.caption:SetJustifyH("LEFT")
--            b.subline=label(b,"GameFontHighlightSmall",subtitle,dim);textSize(b.subline,11)
--            b.subline:SetWordWrap(false)
-+            b.subsection=key=="guide" or key=="localReview"
+             b.subsection=key=="guide" or key=="localReview"
              b.stripe=fill(b,"BORDER",accent)
-             b.rim=fill(b,"BORDER",{.45,.36,.23,1})
-             b.wash:SetColorTexture(.98,.84,.58,.10)
-@@ -23568,21 +23580,19 @@
-             self.railWidth=span
-             place(self,canvas,13,sidebar and 66 or 55,sidebar and 143 or ww-26,
-                 sidebar and hh-82 or 29)
--            header:SetShown(sidebar);footer:SetShown(sidebar);rule:SetShown(sidebar)
-+            header:SetShown(sidebar);rule:SetShown(sidebar)
-             if sidebar then
-                 place(header,self,12,12,120,15)
-                 place(rule,self,12,31,119,1)
--                place(footer,self,12,hh-108,120,15)
+@@ -23587,7 +23619,7 @@
              end
              local compactWidth=math.floor((self:GetWidth()-16)/#self.sections)
              for i,b in ipairs(self.sections) do
--                local bw,bh=sidebar and 127 or compactWidth,sidebar and 49 or 27
--                place(b,self,sidebar and 8 or (i-1)*(bw+5),sidebar and (42+(i-1)*55) or 0,bw,bh)
-+                local indent=sidebar and b.subsection and 16 or 0
-+                local bw,bh=sidebar and 127-indent or compactWidth,sidebar and 30 or 27
-+                place(b,self,sidebar and 8+indent or (i-1)*(bw+5),sidebar and (42+(i-1)*35) or 0,bw,bh)
+-                local indent=sidebar and b.subsection and 16 or 0
++                local indent=sidebar and b.subsection and 12 or 0
+                 local bw,bh=sidebar and 127-indent or compactWidth,sidebar and 30 or 27
+                 place(b,self,sidebar and 8+indent or (i-1)*(bw+5),sidebar and (42+(i-1)*35) or 0,bw,bh)
                  place(b.rim,b,0,bh-1,bw,1)
-                 place(b.stripe,b,0,1,3,bh-2)
--                place(b.caption,b,12,sidebar and 7 or 4,bw-19,19)
--                place(b.subline,b,12,27,bw-18,15)
--                b.subline:SetShown(sidebar)
-+                place(b.caption,b,b.subsection and 6 or 10,sidebar and 6 or 4,bw-12,19)
-             end
-             return span
-         end
-@@ -23912,7 +23922,7 @@
-             if w.layout then w.layout() end
-             render()
-         end)
--        w.sectionNav:Attach(w.tabs[mode],mode,d[2],"Instance quests",4)
-+        w.sectionNav:Attach(w.tabs[mode],mode,d[2],"Instance quests",5)
-     end
-     function w:HasJourneyLocationChanged()
-         local result=self.result
-@@ -24088,6 +24098,7 @@
-         w.batchView=AT.CreateLevelGuideBatchView(w,page,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
-         if w.batchView then
-             local function openLeveling(guideMode)
-+                w.localQuestReview=nil
-                 local leavingSearch=w.questSearchPanel and w.questSearchPanel:IsVisible()
-                 local resumingPayout=leavingSearch and w.deferredSearchPayout
-                 local searchResume=leavingSearch and w.result
-@@ -24128,6 +24139,26 @@
-             w.guideTab=button(w.sectionNav,"Guide",107,21,0,0,function()openLeveling(true)end)
-             w.sectionNav:Attach(w.batchTab,"leveling","Leveling","Best place to level",1)
-             w.sectionNav:Attach(w.guideTab,"guide","Guide","Live quest steps",2)
-+            w.localReviewTab=button(w.sectionNav,"Review Local Quest",107,21,0,0,function()
-+                openLeveling(true)
-+                if not (w.batchView and w.batchView:IsShown() and w.batchView.areaMode=="leveling"
-+                    and w:RefreshJourneyEvidence()) then return end
-+                local view=w.batchView
-+                local snapshot=w.result
-+                local recovery=view.areaPicker and view.areaPicker.recovery
-+                local work=recovery and safe(recovery.ReadCurrentWork,recovery)
-+                local place,quest=work and work.place,work and work.quest
-+                if not place then
-+                    for _,p in ipairs(snapshot.places or {}) do
-+                        if p.kind=="zone" and p.map==snapshot.currentMap then place=p;break end
-+                    end
+@@ -24147,15 +24179,14 @@
+                 local snapshot=w.result
+                 local recovery=view.areaPicker and view.areaPicker.recovery
+                 local work=recovery and safe(recovery.ReadCurrentWork,recovery)
+-                local place,quest=work and work.place,work and work.quest
+-                if not place then
+-                    for _,p in ipairs(snapshot.places or {}) do
+-                        if p.kind=="zone" and p.map==snapshot.currentMap then place=p;break end
+-                    end
+-                end
++                local place,quest
++                for _,p in ipairs(snapshot.places or {}) do
++                    if p.kind=="zone" and p.map==snapshot.currentMap then place=p;break end
 +                end
-+                if place and w.ShowJourneyAreaInBrowser then
-+                    w.localQuestReview=true
-+                    w.ShowJourneyAreaInBrowser(place,quest)
-+                end
-+            end)
-+            w.sectionNav:Attach(w.localReviewTab,"localReview","Review Local Quest","Inspect current quest or local quest list",3)
-             if w.batchView.ShowTopZones then
-                 w.rankTab=button(w.sectionNav,"Top 10 Zones",105,21,0,0,function()
-                     rememberCurrentBrowseTab()
-@@ -24141,7 +24172,7 @@
-                         w.headerSub:SetText("Top 10 could not refresh. Click Top 10 Zones to retry.")
-                     end
-                 end)
--                w.sectionNav:Attach(w.rankTab,"rank","Top 10 Zones","Compare areas",3)
-+                w.sectionNav:Attach(w.rankTab,"rank","Top 10 Zones","Compare areas",4)
-             end
-         end
++                if place and work and work.place and work.place.id==place.id then quest=work.quest end
++                if not place and work and work.place and work.place.kind=="zone" then place,quest=work.place,work.quest end
+                 if place and w.ShowJourneyAreaInBrowser then
+-                    w.localQuestReview=true
+-                    w.ShowJourneyAreaInBrowser(place,quest)
++                    w.ShowJourneyAreaInBrowser(place,quest,nil,true)
+                 end
+             end)
+             w.sectionNav:Attach(w.localReviewTab,"localReview","Review Local Quest","Inspect current quest or local quest list",3)
+@@ -24249,8 +24280,9 @@
+             and work.mapID==safe(M and M.GetBestMapForUnit,"player")) then return end
+         w.ShowJourneyAreaInBrowser(work.place,work.quest,true)
      end
-@@ -24169,7 +24200,7 @@
-             if w.layout then w.layout() end
-             render()
-         end)
--        w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",5)
-+        w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",6)
-     end
-     function w:RecheckStockadeCollectReview(work)
-         local r=self.result
-@@ -24266,7 +24297,7 @@
-         if w.scaleMenu then w.scaleMenu:Hide() end
-     end)
-     w.partyChoice:ClearAllPoints();w.partyChoice:SetPoint("TOPRIGHT",-81,-10)
--    w.partyChoice:SetFrameLevel(close:GetFrameLevel())
-+    w.partyChoice:SetFrameLevel(close:GetFrameLevel());w.partyChoice:Hide()
-     w.partyChoice:SetScript("OnEnter",function(self)
-         if not GameTooltip then return end
-         GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
-@@ -24324,7 +24355,7 @@
-         menu:Hide()
-         if w.npcMenu then w.npcMenu:Hide() end
-     end)
--    w.scaleButton:ClearAllPoints();w.scaleButton:SetPoint("TOPRIGHT",-163,-10)
-+    w.scaleButton:ClearAllPoints();w.scaleButton:SetPoint("TOPRIGHT",-81,-10)
-     w.scaleButton:SetFrameLevel(close:GetFrameLevel())
-     guideWheel(w.scaleButton,function() end)
-     local function scaleWheel(_,delta)
+-    w.ShowJourneyAreaInBrowser=function(place,quest,transientDungeon)
++    w.ShowJourneyAreaInBrowser=function(place,quest,transientDungeon,localReview)
+         if type(place)~="table" or not place.id then return end
++        w.localQuestReview=localReview==true and place.kind=="zone" or nil
+         if w.batchView then w.batchView:Hide() end
+         rememberCurrentBrowseTab()
+         w.mode=place.kind=="dungeon" and "dungeons" or "zones"
+@@ -24392,6 +24424,9 @@
+     if browse.SetClipsChildren then browse:SetClipsChildren(true) end
+     browse:Hide()
+     w.browseLayer=browse
++    if AT.CreateLevelGuideLocalReview then
++        w.localReviewPanel=AT.CreateLevelGuideLocalReview(page,{label=label,button=button,fill=fill,wheel=guideWheel})
++    end
+     local rule=rect(browse,nil,{.31,.25,.18,1},17,-114,836,1);w.filterRule=rule
+     local filterTitle=label(browse,"GameFontHighlightSmall","FIND",palette.gold);filterTitle:SetPoint("TOPLEFT",19,-93)
+     w.search=rangeEntry(browse,70,-85,197,54)
+@@ -24644,11 +24679,9 @@
+     local ring=CreateFrame("Frame",nil,pin);ring:SetAllPoints(pin);ring:EnableMouse(false)
+     ring:SetFrameLevel(pin:GetFrameLevel())
+     pin.marker,pin.ring=mark,ring
+-    for i=1,36 do
+-        local t=ring:CreateTexture(nil,"OVERLAY");local angle=i*math.pi/18
+-        t:SetColorTexture(1,.78,.22,1);t:SetSize(2.6,2.6)
+-        t:SetPoint("CENTER",ring,"CENTER",13*math.cos(angle),13*math.sin(angle))
+-    end
++    local circle=ring:CreateTexture(nil,"BACKGROUND")
++    circle:SetPoint("CENTER");circle:SetSize(28,28)
++    circle:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
+     pin:SetScript("OnUpdate",function(self,elapsed)
+         self.pulse=((self.pulse or 0)+elapsed)%2.2
+         local light=.5+.5*math.cos(self.pulse*math.pi/1.1)
+@@ -25339,6 +25372,7 @@
+         local rail=w.sectionNav:Layout(ww,hh)
+         page:ClearAllPoints();page:SetPoint("TOPLEFT",canvas,"TOPLEFT",rail,0)
+         page:SetSize(ww-rail,hh)
++        if w.localReviewPanel then w.localReviewPanel:Layout(ww-rail,hh) end
+         if w.questSearchPanel then
+             local pane=w.questSearchPanel
+             local scope=resultsAfterLayout==true and field(w.result,"levelingOfferIdentity")
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -1804,7 +1804,7 @@
-         local totals=AT.GetLevelingZoneOpportunityStats(snapshot)
-         for _,candidate in ipairs(candidates) do
-             local z=totals[candidate.area.id]
--            local t=z and z.total
-+            local t=z and z.optimal
-             if t and t.known>0 and t.xp>0 then
-                 -- Comparable normalized XP and rate anchors tied to the
-                 -- player's level; incomplete XP receives only a coverage-
-@@ -1814,12 +1814,14 @@
-                 if t.xpHour and t.xpHour>0 then bonus=bonus+.28*t.xpHour/(t.xpHour+2*xpAnchor) end
-                 candidate.rank=candidate.rank+bonus
-                 if candidate.withoutLocal then candidate.withoutLocal=candidate.withoutLocal+bonus end
--                candidate.opportunityBonus=bonus
-+                candidate.opportunityBonus=bonus;candidate.optimalRate=t.xpHour;candidate.optimalXP=t.xp
-             end
-         end
-     end
-     table.sort(candidates,function(a,b)
-         if a.tier~=b.tier then return a.tier>b.tier end
-+        if (a.optimalRate~=nil)~=(b.optimalRate~=nil) then return a.optimalRate~=nil end
-+        if a.optimalRate and a.optimalRate~=b.optimalRate then return a.optimalRate>b.optimalRate end
-         if a.rank~=b.rank then return a.rank>b.rank end
-         if a.area.verified~=b.area.verified then return a.area.verified>b.area.verified end
-         if a.localStart~=b.localStart then return a.localStart==true end
-@@ -3673,7 +3675,12 @@
-             end
-             for qid,r in pairs(p.top10Catalog or {}) do
-                 -- Capture is primary placement, not a clone per dungeon.
--                if id(qid) and r.id==qid and r.top10Eligible==true and not records[qid] then records[qid]={place=p,record=r} end
-+                if id(qid) and r.id==qid and r.top10Eligible==true and (not records[qid] or records[qid].record.futureOnly) then records[qid]={place=p,record=r} end
-+            end
-+            for qid,r in pairs(p.top10FutureCatalog or {}) do
-+                if id(qid) and r.id==qid and r.futureOnly==true and r.top10Eligible==false and not records[qid] then
-+                    records[qid]={place=p,record=r}
-+                end
-             end
-         end
-         -- Native-only, positively observed quests can also exist before
-@@ -3681,7 +3688,7 @@
-         -- query a remote offer or infer that it is available.
-         for _,p in ipairs(snapshot.places or {}) do
-             for _,q in ipairs(p.quests or {}) do
--                if id(q.id) and not records[q.id] and q.top10Eligible==true and q.eligible==true and q.confirmed
-+                if id(q.id) and (not records[q.id] or records[q.id].record.futureOnly) and q.top10Eligible==true and q.eligible==true and q.confirmed
-                     and (q.held or q.status=="Pick up") and safeTitle(q.name) and id(q.min) and id(q.level) then
-                     records[q.id]={place=p,record={id=q.id,name=q.name,min=q.min,level=q.level,
-                         held=q.held,offered=q.status=="Pick up",top10Eligible=true}}
-@@ -3694,10 +3701,12 @@
-         for _,qid in ipairs(ids) do
-             local entry=records[qid]
-             local r,p=entry.record,entry.place
--            local q=matchingWitness(qid,r)
-+            local q=not r.futureOnly and matchingWitness(qid,r) or nil
-             local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
-             local exactData=d and d[9]==r.name and d[2]==r.level and d or nil
--            if id(r.min) and r.min<=level and safeTitle(r.name) and id(r.level)
-+            local future=r.futureOnly==true and r.top10Eligible==false and exactData and id(r.min) and r.min==exactData[1] and r.min>level
-+            local rewardLevel=future and math.max(r.min,math.min(60,r.level-3)) or level
-+            if id(r.min) and (r.min<=level or future) and safeTitle(r.name) and id(r.level)
-                 and snapshot.completed and snapshot.completed[qid]==false
-                 and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[qid]
-                     or snapshot.pendingAccepted and snapshot.pendingAccepted[qid]
-@@ -3710,17 +3719,17 @@
-                     and (q.held or q.status=="Pick up") and not (q.levelingPayoutDelay or q.levelingReputationDelay)
-                     and (quantity(q.exactXP) and q.exactXP>0 or q.exactXP==0 and q.levelingNoPayout) then
-                     amount,quality=q.exactXP,"reported"
--                elseif scope and AT.ReadLevelGuideCurrentObservedXP then
-+                elseif not future and scope and AT.ReadLevelGuideCurrentObservedXP then
-                     local v,conflict=AT.ReadLevelGuideCurrentObservedXP(qid,level,scope)
-                     if conflict then quality="conflict" elseif quantity(v) and v>0 then amount,quality=v,"observed" end
-                 end
-                 if exactData and amount==nil and quality~="conflict" and AT.EstimateLevelGuideQuestRewardForBuild then
--                    amount,quality=AT.EstimateLevelGuideQuestRewardForBuild(qid,level,r.name,r.level,build)
-+                    amount,quality=AT.EstimateLevelGuideQuestRewardForBuild(qid,rewardLevel,r.name,r.level,build)
-                 end
-                 -- A prior build can supply an explicitly labeled estimate,
-                 -- never a claim of a current or confirmed reward.
-                 if exactData and amount==nil and quality~="conflict" and AT.EstimateLevelGuideQuestReward71542 then
--                    amount=AT.EstimateLevelGuideQuestReward71542(qid,level,r.name,r.level)
-+                    amount=AT.EstimateLevelGuideQuestReward71542(qid,rewardLevel,r.name,r.level)
-                     if amount~=nil then quality="archived" end
-                 end
-                 local membership=read(AT.ForeverDungeonsForQuest,qid)
-@@ -3746,7 +3755,7 @@
-                 for map,names in pairs(targets) do
-                     local zone=result["zone:"..map]
-                     if not zone then
--                        zone={outdoor=group(),dungeon=group(),total=group(),dungeons={},seen={},place=byMap[map]}
-+                        zone={outdoor=group(),dungeon=group(),total=group(),optimal=group(),deferred=group(),bands={},dungeons={},seen={},place=byMap[map]}
-                         result["zone:"..map]=zone
-                     end
-                     -- Count the same reward once per zone, even when it
-@@ -3757,8 +3766,18 @@
-                         if variant then zone.seen[variant]=true end
-                         local conditional=r.locked or not (r.held or r.offered)
-                             or q and (q.levelingPayoutDelay or q.levelingReputationDelay)
--                        local minutes,timing=AT.EstimateTop10QuestMinutes(r,q,exactData,#names>0,level)
-+                        local minutes,timing=AT.EstimateTop10QuestMinutes(r,q,exactData,#names>0,rewardLevel)
-+                        local instance=#names>0 and (byName[names[1]] or true) or nil
-+                        local fit=AT.ClassifyLevelingOptimalQuest and AT.ClassifyLevelingOptimalQuest(r,q,exactData,snapshot,instance)
-+                        local now=fit and fit.bucket=="now"
-                         add(zone.total,amount,quality,minutes,timing,conditional)
-+                        add(now and zone.optimal or zone.deferred,amount,quality,minutes,timing,conditional)
-+                        if fit and fit.bandMin then
-+                            local b=zone.bands[fit.bandMin] or {label=fit.bandLabel,total=group(),optimal=group()}
-+                            zone.bands[fit.bandMin]=b
-+                            add(b.total,amount,quality,minutes,timing,conditional)
-+                            if now then add(b.optimal,amount,quality,minutes,timing,conditional) end
-+                        end
-                         if #names>0 then
-                             add(zone.dungeon,amount,quality,minutes,timing,conditional)
-                             table.sort(names)
-@@ -3771,8 +3790,9 @@
-             end
-         end
-         for _,z in pairs(result) do
--            local t=z.total
--            if t.unknown==0 and t.timed==t.count and t.minutes>0 then t.xpHour=math.floor(t.xp*60/t.minutes+.5) end
-+            for _,t in ipairs({z.total,z.optimal,z.deferred}) do
-+                if t.unknown==0 and t.timed==t.count and t.minutes>0 then t.xpHour=math.floor(t.xp*60/t.minutes+.5) end
-+            end
-             z.seen=nil
-         end
-         return result
-@@ -3792,20 +3812,15 @@
-         opportunitySnapshot,opportunityOwner,opportunityGUID,opportunityLevel,opportunityTotals=s,AT.char,who,s.level,totals
-         return totals
-     end
--    -- Combined reward is the main rank basis. Rate breaks close comparisons
--    -- (within 10% of the highest XP in a band); unknown XP/time never imply
--    -- zero or artificially high efficiency. Bands keep sort transitive.
-+    -- Current feasible rate determines the ranking; future, group-dependent,
-+    -- trivial and unresolved opportunities never increase the ranked score.
-     function AT.SortLevelingTop10ZoneTotals(areas,stats)
--        local highest=0
--        for _,a in ipairs(areas) do local s=stats[a.id];if s then highest=math.max(highest,s.total.xp) end end
--        local band=math.max(1,highest*.1)
-         table.sort(areas,function(a,b)
-             local x,y=stats[a.id],stats[b.id]
-             if not x or not y then if not x and not y then return a.id<b.id end;return x~=nil end
--            x,y=x.total,y.total
-+            x,y=x.optimal or x.total,y.optimal or y.total
-+            if (x.xp>0)~=(y.xp>0) then return x.xp>0 end
-             if (x.known>0)~=(y.known>0) then return x.known>0 end
--            local xb,yb=math.max(0,math.ceil(x.xp/band)-1),math.max(0,math.ceil(y.xp/band)-1)
--            if xb~=yb then return xb>yb end
-             if (x.xpHour~=nil)~=(y.xpHour~=nil) then return x.xpHour~=nil end
-             if x.xpHour and x.xpHour~=y.xpHour then return x.xpHour>y.xpHour end
-             if x.xp~=y.xp then return x.xp>y.xp end
-@@ -3813,6 +3828,17 @@
-             return a.id<b.id
-         end)
-         return areas
-+    end
-+    function AT.GetOptimalLevelingZone(snapshot)
-+        local totals=AT.GetLevelingZoneOpportunityStats(snapshot)
-+        local candidates={}
-+        for _,z in pairs(totals) do
-+            if z.optimal and z.optimal.known>0 and z.optimal.xp>0 and z.place and z.place.kind=="zone" then
-+                candidates[#candidates+1]=z.place
-+            end
-+        end
-+        AT.SortLevelingTop10ZoneTotals(candidates,totals)
-+        return candidates[1],totals
-     end
- end
- 
-@@ -14999,6 +15025,9 @@
-     function frame:UpdateAreaProgress(skipRank,affordability)
-         if not areaPicker:IsShown() then return end
-         -- The unflagged call is the existing PLAYER_XP_UPDATE handler.
-+        if not skipRank and self.areaMode=="topZones" and not focusedArea and not affordability then return self:Update() end
-+        if not skipRank and areaPicker.suggestedDashboard and areaPicker.suggestedDashboard:IsShown()
-+            and areaPicker.suggestedDashboard.RefreshXPProjection then areaPicker.suggestedDashboard:RefreshXPProjection() end
-         if not skipRank and self.RefreshNextLevelForecast and self:RefreshNextLevelForecast(nil,nil,not affordability) then return self:Update() end
-         local chapter=areaPicker.fieldGuide and areaPicker.fieldGuide.chapterRun
-         if self.areaMode=="leveling" and chapter and chapter.twoContacts and chapter.waiting
-@@ -15629,7 +15658,7 @@
-         for j,h in ipairs(comparison.headings) do
-             h:SetShown(j==1)
-             if j==1 then
--                h:SetText("Remaining XP  •  click a zone to preview and inspect the breakdown")
-+                h:SetText("Optimal now  •  click a zone to inspect the full quest forecast")
-                 column(h,comparison,18,58,width-8,16)
-             end
-         end
-@@ -15995,6 +16024,9 @@
-             splitDungeon=comparisonInk(row,"",{.62,.78,.99,1}),
-             dungeonNames=comparisonInk(row,"",{.75,.83,.95,1}),
-             timeRate=comparisonInk(row,"",{1,.87,.53,1}),
-+            optimal=comparisonInk(row,"",{.53,.93,.68,1}),
-+            projection=comparisonInk(row,"",{.88,.81,.62,1}),
-+            bands=comparisonInk(row,"",{.71,.78,.87,1}),
-             liveBG=theme.fill(row,"BORDER",{.15,.22,.20,1}),
-             catalogBG=theme.fill(row,"BORDER",{.23,.19,.12,1}),
-             fit=theme.fill(row,"ARTWORK",{.23,.22,.18,1}),
-@@ -16005,7 +16037,7 @@
-         for _,color in ipairs({{.50,.78,.54,1},{.47,.68,.91,1},{.96,.73,.36,1}}) do
-             card.xp[#card.xp+1]=theme.fill(row,"ARTWORK",color)
-         end
--        card.dungeonNames:SetWordWrap(true)
-+        card.dungeonNames:SetWordWrap(true);card.bands:SetWordWrap(true)
-         card.total:SetWordWrap(false);card.total:SetJustifyH("RIGHT")
-         card.totalTag:SetJustifyH("RIGHT");card.caution:SetJustifyH("RIGHT")
-         card.hit=CreateFrame("Button",nil,row)
-@@ -16062,7 +16094,14 @@
-                 if t.conditional>0 then GameTooltip:AddLine(t.conditional.." catalog/conditional quests; check availability and prerequisites.",.92,.77,.56,true) end
-                 if t.archived>0 then GameTooltip:AddLine(t.archived.." older-build XP estimates.",.92,.77,.56,true) end
-                 if t.unknown>0 then GameTooltip:AddLine(t.unknown.." quest XP values unknown; subtotal only.",.92,.77,.56,true) end
--                GameTooltip:AddLine("Rank compares combined XP, then estimated rate in nearby XP bands. Click for available steps.",.79,.79,.73,true)
-+                local o=z.optimal
-+                if o then
-+                    GameTooltip:AddLine(("Optimal now: %d quests · %s · %s"):format(o.count,top10XP(o),o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"),.53,.93,.68,true)
-+                    for k=1,96,5 do local b=z.bands[k]
-+                        if b then GameTooltip:AddLine(("Levels %s: %d quests · %s (%d optimal)"):format(b.label,b.total.count,top10XP(b.total),b.optimal.count),.71,.78,.87,true) end
-+                    end
-+                end
-+                GameTooltip:AddLine("Ranks current solo-fit XP/hour, then reachable XP. Future, harder and group quests appear in overall totals only. Forecast assumes current/reference quest XP; rewards may change as you level.",.79,.79,.73,true)
-                 GameTooltip:Show();return
-             end
-             if c and c.starts>0 then
-@@ -16093,12 +16132,12 @@
-         function card:Clear()
-             self.view=nil
-             for _,k in ipairs({"back","accent","iconBack","icon","total","totalTag","caution","live","catalog",
--                "liveBG","catalogBG","fit","fitMarker","xpBack","hit","splitOutdoor","splitDungeon","dungeonNames","timeRate"}) do self[k]:Hide() end
-+                "liveBG","catalogBG","fit","fitMarker","xpBack","hit","splitOutdoor","splitDungeon","dungeonNames","timeRate","optimal","projection","bands"}) do self[k]:Hide() end
-             for _,bar in ipairs(self.xp) do bar:Hide() end
-         end
-         function card:Paint(item,ordinal,refRank,count,reported,estimated,unknown,catalog,level)
-             local width=comparison.cardWidth
--            local height=AREA_ROW_HEIGHT+144
-+            local height=AREA_ROW_HEIGHT+214
-             local color=ordinal and {.68,.55,.29,1} or refRank and {.39,.58,.81,1} or {.38,.37,.34,1}
-             if ordinal==1 or refRank==1 then color=ordinal==1 and {.98,.75,.31,1} or {.58,.77,.98,1} end
-             self.accent:SetColorTexture(unpack(color))
-@@ -16159,27 +16198,45 @@
-                 for i,n in ipairs(names) do names[i]=n.." · "..top10XP(z.dungeons[n]) end
-                 column(self.dungeonNames,row,10,114,width-20,31)
-                 self.dungeonNames:SetText(#names>0 and table.concat(names,"  •  ") or "No dungeon quests");self.dungeonNames:Show()
--                column(self.timeRate,row,10,150,width-112,16)
--                self.timeRate:SetText(top10Duration(t)..(t.xpHour and ("  ·  "..rewardNumber(t.xpHour).." XP/hr") or "  ·  XP/hr unknown"));self.timeRate:Show()
-+                column(self.timeRate,row,10,146,width-20,16)
-+                self.timeRate:SetText("Total "..top10Duration(t).."  ·  "..(t.xpHour and rewardNumber(t.xpHour).." XP/hr" or "Rate unknown"));self.timeRate:Show()
-+                local o=z.optimal or t
-+                column(self.optimal,row,10,164,width-20,16)
-+                self.optimal:SetText(("Optimal now · %d quests · %s · %s"):format(o.count,top10XP(o),o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"));self.optimal:Show()
-+                local function projection(g)
-+                    local pr=AT.ProjectCurrentLevelingZoneXP and AT.ProjectCurrentLevelingZoneXP(g.xp,level,{unknownRewards=g.unknown})
-+                    if not pr or pr.levelsGained==nil then return "unknown" end
-+                    return ((pr.minimumLevels or g.unknown>0) and "at least " or "")..tostring(pr.levelsGained).." levels"
-+                end
-+                column(self.projection,row,10,182,width-20,16)
-+                self.projection:SetText("Gain: "..projection(o).." now / "..projection(t).." overall");self.projection:Show()
-+                local bands={}
-+                for k=1,96,5 do local b=z.bands and z.bands[k]
-+                    if b then bands[#bands+1]=("%s: %d · %s"):format(b.label,b.total.count,top10XP(b.total)) end
-+                end
-+                column(self.bands,row,10,199,width-20,30)
-+                local more=math.max(0,#bands-3)
-+                while #bands>3 do bands[#bands]=nil end
-+                self.bands:SetText(table.concat(bands,"  |  ")..(more>0 and ("  +"..more.." bands (hover)") or ""));self.bands:Show()
-             else
--                for _,k in ipairs({"splitOutdoor","splitDungeon","dungeonNames","timeRate"}) do self[k]:Hide() end
-+                for _,k in ipairs({"splitOutdoor","splitDungeon","dungeonNames","timeRate","optimal","projection","bands"}) do self[k]:Hide() end
-             end
-             local denom=comparison.cardScale
-             local bw=math.max(20,width-111)
-             local parts=z and {z.outdoor.xp,z.dungeon.xp,0} or {reported,estimated,catalog and catalog.estimated or 0}
-             local known=catalog and catalog.known>0 and id(denom)
--            column(self.xpBack,row,10,z and 168 or 82,bw,7);self.xpBack:SetShown(not not known)
-+            column(self.xpBack,row,10,z and 238 or 82,bw,7);self.xpBack:SetShown(not not known)
-             local progress=0
-             for i,n in ipairs(parts) do
-                 local next=known and math.min(denom,progress+math.max(0,n)) or 0
-                 local left,right=known and math.floor(bw*progress/denom+.5) or 0,known and math.floor(bw*next/denom+.5) or 0
--                column(self.xp[i],row,10+left,z and 168 or 82,math.max(1,right-left),7)
-+                column(self.xp[i],row,10+left,z and 238 or 82,math.max(1,right-left),7)
-                 self.xp[i]:SetShown(not not known and right>left)
-                 progress=next
-             end
-             for j=2,#headings do row.comparison[j]:Hide() end
-             row.catalogFollowups:Hide();row.catalogUnknown:Hide()
--            row.preview:ClearAllPoints();row.preview:SetPoint("TOPRIGHT",row,"TOPRIGHT",-9,z and -149 or -66)
-+            row.preview:ClearAllPoints();row.preview:SetPoint("TOPRIGHT",row,"TOPRIGHT",-9,z and -226 or -66)
-             row.preview:SetSize(82,24);row.preview:SetFrameLevel(row:GetFrameLevel()+3)
-             if row.preview.bg then row.preview.bg:SetColorTexture(ordinal and .30 or .16,ordinal and .23 or .23,ordinal and .10 or .32,1) end
-             self.view={name=safeTitle(item.name) or "Leveling area",band=band and ("Level %d–%d"):format(item.lo,item.hi) or nil,
-@@ -16701,7 +16758,14 @@
-         forecastTrack,shownRankedMap,function() areaNotice=nil end)
-     if desk then
-         if AT.CreateSuggestedLevelingDashboard then
--            areaPicker.suggestedDashboard=AT.CreateSuggestedLevelingDashboard(areaPicker,theme,function()
-+            areaPicker.suggestedDashboard=AT.CreateSuggestedLevelingDashboard(areaPicker,theme,function(area,snapshot)
-+                if snapshot~=w.result or not AT.IsLevelingTop10SnapshotEligible(snapshot) then return end
-+                local target=AT.GetOptimalLevelingZone(snapshot)
-+                if target and target.id~=area.id then return end
-+                -- The selected target is advisory; the live plan continuously
-+                -- re-ranks and preserves verified hand-ins and tracked work.
-+                frame.adaptiveLevelingPlan={owner=AT.char,guid=characterKey(),target=target and target.id,
-+                    selected=area.id}
-                 frame.levelingOverviewMode="steps";frame:Update()
-                 if w.OnJourneyViewChanged then w.OnJourneyViewChanged() end
-             end)
-@@ -16725,18 +16789,14 @@
-                 for _,p in ipairs(w.result.places or {}) do
-                     if p.kind=="zone" and p.map==w.result.currentMap then currentZone=p;break end
-                 end
--                if guide then a=currentZone;rank=nil
--                elseif passive then
--                    if a and not totals[a.id] then a=nil end
--                end
--                if not guide and not a and passive then
--                    local candidates={}
--                    for _,z in pairs(totals) do
--                        if z.total.known>0 and z.total.xp>0 and z.place and z.place.kind=="zone" then candidates[#candidates+1]=z.place end
--                    end
--                    AT.SortLevelingTop10ZoneTotals(candidates,totals);a=candidates[1]
--                    rank=a and 1 or nil
--                end
-+                local target=AT.GetOptimalLevelingZone(w.result)
-+                local plan=self.adaptiveLevelingPlan
-+                if plan and (plan.owner~=AT.char or plan.guid~=characterKey()) then self.adaptiveLevelingPlan=nil;plan=nil end
-+                if plan then plan.target=target and target.id or nil end
-+                if guide then
-+                    a=plan and target or currentZone;rank=plan and target and 1 or nil
-+                elseif target then a=target;rank=1
-+                elseif a and not totals[a.id] then a=nil end
-                 a=a or currentZone
-                 if not a then return false end
-                 local z=totals[a.id]
-@@ -16744,7 +16804,7 @@
-                     -- Empty/withheld coverage must not pretend that a cold
-                     -- character's complete quest rewards are known.
-                     local function empty() return {count=0,xp=0,known=0,unknown=0,minutes=0,timed=0,modeled=0,unavailable=true} end
--                    z={outdoor=empty(),dungeon=empty(),total=empty(),dungeons={}}
-+                    z={outdoor=empty(),dungeon=empty(),total=empty(),optimal=empty(),deferred=empty(),dungeons={},bands={}}
-                 end
-                 local nextAction=actionPane and safeTitle(read(actionPane.title.GetText,actionPane.title))
-                 local summary=actionPane and read(actionPane.summary.GetText,actionPane.summary)
-@@ -20391,6 +20451,14 @@
-                 nextAreaPreviewRecord and nextAreaPreviewRecord.skipped,heldPreview and "held" or nil,nil,
-                 (frame.areaMode==nil or frame.areaMode=="allAreas"),guideKey,dynamic and nextAreaPreviewSteps~=nil)
-         end
-+        if planner and frame.adaptiveLevelingPlan then
-+            local plan=frame.adaptiveLevelingPlan
-+            if plan.owner~=AT.char or plan.guid~=characterKey() then frame.adaptiveLevelingPlan=nil
-+            else
-+                local target=AT.GetOptimalLevelingZone(w.result)
-+                plan.target=target and target.id or nil
-+            end
-+        end
-         local recordedOnly
-         local selected,rank,chapterReview,scoutRecovery,retainedOfferVerified,capacityBasis
-         if planner then
-@@ -20536,6 +20604,11 @@
-             for _,row in ipairs(list) do row:Hide();row.item=nil;row.area=nil end
-             for _,o in ipairs({areaTitle,areaHint,areaProgress,chooseAreas,browseArea,pageBack,pageNext,areaPicker.leadToggle}) do o:Hide() end
-             desk:Paint(selected,topZones,rank,areaNotice,exteriorScene)
-+            local plan=frame.adaptiveLevelingPlan
-+            if plan and plan.target and plan.target~=selected.id then
-+                local target=AT.GetOptimalLevelingZone(w.result)
-+                if target then desk.rank:SetText("PLAN TARGET: "..target.name.." · Current action first") end
-+            end
-             if areaPicker.expeditionFollow then areaPicker.expeditionFollow:Render() end
-             frame:RefreshPlanBoard()
-             if desk.overviewToggle then
-@@ -20661,7 +20734,7 @@
-                 end
-                 catalogByArea[a.id]=c
-                 if a.here and a.id==w.result.currentPlaceID and AT.LevelingPartyDeferredArea(a) then current=a end
--                if c.totalCount>0 and c.known>0 then ranked[#ranked+1]=a
-+                if c.totalCount>0 and c.known>0 and (not z or z.optimal and z.optimal.xp>0) then ranked[#ranked+1]=a
-                 elseif c.totalCount>0 then other[#other+1]=a
-                 elseif (a.materialChecks or 0)>0 then materials[#materials+1]=a
-                 elseif c.deferred==0 or a.confirmed>0 or (a.reputationStarts or 0)>0 or (a.feeStarts or 0)>0 then
-@@ -20763,7 +20836,7 @@
-             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
-                     and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
-                 or w.result.pickupCapacity=="unknown" and "Check quest-log space. Confirmed plans and catalog checks are labeled separately."
--                or next(catalogRanks) and "Combined quest XP and estimated rate. Hover for dungeon breakdown, timing and coverage."
-+                or next(catalogRanks) and "Ranked by optimal current XP/hour. Overall totals include deferred quests; hover for details."
-                 or not next(comparisonRanks) and groupComparisons
-                     and "Confirmed group offers are shown without a rank for this party choice."
-                 or "Plan totals use your party choice. Preview other offers. Active and completed quests are excluded.")
-@@ -21073,9 +21146,9 @@
-         if preview then output=areaPicker.previewBoard:FilteredRows(output,areaPicker.catalogPreview) end
-         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP
-             -(preview and areaPicker.previewBoard.rowTop or AREA_ROW_TOP)
--            -(comparing and AREA_ROW_HEIGHT+144 or preview and 66 or AREA_ROW_HEIGHT)
-+            -(comparing and AREA_ROW_HEIGHT+214 or preview and 66 or AREA_ROW_HEIGHT)
-         local slots=math.min(PAGE,(comparing and comparison.cardColumns or 1)
--            *math.max(1,1+math.floor(available/(comparing and AREA_ROW_STRIDE+146 or preview and 71 or AREA_ROW_STRIDE))))
-+            *math.max(1,1+math.floor(available/(comparing and AREA_ROW_STRIDE+216 or preview and 71 or AREA_ROW_STRIDE))))
-         if slots~=areaPageSize then
-             areaPage=1+math.floor(((areaPage-1)*areaPageSize)/slots)
-             areaPageSize=slots
-@@ -21129,8 +21202,8 @@
-             row:ClearAllPoints()
-             if comparing then
-                 row:SetPoint("TOPLEFT",14+((i-1)%comparison.cardColumns)*(comparison.cardWidth+8),
--                    -AREA_ROW_TOP-math.floor((i-1)/comparison.cardColumns)*(AREA_ROW_STRIDE+146))
--                row:SetSize(comparison.cardWidth,AREA_ROW_HEIGHT+144)
-+                    -AREA_ROW_TOP-math.floor((i-1)/comparison.cardColumns)*(AREA_ROW_STRIDE+216))
-+                row:SetSize(comparison.cardWidth,AREA_ROW_HEIGHT+214)
-             elseif preview then
-                 local board=areaPicker.previewBoard
-                 row:SetPoint("TOPLEFT",board.rowX,-board.rowTop-(i-1)*71)
-diff --git a/NQT/LevelGuideOptimalQuest.lua b/NQT/LevelGuideOptimalQuest.lua
+@@ -15941,17 +15941,17 @@
+                                 local face,_,flags=read(b.caption.GetFont,b.caption)
+                                 if face and b.caption.SetFont then b.caption:SetFont(face,22,"OUTLINE") end
+                                 b.caption:SetTextColor(item.actionable and .50 or 1,item.actionable and 1 or .89,item.actionable and .61 or .28,1)
+-                                if b.bg then b.bg:SetColorTexture(.035,.048,.055,.98) end
+-                                if not b.rims then
+-                                    b.rims={}
+-                                    for j=1,4 do b.rims[j]=theme.fill(b,"OVERLAY",{1,.85,.30,1}) end
++                                if b.bg then b.bg:SetColorTexture(0,0,0,0) end
++                                if b.wash then b.wash:SetColorTexture(0,0,0,0) end
++                                if not b.questCircle then
++                                    b.questCircle=b:CreateTexture(nil,"BACKGROUND",nil,1)
++                                    b.questCircle:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
+                                 end
+                                 local selected=item.id==board.selected
+-                                local rr,gg,bb=item.actionable and .35 or 1,item.actionable and 1 or .79,item.actionable and .55 or .20
+-                                for _,rim in ipairs(b.rims) do rim:SetColorTexture(rr,gg,bb,1) end
+-                                local thick=selected and 4 or 2
+-                                column(b.rims[1],b,0,0,36,thick);column(b.rims[2],b,0,36-thick,36,thick)
+-                                column(b.rims[3],b,0,0,thick,36);column(b.rims[4],b,36-thick,0,thick,36)
++                                local rr,gg,bb=item.actionable and .70 or 1,item.actionable and 1 or .91,item.actionable and .70 or .70
++                                if b.questCircle.SetVertexColor then b.questCircle:SetVertexColor(rr,gg,bb,1) end
++                                local size=selected and 36 or 31
++                                column(b.questCircle,b,(36-size)*.5,(36-size)*.5,size,size);b.questCircle:Show()
+                                 column(b,self,x-18,y-18,36,36);b:Show()
+                             end
+                         end
+diff --git a/NQT/LevelGuideItemPouch.tga b/NQT/LevelGuideItemPouch.tga
+new file mode 100644
+index 0000000000000000000000000000000000000000..926f043e2ff305f89aedfb5247e6f717041fb484
+GIT binary patch
+literal 16402
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/NQT/LevelGuideLocalReview.lua b/NQT/LevelGuideLocalReview.lua
 new file mode 100644
 --- /dev/null
-+++ b/NQT/LevelGuideOptimalQuest.lua
-@@ -0,0 +1,107 @@
++++ b/NQT/LevelGuideLocalReview.lua
+@@ -0,0 +1,319 @@
 +local _,AT=...
-+-- Pure classification for opportunity forecasts. Never authorizes pickups,
-+-- coordinates, navigation or combat, and never queries the game client.
-+-- Inputs are the current-character eligible catalog receipt and its matching
-+-- snapshot witness. "now" means reasonable planning fit, not a guarantee.
-+local function integer(n,lo,hi)
-+    return type(n)=="number" and n==n and n%1==0 and n>=lo and n<=hi
++local function plain(x) return not issecretvalue or not issecretvalue(x) end
++local function get(t,k) if plain(t) and type(t)=="table" and plain(t[k]) then return t[k] end end
++local function safe(fn,...)
++    if type(fn)~="function" then return end
++    local ok,a,b,c,d,e,f,g,h,i,j=pcall(fn,...)
++    if ok and plain(a) and plain(b) and plain(c) and plain(d) and plain(e) and plain(f) and plain(g) and plain(h) and plain(i) and plain(j) then return a,b,c,d,e,f,g,h,i,j end
 +end
-+function AT.GetLevelingOptimalQuestBand(level)
-+    if not integer(level,1,100) then return nil end
-+    local lo=math.floor((level-1)/5)*5+1
-+    return lo,lo+4,tostring(lo).."–"..tostring(lo+4)
++local function id(x) return plain(x) and type(x)=="number" and x>0 and x<2147483648 and x%1==0 end
++local function text(x) return plain(x) and type(x)=="string" and #x>0 and #x<=240 and not x:find("[%c|]") and x or nil end
++local colors={gold={.98,.78,.40},muted={.69,.70,.70},ink={.94,.93,.90},green={.46,.85,.63},amber={.91,.69,.35},red={.97,.48,.45}}
++local function status(q)
++    if q.journeyFailed then return "Failed",colors.red end
++    if q.journeyUnavailable then return "Unavailable",colors.red end
++    if q.held and q.confirmed then return q.status=="Turn in" and "Ready to turn in" or "In log",colors.green end
++    if q.confirmed and q.status=="Pick up" then return "Available now",colors.green end
++    if q.locked then return "Locked follow-up",colors.amber end
++    return "Recorded quest · verify offer",colors.muted
 +end
-+function AT.ClassifyLevelingOptimalQuest(r,q,d,s,dungeon)
-+    local level=type(s)=="table" and s.level
-+    local function result(bucket,reason,confirmed)
-+        local lo,hi,label=AT.GetLevelingOptimalQuestBand(type(r)=="table" and r.level)
-+        return {bucket=bucket,reason=reason,confirmed=confirmed==true,estimated=confirmed~=true,
-+            bandMin=lo,bandMax=hi,bandLabel=label,
-+            delta=integer(level,1,60) and type(r)=="table" and integer(r.level,1,100) and r.level-level or nil}
-+    end
-+    local futureOnly=type(r)=="table" and r.futureOnly==true and r.top10Eligible==false
-+    if type(r)~="table" or (r.top10Eligible~=true and not futureOnly) or not integer(r.id,1,2147483647)
-+        or type(r.name)~="string" or #r.name==0 or not integer(level,1,60)
-+        or not integer(r.min,1,60) or not integer(r.level,1,100)
-+        or not (s.completed and s.completed[r.id]==false) then
-+        return result("unknown","Quest or current-character eligibility is not verified")
-+    end
-+    if q and (type(q)~="table" or q.id~=r.id or q.name~=r.name or q.level~=r.level
-+        or q.top10Eligible~=true) then return result("unknown","Matching current quest evidence is unavailable") end
-+    if d and (type(d)~="table" or d[9]~=r.name or d[2]~=r.level) then
-+        return result("unknown","Catalog identity conflicts with the quest")
-+    end
-+    -- This separate census marker represents root-validated future identity,
-+    -- not current eligibility. It requires exact static quest identity and
-+    -- a genuinely unmet minimum; it cannot create any current opportunity.
-+    if futureOnly then
-+        if d and d[1]==r.min and r.min>level and not (r.held or r.offered) then
-+            return result("future","Minimum level "..r.min,false)
-+        end
-+        return result("unknown","Invalid future eligibility receipt")
-+    end
-+    local held=q and q.held==true and q.confirmed==true and r.held==true
-+    local live=held or q and r.offered==true and q.status=="Pick up" and q.confirmed==true
-+    if (s.hiddenQuestIDs and s.hiddenQuestIDs[r.id]) or (s.pendingAccepted and s.pendingAccepted[r.id])
-+        or (s.retiredPending and s.retiredPending[r.id])
-+        or q and (q.journeyFailed or q.journeyUnavailable or q.journeyActiveRepeat) then
-+        return result("blocked","Unavailable or pending quest state",live)
-+    end
-+    if r.min>level then return result("future","Minimum level "..r.min,live) end
-+    if q and (q.levelingNoPayout or q.lowXP) or d and d[7]==0 then
-+        return result("trivial","Low or no leveling XP",live)
-+    end
-+    -- Same gray cutoff already used by BuildLevelGuide if its native
-+    -- GetQuestGreenRange is unavailable. A matching current score carries
-+    -- its own lowXP result, and a completed objective needs no combat.
-+    if (not q or q.lowXP==nil) and r.level<level-(5+math.floor(level/10)) then
-+        return result("trivial","Below estimated gray quest cutoff",false)
-+    end
-+    if q and (q.levelingPayoutDelay or q.levelingReputationDelay or q.waitingForWool
-+        or q.waitingForSilk or q.waitingForCloth or q.dungeonNeedsPrior) then
-+        return result("conditional","Unmet payout, material or prerequisite requirement",live)
-+    end
-+    if held and q.status=="Turn in" and not q.journeyLiveIncomplete then
-+        return result("now","Held: ready to turn in",true)
-+    end
-+    if r.locked or q and q.locked then
-+        return result("conditional","Prerequisite chain not yet satisfied",live)
-+    end
-+    if r.level-level>5 then
-+        return result("future","Quest more than five levels above player",live)
-+    end
-+    local size=integer(s.size,1,5) and s.size or nil
-+    if dungeon then
-+        if type(dungeon)~="table" or not integer(dungeon.lo,1,60)
-+            or not integer(dungeon.hi,dungeon.lo,100) then
-+            return result("conditional","Dungeon level range not verified",live)
-+        end
-+        if level<dungeon.lo then return result("future","Below dungeon level range",live) end
-+        if level>dungeon.hi then return result("conditional","Outside recommended dungeon range",live) end
-+        -- The selected planning size is not a role/roster verification.
-+        -- Do not claim a run is ready or count its XP in the solo ranking.
-+        if size~=5 then return result("conditional","Dungeon requires a suitable group",live) end
-+        if r.level-level>3 then return result("stretch","Dungeon quest above normal difficulty window",live) end
-+        return result("conditional","Five-player plan; group and run readiness unverified",live)
-+    end
-+    local advice=q and q.levelingGroupAdvice
-+    local tag=d and d[4]
-+    if advice==true or q and (q.levelingGroupAdviceUnresolved or q.levelingRecordedGroup)
-+        or tag==1 then
-+        if not integer(advice,2,40) or not size or size<advice then
-+            return result("conditional","Group requirement not satisfied by selected plan",live)
-+        end
-+        return result("conditional","Group size planned; actual group readiness unverified",live)
-+    elseif integer(advice,2,40) then
-+        return result("conditional","Group-dependent completion",live)
-+    elseif tag~=0 then
-+        return result("unknown","Solo quest type or group requirement not verified",live)
-+    end
-+    if not live and (r.held or r.offered) then
-+        return result("unknown","Held or offered state not corroborated",false)
-+    end
-+    if r.level-level>3 then return result("stretch","Quest four or five levels above player",live) end
-+    return result("now",held and "Held: remaining objectives"
-+        or live and "Current verified solo offer"
-+        or "Catalog fit; actual offer not confirmed",live)
++local function matches(s)
++    local stamp=get(s,"levelingOfferIdentity")
++    return stamp and stamp.owner==AT.char and stamp.guid==safe(UnitGUID,"player")
++        and stamp.level==safe(UnitLevel,"player") and stamp.faction==safe(UnitFactionGroup,"player")
++        and s.historyLoaded==true
 +end
++-- Local zone browsing is passive. Do not promote static catalog entries into
++-- current offers, and retain known locked steps in the selected quest chain.
++function AT.GetLevelGuideLocalReviewRows(place,s)
++    local rows,seen={},{}
++    local function add(q)
++        if id(q.id) and text(q.name) and not seen[q.id]
++            and not (get(s.completed,q.id)==true and not q.held)
++            and not get(s.hiddenQuestIDs,q.id) and not get(s.retiredPending,q.id) then
++            seen[q.id]=true
++            rows[#rows+1]=q
++        end
++    end
++    if not (matches(s) and place and place.kind=="zone") then return rows end
++    for _,q in ipairs(place.quests or {}) do
++        if q.held and q.confirmed or q.availableHere or q.top10Eligible then add(q) end
++    end
++    for _,q in ipairs(place.lockedChains or {}) do if q.top10Eligible==true then add(q) end end
++    for _,r in pairs(place.top10Catalog or {}) do
++        if r.top10Eligible==true and id(r.min) and r.min<=s.level then
++            -- Never claim a native phase from the passive catalog alone.
++            add({id=r.id,name=r.name,level=r.level,min=r.min,locked=r.locked==true,
++                top10Eligible=true,status="Recorded start"})
++        end
++    end
++    table.sort(rows,function(a,b)
++        local function priority(q) return q.held and q.confirmed and (q.status=="Turn in" and 1 or 2)
++            or q.confirmed and q.status=="Pick up" and 3 or q.locked and 5 or 4 end
++        local x,y=priority(a),priority(b)
++        if x~=y then return x<y end
++        if a.level~=b.level and id(a.level) and id(b.level) then return a.level<b.level end
++        if a.name~=b.name then return a.name<b.name end
++        return a.id<b.id
++    end)
++    return rows
++end
++local function nodeState(n)
++    local s=n.status
++    if s=="completed" then return "Completed",colors.green end
++    if s=="ready" then return "CURRENT · Ready to turn in",colors.gold end
++    if s=="in_progress" then return "CURRENT · In log",colors.gold end
++    if s=="failed" then return "In log · Failed",colors.red end
++    if s=="unavailable" then return "In log · Unavailable",colors.red end
++    if s=="not_completed" then return "Upcoming / not completed",colors.muted end
++    return "Progress unknown",colors.muted
++end
++local function rewardRef(n)
++    local d=id(n.id) and get(AT.ForeverLevelGuideQuests,n.id)
++    local r=id(n.id) and get(AT.ForeverLevelGuideEquipmentRewards,n.id)
++    if not (d and r and d[9]==n.title and d[2]==n.level and r[2]==n.title
++        and r[3]==d[1] and r[4]==d[2] and r[5]==d[3] and r[6]==d[4] and r[7]==d[5] and r[8]==d[8]
++        and (r[1]==71619 or r[1]==71542 or r[1]==71139)) then return end
++    return r,d
++end
++local function rewardXP(n,s,q)
++    if q and q.id==n.id and q.name==n.title and q.level==n.level and q.confirmed
++        and (q.held or q.status=="Pick up") and not (q.levelingPayoutDelay or q.levelingReputationDelay)
++        and (id(q.exactXP) or q.exactXP==0 and q.levelingNoPayout) then return q.exactXP,"Reported XP" end
++    local _,rawBuild=safe(GetBuildInfo)
++    local build=tonumber(rawBuild)
++    if build==71619 or build==71542 then
++        local amount,quality=safe(AT.EstimateLevelGuideQuestRewardForBuild,n.id,s.level,n.title,n.level,build)
++        if id(amount) or amount==0 then return amount,"Estimated XP · "..(text(quality) or "catalog") end
++    end
++end
++function AT.CreateLevelGuideLocalReview(parent,theme)
++    if not CreateFrame then return end
++    local p=CreateFrame("Frame",nil,parent)
++    p:SetAllPoints(parent);p:Hide()
++    local function panel()
++        local f=CreateFrame("Frame",nil,p);local bg=theme.fill(f,nil,{.085,.09,.095,1});bg:SetAllPoints()
++        if f.SetClipsChildren then f:SetClipsChildren(true) end
++        return f
++    end
++    local function label(parent,value,font,color)
++        local f=theme.label(parent,font or "GameFontHighlightSmall",value,color or colors.ink)
++        f:SetWordWrap(true);return f
++    end
++    local function box(f,parent,x,y,w,h)
++        f:ClearAllPoints();f:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y);f:SetSize(w,h)
++    end
++    local function scroll(parent)
++        local s=CreateFrame("ScrollFrame",nil,parent)
++        local f=CreateFrame("Frame",nil,s);f:SetSize(1,1);s:SetScrollChild(f)
++        theme.wheel(s,function(self,delta)
++            self:SetVerticalScroll(math.max(0,math.min(math.max(0,f:GetHeight()-self:GetHeight()),self:GetVerticalScroll()-delta*48)))
++        end)
++        return s,f
++    end
++    p.head=label(p,"Local quest review","GameFontNormalHuge",colors.gold)
++    p.sub=label(p,"",nil,colors.muted)
++    p.left,p.right=panel(),panel()
++    p.leftTitle=label(p.left,"QUESTS","GameFontNormal",colors.gold)
++    p.leftCount=label(p.left,"",nil,colors.muted)
++    p.rightTitle=label(p.right,"QUEST CHAIN / REWARDS / INFORMATION","GameFontNormal",colors.gold)
++    p.listScroll,p.listContent=scroll(p.left)
++    p.detailScroll,p.detailContent=scroll(p.right)
++    p.listRows,p.detailWidgets={},{}
++    local function listRow(i)
++        local f=p.listRows[i];if f then return f end
++        f=theme.button(p.listContent,"",180,42,0,0,function(self)
++            if p:IsVisible() and self.record then p:Select(self.record.id) end
++        end)
++        f.caption:Hide()
++        f.title=label(f,"","GameFontNormal")
++        f.state=label(f,"")
++        theme.wheel(f,function(_,delta)
++            local s=p.listScroll;s:SetVerticalScroll(math.max(0,math.min(math.max(0,p.listContent:GetHeight()-s:GetHeight()),s:GetVerticalScroll()-delta*48)))
++        end)
++        p.listRows[i]=f;return f
++    end
++    function p:PaintList()
++        if not self.leftW then return end
++        for i,q in ipairs(self.rows or {}) do
++            local f=listRow(i);f.record=q
++            box(f,self.listContent,0,(i-1)*49,self.leftW-16,45)
++            box(f.title,f,8,3,self.leftW-32,22)
++            box(f.state,f,8,25,self.leftW-32,17)
++            f.title:SetText((id(q.level) and "["..q.level.."] " or "")..q.name)
++            local str,col=status(q);f.state:SetText(str);f.state:SetTextColor(unpack(col))
++            f.bg:SetColorTexture(q.id==self.selected and .24 or .12,q.id==self.selected and .18 or .13,.14,1)
++            f:Show()
++        end
++        for i=#(self.rows or {})+1,#self.listRows do self.listRows[i]:Hide();self.listRows[i].record=nil end
++        self.listContent:SetSize(math.max(1,self.leftW-16),math.max(1,#(self.rows or {})*49))
++        self.leftCount:SetText(("%d local quests"):format(#(self.rows or {})))
++    end
++    -- Reuse a bounded set of text rows, to avoid accumulating widgets while
++    -- selection/quest event changes. All content is one vertical scroll.
++    local function line(str,col,heading)
++        p.drawIndex=p.drawIndex+1
++        local f=p.detailWidgets[p.drawIndex]
++        if not f then
++            f=label(p.detailContent,"");p.detailWidgets[p.drawIndex]=f
++        end
++        f:SetText(str);f:SetTextColor(unpack(col or colors.ink))
++        box(f,p.detailContent,0,p.detailY,p.rightW-20,heading and 25 or 20)
++        local h=math.max(heading and 25 or 20,(safe(f.GetStringHeight,f) or 16)+5)
++        f:SetHeight(h);f:Show()
++        p.detailY=p.detailY+h
++    end
++    local requested={}
++    local function itemName(i,budget)
++        local name,_,_,_,_,_,_,_,_,icon=safe(C_Item and C_Item.GetItemInfo,i)
++        if not name and budget.n>0 and not requested[i] and type(C_Item and C_Item.RequestLoadItemDataByID)=="function" then
++            requested[i]=true;budget.n=budget.n-1;pcall(C_Item.RequestLoadItemDataByID,i)
++        end
++        return text(name) or ("Item #"..i.." (details unavailable)"),id(icon) and icon or nil
++    end
++    function p:PaintDetail()
++        if not self.rightW then return end
++        self.drawIndex,self.detailY=0,0
++        local q=self.byID and self.byID[self.selected]
++        if not q then line("Select a local quest.",colors.muted,true)
++        else
++            local s=self.snapshot
++            local search=safe(AT.GetLevelGuideQuestSearchSnapshot)
++            local chain=safe(AT.GetLevelGuideQuestSearchChain,q.id,search)
++            local selected
++            line("01  QUEST CHAIN  ·  "..q.name,colors.gold,true)
++            if chain and type(chain.nodes)=="table" then
++                local incoming,outgoing={},{}
++                for _,e in ipairs(chain.edges or {}) do
++                    incoming[e.to]=incoming[e.to] or {};table.insert(incoming[e.to],e)
++                    outgoing[e.from]=(outgoing[e.from] or 0)+1
++                end
++                local indices,nodes={},{ }
++                for i,n in ipairs(chain.nodes) do indices[n.id]=i;nodes[n.id]=n end
++                local current=chain.currentQuestID and indices[chain.currentQuestID]
++                line(current and ("Current recorded step: "..current.." / "..#chain.nodes)
++                    or "No single current step verified. In-log steps are marked CURRENT.",colors.muted)
++                if chain.chainCoverage~="connected" then
++                    line(chain.chainCoverage=="partial" and "Partial recorded chain · some links are missing or ambiguous."
++                        or "No verified chain links recorded.",colors.muted)
++                end
++                for i,n in ipairs(chain.nodes) do
++                    if n.id==q.id and n.title==q.name then selected=n end
++                    local name=text(n.title) or ("Quest #"..tostring(n.id))
++                    local st,col=nodeState(n)
++                    if n.status=="not_completed" then
++                        local locked,alternatives=false,{}
++                        for _,e in ipairs(incoming[n.id] or {}) do
++                            local before=nodes[e.from] and nodes[e.from].status
++                            if e.kind=="hard_all" and before and before~="completed" and before~="unknown" then locked=true end
++                            if e.kind=="hard_any" and e.group then
++                                local g=alternatives[e.group] or {can=true};alternatives[e.group]=g
++                                if not before or before=="completed" or before=="unknown" then g.can=false end
++                            end
++                        end
++                        -- A missing alternative means we cannot conclude that
++                        -- every path is unavailable from the recorded set.
++                        if #(chain.missingChoices or {})==0 then
++                            for _,g in pairs(alternatives) do if g.can then locked=true end end
++                        end
++                        if locked then st,col="Locked · prerequisite not completed",colors.amber end
++                    end
++                    local lead=n.id==q.id and "SELECTED  " or ""
++                    line(("%02d   %s%s%s"):format(i,lead,id(n.level) and "["..n.level.."] " or "",name),n.id==q.id and colors.gold or colors.ink)
++                    line("       "..st,col)
++                    local edges=incoming[n.id] or {}
++                    for _,e in ipairs(edges) do
++                        local kind=e.kind=="hard_all" and "Requires" or e.kind=="hard_any" and "Alternative prerequisite"
++                            or "Recorded link (not a verified requirement)"
++                        line("       "..kind.." · step "..tostring(indices[e.from] or "?"),colors.muted)
++                    end
++                    if (outgoing[n.id] or 0)>1 then line("       Branch point · multiple recorded successors",colors.muted) end
++                end
++                if #(chain.missingChoices or {})>0 then line("Some prerequisite alternatives are not identified.",colors.muted) end
++            else line("No matching recorded chain found.",colors.muted) end
++            local n=selected or {id=q.id,title=q.name,level=q.level}
++            line(" ",colors.muted)
++            line("02  QUEST REWARDS",colors.gold,true)
++            local xp,xpLabel=rewardXP(n,s,q)
++            line(xp~=nil and (xpLabel..": "..xp.." XP") or "XP reward unverified",xp~=nil and colors.ink or colors.muted)
++            local r,d=rewardRef(n)
++            if r then
++                line(r[1]==71619 and "Current-build equipment reference" or ("Prior-build equipment reference ("..r[1]..") · verify"),colors.muted)
++                if r[11] then line("Reward list is partial.",colors.muted) end
++                local budget={n=8}
++                local count=0
++                for group=9,10 do for _,it in ipairs(r[group] or {}) do
++                    if id(it[1]) and id(it[2]) then
++                        local name,icon=itemName(it[1],budget)
++                        line((icon and ("|T"..icon..":15|t  ") or "")..(group==10 and "Choice · " or "Fixed · ")..name..(it[2]>1 and " ×"..it[2] or ""),colors.ink)
++                        count=count+1
++                    end
++                end end
++                if count==0 then line(r[11] and "No verified equipment reward in partial reference." or "No equipment items in recorded rewards.",colors.muted) end
++            else line("Equipment rewards not verified for this quest.",colors.muted) end
++            line(" ",colors.muted)
++            line("03  QUEST INFORMATION",colors.gold,true)
++            local stat,col=status(q);line(stat,col)
++            line("Quest #"..q.id..(id(q.level) and " · Level "..q.level or "")..(id(q.min) and " · Min "..q.min or ""),colors.ink)
++            if selected and text(selected.zoneLabel) then line("Recorded area: "..selected.zoneLabel,colors.ink) end
++            local giver=q.giver
++            if giver and text(giver.name) then line("Starting contact: "..giver.name..(q.confirmed and "" or " (recorded, not confirmed)"),colors.ink)
++            else
++                local info=safe(AT.GetLevelGuideQuestSearchGivers,q.id,true,true)
++                if info and type(info.options)=="table" and #info.options>0 then
++                    for _,g in ipairs(info.options) do if text(g.name) then line("Recorded contact: "..g.name,colors.muted) end end
++                else line("Starting contact not verified",colors.muted) end
++            end
++            if q.held and q.confirmed then
++                local objectives=safe(C_QuestLog and C_QuestLog.GetQuestObjectives,q.id)
++                if type(objectives)=="table" then
++                    for _,o in ipairs(objectives) do if text(get(o,"text")) then
++                        line((get(o,"finished")==true and "Complete · " or "Objective · ")..o.text,colors.ink)
++                    end end
++                end
++            elseif d and type(d[10])=="table" then
++                for _,o in ipairs(d[10]) do if id(o[3]) then
++                    local what=o[1]==1 and "Creature" or o[1]==2 and "Item" or "Objective"
++                    line(what.." #"..tostring(o[2] or "?").." ×"..o[3].." (recorded)",colors.muted)
++                end end
++            end
++        end
++        for i=self.drawIndex+1,#self.detailWidgets do self.detailWidgets[i]:Hide() end
++        self.detailContent:SetSize(math.max(1,self.rightW-20),math.max(1,self.detailY))
++        self.detailScroll:SetVerticalScroll(math.min(self.detailScroll:GetVerticalScroll(),math.max(0,self.detailY-self.detailScroll:GetHeight())))
++    end
++    function p:Select(i)
++        if not (self.byID and self.byID[i] and matches(self.snapshot)) then return end
++        self.selected=i;self.detailScroll:SetVerticalScroll(0);self:PaintList();self:PaintDetail()
++    end
++    function p:Refresh(s,place,wanted)
++        self.snapshot=s
++        local old=self.place
++        self.place=place and place.id
++        self.rows=AT.GetLevelGuideLocalReviewRows(place,s)
++        self.byID={};for _,q in ipairs(self.rows) do self.byID[q.id]=q end
++        if old~=self.place then self.selected=nil;self.listScroll:SetVerticalScroll(0);self.detailScroll:SetVerticalScroll(0) end
++        self.selected=self.byID[self.selected] and self.selected or self.byID[wanted] and wanted or self.rows[1] and self.rows[1].id
++        self.head:SetText(place and (place.name.." · Local quest review") or "Local quest review")
++        self.sub:SetText(matches(s) and "Select a quest to inspect its full recorded chain, rewards and information."
++            or "Waiting for the current character and quest history.")
++        self:PaintList();self:PaintDetail()
++    end
++    function p:Layout(w,h)
++        local usable=math.max(300,w-38);self.leftW=math.floor(usable*.37);self.rightW=usable-self.leftW
++        local height=math.max(120,h-115)
++        box(self.head,self,17,77,usable,24);box(self.sub,self,17,101,usable,20)
++        box(self.left,self,17,127,self.leftW,height-20)
++        box(self.right,self,25+self.leftW,127,self.rightW,height-20)
++        box(self.leftTitle,self.left,8,6,self.leftW-16,22);box(self.leftCount,self.left,8,28,self.leftW-16,17)
++        box(self.rightTitle,self.right,9,6,self.rightW-18,24)
++        box(self.listScroll,self.left,8,50,self.leftW-16,height-76)
++        box(self.detailScroll,self.right,10,35,self.rightW-20,height-61)
++        self:PaintList();self:PaintDetail()
++    end
++    if p.RegisterEvent then
++        for _,e in ipairs({"GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT"}) do pcall(p.RegisterEvent,p,e) end
++        p:SetScript("OnEvent",function(self) if self:IsVisible() and matches(self.snapshot) then self:PaintDetail() end end)
++    end
++    return p
++end
+diff --git a/NQT/LevelGuideQuestCircle.tga b/NQT/LevelGuideQuestCircle.tga
+new file mode 100644
+index 0000000000000000000000000000000000000000..1e90ab1c1c305c77457f35e586fa71af370cfd4b
+GIT binary patch
+literal 16402
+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
+PypC~2$L9g(WANes3`l*v
+
+literal 0
+HcmV?d00001
+
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -1260,17 +1260,11 @@
+             pane.giverChoice=self.choice;pane.giverOutcome=nil;pane.giverConfirm=nil;pane:PaintGiver()
+         end)
+         f.bg:SetColorTexture(0,0,0,0);f.wash:SetColorTexture(0,0,0,0)
+-        f.glow,f.ring={},{}
+-        -- Geometry, not a blinking animation. The gold ring remains the
+-        -- same physical UI size at every map zoom level.
+-        for i=1,24 do
+-            local theta=2*math.pi*(i-1)/24
+-            local x,y=11*math.cos(theta),11*math.sin(theta)
+-            local haze=f:CreateTexture(nil,"ARTWORK",nil,1)
+-            haze:SetPoint("CENTER",f,"CENTER",x,y);haze:SetSize(5,5);f.glow[i]=haze
+-            local core=f:CreateTexture(nil,"ARTWORK",nil,2)
+-            core:SetPoint("CENTER",f,"CENTER",x,y);core:SetSize(2.95,2.95);f.ring[i]=core
+-        end
++        -- Match the other guide atlases: a transparent circular quest
++        -- start badge with no rectangular button backdrop.
++        f.circle=f:CreateTexture(nil,"ARTWORK",nil,1)
++        f.circle:SetPoint("CENTER");f.circle:SetSize(28,28)
++        f.circle:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
+         f.exclaim=font(f,"!",gold,"GameFontNormalLarge");f.exclaim:SetPoint("CENTER",f,"CENTER",0,0)
+         f.exclaim:SetJustifyH("CENTER")
+         if f.exclaim.SetShadowColor then f.exclaim:SetShadowColor(.17,.08,.015,1);f.exclaim:SetShadowOffset(1,-1) end
+@@ -1339,11 +1333,8 @@
+                 if not f then f=newGiverMarker();markerPool[i]=f end
+                 local picked=g==choice
+                 f.choice=g
+-                f.glowAlpha=picked and .34 or .23
+-                for j=1,#f.glow do
+-                    f.glow[j]:SetColorTexture(1, .61, .11, f.glowAlpha)
+-                    f.ring[j]:SetColorTexture(1, picked and .88 or .76, picked and .39 or .24, picked and 1 or .88)
+-                end
++                if f.circle.SetVertexColor then f.circle:SetVertexColor(1,picked and 1 or .85,picked and 1 or .65,1) end
++                if f.circle.SetAlpha then f.circle:SetAlpha(picked and 1 or .83) end
+                 f.exclaim:SetTextColor(1,picked and .87 or .78,picked and .34 or .2,1)
+                 place(f,mapCanvas,x-size*.5,y-size*.5,size,size)
+                 f:Show()
+diff --git a/NQT/LevelGuideRewardUpgrades.lua b/NQT/LevelGuideRewardUpgrades.lua
+--- a/NQT/LevelGuideRewardUpgrades.lua
++++ b/NQT/LevelGuideRewardUpgrades.lua
+@@ -64,6 +64,14 @@
+ local classNames={[1]="WARRIOR",[2]="PALADIN",[3]="HUNTER",[4]="ROGUE",[5]="PRIEST",
+     [7]="SHAMAN",[8]="MAGE",[9]="WARLOCK",[11]="DRUID"}
+ local classFallback={[1]="sharedStr",[3]="ranged",[4]="agility",[5]="sharedInt",[8]="caster",[9]="caster"}
++-- Classic/Forever can legitimately have no specialization ID, even with
++-- talent points spent. Compare each relevant class profile independently;
++-- do not label one as the player's actual talent tree or role.
++local alternateProfiles={
++    [2]={{"strength","Melee"},{"tankHybrid","Tank"},{"healer","Healing"},{"caster","Spell damage"}},
++    [7]={{"strength","Melee"},{"agility","Agility melee"},{"tankHybrid","Tank"},{"caster","Caster"},{"healer","Healing"}},
++    [11]={{"agility","Feral damage"},{"tankAgi","Bear tank"},{"caster","Balance"},{"healer","Restoration"}},
++}
+ local function profileFor(class,role,stat)
+     if role=="HEALER" and stat==4 and (class==2 or class==5 or class==7 or class==11) then return "healer" end
+     if role=="TANK" then
+@@ -85,7 +93,7 @@
+     local className,token,class=read(UnitClass,"player")
+     local _,_,race=read(UnitRace,"player")
+     local guid,faction,level=read(UnitGUID,"player"),read(UnitFactionGroup,"player"),read(UnitLevel,"player")
+-    if not (classNames[class]==token and caption(className) and id(race)
++    if not (classNames[class] and classNames[class]==token and caption(className) and id(race)
+         and type(guid)=="string" and guid:match("^Player%-%d+%-%x+$")
+         and (faction=="Alliance" or faction=="Horde") and id(level)
+         and type(AT.char)=="table") then return nil,"Player class, race or identity unavailable" end
+@@ -99,17 +107,20 @@
+         end
+     end
+     local key=specID and positiveNumber(spent) and profileFor(class,role,stat) or nil
+-    local label
++    local label,alternatives
+     if key then label=className.." / "..name
+     else
+         key=classFallback[class]
+-        -- Do not infer hybrid roles or change profile from a guessed tree.
+-        if not key then return nil,"Current specialization unavailable; no role-specific comparison" end
+-        label=className.." (class profile; spec unverified)"
++        alternatives=alternateProfiles[class]
++        if alternatives then
++            key="class-"..class
++            label=className.." · Role options (spec unverified)"
++        elseif key then label=className.." (class profile; spec unverified)"
++        else return nil,"Current class profile unavailable" end
+         specID=nil
+     end
+     return {class=class,race=race,token=token,guid=guid,faction=faction,level=level,
+-        owner=AT.char,profile=key,weights=profiles[key],specID=specID,specLabel=label}
++        owner=AT.char,profile=key,weights=profiles[key],alternatives=alternatives,specID=specID,specLabel=label}
+ end
+ local function samePlayer(p)
+     local now=playerContext()
+@@ -229,6 +240,7 @@
+                 if i==nil and link==nil and tex==nil then e.state="empty"
+                 elseif id(i) and linkID(link)==i then
+                     byID[i]=true
++                    e.id=i;e.link=link
+                     local item=exactItem(link,i)
+                     if item then e.state="ready";e.item=item;e.id=i;e.link=link;ready=ready+1 end
+                 end
+@@ -248,8 +260,13 @@
+     if new.class==2 then return new.sub==old.sub and new.loc==old.loc end
+     if new.loc~=old.loc and not (new.loc=="INVTYPE_CHEST" and old.loc=="INVTYPE_ROBE"
+         or new.loc=="INVTYPE_ROBE" and old.loc=="INVTYPE_CHEST") then return false end
+-    -- Avoid suggesting lower armor types based on primary stats alone.
+-    return new.sub==old.sub
++    -- Native usability already established for the current character.
++    -- Allow increasing armor tiers (e.g. Druid cloth -> leather), never
++    -- silently trade a higher armor tier for a lower one. Accessories
++    -- and other subclasses still require exact same subtype.
++    if new.sub==old.sub then return true end
++    return new.class==4 and old.class==4 and new.sub>=1 and new.sub<=4
++        and old.sub>=1 and old.sub<=4 and new.sub>old.sub
+ end
+ local function delta(upgrade,old,weights)
+     local points,parts=0,{}
+@@ -284,6 +301,17 @@
+         if ok then return "pending" end
+     end
+     return "unknown"
++end
++local function requestEquippedData(slots,ctx,cover)
++    for _,slot in ipairs(SLOT_NAMES) do
++        local e=slots[slot]
++        if not e or e.state=="unknown" then
++            cover.unknownGear=cover.unknownGear+1
++            if e and e.id and read(C_Item and C_Item.IsItemDataCachedByID,e.id)~=true then
++                if request(e.id,ctx)=="pending" then cover.pendingGear=cover.pendingGear+1 end
++            end
++        end
++    end
+ end
+ local function candidateItem(itemKey,p,ctx,rewardLink)
+     if type(C_Item)~="table" then return nil,"unknown" end
+@@ -343,9 +371,20 @@
+                     and main.item.loc~="INVTYPE_2HWEAPON") then compatible=false end
+             end
+             if compatible then
+-                local score,stats=delta(item,old,p.weights)
++                local score,stats,roleLabel
++                if p.alternatives then
++                    -- Each independently improving profile has its own exact
++                    -- positive deltas. The strongest heuristic orders the
++                    -- item, and its role label is shown on the row itself.
++                    for _,profile in ipairs(p.alternatives) do
++                        local value,parts=delta(item,old,profiles[profile[1]])
++                        if value and (not score or value>score) then
++                            score,stats,roleLabel=value,parts,profile[2]
++                        end
++                    end
++                else score,stats=delta(item,old,p.weights) end
+                 if score and (not best or score>best.score) then
+-                    best={score=score,statDelta=stats,slotID=e.slotID,slotName=SLOT_LABELS[slotName],
++                    best={score=score,statDelta=stats,roleLabel=roleLabel,slotID=e.slotID,slotName=SLOT_LABELS[slotName],
+                         oldItemName=old and old.name or "Empty slot",oldItemID=old and old.id,oldItemLink=e.link,
+                         itemLevel=item.ilvl,oldItemLevel=old and old.ilvl or 0}
+                 end
+@@ -358,7 +397,7 @@
+ 
+ local function coverage()
+     return {questCount=0,currentQuests=0,priorQuests=0,nativeQuests=0,unknownQuests=0,partialQuests=0,
+-        itemCount=0,analyzedItems=0,unknownItems=0,pendingItems=0,partialItems=0,fullCount=0,complete=false,
++        itemCount=0,analyzedItems=0,unknownItems=0,pendingItems=0,partialItems=0,unknownGear=0,pendingGear=0,fullCount=0,complete=false,
+         status="Read-only possible stat upgrades"}
+ end
+ local function sourceFor(q)
+@@ -469,9 +508,10 @@
+                     compare.icon=item.icon;compare.choice=choice;compare.count=r[2]
+                     compare.source=source;compare.sourceBuild=build;compare.sourceLabel=sourceLabel
+                     compare.specLabel=p.specLabel;compare.dungeon=q.dungeon==true
+-                    compare.detail=compare.statDelta.." vs "..compare.oldItemName
++                    compare.detail=(compare.roleLabel and compare.roleLabel..": " or "")..compare.statDelta.." vs "..compare.oldItemName
+                     compare.description="Possible stat upgrade • "..compare.slotName..(choice and " • Choose one" or " • Fixed reward item")
+-                    compare.caution="Compare set bonuses, enchants, weapon damage/speed and effects before choosing."
++                    compare.caution=(compare.roleLabel and "Alternative class role, not a detected specialization. " or "")
++                        .."Compare set bonuses, enchants, weapon damage/speed and effects before choosing."
+                     rows[#rows+1]=compare
+                 end
+             else cover.unknownItems=cover.unknownItems+1 end
+@@ -492,10 +532,17 @@
+     end
+     sortRows(rows);cover.fullCount=#rows
+     cover.complete=cover.unknownQuests==0 and cover.partialQuests==0 and cover.unknownItems==0 and cover.pendingItems==0
+-        and cover.priorQuests==0 and cover.partialItems==0
++        and cover.priorQuests==0 and cover.partialItems==0 and cover.unknownGear==0
+     cover.status=cover.pendingItems>0 and "Item details loading; results are partial"
+         or not cover.complete and "Partial coverage; verify reward references and item effects"
++        or #rows==0 and (cover.itemCount==0 and "No equipment reward references for current eligible quests"
++            or "No supported stat improvement over equipped items")
+         or "Possible stat upgrades (not guaranteed replacements)"
++    if #rows==0 and cover.complete==false and cover.pendingItems==0 then
++        cover.status=cover.itemCount==0 and "No verified equipment rewards in current eligible quests"
++            or "No comparable upgrade yet; some reward or item evidence is incomplete"
++    end
++    if #rows==0 and cover.pendingGear>0 then cover.status="Equipped item data loading; results refresh when available" end
+     cover.specLabel=p.specLabel
+     if limit and integer(limit,1,200) then while #rows>limit do rows[#rows]=nil end end
+     return rows,cover
+@@ -510,6 +557,7 @@
+     local records=zoneQuestIDs(s,zoneMap,onlyID)
+     local rows,ctx={}, {remaining=MAXITEMREQUESTS}
+     local equipped,byID=gearSnapshot()
++    requestEquippedData(equipped,ctx,c)
+     for _,q in ipairs(records) do
+         c.questCount=c.questCount+1
+         local build,guaranteed,choices,partial=sourceFor(q)
+@@ -577,6 +625,7 @@
+     c.questCount=1;c.questID=q;c.questStage=stage
+     local rows,ctx={}, {remaining=MAXITEMREQUESTS}
+     local equipped,byID=gearSnapshot()
++    requestEquippedData(equipped,ctx,c)
+     evaluateRewards(rows,c,ctx,p,equipped,byID,{id=q,name=name,stage=stage},71619,guaranteed,choices,partial,true)
+     local after,title,npc,nowStage=openIdentity()
+     if after~=q or title~=name or npc~=actor or nowStage~=stage then c.status="Quest changed; refresh reward advice";return {},c end
+diff --git a/NQT/LevelGuideServiceIcons.tga b/NQT/LevelGuideServiceIcons.tga
+new file mode 100644
+index 0000000000000000000000000000000000000000..6038123f89cafc3a4609a7f10756b97a097c51f2
+GIT binary patch
+literal 262188
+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
+z!2W4PY#aOVrR(g~#rE<%0Am1g|IgI_oJ8!?y*>~p*i>yCeALP>>KD=j?}If?he4|`
+z=T3eD_6CC;K+j07xXu@FPcP~R|GToEr>PfL$y()FaZDRBY}|PB0S8NVfj^M$6X5g!
+z%q_l;agz@Z9e08L4|}qcPWtS%YY5#K+o1f$cU{o^!)t^bUF9k04}ci`FJGKZ{eRDY
+zxWR>fKg@}YF^{(tkFZU+1^j=fAPxxc#ouvp!yhl1+8oyT@cAPR28j^Pg#1yR6yv&P
+z!VC+Z4K@34^|5`PdmMD1PxtF@DObj}CPuA_-{V8;<|jrIzj|yRI1dE#0;P2B1!n^P
+zvzM3VJOFH0iGB3@(RjfBDZAg_u;RG4(1|;UAb;3#knPTKlc!qHZ|-XcATQWc2D0>z
+zQnqVmhD{}kzm%p|7`O_tj)r*AzIxXM+eg_RnLNl+dgvwg()OipEM<pZcCTMD)fv?y
+zvV8HIZ##EiE_HwY%USo{vQqbrLxx&M-`Le!_T8)W-pf1S{{1W6J6@aXlq3ks;QZ94
+zyv~R8rF&yR?!T)Co4-@H?2EGxGX!Nn<cY63#>Y3dZ}jAHTr0pe18&ezrZxl*=bEeY
+zg_i}95W~A4a-TU<yW}(3!yk0z-TgjWIDe~WKQAZaJ?n&kcVC}CSoZr40>v-tlpxzr
+zi(}f_o_b@Q9nTe`xq~<zU<c$9JLqteA)`i^rGj?EWbo#SX$TvD@2_`V5cUc&xGvB+
+zMP<u0sT_RC(8(e1L6SXHueN8T7#!)zdI$J791zcDhy8)}%w+CfqtcO?tahZRB^Jnw
+zM~o^le|Bb5^?%{KZ>d)ZZ`8@f`*pAnDYHk8dBQt8oS4Ul=JW8k$ERt=_VMFct1CSZ
+zR2r`WJKzS0Yqjg8apky=4`cc=uN`g2I6=(u;W_&cb9`)|@jjk26T`CK578-x(XN7A
+zt8UmYSibCoifaO>M;~ShS+s10RRXqxNiBPktEVCHk4@6{Kn@n`<-+r7apLbPanc!B
+zA2_QNC!B@-erI7V>#PQHdaA|o-U9jK&jP=o_jvA2JgX8Xp4Li}{x-<PnDeG7uJdsu
+zu6V)yM>@IWCETB<PKvb*{`Yb#oDoItJBGSI#dzN)9NSm%p@RF5>M5wN!uX$33kAQ6
+zI<zj82--8ClfpipI7X8gW!8uVWv1kg<(b!yvt$=9viF|;7K=F$F~%SL1QlZauI}~z
+z;Hc`ki{c8`1k|GVE7k<4{CB#^3+p$+Sp)6dAWy&Ga%)hTT$6@Ea4($)$;pW^n7<cu
+zhx!(sF5dHh7WX+^b#RaObD#V1_dflh_4@qZ6yJLFb%Rzu5_|z=@(wLXUh#PI%-v_$
+zc_)zvSgAdL>wHZ(wy!p{^~foWtiJ|qAjo%b8-4qD`@o?^Ht=6tV837)*aT*fVMGV<
+z!gyXNoQdp8PVdHa9Wc`hc?4Z>b}HxtpLyc^uijX{+Rzq%L+M+2O<=FtMYf$Y6U-q3
+zHUXQFqPM{LqZc}L((!xY8Ur_>^gCex8{-*jJ5JbF`urxfGzIcLZ&t;%Bgx4|X4FgT
+z?F)X#_+LwNi0!NC^V9j6maOTId2KMy^`Bs;Zusdp=ZM>Hw}4Fuxw%CwTsMGzG+3vS
+zJqCOEj-rnM<N9I0pDR7*CUfR>W6E@50p>Tko$COtx2B!B3h&2xMQQQRn!q?S;{FKe
+z{+}K@;hZ>YwiRM>3DO#5&y8@u_cx6|4{SRWr4hOwk|w>nmr<*H0`y@A*aOZRrai!*
+z+#mV!r;cV2+gB4p(79;@-@iPe0~vAq9c42XEVAKTgxEAUV1Fa{M*8|z2#031F)9@K
+zdZqmTAm7J#cvgyDA^<)iJ|>mYe38gUaSnxF9tt2m=$ZiL5{ESb*SM+E%I|sj-!=p2
+zRpRJ2Zs4Po&IUt7Tevq&yT+Y4I9`+wfIUzISojUjiX=JxZY@jANG}JT&>Uj>f~6qE
+zKb%|gI>;avd{8X-tKAxD;>I+eypK>BPZKYH#0IF}L@gf-Ho`}+*I_Jv2CuN}_t3%j
+zFVZgp_kbFel2eL=Xuy427vzZE*eOld*Z0Qo`zAvHx^9uIRLWp~*PH5u_Czm*SWT7W
+zF|LPAIkqoYB6{)z%SAg;7QuYnkY=hdA9>vS)`#+`CFX+l{g8VfmR){`!hJ;P1?NTG
+z3Ve1mtfLkB-0F|cK3|95HWCHA@=mXo-w$!xd~6?%WpkhFwErflGzsS9heny`S|1t*
+zJ0GzQq>-0SK6QlOUP%F@tM7}apYLbk_f3lemB*}U^{(!{@x^YixUYMw|GPCH=EHPu
+ze&dfgp)#}ib-mgihviVUBnsaUra+hiVG4vP5T-zw0$~b-DG;VWm;zx6geefFK$rqy
+z3WO;Tra+hiVG4vP5T-zw0$~b-DG;VWm;zx6gelOBDS+$Z{z@}`q;S`-atiRV*%+hR
+z+)7i5vAJ4fefa6m$Nbdm9O3o}T<tNGJWU(>dbQBGNnkHA5%QsAs^f}^vIJOCQdCm4
+zP$=OBxk>b~mJ_Zq`hK;{&03PY-hW2NR4)_tOg5;BOnUV|qfR}znUp~(M)hFGEiu4{
+zN{ul`v3WXA)oOtT_Wu5=5hwm3>JWVf$|;Q`sSG~*jO(Ls+`Lb>oBUfZUG+-Q0N9g0
+zSf^GD($Oov4_$$C5C-a%;-N}qqO6(Itf>zw)te#jW(l4-r;2Y!RD!ld71vx!JEDaC
+z>ZJ*oZ)O$lD+hu%mMwt#aD+}Jo(6a)T{~$lBPSHPuypCDwW`HQE~8eO$4!Xl#sd)h
+zw9iOq%sYcQz3Qz%jv#{^_Dm}zaMpVqf7W|*qZv2UP4+_hxxtVS3%NJ{GN@#Z{GnsZ
+z3QF!^@`q1o9;J9ZQ#k4lCZkK2OUMI!^Z<&*2BtjD&lX0t<V#U>jBC-75!T~m6*)#;
+zCJ(<b+9qt@!2#bLR;wf6SX8Pjc;#t;exg2sb>e;1-5a2akbI17Q|#eBX2|tQ^fKY4
+z^qx1H(|h$}(tF(;;_@#hqxV3@XiUBgIf7Ui(=ZPR$uM3~37u1zj}!8>{th|o?Du|8
+z*adKAHRiF#yj4xTV2;g)FA+R%mr)AZxX@<dp0c6wPj!EzN~D9_#-#?O$nwFy`R+Y`
+zK1;TpdXnt@Ybp6xzbvyXPT+fvaiBi(n6ErwjbR5@z`g<UduhZmm%9y}=j^j!JLK=(
+zLUZ_H9^cTFEd+A}=T2G88VyFw4;bbFm1ja|{-^j?L*8AjIN{G^lioIE%L&(vJr~{6
+zcb<1o-}PscFVnW4bI(3}(VaJROgY*vCXI4vBjKN7*{G3DlgG!Af8CN*zVG5vvg6ER
+zvi<j`$bquw$*Y_0ajBBxF*jyuR+df${cMRj@!*QM=5gl5cyh8V*`$@O0G;7w7$ejf
+z@I~dY=WV_J<@*$Ya-U*f<iUR7{Qr2)`NH#k>Y?O8Ztwy)ODK2B8>}JB1L|v_aeP}~
+z?nTJsb_nx0!5OqxD30b+^p50YgWaH(IUuK`OQ#a%a>NQ1PLM`e5Z{61GB!!SPu5Dm
+zl*Gom7d%s9J8W4_vA^?=r^(l+pCm`DE6Ai-H!;HY(L^Ckd=`J??`6`7`zC9o8<k1%
+z<>HtaqDY7*29@}*j~$HtsqYuIL22k0`?Ef(c#e<nnLeR<4{d~bKz$Fh$7iiliM8O@
+zIiMBCU(iVt&Kcl554}8z7W!V6cpmb+pNH@NfO3{E8gcwNIREi{quno|{rMfvK|GJ=
+zkZ{xrCHDOd03Rp8%WazPFEdjimnX!Pp^X3V+Xe1@e|zLV;ve;Zz3~4>`xm%7rK_w3
+z`RS!9VZyp}gM3DpG`#`V4B{Zy`(0o+e5FiEa3b!ryBe%>A1Shonb_A1JOj>q7yqi0
+zib|kE$ZNcMg1-*d@iU(1MNnU#kIql!enViN=OLANfX5$D!6z7MI`CtQG;S`XD!CNQ
+zRG{(%<1LDciUQ`QjErm%k(HIz-gAD3=Nyka?zki18C?x^Kb{+smL`nm9yC<4k<KfF
+zL?T2?CTnF+r0JFYv$InYD-e`xEh9sn0_!K+ZW);Ex?{$T*4^iyAv@1LO%VIO1^K|{
+z<BzhFXW#5lB*qh|KtLohv6tYtXQkj90PK^VIVSVN&yTWwed<XTb%_0!ml5Ovii9`<
+ze)nVC8VApNDs(4A|FlR;i)f>ji(WyUP$!9}_I`t7-wzKk8cbzyo(P;PAU+P~uNmNZ
+zkq)8Y0bZULA{sVEHFco_@Q}y|LF<UFBPLE9^fMs?zh%fEEXN5MwDOb9{YBAj24!Su
+z#l8>L#O|-l^ZPy)&IRQC5eAiHtrphu#4)i1^m-x@#GV2>V_k|)I-^Htoe^#kfPMZ1
+zoO5_Nu2nmB(wv)Z-(GqSu)nwh?!7z!c*5SlmyoYcJi)F%xX>~Gnc>y}LweZfK5{Et
+zJUWkg>67X9oqs$-4lyr~UBE-Oo_vBF0Uq%9%j0a~=orYeEoq3e-YEWcO7UKeFxmm<
+z_1MrKmw!(K==?n9D_^M|u!Z!R^r~B@l$t@`vw^;sfnx-(x{kY7W@wd3d7#VQ3O<^F
+zDd0=S*pjANj0))>okR$+FQNfH{vq$Pct{iU-&PTXM8>y@_;Bo9cM&+smK=6@3b@$G
+zicdZ#GB|4#Xn{I*ByFz=-4A^VsD}hifq!nK_5+;fvl9LFJ-Qi7UwHQ}+w^(;EjQfM
+z#f59%$O~XS?^3s}`ae)+cS=*)9$7KQhQ2<k@B5McJP$w}0I|In{DV}!mn}nGfknP?
+zp!|9I`>&y%9mqqVd~;z5fp*QZ_&8UxRz8I5Cgo56bUCE&Xx*^x_AsvRXWn?51%3OT
+z^Lsz3h20P5e0qI^mCpaIjPrp1e@qJQ+eC6EEOX-7L7<x)C@3hve%5xr^8`cQ5s7g|
+zVC#IYmy6s6rG%cTBZ+AXx%OKVX>2<f@3u{(KwqF=qV}x_oT~|bAu05go&j`RD--wQ
+z9;!C>Z>tE<?*ad>mrR)8JVJ<V$6ppF7T^QU=iXm$1{yd4|AVj%gTc_YDcuiU3KbqG
+z?Ti}9XtgMj^vE`rZ#ep}`#bvza?t!d*>~wV_Jh6i9Z#>m-8Qf&$FX$no#Y9S&FjIg
+z|IV?pTI};Yfbt071BmnOaOMB!`3L=<!~UipA91JZWp;=ux{xB1@%Beu=RG%7{9Y(6
+zA)fChu(w?)nLW(~b2ruk_rNOv_XTr5<JJbh@|^n#=K*`p|E&QpfqDw(eMP$5GR3MD
+zwkJAe$j-c_JOt$Z5?tQ^-`6FLD7sXyl9i2|cqcP{+Ek`^>^P=m!fi~+ZH-$-K>NeT
+zjb}#QaR+nf>{(1!*Ush2_^49sGsa|q5C6Xy%L5}yd79sm4g4XG|2F{t1n}>|bB5_z
+z!)`*JdvCoBc_8XSScMP%o5cOlrBLCY)?-vjW}#d!EKD!oeeN0R$N%~?$Yj7OuIuq~
+z8~$feSO4a(CE(-t$bMgp*X2F(f`gzBELk(r4zeHR(pL?1&MW0D27^SXl_g%#sTB6y
+zDQn#Mlm`SWzdiS%-q3scJ8bunkGQgjFLL#|^Ch<6zRkcBfS;gF5K!J%;thy@SPx9=
+zalKh9jv-o=d?YuO>oV@#a~fi`a7ML3tF?9?^@KAmtH7p;Yhx}NIm)*A*FRXWh3R>l
+zhfp5|EHqX*;2`8j=nM8^?h{WsjPf`pIWyOmcl&ehtn4188gX1*;@`sf_e?096OnkH
+z8u;6fB}H{`Jowy5J7S!d&Bz0M<+fK>ujK2i3-<B1*dE&cqi!oSLqABePClKR^P#kL
+zxGJx>(DQwCO37Bx0o>h3K4!;QpWrYH*q^fjWc^0c`MNQ7y-Lo=qaw_*wh?AH6Ol>l
+zR$$AW{5p$kdqLMXcLT|r`5tS~8?3P2RHl>5(f5L{y4d~{|GKPe1sY+8GaU<x+<hP1
+z4gKCkGOrnF7eb#^iP7dKUSI1(?Ct#9O1?gCrZSP2jSX>ybAHL!e=_8NosbU>{pjw|
+zEz<&ex;dk8xV;c;qCU{)j)lW4z!zEIi?y{6!}#~iC;aQt0W{LvLGH3Q-Q3lTwmIUy
+zHkd~J9<j_9YS&l8EAXCOpm#v*AbZPzZq|%sr6ol#&4Rw+oUM(0htE}$7o`E5+xw_i
+z)PZDPH`apscW`(G*$p~>$GkyyMf(V|L8D;uhL5-P88gw|DZ7V7-Y%ltWJ<A69soQd
+ze|9xG1=<k6D|(Du;?zpwov>HsP+D3Vu2WI`*5sio-Rr?WoKX*Fke&q{zz%)36#%d4
+zvuGFTIbn&*pf_5Q+C-GYxtsRgmo4O5D?N9c?7HM=kg^?g@ZFakROfi=&2>(7LX=sp
+zR9kvM-zcw|^C{_+KgbSrDWz*Qa$#-bU&HwSXL8`Y039G97JMt`6p3-Rmp9CC9fTM@
+zUI(a-4<LR~FW7nRX|lg`8TIEMGQR*mgcr!33(tCZL2&$peS7=8&Ot>v*7*3Cp4^OY
+zIQ;WIfX=;w^8s*nde)#>PGyG(bH}V~%j7SPx##^#2*zs9{mw%AjGbyneIPBX(2BM|
+zF!(Qg0Brw$Q^EF!v%{4kTLbwA|FHfF_LW^8+p1inF<5$zf5z4Kp>IgujCa_MJ^y7(
+zY8_FYo7>a!(UIfsqo9NDyl5vo{<a0r1K@uAO-=X)%Kd|&ckC{;lCe{!*ppgCl&5vS
+z-j+Y}UAE7Idq~c>r(FhPnneP%gtI|Q!G{5R;KKO-2gY@Jhw?Adpq4BF9RTBb%^1HE
+zjO<3-BgWB3fH458KAY(Rf1&f)Hz&H5zICT-)3HZb<ORqVD31uB3m~sK%q%AlEgNOS
+zwMFnrZpq4`>l}Q{aGf5onjceaRPX^zeJdy*0NVDcoqJi;@g2<L-`VY+f0~e42N*Kz
+zpq1PU2JGDL>;&}ywJ?t9HSuLP`t_^i0mxIp_DJh-gIOyIneC5{PoEKDu?1>T+}Td)
+z$&MF3-t6q1n{5$BMVh<zpXx-N2Ynb>1Ex9Ug0^OzB!OA5Y=sl`fPGB$x&UH+`vsKY
+zF7iz|OKpdp)$k4EEBHI)Gp}#k<?7YFi$&DFh2Q>Ygt5$%V4oC^A8*EW3f?~l&sI~v
+zNLc<?1O&A!bvmgE_Vb)iH_0t)w%zNh&JI8yAo>b6e*Z9g*X)1Ub9*IQAkN1O`vJ|8
+z7$~u^=8kD<%dk;-wpANux{g?vQ=a0Fui$6A?=degwM-?1{jhS;?LOT^Jpc=x$3CBj
+z>aFLDU+_C>MX~Pe;ziZ?06>oiy+3dI+pJb0VNz0z%-#Dgvva<4lQ~BmWX@41<pJ|f
+zvanxkicJpwfbPYMTve|vdg|;w?QOR~rvuwRu{1=sKho$Q{6kDDoU7~D@wb)TYqpUw
+zlPCL?x2EI_OMGNRdGWaMwk@a5vgiv$IqgrbBaRXG;7g}GV9V)?<PhAy&q634@b??6
+z3;7E2mj%zg;FQO-GFPRKynpZq_b*WY2v`%4#Iy<HKU6ax>fzRxBXWDDyf^3JAuPo7
+zI`)E}-yc?ae;vyFrEg7gbxc(;iBTQQu!g`ud<Fx)L<VB`X@R^Tj1c$%#P>5(=H6mQ
+zy#nI}{nd*)0ImV7+AsrSf^BIg#V^TP$&i#3?>Zp=#5^zH{}08L$`HLuIu(5Y8F_;k
+z)WZY&066@EeyZ1K7?WPZ%>3peJLh{BnSIz!dBCg#7BU}f0oY$|lSj2M_ZazT)%fRR
+zfA<lO+94LftyN0Cga<?1hQbD_fd7mXgJbir=iPhFZt7$AXK&|&z1_J_kv$RYfo@$o
+zSyq3&%jM4=K)ZcEV0g!0W-{}khaA~m(k<zF8LlPT-aBxN@(o_j^LzlYkNjlIsXy3Z
+zW5(FxfX|?9UkE%kkU!#^ayL2Pa1mUa^j)6=`h?|w-4H<MMw(C<4K~%UfMdtHo%gxE
+zz3AT$NO21O0o3!Qf>^Usn827c5(aEC27X_mK-?;0REsHJh-(vN9({Ws$^!z%41#@t
+zzQ@O38t2IAZgM8HX-^<u!|xDx_$KTh7?PHzNT}PR2K+U}m|88*(MsZMrqoUrShr^p
+z0|E7Q4zC%#Zm}sqXC3_LOU^~-Q0Hf%xCz<<cYX0+w-J1Tu&&6Uu7Em2mGyxRj{ZmF
+zLFkX<dRx=^?e8J4!2g%0|90;wb5r?@>uet$J<j&((bbX&x(cod^uhhk^S6=i!ya%d
+zVJ$;0XlM4d2hdNCxTe27a*RcvL41pdazk3SH7)06$N|w3Y#0Ia)SK@(5$k(Oo#bo4
+zJ+JSt{(847D>K!S)V{U3`!L*N{WZirZ6;l=A7htBgDxP7^Zpk7g18=m^@Q<XV}9pv
+zKKOn{<!OpRo}&^a+6wa1EFk0AU5G`{%YFTSJoaDv{BE~2F4l~AhZw;Mn6JzO`2S(g
+z4}&}a^#I%-h;{ka&A;CTeni|)^z536j*@W&Ove<Z1NRPKfjFh#VgJCJQ0HLIKj8Zu
+zb$L(mAr^}}fDLpK;^Q1W?|jKsrM(XLr@s0zi`^Pw46N11GlL&}(K&O^1@`WJf3p+T
+z?Qo$_5Z47VuNz&BJ>iJ~Kz~9C_#ZJA31gDD2dX#xqn%Fec97wyhwr>-B~u@mXO~5{
+zFdNdctohT|Q2$%*oiDqSfhQ)mj4<ES?-uK)$4;`}gD#HPM|>kz(Pz+Y@ZHYB`#y*G
+zrL83Q_GJ~;6n0%QlOwFhCh)WoY1ZmYmfm;0;zl1|@2PLFsa<+mv5kNA?{EDOcna3f
+z>kfQ;P8k0o#Xs8qbRQI~xlIwYXiL}NaV@?wK6x8`+iy>@y?Q2F!PcibK96ty3ch9d
+z+>bs0x&Yb-U<;T*$9LmipY3P-^8nNVaQy)7fiHe~%)NB&L>uygPN^!p5n__DEtN_T
+z&*6h&w=UrK!C4EfQu;pl-q~)q{(pPl0UlMAz8^q9S|B~sdm0HX^bi6HDk@zB5{fhd
+zrAm=zU3XpA|E{8ITifc|MX|1m{imX?1+cqz1=JORkh#<6-v9fanLC*bNl3yZ1f4w3
+z$(?fN-g~}t-mjnUZ1mJ`uLHAT9iaczi~LwW;H0k~H6^9IT${_7(#ff3TmZ4bBj*&-
+zo_Gc|0PYPk2Z^~z^hd_Af3?bg75~)Bg$;keuMpSQZ+#-r)25fQQ&XkEGp-QvH|j0@
+zPMzb;I1zoywMc)t<DdSy%a#k@0b_?l=3gHevEc=g1Ic`d5s>AjD;|=IpdSI#Ri&jR
+z?&}`d;y-iT8Sb<W;EAJVddr|+QQsegdzf_DlD1nr=hBNV^^zB{(Y8=+h6MiOTJMLr
+zkH{4V))N=x7<R9_^6bDpFRcv-|9?!(j{JbW{J-6OZXmr&S0{Ax!{k0~0B!e9@Bwyk
+zTC&p)vk7Pm&>t{u<}eSh70Y8(9e_uE$Hw>q`2cy+le;eSBR`n+1-~msEr&SbgO?KY
+zuo!eJxfY;s_@pEF0K$2DVIDB(oWBKV3)svimsPKo7#Ap>wA#;{VCD$bsrNH4FnkT>
+z9x(@rxkz!&e>@`oi8JZ~)a&WTd-}iM%cq@wsym(bKr~h>{t&R)@?7cgX=Hb4>nti6
+z=V9!SxkU7tP*)g;{KpZSP&WmAC+{nsu+nct420J*8Lh5CxCUeT%#H4M>N(y_#2^ZD
+z%o6zy`48g;<VPy@1%CoBNa+7!#z$})p8t(KMEps4=Ik=~>z;*f9mINm?`==5@G}lq
+z8!q`7^8(7x8IJtuWG8)ms>~NhZMtO4=q{Z(ae}8}!F*4i)rj{!YVZK^2NQgPMFmFJ
+zbD#Z5X3elz8zY(r@HM|@?2xs^kb5k0gs^_t)icK!@A@Z#E@qu>P=kE{YECb0f%VUe
+z_!)BdkO%yL%y}>Jh{QRN@9Md=9f|+uv;8?g8iaopZxP?TM-lcwHf$LB=85f-{_w6s
+znQqJOE)AS^v0vm$(r*Wyf6&Z71@sx|QU-9&d`RZ(4PW;x?4%czVdwu-&dten6%Ibt
+z!)pv(cxzCNF`PE`4ENKYe<zdgkpHO95q)e1`F}U^|9MY8`YW@+-jJ``^0*uRMOlq6
+zM&<vvit{m+M~nX?t|y0Y{Th9Gibsc<J7XsdkYLmMiO1ToPYm+A7ry+n+zT;1*x@yB
+zO&@>;a(~k`*Zb%rW_$4MUBO)N0CS8UK)yl#u^F+0omKVg03rONrV#Z2-2cDI9ZJQ#
+z5r?=YG0&k_YoHu8J;DrBVB|0#0OVS|vRlP7Ff8H)%m-Hee2u6d(u}r$qwz1~E#xod
+zFm3RM-q|T~aZTDRsi<VECnu-CHFVMK$Y(%aGx%KD+9#D>C(rbDZ<FMly=bB5kGJ08
+zhj!+)=J#_0_c(7`XdMJ>h{BTbp28vEAIOzPEl%mmJMIxV2K4VUe;^w3(XZo;{~jkK
+z-9KZ&0_7vj)wd4%MWgO<-NTQ;*VIwT&oN9T);J%M$}Tw}^@OAcTfzC1QB9riVy!!{
+zzl3!==}+t5*Ct(a&$%Az*Y6#Kzdy#`r^;d#|FFg7!aReEGF<id3z?poA|a;adU<c9
+z{3d9Lqu>D*3l?~23(y~+>I%evCh`NWL5@&EYyjp4Gtc13otFg{tvrqKML+JzI$>vm
+z7Q}2*>4Bdf_Qz{g`v9hFf)Aj+IAGWYP<enjQq~_q-p8H~43!|~sF`ekcCu0OKNkNF
+z{%1#U=+J>K9qjW$<Om8~hPVf=hn;^{kh%eUCQioj8S^Km{`t!Gz>opGU76iFN(12E
+z7kUDCBYgzL<1g@8w5by6tsD#dw-f7m+a+B;Ytf>wvHt(7oqpvTwyzZBn_HiG@$<~C
+z?Z3&-x2W~&1^JTOBwaOg(V}m@QIs!_#rXv})?pk-{5561i}7deE%>&pESikKMSq<x
+z!OtcW`}D)9Yjai1M;}%EZ-dTWfczj+luRf7Y3n<TTIs3Jz8CRc@&M`pum#-I3!-BL
+z#6Nuif4yr#AbPD)^!@mnaR9DE<}+S$ZG{W9iQK3kgtea;pJKm^sZsSrLsW^+e?eQ+
+z-B`i3cRfqSN+Je;8l6J6t1>>GN7nxYj+k@A+#|&On`7-`qwpWm|KWpU%um~`J!&#_
+z4dWQ~5r|{N2Z?Lqn|XU%Klof$^8^0xf1!Ndw+?v})Y$OS?uXnL@qM8$fCmg+d`B=h
+zugKLs2{}f{6<{s^>u~Vi(Q;pX9Y^^u^4+xQ-Es=@Yzs!8I{KVZqejgU?UYe-h71`r
+zC)cW<lb>UrN*h3JITqcFzP$_PjKVoBf4<=yyGc`S!oEe}X)eaI5mR2A&-!7A@%`Al
+zr^yR^3HzJ%I%BaH`=0ox97fKcJY-Ogi}^hC<ws;X^nY!S&d#$cDm+hp_NDyt-u*Id
+z0r~^5h9z<y&*$&3&Ol-e;C<u;*A)X`e&Jv4nClx*Y@@xPm^B#(^X<Cj;hJEL=z610
+z6?4OAG+Ma!j(K?SWy>QkeI0eWUqO2{{_Ucdl#{P`7yib{665|hqkd`liJQXb>*{QS
+z@gMR3!5(L<kMTIh{z}ffQ|R%;FY|PWXX2XpX5PN=*GFMDdOgq8|9Zf0O6ww-Ep`|6
+z1@b#yhk8Vxk!O1|vF@la*V+>PKhhyo2UwT+9_p*0woN-3zDz}J8K^gsh5SM`<{7Gu
+z?=!o!kDS+{=XdRZTJ$Nbe-gB6MBQKZBjU%aYtUmpZ-<(O?NLkWIn?6}-uu#8--n)?
+zMZI3y*NnNv;y(KQYrrFY@QmLx$Cq+k#eWFbAs&FevV<)_xexl*JO{jhyo2#W)&Z(5
+z$AG-%ZTS3O{^l=1VBZT{!404PHQ^d~YL^<@clCD-IbuDOy`xo^z5}!h<P;8-a(WH(
+z<P?>l@fh!h>-HMqwppx_Rh#B9=`sh0A2ObOJR<%@oE`SQ8viTIu}JjG7oRrQD|8>B
+z?>`^X_km;LnYgA;p7}Yi@2lyrr`%>df!C!E;js_@8yv#?{uq0Jaf3lK{($(OwnqFf
+zcFjSY<iDT;^<dPx`z6P$b+OjS?8WD~U<;rv7RQ+j7rACGS}fIQ_-q!NIEUw{4d*uF
+z`7;+Tbj?|^*fnrKzx^ii0CN`o68vkdd=TeD7rz_6er53mV-7vF>oUapHjDK;tkFdt
+zK>S7HUVTkD&2>C?GWQ30f3f%{51^fodUcWs{(xwkU*!{6*CTR;xn7{w90T0{9poJ%
+z|1fygw4uJ?r3F7{cIkd{sJr4nF(Jk<>a%#i6m&w~;Vs~0%CL!NJ4??h_Y9jn-81a0
+zW@wYAd4^9dclRtR^qDhLzUkGgSC?>y;@Qu7@gJ@4GycvvJn=Xf{(Ry85dQs_BKkgY
+zOgu;D=csymZAa<?@4_!2*7rr(10&ZVJ_!7a_`uS8kpEL6^bP7AvGIU-;-BlFj9IDQ
+z7v<T#FYP%Hc-yJSZyfN++YkC%T?7A=cPWZozF-0Ck_GZ}OcTQMqbc}r1N-?O@S!QJ
+z$qQdVaLk$gTo+$k?ncgkfc1VvOs)=Hfc$~$g39L%_c8~7dA};QBS*-1)i)UVOz?&*
+ziMhg9FW`FS<11v!_*h=U*aLlnSKm3$lia4GY{*P|INaBcI11f7{JuF4g09B26D#ua
+za+C`{Rst984z1}GYkRrAH;!#1oKBbTSArvFE><)hleQ#XqSVOEh*L*v$3OCanO7^~
+z{ZaZpaX1WkWPYQ-=LHYT`2$Y%pgusgz7IS{=jYUh`{>W8AE@j5ReQi_u(*aU2;~h4
+zzX0-vsBeVw0W3A_0oo;Ti2n;Z2>GwgtYi(ue7o73?=bst^ob*1x2A^YD!}tNOj?O`
+z+vxiW&xyw3pFe9O;#->Z(i~IP)!+pmV9hVq+a&Y4!BbD~>)P_xM&#yQUwa%7_~*JH
+z*7fe!$Ld1O(As$b@E(hOzNg;6HA8jz{fU3(A7CF*2{nL~Je%PHJacp4Axy$r54c~O
+zBwe=-j=UWEp=Gb_l~?cb$gAJ0!rESE+}o;mDwXwL_yWVH&QY-LeK~#8_-o48*4mly
+zhlk<+`R{%SGXIahdgk3k>-)^#6LvoQbS3BB5YS|1yLwu6(&mRB@x%8ma`|i1_oMM%
+z+v`|+V9Xh(xVhe--}vRo8%CUUE$b(~q)_jOwFmy=l(GIN7?1q_w#*&JzK*wG{{IS{
+z`UkYVt-K-cJ^d%h>-SBjEHlQG<0&Reczm05U~QRvhkkgTRd+Sk+<uU2&h}vMKG&^J
+zp#}(i@3rLu@H6TFPk(s1-~rSFXbW)NALTyR{Dh8~B0rcpf6Nu;dI7E(BED;@9~km6
+zGVkxNGHZbJ%rUrft=av<9gC+e+yGiBq;H43{JfnPeiY!|kn$!3iZ&tm6YsX+OUVCU
+zA^&GB_M)KWz@#>!tMTq{4g7QcFXXBG)<L(jWYfim>-)qZ@JL+J$HzQC<^$5dPd%JC
+zt_|M}{Y=;c;T+$kn=bNdI=6A=^gGE@wrY#WBc$Fz{X?|}xE^53j!#5=!lTUpSNA*-
+z^v%&|(t&~0yu7@$*4+4vIXRm2sM_b05A1^&*9J`J=u`Ncc2i>fhx83%4bV!~-{bzB
+zv;}J0*Mt55l?PA{fGyymT&GWvzCEt_Wqts2gqY_;{=nJ*|HPhv_0<(3{<${zrEjj1
+zuef2BZ}h2s_Ulqp^@<W7UKdS(BfVDFLu0?Se@wgPK6%Ei|8`g0^q9X!yYaC=#m!Fy
+zX58{r!`jVH1}gX)w&-i!_?UP0olgb^jT!%4QdUwI?j?i2ri^QS-KxgFsQ;1UyXTGf
+z1Es@<xl`LFIS<qKfkWbvxFkN`MIK<RKdzxzuj{;;{>CQ*1<)_3XHef@j(}<p^gDH~
+zSPzK$gwl<VKO2~}_&kZecr`x{osPGzR39CGYu^c8fMR>1&L;id*pF`)_Tchwyn32f
+z<OV?At3JT!BY6O80aF(swiy>-Y_PzghyUN`VxAy*!!`dp*N-(rqTYXfHGssm>HEhu
+zN1xKWihBpLCQ+E+Ej`BKe#l*%X~JHshU5-TeR2m+xOs7O8?fF@i}gMk$a%{IhU#rN
+zC%b);(~#Ve*OAb84RJkOM=~Pc%$%P5DEdn9H%DIu{;jP4r^(n0zoyrwOLK}fdlN74
+z*QW0ikJoQ~vd(<`x^Ugt&m-~1sPzUBdjNh%>H<Ttme6Xkxv=lGGtXv5O;pqXZ(RMa
+zHe64En9dmJ{O8y-nd8wWSacbaLoIu<-C}Hg&5mb6om2HW*=Msha~xvo)6vSUSy`Ew
+zFC1GjzBnGupO|+JhoKaC!M^FUhr75&ufDjTh!?;oz_<YG`!JV)Isx+pU-<G$v2KSs
+zKHLMOHd`W^pYS!$A<wzvnF|7lQE>m@{kd_pcN#$)A%yLQ44d7c{nl>K{D|5hd$3Q)
+zUeQdteW=glVr{RJ&ROIst2oy)V#dN+8^0Tga|WG0(T%z1LcRSeTx+*_E$nOYJ=y`R
+z`B@l#zUIZhK6|ezt+U5&&yj}AyDmWAJJ;#drtjC6kKb6F*LQv-{=oGHvGxG$5awWU
+zEn(r{(^0RyJ?ejEHyZz-Z95zCXD|kDaSbWrVDx{BJw>dVH1c@Sj6FIkt)W3KDEe;L
+z`y?Y-VZBrMD)FqDN{$hGw&*f{#2yHXGElPv{o-7W2mX_=Cn9Z%wq<1nFI{=_In25B
+zb5EXFKmB321rMN2&m1AH*JBLfO*G<}?e%*02#URy8e^C+Wl$C4l-OsyIr3r9&4&Hu
+zrlobGzgTTnYgQ)k`ys~1H{;f)eV6~DC>vqJ*X0-32){w7E}#?ZU+h>Hnd&hcG^bD&
+z>-EX0Jo4HNdzvPn6_WqO#odu(xVvD$=s*eAC<$ymuaqvkSGMIByER?fIG1eLDAwQ7
+z-^M(??XdM}?>A@TJ?K|p6FK;gJ|XOZ?35IVYl_quByEDeXD)S%JwWuCVt*b`q|y8m
+z@^lKY|0Q_<_7*yrUyy&`<he_vljbauN~g||%F5@V%|B)hzF?`WVxcs8@hYib*~y2H
+z`|~Sue`NS9Aw$yt6zAF(>ZB5SL@(CB&}4q8?a{-Bdc2|zU|l(SvDl@*fV?8qYVHSm
+z*twAR{4AEYkY6x9u=&14zRWINz3?r5!hPHEkmC8&hi#$bVSE*Gx<4@N%gc2*S8V^E
+z%vyhIQ15fiPEVa}^?Q=C@vEQ$UBGFCJz+O%|JXv$uii%V!_>R1hbg`5Pent<1V&%}
+zx`?}T?Y%ZFP3qsLz;*8%{|OR*Z&d~(bv)lbB#U~Uj1@F@V?Clb_WMNc_{%@;lc&!)
+z$CHkF1ARu#@(y3~lydUrZz@A7F7vQ9s?DH1JKVX(;GeQm`2HOFR2?vNE##;d`@Soq
+z7q5|4z4MEF8TdKlyY$P}#nYSXbIJ<FgD?AE=s5M7`#gF1xjyncn=WgcS)V>!9Z<C&
+zQSXoTrJxJz073uv4lBuXAwMsaqxWO&IYD({`beLvb_35-YYo#kz%>Zu2do9keM1Kg
+zuvZ~hQE?bGYAw*ljP=pdL;bzVcjzN&V>9XgLJXIcFK{v@K-`lD)Yo_p=S;;-kNcoE
+z_^n3GM<!F!iMXDsyB)@7)SJiYDEd%btm$mgW`2^R?cph%d8xb4n1x={^{N^-X@cv?
+zPrnGfdB7z<_w`S~7rx&YWPPw>)t>w2=in<pRm!jJa|T!a@k*~Tr9)L--{J0(`J4T{
+ziwd~^kKbX?sOxjYylo_%BENwxQ3jd1jrzY;lkS>$`QP2EcN~&8{8v#{y@z=34i{=V
+z*3H}N<NFQ&&aJF^*NI${fU+K&5TA4JOTMB31D(1qZ52yqkFW8J=SB687-)|9BCzGa
+z{@+|@vwY)tskT}G)a6wfUsrsfF8uSi#5rRN@4~l$^8!!oywr!>!_fZU@FUP}c;(xx
+zlurV;Du4L<OfPf*4|IUfT3|2mC=%EDQtXu!*8LF+c-%)!Hw6Ez34Gxvva<5cUu5bH
+z)F13RU3295*81S#55@Sht}^pTpi{EehzCASZ{J=$eSLf7iyRo%20gaTChm{*ZaCU}
+z0|)f=!Dr$%XC`~FUf5+r&OY`qc@}*l1|m4Fuj6%m$KOZfiNk7K20n05pWI&QJ!r6V
+z-a~Kr5cgHqeS(_q(C_Nw??>~U;1Q@9%X_WZz9(2#vA}8QaUyD}bypk~{oM||UKf7;
+zi0)EHe~$KJ(y|TecfE+XUGT<7&adJBC+2D66Q8v4>8BTKf+)Aq>cYJGIb}Zm0<8Uq
+zeMJLfCk}94a!t9?x5%uVa$0ZylJ#R<|9WAy7ji$ybKrZBQIGf#_aw(Nt;Dl6cmM07
+zpO|OFtg8DH%fz%=@B2t|fa6SkfqDb=2j~%3g>M*{gY`W?oW2Y1cb>f%_U}hFefE#Q
+z(jEh1f`*LltuF@#&!taG-V2}IUYjm^FP?Qbb#}WhRS$Y_KCm6_pP2W&h)u7z=UDW2
+znbNx{sA(7&ecoDW`RjXv7XzED>nv(JA3@hU(maTK51Bx_k^27n&w|R7t8a7X_bhNT
+z76jk$jvTA;q^OQH_Z$&)>}faHP+O}Kdwjc}#a_I`E3r+P&2<7FdT&MzkSpbXe|&`>
+z`9D5<C*(G3^+j}ouwAd>o=1MieBT$oxKciU?HO+58v0Pf2fml|ZMfgR@On4%{kRWt
+z??SU&F}KV+pxAzZH43ml>FuBcc{QK0IrN?=GS~SsBs+mw`i9{fa&G)u7UL)IkFh+`
+zQH(WyQ-0%P!Umuo!MzucRiBvefpv~4^gk9`t=*XuA35@MYiW2k)kkVi6?^{HIY>wO
+zMFeBS9(dypeb*BdVsgq~ZgUf(>tPdc92?5>BUq2&8I%Pguk1TTp`J15)NvB;1)c05
+zYUV79TI1SMb6)g4*Q%Y9-90&Y_RL|<kA43T@jR{zVy*wj-@iC`+2#s&zup!n>IJcO
+zh%&I)?pwZToa=^%&+{@)K%Ibcz9#lVYx%LBPrmBbxnB4cgOKT8=h?Lpn`Xd(yfoBX
+z84um`FUUjuFsp0V1J>*e)cDALK0Kx^MTfekP_^z4-Hd*J>T7F13_!0(&F_Y^k7Z%o
+zUGSd+GV%(Kl?|Zw?`ZU9^%}?O$Y&Swsu>=D*A>?$1|1f|Rm3E*NsOMq?X$o|z$~%b
+zAiFOX_hB7^e!exkB>A)z7fYs$<N#{L29cBTtixf-kLpuPj*-AW?7~YJ8-<VP(BJM_
+zAoc>@`p!jx#jD0Jzt@c%KLzyzSS#>ZQ&#G~fYsfs(cizHP1Nj%UN2KmpuAUk0QCp*
+zkMq`?;f8DvVBNsWshv7S+cXir%f2%wc|b2q4t#z~tm)~FFg==Uyraln=SwjTW?dHQ
+z0;YL$?AEF!FMJcY;N8mL$~S)vu6%2MgWHPjzXaEQSQ#8Pd1jR<r4wub?VrPUtwDo2
+zpCrCtP?tI$TYRZd`_&@YBPNMWV$`b7_7k(jZV1B-v<ax|L*}pl3^4^@zx<|0JUx5&
+zmJHot2kJ9Fby!VmEjvC9=R!;CxxAmS4T1Bez_lN-QU4j^`yayd1z3LrHG}r&S~Y)j
+zSm1YU6MDQpee4;z2JN{1eeDlrbm<ycu>3SvsHQ;3A3#1J*7&1_57zuwiR);y#<G+6
+zqyJm|;{{3c2;J2$aBOK>MBQ4v6xc-W)&CRguk=|`ZjQ}|Sbh^4ewS<aIm|jYV!6ye
+z`83J~IM)4)?f38fJ;x)$mx)pM2fs1)I8o`@r?-<BCYFh5p$pIkjFI<zAFb=3_uOZJ
+z!DmdUGNpA@us^(y`bCVce=Ox3$6L%n=-pEgbNp71+Mw{ge2{0+T#ejGRTit~MQD@O
+zsgoA<c`C7{&_&;#T0dN^8NmEteOe0r_`Ab<_^_XK&3As@wk$;Z)<BOo93$X=JK8Ux
+z$8PNPvA3xW`s7~Z4#KCExf|E}Uo+MF;20(T;zI$>K_Qpui-%ACT2n@M<RNxa%4VMH
+zT>8paLB@f&=To#zu!b@p`hHl~S0-I?lN<Vj&y>;`HJ-HFurE||#`2G*=ZteF<?D2g
+z9IJM5naLC_r(<O_u}U9SQZ95^`s?5uaPA1#^<_RVV~9)EpXtJ$ehT;T;<@;X@Q%>i
+zR{y`P@Rg+?f1Ww?!Y4()RMQ*xTxZ^26#sAaMEIRQU_>{yoAqVHu)wlD+f8h*`M@R9
+zm%nDGJGB2Z^nwjvD9W7sU-k7KGz4ou+C!G6f1P77Mf_f%Cvi}h96Xlfj`WoeaRgZ`
+z<TckO!e;nFhk627^W&w>&-fs7d4>+otwQY&*<sC|6z<gVhW}$Z7KwYe9tv=-N9JyA
+zIRnfcYz49Wcu<UbPeb{W;1}GlSD&657|_pl=(*4T=z|Z?fAgbDJO-@)hpoH2DE@nP
+z#iO4My#~j=Ia)*SpE$4eP=NEDbD>7g0Bm~ym=%}0&i>m!-B?qAHKHAkMJ)eVQAzLs
+z_zV9{KUq(QUO}B<CD)?C`X#Jg(q-Nsey|AtJXQ~yxNm|2aiTzEE;DBUGHwU`gIMP+
+zV)@h$qU^i+d|q*SoMU<!!4t8rd<1f|UO)|ye_}83dr(L7F5v&6aNS})px_h7^hpyp
+zPf#F!6d<nIl4t|l%-U-ZFMKZ7Y|f3kMPklJ5hL+3L4n^O1!}{%kcq#+zSh?z+C{4G
+zfc-z=2>!$Ru9f&ML4o6m0_xn4=mf{p!zZ3KL4gDX5)?>KAVGly1riiUP#{5p1O*Zl
+zNKha_fdmB-6i84YL4gDX5)?>KAVGly1riiUP#{5p1O*ZlNKha_fdmB-6i84YL4gDX
+z5)?>KAVGly1riiUP#{5p1O*ZlNKha_fdmB-6i84YL4n@^1=Jcbzk{y+=DXM~ympaw
+z9-6!T9@mQg)+Ugs0}$?1ZR>%5YyJH#_a}NRTe6>`u2f6jFmbQAP#`>C%1$tuGP1*0
+zjMN8;%N-IIX(<W_4BE7rL+nP~6q`vu!D`Y?s<r8|C!vn_ky~BAH|Zy$Ud$xy`8GbP
+zbFGyJ@VP`y2OQ&~5B)}JLkOH33~5^IZTAT3Uws?3Kk@Oz1L8Wiah@YBg$bdDTlJac
+zz;)1yz2+^MUF&Szj~3&N+U6Q1$D}>1VeeAbK2)q(^;{>Ti(=QMaX*mT!}a3CGeq%&
+z*6^~W=-(Rp+L&h$_%@rfO&IIXE!ejgbwE9wI}Ve6diX-EaXcH-$KT7jVve&mKk63l
+z<9-c22ah?_vt+E)bLbg|wZf8dlEdaWWX?{h%<9&$GOJ7b%B-#(A}zB^he~5+_e#k2
+zLj?m*arVUdwO(h~1Suyc?*Ms#&5)_;0j)`HM6l22>uJ?ZDzxe+@_00@(59b&n$c6j
+z`}y)7En#!TL&mAs;4umN<(y?RWPhjWnB+fY(S^>6o40xmJvvF)L)Zu1PTl93r*cfy
+z-|}^nT3Ba_j0rD%w136LN$oAzo6Dlhm~4ekTC1*Grw&_(ZXAd6ZF<cFyDnpjL!YYd
+z85q}o$Iwk&oBMiLG^u-RX0vzrnkVHE7rm;C*!Tk4i{XaX7rmmCt^K!Rw>ex6L#8x!
+z_H0kZ`~{x!dGkb@K6kEX)}jTT{>6P=m<!H9v;P`A>9RMK5gVS5x(=>~_a|NUmQpxu
+zykyDf60{g~lf%!{TJTSrh<Og|-;O;Vl#Cw9@oC+$&$b5pyX&%^ZDoCqnHF`uZIfiT
+z7-wKlr~vo#I(5kg*V>P~3ikl0xM_<o$6<3?GLjXC)o}aZ!Gk;1b(LfMxtR0Ziw63q
+zWQVS5IfBkxpFSMd@1Pgkv}xP}9C9&zYM4&ViHm6b@3omtzG2HA2o7KSlrntvV`z_u
+z8(!nH(q;F{7QI#~%Ckw^5BQXi6h+w?P?TLkMcLs~lrQmq*5dO$Y3-AogUT-r5bMKN
+zZH>APu7~&hyywu<CDM+3w*~sy&?!gU3+#i(-EQHYh1!e*=TAGyxvYGYv~2pxO>Rr4
+z;kUC+l}h{MR2s9=0@xc$?YFpJLm#j)=S9mn?B_QTZBkPjFn<<*2fgnO$auxjqqB3y
+z&5wKkct}yW2haxW6Mp%xin8*p|H%bKy$%_=cf|ggsqex!aJJoUncS3nir+X)lWeBA
+z%fs-TPl3$K_yKy1t8nm`s=9RE+Vt1v`m8Xl7hAQdeyd(HF+A2Si~r>h1&3ewZ)NzJ
+zC(xb@H@wDYr7IqiEe5?*m}`}`ee<*Y=0U&m+Al8U^?h#T|9*BV@B0GE^mz+B=^cRo
+zia!LXKL{QYxel%ep2E*b!&Zj>2oCeinme$sgOZ(^eDJZ&Oa03C4=T!k{{;qjPt)7y
+zcPq-?hn08k+2Bv_k?g^~v)|Ky7UnncwgX~hT!z9r{YK!@*rO>8HU9Cte#1v9g?;-<
+z3%0%ySo!uoW$LvL_$zLDJWz4-6M?DM-0xrb#CyS2@9mX`PMjw78Z=nWv6>Wpm$spM
+zH~PM~C;3Qr3VckEhuXNw!x))o_SLTQs=99r9i#Q)%q}e@7h`Av`QJeNzwrG&`RyuM
+zd1Jp<p)NokKs}&*{<+5+{z(IYeUm0FFUOd@Ei1LVlG(jm<zv?Y`(NLyc;C56@xObs
+z;(zZJG#;DK@OxfI{_HMg`Sg>WX|M(IOxkP1JYMWU8Gap)LwH;%<I;byo3yUdsdK8z
+zDi%s*<?|cgW-OG3O_}99=iXO+E8hHBzU&u8nRd<nfy_2ZRoExoX+X<tn^ZMq{8aZP
+zKPt*<><M_@b6*5TEm|WDpL&i|R&j2l?>T(>JZa>tg%bG90q_97)f6{*c=(*JRp(W8
+z-xfNqdQ>S}_ngvm$e5Oti-*(V_l5t6%!eH~1NPvd%#>uM;`G7JcOSYqsC;!V44hjP
+z<-^<K({|maD4*V??BD)(d2pf4X~;@*=NL65VZcY8B@PUrdR(#pa&E4}xAp_S%zgT}
+zhxaDz-`kY7{&NL;eg~9|Uj~#Jko$&|&Q7~UFR}4;*^F~N8@~$e3%m~dfzmdhZ=fmn
+z+5ltn@_mXja@Kj05&MeK9thLrX!YT0+GtWkHgBzSUe$e@^9a3K*w`Uk`=m>^!!I_0
+zelfX)?BWK};&A={Hz5DTJfaScy~*!F%ra=!rc0aGPLrzMxmotT{}1`VYny|Iw*Nh@
+z?ZB&>gU%0cmv6uH9Cv#6Za(N6JMDI{r!;K<F&=Tpe~#U^;*DQ|#O|6MZn1AS_wH_V
+z`@k!HPdr!L_*g)n+`(xxW=m{*J-mFrhu?{N@Z4QZxJUT8R=+0+K2rugfHuo-2LG#7
+z%s;M_!KM!R*k2+akcZ5_!JF4>@Ih;K55;24ZVA8m?-l={e(SPM0`|YOBcB0&J{N3$
+zPiY^AuXm2oS7g(RBVYH)F$Qt;^L0F0FNeX$hM2j;_<}{3xiU_&O=TU`<4XAt{I7g#
+zfAGRjAiqEGL5BOA+{iPIh<}`OH22_d)%(z1X<q!B;q!hFKJTYvd|vUA`ysrSu7Zq*
+zAFOQMv%vgIXfG(kRy-USF!fST(Xff`oV;FsYgP~VIZ_p?KFep(ri~5DgQL}V)HzYx
+zv3j1=s|)?6<bPY?7uRL12mbc4AqM<C_`qKH`}gWHQuZ3MQqj`(8ne@WG-)#NI{jn#
+z?7tVEWu@*3ea~~6($XT=hrO`}IhQ};8NOpaO?ZIf;R~!D*987!=Y2J85c9Sg4W7~q
+z9+k_~SXH#Ix~Z?DWIXvw*?PplH@yrQ|AajBygPk;$1ZdC9C(V?ZncVhJ9By$pCzmN
+z55WE1@cU1<Xw!2zNAcj|Sz|j8$M?~+sK*xiP2r#9YirY{7_8Qm?zw4c-FQ@6F>)b#
+zn@l|h3>c8c7<NWdQdi_Dt;@6O3;B7G(U`(>;?a0d=3W`GPrOE>>D(;in!tZ7Svlw1
+zknUDp*00v=RQTM^a1LAkfGpxwVL4qL`)aHn@Km*o2Tv(o`ABf^-0Qr(N6m8O<QDpv
+zI}7_>F=uqCv}#g6uo^U1J1mw`=HSFWXbZgmz2d(f(t;#yLLyk7oMi7mdEHZac?B4+
+zuD3ToJFe%k8uwN8xF+yl8|6r!wsw7b8SuEnlF?alIC7nX=WO-~InCHN{c??!|B(Bo
+z$Zr|4=r(`<DVyAdL(g<OtXA2kNmVTAofXLV@1g5GWH;-U=jNJo3knK4#5|n3{x%*u
+zV9cd!eOo<G8ma$3|J^V0TZe+m>%V$L43K#MI|K6Z6#rx2qZ{mkVl@uex!?GeE5Ns%
+zqb`42=|A;Sw>7J~;xOxnhp9-LEc&<ccwOrNHSt3}Pm;*%OyIvR5(*mW^+}!V2JNko
+z#lU9|Z?93aB--d@>z`|!KLGi1BQO3xWzgKs0mLiia9&`*nw_!}zU6<~jmEQzii%QV
+zA7)A@_RQFic%InroB4h9JZUig4I=;N<vj=GcioCY9>6?+HxKwlK48Uyh2i-B6~|fr
+zPl)_I%chPPIOESBj9d>t&4w4i&mTh`;|p?rzu^H(dZ(SHve_qMOpeufHFP>uk81+|
+z_0cR6bG7QV)8PO8mbyS*-(gil7Ty-hgRPMVSBEVCxnH*K8D(I_AAOJ;iruK+ZZ~L_
+zJIv<cN09Ny0`t-IsGcVc!9Q#yi#{9pw@FWa`fc##y$9vzzuPA>7P#%3|H<1ARLWD&
+zndiyqnB*Kd{Sx3`#5HQ_QLQikuT9b=m$bEKXJ_Q~E4!+6`2)&GtbZt7^Q6BNF&XAT
+zQXULle20%~8<CrNWtf1?>6eWjqo%yB9@hl^k3>JxO7H=bDa&j#>YleEFWqL+xk}Ez
+zJIJxGnF|}s17ItNeEG*^*btIAwWG^!GWCtQDX-reWk&TpITHTa$5oHXIeA5HOL`Y)
+zPw)Wd0arJRRETu}TpMK0=;j=B&NacZ_1g}&qgo&S1&-l+o#W7@D+9`}@RY6F7OY|a
+z@tNVj?KgJ0*PPzj3%$BIa&}^-%u&6q9@hl^8%oG9KW~#{%t&5RRCbmGTV96#2N@8H
+z`RMobjX$H5EWIyiGa7t|CH-u-+mpk3y=o^m^ch<Eyy|&UFaFVAq2oNOl$`fZ@&K1b
+zmn~Tg1~h$*W;N)f{%3FWQ+KX`A(e)$5C4My7ZgnC0GsU@hdqbm9S}UdhVDl_;JILa
+zpAs4TueI9&)#IALe`7EuVs0jrDbH>)xbk`patZuX_SKjRQTXS4##|p*eudYPnH+>1
+zd9I)!iGIC^ZPAzqXyJ3K=gE=qPyB{?0C8Qq{6U%PfevdcA0|%fr&sG+|0BkVavgCQ
+zZ|{?5dP4EqP|k+n|L8M)LPHndDeM5OZ(9-`tJY`-RF7){|BZo^kk>Y&b~SuGO3#w<
+z(uhs9*s!WB6PTcG_>#gr9t+p)7_#qe#q&aqFR-6%<aZ~a22U#Hb3O6@XnqHMXANSU
+zTqB5j0Aj5mU#pFIRNxbJ>P#{6AM5|m3O@_|YU*>TM=_7_c}x89o=Fyc=AW&a6lL(7
+zYrSIqGM+cm7x;L|7kZ7F;WMXqI%v($cZ46TrQ$UWr9%S$4W(4g^TZsm8nU)nvXYen
+z(=PKcPp?)zHo^m-7h>+`7neD$+1(ZR$5!Ezq`$aU&C9pecWshF^*`!b{}+Y-sD6iZ
+zB4RzZ)pmaPvl#r_%=%MX2~{{|?M!85Cz`X8cfrPi58#OyA29kUbipSBxp_s%3Fx-1
+zxcFSbLt9B7)W?Vq{*f!Z<^ykyTwXOVx8D5!nEc;0%sFmk-m!Y0X2}0lX%u@DG|SU!
+z)39dpd#h3JD_MF!*1|s%p5L|1Y2*sgS6n=4jo*~ku@XN2fK8h*G<@OM*naH&TJ(Kc
+zS<(r}J(vXl#94@QOyFxPYI$;91!^?RK)&%WsQ=*|wj8<87cv)`axWIwad=M|3Z9Df
+z|1RXz_-!WRpB<?4fV!h+g`O#65^`e4*>oARqUy?uv1tK<MeG3Rf9~F+X1Z&$1E?23
+zKk%?ti$$-QAAYXZ#P1u2|1dsltk=QXoeMvf6|Uo3`%xgm15{i#82=ymm35ygqLByi
+z_i7V7p$@*F-lqleACmnh-Ra2nkn{Qsb(RV2*MfT?14D74k|p=ZHj_!h+;yUcri2{w
+zYvDhjF3Z2x;sfAww8a{i#SW}Dv7@#H^AN3?G{unI0reR=DaeC#*)3)l)+ETonfpK<
+zpz8GTJi>MuiCSWXL&kc{nO&<)8Qm3q*Y=R5-SJ#mqIM|O#3>eS<|E9}4AZcs@Xs-$
+zJWm2Yyq57k*!y0Q3v!qp@QU1P<W!$IwZqqz!a-U1iJ&om+Y0{b$G^Z~^*X={KME>b
+z8^krYV!bZb>~6$5;Wh6cQkK2^oxB=r1}_Zr02P-F!aweF;l}}G*(*QD7reD!=KA4_
+zz6-4f=Jm-JF8oA}S|^BS+7;3_)cdqJ{*Br{F$Vy7K&}w)kFx(Fx-WPFePPJ!?+sfp
+z&taB~sa>3QqgG<w7_24PnPbxAh35h1MN7`#x~8A7Q6c}QfKPdmqg0t+kbmIhc}t|y
+zDYGTuU$R>*BIa3o!6WeN)#2Z(&F9yc&yYhfeC?Amaw9!h*X1lO8zr4`-b$(8@RO^|
+znJN3iYw`XO)rpp-9qH6AH#b)c{p7p6KEr(U`$v2LD(?qRELrw|-(j^NZ!G!l@DO*z
+zZz)Hb+Tt}=>c;;rpOES5x_shsEoA-bcMr((x4a#ke*HuK;WHL`hfFN@7!BEyF1?4e
+z=;@Dx>rvxtEwHKLvSIl5E9*b?Dt$(t;?C%DqO;%VGu$O-&-6^Z{6_zryS4>ZZvRDI
+z{a#h5J^<?kppgfmRzc)GEr|a%%+<kK%nvQuss2H8Hv7vq)Dpku_(K*D`~A+oEKq*^
+zmcWYbd*!0y{-}F-BGyA|D#coIP5L3!Nu3cjk2$u-`cKF<#3-g=?L!dyfd91Rn_L&|
+zR+QdDhPw1!PjK4IMhUi0^EJc^Z6?GGv(qHVedp4bznAAd^twOCZgC3iqb7KmNb$l#
+zQ)n*6%4#xAqAch)ZUy{6F}2LXevARrF7<G|Hf^b<+^CM<9IZdGcKm-Fgv<>n=WqK`
+zo_Whw|D-E!_LoeV;mPgQ+l6(HQu>K)oJdf0I<zTLPm5NXGGm5k*4%SE^Y4B!u;DA{
+z17Y30LF<1Z`zha-z5YMBV$u2D+4E<62KFm*@!FcsZJa%DAAM%3WHRccLF3N$oVxsC
+z@2p!N^Uu5gjR2pKH3WE{7Q(-vw^gTeSTre>cB{=@x^jygvV&>!M%w@(e_zS6hm_g(
+zycxXs2k0=+aW4GWt&Ett$gAtz);Vxc|Eheu*=5K`mNBRAcIfqLEnk7ZI>x-EJ{ES4
+z#h@w0`qR&}9h2mf<}P!t*#3*sd(a>ka@?id9GjHuur^=Iu}Y}BD9yg>#lXxvp7rUw
+zogkS|JKAd0EDIBX<I&P`KbHO>I%(7IvgxyxVN36Y9uS=iMql95j0ed1eTMq6p787Z
+z9NW}fyK!<J{27gG6MNz}IX1)iDBJO9`d=&lS^tCbb=KW41-m6BRcX7l6IdT}`f2WI
+zvuAoP+I)lmrl+3`Jp1*}@(a87EARUi<=v{FvU=;A!By1%h27A=_5V0`{pYf>=-;0P
+zpZN4U8RmuZ@=u497x(-s-}TB{!K?3i&_8qGLho7S(><uEE}7H2NhlaxRW^6ImpaMn
+z_d|L?3*ldkHR^zuTd;3M&!J<b!(u-w4}jiJ|5ahhMDNIod7ca2+AFX73^k9SLv8p%
+zQBIn(#H;Dl&Uwn1(_EuYJH=^8PllbH@mapZtgap5+&)_V9y?bX`(E@{?BQV2f3EA&
+zRz7*&3Tgf40R?<OUh(EW8TBI2er=Yv{I#E93!;Y9ZU6SMejNA^>fyG!y(0t<ayWYH
+zkP~na_6p*G;aHH!gJ90rJ#s<uaE~c7)rq|i+?wPQmF(n>jc($1-8w4z)UFEZfqWjW
+z{lGD8s?Jy|{?`G77wqyYSN=DkT)*|{z@0C?9(-}nKKaecps3@_8qOaAr|)?}N8+Ej
+z-TcO<^2%M1aZz<Sg#O>Xqtj-B&5NeT>){m(LiK;>|0l2bG^nh9<*VR3l|E&stSBGg
+zTJL*9^`h09(Y)8oKORsX+4Wy}^L<<Vn|J*zuYo*WgBpS@DF2CvwpfdMH*0TU?H=^K
+z+T#9{{TTQ2@0J}lt1A^cOio^&Yvt=d$n<Bd-XV!+p0@b`e>Uu$si=`ZZSGvBK0Vp5
+zOYQ0d4^ZVB$M$IWJAZ$)e?k{AXZJAKLp&fja`yR7(tI6!G8aNuq)#Z`jket-dr&9z
+z#;rcuOT@m_q@5P-Osk5S;F$!UgiW`E>$#}wb6%ic1Z2RAO7D@=!0VH$2K4Xinzi^`
+zclq3TQu+M(jc@bjNwXF&lujQ%_K*>NQ21uQ4EsKtst47H|5d={#h>_<9l>fG3M>Na
+z#QTf84=B%}w(|{-KN;9`&2_#B<IZ$ftlHpR{ec@X0OB$%|8LkDK;NC<Rq%bMOPUjt
+zoTby|RO27Mf_49umH9Vs@sB^_H23)zuJc~|z(f8=c6=tkxO<=c7S@cZ_Z55rya(<<
+z<rc{P6+2O%2=cUr@GoeUm6g>+)Pd1u`i3mJHBf5~8*RQ#FDrdcuJE$Pb@_rto?(NE
+zU3$GyTKL%8!bVz!x@8x^CaAb^i=RG^p+g3`F2Ch=&(NWRq|7cSpq8<2n<=Zi8FP#G
+zJ=S`FkS{6^(06SokC?gGx#0^L{5$09iNt6yZ;tl$>i1p3{|g@z<bG#hKO-9Zt-&_J
+zkkt6&7@d$bWlB5P_|L=FCnG-U=iFf4BjY~Ut3i5n=jTC~y2=jVhjY5Ije9730QvYn
+zFfeBPnTH@N6xsseClNfT##0^nO|AGB^}jy!DXSsJAN}r-^6HPj%D2DpT7bAb|H2Es
+z<HnugrY>&J>LF=Ux=2QYR_c4oIQQVQW_wn>b5LeHkhOhTLv+SXPXuycBNp^3bmiqa
+zB-9v{M$TP^`k(OU(@y~WZ~RhL&RBo7ug~by-HyT{mnNkf_Xm;a0~j^3)IDSFEYH<<
+z-RHmlktYM>IWO%ws9gT3Pg&Kn{y%{MlSwxiV~jdng)aE^;iHbp`6c#4ao?aRv%6H_
+zu)4N=`;*Kz`jk`LX(uFMPlT<0%C=RQ=d`nyz5G?sVzo;pg9o~=fAlH;r0LTu^(oNt
+zjM>j)2zg(Qtr)8#4{5WVaX1f{b)J*YPaQyw#~f8XH|m0z6ZDl#|NFzhewSFe-x{&6
+z5?t_T=K7g4Iv*??aysmQ7Zuivu^4nxuY9}2b&%V!{#o4%fwj;Z+g|;tO7MW0i_ep?
+zx^<B0M+iSaT=7r*ZiJ3k{-+!L)*kJh#`Nw^ZF+afUeMFk|ICT*aTj0bn|{N?{_~&x
+zTwb%IO1TI=dDab%%>kgkJNeJI`{!?Y$G>`)J9y^0|L0xx?jh)o)pKSIaLgLOm%zVF
+z+kyW6id&uvoQ=H#hMqmk({pgCTbG$4VhrZ)9h@hP9q-=o8RSlQzO<117xc9lv{zBb
+z>pgn5RHyC_zF*L{#I5Pv&UxCnaqjm#LFGTrfZ+Qx7cTN3SnZtr$D94!4~2AI{{?iJ
+z*M5+53JP7?ZXKPQ!ROAHFuu}|)(w07XqFzu_^NX=UdO|Dz{pvPtLW3D4|mPZnmJ&N
+z;RT`GFYFP8IXCUP2Rw|EBJR-I<$f$(#T=m>z_p=>4SCBTAGjA1*FUlrO7va`+z+9#
+zP3)h5`YF?43($u^|KU;0k2>YQ@KZrApZDnd!3kH~=AZxYTS3PDsP7S{YW$zEddhn>
+zCrBN0<^qr(l;7}3K-aB(Rlm{^@=0@+D%tImBplr$en&q6;*9(a<p;6A`~l7-&I8_q
+zvOwSj_g?b+SMrp<-shk8_pQSBAMIys0smh+=EhkJ*)IYA!GRTj^46a73)>(5-{P~@
+z(bp@%XXBi?aIyDYcTjorpjY{i6jYX8bg?(RO%m#$FY=IYu0>wOTFB51pZS!MY4bfs
+z)JQI0aIV{wnc_kWt}?vGAIIug+X0+v)jYtc`yBeY(rduLLrY)zR_2(l+0po#uIe11
+zJpsR{3qB&$yhYrx+TL%?az6||ao`w*bA!9@$}Q*<EJf{BtI_Bx%&|zZwa^=j{hIry
+z%x_lwhite|P9FX2LeHb02Xj@8@6q=r@_uRa0mEuju@4>2k9z+HS-aSf)^#&#Bu;Ud
+zv_bfhrI9lihj{>WzAz66{XS$rR^KD!Bcx5D<^>7f0i8kcjj*4gnei|9q{#WzrXv5<
+z>@8VxZ!P=ZAqNQhKi0pCeK3osZ1USQJ)De}&Rn$E`<{pU;JB5KVFO<K&{lscc)*Z}
+z6|k9pme;`tN*+o*XvFNr-gNAZ2mcQC$Ym{w%)7#qtSLHP^!$w1Yrz9p6W?Jr+-pkh
+ztn}>F>(H`S8_xqmWA795YXs~GU6*z;<mcxOeYP40X)S$jDD4DotX5+Q_KWlu4WI0`
+zSsfDMcE=z7iD{u@Gv6+RL%|nRtP}VA9^a{W6}}tDeS!Vd&Ih^2JLd51ZCEQ2&8o?q
+zjvQ|AfOgJk9zdR<UL(YNYVs6uAK`1N&i!ja{D*XZ>_LkdkDq%0V$WKcc0T>PwKe7f
+zu+CTish0$>hntk%sV($?Mc((lGVDJ|_<nA9;;BFm_ZD^Jxh~kgr$%gG`gITZsRJX&
+zsLEl~GVk_i^t^`7-Nu|3(M7-m?l7lyReBcns%#7oh{Znrii|Nt)wn+1u&>fjJU96E
+zmCT_wWv5jZ=Gk4xo%|2uzXtZ`vlD(h<o$=^K9tAQ)rAcYzt;5YANCodupcH$+kzyq
+z-aW~xO`oRnfDyA6yYPFN`ab;)Y}Ef5gB15w??+vu79PZB;cuH+{)h0d%e>Quz38zg
+zy$gHX2T+?kz%}5k1;dyR*8z$n-ZSU3WcdUB5$m`4`<%Ye4LzVTqw@)swEr2~d~IKd
+z2R!@DZn;-(j$|@fYQ_e_Jk+8|t1_f^bz{xY_gFXF+VaQA1BAQ-54gQCJfKeOBhDC}
+zFUO0{uVOy>7_tMfz5{!Be__f>4FLbn;{pG%`~Rpp|J1#O%@3>ztirFi^6dlI$Mc|n
+z?gQJsGybvFGiJqQu9C^+e)w(N*oRZd{V-8DM}!WIqZro^56}d$2fTOS=repL%{k9A
+z{qI}cGjDswi@Xy5%D4B!#s^=3?LnTvdq->#@CH@qXvY12)bZqVx6$kMoxsok4{_*U
+zkQ2Y#oYrYCbb&o+KKgp-6BI22dsQPh$YC*|nL`b^-_(P0%sM5FdcdN^ZpLt^2fXK2
+zlz)Huy?n~4HDd$Rhv@fM@!Hq&=~K&{daS)c?#tcbhZ2}mAMh9-#a!nz)W!qY57jPI
+zkD*vWway=r`_<TQP5o;sc|&{=`*)kOQr*V|{-gH)qu-v`gFY``@a_RW_UZHy<CFe)
+zi@Wsf*}l@L=LGWebLIRzyV!fzklbGE{fpyno1XinWZxDhTr~DoT2}J_gXU-WkalBV
+zFrV0SIHi-4mupv$=dBDJGu~f1ZFb<a<(Ig4Z}J)P8}c3TeBcY@3C*<spZcuou`PH&
+zsx^gsKv=t*dYARE7LUSfV+r>?M^4~G)To%u{rF(NF2y?e`%xd_ZtR7A503u=?|2w%
+z2JV3Wqbj{qJGaUMUjNmtyp7tpJA;Zc^W5s#z$U~5mhJE=w_u;t=fD41?v?MTGG?YI
+zc8gAp_p~OA9L@uJg=_)pgv`;7#y;bP95>qgzftUS&Iq|NWlBK@Q&!4u;NSn^55ETE
+z;{V57Vg68D{r}l%KVTnj*R<;%c9-Aun5S&ULQh%6ya4v+_UAe*tZ9xlpzW~+^h8D9
+zt^EPu^(Vx)cVa!}y*6F;omd|}E!SoqH{j%x(~z5twEf5*=}_CBupjNIsmZ;|%6d2)
+zmeO3i<t&>?|7UY%kNYiIsn24+;GYmX*votJ-jKTr`3?CF`49Qf#6R5Vo^$Who`IuJ
+zKWIwt%KXrY;hVKe+mZW|Bey3A9uUz3-T)8SzTcy;PWIAG7ke|>COHR8p6&Vjx7aiL
+z7pL+8#{1fb9`_;F!iSuIFT%Oswei*3=-g7D9nJ%K_pUtu`Okxb2M9Y3xn8jC7%ybp
+z@HdQo(p=2@q9S7o@V^)M_qA61i#=|%nTPDU41sUTVa8x|-A>qRO7Hf)IjhHgutV>6
+z*o;ev(Y#*0a*BqXk-}Pt^-M0o|LXakUqyUKwVhWqY*-5U3Hb{73;7KB4fziF5BZSb
+z4c$8m-hdn{?2(wkI#K*<4*aWqiay5H%Hn-%Ys9N~CfYu+JYf3)uk!jYZUto&lt0~m
+zw}0BKnVxs5JR&~)+CGoSyB<4vl2a411OCho;;%XS7`k%P{*x|3FF}3e+qq{F{THz7
+ze6-)VHk5Hf#tRuYgb(O*<`jl+)tdB~ruDw&uSkoe;$rBEtsMV)eR3-7+K12{K%J#4
+ziE+x~-eu!^*ar?ox=Ou&oP+Az=268)y+4ZjQaxYAk$Npbzo_#fFUfbvf5?Z#vw|<#
+z3|aRfPxMLT7>@~`*jndP#P+Gd1K<-R4`6;5b;NgE3i1W~V$Ym6uy@WouAuVh&d-9V
+zHGy2}3~w{-2OpvFQM}-|3BK+y>y}~tF6_EaQpGKg`?&tOps45&<Av}Q+{^f3D<7+)
+zAVWz0hw;CM@*nv>!RWn^-q`OAjc+54V*ez6FgpJy9{TQ)u%cq}gtCy#;rOb!JsKJv
+z>9^`V)cdQ)`hIt$zSQ^Imiq269x!X+VwYI+Br6J*H6Tw2_^;%?S)m-!SATMfnBgVY
+z-|WHq06+W)yG*7e)(>KT>*SR!)uEXC@Oi{IaJ?R4m;t*<Cjt8h&FNi<{X3%0uU7|*
+zI`4RUDaNFCZ&MHWZGJAw&+)ys&n1(ut9v1l&o{O)2M8vVGV8qang6Tg=a|n96Xs}j
+zK|ZgL<zbAg^QyJYEq0gB#MU<atbA@&55ddh;xEDjkmDPKUhf+{=2XuWx7_N!e#@gC
+ztQGOS`qRN6*IKIUMBc|5NU`=~+}JAmet@mkY6qwTAnZft@xkWt(;k3tG`eobZx#FO
+zznG)N#hT90t3QDa;Q4>|Jm`M?*UBLE0Qv$N+YmntzVhS#;MQHA1hAH{5`4vvLKLN8
+zVjmB3Pn{QuV~7GF9-v8|4j%BcHl_3aY^)8>>e>P8|FlZqUitFm^6CC%7hmeSe#=(R
+z9WT7*edE{4z*C=o8z{=NS0S&YHQNE|7>hny^jY(e%Y0Y(LsfrN&-tw$g-k~5cYzIi
+z27w3ounx$JebIch2O8b*yIwu*UgU$h;ge$xfM-EC@|gtokKY+2WFYsKFGONd0emmH
+zHY4JPY4;m4db|%E?|+o_<OycT&jPzinQ-<L|G)vohm5R+qsw|G+;vr7YmJnMmGhjl
+zzn8zZ+~);;o5j!rJ~C#d{0Kg<hd#k3v^`i8vIljicf;3xtzDO@2N6lzSo;26X!~2~
+zXRYH`eD1mJhYcH+(bH}jTi`HFha9;BbLM&QgP(|fuB$+9v4T3-8^eSU@}`v%<##_%
+zxo<e*fyKxlp<l4k4Zov5f&0d_(lJgvR?{g!nW*|RD9h`_GI&BtjzKd_)ach`UIn@G
+zU~aW9{r4nWn@;VP|7E;&bY8DkxzX}nOWd)UC_pT;ajaFIP%FNp>OnTsqa-dH2MVa;
+z8INNe9w%{$<CFq|Cq%_Q5^~@;9mvFECn%7hK!O4Z3M43ypg@8G2?``Akf1<<0tpHv
+zD3G8)f&vK&Bq)%eK!O4Z3M43ypg@8G2?`uN1<sl@W%Su&CXX3Eu4vjRW6m7iE9w6O
+D-|a>9
+
+literal 0
+HcmV?d00001
+
+diff --git a/NQT/LevelGuideSuggestedAtlas.lua b/NQT/LevelGuideSuggestedAtlas.lua
+--- a/NQT/LevelGuideSuggestedAtlas.lua
++++ b/NQT/LevelGuideSuggestedAtlas.lua
+@@ -72,6 +72,78 @@
+         or field(stamp,"class")~=nil and field(stamp,"class")~=class then return end
+     return stamp,faction=="Alliance" and 1 or 2
+ end
++-- Reuse the exact map-art indexed native file IDs already shipped with NQT
++-- in LevelGuideZoneRanges.lua. All 84 art records, 1073 regions and 1739 files
++-- were independently matched to build 1.60.1.71619 WorldMapOverlay/Tile data
++-- (via https://github.com/cjber/tweaks-forever/blob/main/Data/Overlays.lua).
++-- No artwork bytes or second copy of the data are bundled.
++local function whole0(v)
++    return plain(v) and type(v)=="number" and v>=0 and v<=16384 and v%1==0
++end
++local function pow2Texture(v)
++    local n=16
++    while n<v do n=n*2 end
++    return n
++end
++-- Separate exact map tile from its padded texture dimensions. Clip to the
++-- atlas canvas without stretching, and keep transparent edge UVs correct.
++local function overlayTiles(out,row,w,h,tw,th)
++    local x,y,ow,oh=field(row,"x"),field(row,"y"),field(row,"w"),field(row,"h")
++    local files=field(row,"files")
++    if not (whole0(x) and whole0(y) and id(ow) and id(oh) and ow<=16384 and oh<=16384 and tbl(files)) then return false end
++    local cols,rows=math.ceil(ow/tw),math.ceil(oh/th)
++    if cols*rows>144 or #files~=cols*rows then return false end
++    for i=1,#files do if not id(field(files,i)) then return false end end
++    for i,file in ipairs(files) do
++        local dx,dy=((i-1)%cols)*tw,math.floor((i-1)/cols)*th
++        local sw,sh=math.min(tw,ow-dx),math.min(th,oh-dy)
++        local fw,fh=pow2Texture(sw),pow2Texture(sh)
++        local tx,ty=x+dx,y+dy
++        local cw,ch=math.min(sw,w-tx),math.min(sh,h-ty)
++        if cw>0 and ch>0 then
++            out[#out+1]={file=file,x=tx,y=ty,w=cw,h=ch,tw=fw,th=fh,u=cw/fw,v=ch/fh,overlay=true,sublevel=row.top and 2 or 1}
++        end
++    end
++    return true
++end
++local function readOverlayArtwork(map,artID,w,h,tw,th)
++    local version,build=read(GetBuildInfo)
++    local data=version=="1.60.1" and (build=="71619" or build==71619) and id(artID) and field(AT.LevelGuideMapReveal,artID)
++    local out={}
++    if tbl(data) then
++        local keys={}
++        for k in pairs(data) do
++            if type(k)=="string" then keys[#keys+1]=k end
++        end
++        table.sort(keys)
++        for _,k in ipairs(keys) do
++            local rw,rh,x,y=k:match("^(%d+):(%d+):(%d+):(%d+)$")
++            local desc=field(data,k)
++            local files={}
++            if type(desc)=="string" then
++                for v in desc:gmatch("%d+") do files[#files+1]=tonumber(v) end
++            end
++            if not overlayTiles(out,{x=tonumber(x),y=tonumber(y),w=tonumber(rw),h=tonumber(rh),files=files},w,h,tw,th) then
++                out={};data=nil;break
++            end
++        end
++        if data and #out>0 then return out,"catalog",#keys end
++    end
++    -- Unsupported or mismatched map artwork: the public read-only API
++    -- still restores the explored pieces. Never fabricate undiscovered art.
++    local native=read(C_MapExplorationInfo and C_MapExplorationInfo.GetExploredMapTextures,map)
++    local count=0
++    if tbl(native) then
++        for _,r in ipairs(native) do
++            if tbl(r) and not field(r,"isShownByMouseOver") then
++                if overlayTiles(out,{x=field(r,"offsetX"),y=field(r,"offsetY"),w=field(r,"textureWidth"),h=field(r,"textureHeight"),
++                    files=field(r,"fileDataIDs"),top=field(r,"isDrawOnTopLayer")==true},w,h,tw,th) then count=count+1 end
++            end
++        end
++    end
++    return out,"native",count
++end
++
+ -- Native base-art tiles for this exact chart, never a guessed parent,
+ -- texture asset, or an exploration/quest map request.
+ function AT.ReadSuggestedLevelingAtlasArt(map)
+@@ -98,7 +170,11 @@
+         local dw,dh=math.min(tw,w-x),math.min(th,h-y)
+         tiles[i]={file=file,x=x,y=y,w=dw,h=dh,tw=tw,th=th,u=dw/tw,v=dh/th}
+     end
+-    return {mapID=map,width=w,height=h,w=w,h=h,tileWidth=tw,tileHeight=th,tw=tw,th=th,tiles=tiles}
++    local artID=read(api.GetMapArtID,map)
++    local overlays,mode,regions=readOverlayArtwork(map,artID,w,h,tw,th)
++    for _,tile in ipairs(overlays) do tiles[#tiles+1]=tile end
++    return {mapID=map,artID=artID,width=w,height=h,w=w,h=h,tileWidth=tw,tileHeight=th,tw=tw,th=th,tiles=tiles,
++        revealMode=mode,revealedRegions=regions,overlayTileCount=#overlays}
+ end
+ local function sameZone(p,map)
+     if p.kind=="zone" then return p.map==map and p.id=="zone:"..map end
 diff --git a/NQT/LevelGuideSuggestedDashboard.lua b/NQT/LevelGuideSuggestedDashboard.lua
 --- a/NQT/LevelGuideSuggestedDashboard.lua
 +++ b/NQT/LevelGuideSuggestedDashboard.lua
-@@ -126,9 +126,9 @@
-     end
-     fill(d,deep):SetAllPoints()
-     d.head=fill(d,panel);d.accent=fill(d,gold,"ARTWORK")
--    d.heading=text(d,ink,24);d.subtitle=text(d,muted,12)
--    d.steps=theme.button(d,"Open Guide  >",112,24,0,0,function()
--        if d:IsShown() and validContext(d.snapshot) then showSteps() end
-+    d.heading=text(d,ink,24);d.subtitle=text(d,muted,12);d.zoneSplit=text(d,muted,11)
-+    d.steps=theme.button(d,"Plan  >",112,24,0,0,function()
-+        if d:IsShown() and d.area and validContext(d.snapshot) then showSteps(d.area,d.snapshot) end
-     end)
-     d.actionStrip=CreateFrame("Frame",nil,d);fill(d.actionStrip,panel):SetAllPoints()
-     d.actionIcon=d.actionStrip:CreateTexture(nil,"ARTWORK")
-@@ -459,6 +459,18 @@
-         if p and self.actionPaneLevel and p.SetFrameLevel then p:SetFrameLevel(self.actionPaneLevel) end
-         self.actionPane,self.actionPaneLevel=nil,nil
-     end
-+    function d:RefreshXPProjection()
-+        local z,s=self.zoneTotals,self.snapshot
-+        if not (z and s and validContext(s) and AT.ProjectCurrentLevelingZoneXP) then return end
-+        local o=z.optimal or z.total
-+        local function levels(g)
-+            local r=AT.ProjectCurrentLevelingZoneXP(g.xp,s.level,{unknownRewards=g.unknown})
-+            if r and r.levelsGained~=nil then return (r.minimumLevels or g.unknown>0) and tostring(r.levelsGained).."+" or tostring(r.levelsGained) end
-+            return "—"
-+        end
-+        self.metrics[5].value:SetText(levels(o).." / "..levels(z.total))
-+        self.metrics[5].note:SetText("Now / overall estimate")
-+    end
-     function d:Paint(a,s,z,rank,passive,width,height,actionPane,nextAction,summary,guide)
-         if not (validContext(s) and a and z and z.total and width>=560 and height>=330) then self:Hide();return false end
-         self:DetachActionPane()
-@@ -474,18 +486,21 @@
-         box(self,parent,0,0,width,height)
-         box(self.head,self,0,0,width,56);box(self.accent,self,0,0,3,56)
-         lab(self.heading,self,13,5,width-146,28,(guide and "Guide · " or "")..(clean(a.name) or "Suggested zone"))
--        lab(self.subtitle,self,13,34,width-146,16,(guide and "LIVE NEXT ACTION · Current location"
--            or passive and "CATALOG OPPORTUNITY · Preview; availability may change" or "SUGGESTED LEVELING AREA")..
-+        lab(self.subtitle,self,13,34,width-146,16,(guide and (rank==1 and "LIVE PLAN TARGET · Verified current action first" or "LIVE NEXT ACTION · Current location")
-+            or rank==1 and "BEST CURRENT XP RATE · Estimated quest fit" or "SUGGESTED LEVELING AREA · Check available offers")..
-             "  ·  Level "..s.level.."  ·  "..(clean(s.levelingOfferIdentity.faction) or "Faction unavailable")..(rank and rank>0 and "  ·  #"..rank or ""))
-         box(self.steps,self,width-126,16,112,25)
-         self.steps:SetShown(not guide)
-         local t=z.total
--        local function count(g) return g.unavailable and "No verified total" or g.count.." eligible quests" end
--        local specs={{"TOTAL QUEST XP",shortXP(t),count(t)},
--            {"REGULAR XP",shortXP(z.outdoor),count(z.outdoor)},
--            {"DUNGEON XP",shortXP(z.dungeon),count(z.dungeon)},
--            {"EST. TIME",time(t),t.modeled>0 and "Modeled estimate" or "Source estimate"},
--            {"EST. XP / HOUR",t.xpHour and fmt(t.xpHour) or "Unknown",t.unknown>0 and "Partial XP coverage" or "Quest XP only"}}
-+        local o=z.optimal or t
-+        self.zoneTotals=z
-+        lab(self.zoneSplit,self,8,128,width-16,15,"Regular: "..shortXP(z.outdoor).."  ·  Dungeon: "..shortXP(z.dungeon).."  ·  Deferred: "..shortXP(z.deferred or t))
-+        local function count(g) return g.unavailable and "No verified total" or g.count.." quests" end
-+        local specs={{"OPTIMAL NOW XP",shortXP(o),count(o)},
-+            {"TOTAL QUEST XP",shortXP(t),count(t)},
-+            {"OPTIMAL TIME",time(o),o.modeled>0 and "Modeled estimate" or "Source estimate"},
-+            {"OPTIMAL XP / HOUR",o.xpHour and fmt(o.xpHour) or "Unknown",o.unknown>0 and "Partial XP coverage" or "Current solo-fit quests"},
-+            {"LEVELS GAINED","—","From current XP"}}
-         local cw=math.floor((width-24)/5)
-         for i,f in ipairs(self.metrics) do
-             local v=specs[i]
-@@ -495,17 +510,18 @@
-             lab(f.value,f,7,22,cw-14,24,v[2])
-             lab(f.note,f,7,47,cw-14,13,v[3])
+@@ -27,8 +27,8 @@
+     return type(v)=="string" and not v:find("[%z\1-\31|]") and v or nil
+ end
+ local kindIcon={quest="Interface\\GossipFrame\\AvailableQuestIcon",
+-    flight="Interface\\Minimap\\Tracking\\FlightMaster",inn="Interface\\Icons\\INV_Misc_Rune_01",
+-    ["item-area"]="Interface\\Icons\\INV_Misc_Bag_10"}
++    flight="Interface\\Minimap\\Tracking\\FlightMaster",inn="Interface\\Minimap\\Tracking\\Innkeeper",
++    ["item-area"]="Interface\\AddOns\\NQT\\LevelGuideItemPouch.tga"}
+ local kindColor={quest=gold,flight=blue,inn=mint,["item-area"]={.95,.69,.91,1}}
+ local kindTitle={quest="Quest starts",flight="Flight masters",inn="Inns",["item-area"]="Item areas"}
+ local function validContext(s)
+@@ -245,11 +245,18 @@
+     local function pin()
+         local f=CreateFrame("Button",nil,d.mapFrame)
+         f:SetFrameLevel(d.mapFrame:GetFrameLevel()+4)
+-        f.border=fill(f,gold,"BORDER");f.border:SetAllPoints()
+-        f.bg=fill(f,deep,"ARTWORK");box(f.bg,f,1,1,16,16)
++        f.questCircle=f:CreateTexture(nil,"ARTWORK")
++        f.questCircle:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
++        f.questCircle:SetAllPoints();f.questCircle:Hide()
+         f.icon=f:CreateTexture(nil,"OVERLAY")
+         box(f.icon,f,2,2,14,14)
+-        f.count=text(f,ink,9);f.count:SetJustifyH("RIGHT")
++        f.badge=f:CreateTexture(nil,"OVERLAY")
++        f.badge:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle.tga")
++        f.badge:Hide()
++        f.count=text(f,ink,9);f.count:SetJustifyH("CENTER")
++        if f.count.SetJustifyV then f.count:SetJustifyV("MIDDLE") end
++        if f.count.SetShadowColor then f.count:SetShadowColor(0,0,0,1) end
++        if f.count.SetShadowOffset then f.count:SetShadowOffset(1,-1) end
+         f:SetScript("OnEnter",markerTooltip);f:SetScript("OnLeave",tooltipHide)
+         f:SetScript("OnHide",tooltipHide)
+         f:RegisterForClicks("LeftButtonUp")
+@@ -279,6 +286,7 @@
+         for i,tile in ipairs(art.tiles) do
+             local t=self.tiles[i]
+             if not t then t=self.mapFrame:CreateTexture(nil,"ARTWORK");self.tiles[i]=t end
++            if t.SetDrawLayer then t:SetDrawLayer("ARTWORK",tile.sublevel or 0) end
+             t:SetTexture(tile.file)
+             if t.SetTexCoord then t:SetTexCoord(0,tile.u or 1,0,tile.v or 1) end
+             box(t,self.mapFrame,x0+tile.x*scale,y0+tile.y*scale,tile.w*scale,tile.h*scale);t:Show()
+@@ -299,12 +307,15 @@
+                 local size=m.kind=="item-area" and 14 or 18
+                 local x,y=x0+m.x*aw-size/2,y0+m.y*ah-size/2
+                 box(f,self.mapFrame,math.max(0,math.min(mw-size,x)),math.max(0,math.min(mh-size,y)),size,size)
+-                f.border:SetColorTexture(unpack(kindColor[m.kind] or gold))
+-                box(f.bg,f,1,1,size-2,size-2);box(f.icon,f,2,2,size-4,size-4);f.icon:SetTexture(kindIcon[m.kind])
++                f.questCircle:SetShown(m.kind=="quest")
++                local inset=m.kind=="quest" and 3 or 0
++                box(f.icon,f,inset,inset,size-2*inset,size-2*inset);f.icon:SetTexture(kindIcon[m.kind])
+                 if f.icon.SetAlpha then f.icon:SetAlpha(m.kind=="quest" and m.status~="confirmed" and .68 or 1) end
+                 local c=m.members and #m.members or m.kind=="quest" and #(m.quests or {}) or 0
+-                box(f.count,f,size-10,size-10,10,10)
+-                f.count:SetText(c>1 and tostring(c) or "");f.count:SetShown(c>1)
++                local badgeSize=c>=100 and 21 or c>=10 and 17 or 13
++                box(f.badge,f,size-badgeSize+1,size-badgeSize+1,badgeSize,badgeSize)
++                box(f.count,f,size-badgeSize+1,size-badgeSize+1,badgeSize,badgeSize)
++                f.count:SetText(c>1 and tostring(c) or "");f.count:SetShown(c>1);f.badge:SetShown(c>1)
+                 f:Show()
+             end
          end
--        local top=130
-+        self:RefreshXPProjection()
-+        local top=148
-         local actionTitle=clean(nextAction)
-         self.actionStrip:SetShown(not guide and actionTitle~=nil)
-         if not guide and actionTitle then
--            box(self.actionStrip,self,4,130,width-8,58)
-+            box(self.actionStrip,self,4,148,width-8,58)
-             box(self.actionIcon,self.actionStrip,10,10,32,32)
-             lab(self.actionTitle,self.actionStrip,52,7,width-70,19,"CURRENT STEP · "..actionTitle)
-             local caption=type(summary)=="string" and (not issecretvalue or not issecretvalue(summary))
-                 and clean((summary:gsub("[%c]"," "))) or nil
-             lab(self.actionSummary,self.actionStrip,52,28,width-70,26,caption or "Open Guide for the current step.")
--            top=194
-+            top=212
+@@ -538,7 +549,8 @@
+             rewardHeight=available-ph-6
          end
-         local available=height-top-5
-         local lw=guide and (width-actionPane:GetWidth()-16) or math.floor(width*.58)
-diff --git a/NQT/LevelGuideXPProjection.lua b/NQT/LevelGuideXPProjection.lua
-new file mode 100644
---- /dev/null
-+++ b/NQT/LevelGuideXPProjection.lua
-@@ -0,0 +1,130 @@
-+-- Display-only zone XP projection. No quest actions or character writes.
-+-- Thresholds adapted from Realm First's CC BY 4.0 data, client LevelExperience
-+-- builds 1.60.1.70790 and 1.60.1.70888 (both identical; checked Nov 12 2026).
-+-- Source: https://realmfirst.net/world-of-warcraft-forever/leveling-guide/wow-forever-xp-per-level-price/
-+-- License: https://creativecommons.org/licenses/by/4.0/
-+-- Adaptation: only levels 1-59; cumulative values omitted; indexed by level.
-+-- The current player's native threshold is authoritative. A discrepancy
-+-- disables all future-curve extrapolation. This is a quest-XP budget estimate,
-+-- not a guarantee that the rewards stay unchanged as the player levels up.
-+local _,AT=...
-+local curve={
-+    400,900,1400,2100,2800,3600,4500,5400,6500,7600,
-+    8800,10100,11400,12900,14400,16000,17700,19400,21300,23200,
-+    25200,27300,29400,31700,34000,36400,38900,41400,44300,47400,
-+    50800,54500,58600,62800,67100,71600,76100,80800,85700,90700,
-+    95800,101000,106300,111800,117500,123200,129100,135100,141200,147500,
-+    153900,160400,167100,173900,180800,187900,195000,202300,209800,
-+}
-+local source="Forever 1.60.1 LevelExperience (70790 / 70888; Realm First)"
-+local sourceURL="https://realmfirst.net/world-of-warcraft-forever/leveling-guide/wow-forever-xp-per-level-price/"
-+local function plain(v)
-+    return not issecretvalue or not issecretvalue(v)
-+end
-+local function integer(v)
-+    return plain(v) and type(v)=="number" and v>=0 and v<=9007199254740991 and v%1==0
-+end
-+local function read(fn,...)
-+    if type(fn)~="function" then return end
-+    local ok,a,b,c,d=pcall(fn,...)
-+    if not ok then return end
-+    if not plain(a) then a=nil end
-+    if not plain(b) then b=nil end
-+    if not plain(c) then c=nil end
-+    if not plain(d) then d=nil end
-+    return a,b,c,d
-+end
-+
-+function AT.GetForeverLevelXPThreshold(level)
-+    if integer(level) and level>=1 and level<60 then return curve[level],source,sourceURL end
-+end
-+
-+function AT.ProjectLevelingZoneXP(level,currentXP,currentXPMax,zoneXP,options)
-+    local r={status="unavailable",estimate=true,curveSource=source,curveSourceURL=sourceURL,
-+        currentSource="Native player level and XP",curveVerified=false,curveMatchesCurrent=false,
-+        scope="Quest XP budget at current reward values",unknownRewards=nil}
-+    if plain(options) and type(options)=="table" and integer(options.unknownRewards) then
-+        r.unknownRewards=options.unknownRewards
-+    end
-+    if not integer(level) or level<1 or level>60 then r.reason="Player level unavailable"; return r end
-+    r.startLevel=level
-+    if level==60 then
-+        r.status="capped"; r.levelsGained=0; r.endLevel=60; r.endProgress=nil; r.gainEquivalent=0; r.capReached=true
-+        if integer(zoneXP) then r.zoneXP=zoneXP; r.unspentXP=zoneXP; r.remainingXP=0 end
-+        return r
-+    end
-+    if not integer(currentXP) or not integer(currentXPMax) or currentXPMax<1 or currentXP>=currentXPMax then
-+        r.reason="Player XP unavailable or inconsistent"; return r
-+    end
-+    if not integer(zoneXP) then r.reason="Quest XP budget unavailable"; return r end
-+    r.startXP=currentXP; r.startXPMax=currentXPMax; r.startProgress=currentXP/currentXPMax
-+    r.zoneXP=zoneXP; r.curveMatchesCurrent=(curve[level]==currentXPMax)
-+    local restrict=plain(options) and type(options)=="table" and options.disableFutureCurve==true
-+    r.curveVerified=not restrict and r.curveMatchesCurrent -- only local threshold matched, not a live check of future thresholds
-+    local future=r.curveVerified
-+    local left=zoneXP
-+    local need=currentXPMax-currentXP
-+    local at=level
-+    local xp=currentXP
-+    local maximum=currentXPMax
-+    while left>=need do
-+        left=left-need
-+        at=at+1
-+        xp=0
-+        if at==60 then maximum=nil; break end
-+        if not future then
-+            r.status="partial"
-+            r.reason=restrict and "Future XP curve is not supported for this client version" or "Native XP requirement differs from the published curve"
-+            r.levelsGained=at-level
-+            r.endLevel=at
-+            r.endXP=(left==0) and 0 or nil
-+            r.minimumLevels=true
-+            r.unspentXP=left
-+            if left==0 then
-+                r.status="estimated"; r.minimumLevels=false
-+                r.endProgress=0; r.gainEquivalent=at-level-r.startProgress
-+            end
-+            return r
-+        end
-+        maximum=curve[at]
-+        need=maximum
-+    end
-+    r.status=at==60 and "capped" or "estimated"
-+    r.levelsGained=at-level
-+    r.endLevel=at
-+    r.capReached=at==60
-+    if r.capReached then
-+        r.endXP=0; r.unspentXP=left; r.remainingXP=0
-+        r.gainEquivalent=at-level-r.startProgress
-+    else
-+        r.endXP=xp+left; r.endXPMax=maximum; r.endProgress=r.endXP/maximum
-+        r.remainingXP=maximum-r.endXP; r.unspentXP=0
-+        r.gainEquivalent=at-level+r.endProgress-r.startProgress
-+    end
-+    return r
-+end
-+
-+-- Native snapshot is read synchronously and twice by level to reject a
-+-- transition occurring between the XP/max reads. No fallback to an estimated
-+-- current bar; without the player's data, show unavailable.
-+function AT.ProjectCurrentLevelingZoneXP(zoneXP,expectedLevel,options)
-+    local level=read(UnitLevel,"player")
-+    local xp=read(UnitXP,"player")
-+    local maximum=read(UnitXPMax,"player")
-+    local again=read(UnitLevel,"player")
-+    if not integer(level) or not integer(again) or level~=again or
-+        (expectedLevel~=nil and (not integer(expectedLevel) or expectedLevel~=level)) then
-+        return AT.ProjectLevelingZoneXP(nil,nil,nil,zoneXP)
-+    end
-+    local version=read(GetBuildInfo)
-+    local config={}
-+    if plain(options) and type(options)=="table" then
-+        if integer(options.unknownRewards) then config.unknownRewards=options.unknownRewards end
-+        config.disableFutureCurve=options.disableFutureCurve==true
-+    end
-+    if type(version)=="string" and version~="1.60.1" then config.disableFutureCurve=true end
-+    if type(version)~="string" then config.disableFutureCurve=true end
-+    local r=AT.ProjectLevelingZoneXP(level,xp,maximum,zoneXP,config)
-+    r.clientVersion=version
-+    return r
-+end
+         box(self.rewardPanel,self,lw+3,rewardTop,width-lw-7,rewardHeight)
+-        lab(self.mapTitle,self.mapPanel,8,8,lw-18,19,"Zone atlas")
++        local atlasArt=self.atlas and self.atlas.art
++        lab(self.mapTitle,self.mapPanel,8,8,lw-18,19,atlasArt and atlasArt.revealMode=="catalog" and "Zone atlas · Revealed artwork" or "Zone atlas")
+         box(self.mapFrame,self.mapPanel,8,59,lw-22,available-106)
+         self:LayoutLegend()
+         local c=self.atlas and self.atlas.coverage or {}
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -933,17 +1913,115 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2345
-+## Version: 1.5.2346
+-## Version: 1.5.2346
++## Version: 1.5.2347
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-@@ -122,6 +122,8 @@
- LevelGuidePlanBoard.lua
- LevelGuideSuggestedAtlas.lua
- LevelGuideRewardUpgrades.lua
-+LevelGuideOptimalQuest.lua
-+LevelGuideXPProjection.lua
- LevelGuideSuggestedDashboard.lua
- LevelGuideBatchView.lua
- QuestSearchObservedQuests.lua
+@@ -130,6 +130,7 @@
+ LevelGuideQuestSearchData.lua
+ LevelGuideQuestSearch.lua
+ LevelGuideDungeonQuestDetail.lua
++LevelGuideLocalReview.lua
+ LevelGuide.lua
+ TownServices.lua
+ DungeonPosition.lua
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -7988,6 +7988,40 @@
+         if is(has,"boolean") then return has end
+     end
+ end
++-- Forever 1.60.1.71619's stock All Objectives strip is a separate
++-- ObjectiveTrackerFrame.Header child, declared in Blizzard_ObjectiveTracker.xml
++-- (Gethe wow-ui-source 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac).
++-- Only inspect explicit, ordinary module presence; never call GetContentsHeight,
++-- Update, Hide, Show or any aura/layout API on the shared parent/scenario.
++local function stockQuestOnlyHeader(container,questFrame)
++    local version,build=call(GetBuildInfo)
++    if not (is(version,"string") and version=="1.60.1" and (is(build,"string") or is(build,"number"))
++        and tonumber(build)==71619 and call(InCombatLockdown)==false) then return end
++    local header=container.Header
++    if not (ordinary(header) and header) then return end
++    local parent=call(header.GetParent,header)
++    if not (ordinary(parent) and parent==container
++        and call(header.IsForbidden,header)==false and call(header.IsProtected,header)==false
++        and is(container.modules,"table")) then return end
++    local sawQuest=false
++    local count=0
++    for i,module in ipairs(container.modules) do
++        if not ordinary(module) or not module then return header,false end
++        count=count+1
++        if module==questFrame then sawQuest=true
++        else
++            -- HasContents is a plain boolean on the exact native module
++            -- mixin; collapse hides modules but does not erase their content.
++            -- Preserve the shared header for any other or unknown objective.
++            local shown=call(module.IsShown,module)
++            local has=call(module.HasContents,module)
++            if not (is(shown,"boolean") and shown==false and is(has,"boolean") and has==false) then
++                return header,false
++            end
++        end
++    end
++    return header,sawQuest and count==#container.modules
++end
+ local function setStockAlpha(frame,alpha)
+     if not frame or not frame.SetAlpha then return end
+     if stockTrackerSecretBuild() and (call(InCombatLockdown)~=false
+@@ -8089,12 +8123,25 @@
+     local active=AT.db and AT.db.enabled and AT.db.questHUDEnabled and hud
+     local edit=EditModeManagerFrame and call(EditModeManagerFrame.IsEditModeActive,EditModeManagerFrame)==true
+     if secretTracker then
+-        -- The native wrapper owns its scenario/aura and child-module
+-        -- layouts. No visibility changes or module scans on these clients.
+-        -- Only the ordinary unprotected quest module's owned opacity may
+-        -- be changed or restored, outside combat.
++        -- Keep the shared parent and its scenario/aura layout untouched.
++        -- The separately documented unprotected Header can be faded only
++        -- if every nonquest module is explicitly empty, outside combat.
++        -- Restore the precise owned alpha when another objective appears,
++        -- the addon is disabled or the player enters Edit Mode.
+         stockAlpha(questFrame,active and not edit)
+         stockAlpha(container,false)
++        local header,questOnly=stockQuestOnlyHeader(container,questFrame)
++        if header then observeStock(header) end
++        local previous=lifecycle.stockObjectiveHeader
++        if previous and previous~=header then stockAlpha(previous,false) end
++        if header then
++            stockAlpha(header,active and not edit and questOnly)
++            if stockOpacity[header]~=nil then lifecycle.stockObjectiveHeader=header
++            elseif previous==header then lifecycle.stockObjectiveHeader=nil end
++        end
++        if previous and previous~=header and stockOpacity[previous]==nil then
++            if lifecycle.stockObjectiveHeader==previous then lifecycle.stockObjectiveHeader=nil end
++        end
+         syncing=false
+         return
+     end
+@@ -8379,6 +8426,9 @@
+ 
+ lifecycle.poll=function()
+             if not lifecycle.wants() or AT.db.questHUDCollapsed or not model then return end
++            -- Recheck the ordinary header ownership if a protected parent
++            -- could not accept a post-layout observer. No new timer.
++            AT.SyncBlizzardQuestHUD()
+             Share.refresh()
+             local _,dungeon,insideDungeon=playerDungeon(nil,true)
+             if playerZone(true)~=currentZone or (insideDungeon and (dungeon or true))~=currentDungeon
+@@ -8769,9 +8819,13 @@
+     lifecycle.watcher=watcher
+     lifecycle.events={"PLAYER_ENTERING_WORLD","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_LOG_UPDATE",
+         "QUEST_ITEM_UPDATE","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_GREETING",
+-        "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
++        "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","SCENARIO_UPDATE","TRACKED_ACHIEVEMENT_LIST_CHANGED","TRACKED_ACHIEVEMENT_UPDATE","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
+     watcher:SetScript("OnEvent",function(_,event,first,second)
+         if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
++        if event=="SCENARIO_UPDATE" or event=="TRACKED_ACHIEVEMENT_LIST_CHANGED" or event=="TRACKED_ACHIEVEMENT_UPDATE" then
++            deferNativeSync()
++            return
++        end
+         if event=="QUEST_ITEM_UPDATE" or event=="QUEST_FINISHED" or event=="QUEST_DETAIL"
+             or event=="QUEST_PROGRESS" or event=="QUEST_GREETING" then
+             if hud:IsShown() and not AT.db.questHUDCollapsed
