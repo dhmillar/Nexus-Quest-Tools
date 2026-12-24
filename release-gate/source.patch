@@ -1,235 +1,293 @@
-diff --git a/NQT/JourneyRecommendations.lua b/NQT/JourneyRecommendations.lua
---- a/NQT/JourneyRecommendations.lua
-+++ b/NQT/JourneyRecommendations.lua
-@@ -98,8 +98,9 @@
-        estimate,relative=q.levelingEstimatedXP,q.levelingPotential
-       end
-       local xp=xpConfirmed and scoreN(q.exactXP,250000) or scoreN(estimate,250000)
--       local modelZero=not xpConfirmed and action=="pick_up" and p.kind=="zone" and q.levelingForecast==true
--          and q.levelingEstimatedZero==true and estimate==0
-+       local modelZero=not xpConfirmed and estimate==0 and
-+          (action=="pick_up" and p.kind=="zone" and q.levelingForecast==true and q.levelingEstimatedZero==true
-+              or (action=="objective" or action=="turn_in") and q.held==true and q.heldEstimatedZero==true)
-       relative=scoreN(relative,250000)
-       if q.lowXP then xp,xpConfirmed,relative=0,false,0 end
-       local localArea=here~=nil and placeID==here or here==nil and world~=nil and p.map==world
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1912,13 +1912,13 @@
-         end
-         -- On the exact current Forever build a held outdoor/dungeon quest
-         -- can have a cold native XP reward even when its identity and nominal
--        -- reward have current source coverage. Prefer this exact positive
--        -- reference to a population curve; same-quest observations above and
--        -- a native positive reward still win. Conditional or unproved rows,
--        -- zero payouts and older/unknown builds retain their previous rules.
-+        -- reward have current source coverage. Prefer the exact reference
-+        -- to a population curve; same-quest observations above and a native
-+        -- positive reward still win. A nominal zero is an estimate, never
-+        -- proof of no payout, and must not borrow positive peer XP.
-         if heldReference and referenceBuild and build==71619 then
-             local nominal,quality=AT.EstimateLevelGuideQuestRewardForBuild(q,playerLevel,referenceTitle,qLevel,build)
--            if quality=="current" and positive(nominal) then return nominal,quality end
-+            if quality=="current" and number(nominal) and nominal>=0 then return nominal,quality end
-         end
-         if noPeer then return end
-         local ratio=factors[qLevel]
-@@ -6969,6 +6969,7 @@
-                 end
-                 q.levelingForecast=true
-             end
-+            q.heldEstimatedZero=nil
-             -- A capped character can still work on this quest, but neither
-             -- a stale native amount nor an estimate is earnable leveling XP.
-             if level>=60 then q.exactXP,q.estimatedXP=nil,nil;return end
-@@ -6988,11 +6989,19 @@
-                     and pickupOwner==AT.char and validName(pickupGUID) and pickupGUID:match("^Player%-%d+%-%x+$")
-                     and pickupGUID==safe(UnitGUID,"player") and level==reported and level==safe(UnitLevel,"player") and faction==safe(UnitFactionGroup,"player")
-                     and safe(Q and Q.IsOnQuest,q.id)==true and nonrepeatable(q.id)
--                q.estimatedXP=not q.exactXP and q.potential>0
--                    and estimate(q.id,q.potential,q.level,level,nil,q.name,false,eligibleReference) or nil
-+                local quality
-+                if not q.exactXP and q.potential>0 then
-+                    q.estimatedXP,quality=estimate(q.id,q.potential,q.level,level,nil,q.name,false,eligibleReference)
-+                else q.estimatedXP=nil end
-+                -- Keep the real held quest (including any chain/contact
-+                -- value) but do not count a model-zero as positive XP.
-+                if eligibleReference and quality=="current" and q.estimatedXP==0 then
-+                    q.heldEstimatedZero=true
+@@ -5857,6 +5857,41 @@
+             -- Native held Exorcising Terrordale lacks a zone ID. Its
+             -- objective names Eastern Plaguelands; the hand-in is in Tirisfal.
+             if not p and h and q==97176 and side==2 and area==0 then p,outdoors=zones[1423],true end
++            -- Reward-only receipt: a real held quest can lack any verified
++            -- planner placement. Do not manufacture a zone, route, pickup,
++            -- objective workload, or ranking just to preserve its XP.
++            -- Restrict this to the current typed outdoor/group catalogue.
++            if not p and h and fieldPoints.currentContactBuild71619 and d and rawequal(d,data[q])
++                and (tag==0 or tag==1) and (not positive(liveTag) or liveTag==tag)
++                and fieldPoints.heldRewardIdentity and not (hiddenQuestIDs[q] or retired[q] or pending[q]
++                    or field(fieldPoints.duplicateListedQuestIDs,q)) and listedQuestIDs[q]
++                and plausibleQuest(q,d[9]) and positive(minLevel) and minLevel<=level
++                and safe(Q and Q.IsOnQuest,q)==true and done(q)==false and nonrepeatable(q)
++                and safe(Q and Q.IsQuestReplayable,q)==false and safe(Q and Q.IsFailed,q)==false
++                and safe(Q and Q.IsQuestDisabledForSession,q)==false and safe(Q and Q.IsQuestTrivial,q)==false then
++                local witness=fieldPoints.heldRewardIdentity[q]
++                local classMask=AT.GetLevelingGuideClassMask(q,d)
++                local factionRule=bundledFaction[q] or dungeonFaction[q]
++                local campaign=AT.GetLevelGuideCampaignRule(q,d)
++                if witness and witness.title==d[9] and witness.level==qLevel and witness.level==d[2]
++                    and AT.QuestCatalogRaceAllows(d[5],race,side) and AT.QuestCatalogRaceAllows(d[5],nil,side)
++                    and (not classMask or maskHas(classMask,class))
++                    and (not factionRule or factionRule=="Both" or factionRule==faction)
++                    and (not field(campaign,6) or field(campaign,6)==0 or field(campaign,6)==side)
++                    and pickupOwner==AT.char and pickupGUID==safe(UnitGUID,"player")
++                    and faction==safe(UnitFactionGroup,"player") and level==safe(UnitLevel,"player")
++                    and rawCurrent==safe(M and M.GetBestMapForUnit,"player") then
++                    local nominal,quality=AT.EstimateLevelGuideQuestRewardForBuild(q,level,witness.title,witness.level,71619)
++                    if quality=="current" and number(nominal) and nominal>=0 then
++                        local reportedXP=safe(_G.GetQuestLogRewardXP,q)
++                        if not positive(reportedXP) or reportedXP%1~=0 then reportedXP=safe(Q and Q.GetQuestRewardXP,q) end
++                        if not positive(reportedXP) or reportedXP%1~=0 then reportedXP=nil end
++                        fieldPoints.unplacedSearchRewards=fieldPoints.unplacedSearchRewards or {}
++                        fieldPoints.unplacedSearchRewards[q]={title=witness.title,level=witness.level,
++                            reported=reportedXP,estimated=not reportedXP and nominal or nil}
++                    end
 +                end
++            end
+             if p and (outdoors or p.kind=="dungeon" or tag~=81 and liveTag~=81) and (positive(qLevel) or h or liveStart) then
+                 if not p.rangeKnown and positive(qLevel) then
+                     p.lo=min(p.lo or qLevel,qLevel);p.hi=max(p.hi or qLevel,qLevel)
+@@ -7215,6 +7250,7 @@
+         onyxiaNotePrerequisiteUnpaid=fieldPoints.onyxiaParentUnpaid and fieldPoints.onyxiaNoteUnpaid or nil,
+         pendingLogSlots=pendingLogSlots,listedQuestCount=listedQuestCount,listedQuestIDs=listedQuestIDs,carriedStarts=carriedStarts,pickupCapacity=pickupCapacity,
+         duplicateListedQuestIDs=fieldPoints.duplicateListedQuestIDs,
++        unplacedSearchRewards=fieldPoints.unplacedSearchRewards,
+         paymentDialog=currentArea and currentArea.paymentDialog,
+         suntaraReportedOffer=currentMap==1427 and (nativeStarts[3368]~=nil or gossipOffers[3368]~=nil
+             or observedStarts[3368]~=nil or dialogQuest==3368) or nil,
+@@ -7338,12 +7374,13 @@
+     local offerFresh=type(localPOIs)=="table" and plain(localPOIs)
+         and type(field(result,"offerKey"))=="string" and AT.LevelingOfferKey(localPOIs)==result.offerKey
+     receipt.raw=raw
+-    local conflicting={}
++    local conflicting,placed={},{}
+     receipt.conflicting=conflicting
+     for _,place in ipairs(field(result,"places") or {}) do
+         for _,q in ipairs(field(place,"quests") or {}) do
+             local id=questSearchXPId(field(q,"id"))
+             if id then
++                placed[id]=true
+                 local status=field(q,"status")
+                 local live=field(progress.logged,id)
+                 local held=field(q,"held")==true and (live=="in_progress" and status=="In log" or live=="ready" and status=="Turn in")
+@@ -7376,6 +7413,35 @@
              end
-             local xp=q.exactXP or q.estimatedXP
--            if ratio and xp and q.potential>0 then q.potential=xp/ratio;q.efficiency=q.potential/sqrt(q.work) end
-+            if q.heldEstimatedZero then q.potential,q.efficiency=0,0
-+            elseif ratio and xp and q.potential>0 then q.potential=xp/ratio;q.efficiency=q.potential/sqrt(q.work) end
          end
-         for _,q in ipairs(p.quests) do normalize(q) end
-         for _,q in ipairs(p.lockedChains or {}) do normalize(q) end
-@@ -7235,9 +7244,10 @@
-     local build=plain(raw) and (type(raw)=="number" or type(raw)=="string") and tonumber(raw)
-     if type(owner)=="table" and type(guid)=="string" and guid:match("^Player%-%d+%-%x+$")
-         and (faction=="Alliance" or faction=="Horde") and level and version=="1.60.1"
--        and (build==71139 or build==71309 or build==71346 or build==71542) then
--        if build==71542 then
-+        and (build==71139 or build==71309 or build==71346 or build==71542 or build==71619) then
-+        if build==71542 or build==71619 then
-             local _,raceToken,race=safe(UnitRace,"player")
-+            if build==71619 and not (validName(raceToken) and positive(race) and race%1==0) then return end
-             return owner,guid,faction,level,build,raceToken,race
-         end
-         return owner,guid,faction,level,build
-@@ -7298,9 +7308,10 @@
-     if not (owner and field(progress,"owner")==owner and field(progress,"guid")==guid
-         and type(field(progress,"logged"))=="table" and type(field(progress,"completed"))=="table"
-         and type(field(progress,"status"))=="table") then return receipt end
-+    receipt.race,receipt.class=AT.ReadLevelGuideRaceIdentity(),AT.ReadLevelGuideClassIdentity()
-+    if build==71619 and not (positive(receipt.race) and receipt.race==race and positive(receipt.class)) then return receipt end
-     receipt.valid=true
-     receipt.alternates=guideQuestSearchAlternatives()
--    receipt.race,receipt.class=AT.ReadLevelGuideRaceIdentity(),AT.ReadLevelGuideClassIdentity()
-     receipt.side=faction=="Alliance" and 1 or 2
-     if build==71542 then receipt.currentObserved=AT.LevelGuideCurrentRewardScope(owner,guid,faction,level) end
-     local green=safe(GetQuestGreenRange)
-@@ -7317,7 +7328,7 @@
-     local stamp=field(result,"levelingOfferIdentity")
-     if not (field(stamp,"owner")==owner and field(stamp,"guid")==guid and field(stamp,"faction")==faction
-         and field(stamp,"level")==level and field(result,"level")==level
--        and (build~=71542 or field(stamp,"race")==receipt.race and field(stamp,"class")==receipt.class)) then return receipt end
-+        and (build~=71542 and build~=71619 or field(stamp,"race")==receipt.race and field(stamp,"class")==receipt.class)) then return receipt end
-     receipt.guideCompleted=field(result,"completed")
-     receipt.capped=level>=60
-     if receipt.capped then return receipt end
-@@ -7344,6 +7355,7 @@
-                     or field(q,"levelingPayoutDelay") or field(q,"dungeonNeedsPrior")
-                     or field(field(result,"hiddenQuestIDs"),id) or field(field(result,"retiredPending"),id)
-                     or field(field(result,"levelingLocalExclusions"),id)
-+                    or build==71619 and field(field(result,"duplicateListedQuestIDs"),id)
-                 if prohibited then receipt.blocked[id]=true end
-                 if not prohibited and field(q,"confirmed")==true and field(q,"eligible")==true
-                     and field(q,"availableHere")==true and (held or pickup) then
-@@ -7351,6 +7363,8 @@
-                     local exact=questSearchXpNumber(field(q,"exactXP"))
-                     local estimated=not exact and (questSearchXpNumber(field(q,"levelingEstimatedXP"))
-                         or questSearchXpNumber(field(q,"estimatedXP")))
-+                    if build==71619 and held and not exact and field(q,"heldEstimatedZero")==true
-+                        and field(q,"estimatedXP")==0 then estimated=0 end
-                     if exact then
-                         if receipt.reported[id] and receipt.reported[id]~=exact then conflicting[id]=true end
-                         receipt.reported[id]=exact
-@@ -7375,7 +7389,8 @@
-     -- Guide tables. Do not run the population fit for an unconfirmed quest.
-     local data=field(AT.ForeverLevelGuideQuests,id)
-     local minLevel,qLevel=field(data,1),field(data,2)
--    if not (positive(minLevel) and minLevel<=e.level and positive(qLevel) and qLevel<=60
-+    if not (positive(minLevel) and minLevel<=e.level and positive(qLevel)
-+        and (qLevel<=60 or e.build==71619)
-         and (e.green and qLevel>=e.level-e.green or e.sameLevelReference and qLevel==e.level
-             or e.build==71542 and not e.green)
-         and field(data,9)==field(row,"title") and positive(field(data,7))) then return end
-@@ -7392,6 +7407,11 @@
-     if field(data,4)==81 or id==1878 or id==WATER_POUCH_REPEAT then return end
-     if e.build==71542 then
-         return AT.ReadLevelGuideCurrentObservedXP(id,e.level,e.currentObserved)
-+    elseif e.build==71619 then
-+        -- Exact current source only, never promote an inactive catalogue
-+        -- reference to a confirmed available or character-reported reward.
-+        local amount,quality=AT.EstimateLevelGuideQuestRewardForBuild(id,e.level,field(row,"title"),qLevel,e.build)
-+        return quality=="current" and questSearchXpNumber(amount) or nil
      end
-     local db=AT.NQTDB
-     local reference=questSearchXpNumber(field(field(field(db,"GuideMeasuredQuestXP"),id),e.level))
-@@ -7437,7 +7457,7 @@
-     if filterStats and valid and positive(raw) then
-         filterStats.owner,filterStats.guid,filterStats.faction,filterStats.level,filterStats.build,filterStats.raw=
-             e.owner,e.guid,e.faction,e.level,e.build,raw
--        filterStats.raceToken,filterStats.currentRace=e.raceToken,e.currentRace
-+        filterStats.raceToken,filterStats.currentRace,filterStats.currentClass=e.raceToken,e.currentRace,e.class
++    -- The second, fresh native Search log sample must agree with the
++    -- Guide's exact reward-only census. No mapless row becomes a plan
++    -- or pickup; only the already-held XP contributes to Search totals.
++    if build==71619 and positive(raw) and raw==field(stamp,"rawMapID") and raw==field(result,"rawPlayerMap")
++        and progress.typedOpenLog==true and progress.historyAvailable==true then
++        for id,w in pairs(field(result,"unplacedSearchRewards") or {}) do
++            local live=field(progress.logged,id)
++            if questSearchXPId(id) and not placed[id] and not receipt.blocked[id]
++                and (live=="in_progress" or live=="ready")
++                and field(field(progress,"current71619RewardRows"),id)
++                and field(progress.current71619RewardRows[id],"title")==field(w,"title")
++                and field(progress.current71619RewardRows[id],"level")==field(w,"level")
++                and not (field(progress.completed,id) or field(receipt.guideCompleted,id)
++                    or field(field(owner,"levelGuideTurnIns"),id) or field(field(progress,"hiddenLogged"),id)
++                    or field(field(result,"duplicateListedQuestIDs"),id) or field(field(result,"hiddenQuestIDs"),id)
++                    or field(field(result,"retiredPending"),id) or field(field(result,"pendingAccepted"),id))
++                and safe(Q and Q.IsOnQuest,id)==true and safe(Q and Q.IsQuestDisabledForSession,id)==false
++                and safe(Q and Q.IsFailed,id)==false and safe(Q and Q.IsRepeatableQuest,id)==false
++                and safe(Q and Q.IsQuestReplayable,id)==false and safe(Q and Q.IsQuestTrivial,id)==false then
++                local exact=questSearchXpNumber(field(w,"reported"))
++                local estimate=field(w,"estimated")
++                if exact or number(estimate) and estimate>=0 and estimate%1==0 then
++                    receipt.held[id]=true
++                    receipt.reported[id]=exact or nil
++                    receipt.estimated[id]=not exact and estimate or nil
++                end
++            end
++        end
++    end
+     for id in pairs(conflicting) do
+         receipt.reported[id],receipt.estimated[id]=nil,nil
+     end
+@@ -7460,7 +7526,10 @@
+         filterStats.raceToken,filterStats.currentRace,filterStats.currentClass=e.raceToken,e.currentRace,e.class
          filterStats.rows={}
          if field(filterStats,"lateCandidates") then filterStats.lateRows={} end
-         if e.build==71542 and filterStats.captureHistory==true then filterStats.historyRows={} end
-@@ -7510,7 +7530,8 @@
- function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e,filterStats)
-     local owner,guid,faction,level,build,raceToken,race=questSearchXPPlayer()
-     local valid=field(e,"valid")==true and owner~=nil and owner==e.owner and guid==e.guid and faction==e.faction
--        and level==e.level and build==e.build and (build~=71542 or raceToken==e.raceToken and race==e.currentRace)
-+        and level==e.level and build==e.build and (build~=71542 and build~=71619 or raceToken==e.raceToken and race==e.currentRace)
-+        and (build~=71619 or AT.ReadLevelGuideClassIdentity()==e.class)
-     local raw=valid and (filterStats or positive(e.raw)) and safe(M and M.GetBestMapForUnit,"player")
-     return summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw),raw
- end
-@@ -7524,7 +7545,8 @@
-         or type(AT.char)~="table" or field(e,"valid")~=true
-         or field(scope,"owner")~=AT.char or e.owner~=AT.char or e.guid~=field(scope,"guid")
-         or e.level~=field(scope,"level") or e.level~=field(result,"level") or e.faction~=field(scope,"faction")
--        or e.build==71542 and field(scope,"race")~=e.race
-+        or (e.build==71542 or e.build==71619) and field(scope,"race")~=e.race
-+        or e.build==71619 and field(scope,"class")~=e.class
-         or field(treeProgress,"owner")~=e.owner or field(treeProgress,"guid")~=e.guid
-         or field(prior,"owner")~=e.owner or field(prior,"guid")~=e.guid
-         or positive(e.raw) and (e.raw~=raw or raw~=field(scope,"rawMapID")) then return end
-@@ -7578,7 +7600,8 @@
-     if not (row or history) or stats.levelHistoryOnly and not safe(AT.HasSettledLevelFilterPayment,q,stats.owner,stats.guid,progress) then return end
-     local owner,guid,faction,level,build,raceToken,race=questSearchXPPlayer()
-     if not (owner and owner==stats.owner and guid==stats.guid and faction==stats.faction and level==stats.level
--        and build==stats.build and (build~=71542 or stats.raceToken==raceToken and stats.currentRace==race)
-+        and build==stats.build and (build~=71542 and build~=71619 or stats.raceToken==raceToken and stats.currentRace==race)
-+        and (build~=71619 or stats.currentClass==AT.ReadLevelGuideClassIdentity())
-         and stats.raw==safe(M and M.GetBestMapForUnit,"player")) then return end
-     local paid,earnedXP=AT.ReadLevelGuideQuestSearchFilterPayment(q,owner,guid)
-     if paid~=true then return end
-diff --git a/NQT/LevelGuideData.lua b/NQT/LevelGuideData.lua
---- a/NQT/LevelGuideData.lua
-+++ b/NQT/LevelGuideData.lua
-@@ -5870,6 +5870,48 @@
-   [58]={0,620,1550,3100,4650,6200,7750,9300,0,0},
-   [59]={0,640,1600,3200,4800,6400,8050,9650,0,0},
-   [60]={0,660,1650,3300,4950,6600,8300,9950,0,0},
-+  -- Complete signed 71542/71619 QuestXP level domain. Player level
-+  -- remains capped; independently witnessed quest levels may exceed it.
-+  [61]={0,680,1700,3400,5100,6850,8550,10250,0,0},
-+  [62]={0,700,1750,3500,5300,7050,8800,10550,0,0},
-+  [63]={0,730,1800,3650,5450,7250,9050,10900,0,0},
-+  [64]={0,750,1850,3750,5600,7500,9350,11200,0,0},
-+  [65]={0,770,1900,3850,5750,7700,9600,11550,0,0},
-+  [66]={0,790,2000,3950,5950,7900,9900,11900,0,0},
-+  [67]={0,810,2050,4050,6100,8150,10200,12200,0,0},
-+  [68]={0,840,2100,4200,6300,8400,10450,12550,0,0},
-+  [69]={0,860,2150,4300,6450,8600,10750,12900,0,0},
-+  [70]={0,880,2200,4400,6650,8850,11050,13250,0,0},
-+  [71]={0,910,2250,4550,6800,9100,11350,13650,0,0},
-+  [72]={0,930,2350,4650,7000,9350,11650,14000,0,0},
-+  [73]={0,960,2400,4800,7200,9600,11950,14350,0,0},
-+  [74]={0,980,2450,4900,7350,9850,12300,14750,0,0},
-+  [75]={0,1000,2500,5050,7550,10100,12600,15100,0,0},
-+  [76]={0,1050,2600,5150,7750,10350,12900,15500,0,0},
-+  [77]={0,1050,2650,5300,7950,10600,13250,15900,0,0},
-+  [78]={0,1100,2700,5450,8150,10850,13550,16300,0,0},
-+  [79]={0,1100,2800,5550,8350,11100,13900,16700,0,0},
-+  [80]={0,1150,2850,5700,8550,11400,14250,17100,0,0},
-+  [81]={0,1150,2900,5850,8750,11650,14600,17500,0,0},
-+  [82]={0,1200,3000,5950,8950,11950,14950,17900,0,0},
-+  [83]={0,1200,3050,6100,9150,12200,15250,18300,0,0},
-+  [84]={0,1250,3150,6250,9400,12500,15650,18750,0,0},
-+  [85]={0,1300,3200,6400,9600,12800,16000,19200,0,0},
-+  [86]={0,1300,3250,6550,9800,13050,16350,19600,0,0},
-+  [87]={0,1350,3350,6700,10000,13350,16700,20050,0,0},
-+  [88]={0,1350,3400,6850,10250,13650,17050,20500,0,0},
-+  [89]={0,1400,3500,7000,10450,13950,17450,20950,0,0},
-+  [90]={0,1450,3550,7150,10700,14250,17800,21400,0,0},
-+  [91]={0,1450,3650,7300,10900,14550,18200,21850,0,0},
-+  [92]={0,1500,3700,7450,11150,14850,18600,22300,0,0},
-+  [93]={0,1500,3800,7600,11400,15200,18950,22750,0,0},
-+  [94]={0,1550,3850,7750,11600,15500,19350,23250,0,0},
-+  [95]={0,1600,3950,7900,11850,15800,19750,23700,0,0},
-+  [96]={0,1600,4050,8050,12100,16150,20150,24200,0,0},
-+  [97]={0,1650,4100,8250,12350,16450,20550,24700,0,0},
-+  [98]={0,1700,4200,8400,12600,16800,20950,25150,0,0},
-+  [99]={0,1700,4300,8550,12850,17100,21400,25650,0,0},
-+  [100]={0,1750,4350,8700,13100,17450,21800,26150,0,0},
-  }
-  local spans={
-   {1,2},{5,40},{45,69},{71,80},{82,107},{109,170},{172,197},{199,229},{231,233},235,{237,258},{261,285},{287,299},{301,307},{309,315},{317,325},{328,389},{391,401},
+-        if e.build==71542 and filterStats.captureHistory==true then filterStats.historyRows={} end
++        -- The 71619 census uses its own character-scoped rewards. These
++        -- rows are a transient receipt for this exact rendered filter,
++        -- not a promotion of historical 71542 observations.
++        if (e.build==71542 or e.build==71619) and filterStats.captureHistory==true then filterStats.historyRows={} end
+     end
+     local scopeAlternatives,seen={groups={},byQuest={}},{ }
+     markQuestSearchAlternatives(scopeAlternatives,edges)
+diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -41,9 +41,10 @@
+     if not data then return "Remaining: unknown" end
+     if data.levelOnlyCap or data.capped then return "Remaining: level cap" end
+     local r,e=xpInt(data.reportedXP),xpInt(data.estimatedXP)
+-    if r+e>0 then
++    local estimated=xpInt(data.estimatedCount)>0
++    if r+e>0 or estimated then
+         local partial=filterHeader and (xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0)
+-        local amount=(e>0 and "~" or "")..formattedXP(r+e).." XP"
++        local amount=((e>0 or estimated) and "Est. " or "")..formattedXP(r+e).." XP"
+         return partial and amount.." + ?" or "Remaining: "..amount
+     end
+     if xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0 or data.unavailable then return "Remaining: unknown" end
+@@ -2412,13 +2413,24 @@
+         local result=self.guideXPSource
+         local stamp=tab(result) and tab(result.levelingOfferIdentity)
+         local version,build=invoke(GetBuildInfo)
+-        if s(version)=="1.60.1" and (s(build)=="71542" or idOf(build)==71542)
++        local buildID=(s(build)=="71542" or idOf(build)==71542) and 71542
++            or (s(build)=="71619" or idOf(build)==71619) and 71619
++        if s(version)=="1.60.1" and buildID
+             and stamp and stamp.owner==self.owner and self.owner==AT.char and s(self.character)
+             and stamp.guid==self.character and stamp.guid==s(invoke(UnitGUID,"player"))
+             and (stamp.faction=="Alliance" or stamp.faction=="Horde") and stamp.faction==s(invoke(UnitFactionGroup,"player"))
+             and idOf(stamp.level) and stamp.level==result.level and stamp.level==idOf(invoke(UnitLevel,"player"))
+             and idOf(stamp.rawMapID) and stamp.rawMapID==result.rawPlayerMap
+-            and stamp.rawMapID==idOf(invoke(C_Map and C_Map.GetBestMapForUnit,"player")) then return stamp end
++            and stamp.rawMapID==idOf(invoke(C_Map and C_Map.GetBestMapForUnit,"player"))
++            and (buildID==71542 or idOf(stamp.race) and stamp.race==idOf(invoke(AT.ReadLevelGuideRaceIdentity))
++                and idOf(stamp.class) and stamp.class==idOf(invoke(AT.ReadLevelGuideClassIdentity))) then
++            return stamp,buildID
++        end
++    end
++    local function sameHistoryScene(c,scene,build)
++        return c and scene and build==c.build and scene.owner==c.scene.owner and scene.guid==c.scene.guid
++            and scene.faction==c.scene.faction and scene.level==c.scene.level and scene.rawMapID==c.scene.rawMapID
++            and (build==71542 or scene.race==c.race and scene.class==c.class)
+     end
+     function pane:RefreshResults()
+         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
+@@ -2650,9 +2662,9 @@
+         local historyReceipt=filterStats and filterStats.historyRows
+         if shown and q~="" and total>0 and total<=8 and total==#picks and self.resultOffset==0
+             and progress and progress.typedOpenLog and (not self.paidFilterStats or historyReceipt) then
+-            local scene=currentFilterScene(self)
++            local scene,build=currentFilterScene(self)
+             if scene then
+-                shown.compact={scene=scene,rows=picks,count=completed,confirmed={},
++                shown.compact={scene=scene,build=build,race=scene.race,class=scene.class,rows=picks,count=completed,confirmed={},
+                     xp=xp and not xp.unavailable and xp or nil,historyRows=filterStats and filterStats.historyRows}
+             end
+         end
+@@ -2665,9 +2677,9 @@
+             and total>0 and #picks>0 and earned and earned.total==total and earned.completed==completed
+             and progress and progress.owner==self.owner and progress.guid==self.character
+             and progress.typedOpenLog==true and progress.historyAvailable==true then
+-            local scene=currentFilterScene(self)
++            local scene,build=currentFilterScene(self)
+             if scene then
+-                shown.broad={scene=scene,rows=picks,offset=self.resultOffset,limit=self.resultCap,
++                shown.broad={scene=scene,build=build,race=scene.race,class=scene.class,rows=picks,offset=self.resultOffset,limit=self.resultCap,
+                     total=total,count=completed,confirmed={},unpaid=tab(data.unpaidCatalog),
+                     xp=xp and not xp.unavailable and xp or nil,historyRows=filterStats and filterStats.historyRows}
+             end
+@@ -3243,13 +3255,15 @@
+     end
+     local function permitsHistoryFilter(self,c)
+         local stats=self.paidFilterStats
+-        return not stats or stats.build==71542 and c.historyRows~=nil and stats.historyRows==c.historyRows
++        return not stats or stats.build==c.build and c.historyRows~=nil and stats.historyRows==c.historyRows
++            and (c.build==71542 or stats.currentRace==c.race and stats.currentClass==c.class)
+             and stats.owner==c.scene.owner and stats.guid==c.scene.guid and stats.raw==c.scene.rawMapID
+             and stats.faction==c.scene.faction and stats.level==c.scene.level and stats.completed==c.count
+     end
+     local function syncHistoryFilter(self,c,earned,ids)
+         local stats=self.paidFilterStats
+-        if not stats or stats.build~=71542 or stats.historyRows~=c.historyRows then return end
++        if not stats or stats.build~=c.build or stats.historyRows~=c.historyRows
++            or c.build==71619 and (stats.currentRace~=c.race or stats.currentClass~=c.class) then return end
+         stats.completed,stats.earned,stats.xp=c.count,earned,c.xp
+         if not c.xp then stats.levelHistoryOnly=true end
+         stats.historySettled=stats.historySettled or {}
+@@ -3263,8 +3277,8 @@
+     function pane:RefreshVisibleBroadMapCompletion(shown)
+         local c=shown and shown.broad
+         local progress=self.treeXPSnapshot
+-        local scene=currentFilterScene(self)
+-        if not (c and scene and self.leftMode=="map" and permitsHistoryFilter(self,c) and absolute(catalogStats)
++        local scene,build=currentFilterScene(self)
++        if not (c and sameHistoryScene(c,scene,build) and self.leftMode=="map" and permitsHistoryFilter(self,c) and absolute(catalogStats)
+             and self.resultOffset==c.offset and self.resultCap==c.limit and self.resultTotal==c.total
+             and shown.query==trim(search:GetText() or "") and shown.zone==self.zone
+             and self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
+@@ -3272,8 +3286,6 @@
+             and progress.owner==self.owner and progress.guid==self.character
+             and (progress~=c.last or self.chainView~=c.lastView or self.treeOffset~=c.lastOffset
+                 or self.treeCap~=c.lastCap)
+-            and scene.owner==c.scene.owner and scene.guid==c.scene.guid and scene.faction==c.scene.faction
+-            and scene.level==c.scene.level and scene.rawMapID==c.scene.rawMapID
+             and shown.earned and shown.earned.total==c.total and shown.earned.completed==c.count) then return end
+         -- Verify every prior rendered page binding before adding any
+         -- completion. The original filter membership is independent of the
+@@ -3326,8 +3338,9 @@
+             end
+         end
+         c.last,c.lastView,c.lastOffset,c.lastCap=progress,view,self.treeOffset,self.treeCap
++        local finalScene,finalBuild=currentFilterScene(self)
+         if #pending==0 or c.count+#pending>c.total or self.shownRewardFilter~=shown or api~=C_QuestLog
+-            or currentFilterScene(self)~=scene then return end
++            or finalScene~=scene or not sameHistoryScene(c,finalScene,finalBuild) then return end
+         local earned={}
+         for k,v in pairs(shown.earned) do earned[k]=v end
+         for _,id in ipairs(pending) do c.confirmed[id]=true end
+@@ -3364,9 +3377,8 @@
+             and self.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
+             and progress and progress.typedOpenLog
+             and progress.owner==self.owner and progress.guid==self.character and progress~=c.last) then return end
+-        local scene=currentFilterScene(self)
+-        if not scene or scene.owner~=c.scene.owner or scene.guid~=c.scene.guid or scene.faction~=c.scene.faction
+-            or scene.level~=c.scene.level or scene.rawMapID~=c.scene.rawMapID then return end
++        local scene,build=currentFilterScene(self)
++        if not sameHistoryScene(c,scene,build) then return end
+         local selected,complete,count=false,true,0
+         local pending={}
+         for i,row in ipairs(c.rows) do
+@@ -3388,7 +3400,9 @@
+         end
+         if not selected then return end
+         local earned=invoke(AT.SummarizeLevelGuideQuestSearchEarned,c.rows,progress)
+-        if not (earned and earned.total==#c.rows and earned.completed==count) then return end
++        local finalScene,finalBuild=currentFilterScene(self)
++        if not (earned and earned.total==#c.rows and earned.completed==count)
++            or finalScene~=scene or not sameHistoryScene(c,finalScene,finalBuild) then return end
+         c.last=progress
+         if c.xp then
+             if count==c.count+#pending then
+diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
+--- a/NQT/LevelGuideQuestSearchData.lua
++++ b/NQT/LevelGuideQuestSearchData.lua
+@@ -2182,6 +2182,7 @@
+     local buildOK,version,buildID=pcall(GetBuildInfo)
+     local currentTitles=buildOK and plain(version) and plain(buildID) and version=="1.60.1"
+         and (buildID==71619 or buildID=="71619") and {} or nil
++    local currentRewardRows=currentTitles and {} or nil
+     if type(paid)~="table" then
+         paid={};list=call(q and q.GetAllCompletedQuestIDs)
+         holdWitness=type(list)=="table"
+@@ -2275,6 +2276,13 @@
+                     -- identity for a current supplemental catalogue row. Do not
+                     -- query another log index or expand the native log scan.
+                     if currentTitles[n]~=nil then currentTitles[n]=false else currentTitles[n]=title or false end
++                    local level=field(row,"level")
++                    if currentRewardRows[n]~=nil then currentRewardRows[n]=false
++                    else
++                        currentRewardRows[n]=header==false and hidden==false and field(row,"isTask")==false
++                            and field(row,"questLogIndex")==idx and title and id(level) and level<=100
++                            and {title=title,level=level} or false
++                    end
+                 end
+                 local done=call(q and q.ReadyForTurnIn,n)
+                 local bit=field(row,"isComplete")
+@@ -2305,7 +2313,8 @@
+     local collapsedLogGap=logComplete and typedRows and collapsed and type(total)=="number"
+         and total>shownQuests and total<=1000 and total%1==0
+     local snapshot={guid=guid,owner=AT.char,logged=active,completed=paid,status={},historyAvailable=holdWitness,logComplete=logComplete,
+-        hiddenLogged=hiddenLogged,current71619Titles=currentTitles,collapsedLogGap=collapsedLogGap or nil,
++        hiddenLogged=hiddenLogged,current71619Titles=currentTitles,current71619RewardRows=currentRewardRows,
++        collapsedLogGap=collapsedLogGap or nil,
+         singleIndexedRepeatGap=singleIndexedRepeatGap or nil,
+         typedOpenLog=logComplete and typedRows and strictlyVisible and total==shownQuests or nil}
+     if snapshot.typedOpenLog then snapshot.indexedSearchRows=indexedSearchRows end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -237,133 +295,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2315
-+## Version: 1.5.2316
+-## Version: 1.5.2316
++## Version: 1.5.2317
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -7953,8 +7953,13 @@
- local syncPending, syncing
- local function stockTrackerSecretBuild()
-     local version,build=call(GetBuildInfo)
--    return is(version,"string") and version=="1.60.1"
--        and (is(build,"string") and build=="71542" or is(build,"number") and build==71542)
-+    local numeric=(is(build,"string") or is(build,"number")) and tonumber(build)
-+    -- The 71619 native tracker still lays out the Maw aura container
-+    -- under the shared stock wrapper. Keep the 71542 defensive path on
-+    -- current and later Forever builds; absent/unknown client identity
-+    -- is not evidence that insecure stock visibility writes are safe.
-+    return not (is(version,"string") and version=="1.60.1"
-+        and type(numeric)=="number" and numeric>0 and numeric%1==0 and numeric<71542)
- end
- local function nativeContents(frame)
-     local height=frame and call(frame.GetContentsHeight,frame)
-@@ -7966,7 +7971,8 @@
- end
- local function setStockAlpha(frame,alpha)
-     if not frame or not frame.SetAlpha then return end
--    if stockTrackerSecretBuild() and (call(frame.IsForbidden,frame)==true or call(frame.IsProtected,frame)==true) then return end
-+    if stockTrackerSecretBuild() and (call(InCombatLockdown)~=false
-+        or call(frame.IsForbidden,frame)~=false or call(frame.IsProtected,frame)~=false) then return end
-     applyingOpacity[frame]=true
-     local ok=pcall(frame.SetAlpha,frame,alpha)
-     applyingOpacity[frame]=nil
-@@ -7974,9 +7980,10 @@
- end
- local function stockAlpha(frame,suppress)
-     if not frame then return end
--    if stockTrackerSecretBuild() and (call(InCombatLockdown)==true
--        or call(frame.IsForbidden,frame)==true or call(frame.IsProtected,frame)==true) then return end
-+    if stockTrackerSecretBuild() and (call(InCombatLockdown)~=false
-+        or call(frame.IsForbidden,frame)~=false or call(frame.IsProtected,frame)~=false) then return end
-     local old=stockOpacity[frame]
-+    if not suppress and old==nil then return end
-     local alpha=call(frame.GetAlpha,frame)
-     if stockTrackerSecretBuild() and not is(alpha,"number") then return end
-     if suppress then
-@@ -8016,7 +8023,10 @@
-     end)
- end
- local function stockUpdate()
--    if not lifecycle.wants() then return end
-+    if not lifecycle.wants() then
-+        if next(stockOpacity) then deferNativeSync() end
-+        return
-+    end
-     -- On the secret-aura client, do not mutate the native tracker while
-     -- its secure layout stack is in flight. Reconcile our pixels later.
-     if not stockTrackerSecretBuild() and AT.SyncBlizzardQuestHUD then AT.SyncBlizzardQuestHUD(true) end
-@@ -8024,6 +8034,8 @@
- end
- local function observeStock(frame,layout)
-     if not frame or stockHooked[frame] then return end
-+    if stockTrackerSecretBuild() and (call(InCombatLockdown)~=false
-+        or call(frame.IsForbidden,frame)~=false or call(frame.IsProtected,frame)~=false) then return end
-     stockHooked[frame]=true
-     if frame.HookScript then pcall(frame.HookScript,frame,"OnShow",stockUpdate) end
-     if hooksecurefunc then
-@@ -8032,6 +8044,9 @@
-             pcall(hooksecurefunc,frame,"SetAlpha",function(self,alpha)
-                 if self~=frame or applyingOpacity[frame] or stockOpacity[frame]==nil then return end
-                 if not is(alpha,"number") or alpha<0 or alpha>1 then return end
-+                -- A native/addon alpha change after disabling is no longer
-+                -- ours to suppress or restore. Release the opacity receipt.
-+                if not lifecycle.wants() then stockOpacity[frame]=nil;return end
-                 stockOpacity[frame]=alpha
-                 if alpha~=0 then
-                     if stockTrackerSecretBuild() then deferNativeSync()
-@@ -8054,6 +8069,16 @@
-     observeStock(container,true)
-     local active=AT.db and AT.db.enabled and AT.db.questHUDEnabled and hud
-     local edit=EditModeManagerFrame and call(EditModeManagerFrame.IsEditModeActive,EditModeManagerFrame)==true
-+    if secretTracker then
-+        -- The native wrapper owns its scenario/aura and child-module
-+        -- layouts. No visibility changes or module scans on these clients.
-+        -- Only the ordinary unprotected quest module's owned opacity may
-+        -- be changed or restored, outside combat.
-+        stockAlpha(questFrame,active and not edit)
-+        stockAlpha(container,false)
-+        syncing=false
-+        return
-+    end
-     local isCollapsed=call(container.IsCollapsed,container)==true
-     local hasQuest=nativeContents(questFrame)
-     local other=false
-@@ -8141,7 +8166,7 @@
- function lifecycle.sync()
-     if not lifecycle.watcher then return end
-     local active=not not lifecycle.wants()
--    local restore=not active and next(hiddenStock)~=nil
-+    local restore=not active and (next(hiddenStock)~=nil or next(stockOpacity)~=nil)
-     local tickerWanted=active and not AT.db.questHUDCollapsed
-     if lifecycle.active~=active or lifecycle.restore~=restore then
-         lifecycle.active,lifecycle.restore=active,restore
-@@ -8174,7 +8199,7 @@
-     end
-     if AT.RefreshWorldQuestMobs then AT.RefreshWorldQuestMobs() end
-     if not lifecycle.wants() then
--        if hud and (lifecycle.active or hud:IsShown() or model or next(hiddenStock)) then
-+        if hud and (lifecycle.active or hud:IsShown() or model or next(hiddenStock) or next(stockOpacity)) then
-             if lifecycle.timer then call(lifecycle.timer.Cancel,lifecycle.timer) end
-             lifecycle.timer=nil;refreshPending,initialPaintPending=nil,nil
-             if AT.SetRankQuestItemTargets then AT.SetRankQuestItemTargets() end
-diff --git a/NQT/QuestMenu.lua b/NQT/QuestMenu.lua
---- a/NQT/QuestMenu.lua
-+++ b/NQT/QuestMenu.lua
-@@ -953,7 +953,12 @@
-         local ok,v,b=pcall(GetBuildInfo)
-         if ok and readable(v) and readable(b) then version,build=v,b end
-     end
--    local secretTracker=version=="1.60.1" and (build=="71542" or build==71542)
-+    -- 71619 retains the shared stock tracker/scenario aura layout.
-+    -- Only readable legacy Forever builds use the old direct tracker
-+    -- click wrappers; unknown/newer clients keep native layout untouched.
-+    local numeric=(type(build)=="string" or type(build)=="number") and tonumber(build)
-+    local secretTracker=not (version=="1.60.1" and type(numeric)=="number" and numeric>0
-+        and numeric%1==0 and numeric<71542)
-     if not secretTracker then
-         pcall(scanNativeTracker, QuestObjectiveTracker)
-         pcall(scanNativeTracker, CampaignQuestObjectiveTracker)

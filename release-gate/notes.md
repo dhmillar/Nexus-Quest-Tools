@@ -1,13 +1,11 @@
-# Nexus Quest Tools 1.5.2316
+# Nexus Quest Tools 1.5.2317
 
-## Level Guide and Quest Search
-- An exact current source estimate of zero XP on a personally held quest now remains an **estimated zero**, not an invented positive reward from unrelated quest averages. It stays actionable so chain or contact progress is not lost; positive native XP and same-quest observations still take precedence. Quick/Experience strategies no longer assign positive XP ranking weight to that nominal zero.
-- Re-enabled current Forever build 71619's character-scoped Quest Search reward census, with fresh owner, level, race, class and quest identity checks. Reported native rewards and held estimates remain distinct from inactive catalog references. Stale or conflicting scope, hidden or duplicate rows and unsupported builds are not promoted to available XP.
-- Completed the verified QuestXP source table for all 100 quest levels while retaining the level-60 player cap. The one currently source-verified below-cap quest whose quest level is 62, Rift Away, can now have a 10,550 XP nominal reference at character level 58 or 59. No new availability, travel or route is inferred.
-
-## Native tracker compatibility
-- Current Forever still uses a shared stock quest/scenario aura layout. The defensive path now fails closed for current and unknown modern builds: no stock visibility or shared-layout mutation, no insecure tracker click wrappers, and only specifically unprotected owned quest opacity outside combat. Native context menu actions remain available.
-- Disabling NQT during combat retains any owned opacity-restoration receipt until combat ends. External opacity changes while disabled win; no orphaned or stale native tracker opacity.
+## Quest Search and Level Guide
+- Current Forever build 71619 now keeps the selected-map whole-filter completion, earned XP and remaining XP totals synchronized when a verified quest finishes, including off-page members of the selected chain. The map stays open and no hidden full-catalog replacement query is issued. A later native payment credits earned XP once without counting the same completion twice.
+- A genuinely held quest can lack verified planner placement. Its signed current-build XP now contributes to Search when two native log samples establish the same visible, non-repeatable quest identity, level and character scope. Examples include Rift Away (10,550 nominal XP at level 58 or 59), Camping 101 variants and other verified current source records. This does not create a zone, route, pickup or Journey ranking; native positive reward takes precedence over the estimate.
+- Quest Search uses explicit **Est.** labels instead of the tilde, including a known nominal zero. Unclassified and inactive reference amounts remain distinct from current held XP.
+- Hidden, duplicate, stale, unsupported, failed, unavailable, replayable, conditional/unverified and restricted-scope cases never gain current held reward authority.
 
 ## Verification
-- 1,397,358 exact current and reference quest/level/scope comparisons; 857 actual offline held quest, Quest Search, native tracker and retained portrait assertions. All 136 Lua 5.1 scripts compiled; deterministic reversible 161-member archive. Actual WoW client testing was not performed.
+- 521 focused offline Lua fixture assertions: 374 selected-map completion, payment, scope and label checks plus 147 unplaced held quest, native reward, payment and no-route checks. Includes current, legacy and unsupported-build controls, full-filter and zone off-page cases, and ten actual quest/level fixtures.
+- All 136 Lua 5.1 modules compiled; exact deterministic reversible 161-member archive. No actual WoW client or SavedVariables access.
