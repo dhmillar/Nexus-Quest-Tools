@@ -1,3 +1,253 @@
+diff --git a/NQT/KillToLevel.lua b/NQT/KillToLevel.lua
+--- a/NQT/KillToLevel.lua
++++ b/NQT/KillToLevel.lua
+@@ -1,6 +1,7 @@
+ local _, AT = ...
+ -- Estimate only from completed, localized native kill-XP notifications that
+--- can be paired with the player's visible, recently defeated target. This
++-- can be paired with the player's visible, recently observed target type.
++-- A named kill award can arrive after the target disappears. This
+ -- deliberately does not read the combat log, infer restricted target data,
+ -- automate input, or guess a monster's XP from a cross-expansion formula.
+ local min, max, floor, ceil = math.min, math.max, math.floor, math.ceil
+@@ -39,6 +40,9 @@
+     {"COMBATLOG_XPGAIN_EXHAUSTION1_GROUP",true,"party"},
+     {"COMBATLOG_XPGAIN_EXHAUSTION1_RAID",true,"raid"},
+     {"COMBATLOG_XPGAIN_EXHAUSTION1",true},
++    {"COMBATLOG_XPGAIN_EXHAUSTION2_GROUP",true,"party"},
++    {"COMBATLOG_XPGAIN_EXHAUSTION2_RAID",true,"raid"},
++    {"COMBATLOG_XPGAIN_EXHAUSTION2",true},
+     {"COMBATLOG_XPGAIN_FIRSTPERSON_GROUP",false,"party"},
+     {"COMBATLOG_XPGAIN_FIRSTPERSON_RAID",false,"raid"},
+     {"COMBATLOG_XPGAIN_FIRSTPERSON",false},
+@@ -82,6 +86,17 @@
+         end
+     end
+ end
++local function displayName(value)
++    -- Use only the visible name of a readable native unit hyperlink.
++    -- Ignore the hyperlink payload; never recover identities from it.
++    local name=str(value)
++    if not name then return end
++    local stripped=name:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
++    local shown=stripped:match("^|Hunit:[^|]+|h%[([^|]+)%]|h$")
++    if shown then stripped=shown end
++    if stripped:find("|",1,true) then return end
++    return str(stripped)
++end
+ local function parseXP(message)
+     if not str(message) and not (plain(message) and type(message)=="string" and #message>0 and #message<=1024) then return end
+     if not patterns then buildPatterns() end
+@@ -90,18 +105,20 @@
+         if #caps==#p.slots then
+             local a={}
+             for i,idx in ipairs(p.slots) do a[idx]=caps[i] end
+-            local name,xp=str(a[1]),tonumber(a[2])
++            local name,xp=displayName(a[1]),tonumber(a[2])
+             if name and num(xp) and xp>0 and xp<=100000000 and xp==floor(xp) then return name,xp,p.rested,p.group end
+         end
+     end
+ end
+ 
+ local samples,order={},{}
+-local target,lastDead,serial,epoch=nil,nil,0,0
++local target,lastDead,lastLive,lastEstimate,serial,epoch=nil,nil,nil,nil,0,0
++local retired,claimed,seenLines={},{},{}
+ local context
+ local function clearObservations()
+     samples,order={},{}
+-    target,lastDead=nil,nil
++    retired,claimed,seenLines={},{},{}
++    target,lastDead,lastLive,lastEstimate=nil,nil,nil,nil
+     serial=serial+1
+     epoch=epoch+1
+ end
+@@ -114,11 +131,15 @@
+     if size and size>0 and not raidKnown then return end
+     local amount,restKnown=read(GetXPExhaustion)
+     local rest=restKnown and (amount==nil or num(amount)~=nil) and ((num(amount) or 0)>0 and "rested" or "normal") or "unknown"
+-    if not level or level<=0 or not size or size<0 then return end
++    if not level or level<=0 or not size or size<0 or rest=="unknown" then return end
+     return tostring(level)..":"..tostring(size)..":"..(raid==true and "raid" or (size>0 and "party" or "solo"))..":"..rest,rest,size,raid==true
+ end
+ local function ensureContext()
+     local key,rest,size,raid=playerContext()
++    -- A temporarily unavailable ordinary API is not proof the context
++    -- changed. Retain the previous observations, but do not consume or
++    -- display them until the current context is positively readable.
++    if not key then return end
+     if key~=context then clearObservations();context=key end
+     return key,rest,size,raid
+ end
+@@ -141,9 +162,22 @@
+     if attack~=true and not (deathKnown and dead==true and same) then return end
+     return {name=name,level=level,guid=guid,classification=classification,key=name..":"..tostring(level)..":"..classification,dead=deathKnown and dead==true,serial=serial}
+ end
++local function retireObserved()
++    local r=lastLive
++    if not r or r.epoch~=epoch or now()-r.at>60 or r.serial~=serial or claimed[r.serial] then return end
++    if retired[#retired] and retired[#retired].serial==r.serial then return end
++    local copy={name=r.name,key=r.key,serial=r.serial,epoch=epoch,at=now()}
++    retired[#retired+1]=copy
++    while #retired>8 do table.remove(retired,1) end
++end
+ local function observe()
+     if not ensureContext() then return end
+     local live=readTarget()
++    if live and not live.dead then
++        lastLive={name=live.name,key=live.key,serial=live.serial,epoch=epoch,at=now()}
++    elseif live==nil and read(UnitExists,"target")==false then
++        retireObserved()
++    end
+     if live and live.dead and target and not target.dead and target.serial==live.serial and target.name==live.name and target.level==live.level and (not target.guid or not live.guid or target.guid==live.guid) then
+         if not lastDead or lastDead.serial~=live.serial or lastDead.key~=live.key or (lastDead.guid and live.guid and lastDead.guid~=live.guid) then
+             lastDead={name=live.name,key=live.key,level=live.level,guid=live.guid,serial=live.serial,at=now(),epoch=epoch}
+@@ -158,21 +192,44 @@
+         if #order>=128 then samples[table.remove(order,1)]=nil end
+         row={};samples[key]=row;order[#order+1]=key
+     end
+-    if row.at and now()-row.at>1200 then for i=#row,1,-1 do row[i]=nil end end
++    if row.at and now()-row.at>1200 then for i=#row,1,-1 do row[i]=nil end;row.estimated=nil end
+     row[#row+1]=xp
+     while #row>3 do table.remove(row,1) end
+     row.at=now()
+ end
+-local function accept(name,xp,rested,group,atEpoch)
+-    local _,rest,size,raid=ensureContext()
+-    if atEpoch~=epoch or not lastDead or lastDead.epoch~=epoch or lastDead.used or now()-lastDead.at>1.5 or lastDead.name~=name then return false end
+-    -- Avoid keeping a last partially rested kill for a normal-XP estimate.
++local function accept(name,xp,rested,group,atEpoch,atSerial)
++    local key,rest,size,raid=ensureContext()
++    if not key or atEpoch~=epoch then return false end
++    -- A change in the active rested/group context invalidates the sample.
+     if rest=="unknown" or (rest=="rested")~=rested then return false end
+     if group=="party" and (size==0 or raid) or group=="raid" and not raid then return false end
+-    -- Name and readable dead target observation match; one sample per
+-    -- observed target death even if duplicate native messages are delivered.
+-    lastDead.used=true
+-    remember(lastDead.key,xp)
++    local receipt
++    if lastDead and lastDead.epoch==epoch and lastDead.serial<=atSerial and lastDead.name==name and now()-lastDead.at<=2 then
++        if claimed[lastDead.serial] then return false end
++        receipt=lastDead
++    else
++        -- The client's readable NAMED kill-XP message supplies kill evidence.
++        -- A recently retired visible target supplies a type estimate, not
++        -- proof of a particular dead GUID. Reject ambiguous known types.
++        local key
++        for i=#retired,1,-1 do
++            local r=retired[i]
++            if r.epoch==epoch and r.serial<=atSerial and now()-r.at<=2 and r.name==name then
++                if key and key~=r.key then return false end
++                key=r.key
++                if not claimed[r.serial] and not receipt then receipt=r end
++            end
++        end
++        if receipt and target and target.name==name and target.key~=receipt.key then return false end
++        if receipt and lastLive and lastLive.name==name and lastLive.key~=receipt.key and now()-lastLive.at<=2 then return false end
++    end
++    if not receipt or claimed[receipt.serial] then return false end
++    claimed[receipt.serial]=now()
++    -- Bound duplicate tracking to the lifetime of possible receipts.
++    for key,at in pairs(claimed) do if now()-at>4 then claimed[key]=nil end end
++    remember(receipt.key,xp)
++    if receipt~=lastDead then samples[receipt.key].estimated=true end
++    lastEstimate={key=receipt.key,name=receipt.name}
+     return true
+ end
+ local function xpState()
+@@ -260,7 +317,7 @@
+             GameTooltip:SetOwner(self,"ANCHOR_TOP")
+             GameTooltip:SetText("Kill-to-Level Counter",.36,.88,.78)
+             GameTooltip:AddLine("Drag the widget to move it. Drag its bottom-right corner to resize.",1,1,1,true)
+-            GameTooltip:AddLine("Uses up to three recent, observed XP awards for the same defeated target type and level. Estimates change with rested XP, group and other bonuses.",.75,.8,.86,true)
++            GameTooltip:AddLine("Uses up to three recent named kill XP awards matched to the same observed target type and level. Estimates change with rested XP, group and other bonuses.",.75,.8,.86,true)
+             GameTooltip:Show()
+         end
+     end)
+@@ -272,19 +329,23 @@
+     makeWidget()
+     local xp,maximum=xpState()
+     local live=observe()
+-    widget.targetText:SetText(live and live.name or "No enemy target")
++    local absent=read(UnitExists,"target")==false
++    local last=absent and playerContext()~=nil and lastEstimate
++    if last and (not samples[last.key] or now()-(samples[last.key].at or 0)>1200) then last=nil end
++    local shown=live or last
++    widget.targetText:SetText(live and live.name or shown and ("Last: "..shown.name) or "No enemy target")
+     if not xp or not maximum then
+         widget.count:SetText("—");widget.subtitle:SetText("XP unavailable / max level");widget.progress:SetValue(0)
+     else
+         local remaining=max(0,maximum-xp)
+         widget.progress:SetValue(xp/maximum)
+-        local row=live and samples[live.key]
++        local row=shown and samples[shown.key]
+         if row and row.at and now()-row.at<=1200 and #row>0 then
+             local sum=0;for _,n in ipairs(row)do sum=sum+n end
+             local average=sum/#row
+             local count=average>0 and ceil(remaining/average) or nil
+             widget.count:SetText(count and (count>99999 and "99k+" or tostring(count)).." kills" or "—")
+-            widget.subtitle:SetText(compact(average).." XP/kill  •  "..compact(remaining).." XP to go")
++            widget.subtitle:SetText(compact(average)..(row.estimated and " est. XP/kill  •  " or " XP/kill  •  ")..compact(remaining).." XP to go")
+         elseif live then
+             widget.count:SetText("— kills")
+             widget.subtitle:SetText("Kill target to calibrate XP")
+@@ -312,25 +373,43 @@
+     end
+     if on then render() elseif widget then widget:Hide() end
+ end
+-events:SetScript("OnEvent",function(_,event,arg)
++events:SetScript("OnEvent",function(_,event,payload,...)
+     if not enabled() then AT.RefreshKillToLevel();return end
+-    if event=="PLAYER_TARGET_CHANGED" then serial=serial+1;target=nil
++    if event=="PLAYER_TARGET_CHANGED" then
++        retireObserved();serial=serial+1;target,lastLive=nil,nil
+     elseif event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" or event=="GROUP_ROSTER_UPDATE" then
+         context=nil;clearObservations()
+-    elseif event=="PLAYER_XP_UPDATE" and (not plain(arg) or (arg~=nil and arg~="player")) then return
+-    elseif event=="UNIT_HEALTH" and (not plain(arg) or arg~="target") then return
++    elseif event=="PLAYER_XP_UPDATE" and (not plain(payload) or (payload~=nil and payload~="player")) then return
++    elseif event=="UNIT_HEALTH" and (not plain(payload) or payload~="target") then return
+     end
+     observe()
+     if event=="CHAT_MSG_COMBAT_XP_GAIN" then
+-        local name,xp,rested,group=parseXP(arg)
++        local name,xp,rested,group=parseXP(payload)
+         if name and xp then
+-            local ticket,atSerial=epoch,serial
+-            if not accept(name,xp,rested,group,ticket) and C_Timer and C_Timer.After then
+-                C_Timer.After(.22,function()
+-                    if not enabled() or ticket~=epoch or atSerial~=serial then return end
+-                    observe()
+-                    if accept(name,xp,rested,group,ticket) then render() end
+-                end)
++            -- The native chat line ID is optional; match only positive,
++            -- readable IDs and expire in a bounded time window.
++            local line=num(select(10,...))
++            if line and line>0 and line==floor(line) then
++                if seenLines[line] then render();return end
++                seenLines[line]=now()
++                local count=0
++                for k,at in pairs(seenLines)do
++                    if now()-at>4 then seenLines[k]=nil else count=count+1 end
++                end
++                if count>64 then seenLines={[line]=now()} end
++            end
++            local ticket,atSerial,accepted=epoch,serial,false
++            accepted=accept(name,xp,rested,group,ticket,atSerial)
++            if not accepted and C_Timer and C_Timer.After then
++                -- Health/death and target-change updates may precede OR
++                -- follow the XP chat message; allow a finite settlement.
++                for _,delay in ipairs({.20,.55,1.0}) do
++                    C_Timer.After(delay,function()
++                        if accepted or not enabled() or ticket~=epoch then return end
++                        observe()
++                        if accept(name,xp,rested,group,ticket,atSerial) then accepted=true;render() end
++                    end)
++                end
+             end
+         end
+     end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,301 +255,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2310
-+## Version: 1.5.2311
+-## Version: 1.5.2311
++## Version: 1.5.2312
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -3716,7 +3716,7 @@
-     tip:ClearAllPoints();tip:SetPoint("BOTTOMLEFT",owner,"TOPRIGHT",6,6)
-     tip.mob:SetText(name)
-     local actionLabel=targetOnlyLabels[owner.objectiveAction]
--    tip.instruction:SetText(actionLabel and (actionLabel[2]..((owner.objectiveAction=="exact" or owner.objectiveAction=="soul") and " - Click to select a verified nearby unit out of combat" or " - Click to select out of combat")) or owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
-+    tip.instruction:SetText(actionLabel and AT.IsQuestObjectiveMacroAction and AT.IsQuestObjectiveMacroAction(owner.objectiveAction) and (actionLabel[2].." - Click to set Auto Macro") or actionLabel and (actionLabel[2]..((owner.objectiveAction=="exact" or owner.objectiveAction=="soul") and " - Click to select a verified nearby unit out of combat" or " - Click to select out of combat")) or owner.vendorItem and "Vendor (NPC) · Click to target, mark, and ping out of combat" or owner.npcObjective and "Quest NPC - Click to target, mark, and ping out of combat" or "Click to set Auto Macro")
-     local pixels=call(tip.mob.GetUnboundedStringWidth,tip.mob)
-     local labelWidth=math.max(120,math.min(225,is(pixels,"number") and pixels or 175))
-     local recorded,liveEvidence,liveEvidenceList
-@@ -3830,6 +3830,13 @@
-     if not ok and why and UIErrorsFrame and UIErrorsFrame.AddMessage then
-         UIErrorsFrame:AddMessage(why,1,.3,.3,1)
-     end
-+end
-+local function chooseQuestLivingObjective(tile)
-+    if not (AT.IsQuestObjectiveMacroAction and AT.IsQuestObjectiveMacroAction(tile.objectiveAction)
-+        and tile.npcObjective and not tile.vendorItem and AT.SetQuestObjectiveMacroTarget) then return false end
-+    local ok,why=AT.SetQuestObjectiveMacroTarget(tile.questId,tile.npcObjective,tile.mobName,tile.npcID,tile.objectiveAction)
-+    if not ok and why and UIErrorsFrame and UIErrorsFrame.AddMessage then UIErrorsFrame:AddMessage(why,1,.3,.3,1) end
-+    return true
- end
- local function objectiveMobIsCurrent(self,b)
-     return self.questId and self.questId==b.qid and (not self.IsVisible or self:IsVisible())
-@@ -5884,6 +5891,7 @@
-             icon:SetScript("OnClick",function(self)
-                 if not objectiveMobIsCurrent(self,b) then return end
-                 hideObjectiveMobTip(self)
-+                if chooseQuestLivingObjective(self) then return end
-                 if self.mobName and not self.vendorItem and not self.npcObjective then
-                     if lifecycle.lootClickCurrent(self) then chooseQuestMob(self.mobName) end
-                 elseif self.overflow then lifecycle.openOverflow(self,b)
-@@ -5925,6 +5933,7 @@
-                 if key=="RightButton" then
-                     if lifecycle.combatClickCurrent(self) and (not self.authoredMobIDs
-                         or not self.authoredMobIDs[self.mobName] or lifecycle.lootClickCurrent(self)) then openRowMenu(b) end
-+                elseif chooseQuestLivingObjective(self) then return
-                 elseif self.mobName and not self.vendorItem and not self.npcObjective
-                     and lifecycle.lootClickCurrent(self) then chooseQuestMob(self.mobName) end
-             end)
-diff --git a/NQT/QuestItems.lua b/NQT/QuestItems.lua
---- a/NQT/QuestItems.lua
-+++ b/NQT/QuestItems.lua
-@@ -76,6 +76,12 @@
-     end
- end
- local targetOnlyActions={capture="Capture target",recruit="Recruitment target",heal="Healing target",corpse="Quest remains"}
-+-- Living objective creatures use the same save-then-keypress workflow as
-+-- combat mobs. Keep corpse, exact dialogue, vendors and soul choices native.
-+local objectiveMacroActions={heal=true,capture=true,recruit=true}
-+function AT.IsQuestObjectiveMacroAction(action)
-+    return readable(action,"string") and objectiveMacroActions[action]==true
-+end
- local function currentVendorBinding(b)
-     local t=b.tile
-     return not suspended and b.row and not b.row.partyOnly and b.row.qid==b.qid
-@@ -191,7 +197,8 @@
- local inactiveObjectiveStates={"ReadyForTurnIn","IsFailed","IsQuestDisabledForSession","IsComplete"}
- local function liveObjectiveQuest(qid)
-     local q=C_QuestLog
--    if not q or call(q.IsOnQuest,qid)~=true then return end
-+    local active=q and call(q.IsOnQuest,qid)
-+    if not readable(active,"boolean") or active~=true then return end
-     -- Reject only invalid live snapshots, not a repeatable quest's historical
-     -- completion on an earlier run. Unsupported optional readers are harmless.
-     for _,key in ipairs(inactiveObjectiveStates) do
-@@ -203,6 +210,25 @@
-         end
-     end
-     return true
-+end
-+
-+-- The current quest list is the authority, not a cached portrait or a
-+-- name-only heuristic. Recheck on both portrait click and Smart Target press.
-+function AT.ValidateQuestObjectiveMacroTarget(qid,index,name,npc,action)
-+    if not (finite(qid) and qid>0 and qid%1==0 and finite(index) and index>=1 and index<=64 and index%1==0
-+        and finite(npc) and npc>0 and npc%1==0 and npc<2147483648 and readable(name,"string")
-+        and AT.IsQuestObjectiveMacroAction(action) and liveObjectiveQuest(qid)) then return false end
-+    local objectives=call(C_QuestLog.GetQuestObjectives,qid)
-+    if not readable(objectives,"table") then return false end
-+    local o=objectives[index]
-+    if not readable(o,"table") or not readable(o.finished,"boolean") or o.finished or not readable(o.text,"string") then return false end
-+    local have,need=o.numFulfilled,o.numRequired
-+    if not (readable(have,"nil") or finite(have) and have>=0 and have%1==0)
-+        or not (readable(need,"nil") or finite(need) and need>0 and need%1==0)
-+        or have~=nil and need~=nil and have>=need then return false end
-+    local liveName,liveNPC,_,liveAction=call(AT.GetRankQuestObjectiveNPC or AT.GetQuestObjectiveNPC,qid,o,o.text,objectives)
-+    return readable(liveName,"string") and liveName==name and finite(liveNPC) and liveNPC==npc
-+        and readable(liveAction,"string") and liveAction==action
- end
- 
- local function validate(b)
-@@ -355,7 +381,7 @@
-         if not row.partyOnly and row.qid then
-             local function npcTargets(buttons)
-                 for _,tile in ipairs(buttons or {}) do
--                    if tile.questId==row.qid and (tile.vendorItem or tile.npcObjective) then
-+                    if tile.questId==row.qid and (tile.vendorItem or tile.npcObjective) and not AT.IsQuestObjectiveMacroAction(tile.objectiveAction) then
-                         local identity=identityActions[tile.objectiveAction] and tile.npcID
-                         local token=identity or npcMacro(tile.mobName,true,tile.objectiveAction)
-                         if token then
-diff --git a/NQT/SmartTarget.lua b/NQT/SmartTarget.lua
---- a/NQT/SmartTarget.lua
-+++ b/NQT/SmartTarget.lua
-@@ -120,30 +120,34 @@
-     return 0,ceiling
- end
- 
--local function candidate(unit,ctx)
--    if read(UnitExists, unit) ~= true
--        or read(UnitCanAttack, "player", unit) ~= true
--        or read(UnitIsPlayer, unit) ~= false
--        or read(UnitIsDeadOrGhost, unit) ~= false
--        then return end
-+local function candidate(unit,ctx,scope)
-+    if read(UnitExists, unit) ~= true or read(UnitIsPlayer, unit) ~= false
-+        or read(UnitIsDeadOrGhost, unit) ~= false then return end
-+    local attack=read(UnitCanAttack,"player",unit)
-+    if type(attack)~="boolean" or not attack and not scope then return end
-+    if scope then
-+        local guid=read(UnitGUID,unit)
-+        local npc=type(guid)=="string" and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
-+        if npc~=scope.npc or read(UnitName,unit)~=scope.name or read(UnitPlayerControlled,unit)~=false then return end
-+    end
-     local tapped=read(UnitIsTapDenied,unit)
-     if tapped~=false then return nil, tapped==true and "tagged by another group" or "tap status unavailable" end
-     local name = read(UnitName, unit)
-     if type(name) ~= "string" then return end
-     local lo,hi=sampleRange(unit,ctx or sampleContext())
--    return {unit=unit,name=name,lo=lo,hi=hi}
-+    return {unit=unit,name=name,lo=lo,hi=hi,attack=attack}
- end
- 
- local function isNameplateToken(token)
-     return readable(token) and type(token)=="string" and token:match("^nameplate%d+$")~=nil
- end
- 
--local function closest()
-+local function closest(scope)
-     local candidates = {}
-     local ctx=sampleContext()
-     local blockedMatch=false
-     local function check(unit)
--        local item, reason = candidate(unit,ctx)
-+        local item, reason = candidate(unit,ctx,scope)
-         if item and AT.MatchesSavedTarget(item.name) then candidates[#candidates+1] = item
-         elseif reason=="tagged by another group" and AT.MatchesSavedTarget(read(UnitName,unit)) then blockedMatch=true end
-     end
-@@ -157,6 +161,7 @@
-     scan("mouseover")
-     scan("focus")
-     scan("softenemy") -- available only when the client exposes a soft enemy
-+    if scope then scan("softfriend");scan("softinteract") end
-     local plateTokens={}
-     for token in pairs(liveNameplates) do plateTokens[#plateTokens+1]=token end
-     table.sort(plateTokens)
-@@ -195,14 +200,14 @@
- local function action(item)
-     if not item then return end
-     local unit = item.unit
--    local conditions = "[@"..unit..",exists,harm,nodead]"
-+    local conditions = "[@"..unit..",exists,"..(item.attack and "harm" or "noharm")..",nodead]"
-     local body = OOC
-     if unit ~= "target" then
-         body = body .. "\n/target "..conditions.." "..unit
-     end
-     if AT.db.pressSkull then
-         body = body .. "\n/tm "..conditions.." !"..AT.GetPrimaryMarker()
--        if AT.db.pingWithMarker then body = body .. "\n/ping "..conditions.." Attack" end
-+        if AT.db.pingWithMarker then body = body .. "\n/ping "..conditions..(item.attack and " Attack" or " Assist") end
-     end
-     -- Never fall back to a blind by-name search after choosing an eligible unit.
-     return body, item
-@@ -221,7 +226,11 @@
-             return nil,nil,note or "no boss found"
-         end
-     end
--    local name, corpse=AT.GetSelectedMobForSmartTarget()
-+    local scope,scoped
-+    if AT.GetQuestObjectiveMacroTarget then scope,scoped=AT.GetQuestObjectiveMacroTarget() end
-+    if scoped and not scope then return nil,nil,"quest objective no longer current" end
-+    local name, corpse
-+    if not scope then name,corpse=AT.GetSelectedMobForSmartTarget() end
-     local selectedTapped=not corpse and read(UnitExists,"target")==true and read(UnitIsTapDenied,"target")==true
-     if name and not selectedTapped and not AT.MatchesSavedTarget(name) then
-         -- Keep the original select-then-press learning, including corpses.
-@@ -231,7 +240,7 @@
-             return action(closest())
-         end
-     end
--    local found,blockedMatch=closest()
-+    local found,blockedMatch=closest(scope)
-     if found then return action(found) end
-     -- Without a readable unit token, native search can find the name, but
-     -- its result cannot be tap-checked before native mark/ping in this press.
-@@ -271,7 +280,7 @@
-         end
-         if (item or note=="search") and AT.MuteTargetMacroSounds then AT.MuteTargetMacroSounds() end
-         pending={ran=false, unit=item and item.unit, wantsMark=AT.db.pressSkull==true,
--            wantsPing=AT.db.pressSkull==true and AT.db.pingWithMarker==true, search=note=="search"}
-+            wantsPing=AT.db.pressSkull==true and AT.db.pingWithMarker==true, search=note=="search", assist=item and not item.attack}
-         lastPress="Prepared a secure action."
-         if (item or pending.search) and #body+9<=255 then
-             body=body.."\n/atmob z"
-@@ -303,7 +312,7 @@
-                 local mark=read(GetRaidTargetIndex,press.unit)
-                 lastPress=(press.ran and "Secure macro ran. " or "Secure action dispatched. ")
-                     ..(press.wantsMark and (mark==AT.GetPrimaryMarker() and "Marker confirmed. " or "Marker not confirmed. ") or "Marker disabled. ")
--                    ..(press.wantsPing and "Attack ping requested." or "Ping disabled.")
-+                    ..(press.wantsPing and (press.assist and "Assist ping requested." or "Attack ping requested.") or "Ping disabled.")
-             end
-         end
-         if C_Timer and C_Timer.After then C_Timer.After(.25,report) else report() end
-diff --git a/NQT/Target.lua b/NQT/Target.lua
---- a/NQT/Target.lua
-+++ b/NQT/Target.lua
-@@ -139,7 +139,7 @@
- end
- function AT.GetMarkerPingNotice()
-     if not (AT.db and AT.db.enabled and AT.db.pressSkull) then return end
--    return "Smart Target marks only mobs your group can tag."
-+    return "Smart Target marks tag-eligible mobs and verified living quest creature objectives."
- end
- 
- function AT.IsOwnTargetMacro(id)
-@@ -400,26 +400,26 @@
-     return AT.char and AT.char.targetNameLocked == true or false
- end
- 
--local function setName(value, partial, lock)
-+local function setName(value, partial, lock, questScope)
-     if not AT.char then return false, "Character settings are not loaded yet." end
-     if InCombatLockdown() then return false, "Leave combat before changing the saved target." end
-     local name = validName(value)
-     local clear = not private(value) and type(value) == "string" and value:match("^ *$") ~= nil
-     if not name and not clear then return false, ("Enter a plain monster name (up to %d bytes)."):format(maxNameLength) end
-     if name and partial and not validPartial(name) then return false, "Enter literal name text, not a unit token or wildcard." end
--    local oldName, oldPartial, oldLock = AT.char.targetName, AT.char.targetPartial, AT.char.targetNameLocked
-+    local oldName, oldPartial, oldLock, oldScope = AT.char.targetName, AT.char.targetPartial, AT.char.targetNameLocked, AT.char.targetQuestMob
-     local newLock = AT.IsTargetNameLocked()
-     if lock ~= nil then newLock = lock == true end
-     newLock = (name and newLock) and true or nil
-     local newPartial = (name and partial == true) and true or nil
--    if oldName == name and oldPartial == newPartial and oldLock == newLock then
-+    if oldName == name and oldPartial == newPartial and oldLock == newLock and oldScope==questScope then
-         local ok, err = AT.EnsureTargetMacro()
-         if ok and AT.RefreshPortrait then AT.RefreshPortrait() end
-         return ok, err
-     end
--    AT.char.targetName, AT.char.targetPartial, AT.char.targetNameLocked = name, newPartial, newLock
-+    AT.char.targetName, AT.char.targetPartial, AT.char.targetNameLocked, AT.char.targetQuestMob = name, newPartial, newLock, questScope
-     local ok, err = AT.EnsureTargetMacro()
--    if not ok then AT.char.targetName, AT.char.targetPartial, AT.char.targetNameLocked = oldName, oldPartial, oldLock; return false, err end
-+    if not ok then AT.char.targetName, AT.char.targetPartial, AT.char.targetNameLocked, AT.char.targetQuestMob = oldName, oldPartial, oldLock, oldScope; return false, err end
-     say(name and ("Target saved: " .. name .. (newPartial and " (partial match)" or "")) or "Saved target cleared.")
-     if AT.RefreshOptions then AT.RefreshOptions() end
-     if AT.RefreshPortrait then AT.RefreshPortrait() end
-@@ -436,6 +436,24 @@
-     local ok,why=setName(name,false)
-     if not ok and why then say(why) end
-     return ok,why
-+end
-+
-+function AT.GetQuestObjectiveMacroTarget()
-+    local s=AT.char and AT.char.targetQuestMob
-+    if private(s) then return nil,true end
-+    if type(s)~="table" then return nil,s~=nil end
-+    if private(s.name) or s.name~=AT.GetTargetName() or AT.IsPartialTarget() then return nil,true end
-+    if not AT.ValidateQuestObjectiveMacroTarget or AT.ValidateQuestObjectiveMacroTarget(s.qid,s.index,s.name,s.npc,s.action)~=true then return nil,true end
-+    return s,true
-+end
-+function AT.SetQuestObjectiveMacroTarget(qid,index,value,npc,action)
-+    if not enabled() then return false,"Auto Macro is disabled." end
-+    if AT.IsTargetNameLocked() then return false,"The saved target name is locked." end
-+    if InCombatLockdown() then return false,"Leave combat before changing the saved target." end
-+    local name=validName(value)
-+    if not name or not validPartial(name) or not AT.ValidateQuestObjectiveMacroTarget
-+        or AT.ValidateQuestObjectiveMacroTarget(qid,index,name,npc,action)~=true then return false,"This quest objective is no longer current." end
-+    return setName(name,false,nil,{qid=qid,index=index,name=name,npc=npc,action=action})
- end
- 
- local editor, input, warning, lockCheck
-@@ -679,7 +697,7 @@
-         if command == "recall" or command == "r" or not enabled() then return end
-         if command ~= "capture" and command ~= "c" then return end
-         local combat = InCombatLockdown()
--        if AT.IsTargetNameLocked() then return end
-+        if AT.IsTargetNameLocked() or AT.char and AT.char.targetQuestMob~=nil then return end
-         local captured, corpse = selectedHostile(combat, true)
-         if combat and not corpse then return end
-         if not captured then return end
