@@ -178,7 +178,10 @@ local function listingArea(id,leader,member)
 end
 -- Forever 1.60.1.71542's generated C_LFGList documentation specifies
 -- optional direct leader and indexed member records of the same typed
--- LfgSearchResultPlayerInfo. Never infer a leader from member order.
+-- LfgSearchResultPlayerInfo. 71619 native generated LFGListInfo and ChatInfo
+-- docs (Gethe mirror 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac) retain those
+-- contracts and explicitly mark both records SecretInChatMessagingLockdown.
+-- Never infer a leader from member order.
 local function raidGroupLeader(id,result,count,cache)
     local api=C_LFGList
     local get=api and api.GetSearchResultLeaderInfo
@@ -198,9 +201,20 @@ local function raidGroupLeader(id,result,count,cache)
     -- build and an exact, public grouped listing identity. Do not inspect
     -- more data to work around protected, errored or contradictory reads.
     local version,build=call(GetBuildInfo)
+    local current=version=="1.60.1" and tonumber(build)==71619
+    local chat=current and C_ChatInfo
+    local check=chat and chat.InChatMessagingLockdown
+    local function readable()
+        -- Current API documents the security restriction. A missing,
+        -- protected, errored, or newly changed read cannot authorize
+        -- indexed recovery, even if the listing identity is public.
+        return not current or (not absent and C_ChatInfo==chat and chat and chat.InChatMessagingLockdown==check
+            and type(check)=="function" and call(check)==false)
+    end
+    if not readable() then return end
     local guid=clean(field(result,"partyGUID"),128)
     local ids=field(result,"activityIDs")
-    if version~="1.60.1" or tonumber(build)~=71542 or not (leaderName and guid
+    if version~="1.60.1" or (tonumber(build)~=71542 and not current) or not (leaderName and guid
         and field(result,"searchResultID")==id and field(result,"hasSelf")==false
         and field(result,"isDelisted")==false and field(result,"censored")==false
         and type(count)=="number" and count>=2 and count<=40 and count%1==0
@@ -214,8 +228,9 @@ local function raidGroupLeader(id,result,count,cache)
     local member=api.GetSearchResultPlayerInfo
     if type(member)~="function" then return end
     local function readMember(i)
+        if not readable() then return end
         local ok,m=pcall(member,id,i)
-        if C_LFGList~=api or not ok or not public(m) or type(m)~="table"
+        if not readable() or C_LFGList~=api or not ok or not public(m) or type(m)~="table"
             or not public(m.isLeader) or type(m.isLeader)~="boolean" then return end
         return m
     end
@@ -229,11 +244,11 @@ local function raidGroupLeader(id,result,count,cache)
         return true
     end
     local function finish(m,index)
-        if not exact(m) then return end
+        if not exact(m) or not readable() then return end
         -- A complete unique native leader record never crosses a reused
         -- result ID, changed party/leader/count, activity or listing state.
         local fresh=call(api.GetSearchResultInfo,id)
-        if C_LFGList~=api or field(fresh,"searchResultID")~=id or field(fresh,"partyGUID")~=guid
+        if not readable() or C_LFGList~=api or field(fresh,"searchResultID")~=id or field(fresh,"partyGUID")~=guid
             or field(fresh,"leaderName")~=leaderName or field(fresh,"numMembers")~=count
             or field(fresh,"hasSelf")~=false or field(fresh,"isDelisted")~=false
             or field(fresh,"censored")~=false or not sameActivities(field(fresh,"activityIDs")) or not exact(m) then return end
@@ -277,6 +292,60 @@ local function raidGroupLeader(id,result,count,cache)
     end
     if matched then return finish(matched,index) end
 end
+-- Current native solo results may have a normally absent indexed packet
+-- while the typed direct leader record is available. Recover display evidence
+-- only after an exact public listing identity and fresh native confirmation.
+-- A recovered-only row cannot initiate a ready-check whisper.
+local function currentRaidSoloMember(id,result,zone)
+    local api=C_LFGList
+    local chat=C_ChatInfo
+    local check=chat and chat.InChatMessagingLockdown
+    local indexed=api.GetSearchResultPlayerInfo
+    local direct=api.GetSearchResultLeaderInfo
+    local resultGetter=api.GetSearchResultInfo
+    local function readable()
+        return C_LFGList==api and C_ChatInfo==chat and chat and chat.InChatMessagingLockdown==check
+            and api.GetSearchResultPlayerInfo==indexed and api.GetSearchResultLeaderInfo==direct
+            and api.GetSearchResultInfo==resultGetter and type(check)=="function" and call(check)==false
+    end
+    local startingReadable=readable()
+    local ok,m=pcall(indexed,id,1)
+    if not ok or not public(m) then return end
+    if m~=nil then
+        -- Preserve ordinary indexed evidence. Do not attempt an alternate
+        -- source for opaque, errored, or contradictory packets.
+        if type(m)~="table" then return end
+        if zone and not clean(field(m,"areaName"),180) then
+            local contact=startingReadable and readable() and call(direct,id)
+            if field(contact,"isLeader")==true and readable() then return m,contact end
+        end
+        return m
+    end
+    if not startingReadable or not readable() or type(direct)~="function" then return end
+    local name=clean(field(result,"leaderName"),100)
+    local guid=clean(field(result,"partyGUID"),128)
+    local ids=field(result,"activityIDs")
+    if not (name and guid and field(result,"searchResultID")==id and field(result,"numMembers")==1
+        and field(result,"hasSelf")==false and field(result,"isDelisted")==false and field(result,"censored")==false
+        and type(ids)=="table" and #ids>=1 and #ids<=96) then return end
+    local activities={}
+    for i=1,#ids do
+        local activity=field(ids,i)
+        if type(activity)~="number" or activity<=0 or activity%1~=0 then return end
+        activities[i]=activity
+    end
+    local leader=call(direct,id)
+    if not readable() or field(leader,"isLeader")~=true or field(leader,"isLeaver")~=false
+        or clean(field(leader,"name"),100)~=name then return end
+    local fresh=call(resultGetter,id)
+    local freshIDs=field(fresh,"activityIDs")
+    if not readable() or field(fresh,"searchResultID")~=id or field(fresh,"partyGUID")~=guid
+        or field(fresh,"leaderName")~=name or field(fresh,"numMembers")~=1 or field(fresh,"hasSelf")~=false
+        or field(fresh,"isDelisted")~=false or field(fresh,"censored")~=false
+        or type(freshIDs)~="table" or #freshIDs~=#activities then return end
+    for i=1,#activities do if field(freshIDs,i)~=activities[i] then return end end
+    return leader,leader,true
+end
 local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeonZone)
     local result=call(C_LFGList.GetSearchResultInfo,id)
     local count=field(result,"numMembers")
@@ -288,12 +357,19 @@ local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeo
     local leader
     if raid and count>1 then leader=raidGroupLeader(id,result,count,cache)
     elseif count>1 or zone and not raid then leader=call(C_LFGList.GetSearchResultLeaderInfo,id) end
-    local member
+    local member,recoveredOnly
     if count==1 then
-        member=call(C_LFGList.GetSearchResultPlayerInfo,id,1) or (not raid and leader)
-        if raid and zone and not clean(field(member,"areaName"),180) then
-            local contact=call(C_LFGList.GetSearchResultLeaderInfo,id)
-            if field(contact,"isLeader")==true then leader=contact end
+        local version,build
+        if raid then version,build=call(GetBuildInfo) end
+        if version=="1.60.1" and tonumber(build)==71619 then
+            member,leader,recoveredOnly=currentRaidSoloMember(id,result,zone)
+            if not member then recoveredOnly=true end
+        else
+            member=call(C_LFGList.GetSearchResultPlayerInfo,id,1) or (not raid and leader)
+            if raid and zone and not clean(field(member,"areaName"),180) then
+                local contact=call(C_LFGList.GetSearchResultLeaderInfo,id)
+                if field(contact,"isLeader")==true then leader=contact end
+            end
         end
     else member=leader end
     if field(member,"isLeaver")==true then return end
@@ -310,7 +386,7 @@ local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeo
     dungeons=dungeons or activityList(result,cache,category,raid,observeDungeonZone)
     if #dungeons==0 then return end
     local lvl,age=field(member,"level"),field(result,"age")
-    return {id=id,name=name or listingTitle or "",title=listingTitle,category=category or 2,solo=count==1,
+    return {id=id,name=name or listingTitle or "",title=listingTitle,category=category or 2,solo=count==1,recoveredOnly=recoveredOnly,
         class=clean(field(member,"classFilename"),24) or "UNKNOWN",
         level=type(lvl)=="number" and lvl>=1 and lvl<=1000 and lvl or nil,
         age=type(age)=="number" and age>=0 and age or math.huge, roles=choices,dungeons=dungeons},result
@@ -528,7 +604,7 @@ local function sendReady(row)
     local fresh=candidate(row.id,cache,zone,false,category,raid)
     local own=activeDungeons(cache,category,raid)
     local to=fresh and destination(fresh,own,query:lower():match("^%s*(.-)%s*$"),nativeActivityIDs(LFGBrowseFrame))
-    if not fresh or fresh.name~=row.name or not to or to.id~=row.destination.id then return false,"Listing changed. Refresh the results." end
+    if not fresh or fresh.recoveredOnly or fresh.name~=row.name or not to or to.id~=row.destination.id then return false,"Listing changed. Refresh the results." end
     if (role~="ALL" and not fresh.roles[role]) or (class~="ALL" and fresh.class~=class) then return false,"Player's listed role changed." end
     local recent=contacted[fresh.name]
     local now=call(GetTime)
@@ -801,7 +877,7 @@ repaint=function(force)
         or (cat and #rows==0 and (raid and "No raid listings match these filters." or "No dungeon listings match these filters."))
     f.empty:SetText(msg or "");f.empty:SetShown(msg~=nil)
     f.page:SetText(#rows==0 and "" or ("%d–%d of %d"):format(f.offset,math.min(#rows,f.offset+#f.rows-1),#rows))
-    f.ready.entry=selected and selected.solo and selected.destination and selected or nil
+    f.ready.entry=selected and selected.solo and not selected.recoveredOnly and selected.destination and selected or nil
     f.ready:SetEnabled(f.ready.entry~=nil)
     f.footer:SetText("Use WoW’s result list for the native listing actions.")
 end
