@@ -1,273 +1,187 @@
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -13740,6 +13740,10 @@
- -- Data from Efficient Games (https://efficient.games), CC BY 4.0.
- -- https://creativecommons.org/licenses/by/4.0/ ; adapted from 71619 enUS.
- local currentScripted71619={
-+    [95982]={36,38,"Not My Circus",{{2,274971,10}},
-+        {{"item","Briny Seafood Stew",471736,274971,10,1,
-+            "Cook or buy Briny Seafood Stew for Jasper Geartoggle in Powderfuse Port: %d/%d."}},
-+        {16591,2548,"Riverglades",1415}},
-     [96322]={54,58,"A Revenge Now Bitter",{{3,0,1}},
-         {{"monster","Decide What to do with Felflick",472838,264707,1,0,
-             "Speak to Felflick and decide what to do with him."}}},
-@@ -13765,9 +13769,11 @@
-     local r=positive(k) and currentScripted71619[k]
-     local d=r and field(AT.ForeverLevelGuideQuests,k)
-     local stamp=s and s.levelingOfferIdentity
-+    local area,map,mapName,parent=616,2482,"Mount Hyjal",1414
-+    if r and r[6] then area,map,mapName,parent=unpack(r[6]) end
-     if not (version=="1.60.1" and plain(build) and (build==71619 or build=="71619")
-         and safe(GetLocale)=="enUS" and d and field(d,9)==r[3] and field(d,1)==r[1] and field(d,2)==r[2]
--        and field(d,3)==616 and field(d,4)==0 and field(d,5)=="ffffffffffffffff" and field(d,8)==0
-+        and field(d,3)==area and field(d,4)==0 and field(d,5)=="ffffffffffffffff" and field(d,8)==0
-         and q.name==r[3] and q.min==r[1] and q.level==r[2]
-         and q.held==true and q.confirmed==true and q.eligible==true and q.status=="In log"
-         and not (q.journeyFailed or q.journeyUnavailable or q.journeyReadyElsewhere)
-@@ -13778,15 +13784,15 @@
-         and stamp and type(stamp.owner)=="table" and stamp.owner==AT.char and validName(stamp.guid) and stamp.guid==safe(UnitGUID,"player")
-         and stamp.faction==safe(UnitFactionGroup,"player") and (stamp.faction=="Alliance" or stamp.faction=="Horde")
-         and stamp.level==s.level and stamp.level==safe(UnitLevel,"player")
--        and stamp.rawMapID==2482 and s.rawPlayerMap==2482 and s.currentMap==2482
--        and q.journeyNativeMap==2482 and safe(M and M.GetBestMapForUnit,"player")==2482
--        and safe(Q and Q.GetQuestUiMapID,k,false)==2482 and safe(IsInInstance)==false
-+        and stamp.rawMapID==map and s.rawPlayerMap==map and s.currentMap==map
-+        and q.journeyNativeMap==map and safe(M and M.GetBestMapForUnit,"player")==map
-+        and safe(Q and Q.GetQuestUiMapID,k,false)==map and safe(IsInInstance)==false
-         and safe(IsIndoors)==false and safe(UnitOnTaxi,"player")==false
-         and safe(Q and Q.IsOnQuest,k)==true and safe(Q and Q.IsQuestFlaggedCompleted,k)==false
-         and safe(Q and Q.ReadyForTurnIn,k)==false and safe(Q and Q.IsFailed,k)==false
-         and safe(Q and Q.IsQuestDisabledForSession,k)==false) then return end
--    local m=mapInfo(2482)
--    if field(m,"mapID")~=2482 or field(m,"name")~="Mount Hyjal" or field(m,"mapType")~=3 or field(m,"parentMapID")~=1414 then return end
-+    local m=mapInfo(map)
-+    if field(m,"mapID")~=map or field(m,"name")~=mapName or field(m,"mapType")~=3 or field(m,"parentMapID")~=parent then return end
-     local index=safe(Q and Q.GetLogIndexForQuestID,k)
-     local row=positive(index) and index==floor(index) and safe(Q and Q.GetInfo,index)
-     if not (field(row,"questID")==k and field(row,"title")==r[3] and field(row,"isHeader")==false
+@@ -1698,8 +1698,12 @@
+ function AT.ScoreLevelGuideQuest(q,data,level,size,info)
+     local qLevel=(positive(info.level) and info.level) or data and data[2] or level
+     local kills,items,other,unknown,collectionWork=0,0,0,0,0
+-    local speed=({1,1.55,1.9})[size] or 1
+-    local personalLoot=({1,1.65,2.20})[size] or 1
++    -- Four- and five-player planning uses the same last supported effort
++    -- coefficients as three players; the native group recommendation is
++    -- compared with the actual selected size. Do not invent faster rates.
++    local effortSize=(positive(size) and size%1==0 and size<=5) and min(size,3) or 1
++    local speed=({1,1.55,1.9})[effortSize]
++    local personalLoot=({1,1.65,2.20})[effortSize]
+     local shared=partyDrops[q]
+     local killByMob,collectByMob={},{}
+     local slowest,someKills,someItems,lootEvidence
+@@ -4328,7 +4332,7 @@
+     w.partyOwner,w.partyGUID=owner,guid
+     local choice=owner and owner.levelGuidePartySize
+     if plain(choice) and type(choice)=="string" then choice=tonumber(choice) end
+-    local manual=positive(choice) and choice%1==0 and choice<=3
++    local manual=positive(choice) and choice%1==0 and choice<=5
+     w.partyAuto=not manual
+     w.size=manual and choice or 1
+ end
+@@ -4481,7 +4485,7 @@
+     end
+     local reported=AT.GetLiveLevelGuideLevel()
+     local level=positive(playerLevel) and playerLevel<=60 and playerLevel%1==0 and playerLevel or reported
+-    size=positive(size) and max(1,min(3,floor(size))) or 1
++    size=positive(size) and max(1,min(5,floor(size))) or 1
+     -- A delayed/restricted player read is not a level-one character. Return
+     -- an empty non-actionable snapshot without scanning offers or estimating XP.
+     if not level then
+@@ -20649,7 +20653,10 @@
+     for i,b in ipairs(w.group) do active(b,not w.partyAuto and i==w.size) end
+     active(w.partyAutoButton,w.partyAuto)
+     local nearby=result.levelingNearbyParty
+-    w.partyChoice.caption:SetText(w.partyAuto and (nearby and ("Auto ("..(1+#nearby.levels)..")") or "Auto: Solo")
++    local version,build=safe(GetBuildInfo)
++    local autoUnknown=version=="1.60.1" and tonumber(build)==71619 and result.levelingOfferIdentity
++        and result.levelingCatalogSolo~=true and not nearby
++    w.partyChoice.caption:SetText(w.partyAuto and (nearby and ("Auto ("..(1+#nearby.levels)..")") or autoUnknown and "Auto: Check" or "Auto: Solo")
+         or w.size==1 and "Solo" or (w.size.." players"))
+     w.sectionNav:Paint(journey and (ranking and "rank" or "leveling") or w.mode)
+     local levelText=not positive(result.level) and "Level unavailable" or ("Level %d"):format(result.level)
+@@ -24111,7 +24118,7 @@
+     w.group={}
+     local menu=CreateFrame("Frame",nil,canvas)
+     w.partyMenu=menu
+-    menu:SetSize(74,92);menu:SetPoint("TOPRIGHT",-81,-37)
++    menu:SetSize(74,136);menu:SetPoint("TOPRIGHT",-81,-37)
+     menu:SetFrameLevel(close:GetFrameLevel()+15)
+     menu:EnableMouse(true)
+     local menuBg=fill(menu,nil,{.10,.10,.093,1});menuBg:SetAllPoints()
+@@ -24122,6 +24129,20 @@
+     end)
+     w.partyChoice:ClearAllPoints();w.partyChoice:SetPoint("TOPRIGHT",-81,-10)
+     w.partyChoice:SetFrameLevel(close:GetFrameLevel())
++    w.partyChoice:SetScript("OnEnter",function(self)
++        if not GameTooltip then return end
++        GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
++        GameTooltip:AddLine("Level Guide party planning",.98,.83,.54)
++        GameTooltip:AddLine("Select 1–5 players or Auto Party. This changes recommendations, not your actual group.",.85,.82,.74,true)
++        GameTooltip:AddLine("For four or five players, estimated effort retains the three-player baseline.",.85,.82,.74,true)
++        if w.partyAuto and self.caption:GetText()=="Auto: Check" then
++            GameTooltip:AddLine("Nearby party is not verified. Recorded group quests stay in Review until nearby help is verified or you select a party size.",.92,.77,.56,true)
++        end
++        GameTooltip:Show()
++    end)
++    w.partyChoice:SetScript("OnLeave",function(self)
++        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
++    end)
+     -- The popup belongs to the fixed outer window, never the scaled canvas.
+     local scaleMenu=CreateFrame("Frame",nil,w)
+     w.scaleMenu=scaleMenu
+@@ -24179,7 +24200,7 @@
+     w.scaleButton:SetScript("OnLeave",function(self)
+         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+     end)
+-    for i,n in ipairs({"Solo","2 players","3 players"}) do
++    for i,n in ipairs({"Solo","2 players","3 players","4 players","5 players"}) do
+         local size=i
+         w.group[i]=button(menu,n,70,21,2,-2-(i-1)*22,function()
+             if w.size~=size or w.partyAuto then AT.InvalidateLevelingPaidUnlockTab(w) end
+@@ -24191,7 +24212,7 @@
+             queueRefresh(true)
+         end)
+     end
+-    w.partyAutoButton=button(menu,"Auto Party",70,21,2,-68,function()
++    w.partyAutoButton=button(menu,"Auto Party",70,21,2,-112,function()
+         if w.size~=1 or not w.partyAuto then AT.InvalidateLevelingPaidUnlockTab(w) end
+         menu:Hide();w.size,w.partyAuto=1,true
+         if AT.char then AT.char.levelGuidePartySize="auto" end
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -2171,14 +2171,15 @@
- -- by the existing signed single starter and every retained objective spot.
- -- This applies only to the prospective work chart; no new pickup, pin,
- -- route, accepted-objective credit, or requirement is authored.
--local currentKillWork71619={
-+local currentExactFieldWork71619={
-+    [705]={"Pearl Diving",30,37,3,1,1418,1434,1415,"Badlands","Stranglethorn Vale",{{2,4611,9}}},
-     [545]={"Dalaran Patrols",30,35,36,0,1424,1416,1415,"Hillsbrad Foothills","Alterac Mountains",{{1,2358,6},{1,2359,8}}},
-     [564]={"Costly Menace",30,34,267,0,1424,1416,1415,"Hillsbrad Foothills","Alterac Mountains",{{1,2406,8},{1,2407,10}}},
-     [6548]={"Avenge My Village",12,18,406,0,1413,1442,1414,"The Barrens","Stonetalon Mountains",{{1,11910,8},{1,11911,6}}},
-     [518]={"The Crown of Will",34,39,267,1,1424,1416,1415,"Hillsbrad Foothills","Alterac Mountains",{{1,2254,14}}},
- }
--local function matchCurrentKillWork71619(q)
--    local w=type(q)=="table" and currentKillWork71619[q.id]
-+local function matchCurrentExactFieldWork71619(q)
-+    local w=type(q)=="table" and currentExactFieldWork71619[q.id]
-     local d=w and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
-     local version,build=read(GetBuildInfo)
-     if not (w and d and version=="1.60.1" and ordinary(build) and tonumber(build)==71619
-@@ -2202,7 +2203,7 @@
-     local r=type(q)=="table" and evidence[q.id]
-     local d=r and AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
-     local version,build=read(GetBuildInfo)
--    if matchCurrentKillWork71619(q) then return true end
-+    if matchCurrentExactFieldWork71619(q) then return true end
-     local current=type(q)=="table" and AT.GetCurrentAtlasWorkWitness71619(q.id)
-     if current then
-         return q.name==current[1] and q.min==current[2] and q.level==current[3] and q.eligible==true or nil
-@@ -2229,8 +2230,13 @@
-         and read(UnitOnTaxi,"player")==false
- end
- end
-+-- This 71619-only item acquisition has ten retained matching spots
-+-- and the current publisher explicitly names Vile Reef in Stranglethorn.
-+-- A complete carried requirement removes the travel leg, not quest credit.
-+local currentPearlWork={1418,1434,2817,"Pearl Diving",3,1,0,{{2,4611,9,2}}}
- local function workDestination(q,p,places,localArea,snapshot,materialCounts)
-     local exact=remoteFieldWork[q.id]
-+    if q.id==705 and AT.HasCurrentLevelingWorkAreaEvidence(q,snapshot) then exact=currentPearlWork end
-     local multi=remoteMultiKillWork[q.id]
-     local r=exact or multi or remoteWorldWork[q.id]
-     if not (r and p.kind=="zone" and p.map==r[1] and q.confirmed and q.status=="Pick up"
-@@ -2735,7 +2741,7 @@
-     for _,p in ipairs(places) do
-         if p.kind=="zone" then
-             for _,q in ipairs(p.quests or {}) do
--                if remoteWorldWork[q.id] or remoteMultiKillWork[q.id] or remoteFieldWork[q.id] then
-+                if remoteWorldWork[q.id] or remoteMultiKillWork[q.id] or remoteFieldWork[q.id] or q.id==705 then
-                     local dest,carried,pending=workDestination(q,p,byID,playerPlace,snapshot,materialCounts)
-                     if carried then carriedField[q]=true end
-                     if pending then unreadField[q]=true end
-@@ -15297,6 +15303,94 @@
-             board.parts[#board.parts+1]=theme.fill(board,"ARTWORK",color)
-         end
-         board.chart=theme.journeyChart and theme.journeyChart(board)
-+        -- Filter the already-built preview list, never the rank census or
-+        -- reward model. Review contains non-counted and conditional rows;
-+        -- counted rows with an unknown amount stay in Plan or Catalog.
-+        board.filters=CreateFrame("Frame",nil,areaPicker)
-+        board.filters.buttons={}
-+        board.filters.empty=comparisonInk(board.filters,"No quests match this filter.",{.79,.74,.64,1})
-+        board.filters.empty:Hide()
-+        board.filterMode="all"
-+        local modes={{"all","All"},{"plan","Plan"},{"catalog","Catalog"},{"review","Review"}}
-+        function board:Classify(item,stats)
-+            local ref=stats and stats.xpByID and stats.xpByID[item.id]
-+            if not ref or ref.quality=="conditional" then return "review" end
-+            return ref.confirmed==true and "plan" or "catalog"
+@@ -3242,7 +3242,9 @@
+             if reason then
+                 c.omit=c.omit or {}
+                 c.omit[row.id]=reason
+-                if reason==true then c.groups=(c.groups or 0)+1
++                if reason==true or reason=="unverified_party" then
++                    c.groups=(c.groups or 0)+1
++                    if reason=="unverified_party" then c.unverifiedGroups=(c.unverifiedGroups or 0)+1 end
+                 else c.requires=(c.requires or 0)+1 end
+             else
+                 c.starts=c.starts+1
+@@ -14830,12 +14832,38 @@
+             and id(t.class) and t.class==read(AT.ReadLevelGuideClassIdentity)
+             and id(t.race) and t.race==read(AT.ReadLevelGuideRaceIdentity)
+             and id(s.rawPlayerMap) and t.rawMapID==s.rawPlayerMap and s.rawPlayerMap==read(C_Map and C_Map.GetBestMapForUnit,"player")
+-            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
+-            and (w.partyAuto==false or w.partyAuto==true and s.levelingCatalogSolo==true and read(IsInGroup)==false)) then return end
+-        return comparison.currentSoloTop10Exclude,true,true
++            and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false) then return end
++        if w.partyAuto==false then return comparison.currentSoloTop10Exclude,true,true end
++        if w.partyAuto~=true then return end
++        local grouped=read(IsInGroup)
++        if s.levelingCatalogSolo==true then
++            -- A roster transition during a queued or inconsistent census
++            -- may not reuse the previous solo comparison.
++            if grouped==false then return comparison.currentSoloTop10Exclude,true,true end
++            return
 +        end
-+        for i,mode in ipairs(modes) do
-+            local key,label=mode[1],mode[2]
-+            local b=theme.button(board.filters,label,70,22,0,0,function(btn)
-+                local press=btn.filterPress;btn.filterPress=nil
-+                if not (press and btn:IsVisible() and board:Current() and board.filters:IsVisible()
-+                    and press.epoch==board.filterEpoch and press.snapshot==w.result
-+                    and press.area==board.area and press.owner==AT.char and press.who==characterKey()) then return end
-+                if board.filterMode==key then return end
-+                board.filterMode=key
-+                board.selected=nil
-+                areaPage=1
-+                frame:Update()
-+            end)
-+            board.filters.buttons[i]=b
-+            b:RegisterForClicks("LeftButtonUp")
-+            b:SetScript("OnMouseDown",function(btn,mouse)
-+                btn.filterPress=mouse=="LeftButton" and board:Current() and btn:IsVisible()
-+                    and {epoch=board.filterEpoch,snapshot=w.result,area=board.area,owner=AT.char,who=characterKey()} or false
-+            end)
-+            b:HookScript("OnHide",function(btn)
-+                if btn.filterPress~=nil then btn.filterPress=false end
-+                if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,btn)==true then GameTooltip:Hide() end
-+            end)
-+            b:SetScript("OnEnter",function(btn)
-+                if not (board:Current() and GameTooltip and btn:IsVisible()) then return end
-+                GameTooltip:SetOwner(btn,"ANCHOR_CURSOR")
-+                GameTooltip:AddLine(label,.98,.83,.54,true)
-+                GameTooltip:AddLine(key=="all" and "Every quest in this preview."
-+                    or key=="plan" and "Confirmed starts included in the zone comparison."
-+                    or key=="catalog" and "Recorded starts included conditionally if offered."
-+                    or "Not counted or conditional rewards; review separately.",.85,.81,.72,true)
-+                GameTooltip:AddLine("Only the list is filtered; the zone XP total is unchanged.",.72,.82,.77,true)
-+                GameTooltip:Show()
-+            end)
-+            b:SetScript("OnLeave",function(btn)
-+                if GameTooltip and read(GameTooltip.IsOwned,GameTooltip,btn)==true then GameTooltip:Hide() end
-+            end)
++        if grouped==false then return end -- wait for the native solo census
++        local nearby=s.levelingNearbyParty
++        if grouped==true and read(IsInRaid)==false and type(nearby)=="table" and nearby.owner==AT.char
++            and nearby.guid==t.guid and nearby.faction==t.faction and nearby.playerLevel==s.level
++            and nearby.map==s.currentMap and nearby.rawMap==t.rawMapID and type(nearby.levels)=="table"
++            and #nearby.levels>=1 and #nearby.levels<=4 then
++            local verified=true
++            for _,lv in ipairs(nearby.levels) do if not id(lv) or lv>60 then verified=false;break end end
++            if verified then return end -- retain the existing nearby-party catalog comparison
 +        end
-+        function board:FilteredRows(output,stats)
-+            if not (stats and stats.rewardModel and type(stats.xpByID)=="table") then
-+                self.filters:Hide()
-+                return output
-+            end
-+            local all,visible={all=#output,plan=0,catalog=0,review=0},{}
-+            for _,item in ipairs(output) do
-+                local key=self:Classify(item,stats)
-+                all[key]=all[key]+1
-+                if self.filterMode=="all" or self.filterMode==key then visible[#visible+1]=item end
-+            end
-+            self.filterCounts=all
-+            for i,mode in ipairs(modes) do
-+                local key,label=mode[1],mode[2]
-+                local b=self.filters.buttons[i]
-+                local bw=math.floor((self.rowWidth-15)/4)
-+                column(b,self.filters,(i-1)*(bw+5),0,bw,24)
-+                b.caption:SetText(("%s %d"):format(label,all[key]))
-+                if b.bg then
-+                    local active=self.filterMode==key
-+                    b.bg:SetColorTexture(active and .42 or .13,active and .31 or .14,active and .13 or .16,1)
++        -- Auto with no verified nearby assistance is not proven Solo;
++        -- preserve these signed catalog rows in Review instead of adding
++        -- their XP to the ranked total. Do not affect confirmed offers.
++        if type(IsInGroup)=="function" then return comparison.currentUnverifiedPartyExclude,false,true end
+     end
+     function comparison.currentSoloTop10Exclude(area,row,q,solo)
+         if solo and area.kind=="zone" then return read(AT.IsVerifiedCurrentTop10GroupReference,q,row,w.result) end
++    end
++    function comparison.currentUnverifiedPartyExclude(area,row,q)
++        if area.kind=="zone" and read(AT.IsVerifiedCurrentTop10GroupReference,q,row,w.result)==true then
++            return "unverified_party"
++        end
+     end
+     function frame:CatalogStats(area,s)
+         if not s then return end
+@@ -15674,6 +15702,9 @@
+                         c.conditionalCount,rewardNumber(c.conditionalXP)),.92,.77,.56,true)
+                 end
+                 if c.archived>0 then GameTooltip:AddLine(c.archived.." older-build reward estimates",.92,.77,.56,true) end
++                if (c.unverifiedGroups or 0)>0 then
++                    GameTooltip:AddLine(c.unverifiedGroups.." recorded group quests excluded while nearby party is unverified.",.92,.77,.56,true)
 +                end
-+                b:Show()
-+            end
-+            column(self.filters,areaPicker,self.rowX,self.rowTop,self.rowWidth,28)
-+            self.filters:Show()
-+            self.rowTop=self.rowTop+28
-+            column(self.filters.empty,self.filters,6,31,self.rowWidth-12,22)
-+            self.filters.empty:SetShown(#visible==0)
-+            if self.selected then
-+                local kept=false
-+                for _,item in ipairs(visible) do if item.id==self.selected then kept=true;break end end
-+                if not kept then self.selected=nil end
-+            end
-+            return visible
-+        end
-         function board:Current()
-             return self:IsVisible() and w:IsVisible() and areaPicker:IsVisible()
-                 and frame.areaMode=="topZones" and self.snapshot==w.result and self.area==focusedArea
-@@ -15331,6 +15425,9 @@
-         end
-         function board:Reset()
-             self.snapshot,self.area,self.owner,self.who=nil,nil,nil,nil
-+            self.filters:Hide()
-+            self.filters.empty:Hide()
-+            self.filterCounts=nil
-             self:Hide()
-         end
-         function board:Layout(area,output,stats,height)
-@@ -15339,10 +15436,18 @@
-             local split=width>=690
-             local bw=split and math.floor(width*.43) or width
-             local bh=split and math.max(135,height-AREA_ROW_TOP-42) or math.min(190,math.max(125,math.floor(height*.40)))
-+            -- If the compact map plus filter row cannot leave one full
-+            -- quest card above the paging footer, use ordinary rows instead.
-+            if not split and height<AREA_ROW_TOP+bh+8+28+66+AREA_FOOTER_INSET+AREA_BUTTON_HEIGHT+AREA_FOOTER_GAP then
-+                self:Reset();return false
-+            end
-             local rx=split and 14+bw+10 or 14
-             self.rowX,self.rowWidth,self.rowTop=rx,split and width-bw-10 or width,split and AREA_ROW_TOP or AREA_ROW_TOP+bh+8
-             self.snapshot,self.owner,self.area,self.who=w.result,AT.char,area,characterKey()
--            if self.selectionArea~=area.id or self.selectionOwner~=self.owner or self.selectionWho~=self.who then self.selected=nil end
-+            if self.selectionArea~=area.id or self.selectionOwner~=self.owner or self.selectionWho~=self.who then
-+                self.selected=nil;self.filterMode="all"
-+            end
-+            self.filterEpoch=(self.filterEpoch or 0)+1
-             self.selectionArea,self.selectionOwner,self.selectionWho=area.id,self.owner,self.who
-             column(self,areaPicker,14,AREA_ROW_TOP,bw,bh)
-             column(self.accent,self,0,0,bw,3)
-@@ -15557,7 +15662,8 @@
-             local c=v.stats
-             if c and c.starts>0 then
-                 GameTooltip:AddLine(("%d catalog starts · %s if offered"):format(c.starts,
--                    c.estimated>0 and (rewardNumber(c.estimated).." estimated XP") or "XP unknown"),.70,.83,.96,true)
-+                    c.estimated>0 and (rewardNumber(c.estimated).." estimated XP")
-+                        or c.unknown<c.starts and "0 known XP" or "XP unknown"),.70,.83,.96,true)
-                 if c.followups>0 then GameTooltip:AddLine(c.followups.." follow-up starts",.83,.81,.74,true) end
              end
-             if c and c.totalCount>0 then
-@@ -15790,7 +15896,8 @@
-                 column(self.phase,row,39,25,115,14);self.phase:Show()
-                 local stats=areaPicker.catalogPreview
-                 local reference=stats and stats.xpByID and stats.xpByID[item.id]
--                local excluded=stats and stats.omit and stats.omit[item.id]
-+                local excluded=stats and (stats.omit and stats.omit[item.id]
-+                    or stats.rewardModel and type(stats.xpByID)=="table" and not reference)
-                 local value=reference and reference.xp
-                 local reward=excluded and "NOT COUNTED"
-                     or reference and type(value)=="number" and (rewardNumber(value)..
-@@ -20378,6 +20485,7 @@
-         end
-         local preview=top and selected and not areaPicker.frontierMode and not showLeads
-             and areaPicker.previewBoard:Layout(selected,output,areaPicker.catalogPreview,frameHeight)
-+        if preview then output=areaPicker.previewBoard:FilteredRows(output,areaPicker.catalogPreview) end
-         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP
-             -(preview and areaPicker.previewBoard.rowTop or AREA_ROW_TOP)
-             -(comparing and AREA_ROW_HEIGHT+62 or preview and 66 or AREA_ROW_HEIGHT)
-@@ -20579,6 +20687,14 @@
-                             reference.quality=="reported" and "XP" or reference.confirmed and "estimated XP"
-                             or "XP if offered") or reference.conditionalXP~=nil and
-                             (" | %d conditional XP; not ranked"):format(reference.conditionalXP) or " | XP unknown"
-+                    elseif rewards and rewards.rewardModel and type(rewards.xpByID)=="table"
-+                        and item.partyDeferred then
-+                        -- Keep the native payout visible for review, but it
-+                        -- must not look counted in the selected party plan.
-+                        xp=item.xpConfidence=="verified" and type(item.xp)=="number"
-+                            and (" | %d XP not counted"):format(item.xp)
-+                            or item.xpConfidence=="estimate" and type(item.xp)=="number"
-+                            and (" | %d estimated XP not counted"):format(item.xp) or " | XP not counted"
+             GameTooltip:AddLine("Bar compares known XP with the highest known total on this list. Green: reported; blue: estimated live rewards; gold: catalog if offered.",.79,.79,.73,true)
+             GameTooltip:AddLine("Click to preview quests. Pickup and travel are confirmed separately.",.97,.84,.58,true)
+@@ -20738,9 +20769,10 @@
+                         and comparison:RecordedNoticePayee(selected,item,w.result,guideKey)
+                     local check=top and item.action=="investigate" and areaPicker.catalogPreview
+                     local excluded=check and check.omit and check.omit[item.id]
+-                    local prior=excluded and excluded~=true and excluded or top and areaChoice and areaChoice.id==selected.id
++                    local prior=excluded and excluded~=true and excluded~="unverified_party" and excluded or top and areaChoice and areaChoice.id==selected.id
+                         and frame:PassivePreviewPrior(selected,item,w.result,guideKey)
+-                    if excluded==true then group="Recorded group quest, excluded from Solo" end
++                    if excluded==true then group="Recorded group quest, excluded from Solo"
++                    elseif excluded=="unverified_party" then group="Recorded group quest, nearby party unverified" end
+                     if previewCapacity and item.action=="pick_up" and item.actionable==true
+                         and not (prior or noticePayee or item.recordedDetail) and record and record.quest.id==item.id
+                         and record.quest.confirmed==true and record.quest.waitingForSpace=="unknown" then
+@@ -20748,7 +20780,7 @@
+                         areaHint:SetText("Check quest-log space first. Recorded starts are unconfirmed.")
                      end
-                     local carried=record and record.quest.journeyCarriedStartItem
-                     local source=carried and " | Starts from your bags" or item.offerPlaceName and (" | Starts in "..item.offerPlaceName) or ""
+                     if prior then row.detail:SetWidth(math.max(200,canvas:GetWidth()-56)) end
+-                    row.detail:SetText(excluded and excluded~=true and ("Check prerequisite: "..excluded)
++                    row.detail:SetText(excluded and excluded~=true and excluded~="unverified_party" and ("Check prerequisite: "..excluded)
+                         or prior and ("Finish "..prior.." first"..xp)
+                         or item.recordedDetail or noticePayee or not selected.prospects and item.action=="investigate" and ("Check with "..item.giver.." | Offer unconfirmed")
+                         or stage..source..(not item.recordedObject and item.recordedPoint and " | "..item.recordedPoint or "")..reason
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -275,8 +189,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2329
-+## Version: 1.5.2330
+-## Version: 1.5.2330
++## Version: 1.5.2331
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
