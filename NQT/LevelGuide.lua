@@ -13732,6 +13732,108 @@ local exactNonKillCounterActions={
         [477504]={271912,6,"tarantula egg destroyed","Destroy the Tarantula Eggs at Alther's Mill. Eggs destroyed: %d/%d."},
     },
 }
+-- Current 71619 source-authored non-kill actions. Native objective
+-- records may omit IDs; the entire matched typed caption/count vector,
+-- exact current character and quest log, and original area must agree.
+-- These directions are display only, not coordinates or macro targets.
+do
+local currentScripted71619={
+    [96550]={54,58,"Battle Recall",{{1,255038,1}},
+        {{"monster","War Veteran's story told",473552,255038,1,0,
+            "Use the Embroidered Scabbard at the overlook in Elderwild, then listen to the war veteran's story."}}},
+    [93547]={57,60,"A Thorny Solution",{{3,0,1},{3,0,1},{3,0,1}},
+        {{"object","Thorn seed planted near inn",466733,613773,1,0,"Plant a thorn seed by the inn at the loyalist druid camp."},
+         {"object","Thorn seed planted near storage tower",475072,659199,1,1,"Plant a thorn seed by the storage tower at the loyalist druid camp."},
+         {"object","Thorn seed planted near group of trees",475073,659200,1,2,"Plant a thorn seed by the trees near the road at the loyalist druid camp."}}},
+    [96303]={54,60,"Memory Mist",{{1,264715,5},{2,273857,1}},
+        {{"monster","Wisp released",472842,264715,5,0,"Use the Enchanted Branch on wisps under Nordrassil's root canopy. Wisps released: %d/%d."},
+         {"item","Enchanted Branch",472978,273857,1,1,"Obtain the Enchanted Branch before continuing."}}},
+}
+function AT.GetCurrentScriptedLevelGuideHint(q,s,rows)
+    local version,build=safe(GetBuildInfo)
+    local k=field(q,"id")
+    local r=positive(k) and currentScripted71619[k]
+    local d=r and field(AT.ForeverLevelGuideQuests,k)
+    local stamp=s and s.levelingOfferIdentity
+    if not (version=="1.60.1" and plain(build) and (build==71619 or build=="71619")
+        and safe(GetLocale)=="enUS" and d and field(d,9)==r[3] and field(d,1)==r[1] and field(d,2)==r[2]
+        and field(d,3)==616 and field(d,4)==0 and field(d,5)=="ffffffffffffffff" and field(d,8)==0
+        and q.name==r[3] and q.min==r[1] and q.level==r[2]
+        and q.held==true and q.confirmed==true and q.eligible==true and q.status=="In log"
+        and not (q.journeyFailed or q.journeyUnavailable or q.journeyReadyElsewhere)
+        and s.historyLoaded==true and s.pendingLogSlots==0 and s.listedQuestIDs and s.listedQuestIDs[k]
+        and s.completed and s.completed[k]==false
+        and not (s.hiddenQuestIDs and s.hiddenQuestIDs[k] or s.retiredPending and s.retiredPending[k]
+            or s.pendingAccepted and s.pendingAccepted[k] or s.duplicateListedQuestIDs and s.duplicateListedQuestIDs[k])
+        and stamp and type(stamp.owner)=="table" and stamp.owner==AT.char and validName(stamp.guid) and stamp.guid==safe(UnitGUID,"player")
+        and stamp.faction==safe(UnitFactionGroup,"player") and (stamp.faction=="Alliance" or stamp.faction=="Horde")
+        and stamp.level==s.level and stamp.level==safe(UnitLevel,"player")
+        and stamp.rawMapID==2482 and s.rawPlayerMap==2482 and s.currentMap==2482
+        and q.journeyNativeMap==2482 and safe(M and M.GetBestMapForUnit,"player")==2482
+        and safe(Q and Q.GetQuestUiMapID,k,false)==2482 and safe(IsInInstance)==false
+        and safe(IsIndoors)==false and safe(UnitOnTaxi,"player")==false
+        and safe(Q and Q.IsOnQuest,k)==true and safe(Q and Q.IsQuestFlaggedCompleted,k)==false
+        and safe(Q and Q.ReadyForTurnIn,k)==false and safe(Q and Q.IsFailed,k)==false
+        and safe(Q and Q.IsQuestDisabledForSession,k)==false) then return end
+    local m=mapInfo(2482)
+    if field(m,"mapID")~=2482 or field(m,"name")~="Mount Hyjal" or field(m,"mapType")~=3 or field(m,"parentMapID")~=1414 then return end
+    local index=safe(Q and Q.GetLogIndexForQuestID,k)
+    local row=positive(index) and index==floor(index) and safe(Q and Q.GetInfo,index)
+    if not (field(row,"questID")==k and field(row,"title")==r[3] and field(row,"isHeader")==false
+        and field(row,"isHidden")==false and field(row,"isTask")==false
+        and plain(row.questLogIndex) and (row.questLogIndex==nil or row.questLogIndex==index)
+        and plain(row.isComplete) and (row.isComplete==nil or row.isComplete==false or row.isComplete==0)) then return end
+    local goals=field(d,10)
+    if type(goals)~="table" or #goals~=#r[4] or not plain(rows) or type(rows)~="table" or #rows~=#r[5] then return end
+    local n=0
+    for i in pairs(goals) do if not positive(i) or i~=floor(i) or i>#r[4] then return end;n=n+1 end
+    if n~=#r[4] then return end
+    for i,t in ipairs(r[4]) do
+        local o=field(goals,i)
+        if field(o,1)~=t[1] or field(o,2)~=t[2] or field(o,3)~=t[3] then return end
+    end
+    local seen,amounts,pending={}, {},{}
+    n=0
+    for i,o in pairs(rows) do
+        n=n+1
+        if not positive(i) or i~=floor(i) or i>#r[5] or not plain(o) or type(o)~="table"
+            or not plain(o.isHidden) or o.isHidden==true then return end
+        local text,kind=field(o,"text"),field(o,"type")
+        local req,have,done=field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
+        if not (type(done)=="boolean" and number(req) and number(have) and have==floor(have) and have<=req
+            and done==(have==req) and validName(text)) then return end
+        local match
+        for j,t in ipairs(r[5]) do
+            if (kind==t[1] or kind=="gameObject" and t[1]=="object")
+                and req==t[5] and (text==t[2] or text==t[2]..": "..have.."/"..req) then
+                if match then return end
+                match=j
+            end
+        end
+        local t=match and r[5][match]
+        if not t or seen[match] then return end
+        local function aliases(keys,want)
+            for _,key in ipairs(keys) do local value=o[key]
+                if not plain(value) or value~=nil and value~=want then return false end
+            end
+            return true
+        end
+        local typ=t[1]=="monster" and 0 or t[1]=="item" and 1 or 2
+        if not (aliases({"questID","questId"},k) and aliases({"objectiveID","objectiveId"},t[3])
+            and aliases({"storageIndex"},t[6]) and aliases({"objectiveType","typeID","typeId"},typ)
+            and aliases({"npcID","npcId","monsterID","monsterId","creatureID","creatureId"},t[1]=="monster" and t[4] or nil)
+            and aliases({"objectID","objectId","gameObjectID","gameObjectId"},t[1]=="object" and t[4] or nil)
+            and aliases({"itemID","itemId"},t[1]=="item" and t[4] or nil)) then return end
+        seen[match]=true;amounts[match]=have
+        if not done then pending[match]=text end
+    end
+    if n~=#r[5] then return end
+    if k==96303 and pending[2] then return r[5][2][7],pending[2] end
+    for i,t in ipairs(r[5]) do
+        if pending[i] then return t[7]:format(amounts[i],t[5]),pending[i] end
+    end
+end
+end
 local captureQuestTools={
     [97176]={18752,"Exorcism Censer","the ","Make sure you have the Exorcism Censer before continuing.",475290},
     [97663]={278515,"Mus'hale's Stolen Supplies",nil,"Recover Mus'hale's Stolen Supplies from the Dustbowl ogres first.",476287},
@@ -19363,6 +19465,8 @@ function AT.GetLevelGuideActionText(q,point,snapshot,selectedDetails)
         -- Use this paint's ordinary objective rows, never a second query.
         local pending=detailExploration and detailExploration(list)
         if pending and #pending.pending>0 then return table.concat(pending.pending," ") end
+        local currentHint=snapshot and AT.GetCurrentScriptedLevelGuideHint(q,snapshot,list)
+        if currentHint then return currentHint end
         if scriptedDetailReady then
             local method=scriptedJourneyActions.SelectedDetail(q,snapshot,list)
             if method then return method end
