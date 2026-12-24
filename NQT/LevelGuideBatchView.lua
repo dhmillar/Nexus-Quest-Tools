@@ -136,8 +136,30 @@ local function fieldArea(q,p,s)
         return read(AT.GetLevelGuideHeldItemArea,q,rule,s)
     end
 end
+-- A failed/session-disabled held quest is character-wide, not a property
+-- of its area's copy. Read only the existing census, never a new game scan.
+-- A positive negative witness on another held chart wins over a stale mirror.
+local function journeyStateReadable(q)
+    local a,b=q.journeyFailed,q.journeyUnavailable
+    return ordinary(a) and ordinary(b) and (a==nil or type(a)=="boolean") and (b==nil or type(b)=="boolean")
+end
+local function journeyNegativeRows(snapshot)
+    local negative={}
+    for _,place in ipairs(snapshot and snapshot.places or {}) do
+        for _,q in ipairs(place.quests or {}) do
+            if id(q.id) and ordinary(q.held) and q.held==true then
+                if ordinary(q.journeyFailed) and q.journeyFailed==true then negative[q.id]="failed"
+                elseif not negative[q.id] and ordinary(q.journeyUnavailable) and q.journeyUnavailable==true then
+                    negative[q.id]="not_eligible"
+                end
+            end
+        end
+    end
+    return negative
+end
 local function gather(w,map,placeID,dungeons,within,dynamic)
     local byID,candidates={},{}
+    local negative=journeyNegativeRows(w.result)
     local partyReview
     local hasLocal,outsideHeld,outsidePickup,outsideObjective=false,false,false,false
     local outsideVerified
@@ -160,7 +182,9 @@ local function gather(w,map,placeID,dungeons,within,dynamic)
                         end
                     end
                 end
-                local offered=placeID and hasOffer(q,placeID)
+                local denied=negative[q.id]
+                local readable=journeyStateReadable(q)
+                local offered=not denied and readable and placeID and hasOffer(q,placeID)
                 if offered and dynamic and kind==false and p.id==placeID and (not within or within[q.id]==nil)
                     and id(w.result.level) and w.result.level<60 then
                     partyReview=partyReview or AT.LevelingPickupPartyReview(w.result)
@@ -174,12 +198,12 @@ local function gather(w,map,placeID,dungeons,within,dynamic)
                 if kind==true and q.held and q.status=="In log" and type(progress)=="table" then
                     pending=progress[p.id]
                 end
-                local localAction=not q.journeyFailed and not q.journeyUnavailable and pending~=false and kind~=nil and (not kind or dungeons) and q.confirmed
+                local localAction=not denied and readable and pending~=false and kind~=nil and (not kind or dungeons) and q.confirmed
                     and (q.held and onMap or offered)
                 local previous=byID[q.id]
                 if not previous or localAction and not previous.localAction
                     or not localAction and not previous.localAction and pending==true and previous.pending~=true then
-                    byID[q.id]={q=q,place=p,localAction=localAction,offer=offered and true or false,pending=pending}
+                    byID[q.id]={q=q,place=p,localAction=localAction,offer=offered and true or false,pending=pending,journeyNegative=denied}
                 end
                 if localAction then
                     hasLocal=true
@@ -243,13 +267,16 @@ local function facts(q,candidate,result,offered,strictShared,captureRecordedUnpa
         if AT.char and AT.char.levelGuideTurnIns and AT.char.levelGuideTurnIns[q]==true then done=true end
     end
     if held==true and shown and shown.journeyActiveRepeat and read(AT.IsLevelGuideActiveRepeat,q)==true then done=false end
+    local denied=candidate and candidate.journeyNegative
+    local shownFailed=shown and shown.held and ordinary(shown.journeyFailed) and shown.journeyFailed==true
+    local shownUnavailable=shown and shown.held and ordinary(shown.journeyUnavailable) and shown.journeyUnavailable==true
     local nativeFailed
-    if held==true and not (shown and shown.held and shown.journeyFailed==true) then
+    if held==true and not (shownFailed or denied=="failed") then
         nativeFailed=boolean(read(Q and Q.IsFailed,q))
     end
-    local failed=held==true and ((shown and shown.held and shown.journeyFailed==true) or nativeFailed==true)
+    local failed=held==true and (shownFailed or denied=="failed" or nativeFailed==true)
     local ready,nativeSharedReady
-    if held==true and not failed then
+    if held==true and not failed and (not shown or journeyStateReadable(shown)) then
         if shown and (shown.journeyLiveIncomplete or shown.levelingPayoutDelay) then ready=false
         elseif strictShared then
             -- This caller already owns two identical visible Turn in rows.
@@ -266,7 +293,7 @@ local function facts(q,candidate,result,offered,strictShared,captureRecordedUnpa
     local dungeon=dungeonKind(q,place)
     if dungeon==nil then held,ready=nil,nil end
     local nativeDisabled=boolean(read(Q and Q.IsQuestDisabledForSession,q))
-    if nativeDisabled==true then eligible=false
+    if nativeDisabled==true or denied or shownFailed or shownUnavailable then eligible=false
     elseif offered and shown and held~=true and done~=true and dungeon~=nil then
         held,done,eligible,prerequisite=false,false,true,true -- current exact offer, never a saved record or catalog lead
     end
@@ -501,6 +528,7 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
     local currentMap,currentPlace=location(w.result)
     local slots=questlogSlots(C_QuestLog,w.result)
     local places=w.result.places or {}
+    local negative=journeyNegativeRows(w.result)
     local areas,placesByID={},{}
     local partyReview,deferredGroup,deferredDungeon
     for _,p in ipairs(places) do placesByID[p.id]=p end
@@ -565,7 +593,10 @@ local function bestAreas(w,dungeons,onlyArea,excluded,heldAtCap,allowOutdoorPayo
             local quests,signals,sources,lead,recorded={}, {},{},0,{}
             local witnessedPickups,partialDungeon=0,nil
             local function add(q,originalPlace,recipient)
-                if not id(q.id) or q.journeyUnlistedBag or not q.held and q.levelingReputationDelay
+                -- Do not count a blocked held quest as a confirmed area's
+                -- work merely because the reducer removed it from the rows.
+                -- Native log / explicit quest review remain untouched.
+                if not id(q.id) or negative[q.id] or not journeyStateReadable(q) or q.journeyUnlistedBag or not q.held and q.levelingReputationDelay
                     or q.levelingCentaurPayout and q.status~="In log"
                     or not heldOnly and q.lowXP or excluded and excluded[q.id] then return end
                 if grayOnly and (place.kind~="zone" or not q.lowXP) then return end

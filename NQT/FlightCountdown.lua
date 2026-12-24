@@ -247,8 +247,10 @@ local function draw(t)
     elseif hasCountdown then
         seconds=trip.duration-elapsed
         value=elapsed/trip.duration
-        unit=(trip.observedETA or trip.community) and "EST. TIME LEFT" or "TIME LEFT"
-        if trip.timingKind=="measured" then
+        unit=(trip.observedETA or trip.community or trip.departureObserved==false) and "EST. TIME LEFT" or "TIME LEFT"
+        if trip.departureObserved==false then
+            note="Departure timing uncertain"
+        elseif trip.timingKind=="measured" then
             note="Recorded route"
         elseif trip.timingKind=="legs" and not trip.factor then
             note="Normal-speed estimate"
@@ -267,6 +269,8 @@ local function draw(t)
         note="Flight route not identified"
     elseif trip.partial then
         note="Departure not observed"
+    elseif trip.confirmed and trip.departureObserved==false then
+        note="Departure time not observed"
     elseif trip.confirmed and trip.key and not trip.cancelled then
         note="Recording this flight"
     else
@@ -344,7 +348,10 @@ end
 
 local function store(tr, elapsed)
     if not (tr.key and tr.confirmed and not tr.cancelled and not tr.earlyHookChanged and minutes(elapsed)) then return end
-    if currentBuild and TaxiRequestEarlyLanding~=earlyHook then return end
+    -- A positive taxi sample establishes a ride, not its precise start.
+    -- A missed control-loss/boarding receipt must never shorten a learned
+    -- route or replace an earlier verified duration with a partial one.
+    if currentBuild and (TaxiRequestEarlyLanding~=earlyHook or tr.departureObserved~=true) then return end
     -- Never pool trips interrupted by loading, early landing, death or a speed-mode change.
     local _, boost = speed()
     if boost ~= tr.boost or faction() ~= tr.side or safe(UnitIsDeadOrGhost, "player") ~= false then return end
@@ -444,6 +451,9 @@ local function tick(_, elapsed)
         trip.since = lostAt or t
         initialPaint = lostAt
         trip.confirmed = true
+        -- Current native board receipt can still supply a nominal ETA when
+        -- the control event was missed; its start is estimated, not learned.
+        if currentBuild then trip.departureObserved=lostAt~=nil end
         if not trip.cancelled then
             -- Click and confirmed boarding can be separated by an addon
             -- prompt. Bind the duration and recording key to departure.
