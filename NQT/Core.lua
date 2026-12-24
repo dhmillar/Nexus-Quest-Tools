@@ -29,6 +29,7 @@ local defaults = {
     playerXPPercent = false,
     playerXPPercentSize = 12,
     killToLevelEnabled = false,
+    killToLevelShape = "square",
     killToLevelWidth = 238,
     killToLevelHeight = 116,
     killToLevelX = 230,

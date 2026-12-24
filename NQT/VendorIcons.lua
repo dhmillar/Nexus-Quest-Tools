@@ -204,6 +204,15 @@ local function syncVendorPoll()
 end
 local duplicateKeys={SoftTargetLowPriorityIcons="duplicateQuestIconLease",SoftTargetIconInteract="duplicateInteractIconLease"}
 local pendingInteraction
+-- The friendly soft cursor can also draw quest art with the interact
+-- cursor switched off. Keep the quest-only reconciliation independent
+-- from vendor overlays and from the existing CVar leases.
+local questCursorReceipts={}
+local queueQuestCursor
+local function questCursorBuild()
+    local ok,v,b=pcall(GetBuildInfo or function() end)
+    return ok and plain(v) and plain(b) and v=="1.60.1" and tonumber(b)==71619
+end
 local function syncVendorEvents()
     if not eventFrame then return end
     local want=active()
@@ -212,6 +221,15 @@ local function syncVendorEvents()
     end
     local d=AT.db
     local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease or d.duplicateInteractIconLease)
+    local cursorWanted=d and d.enabled~=false and questCursorBuild() or next(questCursorReceipts)~=nil
+    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","PLAYER_SOFT_FRIEND_CHANGED","PLAYER_SOFT_ENEMY_CHANGED"}) do
+        setVendorEvent(event,cursorWanted)
+    end
+    if cursorWanted then
+        for _,event in ipairs({"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_TURNED_IN","QUEST_REMOVED","PLAYER_TARGET_CHANGED"}) do
+            setVendorEvent(event,true)
+        end
+    end
     -- The Blizzard secondary interaction icons must be reconciled even
     -- when no vendor overlay is present.
     local get=C_CVar and C_CVar.GetCVar or GetCVar
@@ -225,8 +243,8 @@ local function syncVendorEvents()
     -- Both cursor reads can be cold at login with vendor overlays off.
     -- Keep the world-entry retry independent of the first read.
     setVendorEvent("PLAYER_ENTERING_WORLD",want or pending or pendingInteraction~=nil or d and d.enabled~=false)
-    setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or pendingInteraction~=nil or duplicateSupported or clickInUse>0)
-    setVendorEvent("CVAR_UPDATE",duplicateSupported or pendingInteraction~=nil)
+    setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or pendingInteraction~=nil or duplicateSupported or cursorWanted or clickInUse>0)
+    setVendorEvent("CVAR_UPDATE",duplicateSupported or pendingInteraction~=nil or cursorWanted)
 end
 local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
 -- These are the game-world friendly/interactive captions, separate from
@@ -791,6 +809,94 @@ local function questMarkerState(entry)
     if liveQuestMarker(entry.plate) or nativeQuestCursor(entry) then return true end
     local idx=markerIndex()
     return idx.ids[entry.npcID]==true or idx.names[clean(entry.labelName)]==true
+end
+-- Native Forever 71619 NamePlateDriverMixin.UpdateSoftTargetIconInternal:
+-- friendly icon takes priority over the interaction icon. A quest NPC can
+-- consequently still show the small cursor even with the interaction
+-- preference off. Never change the friendly icon CVar, world markers,
+-- service/loot art, enemy/player cursor or protected nameplate layout.
+local function currentQuestCursor(soft)
+    if not questCursorBuild() or safe(InCombatLockdown)~=false
+        or safe(InputUtil and InputUtil.IsGamepadUIEnabled)==true then return end
+    local guid=safe(UnitGUID,soft)
+    if type(guid)~="string" or not guid:match("^Creature%-") or not C_NamePlate then return end
+    local plate=safe(C_NamePlate.GetNamePlateForUnit,soft,false)
+    local driver,mixin,baseMixin=NamePlateDriverFrame,NamePlateDriverMixin,NamePlateBaseMixin
+    local function editable(f)
+        return plain(f) and f and safe(f.IsForbidden,f)==false and safe(f.IsProtected,f)==false
+    end
+    if not (editable(plate) and driver and mixin and baseMixin and plate.driverFrame==driver
+        and plate.unitFrameTemplate=="NamePlateUnitFrameTemplate" and plate.GetUnit==baseMixin.GetUnit
+        and safe(plate.IsVisible,plate)==true) then return end
+    local unit=safe(plate.GetUnit,plate)
+    if not tokenOK(unit) or safe(UnitGUID,unit)~=guid or safe(UnitIsUnit,unit,soft)~=true
+        or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate or not isNPC(unit)
+        or safe(UnitIsPlayer,unit)~=false or safe(UnitPlayerControlled,unit)~=false
+        or safe(UnitCanAttack,"player",unit)~=false then return end
+    local frame=field(plate,"UnitFrame")
+    local target=field(frame,"SoftTargetFrame")
+    local icon=field(target,"Icon")
+    if not (editable(frame) and safe(frame.GetParent,frame)==plate and editable(target)
+        and safe(target.GetParent,target)==frame and plain(icon) and icon
+        and safe(icon.GetParent,icon)==target and safe(icon.GetObjectType,icon)=="Texture"
+        and safe(icon.IsForbidden,icon)==false
+        and (not icon.IsProtected or safe(icon.IsProtected,icon)==false)
+        and safe(issecurevariable,frame,"SoftTargetFrame")==true and safe(issecurevariable,target,"Icon")==true) then return end
+    for _,method in ipairs({"UpdateSoftTargetIcon","UpdateSoftTargetIconInternal"}) do
+        if driver[method]~=mixin[method] or safe(issecurevariable,driver,method)~=true then return end
+    end
+    return {unit=unit,plate=plate,icon=icon,guid=guid,driver=driver,owner=AT.char,db=AT.db}
+end
+local function questCursorProved(r)
+    -- Do not count the native SoftTargetFrame icon itself as proof that
+    -- this NPC is a quest NPC. Query the ordinary documented native
+    -- interaction status into our own hidden texture. Unlike the stock
+    -- nameplate cursor, this query explicitly includes low-priority quest
+    -- status and prefers the ordinary cursor, not gamepad art.
+    if not readArt(r.icon) then return false end
+    return nativeQuestCursor({token=r.unit,guid=r.guid})
+end
+local function syncQuestCursors()
+    if safe(InCombatLockdown)~=false then return end
+    local current={}
+    for _,soft in ipairs({"softfriend","softinteract"}) do
+        local r=currentQuestCursor(soft)
+        if r then current[r.icon]=r end
+    end
+    local enabled=AT.db and AT.db.enabled~=false
+    for icon,old in pairs(questCursorReceipts) do
+        local r=current[icon]
+        local same=r and r.guid==old.guid and r.plate==old.plate and r.unit==old.unit
+            and r.owner==old.owner and r.db==old.db and r.driver==old.driver
+        if not same or not enabled or not questCursorProved(r) then
+            questCursorReceipts[icon]=nil
+            -- Restore only on same current native identity, with the
+            -- unmodified stock driver; never Show() stale pooled artwork.
+            if same then safe(r.driver.UpdateSoftTargetIcon,r.driver,r.plate) end
+        end
+    end
+    if enabled then
+        for icon,r in pairs(current) do
+            if safe(icon.IsShown,icon)==true and questCursorProved(r)
+                and type(icon.Hide)=="function" and safe(issecurevariable,icon,"Hide")==true then
+                local ok=pcall(icon.Hide,icon)
+                if ok and safe(icon.IsShown,icon)==false then questCursorReceipts[icon]=r end
+            end
+        end
+    end
+    syncVendorEvents()
+end
+local questCursorQueued=false
+queueQuestCursor=function()
+    if questCursorQueued or not questCursorBuild() and not next(questCursorReceipts)
+        or not (C_Timer and type(C_Timer.After)=="function") then return end
+    questCursorQueued=true
+    if not pcall(C_Timer.After,0,function()
+        questCursorQueued=false
+        -- The stock event handler owns cursor painting; reconcile only
+        -- after it finishes. No recursive hook, recurring ticker or scan.
+        safe(syncQuestCursors)
+    end) then questCursorQueued=false end
 end
 
 -- Plater can switch between multiple strings on the same plate. Follow its
@@ -1549,6 +1655,7 @@ function AT.RefreshVendorIconSizes()
 end
 function AT.RefreshVendorIcons()
     syncAvailability()
+    if queueQuestCursor then queueQuestCursor() end
     for token in pairs(epochs) do clear(token) end
     syncVendorEvents()
     if not active() or not C_NamePlate then
@@ -1727,6 +1834,7 @@ function AT.InitVendorIcons()
         if event=="NAME_PLATE_UNIT_ADDED" then added(token)
         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then
             if pendingInteraction and pendingInteraction.unit==token then cancelInteraction();syncVendorEvents() end
+            for icon,r in pairs(questCursorReceipts) do if r.unit==token then questCursorReceipts[icon]=nil end end
             clear(token)
         elseif event=="PLAYER_ENTERING_WORLD" then
             cancelInteraction();duplicateEventSpent={};questMarkers=nil;AT.RefreshVendorIcons()
@@ -1753,7 +1861,10 @@ function AT.InitVendorIcons()
             if not active() and clickInUse>0 then syncClickButtons() end
             syncVendorEvents();syncVendorPoll()
         elseif event=="PLAYER_REGEN_DISABLED" or event=="RAID_TARGET_UPDATE" or event=="PLAYER_TARGET_CHANGED" then syncCompactNames();syncVendorPoll()
+        elseif event=="PLAYER_SOFT_INTERACT_CHANGED" or event=="PLAYER_SOFT_FRIEND_CHANGED" or event=="PLAYER_SOFT_ENEMY_CHANGED" then
+            -- The stock callback paints only the cursor.
         else questMarkers=nil end
+        if queueQuestCursor then queueQuestCursor() end
     end)
     if type(SlashCmdList)=="table" then
         SLASH_NQTNAMES1="/nqtnames"

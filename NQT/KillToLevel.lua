@@ -246,6 +246,18 @@ local wantedEvents={"PLAYER_ENTERING_WORLD","PLAYER_TARGET_CHANGED","PLAYER_XP_U
     "CHAT_MSG_COMBAT_XP_GAIN","UNIT_HEALTH","GROUP_ROSTER_UPDATE","ZONE_CHANGED_NEW_AREA","UPDATE_EXHAUSTION"}
 local registered={}
 local function enabled()return AT.db and AT.db.enabled~=false and AT.db.killToLevelEnabled==true end
+local minSize,maxSize=136,340
+local function widgetSize()
+    if num(AT.db.killToLevelSize) then return floor(clamp(AT.db.killToLevelSize,minSize,maxSize,166)+.5) end
+    -- Migrate a previously saved rectangle to its equal-area square,
+    -- keeping the character's existing position and sensible visual size.
+    local w=clamp(AT.db.killToLevelWidth,170,420,238)
+    local h=clamp(AT.db.killToLevelHeight,92,220,116)
+    return floor(clamp(math.sqrt(w*h),minSize,maxSize,166)+.5)
+end
+function AT.GetKillToLevelShape()
+    return AT.db and AT.db.killToLevelShape=="circle" and "circle" or "square"
+end
 local function savePosition()
     if not widget or not AT.db then return end
     local x,y=widget:GetCenter()
@@ -254,74 +266,148 @@ local function savePosition()
         AT.db.killToLevelX=clamp(x-px,-10000,10000,230)
         AT.db.killToLevelY=clamp(y-py,-10000,10000,-150)
     end
-    AT.db.killToLevelWidth=clamp(widget:GetWidth(),170,420,238)
-    AT.db.killToLevelHeight=clamp(widget:GetHeight(),92,220,116)
+    local size=floor(clamp(widget:GetWidth(),minSize,maxSize,166)+.5)
+    AT.db.killToLevelSize=size
 end
 local function fontSize(fs,size)
     local font=fs.GetFont and fs:GetFont()
     if str(font) then fs:SetFont(font,size,"OUTLINE") end
 end
+local function fitLabel(fs,value,width,preferred,minimum)
+    local size=max(minimum,floor(preferred+.5))
+    fs:SetWidth(width)
+    fontSize(fs,size)
+    local measure=fs.GetUnboundedStringWidth or fs.GetStringWidth
+    local actual=num(read(measure,fs))
+    if not actual or actual<=0 then actual=#value*size*.57 end
+    if actual>width then
+        fontSize(fs,max(minimum,floor(size*width/actual)))
+    end
+end
 local function reflow()
     if not widget then return end
-    local w,h=clamp(widget:GetWidth(),170,420,238),clamp(widget:GetHeight(),92,220,116)
-    local scale=max(.78,min(1.55,w/238,h/116))
-    fontSize(widget.title,floor(11*scale+.5))
-    fontSize(widget.targetText,floor(11*scale+.5))
-    fontSize(widget.count,floor(29*scale+.5))
-    fontSize(widget.subtitle,floor(11*scale+.5))
-    widget.count:ClearAllPoints();widget.count:SetPoint("TOPLEFT",widget,"TOPLEFT",12,-floor(23*scale+.5))
-    widget.targetText:SetWidth(max(66,w*.53))
-    widget.subtitle:SetWidth(w-22)
-    widget.progress:SetHeight(max(4,floor(6*scale+.5)))
+    local size=clamp(widget:GetWidth(),minSize,maxSize,166)
+    local circle=AT.GetKillToLevelShape()=="circle"
+    if widget.shape~=circle then
+        widget.shape=circle
+        -- Single 512x256 atlas; each half has its own transparent edge.
+        widget.plate:SetTexCoord(circle and .5 or 0,circle and 1 or .5,0,1)
+    end
+    local width=floor(size*(circle and .77 or .86))
+    widget.count:ClearAllPoints()
+    widget.count:SetPoint("CENTER",widget,"CENTER",0,floor(size*.14+.5))
+    widget.subtitle:ClearAllPoints()
+    widget.subtitle:SetPoint("CENTER",widget,"CENTER",0,-floor(size*.15+.5))
+    fitLabel(widget.count,widget.countValue or "— kills",width,size*.21,17)
+    fitLabel(widget.subtitle,widget.xpValue or "— XP/kill",width,size*.147,13)
+    grip:ClearAllPoints()
+    local inset=circle and floor(size*.145+.5) or 6
+    grip:SetPoint("BOTTOMRIGHT",widget,"BOTTOMRIGHT",-inset,inset)
+end
+function AT.SetKillToLevelShape(shape)
+    if not AT.db or shape~="circle" and shape~="square" then return false end
+    AT.db.killToLevelShape=shape
+    if widget then reflow() end
+    return true
+end
+local resize
+local function pointer()
+    if not GetCursorPosition then return end
+    local ok,x,y=pcall(GetCursorPosition)
+    if ok and num(x) and num(y) then return x,y end
+end
+local function stopResize()
+    if not resize then return end
+    resize=nil
+    grip:SetScript("OnUpdate",nil)
+    grip:SetAlpha(0)
+    savePosition()
+end
+local function changeSize(self)
+    if not resize then return end
+    if IsMouseButtonDown and read(IsMouseButtonDown,"LeftButton")==false then stopResize();return end
+    local x,y=pointer()
+    if not x or not y then return end
+    -- The resize handle follows the dominant drag axis; a square/circle
+    -- stays square at every size, never stretched into an oval.
+    local dx,dy=(x-resize.x)/resize.scale,(resize.y-y)/resize.scale
+    local delta=math.abs(dx)>=math.abs(dy) and dx or dy
+    local size=floor(clamp(resize.size+delta,minSize,maxSize,resize.size)+.5)
+    if widget:GetWidth()~=size or widget:GetHeight()~=size then widget:SetSize(size,size) end
+end
+local function beginResize()
+    if resize then return end
+    local x,y=pointer()
+    local scale=num(read(widget.GetEffectiveScale,widget))
+    if not x or not y or not scale or scale<=0 then return end
+    local left,top=num(read(widget.GetLeft,widget)),num(read(widget.GetTop,widget))
+    local parentLeft,parentBottom=num(read(UIParent.GetLeft,UIParent)),num(read(UIParent.GetBottom,UIParent))
+    if not left or not top or not parentLeft or not parentBottom then return end
+    resize={x=x,y=y,scale=scale,size=widget:GetWidth()}
+    widget:ClearAllPoints()
+    widget:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",left-parentLeft,top-parentBottom)
+    grip:SetScript("OnUpdate",changeSize)
+end
+local function setWidgetValues(count,xp)
+    if widget.countValue~=count or widget.xpValue~=xp then
+        widget.countValue,widget.xpValue=count,xp
+        widget.count:SetText(count);widget.subtitle:SetText(xp)
+        reflow()
+    end
 end
 local function makeWidget()
     if widget then return end
-    local f=CreateFrame("Frame","NQTKillToLevelWidget",UIParent,"BackdropTemplate")
+    local f=CreateFrame("Frame","NQTKillToLevelWidget",UIParent)
     widget=f
-    f:SetSize(clamp(AT.db.killToLevelWidth,170,420,238),clamp(AT.db.killToLevelHeight,92,220,116))
+    local size=widgetSize()
+    f:SetSize(size,size)
     f:SetPoint("CENTER",UIParent,"CENTER",clamp(AT.db.killToLevelX,-10000,10000,230),clamp(AT.db.killToLevelY,-10000,10000,-150))
-    f:SetMovable(true);f:SetResizable(true);f:SetClampedToScreen(true);f:EnableMouse(true)
-    if f.SetResizeBounds then f:SetResizeBounds(170,92,420,220)
-    else if f.SetMinResize then f:SetMinResize(170,92) end;if f.SetMaxResize then f:SetMaxResize(420,220) end end
+    f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(true)
     f:SetFrameStrata("MEDIUM")
-    f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
-    f:SetBackdropColor(.055,.07,.10,.96);f:SetBackdropBorderColor(.32,.39,.48,.95)
-    local accent=f:CreateTexture(nil,"ARTWORK");accent:SetColorTexture(.16,.81,.70,1);accent:SetHeight(2)
-    accent:SetPoint("TOPLEFT",1,-1);accent:SetPoint("TOPRIGHT",-1,-1)
+    f.plate=f:CreateTexture(nil,"BACKGROUND")
+    f.plate:SetAllPoints(f)
+    f.plate:SetTexture([[Interface\AddOns\NQT\KillToLevelPlate]])
     local function label(template)
         local x=f:CreateFontString(nil,"OVERLAY",template)
-        x:SetJustifyH("LEFT");return x
+        x:SetJustifyH("CENTER");x:SetJustifyV("MIDDLE")
+        if x.SetWordWrap then x:SetWordWrap(false) end
+        return x
     end
-    f.title=label("GameFontNormalSmall");f.title:SetPoint("TOPLEFT",12,-8);f.title:SetText("KILL TO LEVEL");f.title:SetTextColor(.36,.88,.78)
-    f.targetText=label("GameFontHighlightSmall");f.targetText:SetPoint("TOPRIGHT",-10,-8);f.targetText:SetJustifyH("RIGHT");f.targetText:SetTextColor(.74,.79,.86)
-    if f.targetText.SetWordWrap then f.targetText:SetWordWrap(false) end
     f.count=label("GameFontNormalHuge");f.count:SetTextColor(1,.86,.48)
-    f.subtitle=label("GameFontHighlightSmall");f.subtitle:SetPoint("BOTTOMLEFT",12,19);f.subtitle:SetTextColor(.78,.82,.87)
-    if f.subtitle.SetWordWrap then f.subtitle:SetWordWrap(false) end
-    f.progress=CreateFrame("StatusBar",nil,f)
-    f.progress:SetPoint("BOTTOMLEFT",12,9);f.progress:SetPoint("BOTTOMRIGHT",-15,9)
-    f.progress:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8");f.progress:SetStatusBarColor(.16,.81,.70,.9)
-    f.progress:SetMinMaxValues(0,1)
-    local track=f.progress:CreateTexture(nil,"BACKGROUND");track:SetAllPoints(f.progress);track:SetColorTexture(.18,.23,.30,1)
+    f.subtitle=label("GameFontHighlightLarge");f.subtitle:SetTextColor(.93,.99,1)
     f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart",function(self)self:StartMoving()end)
+    f:SetScript("OnDragStart",function(self)if not resize then self:StartMoving() end end)
     f:SetScript("OnDragStop",function(self)self:StopMovingOrSizing();savePosition()end)
-    grip=CreateFrame("Button",nil,f);grip:SetPoint("BOTTOMRIGHT",0,0);grip:SetSize(18,18)
-    local g=grip:CreateTexture(nil,"ARTWORK");g:SetAllPoints();g:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-    grip:SetScript("OnMouseDown",function(_,button)if button=="LeftButton" then f:StartSizing("BOTTOMRIGHT")end end)
-    grip:SetScript("OnMouseUp",function()f:StopMovingOrSizing();savePosition();reflow()end)
+    grip=CreateFrame("Button",nil,f);grip:SetSize(19,19)
+    local g=grip:CreateTexture(nil,"ARTWORK");g:SetAllPoints();g:SetTexture([[Interface\ChatFrame\UI-ChatIM-SizeGrabber-Up]])
+    g:SetVertexColor(.78,.91,.93,.78)
+    grip:SetAlpha(0)
+    grip:SetScript("OnEnter",function()grip:SetAlpha(1)end)
+    grip:SetScript("OnLeave",function()if not resize then grip:SetAlpha(0) end end)
+    grip:SetScript("OnMouseDown",function(_,button)if button=="LeftButton" then beginResize() end end)
+    grip:SetScript("OnMouseUp",function()stopResize();grip:SetAlpha(0)end)
     f:SetScript("OnSizeChanged",reflow)
-    f:SetScript("OnHide",function(self)self:StopMovingOrSizing();if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+    f:SetScript("OnHide",function(self)
+        stopResize();self:StopMovingOrSizing()
+        grip:SetAlpha(0)
+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
     f:SetScript("OnEnter",function(self)
+        grip:SetAlpha(1)
         if GameTooltip and GameTooltip.SetOwner then
             GameTooltip:SetOwner(self,"ANCHOR_TOP")
             GameTooltip:SetText("Kill-to-Level Counter",.36,.88,.78)
-            GameTooltip:AddLine("Drag the widget to move it. Drag its bottom-right corner to resize.",1,1,1,true)
-            GameTooltip:AddLine("Uses up to three recent named kill XP awards matched to the same observed target type and level. Estimates change with rested XP, group and other bonuses.",.75,.8,.86,true)
+            if self.sampleTarget then GameTooltip:AddLine(self.sampleTarget,1,1,1,true) end
+            if self.sampleMessage then GameTooltip:AddLine(self.sampleMessage,.75,.8,.86,true) end
+            GameTooltip:AddLine("Drag to move. Drag the lower-right grip to resize. Choose Square or Circle in General.",.75,.8,.86,true)
             GameTooltip:Show()
         end
     end)
-    f:SetScript("OnLeave",function()if GameTooltip then GameTooltip:Hide()end end)
+    f:SetScript("OnLeave",function()
+        if not resize then grip:SetAlpha(0) end
+        if GameTooltip then GameTooltip:Hide()end
+    end)
+    setWidgetValues("— kills","— XP/kill")
     reflow();f:Hide()
 end
 local function render()
@@ -333,27 +419,28 @@ local function render()
     local last=absent and playerContext()~=nil and lastEstimate
     if last and (not samples[last.key] or now()-(samples[last.key].at or 0)>1200) then last=nil end
     local shown=live or last
-    widget.targetText:SetText(live and live.name or shown and ("Last: "..shown.name) or "No enemy target")
+    widget.sampleTarget=live and live.name or shown and ("Last: "..shown.name) or nil
+    local killText,xpText="— kills","— XP/kill"
     if not xp or not maximum then
-        widget.count:SetText("—");widget.subtitle:SetText("XP unavailable / max level");widget.progress:SetValue(0)
+        widget.sampleMessage="XP unavailable or max level."
     else
         local remaining=max(0,maximum-xp)
-        widget.progress:SetValue(xp/maximum)
         local row=shown and samples[shown.key]
         if row and row.at and now()-row.at<=1200 and #row>0 then
             local sum=0;for _,n in ipairs(row)do sum=sum+n end
             local average=sum/#row
             local count=average>0 and ceil(remaining/average) or nil
-            widget.count:SetText(count and (count>99999 and "99k+" or tostring(count)).." kills" or "—")
-            widget.subtitle:SetText(compact(average)..(row.estimated and " est. XP/kill  •  " or " XP/kill  •  ")..compact(remaining).." XP to go")
+            if count then killText=(count>99999 and "99k+" or tostring(count))..(count==1 and " kill" or " kills") end
+            xpText=compact(average).." XP/kill"
+            widget.sampleMessage=(row.estimated and "Estimated from the recently observed target and named kill XP. " or
+                "Average of recent matched kill XP. ")..compact(remaining).." XP remaining. Bonuses can change the estimate."
         elseif live then
-            widget.count:SetText("— kills")
-            widget.subtitle:SetText("Kill target to calibrate XP")
+            widget.sampleMessage="Kill this target once to calibrate XP."
         else
-            widget.count:SetText("— kills")
-            widget.subtitle:SetText(compact(remaining).." XP to next level")
+            widget.sampleMessage="Select an XP-awarding target and kill it to calibrate."
         end
     end
+    setWidgetValues(killText,xpText)
     widget:Show()
 end
 function AT.RefreshKillToLevel()

@@ -4,6 +4,7 @@ local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleTe
 local playerILVLOpen
 local ammoPreviewButton
 local gatherStyleButtons={}
+local killShapeButtons={}
 local gatherColorSwatches={}
 local stoneNames={off="Off",spellstone="Spellstone",firestone="Firestone"}
 local titleColor={.97,.81,.50}
@@ -32,6 +33,10 @@ local function refreshPanel()
         local active=AT.db.enabled and AT.db.playerILVLEnabled
         checks.playerILVLFloating:SetEnabled(not not active)
         playerILVLOpen:SetEnabled(not not active)
+    end
+    if AT.GetKillToLevelShape then
+        local shape=AT.GetKillToLevelShape()
+        for key,b in pairs(killShapeButtons) do b:SetNQTSelected(shape==key);b:SetEnabled(AT.db.enabled~=false) end
     end
     if AT.GetGathererStyle then
         local style=AT.GetGathererStyle()
@@ -496,7 +501,7 @@ local function buildPanel()
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
         "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
-    local contentHeights={470,480,390,405,340,515,485,220,235,720}
+    local contentHeights={520,480,390,405,340,515,485,220,235,720}
     local function showPage(which)
         for i,container in ipairs(containers) do
             container:SetShown(i==which)
@@ -995,7 +1000,15 @@ local function buildPanel()
 
 
     option(general,"killToLevelEnabled","Enable Kill-to-Level Counter",-308,
-        "Show an estimated kill count for your current target using recent observed XP for the same name, level and creature classification. Drag the widget to move it; drag the bottom-right corner to resize. Off by default.",14,278)
+        "Show the estimated kills to level and XP per kill using recent matched kill XP. Drag the widget to move it or the lower-right grip to resize. Off by default.",14,278)
+    shellText(general,"Widget shape",19,controlY(-337)-5,13,{.87,.78,.62})
+    for i,spec in ipairs({{"square","Square"},{"circle","Circle"}}) do
+        local key=spec[1]
+        killShapeButtons[key]=setupButton(general,spec[2],84,125+(i-1)*90,-333,function()
+            if AT.SetKillToLevelShape then AT.SetKillToLevelShape(key) end
+            refreshPanel()
+        end,false,"Set the shape of the Kill-to-Level Counter. Position, size and calibrated XP are retained.")
+    end
     option(general,"groupEscortConfirm","Confirm group escort quests",-291,
         "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",310,250)
     option(general,"dungeonFinderTools","Enable LFG Filters",-257,
