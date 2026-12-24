@@ -1,6 +1,6 @@
-## Nexus Quest Tools 1.5.2342 — Forever
+## Nexus Quest Tools 1.5.2343 — Top 10 Level Guide area comparison
 
-- Level Guide: keep confirmed ordinary outdoor and mapped dungeon pickups in preview during flights, instances, and unavailable travel-state reads. Preserve the known quest reward and identity without advertising a currently usable pickup; revalidate when the player returns to the world, and explain why the pickup is not currently actionable.
-- Quest-log capacity: when a native aggregate quest count is unavailable, calculate space only from rows that have a readable native Boolean header classification and valid distinct quest IDs. Do not turn partial row information into an exact free-slot count. Native aggregate and pending-slot consistency handling unchanged.
-
-Offline validation: 2,028 transport-state checks (819 failed on the preceding release), 1,808 capacity checks (515 failed on the preceding release), 19 retained guided-batch contract assertions, and 117,358 packaged route/Journey assertions across 14 applicable suites. 136 Lua 5.1 modules compiled, 161 files verified, deterministic archive and reversible three-file patch. No actual game client or SavedVariables accessed.
+- Count current-level eligible, unfinished catalog quests including known locked follow-ups and held work, not only live pickups. Do not turn catalog references into available actions.
+- Separate regular and dungeon quest XP and counts; show named dungeon breakdowns, combined total and estimated completion duration/XP per hour. Count shared memberships once per zone. Rank combined XP bands with XP/hour factoring within comparable bands.
+- Prefer confirmed native rewards, same-character observations and exact-build estimates; visibly mark older reference estimates and unknown rewards. Modeled duration assumptions are explicitly labeled, not claimed as Wowhead measured time. XP/hour is unavailable when XP or duration coverage is incomplete.
+- Offline coverage: 462 source/fixture checks, 462 actual Top 10 entry and tooltip mock-client checks, 1,188 packaged catalog checks across five player levels; 117,358 retained packaged route/Journey regression checks unchanged. 136 Lua 5.1 files compile. No live client interaction.

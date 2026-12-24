@@ -1,48 +1,445 @@
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -6407,6 +6407,19 @@
+                             end
+                         end
+                     end
++                end
++                -- Read-only Top 10 catalog census: include eligible unfinished
++                -- quests with no currently known giver and locked follow-ups.
++                -- None of these records can create a start, route or pickup.
++                if canConsider and side>0 and historyLoaded and isDone==false and d and plausible
++                    and positive(minLevel) and minLevel<=level and positive(qLevel)
++                    and not (blockedStarts[q] or hiddenQuestIDs[q] or retired[q] or pending[q])
++                    and (not listedQuestIDs[q] or h) and (p.kind=="zone" or p.kind=="dungeon")
++                    and (p.kind~="dungeon" or not (positive(field(AT.GetLevelGuideDungeonPrerequisite(q,d,p),5))
++                        and field(AT.GetLevelGuideDungeonPrerequisite(q,d,p),5)~=side)) then
++                    p.top10Catalog=p.top10Catalog or {}
++                    p.top10Catalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,
++                        locked=not not pendingChain,held=h~=nil,offered=liveOffer==true}
+                 end
+                 if (isDone~=true or repeatHeld) and (h or liveOffer or recordedGiver or carriedLead or locked) then
+                     local failed=h~=nil and safe(Q and Q.IsFailed,q)
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -51,8 +51,11 @@
-         local seen={};n=0
-         for i=1,entries do
-             local row=read(Q and Q.GetInfo,i)
--            if type(row)~="table" or not ordinary(row.isHeader) then return end
--            if row.isHeader~=true then
-+            -- Without the aggregate quest count, every row needs a
-+            -- readable native Boolean classification. A quest ID on a
-+            -- partially loaded row is not proof that it is not a header.
-+            if type(row)~="table" or not ordinary(row.isHeader) or type(row.isHeader)~="boolean" then return end
-+            if row.isHeader==false then
-                 if not id(row.questID) or seen[row.questID] then return end
-                 seen[row.questID]=true;n=n+1
-             end
-diff --git a/NQT/LevelingActivityPlanner.lua b/NQT/LevelingActivityPlanner.lua
---- a/NQT/LevelingActivityPlanner.lua
-+++ b/NQT/LevelingActivityPlanner.lua
-@@ -109,6 +109,24 @@
-     ready.prepBelowBand=p.kind=="dungeon" and p.stage=="prep" and r.prepBelowBand==true or nil
-     if ready.prepAboveBand and ready.prepBelowBand then return end
-     local action=p.disposition=="actionable" and first.actionable and e.available>0
-+    -- A current quest offer is still useful preview evidence while the
-+    -- player is in a taxi or instance. It is not proof they can start
-+    -- an outdoor pickup now. Require an ordinary, current world state
-+    -- on both the initial decision and subsequent click revalidation.
-+    if action and first.kind=="pickup" and (p.stage=="expedition" or p.stage=="prep") then
-+        local outside=ordinary(context.inInstance) and context.inInstance==false
-+        local grounded=ordinary(context.onTaxi) and context.onTaxi==false
-+        if not outside or not grounded then
-+            action=false
-+            if ordinary(context.onTaxi) and context.onTaxi==true then
-+                blockers[#blockers+1]="Finish the flight before starting this pickup."
-+            elseif ordinary(context.inInstance) and context.inInstance==true then
-+                blockers[#blockers+1]="Leave the instance before starting this pickup."
-+            else
-+                blockers[#blockers+1]="Current travel status is not readable; this is a preview."
+@@ -3546,6 +3546,207 @@
+     c.totalCount=c.planCount+c.planZero+c.starts
+     return c
+ end
++-- Top 10 area-wide opportunity model. Separate from the actionable prospect
++-- reducer and Auto/Journey. A catalog projection never grants an action.
++do
++    local function quantity(v)
++        return ordinary(v) and type(v)=="number" and v==v and v>=0 and v<2147483648 and v%1==0
++    end
++    local function group()
++        return {count=0,xp=0,known=0,unknown=0,minutes=0,timed=0,wowhead=0,modeled=0,archived=0,conditional=0}
++    end
++    -- A publisher quest time limit is NOT a completion-time estimate.
++    -- Accept only an exact, separately sourced per-quest time record.
++    -- Otherwise estimate objective effort with explicit assumptions:
++    -- 3 minutes outdoor or 15 minutes dungeon overhead; 30s per
++    -- effort unit above the usual five-unit fixed overhead. Harder
++    -- quests use the existing relative challenge penalty. These are
++    -- assumptions, not measured completion times or full clear times.
++    function AT.EstimateTop10QuestMinutes(record,quest,data,dungeon,playerLevel)
++        local t=AT.ForeverTop10QuestTime and AT.ForeverTop10QuestTime[record.id]
++        if t and t.title==record.name and t.level==record.level and t.source=="Wowhead"
++            and type(t.url)=="string" and (t.url:match("^https://www%.wowhead%.com/forever/quest="..record.id.."[^%d]")
++                or t.url=="https://www.wowhead.com/forever/quest="..record.id)
++            and type(t.minutes)=="number" and t.minutes>0 and t.minutes<1440 and not record.held then
++            return t.minutes,"Wowhead"
++        end
++        if quest and quest.status=="Turn in" and quest.journeyLiveIncomplete~=true then return 2,"model" end
++        local base=dungeon and 15 or 3
++        local challenge=id(playerLevel) and id(record.level) and 1+.14*math.max(0,record.level-playerLevel-3) or 1
++        if quest and not quest.workEstimateIncomplete and ordinary(quest.work) and type(quest.work)=="number"
++            and quest.work>=0 and quest.work<100000 then
++            return (base+math.max(0,quest.work-5)*.5)*challenge,"model"
++        end
++        if not data or type(data[10])~="table" or record.held then return end
++        local minutes=base
++        for _,o in ipairs(data[10]) do
++            if not quantity(o[3]) or o[3]==0 then return end
++            if o[1]==1 then minutes=minutes+o[3]*.5
++            elseif o[1]==2 then minutes=minutes+o[3]*1.25
++            else minutes=minutes+math.min(o[3],3)*2.5 end
++        end
++        -- Dungeon quest estimates are individually summed, as requested;
++        -- they do not include group finder wait or shared-run savings.
++        return minutes*challenge,"model"
++    end
++    local function add(g,xp,quality,minutes,timing,conditional)
++        g.count=g.count+1
++        if quantity(xp) then g.xp=g.xp+xp;g.known=g.known+1
++        else g.unknown=g.unknown+1 end
++        if quality=="archived" then g.archived=g.archived+1 end
++        if minutes then
++            g.minutes=g.minutes+minutes;g.timed=g.timed+1
++            if timing=="Wowhead" then g.wowhead=g.wowhead+1 else g.modeled=g.modeled+1 end
++        end
++        if conditional then g.conditional=g.conditional+1 end
++    end
++    function AT.GetLevelingTop10ZoneTotals(snapshot,scope)
++        local result={}
++        if not (snapshot and snapshot.historyLoaded==true and id(snapshot.level) and snapshot.level<60) then return result end
++        local level=snapshot.level
++        local version,build=read(GetBuildInfo)
++        if version~="1.60.1" or not ordinary(build) then return result end
++        build=tonumber(build)
++        if build~=71542 and build~=71619 then return result end
++        local byName,byMap,records,best={},{},{},{}
++        for _,p in ipairs(snapshot.places or {}) do
++            if p.kind=="zone" and id(p.map) then byMap[p.map]=p
++            elseif p.kind=="dungeon" and safeTitle(p.name) then byName[p.name]=p end
++            for _,q in ipairs(p.quests or {}) do
++                if id(q.id) and (not best[q.id] or q.held and not best[q.id].held or q.confirmed and not best[q.id].confirmed) then best[q.id]=q end
++            end
++            for _,q in ipairs(p.lockedChains or {}) do
++                if id(q.id) and not best[q.id] then best[q.id]=q end
++            end
++            for qid,r in pairs(p.top10Catalog or {}) do
++                -- Capture is primary placement, not a clone per dungeon.
++                if id(qid) and r.id==qid and not records[qid] then records[qid]={place=p,record=r} end
 +            end
 +        end
++        -- Native-only, positively observed quests can also exist before
++        -- the static catalog catches up. Reuse the same census, never
++        -- query a remote offer or infer that it is available.
++        for _,p in ipairs(snapshot.places or {}) do
++            for _,q in ipairs(p.quests or {}) do
++                if id(q.id) and not records[q.id] and q.eligible==true and q.confirmed
++                    and (q.held or q.status=="Pick up") and safeTitle(q.name) and id(q.min) and id(q.level) then
++                    records[q.id]={place=p,record={id=q.id,name=q.name,min=q.min,level=q.level,
++                        held=q.held,offered=q.status=="Pick up"}}
++                end
++            end
++        end
++        local ids={}
++        for qid in pairs(records) do ids[#ids+1]=qid end
++        table.sort(ids)
++        for _,qid in ipairs(ids) do
++            local entry=records[qid]
++            local r,p,q=entry.record,entry.place,best[qid]
++            local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
++            local exactData=d and d[9]==r.name and d[2]==r.level and d or nil
++            if id(r.min) and r.min<=level and safeTitle(r.name) and id(r.level)
++                and snapshot.completed and snapshot.completed[qid]==false
++                and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[qid]
++                    or snapshot.pendingAccepted and snapshot.pendingAccepted[qid]
++                    or snapshot.retiredPending and snapshot.retiredPending[qid]
++                    or q and (q.journeyFailed or q.journeyUnavailable or q.journeyActiveRepeat))
++                and qid~=1878 then
++                local amount,quality
++                -- Never borrow a native payout from a mismatched identity.
++                if q and q.name==r.name and q.level==r.level and q.confirmed
++                    and (q.held or q.status=="Pick up") and not (q.levelingPayoutDelay or q.levelingReputationDelay)
++                    and (quantity(q.exactXP) and q.exactXP>0 or q.exactXP==0 and q.levelingNoPayout) then
++                    amount,quality=q.exactXP,"reported"
++                elseif scope and AT.ReadLevelGuideCurrentObservedXP then
++                    local v,conflict=AT.ReadLevelGuideCurrentObservedXP(qid,level,scope)
++                    if conflict then quality="conflict" elseif quantity(v) and v>0 then amount,quality=v,"observed" end
++                end
++                if exactData and amount==nil and quality~="conflict" and AT.EstimateLevelGuideQuestRewardForBuild then
++                    amount,quality=AT.EstimateLevelGuideQuestRewardForBuild(qid,level,r.name,r.level,build)
++                end
++                -- A prior build can supply an explicitly labeled estimate,
++                -- never a claim of a current or confirmed reward.
++                if exactData and amount==nil and quality~="conflict" and AT.EstimateLevelGuideQuestReward71542 then
++                    amount=AT.EstimateLevelGuideQuestReward71542(qid,level,r.name,r.level)
++                    if amount~=nil then quality="archived" end
++                end
++                local membership=read(AT.ForeverDungeonsForQuest,qid)
++                local targets={}
++                if type(membership)=="table" then
++                    for _,name in ipairs(membership) do
++                        local instance=byName[name]
++                        local map=read(AT.GetDungeonEntranceZone,name)
++                        if not id(map) then map=instance and instance.map end
++                        if byMap[map] then
++                            local names=targets[map] or {}
++                            targets[map]=names
++                            local duplicate=false
++                            for _,n in ipairs(names) do if n==name then duplicate=true;break end end
++                            if not duplicate then names[#names+1]=name end
++                        end
++                    end
++                elseif p.kind=="dungeon" then
++                    local map=read(AT.GetDungeonEntranceZone,p.name)
++                    if not id(map) then map=p.map end
++                    if byMap[map] then targets[map]={p.name} end
++                elseif byMap[p.map] then targets[p.map]={} end
++                for map,names in pairs(targets) do
++                    local zone=result["zone:"..map]
++                    if not zone then
++                        zone={outdoor=group(),dungeon=group(),total=group(),dungeons={},seen={},place=byMap[map]}
++                        result["zone:"..map]=zone
++                    end
++                    -- Count the same reward once per zone, even when it
++                    -- has multiple dungeon memberships or duplicate starts.
++                    local variant=q and q.variantKey
++                    if not zone.seen[qid] and not (variant and zone.seen[variant]) then
++                        zone.seen[qid]=true
++                        if variant then zone.seen[variant]=true end
++                        local conditional=r.locked or not (r.held or r.offered)
++                            or q and (q.levelingPayoutDelay or q.levelingReputationDelay)
++                        local minutes,timing=AT.EstimateTop10QuestMinutes(r,q,exactData,#names>0,level)
++                        add(zone.total,amount,quality,minutes,timing,conditional)
++                        if #names>0 then
++                            add(zone.dungeon,amount,quality,minutes,timing,conditional)
++                            table.sort(names)
++                            local name=table.concat(names," / ")
++                            zone.dungeons[name]=zone.dungeons[name] or group()
++                            add(zone.dungeons[name],amount,quality,minutes,timing,conditional)
++                        else add(zone.outdoor,amount,quality,minutes,timing,conditional) end
++                    end
++                end
++            end
++        end
++        for _,z in pairs(result) do
++            local t=z.total
++            if t.unknown==0 and t.timed==t.count and t.minutes>0 then t.xpHour=math.floor(t.xp*60/t.minutes+.5) end
++            z.seen=nil
++        end
++        return result
 +    end
-     if first.kind=="pickup" or first.kind=="open_item" then
-         if context.slots==0 then action=false;blockers[#blockers+1]="Free a quest-log slot before picking it up."
-         elseif not id(context.slots) then action=false;blockers[#blockers+1]="Quest-log space is not readable." end
++    -- Combined reward is the main rank basis. Rate breaks close comparisons
++    -- (within 10% of the highest XP in a band); unknown XP/time never imply
++    -- zero or artificially high efficiency. Bands keep sort transitive.
++    function AT.SortLevelingTop10ZoneTotals(areas,stats)
++        local highest=0
++        for _,a in ipairs(areas) do local s=stats[a.id];if s then highest=math.max(highest,s.total.xp) end end
++        local band=math.max(1,highest*.1)
++        table.sort(areas,function(a,b)
++            local x,y=stats[a.id],stats[b.id]
++            if not x or not y then if not x and not y then return a.id<b.id end;return x~=nil end
++            x,y=x.total,y.total
++            if (x.known>0)~=(y.known>0) then return x.known>0 end
++            local xb,yb=math.max(0,math.ceil(x.xp/band)-1),math.max(0,math.ceil(y.xp/band)-1)
++            if xb~=yb then return xb>yb end
++            if (x.xpHour~=nil)~=(y.xpHour~=nil) then return x.xpHour~=nil end
++            if x.xpHour and x.xpHour~=y.xpHour then return x.xpHour>y.xpHour end
++            if x.xp~=y.xp then return x.xp>y.xp end
++            if x.unknown~=y.unknown then return x.unknown<y.unknown end
++            return a.id<b.id
++        end)
++        return areas
++    end
++end
++
+ function AT.SortLevelingTop10XP(areas,stats)
+     table.sort(areas,function(a,b)
+         local x,y=stats[a.id],stats[b.id]
+@@ -15326,6 +15527,17 @@
+         o:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
+         o:SetSize(width,height)
+     end
++    local function top10XP(g)
++        if not g or g.count==0 then return "0 XP" end
++        if g.known==0 then return "XP unknown" end
++        return rewardNumber(g.xp).." XP"..(g.unknown>0 and " +" or "")
++    end
++    local function top10Duration(g)
++        if not g or g.timed==0 then return "Time unknown" end
++        local m=math.ceil(g.minutes)
++        local t=m>=60 and ("%dh %02dm"):format(math.floor(m/60),m%60) or (m.."m")
++        return "Est. "..t..(g.timed<g.count and " +" or "")
++    end
+     local function compareColumns()
+         local width=math.floor(canvas:GetWidth()-OUTER_LEFT-OUTER_RIGHT-28)
+         -- One or two large cards; never the old seven-column dense table.
+@@ -15674,6 +15886,10 @@
+             caution=comparisonInk(row,"",{.79,.74,.64,1}),
+             live=comparisonInk(row,"",{.53,.87,.72,1}),
+             catalog=comparisonInk(row,"",{.83,.71,.49,1}),
++            splitOutdoor=comparisonInk(row,"",{.53,.87,.72,1}),
++            splitDungeon=comparisonInk(row,"",{.62,.78,.99,1}),
++            dungeonNames=comparisonInk(row,"",{.75,.83,.95,1}),
++            timeRate=comparisonInk(row,"",{1,.87,.53,1}),
+             liveBG=theme.fill(row,"BORDER",{.15,.22,.20,1}),
+             catalogBG=theme.fill(row,"BORDER",{.23,.19,.12,1}),
+             fit=theme.fill(row,"ARTWORK",{.23,.22,.18,1}),
+@@ -15684,6 +15900,7 @@
+         for _,color in ipairs({{.50,.78,.54,1},{.47,.68,.91,1},{.96,.73,.36,1}}) do
+             card.xp[#card.xp+1]=theme.fill(row,"ARTWORK",color)
+         end
++        card.dungeonNames:SetWordWrap(true)
+         card.total:SetWordWrap(false);card.total:SetJustifyH("RIGHT")
+         card.totalTag:SetJustifyH("RIGHT");card.caution:SetJustifyH("RIGHT")
+         card.hit=CreateFrame("Button",nil,row)
+@@ -15722,6 +15939,27 @@
+                 v.reported>0 and rewardNumber(v.reported) or "—",v.estimated>0 and rewardNumber(v.estimated) or "—"),.85,.91,.86,true)
+             if v.unknown>0 then GameTooltip:AddLine(v.unknown.." plan rewards unknown",.92,.77,.56,true) end
+             local c=v.stats
++            if c and c.zoneTotal then
++                local z=c.zoneTotal
++                GameTooltip:AddLine(("Regular quests: %d · %s"):format(z.outdoor.count,top10XP(z.outdoor)),.53,.87,.72,true)
++                GameTooltip:AddLine(("Dungeon quests: %d · %s"):format(z.dungeon.count,top10XP(z.dungeon)),.62,.78,.99,true)
++                local names={}
++                for n in pairs(z.dungeons) do names[#names+1]=n end
++                table.sort(names)
++                for _,n in ipairs(names) do
++                    local g=z.dungeons[n]
++                    GameTooltip:AddLine(("  %s: %d quests · %s · %s"):format(n,g.count,top10XP(g),top10Duration(g)),.75,.83,.95,true)
++                end
++                local t=z.total
++                GameTooltip:AddLine(("Total: %d quests · %s"):format(t.count,top10XP(t)),.98,.83,.46,true)
++                GameTooltip:AddLine(top10Duration(t)..(t.xpHour and (" · "..rewardNumber(t.xpHour).." XP/hr") or " · XP/hr unavailable"),.98,.83,.46,true)
++                GameTooltip:AddLine(("%d source-timed, %d modeled, %d time unknown; excludes queue waits and shared-run savings."):format(t.wowhead,t.modeled,t.count-t.timed),.83,.81,.74,true)
++                if t.conditional>0 then GameTooltip:AddLine(t.conditional.." catalog/conditional quests; check availability and prerequisites.",.92,.77,.56,true) end
++                if t.archived>0 then GameTooltip:AddLine(t.archived.." older-build XP estimates.",.92,.77,.56,true) end
++                if t.unknown>0 then GameTooltip:AddLine(t.unknown.." quest XP values unknown; subtotal only.",.92,.77,.56,true) end
++                GameTooltip:AddLine("Rank compares combined XP, then estimated rate in nearby XP bands. Click for available steps.",.79,.79,.73,true)
++                GameTooltip:Show();return
++            end
+             if c and c.starts>0 then
+                 GameTooltip:AddLine(("%d catalog starts · %s if offered"):format(c.starts,
+                     c.estimated>0 and (rewardNumber(c.estimated).." estimated XP")
+@@ -15750,12 +15988,12 @@
+         function card:Clear()
+             self.view=nil
+             for _,k in ipairs({"back","accent","iconBack","icon","total","totalTag","caution","live","catalog",
+-                "liveBG","catalogBG","fit","fitMarker","xpBack","hit"}) do self[k]:Hide() end
++                "liveBG","catalogBG","fit","fitMarker","xpBack","hit","splitOutdoor","splitDungeon","dungeonNames","timeRate"}) do self[k]:Hide() end
+             for _,bar in ipairs(self.xp) do bar:Hide() end
+         end
+         function card:Paint(item,ordinal,refRank,count,reported,estimated,unknown,catalog,level)
+             local width=comparison.cardWidth
+-            local height=AREA_ROW_HEIGHT+62
++            local height=AREA_ROW_HEIGHT+144
+             local color=ordinal and {.68,.55,.29,1} or refRank and {.39,.58,.81,1} or {.38,.37,.34,1}
+             if ordinal==1 or refRank==1 then color=ordinal==1 and {.98,.75,.31,1} or {.58,.77,.98,1} end
+             self.accent:SetColorTexture(unpack(color))
+@@ -15797,22 +16035,46 @@
+             column(self.live,row,16,59,chip-8,14);self.live:SetText(("Plan · %d"):format(count));self.live:Show()
+             column(self.catalog,row,22+chip,59,chip-8,14)
+             self.catalog:SetText(("Catalog · %d"):format(catalog and catalog.starts or 0));self.catalog:Show()
++            local z=catalog and catalog.zoneTotal
++            if z then
++                local t=z.total
++                self.totalTag:SetText("TOTAL EST. XP")
++                self.total:SetText(t.known>0 and rewardNumber(t.xp)..(t.unknown>0 and "+" or "") or "Unknown")
++                self.caution:SetText(t.unknown>0 and (t.unknown.." XP unknown") or
++                    t.archived>0 and (t.archived.." older est.") or "Including catalog")
++                self.live:SetText(("Quests · %d"):format(t.count))
++                self.catalog:SetText(("Plan · %d"):format(count))
++                column(self.splitOutdoor,row,10,79,width-20,15)
++                self.splitOutdoor:SetText(("Regular · %d quests · %s"):format(z.outdoor.count,top10XP(z.outdoor)));self.splitOutdoor:Show()
++                column(self.splitDungeon,row,10,97,width-20,15)
++                self.splitDungeon:SetText(("Dungeon · %d quests · %s"):format(z.dungeon.count,top10XP(z.dungeon)));self.splitDungeon:Show()
++                local names={}
++                for n in pairs(z.dungeons) do names[#names+1]=n end
++                table.sort(names)
++                for i,n in ipairs(names) do names[i]=n.." · "..top10XP(z.dungeons[n]) end
++                column(self.dungeonNames,row,10,114,width-20,31)
++                self.dungeonNames:SetText(#names>0 and table.concat(names,"  •  ") or "No dungeon quests");self.dungeonNames:Show()
++                column(self.timeRate,row,10,150,width-112,16)
++                self.timeRate:SetText(top10Duration(t)..(t.xpHour and ("  ·  "..rewardNumber(t.xpHour).." XP/hr") or "  ·  XP/hr unknown"));self.timeRate:Show()
++            else
++                for _,k in ipairs({"splitOutdoor","splitDungeon","dungeonNames","timeRate"}) do self[k]:Hide() end
++            end
+             local denom=comparison.cardScale
+             local bw=math.max(20,width-111)
+-            local parts={reported,estimated,catalog and catalog.estimated or 0}
++            local parts=z and {z.outdoor.xp,z.dungeon.xp,0} or {reported,estimated,catalog and catalog.estimated or 0}
+             local known=catalog and catalog.known>0 and id(denom)
+-            column(self.xpBack,row,10,82,bw,7);self.xpBack:SetShown(not not known)
++            column(self.xpBack,row,10,z and 168 or 82,bw,7);self.xpBack:SetShown(not not known)
+             local progress=0
+             for i,n in ipairs(parts) do
+                 local next=known and math.min(denom,progress+math.max(0,n)) or 0
+                 local left,right=known and math.floor(bw*progress/denom+.5) or 0,known and math.floor(bw*next/denom+.5) or 0
+-                column(self.xp[i],row,10+left,82,math.max(1,right-left),7)
++                column(self.xp[i],row,10+left,z and 168 or 82,math.max(1,right-left),7)
+                 self.xp[i]:SetShown(not not known and right>left)
+                 progress=next
+             end
+             for j=2,#headings do row.comparison[j]:Hide() end
+             row.catalogFollowups:Hide();row.catalogUnknown:Hide()
+-            row.preview:ClearAllPoints();row.preview:SetPoint("TOPRIGHT",row,"TOPRIGHT",-9,-66)
++            row.preview:ClearAllPoints();row.preview:SetPoint("TOPRIGHT",row,"TOPRIGHT",-9,z and -149 or -66)
+             row.preview:SetSize(82,24);row.preview:SetFrameLevel(row:GetFrameLevel()+3)
+             if row.preview.bg then row.preview.bg:SetColorTexture(ordinal and .30 or .16,ordinal and .23 or .23,ordinal and .10 or .32,1) end
+             self.view={name=safeTitle(item.name) or "Leveling area",band=band and ("Level %d–%d"):format(item.lo,item.hi) or nil,
+@@ -20151,9 +20413,26 @@
+             local stamp=w.result.levelingOfferIdentity
+             local scope=stamp and read(AT.LevelGuideCurrentRewardScope,AT.char,stamp.guid,stamp.faction,level)
+             local other,materials,current,ranked={},{},nil,{}
++            local zoneTotals=AT.GetLevelingTop10ZoneTotals(w.result,scope)
++            local candidates,existing={},{}
++            for _,a in ipairs(areas) do candidates[#candidates+1]=a;existing[a.id]=true end
++            for key,z in pairs(zoneTotals) do
++                if not existing[key] then
++                    local p=z.place
++                    candidates[#candidates+1]={id=key,name=p.name,map=p.map,kind="zone",lo=p.lo,hi=p.hi,
++                        here=p.map==w.result.currentMap,rows={},sources={},blocked={},recorded={},
++                        prospects=true,confirmed=0,preferredCount=0,materialChecks=0,score=0}
++                end
++            end
+             catalogByArea={}
+-            for _,a in ipairs(areas) do
++            for _,a in ipairs(candidates) do
+                 local c=AT.GetLevelingTop10XPComparison(a,level,review,solo,w.result,scope)
++                local z=zoneTotals[a.id]
++                if z then
++                    local t=z.total
++                    c.zoneTotal=z;c.totalXP=t.xp;c.totalCount=t.count;c.totalUnknown=t.unknown
++                    c.known=t.known;c.archived=t.archived
++                end
+                 catalogByArea[a.id]=c
+                 if a.here and a.id==w.result.currentPlaceID and AT.LevelingPartyDeferredArea(a) then current=a end
+                 if c.totalCount>0 and c.known>0 then ranked[#ranked+1]=a
+@@ -20163,12 +20442,14 @@
+                     other[#other+1]=a
+                 end
+             end
+-            AT.SortLevelingTop10XP(ranked,catalogByArea)
++            if next(zoneTotals) then
++                AT.SortLevelingTop10ZoneTotals(ranked,zoneTotals)
++            else AT.SortLevelingTop10XP(ranked,catalogByArea) end
+             for i,a in ipairs(ranked) do
+                 if #output>=10 then break end
+                 output[#output+1]=a
+                 local c=catalogByArea[a.id]
+-                if c.starts>0 then catalogRanks[a.id]=i
++                if c.starts>0 or c.zoneTotal and c.zoneTotal.total.conditional>0 then catalogRanks[a.id]=i
+                 else comparisonRanks[a.id]=i end
+             end
+             table.sort(materials,function(a,b)
+@@ -20256,7 +20537,7 @@
+             or comparisonRanks and #output>0 and (questlogSlots(C_QuestLog,w.result)==0
+                     and "Quest log full. Plan ahead; catalog starts and XP are not confirmed."
+                 or w.result.pickupCapacity=="unknown" and "Check quest-log space. Confirmed plans and catalog checks are labeled separately."
+-                or next(catalogRanks) and "XP = reported rewards; EST. XP includes estimates. Incomplete totals are subtotals."
++                or next(catalogRanks) and "Combined quest XP and estimated rate. Hover for dungeon breakdown, timing and coverage."
+                 or not next(comparisonRanks) and groupComparisons
+                     and "Confirmed group offers are shown without a rank for this party choice."
+                 or "Plan totals use your party choice. Preview other offers. Active and completed quests are excluded.")
+@@ -20553,9 +20834,9 @@
+         if preview then output=areaPicker.previewBoard:FilteredRows(output,areaPicker.catalogPreview) end
+         local available=frameHeight-AREA_FOOTER_INSET-AREA_BUTTON_HEIGHT-AREA_FOOTER_GAP
+             -(preview and areaPicker.previewBoard.rowTop or AREA_ROW_TOP)
+-            -(comparing and AREA_ROW_HEIGHT+62 or preview and 66 or AREA_ROW_HEIGHT)
++            -(comparing and AREA_ROW_HEIGHT+144 or preview and 66 or AREA_ROW_HEIGHT)
+         local slots=math.min(PAGE,(comparing and comparison.cardColumns or 1)
+-            *math.max(1,1+math.floor(available/(comparing and AREA_ROW_STRIDE+64 or preview and 71 or AREA_ROW_STRIDE))))
++            *math.max(1,1+math.floor(available/(comparing and AREA_ROW_STRIDE+146 or preview and 71 or AREA_ROW_STRIDE))))
+         if slots~=areaPageSize then
+             areaPage=1+math.floor(((areaPage-1)*areaPageSize)/slots)
+             areaPageSize=slots
+@@ -20609,8 +20890,8 @@
+             row:ClearAllPoints()
+             if comparing then
+                 row:SetPoint("TOPLEFT",14+((i-1)%comparison.cardColumns)*(comparison.cardWidth+8),
+-                    -AREA_ROW_TOP-math.floor((i-1)/comparison.cardColumns)*(AREA_ROW_STRIDE+64))
+-                row:SetSize(comparison.cardWidth,AREA_ROW_HEIGHT+62)
++                    -AREA_ROW_TOP-math.floor((i-1)/comparison.cardColumns)*(AREA_ROW_STRIDE+146))
++                row:SetSize(comparison.cardWidth,AREA_ROW_HEIGHT+144)
+             elseif preview then
+                 local board=areaPicker.previewBoard
+                 row:SetPoint("TOPLEFT",board.rowX,-board.rowTop-(i-1)*71)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -50,8 +447,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2341
-+## Version: 1.5.2342
+-## Version: 1.5.2342
++## Version: 1.5.2343
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
