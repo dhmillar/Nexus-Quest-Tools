@@ -1,276 +1,265 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -7453,8 +7453,10 @@
- local function questSearchReferenceXP(id,row,e)
-     -- Only same-quest, same-character-level observations from the existing
-     -- Guide tables. Do not run the population fit for an unconfirmed quest.
-+    if e.build==71619 and (field(e.progress.hiddenLogged,id) or field(e.progress.logged,id)) then return end
-     local data=field(AT.ForeverLevelGuideQuests,id)
-     local minLevel,qLevel=field(data,1),field(data,2)
-+    if e.build==71619 and field(row,"level")~=nil and field(row,"level")~=qLevel then return end
-     if not (positive(minLevel) and minLevel<=e.level and positive(qLevel)
-         and (qLevel<=60 or e.build==71619)
-         and (e.green and qLevel>=e.level-e.green or e.sameLevelReference and qLevel==e.level
-@@ -7477,7 +7479,7 @@
-         -- Exact current source only, never promote an inactive catalogue
-         -- reference to a confirmed available or character-reported reward.
-         local amount,quality=AT.EstimateLevelGuideQuestRewardForBuild(id,e.level,field(row,"title"),qLevel,e.build)
--        return quality=="current" and questSearchXpNumber(amount) or nil
-+        if quality=="current" and number(amount) and amount>=0 and amount%1==0 then return amount end
+diff --git a/NQT/EscortConfirm.lua b/NQT/EscortConfirm.lua
+--- a/NQT/EscortConfirm.lua
++++ b/NQT/EscortConfirm.lua
+@@ -3,7 +3,7 @@
+ -- The game's party-start QUEST_ACCEPT_CONFIRM dialog remains untouched.
+ -- Never accept from an event, timer, another addon, or a direct Lua action.
+ local KEY="NQT_GROUP_ESCORT_CONFIRM"
+-local frame,button,original,wrapper,pending
++local frame,button,original,wrapper,pending,ownedDialog
+ local notified=false
+ local function ordinary(v)
+     if type(issecretvalue)~="function" then return true end
+@@ -59,6 +59,16 @@
+         if ok and ordinary(v) and v==84 then return "escort" end
      end
-     local db=AT.NQTDB
-     local reference=questSearchXpNumber(field(field(field(db,"GuideMeasuredQuestXP"),id),e.level))
-diff --git a/NQT/LevelGuideQuestSearch.lua b/NQT/LevelGuideQuestSearch.lua
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -46,6 +46,13 @@
-         local partial=filterHeader and (xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0)
-         local amount=((e>0 or estimated) and "Est. " or "")..formattedXP(r+e).." XP"
-         return partial and amount.." + ?" or "Remaining: "..amount
-+    end
-+    -- A source-backed inactive catalogue reference is not a confirmed
-+    -- available reward. Show a separate, compact reference label instead
-+    -- of concealing all known catalogue XP behind "unknown".
-+    if not data.unavailable and xpInt(data.referenceCount)>0 then
-+        local reference=(filterHeader and "Catalog ref: " or "Ref. ")..formattedXP(data.referenceXP).." XP"
-+        return filterHeader and xpInt(data.unknownCount)>0 and reference.." + ?" or reference
-     end
-     if xpInt(data.unknownCount)>0 or xpInt(data.referenceCount)>0 or data.unavailable then return "Remaining: unknown" end
-     return "Remaining: none known"
-@@ -2665,7 +2672,8 @@
-             local scene,build=currentFilterScene(self)
-             if scene then
-                 shown.compact={scene=scene,build=build,race=scene.race,class=scene.class,rows=picks,count=completed,confirmed={},
--                    xp=xp and not xp.unavailable and xp or nil,historyRows=filterStats and filterStats.historyRows}
-+                    xp=xp and not xp.unavailable and xp or nil,historyRows=filterStats and filterStats.historyRows,
-+                    edges=data.matchedEdges}
-             end
-         end
-         -- The exact deliberate query already counted every match, across
-@@ -3478,6 +3486,7 @@
-         if self.levelReward~=change or self.tree~=change.tree or self.treeRevision~=self.progressRevision
-             or self.guideXPSource~=change.source or self.owner~=change.owner or self.character~=change.guid
-             or not (self:IsShown() and absolute(chainRewardBar)) then return end
-+        if e and e.build==71619 and (e.race~=change.race or e.class~=change.class) then e=nil end
-         local xp=change.capped and {levelOnlyCap=true}
-             or e and tab(invoke(AT.ReuseLevelGuideQuestSearchLevelXP,
-                 self.treeXPRows,self.treeXPEdges,e,self.treeXPSnapshot,change.source,raw))
-@@ -3487,6 +3496,9 @@
-         end
-         if xp then
-             self.levelReward=nil
-+            if e and e.valid and e.owner==change.owner and e.guid==change.guid and e.level==change.level then
-+                self.lastRewardScope={owner=e.owner,guid=e.guid,faction=e.faction,level=e.level}
-+            end
-             -- Keep an existing exact earned projection; do not recompute
-             -- payout history just to change a remaining-reward label.
-             if not change.capped then
-@@ -3494,6 +3506,93 @@
-                     xp=xp,earned=self.shownChainEarned}
-             end
-         end
-+    end
-+    -- Reprice only an unchanged, fully drawn, small filter on a verified
-+    -- current-build level transition. Reuse the stored deliberate query
-+    -- membership/edges and one fresh bounded native log snapshot; never
-+    -- issue a new hidden list query or promote a chain reward to the filter.
-+    function pane:RepriceCompactLevelFilter(change,progress,e,raw)
-+        local shown=self.shownRewardFilter
-+        local c=shown and shown.compact
-+        local old=self.treeXPSnapshot
-+        local scene,build=currentFilterScene(self)
-+        local prior=self:CurrentPaidFilterStats()
-+        if not (c and build==71619 and c.build==build and not change.capped and not change.outstandingPayment
-+            and tab(c.edges) and #c.edges<=192 and #c.rows>0 and #c.rows<=8
-+            and self.leftMode=="map" and absolute(catalogStats) and self.resultOffset==0
-+            and self.resultTotal==#c.rows and self.resultTotal<=self.resultCap
-+            and shown.query==trim(search:GetText() or "") and self.zone==shown.zone
-+            and self.tree==change.tree and self.treeQuest==self.selected and self.treeRevision==self.progressRevision
-+            and e and e.valid==true and e.build==build and e.owner==self.owner and e.guid==self.character
-+            and e.level==change.level and e.raw==raw and raw==scene.rawMapID
-+            and scene.owner==c.scene.owner and scene.guid==c.scene.guid and scene.faction==c.scene.faction
-+            and scene.race==c.race and scene.class==c.class and scene.level==change.level
-+            and c.scene.level==change.priorLevel and c.scene.rawMapID==raw
-+            and progress and progress.typedOpenLog==true and progress.historyAvailable==true
-+            and old and old.typedOpenLog==true and old.historyAvailable==true
-+            and progress.owner==self.owner and progress.guid==self.character
-+            and old.owner==self.owner and old.guid==self.character
-+            and shown.earned and shown.earned.total==#c.rows and shown.earned.completed==c.count) then return end
-+        -- A payout or an acceptance receipt crossing the level boundary
-+        -- keeps its existing history owner. Do not discard it to reprice.
-+        if prior and (not prior.levelHistoryOnly or prior.level~=change.level or prior.completed~=c.count
-+            or prior.historyRows~=c.historyRows or prior.pending and next(prior.pending)
-+            or prior.historySettled and next(prior.historySettled) or prior.late and next(prior.late)) then return end
-+        local rewardRows,candidates,lateCandidates,confirmed={}, {}, {}, {}
-+        local count,selected=0,false
-+        for i,row in ipairs(c.rows) do
-+            local q=row.id
-+            local node=self.tree.rows[self.tree.index[q]]
-+            if not (idOf(q) and rows[i] and rows[i].quest==row and row.source=="catalog"
-+                and not row.currentPaidRepeat and node and node.id==q and node.title==row.title
-+                and not (tab(progress.hiddenLogged) and progress.hiddenLogged[q])
-+                and old.logged[q]==progress.logged[q]
-+                and (old.completed[q]==true)==(progress.completed[q]==true)) then return end
-+            if row==self.selectedRow and q==self.selected then selected=true end
-+            local state=node.state
-+            local paid=progress.completed[q]==true or tab(self.owner.levelGuideTurnIns) and self.owner.levelGuideTurnIns[q]==true
-+            if state=="completed" then
-+                if not paid or progress.logged[q] then return end
-+                count=count+1;confirmed[q]=true
-+            elseif paid then return
-+            elseif state=="ready" or state=="in_progress" then
-+                if progress.logged[q]~=state or invoke(C_QuestLog and C_QuestLog.IsOnQuest,q)~=true then return end
-+                candidates[q]=true
-+            elseif state=="failed" or state=="unavailable" then
-+                if progress.logged[q]~=state then return end
-+            elseif state=="not_completed" then
-+                if progress.logged[q] or progress.status[q]=="unknown" or progress.status[q]=="completed"
-+                    or not explicitFalse(C_QuestLog and C_QuestLog.IsOnQuest,q)
-+                    or not explicitFalse(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,q) then return end
-+                lateCandidates[q]=true
-+            else return end
-+            rewardRows[i]={id=q,title=row.title,level=row.level,source=row.source,status=state}
-+        end
-+        if not selected or count~=c.count then return end
-+        local earned=invoke(AT.SummarizeLevelGuideQuestSearchEarned,c.rows,progress)
-+        if not (earned and earned.total==#c.rows and earned.completed==count
-+            and earned.recorded==shown.earned.recorded and earned.xp==shown.earned.xp
-+            and earned.partial==shown.earned.partial) then return end
-+        local stats={candidates=candidates,lateCandidates=lateCandidates,captureHistory=true}
-+        local xp=tab(invoke(AT.SummarizeLevelGuideQuestSearchXP,rewardRows,c.edges,e,stats))
-+        if not xp or xp.unavailable or not stats.historyRows or self.shownRewardFilter~=shown
-+            or currentFilterScene(self)~=scene then return end
-+        c.scene,c.race,c.class,c.last,c.confirmed=scene,scene.race,scene.class,progress,confirmed
-+        c.xp,c.historyRows=xp,stats.historyRows
-+        stats.candidates,stats.lateCandidates=nil,nil
-+        stats.query,stats.zone,stats.character=shown.query,shown.zone,self.character
-+        stats.total,stats.completed,stats.complete=#c.rows,count,true
-+        stats.earned,stats.xp=earned,xp
-+        self.paidFilterStats=stats.rows and (next(stats.rows) or stats.lateRows and next(stats.lateRows)) and stats or nil
-+        self:PaintFilterStats(#c.rows,count,true,earned,xp)
-+        self.shownRewardFilter.compact=c
-+        if self.lastRewardScope and self.lastRewardScope.level~=e.level then
-+            self.lastRewardScope={owner=e.owner,guid=e.guid,faction=e.faction,level=e.level}
-+        end
-+        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(catalogStats) then
-+            tip(catalogStats,"Current quest filter",self.resultXPFootnote)
-+        end
-+        return true
-     end
-     function pane:FindSettledRewardLevelChange(owner,guid,previous,result)
-         local witness=self.lastRewardScope
-@@ -3506,7 +3605,7 @@
-             and idOf(a.level) and idOf(b.level) and a.level==previous.level and b.level==result.level
-             and a.level==witness.level and b.level>a.level and b.level<=60) then return end
-         return {owner=owner,guid=guid,source=result,tree=self.tree,capped=b.level==60,
--            level=b.level,priorLevel=a.level,faction=b.faction,raw=b.rawMapID}
-+            level=b.level,priorLevel=a.level,faction=b.faction,raw=b.rawMapID,race=a.race,class=a.class}
-     end
-     pane:SetScript("OnShow",function()
-         pane.paidFilterStats=nil;pane.levelReward=nil;pane:InvalidateProgress()
-@@ -3547,6 +3646,11 @@
-             self.rebinding=true;search:SetText("");self.rebinding=nil
-         end
-         local paidFilter=self:CurrentPaidFilterStats()
-+        if levelChange and paidFilter then
-+            levelChange.outstandingPayment=paidFilter.pending and next(paidFilter.pending)~=nil
-+                or paidFilter.historySettled and next(paidFilter.historySettled)~=nil
-+                or paidFilter.late and next(paidFilter.late)~=nil
-+        end
-         if paidFilter and levelChange and paidFilter.owner==levelChange.owner and paidFilter.guid==levelChange.guid
-             and paidFilter.faction==levelChange.faction and paidFilter.raw==levelChange.raw
-             and paidFilter.level==levelChange.priorLevel then
-@@ -3597,6 +3701,11 @@
-                 and self:ExactMapFilter()==searchMapPayout.id then
-                 exact,exactRevision,warm={id=searchMapPayout.id},self.progressRevision,true
-             end
-+        end
-+        -- An actual level transition can make more catalogue rows fit;
-+        -- the visible list's old level-scoped metadata must not be reused.
-+        if levelChange and self.leftMode=="search" then
-+            self.cachedResults,self.resultProgress,self.earnedFilter=nil,nil,nil
-         end
-         self:RefreshResults();self:RefreshTree(false,nil,nil,exact);self:RefreshPaidFilterStats()
-         self:RefreshMapCompletion()
-@@ -3634,10 +3743,23 @@
-         end
-         if levelChange then
-             local filter=self.shownRewardFilter
--            if self.leftMode=="map" and filter and filter.zone==self.zone and filter.query==trim(search:GetText() or "")
--                and absolute(catalogStats) then
--                -- The map shares the displayed header, but never rebuilds
--                -- a hidden list. No old-level numbers survive here.
-+            local e,raw,progress,repriced
-+            if self.leftMode=="map" and not levelChange.capped and self.selected
-+                and self.tree==levelChange.tree then
-+                local scene,build=currentFilterScene(self)
-+                if scene and build==71619 and scene.race==levelChange.race and scene.class==levelChange.class then
-+                    progress=tab(invoke(AT.GetLevelGuideQuestSearchSnapshot))
-+                    if progress and progress.typedOpenLog==true and progress.historyAvailable==true then
-+                        e=tab(invoke(AT.PrepareLevelGuideQuestSearchXP,self.guideXPSource,progress))
-+                        raw=scene.rawMapID
-+                        repriced=self:RepriceCompactLevelFilter(levelChange,progress,e,raw)
-+                    end
-+                end
-+            end
-+            if self.leftMode=="map" and not repriced and filter and filter.zone==self.zone
-+                and filter.query==trim(search:GetText() or "") and absolute(catalogStats) then
-+                -- Broad or changing filters still require their own visible
-+                -- census. Never retain old-level numbers on the map header.
-                 local xp=levelChange.capped and {levelOnlyCap=true}
-                 resultXP:SetText(xpHeadline(xp))
-                 self.resultXPFootnote=xpFootnote(filter.earned,xp,"All quests matching the current name and zone filters, across pages")
-@@ -3645,7 +3767,7 @@
-                     tip(catalogStats,"Current quest filter",self.resultXPFootnote)
-                 end
-             end
--            if self.tree==levelChange.tree and self.selected then self:RepaintSettledChainReward(levelChange) end
-+            if self.tree==levelChange.tree and self.selected then self:RepaintSettledChainReward(levelChange,e,raw) end
-         end
-         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
-         local recorded=active and (active.objectPreview or active.npcOfferPreview)
-diff --git a/NQT/LevelGuideQuestSearchData.lua b/NQT/LevelGuideQuestSearchData.lua
---- a/NQT/LevelGuideQuestSearchData.lua
-+++ b/NQT/LevelGuideQuestSearchData.lua
-@@ -1110,6 +1110,26 @@
-     local db=rewardRows and AT.NQTDB
-     local measured=db and db.GuideMeasuredQuestXP
-     local observed=db and db.GuideSameLevelObservedXP
-+    -- Current signed XP references do not require a historical payout in
-+    -- GuideMeasuredQuestXP. Retain identity/provenance from the already
-+    -- matched catalogue, not an invented row or another native quest scan.
-+    local referenceLevel
-+    if rewardRows and countProgress and type(field(snapshot,"current71619Titles"))=="table"
-+        and type(AT.EstimateLevelGuideQuestRewardForBuild)=="function" and type(GetBuildInfo)=="function" then
+     if escortText(objectiveText) then return "escort" end
++    -- A localized, blank or temporarily unreadable live objective must not
++    -- lose a source-verified escort identity on its exact signed build.
++    local witnesses=AT.EscortOfferObjectiveWitness
++    if type(witnesses)=="table" and type(GetBuildInfo)=="function" then
 +        local ok,version,build=pcall(GetBuildInfo)
-+        local level=call(AT.GetLiveLevelGuideLevel)
-+        if ok and plain(version) and version=="1.60.1" and plain(build)
-+            and (build==71619 or build=="71619") and id(level) and level<60 then referenceLevel=level end
++        local numeric=ok and ordinary(version) and version=="1.60.1" and ordinary(build)
++            and (type(build)=="string" or type(build)=="number") and tonumber(build)
++        local exact=numeric and witnesses[numeric]
++        if exact and exact[id]==true then return "escort" end
 +    end
-+    local function currentReference(row)
-+        if not referenceLevel or row.source~="catalog" or field(snapshot.hiddenLogged,row.id)
-+            or field(snapshot.logged,row.id) then return false end
-+        local model=field(AT.ForeverLevelGuideQuests,row.id)
-+        if not model or field(model,9)~=row.title or not id(field(model,2)) or field(model,2)~=row.level then return false end
-+        local amount,quality=AT.EstimateLevelGuideQuestRewardForBuild(row.id,referenceLevel,row.title,model[2],71619)
-+        return quality=="current" and plain(amount) and type(amount)=="number"
-+            and amount>=0 and amount<2147483648 and amount%1==0
+     if AT.EscortOfferPartyStart and AT.EscortOfferPartyStart[id] then return "group-event" end
+     -- New or not-yet-cataloged quests are treated conservatively in groups.
+     -- This lets future escorts prompt even before the catalog is refreshed.
+@@ -71,7 +81,7 @@
+ local function manualOffer(id)
+     if not qid(id) or not detail() or read(GetQuestID)~=id then return false end
+     if read(QuestGetAutoAccept)~=false then return false end
+-    if read(C_QuestLog and C_QuestLog.IsOnQuest,id)==true then return false end
++    if read(C_QuestLog and C_QuestLog.IsOnQuest,id)~=false then return false end
+     return true
+ end
+ local function safeButton(b)
+@@ -81,21 +91,25 @@
+ local function clear()
+     if not pending then return end
+     pending=nil
+-    if StaticPopup_Hide then pcall(StaticPopup_Hide,KEY) end
++    if StaticPopup_Hide and StaticPopupDialogs and rawequal(StaticPopupDialogs[KEY],ownedDialog) then
++        pcall(StaticPopup_Hide,KEY)
 +    end
-     local recorded=rewardRows and countProgress and searchEarnedLedger(snapshot.owner,snapshot.guid)
-     local paidCandidates
-     -- Membership and initial unpaid state are already determined by this
-@@ -1172,8 +1192,8 @@
-                 -- provenance only where a recorded reference might apply or
-                 -- an explicit internal row must be excluded by the reducer.
-                 if row and (row.source=="internal" or state=="not_completed" and row.source~="archive"
--                    and (measured and measured[id] or observed and observed[id])) then
--                    rewardRows[index]={id=id,title=row.title,source=row.source,status=state}
-+                    and (measured and measured[id] or observed and observed[id] or currentReference(row))) then
-+                    rewardRows[index]={id=id,title=row.title,level=row.level,source=row.source,status=state}
-                 else rewardRows[index]=id end
+ end
+ local function valid(data)
+     return data and data==pending and enabled() and grouped() and read(InCombatLockdown)==false
++        and rawequal(data.button,button) and rawequal(button,QuestFrameAcceptButton)
++        and rawequal(data.callback,original) and StaticPopupDialogs and rawequal(StaticPopupDialogs[KEY],ownedDialog)
+         and manualOffer(data.id) and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
+ end
+ local function installDialog()
+     if not StaticPopupDialogs or not StaticPopup_Show then return false end
+-    if StaticPopupDialogs[KEY] then return true end
+-    StaticPopupDialogs[KEY]={
++    if StaticPopupDialogs[KEY] then return rawequal(StaticPopupDialogs[KEY],ownedDialog) end
++    local dialog={
+         text="%s\n\nIs your group ready to start this quest now?",
+         button1=YES or "Yes",button2=NO or "No",timeout=0,hideOnEscape=1,
+         OnAccept=function(_,data)
+             if not valid(data) then if pending==data then pending=nil end;return end
+-            local callback=original;local b=button;local mouse=data.mouse
++            local callback=data.callback;local b=data.button;local mouse=data.mouse
+             pending=nil
+             -- Native accept handler performs its own PvP confirmation and
+             -- server validation. This is the user's explicit Yes click.
+@@ -109,9 +123,14 @@
+         end,
+         OnHide=function(_,data)if pending==data then pending=nil end end,
+     }
++    StaticPopupDialogs[KEY]=dialog;ownedDialog=dialog
+     return true
+ end
+ local function guardedClick(self,mouse,...)
++    -- A retired quest detail button cannot forward a click into the
++    -- replacement offer, even if its numeric ID happens to be unchanged.
++    if not rawequal(self,button) or not rawequal(button,QuestFrameAcceptButton)
++        or not safeButton(button) or method(button,"GetScript","OnClick")~=wrapper then return end
+     if not enabled() or not grouped() or not detail() then return original(self,mouse,...) end
+     local id=read(GetQuestID)
+     if not qid(id) then
+@@ -132,7 +151,7 @@
+     if type(title)~="string" or title=="" then title="Quest #"..id end
+     title=title:gsub("[%c]"," "):sub(1,200)
+     local label=reason=="escort" and "Escort quest" or reason=="group-event" and "Group event quest" or "Uncataloged group quest"
+-    pending={id=id,mouse=mouse}
++    pending={id=id,mouse=mouse,button=button,callback=original}
+     local shown=read(StaticPopup_Show,KEY,label..": "..title,nil,pending)
+     if not shown then pending=nil;say("Confirmation window was unavailable. Click Accept again after closing other dialogs.") end
+ end
+@@ -158,8 +177,16 @@
+         if not notified then notified=true;say("Escort confirmation cannot guard a modified quest Accept button. Disable conflicting quest auto-accept addons.") end
+         return
+     end
++    if not installDialog() then return end
++    -- Retire only our own old ordinary button handler, never a foreign or
++    -- protected script. Its pending confirmation cannot cross the rebind.
++    if button and not rawequal(button,b) then
++        clear()
++        if safeButton(button) and method(button,"GetScript","OnClick")==wrapper then
++            pcall(button.SetScript,button,"OnClick",original)
++        end
++    end
+     button,original=b,current
+-    if not installDialog() then return end
+     pcall(b.SetScript,b,"OnClick",wrapper)
+ end
+ function AT.InitEscortConfirm()
+diff --git a/NQT/EscortOfferData.lua b/NQT/EscortOfferData.lua
+--- a/NQT/EscortOfferData.lua
++++ b/NQT/EscortOfferData.lua
+@@ -160,3 +160,20 @@
+  [94979]=true,[94992]=true,[95056]=true,[95063]=true,[96067]=true,[96204]=true,[96811]=true,[96983]=true,[97331]=true,[98325]=true,[98430]=true,[99053]=true,
+  [99123]=true,[99144]=true,
+ }
++
++-- Exact current/previous Forever objective text, same source above.
++-- Positive escort evidence only; party-start flags remain separate.
++AT.EscortOfferObjectiveWitness={
++ [71542]={
++  [155]=true,[435]=true,[648]=true,[660]=true,[665]=true,[836]=true,[898]=true,[938]=true,[945]=true,[994]=true,
++  [1144]=true,[1222]=true,[1270]=true,[1393]=true,[1440]=true,[2742]=true,[2767]=true,[2904]=true,[3525]=true,[4121]=true,
++  [4245]=true,[4261]=true,[4770]=true,[4901]=true,[4904]=true,[5203]=true,[5321]=true,[5821]=true,[5943]=true,[5944]=true,
++  [6132]=true,[6403]=true,[6482]=true,[6523]=true,[6544]=true,[87491]=true,[88857]=true,[91696]=true,[93125]=true,[93585]=true,
++  [94556]=true,[94969]=true,[96204]=true,[96811]=true,[97331]=true,[98430]=true,[99053]=true,[99123]=true,[99144]=true,[99435]=true,
++ },
++ [71619]={
++  [435]=true,[648]=true,[660]=true,[665]=true,[836]=true,[938]=true,[945]=true,[994]=true,[1222]=true,[1270]=true,
++  [1393]=true,[1440]=true,[3525]=true,[4901]=true,[5321]=true,[5821]=true,[5943]=true,[5944]=true,[6132]=true,[6403]=true,
++  [88857]=true,[91696]=true,[93585]=true,[94969]=true,[99053]=true,[99144]=true,[99435]=true,
++ },
++}
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -4,7 +4,7 @@
+ -- protected minimap tooltips, derives world coordinates, or interacts.
+ local SOFT = "softinteract"
+ local watch, marker, probe, activePlate, activeUnit, activeStyle
+-local livePreview, combatMarker, activeMode
++local livePreview, combatMarker, activeMode, activeResolution
+ local samplePreviews={}
+ local learnedGathering={}
+ local professionDirty=true
+@@ -244,6 +244,7 @@
+ }
+ 
+ local nativeIDs={}
++local cursorIDAttempts,cursorIDRetryAt=0,0
+ local nativeCursors = {
+     GatherHerbs="herb", GatherHerb="herb", Gather="herb", Mine="ore", Mining="ore",
+     Quest="quest", QuestInteract="quest", QuestTurnIn="quest",
+@@ -452,11 +453,15 @@
+         end
+     end
+ end
+-local function prepareCursor()
+-    if probe or not UIParent or not SetUnitCursorTexture then return end
+-    local ok,t=pcall(UIParent.CreateTexture,UIParent,nil,"BACKGROUND")
+-    if not ok or not t then return end
+-    probe=t;probe:Hide()
++local function refreshCursorIDs()
++    -- Native file-ID resolution can be unavailable before art is ready.
++    -- At most three bounded passes per world entry or explicit reset,
++    -- and only for a genuinely unclassified numeric native cursor.
++    if type(GetFileIDFromPath)~="function" or cursorIDAttempts>=3 then return end
++    local t=read(GetTime)
++    if type(t)~="number" or t<cursorIDRetryAt then return end
++    cursorIDAttempts=cursorIDAttempts+1
++    cursorIDRetryAt=t+(cursorIDAttempts==1 and 1 or 3)
+     for k,category in pairs(nativeCursors) do
+         for _,prefix in ipairs({"","Unable"}) do
+             local path="Interface\\Cursor\\"..prefix..k
+@@ -465,6 +470,13 @@
+             if type(id)=="number" and id>0 then nativeIDs[id]={category,prefix~=""} end
+         end
+     end
++end
++local function prepareCursor()
++    if probe or not UIParent or not SetUnitCursorTexture then return end
++    local ok,t=pcall(UIParent.CreateTexture,UIParent,nil,"BACKGROUND")
++    if not ok or not t then return end
++    probe=t;probe:Hide()
++    refreshCursorIDs()
+ end
+ -- Cursor classification by documented SetUnitCursorTexture; only readable
+ -- native cursor art, never tooltips from protected minimap pixels.
+@@ -533,6 +545,10 @@
+         end
+         kind,blocked=classifyArt(raw)
+         if not kind then kind,blocked=classifyArt(atlas) end
++        if not kind and type(raw)=="number" and raw>0 then
++            refreshCursorIDs()
++            kind,blocked=classifyArt(raw)
++        end
+         if kind=="herb" or kind=="ore" then return kind,blocked end
+     end
+     -- No stale probe texture read after false; no fallback on a secret
+@@ -625,7 +641,7 @@
+                 u,p,k,b=a,q,c,d
              end
          end
+-        if count==1 then return u,p,k,b end
++        if count==1 then return u,p,k,b,"unique" end
+     end
+ end
+ -- Original art: vector-like line textures, no external artwork.
+@@ -788,7 +804,7 @@
+         pcall(marker.Hide,marker)
+         if outOfCombat() then pcall(marker.ClearAllPoints,marker) end
+     end
+-    activePlate,activeUnit,activeStyle,activeMode=nil,nil,nil,nil
++    activePlate,activeUnit,activeStyle,activeMode,activeResolution=nil,nil,nil,nil,nil
+ end
+ -- Preserve native visibility and never force a hidden/zero-alpha plate.
+ -- A visible native object may be dim; the addon owns its marker opacity.
+@@ -868,9 +884,10 @@
+     local combat=read(InCombatLockdown)
+     if type(combat)~="boolean" or not started and not combat then hide();return end
+     if professionDirty then refreshProfessions() end
+-    local u,p,k,blocked=resolve()
++    local u,p,k,blocked,resolution=resolve()
+     if not u or not k then hide();return end
+     show(u,p,blocked)
++    if activePlate then activeResolution=resolution end
+ end
+ local function tick(_,dt)
+     elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt;reseedElapsed=reseedElapsed+dt
+@@ -893,10 +910,12 @@
+     if elapsed>=.12 then elapsed=0;evaluate() end
+     -- No radar, no protected minimap or hidden node coordinates. Recover a
+     -- missing marker from the currently exposed native nameplate list only,
+-    -- at most once per second while no valid marker is active.
++    -- at most once per second while no valid marker is active, or when
++    -- the marker depends on there being exactly one visible native object.
++    -- A late second plate may invalidate uniqueness without an add event.
+     if reseedElapsed>=1 then
+         reseedElapsed=0
+-        if not activePlate then
++        if not activePlate or activeResolution=="unique" then
+             local soft=read(UnitIsGameObject,SOFT)
+             if type(soft)=="boolean" then seedVisibleObjects();evaluate() end
+         end
+@@ -949,6 +968,7 @@
+     if reset then
+         sessionPaused=false;pausedNotice=false;initialRetry=false
+         recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
++        cursorIDAttempts,cursorIDRetryAt=0,0
+     end
+     hide()
+     if not enabled() then initialRetry=false;watch:SetScript("OnUpdate",nil);restore();return end
+@@ -984,7 +1004,7 @@
+         elseif event=="PLAYER_LOGOUT" then hide();restore();return
+         elseif event=="PLAYER_LEAVING_WORLD" then inWorld=false;visibleUnits={};learnedGathering={};professionDirty=true;hide();return
+         elseif event=="PLAYER_REGEN_DISABLED" then hide();evaluate();return
+-        elseif event=="PLAYER_ENTERING_WORLD" then inWorld=true;AT.RefreshGatherer();if enabled() and started then seedVisibleObjects();evaluate() end;return
++        elseif event=="PLAYER_ENTERING_WORLD" then inWorld=true;cursorIDAttempts,cursorIDRetryAt=0,0;AT.RefreshGatherer();if enabled() and started then seedVisibleObjects();evaluate() end;return
+         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_INTERFACE_STYLE_CHANGED" then AT.RefreshGatherer();return
+         end
+         if enabled() and not sessionPaused then evaluate() else hide() end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -278,8 +267,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2317
-+## Version: 1.5.2318
+-## Version: 1.5.2318
++## Version: 1.5.2319
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

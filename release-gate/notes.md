@@ -1,10 +1,14 @@
-# Nexus Quest Tools 1.5.2318
+# Nexus Quest Tools 1.5.2319
 
-## Level Guide and Quest Search
-- Current Forever 71619 Search now keeps exact signed catalog reward identities that were previously lost when no historical measured payout existed. Inactive, source-backed references display separately as **Catalog ref:** (including nominal zero), not as available or paid XP. The existing held/native rewards continue to take priority. Current known-unpaid identity, title, level, class/race/faction, completion and client-build guards apply; hidden, contradictory, conditional, archived and unsupported evidence is not promoted.
-- The full-filter reference calculation matches the level-adjusted source model across the whole catalog and zone filters, without an additional per-quest native flag or log scan. Browsing an inactive quest does not make it available or create a route.
-- Selected-map and quest-chain XP can now reprice when the player gains a level, for an unchanged small fully rendered filter with matching native history and current character scope. For example, a modeled 900 XP reference or held estimate at level 17 becomes 725 XP at level 18 without closing the map. One-time payments and completion remain synchronized; an outstanding payout, broad selection, unverified phase, or changed identity is never guessed. Broad map totals still request a fresh visible census; the old numbers are withdrawn. The visible Search list automatically refreshes newly eligible catalog references as the player levels.
-- Level cap handling remains explicit. No change to route geometry, new offer eligibility, or actual reward authority.
+## Escort quest confirmation
+- Add independently verified, build-specific quest objective witnesses for Forever 71619 and 71542. When a native objective is temporarily unavailable or localized, a positively identified escort quest such as The Great Masquerade can still prompt the player before accepting within a group.
+- A retired confirmation cannot act upon a replacement native quest dialog (including a replacement with the same quest ID). Yes and No validate the exact native button, handler, current quest, group, and pending dialog. Normal offers and native acknowledgements remain unaffected. Unknown or restricted state never authorizes an automatic action.
+
+## Gatherer
+- Recover late native gathering-cursor artwork when the file-ID mapping was temporarily unavailable. Retry only a positively accessible, unclassified native numeric cursor, with a bounded three-pass budget per world entry or explicit reset. Existing exact object/locale, learned-profession, and native visibility guards remain intact.
+- Reconcile the exposed native nameplate list once per second if a marker depends on exactly one available in-range object. If a second node becomes visible without a fresh nameplate-add event, the ambiguous marker is removed; when uniqueness returns it can recover without toggling the feature.
+- No protected or hidden-node scans, no interaction automation, no extra CVar writes, and no change to existing marker styling, settings, or range.
 
 ## Verification
-- 304 final offline Lua assertions across signed catalog references, nominal zero, full-filter parity, level transitions, native payout, scope, and retained Search behavior. 345 additional packaged routing-gate assertions passed. All 136 Lua 5.1 scripts compiled; deterministic reversible 161-member archive. No actual WoW client or SavedVariables access.
+- 22,217 escort assertions and 10,723 Gatherer assertions (including the retained catalog and native lifecycle suites, with baseline controls for the newly reproduced failures).
+- 345 additional packaged routing assertions passed. Deterministic reversible 161-file archive; all 136 Lua 5.1 modules compile. No actual WoW client or SavedVariables access. Actual in-game behavior remains for player verification.
