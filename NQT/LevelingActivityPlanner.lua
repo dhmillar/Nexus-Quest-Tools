@@ -880,6 +880,24 @@ local courier={
     [95327]={36,40,16591,0,"All's Well That Ends Well",0,1434,0.2736,0.7414,3945,"Caravaneer Ruzzgot",268810,true,2548,255897,"Friz Frazzlespark","item"},
     [97332]={36,41,33,0,"Twice Misplaced Trust",0,1434,0.2638,0.7357,4631,"Wharfmaster Lozgil",277974,true,2548,259961,"Wharfmaster Whizzbuzz","item"},
 }
+-- Positive current native report/parcel witness. Source: Efficient Games
+-- quest and NPC records (CC BY 4.0), Wago build-specific UiMap.
+-- Only named confirmed offers and exact recipient/zone records qualify.
+local currentCourierWitness={
+    [493]={"ffffffffffffffff",0,"Silverpine Forest",1415,"Hillsbrad Foothills",1415, {[71542]=true}},
+    [1115]={"ffffffffffffffff",0,"Thousand Needles",1414,"Stranglethorn Vale",1415, {[71542]=true}},
+    [2874]={"ffffffffffffffff",0,"Tanaris",1414,"Stranglethorn Vale",1415, {[71542]=true}},
+    [5762]={"ffffffffffffffff",0,"Thousand Needles",1414,"Stranglethorn Vale",1415, {[71542]=true}},
+    [5763]={"ffffffffffffffff",0,"Desolace",1414,"Stranglethorn Vale",1415, {[71542]=true}},
+    [6030]={"ffffffffffffffff",0,"Winterspring",1414,"Eastern Plaguelands",1415, {[71542]=true}},
+    [91734]={"aa2aaaaa4e0ab3b2",0,"Undercity",1415,"Azshara",1414, {[71542]=true}},
+    [91735]={"aa2aaaaa4e0ab3b2",0,"Orgrimmar",1414,"Azshara",1414, {[71542]=true}},
+    [91737]={"aa2aaaaa4e0ab3b2",0,"Thunder Bluff",1414,"Azshara",1414, {[71542]=true}},
+    [93197]={"ffffffffffffffff",0,"Mount Hyjal",1414,"Winterspring",1414, {[71542]=true}},
+    [95141]={"aa2aaaaa4e0ab3b2",0,"Stranglethorn Vale",1415,"Riverglades",1415, {[71542]=true}},
+    [95144]={"ffffffffffffffff",0,"Tanaris",1414,"Riverglades",1415, {[71542]=true,[71619]=true}},
+    [95327]={"ffffffffffffffff",0,"Stranglethorn Vale",1415,"Riverglades",1415, {[71542]=true,[71619]=true}},
+}
 local function courierSide(s)
     local stamp=type(s)=="table" and s.levelingOfferIdentity
     if type(stamp)~="table" or type(AT.char)~="table" or stamp.owner~=AT.char
@@ -928,19 +946,40 @@ function AT.GetLevelingCrossChartDelivery(q,offer,s)
         and type(s.completed)=="table" and s.completed[idq]==false) then return end
     local locale=get(GetLocale)
     if locale~="enUS" and locale~="enGB" then return end
+    local witness
     if r[17] then
         if type(GetBuildInfo)~="function" then return end
         local ok,v,build=pcall(GetBuildInfo)
         if not (ok and ordinary(v) and v=="1.60.1" and ordinary(build)) then return end
         build=type(build)=="string" and tonumber(build) or build
-        if build~=71139 and build~=71309 and build~=71346 then return end
+        if build==71542 or build==71619 then
+            witness=currentCourierWitness[idq]
+            local Q=C_QuestLog
+            local rok,_,_,race=pcall(UnitRace,"player")
+            local cok,_,_,class=pcall(UnitClass,"player")
+            if not rok or not cok or not ordinary(race) or not ordinary(class) then return end
+            local chart=get(C_Map and C_Map.GetMapInfo,r[7])
+            local nativeTitle=get(Q and Q.GetTitleForQuestID,idq)
+            if not (witness and witness[7][build] and q.eligible==true and q.name==r[5]
+                and not q.journeyActiveRepeat and (nativeTitle==nil or nativeTitle==r[5]) and id(race) and id(class)
+                and d[5]==witness[1] and d[8]==witness[2] and witness[2]==0
+                and get(AT.QuestCatalogRaceAllows,d[5],race,side)==true
+                and get(Q and Q.IsOnQuest,idq)==false and get(Q and Q.IsQuestFlaggedCompleted,idq)==false
+                and get(Q and Q.IsQuestDisabledForSession,idq)==false and get(Q and Q.IsFailed,idq)==false
+                and get(UnitOnTaxi,"player")==false
+                and type(chart)=="table" and ordinary(chart.mapID) and ordinary(chart.name)
+                and ordinary(chart.parentMapID) and ordinary(chart.mapType)
+                and chart.mapID==r[7] and chart.name==witness[3] and chart.parentMapID==witness[4]
+                and (chart.mapType==3 or chart.mapType==2 and r[7]>=1453 and r[7]<=1458)) then return end
+        elseif build~=71139 and build~=71309 and build~=71346 then return end
     end
     local method=q.journeyOffers and q.journeyOffers[offer.id]
     if method=="map_offer" then
         local p=q.levelingOfferPoints and q.levelingOfferPoints[offer.id]
         local actor=get(AT.GetLevelGuideOfferActor,q,offer.id)
         if not (p and p.map==r[7] and coordinate(p.x) and coordinate(p.y)
-            and math.abs(p.x-r[8])+math.abs(p.y-r[9])<=.0035 and (not actor or actor==r[11])) then return end
+            and math.abs(p.x-r[8])+math.abs(p.y-r[9])<=.0035 and (not actor or actor==r[11])
+            and (not witness or q.journeyNativeOfferActors and q.journeyNativeOfferActors[offer.id]==r[11])) then return end
     elseif method=="gossip" or method=="greeting" or method=="detail" then
         if not (s.currentMap==r[7] and q.journeyLiveOfferEntity==r[10] and q.journeyLiveOfferActor==r[11]) then return end
     else return end
@@ -955,6 +994,9 @@ function AT.GetLevelingCrossChartDelivery(q,offer,s)
     if not (f and f.map==r[14] and f.entity==r[15] and f.actor==r[16] and f.map~=r[7]) then return end
     local chart=get(C_Map and C_Map.GetMapInfo,f.map)
     if not (chart and (chart.mapType==2 or chart.mapType==3) and text(chart.name)) then return end
+    if witness and not (ordinary(chart.mapID) and ordinary(chart.name) and ordinary(chart.parentMapID) and ordinary(chart.mapType)
+        and chart.mapID==r[14] and chart.name==witness[5] and chart.parentMapID==witness[6]
+        and (chart.mapType==3 or chart.mapType==2 and r[14]>=1453 and r[14]<=1458)) then return end
     return {map=f.map,actor=f.actor,area=chart.name,item=id(r[12]) and r[12] or nil,
         report=r[17]=="report" or nil}
 end

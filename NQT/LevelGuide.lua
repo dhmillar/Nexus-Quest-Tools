@@ -95,9 +95,38 @@ local currentDungeonBrowse71619={
     [5519]={"Dire Maul","The Gordok Ogre Suit",56,60,2557,81,"ffffffffffffffff"},
     [7429]={"Dire Maul","Free Knot!",56,60,2557,81,"ffffffffffffffff"},
 }
+-- Exact native 71542/71619 quest-category rows (Efficient Games CC BY 4.0,
+-- Wago AreaTable). These core records supplement passive dungeon Browse
+-- only, including related pre/after-instance steps. They do not change
+-- dungeon membership, confirmed offer, eligibility, XP, or navigation.
+local currentDungeonCoreBrowse={
+    [3380]={"Sunken Temple","The Sunken Temple",46,51,1417,81,"ffffffffffffffff",0,{},{[71542]=true,[71619]=true}},
+    [6522]={"Razorfen Downs","An Unholy Alliance",28,36,722,81,"ffffffffffffffff",0,{{2,17008,1}},{[71619]=true}},
+    [94997]={"Krol'dok Stronghold","Lingering Essence",38,42,16842,0,"55155555b1354c4d",0,{},{[71619]=true}},
+    [95810]={"Excavation Site: Wetlands","Lost Relic Carry",24,31,16732,81,"55155555b1354c4d",0,{{2,270865,1}},{[71619]=true}},
+    [96369]={"Alcaz Prison","Bad News for Folkar",48,53,16620,81,"aa2aaaaa4e0ab3b2",0,{},{[71619]=true}},
+    [97289]={"Ruins of Lordaeron","Unending Torment",15,21,16611,0,"aa2aaaaa4e0ab3b2",0,{{2,268518,1}},{[71619]=true}},
+}
 function AT.GetCurrentDungeonBrowseMetadata(q,dungeon)
     local version,build=safe(GetBuildInfo)
     local locale=safe(GetLocale)
+    local numberBuild=plain(build) and (type(build)=="number" or type(build)=="string") and tonumber(build)
+    local proof=field(currentDungeonCoreBrowse,q)
+    if proof and field(proof[10],numberBuild)==true then
+        if version~="1.60.1" or (locale~="enUS" and locale~="enGB") or dungeon~=proof[1] then return end
+        local d=field(AT.ForeverLevelGuideQuests,q)
+        local list=field(d,10)
+        if not (field(d,9)==proof[2] and field(d,1)==proof[3] and field(d,2)==proof[4]
+            and field(d,3)==proof[5] and field(d,4)==proof[6] and field(d,5)==proof[7]
+            and field(d,8)==proof[8] and type(list)=="table" and #list==#proof[9]) then return end
+        for i,row in ipairs(proof[9]) do
+            local record=field(list,i)
+            if field(record,1)~=row[1] or field(record,2)~=row[2] or field(record,3)~=row[3] then return end
+        end
+        -- Exact passive metadata only. Source absence never allows a
+        -- generic core definition to bypass the existing build gate.
+        return d
+    end
     local w=field(currentDungeonBrowse,q)
         or (build==71619 or build=="71619") and field(currentDungeonBrowse71619,q)
     if not w or dungeon~=w[1] then return end
