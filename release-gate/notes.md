@@ -1,11 +1,11 @@
-# Nexus Quest Tools 1.5.2364 — WoW Forever
+# Nexus Quest Tools 1.5.2365 — WoW Forever
 
-## Journey planner and transport dashboard
-- Compare source-backed walking, known faction flight paths and documented ferry, zeppelin, tram and lift journeys using conservative journey costs. Preserve the exact selected quest or manual pin and advance journey legs after native travel and arrival.
-- New compact movable transport dashboard with mode, current boarding/arrival instructions, map focus and skip; hides stale or duplicate advice and rechecks after zoning. No automatic boarding, movement, or map-pin replacement.
-- When a directed cross-world transfer has reachable dry approaches but the actual boarding path is unmapped, show the approach separately, without inventing a boarding connection, total ETA or fastest-route claim. Current real fixtures include Ratchet, Booty Bay, Orgrimmar, Undercity and Grom'gol; portals without support are excluded.
-- Bound speculative calculations, prioritize the visible walking route, cancel stale or displaced jobs, and preserve layered bridges and caves. Unsupported or ambiguous ground stays unknown.
+## Character panel — combat-safe stat values and complete layout
+- Warm a character/form-scoped, session-only display snapshot while permitted and out of combat, even when the character sheet has never been opened. Reconcile safe public values when readable; mark same-context cached values as last known and leave restricted or unknown values unavailable instead of guessing.
+- Rebuild both addon-owned character stat sections, including the lower Weapons/Modifiers panel, during a cold in-combat open. Keep the native stock frame unchanged and preserve the existing wide/compact settings.
+- Respect native form, resource and specialization boundaries, current stat identifiers and exact movement mode. Never substitute a previous form's numeric values or another movement mode's speed; secret values are not read or converted, and restricted combat formatter calls are not attempted.
+- Independently tested first combat open after hidden login, empty native stat list, same-form cache, a new character/form, lower panel layout, live public stat precedence and unreadable swim speed. Combat-locked live-only values remain subject to Blizzard restrictions.
 
 ## Verification
-- 377 files, 343 Lua 5.1 modules compile, deterministic archive and reversible source patch.
-- Offline static terrain and transit integration, UI and retained route tests; no actual WoW client or SavedVariables accessed.
+- 377 exact file paths, 343 Lua 5.1 modules compile, deterministic archive and reversible source patch.
+- Tested offline only. No actual WoW client or SavedVariables accessed.
