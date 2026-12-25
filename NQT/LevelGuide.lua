@@ -17268,6 +17268,15 @@ end
 -- changes the instruction; this does not change quest or route state.
 function AT.LevelGuideHasScarletIllusion()
     if safe(Q and Q.IsOnQuest,5862)~=true or not exactVisibleProgressHold(5862) then return end
+    -- Build 71619 exposes permission predicates. Do not probe a secret aura,
+    -- even inside pcall, because the restricted native API can emit a warning.
+    if C_Secrets then
+        if safe(C_Secrets.HasSecretRestrictions)~=false and
+            (safe(C_Secrets.ShouldAurasBeSecret)~=false or safe(C_Secrets.ShouldSpellAuraBeSecret,17961)~=false) then return end
+    else
+        local build=safe(function() local _,b=GetBuildInfo();return b end)
+        if tonumber(build) and tonumber(build)>=71542 then return end
+    end
     local aura=safe(C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID,17961)
     return field(aura,"spellId")==17961
 end

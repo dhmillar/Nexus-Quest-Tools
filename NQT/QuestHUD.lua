@@ -8089,7 +8089,10 @@ local function stockQuestOnlyHeader(container,questFrame)
             -- mixin; collapse hides modules but does not erase their content.
             -- Preserve the shared header for any other or unknown objective.
             local shown=call(module.IsShown,module)
-            local has=call(module.HasContents,module)
+            -- Native ObjectiveTrackerModuleMixin:HasContents simply returns
+            -- hasContents. Read the documented ordinary field instead of
+            -- invoking a foreign module method from insecure execution.
+            local has=module.hasContents
             if not (is(shown,"boolean") and shown==false and is(has,"boolean") and has==false) then
                 return header,false
             end
@@ -8193,8 +8196,15 @@ function AT.SyncBlizzardQuestHUD(presentationOnly)
     local questFrame,container=QuestObjectiveTracker,ObjectiveTrackerFrame
     if not questFrame or not container then return end
     syncing=true
-    observeStock(questFrame)
-    observeStock(container,true)
+    -- Current Forever's EditMode anchor callbacks call the shared
+    -- ObjectiveTrackerFrame:Update, which can reach the native scenario
+    -- Maw aura query. Never attach scripts or method hooks to that native
+    -- layout graph on secret-aura-capable builds. Our own event/timer
+    -- wakeups preserve the quest-only presentation instead.
+    if not secretTracker then
+        observeStock(questFrame)
+        observeStock(container,true)
+    end
     local active=AT.db and AT.db.enabled and AT.db.questHUDEnabled and hud
     local edit=EditModeManagerFrame and call(EditModeManagerFrame.IsEditModeActive,EditModeManagerFrame)==true
     if secretTracker then
@@ -8206,7 +8216,6 @@ function AT.SyncBlizzardQuestHUD(presentationOnly)
         stockAlpha(questFrame,active and not edit)
         stockAlpha(container,false)
         local header,questOnly=stockQuestOnlyHeader(container,questFrame)
-        if header then observeStock(header) end
         local previous=lifecycle.stockObjectiveHeader
         if previous and previous~=header then stockAlpha(previous,false) end
         if header then
@@ -8900,12 +8909,12 @@ function AT.InitQuestHUD()
     lifecycle.watcher=watcher
     lifecycle.events={"PLAYER_ENTERING_WORLD","EDIT_MODE_LAYOUTS_UPDATED","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_LOG_UPDATE",
         "QUEST_ITEM_UPDATE","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_GREETING",
-        "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","SCENARIO_UPDATE","TRACKED_ACHIEVEMENT_LIST_CHANGED","TRACKED_ACHIEVEMENT_UPDATE","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
+        "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","SCENARIO_UPDATE","SCENARIO_CRITERIA_UPDATE","UNIT_AURA","TRACKED_ACHIEVEMENT_LIST_CHANGED","TRACKED_ACHIEVEMENT_UPDATE","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
     watcher:SetScript("OnEvent",function(_,event,first,second)
         if event=="EDIT_MODE_LAYOUTS_UPDATED" then deferStockLayoutSync();return end
         if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
-        if event=="SCENARIO_UPDATE" or event=="TRACKED_ACHIEVEMENT_LIST_CHANGED" or event=="TRACKED_ACHIEVEMENT_UPDATE" then
-            deferNativeSync()
+        if event=="SCENARIO_UPDATE" or event=="SCENARIO_CRITERIA_UPDATE" or event=="UNIT_AURA" or event=="TRACKED_ACHIEVEMENT_LIST_CHANGED" or event=="TRACKED_ACHIEVEMENT_UPDATE" then
+            if event~="UNIT_AURA" or stockTrackerSecretBuild() and is(first,"string") and first=="player" then deferNativeSync() end
             return
         end
         if event=="QUEST_ITEM_UPDATE" or event=="QUEST_FINISHED" or event=="QUEST_DETAIL"

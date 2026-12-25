@@ -260,6 +260,18 @@ local function learned(id)
 end
 local mendTypes={Poison=true,Magic=true,Disease=true,Curse=true}
 local function public(v) return not issecretvalue or not issecretvalue(v) end
+-- Blizzard 71619 secret predicates must be checked before reading an aura.
+-- A pcall around a forbidden aura read does not prevent LUA_WARNING/taint.
+local function auraAllowed(predicate,...)
+    local secrets=C_Secrets
+    if not secrets then
+        local build=safe(function() local _,b=GetBuildInfo();return b end)
+        return not (tonumber(build) and tonumber(build)>=71542)
+    end
+    if safe(secrets.HasSecretRestrictions)==false then return true end
+    if safe(secrets.ShouldAurasBeSecret)~=false then return false end
+    return safe(secrets[predicate],...)==false
+end
 local function getIcon(unit)
     if not known then
         known={}
@@ -274,9 +286,11 @@ local function getIcon(unit)
     if not next(known) and not chanceOnly then return end
     for i=1,40 do
         local icon,kind
+        local filter=chanceOnly and "HARMFUL" or "HARMFUL|RAID"
+        if not auraAllowed("ShouldUnitAuraIndexBeSecret",unit,i,filter) then return end
         if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-            local a=C_UnitAuras.GetAuraDataByIndex(unit,i,chanceOnly and "HARMFUL" or "HARMFUL|RAID")
-            if not public(a) or not a then return end
+            local a=safe(C_UnitAuras.GetAuraDataByIndex,unit,i,filter)
+            if not public(a) or type(a)~="table" then return end
             icon,kind=a.icon,a.dispelName
         elseif UnitDebuff then
             local n,b,c,d,e=UnitDebuff(unit,i,not chanceOnly and "RAID" or nil)

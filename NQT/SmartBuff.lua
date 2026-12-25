@@ -45,6 +45,18 @@ local function call(fn,...)
     local ok,a,b,c,d,e,f=pcall(fn,...)
     if ok then return safe(a),safe(b),safe(c),safe(d),safe(e),safe(f) end
 end
+-- Blizzard 71619 secret predicates must be checked before reading an aura.
+-- A pcall around a forbidden aura read does not prevent LUA_WARNING/taint.
+local function auraAllowed(predicate,...)
+    local secrets=C_Secrets
+    if not secrets then
+        local _,build=call(GetBuildInfo)
+        return not (tonumber(build) and tonumber(build)>=71542)
+    end
+    if call(secrets.HasSecretRestrictions)==false then return true end
+    if call(secrets.ShouldAurasBeSecret)~=false then return false end
+    return call(secrets[predicate],...)==false
+end
 local function shortClass() local _,class=call(UnitClass,"player");return class end
 function AT.IsSmartBuffPaladin() return shortClass()=="PALADIN" end
 function AT.IsSmartBuffWarlock() return shortClass()=="WARLOCK" end
@@ -292,6 +304,7 @@ local function auraSnapshot(unit)
     if not api and type(UnitBuff)~="function" then return end
     for i=1,80 do
         local name,id
+        if not auraAllowed("ShouldUnitAuraIndexBeSecret",unit,i,"HELPFUL") then return end
         if api then
             local ok,a=pcall(api,unit,i,"HELPFUL")
             if not ok or not ordinary(a) then return end
@@ -615,17 +628,20 @@ local function hunterTravelActive(primary,primaryKey,cheetah,pack)
     end
     local found
     local function seen(a,key)
-        if type(a)~="table" or not key or not owns(a,key) then return end
+        if not ordinary(a) or type(a)~="table" or not key or not owns(a,key) then return end
         if not found or travelAspect(key) then found=key end
     end
     local auras=C_UnitAuras
     if auras and auras.GetPlayerAuraBySpellID then
         for _,id in ipairs({5118,13159,primary and primary.id or 13165,13163,13161}) do
-            seen(call(auras.GetPlayerAuraBySpellID,id),aspectFromID(id))
+            if auraAllowed("ShouldSpellAuraBeSecret",id) then
+                seen(call(auras.GetPlayerAuraBySpellID,id),aspectFromID(id))
+            end
         end
     end
     if not found and auras and auras.GetAuraDataByIndex then
         for i=1,80 do
+            if not auraAllowed("ShouldUnitAuraIndexBeSecret","player",i,"HELPFUL") then break end
             local ok,a=pcall(auras.GetAuraDataByIndex,"player",i,"HELPFUL")
             if not ok or ordinary(a) and a==nil then break end
             if ordinary(a) and type(a)=="table" then
