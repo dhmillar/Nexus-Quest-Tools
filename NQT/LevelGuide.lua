@@ -4385,6 +4385,25 @@ local forecastQuestClass={
     [84330]={54,59,0,81,"ffffffffffffffff","A Wee Bit O' Necromancy",2}, -- https://questing.wiki/wow-forever/quests/84330/
     [97169]={58,60,0,81,"ffffffffffffffff","The Darkreaver Menace",7}, -- https://questing.wiki/wow-forever/quests/97169/
 }
+-- Pure display classification for an already held native quest. Do not
+-- treat arbitrary zone-less quests or class words in their titles as class
+-- quests. Only exact current catalog identity or an authored class witness.
+function AT.IsLevelGuideHeldClassQuestIdentity(q,title,build,class)
+    if not (plain(build) and (build==71619 or build=="71619") and positive(class)
+        and class%1==0 and class<=53 and positive(q) and q%1==0 and validName(title)) then return false end
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    if field(d,9)~=title then return false end
+    local exact=forecastQuestClass[q]
+    if exact and d[1]==exact[1] and d[2]==exact[2] and d[3]==exact[3]
+        and d[4]==exact[4] and d[5]==exact[5] and d[9]==exact[6] then return exact[7]==class end
+    local mask=AT.GetLevelingGuideClassMask(q,d)
+    if mask==2^(class-1) then return true end
+    local lane=heldTrainingZones[q]
+    if lane and class==(lane[3] or 11) then return true end
+    if heldPriestGarments[q] and class==5 or heldWarriorArmorMaps[q] and class==1
+        or heldShamanElementalMaps[q] and class==7 then return true end
+    return false
+end
 -- Blizzard's Zephras starting experience (levels 1–12) requires
 -- character-specific access. The authored zone-area and bounded quest
 -- levels cover this starter cohort, not the island's high-level content.
