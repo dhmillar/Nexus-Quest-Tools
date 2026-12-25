@@ -88,7 +88,20 @@ AT.IsQuestReadyForTurnIn = completed
 
 function AT.ShouldHideCompletedQuest(id)
     local db=AT.db
-    return db and db.enabled and db.hideCompleted and not AT.IsQuestExcluded(id) and manualHUDQuest~=id and not (focus==id and focusTurnIn) and completed(id) or false
+    if not (db and db.enabled and db.hideCompleted and not AT.IsQuestExcluded(id)
+        and manualHUDQuest~=id and not (focus==id and focusTurnIn) and completed(id)) then return false end
+    -- With automatic focus disabled, the user's current native quest is a
+    -- navigation choice, not an automatic watch to discard. Final objective
+    -- credit (including loot) must advance it to its actual hand-in. Never
+    -- preserve a stale supertracked ID if the native tracking kind differs.
+    if db.autoFocus==false and db.showQuestRoute~=false and id~=ownedSuper
+        and call(Q.IsOnQuest,id)==true and S then
+        if call(S.GetSuperTrackedQuestID)==id and call(S.IsSuperTrackingQuest)==true then return false end
+        -- An exact sole manual watch without any active supertrack likewise
+        -- retains its existing ready-route ownership, when proven natively.
+        if AT.CaptureCurrentManualWatchOwner and AT.CaptureCurrentManualWatchOwner(id,true) then return false end
+    end
+    return true
 end
 
 local function trackingOrder()

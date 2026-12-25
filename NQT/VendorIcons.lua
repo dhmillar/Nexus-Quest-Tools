@@ -230,6 +230,12 @@ local function syncVendorEvents()
             setVendorEvent(event,true)
         end
     end
+    -- A loot-based turn-in can change native status while the same soft
+    -- target remains selected. Watch actual item/quest events only, not
+    -- bag contents or game-object discovery.
+    for _,event in ipairs({"BAG_UPDATE_DELAYED","QUEST_ITEM_UPDATE","QUEST_WATCH_UPDATE"}) do
+        setVendorEvent(event,cursorWanted)
+    end
     -- The Blizzard secondary interaction icons must be reconciled even
     -- when no vendor overlay is present.
     local get=C_CVar and C_CVar.GetCVar or GetCVar
@@ -707,21 +713,24 @@ local function shownQuestArt(icon)
         and safe(icon.IsVisible or icon.IsShown,icon)==true and safe(icon.GetAlpha,icon)~=0
         and safe(icon.GetEffectiveAlpha,icon)~=0 and readArt(icon)
 end
-local function liveQuestMarker(plate)
+local function liveQuestMarker(plate,excludedCursor)
+    local function visible(icon)
+        return plain(icon) and not rawequal(icon,excludedCursor) and shownQuestArt(icon)
+    end
     for _,owner in ipairs({plate,field(plate,"UnitFrame") or plate,field(plate,"unitFramePlater") or plate,
         field(plate,"unitFrame") or plate}) do
         for _,key in ipairs({"QuestIcon","questIcon","QuestMarker","questMarker","QuestIndicator","questIndicator",
             "QuestMark","questMark","QuestStatusIcon","questStatusIcon"}) do
             local icon=field(owner,key)
-            if shownQuestArt(icon) then return true end
-            if type(icon)=="table" then
-                if shownQuestArt(field(icon,"Icon")) or shownQuestArt(field(icon,"Texture")) then return true end
+            if visible(icon) then return true end
+            if plain(icon) and type(icon)=="table" and not rawequal(icon,excludedCursor) then
+                if visible(field(icon,"Icon")) or visible(field(icon,"Texture")) then return true end
             end
         end
         -- Native SoftTargetFrame.Icon is an exposed status cursor, not the
-        -- engine-rendered main mark. Read its quest art without touching it.
+        -- engine-rendered main mark. Read it for vendor placement only.
         local target=field(owner,"SoftTargetFrame")
-        if target and shownQuestArt(field(target,"Icon")) then return true end
+        if not excludedCursor and target and visible(field(target,"Icon")) then return true end
     end
     return false
 end
@@ -835,7 +844,13 @@ local function currentQuestCursor(soft)
     if not questCursorBuild() or safe(InCombatLockdown)~=false
         or safe(InputUtil and InputUtil.IsGamepadUIEnabled)==true then return end
     local guid=safe(UnitGUID,soft)
-    if type(guid)~="string" or not guid:match("^Creature%-") or not C_NamePlate then return end
+    if type(guid)~="string" or not C_NamePlate then return end
+    -- Lootable quest starters/turn-ins can be native GameObjects, not
+    -- creatures. Restrict this path to positively identified soft-interact
+    -- objects and exact current visible stock plate ownership.
+    local object=soft=="softinteract" and guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-%d+%-[%x]+$")
+        and safe(UnitIsGameObject,soft)==true
+    if not object and not guid:match("^Creature%-") then return end
     local plate=safe(C_NamePlate.GetNamePlateForUnit,soft,false)
     local driver,mixin,baseMixin=NamePlateDriverFrame,NamePlateDriverMixin,NamePlateBaseMixin
     local function editable(f)
@@ -846,8 +861,11 @@ local function currentQuestCursor(soft)
         and safe(plate.IsVisible,plate)==true) then return end
     local unit=safe(plate.GetUnit,plate)
     if not tokenOK(unit) or safe(UnitGUID,unit)~=guid or safe(UnitIsUnit,unit,soft)~=true
-        or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate or not isNPC(unit)
-        or safe(UnitIsPlayer,unit)~=false or safe(UnitPlayerControlled,unit)~=false
+        or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return end
+    if object then
+        if safe(UnitIsGameObject,unit)~=true or safe(UnitIsPlayer,unit)==true
+            or safe(UnitPlayerControlled,unit)==true or safe(UnitCanAttack,"player",unit)==true then return end
+    elseif not isNPC(unit) or safe(UnitIsPlayer,unit)~=false or safe(UnitPlayerControlled,unit)~=false
         or safe(UnitCanAttack,"player",unit)~=false then return end
     local frame=field(plate,"UnitFrame")
     local target=field(frame,"SoftTargetFrame")
@@ -874,11 +892,16 @@ local function questCursorProved(r)
     -- nameplate cursor, this query explicitly includes low-priority quest
     -- status and prefers the ordinary cursor, not gamepad art.
     if not readArt(r.icon) then return false end
-    return nativeQuestCursor({token=r.unit,guid=r.guid,plate=r.plate})
+    -- A separately exposed primary quest-status region is also positive
+    -- proof, including when the ordinary cursor temporarily prefers loot.
+    -- Never count any SoftTargetFrame icon as that second region.
+    return (liveQuestMarker(r.plate,r.icon) or nativeQuestCursor({token=r.unit,guid=r.guid,plate=r.plate}))
         and sameQuestCursor(r,currentQuestCursor(r.soft))
 end
 local function syncQuestCursors()
-    if safe(InCombatLockdown)~=false then return end
+    -- Keep same-identity restoration receipts during a temporary unsafe
+    -- input state; never write to gamepad or combat-controlled surfaces.
+    if safe(InCombatLockdown)~=false or safe(InputUtil and InputUtil.IsGamepadUIEnabled)==true then return end
     local current={}
     for _,soft in ipairs({"softfriend","softinteract"}) do
         local r=currentQuestCursor(soft)
@@ -909,17 +932,29 @@ local function syncQuestCursors()
     end
     syncVendorEvents()
 end
-local questCursorQueued=false
-queueQuestCursor=function()
-    if questCursorQueued or not questCursorBuild() and not next(questCursorReceipts)
+local questCursorQueued,questCursorSettleQueued=false,false
+queueQuestCursor=function(settle)
+    if not questCursorBuild() and not next(questCursorReceipts)
         or not (C_Timer and type(C_Timer.After)=="function") then return end
-    questCursorQueued=true
-    if not pcall(C_Timer.After,0,function()
-        questCursorQueued=false
-        -- The stock event handler owns cursor painting; reconcile only
-        -- after it finishes. No recursive hook, recurring ticker or scan.
-        safe(syncQuestCursors)
-    end) then questCursorQueued=false end
+    if not questCursorQueued then
+        questCursorQueued=true
+        if not pcall(C_Timer.After,0,function()
+            questCursorQueued=false
+            -- The stock event handler owns cursor painting; reconcile only
+            -- after it finishes. No recursive hook, ticker or scan.
+            safe(syncQuestCursors)
+        end) then questCursorQueued=false end
+    end
+    if settle and not questCursorSettleQueued then
+        questCursorSettleQueued=true
+        -- Some inventory/quest updates paint the existing cursor after
+        -- the zero-delay event callback. One coalesced delayed pass checks
+        -- only the two currently exposed soft units, never a plate census.
+        if not pcall(C_Timer.After,.12,function()
+            questCursorSettleQueued=false
+            safe(syncQuestCursors)
+        end) then questCursorSettleQueued=false end
+    end
 end
 
 -- Plater can switch between multiple strings on the same plate. Follow its
@@ -1936,7 +1971,11 @@ function AT.InitVendorIcons()
         elseif event=="PLAYER_SOFT_INTERACT_CHANGED" or event=="PLAYER_SOFT_FRIEND_CHANGED" or event=="PLAYER_SOFT_ENEMY_CHANGED" then
             -- The stock callback paints only the cursor.
         else questMarkers=nil end
-        if queueQuestCursor then queueQuestCursor() end
+        if queueQuestCursor then
+            queueQuestCursor(event=="BAG_UPDATE_DELAYED" or event=="QUEST_ITEM_UPDATE"
+                or event=="QUEST_WATCH_UPDATE" or event=="QUEST_LOG_UPDATE"
+                or event=="QUEST_ACCEPTED" or event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED")
+        end
     end)
     if type(SlashCmdList)=="table" then
         SLASH_NQTNAMES1="/nqtnames"
