@@ -1,10 +1,10 @@
-# Nexus Quest Tools 1.5.2369 — WoW Forever
+# Nexus Quest Tools 1.5.2370 — WoW Forever
 
-## Quest marker ownership — native soft-target alias recovery
-- Reconcile a duplicate secondary quest mark even when the normal native soft-target nameplate alias temporarily returns no result while the exact stock frame's ordinary unit token and GUID still positively match.
-- Use only a fresh, exact stock frame receipt and existing positive quest-status checks. Reject all contradictory, secret, error, recycled, unavailable or protected ownership evidence. Do not change the primary engine marker or any other addon's art.
-- Preserve native friendly-nameplate settings, Gatherer behavior and existing CVar leases; no new global settings and no new broad scans.
-- Reproduced the conditional alias failure through the actual stock redraw and a Nexus enable/disable native NPC-nameplate lease. Independent crowded 300-plate test confirms bounded additional lookups and coalesced correction. Offline only; no claim of direct live 3D glyph verification.
+- Restored prepopulated active flight countdowns for direct and multi-stop trips: exact current/destination and intermediate native nodes establish a route even when redundant first/final native endpoint reads are absent. Malformed, contradictory or inaccessible route readings are rejected rather than guessed.
+- Repaired the native taxi booking/board-close race while preserving same-character, same-map and actual boarding checks; retained source-backed timing after a valid booking.
+- Applies the verified Frequent Flier +20% flight speed (duration divided by 1.2), including compatible learned routes and transit cost estimates; ground/boarding allowances are unchanged.
+- Rechecked current MIT InFlight source, existing 71 Forever endpoint observations and 291 directed nominal route legs. No outdated or unlicensed data imported; unknown routes continue elapsed time until a trustworthy duration is known.
+- 6,186 focused and retained source checks; independent exact endpoint, booking lifecycle, and transit review 3,224 assertions (overlap possible). Full retained gates matched prior release: 166,459 passing assertions and all 18 profile metrics identical outside runtime; 11 existing fixture failures unchanged from the prior baseline (no new failures).
 
 ## Verification
 - 377 exact file paths, 343 Lua 5.1 modules compile, deterministic archive and reversible source patch.
