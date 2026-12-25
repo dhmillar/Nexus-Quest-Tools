@@ -4075,7 +4075,12 @@ local function taxiGraph(s,g,yieldStep)
                 -- both ends. A live board's negative reachability wins.
                 if to and (not snap or snap.board~=id or liveTaxiReachable(snap,landID)) and positive(seconds)
                     and seconds<=7200 then
-                    addEdge(g,from,to,"flight",seconds+10,seconds*1.20+25,"flight:"..id..":"..landID)
+                    -- Frequent Flier increases speed (not subtracting 20%
+                    -- of the time). The route uses the exact known native
+                    -- perk while fixed boarding/wait allowances stay fixed.
+                    local factor=s.taxiFactor or 1
+                    local flyingSeconds=seconds*factor
+                    addEdge(g,from,to,"flight",flyingSeconds+10,flyingSeconds*1.20+25,"flight:"..id..":"..landID)
                 end
                 yieldStep()
             end
@@ -4511,8 +4516,10 @@ function AT.RequestTransitJourney(request,callback)
     -- existing request's target without a new monotonic owner job.
     local r={origin=copyPoint(request.origin),goal=copyPoint(request.goal),isCurrent=request.isCurrent,
         onReplan=request.onReplan,onSkip=request.onSkip,onFocus=request.onFocus}
+    local factor,rank=safe(AT.GetForeverTaxiSpeedFactor)
+    if not (num(factor) and num(rank) and (factor==1 and rank==0 or factor==1/1.2 and rank==1)) then factor=nil end
     local s={request=r,callback=callback,routeKey=request.routeKey,jobID=request.jobID,character=AT.char,settings=AT.db,
-        maps=C_Map,build=buildEpoch(),side=side,speed=speed,walkCost=walkCost,startedAt=safe(GetTime),groundOnly=request.groundOnly==true or skipKey==request.routeKey}
+        maps=C_Map,build=buildEpoch(),side=side,speed=speed,taxiFactor=factor,walkCost=walkCost,startedAt=safe(GetTime),groundOnly=request.groundOnly==true or skipKey==request.routeKey}
     active=s
     buildGraph(s,function(g) solve(s,g) end)
     return function() if active==s then stop(s,"cancelled",false) end end

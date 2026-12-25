@@ -47,12 +47,18 @@ local function speed()
     if rank == 1 then return 1 / 1.2, 1 end
 end
 
+-- The journey planner can use the same live, read-only speed witness.
+function NQT.GetForeverTaxiSpeedFactor()
+    if currentBuild then return speed() end
+end
+
 local frame = CreateFrame("Frame")
 local status
 local widgets = {}
 local current, pending, trip, dormant, unidentifiedAt, resumeProbe
 local lastHook, earlyHook, hookedMap
 local getEarlyHook, earlyAttemptFn, earlyAttemptAt
+local sameBookingOwner
 local boardHookAttemptFn, boardHookAttemptAt
 local bookingHookToken, landingHookToken, mapHookToken, mapHookMethod
 local listening = false
@@ -252,6 +258,8 @@ local function draw(t)
             note="Departure timing uncertain"
         elseif trip.speedVerifiedLate then
             note="Speed verified after boarding"
+        elseif trip.timingKind=="speed-normalized" then
+            note="Previous ride, speed adjusted"
         elseif trip.timingKind=="measured" then
             note="Recorded route"
         elseif trip.timingKind=="legs" and not trip.factor then
@@ -311,9 +319,7 @@ end
 local function minutes(v)
     return type(v) == "number" and v >= 5 and v <= 5400
 end
-local function lookup(tr)
-    local rows = tr.key and db(false)
-    local item = rows and rows.byRoute[tr.key]
+local function learnedValue(item)
     if type(item) == "table" then
         local v = {}
         if minutes(item.a) then v[#v+1] = item.a end
@@ -324,15 +330,33 @@ local function lookup(tr)
             return #v == 2 and (v[1] + v[2]) / 2 or v[math.ceil(#v / 2)]
         end
     end
+end
+local function lookup(tr)
+    local rows = tr.key and db(false)
+    local direct = learnedValue(rows and rows.byRoute[tr.key])
+    if direct then return direct end
     if tr.observed and minutes(tr.observed.seconds) then
         return tr.observed.seconds, true, tr.observed
     end
+    -- Learning remains keyed by actual same-build / faction / exact
+    -- ordered itinerary / speed mode. A ride at the other positively
+    -- read perk is a useful normalized estimate, not a recorded ride
+    -- at the present speed. Never pool unknown rates or directions.
+    if currentBuild and rows and (tr.boost==0 or tr.boost==1) and tr.factor then
+        local B,F,P,C=tr.key:match("^(%d+):([^:]+):([01]):(%d[%d>]+)$")
+        if B==build and F==tr.side and tonumber(P)==tr.boost then
+            local other=1-tr.boost
+            local alternate=learnedValue(rows.byRoute[table.concat({B,F,other,C},":")])
+            local converted=alternate and alternate*(tr.boost==1 and 1/1.2 or 1.2)
+            if minutes(converted) then return converted,true,nil,"speed-normalized" end
+        end
+    end
     if tr.pooled and minutes(tr.pooled.seconds) then
-        -- Current 71619 pooled samples do not report rider speed. A player
+        -- Current pooled samples do not report rider speed. A player
         -- with a positively read boosted speed gets the independently
         -- selected nominal legs at that speed instead of pretending the
         -- sample was a normal-speed ride and scaling it.
-        if build=="71619" and tr.boost==1 and tr.factor and minutes(tr.legEstimate) then
+        if currentBuild and tr.boost==1 and tr.factor and minutes(tr.legEstimate) then
             return tr.legEstimate*tr.factor,true,nil,"legs"
         end
         return tr.pooled.seconds, true, tr.pooled
@@ -429,6 +453,16 @@ local function tick(_, elapsed)
         trip={since=unidentifiedAt,partial=true,resumed=true,unidentified=true,cancelled=true}
         unidentifiedAt=nil
     end
+    if not trip and pending and pending.closing then
+        local c=pending.closing
+        if t<c.at or t-c.at>.75 or not sameBookingOwner(c.proof) then
+            -- The native close was not observed. This remains a normal
+            -- elapsed-only probe on positive taxi status, never a known ETA.
+            pending.from,pending.fromName,pending.to,pending.toName=nil,nil,nil,nil
+            pending.profiles,pending.chain,pending.pooled,pending.legEstimate=nil,nil,nil,nil
+            pending.cancelled,pending.closing=true,nil
+        else return end
+    end
     -- A frame stall can straddle the pending window. Never turn
     -- positive taxi evidence into a sleeping request, or backdate a
     -- departure to the click when no control-loss witness arrived.
@@ -485,6 +519,10 @@ local function tick(_, elapsed)
         end
         if not trip.cancelled then trip.duration, trip.community, trip.observedETA, trip.timingKind = lookup(trip) end
         pending = nil
+    end
+    if trip.booking and (safe(UnitGUID,"player")~=trip.booking.guid or faction()~=trip.booking.side
+        or not rawequal(trip.booking.character,NQT.char) or not rawequal(trip.booking.settings,NQT.db)) then
+        endTrip();return
     end
     if type(trip.since) ~= "number" or t - trip.since > 5500 then endTrip(); return end
     if taxi == true then
@@ -565,28 +603,49 @@ local function exactObservedChain(slots, originSlot, lastSlot, legs, legRows)
     local count = safe(NumTaxiNodes)
     if not id(count) or count > 512 or originSlot > count or lastSlot > count
         or legs > count - 1 or slots[originSlot].state ~= 0 or slots[lastSlot].state ~= 1
-        or not slots[originSlot].ordinary or safe(TaxiNodeGetType, originSlot) ~= "CURRENT" then return end
-    local previous, chain, seen = originSlot, { slots[originSlot].id }, { [slots[originSlot].id] = true }
-    local total = legRows and 0
-    for leg = 1, legs do
-        local from = safe(TaxiGetNodeSlot, lastSlot, leg, true)
-        local to = safe(TaxiGetNodeSlot, lastSlot, leg, false)
-        if from ~= previous or not id(to) or to > count or not slots[to] or not slots[to].ordinary
-            or (to == lastSlot) ~= (leg == legs) or seen[slots[to].id] then return end
-        local kind = safe(TaxiNodeGetType, to)
-        local state = slots[to].state
-        if kind == "REACHABLE" then
-            if state ~= 1 then return end
-        elseif leg == legs or kind ~= "DISTANT" or state ~= 2 then return end
-        previous = to
-        local stop = slots[to].id
-        if total then
-            local row = legRows[slots[from].id]
-            local seconds = row and row[stop]
-            -- No reversing missing legs or substituting a straight-line guess.
-            total = minutes(seconds) and (total + seconds) or nil
+        or not slots[originSlot].ordinary or safe(TaxiNodeGetType, originSlot) ~= "CURRENT"
+        or slots[lastSlot].ordinary~=true or safe(TaxiNodeGetType,lastSlot)~="REACHABLE" then return end
+    -- The exact native selected board binds start and destination.
+    -- InFlight and Flight Timer Classic independently use the source
+    -- slots of internal hops; some clients expose only one end of
+    -- a native leg. A successful unavailable redundant read is not
+    -- a contradiction. Read both ends when available and reject any
+    -- positive disagreement, error, opaque value, or missing interior.
+    local function slot(leg,source)
+        if type(TaxiGetNodeSlot)~="function" then return nil,false end
+        local ok,v=pcall(TaxiGetNodeSlot,lastSlot,leg,source)
+        if not ok or type(issecretvalue)=="function" and issecretvalue(v) then return nil,false end
+        if v==nil then return nil,true end
+        if not id(v) or v>count or not slots[v] or not slots[v].ordinary then return nil,false end
+        return v,true
+    end
+    local order={[1]=originSlot,[legs+1]=lastSlot}
+    local function bind(index,v)
+        if v==nil then return true end
+        if order[index] and order[index]~=v then return false end
+        order[index]=v;return true
+    end
+    for leg=1,legs do
+        local from,fromOK=slot(leg,true)
+        local to,toOK=slot(leg,false)
+        if not fromOK or not toOK or not bind(leg,from) or not bind(leg+1,to) then return end
+    end
+    local chain,seen={},{}
+    local total=legRows and 0
+    for i=1,legs+1 do
+        local at=order[i]
+        local row=at and slots[at]
+        if not row or not row.ordinary or seen[row.id] then return end
+        if i>1 and i<=legs then
+            local kind=safe(TaxiNodeGetType,at)
+            if not (kind=="REACHABLE" and row.state==1 or kind=="DISTANT" and row.state==2) then return end
         end
-        chain[#chain + 1], seen[stop] = stop, true
+        if i>1 and total then
+            local legsFrom=legRows[chain[i-1]]
+            local seconds=legsFrom and legsFrom[row.id]
+            total=minutes(seconds) and (total+seconds) or nil
+        end
+        chain[i],seen[row.id]=row.id,true
     end
     return table.concat(chain, ">"), total and minutes(total) and total or nil
 end
@@ -903,33 +962,44 @@ end
 -- itinerary plus a same-call positive control-loss taxi witness may
 -- bridge the readable nil/empty destination list in that interval.
 -- This does not preserve a board across a conflicting or opaque read.
+sameBookingOwner=function(proof)
+    return proof and type(proof.guid)=="string" and proof.guid~=""
+        and safe(UnitGUID,"player")==proof.guid and faction()==proof.side
+        and rawequal(proof.character,NQT.char) and rawequal(proof.settings,NQT.db)
+        and rawequal(proof.taxiFrame,TaxiFrame) and rawequal(proof.flightFrame,FlightMapFrame)
+        and rawequal(proof.mapReader,FlightMapFrame and FlightMapFrame.GetMapID)
+        and rawequal(proof.fallbackReader,GetTaxiMapID) and rawequal(proof.api,C_TaxiMap)
+        and rawequal(proof.reader,C_TaxiMap and C_TaxiMap.GetAllTaxiNodes) and rawequal(proof.nodeType,TaxiNodeGetType)
+        and rawequal(proof.nodeName,TaxiNodeName) and rawequal(proof.nodeCount,NumTaxiNodes)
+        and rawequal(proof.routeCount,GetNumRoutes) and rawequal(proof.nodeSlot,TaxiGetNodeSlot)
+end
+
+-- A failed or opaque native read is not a readable disappearing
+-- board. Keep availability separate from the value (including nil).
+local function ordinaryRead(fn,...)
+    if type(fn)~="function" then return nil,false end
+    local ok,v=pcall(fn,...)
+    if not ok or type(issecretvalue)=="function" and issecretvalue(v) then return nil,false end
+    return v,true
+end
 local function posthookBooking(prior,map,slot,t)
     local proof=prior and prior.booking
     local dst=prior and prior.slots[slot]
-    local function sameBoard()
-        return boardOpen==true and type(proof.guid)=="string" and proof.guid~=""
-            and safe(UnitGUID,"player")==proof.guid and faction()==proof.side
-            and rawequal(proof.character,NQT.char) and rawequal(proof.settings,NQT.db)
-            and rawequal(proof.taxiFrame,TaxiFrame) and rawequal(proof.flightFrame,FlightMapFrame)
-            and rawequal(proof.mapReader,FlightMapFrame and FlightMapFrame.GetMapID)
-            and rawequal(proof.fallbackReader,GetTaxiMapID) and rawequal(proof.api,C_TaxiMap)
-            and rawequal(proof.reader,C_TaxiMap.GetAllTaxiNodes) and rawequal(proof.nodeType,TaxiNodeGetType)
-            and rawequal(proof.nodeName,TaxiNodeName) and rawequal(proof.nodeCount,NumTaxiNodes)
-            and rawequal(proof.routeCount,GetNumRoutes) and rawequal(proof.nodeSlot,TaxiGetNodeSlot)
-    end
     if not (currentBuild and proof and dst and dst.reachable
         and type(dst.chain)=="string" and dst.id~=prior.origin and not prior.closed
         and type(prior.at)=="number" and t>=prior.at and t-prior.at<=6
-        and type(unidentifiedAt)=="number" and t>=unidentifiedAt and t-unidentifiedAt<=.25
-        and unidentifiedAt>=prior.at and onTaxi()==true
-        and proof.map==map and sameBoard()) then return end
+        and proof.map==map and boardOpen==true and sameBookingOwner(proof)) then return end
     -- The raw board may already be gone but the stock master or the
     -- destination name still readable. Any positive conflict rejects
     -- this old proof; "NONE" or nil is an unavailable slot, not a name.
-    local masterName=safe(proof.nodeName,proof.masterSlot)
-    local masterType=safe(proof.nodeType,proof.masterSlot)
-    local destinationName=safe(proof.nodeName,slot)
-    local destinationType=safe(proof.nodeType,slot)
+    local masterName,mn=ordinaryRead(proof.nodeName,proof.masterSlot)
+    local masterType,mt=ordinaryRead(proof.nodeType,proof.masterSlot)
+    local destinationName,dn=ordinaryRead(proof.nodeName,slot)
+    local destinationType,dt=ordinaryRead(proof.nodeType,slot)
+    if not (mn and mt and dn and dt) then return end
+    if masterName~=nil and type(masterName)~="string" or destinationName~=nil and type(destinationName)~="string"
+        or masterType~=nil and masterType~="NONE" and masterType~="CURRENT"
+        or destinationType~=nil and destinationType~="NONE" and destinationType~="REACHABLE" then return end
     if type(masterName)=="string" and masterName~="" and masterName~=prior.originName
         or masterType=="REACHABLE" or masterType=="DISTANT"
         or type(destinationName)=="string" and destinationName~="" and destinationName~=dst.name
@@ -937,8 +1007,15 @@ local function posthookBooking(prior,map,slot,t)
     local chart=safe(proof.mapReader,proof.flightFrame)
     if not id(chart) then chart=safe(proof.fallbackReader) end
     local checked=clock()
-    return chart==map and sameBoard() and onTaxi()==true and checked and checked>=t
-        and type(unidentifiedAt)=="number" and checked-unidentifiedAt<=.25
+    if not (chart==map and boardOpen==true and sameBookingOwner(proof) and checked and checked>=t) then return end
+    if onTaxi()==true and type(unidentifiedAt)=="number" and unidentifiedAt>=prior.at
+        and t>=unidentifiedAt and checked-unidentifiedAt<=.25 then return "confirmed" end
+    -- A secure booking can hide the raw list before the server sets
+    -- UnitOnTaxi or fires TAXIMAP_CLOSED. Retain its exact recent board
+    -- receipt provisionally, but don't publish/learn a route until its
+    -- own close event confirms the same actor, API objects and chart.
+    if onTaxi()==false or onTaxi()==true then return "closing" end
+
 end
 
 local function take(slot)
@@ -970,14 +1047,16 @@ local function take(slot)
         _,phase,boardMap,boardMaster,boardMasterSlot,boardMasterName=snapshot()
     end
     local map = current
-    local boardingAt
+    local boardingAt,closing
     if not map and phase=="cold"
         and (not boardMaster or prior and prior.booking and prior.origin==boardMaster
-            and prior.booking.masterSlot==boardMasterSlot and prior.originName==boardMasterName)
-        and safe(posthookBooking,prior,boardMap,slot,t)==true then
-        map,boardingAt=prior,unidentifiedAt
+            and prior.booking.masterSlot==boardMasterSlot and prior.originName==boardMasterName) then
+        local kind=safe(posthookBooking,prior,boardMap,slot,t)
+        if kind=="confirmed" then map,boardingAt=prior,unidentifiedAt
+        elseif kind=="closing" then map,closing=prior,{at=t,proof=prior.booking,chart=boardMap} end
     end
     if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return waitForRide(t) end
+    if currentBuild and map.booking and not sameBookingOwner(map.booking) then return waitForRide(t) end
     if map.proof and safe(freshLateFlight,map)~=true then return waitForRide(t) end
     local dst = map.slots[slot]
     if not (dst and dst.reachable and dst.id ~= map.origin) then return waitForRide(t) end
@@ -987,7 +1066,7 @@ local function take(slot)
     if profiles then chain = dst.observedChain end
     pending = { at=boardingAt or t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
         side=side, profiles=profiles, chain=chain, pooled=dst.pooled, legEstimate=dst.legEstimate,
-        lostAt=boardingAt or (onTaxi()==true and t or nil) }
+        lostAt=boardingAt or (onTaxi()==true and t or nil),closing=closing,booking=map.booking }
     current, dormant, resumeProbe = nil, nil, nil
     armTicks()
 end
@@ -1086,6 +1165,18 @@ frame:SetScript("OnEvent", function(_, event)
             snapshot()
         end
     elseif event == "TAXIMAP_CLOSED" then
+        if pending and pending.closing then
+            local c=pending.closing;local t=clock()
+            local chart=safe(c.proof.mapReader,c.proof.flightFrame)
+            if not id(chart) then chart=safe(c.proof.fallbackReader) end
+            if t and t>=c.at and t-c.at<=.75 and boardOpen==true and sameBookingOwner(c.proof)
+                and (not id(chart) or chart==c.chart) then pending.closing=nil
+            else
+                pending.closing,pending.cancelled=nil,true
+                pending.from,pending.fromName,pending.to,pending.toName=nil,nil,nil,nil
+                pending.profiles,pending.chain,pending.pooled,pending.legEstimate=nil,nil,nil,nil
+            end
+        end
         boardOpen,coldBoard=false,nil
         if current and not current.closed then
             local closed = clock()
