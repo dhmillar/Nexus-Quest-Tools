@@ -3028,9 +3028,10 @@ end
 
 local function walk(d, scale, xLimit, yLimit, mask)
     if d.path ~= currentPath then
-        currentPath,cursor,currentProjectionMap=d.path,1,nil
-        worldRetread=nil
-        trimSegment,trimFraction=nil,nil
+        local sameGeometry=currentPath and d.path.caveLayered and currentPath.caveLayered
+            and currentPath.waypoints==d.path.waypoints
+        currentPath=d.path
+        if not sameGeometry then cursor,currentProjectionMap=1,nil;worldRetread=nil;trimSegment,trimFraction=nil,nil end
     end
     if currentProjectionMap~=d.origin.map then
         currentProjectionMap,projected,measure,projectionWaitAt=d.origin.map,{},nil,nil
@@ -3042,10 +3043,13 @@ local function walk(d, scale, xLimit, yLimit, mask)
         if call(AT.IsCavePathCurrent,d.path)~=true then return nil,"projection" end
         local count=#d.path.waypoints
         if count<2 then return 0,"cave_end" end
-        trimSegment,trimFraction,cursor=1,0,1
-        mapRoute={path=d.path,selected=d.selected,segment=1,fraction=0,quest=d.quest,caveLayered=true}
-        travelDetail={remain=d.path.yards}
-        if scale then return paintMinimap(d,scale,xLimit,yLimit,1,0,mask) end
+        local pose=d.path.caveProgress
+        local fraction=pose and pose.fraction or 0
+        if not finite(fraction) or fraction<0 or fraction>1 then return nil,"projection" end
+        trimSegment,trimFraction,cursor=1,fraction,1
+        mapRoute={path=d.path,selected=d.selected,segment=1,fraction=fraction,quest=d.quest,caveLayered=true}
+        travelDetail={remain=d.path.caveRemainingYards or d.path.yards}
+        if scale then return paintMinimap(d,scale,xLimit,yLimit,1,fraction,mask) end
         return
     end
     local count = #d.path.waypoints
@@ -3437,7 +3441,7 @@ local function setHudLabel(region,text)
 end
 
 local function distanceStatus(blockedOrigin,blockedOwner,blockedEpoch,blockedPin)
-    if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" or routeStatus=="position_conflict" or routeStatus=="floor_unknown" or routeStatus=="cave_approach" then return end
+    if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" or routeStatus=="position_conflict" or routeStatus=="floor_unknown" or routeStatus=="cave_approach" or routeStatus=="loading" or routeStatus=="objective_missing" or routeStatus=="replan" or routeStatus=="planning" then return end
     if routeStatus=="sw_local" or routeStatus=="sw_end" or routeStatus=="sw_sector" then return end
     if routeStatus=="routed" and mapRoute and mapRoute.path and mapRoute.path.swApproach then
         distanceSource="verified approach only"
@@ -3755,6 +3759,9 @@ local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified
     if watchedSwitch.bearing and call(watchedSwitch.bearing.current)==true then
         setHudLabel(meter.label,"DIRECT BEARING");setHudLabel(meter.turnCue,"NO WALK ROUTE");meter.turnCue:Show();meter.turnCueVisible=true;meter:Show();return
     end
+    if routeStatus=="loading" then setHudLabel(meter.label,"TARGET LOADING");meter:Show();return end
+    if routeStatus=="objective_missing" then setHudLabel(meter.label,"TARGET UNAVAILABLE");meter:Show();return end
+    if routeStatus=="replan" or routeStatus=="planning" then setHudLabel(meter.label,"UPDATING ROUTE");meter:Show();return end
     if routeStatus=="transit_boarding" then setHudLabel(meter.label,"BOARD TRANSIT");meter:Show();return end
     if routeStatus=="floor_unknown" then setHudLabel(meter.label,"FLOOR UNKNOWN");meter:Show();return end
     if routeStatus=="cave_approach" then setHudLabel(meter.label,"OBJECTIVE APPROACH");meter:Show();return end
@@ -4457,23 +4464,40 @@ if scopeWaypoint and d.origin.map==1457 and d.rawPlayerChart==1457
 end
 end
 
-function watchedSwitch.directBearing(d,scale,xLimit,yLimit,mask)
+function watchedSwitch.directBearing(d,scale,xLimit,yLimit,mask,waitStable)
+    local function refuse() if waitStable then watchedSwitch.bearingFailure=nil end end
     if not d or not d.origin or not finite(d.w) or not finite(d.h) or call(IsInInstance)~=false
         or call(IsIndoors)~=false or call(AT.GetWalkingTravelSuspension)~=nil
-        or AT.CanShowLayeredDirectionOnly and call(AT.CanShowLayeredDirectionOnly)~=true then return end
+        or AT.CanShowLayeredDirectionOnly and call(AT.CanShowLayeredDirectionOnly)~=true then refuse();return end
     local snap=call(AT.CaptureActiveNavigationTarget,d.origin.map)
-    if not snap or snap.id~=d.quest or snap.source~=selectionSource or call(snap.current)~=true then return end
+    if not snap or snap.id~=d.quest or snap.source~=selectionSource or call(snap.current)~=true then refuse();return end
     local p=d.selected
     if not p then p=snap.candidates and snap.candidates[1] end
-    if not p or p.map~=d.origin.map or not frac(p.x,p.y) then return end
+    if not p or p.map~=d.origin.map or not frac(p.x,p.y) then refuse();return end
     local matched=false
     for _,v in ipairs(snap.candidates or {}) do if v.map==p.map and v.x==p.x and v.y==p.y then matched=true;break end end
-    if not matched then return end
+    if not matched then watchedSwitch.bearingFailure=nil;return end
+    if waitStable then
+    local now=call(GetTime)
+    local failure=watchedSwitch.bearingFailure
+    if not finite(now) then return end
+    if not failure or failure.key~=snap.requestID or failure.quest~=d.quest or failure.source~=selectionSource
+        or failure.map~=p.map or failure.x~=p.x or failure.y~=p.y or failure.phase~=snap.phase
+        or failure.reason~=routeStatus or failure.side~=routeFaction() or failure.character~=AT.char
+        or failure.settings~=AT.db or failure.maps~=C_Map or now<failure.at
+        or ((d.origin.x-failure.ox)*d.w)^2+((d.origin.y-failure.oy)*d.h)^2>16^2 then
+        watchedSwitch.bearingFailure={key=snap.requestID,quest=d.quest,source=selectionSource,
+            map=p.map,x=p.x,y=p.y,phase=snap.phase,reason=routeStatus,side=routeFaction(),
+            character=AT.char,settings=AT.db,maps=C_Map,at=now,ox=d.origin.x,oy=d.origin.y}
+        return
+    end
+    if now-failure.at<1.25 then return end
+    end
     local a={map=d.origin.map,x=d.origin.x,y=d.origin.y}
     local b={map=p.map,x=p.x,y=p.y}
     local yards=math.sqrt(((b.x-a.x)*d.w)^2+((b.y-a.y)*d.h)^2)
-    if AT.IsFactionWalkSegmentSafe and call(AT.IsFactionWalkSegmentSafe,a,b)~=true then return end
-    if not finite(yards) or yards<.5 then return end
+    if AT.IsFactionWalkSegmentSafe and call(AT.IsFactionWalkSegmentSafe,a,b)~=true then refuse();return end
+    if not finite(yards) or yards<.5 then refuse();return end
     local function current()
         if call(snap.current)~=true or call(IsIndoors)~=false or call(IsInInstance)~=false or call(C_Map.GetBestMapForUnit,"player")~=a.map or call(AT.GetWalkingTravelSuspension)~=nil
             or AT.CanShowLayeredDirectionOnly and call(AT.CanShowLayeredDirectionOnly)~=true then return false end
@@ -4482,7 +4506,7 @@ function watchedSwitch.directBearing(d,scale,xLimit,yLimit,mask)
         return frac(u,v) and (u-a.x)^2+(v-a.y)^2<=.00005^2
             and (not AT.IsFactionWalkSegmentSafe or call(AT.IsFactionWalkSegmentSafe,a,b)==true)
     end
-    if not current() then return end
+    if not current() then refuse();return end
     local bearing={quest=d.quest,selected=b,bearing=true,origin=a,current=current}
     watchedSwitch.bearing=bearing;mapRoute=bearing;distanceSource="direct bearing only (no walking route)"
     if scale and d.minimapProjection then
@@ -4603,6 +4627,7 @@ local function draw(diagnostic)
     end
     local ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat=pcall(data,quest,diagnostic)
     if not ok or not d then
+        watchedSwitch.bearingFailure=nil
         if oldPaint then oldPaint.turn,oldPaint.turnBasis=nil,nil end
         worldRetread=nil
         if ok and gapMap and turnIn and origin=="nearby-turn-in" and finite(old) and old>0 and old~=quest
@@ -4753,9 +4778,9 @@ local function draw(diagnostic)
         painted=nil
         hide()
         watchedSwitch.paintCityApproach(d)
-        if not watchedSwitch.cityApproach and (routeStatus=="unreachable" or routeStatus=="offmesh" or routeStatus=="provider_missing" or routeStatus=="budget" or routeStatus=="floor_unknown" or routeStatus=="layer_mismatch") then
-            watchedSwitch.directBearing(d,minimapScale,xLimit,yLimit,minimapMask)
-        end
+        if not watchedSwitch.cityApproach and (routeStatus=="unreachable" or routeStatus=="offmesh") then
+            watchedSwitch.directBearing(d,minimapScale,xLimit,yLimit,minimapMask,true)
+        else watchedSwitch.bearingFailure=nil end
         call(AT.NoteRouteNavigationResult,quest,d.origin.map,selectionSource,routeStatus=="floor_unknown" and "layer_mismatch" or routeStatus)
         if pinOwner and routeStatus=="hostile_settlement" and d.rawPlayerChart==d.origin.map
             and pinPoint.map==d.origin.map and rawequal(d.freshMaps,C_Map)
@@ -4765,6 +4790,7 @@ local function draw(diagnostic)
         end
         return
     end
+    watchedSwitch.bearingFailure=nil
     if d.path.current71542Graph and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true then
         -- Keep the solve across a transient chart gap, never its pixels.
         painted,currentPath,routeStatus,arrival=nil,nil,"position",nil

@@ -797,7 +797,7 @@ local function save()
 end
 
 local function release()
-    runtime.zoneArrival,runtime.zoneFirstWalk=nil,nil
+    runtime.zoneArrival,runtime.zoneFirstWalk,runtime.autoRank,runtime.autoUnmeasured=nil,nil,nil,nil
     local id = focus
     if not id then return end
     if focusFromOrder then
@@ -1493,6 +1493,7 @@ end
 function AT.ResumeNearestQuestTracking()
     if not Q or not AT.db or not AT.db.enabled then return false end
     runtime.zoneArrival,runtime.zoneFirstWalk,runtime.stockHUDInk=nil,nil,nil
+    runtime.autoRank,runtime.autoUnmeasured=nil,nil
     local order=trackingOrder()
     if order and #order>0 then AT.char.questOrderPaused=true end
     if manualHUDQuest then retiringManual=manualHUDQuest end
@@ -1767,8 +1768,12 @@ local function run(early)
     if db.autoFocus~=true and db.hideCompleted~=true and not focus and not manualHUDQuest and not retiringManual
         and (type(order)~="table" or #order==0) then return end
     local hasWaypoint=AT.HasPriorityWaypoint or AT.GetSelectedUserWaypoint
-    if hasWaypoint and hasWaypoint() then runtime.autoFallback=nil;return end
-    if AT.GetLevelGuideRoutePoint and call(AT.GetLevelGuideRoutePoint) then runtime.autoFallback=nil;return end
+    if hasWaypoint and hasWaypoint() then
+        runtime.autoFallback,runtime.autoRank,runtime.autoUnmeasured=nil,nil,nil;return
+    end
+    if AT.GetLevelGuideRoutePoint and call(AT.GetLevelGuideRoutePoint) then
+        runtime.autoFallback,runtime.autoRank,runtime.autoUnmeasured=nil,nil,nil;return
+    end
     if manualHUDQuest and not AT.GetQuestHUDManualFocus() then
         retiringManual,manualHUDQuest,manualWasReady,manualFromMap,runtime.stockHUDInk=manualHUDQuest,nil,nil,nil,nil
     end
@@ -1829,6 +1834,17 @@ local function run(early)
     end
     local best,bestDist,bestTurnIn,areaFallback
     local currentZone=not blocked and ctx and zoneID(ctx.id)
+    -- Logs and POI lists do not settle atomically after combat or loot.
+    -- Include the current quest only on affirmative native held evidence;
+    -- no cached quest, route target or historical position is introduced.
+    if not early and validID(focus) and call(Q.IsOnQuest,focus)==true then ids[focus]=true end
+    local rankReceipt=runtime.autoRank
+    local rankOwner=not early and rankReceipt and rawequal(rankReceipt.owner,AT.char)
+        and rawequal(rankReceipt.settings,db) and rankReceipt.quest==focus
+        and currentZone and rankReceipt.area==currentZone and autoFocusArea==currentZone
+        and not focusFromOrder and not manualHUDQuest
+    local currentDist,currentTurnIn,currentLocal,currentMeasured
+    local currentReady
     local resumeWorld
     if early then
         if not (ctx and ctx.id==currentZone and currentZone==early.map) then return false end
@@ -1841,27 +1857,6 @@ local function run(early)
             and (not early.cross or bw==early.world and crossArrivalRoundTrip(early,bw,currentZone,x,y,px,py))) then return false end
         resumeWorld=bw
     end
-    local nextBest,nextDist,nextTurnIn
-    local fallback=runtime.autoFallback
-    if fallback then
-        local w,x,y
-        if ctx then w,x,y=getPlayerWorld(ctx) end
-        local z,side
-        if w~=nil then
-            local ok,px,py,pz,pw=pcall(UnitPosition,"player")
-            if ok and finite(px) and finite(py) and finite(pz) and finite(pw) and pw==w
-                and (px-x)^2+(py-y)^2<=.5^2 then z=pz end
-            side=call(UnitFactionGroup,"player")
-        end
-        if AT.db.showQuestRoute==false or fallback.owner~=AT.char or currentZone~=fallback.map
-            or ctx.id~=fallback.map or focus~=fallback.alternate or w~=fallback.world or not finite(z)
-            or not call(fallback.sameGround,w,x,y,z)
-            or side~=fallback.side
-            or not exactAutomaticObjective(fallback.primary,ctx,fallback.primaryPoint)
-            or not exactAutomaticObjective(fallback.alternate,ctx,fallback.alternatePoint) then
-            runtime.autoFallback=nil;fallback=nil
-        end
-    end
     local mapLists,remaining={},24
     if ctx then mapLists[ctx.id]=ctx.points or false end
     if parent then mapLists[parent.id]=parent.list or false end
@@ -1872,30 +1867,43 @@ local function run(early)
         end
         return mapLists[map]
     end
-    local rankFocus=focus
+    local rankFocus=(early or rankOwner) and focus or nil
     if early and rejectsCensusFocus(ids) then rankFocus=nil end
     local function nearer(id,d,other,otherDistance)
         return not otherDistance or d<otherDistance or d==otherDistance and (id==rankFocus or other~=rankFocus and id<other)
     end
     local function consider(id,d,point)
-        if not finite(d) or d<0 or (fallback and id==fallback.primary and not point) then return end
-        if nearer(id,d,best,bestDist) then
-            nextBest,nextDist,nextTurnIn=best,bestDist,bestTurnIn
-            best,bestDist,bestTurnIn=id,d,point
-        elseif nearer(id,d,nextBest,nextDist) then
-            nextBest,nextDist,nextTurnIn=id,d,point
-        end
+        if not finite(d) or d<0 then return end
+        if id==rankFocus then currentDist,currentTurnIn,currentMeasured=d,point,true end
+        if nearer(id,d,best,bestDist) then best,bestDist,bestTurnIn=id,d,point end
     end
     for id in pairs(ids) do
-        if not AT.IsQuestExcluded(id) and not runtime.questRouteBlocked(id) then
+        if not AT.IsQuestExcluded(id) and not runtime.questRouteBlocked(id) and activeQuest(id,ids) then
             local d,turnIn
-            if completed(id) then
+            local ready=completed(id)
+            local unknownReady=false
+            if rankOwner and id==rankFocus and rankReceipt.ready and not ready then
+                local native,state=call(Q.ReadyForTurnIn,id),call(Q.IsComplete,id)
+                local idx=call(Q.GetLogIndexForQuestID,id)
+                local info=validID(idx) and call(Q.GetInfo,idx)
+                local logState
+                if field(info,"questID")==id then logState=field(info,"isComplete") end
+                unknownReady=native~=false and native~=0 and state~=false and state~=0
+                    and logState~=false and logState~=0
+            end
+            if id==rankFocus then currentReady=ready or unknownReady end
+            if unknownReady then
+                -- A prior ready phase is not an unfinished objective just
+                -- because all current completion readers dropped out.
+                -- It supplies no distance or route until they settle.
+            elseif ready then
                 if currentZone and activeQuest(id,ids) then
                     d,turnIn=turnInDistance(id,ctx,poiByID[id],parent,blocked,lookup,currentZone)
                     consider(id,d,turnIn)
                 end
             else
                 local localObjective=progressInZone(id,ctx,poiByID[id],parent,currentZone)
+                if id==rankFocus then currentLocal=localObjective end
                 local dist,how=measureProximity(id,ctx,poiByID[id],parent,blocked or not localObjective,nil,true)
                 if how=="inside" and localObjective~=false then
                     -- Being inside a broad objective area is not a measured
@@ -1909,6 +1917,45 @@ local function run(early)
     end
 
     best=best or areaFallback
+    -- Compare distances in the same live yard coordinate system. An
+    -- exact first selection is always the nearest eligible quest. For an
+    -- already-owned, still-measurable quest, small differences at the
+    -- crossover boundary are native position jitter, not a new route
+    -- request. A materially nearer candidate wins immediately.
+    if rankOwner and rankReceipt.ready==(currentReady==true) and currentMeasured
+        and best and best~=rankFocus and finite(bestDist) then
+        local oldYards,newYards=math.sqrt(currentDist),math.sqrt(bestDist)
+        -- 4 yards at nearby objectives, capped at 12 yards for long trips.
+        -- Very close objectives use a proportionate 25% floor instead:
+        -- standing almost on another objective must still win.
+        local margin=math.min(oldYards*.25,math.max(4,math.min(12,oldYards*.05)))
+        if oldYards-newYards<margin then
+            best,bestDist,bestTurnIn=rankFocus,currentDist,currentTurnIn
+        end
+    end
+    -- If the prior current local quest is positively still held but its
+    -- native POI/distance temporarily disappears, don't thrash to another
+    -- quest and back. Keep only the watch/ID over one short scan window;
+    -- explicitly suppress route publication until fresh measurement
+    -- returns. No saved distance or historical point is used. A proven
+    -- foreign objective, phase change, exclusion, removal, owner/zone
+    -- change, or expired window releases normal nearest selection.
+    local samePhase=rankReceipt and rankReceipt.ready==(currentReady==true)
+    if rankOwner and rankReceipt.measured and samePhase and not currentMeasured and currentLocal~=false
+        and call(Q.IsOnQuest,rankFocus)==true and not AT.IsQuestExcluded(rankFocus)
+        and not runtime.questRouteBlocked(rankFocus) and best~=rankFocus then
+        local now=call(GetTime)
+        if finite(now) then
+            local gap=runtime.autoUnmeasured
+            if not gap or gap.receipt~=rankReceipt then
+                gap={receipt=rankReceipt,at=now};runtime.autoUnmeasured=gap
+            end
+            if now>=gap.at and now-gap.at<=1.75 then
+                return true
+            end
+        end
+    end
+    if not early then runtime.autoUnmeasured=nil end
     local payoutPoint
     if early then
         if early.paid then
@@ -1941,7 +1988,7 @@ local function run(early)
                 if w~=resumeWorld or not crossArrivalRoundTrip(early,w,target.map,x,y,target.x,target.y) then return false end
             end
         end
-        runtime.autoAlternate=nil
+        runtime.autoAlternate,runtime.autoUnmeasured=nil,nil
         cleanFocusBeforeRanking(db,ids,watchedIDs)
     end
     if best then
@@ -1967,10 +2014,13 @@ local function run(early)
             end
             autoFocusArea=currentZone or ctx and ctx.id
             noteNear(best,ctx,bestDist)
-            if not bestTurnIn and nextBest and not nextTurnIn and currentZone==ctx.id
-                and db.showQuestRoute~=false then
-                runtime.autoAlternate={primary=best,alternate=nextBest,map=currentZone,owner=AT.char}
-            end
+            -- The route solver may try another path to this quest, but
+            -- inability to find a walking path is not proof another quest
+            -- is nearer. Keep ownership on the nearest ranked quest;
+            -- route fallback/bearing handles its unwalkable destination.
+            runtime.autoAlternate,runtime.autoFallback=nil,nil
+            runtime.autoRank={quest=best,area=autoFocusArea,ready=bestTurnIn~=nil,
+                measured=finite(bestDist),owner=AT.char,settings=db}
         end
     elseif focus then
         local crossing=runtime.zoneArrival
@@ -2228,6 +2278,11 @@ function AT.GetQuestNavigationID()
         end
     end
     if AT.db.autoFocus then
+        local gap=runtime.autoUnmeasured
+        if gap and gap.receipt==runtime.autoRank and gap.receipt.quest==focus
+            and rawequal(gap.receipt.owner,AT.char) and rawequal(gap.receipt.settings,AT.db) then
+            return
+        end
         -- Blizzard can choose a new SuperTrackedQuest automatically after
         -- an old watch is cleared. That is not a manual cross-zone choice.
         -- Use only a successful local auto-focus pass, and drop it
@@ -5403,6 +5458,7 @@ local function refreshQuests(routeAlreadyHandled,early)
     if not shouldReconcile() then return end
     running=true
     local oldFocus,oldRole,oldAutoArea=focus,focusTurnIn,autoFocusArea
+    local wasUnmeasured=runtime.autoUnmeasured~=nil
     local perf=AT.PerfBegin and AT.PerfBegin()
     local ok, result=pcall(run,early)
     if perf then AT.PerfEnd("Quest focus",perf) end
@@ -5416,6 +5472,7 @@ local function refreshQuests(routeAlreadyHandled,early)
         and AT.db.showQuestRoute~=false and zoneID(autoFocusArea)==autoFocusArea
         and call(IsIndoors)~=true and call(IsInInstance)~=true
     local switched=oldFocus~=focus or not sameTurnInRoute(oldRole,focusTurnIn) or changedChart
+        or wasUnmeasured~=(runtime.autoUnmeasured~=nil)
     local changedTarget
     if (runtime.routeDirty or switched) and not (InCombatLockdown and InCombatLockdown()) then
         local nativePOI=runtime.routeProjectionDirty==true
