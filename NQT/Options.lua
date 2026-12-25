@@ -1335,8 +1335,8 @@ function AT.InitOptions()
                 -- replace a real path, another blocker, or flight advice.
                 local ok,version,build=pcall(GetBuildInfo)
                 if ok and (not issecretvalue or not issecretvalue(version) and not issecretvalue(build))
-                    and version=="1.60.1" and (build=="71542" or build==71542) then
-                    messages.provider_missing="No verified local walking route for this target on build 71542."
+                    and version=="1.60.1" and (build=="71542" or build==71542 or build=="71619" or build==71619) then
+                    messages.provider_missing="No verified local walking route for this target on build "..tostring(build).."."
                 end
             end
             AT.Say("GPS" .. (source=="waypoint" and " waypoint" or quest and (" quest #" .. quest) or "") .. ": " ..

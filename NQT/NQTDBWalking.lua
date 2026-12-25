@@ -549,13 +549,56 @@ local function transform(D,point,checkHeight,asOrigin)
             local px,py,pz,pw=call(UnitPosition,"player")
             if finite(pw) and pw~=world then return end
             if finite(pz) and pz~=0 and abs(pz-z)>4 then return end
-            if finite(px) and finite(py) and (px~=0 or py~=0) then
-                if (px-x)^2+(py-y)^2>.20^2 then return end
-            end
+            local bodyDifference=finite(px) and finite(py) and (px~=0 or py~=0)
+                and (px-x)^2+(py-y)^2>.20^2
             local pos=call(maps.GetPlayerMapPosition,point.map,"player")
             local u,v
             if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
             local nativeMatch=finite(u) and finite(v) and abs(u-point.x)<=.000001 and abs(v-point.y)<=.000001
+            if bodyDifference or not nativeMatch then
+                -- The two native position readers can be sampled on
+                -- different frames. Refusing a small, same-cell displacement
+                -- discards the verified route throughout ordinary movement.
+                -- Admit only ordinary mainland cells when BOTH current
+                -- observations independently round-trip, agree on the exact
+                -- single-surface graph cell and stay within two yards.
+                -- Do not add a connector from the old/current body position;
+                -- the already published dry center is the route origin.
+                local function sameCellProof()
+                    if not (asOrigin and rawMap==liveMap and liveMap==point.map
+                        and (world==0 or world==1) and not narrow and not layered
+                        and finite(px) and finite(py) and finite(pz) and finite(pw) and pw==world
+                        and (px~=0 or py~=0) and abs(pz-z)<=4
+                        and finite(u) and finite(v) and u>=0 and u<=1 and v>=0 and v<=1
+                        and (u~=0 or v~=0) and (px-x)^2+(py-y)^2<=2^2) then return end
+                    local function cell(a,b)
+                        return floor(a/TILE*D.cells-D.tx*D.cells)==X
+                            and floor(b/TILE*D.cells-D.ty*D.cells)==Y
+                    end
+                    if not cell(px,py) then return end
+                    local w,mx,my=project({map=point.map,x=u,y=v})
+                    if w~=world or not (finite(mx) and finite(my) and cell(mx,my)
+                        and (mx-x)^2+(my-y)^2<=2^2 and (mx-px)^2+(my-py)^2<=2^2) then return end
+                    local id,q=call(maps.GetMapPosFromWorldPos,world,CreateVector2D(mx,my),point.map)
+                    local a,b
+                    if (not issecretvalue or not issecretvalue(q)) and q then a,b=call(q.GetXY,q) end
+                    if not (finite(id) and id==point.map and finite(a) and finite(b)
+                        and abs(a-u)<=.000001 and abs(b-v)<=.000001) then return end
+                    local bodyMap,bodyPos=call(maps.GetMapPosFromWorldPos,world,CreateVector2D(px,py),point.map)
+                    local bu,bv
+                    if (not issecretvalue or not issecretvalue(bodyPos)) and bodyPos then bu,bv=call(bodyPos.GetXY,bodyPos) end
+                    if not (finite(bodyMap) and bodyMap==point.map and finite(bu) and finite(bv)
+                        and bu>=0 and bu<=1 and bv>=0 and bv<=1 and (bu~=0 or bv~=0)) then return end
+                    local bw,bx,by=project({map=point.map,x=bu,y=bv})
+                    if bw~=world or not (finite(bx) and finite(by) and (bx-px)^2+(by-py)^2<=.02^2) then return end
+                    local hazards=factionHazards(world)
+                    if not hazards or intersects(hazards.rows,px,py,cx,cy)
+                        or intersects(hazards.rows,mx,my,cx,cy) or intersects(hazards.rows,x,y,cx,cy) then return end
+                    return true
+                end
+                if sameCellProof() then nativeMatch,near,bodyDifference=true,false,false end
+                if bodyDifference then return end
+            end
             -- A positively readable contradictory parent sample is never
             -- replaced. If the parent has no sample or a loading sentinel,
             -- prove the same point through the active child chart.
