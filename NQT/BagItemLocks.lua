@@ -4,6 +4,7 @@ local _,AT=...
 -- claim to intercept server-side/bulk/addon inventory transactions.
 local armed,unsupported=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
 local driver, queued, syncBagWatcher
+local drafts=setmetatable({},{__mode="k"})
 local observedMode,ownershipEpoch=0,0
 local lockTexture="Interface\\AddOns\\NQT\\ItemLockRed.tga"
 local observedFrames=setmetatable({},{__mode="k"})
@@ -13,6 +14,83 @@ local function safe(fn,...)
     if type(fn)~="function" then return end
     local ok,a,b=pcall(fn,...)
     if ok and clean(a) and clean(b) then return a,b end
+end
+local function accepted(fn,...)
+    if not clean(fn) or type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and clean(result) and result~=false
+end
+local function field(object,key)
+    if not clean(object) or object==nil then return end
+    return safe(function()return object[key]end)
+end
+local function observed(object,key,...)
+    return safe(field(object,key),object,...)
+end
+local function access(object)
+    return object~=nil and clean(object) and observed(object,"IsForbidden")==false
+end
+local function mayChange(object)
+    if not access(object) or observed(object,"CanChangeProtectedState")~=true then return false end
+    return safe(InCombatLockdown)==false or observed(object,"IsProtected")==false
+end
+local function writable(object)
+    return mayChange(object) and safe(InCombatLockdown)==false
+end
+local function ownsShield(shield,button)
+    return access(shield) and observed(shield,"GetParent")==button
+end
+local function anchorReady(shield,button)
+    if not ownsShield(shield,button) or observed(shield,"GetNumPoints")~=2 then return false end
+    local method=field(shield,"GetPoint")
+    if type(method)~="function" then return false end
+    local points={}
+    for i=1,2 do
+        local ok,point,relative,relativePoint,x,y=pcall(method,shield,i)
+        if not ok or not clean(point) or not clean(relative) or not clean(relativePoint)
+            or not clean(x) or not clean(y) or relative~=button or point~=relativePoint or x~=0 or y~=0
+            or (point~="TOPLEFT" and point~="BOTTOMRIGHT") or points[point] then return false end
+        points[point]=true
+    end
+    return true
+end
+local function passReady(shield)
+    return observed(shield,"ShouldButtonPassThrough","LeftButton")==true
+        and observed(shield,"ShouldButtonPassThrough","MiddleButton")==true
+        and observed(shield,"ShouldButtonPassThrough","RightButton")==false
+end
+local function blockReady(shield)
+    return observed(shield,"ShouldButtonPassThrough","LeftButton")==false
+        and observed(shield,"ShouldButtonPassThrough","RightButton")==false
+end
+local function shieldMouse(shield)
+    if observed(shield,"IsMouseEnabled")==true and observed(shield,"IsMouseClickEnabled")==true then return true end
+    return writable(shield) and accepted(field(shield,"EnableMouse"),shield,true)
+        and observed(shield,"IsMouseEnabled")==true and observed(shield,"IsMouseClickEnabled")==true
+end
+local function ownHide(shield)
+    if not access(shield) then return false end
+    if observed(shield,"IsShown")==false then return true end
+    -- Frame.Hide/Show are protected native functions. Even this owned
+    -- non-stock shield must have affirmative current native permission.
+    if not mayChange(shield) then return false end
+    if accepted(field(shield,"Hide"),shield) and observed(shield,"IsShown")==false then return true end
+    -- A refused native visibility change must not leave an unlocked
+    -- catch-all mouse receiver active. Never bypass native permissions.
+    if writable(shield) then accepted(field(shield,"EnableMouse"),shield,false) end
+    return false
+end
+local function ensureAnchor(shield,button)
+    if anchorReady(shield,button) then return true end
+    ownHide(shield)
+    return ownsShield(shield,button) and writable(shield) and writable(button)
+        and accepted(field(shield,"SetAllPoints"),shield,button) and anchorReady(shield,button)
+end
+local function ownShow(shield,button)
+    if not ensureAnchor(shield,button) or not shieldMouse(shield) then ownHide(shield);return false end
+    if observed(shield,"IsShown")==true then return true end
+    if not mayChange(shield) then return false end
+    return accepted(field(shield,"Show"),shield) and observed(shield,"IsShown")==true
 end
 local function integer(n,max)
     return clean(n) and type(n)=="number" and n>=0 and n<=max and n%1==0
@@ -72,17 +150,28 @@ local function tooltip(owner,button)
 end
 local function shields(button)
     if armed[button] then return armed[button] end
-    if unsupported[button] then return end
-    local toggle=CreateFrame("Button",nil,button)
-    if type(toggle.SetPassThroughButtons)~="function"
-        or not pcall(toggle.SetPassThroughButtons,toggle,"LeftButton","MiddleButton") then
-        toggle:Hide();unsupported[button]=true;return
+    if not writable(button) then return end
+    local row=drafts[button] or {}
+    drafts[button]=row
+    local toggle=row.toggle or safe(CreateFrame,"Button",nil,button)
+    if not toggle then return end
+    row.toggle=toggle
+    if not ownsShield(toggle,button) or not writable(toggle) then ownHide(toggle);return end
+    ownHide(toggle)
+    if not passReady(toggle) and (not accepted(field(toggle,"SetPassThroughButtons"),toggle,"LeftButton","MiddleButton")
+        or not passReady(toggle)) then
+        unsupported[button]=true;return
     end
-    local block=CreateFrame("Button",nil,button)
-    local row={toggle=toggle,block=block}
+    unsupported[button]=nil
+    local block=row.block or safe(CreateFrame,"Button",nil,button)
+    if not block then return end
+    row.block=block
+    if not ownsShield(block,button) or not writable(block) or not blockReady(block) then ownHide(block);return end
+    ownHide(block)
     for _,f in ipairs({toggle,block}) do
-        f:SetAllPoints(button);f:SetFrameLevel((safe(button.GetFrameLevel,button) or 1)+10)
-        f:EnableMouse(true)
+        if not ensureAnchor(f,button) then return end
+        f:SetFrameLevel((safe(button.GetFrameLevel,button) or 1)+10)
+        if not shieldMouse(f) then ownHide(f);return end
         if f==toggle then f:RegisterForClicks("RightButtonUp");f:RegisterForDrag("RightButton")
         else f:RegisterForClicks("RightButtonUp","LeftButtonUp");f:RegisterForDrag("LeftButton","RightButton") end
         f:SetScript("OnDragStart",function() end)
@@ -97,6 +186,9 @@ local function shields(button)
         end)
         f:SetScript("OnClick",function(self,mouse,down)
             if mouse=="RightButton" and down then return end
+            if not anchorReady(self,button) or observed(self,"IsShown")~=true or observed(self,"IsMouseEnabled")~=true
+                or observed(self,"IsMouseClickEnabled")~=true
+                or (self==toggle and not passReady(self)) or (self==block and not blockReady(self)) then return end
             local press=row.press
             row.press=nil
             if AT.OpenBagQuestLink and AT.OpenBagQuestLink(button,mouse,down) then return end
@@ -130,7 +222,7 @@ local function shields(button)
     local icon=block:CreateTexture(nil,"OVERLAY",nil,7)
     icon:SetSize(23,23);icon:SetPoint("TOPRIGHT",block,"TOPRIGHT",-1,-1)
     icon:SetTexture(lockTexture)
-    armed[button]=row
+    armed[button]=row;drafts[button]=nil
     return row
 end
 
@@ -197,7 +289,7 @@ local function eachVisible(fn)
 end
 local function hideShield(shield)
     if GameTooltip and safe(GameTooltip.IsOwned,GameTooltip,shield)==true then GameTooltip:Hide() end
-    shield:Hide()
+    ownHide(shield)
 end
 local function linkGesture(mode)
     return mode>=2 and AT.CanOpenBagQuestLink
@@ -215,9 +307,17 @@ local function refreshButton(button,locking,linking,modified,db)
     if not row then return end
     if not pendingHold then row.lastLocked=locked and guid or nil end
     row.bag,row.idx,row.guid=bag,idx,guid
-    if locked or pendingHold then row.toggle:Hide();row.block:Show()
-    elseif questCapture or modified and bag~=nil then row.block:Hide();row.toggle:Show()
-    else row.block:Hide();row.toggle:Hide() end
+    if locked or pendingHold then
+        if not ownHide(row.toggle) then return end
+        if blockReady(row.block) then ownShow(row.block,button) else ownHide(row.block) end
+    elseif questCapture or modified and bag~=nil then
+        if not ownHide(row.block) then return end
+        if not passReady(row.toggle) and ownsShield(row.toggle,button) and writable(row.toggle) then
+            ownHide(row.toggle)
+            accepted(field(row.toggle,"SetPassThroughButtons"),row.toggle,"LeftButton","MiddleButton")
+        end
+        if passReady(row.toggle) then ownShow(row.toggle,button) else ownHide(row.toggle) end
+    else ownHide(row.block);ownHide(row.toggle) end
 end
 function AT.RefreshBagItemLocks()
     local mode=captureMode()
@@ -235,7 +335,7 @@ function AT.RefreshBagItemLocks()
         refreshButton(button,locking,linking,modified,db)
     end)
     for button,row in pairs(armed) do
-        if not seen[button] then row.block:Hide();row.toggle:Hide() end
+        if not seen[button] then ownHide(row.block);ownHide(row.toggle) end
     end
 end
 local function cancelSoon()
@@ -245,10 +345,16 @@ local function cancelSoon()
 end
 local function refreshSoon()
     local mode=captureMode()
-    if queued or mode==0 or not C_Timer then return end
+    if mode==0 or not C_Timer then return end
+    local now=safe(GetTime)
+    if type(now)~="number" or now~=now or now<0 or now>=math.huge then now=nil end
+    if queued then
+        if now and queued.at and (now<queued.at or now-queued.at>=.5) then cancelSoon()
+        else if now and not queued.at then queued.at=now end;return end
+    end
     local function arm(fn,needsCancel)
         if type(fn)~="function" then return false end
-        local ticket={}
+        local ticket={at=now}
         queued=ticket
         local function run()
             if queued~=ticket then return end

@@ -366,3 +366,167 @@ the precise TOC sequence after the existing CaveWorld1 chunks is
 CaveWorldComponentsData.lua, CaveWorldComponentsData_01.lua through _07.lua
 in numerical order, CaveWorldComponents.lua, then the exact-layer data
 header/chunks and final reader (if included), followed by CaveWalking.lua.
+
+## Public Thunder Bluff lift dry vicinities (71619 only)
+
+`NQTPublicLiftApproaches71619.lua` is a small GPL-3.0-or-later derived
+data table of four existing, unambiguous centered noncave dry graph
+nodes. It adds no terrain edge, dynamic car geometry, or floor
+transition. These are public-lift **vicinity** points, not exact
+boarding or exit landings. Their distances from independently
+corroborated shaft anchors are 16.65–26.69 yards. Manual movement to
+and aboard the lift is necessary and the remaining gap is unmapped.
+
+Sources and reproducibility:
+
+- The original attributed SPF 71542 terrain and the exact 71619 static
+  parity evidence above, including the current official NQT 1.5.2372
+  package SHA-256
+  `078276f605beee63ee9c77718705245fec620e511ae8f4128da3b98024886c6f`.
+  Four current source rows and the exact static component labels are
+  decoded directly from this package; the generator never adds links.
+- Current build 1.60.1.71619
+  [TransportAnimation CSV](https://wago.tools/db2/TransportAnimation/csv?build=1.60.1.71619),
+  SHA-256 `d734b9cc688c122e2e57cd0c890a3d0545034d48c8a377dfa4da0df50f5836eb`.
+  Tracks 4171 (west) and 47296 (north) independently identify vertical
+  motion of 61.498 and 71.476 yards. These animation facts corroborate
+  lift identity; the addon does not use them to predict a ride.
+- Historical cMaNGOS classic-db public transport spawn records, pinned
+  to revision 22b51464f162 in
+  [Polestar's factual test fixture](https://github.com/Polestar-Guides/polestar/blob/9f56f01aac0498f838c356a80ffac883a151de69/rust/tests/golden/travel/input/sources/cmangos/22b51464f162/transit.json)
+  (SHA-256 `4504f652e13ac771d2a7ba87c7f7a3881e42bee8f3f84446f5a69c467cb3d76d`).
+  The fixed shaft records are historical corroboration, not a live
+  position provider; no upstream runtime is included.
+- Independent matching exact shaft identities and heights are present
+  in SPF's pinned public
+  [lift boarding source](https://github.com/cjber/shortest-path-forever/blob/c5f657d7f5b91d584e92b58371e7212191bb08ce/tools/lift_boarding.csv),
+  Git blob `36ad66be9549e106bf2d19c811b57e38e910f4f2`,
+  SHA-256 `6fecca76e7059e82b4a5e88d6be73134bfc7a4c3843947709a5da2289850435f`.
+  Those measured native polygon lips are from build 71346. Their
+  precise positions are **not** imported as current boarding endpoints;
+  the old shaft coordinates and height extremes only corroborate
+  the recorded identities.
+- Current Forever public [travel route guide](https://www.theoutfitguild.com/travel.html)
+  identifies the paired west and north Thunder Bluff elevators as Horde
+  travel between Mulgore and the mesas. It does not establish exact
+  current boarding coordinates. The exact native build 71619 UiMap and
+  UiMapAssignment exports corroborate the two separate ordinary map
+  charts (1412 and 1456). SHA-256:
+  `1f4aac70eaac015b1d2d0ea0faf6e3d7fb2cf7afdf45e5bb6772d9b80a72346b`
+  and `79267e8be8034e47daab14350411b3acc0b1f64e86efc9d821a217497254ca0a`.
+  These chart bounds establish only a geographical chart witness;
+  the runtime must independently obtain native reciprocal projection.
+
+The included deterministic generator independently validates exact
+archive and source hashes, static centered single-surface records,
+signed dry adjacency, current exact component labels, matching
+historical shaft and animation endpoints, and the destination chart
+bounds. Reproduce from the official archive and exact factual source
+exports using:
+
+    python RouteData.PublicLiftApproaches71619.py NQT-1.5.2372.zip TransportAnimation.csv transit.json lift_boarding.csv UiMap.csv UiMapAssignment.csv NQTPublicLiftApproaches71619.lua
+
+The runtime still must validate the selected native target, faction,
+exact current chart and body height, source node and dry-ground path
+before proposing an approach, and observe actual far-side dry
+location and elevation before replanning. It cannot infer boarding,
+ride completion, an optimal complete route, an ETA, or a connection
+across the unmodeled moving lift. No client files or third-party
+transport runtime are included. No live game-client test is claimed.
+
+## Public Darnassus / Rut'theran portal dry vicinities (71619 only)
+
+`NQTPublicPortalApproaches71619.lua` is a small GPL-3.0-or-later data
+table of two existing unambiguous centered dry source cells. It supplies
+an Alliance public portal **vicinity**, not a modeled teleport,
+boarding endpoint or new terrain connection. The native current
+portal trigger centers and radius are retained only as source
+corroboration; both signed dry approach points lie outside the
+corresponding ten-yard trigger radius. The unmodeled final step into
+the portal remains manual. The addon does not trigger a portal and
+does not infer successful travel from the current phase, proximity,
+historical endpoint or direction.
+
+- Exact official NQT 1.5.2372 (SHA-256
+  `078276f605beee63ee9c77718705245fec620e511ae8f4128da3b98024886c6f`)
+  supplies the existing credited current static graph and its exact
+  layer labels. No link, terrain cell or topology index is modified.
+- Exact 1.60.1.71619 public client factual CSV exports
+  [AreaTrigger](https://wago.tools/db2/AreaTrigger/csv?build=1.60.1.71619)
+  SHA-256 `c42305d819d250a0003159458f458c17f0720ae1561194fdc1283d7e530f8a8e`
+  and [AreaTriggerActionSet](https://wago.tools/db2/AreaTriggerActionSet/csv?build=1.60.1.71619)
+  SHA-256 `c3e7eca0a39ba67b26f784524943e69bc0581f3c8ff1e6a4c88495609fc9cb6b`
+  independently identify current unphased mainland records 527
+  (Darnassus chart 1457) and 542 (Rut'theran / Teldrassil chart 1438),
+  with radius ten and distinct action-set IDs 18536 and 18537.
+  The action-set values do not establish a current teleport destination.
+- Pinned historical cMaNGOS classic-db reciprocal exit factual records
+  in the [same public test fixture](https://github.com/Polestar-Guides/polestar/blob/9f56f01aac0498f838c356a80ffac883a151de69/rust/tests/golden/travel/input/sources/cmangos/22b51464f162/transit.json),
+  SHA-256 `4504f652e13ac771d2a7ba87c7f7a3881e42bee8f3f84446f5a69c467cb3d76d`,
+  corroborate opposite portal geography. Both independently current
+  unique dry source points are within two yards of the historical
+  reciprocal exit witness, approximately 15.16 and 15.55 yards away
+  from the opposite exact current trigger. Historical coordinates are
+  not asserted to be the live teleport result.
+- Current Forever public [travel route guide](https://www.theoutfitguild.com/travel.html)
+  confirms this public Alliance portal pair. Current native chart
+  metadata is independently corroborated by exact 71619 UiMap and
+  UiMapAssignment exports listed above; live native reciprocal
+  projection and source-floor position are required before any
+  approach.
+
+Reproduce the deterministic independent decoder from the exact
+source exports and official archive:
+
+    python RouteData.PublicPortalApproaches71619.py NQT-1.5.2372.zip AreaTrigger.csv AreaTriggerActionSet.csv transit.json UiMap.csv UiMapAssignment.csv NQTPublicPortalApproaches71619.lua
+
+Runtime admission still requires the current exact native target,
+Alliance, actual chart and grounded source body, a positively
+disconnected direct ground result and actual dry local walk proofs on
+both sides. Only actual observed far-side native chart, position and
+ground height/source region can trigger replanning from that
+location; no fictitious teleport completion, optimal full route or
+ETA is inferred. No actual game-client test or other-addon transport
+runtime is included.
+
+## Negative-only Zephras native arrival ambiguity mask (71619 only)
+
+`NQTDBZephrasArrivalAmbiguity71542.lua` is a 98-cell sparse exclusion mask
+with no heights, floor IDs, new route nodes, edges, costs or affirmative
+arrival claim. It derives solely from the already attributed Shortest Path
+Forever PR #1768 source revision
+`c5f657d7f5b91d584e92b58371e7212191bb08ce`:
+
+- [Nav2991.lua](https://github.com/cjber/shortest-path-forever/blob/c5f657d7f5b91d584e92b58371e7212191bb08ce/Nav/Nav2991.lua),
+  SHA-256 `fe386466044c0df03f8e3b44df5b5f82f2e6722bd45afef8c9c70a426455990e`.
+- [Nav2991_1.lua](https://github.com/cjber/shortest-path-forever/blob/c5f657d7f5b91d584e92b58371e7212191bb08ce/Nav/Nav2991_1.lua),
+  SHA-256 `96b784a50b248102b7be3c154a091b2dade4c527908dd86bc717b84d472e45f6`.
+
+The raw source is build 71542. The signed 71619 terrain/collision and
+Map, UiMap and UiMapAssignment parity above is the static source identity
+basis; it is not a claim about dynamic live terrain or a positive path.
+The mask is deliberately restricted to exact build 71619, world 2991,
+Zephras chart 2521, and the exact installed strict source graph and native
+pin identity. It only prevents clearing a two-dimensional pin when at
+least two distinct-height, centered dry source floor records each have a
+reciprocal clear cardinal dry source neighbor, excluding wet, narrow,
+one-way, drop and off-center qualifying floor witnesses. One reciprocal
+dry neighbor has a source-recorded off-center stand; no neighbor geometry
+is included in this mask. The raw census is 25 tiles,
+67,583 represented records, 10,852 cells with extra floor records, 98
+admitted ambiguity cells and 196 qualifying distinct floors. Both separate
+raw decoder implementations reproduce the same 98 cells. Absence is not
+proof of uniqueness, reachability or arrival; pre-existing behavior is
+preserved outside the admitted negative evidence. The strict Zephras
+source graph is SHA-256
+`7a50126f8157ef7af9870ef6ab30a1250570cd033c7a9763b7c45e003f6dfd65`.
+
+Build-time reproduction from the exact pinned raw files and already
+attributed codec source directory; neither Python script runs in-game:
+
+    python RouteData.ZephrasArrivalAmbiguity71542.py RAW_NAV SOURCE_CODEC BASE_NQT NQTDBZephrasArrivalAmbiguity71542.lua
+    python RouteData.ZephrasArrivalAmbiguity71542.verify.py RAW_NAV SOURCE_CODEC NQTDBZephrasArrivalAmbiguity71542.lua
+
+Load this small data module after `NQTDBZephrasTransit71542.lua` and before
+runtime readers; do not replace the strict graph or add a second topology.
+The original source and derived mask retain GPL-3.0-or-later attribution.

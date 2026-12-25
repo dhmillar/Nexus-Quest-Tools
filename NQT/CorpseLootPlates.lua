@@ -60,8 +60,38 @@ local function writable(o)
 end
 local function plateFor(u) return call(C_NamePlate and C_NamePlate.GetNamePlateForUnit,u,false) end
 local function bound(p)
-    return get(p,"GetUnit") or field(p,"unitToken") or field(p,"namePlateUnitToken")
-        or field(field(p,"UnitFrame"),"unit")
+    if not accessible(p) then return end
+    -- The current native GetUnit is authoritative. Its restricted, cold,
+    -- malformed, or contradictory receipt must never fall through to a
+    -- retained field on a pooled native frame.
+    local function ordinaryField(o,k)
+        if not plain(o) or (type(o)~="table" and type(o)~="userdata") then return nil,false end
+        local ok,v=pcall(function()return o[k]end)
+        if not ok or not plain(v) then return nil,false end
+        return v,true
+    end
+    local getter,known=ordinaryField(p,"GetUnit")
+    if not known then return end
+    if getter~=nil then
+        if type(getter)~="function" then return end
+        local u=call(getter,p)
+        if token(u) then return u end
+        return
+    end
+    -- Allow a legacy ordinary absent getter only with coherent ordinary
+    -- public fallback fields; current native method never uses this path.
+    local found
+    local function witness(o,k)
+        local u,readable=ordinaryField(o,k)
+        if not readable then return false end
+        if u==nil then return true end
+        if not token(u) or found and found~=u then return false end
+        found=u;return true
+    end
+    if not witness(p,"unitToken") or not witness(p,"namePlateUnitToken") then return end
+    local frame,readable=ordinaryField(p,"UnitFrame")
+    if not readable or frame~=nil and not witness(frame,"unit") then return end
+    return found
 end
 local function creatureGUID(g)
     if type(g)=="string" and #g<=128 and g:match("^Creature%-%d+%-") then return g end
@@ -149,7 +179,8 @@ end
 local function queueRestore(r,part,parent,kind,old)
     if not (r.guid and r.plate and parent) or restores[part] then return end
     local receipt={u=r.u,guid=r.guid,plate=r.plate,part=part,parent=parent,kind=kind,
-        alpha=old.alpha,size=old.size,width=old.width,height=old.height,index=#restoreList+1}
+        alpha=old.alpha,size=old.size,width=old.width,height=old.height,
+        nativeStock=r.nativeStock,row=r,index=#restoreList+1}
     if restoreOwner(receipt)==false then return end
     restores[part]=receipt;restoreList[#restoreList+1]=receipt
 end
@@ -164,6 +195,34 @@ local function retryRestore()
         else restoreIndex=restoreIndex+1 end
     end
 end
+local function stockShape(p)
+    local driver=NamePlateDriverFrame
+    return plain(driver) and driver and field(p,"driverFrame")==driver
+        or field(p,"unitFrameTemplate")=="NamePlateUnitFrameTemplate"
+end
+local function immediateRelease(r,part,parent,kind,old)
+    if not (r.guid and r.plate and parent) then return false end
+    local receipt={u=r.u,guid=r.guid,plate=r.plate,part=part,parent=parent,kind=kind,
+        alpha=old.alpha,size=old.size,width=old.width,height=old.height}
+    local exact=restoreOwner(receipt)
+    if exact==true then return true end
+    if exact==nil then return nil end
+    -- A known current stock child must release its own mask before the
+    -- native pool reassigns it (secure clear observer below). Never make
+    -- a stale positive alpha/size write on an ordinary new native owner.
+    if r.nativeStock or stockShape(r.plate) then return false end
+    -- Preserve the existing ordinary legacy/custom synchronous cleanup
+    -- of our own still-zero art, but not a detached foreign attachment.
+    local attached=get(part,"GetParent")
+    if attached~=parent then return attached and false or nil end
+    local current=plateFor(r.u)
+    if current==r.plate and guidFor(r.u)==r.guid then
+        local u=bound(current)
+        if not token(u) then return nil end
+        if u~=r.u then return false end
+    end
+    return true
+end
 local function undoAlpha(r,part)
     local old=r.mask and r.mask[part]
     local parent=r.maskParents and r.maskParents[part]
@@ -175,7 +234,9 @@ local function undoAlpha(r,part)
     -- health art remains needed for recycled living nameplates; if the
     -- release cannot be completed legally now, do not carry that authority
     -- forward to a different unit or native attachment.
-    if writable(part) then
+    local release=immediateRelease(r,part,parent,"alpha",{alpha=old})
+    if release==false then return end
+    if release==true and writable(part) then
         local alpha=get(part,"GetAlpha")
         if num(alpha) then
             if alpha~=0 then return end
@@ -187,7 +248,9 @@ end
 local function undoNative(r)
     local n=r.native
     if n then
-        if writable(n.icon) then
+        local release=immediateRelease(r,n.icon,n.parent,"size",n)
+        if release==false then r.native=nil;return end
+        if release==true and writable(n.icon) then
             local w,h=get(n.icon,"GetWidth"),get(n.icon,"GetHeight")
             if num(w) and num(h) then
                 if w~=n.size or h~=n.size then r.native=nil;return end
@@ -285,6 +348,112 @@ barParts=function(p,u)
     -- frame, name, raid/quest marker, click area or other addon widgets.
     local stock=stockParts(p,u,parts,castRoots)
     return parts,stock,castRoots
+end
+-- Exact current native ClearUnit calls the attached stock child's
+-- OnUnitCleared after both ordinary unit fields become nil and before
+-- returning the child to its pool. Release only our existing masks/size
+-- receipt on that unassigned exact stock child, never a custom actor.
+local stockClearHooks=setmetatable({},{__mode="k"})
+local function clearField(o,k)
+    if not plain(o) or (type(o)~="table" and type(o)~="userdata") then return false end
+    local ok,v=pcall(function()return o[k]end)
+    if ok and plain(v) then return true,v end
+    return false
+end
+local function exactStockClear(p,stock,u,receipt)
+    local base,mixin,driver=NamePlateBaseMixin,NamePlateUnitFrameMixin,NamePlateDriverFrame
+    if not (plain(base) and type(base)=="table" and plain(mixin) and type(mixin)=="table"
+        and plain(driver) and type(driver)=="table" and accessible(p) and accessible(stock)
+        and get(p,"IsProtected")==false and get(stock,"IsProtected")==false
+        and get(stock,"GetParent")==p) then return false end
+    local getOK,baseGet=clearField(base,"GetUnit")
+    local clearOK,baseClear=clearField(base,"ClearUnit")
+    local stockOK,stockClear=clearField(mixin,"OnUnitCleared")
+    local function equal(o,k,expected)
+        local ok,v=clearField(o,k);return ok and v==expected
+    end
+    if not (getOK and type(baseGet)=="function" and clearOK and type(baseClear)=="function"
+        and stockOK and type(stockClear)=="function"
+        and equal(p,"driverFrame",driver) and equal(p,"unitFrameTemplate","NamePlateUnitFrameTemplate")
+        and equal(p,"UnitFrame",stock) and equal(p,"GetUnit",baseGet)
+        and equal(p,"ClearUnit",baseClear) and equal(stock,"OnUnitCleared",receipt and receipt.method or stockClear)) then return false end
+    if type(issecurevariable)=="function" and (call(issecurevariable,p,"UnitFrame")~=true
+        or call(issecurevariable,stock,"OnUnitCleared")~=true) then return false end
+    local ok,current=pcall(baseGet,p)
+    local childOK,child=clearField(stock,"unit")
+    return ok and plain(current) and current==u and childOK and child==u
+end
+local function releaseClearedStock(stock,receipt)
+    if stockClearHooks[stock]~=receipt or not combatKnown() then return end
+    local p=get(stock,"GetParent")
+    local r=receipt.row
+    if not exactStockClear(p,stock,nil,receipt) or not r or rows[r.u]~=r
+        or r.plate~=p or r.nativeStock~=stock or not r.guid then return end
+    -- A positive different public current identity retires stale
+    -- authority. Ordinary nil at this exact stock-clear boundary is OK;
+    -- an opaque/errored receipt is not.
+    local provider=field(C_NamePlate,"GetNamePlateForUnit")
+    if not plain(UnitGUID) or type(UnitGUID)~="function" or type(provider)~="function" then return end
+    local guidOK,guid=pcall(UnitGUID,r.u)
+    local mapOK,mapped=pcall(provider,r.u,false)
+    if not guidOK or not plain(guid) or guid~=nil and guid~=r.guid
+        or not mapOK or not plain(mapped) or mapped~=nil and mapped~=p then return end
+    local parts,casts={},{}
+    if stockParts(p,nil,parts,casts)~=stock then return end
+    hideOverlay(r)
+    for part in pairs(parts)do
+        local old=r.mask and r.mask[part]
+        local parent=r.maskParents and r.maskParents[part]
+        local deferred=restores[part]
+        if (old==nil or leases[part]~=r) and deferred and deferred.kind=="alpha"
+            and deferred.row==r and deferred.nativeStock==stock and deferred.guid==r.guid then
+            old,parent=deferred.alpha,deferred.parent
+        end
+        if old~=nil and parent and get(part,"GetParent")==parent and writable(part) then
+            local alpha=get(part,"GetAlpha")
+            if num(alpha) and (alpha~=0 or old==0 or nativeWrite(part,"SetAlpha",old) and get(part,"GetAlpha")==old) then
+                if leases[part]==r then leases[part]=nil end
+                if r.mask then r.mask[part]=nil end
+                if r.maskParents then r.maskParents[part]=nil end
+                if deferred and deferred.row==r then forgetRestore(part) end
+            end
+        end
+    end
+    local nativeOwner=field(stock,"SoftTargetFrame")
+    local icon=field(nativeOwner,"Icon")
+    local n=r.native
+    local pending=icon and restores[icon]
+    if not n and pending and pending.kind=="size" and pending.row==r and pending.nativeStock==stock
+        and pending.guid==r.guid then n=pending end
+    if n and icon and (n.icon==icon or n.part==icon) and n.parent==nativeOwner
+        and get(nativeOwner,"GetParent")==stock and get(icon,"GetParent")==nativeOwner and writable(icon) then
+        local w,h=get(icon,"GetWidth"),get(icon,"GetHeight")
+        if num(w) and num(h) and (w~=n.size or h~=n.size or nativeWrite(icon,"SetSize",n.width,n.height)
+            and get(icon,"GetWidth")==n.width and get(icon,"GetHeight")==n.height) then
+            r.native=nil
+            if pending and pending.row==r then forgetRestore(icon) end
+        end
+    end
+end
+local function rememberNativeClear(p,stock,r)
+    local receipt=stock and stockClearHooks[stock]
+    -- No repeated native hook-layout proof on an unchanged exact active
+    -- corpse. The secure callback revalidates stock identity at release.
+    if receipt and receipt.row==r and r.nativeStock==stock then return end
+    if not stock or receipt==false or not exactStockClear(p,stock,r.u,receipt) then return end
+    if not receipt then
+        if type(hooksecurefunc)~="function" then return end
+        receipt={}
+        local hooked,result=pcall(hooksecurefunc,stock,"OnUnitCleared",function(self)
+            if plain(self) and self==stock then releaseClearedStock(stock,receipt) end
+        end)
+        local readable,method=clearField(stock,"OnUnitCleared")
+        if not hooked or not plain(result) or result==false or not readable or type(method)~="function" then
+            stockClearHooks[stock]=false;return
+        end
+        receipt.method=method;stockClearHooks[stock]=receipt
+    end
+    r.nativeStock=stock;receipt.row=r
 end
 -- Native renderer and third-party nameplate refreshes may publish a positive
 -- alpha after this addon's health event, between the corpse polling ticks.
@@ -475,7 +644,7 @@ local function update(u)
         return
     end
     if r.guid and (r.guid~=g or r.plate~=p) then
-        clearVisual(r);r.hostile=nil;r.overlayRefused=nil;r.deadRetry=nil
+        clearVisual(r);r.hostile=nil;r.overlayRefused=nil;r.deadRetry=nil;r.nativeStock=nil
     end
     r.guid,r.plate=g,p
     if type(UnitPlayerControlled)=="function" and call(UnitPlayerControlled,u)==true then release(u);return end
@@ -506,6 +675,7 @@ local function update(u)
     -- The optional sibling owns and validates removal of its own art only.
     if type(AT.HideEnemyThreatForCorpse)=="function" then call(AT.HideEnemyThreatForCorpse,u,p,g) end
     local parts,stock,castRoots=barParts(p,u)
+    rememberNativeClear(p,stock,r)
     for part in pairs(r.mask or {}) do if not parts[part] then undoAlpha(r,part) end end
     for part in pairs(r.castHidden or {}) do if not castRoots[part] then releaseCast(r,part) end end
     for part in pairs(parts) do maskPart(r,part) end

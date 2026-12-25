@@ -847,17 +847,51 @@ local function sampleBackgroundStats()
         rememberReadableStats(o,g,index,schema)
     end
 end
+-- One native receipt per coalesced stat refresh. Rejected/secret/inline
+-- timer registration cannot wedge pending work or replay a later callback.
+-- A bounded immediate fallback is used only when the native timer is cold.
+local function queueStatWork(pendingKey,fallbackKey,delay,work)
+    local now=number(call(GetTime));local pending=UI[pendingKey]
+    if pending then
+        if now and pending.started and (now<pending.started or now-pending.started>=math.max(.5,delay*4)) then
+            UI[pendingKey]=nil -- missed native callback; a fresh real event may replace it
+        else
+            if now and not pending.started then pending.started=now end
+            return
+        end
+    end
+    local token={started=now};UI[pendingKey]=token
+    local arming,premature=true,false
+    local function fire()
+        if UI[pendingKey]~=token then return end
+        if arming then premature=true;return end
+        UI[pendingKey]=nil;work()
+    end
+    local ok,result
+    if C_Timer and type(C_Timer.After)=="function" then ok,result=pcall(C_Timer.After,delay,fire) end
+    arming=false
+    if ok and plain(result) and result~=false and not premature then UI[fallbackKey]=nil;return end
+    if UI[pendingKey]~=token then return end
+    UI[pendingKey]=nil
+    now=number(call(GetTime));local prior=UI[fallbackKey]
+    if now then
+        if type(prior)=="number" and now>=prior and now-prior<delay then return end
+        UI[fallbackKey]=now
+    else
+        if prior~=nil then return end
+        UI[fallbackKey]=true
+    end
+    work()
+end
 local function warmStats(immediate)
     if not isEnabled() or combatState()~=false then return end
-    if immediate then sampleBackgroundStats();return end
-    if UI.warmPending then return end
-    local token={};UI.warmPending=token
-    local function run()
-        if UI.warmPending~=token then return end
-        UI.warmPending=nil
-        if isEnabled() and combatState()==false then sampleBackgroundStats() end
+    if immediate then
+        UI.warmPending,UI.warmFallbackAt=nil,nil
+        sampleBackgroundStats();return
     end
-    if not (C_Timer and type(C_Timer.After)=="function" and pcall(C_Timer.After,.12,run)) then run() end
+    queueStatWork("warmPending","warmFallbackAt",.12,function()
+        if isEnabled() and combatState()==false then sampleBackgroundStats() end
+    end)
 end
 local function release(keepChrome)
     clearWeaponLoad()
@@ -2465,9 +2499,12 @@ refresh=function(nativeUpdated)
             if skillWaiting and C_Timer and type(C_Timer.After)=="function" then
                 -- One deferred exact-slot read for this same visible
                 -- projection; no polling and no unrelated native stats.
-                pcall(C_Timer.After,.35,function()
-                    if UI.weaponLoad==retry then UI.settleWeaponLoad(nil,nil,retry) end
+                local accepted,premature
+                local ok,result=pcall(C_Timer.After,.35,function()
+                    if accepted==nil then premature=true;return end
+                    if accepted and UI.weaponLoad==retry then UI.settleWeaponLoad(nil,nil,retry) end
                 end)
+                accepted=ok and plain(result) and result~=false and not premature
             end
         end
     else
@@ -2579,23 +2616,20 @@ local statEvents={
     UNIT_RESISTANCES=true,UNIT_ATTACK_SPEED=true,UNIT_SPELL_HASTE=true,UNIT_DISPLAYPOWER=true,
 }
 local function queueStatRepaint()
-    if UI.statRepaintPending or not visible(UI.character) then return end
-    local token={};UI.statRepaintPending=token
+    if not visible(UI.character) then return end
     local o,g=owner()
-    local function run()
-        if UI.statRepaintPending~=token then return end
-        UI.statRepaintPending=nil
+    queueStatWork("statRepaintPending","statRepaintFallbackAt",.12,function()
         local a,b=owner()
         if o==a and g==b and isEnabled() and visible(UI.character) then refresh(true) end
-    end
-    if not (C_Timer and type(C_Timer.After)=="function" and pcall(C_Timer.After,.12,run)) then run() end
+    end)
 end
 local function event(_,ev,name,ok)
     if ev=="ITEM_DATA_LOAD_RESULT" then UI.settleWeaponLoad(name,ok);return end
     if ev=="ADDON_LOADED" and name~="Blizzard_UIPanels_Game" then return end
-    if ev=="PLAYER_REGEN_DISABLED" then UI.combatEvent=true;UI.warmPending=nil;refresh();return end
+    if ev=="PLAYER_REGEN_DISABLED" then UI.combatEvent=true;UI.warmPending,UI.statRepaintPending,UI.statRepaintFallbackAt=nil,nil,nil;refresh();return end
     if ev=="PLAYER_REGEN_ENABLED" then
         UI.combatEvent=nil
+        UI.statRepaintPending,UI.statRepaintFallbackAt=nil,nil
         warmStats(true)
         refresh(true)
         return
@@ -2615,7 +2649,10 @@ local function event(_,ev,name,ok)
         end
         return
     end
-    if ev=="PLAYER_ENTERING_WORLD" or ev=="ADDON_LOADED" then warmStats(true) end
+    if ev=="PLAYER_ENTERING_WORLD" or ev=="ADDON_LOADED" then
+        UI.statRepaintPending,UI.statRepaintFallbackAt=nil,nil
+        warmStats(true)
+    end
     AT.RefreshCharacterStats()
 end
 
@@ -2632,7 +2669,7 @@ function AT.RefreshCharacterStats()
             UI.pausedStock=nil
         end
         UI.owner,UI.guid,UI.edit,UI.stockMode,UI.combatEvent=nil,nil,false,false,nil
-        UI.statHistory,UI.warmPending,UI.statRepaintPending=nil,nil,nil
+        UI.statHistory,UI.warmPending,UI.statRepaintPending,UI.warmFallbackAt,UI.statRepaintFallbackAt=nil,nil,nil,nil,nil
         resetScroll();release()
         return
     end

@@ -196,6 +196,8 @@ local overlays,epochs={},{}
 local nameEntries,compactLabels,freeLabels,mutedStock={},{},{},{}
 local eventFrame,pollVisible,watching
 local clickPool,clickElapsed,clickInUse={},0,0
+local clickDraft,clickAttempts,clickRetryAt=nil,0,nil
+local function rearmClickSetup() clickAttempts,clickRetryAt=0,nil end
 local syncClickButtons
 local registered={}
 local vendorEvents={"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_ENTERING_WORLD",
@@ -547,6 +549,46 @@ end
 local function tokenOK(token)
     return plain(token) and type(token)=="string" and token:match("^nameplate%d+$")~=nil
 end
+-- Current stock native frames have a precise driver, template and
+-- authoritative NamePlateBaseMixin.GetUnit. The old public-field fallback
+-- is retained only for ordinary legacy/custom plate layouts. It cannot
+-- override a restricted, replaced, cold or contradictory stock binding.
+local function stockBindingState(plate,token)
+    local driver,base=NamePlateDriverFrame,NamePlateBaseMixin
+    if not plain(driver) then return nil,true end
+    if not driver then return true,false end
+    local function ordinaryField(o,k)
+        if not plain(o) or (type(o)~="table" and type(o)~="userdata") then return nil,false end
+        local ok,v=pcall(function()return o[k]end)
+        if not ok or not plain(v) then return nil,false end
+        return v,true
+    end
+    local owner,known=ordinaryField(plate,"driverFrame")
+    local template,readable=ordinaryField(plate,"unitFrameTemplate")
+    if not known or not readable then return nil,true end
+    if owner~=driver and template~="NamePlateUnitFrameTemplate" then return true,false end
+    if owner~=driver or template~="NamePlateUnitFrameTemplate" or not plain(base) or not base then return nil,true end
+    local getter,ok=ordinaryField(plate,"GetUnit")
+    local original,stockOK=ordinaryField(base,"GetUnit")
+    if not ok or not stockOK or type(original)~="function" then return nil,true end
+    if getter==nil then
+        -- Ordinary method absence is distinct from a failing method
+        -- result. An actual attached native stock child can positively
+        -- expose its own exact current unit, never a retained field alone.
+        local child,knownChild=ordinaryField(plate,"UnitFrame")
+        local parent,parentOK=ordinaryField(child,"GetParent")
+        local childUnit,unitOK=ordinaryField(child,"unit")
+        if knownChild and parentOK and type(parent)=="function"
+            and safe(parent,child)==plate and unitOK and tokenOK(childUnit) then
+            return childUnit==token,true,childUnit
+        end
+        return nil,true
+    end
+    if getter~=original then return nil,true end
+    local unit=safe(getter,plate)
+    if not tokenOK(unit) then return nil,true end
+    return unit==token,true,unit
+end
 local function isNPC(token,allowNeutral)
     local function yes(v)return v==true or v==1 end
     local attack=safe(UnitCanAttack,"player",token)
@@ -866,6 +908,27 @@ local function liveQuestMarker(plate,excludedCursor,expectedKind)
     return false,conflict
 end
 local questProbe
+local function resetQuestProbe()
+    local ok,setter=pcall(function()return questProbe.SetTexture end)
+    if not ok or not plain(setter) or type(setter)~="function" then return false end
+    local cleared,result=pcall(setter,questProbe,nil)
+    if not cleared or not plain(result) or result~=nil and result~=true and result~=1 then return false end
+    -- Current native SetTexture success is not by itself a fresh cursor.
+    -- Prove all ordinary art sources readArt can consume are empty before
+    -- the new positive native cursor. Only our hidden scratch is touched.
+    for _,key in ipairs({"GetAtlas","GetTexture","GetTextureFileID","GetTextureFilePath"})do
+        local got,getter=pcall(function()return questProbe[key]end)
+        if not got or not plain(getter) then return false end
+        if getter==nil then
+            if key=="GetTexture" then return false end
+        else
+            if type(getter)~="function" then return false end
+            local readOK,value=pcall(getter,questProbe)
+            if not readOK or not plain(value) or value~=nil and value~="" and value~=0 then return false end
+        end
+    end
+    return true
+end
 local function nativeQuestCursor(entry)
     -- The engine overhead marker need not be a Lua region. Query the public
     -- native cursor status for this exact live NPC into OUR hidden texture.
@@ -882,7 +945,7 @@ local function nativeQuestCursor(entry)
         questProbe=t;questProbe:Hide()
     end
     -- Clear our probe first; a failed or partial query cannot reuse prior art.
-    if type(questProbe.SetTexture)~="function" or not pcall(questProbe.SetTexture,questProbe,nil) then return false end
+    if not resetQuestProbe() then return false end
     local ok,has=pcall(SetUnitCursorTexture,questProbe,entry.token,nil,true,false)
     if not ok or not plain(has) or has~=true then return false end
     -- Nameplate pools can recycle while the native cursor receipt settles.
@@ -1336,6 +1399,11 @@ local function compactRestoreState(label,owner)
         or type(owner.guid)=="string" and type(guid)=="string" and guid~=owner.guid
         or type(text)=="string" and clean(text)~=owner.wanted then return false,"changed" end
     if safe(UnitExists,owner.token)==false then return false,"absent" end
+    if plate==owner.plate then
+        local binding=stockBindingState(plate,owner.token)
+        if binding==false then return false,"changed" end
+        if binding~=true then return nil,"binding_unknown" end
+    end
     if type(owner.guid)~="string" or owner.guid=="" then return false,"unproved" end
     if plate==owner.plate and guid==owner.guid and type(text)=="string" and clean(text)==owner.wanted then return true end
 end
@@ -1353,6 +1421,7 @@ local function nameOwnerStillMatches(label,owner)
         and (type(label.IsProtected)~="function" or safe(label.IsProtected,label)==false)
         and (not label.CanBeAccessedInContext or safe(label.CanBeAccessedInContext,label)==true)
         and safe(C_NamePlate.GetNamePlateForUnit,owner.token)==owner.plate
+        and stockBindingState(owner.plate,owner.token)==true
         and (not owner.guid or safe(UnitGUID,owner.token)==owner.guid)
         and nameEntries[owner.token] and nameEntries[owner.token].plate==owner.plate
         and clean(safe(label.GetText,label))==owner.wanted
@@ -1372,6 +1441,7 @@ local function releaseStockName(label)
         nameLease[label]=nil
         return true,"retire" -- no deferred writes onto absent/recycled owner
     end
+    if reason=="binding_unknown" then owner.releasing=true;return false end
     if owner.releasing and state~=true then return false end
     if owner.hidden then
         local shown=safe(label.IsShown,label)
@@ -1394,7 +1464,7 @@ local function releaseStockName(label)
     return true
 end
 local function holdStockName(label,token,plate,guid)
-    if not combatKnown() or type(label.SetAlpha)~="function"
+    if stockBindingState(plate,token)~=true or not combatKnown() or type(label.SetAlpha)~="function"
         or type(label.IsForbidden)=="function" and safe(label.IsForbidden,label)~=false
         or type(label.IsProtected)=="function" and safe(label.IsProtected,label)~=false
         or label.CanBeAccessedInContext and safe(label.CanBeAccessedInContext,label)~=true then return end
@@ -1562,6 +1632,86 @@ local function screenCenter(label)
     if not ok or not (valid(x) and valid(y) and valid(scale) and scale>0 and valid(ui) and ui>0) then return end
     return x*scale/ui,y*scale/ui,ui
 end
+-- A stock caption may only be suppressed after its independent replacement
+-- actually owns drawable geometry, text and visibility. Native void setters
+-- can silently decline; old non-native compatibility frames without getters
+-- retain their historical explicit-receipt path.
+local function captionMember(region,method)
+    local ok,v=pcall(function()return region[method]end)
+    if not ok or not plain(v) then return nil,false end
+    return v,true
+end
+local function captionWrite(region,method,...)
+    local fn,read=captionMember(region,method)
+    if not read or type(fn)~="function" then return false end
+    local ok,result=pcall(fn,region,...)
+    return ok and plain(result) and result~=false
+end
+local function captionPointMatches(region,edge,relative,relativeEdge,x,y)
+    local getter,read=captionMember(region,"GetPoint")
+    if not read then return false end
+    if getter==nil then return true end
+    if type(getter)~="function" then return false end
+    local count,readCount=captionMember(region,"GetNumPoints")
+    if not readCount or count~=nil and (type(count)~="function" or safe(count,region)~=1) then return false end
+    local ok,a,b,c,d,e=pcall(getter,region,1)
+    return ok and plain(a) and plain(b) and plain(c) and plain(d) and plain(e)
+        and a==edge and b==relative and c==relativeEdge
+        and type(d)=="number" and type(e)=="number"
+        and math.abs(d-x)<.01 and math.abs(e-y)<.01
+end
+local function captionPoint(region,edge,relative,relativeEdge,x,y)
+    return captionWrite(region,"ClearAllPoints")
+        and captionWrite(region,"SetPoint",edge,relative,relativeEdge,x,y)
+        and captionPointMatches(region,edge,relative,relativeEdge,x,y)
+end
+local function captionFont(region,path,points,flags)
+    local setter,write=captionMember(region,"SetFont")
+    local getter,read=captionMember(region,"GetFont")
+    if not write or not read or type(setter)~="function" then return false end
+    local accepted,result=pcall(setter,region,path,points,flags)
+    if not accepted or not plain(result) or result==false then return false end
+    if getter==nil then return true end
+    -- Current native SetFont has a non-nil boolean success receipt.
+    if result~=true or type(getter)~="function" then return false end
+    local ok,p,s,f=pcall(getter,region)
+    return ok and plain(p) and plain(s) and plain(f) and type(p)=="string"
+        and p:lower():gsub("\\","/")==path:lower():gsub("\\","/")
+        and type(s)=="number" and math.abs(s-points)<.01 and (f or "")==flags
+end
+local function captionText(region,caption)
+    if not captionWrite(region,"SetText",caption) then return false end
+    local getter,read=captionMember(region,"GetText")
+    return read and (getter==nil or type(getter)=="function" and safe(getter,region)==caption)
+end
+local function captionOwned(row)
+    local parent,read=captionMember(row.frame,"GetParent")
+    if not read or parent~=nil and (type(parent)~="function" or safe(parent,row.frame)~=UIParent) then return false end
+    local textParent,readText=captionMember(row.text,"GetParent")
+    return readText and (textParent==nil or type(textParent)=="function" and safe(textParent,row.text)==row.frame)
+end
+local function captionVisible(row)
+    for _,region in ipairs({row.frame,row.text})do
+        local visible,read=captionMember(region,"IsVisible")
+        if not read or visible~=nil and (type(visible)~="function" or safe(visible,region)~=true) then return false end
+        local getter,readAlpha=captionMember(region,"GetEffectiveAlpha")
+        if not readAlpha then return false end
+        -- FontString's documented direct alpha plus its parent effective
+        -- alpha is sufficient on clients without a region-effective getter.
+        if getter==nil then getter,readAlpha=captionMember(region,"GetAlpha") end
+        if not readAlpha then return false end
+        if getter~=nil then
+            local alpha=safe(getter,region)
+            if type(alpha)~="number" or not (alpha>0 and alpha<=1) then return false end
+        end
+    end
+    return true
+end
+local function captionShown(row)
+    if not captionOwned(row) then return false end
+    if safe(row.frame.IsShown,row.frame)~=true and not captionWrite(row.frame,"Show") then return false end
+    return safe(row.frame.IsShown,row.frame)==true and captionVisible(row)
+end
 local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,guid)
     if not UIParent or not label or not (above or anchor or underBar or x and y) or not compactWritable(label)
         or type(label.GetFont)~="function" or type(label.SetAlpha)~="function" then return end
@@ -1600,18 +1750,17 @@ local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,gu
         row.x,row.y,row.above,row.anchor,row.underBar=nil,nil,nil,nil,nil
     end
     if row.x~=x or row.y~=y or row.above~=above or row.anchor~=anchor or row.underBar~=underBar then
-        row.text:ClearAllPoints()
         local anchored
         if above then
-            anchored=pointAccepted(row.text,"TOP",above,"BOTTOM",0,-3)
+            anchored=captionPoint(row.text,"TOP",above,"BOTTOM",0,-3)
         elseif underBar then
             -- The lower edge of the hidden bar is closer to the NPC's
             -- head. Text extends down from it and stays clear of ! and ?.
-            anchored=pointAccepted(row.text,"TOP",underBar,"BOTTOM",0,-5)
+            anchored=captionPoint(row.text,"TOP",underBar,"BOTTOM",0,-5)
         elseif anchor then
-            anchored=pointAccepted(row.text,"CENTER",anchor,"CENTER",0,0)
+            anchored=captionPoint(row.text,"CENTER",anchor,"CENTER",0,0)
         else
-            anchored=pointAccepted(row.text,"CENTER",UIParent,"BOTTOMLEFT",x,y)
+            anchored=captionPoint(row.text,"CENTER",UIParent,"BOTTOMLEFT",x,y)
         end
         if not anchored then
             row.x,row.y,row.above,row.anchor,row.underBar=nil,nil,nil,nil,nil
@@ -1622,14 +1771,21 @@ local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,gu
         row.x,row.y,row.above,row.anchor,row.underBar=x,y,above,anchor,underBar
     end
     if row.points~=points or row.path~=path or row.flags~=flags then
-        local drawn,result=pcall(row.text.SetFont,row.text,path,points,flags)
-        if not drawn or result==false then
+        if not captionFont(row.text,path,points,flags) then
+            row.frame:Hide();row.points,row.path,row.flags=nil,nil,nil
             if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
             return
         end
         row.points,row.path,row.flags=points,path,flags
     end
-    if row.caption~=caption then row.text:SetText(caption);row.caption=caption end
+    if row.caption~=caption then
+        if not captionText(row.text,caption) then
+            row.frame:Hide();row.caption=nil
+            if not compactLabels[label] then freeLabels[#freeLabels+1]=row end
+            return
+        end
+        row.caption=caption
+    end
     if row.colorSource~=label and type(label.GetTextColor)=="function" then
         local color,r,g,b=pcall(label.GetTextColor,label)
         if color and plain(r) and plain(g) and plain(b) and type(r)=="number" and type(g)=="number" and type(b)=="number" then
@@ -1637,21 +1793,26 @@ local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,gu
             row.colorSource=label
         end
     end
+    if not captionShown(row) then
+        row.frame:Hide()
+        if not compactLabels[label] then freeLabels[#freeLabels+1]=row end
+        return
+    end
     if alpha>0 then
-        if not combatKnown() then
+        if not combatKnown() or stockBindingState(plate,token)~=true then
             row.frame:Hide()
             if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
             return
         end
         local hidden=pcall(label.SetAlpha,label,0)
         if not hidden or safe(label.GetAlpha,label)~=0 then
+            row.frame:Hide()
             if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
             return
         end
         row.alpha=alpha
     end
     compactLabels[label]=row
-    row.frame:Show()
     return row.text
 end
 -- The visible NPC caption and native plate can have different centers
@@ -1821,7 +1982,7 @@ local function drawFallbackCaption(plate,caption,size,bar)
     if not item then
         local frame=safe(CreateFrame,"Frame",nil,UIParent)
         if not frame then return end
-        frame:EnableMouse(false);frame:SetFrameLevel(6)
+        frame:Hide();frame:EnableMouse(false);frame:SetFrameLevel(6)
         if frame.SetFrameStrata then frame:SetFrameStrata("MEDIUM") end
         item={frame=frame,text=frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")}
         if item.text.SetJustifyH then item.text:SetJustifyH("CENTER") end
@@ -1829,17 +1990,22 @@ local function drawFallbackCaption(plate,caption,size,bar)
     end
     local anchor=bar or plate
     if item.anchor~=anchor then
-        item.text:ClearAllPoints()
-        local ok,result=pcall(item.text.SetPoint,item.text,"TOP",anchor,"BOTTOM",0,bar and -5 or 1)
-        if not ok or result==false then item.anchor=nil;item.frame:Hide();return end
+        if not captionPoint(item.text,"TOP",anchor,"BOTTOM",0,bar and -5 or 1) then
+            item.anchor=nil;item.frame:Hide();return
+        end
         item.anchor=anchor
     end
     if item.size~=size then
-        item.text:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",size,"OUTLINE")
+        if not captionFont(item.text,STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",size,"OUTLINE") then
+            item.size=nil;item.frame:Hide();return
+        end
         item.text:SetTextColor(.20,1,.25);item.size=size
     end
-    if item.caption~=caption then item.text:SetText(caption);item.caption=caption end
-    item.frame:Show()
+    if item.caption~=caption then
+        if not captionText(item.text,caption) then item.caption=nil;item.frame:Hide();return end
+        item.caption=caption
+    end
+    if not captionShown(item) then item.frame:Hide();return end
     return item.text
 end
 local compactRefFields={"UnitFrame","unitFramePlater","unitFrame","CurrentUnitNameString"}
@@ -1883,6 +2049,7 @@ local function syncCompactNames()
                 and (not stock or safe(stock.IsProtected,stock)~=true)
             local npc,guid
             if editable and safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate
+                and stockBindingState(e.plate,token)==true
                 and safe(e.plate.IsForbidden,e.plate)==false and safe(e.plate.IsVisible,e.plate)~=false then
                 npc,guid=isNPC(token,true)
             end
@@ -2019,9 +2186,9 @@ local function fastCompactNames()
             local x,y=screenCenter(label)
             if not x then return false end
             if row.x~=x or row.y~=y then
-                row.text:ClearAllPoints()
-                local ok,result=pcall(row.text.SetPoint,row.text,"CENTER",UIParent,"BOTTOMLEFT",x,y)
-                if not ok or not plain(result) or result==false then row.x,row.y=nil,nil;return false end
+                if not captionPoint(row.text,"CENTER",UIParent,"BOTTOMLEFT",x,y) then
+                    row.x,row.y=nil,nil;return false
+                end
                 row.x,row.y=x,y
             end
         end
@@ -2031,6 +2198,7 @@ local function fastCompactNames()
     for token,e in pairs(nameEntries)do
         local state=e.fastCompact
         if not state or state.size~=size or safe(C_NamePlate.GetNamePlateForUnit,token,false)~=e.plate
+            or stockBindingState(e.plate,token)~=true
             or safe(e.plate.IsForbidden,e.plate)~=false
             or type(e.plate.IsVisible)=="function" and safe(e.plate.IsVisible,e.plate)~=true
             or type(e.plate.IsProtected)=="function" and safe(e.plate.IsProtected,e.plate)~=false then return false end
@@ -2143,7 +2311,8 @@ end
 local function update(token)
     if not active() or not tokenOK(token) then return false end
     local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
-    if not plate or safe(plate.IsForbidden,plate)~=false or plate.IsVisible and safe(plate.IsVisible,plate)~=true then return false end
+    if not plate or safe(plate.IsForbidden,plate)~=false or plate.IsVisible and safe(plate.IsVisible,plate)~=true
+        or stockBindingState(plate,token)~=true then return false end
     -- Evict a previous pool owner before classification, even when the
     -- replacement is not a vendor. Also invalidate that owner's retries.
     local cached=plateCache[plate]
@@ -2239,11 +2408,12 @@ local function reconcileVendorOverlays(force)
         local visible=plate and safe(plate.IsForbidden,plate)==false
             and (not plate.IsVisible or safe(plate.IsVisible,plate)==true)
             and safe(UnitExists,token)~=false
-        local guid=visible and safe(UnitGUID,token)
+        local binding=visible and stockBindingState(plate,token)
+        local guid=visible and binding==true and safe(UnitGUID,token)
         local named=type(guid)=="string" and guid~=""
         local oldNamed=type(entry.guid)=="string" and entry.guid~=""
-        local name=visible and not oldNamed and not named and textOnly(safe(UnitName,token)) or ""
-        local replaced=visible and (plate~=entry.plate or named and guid~=entry.guid
+        local name=visible and binding==true and not oldNamed and not named and textOnly(safe(UnitName,token)) or ""
+        local replaced=visible and (binding==false or plate~=entry.plate or named and guid~=entry.guid
             or name~="" and entry.labelName~="" and clean(name)~=clean(entry.labelName))
         if replaced then
             entry.frame:Hide()
@@ -2255,7 +2425,7 @@ local function reconcileVendorOverlays(force)
             -- while combat state is locked or unreadable.
             if combat==false then pending[#pending+1]={token,entry,true}
             else entry.identityWait=entry.identityWait or 0 end
-        elseif not visible or oldNamed and not named then
+        elseif not visible or binding~=true or oldNamed and not named then
             entry.frame:Hide()
             entry.identityWait=(entry.identityWait or 0)+((force or combat~=false) and 0 or 1)
             -- A brief ordinary API gap is not destruction. Recover the
@@ -2288,6 +2458,7 @@ function AT.RefreshVendorIconSizes()
     reconcileVendorOverlays(true)
 end
 function AT.RefreshVendorIcons()
+    rearmClickSetup()
     watchStockQuestCursor()
     syncAvailability()
     if queueQuestCursor then queueQuestCursor() end
@@ -2310,14 +2481,19 @@ function AT.RefreshVendorIcons()
             -- frame. Validate each candidate independently so a stale
             -- readable hint cannot mask a later exact native owner.
             local function exact(token)
-                if tokenOK(token) and safe(C_NamePlate.GetNamePlateForUnit,token,false)==plate then return token end
+                if tokenOK(token) and stockBindingState(plate,token)==true
+                    and safe(C_NamePlate.GetNamePlateForUnit,token,false)==plate then return token end
             end
-            local token=exact(safe(field(plate,"GetUnit"),plate))
-                or exact(field(plate,"namePlateUnitToken")) or exact(field(plate,"unitToken"))
-                or exact(field(field(plate,"UnitFrame"),"unit"))
+            local _,stock,native=stockBindingState(plate,nil)
+            if not stock then native=safe(field(plate,"GetUnit"),plate) end
+            local token=exact(native)
+            if not token and not stock then
+                token=exact(field(plate,"namePlateUnitToken")) or exact(field(plate,"unitToken"))
+                    or exact(field(field(plate,"UnitFrame"),"unit"))
+            end
             if token then
                 if not seen[token] then added(token);seen[token]=true end
-            else unmatched[plate]=true end
+            elseif not stock then unmatched[plate]=true end
         end
     end
     if next(unmatched) then
@@ -2350,6 +2526,7 @@ end
 local function clickUnit(entry,token)
     if not entry or entry.token~=token or not entry.guid or not active()
         or safe(C_NamePlate.GetNamePlateForUnit,token)~=entry.plate
+        or stockBindingState(entry.plate,token)~=true
         or safe(entry.plate.IsForbidden,entry.plate)~=false then return end
     local npc,guid=isNPC(token)
     return npc and guid==entry.guid and token or nil
@@ -2361,52 +2538,144 @@ local function safeCursor()
     if ok and plain(x) and plain(y) and type(x)=="number" and type(y)=="number"
         and type(scale)=="number" and scale>0 and x==x and y==y then return x/scale,y/scale end
 end
+-- Current manual secure hitboxes are armed only for the actual left
+-- click. Every protected setup/update stays inside positive native OOC
+-- state; the stock state driver handles the real combat transition.
+local function canChangeClick(b)
+    return safe(InCombatLockdown)==false and safe(field(b,"CanChangeProtectedState"),b)==true
+end
+local function secureWrite(fn,...)
+    local b=...
+    if not canChangeClick(b) or not plain(fn) or type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and plain(result) and result~=false
+end
+local function secureValue(b,key,value)
+    local getter=field(b,"GetAttribute")
+    if type(getter)~="function" then return false end
+    local ok,current=pcall(getter,b,key)
+    return ok and plain(current) and current==value
+end
+local function writeAttribute(b,key,value)
+    return secureWrite(field(b,"SetAttribute"),b,key,value) and secureValue(b,key,value)
+end
+local function clearAction(b)
+    local typeOK=writeAttribute(b,"type1",nil)
+    local unitOK=writeAttribute(b,"unit",nil)
+    return typeOK and unitOK
+end
+local function mouseFlag(b,key,wanted)
+    local ok,getter=pcall(function()return b[key]end)
+    if not ok or not plain(getter) then return false end
+    return type(getter)=="function" and safe(getter,b)==wanted
+end
+local function setMouse(b,wanted)
+    local enabled=secureWrite(field(b,"EnableMouse"),b,wanted) and mouseFlag(b,"IsMouseEnabled",wanted)
+    local setter=field(b,"SetMouseClickEnabled")
+    local clicking=secureWrite(setter,b,wanted) and mouseFlag(b,"IsMouseClickEnabled",wanted)
+    return enabled and clicking
+end
+local function retireClick(b)
+    -- Independent legal disarm paths: even if one native attribute or Hide
+    -- rejects, disable mouse input on this addon-owned secure button.
+    local mouse=setMouse(b,false)
+    local clear=clearAction(b)
+    local hidden=secureWrite(field(b,"Hide"),b) and safe(field(b,"IsShown"),b)==false
+    b.art,b.entry,b.npcToken=nil,nil,nil
+    return mouse and clear and hidden
+end
+local function secureReady(b)
+    return canChangeClick(b) and secureValue(b,"state-nqtnpccombat","free")
+end
+local function geometryMatches(b,l,y,w,h)
+    local gp=field(b,"GetParent")
+    if type(gp)~="function" or safe(gp,b)~=UIParent then return false end
+    local point,size=field(b,"GetPoint"),field(b,"GetSize")
+    if type(point)~="function" or type(size)~="function" then return false end
+    local ok,a,relative,c,x,yy=pcall(point,b,1)
+    local sizeOK,ww,hh=pcall(size,b)
+    local function close(a,b) return plain(a) and type(a)=="number" and math.abs(a-b)<.01 end
+    return ok and sizeOK and plain(a) and plain(relative) and plain(c)
+        and a=="BOTTOMLEFT" and rawequal(relative,UIParent) and c=="BOTTOMLEFT"
+        and close(x,l) and close(yy,y) and close(ww,w) and close(hh,h)
+end
+local function currentClickDraft(b)
+    return canChangeClick(b) and safe(field(b,"GetParent"),b)==UIParent
+        and safe(field(b,"IsForbidden"),b)==false
+end
+local function freshClickDriverState(b)
+    -- A previously rejected registration can have partially painted a
+    -- state attribute. That old "free" is not a new driver receipt.
+    if not currentClickDraft(b) or safe(field(b,"IsShown"),b)~=false
+        or not mouseFlag(b,"IsMouseEnabled",false) or not mouseFlag(b,"IsMouseClickEnabled",false)
+        or not secureValue(b,"type1",nil) or not secureValue(b,"unit",nil) then return false end
+    local key="state-nqtnpccombat"
+    if secureValue(b,key,nil) then return true end
+    -- Only our own ordinary stale free draft can be reset in positive OOC.
+    -- Locked, restricted, foreign or unreadable state is never overridden.
+    return secureValue(b,key,"free") and writeAttribute(b,key,nil)
+end
 local function makeClickButton()
-    local b=safe(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
-    if not b then return end
-    b:Hide()
-    b:SetFrameStrata("MEDIUM")
-    b:SetFrameLevel(7)
-    b:EnableMouse(true)
-    if type(b.SetMouseClickEnabled)=="function" then b:SetMouseClickEnabled(true) end
-    -- Forever's native right-click interacts with the NPC under the cursor.
-    -- The addon cannot call the protected InteractUnit action itself.
-    if type(b.SetPassThroughButtons)=="function" then pcall(b.SetPassThroughButtons,b,"RightButton") end
-    b:RegisterForClicks("LeftButtonUp")
-    b:SetAttribute("useOnKeyDown",false)
-    b:SetAttribute("_onstate-nqtnpccombat", [[
+    if safe(InCombatLockdown)~=false or clickAttempts>=2 then return end
+    local now=safe(GetTime)
+    if clickRetryAt and (clickRetryAt==true or type(now)~="number" or now<clickRetryAt) then return end
+    local b=clickDraft or safe(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
+    local function deferSetup()
+        clickAttempts=clickAttempts+1
+        clickRetryAt=type(now)=="number" and now==now and now<math.huge and now+1 or true
+    end
+    if not b then deferSetup();return end
+    clickDraft=b
+    local function failed()
+        if currentClickDraft(b) then retireClick(b) end
+        deferSetup()
+    end
+    if not currentClickDraft(b) then deferSetup();return end
+    if not retireClick(b) or not secureWrite(field(b,"SetFrameStrata"),b,"MEDIUM")
+        or not secureWrite(field(b,"SetFrameLevel"),b,7)
+        or not secureWrite(field(b,"RegisterForClicks"),b,"LeftButtonUp")
+        or not writeAttribute(b,"useOnKeyDown",false) then failed();return end
+    -- The native right-click remains pass-through. No addon interaction
+    -- action is introduced; this button is only an explicit target click.
+    local pass,passRead=field(b,"SetPassThroughButtons"),field(b,"ShouldButtonPassThrough")
+    if not secureWrite(pass,b,"RightButton") or safe(passRead,b,"RightButton")~=true
+        or safe(passRead,b,"LeftButton")~=false then failed();return end
+    local driver=[[
         if newstate == "locked" then
             self:SetAttribute("type1",nil)
             self:SetAttribute("unit",nil)
             self:Hide()
         end
-    ]])
-    if not pcall(RegisterStateDriver,b,"nqtnpccombat","[combat] locked; free") then return end
-    b:SetScript("PreClick",function(self)
-        if safe(InCombatLockdown)~=false then return end
-        self:SetAttribute("type1",nil)
-        self:SetAttribute("unit",nil)
+    ]]
+    if not writeAttribute(b,"_onstate-nqtnpccombat",driver) or not freshClickDriverState(b)
+        or not secureWrite(RegisterStateDriver,b,"nqtnpccombat","[combat] locked; free")
+        or not secureReady(b) then failed();return end
+    local function preClick(self,button)
+        if not secureReady(self) then return end
+        if not clearAction(self) then retireClick(self);return end
+        if not plain(button) or button~="LeftButton" then return end
+        local modifiedOK,modified=pcall(IsModifiedClick)
         if safe(SpellIsTargeting)~=false or safe(CursorHasItem)~=false
-            or safe(IsModifiedClick)==true then return end
+            or not modifiedOK or not plain(modified) or modified==true then return end
         local l,y,w,h=clickRect(self.art)
-        if not l then return end
+        if not l or not self.l or not geometryMatches(self,self.l,self.y,self.w,self.h) then return end
         local px,py=safeCursor()
         if px then
-            -- The moving nameplate may have shifted by a fraction between
-            -- refresh and click; authorize only if the icon is still hit.
             if px<l or px>l+w or py<y or py>y+h then return end
         elseif math.abs(l-self.l)>.75 or math.abs(y-self.y)>.75 or math.abs(w-self.w)>.75 or math.abs(h-self.h)>.75 then return end
         local token=clickUnit(self.entry,self.npcToken)
-        if token then
-            self:SetAttribute("unit",token)
-            self:SetAttribute("type1","target")
-        end
-    end)
-    b:SetScript("PostClick",function(self)
-        if safe(InCombatLockdown)~=false then return end
-        self:SetAttribute("type1",nil)
-        self:SetAttribute("unit",nil)
-    end)
+        -- Publish target type last, only with exact current unit and
+        -- accepted native attributes. The actual click remains Blizzard's.
+        if token and (not writeAttribute(self,"unit",token) or not writeAttribute(self,"type1","target")) then retireClick(self) end
+    end
+    local function postClick(self)
+        if not secureReady(self) then return end
+        if not clearAction(self) then retireClick(self) end
+    end
+    local setScript,getScript=field(b,"SetScript"),field(b,"GetScript")
+    if not secureWrite(setScript,b,"PreClick",preClick) or safe(getScript,b,"PreClick")~=preClick
+        or not secureWrite(setScript,b,"PostClick",postClick) or safe(getScript,b,"PostClick")~=postClick then failed();return end
+    clickDraft=nil;rearmClickSetup()
     return b
 end
 syncClickButtons=function()
@@ -2418,16 +2687,28 @@ syncClickButtons=function()
         if not l then return end
         local b=clickPool[n+1] or makeClickButton()
         if not b then return end
-        n=n+1
-        clickPool[n]=b
-        b.art,b.entry,b.npcToken=art,entry,token
-        if b.l~=l or b.y~=y or b.w~=w or b.h~=h then
+        n=n+1;clickPool[n]=b
+        if not secureReady(b) then retireClick(b);return end
+        local changed=b.entry~=entry or b.art~=art or b.npcToken~=token
+            or not secureValue(b,"type1",nil) or not secureValue(b,"unit",nil)
+        local moving=b.l~=l or b.y~=y or b.w~=w or b.h~=h or not geometryMatches(b,l,y,w,h)
+        if changed and not retireClick(b) then return end
+        -- Same already-unarmed exact owner moving normally: only its
+        -- accepted native geometry changes. Don't repeatedly hide or
+        -- rewrite secure attributes on every ordinary positional poll.
+        if moving then
+            if not secureWrite(field(b,"ClearAllPoints"),b)
+                or not secureWrite(field(b,"SetPoint"),b,"BOTTOMLEFT",UIParent,"BOTTOMLEFT",l,y)
+                or not secureWrite(field(b,"SetSize"),b,w,h)
+                or not geometryMatches(b,l,y,w,h) then retireClick(b);return end
             b.l,b.y,b.w,b.h=l,y,w,h
-            b:ClearAllPoints()
-            b:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",l,y)
-            b:SetSize(w,h)
         end
-        b:Show()
+        if changed then b.art,b.entry,b.npcToken=art,entry,token end
+        if not mouseFlag(b,"IsMouseEnabled",true) or not mouseFlag(b,"IsMouseClickEnabled",true) then
+            if not setMouse(b,true) then retireClick(b);return end
+        end
+        if safe(field(b,"IsShown"),b)~=true and (not secureWrite(field(b,"Show"),b)
+            or safe(field(b,"IsShown"),b)~=true) then retireClick(b) end
     end
     for token,entry in pairs(overlays) do
         if n>=40 then break end
@@ -2437,8 +2718,8 @@ syncClickButtons=function()
     end
     for i=n+1,#clickPool do
         local b=clickPool[i]
-        b.entry,b.art,b.npcToken=nil,nil,nil
-        b:Hide()
+        if b.entry or safe(field(b,"IsShown"),b)==true or not secureValue(b,"type1",nil)
+            or not secureValue(b,"unit",nil) then retireClick(b) end
     end
     clickInUse=n
     syncVendorPoll()
@@ -2491,6 +2772,7 @@ function AT.InitVendorIcons()
             end
         elseif event=="MERCHANT_SHOW" then observeMerchant()
         elseif event=="PLAYER_REGEN_ENABLED" then
+            rearmClickSetup()
             syncAvailability()
             local pending=pendingInteraction
             if pending and pending.paused then safe(pending.repaint) end

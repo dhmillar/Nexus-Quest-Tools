@@ -3,7 +3,7 @@ local buttons = setmetatable({}, {__mode = "k"})
 local frames = setmetatable({}, {__mode = "k"})
 local requested, pending, merchantPending = {}, {}, {}
 local generation,requestPass = 0,0
-local eventFrame, scheduled, merchantScheduled
+local eventFrame, scheduled, merchantScheduled, recoveryListening
 local customCore,merchantHost,merchantHooks
 local merchantWatched=setmetatable({},{__mode="k"})
 local running=false
@@ -11,13 +11,45 @@ local bgrFrames=setmetatable({}, {__mode="k"})
 local merchantEntries=setmetatable({}, {__mode="k"})
 local merchantClosed=false
 
-local function is(v, kind)
-    return (not issecretvalue or not issecretvalue(v)) and type(v) == kind
+local function plain(v)return not issecretvalue or not issecretvalue(v)end
+local function ordinary(v)if plain(v) then return v end end
+local function is(v,kind)return plain(v) and type(v)==kind end
+local function call(fn,...)
+    if not plain(fn) or type(fn)~="function" then return end
+    local ok,a,b,c,d=pcall(fn,...)
+    if ok then return ordinary(a),ordinary(b),ordinary(c),ordinary(d) end
 end
-local function call(fn, ...)
-    if type(fn) ~= "function" then return end
-    local ok, a, b, c, d = pcall(fn, ...)
-    if ok then return a, b, c, d end
+local function accepted(fn,...)
+    if not plain(fn) or type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and plain(result) and result~=false
+end
+local function member(frame,key)
+    if not plain(frame) or type(frame)~="table" then return false end
+    local ok,value=pcall(function()return frame[key]end)
+    return ok and plain(value),value
+end
+local function flag(frame,key,expected)
+    local known,fn=member(frame,key)
+    return known and (fn==nil or type(fn)=="function" and call(fn,frame)==expected)
+end
+local function frameAvailable(frame)
+    return flag(frame,"IsForbidden",false) and flag(frame,"CanBeAccessedInContext",true)
+end
+local function writable(frame)
+    local lock=call(InCombatLockdown)
+    return (lock==false or lock==true) and frameAvailable(frame) and flag(frame,"CanChangeProtectedState",true)
+        and (lock==false or flag(frame,"IsProtected",false))
+end
+local function observed(frame,key,expected)
+    local known,fn=member(frame,key)
+    if not known then return false end
+    if fn==nil then return true end
+    if type(fn)~="function" then return false end
+    local ok,value=pcall(fn,frame)
+    if not ok or not plain(value) then return false end
+    if key=="GetText" then return (type(value)=="string" or type(value)=="number") and tostring(value)==tostring(expected) end
+    return value==expected
 end
 local function enabled()
     return AT.db and AT.db.enabled ~= false and AT.db.bagItemLevels == true
@@ -38,7 +70,16 @@ local gear = {
     INVTYPE_PROFESSION_TOOL=true, INVTYPE_PROFESSION_GEAR=true,
 }
 local function clear(entry)
-    if entry.label and call(entry.label.IsShown, entry.label) ~= false then entry.label:Hide() end
+    if not entry or not entry.label then return true end
+    local label=entry.label
+    if not frameAvailable(entry.owner) or not writable(label) then entry.pendingClear=true;return false end
+    if call(label.IsShown,label)==false or accepted(label.Hide,label) and observed(label,"IsShown",false) then
+        entry.pendingClear=nil;return true
+    end
+    -- An ordinary writable own label may independently clear stale text
+    -- if its Hide operation was refused. Never modify native item art.
+    if accepted(label.SetText,label,"") and observed(label,"GetText","") then entry.paintedLevel=nil;entry.pendingClear=nil;return true end
+    entry.pendingClear=true;return false
 end
 local function itemColor(q)
     local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
@@ -47,28 +88,53 @@ local function itemColor(q)
     if is(r, "number") and is(g, "number") and is(b, "number") then return r, g, b end
     return 1, 1, 1
 end
-local function render(button, entry)
-    if not entry.level then clear(entry); return end
+local function labelAttached(label,owner)
+    local known,fn=member(label,"GetParent")
+    return known and (fn==nil or type(fn)=="function" and rawequal(call(fn,label),owner))
+end
+local function labelPointMatches(label,owner)
+    local known,fn=member(label,"GetPoint")
+    if not known then return false end
+    if fn==nil then return true end
+    if type(fn)~="function" then return false end
+    local ok,a,b,c,x,y=pcall(fn,label,1)
+    return ok and plain(a) and plain(b) and plain(c) and is(x,"number") and is(y,"number")
+        and a=="BOTTOM" and rawequal(b,owner) and c=="BOTTOM" and math.abs(x)<=.01 and math.abs(y-2)<=.01
+end
+local function anchorLabel(label,owner)
+    local known,clear=member(label,"ClearAllPoints")
+    if not known or clear~=nil and not accepted(clear,label) then return false end
+    return accepted(label.SetPoint,label,"BOTTOM",owner,"BOTTOM",0,2) and labelPointMatches(label,owner)
+end
+local function render(button,entry)
+    entry.owner=button
+    if not entry.level or not frameAvailable(button) then clear(entry);return end
     if not entry.label then
-        if call(InCombatLockdown) or type(button.CreateFontString) ~= "function" then return end
-        local label = button:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall", 7)
-        label:SetPoint("BOTTOM", button, "BOTTOM", 0, 2)
-        label:SetJustifyH("CENTER")
-        label:SetShadowColor(0, 0, 0, 1)
-        label:SetShadowOffset(1, -1)
-        entry.label = label
+        if call(InCombatLockdown)~=false or not writable(button) or type(button.CreateFontString)~="function" then return end
+        local label=entry.labelDraft or call(button.CreateFontString,button,nil,"OVERLAY","NumberFontNormalSmall",7)
+        if not label or not writable(label) then return end
+        entry.labelDraft=label
+        if not labelAttached(label,button) or not anchorLabel(label,button)
+            or not accepted(label.SetJustifyH,label,"CENTER") or not accepted(label.SetShadowColor,label,0,0,0,1)
+            or not accepted(label.SetShadowOffset,label,1,-1) then accepted(label.Hide,label);return end
+        entry.label,entry.labelDraft=label,nil
     end
-    if entry.paintedLevel~=entry.level then
-        entry.label:SetText(entry.level)
+    if not writable(entry.label) or not labelAttached(entry.label,button) then clear(entry);return end
+    if not labelPointMatches(entry.label,button) and not anchorLabel(entry.label,button) then clear(entry);return end
+    if entry.pendingClear then entry.paintedLevel=nil end
+    if entry.paintedLevel~=entry.level or not observed(entry.label,"GetText",entry.level) then
+        entry.paintedLevel=nil
+        if not accepted(entry.label.SetText,entry.label,entry.level) or not observed(entry.label,"GetText",entry.level) then clear(entry);return end
         entry.paintedLevel=entry.level
     end
     local r,g,b=itemColor(entry.quality)
     if not (is(r,"number") and is(g,"number") and is(b,"number")) then r,g,b=1,1,1 end
     if entry.paintedR~=r or entry.paintedG~=g or entry.paintedB~=b then
-        entry.label:SetTextColor(r,g,b)
+        if not accepted(entry.label.SetTextColor,entry.label,r,g,b) then clear(entry);return end
         entry.paintedR,entry.paintedG,entry.paintedB=r,g,b
     end
-    if call(entry.label.IsShown,entry.label)~=true then entry.label:Show() end
+    if call(entry.label.IsShown,entry.label)~=true and (not accepted(entry.label.Show,entry.label) or not observed(entry.label,"IsShown",true)) then clear(entry);return end
+    entry.pendingClear=nil
 end
 local function requestClock()
     local t=call(GetTime)
@@ -106,9 +172,10 @@ local function waitForData(itemID,forMerchant)
     else failRequest(itemID,previous,t) end
 end
 local function paint(button)
+    if not plain(button) or type(button)~="table" then return end
     local entry = buttons[button]
     if not entry then return end
-    if not enabled() or call(button.IsVisible, button) ~= true then clear(entry); return end
+    if not enabled() or not frameAvailable(button) or call(button.IsVisible, button) ~= true then clear(entry); return end
     local bag, slot = call(button.GetBagID, button), call(button.GetID, button)
     if not playerBag(bag) or not is(slot, "number") or slot <= 0 or slot % 1 ~= 0 then clear(entry); return end
     local info = call(C_Container and C_Container.GetContainerItemInfo, bag, slot)
@@ -124,6 +191,9 @@ local function paint(button)
         clear(entry)
         return
     end
+    local linkID=tonumber(link:match("|Hitem:(%d+)"))
+    if not linkID or linkID<=0 or is(itemID,"number") and itemID~=linkID then clear(entry);return end
+    local initialItemID=itemID
     if entry.generation == generation and entry.bag == bag and entry.slot == slot and entry.link == link then
         render(button, entry)
         return
@@ -131,7 +201,8 @@ local function paint(button)
     entry.bag, entry.slot, entry.link = bag, slot, link
     entry.level, entry.quality, entry.generation = nil, nil, nil
     local exactID, _, _, equip = call(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant, link)
-    itemID = is(exactID, "number") and exactID or itemID
+    if is(exactID,"number") and exactID~=linkID then clear(entry);return end
+    itemID = is(exactID,"number") and exactID or linkID
     if not is(equip, "string") then waitForData(itemID); clear(entry); return end
     if not gear[equip] then entry.generation = generation; clear(entry); return end
 
@@ -148,14 +219,26 @@ local function paint(button)
     if not is(level, "number") or level <= 0 or not is(quality, "number") or quality < 0 then
         waitForData(itemID); clear(entry); return
     end
+    -- Native bag button/slot may recycle during an item-location cache read.
+    -- Only publish if its current ordinary exact link and ID still match.
+    if call(button.GetBagID,button)~=bag or call(button.GetID,button)~=slot then clear(entry);return end
+    local current=call(C_Container and C_Container.GetContainerItemInfo,bag,slot)
+    local currentLink,currentID
+    if is(current,"table") then currentLink,currentID=current.hyperlink,current.itemID
+    elseif not is(info,"table") then
+        currentLink=call(C_Container and C_Container.GetContainerItemLink or GetContainerItemLink,bag,slot)
+        currentID=call(C_Container and C_Container.GetContainerItemID or GetContainerItemID,bag,slot)
+    end
+    if not is(currentLink,"string") or currentLink~=link or is(currentID,"number") and currentID~=linkID
+        or is(initialItemID,"number") and not is(currentID,"number") then clear(entry);return end
     entry.level, entry.quality, entry.generation = level, quality, generation
     render(button, entry)
 end
 local function visit(button)
-    if not button or type(button.GetBagID) ~= "function" or type(button.GetID) ~= "function" then return end
+    if not plain(button) or type(button)~="table" or not frameAvailable(button) or type(button.GetBagID) ~= "function" or type(button.GetID) ~= "function" then return end
     if not buttons[button] then
-        if call(InCombatLockdown) then return end
-        buttons[button] = {}
+        if call(InCombatLockdown)~=false or not writable(button) then return end
+        buttons[button] = {owner=button}
         local function repaint(b)
             if enabled() then paint(b) end
         end
@@ -172,9 +255,17 @@ local function visit(button)
     paint(button)
 end
 local function refreshFrame(frame)
-    if call(frame.IsVisible, frame) ~= true then return end
-    if type(frame.EnumerateValidItems) == "function" then
-        for _, button in frame:EnumerateValidItems() do visit(button) end
+    if not frameAvailable(frame) or call(frame.IsVisible,frame)~=true then return end
+    if type(frame.EnumerateValidItems)=="function" then
+        local ok,iter,state,key=pcall(frame.EnumerateValidItems,frame)
+        if ok and is(iter,"function") and plain(state) and plain(key) then
+            for _=1,160 do
+                local valid,nextKey,button=pcall(iter,state,key)
+                if not valid or not plain(nextKey) or nextKey==nil then break end
+                if plain(button) then visit(button) end
+                key=nextKey
+            end
+        end
     end
     local name = call(frame.GetName, frame)
     if is(name, "string") then
@@ -185,13 +276,13 @@ local function refreshFrame(frame)
     end
 end
 local function visitFrame(frame)
-    if not frame then return end
-    if not frames[frame] and not call(InCombatLockdown) then
+    if not plain(frame) or type(frame)~="table" then return end
+    if not frames[frame] and writable(frame) and call(InCombatLockdown)==false then
         local refresh = function() if enabled() then refreshFrame(frame) end end
         local hooked = hooksecurefunc and type(frame.UpdateItems) == "function" and
-            pcall(hooksecurefunc, frame, "UpdateItems", refresh)
+            accepted(hooksecurefunc, frame, "UpdateItems", refresh)
         if type(frame.HookScript) == "function" then
-            hooked = pcall(frame.HookScript, frame, "OnShow", refresh) or hooked
+            hooked = accepted(frame.HookScript, frame, "OnShow", refresh) or hooked
         end
         if hooked then frames[frame] = true end
     end
@@ -215,7 +306,7 @@ local function deferRefresh(merchant,host,refresh)
     local function set(v) if merchant then merchantScheduled=v else scheduled=v end end
     local function arm(fn,needsCancel)
         if type(fn)~="function" then return false end
-        local ticket={host=host}
+        local ticket={host=host,started=requestClock()}
         set(ticket)
         local function run()
             if get()~=ticket then return end
@@ -235,7 +326,19 @@ local function deferRefresh(merchant,host,refresh)
     if not C_Timer then return false end
     return arm(C_Timer.NewTimer,true) or arm(C_Timer.After,false)
 end
+local function expireDeferred()
+    local t=requestClock()
+    if not t then return end
+    local function expired(ticket)
+        if not ticket then return false end
+        if not ticket.started then ticket.started=t;return false end
+        return t<ticket.started or t-ticket.started>=.5
+    end
+    if expired(scheduled) then cancelRefresh() end
+    if expired(merchantScheduled) then cancelMerchantRefresh() end
+end
 local function refreshSoon()
+    expireDeferred()
     if scheduled or not enabled() then return end
     local previousMerchant=merchantScheduled
     local accepted=deferRefresh(false,nil,function()
@@ -250,7 +353,7 @@ local function visitCustomBags()
     local q = _G.EnhanceQoL
     local bags = q and q.Bags
     local core = bags and bags.Core
-    if core and core ~= customCore and not call(InCombatLockdown) and hooksecurefunc and
+    if core and core ~= customCore and call(InCombatLockdown)==false and hooksecurefunc and
         type(core.AssignStableButtonsToLayout) == "function" and
         pcall(hooksecurefunc, core, "AssignStableButtonsToLayout", refreshSoon) then
         customCore = core
@@ -329,6 +432,7 @@ local function paintMerchant()
     for button,entry in pairs(merchantEntries) do if not seen[button] then clear(entry) end end
 end
 local function merchantLayoutChanged()
+    expireDeferred()
     if not running or not enabled() or merchantClosed then return end
     local host=_G.MerchantFrame
     if not host or call(host.IsShown,host)~=true or host.selectedTab~=1 then return end
@@ -348,7 +452,7 @@ local function merchantLayoutChanged()
     end)
 end
 local function hookMerchant(frame)
-    if call(InCombatLockdown)==true then return end
+    if call(InCombatLockdown)~=false then return end
     if frame and not merchantWatched[frame] and type(frame.HookScript)=="function" then
         merchantWatched[frame]=pcall(frame.HookScript,frame,"OnHide",function(owned)
             if enabled() and owned==merchantHost and owned==_G.MerchantFrame then
@@ -377,6 +481,7 @@ local function syncLifecycle(want)
     for _,event in ipairs(events) do
         call(want and eventFrame.RegisterEvent or eventFrame.UnregisterEvent,eventFrame,event)
     end
+    recoveryListening=nil
     if want then
         -- Same hyperlink can gain a new effective level while we were off.
         generation=generation+1
@@ -399,8 +504,17 @@ function AT.RefreshBagItemLevels()
         pending, requested = {}, {}
         for _, entry in pairs(buttons) do clear(entry) end
         clearMerchant()
+        local pendingClear=false
+        for _,entry in pairs(buttons)do if entry.pendingClear then pendingClear=true;break end end
+        if not pendingClear then for _,entry in pairs(merchantEntries)do if entry.pendingClear then pendingClear=true;break end end end
+        if pendingClear and not recoveryListening then
+            recoveryListening=accepted(eventFrame and eventFrame.RegisterEvent,eventFrame,"PLAYER_REGEN_ENABLED") or nil
+        elseif not pendingClear and recoveryListening then
+            if accepted(eventFrame and eventFrame.UnregisterEvent,eventFrame,"PLAYER_REGEN_ENABLED") then recoveryListening=nil end
+        end
         return
     end
+    cancelRefresh()
     requestPass=requestPass+1
     pending = {}
     visitFrame(_G.ContainerFrameCombinedBags)
@@ -408,7 +522,7 @@ function AT.RefreshBagItemLevels()
     visitCustomBags()
     if AT.VisitBaganatorBackpacks and AT.VisitBaganatorBagButtons then
         AT.VisitBaganatorBackpacks(function(frame)
-            if bgrFrames[frame] or call(InCombatLockdown) then return end
+            if bgrFrames[frame] or call(InCombatLockdown)~=false then return end
             local hooked=hooksecurefunc and type(frame.OnFinished)=="function" and
                 pcall(hooksecurefunc,frame,"OnFinished",refreshSoon)
             if type(frame.HookScript)=="function" then
@@ -426,7 +540,10 @@ function AT.InitBagItemLevels()
     if eventFrame then return end
     eventFrame = CreateFrame("Frame")
     eventFrame:SetScript("OnEvent", function(_, event, itemID, success)
-        if not enabled() then return end
+        if not enabled() then
+            if recoveryListening and event=="PLAYER_REGEN_ENABLED" then AT.RefreshBagItemLevels() end
+            return
+        end
         if event=="MERCHANT_CLOSED" then merchantClosed=true;cancelMerchantRefresh();clearMerchant();return end
         if event=="MERCHANT_SHOW" then merchantClosed=false end
         if event=="MERCHANT_SHOW" or event=="MERCHANT_UPDATE" then

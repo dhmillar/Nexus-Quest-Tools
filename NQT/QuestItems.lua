@@ -4,6 +4,7 @@ local viewport,verify,observer
 local syncItemActivity
 local suspended,preparedItems=false,false
 local pendingButton,pendingDriverRetry,pendingDriverDelay
+local ensureReceiver,bindingReady
 local elapsed,cooldownElapsed=0,0
 
 local function rankEnabled()
@@ -55,15 +56,82 @@ local function itemToken(link)
 end
 AT.GetRankQuestItemToken=itemToken
 
+local function method(object,key)
+    if not object or issecretvalue and issecretvalue(object) then return end
+    return call(function()return object[key]end)
+end
+local function observed(object,key,...)
+    local fn=method(object,key)
+    if not readable(fn,"function") then return end
+    local value=call(fn,object,...)
+    if not issecretvalue or not issecretvalue(value) then return value end
+end
+local function writable(button)
+    return not locked() and button and observed(button,"IsForbidden")==false
+        and observed(button,"CanChangeProtectedState")==true and observed(button,"GetParent")==UIParent
+end
+local function nativeWrite(button,key,...)
+    if not writable(button) then return false end
+    local fn=method(button,key)
+    if not readable(fn,"function") then return false end
+    local ok,result=pcall(fn,button,...)
+    return ok and (not issecretvalue or not issecretvalue(result)) and result~=false
+end
+local function attributeMatches(button,key,value)
+    local fn=method(button,"GetAttribute")
+    if not readable(fn,"function") then return false end
+    local ok,actual=pcall(fn,button,key)
+    return ok and (not issecretvalue or not issecretvalue(actual)) and actual==value
+end
+local function setAttribute(button,key,value)
+    return nativeWrite(button,"SetAttribute",key,value) and attributeMatches(button,key,value)
+end
+local function scriptMatches(button,key,fn)
+    local getter=method(button,"GetScript")
+    if not readable(getter,"function") then return false end
+    local ok,actual=pcall(getter,button,key)
+    return ok and (not issecretvalue or not issecretvalue(actual)) and actual==fn
+end
+local function nativeScript(button,key,fn)
+    return scriptMatches(button,key,fn) or nativeWrite(button,"SetScript",key,fn) and scriptMatches(button,key,fn)
+end
+local function disabled(button)
+    return observed(button,"IsEnabled")==false or nativeWrite(button,"Disable") and observed(button,"IsEnabled")==false
+end
 local function clear(button)
-    button.bound=nil
-    if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(button) then GameTooltip:Hide() end
-    button:Hide()
-    button:SetAttribute("type1",nil)
-    button:SetAttribute("item1",nil)
-    button:SetAttribute("macrotext1",nil)
-    button:SetAttribute("unit",nil)
-    button:SetAttribute("nqtIdentity1",nil)
+    local old=button.bound
+    if old and not old.kind or attributeMatches(button,"type1","item") then button.nqtPriorItem=true end
+    button.bound=nil;button.nqtNeedsClear=true
+    if not writable(button) then return false end
+    local tooltipOwned=GameTooltip and GameTooltip.IsOwned and call(GameTooltip.IsOwned,GameTooltip,button)
+    if readable(tooltipOwned,"boolean") and tooltipOwned then call(GameTooltip.Hide,GameTooltip) end
+    -- These are our own receiver controls. Independent native Disable
+    -- receipt matters even if Hide or action attribute cleanup is refused.
+    local off=disabled(button)
+    local hidden=observed(button,"IsShown")==false or nativeWrite(button,"Hide") and observed(button,"IsShown")==false
+    local clean=true
+    for _,key in ipairs({"type1","item1","macrotext1","unit","nqtIdentity1"}) do
+        if not attributeMatches(button,key,nil) and not setAttribute(button,key,nil) then clean=false end
+    end
+    if clean and off and hidden then button.nqtNeedsClear=nil;button.nqtPriorItem=nil;return true end
+    return false
+end
+local function pendingClear()
+    if pendingButton and pendingButton.nqtNeedsClear then return true end
+    for _,btn in ipairs(pool)do if btn.nqtNeedsClear then return true end end
+    return false
+end
+local function sameNumber(a,b)
+    return finite(a) and finite(b) and math.abs(a-b)<=.05
+end
+local function geometry(button,l,y,w,h)
+    if not writable(button) or observed(button,"GetNumPoints")~=1 then return false end
+    local point,relative,relativePoint,x,offset=call(method(button,"GetPoint"),button,1)
+    return readable(point,"string") and point=="BOTTOMLEFT"
+        and (not issecretvalue or not issecretvalue(relative)) and relative==UIParent
+        and readable(relativePoint,"string") and relativePoint=="BOTTOMLEFT"
+        and sameNumber(x,l) and sameNumber(offset,y) and sameNumber(observed(button,"GetWidth"),w)
+        and sameNumber(observed(button,"GetHeight"),h)
 end
 local identityActions={soul="Egan's Blaster target",exact="Verified quest NPC"}
 local function verifiedNearbyUnit(npc)
@@ -277,6 +345,91 @@ local function validate(b)
     end
     return b.tile.link==b.link and itemToken(call(verify,b.qid,b.index,b.token))==b.token
 end
+local stateSnippet=[[
+    if newstate == "locked" and self:GetAttribute("type1") ~= "item" then
+        self:SetAttribute("type1", nil)
+        self:SetAttribute("item1", nil)
+        self:SetAttribute("macrotext1", nil)
+        self:SetAttribute("nqtIdentity1", nil)
+        self:SetAttribute("unit", nil)
+        self:Hide()
+    end
+]]
+local function configured(button)
+    local scripts=button.nqtScripts
+    return writable(button) and scripts and attributeMatches(button,"useOnKeyDown",false)
+        and attributeMatches(button,"_onstate-rankquestcombat",stateSnippet)
+        and attributeMatches(button,"state-rankquestcombat","free")
+        and scriptMatches(button,"PreClick",scripts.pre) and scriptMatches(button,"PostClick",scripts.post)
+        and scriptMatches(button,"OnEnter",tooltip) and scriptMatches(button,"OnLeave",scripts.leave)
+end
+bindingReady=function(button,b,l,y,w,h)
+    if not configured(button) or not geometry(button,l,y,w,h) or observed(button,"IsShown")~=true
+        or observed(button,"IsEnabled")~=true or observed(button,"IsMouseEnabled")~=true
+        or observed(button,"IsMouseClickEnabled")~=true or button.nqtNeedsClear then return false end
+    if b.kind=="target" then
+        return attributeMatches(button,"type1",nil) and attributeMatches(button,"unit",nil)
+            and attributeMatches(button,"nqtIdentity1",b.token) and attributeMatches(button,"item1",nil)
+            and attributeMatches(button,"macrotext1",nil)
+    end
+    return attributeMatches(button,"type1",b.kind or "item")
+        and attributeMatches(button,b.kind=="macro" and "macrotext1" or "item1",b.token)
+        and attributeMatches(button,b.kind=="macro" and "item1" or "macrotext1",nil)
+        and attributeMatches(button,"unit",nil) and attributeMatches(button,"nqtIdentity1",nil)
+end
+ensureReceiver=function(btn)
+    if not writable(btn) or not clear(btn) then return false end
+    -- Only an ordinary stale free state from our draft may be cleared.
+    -- Do not reset unknown, restricted or contradictory locked state.
+    local getter=method(btn,"GetAttribute")
+    if not readable(getter,"function") then return false end
+    local known,state=pcall(getter,btn,"state-rankquestcombat")
+    if not known or (issecretvalue and issecretvalue(state)) or (state~=nil and state~="free") then return false end
+    if state=="free" and not setAttribute(btn,"state-rankquestcombat",nil) then return false end
+    if not nativeWrite(btn,"SetFrameStrata","MEDIUM")
+        or not nativeWrite(btn,"EnableMouse",true)
+        or not nativeWrite(btn,"RegisterForClicks","LeftButtonUp")
+        or not setAttribute(btn,"useOnKeyDown",false) or not setAttribute(btn,"_onstate-rankquestcombat",stateSnippet) then return false end
+    if not writable(btn) then return false end
+    -- A failed earlier draft may have partially populated the state's
+    -- native attribute. Require a fresh immediate driver resolution.
+    if not attributeMatches(btn,"state-rankquestcombat",nil) then return false end
+    local ok,result=pcall(RegisterStateDriver,btn,"rankquestcombat","[combat] locked; free")
+    if not ok or (issecretvalue and issecretvalue(result)) or result==false
+        or not attributeMatches(btn,"state-rankquestcombat","free") then return false end
+    if not btn.nqtScripts then
+        btn.nqtScripts={}
+        btn.nqtScripts.pre=function(self)
+            if locked() then return end
+            local bound=self.bound
+            local l,y,w,h
+            if bound and not suspended then l,y,w,h=matchingRect(bound) end
+            if not (l and bound.l==l and bound.y==y and bound.w==w and bound.h==h
+                and bindingReady(self,bound,l,y,w,h) and call(validate,bound)==true) then
+                clear(self);return
+            end
+            if bound.kind=="target" then
+                local unit=verifiedNearbyUnit(bound.npcID)
+                if not setAttribute(self,"unit",unit) or not setAttribute(self,"type1",unit and "target" or nil) then clear(self) end
+            end
+        end
+        btn.nqtScripts.post=function(self)
+            local b=self.bound
+            if not locked() and b and b.kind=="target" then
+                local t=setAttribute(self,"type1",nil)
+                local u=setAttribute(self,"unit",nil)
+                if not t or not u then clear(self) end
+            end
+        end
+        btn.nqtScripts.leave=function(self)
+            local owned=GameTooltip and call(GameTooltip.IsOwned,GameTooltip,self)
+            if readable(owned,"boolean") and owned then call(GameTooltip.Hide,GameTooltip) end
+        end
+    end
+    local scripts=btn.nqtScripts
+    return nativeScript(btn,"PreClick",scripts.pre) and nativeScript(btn,"PostClick",scripts.post)
+        and nativeScript(btn,"OnEnter",tooltip) and nativeScript(btn,"OnLeave",scripts.leave) and configured(btn)
+end
 local function newButton()
     if locked() or not UIParent or type(RegisterStateDriver)~="function" then return end
     local btn=pendingButton
@@ -285,66 +438,28 @@ local function newButton()
         if not finite(now) or pendingDriverRetry and now<pendingDriverRetry then return end
     else
         btn=call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
-        if not btn then return end
+        if (issecretvalue and issecretvalue(btn)) or not btn then return end
         pendingButton=btn
-        btn:Hide()
-        btn:SetFrameStrata("MEDIUM")
-        if btn.EnableMouse then btn:EnableMouse(true) end
-        btn:RegisterForClicks("LeftButtonUp")
-        btn:SetAttribute("useOnKeyDown",false)
-        btn:SetAttribute("_onstate-rankquestcombat",[[
-            if newstate == "locked" and self:GetAttribute("type1") ~= "item" then
-                self:SetAttribute("type1", nil)
-                self:SetAttribute("item1", nil)
-                self:SetAttribute("macrotext1", nil)
-                self:SetAttribute("nqtIdentity1", nil)
-                self:SetAttribute("unit", nil)
-                self:Hide()
-            end
-        ]])
     end
-    if locked() then return end
-    local ok,result=pcall(RegisterStateDriver,btn,"rankquestcombat","[combat] locked; free")
-    if not ok or (issecretvalue and issecretvalue(result)) or result==false then
-        -- Retain this single hidden owned button; no secure item binding can
-        -- be published until its native restricted-state driver is accepted.
+    if not ensureReceiver(btn) then
+        -- Retain one hidden/disabled draft, never arm before exact current
+        -- native scripts and restricted-state driver receipts.
         pendingDriverDelay=math.min(4,(pendingDriverDelay or .25)*2)
         local now=call(GetTime)
         pendingDriverRetry=finite(now) and now+pendingDriverDelay or nil
         return
     end
     pendingButton,pendingDriverRetry,pendingDriverDelay=nil,nil,nil
-    btn:SetScript("PreClick",function(self)
-        if locked() then return end
-        local b=self.bound
-        local l,y,w,h
-        if b and not suspended then l,y,w,h=matchingRect(b) end
-        if not (l and b.l==l and b.y==y and b.w==w and b.h==h and call(validate,b)==true) then
-            clear(self);return
-        end
-        if b.kind=="target" then
-            local unit=verifiedNearbyUnit(b.npcID)
-            self:SetAttribute("unit",unit)
-            self:SetAttribute("type1",unit and "target" or nil)
-        end
-    end)
-    btn:SetScript("PostClick",function(self)
-        local b=self.bound
-        if not locked() and b and b.kind=="target" then
-            self:SetAttribute("type1",nil)
-            self:SetAttribute("unit",nil)
-        end
-    end)
-    btn:SetScript("OnEnter",tooltip)
-    btn:SetScript("OnLeave",function(self)
-        if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-    end)
     return btn
 end
 function AT.InvalidateRankQuestItems()
     if locked() then return end
     preparedItems=false
-    for _,btn in ipairs(pool) do if btn.bound then clear(btn) end end
+    if pendingButton and pendingButton.nqtNeedsClear then clear(pendingButton) end
+    for _,btn in ipairs(pool) do
+        if btn.bound or btn.nqtNeedsClear then clear(btn) end
+        if btn.nqtNeedsClear and btn.nqtPriorItem then preparedItems=true end
+    end
 end
 function AT.SuspendRankQuestItems(state)
     if AT.IsRankQuestItemLayoutLocked() then return end
@@ -364,32 +479,41 @@ function AT.SyncRankQuestItemButtons()
             used=used+1
             local btn=pool[used]
             if not btn then btn=newButton();pool[used]=btn end
-            if not btn then used=used-1;break end -- preserve a contiguous pool while native registration waits
-            if btn then
-                local active=btn.bound
-                local attr=b.kind=="target" and "nqtIdentity1" or b.kind=="macro" and "macrotext1" or "item1"
-                if active~=b or b.l~=l or b.y~=y or b.w~=w or b.h~=h
-                    or not btn:IsShown() or btn:GetAttribute(attr)~=b.token then
-                    clear(btn)
-                    if call(validate,b)==true then
-                        b.l,b.y,b.w,b.h=l,y,w,h
-                        btn:ClearAllPoints()
-                        btn:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",l,y)
-                        btn:SetSize(w,h)
+            if not btn then used=used-1;break end
+            local attr=b.kind=="target" and "nqtIdentity1" or b.kind=="macro" and "macrotext1" or "item1"
+            if btn.bound~=b or b.l~=l or b.y~=y or b.w~=w or b.h~=h or not bindingReady(btn,b,l,y,w,h) then
+                if clear(btn) and call(validate,b)==true and (configured(btn) or ensureReceiver(btn)) then
+                    b.l,b.y,b.w,b.h=l,y,w,h
+                    if nativeWrite(btn,"ClearAllPoints") and nativeWrite(btn,"SetPoint","BOTTOMLEFT",UIParent,"BOTTOMLEFT",l,y)
+                        and nativeWrite(btn,"SetSize",w,h) and geometry(btn,l,y,w,h) then
                         local level=call(b.tile.GetFrameLevel,b.tile) or call(b.row.GetFrameLevel,b.row)
-                        if finite(level) then btn:SetFrameLevel(level+2) end
-                        if b.kind~="target" then btn:SetAttribute("type1",b.kind or "item") end
-                        btn:SetAttribute(attr,b.token)
-                        btn.bound=b
-                        btn:Show()
-                    end
+                        if not finite(level) or nativeWrite(btn,"SetFrameLevel",level+2) then
+                            -- Record a conditional item receipt before the
+                            -- native type setter, even if it partially mutates.
+                            btn.nqtPriorItem=not b.kind and true or nil
+                            if setAttribute(btn,attr,b.token)
+                                and (b.kind=="target" or setAttribute(btn,"type1",b.kind or "item"))
+                                and nativeWrite(btn,"EnableMouse",true) and nativeWrite(btn,"Enable") and observed(btn,"IsEnabled")==true
+                                and observed(btn,"IsMouseEnabled")==true and observed(btn,"IsMouseClickEnabled")==true
+                                and geometry(btn,l,y,w,h) and call(validate,b)==true
+                                and nativeWrite(btn,"Show") and observed(btn,"IsShown")==true
+                                and bindingReady(btn,b,l,y,w,h) and call(validate,b)==true then
+                                btn.bound=b;btn.nqtPriorItem=nil
+                            else clear(btn) end
+                        else clear(btn) end
+                    else clear(btn) end
                 end
-                if btn.bound==b and not b.kind and btn:IsShown() then preparedItems=true end
             end
+            if btn.bound==b and not b.kind and observed(btn,"IsShown")==true then preparedItems=true end
         end
     end
-    for i=used+1,#pool do if pool[i].bound then clear(pool[i]) end end
+    for i=used+1,#pool do if pool[i].bound or pool[i].nqtNeedsClear then clear(pool[i]) end end
+    -- A denied native cleanup may still legally remain frozen through
+    -- combat; do not recycle its row geometry until existing native
+    -- permission allows the exact owned receipt to retire.
+    for _,btn in ipairs(pool)do if btn.nqtNeedsClear and btn.nqtPriorItem then preparedItems=true end end
 end
+
 function AT.SetRankQuestItemTargets(rows,scroll,callback)
     if AT.IsRankQuestItemLayoutLocked() then return end
     AT.InvalidateRankQuestItems()
@@ -435,7 +559,7 @@ end
 -- Stock merchant UI only. These are passive art regions, never click targets.
 local merchantArt={}
 local merchantHook,merchantBuybackHook,merchantFrameHook
-local merchantEvents,merchantActive
+local merchantEvents,merchantActive,merchantHandler
 local merchantJobs={}
 local merchantEventNames={"MERCHANT_SHOW","MERCHANT_CLOSED","MERCHANT_UPDATE",
     "QUEST_LOG_UPDATE","BAG_UPDATE_DELAYED","GET_ITEM_INFO_RECEIVED"}
@@ -443,28 +567,35 @@ local function cancelMerchantJob(key)
     local job=merchantJobs[key]
     if not job then return end
     merchantJobs[key]=nil
-    if job.timer then call(job.timer.Cancel,job.timer) end
+    if job.timer then call(method(job.timer,"Cancel"),job.timer) end
 end
 local function queueMerchantJob(key,action)
-    if not rankEnabled() or merchantJobs[key] or not C_Timer then return end
+    if not rankEnabled() or not C_Timer then return end
+    local now=call(GetTime)
+    if not finite(now) or now<0 then now=nil end
+    local existing=merchantJobs[key]
+    if existing then
+        if now and existing.at and (now<existing.at or now-existing.at>=.5) then cancelMerchantJob(key)
+        else if now and not existing.at then existing.at=now end;return end
+    end
     local function arm(fn,needsCancel)
-        if type(fn)~="function" then return false end
-        local job,arming={},true
+        if not readable(fn,"function") then return false end
+        local job,arming,premature={at=now},true,false
         merchantJobs[key]=job
         local function run()
+            if arming then premature=true;return end
             if merchantJobs[key]~=job then return end
             merchantJobs[key]=nil
-            if not arming and rankEnabled() then action() end
+            if rankEnabled() then action() end
         end
         local ok,result=pcall(fn,0,run)
         arming=false
-        if merchantJobs[key]~=job then return true end
-        if ok and (not issecretvalue or not issecretvalue(result)) and result~=false then
+        if ok and not premature and (not issecretvalue or not issecretvalue(result)) and result~=false then
             if not needsCancel then return true end
             local valid,canCancel=pcall(function()return result and type(result.Cancel)=="function" end)
             if valid and canCancel then job.timer=result;return true end
         end
-        merchantJobs[key]=nil
+        if merchantJobs[key]==job then merchantJobs[key]=nil end
         return false
     end
     if not arm(C_Timer.NewTimer,true) then arm(C_Timer.After,false) end
@@ -620,42 +751,63 @@ local function bindMerchantArt()
         if ok and (not issecretvalue or not issecretvalue(result)) and result~=false then merchantFrameHook=host end
     end
 end
+local function merchantWrite(key,...)
+    if not merchantEvents or observed(merchantEvents,"IsForbidden")~=false then return false end
+    local fn=method(merchantEvents,key)
+    if not readable(fn,"function") then return false end
+    local ok,result=pcall(fn,merchantEvents,...)
+    return ok and (not issecretvalue or not issecretvalue(result)) and result~=false
+end
 local function refreshMerchantActivity()
     if not merchantEvents then return end
     local want=rankEnabled() and true or false
-    if want==merchantActive then return end
-    merchantActive=want
+    if want==merchantActive and scriptMatches(merchantEvents,"OnEvent",merchantHandler) then return end
+    local complete=scriptMatches(merchantEvents,"OnEvent",merchantHandler) or
+        merchantWrite("SetScript","OnEvent",merchantHandler) and scriptMatches(merchantEvents,"OnEvent",merchantHandler)
     for _,event in ipairs(merchantEventNames) do
-        if want then merchantEvents:RegisterEvent(event)
-        else merchantEvents:UnregisterEvent(event) end
+        if observed(merchantEvents,"IsEventRegistered",event)~=want then
+            if not merchantWrite(want and "RegisterEvent" or "UnregisterEvent",event)
+                or observed(merchantEvents,"IsEventRegistered",event)~=want then complete=false end
+        end
     end
+    if complete then merchantActive=want else merchantActive=nil end
     if not want then
         cancelMerchantJob("scan");cancelMerchantJob("hud")
         clearMerchantArt()
-    elseif _G.MerchantFrame and call(_G.MerchantFrame.IsShown,_G.MerchantFrame) then
+    elseif _G.MerchantFrame and observed(_G.MerchantFrame,"IsShown")==true then
         bindMerchantArt()
         queueMerchantJob("scan",refreshMerchantArt)
     end
 end
 function AT.InitRankQuestMerchantHighlights()
-    if merchantEvents or not rankEnabled()
-        or type(CreateFrame)~="function" or type(hooksecurefunc)~="function" then return end
-    merchantEvents=CreateFrame("Frame")
-    merchantEvents:SetScript("OnEvent",function(_,event)
+    if merchantEvents then refreshMerchantActivity();return end
+    if not rankEnabled() or type(CreateFrame)~="function" or type(hooksecurefunc)~="function" then return end
+    merchantEvents=call(CreateFrame,"Frame")
+    if not merchantEvents then return end
+    merchantHandler=function(_,event)
+        if merchantActive==nil then refreshMerchantActivity() end
         if not rankEnabled() then return end
         if event=="MERCHANT_CLOSED" then cancelMerchantJob("scan");clearMerchantArt();return end
         if event=="MERCHANT_SHOW" then
             bindMerchantArt()
-        elseif not _G.MerchantFrame or not call(_G.MerchantFrame.IsShown,_G.MerchantFrame) then
+        elseif not _G.MerchantFrame or observed(_G.MerchantFrame,"IsShown")~=true then
             return
         end
         queueMerchantJob("scan",refreshMerchantArt)
-    end)
+    end
     refreshMerchantActivity()
 end
 
-local updating,cleanupOnRegen
+local updating,cleanupOnRegen,observerHandler
+local function observerWrite(key,...)
+    if not observer or observed(observer,"IsForbidden")~=false then return false end
+    local fn=method(observer,key)
+    if not readable(fn,"function") then return false end
+    local ok,result=pcall(fn,observer,...)
+    return ok and (not issecretvalue or not issecretvalue(result)) and result~=false
+end
 local function itemTick(_,dt)
+    if not updating or not rankEnabled() then return end
     cooldownElapsed=cooldownElapsed+dt
     if cooldownElapsed>=.20 then
         cooldownElapsed=0
@@ -668,21 +820,33 @@ local function itemTick(_,dt)
 end
 syncItemActivity=function()
     if not observer then return end
+    if observerHandler and not scriptMatches(observer,"OnEvent",observerHandler) then
+        observerWrite("SetScript","OnEvent",observerHandler)
+    end
     local want=rankEnabled() and not AT.db.questHUDCollapsed and not suspended and #targets>0 or false
-    if want==updating then return end
-    updating=want
+    local handler=want and itemTick or nil
+    if want==updating and scriptMatches(observer,"OnUpdate",handler) then return end
+    if not want then updating=false end -- an inaccessible stale callback must be inert
     elapsed,cooldownElapsed=0,0
-    observer:SetScript("OnUpdate",want and itemTick or nil)
+    if observerWrite("SetScript","OnUpdate",handler) and scriptMatches(observer,"OnUpdate",handler) then updating=want end
+end
+local function requestCleanup()
+    cleanupOnRegen=true
+    if not observerHandler or not scriptMatches(observer,"OnEvent",observerHandler) then
+        if observerHandler then observerWrite("SetScript","OnEvent",observerHandler) end
+    end
+    if observed(observer,"IsEventRegistered","PLAYER_REGEN_ENABLED")~=true then
+        observerWrite("RegisterEvent","PLAYER_REGEN_ENABLED")
+    end
 end
 local function finishItemCleanup()
     local deferred=cleanupOnRegen
-    if deferred then
-        observer:UnregisterEvent("PLAYER_REGEN_ENABLED")
+    if deferred or #targets>0 or viewport or verify or preparedItems or pendingClear() then AT.SetRankQuestItemTargets() end
+    if pendingClear() then requestCleanup();return end
+    if deferred and (observed(observer,"IsEventRegistered","PLAYER_REGEN_ENABLED")==false
+        or observerWrite("UnregisterEvent","PLAYER_REGEN_ENABLED") and observed(observer,"IsEventRegistered","PLAYER_REGEN_ENABLED")==false) then
         cleanupOnRegen=nil
     end
-    -- The outer HUD may already have dropped its tiles in combat, when a
-    -- pooled button is still protected and cannot release its bound row.
-    if deferred or #targets>0 or viewport or verify or preparedItems then AT.SetRankQuestItemTargets() end
 end
 function AT.RefreshRankQuestItemsLifecycle()
     if not observer then return end
@@ -693,12 +857,9 @@ function AT.RefreshRankQuestItemsLifecycle()
         return
     end
     if locked() then
-        -- Do not write or recycle protected combat bindings. A one-shot
-        -- cleanup event is not a poll and does not re-arm disabled features.
-        if not cleanupOnRegen and (#targets>0 or preparedItems or viewport or verify) then
-            observer:RegisterEvent("PLAYER_REGEN_ENABLED")
-            cleanupOnRegen=true
-        end
+        -- No native secure mutation during combat. Keep only the existing
+        -- narrow cleanup event, retry a rejected native event receipt.
+        if cleanupOnRegen or #targets>0 or preparedItems or viewport or verify or pendingClear() then requestCleanup() end
         return
     end
     finishItemCleanup()
@@ -707,13 +868,13 @@ end
 function AT.InitRankQuestItems()
     if observer or not CreateFrame or not rankEnabled() then return end
     observer=CreateFrame("Frame")
-    observer:SetScript("OnEvent",function(_,event)
+    observerHandler=function(_,event)
         if event~="PLAYER_REGEN_ENABLED" or not cleanupOnRegen or locked() then return end
         if rankEnabled() then
             -- Nexus Quest's active lifecycle will rebuild its bindings.
-            observer:UnregisterEvent("PLAYER_REGEN_ENABLED")
-            cleanupOnRegen=nil
+            if observed(observer,"IsEventRegistered","PLAYER_REGEN_ENABLED")==false
+                or observerWrite("UnregisterEvent","PLAYER_REGEN_ENABLED") and observed(observer,"IsEventRegistered","PLAYER_REGEN_ENABLED")==false then cleanupOnRegen=nil end
         else finishItemCleanup() end
-    end)
+    end
     AT.RefreshRankQuestItemsLifecycle()
 end

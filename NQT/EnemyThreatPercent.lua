@@ -42,8 +42,35 @@ local function plateFor(unit)
 end
 
 local function boundUnit(plate)
-    return method(plate, "GetUnit") or field(plate, "unitToken")
-        or field(plate, "namePlateUnitToken") or field(field(plate, "UnitFrame"), "unit")
+    local function ordinaryField(o,k)
+        if not plain(o) or (type(o)~="table" and type(o)~="userdata") then return nil,false end
+        local ok,v=pcall(function()return o[k]end)
+        if not ok or not plain(v) then return nil,false end
+        return v,true
+    end
+    local getter,known=ordinaryField(plate,"GetUnit")
+    if not known then return nil,"unknown" end
+    if getter~=nil then
+        if type(getter)~="function" then return nil,"unknown" end
+        local u=read(getter,plate)
+        if token(u) then return u,"native" end
+        return nil,"unknown"
+    end
+    -- Historical ordinary absence of GetUnit can still expose coherent
+    -- stock public token fields. A current unreadable method is never
+    -- authority to borrow old fields from a pooled native frame.
+    local found
+    local function witness(o,k)
+        local u,readable=ordinaryField(o,k)
+        if not readable then return false end
+        if u==nil then return true end
+        if not token(u) or found and found~=u then return false end
+        found=u;return true
+    end
+    if not witness(plate,"unitToken") or not witness(plate,"namePlateUnitToken") then return nil,"conflict" end
+    local frame,readable=ordinaryField(plate,"UnitFrame")
+    if not readable or frame~=nil and not witness(frame,"unit") then return nil,"conflict" end
+    return found,found and "legacy-bound" or "legacy-missing"
 end
 
 local function accessible(frame)
@@ -128,7 +155,40 @@ end
 local function labelWrite(label, setter, ...)
     local fn = field(label, setter)
     if type(fn) ~= "function" then return false end
-    return pcall(fn, label, ...)
+    local ok,result=pcall(fn,label,...)
+    return ok and plain(result) and result~=false
+end
+
+-- Only ordinary public text can be read back. Opaque current native
+-- threat percentages are sent directly to the supported formatting sink
+-- and never read or compared as numbers/text.
+local function publicTextMatches(label,expected)
+    local ok,getter=pcall(function()return label.GetText end)
+    if not ok or not plain(getter) then return false end
+    if getter==nil then return true end -- genuinely older ordinary surface
+    if type(getter)~="function" then return false end
+    local readOK,value=pcall(getter,label)
+    return readOK and plain(value) and type(value)=="string" and value==expected
+end
+local function writePublicText(label,value)
+    return labelWrite(label,"SetText",value) and publicTextMatches(label,value)
+end
+local function pointMatches(layout,point,relative,relativePoint,x,y)
+    local ok,getter=pcall(function()return layout.GetPoint end)
+    if not ok or not plain(getter) then return false end
+    if getter==nil then return true end
+    if type(getter)~="function" then return false end
+    local readOK,a,b,c,dx,dy=pcall(getter,layout,1)
+    return readOK and plain(a) and plain(b) and plain(c) and plain(dx) and plain(dy)
+        and a==point and rawequal(b,relative) and c==relativePoint
+        and type(dx)=="number" and type(dy)=="number" and math.abs(dx-x)<.001 and math.abs(dy-y)<.001
+end
+local function showLabel(label)
+    if method(label,"IsShown")==true then return true end
+    if not labelWrite(label,"Show") then return false end
+    local ok,getter=pcall(function()return label.IsShown end)
+    if not ok or not plain(getter) then return false end
+    return getter==nil or type(getter)=="function" and read(getter,label)==true
 end
 
 local function hide(unit)
@@ -193,18 +253,21 @@ local function makeWidget(parent, isPreview, requireHolder)
     if type(font) == "string" then method(label, "SetFont", font, 12, "OUTLINE") end
     method(label, "SetJustifyH", "RIGHT")
     method(label, "Hide")
-    if holder and not labelWrite(label, "SetPoint", "RIGHT", holder, "RIGHT", 0, 0) then return end
+    if holder and (not labelWrite(label,"SetPoint","RIGHT",holder,"RIGHT",0,0)
+        or not pointMatches(label,"RIGHT",holder,"RIGHT",0,0)) then return end
     local widget = {label = label, holder = holder, preview = isPreview == true}
     if not isPreview then widgets[parent] = widget end
     return widget
 end
 
 local function dock(widget, anchor, plate)
-    if widget.anchor == anchor then return true end
     local layout = widget.holder or widget.label
-    widget.anchor = nil
-    method(layout, "ClearAllPoints")
-    if not labelWrite(layout, "SetPoint", "RIGHT", anchor, "LEFT", -5, widget.preview and 16 or 0) then return false end
+    local y=widget.preview and 16 or 0
+    if widget.anchor==anchor and pointMatches(layout,"RIGHT",anchor,"LEFT",-5,y) then return true end
+    widget.anchor=nil
+    if not labelWrite(layout,"ClearAllPoints")
+        or not labelWrite(layout,"SetPoint","RIGHT",anchor,"LEFT",-5,y)
+        or not pointMatches(layout,"RIGHT",anchor,"LEFT",-5,y) then return false end
     widget.anchor = anchor
     return true
 end
@@ -242,17 +305,22 @@ local function update(unit, plainOnly)
     local plate = plateFor(unit)
     if not plate then hide(unit); return "plate_missing" end
     if not accessible(plate) then hide(unit); return "plate_inaccessible" end
-    local actual = boundUnit(plate)
+    local actual,binding = boundUnit(plate)
     local late = lateNative[unit]
     if late then
-        if read(UnitGUID, unit) ~= late.guid or late.bound and late.bound ~= plate then
+        if read(UnitGUID, unit) ~= late.guid or late.bound and late.bound ~= plate
+            or late.observed and late.observed~=plate then
             retireLateNativeOwner(unit);return "plate_recycled"
         end
         -- A recovered native allocation must positively belong to this
         -- exact unit; an undocumented or pooled old binding is not enough.
+        if actual and actual~=unit or binding=="conflict" then
+            retireLateNativeOwner(unit);return "plate_recycled"
+        end
         if actual ~= unit then hide(unit); return "plate_pending_binding" end
     end
-    if token(actual) and actual ~= unit then hide(unit); return "plate_recycled" end
+    if actual and actual~=unit or binding=="conflict" then hide(unit);return "plate_recycled" end
+    if binding=="unknown" then hide(unit);return "plate_pending_binding" end
     local parent, source, hp, bars, outer = plateLayout(plate, unit)
     if not parent then hide(unit); return source end
     forgetLateLayout(unit)
@@ -278,8 +346,8 @@ local function update(unit, plainOnly)
         end
     else
         widget.native = nil
-        if value ~= widget.value then
-            if not labelWrite(label, "SetText", value .. "%") then hide(unit); return "text_refused", source end
+        if value ~= widget.value or not publicTextMatches(label,value.."%") then
+            if not writePublicText(label,value.."%") then hide(unit); return "text_refused", source end
             widget.value = value
             if value >= 90 then
                 method(label, "SetTextColor", 1, 0.73, 0.34)
@@ -288,10 +356,7 @@ local function update(unit, plainOnly)
             end
         end
     end
-    if widget.holder and method(widget.holder, "IsShown") ~= true then
-        if not labelWrite(widget.holder, "Show") then hide(unit); return "show_refused", source end
-    end
-    if method(label, "IsShown") ~= true and not labelWrite(label, "Show") then
+    if widget.holder and not showLabel(widget.holder) or not showLabel(label) then
         hide(unit); return "show_refused", source
     end
     return mode == "native" and "submitted_native" or "submitted", source
@@ -407,17 +472,22 @@ local function scheduleLateNative()
                 forgetLateLayout(unit)
             else
                 local plate=plateFor(unit)
-                if expected.bound and expected.bound~=plate then
+                if expected.bound and expected.bound~=plate or expected.observed and expected.observed~=plate then
                     retireLateNativeOwner(unit)
                 elseif plate and not accessible(plate) then
                     -- Never retry an inaccessible native object.
                     lateNative[unit],pendingLayout[unit]=nil,nil
                     forgetLateLayout(unit)
-                elseif plate and not expected.bound and visible(plate) and boundUnit(plate)==unit then
-                    expected.bound=plate
-                    -- Run the normal exact stock/Plater ADD layout once.
-                    -- Its own existing deferred checks remain authoritative.
-                    updateInitialLayout(unit,plate)
+                elseif plate and (not expected.bound or expected.bindingWait) and visible(plate) then
+                    local exact,binding=boundUnit(plate)
+                    if exact and exact~=unit or binding=="conflict" then
+                        retireLateNativeOwner(unit)
+                    elseif exact==unit then
+                        expected.bound=plate;expected.bindingWait=nil
+                        -- Run the exact stock/Plater ADD layout; only a
+                        -- newly cold binding can rearm this same receipt.
+                        updateInitialLayout(unit,plate)
+                    end
                 end
             end
             if lateNative[unit]==expected then lateNativeQueue[#lateNativeQueue+1]=expected end
@@ -434,17 +504,19 @@ local function scheduleLateNative()
         lateNativeQueue=queue
     end
 end
-local function queueLateNative(unit)
+local function queueLateNative(unit,observed)
     local now,guid=nativeTime(),read(UnitGUID,unit)
     if not (now and type(guid)=="string" and #guid<=128
         and (guid:match("^Creature%-") or guid:match("^Vehicle%-") or guid:match("^Pet%-"))
         and eligible(unit)) then return end
     local old=lateNative[unit]
-    if old and old.guid==guid then
+    if old and old.guid==guid and (not observed or not old.observed or old.observed==observed) then
+        old.observed=old.observed or observed
+        if observed then old.bindingWait=true end
         scheduleLateNative() -- only a current native ADD can retry the refused receipt
         return -- never renew an existing deadline
     end
-    local entry={unit=unit,guid=guid,expires=now+6}
+    local entry={unit=unit,guid=guid,observed=observed,bindingWait=observed~=nil,expires=now+6}
     lateNative[unit]=entry;lateNativeQueue[#lateNativeQueue+1]=entry
     scheduleLateNative()
 end
@@ -453,7 +525,9 @@ updateInitialLayout=function(unit, plate)
     forgetLateLayout(unit)
     pendingLayout[unit] = nil
     local result = update(unit)
-    if result=="plate_missing" then queueLateNative(unit);return end
+    if result=="plate_missing" or result=="plate_pending_binding" then
+        queueLateNative(unit,result=="plate_pending_binding" and plate or nil);return
+    end
     if result ~= "plater_pending" or not eligible(unit) then return end
     local after = field(C_Timer, "After")
     if type(after) ~= "function" then return end
@@ -511,6 +585,7 @@ local function clearPreview()
     if not preview then return end
     method(preview.widget.label, "Hide")
     method(preview.widget.holder, "Hide")
+    if previewPending==preview then previewPending=nil end
     preview = nil
 end
 
@@ -528,9 +603,9 @@ local function seedVisible()
     local fallback = type(listing) ~= "table"
     if not fallback then
         for _, plate in ipairs(listing) do
-            local unit = boundUnit(plate)
-            if token(unit) and plateFor(unit) == plate then tracked[unit] = true
-            else fallback = true end
+            local unit,binding = boundUnit(plate)
+            if token(unit) and plateFor(unit)==plate then tracked[unit]=true
+            elseif binding=="legacy-missing" then fallback=true end
         end
     end
     -- Older plates do not expose their token on the frame. Only enumerate at
@@ -576,7 +651,8 @@ local function process(_, event, unit)
             hide(unit)
             local plate = plateFor(unit)
             local previous=lateNative[unit]
-            if previous and (read(UnitGUID,unit)~=previous.guid or previous.bound and previous.bound~=plate) then
+            if previous and (read(UnitGUID,unit)~=previous.guid or previous.bound and previous.bound~=plate
+                or previous.observed and previous.observed~=plate) then
                 -- Only a real native ADD may establish a new owner after
                 -- the discarded late ticket. Preserve same-GUID deadline.
                 retireLateNativeOwner(unit)
@@ -643,6 +719,7 @@ local diagnosticText = {
     plate_inaccessible = "WoW did not allow addon access to this nameplate.",
     plate_hidden = "This nameplate is hidden.",
     plate_recycled = "This nameplate was reassigned to a different unit.",
+    plate_pending_binding = "WoW has not exposed a current enemy nameplate binding.",
     plater_pending = "Plater did not expose an active health bar bound to this enemy.",
     no_writable_anchor = "No accessible attachment point on this nameplate.",
     anchor_refused = "WoW rejected the nameplate attachment.",
@@ -666,8 +743,8 @@ local previewWidgets = setmetatable({}, {__mode = "k"})
 local function previewPlate(unit, plate)
     if previewPending then return false, "busy" end
     if not field(C_Timer, "After") or not accessible(plate) or not eligible(unit) then return false end
-    local actual = boundUnit(plate)
-    if token(actual) and actual ~= unit then return false end
+    local actual,binding=boundUnit(plate)
+    if binding=="unknown" or binding=="conflict" or token(actual) and actual~=unit then return false end
     clearPreview()
     local parent, source, hp, bars, outer = plateLayout(plate, unit)
     if not parent or not hp and not bars and not outer then return false end
@@ -676,15 +753,24 @@ local function previewPlate(unit, plate)
     previewWidgets[parent] = widget
     resetDocks(widget)
     if not layout(widget, parent, hp, bars, outer)
-        or not labelWrite(widget.label, "SetText", "THREAT TEST") then return false end
-    if widget.holder and not labelWrite(widget.holder, "Show") then return false end
-    if not labelWrite(widget.label, "Show") then method(widget.holder, "Hide"); return false end
-    local record = { unit = unit, plate = plate, widget = widget }
-    preview, previewPending = record, true
-    if not pcall(C_Timer.After, 4, function()
-        previewPending = nil
-        if preview == record then clearPreview() end
-    end) then previewPending = nil; clearPreview(); return false end
+        or not writePublicText(widget.label,"THREAT TEST") then return false end
+    if widget.holder and not showLabel(widget.holder) then return false end
+    if not showLabel(widget.label) then method(widget.holder,"Hide");return false end
+    local record={unit=unit,plate=plate,widget=widget}
+    preview,previewPending=record,record
+    local accepted,premature,consumed
+    local ok,result=pcall(C_Timer.After,4,function()
+        if accepted==nil then premature=true;return end
+        if not accepted or consumed or previewPending~=record then return end
+        consumed=true;previewPending=nil
+        if preview==record then clearPreview() end
+    end)
+    accepted=ok and plain(result) and result~=false and not premature
+    if not accepted then
+        if previewPending==record then previewPending=nil end
+        if preview==record then clearPreview() end
+        return false
+    end
     return true
 end
 
@@ -713,9 +799,9 @@ function AT.DiagnoseEnemyThreatPercent(argument)
         -- while UnitIsUnit is unavailable. Never query threat using target.
         local plate = read(C_NamePlate and C_NamePlate.GetNamePlateForUnit, "target")
         if accessible(plate) then
-            local unit = boundUnit(plate)
-            local custom = activePlaterFrame(plate)
-            if not token(unit) and field(custom, "PlateFrame") == plate then
+            local unit,binding=boundUnit(plate)
+            local custom=activePlaterFrame(plate)
+            if binding=="legacy-missing" and not token(unit) and field(custom,"PlateFrame")==plate then
                 unit = field(custom, "namePlateUnitToken")
             end
             if token(unit) and plateFor(unit) == plate then selected = unit end

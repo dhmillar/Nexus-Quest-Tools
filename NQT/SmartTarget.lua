@@ -4,7 +4,10 @@ local BINDING = "CLICK " .. NAME .. ":LeftButton"
 BINDING_HEADER_AUTOTRACK = "Nexus Quest Tools"
 _G["BINDING_NAME_" .. BINDING] = "Smart Target (out of combat)"
 
-local smartButton
+local smartButton,buttonDraft
+local disarmButton,receiverGeometry,receiverReady,ensureRouting,retireReceiver,clearRouting,routingReady
+local buttonScripts,receiverFaulted
+local routingScript
 local lastPress="No Smart Target press since reload."
 local pending
 local liveNameplates={}
@@ -37,36 +40,86 @@ end
 local function unlocked()
     return read(InCombatLockdown)==false
 end
+local function frameObserved(frame,key,expected,...)
+    local ok,method=pcall(function()return frame[key]end)
+    if not ok or not readable(method) or type(method)~="function" then return false end
+    local got,value=pcall(method,frame,...)
+    return got and readable(value) and rawequal(value,expected)
+end
+local function nativeWritable(frame)
+    return frame~=nil and readable(frame) and unlocked()
+        and frameObserved(frame,"IsForbidden",false) and frameObserved(frame,"CanChangeProtectedState",true)
+end
 local function nativeWrite(fn,...)
-    if not unlocked() or type(fn)~="function" then return false end
+    local frame=select(1,...)
+    if not nativeWritable(frame) or not readable(fn) or type(fn)~="function" then return false end
     local ok,result=pcall(fn,...)
     return ok and readable(result) and result~=false
 end
-function AT.RefreshSmartTargetButton()
-    if not smartButton or not unlocked() then return end
-    if AT.db and AT.db.enabled~=false then
-        smartButton:Show()
-    else
-        smartButton:Hide()
-    end
+local function attributeMatches(frame,key,wanted)
+    local known,method=pcall(function()return frame.GetAttribute end)
+    if not known or not readable(method) or type(method)~="function" then return false end
+    local ok,value=pcall(method,frame,key)
+    return ok and readable(value) and value==wanted
 end
-
+local function nativeScript(frame,key,fn)
+    return frameObserved(frame,"GetScript",fn,key)
+        or nativeWrite(frame.SetScript,frame,key,fn) and frameObserved(frame,"GetScript",fn,key)
+end
+local function inertAction(frame)
+    return attributeMatches(frame,"type",nil) and attributeMatches(frame,"*type1",nil)
+        or attributeMatches(frame,"macrotext","/stopmacro") and attributeMatches(frame,"*macrotext1","/stopmacro")
+end
+local function nativeAttribute(frame,key,value)
+    return nativeWrite(frame.SetAttribute,frame,key,value) and attributeMatches(frame,key,value)
+end
+function AT.RefreshSmartTargetButton()
+    if not smartButton or not nativeWritable(smartButton) then return end
+    local enabled=AT.db and AT.db.enabled~=false
+    if not disarmButton(smartButton) or not enabled or not receiverGeometry(smartButton)
+        or not buttonScripts or not nativeScript(smartButton,"PreClick",buttonScripts.pre)
+        or not nativeScript(smartButton,"PostClick",buttonScripts.post)
+        or not nativeAttribute(smartButton,"type","macro") or not nativeAttribute(smartButton,"*type1","macro") then
+        retireReceiver(smartButton);return
+    end
+    if not frameObserved(smartButton,"IsEnabled",true)
+        and (not nativeWrite(smartButton.Enable,smartButton) or not frameObserved(smartButton,"IsEnabled",true)) then
+        retireReceiver(smartButton);return
+    end
+    if not nativeWrite(smartButton.Show,smartButton) or not frameObserved(smartButton,"IsShown",true) then
+        retireReceiver(smartButton);return
+    end
+    receiverFaulted=false
+end
 -- Session-only redirect of stock bar keys whose current slot
 -- contains the owned macro. It never changes saved game keybindings.
-local routing
+local routing,routingDraft
+local routedKeys={}
+local routeEvents={"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","ACTIONBAR_SLOT_CHANGED",
+    "ACTIONBAR_PAGE_CHANGED","UPDATE_BINDINGS","UPDATE_MACROS","UPDATE_BONUS_ACTIONBAR",
+    "UPDATE_OVERRIDE_ACTIONBAR","UPDATE_VEHICLE_ACTIONBAR"}
 local stockBars={
     {"ActionButton","ACTIONBUTTON"}, {"MultiBarBottomLeftButton","MULTIACTIONBAR1BUTTON"},
     {"MultiBarBottomRightButton","MULTIACTIONBAR2BUTTON"}, {"MultiBarRightButton","MULTIACTIONBAR3BUTTON"},
     {"MultiBarLeftButton","MULTIACTIONBAR4BUTTON"}, {"MultiBar5Button","MULTIACTIONBAR5BUTTON"},
     {"MultiBar6Button","MULTIACTIONBAR6BUTTON"}, {"MultiBar7Button","MULTIACTIONBAR7BUTTON"},
 }
+clearRouting=function()
+    if not routing or not unlocked() then return false end
+    if not nativeWrite(ClearOverrideBindings,routing) then return false end
+    for key in pairs(routedKeys)do
+        local current=read(GetBindingAction,key,true)
+        if type(current)~="string" or current==BINDING then return false end
+    end
+    routedKeys={}
+    return true
+end
 local function refreshBarKeys()
     if not routing or not unlocked() then return 0 end
-    -- These are this addon's temporary override bindings only. Never
-    -- clear or replace them through a rejected/opaque native combat API.
-    if not nativeWrite(ClearOverrideBindings,routing) then return 0 end
-    if not (AT.db and AT.db.enabled~=false and AT.char) then return 0 end
-    local applied={}
+    if not clearRouting() then return 0 end
+    if not (AT.db and AT.db.enabled~=false and AT.char and not receiverFaulted and receiverReady and receiverReady(smartButton)
+        and frameObserved(smartButton,"IsShown",true) and routingReady(routing)) then return 0 end
+    local applied,attempted={},{}
     for _,bar in ipairs(stockBars) do
         for i=1,12 do
             local btn=_G[bar[1]..i]
@@ -77,21 +130,42 @@ local function refreshBarKeys()
                     local command=bar[2]..i
                     local k1,k2=read(GetBindingKey,command)
                     for _,key in pairs({k1,k2}) do
-                        if type(key)=="string" and key~="" and not applied[key]
-                            and read(GetBindingAction,key,true)==command
-                            and nativeWrite(SetOverrideBindingClick,routing,false,key,NAME,"LeftButton") then
-                            applied[key]=true
+                        if type(key)=="string" and key~="" and not attempted[key]
+                            and read(GetBindingAction,key,true)==command then
+                            -- Keep the exact attempted key before any native
+                            -- write. A contradictory/opaque setter receipt may
+                            -- still have installed an override owned by us.
+                            attempted[key]=true
+                            local accepted=nativeWrite(SetOverrideBindingClick,routing,false,key,NAME,"LeftButton")
+                            local current=read(GetBindingAction,key,true)
+                            if accepted and current==BINDING then applied[key]=true
+                            else
+                                routedKeys=attempted
+                                -- Clear only our temporary routing owner's
+                                -- overrides; failed/opaque cleanup keeps the
+                                -- attempted receipt for the next legal event.
+                                clearRouting()
+                                return 0
+                            end
                         end
                     end
                 end
             end
         end
     end
+    routedKeys=applied
     local count=0
     for _ in pairs(applied) do count=count+1 end
     return count
 end
-function AT.RefreshSmartTargetBarKeys() return refreshBarKeys() end
+function AT.RefreshSmartTargetBarKeys()
+    if routing and not routingReady(routing) then
+        if not clearRouting() then return 0 end
+        routingDraft=routing;routing=nil
+    end
+    if not routing and smartButton and AT.db and AT.db.enabled~=false and ensureRouting then ensureRouting() end
+    return refreshBarKeys()
+end
 
 local INERT = "/stopmacro"
 local OOC = "/stopmacro [combat]"
@@ -264,46 +338,154 @@ local function prepare()
     if blockedMatch or selectedTapped then return nil,nil,"tagged mob skipped; no readable eligible match" end
 end
 
+disarmButton=function(button)
+    if not nativeWritable(button) then return false end
+    local t=nativeAttribute(button,"type",nil)
+    local t1=nativeAttribute(button,"*type1",nil)
+    local m=nativeAttribute(button,"macrotext",INERT)
+    local m1=nativeAttribute(button,"*macrotext1",INERT)
+    return t and t1 and m and m1
+end
+receiverGeometry=function(button)
+    return nativeWritable(button) and frameObserved(button,"GetParent",UIParent) and frameObserved(button,"GetAlpha",0)
+        and frameObserved(button,"IsMouseEnabled",false) and frameObserved(button,"IsMouseClickEnabled",false)
+end
+receiverReady=function(button)
+    return receiverGeometry(button) and not receiverFaulted and buttonScripts
+        and frameObserved(button,"GetScript",buttonScripts.pre,"PreClick")
+        and frameObserved(button,"GetScript",buttonScripts.post,"PostClick")
+        and frameObserved(button,"IsEnabled",true)
+end
+retireReceiver=function(button)
+    receiverFaulted=true
+    -- Native disabled state and clearing temporary owned overrides are
+    -- independent safeguards. Hiding alone does not establish that a saved
+    -- CLICK binding cannot dispatch. Never force a protected mutation.
+    local disabled=frameObserved(button,"IsEnabled",false)
+        or nativeWrite(button.Disable,button) and frameObserved(button,"IsEnabled",false)
+    if nativeWritable(button) then nativeWrite(button.Hide,button) end
+    if routing then clearRouting() end
+    return disabled
+end
+routingReady=function(owner)
+    if not nativeWritable(owner) or not routingScript or not frameObserved(owner,"GetScript",routingScript,"OnEvent")
+        or not attributeMatches(owner,"state-nqtcombat","peace") then return false end
+    for _,event in ipairs(routeEvents)do if not frameObserved(owner,"IsEventRegistered",true,event) then return false end end
+    return true
+end
+ensureRouting=function()
+    if routing or not smartButton or not unlocked() then return end
+    if not (RegisterStateDriver and SetOverrideBindingClick and ClearOverrideBindings
+        and GetActionInfo and GetBindingKey and GetBindingAction) then return end
+    local owner=routingDraft or read(CreateFrame,"Frame",nil,UIParent,"SecureHandlerStateTemplate")
+    if not owner then return end
+    routingDraft=owner
+    if not nativeWritable(owner) or not frameObserved(owner,"GetParent",UIParent) then return end
+    -- Only an ordinary stale supported peace state is ours to clear.
+    -- Unknown or contradictory combat state cannot authorize a reset.
+    local known,getter=pcall(function()return owner.GetAttribute end)
+    if not known or not readable(getter) or type(getter)~="function" then return end
+    local ok,state=pcall(getter,owner,"state-nqtcombat")
+    if not ok or not readable(state) or (state~=nil and state~="peace") then return end
+    if state=="peace" and not nativeAttribute(owner,"state-nqtcombat",nil) then return end
+    local rule='if newstate == "combat" then self:ClearBindings() end'
+    if not nativeAttribute(owner,"_onstate-nqtcombat",rule)
+        or not attributeMatches(owner,"state-nqtcombat",nil)
+        or not frameObserved(owner,"GetParent",UIParent)
+        or not nativeWrite(RegisterStateDriver,owner,"nqtcombat","[combat] combat; peace")
+        or not attributeMatches(owner,"state-nqtcombat","peace") then return end
+    local pendingKeys
+    local function bindingClock()local v=read(GetTime);if type(v)=="number" and v==v and v>=0 and v<math.huge then return v end end
+    local handler=function()
+        if routing~=owner or not unlocked() then return end
+        local t=bindingClock()
+        if pendingKeys then
+            if t and pendingKeys.at and (t<pendingKeys.at or t-pendingKeys.at>=.5) then pendingKeys=nil
+            else if t and not pendingKeys.at then pendingKeys.at=t end;return end
+        end
+        if not (C_Timer and type(C_Timer.After)=="function") then return end
+        local ticket,arming={at=t},true
+        pendingKeys=ticket
+        local ok,result=pcall(C_Timer.After,0,function()
+            if pendingKeys~=ticket then return end
+            pendingKeys=nil
+            if not arming then refreshBarKeys() end
+        end)
+        arming=false
+        if pendingKeys==ticket and (not ok or not readable(result) or result==false) then pendingKeys=nil end
+    end
+    if not nativeScript(owner,"OnEvent",handler) then return end
+    for _,event in ipairs(routeEvents)do
+        if not frameObserved(owner,"IsEventRegistered",true,event) and
+            (not nativeWrite(owner.RegisterEvent,owner,event) or not frameObserved(owner,"IsEventRegistered",true,event)) then return end
+    end
+    routingScript=handler
+    if not routingReady(owner) then return end
+    routing=owner;routingDraft=nil
+end
+
 local function initialize()
     if not unlocked() then return false end
-    -- Binding receiver only: no template art, screen anchor, or mouse hitbox.
-    local button=CreateFrame("Button",NAME,UIParent,"SecureActionButtonTemplate")
-    button:Hide()
-    button:SetAlpha(0)
-    button:EnableMouse(false)
-    button:RegisterForClicks("AnyUp")
-    button:SetAttribute("useOnKeyDown",false)
-    button:SetAttribute("type","macro")
-    button:SetAttribute("*type1","macro")
-    button:SetAttribute("macrotext",INERT)
-    button:SetScript("PreClick",function(self,physicalButton,down)
+    -- Existing binding receiver only: no template art, screen anchor, or
+    -- mouse hitbox. Failed native setup retains one hidden inert draft.
+    local button=buttonDraft or read(CreateFrame,"Button",NAME,UIParent,"SecureActionButtonTemplate")
+    if not button then return false end
+    buttonDraft=button
+    if not nativeWritable(button) or not nativeWrite(button.Hide,button) or not frameObserved(button,"IsShown",false)
+        or (not frameObserved(button,"IsEnabled",false) and
+            (not nativeWrite(button.Disable,button) or not frameObserved(button,"IsEnabled",false)))
+        or not nativeWrite(button.SetAlpha,button,0) or not nativeWrite(button.EnableMouse,button,false)
+        or not receiverGeometry(button) or not nativeWrite(button.RegisterForClicks,button,"AnyUp")
+        or not nativeAttribute(button,"useOnKeyDown",false) or not disarmButton(button) then return false end
+    -- Retain an explicitly inert initial macro type for the existing
+    -- stock template. Every physical press disarms before fresh setup.
+    if not nativeAttribute(button,"type","macro") or not nativeAttribute(button,"*type1","macro") then disarmButton(button);return false end
+    local pre=function(self,physicalButton,down)
         pending=nil
-        if not unlocked() then lastPress="No confirmed out-of-combat state; no safe target change was attempted."; return end
-        self:SetAttribute("macrotext",INERT)
-        self:SetAttribute("*macrotext1",INERT)
+        if not receiverReady(self) then
+            if unlocked() and not inertAction(self) then retireReceiver(self) end
+            lastPress="No confirmed out-of-combat state; no safe target change was attempted.";return
+        end
+        if not disarmButton(self) then
+            if inertAction(self) then lastPress="Native action reset unavailable; no action prepared."
+            else
+                local disabled=retireReceiver(self)
+                lastPress=disabled and "Native action reset unavailable; Smart Target disabled." or "Native reset and disable unavailable; avoid Smart Target until recovery."
+            end
+            return
+        end
         if not readable(down) or not readable(physicalButton) or down or physicalButton~="LeftButton" then return end
         local ok,body,item,note=pcall(prepare)
-        if not ok then lastPress="Could not prepare a secure action."; return end
+        if not ok then lastPress="Could not prepare a secure action.";return end
         if not body then
             local _,reason=candidate("target")
             lastPress="No eligible action: "..(note or reason or "no matching living enemy was readable").."."
             return
         end
-        if (item or note=="search") and AT.MuteTargetMacroSounds then AT.MuteTargetMacroSounds() end
-        pending={ran=false, unit=item and item.unit, wantsMark=AT.db.pressSkull==true,
-            wantsPing=AT.db.pressSkull==true and AT.db.pingWithMarker==true, search=note=="search", assist=item and not item.attack}
-        lastPress="Prepared a secure action."
-        if (item or pending.search) and #body+9<=255 then
-            body=body.."\n/atmob z"
-            pending.checkDispatch=true
+        -- Existing Smart Target is OOC only. Never arm a different native
+        -- macro contract or exceed the existing smart-boss compiler limit.
+        if not readable(body) or type(body)~="string" or #body>900 or body:sub(1,#OOC)~=OOC then
+            lastPress="Native action body was not available.";return
         end
-        self:SetAttribute("macrotext",body)
-        self:SetAttribute("*macrotext1",body)
-    end)
-    button:SetScript("PostClick",function(self)
-        if unlocked() then
-            self:SetAttribute("macrotext",INERT)
-            self:SetAttribute("*macrotext1",INERT)
+        local press={ran=false,unit=item and item.unit,wantsMark=AT.db.pressSkull==true,
+            wantsPing=AT.db.pressSkull==true and AT.db.pingWithMarker==true,search=note=="search",assist=item and not item.attack}
+        if (item or press.search) and #body+9<=255 then body=body.."\n/atmob z";press.checkDispatch=true end
+        -- Publish the native action type only after *both* existing
+        -- macrotext receipts are exact and readable for this physical click.
+        if not nativeAttribute(self,"macrotext",body) or not nativeAttribute(self,"*macrotext1",body)
+            or not nativeAttribute(self,"type","macro") or not nativeAttribute(self,"*type1","macro") then
+            if not disarmButton(self) and not inertAction(self) then retireReceiver(self) end
+            lastPress="Native action setup was refused.";return
+        end
+        pending=press;lastPress="Prepared a secure action."
+        if (item or press.search) and AT.MuteTargetMacroSounds then AT.MuteTargetMacroSounds() end
+    end
+    local post=function(self)
+        if unlocked() and not disarmButton(self) and not inertAction(self) then
+            local disabled=retireReceiver(self)
+            pending=nil
+            lastPress=disabled and "Native action reset unavailable; Smart Target disabled." or "Native reset and disable unavailable; avoid Smart Target until recovery."
+            return
         end
         local press=pending
         if not press then return end
@@ -330,46 +512,22 @@ local function initialize()
             local ok,result=pcall(C_Timer.After,.25,report)
             if not ok or not readable(result) or result==false then report() end
         else report() end
-    end)
-    smartButton=button
-    if RegisterStateDriver and SetOverrideBindingClick and ClearOverrideBindings
-        and GetActionInfo and GetBindingKey and GetBindingAction then
-        local owner=CreateFrame("Frame",nil,UIParent,"SecureHandlerStateTemplate")
-        owner:SetAttribute("_onstate-nqtcombat", 'if newstate == "combat" then self:ClearBindings() end')
-        local ok,result=pcall(RegisterStateDriver,owner,"nqtcombat","[combat] combat; peace")
-        if ok and readable(result) and result~=false then
-            routing=owner
-            for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","ACTIONBAR_SLOT_CHANGED",
-                "ACTIONBAR_PAGE_CHANGED","UPDATE_BINDINGS","UPDATE_MACROS","UPDATE_BONUS_ACTIONBAR",
-                "UPDATE_OVERRIDE_ACTIONBAR","UPDATE_VEHICLE_ACTIONBAR"}) do
-                pcall(owner.RegisterEvent,owner,event)
-            end
-            local pendingKeys
-            owner:SetScript("OnEvent",function()
-                if not unlocked() or pendingKeys then return end
-                if not (C_Timer and type(C_Timer.After)=="function") then refreshBarKeys();return end
-                local ticket,arming={},true
-                pendingKeys=ticket
-                local ok,result=pcall(C_Timer.After,0,function()
-                    if pendingKeys~=ticket then return end
-                    pendingKeys=nil
-                    if not arming then refreshBarKeys() end
-                end)
-                arming=false
-                if pendingKeys==ticket and (not ok or not readable(result) or result==false) then pendingKeys=nil end
-            end)
-            refreshBarKeys()
-        end
     end
+    if not nativeScript(button,"PreClick",pre) or not nativeScript(button,"PostClick",post) then
+        disarmButton(button);retireReceiver(button);return false
+    end
+    buttonScripts={pre=pre,post=post}
+    smartButton=button;buttonDraft=nil
     AT.RefreshSmartTargetButton()
+    AT.RefreshSmartTargetBarKeys()
     local visibility=CreateFrame("Frame")
     visibility:RegisterEvent("PLAYER_REGEN_ENABLED")
     visibility:RegisterEvent("PLAYER_ENTERING_WORLD")
     visibility:RegisterEvent("NAME_PLATE_UNIT_ADDED")
     visibility:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
     visibility:SetScript("OnEvent",function(_,event,unit)
-        if event=="PLAYER_REGEN_ENABLED" then AT.RefreshSmartTargetButton()
-        elseif event=="PLAYER_ENTERING_WORLD" then liveNameplates={}
+        if event=="PLAYER_REGEN_ENABLED" then AT.RefreshSmartTargetButton();if not routing then AT.RefreshSmartTargetBarKeys() end
+        elseif event=="PLAYER_ENTERING_WORLD" then liveNameplates={};if not routing then AT.RefreshSmartTargetBarKeys() end
         elseif isNameplateToken(unit) then
             liveNameplates[unit]=event=="NAME_PLATE_UNIT_ADDED" and true or nil
         end

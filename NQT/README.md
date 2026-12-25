@@ -1,5 +1,13 @@
 # Nexus Quest Tools
 
+## Quick start
+
+- Type `/nqt` to open Settings. Use **General → Open Level Guide** or the map-book icon on Nexus Quest.
+- **Leveling** recommends an area; **Guide** gives the step-by-step plan; **Review Local Quest** inspects quests; **Top 10 Zones** compares areas; **Dungeons** shows instance quests; **Quest Search** finds quests and chains.
+- Use **Auto Macro → Place Target Macro** to place the existing Auto Track macro. Actions remain player-triggered.
+- Follow supported travel approaches and use transport yourself. Skipping an optional flight connection keeps a required ferry leg. An unavailable walking route is not replaced by a straight line.
+- [Interactive demo and Field Manual](https://nighteternal.net/NQT/) · [CurseForge files](https://www.curseforge.com/wow/addons/nexus-quest-tools/files) · [GitHub releases](https://github.com/dhmillar/Nexus-Quest-Tools/releases/latest).
+
 ## Level Guide and Nexus Quest
 
 Level Guide can recommend verified quests on your current map before a comparable courier expedition whose XP is earned on another map. The guide shows both reported totals and explains the extra hand-in leg; you can still choose the courier. It does not estimate a fastest trip without a verified route.
@@ -423,9 +431,9 @@ When a quest requires using a held item on a specific object, the route engine c
 
 The standalone route engine can also use repeated outdoor object-loot approach positions for held, unfinished item objectives. It matches the quest, item and required amount against Forever records; each contributing loot window contains only the matching quest item. Native waypoints always go first. These are nearby observed pickup locations, not exact object pins.
 
-The Level Guide shows dungeon quests visible with your current filters separately from quests in your log and all cataloged quests for the dungeon. The catalog includes other factions, class-specific quests, and quests you already completed; it is not a promise that all are available at once. The In Quest Log checkbox hides held quests from the visible list when checked. For You considers level-appropriate dungeons alongside zones, weighting in-game XP rewards against estimated work. Pickup counts require a current WoW quest-start pin or an offer from the open NPC dialogue. Static catalog and old observations never count as available by themselves. Zones and dungeons are still browseable without confirmed offers. Where WoW does not report XP, the guide falls back to level and catalog reward data; estimates are labeled. Pix Xizzix weekly objectives use the exact dungeon targets in the Forever build 1.60.1.71139 quest export.
+The Level Guide shows dungeon quests visible with your current filters separately from quests in your log and all cataloged quests for the dungeon. The catalog includes other factions, class-specific quests, and quests you already completed; it is not a promise that all are available at once. The **Hide In-Log Quests** checkbox hides held quests from the visible list when checked. **Leveling** and **Top 10 Zones** compare currently feasible leveling work, including separately shown dungeon XP, estimated effort, and the larger future catalog. Pickup counts require a current WoW quest-start pin or an offer from the open NPC dialogue. Static catalog and old observations never count as available by themselves. Zones and dungeons are still browseable without confirmed offers. Where WoW does not report XP, the guide falls back to level and catalog reward data; estimates are labeled. Pix Xizzix weekly objectives use the exact dungeon targets in the Forever build 1.60.1.71139 quest export.
 
-Level Guide uses exact quest/item drop evidence in the selected Solo, Duo or Trio mode before generic item evidence. Solo estimates are not reused as party measurements. The work score treats opened-window-only records as a planning proxy, not an exact count of kills or time.
+Level Guide uses exact quest/item drop evidence for the current supported group context before generic item evidence. Solo estimates are not reused as party measurements. The work score treats opened-window-only records as a planning proxy, not an exact count of kills or time.
 
 NQTDB also includes exact quest-conditioned Forever corpse rate estimates where compatible current-mode rates were absent. Efficient Games has at least 12 matching opened loot windows and 12 known corpses, with a minimum of two unshared recorded drops; each estimate is computed from one build's measurements and checked against the publisher's documented formula. We do not synthesize odds for unobserved quest items or reuse solo figures for this batch in party mode. Reproduce the gap input using `lua tools/audit-nqtdb-loot.lua rates-before.tsv "" "" before-exact-rates`, then run the pinned exact rates importer.
 

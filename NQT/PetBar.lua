@@ -1,17 +1,20 @@
 local _,AT=...
 local bar,events,listening,anchoredPlate,anchoredToken
 local tokenHint,removedPlate,recheck,bootstrapGeneration,cvarRetried
+local missAt,missAPI,missProvider
 local healthColorCurve,renderStatus,followElapsed,healthElapsed
-local refreshOwnHealth,ownHealthReady
+local refreshOwnHealth,ownHealthReady,ownArtReady
 local xpListening=false
 local masked={}
+local anchors=setmetatable({},{__mode="k"})
 local stockHooks=setmetatable({},{__mode="k"})
 local confirmedToken
 local namedDriver,namedElapsed,namedWatchScope
 local ownHealthRefresh={}
 local namedBars,namedCache={},setmetatable({},{__mode="k"})
 local namedMasks,namedHooks,namedWriting={},setmetatable({},{__mode="k"})
-local settingMode,leasePending,writing,rangeMode
+local settingMode,leasePending,writing,rangeMode,rangePending
+local petRetryAt,rangeRetryAt,recoveryListening,pendingPetApply
 local modernPetCVar="nameplateShowFriendlyPlayerPets"
 local legacyPetCVar="nameplateShowFriendlyPets"
 local function read(fn,unit,kind)
@@ -20,93 +23,194 @@ local function read(fn,unit,kind)
     if ok and (not issecretvalue or not issecretvalue(value)) and type(value)==kind then return value end
 end
 local function finite(value)
-    return value~=nil and value==value and math.abs(value)<math.huge
+    return (not issecretvalue or not issecretvalue(value)) and type(value)=="number" and value==value and math.abs(value)<math.huge
 end
 local function safe(fn,...)
     if type(fn)~="function" then return end
     local ok,value=pcall(fn,...)
     if ok and (not issecretvalue or not issecretvalue(value)) then return value end
 end
+local function ordinary(v)return not issecretvalue or not issecretvalue(v)end
+local function cvarProvider(name,legacy)
+    if not ordinary(C_CVar) then return nil,false end
+    if C_CVar~=nil then
+        if type(C_CVar)~="table" then return nil,false end
+        local ok,value=pcall(function()return C_CVar[name]end)
+        if not ok or not ordinary(value) or value~=nil and type(value)~="function" then return nil,false end
+        if type(value)=="function" then return value,true end
+    end
+    if ordinary(legacy) and type(legacy)=="function" then return legacy,false end
+end
+local function cvarsReady()
+    if not ordinary(C_CVar) then return false end
+    if C_CVar==nil then return true end
+    if type(C_CVar)~="table" then return false end
+    local ok,loaded=pcall(function()return C_CVar.AreCVarsLoaded end)
+    if not ok or not ordinary(loaded) then return false end
+    return loaded==nil or type(loaded)=="function" and safe(loaded)==true
+end
 local function getPetCVar(key)
-    return read(C_CVar and C_CVar.GetCVar or GetCVar,key,"string")
+    if not cvarsReady() then return nil,false end
+    local getter=cvarProvider("GetCVar",GetCVar)
+    if not getter then return nil,false end
+    local ok,value=pcall(getter,key)
+    if not ok or not ordinary(value) or value~=nil and type(value)~="string" then return nil,false end
+    return value,true
 end
 local function isCombat()
-    return safe(InCombatLockdown)==true
+    return safe(InCombatLockdown)~=false
 end
 local function outdoor()
     local inside=safe(IsInInstance)
-    return inside~=true,inside==false
+    return inside==false,inside==false,type(inside)=="boolean"
 end
 local function setPetCVar(key,value)
-    if writing then return false end
+    if writing or isCombat() or not cvarsReady() or type(value)~="string" then return false,false end
+    local setter,current=cvarProvider("SetCVar",SetCVar)
+    if not setter then return false,false end
     writing=true
-    safe(C_CVar and C_CVar.SetCVar or SetCVar,key,value)
+    local ok,result=pcall(setter,key,value)
     writing=nil
-    return getPetCVar(key)==value
+    -- Current native C_CVar returns a non-nullable success boolean;
+    -- only a genuinely absent current API can use legacy void success.
+    local accepted=ok and ordinary(result) and (current and result==true or not current and result~=false)
+    return accepted and getPetCVar(key)==value,accepted
+end
+local function clock()
+    local now=safe(GetTime)
+    return type(now)=="number" and finite(now) and now>=0 and now or nil
+end
+local function waitReceipt(retry)
+    local now=clock()
+    return retry and (not now or retry==true or now<retry)
+end
+local function retryAfter()
+    local now=clock();return now and now+1 or true
+end
+local function beginPetSettlement(key)
+    local now=clock()
+    local receipt={key=key,deadline=now and now+1 or nil}
+    pendingPetApply=receipt
+    leasePending=true
+    -- Accepted native write, old/cold readback: wait once for ordinary
+    -- settlement. A rejected timer cannot own an asynchronous callback;
+    -- native lifecycle/readback may still settle the same exact receipt.
+    local timer=C_Timer and C_Timer.After
+    if type(timer)~="function" then return end
+    local accepted,premature,consumed
+    local ok,result=pcall(timer,1,function()
+        if accepted==nil then premature=true;return end
+        if not accepted or consumed or pendingPetApply~=receipt then return end
+        consumed=true;receipt.expired=true
+        AT.RefreshPetBar()
+    end)
+    accepted=ok and ordinary(result) and result~=false and not premature
 end
 local function syncPetCVar(wanted)
     local db=AT.db
     if not db or writing or wanted==settingMode and not leasePending then return end
+    local leased=db.petBarNameplateLease
+    local owned=leased==modernPetCVar or leased==legacyPetCVar
     if isCombat() then
-        leasePending=true
-        if events then events:RegisterEvent("PLAYER_REGEN_ENABLED") end
+        leasePending=wanted or owned
         return
     end
-    leasePending=nil
+    if wanted==settingMode and waitReceipt(petRetryAt) then return end
+    petRetryAt,leasePending=nil,nil
     settingMode=wanted
-    local leased=db.petBarNameplateLease
-    if leased==modernPetCVar or leased==legacyPetCVar then
-        local current=getPetCVar(leased)
-        -- A cold or restricted read is not an external edit. Keep the
-        -- exact previous ownership record and retry on a later normal
-        -- refresh; never infer the value or write to another category.
-        if current~="0" and current~="1" then settingMode=nil;return end
+    if owned then
+        local current,observed=getPetCVar(leased)
+        if pendingPetApply and pendingPetApply.key==leased then
+            local receipt=pendingPetApply
+            if current=="1" then pendingPetApply=nil
+            elseif current=="0" then
+                local now=clock()
+                if not receipt.expired and (not receipt.deadline or not now or now<receipt.deadline) then
+                    leasePending=true;return
+                end
+                -- Old value after the bounded settlement interval: retire
+                -- the conditional ownership, never reissue on health ticks.
+                pendingPetApply=nil;db.petBarNameplateLease=nil;return
+            elseif observed and current~=nil then
+                pendingPetApply=nil;db.petBarNameplateLease=nil;return
+            else leasePending=true;return end
+        end
+        -- A cold native read cannot prove an external edit or authorize
+        -- restoration. Keep only the exact existing lease for later.
+        if current~="0" and current~="1" then
+            if observed and current~=nil then db.petBarNameplateLease=nil;return end
+            leasePending=true;return
+        end
         if current=="0" then db.petBarNameplateLease=nil
         elseif not wanted then
-            if setPetCVar(leased,"0") then db.petBarNameplateLease=nil
-            elseif getPetCVar(leased)==nil then settingMode=nil end
+            local applied=setPetCVar(leased,"0")
+            local after=getPetCVar(leased)
+            if applied or after=="0" then db.petBarNameplateLease=nil
+            else leasePending=true;petRetryAt=retryAfter() end
+            return
         end
     end
     if not wanted then return end
-    -- Opt into only the companion category: do not change player/NPC plates
-    -- or enable the old master switch on clients that require it.
-    local key=getPetCVar(modernPetCVar)~=nil and modernPetCVar or legacyPetCVar
-    if getPetCVar(key)=="0" and setPetCVar(key,"1") then db.petBarNameplateLease=key end
+    -- Opt into only the companion category. Fall back to the legacy pet
+    -- key only after an ordinary absent current-key response, never when
+    -- the current provider is temporarily unreadable.
+    local key=modernPetCVar
+    local value,observed=getPetCVar(key)
+    if not observed then leasePending=true;return end
+    if value==nil then key=legacyPetCVar;value,observed=getPetCVar(key) end
+    if not observed then leasePending=true;return end
+    if value=="0" then
+        local applied,accepted=setPetCVar(key,"1")
+        if accepted then
+            -- The accepted exact prior 0/target 1 write can retain a
+            -- conditional receipt until ordinary readback becomes known.
+            db.petBarNameplateLease=key
+            if not applied then beginPetSettlement(key) end
+        end
+    end
 end
 -- There is no pet-only distance knob. Lease the normal maximum only
--- with the player's express opt-in, and never overwrite a later edit.
+-- with express opt-in, never reclaim an external change or own a clamp
+-- without an accepted native write and exact ordinary observed value.
 local function syncNamedRange(wanted)
     local d=AT.db
-    if not d or writing or isCombat() then return end
-    local key="nameplateMaxDistance"
-    local value=tonumber((getPetCVar(key)))
+    if not d or writing then return end
     local lease=d.petBarRangeLease
     if type(lease)~="table" then lease=nil end
     local prior=lease and tonumber(lease.prior)
     local applied=lease and tonumber(lease.applied)
     local validLease=prior and applied and prior>0 and applied>prior and applied<=45
-    -- An unreadable native distance cannot establish either restoration
-    -- or a later external edit. Keep a valid lease until a readable value
-    -- arrives on an ordinary refresh, without forcing the CVar.
-    if not value or value~=value or value<=0 or value>=math.huge then
+    if isCombat() then rangePending=wanted or validLease or nil;return end
+    if not wanted and waitReceipt(rangeRetryAt) then return end
+    rangeRetryAt,rangePending=nil,nil
+    local key="nameplateMaxDistance"
+    local value=tonumber((getPetCVar(key)))
+    if not value or not finite(value) or value<=0 then
         if not wanted then rangeMode=false end
-        if validLease then return end
+        if validLease or wanted then rangePending=true end
+        return
     end
     local owned=validLease and value==applied
     if not wanted then
         rangeMode=false
-        if owned then setPetCVar(key,tostring(prior)) end
-        if not owned or tonumber((getPetCVar(key)))==prior then d.petBarRangeLease=nil end
+        if owned then
+            setPetCVar(key,tostring(prior))
+            local after=tonumber((getPetCVar(key)))
+            if after and finite(after) and after>0 and after~=applied then d.petBarRangeLease=nil
+            else rangePending=true;rangeRetryAt=retryAfter() end
+        else d.petBarRangeLease=nil end
         return
     end
     if rangeMode then return end
     rangeMode=true
     if owned then return end
     d.petBarRangeLease=nil
-    if not value or value<=0 or value>=45 then return end
-    setPetCVar(key,"45")
+    if value>=45 then return end
+    local _,accepted=setPetCVar(key,"45")
     local final=tonumber((getPetCVar(key)))
-    if final and final>value and final<=45 then d.petBarRangeLease={prior=value,applied=final} end
+    if accepted and final and finite(final) and final>value and final<=45 then
+        d.petBarRangeLease={prior=value,applied=final}
+    end
 end
 local function ownsUnit(unit)
     if issecretvalue and issecretvalue(unit) or type(unit)~="string" then return false end
@@ -115,67 +219,230 @@ local function ownsUnit(unit)
     local pet=read(UnitGUID,"pet","string")
     return pet~=nil and pet==read(UnitGUID,unit,"string")
 end
+local function nativeMember(frame,key)
+    if not ordinary(frame) or type(frame)~="table" then return false end
+    local ok,v=pcall(function()return frame[key]end)
+    if not ok or not ordinary(v) then return false end
+    return true,v
+end
+local function sameNativePlate(token,plate)
+    local current=C_NamePlate and safe(C_NamePlate.GetNamePlateForUnit,token,false)
+    return ordinary(current) and type(current)=="table" and rawequal(current,plate)
+end
 local function plateToken(frame)
-    local token=frame.namePlateUnitToken
-    if issecretvalue and issecretvalue(token) then return end
-    if type(token)=="string" and token~="" then return token end
-    token=frame.unitToken
-    if (not issecretvalue or not issecretvalue(token)) and type(token)=="string" and token~="" then return token end
-    local stock=frame.UnitFrame
-    token=stock and stock.unit
-    if (not issecretvalue or not issecretvalue(token)) and type(token)=="string" and token~="" then return token end
+    local ok,method=nativeMember(frame,"GetUnit")
+    if not ok then return nil,false end
+    if type(method)=="function" then
+        local token=safe(method,frame)
+        -- Current native GetUnit is authoritative. A rejected or missing
+        -- identity cannot be repaired with stale Lua fields or old aliases.
+        if type(token)~="string" or token=="" or not sameNativePlate(token,frame) then return nil,false end
+        return token,true,true
+    elseif method~=nil then return nil,false end
+    -- Legacy genuinely absent GetUnit can expose one ordinary Lua alias.
+    -- Contradictory fields are never positive identity evidence.
+    local chosen
+    for _,key in ipairs({"namePlateUnitToken","unitToken"})do
+        local seen,token=nativeMember(frame,key)
+        if not seen or token~=nil and (type(token)~="string" or token=="") then return nil,false end
+        if token and chosen and chosen~=token then return nil,false end
+        chosen=token or chosen
+    end
+    local seen,stock=nativeMember(frame,"UnitFrame")
+    if not seen then return nil,false end
+    if stock~=nil then
+        local known,token=nativeMember(stock,"unit")
+        if not known or token~=nil and (type(token)~="string" or token=="") then return nil,false end
+        if token and chosen and chosen~=token then return nil,false end
+        chosen=token or chosen
+    end
+    return chosen,true,false
 end
 local function usable(plate)
-    return plate and plate~=removedPlate and plate.IsForbidden and safe(plate.IsForbidden,plate)==false
-        and safe(plate.IsVisible,plate)==true
+    if not ordinary(plate) or type(plate)~="table" or plate==removedPlate then return false end
+    local ok,forbidden=nativeMember(plate,"IsForbidden")
+    local visible,shown=nativeMember(plate,"IsVisible")
+    if not ok or not visible or safe(forbidden,plate)~=false or safe(shown,plate)~=true then return false end
+    local known,alpha=nativeMember(plate,"GetEffectiveAlpha")
+    if not known then return false end
+    if alpha~=nil then
+        local a=safe(alpha,plate)
+        if type(a)~="number" or not finite(a) or a<=0 or a>1 then return false end
+    end
+    return true
 end
-local function restoreArt(frame)
+local function artFlag(frame,key,expected,optional)
+    local ok,method=nativeMember(frame,key)
+    return ok and (method==nil and optional or safe(method,frame)==expected)
+end
+local function artWritable(frame,guard)
+    local lock=safe(InCombatLockdown)
+    if lock~=false and lock~=true then return false end
+    if not artFlag(guard,"IsForbidden",false,false)
+        or not artFlag(frame,"IsForbidden",false,frame~=guard)
+        or not artFlag(frame,"CanBeAccessedInContext",true,true)
+        or not artFlag(guard,"CanBeAccessedInContext",true,true) then return false end
+    if lock==true and (not artFlag(frame,"IsProtected",false,true) or not artFlag(guard,"IsProtected",false,true)) then return false end
+    return true
+end
+local function artWrite(frame,guard,value)
+    if not artWritable(frame,guard) then return false end
+    local ok,method=nativeMember(frame,"SetAlpha")
+    if not ok or type(method)~="function" then return false end
+    local accepted,result=pcall(method,frame,value)
+    return accepted and ordinary(result) and result~=false and safe(frame.GetAlpha,frame)==value
+end
+local function attachedPart(frame,state)
+    local p=state.plate
+    local known,stock=nativeMember(p,"UnitFrame")
+    if not known then return end
+    if not state.petLabel then return stock==frame end
+    local parentOK,parentMethod=nativeMember(frame,"GetParent")
+    if not parentOK then return end
+    if type(parentMethod)=="function" then
+        local parent=safe(parentMethod,frame)
+        if parent and parent~=state.guard then return false end
+        if not parent then return end
+    end
+    local cold=false
+    local function memberMatches(owner,key)
+        if not owner then return false end
+        local ok,v=nativeMember(owner,key);if not ok then cold=true;return false end
+        return v==frame
+    end
+    for _,key in ipairs({"name","Name","HealthBar","healthBar","HealthBarsContainer","LevelFrame","PlayerLevelDiffFrame"})do
+        if memberMatches(stock,key) then return true end
+    end
+    local badgeOK,badge=nativeMember(stock,"PlayerLevelDiffFrame")
+    if not badgeOK then cold=true end
+    if memberMatches(badge,"playerLevelDiffText") or memberMatches(badge,"playerLevelDiffIcon") then return true end
+    for _,key in ipairs({"ActorNameSpecial","ActorTitleSpecial","unitName"})do
+        if memberMatches(p,key) then return true end
+    end
+    if not cold then return false end
+end
+local function ordinaryRemovalWitness(plate,state,token,observed)
+    local known,method=nativeMember(plate,"GetUnit")
+    if not known then return false end
+    if method==nil then return observed==true end -- genuinely legacy surface
+    if type(method)~="function" then return false end
+    local ok,current=pcall(method,plate)
+    -- Current native nil/opaque/restricted/rejected binding is not an
+    -- ordinary removal witness. Current stock pool cleanup is instead
+    -- observed only at its documented exact ClearUnit hook below.
+    return ok and ordinary(current) and type(current)=="string" and current==state.token
+end
+local rememberStockClear
+local function artOwner(frame,state,removal)
+    if not ordinary(state.plate) or type(state.plate)~="table" then return false end
+    local p=state.plate
+    local mapped=C_NamePlate and safe(C_NamePlate.GetNamePlateForUnit,state.token,false)
+    if type(mapped)=="table" and not rawequal(mapped,p) then return false end
+    local guid=read(UnitGUID,state.token,"string")
+    if guid and guid~=state.guid then return false end
+    local token,observed=plateToken(p)
+    local exact=false
+    if observed and token then
+        local current=read(UnitGUID,token,"string")
+        if current and current~=state.guid then return false end
+        if current==state.guid and (token==state.token or guid==state.guid and rawequal(mapped,p)
+            and sameNativePlate(token,p) and safe(UnitIsUnit,state.token,token)==true) then
+            state.token=token;exact=true
+        end
+    elseif observed and not token and state.token=="pet" and guid==state.guid and sameNativePlate("pet",p) then
+        exact=true
+    else
+        -- Positive contrary native identity wins even when its reverse
+        -- mapping was rejected. No restoration from a stale Lua field.
+        local known,method=nativeMember(p,"GetUnit")
+        if known and type(method)=="function" then
+            local raw=safe(method,p)
+            if type(raw)=="string" and raw~=state.token then
+                local current=read(UnitGUID,raw,"string")
+                if current and current~=state.guid then return false end
+            end
+        end
+    end
+    local attached=attachedPart(frame,state)
+    if attached==false then return false end
+    if attached~=true or not exact and not (removal and ordinaryRemovalWitness(p,state,token,observed)) then return end
+    return true
+end
+local function restoreArt(frame,removal)
     local state=masked[frame]
-    if not state then return end
-    masked[frame]=nil
-    if safe(frame.GetAlpha,frame)==0 then safe(frame.SetAlpha,frame,state.alpha) end
+    if not state then return true end
+    state.restore=true
+    local owned=artOwner(frame,state,removal)
+    if owned==false then masked[frame]=nil;return true end
+    if owned~=true or not artWritable(frame,state.guard) then return false end
+    local alpha=safe(frame.GetAlpha,frame)
+    if type(alpha)~="number" or not finite(alpha) then return false end
+    if alpha~=0 then masked[frame]=nil;return true end
+    if waitReceipt(state.retryAt) then return false end
+    if artWrite(frame,state.guard,state.alpha) then masked[frame]=nil;return true end
+    state.retryAt=retryAfter();return false
 end
 local function restoreAllArt()
     for frame in pairs(masked) do restoreArt(frame) end
 end
-local function restorePetLabels()
-    for frame,state in pairs(masked) do if state.petLabel then restoreArt(frame) end end
+local function restoreOwnArt()
+    for frame,state in pairs(masked) do if state.own then restoreArt(frame) end end
+end
+local function hasPendingOwnArt()
+    for _,state in pairs(masked)do if state.restore then return true end end
+    for _,state in pairs(namedMasks)do if state.restore then return true end end
+    return false
 end
 local function maskArt(frame,plate,token,petLabel,own)
-    if not frame or frame==plate then return end
+    if not ordinary(frame) or type(frame)~="table" or frame==plate then return false end
     local guard=frame
-    if petLabel then
-        if frame.IsForbidden and safe(frame.IsForbidden,frame)~=false then return end
-        guard=safe(frame.GetParent,frame)
+    if petLabel then guard=safe(frame.GetParent,frame) end
+    if not guard or not artWritable(frame,guard) then return false end
+    local guid=read(UnitGUID,token,"string")
+    if not guid or guid=="" then return false end
+    local state=masked[frame]
+    if state and (state.guid~=guid or state.plate~=plate or state.token~=token) then
+        restoreArt(frame);state=masked[frame]
+        if state then return false end
     end
-    if not guard or safe(guard.IsForbidden,guard)~=false
-        or isCombat() and (safe(frame.IsProtected,frame)==true or safe(guard.IsProtected,guard)==true) then return end
-    if masked[frame] and masked[frame].token~=token then restoreArt(frame) end
     local alpha=safe(frame.GetAlpha,frame)
-    if finite(alpha) and alpha~=0 then
-        safe(frame.SetAlpha,frame,0)
-        if safe(frame.GetAlpha,frame)==0 then masked[frame]={token=token,alpha=alpha,petLabel=petLabel,own=own,plate=plate,guard=guard} end
+    if type(alpha)~="number" or not finite(alpha) or alpha<0 or alpha>1 then return false end
+    if state and state.restore then
+        if artOwner(frame,state)~=true then return false end
+        state.restore,state.retryAt=nil,nil
+    end
+    if alpha~=0 then
+        if not artWrite(frame,guard,0) then return false end
+        masked[frame]={token=token,guid=guid,alpha=alpha,petLabel=petLabel,own=own,plate=plate,guard=guard}
+        if rememberStockClear then rememberStockClear(frame,masked[frame]) end
     end
     if own and masked[frame] and not stockHooks[frame] and type(hooksecurefunc)=="function" then
-        stockHooks[frame]=pcall(hooksecurefunc,frame,"SetAlpha",function(self,value)
+        local function onAlpha(self,value)
             local state=masked[self]
-            if not state or not state.own or state.plate~=anchoredPlate or not ownHealthReady
+            if stockHooks[self]~=onAlpha or not state or state.restore or not state.own or state.plate~=anchoredPlate or not ownHealthReady
                 or not AT.db or AT.db.enabled==false or AT.db.petBarEnabled~=true
                 or not outdoor() or not usable(state.plate) or safe(bar and bar.IsShown,bar)~=true
-                or (issecretvalue and issecretvalue(value)) or type(value)~="number" or value<=0
-                or safe(state.guard.IsForbidden,state.guard)~=false
-                or isCombat() and (safe(self.IsProtected,self)==true or safe(state.guard.IsProtected,state.guard)==true)
-                or not ownsUnit(confirmedToken(state.plate)) then return end
+                or not ordinary(value) or type(value)~="number" or value<=0 or not finite(value)
+                or artOwner(self,state)~=true or not artWritable(self,state.guard) then return end
             state.alpha=value
-            safe(self.SetAlpha,self,0)
-        end) or nil
+            if not artWrite(self,state.guard,0) then
+                ownArtReady=false;bar:Hide();restoreOwnArt()
+            end
+        end
+        local ok,result=pcall(hooksecurefunc,frame,"SetAlpha",onAlpha)
+        if ok and ordinary(result) and result~=false then stockHooks[frame]=onAlpha end
     end
+    return true
 end
 local function hideStockArt(plate,token)
-    if not outdoor() or not usable(plate) then return end
+    if not outdoor() then return true end
+    if not usable(plate) then return false end
     if type(token)~="string" or (issecretvalue and issecretvalue(token)) then return end
+    local current,observed=plateToken(plate)
+    if not observed or current and current~=token
+        or not current and (not ownsUnit(token) or not sameNativePlate(token,plate)) then return false end
     local frame=plate.UnitFrame
-    if frame and namedMasks[frame] then return end
+    if frame and namedMasks[frame] then return false end
     if frame and masked[frame] and masked[frame].token~=token then restoreArt(frame) end
     local own=ownsUnit(token)
     if not own then
@@ -183,7 +450,10 @@ local function hideStockArt(plate,token)
         if not ((guid and guid:match("^Pet%-")) or safe(UnitIsOtherPlayersPet,token)==true)
             or safe(UnitIsFriend,"player",token)~=true then return end
     end
-    maskArt(frame,plate,token,false,own)
+    if frame and not maskArt(frame,plate,token,false,own) then
+        if own then restoreOwnArt() end
+        return false
+    end
     if own and type(frame)=="table" and safe(frame.IsForbidden,frame)==false then
         -- These stock art branches can fade independently of UnitFrame.
         local function hidePart(part)
@@ -208,6 +478,7 @@ local function hideStockArt(plate,token)
         maskArt(plate.ActorTitleSpecial,plate,token,true,true)
         maskArt(plate.unitName,plate,token,true,true)
     end
+    return true
 end
 local function filterExistingPlates()
     local list=C_NamePlate and safe(C_NamePlate.GetNamePlates)
@@ -223,30 +494,60 @@ end
 -- stand in for missing identity. A contradictory owner always wins.
 confirmedToken=function(plate)
     if not plate then return end
-    local token=plateToken(plate)
+    local token,observed=plateToken(plate)
+    if not observed then return end
     if token then return ownsUnit(token) and token or nil end
-    if ownsUnit(tokenHint) and safe(C_NamePlate.GetNamePlateForUnit,tokenHint)==plate then return tokenHint end
-    if outdoor() and safe(C_NamePlate.GetNamePlateForUnit,"pet")==plate then return "pet" end
+    if ownsUnit(tokenHint) and sameNativePlate(tokenHint,plate) then return tokenHint end
+    if outdoor() and sameNativePlate("pet",plate) then return "pet" end
+end
+local function clearPetMiss()
+    missAt,missAPI,missProvider=nil,nil,nil
 end
 local function petPlate()
     if not C_NamePlate then return end
-    local plate=safe(C_NamePlate.GetNamePlateForUnit,"pet")
-    if usable(plate) then
+    local function found(plate)
+        if not usable(plate) then return end
         local token=confirmedToken(plate)
-        if token then return plate,token end
-    end
-    if ownsUnit(tokenHint) then
-        plate=safe(C_NamePlate.GetNamePlateForUnit,tokenHint)
-        if usable(plate) then
-            local token=confirmedToken(plate)
-            if token then return plate,token end
+        if token then
+            -- Exact witnessed native alias survives frequent health events,
+            -- but is reverse-revalidated before its next use.
+            if token~="pet" then tokenHint=token end
+            clearPetMiss()
+            return plate,token
         end
     end
-    local list=safe(C_NamePlate.GetNamePlates)
-    for _,candidate in ipairs(type(list)=="table" and list or {}) do
+    local plate,token=found(safe(C_NamePlate.GetNamePlateForUnit,"pet"))
+    if plate then return plate,token end
+    if ownsUnit(tokenHint) then
+        plate,token=found(safe(C_NamePlate.GetNamePlateForUnit,tokenHint))
+        if plate then return plate,token end
+    end
+    local known,provider=nativeMember(C_NamePlate,"GetNamePlates")
+    if not known or type(provider)~="function" then return end
+    local now=clock()
+    if missAt and missAPI==C_NamePlate and missProvider==provider then
+        if not now or type(missAt)=="number" and now>=missAt and now-missAt<.25 then return end
+    end
+    -- A cold list is rechecked on fresh native lifecycle/settings or a
+    -- bounded later health observation, not every pet health packet.
+    missAt,missAPI,missProvider=now or true,C_NamePlate,provider
+    local list=safe(provider,false)
+    local count=0
+    for _,candidate in pairs(type(list)=="table" and list or {}) do
+        count=count+1;if count>2048 then return end
         if usable(candidate) then
-            local token=plateToken(candidate)
-            if token and ownsUnit(token) then return candidate,token end
+            local token,observed,native=plateToken(candidate)
+            if observed and token and ownsUnit(token) then
+                local reverse=sameNativePlate(token,candidate)
+                -- Current GetUnit always owes exact reverse proof. Genuine
+                -- legacy field-only list entries retain their prior visible
+                -- census fallback, but only reverse proof may cache an alias.
+                if reverse or not native then
+                    if reverse and token~="pet" then tokenHint=token end
+                    clearPetMiss()
+                    return candidate,token
+                end
+            end
         end
     end
 end
@@ -313,16 +614,16 @@ local function paintDispel(display,unit)
     display.dispel:SetSize(size,size);display.dispel:SetTexture(icon);display.dispel:Show()
 end
 local function detach()
-    restorePetLabels()
+    restoreOwnArt()
     if not bar then return end
     paintDispel(bar,nil)
     if bar.xp then bar.xp:Hide() end
     bar:Hide()
     if anchoredPlate then
-        bar:ClearAllPoints()
+        anchors[bar]=nil;pcall(bar.ClearAllPoints,bar)
         events:SetScript("OnUpdate",nil)
     end
-    anchoredPlate,anchoredToken,ownHealthReady=nil,nil,nil
+    anchoredPlate,anchoredToken,ownHealthReady,ownArtReady=nil,nil,nil,nil
 end
 local function createBar()
     local bar=CreateFrame("StatusBar",nil,UIParent)
@@ -391,27 +692,62 @@ local function refreshPetXP()
     xp:SetValue(math.min(current,needed))
     xp:Show()
 end
-local function screenAnchor(plate,display)
-    display=display or bar
-    if not usable(plate) then return false end
-    local x,y=safe(plate.GetCenter,plate),safe(plate.GetTop,plate)
-    local scale,root=safe(plate.GetEffectiveScale,plate),safe(UIParent.GetEffectiveScale,UIParent)
-    local w,h=safe(UIParent.GetWidth,UIParent),safe(UIParent.GetHeight,UIParent)
-    if not (finite(x) and finite(y) and finite(scale) and scale>0 and finite(root) and root>0
-        and finite(w) and finite(h)) then return false end
-    x,y=x*scale/root,y*scale/root+3
-    if x<0 or x>w or y<0 or y>h then return false end
-    display:ClearAllPoints()
-    display:SetPoint("BOTTOM",UIParent,"BOTTOMLEFT",x,y)
+-- Detached addon-owned geometry: native receipt or legal stock fallback.
+local function ownGeometry(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and ordinary(result) and result~=false
+end
+local function pointMatches(display,point,relative,anchor,x,y)
+    local known,method=nativeMember(display,"GetPoint")
+    if not known then return false end
+    if method==nil then return true end -- genuine older surface
+    if type(method)~="function" then return false end
+    local ok,a,b,c,d,e=pcall(method,display,1)
+    return ok and ordinary(a) and ordinary(b) and ordinary(c) and ordinary(d) and ordinary(e)
+        and a==point and rawequal(b,relative) and c==anchor and finite(d) and finite(e)
+        and math.abs(d-x)<=.01 and math.abs(e-y)<=.01
+end
+local function setOwnAnchor(display,plate,point,relative,anchor,x,y)
+    local previous=anchors[display]
+    if previous and previous.plate==plate and previous.relative==relative and previous.anchor==anchor
+        and previous.x==x and previous.y==y and pointMatches(display,point,relative,anchor,x,y) then return true end
+    anchors[display]=nil
+    if not ownGeometry(display.ClearAllPoints,display) or not ownGeometry(display.SetPoint,display,point,relative,anchor,x,y)
+        or not pointMatches(display,point,relative,anchor,x,y) then return false end
+    anchors[display]={plate=plate,relative=relative,anchor=anchor,x=x,y=y}
     return true
 end
+local function positionPet(plate,display)
+    display=display or bar
+    local known,parentGetter=nativeMember(display,"GetParent")
+    if not known or parentGetter~=nil and (type(parentGetter)~="function" or not rawequal(safe(parentGetter,display),UIParent)) then
+        anchors[display]=nil;return false
+    end
+    if not usable(plate) then return false end
+    local c,center=nativeMember(plate,"GetCenter")
+    local t,top=nativeMember(plate,"GetTop")
+    local z,scaleMethod=nativeMember(plate,"GetEffectiveScale")
+    if not c or not t or not z then return false end
+    if center==nil and top==nil and scaleMethod==nil then
+        return setOwnAnchor(display,plate,"BOTTOM",plate,"TOP",0,2)
+    end
+    if type(center)~="function" or type(top)~="function" or type(scaleMethod)~="function" then return false end
+    local x,y=safe(center,plate),safe(top,plate)
+    local scale,root=safe(scaleMethod,plate),safe(UIParent.GetEffectiveScale,UIParent)
+    local w,h=safe(UIParent.GetWidth,UIParent),safe(UIParent.GetHeight,UIParent)
+    if not (finite(x) and finite(y) and finite(scale) and scale>0 and finite(root) and root>0
+        and finite(w) and finite(h) and w>0 and h>0) then return false end
+    x,y=x*scale/root,y*scale/root+3
+    if not finite(x) or not finite(y) or x<0 or x>w or y<0 or y>h then return false end
+    return setOwnAnchor(display,plate,"BOTTOM",UIParent,"BOTTOMLEFT",x,y)
+end
 local function bindToPlate(plate,token)
-    if anchoredPlate==plate then anchoredToken=token;return true end
+    if anchoredPlate==plate then anchoredToken=token;return positionPet(plate) end
     detach()
     -- A UIParent child cannot inherit the stock nameplate's hidden art.
-    local followsCoordinates=screenAnchor(plate)
-    if not followsCoordinates and not pcall(bar.SetPoint,bar,"BOTTOM",plate,"TOP",0,2) then return false end
-    followElapsed,healthElapsed,ownHealthReady=0,0,nil
+    local positioned=positionPet(plate)
+    followElapsed,healthElapsed,ownHealthReady,ownArtReady=0,positioned and 0 or .16,nil,nil
     events:SetScript("OnUpdate",function(_,dt)
         followElapsed,healthElapsed=followElapsed+dt,healthElapsed+dt
         if followElapsed<.04 then return end
@@ -419,8 +755,8 @@ local function bindToPlate(plate,token)
         local currentToken=usable(plate) and confirmedToken(plate)
         if not usable(plate) or not ownsUnit(currentToken) then
             if not outdoor() then AT.RefreshPetBar()
-            else bar:Hide();restorePetLabels() end
-        elseif not followsCoordinates or screenAnchor(plate) then
+            else bar:Hide();restoreOwnArt() end
+        elseif positionPet(plate) then
             -- Keep health fresh even when the pet-token event is missed.
             if healthElapsed>=.16 then
                 healthElapsed=0
@@ -430,16 +766,16 @@ local function bindToPlate(plate,token)
                     if not wasReady then bar.petName:SetText(read(UnitName,"pet","string") or "") end
                     -- A still-healthy bar also needs to reclaim stock art
                     -- after WoW refreshes opacity or swaps a child region.
-                    hideStockArt(plate,currentToken)
+                    ownArtReady=hideStockArt(plate,currentToken)==true
                 elseif wasReady then
-                    restorePetLabels()
+                    ownArtReady=false;restoreOwnArt()
                 end
             end
-            if ownHealthReady then bar:Show() else bar:Hide() end
-        else bar:Hide() end
+            if ownHealthReady and ownArtReady then bar:Show() else bar:Hide() end
+        else ownArtReady=false;bar:Hide();restoreOwnArt();healthElapsed=.16 end
     end)
     anchoredPlate,anchoredToken=plate,token
-    return true
+    return positioned
 end
 local function applyAppearance(display)
     local d=AT.db or {}
@@ -452,6 +788,15 @@ local function applyAppearance(display)
     return d.petBarShowPercent~=false
 end
 local paintPublicPercent
+local function readback(display,method,expected)
+    local known,fn=nativeMember(display,method)
+    if not known then return false end
+    if fn==nil then return true end
+    if type(fn)~="function" then return false end
+    local ok,value=pcall(fn,display)
+    return ok and ordinary(value) and (type(expected)=="number" and finite(value) and math.abs(value-expected)<=.001
+        or type(expected)~="number" and value==expected)
+end
 local function paintNativeHealth(display,unit,showPercent)
     if type(UnitHealthPercent)~="function" or not CurveConstants or not CurveConstants.ScaleTo100 then return false end
     local ok,percent=pcall(UnitHealthPercent,unit,false,CurveConstants.ScaleTo100)
@@ -459,10 +804,13 @@ local function paintNativeHealth(display,unit,showPercent)
     if not (issecretvalue and issecretvalue(percent)) then
         return type(percent)=="number" and finite(percent) and paintPublicPercent(display,percent,showPercent)
     end
-    -- Color and numeric display are independent; a curve failure is not
-    -- a reason to retain a stale health value.
-    if not pcall(display.SetValue,display,percent) then return false end
-    if not showPercent or not pcall(display.label.SetFormattedText,display.label,"%.0f%%",percent) then display.label:SetText("") end
+    -- Native protected value is passed only to its documented display
+    -- surface, never read back to Lua, compared, or used for arithmetic.
+    display.lastPublicPercent,display.lastPublicLow,display.lastPublicText=nil,nil,nil
+    if not ownGeometry(display.SetValue,display,percent) then return false end
+    if not showPercent or not ownGeometry(display.label.SetFormattedText,display.label,"%.0f%%",percent) then
+        if not ownGeometry(display.label.SetText,display.label,"") then return false end
+    end
     local colorOK=pcall(function()
         if not healthColorCurve then
             local curve=C_CurveUtil.CreateColorCurve()
@@ -471,29 +819,42 @@ local function paintNativeHealth(display,unit,showPercent)
             curve:AddPoint(.5,CreateColor(.19,1,.20,1))
             healthColorCurve=curve
         end
-        -- Use the client display surfaces without converting restricted values in Lua.
         local color=UnitHealthPercent(unit,false,healthColorCurve)
-        display:SetStatusBarColor(color:GetRGBA())
+        if not ownGeometry(display.SetStatusBarColor,display,color:GetRGBA()) then error("native color unavailable") end
         local r,g,b,a=color:GetRGBA()
-        for _,edge in ipairs(display.edge) do pcall(edge.SetColorTexture,edge,r,g,b,a) end
+        for _,edge in ipairs(display.edge) do ownGeometry(edge.SetColorTexture,edge,r,g,b,a) end
     end)
     if not colorOK then
-        display:SetStatusBarColor(.67,.67,.67)
-        for _,edge in ipairs(display.edge) do edge:SetColorTexture(.48,.48,.48,.95) end
+        if not ownGeometry(display.SetStatusBarColor,display,.67,.67,.67) then return false end
+        for _,edge in ipairs(display.edge) do ownGeometry(edge.SetColorTexture,edge,.48,.48,.48,.95) end
     end
     return true
 end
 paintPublicPercent=function(display,percent,showPercent)
     percent=math.max(0,math.min(100,percent))
     local low=percent<50
-    if low then display:SetStatusBarColor(.79,.12,.16)
-    else display:SetStatusBarColor(.19,1,.20) end
-    for _,edge in ipairs(display.edge) do
-        if low then edge:SetColorTexture(.85,.26,.27,.95)
-        else edge:SetColorTexture(.26,.51,.37,.95) end
+    if display.lastPublicLow~=low then
+        if low then
+            if not ownGeometry(display.SetStatusBarColor,display,.79,.12,.16) then return false end
+        elseif not ownGeometry(display.SetStatusBarColor,display,.19,1,.20) then return false end
+        for _,edge in ipairs(display.edge) do
+            if low then
+                if not ownGeometry(edge.SetColorTexture,edge,.85,.26,.27,.95) then return false end
+            elseif not ownGeometry(edge.SetColorTexture,edge,.26,.51,.37,.95) then return false end
+        end
+        display.lastPublicLow=low
     end
-    display:SetValue(percent)
-    display.label:SetText(showPercent and ("%d%%"):format(math.floor(percent)) or "")
+    if display.lastPublicPercent~=percent or not readback(display,"GetValue",percent) then
+        display.lastPublicPercent=nil
+        if not ownGeometry(display.SetValue,display,percent) or not readback(display,"GetValue",percent) then return false end
+        display.lastPublicPercent=percent
+    end
+    local text=showPercent and ("%d%%"):format(math.floor(percent)) or ""
+    if display.lastPublicText~=text or not readback(display.label,"GetText",text) then
+        display.lastPublicText=nil
+        if not ownGeometry(display.label.SetText,display.label,text) or not readback(display.label,"GetText",text) then return false end
+        display.lastPublicText=text
+    end
     return true
 end
 local function paintHealth(display,unit,health,maximum)
@@ -550,94 +911,249 @@ local function matchNamed(token,plate)
     if safe(C_NamePlate.GetNamePlateForUnit,token)~=plate then return end
     local name=read(UnitName,token,"string")
     local key=nameKey(name)
-    if key and namesWanted[key] then return name end
+    if key and namesWanted[key] and guid and guid~="" then return name,guid end
 end
-local function allowNamedArt(region,plate)
-    if (issecretvalue and issecretvalue(region)) or type(region)~="table" or region==plate
-        or type(region.SetAlpha)~="function" then return false end
-    if region.IsForbidden then return safe(region.IsForbidden,region)==false end
+local function namedGuard(region,plate)
+    if not ordinary(region) or type(region)~="table" or region==plate then return end
+    local has,method=nativeMember(region,"IsForbidden")
+    if not has then return end
+    if method~=nil then return region end
     local parent=safe(region.GetParent,region)
-    return parent and safe(parent.IsForbidden,parent)==false
+    if type(parent)=="table" then return parent end
 end
-local function writeNamedAlpha(region,value)
-    namedWriting=region
-    safe(region.SetAlpha,region,value)
-    namedWriting=nil
-end
-local function releaseNamedArt(region,state)
-    if namedMasks[region]~=state then return end
-    namedMasks[region]=nil
-    state.entry.art[region]=nil
-    if allowNamedArt(region,state.entry.plate) and safe(region.GetAlpha,region)==0 then
-        writeNamedAlpha(region,state.alpha)
+local function namedAttached(region,state)
+    local p=state.plate
+    local cold=false
+    local function same(parent,key)
+        if parent==nil then return false end
+        local known,value=nativeMember(parent,key)
+        if not known then cold=true;return false end
+        return rawequal(region,value)
     end
+    if same(p,"UnitFrame") or same(p,"ActorNameSpecial") or same(p,"ActorTitleSpecial") or same(p,"unitName") then return true end
+    local known,custom=nativeMember(p,"unitFramePlater")
+    if not known then cold=true
+    elseif type(custom)=="table" then
+        for _,key in ipairs({"healthBar","HealthBar","ActorNameSpecial","ActorTitleSpecial","unitName","nameText","actorLevel"})do
+            if same(custom,key) then return true end
+        end
+    end
+    if not cold then return false end
 end
-local function releaseNamedArts(entry)
-    for region,state in pairs(entry.art) do releaseNamedArt(region,state) end
+local function namedOwner(region,state,removal)
+    local p=state.plate
+    local token,observed=plateToken(p)
+    local mapped=C_NamePlate and safe(C_NamePlate.GetNamePlateForUnit,state.token,false)
+    if type(mapped)=="table" and not rawequal(mapped,p) then return false end
+    local guid=read(UnitGUID,state.token,"string")
+    if guid and guid~=state.guid then return false end
+    if observed and token and token~=state.token then
+        local current=read(UnitGUID,token,"string")
+        if current and current~=state.guid then return false end
+        if current==state.guid and guid==state.guid and rawequal(mapped,p) and sameNativePlate(token,p)
+            and safe(UnitIsUnit,state.token,token)==true then state.token=token end
+    elseif not observed then
+        local known,method=nativeMember(p,"GetUnit")
+        if known and type(method)=="function" then
+            local raw=safe(method,p)
+            if type(raw)=="string" then
+                local current=read(UnitGUID,raw,"string")
+                if current and current~=state.guid then return false end
+            end
+        end
+    end
+    local attached=namedAttached(region,state)
+    if attached==false then return false end
+    if attached~=true or not (removal and ordinaryRemovalWitness(p,state,token,observed))
+        and (guid~=state.guid or not rawequal(mapped,p) or not observed or not token or token~=state.token) then return end
+    return true
+end
+local function forgetNamedArt(region,state)
+    if namedMasks[region]~=state then return end
+    namedMasks[region]=nil;state.entry.art[region]=nil
+end
+local function writeNamedAlpha(region,state,value)
+    namedWriting=region
+    local accepted=artWrite(region,state.guard,value)
+    namedWriting=nil
+    return accepted
+end
+local function releaseNamedArt(region,state,removal)
+    if namedMasks[region]~=state then return true end
+    state.restore=true
+    local exact=namedOwner(region,state,removal)
+    if exact==false then forgetNamedArt(region,state);return true end
+    if exact~=true or not artWritable(region,state.guard) then return false end
+    local alpha=safe(region.GetAlpha,region)
+    if not finite(alpha) then return false end
+    if alpha~=0 then forgetNamedArt(region,state);return true end
+    if waitReceipt(state.retryAt) then return false end
+    if writeNamedAlpha(region,state,state.alpha) then forgetNamedArt(region,state);return true end
+    state.retryAt=retryAfter();return false
+end
+local function releaseNamedArts(entry,removal)
+    for region,state in pairs(entry.art) do releaseNamedArt(region,state,removal) end
+end
+local function restorePendingNamedArts()
+    for region,state in pairs(namedMasks)do if state.restore then releaseNamedArt(region,state) end end
 end
 local function hideNamedArt(entry,region)
-    if not allowNamedArt(region,entry.plate) then return end
+    local guard=namedGuard(region,entry.plate)
+    if not guard or not artWritable(region,guard) then return false end
     local s=namedMasks[region]
-    if s and s.entry~=entry then releaseNamedArt(region,s);s=nil end
-    local alpha=safe(region.GetAlpha,region)
-    if not finite(alpha) then return end
-    local inherited=masked[region]
-    if inherited and inherited.token==entry.token then
-        masked[region]=nil
-        alpha=alpha==0 and inherited.alpha or alpha
+    if s and s.entry~=entry then
+        releaseNamedArt(region,s);s=namedMasks[region]
+        if s then return false end
     end
-    if not s then
-        s={entry=entry,alpha=alpha}
-        entry.art[region],namedMasks[region]=s,s
-    elseif alpha>0 then s.alpha=alpha end
-    if safe(region.GetAlpha,region)~=0 then writeNamedAlpha(region,0) end
-    if hooksecurefunc and not namedHooks[region] then
-        namedHooks[region]=pcall(hooksecurefunc,region,"SetAlpha",function(self,newAlpha)
+    local alpha=safe(region.GetAlpha,region)
+    if not finite(alpha) or alpha<0 or alpha>1 then return false end
+    if s and s.restore then
+        if namedOwner(region,s)~=true then return false end
+        s.restore,s.retryAt=nil,nil
+    end
+    local inherited=masked[region]
+    if inherited then
+        if inherited.token~=entry.token or inherited.guid~=entry.guid or inherited.plate~=entry.plate then return false end
+        if alpha==0 and artOwner(region,inherited)==true then
+            s={entry=entry,plate=entry.plate,token=entry.token,guid=entry.guid,guard=guard,alpha=inherited.alpha}
+            entry.art[region],namedMasks[region]=s,s;masked[region]=nil
+        elseif alpha~=0 then masked[region]=nil
+        else return false end
+    end
+    if alpha~=0 then
+        local pending={entry=entry,plate=entry.plate,token=entry.token,guid=entry.guid,guard=guard,alpha=alpha}
+        if not writeNamedAlpha(region,pending,0) then return false end
+        s=pending;entry.art[region],namedMasks[region]=s,s
+    end
+    if s and rememberStockClear then rememberStockClear(region,s) end
+    if s and type(hooksecurefunc)=="function" and not namedHooks[region] then
+        local function onAlpha(self,newAlpha)
             local state=namedMasks[self]
-            if namedWriting==self or not state or (issecretvalue and issecretvalue(newAlpha))
-                or type(newAlpha)~="number" or not finite(newAlpha) or newAlpha<=0 then return end
+            if namedHooks[self]~=onAlpha or namedWriting==self or not state or state.restore
+                or not finite(newAlpha) or newAlpha<=0 or newAlpha>1 then return end
             local owner=state.entry
-            if not matchNamed(owner.token,owner.plate) then return end
+            if namedBars[owner.plate]~=owner or not matchNamed(owner.token,owner.plate)
+                or namedOwner(self,state)~=true or not artWritable(self,state.guard) then return end
             state.alpha=newAlpha
-            writeNamedAlpha(self,0)
-        end) or nil
+            if not writeNamedAlpha(self,state,0) then owner.display:Hide();releaseNamedArts(owner) end
+        end
+        local ok,result=pcall(hooksecurefunc,region,"SetAlpha",onAlpha)
+        if ok and ordinary(result) and result~=false then namedHooks[region]=onAlpha end
+    end
+    return true
+end
+-- Exact current stock pool transition: base ClearUnit sets both native
+-- unit fields nil and invokes the original child OnUnitCleared before release.
+-- A plain addon removal event cannot provide this proof.
+local stockClearHooks=setmetatable({},{__mode="k"})
+local function exactStockClear(plate,stock,unit,receipt)
+    local base,mixin,driver=NamePlateBaseMixin,NamePlateUnitFrameMixin,NamePlateDriverFrame
+    if not ordinary(base) or type(base)~="table" or not ordinary(mixin) or type(mixin)~="table"
+        or not ordinary(driver) or type(driver)~="table" or not artWritable(plate,plate) or not artWritable(stock,stock) then return false end
+    local function equal(obj,key,expected)
+        local known,v=nativeMember(obj,key);return known and rawequal(v,expected)
+    end
+    local g,get=nativeMember(base,"GetUnit")
+    local c,clear=nativeMember(base,"ClearUnit")
+    local h,childClear=nativeMember(mixin,"OnUnitCleared")
+    if not (g and type(get)=="function" and c and type(clear)=="function" and h and type(childClear)=="function"
+        and equal(plate,"driverFrame",driver) and equal(plate,"unitFrameTemplate","NamePlateUnitFrameTemplate")
+        and equal(plate,"UnitFrame",stock) and equal(plate,"GetUnit",get) and equal(plate,"ClearUnit",clear)
+        and equal(stock,"OnUnitCleared",receipt and receipt.method or childClear)
+        and artFlag(plate,"IsProtected",false,false) and artFlag(stock,"IsProtected",false,false)
+        and rawequal(safe(stock.GetParent,stock),plate)) then return false end
+    if type(issecurevariable)=="function" and (safe(issecurevariable,plate,"UnitFrame")~=true
+        or safe(issecurevariable,stock,"OnUnitCleared")~=true) then return false end
+    local ok,value=pcall(get,plate)
+    return ok and ordinary(value) and value==unit and equal(stock,"unit",unit)
+end
+local function stockPart(region,state,stock)
+    if region==stock then return true end
+    local parent=safe(region.GetParent,region)
+    if parent==stock then return state.entry and namedAttached(region,state)==true or not state.entry and attachedPart(region,state)==true end
+    local known,badge=nativeMember(stock,"PlayerLevelDiffFrame")
+    if not state.entry and known and type(badge)=="table" and parent==badge and safe(badge.GetParent,badge)==stock then
+        return attachedPart(region,state)==true
+    end
+    return false
+end
+local function releaseClearedStock(stock,receipt)
+    if stockClearHooks[stock]~=receipt then return end
+    local plate=safe(stock.GetParent,stock)
+    if not exactStockClear(plate,stock,nil,receipt) then return end
+    for region,state in pairs(receipt.owned)do
+        local own=masked[region]==state;local named=namedMasks[region]==state
+        if not own and not named then receipt.owned[region]=nil
+        elseif state.plate==plate and state.clearReceipt==receipt and type(state.guid)=="string" and state.guid~=""
+            and stockPart(region,state,stock) and artWritable(region,state.guard) then
+            local alpha=safe(region.GetAlpha,region)
+            if finite(alpha) then
+                state.restore=true
+                local restored=alpha~=0 or (named and writeNamedAlpha(region,state,state.alpha) or own and artWrite(region,state.guard,state.alpha))
+                if restored then
+                    if own then masked[region]=nil else forgetNamedArt(region,state) end
+                    receipt.owned[region]=nil
+                end
+            end
+        end
     end
 end
+rememberStockClear=function(region,state)
+    local plate=state.plate
+    local known,stock=nativeMember(plate,"UnitFrame")
+    if not known or type(stock)~="table" or not stockPart(region,state,stock) then return end
+    local receipt=stockClearHooks[stock]
+    if receipt==false or not exactStockClear(plate,stock,state.token,receipt) then return end
+    if not receipt then
+        if type(hooksecurefunc)~="function" then return end
+        receipt={owned=setmetatable({},{__mode="k"})}
+        local ok,result=pcall(hooksecurefunc,stock,"OnUnitCleared",function(self)
+            if rawequal(self,stock) then releaseClearedStock(stock,receipt) end
+        end)
+        local readable,method=nativeMember(stock,"OnUnitCleared")
+        if not ok or not ordinary(result) or result==false or not readable or type(method)~="function" then stockClearHooks[stock]=false;return end
+        receipt.method=method;stockClearHooks[stock]=receipt
+    end
+    state.clearReceipt=receipt;receipt.owned[region]=state
+end
 local function replaceNamedArt(entry)
-    if not outdoor() then releaseNamedArts(entry);return end
+    if not outdoor() then releaseNamedArts(entry);return true end
     local p=entry.plate
     local stock,custom=p.UnitFrame,p.unitFramePlater
     if issecretvalue and issecretvalue(custom) then custom=nil end
-    if (not issecretvalue or not issecretvalue(stock)) and stock~=custom then hideNamedArt(entry,stock) end
+    if not ordinary(stock) or stock~=nil and stock~=custom and not hideNamedArt(entry,stock) then releaseNamedArts(entry);return false end
     -- Leave the native anchor and Plater's parent opacity alone. Only cover
     -- the attached health/name/level art for this exact matching pet.
     hideNamedArt(entry,p.ActorNameSpecial)
     hideNamedArt(entry,p.ActorTitleSpecial)
     hideNamedArt(entry,p.unitName)
     if (not issecretvalue or not issecretvalue(custom)) and type(custom)=="table" then
-        hideNamedArt(entry,custom.healthBar)
-        hideNamedArt(entry,custom.HealthBar)
+        for _,key in ipairs({"healthBar","HealthBar"})do
+            local known,part=nativeMember(custom,key)
+            if not known or part~=nil and not hideNamedArt(entry,part) then releaseNamedArts(entry);return false end
+        end
         hideNamedArt(entry,custom.ActorNameSpecial)
         hideNamedArt(entry,custom.ActorTitleSpecial)
         hideNamedArt(entry,custom.unitName)
         hideNamedArt(entry,custom.nameText)
         hideNamedArt(entry,custom.actorLevel)
     end
+    return true
 end
-local function dropNamed(plate)
+local function dropNamed(plate,removal)
     local entry=namedBars[plate]
     if not entry then return end
     namedBars[plate]=nil
-    releaseNamedArts(entry)
+    releaseNamedArts(entry,removal)
     paintDispel(entry.display,nil)
     entry.display:Hide()
-    entry.display:ClearAllPoints()
+    anchors[entry.display]=nil;pcall(entry.display.ClearAllPoints,entry.display)
 end
 local function updateNamed(token,plate)
-    local name=matchNamed(token,plate)
+    local name,guid=matchNamed(token,plate)
     if not name then dropNamed(plate);return end
     local e=namedBars[plate]
-    if not e or e.token~=token then
+    if not e or e.token~=token or e.guid~=guid then
         dropNamed(plate)
         local display=namedCache[plate]
         if not display then
@@ -646,21 +1162,14 @@ local function updateNamed(token,plate)
             display=newBar
             namedCache[plate]=display
         end
-        e={display=display,token=token,plate=plate,art={}}
+        e={display=display,token=token,guid=guid,plate=plate,art={}}
         namedBars[plate]=e
     end
     local d=e.display
-    if not screenAnchor(plate,d) then
-        if e.screen~=false then
-            d:ClearAllPoints()
-            if not pcall(d.SetPoint,d,"BOTTOM",plate,"TOP",0,2) then releaseNamedArts(e);d:Hide();return end
-            e.screen=false
-        end
-    else e.screen=true end
+    if not positionPet(plate,d) then releaseNamedArts(e);d:Hide();return end
     if not paintHealth(d,token,read(UnitHealth,token,"number"),read(UnitHealthMax,token,"number")) then releaseNamedArts(e);d:Hide();return end
     if e.name~=name then d.petName:SetText(name);e.name=name;paintDispel(d,token) end
-    replaceNamedArt(e)
-    d:Show()
+    if replaceNamedArt(e) then d:Show() else d:Hide();releaseNamedArts(e) end
 end
 -- Only a successfully scanned, currently armed named observer can stand
 -- in for an unrelated own-health refresh. Options and lifecycle events
@@ -690,7 +1199,7 @@ local function syncNamed(wanted)
         namedDriver:SetScript("OnEvent",function(_,event,token)
             if type(token)~="string" or issecretvalue and issecretvalue(token) then return end
             if event=="NAME_PLATE_UNIT_REMOVED" then
-                for plate,e in pairs(namedBars) do if e.token==token then dropNamed(plate) end end
+                for plate,e in pairs(namedBars) do if e.token==token then dropNamed(plate,true) end end
             else
                 local p=safe(C_NamePlate.GetNamePlateForUnit,token)
                 if p then updateNamed(token,p) end
@@ -700,6 +1209,7 @@ local function syncNamed(wanted)
     namedDriver:RegisterEvent("NAME_PLATE_UNIT_ADDED")
     namedDriver:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
     local function scan()
+        restorePendingNamedArts()
         local list=safe(C_NamePlate.GetNamePlates)
         local seen={}
         if type(list)=="table" then
@@ -764,6 +1274,11 @@ local function petEvent(_,event,unit)
     elseif event=="CVAR_UPDATE" then
         if type(unit)=="string" and (not issecretvalue or not issecretvalue(unit)) then
             local key=unit:lower()
+            local category=key==modernPetCVar:lower() or key==legacyPetCVar:lower()
+            if leasePending and category or rangePending and key=="nameplatemaxdistance" then
+                if category then petRetryAt=nil else rangeRetryAt=nil end
+                AT.RefreshPetBar();return
+            end
             if not cvarRetried and (key==modernPetCVar:lower() or key==legacyPetCVar:lower()) and getPetCVar(unit)=="0" then
                 cvarRetried=true
                 settingMode=nil
@@ -779,6 +1294,11 @@ local function petEvent(_,event,unit)
         restoreAllArt()
         return
     elseif event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_REGEN_DISABLED" then
+        if event=="PLAYER_REGEN_ENABLED" then
+            petRetryAt,rangeRetryAt=nil,nil
+            for _,state in pairs(masked)do if state.restore then state.retryAt=nil end end
+            for _,state in pairs(namedMasks)do if state.restore then state.retryAt=nil end end
+        end
         AT.RefreshPetBar()
         return
     elseif event=="NAME_PLATE_UNIT_ADDED" then
@@ -800,10 +1320,10 @@ local function petEvent(_,event,unit)
             C_Timer.After(0,function() recheck=nil;AT.RefreshPetBar() end)
         end
     elseif event=="NAME_PLATE_UNIT_REMOVED" then
-        for frame,state in pairs(masked) do if state.token==unit then restoreArt(frame) end end
+        for frame,state in pairs(masked) do if state.token==unit then restoreArt(frame,true) end end
         if unit==anchoredToken or unit==tokenHint or ownsUnit(unit)
             or anchoredToken=="pet" and not confirmedToken(anchoredPlate) then
-            if anchoredPlate and anchoredToken=="pet" then restoreArt(anchoredPlate.UnitFrame) end
+            if anchoredPlate and anchoredToken=="pet" then restoreArt(anchoredPlate.UnitFrame,true) end
             removedPlate,tokenHint=anchoredPlate,nil
             detach()
             if not outdoor() then AT.RefreshPetBar() end
@@ -823,6 +1343,7 @@ local function petEvent(_,event,unit)
 end
 function AT.RefreshPetBar(reason)
     if not events or writing then return end
+    if reason~=ownHealthRefresh then clearPetMiss() end
     local addonEnabled=AT.db and AT.db.enabled~=false
     local enabled=addonEnabled and AT.db.petBarEnabled==true
     local wantXP=enabled and wantsPetXP() or false
@@ -835,25 +1356,38 @@ function AT.RefreshPetBar(reason)
     local named=next(namesWanted)~=nil and C_NamePlate~=nil
     -- The native pet category is not a substitute for an inaccessible
     -- overhead bar in instances. Release only the setting NQT enabled.
-    local isOutdoor,knownOutdoor
-    if enabled then isOutdoor,knownOutdoor=outdoor() end
-    local ownWanted=isOutdoor and read(UnitExists,"pet","boolean")==true or false
-    syncPetCVar(ownWanted or named and outdoor())
-    syncNamedRange(named and outdoor() and AT.db.petBarExtendedRange==true)
+    local isOutdoor,knownOutdoor,zoneKnown=outdoor()
+    local ownWanted=enabled and isOutdoor and read(UnitExists,"pet","boolean")==true or false
+    -- Unknown zone state is not proof an active feature should change its
+    -- native settings. Explicit opt-out can still release accepted leases.
+    if zoneKnown or not enabled and not named then
+        syncPetCVar(ownWanted or named and isOutdoor)
+        syncNamedRange(named and isOutdoor and AT.db.petBarExtendedRange==true)
+    end
     local scope=reason==ownHealthRefresh and ownWanted and knownOutdoor and named and ownHealthReady
         and anchoredPlate and not namedBars[anchoredPlate] and public(anchoredToken)
         and type(anchoredToken)=="string" and anchoredToken~="pet" and namedWatchScope
     local deferNamed=scope and namedWatchCurrent(scope)
+    restorePendingNamedArts()
     if not deferNamed then syncNamed(named) end
     if not ownWanted then restoreAllArt() end
     if not enabled and not named then
         bootstrapGeneration=(bootstrapGeneration or 0)+1
-        if not leasePending and not (AT.db and AT.db.petBarRangeLease and isCombat()) then events:UnregisterAllEvents();listening=nil end
+        if listening then events:UnregisterAllEvents();listening=nil;recoveryListening=nil end
+        -- Disabled widgets perform no periodic work. Keep only native
+        -- lifecycle notices needed to retire an exact accepted lease.
+        if leasePending or rangePending or hasPendingOwnArt() then
+            if not recoveryListening then
+                for _,e in ipairs({"CVAR_UPDATE","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD"})do pcall(events.RegisterEvent,events,e)end
+                recoveryListening=true
+            end
+        elseif recoveryListening then events:UnregisterAllEvents();recoveryListening=nil end
         detach()
         tokenHint,removedPlate,cvarRetried=nil,nil,nil
         return
     end
     if not listening then
+        if recoveryListening then events:UnregisterAllEvents();recoveryListening=nil end
         events:RegisterEvent("UNIT_AURA")
         events:RegisterEvent("SPELLS_CHANGED")
         pcall(events.RegisterEvent,events,"PLAYER_TALENT_UPDATE")
@@ -888,26 +1422,29 @@ function AT.RefreshPetBar(reason)
         if not ok then renderStatus="could not create the bar";return end
         bar=made
     end
-    if not bindToPlate(plate,token) then renderStatus="could not position the bar";return end
+    if not bindToPlate(plate,token) then
+        renderStatus="could not position the bar";ownArtReady=false;bar:Hide();restoreOwnArt();return
+    end
     refreshPetXP()
     local healthReady,publicHealth=refreshOwnHealth()
     if deferNamed and (not publicHealth or not namedWatchCurrent(scope)) then syncNamed(named) end
     if not healthReady then
-        bar:Hide()
-        restorePetLabels()
+        ownArtReady=false;bar:Hide()
+        restoreOwnArt()
         return
     end
     bar.petName:SetText(read(UnitName,"pet","string") or "")
     paintDispel(bar,"pet")
-    hideStockArt(plate,token or "pet")
+    ownArtReady=hideStockArt(plate,token or "pet")==true
     renderStatus=nil
-    bar:Show()
+    if ownArtReady then bar:Show() else bar:Hide();restoreOwnArt() end
 end
 local function statusText()
     if not AT.db or AT.db.enabled==false or AT.db.petBarEnabled~=true then return "off in Classes > Smart Buff" end
     if read(UnitExists,"pet","boolean")~=true then return "no active pet" end
     -- Never substitute a stationary HUD or an unverified world anchor.
     local category=getPetCVar(modernPetCVar) or getPetCVar(legacyPetCVar)
+    clearPetMiss()
     local plate=petPlate()
     if not plate then
         return "friendly pet category: "..(category or "not exposed").."; no usable pet nameplate"

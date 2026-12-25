@@ -1277,16 +1277,63 @@ end
 
 
 
+function lifecycle.timerClock()
+    local now=call(GetTime)
+    if is(now,"number") and now==now and now>=0 and now<math.huge then return now end
+end
+function lifecycle.timerExpired(ticket)
+    local now=lifecycle.timerClock()
+    if now and ticket then
+        if ticket.at==nil then ticket.at=now
+        else return now<ticket.at or now-ticket.at>=.5 end
+    end
+    return false
+end
+function lifecycle.accepted(fn,...)
+    if not is(fn,"function") then return false end
+    local ok,result=pcall(fn,...)
+    return ok and ordinary(result) and result~=false
+end
+function lifecycle.timerCancel(timer)
+    if timer and ordinary(timer) then
+        local method=call(function()return timer.Cancel end)
+        if is(method,"function") then lifecycle.accepted(method,timer) end
+    end
+end
+function lifecycle.armTimer(fn,delay,callback,needsCancel)
+    if not is(fn,"function") then return false end
+    local accepted,premature,consumed
+    local ok,result=pcall(fn,delay,function()
+        if accepted==nil then premature=true;return end
+        if not accepted or consumed then return end
+        consumed=true;callback()
+    end)
+    accepted=ok and not premature and ordinary(result) and result~=false
+    if accepted and needsCancel then
+        local cancel=call(function()return result and result.Cancel end)
+        accepted=is(cancel,"function")
+    end
+    return accepted,accepted and needsCancel and result or nil
+end
 local function pushRefresh()
-    if refreshPending or not lifecycle.wants() then return end
-    local token={};refreshPending=token
+    if not lifecycle.wants() then return end
+    if refreshPending then
+        if not lifecycle.timerExpired(refreshPending) then return end
+        refreshPending=nil
+        lifecycle.timerCancel(lifecycle.timer);lifecycle.timer=nil
+    end
+    local token={at=lifecycle.timerClock()};refreshPending=token
     local function run()
         if refreshPending~=token then return end
         refreshPending,initialPaintPending,lifecycle.timer=nil,nil,nil
         if lifecycle.wants() then AT.RefreshQuestHUD() end
     end
-    if C_Timer and C_Timer.NewTimer then lifecycle.timer=C_Timer.NewTimer(.12,run)
-    elseif C_Timer and C_Timer.After then C_Timer.After(.12,run) else run() end
+    local new,after=C_Timer and C_Timer.NewTimer,C_Timer and C_Timer.After
+    if not is(new,"function") and not is(after,"function") then run();return end
+    local accepted,timer=lifecycle.armTimer(new,.12,run,true)
+    if not accepted then accepted=lifecycle.armTimer(after,.12,run,false) end
+    if accepted then lifecycle.timer=timer
+    elseif refreshPending==token then refreshPending=nil end
 end
 -- Tracking-order edits are user/UI events, not a new poll or watch.
 function AT.RefreshTrackingOrderHUD()
@@ -8030,13 +8077,17 @@ AT.BrowseQuestHUD=browse
 local hiddenStock,stockHooked,stockOpacity,applyingOpacity={},{},{},{}
 local syncPending, syncing, stockLayoutPending
 local function deferStockLayoutSync()
-    if stockLayoutPending or not (C_Timer and C_Timer.After) then return end
-    if not (lifecycle.wants and lifecycle.wants()) and not next(stockOpacity) and not next(hiddenStock) then return end
-    stockLayoutPending=true
-    C_Timer.After(.1,function()
-        stockLayoutPending=nil
+    if stockLayoutPending and not lifecycle.timerExpired(stockLayoutPending) then return end
+    if not (lifecycle.wants and lifecycle.wants()) and not next(stockOpacity) and not next(hiddenStock) then
+        stockLayoutPending=nil;lifecycle.stockLayoutRetry=nil;return
+    end
+    local ticket={at=lifecycle.timerClock()}
+    stockLayoutPending=ticket;lifecycle.stockLayoutRetry=true
+    if not lifecycle.armTimer(C_Timer and C_Timer.After,.1,function()
+        if stockLayoutPending~=ticket then return end
+        stockLayoutPending=nil;lifecycle.stockLayoutRetry=nil
         if AT.SyncBlizzardQuestHUD then AT.SyncBlizzardQuestHUD() end
-    end)
+    end,false) and stockLayoutPending==ticket then stockLayoutPending=nil end
 end
 -- Native Forever 71619 EditModeManager.lua:1495 updates protected systems
 -- via secureexecuterange. Observe notifications; never write its layout data
@@ -8068,66 +8119,106 @@ end
 -- (Gethe wow-ui-source 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac).
 -- Only inspect explicit, ordinary module presence; never call GetContentsHeight,
 -- Update, Hide, Show or any aura/layout API on the shared parent/scenario.
-local function stockQuestOnlyHeader(container,questFrame)
+function lifecycle.stockParentState(module,container)
+    local function object(v)return ordinary(v) and (type(v)=="table" or type(v)=="userdata") end
+    if not object(module) or not object(container) then return "cold" end
+    local parent=call(module.GetParent,module)
+    local bound=call(function()return module.parentContainer end)
+    -- The exact current native SetContainer updates both witnesses.
+    if object(parent) and parent~=container or object(bound) and bound~=container then return "foreign" end
+    if not object(parent) or not object(bound) or parent~=container or bound~=container then return "cold" end
+    return "current"
+end
+function lifecycle.stockMembership(container,questFrame)
+    local ownership=lifecycle.stockParentState(questFrame,container)
+    if ownership~="current" then return ownership end
+    local modules=call(function()return container.modules end)
+    if not is(modules,"table") then return "cold" end
+    local seen,count,maxIndex,questCount={},0,0,0
+    for key,module in pairs(modules) do
+        if not id(key) or key>32 or not ordinary(module)
+            or type(module)~="table" and type(module)~="userdata" or seen[module] then return "cold" end
+        seen[module]=true;count=count+1;maxIndex=math.max(maxIndex,key)
+        if module==questFrame then questCount=questCount+1 end
+    end
+    if maxIndex~=count then return "cold" end
+    if questCount~=1 then return "foreign" end
+    return "current",modules,count
+end
+local function stockQuestOnlyHeader(container,questFrame,modules,count)
     local version,build=call(GetBuildInfo)
     if not (is(version,"string") and version=="1.60.1" and (is(build,"string") or is(build,"number"))
         and tonumber(build)==71619 and call(InCombatLockdown)==false) then return end
-    local header=container.Header
+    local header=call(function()return container.Header end)
     if not (ordinary(header) and header) then return end
     local parent=call(header.GetParent,header)
     if not (ordinary(parent) and parent==container
-        and call(header.IsForbidden,header)==false and call(header.IsProtected,header)==false
-        and is(container.modules,"table")) then return end
-    local sawQuest=false
-    local count=0
-    for i,module in ipairs(container.modules) do
-        if not ordinary(module) or not module then return header,false end
-        count=count+1
-        if module==questFrame then sawQuest=true
-        else
-            -- HasContents is a plain boolean on the exact native module
-            -- mixin; collapse hides modules but does not erase their content.
-            -- Preserve the shared header for any other or unknown objective.
+        and call(header.IsForbidden,header)==false and call(header.IsProtected,header)==false) then return end
+    -- No valid dense, unique current quest membership means no authority
+    -- to fade the shared header; an existing owned zero may be restored.
+    if not modules or not count then return header,false end
+    for i=1,count do
+        local module=modules[i]
+        if module~=questFrame then
+            if lifecycle.stockParentState(module,container)~="current" then return header,false end
             local shown=call(module.IsShown,module)
             -- Native ObjectiveTrackerModuleMixin:HasContents simply returns
-            -- hasContents. Read the documented ordinary field instead of
-            -- invoking a foreign module method from insecure execution.
-            local has=module.hasContents
+            -- this ordinary field. Never invoke foreign native layout.
+            local has=call(function()return module.hasContents end)
             if not (is(shown,"boolean") and shown==false and is(has,"boolean") and has==false) then
                 return header,false
             end
         end
     end
-    return header,sawQuest and count==#container.modules
+    return header,true
 end
 local function setStockAlpha(frame,alpha)
     if not frame or not frame.SetAlpha then return end
     if stockTrackerSecretBuild() and (call(InCombatLockdown)~=false
         or call(frame.IsForbidden,frame)~=false or call(frame.IsProtected,frame)~=false) then return end
     applyingOpacity[frame]=true
-    local ok=pcall(frame.SetAlpha,frame,alpha)
+    local ok,result=pcall(frame.SetAlpha,frame,alpha)
     applyingOpacity[frame]=nil
-    return ok
+    return ok and ordinary(result) and result~=false
 end
 local function stockAlpha(frame,suppress)
     if not frame then return end
-    if stockTrackerSecretBuild() and (call(InCombatLockdown)~=false
+    local secretTracker=stockTrackerSecretBuild()
+    if secretTracker and (call(InCombatLockdown)~=false
         or call(frame.IsForbidden,frame)~=false or call(frame.IsProtected,frame)~=false) then return end
     local old=stockOpacity[frame]
     if not suppress and old==nil then return end
     local alpha=call(frame.GetAlpha,frame)
-    if stockTrackerSecretBuild() and not is(alpha,"number") then return end
+    if secretTracker then
+        if not is(alpha,"number") or alpha~=alpha or alpha<0 or alpha>1 then return end
+        if suppress then
+            if alpha==0 then return end
+            local accepted=setStockAlpha(frame,0)
+            local changed=call(frame.GetAlpha,frame)
+            if is(changed,"number") and changed==changed and changed>=0 and changed<=1 then
+                -- A fresh ordinary native repaint is a new conditional lease,
+                -- not a reason to reapply an old unrelated opacity setting.
+                if changed==0 then stockOpacity[frame]=alpha
+                else stockOpacity[frame]=nil end
+            elseif accepted then
+                -- Accepted setter, temporarily cold readback. Restore only
+                -- if this same native frame later positively exposes our zero.
+                stockOpacity[frame]=alpha
+            end
+        elseif old~=nil then
+            if alpha~=0 then stockOpacity[frame]=nil;return end
+            setStockAlpha(frame,old)
+            local restored=call(frame.GetAlpha,frame)
+            if is(restored,"number") and restored==restored and restored>0 and restored<=1 then
+                stockOpacity[frame]=nil
+            end
+        end
+        return
+    end
     if suppress then
         if not is(alpha,"number") then return end
-        if stockTrackerSecretBuild() then
-            if alpha~=0 and setStockAlpha(frame,0) then
-                local changed=call(frame.GetAlpha,frame)
-                if is(changed,"number") and changed==0 and old==nil then stockOpacity[frame]=alpha end
-            end
-        else
-            if old==nil then stockOpacity[frame]=alpha end
-            if alpha~=0 then setStockAlpha(frame,0) end
-        end
+        if old==nil then stockOpacity[frame]=alpha end
+        if alpha~=0 then setStockAlpha(frame,0) end
     elseif old~=nil then
         if alpha==old or setStockAlpha(frame,old) then stockOpacity[frame]=nil end
     end
@@ -8146,12 +8237,15 @@ local function stockRestore(frame,displayable)
     end
 end
 local function deferNativeSync()
-    if syncing or syncPending or stockLayoutPending or not (C_Timer and C_Timer.After) then return end
-    syncPending=true
-    C_Timer.After(0,function()
-        syncPending=false
+    if syncing then return end
+    if stockLayoutPending or lifecycle.stockLayoutRetry then deferStockLayoutSync();return end
+    if syncPending and not lifecycle.timerExpired(syncPending) then return end
+    local ticket={at=lifecycle.timerClock()};syncPending=ticket
+    if not lifecycle.armTimer(C_Timer and C_Timer.After,0,function()
+        if syncPending~=ticket then return end
+        syncPending=nil
         if AT.SyncBlizzardQuestHUD then AT.SyncBlizzardQuestHUD() end
-    end)
+    end,false) and syncPending==ticket then syncPending=nil end
 end
 local function stockUpdate()
     if not lifecycle.wants() then
@@ -8188,13 +8282,14 @@ local function observeStock(frame,layout)
     end
 end
 function AT.SyncBlizzardQuestHUD(presentationOnly)
-    if syncing or stockLayoutPending or (not lifecycle.wants() and not next(hiddenStock) and not next(stockOpacity)) then return end
+    if syncing or (not lifecycle.wants() and not next(hiddenStock) and not next(stockOpacity)) then return end
+    if stockLayoutPending or lifecycle.stockLayoutRetry then deferStockLayoutSync();return end
     local secretTracker=stockTrackerSecretBuild()
     -- Native Hide/Show can invoke Blizzard slide/layout callbacks from
     -- addon execution and taint the shared scenario/secret-aura update.
     local canChangeVisibility=not secretTracker and not presentationOnly and not (InCombatLockdown and InCombatLockdown())
     local questFrame,container=QuestObjectiveTracker,ObjectiveTrackerFrame
-    if not questFrame or not container then return end
+    if not ordinary(questFrame) or not ordinary(container) or not questFrame or not container then return end
     syncing=true
     -- Current Forever's EditMode anchor callbacks call the shared
     -- ObjectiveTrackerFrame:Update, which can reach the native scenario
@@ -8213,11 +8308,32 @@ function AT.SyncBlizzardQuestHUD(presentationOnly)
         -- if every nonquest module is explicitly empty, outside combat.
         -- Restore the precise owned alpha when another objective appears,
         -- the addon is disabled or the player enters Edit Mode.
-        stockAlpha(questFrame,active and not edit)
+        local previousQuest=lifecycle.stockQuestFrame
+        if previousQuest and previousQuest~=questFrame then
+            -- The named native quest module has an ordinary different
+            -- current object. Do not write an old potentially reused frame.
+            stockOpacity[previousQuest]=nil;lifecycle.stockQuestFrame=nil
+        end
+        local ownership,modules,count=lifecycle.stockMembership(container,questFrame)
+        if ownership=="current" then stockAlpha(questFrame,active and not edit)
+        elseif ownership=="foreign" then stockOpacity[questFrame]=nil end
+        if stockOpacity[questFrame]~=nil then lifecycle.stockQuestFrame=questFrame
+        elseif lifecycle.stockQuestFrame==questFrame then lifecycle.stockQuestFrame=nil end
         stockAlpha(container,false)
-        local header,questOnly=stockQuestOnlyHeader(container,questFrame)
+        local header,questOnly=stockQuestOnlyHeader(container,questFrame,modules,count)
         local previous=lifecycle.stockObjectiveHeader
-        if previous and previous~=header then stockAlpha(previous,false) end
+        if previous and previous~=header then
+            local rawHeader=call(function()return container.Header end)
+            local parent=call(previous.GetParent,previous)
+            if ordinary(rawHeader) and rawHeader and rawHeader~=previous
+                or ordinary(parent) and parent and parent~=container then
+                -- Positive native replacement/reparent is not our old
+                -- Header's owner; discard its stale opacity receipt.
+                stockOpacity[previous]=nil
+            elseif ordinary(rawHeader) and rawHeader==previous and ordinary(parent) and parent==container then
+                stockAlpha(previous,false)
+            end
+        end
         if header then
             stockAlpha(header,active and not edit and questOnly)
             if stockOpacity[header]~=nil then lifecycle.stockObjectiveHeader=header
@@ -8318,20 +8434,50 @@ function lifecycle.sync()
     local active=not not lifecycle.wants()
     local restore=not active and (next(hiddenStock)~=nil or next(stockOpacity)~=nil)
     local tickerWanted=active and not AT.db.questHUDCollapsed
-    if lifecycle.active~=active or lifecycle.restore~=restore then
+    local watcher=lifecycle.watcher
+    if lifecycle.active~=active or lifecycle.restore~=restore or lifecycle.eventsPending then
         lifecycle.active,lifecycle.restore=active,restore
-        for _,event in ipairs(lifecycle.events) do
-            if active or (restore and event=="PLAYER_REGEN_ENABLED") then
-                call(lifecycle.watcher.RegisterEvent,lifecycle.watcher,event)
-            else
-                call(lifecycle.watcher.UnregisterEvent,lifecycle.watcher,event)
+        local complete=call(watcher.IsForbidden,watcher)==false
+        if complete and lifecycle.eventHandler and call(watcher.GetScript,watcher,"OnEvent")~=lifecycle.eventHandler then
+            complete=lifecycle.accepted(watcher.SetScript,watcher,"OnEvent",lifecycle.eventHandler)
+                and call(watcher.GetScript,watcher,"OnEvent")==lifecycle.eventHandler
+        end
+        if call(watcher.IsForbidden,watcher)==false then
+            for _,event in ipairs(lifecycle.events) do
+                local wantEvent=active or restore and (event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD") or false
+                if call(watcher.IsEventRegistered,watcher,event)~=wantEvent then
+                    if not lifecycle.accepted(wantEvent and watcher.RegisterEvent or watcher.UnregisterEvent,watcher,event)
+                        or call(watcher.IsEventRegistered,watcher,event)~=wantEvent then complete=false end
+                end
             end
         end
+        lifecycle.eventsPending=not complete
     end
-    if not tickerWanted and lifecycle.ticker then
-        call(lifecycle.ticker.Cancel,lifecycle.ticker);lifecycle.ticker=nil
-    elseif tickerWanted and not lifecycle.ticker and C_Timer and C_Timer.NewTicker then
-        lifecycle.ticker=C_Timer.NewTicker(1.4,lifecycle.poll)
+    if lifecycle.ticker then
+        local ticket=lifecycle.tickerTicket
+        local now=tickerWanted and lifecycle.timerClock()
+        local stale=false
+        if now and ticket then
+            if ticket.at==nil or now<ticket.at then ticket.at=now
+            else stale=now-ticket.at>4.2 end
+        end
+        if not tickerWanted or stale then
+            lifecycle.tickerTicket=nil
+            lifecycle.timerCancel(lifecycle.ticker);lifecycle.ticker=nil
+        end
+    end
+    if tickerWanted and not lifecycle.ticker and C_Timer and is(C_Timer.NewTicker,"function") then
+        local ticket={at=lifecycle.timerClock()};local accepted,premature
+        local ok,result=pcall(C_Timer.NewTicker,1.4,function()
+            if accepted==nil then premature=true;return end
+            if accepted and lifecycle.tickerTicket==ticket then
+                ticket.at=lifecycle.timerClock()
+                lifecycle.poll()
+            end
+        end)
+        local cancel=ok and ordinary(result) and call(function()return result and result.Cancel end)
+        accepted=ok and not premature and ordinary(result) and result~=false and is(cancel,"function")
+        if accepted then lifecycle.tickerTicket=ticket;lifecycle.ticker=result end
     end
 end
 
@@ -8350,7 +8496,7 @@ function AT.RefreshQuestHUD()
     if AT.RefreshWorldQuestMobs then AT.RefreshWorldQuestMobs() end
     if not lifecycle.wants() then
         if hud and (lifecycle.active or hud:IsShown() or model or next(hiddenStock) or next(stockOpacity)) then
-            if lifecycle.timer then call(lifecycle.timer.Cancel,lifecycle.timer) end
+            if lifecycle.timer then lifecycle.timerCancel(lifecycle.timer) end
             lifecycle.timer=nil;refreshPending,initialPaintPending=nil,nil
             if AT.SetRankQuestItemTargets then AT.SetRankQuestItemTargets() end
             hud.search:ClearFocus()
@@ -8368,7 +8514,8 @@ function AT.RefreshQuestHUD()
     end
     if not hud then if AT.InitQuestHUD then AT.InitQuestHUD() end;return end
     lifecycle.sync()
-    if initialPaintPending or call(AT.IsRankQuestItemLayoutLocked) then return end
+    if initialPaintPending then pushRefresh();return end
+    if call(AT.IsRankQuestItemLayoutLocked) then return end
     local wasShown=hud:IsShown()
     local pos,name,rawMap=playerZone(true)
     local _,dungeon,insideDungeon=playerDungeon(rawMap)
@@ -8510,7 +8657,10 @@ local function releaseOnOutsideClick()
 end
 
 lifecycle.poll=function()
-            if not lifecycle.wants() or AT.db.questHUDCollapsed or not model then return end
+            if not lifecycle.wants() or AT.db.questHUDCollapsed then return end
+            if lifecycle.eventsPending then lifecycle.sync() end
+            if initialPaintPending or refreshPending and lifecycle.timerExpired(refreshPending) then pushRefresh() end
+            if not model then return end
             -- Recheck the ordinary header ownership if a protected parent
             -- could not accept a post-layout observer. No new timer.
             AT.SyncBlizzardQuestHUD()
@@ -8910,9 +9060,12 @@ function AT.InitQuestHUD()
     lifecycle.events={"PLAYER_ENTERING_WORLD","EDIT_MODE_LAYOUTS_UPDATED","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_LOG_UPDATE",
         "QUEST_ITEM_UPDATE","QUEST_FINISHED","QUEST_DETAIL","QUEST_PROGRESS","QUEST_GREETING",
         "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","SCENARIO_UPDATE","SCENARIO_CRITERIA_UPDATE","UNIT_AURA","TRACKED_ACHIEVEMENT_LIST_CHANGED","TRACKED_ACHIEVEMENT_UPDATE","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
-    watcher:SetScript("OnEvent",function(_,event,first,second)
+    lifecycle.eventHandler=function(_,event,first,second)
         if event=="EDIT_MODE_LAYOUTS_UPDATED" then deferStockLayoutSync();return end
-        if not lifecycle.wants() then if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestHUD() end;return end
+        if not lifecycle.wants() then
+            if event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD" then AT.RefreshQuestHUD() end
+            return
+        end
         if event=="SCENARIO_UPDATE" or event=="SCENARIO_CRITERIA_UPDATE" or event=="UNIT_AURA" or event=="TRACKED_ACHIEVEMENT_LIST_CHANGED" or event=="TRACKED_ACHIEVEMENT_UPDATE" then
             if event~="UNIT_AURA" or stockTrackerSecretBuild() and is(first,"string") and first=="player" then deferNativeSync() end
             return
@@ -9019,7 +9172,7 @@ function AT.InitQuestHUD()
             AT.char.zoneQuestOrigins[first]=nil
         end
         pushRefresh()
-    end)
+    end
     lifecycle.sync()
     -- Coalesce the initial layout with the login event burst instead of
     -- repeatedly repainting partially loaded data on unconditional timers.

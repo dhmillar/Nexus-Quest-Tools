@@ -20,6 +20,39 @@ local function call(fn,...)
     local ok,a,b=pcall(fn,...)
     if ok and public(a) and public(b) then return a,b end
 end
+local function accepted(fn,...)
+    if not public(fn) or type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and public(result) and result~=false
+end
+local function method(frame,key)
+    if not public(frame) or frame==nil then return end
+    return call(function()return frame[key]end)
+end
+local function observed(frame,key,...)
+    return call(method(frame,key),frame,...)
+end
+local function ownFrame(frame)
+    return frame~=nil and observed(frame,"IsForbidden")==false and observed(frame,"GetParent")==UIParent
+end
+local function writable(frame)
+    return ownFrame(frame) and observed(frame,"CanChangeProtectedState")==true
+end
+local function ownWrite(frame,key,...)
+    return writable(frame) and accepted(method(frame,key),frame,...)
+end
+local function shown(frame)return ownFrame(frame) and observed(frame,"IsShown")==true end
+local function showOwn(frame)
+    return shown(frame) or (ownWrite(frame,"Show") and shown(frame))
+end
+local function hideOwn(frame)
+    return ownFrame(frame) and (observed(frame,"IsShown")==false or
+        ownWrite(frame,"Hide") and observed(frame,"IsShown")==false)
+end
+local function finite(value)return type(value)=="number" and value==value and value>-math.huge and value<math.huge end
+local function stopDrag(frame)
+    if frame.nqtDragging and ownWrite(frame,"StopMovingOrSizing") then frame.nqtDragging=nil end
+end
 local function field(t,k)
     if public(t) and type(t)=="table" then local v=t[k];if public(v) then return v end end
 end
@@ -667,7 +700,7 @@ local function knownBrowse()
     return browse,cat,raid,state
 end
 local function active()
-    return enabled() and panel and panel:IsShown()
+    return enabled() and panel and shown(panel)
 end
 local function menu(button,options,getter,setter)
     button:SetupMenu(function(_,root)
@@ -703,10 +736,13 @@ local function makePanel()
     local title=label("GameFontNormalLarge",16,-15);title:SetText("NQT  /  Group Finder Filters")
     local drag=CreateFrame("Frame",nil,f)
     drag:SetPoint("TOPLEFT",f,"TOPLEFT",0,0);drag:SetSize(479,37);drag:EnableMouse(true);drag:RegisterForDrag("LeftButton")
-    drag:SetScript("OnDragStart",function()if active() then f:StartMoving() end end);drag:SetScript("OnDragStop",function()f:StopMovingOrSizing()end)
+    drag:SetScript("OnDragStart",function()
+        if active() and not f.nqtDragging and ownWrite(f,"StartMoving") then f.nqtDragging=true end
+    end)
+    drag:SetScript("OnDragStop",function()stopDrag(f)end)
     local close=CreateFrame("Button",nil,f,"UIPanelCloseButton")
     close:SetPoint("TOPRIGHT",f,"TOPRIGHT",-4,-4)
-    close:SetScript("OnClick",function() if not active() then return end;f.dismissed=true;f.manual=nil;f:Hide() end)
+    close:SetScript("OnClick",function() if not active() then return end;f.dismissed=true;f.manual=nil;hideOwn(f) end)
     f.subtitle=label("GameFontHighlightSmall",16,-41)
     f.subtitle:SetWidth(490);f.subtitle:SetWordWrap(false)
     local function pick(x,w)
@@ -794,7 +830,11 @@ local function makePanel()
     end)
     f.footer=label("GameFontDisableSmall",17,-391)
     f.footer:SetWidth(490);f.footer:SetWordWrap(false)
-    f:SetScript("OnHide",function()f.raidLeaderHints=nil;f.search:ClearFocus();f:StopMovingOrSizing()end)
+    f:SetScript("OnHide",function()
+        f.raidLeaderHints=nil
+        stopDrag(f)
+        accepted(method(f.search,"ClearFocus"),f.search)
+    end)
     f:Hide()
     return f
 end
@@ -803,14 +843,23 @@ local function layoutNear(f,parent)
     -- First-show placement only, based on read-only native geometry.
     local w=call(UIParent.GetWidth,UIParent)
     local left,right,top=call(parent.GetLeft,parent),call(parent.GetRight,parent),call(parent.GetTop,parent)
-    if type(w)~="number" or type(left)~="number" or type(right)~="number" or type(top)~="number" then return end
+    if not finite(w) or not finite(left) or not finite(right) or not finite(top)
+        or w<=0 or left>right or not writable(f) then return end
     if (w-right)<550 and left<550 then return end
-    f:ClearAllPoints()
-    f:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",(w-right)>=550 and right+12 or left-542,top)
+    if observed(f,"GetNumPoints")~=1 then return end
+    local ok,a,relative,relativePoint,x,y=pcall(method(f,"GetPoint"),f,1)
+    if not ok or not public(a) or not public(relative) or not public(relativePoint) or not public(x) or not public(y)
+        or a~="CENTER" or relative~=UIParent or relativePoint~="CENTER" or not finite(x) or not finite(y) then return end
+    if not ownWrite(f,"ClearAllPoints") or observed(f,"GetNumPoints")~=0 then return end
+    local px=(w-right)>=550 and right+12 or left-542
+    ownWrite(f,"SetPoint","TOPLEFT",UIParent,"BOTTOMLEFT",px,top)
+    -- If the native setter left our own frame genuinely unanchored, restore
+    -- the exact default point. Do not overwrite an unexpected current point.
+    if observed(f,"GetNumPoints")==0 then ownWrite(f,"SetPoint",a,relative,relativePoint,x,y) end
 end
 
 repaint=function(force)
-    if not panel or not panel:IsShown() or not enabled() then return end
+    if not panel or not shown(panel) or not enabled() then return end
     local f=panel
     local browse,cat,raid,categoryState=knownBrowse()
     local state=nativeSearchState(browse)
@@ -936,7 +985,7 @@ local function observe(force)
                 panel.ready.entry=nil;panel.ready:SetEnabled(false)
                 for _,row in ipairs(panel.rows) do row.entry=nil;row:Hide() end
             end
-            if not panel.manual then panel:Hide() elseif force or lostBrowse then repaint(true) end
+            if not panel.manual then hideOwn(panel);stopDrag(panel) elseif force or lostBrowse then repaint(true) end
         end
         return
     end
@@ -960,8 +1009,8 @@ local function observe(force)
     -- Dungeons switches to Raids. Keep the filter shell and choices open,
     -- but never keep the old results or their actions during the gap.
     if (category or categoryState=="loading" and f.hadSupported) and not f.dismissed or f.manual then
-        local shown=f:IsShown()
-        if not shown then f:Show() end
+        local wasShown=shown(f)
+        if not wasShown then showOwn(f) end
         -- The existing three-second expiry used by repaint must also
         -- work when the native result packet settles without an event.
         -- No result read on a closed, dismissed, loading or failed view.
@@ -970,9 +1019,9 @@ local function observe(force)
         local expired=category and state=="readable" and type(now)=="number" and now==now and now<math.huge
             and (not f.refreshRetryAt or now>=f.refreshRetryAt)
             and (not e or e.api~=C_LFGList or type(e.at)~="number" or now<e.at or now-e.at>=3)
-        if force or changed or stateChanged or not shown or expired then repaint(true) end
+        if force or changed or stateChanged or not wasShown or expired then repaint(true) end
     else
-        if f:IsShown() then repaint(true);f:Hide() end
+        if shown(f) then repaint(true);hideOwn(f);stopDrag(f) end
     end
 end
 local enableHint="Select Enable LFG Filters in NQT Settings under General."
@@ -980,20 +1029,57 @@ function AT.OpenDungeonFinderTools()
     if not enabled() then AT.Say(enableHint);return end
     if not panel then panel=makePanel() end
     panel.dismissed,panel.manual=nil,true
-    panel:Show();observe(true)
+    showOwn(panel);observe(true)
 end
 local clock,dirty=0,false
+local watchEvents={"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
+    "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD"}
+local watchPending,watchRetryAt=false,nil
+local watchScripts
+local function syncWatch()
+    if not ownFrame(watch) then return end
+    watchPending=false
+    if watchScripts then
+        for key,handler in pairs(watchScripts)do
+            if observed(watch,"GetScript",key)~=handler and
+                (not accepted(method(watch,"SetScript"),watch,key,handler) or observed(watch,"GetScript",key)~=handler) then
+                watchPending=true
+            end
+        end
+    end
+    for _,event in ipairs(watchEvents) do
+        if observed(watch,"IsEventRegistered",event)~=true then
+            if not accepted(method(watch,"RegisterEvent"),watch,event) or observed(watch,"IsEventRegistered",event)~=true then
+                watchPending=true
+            end
+        end
+    end
+    local now=call(GetTime)
+    watchRetryAt=watchPending and finite(now) and now+.5 or nil
+    showOwn(watch)
+end
+local function retryWatch()
+    local now=watchPending and call(GetTime)
+    if watchPending and finite(now) and (not watchRetryAt or now>=watchRetryAt) then syncWatch() end
+end
+local function stopWatch()
+    if not ownFrame(watch) then return end
+    hideOwn(watch)
+    local pending=false
+    for _,event in ipairs(watchEvents) do
+        if observed(watch,"IsEventRegistered",event)~=false then pending=true;break end
+    end
+    if pending then accepted(method(watch,"UnregisterAllEvents"),watch) end
+    watchPending,watchRetryAt=false,nil
+end
 function AT.RefreshDungeonFinderTools()
     if not enabled() then
-        if watch and watch:IsShown() then
-            watch:Hide()
-            watch:UnregisterAllEvents()
-        end
+        if watch then stopWatch() end
         clock,dirty,lastBrowseCategory=0,false,nil
         local f=panel
+        if f then hideOwn(f);stopDrag(f) end
         if f and not f.paused then
             f.paused=true
-            f:Hide()
             -- Retain choices only. A listing ID can be reused by a new search.
             f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
             f.manual,f.wasNative,f.observedCategory,f.dismissed,f.nativeState,f.categoryState,f.hadSupported=nil,nil,nil,nil,nil,nil,nil
@@ -1010,27 +1096,25 @@ function AT.RefreshDungeonFinderTools()
     if not watch then
         watch=CreateFrame("Frame",nil,UIParent)
         watch:Hide()
-        watch:SetScript("OnEvent",function()
-            if not enabled() then return end
+        local onEvent=function()
+            if not enabled() then stopWatch();return end
+            if not shown(watch) then showOwn(watch) end
+            retryWatch()
             dirty=true
             if panel then panel.evidence,panel.cache,panel.cacheKey=nil,nil,nil end
-        end)
-        watch:SetScript("OnUpdate",function(_,dt)
+        end
+        local onUpdate=function(_,dt)
             if not enabled() then return end
             clock=clock+dt
             if clock>=.25 then
                 clock=0
+                retryWatch()
                 observe(dirty);dirty=false
             end
-        end)
-    end
-    if not watch:IsShown() then
-        for _,event in ipairs({"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
-                "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD"}) do
-            pcall(watch.RegisterEvent,watch,event)
         end
-        watch:Show()
+        watchScripts={OnEvent=onEvent,OnUpdate=onUpdate}
     end
+    syncWatch()
     if panel and panel.paused then
         panel.paused=nil
         panel.zone:SetChecked(inZone)

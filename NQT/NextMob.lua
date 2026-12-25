@@ -2,7 +2,7 @@ local _, AT = ...
 local MAX_NATIVE_PLATES = 2048
 local DISPLAY_SECONDS = 4.0
 local ui, active, remaining, accumulator
-local request = 0
+local request, inWorld = 0, true
 
 local function usable(value, kind)
     return (not issecretvalue or not issecretvalue(value)) and type(value) == kind
@@ -31,25 +31,58 @@ local function readableUnit(unit, name, guid)
     return candidateGUID
 end
 
+local function ordinaryField(frame,key)
+    if not usable(frame,"table") then return false end
+    local ok,value=pcall(function()return frame[key]end)
+    if ok and (not issecretvalue or not issecretvalue(value)) then return true,value end
+    return false
+end
+
+local function accessible(frame)
+    local ok,forbidden=ordinaryField(frame,"IsForbidden")
+    if not ok or type(forbidden)~="function" then return false end
+    local read,value=pcall(forbidden,frame)
+    if not read or not known(value,false) then return false end
+    local contextOK,context=ordinaryField(frame,"CanBeAccessedInContext")
+    if not contextOK then return false end
+    if context==nil then return true end -- ordinary older native frame
+    if type(context)~="function" then return false end
+    local readable,allowed=pcall(context,frame)
+    return readable and known(allowed,true)
+end
+
 local function exposedToken(frame)
-    if not usable(frame,"table") or not frame.IsForbidden or not known(frame:IsForbidden(),false) then return end
-    if type(frame.GetUnit)=="function" then
-        local u=frame:GetUnit()
-        if not usable(u,"nil") then
-            if usable(u,"string") and u:match("^nameplate%d+$") then return u end
-            return
+    if not accessible(frame) then return end
+    local knownGetter,getter=ordinaryField(frame,"GetUnit")
+    if not knownGetter then return end
+    local function token(value)
+        return usable(value,"string") and value:match("^nameplate%d+$")~=nil
+    end
+    if getter~=nil then
+        if type(getter)~="function" then return end
+        local read,value=pcall(getter,frame)
+        if read and token(value) then return value end
+        -- A current native nil/secret/error/false result never borrows a
+        -- retained token from the pooled frame. Ordinary absent method
+        -- alone supports the coherent historical fields below.
+        return
+    end
+    local found
+    for _,key in ipairs({"unitToken","namePlateUnitToken"})do
+        local readable,u=ordinaryField(frame,key)
+        if not readable then return end
+        if u~=nil then
+            if not token(u) or found and found~=u then return end
+            found=u
         end
     end
-    for _,key in ipairs({"unitToken","namePlateUnitToken"})do
-        local u=frame[key]
-        if usable(u,"string") and u:match("^nameplate%d+$") then return u end
-    end
+    return found
 end
 
 local function pointForPlate(unit,expected)
     local frame = C_NamePlate.GetNamePlateForUnit(unit,false)
     if not usable(frame,"table") or frame~=expected or exposedToken(frame)~=unit then return end
-    if not frame or not frame.IsForbidden or not known(frame:IsForbidden(),false) or not known(frame:IsVisible(),true) then return end
+    if not known(frame:IsVisible(),true) then return end
     -- A shown native frame can still be fully transparent. Only an
     -- ordinary positive effective alpha proves its art is visible.
     local alpha=type(frame.GetEffectiveAlpha)=="function" and frame:GetEffectiveAlpha()
@@ -67,7 +100,10 @@ end
 
 local function conceal()
     active = nil
-    if ui then ui:Hide() end
+    if ui then
+        local readable,hide=ordinaryField(ui,"Hide")
+        if readable and type(hide)=="function" then pcall(hide,ui) end
+    end
 end
 
 function AT.CancelNextMobHint()
@@ -75,15 +111,40 @@ function AT.CancelNextMobHint()
     conceal()
 end
 
+local function ownParent()
+    local readable,getter=ordinaryField(ui,"GetParent")
+    if not readable then return false end
+    if getter==nil then return true end -- older ordinary surface, we created it under UIParent
+    if type(getter)~="function" then return false end
+    local ok,parent=pcall(getter,ui)
+    return ok and (not issecretvalue or not issecretvalue(parent)) and rawequal(parent,UIParent)
+end
+local function pointMatches(x,y)
+    local readable,getter=ordinaryField(ui,"GetPoint")
+    if not readable then return false end
+    if getter==nil then return nil end
+    if type(getter)~="function" then return false end
+    local ok,a,b,c,dx,dy=pcall(getter,ui,1)
+    return ok and usable(a,"string") and (not issecretvalue or not issecretvalue(b)) and usable(c,"string")
+        and a=="BOTTOM" and rawequal(b,UIParent) and c=="BOTTOMLEFT"
+        and numeric(dx) and numeric(dy) and math.abs(dx-x)<.001 and math.abs(dy-y-13)<.001
+end
 local function drawAt(x, y)
-    if active.x~=x or active.y~=y then
+    if not ownParent() then conceal();return end
+    if active.x~=x or active.y~=y or pointMatches(x,y)==false then
         local ok,result=pcall(ui.ClearAllPoints,ui)
         if not ok or (issecretvalue and issecretvalue(result)) or result==false then conceal();return end
         ok,result=pcall(ui.SetPoint,ui,"BOTTOM", UIParent, "BOTTOMLEFT", x, y + 13)
-        if not ok or (issecretvalue and issecretvalue(result)) or result==false then conceal();return end
+        if not ok or (issecretvalue and issecretvalue(result)) or result==false
+            or pointMatches(x,y)==false then conceal();return end
         active.x,active.y=x,y
     end
-    if not ui:IsShown() then ui:Show() end
+    local ok,shown=pcall(ui.IsShown,ui)
+    if not ok or not usable(shown,"boolean") then conceal();return end
+    if not shown then
+        local shownOK,result=pcall(ui.Show,ui)
+        if not shownOK or (issecretvalue and issecretvalue(result)) or result==false then conceal() end
+    end
 end
 
 local function update(_, dt)
@@ -120,8 +181,12 @@ local function ensureHint()
     ui:SetScript("OnUpdate", update)
     ui:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
     ui:RegisterEvent("PLAYER_ENTERING_WORLD")
+    ui:RegisterEvent("PLAYER_LEAVING_WORLD")
     ui:SetScript("OnEvent", function(_, event, unit)
-        if event == "PLAYER_ENTERING_WORLD" or active and usable(unit,"string") and unit == active.unit then conceal() end
+        if event=="PLAYER_LEAVING_WORLD" or event=="PLAYER_ENTERING_WORLD" then
+            inWorld=event=="PLAYER_ENTERING_WORLD"
+            AT.CancelNextMobHint()
+        elseif active and usable(unit,"string") and unit==active.unit then conceal() end
     end)
     ui:Hide()
 end
@@ -163,7 +228,7 @@ function AT.ShowNextMobHint(name)
     request = request + 1
     local generation = request
     conceal()
-    if not (AT.db and AT.db.enabled and AT.db.nextMobHint ~= false and
+    if not (inWorld and AT.db and AT.db.enabled and AT.db.nextMobHint ~= false and
         C_NamePlate and type(C_NamePlate.GetNamePlateForUnit)=="function"
         and type(C_NamePlate.GetNamePlates)=="function" and UnitIsTapDenied and UnitGUID and
         usable(name,"string")) then return end
@@ -180,13 +245,18 @@ function AT.ShowNextMobHint(name)
     end)
     if not ok or not usable(currentGUID,"string") then return end
     local function deferred()
-        if generation ~= request or not AT.db or not AT.db.enabled or AT.db.nextMobHint == false then return end
+        if generation ~= request or not inWorld or not AT.db or not AT.db.enabled or AT.db.nextMobHint == false then return end
         local latest = UnitGUID("target")
         if not usable(latest,"string") or latest ~= currentGUID then return end
         renderCandidates(name, currentGUID)
     end
     -- Capture pre-press marker/tag status above; scan only once the native macro completes.
     if C_Timer and type(C_Timer.After)=="function" then
+        -- Install the hidden frame's native world-event observer before
+        -- accepting the deferred render, including a first-ever request.
+        -- Otherwise a loading transition can preserve stale target/plate
+        -- aliases long enough for a queued callback to resurrect old art.
+        ensureHint()
         local accepted,premature,consumed
         local scheduled,result=pcall(C_Timer.After,0,function()
             if accepted==nil then premature=true;return end

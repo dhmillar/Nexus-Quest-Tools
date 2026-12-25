@@ -644,35 +644,145 @@ end
 
 local targetSounds = { 567453, 567520 }
 local mutedSounds = {}
-local muteGeneration = 0
-local function releaseSounds(generation,attempt)
-    if generation~=muteGeneration then return end
-    for sound in pairs(mutedSounds) do
-        local ok,result=pcall(UnmuteSoundFile,sound)
-        if ok and not private(result) and result~=false then mutedSounds[sound]=nil end
+local muteGeneration,muteTicket,attempts,remaining=0,nil,0,nil
+local soundWatch,watchActive
+local releaseSounds,watchUpdate,watchEvent
+local soundEvents={"PLAYER_LOGOUT","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED"}
+local delays={.12,.12,.25,.5,1}
+local function soundState(sound)
+    if type(IsSoundFileMuted)~="function" then return nil,false end
+    local ok,state=pcall(IsSoundFileMuted,sound)
+    if ok and not private(state) and type(state)=="boolean" then return state,true end
+    return nil,true
+end
+local function observed(frame,key,...)
+    if not frame or private(frame) then return end
+    local ok,fn=pcall(function()return frame[key]end)
+    if not ok or private(fn) or type(fn)~="function" then return end
+    local got,value=pcall(fn,frame,...)
+    if got and not private(value) then return value end
+end
+local function watchWrite(frame,key,...)
+    if observed(frame,"IsForbidden")~=false then return false end
+    local got,fn=pcall(function()return frame[key]end)
+    if not got or private(fn) or type(fn)~="function" then return false end
+    local ok,result=pcall(fn,frame,...)
+    return ok and not private(result) and result~=false
+end
+local function scriptMatches(key,fn)
+    if not soundWatch then return false end
+    local got,method=pcall(function()return soundWatch.GetScript end)
+    if not got or private(method) or type(method)~="function" then return false end
+    local ok,value=pcall(method,soundWatch,key)
+    return ok and not private(value) and value==fn
+end
+local function setWatchScript(key,fn)
+    if not soundWatch then return false end
+    return scriptMatches(key,fn) or watchWrite(soundWatch,"SetScript",key,fn) and scriptMatches(key,fn)
+end
+local function retireWatch(all)
+    remaining=nil;watchActive=false
+    setWatchScript("OnUpdate",nil)
+    if all and soundWatch then
+        for _,event in ipairs(soundEvents)do
+            if observed(soundWatch,"IsEventRegistered",event)==true then
+                watchWrite(soundWatch,"UnregisterEvent",event)
+            end
+        end
+        setWatchScript("OnEvent",nil)
     end
-    if next(mutedSounds) and attempt<2 then
-        nativeAfter(.12,function()releaseSounds(generation,attempt+1)end)
+end
+local function prepareWatch()
+    if not soundWatch then
+        local ok,frame=pcall(CreateFrame,"Frame",nil,UIParent)
+        if not ok or private(frame) or not frame then return false end
+        soundWatch=frame
+    end
+    if observed(soundWatch,"IsForbidden")~=false or observed(soundWatch,"GetParent")~=UIParent
+        or observed(soundWatch,"IsShown")~=true or not setWatchScript("OnEvent",watchEvent)
+        or not setWatchScript("OnUpdate",watchUpdate) then return false end
+    for _,event in ipairs(soundEvents)do
+        if observed(soundWatch,"IsEventRegistered",event)~=true and
+            (not watchWrite(soundWatch,"RegisterEvent",event) or observed(soundWatch,"IsEventRegistered",event)~=true) then
+            return false
+        end
+    end
+    return true
+end
+local function scheduleRelease(generation,ticket,delay)
+    return nativeAfter(delay,function()releaseSounds(generation,ticket,false)end)
+end
+releaseSounds=function(generation,ticket,logout)
+    if generation~=muteGeneration or ticket~=muteTicket then return end
+    muteTicket=nil;remaining=nil
+    for sound,receipt in pairs(mutedSounds)do
+        local state,known=soundState(sound)
+        if state==false then mutedSounds[sound]=nil
+        elseif state==true or not known and receipt=="legacy" then
+            local ok,result=pcall(UnmuteSoundFile,sound)
+            local after,observable=soundState(sound)
+            if after==false or not observable and receipt=="legacy" and ok and not private(result) and result~=false then mutedSounds[sound]=nil end
+        end
+    end
+    if not next(mutedSounds) then retireWatch(true);return end
+    attempts=attempts+1
+    local delay=not logout and delays[attempts]
+    if delay then
+        local nextTicket={}
+        muteTicket=nextTicket;remaining=delay+.05
+        -- This is an already-owned mute. If the native retry timer is
+        -- rejected, the short-lived update receipt is still responsible.
+        scheduleRelease(generation,nextTicket,delay)
+    else
+        -- No permanent polling if the native sound provider genuinely refuses.
+        -- Retain only this sound receipt and existing passive lifecycle events.
+        retireWatch(false)
+    end
+end
+watchUpdate=function(_,elapsed)
+    if not watchActive then return end
+    if not next(mutedSounds) then retireWatch(true);return end
+    if not remaining or not muteTicket or private(elapsed) or type(elapsed)~="number" or elapsed~=elapsed
+        or elapsed<=0 or elapsed>=math.huge then return end
+    remaining=remaining-elapsed
+    if remaining<=0 then releaseSounds(muteGeneration,muteTicket,false) end
+end
+watchEvent=function(_,event)
+    if not next(mutedSounds) then retireWatch(true);return end
+    if event=="PLAYER_LOGOUT" or event=="PLAYER_ENTERING_WORLD" or not muteTicket then
+        local ticket=muteTicket or {}
+        muteTicket=ticket
+        releaseSounds(muteGeneration,ticket,event=="PLAYER_LOGOUT")
     end
 end
 function AT.MuteTargetMacroSounds()
     if not (AT.db and AT.db.quietTarget and type(MuteSoundFile)=="function" and type(UnmuteSoundFile)=="function") then return end
-    -- Acquire the short mute only after an ordinary release timer accepts.
-    -- A rejected extra keypress must not invalidate the earlier release.
-    local generation=muteGeneration+1
-    if not nativeAfter(.12,function()releaseSounds(generation,0)end) then return end
-    muteGeneration=generation
+    -- Acquire only when both native release receipts are ready. A rejected
+    -- extra keypress never invalidates an already-owned short mute.
+    if not prepareWatch() then if not next(mutedSounds) then retireWatch(true) end;return end
+    local generation,ticket=muteGeneration+1,{}
+    if not scheduleRelease(generation,ticket,.12) then
+        if not next(mutedSounds) then retireWatch(true) end
+        return
+    end
+    muteGeneration,muteTicket,attempts,remaining,watchActive=generation,ticket,0,.17,true
     for _,sound in ipairs(targetSounds) do
-        local owned=not mutedSounds[sound]
-        if owned and type(IsSoundFileMuted)=="function" then
-            local ok,state=pcall(IsSoundFileMuted,sound)
-            owned=ok and not private(state) and state==false
-        end
-        if owned then
-            local ok,result=pcall(MuteSoundFile,sound)
-            if ok and not private(result) and result~=false then mutedSounds[sound]=true end
+        if not mutedSounds[sound] then
+            local before,known=soundState(sound)
+            if before==false or not known then
+                local ok,result=pcall(MuteSoundFile,sound)
+                local after=soundState(sound)
+                -- A positive observed own state change needs cleanup even
+                -- if the native setter returned an inconsistent receipt.
+                -- The historical no-accessor path only accepts a native
+                -- acknowledged call, never an assumed pre-muted state.
+                if before==false and after==true or ok and not private(result) and result~=false and after~=false then
+                    mutedSounds[sound]=known and "observed" or "legacy"
+                end
+            end
         end
     end
+    if not next(mutedSounds) then muteTicket=nil;retireWatch(true) end
 end
 
 local lastTagHint = -math.huge

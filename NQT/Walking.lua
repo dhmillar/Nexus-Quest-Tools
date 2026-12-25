@@ -2131,6 +2131,11 @@ function AT.WaypointArrivalReached(point,yards,native)
         -- selected pin belongs to an interior micro/dungeon chart. A close
         -- position, or a prior surface distance, cannot prove that floor.
         if not goodPlace(point) or not verifiedArrivalChart(C_Map,point.map) then return false end
+        -- Current native waypoints carry only XY; even a cached walking
+        -- distance cannot prove which represented stacked floor the
+        -- player selected. Withhold auto-clear, never select a floor.
+        local layered,raisedUnproved=safe(AT.IsCurrentLayeredWaypointArrivalAmbiguous,point)
+        if layered==true or raisedUnproved==true then return false end
         -- Stormwind 71542/71619 have no independent proof of the clicked floor.
         -- Neither an approach nor a coincident XY may clear a stock pin.
         if point.map==1453 then

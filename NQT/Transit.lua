@@ -4026,6 +4026,7 @@ end
 local function sameOwner(s)
     return sameActor(s) and (not s.request.isCurrent or safe(s.request.isCurrent)==true)
         and (not s.zephrasQuest or exactZephrasOwner(s.zephrasQuest,s.zephrasSource,s.side,s.request.goal))
+        and (not s.fixedTransferSourceCurrent or safe(s.fixedTransferSourceCurrent)==true)
 end
 local function completePopup(s)
     if not s or not s.popup then return end
@@ -4288,7 +4289,8 @@ local function publish(s,position,remainingWalkYards)
     if leg.kind=="walk" then later=s.result.legs[s.legIndex+1] end
     local k=later and later.kind
     if not s.result.recommended and not s.result.approachOnly then clearPopup(s);return end
-    if not later or (k~="flight" and k~="boat" and k~="zeppelin" and k~="skycutter") then completePopup(s);return end
+    if not later or (k~="flight" and k~="boat" and k~="zeppelin" and k~="skycutter"
+        and not ((k=="lift" or k=="portal") and s.result.fixedTransferVicinity==true)) then completePopup(s);return end
     local stage=leg.kind=="walk" and "approach" or s.phase or "boarding"
     local d=gap(position or s.request.origin,later.from)
     -- No false precision: the moving route owner can supply the exact
@@ -4857,6 +4859,222 @@ local function sameWorldFlightBound(s,g,done)
     nextFlight()
 end
 
+-- Fixed dry vicinities of independently sourced public lifts/portals.
+-- Keep moving-platform and actual trigger geometry out of the path;
+-- unknown final access/ride/teleport segments have no route or ETA.
+local transferPointFields={"map","wx","wy","z","layer","name","i","j","component",
+    "triggerID","triggerWX","triggerWY","triggerZ","triggerRadius"}
+local function transferPointReceipt(p)
+    if not ordinary(p) or type(p)~="table" then return end
+    local r={source=p}
+    for _,k in ipairs(transferPointFields) do r[k]=field(p,k) end
+    return r
+end
+local function captureTransferSource(kind,key,side)
+    local data=AT[key]
+    local entries=field(data,"pairs")
+    local receipt={}
+    if ordinary(entries) and type(entries)=="table" and #entries<=4 then
+        for i=1,#entries do
+            local row=field(entries,i)
+            receipt[i]={source=row,id=field(row,"id"),name=field(row,"name"),
+                lower=transferPointReceipt(field(row,"lower")),upper=transferPointReceipt(field(row,"upper"))}
+        end
+    end
+    return {kind=kind,key=key,side=side,data=data,entries=entries,receipt=receipt}
+end
+local publicTransferSources={
+    captureTransferSource("lift","NQTPublicLiftApproaches","Horde"),
+    captureTransferSource("portal","NQTPublicPortalApproaches","Alliance"),
+}
+local function publicTransferSourceCurrent(src)
+    local data,entries,receipt=src.data,src.entries,src.receipt
+    if not ordinary(data) or type(data)~="table" or AT[src.key]~=data or field(data,"pairs")~=entries
+        or field(data,"build")~=71619 or field(data,"world")~=1 or field(data,"side")~=src.side
+        or #receipt==0 or #entries~=#receipt then return false end
+    for i,r in ipairs(receipt) do
+        local row=field(entries,i)
+        if row~=r.source or field(row,"id")~=r.id or field(row,"name")~=r.name then return false end
+        for _,k in ipairs({"lower","upper"}) do
+            local a,b=field(row,k),r[k]
+            if not b or a~=b.source then return false end
+            for _,v in ipairs(transferPointFields) do if field(a,v)~=b[v] then return false end end
+        end
+    end
+    return true
+end
+local function publicTransferVicinity(s,g,done)
+    local src
+    for _,source in ipairs(publicTransferSources) do
+        if source.side==s.side and publicTransferSourceCurrent(source) then src=source;break end
+    end
+    if not src then done();return end
+    local pairs,kind=src.entries,src.kind
+    local resolve,reverse=AT.GetTransitTaxiDryStand,AT.RequestTransitArrivalCosts
+    local origin,goalPoint=s.request.origin,s.request.goal
+    if s.groundOnly or not s.nativeGround or not s.request.adjacentTransfer
+        or g.start.world~=1 or g.goal.world~=1 or origin.map==goalPoint.map
+        or type(resolve)~="function" or type(reverse)~="function" or reverse~=s.arrivalCost
+        or s.walkCost~=AT.RequestTransitGroundCosts or not publicTransferSourceCurrent(src) then done();return end
+    local function dry(p)
+        local q=safe(resolve,p)
+        if checkedPoint(q) and num(q.z) and num(q.layer) then return q end
+    end
+    local function sameDry(a,b) return samePoint(a,b) and a.layer==b.layer end
+    local function fixed(raw)
+        local m,x,y,z,layer,name=field(raw,"map"),field(raw,"wx"),field(raw,"wy"),
+            field(raw,"z"),field(raw,"layer"),field(raw,"name")
+        if not positiveID(m) or not num(x) or not num(y) or not num(z) or not num(layer)
+            or layer<0 or layer>63 or layer%1~=0 or type(name)~="string"
+            or #name<1 or #name>180 or name:find("[%c|]") then return end
+        local p=roundPoint(m,1,x,y,name,z)
+        local q=p and dry(p)
+        if not q or q.map~=m or q.z~=z or q.layer~=layer then return end
+        local w,X,Y=pointWorld(q)
+        if w~=1 or (x-X)^2+(y-Y)^2>1 then return end
+        if kind=="portal" then
+            -- The sampled dry node is deliberately outside the exact
+            -- native trigger radius. It is not a teleport endpoint or a
+            -- fabricated access edge through an unmodeled threshold.
+            local id,tx,ty,tz,r=field(raw,"triggerID"),field(raw,"triggerWX"),field(raw,"triggerWY"),
+                field(raw,"triggerZ"),field(raw,"triggerRadius")
+            if not positiveID(id) or not num(tx) or not num(ty) or not num(tz)
+                or not num(r) or r<=0 or r>30 or math.abs(z-tz)>3 then return end
+            local gap=(x-tx)^2+(y-ty)^2
+            if gap<=(r+1)^2 or gap>30^2 then return end
+        end
+        return q
+    end
+    local actualOrigin,actualGoal=dry(origin),dry(goalPoint)
+    if not actualOrigin or not actualGoal or not num(origin.z) or origin.z==0
+        or math.abs(origin.z-actualOrigin.z)>3 then done();return end
+    local function body()
+        if safe(C_Map and C_Map.GetBestMapForUnit,"player")~=origin.map
+            or safe(IsInInstance)~=false or safe(IsIndoors)~=false or safe(IsFalling)~=false or safe(IsSwimming)~=false
+            or safe(IsFlying)~=false or safe(UnitOnTaxi,"player")~=false
+            or safe(UnitInVehicle,"player")~=false or safe(UnitIsDeadOrGhost,"player")~=false then return end
+        local x,y,z,w=safe(UnitPosition,"player")
+        local u,v=coordinates(safe(C_Map.GetPlayerMapPosition,origin.map,"player"))
+        if not num(x) or not num(y) or not num(z) or z==0 or w~=1 or not num(u) or not num(v) then return end
+        local p={map=origin.map,x=u,y=v,z=z,world=1}
+        if not checkedPoint(p) then return end
+        local W,X,Y=pointWorld(p)
+        if W~=1 or (X-x)^2+(Y-y)^2>1 then return end
+        local n=dry(p)
+        local nw,nx,ny
+        if n then nw,nx,ny=pointWorld(n) end
+        if nw~=1 or (nx-x)^2+(ny-y)^2>6^2 or math.abs(z-n.z)>3 then return end
+        return p,n
+    end
+    local function current()
+        if not sameOwner(s) or not publicTransferSourceCurrent(src)
+            or AT.GetTransitTaxiDryStand~=resolve or AT.RequestTransitGroundCosts~=s.walkCost
+            or AT.RequestTransitArrivalCosts~=reverse then return end
+        local p,n=body()
+        -- Ordinary sub-cell motion still has exactly the same source
+        -- ground-cost endpoint. A new dry cell requires a new route.
+        if p and sameDry(n,actualOrigin) then return p end
+    end
+    local function unavailable()
+        if not sameOwner(s) then stop(s,"stale",false);return end
+        local p,n=body()
+        if p and not sameDry(n,actualOrigin) and type(s.request.onReplan)=="function" then
+            local replan=s.request.onReplan
+            local reason=kind.."_origin_changed"
+            stop(s,reason,false);safe(replan,s.routeKey,s.jobID,reason)
+        else done() end
+    end
+    if not current() then unavailable();return end
+    local function pair(row)
+        local id=field(row,"id")
+        if type(id)~="string" or #id<1 or #id>100 or not id:match("^[a-z0-9%-]+$") then return end
+        local low,up=fixed(field(row,"lower")),fixed(field(row,"upper"))
+        if not low or not up or low.map==up.map or kind=="lift" and up.z-low.z<15 then return end
+        if kind=="portal" and field(field(row,"lower"),"triggerID")==field(field(row,"upper"),"triggerID") then return end
+        local ab,ba=kind=="lift" and "up" or "lower-to-upper",kind=="lift" and "down" or "upper-to-lower"
+        if origin.map==low.map and goalPoint.map==up.map then return low,up,kind..":"..id..":"..ab
+        elseif origin.map==up.map and goalPoint.map==low.map then return up,low,kind..":"..id..":"..ba end
+    end
+    local options,boards,seen={},{},{}
+    for i=1,#pairs do
+        local row=field(pairs,i)
+        local a,b,key=pair(row)
+        if a and b then
+            if seen[key] then done();return end
+            seen[key]=true
+            local d1,d2=gap(actualOrigin,a),gap(actualGoal,b)
+            if d1 and d2 and d1<=650 and d2<=650 then
+                options[#options+1]={row=row,a=a,b=b,key=key};boards[#boards+1]=a
+            end
+        end
+    end
+    if #options==0 then done();return end
+    local function costs(provider,from,targets,callback)
+        local replied=false
+        local function reply(rows)
+            if replied then return end
+            replied=true;s.cancelWalk=nil
+            if not sameOwner(s) then stop(s,"stale",false);return end
+            schedule(function()
+                if current() then callback(rows or {}) else unavailable() end
+            end)
+        end
+        local ok,cancel=pcall(provider,copyPoint(from),targets,reply,function()return sameOwner(s)end)
+        if not ok then reply({})
+        elseif not replied then
+            if type(cancel)=="function" then s.cancelWalk=cancel else reply({}) end
+        end
+    end
+    costs(s.walkCost,origin,boards,function(rows)
+        local proven,arrival={},{}
+        for i,v in ipairs(options) do
+            local cost=field(rows,i)
+            if num(cost) and cost>=0 and cost<=2000 then
+                v.yards=cost;proven[#proven+1]=v;arrival[#arrival+1]=v.b
+            end
+        end
+        if #proven==0 then done();return end
+        -- The default reverse provider verifies the original forward
+        -- arrival-to-goal edge policy. No reverse path is fabricated.
+        costs(reverse,goalPoint,arrival,function(rows2)
+            local chosen,best
+            for i,v in ipairs(proven) do
+                local cost=field(rows2,i)
+                if num(cost) and cost>=0 and cost<=2000 then
+                    local sum=v.yards+cost
+                    if not best or sum<best or sum==best and v.key<chosen.key then chosen,best=v,sum end
+                end
+            end
+            local live=current()
+            if not live then unavailable();return end
+            if not chosen or not sameDry(actualOrigin,dry(origin))
+                or not sameDry(actualGoal,dry(goalPoint)) then done();return end
+            local a,b,key=pair(chosen.row)
+            -- Captured data record, exact source identity and native typed
+            -- dry coordinates must still match immediately at publication.
+            local present=false
+            for i=1,#pairs do if field(pairs,i)==chosen.row then present=true;break end end
+            if not present or key~=chosen.key or not sameDry(a,chosen.a) or not sameDry(b,chosen.b) then done();return end
+            local yards=chosen.yards
+            s.fixedTransferSourceCurrent=function()
+                return publicTransferSourceCurrent(src) and AT.GetTransitTaxiDryStand==resolve
+                    and AT.RequestTransitGroundCosts==s.walkCost and AT.RequestTransitArrivalCosts==reverse
+            end
+            s.result={routeKey=s.routeKey,jobID=s.jobID,
+                legs={{kind="walk",from=copyPoint(live),to=copyPoint(a),seconds=yards/s.speed,
+                    maxSeconds=yards/s.speed,distanceYards=yards},
+                    {kind=kind,from=copyPoint(a),to=copyPoint(b),edgeKey=key,
+                        walkStand=copyPoint(a),arrivalStand=copyPoint(b),approachOnly=true}},
+                recommended=false,hasTransit=true,approachOnly=true,fixedTransferVicinity=true,
+                liftVicinity=kind=="lift",portalVicinity=kind=="portal",
+                comparisonComplete=false,boardingGapUnmapped=true,arrivalGapUnmapped=true,
+                groundSeconds=false,sameWorldDisconnected=true}
+            s.legIndex=1;s.phase="boarding";s.delivered=true
+            publish(s,live);safe(s.callback,s.result)
+        end)
+    end)
+end
+
 local function finish(s,g,best,parents,unknown,ground)
     if not sameOwner(s) then stop(s,"stale",false);return end
     local goal=g.goal
@@ -4966,7 +5184,9 @@ local function solve(s,g)
     if g.start.world~=g.goal.world then ground=false;nextNode()
     else
         costs(g.start,{g.goal},function()
-            if ground==nil then sameWorldFlightBound(s,g,nextNode) else nextNode() end
+            if ground==nil then sameWorldFlightBound(s,g,nextNode)
+            elseif ground==false then publicTransferVicinity(s,g,nextNode)
+            else nextNode() end
         end)
     end
 end
@@ -5042,6 +5262,7 @@ function AT.GetTransitWalkingGoal(routeKey,jobID)
     if not s or not sameOwner(s) or s.routeKey~=routeKey or s.jobID~=jobID or not s.result
         or (not s.result.recommended and not s.result.approachOnly) then return end
     local leg=s.result.legs[s.legIndex]
+    if s.result.fixedTransferVicinity and s.suspendedVisual then return end
     if leg and leg.kind=="walk" then return copyPoint(leg.to),s.legIndex,#s.result.legs end
 end
 function AT.GetTransitLegState(routeKey,jobID)
@@ -5070,6 +5291,25 @@ function AT.CancelTransitJourney(routeKey,jobID)
     if s and (routeKey==nil or s.routeKey==routeKey and s.jobID==jobID) then stop(s,"cancelled",false);return true end
     return false
 end
+-- A fixed transfer's far-side observation must be an actual current
+-- dry source floor, not a native zero/secret altitude placeholder.
+function AT.IsFixedTransferDryPose(position)
+    if not checkedPoint(position) or not num(position.z) or position.z==0
+        or safe(IsInInstance)~=false or safe(IsIndoors)~=false or safe(IsFalling)~=false or safe(IsSwimming)~=false
+        or safe(IsFlying)~=false or safe(UnitOnTaxi,"player")~=false
+        or safe(UnitInVehicle,"player")~=false or safe(UnitIsDeadOrGhost,"player")~=false
+        or safe(C_Map and C_Map.GetBestMapForUnit,"player")~=position.map then return false end
+    local u,v=coordinates(safe(C_Map.GetPlayerMapPosition,position.map,"player"))
+    if not num(u) or not num(v) or math.abs(u-position.x)>.00001 or math.abs(v-position.y)>.00001 then return false end
+    local x,y,z,w=safe(UnitPosition,"player")
+    local W,X,Y=pointWorld(position)
+    local dry=safe(AT.GetTransitTaxiDryStand,position)
+    local V,U,J
+    if checkedPoint(dry) then V,U,J=pointWorld(dry) end
+    return num(x) and num(y) and num(z) and z~=0 and num(w) and W==w and V==w
+        and math.abs(z-position.z)<=.10 and (x-X)^2+(y-Y)^2<=1
+        and num(dry.z) and math.abs(z-dry.z)<=3 and (x-U)^2+(y-J)^2<=6^2 or false
+end
 function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
     local s=active
     if not s or s.routeKey~=routeKey or s.jobID~=jobID then return nil,"stale" end
@@ -5084,6 +5324,54 @@ function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
     local moving=taxi==true or exactTransport~=nil
     local d=gap(position,leg.to)
     local at=gap(position,leg.from)
+    local function fixedFarSide(transfer)
+        return s.result.fixedTransferVicinity and transfer and transfer.walkStand and transfer.arrivalStand
+            and position.map==transfer.arrivalStand.map and position.map~=transfer.walkStand.map
+    end
+    local function waitFixedFloor()
+        local now=safe(GetTime)
+        if not num(now) or s.fixedFarSideAt and (now<s.fixedFarSideAt or now-s.fixedFarSideAt>=12) then
+            -- Retire the old private journey, not the native marker.
+            -- The coordinator holds only the exact owner until a new
+            -- readable physical floor can initiate a fresh job.
+            stop(s,"fixed_transfer_floor_unknown",false)
+            return "position_timeout"
+        end
+        s.fixedFarSideAt=s.fixedFarSideAt or now
+        if not s.suspendedVisual then safe(AT.SuspendTransitJourney,routeKey,jobID) end
+        return "position",s.legIndex
+    end
+    local function fixedFarSideState(transfer)
+        if not fixedFarSide(transfer) then return end
+        -- An independently observed dry body elsewhere in the actual
+        -- destination chart may also be a manual relocation. Replan
+        -- from that positive location, never infer a portal/lift ride.
+        if not moving and safe(AT.IsFixedTransferDryPose,position)==true then
+            local replan=s.request.onReplan
+            stop(s,"fixed_transfer_relocation",false);safe(replan,routeKey,jobID,"fixed_transfer_relocation")
+            return "replan"
+        end
+        -- A different chart is not physical height/floor evidence.
+        return waitFixedFloor()
+    end
+    -- A transient observation may return to the original chart. Restore
+    -- the same private journey only on a newly positive dry body; an
+    -- unreadable floor cannot resurrect its former UI.
+    if s.fixedFarSideAt and safe(AT.IsFixedTransferDryPose,position)~=true then
+        return waitFixedFloor()
+    end
+    local transfer=leg.kind=="walk" and s.result.legs[s.legIndex+1] or leg
+    if s.result.fixedTransferVicinity and transfer and transfer.walkStand and transfer.arrivalStand
+        and position.map~=transfer.walkStand.map and position.map~=transfer.arrivalStand.map then
+        -- A positively observed unrelated chart also retires an obsolete
+        -- departure without pretending that the fixed transfer occurred.
+        if not moving and safe(AT.IsFixedTransferDryPose,position)==true then
+            local replan=s.request.onReplan
+            stop(s,"fixed_transfer_relocation",false);safe(replan,routeKey,jobID,"fixed_transfer_relocation")
+            return "replan"
+        end
+        return waitFixedFloor()
+    end
     if leg.kind=="walk" then
         local fromWorld,nowWorld=pointWorld(leg.from),pointWorld(position)
         if fromWorld~=nil and nowWorld~=nil and nowWorld~=fromWorld then
@@ -5100,13 +5388,15 @@ function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
         -- the first boarding-stand refresh. Only an independently proven
         -- opposite-shore body location can retire this same-world walk.
         if s.result.sameWorldDisconnected and s.result.approachOnly and nextLeg
-            and (nextLeg.kind=="boat" or nextLeg.kind=="zeppelin") and not moving
-            and safe(AT.IsTransitApproachPositionChanged,nextLeg.walkStand,nextLeg.arrivalStand,nextLeg.arrivalVehicleAnchor)==true then
+            and (nextLeg.kind=="boat" or nextLeg.kind=="zeppelin" or (nextLeg.kind=="lift" or nextLeg.kind=="portal") and s.result.fixedTransferVicinity) and not moving
+            and safe(AT.IsTransitApproachPositionChanged,nextLeg.walkStand,nextLeg.arrivalStand,
+                s.result.fixedTransferVicinity and nextLeg.arrivalStand or nextLeg.arrivalVehicleAnchor)==true then
             local replan=s.request.onReplan
             stop(s,"approach_position_changed",false);safe(replan,routeKey,jobID,"approach_position_changed")
             return "replan"
         end
-        local boardingNow=nextLeg and d and d<=35 and
+        if fixedFarSide(nextLeg) then return fixedFarSideState(nextLeg) end
+        local boardingNow=not s.result.fixedTransferVicinity and nextLeg and d and d<=35 and
             (nextLeg.kind=="flight" and taxi==true or exactTransport~=nil and exactTransport==nextLeg.edgeKey)
         local reached
         if s.result.departureOnly then
@@ -5124,22 +5414,24 @@ function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
         if nearOrigin then s.armed=true end
         -- Taxi phase and explicit transport-identity observation are
         -- positive evidence. UnitInVehicle by itself is not boat identity.
-        local aboard=leg.kind=="flight" and taxi==true or exactTransport~=nil and exactTransport==leg.edgeKey
+        local aboard=not s.result.fixedTransferVicinity and (leg.kind=="flight" and taxi==true or exactTransport~=nil and exactTransport==leg.edgeKey)
         if s.armed and aboard then s.phase="aboard";s.sawBoard=true end
         if leg.kind=="flight" and not s.sawBoard and taxi==false and at and at>150 then s.armed=nil end
         local worldA=pointWorld(leg.from)
         local worldB=pointWorld(leg.to)
         local worldNow=pointWorld(position)
         local mapArrival=worldA~=nil and worldB~=nil and worldA~=worldB and worldNow==worldB
-        local arrived=d and d<=35 and s.armed and not moving and
+        local arrived=not s.result.fixedTransferVicinity and d and d<=35 and s.armed and not moving and
             (s.sawBoard or mapArrival and (leg.kind=="boat" or leg.kind=="zeppelin" or leg.kind=="skycutter" or leg.kind=="portal")
                 or leg.kind=="tram" and position.map==leg.to.map and position.map~=leg.from.map)
         if s.result.sameWorldDisconnected and s.armed and not moving
-            and safe(AT.IsTransitApproachPositionChanged,leg.walkStand,leg.arrivalStand,leg.arrivalVehicleAnchor)==true then
+            and safe(AT.IsTransitApproachPositionChanged,leg.walkStand,leg.arrivalStand,
+                s.result.fixedTransferVicinity and leg.arrivalStand or leg.arrivalVehicleAnchor)==true then
             local replan=s.request.onReplan
             stop(s,"approach_position_changed",false);safe(replan,routeKey,jobID,"approach_position_changed")
             return "replan"
         end
+        if fixedFarSide(leg) then return fixedFarSideState(leg) end
         if s.result.departureOnly and worldNow~=nil and worldA~=nil and worldNow~=worldA and not moving then
             local replan=s.request.onReplan
             stop(s,"approach_position_changed",false);safe(replan,routeKey,jobID,"approach_position_changed")
@@ -5168,6 +5460,7 @@ function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
         end
     end
     if not s.result.legs[s.legIndex] then clearPopup(s);return "complete" end
+    s.fixedFarSideAt=nil
     publish(s,position,field(observation,"walkingDistanceYards"))
     return s.phase,s.legIndex
 end

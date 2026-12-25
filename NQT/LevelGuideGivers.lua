@@ -15,6 +15,43 @@ AT.LevelGuideWorldStartAreas={
 -- https://www.wowhead.com/forever/quest=96084/somethings-in-the-water
 -- https://foreverquestlog.com/quests/96084/
 AT.LevelGuideQuestGivers={
+ -- Current quest-specific published Odd Child actor/map from two source records, not a native observation.
+ [92109]={{1436,.428,.728,1,249713,"Odd Child"}},
+ [92110]={{1436,.428,.728,1,249713,"Odd Child"}},
+ -- Source exact Skeleton Key Horde starter roles; 5511 actor intentionally unresolved.
+ [838]={{1420,0.8313,0.6894,2,10837,"High Executor Derrington"}},
+ [964]={{1420,0.8328,0.6923,2,11057,"Apothecary Dithers"}},
+ [5514]={{1420,0.8328,0.6923,2,11057,"Apothecary Dithers"}},
+ [5802]={{1446,0.5149,0.2874,2,5411,"Krinkle Goodsteel"}},
+ [5804]={{1420,0.8328,0.6923,2,11057,"Apothecary Dithers"}},
+ -- Source exact Skeleton Key Alliance starter roles and existing corroborated endpoints.
+ [5533]={{1422,0.427,0.8403,1,10838,"Commander Ashlam Valorfist"}},
+ [5537]={{1422,0.4266,0.8377,1,11056,"Alchemist Arbington"}},
+ [5538]={{1422,0.4266,0.8377,1,11056,"Alchemist Arbington"}},
+ [5801]={{1446,0.5149,0.2874,1,5411,"Krinkle Goodsteel"}},
+ [5803]={{1422,0.4266,0.8377,1,11056,"Alchemist Arbington"}},
+ [5505]={{1422,0.4266,0.8377,1,11056,"Alchemist Arbington"}},
+ -- Source current quest roles and matching bundled ForeverVerifiedEndpoints actor/object charts; no new observation claim.
+ [5215]={{1422,0.427,0.8403,1,10838,"Commander Ashlam Valorfist",0}},
+ [5237]={{1422,0.427,0.8403,1,10838,"Commander Ashlam Valorfist",0}},
+ [5216]={{1422,0.4297,0.845,1,11053,"High Priestess MacDonnell",0}},
+ [5219]={{1422,0.4297,0.845,1,11053,"High Priestess MacDonnell",0}},
+ [5222]={{1422,0.4297,0.845,1,11053,"High Priestess MacDonnell",0}},
+ [5225]={{1422,0.4297,0.845,1,11053,"High Priestess MacDonnell",0}},
+ [5217]={{1422,0.3725,0.5678,1,176361,"Scourge Cauldron",1}},
+ [5220]={{1422,0.4618,0.519,1,177289,"Scourge Cauldron",1}},
+ [5223]={{1422,0.5302,0.6561,1,176393,"Scourge Cauldron",1}},
+ [5226]={{1422,0.6254,0.5847,1,176392,"Scourge Cauldron",1}},
+ [5228]={{1420,0.8313,0.6894,2,10837,"High Executor Derrington",0}},
+ [5238]={{1420,0.8313,0.6894,2,10837,"High Executor Derrington",0}},
+ [5229]={{1420,0.8304,0.7191,2,11055,"Shadow Priestess Vandis",0}},
+ [5231]={{1420,0.8304,0.7191,2,11055,"Shadow Priestess Vandis",0}},
+ [5233]={{1420,0.8304,0.7191,2,11055,"Shadow Priestess Vandis",0}},
+ [5235]={{1420,0.8304,0.7191,2,11055,"Shadow Priestess Vandis",0}},
+ [5230]={{1422,0.3725,0.5678,2,176361,"Scourge Cauldron",1}},
+ [5232]={{1422,0.4618,0.519,2,177289,"Scourge Cauldron",1}},
+ [5234]={{1422,0.5302,0.6561,2,176393,"Scourge Cauldron",1}},
+ [5236]={{1422,0.6254,0.5847,2,176392,"Scourge Cauldron",1}},
  -- QuestieDB 1.1.6 identity; cross-checked Forever Quest Log and independently observed EG position.
  [94890]={{2548,0.3066,0.4902,1,258023,"Sergeant Riftan"}},
  [94891]={{2548,0.3066,0.4902,1,258023,"Sergeant Riftan"}},
@@ -34,6 +71,9 @@ AT.LevelGuideQuestGivers={
  [5382]={{1422,.7019,.7383,0,11216,"Eva Sarkhoff"}},
  [5515]={{1422,.7019,.7383,0,11216,"Eva Sarkhoff"}},
  [5384]={{1422,.7019,.7383,0,11216,"Eva Sarkhoff"}},
+ [5461]={{1422,.7057,.7411,0,11286,"Magistrate Marduke"}},
+ [5462]={{1422,.7057,.7411,0,11286,"Magistrate Marduke"}},
+ [5466]={{1422,.7057,.7411,0,11286,"Magistrate Marduke"}}, -- exact current quest source and corroborated existing actor chart
  [4133]={{1458,.4994,.6839,2,5204,"Apothecary Zinge"}},
  [6132]={{1443,.3384,.5357,0,12277,"Melizza Brimbuzzle"}},
  [1003]={{1439,.5128,.2458,1,17184,"Buzzbox 323",1}},
@@ -752,6 +792,10 @@ AT.LevelGuideQuestGivers={
  [1444]={{1425,0.3381,0.7524,0,5598,"Atal'ai Exile"}},
  [1445]={{1435,0.4787,0.5501,2,1443,"Fel'zerul"}},
  [1446]={{1425,0.3381,0.7524,0,5598,"Atal'ai Exile"}},
+ [1450]={{1425,0.1181,0.4676,1,5635,"Falstad Wildhammer"}},
+ [1451]={{1425,0.0975,0.4447,1,5636,"Gryphon Master Talonaxe"}},
+ [1452]={{1425,0.2694,0.4859,1,5634,"Rhapsody Shindigger"}},
+ [1469]={{1425,0.2694,0.4859,1,5634,"Rhapsody Shindigger"}}, -- exact current quest-scoped source; actor chart from existing signed endpoints
  [1463]={{1411,0.4239,0.6912,2,5887,"Canaga Earthcaller"}},
  [1481]={{1443,0.5224,0.5358,2,4498,"Maurin Bonesplitter"}},
  [1482]={{1443,0.5224,0.5358,2,4498,"Maurin Bonesplitter"}},
@@ -920,6 +964,7 @@ AT.LevelGuideQuestGivers={
  [3376]={{1412,0.4453,0.7727,2,3209,"Brave Windfeather"}},
  [3380]={{1444,0.7442,0.4346,2,8115,"Witch Doctor Uzer'i"}},
  [3444]={{1446,0.5274,0.4589,0,7771,"Marvon Rivetseeker"}},
+ [3445]={{1444,0.3183,0.4561,1,7900,"Angelas Moonbreeze"}}, -- current 71619 quest-specific published starter
  [3446]={{1446,0.5275,0.4595,0,7771,"Marvon Rivetseeker"}},
  [3447]={{1446,0.5275,0.4595,0,7771,"Marvon Rivetseeker"}},
  [3505]={{1447,0.2232,0.5138,2,8576,"Ag'tor Bloodfist"}},
@@ -1441,6 +1486,7 @@ AT.LevelGuideQuestGivers={
  [92880]={{2521,0.696,0.671,0,252378,"Yorana Windyreed"}},
  [92881]={{2521,0.6623,0.7665,0,252383,"Valennia Stormfist"}},
  [92909]={{1436,0.5156,0.3223,1,253395,"Ozwin Ironsprocket"}},
+ [92911]={{1436,0.5156,0.3223,1,253395,"Ozwin Ironsprocket"}},
  [92947]={{2521,0.6119,0.7097,0,253844,"Valennia Stormfist"}},
  [92959]={{2482,0.5366,0.8431,0,248366,"Fraxinus"}},
  [92960]={{2482,0.4382,0.3229,0,263406,"Elaena Moonwhisper"}},
@@ -4112,6 +4158,10 @@ AT.LevelGuideMoreOffers={
  [1444]={{1425,0.3381,0.7524,0,5598,"Atal'ai Exile",0}},
  [1445]={{1435,0.4787,0.5501,2,1443,"Fel'zerul",0}},
  [1446]={{1425,0.3381,0.7524,0,5598,"Atal'ai Exile",0}},
+ [1450]={{1425,0.1181,0.4676,1,5635,"Falstad Wildhammer",0}},
+ [1451]={{1425,0.0975,0.4447,1,5636,"Gryphon Master Talonaxe",0}},
+ [1452]={{1425,0.2694,0.4859,1,5634,"Rhapsody Shindigger",0}},
+ [1469]={{1425,0.2694,0.4859,1,5634,"Rhapsody Shindigger",0}},
  [1463]={{1411,0.4239,0.6912,2,5887,"Canaga Earthcaller",0}},
  [1481]={{1443,0.5224,0.5358,2,4498,"Maurin Bonesplitter",0}},
  [1482]={{1443,0.5224,0.5358,2,4498,"Maurin Bonesplitter",0}},
@@ -4290,6 +4340,7 @@ AT.LevelGuideMoreOffers={
  [3376]={{1412,0.4453,0.7727,2,3209,"Brave Windfeather",0}},
  [3380]={{1444,0.7442,0.4346,2,8115,"Witch Doctor Uzer'i",0}},
  [3444]={{1446,0.5274,0.4589,0,7771,"Marvon Rivetseeker",0}},
+ [3445]={{1444,0.3183,0.4561,1,7900,"Angelas Moonbreeze",0}}, -- current 71619 quest-specific published starter
  [3446]={{1446,0.5275,0.4595,0,7771,"Marvon Rivetseeker",0}},
  [3447]={{1446,0.5275,0.4595,0,7771,"Marvon Rivetseeker",0}},
  [3505]={{1447,0.2232,0.5138,2,8576,"Ag'tor Bloodfist",0}},
@@ -4845,6 +4896,7 @@ AT.LevelGuideMoreOffers={
  [92880]={{2521,0.696,0.671,0,252378,"Yorana Windyreed",0}},
  [92881]={{2521,0.6623,0.7665,0,252383,"Valennia Stormfist",0}},
  [92909]={{1436,0.5156,0.3223,1,253395,"Ozwin Ironsprocket",0}},
+ [92911]={{1436,0.5156,0.3223,1,253395,"Ozwin Ironsprocket",0}},
  [92914]={{2652,0.4368,0.3453,0,577959,"Shen'dralar Pylon",1}},
  [92947]={{2521,0.6119,0.7097,0,253844,"Valennia Stormfist",0}},
  [92959]={{2482,0.5366,0.8431,0,248366,"Fraxinus",0}},
@@ -5437,6 +5489,13 @@ AT.LevelGuideQuestGivers[567]={{1424,.6249,.1974,2,2008,"Dangerous!",1}}
 AT.LevelGuideHistoricalStartLeads={
  [86615]={{1425,.119,.468,1,270054,"Tove Redstone"}},
  [86620]={{1425,.098,.445,1,5636,"Gryphon Master Talonaxe"}},
+ -- Prior-build native player interaction (1.60.1.71542, Dec21):
+ -- 2 sources, 4 windows explicitly offered both quest IDs by Leonid.
+ -- Efficient Games d342e7ac... NPC dataset, SHA256
+ -- a4c84885eb2ec0e6e7993c7844a15808e30d950fb8eefae805349c4f12e1c538.
+ -- Preview leads only; no current 71619 actor observation.
+ [5463]={{1423,.7186,.4834,0,11036,"Leonid Barthalomew the Revered"}},
+ [5465]={{1423,.7186,.4834,0,11036,"Leonid Barthalomew the Revered"}},
 }
 
 -- Item-level Forever starter differs from the quest packet's provided item.
@@ -5447,4 +5506,4 @@ AT.LevelGuideHistoricalStartLeads={
 -- The legacy recorded #909 uses the same item/name and cannot supply that proof.
 -- The native Horde moulding requires its own #94973 slot metadata.
 -- Native Bijou reports are distinct identity-checked starters.
-AT.LiveOnlyItemStarterWitnesses={[5791]=1100,[275985]=97267,[16782]=6922,[267137]=94973,[12652]=4983,[12770]=5002,[17008]=6522,[10682]=3523,[10441]=6981,[274077]=96337,[14381]=5724,[16408]=1918,[9250]=2876,[4926]=819,[10621]=3513,[5099]=883,[5102]=884,[5103]=885,[5138]=897,[16305]=2,[16303]=23,[16304]=24,[5877]=1148,[12564]=4881,[11463]=4281,[9370]=2978,[18969]=7735,[18972]=7738,[8623]=351,[8704]=485,[8705]=2766} -- Current Forever native item starters: Befouled Water Globe #1918, Ship Schedule #2876 require exact current slot quest identity.
+AT.LiveOnlyItemStarterWitnesses={[2874]=373,[255155]=92910,[247834]=91741,[5791]=1100,[275985]=97267,[16782]=6922,[267137]=94973,[12652]=4983,[12770]=5002,[17008]=6522,[10682]=3523,[10441]=6981,[274077]=96337,[14381]=5724,[16408]=1918,[9250]=2876,[4926]=819,[10621]=3513,[5099]=883,[5102]=884,[5103]=885,[5138]=897,[16305]=2,[16303]=23,[16304]=24,[5877]=1148,[12564]=4881,[11463]=4281,[9370]=2978,[18969]=7735,[18972]=7738,[8623]=351,[8704]=485,[8705]=2766} -- Current Forever native item starters: Befouled Water Globe #1918, Ship Schedule #2876 require exact current slot quest identity.

@@ -34,7 +34,7 @@ local defaults={WARRIOR="might",PALADIN="kings",HUNTER="might",ROGUE="might",PRI
 local choices={"kings","might","wisdom","light","sanctuary","skip"}
 local choiceLabels={kings="Blessing of Kings",might="Blessing of Might",wisdom="Blessing of Wisdom",
     light="Blessing of Light",sanctuary="Blessing of Sanctuary",skip="Skip"}
-local overlay,preview,watcher,queued,nextAction,syncedBody,clicker
+local overlay,preview,watcher,queued,nextAction,syncedBody,clicker,clickerDraft
 local function ordinary(v)
     return not issecretvalue or not issecretvalue(v)
 end
@@ -392,7 +392,8 @@ local function makePlan(class)
             local identity=nameKey(name,realm)
             local castUnit=(spell.mode=="unit" and unit or "player")
             list[#list+1]={id=spell.id,name=spell.name,icon=spell.icon,unit=castUnit,
-                identity=identity,who=spell.mode=="group" and "Nearby party" or name or "You"}
+                identity=identity,recipientName=name,recipientRealm=realm,recipientGUID=castUnit~="player" and call(UnitGUID,unit) or nil,
+                who=spell.mode=="group" and "Nearby party" or name or "You"}
             return true
         end
     end
@@ -522,55 +523,152 @@ local function draw(plan)
     overlay:EnableMouse(preview==true)
     overlay:SetShown(preview==true or entry~=nil)
 end
+-- Secure setup is legal only with a positive ordinary unlocked observation.
+-- A refused native call cannot be treated as an armed clickable action.
+local function frameGetterMatches(frame,key,expected,optional)
+    local known,method=pcall(function()return frame[key]end)
+    if not known or not ordinary(method) then return false end
+    if method==nil then return optional==true end
+    if type(method)~="function" then return false end
+    local ok,value=pcall(method,frame)
+    return ok and ordinary(value) and rawequal(value,expected)
+end
+local function secureCall(fn,...)
+    local frame=select(1,...)
+    if call(InCombatLockdown)~=false or type(fn)~="function" or not ordinary(frame)
+        or not frameGetterMatches(frame,"IsForbidden",false,false)
+        or not frameGetterMatches(frame,"CanChangeProtectedState",true,false) then return false end
+    local ok,result=pcall(fn,...)
+    return ok and ordinary(result) and result~=false
+end
+local function mouseMatches(frame,expected)
+    return frameGetterMatches(frame,"IsMouseEnabled",expected,false)
+        and frameGetterMatches(frame,"IsMouseClickEnabled",expected,false)
+end
+local function secureMouse(frame,enabled)
+    return secureCall(frame.EnableMouse,frame,enabled) and mouseMatches(frame,enabled)
+end
+local function entryCurrent(entry)
+    if not entry or type(entry.unit)~="string" or type(entry.id)~="number" or type(entry.name)~="string" or entry.name=="" then return false end
+    if entry.unit=="player" then return call(UnitIsDeadOrGhost,"player")==false end
+    if type(entry.recipientName)~="string" or entry.recipientName=="" or call(UnitExists,entry.unit)~=true or call(UnitCanAssist,"player",entry.unit)~=true
+        or call(UnitIsDeadOrGhost,entry.unit)~=false or call(UnitIsConnected,entry.unit)~=true then return false end
+    local name,realm=currentName(entry.unit)
+    if name~=entry.recipientName or realm~=entry.recipientRealm then return false end
+    -- Name assignment normalization is intentionally separate from exact
+    -- native click identity; use captured ordinary raw complete name/realm
+    -- and GUID where exposed, never infer a hidden GUID.
+    return type(entry.recipientGUID)~="string" or entry.recipientGUID=="" or call(UnitGUID,entry.unit)==entry.recipientGUID
+end
+local function attributeMatches(frame,key,value)
+    local ok,method=pcall(function()return frame.GetAttribute end)
+    if not ok or not ordinary(method) then return false end
+    if method==nil then return false end -- current secure attribute must be readable
+    if type(method)~="function" then return false end
+    local got,current=pcall(method,frame,key)
+    return got and ordinary(current) and current==value
+end
+local function secureAttribute(frame,key,value)
+    return secureCall(frame.SetAttribute,frame,key,value) and attributeMatches(frame,key,value)
+end
+local function clearReminderClick(frame)
+    frame.bound=nil
+    local mouseOff=secureMouse(frame,false)
+    local disarmed=secureAttribute(frame,"type1",nil)
+    local hidden=secureCall(frame.Hide,frame) and call(frame.IsShown,frame)==false
+    local spell=secureAttribute(frame,"spell1",nil)
+    local unit=secureAttribute(frame,"unit1",nil)
+    return mouseOff and disarmed and hidden and spell and unit
+end
+local function secureGeometryMatches(frame,x,y,w,h)
+    local function near(a,b)return type(a)=="number" and a==a and math.abs(a-b)<=.01 end
+    local known,method=pcall(function()return frame.GetPoint end)
+    if not known or not ordinary(method) then return false end
+    if method==nil then return false end
+    if method~=nil then
+        if type(method)~="function" then return false end
+        local ok,a,b,c,d,e=pcall(method,frame,1)
+        if not (ok and ordinary(a) and ordinary(b) and ordinary(c) and ordinary(d) and ordinary(e)
+            and a=="CENTER" and rawequal(b,UIParent) and c=="BOTTOMLEFT" and near(d,x) and near(e,y)) then return false end
+    end
+    local width,height=call(frame.GetSize,frame)
+    return near(width,w) and near(height,h)
+end
 local function updateReminderClick(entry)
-    if not clicker or call(InCombatLockdown) then return end
-    if preview or not entry or not entry.unit or not entry.id or not overlay:IsShown() then
-        clicker.bound=nil;clicker:Hide();clicker:SetAttribute("type1",nil)
-        clicker:SetAttribute("spell1",nil);clicker:SetAttribute("unit1",nil)
+    if not clicker or call(InCombatLockdown)~=false then return end
+    if not frameGetterMatches(clicker,"GetParent",UIParent,false)
+        or not attributeMatches(clicker,"state-nqtbuffcombat","free") then clearReminderClick(clicker);return end
+    if preview or not entryCurrent(entry) or not overlay:IsShown() then
+        clearReminderClick(clicker)
         return
     end
     local x,y=call(overlay.GetCenter,overlay)
     local w,h=call(overlay.GetSize,overlay)
-    if type(x)~="number" or type(y)~="number" or type(w)~="number" or type(h)~="number" then return end
+    local function finite(n)return type(n)=="number" and n==n and math.abs(n)<math.huge end
+    if not (finite(x) and finite(y) and finite(w) and finite(h) and w>0 and h>0) then clearReminderClick(clicker);return end
     local scale=AT.GetSmartBuffAppearance()
+    if not finite(scale) or scale<=0 then clearReminderClick(clicker);return end
     local old=clicker.bound
-    if not old or old.unit~=entry.unit or old.id~=entry.id or not clicker:IsShown() then
-        clicker:SetAttribute("type1","spell")
-        clicker:SetAttribute("spell1",entry.name)
-        clicker:SetAttribute("unit1",entry.unit)
+    local changed=not old or old.unit~=entry.unit or old.id~=entry.id or not clicker:IsShown()
+        or not attributeMatches(clicker,"type1","spell") or not attributeMatches(clicker,"spell1",entry.name)
+        or not attributeMatches(clicker,"unit1",entry.unit) or not mouseMatches(clicker,true)
+    local moving=clicker.x~=x*scale or clicker.y~=y*scale or clicker.w~=w*scale or clicker.h~=h*scale
+        or not secureGeometryMatches(clicker,x*scale,y*scale,w*scale,h*scale)
+    if changed or moving then
+        if not clearReminderClick(clicker) then return end
+        if moving then
+            if not secureCall(clicker.ClearAllPoints,clicker)
+                or not secureCall(clicker.SetPoint,clicker,"CENTER",UIParent,"BOTTOMLEFT",x*scale,y*scale)
+                or not secureCall(clicker.SetSize,clicker,w*scale,h*scale)
+                or not secureGeometryMatches(clicker,x*scale,y*scale,w*scale,h*scale) then return end
+            clicker.x,clicker.y,clicker.w,clicker.h=x*scale,y*scale,w*scale,h*scale
+        end
+        -- Publish the action only after spell and target are both confirmed.
+        if not secureAttribute(clicker,"spell1",entry.name) or not secureAttribute(clicker,"unit1",entry.unit)
+            or not secureAttribute(clicker,"type1","spell") then clearReminderClick(clicker);return end
     end
+    if not secureCall(clicker.Show,clicker) or call(clicker.IsShown,clicker)~=true
+        or not entryCurrent(entry) or not attributeMatches(clicker,"state-nqtbuffcombat","free")
+        or not attributeMatches(clicker,"spell1",entry.name) or not attributeMatches(clicker,"unit1",entry.unit)
+        or not attributeMatches(clicker,"type1","spell") or not secureGeometryMatches(clicker,x*scale,y*scale,w*scale,h*scale)
+        or ((changed or moving or not mouseMatches(clicker,true)) and not secureMouse(clicker,true)) then clearReminderClick(clicker);return end
     clicker.bound=entry
-    if clicker.x~=x*scale or clicker.y~=y*scale or clicker.w~=w*scale or clicker.h~=h*scale then
-        clicker.x,clicker.y,clicker.w,clicker.h=x*scale,y*scale,w*scale,h*scale
-        clicker:ClearAllPoints()
-        clicker:SetPoint("CENTER",UIParent,"BOTTOMLEFT",clicker.x,clicker.y)
-        clicker:SetSize(clicker.w,clicker.h)
-    end
-    clicker:Show()
 end
 local function createReminderClicker()
-    if type(RegisterStateDriver)~="function" or call(InCombatLockdown) then return end
-    local b=call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
+    if type(RegisterStateDriver)~="function" or call(InCombatLockdown)~=false then return end
+    local b=clickerDraft or call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
     if not b then return end
-    b:Hide();b:EnableMouse(true);b:SetFrameStrata("HIGH")
-    b:SetFrameLevel(overlay:GetFrameLevel()+3)
-    b:RegisterForClicks("LeftButtonUp","RightButtonUp")
-    b:SetAttribute("useOnKeyDown",false)
-    b:SetAttribute("_onstate-nqtbuffcombat",[[
+    clickerDraft=b -- Reuse an unarmed hidden draft if native setup was refused.
+    if not frameGetterMatches(b,"GetParent",UIParent,false) or not clearReminderClick(b) or not secureCall(b.SetFrameStrata,b,"HIGH")
+        or not secureCall(b.SetFrameLevel,b,overlay:GetFrameLevel()+3)
+        or not secureCall(b.RegisterForClicks,b,"LeftButtonUp","RightButtonUp")
+        or not secureAttribute(b,"useOnKeyDown",false) then return end
+    local driverBody=[[
         if newstate == "locked" then
             self:SetAttribute("type1",nil)
             self:SetAttribute("spell1",nil)
             self:SetAttribute("unit1",nil)
             self:Hide()
         end
-    ]])
-    if not pcall(RegisterStateDriver,b,"nqtbuffcombat","[combat] locked; free") then return end
-    b:SetScript("PreClick",function(_,button)
-        if button=="LeftButton" and not InCombatLockdown() then AT.RefreshSmartBuff() end
-    end)
-    b:SetScript("PostClick",function(self,button)
+    ]]
+    if not secureAttribute(b,"_onstate-nqtbuffcombat",driverBody)
+        or not secureCall(RegisterStateDriver,b,"nqtbuffcombat","[combat] locked; free")
+        or not attributeMatches(b,"state-nqtbuffcombat","free") then return end
+    if not secureCall(b.SetScript,b,"PreClick",function(self,button)
+        if button~="LeftButton" or call(InCombatLockdown)~=false then return end
+        local before=self.bound
+        if not entryCurrent(before) then clearReminderClick(self);return end
+        AT.RefreshSmartBuff()
+        local after=self.bound
+        -- A current physical click is for the displayed action, not a
+        -- newly occupied party slot or different queued spell.
+        if not after or before.unit~=after.unit or before.id~=after.id or before.identity~=after.identity
+            or before.recipientName~=after.recipientName or before.recipientRealm~=after.recipientRealm
+            or before.recipientGUID~=after.recipientGUID then clearReminderClick(self) end
+    end) then return end
+    if not secureCall(b.SetScript,b,"PostClick",function(self,button)
         local entry=self.bound
-        if button=="RightButton" and entry and AT.IsSmartBuffPaladin() and not InCombatLockdown() then
+        if button=="RightButton" and entry and AT.IsSmartBuffPaladin() and call(InCombatLockdown)==false then
             local name,realm=currentName(entry.unit)
             local identity,shown=nameKey(name,realm)
             -- Do not assign to a different character if the raid slot changed.
@@ -584,17 +682,18 @@ local function createReminderClicker()
                 end
             end)
         end
-    end)
-    b:SetScript("OnEnter",function(self)
+    end) then return end
+    if not secureCall(b.SetScript,b,"OnEnter",function(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self,"ANCHOR_TOP")
         GameTooltip:SetText("Click to cast")
         if AT.IsSmartBuffPaladin() then GameTooltip:AddLine("Right-click to assign this character's blessing.") end
         GameTooltip:Show()
-    end)
-    b:SetScript("OnLeave",function(self)
+    end) then return end
+    if not secureCall(b.SetScript,b,"OnLeave",function(self)
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-    end)
+    end) then return end
+    clickerDraft=nil
     return b
 end
 local idleMacro="# No buff to cast"
@@ -769,7 +868,7 @@ function AT.RefreshSmartBuff()
     local enabled=AT.db.enabled~=false and AT.db.smartBuffEnabled==true
     local class=shortClass()
     local hunter=AT.db.enabled~=false and class=="HUNTER"
-    local fighting=not not call(InCombatLockdown)
+    local fighting=call(InCombatLockdown)~=false
     refreshBuffWatch(enabled,hunter,fighting and (syncedBody~=nil or clicker~=nil))
     local plan=enabled and makePlan(class) or nil
     local melee=enabled and class=="HUNTER" and hunterMeleeReminder()
@@ -785,6 +884,7 @@ function AT.RefreshSmartBuff()
     end
 end
 function AT.PickupSmartBuffMacro()
+    if call(InCombatLockdown)~=false then return false,"Leave combat before setting up Smart Buff." end
     if not AT.db or AT.db.enabled==false then return false,"Enable NQT first." end
     if shortClass()~="HUNTER" and AT.db.smartBuffEnabled~=true then return false,"Enable Smart Buff in Classes first." end
     if shortClass()=="ROGUE" then return false,"Rogue poison reminders do not apply or choose poisons for you." end

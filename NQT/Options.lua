@@ -1,5 +1,6 @@
 local _, AT = ...
-local panel, minimapButton, checks, status, primaryChoice, targetStatus
+local panel,minimapButton,checks,status,primaryChoice,targetStatus
+local updateMinimap,minimapHiddenByUs,minimapLayoutDirty
 local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
 local playerILVLOpen
 local ammoPreviewButton
@@ -40,6 +41,7 @@ local function questTitle(id)
 end
 local function refreshPanel()
     if not panel or not panel:IsShown() then return end
+    if (minimapHiddenByUs or minimapLayoutDirty) and updateMinimap then updateMinimap(nil,minimapHiddenByUs and "recovery" or "layout") end
     for key, check in pairs(checks) do
         check:SetChecked(AT.db[key])
         local subDungeon = key == "dungeonMapMinimap" or key == "dungeonPositionAutoOpen" or key == "dungeonPositionShowSelf" or key == "dungeonPositionShowParty"
@@ -1206,18 +1208,109 @@ local function buildPanel()
     showPage(1)
 end
 
-local function updateMinimap()
-    local angle = math.rad(AT.db.minimapAngle % 360)
-    local radius = Minimap:GetWidth() / 2 + 4
-    minimapButton:ClearAllPoints()
-    minimapButton:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle)*radius, math.sin(angle)*radius)
+local minimapGeometry,minimapDrag,sizeTicket
+local function miniPlain(v)return not issecretvalue or not issecretvalue(v)end
+local function miniNumber(v)
+    if miniPlain(v) and type(v)=="number" and v==v and v>-math.huge and v<math.huge then return v end
 end
-
+local function miniRead(fn,...)
+    if not miniPlain(fn) or type(fn)~="function" then return end
+    local ok,a,b=pcall(fn,...)
+    if not ok then return end
+    if not miniPlain(a) then a=nil end
+    if not miniPlain(b) then b=nil end
+    return a,b
+end
+local function miniAccepted(fn,...)
+    if not miniPlain(fn) or type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and miniPlain(result) and result~=false
+end
+local function miniFlag(frame,key,expected)
+    local ok,fn=pcall(function()return frame[key]end)
+    return ok and miniPlain(fn) and (fn==nil or type(fn)=="function" and miniRead(fn,frame)==expected)
+end
+local function miniOwner()
+    local b,map=minimapButton,Minimap
+    local locked=miniRead(InCombatLockdown)
+    return b and map and miniPlain(map) and (locked==true or locked==false)
+        and rawequal(miniRead(b.GetParent,b),map) and miniFlag(b,"IsForbidden",false)
+        and miniFlag(b,"CanChangeProtectedState",true) and (locked==false or miniFlag(b,"IsProtected",false))
+end
+local function miniPoint(x,y)
+    local b=minimapButton
+    if not b or miniRead(b.GetNumPoints,b)~=1 or not miniPlain(b.GetPoint) or type(b.GetPoint)~="function" then return false end
+    local ok,a,parent,anchor,u,v=pcall(b.GetPoint,b,1)
+    return ok and miniPlain(a) and miniPlain(parent) and miniPlain(anchor) and miniNumber(u) and miniNumber(v)
+        and a=="CENTER" and rawequal(parent,Minimap) and anchor=="CENTER" and math.abs(u-x)<=.01 and math.abs(v-y)<=.01
+end
+local function setMiniPoint(x,y,forceClear)
+    local b=minimapButton
+    if not miniOwner() then return false end
+    if forceClear and not miniAccepted(b.ClearAllPoints,b) then return false end
+    return miniAccepted(b.SetPoint,b,"CENTER",Minimap,"CENTER",x,y) and miniPoint(x,y)
+end
+updateMinimap=function(wanted,mode)
+    if not miniOwner() or not AT.db then return false end
+    local w=miniNumber(miniRead(Minimap.GetWidth,Minimap))
+    if not w or w<=0 then return false end
+    local saved=miniNumber(AT.db.minimapAngle)
+    local angle=(miniNumber(wanted) or saved or 220)%360
+    local radius=w/2+4
+    local radians=math.rad(angle)
+    local x,y=math.cos(radians)*radius,math.sin(radians)*radius
+    if not miniNumber(x) or not miniNumber(y) then return false end
+    local old=minimapGeometry
+    if old and not rawequal(old.map,Minimap) then old=nil;minimapGeometry=nil end
+    local oldStill=old and miniPoint(old.x,old.y)
+    -- Never seize a placement changed by another minimap owner during a
+    -- passive resize. Only the user's actual drag can replace that anchor.
+    if old and not oldStill and mode~="drag" and not minimapHiddenByUs then minimapLayoutDirty=nil;return false end
+    if not (oldStill and math.abs(old.x-x)<=.01 and math.abs(old.y-y)<=.01) then
+        if not setMiniPoint(x,y,not oldStill) then
+            if old and (miniPoint(old.x,old.y) or setMiniPoint(old.x,old.y,true)) then return false end
+            if miniOwner() and miniAccepted(minimapButton.Hide,minimapButton) then minimapHiddenByUs=true end
+            return false
+        end
+    end
+    minimapGeometry={map=Minimap,x=x,y=y,angle=angle};minimapLayoutDirty=nil
+    if saved~=angle then AT.db.minimapAngle=angle end
+    if minimapHiddenByUs and miniAccepted(minimapButton.Show,minimapButton) then minimapHiddenByUs=nil end
+    return true
+end
+local function stopMiniDrag(self)
+    if minimapDrag and minimapDrag.button==self then self.nqtDragRelease=minimapDrag;minimapDrag=nil end
+    local locked=miniRead(InCombatLockdown)
+    if self==minimapButton and (locked==false or locked==true) and miniFlag(self,"IsForbidden",false)
+        and miniFlag(self,"CanChangeProtectedState",true) and (locked==false or miniFlag(self,"IsProtected",false)) then
+        miniAccepted(self.SetScript,self,"OnUpdate",nil)
+    end
+end
+local function queueMiniLayout()
+    minimapLayoutDirty=true
+    if not (C_Timer and type(C_Timer.After)=="function") then return end
+    local t=miniNumber(miniRead(GetTime))
+    if sizeTicket then
+        if t and sizeTicket.at and (t<sizeTicket.at or t-sizeTicket.at>=.5) then sizeTicket=nil
+        else if t and not sizeTicket.at then sizeTicket.at=t end;return end
+    end
+    local ticket={at=t,map=Minimap};sizeTicket=ticket
+    local armed,premature
+    local ok,result=pcall(C_Timer.After,0,function()
+        if armed==nil then premature=true;return end
+        if not armed or sizeTicket~=ticket then return end
+        sizeTicket=nil
+        if ticket.map==Minimap then updateMinimap(nil,"layout") end
+    end)
+    armed=ok and miniPlain(result) and result~=false and not premature
+    if not armed and sizeTicket==ticket then sizeTicket=nil end
+end
 local function initMinimapButton()
     minimapButton = CreateFrame("Button", "AutoTrackMinimapButton", Minimap, "BackdropTemplate")
     minimapButton:SetSize(31, 31)
     minimapButton:SetFrameStrata("MEDIUM")
-    minimapButton:SetFrameLevel(Minimap:GetFrameLevel() + 8)
+    local level=miniNumber(miniRead(Minimap.GetFrameLevel,Minimap))
+    if level then minimapButton:SetFrameLevel(level+8) end
     minimapButton:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8", edgeFile="Interface/Tooltips/UI-Tooltip-Border", edgeSize=10})
     minimapButton:SetBackdropColor(0.02, 0.10, 0.12, 0.98)
     minimapButton:SetBackdropBorderColor(0.34, 0.63, 0.60, 1)
@@ -1231,21 +1324,31 @@ local function initMinimapButton()
     minimapButton.icon = icon
     minimapButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     minimapButton:RegisterForDrag("LeftButton")
-    minimapButton:SetScript("OnDragStart", function(self)
-        GameTooltip:Hide()
-        self:SetScript("OnUpdate", function()
-            local scale = Minimap:GetEffectiveScale()
-            local x, y = GetCursorPosition()
-            local mx, my = Minimap:GetCenter()
-            if mx and my then
-                AT.db.minimapAngle = math.deg(math.atan2(y/scale-my, x/scale-mx)) % 360
-                updateMinimap()
-            end
+    minimapButton:SetScript("OnMouseDown",function(self) if not minimapDrag then self.nqtDragRelease=nil end end)
+    minimapButton:SetScript("OnDragStart",function(self)
+        if not miniOwner() then return end
+        if GameTooltip then miniAccepted(GameTooltip.Hide,GameTooltip) end
+        local receipt={button=self,map=Minimap,db=AT.db};minimapDrag=receipt
+        local armed=miniAccepted(self.SetScript,self,"OnUpdate",function()
+            if minimapDrag~=receipt then return end
+            if receipt.db~=AT.db or receipt.map~=Minimap or self~=minimapButton or not miniOwner() then stopMiniDrag(self);return end
+            local scale=miniNumber(miniRead(Minimap.GetEffectiveScale,Minimap))
+            local x,y=miniRead(GetCursorPosition)
+            local mx,my=miniRead(Minimap.GetCenter,Minimap)
+            x,y,mx,my=miniNumber(x),miniNumber(y),miniNumber(mx),miniNumber(my)
+            if not scale or scale<=0 or not x or not y or not mx or not my then return end
+            local dx,dy=x/scale-mx,y/scale-my
+            if not miniNumber(dx) or not miniNumber(dy) or dx*dx+dy*dy<.0001 then return end
+            local angle=miniNumber(math.deg(math.atan2(dy,dx)))
+            if angle then updateMinimap(angle,"drag") end
         end)
+        if not armed and minimapDrag==receipt then minimapDrag=nil end
     end)
-    minimapButton:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+    minimapButton:SetScript("OnDragStop",stopMiniDrag)
+    minimapButton:SetScript("OnHide",stopMiniDrag)
     minimapButton:SetScript("OnClick", function(_, button)
-        if button == "RightButton" then
+        if type(_)=="table" and rawget(_,"nqtDragRelease") then _.nqtDragRelease=nil;return end
+        if button=="RightButton" then
             setGlobalEnabled(not AT.db.enabled)
             updateState()
         elseif panel:IsShown() then panel:Hide() else panel:Show() end
@@ -1259,7 +1362,10 @@ local function initMinimapButton()
         GameTooltip:Show()
     end)
     minimapButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    updateMinimap()
+    if miniOwner() and not updateMinimap(nil,"init") and miniAccepted(minimapButton.Hide,minimapButton) then minimapHiddenByUs=true end
+    if miniRead(InCombatLockdown)==false and Minimap and type(Minimap.HookScript)=="function" then
+        miniAccepted(Minimap.HookScript,Minimap,"OnSizeChanged",queueMiniLayout)
+    end
 end
 
 function AT.InitOptions()

@@ -141,6 +141,267 @@ local function rows(D,i,j)
     baseRing[baseRingPos]=key;baseCache[key]={rows=r}
     return r
 end
+-- Zephras' strict ordinary walking graph intentionally omits these 98
+-- independently signed layered cells. The separate sparse mask supplies
+-- only a negative native-pin ambiguity witness; it cannot select a
+-- floor, construct a route, or add an edge to either graph.
+local zephrasStackedCell,zephrasStackedCurrent=(function()
+    local SOURCE_SHA="7a50126f8157ef7af9870ef6ab30a1250570cd033c7a9763b7c45e003f6dfd65"
+    local RAW_SHA="96b784a50b248102b7be3c154a091b2dade4c527908dd86bc717b84d472e45f6"
+    local WORLD,MAP,TX,TY,NX,NY,COUNT=2991,2521,2,0,7,6,98
+    local data=AT.NQTZephrasStackedArrival
+    local atlas=AT.NQTDB
+    local function field(t,k)
+        if clean(t) and type(t)=="table" then
+            local v=rawget(t,k)
+            if clean(v) then return v end
+        end
+    end
+    local graph=field(atlas,"Zephras71542")
+    local index=field(atlas,"ZephrasTransit71542")
+    local function meta(t)
+        return field(t,"world")==WORLD and field(t,"navigationBuild")==71542 and field(t,"cells")==N
+            and field(t,"tx")==TX and field(t,"ty")==TY and field(t,"nx")==NX and field(t,"ny")==NY
+    end
+    local function maskMeta()
+        return meta(data) and field(data,"map")==MAP and field(data,"build")==71619
+            and field(data,"sourceSHA")==SOURCE_SHA and field(data,"rawSourceSHA")==RAW_SHA
+            and field(data,"count")==COUNT
+    end
+    local function strings(rows)
+        if not clean(rows) or type(rows)~="table" then return end
+        local out,n={},0
+        for k,v in pairs(rows) do
+            if not finite(k) or k~=floor(k) or k<1 or k>NX*NY or not clean(v) or type(v)~="string" then return end
+            out[k]=v;n=n+1
+        end
+        if n==25 then return out end
+    end
+    local tiles,components=field(graph,"tiles"),field(index,"components")
+    local tileReceipt,componentReceipt
+    if meta(graph) and field(graph,"codec")=="nq1" and field(graph,"endpointFlags2")==true
+        and meta(index) and field(index,"sourceSHA")==SOURCE_SHA then
+        tileReceipt,componentReceipt=strings(tiles),strings(components)
+    end
+    local rows=field(data,"rows")
+    local cells,ranges,rowCount,seen={}, {},0,0
+    local built=maskMeta() and clean(rows) and type(rows)=="table" and tileReceipt and componentReceipt
+    if built then
+        for i,line in pairs(rows) do
+            if not finite(i) or i~=floor(i) or i<0 or i>=NX*N or not clean(line) or type(line)~="table"
+                or #line<2 or #line%2~=0 then built=false;break end
+            local v={source=line,n=#line,values={}}
+            local n=0
+            for k,x in pairs(line) do
+                if not finite(k) or k~=floor(k) or k<1 or k>#line or not finite(x)
+                    or x~=floor(x) or x<0 or x>=NY*N then built=false;break end
+                v.values[k]=x;n=n+1
+            end
+            if not built or n~=#line then built=false;break end
+            local previous=-1
+            for k=1,#line,2 do
+                local lo,hi=v.values[k],v.values[k+1]
+                if not lo or not hi or lo>hi or lo<=previous then built=false;break end
+                for j=lo,hi do cells[i*NY*N+j]=true;seen=seen+1 end
+                previous=hi
+            end
+            if not built then break end
+            ranges[i]=v;rowCount=rowCount+1
+        end
+        built=built and seen==COUNT
+    end
+    local function sameStrings(rows,receipt)
+        if not receipt or not clean(rows) or type(rows)~="table" then return false end
+        local n=0
+        for k,v in pairs(rows) do
+            if not finite(k) or not clean(v) or receipt[k]~=v then return false end
+            n=n+1
+        end
+        return n==25
+    end
+    local function current()
+        local version,build=call(GetBuildInfo)
+        -- Mask evidence was source-checked for the exact current 71619
+        -- client. Legacy island behavior remains unchanged.
+        if not built or version~="1.60.1" or tonumber(build)~=71619
+            or AT.NQTZephrasStackedArrival~=data or field(data,"rows")~=rows or not maskMeta()
+            or AT.NQTDB~=atlas or field(atlas,"Zephras71542")~=graph
+            or field(atlas,"ZephrasTransit71542")~=index or not meta(graph) or not meta(index)
+            or field(graph,"codec")~="nq1" or field(graph,"endpointFlags2")~=true
+            or field(index,"sourceSHA")~=SOURCE_SHA or field(graph,"tiles")~=tiles
+            or field(index,"components")~=components or not sameStrings(tiles,tileReceipt)
+            or not sameStrings(components,componentReceipt) then return false end
+        local count=0
+        for i,line in pairs(rows) do
+            if not finite(i) or not clean(line) or type(line)~="table" then return false end
+            local r=ranges[i]
+            if not r or line~=r.source or #line~=r.n then return false end
+            local n=0
+            for k,v in pairs(line) do
+                if not finite(k) or not finite(v) or r.values[k]~=v then return false end
+                n=n+1
+            end
+            if n~=r.n then return false end
+            count=count+1
+        end
+        return count==rowCount
+    end
+    local function read(x,y)
+        if not built or not finite(x) or not finite(y) then return false end
+        local i,j=floor((x/TILE-TX)*N),floor((y/TILE-TY)*N)
+        if i<0 or j<0 or i>=NX*N or j>=NY*N or not cells[i*NY*N+j] then return false end
+        return current()
+    end
+    return read,current
+end)()
+-- A native 2D pin in a currently represented stacked source cell
+-- cannot select a physical floor. This is a negative arrival veto only:
+-- it does not resolve a destination, approve a path or clear a marker.
+-- Inspect the pinned overlay's distinct traversable floors, so a
+-- transiently missing Z or a stale ordinary distance cannot erase a
+-- user's ambiguous native pin. A sole traversable dry deck remains
+-- eligible for the established independent arrival checks.
+function AT.IsCurrentLayeredWaypointArrivalAmbiguous(point)
+    if not worldOK() or not pointOK(point) then return false end
+    local maps,read=C_Map,AT.GetNativeUserWaypoint
+    if not maps or type(read)~="function" then return false end
+    local get,forward,infoReader=maps.GetUserWaypoint,maps.GetWorldPosFromMapPos,maps.GetMapInfo
+    local best,playerPosition,body=maps.GetBestMapForUnit,maps.GetPlayerMapPosition,UnitPosition
+    local raw=call(read)
+    if not pointOK(raw) then return false end
+    local info=call(infoReader,point.map)
+    if type(info)~="table" or not clean(info.mapType) or info.mapType~=3
+        or not clean(info.mapID) or info.mapID~=nil and info.mapID~=point.map then return false end
+    local w,x,y=project(point)
+    local parent=clean(info.parentMapID) and info.parentMapID
+    local knownWorld=point.map==2521 and parent==947 and 2991 or parent==1414 and 1 or parent==1415 and 0
+    local exact=raw.map==point.map and raw.x==point.x and raw.y==point.y
+    if not exact then
+        -- Only a native world/continent overview pin may have a distinct
+        -- positively resolved zone coordinate. A different placement on
+        -- the very same native zone is never the same owner, even if
+        -- the two world projections are less than one yard apart.
+        if raw.map==point.map then return false end
+        local overview=call(infoReader,raw.map)
+        if type(overview)~="table" or not clean(overview.mapType)
+            or (overview.mapType~=1 and overview.mapType~=2)
+            or not clean(overview.mapID) or overview.mapID~=nil and overview.mapID~=raw.map then return false end
+        local W,X,Y=project(raw)
+        if not finite(w) or W~=w or (x-X)^2+(y-Y)^2>1 then return false end
+    end
+    local epoch=AT.GetSignedOverviewPinEpoch
+    local owner,revision=call(epoch)
+    local zephrasWitness=false
+    local function current()
+        if C_Map~=maps or AT.GetNativeUserWaypoint~=read or maps.GetUserWaypoint~=get
+            or maps.GetWorldPosFromMapPos~=forward or maps.GetMapInfo~=infoReader
+            or maps.GetBestMapForUnit~=best or maps.GetPlayerMapPosition~=playerPosition
+            or UnitPosition~=body or AT.GetSignedOverviewPinEpoch~=epoch or not worldOK()
+            or zephrasWitness and not zephrasStackedCurrent() then return false end
+        local pin=call(read)
+        local O,R=call(epoch)
+        return pointOK(pin) and pin.map==raw.map and pin.x==raw.x and pin.y==raw.y
+            and O==owner and R==revision
+    end
+    local function sourceFloors(W,X,Y)
+        -- A positively typed chart/world contradiction cannot select a
+        -- coincidental cell from another source world. Zephras has only
+        -- the independently certified negative sparse mask, not a new
+        -- layered destination or any actual walking geometry.
+        if finite(knownWorld) and W~=knownWorld then return false end
+        if point.map==2521 then
+            if knownWorld==2991 and W==2991 and zephrasStackedCell(X,Y) then zephrasWitness=true;return true end
+            return false
+        end
+        if W==2991 then return false end
+        local D=finite(W) and AT.NQTCaveWorlds and AT.NQTCaveWorlds[W]
+        if not D or D.world~=W or D.cells~=N or not finite(X) or not finite(Y) then return false end
+        local i,j=indices(D,X,Y)
+        if i<0 or j<0 or i>=D.nx*N or j>=D.ny*N then return false end
+        local c=(i%N)*N+j%N
+        local k=floor(i/N)*D.ny+floor(j/N)+1
+        local rr=tileCell(D,k,c)
+        -- Two distinct traversable source layers AND heights. Mere
+        -- same-floor duplicates or blocked-only competing records do
+        -- not justify withholding a genuine unique dry arrival.
+        local count,sole=0,nil
+        for a,r in ipairs(rr or {}) do
+            if not r.blocked and finite(r.layer) and finite(r.z) then
+                count=count+1;sole=r
+                for b=a+1,#rr do
+                    local t=rr[b]
+                    if not t.blocked and finite(t.layer) and finite(t.z) and r.layer~=t.layer and r.z~=t.z then return true end
+                end
+            end
+        end
+        if count==1 and sole.layer>0 and not sole.cave then return false,sole,D,i,j end
+        return false
+    end
+    -- A sole raised dry deck is not ambiguous. Preserve its established
+    -- arrival only when the actual current physical height and source
+    -- cell agree; an unknown/protected/zero Z cannot prove the deck.
+    -- Return a separate negative, never a positive route/arrival permit.
+    local function heightVeto(r,D,i,j,W,X,Y)
+        if not r then return false end
+        local proved=false
+        if type(body)=="function" and call(best,"player")==point.map then
+            local ok,A,B,Z,V=pcall(body,"player")
+            local q=call(playerPosition,point.map,"player")
+            local u,v=call(q and q.GetXY,q)
+            if ok and finite(A) and finite(B) and finite(Z) and Z~=0 and finite(V) and V==W
+                and finite(u) and finite(v) and abs(Z-r.z)<=3 and (A-X)^2+(B-Y)^2<=8^2 then
+                local m,n=indices(D,A,B)
+                local U,T,J=project({map=point.map,x=u,y=v})
+                if m==i and n==j and (U==W and (T-A)^2+(J-B)^2<=1
+                    or U==nil and abs(u-point.x)<=1e-7 and abs(v-point.y)<=1e-7 and (A-X)^2+(B-Y)^2<=1) then
+                    proved=true
+                end
+            end
+        end
+        -- A provider/placement change during an admitted raised-floor
+        -- check is an unproved arrival, not an excuse to accept stale XY.
+        return not proved or not current()
+    end
+    local function ambiguityVeto()
+        if current() then return true,false end
+        -- Do not assert an old floor after its native receipt changed,
+        -- but withhold this arrival pulse until the new owner stabilizes.
+        return false,true
+    end
+    local ambiguous,raised,D,i,j=sourceFloors(w,x,y)
+    if ambiguous then return ambiguityVeto() end
+    if raised then return false,heightVeto(raised,D,i,j,w,x,y) end
+    -- During a native forward-transform gap, an actual public body at
+    -- the exact same native XY on its positively typed zone/continent
+    -- may negatively witness the stack. Never project a different pin
+    -- using only a coincident chart or an unavailable body world.
+    if not exact or call(best,"player")~=point.map or not clean(info.parentMapID) then return false end
+    local expected=knownWorld
+    if not finite(expected) then return false end
+    if expected~=2991 then
+        local pinfo=call(infoReader,parent)
+        if type(pinfo)~="table" or not clean(pinfo.mapType) or pinfo.mapType~=2
+            or not clean(pinfo.mapID) or pinfo.mapID~=nil and pinfo.mapID~=parent then return false end
+    elseif point.map~=2521 or parent~=947 then return false end
+    local q=call(playerPosition,point.map,"player")
+    local u,v=call(q and q.GetXY,q)
+    if not finite(u) or not finite(v) or abs(u-point.x)>1e-7 or abs(v-point.y)>1e-7 then return false end
+    if type(body)~="function" then return false end
+    local ok,X,Y,_,W=pcall(body,"player")
+    -- Altitude is deliberately unused; only readable horizontal
+    -- coordinates and the native continent/world can veto arrival.
+    if not ok or not finite(W) or W~=expected then return false end
+    local layered,r,D,i,j=sourceFloors(W,X,Y)
+    -- The coincident-body witness substitutes only for a projection
+    -- gap. A positive but disagreeing projection cannot be overwritten
+    -- by body coincidence to claim the source target's floor. Still
+    -- withhold this arrival if the independent current body is on a
+    -- known affected cell: a contradiction is not proof of clearance.
+    if (layered or r) and finite(w) then return false,true end
+    if layered then return ambiguityVeto() end
+    if r then return false,heightVeto(r,D,i,j,W,X,Y) end
+    return false
+end
 local function id(D,i,j,l) return (i*D.ny*N+j)*64+l end
 local function node(D,i,j,l)
     for _,r in ipairs(rows(D,i,j) or {}) do if r.layer==l and not r.blocked then
@@ -538,27 +799,75 @@ local function chartBodyMatches(w,x,y,map)
     local W,X,Y=project({map=map,x=u,y=v})
     return W==w and (X-x)^2+(Y-y)^2<=1
 end
+-- Offmesh native targets with no represented source cell can retain a
+-- private approach scan during short, positively witnessed reciprocal
+-- dry-floor movement. This is NOT a new path connector: the final body
+-- still has to fit the resulting certified path before any publication.
+local function offmeshTargetCurrent(ctx)
+    if not ctx.motionOffmesh or not ctx.original then return false end
+    local W,X,Y=project(ctx.original)
+    if W~=ctx.world or not ctx.D.edgePolicy(X,Y,X,Y) then return false end
+    local i,j=indices(ctx.D,X,Y)
+    local rr=rows(ctx.D,i,j)
+    return not rr or #rr==0
+end
+local function genericMotionNode(ctx,x,y,z)
+    if not offmeshTargetCurrent(ctx) or (x-ctx.start.x)^2+(y-ctx.start.y)^2>36^2
+        or call(IsFalling)~=false or call(IsSwimming)~=false or call(IsFlying)~=false
+        or call(UnitOnTaxi,"player")~=false or call(UnitInVehicle,"player")~=false
+        or call(UnitIsDeadOrGhost,"player")~=false then return end
+    local i,j=indices(ctx.D,x,y)
+    local rr=rows(ctx.D,i,j)
+    if not rr or #rr==0 then return end
+    if not finite(z) or z==0 then
+        if #rr~=1 then return end
+        z=nil
+    end
+    local n=snap(ctx.D,x,y,z,nil)
+    if not n or n.r.cave or n.r.blocked or dist(ctx.start,n)>30
+        or not ctx.D.edgePolicy(n.x,n.y,n.x,n.y) then return end
+    local previous=ctx.motionNode or ctx.start
+    if previous.id~=n.id then
+        local a=node(ctx.D,previous.i,previous.j,previous.layer)
+        local direction
+        for k=1,8 do if n.i-previous.i==dx[k] and n.j-previous.j==dy[k] then direction=k;break end end
+        if not (a and a.x==previous.x and a.y==previous.y and a.z==previous.z and direction
+            and edge(a.r,direction,n.layer) and edge(n.r,opp[direction],a.layer)
+            and ctx.D.edgePolicy(a.x,a.y,n.x,n.y)
+            and ctx.D.edgePolicy(n.x,n.y,a.x,a.y)) then return end
+    end
+    ctx.motionNode=n
+    return n,z
+end
+local progress
 local function genericSliceCurrent(ctx,forceSnapshot)
-    -- A not-yet-published route can only start on the same physically
-    -- witnessed graph cell. Do not retain solve work across motion,
-    -- map transitions or contradictory body altitude.
+    -- Exact represented-target failures remain bound to their original
+    -- start. Only a source-empty offmesh target may keep its private scan
+    -- through positively witnessed short dry-floor motion.
     local x,y,z,w=call(UnitPosition,"player")
     if w~=ctx.world or not finite(x) or not finite(y)
         or call(C_Map and C_Map.GetBestMapForUnit,"player")~=ctx.map or call(IsIndoors)~=false then return false end
     local i,j=indices(ctx.D,x,y)
-    if i~=ctx.start.i or j~=ctx.start.j or finite(z) and z~=0 and abs(z-ctx.start.z)>3
-        or not chartBodyMatches(w,x,y,ctx.map) then return false end
+    if not chartBodyMatches(w,x,y,ctx.map) then return false end
+    if ctx.motionOffmesh then
+        if not genericMotionNode(ctx,x,y,z) then return false end
+    elseif i~=ctx.start.i or j~=ctx.start.j or finite(z) and z~=0 and abs(z-ctx.start.z)>3 then return false end
     local p=ctx.original
     if ctx.fastPin then
         local f=ctx.fastPin
-        if AT.GetNativeUserWaypoint~=f.read or AT.GetSignedOverviewPinEpoch~=f.epoch then return false end
+        if AT.GetNativeUserWaypoint~=f.read or AT.GetSignedOverviewPinEpoch~=f.epoch
+            or C_Map.GetUserWaypoint~=ctx.waypointRead or C_Map.HasUserWaypoint~=ctx.hasPin then return false end
         local q=call(f.read);local owner,revision=call(f.epoch)
         if not pointOK(q) or q.map~=p.map or q.x~=p.x or q.y~=p.y
             or owner~=f.owner or revision~=f.revision then return false end
     elseif ctx.fastQuest then
         local f=ctx.fastQuest
-        if C_QuestLog~=f.Q or f.Q.GetNextWaypoint~=f.read or call(AT.IsQuestTurnInNavigation,ctx.quest)==true then return false end
+        if C_QuestLog~=f.Q or f.Q.GetNextWaypoint~=f.read or f.Q.GetNextWaypointForMap~=ctx.nativeScoped
+            or call(AT.IsQuestTurnInNavigation,ctx.quest)==true then return false end
         local map,x,y=call(f.read,ctx.quest)
+        local A,B=call(f.Q.GetNextWaypointForMap,ctx.quest,ctx.map)
+        if pointOK({map=ctx.map,x=A,y=B}) and (A~=p.x or B~=p.y)
+            and (not f.localScoped or A~=f.localScoped.x or B~=f.localScoped.y) then return false end
         if map~=p.map or x~=p.x or y~=p.y then return false end
     end
     ctx.guardSlice=(ctx.guardSlice or 0)+1
@@ -642,7 +951,13 @@ end
 local function schedule(ctx)
     if not (C_Timer and C_Timer.After) then return end
     active=ctx;ctx.co=coroutine.create(function()return solve(ctx) end)
-    if ctx.generic then captureNativeFast(ctx,ctx.original)
+    if ctx.generic then
+        captureNativeFast(ctx,ctx.original)
+        local f=ctx.fastQuest
+        if f then
+            local u,v=call(f.Q.GetNextWaypointForMap,ctx.quest,ctx.map)
+            if pointOK({map=ctx.map,x=u,y=v}) then f.localScoped={x=u,y=v} end
+        end
     else
         local list=ctx.snapshot and ctx.snapshot.candidates or {}
         for _,q in ipairs(list) do
@@ -678,6 +993,21 @@ local function schedule(ctx)
                 or not receiptCurrent(ctx.D,ctx.componentReceipt) then
                 ctx.cancelled=true;return
             end
+            if current and ctx.generic and ctx.motionOffmesh and ctx.motionNode and ctx.motionNode.id~=ctx.start.id then
+                -- The original search began at a different certified
+                -- cell. Publish only if the *actual* body is already on
+                -- the solved immutable chain; no fabricated connector.
+                local x,y,z,w=call(UnitPosition,"player")
+                local n,Z
+                if finite(x) and finite(y) and w==ctx.world and chartBodyMatches(w,x,y,ctx.map) then
+                    n,Z=genericMotionNode(ctx,x,y,z)
+                end
+                if n and ok and path then
+                    ctx.nodes=path
+                    local pose=progress(ctx,n,x,y,Z)
+                    if pose then ctx.progress=pose else current=false end
+                else current=false end
+            end
             if ok and path and current then ctx.nodes=path;ctx.ordinary=not layers and not ctx.transitKey and not ctx.generic;done=ctx;failed=nil
             elseif current then
                 ctx.failure=ok and type(layers)=="string" and layers or "position";failed=ctx
@@ -690,7 +1020,7 @@ end
 -- consecutive, already certified edges is not a new route job: trim its
 -- consumed prefix from the exact physical sample, including diagonal
 -- cell boundaries that may not snap to either endpoint.
-local function progress(ctx,start,x,y,z)
+progress=function(ctx,start,x,y,z)
     local nodes=ctx.nodes
     if not nodes or #nodes==0 then return end
     if not ctx.pathIndex then
@@ -1009,8 +1339,16 @@ function AT.NoteGenericApproachFailure(quest,source,selected,reason)
     -- The exact candidate snapshot captured just before that read is the
     -- only alternate authority, and must still match after the read.
     if selected~=nil and (not pointOK(selected) or p.map~=selected.map or p.x~=selected.x or p.y~=selected.y) then return end
+    local W,X,Y=project(p)
+    local empty=false
+    if reason=="offmesh" and W==w then
+        local i,j=indices(D,X,Y)
+        local rr=rows(D,i,j)
+        empty=not rr or #rr==0
+    end
     approachReceipt={snapshot=snapshot,requestID=snapshot.requestID,map=map,world=w,
-        side=side,quest=quest,source=source,start=start.id,character=AT.char,settings=AT.db,context=prospect.context}
+        side=side,quest=quest,source=source,start=start.id,character=AT.char,settings=AT.db,context=prospect.context,
+        motionOffmesh=empty}
 end
 -- A same-zone target with no source-admitted static floor cannot acquire
 -- an exact walking arrival by adding a taxi journey. Avoid the redundant
@@ -1258,7 +1596,17 @@ function AT.GetCaveQuestWalkingData(quest,source)
     local scope=side..":"..tostring(AT.char)..":"..map
     local start=snap(D,x,y,z,scope)
     remember(D,x,y,scope,start)
-    if active and active.generic and (not sameScope(active,D,quest,source,w,side,map)
+    local pendingApproach=active and active.generic and active.motionOffmesh and not transit and not inside
+        and sameScope(active,D,quest,source,w,side,map) and snapshot and active.snapshot
+        and snapshot.requestID==active.snapshot.requestID and genericSliceCurrent(active,true) and active
+    if pendingApproach then
+        -- The pending approach retains its original exact failure
+        -- receipt; short movement cannot silently switch the native pin or
+        -- grant completion of the unmapped target.
+        approachProspect={quest=quest,source=source,snapshot=active.snapshot,start=active.start.id,
+            point=active.original,context=active}
+    end
+    if not pendingApproach and active and active.generic and (active.motionOffmesh or not sameScope(active,D,quest,source,w,side,map)
         or not start or start.id~=active.start.id or not snapshot
         or snapshot.requestID~=active.snapshot.requestID
         or not bodyConcordant(w,x,y,map,raw) or call(snapshot.current)~=true) then retireActiveGeneric() end
@@ -1363,6 +1711,12 @@ function AT.GetCaveQuestWalkingData(quest,source)
             if not start then return true,origin,nil,old.selected,"position",raw end
         else done=nil end
     elseif old then done=nil end
+    -- A currently usable committed suffix has priority over any private
+    -- replan. Otherwise hold the eligible offmesh scan instead of
+    -- replacing its exact origin with each newly observed source cell.
+    if pendingApproach and active==pendingApproach then
+        return true,origin,nil,active.original,"planning",raw
+    end
     local actual,targets
     if transit and target then actual,targets=quest,{target}
     elseif snapshot and snapshot.id==quest and snapshot.source==source then actual,targets=snapshot.id,snapshot.candidates
@@ -1427,7 +1781,10 @@ function AT.GetCaveQuestWalkingData(quest,source)
     local function offer()
         if not canOffer then return end
         if same(failed,genericCtx) and failed.start.id==start.id then return end
-        if not same(active,genericCtx) then receipt.context=genericCtx;schedule(genericCtx) end
+        if not same(active,genericCtx) then
+            genericCtx.motionOffmesh=receipt.motionOffmesh==true
+            receipt.context=genericCtx;schedule(genericCtx)
+        end
         return true,origin,nil,generic,"planning",raw
     end
     if #goals==0 then
@@ -1494,7 +1851,24 @@ function AT.IsCavePathCurrent(path)
     end
     if ctx.generic and (done~=ctx or not bodyConcordant(w,x,y,map,raw)) then return false end
     if pose then
-        return done==ctx and (x-pose.x)^2+(y-pose.y)^2<=.10^2 and z==pose.z and targetCurrent(ctx) or false
+        if done~=ctx then return false end
+        local horizontal=(x-pose.x)^2+(y-pose.y)^2
+        if horizontal>.10^2 then return false end
+        if z~=pose.z then
+            -- Native body reads in one paint pass can advance by a few
+            -- millimeters along a signed slope. Require an ordinary
+            -- current XYZ and the same exact reciprocal source edge;
+            -- no newly selected floor or extrapolated connector.
+            if ctx.cached~=path or not finite(z) or not finite(pose.z)
+                or horizontal+(z-pose.z)^2>.10^2 then return false end
+            if ctx.source=="waypoint" then
+                if C_Map.GetUserWaypoint~=ctx.waypointRead or C_Map.HasUserWaypoint~=ctx.hasPin then return false end
+            elseif not ctx.transitKey and (not C_QuestLog or C_QuestLog.GetNextWaypoint~=ctx.nativeRead
+                or C_QuestLog.GetNextWaypointForMap~=ctx.nativeScoped) then return false end
+            local live=progress(ctx,nil,x,y,z)
+            if not live or live.index~=pose.index then return false end
+        end
+        return targetCurrent(ctx) or false
     end
     local scope=side..":"..tostring(AT.char)..":"..map
     local start=snap(D,x,y,z,scope)

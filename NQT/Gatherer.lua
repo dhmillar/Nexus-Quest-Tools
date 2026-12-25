@@ -652,6 +652,28 @@ local function catalogKind(unit,preferID)
     if preferID then return nil end
     if n then return catalogNames[n] end
 end
+local function resetProbe()
+    -- Native current SetTexture documents a success boolean and nullable
+    -- texture asset. On scratch-owned art, independently prove its empty
+    -- ordinary state as well: an accepted no-op or legacy void return
+    -- cannot let a previous unit's cursor survive this boundary.
+    local ok,setter=pcall(function()return probe.SetTexture end)
+    if not ok or not ordinary(setter) or type(setter)~="function" then return false end
+    local cleared,result=pcall(setter,probe,nil)
+    if not cleared or not ordinary(result) or result~=nil and result~=true and result~=1 then return false end
+    for _,key in ipairs({"GetTexture","GetAtlas"})do
+        local got,getter=pcall(function()return probe[key]end)
+        if not got or not ordinary(getter) then return false end
+        if getter==nil and key~="GetTexture" then
+            -- A historical ordinary absent atlas accessor is not read below.
+        else
+            if type(getter)~="function" then return false end
+            local readOK,value=pcall(getter,probe)
+            if not readOK or not ordinary(value) or value~=nil and value~="" and value~=0 then return false end
+        end
+    end
+    return true
+end
 local function classify(unit)
     if read(UnitIsGameObject,unit)~=true then return nil end
     prepareCursor()
@@ -659,7 +681,7 @@ local function classify(unit)
     -- Reused native cursor probes can retain the previous target's art
     -- during a handoff. Clear only our own scratch texture before asking
     -- the native API to paint the current unit.
-    if type(probe.SetTexture)=="function" and not pcall(probe.SetTexture,probe,nil) then return nil end
+    if not resetProbe() then return nil end
     local called,hasCursor=pcall(SetUnitCursorTexture,probe,unit,nil,true,false)
     if not called or not ordinary(hasCursor) or type(hasCursor)~="boolean" then return nil end
     local kind,blocked
@@ -671,7 +693,10 @@ local function classify(unit)
             local a,b=pcall(probe.GetAtlas,probe);if not a or not ordinary(b) then return nil end;atlas=b
         end
         kind,blocked=classifyArt(raw)
-        if not kind then kind,blocked=classifyArt(atlas) end
+        local atlasKind,atlasBlocked=classifyArt(atlas)
+        if kind and atlasKind and kind~=atlasKind then return nil end
+        if not kind then kind,blocked=atlasKind,atlasBlocked
+        elseif atlasKind==kind then blocked=blocked or atlasBlocked end
         if not kind and type(raw)=="number" and raw>0 and raw<math.huge and raw%1==0 then
             refreshCursorIDs(true)
             kind,blocked=classifyArt(raw)
@@ -702,13 +727,42 @@ local function plateFor(unit)
     return p
 end
 local function sameNativeObject(a,b)
+    -- A positive native alias comparison must not override ordinary
+    -- different object GUIDs or a restricted identity receipt.
+    local x,xOK=identityValue(UnitGUID,a);local y,yOK=identityValue(UnitGUID,b)
+    if not xOK or not yOK then return false end
+    local xi,yi=objectID(x),objectID(y)
+    if x~=nil and x~="" and not xi or y~=nil and y~="" and not yi
+        or xi and yi and x~=y then return false end
     if type(UnitIsUnit)=="function" then
         local ok,match=pcall(UnitIsUnit,a,b)
         if not ok or not ordinary(match) then return false end
         if match==true then return true end
     end
-    local x,xOK=identityValue(UnitGUID,a);local y,yOK=identityValue(UnitGUID,b)
-    return xOK and yOK and objectID(x)~=nil and objectID(y)~=nil and x==y and not duplicateOverflow and not duplicateGUIDs[x]
+    return xi~=nil and yi~=nil and x==y and not duplicateOverflow and not duplicateGUIDs[x]
+end
+local function directBinding(alias,p)
+    if not p then return false end
+    local token=method(p,"GetUnit")
+    if type(token)~="string" or not token:match("^nameplate%d+$") then return false end
+    -- The direct public soft/mouseover lookup itself exposes this exact
+    -- visible native frame, including before its ordinary ADD token
+    -- mapping/identity fields settle. A current native token lookup may
+    -- legitimately return nil in that window. Never accept a different
+    -- concrete frame, restricted/error result, or contradictory GUID.
+    local provider=C_NamePlate and C_NamePlate.GetNamePlateForUnit
+    if type(provider)~="function" or not ordinary(provider) then return false end
+    local ok,mapped=pcall(provider,token,false)
+    if not ok or not ordinary(mapped) or mapped~=nil and mapped~=p then return false end
+    local x,xOK=identityValue(UnitGUID,token);local y,yOK=identityValue(UnitGUID,alias)
+    if not xOK or not yOK then return false end
+    local xi,yi=objectID(x),objectID(y)
+    if x~=nil and x~="" and not xi or y~=nil and y~="" and not yi
+        or xi and yi and x~=y then return false end
+    -- A genuine current direct alias can predate the token's object bit,
+    -- but cannot override an opaque/rejected flag. No uniqueness inferred.
+    local flag,known=identityValue(UnitIsGameObject,token)
+    return known and (flag==true or flag==false or flag==nil)
 end
 local function invalidateCensus()
     censusWork,completeCensus=nil,nil
@@ -960,25 +1014,35 @@ local function resolve()
     if soft==nil and read(UnitExists,SOFT)==false then soft=false end
     if type(soft)~="boolean" then return nil end
     if soft then
-        local u,p,k,b=candidate(SOFT,plateFor(SOFT),false)
+        local direct=plateFor(SOFT)
+        local u,p,k,b
+        if directBinding(SOFT,direct) then u,p,k,b=candidate(SOFT,direct,false) end
         if u then return u,p,k,b end
         -- Resolve the same live object via another accessible nameplate token
         -- if the direct softinteract cursor/plate is not ready.
         for token in pairs(visibleUnits)do
             if read(UnitIsGameObject,token)==true and sameNativeObject(token,SOFT) then
-                u,p,k,b=candidate(token,plateFor(token),false)
-                if u then return u,p,k,b end
+                local exposed=plateFor(token)
+                if exposed and method(exposed,"GetUnit")==token then
+                    u,p,k,b=candidate(token,exposed,false)
+                    if u then return u,p,k,b end
+                end
             end
         end
     end
     -- Hover fallback is still an actual, visible world-object nameplate.
     if read(UnitIsGameObject,"mouseover")==true and read(UnitIsInInteractRange,"mouseover")==true then
-        local u,p,k,b=candidate("mouseover",plateFor("mouseover"),true)
+        local direct=plateFor("mouseover")
+        local u,p,k,b
+        if directBinding("mouseover",direct) then u,p,k,b=candidate("mouseover",direct,true) end
         if u then return u,p,k,b end
         for token in pairs(visibleUnits)do
             if read(UnitIsGameObject,token)==true and sameNativeObject(token,"mouseover") then
-                u,p,k,b=candidate(token,plateFor(token),true)
-                if u then return u,p,k,b end
+                local exposed=plateFor(token)
+                if exposed and method(exposed,"GetUnit")==token then
+                    u,p,k,b=candidate(token,exposed,true)
+                    if u then return u,p,k,b end
+                end
             end
         end
     end
@@ -1160,8 +1224,35 @@ function AT.CreateGathererLivePreview(owner)
     end)
     return preview
 end
+-- The current frame mutators are void on success. A thrown or
+-- explicitly refused/opaque receipt is never a completed layout.
+local function ownedWrite(obj,k,...)
+    if not ordinary(obj) or not obj then return false end
+    local ok,fn=pcall(function()return obj[k]end)
+    if not ok or not ordinary(fn) or type(fn)~="function" then return false end
+    local called,result=pcall(fn,obj,...)
+    return called and ordinary(result) and result~=false
+end
+local function anchorIs(obj,point,relative,relativePoint,x,y)
+    local ok,fn=pcall(function()return obj.GetPoint end)
+    if not ok or not ordinary(fn) then return false end
+    if fn==nil then return nil end -- old ordinary absent native getter
+    if type(fn)~="function" then return false end
+    local got,a,b,c,dx,dy=pcall(fn,obj,1)
+    return got and ordinary(a) and ordinary(b) and ordinary(c) and ordinary(dx) and ordinary(dy)
+        and a==point and b==relative and c==relativePoint and type(dx)=="number" and type(dy)=="number"
+        and math.abs(dx-x)<.001 and math.abs(dy-y)<.001
+end
+local function anchor(obj,point,relative,relativePoint,x,y)
+    return ownedWrite(obj,"ClearAllPoints")
+        and ownedWrite(obj,"SetPoint",point,relative,relativePoint,x,y)
+        and anchorIs(obj,point,relative,relativePoint,x,y)~=false
+end
 local function hide()
-    if combatMarker then pcall(combatMarker.Hide,combatMarker);pcall(combatMarker.ClearAllPoints,combatMarker) end
+    if combatMarker then
+        pcall(combatMarker.Hide,combatMarker);pcall(combatMarker.ClearAllPoints,combatMarker)
+        combatMarker.screenX,combatMarker.screenY=nil,nil
+    end
     if marker and (activeMode=="world" or method(marker,"IsShown")==true) then
         pcall(marker.Hide,marker)
         if outOfCombat() then pcall(marker.ClearAllPoints,marker) end
@@ -1179,8 +1270,12 @@ local function screenPoint(p)
     -- ordinary screen coordinates of the positively visible native plate;
     -- do not anchor to/reparent or move any protected native frame.
     if not visibleAlpha(p) or method(p,"IsForbidden")~=false then return nil end
-    if type(p.GetCenter)~="function" then return nil end
-    local ok,x,y=pcall(p.GetCenter,p)
+    local accessOK,access=pcall(function()return p.CanBeAccessedInContext end)
+    if not accessOK or not ordinary(access)
+        or access~=nil and (type(access)~="function" or read(access,p)~=true) then return nil end
+    local lookup,getter=pcall(function()return p.GetCenter end)
+    if not lookup or not ordinary(getter) or type(getter)~="function" then return nil end
+    local ok,x,y=pcall(getter,p)
     if not ok or not ordinary(x) or not ordinary(y) or type(x)~="number" or type(y)~="number" then return nil end
     local ps,us=method(p,"GetEffectiveScale"),method(UIParent,"GetEffectiveScale")
     local w,h=method(UIParent,"GetWidth"),method(UIParent,"GetHeight")
@@ -1195,12 +1290,20 @@ local function newMarker()
     return m
 end
 local function combatPosition(m,p,key,size,offset,t)
+    if method(m,"GetParent")~=UIParent then return false end
     local x,y=screenPoint(p)
     if not x then return false end
-    local ok=pcall(function()
-        m:ClearAllPoints();m:SetPoint("CENTER",UIParent,"BOTTOMLEFT",x,y+offset+(key=="arrow" and arrowY(size,t) or 0))
-    end)
-    return ok
+    y=y+offset+(key=="arrow" and arrowY(size,t) or 0)
+    -- The screen-root marker does not need reanchoring while an ordinary
+    -- native node is stationary. Keep the accepted anchor only for the
+    -- exact same coordinates, with native GetPoint verification when exposed.
+    if m.screenX==x and m.screenY==y
+        and anchorIs(m,"CENTER",UIParent,"BOTTOMLEFT",x,y)~=false then return true end
+    if not anchor(m,"CENTER",UIParent,"BOTTOMLEFT",x,y) then
+        m.screenX,m.screenY=nil,nil;return false
+    end
+    m.screenX,m.screenY=x,y
+    return true
 end
 local function show(unit,p,blocked,forceScreen)
     local key=AT.GetGathererStyle()
@@ -1233,14 +1336,19 @@ local function show(unit,p,blocked,forceScreen)
     end
     if activePlate~=p or activeUnit~=unit or activeStyle~=key or activeMode~=mode or m.markerSize~=size or m.markerOffset~=offset then
         local ok=pcall(function()
-            m:Hide();m:ClearAllPoints();m:SetSize(size,size)
+            if not ownedWrite(m,"Hide") or not ownedWrite(m,"ClearAllPoints")
+                or not ownedWrite(m,"SetSize",size,size) then error("Marker layout refused") end
+            m.screenX,m.screenY=nil,nil
             if not screen then
-                m:SetParent(p);m:SetPoint("CENTER",p,"CENTER",0,offset+(key=="arrow" and arrowY(size) or 0))
+                if not ownedWrite(m,"SetParent",p) or method(m,"GetParent")~=p
+                    or not anchor(m,"CENTER",p,"CENTER",0,offset+(key=="arrow" and arrowY(size) or 0)) then
+                    error("Marker attachment refused")
+                end
                 local level=method(p,"GetFrameLevel")
-                if type(level)=="number" then m:SetFrameLevel(level+1) end
+                if type(level)=="number" and not ownedWrite(m,"SetFrameLevel",level+1) then error("Marker level refused") end
             end
             local f=displayArt(m,key,size/100);if not f then error("Marker art unavailable") end
-            f:ClearAllPoints();f:SetPoint("CENTER",m,"CENTER",0,0)
+            if not anchor(f,"CENTER",m,"CENTER",0,0) then error("Marker art attachment refused") end
             m.markerSize,m.markerOffset=size,offset
         end)
         if not ok then failed();return end
@@ -1252,13 +1360,13 @@ local function show(unit,p,blocked,forceScreen)
     else
         local opaque=visibleAlpha(p)
         if m.SetIgnoreParentAlpha then
-            if not pcall(m.SetIgnoreParentAlpha,m,opaque) then failed();return end
+            if not ownedWrite(m,"SetIgnoreParentAlpha",opaque) then failed();return end
         else opaque=false end
         m.ownOpaque=opaque
     end
     local inRange=read(UnitIsInInteractRange,unit)
-    if not pcall(m.SetAlpha,m,blocked and .70 or inRange==false and .95 or 1)
-        or not pcall(m.Show,m) then failed();return end
+    if not ownedWrite(m,"SetAlpha",blocked and .70 or inRange==false and .95 or 1)
+        or not ownedWrite(m,"Show") then failed();return end
 end
 local function evaluate()
     if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then hide();return end
@@ -1334,13 +1442,13 @@ local function tick(_,dt)
         if screen then
             local t=read(GetTime)
             if not combatPosition(m,activePlate,activeStyle,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),type(t)=="number" and t or nil) then hide();return end
+        elseif method(m,"GetParent")~=activePlate then hide();return
         elseif m.ownOpaque and not visibleAlpha(activePlate) then hide();return
         elseif activeStyle=="arrow" then
             local t=read(GetTime)
             if type(t)=="number" then
-                local ok=pcall(function()
-                    m:ClearAllPoints();m:SetPoint("CENTER",activePlate,"CENTER",0,AT.GetGathererMarkerOffset()+arrowY(AT.GetGathererMarkerSize(),t))
-                end);if not ok then hide() end
+                if method(m,"GetParent")~=activePlate or not anchor(m,"CENTER",activePlate,"CENTER",0,
+                    AT.GetGathererMarkerOffset()+arrowY(AT.GetGathererMarkerSize(),t)) then hide();return end
             end
         end
         -- Every shape gets a soft glow pulse using one texture-alpha write.

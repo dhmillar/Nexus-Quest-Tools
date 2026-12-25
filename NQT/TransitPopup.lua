@@ -26,6 +26,12 @@ local K={
     skycutter={badge="SKYCUTTER",action="Board skycutter to ",accent={.70,.82,1,1},
         lines={{-16,-4,16,-4},{16,-4,10,-10},{10,-10,-10,-10},{-10,-10,-16,-4},
             {0,-4,0,14},{0,14,-12,-1},{-12,-1,0,-1},{3,10,13,-1},{13,-1,3,-1}}},
+    portal={badge="PORTAL",action="Enter portal toward ",accent={.77,.63,1,1},
+        lines={{-12,-12,-12,2},{-12,2,-8,9},{-8,9,0,14},{0,14,8,9},{8,9,12,2},{12,2,12,-12},
+            {-7,-12,-7,3},{-7,3,-3,8},{-3,8,3,8},{3,8,7,3},{7,3,7,-12},{-5,-12,5,-12},{0,-14,0,-4},{-4,-8,0,-4},{0,-4,4,-8}}},
+    lift={badge="LIFT",action="Take lift toward ",accent={.67,.82,1,1},
+        lines={{-13,-10,13,-10},{-13,-10,-13,8},{13,-10,13,8},{-13,8,13,8},
+            {-10,-14,10,-14},{0,8,0,16},{-4,12,0,16},{0,16,4,12},{-7,-4,7,-4},{-7,1,7,1}}},
     zeppelin={badge="ZEPPELIN",action="Board zeppelin to ",accent={1,.67,.31,1},
         lines={{-17,3,-12,10},{-12,10,9,10},{9,10,17,4},{17,4,17,0},{17,0,10,-5},
             {10,-5,-11,-5},{-11,-5,-17,0},{-17,0,-17,3},{-9,-5,-6,-10},{-6,-10,7,-10},
@@ -75,6 +81,7 @@ local function decode(p)
     if not key(r) or not integer(j,0,9007199254740991) or not key(l) or not K[k]
         or (s~="approach" and s~="boarding" and s~="aboard" and s~="complete") then return end
     local d={routeKey=r,jobID=j,legKey=l,kind=k,stage=s,approachOnly=field(p,"approachOnly")==true}
+    if (k=="lift" or k=="portal") and not d.approachOnly then return end
     d.connectionOnly=d.approachOnly and k=="flight" and field(p,"connectionOnly")==true
     if s=="approach" or s=="boarding" then
         d.board,d.land=point(field(p,"board")),point(field(p,"land"))
@@ -340,6 +347,8 @@ render=function()
     local status=notice or (not outOfCombat() and (p.connectionOnly and "Flight connection. Controls available after combat."
         or p.approachOnly and "Final boarding path not mapped. Controls available after combat." or "Map and walking controls available after combat.")
         or p.connectionOnly and "Flight connection. Continue the route after landing."
+        or p.kind=="portal" and p.approachOnly and "Enter the portal manually. Final access and exit paths are not mapped."
+        or p.kind=="lift" and p.approachOnly and "Wait for the lift to reach your level. Board manually; final paths are not mapped."
         or p.approachOnly and "Final boarding and arrival paths are not mapped. Board manually." or "")
     -- Route refreshes may update distance/ETA frequently. Avoid relayout,
     -- font measurement, frame creation and point writes for stable content.
@@ -369,9 +378,11 @@ render=function()
     local inner=width-26
     local actionWidth=inner-59
     setText(ui.action,p.connectionOnly and (p.stage=="boarding" and "Take flight to "..p.land.name or "Walk to "..p.board.name)
+        or p.kind=="portal" and p.approachOnly and (p.stage=="boarding" and "Enter portal manually toward "..p.land.name or "Walk to "..p.board.name)
+        or p.kind=="lift" and p.approachOnly and (p.stage=="boarding" and "Wait for the lift, then ride toward "..p.land.name or "Walk to "..p.board.name)
         or p.approachOnly and (p.stage=="boarding" and "Board manually toward "..p.land.name or "Walk to "..p.board.name) or spec.action..p.land.name)
     setText(ui.boardTag,p.approachOnly and not p.connectionOnly and "BOARDING APPROACH" or "BOARDING HUB")
-    setText(ui.landTag,p.approachOnly and "ARRIVAL HUB" or "DESTINATION HUB")
+    setText(ui.landTag,(p.kind=="lift" or p.kind=="portal") and p.approachOnly and "ARRIVAL VICINITY" or p.approachOnly and "ARRIVAL HUB" or "DESTINATION HUB")
     setText(ui.distanceTag,p.approachOnly and not p.connectionOnly and "TO APPROACH" or "TO BOARDING POINT")
     setText(ui.etaTag,p.approachOnly and not p.connectionOnly and "ETA TO APPROACH" or "ETA TO BOARD")
     local ah=measured(ui.action,actionWidth,22)

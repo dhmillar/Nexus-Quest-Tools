@@ -21,7 +21,9 @@ local function read(fn,...)
     if not ok or not plain(v) then return nil,false end
     return v,true
 end
-local function now() return num(read(GetTime)) or 0 end
+local function clockNow() local t=num(read(GetTime));if t and t>=0 then return t end end
+local function now() return clockNow() or 0 end
+local function recent(at,seconds,t) return t~=nil and num(at)~=nil and t>=at and t-at<=seconds end
 local function compact(n)
     if n>=1000000 then return ("%.1fM"):format(n/1000000) end
     if n>=10000 then return ("%.1fk"):format(n/1000) end
@@ -113,11 +115,11 @@ end
 
 local samples,order={},{}
 local target,lastDead,lastLive,lastEstimate,serial,epoch=nil,nil,nil,nil,0,0
-local retired,deaths,claimed,seenLines={},{},{},{}
+local retired,deaths,claimed,seenLines,pendingXP={},{},{},{},{}
 local context
 local function clearObservations()
     samples,order={},{}
-    retired,deaths,claimed,seenLines={},{},{},{}
+    retired,deaths,claimed,seenLines,pendingXP={},{},{},{},{}
     target,lastDead,lastLive,lastEstimate=nil,nil,nil,nil
     serial=serial+1
     epoch=epoch+1
@@ -177,24 +179,24 @@ local function readTarget()
     return {name=name,level=level,guid=guid,classification=classification,creatureIdentity=identity,key=key,dead=deathKnown and dead==true,serial=serial}
 end
 local function retireObserved()
-    local r=lastLive
-    if not r or r.epoch~=epoch or now()-r.at>60 or r.serial~=serial or claimed[r.serial] then return end
+    local r,t=lastLive,clockNow()
+    if not r or r.epoch~=epoch or not recent(r.at,60,t) or r.serial~=serial or claimed[r.serial] then return end
     if retired[#retired] and retired[#retired].serial==r.serial then return end
-    local copy={name=r.name,key=r.key,serial=r.serial,epoch=epoch,at=now()}
+    local copy={name=r.name,key=r.key,serial=r.serial,epoch=epoch,at=t}
     retired[#retired+1]=copy
     while #retired>8 do table.remove(retired,1) end
 end
 local function observe()
     if not ensureContext() then return end
-    local live=readTarget()
-    if live and not live.dead then
-        lastLive={name=live.name,key=live.key,serial=live.serial,epoch=epoch,at=now()}
+    local live,t=readTarget(),clockNow()
+    if live and not live.dead and t then
+        lastLive={name=live.name,key=live.key,serial=live.serial,epoch=epoch,at=t}
     elseif live==nil and read(UnitExists,"target")==false then
         retireObserved()
     end
-    if live and live.dead and target and not target.dead and target.serial==live.serial and target.name==live.name and target.level==live.level and (not target.guid or not live.guid or target.guid==live.guid) then
+    if t and live and live.dead and target and not target.dead and target.serial==live.serial and target.name==live.name and target.level==live.level and (not target.guid or not live.guid or target.guid==live.guid) then
         if not lastDead or lastDead.serial~=live.serial or lastDead.key~=live.key or (lastDead.guid and live.guid and lastDead.guid~=live.guid) then
-            lastDead={name=live.name,key=live.key,level=live.level,guid=live.guid,serial=live.serial,at=now(),epoch=epoch}
+            lastDead={name=live.name,key=live.key,level=live.level,guid=live.guid,serial=live.serial,at=t,epoch=epoch}
             deaths[#deaths+1]=lastDead
             while #deaths>8 do table.remove(deaths,1) end
         end
@@ -202,20 +204,21 @@ local function observe()
     target=live
     return live
 end
-local function remember(key,xp)
+local function remember(key,xp,t)
     local row=samples[key]
     if not row then
         if #order>=128 then samples[table.remove(order,1)]=nil end
         row={};samples[key]=row;order[#order+1]=key
     end
-    if row.at and now()-row.at>1200 then for i=#row,1,-1 do row[i]=nil end;row.estimated=nil end
+    if row.at and not recent(row.at,1200,t) then for i=#row,1,-1 do row[i]=nil end;row.estimated=nil end
     row[#row+1]=xp
     while #row>3 do table.remove(row,1) end
-    row.at=now()
+    row.at=t
 end
 local function accept(name,xp,rested,group,atEpoch,atSerial,lineVerified)
+    local t=clockNow()
     local key,rest,size,raid=ensureContext()
-    if not key or atEpoch~=epoch then return false end
+    if not t or not key or atEpoch~=epoch then return false end
     -- A change in the active rested/group context invalidates the sample.
     if rest=="unknown" or (rest=="rested")~=rested then return false end
     if group=="party" and (size==0 or raid) or group=="raid" and not raid then return false end
@@ -227,7 +230,7 @@ local function accept(name,xp,rested,group,atEpoch,atSerial,lineVerified)
         -- Unclaimed same-name deaths of different types are ambiguous.
         local key
         for _,r in ipairs(deaths) do
-            if r.epoch==epoch and r.serial<=atSerial and r.name==name and now()-r.at<=2 then
+            if r.epoch==epoch and r.serial<=atSerial and r.name==name and recent(r.at,2,t) then
                 if claimed[r.serial] then
                     if not claimedDeath or r.serial>claimedDeath.serial then claimedDeath=r end
                 else
@@ -238,11 +241,11 @@ local function accept(name,xp,rested,group,atEpoch,atSerial,lineVerified)
             end
         end
         directWitness=receipt~=nil
-    elseif lastDead and lastDead.epoch==epoch and lastDead.serial<=atSerial and lastDead.name==name and now()-lastDead.at<=2 then
+    elseif lastDead and lastDead.epoch==epoch and lastDead.serial<=atSerial and lastDead.name==name and recent(lastDead.at,2,t) then
         -- Without a readable line ID, keep the original one-death guard.
         if claimed[lastDead.serial] then return false end
         for _,r in ipairs(deaths) do
-            if r.epoch==epoch and r.serial<=atSerial and r.name==name and now()-r.at<=2
+            if r.epoch==epoch and r.serial<=atSerial and r.name==name and recent(r.at,2,t)
                 and not claimed[r.serial] and r.key~=lastDead.key then return false,true end
         end
         receipt,directWitness=lastDead,true
@@ -254,7 +257,7 @@ local function accept(name,xp,rested,group,atEpoch,atSerial,lineVerified)
         local key
         for i=#retired,1,-1 do
             local r=retired[i]
-            if r.epoch==epoch and r.serial<=atSerial and now()-r.at<=2 and r.name==name then
+            if r.epoch==epoch and r.serial<=atSerial and recent(r.at,2,t) and r.name==name then
                 if not claimedDeath or r.serial>claimedDeath.serial then
                     if key and key~=r.key then return false,true end
                     key=r.key
@@ -263,13 +266,13 @@ local function accept(name,xp,rested,group,atEpoch,atSerial,lineVerified)
             end
         end
         if receipt and target and target.name==name and target.key~=receipt.key then return false,true end
-        if receipt and lastLive and lastLive.name==name and lastLive.key~=receipt.key and now()-lastLive.at<=2 then return false,true end
+        if receipt and lastLive and lastLive.name==name and lastLive.key~=receipt.key and recent(lastLive.at,2,t) then return false,true end
     end
     if not receipt or claimed[receipt.serial] then return false end
-    claimed[receipt.serial]=now()
+    claimed[receipt.serial]=t
     -- Bound duplicate tracking to the lifetime of possible receipts.
-    for key,at in pairs(claimed) do if now()-at>4 then claimed[key]=nil end end
-    remember(receipt.key,xp)
+    for key,at in pairs(claimed) do if not recent(at,4,t) then claimed[key]=nil end end
+    remember(receipt.key,xp,t)
     if not directWitness then samples[receipt.key].estimated=true end
     lastEstimate={key=receipt.key,name=receipt.name}
     return true
@@ -380,7 +383,7 @@ local events=CreateFrame("Frame")
 local listening=false
 local wantedEvents={"PLAYER_ENTERING_WORLD","PLAYER_TARGET_CHANGED","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP","PLAYER_MAX_LEVEL_UPDATE",
     "CHAT_MSG_COMBAT_XP_GAIN","UNIT_HEALTH","UNIT_FLAGS","UNIT_FACTION","GROUP_ROSTER_UPDATE","ZONE_CHANGED_NEW_AREA","UPDATE_EXHAUSTION"}
-local registered={}
+local registered,registrationRetry={},{}
 local function enabled()return AT.db and AT.db.enabled~=false and AT.db.killToLevelEnabled==true end
 local minSize,maxSize=136,340
 local function widgetSize()
@@ -612,8 +615,8 @@ render=function()
     local live=observe()
     local absent=read(UnitExists,"target")==false
     local last=absent and playerContext()~=nil and lastEstimate
-    local t=now()
-    if last and (not samples[last.key] or t<(samples[last.key].at or 0) or t-(samples[last.key].at or 0)>1200) then last=nil end
+    local t=clockNow()
+    if last and (not samples[last.key] or not recent(samples[last.key].at,1200,t)) then last=nil end
     local shown=live or last
     widget.sampleTarget=live and live.name or shown and ("Last: "..shown.name) or nil
     local killText,xpText="— kills","— XP/kill"
@@ -623,7 +626,7 @@ render=function()
     else
         local remaining=max(0,maximum-xp)
         local row=shown and samples[shown.key]
-        if row and row.at and t>=row.at and t-row.at<=1200 and #row>0 and targetXPReadable(live) and not targetXPBlocked(live) then
+        if row and recent(row.at,1200,t) and #row>0 and targetXPReadable(live) and not targetXPBlocked(live) then
             activeRow=row
             local sum=0;for _,n in ipairs(row)do sum=sum+n end
             local average=sum/#row
@@ -653,25 +656,70 @@ render=function()
     scheduleExpiry(activeRow)
     widget:Show()
 end
+local function registerMissing(force)
+    local t=clockNow()
+    for _,e in ipairs(wantedEvents)do
+        local previous=registrationRetry[e]
+        if not registered[e] and (force or previous==nil or t and (type(previous)~="number" or t<previous or t-previous>=.5)) then
+            local ok,value=pcall(events.RegisterEvent,events,e)
+            if ok and plain(value) and value~=false then registered[e]=true;registrationRetry[e]=nil
+            else registrationRetry[e]=t or true end
+        end
+    end
+end
 function AT.RefreshKillToLevel()
     local on=enabled()
     if on~=listening then
         listening=on
         if on then
-            buildPatterns();context=nil;clearObservations()
-            for _,e in ipairs(wantedEvents)do
-                local ok,value=pcall(events.RegisterEvent,events,e)
-                if ok and value~=false then registered[#registered+1]=e end
-            end
+            buildPatterns();context=nil;clearObservations();registerMissing(true)
         else
-            for _,e in ipairs(registered)do events:UnregisterEvent(e)end
-            registered={};context=nil;clearObservations()
+            for e in pairs(registered)do pcall(events.UnregisterEvent,events,e)end
+            registered,registrationRetry={},{};context=nil;clearObservations()
+        end
+    elseif on then registerMissing(true) end
+    if on then render() else cancelExpiry();if widget then widget:Hide() end end
+end
+-- Keep only finitely many unmatched *native* named XP lines for the
+-- existing one-second settle window. Fresh real target/death observations
+-- may complete the same exact evidence even when the native timer fails.
+-- A refused, premature or stale timer cannot manufacture an observation.
+local function settlePending()
+    local t=clockNow();local changed=false
+    local i=1
+    while i<=#pendingXP do
+        local p=pendingXP[i]
+        if p.epoch~=epoch or not recent(p.at,1.1,t) then p.active=false;table.remove(pendingXP,i)
+        else
+            local accepted,terminal=accept(p.name,p.xp,p.rested,p.group,p.epoch,p.serial,p.lineVerified)
+            if p.epoch~=epoch then p.active=false;return changed end
+            if accepted or terminal then
+                p.active=false;table.remove(pendingXP,i);changed=changed or accepted==true
+            else i=i+1 end
         end
     end
-    if on then render() else cancelExpiry();if widget then widget:Hide() end end
+    return changed
+end
+local function queueXP(name,xp,rested,group,lineVerified)
+    local t=clockNow()
+    if not t or #pendingXP>=8 then return end
+    local p={name=name,xp=xp,rested=rested,group=group,epoch=epoch,serial=serial,lineVerified=lineVerified,at=t,active=true}
+    pendingXP[#pendingXP+1]=p
+    if not (C_Timer and type(C_Timer.After)=="function") then return end
+    for _,delay in ipairs({.20,.55,1.0}) do
+        local armed,premature
+        local ok,result=pcall(C_Timer.After,delay,function()
+            if armed==nil then premature=true;return end
+            if not armed or not p.active or not enabled() or p.epoch~=epoch or not recent(p.at,1.1,clockNow()) then return end
+            observe()
+            if settlePending() then render() end
+        end)
+        armed=ok and plain(result) and result~=false and not premature
+    end
 end
 events:SetScript("OnEvent",function(_,event,payload,...)
     if not enabled() then AT.RefreshKillToLevel();return end
+    if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEVEL_UP" then registerMissing(false) end
     if event=="PLAYER_TARGET_CHANGED" then
         retireObserved();serial=serial+1;target,lastLive=nil,nil
     elseif event=="GROUP_ROSTER_UPDATE" then
@@ -685,7 +733,7 @@ events:SetScript("OnEvent",function(_,event,payload,...)
     elseif event=="PLAYER_XP_UPDATE" and (not plain(payload) or (payload~=nil and payload~="player")) then return
     elseif (event=="UNIT_HEALTH" or event=="UNIT_FLAGS" or event=="UNIT_FACTION") and (not plain(payload) or payload~="target") then return
     end
-    observe()
+    observe();settlePending()
     if event=="CHAT_MSG_COMBAT_XP_GAIN" then
         local name,xp,rested,group=parseXP(payload)
         if name and xp then
@@ -693,8 +741,8 @@ events:SetScript("OnEvent",function(_,event,payload,...)
             -- readable IDs and expire in a bounded time window.
             local line=num(select(10,...))
             local lineVerified=line and line>0 and line==floor(line) or false
-            if lineVerified then
-                local t=now()
+            if lineVerified and clockNow() then
+                local t=clockNow()
                 local count=0
                 for k,at in pairs(seenLines)do
                     if t-at>4 or t<at then seenLines[k]=nil else count=count+1 end
@@ -703,20 +751,8 @@ events:SetScript("OnEvent",function(_,event,payload,...)
                 if count>=64 then seenLines={} end
                 seenLines[line]=t
             end
-            local ticket,atSerial,accepted,terminal=epoch,serial,false,false
-            accepted,terminal=accept(name,xp,rested,group,ticket,atSerial,lineVerified)
-            if not accepted and not terminal and C_Timer and C_Timer.After then
-                -- Health/death and target-change updates may precede OR
-                -- follow the XP chat message; allow a finite settlement.
-                for _,delay in ipairs({.20,.55,1.0}) do
-                    C_Timer.After(delay,function()
-                        if accepted or terminal or not enabled() or ticket~=epoch then return end
-                        observe()
-                        accepted,terminal=accept(name,xp,rested,group,ticket,atSerial,lineVerified)
-                        if accepted then render() end
-                    end)
-                end
-            end
+            local accepted,terminal=accept(name,xp,rested,group,epoch,serial,lineVerified)
+            if not accepted and not terminal then queueXP(name,xp,rested,group,lineVerified) end
         end
     end
     render()

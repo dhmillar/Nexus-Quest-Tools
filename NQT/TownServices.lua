@@ -1982,6 +1982,7 @@ local function installWindowUpdates()
     window:SetScript("OnHide",function()searchRecovery=nil;flightSearchHold=nil;nearbyChoice=nil;call(filterUI.box.ClearFocus,filterUI.box);window:StopMovingOrSizing()end)
 end
 function filterUI.applyText(raw)
+    if filterUI.resetting then return end
     -- A temporary native read failure is not an explicit empty search.
     -- Preserve the current visible filter and selection until a readable
     -- edit-box value arrives, rather than broadening the result list.
@@ -1995,12 +1996,19 @@ function filterUI.applyText(raw)
     render()
     if window:IsShown() and not collapsed and catBody and catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
 end
-function filterUI.clearText()
-    -- This is only the explicit user clear/escape/back action. If the native
-    -- setter accepted the empty text but its immediate getter is cold, use
-    -- that exact accepted value; never treat an unrelated failed read as empty.
+function filterUI.resetText()
     local ok,result=pcall(filterUI.box.SetText,filterUI.box,"")
-    if ok and plain(result) and result~=false then filterUI.applyText("") end
+    local actual=call(filterUI.box.GetText,filterUI.box)
+    -- An ordinary current native edit-box value is the visible filter,
+    -- including a setter that accepted void but did not clear its text.
+    if plain(actual) and type(actual)=="string" then return actual end
+    -- Preserve the existing explicit user accepted-clear cold-read path.
+    -- A refused/opaque setter plus no readable text cannot broaden it.
+    if ok and plain(result) and result~=false then return "" end
+end
+function filterUI.clearText()
+    local actual=filterUI.resetText()
+    if actual~=nil then filterUI.applyText(actual) end
     call(filterUI.box.ClearFocus,filterUI.box)
 end
 function filterUI.setup()
@@ -2179,9 +2187,15 @@ local function show()
     heightSignature=nil
     searching,searchError,searchInTransit,searchRetries=nil,nil,nil,nil
     searchRecovery,flightSearchHold=nil,nil
-    filterUI.text="";filterUI.box:SetText("")
+    -- Reopen normally clears the search, but the native current text must
+    -- agree. Suppress only our synchronous reset event; render once below.
+    filterUI.resetting=true
+    local actual=filterUI.resetText()
+    filterUI.resetting=nil
+    if actual~=nil then filterUI.text=clean(actual) end
     filterUI.hint:SetText("Search nearby services...")
-    filterUI.hint:SetShown(not collapsed);filterUI.clear:Hide()
+    filterUI.hint:SetShown(not collapsed and filterUI.text=="")
+    filterUI.clear:SetShown(not collapsed and filterUI.text~="")
     query=nil
     window:Show()
     render()

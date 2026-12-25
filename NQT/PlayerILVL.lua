@@ -27,13 +27,14 @@ local function level(v)
     if finite(v) and v>0 then return math.floor(v*10+.5)/10 end
 end
 local function levelText(v) return v and (v%1==0 and ("%d"):format(v) or ("%.1f"):format(v)) or nil end
-local function now() return GetTime() end
+local function now() local t=safe(GetTime);if finite(t) and t>=0 then return t end end
 local function current(r)
     if r.unit=="player" then local _,equipped=safe(GetAverageItemLevel);return level(equipped) end
     local old=cache[r.guid]
-    if old and old.untilTime>now() then return old.value end
+    local t=now()
+    if old and t and t>=old.at and old.untilTime>t then return old.value end
 end
-local function shown(f) return f and f:IsShown() end
+local function shown(f) return f and safe(f.IsShown,f)==true end
 local function combat() return safe(InCombatLockdown)==true end
 local function outOfCombat() return safe(InCombatLockdown)==false end
 local function canRead()
@@ -41,20 +42,31 @@ local function canRead()
         and type(NotifyInspect)=="function" and type(CanInspect)=="function"
 end
 local function available(r)
-    return r and id(r.unit)==r.guid and safe(UnitIsConnected,r.unit)~=false
+    return r and id(r.unit)==r.guid and safe(UnitIsConnected,r.unit)==true
         and safe(CanInspect,r.unit,false)==true
 end
 local function inspectVisible(f)
     if not f then return false end
-    local visible=safe(f.IsVisible,f)
-    if visible~=nil then return visible==true end
-    return safe(f.IsShown,f)==true
+    local ok,method=pcall(function()return f.IsVisible end)
+    if not ok or not plain(method) then return end
+    if method~=nil then
+        if type(method)~="function" then return end
+        local visible=safe(method,f)
+        if type(visible)=="boolean" then return visible end
+        return -- current native visibility unavailable: never use stale shown flag
+    end
+    local shown=safe(f.IsShown,f)
+    if type(shown)=="boolean" then return shown end
 end
 local function inspectBusy()
-    -- Blizzard leaves the selected paper-doll tab shown when its parent
-    -- closes. Native Inspect owns the channel only while a view is visible.
-    return inspectVisible(InspectFrame) or inspectVisible(InspectPaperDollFrame)
-        or (inspectVisible(PlayerSpellsFrame) and safe(PlayerSpellsFrame.IsInspecting,PlayerSpellsFrame)==true)
+    -- Known closed stock windows only. Unknown current native visibility
+    -- cannot authorize replacing a player's ordinary manual inspection.
+    if InspectFrame and inspectVisible(InspectFrame)~=false or InspectPaperDollFrame and inspectVisible(InspectPaperDollFrame)~=false then return true end
+    if PlayerSpellsFrame then
+        local visible=inspectVisible(PlayerSpellsFrame)
+        if visible==nil or visible==true and safe(PlayerSpellsFrame.IsInspecting,PlayerSpellsFrame)~=false then return true end
+    end
+    return false
 end
 -- Only an accepted native asynchronous timer owns a worker/expiry
 -- callback; a rejected, cancelled or premature closure is never a reason
@@ -63,7 +75,7 @@ local function armTimer(delay,run)
     if not C_Timer then return end
     local function try(fn,needsCancel)
         if type(fn)~="function" then return end
-        local ticket={armed=false}
+        local ticket={armed=false,started=now(),delay=delay}
         local ok,handle=pcall(fn,delay,function()
             if not ticket.armed then ticket.premature=true;return end
             run(ticket)
@@ -85,8 +97,32 @@ local function cancelTicket(ticket)
     ticket.armed=false
     if ticket.handle then safe(ticket.handle.Cancel,ticket.handle) end
 end
+local lastClock
+local function clockEpoch(t)
+    if not t then return false end
+    if lastClock and t<lastClock then
+        -- A native clock domain reset cannot retain future-dated cache,
+        -- cooldown or reply receipts. Preserve the native cadence on restart.
+        pending=nil;cache,attempted,retries={},{},{}
+        nextInspect=t+interval;rangeUntil=shown(window) and t+60 or nil
+        local old=timer;timer,busyTimer=nil,nil;cancelTicket(old)
+        old=expiryTimer;expiryTimer,expiryAt=nil,nil;cancelTicket(old)
+        if groupInspectLease then groupInspectLease.canceled=nil end
+    end
+    lastClock=t;return true
+end
 local function schedule(delay)
-    if not active or timer then return end
+    if not active then return end
+    local t=now();if not clockEpoch(t) then return end
+    if timer then
+        local old=timer
+        if old.started and (t<old.started or t>=old.started+old.delay+.5) then
+            timer,busyTimer=nil,nil;cancelTicket(old)
+        else
+            if not old.started then old.started=t end
+            return
+        end
+    end
     local g=generation
     timer=armTimer(delay or .05,function(ticket)
         if g~=generation or timer~=ticket then return end
@@ -194,21 +230,37 @@ local function movable(f,key,x,y,handle)
     f:SetPoint("CENTER",UIParent,"CENTER",finite(px) and px or x,finite(py) and py or y)
     handle=handle or f
     handle:EnableMouse(true);handle:RegisterForDrag("LeftButton")
+    handle:SetScript("OnMouseDown",function(self,mouse)
+        if mouse=="LeftButton" and self.nqtReleased==self.nqtDragged then self.nqtDragged,self.nqtReleased=nil,nil end
+    end)
     handle:SetScript("OnDragStart",function(self)
-        self.nqtDragged=true;f:StartMoving()
+        local receipt={owner=AT.char,guid=id("player")}
+        self.nqtDragged,self.nqtReleased=receipt,nil
+        local ok,result=pcall(f.StartMoving,f)
+        if not ok or not plain(result) or result==false then self.nqtDragged=nil end
     end)
     handle:SetScript("OnDragStop",function(self)
-        f:StopMovingOrSizing()
-        local xx,yy=f:GetCenter()
-        local cx,cy=UIParent:GetCenter()
-        if AT.char and finite(xx) and finite(yy) and finite(cx) and finite(cy) then
+        local receipt=self.nqtDragged
+        if not receipt or self.nqtReleased==receipt then return end
+        self.nqtReleased=receipt -- suppress this actual hardware release only
+        local stopped,result=pcall(f.StopMovingOrSizing,f)
+        local xx,yy=safe(f.GetCenter,f)
+        local cx,cy=safe(UIParent.GetCenter,UIParent)
+        if stopped and plain(result) and result~=false and AT.char and AT.char==receipt.owner and receipt.guid
+            and id("player")==receipt.guid and finite(xx) and finite(yy) and finite(cx) and finite(cy) then
             AT.char[key]={xx-cx,yy-cy}
         end
-        if C_Timer and C_Timer.After then C_Timer.After(0,function() self.nqtDragged=nil end)
-        else self.nqtDragged=nil end
+        if C_Timer and type(C_Timer.After)=="function" then
+            local armed,premature
+            local ok,value=pcall(C_Timer.After,0,function()
+                if armed==nil then premature=true;return end
+                if armed and self.nqtDragged==receipt and self.nqtReleased==receipt then self.nqtDragged,self.nqtReleased=nil,nil end
+            end)
+            armed=ok and plain(value) and value~=false and not premature
+        end
     end)
 end
-local function tried(r) return attempted[r.guid] and attempted[r.guid]>now() end
+local function tried(r) local t=now();return not t or attempted[r.guid] and attempted[r.guid]>t end
 local function spareFor(r)
     local lease=groupInspectLease
     if (retries[r.guid] or 0)==2 and lease and not lease.used and lease.canceled and lease.canceled[r.guid]==r
@@ -466,9 +518,10 @@ end
 refreshExpiry=function()
     local due
     local t=now()
+    if not clockEpoch(t) then clearExpiry();return end
     local function consider(r)
         local v=r and r.unit~="player" and cache[r.guid]
-        if v and v.untilTime>t and (not due or v.untilTime<due) then due=v.untilTime end
+        if v and t>=v.at and v.untilTime>t and (not due or v.untilTime<due) then due=v.untilTime end
     end
     if active and AT.db and AT.db.enabled==true and AT.db.playerILVLEnabled==true then
         if inspectVisible(window) then for _,r in ipairs(ordered) do consider(r) end end
@@ -511,8 +564,9 @@ end
 worker=function()
     if not active or not interest() then return end
     local t=now()
+    if not clockEpoch(t) then pending=nil;paint();paintHover();clearExpiry();return end
     if pending then
-        if t<pending.deadline then schedule(pending.deadline-t);return end
+        if t>=pending.started and t<pending.deadline then schedule(pending.deadline-t);return end
         pending=nil
     end
     if not canRead() or not outOfCombat() then paint();return end
@@ -601,17 +655,19 @@ local function event(_,e,guid)
         return
     end
     if e=="UNIT_IN_RANGE_UPDATE" then
-        if shown(window) then rangeUntil=now()+60;schedule() end
+        if shown(window) then local t=now();rangeUntil=t and t+60 or nil;schedule() end
         return
     end
     if e=="INSPECT_READY" then
         if not plain(guid) or not pending or not pending.issued or guid~=pending.guid then return end
-        local r=roster[guid]
+        local request,r=pending,roster[guid]
+        local t=now();local readable=clockEpoch(t)
+        local exact=readable and pending==request and t>=request.started and t<request.deadline
         pending=nil;clearTimer()
-        if r and id(r.unit)==guid and not inspectBusy() and outOfCombat() then
+        if exact and r and id(r.unit)==guid and not inspectBusy() and outOfCombat() then
             local value=level(safe(C_PaperDollInfo and C_PaperDollInfo.GetInspectItemLevel,r.unit))
             if value then
-                cache[guid]={value=value,untilTime=now()+ttl}
+                cache[guid]={value=value,at=t,untilTime=t+ttl}
                 retries[guid]=nil
                 local proof=groupInspectLease and groupInspectLease.canceled
                 if proof then proof[guid]=nil end
@@ -691,8 +747,9 @@ local function makeWindow()
         -- Keep any in-flight request so a stale reply cannot satisfy a new one.
         if shown(window) then groupInspectLease={window=window,character=AT.char,settings=AT.db} end
         rebuild(true)
-        if pending and roster[pending.guid] then attempted[pending.guid]=now()+15;retries[pending.guid]=1 end
-        rangeUntil=now()+60
+        local t=now();clockEpoch(t)
+        if t and pending and roster[pending.guid] then attempted[pending.guid]=t+15;retries[pending.guid]=1 end
+        rangeUntil=t and t+60 or nil
         paint();refreshExpiry();schedule()
     end)
     window.playerColumn=label(window,"GameFontNormal");window.playerColumn:SetText("Player")
@@ -821,7 +878,7 @@ function AT.TogglePlayerILVL()
     for k in pairs(attempted) do
         if not pending or pending.guid~=k then attempted[k]=nil;retries[k]=nil end
     end
-    rangeUntil=now()+60
+    local t=now();clockEpoch(t);rangeUntil=t and t+60 or nil
     pcall(frame.RegisterEvent,frame,"UNIT_IN_RANGE_UPDATE")
     groupInspectLease={window=window,character=AT.char,settings=AT.db}
     window:Show()
@@ -859,7 +916,7 @@ function AT.RefreshPlayerILVL()
         frame:UnregisterAllEvents()
         if window then window:Hide() end
         if shortcut then shortcut:Hide() end
-        ordered,roster,cache,attempted,retries={},{},{},{},{}
+        ordered,roster,cache,attempted,retries={},{},{},{},{};lastClock=nil;nextInspect=nil;rangeUntil=nil
         return
     end
     if not active then
@@ -872,10 +929,10 @@ function AT.RefreshPlayerILVL()
         if not inspectHooked and type(NotifyInspect)=="function" and hooksecurefunc then
             inspectHooked=pcall(hooksecurefunc,"NotifyInspect",function(unit)
                 if active and not ownRequest then
-                    local t=now()
+                    local t=now();clockEpoch(t)
                     local request=pending
                     local row=request and roster[request.guid]
-                    if shown(window) and row and row.unit==request.unit and t<request.deadline
+                    if t and shown(window) and row and row.unit==request.unit and t>=request.started and t<request.deadline
                         and (retries[request.guid] or 0)>0 and plain(unit) and type(unit)=="string" then
                         local incoming=safe(UnitGUID,unit)
                         -- A known different inspectee supersedes this request. Keep
@@ -885,7 +942,7 @@ function AT.RefreshPlayerILVL()
                             retries[request.guid]=retries[request.guid]-1
                         end
                     end
-                    pending=nil;nextInspect=t+interval
+                    pending=nil;nextInspect=t and t+interval or nextInspect
                     clearTimer()
                     if interest() then schedule(interval) end
                 end

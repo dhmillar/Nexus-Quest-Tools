@@ -127,7 +127,7 @@ function AT.GetIntegratedTransitGoal(id,source)
     -- provides no destination/floor/arrival authority. Signal a loading
     -- state so the layered renderer hides pixels without dropping its
     -- previously certified boarding chain or choosing a historical pin.
-    if s.suspended then return nil,true,s.key,s.job,"loading" end
+    if s.suspended or s.fixedFloorHold then return nil,true,s.key,s.job,"loading" end
     if not activeOwner(s,true) then
         if s.departureOnly and s.phase=="turn-in"
             and not resolve(id,source,s.phase,s.goal.map,true)
@@ -212,6 +212,13 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
     if s and not activeOwner(s,true,true) then stop();s=nil;lastCheck=nil end
     if s and s.suspended then s.suspended=nil end
     local now=call(GetTime)
+    if s and s.fixedFloorHold then
+        -- The old transfer job has expired. Do not replan from a
+        -- zero/unknown/contradictory altitude or show its old direction.
+        -- A fresh positive current floor starts a new native-owned job.
+        if call(AT.IsFixedTransferDryPose,p)~=true then return end
+        stop();s=nil;lastCheck=nil
+    end
     -- A committed approach remains immutable during normal path trim.
     -- Only positive terminal walking disconnection after material
     -- displacement can justify reconsidering the high-level departure.
@@ -220,7 +227,14 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
         local popup=call(AT.GetActiveTransitPopup)
         local w,x,y=project(p);local W,X,Y=project(s.origin)
         local moved=finite(w) and finite(W) and (w~=W or finite(x) and finite(y) and finite(X) and finite(Y) and (x-X)^2+(y-Y)^2>100^2)
-        if moved and leg and leg.kind=="walk" and popup and popup.stage=="approach" then
+        -- A matching opposite native chart on a typed fixed lift or
+        -- portal approach does not by itself prove the new physical
+        -- floor. Let the transfer's exact body/height guard retire or
+        -- privately suspend the old departure, rather than treating a
+        -- zero-Z placeholder as an ordinary route displacement.
+        local fixedArrival=popup and popup.approachOnly and (popup.kind=="lift" or popup.kind=="portal")
+            and popup.land and popup.board and p.map==popup.land.map and p.map~=popup.board.map
+        if moved and leg and leg.kind=="walk" and popup and popup.stage=="approach" and not fixedArrival then
             stop();s=nil;lastCheck=nil
         end
     end
@@ -230,6 +244,7 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
         s.lastBoard=board
         local stage=call(AT.RefreshTransitJourneyPosition,s.key,s.job,p,{taxi=call(UnitOnTaxi,"player"),walkingDistanceYards=metric})
         if stage=="complete" then s.recommended=false;s.arrived=true
+        elseif stage=="position_timeout" then s.fixedFloorHold=true
         elseif stage=="replan" or stage=="stale" then stop();s=nil;lastCheck=nil end
         if s then return end
     end

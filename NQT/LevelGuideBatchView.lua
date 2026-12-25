@@ -4080,8 +4080,10 @@ local function signedSingleItemWork(story,d,key)
     local item,needed,o=work[1],work[2],d[10][1]
     if not whole(item) or item<1 or not whole(needed) or needed<1
         or type(o)~="table" or o[1]~=2 or o[2]~=item or o[3]~=needed
-        or not whole(story[10]) then return end
-    if key=="objectWork" and story[10]<=0 or key=="carryWork" and story[10]~=0 then return end
+        or not (whole(story[10]) or key=="readyCarryWork" and story[10]==false
+            and story.rankOnlyExterior==true) then return end
+    if (key=="objectWork" or key=="carryDeliveryWork") and story[10]<=0
+        or key=="carryWork" and story[10]~=0 then return end
     return item,needed
 end
 -- The declarative sample must explain every exact native item objective.
@@ -4156,6 +4158,65 @@ local function signedStoryMultiCarry(story,d)
     if not story or story[10]~=0 or story[11]~="work" then return end
     return signedHordeFieldMultiCarry({[10]="carry-multi",[11]=0,multiCarryWork=story.multiCarryWork},d)
 end
+-- A signed mixed hand-in can have an additional source-declared
+-- conversation credit. Do not pretend it is another bag item or a
+-- measured kill. Validate the complete exact vector before a native
+-- ready payout may consume its physical hand-in proof.
+local function signedStoryMixedCarry(story,d)
+    local work,actor,kills=story and story.readyMixedCarry,story and story.readyMixedActor,story and story.readyMixedKills
+    local function whole(v) return ordinary(v) and type(v)=="number" and v>0 and v<2147483648 and v%1==0 end
+    if not (story and story[11]=="unknown" and ordinary(work) and type(work)=="table" and #work>=1
+        and type(d)=="table" and type(d[10])=="table" and ordinary(actor) and ordinary(kills)) then return end
+    -- Explicit mixed kill/item source descriptors, or the older distinct
+    -- conversation actor; never infer material consumption from raw types.
+    local other={}
+    if kills~=nil then
+        if actor~=nil or type(kills)~="table" or #kills<1 or #kills>6 then return end
+        local n=0
+        for i,row in pairs(kills) do
+            n=n+1
+            if not (whole(i) and i<=#kills and ordinary(row) and type(row)=="table" and #row==2
+                and whole(row[1]) and whole(row[2]) and not other[row[1]]) then return end
+            other[row[1]]=row[2]
+        end
+        if n~=#kills or #d[10]~=#work+#kills then return end
+    else
+        if not (type(actor)=="table" and #actor==2 and whole(actor[1]) and whole(actor[2])
+            and #work>=2 and #d[10]==#work+1) then return end
+        other[actor[1]]=actor[2]
+    end
+    local expected,count={},0
+    for i,row in pairs(d[10]) do
+        count=count+1
+        if not (whole(i) and i<=#d[10] and type(row)=="table" and #row==3) then return end
+        if row[1]==2 and whole(row[2]) and whole(row[3]) and not expected[row[2]] then expected[row[2]]=row[3]
+        elseif row[1]==1 and whole(row[2]) and other[row[2]]==row[3] then other[row[2]]=nil
+        else return end
+    end
+    if count~=#d[10] or next(other) then return end
+    count=0
+    for i,row in pairs(work) do
+        count=count+1
+        if not (whole(i) and i<=#work and ordinary(row) and type(row)=="table" and #row==2
+            and whole(row[1]) and whole(row[2]) and expected[row[1]]==row[2]) then return end
+        expected[row[1]]=nil
+    end
+    if count~=#work or next(expected) then return end
+    return work
+end
+local function signedStorySharedWork(story,d,qid)
+    -- Explicitly authored exact groups only. Never infer a shared
+    -- item from localized names or generic raw objective tables.
+    local item=qid==92909 or qid==92911
+    item=item and 255007 or (qid==38 or qid==92110) and 730
+    if not item or not story or story.sharedMaterial~=item then return end
+    local work=signedStoryMultiCarry(story,d)
+    if not work then
+        local one,needed=signedSingleItemWork(story,d,"carryWork")
+        if one==item then work={{one,needed}} end
+    end
+    if work then for _,row in ipairs(work) do if row[1]==item then return work,item end end end
+end
 local function signedHordeFieldKills(h,d)
     local function whole(v)
         return ordinary(v) and type(v)=="number" and v>0 and v<2147483648 and v%1==0
@@ -4189,6 +4250,13 @@ function AT.GetLevelingForecastTransferMinutes(record,d,build,side,counts)
                 if not ordinary(count) or type(count)~="number" or count<row[2] or count>=2147483648 or count%1~=0 then return nil end
             end
             return 0
+        end
+        if story and story.carryDeliveryWork~=nil and record.name==d[9] and record.level==d[2] then
+            local item,needed=signedSingleItemWork(story,d,"carryDeliveryWork")
+            local count=item and type(counts)=="table" and counts[item]
+            if not ordinary(count) or type(count)~="number" or count<needed
+                or count>=2147483648 or count%1~=0 then return nil end
+            return story[10]/420
         end
         if story and story.carryWork~=nil and record.name==d[9] and record.level==d[2] then
             local item,needed=signedSingleItemWork(story,d,"carryWork")
@@ -4391,7 +4459,390 @@ do
         local seconds=rows and rows[r[11]] and rows[r[11]][r[12]]
         if ordinary(seconds) and type(seconds)=="number" and seconds>0 and seconds<3600 then return seconds/60 end
     end
-    function AT.EstimateTop10QuestMinutes(record,quest,data,dungeon,playerLevel,build,side,materialCounts,allocatedPouches)
+    -- Current 71619 enUS exact fixed-kill receipt. A native quest
+    -- is not the same as a completed objective or current route.
+    -- Names and required counts are source-signed; native objective text
+    -- is parsed only in explicit ordinary formats and numeric values
+    -- must agree. No guessing array order, IDs or localized labels.
+    local function signedKillRemaining(data,story,live)
+        if not (data and data[4]==0 and story and quantity(story.killWork) and story.killWork>0
+            and ordinary(story.progressNames) and type(story.progressNames)=="table"
+            and type(data[10])=="table" and #data[10]>0 and #data[10]<=12) then return end
+        local expected,seen,templateCount,total={}, {},0,0
+        for i,o in pairs(data[10]) do
+            local mob=type(o)=="table" and o[2]
+            local name=id(mob) and story.progressNames[mob]
+            if not (id(i) and i<=#data[10] and type(o)=="table" and o[1]==1
+                and id(mob) and quantity(o[3]) and o[3]>0 and ordinary(name)
+                and type(name)=="string" and #name>0 and #name<=128 and not expected[name]) then return end
+            expected[name]={id=mob,need=o[3]};templateCount=templateCount+1;total=total+o[3]
+        end
+        if templateCount~=#data[10] or total~=story.killWork then return end
+        local declared=0
+        for mob,name in pairs(story.progressNames) do
+            declared=declared+1
+            if not id(mob) or not ordinary(name) or type(name)~="string"
+                or not expected[name] or expected[name].id~=mob then return end
+        end
+        if declared~=templateCount then return end
+        if not ordinary(live) or type(live)~="table" or #live~=templateCount then return end
+        local count,remaining=0,0
+        for i,o in pairs(live) do
+            count=count+1
+            if not (id(i) and i<=templateCount and ordinary(o) and type(o)=="table"
+                and ordinary(o.type) and o.type=="monster"
+                and ordinary(o.objectiveType)
+                and (o.objectiveType==nil or quantity(o.objectiveType))
+                and quantity(o.numRequired) and o.numRequired>0 and quantity(o.numFulfilled)
+                and o.numFulfilled<=o.numRequired and ordinary(o.finished) and type(o.finished)=="boolean"
+                and o.finished==(o.numFulfilled==o.numRequired) and ordinary(o.text)
+                and type(o.text)=="string" and #o.text>0 and #o.text<=256) then return end
+            local caption=o.text
+            local have,want,label=caption:match("^%s*(%d+)%s*/%s*(%d+)%s+(.+)%s*$")
+            if not label then label,have,want=caption:match("^%s*(.-)%s*:%s*(%d+)%s*/%s*(%d+)%s*$") end
+            if not label then label,have,want=caption:match("^%s*(.-)%s+(%d+)%s*/%s*(%d+)%s*$") end
+            if label and (tonumber(have)~=o.numFulfilled or tonumber(want)~=o.numRequired) then return end
+            label=(label or caption):match("^%s*(.-)%s*$")
+            local name=label
+            if not expected[name] then name=label:match("^(.-) slain$") end
+            local match=name and expected[name]
+            if not match or seen[name] or match.need~=o.numRequired then return end
+            -- Optional undocumented IDs cannot replace the ordinary
+            -- text/count match; if present they must not contradict it.
+            for _,key in ipairs({"npcID","creatureID","monsterID","itemID","itemId"}) do
+                local value=o[key]
+                if not ordinary(value) or value~=nil and (key=="itemID" or key=="itemId" or value~=match.id) then return end
+            end
+            seen[name]=true;remaining=remaining+match.need-o.numFulfilled
+        end
+        if count~=templateCount or remaining<0 or remaining>total then return end
+        return remaining
+    end
+    local function indexedSignedPhase(record,quest,data,build,side,ready,chart)
+        if not (build==71619 and record.held==true and quest and quest.held==true and quest.confirmed==true
+            and quest.status==(ready and "Turn in" or "In log") and not quest.journeyFailed
+            and not quest.journeyUnavailable and (not ready or not quest.journeyLiveIncomplete)) then return end
+        local qid=record.id
+        local Q=C_QuestLog
+        local held={[qid]=true}
+        if read(AT.HasLevelGuideSignedRetirementReceipt,qid,data,build,function()return false end,held,held,side)~=true then return end
+        local index=read(Q and Q.GetLogIndexForQuestID,qid)
+        local row=id(index) and read(Q and Q.GetInfo,index)
+        if not (ordinary(row) and type(row)=="table" and ordinary(row.questID) and row.questID==qid
+            and ordinary(row.isComplete)) then return end
+        local phase,phaseOkay=AT.ReadLevelGuideRepeatPhase(Q and Q.ReadyForTurnIn,qid)
+        local failed,failedOkay=AT.ReadLevelGuideRepeatPhase(Q and Q.IsFailed,qid)
+        if not phaseOkay or not failedOkay or failed==true then return end
+        if ready then
+            if not ((row.isComplete==true or row.isComplete==1) and phase~=false
+                or row.isComplete==nil and phase==true) then return end
+        elseif not (phase~=true and (row.isComplete==false or row.isComplete==0
+            or row.isComplete==nil and phase==false)) then return end
+        if not ready then
+            if not id(chart) or quest.journeyNativeMap and quest.journeyNativeMap~=chart
+                or quest.journeyMap and quest.journeyMap~=chart then return end
+            local mapReader=Q and Q.GetQuestUiMapID
+            if not ordinary(mapReader) then return end
+            if mapReader~=nil then
+                if type(mapReader)~="function" then return end
+                local ok,map=pcall(mapReader,qid,false)
+                if not ok or not ordinary(map) or map~=nil and map~=chart then return end
+            end
+        end
+        return index,Q
+    end
+    -- A few exact current source pure local conversations have no
+    -- additional objective or physical acquisition. Once accepted they
+    -- still have representative handoff work, rather than vanishing
+    -- from feasible chains. This is the full signed chart allowance,
+    -- not a guessed remaining route; a native ready payout is separate.
+    local function activeSignedLocalHandoff(record,quest,data,story,build,side)
+        if not (build==71619 and story and story.activeHandoff==true
+            and story[11]=="handoff" and quantity(story[10]) and story[10]>0
+            and id(story[12]) and story.readyMap==story[12] and story.startMap==story[12]
+            and story.strictReady==true and (not story.side or story.side==side)
+            and data and data[4]==0 and type(data[10])=="table" and next(data[10])==nil
+            and record.held==true and quest and quest.held==true and quest.confirmed==true
+            and quest.status=="In log" and not quest.journeyFailed and not quest.journeyUnavailable) then return end
+        local chart,qid=story[12],record.id
+        local index,Q=indexedSignedPhase(record,quest,data,build,story.side or side,false,chart)
+        if not index then return end
+        -- No new generic timing authority from unknown objectives.
+        -- This exact raw vector is empty; a nonempty, malformed or
+        -- opaque native list cannot confirm that it is pure handoff.
+        local objectives=Q and Q.GetQuestObjectives
+        if not ordinary(objectives) then return end
+        if objectives~=nil then
+            if type(objectives)~="function" then return end
+            local ok,rows=pcall(objectives,qid)
+            if not ok or not ordinary(rows)
+                or rows~=nil and (type(rows)~="table" or next(rows)~=nil) then return end
+        end
+        local wanted=story.strictReadyPoint
+        local function point(x,y)
+            return ordinary(x) and ordinary(y) and type(x)=="number" and type(y)=="number"
+                and x>=0 and x<=1 and y>=0 and y<=1 and (x>0 or y>0)
+        end
+        if not (ordinary(wanted) and type(wanted)=="table" and #wanted==2
+            and point(wanted[1],wanted[2])) then return end
+        local nativeMap=read(Q and Q.GetQuestUiMapID,qid,false)
+        local x,y=read(Q and Q.GetNextWaypointForMap,qid,chart)
+        local map,nx,ny=read(Q and Q.GetNextWaypoint,qid)
+        if not (nativeMap==chart and map==chart and point(x,y) and point(nx,ny)
+            and (x-nx)^2+(y-ny)^2<=.002^2
+            and (x-wanted[1])^2+(y-wanted[2])^2<=.006^2
+            and read(Q and Q.GetQuestUiMapID,qid,false)==chart
+            and read(Q and Q.GetLogIndexForQuestID,qid)==index
+            and read(Q and Q.IsOnQuest,qid)==true) then return end
+        return story[10]/420
+    end
+    local function activeSignedKills(record,quest,data,story,build,side)
+        if not (build==71619 and read(GetLocale)=="enUS" and record.held==true
+            and quest and quest.held==true and quest.confirmed==true and quest.status=="In log"
+            and not quest.journeyFailed and not quest.journeyUnavailable
+            and data and data[4]==0 and story and story[11]=="work"
+            and quantity(story[10]) and story[10]>0 and quantity(story.killWork)
+            and story.killWork>0 and (not story.side or story.side==side)
+            and ordinary(story.progressNames) and type(story.progressNames)=="table"
+            and type(data[10])=="table" and #data[10]>0 and #data[10]<=12) then return end
+        local qid=record.id
+        local index,Q=indexedSignedPhase(record,quest,data,build,story.side or side,false,story[12])
+        if not index then return end
+        local remaining=signedKillRemaining(data,story,read(Q and Q.GetQuestObjectives,qid))
+        if not remaining or remaining<=0 or read(Q and Q.GetLogIndexForQuestID,qid)~=index
+            or read(Q and Q.IsOnQuest,qid)~=true then return end
+        return remaining
+    end
+    -- Native ready is still decisive when no objective list is exposed.
+    -- A readable list that contradicts it must not create a timed payout.
+    local function hordeKillProgress(rule,data)
+        if not rule or not rule.progressNames or not signedHordeFieldKills(rule,data) then return end
+        return {[10]=rule[11],[11]="work",[12]=rule[9],killWork=rule.killWork,
+            progressNames=rule.progressNames,side=2}
+    end
+    -- #92947 includes three exact kill counts and a distinct scripted
+    -- report. Its readable objective list may veto readiness, but can
+    -- never estimate remaining full scenario/portal time. No fabricated
+    -- positive cast/report action or current native objective ID.
+    local function signedMixedReadyReport(data,story,live)
+        if not (data and data[4]==0 and type(data[10])=="table" and #data[10]==4
+            and story.readyMixedReport=="Report to Hyusaa Quickbreeze"
+            and ordinary(live) and type(live)=="table" and #live==4) then return false end
+        local rawMonsters,liveMonsters={},{}
+        local rawReport,liveReport,count=0,0,0
+        for i,o in pairs(data[10]) do
+            if not (id(i) and i<=4 and type(o)=="table" and #o==3) then return false end
+            if o[1]==1 then rawMonsters[#rawMonsters+1]=o
+            elseif o[1]==3 and o[2]==0 and o[3]==1 then rawReport=rawReport+1
+            else return false end
+        end
+        for i,o in pairs(live) do
+            count=count+1
+            if not (id(i) and i<=4 and ordinary(o) and type(o)=="table" and ordinary(o.type)) then return false end
+            if o.type=="monster" then liveMonsters[#liveMonsters+1]=o
+            elseif o.type=="event" then
+                if not (ordinary(o.objectiveType) and (o.objectiveType==nil or quantity(o.objectiveType))
+                    and quantity(o.numRequired) and o.numRequired==1 and quantity(o.numFulfilled)
+                    and o.numFulfilled==1 and ordinary(o.finished) and o.finished==true
+                    and ordinary(o.text) and type(o.text)=="string" and #o.text<=256) then return false end
+                local text=o.text:match("^%s*(.-)%s*$")
+                local label,have,want=text:match("^(.-)%s*:%s*(%d+)%s*/%s*(%d+)%s*$")
+                if not label then label,have,want=text:match("^(.-)%s+(%d+)%s*/%s*(%d+)%s*$") end
+                if not label then have,want,label=text:match("^(%d+)%s*/%s*(%d+)%s+(.+)$") end
+                if label and (tonumber(have)~=1 or tonumber(want)~=1) then return false end
+                if (label or text):match("^%s*(.-)%s*$")~=story.readyMixedReport then return false end
+                for _,key in ipairs({"npcID","creatureID","monsterID","itemID","itemId"}) do
+                    if not ordinary(o[key]) or o[key]~=nil then return false end
+                end
+                liveReport=liveReport+1
+            else return false end
+        end
+        return count==4 and rawReport==1 and liveReport==1 and #rawMonsters==3 and #liveMonsters==3
+            and signedKillRemaining({[4]=0,[10]=rawMonsters},story,liveMonsters)==0
+    end
+    local function signedReadyKillCompatible(record,quest,data,story,build,side)
+        if not (build==71619 and story and story.progressNames~=nil) then return true end
+        local index,Q=indexedSignedPhase(record,quest,data,build,story.side or side,true)
+        if not index then return false end
+        local f=Q and Q.GetQuestObjectives
+        if not ordinary(f) then return false end
+        if f==nil then return true end
+        if type(f)~="function" then return false end
+        local ok,live=pcall(f,record.id)
+        if not ok or not ordinary(live) then return false end
+        if live==nil or type(live)=="table" and next(live)==nil then return true end
+        if read(GetLocale)~="enUS" then return false end
+        if story.readyMixedReport~=nil then
+            return record.id==92947 and signedMixedReadyReport(data,story,live)
+        end
+        return signedKillRemaining(data,story,live)==0
+    end
+    local function signedProgressDrop(record,data,rule)
+        if not (rule and id(rule.progressItemID) and ordinary(rule.progressItemName)
+            and type(rule.progressItemName)=="string" and #rule.progressItemName>0 and #rule.progressItemName<=128
+            and ordinary(rule.progressItemPlural) and (rule.progressItemPlural==nil or type(rule.progressItemPlural)=="string")
+            and rule.progressOnlyReady~=true and type(data)=="table" and type(data[10])=="table"
+            and #data[10]==1) then return end
+        local item,needed,hits,windows,required,chart,yards
+        if rule[10]=="drop-collect" then
+            item,needed,hits,windows=signedHordeFieldDrop(rule,data)
+            chart,yards=rule[9],rule[11]
+        elseif rule[11]=="work" then
+            item,needed,hits,windows,required=signedDropDescriptor(rule,data)
+            chart,yards=rule[12],rule[10]
+        end
+        -- Every authored progress item is a distinct exact one-item
+        -- current source consumer. No multi-material, cross-chart or
+        -- independently required item can borrow this local estimate.
+        if not item or item~=rule.progressItemID or not needed or required
+            or not id(chart) or rule.readyMap~=chart or not quantity(yards) or yards<=0 then return end
+        return item,needed,chart,yards
+    end
+    local function signedDropProgressCounter(live,rule,item,needed,count)
+        if not (ordinary(live) and type(live)=="table" and #live==1) then return end
+        for k in pairs(live) do if k~=1 then return end end
+        local o=live[1]
+        if not (ordinary(o) and type(o)=="table" and ordinary(o.type) and o.type=="item"
+            and ordinary(o.objectiveType) and (o.objectiveType==nil or quantity(o.objectiveType))
+            and quantity(o.numRequired) and o.numRequired==needed and quantity(o.numFulfilled)
+            and o.numFulfilled<=needed and o.numFulfilled==math.min(count,needed)
+            and ordinary(o.finished) and type(o.finished)=="boolean"
+            and o.finished==(o.numFulfilled==needed) and ordinary(o.text)
+            and type(o.text)=="string" and #o.text>0 and #o.text<=256) then return end
+        local text=o.text
+        local have,want,label=text:match("^%s*(%d+)%s*/%s*(%d+)%s+(.+)%s*$")
+        if not label then label,have,want=text:match("^%s*(.-)%s*:%s*(%d+)%s*/%s*(%d+)%s*$") end
+        if not label then label,have,want=text:match("^%s*(.-)%s+(%d+)%s*/%s*(%d+)%s*$") end
+        if label and (tonumber(have)~=o.numFulfilled or tonumber(want)~=needed) then return end
+        label=(label or text):match("^%s*(.-)%s*$")
+        if label~=rule.progressItemName and label~=rule.progressItemPlural then return end
+        for _,key in ipairs({"itemID","itemId","npcID","creatureID","monsterID"}) do
+            local value=o[key]
+            if not ordinary(value) or value~=nil and (key~="itemID" and key~="itemId" or value~=item) then return end
+        end
+        return needed-o.numFulfilled
+    end
+    local function activeSignedDrop(record,quest,data,rule,build,side,count)
+        local item,needed,chart=signedProgressDrop(record,data,rule)
+        if not item or read(GetLocale)~="enUS" or not quantity(count) then return end
+        local index,Q=indexedSignedPhase(record,quest,data,build,side,false,chart)
+        if not index then return end
+        local remaining=signedDropProgressCounter(read(Q and Q.GetQuestObjectives,record.id),rule,item,needed,count)
+        if not remaining or remaining<=0 or read(Q and Q.GetLogIndexForQuestID,record.id)~=index
+            or read(Q and Q.IsOnQuest,record.id)~=true then return end
+        return remaining
+    end
+    local function signedReadyDropCompatible(record,quest,data,rule,build,side,materialCounts)
+        if not (rule and rule.progressItemName~=nil and build==71619) then return true end
+        local item,needed=signedProgressDrop(record,data,rule)
+        if not item and record.id==865 and rule.progressOnlyReady==true
+            and rule.progressItemID==5055 and rule.progressItemName=="Intact Raptor Horn"
+            and rule.progressItemPlural=="Intact Raptor Horns" then
+            -- Shared spawn acquisition unknown; exact ready bag
+            -- receipt still requires the five consumed horns.
+            item,needed=signedSingleItemWork(rule,data,"readyCarryWork")
+            if item~=5055 or needed~=5 then return false end
+        end
+        if not item then return false end
+        local index,Q=indexedSignedPhase(record,quest,data,build,side,true)
+        if not index then return false end
+        local count=read(C_Item and C_Item.GetItemCount,item,false,false,false,false)
+        if materialCounts then materialCounts[item]=quantity(count) and count or false end
+        if not quantity(count) or count<needed then return false end
+        local f=Q and Q.GetQuestObjectives
+        if not ordinary(f) then return false end
+        if f==nil then return true end
+        if type(f)~="function" then return false end
+        local ok,live=pcall(f,record.id)
+        if not ok or not ordinary(live) then return false end
+        if live==nil or type(live)=="table" and next(live)==nil then return true end
+        if read(GetLocale)~="enUS" then return false end
+        return signedDropProgressCounter(live,rule,item,needed,count)==0
+    end
+    -- Source-signed script/native objective compatibility for a few
+    -- exact quests. Ordinary contradictory objective counters can veto
+    -- a ready payout; the complete script/travel duration is still
+    -- unknown. Item counters here are not a fabricated bag/tool fee.
+    local function signedReadyScriptCompatible(record,quest,data,story,build,side)
+        if not (build==71619 and story and story.readyScriptObjectives~=nil) then return true end
+        local index,Q=indexedSignedPhase(record,quest,data,build,story.side or side,true)
+        if not index then return false end
+        local desc=story.readyScriptObjectives
+        if not (ordinary(desc) and type(desc)=="table" and #desc>0 and #desc<=12
+            and type(data)=="table" and type(data[10])=="table" and #data[10]==#desc) then return false end
+        local raw,expected,seen,n={},{},{},0
+        local duplicate=(record.id==92514 or record.id==93461) and story.readyScriptDuplicateCredits==true
+        for i,o in pairs(data[10]) do
+            if not (id(i) and i<=#desc and type(o)=="table" and #o==3
+                and (o[1]==1 or o[1]==2 or o[1]==3) and quantity(o[2])
+                and quantity(o[3]) and o[3]>0) then return false end
+            local key=o[1]..":"..o[2]..":"..o[3]
+            if raw[key] and not (duplicate and key=="3:0:1") then return false end;raw[key]=(raw[key] or 0)+1
+        end
+        for i,v in pairs(desc) do
+            n=n+1
+            if not (id(i) and i<=#desc and ordinary(v) and type(v)=="table" and #v==5
+                and (v[1]==1 or v[1]==2 or v[1]==3) and quantity(v[2])
+                and quantity(v[3]) and v[3]>0 and ordinary(v[4]) and ordinary(v[5])
+                and (v[4]=="item" and v[1]==2 or v[4]=="event" and v[1]~=2
+                    or v[4]=="monster" and v[1]==1 and story.readyMixedKills~=nil
+                        and signedStoryMixedCarry(story,data))
+                and type(v[5])=="string" and #v[5]>0 and #v[5]<=128 and not expected[v[5]]) then return false end
+            local key=v[1]..":"..v[2]..":"..v[3]
+            if not raw[key] or raw[key]<1 then return false end
+            raw[key]=raw[key]-1;if raw[key]==0 then raw[key]=nil end;expected[v[5]]=v
+        end
+        if n~=#desc or next(raw) then return false end
+        -- Public current sources disagree whether this extra conversation
+        -- event is exposed alongside the sole exact raw script objective.
+        -- Only this exact extra label may occur; it is never required cold.
+        local supplement=record.id==94568 and story.readyScriptSupplement==true
+        if supplement then expected["Observe the conversation"]={3,0,1,"event","Observe the conversation"} end
+        local f=Q and Q.GetQuestObjectives
+        if not ordinary(f) then return false end
+        if f==nil then return true end
+        if type(f)~="function" then return false end
+        local ok,live=pcall(f,record.id)
+        if not ok or not ordinary(live) then return false end
+        if live==nil or type(live)=="table" and next(live)==nil then return true end
+        if read(GetLocale)~="enUS" or type(live)~="table" or (#live~=#desc and not (supplement and #live==#desc+1)) then return false end
+        n=0
+        for i,o in pairs(live) do
+            n=n+1
+            if not (id(i) and i<=#live and ordinary(o) and type(o)=="table"
+                and ordinary(o.type) and ordinary(o.objectiveType)
+                and (o.objectiveType==nil or quantity(o.objectiveType))
+                and quantity(o.numRequired) and o.numRequired>0 and quantity(o.numFulfilled)
+                and o.numRequired==o.numFulfilled and ordinary(o.finished) and o.finished==true
+                and ordinary(o.text) and type(o.text)=="string" and #o.text>0 and #o.text<=256) then return false end
+            local text=o.text
+            local have,want,label=text:match("^%s*(%d+)%s*/%s*(%d+)%s+(.+)%s*$")
+            if not label then label,have,want=text:match("^%s*(.-)%s*:%s*(%d+)%s*/%s*(%d+)%s*$") end
+            if not label then label,have,want=text:match("^%s*(.-)%s+(%d+)%s*/%s*(%d+)%s*$") end
+            if label and (tonumber(have)~=o.numFulfilled or tonumber(want)~=o.numRequired) then return false end
+            label=(label or text):match("^%s*(.-)%s*$")
+            local v=expected[label]
+            if not v or seen[label] or o.type~=v[4] or o.numRequired~=v[3] then return false end
+            for _,key in ipairs({"itemID","itemId","npcID","creatureID","monsterID"}) do
+                local x=o[key]
+                local itemKey=key=="itemID" or key=="itemId"
+                if not ordinary(x) or x~=nil and (not id(v[2]) or x~=v[2]
+                    or itemKey~=(v[1]==2)) then return false end
+            end
+            seen[label]=true
+        end
+        for _,v in ipairs(desc) do if not seen[v[5]] then return false end end
+        return n==#live and read(Q and Q.GetLogIndexForQuestID,record.id)==index
+            and read(Q and Q.IsOnQuest,record.id)==true
+    end
+    function AT.EstimateTop10QuestMinutes(record,quest,data,dungeon,playerLevel,build,side,materialCounts,allocatedPouches,allocatedShared)
+        if read(AT.GetLevelGuideCampingRankIdentity,record.id,data,build)
+            or read(AT.GetLevelGuideCampingIntroIdentity,record.id,data,build) then
+            -- Training referrals do not establish a measured complete
+            -- local workload. Only the snapshot's exact ready recipient
+            -- witness below can supply payout-only time.
+            return nil,"unknown"
+        end
         if read(AT.GetLevelGuideUnassignedIncursionForecast,record.id,data,build) then
             return nil,"unknown" -- no established full current phase workload or recipient
         end
@@ -4403,9 +4854,12 @@ do
             return t.minutes,"Wowhead"
         end
         local neutral=read(AT.GetLevelGuideNeutralStoryForecast,record.id,data,build)
+        if neutral and (neutral.noOutdoorReady==true or neutral.readyUntimed==true) then return nil,"unknown" end
         -- A same-title native-only record has no established local
         -- recipient; do not claim a timed payout from its catalog label.
-        if neutral and neutral.nativeOnly then return nil,"unknown" end
+        if neutral and neutral.nativeOnly and not (neutral.nativeOnlyReadyTime==true and neutral.strictReady==true
+            and record.held and quest and quest.held==true and quest.confirmed==true
+            and quest.status=="Turn in" and quest.journeyLiveIncomplete~=true) then return nil,"unknown" end
         local signed=side==2 and read(AT.GetLevelGuideHordeFieldHandoffForecast,record.id,data,build)
         if signed and signed.readyUntimed then return nil,"unknown" end
         if quest and quest.status=="Turn in" and quest.journeyLiveIncomplete~=true then
@@ -4423,6 +4877,11 @@ do
                     return nil,"unknown"
                 end
             end
+            local progress=side==1 and read(AT.GetLevelGuideAllianceStoryForecast,record.id,data,build)
+                or neutral or hordeKillProgress(signed,data) or signed
+            if not signedReadyDropCompatible(record,quest,data,progress,build,side,materialCounts) then return nil,"unknown" end
+            if not signedReadyKillCompatible(record,quest,data,progress,build,side) then return nil,"unknown" end
+            if not signedReadyScriptCompatible(record,quest,data,progress,build,side) then return nil,"unknown" end
             return 2,"model"
         end
         local royal=read(AT.GetLevelGuideRoyalRescueForecast,record.id,data,build)
@@ -4445,7 +4904,11 @@ do
         if story and record.name==data[9] and record.level==data[2] then
             if story[11]=="unknown" then return nil,"unknown" end
             if story[11]=="handoff" then
-                if record.held then return nil,"unknown" end
+                if record.held then
+                    local transfer=activeSignedLocalHandoff(record,quest,data,story,build,side)
+                    if not transfer then return nil,"unknown" end
+                    return base+transfer,"model",transfer
+                end
                 return base+story[10]/420,"model"
             end
             -- Collection work adds its ordinary modeled objective effort
@@ -4521,14 +4984,19 @@ do
                 return base,"model"
             end
             if handoff[10]=="kill-collect" then
-                if record.held then return nil,"unknown" end
                 local kills=signedHordeFieldKills(handoff,data)
                 if not kills then return nil,"unknown" end
                 local difficulty=id(playerLevel) and id(record.level) and 1+.14*math.max(0,record.level-playerLevel-3) or 1
+                if record.held then
+                    local remaining=activeSignedKills(record,quest,data,hordeKillProgress(handoff,data),build,side)
+                    if not remaining then return nil,"unknown" end
+                    local circuit=handoff[11]/420
+                    return (base+remaining*.5)*difficulty+circuit,"model",circuit
+                end
                 return (base+kills*.5)*difficulty+handoff[11]/420,"model"
             end
             if handoff[10]=="drop-collect" then
-                if record.held then return nil,"unknown" end
+                if record.held and not handoff.progressItemName then return nil,"unknown" end
                 local item,needed,hits,windows=signedHordeFieldDrop(handoff,data)
                 if not item then return nil,"unknown" end
                 local count=read(C_Item and C_Item.GetItemCount,item,false,false,false,false)
@@ -4536,6 +5004,12 @@ do
                 if not quantity(count) then return nil,"unknown" end
                 local missing=math.max(0,needed-count)
                 local difficulty=id(playerLevel) and id(record.level) and 1+.14*math.max(0,record.level-playerLevel-3) or 1
+                if record.held then
+                    local remaining=activeSignedDrop(record,quest,data,handoff,build,side,count)
+                    if not remaining then return nil,"unknown" end
+                    local circuit=handoff[11]/420
+                    return (base+remaining*windows/hits*.5)*difficulty+circuit,"model",circuit
+                end
                 return (base+missing*windows/hits*.5)*difficulty+(missing>0 and handoff[11]/420 or 0),"model"
             end
             if handoff[10]=="lydon-collect" then
@@ -4644,19 +5118,38 @@ do
             if not work then return nil,"unknown" end
             local complete=true
             for _,row in ipairs(work) do
-                local count=read(C_Item and C_Item.GetItemCount,row[1],false,false,false,false)
-                if materialCounts then materialCounts[row[1]]=quantity(count) and count or false end
+                local count
+                if story.sharedMaterial~=nil then
+                    count=type(allocatedShared)=="table" and allocatedShared[row[1]]
+                else
+                    count=read(C_Item and C_Item.GetItemCount,row[1],false,false,false,false)
+                    if materialCounts then materialCounts[row[1]]=quantity(count) and count or false end
+                end
                 if not quantity(count) or count<row[2] then complete=false end
             end
             if not complete then return nil,"unknown" end
             return base,"model"
         end
+        if story and story.carryDeliveryWork~=nil and record.name==data[9] and record.level==data[2] then
+            if record.held then return nil,"unknown" end
+            local item,needed=signedSingleItemWork(story,data,"carryDeliveryWork")
+            if not item then return nil,"unknown" end
+            local count=read(C_Item and C_Item.GetItemCount,item,false,false,false,false)
+            if materialCounts then materialCounts[item]=quantity(count) and count or false end
+            if not quantity(count) or count<needed then return nil,"unknown" end
+            return base+story[10]/420,"model"
+        end
         if story and story.carryWork~=nil and record.name==data[9] and record.level==data[2] then
             if record.held then return nil,"unknown" end
             local item,needed=signedSingleItemWork(story,data,"carryWork")
             if not item then return nil,"unknown" end
-            local count=read(C_Item and C_Item.GetItemCount,item,false,false,false,false)
-            if materialCounts then materialCounts[item]=quantity(count) and count or false end
+            local count
+            if story.sharedMaterial~=nil then
+                count=type(allocatedShared)=="table" and allocatedShared[item]
+            else
+                count=read(C_Item and C_Item.GetItemCount,item,false,false,false,false)
+                if materialCounts then materialCounts[item]=quantity(count) and count or false end
+            end
             -- Acquisition/trade skill and time are not established. A
             -- positive exact carried receipt is the only timed forecast.
             if not quantity(count) or count<needed then return nil,"unknown" end
@@ -4675,7 +5168,7 @@ do
             return missing>0 and (base+missing*.5)*challenge+story[10]/420 or base,"model"
         end
         if story and story.dropWork~=nil and record.name==data[9] and record.level==data[2] then
-            if record.held then return nil,"unknown" end
+            if record.held and not story.progressItemName then return nil,"unknown" end
             -- Signed, exact current Forever source samples. Each source
             -- provides positive observations, not a guarantee of a
             -- personal rate or of the named creature's spawn wait.
@@ -4699,10 +5192,23 @@ do
             end
             if not quantity(count) then return nil,"unknown" end
             local missing=math.max(0,needed-count)
+            if record.held then
+                local remaining=activeSignedDrop(record,quest,data,story,build,side,count)
+                if not remaining then return nil,"unknown" end
+                local circuit=story[10]/420
+                return (base+remaining*windows/hits*.5)*challenge+circuit,"model",circuit
+            end
             return (base+missing*windows/hits*.5)*challenge+(missing>0 and story[10] or carryYards or 0)/420,"model"
         end
         if story and story.killWork~=nil and record.name==data[9] and record.level==data[2] then
-            if record.held then return nil,"unknown" end
+            if record.held then
+                local remaining=activeSignedKills(record,quest,data,story,build,side)
+                if remaining then
+                    local circuit=story[10]/420
+                    return (base+remaining*.5)*challenge+circuit,"model",circuit
+                end
+                return nil,"unknown"
+            end
             -- Only signed fixed-kill descriptors can use this workload.
             -- Capture, script credit, cave and escort are not equivalent.
             local kills=story.killWork
@@ -4990,15 +5496,50 @@ do
         [4262]={1428,.854,.700}, -- Jalinda Sprig, Burning Steppes
         [2922]={1455,.698,.502}, -- Tinkmaster Overspark, Ironforge
         [2770]={1441,.7817,.7723}, -- Wizzle Brassbolts, exact NQT 71619 giver
+        -- Exact current NQT giver/endpoint rows for outdoor dungeon payouts.
+        [3527]={1446,.6691,.2240}, -- Yeh'kinya, NPC8579
+        [3528]={1446,.6695,.2240}, -- Yeh'kinya, NPC8579
+        [4788]={1446,.6689,.2403}, -- Prospector Ironboot, NPC10460
+        [1445]={1435,.4787,.5501}, -- Fel'zerul, NPC1443
+        [1446]={1425,.3381,.7524}, -- Atal'ai Exile, NPC5598
+        [5382]={1422,.7019,.7383}, -- Eva Sarkhoff, NPC11216
+        [5515]={1422,.7019,.7383}, -- same source recipient, distinct quest
+        [5384]={1422,.7019,.7383}, -- same source recipient, distinct quest
+        [5466]={1422,.7057,.7411}, -- Magistrate Marduke, NPC11286
+        [166]={1436,.5626,.4762,.002}, -- adjacent distinct recipients, nonoverlapping receipt
+        [214]={1436,.5672,.474,.002}, -- Scout Riell, distinct exterior hand-in
+        [92753]={1436,.3871,.8383}, -- exit Alba253279, prior actual native role; current dual receipt required
     }
+    -- Signed retirement proves accepted progression, not a payable
+    -- phase. Independently reconcile the current indexed completion
+    -- alias with the native ReadyForTurnIn and failure APIs.
+    local function exactSignedReadyPhase(qid,d)
+        local Q=C_QuestLog
+        local index=read(Q and Q.GetLogIndexForQuestID,qid)
+        local row=id(index) and index<=512 and read(Q and Q.GetInfo,index)
+        if not (ordinary(row) and type(row)=="table" and ordinary(row.questID) and row.questID==qid
+            and ordinary(row.title) and row.title==d[9] and ordinary(row.level) and row.level==d[2]
+            and ordinary(row.isHeader) and row.isHeader==false and ordinary(row.isHidden) and row.isHidden==false
+            and ordinary(row.isTask) and row.isTask==false and ordinary(row.isComplete)
+            and read(Q and Q.IsOnQuest,qid)==true) then return false end
+        local phase,phaseOkay=AT.ReadLevelGuideRepeatPhase(Q and Q.ReadyForTurnIn,qid)
+        local failed,failedOkay=AT.ReadLevelGuideRepeatPhase(Q and Q.IsFailed,qid)
+        return not not (phaseOkay and failedOkay and failed~=true
+            and ((row.isComplete==true or row.isComplete==1) and phase~=false
+                or row.isComplete==nil and phase==true))
+    end
     local function exactExteriorReadyMap(snapshot,r,q,d,exterior,neutralChart)
         local target=exteriorReadyRecipients[r.id]
+        local signedOutdoor=target and neutralChart and neutralChart.readyMap==target[1]
+            and (r.id==2770 or neutralChart.rankOnlyExterior==true)
         if not (target and (exterior and exterior[10]=="group" and exterior[8]==target[1]
-                or r.id==2770 and neutralChart and neutralChart.readyMap==target[1])
+                or signedOutdoor)
             and d and r.held==true and q and q.held==true and q.confirmed==true
             and q.top10Eligible==true and q.status=="Turn in" and not q.journeyLiveIncomplete
             and snapshot.listedQuestIDs and snapshot.listedQuestIDs[r.id]==true
             and AT.IsLevelingTop10SnapshotEligible(snapshot)) then return end
+        if neutralChart and neutralChart.strictReady and not read(AT.HasLevelGuideSignedRetirementReceipt,
+            r.id,d,71619,function() return false end,{[r.id]=true},snapshot.listedQuestIDs,neutralChart.side or 0) then return end
         local Q=C_QuestLog
         local index=read(Q and Q.GetLogIndexForQuestID,r.id)
         local row=id(index) and index<=512 and read(Q and Q.GetInfo,index)
@@ -5017,15 +5558,16 @@ do
             or q.journeyNativeMap and q.journeyNativeMap~=map
             or q.journeyTurnInMap and q.journeyTurnInMap~=map
             or q.journeyMap~=map and q.journeyTurnInMap~=map
-                and not (r.id==2770 and neutralChart and not q.journeyNativeMap and not q.journeyTurnInMap) then return end
+                and not (signedOutdoor and not q.journeyNativeMap and not q.journeyTurnInMap) then return end
         local x,y=read(Q and Q.GetNextWaypointForMap,r.id,map)
         local m,nx,ny=read(Q and Q.GetNextWaypoint,r.id)
         local function point(a,b)
             return ordinary(a) and ordinary(b) and type(a)=="number" and type(b)=="number"
                 and a>=0 and a<=1 and b>=0 and b<=1 and (a>0 or b>0)
         end
+        local radius=target[4] or .006
         if m==map and point(x,y) and point(nx,ny) and (x-nx)^2+(y-ny)^2<=.002^2
-            and (x-target[2])^2+(y-target[3])^2<=.006^2
+            and (x-target[2])^2+(y-target[3])^2<=radius^2
             and read(Q and Q.GetQuestUiMapID,r.id,false)==map
             and read(Q and Q.IsOnQuest,r.id)==true and AT.IsLevelingTop10SnapshotEligible(snapshot) then return map end
     end
@@ -5412,6 +5954,127 @@ do
                 end
             end
         end
+        -- Exact source-defined resource cohorts. Reserve complete
+        -- eligible claims independently for each actual consumed item;
+        -- genuine ready first, then higher current payout. All counts
+        -- are ordinary physical bag reads, never native mutations.
+        local sharedAlloc={}
+        do
+            local groups={{item=255007,quests={92909,92911}},{item=730,quests={38,92110}}}
+            local data,counts=AT.ForeverLevelGuideQuests or {},{}
+            local function count(item)
+                if counts[item]==nil then
+                    local v=read(C_Item and C_Item.GetItemCount,item,false,false,false,false)
+                    counts[item]=quantity(v) and v or false
+                    forecastMaterialCounts[item]=counts[item]
+                end
+                return counts[item]
+            end
+            local function readyReceipt(qid,r,q,d,rule)
+                local point=rule and rule.strictReadyPoint
+                if not (type(point)=="table" and q and q.confirmed==true and q.held==true and r.held==true
+                    and snapshot.listedQuestIDs and snapshot.listedQuestIDs[qid]==true
+                    and q.status=="Turn in" and not q.journeyLiveIncomplete
+                    and not q.journeyUnavailable and not q.journeyFailed
+                    and read(AT.HasLevelGuideSignedRetirementReceipt,qid,d,build,function()return false end,
+                        {[qid]=true},snapshot.listedQuestIDs,1) and exactSignedReadyPhase(qid,d)) then return false end
+                local Q=C_QuestLog
+                local map=read(Q and Q.GetQuestUiMapID,qid,false)
+                local x,y=read(Q and Q.GetNextWaypointForMap,qid,1436)
+                local m,nx,ny=read(Q and Q.GetNextWaypoint,qid)
+                local function valid(a,b)
+                    return ordinary(a) and ordinary(b) and type(a)=="number" and type(b)=="number"
+                        and a>=0 and a<=1 and b>=0 and b<=1 and (a>0 or b>0)
+                end
+                return map==1436 and m==1436 and valid(x,y) and valid(nx,ny) and valid(point[1],point[2])
+                    and (x-nx)^2+(y-ny)^2<=.002^2 and (x-point[1])^2+(y-point[2])^2<=.006^2
+                    and not (q.journeyNativeMap and q.journeyNativeMap~=1436 or q.journeyTurnInMap and q.journeyTurnInMap~=1436)
+            end
+            local function eligible(qid,r,d)
+                return r and d and d[9]==r.name and d[2]==r.level and not r.futureOnly
+                    and r.min<=level and r.top10Eligible~=false
+                    and snapshot.completed and snapshot.completed[qid]==false
+                    and not (snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[qid]
+                        or snapshot.pendingAccepted and snapshot.pendingAccepted[qid]
+                        or snapshot.retiredPending and snapshot.retiredPending[qid])
+            end
+            local function complete(work)
+                if not work then return false end
+                for _,row in ipairs(work) do local carried=count(row[1])
+                    if not quantity(carried) or carried<row[2] then return false end
+                end
+                return true
+            end
+            -- Independent plain local closure proof; does not mark
+            -- the parent paid, and has no live quest/offer authority.
+            local function parentCanFinish(qid)
+                local entry=records[qid]
+                local r=entry and entry.record
+                local d=data[qid]
+                local rule=r and read(AT.GetLevelGuideNeutralStoryForecast,qid,d,build)
+                if not (eligible(qid,r,d) and not r.locked and rule) then return false end
+                local q=matchingWitness(qid,r)
+                local ready=readyReceipt(qid,r,q,d,rule)
+                if not ready and r.level>level+3 then return false end
+                if qid==92910 then
+                    return complete({{255155,1}}) and (ready or not r.held and q and q.confirmed==true
+                        and q.status=="Pick up" and r.offered==true and q.journeyCarriedStartItem==255155
+                        and snapshot.carriedStarts and snapshot.carriedStarts[qid]==255155
+                        and read(AT.RecheckLevelGuideCarriedStarter,qid,255155)==true)
+                elseif qid==36 then
+                    return not r.held and rule[11]=="handoff" and quantity(rule[10])
+                        or ready and complete({{2832,1}})
+                elseif qid==92109 then
+                    return complete(signedStoryMultiCarry(rule,d)) and (ready or not r.held)
+                end
+                return false
+            end
+            if snapshot.levelingOfferIdentity.faction=="Alliance" then
+                local parents={[92911]=92910,[38]=36,[92110]=92109}
+                local parentProof={}
+                for _,group in ipairs(groups) do
+                    local list={}
+                    for _,qid in ipairs(group.quests) do
+                        local entry=records[qid]
+                        local r=entry and entry.record
+                        local d=data[qid]
+                        local rule=r and read(AT.GetLevelGuideNeutralStoryForecast,qid,d,build)
+                        local work,item=signedStorySharedWork(rule,d,qid)
+                        if r and work and item==group.item and d[9]==r.name and d[2]==r.level then
+                            sharedAlloc[qid]={}
+                            if eligible(qid,r,d) then
+                                local q=matchingWitness(qid,r)
+                                local ready=readyReceipt(qid,r,q,d,rule)
+                                local parent=parents[qid]
+                                local open=not r.held and r.level<=level+3 and not r.locked
+                                if not open and not r.held and r.level<=level+3 and parent then
+                                    if parentProof[parent]==nil then parentProof[parent]=not not parentCanFinish(parent) end
+                                    open=parentProof[parent]
+                                end
+                                local need
+                                for _,row in ipairs(work) do if row[1]==group.item then need=row[2] end end
+                                if (ready or open) and complete(work) and id(need) then
+                                    local xp=read(AT.EstimateLevelGuideQuestRewardForBuild,qid,level,r.name,r.level,build)
+                                    if not quantity(xp) then xp=read(AT.EstimateLevelGuideQuestReward71542,qid,level,r.name,r.level) end
+                                    list[#list+1]={id=qid,ready=not not ready,xp=quantity(xp) and xp or 0,need=need,work=work}
+                                end
+                            end
+                        end
+                    end
+                    table.sort(list,function(a,b) if a.ready~=b.ready then return a.ready end
+                        if a.xp~=b.xp then return a.xp>b.xp end return a.id<b.id end)
+                    if #list>0 then
+                        local remaining=count(group.item)
+                        for _,v in ipairs(list) do
+                            if quantity(remaining) and remaining>=v.need then
+                                remaining=remaining-v.need
+                                for _,row in ipairs(v.work) do sharedAlloc[v.id][row[1]]=row[2] end
+                            end
+                        end
+                    end
+                end
+            end
+        end
         local ids={}
         for qid in pairs(records) do ids[#ids+1]=qid end
         table.sort(ids)
@@ -5488,7 +6151,11 @@ do
                 end
                 for _,name in ipairs(type(membership)=="table" and membership or {}) do addDungeon(name) end
                 local exterior=read(AT.GetLevelGuideExteriorDungeonForecastRule,qid,exactData,build)
-                local referral=exterior and exterior[10]=="referral"
+                local neutralChart=read(AT.GetLevelGuideNeutralStoryForecast,qid,exactData,build)
+                local referral=exterior and exterior[10]=="referral" or neutralChart and neutralChart.dungeonReferral==true
+                if neutralChart and neutralChart.dungeonName and (neutralChart.dungeonReferral or neutralChart.rankOnlyInterior) then
+                    addDungeon(neutralChart.dungeonName)
+                end
                 local necklace=read(AT.GetLevelGuideNecklaceForecast,qid,exactData,build)
                 local necklaceCity=necklace and necklace[8]
                 if necklace then addDungeon("Uldaman") end
@@ -5498,19 +6165,34 @@ do
                 if exterior then addDungeon(exterior[9]) end
                 if #dungeonNames==0 and p.kind=="dungeon" then addDungeon(p.name) end
                 local handinMap,cityWorkMap,signedReadyMap,signedReadyCandidate
-                local exteriorReadyCandidate,exteriorRankReadyMap,royalInsideReady
+                local exteriorReadyCandidate,exteriorRankReadyMap,royalInsideReady,signedInteriorReady
                 local storyChart=read(AT.GetLevelGuideAllianceStoryForecast,qid,exactData,build)
-                local neutralChart=read(AT.GetLevelGuideNeutralStoryForecast,qid,exactData,build)
                 local handoffChart=snapshot.levelingOfferIdentity.faction=="Horde"
                     and read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
                 if handoffChart and handoffChart.legacyBFD then addDungeon("Blackfathom Deeps") end
                 local fieldBridgeChart=qid==98219 and snapshot.levelingOfferIdentity.faction=="Alliance"
                     and read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build)
+                local campRank,campSide=read(AT.GetLevelGuideCampingRankIdentity,qid,exactData,build)
+                local campIntroItem
+                if not campRank then campRank,campSide,campIntroItem=read(AT.GetLevelGuideCampingIntroIdentity,qid,exactData,build) end
+                local campPickup=campRank and read(AT.GetLevelGuideCampingPickupChart,qid,build)
+                local campRecipient=campRank and read(AT.GetLevelGuideCampingRecipientChart,qid,build)
                 local signedEndpointMap=snapshot.levelingOfferIdentity.faction=="Alliance" and storyChart and storyChart.readyMap
                     or neutralChart and neutralChart.readyMap or handoffChart and handoffChart.readyMap
                     or fieldBridgeChart and fieldBridgeChart[8]
                 local signedWorkMap=snapshot.levelingOfferIdentity.faction=="Alliance" and storyChart and storyChart[12]
                     or neutralChart and neutralChart[12] or handoffChart and handoffChart[9] or fieldBridgeChart and fieldBridgeChart[8]
+                -- Exact externally acquired materials already carried
+                -- move only this prospective local delivery to its source
+                -- recipient. Never relocate an active unresolved quest or
+                -- infer complete carried inventory from opaque counts.
+                if neutralChart and id(neutralChart.carriedWorkMap) and byMap[neutralChart.carriedWorkMap]
+                    and not r.held then
+                    local item,needed=signedSingleItemWork(neutralChart,exactData,"carryWork")
+                    local count=item and read(C_Item and C_Item.GetItemCount,item,false,false,false,false)
+                    if item then forecastMaterialCounts[item]=quantity(count) and count or false end
+                    if item and quantity(count) and count>=needed then signedWorkMap=neutralChart.carriedWorkMap end
+                end
                 -- A signed story or handoff can span actual outdoor regions.
                 -- The signed assignment is census-only: never move a native
                 -- offer, quest-log row, map pin or journey route.
@@ -5544,12 +6226,67 @@ do
                         -- recipient charts. Conflicting native ready data
                         -- cannot be converted into another zone's payout.
                         if id(signedEndpointMap) and signedReadyMap~=signedEndpointMap then signedReadyMap=nil end
+                        if neutralChart and neutralChart.noOutdoorReady==true then signedReadyMap=nil end
                         if handoffChart and handoffChart.bfdReady then
                             signedReadyMap=q.levelingSignedDungeonReadyMap==1440 and byMap[1440] and 1440 or nil
                         end
+                        -- A signed local payout for this story also needs
+                        -- its current uniquely indexed native log identity.
+                        -- Do not turn an opaque or contradictory index into
+                        -- outdoor ready time. The actual log is untouched.
+                        if neutralChart and neutralChart.strictReady and (not read(AT.HasLevelGuideSignedRetirementReceipt,
+                            qid,exactData,build,function() return false end,{[qid]=true},snapshot.listedQuestIDs,
+                            neutralChart.side or 0) or not exactSignedReadyPhase(qid,exactData)) then signedReadyMap=nil end
+                        if signedReadyMap and neutralChart and (neutralChart.strictReadyPoint or neutralChart.strictNativePoint) then
+                            local Q=C_QuestLog
+                            local wanted=neutralChart.strictReadyPoint
+                            local nativeMap=read(Q and Q.GetQuestUiMapID,qid,false)
+                            local x,y=read(Q and Q.GetNextWaypointForMap,qid,signedReadyMap)
+                            local map,nx,ny=read(Q and Q.GetNextWaypoint,qid)
+                            local function point(a,b)
+                                return ordinary(a) and ordinary(b) and type(a)=="number" and type(b)=="number"
+                                    and a>=0 and a<=1 and b>=0 and b<=1 and (a>0 or b>0)
+                            end
+                            if not (nativeMap==signedReadyMap and map==signedReadyMap and point(x,y) and point(nx,ny)
+                                and (x-nx)^2+(y-ny)^2<=.002^2
+                                and (not wanted or (x-wanted[1])^2+(y-wanted[2])^2<=.006^2)
+                                and read(Q and Q.GetQuestUiMapID,qid,false)==signedReadyMap
+                                and AT.IsLevelingTop10SnapshotEligible(snapshot)) then signedReadyMap=nil end
+                        end
                     end
                 end
-                if yetiRepeat then
+                if campRank then
+                    signedReadyCandidate=q and q.confirmed==true and q.held==true and r.held==true
+                        and q.status=="Turn in" and not q.journeyLiveIncomplete
+                    if signedReadyCandidate and id(campRecipient) then
+                        -- Current native unique indexed receipt and both
+                        -- ordinary agreeing chart waypoints, matching the
+                        -- source-specific trainer chart. Pickup chart cannot
+                        -- stand in for a capital or remote recipient.
+                        local Q=C_QuestLog
+                        local nativeMap=read(Q and Q.GetQuestUiMapID,qid,false)
+                        local x,y=read(Q and Q.GetNextWaypointForMap,qid,campRecipient)
+                        local m,nx,ny=read(Q and Q.GetNextWaypoint,qid)
+                        local function point(a,b)
+                            return ordinary(a) and ordinary(b) and type(a)=="number" and type(b)=="number"
+                                and a>=0 and a<=1 and b>=0 and b<=1 and (a>0 or b>0)
+                        end
+                        local physicalCount=campIntroItem
+                            and read(C_Item and C_Item.GetItemCount,campIntroItem,false,false,false,false)
+                        if campIntroItem then forecastMaterialCounts[campIntroItem]=quantity(physicalCount) and physicalCount or false end
+                        local physical=not campIntroItem or quantity(physicalCount) and physicalCount>=1
+                        if physical and id(campRecipient) and nativeMap==campRecipient and m==campRecipient
+                            and point(x,y) and point(nx,ny) and (x-nx)^2+(y-ny)^2<=.002^2
+                            and read(AT.HasLevelGuideSignedRetirementReceipt,qid,exactData,build,
+                                function() return false end,{[qid]=true},snapshot.listedQuestIDs,campSide)
+                            and exactSignedReadyPhase(qid,exactData)
+                            and read(Q and Q.GetQuestUiMapID,qid,false)==campRecipient
+                            and AT.IsLevelingTop10SnapshotEligible(snapshot) then
+                            signedReadyMap=campRecipient
+                            addTarget(campRecipient)
+                        end
+                    elseif not signedReadyCandidate and id(campPickup) then addTarget(campPickup) end
+                elseif yetiRepeat then
                     if currentRepeat then addTarget(1444) end
                 elseif #dungeonNames==0 and id(signedWorkMap) and AT.IsLevelingRankCityMap(signedWorkMap) then
                     -- Exact pure-capital signed work remains a progression
@@ -5665,17 +6402,22 @@ do
                         and q.status=="Turn in" and not q.journeyLiveIncomplete
                     exteriorReadyCandidate=ready and exteriorReadyRecipients[qid]
                         and (exterior and exterior[10]=="group" and exterior[6]==side
-                            or qid==2770 and neutralChart and neutralChart.readyMap==1441)
+                            or neutralChart and neutralChart.readyMap==exteriorReadyRecipients[qid][1]
+                                and (qid==2770 or neutralChart.rankOnlyExterior==true))
                     royalInsideReady=ready and royal and qid==3981
-                    if exteriorReadyCandidate or royalInsideReady then
+                    signedInteriorReady=ready and neutralChart and neutralChart.rankOnlyInterior
+                    if exteriorReadyCandidate or royalInsideReady or signedInteriorReady then
                         exteriorRankReadyMap=exteriorReadyCandidate
                             and exactExteriorReadyMap(snapshot,r,q,exactData,exterior,neutralChart) or nil
                         targets={};handinMap=nil
                         if exteriorRankReadyMap and byMap[exteriorRankReadyMap] then
                             handinMap=exteriorRankReadyMap;contact(handinMap)
-                            if qid==2770 then signedReadyMap=exteriorRankReadyMap end
+                            if neutralChart and (qid==2770 or neutralChart.rankOnlyExterior==true) then signedReadyMap=exteriorRankReadyMap end
                         else
-                            local name=exteriorReadyCandidate and (exterior and exterior[9] or "Zul'Farrak") or "Blackrock Depths"
+                            if neutralChart and neutralChart.rankOnlyExterior then signedReadyMap=nil end
+                            local name=exteriorReadyCandidate and (exterior and exterior[9]
+                                or neutralChart and neutralChart.rankOnlyExterior and neutralChart.dungeonName or "Zul'Farrak")
+                                or signedInteriorReady and neutralChart.dungeonName or "Blackrock Depths"
                             addTarget(read(AT.GetDungeonEntranceZone,name),name)
                         end
                     end
@@ -5684,7 +6426,13 @@ do
                         -- but ready solo payout belongs to its proven return
                         -- chart only, never both its starter and entrance.
                         targets={}
-                        if signedReadyMap then contact(signedReadyMap) end
+                        if signedReadyMap then contact(signedReadyMap)
+                        elseif neutralChart and neutralChart.referralDeferred then
+                            -- Actual quest started inside the signed instance.
+                            -- Preserve its single deferred dungeon payout
+                            -- when the outdoor return location is unreadable.
+                            contact(read(AT.GetDungeonEntranceZone,neutralChart.dungeonName))
+                        end
                     end
                 elseif byMap[p.map] then
                     local _,componentChart=read(AT.GetLevelGuideRandomTierStage,qid,exactData,build)
@@ -5757,6 +6505,12 @@ do
                     fitData={};for k,v in pairs(exactData) do fitData[k]=v end
                     fitData[4]=1 -- outdoor group battle, no solo qualification
                 end
+                if exactData and exactData[4]==62 and neutralChart and neutralChart.outdoorRaidDelivery==true then
+                    -- Exact outdoor conversation despite the legacy raid
+                    -- category. Only passive work fitness, not native tag.
+                    fitData={};for k,v in pairs(exactData) do fitData[k]=v end
+                    fitData[4]=0
+                end
                 if exactData and (handoffChart and handoffChart.groupWork==true
                     or storyChart and storyChart.groupWork==true) then
                     -- Explicit current quest text calls for allies,
@@ -5766,8 +6520,8 @@ do
                     fitData[4]=1
                 end
                 local instance=not referral and #dungeonNames>0 and (byName[dungeonNames[1]] or true) or nil
-                local minutes,timing=AT.EstimateTop10QuestMinutes(r,q,exactData,not necklaceCity and not royalCity and not referral and #dungeonNames>0,rewardLevel,build,
-                    snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2,forecastMaterialCounts,pouchAlloc[qid])
+                local minutes,timing,activeWorkTransfer=AT.EstimateTop10QuestMinutes(r,q,exactData,not necklaceCity and not royalCity and not referral and #dungeonNames>0,rewardLevel,build,
+                    snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2,forecastMaterialCounts,pouchAlloc[qid],sharedAlloc[qid])
                 if yetiRepeat then
                     if currentRepeat then minutes,timing=2,"model" else minutes,timing=nil,"unknown" end
                 end
@@ -5780,7 +6534,8 @@ do
                 -- is not the generic objective item table.
                 do
                     local starterItem
-                    if qid==2876 and neutralChart then starterItem=9250
+                    if qid==92910 and neutralChart then starterItem=255155
+                    elseif qid==2876 and neutralChart then starterItem=9250
                     elseif qid==2978 and neutralChart then starterItem=9370
                     elseif handoffChart then
                         if qid==819 then starterItem=4926
@@ -5803,8 +6558,84 @@ do
                         if not starter then minutes,timing=nil,"unknown" end
                     end
                 end
+                if neutralChart and neutralChart.sharedMaterial~=nil and signedReadyCandidate then
+                    local work=signedStorySharedWork(neutralChart,exactData,qid)
+                    local allocated=sharedAlloc[qid]
+                    local complete=work~=nil and type(allocated)=="table"
+                    if complete then for _,row in ipairs(work) do
+                        if allocated[row[1]]~=row[2] then complete=false end
+                    end end
+                    if not complete then minutes,timing=nil,"unknown" end
+                end
+                -- Current exact Camping 101 qualification is a
+                -- physical profession threshold, not just native offer
+                -- eligibility. A real offer can remain inspectable when
+                -- rank is insufficient/unreadable, but no guessed skill
+                -- acquisition or instant training payout enters rate.
+                local campSkill=read(AT.GetLevelGuideCampingSkill,qid,exactData)
+                if campRank then
+                    if signedReadyMap and byMap[signedReadyMap] and (not campSkill
+                        or snapshot.campingSkills and snapshot.campingSkills[campSkill]==true) then
+                        minutes,timing=2,"model"
+                    else minutes,timing=nil,"unknown" end
+                end
+                if signedReadyCandidate and neutralChart and neutralChart.readyCarryWork~=nil then
+                    local item,needed=signedSingleItemWork(neutralChart,exactData,"readyCarryWork")
+                    local count=item and read(C_Item and C_Item.GetItemCount,item,false,false,false,false)
+                    if item then forecastMaterialCounts[item]=quantity(count) and count or false end
+                    if not item or not quantity(count) or count<needed then minutes,timing=nil,"unknown" end
+                end
+                -- Only explicitly source-signed required hand-in
+                -- item vectors use this gate. Horde field/Alliance story
+                -- schemas differ; validate the exact matching descriptor
+                -- rather than generalizing every catalog item objective.
+                local multiReadyRule=neutralChart and neutralChart.readyMultiCarry~=nil and neutralChart
+                    or storyChart and storyChart.readyMultiCarry~=nil and storyChart
+                    or handoffChart and handoffChart.readyMultiCarry~=nil and handoffChart
+                if signedReadyCandidate and multiReadyRule then
+                    local fieldRule=multiReadyRule==handoffChart
+                    local work=multiReadyRule.readyMultiCarry==true
+                        and (fieldRule and signedHordeFieldMultiCarry(multiReadyRule,exactData)
+                            or not fieldRule and signedStoryMultiCarry(multiReadyRule,exactData))
+                    local receiptSide=fieldRule and 2 or multiReadyRule==storyChart and 1 or multiReadyRule.side or 0
+                    local complete=type(work)=="table" and signedReadyMap~=nil
+                        and read(AT.HasLevelGuideSignedRetirementReceipt,qid,exactData,build,
+                            function() return false end,{[qid]=true},snapshot.listedQuestIDs,
+                            receiptSide)==true and exactSignedReadyPhase(qid,exactData)
+                    if type(work)=="table" then for _,row in ipairs(work) do
+                        local count=read(C_Item and C_Item.GetItemCount,row[1],false,false,false,false)
+                        forecastMaterialCounts[row[1]]=quantity(count) and count or false
+                        if not quantity(count) or count<row[2] then complete=false end
+                    end end
+                    if not complete then minutes,timing=nil,"unknown" end
+                end
+                if signedReadyCandidate and neutralChart and neutralChart.readyMixedCarry~=nil then
+                    local work=signedStoryMixedCarry(neutralChart,exactData)
+                    local complete=type(work)=="table" and signedReadyMap~=nil
+                        and read(AT.HasLevelGuideSignedRetirementReceipt,qid,exactData,build,
+                            function() return false end,{[qid]=true},snapshot.listedQuestIDs,
+                            neutralChart.side or 0)==true and exactSignedReadyPhase(qid,exactData)
+                    if type(work)=="table" then for _,row in ipairs(work) do
+                        local count=read(C_Item and C_Item.GetItemCount,row[1],false,false,false,false)
+                        forecastMaterialCounts[row[1]]=quantity(count) and count or false
+                        if not quantity(count) or count<row[2] then complete=false end
+                    end end
+                    if not complete then minutes,timing=nil,"unknown" end
+                end
+                if signedReadyCandidate and neutralChart and neutralChart.readyMoney~=nil then
+                    -- The signed mold payment is due at hand-in, not
+                    -- prepaid by a native ready alias. Require ordinary
+                    -- carried purse and matching exact source resource.
+                    local fee=neutralChart.readyMoney
+                    local requirements=resourceDefinition71619(qid,exactData,build)
+                    local money=readForecastPurse()
+                    if not (quantity(fee) and fee>0 and type(requirements)=="table" and #requirements==1
+                        and requirements[1][1]==8 and requirements[1][2]==0 and requirements[1][3]==fee
+                        and money~=nil and money>=fee) then minutes,timing=nil,"unknown" end
+                end
                 if signedReadyCandidate and not signedReadyMap and not (yetiRepeat and currentRepeat) then minutes,timing=nil,"unknown" end
-                if (exteriorReadyCandidate or royalInsideReady) and not handinMap then minutes,timing=nil,"unknown" end
+                if signedReadyCandidate and neutralChart and neutralChart.readyUntimed==true then minutes,timing=nil,"unknown" end
+                if (exteriorReadyCandidate or royalInsideReady or signedInteriorReady) and not handinMap then minutes,timing=nil,"unknown" end
                 local care=storyChart and storyChart.carePackage or handoffChart and handoffChart.carePackage
                 local careBlocked=false
                 if care and not (q and q.confirmed==true and (r.held or r.offered)) then
@@ -5930,7 +6761,7 @@ do
                     if (qid==627 and read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build)
                         or fieldBridgeChart) and not minutes then resourceCovered=false end
                     if not minutes and (qid==2925 or qid==2931) and exterior then resourceCovered=false end
-                    if not minutes and (read(AT.GetLevelGuideUnassignedIncursionForecast,qid,exactData,build)
+                    if not minutes and (campRank or read(AT.GetLevelGuideUnassignedIncursionForecast,qid,exactData,build)
                         or read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
                         or read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
                         or read(AT.GetLevelGuideDarrowshireForecast,qid,exactData,build)
@@ -5953,18 +6784,26 @@ do
                         end
                     end
                 elseif not signedReadyCandidate then
-                    displaySource=storyChart and id(storyChart[13]) and
+                    displaySource=campRank and byMap[campPickup] or storyChart and id(storyChart[13]) and
                         (byMap[storyChart[13]] or storyChart[13]==p.map and p)
                         or storyChart and id(storyChart[15]) and byMap[storyChart[15]]
                         or handoffChart and id(handoffChart[15]) and byMap[handoffChart[15]]
+                        or neutralChart and id(neutralChart.startMap) and byMap[neutralChart.startMap]
                         or fieldBridgeChart and p.map==fieldBridgeChart[11] and p or nil
+                    if not displaySource and neutralChart and id(neutralChart.startMap)
+                        and AT.IsLevelingRankCityMap(neutralChart.startMap) then
+                        for _,place in ipairs(snapshot.places or {}) do
+                            if place.kind=="zone" and place.map==neutralChart.startMap then displaySource=place;break end
+                        end
+                    end
                 end
                 local node={id=qid,record=r,witness=q,data=exactData,place=p,targets=targets,
                     forecastSource=displaySource,forecastSourceIsStart=displaySource~=nil and not signedReadyMap
-                        and (storyChart and id(storyChart[13]) or fieldBridgeChart~=nil and fieldBridgeChart~=false) or false,
+                        and (storyChart and id(storyChart[13]) or neutralChart and id(neutralChart.startMap)
+                            or fieldBridgeChart~=nil and fieldBridgeChart~=false) or false,
                     distinctStage=distinctStage,
                     resourceCovered=resourceCovered,fee=fee,
-                    amount=amount,quality=quality,minutes=minutes,timing=timing,
+                    amount=amount,quality=quality,minutes=minutes,timing=timing,activeWorkTransfer=activeWorkTransfer,
                     fit=fit,openFit=openFit,prerequisiteFit=prerequisiteFit,locked=not not locked,
                     dungeon=not referral and #dungeonNames>0,handinMap=handinMap,
                     exteriorPrep=exterior and exterior[10] or necklaceCity and "city" or royalCity and "orgrimmar_city"
@@ -6018,11 +6857,37 @@ do
         -- OR, and the recorded sequence is a forecast, never offer authority.
         local db=AT.NQTDB or {}
         local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
+        local signedPaidReceipts={}
+        local signedTraceParents=read(AT.GetLevelGuideStrictTraceParents,build,side) or {}
         local function paid(qid)
-            return snapshot.completed[qid]==true and not (snapshot.listedQuestIDs and snapshot.listedQuestIDs[qid]
+            if snapshot.completed[qid]~=true or snapshot.listedQuestIDs and snapshot.listedQuestIDs[qid]
                 or snapshot.pendingAccepted and snapshot.pendingAccepted[qid]
                 or snapshot.hiddenQuestIDs and snapshot.hiddenQuestIDs[qid]
-                or snapshot.retiredPending and snapshot.retiredPending[qid])
+                or snapshot.retiredPending and snapshot.retiredPending[qid] then return false end
+            -- The same strict exact paid receipt used for signed cold
+            -- gating must govern both prospective closure solvers. A
+            -- stale bulk paid flag cannot bypass a locked parent there.
+            local d=(AT.ForeverLevelGuideQuests or {})[qid]
+            if build==71619 and d then
+                local neutral=read(AT.GetLevelGuideNeutralStoryPriorIdentity,qid,d,build)
+                local alliance=read(AT.GetLevelGuideAllianceStoryForecast,qid,d,build)
+                    or read(AT.GetLevelGuideZinMalorForecast,qid,d,build)
+                    or qid==973 and read(AT.GetLevelGuideAlthalaxxForecast,qid,d,build)
+                local horde=read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,d,build)
+                    or read(AT.GetLevelGuideHordeAttunementForecast,qid,d,build)
+                    or qid==6562 and read(AT.GetLevelGuideExteriorDungeonForecastRule,qid,d,build)
+                local darrowshire=read(AT.GetLevelGuideDarrowshireForecast,qid,d,build)
+                local dust=read(AT.GetLevelGuideDustwallowForecast,qid,d,build)
+                local clan=read(AT.GetLevelGuideCentaurForecastRule,qid,d,build)
+                if neutral or alliance or horde or darrowshire or dust or clan or signedTraceParents[qid] then
+                    local expected=alliance and 1 or horde and 2 or neutral and neutral.side or dust and dust[12]
+                        or clan and clan[11]~=0 and clan[11] or side
+                    return AT.HasLevelGuideSignedRetirementReceipt(qid,d,build,
+                        function(id) return snapshot.completed[id]==true end,{},snapshot.listedQuestIDs or {},
+                        expected,signedPaidReceipts,true)
+                end
+            end
+            return true
         end
         local function requirements(n)
             local groups={}
@@ -6042,7 +6907,7 @@ do
             all(campaign and campaign[7])
             local outdoor=n.data and (read(AT.GetLevelGuideForecastOutdoorAlternative,qid,n.data,n.place,build)
                 or read(AT.GetLevelGuideOutdoorPaidPrior,qid,n.data,n.place))
-            if outdoor then
+            if outdoor and not ((qid==3444 or qid==92517 or qid==92515 or qid==93318) and read(AT.GetLevelGuideNeutralStoryForecast,qid,n.data,build)) then
                 local priors=type(outdoor[10])=="table" and outdoor[10] or {outdoor[10]}
                 if outdoor[11] then
                     local eligible={}
@@ -6199,7 +7064,7 @@ do
                 local choices={}
                 for _,v in ipairs(neutral[9]) do
                     local data=AT.ForeverLevelGuideQuests or {}
-                    local priorRule=read(AT.GetLevelGuideNeutralStoryForecast,v,data[v],build)
+                    local priorRule=read(AT.GetLevelGuideNeutralStoryPriorIdentity,v,data[v],build)
                     if priorRule and (not priorRule.side or priorRule.side==side) then choices[#choices+1]=v
                     elseif not neutral.anyGroup then return nil end
                 end
@@ -6474,8 +7339,8 @@ do
                     and math.max(0,4-forecastMaterialCounts[4278]) or nil
                 z.forecastByID[n.id]={id=n.id,name=n.record.name,level=n.record.level,min=n.record.min,
                     xp=n.amount,quality=n.quality,minutes=n.minutes,now=not not now,
-                    modeledTransfer=n.timing=="model" and AT.GetLevelingForecastTransferMinutes(n.record,n.data,build,side,
-                        pouchAlloc[n.id]~=nil and {[8483]=pouchAlloc[n.id]} or forecastMaterialCounts) or nil,
+                    modeledTransfer=n.timing=="model" and (n.activeWorkTransfer or AT.GetLevelingForecastTransferMinutes(n.record,n.data,build,side,
+                        sharedAlloc[n.id] or (pouchAlloc[n.id]~=nil and {[8483]=pouchAlloc[n.id]} or forecastMaterialCounts))) or nil,
                     modeledTaxi=n.timing=="model" and AT.GetLevelingFlightTrainingTaxiMinutes(n.record,n.data,build,side) or nil,
                     oreRequirement=oreRequirement or nil,oreRemaining=oreRemaining,
                     conditional=not not e.conditional,locked=n.locked,held=not not n.record.held,

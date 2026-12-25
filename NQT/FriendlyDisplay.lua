@@ -135,6 +135,46 @@ end
 local function available(plate)
     return modifiable(plate) and (not plate.IsVisible or safe(plate.IsVisible,plate)==true)
 end
+-- Current stock native plate identity must agree with Blizzard's exact
+-- driver/template and authoritative NamePlateBaseMixin.GetUnit. Legacy
+-- or custom frames can keep their independent reverse-binding path;
+-- a current native getter's unknown or different receipt cannot borrow it.
+local function stockBindingState(plate,u)
+    local driver,base=NamePlateDriverFrame,NamePlateBaseMixin
+    if not plain(driver) then return nil,true end
+    if not driver then return true,false end
+    local function ordinaryField(o,k)
+        if not plain(o) or type(o)~="table" then return nil,false end
+        local ok,v=pcall(function()return o[k]end)
+        if not ok or not plain(v) then return nil,false end
+        return v,true
+    end
+    local owner,known=ordinaryField(plate,"driverFrame")
+    local template,readable=ordinaryField(plate,"unitFrameTemplate")
+    if not known or not readable then return nil,true end
+    if owner~=driver and template~="NamePlateUnitFrameTemplate" then return true,false end
+    if owner~=driver or template~="NamePlateUnitFrameTemplate" or not plain(base) or not base then return nil,true end
+    local getter,ok=ordinaryField(plate,"GetUnit")
+    local original,stockOK=ordinaryField(base,"GetUnit")
+    if not ok or not stockOK or type(original)~="function" then return nil,true end
+    if getter==nil then
+        -- An ordinary absent method is not an unreadable result. Preserve
+        -- sparse/older compatible frames only with the exact current stock
+        -- child, its own ordinary unit token and positive parent roundtrip.
+        local child,knownChild=ordinaryField(plate,"UnitFrame")
+        local parent,parentOK=ordinaryField(child,"GetParent")
+        local childUnit,unitOK=ordinaryField(child,"unit")
+        if knownChild and parentOK and type(parent)=="function"
+            and safe(parent,child)==plate and unitOK and token(childUnit) then
+            return childUnit==u,true,childUnit
+        end
+        return nil,true
+    end
+    if getter~=original then return nil,true end
+    local current=safe(getter,plate)
+    if not token(current) then return nil,true end
+    return current==u,true,current
+end
 local function friendly(u)
     return token(u) and safe(UnitExists,u)==true and safe(UnitIsPlayer,u)==true
         and safe(UnitIsUnit,u,"player")~=true and safe(UnitIsFriend,"player",u)==true
@@ -181,7 +221,7 @@ local function enemySource(u,plate)
     end
 end
 local function mode(u,plate)
-    if not token(u) then return end
+    if not token(u) or stockBindingState(plate,u)~=true then return end
     if enemyOn() and enemyArea() then
         local source=enemySource(u,plate)
         if source then return "enemy",source end
@@ -426,7 +466,11 @@ local function restoreIdentity(region,s)
     local plate=safe(nameplate.GetNamePlateForUnit,s.u,false)
     local guid=safe(UnitGUID,s.u)
     if safe(UnitExists,s.u)==false or plate and plate~=s.plate or type(guid)=="string" and guid~=s.guid then return false end
-    if plate==s.plate and guid==s.guid and modifiable(plate) then return restoreAttachment(region,plate) end
+    if plate==s.plate and guid==s.guid and modifiable(plate) then
+        local native=stockBindingState(plate,s.u)
+        if native==false then return false end
+        if native==true then return restoreAttachment(region,plate) end
+    end
 end
 local function queueReleased(region,s)
     if not finite(s.alpha) or s.alpha<=0 or restoreIdentity(region,s)==false then return end
@@ -590,15 +634,38 @@ local function primaryArt(plate,region)
     end
     return false
 end
+local ownAccessChecks={{"IsForbidden",false},{"CanBeAccessedInContext",true},{"CanChangeProtectedState",true}}
+local function ownMutable(region)
+    if not plain(region) or type(region)~="table" and type(region)~="userdata" then return false end
+    for _,check in ipairs(ownAccessChecks)do
+        local known,fn=ordinaryField(region,check[1])
+        if not known or fn~=nil and (type(fn)~="function" or safe(fn,region)~=check[2]) then return false end
+    end
+    local known,fn=ordinaryField(region,"IsProtected")
+    if not known then return false end
+    if fn~=nil then
+        local state=safe(fn,region)
+        if state~=false and (state~=true or safe(InCombatLockdown)~=false) then return false end
+    end
+    return true
+end
+local function hideOwned(region)
+    if not ownMutable(region) then return false end
+    local known,fn=ordinaryField(region,"Hide")
+    if not known or type(fn)~="function" then return false end
+    local ok,result=pcall(fn,region)
+    return ok and plain(result) and result~=false
+end
 local function markPrimaryRefusal(f,s)
     if s.primary and current[s.u]=="friend" then
         f.maskReady=false;f.nextMaskAudit=nil
-        f:Hide() -- only our own detached overlay; native art stays untouched
+        hideOwned(f) -- only our own detached overlay; native art stays untouched
     end
 end
 local function hideArt(region,plate,u)
     if not plain(region) or type(region)~="table" or region==plate
-        or not regionWritable(plate,region) or type(region.SetAlpha)~="function" then return end
+        or not regionWritable(plate,region) or type(region.SetAlpha)~="function"
+        or stockBindingState(plate,u)~=true then return end
     local deferred=released[region]
     if deferred then
         local identity=restoreIdentity(region,deferred)
@@ -645,6 +712,14 @@ local function hideArt(region,plate,u)
             if not f or f.owner~=s.u or f.plate~=s.plate or not available(s.plate)
                 or safe(nameplate.GetNamePlateForUnit,s.u)~=s.plate
                 or f.guid and safe(UnitGUID,s.u)~=f.guid then return end
+            local known,parent=ordinaryField(f,"GetParent")
+            if not known or parent~=nil and (type(parent)~="function" or safe(parent,f)~=UIParent)
+                or safe(f.IsVisible,f)~=true then
+                f.maskReady=false;f.nextMaskAudit=nil;hideOwned(f);return
+            end
+            if stockBindingState(s.plate,s.u)~=true then
+                f.maskReady=false;f.nextMaskAudit=nil;hideOwned(f);return
+            end
             if not regionWritable(s.plate,self) then markPrimaryRefusal(f,s);return end
             s.alpha=alpha;writeAlpha(self,0)
             if s.primary and safe(self.GetAlpha,self)~=0 then markPrimaryRefusal(f,s) end
@@ -662,7 +737,7 @@ local function clear(u)
         if f.owner==u then
             forgetPublicPaint(f)
             f.layout,f.nextMaskAudit,f.maskReady=nil,nil,nil
-            f:Hide();f.horde:Hide();f.owner,f.guid,f.classToken=nil,nil,nil
+            hideOwned(f);hideOwned(f.horde);f.owner,f.guid,f.classToken=nil,nil,nil
             if f.active then detach(active,f.active);f.active=nil end
         end
         visual[u]=nil
@@ -695,27 +770,53 @@ local function nameText(u)
     if named(shown) and shown:find("%s") then return shown end
     return first or full or shown
 end
+local function ownWrite(region,method,...)
+    if not ownMutable(region) then return false end
+    local known,fn=ordinaryField(region,method)
+    if not known or type(fn)~="function" then return false end
+    local ok,result=pcall(fn,region,...)
+    return ok and plain(result) and result~=false
+end
+local function ownRange(bar,lo,hi,verify)
+    if not ownWrite(bar,"SetMinMaxValues",lo,hi) then return false end
+    if not verify then return true end
+    local known,get=ordinaryField(bar,"GetMinMaxValues")
+    if not known then return false end
+    if get==nil then return true end
+    if type(get)~="function" then return false end
+    local ok,a,b=pcall(get,bar)
+    return ok and plain(a) and plain(b) and a==lo and b==hi
+end
+local function ownBarValue(bar,value,verify)
+    if not ownWrite(bar,"SetValue",value) then return false end
+    if not verify then return true end
+    local known,get=ordinaryField(bar,"GetValue")
+    if not known then return false end
+    if get==nil then return true end
+    if type(get)~="function" then return false end
+    local seen=safe(get,bar)
+    return finite(seen) and math.abs(seen-value)<.00001
+end
 local function paintHealth(bar,u,publicOnly,previousPublic,publicOwner)
     local hp,max=safe(UnitHealth,u),safe(UnitHealthMax,u)
     if finite(hp) and finite(max) and max>0 and (not publicOnly or hp>0) then
         local value=math.max(0,math.min(1,hp/max))
         if previousPublic~=value and publicOwner then publicOwner.publicHealth=nil end
-        if previousPublic==nil then bar:SetMinMaxValues(0,1) end
-        if previousPublic~=value then bar:SetValue(value) end
+        if previousPublic==nil and not ownRange(bar,0,1,true) then return false,nil,true end
+        if previousPublic~=value and not ownBarValue(bar,value,true) then return false,nil,true end
         return true,value
     end
     if publicOwner then publicOwner.publicHealth=nil end
     if publicOnly or type(UnitHealthPercent)~="function" or not CurveConstants or not CurveConstants.ScaleTo100 then return false end
     -- Use WoW's display API unchanged, just like Pet Bar. Never inspect or
-    -- do any Lua arithmetic on a restricted health value.
-    local success,painted=pcall(function()
-        local v=UnitHealthPercent(u,false,CurveConstants.ScaleTo100)
-        if plain(v) and not finite(v) then return false end
-        bar:SetMinMaxValues(0,100)
-        bar:SetValue(v)
-        return true
-    end)
-    return success and painted==true
+    -- do any Lua arithmetic on a restricted health value, nor read back
+    -- an opaque bar. An actual native rejected sink still cannot be drawn.
+    local success,v=pcall(UnitHealthPercent,u,false,CurveConstants.ScaleTo100)
+    if not success then return false end
+    local ordinary=plain(v)
+    if ordinary and not finite(v) then return false end
+    if not ownRange(bar,0,100,ordinary) or not ownBarValue(bar,v,ordinary) then return false,nil,true end
+    return true
 end
 local function publicPaintStock(plate)
     local native,plater,alternate=plate.UnitFrame,plate.unitFramePlater,plate.unitFrame
@@ -730,29 +831,143 @@ local function rememberPublicPaint(f,u,plate,guid,value)
         f.publicHealth,f.publicHealthBar,f.publicHealthStock,f.publicHealthEpoch=value,f.bar,native,publicPaintEpoch
     end
 end
-local function attach(plate)
+-- Native stock art is not ours to suppress until our independently
+-- owned replacement has a positive drawable receipt. The real client
+-- exposes these getters; older custom/mock objects with absent getters
+-- keep the previous explicit setter-receipt compatibility path.
+local function ownParent(region,parent)
+    local known,fn=ordinaryField(region,"GetParent")
+    return known and (fn==nil or type(fn)=="function" and safe(fn,region)==parent)
+end
+local function ownPointMatch(region,edge,relative,relEdge,x,y)
+    local known,fn=ordinaryField(region,"GetPoint")
+    if not known then return false end
+    if fn==nil then return true end
+    if type(fn)~="function" then return false end
+    local countKnown,count=ordinaryField(region,"GetNumPoints")
+    if not countKnown or count~=nil and (type(count)~="function" or safe(count,region)~=1) then return false end
+    local ok,a,b,c,d,e=pcall(fn,region,1)
+    return ok and plain(a) and plain(b) and plain(c) and plain(d) and plain(e)
+        and a==edge and b==relative and c==relEdge and finite(d) and finite(e)
+        and math.abs(d-x)<.01 and math.abs(e-y)<.01
+end
+local function ownPoint(region,edge,relative,relEdge,x,y)
+    return ownWrite(region,"ClearAllPoints") and ownWrite(region,"SetPoint",edge,relative,relEdge,x,y)
+        and ownPointMatch(region,edge,relative,relEdge,x,y)
+end
+local function ownSizeMatch(region,w,h)
+    local known,fn=ordinaryField(region,"GetSize")
+    if not known then return false end
+    if fn==nil then return true end
+    if type(fn)~="function" then return false end
+    local ok,a,b=pcall(fn,region)
+    return ok and plain(a) and plain(b) and finite(a) and finite(b) and math.abs(a-w)<.01 and math.abs(b-h)<.01
+end
+local function ownSize(region,w,h)
+    return ownWrite(region,"SetSize",w,h) and ownSizeMatch(region,w,h)
+end
+local function ownFont(region,path,size,flags)
+    if not ownMutable(region) then return false end
+    local known,fn=ordinaryField(region,"SetFont")
+    local readable,get=ordinaryField(region,"GetFont")
+    if not known or not readable or type(fn)~="function" then return false end
+    local ok,result=pcall(fn,region,path,size,flags)
+    if not ok or not plain(result) or result==false then return false end
+    if get==nil then return true end
+    if type(get)~="function" or result~=true then return false end
+    local read,p,h,f=pcall(get,region)
+    return read and plain(p) and plain(h) and plain(f) and type(p)=="string"
+        and p:lower():gsub("\\","/")==path:lower():gsub("\\","/")
+        and finite(h) and math.abs(h-size)<.01 and (f or "")==flags
+end
+local function ownText(region,value)
+    if not ownWrite(region,"SetText",value) then return false end
+    local known,fn=ordinaryField(region,"GetText")
+    return known and (fn==nil or type(fn)=="function" and safe(fn,region)==value)
+end
+local function ownShown(region,value)
+    if not ownWrite(region,"SetShown",value) then return false end
+    local known,fn=ordinaryField(region,"IsShown")
+    return known and (fn==nil or type(fn)=="function" and safe(fn,region)==value)
+end
+local function ownVisible(region)
+    local known,fn=ordinaryField(region,"IsVisible")
+    if not known or fn~=nil and (type(fn)~="function" or safe(fn,region)~=true) then return false end
+    local readable,get=ordinaryField(region,"GetEffectiveAlpha")
+    if not readable then return false end
+    if get==nil then readable,get=ordinaryField(region,"GetAlpha") end
+    if not readable then return false end
+    if get==nil then return true end
+    local alpha=safe(get,region)
+    return finite(alpha) and alpha>0 and alpha<=1
+end
+local function attach(plate,wantedBars)
     local f=pools[plate]
-    if f then return f end
-    f=CreateFrame("Frame",nil,UIParent)
-    if not pcall(f.SetPoint,f,"BOTTOM",plate,"TOP",0,1) then f:Hide();return end
-    f:SetSize(1,1);f:EnableMouse(false);f:SetFrameStrata("MEDIUM");f:SetFrameLevel(20)
-    local bar=CreateFrame("StatusBar",nil,f)
-    bar:EnableMouse(false)
-    bar:SetPoint("BOTTOM",f,"BOTTOM",0,0)
-    bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-    bar:SetMinMaxValues(0,1)
-    local backdrop=bar:CreateTexture(nil,"BACKGROUND")
-    backdrop:SetPoint("TOPLEFT",-1,1);backdrop:SetPoint("BOTTOMRIGHT",1,-1)
-    backdrop:SetColorTexture(.025,.022,.02,1)
-    local name=f:CreateFontString(nil,"OVERLAY","GameFontNormal")
-    name:SetJustifyH("CENTER")
-    local eagle=f:CreateTexture(nil,"OVERLAY")
-    eagle:SetTexture("Interface\\TargetingFrame\\UI-PVP-Horde")
-    eagle:SetPoint("RIGHT",name,"LEFT",-3,0)
-    eagle:Hide()
-    f.name,f.bar,f.horde,f.plate=name,bar,eagle,plate
-    f:Hide();pools[plate]=f
+    if not f then
+        f=safe(CreateFrame,"Frame",nil,UIParent)
+        if not f then return end
+        hideOwned(f);f:EnableMouse(false);f:SetFrameStrata("MEDIUM");f:SetFrameLevel(20)
+        f.plate=plate;pools[plate]=f -- keep one hidden draft on a refused native layout
+    end
+    if not ownParent(f,UIParent) then hideOwned(f);return end
+    if not f.rootPoint or not ownPointMatch(f,"BOTTOM",plate,"TOP",0,1) then
+        f.rootPoint=ownPoint(f,"BOTTOM",plate,"TOP",0,1)
+        if not f.rootPoint then hideOwned(f);return end
+    end
+    if not f.rootSize or not ownSizeMatch(f,1,1) then
+        f.rootSize=ownSize(f,1,1)
+        if not f.rootSize then hideOwned(f);return end
+    end
+    local bar=f.bar
+    if not bar then
+        bar=safe(CreateFrame,"StatusBar",nil,f)
+        if not bar then hideOwned(f);return end
+        f.bar=bar;bar:EnableMouse(false)
+    end
+    if not ownParent(bar,f) then hideOwned(f);return end
+    if wantedBars and (not f.barPoint or not ownPointMatch(bar,"BOTTOM",f,"BOTTOM",0,0)) then
+        f.barPoint=ownPoint(bar,"BOTTOM",f,"BOTTOM",0,0)
+        if not f.barPoint then hideOwned(f);return end
+    end
+    if wantedBars and not f.barTextureReady then
+        if not ownMutable(bar) then hideOwned(f);return end
+        local known,set=ordinaryField(bar,"SetStatusBarTexture")
+        local readable,get=ordinaryField(bar,"GetStatusBarTexture")
+        if not known or not readable or type(set)~="function" then hideOwned(f);return end
+        local ok,result=pcall(set,bar,"Interface\\Buttons\\WHITE8X8")
+        local fill=safe(get,bar)
+        if not ok or not plain(result) or result==false
+            or get~=nil and (result~=true or type(get)~="function" or not fill
+                or type(fill)~="table" and type(fill)~="userdata") then hideOwned(f);return end
+        f.barTextureReady=true
+    end
+    if not f.name then
+        local backdrop=bar:CreateTexture(nil,"BACKGROUND")
+        backdrop:SetPoint("TOPLEFT",-1,1);backdrop:SetPoint("BOTTOMRIGHT",1,-1)
+        backdrop:SetColorTexture(.025,.022,.02,1)
+        local name=f:CreateFontString(nil,"OVERLAY","GameFontNormal")
+        name:SetJustifyH("CENTER")
+        local eagle=f:CreateTexture(nil,"OVERLAY")
+        eagle:SetTexture("Interface\\TargetingFrame\\UI-PVP-Horde")
+        eagle:SetPoint("RIGHT",name,"LEFT",-3,0)
+        hideOwned(eagle);f.name,f.horde=name,eagle
+    end
+    if not ownParent(f.name,f) or not ownParent(f.horde,f) then hideOwned(f);return end
     return f
+end
+local function currentDrawable(f)
+    local l=f.layout
+    if not l or not ownParent(f,UIParent) or not ownVisible(f)
+        or not ownPointMatch(f,"BOTTOM",f.plate,"TOP",0,1) or not ownSizeMatch(f,1,1) then return false end
+    if l.names then
+        if not ownParent(f.name,f) or not ownVisible(f.name)
+            or not ownPointMatch(f.name,"BOTTOM",l.bars and f.bar or f,l.bars and "TOP" or "BOTTOM",0,l.bars and 2 or 0) then return false end
+    end
+    if l.bars then
+        if not ownParent(f.bar,f) or not ownVisible(f.bar)
+            or not ownPointMatch(f.bar,"BOTTOM",f,"BOTTOM",0,0) or not ownSizeMatch(f.bar,l.w,l.h) then return false end
+    end
+    return true
 end
 local artFields={"UnitFrame","unitFramePlater","unitFrame","ActorNameSpecial","ActorTitleSpecial",
     "unitName","healthBar","HealthBar","nameText","castBar"}
@@ -804,7 +1019,7 @@ local function maskEnemyName(plate,u)
     hideArt(plate.nameText,plate,u)
 end
 local function syncEnemyBadge(f,style,source,u)
-    if style~="enemy" then f.horde:Hide();return end
+    if style~="enemy" then hideOwned(f.horde);return end
     local side,mine=faction(source),faction("player")
     if not side and source~=u then side=faction(u) end
     if not side then
@@ -923,7 +1138,7 @@ local function update(u,recovery,lostHealth,returnHealth)
     local n=(style=="enemy" or d.friendlyNames==true and not hideName) and (nameText(source) or (source~=u and nameText(u)))
     local names=type(n)=="string" and n~=""
     if not names and not wantedBars and not hideName then clear(u);return end
-    local f=attach(plate)
+    local f=attach(plate,wantedBars)
     if not f then clear(u);return end
     -- Preserve the previous ordinary gauge only for the same exact stock
     -- owner and paint epoch; restricted or changed bindings stay fresh.
@@ -933,9 +1148,10 @@ local function update(u,recovery,lostHealth,returnHealth)
         and f.publicHealthBar==f.bar and not returnHealth and f.healthVisible
     local priorPublic=same and f.publicHealth or nil
     if not same then forgetPublicPaint(f) end
-    local bars,public
-    if wantedBars then bars,public=paintHealth(f.bar,u,returnHealth~=nil,priorPublic,f)
+    local bars,public,paintRefused
+    if wantedBars then bars,public,paintRefused=paintHealth(f.bar,u,returnHealth~=nil,priorPublic,f)
     else forgetPublicPaint(f) end
+    if paintRefused then clear(u);return end
     if returnHealth and (not bars or safe(nameplate.GetNamePlateForUnit,u)~=plate
         or safe(UnitGUID,u)~=guid or not healthStillOwned(u,returnHealth)) then return end
     if not names and not bars and not hideName then
@@ -955,9 +1171,47 @@ local function update(u,recovery,lostHealth,returnHealth)
     local fresh=f.owner~=u or f.guid~=guid or current[u]~=style or not f.layout
     visual[u],current[u],f.owner,f.guid,f.generation=f,style,u,guid,censusSerial
     f.classToken=style=="friend" and klass or nil
-    -- Do not show a replacement while an ordinary native primary alpha
-    -- setter has failed/refused. The existing delayed discovery/retry
-    -- path can recover its actual readable mask; no per-health paint.
+    local l=fresh and {} or f.layout
+    local font=STANDARD_TEXT_FONT or "Fonts\\ARIALN.TTF"
+    local size=fontSize(d.friendlyNameSize,style=="enemy")
+    local colorChanged=l.r~=c.r or l.g~=c.g or l.b~=c.b
+    if names then
+        if not l.names or l.font~=font or l.size~=size then
+            if not ownFont(f.name,font,size,"OUTLINE") then clear(u);return end
+        end
+        if not l.names or l.text~=n then
+            if not ownText(f.name,n) then clear(u);return end
+        end
+        if not l.names or colorChanged then f.name:SetTextColor(c.r,c.g,c.b) end
+        if not l.names or l.bars~=(bars==true) then
+            if not ownPoint(f.name,"BOTTOM",bars and f.bar or f,bars and "TOP" or "BOTTOM",0,bars and 2 or 0) then
+                clear(u);return
+            end
+        end
+    end
+    local w,h=dimension(d.friendlyBarWidth,32,160,64),dimension(d.friendlyBarHeight,4,26,9)
+    if bars then
+        if not l.bars or l.w~=w or l.h~=h then
+            if not ownSize(f.bar,w,h) then clear(u);return end
+        end
+        if not l.bars or colorChanged then f.bar:SetStatusBarColor(c.r,c.g,c.b) end
+    end
+    if style=="enemy" or fresh then syncEnemyBadge(f,style,source,u) end
+    if fresh or l.names~=names then
+        if not ownShown(f.name,names) then clear(u);return end
+    end
+    if fresh or l.bars~=(bars==true) then
+        if not ownShown(f.bar,bars==true) then clear(u);return end
+    end
+    if fresh or safe(f.IsVisible,f)~=true then
+        if not ownWrite(f,"Show") then clear(u);return end
+    end
+    if not ownVisible(f) or names and not ownVisible(f.name) or bars and not ownVisible(f.bar) then
+        clear(u);return
+    end
+    -- All intended own art now has a positive drawable receipt. A native
+    -- primary refusing its alpha mask still retires our own replacement
+    -- in this same call, preserving the previous exact restoration path.
     if returnHealth then
         hideArt(returnHealth.stock,plate,u)
         if not maskAccepted(returnHealth.stock,plate,u) then clear(u);return end
@@ -966,29 +1220,7 @@ local function update(u,recovery,lostHealth,returnHealth)
         clear(u);return
     end
     if not f.active then f.active={u=u};append(active,f.active);scheduleMaintenance() end
-    local l=fresh and {} or f.layout
-    local font=STANDARD_TEXT_FONT or "Fonts\\ARIALN.TTF"
-    local size=fontSize(d.friendlyNameSize,style=="enemy")
-    local colorChanged=l.r~=c.r or l.g~=c.g or l.b~=c.b
-    if names then
-        if not l.names or l.font~=font or l.size~=size then f.name:SetFont(font,size,"OUTLINE") end
-        if not l.names or l.text~=n then f.name:SetText(n) end
-        if not l.names or colorChanged then f.name:SetTextColor(c.r,c.g,c.b) end
-        if not l.names or l.bars~=(bars==true) then
-            f.name:ClearAllPoints()
-            f.name:SetPoint("BOTTOM",bars and f.bar or f,bars and "TOP" or "BOTTOM",0,bars and 2 or 0)
-        end
-    end
-    local w,h=dimension(d.friendlyBarWidth,32,160,64),dimension(d.friendlyBarHeight,4,26,9)
-    if bars then
-        if not l.bars or l.w~=w or l.h~=h then f.bar:SetSize(w,h) end
-        if not l.bars or colorChanged then f.bar:SetStatusBarColor(c.r,c.g,c.b) end
-    end
-    if style=="enemy" or fresh then syncEnemyBadge(f,style,source,u) end
     f.healthVisible=bars==true
-    if fresh or l.names~=names then f.name:SetShown(names) end
-    if fresh or l.bars~=(bars==true) then f.bar:SetShown(bars==true) end
-    if fresh or safe(f.IsVisible,f)~=true then f:Show() end
     l.names,l.bars,l.font,l.size,l.text=names,bars==true,font,size,n
     l.r,l.g,l.b,l.w,l.h=c.r,c.g,c.b,w,h;f.layout=l
     if bars then rememberPublicPaint(f,u,plate,guid,public) end
@@ -999,9 +1231,10 @@ local function updateHealth(u)
     local f=visual[u]
     if current[u]~="friend" or not f then return end
     local p=safe(nameplate.GetNamePlateForUnit,u)
-    if not available(p) or p~=f.plate or f.guid and safe(UnitGUID,u)~=f.guid then
+    if not available(p) or p~=f.plate or f.guid and safe(UnitGUID,u)~=f.guid
+        or stockBindingState(p,u)~=true then
         clear(u)
-        if available(p) then enqueue(u,true) end
+        if available(p) then enqueue(u,true,true) end
         return
     end
     -- A health-only notification shouldn't set a font, move an anchor,
@@ -1013,10 +1246,11 @@ local function updateHealth(u)
         and f.publicHealthBar==bar and f.publicHealthStock==stock
     local previous=same and f.publicHealth or nil
     if not same and f.publicHealth~=nil then forgetPublicPaint(f) end
-    local ok,public
+    local ok,public,paintRefused
     if AT.db.friendlyBars==true then
-        ok,public=paintHealth(bar,u,false,previous,f)
+        ok,public,paintRefused=paintHealth(bar,u,false,previous,f)
     elseif f.publicHealth~=nil then forgetPublicPaint(f) end
+    if paintRefused then clear(u);enqueue(u,true,true);return end
     local bars=ok==true
     if bars and public~=nil and stock and publicPaintEpoch==epoch and visual[u]==f
         and f.owner==u and f.guid==guid and f.bar==bar and f.plate==p then
@@ -1045,8 +1279,15 @@ local function plateToken(p,peek)
     -- Blizzard's base frame:GetUnit() is public. Still round-trip every
     -- candidate (including wrappers): a stale field is never authority,
     -- and a stale first field must not hide a valid later one.
-    local u=exactToken(p,safe(p.GetUnit,p),peek) or exactToken(p,p.unitToken,peek)
-        or exactToken(p,p.namePlateUnitToken,peek)
+    local _,stock,native=stockBindingState(p,nil)
+    if stock then
+        if token(native) then return exactToken(p,native,peek),true end
+        return nil,true
+    end
+    local getter=safe(function()return p.GetUnit end)
+    native=safe(getter,p)
+    local u=exactToken(p,native,peek) or exactToken(p,safe(function()return p.unitToken end),peek)
+        or exactToken(p,safe(function()return p.namePlateUnitToken end),peek)
     if u then return u end
     local native=p.UnitFrame
     if plain(native) and type(native)=="table" then
@@ -1232,9 +1473,9 @@ local function scanCensus(c)
         c.cursor=k
         if k~=nil then
             c.total=c.total+1
-            local u=plateToken(p)
+            local u,stock=plateToken(p)
             if u then censusOwner(c,p,u)
-            elseif modifiable(p) and not c.seen[p] then c.seen[p]=true;c.unknown=c.unknown+1 end
+            elseif not stock and modifiable(p) and not c.seen[p] then c.seen[p]=true;c.unknown=c.unknown+1 end
             return
         end
         c.enumerated=true
@@ -1367,6 +1608,8 @@ maintain=function()
                 clear(u)
                 if style then enqueue(u,true)
                 elseif waitingGuid then rememberWaiting(u,waitingGuid) end
+            elseif not currentDrawable(f) then
+                clear(u);enqueue(u,true,true)
             elseif style=="enemy" then syncEnemyBadge(f,style,source,u);maskEnemyName(p,u)
             elseif not auditFriendlyMask(f,p,u,false) then clear(u);enqueue(u,true,true) end
         end
@@ -1425,6 +1668,7 @@ end
 local function wakePlate(u,p)
     if not token(u) or not p or not modifiable(p) then return end
     if not (friendOn() and outdoor() or enemyOn() and enemyArea()) then return end
+    if stockBindingState(p,u)~=true then clear(u);enqueue(u,true,true);return end
     local f=visual[u]
     local guid=f and safe(UnitGUID,u)
     if f and f.plate==p and f.guid==guid then return end

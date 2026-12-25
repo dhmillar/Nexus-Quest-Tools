@@ -2,7 +2,7 @@ local _,AT=...
 local driver,watching,paper
 local combatEvent,renderReceipt,combatReopen
 local displays,items,requested={},{},{}
-local revision,queued=0,false
+local revision,queued,queueFallbackAt=0,false,nil
 local supportedBuilds={ [71139]=true,[71309]=true,[71346]=true }
 -- Forever b71427 exports identical stock PaperDoll weapon-skill and
 -- inventory/tooltip contracts. Admit these separately; other capabilities
@@ -66,12 +66,21 @@ local function nativeTime()
 end
 local function requestGearData(c,id)
     local previous=requested[id]
-    if previous and previous.accepted then return end
     local now=nativeTime()
-    if previous and (not now or previous.retryAt and now<previous.retryAt) then return end
+    local tries=previous and previous.acceptedTries or 0
+    if tries>=3 then return end
+    if previous then
+        if not now then return end
+        if previous.accepted and not previous.retryAt then previous.retryAt=now+3;return end
+        if previous.retryAt and now<previous.retryAt then return end
+    end
     if not (c and type(c.RequestLoadItemDataByID)=="function" and safe(c.IsItemDataCachedByID,id)==false) then return end
     local ok=accepted(c.RequestLoadItemDataByID,id)
-    requested[id]={accepted=ok,retryAt=not ok and now and now+.5 or nil}
+    -- Current exact equipped item and an ordinary uncached receipt only;
+    -- a lost accepted request may retry on a later actual observation.
+    -- No timer or extra polls, and at most three accepted requests for the
+    -- visible item generation. Explicit rejection remains rate-limited.
+    requested[id]={accepted=ok,acceptedTries=tries+(ok and 1 or 0),retryAt=now and now+(ok and 3 or .5) or nil}
 end
 local function integer(v,hi) return type(v)=="number" and v>=1 and v<=hi and v%1==0 end
 local function text(v) return type(v)=="string" and v~="" and #v<=1024 end
@@ -1064,10 +1073,20 @@ local function settleVisibleGear(wants,signature)
         gearSettlement=lease
     end
     lease.wants=wants
-    if lease.waiting or lease.attempt>=5 then return end
-    local ticket={}
-    lease.waiting=ticket
+    local now=nativeTime()
+    if lease.waiting then
+        local old=lease.waiting
+        if now and old.started and (now<old.started or now>=old.started+old.delay+.5) then
+            lease.waiting=nil;lease.attempt=lease.attempt+1
+        else
+            if now and not old.started then old.started=now end
+            return
+        end
+    end
+    if lease.attempt>=5 then return end
     local delay=.5*2^lease.attempt
+    local ticket={started=now,delay=delay}
+    lease.waiting=ticket
     local armed,premature
     local ok,result=pcall(C_Timer.After,delay,function()
         if armed==nil then premature=true;return end
@@ -1267,19 +1286,37 @@ paint=function()
     settleVisibleGear(settling,table.concat(settlingKey,"\031"))
 end
 local function queue()
-    if not watching or not shown(paper) or queued then return end
-    if not (C_Timer and type(C_Timer.After)=="function") then paint();return end
+    if not watching or not shown(paper) then return end
+    local now=nativeTime()
+    if queued then
+        if now and queued.started and (now<queued.started or now-queued.started>=.5) then queued=false
+        else if now and not queued.started then queued.started=now end;return end
+    end
     local rev=revision
-    local ticket={}
-    queued=ticket
+    local ticket={started=now};queued=ticket
+    local arming,premature=true,false
     local function refresh()
         if rev~=revision or queued~=ticket then return end
+        if arming then premature=true;return end
         queued=false
         if watching and shown(paper) then paint() end
     end
-    -- A timer factory that throws or dispatches then throws must not
-    -- permanently wedge the gear notes or repaint twice.
-    if not accepted(C_Timer.After,0,refresh) then refresh() end
+    local ok,result
+    if C_Timer and type(C_Timer.After)=="function" then ok,result=pcall(C_Timer.After,0,refresh) end
+    arming=false
+    if ok and plain(result) and result~=false and not premature then queueFallbackAt=nil;return end
+    if queued~=ticket then return end
+    -- Rejected native coalescing may paint once, then wait for a later
+    -- actual event or recovered timer. A stale rejected callback is inert.
+    now=nativeTime()
+    if now then
+        if type(queueFallbackAt)=="number" and now>=queueFallbackAt and now-queueFallbackAt<.12 then queued=false;return end
+        queueFallbackAt=now
+    else
+        if queueFallbackAt~=nil then queued=false;return end
+        queueFallbackAt=true
+    end
+    refresh()
 end
 local hooked=setmetatable({},{__mode="k"})
 local function attach()
@@ -1326,7 +1363,7 @@ local function attach()
         end)
         bind("OnHide",function()
             if paper==panel and watching then
-                revision=revision+1;queued=false;combatReopen=nil;gearSettlement=nil;hide()
+                revision=revision+1;queued=false;queueFallbackAt=nil;combatReopen=nil;gearSettlement=nil;hide()
             end
         end)
     end
@@ -1335,7 +1372,7 @@ function AT.RefreshCharacterGear()
     local checkLevel,checkDetail=toggles()
     if not checkLevel and not checkDetail then
         if watching then
-            watching=false;revision=revision+1;queued=false;renderReceipt=nil;combatEvent=nil;gearSettlement=nil
+            watching=false;revision=revision+1;queued=false;queueFallbackAt=nil;renderReceipt=nil;combatEvent=nil;gearSettlement=nil
             driver:UnregisterAllEvents();hide();items,requested={},{}
         end
         return
@@ -1344,7 +1381,7 @@ function AT.RefreshCharacterGear()
         driver=CreateFrame("Frame")
         driver:SetScript("OnEvent",function(_,event,itemID,ok)
             if event=="PLAYER_REGEN_DISABLED" then
-                combatEvent=true;revision=revision+1;queued=false;gearSettlement=nil
+                combatEvent=true;revision=revision+1;queued=false;queueFallbackAt=nil;gearSettlement=nil
                 stopHover()
                 for _,ui in pairs(displays) do
                     if ui.hits then for font in pairs(ui.hits) do hideHit(ui,font) end end
@@ -1355,11 +1392,11 @@ function AT.RefreshCharacterGear()
             elseif event=="PLAYER_REGEN_ENABLED" then
                 combatEvent=nil;attach()
             elseif event=="PLAYER_LEAVING_WORLD" then
-                combatEvent=nil;renderReceipt=nil;revision=revision+1;queued=false;gearSettlement=nil;hide();return
+                combatEvent=nil;renderReceipt=nil;revision=revision+1;queued=false;queueFallbackAt=nil;gearSettlement=nil;hide();return
             elseif combat() then
                 if event=="UNIT_INVENTORY_CHANGED" and plain(itemID) and itemID=="player"
                     or event=="PLAYER_ENTERING_WORLD" or event=="UI_SCALE_CHANGED" or event=="DISPLAY_SIZE_CHANGED" then
-                    if event=="PLAYER_ENTERING_WORLD" then renderReceipt=nil end
+                    if event=="PLAYER_ENTERING_WORLD" then renderReceipt=nil;requested={} end
                     paintCombat()
                 elseif event=="PLAYER_EQUIPMENT_CHANGED" and plain(itemID) and integer(itemID,40) then
                     paintCombat(itemID)
@@ -1376,7 +1413,7 @@ function AT.RefreshCharacterGear()
                     local previous=requested[itemID]
                     if previous and previous.accepted then
                         local now=nativeTime()
-                        requested[itemID]={accepted=false,retryAt=now and now+.5 or nil}
+                        requested[itemID]={accepted=false,acceptedTries=previous.acceptedTries,retryAt=now and now+.5 or nil}
                     end
                     return
                 end
@@ -1386,7 +1423,7 @@ function AT.RefreshCharacterGear()
                 local _,detail=toggles()
                 if not plain(itemID) or itemID~="player" or not detail then return end
                 if hover and (not sameEquipped(hover.ui) or hover.peer and not sameEquipped(hover.peer)) then stopHover() end
-            elseif event=="PLAYER_ENTERING_WORLD" then renderReceipt=nil
+            elseif event=="PLAYER_ENTERING_WORLD" then renderReceipt=nil;queued=false;queueFallbackAt=nil;requested={}
             elseif event=="PLAYER_EQUIPMENT_CHANGED" or event=="UI_SCALE_CHANGED" or event=="DISPLAY_SIZE_CHANGED" then
                 stopHover()
             end
@@ -1401,5 +1438,6 @@ function AT.RefreshCharacterGear()
         end
     end
     attach()
+    queued=false;queueFallbackAt=nil
     paint()
 end
