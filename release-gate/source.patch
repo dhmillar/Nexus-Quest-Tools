@@ -1,290 +1,3 @@
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1676,6 +1676,7 @@
-             end
-         end
-     end
-+    for _,edge in ipairs(AT.GetLevelGuideHordeFieldHandoffEdges and AT.GetLevelGuideHordeFieldHandoffEdges() or {}) do edges[#edges+1]=edge end
-     return edges
- end
- local function outdoorPriorPaid(id,done,held)
-@@ -2392,6 +2393,101 @@
-             if type(a)~="table" or a[1]~=o[1] or a[2]~=o[2] or a[3]~=o[3] then return end
-         end
-         return r
-+    end
-+end
-+-- Horde field chains: exact Forever 71619 quest identities (Efficient
-+-- Games CC BY 4.0) plus bundled archived identities whose current
-+-- individual quest pages corroborate their existence and faction.
-+-- Archived XP remains archived. These facts support passive forecasts and
-+-- Quest Search graph display, not speculative pickups or map pins.
-+-- https://questing.wiki/wow-forever/quests/6144/ (both elite hunts)
-+-- https://questing.wiki/wow-forever/quests/6145/
-+-- https://questing.wiki/wow-forever/quests/3517/ (four deliveries)
-+-- https://questing.wiki/wow-forever/quests/series/437/
-+-- https://questing.wiki/wow-forever/quests/series/440/
-+-- Work map, modeled direct approach yards (DB2 71619 chart rectangles),
-+-- and supplied-item handoff versus uncertain travel/patrol are separate.
-+do
-+    local rows={
-+        -- Hadrec's boat investigation and both ordinary follow-up branches.
-+        [437]={10,14,130,0,5,"The Dead Fields",{{2,3622,1},{3,0,1}},{},1421,"combat",1131},
-+        [438]={10,16,130,0,4,"The Decrepit Ferry",{},{437},1421,"handoff",651},
-+        [439]={10,16,130,0,2,"Rot Hide Clues",{{2,3234,1}},{438},1421,"handoff",651},
-+        [440]={10,16,130,0,3,"The Engraved Ring",{{2,3234,1}},{439},1421,"handoff",2242},
-+        [441]={10,16,130,0,3,"Raleigh and the Undercity",{{2,3234,1}},{440},1421,"handoff",705},
-+        [530]={10,20,130,0,5,"A Husband's Revenge",{{2,3613,1}},{441},1421,"combat",5294},
-+        -- 439 -> 443 is the current authored nextQuestId; the separate
-+        -- community prerequisite table lists 438. Keep the conservative
-+        -- sequence for cold forecasts; a real 443 offer wins independently.
-+        [443]={10,17,130,0,5,"Rot Hide Ichor",{{2,3236,8}},{439},1421,"combat",2039},
-+        [444]={10,17,130,0,2,"Rot Hide Origins",{{2,3237,1}},{443},1421,"handoff",2015},
-+        [446]={10,16,130,0,2,"Thule Ravenclaw",{{2,3250,1}},{444},1421,"handoff",2015},
-+        [448]={10,16,130,0,3,"Report to Hadrec",{},{446},1421,"handoff",25},
-+        [442]={10,24,130,1,5,"Assault on Fenris Isle",{{2,3623,1}},{448},1421,"combat",2094},
-+        -- Jediga supplies four tablets, and each buyer supplies a note.
-+        -- The Andron trip crosses continents; no measured travel available.
-+        [3517]={45,52,16,0,5,"Stealing Knowledge",{{2,10538,1},{2,10539,1},{2,10540,1},{2,10541,1}},{},1447,"combat",0},
-+        [3518]={45,52,16,0,3,"Delivery to Magatha Grimtotem",{{2,10538,1}},{3517},1447,"handoff",6277},
-+        [3541]={45,52,16,0,3,"Delivery to Jes'rimon",{{2,10539,1}},{3517},1447,"handoff",1650},
-+        [3542]={45,52,16,0,3,"Delivery to Andron Gant",{{2,10540,1}},{3517},1447,"unknown",0},
-+        -- Sanath/Nyrill are teleport contacts: count the two local ground
-+        -- approaches only, no straight walk up the inaccessible cliff.
-+        [3561]={45,52,16,0,3,"Delivery to Archmage Xylem",{{2,10541,1}},{3517},1447,"handoff",540},
-+        [3562]={45,52,16,0,6,"Magatha's Payment to Jediga",{{2,10678,1}},{3518},1447,"handoff",6277},
-+        [3563]={45,52,16,0,6,"Jes'rimon's Payment to Jediga",{{2,10680,1}},{3541},1447,"handoff",1650},
-+        [3564]={45,52,16,0,6,"Andron's Payment to Jediga",{{2,10679,1}},{3542},1447,"unknown",0},
-+        [3565]={45,52,16,0,4,"Xylem's Payment to Jediga",{{2,10681,1}},{3561},1447,"handoff",540},
-+        -- Both large Duskwing/Borelgore hunts must be paid before the
-+        -- capital summons. Keep the native group tags; unknown moving
-+        -- actors and unmeasured fights cannot inflate the solo ranking.
-+        [6135]={56,60,139,1,5,"Duskwing, Oh How I Hate Thee...",{{2,15850,1}},{},1423,"unknown",0},
-+        [6136]={56,60,139,1,5,"The Corpulent One",{{1,11896,1}},{},1423,"unknown",0},
-+        [6144]={56,60,139,0,1,"The Call to Command",{},{6135,6136},1423,"handoff",3592},
-+        [6145]={56,60,139,1,5,"The Crimson Courier",{{2,15868,1}},{6144},1423,"unknown",0},
-+        [6146]={56,60,139,1,5,"Nathanos' Ruse",{{2,13852,1}},{6145},1423,"handoff",2291},
-+        [6147]={56,60,139,1,3,"Return to Nathanos",{},{6146},1423,"handoff",2291},
-+        [6148]={56,60,139,1,6,"The Scarlet Oracle, Demetria",{{1,12339,1}},{6147},1423,"unknown",0},
-+    }
-+    function AT.GetLevelGuideHordeFieldHandoffForecast(q,d,build)
-+        local r=build==71619 and rows[q]
-+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
-+            and d[5]=="ffffffffffffffff" and d[6]==r[5] and d[7]==1 and d[8]==0 and d[9]==r[6]
-+            and type(d[10])=="table" and #d[10]==#r[7]) then return end
-+        for i,o in ipairs(r[7]) do
-+            local a=d[10][i]
-+            if type(a)~="table" or a[1]~=o[1] or a[2]~=o[2] or a[3]~=o[3] then return end
-+        end
-+        return r
-+    end
-+    local children={}
-+    for q,r in pairs(rows) do for _,parent in ipairs(r[8]) do
-+        children[parent]=children[parent] or {};children[parent][#children[parent]+1]=q
-+    end end
-+    function AT.IsLevelGuideHordeFieldHandoffPast(q,d,build,data,done,held,listed)
-+        if not AT.GetLevelGuideHordeFieldHandoffForecast(q,d,build) then return false end
-+        local visited={}
-+        local function later(k)
-+            for _,child in ipairs(children[k] or {}) do
-+                if not visited[child] and AT.GetLevelGuideHordeFieldHandoffForecast(child,data[child],build) then
-+                    visited[child]=true
-+                    if done(child)==true or held[child] or listed[child] or later(child) then return true end
-+                end
-+            end
-+        end
-+        return later(q)==true
-+    end
-+    function AT.GetLevelGuideHordeFieldHandoffEdges()
-+        local data,edges=AT.ForeverLevelGuideQuests or {},{}
-+        for q,r in pairs(rows) do
-+            if AT.GetLevelGuideHordeFieldHandoffForecast(q,data[q],71619) then
-+                for _,parent in ipairs(r[8]) do
-+                    if AT.GetLevelGuideHordeFieldHandoffForecast(parent,data[parent],71619) then
-+                        edges[#edges+1]={from=parent,to=q,kind="hard_all",targetSide=2}
-+                    end
-+                end
-+            end
-+        end
-+        return edges
-     end
- end
- -- Exact Myzrael chain; the Alliance #653 older record is corroborated
-@@ -4020,6 +4116,49 @@
- -- the shipped source identity (current 71619 data when captured).
- do
- local forecastQuestSide71619={
-+    -- Exact complete faction-specific quest families, not zone-wide assumptions.
-+    -- https://questing.wiki/wow-forever/quests/series/5249/
-+    [5249]={53,56,361,0,"55155555b1354c4d","To Winterspring!",1},
-+    [5250]={53,56,702,0,"ffffffffffffffff","Starfall",1},
-+    [5244]={53,56,618,0,"ffffffffffffffff","The Ruins of Kel'Theril",1},
-+    [5245]={53,56,618,0,"ffffffffffffffff","Troubled Spirits of Kel'Theril",1},
-+    [5246]={53,56,139,0,"ffffffffffffffff","Fragments of the Past",1},
-+    [5247]={53,57,139,1,"ffffffffffffffff","Fragments of the Past",1},
-+    [5248]={53,58,139,0,"ffffffffffffffff","Tormented By the Past",1},
-+    [5252]={53,58,618,0,"ffffffffffffffff","Remorseful Highborne",1},
-+    [5253]={53,58,618,0,"ffffffffffffffff","The Crystal of Zin-Malor",1},
-+    -- https://questing.wiki/wow-forever/quests/series/1075/
-+    [1075]={17,21,406,0,"ffffffffffffffff","A Scroll from Mauren",1},
-+    [1076]={17,21,406,0,"ffffffffffffffff","Devils in Westfall",1},
-+    -- https://questing.wiki/wow-forever/quests/series/2988/
-+    [2988]={40,45,47,0,"ffffffffffffffff","Witherbark Cages",1},
-+    [2989]={40,48,47,0,"ffffffffffffffff","The Altar of Zul",1},
-+    [2990]={40,47,47,0,"ffffffffffffffff","Thadius Grimshade",1},
-+    [2994]={40,51,47,1,"ffffffffffffffff","Saving Sharpbeak",1},
-+    -- https://questing.wiki/wow-forever/quests/series/215/
-+    [215]={30,33,33,0,"ffffffffffffffff","Jungle Secrets",1},
-+    [200]={30,35,33,0,"ffffffffffffffff","Bookie Herod",1},
-+    [328]={30,37,33,0,"ffffffffffffffff","The Hidden Key",1},
-+    [329]={30,37,33,0,"ffffffffffffffff","The Spy Revealed!",1},
-+    [330]={30,37,33,0,"ffffffffffffffff","Patrol Schedules",1},
-+    [331]={30,37,33,0,"ffffffffffffffff","Report to Doren",1},
-+    -- https://questing.wiki/wow-forever/quests/series/2862/
-+    [2862]={39,42,357,0,"ffffffffffffffff","War on the Woodpaw",2},
-+    [2863]={39,43,357,0,"ffffffffffffffff","Alpha Strike",2},
-+    [2902]={39,43,357,0,"ffffffffffffffff","Woodpaw Investigation",2},
-+    [2903]={39,43,357,0,"ffffffffffffffff","The Battle Plans",2},
-+    -- https://questing.wiki/wow-forever/quests/series/3921/
-+    [3921]={10,14,17,0,"aa2aaaaa4e0ab3b2","Wenikee Boltbucket",2},
-+    [3922]={10,15,17,0,"ffffffffffffffff","Nugget Slugs",2},
-+    -- https://questing.wiki/wow-forever/quests/5803/
-+    [5803]={55,60,28,1,"ffffffffffffffff","Araj's Scarab",1},
-+    -- https://questing.wiki/wow-forever/quests/5804/
-+    [5804]={55,60,28,1,"ffffffffffffffff","Araj's Scarab",2},
-+    -- https://questing.wiki/wow-forever/quests/series/511/
-+    [511]={30,34,36,0,"ffffffffffffffff","Encrypted Letter",1},
-+    [514]={30,34,36,0,"ffffffffffffffff","Letter to Stormpike",1},
-+    [525]={30,34,36,0,"ffffffffffffffff","Further Mysteries",1},
-+    [537]={30,40,36,0,"ffffffffffffffff","Dark Council",1},
-     [1066]={13,23,1638,0,"ffffffffffffffff","Blood of Innocents",2}, -- https://questing.wiki/wow-forever/quests/1066/
-     [1131]={20,30,1638,0,"ffffffffffffffff","Steelsnap",2}, -- https://www.wowhead.com/forever/quest=1131/steelsnap
-     [1197]={20,29,1638,0,"ffffffffffffffff","The Sacred Flame",2}, -- https://www.wowhead.com/forever/quest=1197/the-sacred-flame
-@@ -4182,6 +4321,12 @@
- -- only for the Top 10 forecast. This does not change native offers,
- -- pickup authority, quest markers, or class training walkthrough state.
- -- Never infer from the title of a quest or from the class category alone.
-+-- Reuse the same exact faction receipt in cold browsing and ranked census.
-+function AT.GetLevelGuideExactForecastFaction(q,d,build)
-+    local row=build==71619 and forecastQuestSide71619[q]
-+    if row and d and d[1]==row[1] and d[2]==row[2] and d[3]==row[3]
-+        and d[4]==row[4] and d[5]==row[5] and d[9]==row[6] then return row[7] end
-+end
- local forecastQuestClass={
-     [1501]={10,11,0,0,"ffffffffffffffff","Creature of the Void",9}, -- https://www.wowhead.com/forever/quest=1501/creature-of-the-void
-     [1713]={30,40,0,1,"ffffffffffffffff","The Summoning",1}, -- https://legacyofwarcraft.com/db/forever/quest/1713.html
-@@ -4267,14 +4412,14 @@
-             or side==1 and race==95 or side==2 and race==96
-             or shendarIntroProof and q~=92514 and q~=93461) then return false end
-         if side~=2 and AT.GetLevelGuideHordeAttunementForecast(q,d,71619) then return false end
-+        if side~=2 and AT.GetLevelGuideHordeFieldHandoffForecast(q,d,71619) then return false end
- 
-         local training=AT.GetLevelGuideFlightTrainingForecast(q,d,71619)
-         if training and (side~=training[6] or not nativeProof
-             and AT.QuestCatalogRaceAllows(training[7],race,side)~=true) then return false end
-         if side~=1 and AT.GetLevelGuideAlthalaxxForecast(q,d,71619) then return false end
--        local exactSide=forecastQuestSide71619[q]
--        if exactSide and d[1]==exactSide[1] and d[2]==exactSide[2] and d[3]==exactSide[3]
--            and d[4]==exactSide[4] and mask==exactSide[5] and d[9]==exactSide[6] and side~=exactSide[7] then return false end
-+        local exactSide=AT.GetLevelGuideExactForecastFaction(q,d,71619)
-+        if exactSide and side~=exactSide then return false end
-         if not (type(mask)=="string" and #mask==16 and mask:match("^[0-9a-fA-F]+$")
-             and number(cm) and cm>=0 and cm%1==0 and cm<2^53) then
-             return false -- unknown restriction, not an unrestricted quest
-@@ -7096,6 +7241,10 @@
-                 local factionOkay=not d or AT.QuestCatalogRaceAllows(d[5],nil,side)
-                 local factionRule=bundledFaction[q] or dungeonFaction[q]
-                 if factionRule and factionRule~="Both" and factionRule~=faction and side>0 then factionOkay=false end
-+                if side~=2 and not h and fieldPoints.currentContactBuild71619
-+                    and AT.GetLevelGuideHordeFieldHandoffForecast(q,d,71619) then factionOkay=false end
-+                fieldPoints.exactForecastSide=not h and fieldPoints.currentContactBuild71619 and AT.GetLevelGuideExactForecastFaction(q,d,71619)
-+                if fieldPoints.exactForecastSide and side>0 and side~=fieldPoints.exactForecastSide then factionOkay=false end
-                 local campaign=AT.GetLevelGuideCampaignRule(q,d)
-                 if campaign and campaign[6]>0 and side~=campaign[6] then factionOkay=false end
-                 local repID,repSide,repClan
-@@ -7630,6 +7779,9 @@
-                             nextField=follow[10]
-                         end
-                         if fieldPoints.hordeAttunement and AT.IsLevelGuideHordeAttunementPast(q,d,71619,data,done,held,listedQuestIDs) then
-+                            fieldPoints.exteriorForecastOkay=false
-+                        end
-+                        if AT.IsLevelGuideHordeFieldHandoffPast(q,d,71619,data,done,held,listedQuestIDs) then
-                             fieldPoints.exteriorForecastOkay=false
-                         end
-                         local attunement=AT.GetLevelGuideBurningAttunementForecast(q,d,71619)
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -4021,6 +4021,10 @@
-     [93773]={54,58,616,0,"ffffffffffffffff","The Pact",3699}, -- https://questing.wiki/wow-forever/quests/93773/
- }
- function AT.GetLevelingForecastTransferMinutes(record,d,build,side)
-+    if side==2 and record and not record.held then
-+        local h=read(AT.GetLevelGuideHordeFieldHandoffForecast,record.id,d,build)
-+        if h and h[10]~="unknown" and h[11]>0 and record.name==d[9] and record.level==d[2] then return h[11]/420 end
-+    end
-     if record and not record.held and read(AT.GetLevelGuideShendarForecast,record.id,d,build)
-         and record.name==d[9] and record.level==d[2] then
-         -- Recorded objective area and giver coordinates, straight-line
-@@ -4172,6 +4176,11 @@
-             return base,"model"
-         end
-         local transfer=AT.GetLevelingForecastTransferMinutes(record,data,build,side) or 0
-+        local handoff=side==2 and read(AT.GetLevelGuideHordeFieldHandoffForecast,record.id,data,build)
-+        if handoff and record.name==data[9] and record.level==data[2] then
-+            if handoff[10]=="unknown" then return nil,"unknown" end
-+            if not record.held and handoff[10]=="handoff" then return base+transfer,"model" end
-+        end
-         local exterior=read(AT.GetLevelGuideExteriorDungeonForecastRule,record.id,data,build)
-         if side==1 and exterior and record.name==data[9] and record.level==data[2] then
-             if record.id==2925 or record.id==2931 then return nil,"unknown" end -- actual continent transfer
-@@ -4678,7 +4687,8 @@
-                     local krusk=read(AT.GetLevelGuideKruskForecast,qid,exactData,build)
-                     local myzrael=read(AT.GetLevelGuideMyzraelForecast,qid,exactData,build)
-                     local horde=read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
--                    local chart=componentChart or horde and horde[11] or fieldChain and fieldChain[8] or training and training[8] or althalaxx and althalaxx[5] or myzrael and myzrael[8] or krusk and krusk[6] or exactData and read(AT.GetLevelGuideDreadmaulForecast,qid,exactData,build)
-+                    local handoff=read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
-+                    local chart=componentChart or handoff and handoff[9] or horde and horde[11] or fieldChain and fieldChain[8] or training and training[8] or althalaxx and althalaxx[5] or myzrael and myzrael[8] or krusk and krusk[6] or exactData and read(AT.GetLevelGuideDreadmaulForecast,qid,exactData,build)
-                         or exactData and read(AT.GetLevelGuideNewZoneWorkChart,qid,exactData,build)
-                     if chart and byMap[chart] and not (q and q.held and q.status=="Turn in"
-                         and id(q.journeyTurnInMap) and q.journeyTurnInMap~=chart) then addTarget(chart)
-@@ -4686,6 +4696,9 @@
-                 else
-                     local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
-                     cityWorkMap=forecastOutdoorCityWork71619(qid,exactData,p,build,side,q)
-+                    local handoff=side==2 and read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
-+                    if handoff and p.kind=="zone" and AT.IsLevelingRankCityMap(p.map)
-+                        and not (q and q.held and q.status=="Turn in" and q.journeyTurnInMap~=handoff[9]) then cityWorkMap=handoff[9] end
-                     local horde=side==2 and read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
-                     if horde and p.kind=="zone" and p.map==1454 then
-                         cityWorkMap=horde[12] or (qid==6567 and horde[11])
-@@ -4748,7 +4761,8 @@
-                     if qid==2757 and not minutes and read(AT.GetLevelGuideMithrilForecastRule,qid,exactData,build) then resourceCovered=false end
-                     if qid==627 and not minutes and read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build) then resourceCovered=false end
-                     if not minutes and (qid==2925 or qid==2931) and exterior then resourceCovered=false end
--                    if not minutes and read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build) then
-+                    if not minutes and (read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
-+                        or read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)) then
-                         resourceCovered=false -- uncertain travel cannot inflate the solo XP rate
-                     end
-                 end
-@@ -4941,6 +4955,15 @@
-                 elseif qid==94998 and read(AT.GetLevelGuideExteriorDungeonForecastRule,qid,d,build) then
-                     if not read(AT.GetLevelGuideExteriorDungeonForecastRule,94997,data[94997],build) then return nil end
-                     all({94997})
-+                end
-+            end
-+            local handoff=read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,n.data,build)
-+            if handoff then
-+                if side~=2 then return nil end
-+                for _,v in ipairs(handoff[8]) do
-+                    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[v]
-+                    if not read(AT.GetLevelGuideHordeFieldHandoffForecast,v,d,build) then return nil end
-+                    all({v})
-                 end
-             end
-             local horde=read(AT.GetLevelGuideHordeAttunementForecast,qid,n.data,build)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -292,256 +5,181 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2352
-+## Version: 1.5.2353
+-## Version: 1.5.2353
++## Version: 1.5.2354
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/TownServices.lua b/NQT/TownServices.lua
---- a/NQT/TownServices.lua
-+++ b/NQT/TownServices.lua
-@@ -1148,6 +1148,7 @@
- end
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -88,7 +88,20 @@
  
- local window,header,body,title,subtitle,status,catScroll,catBody,listScroll,listBody,grip,minimize,clearButton,backButton,closeButton,searchButton
-+local filterUI={text=""}
- local function pinned()
-     return AT.db and AT.db.enabled~=false and AT.db.townServicesAlwaysShow==true
- end
-@@ -1332,7 +1333,7 @@
-     if not finite(scale) or scale<=0 then scale=1 end
-     local cap=finite(screen) and screen>100 and math.max(240,math.min(960,math.floor(screen/scale-24))) or 680
-     local _,preferred=dimensions()
--    local content=104+math.max(optionCount*27,resultCount*39)
-+    local content=136+math.max(optionCount*27,resultCount*39)
-     local goal=math.min(cap,math.max(preferred,content))
-     local key=table.concat({activeMap or 0,optionCount,resultCount,cap},":")
-     if heightSignature==key then return end
-@@ -1349,6 +1350,51 @@
- local searchRecovery
- local flightSearchHold
- local activeResults
-+function filterUI.matches(text)
-+    for token in filterUI.text:gmatch("%S+") do
-+        if not text:find(token,1,true) then return false end
+ function AT.ShouldHideCompletedQuest(id)
+     local db=AT.db
+-    return db and db.enabled and db.hideCompleted and not AT.IsQuestExcluded(id) and manualHUDQuest~=id and not (focus==id and focusTurnIn) and completed(id) or false
++    if not (db and db.enabled and db.hideCompleted and not AT.IsQuestExcluded(id)
++        and manualHUDQuest~=id and not (focus==id and focusTurnIn) and completed(id)) then return false end
++    -- With automatic focus disabled, the user's current native quest is a
++    -- navigation choice, not an automatic watch to discard. Final objective
++    -- credit (including loot) must advance it to its actual hand-in. Never
++    -- preserve a stale supertracked ID if the native tracking kind differs.
++    if db.autoFocus==false and db.showQuestRoute~=false and id~=ownedSuper
++        and call(Q.IsOnQuest,id)==true and S then
++        if call(S.GetSuperTrackedQuestID)==id and call(S.IsSuperTrackingQuest)==true then return false end
++        -- An exact sole manual watch without any active supertrack likewise
++        -- retains its existing ready-route ownership, when proven natively.
++        if AT.CaptureCurrentManualWatchOwner and AT.CaptureCurrentManualWatchOwner(id,true) then return false end
 +    end
 +    return true
-+end
-+function filterUI.categoryText(cat)
-+    return clean(table.concat({cat[1] or "",cat[2] or "",cat[4] or ""}," "))
-+end
-+function filterUI.rowMatches(r,cat)
-+    local role=byRole[r.role]
-+    local text=clean(table.concat({r.name or "",r.role or "",r.group or "",
-+        serviceSpecialty(r) or "",r.merchantRoles or "",role and role[2] or ""}," "))
-+    if cat then text=text.." "..filterUI.categoryText(cat) end
-+    return filterUI.matches(text)
-+end
-+function filterUI.rows(rows,cat)
-+    if filterUI.text=="" then return rows end
-+    local out={lastConfirmed=rows.lastConfirmed,merchantFallback=rows.merchantFallback}
-+    for _,r in ipairs(rows) do if filterUI.rowMatches(r,cat) then out[#out+1]=r end end
-+    return out
-+end
-+-- Only already available local rows are searched. Preserve actual result
-+-- objects and explicit user-click waypoint ownership, never fabricate NPCs.
-+function filterUI.nearby(lists)
-+    local out,seen={},{}
-+    for _,cat in ipairs(categories) do
-+        for _,r in ipairs(findServices(lists,cat[1],cat[4])) do
-+            if filterUI.rowMatches(r,cat) then
-+                local key=table.concat({r.id or clean(r.name),r.map,r.x,r.y},":")
-+                if not seen[key] then seen[key]=true;out[#out+1]=r end
-+            end
-+        end
+ end
+ 
+ local function trackingOrder()
+diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
+--- a/NQT/VendorIcons.lua
++++ b/NQT/VendorIcons.lua
+@@ -230,6 +230,12 @@
+             setVendorEvent(event,true)
+         end
+     end
++    -- A loot-based turn-in can change native status while the same soft
++    -- target remains selected. Watch actual item/quest events only, not
++    -- bag contents or game-object discovery.
++    for _,event in ipairs({"BAG_UPDATE_DELAYED","QUEST_ITEM_UPDATE","QUEST_WATCH_UPDATE"}) do
++        setVendorEvent(event,cursorWanted)
 +    end
-+    table.sort(out,function(a,b)
-+        if (not not a.classicReference)~=(not not b.classicReference) then return not a.classicReference end
-+        local ad,bd=finite(a.distance) and a.distance or math.huge,finite(b.distance) and b.distance or math.huge
-+        if ad~=bd then return ad<bd end
-+        if a.name~=b.name then return a.name<b.name end
-+        if a.map~=b.map then return a.map<b.map end
-+        if a.x~=b.x then return a.x<b.x end
-+        return a.y<b.y
-+    end)
-+    return out
-+end
- -- The visible Nearby selection is not a waypoint. Across one missing-map
- -- update, keep only the category and context needed to re-verify it.
- local nearbyChoice
-@@ -1417,7 +1463,7 @@
-             b=button(listBody,"",function(self)
-                 if self.lastConfirmed or not self.result then return end
-                 local active=activeResults
--                local scope=searching and active and active.reuse and active.list==results and results.searchScope
-+                local scope=searching and active and active.reuse and active.source==results and results and results.searchScope
-                 -- A fresh display can precede the next visible taxi redraw.
-                 -- Confirm this exact Stock row before reading the click-time state.
-                 if scope and window:IsShown() and self:IsShown() and not collapsed
-@@ -1463,7 +1509,7 @@
+     -- The Blizzard secondary interaction icons must be reconciled even
+     -- when no vendor overlay is present.
+     local get=C_CVar and C_CVar.GetCVar or GetCVar
+@@ -707,21 +713,24 @@
+         and safe(icon.IsVisible or icon.IsShown,icon)==true and safe(icon.GetAlpha,icon)~=0
+         and safe(icon.GetEffectiveAlpha,icon)~=0 and readArt(icon)
+ end
+-local function liveQuestMarker(plate)
++local function liveQuestMarker(plate,excludedCursor)
++    local function visible(icon)
++        return plain(icon) and not rawequal(icon,excludedCursor) and shownQuestArt(icon)
++    end
+     for _,owner in ipairs({plate,field(plate,"UnitFrame") or plate,field(plate,"unitFramePlater") or plate,
+         field(plate,"unitFrame") or plate}) do
+         for _,key in ipairs({"QuestIcon","questIcon","QuestMarker","questMarker","QuestIndicator","questIndicator",
+             "QuestMark","questMark","QuestStatusIcon","questStatusIcon"}) do
+             local icon=field(owner,key)
+-            if shownQuestArt(icon) then return true end
+-            if type(icon)=="table" then
+-                if shownQuestArt(field(icon,"Icon")) or shownQuestArt(field(icon,"Texture")) then return true end
++            if visible(icon) then return true end
++            if plain(icon) and type(icon)=="table" and not rawequal(icon,excludedCursor) then
++                if visible(field(icon,"Icon")) or visible(field(icon,"Texture")) then return true end
              end
          end
-         b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(rowIndex-1)*39)
--        local trainerType=selected==r.role and resultTrainerType(r)
-+        local trainerType=(selected==r.role or not searching and filterUI.text~="") and resultTrainerType(r)
-         -- The detail starts at x=7; leave two units inside the same row.
-         local trainerInset=updateTrainerRowIcon(b,r)
-         b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61-trainerInset);b.detail:SetWidth(resultColumn-(trainerType and 12 or 17))
-@@ -1496,7 +1542,7 @@
-                 b.detail:SetText(trainerType.." "..("%.1f, %.1f"):format(r.x*100,r.y*100)
-                     ..(type(area)=="string" and (" · "..area) or ""))
-             else
--                local specialty=r.merchantRoles or trainerSpecialty(r)
-+                local specialty=r.merchantRoles or trainerSpecialty(r) or (not searching and filterUI.text~="" and byRole[r.role] and byRole[r.role][2])
-                 b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
-                     ..("%.1f, %.1f"):format(r.x*100,r.y*100)
-                     ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
-@@ -1693,7 +1739,11 @@
-     if not searching then
-         nearbyResults(previous,map,capital,chart,x,y,directZone,instance,lists,currentDirect,now)
+         -- Native SoftTargetFrame.Icon is an exposed status cursor, not the
+-        -- engine-rendered main mark. Read its quest art without touching it.
++        -- engine-rendered main mark. Read it for vendor placement only.
+         local target=field(owner,"SoftTargetFrame")
+-        if target and shownQuestArt(field(target,"Icon")) then return true end
++        if not excludedCursor and target and visible(field(target,"Icon")) then return true end
      end
--    local showingResults=selected~=nil and results~=nil and #results>0
-+    local source=results or {}
-+    local category=selected and byRole[selected]
-+    local combined=not searching and filterUI.text~="" and not selected
-+    local display=combined and filterUI.nearby(lists) or filterUI.rows(source,category)
-+    local showingResults=(selected~=nil or combined) and #display>0
-     -- Keep the chosen category's pane open when an in-flight sample drops.
-     local showingPane=showingResults or searching and selected~=nil and searchInTransit
-     layoutColumns(not not showingPane)
-@@ -1759,6 +1809,14 @@
-     end
-     local live,unavailable={},{}
-     for _,cat in ipairs(options) do
-+        local match=filterUI.text=="" or filterUI.matches(filterUI.categoryText(cat))
-+        if not match and searching and cat[1]==selected and #display>0 then match=true end
-+        if not match and not searching then
-+            for _,r in ipairs(findServices(lists,cat[1],cat[4])) do
-+                if filterUI.rowMatches(r,cat) then match=true;break end
-+            end
-+        end
-+        if match then
-         local filter=clean(cat[4])
-         local available=searching==true
-         for _,r in ipairs(lists[cat[1]] or {}) do if inGroup(r,filter) then available=true;break end end
-@@ -1767,13 +1825,14 @@
-         end
-         local set=available and live or unavailable
-         set[#set+1]={cat=cat,available=available}
-+        end
-     end
-     if #unavailable>0 then
-         if showUnavailable then for _,r in ipairs(unavailable) do live[#live+1]=r end end
-         live[#live+1]={cat={"",("%s unavailable (%d)"):format(showUnavailable and "Hide" or "Show",#unavailable)},
-             toggle=true,available=true}
-     end
--    fitHeight(#live,showingResults and math.min(#results,140) or 0)
-+    fitHeight(#live,showingResults and math.min(#display,140) or 0)
-     local mode={innkeeper="Innkeeper",food="Food and Drink",general="General Goods",vendor="Vendor"}
-     for i,entry in ipairs(live) do
-         local cat=entry.cat
-@@ -1820,10 +1879,10 @@
-     end
-     for i=#live+1,#categoryButtons do categoryButtons[i]:Hide() end
-     catBody:SetHeight(math.max(1,#live*27))
--    local list=showingResults and results or {}
-+    local list=showingResults and display or {}
-     local shown=searching and #list or math.min(#list,140)
-     local reuse=searching and shown>0
--    activeResults={list=list,count=shown,reuse=reuse,width=resultColumn,map=map,priorCapitalPending=priorCapitalPending}
-+    activeResults={list=list,source=source,count=shown,reuse=reuse,width=resultColumn,map=map,priorCapitalPending=priorCapitalPending}
-     listBody:SetHeight(math.max(1,shown*39))
-     -- The range may change after ranking or resizing. Keep the offset valid
-     -- before binding the buttons, so a retained bottom scroll cannot go blank.
-@@ -1842,6 +1901,9 @@
-     status:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",showingPane and -67 or -13,7)
-     if showingResults and (list.lastConfirmed or priorCapitalPending) then
-         status:SetText("Last confirmed · "..(searchInTransit and "Waiting for landing" or "Updating position"))
-+    elseif filterUI.text~="" and #list>0 then status:SetText(shown.." "..(shown==1 and "match" or "matches").." · Click to track")
-+    elseif filterUI.text~="" and searching and not selected and #live>0 then status:SetText("Choose a matching category.")
-+    elseif filterUI.text~="" and #list==0 then status:SetText(searching and not selected and "No matching category." or "No matching services.")
-     elseif searching and selected and #list==0 then status:SetText(searchError or "No verified match.")
-     elseif tracked then status:SetText("Tracking: "..(tracked.name or "Town service"))
-     elseif selected and (not results or #results==0) then status:SetText(searching and searchError or "No verified destination nearby.")
-@@ -1873,6 +1935,9 @@
-     anchorWindow() -- Undo any screen clamp applied to the expanded frame.
-     minimize.title:SetText(collapsed and "+" or "-")
-     body:SetShown(not collapsed);subtitle:SetShown(not collapsed);searchButton:SetShown(not collapsed)
-+    filterUI.box:SetShown(not collapsed);filterUI.hint:SetShown(not collapsed and filterUI.text=="")
-+    filterUI.clear:SetShown(not collapsed and filterUI.text~="")
-+    if collapsed then call(filterUI.box.ClearFocus,filterUI.box) end
-     render()
+     return false
  end
- local function installWindowUpdates()
-@@ -1914,7 +1979,36 @@
-             end
-         end
-     end)
--    window:SetScript("OnHide",function()searchRecovery=nil;flightSearchHold=nil;nearbyChoice=nil;window:StopMovingOrSizing()end)
-+    window:SetScript("OnHide",function()searchRecovery=nil;flightSearchHold=nil;nearbyChoice=nil;call(filterUI.box.ClearFocus,filterUI.box);window:StopMovingOrSizing()end)
-+end
-+function filterUI.setup()
-+    filterUI.box=CreateFrame("EditBox",nil,window,"BackdropTemplate")
-+    backdrop(filterUI.box,.075,.059,.040)
-+    filterUI.box:SetPoint("TOPLEFT",11,-67);filterUI.box:SetPoint("TOPRIGHT",-12,-67);filterUI.box:SetHeight(25)
-+    call(filterUI.box.SetFont,filterUI.box,STANDARD_TEXT_FONT or "Fonts/FRIZQT__.TTF",11,"")
-+    call(filterUI.box.SetAutoFocus,filterUI.box,false)
-+    call(filterUI.box.SetMaxLetters,filterUI.box,80)
-+    call(filterUI.box.SetTextInsets,filterUI.box,24,29,0,0)
-+    local searchIcon=filterUI.box:CreateTexture(nil,"ARTWORK")
-+    searchIcon:SetSize(14,14);searchIcon:SetPoint("LEFT",6,0)
-+    searchIcon:SetTexture("Interface\\Common\\UI-Searchbox-Icon")
-+    filterUI.hint=label(filterUI.box,"Search nearby services...",11)
-+    filterUI.hint:SetPoint("LEFT",24,0);filterUI.hint:SetPoint("RIGHT",-25,0)
-+    filterUI.hint:SetTextColor(.55,.52,.46);if filterUI.hint.SetWordWrap then filterUI.hint:SetWordWrap(false) end
-+    filterUI.clear=button(filterUI.box,"×",function()filterUI.box:SetText("");call(filterUI.box.ClearFocus,filterUI.box)end)
-+    filterUI.clear:SetPoint("RIGHT",-3,0);filterUI.clear:SetSize(20,19);filterUI.clear:Hide()
-+    filterUI.box:SetScript("OnTextChanged",function(self)
-+        local value=clean(call(self.GetText,self) or "")
-+        if value==filterUI.text then return end
-+        filterUI.text=value
-+        filterUI.hint:SetShown(value=="" and not collapsed);filterUI.clear:SetShown(value~="" and not collapsed)
-+        if not searching then selected,selectedGroup,results=nil,nil,nil end
-+        resetResultsScroll=true
-+        render()
-+        if window:IsShown() and not collapsed and catBody and catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
-+    end)
-+    filterUI.box:SetScript("OnEscapePressed",function(self)self:SetText("");call(self.ClearFocus,self)end)
-+    filterUI.box:SetScript("OnEnterPressed",function(self)call(self.ClearFocus,self)end)
+@@ -835,7 +844,13 @@
+     if not questCursorBuild() or safe(InCombatLockdown)~=false
+         or safe(InputUtil and InputUtil.IsGamepadUIEnabled)==true then return end
+     local guid=safe(UnitGUID,soft)
+-    if type(guid)~="string" or not guid:match("^Creature%-") or not C_NamePlate then return end
++    if type(guid)~="string" or not C_NamePlate then return end
++    -- Lootable quest starters/turn-ins can be native GameObjects, not
++    -- creatures. Restrict this path to positively identified soft-interact
++    -- objects and exact current visible stock plate ownership.
++    local object=soft=="softinteract" and guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-%d+%-[%x]+$")
++        and safe(UnitIsGameObject,soft)==true
++    if not object and not guid:match("^Creature%-") then return end
+     local plate=safe(C_NamePlate.GetNamePlateForUnit,soft,false)
+     local driver,mixin,baseMixin=NamePlateDriverFrame,NamePlateDriverMixin,NamePlateBaseMixin
+     local function editable(f)
+@@ -846,8 +861,11 @@
+         and safe(plate.IsVisible,plate)==true) then return end
+     local unit=safe(plate.GetUnit,plate)
+     if not tokenOK(unit) or safe(UnitGUID,unit)~=guid or safe(UnitIsUnit,unit,soft)~=true
+-        or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate or not isNPC(unit)
+-        or safe(UnitIsPlayer,unit)~=false or safe(UnitPlayerControlled,unit)~=false
++        or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return end
++    if object then
++        if safe(UnitIsGameObject,unit)~=true or safe(UnitIsPlayer,unit)==true
++            or safe(UnitPlayerControlled,unit)==true or safe(UnitCanAttack,"player",unit)==true then return end
++    elseif not isNPC(unit) or safe(UnitIsPlayer,unit)~=false or safe(UnitPlayerControlled,unit)~=false
+         or safe(UnitCanAttack,"player",unit)~=false then return end
+     local frame=field(plate,"UnitFrame")
+     local target=field(frame,"SoftTargetFrame")
+@@ -874,11 +892,16 @@
+     -- nameplate cursor, this query explicitly includes low-priority quest
+     -- status and prefers the ordinary cursor, not gamepad art.
+     if not readArt(r.icon) then return false end
+-    return nativeQuestCursor({token=r.unit,guid=r.guid,plate=r.plate})
++    -- A separately exposed primary quest-status region is also positive
++    -- proof, including when the ordinary cursor temporarily prefers loot.
++    -- Never count any SoftTargetFrame icon as that second region.
++    return (liveQuestMarker(r.plate,r.icon) or nativeQuestCursor({token=r.unit,guid=r.guid,plate=r.plate}))
+         and sameQuestCursor(r,currentQuestCursor(r.soft))
  end
- local function setup()
-     if window then return true end
-@@ -1990,12 +2084,14 @@
-         selected,selectedGroup,results,searchError,searchRetries=nil,nil,nil,nil,nil
-         searchRecovery,flightSearchHold=nil,nil
-         showUnavailable=false
-+        filterUI.hint:SetText(searching and "Filter categories or results..." or "Search nearby services...")
-         render()
-         if catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
+ local function syncQuestCursors()
+-    if safe(InCombatLockdown)~=false then return end
++    -- Keep same-identity restoration receipts during a temporary unsafe
++    -- input state; never write to gamepad or combat-controlled surfaces.
++    if safe(InCombatLockdown)~=false or safe(InputUtil and InputUtil.IsGamepadUIEnabled)==true then return end
+     local current={}
+     for _,soft in ipairs({"softfriend","softinteract"}) do
+         local r=currentQuestCursor(soft)
+@@ -909,17 +932,29 @@
+     end
+     syncVendorEvents()
+ end
+-local questCursorQueued=false
+-queueQuestCursor=function()
+-    if questCursorQueued or not questCursorBuild() and not next(questCursorReceipts)
++local questCursorQueued,questCursorSettleQueued=false,false
++queueQuestCursor=function(settle)
++    if not questCursorBuild() and not next(questCursorReceipts)
+         or not (C_Timer and type(C_Timer.After)=="function") then return end
+-    questCursorQueued=true
+-    if not pcall(C_Timer.After,0,function()
+-        questCursorQueued=false
+-        -- The stock event handler owns cursor painting; reconcile only
+-        -- after it finishes. No recursive hook, recurring ticker or scan.
+-        safe(syncQuestCursors)
+-    end) then questCursorQueued=false end
++    if not questCursorQueued then
++        questCursorQueued=true
++        if not pcall(C_Timer.After,0,function()
++            questCursorQueued=false
++            -- The stock event handler owns cursor painting; reconcile only
++            -- after it finishes. No recursive hook, ticker or scan.
++            safe(syncQuestCursors)
++        end) then questCursorQueued=false end
++    end
++    if settle and not questCursorSettleQueued then
++        questCursorSettleQueued=true
++        -- Some inventory/quest updates paint the existing cursor after
++        -- the zero-delay event callback. One coalesced delayed pass checks
++        -- only the two currently exposed soft units, never a plate census.
++        if not pcall(C_Timer.After,.12,function()
++            questCursorSettleQueued=false
++            safe(syncQuestCursors)
++        end) then questCursorSettleQueued=false end
++    end
+ end
+ 
+ -- Plater can switch between multiple strings on the same plate. Follow its
+@@ -1936,7 +1971,11 @@
+         elseif event=="PLAYER_SOFT_INTERACT_CHANGED" or event=="PLAYER_SOFT_FRIEND_CHANGED" or event=="PLAYER_SOFT_ENEMY_CHANGED" then
+             -- The stock callback paints only the cursor.
+         else questMarkers=nil end
+-        if queueQuestCursor then queueQuestCursor() end
++        if queueQuestCursor then
++            queueQuestCursor(event=="BAG_UPDATE_DELAYED" or event=="QUEST_ITEM_UPDATE"
++                or event=="QUEST_WATCH_UPDATE" or event=="QUEST_LOG_UPDATE"
++                or event=="QUEST_ACCEPTED" or event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED")
++        end
      end)
-     searchButton:SetPoint("TOPRIGHT",-12,-42);searchButton:SetSize(90,21)
-+    filterUI.setup()
-     body=CreateFrame("Frame",nil,window)
--    body:SetPoint("TOPLEFT",11,-68);body:SetPoint("BOTTOMRIGHT",-12,7)
-+    body:SetPoint("TOPLEFT",11,-100);body:SetPoint("BOTTOMRIGHT",-12,7)
-     catScroll,catBody=scroll(body);listScroll,listBody=scroll(body)
-     listScroll:SetScript("OnVerticalScroll",function(_,offset)
-         if activeResults and activeResults.reuse and finite(offset)
-@@ -2007,6 +2103,7 @@
-     listScroll:SetPoint("TOPLEFT");listScroll:SetPoint("BOTTOMRIGHT",-2,27)
-     status=label(body,"",10);status:SetPoint("BOTTOMLEFT",1,7);status:SetPoint("BOTTOMRIGHT",-13,7)
-     backButton=button(body,"Back",function()
-+        if filterUI.text~="" and not selected and not searching then filterUI.box:SetText("");return end
-         selected,selectedGroup,results=nil,nil,nil
-         searchRecovery,flightSearchHold=nil,nil
-         render()
-@@ -2069,6 +2166,9 @@
-     heightSignature=nil
-     searching,searchError,searchInTransit,searchRetries=nil,nil,nil,nil
-     searchRecovery,flightSearchHold=nil,nil
-+    filterUI.text="";filterUI.box:SetText("")
-+    filterUI.hint:SetText("Search nearby services...")
-+    filterUI.hint:SetShown(not collapsed);filterUI.clear:Hide()
-     query=nil
-     window:Show()
-     render()
+     if type(SlashCmdList)=="table" then
+         SLASH_NQTNAMES1="/nqtnames"
