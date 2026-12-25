@@ -1,1131 +1,449 @@
-diff --git a/NQT/DungeonCatalog.lua b/NQT/DungeonCatalog.lua
---- a/NQT/DungeonCatalog.lua
-+++ b/NQT/DungeonCatalog.lua
-@@ -22,7 +22,7 @@
-     [109]={"Sunken Temple",{1445,1446,1475,3373,3446,3447,3528,4143,4146,8232,8236,8250,8253,8254,8257,8413,8418,8422,8425,9053,82083,96088}},
-     [230]={"Blackrock Depths",{3801,3802,3907,3981,3982,4001,4003,4004,4024,4063,4081,4082,4083,4123,4126,4132,4134,4136,4201,4241,4242,4263,4264,4282,4286,4322,4341,4342,4361,4362,4363,7201,7487,7604,7848,9015,81790,82062,96075,97197}},
-     [229]={"Blackrock Spire",{4701,4724,4729,4734,4735,4742,4743,4764,4766,4768,4769,4788,4862,4866,4867,4903,4974,4981,4982,4983,5001,5002,5047,5081,5089,5102,5103,5127,5160,5306,6502,6569,6602,7761,8949,8966,8989,8995,96075}},
--    [429]={"Dire Maul",{1193,1318,5247,5250,5518,5525,5526,5528,7441,7461,7462,7463,7481,7482,7483,7484,7485,7488,7489,7498,7499,7500,7501,7502,7503,7504,7505,7506,7507,7508,7581,7631,7643,7650,7651,7703,7877,8948,8949,8950,8967,8990,84548,84549,84550,84551,84555,96076,97182,98830}},
-+    [429]={"Dire Maul",{1193,1318,5247,5518,5525,5526,5528,7441,7461,7462,7463,7481,7482,7483,7484,7485,7488,7489,7498,7499,7500,7501,7502,7503,7504,7505,7506,7507,7508,7581,7631,7643,7650,7651,7703,7877,8948,8949,8950,8967,8990,84548,84549,84550,84551,84555,96076,97182,98830}},
-     [329]={"Stratholme",{5122,5125,5212,5213,5214,5243,5251,5262,5263,5281,5282,5305,5307,5463,5848,6163,8945,8869,8968,8991,84330,96087,97179}},
-     [289]={"Scholomance",{4771,5341,5343,5382,5383,5384,5466,5515,5529,5531,5582,7629,7647,7668,8258,8969,8992,96087,97169,97185}},
-     [3065]={"Hall of Thanes",{96393,96394,96395,96403,98423}},
-@@ -38,7 +38,7 @@
- -- Related chain steps whose pickup and objective are outside an instance,
- -- synthetic journal entries, and Blizzard's explicit outdoor correction.
- local outdoors={}
--for _,qid in ipairs({707,1394,1489,1490,1782,1806,1848,2440,2843,3765,4002,4121,4122,4128,4133,4299,4324,4907,5961,6141,6562,7492,7494,8151,8233,8415,8417,9030,9063,93604,95140,98325}) do outdoors[qid]=true end
-+for _,qid in ipairs({707,1394,1489,1490,1782,1806,1848,2440,2843,3765,4002,4121,4122,4128,4133,4299,4324,4907,5250,5961,6141,6562,7492,7494,8151,8233,8415,8417,9030,9063,93604,95140,98325}) do outdoors[qid]=true end
- local quests,names={},{}
- local function ordinary(value)
-     return not issecretvalue or not issecretvalue(value)
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -1677,6 +1677,11 @@
-         end
-     end
-     for _,edge in ipairs(AT.GetLevelGuideHordeFieldHandoffEdges and AT.GetLevelGuideHordeFieldHandoffEdges() or {}) do edges[#edges+1]=edge end
-+    for _,edge in ipairs(AT.GetLevelGuideDarrowshireForecastEdges and AT.GetLevelGuideDarrowshireForecastEdges() or {}) do edges[#edges+1]=edge end
-+    for _,edge in ipairs(AT.GetLevelGuideZinMalorForecastEdges and AT.GetLevelGuideZinMalorForecastEdges() or {}) do edges[#edges+1]=edge end
-+    for _,edge in ipairs(AT.GetLevelGuideAllianceStoryForecastEdges and AT.GetLevelGuideAllianceStoryForecastEdges() or {}) do edges[#edges+1]=edge end
-+    for _,edge in ipairs(AT.GetLevelGuideDustwallowForecastEdges and AT.GetLevelGuideDustwallowForecastEdges() or {}) do edges[#edges+1]=edge end
-+    for _,edge in ipairs(AT.GetLevelGuideCentaurForecastEdges and AT.GetLevelGuideCentaurForecastEdges() or {}) do edges[#edges+1]=edge end
-     return edges
+diff --git a/NQT/CharacterStats.lua b/NQT/CharacterStats.lua
+--- a/NQT/CharacterStats.lua
++++ b/NQT/CharacterStats.lua
+@@ -222,8 +222,9 @@
+ local function layerText()
+     return {SetText=function(self,v) self.value=v end,SetTextColor=noop}
  end
- local function outdoorPriorPaid(id,done,held)
-@@ -2490,6 +2495,484 @@
-         return edges
+-local function materialize(raw,identifier,id)
++local function materialize(raw,identifier,id,readOnlyCombat)
+     local name=text(field(raw,"labelText"))
++    if readOnlyCombat and not plain(raw.valueText) then return name end
+     local value=text(field(raw,"valueText"))
+     if value then
+         return name,value,text(field(raw,"tooltip2"),1400),text(field(raw,"tooltip3"),1200),number(field(raw,"numericValue"))
+@@ -273,7 +274,7 @@
+ end
+ -- Native UpdateStats has applied official class/form/rating visibility. Build
+ -- a display-only list from its rows and leave its ScrollBox data provider alone.
+-local function readNative(pane)
++local function readNative(pane,readOnlyCombat,prior)
+     local rows=field(pane,"elementData")
+     if type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return end
+     local groups,index,activeGroup,found={},{},nil,0
+@@ -301,15 +302,25 @@
+                 -- must not veto unrelated stats or a verified equipped skill.
+                 label,value="",""
+             else
+-                label,value,detail,more,nativeNumber=materialize(raw,identifier,id)
+-                if not label or value==nil then return end -- exact stock fallback on unhandled fields
++                label,value,detail,more,nativeNumber=materialize(raw,identifier,id,readOnlyCombat)
++                if not label or value==nil then
++                    if not readOnlyCombat then return end -- normal mode retains exact stock fallback
++                    local last=prior and prior[key]
++                    label=label or (last and last.label) or (identifier and fallbackLabel(identifier,id)) or text(field(raw,"labelText"))
++                    if not label then return end -- never invent a native schema label
++                    value=last and (last.value.." *") or "—"
++                    detail=last and "Last readable value before combat; not a live measurement."
++                        or "This stat is not readable during combat."
++                    more,nativeNumber=nil,nil
++                end
+             end
+             local threshold=explicitHit[identifier]
+             if identifier=="HITCHANCE" then
+                 if genericHit==nil then genericHit=genericHitTarget() or false end
+                 threshold=genericHit
+             end
+-            local reached=hitCaption(value,threshold,nativeNumber)
++            local reached=not (readOnlyCombat and detail and (detail=="Last readable value before combat; not a live measurement."
++                or detail=="This stat is not readable during combat.")) and hitCaption(value,threshold,nativeNumber) or nil
+             activeGroup=activeGroup or group(text(_G.STAT_CATEGORY_GENERAL) or "General")
+             local row={key=key,label=label,value=value,hitReached=reached,
+                 hitHelp=identifier=="HITCHANCE" or explicitHit[identifier]~=nil,detail=detail,more=more,available=true}
+@@ -505,6 +516,15 @@
+     UI.weaponLoad=nil
+     if eventFrame then eventFrame:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
+ end
++local function rememberReadableStats(o,g,pane,index)
++    if not (o and g and pane and type(index)=="table") then return end
++    local rows={}
++    for key,r in pairs(index) do
++        local label,value=text(r.label),text(r.value)
++        if r.available and label and value and value~="—" then rows[key]={label=label,value=value} end
++    end
++    UI.lastReadable={owner=o,guid=g,pane=pane,rows=rows}
++end
+ local function release(keepChrome)
+     clearWeaponLoad()
+     for _,p in pairs(UI.panels or {}) do
+@@ -523,7 +543,7 @@
+         if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton);UI.stockButton.anchor=nil end
+     end
+     UI.groups,UI.index,UI.live,UI.raw,UI.drag,UI.dropActive=nil,nil,nil,nil,nil,nil
+-    UI.flowPlan,UI.autoPlacement,UI.combatFrozen,UI.closedProjection=nil,nil,nil,nil
++    UI.flowPlan,UI.autoPlacement,UI.combatFrozen,UI.closedProjection,UI.combatReadonly=nil,nil,nil,nil,nil
+ end
+ 
+ local function exactProjection()
+@@ -536,8 +556,8 @@
+         and pane and pane==UI.stock and paper and paper==UI.paper
+         and call(p.GetParent,p)==pane and call(pane.GetUnit,pane)=="player"
+         and field(ch,"activeSubframe")=="PaperDollFrame"
+-        and call(ch.IsRightPaneCollapsed,ch)==false
+-        and call(InputUtil and InputUtil.IsGamepadUIEnabled)==false) then return false end
++        and call(ch.IsRightPaneCollapsed,ch)~=true
++        and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true) then return false end
+ 
+     local side=paper.currentSideBar
+     if not plain(side) or (side~=nil and side~=pane) then return end
+@@ -562,8 +582,7 @@
+     clearWeaponLoad()
+     if not supportedCombatSkillProjection() then return false end
+     local p,ch,paper,pane=exactProjection()
+-    if not (p and not UI.edit and closedProjection(ch,paper,pane)
+-        and field(pane,"elementData")==UI.raw) then return false end
++    if not (p and not UI.edit and closedProjection(ch,paper,pane)) then return false end
+     -- A normal Character close hides these children through ancestry.
+     -- Retain only our existing validated layout for a same-tab combat reopen.
+     UI.closedProjection=true
+@@ -914,7 +933,9 @@
+     invalidate();repaint()
+ end
+ local function scrollBy(p,delta)
+-    if combatState()~=false or not (visible(p) and p.view) then return end
++    local combat=combatState()
++    if (combat~=false and not (combat==true and UI.combatReadonly and call(p.IsProtected,p)==false))
++        or not (visible(p) and p.view) then return end
+     local nextOffset=max(0,min(p.limit or 0,(p.offset or 0)+delta))
+     if nextOffset~=p.offset then p.offset=nextOffset;repaint() end
+ end
+@@ -1500,6 +1521,7 @@
+ local function create(pane,area)
+     local below=area=="below"
+     local p=CreateFrame("Frame",below and "NQTCharacterStatsDropPanel" or "NQTCharacterStatsPanel",pane)
++    if combatState()==true and call(p.IsProtected,p)~=false then return end
+     p.area,p.offset=area,0
+     p:Hide()
+     p:SetFrameLevel(pane:GetFrameLevel()+12)
+@@ -1623,7 +1645,8 @@
+     slider.track=rect(slider,"BACKGROUND",outline);slider.track:SetPoint("TOP",0,-4)
+     slider.track:SetPoint("BOTTOM",0,4);slider.track:SetWidth(2)
+     slider:SetScript("OnValueChanged",function(_,v)
+-        if UI.settingScroll or combatState()~=false or not number(v) or not visible(slider) then return end
++        if UI.settingScroll or (combatState()~=false and not (UI.combatReadonly and call(p.IsProtected,p)==false))
++            or not number(v) or not visible(slider) then return end
+         local off=max(0,min(p.limit or 0,(p.limit or 0)-floor(v+.5)))
+         if off~=p.offset then p.offset=off;repaint() end
+     end)
+@@ -1875,9 +1898,48 @@
+         local f=p.cards[i];f.data=nil;f:Hide();hideTip(f);hideTip(f.check)
      end
  end
-+-- Darrowshire's exact neutral relic fork, intervening delivery, outdoor
-+-- raid and final supplied-key handoff. The current Forever pages and
-+-- authored 71619 snapshot agree on the main raid stage. 5941/5942 use
-+-- corroborated older catalog identities; their XP remains archived.
-+-- https://questing.wiki/wow-forever/quests/5210/
-+-- https://questing.wiki/wow-forever/quests/5206/
-+-- https://questing.wiki/wow-forever/quests/series/5206/
-+-- No new starter, route, group availability or completion authority.
-+do
-+    local stages={
-+        [5154]={50,56,28,0,5,"The Annals of Darrowshire",{{2,12900,1}},{},nil},
-+        [5210]={50,56,139,0,3,"Brother Carlin",{{2,13202,1}},{5154},4511},
-+        [5168]={50,56,139,1,5,"Heroes of Darrowshire",{{2,12954,1},{2,12955,1}},{5210},false},
-+        [5181]={50,57,139,0,5,"Villains of Darrowshire",{{2,12956,1},{2,12957,1}},{5210},nil},
-+        [5206]={50,60,139,0,5,"Marauders of Darrowshire",{{2,13155,5},{2,13156,1}},{5168,5181},false},
-+        [5941]={50,60,139,0,3,"Return to Chromie",{{2,15314,1}},{5206},false},
-+        [5721]={55,60,139,62,6,"The Battle of Darrowshire",{{1,10936,1}},{5941},false},
-+        [5942]={50,60,139,0,7,"Hidden Treasures",{{2,15328,1}},{5721},14},
-+    }
-+    function AT.GetLevelGuideDarrowshireForecast(q,d,build)
-+        local r=build==71619 and stages[q]
-+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
-+            and d[5]=="ffffffffffffffff" and d[6]==r[5] and d[7]==1 and d[8]==0 and d[9]==r[6]
-+            and type(d[10])=="table" and #d[10]==#r[7]) then return end
-+        for i,o in ipairs(r[7]) do
-+            local v=d[10][i]
-+            if type(v)~="table" or v[1]~=o[1] or v[2]~=o[2] or v[3]~=o[3] then return end
-+        end
-+        return r
-+    end
-+    local children={}
-+    for q,r in pairs(stages) do
-+        for _,parent in ipairs(r[8]) do children[parent]=children[parent] or {};children[parent][#children[parent]+1]=q end
-+    end
-+    function AT.IsLevelGuideDarrowshirePast(q,d,build,data,done,held,listed)
-+        if not AT.GetLevelGuideDarrowshireForecast(q,d,build) then return false end
-+        local visited={}
-+        local function later(k)
-+            for _,child in ipairs(children[k] or {}) do
-+                if not visited[child] and AT.GetLevelGuideDarrowshireForecast(child,data[child],build) then
-+                    visited[child]=true
-+                    if done(child)==true or held[child] or listed[child] or later(child) then return true end
-+                end
-+            end
-+        end
-+        return later(q)==true
-+    end
-+    function AT.GetLevelGuideDarrowshireForecastEdges()
-+        local data,edges=AT.ForeverLevelGuideQuests or {},{}
-+        for q,r in pairs(stages) do
-+            if AT.GetLevelGuideDarrowshireForecast(q,data[q],71619) then
-+                for _,prior in ipairs(r[8]) do
-+                    if AT.GetLevelGuideDarrowshireForecast(prior,data[prior],71619) then
-+                        edges[#edges+1]={from=prior,to=q,kind="hard_all"}
-+                    end
-+                end
-+            end
-+        end
-+        return edges
-+    end
++local function readonlyCombatPane()
++    local ch,pane=stockPane()
++    local paper=_G.PaperDollFrame
++    local o,g=owner()
++    if not (supportedCombatSkillProjection() and isEnabled() and o and ch==UI.character and pane==UI.stock
++        and paper==UI.paper and visible(ch) and visible(paper) and visible(pane)
++        and call(pane.GetUnit,pane)=="player" and field(ch,"activeSubframe")=="PaperDollFrame"
++        and call(ch.IsRightPaneCollapsed,ch)~=true and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true) then return end
++    local sidebar=paper.currentSideBar
++    if not plain(sidebar) or (sidebar~=nil and sidebar~=pane) then return end
++    return o,g,pane
 +end
-+-- Exact Alliance Crystal of Zin-Malor sequence (public Forever 71619).
-+-- Two mutually exclusive *optional* introductions; neither is required
-+-- for the Ruins. The genuine Dire Maul water stage gates all later
-+-- handoffs. Current database/guide and original native IDs corroborate:
-+-- https://questing.wiki/wow-forever/quests/series/5249/
-+-- https://www.foreverwiki.net/w/The_Ruins_of_Kel%27Theril/
-+-- This is a passive planning/graph rule, not offer or route authority.
-+do
-+    local rows={
-+        [5249]={53,56,361,0,"55155555b1354c4d",1,"To Winterspring!",{},nil,false},
-+        [5250]={53,56,702,0,"ffffffffffffffff",1,"Starfall",{},nil,false},
-+        [5244]={53,56,618,0,"ffffffffffffffff",1,"The Ruins of Kel'Theril",{},nil,12},
-+        [5245]={53,56,618,0,"ffffffffffffffff",5,"Troubled Spirits of Kel'Theril",{{2,12896,1},{2,12897,1},{2,12898,1},{2,12899,1}},5244,false},
-+        [5246]={53,56,139,0,"ffffffffffffffff",5,"Fragments of the Past",{{2,13313,1}},5245,false},
-+        [5247]={53,57,139,1,"ffffffffffffffff",5,"Fragments of the Past",{{2,12655,1},{2,11562,5},{2,16973,1}},5246,false},
-+        [5248]={53,58,139,0,"ffffffffffffffff",4,"Tormented By the Past",{{2,13347,1}},5247,false},
-+        [5252]={53,58,618,0,"ffffffffffffffff",4,"Remorseful Highborne",{{2,13347,1}},5248,725},
-+        [5253]={53,58,618,0,"ffffffffffffffff",5,"The Crystal of Zin-Malor",{{2,13347,1}},5252,false},
-+    }
-+    local order={5244,5245,5246,5247,5248,5252,5253}
-+    function AT.GetLevelGuideZinMalorForecast(q,d,build)
-+        local r=build==71619 and rows[q]
-+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
-+            and d[5]==r[5] and d[6]==r[6] and d[7]==1 and d[8]==0 and d[9]==r[7]
-+            and type(d[10])=="table" and #d[10]==#r[8]) then return end
-+        for i,o in ipairs(r[8]) do
-+            local v=d[10][i]
-+            if type(v)~="table" or v[1]~=o[1] or v[2]~=o[2] or v[3]~=o[3] then return end
-+        end
-+        return r
++local function repaintCombatReadonly()
++    local p=UI.panel
++    local o,g=readonlyCombatPane()
++    if not (p and UI.groups and o==UI.owner and g==UI.guid and call(p.IsProtected,p)==false) then return false end
++    local w,h=panelBounds(p)
++    if not (w and h and w>=158 and h>=177) or not setPanelBounds(p,w,h,false,false) then return false end
++    local scale=settingScale("characterStatsTextScale",100,160)
++    local density=settingScale("characterStatsLayoutScale",85,150)
++    local groups=sectionLists(false)
++    p:Show();renderPanel(p,groups,scale,density)
++    if UI.gear then UI.gear:Hide() end
++    if UI.stockButton then UI.stockButton:Hide() end
++    if p.collapse then p.collapse:Hide() end
++    if p.restore then p.restore:Hide() end
++    if p.dropCue then p.dropCue:Hide() end
++    local lower=UI.panels and UI.panels.below
++    if lower and call(lower.IsProtected,lower)==false then lower:Hide() end
++    if p.combatNote then
++        p.combatNote:SetText("* Last known  |  — Unavailable")
++        p.combatNote:Show()
 +    end
-+    function AT.IsLevelGuideZinMalorPast(q,d,build,data,done,held,listed)
-+        if not AT.GetLevelGuideZinMalorForecast(q,d,build) then return false end
-+        local intro=q==5249 or q==5250
-+        local function active(v)
-+            return AT.GetLevelGuideZinMalorForecast(v,data[v],build)
-+                and (done(v)==true or held[v] or listed[v])
-+        end
-+        if intro and active(q==5249 and 5250 or 5249) then return true end
-+        local later=intro
-+        for _,v in ipairs(order) do
-+            if later and active(v) then return true end
-+            if v==q then later=true end
-+        end
-+        return false
-+    end
-+    function AT.GetLevelGuideZinMalorForecastEdges()
-+        local data,edges=AT.ForeverLevelGuideQuests or {},{}
-+        if AT.GetLevelGuideZinMalorForecast(5244,data[5244],71619) then
-+            for _,q in ipairs({5249,5250}) do
-+                if AT.GetLevelGuideZinMalorForecast(q,data[q],71619) then
-+                    edges[#edges+1]={from=q,to=5244,kind="breadcrumb",targetSide=1}
-+                end
-+            end
-+        end
-+        for _,q in ipairs(order) do
-+            local r=AT.GetLevelGuideZinMalorForecast(q,data[q],71619)
-+            if r and r[9] and AT.GetLevelGuideZinMalorForecast(r[9],data[r[9]],71619) then
-+                edges[#edges+1]={from=r[9],to=q,kind="hard_all",targetSide=1}
-+            end
-+        end
-+        return edges
-+    end
++    return true
 +end
-+-- Five exact Alliance story families, from Forever's individual series
-+-- and 71619 quest data. Some observed archive stages have current page
-+-- corroboration but keep their original archived payout quality.
-+-- https://questing.wiki/wow-forever/quests/series/947/
-+-- https://questing.wiki/wow-forever/quests/series/983/
-+-- https://questing.wiki/wow-forever/quests/series/2098/
-+-- https://questing.wiki/wow-forever/quests/series/66/
-+-- https://questing.wiki/wow-forever/quests/series/95/
-+-- Forever player report Nov 21: 324 and 526 are exclusive alternatives:
-+-- https://www.wowhead.com/forever/quest=526/lightforge-ingots
-+-- All forecast-only. Given-item handoffs are not new collection effort.
-+-- Current Forever player Folsom and bundled city contacts agree on
-+-- current Stormwind chart; do not use inherited Classic coordinates.
-+-- Mathystra round-trip uses reported ruins center, not a terrain route.
-+-- https://www.wowhead.com/forever/item=3629/mistmantle-family-ring
-+-- https://www.wowhead.com/forever/quest=951/mathystra-relics
-+do
-+    local rows={
-+        -- Raene: two recorded series with corroborated 1023 -> 1024.
-+        -- https://questing.wiki/wow-forever/quests/series/991/
-+        -- https://questing.wiki/wow-forever/quests/series/1024/
-+        [991]={18,19,331,0,"ffffffffffffffff",5,"Raene's Cleansing",{},{},988,"handoff"},
-+        [1023]={18,21,331,0,"ffffffffffffffff",4,"Raene's Cleansing",{{2,5463,1}},{991},false,"unknown"},
-+        [1024]={18,21,331,0,"ffffffffffffffff",3,"Raene's Cleansing",{{2,5463,1}},{1023},978,"handoff"},
-+        [1026]={18,27,331,0,"ffffffffffffffff",5,"Raene's Cleansing",{{2,5464,1}},{1024},false,"unknown"},
-+        [1027]={18,28,331,0,"ffffffffffffffff",5,"Raene's Cleansing",{{2,5519,1}},{1026},false,"unknown"},
-+        [1028]={18,28,331,0,"ffffffffffffffff",4,"Raene's Cleansing",{{2,5547,1}},{1027},208,"handoff"},
-+        [1055]={18,28,331,0,"ffffffffffffffff",1,"Raene's Cleansing",{},{1028},208,"handoff"},
-+        [1029]={18,28,331,0,"ffffffffffffffff",1,"Raene's Cleansing",{},{1055},978,"handoff"},
-+        [1030]={18,28,331,0,"ffffffffffffffff",4,"Raene's Cleansing",{},{1029},1274,"handoff"},
-+        [1045]={18,30,331,0,"ffffffffffffffff",5,"Raene's Cleansing",{{1,3932,4},{2,5388,1}},{1030},false,"unknown"},
-+        [1046]={18,30,331,0,"ffffffffffffffff",6,"Raene's Cleansing",{{2,5388,1},{2,5462,1}},{1045},1274,"handoff"},
-+        [947]={12,17,148,0,"ffffffffffffffff",5,"Cave Mushrooms",{{2,5271,5},{2,5270,1}},{},2508,"work"},
-+        [948]={12,17,148,0,"ffffffffffffffff",3,"Onu",{},{947},1492,"handoff"},
-+        [944]={12,17,148,0,"ffffffffffffffff",3,"The Master's Glaive",{},{948},539,"handoff"},
-+        [949]={12,17,148,0,"ffffffffffffffff",5,"The Twilight Camp",{},{944},4,"handoff"},
-+        [950]={12,17,148,0,"ffffffffffffffff",4,"Return to Onu",{{2,5272,1}},{949},535,"handoff"},
-+        [951]={12,20,148,0,"ffffffffffffffff",6,"Mathystra Relics",{{2,5273,6}},{950},5404,"work"},
-+        [983]={7,10,148,0,"ffffffffffffffff",5,"Buzzbox 827",{{2,5385,6}},{},102,"work"},
-+        [1001]={7,12,148,0,"ffffffffffffffff",6,"Buzzbox 411",{{2,5412,3}},{983},843,"work"},
-+        [1002]={7,14,148,0,"ffffffffffffffff",5,"Buzzbox 323",{{2,5413,6}},{1001},635,"work"},
-+        [1003]={7,16,148,0,"ffffffffffffffff",5,"Buzzbox 525",{{2,5414,4}},{1002},2530,"work"},
-+        [2098]={14,20,148,0,"ffffffffffffffff",5,"Gyromast's Retrieval",{{2,7498,1},{2,7499,1},{2,7500,1}},{},false,"unknown"},
-+        [2078]={14,20,148,1,"ffffffffffffffff",4,"Gyromast's Revenge",{{1,6669,1}},{2098},false,"unknown"},
-+        [66]={22,28,10,0,"ffffffffffffffff",1,"The Legend of Stalvan",{},{},91,"handoff"},
-+        [67]={22,28,10,0,"ffffffffffffffff",3,"The Legend of Stalvan",{},{66},2721,"handoff"},
-+        [68]={22,28,10,0,"ffffffffffffffff",4,"The Legend of Stalvan",{{2,889,1}},{67},2721,"handoff"},
-+        [69]={22,28,10,0,"ffffffffffffffff",2,"The Legend of Stalvan",{},{68},1583,"handoff"},
-+        [70]={22,28,10,0,"ffffffffffffffff",4,"The Legend of Stalvan",{{2,910,1}},{69},1182,"handoff"},
-+        [72]={22,28,10,0,"ffffffffffffffff",1,"The Legend of Stalvan",{},{70},0,"handoff"},
-+        [74]={22,28,10,0,"ffffffffffffffff",3,"The Legend of Stalvan",{{2,916,1}},{72},2490,"handoff"},
-+        [75]={22,28,10,0,"ffffffffffffffff",3,"The Legend of Stalvan",{{2,921,1}},{74},0,"handoff"},
-+        [78]={22,28,10,0,"ffffffffffffffff",2,"The Legend of Stalvan",{{2,921,1}},{75},1000,"handoff"},
-+        [79]={22,28,10,0,"ffffffffffffffff",1,"The Legend of Stalvan",{{2,938,1}},{78},44,"handoff"},
-+        [80]={22,28,10,0,"ffffffffffffffff",1,"The Legend of Stalvan",{{2,939,1}},{79},27,"handoff"},
-+        [97]={22,28,10,0,"ffffffffffffffff",1,"The Legend of Stalvan",{},{80},27,"handoff"},
-+        [98]={22,35,10,0,"ffffffffffffffff",7,"The Legend of Stalvan",{{2,3629,1}},{97},382,"work"},
-+        [95]={20,25,10,0,"ffffffffffffffff",3,"Sven's Revenge",{},{},1386,"handoff"},
-+        [230]={20,25,10,0,"ffffffffffffffff",3,"Sven's Camp",{{2,2161,1}},{95},1386,"handoff"},
-+        [262]={20,25,10,0,"ffffffffffffffff",2,"The Shadowy Figure",{{2,2161,1}},{230},1847,"handoff"},
-+        [265]={20,25,10,0,"ffffffffffffffff",1,"The Shadowy Search Continues",{{2,2161,1}},{262},91,"handoff"},
-+        [266]={20,25,10,0,"ffffffffffffffff",1,"Inquire at the Inn",{{2,2161,1}},{265},54,"handoff"},
-+        [453]={20,25,10,0,"ffffffffffffffff",3,"Finding the Shadowy Figure",{{2,2161,1}},{266},1517,"handoff"},
-+        [268]={20,25,10,0,"ffffffffffffffff",2,"Return to Sven",{{2,2560,1}},{453},491,"handoff"},
-+        [323]={20,28,10,0,"ffffffffffffffff",5,"Proving Your Worth",{{1,1110,15},{1,787,3},{1,785,3}},{268},434,"work"},
-+        [269]={20,29,10,0,"ffffffffffffffff",2,"Seeking Wisdom",{{2,2560,1}},{323},1813,"handoff"},
-+        [270]={20,29,10,0,"ffffffffffffffff",3,"The Doomed Fleet",{},{269},5008,"handoff"},
-+        [321]={20,29,10,0,"ffffffffffffffff",2,"Lightforge Iron",{},{270},119,"work"},
-+        [324]={20,29,10,0,"ffffffffffffffff",4,"The Lost Ingots",{{2,2702,5}},{321},false,"unknown"},
-+        [322]={20,29,10,0,"ffffffffffffffff",3,"Blessed Arm",{{2,2712,1}},{324,526},4822,"handoff"},
-+        [325]={20,29,10,0,"ffffffffffffffff",2,"Armed and Ready",{{2,7297,1}},{322},1939,"handoff"},
-+        [55]={20,32,10,1,"ffffffffffffffff",7,"Morbent Fel",{{1,1200,1},{2,7297,1}},{325},false,"unknown"},
-+        [526]={20,29,10,0,"ffffffffffffffff",4,"Lightforge Ingots",{{2,2702,5}},{321},false,"unknown"},
-+    }
-+    local children={}
-+    function AT.GetLevelGuideAllianceStoryForecast(q,d,build)
-+        local r=build==71619 and rows[q]
-+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
-+            and d[5]==r[5] and d[6]==r[6] and d[7]==1 and d[8]==0 and d[9]==r[7]
-+            and type(d[10])=="table" and #d[10]==#r[8]) then return end
-+        for i,o in ipairs(r[8]) do
-+            local v=d[10][i]
-+            if type(v)~="table" or v[1]~=o[1] or v[2]~=o[2] or v[3]~=o[3] then return end
-+        end
-+        return r
+ repaint=function()
+     local p=UI.panel
+-    if combatState()~=false or not (p and UI.groups) then return end
++    if combatState()~=false then
++        if UI.combatReadonly then repaintCombatReadonly() end
++        return
 +    end
-+    for q,r in pairs(rows) do
-+        for _,parent in ipairs(r[9]) do
-+            children[parent]=children[parent] or {};children[parent][#children[parent]+1]=q
-+        end
-+    end
-+    function AT.IsLevelGuideAllianceStoryPast(q,d,build,data,done,held,listed)
-+        if not AT.GetLevelGuideAllianceStoryForecast(q,d,build) then return false end
-+        local function active(v)
-+            return AT.GetLevelGuideAllianceStoryForecast(v,data[v],build)
-+                and (done(v)==true or held[v] or listed[v])
-+        end
-+        if (q==324 or q==526) and active(q==324 and 526 or 324) then return true end
-+        local visited={}
-+        local function later(v)
-+            for _,child in ipairs(children[v] or {}) do
-+                if not visited[child] and AT.GetLevelGuideAllianceStoryForecast(child,data[child],build) then
-+                    visited[child]=true
-+                    if active(child) or later(child) then return true end
-+                end
-+            end
-+        end
-+        return later(q)==true
-+    end
-+    function AT.GetLevelGuideAllianceStoryForecastEdges()
-+        local data,edges=AT.ForeverLevelGuideQuests or {},{}
-+        for q,r in pairs(rows) do
-+            if AT.GetLevelGuideAllianceStoryForecast(q,data[q],71619) then
-+                for _,parent in ipairs(r[9]) do
-+                    if AT.GetLevelGuideAllianceStoryForecast(parent,data[parent],71619) then
-+                        edges[#edges+1]={from=parent,to=q,kind=q==322 and "hard_any" or "hard_all",
-+                            group=q==322 and "lightforge:322" or nil,optionSide=1,targetSide=1}
++    if not (p and UI.groups) then return end
+     local sideW,sideH=panelBounds(p)
+     if not (sideW and sideH and sideW>=158 and sideH>=177) then release();return end
+     local lower=UI.panels.below
+@@ -1931,19 +1993,71 @@
+     end
+ end
+ 
++local function refreshCombatExistingValues()
++    local p,ch,paper,pane=exactProjection()
++    if not (p and visible(ch) and visible(paper) and visible(pane)) then return end
++    local cached=UI.lastReadable
++    local prior=cached and cached.owner==UI.owner and cached.guid==UI.guid and cached.pane==pane and cached.rows or nil
++    local _,index=readNative(pane,true,prior)
++    if not index then return end
++    for _,panel in pairs(UI.panels or {}) do
++        if call(panel.IsProtected,panel)==false and visible(panel) then
++            for _,f in ipairs(panel.cards) do
++                local old=f.data
++                local row=old and old.key and index[old.key]
++                if row and visible(f) and call(f.IsProtected,f)==false then
++                    local value=row.hitReached or row.value or "—"
++                    -- The same existing row/frame stays in the exact layout.
++                    -- In combat, an unreadable value is clearly marked stale.
++                    if old.val~=value then
++                        old.value,old.val,old.hitReached=row.value,value,row.hitReached
++                        f.value:SetText(value)
++                        f.value:SetTextColor(unpack(row.hitReached and hitGreen or bronze))
 +                    end
 +                end
 +            end
 +        end
-+        return edges
 +    end
++    if p.combatNote then p.combatNote:SetText("* Last known  |  — Unavailable") end
 +end
-+-- Dustwallow investigations: exact Forever source identities, two
-+-- alternatives for the Alliance intro, then three independent clue arms.
-+-- Horde shield and Reethe arms join at #1276; hoofprints are separate.
-+-- https://questing.wiki/wow-forever/quests/series/1301/
-+-- https://questing.wiki/wow-forever/quests/series/1253/
-+-- https://questing.wiki/wow-forever/quests/series/1252/
-+-- https://questing.wiki/wow-forever/quests/series/1251/
-+-- https://forevercampfire.com/quest/1276-the-black-shield
-+do
-+    local rows={
-+        [1301]={30,35,1519,0,"ffffffffffffffff",2,"James Hyal",{},{},false,"unknown",1,"all"},
-+        [1302]={30,35,11,0,"ffffffffffffffff",2,"James Hyal",{},{1301},false,"unknown",1,"all"},
-+        [1282]={30,35,15,0,"ffffffffffffffff",1,"They Call Him Smiling Jim",{},{},139,"handoff",1,"all"},
-+        [1253]={30,35,15,0,"55155555b1354c4d",2,"The Black Shield",{{2,5919,1}},{1282,1302},2027,"handoff",1,"any"},
-+        [1319]={30,35,15,0,"ffffffffffffffff",1,"The Black Shield",{{2,5919,1}},{1253},189,"handoff",1,"all"},
-+        [1320]={30,35,15,0,"ffffffffffffffff",3,"The Black Shield",{},{1319},189,"handoff",1,"all"},
-+        [1284]={30,35,15,0,"55155555b1354c4d",3,"Suspicious Hoofprints",{},{1282,1302},2022,"handoff",1,"any"},
-+        [1252]={30,40,15,0,"55155555b1354c4d",2,"Lieutenant Paval Reethe",{{2,5950,1}},{1282,1302},2016,"handoff",1,"any"},
-+        [1259]={30,40,15,0,"ffffffffffffffff",1,"Lieutenant Paval Reethe",{},{1252},19,"handoff",1,"all"},
-+        [1285]={30,38,15,0,"ffffffffffffffff",1,"Daelin's Men",{},{1259},19,"handoff",1,"all"},
-+        [1286]={30,38,15,0,"ffffffffffffffff",5,"The Deserters",{},{1285},false,"unknown",1,"all"},
-+        [1287]={30,38,15,0,"ffffffffffffffff",5,"The Deserters",{},{1286},1702,"handoff",1,"all"},
-+        [1251]={30,35,15,0,"aa2aaaaa4e0ab3b2",2,"The Black Shield",{{2,5919,1}},{},685,"handoff",2,"all"},
-+        [1321]={30,35,15,0,"ffffffffffffffff",1,"The Black Shield",{{2,5919,1}},{1251},39,"handoff",2,"all"},
-+        [1322]={30,37,15,0,"ffffffffffffffff",5,"The Black Shield",{{2,5959,6}},{1321},false,"unknown",2,"all"},
-+        [1323]={30,37,15,0,"ffffffffffffffff",3,"The Black Shield",{},{1322},39,"handoff",2,"all"},
-+        [1276]={30,37,15,0,"ffffffffffffffff",3,"The Black Shield",{{2,5919,1}},{1323,1273},false,"unknown",2,"all"},
-+        [1268]={30,35,15,0,"aa2aaaaa4e0ab3b2",3,"Suspicious Hoofprints",{},{},649,"handoff",2,"all"},
-+        [1269]={30,37,15,0,"aa2aaaaa4e0ab3b2",2,"Lieutenant Paval Reethe",{{2,5950,1}},{},667,"handoff",2,"all"},
-+        [1273]={30,37,15,0,"ffffffffffffffff",6,"Questioning Reethe",{},{1269},false,"unknown",2,"all"},
-+    }
-+    local children={}
-+    function AT.GetLevelGuideDustwallowForecast(q,d,build)
-+        local r=build==71619 and rows[q]
-+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
-+            and d[5]==r[5] and d[6]==r[6] and d[7]==1 and d[8]==0 and d[9]==r[7]
-+            and type(d[10])=="table" and #d[10]==#r[8]) then return end
-+        for i,o in ipairs(r[8]) do
-+            local v=d[10][i]
-+            if type(v)~="table" or v[1]~=o[1] or v[2]~=o[2] or v[3]~=o[3] then return end
-+        end
-+        return r
++local function showCombatReadonly()
++    local o,g,pane=readonlyCombatPane()
++    if not o or UI.stockMode then return false end
++    if UI.owner~=o or UI.guid~=g then
++        release();UI.owner,UI.guid,UI.edit,UI.stockMode=o,g,false,false
++        UI.lastReadable=nil
 +    end
-+    for q,r in pairs(rows) do
-+        for _,parent in ipairs(r[9]) do
-+            children[parent]=children[parent] or {};children[parent][#children[parent]+1]=q
-+        end
-+    end
-+    function AT.IsLevelGuideDustwallowPast(q,d,build,data,done,held,listed,isBlocked)
-+        if not AT.GetLevelGuideDustwallowForecast(q,d,build) then return false end
-+        local function active(v)
-+            return AT.GetLevelGuideDustwallowForecast(v,data[v],build)
-+                and (done(v)==true or held[v] or listed[v])
-+        end
-+        -- Only one prospective qualifying introduction. A confirmed native
-+        -- held/offer row is exempt from this forecast-only suppression.
-+        -- Users who started James Hyal proceed through its actual second
-+        -- stage; otherwise the local Theramore introduction is the default.
-+        local function viable(v)
-+            return AT.GetLevelGuideDustwallowForecast(v,data[v],build)
-+                and not (isBlocked and isBlocked(v))
-+        end
-+        if q==1302 and (active(1282) or not active(1301) and viable(1282)) then return true end
-+        if q==1282 and (active(1302) or active(1301) and viable(1302)) then return true end
-+        local visited={}
-+        local function later(v)
-+            for _,child in ipairs(children[v] or {}) do
-+                if not visited[child] and AT.GetLevelGuideDustwallowForecast(child,data[child],build) then
-+                    visited[child]=true
-+                    if active(child) or later(child) then return true end
-+                end
-+            end
-+        end
-+        return later(q)==true
-+    end
-+    function AT.GetLevelGuideDustwallowForecastPending(q,r,data,done,held,listed)
-+        if #r[9]==0 then return false end
-+        local incomplete=false
-+        for _,v in ipairs(r[9]) do
-+            local paid=AT.GetLevelGuideDustwallowForecast(v,data[v],71619)
-+                and done(v)==true and not (held[v] or listed[v])
-+            if r[13]=="any" and paid then return false end
-+            if not paid then incomplete=true end
-+        end
-+        return r[13]=="any" or incomplete
-+    end
-+    function AT.GetLevelGuideDustwallowForecastEdges()
-+        local data,edges=AT.ForeverLevelGuideQuests or {},{}
-+        for q,r in pairs(rows) do
-+            if AT.GetLevelGuideDustwallowForecast(q,data[q],71619) then
-+                for _,prior in ipairs(r[9]) do
-+                    if AT.GetLevelGuideDustwallowForecast(prior,data[prior],71619) then
-+                        edges[#edges+1]={from=prior,to=q,kind=r[13]=="any" and "hard_any" or "hard_all",
-+                            group=r[13]=="any" and "dustwallow:"..q or nil,optionSide=r[12],targetSide=r[12]}
-+                    end
-+                end
-+            end
-+        end
-+        return edges
-+    end
++    local cached=UI.lastReadable
++    local prior=cached and cached.owner==o and cached.guid==g and cached.pane==pane and cached.rows or nil
++    local groups,index,live=readNative(pane,true,prior)
++    if not groups then return false end
++    if not UI.panel then create(pane,"side") end
++    if not (UI.panel and call(UI.panel.IsProtected,UI.panel)==false) then return false end
++    UI.groups,UI.index,UI.live,UI.raw=groups,index,live,field(pane,"elementData")
++    UI.edit,UI.dropActive,UI.combatFrozen,UI.combatReadonly=false,false,true,true
++    UI.panel.layout=nil;UI.drag=nil
++    return repaintCombatReadonly()
 +end
-+-- Forever Desolace and Valley of Bones rival-clan forecast only. Native
-+-- type-6 goals plus December 12 current Forever reputation guides establish
-+-- Friendly/Honored/Neutral requirements. Do not reuse the obsolete Classic
-+-- Khan Hratha chains; the newer quest IDs have their own exact identities.
-+-- https://www.wowhead.com/forever/guide/reputation/gelkis-clan-centaur-quests-quartermaster-rewards
-+-- https://www.wowhead.com/forever/guide/reputation/magram-clan-centaur-quests-quartermaster-rewards
-+do
-+    local rows={
-+        [1368]={30,33,405,0,"ffffffffffffffff",2,"Gelkis Alliance",{{3,0,3000}},92,5,2,"intro",{},1076},
-+        [1382]={30,35,405,0,"ffffffffffffffff",4,"Strange Alliance",{{3,0,3000}},92,5,1,"intro",{},2464},
-+        [1384]={30,32,405,0,"ffffffffffffffff",5,"Raid on the Kolkar",{{2,6079,10},{3,0,3000}},92,5,1,"story",{1382},false},
-+        [1370]={30,35,405,0,"ffffffffffffffff",3,"Stealing Supplies",{{2,6069,6},{3,0,3000}},92,5,0,"story",{1368,1384},false},
-+        [1373]={30,37,405,0,"ffffffffffffffff",5,"Ongeku",{{2,6190,1},{3,0,3000}},92,5,0,"remote",{1370},false},
-+        [92755]={30,35,405,0,"ffffffffffffffff",4,"Mysterious Mysticism",{{2,11135,3},{3,0,3000}},92,5,0,"story",{},false},
-+        [92814]={30,35,405,0,"ffffffffffffffff",4,"I Need a Tailor",{{2,10008,1},{3,0,3000}},92,5,0,"story",{},false},
-+        [92817]={30,35,405,0,"ffffffffffffffff",4,"Leather Technique",{{2,5739,1},{3,0,3000}},92,5,0,"story",{},false},
-+        [93034]={35,38,16651,0,"ffffffffffffffff",1,"Valley of Bones",{},92,6,0,"story",{1373},false},
-+        [93035]={35,38,16651,0,"ffffffffffffffff",3,"Ravaging Ravagers",{{1,11561,6}},92,6,0,"story",{93034},false},
-+        [93037]={35,40,16651,0,"ffffffffffffffff",4,"Outing Outcasts",{{2,255875,1}},92,6,0,"story",{93034},false},
-+        [93041]={35,38,16651,0,"ffffffffffffffff",2,"Facing the Truth",{{2,255945,1},{2,255941,1}},92,6,0,"story",{93035,93037},false,"all"},
-+        [93044]={35,38,405,0,"ffffffffffffffff",4,"A Cleansing Cry",{{1,254930,1},{2,255878,3}},92,6,0,"story",{93041},false},
-+        [93045]={35,38,405,0,"ffffffffffffffff",2,"Test Your Theory",{{2,256061,1},{1,253754,1}},92,6,0,"story",{93044},false},
-+        [93058]={35,42,16651,0,"ffffffffffffffff",4,"Saving Our Own",{{3,0,5}},92,6,0,"story",{93045},false},
-+        [93062]={35,42,16651,0,"ffffffffffffffff",5,"Bone Burying",{{1,253446,8}},92,6,0,"story",{93045},false},
-+        [93122]={35,43,16651,0,"ffffffffffffffff",1,"Checking Things Out",{},92,6,0,"story",{93058,93062},false,"all"},
-+        [93125]={35,43,16651,0,"ffffffffffffffff",4,"Going Home",{},92,6,0,"escort",{},false},
-+        [93128]={35,42,405,0,"ffffffffffffffff",5,"Khan Jehn",{{1,5601,1}},92,6,0,"story",{93122},false},
-+        [93227]={30,45,405,0,"ffffffffffffffff",1,"Buying Friendship: Gelkis",{{2,257685,1}},92,4,1,"buy",{93224},2805},
-+        [94873]={30,45,405,0,"ffffffffffffffff",1,"Buying Friendship: Gelkis",{{2,257685,1}},92,4,2,"buy",{93225},1343},
-+        [92812]={1,60,405,0,"ffffffffffffffff",0,"Economic Warfare",{{2,254432,5}},92,0,0,"repeat",{},false},
-+        [1367]={30,33,405,0,"ffffffffffffffff",2,"Magram Alliance",{{3,0,3000}},93,5,2,"intro",{},878},
-+        [1385]={30,35,405,0,"ffffffffffffffff",4,"Brutal Politics",{{3,0,3000}},93,5,1,"intro",{},1758},
-+        [1386]={30,32,405,0,"ffffffffffffffff",5,"Assault on the Kolkar",{{1,4632,12},{1,4633,12},{1,4634,6},{3,0,3000}},93,5,1,"story",{1385},false},
-+        [1369]={30,33,405,0,"ffffffffffffffff",5,"Broken Tears",{{2,6083,3},{3,0,3000}},93,5,0,"story",{1367,1386},false},
-+        [92743]={30,40,405,0,"ffffffffffffffff",5,"A Conqueror's Crown",{{2,254392,1},{3,0,3000}},93,5,0,"remote",{1369},false},
-+        [1371]={30,35,405,0,"ffffffffffffffff",4,"Gizmo for Warug",{{2,4392,1},{3,0,3000}},93,5,0,"story",{},false},
-+        [92754]={30,35,405,0,"ffffffffffffffff",4,"A New Need for Shadow Protection",{{2,13459,3},{3,0,3000}},93,5,0,"story",{},false},
-+        [92818]={30,35,405,0,"ffffffffffffffff",4,"Big, No, MASSIVE Iron Axes",{{2,3855,2},{3,0,3000}},93,5,0,"story",{},false},
-+        [92841]={35,40,16651,0,"ffffffffffffffff",1,"Valley of Bones",{},93,6,0,"story",{92743},false},
-+        [92844]={35,42,16651,0,"ffffffffffffffff",5,"Mountain of Bones",{{2,254663,426}},93,6,0,"story",{92841},false},
-+        [92846]={35,40,16651,0,"ffffffffffffffff",4,"Outcast Necromancers",{{1,11559,6}},93,6,0,"story",{92841},false},
-+        [92847]={35,42,16651,0,"ffffffffffffffff",5,"Corrupting Tears",{{2,254841,3},{2,254840,3}},93,6,0,"story",{92844,92846},false,"all"},
-+        [92873]={35,41,16651,0,"ffffffffffffffff",4,"Proof of Concept",{{2,254842,426}},93,6,0,"story",{92847},false},
-+        [92893]={35,42,16651,0,"ffffffffffffffff",4,"No Mercy for the Weak",{{1,253431,5}},93,6,0,"story",{92873},false},
-+        [92894]={35,40,16651,0,"ffffffffffffffff",4,"Bone Raising",{{1,253446,10}},93,6,0,"story",{92873},false},
-+        [93066]={35,43,16651,0,"ffffffffffffffff",5,"Bristleback Retreat",{{1,253524,4},{1,253525,6},{1,253526,6}},93,6,0,"story",{92893,92894},false,"all"},
-+        [93072]={35,43,16651,0,"ffffffffffffffff",5,"Long-Term Solutions",{{1,254283,2},{1,254284,6},{1,11559,8}},93,6,0,"story",{93066},false},
-+        [93129]={35,43,16651,0,"ffffffffffffffff",3,"Threat of Starvation",{{2,256892,6}},93,6,0,"story",{93066},false},
-+        [93188]={35,43,16651,0,"ffffffffffffffff",1,"Return to Orgrul",{},93,6,0,"story",{93072,93129},false,"all"},
-+        [93196]={35,42,405,0,"ffffffffffffffff",5,"Khan Jehn",{{1,254362,1}},93,6,0,"story",{93188},false},
-+        [93226]={30,45,405,0,"ffffffffffffffff",1,"Buying Friendship: Magram",{{2,257685,1}},93,4,1,"buy",{93224},2054},
-+        [94872]={30,45,405,0,"ffffffffffffffff",1,"Buying Friendship: Magram",{{2,257685,1}},93,4,2,"buy",{93225},740},
-+        [92811]={1,60,405,0,"ffffffffffffffff",0,"Economic Warfare",{{2,254432,5}},93,0,0,"repeat",{},false},
-+        [1361]={30,32,405,0,"ffffffffffffffff",2,"Regthar Deathgate",{},0,0,2,"independent",{},false},
-+        [1362]={30,32,405,0,"ffffffffffffffff",2,"The Kolkar of Desolace",{},0,0,2,"independent",{1361},false},
-+        [1365]={30,35,405,0,"ffffffffffffffff",6,"Khan Dez'hepah",{{2,6066,1}},0,0,2,"independent",{},false},
-+        [1366]={30,31,405,0,"ffffffffffffffff",7,"Centaur Bounty",{{2,6067,15}},0,0,2,"independent",{1365},false},
-+        [1387]={30,31,405,0,"ffffffffffffffff",7,"Centaur Bounty",{{2,6067,15}},0,0,1,"independent",{},false},
-+        [93224]={30,40,405,0,"55155555b1354c4d",4,"Carved Centaur Totems",{{2,254432,5}},0,0,1,"independent",{},false},
-+        [93225]={30,40,405,0,"aa2aaaaa4e0ab3b2",4,"Carved Centaur Totems",{{2,254432,5}},0,0,2,"independent",{},false},
-+    }
-+    local children={}
-+    function AT.GetLevelGuideCentaurForecastRule(q,d,build)
-+        local r=build==71619 and rows[q]
-+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
-+            and d[5]==r[5] and d[6]==r[6] and d[7]==1 and d[8]==0 and d[9]==r[7]
-+            and type(d[10])=="table" and #d[10]==#r[8]) then return end
-+        for i,o in ipairs(r[8]) do
-+            local v=d[10][i]
-+            if type(v)~="table" or v[1]~=o[1] or v[2]~=o[2] or v[3]~=o[3] then return end
+ refresh=function(nativeUpdated)
+     if not isEnabled() or UI.refreshing then return end
+     local combat=combatState()
+     if combat~=false then
+         clearWeaponLoad()
+-        if combat~=true or not keepCombatProjection() then release() end
++        if combat~=true then release();return end
++        if UI.combatReadonly then
++            if not showCombatReadonly() and not keepCombatProjection() then release() end
++        else
++            if keepCombatProjection() then
++                if nativeUpdated then refreshCombatExistingValues() end
++            elseif not showCombatReadonly() then release() end
 +        end
-+        return r
-+    end
-+    function AT.IsLevelGuideCentaurForecastKnownID(q,build) return build==71619 and rows[q]~=nil end
-+    for q,r in pairs(rows) do
-+        for _,parent in ipairs(r[13]) do
-+            children[parent]=children[parent] or {};children[parent][#children[parent]+1]=q
-+        end
-+    end
-+    -- Same-side parallel branches are all required. The only OR groups
-+    -- are faction-equivalent introductions; the exact eligible one is
-+    -- selected by current character faction, never by quest title.
-+    function AT.GetLevelGuideCentaurForecastPriors(r,data,build,side)
-+        if #r[13]==0 then return {} end
-+        local priors={}
-+        for _,v in ipairs(r[13]) do
-+            local p=AT.GetLevelGuideCentaurForecastRule(v,data[v],build)
-+            if p and (p[11]==0 or side==p[11]) then
-+                priors[#priors+1]=v
-+            elseif r[15]=="all" then return end
-+        end
-+        if #priors==0 or (r[15]~="all" and #priors~=1) then return end
-+        return priors
-+    end
-+    function AT.IsLevelGuideCentaurForecastPast(q,d,build,data,done,held,listed,side)
-+        local r=AT.GetLevelGuideCentaurForecastRule(q,d,build)
-+        if not r then return false end
-+        local visited={}
-+        local function later(v)
-+            for _,child in ipairs(children[v] or {}) do
-+                local c=AT.GetLevelGuideCentaurForecastRule(child,data[child],build)
-+                if c and not visited[child] and (c[11]==0 or side==c[11]) then
-+                    for _,prior in ipairs(AT.GetLevelGuideCentaurForecastPriors(c,data,build,side) or {}) do
-+                        if prior==v then
-+                            visited[child]=true
-+                            if done(child)==true or held[child] or listed[child] or later(child) then return true end
-+                            break
-+                        end
-+                    end
-+                end
-+            end
-+        end
-+        return later(q)==true
-+    end
-+    function AT.GetLevelGuideCentaurForecastEdges()
-+        local data,edges=AT.ForeverLevelGuideQuests or {},{}
-+        for q,r in pairs(rows) do
-+            if AT.GetLevelGuideCentaurForecastRule(q,data[q],71619) then
-+                for _,v in ipairs(r[13]) do
-+                    local p=AT.GetLevelGuideCentaurForecastRule(v,data[v],71619)
-+                    if p then edges[#edges+1]={from=v,to=q,kind=#r[13]>1 and r[15]~="all" and "hard_any" or "hard_all",
-+                        group=#r[13]>1 and r[15]~="all" and "centaur:"..q or nil,optionSide=p[11],targetSide=r[11]} end
-+                end
-+            end
-+        end
-+        return edges
-+    end
+         return
+     end
+     if not nativeUpdated and parkClosedProjection() then return end
+     UI.closedProjection=nil
+     if UI.combatFrozen then
+-        UI.combatFrozen=nil
+-        UI.panel.combatNote:Hide()
++        UI.combatFrozen,UI.combatReadonly=nil,nil
++        if UI.panel and UI.panel.combatNote then UI.panel.combatNote:SetText("Pre-combat values");UI.panel.combatNote:Hide() end
+         nativeUpdated=true
+     end
+     local o,g=owner()
+@@ -1952,6 +2066,7 @@
+         local pausedStock=UI.pausedStock
+         UI.pausedStock=nil
+         UI.owner,UI.guid=o,g
++        UI.lastReadable=nil
+         UI.stockMode=pausedStock~=nil and pausedStock.owner==o and pausedStock.guid==g
+         UI.edit=false;resetScroll();release()
+     end
+@@ -1973,6 +2088,7 @@
+     if groups then
+         if not UI.panel then create(UI.stock,"side") end
+         UI.groups,UI.index,UI.live,UI.raw,UI.equippedSkillOption=groups,index,live,raw,equipment
++        rememberReadableStats(o,g,UI.stock,index)
+         invalidate()
+         UI.panel:Show()
+         repaint()
+@@ -2002,7 +2118,7 @@
+     local character,pane=stockPane()
+     if not pane or UI.stock and UI.stock~=pane then return end
+     if UI.stock then return true end
+-    if combatState()~=false or type(hooksecurefunc)~="function" then return end
++    if type(hooksecurefunc)~="function" then return end
+     -- Native post-update is the authoritative point; no OnUpdate, timer-driven full stat reads,
+     -- native reinitialization, equipment interactions, or parallel stat polling.
+     local ok=pcall(hooksecurefunc,pane,"UpdateStats",function(self)
+@@ -2124,6 +2240,7 @@
+             UI.pausedStock=nil
+         end
+         UI.owner,UI.guid,UI.edit,UI.stockMode,UI.combatEvent=nil,nil,false,false,nil
++        UI.lastReadable=nil
+         resetScroll();release()
+         return
+     end
+diff --git a/NQT/KillToLevel.lua b/NQT/KillToLevel.lua
+--- a/NQT/KillToLevel.lua
++++ b/NQT/KillToLevel.lua
+@@ -1,9 +1,9 @@
+ local _, AT = ...
+--- Estimate only from completed, localized native kill-XP notifications that
+--- can be paired with the player's visible, recently observed target type.
++-- Prefer completed, localized native kill-XP notifications paired with a
++-- visible target type; use a documented Forever level model before the first kill.
+ -- A named kill award can arrive after the target disappears. This
+ -- deliberately does not read the combat log, infer restricted target data,
+--- automate input, or guess a monster's XP from a cross-expansion formula.
++-- automate input, or read protected data.
+ local min, max, floor, ceil = math.min, math.max, math.floor, math.ceil
+ local function plain(v)
+     if issecretvalue and issecretvalue(v) then return false end
+@@ -267,11 +267,102 @@
+     return xp,maximum
+ end
+ 
++-- A compact level-indexed XP database, rather than duplicate XP numbers
++-- for thousands of creatures whose visible level can vary between spawns.
++-- Forever calculator observations: https://www.wowhead.com/forever/experience-calculator?level=20
++-- Level 20: mob 14..24 = 52,65,80,95,110,127,145,152,160,167,174.
++-- Cross-checked logged calculator rows at levels 10, 20, 40, 52, 56, 57:
++-- https://www.wowhead.com/forever/experience-calculator?level=10
++-- https://www.wowhead.com/forever/experience-calculator?level=40
++-- https://www.wowhead.com/forever/experience-calculator?level=57
++-- Zero-difference divisors: https://azerothtools.com/forever/leveling-calculator
++-- Dungeon multiplier: Blizzard Nov 8 (40% -> 60% Classic Era):
++-- https://us.forums.blizzard.com/en/wow/t/the-majority-wants-increased-dungeon-xp/2406555/254
++-- Dungeon trivial-party rule (Dec 18):
++-- https://us.forums.blizzard.com/en/wow/t/wow-forever-hotfixes-december-18-2026/2403040/1
++-- Blizzard corrected the lower-level penalty to each player's own level:
++-- https://us.forums.blizzard.com/en/wow/t/the-wow-forever-podcast-episode-3-dive-into-dungeons-with-devs-ft-hammerdancegaming/2376010/20
++-- This is a nominal estimate, not a per-NPC server award table.
++local function grayLevel(level)
++    if level<=5 then return 0 end
++    if level<=39 then return level-5-floor(level/10) end
++    return level-1-floor(level/5)
 +end
- -- Exact Myzrael chain; the Alliance #653 older record is corroborated
- -- by the current Forever quest series, but its XP remains archived.
- -- https://questing.wiki/wow-forever/quests/series/653/
-@@ -2857,6 +3340,10 @@
-         return place
-     end
-     return function(area,q)
-+        if q==5250 and area==702 and AT.GetLevelGuideZinMalorForecast(q,(AT.ForeverLevelGuideQuests or {})[q],71619)
-+            and zones[1438] and zones[1438].name=="Teldrassil" then
-+            return {key="zone:1438",label="Teldrassil",previewMap=1438}
-+        end
-         local linked=AT.ForeverDungeonsForQuest and AT.ForeverDungeonsForQuest(q)
-         if linked and #linked==1 then
-             local dungeon=dungeons[dungeonKey(linked[1])]
-@@ -4323,6 +4810,11 @@
- -- Never infer from the title of a quest or from the class category alone.
- -- Reuse the same exact faction receipt in cold browsing and ranked census.
- function AT.GetLevelGuideExactForecastFaction(q,d,build)
-+    local clan=AT.GetLevelGuideCentaurForecastRule(q,d,build)
-+    if clan and clan[11]>0 then return clan[11] end
-+    local dust=AT.GetLevelGuideDustwallowForecast(q,d,build)
-+    if dust then return dust[12] end
-+    if AT.GetLevelGuideAllianceStoryForecast(q,d,build) then return 1 end
-     local row=build==71619 and forecastQuestSide71619[q]
-     if row and d and d[1]==row[1] and d[2]==row[2] and d[3]==row[3]
-         and d[4]==row[4] and d[5]==row[5] and d[9]==row[6] then return row[7] end
-@@ -7054,7 +7546,13 @@
-             p,outdoors=zones[fieldPoints.attunementRaidForecast[14]],true
-             fieldPoints.forecastOnlyArea=true
-         end
--        if not raidOrPvP or stormwindAttunement or fieldPoints.attunementRaidForecast or fieldPoints.hordeAttunement and tag==62 or skullMap or wildhammer or q==7841 and h and side==2 and area==47 then
-+        fieldPoints.darrowshire=fieldPoints.currentContactBuild71619 and AT.GetLevelGuideDarrowshireForecast(q,d,71619)
-+        if fieldPoints.darrowshire and q==5721 then
-+            -- The scripted battle occurs outdoors but requires a group.
-+            -- Include a passive ledger record, never a new live quest action.
-+            p,outdoors=zones[1423],true;fieldPoints.forecastOnlyArea=true
-+        end
-+        if not raidOrPvP or stormwindAttunement or fieldPoints.attunementRaidForecast or fieldPoints.hordeAttunement and tag==62 or fieldPoints.darrowshire and q==5721 or skullMap or wildhammer or q==7841 and h and side==2 and area==47 then
-             if not p and not outdoors and h then
-                 local map=field(h,"targetMap") or safe(Q and Q.GetQuestUiMapID,q,false)
-                 p=positive(map) and dungeonMaps[map] or nil
-@@ -7091,6 +7589,14 @@
-                     and zones[AT.GetLevelGuideNewZoneWorkChart(q,d,71619)]
-                 or area and categories[area] or choose(known[q]) or h and zones[h.destination]
-                 or recordedStartZone(q,h~=nil)
-+            if side==1 and q==5250 and fieldPoints.currentContactBuild71619
-+                and AT.GetLevelGuideZinMalorForecast(q,d,71619) and not p and zones[1438] then
-+                -- Daryn's outdoor Rut'theran breadcrumb has no bundled
-+                -- category-to-zone join. Restore the passive Teldrassil
-+                -- census only; preserve genuine native offer/held placement.
-+                p,outdoors=zones[1438],true
-+                if not (h or liveStart or gossipOffer) then fieldPoints.forecastOnlyArea=true end
++local function zeroDifference(level)
++    if level<=7 then return 5 elseif level<=9 then return 6 elseif level<=11 then return 7
++    elseif level<=15 then return 8 elseif level<=19 then return 9 elseif level<=29 then return 11
++    elseif level<=39 then return 12 elseif level<=44 then return 13 elseif level<=49 then return 14
++    elseif level<=54 then return 15 else return 16 end
++end
++local function levelXP(player,mob)
++    if mob<=grayLevel(player) then return 0 end
++    if mob>=player then return floor((5*player+45)*(1+.05*min(mob-player,4))+.5) end
++    return max(0,floor((5*mob+45)*(1-(player-mob)/zeroDifference(player))+.5))
++end
++local function targetXPBlocked(live)
++    if not live or live.dead then return false end
++    local controlled=read(UnitPlayerControlled,"target")
++    local denied=read(UnitIsTapDenied,"target")
++    local g=live.guid and live.guid:match("^([^-]+)-")
++    local creatureType=read(UnitCreatureType,"target")
++    local critter=str(_G.CREATURE_TYPE_CRITTER)
++    return controlled==true or denied==true or (g and g~="Creature" and g~="Vehicle")
++        or (critter and creatureType==critter)
++        or live.classification=="trivial" or read(UnitIsTrivial,"target")==true
++end
++local partyBonus={[1]=1,[2]=1,[3]=1.1667,[4]=1.3,[5]=1.4}
++local function modeledXP(live,remaining)
++    if not live or live.dead then return end
++    local p=num(read(UnitLevel,"player"))
++    if not p or p%1~=0 or p<1 or p>=60 or live.level>63 then return end
++    if targetXPBlocked(live) then return 0,0,"This target is not currently XP-eligible." end
++    local base=levelXP(p,live.level)
++    if base==0 then return 0,0,"This target is too low-level to award experience." end
++    -- Never guess through unavailable or protected eligibility fields.
++    if read(UnitPlayerControlled,"target")~=false or read(UnitIsTapDenied,"target")~=false then return end
++    if live.classification=="elite" or live.classification=="rareelite" then base=base*2
++    elseif live.classification~="normal" and live.classification~="rare" then return end
++    local _,_,size,raid=playerContext()
++    if size==nil or raid then return end
++    local ok,inside,kind=pcall(IsInInstance)
++    if not ok or not plain(inside) or not plain(kind) or type(inside)~="boolean" then return end
++    if inside and kind~="party" then return end
++    if inside then base=base*.60 end
++    local mixed=false
++    if size>0 then
++        if size<2 or size>5 or size%1~=0 then return end
++        for i=1,size-1 do
++            local member=num(read(UnitLevel,"party"..i))
++            if not member or member<1 or member>60 or member%1~=0 then return end
++            if live.level<=grayLevel(member) then
++                if inside then return 0,0,"No dungeon kill XP when a party member finds the enemy trivial." end
++                return -- outdoor extreme-level participation has no exact award proof
 +            end
-             if fieldPoints.hordeAttunement and fieldPoints.hordeAttunement[11]
-                 and not (h or liveStart or gossipOffer or carried or unlistedBag) then
-                 local chart=zones[fieldPoints.hordeAttunement[11]]
-@@ -7803,6 +8309,25 @@
-                         if AT.IsLevelGuideHordeFieldHandoffPast(q,d,71619,data,done,held,listedQuestIDs) then
-                             fieldPoints.exteriorForecastOkay=false
-                         end
-+                        if AT.IsLevelGuideDarrowshirePast(q,d,71619,data,done,held,listedQuestIDs) then
-+                            fieldPoints.exteriorForecastOkay=false
-+                        end
-+                        if AT.IsLevelGuideZinMalorPast(q,d,71619,data,done,held,listedQuestIDs) then
-+                            fieldPoints.exteriorForecastOkay=false
-+                        end
-+                        if AT.IsLevelGuideCentaurForecastPast(q,d,71619,data,done,held,listedQuestIDs,side) then
-+                            fieldPoints.exteriorForecastOkay=false
-+                        end
-+                        if AT.IsLevelGuideDustwallowPast(q,d,71619,data,done,held,listedQuestIDs,blocked) then
-+                            fieldPoints.exteriorForecastOkay=false
-+                        end
-+                        if AT.IsLevelGuideAllianceStoryPast(q,d,71619,data,done,held,listedQuestIDs)
-+                            or q==526 and AT.GetLevelGuideAllianceStoryForecast(q,d,71619) then
-+                            -- 321's authored successor is 324. The alternate
-+                            -- 526 is represented only if actually held/offered;
-+                            -- do not add both possible payout rows.
-+                            fieldPoints.exteriorForecastOkay=false
-+                        end
-                         local attunement=AT.GetLevelGuideBurningAttunementForecast(q,d,71619)
-                         local nextAttune=attunement and attunement[11]
-                         while nextAttune and nextAttune>0 do
-@@ -7865,6 +8390,65 @@
-                         end
-                     end
-                 end
-+                fieldPoints.zinMalorPending=nil
-+                do
-+                    local zin=fieldPoints.currentContactBuild71619 and AT.GetLevelGuideZinMalorForecast(q,d,71619)
-+                    if zin then
-+                        -- Only the passive census receives this forecast
-+                        -- receipt. No relaxation of actual pickup checks.
-+                        fieldPoints.zinMalorPending=not (h or liveOffer) and zin[9]~=nil
-+                            and (not AT.GetLevelGuideZinMalorForecast(zin[9],data[zin[9]],71619)
-+                                or done(zin[9])~=true or listedQuestIDs[zin[9]] or held[zin[9]]) or false
-+                    end
-+                end
-+                fieldPoints.centaurForecastPending=nil
-+                do
-+                    local rule=fieldPoints.currentContactBuild71619 and AT.GetLevelGuideCentaurForecastRule(q,d,71619)
-+                    if rule and #rule[13]>0 then
-+                        local priors=AT.GetLevelGuideCentaurForecastPriors(rule,data,71619,side)
-+                        fieldPoints.centaurForecastPending=false
-+                        if not (h or liveOffer) then
-+                            if not priors then fieldPoints.centaurForecastPending=true
-+                            else
-+                                for _,prior in ipairs(priors) do
-+                                    if done(prior)~=true or held[prior] or listedQuestIDs[prior] then
-+                                        fieldPoints.centaurForecastPending=true;break
-+                                    end
-+                                end
-+                            end
-+                        end
-+                    end
-+                end
-+                fieldPoints.dustwallowPending=nil
-+                do
-+                    local dust=fieldPoints.currentContactBuild71619 and AT.GetLevelGuideDustwallowForecast(q,d,71619)
-+                    if dust then
-+                        fieldPoints.dustwallowPending=not (h or liveOffer)
-+                            and AT.GetLevelGuideDustwallowForecastPending(q,dust,data,done,held,listedQuestIDs) or false
-+                    end
-+                end
-+                fieldPoints.allianceStoryPending=nil
-+                do
-+                    local story=fieldPoints.currentContactBuild71619 and AT.GetLevelGuideAllianceStoryForecast(q,d,71619)
-+                    if story then
-+                        fieldPoints.allianceStoryPending=false
-+                        if not (h or liveOffer) and #story[9]>0 then
-+                            fieldPoints.allianceStoryPending=true
-+                            for _,prior in ipairs(story[9]) do
-+                                if AT.GetLevelGuideAllianceStoryForecast(prior,data[prior],71619)
-+                                    and done(prior)==true and not (listedQuestIDs[prior] or held[prior]) then
-+                                    fieldPoints.allianceStoryPending=false;break
-+                                end
-+                            end
-+                        end
-+                    end
-+                end
-+                fieldPoints.darrowshirePending=false
-+                if fieldPoints.darrowshire and not h and not liveOffer then
-+                    for _,prior in ipairs(fieldPoints.darrowshire[8]) do
-+                        if done(prior)~=true then fieldPoints.darrowshirePending=true;break end
-+                    end
-+                end
-                 fieldPoints.top10Eligible=fieldPoints.exteriorForecastOkay and fieldPoints.randomTierForecastOkay and fieldPoints.mithrilForecastOkay and canConsider and fieldPoints.top10SessionEvidence and type(pickupOwner)=="table"
-                     and validName(pickupGUID) and pickupGUID:match("^Player%-%d+%-%x+$")
-                     and level==reported and historyLoaded and isDone==false and (d and plausible or not d)
-@@ -7880,8 +8464,24 @@
-                 if fieldPoints.top10Eligible and d and plausible then
-                     p.top10Catalog=p.top10Catalog or {}
-                     p.top10Catalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,top10Eligible=true,
--                        locked=not not pendingChain,held=h~=nil,offered=liveOffer==true,
-+                        locked=not not (pendingChain or fieldPoints.darrowshirePending),held=h~=nil,offered=liveOffer==true,
-                         randomTierAssigned=fieldPoints.randomTierAssigned}
-+                    if fieldPoints.zinMalorPending~=nil then
-+                        p.top10Catalog[q].locked=not not fieldPoints.zinMalorPending
-+                        p.top10Catalog[q].zinMalorReceipt=true
-+                    end
-+                    if fieldPoints.allianceStoryPending~=nil then
-+                        p.top10Catalog[q].locked=fieldPoints.allianceStoryPending
-+                        p.top10Catalog[q].allianceStoryReceipt=true
-+                    end
-+                    if fieldPoints.dustwallowPending~=nil then
-+                        p.top10Catalog[q].locked=fieldPoints.dustwallowPending
-+                        p.top10Catalog[q].dustwallowReceipt=true
-+                    end
-+                    if fieldPoints.centaurForecastPending~=nil then
-+                        p.top10Catalog[q].locked=fieldPoints.centaurForecastPending
-+                        p.top10Catalog[q].centaurReceipt=true
-+                    end
-                 end
-                 -- Passive future-level census: never grants a current offer, pin or route.
-                 if fieldPoints.exteriorForecastOkay and fieldPoints.randomTierForecastOkay and fieldPoints.mithrilForecastOkay and not fieldPoints.top10Eligible and d and plausible and positive(minLevel) and minLevel>level
-@@ -7896,7 +8496,23 @@
-                     and AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,minLevel,minLevel,factionRule,p,false,fieldPoints.shendarIntroProof) then
-                     p.top10FutureCatalog=p.top10FutureCatalog or {}
-                     p.top10FutureCatalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,top10Eligible=false,
--                        futureOnly=true,locked=not not pendingChain}
-+                        futureOnly=true,locked=not not (pendingChain or fieldPoints.darrowshirePending)}
-+                    if fieldPoints.zinMalorPending~=nil then
-+                        p.top10FutureCatalog[q].locked=not not fieldPoints.zinMalorPending
-+                        p.top10FutureCatalog[q].zinMalorReceipt=true
-+                    end
-+                    if fieldPoints.allianceStoryPending~=nil then
-+                        p.top10FutureCatalog[q].locked=fieldPoints.allianceStoryPending
-+                        p.top10FutureCatalog[q].allianceStoryReceipt=true
-+                    end
-+                    if fieldPoints.dustwallowPending~=nil then
-+                        p.top10FutureCatalog[q].locked=fieldPoints.dustwallowPending
-+                        p.top10FutureCatalog[q].dustwallowReceipt=true
-+                    end
-+                    if fieldPoints.centaurForecastPending~=nil then
-+                        p.top10FutureCatalog[q].locked=fieldPoints.centaurForecastPending
-+                        p.top10FutureCatalog[q].centaurReceipt=true
-+                    end
-                 end
-                 if not fieldPoints.forecastOnlyArea and (isDone~=true or repeatHeld)
-                     and (h or liveOffer or recordedGiver or carriedLead or locked) then
-diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
---- a/NQT/LevelGuideBatchView.lua
-+++ b/NQT/LevelGuideBatchView.lua
-@@ -3851,6 +3851,9 @@
-     [98915]={50,60,16606,0,"ffffffffffffffff","Theramore Advanced Care Package",{{6,2799,5}}},
- }
- local function resourceDefinition71619(q,d,build)
-+    local clan=read(AT.GetLevelGuideCentaurForecastRule,q,d,build)
-+    if clan and clan[9]>0 and clan[10]>0 then return {{6,clan[9],clan[10]}} end
-+    if not clan and read(AT.IsLevelGuideCentaurForecastKnownID,q,build) then return false end
-     local r=build==71619 and forecastResource71619[q]
-     if not r then return end
-     if not (d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
-@@ -4021,6 +4024,24 @@
-     [93773]={54,58,616,0,"ffffffffffffffff","The Pact",3699}, -- https://questing.wiki/wow-forever/quests/93773/
- }
- function AT.GetLevelingForecastTransferMinutes(record,d,build,side)
-+    local dust=record and not record.held and read(AT.GetLevelGuideDustwallowForecast,record.id,d,build)
-+    if dust and dust[12]==side and type(dust[10])=="number" and record.name==d[9] and record.level==d[2] then
-+        return dust[10]/420
-+    end
-+    if side==1 and record and not record.held then
-+        local story=read(AT.GetLevelGuideAllianceStoryForecast,record.id,d,build)
-+        if story and type(story[10])=="number" and story[10]>0 and record.name==d[9] and record.level==d[2] then
-+            return story[10]/420 -- same-world direct chart, not route promise
++            if member~=p then mixed=true end
 +        end
++        -- Forever's level adjustment uses each player's own level.
++        -- For mixed parties, an even-share scenario is an estimate only;
++        -- actual server split/presence and participation may differ.
++        base=base*partyBonus[size]/size
 +    end
-+    if side==1 and record and not record.held then
-+        local z=read(AT.GetLevelGuideZinMalorForecast,record.id,d,build)
-+        if z and type(z[10])=="number" and record.name==d[9] and record.level==d[2] then return z[10]/420 end
-+    end
-+    if record and not record.held then
-+        local r=read(AT.GetLevelGuideDarrowshireForecast,record.id,d,build)
-+        if r and type(r[9])=="number" and r[9]>0 and record.name==d[9] and record.level==d[2] then return r[9]/420 end
-+    end
-     if side==2 and record and not record.held then
-         local h=read(AT.GetLevelGuideHordeFieldHandoffForecast,record.id,d,build)
-         if h and h[10]~="unknown" and h[11]>0 and record.name==d[9] and record.level==d[2] then return h[11]/420 end
-@@ -4162,6 +4183,40 @@
-         local smith=read(AT.GetLevelGuideMithrilForecastRule,record.id,data,build)
-         if smith and record.id==2757 then return nil,"unknown" end -- cross-continent route/time not measured
-         local base=dungeon and 15 or 3
-+        local dust=read(AT.GetLevelGuideDustwallowForecast,record.id,data,build)
-+        if dust and dust[12]==side and record.name==data[9] and record.level==data[2] then
-+            if dust[11]=="unknown" or record.held then return nil,"unknown" end
-+            return base+dust[10]/420,"model"
-+        end
-+        local story=side==1 and read(AT.GetLevelGuideAllianceStoryForecast,record.id,data,build)
-+        if story and record.name==data[9] and record.level==data[2] then
-+            if story[11]=="unknown" then return nil,"unknown" end
-+            if story[11]=="handoff" then
-+                if record.held then return nil,"unknown" end
-+                return base+story[10]/420,"model"
++    base=max(1,floor(base+.5))
++    local pool,known=read(GetXPExhaustion)
++    if not known or (pool~=nil and not num(pool)) then return end
++    -- Display current rested bonus and model its depletion over subsequent
++    -- kills (the client pool is total rested-award XP, twice the bonus).
++    local bonus=max(0,floor((num(pool) or 0)/2))
++    local nextAward=base+min(base,bonus)
++    local count=max(ceil(remaining/(2*base)),ceil((remaining-bonus)/base))
++    local detail="Level-based estimate. Actual kill XP takes priority; tag, participation and other bonuses may change the award."
++    if size>0 then detail=detail..(mixed and " Mixed-level estimate assumes an even share among eligible members." or " Assumes all same-level party members share the kill.") end
++    return nextAward,count,detail
++end
++
+ local widget,grip
+ local events=CreateFrame("Frame")
+ local listening=false
+ local wantedEvents={"PLAYER_ENTERING_WORLD","PLAYER_TARGET_CHANGED","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP","PLAYER_MAX_LEVEL_UPDATE",
+-    "CHAT_MSG_COMBAT_XP_GAIN","UNIT_HEALTH","GROUP_ROSTER_UPDATE","ZONE_CHANGED_NEW_AREA","UPDATE_EXHAUSTION"}
++    "CHAT_MSG_COMBAT_XP_GAIN","UNIT_HEALTH","UNIT_FLAGS","UNIT_FACTION","GROUP_ROSTER_UPDATE","ZONE_CHANGED_NEW_AREA","UPDATE_EXHAUSTION"}
+ local registered={}
+ local function enabled()return AT.db and AT.db.enabled~=false and AT.db.killToLevelEnabled==true end
+ local minSize,maxSize=136,340
+@@ -515,7 +606,7 @@
+     else
+         local remaining=max(0,maximum-xp)
+         local row=shown and samples[shown.key]
+-        if row and row.at and t>=row.at and t-row.at<=1200 and #row>0 then
++        if row and row.at and t>=row.at and t-row.at<=1200 and #row>0 and not targetXPBlocked(live) then
+             activeRow=row
+             local sum=0;for _,n in ipairs(row)do sum=sum+n end
+             local average=sum/#row
+@@ -525,9 +616,20 @@
+             widget.sampleMessage=(row.estimated and "Estimated from the recently observed target and named kill XP. " or
+                 "Average of recent matched kill XP. ")..compact(remaining).." XP remaining. Bonuses can change the estimate."
+         elseif live then
+-            widget.sampleMessage="Kill this target once to calibrate XP."
++            local award,count,message=modeledXP(live,remaining)
++            if award==0 then
++                killText="No XP"
++                xpText="0 XP/kill"
++                widget.sampleMessage=message
++            elseif award and count then
++                killText="Est. "..(count>99999 and "99k+" or tostring(count))..(count==1 and " kill" or " kills")
++                xpText=compact(award).." XP/kill"
++                widget.sampleMessage=message
++            else
++                widget.sampleMessage="XP for this target is not available yet."
 +            end
-+            -- Collection work adds its ordinary modeled objective effort
-+            -- plus the source-backed starter/end approach where recorded.
-+        end
-+        local zin=side==1 and read(AT.GetLevelGuideZinMalorForecast,record.id,data,build)
-+        if zin and record.name==data[9] and record.level==data[2] then
-+            -- Cross-zone/continental and instance/material acquisition
-+            -- have no reliable measured duration. Do not treat a long
-+            -- supplied-item delivery as a generic one-item collection.
-+            if zin[10]==false then return nil,"unknown" end
-+            if type(zin[10])=="number" and not record.held then
-+                return base+zin[10]/420,"model" -- direct local chart only
-+            end
-+        end
-+        local darrowshire=read(AT.GetLevelGuideDarrowshireForecast,record.id,data,build)
-+        if darrowshire and record.name==data[9] and record.level==data[2] then
-+            -- Unknown group battle, skull conversion effort, conflicting
-+            -- older travel locations: keep XP but no invented solo timing.
-+            if darrowshire[9]==false then return nil,"unknown" end
-+            if type(darrowshire[9])=="number" and not record.held then
-+                return base+darrowshire[9]/420,"model" -- supplied item, direct chart approach only
-+            end
-+        end
-         local training=not record.held and read(AT.GetLevelGuideFlightTrainingForecast,record.id,data,build)
-         if training and side==training[6] and record.name==data[9] and record.level==data[2] then
-             -- Supplied items and conversation/local handoffs have no
-@@ -4194,6 +4249,11 @@
-             end
-         end
-         local challenge=id(playerLevel) and id(record.level) and 1+.14*math.max(0,record.level-playerLevel-3) or 1
-+        if story and record.id==98 and not record.held then
-+            -- Current Forever Wowhead observed 88.33% ring drop.
-+            -- Expected kill effort, not guaranteed drop or spawn wait.
-+            return (base+.5/.8833)*challenge+transfer,"model"
-+        end
-         local shendar=read(AT.GetLevelGuideShendarForecast,record.id,data,build)
-         if shendar and not record.held and record.name==data[9] and record.level==data[2] then
-             if record.id==92514 or record.id==93461 then return 3,"model" end -- local conversations
-@@ -4401,6 +4461,14 @@
-             end
+         else
+-            widget.sampleMessage="Select an XP-awarding target and kill it to calibrate."
++            widget.sampleMessage="Select an XP-awarding enemy."
          end
      end
-+    function AT.ReadLevelGuideForecastFactionReaction(id)
-+        local f=read(C_Reputation and C_Reputation.GetFactionDataByID,id)
-+        if ordinary(f) and type(f)=="table" and ordinary(f.factionID)
-+            and f.factionID==id and ordinary(f.isHeader) and f.isHeader==false and ordinary(f.reaction)
-+            and type(f.reaction)=="number" and f.reaction>=1 and f.reaction<=8
-+            and f.reaction%1==0 then return f.reaction end
-+        return false
-+    end
-     function AT.GetLevelingTop10ZoneTotals(snapshot,scope)
-         local result={}
-         if not AT.IsLevelingTop10SnapshotEligible(snapshot) then return result end
-@@ -4411,6 +4479,14 @@
-         if build~=71542 and build~=71619 then return result end
-         local byName,byMap,records,witnesses,forecastNodes={},{},{},{},{}
-         local resourceReactions,purse={},nil
-+        local function resourceReaction(id)
-+            local reaction=resourceReactions[id]
-+            if reaction==nil then
-+                reaction=AT.ReadLevelGuideForecastFactionReaction(id)
-+                resourceReactions[id]=reaction
-+            end
-+            return reaction
-+        end
-         local purseRead=false
-         snapshot.levelingForecastMoneyRelevant=nil
-         local forecastMaterialCounts={}
-@@ -4430,15 +4506,7 @@
-                             and coins<=9007199254740991 and coins%1==0 then purse=coins end
-                     end
-                 elseif r[1]==6 then
--                    local reaction=resourceReactions[r[2]]
--                    if reaction==nil then
--                        local f=read(C_Reputation and C_Reputation.GetFactionDataByID,r[2])
--                        if ordinary(f) and type(f)=="table" and ordinary(f.factionID)
--                            and f.factionID==r[2] and ordinary(f.isHeader) and f.isHeader==false and ordinary(f.reaction)
--                            and type(f.reaction)=="number" and f.reaction>=1 and f.reaction<=8
--                            and f.reaction%1==0 then reaction=f.reaction else reaction=false end
--                        resourceReactions[r[2]]=reaction
--                    end
-+                    local reaction=resourceReaction(r[2])
-                     if reaction==false or reaction<r[3] then covered=false end
-                 end
-             end
-@@ -4493,6 +4561,41 @@
-                     and (q.held or q.status=="Pick up") and safeTitle(q.name) and id(q.min) and id(q.level) then
-                     records[q.id]={place=p,record={id=q.id,name=q.name,min=q.min,level=q.level,
-                         held=q.held,offered=q.status=="Pick up",top10Eligible=true}}
-+                end
-+            end
-+        end
-+        -- The rival-clan quests are a single coherent plan, not two
-+        -- simultaneous payouts. Choose a unique observed Friendly clan, or
-+        -- a unique held clan quest when standings do not select one. Do not
-+        -- infer allegiance from a tooltip, historical completion or atWar.
-+        snapshot.levelingForecastCentaurStanding=nil
-+        local centaurMaps,clanRows,heldClan,heldConflict={}, {},nil,false
-+        if build==71619 then
-+            for qid,entry in pairs(records) do
-+                local d=(AT.ForeverLevelGuideQuests or {})[qid]
-+                local r=read(AT.GetLevelGuideCentaurForecastRule,qid,d,build)
-+                if r and r[9]>0 then
-+                    clanRows[qid]=r;if id(entry.place.map) then centaurMaps[entry.place.map]=true end
-+                    local held=entry.record.held and snapshot.listedQuestIDs and snapshot.listedQuestIDs[qid]
-+                    if held and r[12]~="repeat" then
-+                        if heldClan and heldClan~=r[9] then heldConflict=true else heldClan=r[9] end
-+                    end
-+                end
-+            end
-+            if next(clanRows) then
-+                local gel,mag=resourceReaction(92),resourceReaction(93)
-+                local gelFriendly=gel~=false and gel>=5
-+                local magFriendly=mag~=false and mag>=5
-+                local choice=gelFriendly~=magFriendly and (gelFriendly and 92 or 93)
-+                    or not heldConflict and heldClan or nil
-+                snapshot.levelingForecastCentaurStanding={[92]=gel,[93]=mag,choice=choice}
-+                local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
-+                local otherBuy=choice==92 and (side==1 and 93226 or 94872) or choice==93 and (side==1 and 93227 or 94873)
-+                for qid,r in pairs(clanRows) do
-+                    local record=records[qid].record
-+                    local oppositePaid=r[12]=="buy" and otherBuy and snapshot.completed and snapshot.completed[otherBuy]==true
-+                        and not (record.held or record.offered)
-+                    if not choice or r[9]~=choice or r[12]=="repeat" or oppositePaid then records[qid]=nil end
-                 end
-             end
-         end
-@@ -4625,6 +4728,9 @@
-                         and exactData[9]=="Tabetha's Task" then contact(1445) end
-                     local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
-                     if p.kind=="zone" and exactData then contact(p.map) end
-+                    if side==1 and qid==5247 and read(AT.GetLevelGuideZinMalorForecast,qid,exactData,build) then
-+                        contact(1423) -- Aurora's actual start/return; Dire Maul water objective
-+                    end
-                     -- Both the recorded outdoor work chart and exact
-                     -- faction's pickup chart are related dungeon prep;
-                     -- count each payout only once per zone.
-@@ -4746,11 +4852,35 @@
-                     fitData={};for k,v in pairs(exactData) do fitData[k]=v end
-                     fitData[4]=1
-                 end
-+                if exactData and qid==5721 and read(AT.GetLevelGuideDarrowshireForecast,qid,exactData,build) then
-+                    fitData={};for k,v in pairs(exactData) do fitData[k]=v end
-+                    fitData[4]=1 -- outdoor group battle, no solo qualification
-+                end
-                 local instance=not referral and #dungeonNames>0 and (byName[dungeonNames[1]] or true) or nil
-                 local minutes,timing=AT.EstimateTop10QuestMinutes(r,q,exactData,not necklaceCity and not royalCity and not referral and #dungeonNames>0,rewardLevel,build,
-                     snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2,forecastMaterialCounts)
--                local fit=AT.ClassifyLevelingOptimalQuest and AT.ClassifyLevelingOptimalQuest(r,q,fitData,snapshot,instance)
-+                local clan=read(AT.GetLevelGuideCentaurForecastRule,qid,exactData,build)
-+                if clan and clan[9]>0 and clan[10]>0 then
-+                    local reaction=resourceReaction(clan[9])
-+                    if reaction==false or reaction<clan[10] then minutes,timing=nil,"unknown"
-+                    elseif (clan[12]=="escort" or qid==92844 or qid==92873)
-+                        and timing~="Wowhead" and not (q and q.status=="Turn in") then
-+                        -- Escort waves and the 426-bone scripts have no
-+                        -- measured duration: a bone is not one defeated mob.
-+                        minutes,timing=nil,"unknown"
-+                    elseif clan[12]=="remote" and timing~="Wowhead" and not (q and q.status=="Turn in") then minutes,timing=nil,"unknown"
-+                    elseif type(clan[14])=="number" and not r.held and timing~="Wowhead" then
-+                        minutes,timing=3+clan[14]/420,"model"
-+                    end
-+                end
-+                local signedChainReceipt=r.zinMalorReceipt==true and read(AT.GetLevelGuideZinMalorForecast,qid,exactData,build)
-+                    or r.allianceStoryReceipt==true and read(AT.GetLevelGuideAllianceStoryForecast,qid,exactData,build)
-+                    or r.dustwallowReceipt==true and read(AT.GetLevelGuideDustwallowForecast,qid,exactData,build)
-+                    or r.centaurReceipt==true and read(AT.GetLevelGuideCentaurForecastRule,qid,exactData,build)
-+                local fit=AT.ClassifyLevelingOptimalQuest and AT.ClassifyLevelingOptimalQuest(r,q,fitData,snapshot,instance,
-+                    signedChainReceipt and r.locked==false or nil)
-                 local locked=r.locked or q and q.locked
-+                if signedChainReceipt then locked=r.locked end -- forecast receipt only
-                 local openFit=locked and exactData and AT.ClassifyLevelingOptimalQuest
-                     and AT.ClassifyLevelingOptimalQuest(r,q,fitData,snapshot,instance,true) or fit
-                 local prerequisiteFit=exactData and AT.ClassifyLevelingOptimalQuest
-@@ -4758,11 +4888,16 @@
-                 local resourceCovered,fee=false,0
-                 if openFit and openFit.bucket=="now" or prerequisiteFit and prerequisiteFit.bucket=="now" then
-                     resourceCovered,fee=resourceState(qid,exactData)
-+                    if clan and (not minutes or clan[12]=="escort" and not r.held and not r.offered) then resourceCovered=false end
-                     if qid==2757 and not minutes and read(AT.GetLevelGuideMithrilForecastRule,qid,exactData,build) then resourceCovered=false end
-                     if qid==627 and not minutes and read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build) then resourceCovered=false end
-                     if not minutes and (qid==2925 or qid==2931) and exterior then resourceCovered=false end
-                     if not minutes and (read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
--                        or read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)) then
-+                        or read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
-+                        or read(AT.GetLevelGuideDarrowshireForecast,qid,exactData,build)
-+                        or read(AT.GetLevelGuideZinMalorForecast,qid,exactData,build)
-+                        or read(AT.GetLevelGuideAllianceStoryForecast,qid,exactData,build)
-+                        or read(AT.GetLevelGuideDustwallowForecast,qid,exactData,build)) then
-                         resourceCovered=false -- uncertain travel cannot inflate the solo XP rate
-                     end
-                 end
-@@ -4786,7 +4921,9 @@
-                     -- Count the same reward once per zone, even when it
-                     -- has multiple dungeon memberships or duplicate starts.
-                     local variant=not distinctStage and not read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build)
--                        and q and q.variantKey
-+                        and not read(AT.GetLevelGuideAllianceStoryForecast,qid,exactData,build)
-+                        and not read(AT.GetLevelGuideDustwallowForecast,qid,exactData,build)
-+                        and not read(AT.GetLevelGuideCentaurForecastRule,qid,exactData,build) and q and q.variantKey
-                     if not zone.seen[qid] and not (variant and zone.seen[variant]) then
-                         zone.seen[qid]=true
-                         if variant then zone.seen[variant]=true end
-@@ -4957,6 +5094,52 @@
-                     all({94997})
-                 end
-             end
-+            local clan=read(AT.GetLevelGuideCentaurForecastRule,qid,n.data,build)
-+            if clan and #clan[13]>0 then
-+                local priors=read(AT.GetLevelGuideCentaurForecastPriors,clan,AT.ForeverLevelGuideQuests or {},build,side)
-+                if not priors then return nil end
-+                all(priors)
-+            end
-+            local dust=read(AT.GetLevelGuideDustwallowForecast,qid,n.data,build)
-+            if dust then
-+                if side~=dust[12] then return nil end
-+                local choices={}
-+                for _,v in ipairs(dust[9]) do
-+                    local d=(AT.ForeverLevelGuideQuests or {})[v]
-+                    if read(AT.GetLevelGuideDustwallowForecast,v,d,build) then choices[#choices+1]=v
-+                    elseif dust[13]=="all" then return nil end
-+                end
-+                if #dust[9]>0 and #choices==0 then return nil end
-+                if dust[13]=="any" then any(choices) else all(choices) end
-+            end
-+            local story=read(AT.GetLevelGuideAllianceStoryForecast,qid,n.data,build)
-+            if story then
-+                if side~=1 then return nil end
-+                local choices={}
-+                for _,v in ipairs(story[9]) do
-+                    local data=AT.ForeverLevelGuideQuests or {}
-+                    if read(AT.GetLevelGuideAllianceStoryForecast,v,data[v],build) then choices[#choices+1]=v end
-+                end
-+                if #story[9]>0 and #choices==0 then return nil end
-+                any(choices) -- only 322 has two independently valid options
-+            end
-+            local zin=read(AT.GetLevelGuideZinMalorForecast,qid,n.data,build)
-+            if zin then
-+                if side~=1 then return nil end
-+                if zin[9] then
-+                    local data=AT.ForeverLevelGuideQuests or {}
-+                    if not read(AT.GetLevelGuideZinMalorForecast,zin[9],data[zin[9]],build) then return nil end
-+                    all({zin[9]})
-+                end
-+            end
-+            local darrowshire=read(AT.GetLevelGuideDarrowshireForecast,qid,n.data,build)
-+            if darrowshire then
-+                for _,prior in ipairs(darrowshire[8]) do
-+                    local data=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[prior]
-+                    if not read(AT.GetLevelGuideDarrowshireForecast,prior,data,build) then return nil end
-+                    all({prior})
-+                end
-+            end
-             local handoff=read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,n.data,build)
-             if handoff then
-                 if side~=2 then return nil end
-@@ -5064,7 +5247,8 @@
-                 local optional=forecastOptionalBreadcrumb71619(qid,n.data,n.place,build)
-                 local matchedOptional=false
-                 for _,v in ipairs(db.GuideChainPredecessors and db.GuideChainPredecessors[qid] or {}) do
--                    if optional and v==optional then matchedOptional=true
-+                    if optional and v==optional or zin and qid==5244 and (v==5249 or v==5250)
-+                        and read(AT.GetLevelGuideZinMalorForecast,v,AT.ForeverLevelGuideQuests[v],build) then matchedOptional=true
-                     elseif id(v) and v~=qid and not (AT.QuestSearchDifferentEligibility and AT.QuestSearchDifferentEligibility[v]==qid
-                         or AT.QuestSearchUnpaired and AT.QuestSearchUnpaired[v]==qid) then candidates[#candidates+1]=v end
-                 end
-@@ -5281,6 +5465,13 @@
-             end
-             z.seen,z.entries=nil,nil
-         end
-+        local stand=snapshot.levelingForecastCentaurStanding
-+        if stand then
-+            for map in pairs(centaurMaps) do
-+                local z=result["zone:"..map]
-+                if z then z.centaurChoice=stand.choice or false end
-+            end
-+        end
-         AT.RefreshLevelingZoneRankingScores(result,level,snapshot)
-         return result
+     setWidgetValues(killText,xpText)
+@@ -564,7 +666,7 @@
+     elseif event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
+         context=nil;clearObservations()
+     elseif event=="PLAYER_XP_UPDATE" and (not plain(payload) or (payload~=nil and payload~="player")) then return
+-    elseif event=="UNIT_HEALTH" and (not plain(payload) or payload~="target") then return
++    elseif (event=="UNIT_HEALTH" or event=="UNIT_FLAGS" or event=="UNIT_FACTION") and (not plain(payload) or payload~="target") then return
      end
-@@ -5297,6 +5488,12 @@
-         end
-         return false
-     end
-+    function AT.CheckLevelingForecastCentaurChange(s)
-+        local prior=s and s.levelingForecastCentaurStanding
-+        if type(prior)~="table" or not AT.IsLevelingTop10SnapshotEligible(s) then return false end
-+        return AT.ReadLevelGuideForecastFactionReaction(92)~=prior[92]
-+            or AT.ReadLevelGuideForecastFactionReaction(93)~=prior[93]
-+    end
-     function AT.InvalidateLevelingZoneOpportunityStats(s)
-         if s==opportunitySnapshot then opportunitySnapshot,opportunityTotals=nil,nil end
-     end
-@@ -5305,7 +5502,7 @@
-         local who=characterKey()
-         if not AT.IsLevelingTop10SnapshotEligible(s) then return {} end
-         if opportunitySnapshot==s and opportunityOwner==AT.char and opportunityGUID==who and opportunityLevel==s.level
--            and not AT.CheckLevelingForecastMaterialChange(s) then
-+            and not AT.CheckLevelingForecastMaterialChange(s) and not AT.CheckLevelingForecastCentaurChange(s) then
-             AT.RefreshLevelingZoneRankingScores(opportunityTotals,s.level,s)
-             return opportunityTotals
-         end
-@@ -16764,7 +16961,20 @@
-         return solo and s and w.journeyStrategy=="balanced" and s.listedQuestCount==0
-             and self:ReviewIdentity(s,solo) or false
-     end
-+    -- A filtered clan forecast must not advertise an excluded rival as
-+    -- the next speculative contact. Actual held/confirmed work stays visible.
-+    function comparison:CentaurForecastVisible(s,a,row,z)
-+        if not (a and row and id(row.id)) then return true end
-+        local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[row.id]
-+        local clan=read(AT.GetLevelGuideCentaurForecastRule,row.id,d,71619)
-+        if not clan or clan[9]==0 then return true end
-+        z=z or (AT.GetLevelingZoneOpportunityStats(s))[a.id]
-+        if not z or z.centaurChoice==nil or z.forecastByID and z.forecastByID[row.id] then return true end
-+        local q=a.sources and a.sources[row.id] and a.sources[row.id].quest
-+        return row.actionable==true or q and q.confirmed==true and (q.held==true or q.status=="Pick up") or false
-+    end
-     function comparison:LocalContact(s,a,row,stats)
-+        if not self:CentaurForecastVisible(s,a,row,stats.zoneTotal) then return end
-         local q=AT.GetLevelingTop10CatalogQuest(a,row)
-         if not (q and row.recordedPoint and q.name==row.name and q.id==row.id
-             and not (row.projected or row.recordedObject or row.catalogRequirement
-@@ -17022,6 +17232,7 @@
-         for _,row in ipairs(area.rows) do
-             local q=AT.GetLevelingTop10CatalogQuest(area,row)
-             if q and not (comparisonStats.omit and comparisonStats.omit[row.id])
-+                and self:CentaurForecastVisible(s,area,row,comparisonStats.zoneTotal)
-                 and safeTitle(row.giver) and safeTitle(row.name) then
-                 -- First visit a signed paid prerequisite handoff if present.
-                 -- Otherwise preserve the existing prospect order within level fit.
-@@ -17636,6 +17847,10 @@
-             local c=v.stats
-             if c and c.zoneTotal then
-                 local z=c.zoneTotal
-+                if z.centaurChoice~=nil then
-+                    GameTooltip:AddLine(z.centaurChoice and ((z.centaurChoice==92 and "Gelkis" or "Magram").." clan plan; rival quests excluded.")
-+                        or "Choose a centaur clan to include its quest line. Rival paths are not added together.",.92,.77,.56,true)
-+                end
-                 local o=z.optimal
-                 if o then
-                     GameTooltip:AddLine(("Optimal now: %d quests · %s · %s"):format(o.count,top10XP(o),
-@@ -22801,6 +23016,15 @@
-         local totals=top and selected and not areaPicker.frontierMode and not showLeads
-             and areaPicker.catalogPreview and areaPicker.catalogPreview.zoneTotal
-         if totals and totals.forecastByID then
-+            if totals.centaurChoice~=nil then
-+                local visible={}
-+                for _,item in ipairs(output) do
-+                    if comparison:CentaurForecastVisible(w.result,selected,item,totals) then
-+                        visible[#visible+1]=item
-+                    elseif item==firstCheck then firstCheck=nil end
-+                end
-+                output=visible
-+            end
-             local seen,missing={},{}
-             for _,item in ipairs(output) do seen[item.id]=true end
-             for qid,r in pairs(totals.forecastByID) do
+     observe()
+     if event=="CHAT_MSG_COMBAT_XP_GAIN" then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -1133,8 +451,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2358
-+## Version: 1.5.2359
+-## Version: 1.5.2359
++## Version: 1.5.2360
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
