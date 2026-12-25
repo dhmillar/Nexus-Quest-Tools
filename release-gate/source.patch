@@ -1,1351 +1,290 @@
-diff --git a/NQT/Core.lua b/NQT/Core.lua
---- a/NQT/Core.lua
-+++ b/NQT/Core.lua
-@@ -54,6 +54,8 @@
-     friendlyNames = false,
-     enemyPlayerNames = false,
-     enemyThreatPercent = false,
-+    corpseLootPlates = true,
-+    corpseLootIconSize = 42,
-     friendlyBars = false,
-     friendlyNameSize = 16,
-     friendlyBarWidth = 64,
-@@ -215,6 +217,7 @@
-         safeInit("Town Services", AT.RefreshTownServicesWindow)
-         safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
-         safeInit("Enemy threat percentage", AT.RefreshEnemyThreatPercent)
-+        safeInit("Corpse loot plates", AT.RefreshCorpseLootPlates)
-         safeInit("Smart Buff", AT.InitSmartBuff)
-         safeInit("Druid Smart Shift", AT.InitSmartShift)
-         safeInit("Gatherer", AT.InitGatherer)
-diff --git a/NQT/CorpseLootPlates.lua b/NQT/CorpseLootPlates.lua
-new file mode 100644
---- /dev/null
-+++ b/NQT/CorpseLootPlates.lua
-@@ -0,0 +1,332 @@
-+-- A display-only replacement for the health artwork of an accessible dead
-+-- creature. Native public loot eligibility is the only source for the icon.
-+-- Never make a nameplate visible, change a CVar, target, interact or loot.
-+local _,AT=...
-+local active,driver
-+local rows,watch={},{}
-+local widgets=setmetatable({},{__mode="k"})
-+local events={"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","UNIT_HEALTH","UNIT_FLAGS",
-+    "UNIT_FACTION","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_REGEN_ENABLED",
-+    "PLAYER_REGEN_DISABLED","LOOT_READY","LOOT_OPENED","LOOT_CLOSED","LOOT_SLOT_CLEARED",
-+    "PLAYER_TARGET_CHANGED","PLAYER_SOFT_INTERACT_CHANGED","UPDATE_MOUSEOVER_UNIT"}
-+local function plain(v) return type(issecretvalue)~="function" or not issecretvalue(v) end
-+local function call(f,...)
-+    if not plain(f) or type(f)~="function" then return end
-+    local ok,v=pcall(f,...);if ok and plain(v) then return v end
-+end
-+local function field(o,k)
-+    if not plain(o) or (type(o)~="table" and type(o)~="userdata") then return end
-+    return call(function() return o[k] end)
-+end
-+local function get(o,k,...) return call(field(o,k),o,...) end
-+local function write(o,k,...)
-+    local f=field(o,k)
-+    if type(f)~="function" then return false end
-+    local ok,res=pcall(f,o,...);return ok and plain(res) and res~=false
-+end
-+local function num(v) return plain(v) and type(v)=="number" and v==v and v>=0 and v<100000 end
-+local function token(u) return plain(u) and type(u)=="string" and u:match("^nameplate%d+$")~=nil end
-+local function accessible(o)
-+    return o and get(o,"IsForbidden")==false
-+        and (not field(o,"CanBeAccessedInContext") or get(o,"CanBeAccessedInContext")==true)
-+end
-+local function writable(o)
-+    if not accessible(o) then return false end
-+    if field(o,"IsProtected") then return get(o,"IsProtected")==false end
-+    -- Older native texture/font-string regions may not expose IsProtected.
-+    local t=get(o,"GetObjectType")
-+    return (t=="Texture" or t=="FontString") and accessible(get(o,"GetParent"))
-+        and get(get(o,"GetParent"),"IsProtected")==false
-+end
-+local function plateFor(u) return call(C_NamePlate and C_NamePlate.GetNamePlateForUnit,u,false) end
-+local function bound(p)
-+    return get(p,"GetUnit") or field(p,"unitToken") or field(p,"namePlateUnitToken")
-+        or field(field(p,"UnitFrame"),"unit")
-+end
-+local function creatureGUID(g)
-+    if type(g)=="string" and #g<=128 and g:match("^Creature%-%d+%-") then return g end
-+end
-+local function guidFor(u) return creatureGUID(call(UnitGUID,u)) end
-+local function lootFor(g)
-+    if not g or type(CanLootUnit)~="function" or not plain(CanLootUnit) then return end
-+    -- Both flags are required, including the player's own right to loot.
-+    local ok,has,can=pcall(CanLootUnit,g)
-+    if ok and plain(has) and plain(can) and type(has)=="boolean" and type(can)=="boolean" then
-+        return has and can
-+    end
-+end
-+local function iconSize()
-+    local size=AT.db and AT.db.corpseLootIconSize
-+    return num(size) and math.max(24,math.min(64,math.floor(size+.5))) or 42
-+end
-+local function undoAlpha(r,part)
-+    local old=r.mask and r.mask[part]
-+    if old~=nil and writable(part) and get(part,"GetAlpha")==0 then write(part,"SetAlpha",old) end
-+    if r.mask then r.mask[part]=nil end
-+end
-+local function undoNative(r)
-+    local n=r.native
-+    if n and writable(n.icon) and get(n.icon,"GetWidth")==n.size and get(n.icon,"GetHeight")==n.size then
-+        write(n.icon,"SetSize",n.width,n.height)
-+    end
-+    r.native=nil
-+end
-+local function hideOverlay(r)
-+    local w=r.widget
-+    if w and w.owner==r then
-+        write(w.frame,"Hide");w.owner=nil
-+    end
-+    r.widget=nil
-+end
-+local function clearVisual(r)
-+    hideOverlay(r);undoNative(r)
-+    for part in pairs(r.mask or {}) do undoAlpha(r,part) end
-+end
-+local function release(u)
-+    local r=rows[u]
-+    if r then clearVisual(r) end
-+    rows[u],watch[u]=nil,nil
-+end
-+local function maskPart(r,part)
-+    if not writable(part) then return end
-+    local alpha=get(part,"GetAlpha")
-+    if not num(alpha) or alpha>1 then return end
-+    if alpha~=0 and write(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then
-+        r.mask=r.mask or {};r.mask[part]=alpha
-+    end
-+end
-+local function stockParts(p,u,parts)
-+    local stock=field(p,"UnitFrame")
-+    if not (accessible(stock) and get(stock,"GetParent")==p and field(stock,"unit")==u) then return end
-+    local bars=field(stock,"HealthBarsContainer")
-+    local bar=field(bars,"healthBar") or field(stock,"healthBar") or field(stock,"HealthBar")
-+    if not (accessible(bar) and (get(bar,"GetParent")==stock
-+        or accessible(bars) and get(bars,"GetParent")==stock and get(bar,"GetParent")==bars)) then return stock end
-+    if writable(bars) and get(bars,"GetParent")==stock and get(bar,"GetParent")==bars then parts[bars]=true end
-+    if writable(bar) then parts[bar]=true end
-+    for _,k in ipairs({"healthBarBorder","HealthBarBorder","healthBarBackground","HealthBarBackground"}) do
-+        local item=field(stock,k)
-+        if writable(item) and (get(item,"GetParent")==stock or get(item,"GetParent")==bar) then parts[item]=true end
-+    end
-+    return stock
-+end
-+local function barParts(p,u)
-+    local parts={}
-+    local custom=field(p,"unitFramePlater")
-+    local isLoaded=field(C_AddOns,"IsAddOnLoaded") or IsAddOnLoaded
-+    if custom and field(p,"unitFrame")==custom and call(isLoaded,"Plater")==true then
-+        local hp=field(custom,"healthBar")
-+        if accessible(custom) and field(custom,"PlateFrame")==p
-+            and field(custom,"namePlateUnitToken")==u and field(custom,"PlaterOnScreen")==true
-+            and get(custom,"IsVisible")==true and field(hp,"unitFrame")==custom
-+            and field(hp,"PlateFrame")==p and writable(hp) then
-+            parts[hp]=true
-+            for _,k in ipairs({"healthBarBorder","HealthBarBorder","healthBarBackground","HealthBarBackground"}) do
-+                local item=field(custom,k)
-+                if writable(item) and (get(item,"GetParent")==custom or get(item,"GetParent")==hp) then parts[item]=true end
-+            end
-+        end
-+    end
-+    -- If Plater deliberately uses the stock renderer, these are the exact
-+    -- current native parts. Mask only the health artwork, never the unit
-+    -- frame, name, raid/quest marker, click area or other addon widgets.
-+    local stock=stockParts(p,u,parts)
-+    return parts,stock
-+end
-+local function marker(p,r,stock,loot)
-+    local nativeOwner=field(stock,"SoftTargetFrame")
-+    local native=field(nativeOwner,"Icon")
-+    if native and not (accessible(nativeOwner) and get(nativeOwner,"GetParent")==stock
-+        and accessible(native) and get(native,"GetParent")==nativeOwner) then
-+        -- Native region identity is unavailable: leave it untouched, and
-+        -- don't create a potentially duplicate replacement.
-+        hideOverlay(r);undoNative(r);return
-+    end
-+    local visible=accessible(native) and get(native,"IsVisible")
-+    local alpha=accessible(native) and (field(native,"GetEffectiveAlpha")
-+        and get(native,"GetEffectiveAlpha") or get(native,"GetAlpha"))
-+    local nativeVisible=visible==true and num(alpha) and alpha>0
-+    if not loot then hideOverlay(r);undoNative(r);return end
-+    local size=iconSize()
-+    if nativeVisible then
-+        -- The shown native loot/interact cursor already occupies this
-+        -- corpse's marker. Enlarge it instead of drawing a second icon.
-+        hideOverlay(r)
-+        if r.native and (r.native.icon~=native or r.native.size~=size
-+            or get(native,"GetWidth")~=r.native.size or get(native,"GetHeight")~=r.native.size) then undoNative(r) end
-+        if not r.native and writable(native) then
-+            local w,h=get(native,"GetWidth"),get(native,"GetHeight")
-+            if num(w) and num(h) and w>0 and h>0 and w<size and h<size
-+                and write(native,"SetSize",size,size) and get(native,"GetWidth")==size and get(native,"GetHeight")==size then
-+                r.native={icon=native,width=w,height=h,size=size}
-+            end
-+        end
-+        return
-+    end
-+    undoNative(r)
-+    -- If an existing native region is unreadable, do not risk drawing
-+    -- a competing second icon over it.
-+    if native and (not accessible(native) or visible==nil or visible==true and not num(alpha)) then
-+        hideOverlay(r);return
-+    end
-+    if not accessible(p) or get(p,"IsVisible")~=true or get(p,"IsAnchoringRestricted")==true then
-+        hideOverlay(r);return
-+    end
-+    local w=widgets[p]
-+    if not w then
-+        if r.overlayRefused then return end
-+        local f=call(CreateFrame,"Frame",nil,p)
-+        if not accessible(f) or get(f,"IsProtected")~=false then r.overlayRefused=true;return end
-+        write(f,"Hide")
-+        if not write(f,"EnableMouse",false) or not write(f,"SetPoint","BOTTOM",p,"TOP",0,6) then r.overlayRefused=true;return end
-+        local tex=get(f,"CreateTexture",nil,"OVERLAY")
-+        if not accessible(tex) or not write(tex,"SetAllPoints",f) then r.overlayRefused=true;return end
-+        w={frame=f,icon=tex};widgets[p]=w
-+    end
-+    if w.owner~=r then
-+        if w.owner then w.owner.widget=nil end
-+        w.owner,r.widget=r,w
-+        -- Use the native cursor art when exposed, otherwise a standard
-+        -- game bag icon, never an invented lootability signal.
-+        if call(SetUnitCursorTexture,w.icon,r.u,nil,nil,true)~=true then
-+            if not write(w.icon,"SetTexture","Interface\\Icons\\INV_Misc_Bag_08") then
-+                hideOverlay(r);return
-+            end
-+        end
-+    end
-+    if w.size~=size then
-+        if not write(w.frame,"SetSize",size,size) then hideOverlay(r);return end
-+        w.size=size
-+    end
-+    if get(w.frame,"IsShown")~=true and not write(w.frame,"Show") then hideOverlay(r) end
-+end
-+local function update(u)
-+    local r=rows[u]
-+    if not r then return end
-+    local raw=call(UnitGUID,u)
-+    local g=creatureGUID(raw)
-+    -- Native player/pet/object GUIDs are ordinary negative evidence.
-+    -- Retire them immediately instead of wasting the delayed-frame retry
-+    -- on a crowd of friendly player nameplates.
-+    if type(raw)=="string" and not g or call(UnitIsPlayer,u)==true then release(u);return end
-+    local p=plateFor(u)
-+    if not (accessible(p) and bound(p)==u and g and call(UnitExists,u)==true and call(UnitIsPlayer,u)==false) then
-+        clearVisual(r)
-+        if r.retry>0 then r.retry=r.retry-1;watch[u]=true else watch[u]=nil end
-+        return
-+    end
-+    if r.guid and (r.guid~=g or r.plate~=p) then
-+        clearVisual(r);r.hostile=nil;r.overlayRefused=nil;r.deadRetry=nil
-+    end
-+    r.guid,r.plate=g,p
-+    if type(UnitPlayerControlled)=="function" and call(UnitPlayerControlled,u)==true then release(u);return end
-+    local dead=call(UnitIsDead,u)
-+    if dead==nil then dead=call(UnitIsDeadOrGhost,u) end
-+    if dead~=true then
-+        clearVisual(r)
-+        if dead==false then
-+            r.hostile=call(UnitCanAttack,"player",u)==true or r.hostile
-+            if (r.deadRetry or 0)>0 then r.deadRetry=r.deadRetry-1;watch[u]=true else watch[u]=nil end
-+        elseif r.retry>0 then r.retry=r.retry-1;watch[u]=true else watch[u]=nil end
-+        return
-+    end
-+    local loot=lootFor(g)
-+    local reaction=call(UnitReaction,"player",u)
-+    local mob=r.hostile or call(UnitCanAttack,"player",u)==true or loot==true
-+        or num(reaction) and reaction>=1 and reaction<=4
-+    if not mob then clearVisual(r);watch[u]=nil;return end
-+    -- This stays current after a loot is taken or a different mob reuses
-+    -- the plate. Poll only the exposed, positively dead creature rows.
-+    r.hostile=true;watch[u]=true
-+    local parts,stock=barParts(p,u)
-+    for part in pairs(r.mask or {}) do if not parts[part] then undoAlpha(r,part) end end
-+    for part in pairs(parts) do maskPart(r,part) end
-+    marker(p,r,stock,loot==true)
-+end
-+local elapsed,ticking,watchIndex=0,false,1
-+local function onTick(_,dt)
-+    elapsed=elapsed+dt
-+    if elapsed<.25 then return end
-+    elapsed=0
-+    -- No live-nameplate census or scan on every frame.
-+    local batch={}
-+    for u in pairs(watch) do batch[#batch+1]=u end
-+    if #batch>0 then
-+        table.sort(batch)
-+        if watchIndex>#batch then watchIndex=1 end
-+        for _=1,math.min(32,#batch) do
-+            update(batch[watchIndex]);watchIndex=watchIndex%#batch+1
-+        end
-+    end
-+    if not next(watch) then driver:SetScript("OnUpdate",nil);ticking=false end
-+end
-+local function wake()
-+    if driver and not ticking and next(watch) then driver:SetScript("OnUpdate",onTick);ticking=true end
-+end
-+local function add(u)
-+    if not token(u) then return end
-+    release(u);rows[u]={u=u,retry=8,mask={}}
-+    update(u);wake()
-+end
-+local function clear()
-+    for u in pairs(rows) do release(u) end
-+    if driver then driver:SetScript("OnUpdate",nil) end
-+    elapsed,ticking,watchIndex=0,false,1
-+end
-+local function seed()
-+    local list=call(C_NamePlate and C_NamePlate.GetNamePlates)
-+    if type(list)~="table" then return end
-+    for _,p in ipairs(list) do
-+        local u=bound(p)
-+        if token(u) and plateFor(u)==p and not rows[u] then add(u) end
-+    end
-+end
-+local function event(_,e,u)
-+    if not active then return end
-+    if e=="NAME_PLATE_UNIT_ADDED" then add(u)
-+    elseif e=="NAME_PLATE_UNIT_REMOVED" then if token(u) then release(u) end
-+    elseif e=="PLAYER_LEAVING_WORLD" then clear()
-+    elseif e=="PLAYER_ENTERING_WORLD" then clear();seed()
-+    elseif token(u) and rows[u] then
-+        update(u)
-+        -- A health notification can lead the actual death flag. A readable
-+        -- zero only arms a bounded retry; it never means the mob is dead.
-+        if e=="UNIT_HEALTH" and rows[u] and rows[u].hostile and not watch[u]
-+            and call(UnitHealth,u)==0 then rows[u].deadRetry=4;watch[u]=true end
-+        wake()
-+    elseif e=="UNIT_HEALTH" or e=="UNIT_FLAGS" or e=="UNIT_FACTION" then
-+        -- Some variants report a target alias instead of a nameplate token.
-+        -- Resolve only the exact observed dead GUID; don't scan live plates
-+        -- for unrelated player, pet, party or raid health notifications.
-+        if plain(u) and (u=="target" or u=="mouseover" or u=="softinteract") and call(UnitIsDead,u)==true then
-+            local g=guidFor(u)
-+            if g then for id,row in pairs(rows) do if row.guid==g then update(id);break end end;wake() end
-+        end
-+    elseif e=="PLAYER_REGEN_ENABLED" or e=="PLAYER_REGEN_DISABLED" then
-+        for id,row in pairs(rows) do row.overlayRefused=nil;update(id) end
-+        wake()
-+    else
-+        -- Loot/cursor/target events only need refresh exposed corpses and
-+        -- delayed frames. They do not enumerate unrelated world units.
-+        for id in pairs(watch) do update(id) end
-+        wake()
-+    end
-+end
-+function AT.RefreshCorpseLootPlates()
-+    local wanted=AT.db and AT.db.enabled~=false and AT.db.corpseLootPlates==true
-+        and C_NamePlate and type(CreateFrame)=="function" and true or false
-+    if wanted==active then
-+        if wanted then for u in pairs(watch) do update(u) end;wake() end
-+        return
-+    end
-+    active=wanted
-+    if wanted then
-+        if not driver then driver=CreateFrame("Frame");driver:SetScript("OnEvent",event) end
-+        -- Missing optional events in a different client must not abort
-+        -- login or subsequent module initialization.
-+        for _,e in ipairs(events) do pcall(driver.RegisterEvent,driver,e) end
-+        seed()
-+    elseif driver then
-+        driver:UnregisterAllEvents();clear()
-+    end
-+end
 diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
 --- a/NQT/LevelGuide.lua
 +++ b/NQT/LevelGuide.lua
-@@ -1597,10 +1597,38 @@
-         and place.kind=="zone" and (type(rule[10])~="table" or place.map==rule[7])
-         and (not rule[11] or outdoorAlternativeVerified(q,rule)) then return rule end
+@@ -1676,6 +1676,7 @@
+             end
+         end
+     end
++    for _,edge in ipairs(AT.GetLevelGuideHordeFieldHandoffEdges and AT.GetLevelGuideHordeFieldHandoffEdges() or {}) do edges[#edges+1]=edge end
+     return edges
  end
-+-- Blizzard's Forever product page says access to the Skyborne race
-+-- OR the Zephras Isle starting experience requires a specific account
-+-- entitlement. A native Skyborne character proves that access, but
-+-- mere zone visitation or an unrestricted cached race mask does not.
-+-- These exact Shen'dar Village introductions and follow-ups are part
-+-- of that starting experience, not a rule for every quest on the island.
+ local function outdoorPriorPaid(id,done,held)
+@@ -2392,6 +2393,101 @@
+             if type(a)~="table" or a[1]~=o[1] or a[2]~=o[2] or a[3]~=o[3] then return end
+         end
+         return r
++    end
++end
++-- Horde field chains: exact Forever 71619 quest identities (Efficient
++-- Games CC BY 4.0) plus bundled archived identities whose current
++-- individual quest pages corroborate their existence and faction.
++-- Archived XP remains archived. These facts support passive forecasts and
++-- Quest Search graph display, not speculative pickups or map pins.
++-- https://questing.wiki/wow-forever/quests/6144/ (both elite hunts)
++-- https://questing.wiki/wow-forever/quests/6145/
++-- https://questing.wiki/wow-forever/quests/3517/ (four deliveries)
++-- https://questing.wiki/wow-forever/quests/series/437/
++-- https://questing.wiki/wow-forever/quests/series/440/
++-- Work map, modeled direct approach yards (DB2 71619 chart rectangles),
++-- and supplied-item handoff versus uncertain travel/patrol are separate.
 +do
 +    local rows={
-+        [92514]={4,6,0,"aa2aaaaa4e0ab3b2",2,"Welcome to Shen'dar Village",{{3,0,1},{3,0,1}}},
-+        [93461]={4,6,0,"55155555b1354c4d",2,"Welcome to Shen'dar Village",{{3,0,1},{3,0,1}}},
-+        [92517]={4,7,0,"ffffffffffffffff",4,"The Criminal Element",{{1,251918,10},{1,255534,1}}},
-+        [92515]={4,6,0,"ffffffffffffffff",5,"The Problem With Prideclaws",{{2,252670,10}}},
-+        [93318]={4,9,1,"ffffffffffffffff",5,"WANTED: Vulgara the Insatiable",{{2,257942,1}}},
++        -- Hadrec's boat investigation and both ordinary follow-up branches.
++        [437]={10,14,130,0,5,"The Dead Fields",{{2,3622,1},{3,0,1}},{},1421,"combat",1131},
++        [438]={10,16,130,0,4,"The Decrepit Ferry",{},{437},1421,"handoff",651},
++        [439]={10,16,130,0,2,"Rot Hide Clues",{{2,3234,1}},{438},1421,"handoff",651},
++        [440]={10,16,130,0,3,"The Engraved Ring",{{2,3234,1}},{439},1421,"handoff",2242},
++        [441]={10,16,130,0,3,"Raleigh and the Undercity",{{2,3234,1}},{440},1421,"handoff",705},
++        [530]={10,20,130,0,5,"A Husband's Revenge",{{2,3613,1}},{441},1421,"combat",5294},
++        -- 439 -> 443 is the current authored nextQuestId; the separate
++        -- community prerequisite table lists 438. Keep the conservative
++        -- sequence for cold forecasts; a real 443 offer wins independently.
++        [443]={10,17,130,0,5,"Rot Hide Ichor",{{2,3236,8}},{439},1421,"combat",2039},
++        [444]={10,17,130,0,2,"Rot Hide Origins",{{2,3237,1}},{443},1421,"handoff",2015},
++        [446]={10,16,130,0,2,"Thule Ravenclaw",{{2,3250,1}},{444},1421,"handoff",2015},
++        [448]={10,16,130,0,3,"Report to Hadrec",{},{446},1421,"handoff",25},
++        [442]={10,24,130,1,5,"Assault on Fenris Isle",{{2,3623,1}},{448},1421,"combat",2094},
++        -- Jediga supplies four tablets, and each buyer supplies a note.
++        -- The Andron trip crosses continents; no measured travel available.
++        [3517]={45,52,16,0,5,"Stealing Knowledge",{{2,10538,1},{2,10539,1},{2,10540,1},{2,10541,1}},{},1447,"combat",0},
++        [3518]={45,52,16,0,3,"Delivery to Magatha Grimtotem",{{2,10538,1}},{3517},1447,"handoff",6277},
++        [3541]={45,52,16,0,3,"Delivery to Jes'rimon",{{2,10539,1}},{3517},1447,"handoff",1650},
++        [3542]={45,52,16,0,3,"Delivery to Andron Gant",{{2,10540,1}},{3517},1447,"unknown",0},
++        -- Sanath/Nyrill are teleport contacts: count the two local ground
++        -- approaches only, no straight walk up the inaccessible cliff.
++        [3561]={45,52,16,0,3,"Delivery to Archmage Xylem",{{2,10541,1}},{3517},1447,"handoff",540},
++        [3562]={45,52,16,0,6,"Magatha's Payment to Jediga",{{2,10678,1}},{3518},1447,"handoff",6277},
++        [3563]={45,52,16,0,6,"Jes'rimon's Payment to Jediga",{{2,10680,1}},{3541},1447,"handoff",1650},
++        [3564]={45,52,16,0,6,"Andron's Payment to Jediga",{{2,10679,1}},{3542},1447,"unknown",0},
++        [3565]={45,52,16,0,4,"Xylem's Payment to Jediga",{{2,10681,1}},{3561},1447,"handoff",540},
++        -- Both large Duskwing/Borelgore hunts must be paid before the
++        -- capital summons. Keep the native group tags; unknown moving
++        -- actors and unmeasured fights cannot inflate the solo ranking.
++        [6135]={56,60,139,1,5,"Duskwing, Oh How I Hate Thee...",{{2,15850,1}},{},1423,"unknown",0},
++        [6136]={56,60,139,1,5,"The Corpulent One",{{1,11896,1}},{},1423,"unknown",0},
++        [6144]={56,60,139,0,1,"The Call to Command",{},{6135,6136},1423,"handoff",3592},
++        [6145]={56,60,139,1,5,"The Crimson Courier",{{2,15868,1}},{6144},1423,"unknown",0},
++        [6146]={56,60,139,1,5,"Nathanos' Ruse",{{2,13852,1}},{6145},1423,"handoff",2291},
++        [6147]={56,60,139,1,3,"Return to Nathanos",{},{6146},1423,"handoff",2291},
++        [6148]={56,60,139,1,6,"The Scarlet Oracle, Demetria",{{1,12339,1}},{6147},1423,"unknown",0},
 +    }
-+    function AT.GetLevelGuideShendarForecast(q,d,build)
++    function AT.GetLevelGuideHordeFieldHandoffForecast(q,d,build)
 +        local r=build==71619 and rows[q]
-+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==16593 and d[4]==r[3]
-+            and d[5]==r[4] and d[6]==r[5] and d[7]==1 and d[8]==0 and d[9]==r[6]
++        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
++            and d[5]=="ffffffffffffffff" and d[6]==r[5] and d[7]==1 and d[8]==0 and d[9]==r[6]
 +            and type(d[10])=="table" and #d[10]==#r[7]) then return end
 +        for i,o in ipairs(r[7]) do
-+            local v=d[10][i]
-+            if type(v)~="table" or v[1]~=o[1] or v[2]~=o[2] or v[3]~=o[3] then return end
++            local a=d[10][i]
++            if type(a)~="table" or a[1]~=o[1] or a[2]~=o[2] or a[3]~=o[3] then return end
 +        end
 +        return r
 +    end
-+end
- -- Forecast-only alternative dependencies, not native offer/marker authority.
- -- Efficient Games CC BY 4.0 exact 71619 public snapshot (blob 92c75534c44e1c260f61b67ca3f7274b98d90c80).
- -- Every option below independently preserves the authored faction-specific
---- parent relation and is present with its exact identity and nextQuestId.
-+-- parent relation and is present with its exact identity and nextQuestId,
-+-- except Shen'dar's sibling quests (older signed observed relationships
-+-- with current corroborating quest pages and exact native introductions).
- -- Do not enable the older live-marker gate for the new build.
- do
- local forecastAlternative71619={
-@@ -1608,6 +1636,9 @@
-     [1123]={{1123,54,55,1638,"ffffffffffffffff","Rabine Saturna"},{1000,54,55,1638,"ffffffffffffffff","The New Frontier"},{1004,54,55,1497,"ffffffffffffffff","The New Frontier"},{1018,54,55,1637,"ffffffffffffffff","The New Frontier"}},
-     [4496]={{4496,50,53,440,"ffffffffffffffff","Bungle in the Jungle"},{4493,50,53,1657,"ffffffffffffffff","March of the Silithid"},{4494,50,53,1637,"ffffffffffffffff","March of the Silithid"}},
-     [6761]={{6761,54,55,1657,"ffffffffffffffff","The New Frontier"},{1015,54,55,1519,"ffffffffffffffff","The New Frontier"},{1019,54,55,1537,"ffffffffffffffff","The New Frontier"},{1047,54,55,1657,"ffffffffffffffff","The New Frontier"}},
-+    [92517]={{92517,4,7,16593,"ffffffffffffffff","The Criminal Element"},{92514,4,6,16593,"aa2aaaaa4e0ab3b2","Welcome to Shen'dar Village"},{93461,4,6,16593,"55155555b1354c4d","Welcome to Shen'dar Village"}},
-+    [92515]={{92515,4,6,16593,"ffffffffffffffff","The Problem With Prideclaws"},{92514,4,6,16593,"aa2aaaaa4e0ab3b2","Welcome to Shen'dar Village"},{93461,4,6,16593,"55155555b1354c4d","Welcome to Shen'dar Village"}},
-+    [93318]={{93318,4,9,16593,"ffffffffffffffff","WANTED: Vulgara the Insatiable"},{92514,4,6,16593,"aa2aaaaa4e0ab3b2","Welcome to Shen'dar Village"},{93461,4,6,16593,"55155555b1354c4d","Welcome to Shen'dar Village"}},
- }
- function AT.GetLevelGuideForecastOutdoorAlternative(q,d,place,build)
-     local evidence=build==71619 and forecastAlternative71619[q]
-@@ -1616,6 +1647,11 @@
-         and d[1]==rule[1] and d[2]==rule[2] and d[3]==rule[3] and d[4]==rule[4] and d[9]==rule[5]
-         and #evidence==#rule[10]+1) then return end
-     local data=AT.ForeverLevelGuideQuests or {}
-+    if q==92517 or q==92515 or q==93318 then
-+        if not AT.GetLevelGuideShendarForecast(q,d,build)
-+            or not AT.GetLevelGuideShendarForecast(92514,data[92514],build)
-+            or not AT.GetLevelGuideShendarForecast(93461,data[93461],build) then return end
-+    end
-     for i,w in ipairs(evidence) do
-         local def=data[w[1]]
-         if not (def and (i==1 and w[1]==q or i>1 and w[1]==rule[10][i-1])
-@@ -2131,6 +2167,98 @@
-             and d[10][2][1]==2 and d[10][2][2]==13512 and d[10][2][3]==1 then return "dungeon","Blackrock Spire" end
-     end
- end
-+-- Alliance's Onyxia opening and Lower Spire quest sequences. These
-+-- exact Forever quest records have neutral masks on several faction
-+-- exclusive stages. Current source: Wowhead Forever attunement guide,
-+-- questing.wiki/wow-forever/quests/series/4182/ and /5001/.
-+-- Forecast-only: no new quest offers, map pins or completion assumed.
-+do
-+    local rows={
-+        [4182]={48,54,46,1,"ffffffffffffffff",5,1,"Dragonkin Menace",{{1,7047,15},{1,7040,10},{1,7041,4},{1,7044,1}},0,4183},
-+        [4183]={48,54,46,0,"ffffffffffffffff",4,1,"The True Masters",{{2,11366,1}},4182,4184,1004},
-+        [4184]={48,54,46,0,"ffffffffffffffff",4,1,"The True Masters",{{2,11367,1}},4183,4185,2667},
-+        [4185]={48,54,46,0,"ffffffffffffffff",1,1,"The True Masters",{{1,269760,1}},4184,4186},
-+        [4186]={48,54,46,0,"ffffffffffffffff",5,1,"The True Masters",{{2,11368,1}},4185,4223,2667},
-+        [4223]={48,54,46,0,"ffffffffffffffff",1,1,"The True Masters",{},4186,4224,991},
-+        [4224]={48,54,46,0,"ffffffffffffffff",1,1,"The True Masters",{{1,9563,1}},4223,4241,2105},
-+        [4241]={48,54,1584,81,"ffffffffffffffff",5,2.1,"Marshal Windsor",{},4224,4242,1723,"Blackrock Depths"},
-+        [4242]={48,54,1584,81,"ffffffffffffffff",5,1.8,"Abandoned Hope",{},4241,4264,1723,"Blackrock Depths"},
-+        [4264]={50,58,1584,81,"ffffffffffffffff",5,1.8,"A Crumpled Up Note",{{2,11446,1}},4242,4282,1723,"Blackrock Depths"},
-+        [4282]={50,58,1584,81,"ffffffffffffffff",5,1.8,"A Shred of Hope",{{2,11464,1},{2,11465,1}},4264,4322,nil,"Blackrock Depths"},
-+        [4322]={50,58,1584,81,"ffffffffffffffff",6,1.8,"Jail Break!",{},4282,6402,1723,"Blackrock Depths"},
-+        [6402]={50,60,1519,62,"ffffffffffffffff",1,1,"Stormwind Rendezvous",{{1,17804,1}},4322,6403,3296,nil,1453},
-+        [6403]={50,60,1519,62,"ffffffffffffffff",7,1,"The Great Masquerade",{},6402,6501,nil,nil,1453},
-+        -- Native alternate acceptance during the same scripted march.
-+        [99435]={50,60,1519,62,"ffffffffffffffff",7,1,"The Great Masquerade",{{3,0,1}},6402,6501,nil,nil,1453},
-+        -- 6501 goes to Winterspring; 6502 requires an Eastern Kingdoms
-+        -- dungeon and a return to Winterspring. No reliable transit time.
-+        [6501]={50,60,1519,62,"ffffffffffffffff",5,1,"The Dragon's Eye",{{2,16662,1}},0,6502,nil,nil,1452},
-+        [6502]={50,60,1583,81,"ffffffffffffffff",6,2.675,"Drakefire Amulet",{{2,16663,1}},6501,0,nil,"Blackrock Spire"},
-+        [5001]={55,59,1583,81,"55155555b1354c4d",5,1.95,"Bijou's Belongings",{{2,12345,1}},0,5002,nil,"Blackrock Spire"},
-+        [5002]={55,59,1583,81,"ffffffffffffffff",5,1,"Message to Maxwell",{{2,12770,1}},5001,5081,1723,"Blackrock Spire"},
-+        [5081]={55,60,1583,81,"ffffffffffffffff",6,1.95,"Maxwell's Mission",{{1,9237,1},{1,9196,1},{1,9568,1}},5002,0,3446,"Blackrock Spire"},
-+    }
-+    function AT.GetLevelGuideBurningAttunementForecast(q,d,build)
-+        local r=build==71619 and rows[q]
-+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
-+            and d[5]==r[5] and d[6]==r[6] and d[7]==r[7] and d[8]==0 and d[9]==r[8]
-+            and type(d[10])=="table" and #d[10]==#r[9]) then return end
-+        for i,o in ipairs(r[9]) do
-+            local v=d[10][i]
-+            if type(v)~="table" or v[1]~=o[1] or v[2]~=o[2] or v[3]~=o[3] then return end
-+        end
-+        return r
-+    end
-+end
-+-- Native 71619 Horde Onyxia attunement. Wowhead Forever's current
-+-- attunement guide confirms every step, including the three independent
-+-- skull hunts followed by Axtroz. Never infer a moving Rexxar location,
-+-- use a raid-tag exception as a live offer, or credit the Alliance.
-+do
-+    local rows={
-+        [4903]={55,60,1583,81,6,1.85,"Warlord's Command",{{1,9568,1},{1,9196,1},{1,9237,1},{2,12562,1}},{},{4941},nil,nil,1418,"document",3105},
-+        [4941]={55,60,1637,0,5,1,"Eitrigg's Wisdom",{},{4903},{4974},1454,1418,nil,"unknown"},
-+        [4974]={55,60,1583,81,7,2.675,"For The Horde!",{{2,12630,1}},{4941},{6566},nil,nil,nil,"unknown"},
-+        [6566]={55,60,1637,0,1,1,"What the Wind Carries",{},{4974},{6567},1454,1428,nil,"local"},
-+        [6567]={55,60,1637,0,3,1,"The Champion of the Horde",{},{6566},{6568},1443,nil,nil,"unknown"},
-+        [6568]={55,60,405,0,4,1,"The Testament of Rexxar",{{2,16785,1}},{6567},{6569},1422,nil,nil,"unknown"},
-+        [6569]={55,60,1583,81,5,1,"Oculus Illusions",{{2,16786,20}},{6568},{6570},nil,nil,1422,"unknown"},
-+        [6570]={55,60,15,1,4,1,"Emberstrife",{},{6569},{6582,6583,6584},1445,nil,nil,"unknown"},
-+        [6582]={55,60,15,62,5,1,"The Test of Skulls, Scryer",{{2,16869,1}},{6570},{6585},1452,nil,nil,"boss",21971},
-+        [6583]={55,60,15,62,5,1,"The Test of Skulls, Somnus",{{2,16870,1}},{6570},{6585},1435,nil,nil,"unknown"},
-+        [6584]={55,60,15,62,5,1,"The Test of Skulls, Chronalis",{{2,16871,1}},{6570},{6585},1446,nil,nil,"boss",6385},
-+        [6585]={55,60,15,62,5,1,"The Test of Skulls, Axtroz",{{2,16872,1}},{6582,6583,6584},{6601},1437,nil,nil,"unknown"},
-+        [6601]={55,60,15,0,4,1,"Ascension...",{{2,16888,1}},{6585},{6602},1443,nil,nil,"unknown"},
-+        [6602]={55,60,1583,81,7,2.675,"Blood of the Black Dragon Champion",{{2,16663,1}},{6601},{},nil,nil,1443,"unknown"},
-+    }
-+    function AT.GetLevelGuideHordeAttunementForecast(q,d,build)
-+        local r=build==71619 and rows[q]
-+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
-+            and d[5]=="ffffffffffffffff" and d[6]==r[5] and d[7]==r[6] and d[8]==0 and d[9]==r[7]
-+            and type(d[10])=="table" and #d[10]==#r[8]) then return end
-+        for i,o in ipairs(r[8]) do
-+            local v=d[10][i]
-+            if type(v)~="table" or v[1]~=o[1] or v[2]~=o[2] or v[3]~=o[3] then return end
-+        end
-+        return r
-+    end
-+    function AT.IsLevelGuideHordeAttunementPast(q,d,build,data,done,held,listed)
-+        local root=AT.GetLevelGuideHordeAttunementForecast(q,d,build)
-+        if not root then return false end
++    local children={}
++    for q,r in pairs(rows) do for _,parent in ipairs(r[8]) do
++        children[parent]=children[parent] or {};children[parent][#children[parent]+1]=q
++    end end
++    function AT.IsLevelGuideHordeFieldHandoffPast(q,d,build,data,done,held,listed)
++        if not AT.GetLevelGuideHordeFieldHandoffForecast(q,d,build) then return false end
 +        local visited={}
-+        local function nextStage(row)
-+            for _,v in ipairs(row[10]) do
-+                local n=not visited[v] and AT.GetLevelGuideHordeAttunementForecast(v,data[v],build)
-+                if n then
-+                    visited[v]=true
-+                    if done(v)==true or held[v] or listed[v] or nextStage(n) then return true end
++        local function later(k)
++            for _,child in ipairs(children[k] or {}) do
++                if not visited[child] and AT.GetLevelGuideHordeFieldHandoffForecast(child,data[child],build) then
++                    visited[child]=true
++                    if done(child)==true or held[child] or listed[child] or later(child) then return true end
 +                end
 +            end
-+            return false
 +        end
-+        return nextStage(root)
++        return later(q)==true
 +    end
++    function AT.GetLevelGuideHordeFieldHandoffEdges()
++        local data,edges=AT.ForeverLevelGuideQuests or {},{}
++        for q,r in pairs(rows) do
++            if AT.GetLevelGuideHordeFieldHandoffForecast(q,data[q],71619) then
++                for _,parent in ipairs(r[8]) do
++                    if AT.GetLevelGuideHordeFieldHandoffForecast(parent,data[parent],71619) then
++                        edges[#edges+1]={from=parent,to=q,kind="hard_all",targetSide=2}
++                    end
++                end
++            end
++        end
++        return edges
+     end
+ end
+ -- Exact Myzrael chain; the Alliance #653 older record is corroborated
+@@ -4020,6 +4116,49 @@
+ -- the shipped source identity (current 71619 data when captured).
+ do
+ local forecastQuestSide71619={
++    -- Exact complete faction-specific quest families, not zone-wide assumptions.
++    -- https://questing.wiki/wow-forever/quests/series/5249/
++    [5249]={53,56,361,0,"55155555b1354c4d","To Winterspring!",1},
++    [5250]={53,56,702,0,"ffffffffffffffff","Starfall",1},
++    [5244]={53,56,618,0,"ffffffffffffffff","The Ruins of Kel'Theril",1},
++    [5245]={53,56,618,0,"ffffffffffffffff","Troubled Spirits of Kel'Theril",1},
++    [5246]={53,56,139,0,"ffffffffffffffff","Fragments of the Past",1},
++    [5247]={53,57,139,1,"ffffffffffffffff","Fragments of the Past",1},
++    [5248]={53,58,139,0,"ffffffffffffffff","Tormented By the Past",1},
++    [5252]={53,58,618,0,"ffffffffffffffff","Remorseful Highborne",1},
++    [5253]={53,58,618,0,"ffffffffffffffff","The Crystal of Zin-Malor",1},
++    -- https://questing.wiki/wow-forever/quests/series/1075/
++    [1075]={17,21,406,0,"ffffffffffffffff","A Scroll from Mauren",1},
++    [1076]={17,21,406,0,"ffffffffffffffff","Devils in Westfall",1},
++    -- https://questing.wiki/wow-forever/quests/series/2988/
++    [2988]={40,45,47,0,"ffffffffffffffff","Witherbark Cages",1},
++    [2989]={40,48,47,0,"ffffffffffffffff","The Altar of Zul",1},
++    [2990]={40,47,47,0,"ffffffffffffffff","Thadius Grimshade",1},
++    [2994]={40,51,47,1,"ffffffffffffffff","Saving Sharpbeak",1},
++    -- https://questing.wiki/wow-forever/quests/series/215/
++    [215]={30,33,33,0,"ffffffffffffffff","Jungle Secrets",1},
++    [200]={30,35,33,0,"ffffffffffffffff","Bookie Herod",1},
++    [328]={30,37,33,0,"ffffffffffffffff","The Hidden Key",1},
++    [329]={30,37,33,0,"ffffffffffffffff","The Spy Revealed!",1},
++    [330]={30,37,33,0,"ffffffffffffffff","Patrol Schedules",1},
++    [331]={30,37,33,0,"ffffffffffffffff","Report to Doren",1},
++    -- https://questing.wiki/wow-forever/quests/series/2862/
++    [2862]={39,42,357,0,"ffffffffffffffff","War on the Woodpaw",2},
++    [2863]={39,43,357,0,"ffffffffffffffff","Alpha Strike",2},
++    [2902]={39,43,357,0,"ffffffffffffffff","Woodpaw Investigation",2},
++    [2903]={39,43,357,0,"ffffffffffffffff","The Battle Plans",2},
++    -- https://questing.wiki/wow-forever/quests/series/3921/
++    [3921]={10,14,17,0,"aa2aaaaa4e0ab3b2","Wenikee Boltbucket",2},
++    [3922]={10,15,17,0,"ffffffffffffffff","Nugget Slugs",2},
++    -- https://questing.wiki/wow-forever/quests/5803/
++    [5803]={55,60,28,1,"ffffffffffffffff","Araj's Scarab",1},
++    -- https://questing.wiki/wow-forever/quests/5804/
++    [5804]={55,60,28,1,"ffffffffffffffff","Araj's Scarab",2},
++    -- https://questing.wiki/wow-forever/quests/series/511/
++    [511]={30,34,36,0,"ffffffffffffffff","Encrypted Letter",1},
++    [514]={30,34,36,0,"ffffffffffffffff","Letter to Stormpike",1},
++    [525]={30,34,36,0,"ffffffffffffffff","Further Mysteries",1},
++    [537]={30,40,36,0,"ffffffffffffffff","Dark Council",1},
+     [1066]={13,23,1638,0,"ffffffffffffffff","Blood of Innocents",2}, -- https://questing.wiki/wow-forever/quests/1066/
+     [1131]={20,30,1638,0,"ffffffffffffffff","Steelsnap",2}, -- https://www.wowhead.com/forever/quest=1131/steelsnap
+     [1197]={20,29,1638,0,"ffffffffffffffff","The Sacred Flame",2}, -- https://www.wowhead.com/forever/quest=1197/the-sacred-flame
+@@ -4182,6 +4321,12 @@
+ -- only for the Top 10 forecast. This does not change native offers,
+ -- pickup authority, quest markers, or class training walkthrough state.
+ -- Never infer from the title of a quest or from the class category alone.
++-- Reuse the same exact faction receipt in cold browsing and ranked census.
++function AT.GetLevelGuideExactForecastFaction(q,d,build)
++    local row=build==71619 and forecastQuestSide71619[q]
++    if row and d and d[1]==row[1] and d[2]==row[2] and d[3]==row[3]
++        and d[4]==row[4] and d[5]==row[5] and d[9]==row[6] then return row[7] end
 +end
- -- Exact Alliance quest series with neutral follow-up cache masks.
- -- Current Forever series corroborate all stages; older 286 and
- -- 98190/98191 retain archived numerical quality, not new native offers.
-@@ -2392,11 +2520,20 @@
-         [3906]={48,52,25,"Disharmony of Flame",{{1,9026,1}},2,1428,1418,"Blackrock Depths","group",3907},
-         [4262]={48,52,25,"Overmaster Pyron",{{1,9026,1}},1,1428,1428,"Blackrock Depths","group",4263},
-         [6562]={17,22,719,"Trouble in the Deeps",{},2,1440,1442,"Blackfathom Deeps","referral",6563},
-+        -- Optional Gnomeregan introductions are exterior city handoffs.
-+        [2923]={20,26,133,"Tinkmaster Overspark",{},1,1455,1453,"Gnomeregan","referral",2922},
-+        [2925]={24,30,133,"Klockmort's Essentials",{},1,1455,1457,"Gnomeregan","referral",2924},
-+        [2931]={25,28,133,"Castpipe's Task",{},1,1455,1442,"Gnomeregan","referral",2930},
-+        -- Techbot is a level-26 elite in the Train Depot, outside the instance.
-+        [2922]={20,26,133,"Save Techbot's Brain!",{{2,9277,1}},1,1426,1455,"Gnomeregan","group",0},
-+        -- Two supplied-satchel deliveries after Krol'dok; no second run.
-+        [94997]={38,42,16842,"Lingering Essence",{},1,2548,2548,"Krol'dok Stronghold","referral",94998,0,"55155555b1354c4d"},
-+        [94998]={38,42,16842,"Curios of Curiosity",{},1,2548,2548,"Krol'dok Stronghold","referral",0,0,"55155555b1354c4d"},
-     }
-     function AT.GetLevelGuideExteriorDungeonForecastRule(q,d,build)
-         local e=build==71619 and exterior[q]
--        if not (e and d and d[1]==e[1] and d[2]==e[2] and d[3]==e[3] and d[4]==81
--            and d[5]=="ffffffffffffffff" and d[9]==e[4] and type(d[10])=="table" and #d[10]==#e[5]) then return end
-+        if not (e and d and d[1]==e[1] and d[2]==e[2] and d[3]==e[3] and d[4]==(e[12] or 81)
-+            and d[5]==(e[13] or "ffffffffffffffff") and d[9]==e[4] and type(d[10])=="table" and #d[10]==#e[5]) then return end
-         for i,v in ipairs(e[5]) do
-             local o=d[10][i]
-             if type(o)~="table" or o[1]~=v[1] or o[2]~=v[2] or o[3]~=v[3] then return end
-@@ -3995,6 +4132,10 @@
-     [2782]={42,47,47,0,"ffffffffffffffff","Rin'ji's Secret",2}, -- https://questing.wiki/wow-forever/quests/2782/
-     [2842]={20,35,133,0,"ffffffffffffffff","Chief Engineer Scooty",2}, -- https://questing.wiki/wow-forever/quests/2842/
-     [2843]={20,35,133,0,"ffffffffffffffff","Gnomer-gooooone!",2}, -- https://questing.wiki/wow-forever/quests/2843/
-+    [2923]={20,26,133,81,"ffffffffffffffff","Tinkmaster Overspark",1},
-+    [2924]={24,30,133,81,"ffffffffffffffff","Essential Artificials",1},
-+    [2925]={24,30,133,81,"ffffffffffffffff","Klockmort's Essentials",1},
-+    [2931]={25,28,133,81,"ffffffffffffffff","Castpipe's Task",1},
-     [2922]={20,26,133,81,"ffffffffffffffff","Save Techbot's Brain!",1}, -- https://questing.wiki/wow-forever/quests/2922/
-     [2930]={25,30,133,81,"ffffffffffffffff","Data Rescue",1}, -- https://questing.wiki/wow-forever/quests/2930/
-     [2991]={40,47,1176,81,"ffffffffffffffff","Nekrum's Medallion",1}, -- https://questing.wiki/wow-forever/quests/2991/
-@@ -4099,7 +4240,19 @@
-     [84330]={54,59,0,81,"ffffffffffffffff","A Wee Bit O' Necromancy",2}, -- https://questing.wiki/wow-forever/quests/84330/
-     [97169]={58,60,0,81,"ffffffffffffffff","The Darkreaver Menace",7}, -- https://questing.wiki/wow-forever/quests/97169/
- }
--function AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,factionRule,place,nativeProof)
-+-- Blizzard's Zephras starting experience (levels 1–12) requires
-+-- character-specific access. The authored zone-area and bounded quest
-+-- levels cover this starter cohort, not the island's high-level content.
-+-- Forecast only: never infer ownership merely from having visited the map.
-+-- https://worldofwarcraft.blizzard.com/en-us/forever
-+-- https://worldofwarcraft.blizzard.com/en-us/news/24317866/purchase-world-of-warcraft-forever-upgrades-and-begin-your-next-journey-in-azeroth
-+function AT.IsLevelGuideZephrasStartingIdentity(d)
-+    return type(d)=="table" and d[3]==16593
-+        and positive(d[1]) and d[1]%1==0 and d[1]<=12
-+        and positive(d[2]) and d[2]%1==0 and d[2]<=13
-+        and (d[4]==0 or d[4]==1) and d[7]==1
-+end
-+function AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,factionRule,place,nativeProof,shendarIntroProof)
-     if (side~=1 and side~=2) or not (positive(race) and race%1==0
-         and (race<=64 or race==95 or race==96)) or not (positive(class) and class%1==0 and class<=53)
-         or not (positive(level) and level%1==0 and level<=60)
-@@ -4109,6 +4262,11 @@
-         local mask=field(d,5)
-         local cm=field(d,8)
-         if side~=1 and AT.GetLevelGuideAllianceFieldForecast(q,d,71619) then return false end
-+        if side~=1 and AT.GetLevelGuideBurningAttunementForecast(q,d,71619) then return false end
-+        if AT.IsLevelGuideZephrasStartingIdentity(d) and not (nativeProof
-+            or side==1 and race==95 or side==2 and race==96
-+            or shendarIntroProof and q~=92514 and q~=93461) then return false end
-+        if side~=2 and AT.GetLevelGuideHordeAttunementForecast(q,d,71619) then return false end
+ local forecastQuestClass={
+     [1501]={10,11,0,0,"ffffffffffffffff","Creature of the Void",9}, -- https://www.wowhead.com/forever/quest=1501/creature-of-the-void
+     [1713]={30,40,0,1,"ffffffffffffffff","The Summoning",1}, -- https://legacyofwarcraft.com/db/forever/quest/1713.html
+@@ -4267,14 +4412,14 @@
+             or side==1 and race==95 or side==2 and race==96
+             or shendarIntroProof and q~=92514 and q~=93461) then return false end
+         if side~=2 and AT.GetLevelGuideHordeAttunementForecast(q,d,71619) then return false end
++        if side~=2 and AT.GetLevelGuideHordeFieldHandoffForecast(q,d,71619) then return false end
  
          local training=AT.GetLevelGuideFlightTrainingForecast(q,d,71619)
          if training and (side~=training[6] or not nativeProof
-@@ -6431,6 +6589,19 @@
-         return id==62 or id==41 or id==83 or id==84 or id==85 or id==88 or id==89
-             or tags and (id==tags.Raid or id==tags.Raid10 or id==tags.Raid25 or id==tags.PvP)
-     end
-+    -- Resolve the same-side introduction only once per snapshot.
-+    -- A witnessed paid or listed native introduction is character-scoped;
-+    -- another faction's quest ID is never an entitlement signal.
-+    fieldPoints.shendarIntroProof=false
-+    if fieldPoints.currentContactBuild71619 and side>0 then
-+        local prior=side==1 and 93461 or 92514
-+        if AT.GetLevelGuideShendarForecast(prior,data[prior],71619)
-+            and not (hiddenQuestIDs[prior] or retired[prior] or pending[prior]
-+                or field(fieldPoints.duplicateListedQuestIDs,prior)) then
-+            fieldPoints.shendarIntroProof=done(prior)==true
-+                or held[prior]~=nil and listedQuestIDs[prior]==true and safe(Q and Q.IsOnQuest,prior)==true
-+        end
-+    end
-     local dungeonCensus={exterior={}}
-     for q in pairs(hiddenQuestIDs) do candidates[q]=nil end
-     for q in pairs(candidates) do
-@@ -6705,7 +6876,21 @@
-         local wildhammer=(q==7842 or q==7843) and h and side==2 and area==47 and tag==41
-             and AT.GetHeldWildhammerMessagePhase(q)
-         if wildhammer and zones[1425] then p,outdoors=zones[1425],true end
--        if not raidOrPvP or stormwindAttunement or skullMap or wildhammer or q==7841 and h and side==2 and area==47 then
-+        fieldPoints.hordeAttunement=fieldPoints.currentContactBuild71619 and side==2
-+            and AT.GetLevelGuideHordeAttunementForecast(q,d,71619)
-+        if fieldPoints.hordeAttunement and tag==62 and not skullMap and fieldPoints.hordeAttunement[11] then
-+            p,outdoors=zones[fieldPoints.hordeAttunement[11]],true
-+            fieldPoints.forecastOnlyArea=true
-+        end
-+        fieldPoints.attunementRaidForecast=fieldPoints.currentContactBuild71619 and side==1 and tag==62
-+            and AT.GetLevelGuideBurningAttunementForecast(q,d,71619)
-+        if fieldPoints.attunementRaidForecast and fieldPoints.attunementRaidForecast[14] and not stormwindAttunement then
-+            -- This is not a raid instance and these exact chain steps
-+            -- belong in the passive census. Do not expose a native action.
-+            p,outdoors=zones[fieldPoints.attunementRaidForecast[14]],true
-+            fieldPoints.forecastOnlyArea=true
-+        end
-+        if not raidOrPvP or stormwindAttunement or fieldPoints.attunementRaidForecast or fieldPoints.hordeAttunement and tag==62 or skullMap or wildhammer or q==7841 and h and side==2 and area==47 then
-             if not p and not outdoors and h then
-                 local map=field(h,"targetMap") or safe(Q and Q.GetQuestUiMapID,q,false)
-                 p=positive(map) and dungeonMaps[map] or nil
-@@ -6742,6 +6927,13 @@
-                     and zones[AT.GetLevelGuideNewZoneWorkChart(q,d,71619)]
-                 or area and categories[area] or choose(known[q]) or h and zones[h.destination]
-                 or recordedStartZone(q,h~=nil)
-+            if fieldPoints.hordeAttunement and fieldPoints.hordeAttunement[11]
-+                and not (h or liveStart or gossipOffer or carried or unlistedBag) then
-+                local chart=zones[fieldPoints.hordeAttunement[11]]
-+                if chart and p~=chart then
-+                    p,outdoors=chart,true;fieldPoints.forecastOnlyArea=true
-+                end
-+            end
-             if fieldPoints.currentContactBuild71619 and q==687 and side==1 and p
-                 and AT.GetLevelGuideMyzraelForecast(q,d,71619)
-                 and not (h or liveStart or gossipOffer or carried or unlistedBag) then
-@@ -7415,6 +7607,17 @@
-                     fieldPoints.exteriorForecastOkay=true
-                     local exactNative=h and listedQuestIDs[q] and safe(Q and Q.IsOnQuest,q)==true
-                         or liveOffer==true and gossipOffer and (gossipOffer.direct==true or gossipOffer.detail==true)
-+                    if fieldPoints.currentContactBuild71619 and AT.GetLevelGuideBurningAttunementForecast(q,d,71619) then
-+                        if q==99435 and not exactNative then
-+                            -- An in-progress-event offer is an alternate,
-+                            -- not an extra prospective payout.
-+                            fieldPoints.exteriorForecastOkay=false
-+                        elseif q==6403 and (done(99435)==true or held[99435] or listedQuestIDs[99435]) then
-+                            fieldPoints.exteriorForecastOkay=false
-+                        elseif q==99435 and done(6403)==true then
-+                            fieldPoints.exteriorForecastOkay=false
-+                        end
-+                    end
-                     if not exactNative and fieldPoints.currentContactBuild71619 then
-                         local chain=AT.GetLevelGuideAllianceFieldForecast(q,d,71619)
-                         local nextField=chain and chain[10]
-@@ -7425,6 +7628,20 @@
-                                 fieldPoints.exteriorForecastOkay=false;break
-                             end
+             and AT.QuestCatalogRaceAllows(training[7],race,side)~=true) then return false end
+         if side~=1 and AT.GetLevelGuideAlthalaxxForecast(q,d,71619) then return false end
+-        local exactSide=forecastQuestSide71619[q]
+-        if exactSide and d[1]==exactSide[1] and d[2]==exactSide[2] and d[3]==exactSide[3]
+-            and d[4]==exactSide[4] and mask==exactSide[5] and d[9]==exactSide[6] and side~=exactSide[7] then return false end
++        local exactSide=AT.GetLevelGuideExactForecastFaction(q,d,71619)
++        if exactSide and side~=exactSide then return false end
+         if not (type(mask)=="string" and #mask==16 and mask:match("^[0-9a-fA-F]+$")
+             and number(cm) and cm>=0 and cm%1==0 and cm<2^53) then
+             return false -- unknown restriction, not an unrestricted quest
+@@ -7096,6 +7241,10 @@
+                 local factionOkay=not d or AT.QuestCatalogRaceAllows(d[5],nil,side)
+                 local factionRule=bundledFaction[q] or dungeonFaction[q]
+                 if factionRule and factionRule~="Both" and factionRule~=faction and side>0 then factionOkay=false end
++                if side~=2 and not h and fieldPoints.currentContactBuild71619
++                    and AT.GetLevelGuideHordeFieldHandoffForecast(q,d,71619) then factionOkay=false end
++                fieldPoints.exactForecastSide=not h and fieldPoints.currentContactBuild71619 and AT.GetLevelGuideExactForecastFaction(q,d,71619)
++                if fieldPoints.exactForecastSide and side>0 and side~=fieldPoints.exactForecastSide then factionOkay=false end
+                 local campaign=AT.GetLevelGuideCampaignRule(q,d)
+                 if campaign and campaign[6]>0 and side~=campaign[6] then factionOkay=false end
+                 local repID,repSide,repClan
+@@ -7630,6 +7779,9 @@
                              nextField=follow[10]
-+                        end
-+                        if fieldPoints.hordeAttunement and AT.IsLevelGuideHordeAttunementPast(q,d,71619,data,done,held,listedQuestIDs) then
+                         end
+                         if fieldPoints.hordeAttunement and AT.IsLevelGuideHordeAttunementPast(q,d,71619,data,done,held,listedQuestIDs) then
 +                            fieldPoints.exteriorForecastOkay=false
 +                        end
-+                        local attunement=AT.GetLevelGuideBurningAttunementForecast(q,d,71619)
-+                        local nextAttune=attunement and attunement[11]
-+                        while nextAttune and nextAttune>0 do
-+                            local follow=AT.GetLevelGuideBurningAttunementForecast(nextAttune,data[nextAttune],71619)
-+                            if not follow then break end
-+                            if done(nextAttune)==true or held[nextAttune] or listedQuestIDs[nextAttune]
-+                                or nextAttune==6403 and (done(99435)==true or held[99435] or listedQuestIDs[99435]) then
-+                                fieldPoints.exteriorForecastOkay=false;break
-+                            end
-+                            nextAttune=follow[11]
-                         end
-                         local training=AT.GetLevelGuideFlightTrainingForecast(q,d,71619)
-                         local nextTrain=training and training[10]
-@@ -7472,7 +7689,7 @@
-                     end
-                     if exterior and not exactNative then
-                         local successor=exterior[11]
--                        if done(successor)==true or held[successor] or listedQuestIDs[successor] then
-+                        if positive(successor) and (done(successor)==true or held[successor] or listedQuestIDs[successor]) then
++                        if AT.IsLevelGuideHordeFieldHandoffPast(q,d,71619,data,done,held,listedQuestIDs) then
                              fieldPoints.exteriorForecastOkay=false
                          end
-                     end
-@@ -7487,7 +7704,7 @@
-                     and (not listedQuestIDs[q] or h) and (p.kind=="zone" or p.kind=="dungeon")
-                     and AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,factionRule,p,
-                         h~=nil and listedQuestIDs[q]==true and safe(Q and Q.IsOnQuest,q)==true
--                            or liveOffer==true and gossipOffer~=nil)
-+                            or liveOffer==true and gossipOffer~=nil,fieldPoints.shendarIntroProof)
-                 -- None of these records create a start, route or pickup.
-                 if fieldPoints.top10Eligible and d and plausible then
-                     p.top10Catalog=p.top10Catalog or {}
-@@ -7505,7 +7722,7 @@
-                     and not (blockedStarts[q] or hiddenQuestIDs[q] or retired[q] or pending[q] or listedQuestIDs[q])
-                     and not (AT.GetLevelGuideCampingSkill(q,d) or AT.GetLevelGuideSalveSkill(q,d) or campaign and campaign[10])
-                     and (p.kind=="zone" or p.kind=="dungeon")
--                    and AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,minLevel,minLevel,factionRule,p,false) then
-+                    and AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,minLevel,minLevel,factionRule,p,false,fieldPoints.shendarIntroProof) then
-                     p.top10FutureCatalog=p.top10FutureCatalog or {}
-                     p.top10FutureCatalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,top10Eligible=false,
-                         futureOnly=true,locked=not not pendingChain}
-diff --git a/NQT/LevelGuideArrival.lua b/NQT/LevelGuideArrival.lua
-new file mode 100644
---- /dev/null
-+++ b/NQT/LevelGuideArrival.lua
-@@ -0,0 +1,192 @@
-+-- Passive leveling-zone arrival model. This does not produce a route,
-+-- select a waypoint, unlock travel, read taxi secrets, or imply a pickup.
-+-- The quest XP/time census remains untouched. Compare a one-time approach
-+-- using native ordinary chart coordinates, a recorded eligible start and
-+-- a walking-speed baseline; actual terrain, mounts, ships and taxis vary.
-+local _,AT=...
-+local function ordinary(v) return not issecretvalue or not issecretvalue(v) end
-+local function read(f,...)
-+    if not ordinary(f) or type(f)~="function" then return end
-+    local ok,a,b,c,d=pcall(f,...)
-+    if ok then
-+        if not ordinary(a) then a=nil end;if not ordinary(b) then b=nil end
-+        if not ordinary(c) then c=nil end;if not ordinary(d) then d=nil end
-+        return a,b,c,d
-+    end
-+end
-+local function field(t,k)
-+    if ordinary(t) and (type(t)=="table" or type(t)=="userdata") then return read(function()return t[k]end) end
-+end
-+local function number(v) return ordinary(v) and type(v)=="number" and v==v and math.abs(v)<1000000 end
-+local function id(v) return number(v) and v>0 and v%1==0 end
-+local function coord(v) return number(v) and v>0 and v<1 end
-+local function xy(v) return read(function()if v then return v:GetXY() end end) end
-+local function chart(maps,map)
-+    local info=read(maps.GetMapInfo,map)
-+    return id(map) and field(info,"mapID")==map and field(info,"mapType")==3 and id(field(info,"parentMapID"))
-+end
-+local function physical(maps,map,x,y)
-+    if not (coord(x) and coord(y)) then return end
-+    local pos=read(CreateVector2D,x,y)
-+    if not pos then return end
-+    local world,v=read(maps.GetWorldPosFromMapPos,map,pos)
-+    local wx,wy=xy(v)
-+    if not (number(world) and world>=0 and world%1==0 and number(wx) and number(wy)
-+        and (wx~=0 or wy~=0)) then return end
-+    local exact,check=read(maps.GetMapPosFromWorldPos,world,v,map)
-+    local gx,gy=xy(check)
-+    if exact~=map or not (coord(gx) and coord(gy)) or math.abs(gx-x)>.000001 or math.abs(gy-y)>.000001 then return end
-+    return world,wx,wy
-+end
-+local function origin(s)
-+    local maps,stamp=C_Map,s and s.levelingOfferIdentity
-+    if not (maps and s and stamp and stamp.owner==AT.char and s.historyLoaded==true
-+        and read(AT.IsLevelingTop10SnapshotEligible,s)==true and id(s.currentMap)
-+        and s.currentMap==s.rawPlayerMap and stamp.rawMapID==s.rawPlayerMap
-+        and s.currentPlaceID=="zone:"..s.currentMap
-+        and read(maps.GetBestMapForUnit,"player")==s.currentMap
-+        and read(IsInInstance)==false and read(UnitOnTaxi,"player")==false
-+        and read(IsFlying)~=true and read(IsSwimming)~=true and read(UnitIsDeadOrGhost,"player")~=true
-+        and chart(maps,s.currentMap)) then return end
-+    local x,y=xy(read(maps.GetPlayerMapPosition,s.currentMap,"player"))
-+    local world,wx,wy=physical(maps,s.currentMap,x,y)
-+    local px,py,pz,pw=read(UnitPosition,"player")
-+    if world==nil or pw~=world or not (number(px) and number(py) and number(pz))
-+        or (px-wx)^2+(py-wy)^2>4
-+        or maps~=C_Map or read(maps.GetBestMapForUnit,"player")~=s.currentMap then return end
-+    return {map=s.currentMap,world=world,x=wx,y=wy,maps=maps,
-+        side=stamp.faction=="Alliance" and 1 or 2}
-+end
-+local cache=setmetatable({},{__mode="k"})
-+local function cached(stats,maps,side)
-+    local c=cache[stats]
-+    if not c or c.maps~=maps or c.side~=side or c.forward~=maps.GetWorldPosFromMapPos
-+        or c.inverse~=maps.GetMapPosFromWorldPos then
-+        c={maps=maps,side=side,forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,zones={}}
-+        cache[stats]=c
-+    end
-+    return c
-+end
-+local function startPoints(z,s,side,map)
-+    local points,seen={},{}
-+    local function add(x,y)
-+        if not (coord(x) and coord(y)) then return end
-+        local k=x..":"..y
-+        if not seen[k] then seen[k]=true;points[#points+1]={x=x,y=y} end
-+    end
-+    -- Only roots that can contribute to the current optimal budget.
-+    -- A later, held, dungeon-exclusive or locked follow-up is not a
-+    -- credible starting location for a remote questing recommendation.
-+    local defs=AT.ForeverLevelGuideQuests or {}
-+    local sources={AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {},AT.NQTDB and AT.NQTDB.Starts or {}}
-+    for q,r in pairs(z.forecastByID or {}) do
-+        local d=defs[q]
-+        if id(q) and r.id==q and r.now==true and not (r.held or r.locked or r.dungeon)
-+            and r.sourceMap==map and d and d[9]==r.name and d[2]==r.level and d[1]==r.min then
-+            local opposed={}
-+            for _,src in ipairs(sources) do
-+                for _,g in ipairs(src[q] or {}) do
-+                    if g[1]==map and g[4]==3-side and id(g[5]) then opposed[g[5]]=true end
-+                end
-+            end
-+            for _,src in ipairs(sources) do
-+                for _,g in ipairs(src[q] or {}) do
-+                    if g[1]==map and id(g[5]) and type(g[6])=="string" and g[6]~=""
-+                        and (g[4]==side or g[4]==0 and not opposed[g[5]])
-+                        and (g[7]==nil or g[7]==0 or g[7]==1) then add(g[2],g[3]) end
-+                end
-+            end
-+        end
-+    end
-+    -- A current native map offer may have no bundled NPC record. It must
-+    -- be an exact current, eligible root of this same forecast.
-+    for _,p in ipairs(s.places or {}) do
-+        if p.map==map and p.kind=="zone" and p.id=="zone:"..map then
-+            for _,q in ipairs(p.quests or {}) do
-+                local r=z.forecastByID and z.forecastByID[q.id]
-+                local v=q.journeyNativePickupPoint
-+                if r and r.now==true and not (r.held or r.locked or r.dungeon) and q.name==r.name and q.level==r.level
-+                    and q.confirmed and q.status=="Pick up" and not q.held and q.top10Eligible==true
-+                    and v and v.nativeStart==true and v.map==map
-+                    and q.journeyOffers and q.journeyOffers[p.id]=="map_offer" then add(v.x,v.y) end
-+            end
-+            break
-+        end
-+    end
-+    return points
-+end
-+local function destination(c,z,s,map)
-+    local a=c.zones[map]
-+    if a~=nil then return a end
-+    local m=c.maps
-+    if not chart(m,map) then return end
-+    local world=physical(m,map,.5,.5)
-+    if world==nil then return end
-+    a={world=world,points={}}
-+    c.zones[map]=a
-+    return a
-+end
-+local function projectPoints(c,a,z,s,map)
-+    -- Cache positive native world transforms, not temporarily unavailable
-+    -- map data. Drop incomplete point collections on a later refresh.
-+    if a.complete then return end
-+    local points=startPoints(z,s,c.side,map)
-+    local complete=true
-+    local list={}
-+    for _,p in ipairs(points) do
-+        local world,x,y=physical(c.maps,map,p.x,p.y)
-+        if world==a.world then list[#list+1]={x=x,y=y}
-+        else complete=false end
-+    end
-+    a.points=list;a.complete=complete
-+end
-+local function clear(o)
-+    o.arrivalStatus,o.arrivalMinutes,o.arrivalRate,o.arrivalRankRate=nil,nil,nil,nil
-+end
-+function AT.RefreshLevelingZoneArrivalEstimates(stats,s,gap)
-+    if type(stats)~="table" then return end
-+    for _,z in pairs(stats) do if z.optimal then clear(z.optimal) end end
-+    local src=origin(s)
-+    if not src then return end
-+    local c=cached(stats,src.maps,src.side)
-+    for _,z in pairs(stats) do
-+        local o,map=z.optimal,z.place and z.place.map
-+        if o and id(map) and number(o.xpHour) and o.xpHour>0 and number(o.minutes) and o.minutes>0
-+            and number(o.xp) and o.xp>0 then
-+            local status,minutes
-+            if map==src.map then status,minutes="here",0
-+            else
-+                local a=destination(c,z,s,map)
-+                if a and a.world~=src.world then status="transfer"
-+                elseif a then
-+                    projectPoints(c,a,z,s,map)
-+                    local shortest
-+                    for _,v in ipairs(a.points) do
-+                        local d=(v.x-src.x)^2+(v.y-src.y)^2
-+                        if not shortest or d<shortest then shortest=d end
-+                    end
-+                    if shortest and a.complete then
-+                        -- Straight-line yards / nominal 7 yd/s. Not a path
-+                        -- or guaranteed ETA. Do not predict across worlds.
-+                        status,minutes="approach",math.sqrt(shortest)/420
-+                    else status="unknown" end
-+                else status="unknown" end
-+            end
-+            o.arrivalStatus=status
-+            if minutes~=nil then
-+                o.arrivalMinutes=minutes
-+                o.arrivalRate=math.floor(o.xp*60/(o.minutes+minutes)+.5)
-+                -- Ranking uses the next-level horizon rather than
-+                -- amortizing the commute over many future hours.
-+                local horizon=number(gap) and gap>0 and math.min(gap,o.xp) or o.xp
-+                local horizonTime=o.minutes*horizon/o.xp
-+                o.arrivalRankRate=horizon*60/(horizonTime+minutes)
-+            end
-+        end
-+    end
-+end
-+function AT.LevelingArrivalRateForRank(o)
-+    if not o then return end
-+    if o.arrivalStatus then return o.arrivalRate and (o.rankScore or o.arrivalRankRate) end
-+    return o.xpHour
-+end
+                         local attunement=AT.GetLevelGuideBurningAttunementForecast(q,d,71619)
 diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -1823,15 +1823,21 @@
-                 -- weighted bonus, missing rates receive no rate bonus.
-                 local coverage=t.count>0 and t.known/t.count or 0
-                 local bonus=.42*coverage*t.xp/(t.xp+4*xpAnchor)
--                if t.xpHour and t.xpHour>0 then bonus=bonus+.28*t.xpHour/(t.xpHour+2*xpAnchor) end
-+                local rate=AT.LevelingArrivalRateForRank and AT.LevelingArrivalRateForRank(t) or t.xpHour
-+                if t.arrivalStatus and not t.arrivalRate then rate=nil end
-+                if rate and rate>0 then bonus=bonus+.28*rate/(rate+2*xpAnchor) end
-                 candidate.rank=candidate.rank+bonus
-                 if candidate.withoutLocal then candidate.withoutLocal=candidate.withoutLocal+bonus end
--                candidate.opportunityBonus=bonus;candidate.optimalRate=t.xpHour;candidate.optimalXP=t.xp
-+                candidate.opportunityBonus=bonus;candidate.optimalRate=rate;candidate.optimalXP=t.xp
-+                candidate.arrivalStatus=t.arrivalStatus;candidate.arrivalComparable=t.arrivalRate~=nil
-             end
-         end
-     end
-     table.sort(candidates,function(a,b)
-         if a.tier~=b.tier then return a.tier>b.tier end
-+        if a.arrivalStatus and b.arrivalStatus and a.arrivalComparable~=b.arrivalComparable then
-+            return a.arrivalComparable
-+        end
-         if (a.optimalRate~=nil)~=(b.optimalRate~=nil) then return a.optimalRate~=nil end
-         if a.optimalRate and a.optimalRate~=b.optimalRate then return a.optimalRate>b.optimalRate end
-         if a.rank~=b.rank then return a.rank>b.rank end
-@@ -4002,6 +4008,10 @@
-     [3906]={48,52,25,81,"ffffffffffffffff","Disharmony of Flame",3007}, -- Kargath to BRD exterior approach and return; not a route
-     [4262]={48,52,25,81,"ffffffffffffffff","Overmaster Pyron",3506}, -- Morgan's Vigil to BRD exterior approach and return
-     [6562]={17,22,719,81,"ffffffffffffffff","Trouble in the Deeps",2534}, -- Tsunaman to Zoram'gar, one-way
-+    [2923]={20,26,133,81,"ffffffffffffffff","Tinkmaster Overspark",4194}, -- Stormwind to Ironforge
-+    [2922]={20,26,133,81,"ffffffffffffffff","Save Techbot's Brain!",3806}, -- Ironforge and exterior approach round trip
-+    [94997]={38,42,16842,0,"55155555b1354c4d","Lingering Essence",2035},
-+    [94998]={38,42,16842,0,"55155555b1354c4d","Curios of Curiosity",78},
-     [2759]={40,40,0,0,"ffffffffffffffff","In Search of Galvan",6206}, -- same-world Stormwind to Booty Bay
-     [2760]={40,40,0,0,"ffffffffffffffff","The Mithril Order",2722}, -- Booty Bay to Galvan
-     [86798]={47,55,1769,0,"ffffffffffffffff","Timbermaw Reinforcements",4075}, -- https://questing.wiki/wow-forever/quests/86798/
-@@ -4011,6 +4021,23 @@
+@@ -4021,6 +4021,10 @@
      [93773]={54,58,616,0,"ffffffffffffffff","The Pact",3699}, -- https://questing.wiki/wow-forever/quests/93773/
  }
  function AT.GetLevelingForecastTransferMinutes(record,d,build,side)
-+    if record and not record.held and read(AT.GetLevelGuideShendarForecast,record.id,d,build)
-+        and record.name==d[9] and record.level==d[2] then
-+        -- Recorded objective area and giver coordinates, straight-line
-+        -- exterior approach only; not a cave/terrain path.
-+        local yards=record.id==92517 and 1040 or record.id==92515 and 321
-+        if yards then return yards/420 end
-+    end
 +    if side==2 and record and not record.held then
-+        local h=read(AT.GetLevelGuideHordeAttunementForecast,record.id,d,build)
-+        if h and h[15] and record.name==d[9] and record.level==d[2] then return h[15]/420 end
++        local h=read(AT.GetLevelGuideHordeFieldHandoffForecast,record.id,d,build)
++        if h and h[10]~="unknown" and h[11]>0 and record.name==d[9] and record.level==d[2] then return h[11]/420 end
 +    end
-+    if side==1 and record and not record.held then
-+        local a=read(AT.GetLevelGuideBurningAttunementForecast,record.id,d,build)
-+        -- Source coordinates from Wowhead's current attunement guide,
-+        -- plus the Blackrock Mountain approach (not an indoor path).
-+        if a and a[12] and record.name==d[9] and record.level==d[2] then return a[12]/420 end
-+    end
-     if side==1 and record and not record.held and read(AT.GetLevelGuideAllianceFieldForecast,record.id,d,build)
+     if record and not record.held and read(AT.GetLevelGuideShendarForecast,record.id,d,build)
          and record.name==d[9] and record.level==d[2] then
-         -- Same-world straight-line endpoint/search-area model from the
-@@ -4049,7 +4076,8 @@
-             or read(AT.GetLevelGuideNecklaceForecast,record.id,d,build))
-         and (record.id~=3821 and record.id~=3822
-             or read(AT.GetLevelGuideDreadmaulForecast,record.id,d,build))
--        and (record.id~=3906 and record.id~=4262 and record.id~=6562
-+        and (record.id~=3906 and record.id~=4262 and record.id~=6562 and record.id~=2923 and record.id~=2922
-+                and record.id~=94997 and record.id~=94998
-             or read(AT.GetLevelGuideExteriorDungeonForecastRule,record.id,d,build))
-         and (record.id~=2759 and record.id~=2760
-             or read(AT.GetLevelGuideMithrilForecastRule,record.id,d,build))
-@@ -4066,6 +4094,18 @@
- -- https://www.wowhead.com/forever/quest=2861/tabethas-task
- -- https://www.foreverwiki.net/w/Tabetha%27s_Task/
- local function forecastOptionalBreadcrumb71619(q,d,place,build)
-+    -- Current Gnomeregan guide explicitly lists independent dungeon
-+    -- pickups; current Forever player reports corroborate optional
-+    -- introductions for 2922, 2924 and 2930.
-+    local gn=q==2922 and 2923 or q==2924 and 2925 or q==2930 and 2931
-+    if build==71619 and gn and d and d[3]==133 and d[4]==81 and d[5]=="ffffffffffffffff"
-+        and ((q==2922 and read(AT.GetLevelGuideExteriorDungeonForecastRule,q,d,build))
-+            or q==2924 and d[1]==24 and d[2]==30 and d[9]=="Essential Artificials"
-+                and #d[10]==1 and d[10][1][1]==2 and d[10][1][2]==9278 and d[10][1][3]==12
-+            or q==2930 and d[1]==25 and d[2]==30 and d[9]=="Data Rescue"
-+                and #d[10]==1 and d[10][1][1]==2 and d[10][1][2]==9316 and d[10][1][3]==1)
-+        and (place.kind=="dungeon" and place.name=="Gnomeregan" or q==2922 and place.map==1426)
-+        and read(AT.GetLevelGuideExteriorDungeonForecastRule,gn,AT.ForeverLevelGuideQuests[gn],build) then return gn end
-     local parent=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[2861]
-     if build==71619 and q==2846 and d and d[1]==40 and d[2]==46 and d[3]==1176 and d[4]==81
-         and d[5]=="ffffffffffffffff" and d[9]=="Tiara of the Deep"
-@@ -4132,7 +4172,73 @@
+         -- Recorded objective area and giver coordinates, straight-line
+@@ -4172,6 +4176,11 @@
              return base,"model"
          end
          local transfer=AT.GetLevelingForecastTransferMinutes(record,data,build,side) or 0
-+        local exterior=read(AT.GetLevelGuideExteriorDungeonForecastRule,record.id,data,build)
-+        if side==1 and exterior and record.name==data[9] and record.level==data[2] then
-+            if record.id==2925 or record.id==2931 then return nil,"unknown" end -- actual continent transfer
-+            if not record.held then
-+                if record.id==2923 or record.id==94997 or record.id==94998 then return 3+transfer,"model" end
-+                if record.id==2922 then
-+                    -- Exact level-26 elite; sampled 1168/1415 Memory Cores
-+                    -- and exterior approach only, no fabricated inside route.
-+                    return (3+1415/1168*.5)+transfer,"model"
-+                end
-+            end
++        local handoff=side==2 and read(AT.GetLevelGuideHordeFieldHandoffForecast,record.id,data,build)
++        if handoff and record.name==data[9] and record.level==data[2] then
++            if handoff[10]=="unknown" then return nil,"unknown" end
++            if not record.held and handoff[10]=="handoff" then return base+transfer,"model" end
 +        end
-         local challenge=id(playerLevel) and id(record.level) and 1+.14*math.max(0,record.level-playerLevel-3) or 1
-+        local shendar=read(AT.GetLevelGuideShendarForecast,record.id,data,build)
-+        if shendar and not record.held and record.name==data[9] and record.level==data[2] then
-+            if record.id==92514 or record.id==93461 then return 3,"model" end -- local conversations
-+            if record.id==92515 then
-+                -- Current Forever sample 35161/70312; expected missing
-+                -- pelt effort, not guaranteed player-specific drops.
-+                local count=read(C_Item and C_Item.GetItemCount,252670,false,false,false,false)
-+                count=quantity(count) and count or false
-+                if materialCounts then materialCounts[252670]=count end
-+                return (base+math.max(0,10-(count or 0))*70312/35161*.5)*challenge+transfer,"model"
-+            end
-+            if record.id==92517 then return (base+11*.5)*challenge+transfer,"model" end
-+        end
-+        local horde=read(AT.GetLevelGuideHordeAttunementForecast,record.id,data,build)
-+        if horde and side==2 and record.name==data[9] and record.level==data[2] then
-+            -- Cross-continent transfers, moving Rexxar/dragons, and
-+            -- conditional eye acquisition have no measured duration.
-+            if horde[14]=="unknown" then return nil,"unknown" end
-+            if not record.held then
-+                if horde[14]=="local" then return base,"model" end
-+                -- A chest document isn't a generic drop. Fixed-group
-+                -- effort and source-chart transfer are explicit estimates.
-+                if horde[14]=="document" then return (base+3*.5)*challenge+transfer,"model" end
-+                if horde[14]=="boss" then return (base+.5)*challenge+transfer,"model" end
-+            end
-+        end
-+        local attunement=read(AT.GetLevelGuideBurningAttunementForecast,record.id,data,build)
-+        if attunement and side==1 and record.name==data[9] and record.level==data[2]
-+            and (record.id==6501 or record.id==6502 or record.id==6403 or record.id==99435 or record.id==4322) then
-+            -- Incomplete scripted events and cross-continent workflows
-+            -- have no reliable remaining duration, even if already held.
-+            return nil,"unknown"
-+        end
-+        if attunement and side==1 and not record.held and record.name==data[9] and record.level==data[2] then
-+            -- Supplied letters/decrees and dialogue-credit objectives are
-+            -- handoffs, not item drops or kill requirements. Inside-instance
-+            -- time is still modeled, not a measured full clear duration.
-+            local q=record.id
-+            if q==4264 then
-+                -- Public Forever Quarry Slave sample 80/1504: item starts
-+                -- the quest and is not a guaranteed drop. The model
-+                -- includes the expected acquisition effort once, even
-+                -- though the turn-in is inside Blackrock Depths.
-+                local count=read(C_Item and C_Item.GetItemCount,11446,false,false,false,false)
-+                count=quantity(count) and count or false
-+                if materialCounts then materialCounts[11446]=count end
-+                local carried=count and count>0 or quest and quest.giver
-+                    and quest.giver.carried==true and quest.giver.item==11446
-+                return (base+(carried and 0 or 1504/80*.5))*challenge+transfer,"model"
-+            elseif q==4282 then
-+                -- Two distinct lost-information items from named bosses.
-+                return (base+2*.5)*challenge,"model"
-+            elseif q~=4182 and q~=5081 then return base+transfer,"model" end
-+        end
-         local fieldChain=read(AT.GetLevelGuideAllianceFieldForecast,record.id,data,build)
-         if fieldChain and side==1 and record.name==data[9] and record.level==data[2] then
-             local q=record.id
-@@ -4268,20 +4374,21 @@
-     end
-     -- A one-off three-minute quest is not a sustainable leveling zone.
-     -- Use the player's actual XP remaining to next level as a transparent
--    -- plan horizon; do not invent inter-zone travel minutes. The displayed
--    -- raw XP/hour and total XP remain unchanged, while a short prospect
--    -- receives proportionally less ranking weight. A complete level's worth
--    -- of eligible work preserves the original rate-first order.
--    function AT.RefreshLevelingZoneRankingScores(stats,expectedLevel)
-+    -- plan horizon. If current native map position and recorded contacts
-+    -- allow a direct approach estimate, include it over that same horizon.
-+    -- Raw quest XP, time and rate remain unchanged; never invent transfers.
-+    function AT.RefreshLevelingZoneRankingScores(stats,expectedLevel,snapshot)
-         if type(stats)~="table" then return end
-         local c=read(AT.ReadCurrentLevelingXPContext,expectedLevel)
-         local gap=c and quantity(c.xp) and quantity(c.maximum) and c.maximum>c.xp and c.maximum-c.xp
-+        if AT.RefreshLevelingZoneArrivalEstimates then AT.RefreshLevelingZoneArrivalEstimates(stats,snapshot,gap) end
-         for _,z in pairs(stats) do
-             local o=z.optimal
-             if o then
-                 o.nextLevelGap=gap or nil
-                 o.nextLevelCoverage=gap and math.min(1,o.xp/gap) or nil
--                o.rankScore=o.xpHour and o.nextLevelCoverage and o.xpHour*o.nextLevelCoverage or nil
-+                local rate=o.arrivalRankRate or o.xpHour
-+                o.rankScore=rate and o.nextLevelCoverage and rate*o.nextLevelCoverage or nil
-             end
-         end
-     end
-@@ -4513,6 +4620,11 @@
-                     -- faction's pickup chart are related dungeon prep;
-                     -- count each payout only once per zone.
-                     if exterior and exterior[6]==side then contact(exterior[7]);contact(exterior[8]) end
-+                    if side==1 and qid==6502 and read(AT.GetLevelGuideBurningAttunementForecast,qid,exactData,build) then
-+                        contact(1452) -- Haleh starts and receives the quest in Winterspring
-+                    end
-+                    local horde=side==2 and read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
-+                    if horde and horde[13] then contact(horde[13]) end
-                     -- Authoritative static quest-specific giver rows, not an
-                     -- arbitrary actor or the player's present location. A
-                     -- neutral/unspecified row cannot override opposing evidence.
-@@ -4565,7 +4677,8 @@
-                     local althalaxx=read(AT.GetLevelGuideAlthalaxxForecast,qid,exactData,build)
+         local exterior=read(AT.GetLevelGuideExteriorDungeonForecastRule,record.id,data,build)
+         if side==1 and exterior and record.name==data[9] and record.level==data[2] then
+             if record.id==2925 or record.id==2931 then return nil,"unknown" end -- actual continent transfer
+@@ -4678,7 +4687,8 @@
                      local krusk=read(AT.GetLevelGuideKruskForecast,qid,exactData,build)
                      local myzrael=read(AT.GetLevelGuideMyzraelForecast,qid,exactData,build)
--                    local chart=componentChart or fieldChain and fieldChain[8] or training and training[8] or althalaxx and althalaxx[5] or myzrael and myzrael[8] or krusk and krusk[6] or exactData and read(AT.GetLevelGuideDreadmaulForecast,qid,exactData,build)
-+                    local horde=read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
-+                    local chart=componentChart or horde and horde[11] or fieldChain and fieldChain[8] or training and training[8] or althalaxx and althalaxx[5] or myzrael and myzrael[8] or krusk and krusk[6] or exactData and read(AT.GetLevelGuideDreadmaulForecast,qid,exactData,build)
+                     local horde=read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
+-                    local chart=componentChart or horde and horde[11] or fieldChain and fieldChain[8] or training and training[8] or althalaxx and althalaxx[5] or myzrael and myzrael[8] or krusk and krusk[6] or exactData and read(AT.GetLevelGuideDreadmaulForecast,qid,exactData,build)
++                    local handoff=read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
++                    local chart=componentChart or handoff and handoff[9] or horde and horde[11] or fieldChain and fieldChain[8] or training and training[8] or althalaxx and althalaxx[5] or myzrael and myzrael[8] or krusk and krusk[6] or exactData and read(AT.GetLevelGuideDreadmaulForecast,qid,exactData,build)
                          or exactData and read(AT.GetLevelGuideNewZoneWorkChart,qid,exactData,build)
                      if chart and byMap[chart] and not (q and q.held and q.status=="Turn in"
                          and id(q.journeyTurnInMap) and q.journeyTurnInMap~=chart) then addTarget(chart)
-@@ -4573,6 +4686,15 @@
+@@ -4686,6 +4696,9 @@
                  else
                      local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
                      cityWorkMap=forecastOutdoorCityWork71619(qid,exactData,p,build,side,q)
-+                    local horde=side==2 and read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
-+                    if horde and p.kind=="zone" and p.map==1454 then
-+                        cityWorkMap=horde[12] or (qid==6567 and horde[11])
-+                    end
-+                    if not cityWorkMap and side==1 and p.kind=="zone" and p.map==1453
-+                        and (qid==6402 or qid==6403 or qid==99435)
-+                        and read(AT.GetLevelGuideBurningAttunementForecast,qid,exactData,build) then
-+                        cityWorkMap=1428 -- city handoffs are part of the Burning Steppes chain
-+                    end
-                     local fieldChain=read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build)
-                     if not cityWorkMap and fieldChain and side==1 and p.kind=="zone"
-                         and fieldChain[11]>0 and p.map==fieldChain[11] then
-@@ -4599,9 +4721,17 @@
-                 -- Preserve the source tag and rewards; only the pure current
-                 -- fitness classifier receives the signed solo travel phase.
-                 local fitData=exactData
--                if referral then
-+                if referral or exactData and exactData[4]==62 and snapshot.levelingOfferIdentity.faction=="Alliance"
-+                    and read(AT.GetLevelGuideBurningAttunementForecast,qid,exactData,build) then
-                     fitData={};for k,v in pairs(exactData) do fitData[k]=v end
--                    fitData[4]=0
-+                    -- Rendezvous is a conversation; don't classify the
-+                    -- scripted escort or dangerous cavern as solo-fit.
-+                    fitData[4]=(referral or qid==6402) and 0 or 1
-+                end
-+                if exactData and exactData[4]==62 and snapshot.levelingOfferIdentity.faction=="Horde"
-+                    and read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build) then
-+                    fitData={};for k,v in pairs(exactData) do fitData[k]=v end
-+                    fitData[4]=1
-                 end
-                 local instance=not referral and #dungeonNames>0 and (byName[dungeonNames[1]] or true) or nil
-                 local minutes,timing=AT.EstimateTop10QuestMinutes(r,q,exactData,not necklaceCity and not royalCity and not referral and #dungeonNames>0,rewardLevel,build,
-@@ -4617,6 +4747,10 @@
-                     resourceCovered,fee=resourceState(qid,exactData)
++                    local handoff=side==2 and read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
++                    if handoff and p.kind=="zone" and AT.IsLevelingRankCityMap(p.map)
++                        and not (q and q.held and q.status=="Turn in" and q.journeyTurnInMap~=handoff[9]) then cityWorkMap=handoff[9] end
+                     local horde=side==2 and read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
+                     if horde and p.kind=="zone" and p.map==1454 then
+                         cityWorkMap=horde[12] or (qid==6567 and horde[11])
+@@ -4748,7 +4761,8 @@
                      if qid==2757 and not minutes and read(AT.GetLevelGuideMithrilForecastRule,qid,exactData,build) then resourceCovered=false end
                      if qid==627 and not minutes and read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build) then resourceCovered=false end
-+                    if not minutes and (qid==2925 or qid==2931) and exterior then resourceCovered=false end
-+                    if not minutes and read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build) then
-+                        resourceCovered=false -- uncertain travel cannot inflate the solo XP rate
-+                    end
+                     if not minutes and (qid==2925 or qid==2931) and exterior then resourceCovered=false end
+-                    if not minutes and read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build) then
++                    if not minutes and (read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
++                        or read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)) then
+                         resourceCovered=false -- uncertain travel cannot inflate the solo XP rate
+                     end
                  end
-                 local distinctStage=distinctForecastStage71619(qid,exactData,build,
-                     snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2)
-@@ -4783,6 +4917,53 @@
-                     all({parent})
-                 end
-             end
-+            if side==1 and build==71619 then
-+                local d=n.data
-+                local data=AT.ForeverLevelGuideQuests or {}
-+                local function mementos(o)
-+                    return o and o[1]==38 and o[2]==42 and o[3]==16842 and o[4]==81
-+                        and o[5]=="55155555b1354c4d" and o[9]=="Twilight Mementos" and type(o[10])=="table"
-+                        and #o[10]==1 and o[10][1][1]==2 and o[10][1][2]==267234 and o[10][1][3]==8
-+                end
-+                if qid==94983 and mementos(d) then
-+                    local prior=data[94890]
-+                    -- Current guide confirms Twilight's Shroud completion;
-+                    -- current Forever report identifies Sergeant Riftan's
-+                    -- Kilgar turn-in as the specific unlock.
-+                    if not (prior and prior[1]==38 and prior[2]==46 and prior[3]==16591 and prior[4]==1
-+                        and prior[5]=="55155555b1354c4d" and prior[9]=="Bring Me His Head"
-+                        and type(prior[10])=="table" and #prior[10]==1 and prior[10][1][1]==2
-+                        and prior[10][1][2]==265837 and prior[10][1][3]==1) then return nil end
-+                    all({94890})
-+                elseif qid==94997 and read(AT.GetLevelGuideExteriorDungeonForecastRule,qid,d,build) then
-+                    if not mementos(data[94983]) then return nil end
-+                    all({94983})
-+                elseif qid==94998 and read(AT.GetLevelGuideExteriorDungeonForecastRule,qid,d,build) then
-+                    if not read(AT.GetLevelGuideExteriorDungeonForecastRule,94997,data[94997],build) then return nil end
-+                    all({94997})
+@@ -4941,6 +4955,15 @@
+                 elseif qid==94998 and read(AT.GetLevelGuideExteriorDungeonForecastRule,qid,d,build) then
+                     if not read(AT.GetLevelGuideExteriorDungeonForecastRule,94997,data[94997],build) then return nil end
+                     all({94997})
 +                end
 +            end
-+            local horde=read(AT.GetLevelGuideHordeAttunementForecast,qid,n.data,build)
-+            if horde then
++            local handoff=read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,n.data,build)
++            if handoff then
 +                if side~=2 then return nil end
-+                for _,v in ipairs(horde[9]) do
-+                    local parent=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[v]
-+                    if not read(AT.GetLevelGuideHordeAttunementForecast,v,parent,build) then return nil end
++                for _,v in ipairs(handoff[8]) do
++                    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[v]
++                    if not read(AT.GetLevelGuideHordeFieldHandoffForecast,v,d,build) then return nil end
 +                    all({v})
-+                end
-+            end
-+            local attunement=read(AT.GetLevelGuideBurningAttunementForecast,qid,n.data,build)
-+            if attunement and attunement[10]>0 then
-+                local parent=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[attunement[10]]
-+                if side~=1 or not read(AT.GetLevelGuideBurningAttunementForecast,attunement[10],parent,build) then return nil end
-+                all({attunement[10]})
-+            end
-+            if attunement and qid==6501 then
-+                local a=AT.ForeverLevelGuideQuests or {}
-+                if side~=1 or not read(AT.GetLevelGuideBurningAttunementForecast,6403,a[6403],build)
-+                    or not read(AT.GetLevelGuideBurningAttunementForecast,99435,a[99435],build) then return nil end
-+                any({6403,99435})
-+            end
-             local fieldChain=read(AT.GetLevelGuideAllianceFieldForecast,qid,n.data,build)
-             if fieldChain and fieldChain[9]>0 then
-                 local parent=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[fieldChain[9]]
-@@ -5077,7 +5258,7 @@
+                 end
              end
-             z.seen,z.entries=nil,nil
-         end
--        AT.RefreshLevelingZoneRankingScores(result,level)
-+        AT.RefreshLevelingZoneRankingScores(result,level,snapshot)
-         return result
-     end
-     -- Per-census opportunity read used by both the ranker and dashboard.
-@@ -5102,7 +5283,7 @@
-         if not AT.IsLevelingTop10SnapshotEligible(s) then return {} end
-         if opportunitySnapshot==s and opportunityOwner==AT.char and opportunityGUID==who and opportunityLevel==s.level
-             and not AT.CheckLevelingForecastMaterialChange(s) then
--            AT.RefreshLevelingZoneRankingScores(opportunityTotals,s.level)
-+            AT.RefreshLevelingZoneRankingScores(opportunityTotals,s.level,s)
-             return opportunityTotals
-         end
-         local scope=read(AT.LevelGuideCurrentRewardScope,AT.char,who,t.faction,s.level)
-@@ -5124,7 +5305,10 @@
-             if (x.xp>0)~=(y.xp>0) then return x.xp>0 end
-             if (x.known>0)~=(y.known>0) then return x.known>0 end
-             if (x.xpHour~=nil)~=(y.xpHour~=nil) then return x.xpHour~=nil end
--            local xr,yr=x.rankScore or x.xpHour,y.rankScore or y.xpHour
-+            if x.arrivalStatus and y.arrivalStatus and (x.arrivalRate~=nil)~=(y.arrivalRate~=nil) then
-+                return x.arrivalRate~=nil
-+            end
-+            local xr,yr=x.rankScore or x.arrivalRankRate or x.xpHour,y.rankScore or y.arrivalRankRate or y.xpHour
-             if xr and yr and xr~=yr then return xr>yr end
-             if x.xpHour and x.xpHour~=y.xpHour then return x.xpHour>y.xpHour end
-             if x.xp~=y.xp then return x.xp>y.xp end
-@@ -17434,6 +17618,17 @@
-                     GameTooltip:AddLine(("Optimal now: %d quests · %s · %s"):format(o.count,top10XP(o),
-                         o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"),.53,.93,.68,true)
-                     GameTooltip:AddLine("Current solo-fit, including reachable chains · "..top10Duration(o),.53,.93,.68,true)
-+                    if o.arrivalStatus=="here" then
-+                        GameTooltip:AddLine("Already in this zone; no inter-zone approach added.",.53,.93,.68,true)
-+                    elseif o.arrivalStatus=="approach" then
-+                        GameTooltip:AddLine(("Approach estimate %s · %s XP/hr incl. approach"):format(
-+                            o.arrivalMinutes>0 and AT.FormatLevelingQuestTime(o.arrivalMinutes):gsub("^Est%. ","") or "0m",rewardNumber(o.arrivalRate)),.53,.93,.68,true)
-+                        GameTooltip:AddLine("Direct distance to a recorded eligible starter at walking speed. Terrain, flight and transport may change this; not a route.",.83,.81,.74,true)
-+                    elseif o.arrivalStatus=="transfer" then
-+                        GameTooltip:AddLine("Different world: transfer time unavailable. Quest rate excludes travel.",.92,.77,.56,true)
-+                    elseif o.arrivalStatus=="unknown" then
-+                        GameTooltip:AddLine("Approach time unavailable. Quest rate excludes travel.",.92,.77,.56,true)
-+                    end
-                     if (o.chainCount or 0)>0 then GameTooltip:AddLine(o.chainCount.." reachable follow-up quests included.",.53,.93,.68,true) end
-                     if (o.prerequisiteCount or 0)>0 then GameTooltip:AddLine(o.prerequisiteCount.." prerequisite quests outside the current zone XP included in time, not XP.",.53,.93,.68,true) end
-                     if (o.feeCopper or 0)>0 then GameTooltip:AddLine(("Required quest fees included: %dg %ds %dc."):format(math.floor(o.feeCopper/10000),math.floor(o.feeCopper/100)%100,o.feeCopper%100),.92,.77,.56,true) end
-@@ -17480,7 +17675,7 @@
-                 end
-                 if o and o.rankScore and o.nextLevelCoverage then
-                     GameTooltip:AddLine(("Ranking score %s · %d%% of XP to next level"):format(rewardNumber(math.floor(o.rankScore+.5)),math.floor(o.nextLevelCoverage*100+.5)),.92,.77,.56,true)
--                    GameTooltip:AddLine("Short quest pockets are weighted by how much of the next level they can supply. Full-level opportunities retain their XP/hour rank.",.79,.79,.73,true)
-+                    GameTooltip:AddLine("Short quest pockets are weighted by how much of the next level they can supply. Known approach costs are applied over that next-level horizon; incomplete travel ranks below comparable approaches.",.79,.79,.73,true)
-                 end
-                 GameTooltip:AddLine("Current solo-fit XP only. Future, harder and group quests remain in overall totals. Rewards may change as you level.",.79,.79,.73,true)
-                 GameTooltip:Show();return
-@@ -17568,12 +17763,16 @@
-                 self.total:SetText(o.count==0 and "0" or o.known>0 and rewardNumber(o.xp)..(o.unknown>0 and "+" or "") or "Unknown")
-                 self.caution:SetText(o.rankScore and o.nextLevelCoverage and o.nextLevelCoverage<1
-                     and ("Rank "..rewardNumber(math.floor(o.rankScore+.5)).." · "..math.floor(o.nextLevelCoverage*100+.5).."%")
--                    or o.xpHour and (rewardNumber(o.xpHour).." XP/hr")
-+                    or o.arrivalStatus=="transfer" and "Transfer time?"
-+                    or o.arrivalStatus=="unknown" and "Approach time?"
-+                    or (o.arrivalRate or o.xpHour) and (rewardNumber(o.arrivalRate or o.xpHour).." XP/hr")
-                     or o.count==0 and "No current fit" or o.unknown>0 and (o.unknown.." XP unknown") or "Rate unknown")
-                 self.live:SetText(("Now · %d"):format(o.count))
-                 self.catalog:SetText(("All levels · %d"):format(t.count))
-                 column(self.timeRate,row,10,79,width-20,16)
--                self.timeRate:SetText("Current "..top10Duration(o).."  ·  "..(o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"));self.timeRate:Show()
-+                local arrival=o.arrivalStatus=="approach" and (" + "..(o.arrivalMinutes>0 and AT.FormatLevelingQuestTime(o.arrivalMinutes):gsub("^Est%. ","") or "0m").." est. approach")
-+                    or o.arrivalStatus=="transfer" and " · transfer unknown" or o.arrivalStatus=="unknown" and " · approach unknown" or ""
-+                self.timeRate:SetText("Current "..top10Duration(o)..arrival.."  ·  "..((o.arrivalRate or o.xpHour) and rewardNumber(o.arrivalRate or o.xpHour).." XP/hr" or "Rate unknown"));self.timeRate:Show()
-                 column(self.optimal,row,10,114,width-20,16)
-                 self.optimal:SetText(("All levels · %s · %s"):format(top10XP(t),top10Duration(t)));self.optimal:Show()
-                 column(self.splitOutdoor,row,10,132,width-20,15)
-diff --git a/NQT/LevelGuideSuggestedDashboard.lua b/NQT/LevelGuideSuggestedDashboard.lua
---- a/NQT/LevelGuideSuggestedDashboard.lua
-+++ b/NQT/LevelGuideSuggestedDashboard.lua
-@@ -22,6 +22,15 @@
-     if not g or g.unavailable or g.timed==0 then return "Unknown" end
-     local m=math.ceil(g.minutes)
-     return (m>=60 and ("%dh %02dm"):format(math.floor(m/60),m%60) or (m.."m"))..((g.count>g.timed or g.prerequisiteTimeUnknown) and "+" or "")
-+end
-+local function arrivalNote(o)
-+    if o.arrivalStatus=="approach" then
-+        local m=math.ceil(o.arrivalMinutes)
-+        return "+"..(m>=60 and ("%dh %02dm"):format(math.floor(m/60),m%60) or (m.."m")).." est. approach"
-+    end
-+    return o.arrivalStatus=="here" and "Already in this zone"
-+        or o.arrivalStatus=="transfer" and "Transfer unknown"
-+        or o.arrivalStatus=="unknown" and "Approach unknown"
- end
- local function clean(v)
-     return type(v)=="string" and not v:find("[%z\1-\31|]") and v or nil
-@@ -551,6 +560,9 @@
-             self.projectionLine:SetText("XP forecast unavailable")
-             return
-         end
-+        local o=z.optimal or z.total
-+        self.metrics[4].value:SetText((o.arrivalRate or o.xpHour) and fmt(o.arrivalRate or o.xpHour) or "Unknown")
-+        self.metrics[4].note:SetText(arrivalNote(o) or (o.unknown>0 and "Partial XP coverage" or "Current solo-fit quests"))
-         local forecast=AT.GetLevelingXPComparison(z.optimal or z.total,z.total,AT.ReadCurrentLevelingXPContext(s.level))
-         self.metrics[5].value:SetText(forecast.now.gain.." / "..forecast.overall.gain)
-         self.metrics[5].note:SetText("Now / overall estimate")
-@@ -579,6 +591,8 @@
-         box(self.head,self,0,0,width,56);box(self.accent,self,0,0,3,56)
-         lab(self.heading,self,13,5,width-146,28,(guide and "Guide · " or "")..(clean(a.name) or "Suggested zone"))
-         lab(self.subtitle,self,13,34,width-146,16,(guide and (rank==1 and "CURRENT LEVELING PLAN" or "LIVE NEXT ACTION · Current location")
-+            or rank==1 and z.optimal and (z.optimal.arrivalStatus=="transfer" or z.optimal.arrivalStatus=="unknown")
-+                and "SUGGESTED AREA · Travel time unavailable"
-             or rank==1 and "BEST LEVELING VALUE · XP rate and progress" or "SUGGESTED LEVELING AREA · Check available offers")..
-             "  ·  Level "..s.level.."  ·  "..(clean(s.levelingOfferIdentity.faction) or "Faction unavailable")..(rank and rank>0 and "  ·  #"..rank or ""))
-         box(self.steps,self,width-126,16,112,25)
-@@ -592,7 +606,8 @@
-         local specs={{"OPTIMAL NOW XP",shortXP(o),count(o)..((o.chainCount or 0)>0 and (" · "..o.chainCount.." follow-ups") or "")},
-             {"TOTAL QUEST XP",shortXP(t),count(t)},
-             {"OPTIMAL TIME",time(o),(o.prerequisiteCount or 0)>0 and "Includes prerequisite time" or "Estimated time"},
--            {"OPTIMAL XP / HOUR",o.xpHour and fmt(o.xpHour) or "Unknown",o.unknown>0 and "Partial XP coverage" or "Current solo-fit quests"},
-+            {"OPTIMAL XP / HOUR",(o.arrivalRate or o.xpHour) and fmt(o.arrivalRate or o.xpHour) or "Unknown",
-+                arrivalNote(o) or (o.unknown>0 and "Partial XP coverage" or "Current solo-fit quests")},
-             {"LEVELS GAINED","—","From current XP"}}
-         local cw=math.floor((width-24)/5)
-         for i,f in ipairs(self.metrics) do
+             local horde=read(AT.GetLevelGuideHordeAttunementForecast,qid,n.data,build)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -1353,166 +292,256 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2351
-+## Version: 1.5.2352
+-## Version: 1.5.2352
++## Version: 1.5.2353
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-@@ -125,6 +125,7 @@
- LevelGuideOptimalQuest.lua
- LevelGuideXPProjection.lua
- LevelGuideSuggestedDashboard.lua
-+LevelGuideArrival.lua
- LevelGuideBatchView.lua
- QuestSearchObservedQuests.lua
- LevelGuideQuestSearchData.lua
-@@ -143,6 +144,7 @@
- Gatherer.lua
- FriendlyDisplay.lua
- EnemyThreatPercent.lua
-+CorpseLootPlates.lua
- SmartBuff.lua
- PlayerXPBar.lua
- KillToLevel.lua
-diff --git a/NQT/Options.lua b/NQT/Options.lua
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -1,5 +1,5 @@
- local _, AT = ...
--local panel, minimapButton, checks, status
-+local panel, minimapButton, checks, status, primaryChoice, targetStatus
- local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
- local playerILVLOpen
- local ammoPreviewButton
-@@ -8,6 +8,12 @@
- local gatherColorSwatches={}
- local stoneNames={off="Off",spellstone="Spellstone",firestone="Firestone"}
- local titleColor={.97,.81,.50}
-+local function raidMarkerIcon(id)
-+    if type(id)=="number" and id>=1 and id<=8 and id%1==0 then
-+        return "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_"..id..":18:18:0:0|t"
-+    end
-+    return ""
-+end
- local function controlY(y) return -73+math.floor(y*1.18) end
- 
- -- Scale the lettering, not the layout or mouse targets.
-@@ -66,6 +72,16 @@
-     end
-     if buffScaleText and AT.GetSmartBuffAppearance then
-         buffScaleText:SetText(('%d%%'):format(math.floor(AT.GetSmartBuffAppearance()*100+.5)))
-+    end
-+    if primaryChoice and AT.GetPrimaryMarker and AT.MarkerNames then
-+        local marker=AT.GetPrimaryMarker()
-+        local name=AT.MarkerNames[marker]
-+        if name then primaryChoice:SetText("Primary marker: "..raidMarkerIcon(marker).." "..name) end
-+        primaryChoice:SetEnabled(AT.db.enabled~=false)
-+    end
-+    if targetStatus then
-+        local name=AT.GetTargetName and AT.GetTargetName()
-+        targetStatus:SetText(name and name~="" and ("Saved target: "..name..(AT.IsPartialTarget and AT.IsPartialTarget() and " (partial)" or "")) or "No target saved")
-     end
-     local id = AT.GetFocusedQuestID and AT.GetFocusedQuestID()
-     local title = id and C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
-@@ -97,6 +113,7 @@
-     if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
-     if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
-     if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
-+    if AT.RefreshCorpseLootPlates then AT.RefreshCorpseLootPlates() end
-     if AT.RefreshSmartTargetButton then AT.RefreshSmartTargetButton() end
-     if AT.RefreshSmartTargetBarKeys then AT.RefreshSmartTargetBarKeys() end
-     if AT.RefreshQuests then AT.RefreshQuests() end
-@@ -180,11 +197,8 @@
-     ["Blessing assignments"] = "Choose default Paladin blessings by class and overrides for individual characters.",
-     Add = "Add the names in the box without removing any saved pet names.",
-     ["Save list"] = "Replace the friendly pet list with the names in the box. Save an empty box to clear the list.",
--    ["Primary marker: Skull"] = "Choose the raid marker used by Smart Target, the primary marker macro, and Nexus Quest party announcements.",
--    ["Place recall macro"] = "Pick up the Auto Track macro. Place it on an empty action-bar slot to recall your saved enemy.",
--    ["Place primary macro"] = "Pick up the action-bar macro that marks your current enemy with your primary raid marker, and pings if enabled.",
--    ["Place mouseover Ping"] = "Pick up the action-bar macro that sends an Attack ping for the enemy under your mouse.",
--    ["Place secondary marker"] = "Pick up the action-bar macro that applies your secondary raid marker to the enemy under your mouse.",
-+    ["Primary marker"] = "Choose the raid marker for Smart Target and Nexus Quest party announcements.",
-+    ["Place Target Macro"] = "Pick up the existing Auto Track character macro. Click an empty action-bar slot to place it.",
- }
- local function setupButton(parent,label,w,x,y,action,rail,help,helpTitle)
-     local b=CreateFrame("Button",nil,parent,"BackdropTemplate")
-@@ -251,7 +265,7 @@
-             root:CreateTitle("Primary raid marker")
-             for i, label in ipairs(AT.MarkerNames) do
-                 local id = i
--                root:CreateButton(label, function() selectMarker(id) end)
-+                root:CreateButton(raidMarkerIcon(id).." "..label, function() selectMarker(id) end)
-             end
-         end)
-     else
-@@ -499,9 +513,9 @@
-     local names={"General","Character","Auto Macro","Nexus Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder","Gatherer"}
-     local subtitles={"Core behavior and navigation.","Equipment details and your character stats.","Targeting, pings, and action-bar shortcuts.",
-         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
--        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
-+        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor, player, and corpse nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
-     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
--    local contentHeights={520,480,390,405,340,515,485,220,235,720}
-+    local contentHeights={520,480,390,405,340,515,545,220,235,720}
-     local function showPage(which)
-         for i,container in ipairs(containers) do
-             container:SetShown(i==which)
-@@ -590,6 +604,11 @@
-             end
-             if key == "flightTimerEnabled" then
-                 AT.RefreshFlightTimer(true)
-+                refreshPanel()
-+                return
-+            end
-+            if key == "corpseLootPlates" then
-+                if AT.RefreshCorpseLootPlates then AT.RefreshCorpseLootPlates() end
-                 refreshPanel()
-                 return
-             end
-@@ -970,6 +989,10 @@
-         "Show your threat percentage left of enemy creature health bars, including while you hold aggro. The label stays blank if WoW does not supply a percentage.",300,220)
-     option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-308,
-         "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. NQT replaces the game’s tracked and interactive NPC captions while this is enabled. Leave it off to preserve WoW’s stock caption settings. Friendly nameplates must also be enabled in WoW.")
-+    option(nameplates,"corpseLootPlates","Corpse Loot Icons",-353,
-+        "Hide dead creature health bars and enlarge the loot icon when WoW confirms you can loot that corpse. Living units and native raid markers remain unchanged.")
-+    sizeSlider("corpseLootIconSize","Loot icon size",-351,24,64,1,42," px",
-+        "Change the size of the lootable corpse icon.",AT.RefreshCorpseLootPlates,300,220)
-     option(general,"playerILVLEnabled","Player ILVL",-3,
-         "Show equipped item levels for your party or raid in a popup and on player character or nameplate tooltips. WoW must allow inspecting the player. Off by default.",310,212)
-     option(general,"playerILVLFloating","Show floating ILVL button",-36,
-@@ -1126,7 +1149,24 @@
-     option(dungeon, "bossMarkPing", "Also ping the boss", -179,
-         "Include an Attack ping on the same macro press when the client allows it.")
-     makeText(dungeon, "GameFontHighlightSmall", -210, "Uses your existing macro. Enemy nameplates help.")
--    setupButton(macro, "Place recall macro", 151, 18, -192, function()
-+    -- Keep the four existing behavior settings on their intended page.
-+    -- These options were lost when the settings layout was reorganized.
-+    shellText(macro,"Target behavior",19,controlY(-2)-3,15)
-+    shellText(macro,"Raid marking",312,controlY(-2)-3,15)
-+    option(macro,"quietTarget","Mute target macro sounds",-25,
-+        "Suppress the game's error sounds while the Auto Track target macro runs.",14,268)
-+    option(macro,"nextMobHint","Highlight next visible untagged mob",-57,
-+        "Highlight a visible enemy matching your saved target that has not been tagged by another player.",14,268)
-+    option(macro,"pressSkull","Raid marker on Smart Target press",-25,
-+        "Apply your selected raid marker to a valid target when you press Smart Target and WoW permits it.",307,268)
-+    option(macro,"pingWithMarker","Ping when placing marker",-57,
-+        "Include a ping on the same player-initiated Smart Target press when the client supports it.",307,268)
-+    primaryChoice=setupButton(macro,"Primary marker: "..raidMarkerIcon(8).." Skull",240,307,-92,choosePrimary,
-+        false,buttonHelp["Primary marker"],"Primary marker")
-+    shellText(macro,"Action bar",19,controlY(-135)-3,15)
-+    targetStatus=makeText(macro,"GameFontHighlightSmall",-158,"")
-+    targetStatus:SetTextColor(.87,.78,.62)
-+    setupButton(macro,"Place Target Macro",184,19,-183,function()
-         if InCombatLockdown() then AT.Say("Leave combat before setting up the target macro."); return end
-         if AT.PickupTargetMacro then
-             local ok, why = AT.PickupTargetMacro()
-@@ -1137,9 +1177,6 @@
-         end
-         refreshPanel()
-     end)
--    setupButton(macro, "Place primary macro", 139, 177, -192, placeSkullMacro)
--    setupButton(macro, "Place mouseover Ping", 151, 18, -224, function() placeMouseoverMacro(AT.PickupPingMacro,"AT Ping") end)
--    setupButton(macro, "Place secondary marker", 139, 177, -224, function() placeMouseoverMacro(AT.PickupCrossMacro,"AT X (secondary marker)") end)
-     pageHeights[6](classContentHeights[1])
-     showPage(1)
+diff --git a/NQT/TownServices.lua b/NQT/TownServices.lua
+--- a/NQT/TownServices.lua
++++ b/NQT/TownServices.lua
+@@ -1148,6 +1148,7 @@
  end
+ 
+ local window,header,body,title,subtitle,status,catScroll,catBody,listScroll,listBody,grip,minimize,clearButton,backButton,closeButton,searchButton
++local filterUI={text=""}
+ local function pinned()
+     return AT.db and AT.db.enabled~=false and AT.db.townServicesAlwaysShow==true
+ end
+@@ -1332,7 +1333,7 @@
+     if not finite(scale) or scale<=0 then scale=1 end
+     local cap=finite(screen) and screen>100 and math.max(240,math.min(960,math.floor(screen/scale-24))) or 680
+     local _,preferred=dimensions()
+-    local content=104+math.max(optionCount*27,resultCount*39)
++    local content=136+math.max(optionCount*27,resultCount*39)
+     local goal=math.min(cap,math.max(preferred,content))
+     local key=table.concat({activeMap or 0,optionCount,resultCount,cap},":")
+     if heightSignature==key then return end
+@@ -1349,6 +1350,51 @@
+ local searchRecovery
+ local flightSearchHold
+ local activeResults
++function filterUI.matches(text)
++    for token in filterUI.text:gmatch("%S+") do
++        if not text:find(token,1,true) then return false end
++    end
++    return true
++end
++function filterUI.categoryText(cat)
++    return clean(table.concat({cat[1] or "",cat[2] or "",cat[4] or ""}," "))
++end
++function filterUI.rowMatches(r,cat)
++    local role=byRole[r.role]
++    local text=clean(table.concat({r.name or "",r.role or "",r.group or "",
++        serviceSpecialty(r) or "",r.merchantRoles or "",role and role[2] or ""}," "))
++    if cat then text=text.." "..filterUI.categoryText(cat) end
++    return filterUI.matches(text)
++end
++function filterUI.rows(rows,cat)
++    if filterUI.text=="" then return rows end
++    local out={lastConfirmed=rows.lastConfirmed,merchantFallback=rows.merchantFallback}
++    for _,r in ipairs(rows) do if filterUI.rowMatches(r,cat) then out[#out+1]=r end end
++    return out
++end
++-- Only already available local rows are searched. Preserve actual result
++-- objects and explicit user-click waypoint ownership, never fabricate NPCs.
++function filterUI.nearby(lists)
++    local out,seen={},{}
++    for _,cat in ipairs(categories) do
++        for _,r in ipairs(findServices(lists,cat[1],cat[4])) do
++            if filterUI.rowMatches(r,cat) then
++                local key=table.concat({r.id or clean(r.name),r.map,r.x,r.y},":")
++                if not seen[key] then seen[key]=true;out[#out+1]=r end
++            end
++        end
++    end
++    table.sort(out,function(a,b)
++        if (not not a.classicReference)~=(not not b.classicReference) then return not a.classicReference end
++        local ad,bd=finite(a.distance) and a.distance or math.huge,finite(b.distance) and b.distance or math.huge
++        if ad~=bd then return ad<bd end
++        if a.name~=b.name then return a.name<b.name end
++        if a.map~=b.map then return a.map<b.map end
++        if a.x~=b.x then return a.x<b.x end
++        return a.y<b.y
++    end)
++    return out
++end
+ -- The visible Nearby selection is not a waypoint. Across one missing-map
+ -- update, keep only the category and context needed to re-verify it.
+ local nearbyChoice
+@@ -1417,7 +1463,7 @@
+             b=button(listBody,"",function(self)
+                 if self.lastConfirmed or not self.result then return end
+                 local active=activeResults
+-                local scope=searching and active and active.reuse and active.list==results and results.searchScope
++                local scope=searching and active and active.reuse and active.source==results and results and results.searchScope
+                 -- A fresh display can precede the next visible taxi redraw.
+                 -- Confirm this exact Stock row before reading the click-time state.
+                 if scope and window:IsShown() and self:IsShown() and not collapsed
+@@ -1463,7 +1509,7 @@
+             end
+         end
+         b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(rowIndex-1)*39)
+-        local trainerType=selected==r.role and resultTrainerType(r)
++        local trainerType=(selected==r.role or not searching and filterUI.text~="") and resultTrainerType(r)
+         -- The detail starts at x=7; leave two units inside the same row.
+         local trainerInset=updateTrainerRowIcon(b,r)
+         b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61-trainerInset);b.detail:SetWidth(resultColumn-(trainerType and 12 or 17))
+@@ -1496,7 +1542,7 @@
+                 b.detail:SetText(trainerType.." "..("%.1f, %.1f"):format(r.x*100,r.y*100)
+                     ..(type(area)=="string" and (" · "..area) or ""))
+             else
+-                local specialty=r.merchantRoles or trainerSpecialty(r)
++                local specialty=r.merchantRoles or trainerSpecialty(r) or (not searching and filterUI.text~="" and byRole[r.role] and byRole[r.role][2])
+                 b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
+                     ..("%.1f, %.1f"):format(r.x*100,r.y*100)
+                     ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
+@@ -1693,7 +1739,11 @@
+     if not searching then
+         nearbyResults(previous,map,capital,chart,x,y,directZone,instance,lists,currentDirect,now)
+     end
+-    local showingResults=selected~=nil and results~=nil and #results>0
++    local source=results or {}
++    local category=selected and byRole[selected]
++    local combined=not searching and filterUI.text~="" and not selected
++    local display=combined and filterUI.nearby(lists) or filterUI.rows(source,category)
++    local showingResults=(selected~=nil or combined) and #display>0
+     -- Keep the chosen category's pane open when an in-flight sample drops.
+     local showingPane=showingResults or searching and selected~=nil and searchInTransit
+     layoutColumns(not not showingPane)
+@@ -1759,6 +1809,14 @@
+     end
+     local live,unavailable={},{}
+     for _,cat in ipairs(options) do
++        local match=filterUI.text=="" or filterUI.matches(filterUI.categoryText(cat))
++        if not match and searching and cat[1]==selected and #display>0 then match=true end
++        if not match and not searching then
++            for _,r in ipairs(findServices(lists,cat[1],cat[4])) do
++                if filterUI.rowMatches(r,cat) then match=true;break end
++            end
++        end
++        if match then
+         local filter=clean(cat[4])
+         local available=searching==true
+         for _,r in ipairs(lists[cat[1]] or {}) do if inGroup(r,filter) then available=true;break end end
+@@ -1767,13 +1825,14 @@
+         end
+         local set=available and live or unavailable
+         set[#set+1]={cat=cat,available=available}
++        end
+     end
+     if #unavailable>0 then
+         if showUnavailable then for _,r in ipairs(unavailable) do live[#live+1]=r end end
+         live[#live+1]={cat={"",("%s unavailable (%d)"):format(showUnavailable and "Hide" or "Show",#unavailable)},
+             toggle=true,available=true}
+     end
+-    fitHeight(#live,showingResults and math.min(#results,140) or 0)
++    fitHeight(#live,showingResults and math.min(#display,140) or 0)
+     local mode={innkeeper="Innkeeper",food="Food and Drink",general="General Goods",vendor="Vendor"}
+     for i,entry in ipairs(live) do
+         local cat=entry.cat
+@@ -1820,10 +1879,10 @@
+     end
+     for i=#live+1,#categoryButtons do categoryButtons[i]:Hide() end
+     catBody:SetHeight(math.max(1,#live*27))
+-    local list=showingResults and results or {}
++    local list=showingResults and display or {}
+     local shown=searching and #list or math.min(#list,140)
+     local reuse=searching and shown>0
+-    activeResults={list=list,count=shown,reuse=reuse,width=resultColumn,map=map,priorCapitalPending=priorCapitalPending}
++    activeResults={list=list,source=source,count=shown,reuse=reuse,width=resultColumn,map=map,priorCapitalPending=priorCapitalPending}
+     listBody:SetHeight(math.max(1,shown*39))
+     -- The range may change after ranking or resizing. Keep the offset valid
+     -- before binding the buttons, so a retained bottom scroll cannot go blank.
+@@ -1842,6 +1901,9 @@
+     status:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",showingPane and -67 or -13,7)
+     if showingResults and (list.lastConfirmed or priorCapitalPending) then
+         status:SetText("Last confirmed · "..(searchInTransit and "Waiting for landing" or "Updating position"))
++    elseif filterUI.text~="" and #list>0 then status:SetText(shown.." "..(shown==1 and "match" or "matches").." · Click to track")
++    elseif filterUI.text~="" and searching and not selected and #live>0 then status:SetText("Choose a matching category.")
++    elseif filterUI.text~="" and #list==0 then status:SetText(searching and not selected and "No matching category." or "No matching services.")
+     elseif searching and selected and #list==0 then status:SetText(searchError or "No verified match.")
+     elseif tracked then status:SetText("Tracking: "..(tracked.name or "Town service"))
+     elseif selected and (not results or #results==0) then status:SetText(searching and searchError or "No verified destination nearby.")
+@@ -1873,6 +1935,9 @@
+     anchorWindow() -- Undo any screen clamp applied to the expanded frame.
+     minimize.title:SetText(collapsed and "+" or "-")
+     body:SetShown(not collapsed);subtitle:SetShown(not collapsed);searchButton:SetShown(not collapsed)
++    filterUI.box:SetShown(not collapsed);filterUI.hint:SetShown(not collapsed and filterUI.text=="")
++    filterUI.clear:SetShown(not collapsed and filterUI.text~="")
++    if collapsed then call(filterUI.box.ClearFocus,filterUI.box) end
+     render()
+ end
+ local function installWindowUpdates()
+@@ -1914,7 +1979,36 @@
+             end
+         end
+     end)
+-    window:SetScript("OnHide",function()searchRecovery=nil;flightSearchHold=nil;nearbyChoice=nil;window:StopMovingOrSizing()end)
++    window:SetScript("OnHide",function()searchRecovery=nil;flightSearchHold=nil;nearbyChoice=nil;call(filterUI.box.ClearFocus,filterUI.box);window:StopMovingOrSizing()end)
++end
++function filterUI.setup()
++    filterUI.box=CreateFrame("EditBox",nil,window,"BackdropTemplate")
++    backdrop(filterUI.box,.075,.059,.040)
++    filterUI.box:SetPoint("TOPLEFT",11,-67);filterUI.box:SetPoint("TOPRIGHT",-12,-67);filterUI.box:SetHeight(25)
++    call(filterUI.box.SetFont,filterUI.box,STANDARD_TEXT_FONT or "Fonts/FRIZQT__.TTF",11,"")
++    call(filterUI.box.SetAutoFocus,filterUI.box,false)
++    call(filterUI.box.SetMaxLetters,filterUI.box,80)
++    call(filterUI.box.SetTextInsets,filterUI.box,24,29,0,0)
++    local searchIcon=filterUI.box:CreateTexture(nil,"ARTWORK")
++    searchIcon:SetSize(14,14);searchIcon:SetPoint("LEFT",6,0)
++    searchIcon:SetTexture("Interface\\Common\\UI-Searchbox-Icon")
++    filterUI.hint=label(filterUI.box,"Search nearby services...",11)
++    filterUI.hint:SetPoint("LEFT",24,0);filterUI.hint:SetPoint("RIGHT",-25,0)
++    filterUI.hint:SetTextColor(.55,.52,.46);if filterUI.hint.SetWordWrap then filterUI.hint:SetWordWrap(false) end
++    filterUI.clear=button(filterUI.box,"×",function()filterUI.box:SetText("");call(filterUI.box.ClearFocus,filterUI.box)end)
++    filterUI.clear:SetPoint("RIGHT",-3,0);filterUI.clear:SetSize(20,19);filterUI.clear:Hide()
++    filterUI.box:SetScript("OnTextChanged",function(self)
++        local value=clean(call(self.GetText,self) or "")
++        if value==filterUI.text then return end
++        filterUI.text=value
++        filterUI.hint:SetShown(value=="" and not collapsed);filterUI.clear:SetShown(value~="" and not collapsed)
++        if not searching then selected,selectedGroup,results=nil,nil,nil end
++        resetResultsScroll=true
++        render()
++        if window:IsShown() and not collapsed and catBody and catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
++    end)
++    filterUI.box:SetScript("OnEscapePressed",function(self)self:SetText("");call(self.ClearFocus,self)end)
++    filterUI.box:SetScript("OnEnterPressed",function(self)call(self.ClearFocus,self)end)
+ end
+ local function setup()
+     if window then return true end
+@@ -1990,12 +2084,14 @@
+         selected,selectedGroup,results,searchError,searchRetries=nil,nil,nil,nil,nil
+         searchRecovery,flightSearchHold=nil,nil
+         showUnavailable=false
++        filterUI.hint:SetText(searching and "Filter categories or results..." or "Search nearby services...")
+         render()
+         if catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
+     end)
+     searchButton:SetPoint("TOPRIGHT",-12,-42);searchButton:SetSize(90,21)
++    filterUI.setup()
+     body=CreateFrame("Frame",nil,window)
+-    body:SetPoint("TOPLEFT",11,-68);body:SetPoint("BOTTOMRIGHT",-12,7)
++    body:SetPoint("TOPLEFT",11,-100);body:SetPoint("BOTTOMRIGHT",-12,7)
+     catScroll,catBody=scroll(body);listScroll,listBody=scroll(body)
+     listScroll:SetScript("OnVerticalScroll",function(_,offset)
+         if activeResults and activeResults.reuse and finite(offset)
+@@ -2007,6 +2103,7 @@
+     listScroll:SetPoint("TOPLEFT");listScroll:SetPoint("BOTTOMRIGHT",-2,27)
+     status=label(body,"",10);status:SetPoint("BOTTOMLEFT",1,7);status:SetPoint("BOTTOMRIGHT",-13,7)
+     backButton=button(body,"Back",function()
++        if filterUI.text~="" and not selected and not searching then filterUI.box:SetText("");return end
+         selected,selectedGroup,results=nil,nil,nil
+         searchRecovery,flightSearchHold=nil,nil
+         render()
+@@ -2069,6 +2166,9 @@
+     heightSignature=nil
+     searching,searchError,searchInTransit,searchRetries=nil,nil,nil,nil
+     searchRecovery,flightSearchHold=nil,nil
++    filterUI.text="";filterUI.box:SetText("")
++    filterUI.hint:SetText("Search nearby services...")
++    filterUI.hint:SetShown(not collapsed);filterUI.clear:Hide()
+     query=nil
+     window:Show()
+     render()

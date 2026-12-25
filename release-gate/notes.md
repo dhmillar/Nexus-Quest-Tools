@@ -1,15 +1,14 @@
-# Nexus Quest Tools 1.5.2352 — WoW Forever
+# Nexus Quest Tools 1.5.2353 — WoW Forever
 
-## Auto Macro and nameplates
-- Restored the four missing targeting settings and all eight native raid marker choices on the Auto Macro tab. Keep only the Place Target Macro action, which places the existing Auto Track character macro. Existing macros and bindings are preserved.
-- Added Corpse Loot Icons (Nameplates, on by default): dead creature health artwork is replaced by a larger native loot icon (42 px, 24–64 adjustable) where native public loot status and editable nameplates permit. The marker disappears after looting; living mobs and raid markers are untouched.
+## Nearby Services
+- Added a top search field for service category, NPC name, and trainer specialty. Instant case-insensitive filtering across existing nearby services, nearest-first matching and duplicate suppression. Clear or Escape restores the list.
+- Search All can filter category choices and its chosen results without scanning every global category. Minimize hides the field; expand restores it. Existing manual-click navigation and waypoint ownership are unchanged.
 
 ## Level Guide
-- Calculate a travel-adjusted XP/hour ranking using ordinary live chart transforms, current player position and recorded eligible quest starters, separate from the raw quest payout and time totals. The next-level comparison includes the one-time approach cost. Transfers without a dependable approach estimate stay clearly labeled instead of being assumed free.
-- Correct Alliance and Horde Onyxia attunement branches, optional Gnomeregan referrals, Krol'dok follow-ups, and faction-specific Shen'dar progression. Include only the accessible Zephras starter cohort, respecting character-specific access evidence, without assuming account ownership.
-- Continue to account for eligible regular and dungeon quests, future/deferred work, exact faction and prerequisite rules, inventory and travel time. Estimates do not grant an offer or route.
+- Added exact faction and chain evidence for 60 quest identities, including 27 Horde stages in Silverpine, Azshara and Eastern Plaguelands. Corrected fork prerequisites, supplied-item handoff timing, and excluded uncertain group/patrol/transfer effort from solo-rate estimates.
+- Expanded faction rules for Winterspring, Feralas, Barrens, Stranglethorn, Alterac, Hinterlands, Westfall, and the Skeleton Key branch. Across 18 simulated real-catalog profiles, 252 opposing-faction payout entries were removed compared with 1.5.2352.
 
 ## Verification
-- 173 add-on files; all 145 Lua 5.1 modules compile. Deterministic ZIP and reversible source patch verified.
-- 117,377 retained + 9,673 focused + 31,928 extended offline assertions; direct feature and actual UI regression tests passed. 18 full-catalog profiles preserve 43,603 quest-payout instances and raw quest/prerequisite effort across the travel-ranking change; all six Skyborne examples recommend their current starter island instead of a remote mainland.
-- No actual game client or SavedVariables accessed. Native accessibility and loot behavior still require the player's own live test.
+- 173 addon files; 145 Lua 5.1 modules compile. Reversible source patch; deterministic archive.
+- 189,288 offline assertions including 48 service suites and real panel interaction fixture, plus the prior guide, route, corpse, and Auto Macro regression checks. The historical unreadable-waypoint fixture has the same unrelated failure against the prior source; its UI portion passed.
+- No actual WoW client or SavedVariables accessed. Player live testing remains necessary.
