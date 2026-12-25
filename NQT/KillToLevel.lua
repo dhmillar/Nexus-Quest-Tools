@@ -1,9 +1,9 @@
 local _, AT = ...
--- Estimate only from completed, localized native kill-XP notifications that
--- can be paired with the player's visible, recently observed target type.
+-- Prefer completed, localized native kill-XP notifications paired with a
+-- visible target type; use a documented Forever level model before the first kill.
 -- A named kill award can arrive after the target disappears. This
 -- deliberately does not read the combat log, infer restricted target data,
--- automate input, or guess a monster's XP from a cross-expansion formula.
+-- automate input, or read protected data.
 local min, max, floor, ceil = math.min, math.max, math.floor, math.ceil
 local function plain(v)
     if issecretvalue and issecretvalue(v) then return false end
@@ -267,11 +267,102 @@ local function xpState()
     return xp,maximum
 end
 
+-- A compact level-indexed XP database, rather than duplicate XP numbers
+-- for thousands of creatures whose visible level can vary between spawns.
+-- Forever calculator observations: https://www.wowhead.com/forever/experience-calculator?level=20
+-- Level 20: mob 14..24 = 52,65,80,95,110,127,145,152,160,167,174.
+-- Cross-checked logged calculator rows at levels 10, 20, 40, 52, 56, 57:
+-- https://www.wowhead.com/forever/experience-calculator?level=10
+-- https://www.wowhead.com/forever/experience-calculator?level=40
+-- https://www.wowhead.com/forever/experience-calculator?level=57
+-- Zero-difference divisors: https://azerothtools.com/forever/leveling-calculator
+-- Dungeon multiplier: Blizzard Nov 8 (40% -> 60% Classic Era):
+-- https://us.forums.blizzard.com/en/wow/t/the-majority-wants-increased-dungeon-xp/2406555/254
+-- Dungeon trivial-party rule (Dec 18):
+-- https://us.forums.blizzard.com/en/wow/t/wow-forever-hotfixes-december-18-2026/2403040/1
+-- Blizzard corrected the lower-level penalty to each player's own level:
+-- https://us.forums.blizzard.com/en/wow/t/the-wow-forever-podcast-episode-3-dive-into-dungeons-with-devs-ft-hammerdancegaming/2376010/20
+-- This is a nominal estimate, not a per-NPC server award table.
+local function grayLevel(level)
+    if level<=5 then return 0 end
+    if level<=39 then return level-5-floor(level/10) end
+    return level-1-floor(level/5)
+end
+local function zeroDifference(level)
+    if level<=7 then return 5 elseif level<=9 then return 6 elseif level<=11 then return 7
+    elseif level<=15 then return 8 elseif level<=19 then return 9 elseif level<=29 then return 11
+    elseif level<=39 then return 12 elseif level<=44 then return 13 elseif level<=49 then return 14
+    elseif level<=54 then return 15 else return 16 end
+end
+local function levelXP(player,mob)
+    if mob<=grayLevel(player) then return 0 end
+    if mob>=player then return floor((5*player+45)*(1+.05*min(mob-player,4))+.5) end
+    return max(0,floor((5*mob+45)*(1-(player-mob)/zeroDifference(player))+.5))
+end
+local function targetXPBlocked(live)
+    if not live or live.dead then return false end
+    local controlled=read(UnitPlayerControlled,"target")
+    local denied=read(UnitIsTapDenied,"target")
+    local g=live.guid and live.guid:match("^([^-]+)-")
+    local creatureType=read(UnitCreatureType,"target")
+    local critter=str(_G.CREATURE_TYPE_CRITTER)
+    return controlled==true or denied==true or (g and g~="Creature" and g~="Vehicle")
+        or (critter and creatureType==critter)
+        or live.classification=="trivial" or read(UnitIsTrivial,"target")==true
+end
+local partyBonus={[1]=1,[2]=1,[3]=1.1667,[4]=1.3,[5]=1.4}
+local function modeledXP(live,remaining)
+    if not live or live.dead then return end
+    local p=num(read(UnitLevel,"player"))
+    if not p or p%1~=0 or p<1 or p>=60 or live.level>63 then return end
+    if targetXPBlocked(live) then return 0,0,"This target is not currently XP-eligible." end
+    local base=levelXP(p,live.level)
+    if base==0 then return 0,0,"This target is too low-level to award experience." end
+    -- Never guess through unavailable or protected eligibility fields.
+    if read(UnitPlayerControlled,"target")~=false or read(UnitIsTapDenied,"target")~=false then return end
+    if live.classification=="elite" or live.classification=="rareelite" then base=base*2
+    elseif live.classification~="normal" and live.classification~="rare" then return end
+    local _,_,size,raid=playerContext()
+    if size==nil or raid then return end
+    local ok,inside,kind=pcall(IsInInstance)
+    if not ok or not plain(inside) or not plain(kind) or type(inside)~="boolean" then return end
+    if inside and kind~="party" then return end
+    if inside then base=base*.60 end
+    local mixed=false
+    if size>0 then
+        if size<2 or size>5 or size%1~=0 then return end
+        for i=1,size-1 do
+            local member=num(read(UnitLevel,"party"..i))
+            if not member or member<1 or member>60 or member%1~=0 then return end
+            if live.level<=grayLevel(member) then
+                if inside then return 0,0,"No dungeon kill XP when a party member finds the enemy trivial." end
+                return -- outdoor extreme-level participation has no exact award proof
+            end
+            if member~=p then mixed=true end
+        end
+        -- Forever's level adjustment uses each player's own level.
+        -- For mixed parties, an even-share scenario is an estimate only;
+        -- actual server split/presence and participation may differ.
+        base=base*partyBonus[size]/size
+    end
+    base=max(1,floor(base+.5))
+    local pool,known=read(GetXPExhaustion)
+    if not known or (pool~=nil and not num(pool)) then return end
+    -- Display current rested bonus and model its depletion over subsequent
+    -- kills (the client pool is total rested-award XP, twice the bonus).
+    local bonus=max(0,floor((num(pool) or 0)/2))
+    local nextAward=base+min(base,bonus)
+    local count=max(ceil(remaining/(2*base)),ceil((remaining-bonus)/base))
+    local detail="Level-based estimate. Actual kill XP takes priority; tag, participation and other bonuses may change the award."
+    if size>0 then detail=detail..(mixed and " Mixed-level estimate assumes an even share among eligible members." or " Assumes all same-level party members share the kill.") end
+    return nextAward,count,detail
+end
+
 local widget,grip
 local events=CreateFrame("Frame")
 local listening=false
 local wantedEvents={"PLAYER_ENTERING_WORLD","PLAYER_TARGET_CHANGED","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP","PLAYER_MAX_LEVEL_UPDATE",
-    "CHAT_MSG_COMBAT_XP_GAIN","UNIT_HEALTH","GROUP_ROSTER_UPDATE","ZONE_CHANGED_NEW_AREA","UPDATE_EXHAUSTION"}
+    "CHAT_MSG_COMBAT_XP_GAIN","UNIT_HEALTH","UNIT_FLAGS","UNIT_FACTION","GROUP_ROSTER_UPDATE","ZONE_CHANGED_NEW_AREA","UPDATE_EXHAUSTION"}
 local registered={}
 local function enabled()return AT.db and AT.db.enabled~=false and AT.db.killToLevelEnabled==true end
 local minSize,maxSize=136,340
@@ -515,7 +606,7 @@ render=function()
     else
         local remaining=max(0,maximum-xp)
         local row=shown and samples[shown.key]
-        if row and row.at and t>=row.at and t-row.at<=1200 and #row>0 then
+        if row and row.at and t>=row.at and t-row.at<=1200 and #row>0 and not targetXPBlocked(live) then
             activeRow=row
             local sum=0;for _,n in ipairs(row)do sum=sum+n end
             local average=sum/#row
@@ -525,9 +616,20 @@ render=function()
             widget.sampleMessage=(row.estimated and "Estimated from the recently observed target and named kill XP. " or
                 "Average of recent matched kill XP. ")..compact(remaining).." XP remaining. Bonuses can change the estimate."
         elseif live then
-            widget.sampleMessage="Kill this target once to calibrate XP."
+            local award,count,message=modeledXP(live,remaining)
+            if award==0 then
+                killText="No XP"
+                xpText="0 XP/kill"
+                widget.sampleMessage=message
+            elseif award and count then
+                killText="Est. "..(count>99999 and "99k+" or tostring(count))..(count==1 and " kill" or " kills")
+                xpText=compact(award).." XP/kill"
+                widget.sampleMessage=message
+            else
+                widget.sampleMessage="XP for this target is not available yet."
+            end
         else
-            widget.sampleMessage="Select an XP-awarding target and kill it to calibrate."
+            widget.sampleMessage="Select an XP-awarding enemy."
         end
     end
     setWidgetValues(killText,xpText)
@@ -564,7 +666,7 @@ events:SetScript("OnEvent",function(_,event,payload,...)
     elseif event=="PLAYER_LEVEL_UP" or event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
         context=nil;clearObservations()
     elseif event=="PLAYER_XP_UPDATE" and (not plain(payload) or (payload~=nil and payload~="player")) then return
-    elseif event=="UNIT_HEALTH" and (not plain(payload) or payload~="target") then return
+    elseif (event=="UNIT_HEALTH" or event=="UNIT_FLAGS" or event=="UNIT_FACTION") and (not plain(payload) or payload~="target") then return
     end
     observe()
     if event=="CHAT_MSG_COMBAT_XP_GAIN" then

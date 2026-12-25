@@ -222,8 +222,9 @@ end
 local function layerText()
     return {SetText=function(self,v) self.value=v end,SetTextColor=noop}
 end
-local function materialize(raw,identifier,id)
+local function materialize(raw,identifier,id,readOnlyCombat)
     local name=text(field(raw,"labelText"))
+    if readOnlyCombat and not plain(raw.valueText) then return name end
     local value=text(field(raw,"valueText"))
     if value then
         return name,value,text(field(raw,"tooltip2"),1400),text(field(raw,"tooltip3"),1200),number(field(raw,"numericValue"))
@@ -273,7 +274,7 @@ local function insertWeaponSkills(groups,index,position,afterKey,data)
 end
 -- Native UpdateStats has applied official class/form/rating visibility. Build
 -- a display-only list from its rows and leave its ScrollBox data provider alone.
-local function readNative(pane)
+local function readNative(pane,readOnlyCombat,prior)
     local rows=field(pane,"elementData")
     if type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return end
     local groups,index,activeGroup,found={},{},nil,0
@@ -301,15 +302,25 @@ local function readNative(pane)
                 -- must not veto unrelated stats or a verified equipped skill.
                 label,value="",""
             else
-                label,value,detail,more,nativeNumber=materialize(raw,identifier,id)
-                if not label or value==nil then return end -- exact stock fallback on unhandled fields
+                label,value,detail,more,nativeNumber=materialize(raw,identifier,id,readOnlyCombat)
+                if not label or value==nil then
+                    if not readOnlyCombat then return end -- normal mode retains exact stock fallback
+                    local last=prior and prior[key]
+                    label=label or (last and last.label) or (identifier and fallbackLabel(identifier,id)) or text(field(raw,"labelText"))
+                    if not label then return end -- never invent a native schema label
+                    value=last and (last.value.." *") or "—"
+                    detail=last and "Last readable value before combat; not a live measurement."
+                        or "This stat is not readable during combat."
+                    more,nativeNumber=nil,nil
+                end
             end
             local threshold=explicitHit[identifier]
             if identifier=="HITCHANCE" then
                 if genericHit==nil then genericHit=genericHitTarget() or false end
                 threshold=genericHit
             end
-            local reached=hitCaption(value,threshold,nativeNumber)
+            local reached=not (readOnlyCombat and detail and (detail=="Last readable value before combat; not a live measurement."
+                or detail=="This stat is not readable during combat.")) and hitCaption(value,threshold,nativeNumber) or nil
             activeGroup=activeGroup or group(text(_G.STAT_CATEGORY_GENERAL) or "General")
             local row={key=key,label=label,value=value,hitReached=reached,
                 hitHelp=identifier=="HITCHANCE" or explicitHit[identifier]~=nil,detail=detail,more=more,available=true}
@@ -505,6 +516,15 @@ local function clearWeaponLoad()
     UI.weaponLoad=nil
     if eventFrame then eventFrame:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
 end
+local function rememberReadableStats(o,g,pane,index)
+    if not (o and g and pane and type(index)=="table") then return end
+    local rows={}
+    for key,r in pairs(index) do
+        local label,value=text(r.label),text(r.value)
+        if r.available and label and value and value~="—" then rows[key]={label=label,value=value} end
+    end
+    UI.lastReadable={owner=o,guid=g,pane=pane,rows=rows}
+end
 local function release(keepChrome)
     clearWeaponLoad()
     for _,p in pairs(UI.panels or {}) do
@@ -523,7 +543,7 @@ local function release(keepChrome)
         if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton);UI.stockButton.anchor=nil end
     end
     UI.groups,UI.index,UI.live,UI.raw,UI.drag,UI.dropActive=nil,nil,nil,nil,nil,nil
-    UI.flowPlan,UI.autoPlacement,UI.combatFrozen,UI.closedProjection=nil,nil,nil,nil
+    UI.flowPlan,UI.autoPlacement,UI.combatFrozen,UI.closedProjection,UI.combatReadonly=nil,nil,nil,nil,nil
 end
 
 local function exactProjection()
@@ -536,8 +556,8 @@ local function exactProjection()
         and pane and pane==UI.stock and paper and paper==UI.paper
         and call(p.GetParent,p)==pane and call(pane.GetUnit,pane)=="player"
         and field(ch,"activeSubframe")=="PaperDollFrame"
-        and call(ch.IsRightPaneCollapsed,ch)==false
-        and call(InputUtil and InputUtil.IsGamepadUIEnabled)==false) then return false end
+        and call(ch.IsRightPaneCollapsed,ch)~=true
+        and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true) then return false end
 
     local side=paper.currentSideBar
     if not plain(side) or (side~=nil and side~=pane) then return end
@@ -562,8 +582,7 @@ local function parkClosedProjection()
     clearWeaponLoad()
     if not supportedCombatSkillProjection() then return false end
     local p,ch,paper,pane=exactProjection()
-    if not (p and not UI.edit and closedProjection(ch,paper,pane)
-        and field(pane,"elementData")==UI.raw) then return false end
+    if not (p and not UI.edit and closedProjection(ch,paper,pane)) then return false end
     -- A normal Character close hides these children through ancestry.
     -- Retain only our existing validated layout for a same-tab combat reopen.
     UI.closedProjection=true
@@ -914,7 +933,9 @@ local function toggleCategory(pane,row)
     invalidate();repaint()
 end
 local function scrollBy(p,delta)
-    if combatState()~=false or not (visible(p) and p.view) then return end
+    local combat=combatState()
+    if (combat~=false and not (combat==true and UI.combatReadonly and call(p.IsProtected,p)==false))
+        or not (visible(p) and p.view) then return end
     local nextOffset=max(0,min(p.limit or 0,(p.offset or 0)+delta))
     if nextOffset~=p.offset then p.offset=nextOffset;repaint() end
 end
@@ -1500,6 +1521,7 @@ end
 local function create(pane,area)
     local below=area=="below"
     local p=CreateFrame("Frame",below and "NQTCharacterStatsDropPanel" or "NQTCharacterStatsPanel",pane)
+    if combatState()==true and call(p.IsProtected,p)~=false then return end
     p.area,p.offset=area,0
     p:Hide()
     p:SetFrameLevel(pane:GetFrameLevel()+12)
@@ -1623,7 +1645,8 @@ local function create(pane,area)
     slider.track=rect(slider,"BACKGROUND",outline);slider.track:SetPoint("TOP",0,-4)
     slider.track:SetPoint("BOTTOM",0,4);slider.track:SetWidth(2)
     slider:SetScript("OnValueChanged",function(_,v)
-        if UI.settingScroll or combatState()~=false or not number(v) or not visible(slider) then return end
+        if UI.settingScroll or (combatState()~=false and not (UI.combatReadonly and call(p.IsProtected,p)==false))
+            or not number(v) or not visible(slider) then return end
         local off=max(0,min(p.limit or 0,(p.limit or 0)-floor(v+.5)))
         if off~=p.offset then p.offset=off;repaint() end
     end)
@@ -1875,9 +1898,48 @@ local function renderPanel(p,groups,scale,density)
         local f=p.cards[i];f.data=nil;f:Hide();hideTip(f);hideTip(f.check)
     end
 end
+local function readonlyCombatPane()
+    local ch,pane=stockPane()
+    local paper=_G.PaperDollFrame
+    local o,g=owner()
+    if not (supportedCombatSkillProjection() and isEnabled() and o and ch==UI.character and pane==UI.stock
+        and paper==UI.paper and visible(ch) and visible(paper) and visible(pane)
+        and call(pane.GetUnit,pane)=="player" and field(ch,"activeSubframe")=="PaperDollFrame"
+        and call(ch.IsRightPaneCollapsed,ch)~=true and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true) then return end
+    local sidebar=paper.currentSideBar
+    if not plain(sidebar) or (sidebar~=nil and sidebar~=pane) then return end
+    return o,g,pane
+end
+local function repaintCombatReadonly()
+    local p=UI.panel
+    local o,g=readonlyCombatPane()
+    if not (p and UI.groups and o==UI.owner and g==UI.guid and call(p.IsProtected,p)==false) then return false end
+    local w,h=panelBounds(p)
+    if not (w and h and w>=158 and h>=177) or not setPanelBounds(p,w,h,false,false) then return false end
+    local scale=settingScale("characterStatsTextScale",100,160)
+    local density=settingScale("characterStatsLayoutScale",85,150)
+    local groups=sectionLists(false)
+    p:Show();renderPanel(p,groups,scale,density)
+    if UI.gear then UI.gear:Hide() end
+    if UI.stockButton then UI.stockButton:Hide() end
+    if p.collapse then p.collapse:Hide() end
+    if p.restore then p.restore:Hide() end
+    if p.dropCue then p.dropCue:Hide() end
+    local lower=UI.panels and UI.panels.below
+    if lower and call(lower.IsProtected,lower)==false then lower:Hide() end
+    if p.combatNote then
+        p.combatNote:SetText("* Last known  |  — Unavailable")
+        p.combatNote:Show()
+    end
+    return true
+end
 repaint=function()
     local p=UI.panel
-    if combatState()~=false or not (p and UI.groups) then return end
+    if combatState()~=false then
+        if UI.combatReadonly then repaintCombatReadonly() end
+        return
+    end
+    if not (p and UI.groups) then return end
     local sideW,sideH=panelBounds(p)
     if not (sideW and sideH and sideW>=158 and sideH>=177) then release();return end
     local lower=UI.panels.below
@@ -1931,19 +1993,71 @@ repaint=function()
     end
 end
 
+local function refreshCombatExistingValues()
+    local p,ch,paper,pane=exactProjection()
+    if not (p and visible(ch) and visible(paper) and visible(pane)) then return end
+    local cached=UI.lastReadable
+    local prior=cached and cached.owner==UI.owner and cached.guid==UI.guid and cached.pane==pane and cached.rows or nil
+    local _,index=readNative(pane,true,prior)
+    if not index then return end
+    for _,panel in pairs(UI.panels or {}) do
+        if call(panel.IsProtected,panel)==false and visible(panel) then
+            for _,f in ipairs(panel.cards) do
+                local old=f.data
+                local row=old and old.key and index[old.key]
+                if row and visible(f) and call(f.IsProtected,f)==false then
+                    local value=row.hitReached or row.value or "—"
+                    -- The same existing row/frame stays in the exact layout.
+                    -- In combat, an unreadable value is clearly marked stale.
+                    if old.val~=value then
+                        old.value,old.val,old.hitReached=row.value,value,row.hitReached
+                        f.value:SetText(value)
+                        f.value:SetTextColor(unpack(row.hitReached and hitGreen or bronze))
+                    end
+                end
+            end
+        end
+    end
+    if p.combatNote then p.combatNote:SetText("* Last known  |  — Unavailable") end
+end
+local function showCombatReadonly()
+    local o,g,pane=readonlyCombatPane()
+    if not o or UI.stockMode then return false end
+    if UI.owner~=o or UI.guid~=g then
+        release();UI.owner,UI.guid,UI.edit,UI.stockMode=o,g,false,false
+        UI.lastReadable=nil
+    end
+    local cached=UI.lastReadable
+    local prior=cached and cached.owner==o and cached.guid==g and cached.pane==pane and cached.rows or nil
+    local groups,index,live=readNative(pane,true,prior)
+    if not groups then return false end
+    if not UI.panel then create(pane,"side") end
+    if not (UI.panel and call(UI.panel.IsProtected,UI.panel)==false) then return false end
+    UI.groups,UI.index,UI.live,UI.raw=groups,index,live,field(pane,"elementData")
+    UI.edit,UI.dropActive,UI.combatFrozen,UI.combatReadonly=false,false,true,true
+    UI.panel.layout=nil;UI.drag=nil
+    return repaintCombatReadonly()
+end
 refresh=function(nativeUpdated)
     if not isEnabled() or UI.refreshing then return end
     local combat=combatState()
     if combat~=false then
         clearWeaponLoad()
-        if combat~=true or not keepCombatProjection() then release() end
+        if combat~=true then release();return end
+        if UI.combatReadonly then
+            if not showCombatReadonly() and not keepCombatProjection() then release() end
+        else
+            if keepCombatProjection() then
+                if nativeUpdated then refreshCombatExistingValues() end
+            elseif not showCombatReadonly() then release() end
+        end
         return
     end
     if not nativeUpdated and parkClosedProjection() then return end
     UI.closedProjection=nil
     if UI.combatFrozen then
-        UI.combatFrozen=nil
-        UI.panel.combatNote:Hide()
+        UI.combatFrozen,UI.combatReadonly=nil,nil
+        if UI.panel and UI.panel.combatNote then UI.panel.combatNote:SetText("Pre-combat values");UI.panel.combatNote:Hide() end
         nativeUpdated=true
     end
     local o,g=owner()
@@ -1952,6 +2066,7 @@ refresh=function(nativeUpdated)
         local pausedStock=UI.pausedStock
         UI.pausedStock=nil
         UI.owner,UI.guid=o,g
+        UI.lastReadable=nil
         UI.stockMode=pausedStock~=nil and pausedStock.owner==o and pausedStock.guid==g
         UI.edit=false;resetScroll();release()
     end
@@ -1973,6 +2088,7 @@ refresh=function(nativeUpdated)
     if groups then
         if not UI.panel then create(UI.stock,"side") end
         UI.groups,UI.index,UI.live,UI.raw,UI.equippedSkillOption=groups,index,live,raw,equipment
+        rememberReadableStats(o,g,UI.stock,index)
         invalidate()
         UI.panel:Show()
         repaint()
@@ -2002,7 +2118,7 @@ local function attach()
     local character,pane=stockPane()
     if not pane or UI.stock and UI.stock~=pane then return end
     if UI.stock then return true end
-    if combatState()~=false or type(hooksecurefunc)~="function" then return end
+    if type(hooksecurefunc)~="function" then return end
     -- Native post-update is the authoritative point; no OnUpdate, timer-driven full stat reads,
     -- native reinitialization, equipment interactions, or parallel stat polling.
     local ok=pcall(hooksecurefunc,pane,"UpdateStats",function(self)
@@ -2124,6 +2240,7 @@ function AT.RefreshCharacterStats()
             UI.pausedStock=nil
         end
         UI.owner,UI.guid,UI.edit,UI.stockMode,UI.combatEvent=nil,nil,false,false,nil
+        UI.lastReadable=nil
         resetScroll();release()
         return
     end
