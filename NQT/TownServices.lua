@@ -1148,6 +1148,7 @@ function AT.TrackTownService(r,token)
 end
 
 local window,header,body,title,subtitle,status,catScroll,catBody,listScroll,listBody,grip,minimize,clearButton,backButton,closeButton,searchButton
+local filterUI={text=""}
 local function pinned()
     return AT.db and AT.db.enabled~=false and AT.db.townServicesAlwaysShow==true
 end
@@ -1332,7 +1333,7 @@ local function fitHeight(optionCount,resultCount)
     if not finite(scale) or scale<=0 then scale=1 end
     local cap=finite(screen) and screen>100 and math.max(240,math.min(960,math.floor(screen/scale-24))) or 680
     local _,preferred=dimensions()
-    local content=104+math.max(optionCount*27,resultCount*39)
+    local content=136+math.max(optionCount*27,resultCount*39)
     local goal=math.min(cap,math.max(preferred,content))
     local key=table.concat({activeMap or 0,optionCount,resultCount,cap},":")
     if heightSignature==key then return end
@@ -1349,6 +1350,51 @@ local searching,searchError,searchInTransit,searchRetries
 local searchRecovery
 local flightSearchHold
 local activeResults
+function filterUI.matches(text)
+    for token in filterUI.text:gmatch("%S+") do
+        if not text:find(token,1,true) then return false end
+    end
+    return true
+end
+function filterUI.categoryText(cat)
+    return clean(table.concat({cat[1] or "",cat[2] or "",cat[4] or ""}," "))
+end
+function filterUI.rowMatches(r,cat)
+    local role=byRole[r.role]
+    local text=clean(table.concat({r.name or "",r.role or "",r.group or "",
+        serviceSpecialty(r) or "",r.merchantRoles or "",role and role[2] or ""}," "))
+    if cat then text=text.." "..filterUI.categoryText(cat) end
+    return filterUI.matches(text)
+end
+function filterUI.rows(rows,cat)
+    if filterUI.text=="" then return rows end
+    local out={lastConfirmed=rows.lastConfirmed,merchantFallback=rows.merchantFallback}
+    for _,r in ipairs(rows) do if filterUI.rowMatches(r,cat) then out[#out+1]=r end end
+    return out
+end
+-- Only already available local rows are searched. Preserve actual result
+-- objects and explicit user-click waypoint ownership, never fabricate NPCs.
+function filterUI.nearby(lists)
+    local out,seen={},{}
+    for _,cat in ipairs(categories) do
+        for _,r in ipairs(findServices(lists,cat[1],cat[4])) do
+            if filterUI.rowMatches(r,cat) then
+                local key=table.concat({r.id or clean(r.name),r.map,r.x,r.y},":")
+                if not seen[key] then seen[key]=true;out[#out+1]=r end
+            end
+        end
+    end
+    table.sort(out,function(a,b)
+        if (not not a.classicReference)~=(not not b.classicReference) then return not a.classicReference end
+        local ad,bd=finite(a.distance) and a.distance or math.huge,finite(b.distance) and b.distance or math.huge
+        if ad~=bd then return ad<bd end
+        if a.name~=b.name then return a.name<b.name end
+        if a.map~=b.map then return a.map<b.map end
+        if a.x~=b.x then return a.x<b.x end
+        return a.y<b.y
+    end)
+    return out
+end
 -- The visible Nearby selection is not a waypoint. Across one missing-map
 -- update, keep only the category and context needed to re-verify it.
 local nearbyChoice
@@ -1417,7 +1463,7 @@ local function renderResultRows()
             b=button(listBody,"",function(self)
                 if self.lastConfirmed or not self.result then return end
                 local active=activeResults
-                local scope=searching and active and active.reuse and active.list==results and results.searchScope
+                local scope=searching and active and active.reuse and active.source==results and results and results.searchScope
                 -- A fresh display can precede the next visible taxi redraw.
                 -- Confirm this exact Stock row before reading the click-time state.
                 if scope and window:IsShown() and self:IsShown() and not collapsed
@@ -1463,7 +1509,7 @@ local function renderResultRows()
             end
         end
         b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(rowIndex-1)*39)
-        local trainerType=selected==r.role and resultTrainerType(r)
+        local trainerType=(selected==r.role or not searching and filterUI.text~="") and resultTrainerType(r)
         -- The detail starts at x=7; leave two units inside the same row.
         local trainerInset=updateTrainerRowIcon(b,r)
         b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61-trainerInset);b.detail:SetWidth(resultColumn-(trainerType and 12 or 17))
@@ -1496,7 +1542,7 @@ local function renderResultRows()
                 b.detail:SetText(trainerType.." "..("%.1f, %.1f"):format(r.x*100,r.y*100)
                     ..(type(area)=="string" and (" · "..area) or ""))
             else
-                local specialty=r.merchantRoles or trainerSpecialty(r)
+                local specialty=r.merchantRoles or trainerSpecialty(r) or (not searching and filterUI.text~="" and byRole[r.role] and byRole[r.role][2])
                 b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
                     ..("%.1f, %.1f"):format(r.x*100,r.y*100)
                     ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
@@ -1693,7 +1739,11 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     if not searching then
         nearbyResults(previous,map,capital,chart,x,y,directZone,instance,lists,currentDirect,now)
     end
-    local showingResults=selected~=nil and results~=nil and #results>0
+    local source=results or {}
+    local category=selected and byRole[selected]
+    local combined=not searching and filterUI.text~="" and not selected
+    local display=combined and filterUI.nearby(lists) or filterUI.rows(source,category)
+    local showingResults=(selected~=nil or combined) and #display>0
     -- Keep the chosen category's pane open when an in-flight sample drops.
     local showingPane=showingResults or searching and selected~=nil and searchInTransit
     layoutColumns(not not showingPane)
@@ -1759,6 +1809,14 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     end
     local live,unavailable={},{}
     for _,cat in ipairs(options) do
+        local match=filterUI.text=="" or filterUI.matches(filterUI.categoryText(cat))
+        if not match and searching and cat[1]==selected and #display>0 then match=true end
+        if not match and not searching then
+            for _,r in ipairs(findServices(lists,cat[1],cat[4])) do
+                if filterUI.rowMatches(r,cat) then match=true;break end
+            end
+        end
+        if match then
         local filter=clean(cat[4])
         local available=searching==true
         for _,r in ipairs(lists[cat[1]] or {}) do if inGroup(r,filter) then available=true;break end end
@@ -1767,13 +1825,14 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
         end
         local set=available and live or unavailable
         set[#set+1]={cat=cat,available=available}
+        end
     end
     if #unavailable>0 then
         if showUnavailable then for _,r in ipairs(unavailable) do live[#live+1]=r end end
         live[#live+1]={cat={"",("%s unavailable (%d)"):format(showUnavailable and "Hide" or "Show",#unavailable)},
             toggle=true,available=true}
     end
-    fitHeight(#live,showingResults and math.min(#results,140) or 0)
+    fitHeight(#live,showingResults and math.min(#display,140) or 0)
     local mode={innkeeper="Innkeeper",food="Food and Drink",general="General Goods",vendor="Vendor"}
     for i,entry in ipairs(live) do
         local cat=entry.cat
@@ -1820,10 +1879,10 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     end
     for i=#live+1,#categoryButtons do categoryButtons[i]:Hide() end
     catBody:SetHeight(math.max(1,#live*27))
-    local list=showingResults and results or {}
+    local list=showingResults and display or {}
     local shown=searching and #list or math.min(#list,140)
     local reuse=searching and shown>0
-    activeResults={list=list,count=shown,reuse=reuse,width=resultColumn,map=map,priorCapitalPending=priorCapitalPending}
+    activeResults={list=list,source=source,count=shown,reuse=reuse,width=resultColumn,map=map,priorCapitalPending=priorCapitalPending}
     listBody:SetHeight(math.max(1,shown*39))
     -- The range may change after ranking or resizing. Keep the offset valid
     -- before binding the buttons, so a retained bottom scroll cannot go blank.
@@ -1842,6 +1901,9 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     status:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",showingPane and -67 or -13,7)
     if showingResults and (list.lastConfirmed or priorCapitalPending) then
         status:SetText("Last confirmed · "..(searchInTransit and "Waiting for landing" or "Updating position"))
+    elseif filterUI.text~="" and #list>0 then status:SetText(shown.." "..(shown==1 and "match" or "matches").." · Click to track")
+    elseif filterUI.text~="" and searching and not selected and #live>0 then status:SetText("Choose a matching category.")
+    elseif filterUI.text~="" and #list==0 then status:SetText(searching and not selected and "No matching category." or "No matching services.")
     elseif searching and selected and #list==0 then status:SetText(searchError or "No verified match.")
     elseif tracked then status:SetText("Tracking: "..(tracked.name or "Town service"))
     elseif selected and (not results or #results==0) then status:SetText(searching and searchError or "No verified destination nearby.")
@@ -1873,6 +1935,9 @@ local function showCollapsed(value)
     anchorWindow() -- Undo any screen clamp applied to the expanded frame.
     minimize.title:SetText(collapsed and "+" or "-")
     body:SetShown(not collapsed);subtitle:SetShown(not collapsed);searchButton:SetShown(not collapsed)
+    filterUI.box:SetShown(not collapsed);filterUI.hint:SetShown(not collapsed and filterUI.text=="")
+    filterUI.clear:SetShown(not collapsed and filterUI.text~="")
+    if collapsed then call(filterUI.box.ClearFocus,filterUI.box) end
     render()
 end
 local function installWindowUpdates()
@@ -1914,7 +1979,36 @@ local function installWindowUpdates()
             end
         end
     end)
-    window:SetScript("OnHide",function()searchRecovery=nil;flightSearchHold=nil;nearbyChoice=nil;window:StopMovingOrSizing()end)
+    window:SetScript("OnHide",function()searchRecovery=nil;flightSearchHold=nil;nearbyChoice=nil;call(filterUI.box.ClearFocus,filterUI.box);window:StopMovingOrSizing()end)
+end
+function filterUI.setup()
+    filterUI.box=CreateFrame("EditBox",nil,window,"BackdropTemplate")
+    backdrop(filterUI.box,.075,.059,.040)
+    filterUI.box:SetPoint("TOPLEFT",11,-67);filterUI.box:SetPoint("TOPRIGHT",-12,-67);filterUI.box:SetHeight(25)
+    call(filterUI.box.SetFont,filterUI.box,STANDARD_TEXT_FONT or "Fonts/FRIZQT__.TTF",11,"")
+    call(filterUI.box.SetAutoFocus,filterUI.box,false)
+    call(filterUI.box.SetMaxLetters,filterUI.box,80)
+    call(filterUI.box.SetTextInsets,filterUI.box,24,29,0,0)
+    local searchIcon=filterUI.box:CreateTexture(nil,"ARTWORK")
+    searchIcon:SetSize(14,14);searchIcon:SetPoint("LEFT",6,0)
+    searchIcon:SetTexture("Interface\\Common\\UI-Searchbox-Icon")
+    filterUI.hint=label(filterUI.box,"Search nearby services...",11)
+    filterUI.hint:SetPoint("LEFT",24,0);filterUI.hint:SetPoint("RIGHT",-25,0)
+    filterUI.hint:SetTextColor(.55,.52,.46);if filterUI.hint.SetWordWrap then filterUI.hint:SetWordWrap(false) end
+    filterUI.clear=button(filterUI.box,"×",function()filterUI.box:SetText("");call(filterUI.box.ClearFocus,filterUI.box)end)
+    filterUI.clear:SetPoint("RIGHT",-3,0);filterUI.clear:SetSize(20,19);filterUI.clear:Hide()
+    filterUI.box:SetScript("OnTextChanged",function(self)
+        local value=clean(call(self.GetText,self) or "")
+        if value==filterUI.text then return end
+        filterUI.text=value
+        filterUI.hint:SetShown(value=="" and not collapsed);filterUI.clear:SetShown(value~="" and not collapsed)
+        if not searching then selected,selectedGroup,results=nil,nil,nil end
+        resetResultsScroll=true
+        render()
+        if window:IsShown() and not collapsed and catBody and catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
+    end)
+    filterUI.box:SetScript("OnEscapePressed",function(self)self:SetText("");call(self.ClearFocus,self)end)
+    filterUI.box:SetScript("OnEnterPressed",function(self)call(self.ClearFocus,self)end)
 end
 local function setup()
     if window then return true end
@@ -1990,12 +2084,14 @@ local function setup()
         selected,selectedGroup,results,searchError,searchRetries=nil,nil,nil,nil,nil
         searchRecovery,flightSearchHold=nil,nil
         showUnavailable=false
+        filterUI.hint:SetText(searching and "Filter categories or results..." or "Search nearby services...")
         render()
         if catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
     end)
     searchButton:SetPoint("TOPRIGHT",-12,-42);searchButton:SetSize(90,21)
+    filterUI.setup()
     body=CreateFrame("Frame",nil,window)
-    body:SetPoint("TOPLEFT",11,-68);body:SetPoint("BOTTOMRIGHT",-12,7)
+    body:SetPoint("TOPLEFT",11,-100);body:SetPoint("BOTTOMRIGHT",-12,7)
     catScroll,catBody=scroll(body);listScroll,listBody=scroll(body)
     listScroll:SetScript("OnVerticalScroll",function(_,offset)
         if activeResults and activeResults.reuse and finite(offset)
@@ -2007,6 +2103,7 @@ local function setup()
     listScroll:SetPoint("TOPLEFT");listScroll:SetPoint("BOTTOMRIGHT",-2,27)
     status=label(body,"",10);status:SetPoint("BOTTOMLEFT",1,7);status:SetPoint("BOTTOMRIGHT",-13,7)
     backButton=button(body,"Back",function()
+        if filterUI.text~="" and not selected and not searching then filterUI.box:SetText("");return end
         selected,selectedGroup,results=nil,nil,nil
         searchRecovery,flightSearchHold=nil,nil
         render()
@@ -2069,6 +2166,9 @@ local function show()
     heightSignature=nil
     searching,searchError,searchInTransit,searchRetries=nil,nil,nil,nil
     searchRecovery,flightSearchHold=nil,nil
+    filterUI.text="";filterUI.box:SetText("")
+    filterUI.hint:SetText("Search nearby services...")
+    filterUI.hint:SetShown(not collapsed);filterUI.clear:Hide()
     query=nil
     window:Show()
     render()

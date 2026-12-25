@@ -4021,6 +4021,10 @@ local forecastTransfer71619={
     [93773]={54,58,616,0,"ffffffffffffffff","The Pact",3699}, -- https://questing.wiki/wow-forever/quests/93773/
 }
 function AT.GetLevelingForecastTransferMinutes(record,d,build,side)
+    if side==2 and record and not record.held then
+        local h=read(AT.GetLevelGuideHordeFieldHandoffForecast,record.id,d,build)
+        if h and h[10]~="unknown" and h[11]>0 and record.name==d[9] and record.level==d[2] then return h[11]/420 end
+    end
     if record and not record.held and read(AT.GetLevelGuideShendarForecast,record.id,d,build)
         and record.name==d[9] and record.level==d[2] then
         -- Recorded objective area and giver coordinates, straight-line
@@ -4172,6 +4176,11 @@ do
             return base,"model"
         end
         local transfer=AT.GetLevelingForecastTransferMinutes(record,data,build,side) or 0
+        local handoff=side==2 and read(AT.GetLevelGuideHordeFieldHandoffForecast,record.id,data,build)
+        if handoff and record.name==data[9] and record.level==data[2] then
+            if handoff[10]=="unknown" then return nil,"unknown" end
+            if not record.held and handoff[10]=="handoff" then return base+transfer,"model" end
+        end
         local exterior=read(AT.GetLevelGuideExteriorDungeonForecastRule,record.id,data,build)
         if side==1 and exterior and record.name==data[9] and record.level==data[2] then
             if record.id==2925 or record.id==2931 then return nil,"unknown" end -- actual continent transfer
@@ -4678,7 +4687,8 @@ do
                     local krusk=read(AT.GetLevelGuideKruskForecast,qid,exactData,build)
                     local myzrael=read(AT.GetLevelGuideMyzraelForecast,qid,exactData,build)
                     local horde=read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
-                    local chart=componentChart or horde and horde[11] or fieldChain and fieldChain[8] or training and training[8] or althalaxx and althalaxx[5] or myzrael and myzrael[8] or krusk and krusk[6] or exactData and read(AT.GetLevelGuideDreadmaulForecast,qid,exactData,build)
+                    local handoff=read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
+                    local chart=componentChart or handoff and handoff[9] or horde and horde[11] or fieldChain and fieldChain[8] or training and training[8] or althalaxx and althalaxx[5] or myzrael and myzrael[8] or krusk and krusk[6] or exactData and read(AT.GetLevelGuideDreadmaulForecast,qid,exactData,build)
                         or exactData and read(AT.GetLevelGuideNewZoneWorkChart,qid,exactData,build)
                     if chart and byMap[chart] and not (q and q.held and q.status=="Turn in"
                         and id(q.journeyTurnInMap) and q.journeyTurnInMap~=chart) then addTarget(chart)
@@ -4686,6 +4696,9 @@ do
                 else
                     local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
                     cityWorkMap=forecastOutdoorCityWork71619(qid,exactData,p,build,side,q)
+                    local handoff=side==2 and read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
+                    if handoff and p.kind=="zone" and AT.IsLevelingRankCityMap(p.map)
+                        and not (q and q.held and q.status=="Turn in" and q.journeyTurnInMap~=handoff[9]) then cityWorkMap=handoff[9] end
                     local horde=side==2 and read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
                     if horde and p.kind=="zone" and p.map==1454 then
                         cityWorkMap=horde[12] or (qid==6567 and horde[11])
@@ -4748,7 +4761,8 @@ do
                     if qid==2757 and not minutes and read(AT.GetLevelGuideMithrilForecastRule,qid,exactData,build) then resourceCovered=false end
                     if qid==627 and not minutes and read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build) then resourceCovered=false end
                     if not minutes and (qid==2925 or qid==2931) and exterior then resourceCovered=false end
-                    if not minutes and read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build) then
+                    if not minutes and (read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
+                        or read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)) then
                         resourceCovered=false -- uncertain travel cannot inflate the solo XP rate
                     end
                 end
@@ -4941,6 +4955,15 @@ do
                 elseif qid==94998 and read(AT.GetLevelGuideExteriorDungeonForecastRule,qid,d,build) then
                     if not read(AT.GetLevelGuideExteriorDungeonForecastRule,94997,data[94997],build) then return nil end
                     all({94997})
+                end
+            end
+            local handoff=read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,n.data,build)
+            if handoff then
+                if side~=2 then return nil end
+                for _,v in ipairs(handoff[8]) do
+                    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[v]
+                    if not read(AT.GetLevelGuideHordeFieldHandoffForecast,v,d,build) then return nil end
+                    all({v})
                 end
             end
             local horde=read(AT.GetLevelGuideHordeAttunementForecast,qid,n.data,build)

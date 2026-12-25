@@ -1676,6 +1676,7 @@ function AT.GetLevelGuideQuestSearchOutdoorEdges()
             end
         end
     end
+    for _,edge in ipairs(AT.GetLevelGuideHordeFieldHandoffEdges and AT.GetLevelGuideHordeFieldHandoffEdges() or {}) do edges[#edges+1]=edge end
     return edges
 end
 local function outdoorPriorPaid(id,done,held)
@@ -2392,6 +2393,101 @@ do
             if type(a)~="table" or a[1]~=o[1] or a[2]~=o[2] or a[3]~=o[3] then return end
         end
         return r
+    end
+end
+-- Horde field chains: exact Forever 71619 quest identities (Efficient
+-- Games CC BY 4.0) plus bundled archived identities whose current
+-- individual quest pages corroborate their existence and faction.
+-- Archived XP remains archived. These facts support passive forecasts and
+-- Quest Search graph display, not speculative pickups or map pins.
+-- https://questing.wiki/wow-forever/quests/6144/ (both elite hunts)
+-- https://questing.wiki/wow-forever/quests/6145/
+-- https://questing.wiki/wow-forever/quests/3517/ (four deliveries)
+-- https://questing.wiki/wow-forever/quests/series/437/
+-- https://questing.wiki/wow-forever/quests/series/440/
+-- Work map, modeled direct approach yards (DB2 71619 chart rectangles),
+-- and supplied-item handoff versus uncertain travel/patrol are separate.
+do
+    local rows={
+        -- Hadrec's boat investigation and both ordinary follow-up branches.
+        [437]={10,14,130,0,5,"The Dead Fields",{{2,3622,1},{3,0,1}},{},1421,"combat",1131},
+        [438]={10,16,130,0,4,"The Decrepit Ferry",{},{437},1421,"handoff",651},
+        [439]={10,16,130,0,2,"Rot Hide Clues",{{2,3234,1}},{438},1421,"handoff",651},
+        [440]={10,16,130,0,3,"The Engraved Ring",{{2,3234,1}},{439},1421,"handoff",2242},
+        [441]={10,16,130,0,3,"Raleigh and the Undercity",{{2,3234,1}},{440},1421,"handoff",705},
+        [530]={10,20,130,0,5,"A Husband's Revenge",{{2,3613,1}},{441},1421,"combat",5294},
+        -- 439 -> 443 is the current authored nextQuestId; the separate
+        -- community prerequisite table lists 438. Keep the conservative
+        -- sequence for cold forecasts; a real 443 offer wins independently.
+        [443]={10,17,130,0,5,"Rot Hide Ichor",{{2,3236,8}},{439},1421,"combat",2039},
+        [444]={10,17,130,0,2,"Rot Hide Origins",{{2,3237,1}},{443},1421,"handoff",2015},
+        [446]={10,16,130,0,2,"Thule Ravenclaw",{{2,3250,1}},{444},1421,"handoff",2015},
+        [448]={10,16,130,0,3,"Report to Hadrec",{},{446},1421,"handoff",25},
+        [442]={10,24,130,1,5,"Assault on Fenris Isle",{{2,3623,1}},{448},1421,"combat",2094},
+        -- Jediga supplies four tablets, and each buyer supplies a note.
+        -- The Andron trip crosses continents; no measured travel available.
+        [3517]={45,52,16,0,5,"Stealing Knowledge",{{2,10538,1},{2,10539,1},{2,10540,1},{2,10541,1}},{},1447,"combat",0},
+        [3518]={45,52,16,0,3,"Delivery to Magatha Grimtotem",{{2,10538,1}},{3517},1447,"handoff",6277},
+        [3541]={45,52,16,0,3,"Delivery to Jes'rimon",{{2,10539,1}},{3517},1447,"handoff",1650},
+        [3542]={45,52,16,0,3,"Delivery to Andron Gant",{{2,10540,1}},{3517},1447,"unknown",0},
+        -- Sanath/Nyrill are teleport contacts: count the two local ground
+        -- approaches only, no straight walk up the inaccessible cliff.
+        [3561]={45,52,16,0,3,"Delivery to Archmage Xylem",{{2,10541,1}},{3517},1447,"handoff",540},
+        [3562]={45,52,16,0,6,"Magatha's Payment to Jediga",{{2,10678,1}},{3518},1447,"handoff",6277},
+        [3563]={45,52,16,0,6,"Jes'rimon's Payment to Jediga",{{2,10680,1}},{3541},1447,"handoff",1650},
+        [3564]={45,52,16,0,6,"Andron's Payment to Jediga",{{2,10679,1}},{3542},1447,"unknown",0},
+        [3565]={45,52,16,0,4,"Xylem's Payment to Jediga",{{2,10681,1}},{3561},1447,"handoff",540},
+        -- Both large Duskwing/Borelgore hunts must be paid before the
+        -- capital summons. Keep the native group tags; unknown moving
+        -- actors and unmeasured fights cannot inflate the solo ranking.
+        [6135]={56,60,139,1,5,"Duskwing, Oh How I Hate Thee...",{{2,15850,1}},{},1423,"unknown",0},
+        [6136]={56,60,139,1,5,"The Corpulent One",{{1,11896,1}},{},1423,"unknown",0},
+        [6144]={56,60,139,0,1,"The Call to Command",{},{6135,6136},1423,"handoff",3592},
+        [6145]={56,60,139,1,5,"The Crimson Courier",{{2,15868,1}},{6144},1423,"unknown",0},
+        [6146]={56,60,139,1,5,"Nathanos' Ruse",{{2,13852,1}},{6145},1423,"handoff",2291},
+        [6147]={56,60,139,1,3,"Return to Nathanos",{},{6146},1423,"handoff",2291},
+        [6148]={56,60,139,1,6,"The Scarlet Oracle, Demetria",{{1,12339,1}},{6147},1423,"unknown",0},
+    }
+    function AT.GetLevelGuideHordeFieldHandoffForecast(q,d,build)
+        local r=build==71619 and rows[q]
+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
+            and d[5]=="ffffffffffffffff" and d[6]==r[5] and d[7]==1 and d[8]==0 and d[9]==r[6]
+            and type(d[10])=="table" and #d[10]==#r[7]) then return end
+        for i,o in ipairs(r[7]) do
+            local a=d[10][i]
+            if type(a)~="table" or a[1]~=o[1] or a[2]~=o[2] or a[3]~=o[3] then return end
+        end
+        return r
+    end
+    local children={}
+    for q,r in pairs(rows) do for _,parent in ipairs(r[8]) do
+        children[parent]=children[parent] or {};children[parent][#children[parent]+1]=q
+    end end
+    function AT.IsLevelGuideHordeFieldHandoffPast(q,d,build,data,done,held,listed)
+        if not AT.GetLevelGuideHordeFieldHandoffForecast(q,d,build) then return false end
+        local visited={}
+        local function later(k)
+            for _,child in ipairs(children[k] or {}) do
+                if not visited[child] and AT.GetLevelGuideHordeFieldHandoffForecast(child,data[child],build) then
+                    visited[child]=true
+                    if done(child)==true or held[child] or listed[child] or later(child) then return true end
+                end
+            end
+        end
+        return later(q)==true
+    end
+    function AT.GetLevelGuideHordeFieldHandoffEdges()
+        local data,edges=AT.ForeverLevelGuideQuests or {},{}
+        for q,r in pairs(rows) do
+            if AT.GetLevelGuideHordeFieldHandoffForecast(q,data[q],71619) then
+                for _,parent in ipairs(r[8]) do
+                    if AT.GetLevelGuideHordeFieldHandoffForecast(parent,data[parent],71619) then
+                        edges[#edges+1]={from=parent,to=q,kind="hard_all",targetSide=2}
+                    end
+                end
+            end
+        end
+        return edges
     end
 end
 -- Exact Myzrael chain; the Alliance #653 older record is corroborated
@@ -4020,6 +4116,49 @@ local heldShamanElementalMaps={
 -- the shipped source identity (current 71619 data when captured).
 do
 local forecastQuestSide71619={
+    -- Exact complete faction-specific quest families, not zone-wide assumptions.
+    -- https://questing.wiki/wow-forever/quests/series/5249/
+    [5249]={53,56,361,0,"55155555b1354c4d","To Winterspring!",1},
+    [5250]={53,56,702,0,"ffffffffffffffff","Starfall",1},
+    [5244]={53,56,618,0,"ffffffffffffffff","The Ruins of Kel'Theril",1},
+    [5245]={53,56,618,0,"ffffffffffffffff","Troubled Spirits of Kel'Theril",1},
+    [5246]={53,56,139,0,"ffffffffffffffff","Fragments of the Past",1},
+    [5247]={53,57,139,1,"ffffffffffffffff","Fragments of the Past",1},
+    [5248]={53,58,139,0,"ffffffffffffffff","Tormented By the Past",1},
+    [5252]={53,58,618,0,"ffffffffffffffff","Remorseful Highborne",1},
+    [5253]={53,58,618,0,"ffffffffffffffff","The Crystal of Zin-Malor",1},
+    -- https://questing.wiki/wow-forever/quests/series/1075/
+    [1075]={17,21,406,0,"ffffffffffffffff","A Scroll from Mauren",1},
+    [1076]={17,21,406,0,"ffffffffffffffff","Devils in Westfall",1},
+    -- https://questing.wiki/wow-forever/quests/series/2988/
+    [2988]={40,45,47,0,"ffffffffffffffff","Witherbark Cages",1},
+    [2989]={40,48,47,0,"ffffffffffffffff","The Altar of Zul",1},
+    [2990]={40,47,47,0,"ffffffffffffffff","Thadius Grimshade",1},
+    [2994]={40,51,47,1,"ffffffffffffffff","Saving Sharpbeak",1},
+    -- https://questing.wiki/wow-forever/quests/series/215/
+    [215]={30,33,33,0,"ffffffffffffffff","Jungle Secrets",1},
+    [200]={30,35,33,0,"ffffffffffffffff","Bookie Herod",1},
+    [328]={30,37,33,0,"ffffffffffffffff","The Hidden Key",1},
+    [329]={30,37,33,0,"ffffffffffffffff","The Spy Revealed!",1},
+    [330]={30,37,33,0,"ffffffffffffffff","Patrol Schedules",1},
+    [331]={30,37,33,0,"ffffffffffffffff","Report to Doren",1},
+    -- https://questing.wiki/wow-forever/quests/series/2862/
+    [2862]={39,42,357,0,"ffffffffffffffff","War on the Woodpaw",2},
+    [2863]={39,43,357,0,"ffffffffffffffff","Alpha Strike",2},
+    [2902]={39,43,357,0,"ffffffffffffffff","Woodpaw Investigation",2},
+    [2903]={39,43,357,0,"ffffffffffffffff","The Battle Plans",2},
+    -- https://questing.wiki/wow-forever/quests/series/3921/
+    [3921]={10,14,17,0,"aa2aaaaa4e0ab3b2","Wenikee Boltbucket",2},
+    [3922]={10,15,17,0,"ffffffffffffffff","Nugget Slugs",2},
+    -- https://questing.wiki/wow-forever/quests/5803/
+    [5803]={55,60,28,1,"ffffffffffffffff","Araj's Scarab",1},
+    -- https://questing.wiki/wow-forever/quests/5804/
+    [5804]={55,60,28,1,"ffffffffffffffff","Araj's Scarab",2},
+    -- https://questing.wiki/wow-forever/quests/series/511/
+    [511]={30,34,36,0,"ffffffffffffffff","Encrypted Letter",1},
+    [514]={30,34,36,0,"ffffffffffffffff","Letter to Stormpike",1},
+    [525]={30,34,36,0,"ffffffffffffffff","Further Mysteries",1},
+    [537]={30,40,36,0,"ffffffffffffffff","Dark Council",1},
     [1066]={13,23,1638,0,"ffffffffffffffff","Blood of Innocents",2}, -- https://questing.wiki/wow-forever/quests/1066/
     [1131]={20,30,1638,0,"ffffffffffffffff","Steelsnap",2}, -- https://www.wowhead.com/forever/quest=1131/steelsnap
     [1197]={20,29,1638,0,"ffffffffffffffff","The Sacred Flame",2}, -- https://www.wowhead.com/forever/quest=1197/the-sacred-flame
@@ -4182,6 +4321,12 @@ local forecastQuestSide71619={
 -- only for the Top 10 forecast. This does not change native offers,
 -- pickup authority, quest markers, or class training walkthrough state.
 -- Never infer from the title of a quest or from the class category alone.
+-- Reuse the same exact faction receipt in cold browsing and ranked census.
+function AT.GetLevelGuideExactForecastFaction(q,d,build)
+    local row=build==71619 and forecastQuestSide71619[q]
+    if row and d and d[1]==row[1] and d[2]==row[2] and d[3]==row[3]
+        and d[4]==row[4] and d[5]==row[5] and d[9]==row[6] then return row[7] end
+end
 local forecastQuestClass={
     [1501]={10,11,0,0,"ffffffffffffffff","Creature of the Void",9}, -- https://www.wowhead.com/forever/quest=1501/creature-of-the-void
     [1713]={30,40,0,1,"ffffffffffffffff","The Summoning",1}, -- https://legacyofwarcraft.com/db/forever/quest/1713.html
@@ -4267,14 +4412,14 @@ function AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,f
             or side==1 and race==95 or side==2 and race==96
             or shendarIntroProof and q~=92514 and q~=93461) then return false end
         if side~=2 and AT.GetLevelGuideHordeAttunementForecast(q,d,71619) then return false end
+        if side~=2 and AT.GetLevelGuideHordeFieldHandoffForecast(q,d,71619) then return false end
 
         local training=AT.GetLevelGuideFlightTrainingForecast(q,d,71619)
         if training and (side~=training[6] or not nativeProof
             and AT.QuestCatalogRaceAllows(training[7],race,side)~=true) then return false end
         if side~=1 and AT.GetLevelGuideAlthalaxxForecast(q,d,71619) then return false end
-        local exactSide=forecastQuestSide71619[q]
-        if exactSide and d[1]==exactSide[1] and d[2]==exactSide[2] and d[3]==exactSide[3]
-            and d[4]==exactSide[4] and mask==exactSide[5] and d[9]==exactSide[6] and side~=exactSide[7] then return false end
+        local exactSide=AT.GetLevelGuideExactForecastFaction(q,d,71619)
+        if exactSide and side~=exactSide then return false end
         if not (type(mask)=="string" and #mask==16 and mask:match("^[0-9a-fA-F]+$")
             and number(cm) and cm>=0 and cm%1==0 and cm<2^53) then
             return false -- unknown restriction, not an unrestricted quest
@@ -7096,6 +7241,10 @@ function AT.BuildLevelGuide(playerLevel,size)
                 local factionOkay=not d or AT.QuestCatalogRaceAllows(d[5],nil,side)
                 local factionRule=bundledFaction[q] or dungeonFaction[q]
                 if factionRule and factionRule~="Both" and factionRule~=faction and side>0 then factionOkay=false end
+                if side~=2 and not h and fieldPoints.currentContactBuild71619
+                    and AT.GetLevelGuideHordeFieldHandoffForecast(q,d,71619) then factionOkay=false end
+                fieldPoints.exactForecastSide=not h and fieldPoints.currentContactBuild71619 and AT.GetLevelGuideExactForecastFaction(q,d,71619)
+                if fieldPoints.exactForecastSide and side>0 and side~=fieldPoints.exactForecastSide then factionOkay=false end
                 local campaign=AT.GetLevelGuideCampaignRule(q,d)
                 if campaign and campaign[6]>0 and side~=campaign[6] then factionOkay=false end
                 local repID,repSide,repClan
@@ -7630,6 +7779,9 @@ function AT.BuildLevelGuide(playerLevel,size)
                             nextField=follow[10]
                         end
                         if fieldPoints.hordeAttunement and AT.IsLevelGuideHordeAttunementPast(q,d,71619,data,done,held,listedQuestIDs) then
+                            fieldPoints.exteriorForecastOkay=false
+                        end
+                        if AT.IsLevelGuideHordeFieldHandoffPast(q,d,71619,data,done,held,listedQuestIDs) then
                             fieldPoints.exteriorForecastOkay=false
                         end
                         local attunement=AT.GetLevelGuideBurningAttunementForecast(q,d,71619)
