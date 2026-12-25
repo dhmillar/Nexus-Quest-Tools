@@ -307,22 +307,50 @@ local liveEvents = {"PLAYER_ENTERING_WORLD","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP"
     "PLAYER_MAX_LEVEL_UPDATE","QUEST_TURNED_IN","EDIT_MODE_LAYOUTS_UPDATED","CVAR_UPDATE","ADDON_LOADED","PLAYER_REGEN_ENABLED"}
 local events,listening,recoveryListening
 local registrationRetry={}
+-- An event writer's return is not the native subscription. Recheck the
+-- actual receipt on ordinary refreshes and bound retries on cold reads.
+local function eventState(event)
+    local known,reader=member(events,"IsEventRegistered")
+    if not known then return nil,true end
+    if reader==nil then return nil,false end
+    local value=read(reader,events,event)
+    if type(value)=="boolean" then return value,true end
+    return nil,true
+end
+local function eventWrite(event,wanted)
+    local observed,available=eventState(event)
+    if observed==wanted then return true end
+    local result=accepted(wanted and events.RegisterEvent or events.UnregisterEvent,events,event)
+    if available then return eventState(event)==wanted end
+    return result
+end
+local function shouldRetry(key)
+    local prior,t=registrationRetry[key],clock()
+    if prior==nil or t and (type(prior)~="number" or t<prior or t-prior>=.5) then
+        registrationRetry[key]=t or true;return true
+    end
+    return false
+end
+local function syncEvent(event,want,receipts)
+    local observed,available=eventState(event)
+    local key=(want and "+" or "-")..event
+    if observed==want or not available and (want and receipts[event]==true or not want and receipts[event]==nil) then
+        receipts[event]=want and true or nil;registrationRetry[key]=nil;return
+    end
+    -- A no-op or opaque write does not prove registration. Retain failed
+    -- removals until the native receipt settles; no extra ticker is used.
+    if want then receipts[event]="pending" end
+    if shouldRetry(key) then
+        if eventWrite(event,want) then receipts[event]=want and true or nil;registrationRetry[key]=nil
+        else receipts[event]="pending" end
+    end
+end
 local function watchEvents(wanted)
     if wanted then
-        local fresh=listening==nil
         listening=listening or {};recoveryListening=nil
-        local t=clock()
-        for _,event in ipairs(liveEvents)do
-            local prior=registrationRetry[event]
-            if not listening[event] and (fresh or prior==nil or t and (type(prior)~="number" or t<prior or t-prior>=.5)) then
-                if accepted(events.RegisterEvent,events,event) then listening[event]=true;registrationRetry[event]=nil
-                else registrationRetry[event]=t or true end
-            end
-        end
+        for _,event in ipairs(liveEvents)do syncEvent(event,true,listening) end
     elseif listening then
-        for event in pairs(listening)do
-            if accepted(events.UnregisterEvent,events,event) then listening[event]=nil end
-        end
+        for event in pairs(listening)do syncEvent(event,false,listening) end
         if not next(listening) then listening=nil;registrationRetry={} end
     end
 end
@@ -331,10 +359,10 @@ local function watchRecovery()
     if needsRecovery() then
         recoveryListening=recoveryListening or {}
         for _,event in ipairs(recoveryEvents)do
-            if not (listening and listening[event]) and not recoveryListening[event] and accepted(events.RegisterEvent,events,event) then recoveryListening[event]=true end
+            if not (listening and listening[event]) then syncEvent(event,true,recoveryListening) end
         end
     elseif recoveryListening then
-        for event in pairs(recoveryListening)do if accepted(events.UnregisterEvent,events,event) then recoveryListening[event]=nil end end
+        for event in pairs(recoveryListening)do syncEvent(event,false,recoveryListening) end
         if not next(recoveryListening) then recoveryListening=nil end
     end
 end

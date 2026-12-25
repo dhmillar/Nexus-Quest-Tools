@@ -245,8 +245,14 @@ local purposes={
     [9241]={qid=2770,text="Used at the altar atop Jintha'Alor to make the Mallet of Zul'Farrak.",functional=true,mallet=true},
     [9240]={qid=2770,text="Rings the gong at the sacred pool in Zul'Farrak.",functional=true},
     [9173]={qid=2843,role=1,text="Keep for teleport access to Gnomeregan from Booty Bay.",functional=true},
-    [270312]={qid=96078,role=1,text="Lore reward from A Tale Spun Around the Fire."},
-    [272124]={qid=95799,role=1,text="Lore reward from Findings for the Explorer's League."},
+    -- Current Forever item IDs and their shipped reward relationships.
+    [17191]={qid=7046,role=1,text="Opens the portal at Earth Song Falls in Maraudon.",functional=true},
+    [13544]={qid=5384,role=1,text="See the spirits of Caer Darrow and use its healing effect.",functional=true},
+    [11000]={qid=3802,role=1,text="Opens doors and shortcuts in Blackrock Depths.",functional=true},
+    [12344]={qid=4743,role=1,text="Useful for Upper Blackrock Spire access and its resistance bonuses.",functional=true},
+    [270312]={qid=96078,role=1,text="Lore reward from A Tale Spun Around the Fire.",loreVendor="Kin'weelay",faction="Horde"},
+    [270313]={qid=96078,role=1,text="Lore reward from A Tale Spun Around the Fire.",loreVendor="Kin'weelay",faction="Horde"},
+    [272124]={qid=95799,role=1,text="Lore reward from Findings for the Explorer's League.",loreVendor="Loremaster Dibbs",faction="Alliance"},
 }
 -- Only authoritative positive evidence covering all remaining uses may
 -- populate this table. Completed quests or missing spell data never suffice.
@@ -275,6 +281,49 @@ end
 local function sameBagItem(bag,slot,item)
     local current=call(C_Container and C_Container.GetContainerItemID,bag,slot)
     return id(current) and current==item
+end
+-- Optional lore advice is deliberately separate from discard, bag-mark and
+-- gesture eligibility. The three named vendors provide replacement copies;
+-- a missing native receipt or unrelated objective must remain amber.
+local function loreCanBeReplaced(bag,slot,item,purpose,info,rows,origins,direct)
+    if not purpose or not purpose.loreVendor or #rows~=1 or rows[1].qid~=purpose.qid or rows[1].state~="done"
+        or call(UnitFactionGroup,"player")~=purpose.faction or field(info,"isQuestItem")~=false
+        or field(info,"isActive")~=false then return false end
+    if not isa(info,"table") or not clean(info.questID) or id(info.questID) then return false end
+    if not isa(origins,"table") or origins[purpose.qid]~=1 then return false end
+    for qid in pairs(origins) do if qid~=purpose.qid then return false end end
+    if direct~=nil and (not isa(direct,"table") or next(direct)~=nil) then return false end
+    if not C_Item or type(C_Item.GetItemInfoInstant)~="function" or type(AT.GetForeverObjectiveQuests)~="function" then return false end
+    local ok,reported,_,_,_,_,class,subclass=pcall(C_Item.GetItemInfoInstant,item)
+    if not ok or not id(reported) or reported~=item or not clean(class) or not clean(subclass) or class~=15 or subclass~=0 then return false end
+    local spellFn=C_Item and C_Item.GetItemSpell or GetItemSpell
+    if type(spellFn)~="function" then return false end
+    local spellOK,spell,spellID=pcall(spellFn,item)
+    if not spellOK or not clean(spell) or not clean(spellID) or spell~=nil or spellID~=nil then return false end
+    -- Read an ordinary complete quest-log census for this rare tooltip only.
+    local shown,total=call(C_QuestLog.GetNumQuestLogEntries)
+    if not isa(shown,"number") or shown<0 or shown>1000 or shown%1~=0
+        or not isa(total,"number") or total<0 or total>1000 or total%1~=0 then return false end
+    local count,seen=0,{}
+    for i=1,shown do
+        local row=call(C_QuestLog.GetInfo,i);local header=field(row,"isHeader")
+        if not isa(header,"boolean") then return false end
+        if not header then
+            local qid=field(row,"questID")
+            if not id(qid) or seen[qid] then return false end
+            seen[qid]=true;count=count+1
+            if qid==purpose.qid then return false end
+            local items,known=objectiveIDs(qid,i)
+            if not known or items[item] then return false end
+            if type(GetQuestLogSpecialItemInfo)~="function" then return false end
+            local specialOK,special=pcall(GetQuestLogSpecialItemInfo,i)
+            if not specialOK or not clean(special) or special~=nil and not isa(special,"string") then return false end
+            if isa(special,"string") and tonumber(special:match("|Hitem:(%d+)"))==item then return false end
+        end
+    end
+    local current=call(C_Container.GetContainerItemQuestInfo,bag,slot)
+    return count==total and sameBagItem(bag,slot,item) and field(current,"isQuestItem")==false
+        and field(current,"isActive")==false and isa(current,"table") and clean(current.questID) and not id(current.questID)
 end
 local function recommendation(bag,slot)
     if not C_Container or not C_QuestLog then return end
@@ -336,6 +385,8 @@ local function recommendation(bag,slot)
         reason="Keep for a possible future quest or if you plan to accept it again."
     elseif hasUse then
         state,reason="Yep!","Keep: the item has an on-use effect."
+    elseif not unknown and not unfinished and not active and loreCanBeReplaced(bag,slot,item,purpose,info,rows,origins,direct) then
+        state,reason="Nope!","Optional lore copy. Can be replaced from "..purpose.loreVendor.."; keep if you want the lore."
     elseif confirmedNoRemainingUse[item] and not unknown and not unfinished and not active
         and field(info,"isActive")==false and id(reported) and reported==item and sameClass
         and not (AT.ForeverProtectedQuestItems and AT.ForeverProtectedQuestItems[item])
@@ -346,7 +397,7 @@ local function recommendation(bag,slot)
     elseif category=="turned-in" or #rows>0 and not unknown then
         reason="No remaining quest use confirmed; a future quest may still need it."
     end
-    if purpose and (item==270312 or item==272124) and state=="Maybe" and not unknown then
+    if purpose and purpose.loreVendor and state=="Maybe" and not unknown then
         reason="Lore reward; no remaining quest use confirmed. Keep if you want the lore."
     end
     if not sameBagItem(bag,slot,item) then return end

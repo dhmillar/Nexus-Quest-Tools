@@ -1000,16 +1000,65 @@ local function observeMerchant()
     query=nil
     if render then render() end
 end
+local function merchantClock()
+    local t=call(GetTime)
+    if type(t)=="number" and t>=0 and t<math.huge then return t end
+end
+local observerUnknown={}
+local function observerState(frame,reader,key)
+    local ok,fn=pcall(function()return frame[reader] end)
+    if not ok or not plain(fn) then return observerUnknown,true end
+    if fn==nil then return nil,false end
+    if type(fn)~="function" then return observerUnknown,true end
+    local good,v=pcall(fn,frame,key)
+    if good and plain(v) then return v,true end
+    return observerUnknown,true
+end
+local function observerWrite(frame,receipt,kind,key,wanted)
+    local reader,writer,arg
+    if kind=="event" then
+        reader="IsEventRegistered";writer=wanted and "RegisterEvent" or "UnregisterEvent"
+    else reader="GetScript";writer="SetScript";arg=wanted end
+    local observed,available=observerState(frame,reader,key)
+    local id=kind..":"..key
+    local old=receipt[id]
+    if available and observed==wanted and (kind=="event" or wanted~=nil or observed==nil)
+        or not available and old and old.confirmed and old.wanted==wanted then
+        receipt[id]={confirmed=true,wanted=wanted};return true
+    end
+    -- Missing native script readback is distinguishable from nil. A
+    -- present script reader that throws/returns opaque is not evidence
+    -- that a nonnil handler is armed, or that a requested nil is clear.
+    local t=merchantClock()
+    if old and old.wanted==wanted and not old.confirmed and old.at~=nil
+        and (not t or old.at==true or type(old.at)=="number" and t>=old.at and t-old.at<.5) then return false end
+    receipt[id]={wanted=wanted,at=t or true}
+    local fn=frame[writer]
+    local good,value;if kind=="event" then good,value=pcall(fn,frame,key)
+    else good,value=pcall(fn,frame,key,arg) end
+    local actual,has=observerState(frame,reader,key)
+    local confirmed=has and actual==wanted or not has and good and plain(value) and value~=false
+    if confirmed then receipt[id]={confirmed=true,wanted=wanted};return true end
+    return false
+end
+local merchantReceipt={}
+local function merchantCallback(_,e)
+    if not AT.db or AT.db.enabled==false then return end
+    if e=="MERCHANT_CLOSED" or e=="MERCHANT_SHOW" then lastMerchant=nil end
+    if e~="MERCHANT_CLOSED" then observeMerchant() end
+end
 local function initMerchantObserver()
-    if merchantObserver or not CreateFrame then return end
-    merchantObserver=CreateFrame("Frame")
-    merchantObserver:RegisterEvent("MERCHANT_SHOW")
-    merchantObserver:RegisterEvent("MERCHANT_UPDATE")
-    merchantObserver:RegisterEvent("MERCHANT_CLOSED")
-    merchantObserver:SetScript("OnEvent",function(_,e)
-        if e=="MERCHANT_CLOSED" or e=="MERCHANT_SHOW" then lastMerchant=nil end
-        if e~="MERCHANT_CLOSED" then observeMerchant() end
-    end)
+    local wanted=AT.db~=nil and AT.db.enabled~=false
+    if not merchantObserver then
+        if not wanted or not CreateFrame then return end
+        local ok,frame=pcall(CreateFrame,"Frame")
+        if not ok or not plain(frame) or type(frame)~="table" then return end
+        merchantObserver=frame
+    end
+    observerWrite(merchantObserver,merchantReceipt,"script","OnEvent",wanted and merchantCallback or nil)
+    for _,event in ipairs({"MERCHANT_SHOW","MERCHANT_UPDATE","MERCHANT_CLOSED"})do
+        observerWrite(merchantObserver,merchantReceipt,"event",event,wanted)
+    end
 end
 local function stopTrack(clearNative)
     merchantPin=nil

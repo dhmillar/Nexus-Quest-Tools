@@ -127,7 +127,7 @@ function AT.GetIntegratedTransitGoal(id,source)
     -- provides no destination/floor/arrival authority. Signal a loading
     -- state so the layered renderer hides pixels without dropping its
     -- previously certified boarding chain or choosing a historical pin.
-    if s.suspended or s.fixedFloorHold then return nil,true,s.key,s.job,"loading" end
+    if s.suspended or s.fixedFloorHold or s.positionHold then return nil,true,s.key,s.job,"loading" end
     if not activeOwner(s,true) then
         if s.departureOnly and s.phase=="turn-in"
             and not resolve(id,source,s.phase,s.goal.map,true)
@@ -217,6 +217,8 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
         -- zero/unknown/contradictory altitude or show its old direction.
         -- A fresh positive current floor starts a new native-owned job.
         if call(AT.IsFixedTransferDryPose,p)~=true then return end
+        if s.fixedSourceHold and (p.map==s.fixedBoardMap or p.map==s.fixedLandMap)
+            and call(AT.IsFixedTransitSourceReady,s.fixedTransferKind)~=true then return end
         stop();s=nil;lastCheck=nil
     end
     -- A committed approach remains immutable during normal path trim.
@@ -242,10 +244,16 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
         local board=call(AT.GetTransitWalkingGoal,s.key,s.job)
         local metric=same(board,s.lastBoard) and finite(remaining) and remaining or nil
         s.lastBoard=board
-        local stage=call(AT.RefreshTransitJourneyPosition,s.key,s.job,p,{taxi=call(UnitOnTaxi,"player"),walkingDistanceYards=metric})
+        local stage,reason=call(AT.RefreshTransitJourneyPosition,s.key,s.job,p,{taxi=call(UnitOnTaxi,"player"),walkingDistanceYards=metric})
+        s.positionHold=stage=="position"
         if stage=="complete" then s.recommended=false;s.arrived=true
         elseif stage=="position_timeout" then s.fixedFloorHold=true
-        elseif stage=="replan" or stage=="stale" then stop();s=nil;lastCheck=nil end
+        elseif stage==nil and reason=="stale" and s.fixedTransferKind then
+            -- The planner already retired the invalid source. Keep only
+            -- the exact native owner while the provider/floor is missing.
+            -- It cannot display the old path or create repeated probes.
+            s.fixedFloorHold=true;s.fixedSourceHold=true
+        elseif stage=="replan" or stage=="stale" or stage==nil and reason=="stale" then stop();s=nil;lastCheck=nil end
         if s then return end
     end
     -- A synchronous missing input is not a completed walking comparison.
@@ -291,8 +299,11 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
     active=s
     local function current() return activeOwner(s,true) end
     local function replan() if active==s then stop();lastCheck=nil end end
+    local function pendingRetired(k,j)
+        if active==s and not s.evaluated and k==s.key and j==s.job then stop();lastCheck=nil end
+    end
     local request={routeKey=key,jobID=sequence,origin=p,goal=goal,isCurrent=current,
-        onSkip=replan,onReplan=replan,
+        onSkip=replan,onReplan=replan,onPendingRetired=pendingRetired,
         -- Broader nearby chart matching requires the exact current native
         -- objective or guarded native/OpenMap pin, not a recorded fallback
         -- or an unverified hypothetical destination.
@@ -302,6 +313,14 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
         s.recommended=type(result)=="table" and (result.recommended==true or result.approachOnly==true)
         s.approachOnly=type(result)=="table" and result.approachOnly==true
         s.departureOnly=s.approachOnly and result.departureOnly==true
+        if s.approachOnly and result.fixedTransferVicinity==true then
+            local transfer=type(result.legs)=="table" and result.legs[2]
+            if type(transfer)=="table" and (transfer.kind=="lift" or transfer.kind=="portal") then
+                s.fixedTransferKind=transfer.kind
+                s.fixedBoardMap=transfer.from and transfer.from.map
+                s.fixedLandMap=transfer.to and transfer.to.map
+            end
+        end
         s.evaluated=true
     end)
     if type(cancel)=="function" then s.cancel=cancel

@@ -1072,8 +1072,16 @@ function AT.InitSmartBuff()
             AT.RefreshSmartBuff();return
         end
         if event=="PLAYER_TARGET_CHANGED" or event=="UNIT_TARGET" then return end
+        -- An accepted timer can lose its callback. An existing ordinary
+        -- event may retire that exact stale receipt and arm a new one.
+        local now=call(GetTime)
+        if not ordinary(now) or type(now)~="number" or now~=now or now<0 or now==math.huge then now=nil end
+        if queued and now then
+            if not queued.started then queued.started=now
+            elseif now<queued.started or now-queued.started>=.6 then queued=nil end
+        end
         if (not AT.db.smartBuffEnabled and not hunter) or queued or not (C_Timer and C_Timer.After) then return end
-        local ticket,arming={},true
+        local ticket,arming={started=now},true
         queued=ticket
         local gen=callbackGen
         local ok,result=pcall(C_Timer.After,.3,function()

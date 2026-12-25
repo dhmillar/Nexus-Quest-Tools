@@ -967,6 +967,26 @@ local earlyTrainingClass={
     [94427]={2,12,12,"A Lesson in Divinity"},[94434]={2,12,12,"A Lesson in Divinity"},[94435]={2,12,12,"A Lesson in Divinity"},
     [94792]={4,10,10,"Taming the Beast"},[94978]={4,10,10,"Taming the Beast"},[94979]={4,10,10,"Taming the Beast"},
 }
+-- Exact current 71619 catalog identity and explicit Forever class records.
+-- Missing exported masks are supplemented only when the full identity matches.
+local exactCurrentClass={
+    [792]={1247,2,4,363,0,"ffffffffffffffff","Vile Familiars"}, -- https://questing.wiki/wow-forever/quests/792/
+    [1485]={256,1,4,0,0,"ffffffffffffffff","Vile Familiars"}, -- https://questing.wiki/wow-forever/quests/1485/
+    [1506]={256,10,10,0,0,"ffffffffffffffff","Gan'rul's Summons"}, -- https://questing.wiki/wow-forever/quests/1506/
+    [1598]={256,1,4,0,0,"ffffffffffffffff","The Stolen Tome"}, -- https://questing.wiki/wow-forever/quests/1598/
+    [94638]={1024,10,10,0,0,"0000000300000000","Strength and Mercy"}, -- https://questing.wiki/wow-forever/quests/94638/
+    [7498]={8,54,60,2557,81,"ffffffffffffffff","Garona: A Study on Stealth and Treachery"}, -- https://questing.wiki/wow-forever/quests/7498/
+    [7499]={1,54,60,2557,81,"ffffffffffffffff","Codex of Defense"}, -- https://questing.wiki/wow-forever/quests/7499/
+    [7500]={128,54,60,2557,81,"ffffffffffffffff","The Arcanist's Cookbook"}, -- https://questing.wiki/wow-forever/quests/7500/
+    [7501]={2,54,60,2557,81,"ffffffffffffffff","The Light and How To Swing It"}, -- https://questing.wiki/wow-forever/quests/7501/
+    [7502]={256,54,60,2557,81,"ffffffffffffffff","Harnessing Shadows"}, -- https://questing.wiki/wow-forever/quests/7502/
+    [7503]={4,54,60,2557,81,"ffffffffffffffff","The Greatest Race of Hunters"}, -- https://questing.wiki/wow-forever/quests/7503/
+    [7504]={16,54,60,2557,81,"ffffffffffffffff","Holy Bologna: What the Light Won't Tell You"}, -- https://questing.wiki/wow-forever/quests/7504/
+    [7505]={64,54,60,2557,81,"ffffffffffffffff","Frost Shock and You"}, -- https://questing.wiki/wow-forever/quests/7505/
+    [7506]={1024,54,60,2557,81,"ffffffffffffffff","The Emerald Dream..."}, -- https://questing.wiki/wow-forever/quests/7506/
+    [84549]={128,54,60,2557,81,"ffffffffffffffff","The Arcanist's Cookbook"}, -- https://questing.wiki/wow-forever/quests/84549/
+    [84550]={1,54,60,2557,81,"ffffffffffffffff","Codex of Defense"}, -- https://questing.wiki/wow-forever/quests/84550/
+}
 local guideClassTokens={WARRIOR=1,PALADIN=2,HUNTER=3,ROGUE=4,PRIEST=5,
     SHAMAN=7,MAGE=8,WARLOCK=9,DRUID=11}
 local function validGuideClass(v)
@@ -984,6 +1004,10 @@ function AT.GetLevelingGuideClassMask(q,d)
     if authored then return authored end
     local supplied=field(d,8)
     if positive(supplied) and supplied==floor(supplied) and supplied<2^53 then return supplied end
+    local current=exactCurrentClass[q]
+    if current and d and d[1]==current[2] and d[2]==current[3] and d[3]==current[4]
+        and d[4]==current[5] and d[5]==current[6] and d[8]==0 and d[9]==current[7]
+        then return current[1] end
     local early=earlyTrainingClass[q]
     if early and d and d[1]==early[2] and d[2]==early[3] and d[3]==0 and d[4]==0 and d[9]==early[4]
         then return early[1] end
@@ -2412,6 +2436,15 @@ do
         -- cross-map, resource and scripted work is not timed here.
         -- #434 includes an additional scripted conversation beyond its
         -- two native catalog monster IDs: no simple kill count model.
+        -- Exact current quest objective region and recorded hard chain.
+        -- Passive rank receipts, never new pickup or route authority.
+        [79229]={30,40,405,0,"ffffffffffffffff",3,"Highway Robbery",{},{},0,"work",1443,readyMap=1443,startMap=1443,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true,retireAfter={79235,79236,79242}}, -- https://questing.wiki/wow-forever/quests/79229/
+        [79235]={30,40,405,0,"ffffffffffffffff",3,"On the Lam",{},{79229},false,"unknown",1434,readyMap=1434,startMap=1443,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true,retireAfter={79236,79242}}, -- https://questing.wiki/wow-forever/quests/79235/
+        [79236]={30,40,405,0,"ffffffffffffffff",3,"Cherry for Your Thoughts?",{{2,4600,1}},{79235},0,"work",1434,readyMap=1434,startMap=1434,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true,carryWork={4600,1},readyCarryWork={4600,1},retireAfter={79242}}, -- https://questing.wiki/wow-forever/quests/79236/
+        [79242]={30,40,405,0,"ffffffffffffffff",6,"No Honor Among Thieves",{{3,0,1},{2,212347,1}},{79236},false,"unknown",1417,readyMap=1417,startMap=1434,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true}, -- https://questing.wiki/wow-forever/quests/79242/
+        [638]={32,37,33,0,"aa2aaaaa4e0ab3b2",2,"Trollbane",{},{},false,"unknown",1417,readyMap=1417,startMap=1434,side=2,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true}, -- https://questing.wiki/wow-forever/quests/638/
+        [809]={4,13,14,0,"ffffffffffffffff",3,"Ak'Zeloth",{},{},false,"unknown",1413,readyMap=1413,startMap=1454,side=2,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true}, -- https://questing.wiki/wow-forever/quests/809/
+        [6605]={49,54,618,0,"aa2aaaaa4e0ab3b2",1,"A Strange One",{},{},false,"unknown",1448,readyMap=1448,startMap=1452,side=2,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true}, -- https://questing.wiki/wow-forever/quests/6605/
         [373]={16,22,1519,81,"55155555b1354c4d",3,"The Unsent Letter",{{2,2874,1}},{},false,"unknown",1436,readyMap=1453,side=1,strictReady=true,strictNativePoint=true,dungeonName="Deadmines",xpMultiplier=2.375,retireAfter={389,391,392,393,350,2745,2746,434,394,395,396}},
         [389]={16,22,1519,0,"ffffffffffffffff",2,"Bazil Thredd",{},{373},false,"unknown",1453,readyMap=1453,side=1,strictReady=true,strictNativePoint=true,startMap=1453,retireAfter={391,392,393,350,2745,2746,434,394,395,396}},
         [391]={16,29,717,81,"ffffffffffffffff",5,"The Stockade Riots",{{2,2926,1}},{389},false,"unknown",1453,readyMap=1453,side=1,strictReady=true,strictNativePoint=true,startMap=1453,dungeonName="Stockade",xpMultiplier=2.1,retireAfter={392,393,350,2745,2746,434,394,395,396}},

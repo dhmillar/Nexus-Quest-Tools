@@ -336,6 +336,9 @@ local function modeledXP(live,remaining)
     local p=num(read(UnitLevel,"player"))
     if not p or p%1~=0 or p<1 or p>=60 or live.level>63 then return end
     if targetXPBlocked(live) then return 0,0,"This target is not currently XP-eligible." end
+    -- Forever November 6 hotfix: the Shatterspear Troll no longer awards XP.
+    -- Match the accessible creature type only; actual observed kill awards take priority.
+    if live.creatureIdentity=="Creature:10919" then return 0,0,"This creature does not award experience." end
     local base=levelXP(p,live.level)
     if base==0 then return 0,0,"This target is too low-level to award experience." end
     -- Never guess through unavailable or protected eligibility fields.

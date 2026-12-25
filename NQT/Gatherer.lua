@@ -1132,12 +1132,86 @@ local function ownedWrite(obj,k,...)
     local called,result=pcall(fn,obj,...)
     return called and ordinary(result) and result~=false
 end
+local function ownedObject(v)
+    return ordinary(v) and (type(v)=="table" or type(v)=="userdata")
+end
+local function ownCreate(parent,methodName,...)
+    if not ownedObject(parent) then return nil end
+    local ok,fn=pcall(function()return parent[methodName]end)
+    if not ok or not ordinary(fn) or type(fn)~="function" then return nil end
+    local child=read(fn,parent,...)
+    if ownedObject(child) then return child end
+end
+local function ownFrame(parent)
+    local f=read(CreateFrame,"Frame",nil,parent)
+    if ownedObject(f) then return f end
+end
+local function clock()
+    local t=read(GetTime)
+    if type(t)=="number" and t==t and t>=0 and t<math.huge then return t end
+end
+local function retryDue(row,t)
+    return not row.failed or t and (not row.at or t<row.at or t-row.at>=.25)
+end
+local function close(a,b)
+    return ordinary(a) and type(a)=="number" and math.abs(a-b)<.005
+end
+local function tintReceipt(region,r,g,b)
+    if not ownedObject(region) then return false end
+    local ok,fn=pcall(function()return region.GetVertexColor end)
+    if not ok or not ordinary(fn) then return false end
+    if fn==nil then return nil end -- older ordinary texture adapter
+    if type(fn)~="function" then return false end
+    local got,a,c,d,e=pcall(fn,region)
+    return got and close(a,r) and close(c,g) and close(d,b) and close(e,1)
+end
+local function tint(frame,slot,r,g,b,t)
+    frame.tintState=frame.tintState or {}
+    local region=frame[slot]
+    local row=frame.tintState[slot]
+    if not row or row.region~=region or row.r~=r or row.g~=g or row.b~=b then
+        row={region=region,r=r,g=g,b=b};frame.tintState[slot]=row
+    end
+    local receipt=tintReceipt(region,r,g,b)
+    if not row.failed and (receipt==true or row.ready and receipt==nil) then row.ready=true;return true end
+    if not retryDue(row,t) then return false end
+    local wrote=ownedWrite(region,"SetVertexColor",r,g,b,1)
+    local after=tintReceipt(region,r,g,b)
+    row.ready=wrote and after~=false
+    row.failed=not row.ready;row.at=t
+    return row.ready
+end
 local function paint(frame,key)
+    if not ownedObject(frame) then return false end
     local r,g,b=AT.GetGathererColor(key)
-    -- Pale beveled highlight preserves contrast even for dark chosen tints.
-    return ownedWrite(frame.core,"SetVertexColor",r,g,b,1)
-        and ownedWrite(frame.glow,"SetVertexColor",r,g,b,1)
-        and ownedWrite(frame.highlight,"SetVertexColor",r+(1-r)*.66,g+(1-g)*.66,b+(1-b)*.66,1)
+    local t=clock()
+    -- A cosmetic tint refusal must not invalidate the drawable atlas.
+    -- Try each layer independently, keep its last drawable color and
+    -- reattempt failures on the existing animation only, at bounded rate.
+    local core=tint(frame,"core",r,g,b,t)
+    local glow=tint(frame,"glow",r,g,b,t)
+    local highlight=tint(frame,"highlight",r+(1-r)*.66,g+(1-g)*.66,b+(1-b)*.66,t)
+    frame.tintPending=not (core and glow and highlight)
+    frame.tintKey=key
+    return not frame.tintPending
+end
+local function alphaReceipt(region,v)
+    if not ownedObject(region) then return false end
+    local ok,fn=pcall(function()return region.GetAlpha end)
+    if not ok or not ordinary(fn) then return false end
+    if fn==nil then return nil end
+    if type(fn)~="function" then return false end
+    return close(read(fn,region),v)
+end
+local function setGlow(frame,v,t)
+    local region=frame.glow
+    if not ownedObject(region) then return end
+    local row=frame.glowState
+    if not row or row.region~=region then row={region=region};frame.glowState=row end
+    if not retryDue(row,t) then return end
+    local wrote=ownedWrite(region,"SetAlpha",v)
+    row.failed=not (wrote and alphaReceipt(region,v)~=false)
+    row.at=t
 end
 local function atlasTexture(t,key)
     if not ordinary(t) or not t then return false end
@@ -1170,8 +1244,12 @@ local function tile(frame,key,slot,layer,u1,u2,v1,v2,blend)
     -- An unready atlas uses at most three pooled layers per style, not
     -- a new native frame/texture on each ordinary visual retry.
     local t=frame[slot]
-    if not t then t=frame:CreateTexture(nil,layer);frame[slot]=t end
-    if not ordinary(t) or not t then error("Atlas layer unavailable") end
+    if not ownedObject(t) then
+        frame[slot]=nil
+        t=ownCreate(frame,"CreateTexture",nil,layer)
+        if not t then error("Atlas layer unavailable") end
+        frame[slot]=t
+    end
     local ok,setter=pcall(function()return t.SetTexture end)
     if not ok or not ordinary(setter) or type(setter)~="function" then error("Atlas setter unavailable") end
     local wrote,result=pcall(setter,t,assets[key])
@@ -1186,11 +1264,12 @@ local function tile(frame,key,slot,layer,u1,u2,v1,v2,blend)
     return t
 end
 local function artReady(frame,key)
-    return frame and frame.atlasReady==true and atlasTexture(frame.glow,key)
+    return ownedObject(frame) and frame.atlasReady==true and atlasTexture(frame.glow,key)
         and atlasTexture(frame.core,key) and atlasTexture(frame.highlight,key)
 end
 local function prepareArt(frame,key)
     if artReady(frame,key) then return true end
+    if not ownedObject(frame) then return false end
     frame.atlasReady=nil
     if not ownedWrite(frame,"Hide") or not ownedWrite(frame,"SetSize",100,100)
         or not ownedWrite(frame,"EnableMouse",false) then return false end
@@ -1200,7 +1279,8 @@ local function prepareArt(frame,key)
         frame.glow=tile(frame,key,"glow","BACKGROUND",0,.5,0,.5,"ADD")
         frame.core=tile(frame,key,"core","ARTWORK",.5,1,0,.5,"BLEND")
         frame.highlight=tile(frame,key,"highlight","OVERLAY",0,.5,.5,1,"BLEND")
-        if not ownedWrite(frame.glow,"SetAlpha",.88) or not paint(frame,key) then error("Atlas paint rejected") end
+        setGlow(frame,.88,clock())
+        paint(frame,key)
     end)
     if not ok then return false end
     frame.atlasReady=true
@@ -1208,9 +1288,12 @@ local function prepareArt(frame,key)
     return true
 end
 local function pulseGlow(frame,t)
-    if frame and frame.glow and type(t)=="number" then
-        -- Animate bloom only: the readable solid marker never fades.
-        frame.glow:SetAlpha(.86+.14*math.sin(t*4))
+    if not ownedObject(frame) then return end
+    if frame.tintPending then paint(frame,frame.tintKey) end
+    if type(t)=="number" and t==t and t>=0 and t<math.huge then
+        -- Animate optional bloom only. A failed alpha receipt never
+        -- hides solid art or causes a full marker/layout retry.
+        setGlow(frame,.86+.14*math.sin(t*4),t)
     end
 end
 local function bounded(v,lo,hi,default)
@@ -1225,14 +1308,19 @@ function AT.GetGathererStyle()
 end
 -- Both in-world art and preview are created at exactly the same nominal
 -- geometry; scaling changes size without reallocating textures.
+local sampleDrafts=setmetatable({},{__mode="k"})
 local function makeArt(owner,key)
-    local f=CreateFrame("Frame",nil,owner)
-    if not prepareArt(f,key) or not ownedWrite(f,"Show") then ownedWrite(f,"Hide");return nil end
+    if not ownedObject(owner) then return nil end
+    local drafts=sampleDrafts[owner]
+    if not drafts then drafts={};sampleDrafts[owner]=drafts end
+    local f=drafts[key]
+    if not ownedObject(f) then f=ownFrame(owner);drafts[key]=f end
+    if not f or not prepareArt(f,key) or not ownedWrite(f,"Show") then ownedWrite(f,"Hide");return nil end
     return f
 end
 local function displayArt(owner,key,scale)
     owner.art=owner.art or {}
-    if not owner.art[key] then owner.art[key]=CreateFrame("Frame",nil,owner) end
+    if not ownedObject(owner.art[key]) then owner.art[key]=ownFrame(owner) end
     local f=owner.art[key]
     if not f or not prepareArt(f,key) then return nil end
     for k,v in pairs(owner.art) do
@@ -1248,8 +1336,9 @@ end
 function AT.CreateGathererPreview(owner,key)
     if not styles[key] or not owner then return nil end
     local f=makeArt(owner,key)
-    if f then f:SetScale(.49);samplePreviews[key]=f end
-    return f
+    if f and ownedWrite(f,"SetScale",.49) then samplePreviews[key]=f;return f end
+    ownedWrite(f,"Hide")
+    return nil
 end
 local function updateLivePreview()
     if not livePreview then return end
@@ -1257,7 +1346,7 @@ local function updateLivePreview()
     local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
     local styleChanged=livePreview.key~=key or livePreview.markerSize~=size
     local f=livePreview.art and livePreview.art[key]
-    if styleChanged or not f or not f.atlasReady then
+    if styleChanged or not artReady(f,key) then
         f=displayArt(livePreview,key,size/100*.62)
         livePreview.key,livePreview.markerSize=key,size
     end
@@ -1338,9 +1427,20 @@ local function screenPoint(p)
     return x,y
 end
 local function newMarker()
-    local m=CreateFrame("Frame",nil,UIParent)
-    m:SetSize(100,100);m:EnableMouse(false);m:Hide();m.art={}
+    -- Allocate only; retain a valid hidden draft before the first layout
+    -- write so an ordinary refusal cannot leak a new root every retry.
+    local m=ownFrame(UIParent)
+    if m then m.art={} end
     return m
+end
+local function prepareMarker(m,screen)
+    if not ownedObject(m) then return false end
+    if m.rootReady then return true end
+    if not ownedWrite(m,"Hide") or not ownedWrite(m,"SetSize",100,100)
+        or not ownedWrite(m,"EnableMouse",false) then ownedWrite(m,"Hide");return false end
+    if screen and m.SetFrameStrata and not ownedWrite(m,"SetFrameStrata","MEDIUM") then return false end
+    m.rootReady=true
+    return true
 end
 local function combatPosition(m,p,key,size,offset,t)
     if method(m,"GetParent")~=UIParent then return false end
@@ -1373,7 +1473,6 @@ local function show(unit,p,blocked,forceScreen)
         if not combatMarker then
             local ok,f=pcall(newMarker);if not ok or not f then hide();return end
             combatMarker=f
-            if combatMarker.SetFrameStrata then pcall(combatMarker.SetFrameStrata,combatMarker,"MEDIUM") end
         end
     elseif not marker then
         local ok,f=pcall(newMarker);if not ok or not f then hide();return end
@@ -1381,6 +1480,7 @@ local function show(unit,p,blocked,forceScreen)
     end
     if activeMode~=mode then hide() end
     local m=screen and combatMarker or marker
+    if not prepareMarker(m,screen) then hide();return end
     local function failed()
         pcall(m.Hide,m);hide()
         -- Positive ordinary screen center is the sole fallback. No
@@ -1513,7 +1613,8 @@ local function tick(_,dt)
         end
         -- Every shape gets a soft glow pulse using one texture-alpha write.
         -- Core opacity remains constant and ring/triangle positions remain fixed.
-        if not pcall(pulseGlow,m.art[activeStyle],read(GetTime)) then hide();return end
+        -- Optional cosmetic failures must never hide verified core geometry.
+        pcall(pulseGlow,m.art[activeStyle],read(GetTime))
     end
 end
 function AT.SetGathererStyle(key)

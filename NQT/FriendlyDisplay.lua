@@ -23,7 +23,7 @@ end
 local waiting,waitingWork={},{}
 local observedTokenLimit=60
 local discoveryProbe=1
-local stockHooked
+local stockHooked,stockWitness,attachStockWitness,currentDrawable
 local sampledUnbound=setmetatable({},{__mode="k"})
 local function append(q,node)
     node.prev,node.next=q.last,nil
@@ -703,6 +703,11 @@ local function keepFriendlyMasked(self,alpha)
     if stockBindingState(s.plate,s.u)~=true then
         f.maskReady=false;f.nextMaskAudit=nil;hideOwned(f);return
     end
+    -- Immediate native repaint must not hide stock art when our detached
+    -- replacement has lost a drawable texture, layout or class color.
+    if f.layout and currentDrawable and not currentDrawable(f) then
+        f.maskReady=false;f.nextMaskAudit=nil;hideOwned(f);enqueue(s.u,true,true);return
+    end
     if not regionWritable(s.plate,self) then markPrimaryRefusal(f,s);return end
     s.alpha=alpha;writeAlpha(self,0)
     if s.primary and safe(self.GetAlpha,self)~=0 then markPrimaryRefusal(f,s) end
@@ -936,15 +941,66 @@ local function ownVisible(region)
     local alpha=safe(get,region)
     return finite(alpha) and alpha>0 and alpha<=1
 end
+-- Keep one hidden draft for an inaccessible or refused owned child. A nil,
+-- opaque or throwing native constructor never becomes a cached region.
+local function newOwned(parent,method,...)
+    if not ownMutable(parent) then return end
+    local known,ctor=ordinaryField(parent,method)
+    if not known or type(ctor)~="function" then return end
+    local region=safe(ctor,parent,...)
+    if ownMutable(region) and ownParent(region,parent) then return region end
+end
+local barTexturePath="Interface\\Buttons\\WHITE8X8"
+local function fillMatches(f)
+    local bar=f.bar
+    local known,get=ordinaryField(bar,"GetStatusBarTexture")
+    if not known then return false end
+    if get==nil then return f.barTextureReady==true end -- older compatible adapters
+    if type(get)~="function" then return false end
+    local fill=safe(get,bar)
+    if not ownMutable(fill) or not ownParent(fill,bar) then return false end
+    local readable,texture=ordinaryField(fill,"GetTexture")
+    if not readable then return false end
+    if texture==nil then return f.barTextureCompat==true end
+    if type(texture)~="function" then return false end
+    local actual=safe(texture,fill)
+    if type(actual)=="string" then return actual:lower():gsub("\\","/"):gsub("%.blp$","")==barTexturePath:lower():gsub("\\","/") end
+    if finite(actual) and actual>0 then
+        -- Resolve numeric assets through native public path evidence; never
+        -- assume a numeric FileDataID is the intended white fill.
+        local expected=safe(GetFileIDFromPath,barTexturePath)
+        if not finite(expected) or expected<=0 then expected=safe(GetFileIDFromPath,barTexturePath..".blp") end
+        return finite(expected) and expected>0 and actual==expected
+    end
+    return false
+end
+local function colorMatches(region,getter,r,g,b)
+    local known,get=ordinaryField(region,getter)
+    if not known then return false end
+    if get==nil then return true end -- older adapter lacks native readback
+    if type(get)~="function" then return false end
+    local ok,rr,gg,bb,aa=pcall(get,region)
+    return ok and plain(rr) and plain(gg) and plain(bb) and plain(aa)
+        and finite(rr) and finite(gg) and finite(bb) and math.abs(rr-r)<.0001
+        and math.abs(gg-g)<.0001 and math.abs(bb-b)<.0001
+        and (aa==nil or finite(aa) and aa>0 and aa<=1)
+end
+local function ownColor(region,setter,getter,r,g,b)
+    return ownWrite(region,setter,r,g,b) and colorMatches(region,getter,r,g,b)
+end
 local function attach(plate,wantedBars)
     local f=pools[plate]
     if not f then
         f=safe(CreateFrame,"Frame",nil,UIParent)
-        if not f then return end
-        hideOwned(f);f:EnableMouse(false);f:SetFrameStrata("MEDIUM");f:SetFrameLevel(20)
-        f.plate=plate;pools[plate]=f -- keep one hidden draft on a refused native layout
+        if not ownMutable(f) or not ownParent(f,UIParent) then return end
+        f.plate=plate;pools[plate]=f -- retain one uncached hidden root draft
     end
     if not ownParent(f,UIParent) then hideOwned(f);return end
+    if not f.rootConfigured then
+        if not (hideOwned(f) and ownWrite(f,"EnableMouse",false)
+            and ownWrite(f,"SetFrameStrata","MEDIUM") and ownWrite(f,"SetFrameLevel",20)) then hideOwned(f);return end
+        f.rootConfigured=true
+    end
     if not f.rootPoint or not ownPointMatch(f,"BOTTOM",plate,"TOP",0,1) then
         f.rootPoint=ownPoint(f,"BOTTOM",plate,"TOP",0,1)
         if not f.rootPoint then hideOwned(f);return end
@@ -956,50 +1012,65 @@ local function attach(plate,wantedBars)
     local bar=f.bar
     if not bar then
         bar=safe(CreateFrame,"StatusBar",nil,f)
-        if not bar then hideOwned(f);return end
-        f.bar=bar;bar:EnableMouse(false)
+        if not ownMutable(bar) or not ownParent(bar,f) then hideOwned(f);return end
+        f.bar=bar
     end
     if not ownParent(bar,f) then hideOwned(f);return end
+    if not f.barConfigured then
+        if not ownWrite(bar,"EnableMouse",false) then hideOwned(f);return end
+        f.barConfigured=true
+    end
     if wantedBars and (not f.barPoint or not ownPointMatch(bar,"BOTTOM",f,"BOTTOM",0,0)) then
         f.barPoint=ownPoint(bar,"BOTTOM",f,"BOTTOM",0,0)
         if not f.barPoint then hideOwned(f);return end
     end
-    if wantedBars and not f.barTextureReady then
+    if wantedBars and not fillMatches(f) then
+        f.barTextureReady,f.barTextureCompat=false,false
         if not ownMutable(bar) then hideOwned(f);return end
         local known,set=ordinaryField(bar,"SetStatusBarTexture")
-        local readable,get=ordinaryField(bar,"GetStatusBarTexture")
-        if not known or not readable or type(set)~="function" then hideOwned(f);return end
-        local ok,result=pcall(set,bar,"Interface\\Buttons\\WHITE8X8")
-        local fill=safe(get,bar)
-        if not ok or not plain(result) or result==false
-            or get~=nil and (result~=true or type(get)~="function" or not fill
-                or type(fill)~="table" and type(fill)~="userdata") then hideOwned(f);return end
-        f.barTextureReady=true
+        if not known or type(set)~="function" then hideOwned(f);return end
+        local ok,result=pcall(set,bar,barTexturePath)
+        if not ok or not plain(result) or result==false then hideOwned(f);return end
+        f.barTextureReady=true;f.barTextureCompat=result==true
+        if not fillMatches(f) then f.barTextureReady,f.barTextureCompat=false,false;hideOwned(f);return end
     end
-    if not f.name then
-        local backdrop=bar:CreateTexture(nil,"BACKGROUND")
-        backdrop:SetPoint("TOPLEFT",-1,1);backdrop:SetPoint("BOTTOMRIGHT",1,-1)
-        backdrop:SetColorTexture(.025,.022,.02,1)
-        local name=f:CreateFontString(nil,"OVERLAY","GameFontNormal")
-        name:SetJustifyH("CENTER")
-        local eagle=f:CreateTexture(nil,"OVERLAY")
-        eagle:SetTexture("Interface\\TargetingFrame\\UI-PVP-Horde")
-        eagle:SetPoint("RIGHT",name,"LEFT",-3,0)
-        hideOwned(eagle);f.name,f.horde=name,eagle
+    if not f.backdrop then f.backdrop=newOwned(bar,"CreateTexture",nil,"BACKGROUND") end
+    if not f.backdrop then hideOwned(f);return end
+    if not f.backdropReady then
+        if not (ownWrite(f.backdrop,"ClearAllPoints") and ownWrite(f.backdrop,"SetPoint","TOPLEFT",-1,1)
+            and ownWrite(f.backdrop,"SetPoint","BOTTOMRIGHT",1,-1)
+            and ownWrite(f.backdrop,"SetColorTexture",.025,.022,.02,1)) then hideOwned(f);return end
+        f.backdropReady=true
     end
-    if not ownParent(f.name,f) or not ownParent(f.horde,f) then hideOwned(f);return end
+    if not f.name then f.name=newOwned(f,"CreateFontString",nil,"OVERLAY","GameFontNormal") end
+    if not f.name then hideOwned(f);return end
+    if not f.nameReady then
+        if not ownWrite(f.name,"SetJustifyH","CENTER") then hideOwned(f);return end
+        f.nameReady=true
+    end
+    if not f.horde then f.horde=newOwned(f,"CreateTexture",nil,"OVERLAY") end
+    if not f.horde then hideOwned(f);return end
+    if not f.badgeReady then
+        if not (ownWrite(f.horde,"SetTexture","Interface\\TargetingFrame\\UI-PVP-Horde")
+            and ownWrite(f.horde,"ClearAllPoints") and ownWrite(f.horde,"SetPoint","RIGHT",f.name,"LEFT",-3,0)
+            and hideOwned(f.horde)) then hideOwned(f);return end
+        f.badgeReady=true
+    end
+    if not ownParent(f.backdrop,bar) or not ownParent(f.name,f) or not ownParent(f.horde,f) then hideOwned(f);return end
     return f
 end
-local function currentDrawable(f)
+currentDrawable=function(f)
     local l=f.layout
     if not l or not ownParent(f,UIParent) or not ownVisible(f)
         or not ownPointMatch(f,"BOTTOM",f.plate,"TOP",0,1) or not ownSizeMatch(f,1,1) then return false end
     if l.names then
         if not ownParent(f.name,f) or not ownVisible(f.name)
+            or not colorMatches(f.name,"GetTextColor",l.r,l.g,l.b)
             or not ownPointMatch(f.name,"BOTTOM",l.bars and f.bar or f,l.bars and "TOP" or "BOTTOM",0,l.bars and 2 or 0) then return false end
     end
     if l.bars then
         if not ownParent(f.bar,f) or not ownVisible(f.bar)
+            or not fillMatches(f) or not colorMatches(f.bar,"GetStatusBarColor",l.r,l.g,l.b)
             or not ownPointMatch(f.bar,"BOTTOM",f,"BOTTOM",0,0) or not ownSizeMatch(f.bar,l.w,l.h) then return false end
     end
     return true
@@ -1217,7 +1288,9 @@ local function update(u,recovery,lostHealth,returnHealth)
         if not l.names or l.text~=n then
             if not ownText(f.name,n) then clear(u);return end
         end
-        if not l.names or colorChanged then f.name:SetTextColor(c.r,c.g,c.b) end
+        if not l.names or colorChanged or not colorMatches(f.name,"GetTextColor",c.r,c.g,c.b) then
+            if not ownColor(f.name,"SetTextColor","GetTextColor",c.r,c.g,c.b) then clear(u);return end
+        end
         if not l.names or l.bars~=(bars==true) then
             if not ownPoint(f.name,"BOTTOM",bars and f.bar or f,bars and "TOP" or "BOTTOM",0,bars and 2 or 0) then
                 clear(u);return
@@ -1229,7 +1302,10 @@ local function update(u,recovery,lostHealth,returnHealth)
         if not l.bars or l.w~=w or l.h~=h then
             if not ownSize(f.bar,w,h) then clear(u);return end
         end
-        if not l.bars or colorChanged then f.bar:SetStatusBarColor(c.r,c.g,c.b) end
+        if not l.bars or colorChanged or not colorMatches(f.bar,"GetStatusBarColor",c.r,c.g,c.b) then
+            if not ownColor(f.bar,"SetStatusBarColor","GetStatusBarColor",c.r,c.g,c.b) then clear(u);return end
+        end
+        if not fillMatches(f) then clear(u);return end
     end
     if style=="enemy" or fresh then syncEnemyBadge(f,style,source,u) end
     if fresh or l.names~=names then
@@ -1418,6 +1494,7 @@ local function scheduleDiscovery()
 end
 
 function AT.RefreshFriendlyDisplay()
+    if eventFrame and attachStockWitness then attachStockWitness() end
     if not eventFrame then return end
     retryReleased(true)
     if armingHealth then armingHealth=nil end
@@ -1723,21 +1800,25 @@ local function discoverUnbound(p)
     sampledUnbound[p]=now
     beginCensus(true);work()
 end
-local function attachStockWitness()
-    local f=NamePlateDriverFrame
-    if stockHooked or not plain(f) or type(f)~="table"
-        or type(f.OnNamePlateAdded)~="function" or type(hooksecurefunc)~="function" then return end
-    -- The stock driver calls this after acquiring/reassigning its frame.
-    -- Do not hook forbidden events, change driver behavior or mutate an
-    -- anchor. This merely wakes our existing coalesced exact-unit path.
-    stockHooked=pcall(hooksecurefunc,f,"OnNamePlateAdded",function(_,u)
-        if not token(u) then return end
-        learnTokenBound(u)
-        newHealthBinding(u)
-        -- Keep the bounded token witness for a later enabled census.
+attachStockWitness=function(reset)
+    local f,provider=NamePlateDriverFrame,hooksecurefunc
+    if not plain(f) or type(f)~="table" or not plain(provider) or type(provider)~="function"
+        or type(f.OnNamePlateAdded)~="function" then return end
+    if not stockWitness or stockWitness.driver~=f or stockWitness.provider~=provider then
+        stockWitness={driver=f,provider=provider,attempts=0};stockHooked=false
+    elseif stockWitness.accepted then return
+    elseif reset then stockWitness.attempts=0 end
+    local witness=stockWitness
+    if witness.attempts>=4 then return end
+    witness.attempts=witness.attempts+1
+    local arm={}
+    local ok,result=pcall(provider,f,"OnNamePlateAdded",function(_,u)
+        if stockWitness~=witness or witness.arm~=arm or not witness.accepted or NamePlateDriverFrame~=f or not token(u) then return end
+        learnTokenBound(u);newHealthBinding(u)
         if not friendOn() and not enemyOn() and not active.first and not pumpOn and not timerPending then return end
         wakePlate(u,safe(nameplate.GetNamePlateForUnit,u))
     end)
+    if acceptsHook(ok,result) then witness.arm=arm;witness.accepted=true;stockHooked=true end
 end
 function AT.InitFriendlyDisplay()
     if eventFrame or not nameplate or not CreateFrame then return end
@@ -1788,7 +1869,7 @@ function AT.InitFriendlyDisplay()
             hookGeneration=hookGeneration+1
             if e=="PLAYER_ENTERING_WORLD" then
                 census,rosterPending=nil,nil;observedTokenLimit=60;discoveryProbe=1
-                attachStockWitness()
+                attachStockWitness(true)
             end
             AT.RefreshFriendlyDisplay();return
         end

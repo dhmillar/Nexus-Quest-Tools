@@ -1171,12 +1171,69 @@ local function updateNamed(token,plate)
     if e.name~=name then d.petName:SetText(name);e.name=name;paintDispel(d,token) end
     if replaceNamedArt(e) then d:Show() else d:Hide();releaseNamedArts(e) end
 end
+local observerUnknown={}
+local function observerState(frame,reader,key)
+    local ok,fn=pcall(function()return frame[reader] end)
+    if not ok or not ordinary(fn) then return observerUnknown,true end
+    if fn==nil then return nil,false end
+    if type(fn)~="function" then return observerUnknown,true end
+    local good,v=pcall(fn,frame,key)
+    if good and ordinary(v) then return v,true end
+    return observerUnknown,true
+end
+local function observerWrite(frame,receipt,kind,key,wanted)
+    local reader,writer,arg
+    if kind=="event" then
+        reader="IsEventRegistered";writer=wanted and "RegisterEvent" or "UnregisterEvent"
+    else reader="GetScript";writer="SetScript";arg=wanted end
+    local observed,available=observerState(frame,reader,key)
+    local id=kind..":"..key
+    local old=receipt[id]
+    if available and observed==wanted and (kind=="event" or wanted~=nil or observed==nil)
+        or not available and old and old.confirmed and old.wanted==wanted then
+        receipt[id]={confirmed=true,wanted=wanted};return true
+    end
+    -- Missing native script readback is distinguishable from nil. A
+    -- present script reader that throws/returns opaque is not evidence
+    -- that a nonnil handler is armed, or that a requested nil is clear.
+    local t=clock()
+    if old and old.wanted==wanted and not old.confirmed and old.at~=nil
+        and (not t or old.at==true or type(old.at)=="number" and t>=old.at and t-old.at<.5) then return false end
+    receipt[id]={wanted=wanted,at=t or true}
+    local fn=frame[writer]
+    local good,value;if kind=="event" then good,value=pcall(fn,frame,key)
+    else good,value=pcall(fn,frame,key,arg) end
+    local actual,has=observerState(frame,reader,key)
+    local confirmed=has and actual==wanted or not has and good and ordinary(value) and value~=false
+    if confirmed then receipt[id]={confirmed=true,wanted=wanted};return true end
+    return false
+end
+local namedReceipt,xpReceipt={},{}
+local namedActive,namedEvent,namedUpdate
+local function nativeObserverHas(frame,receipt,kind,key,wanted)
+    local observed,available=observerState(frame,kind=="event" and "IsEventRegistered" or "GetScript",key)
+    local old=receipt[kind..":"..key]
+    if available then return observed==wanted end
+    return old and old.confirmed and old.wanted==wanted
+end
+local function namedReady()
+    return namedActive and namedDriver and AT.db and AT.db.enabled~=false and next(namesWanted)
+        and nativeObserverHas(namedDriver,namedReceipt,"script","OnEvent",namedEvent)
+        and nativeObserverHas(namedDriver,namedReceipt,"script","OnUpdate",namedUpdate)
+        and nativeObserverHas(namedDriver,namedReceipt,"event","NAME_PLATE_UNIT_ADDED",true)
+        and nativeObserverHas(namedDriver,namedReceipt,"event","NAME_PLATE_UNIT_REMOVED",true)
+end
+local function syncPetXP(wanted)
+    local accepted=observerWrite(events,xpReceipt,"event","UNIT_PET_EXPERIENCE",wanted)
+    xpListening=wanted and accepted or false
+    if not xpListening and bar and bar.xp then bar.xp:Hide() end
+end
 -- Only a successfully scanned, currently armed named observer can stand
 -- in for an unrelated own-health refresh. Options and lifecycle events
 -- still take the full synchronous path.
 local function namedWatchCurrent(scope)
     local api,db,owner=C_NamePlate,AT.db,AT.char
-    return scope and public(api) and type(api)=="table" and rawequal(api,scope.api)
+    return namedReady() and scope and public(api) and type(api)=="table" and rawequal(api,scope.api)
         and rawequal(api.GetNamePlates,scope.list) and rawequal(api.GetNamePlateForUnit,scope.byUnit)
         and rawequal(UnitGUID,scope.guid) and rawequal(UnitName,scope.name) and rawequal(UnitIsUnit,scope.unit)
         and public(db) and type(db)=="table" and rawequal(db,scope.db)
@@ -1187,49 +1244,67 @@ local function namedWatchCurrent(scope)
         and public(db.petBarShowPercent) and db.petBarShowPercent==scope.percent
         and public(db.petBarExtendedRange) and db.petBarExtendedRange==scope.extended
 end
+local function clearNamed()
+    namedWatchScope=nil
+    for plate in pairs(namedBars)do dropNamed(plate) end
+end
+local function scanNamed()
+    if not namedReady() then clearNamed();return end
+    restorePendingNamedArts()
+    local list=safe(C_NamePlate and C_NamePlate.GetNamePlates)
+    local seen={}
+    if type(list)=="table" then
+        for _,plate in ipairs(list)do
+            if usable(plate) then
+                local token=plateToken(plate)
+                if token then seen[plate]=true;updateNamed(token,plate) end
+            end
+        end
+    end
+    for plate in pairs(namedBars)do if not seen[plate] then dropNamed(plate)end end
+    if type(list)~="table" then namedWatchScope=nil;return end
+    return true
+end
+namedEvent=function(_,event,token)
+    if not namedReady() then clearNamed();return end
+    if type(token)~="string" or issecretvalue and issecretvalue(token) then return end
+    if event=="NAME_PLATE_UNIT_REMOVED" then
+        for plate,e in pairs(namedBars)do if e.token==token then dropNamed(plate,true) end end
+    else
+        local p=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
+        if p then updateNamed(token,p) end
+    end
+end
+namedUpdate=function(_,dt)
+    if not namedReady() then clearNamed();return end
+    namedElapsed=namedElapsed+dt
+    if namedElapsed>=.12 then namedElapsed=0;scanNamed() end
+end
 local function syncNamed(wanted)
     namedWatchScope=nil
+    namedActive=not not wanted
     if not wanted then
-        for plate in pairs(namedBars) do dropNamed(plate) end
-        if namedDriver then namedDriver:UnregisterAllEvents();namedDriver:SetScript("OnUpdate",nil) end
+        clearNamed()
+        if namedDriver then
+            observerWrite(namedDriver,namedReceipt,"event","NAME_PLATE_UNIT_ADDED",false)
+            observerWrite(namedDriver,namedReceipt,"event","NAME_PLATE_UNIT_REMOVED",false)
+            observerWrite(namedDriver,namedReceipt,"script","OnEvent",nil)
+            observerWrite(namedDriver,namedReceipt,"script","OnUpdate",nil)
+        end
         return
     end
     if not namedDriver then
-        namedDriver=CreateFrame("Frame")
-        namedDriver:SetScript("OnEvent",function(_,event,token)
-            if type(token)~="string" or issecretvalue and issecretvalue(token) then return end
-            if event=="NAME_PLATE_UNIT_REMOVED" then
-                for plate,e in pairs(namedBars) do if e.token==token then dropNamed(plate,true) end end
-            else
-                local p=safe(C_NamePlate.GetNamePlateForUnit,token)
-                if p then updateNamed(token,p) end
-            end
-        end)
+        local ok,frame=pcall(CreateFrame,"Frame")
+        if not ok or not ordinary(frame) or type(frame)~="table" then return end
+        namedDriver=frame
     end
-    namedDriver:RegisterEvent("NAME_PLATE_UNIT_ADDED")
-    namedDriver:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
-    local function scan()
-        restorePendingNamedArts()
-        local list=safe(C_NamePlate.GetNamePlates)
-        local seen={}
-        if type(list)=="table" then
-            for _,plate in ipairs(list) do
-                if usable(plate) then
-                    local token=plateToken(plate)
-                    if token then seen[plate]=true;updateNamed(token,plate) end
-                end
-            end
-        end
-        for plate in pairs(namedBars) do if not seen[plate] then dropNamed(plate) end end
-        if type(list)~="table" then namedWatchScope=nil;return end
-        return true
-    end
+    observerWrite(namedDriver,namedReceipt,"script","OnEvent",namedEvent)
+    observerWrite(namedDriver,namedReceipt,"script","OnUpdate",namedUpdate)
+    observerWrite(namedDriver,namedReceipt,"event","NAME_PLATE_UNIT_ADDED",true)
+    observerWrite(namedDriver,namedReceipt,"event","NAME_PLATE_UNIT_REMOVED",true)
+    if not namedReady() then clearNamed();return end
     namedElapsed=0
-    namedDriver:SetScript("OnUpdate",function(_,dt)
-        namedElapsed=namedElapsed+dt
-        if namedElapsed>=.12 then namedElapsed=0;scan() end
-    end)
-    if scan() then
+    if scanNamed() then
         local api,db,owner=C_NamePlate,AT.db,AT.char
         if public(api) and type(api)=="table" and public(owner) and type(owner)=="table"
             and type(api.GetNamePlates)=="function" and type(api.GetNamePlateForUnit)=="function"
@@ -1347,11 +1422,6 @@ function AT.RefreshPetBar(reason)
     local addonEnabled=AT.db and AT.db.enabled~=false
     local enabled=addonEnabled and AT.db.petBarEnabled==true
     local wantXP=enabled and wantsPetXP() or false
-    if wantXP~=xpListening then
-        xpListening=wantXP
-        if wantXP then events:RegisterEvent("UNIT_PET_EXPERIENCE")
-        else events:UnregisterEvent("UNIT_PET_EXPERIENCE");if bar and bar.xp then bar.xp:Hide() end end
-    end
     namesWanted=nameList(addonEnabled and AT.db.petBarFriendlyNames)
     local named=next(namesWanted)~=nil and C_NamePlate~=nil
     -- The native pet category is not a substitute for an inaccessible
@@ -1382,6 +1452,7 @@ function AT.RefreshPetBar(reason)
                 recoveryListening=true
             end
         elseif recoveryListening then events:UnregisterAllEvents();recoveryListening=nil end
+        syncPetXP(false)
         detach()
         tokenHint,removedPlate,cvarRetried=nil,nil,nil
         return
@@ -1406,6 +1477,9 @@ function AT.RefreshPetBar(reason)
         listening=true
         if ownWanted then filterExistingPlates() end
     end
+    -- The main observer may have reset all registrations while changing
+    -- its lifecycle mode. Own XP is bound only after that reset.
+    syncPetXP(wantXP)
     if not enabled or read(UnitExists,"pet","boolean")~=true then
         if deferNamed then syncNamed(named) end
         detach()

@@ -1368,18 +1368,69 @@ local function attach()
         end)
     end
 end
+local observerUnknown={}
+local function observerState(frame,reader,key)
+    local ok,fn=pcall(function()return frame[reader] end)
+    if not ok or not plain(fn) then return observerUnknown,true end
+    if fn==nil then return nil,false end
+    if type(fn)~="function" then return observerUnknown,true end
+    local good,v=pcall(fn,frame,key)
+    if good and plain(v) then return v,true end
+    return observerUnknown,true
+end
+local function observerWrite(frame,receipt,kind,key,wanted)
+    local reader,writer,arg
+    if kind=="event" then
+        reader="IsEventRegistered";writer=wanted and "RegisterEvent" or "UnregisterEvent"
+    else reader="GetScript";writer="SetScript";arg=wanted end
+    local observed,available=observerState(frame,reader,key)
+    local id=kind..":"..key
+    local old=receipt[id]
+    if available and observed==wanted and (kind=="event" or wanted~=nil or observed==nil)
+        or not available and old and old.confirmed and old.wanted==wanted then
+        receipt[id]={confirmed=true,wanted=wanted};return true
+    end
+    -- Missing native script readback is distinguishable from nil. A
+    -- present script reader that throws/returns opaque is not evidence
+    -- that a nonnil handler is armed, or that a requested nil is clear.
+    local t=nativeTime()
+    if old and old.wanted==wanted and not old.confirmed and old.at~=nil
+        and (not t or old.at==true or type(old.at)=="number" and t>=old.at and t-old.at<.5) then return false end
+    receipt[id]={wanted=wanted,at=t or true}
+    local fn=frame[writer]
+    local good,value;if kind=="event" then good,value=pcall(fn,frame,key)
+    else good,value=pcall(fn,frame,key,arg) end
+    local actual,has=observerState(frame,reader,key)
+    local confirmed=has and actual==wanted or not has and good and plain(value) and value~=false
+    if confirmed then receipt[id]={confirmed=true,wanted=wanted};return true end
+    return false
+end
+local gearEvents={"ADDON_LOADED","PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","ITEM_DATA_LOAD_RESULT","GET_ITEM_INFO_RECEIVED",
+    "PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}
+local gearReceipt,gearCallback={},nil
+local function syncGearObserver(wanted)
+    if not driver then return end
+    observerWrite(driver,gearReceipt,"script","OnEvent",wanted and gearCallback or nil)
+    for _,event in ipairs(gearEvents)do observerWrite(driver,gearReceipt,"event",event,wanted) end
+end
 function AT.RefreshCharacterGear()
     local checkLevel,checkDetail=toggles()
     if not checkLevel and not checkDetail then
         if watching then
             watching=false;revision=revision+1;queued=false;queueFallbackAt=nil;renderReceipt=nil;combatEvent=nil;gearSettlement=nil
-            driver:UnregisterAllEvents();hide();items,requested={},{}
+            hide();items,requested={},{}
         end
+        syncGearObserver(false)
         return
     end
     if not driver then
-        driver=CreateFrame("Frame")
-        driver:SetScript("OnEvent",function(_,event,itemID,ok)
+        local ok,frame=pcall(CreateFrame,"Frame")
+        if not ok or not plain(frame) or type(frame)~="table" then return end
+        driver=frame
+        gearCallback=function(_,event,itemID,ok)
+            local level,detail=toggles()
+            if not watching or not (level or detail) then return end
+            syncGearObserver(true)
             if event=="PLAYER_REGEN_DISABLED" then
                 combatEvent=true;revision=revision+1;queued=false;queueFallbackAt=nil;gearSettlement=nil
                 stopHover()
@@ -1428,15 +1479,10 @@ function AT.RefreshCharacterGear()
                 stopHover()
             end
             queue()
-        end)
-    end
-    if not watching then
-        watching=true
-        for _,event in ipairs({"ADDON_LOADED","PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","ITEM_DATA_LOAD_RESULT","GET_ITEM_INFO_RECEIVED",
-            "PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do
-            pcall(driver.RegisterEvent,driver,event)
         end
     end
+    watching=true
+    syncGearObserver(true)
     attach()
     queued=false;queueFallbackAt=nil
     paint()

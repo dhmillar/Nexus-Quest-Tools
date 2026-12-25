@@ -82,7 +82,7 @@ local SETTLE_SECONDS,MAX_SETTLE_SECONDS,PROMPT_SECONDS=1,3,30
 local BOOK_SETTLE_SECONDS,COMBAT_DEFER_SECONDS=8,120
 local generation,cursorSerial=0,0
 local frame,visit,pending,prompt,promptDialog,applying
-local watch,offer,scheduleSettle,deferCombat
+local watch,offer,scheduleSettle,deferCombat,observerLeaseCurrent
 local function off(fn,...)
     local readable,result=call(fn,...)
     return readable and (result==false or result==nil)
@@ -107,6 +107,7 @@ local function pose()
     end
 end
 local function unchanged(a)
+    if not observerLeaseCurrent or not observerLeaseCurrent() then return false end
     local who,group,tree,page=pose()
     return who==a.owner and group==a.group and tree==a.tree and page==a.page and a.generation==generation
 end
@@ -583,7 +584,7 @@ scheduleSettle=function(a)
     return queued
 end
 deferCombat=function(a)
-    if not a or not enabled() or applying or value(InCombatLockdown)~=true then return false end
+    if not a or not enabled() or applying or not observerLeaseCurrent() or value(InCombatLockdown)~=true then return false end
     local now=cooldownClock()
     if not now or prompt==a and (not a.shown or now>a.shown+PROMPT_SECONDS)
         or pending==a and not a.combatDeferred and a.settleUntil and now>a.settleUntil
@@ -684,7 +685,7 @@ local function open()
             pending=settling
             visit.browsedPending,visit.pendingRows=settling,linked
         end
-        watch(true)
+        if not watch(true) then cancel() end
     end
 end
 local function close()
@@ -763,18 +764,64 @@ local boundaries={
     UPDATE_SHAPESHIFT_FORM=true,PLAYER_DEAD=true,UNIT_ENTERED_VEHICLE=true,UNIT_EXITED_VEHICLE=true,
     ACTIVE_PLAYER_SPECIALIZATION_CHANGED=true,
 }
-local isWatching=false
-watch=function(start)
-    if isWatching==start then return end
-    isWatching=start
-    local change=start and frame.RegisterEvent or frame.UnregisterEvent
-    change(frame,"ACTIONBAR_SLOT_CHANGED")
-    change(frame,"LEARNED_SPELL_IN_SKILL_LINE")
-    change(frame,"SPELLS_CHANGED")
-    change(frame,"PLAYER_REGEN_ENABLED")
-    for event in pairs(boundaries) do change(frame,event) end
+local isWatching,leaseLost=false,false
+local callback
+local fixedEvents={"TRAINER_SHOW","TRAINER_CLOSED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD"}
+local activeEvents={"ACTIONBAR_SLOT_CHANGED","LEARNED_SPELL_IN_SKILL_LINE","SPELLS_CHANGED","PLAYER_REGEN_ENABLED"}
+for event in pairs(boundaries) do activeEvents[#activeEvents+1]=event end
+local function observes(event)
+    local ok,registered=call(frame.IsEventRegistered,frame,event)
+    return ok and registered==true
 end
-frame:SetScript("OnEvent",function(_,event,x,line,guild)
+local function observerScript()
+    local ok,handler=call(frame.GetScript,frame,"OnEvent")
+    return ok and handler==callback
+end
+local function restoreFixed()
+    -- An ordinary native lifecycle notification can repair an idle observer,
+    -- but it cannot reconstruct an active visit's missing history.
+    if not observerScript() then call(frame.SetScript,frame,"OnEvent",callback) end
+    for _,event in ipairs(fixedEvents) do
+        if not observes(event) then call(frame.RegisterEvent,frame,event) end
+    end
+end
+observerLeaseCurrent=function()
+    if not isWatching or leaseLost then return false end
+    if not observerScript() then leaseLost=true;return false end
+    for _,events in ipairs({fixedEvents,activeEvents}) do
+        for _,event in ipairs(events) do
+            if not observes(event) then leaseLost=true;return false end
+        end
+    end
+    return true
+end
+watch=function(start)
+    if start then
+        if isWatching then return observerLeaseCurrent() end
+        restoreFixed()
+        isWatching,leaseLost=true,false
+        for _,event in ipairs(activeEvents) do
+            if not observes(event) then call(frame.RegisterEvent,frame,event) end
+        end
+        return observerLeaseCurrent()
+    end
+    isWatching,leaseLost=false,false
+    for _,event in ipairs(activeEvents) do
+        local ok,registered=call(frame.IsEventRegistered,frame,event)
+        if not ok or registered~=false then call(frame.UnregisterEvent,frame,event) end
+    end
+end
+callback=function(_,event,x,line,guild)
+    if not enabled() then
+        if isWatching then generation=generation+1;cancel() end
+        return
+    end
+    if isWatching and not observerLeaseCurrent() then
+        generation=generation+1;cancel()
+        -- Do not resume this visit or reconstruct a dropped slot-change receipt.
+        return
+    end
+    if not isWatching then restoreFixed() end
     if event=="TRAINER_SHOW" then open()
     elseif event=="TRAINER_CLOSED" then close()
     elseif event=="LEARNED_SPELL_IN_SKILL_LINE" or event=="SPELLS_CHANGED" then
@@ -869,7 +916,7 @@ frame:SetScript("OnEvent",function(_,event,x,line,guild)
             if prompt and a==visit and a.browsedPrompt==prompt then markChanged(prompt) end
         end
     end
-end)
+end
 local hookAccepted
 local hookOK,hookResult=call(hooksecurefunc,"BuyTrainerService",function(...)
     if hookAccepted then attempted(...) end
@@ -880,7 +927,6 @@ hookAccepted=hookOK and (hookResult==nil or hookResult==true)
 function AT.CancelTrainerRankPrompt()
     generation=generation+1
     cancel()
+    if enabled() then restoreFixed() end
 end
-for _,event in ipairs({"TRAINER_SHOW","TRAINER_CLOSED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD"}) do
-    frame:RegisterEvent(event)
-end
+restoreFixed()

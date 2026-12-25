@@ -4046,6 +4046,10 @@ local function clearPopup(s)
 end
 local function stop(s,reason,notify)
     if not s or s.cancelled then return end
+    -- A cooperative callback may discover a transient missing native
+    -- target before the coordinator sees it. Retire only this private
+    -- undelivered owner so the next exact observation can retry.
+    local retiredPending=active==s and reason=="stale" and not s.delivered
     s.cancelled=true
     if type(s.cancelWalk)=="function" then safe(s.cancelWalk) end
     s.cancelWalk=nil
@@ -4053,6 +4057,8 @@ local function stop(s,reason,notify)
     if active==s then active=nil end
     if notify and not s.delivered and type(s.callback)=="function" then
         s.delivered=true;safe(s.callback,nil,reason)
+    elseif retiredPending then
+        safe(s.request.onPendingRetired,s.routeKey,s.jobID,reason)
     end
 end
 local function addNode(g,key,p,boarding)
@@ -4903,6 +4909,21 @@ local function publicTransferSourceCurrent(src)
     end
     return true
 end
+-- The coordinator may privately wait for a lost fixed-transfer input.
+-- Readiness does not admit a route, position, floor, trigger or movement.
+-- The next exact native-owned request must still verify both dry paths.
+function AT.IsFixedTransitSourceReady(kind)
+    if not transitEnabled() or buildEpoch()~="71619" or safe(GetBuildInfo)~="1.60.1"
+        or not ordinary(AT.GetTransitTaxiDryStand) or type(AT.GetTransitTaxiDryStand)~="function"
+        or not ordinary(AT.RequestTransitGroundCosts) or type(AT.RequestTransitGroundCosts)~="function"
+        or not ordinary(AT.RequestTransitArrivalCosts) or type(AT.RequestTransitArrivalCosts)~="function" then return false end
+    local side=safe(UnitFactionGroup,"player")
+    if not ordinary(side) or side~="Horde" and side~="Alliance" then return false end
+    for _,src in ipairs(publicTransferSources) do
+        if src.kind==kind and src.side==side and publicTransferSourceCurrent(src) then return true end
+    end
+    return false
+end
 local function publicTransferVicinity(s,g,done)
     local src
     for _,source in ipairs(publicTransferSources) do
@@ -5219,6 +5240,7 @@ function AT.RequestTransitJourney(request,callback)
     -- existing request's target without a new monotonic owner job.
     local r={origin=copyPoint(request.origin),goal=copyPoint(request.goal),isCurrent=request.isCurrent,
         onReplan=request.onReplan,onSkip=request.onSkip,onFocus=request.onFocus,
+        onPendingRetired=request.onPendingRetired,
         adjacentTransfer=request.adjacentTransfer==true and type(request.isCurrent)=="function"
             and actualAdjacentOrigin(request.origin)}
     local factor,rank=safe(AT.GetForeverTaxiSpeedFactor)
@@ -5319,7 +5341,10 @@ function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
     if not leg then clearPopup(s);return "complete" end
     local taxi=field(observation,"taxi")
     if taxi==nil then taxi=safe(UnitOnTaxi,"player") end
-    if s.result.connectionOnly and (not ordinary(taxi) or taxi~=true and taxi~=false) then return end
+    if s.result.connectionOnly and (not ordinary(taxi) or taxi~=true and taxi~=false) then
+        if s.taxiLandingHold then return "position",s.legIndex end
+        return
+    end
     local exactTransport=field(observation,"transportKey")
     local moving=taxi==true or exactTransport~=nil
     local d=gap(position,leg.to)
@@ -5420,6 +5445,18 @@ function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
         local worldA=pointWorld(leg.from)
         local worldB=pointWorld(leg.to)
         local worldNow=pointWorld(position)
+        -- A positive taxi dismount plus an unavailable current/landing
+        -- projection is not evidence of a different landing. Preserve
+        -- only the private exact flight; no popup, walking goal or
+        -- terminal arrival until both projections are readable.
+        if leg.kind=="flight" and s.sawBoard and (s.taxiLandingHold or taxi==false) then
+            if taxi~=false or worldB==nil or worldNow==nil then
+                s.taxiLandingHold=true
+                if not s.suspendedVisual then safe(AT.SuspendTransitJourney,routeKey,jobID) end
+                return "position",s.legIndex
+            end
+            s.taxiLandingHold=nil
+        end
         local mapArrival=worldA~=nil and worldB~=nil and worldA~=worldB and worldNow==worldB
         local arrived=not s.result.fixedTransferVicinity and d and d<=35 and s.armed and not moving and
             (s.sawBoard or mapArrival and (leg.kind=="boat" or leg.kind=="zeppelin" or leg.kind=="skycutter" or leg.kind=="portal")
@@ -5449,7 +5486,7 @@ function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
             end
             completePopup(s)
             s.legIndex=s.legIndex+1;s.phase="boarding";s.sawBoard=nil;s.armed=nil
-        elseif s.result.approachOnly and worldNow~=nil and worldNow~=worldA and not moving then
+        elseif s.result.approachOnly and worldNow~=nil and worldA~=nil and worldNow~=worldA and not moving then
             local replan=s.request.onReplan
             stop(s,"approach_position_changed",false);safe(replan,routeKey,jobID,"approach_position_changed")
             return "replan"

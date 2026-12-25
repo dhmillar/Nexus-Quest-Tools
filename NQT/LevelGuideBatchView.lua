@@ -3677,6 +3677,11 @@ local function forecastOutdoorCityWork71619(q,d,p,build,side,quest)
     return r[2]
 end
 local forecastPaid71619={
+    -- Current exact explicit Forever chain, full native identity and objective vectors.
+    [79235]={{1443,1434},0,{79235,30,40,405,0,"ffffffffffffffff","On the Lam"},{79229,30,40,405,0,"ffffffffffffffff","Highway Robbery"},{{},{}}},
+    [79236]={{1443,1434},0,{79236,30,40,405,0,"ffffffffffffffff","Cherry for Your Thoughts?"},{79235,30,40,405,0,"ffffffffffffffff","On the Lam"},{{{2,4600,1}},{}}},
+    [79242]={{1443,1434,1417},0,{79242,30,40,405,0,"ffffffffffffffff","No Honor Among Thieves"},{79236,30,40,405,0,"ffffffffffffffff","Cherry for Your Thoughts?"},{{{3,0,1},{2,212347,1}},{{2,4600,1}}}},
+    [809]={{1411,1413,1454},2,{809,4,13,14,0,"ffffffffffffffff","Ak'Zeloth"},{829,4,12,14,0,"ffffffffffffffff","Neeru Fireblade"},{{},{{2,6658,1}}}},
     -- Current 71619 exact parent.nextQuestId and both quest identities;
     -- existing authored hard-paid receipt, and current Forever quest series.
     -- https://www.wowhead.com/forever/quest=91285/murlocs-at-the-gates
@@ -3732,7 +3737,7 @@ local function forecastPaidPrior71619(q,d,place,build,side)
     end
     local e=build==71619 and forecastPaid71619[q]
     if not e then return end
-    if not (d and place and place.kind=="zone" and side==e[2]) then return false end
+    if not (d and place and place.kind=="zone" and (side==e[2] or e[2]==0 and (side==1 or side==2))) then return false end
     local mapOK=place.map==e[1]
     if type(e[1])=="table" then
         for _,m in ipairs(e[1]) do if place.map==m then mapOK=true;break end end
@@ -3765,9 +3770,9 @@ local function strictCurrentForecastPaidParent(qid,build,side)
     -- Do not let a stale aggregate history satisfy the parent's payout.
     local childID=build==71619 and strictCurrentForecastChildren[qid]
     local edge=childID and forecastPaid71619[childID]
-    if not edge or side~=edge[2] then return false end
+    if not edge or side~=edge[2] and not (edge[2]==0 and (side==1 or side==2)) then return false end
     local child=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[childID]
-    return forecastPaidPrior71619(childID,child,{kind="zone",map=edge[1]},build,side)==qid
+    return forecastPaidPrior71619(childID,child,{kind="zone",map=type(edge[1])=="table" and edge[1][1] or edge[1]},build,side)==qid
 end
 
 -- Forecast-only current-build resource objectives, not reward values.
@@ -6686,7 +6691,7 @@ do
                     -- actual log/Journey independent; do not manufacture
                     -- a payout in its former prospective work zone.
                     if signedReadyMap then addTarget(signedReadyMap)
-                    elseif not signedReadyCandidate then
+                    elseif not signedReadyCandidate or neutralChart and neutralChart.retainDeferredWorkOnUnclearReady==true then
                         addTarget(signedWorkMap)
                         if AT.IsLevelingRankCityMap(p.map) then cityWorkMap=signedWorkMap end
                     end
