@@ -109,9 +109,17 @@ local function supported()
         and type(C_LFGList.GetActivityInfoTable)=="function" and type(C_LFGList.GetSearchResultInfo)=="function"
 end
 local function locked()
-    local check=C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
-    if type(check)=="function" then return call(check)~=false end
-    return false
+    return call(C_ChatInfo and C_ChatInfo.InChatMessagingLockdown)~=false
+end
+-- Stock Forever Browse initializes both flags to ordinary booleans and
+-- explicitly sets false on a successful current search. Nil/restricted
+-- values are not evidence that the displayed result packet is actionable.
+local function nativeSearchState(browse)
+    if not browse then return "pending" end
+    local searching,failed=browse.searching,browse.searchFailed
+    if not public(searching) or type(searching)~="boolean"
+        or not public(failed) or type(failed)~="boolean" or searching then return "pending" end
+    return failed and "failed" or "readable"
 end
 -- The Forever category menu is native data, not the Retail list of category
 -- numbers. Keep the existing Dungeon contract, and recognize a native Raid
@@ -386,7 +394,14 @@ local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeo
     dungeons=dungeons or activityList(result,cache,category,raid,observeDungeonZone)
     if #dungeons==0 then return end
     local lvl,age=field(member,"level"),field(result,"age")
-    return {id=id,name=name or listingTitle or "",title=listingTitle,category=category or 2,solo=count==1,recoveredOnly=recoveredOnly,
+    -- Display remains read-only when an optional listing packet is cold.
+    -- Explicit contact needs the exact native result and party identity,
+    -- affirmative uncensored and current solo leader evidence.
+    local contactGUID=not recoveredOnly and count==1 and field(result,"searchResultID")==id
+        and field(result,"censored")==false and clean(field(result,"leaderName"),100)==name
+        and field(member,"isLeader")==true and field(member,"isLeaver")==false
+        and clean(field(result,"partyGUID"),128) or nil
+    return {id=id,name=name or listingTitle or "",title=listingTitle,category=category or 2,solo=count==1,recoveredOnly=recoveredOnly,contactGUID=contactGUID,
         class=clean(field(member,"classFilename"),24) or "UNKNOWN",
         level=type(lvl)=="number" and lvl>=1 and lvl<=1000 and lvl or nil,
         age=type(age)=="number" and age>=0 and age or math.huge, roles=choices,dungeons=dungeons},result
@@ -587,11 +602,11 @@ local function shownZoneReport()
 end
 AT.GetDungeonFinderZoneReport=shownZoneReport
 local function sendReady(row)
-    if not enabled() or not supported() or locked() or not row or not row.destination then return false,"Whisper unavailable." end
-    if not LFGBrowseFrame or call(LFGBrowseFrame.IsVisible,LFGBrowseFrame)~=true then return false,"Open WoW Browse first." end
-    local searching,failed=LFGBrowseFrame.searching,LFGBrowseFrame.searchFailed
-    if not public(searching) or searching==true or not public(failed) or failed==true then return false,"Wait for a successful search." end
-    local category,raid=browseCategory(LFGBrowseFrame)
+    if not enabled() or not supported() or locked() or not row or not row.destination or not row.contactGUID then return false,"Whisper unavailable." end
+    local browse,api=LFGBrowseFrame,C_LFGList
+    if not browse or call(browse.IsVisible,browse)~=true then return false,"Open WoW Browse first." end
+    if nativeSearchState(browse)~="readable" then return false,"Wait for a successful search." end
+    local category,raid=browseCategory(browse)
     if not category or not row.solo or row.category~=category then return false,"Listing changed. Refresh the results." end
     local _,resultIDs=call(C_LFGList.GetFilteredSearchResults)
     local stillListed=false
@@ -601,19 +616,42 @@ local function sendReady(row)
     if not stillListed then return false,"Listing left the current search." end
     local cache={}
     local zone=inZone and currentZone() or nil
-    local fresh=candidate(row.id,cache,zone,false,category,raid)
+    local fresh,result=candidate(row.id,cache,zone,false,category,raid)
     local own=activeDungeons(cache,category,raid)
-    local to=fresh and destination(fresh,own,query:lower():match("^%s*(.-)%s*$"),nativeActivityIDs(LFGBrowseFrame))
-    if not fresh or fresh.recoveredOnly or fresh.name~=row.name or not to or to.id~=row.destination.id then return false,"Listing changed. Refresh the results." end
+    local to=fresh and destination(fresh,own,query:lower():match("^%s*(.-)%s*$"),nativeActivityIDs(browse))
+    if not fresh or not fresh.solo or fresh.recoveredOnly or fresh.name~=row.name or fresh.contactGUID~=row.contactGUID
+        or not to or to.id~=row.destination.id then return false,"Listing changed. Refresh the results." end
     if (role~="ALL" and not fresh.roles[role]) or (class~="ALL" and fresh.class~=class) then return false,"Player's listed role changed." end
     local recent=contacted[fresh.name]
     local now=call(GetTime)
-    if recent and (not now or now-recent<30) then return false,"Already contacted this player recently." end
+    if type(now)~="number" or now~=now or now<0 or now>=math.huge then return false,"Whisper timing unavailable." end
+    if recent and (now<recent or now-recent<30) then return false,"Already contacted this player recently." end
+    local latest=call(api.GetSearchResultInfo,row.id)
+    local priorIDs,latestIDs=field(result,"activityIDs"),field(latest,"activityIDs")
+    if field(latest,"searchResultID")~=row.id or field(latest,"partyGUID")~=row.contactGUID
+        or field(latest,"leaderName")~=fresh.name or field(latest,"numMembers")~=1
+        or field(latest,"hasSelf")~=false or field(latest,"isDelisted")~=false or field(latest,"censored")~=false
+        or type(priorIDs)~="table" or type(latestIDs)~="table" or #priorIDs<1 or #priorIDs>96 or #latestIDs~=#priorIDs then
+        return false,"Listing changed. Refresh the results."
+    end
+    for i=1,#priorIDs do
+        local id=field(priorIDs,i)
+        if type(id)~="number" or id<=0 or id%1~=0 or field(latestIDs,i)~=id then return false,"Listing changed. Refresh the results." end
+    end
+    local current,currentRaid=browseCategory(browse)
+    if C_LFGList~=api or LFGBrowseFrame~=browse or call(browse.IsVisible,browse)~=true
+        or current~=category or currentRaid~=raid or nativeSearchState(browse)~="readable" or locked() then
+        return false,"Whisper unavailable."
+    end
     local send=C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
     if type(send)~="function" then return false,"WoW whisper is unavailable." end
-    local ok,result=pcall(send,"Hi! Are you ready to join a group for "..to.name.."?","WHISPER",nil,fresh.name)
-    if not ok or public(result) and result==false then return false,"WoW did not accept the whisper." end
-    contacted[fresh.name]=now or 0
+    local ok,receipt=pcall(send,"Hi! Are you ready to join a group for "..to.name.."?","WHISPER",nil,fresh.name)
+    if not ok or not public(receipt) then
+        contacted[fresh.name]=now -- an attempted native send is never blindly retried
+        return false,"Whisper status unavailable. Wait before trying again."
+    end
+    if receipt==false then return false,"WoW did not accept the whisper." end
+    contacted[fresh.name]=now
     return true,"Ready-check whisper submitted."
 end
 -- Group Finder's stock Search, category selection, results provider,
@@ -623,7 +661,7 @@ end
 local repaint
 local function knownBrowse()
     local browse=LFGBrowseFrame
-    if not browse or not LFGParentFrame or not call(LFGParentFrame.IsShown,LFGParentFrame)
+    if not browse or not LFGParentFrame or call(LFGParentFrame.IsShown,LFGParentFrame)~=true
         or call(browse.IsVisible,browse)~=true or call(browse.IsForbidden,browse)~=false then return end
     local cat,raid,state=browseCategory(browse)
     return browse,cat,raid,state
@@ -687,7 +725,11 @@ local function makePanel()
     f.search:SetAutoFocus(false);f.search:SetMaxLetters(80)
     f.search:HookScript("OnTextChanged",function(self)
         if not active() then return end
-        query=clean(call(self.GetText,self),80) or "";f.offset=1;repaint(false)
+        local raw=call(self.GetText,self)
+        if type(raw)~="string" then return end
+        local value=raw=="" and "" or clean(raw,80)
+        if value==nil or value==query then return end
+        query=value;f.offset=1;repaint(false)
     end)
     f.search:HookScript("OnEnterPressed",function(self)self:ClearFocus()end)
     local zone=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
@@ -697,7 +739,9 @@ local function makePanel()
     f.zone=zone
     zone:SetScript("OnClick",function(self)
         if not active() then return end
-        inZone=self:GetChecked()==true;f.offset=1;repaint(true)
+        local value=call(self.GetChecked,self)
+        if type(value)~="boolean" then return end
+        inZone=value;f.offset=1;repaint(true)
     end)
     for i,spec in ipairs(roleTotals) do
         local key,labelText=spec[1],spec[2]
@@ -710,7 +754,9 @@ local function makePanel()
         if not active() then return end
         f.offset=math.max(1,f.offset+delta);repaint(false)
     end
-    f:SetScript("OnMouseWheel",function(_,delta)shift(delta>0 and -1 or 1)end)
+    f:SetScript("OnMouseWheel",function(_,delta)
+        if public(delta) and type(delta)=="number" and delta==delta and delta~=0 and math.abs(delta)<math.huge then shift(delta>0 and -1 or 1) end
+    end)
     for i=1,8 do
         local b=CreateFrame("Button",nil,f)
         b:SetPoint("TOPLEFT",f,"TOPLEFT",14,-133-(i-1)*27)
@@ -730,7 +776,7 @@ local function makePanel()
                 else
                     f.selected=entry.id
                     f.selectedIdentity={id=entry.id,name=entry.name,category=entry.category,solo=entry.solo,
-                        destination=entry.destination and entry.destination.id}
+                        contactGUID=entry.contactGUID,destination=entry.destination and entry.destination.id}
                 end
                 repaint(false)
             end
@@ -767,12 +813,8 @@ repaint=function(force)
     if not panel or not panel:IsShown() or not enabled() then return end
     local f=panel
     local browse,cat,raid,categoryState=knownBrowse()
-    local searching,failed=false,false
-    if browse then
-        local s,f=browse.searching,browse.searchFailed
-        searching=not public(s) or s==true
-        failed=not public(f) or f==true
-    end
+    local state=nativeSearchState(browse)
+    local searching,failed=state=="pending",state=="failed"
     local keepClass=f.classChoiceRole==role and class~="ALL"
     local key=(cat and tostring(cat) or "none")..":"..role..":"..class..":"..query..":"..tostring(inZone)..":"..tostring(keepClass)
     local mode=not browse and "Open Browse in WoW Group Finder."
@@ -798,8 +840,7 @@ repaint=function(force)
                 data=finderEvidence(inZone,cat,raid,hintScope and hintScope.rows)}
             local live,liveCat,liveRaid=knownBrowse()
             if live~=browse or liveCat~=cat or liveRaid~=raid or e.api~=C_LFGList
-                or not public(browse.searching) or browse.searching==true
-                or not public(browse.searchFailed) or browse.searchFailed==true then
+                or nativeSearchState(browse)~="readable" then
                 mode="Waiting for WoW's current search."
                 f.evidence,f.cacheKey,f.cache=nil,nil,nil
                 f.raidLeaderHints=nil
@@ -855,7 +896,7 @@ repaint=function(force)
     local identity=f.selectedIdentity
     for _,entry in ipairs(rows) do
         if identity and entry.id==f.selected and entry.id==identity.id and entry.name==identity.name
-            and entry.category==identity.category and entry.solo==identity.solo
+            and entry.category==identity.category and entry.solo==identity.solo and entry.contactGUID==identity.contactGUID
             and (entry.destination and entry.destination.id)==identity.destination then selected=entry;break end
     end
     if not selected then f.selected,f.selectedIdentity=nil,nil end
@@ -877,7 +918,7 @@ repaint=function(force)
         or (cat and #rows==0 and (raid and "No raid listings match these filters." or "No dungeon listings match these filters."))
     f.empty:SetText(msg or "");f.empty:SetShown(msg~=nil)
     f.page:SetText(#rows==0 and "" or ("%d–%d of %d"):format(f.offset,math.min(#rows,f.offset+#f.rows-1),#rows))
-    f.ready.entry=selected and selected.solo and not selected.recoveredOnly and selected.destination and selected or nil
+    f.ready.entry=selected and selected.solo and not selected.recoveredOnly and selected.contactGUID and selected.destination and selected or nil
     f.ready:SetEnabled(f.ready.entry~=nil)
     f.footer:SetText("Use WoW’s result list for the native listing actions.")
 end
@@ -907,9 +948,7 @@ local function observe(force)
     local changed=f.observedCategory~=category or f.wasNative~=browse or f.categoryState~=categoryState
     if f.wasNative~=browse or categoryState=="unsupported" then f.hadSupported=nil end
     if category then f.hadSupported=true end
-    local searching,failed=browse.searching,browse.searchFailed
-    local state=not public(searching) and "pending" or searching==true and "pending"
-        or not public(failed) and "failed" or failed==true and "failed" or "readable"
+    local state=nativeSearchState(browse)
     local stateChanged=f.nativeState~=state
     f.nativeState=state
     if changed then

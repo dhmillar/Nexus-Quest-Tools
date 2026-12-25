@@ -33,30 +33,37 @@ local function ordinary(value)
     return not issecretvalue or not issecretvalue(value)
 end
 
+local function read(fn,...)
+    if type(fn)~="function" then return end
+    local ok,value=pcall(fn,...)
+    if ok and ordinary(value) then return value end
+end
+local function write(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and ordinary(result) and result~=false
+end
+local function unlocked() return read(InCombatLockdown)==false end
 local function matchingTarget(name)
-    if not (name and UnitName and UnitCanAttack and UnitIsPlayer) then return false end
-    local ok, matches = pcall(function()
-        local current = UnitName("target")
-        local hostile = UnitCanAttack("player", "target")
-        local player = UnitIsPlayer("target")
-        return ordinary(current) and ordinary(hostile) and ordinary(player) and
-            current == name and hostile and not player
-    end)
-    return ok and matches
+    if type(name)~="string" or name=="" then return false end
+    return read(UnitName,"target")==name and read(UnitCanAttack,"player","target")==true
+        and read(UnitIsPlayer,"target")==false and read(UnitPlayerControlled,"target")==false
+        and read(UnitIsDeadOrGhost,"target")==false
 end
 
 local function slotHasOurMacro(button)
+    if type(button.IsForbidden)=="function" and read(button.IsForbidden,button)~=false then return false end
     local slot = button.action
-    if not ordinary(slot) or type(slot) ~= "number" or slot < 1 then return false end
-    local actionType, id = GetActionInfo(slot)
-    return ordinary(actionType) and ordinary(id) and actionType == "macro" and type(id) == "number"
-        and AT.IsOwnTargetMacro(id)
+    if not ordinary(slot) or type(slot) ~= "number" or slot < 1 or slot%1~=0 then return false end
+    local ok,actionType,id=pcall(GetActionInfo,slot)
+    return ok and ordinary(actionType) and ordinary(id) and actionType=="macro" and type(id)=="number"
+        and read(AT.IsOwnTargetMacro,id)==true
 end
 
 local function hideAll()
     for _, portrait in pairs(portraits) do
         -- SetAlpha on an existing visual texture is not a protected frame mutation.
-        portrait.texture:SetAlpha(0)
+        write(portrait.texture.SetAlpha,portrait.texture,0)
     end
 end
 
@@ -67,12 +74,13 @@ end
 function AT.RefreshPortrait()
     if syncLifecycle then syncLifecycle() end
     if not enabled() then hideAll();return end
-    if InCombatLockdown() then return end
+    if not unlocked() then return end
     if not (GetActionInfo and AT.IsOwnTargetMacro) then return end
-    local name = AT.GetTargetName()
+    local name = read(AT.GetTargetName)
+    if type(name)~="string" then name=nil end
     local takePortrait = SetPortraitTexture and matchingTarget(name)
     local displayID = name and SetPortraitTextureFromCreatureDisplayID and AT.GetQuestMobDisplayID
-        and AT.GetQuestMobDisplayID(name)
+        and read(AT.GetQuestMobDisplayID,name)
     if not ordinary(displayID) or type(displayID)~="number" or displayID<=0 or displayID%1~=0 then displayID=nil end
     for _, prefix in ipairs(buttonGroups) do
         for index = 1, 12 do
@@ -80,47 +88,50 @@ function AT.RefreshPortrait()
             if button then
                 local portrait = portraits[button]
                 if slotHasOurMacro(button) then
-                    local icon = button.icon or button.Icon
+                    local icon=read(function()return button.icon or button.Icon end)
                     local fallback = icon and needsFireCat(button, icon)
-                    if not portrait and icon and (takePortrait or displayID or fallback) then
-                        local texture = button:CreateTexture(nil, "ARTWORK", nil, 7)
-                        texture:SetAllPoints(icon)
-                        texture:SetAlpha(0)
-                        portrait = { texture=texture }
-                        portraits[button] = portrait
+                    if not portrait and icon and (takePortrait or displayID or fallback) and unlocked() then
+                        local texture=read(button.CreateTexture,button,nil,"ARTWORK",nil,7)
+                        if texture then
+                            write(texture.SetAlpha,texture,0)
+                            portrait={texture=texture}
+                            portraits[button]=portrait
+                        end
                     end
-                    if portrait then
+                    if portrait and portrait.icon~=icon and icon and unlocked() then
+                        -- Reuse our own region if native icon layout is briefly unavailable.
+                        if write(portrait.texture.SetAllPoints,portrait.texture,icon) then portrait.icon=icon end
+                    end
+                    if portrait and portrait.icon==icon and icon then
                         if portrait.name and portrait.name ~= name then
                             portrait.name,portrait.fireCat = nil,false
-                            portrait.texture:SetTexture(nil)
+                            write(portrait.texture.SetTexture,portrait.texture,nil)
                         end
                         if takePortrait then
-                            local ok = pcall(SetPortraitTexture, portrait.texture, "target", true)
-                            if ok then portrait.name,portrait.fireCat = name,false end
+                            if write(SetPortraitTexture,portrait.texture,"target",true) then portrait.name,portrait.fireCat=name,false end
                         end
                         -- A verified creature display needs no live unit.
                         if displayID and not portrait.name then
-                            portrait.texture:SetTexture(nil)
+                            write(portrait.texture.SetTexture,portrait.texture,nil)
                             portrait.fireCat=false
-                            local ok,result=pcall(SetPortraitTextureFromCreatureDisplayID,portrait.texture,displayID)
-                            if ok and result~=false then portrait.name=name end
+                            if write(SetPortraitTextureFromCreatureDisplayID,portrait.texture,displayID) then portrait.name=name end
                         end
                         if not portrait.name then
                             if fallback and not portrait.fireCat then
-                                portrait.texture:SetTexture(fireCat)
+                                portrait.fireCat=write(portrait.texture.SetTexture,portrait.texture,fireCat)
                             elseif not fallback and portrait.fireCat then
-                                portrait.texture:SetTexture(nil)
+                                write(portrait.texture.SetTexture,portrait.texture,nil)
+                                portrait.fireCat=false
                             end
-                            portrait.fireCat = fallback and true or false
                         end
-                        portrait.texture:SetAlpha((portrait.name or portrait.fireCat) and 1 or 0)
-                    end
+                        write(portrait.texture.SetAlpha,portrait.texture,(portrait.name or portrait.fireCat) and 1 or 0)
+                    elseif portrait then write(portrait.texture.SetAlpha,portrait.texture,0) end
                 elseif portrait then
                     if portrait.name or portrait.fireCat then
                         portrait.name,portrait.fireCat = nil,false
-                        portrait.texture:SetTexture(nil)
+                        write(portrait.texture.SetTexture,portrait.texture,nil)
                     end
-                    portrait.texture:SetAlpha(0)
+                    write(portrait.texture.SetAlpha,portrait.texture,0)
                 end
             end
         end
@@ -133,7 +144,7 @@ local function cancelPending()
     if job and job.timer and job.timer.Cancel then pcall(job.timer.Cancel,job.timer) end
 end
 local function queue()
-    if not enabled() or InCombatLockdown() or scheduled then return end
+    if not enabled() or not unlocked() or scheduled then return end
     local job={}
     scheduled=job
     local function run()
@@ -141,9 +152,27 @@ local function queue()
         scheduled=nil
         if enabled() then AT.RefreshPortrait() end
     end
-    if C_Timer and C_Timer.NewTimer then job.timer=C_Timer.NewTimer(0,run)
-    elseif C_Timer and C_Timer.After then C_Timer.After(0,run)
-    else run() end
+    local function arm(fn,needsCancel)
+        if type(fn)~="function" then return false end
+        local ticket={};job.attempt=ticket
+        local arming,premature=true,false
+        local ok,result=pcall(fn,0,function()
+            if arming then premature=true;return end
+            if scheduled==job and job.attempt==ticket then run() end
+        end)
+        arming=false
+        if ok and ordinary(result) and result~=false and not premature then
+            if not needsCancel then return true end
+            local got,cancel=pcall(function()return result and result.Cancel end)
+            if got and type(cancel)=="function" then job.timer=result;return true end
+        end
+        job.attempt=nil
+        return false
+    end
+    if not C_Timer or not C_Timer.NewTimer and not C_Timer.After then run()
+    elseif not arm(C_Timer.NewTimer,true) and not arm(C_Timer.After,false) and scheduled==job then
+        scheduled=nil
+    end
 end
 
 local barChanges = {
@@ -173,7 +202,7 @@ function AT.InitPortrait()
     watcher=CreateFrame("Frame")
     watcher:SetScript("OnEvent",function(_,event,unit)
         if not enabled() then AT.RefreshPortrait();return end
-        if InCombatLockdown() then
+        if event=="PLAYER_REGEN_DISABLED" or not unlocked() then
             if barChanges[event] then hideAll() end
             return
         end

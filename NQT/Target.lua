@@ -14,7 +14,7 @@ AT.MarkerNames = markerNames
 
 function AT.GetPrimaryMarker()
     local id = AT.char and AT.char.primaryMarker
-    if type(id) ~= "number" or id < 1 or id > 8 or id % 1 ~= 0 then return 8 end
+    if issecretvalue and issecretvalue(id) or type(id) ~= "number" or id < 1 or id > 8 or id % 1 ~= 0 then return 8 end
     return id
 end
 
@@ -40,6 +40,43 @@ local function private(value)
     return type(issecretvalue) == "function" and issecretvalue(value)
 end
 
+local function combatState()
+    local ok,value=pcall(InCombatLockdown)
+    if ok and not private(value) and type(value)=="boolean" then return value end
+end
+local function unlocked() return combatState()==false end
+local function macroInfo(id)
+    if type(GetMacroInfo)~="function" then return nil,nil,nil,false end
+    local ok,name,texture,body=pcall(GetMacroInfo,id)
+    -- Empty native slots are ordinary nil; a cold or opaque record is
+    -- not free space or proof of an unrelated macro's ownership.
+    if not ok or private(name) or private(body)
+        or name~=nil and (type(name)~="string" or type(body)~="string")
+        or name==nil and body~=nil then return nil,nil,nil,false end
+    return name,texture,body,true
+end
+local function cursorIs(want)
+    if type(GetCursorInfo)~="function" then return false end
+    local ok,value=pcall(GetCursorInfo)
+    return ok and not private(value) and value==want
+end
+-- Reject any native timer that refuses or calls prematurely; a late
+-- callback from a rejected attempt never acquires macro/sound ownership.
+local function nativeAfter(delay,callback)
+    if not C_Timer or type(C_Timer.After)~="function" then return false end
+    local accepted,premature,consumed
+    local ok,result=pcall(C_Timer.After,delay,function()
+        if accepted==nil then premature=true;return end
+        if not accepted or consumed then return end
+        consumed=true;callback()
+    end)
+    accepted=ok and not premature and not private(result) and result~=false
+    return accepted
+end
+local function nativeClock()
+    local ok,t=pcall(GetTime)
+    if ok and not private(t) and type(t)=="number" and t==t and t>=0 and t<math.huge then return t end
+end
 local function ownedBody(body)
     return not private(body) and type(body) == "string"
         and (body:sub(1,#marker+1) == marker .. "\n" or body:sub(1,#previousMarker+1) == previousMarker .. "\n"
@@ -147,8 +184,8 @@ function AT.IsOwnTargetMacro(id)
     local limits = Constants and Constants.MacroConsts or {}
     local first = limits.MAX_ACCOUNT_MACROS or MAX_ACCOUNT_MACROS or 120
     if id <= first then return false end
-    local _, _, body = GetMacroInfo(id)
-    return ownedBody(body)
+    local _,_,body,known=macroInfo(id)
+    return known and ownedBody(body) or false
 end
 
 local function findMacro()
@@ -157,47 +194,60 @@ local function findMacro()
     local bankStart = limits.MAX_ACCOUNT_MACROS or MAX_ACCOUNT_MACROS or 120
     local bankCount = limits.MAX_CHARACTER_MACROS or MAX_CHARACTER_MACROS or 18
     for i = 1, bankStart + bankCount do
-        local name, texture, body = GetMacroInfo(i)
+        local name,texture,body,known=macroInfo(i)
+        if not known then return nil,nil,nil,nil,false end
         if name then
             taken[name] = true
             if i > bankStart and ownedBody(body) then
-                return i, name, body, texture
+                return i,name,body,texture,true
             end
         end
     end
     for _, name in ipairs(macroNames) do
-        if not taken[name] then return nil, name end
+        if not taken[name] then return nil,name,nil,nil,true end
     end
+    return nil,nil,nil,nil,true
 end
 
 local function syncMacro(create)
-    if InCombatLockdown() then return false, "The target macro can only be edited out of combat." end
-    if not create and GetTime and GetTime()<bossMacroUntil then
-        if not bossRefreshQueued and C_Timer and C_Timer.After then
-            bossRefreshQueued=true
-            C_Timer.After(math.max(.01,bossMacroUntil-GetTime()),function()
-                bossRefreshQueued=false
-                if AT.RefreshBossActionBar then AT.RefreshBossActionBar() end
-            end)
+    if not unlocked() then return false, "The target macro can only be edited out of combat." end
+    if not create and (bossMacroUntil==nil or bossMacroUntil>0) then
+        local t=nativeClock()
+        if not t then return false,"The native macro timing is temporarily unavailable." end
+        if bossMacroUntil==nil then bossMacroUntil=t+.09 end
+        if t<bossMacroUntil then
+            if not bossRefreshQueued then
+                local ticket={}
+                bossRefreshQueued=ticket
+                local accepted=nativeAfter(math.max(.01,bossMacroUntil-t),function()
+                    if bossRefreshQueued~=ticket then return end
+                    bossRefreshQueued=nil
+                    if AT.RefreshBossActionBar then AT.RefreshBossActionBar() end
+                end)
+                if not accepted and bossRefreshQueued==ticket then bossRefreshQueued=nil end
+            end
+            return true
         end
-        return true
+        bossRefreshQueued,bossMacroUntil=nil,0
     end
     if not GetMacroInfo or not CreateMacro or not EditMacro then
         return false, "This client does not expose the macro editor."
     end
-    local id, label, previous = findMacro()
+    local id,label,previous,_,known=findMacro()
+    if not known then return false,"WoW’s macro list is temporarily unavailable." end
     if not id and not create then return true end
     if not label then return false, "Both Auto Track macro names are already in use." end
     local body = macroBody(AT.GetTargetName())
     if #body > 255 then return false, "That name is too long for a WoW macro." end
     if id and previous == body then ownedBossBody=body;return true, nil, id end
+    if not unlocked() then return false,"Leave combat before editing the macro." end
     local ok, result
     if id then
         ok, result = pcall(EditMacro, id, label, nil, body)
     else
         ok, result = pcall(CreateMacro, label, icon, body, true)
     end
-    if ok then
+    if ok and not private(result) and result~=false then
         local actualID, _, actualBody = findMacro()
         if actualID and actualBody == body then ownedBossBody=body;return true, nil, actualID end
     end
@@ -212,15 +262,17 @@ function AT.EnsureTargetMacro()
     return syncMacro(true)
 end
 function AT.RefreshBossActionBar()
-    if not InCombatLockdown() then return syncMacro(false) end
+    if unlocked() then return syncMacro(false) end
 end
 
 function AT.PickupTargetMacro()
+    if not unlocked() then return false,"Leave combat before picking up the macro." end
+    if not cursorIs(nil) then return false,"Clear your cursor before picking up the macro." end
     local ok, err, id = AT.EnsureTargetMacro()
     if not ok then return false, err end
-    if GetCursorInfo and GetCursorInfo() then return false, "Clear your cursor before picking up the macro." end
-    local picked = pcall(PickupMacro, id)
-    if not picked or (GetCursorInfo and GetCursorInfo() ~= "macro") then
+    if not unlocked() or not cursorIs(nil) then return false,"Clear your cursor and leave combat before picking up the macro." end
+    local picked,result = pcall(PickupMacro, id)
+    if not picked or private(result) or result==false or not cursorIs("macro") then
         return false, "Open /macro and drag the Auto Track character macro to your bar."
     end
     return true
@@ -233,16 +285,18 @@ local function findNativeMacro(header, labels)
     local bankCount = limits.MAX_CHARACTER_MACROS or MAX_CHARACTER_MACROS or 18
     local taken = {}
     for i = 1, bankStart + bankCount do
-        local name, texture, body = GetMacroInfo(i)
+        local name,texture,body,known=macroInfo(i)
+        if not known then return nil,nil,nil,nil,false end
         if not private(name) and type(name) == "string" then taken[name] = true end
         if i > bankStart and not private(body) and type(body) == "string"
             and body:sub(1, #header + 1) == header .. "\n" then
-            return i, name, body, texture
+            return i,name,body,texture,true
         end
     end
     for _, name in ipairs(labels) do
-        if not taken[name] then return nil, name end
+        if not taken[name] then return nil,name,nil,nil,true end
     end
+    return nil,nil,nil,nil,true
 end
 
 local function isAutomaticMacroIcon(texture)
@@ -251,8 +305,11 @@ local function isAutomaticMacroIcon(texture)
 end
 
 local function syncNative(header, labels, asset, command, create, replaceLegacyIcon, alternateIcon)
+    if not unlocked() then return false,"Leave combat before editing the macro." end
     if not (GetMacroInfo and CreateMacro and EditMacro) then return false, "WoW's macro editor is unavailable." end
-    local id, name, previous, texture = findNativeMacro(header, labels)
+    if private(command) or type(command)~="string" or #header+1+#command>255 then return false,"This macro exceeds WoW's macro limit or is unavailable." end
+    local id,name,previous,texture,known=findNativeMacro(header,labels)
+    if not known then return false,"WoW’s macro list is temporarily unavailable." end
     if not id and not create then return true end
     if not name then return false, "Both names for this Auto Track macro are already in use." end
     local body = header .. "\n" .. command
@@ -263,8 +320,13 @@ local function syncNative(header, labels, asset, command, create, replaceLegacyI
         (texture == nil or texture == 135987 or (alternateIcon and texture == alternateIcon)
             or (not automatic and isAutomaticMacroIcon(texture)))
     if previous ~= body or replaceIcon then
-        if id then pcall(EditMacro, id, name, replaceIcon and asset or nil, body)
-        else pcall(CreateMacro, name, asset, body, true) end
+        if not unlocked() then return false,"Leave combat before editing the macro." end
+        local ok,result
+        if id then ok,result=pcall(EditMacro, id, name, replaceIcon and asset or nil, body)
+        else ok,result=pcall(CreateMacro, name, asset, body, true) end
+        if not ok or private(result) or result==false then
+            return false,"WoW did not save the macro. Close /macro and check for a free character macro slot."
+        end
         local updatedID, _, actual, updatedTexture = findNativeMacro(header, labels)
         if not updatedID or actual ~= body or (replaceIcon and (private(updatedTexture) or (updatedTexture ~= asset and not (automatic and isAutomaticMacroIcon(updatedTexture))))) then
             return false, "WoW did not save the macro. Close /macro and check for a free character macro slot."
@@ -275,13 +337,14 @@ local function syncNative(header, labels, asset, command, create, replaceLegacyI
 end
 
 local function pickupNative(header, labels, asset, command, migrateQuestionIcon, alternateIcon)
-    if InCombatLockdown() then return false, "Leave combat before setting up this macro." end
+    if not unlocked() then return false, "Leave combat before setting up this macro." end
     if not PickupMacro then return false, "WoW's macro editor is unavailable." end
-    if GetCursorInfo and GetCursorInfo() then return false, "Clear your cursor before picking up the macro." end
+    if not unlocked() or not cursorIs(nil) then return false,"Clear your cursor and leave combat before picking up the macro." end
     local ready, why, id, name = syncNative(header, labels, asset, command, true, migrateQuestionIcon, alternateIcon)
     if not ready then return false, why end
-    local ok = pcall(PickupMacro, id)
-    if not ok or (GetCursorInfo and GetCursorInfo() ~= "macro") then
+    if not unlocked() or not cursorIs(nil) then return false,"Leave combat and clear your cursor before picking up the macro." end
+    local ok,result = pcall(PickupMacro, id)
+    if not ok or private(result) or result==false or not cursorIs("macro") then
         return false, "Open /macro and drag the " .. name .. " character macro to an empty action-bar slot."
     end
     return true
@@ -309,7 +372,8 @@ local function smartBuffMacroIcon()
     return legacyBuffIcon
 end
 function AT.SyncSmartBuffAction(command,pickup)
-    if InCombatLockdown and InCombatLockdown() then return false,"Leave combat before setting up Smart Buff." end
+    if not unlocked() then return false,"Leave combat before setting up Smart Buff." end
+    if private(command) or type(command)~="string" then return false,"Smart Buff command is unavailable." end
     local fallback, hunter = smartBuffMacroIcon()
     local dynamic = hunter and command:sub(1,19) == "#showtooltip\n/cast "
     local buffIcon = dynamic and 134400 or fallback
@@ -322,8 +386,8 @@ end
 -- resolved by the same native cast command, including in combat.
 local shiftHeader, shiftLabels = "# NQT:smart-shift:v1", {"NQT Smart Shift","NQT Shift"}
 function AT.SyncSmartShiftAction(command,pickup)
-    if not InCombatLockdown or InCombatLockdown()~=false then return false,"Leave combat before setting up Smart Shift." end
-    if type(command)~="string" or #shiftHeader+1+#command>255 then return false,"Smart Shift exceeds WoW's macro limit." end
+    if not unlocked() then return false,"Leave combat before setting up Smart Shift." end
+    if private(command) or type(command)~="string" or #shiftHeader+1+#command>255 then return false,"Smart Shift exceeds WoW's macro limit." end
     if pickup then return pickupNative(shiftHeader,shiftLabels,134400,command) end
     return syncNative(shiftHeader,shiftLabels,134400,command,false)
 end
@@ -352,7 +416,7 @@ function AT.PickupCrossMacro()
 end
 local needsRefresh = false
 function AT.RefreshTargetMacro()
-    if InCombatLockdown() then
+    if not unlocked() then
         needsRefresh = true
         return false, "The action-bar macro will update when combat ends."
     end
@@ -366,8 +430,8 @@ end
 
 function AT.SetPrimaryMarker(id)
     if not AT.char then return false, "Character settings are not ready." end
-    if InCombatLockdown() then return false, "Leave combat before changing raid markers." end
-    if type(id) ~= "number" or not markerNames[id] then return false, "Choose one of the eight raid markers." end
+    if not unlocked() then return false, "Leave combat before changing raid markers." end
+    if private(id) or type(id) ~= "number" or not markerNames[id] then return false, "Choose one of the eight raid markers." end
     local previous = AT.char.primaryMarker
     AT.char.primaryMarker = id
     local ok, why = AT.RefreshTargetMacro()
@@ -381,7 +445,8 @@ end
 
 function AT.SetMarkerPing(value)
     if not AT.db then return false, "Settings are not ready." end
-    if InCombatLockdown() then return false, "Leave combat before changing marker pings." end
+    if not unlocked() then return false, "Leave combat before changing marker pings." end
+    if private(value) or type(value)~="boolean" then return false,"Marker ping setting is unavailable." end
     local before = AT.db.pingWithMarker
     AT.db.pingWithMarker = value == true
     local ok, why = AT.RefreshTargetMacro()
@@ -402,7 +467,7 @@ end
 
 local function setName(value, partial, lock, questScope)
     if not AT.char then return false, "Character settings are not loaded yet." end
-    if InCombatLockdown() then return false, "Leave combat before changing the saved target." end
+    if not unlocked() then return false, "Leave combat before changing the saved target." end
     local name = validName(value)
     local clear = not private(value) and type(value) == "string" and value:match("^ *$") ~= nil
     if not name and not clear then return false, ("Enter a plain monster name (up to %d bytes)."):format(maxNameLength) end
@@ -449,7 +514,7 @@ end
 function AT.SetQuestObjectiveMacroTarget(qid,index,value,npc,action)
     if not enabled() then return false,"Auto Macro is disabled." end
     if AT.IsTargetNameLocked() then return false,"The saved target name is locked." end
-    if InCombatLockdown() then return false,"Leave combat before changing the saved target." end
+    if not unlocked() then return false,"Leave combat before changing the saved target." end
     local name=validName(value)
     if not name or not validPartial(name) or not AT.ValidateQuestObjectiveMacroTarget
         or AT.ValidateQuestObjectiveMacroTarget(qid,index,name,npc,action)~=true then return false,"This quest objective is no longer current." end
@@ -458,7 +523,7 @@ end
 
 local editor, input, warning, lockCheck
 function AT.OpenTargetEditor()
-    if InCombatLockdown() then say("Leave combat before changing the saved target."); return end
+    if not unlocked() then say("Leave combat before changing the saved target."); return end
     if not editor then
         editor = CreateFrame("Frame", "AutoTrackTargetEditor", UIParent, "BackdropTemplate")
         editor:SetSize(365, 224)
@@ -535,20 +600,18 @@ function AT.OpenTargetEditor()
 end
 
 local function selectedHostile(allowCombat, allowCorpse)
-    if InCombatLockdown() and not allowCombat then return nil end
+    if not unlocked() and not allowCombat then return nil end
     local ok, name, corpse = pcall(function()
         local attack, player, dead = UnitCanAttack("player", "target"), UnitIsPlayer("target"), UnitIsDeadOrGhost("target")
-        if private(attack) or private(player) or private(dead) or player ~= false then return nil end
+        if private(attack) or private(player) or private(dead) or type(attack)~="boolean" or type(dead)~="boolean" or player~=false or type(UnitPlayerControlled)~="function" then return nil end
+        local controlled=UnitPlayerControlled("target")
+        if private(controlled) or controlled~=false then return nil end
         if dead then
             if not allowCorpse or dead ~= true or type(UnitReaction) ~= "function" then return nil end
             -- Dead units may be nonattackable. Only definitely hostile NPCs qualify.
             if attack ~= true then
                 local reaction = UnitReaction("player","target")
                 if private(reaction) or type(reaction) ~= "number" or reaction < 1 or reaction > 3 then return nil end
-            end
-            if UnitPlayerControlled then
-                local controlled = UnitPlayerControlled("target")
-                if private(controlled) or controlled then return nil end
             end
             if UnitIsUnit then
                 local same = UnitIsUnit("target", "pet")
@@ -573,7 +636,7 @@ end
 
 function AT.SaveSelectedTarget()
     if AT.IsTargetNameLocked() then return false, "The saved name is locked. Uncheck Lock saved name and save to unlock it." end
-    if InCombatLockdown() then return false, "Leave combat before saving a different mob." end
+    if not unlocked() then return false, "Leave combat before saving a different mob." end
     local name = selectedHostile(false, true)
     if not name then return false, "Select a hostile mob (living or dead), or use Edit target name." end
     return setName(name)
@@ -582,28 +645,39 @@ end
 local targetSounds = { 567453, 567520 }
 local mutedSounds = {}
 local muteGeneration = 0
+local function releaseSounds(generation,attempt)
+    if generation~=muteGeneration then return end
+    for sound in pairs(mutedSounds) do
+        local ok,result=pcall(UnmuteSoundFile,sound)
+        if ok and not private(result) and result~=false then mutedSounds[sound]=nil end
+    end
+    if next(mutedSounds) and attempt<2 then
+        nativeAfter(.12,function()releaseSounds(generation,attempt+1)end)
+    end
+end
 function AT.MuteTargetMacroSounds()
-    if not (AT.db and AT.db.quietTarget and C_Timer and C_Timer.After and MuteSoundFile and UnmuteSoundFile) then return end
-    muteGeneration = muteGeneration + 1
-    local generation = muteGeneration
-    for _, sound in ipairs(targetSounds) do
-        if not mutedSounds[sound] then
-            local ok = pcall(MuteSoundFile, sound)
-            if ok then mutedSounds[sound] = true end
+    if not (AT.db and AT.db.quietTarget and type(MuteSoundFile)=="function" and type(UnmuteSoundFile)=="function") then return end
+    -- Acquire the short mute only after an ordinary release timer accepts.
+    -- A rejected extra keypress must not invalidate the earlier release.
+    local generation=muteGeneration+1
+    if not nativeAfter(.12,function()releaseSounds(generation,0)end) then return end
+    muteGeneration=generation
+    for _,sound in ipairs(targetSounds) do
+        local owned=not mutedSounds[sound]
+        if owned and type(IsSoundFileMuted)=="function" then
+            local ok,state=pcall(IsSoundFileMuted,sound)
+            owned=ok and not private(state) and state==false
+        end
+        if owned then
+            local ok,result=pcall(MuteSoundFile,sound)
+            if ok and not private(result) and result~=false then mutedSounds[sound]=true end
         end
     end
-    C_Timer.After(0.12, function()
-        if generation ~= muteGeneration then return end
-        for sound in pairs(mutedSounds) do
-            pcall(UnmuteSoundFile, sound)
-            mutedSounds[sound] = nil
-        end
-    end)
 end
 
 local lastTagHint = -math.huge
 local function warnIfTagged(expected)
-    if not expected or not UnitIsTapDenied or InCombatLockdown() then return end
+    if not expected or not UnitIsTapDenied or not unlocked() then return end
     pcall(function()
         local current = selectedHostile()
         if not current or current:lower() ~= expected:lower() then return end
@@ -651,8 +725,9 @@ function AT.InitTarget()
         end
         if command == "edit" or command == "e" then AT.OpenTargetEditor(); return end
         if command=="h" then
-            if GetTime and AT.db and AT.db.bossAutoMark then
-                bossMacroUntil=GetTime()+.09
+            if AT.db and AT.db.bossAutoMark then
+                local t=nativeClock()
+                bossMacroUntil=t and t+.09 or nil
                 if AT.NoteBossMacroPress then AT.NoteBossMacroPress("Auto Track",ownedBossBody) end
             end
             return
@@ -683,7 +758,7 @@ function AT.InitTarget()
             return
         end
         if command == "a" then
-            if enabled() and not InCombatLockdown() and AT.ShowNextMobHint then pcall(AT.ShowNextMobHint, AT.GetTargetName()) end
+            if enabled() and unlocked() and AT.ShowNextMobHint then pcall(AT.ShowNextMobHint, AT.GetTargetName()) end
             return
         end
         if command == "s" then
@@ -696,7 +771,7 @@ function AT.InitTarget()
         end
         if command == "recall" or command == "r" or not enabled() then return end
         if command ~= "capture" and command ~= "c" then return end
-        local combat = InCombatLockdown()
+        local combat = not unlocked()
         if AT.IsTargetNameLocked() or AT.char and AT.char.targetQuestMob~=nil then return end
         local captured, corpse = selectedHostile(combat, true)
         if combat and not corpse then return end
@@ -709,11 +784,11 @@ function AT.InitTarget()
         if matchesSaved(captured) then return end
         local function save()
             if version ~= captureVersion or not enabled() or AT.IsTargetNameLocked() then return end
-            if InCombatLockdown() then rememberAfterCombat(captured, corpse); return end
+            if not unlocked() then rememberAfterCombat(captured, corpse); return end
             local ok, err = setName(captured)
             if not ok then say(err) end
         end
-        if C_Timer and C_Timer.After then C_Timer.After(0, save) else save() end
+        if C_Timer and type(C_Timer.After)=="function" then nativeAfter(0,save) else save() end
     end
     local watch = CreateFrame("Frame")
     watch:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -722,7 +797,7 @@ function AT.InitTarget()
         if event == "PLAYER_ENTERING_WORLD" then
             self:UnregisterEvent(event)
             local ok, why = AT.RefreshTargetMacro()
-            if not ok and not InCombatLockdown() then say(why) end
+            if not ok and unlocked() then say(why) end
         else
             local queued, queuedCorpse = pendingEnemy, pendingCorpse
             pendingEnemy = nil

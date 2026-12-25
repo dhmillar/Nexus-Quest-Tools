@@ -20,6 +20,12 @@ local DEFAULT_SIZE,DEFAULT_OFFSET=112,-48
 local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
 local inWorld=true
 local visibleUnits = {}
+local uniqueCoverageUnknown=false
+local censusWork,completeCensus
+local censusGeneration=0
+local duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false
+local objectConflicts,conflictCount,conflictOverflow={},0,false
+local interestActive=false
 local pendingUnits,pendingCount,pendingElapsed,pendingSerial={},0,0,0
 local retryDormant,retryHadUnready,retryBaseline=false,false,nil
 local styles = {arrow=true,circle=true,triangle=true}
@@ -290,6 +296,11 @@ end
 local function eligibleKind(kind)
     return kind~="herb" and kind~="ore" or learnedGathering[kind]==true
 end
+local function hasGatheringInterest()
+    if professionDirty then refreshProfessions() end
+    return learnedGathering.herb==true or learnedGathering.ore==true
+        or AT.db and (AT.db.gathererQuestObjects==true or AT.db.gathererLootables==true)
+end
 local function notify(s) if AT.Say then AT.Say(s) end end
 local function outOfCombat() return read(InCombatLockdown)==false end
 local function enabled()
@@ -312,12 +323,25 @@ local function sameValue(a,b)
 end
 local function cset(k,v)
     if not outOfCombat() or type(v)~="string" then return false end
-    local f=C_CVar and C_CVar.SetCVar or SetCVar
-    if type(f)~="function" then return false end
+    local native
+    if not ordinary(C_CVar) then return false,false end
+    if C_CVar~=nil then
+        if type(C_CVar)~="table" then return false,false end
+        local ok,value=pcall(function()return C_CVar.SetCVar end)
+        if not ok or not ordinary(value) or value~=nil and type(value)~="function" then return false,false end
+        native=value
+    end
+    local current=type(native)=="function"
+    local f=current and native or SetCVar
+    if not ordinary(f) or type(f)~="function" then return false,false end
     changing=true
-    local ok=pcall(f,k,v)
+    local ok,result=pcall(f,k,v)
     changing=false
-    return ok and sameValue(cget(k),v)
+    -- Current native C_CVar.SetCVar documents a non-nullable success
+    -- boolean. A legacy global setter can legitimately be void. Readback
+    -- alone is not authority to own an explicitly rejected change.
+    local accepted=ok and ordinary(result) and (current and result==true or not current and result~=false)
+    return accepted and sameValue(cget(k),v),accepted
 end
 -- CVar changes are opt-in and transactional. Restore only a value this
 -- session owns and that has not since been changed by the game/player/addon.
@@ -394,7 +418,11 @@ local function apply()
     AT.db.gathererCVarRestore={}
     for _,row in ipairs(plan) do
         AT.db.gathererCVarRestore[row[1]]={original=row[2],applied=row[3]}
-        if not cset(row[1],row[3]) then
+        local applied,accepted=cset(row[1],row[3])
+        if not applied then
+            -- A readback that changed without accepted native ownership
+            -- may be another addon's/user's value; never roll it back.
+            if not accepted then AT.db.gathererCVarRestore[row[1]]=nil end
             restore();started=true;observingNative=true;initialRetry=true
             notify("Gatherer is using available native object markers; WoW did not accept a setting.");return true
         end
@@ -506,7 +534,16 @@ local function recoverNative()
     if not allowed then return end
     for _,row in ipairs(resets) do
         -- Recheck exact original immediately before each allowed write.
-        if not sameValue(cget(row[1]),row[2]) or not cset(row[1],row[3]) then
+        local ledger=AT.db and AT.db.gathererCVarRestore
+        if not sameValue(cget(row[1]),row[2]) then
+            -- A proven reset already ended the old value's ownership.
+            -- Do not reclaim a changed value that arrived before our write.
+            if type(ledger)=="table" then ledger[row[1]]=nil end
+            relinquishChangedSettings();return
+        end
+        local applied,accepted=cset(row[1],row[3])
+        if not applied then
+            if not accepted and type(ledger)=="table" then ledger[row[1]]=nil end
             relinquishChangedSettings();return
         end
     end
@@ -575,6 +612,22 @@ local function objectID(guid)
     local id=guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$")
     return id and tonumber(id) or nil
 end
+local function nativeNonObjectGUID(guid)
+    if type(guid)~="string" then return false end
+    local kind=guid:match("^([%a]+)%-")
+    return kind=="Player" or kind=="Creature" or kind=="Pet" or kind=="Vehicle"
+end
+local function clearObjectConflict(unit)
+    if objectConflicts[unit] then objectConflicts[unit]=nil;conflictCount=conflictCount-1 end
+end
+local function noteObjectConflict(unit,guid)
+    if not objectID(guid) then return end
+    if not objectConflicts[unit] then
+        if conflictCount>=2048 then conflictOverflow=true;return end
+        conflictCount=conflictCount+1
+    end
+    objectConflicts[unit]=guid
+end
 local function normalizedName(n)
     if not ordinary(n) or type(n)~="string" then return nil end
     n=n:lower():match("^%s*(.-)%s*$")
@@ -587,13 +640,13 @@ local function catalogKind(unit,preferID)
     if not nameOK then return nil end
     local id=objectID(guid)
     -- A provided non-gameobject GUID is a contradiction, not a fallback.
-    if guid and guid~="" and not id then return nil end
+    if guid and guid~="" and not id then return nil,true end
     local n=normalizedName(name)
     local row=id and catalogIDs[id]
     if row then
         local locale=read(GetLocale)
         -- IDs are global; compare the English name only where it is meaningful.
-        if (locale=="enUS" or locale=="enGB") and n and row[2]~="" and n~=row[2] then return nil end
+        if (locale=="enUS" or locale=="enGB") and n and row[2]~="" and n~=row[2] then return nil,true end
         return row[1]
     end
     if preferID then return nil end
@@ -624,16 +677,17 @@ local function classify(unit)
             kind,blocked=classifyArt(raw)
         end
         if kind=="herb" or kind=="ore" then
-            local exact=catalogKind(unit,true)
+            local exact,contradiction=catalogKind(unit,true)
             -- Two contradictory ordinary category receipts are not
             -- permission to draw for the wrong learned profession.
-            if exact and exact~=kind then return nil end
+            if contradiction or exact and exact~=kind then return nil end
             return kind,blocked
         end
     end
     -- No stale probe texture read after false; no fallback on a secret
     -- cursor/identity. A conflicting explicit category requires exact ID.
-    local known=catalogKind(unit,kind=="quest" or kind=="loot")
+    local known,contradiction=catalogKind(unit,kind=="quest" or kind=="loot")
+    if contradiction then return nil end
     if known then return known,blocked==true end
     if not hasCursor then return nil end
     if AT.db.gathererQuestObjects==true and read(C_QuestLog and C_QuestLog.UnitIsRelatedToActiveQuest,unit)==true then return "quest",blocked end
@@ -654,38 +708,215 @@ local function sameNativeObject(a,b)
         if match==true then return true end
     end
     local x,xOK=identityValue(UnitGUID,a);local y,yOK=identityValue(UnitGUID,b)
-    return xOK and yOK and objectID(x)~=nil and objectID(y)~=nil and x==y
+    return xOK and yOK and objectID(x)~=nil and objectID(y)~=nil and x==y and not duplicateOverflow and not duplicateGUIDs[x]
+end
+local function invalidateCensus()
+    censusWork,completeCensus=nil,nil
+    uniqueCoverageUnknown=true
+end
+local function withdrawPrior(work)
+    if work then work.keep=false end
+    completeCensus=nil
+    local changed=not uniqueCoverageUnknown
+    uniqueCoverageUnknown=true
+    return changed
+end
+local function censusAgeOK(snapshot,now)
+    return snapshot and type(snapshot.at)=="number" and snapshot.at==snapshot.at
+        and type(now)=="number" and now==now and now>=snapshot.at and now-snapshot.at<=1.6
+end
+local function keepPrior(work)
+    if not work or not work.keep then return false end
+    local now=read(GetTime)
+    local guid,known=identityValue(UnitGUID,work.unit)
+    return type(now)=="number" and now==now and now<=work.retainUntil and censusAgeOK(work.prior,now)
+        and activeResolution=="unique" and activeUnit==work.unit and activePlate==work.plate
+        and known and objectID(guid)~=nil and guid==work.guid
+        and plateFor(work.unit)==work.plate and method(work.plate,"GetUnit")==work.unit
+end
+local function advanceCensus(limit)
+    local work=censusWork
+    if not work then return end
+    if C_NamePlate~=work.provider or not C_NamePlate
+        or C_NamePlate.GetNamePlates~=work.getList or C_NamePlate.GetNamePlateForUnit~=work.getPlate then
+        invalidateCensus();return true
+    end
+    local lengthOK,length=pcall(function()return #work.plates end)
+    if not lengthOK or length~=work.arrayCount then invalidateCensus();return true end
+    local changed=false
+    if work.keep and not keepPrior(work) then changed=withdrawPrior(work) end
+    local function uncertain()
+        work.uncertain=true
+        if withdrawPrior(work) then changed=true end
+    end
+    local function different()
+        if work.keep and withdrawPrior(work) then changed=true end
+    end
+    local function finish()
+        if censusWork~=work then return changed end
+        censusWork=nil
+        if not work.uncertain then
+            -- The native API returns an ordinary Lua list snapshot; check
+            -- only raw references (not native unit APIs) before accepting
+            -- it, so an unexpected in-place replacement cannot commit a
+            -- generation whose earlier slice no longer matches.
+            local count=0
+            for key,plate in pairs(work.plates)do
+                count=count+1
+                if count>2048 or not ordinary(key) or not ordinary(plate)
+                    or work.raw[key]~=plate then work.uncertain=true;break end
+            end
+            if count~=work.count then work.uncertain=true end
+            if not work.uncertain and work.staged then
+                -- An ordinary multi-frame census may straddle a silent
+                -- change of the native list. Re-read the native snapshot
+                -- once at commit and compare raw frame membership/count,
+                -- not a second native token or unit scan.
+                local current=read(work.getList,false)
+                if type(current)~="table" then work.uncertain=true
+                else
+                    local count,seen=0,{}
+                    for _,p in pairs(current)do
+                        count=count+1
+                        if count>2048 or not ordinary(p) or not work.members[p] then work.uncertain=true;break end
+                        seen[p]=(seen[p] or 0)+1
+                        if seen[p]>work.members[p] then work.uncertain=true;break end
+                    end
+                    if count~=work.count then work.uncertain=true end
+                end
+            end
+        end
+        if work.uncertain then
+            -- Retain actual ADD/soft aliases even when the complete
+            -- uniqueness proof was refused by the native client.
+            for u,p in pairs(work.fresh)do visibleUnits[u]=p end
+            withdrawPrior(work)
+        else
+            visibleUnits=work.fresh;duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false
+            objectConflicts,conflictCount,conflictOverflow={},0,false
+            completeCensus={seen=work.seen,guids=work.guids,arrayCount=work.arrayCount,at=read(GetTime)}
+            uniqueCoverageUnknown=false
+        end
+        return true
+    end
+    for _=1,limit do
+        local ok,key,p=pcall(next,work.plates,work.key)
+        if not ok or not ordinary(key) then uncertain();return finish() end
+        if key==nil then return finish() end
+        work.key=key
+        work.count=work.count+1
+        -- Native list only, spread over bounded frames. This defensive
+        -- total cap refuses an anomalous list rather than growing forever.
+        if work.count>2048 then uncertain();return finish() end
+        if ordinary(p) and (type(p)=="table" or type(p)=="userdata") then
+            work.raw[key]=p;work.members[p]=(work.members[p] or 0)+1
+            local forbidden=method(p,"IsForbidden")
+            local shown=method(p,"IsShown")
+            local witness=false
+            if forbidden==nil or forbidden==false and shown==nil then uncertain()
+            elseif forbidden==false and shown==true then
+                local visible=method(p,"IsVisible")
+                if visible~=false then
+                    local u=method(p,"GetUnit")
+                    if type(u)=="string" and u:match("^nameplate%d+$") then
+                        witness=u
+                        local isObject,known=identityValue(UnitIsGameObject,u)
+                        if isObject==true then
+                            clearObjectConflict(u)
+                            local exact=read(work.getPlate,u,false)
+                            local guid,readable=identityValue(UnitGUID,u)
+                            local alpha=method(p,"GetEffectiveAlpha")
+                            if exact==p and alpha==0 then
+                                -- An ordinary native zero-alpha frame is
+                                -- positively not currently visible, not an
+                                -- uncertain additional gathering marker.
+                                if work.keep and work.prior.guids[u]~=nil then different() end
+                            elseif visible==true and exact==p and readable and type(alpha)=="number" and alpha>0 and alpha<=1 then
+                                local object=objectID(guid)
+                                if guid~=nil and guid~="" and not object then uncertain()
+                                else
+                                    if object then
+                                        local prior=work.guidOwners[guid]
+                                        if prior and prior~=u then
+                                            if not duplicateGUIDs[guid] then
+                                                if duplicateCount<2048 then duplicateGUIDs[guid]=true;duplicateCount=duplicateCount+1
+                                                else duplicateOverflow=true end
+                                            end
+                                            uncertain()
+                                        else work.guidOwners[guid]=u end
+                                    end
+                                    work.fresh[u],work.guids[u]=p,object and guid or false
+                                    -- New/changed token classification invalidates
+                                    -- the previous completed proof immediately.
+                                    if work.keep and (not object or work.prior.guids[u]~=guid) then different() end
+                                    visibleUnits[u]=p -- exact focus alias evidence
+                                end
+                            else uncertain() end
+                        elseif not known or isObject==nil or objectConflicts[u] or conflictOverflow or pendingUnits[u] then
+                            -- A cold contradictory ordinary false bit on
+                            -- an actual ADD with a GameObject GUID remains
+                            -- uncertain across later complete censuses.
+                            local guid,readable=identityValue(UnitGUID,u)
+                            if readable and nativeNonObjectGUID(guid) then clearObjectConflict(u)
+                            else
+                                if readable then noteObjectConflict(u,guid) end
+                                uncertain()
+                            end
+                        end
+                        if work.keep and isObject~=true and work.prior.guids[u]~=nil then different() end
+                    else uncertain() end
+                end
+            end
+            if work.keep and work.prior.seen[p]~=witness then different() end
+            if work.seen[p]~=nil and work.seen[p]~=witness then uncertain() end
+            work.seen[p]=witness
+        else uncertain() end
+    end
+    local ok,key=pcall(next,work.plates,work.key)
+    if not ok or not ordinary(key) then uncertain();return finish() end
+    if key==nil then return finish() end
+    work.staged=true
+    return changed
 end
 local function seedVisibleObjects()
-    if not C_NamePlate or type(C_NamePlate.GetNamePlates)~="function" then return end
+    if not hasGatheringInterest() then invalidateCensus();return end
+    interestActive=true
+    if censusWork then return end -- never replace an unfinished generation
+    censusGeneration=censusGeneration+1
+    local prior=not uniqueCoverageUnknown and completeCensus
+    if not C_NamePlate or type(C_NamePlate.GetNamePlates)~="function" then invalidateCensus();return end
     local plates=read(C_NamePlate.GetNamePlates,false)
-    if type(plates)~="table" then return end
-    -- Bounded exposed native enumeration only. Event cache can miss an
-    -- object whose identity was not ready when NAME_PLATE_UNIT_ADDED fired.
-    -- During recovery, reconcile only positively accessible visible objects.
-    local count,fresh=0,{}
-    for _,p in pairs(plates)do
-        count=count+1;if count>200 then return end
-        if ordinary(p) and method(p,"IsForbidden")==false and method(p,"IsShown")==true and method(p,"IsVisible")~=false then
-            local u=method(p,"GetUnit")
-            if type(u)=="string" and u:match("^nameplate%d+$") and read(UnitIsGameObject,u)==true then fresh[u]=p end
-        end
-    end
-    visibleUnits=fresh
+    if type(plates)~="table" then invalidateCensus();return end
+    local ok,arrayCount=pcall(function()return #plates end)
+    if not ok or type(arrayCount)~="number" then invalidateCensus();return end
+    local now=read(GetTime)
+    local guid=prior and activeUnit and prior.guids[activeUnit]
+    -- Never infer a new unique marker from an incomplete slice. Only the
+    -- exact already-complete visible marker may persist during a bounded
+    -- stable refresh (at most .5s beyond the ordinary one-second cadence);
+    -- any new/unknown/recycled evidence or focus change withdraws it.
+    local keep=prior and prior.arrayCount==arrayCount and activeResolution=="unique"
+        and activePlate and activeUnit and objectID(guid)~=nil and type(now)=="number" and now==now
+    local work={plates=plates,arrayCount=arrayCount,count=0,seen={},fresh={},guids={},guidOwners={},raw={},members={},prior=prior,
+        provider=C_NamePlate,getList=C_NamePlate.GetNamePlates,getPlate=C_NamePlate.GetNamePlateForUnit,
+        keep=keep,unit=activeUnit,plate=activePlate,guid=guid,retainUntil=keep and now+.5 or nil}
+    censusWork=work
+    if not keep or not keepPrior(work) then withdrawPrior(work) end
+    -- Preserve the existing immediate small native census (up to 200
+    -- ordinary array entries). Larger crowds use strictly 64 per frame.
+    advanceCensus(arrayCount>0 and arrayCount<=200 and 200 or 64)
 end
 local function removePending(unit)
     if pendingUnits[unit] then pendingUnits[unit]=nil;pendingCount=pendingCount-1 end
 end
 local function ordinaryNonObject(unit)
     local guid,ok=identityValue(UnitGUID,unit)
-    if not ok or type(guid)~="string" then return false end
-    local kind=guid:match("^([%a]+)%-")
-    return kind=="Player" or kind=="Creature" or kind=="Pet" or kind=="Vehicle"
+    return ok and nativeNonObjectGUID(guid)
 end
 local function queuePending(unit)
     -- Only actual native ADD event tokens. An initially absent object bit
     -- can settle on the next frames; never scan arbitrary unit IDs.
-    if pendingUnits[unit] or ordinaryNonObject(unit) then return end
+    if pendingUnits[unit] then return end
     if pendingCount>=48 then
         local oldest,index
         for token,row in pairs(pendingUnits)do
@@ -703,17 +934,18 @@ local function reconcilePending(force)
     pendingElapsed=0
     for token,row in pairs(pendingUnits)do
         if read(UnitIsGameObject,token)==true then
+            clearObjectConflict(token);invalidateCensus()
             visibleUnits[token]=plateFor(token) or true
             removePending(token)
-        elseif ordinaryNonObject(token) then removePending(token)
+        elseif ordinaryNonObject(token) then clearObjectConflict(token);removePending(token)
         else
             row.left=row.left-1
             if row.left<=0 then removePending(token) end
         end
     end
 end
-local function candidate(u,p,requireReach)
-    if not p or read(UnitIsGameObject,u)~=true then return nil end
+local function candidate(u,p,requireReach,confirmedObject)
+    if not p or not confirmedObject and read(UnitIsGameObject,u)~=true then return nil end
     if requireReach and read(UnitIsInInteractRange,u)~=true then return nil end
     local k,b=classify(u)
     if k and eligibleKind(k) then return u,p,k,b end
@@ -754,11 +986,46 @@ local function resolve()
     -- already exposed visible native game object's plate if exactly one
     -- known gathering object is in native interaction range. No guessed
     -- distance, no hidden objects, and no choosing between multiple nodes.
-    if not soft and read(UnitExists,SOFT)==false then
+    if censusWork and censusWork.keep and not keepPrior(censusWork) then withdrawPrior(censusWork) end
+    if not soft and not uniqueCoverageUnknown and read(UnitExists,SOFT)==false
+        and not censusAgeOK(completeCensus,read(GetTime)) then
+        -- A long-held direct native focus can suspend background scans.
+        -- Releasing that focus never revives an aged inferred marker.
+        if censusWork then withdrawPrior(censusWork)
+        else invalidateCensus();seedVisibleObjects() end
+    end
+    if not soft and not uniqueCoverageUnknown and read(UnitExists,SOFT)==false then
         local u,p,k,b,count
         count=0
-        for token in pairs(visibleUnits)do
-            local a,q,c,d=candidate(token,plateFor(token),true)
+        for token,witness in pairs(visibleUnits)do
+            local plate=plateFor(token)
+            local proof=completeCensus and completeCensus.guids[token]
+            local confirmedObject=false
+            if proof~=nil then
+                if not plate then invalidateCensus();return nil end
+                local guid,known=identityValue(UnitGUID,token)
+                if not known or type(proof)=="string" and guid~=proof then invalidateCensus();return nil end
+                local bit,readable=identityValue(UnitIsGameObject,token)
+                if not readable or bit~=true then
+                    -- An already-proved visible object cannot disappear
+                    -- from uniqueness merely because its current object
+                    -- bit is cold while the same actual GUID persists.
+                    if known then noteObjectConflict(token,guid) end
+                    invalidateCensus();return nil
+                end
+                confirmedObject=true
+            end
+            if plate then
+                -- The token can be recycled between a complete census and
+                -- the next visual evaluation. A late ADD with an initially
+                -- absent plate may settle, but a different concrete frame
+                -- or a mismatched/unreadable native GetUnit is not proof.
+                if method(plate,"GetUnit")~=token or witness~=true and witness~=plate then
+                    invalidateCensus();return nil
+                end
+                if witness==true then visibleUnits[token]=plate end
+            end
+            local a,q,c,d=candidate(token,plate,true,confirmedObject)
             if a and (c=="herb" or c=="ore") then
                 count=count+1
                 if count>1 then return nil end
@@ -997,7 +1264,22 @@ local function evaluate()
     if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then hide();return end
     local combat=read(InCombatLockdown)
     if type(combat)~="boolean" or not started and not combat then hide();return end
-    if professionDirty then refreshProfessions() end
+    if not hasGatheringInterest() then
+        -- No possible marker category. Keep the opt-in native settings
+        -- lease unchanged, but do not probe cursors or walk visible NPCs
+        -- until the player learns a profession or enables another category.
+        if interestActive then
+            invalidateCensus()
+            -- Keep exact event-token receipts for a later soft alias when
+            -- the nameplate enumeration API is temporarily unavailable.
+            -- Skipped ADD events invalidate only the uniqueness fallback.
+            interestActive=false
+            pendingUnits,pendingCount,pendingElapsed={},0,0
+        end
+        if activePlate then hide() end
+        return
+    end
+    if not interestActive then interestActive=true;seedVisibleObjects() end
     reconcilePending(false)
     local u,p,k,blocked,resolution=resolve()
     if not u or not k then hide();return end
@@ -1005,10 +1287,12 @@ local function evaluate()
     if activePlate then activeResolution=resolution end
 end
 local function tick(_,dt)
+    local beforeCensus,advanced=censusGeneration,false
     elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt;reseedElapsed=reseedElapsed+dt
     pendingElapsed=pendingElapsed+dt
     if professionElapsed>=.5 then professionDirty=true end
     if not enabled() or not inWorld or lueurLoaded() or isGamepad() then
+        if censusWork then invalidateCensus() end
         hide(); if not enabled() then watch:SetScript("OnUpdate",nil) end
         return
     end
@@ -1023,16 +1307,21 @@ local function tick(_,dt)
             if outOfCombat() and apply() then seedVisibleObjects() end
         else recoverNative() end
     end
-    if sessionPaused then hide();return end
+    if sessionPaused then if censusWork then invalidateCensus() end;hide();return end
+    if censusWork and censusGeneration==beforeCensus then
+        advanced=true
+        if not hasGatheringInterest() then invalidateCensus();hide()
+        elseif advanceCensus(64) then evaluate() end
+    end
     if elapsed>=.12 then elapsed=0;evaluate() end
     -- No radar, no protected minimap or hidden node coordinates. Recover a
     -- missing marker from the currently exposed native nameplate list only,
     -- at most once per second while no valid marker is active, or when
     -- the marker depends on there being exactly one visible native object.
     -- A late second plate may invalidate uniqueness without an add event.
-    if reseedElapsed>=1 then
+    if reseedElapsed>=1 and not censusWork and not advanced and censusGeneration==beforeCensus then
         reseedElapsed=0
-        if not activePlate or activeResolution=="unique" then
+        if hasGatheringInterest() and (not activePlate or activeResolution=="unique") then
             local soft,readable=identityValue(UnitIsGameObject,SOFT)
             if readable and (type(soft)=="boolean" or soft==nil and read(UnitExists,SOFT)==false) then seedVisibleObjects();evaluate() end
         end
@@ -1083,6 +1372,7 @@ function AT.RefreshGatherer(reset)
     if not watch or not AT.db then return end
     professionDirty=true
     if reset then
+        invalidateCensus()
         sessionPaused=false;pausedNotice=false;initialRetry=false;restorePendingNotice=false;pendingRestore=false
         recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
         retryDormant,retryHadUnready,retryBaseline=false,false,nil
@@ -1092,6 +1382,7 @@ function AT.RefreshGatherer(reset)
     if not enabled() then
         initialRetry=false;retryDormant,retryHadUnready,retryBaseline=false,false,nil
         pendingUnits,pendingCount,pendingElapsed={},0,0
+        interestActive=false;invalidateCensus()
         watch:SetScript("OnUpdate",nil);restore();return
     end
     if lueurLoaded() then
@@ -1117,12 +1408,31 @@ function AT.InitGatherer()
             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
             return
         elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
-            if not enabled() then return end
-            if read(UnitIsGameObject,unit)==true then
+            if not enabled() or not hasGatheringInterest() then
+                invalidateCensus();return
+            end
+            local isObject=identityValue(UnitIsGameObject,unit)
+            if isObject==true then
+                clearObjectConflict(unit);invalidateCensus()
                 removePending(unit);visibleUnits[unit]=plateFor(unit) or true
-            else queuePending(unit) end
+            else
+                local guid,readable=identityValue(UnitGUID,unit)
+                local nonObject=readable and nativeNonObjectGUID(guid)
+                -- The exact ordinary GUID, not a cold false object flag,
+                -- distinguishes harmless crowded player/creature ADD
+                -- traffic from potentially newly exposed gathering art.
+                if visibleUnits[unit] or not nonObject then invalidateCensus() end
+                if nonObject then
+                    clearObjectConflict(unit);removePending(unit);visibleUnits[unit]=nil
+                else
+                    if readable then noteObjectConflict(unit,guid) end
+                    queuePending(unit)
+                end
+            end
         elseif event=="NAME_PLATE_UNIT_REMOVED" and ordinary(unit) and type(unit)=="string" then
             local old=visibleUnits[unit];visibleUnits[unit]=nil;removePending(unit)
+            local conflict=objectConflicts[unit];clearObjectConflict(unit)
+            if old or conflict or unit==activeUnit then invalidateCensus() end
             -- The direct soft-interact marker may predate its ADD token.
             -- A matching native removal (or loss of the exact positive
             -- active plate) clears it immediately even without a cache row.
@@ -1133,8 +1443,8 @@ function AT.InitGatherer()
             professionDirty=true
             if enabled() then evaluate() else hide() end
             return
-        elseif event=="PLAYER_LOGOUT" then hide();restore();return
-        elseif event=="PLAYER_LEAVING_WORLD" then retryReadiness();inWorld=false;visibleUnits={};pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
+        elseif event=="PLAYER_LOGOUT" then invalidateCensus();hide();restore();return
+        elseif event=="PLAYER_LEAVING_WORLD" then retryReadiness();inWorld=false;visibleUnits={};duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false;objectConflicts,conflictCount,conflictOverflow={},0,false;invalidateCensus();interestActive=false;pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
         elseif event=="PLAYER_REGEN_DISABLED" then hide();evaluate();return
         elseif event=="PLAYER_ENTERING_WORLD" then inWorld=true;cursorIDAttempts,cursorIDRetryAt=0,0;AT.RefreshGatherer();if enabled() and started then seedVisibleObjects();evaluate() end;return
         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_INTERFACE_STYLE_CHANGED" then AT.RefreshGatherer();return

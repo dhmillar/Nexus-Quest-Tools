@@ -55,10 +55,28 @@ local function safe(fn,...)
     if ok then return own(a),own(b),own(c),own(d),own(e),own(f),own(g) end
 end
 local function field(t,k) if plain(t) and type(t)=="table" then return own(t[k]) end end
+local function accepted(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and plain(result) and result~=false
+end
+local function nativeTime()
+    local now=safe(GetTime)
+    if type(now)=="number" and now>=0 and now<math.huge then return now end
+end
+local function requestGearData(c,id)
+    local previous=requested[id]
+    if previous and previous.accepted then return end
+    local now=nativeTime()
+    if previous and (not now or previous.retryAt and now<previous.retryAt) then return end
+    if not (c and type(c.RequestLoadItemDataByID)=="function" and safe(c.IsItemDataCachedByID,id)==false) then return end
+    local ok=accepted(c.RequestLoadItemDataByID,id)
+    requested[id]={accepted=ok,retryAt=not ok and now and now+.5 or nil}
+end
 local function integer(v,hi) return type(v)=="number" and v>=1 and v<=hi and v%1==0 end
 local function text(v) return type(v)=="string" and v~="" and #v<=1024 end
 local function shown(f) return f and safe(f.IsVisible,f)==true end
-local function combat() return combatEvent==true or safe(InCombatLockdown)==true end
+local function combat() return combatEvent==true or safe(InCombatLockdown)~=false end
 local function toggles()
     local d=AT.db
     return d and d.enabled==true and d.characterGearILVL==true,
@@ -1050,8 +1068,10 @@ local function settleVisibleGear(wants,signature)
     local ticket={}
     lease.waiting=ticket
     local delay=.5*2^lease.attempt
-    local ok=pcall(C_Timer.After,delay,function()
-        if gearSettlement~=lease or lease.waiting~=ticket then return end
+    local armed,premature
+    local ok,result=pcall(C_Timer.After,delay,function()
+        if armed==nil then premature=true;return end
+        if not armed or gearSettlement~=lease or lease.waiting~=ticket then return end
         lease.waiting=nil
         local _,detail=toggles()
         if not (watching and detail and not queued and not combat() and revision==lease.rev
@@ -1066,7 +1086,8 @@ local function settleVisibleGear(wants,signature)
         lease.attempt=lease.attempt+1
         paint()
     end)
-    if not ok and lease.waiting==ticket then
+    armed=ok and plain(result) and result~=false and not premature
+    if not armed and lease.waiting==ticket then
         -- A failed optional timer must not suppress later real item events.
         -- Do not retry inline or extend the finite settlement budget.
         lease.waiting=nil
@@ -1180,13 +1201,11 @@ paint=function()
                     settling[#settling+1]={token=token,button=button,slot=slot,link=link}
                 end
             end
-            local c=C_Item
-            if not iLevel and (checkLevel or rules) and not requested[id]
-                and safe(c and c.IsItemDataCachedByID,id)==false and c and type(c.RequestLoadItemDataByID)=="function" then
-                requested[id]=true
-                safe(c.RequestLoadItemDataByID,id)
-            end
+            if not iLevel and (checkLevel or rules) and not combat() then requestGearData(C_Item,id) end
         end
+        -- Metadata providers can deliver a native combat transition before
+        -- this full paper-doll pass reaches its attached visual creation.
+        if combat() then hide();return end
         local badge=checkLevel and iLevel
         if badge or label or gems then
             if not ui then ui=make(button);displays[token]=ui end
@@ -1207,6 +1226,7 @@ paint=function()
         off.primary,off.missing=nil,nil
     end
     for _,entry in ipairs(entries) do
+            if combat() then hide();return end
             local token,side,button,ui=entry.token,entry.side,entry.button,entry.ui
             local badge,label,gems,missing,peer=entry.badge,entry.primary,entry.gems,entry.missing,entry.peer
             local gemText=gems and (gems==1 and "Missing Gem" or ("Missing Gem x%d"):format(gems))
@@ -1234,6 +1254,7 @@ paint=function()
                 and (geometry[token] or badge and bounds(button)) or nil
             ui.frame:Show()
     end
+    if combat() then hide();return end
     if wall then packNotes(notes,native,wall,noteSize) end
     if (checkLevel or checkDetail) and (rules or knownRules(gearCombatReceiptBuilds)) then
         local ch,character,guid=gearOwner()
@@ -1258,7 +1279,7 @@ local function queue()
     end
     -- A timer factory that throws or dispatches then throws must not
     -- permanently wedge the gear notes or repaint twice.
-    if not pcall(C_Timer.After,0,refresh) then refresh() end
+    if not accepted(C_Timer.After,0,refresh) then refresh() end
 end
 local hooked=setmetatable({},{__mode="k"})
 local function attach()
@@ -1267,8 +1288,14 @@ local function attach()
         revision=revision+1;queued=false;gearSettlement=nil;combatReopen=nil
         paper=panel;lastNoteLayout=nil;renderReceipt=nil;hide()
     end
-    if panel and not hooked[panel] and not combat() and type(panel.HookScript)=="function" then
-        panel:HookScript("OnShow",function()
+    if panel and not combat() and type(panel.HookScript)=="function" then
+        local receipts=hooked[panel]
+        if receipts and receipts.OnShow and receipts.OnSizeChanged and receipts.OnHide then return end
+        if not receipts then receipts={};hooked[panel]=receipts end
+        local function bind(event,fn)
+            if not receipts[event] and not combat() and accepted(panel.HookScript,panel,event,fn) then receipts[event]=true end
+        end
+        bind("OnShow",function()
             if paper~=panel then return end
             if not combat() then queue();return end
             local version,build=safe(GetBuildInfo)
@@ -1280,26 +1307,28 @@ local function attach()
             combatReopen=token
             -- One fresh read after the warm paper doll settles. Keep the
             -- original lease, exact slots/links/bounds and no tooltip reads.
-            local ok=pcall(C_Timer.After,0,function()
-                if combatReopen~=token then return end
+            local armed,premature
+            local ok,result=pcall(C_Timer.After,0,function()
+                if armed==nil then premature=true;return end
+                if not armed or combatReopen~=token then return end
                 combatReopen=nil
                 if watching and revision==rev and paper==panel and renderReceipt==receipt
                     and combat() and shown(panel) then paintCombat() end
             end)
-            if not ok and combatReopen==token then combatReopen=nil end
+            armed=ok and plain(result) and result~=false and not premature
+            if not armed and combatReopen==token then combatReopen=nil end
         end)
-        panel:HookScript("OnSizeChanged",function()
+        bind("OnSizeChanged",function()
             if paper==panel then
                 stopHover()
                 if combat() then paintCombat() else queue() end
             end
         end)
-        panel:HookScript("OnHide",function()
+        bind("OnHide",function()
             if paper==panel and watching then
                 revision=revision+1;queued=false;combatReopen=nil;gearSettlement=nil;hide()
             end
         end)
-        hooked[panel]=true
     end
 end
 function AT.RefreshCharacterGear()
@@ -1342,7 +1371,15 @@ function AT.RefreshCharacterGear()
                 return
             end
             if event=="ITEM_DATA_LOAD_RESULT" or event=="GET_ITEM_INFO_RECEIVED" then
-                if not (plain(itemID) and plain(ok) and items[itemID] and ok~=false) then return end
+                if not (plain(itemID) and plain(ok) and items[itemID]) then return end
+                if ok==false then
+                    local previous=requested[itemID]
+                    if previous and previous.accepted then
+                        local now=nativeTime()
+                        requested[itemID]={accepted=false,retryAt=now and now+.5 or nil}
+                    end
+                    return
+                end
             elseif event=="UNIT_INVENTORY_CHANGED" then
                 -- Applying a permanent scope can change the link without
                 -- replacing the equipment. Only active player notes need it.

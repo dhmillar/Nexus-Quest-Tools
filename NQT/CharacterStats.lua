@@ -1428,16 +1428,44 @@ local function makeCard(p,pane)
         local o,g=allowedMove(key)
         if not o then return end
         hideTip(self)
-        UI.drag={key=key,owner=o,guid=g}
-        self.nqtDragging=true
+        local receipt={}
+        UI.drag={key=key,owner=o,guid=g,card=self,receipt=receipt}
+        self.nqtDragging,self.nqtDragFinished=receipt,nil
         for _,root in pairs(UI.panels) do if visible(root) and root.dropCue then root.dropCue:Show() end end
     end)
+    b:SetScript("OnMouseDown",function(self)
+        -- A fresh hardware press cannot be the release of an older drag.
+        -- This is also the fallback when the native zero-delay timer refuses.
+        if self.nqtDragFinished and self.nqtDragFinished==self.nqtDragging then
+            self.nqtDragging,self.nqtDragFinished=nil,nil
+        end
+    end)
     b:SetScript("OnDragStop",function(self)
-        if combatState()~=false then self.nqtDragging=nil;return end
-        finishMove()
+        local receipt=self.nqtDragging
+        if not receipt then return end
+        local same=UI.drag and UI.drag.card==self and UI.drag.receipt==receipt
+        if combatState()~=false then
+            if same then
+                UI.drag=nil
+                for _,root in pairs(UI.panels or {}) do if root.dropCue then root.dropCue:Hide() end end
+            end
+            self.nqtDragging,self.nqtDragFinished=nil,nil
+            return
+        end
+        if same then finishMove() end
+        self.nqtDragFinished=receipt
+        -- Suppress the release click only. A stale or rejected native timer
+        -- must neither wedge this card nor clear a different drag receipt.
         if C_Timer and type(C_Timer.After)=="function" then
-            C_Timer.After(0,function() self.nqtDragging=nil end)
-        else self.nqtDragging=nil end
+            local accepted,premature
+            local ok,result=pcall(C_Timer.After,0,function()
+                if accepted==nil then premature=true;return end
+                if accepted and self.nqtDragging==receipt and self.nqtDragFinished==receipt then
+                    self.nqtDragging,self.nqtDragFinished=nil,nil
+                end
+            end)
+            accepted=ok and plain(result) and result~=false and not premature
+        end
     end)
     b:SetScript("OnClick",function(self,mouseButton)
         if self.nqtDragging then return end

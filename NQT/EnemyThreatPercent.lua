@@ -7,7 +7,7 @@ local lateNative, lateNativeQueue, lateNativeTimer, updateInitialLayout = {}, {}
 local widgets = setmetatable({}, {__mode = "k"})
 local events = {
     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UNIT_THREAT_LIST_UPDATE",
-    "UNIT_THREAT_SITUATION_UPDATE", "UNIT_FLAGS", "PLAYER_TARGET_CHANGED",
+    "UNIT_THREAT_SITUATION_UPDATE", "UNIT_FLAGS", "UNIT_HEALTH", "PLAYER_TARGET_CHANGED",
     "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD",
     "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
 }
@@ -336,8 +336,10 @@ local function scheduleLateStock(after)
     -- Plater v664's deliberate stock branch docks its visible witness after
     -- 0.10s. A coalesced pass 0.12s later can verify that exact binding
     -- instead of waiting indefinitely for another native threat event.
-    if not pcall(after, .12, function()
-        if activeLateLayout ~= batch then return end
+    local accepted,premature
+    local ok,result=pcall(after, .12, function()
+        if accepted==nil then premature=true;return end
+        if not accepted or activeLateLayout ~= batch then return end
         activeLateLayout = nil
         if not active then return end
         for unit, expected in pairs(batch) do
@@ -352,7 +354,16 @@ local function scheduleLateStock(after)
             end
         end
         scheduleLateStock(after)
-    end) then activeLateLayout = nil end
+    end)
+    accepted=ok and not premature and plain(result) and result~=false
+    if not accepted and activeLateLayout==batch then
+        activeLateLayout=nil
+        -- Preserve only the still-pending original exact records. A later
+        -- native layout event can retry; an obsolete rejected callback cannot.
+        for unit,expected in pairs(batch)do
+            if not waitingLateLayout[unit] then waitingLateLayout[unit]=expected end
+        end
+    end
 end
 
 -- A native ADD event can precede frame allocation, including when a
@@ -369,8 +380,10 @@ local function scheduleLateNative()
     if type(after)~="function" then lateNative,lateNativeQueue={},{};return end
     local receipt={}
     lateNativeTimer=receipt
-    if not pcall(after,.25,function()
-        if lateNativeTimer~=receipt then return end
+    local accepted,premature
+    local ok,result=pcall(after,.25,function()
+        if accepted==nil then premature=true;return end
+        if not accepted or lateNativeTimer~=receipt then return end
         lateNativeTimer=nil
         if not active then return end
         local now=nativeTime()
@@ -410,7 +423,16 @@ local function scheduleLateNative()
             if lateNative[unit]==expected then lateNativeQueue[#lateNativeQueue+1]=expected end
         end
         scheduleLateNative()
-    end) then lateNativeTimer=nil;lateNative,lateNativeQueue={},{} end
+    end)
+    accepted=ok and not premature and plain(result) and result~=false
+    if not accepted and lateNativeTimer==receipt then
+        lateNativeTimer=nil
+        local queue={}
+        for _,entry in ipairs(lateNativeQueue)do
+            if lateNative[entry.unit]==entry then queue[#queue+1]=entry end
+        end
+        lateNativeQueue=queue
+    end
 end
 local function queueLateNative(unit)
     local now,guid=nativeTime(),read(UnitGUID,unit)
@@ -418,7 +440,10 @@ local function queueLateNative(unit)
         and (guid:match("^Creature%-") or guid:match("^Vehicle%-") or guid:match("^Pet%-"))
         and eligible(unit)) then return end
     local old=lateNative[unit]
-    if old and old.guid==guid then return end -- never renew an existing deadline
+    if old and old.guid==guid then
+        scheduleLateNative() -- only a current native ADD can retry the refused receipt
+        return -- never renew an existing deadline
+    end
     local entry={unit=unit,guid=guid,expires=now+6}
     lateNative[unit]=entry;lateNativeQueue[#lateNativeQueue+1]=entry
     scheduleLateNative()
@@ -436,8 +461,11 @@ updateInitialLayout=function(unit, plate)
     -- Recheck exact still-visible bindings once after it, never poll.
     pendingLayout[unit] = plate
     if layoutScheduled then return end
-    layoutScheduled = true
-    if not pcall(after, 0, function()
+    local receipt,accepted,premature={},nil,nil
+    layoutScheduled = receipt
+    local ok,result=pcall(after, 0, function()
+        if accepted==nil then premature=true;return end
+        if not accepted or layoutScheduled~=receipt then return end
         local batch = pendingLayout
         pendingLayout, layoutScheduled = {}, false
         if not active then return end
@@ -448,9 +476,9 @@ updateInitialLayout=function(unit, plate)
             end
         end
         scheduleLateStock(after)
-    end) then
-        pendingLayout, layoutScheduled = {}, false
-    end
+    end)
+    accepted=ok and not premature and plain(result) and result~=false
+    if not accepted and layoutScheduled==receipt then layoutScheduled=nil end
 end
 
 local function updateTracked()
@@ -492,9 +520,7 @@ local function clear()
     for _, widget in pairs(widgets) do resetDocks(widget) end
     tracked, pendingLayout, waitingLateLayout = {}, {}, {}
     lateNative,lateNativeQueue,lateNativeTimer={},{},nil
-    if activeLateLayout then
-        for unit in pairs(activeLateLayout) do activeLateLayout[unit] = nil end
-    end
+    layoutScheduled,activeLateLayout=nil,nil
 end
 
 local function seedVisible()
@@ -516,6 +542,31 @@ local function seedVisible()
         end
     end
     for unit in pairs(tracked) do updateInitialLayout(unit, plateFor(unit)) end
+end
+
+-- The corpse display may obtain ordinary positive death evidence on its
+-- existing bounded delayed-health recovery after the last threat event.
+-- Retire only the already-drawn exact addon label, never native artwork.
+function AT.HideEnemyThreatForCorpse(unit,plate,guid)
+    if not active or not token(unit) or not drawn[unit] or plateFor(unit)~=plate
+        or not readable(plate) or boundUnit(plate)~=unit
+        or type(guid)~="string" or read(UnitGUID,unit)~=guid
+        or read(UnitIsDeadOrGhost,unit)~=true then return end
+    hide(unit)
+end
+
+local function healthDeath(unit)
+    if token(unit) then
+        -- Health traffic for live/undrawn units never requests a threat
+        -- percentage or allocates a widget.
+        if drawn[unit] and read(UnitIsDeadOrGhost,unit)==true then hide(unit) end
+    elseif plain(unit) and (unit=="target" or unit=="mouseover" or unit=="softinteract")
+        and read(UnitIsDeadOrGhost,unit)==true then
+        local p=plateFor(unit)
+        local exact=boundUnit(p)
+        if token(exact) and drawn[exact] and readable(p) and plateFor(exact)==p
+            and read(UnitIsUnit,unit,exact)==true and read(UnitIsDeadOrGhost,exact)==true then hide(exact) end
+    end
 end
 
 local function process(_, event, unit)
@@ -554,6 +605,8 @@ local function process(_, event, unit)
             if not widget.anchor then clearDockRefusals(widget) end
         end
         updateTracked()
+    elseif event == "UNIT_HEALTH" then
+        healthDeath(unit)
     elseif token(unit) then
         update(unit)
     elseif event == "PLAYER_TARGET_CHANGED" then

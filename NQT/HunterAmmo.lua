@@ -7,6 +7,7 @@ local DEFAULT_LIMIT, DEFAULT_SCALE = 200, 100
 local PREVIEW_ICON = "Interface\\Icons\\INV_Ammo_Arrow_02"
 local lastEquipped, dismissedID, watcher, badge, picture, number, border
 local preview, dragging, eventLease
+local eventAccepted, eventRetryAt = {}, nil
 
 local function readable(value)
     return not issecretvalue or not issecretvalue(value)
@@ -16,6 +17,16 @@ local function call(fn, ...)
     if type(fn) ~= "function" then return end
     local ok, a, b, c, d, e, f, g = pcall(fn, ...)
     if ok then return a, b, c, d, e, f, g end
+end
+
+-- Distinguish an ordinary native nil (empty inventory slot) from a
+-- missing, rejected or unreadable provider result. A failed observation
+-- cannot corroborate exhaustion of the previous ammo item.
+local function observe(fn, ...)
+    if type(fn) ~= "function" then return nil, false end
+    local ok, value = pcall(fn, ...)
+    if not ok or not readable(value) then return nil, false end
+    return value, true
 end
 
 local function finite(value)
@@ -47,8 +58,8 @@ local function inventorySlot(name)
 end
 
 local function equippedID(slot, link)
-    local value = call(GetInventoryItemID, "player", slot)
-    return positiveID(value) or (link and positiveID(tonumber(link:match("item:(%d+)")))), readable(value)
+    local value, observed = observe(GetInventoryItemID, "player", slot)
+    return positiveID(value) or (link and positiveID(tonumber(link:match("item:(%d+)")))), observed and value == nil
 end
 
 local function hunter()
@@ -81,8 +92,8 @@ function Ammo.GetState()
         weaponID = equippedID(rangedSlot, stringValue(call(GetInventoryItemLink, "player", rangedSlot)))
     end
 
-    local rawLink = call(GetInventoryItemLink, "player", slot)
-    local rawTexture = call(GetInventoryItemTexture, "player", slot)
+    local rawLink, linkObserved = observe(GetInventoryItemLink, "player", slot)
+    local rawTexture, textureObserved = observe(GetInventoryItemTexture, "player", slot)
     local link = stringValue(rawLink)
     local icon = texture(rawTexture)
     local id, readableID = equippedID(slot, link)
@@ -91,7 +102,7 @@ function Ammo.GetState()
         -- Keep the last positively identified item only when exhaustion is corroborated
         -- and the same weapon is still equipped.
         local previous = lastEquipped
-        if not readableID or not readable(rawLink) or not readable(rawTexture) or link or icon or not previous or not weaponID
+        if not readableID or not linkObserved or not textureObserved or rawLink ~= nil or rawTexture ~= nil or not previous or not weaponID
             or previous.weaponID ~= weaponID or inventoryCount(previous.itemID) ~= 0 then return end
         return {itemID=previous.itemID, count=0, name=previous.name, icon=previous.icon, kind=previous.kind}
     end
@@ -213,33 +224,59 @@ end
 local badgeEvents = {"PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "UNIT_INVENTORY_CHANGED",
     "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED"}
 
-local function watchBadge(active)
+local function eventWrite(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and readable(result) and result~=false
+end
+
+local function watchBadge(active, fromEvent)
     if active then
-        if eventLease then return end
-        watcher = watcher or CreateFrame("Frame")
-        local function onEvent(_, event, arg)
-            if eventLease ~= onEvent then return end
-            if event == "UNIT_INVENTORY_CHANGED" and stringValue(arg) ~= "player" then return end
-            if event == "GET_ITEM_INFO_RECEIVED" and lastEquipped and positiveID(arg) ~= lastEquipped.itemID then return end
-            Ammo.Refresh()
+        if not eventLease then
+            watcher = watcher or CreateFrame("Frame")
+            local function onEvent(_, event, arg)
+                if eventLease ~= onEvent or not stringValue(event) or not eventAccepted[event] then return end
+                if event == "UNIT_INVENTORY_CHANGED" and stringValue(arg) ~= "player" then return end
+                if event == "GET_ITEM_INFO_RECEIVED" and lastEquipped and positiveID(arg) ~= lastEquipped.itemID then return end
+                Ammo.Refresh(true)
+            end
+            if not eventWrite(watcher.SetScript,watcher,"OnEvent",onEvent) then return end
+            eventLease = onEvent
+            eventAccepted,eventRetryAt={},nil
         end
-        eventLease = onEvent
-        watcher:SetScript("OnEvent", onEvent)
-        for _, event in ipairs(badgeEvents) do pcall(watcher.RegisterEvent, watcher, event) end
+        local missing
+        for _,event in ipairs(badgeEvents) do if not eventAccepted[event] then missing=true;break end end
+        if not missing then return end
+        local now=call(GetTime)
+        if eventRetryAt then
+            if finite(now) then
+                if type(eventRetryAt)=="number" and now<eventRetryAt then return end
+            elseif fromEvent then return end
+        end
+        local refused=false
+        for _,event in ipairs(badgeEvents) do
+            if not eventAccepted[event] then
+                if eventWrite(watcher.RegisterEvent,watcher,event) then eventAccepted[event]=true else refused=true end
+            end
+        end
+        -- A partial native listener failure must not require toggling the
+        -- widget. A fresh accepted native event rechecks missing receipts
+        -- no more than twice per second, without creating a ticking job.
+        eventRetryAt=refused and (finite(now) and now+.5 or true) or nil
     elseif eventLease then
-        eventLease = nil
-        watcher:SetScript("OnEvent", nil)
-        for _, event in ipairs(badgeEvents) do watcher:UnregisterEvent(event) end
+        eventLease=nil;eventAccepted,eventRetryAt={},nil
+        eventWrite(watcher.SetScript,watcher,"OnEvent",nil)
+        for _,event in ipairs(badgeEvents) do eventWrite(watcher.UnregisterEvent,watcher,event) end
     end
 end
 
-function Ammo.Refresh()
+function Ammo.Refresh(fromEvent)
     local db = AT.db
     local requested = db and db.enabled and db.hunterAmmoAlertEnabled
     local active = (requested or preview) and hunter()
     local enabled = requested and active
     -- Only the badge leases events. Nearby Ammo Vendor may still read GetState.
-    watchBadge(active)
+    watchBadge(active,fromEvent==true)
     if not preview and not enabled then
         dismissedID = nil
         hide()

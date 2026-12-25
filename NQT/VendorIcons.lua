@@ -43,6 +43,23 @@ local function safe(fn,...)
     local ok,v=pcall(fn,...)
     if ok and plain(v) then return v end
 end
+-- Native After is asynchronous and ordinarily returns nil. A rejected
+-- or prematurely invoked scheduling attempt owns no future callback.
+local function nativeAfter(delay,callback)
+    if not (C_Timer and type(C_Timer.After)=="function") then return false end
+    local accepted,premature,consumed
+    local ok,result=pcall(C_Timer.After,delay,function()
+        if accepted==nil then premature=true;return end
+        if not accepted or consumed then return end
+        consumed=true;callback()
+    end)
+    accepted=ok and not premature and plain(result) and result~=false
+    return accepted
+end
+local function pointAccepted(frame,...)
+    local ok,result=pcall(frame.SetPoint,frame,...)
+    return ok and plain(result) and result~=false
+end
 local function field(v,k)
     if plain(v) and type(v)=="table" then local x=v[k]; if plain(x) then return x end end
 end
@@ -411,7 +428,7 @@ local function refreshInteraction(value)
             -- delay, not a missing/secret API or a new user preference.
             if (cached=="0" or cached=="1") and receipt.attempts<2 then
                 receipt.attempts=receipt.attempts+1
-                if not pcall(C_Timer.After,receipt.attempts==1 and .05 or .2,run) then finish() end
+                if not nativeAfter(receipt.attempts==1 and .05 or .2,run) then finish() end
                 return
             end
             return finish()
@@ -423,14 +440,31 @@ local function refreshInteraction(value)
         if pendingInteraction==receipt and not pcall(repaint) then finish() end
     end
     receipt.repaint=run
-    if not pcall(C_Timer.After,0,run) then finish() end
+    if not nativeAfter(0,run) then finish() end
 end
 local function syncAvailability()
     local db=AT.db
-    if not db or applying or safe(InCombatLockdown)==true then return end
+    if not db or applying or safe(InCombatLockdown)~=false then return end
+    local native
+    if not plain(C_CVar) then return end
+    if C_CVar~=nil then
+        if type(C_CVar)~="table" then return  end
+        local ok,value=pcall(function()return C_CVar.SetCVar end)
+        if not ok or not plain(value) or value~=nil and type(value)~="function" then return  end
+        native=value
+    end
+    local current=type(native)=="function"
+    local set=current and native or SetCVar
     local get=C_CVar and C_CVar.GetCVar or GetCVar
-    local set=C_CVar and C_CVar.SetCVar or SetCVar
-    if not get or not set then return end
+    if not get or not plain(set) or type(set)~="function" then return end
+    local function apply(key,target)
+        if safe(InCombatLockdown)~=false then return false end
+        local ok,result=pcall(set,key,target)
+        -- Native C_CVar.SetCVar returns a non-nullable success boolean;
+        -- only the legacy global setter may use a void accepted receipt.
+        return ok and plain(result) and (current and result==true or not current and result~=false)
+            and safe(get,key)==target
+    end
     local want=active() and db.vendorIconsExpandNPCs==true and safe(IsInInstance)~=true
     local lease=type(db.vendorNameplateLease)=="table" and db.vendorNameplateLease or {}
     applying=true
@@ -441,15 +475,13 @@ local function syncAvailability()
     for key,field in pairs(duplicateKeys) do
         local value=safe(get,key)
         if plain(value) and suppressDuplicates and value=="1" then
-            safe(set,key,"0")
-            if safe(get,key)=="0" then
+            if apply(key,"0") then
                 db[field]=true
                 if key=="SoftTargetIconInteract" then safe(refreshInteraction,"0") end
             end
         elseif plain(value) and not suppressDuplicates and db[field]==true then
             if value=="0" then
-                safe(set,key,"1")
-                if safe(get,key)=="1" then
+                if apply(key,"1") then
                     db[field]=nil
                     if key=="SoftTargetIconInteract" then safe(refreshInteraction,"1") end
                 end
@@ -469,13 +501,11 @@ local function syncAvailability()
         if lease[key]==true then
             if value=="0" then lease[key]=nil
             elseif value=="1" and not manage then
-                safe(set,key,"0")
-                if safe(get,key)=="0" then lease[key]=nil end
+                if apply(key,"0") then lease[key]=nil end
             end
         end
         if manage and value=="0" and not ownedKeys[key] then
-            safe(set,key,"1")
-            if safe(get,key)=="1" then lease[key]=true;ownedKeys[key]=true end
+            if apply(key,"1") then lease[key]=true;ownedKeys[key]=true end
         end
     end
     if not want then ownedKeys={} end
@@ -489,13 +519,11 @@ local function syncAvailability()
                 captions[key]=nil
                 worldOwned[key]=true -- the player or another addon took ownership
             elseif value=="0" and not replace then
-                safe(set,key,"1")
-                if safe(get,key)=="1" then captions[key]=nil end
+                if apply(key,"1") then captions[key]=nil end
             end
         end
         if replace and value=="1" and not worldOwned[key] then
-            safe(set,key,"0")
-            if safe(get,key)=="0" then captions[key],worldOwned[key]=true,true end
+            if apply(key,"0") then captions[key],worldOwned[key]=true,true end
         end
     end
     if not replace then worldOwned={} end
@@ -713,9 +741,9 @@ local function frameFor(plate)
         local border=f:CreateTexture(nil,"BACKGROUND")
         border:SetColorTexture(.12,.075,.02,.94)
         local icon=f:CreateTexture(nil,"ARTWORK")
-        icon:SetPoint("CENTER",border)
+        local anchored=pointAccepted(icon,"CENTER",border)
         icon:SetTexCoord(.07,.93,.07,.93)
-        icons[i]={border=border,icon=icon}
+        icons[i]={border=border,icon=icon,anchored=anchored}
     end
     local item={frame=f,icons=icons,plate=plate}
     plateCache[plate]=item
@@ -1116,30 +1144,28 @@ local function syncQuestCursors()
     end
     syncVendorEvents()
 end
-local questCursorQueued,questCursorSettleQueued=false,false
+local cursorTimers={}
+local function deferQuestCursor(delay)
+    if cursorTimers[delay] then return end
+    local receipt,arming={},true
+    cursorTimers[delay]=receipt
+    local ok,result=pcall(C_Timer.After,delay,function()
+        if cursorTimers[delay]~=receipt then return end
+        cursorTimers[delay]=nil
+        if arming then return end -- native stock observer must not recurse
+        safe(syncQuestCursors)
+    end)
+    arming=false
+    if cursorTimers[delay]==receipt and (not ok or not plain(result) or result==false) then cursorTimers[delay]=nil end
+end
 queueQuestCursor=function(settle)
     watchStockQuestCursor()
     if not questCursorBuild() and not next(questCursorReceipts)
         or not (C_Timer and type(C_Timer.After)=="function") then return end
-    if not questCursorQueued then
-        questCursorQueued=true
-        if not pcall(C_Timer.After,0,function()
-            questCursorQueued=false
-            -- The stock event handler owns cursor painting; reconcile only
-            -- after it finishes. No recursive hook, ticker or scan.
-            safe(syncQuestCursors)
-        end) then questCursorQueued=false end
-    end
-    if settle and not questCursorSettleQueued then
-        questCursorSettleQueued=true
-        -- Some inventory/quest updates paint the existing cursor after
-        -- the zero-delay event callback. One coalesced delayed pass checks
-        -- only the two currently exposed soft units, never a plate census.
-        if not pcall(C_Timer.After,.12,function()
-            questCursorSettleQueued=false
-            safe(syncQuestCursors)
-        end) then questCursorSettleQueued=false end
-    end
+    -- The stock event handler owns painting. Reconcile only after its
+    -- current callback and one coalesced optional settle, never recurse or scan.
+    deferQuestCursor(0)
+    if settle then deferQuestCursor(.12) end
 end
 
 -- Plater can switch between multiple strings on the same plate. Follow its
@@ -1295,8 +1321,36 @@ end
 -- Never hide a stock region unless its replacement was drawn successfully.
 -- The native show path can repaint a label without calling SetAlpha.
 -- Only hide identity-checked font strings NQT is currently replacing.
+-- Deferred native restoration is authorized only by the original, exact
+-- token/plate/GUID/text receipt. Unknown reads retain the one existing
+-- bounded frame-pool lease; an ordinary replacement/absence retires it.
+local function compactRestoreState(label,owner)
+    if not owner or not owner.plate then return false,"unproved" end
+    local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,owner.token,false)
+    local guid=safe(UnitGUID,owner.token)
+    local text=safe(label.GetText,label)
+    -- A positive contradiction is distinct from an ordinary native removal:
+    -- restore our existing art as before on normal removal/disable, but do
+    -- not undo old ownership on a positively different current region.
+    if plate and plate~=owner.plate
+        or type(owner.guid)=="string" and type(guid)=="string" and guid~=owner.guid
+        or type(text)=="string" and clean(text)~=owner.wanted then return false,"changed" end
+    if safe(UnitExists,owner.token)==false then return false,"absent" end
+    if type(owner.guid)~="string" or owner.guid=="" then return false,"unproved" end
+    if plate==owner.plate and guid==owner.guid and type(text)=="string" and clean(text)==owner.wanted then return true end
+end
+local function combatKnown()
+    local state=safe(InCombatLockdown)
+    return state==true or state==false
+end
+local function hideOwnCaption(label)
+    local row=compactLabels[label]
+    if row then row.frame:Hide();if row.marker then row.marker:Hide() end end
+end
 local function nameOwnerStillMatches(label,owner)
-    return owner and compactActive() and safe(label.IsForbidden,label)~=true and safe(label.IsProtected,label)~=true
+    return combatKnown() and owner and not owner.releasing and compactActive()
+        and (type(label.IsForbidden)~="function" or safe(label.IsForbidden,label)==false)
+        and (type(label.IsProtected)~="function" or safe(label.IsProtected,label)==false)
         and (not label.CanBeAccessedInContext or safe(label.CanBeAccessedInContext,label)==true)
         and safe(C_NamePlate.GetNamePlateForUnit,owner.token)==owner.plate
         and (not owner.guid or safe(UnitGUID,owner.token)==owner.guid)
@@ -1304,33 +1358,60 @@ local function nameOwnerStillMatches(label,owner)
         and clean(safe(label.GetText,label))==owner.wanted
 end
 local function suppressStockName(label,owner)
-    if not nameOwnerStillMatches(label,owner) or type(label.Hide)~="function"
-        or safe(label.IsShown,label)~=true then return end
+    if not combatKnown() then hideOwnCaption(label);return end
+    if type(label.Hide)~="function" or safe(label.IsShown,label)~=true
+        or not nameOwnerStillMatches(label,owner) then return end
     if pcall(label.Hide,label) and safe(label.IsShown,label)==false then owner.hidden=true end
 end
 local function releaseStockName(label)
+    if not combatKnown() then return false end
     local owner=nameLease[label]
-    nameLease[label]=nil -- the original Show and SetAlpha hooks now do nothing
-    if owner and owner.hidden and safe(label.IsShown,label)==false
-        and safe(label.IsForbidden,label)~=true and safe(label.IsProtected,label)~=true
-        and (not label.CanBeAccessedInContext or safe(label.CanBeAccessedInContext,label)==true) then
-        safe(label.Show,label)
+    if not owner then return true end
+    local state,reason=compactRestoreState(label,owner)
+    if reason=="changed" or owner.releasing and state==false then
+        nameLease[label]=nil
+        return true,"retire" -- no deferred writes onto absent/recycled owner
     end
+    if owner.releasing and state~=true then return false end
+    if owner.hidden then
+        local shown=safe(label.IsShown,label)
+        local editable=type(shown)=="boolean"
+            and (type(label.IsForbidden)~="function" or safe(label.IsForbidden,label)==false)
+            and (type(label.IsProtected)~="function" or safe(label.IsProtected,label)==false)
+            and (not label.CanBeAccessedInContext or safe(label.CanBeAccessedInContext,label)==true)
+        if not editable then owner.releasing=true;return false end
+        if not shown then
+            -- Keep the exact original receipt if native restoration is
+            -- temporarily rejected. Secure Show hooks are passive while
+            -- releasing; later proof must still be the same original owner.
+            owner.releasing=true
+            if not combatKnown() then return false end
+            local ok,result=pcall(label.Show,label)
+            if not ok or not plain(result) or result==false or safe(label.IsShown,label)~=true then return false end
+        end
+    end
+    nameLease[label]=nil
+    return true
 end
-local function holdStockName(label,token,plate)
-    if type(label.SetAlpha)~="function" or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
+local function holdStockName(label,token,plate,guid)
+    if not combatKnown() or type(label.SetAlpha)~="function"
+        or type(label.IsForbidden)=="function" and safe(label.IsForbidden,label)~=false
+        or type(label.IsProtected)=="function" and safe(label.IsProtected,label)~=false
         or label.CanBeAccessedInContext and safe(label.CanBeAccessedInContext,label)~=true then return end
     local wanted=clean(safe(label.GetText,label))
     if wanted=="" then return end
     local previous=nameLease[label]
-    if not previous or previous.token~=token or previous.plate~=plate or previous.wanted~=wanted then
-        releaseStockName(label)
-        nameLease[label]={token=token,plate=plate,wanted=wanted,guid=safe(UnitGUID,token)}
-    end
+    local changed=previous and (previous.token~=token or previous.plate~=plate or previous.wanted~=wanted
+        or type(previous.guid)=="string" and type(guid)=="string" and previous.guid~=guid)
+    if not previous or changed then
+        if changed then nameLease[label]=nil;mutedStock[label]=nil end
+        nameLease[label]={token=token,plate=plate,wanted=wanted,guid=guid or safe(UnitGUID,token)}
+    elseif not previous.guid and type(guid)=="string" then previous.guid=guid end
     if not nameHooked[label] and type(hooksecurefunc)=="function" then
         nameHooked[label]=pcall(hooksecurefunc,label,"SetAlpha",function(self,alpha)
-            if not plain(alpha) or type(alpha)~="number" or not (alpha>0 and alpha<=1)
-                or not nameOwnerStillMatches(self,nameLease[self]) then return end
+            if not plain(alpha) or type(alpha)~="number" or not (alpha>0 and alpha<=1) then return end
+            if not combatKnown() then hideOwnCaption(self);return end
+            if not nameOwnerStillMatches(self,nameLease[self]) then return end
             local replacement=compactLabels[self]
             if pcall(self.SetAlpha,self,0) and safe(self.GetAlpha,self)==0 then
                 if replacement then replacement.alpha=alpha else mutedStock[self]=alpha end
@@ -1351,38 +1432,120 @@ local function holdStockName(label,token,plate)
             end
         end
     end
-    suppressStockName(label,nameLease[label])
+    local owner=nameLease[label]
+    if owner then
+        owner.releasing=nil
+        local row=compactLabels[label]
+        if row then row.restoreOwner=owner;row.restorePending=nil;row.restoreAt=nil end
+    end
+    suppressStockName(label,owner)
 end
 local function muteDuplicate(label)
-    if safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true then return end
+    if not combatKnown() or type(label.IsForbidden)=="function" and safe(label.IsForbidden,label)~=false
+        or type(label.IsProtected)=="function" and safe(label.IsProtected,label)~=false then return end
     local alpha=safe(label.GetAlpha,label)
     if type(alpha)~="number" then return end
-    if alpha>0 and type(label.SetAlpha)=="function" and pcall(label.SetAlpha,label,0)
+    if alpha>0 and combatKnown() and type(label.SetAlpha)=="function" and pcall(label.SetAlpha,label,0)
         and safe(label.GetAlpha,label)==0 then mutedStock[label]=alpha end
 end
 local function releaseDuplicate(label)
-    releaseStockName(label)
-    if safe(label.GetAlpha,label)==0 then
-        if safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true then return end
-        if not pcall(label.SetAlpha,label,mutedStock[label]) then return end
+    if not combatKnown() then return end
+    local owner=nameLease[label]
+    local _,reason=compactRestoreState(label,owner)
+    local released,terminal=releaseStockName(label)
+    if released==false then return end
+    if reason=="changed" or terminal=="retire" then mutedStock[label]=nil;return end
+    local alpha=safe(label.GetAlpha,label)
+    if alpha==0 then
+        if not combatKnown() or type(label.IsForbidden)=="function" and safe(label.IsForbidden,label)~=false
+            or type(label.IsProtected)=="function" and safe(label.IsProtected,label)~=false then
+            if owner then owner.releasing=true;nameLease[label]=owner end
+            return
+        end
+        local ok,result=pcall(label.SetAlpha,label,mutedStock[label])
+        if not ok or not plain(result) or result==false or safe(label.GetAlpha,label)~=mutedStock[label] then
+            if owner then owner.releasing=true;nameLease[label]=owner end
+            return
+        end
+    elseif type(alpha)~="number" then
+        if owner then owner.releasing=true;nameLease[label]=owner end
+        return
     end
     mutedStock[label]=nil
 end
-local function releaseCompact(label)
-    releaseStockName(label)
-    local row=compactLabels[label]
-    if not row then return end
-    row.frame:Hide()
-    if safe(label.GetAlpha,label)==0 and safe(label.IsForbidden,label)~=true and safe(label.IsProtected,label)~=true then
-        local ok,result=pcall(label.SetAlpha,label,row.alpha)
-        if not ok or result==false then return end
-    end
+local function compactWritable(label)
+    return plain(label) and type(label)=="table"
+        and (type(label.IsForbidden)~="function" or safe(label.IsForbidden,label)==false)
+        and (type(label.IsProtected)~="function" or safe(label.IsProtected,label)==false)
+        and (type(label.CanBeAccessedInContext)~="function" or safe(label.CanBeAccessedInContext,label)==true)
+end
+local function retireCompact(label,row)
     row.frame:Hide()
     if row.marker then row.marker:Hide() end
     row.text:ClearAllPoints()
-    row.colorSource=nil
+    row.colorSource,row.restoreOwner,row.restorePending,row.restoreAt=nil,nil,nil,nil
     freeLabels[#freeLabels+1]=row
     compactLabels[label]=nil
+end
+local function releaseCompact(label)
+    local row=compactLabels[label]
+    if not row then releaseStockName(label);return end
+    row.frame:Hide()
+    if row.marker then row.marker:Hide() end
+    if not combatKnown() then return end
+    local owner=nameLease[label] or row.restoreOwner
+    local now=safe(GetTime)
+    if row.restorePending and type(now)=="number" and row.restoreAt and now<row.restoreAt then return end
+    local function deferRestore()
+        row.restorePending=true;row.restoreOwner=owner;owner.releasing=true
+        row.restoreAt=type(now)=="number" and now+.25 or nil
+    end
+    local alpha=safe(label.GetAlpha,label)
+    local shown=owner and owner.hidden and safe(label.IsShown,label)
+    local blocked=not compactWritable(label) or type(alpha)~="number"
+        or owner and owner.hidden and type(shown)~="boolean"
+    if row.restorePending or blocked then
+        local state=compactRestoreState(label,owner)
+        if state~=false then
+            deferRestore()
+            -- Never invoke original setters during the protected/secret
+            -- interval. Retain the hidden replacement row, not a timer
+            -- or new native frame hook, until legal restoration is possible.
+            if state~=true or blocked then return end
+            if owner.hidden and shown==false then
+                if not combatKnown() then return end
+                if not pcall(label.Show,label) or safe(label.IsShown,label)~=true then return end
+            end
+            if alpha==0 then
+                if not combatKnown() then return end
+                local ok,result=pcall(label.SetAlpha,label,row.alpha)
+                if not ok or result==false or safe(label.GetAlpha,label)~=row.alpha then return end
+            end
+        end
+        -- Definite recycled owner: retire our record without painting or
+        -- force-showing the new owner's native region.
+        nameLease[label]=nil
+    else
+        local _,reason=compactRestoreState(label,owner)
+        local released,terminal=releaseStockName(label)
+        if released==false then
+            if owner and compactRestoreState(label,owner)~=false then deferRestore() end
+            return
+        end
+        if reason~="changed" and terminal~="retire" then
+            if owner and owner.hidden and safe(label.IsShown,label)~=true and compactRestoreState(label,owner)~=false then
+                deferRestore();return
+            end
+            if alpha==0 then
+                if not combatKnown() then return end
+                local ok,result=pcall(label.SetAlpha,label,row.alpha)
+                if not ok or result==false then
+                    if compactRestoreState(label,owner)~=false then deferRestore();return end
+                end
+            end
+        end
+    end
+    retireCompact(label,row)
 end
 local function measurementAllowed(region)
     if not region then return false end
@@ -1399,8 +1562,8 @@ local function screenCenter(label)
     if not ok or not (valid(x) and valid(y) and valid(scale) and scale>0 and valid(ui) and ui>0) then return end
     return x*scale/ui,y*scale/ui,ui
 end
-local function drawCompact(label,points,x,y,above,anchor,underBar)
-    if not UIParent or not label or not (above or anchor or underBar or x and y) or safe(label.IsForbidden,label)==true or safe(label.IsProtected,label)==true
+local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,guid)
+    if not UIParent or not label or not (above or anchor or underBar or x and y) or not compactWritable(label)
         or type(label.GetFont)~="function" or type(label.SetAlpha)~="function" then return end
     local caption=safe(label.GetText,label)
     if type(caption)~="string" or caption=="" then return end
@@ -1410,6 +1573,16 @@ local function drawCompact(label,points,x,y,above,anchor,underBar)
     local alpha=safe(label.GetAlpha,label)
     if type(alpha)~="number" then return end
     local row=compactLabels[label]
+    if row and row.restoreOwner then
+        -- The caller already proved the current plate and read its native
+        -- GUID during classification. Compare that receipt here instead of
+        -- adding a full set of per-label native calls to every crowded pass.
+        local owner=row.restoreOwner
+        if owner.token~=token or owner.plate~=plate or owner.wanted~=clean(caption)
+            or type(owner.guid)=="string" and type(guid)=="string" and owner.guid~=guid then
+            nameLease[label]=nil;mutedStock[label]=nil;retireCompact(label,row);row=nil
+        elseif row.restorePending and compactRestoreState(label,owner)~=true then return end
+    end
     if not row then
         if alpha<=0 then return end
         row=table.remove(freeLabels)
@@ -1430,17 +1603,19 @@ local function drawCompact(label,points,x,y,above,anchor,underBar)
         row.text:ClearAllPoints()
         local anchored
         if above then
-            anchored=pcall(row.text.SetPoint,row.text,"TOP",above,"BOTTOM",0,-3)
+            anchored=pointAccepted(row.text,"TOP",above,"BOTTOM",0,-3)
         elseif underBar then
             -- The lower edge of the hidden bar is closer to the NPC's
             -- head. Text extends down from it and stays clear of ! and ?.
-            anchored=pcall(row.text.SetPoint,row.text,"TOP",underBar,"BOTTOM",0,-5)
+            anchored=pointAccepted(row.text,"TOP",underBar,"BOTTOM",0,-5)
         elseif anchor then
-            anchored=pcall(row.text.SetPoint,row.text,"CENTER",anchor,"CENTER",0,0)
+            anchored=pointAccepted(row.text,"CENTER",anchor,"CENTER",0,0)
         else
-            anchored=pcall(row.text.SetPoint,row.text,"CENTER",UIParent,"BOTTOMLEFT",x,y)
+            anchored=pointAccepted(row.text,"CENTER",UIParent,"BOTTOMLEFT",x,y)
         end
         if not anchored then
+            row.x,row.y,row.above,row.anchor,row.underBar=nil,nil,nil,nil,nil
+            row.frame:Hide()
             if not compactLabels[label] then freeLabels[#freeLabels+1]=row end
             return
         end
@@ -1463,6 +1638,11 @@ local function drawCompact(label,points,x,y,above,anchor,underBar)
         end
     end
     if alpha>0 then
+        if not combatKnown() then
+            row.frame:Hide()
+            if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
+            return
+        end
         local hidden=pcall(label.SetAlpha,label,0)
         if not hidden or safe(label.GetAlpha,label)~=0 then
             if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
@@ -1662,15 +1842,38 @@ local function drawFallbackCaption(plate,caption,size,bar)
     item.frame:Show()
     return item.text
 end
+local compactRefFields={"UnitFrame","unitFramePlater","unitFrame","CurrentUnitNameString"}
+local function compactRefs(plate)
+    local refs={}
+    for _,key in ipairs(compactRefFields)do
+        local ok,value=pcall(function()return plate[key]end)
+        if not ok or not plain(value) then return end
+        refs[key]=value
+    end
+    return refs
+end
+local lastCompactAudit
 local function syncCompactNames()
+    lastCompactAudit=safe(GetTime)
     local seen,duplicates,raidSeen,ownedNames,captionSeen={},{},{},{},{}
-    local combat=safe(InCombatLockdown)==true
+    local combat=safe(InCombatLockdown)
+    if combat~=true and combat~=false then
+        -- Unknown native lockdown is neither ordinary out-of-combat nor
+        -- confirmed legal friendly visual work. Hide only our own art;
+        -- exact existing native leases remain pending for lawful recovery.
+        lastCompactAudit=nil
+        for label in pairs(compactLabels)do hideOwnCaption(label) end
+        for _,row in pairs(captionFallback)do row.frame:Hide() end
+        for _,row in pairs(independentRaid)do if row.marker then row.marker:Hide() end end
+        return
+    end
     if compactActive() then
         local size=number(AT.db.friendlyNPCNameSize,7,24,10)
         local get=C_CVar and C_CVar.GetCVar or GetCVar
         local backupCaptions=replaceWorldCaptions()
             and (safe(get,"UnitNameFriendlySpecialNPCName")=="0" or safe(get,"UnitNameInteractiveNPC")=="0")
         for token,e in pairs(nameEntries) do
+            e.fastCompact=nil
             local attack=safe(UnitCanAttack,"player",token)
             local reaction=attack==nil and safe(UnitReaction,token,"player")
             local friendly=attack==false or attack==0 or type(reaction)=="number" and reaction>=5
@@ -1678,9 +1881,19 @@ local function syncCompactNames()
             local stock=field(e.plate,"UnitFrame")
             local editable=not combat or friendly and safe(e.plate.IsProtected,e.plate)~=true
                 and (not stock or safe(stock.IsProtected,stock)~=true)
+            local npc,guid
             if editable and safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate
-                and safe(e.plate.IsForbidden,e.plate)==false and safe(e.plate.IsVisible,e.plate)~=false and isNPC(token,true) then
-                if e.labelName=="" then e.labelName=textOnly(safe(UnitName,token)) end
+                and safe(e.plate.IsForbidden,e.plate)==false and safe(e.plate.IsVisible,e.plate)~=false then
+                npc,guid=isNPC(token,true)
+            end
+            if npc and (type(e.guid)~="string" or type(guid)=="string") then
+                local actual=textOnly(safe(UnitName,token))
+                local recycled=type(e.guid)=="string" and e.guid~=guid
+                if recycled or actual~="" and clean(actual)~=clean(e.labelName) or e.labelName=="" then
+                    e.labelName=actual
+                    e.lastName,e.lastTitle,e.discoveredNames,e.aliasOwner=nil,nil,nil,nil
+                end
+                if type(guid)=="string" then e.guid=guid end
                 local candidates={}
                 local bar=friendly and stockHealthRegions(e.plate) or nil
                 local raidRow,raidCaption
@@ -1701,22 +1914,31 @@ local function syncCompactNames()
                     local anchor=not bar and not x and name or nil
                     -- A previously muted alternate can become Plater's active label.
                     if mutedStock[name] then releaseDuplicate(name) end
-                    local drawn=drawCompact(name,size,x,y,nil,anchor,bar)
+                    local drawn=drawCompact(name,size,x,y,nil,anchor,bar,token,e.plate,guid)
                     if not drawn and bar then
-                        drawn=drawCompact(name,size,nil,nil,nil,name)
+                        drawn=drawCompact(name,size,nil,nil,nil,name,nil,token,e.plate,guid)
                     end
                     if drawn then
                         seen[name],ownedNames[name]=true,true
-                        holdStockName(name,token,e.plate)
+                        holdStockName(name,token,e.plate,guid)
                         for label in pairs(candidates) do
                             if label~=name then
                                 duplicates[label],ownedNames[label]=true,true
-                                holdStockName(label,token,e.plate)
+                                holdStockName(label,token,e.plate,guid)
                             end
                         end
-                        if title and title~=name and drawCompact(title,size-1,nil,nil,drawn) then
+                        local drawnTitle
+                        if title and title~=name and drawCompact(title,size-1,nil,nil,drawn,nil,nil,token,e.plate,guid) then
+                            drawnTitle=title
                             seen[title],ownedNames[title]=true,true
-                            holdStockName(title,token,e.plate)
+                            holdStockName(title,token,e.plate,guid)
+                        end
+                        -- Stable metadata receipt only; the fast pass still
+                        -- proves current native identity/eligibility and
+                        -- updates screen-root movement every old cadence.
+                        local refs=compactRefs(e.plate)
+                        if type(guid)=="string" and refs then
+                            e.fastCompact={guid=guid,name=name,title=drawnTitle,friendly=friendly,size=size,refs=refs}
                         end
                         -- Suppress only NPC health artwork, never the plate
                         -- itself (which also owns quest marks and interaction).
@@ -1735,7 +1957,7 @@ local function syncCompactNames()
                             stockHealthRegions(e.plate,duplicates)
                             for label in pairs(candidates) do
                                 duplicates[label],ownedNames[label]=true,true
-                                holdStockName(label,token,e.plate)
+                                holdStockName(label,token,e.plate,guid)
                             end
                         end
                     end
@@ -1749,7 +1971,7 @@ local function syncCompactNames()
     for plate,row in pairs(independentRaid) do
         if not raidSeen[plate] and row.marker then row.marker:Hide() end
     end
-    for label in pairs(nameLease) do if not ownedNames[label] then releaseStockName(label) end end
+    for label in pairs(nameLease) do if not ownedNames[label] and not compactLabels[label] and not mutedStock[label] then releaseStockName(label) end end
     for label in pairs(compactLabels) do
         if not seen[label] then
             local lease=ownedNames[label] and nameLease[label]
@@ -1761,6 +1983,90 @@ local function syncCompactNames()
         if not duplicates[label] or seen[label] then releaseDuplicate(label) end
     end
     for label in pairs(duplicates) do if not seen[label] and not compactLabels[label] then muteDuplicate(label) end end
+end
+
+-- Stable compact captions already have their native metadata and exact
+-- overlay leases. Between ordinary full metadata audits, retain the old
+-- .045s motion/identity cadence without re-reading every font, walking
+-- every name/health/raid region hierarchy, or writing anchored positions.
+local function fastCompactNames()
+    local now=safe(GetTime)
+    if type(now)~="number" or now~=now or now<0 or now>=math.huge or type(lastCompactAudit)~="number"
+        or lastCompactAudit~=lastCompactAudit or lastCompactAudit<0 or lastCompactAudit>=math.huge
+        or now<lastCompactAudit or now-lastCompactAudit>=.18
+        or not compactActive() or safe(InCombatLockdown)~=false then return false end
+    local size=number(AT.db.friendlyNPCNameSize,7,24,10)
+    local seen={}
+    for _,row in pairs(captionFallback)do
+        if safe(row.frame.IsShown,row.frame)==true then return false end
+    end
+    for _,row in pairs(independentRaid)do
+        if row.marker and safe(row.marker.IsShown,row.marker)==true then return false end
+    end
+    local function keepLabel(label,token,e,state)
+        local row=compactLabels[label]
+        local owner=row and row.restoreOwner
+        if not row or row.restorePending or not owner or nameLease[label]~=owner or owner.releasing
+            or owner.token~=token or owner.plate~=e.plate or owner.guid~=state.guid
+            or safe(row.frame.IsShown,row.frame)~=true or not compactWritable(label)
+            or safe(label.GetText,label)~=row.caption or safe(label.GetAlpha,label)~=0
+            or owner.hidden and safe(label.IsShown,label)~=false
+            or row.marker and safe(row.marker.IsShown,row.marker)==true then return false end
+        if row.anchor and not measurementAllowed(row.anchor)
+            or row.underBar and (not measurementAllowed(row.underBar) or stockHealthRegions(e.plate)~=row.underBar)
+            or row.above and (not compactLabels[state.name] or compactLabels[state.name].text~=row.above) then return false end
+        if row.x~=nil and row.y~=nil and not (row.anchor or row.above or row.underBar) then
+            local x,y=screenCenter(label)
+            if not x then return false end
+            if row.x~=x or row.y~=y then
+                row.text:ClearAllPoints()
+                local ok,result=pcall(row.text.SetPoint,row.text,"CENTER",UIParent,"BOTTOMLEFT",x,y)
+                if not ok or not plain(result) or result==false then row.x,row.y=nil,nil;return false end
+                row.x,row.y=x,y
+            end
+        end
+        seen[label]=true
+        return true
+    end
+    for token,e in pairs(nameEntries)do
+        local state=e.fastCompact
+        if not state or state.size~=size or safe(C_NamePlate.GetNamePlateForUnit,token,false)~=e.plate
+            or safe(e.plate.IsForbidden,e.plate)~=false
+            or type(e.plate.IsVisible)=="function" and safe(e.plate.IsVisible,e.plate)~=true
+            or type(e.plate.IsProtected)=="function" and safe(e.plate.IsProtected,e.plate)~=false then return false end
+        for _,key in ipairs(compactRefFields)do
+            local ok,ref=pcall(function()return e.plate[key]end)
+            if not ok or not plain(ref) or ref~=state.refs[key] then return false end
+        end
+        local stock=state.refs.UnitFrame
+        if stock and type(stock.IsProtected)=="function" and safe(stock.IsProtected,stock)~=false then return false end
+        local npc,guid=isNPC(token,true)
+        if not npc or guid~=state.guid then return false end
+        local attack=safe(UnitCanAttack,"player",token)
+        local reaction=attack==nil and safe(UnitReaction,token,"player")
+        local friendly=attack==false or attack==0 or type(reaction)=="number" and reaction>=5
+            or attack==nil and safe(UnitIsFriend,"player",token)==true
+        if (not not friendly)~=(not not state.friendly) then return false end
+        if type(GetRaidTargetIndex)=="function" then
+            local ok,index=pcall(GetRaidTargetIndex,token)
+            if not ok or not plain(index) or index~=nil and index~=0 then return false end
+        end
+        if not keepLabel(state.name,token,e,state) or state.title and not keepLabel(state.title,token,e,state) then return false end
+    end
+    -- Newly removed/recycled/hidden labels and any native repaint request an
+    -- immediate normal audit in this same poll, never wait for the metadata clock.
+    for label in pairs(compactLabels)do if not seen[label] then return false end end
+    for label in pairs(mutedStock)do if not compactWritable(label) or safe(label.GetAlpha,label)~=0 then return false end end
+    for label,owner in pairs(nameLease)do
+        if not seen[label] then
+            local e=nameEntries[owner.token]
+            local state=e and e.fastCompact
+            if not state or owner.plate~=e.plate or owner.guid~=state.guid or owner.releasing
+                or not compactWritable(label) or clean(safe(label.GetText,label))~=owner.wanted
+                or owner.hidden and safe(label.IsShown,label)~=false then return false end
+        end
+    end
+    return true
 end
 
 AT.RefreshCompactNPCNames=syncCompactNames
@@ -1780,6 +2086,8 @@ local function paint(entry,beside,label,marked)
     local size=number(AT.db.vendorIconSize,16,64,34)
     f:SetSize(1,1)
     local n=math.min(3,#roles)
+    local visible=0
+    entry.paintPending=nil
     local flightSize=math.floor(size*1.14+.5)
     local span=size
     for i=1,n do if roles[i]=="flight" then span=flightSize;break end end
@@ -1792,6 +2100,7 @@ local function paint(entry,beside,label,marked)
             local drawn=roles[i]=="flight" and flightSize or size
             c.border:SetSize(drawn+3,drawn+3)
             c.border:ClearAllPoints()
+            local placed
             if beside then
                 -- Reserve a real center lane for the native world !/?.
                 -- A name string can be tiny, centered off axis or hidden;
@@ -1800,27 +2109,36 @@ local function paint(entry,beside,label,marked)
                 -- quest marker keep their existing position and visibility.
                 local gap=math.max(44,math.ceil(span*.7)+12,inset)
                 local x=-6-gap-(n-i)*(span+6)
-                c.border:SetPoint("RIGHT",f,"CENTER",x,-18)
+                placed=pointAccepted(c.border,"RIGHT",f,"CENTER",x,-18)
             elseif marked then
                 local x=-6-(n-i)*(span+6)
-                if not label or not pcall(c.border.SetPoint,c.border,"RIGHT",label,"LEFT",x,0) then
-                    c.border:SetPoint("RIGHT",f,"CENTER",x-inset,-28)
-                end
+                placed=label and pointAccepted(c.border,"RIGHT",label,"LEFT",x,0)
+                if not placed then placed=pointAccepted(c.border,"RIGHT",f,"CENTER",x-inset,-28) end
             else
                 local x=(i-(n+1)/2)*(span+6)
-                if not label or not pcall(c.border.SetPoint,c.border,"BOTTOM",label,"TOP",x,4) then
-                    c.border:SetPoint("BOTTOM",f,"TOP",x,4)
+                placed=label and pointAccepted(c.border,"BOTTOM",label,"TOP",x,4)
+                if not placed then placed=pointAccepted(c.border,"BOTTOM",f,"TOP",x,4) end
+            end
+            if not c.anchored then c.anchored=pointAccepted(c.icon,"CENTER",c.border) end
+            if placed and c.anchored then
+                c.icon:SetSize(drawn,drawn)
+                if not (AT.SetFlightMasterIcon and AT.SetFlightMasterIcon(c.icon,roles[i]=="flight")) then
+                    c.icon:SetTexCoord(.07,.93,.07,.93)
+                    if c.icon:SetTexture(base..art[roles[i]])==false then c.icon:SetTexture(base..art.vendor) end
                 end
+                c.icon:Show();c.border:Show();visible=visible+1
+            else
+                c.icon:Hide();c.border:Hide();entry.paintPending=true
             end
-            c.icon:SetSize(drawn,drawn)
-            if not (AT.SetFlightMasterIcon and AT.SetFlightMasterIcon(c.icon,roles[i]=="flight")) then
-                c.icon:SetTexCoord(.07,.93,.07,.93)
-                if c.icon:SetTexture(base..art[roles[i]])==false then c.icon:SetTexture(base..art.vendor) end
-            end
-            c.icon:Show();c.border:Show()
         else c.icon:Hide();c.border:Hide() end
     end
-    if n>0 then f:Show() else f:Hide() end
+    if visible>0 then f:Show() else f:Hide() end
+end
+local function anchorVendor(entry,plate)
+    entry.frame:ClearAllPoints()
+    entry.anchorPending=not pointAccepted(entry.frame,"BOTTOM",plate,"TOP",0,2) or nil
+    if entry.anchorPending then entry.frame:Hide();return false end
+    return true
 end
 local function update(token)
     if not active() or not tokenOK(token) then return false end
@@ -1830,12 +2148,16 @@ local function update(token)
     -- replacement is not a vendor. Also invalidate that owner's retries.
     local cached=plateCache[plate]
     if cached and cached.token and cached.token~=token then clear(cached.token) end
-    if compactActive() and isNPC(token,true) then
-        local name=textOnly(safe(UnitName,token))
-        local entry=nameEntries[token]
-        if not entry or entry.plate~=plate or (name~="" and name~=entry.labelName) then
-            nameEntries[token]={plate=plate,labelName=name}
-            syncVendorPoll()
+    if compactActive() then
+        local eligible,guid=isNPC(token,true)
+        if eligible then
+            local name=textOnly(safe(UnitName,token))
+            local entry=nameEntries[token]
+            if not entry or entry.plate~=plate or (name~="" and name~=entry.labelName)
+                or type(guid)=="string" and type(entry.guid)=="string" and guid~=entry.guid then
+                nameEntries[token]={plate=plate,labelName=name,guid=guid}
+                syncVendorPoll()
+            end
         end
     end
     local npc,guid=isNPC(token)
@@ -1844,21 +2166,21 @@ local function update(token)
     if #roles==0 then return false end
     local entry=frameFor(plate)
     if not entry then return false end
-    entry.frame:ClearAllPoints()
-    if not pcall(entry.frame.SetPoint,entry.frame,"BOTTOM",plate,"TOP",0,2) then return false end
     entry.roles,entry.labelName=roles,name or ""
     entry.npcID,entry.guid=creatureID(guid),guid
     entry.token=token;entry.identityWait=nil
-    local beside=questMarkerState(entry)
-    paint(entry,beside,vendorNameAnchor(entry))
     local previous=overlays[token]
     if previous and previous~=entry then
         previous.token,previous.nameRegion=nil,nil
         previous.frame:Hide()
     end
     overlays[token]=entry
+    if anchorVendor(entry,plate) then
+        local beside=questMarkerState(entry)
+        paint(entry,beside,vendorNameAnchor(entry))
+    end
     syncVendorPoll()
-    return true
+    return true -- exact service known; geometry may await its next legal poll
 end
 local function observeMerchant()
     if not active() then return end
@@ -1896,10 +2218,10 @@ local function added(token)
     local generation=epochs[token]
     update(token)
     if C_Timer and C_Timer.After then
-        C_Timer.After(.35,function()
+        nativeAfter(.35,function()
             if epochs[token]~=generation or not active() then return end
             if not update(token) and overlays[token] then clear(token);return end
-            C_Timer.After(1,function()
+            nativeAfter(1,function()
                 if epochs[token]==generation and active() then update(token) end
             end)
         end)
@@ -1944,10 +2266,14 @@ local function reconcileVendorOverlays(force)
         else
             local recovered=entry.identityWait~=nil
             entry.identityWait=nil
-            local beside=questMarkerState(entry)
-            local label,marked=vendorNameAnchor(entry)
-            if force or recovered or beside~=entry.beside or label~=entry.nameRegion or marked~=entry.marked then
-                paint(entry,beside,label,marked)
+            local anchored=not entry.anchorPending
+            if not anchored and combat==false then anchored=anchorVendor(entry,plate);recovered=anchored end
+            if anchored then
+                local beside=questMarkerState(entry)
+                local label,marked=vendorNameAnchor(entry)
+                if force or recovered or entry.paintPending or beside~=entry.beside or label~=entry.nameRegion or marked~=entry.marked then
+                    paint(entry,beside,label,marked)
+                end
             end
         end
     end
@@ -1979,12 +2305,17 @@ function AT.RefreshVendorIcons()
     if type(list)~="table" then return end
     for _,plate in ipairs(list) do
         if plain(plate) and plate and safe(plate.IsForbidden,plate)==false then
-            local token=plate.namePlateUnitToken
-            if not tokenOK(token) then token=plate.unitToken end
-            if not tokenOK(token) and plain(plate.UnitFrame) and plate.UnitFrame then token=plate.UnitFrame.unit end
-            -- Some stock pools omit Lua token fields or retain yesterday's
-            -- recycled token. Only accept an exact current API round-trip.
-            if tokenOK(token) and safe(C_NamePlate.GetNamePlateForUnit,token)==plate then
+            -- The stock plate GetUnit method exposes the live token even
+            -- when legacy Lua fields are omitted or retained by a recycled
+            -- frame. Validate each candidate independently so a stale
+            -- readable hint cannot mask a later exact native owner.
+            local function exact(token)
+                if tokenOK(token) and safe(C_NamePlate.GetNamePlateForUnit,token,false)==plate then return token end
+            end
+            local token=exact(safe(field(plate,"GetUnit"),plate))
+                or exact(field(plate,"namePlateUnitToken")) or exact(field(plate,"unitToken"))
+                or exact(field(field(plate,"UnitFrame"),"unit"))
+            if token then
                 if not seen[token] then added(token);seen[token]=true end
             else unmatched[plate]=true end
         end
@@ -2123,7 +2454,10 @@ function AT.InitVendorIcons()
         end
         if next(nameEntries) or next(compactLabels) or next(mutedStock) then
             nameElapsed=nameElapsed+dt
-            if nameElapsed>=.045 then nameElapsed=0;syncCompactNames() end
+            if nameElapsed>=.045 then
+                nameElapsed=0
+                if not fastCompactNames() then syncCompactNames() end
+            end
         end
         syncVendorPoll()
         if not active() or not next(overlays) then return end
@@ -2218,7 +2552,9 @@ function AT.InitVendorIcons()
         end
     end
     AT.RefreshVendorIcons()
-    if C_Timer and C_Timer.After then C_Timer.After(1,function()
+    local startDB,startOwner=AT.db,AT.char
+    if C_Timer and C_Timer.After then nativeAfter(1,function()
+        if AT.db~=startDB or AT.char~=startOwner then return end
         if active() then
             -- Plater and other options can apply saved startup CVars after NQT.
             -- Make one retry at startup, not a perpetual setting tug-of-war.

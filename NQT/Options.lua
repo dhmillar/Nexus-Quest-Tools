@@ -27,6 +27,17 @@ function AT.ScaleSettingsInput(input)
     if font and type(size)=="number" then input:SetFont(font,settingsFontSize(size),flags or "") end
 end
 
+local function ordinaryQuestID(value)
+    return (not issecretvalue or not issecretvalue(value)) and type(value)=="number"
+        and value>0 and value<=2147483647 and value%1==0 and value or nil
+end
+local function questTitle(id)
+    id=ordinaryQuestID(id)
+    local getter=C_QuestLog and C_QuestLog.GetTitleForQuestID
+    if not id or type(getter)~="function" then return end
+    local ok,title=pcall(getter,id)
+    if ok and (not issecretvalue or not issecretvalue(title)) and type(title)=="string" and title~="" then return title end
+end
 local function refreshPanel()
     if not panel or not panel:IsShown() then return end
     for key, check in pairs(checks) do
@@ -83,11 +94,14 @@ local function refreshPanel()
         local name=AT.GetTargetName and AT.GetTargetName()
         targetStatus:SetText(name and name~="" and ("Saved target: "..name..(AT.IsPartialTarget and AT.IsPartialTarget() and " (partial)" or "")) or "No target saved")
     end
-    local id = AT.GetFocusedQuestID and AT.GetFocusedQuestID()
-    local title = id and C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
-    if issecretvalue and issecretvalue(title) then title = nil end
-    status:SetText(not AT.db.enabled and "Paused" or not AT.db.autoFocus and "Nearby focus is off" or
-        (id and ("Focused: " .. (title or ("Quest #" .. id))) or "Scanning for a nearby quest..."))
+    local caption=not AT.db.enabled and "Paused" or not AT.db.autoFocus and "Nearby focus is off"
+    if not caption then
+        local ok,raw=pcall(AT.GetFocusedQuestID)
+        local id=ok and ordinaryQuestID(raw)
+        local title=id and questTitle(id)
+        caption=id and ("Focused: "..(title or ("Quest #"..id))) or "Scanning for a nearby quest..."
+    end
+    status:SetText(caption)
 end
 
 AT.OnHunterAmmoPreviewChanged=refreshPanel
@@ -97,7 +111,16 @@ local function setGlobalEnabled(value)
     -- Close with the current setting so Guide can park an accepted Follow
     -- with the same ownership checks as the ordinary window close.
     if AT.db.enabled and not value and AT.CloseLevelGuideForPause then AT.CloseLevelGuideForPause() end
+    local changed=AT.db.enabled~=value
     AT.db.enabled=value
+    -- Every actual global pause/resume entry point owns these existing
+    -- lifecycles, including the minimap button. Retire pending party chat
+    -- before an unrelated refresh can delay it; retire the secure bag
+    -- alerts through their existing native-safe owner (also the clam).
+    if changed then
+        if type(AT.RefreshRankQuestAnnouncements)=="function" then pcall(AT.RefreshRankQuestAnnouncements) end
+        if type(AT.RefreshQuestStartItemAlert)=="function" then pcall(AT.RefreshQuestStartItemAlert) end
+    end
     if AT.RefreshLevelGuideEventLifecycle then AT.RefreshLevelGuideEventLifecycle() end
 end
 
@@ -621,8 +644,8 @@ local function buildPanel()
                 if not was and AT.db[key] and AT.ResetTownServicesPosition then AT.ResetTownServicesPosition() end
                 if AT.UpdateTownServicesVisibility then AT.UpdateTownServicesVisibility() end
             end
-            if (key == "rankQuestPartyAnnouncements" or key == "enabled") and AT.RefreshRankQuestAnnouncements then AT.RefreshRankQuestAnnouncements() end
-            if (key == "questStartItemAlert" or key == "enabled") and AT.RefreshQuestStartItemAlert then AT.RefreshQuestStartItemAlert() end
+            if key == "rankQuestPartyAnnouncements" and AT.RefreshRankQuestAnnouncements then AT.RefreshRankQuestAnnouncements() end
+            if key == "questStartItemAlert" and AT.RefreshQuestStartItemAlert then AT.RefreshQuestStartItemAlert() end
             updateState()
             if key=="showQuestRoute" and was~=AT.db[key] and AT.RefreshLevelGuideRoutingSetting then
                 AT.RefreshLevelGuideRoutingSetting()
@@ -1348,10 +1371,7 @@ function AT.InitOptions()
             local slots=AT.GetTrackingOrderSlots and AT.GetTrackingOrderSlots()
             if type(slots)~="table" or #slots==0 then AT.Say("Tracking order is empty.");return end
             local function titleFor(id)
-                local get=C_QuestLog and C_QuestLog.GetTitleForQuestID
-                local ok,title=pcall(get,id)
-                if ok and (not issecretvalue or not issecretvalue(title)) and type(title)=="string" and title~="" then return title end
-                return "Quest #"..id
+                return questTitle(id) or (ordinaryQuestID(id) and ("Quest #"..id) or "Unknown quest")
             end
             for _,slot in ipairs(slots) do
                 local active=slot.active or {}
@@ -1370,14 +1390,13 @@ function AT.InitOptions()
         elseif command == "excluded" then
             local ids = {}
             for id, excluded in pairs(AT.char.excludedQuests or {}) do
-                if type(id) == "number" and excluded then ids[#ids + 1] = id end
+                if ordinaryQuestID(id) and (not issecretvalue or not issecretvalue(excluded)) and excluded then ids[#ids + 1] = id end
             end
             table.sort(ids)
             if #ids == 0 then AT.Say("No quests are excluded."); return end
             AT.Say("Excluded quests. Use /at include ID to re-enable one.")
             for _, id in ipairs(ids) do
-                local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
-                if issecretvalue and issecretvalue(title) then title = nil end
+                local title=questTitle(id)
                 AT.Say("#" .. id .. (type(title) == "string" and ("  " .. title) or ""))
             end
         elseif panel:IsShown() then panel:Hide() else panel:Show() end
@@ -1397,12 +1416,26 @@ function AT.InitOptions()
     AT.RefreshOptions = refreshPanel
     local visibleTicker
     panel:HookScript("OnShow",function()
-        if not visibleTicker and C_Timer and C_Timer.NewTicker then
-            visibleTicker=C_Timer.NewTicker(1.5,refreshPanel)
+        if visibleTicker or not C_Timer or type(C_Timer.NewTicker)~="function" then return end
+        local ticket={}
+        visibleTicker=ticket
+        local ok,handle=pcall(C_Timer.NewTicker,1.5,function()
+            if visibleTicker==ticket and panel:IsShown() then refreshPanel() end
+        end)
+        local valid,canCancel=pcall(function()
+            return ok and (not issecretvalue or not issecretvalue(handle)) and handle
+                and type(handle.Cancel)=="function"
+        end)
+        if visibleTicker==ticket and valid and canCancel then ticket.handle=handle
+        else
+            if visibleTicker==ticket then visibleTicker=nil end
+            if valid and canCancel then pcall(handle.Cancel,handle) end
         end
     end)
     panel:HookScript("OnHide",function()
-        if visibleTicker then visibleTicker:Cancel();visibleTicker=nil end
+        local ticket=visibleTicker
+        visibleTicker=nil
+        if ticket and ticket.handle then pcall(ticket.handle.Cancel,ticket.handle) end
     end)
     -- Register the commands before applying optional UI integrations.
     -- Core still reports any settings error from the initial refresh.

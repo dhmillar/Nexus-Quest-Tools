@@ -17,56 +17,6 @@ end
 function AT.NoteSmartMacroExecuted()
     if pending then pending.ran=true end
 end
-function AT.RefreshSmartTargetButton()
-    if not smartButton or InCombatLockdown() then return end
-    if AT.db and AT.db.enabled~=false then
-        smartButton:Show()
-    else
-        smartButton:Hide()
-    end
-end
-
--- Session-only redirect of stock bar keys whose current slot
--- contains the owned macro. It never changes saved game keybindings.
-local routing
-local stockBars={
-    {"ActionButton","ACTIONBUTTON"}, {"MultiBarBottomLeftButton","MULTIACTIONBAR1BUTTON"},
-    {"MultiBarBottomRightButton","MULTIACTIONBAR2BUTTON"}, {"MultiBarRightButton","MULTIACTIONBAR3BUTTON"},
-    {"MultiBarLeftButton","MULTIACTIONBAR4BUTTON"}, {"MultiBar5Button","MULTIACTIONBAR5BUTTON"},
-    {"MultiBar6Button","MULTIACTIONBAR6BUTTON"}, {"MultiBar7Button","MULTIACTIONBAR7BUTTON"},
-}
-local function refreshBarKeys()
-    if not routing or InCombatLockdown() then return 0 end
-    ClearOverrideBindings(routing)
-    if not (AT.db and AT.db.enabled~=false and AT.char) then return 0 end
-    local applied={}
-    for _,bar in ipairs(stockBars) do
-        for i=1,12 do
-            local btn=_G[bar[1]..i]
-            local action=btn and btn.action
-            if type(action)=="number" and not (issecretvalue and issecretvalue(action)) then
-                local kind,id=GetActionInfo(action)
-                if kind=="macro" and AT.IsOwnTargetMacro(id) then
-                    local command=bar[2]..i
-                    local k1,k2=GetBindingKey(command)
-                    for _,key in pairs({k1,k2}) do
-                        if key and not applied[key] and GetBindingAction(key,true)==command then
-                            SetOverrideBindingClick(routing,false,key,NAME,"LeftButton")
-                            applied[key]=true
-                        end
-                    end
-                end
-            end
-        end
-    end
-    local count=0
-    for _ in pairs(applied) do count=count+1 end
-    return count
-end
-function AT.RefreshSmartTargetBarKeys() return refreshBarKeys() end
-
-local INERT = "/stopmacro"
-local OOC = "/stopmacro [combat]"
 local function readable(value)
     return not (issecretvalue and issecretvalue(value))
 end
@@ -84,6 +34,67 @@ local function read(api, ...)
     return first,second,third,fourth
 end
 
+local function unlocked()
+    return read(InCombatLockdown)==false
+end
+local function nativeWrite(fn,...)
+    if not unlocked() or type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and readable(result) and result~=false
+end
+function AT.RefreshSmartTargetButton()
+    if not smartButton or not unlocked() then return end
+    if AT.db and AT.db.enabled~=false then
+        smartButton:Show()
+    else
+        smartButton:Hide()
+    end
+end
+
+-- Session-only redirect of stock bar keys whose current slot
+-- contains the owned macro. It never changes saved game keybindings.
+local routing
+local stockBars={
+    {"ActionButton","ACTIONBUTTON"}, {"MultiBarBottomLeftButton","MULTIACTIONBAR1BUTTON"},
+    {"MultiBarBottomRightButton","MULTIACTIONBAR2BUTTON"}, {"MultiBarRightButton","MULTIACTIONBAR3BUTTON"},
+    {"MultiBarLeftButton","MULTIACTIONBAR4BUTTON"}, {"MultiBar5Button","MULTIACTIONBAR5BUTTON"},
+    {"MultiBar6Button","MULTIACTIONBAR6BUTTON"}, {"MultiBar7Button","MULTIACTIONBAR7BUTTON"},
+}
+local function refreshBarKeys()
+    if not routing or not unlocked() then return 0 end
+    -- These are this addon's temporary override bindings only. Never
+    -- clear or replace them through a rejected/opaque native combat API.
+    if not nativeWrite(ClearOverrideBindings,routing) then return 0 end
+    if not (AT.db and AT.db.enabled~=false and AT.char) then return 0 end
+    local applied={}
+    for _,bar in ipairs(stockBars) do
+        for i=1,12 do
+            local btn=_G[bar[1]..i]
+            local action=read(function()return readable(btn) and btn and btn.action end)
+            if type(action)=="number" and action>0 and action%1==0 then
+                local kind,id=read(GetActionInfo,action)
+                if kind=="macro" and type(id)=="number" and read(AT.IsOwnTargetMacro,id)==true then
+                    local command=bar[2]..i
+                    local k1,k2=read(GetBindingKey,command)
+                    for _,key in pairs({k1,k2}) do
+                        if type(key)=="string" and key~="" and not applied[key]
+                            and read(GetBindingAction,key,true)==command
+                            and nativeWrite(SetOverrideBindingClick,routing,false,key,NAME,"LeftButton") then
+                            applied[key]=true
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local count=0
+    for _ in pairs(applied) do count=count+1 end
+    return count
+end
+function AT.RefreshSmartTargetBarKeys() return refreshBarKeys() end
+
+local INERT = "/stopmacro"
+local OOC = "/stopmacro [combat]"
 local function finite(v)
     return type(v)=="number" and v==v and v>-math.huge and v<math.huge
 end
@@ -122,13 +133,13 @@ end
 
 local function candidate(unit,ctx,scope)
     if read(UnitExists, unit) ~= true or read(UnitIsPlayer, unit) ~= false
-        or read(UnitIsDeadOrGhost, unit) ~= false then return end
+        or read(UnitIsDeadOrGhost, unit) ~= false or read(UnitPlayerControlled,unit)~=false then return end
     local attack=read(UnitCanAttack,"player",unit)
     if type(attack)~="boolean" or not attack and not scope then return end
     if scope then
         local guid=read(UnitGUID,unit)
         local npc=type(guid)=="string" and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
-        if npc~=scope.npc or read(UnitName,unit)~=scope.name or read(UnitPlayerControlled,unit)~=false then return end
+        if npc~=scope.npc or read(UnitName,unit)~=scope.name then return end
     end
     local tapped=read(UnitIsTapDenied,unit)
     if tapped~=false then return nil, tapped==true and "tagged by another group" or "tap status unavailable" end
@@ -254,7 +265,7 @@ local function prepare()
 end
 
 local function initialize()
-    if InCombatLockdown() then return false end
+    if not unlocked() then return false end
     -- Binding receiver only: no template art, screen anchor, or mouse hitbox.
     local button=CreateFrame("Button",NAME,UIParent,"SecureActionButtonTemplate")
     button:Hide()
@@ -267,10 +278,10 @@ local function initialize()
     button:SetAttribute("macrotext",INERT)
     button:SetScript("PreClick",function(self,physicalButton,down)
         pending=nil
-        if InCombatLockdown() then lastPress="Press was in combat; no safe target change was attempted."; return end
+        if not unlocked() then lastPress="No confirmed out-of-combat state; no safe target change was attempted."; return end
         self:SetAttribute("macrotext",INERT)
         self:SetAttribute("*macrotext1",INERT)
-        if down or physicalButton~="LeftButton" then return end
+        if not readable(down) or not readable(physicalButton) or down or physicalButton~="LeftButton" then return end
         local ok,body,item,note=pcall(prepare)
         if not ok then lastPress="Could not prepare a secure action."; return end
         if not body then
@@ -290,7 +301,7 @@ local function initialize()
         self:SetAttribute("*macrotext1",body)
     end)
     button:SetScript("PostClick",function(self)
-        if not InCombatLockdown() then
+        if unlocked() then
             self:SetAttribute("macrotext",INERT)
             self:SetAttribute("*macrotext1",INERT)
         end
@@ -315,23 +326,37 @@ local function initialize()
                     ..(press.wantsPing and (press.assist and "Assist ping requested." or "Attack ping requested.") or "Ping disabled.")
             end
         end
-        if C_Timer and C_Timer.After then C_Timer.After(.25,report) else report() end
+        if C_Timer and type(C_Timer.After)=="function" then
+            local ok,result=pcall(C_Timer.After,.25,report)
+            if not ok or not readable(result) or result==false then report() end
+        else report() end
     end)
     smartButton=button
     if RegisterStateDriver and SetOverrideBindingClick and ClearOverrideBindings
         and GetActionInfo and GetBindingKey and GetBindingAction then
         local owner=CreateFrame("Frame",nil,UIParent,"SecureHandlerStateTemplate")
         owner:SetAttribute("_onstate-nqtcombat", 'if newstate == "combat" then self:ClearBindings() end')
-        local ok=pcall(RegisterStateDriver,owner,"nqtcombat","[combat] combat; peace")
-        if ok then
+        local ok,result=pcall(RegisterStateDriver,owner,"nqtcombat","[combat] combat; peace")
+        if ok and readable(result) and result~=false then
             routing=owner
             for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","ACTIONBAR_SLOT_CHANGED",
                 "ACTIONBAR_PAGE_CHANGED","UPDATE_BINDINGS","UPDATE_MACROS","UPDATE_BONUS_ACTIONBAR",
                 "UPDATE_OVERRIDE_ACTIONBAR","UPDATE_VEHICLE_ACTIONBAR"}) do
                 pcall(owner.RegisterEvent,owner,event)
             end
+            local pendingKeys
             owner:SetScript("OnEvent",function()
-                if C_Timer and C_Timer.After then C_Timer.After(0,refreshBarKeys) else refreshBarKeys() end
+                if not unlocked() or pendingKeys then return end
+                if not (C_Timer and type(C_Timer.After)=="function") then refreshBarKeys();return end
+                local ticket,arming={},true
+                pendingKeys=ticket
+                local ok,result=pcall(C_Timer.After,0,function()
+                    if pendingKeys~=ticket then return end
+                    pendingKeys=nil
+                    if not arming then refreshBarKeys() end
+                end)
+                arming=false
+                if pendingKeys==ticket and (not ok or not readable(result) or result==false) then pendingKeys=nil end
             end)
             refreshBarKeys()
         end
@@ -355,10 +380,15 @@ end
 local init=CreateFrame("Frame")
 init:RegisterEvent("PLAYER_LOGIN")
 init:SetScript("OnEvent",function(self,event)
-    if initialize() then
-        self:UnregisterEvent(event)
-    elseif event=="PLAYER_LOGIN" then
-        self:UnregisterEvent(event)
-        self:RegisterEvent("PLAYER_REGEN_ENABLED")
+    if smartButton or initialize() then
+        for _,e in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED"})do
+            pcall(self.UnregisterEvent,self,e)
+        end
+    else
+        -- A cold native combat-status read is not permission to create a
+        -- protected button. Retry a real later login/world/combat event.
+        if event=="PLAYER_LOGIN" then pcall(self.UnregisterEvent,self,event) end
+        pcall(self.RegisterEvent,self,"PLAYER_REGEN_ENABLED")
+        pcall(self.RegisterEvent,self,"PLAYER_ENTERING_WORLD")
     end
 end)

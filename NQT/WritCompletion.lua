@@ -34,6 +34,13 @@ end
 local function enabled()
     return AT.db and AT.db.enabled ~= false and AT.db.writCompletion == true
 end
+local function ordinary(v)return not issecretvalue or not issecretvalue(v) end
+local function write(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and ordinary(result) and result~=false
+end
+local function unlocked()return call(InCombatLockdown)==false end
 
 local function completed(item)
     if not enabled() then return false end
@@ -48,6 +55,7 @@ end
 AT.IsCompletedWritItem=completed
 
 local overlays = setmetatable({}, {__mode="k"})
+local overlayReady,overlayIcon=setmetatable({}, {__mode="k"}),setmetatable({}, {__mode="k"})
 local hooked = setmetatable({}, {__mode="k"})
 local tooltips = setmetatable({}, {__mode="k"})
 local bagOwners = setmetatable({}, {__mode="k"})
@@ -64,7 +72,7 @@ end
 
 local function hide(owner)
     local overlay = owner and overlays[owner]
-    if overlay then overlay:Hide() end
+    if overlay then write(overlay.Hide,overlay) end
 end
 
 local function hideFromHook(owner)
@@ -72,20 +80,30 @@ local function hideFromHook(owner)
 end
 
 local function paint(owner, icon, item)
-    if not owner then return end
-    if not icon or not completed(item) or call(owner.IsVisible,owner)~=true or call(icon.IsShown,icon)==false then
+    if not ordinary(owner) or not owner then return end
+    if not ordinary(icon) or not icon or not completed(item) or call(owner.IsVisible,owner)~=true
+        or type(owner.IsForbidden)=="function" and call(owner.IsForbidden,owner)~=false
+        or call(icon.IsShown,icon)~=true then
         hide(owner);return
     end
-    local overlay = overlays[owner]
+    local overlay=overlays[owner]
     if not overlay then
-        if call(InCombatLockdown) or type(owner.CreateTexture)~="function" then return end
-        overlay = owner:CreateTexture(nil,"OVERLAY",nil,7)
-        overlay:SetTexture(cleanTexture)
-        overlays[owner] = overlay
+        if not unlocked() or type(owner.CreateTexture)~="function" then return end
+        overlay=call(owner.CreateTexture,owner,nil,"OVERLAY",nil,7)
+        if not overlay then return end
+        overlays[owner]=overlay
+        write(overlay.Hide,overlay)
     end
-    overlay:ClearAllPoints()
-    overlay:SetAllPoints(icon)
-    overlay:Show()
+    if not overlayReady[owner] then
+        if not unlocked() or not write(overlay.SetTexture,overlay,cleanTexture) then hide(owner);return end
+        overlayReady[owner]=true
+    end
+    if overlayIcon[owner]~=icon then
+        if not unlocked() or not write(overlay.ClearAllPoints,overlay)
+            or not write(overlay.SetAllPoints,overlay,icon) then hide(owner);return end
+        overlayIcon[owner]=icon
+    end
+    write(overlay.Show,overlay)
 end
 
 local function paintBag(button)
@@ -117,7 +135,7 @@ local function visitBag(button)
     if not button or type(button.GetBagID)~="function" or type(button.GetID)~="function"
         or call(button.IsVisible,button)~=true or bagOwners[button] then return end
     bagOwners[button]=true
-    if not hooked[button] and not call(InCombatLockdown) then
+    if not hooked[button] and unlocked() then
         hooked[button]=true
         hook(button,"Update",paintBag)
         if type(button.HookScript)=="function" then
@@ -132,7 +150,7 @@ end
 
 local function visitBagFrame(frame)
     if not frame then return end
-    if not hooked[frame] and not call(InCombatLockdown) then
+    if not hooked[frame] and unlocked() then
         hooked[frame]=true
         hook(frame,"UpdateItems",invalidateBags)
         if type(frame.HookScript)=="function" then
@@ -142,7 +160,9 @@ local function visitBagFrame(frame)
     end
     if call(frame.IsVisible,frame)~=true then return end
     if type(frame.EnumerateValidItems)=="function" then
-        for _,button in frame:EnumerateValidItems() do visitBag(button) end
+        -- A temporarily unreadable native container can invalidate only its
+        -- own rows. Let other positively readable bags finish the same sweep.
+        pcall(function() for _,button in frame:EnumerateValidItems() do visitBag(button) end end)
     end
     local name=call(frame.GetName,frame)
     if type(name)=="string" then
@@ -160,7 +180,7 @@ local function refreshBags()
     for i=1,(NUM_CONTAINER_FRAMES or 13) do visitBagFrame(_G["ContainerFrame"..i]) end
     if AT.VisitBaganatorBackpacks and AT.VisitBaganatorBagButtons then
         AT.VisitBaganatorBackpacks(function(frame)
-            if hooked[frame] or call(InCombatLockdown) then return end
+            if hooked[frame] or not unlocked() then return end
             local hookedFrame=hook(frame,"OnFinished",invalidateBags)
             if type(frame.HookScript)=="function" then
                 hookedFrame=pcall(frame.HookScript,frame,"OnHide",invalidateBags) or hookedFrame
@@ -173,7 +193,7 @@ local function refreshBags()
     local q=_G.EnhanceQoL
     local bags=q and q.Bags
     local core=bags and bags.Core
-    if core and not hooked[core] and not call(InCombatLockdown) then
+    if core and not hooked[core] and unlocked() then
         hooked[core]=hook(core,"AssignStableButtonsToLayout",invalidateBags) and true or nil
     end
     local state=bags and bags.variables and bags.variables.state
@@ -200,6 +220,7 @@ local function addTooltip(tooltip, id)
 end
 
 local function hookTooltips()
+    if not unlocked() then return end
     for _,tip in pairs({_G.GameTooltip,_G.ItemRefTooltip}) do
         if not hooked[tip] then
             hooked[tip]=true
@@ -264,11 +285,11 @@ local function refreshClassicAuction()
         classicIcons=setmetatable({}, {__mode="k"})
         return
     end
-    if not hooked[browse] then
+    if not hooked[browse] and unlocked() then
         hooked[browse]=true
         watchHide(browse,function() for owner in pairs(classicIcons) do hide(owner) end end)
     end
-    if classicHook~=_G.AuctionFrameBrowse_Update and hooksecurefunc and type(_G.AuctionFrameBrowse_Update)=="function" then
+    if unlocked() and classicHook~=_G.AuctionFrameBrowse_Update and hooksecurefunc and type(_G.AuctionFrameBrowse_Update)=="function" then
         local token={}
         local ok=pcall(hooksecurefunc,"AuctionFrameBrowse_Update",function()
             if not enabled() or auctionClosed or classicToken~=token or classicHook~=_G.AuctionFrameBrowse_Update then return end
@@ -340,7 +361,7 @@ local function visitCells(row,depth)
     if not row or call(row.IsVisible,row)~=true then return end
     if type(row.UpdateDisplay)=="function" and type(row.ClearDisplay)=="function" and row.Icon then
         modernOwners[row]=true
-        if not hooked[row] and not call(InCombatLockdown) then
+        if not hooked[row] and unlocked() then
             hooked[row]=true
             hook(row,"UpdateDisplay",paintCell)
             hook(row,"ClearDisplay",hideFromHook)
@@ -353,14 +374,17 @@ local function visitCells(row,depth)
         end
         paintCell(row,rowKey(row.rowData))
     elseif depth>0 and type(row.GetChildren)=="function" then
-        for _,child in ipairs({row:GetChildren()}) do visitCells(child,depth-1) end
+        local children={pcall(row.GetChildren,row)}
+        if children[1] then
+            for i=2,#children do local child=children[i];if ordinary(child) then visitCells(child,depth-1) end end
+        end
     end
 end
 
 local function visitList(list)
     local scroll=list and list.ScrollBox
     if not scroll or call(list.IsVisible,list)~=true then return end
-    if not hooked[list] and not call(InCombatLockdown) then
+    if not hooked[list] and unlocked() then
         hooked[list]=true
         hook(list,"RefreshScrollFrame",invalidateModern)
         hook(list,"OnScrollBoxScroll",invalidateModern)
@@ -373,7 +397,7 @@ local function visitList(list)
         end
     end
     if type(scroll.ForEachFrame)=="function" then
-        scroll:ForEachFrame(function(row) visitCells(row,2) end)
+        pcall(scroll.ForEachFrame,scroll,function(row) if ordinary(row) then visitCells(row,2) end end)
     end
 end
 
@@ -393,7 +417,7 @@ local function visitDisplay(display)
     if not display or not display.ItemButton or call(display.IsVisible,display)~=true then return end
     modernDisplays[display]=display.ItemButton
     modernOwners[display.ItemButton]=true
-    if not hooked[display] and not call(InCombatLockdown) then
+    if not hooked[display] and unlocked() then
         hooked[display]=true
         hook(display,"SetItemInternal",paintDisplay)
         hook(display,"SetItemKey",paintDisplay)
@@ -416,7 +440,7 @@ local function refreshModernAuction()
     end
     local previous=modernOwners
     modernOwners,modernDisplays=setmetatable({}, {__mode="k"}),setmetatable({}, {__mode="k"})
-    if not hooked[frame] and not call(InCombatLockdown) then
+    if not hooked[frame] and unlocked() then
         hooked[frame]=true
         hook(frame,"SetDisplayMode",invalidateModern)
         watchHide(frame,clearAuction)
@@ -451,9 +475,25 @@ queueRefresh=function()
             refreshModernAuction()
         end
     end
-    if C_Timer and type(C_Timer.NewTimer)=="function" then ticket.timer=C_Timer.NewTimer(0,run)
-    elseif C_Timer and type(C_Timer.After)=="function" then C_Timer.After(0,run)
-    else run() end
+    local function arm(fn,needsCancel)
+        if type(fn)~="function" then return false end
+        local receipt={};ticket.receipt=receipt
+        local arming,premature=true,false
+        local ok,result=pcall(fn,0,function()
+            if arming then premature=true;return end
+            if scheduled==ticket and ticket.receipt==receipt then run() end
+        end)
+        arming=false
+        if ok and ordinary(result) and result~=false and not premature then
+            if not needsCancel then return true end
+            local got,cancel=pcall(function()return result and result.Cancel end)
+            if got and type(cancel)=="function" then ticket.timer=result;return true end
+        end
+        ticket.receipt=nil
+        return false
+    end
+    if not C_Timer or not C_Timer.NewTimer and not C_Timer.After then run()
+    elseif not arm(C_Timer.NewTimer,true) and not arm(C_Timer.After,false) and scheduled==ticket then scheduled=nil end
 end
 
 local events={"ADDON_LOADED","BAG_OPEN","BAG_UPDATE_DELAYED","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED",

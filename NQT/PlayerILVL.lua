@@ -35,6 +35,7 @@ local function current(r)
 end
 local function shown(f) return f and f:IsShown() end
 local function combat() return safe(InCombatLockdown)==true end
+local function outOfCombat() return safe(InCombatLockdown)==false end
 local function canRead()
     return C_PaperDollInfo and type(C_PaperDollInfo.GetInspectItemLevel)=="function"
         and type(NotifyInspect)=="function" and type(CanInspect)=="function"
@@ -55,17 +56,47 @@ local function inspectBusy()
     return inspectVisible(InspectFrame) or inspectVisible(InspectPaperDollFrame)
         or (inspectVisible(PlayerSpellsFrame) and safe(PlayerSpellsFrame.IsInspecting,PlayerSpellsFrame)==true)
 end
+-- Only an accepted native asynchronous timer owns a worker/expiry
+-- callback; a rejected, cancelled or premature closure is never a reason
+-- to inspect or read another player's cached result.
+local function armTimer(delay,run)
+    if not C_Timer then return end
+    local function try(fn,needsCancel)
+        if type(fn)~="function" then return end
+        local ticket={armed=false}
+        local ok,handle=pcall(fn,delay,function()
+            if not ticket.armed then ticket.premature=true;return end
+            run(ticket)
+        end)
+        if not ok or not plain(handle) or handle==false then return end
+        if needsCancel then
+            local valid,canCancel=pcall(function()return handle and type(handle.Cancel)=="function" end)
+            if not valid or not canCancel then return end
+            if ticket.premature then safe(handle.Cancel,handle);return end
+            ticket.handle=handle
+        elseif ticket.premature then return end
+        ticket.armed=true
+        return ticket
+    end
+    return try(C_Timer.NewTimer,true) or try(C_Timer.After,false)
+end
+local function cancelTicket(ticket)
+    if not ticket then return end
+    ticket.armed=false
+    if ticket.handle then safe(ticket.handle.Cancel,ticket.handle) end
+end
 local function schedule(delay)
-    if not active or timer or not C_Timer or not C_Timer.NewTimer then return end
+    if not active or timer then return end
     local g=generation
-    timer=C_Timer.NewTimer(delay or .05,function()
-        if g~=generation then return end
+    timer=armTimer(delay or .05,function(ticket)
+        if g~=generation or timer~=ticket then return end
         timer,busyTimer=nil,nil;worker()
     end)
 end
 local function clearTimer()
-    if timer then timer:Cancel();timer=nil end
-    busyTimer=nil
+    local old=timer
+    timer,busyTimer=nil,nil
+    cancelTicket(old)
 end
 local function add(unit,nameProof)
     local guid=id(unit)
@@ -192,7 +223,7 @@ local function status(r)
     if pending and pending.guid==r.guid then return "Inspecting..." end
     if r.unit=="player" or not canRead() then return "Unavailable" end
     if not available(r) then return "Out of range" end
-    if combat() then return "After combat" end
+    if not outOfCombat() then return combat() and "After combat" or "Unavailable" end
     if inspectBusy() then return "Inspect in use" end
     if tried(r) then return "Unavailable" end
     if not attemptable(r) then return "Unavailable" end
@@ -428,8 +459,9 @@ end
 -- One timer tracks only the earliest visible positive result. It never issues
 -- an inspection directly; the ordinary worker retains cadence and ownership.
 local function clearExpiry()
-    if expiryTimer then expiryTimer:Cancel() end
+    local old=expiryTimer
     expiryTimer,expiryAt=nil,nil
+    cancelTicket(old)
 end
 refreshExpiry=function()
     local due
@@ -444,12 +476,11 @@ refreshExpiry=function()
     end
     if due==expiryAt and expiryTimer then return end
     clearExpiry()
-    if not due or not C_Timer or not C_Timer.NewTimer then return end
+    if not due or not C_Timer then return end
     local g,db,char=generation,AT.db,AT.char
     expiryAt=due
-    local handle
-    handle=C_Timer.NewTimer(math.max(.01,due-t),function()
-        if expiryTimer~=handle then return end
+    expiryTimer=armTimer(math.max(.01,due-t),function(ticket)
+        if expiryTimer~=ticket then return end
         expiryTimer,expiryAt=nil,nil
         if not active or generation~=g or db~=AT.db or char~=AT.char
             or db.enabled~=true or db.playerILVLEnabled~=true then return end
@@ -463,7 +494,7 @@ refreshExpiry=function()
         refreshExpiry()
         schedule()
     end)
-    expiryTimer=handle
+    if not expiryTimer then expiryAt=nil end
 end
 local hookedInspectFrames=setmetatable({},{__mode="k"})
 local function inspectClosed()
@@ -484,7 +515,7 @@ worker=function()
         if t<pending.deadline then schedule(pending.deadline-t);return end
         pending=nil
     end
-    if not canRead() or combat() then paint();return end
+    if not canRead() or not outOfCombat() then paint();return end
     if inspectBusy() then
         hookInspectClose(InspectFrame)
         hookInspectClose(InspectPaperDollFrame)
@@ -535,10 +566,12 @@ worker=function()
     pending=request
     nextInspect=t+interval
     ownRequest=true;local ok,result=pcall(NotifyInspect,r.unit);ownRequest=false
-    if not ok then pending=nil
-    elseif pending==request and plain(result) and (result==nil or result==true) then request.issued=true end
+    local accepted=ok and plain(result) and (result==nil or result==true)
+    if pending==request then
+        if accepted then request.issued=true else pending=nil end
+    end
     paint()
-    schedule(ok and timeout or interval)
+    schedule(accepted and timeout or interval)
 end
 local function preserveCombatRetry()
     local request=pending
@@ -572,10 +605,10 @@ local function event(_,e,guid)
         return
     end
     if e=="INSPECT_READY" then
-        if not plain(guid) or not pending or guid~=pending.guid then return end
+        if not plain(guid) or not pending or not pending.issued or guid~=pending.guid then return end
         local r=roster[guid]
         pending=nil;clearTimer()
-        if r and id(r.unit)==guid and not inspectBusy() and not combat() then
+        if r and id(r.unit)==guid and not inspectBusy() and outOfCombat() then
             local value=level(safe(C_PaperDollInfo and C_PaperDollInfo.GetInspectItemLevel,r.unit))
             if value then
                 cache[guid]={value=value,untilTime=now()+ttl}

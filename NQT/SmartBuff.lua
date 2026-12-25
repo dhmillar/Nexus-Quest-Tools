@@ -743,10 +743,24 @@ local function refreshBuffWatch(reminders,hunter,restore)
             watching[event]=nil
         end
     end
-    if reminders and not reminderTicker and C_Timer and C_Timer.NewTicker then
-        reminderTicker=C_Timer.NewTicker(2,function() AT.RefreshSmartBuff() end)
+    if reminders and not reminderTicker and C_Timer and type(C_Timer.NewTicker)=="function" then
+        local ticket={}
+        reminderTicker=ticket
+        local ok,handle=pcall(C_Timer.NewTicker,2,function()
+            if reminderTicker==ticket and ticket.handle and AT.db and AT.db.enabled~=false
+                and AT.db.smartBuffEnabled==true then AT.RefreshSmartBuff() end
+        end)
+        local valid,canCancel=pcall(function()
+            return ok and ordinary(handle) and handle and type(handle.Cancel)=="function"
+        end)
+        if reminderTicker==ticket and valid and canCancel then ticket.handle=handle
+        else
+            if reminderTicker==ticket then reminderTicker=nil end
+            if valid and canCancel then pcall(handle.Cancel,handle) end
+        end
     elseif not reminders and reminderTicker then
-        reminderTicker:Cancel();reminderTicker=nil
+        local ticket=reminderTicker;reminderTicker=nil
+        if ticket.handle then pcall(ticket.handle.Cancel,ticket.handle) end
     end
     if not reminders and not hunter and queued then callbackGen=callbackGen+1;queued=nil end
 end
@@ -936,12 +950,16 @@ function AT.InitSmartBuff()
         end
         if event=="PLAYER_TARGET_CHANGED" or event=="UNIT_TARGET" then return end
         if (not AT.db.smartBuffEnabled and not hunter) or queued or not (C_Timer and C_Timer.After) then return end
-        queued=true
+        local ticket,arming={},true
+        queued=ticket
         local gen=callbackGen
-        C_Timer.After(.3,function()
-            if gen~=callbackGen then return end
-            queued=nil;AT.RefreshSmartBuff()
+        local ok,result=pcall(C_Timer.After,.3,function()
+            if gen~=callbackGen or queued~=ticket then return end
+            queued=nil
+            if not arming then AT.RefreshSmartBuff() end
         end)
+        arming=false
+        if queued==ticket and (not ok or not ordinary(result) or result==false) then queued=nil end
     end)
     AT.RefreshSmartBuff()
 end

@@ -23,6 +23,9 @@ local K={
         lines={{-16,-3,16,-3},{16,-3,10,-9},{10,-9,-12,-9},{-12,-9,-16,-3},
             {0,-3,0,13},{0,13,-10,-1},{-10,-1,0,-1},{2,10,11,-1},{11,-1,2,-1},
             {-15,-13,-7,-14},{-7,-14,1,-13},{1,-13,9,-14},{9,-14,15,-13}}},
+    skycutter={badge="SKYCUTTER",action="Board skycutter to ",accent={.70,.82,1,1},
+        lines={{-16,-4,16,-4},{16,-4,10,-10},{10,-10,-10,-10},{-10,-10,-16,-4},
+            {0,-4,0,14},{0,14,-12,-1},{-12,-1,0,-1},{3,10,13,-1},{13,-1,3,-1}}},
     zeppelin={badge="ZEPPELIN",action="Board zeppelin to ",accent={1,.67,.31,1},
         lines={{-17,3,-12,10},{-12,10,9,10},{9,10,17,4},{17,4,17,0},{17,0,10,-5},
             {10,-5,-11,-5},{-11,-5,-17,0},{-17,0,-17,3},{-9,-5,-6,-10},{-6,-10,7,-10},
@@ -72,6 +75,7 @@ local function decode(p)
     if not key(r) or not integer(j,0,9007199254740991) or not key(l) or not K[k]
         or (s~="approach" and s~="boarding" and s~="aboard" and s~="complete") then return end
     local d={routeKey=r,jobID=j,legKey=l,kind=k,stage=s,approachOnly=field(p,"approachOnly")==true}
+    d.connectionOnly=d.approachOnly and k=="flight" and field(p,"connectionOnly")==true
     if s=="approach" or s=="boarding" then
         d.board,d.land=point(field(p,"board")),point(field(p,"land"))
         if not d.board or not d.land then return end
@@ -137,9 +141,10 @@ local function button(parent,text,bg,hot,callback,tip)
     edge:SetPoint("BOTTOMLEFT");edge:SetPoint("BOTTOMRIGHT")
     local t=label(b,12,C.ink)
     t:SetPoint("CENTER");t:SetJustifyH("CENTER");t:SetText(text);b.caption=t
+    b.tipTitle,b.tipText=text,tip
     b:SetScript("OnEnter",function(self)
         if self.available~=false then self.surface:SetColorTexture(unpack(hot)) end
-        if tip then tooltip(self,text,tip) end
+        if self.tipText then tooltip(self,self.tipTitle,self.tipText) end
     end)
     b:SetScript("OnLeave",function(self)
         self.surface:SetColorTexture(unpack(bg));hideTip(self)
@@ -332,36 +337,43 @@ render=function()
     if not p or not activeLeg() or hiddenLegs[p.legKey] or onTaxi() then fade(false);return end
     if not construct() then return end
     local spec=K[p.kind]
-    local status=notice or (not outOfCombat() and (p.approachOnly and "Final boarding path not mapped. Controls available after combat." or "Map and walking controls available after combat.")
+    local status=notice or (not outOfCombat() and (p.connectionOnly and "Flight connection. Controls available after combat."
+        or p.approachOnly and "Final boarding path not mapped. Controls available after combat." or "Map and walking controls available after combat.")
+        or p.connectionOnly and "Flight connection. Continue the route after landing."
         or p.approachOnly and "Final boarding and arrival paths are not mapped. Board manually." or "")
     -- Route refreshes may update distance/ETA frequently. Avoid relayout,
     -- font measurement, frame creation and point writes for stable content.
     if painted and painted.kind==p.kind and painted.faction==p.faction and painted.mode==mode
-        and painted.board==p.board.name and painted.land==p.land.name and painted.status==status and painted.approachOnly==p.approachOnly and painted.stage==p.stage then
+        and painted.board==p.board.name and painted.land==p.land.name and painted.status==status and painted.approachOnly==p.approachOnly and painted.connectionOnly==p.connectionOnly and painted.stage==p.stage then
         if mode~="minimized" then
             setText(ui.distance,distanceText(p.distanceYards));setText(ui.eta,etaText(p.etaSeconds))
         end
         fade(true);return
     end
-    painted={kind=p.kind,faction=p.faction,mode=mode,board=p.board.name,land=p.land.name,status=status,approachOnly=p.approachOnly,stage=p.stage}
+    painted={kind=p.kind,faction=p.faction,mode=mode,board=p.board.name,land=p.land.name,status=status,approachOnly=p.approachOnly,connectionOnly=p.connectionOnly,stage=p.stage}
     local accent=p.faction=="Alliance" and {.38,.65,1,1} or p.faction=="Horde" and {.96,.38,.34,1} or spec.accent
     ui.accent:SetColorTexture(unpack(accent))
     if mode=="minimized" then
-        setText(ui.heading,spec.badge..(p.approachOnly and "  ·  APPROACH ONLY" or "  ·  NEXT LEG"))
+        setText(ui.heading,spec.badge..(p.connectionOnly and "  ·  CONNECTION" or p.approachOnly and "  ·  APPROACH ONLY" or "  ·  NEXT LEG"))
         setText(ui.min.caption,"+");ui.body:Hide();popup:SetHeight(34)
         fade(true);return
     end
     ui.body:Show();setText(ui.heading,"NQT  /  NEXT TRANSIT");setText(ui.min.caption,"-")
+    ui.skip.tipTitle=p.connectionOnly and "Skip flight (walk instead)" or "Skip transit (walk instead)"
+    ui.skip.tipText=p.connectionOnly and "Walk to the next transport connection instead of taking this flight."
+        or "Ask the routing engine for a walking-only route to the same destination."
+    setText(ui.skip.caption,ui.skip.tipTitle)
     for k,v in pairs(ui.icons)do v:SetShown(k==p.kind) end
     ui.badgeFill:SetColorTexture(spec.accent[1]*.21,spec.accent[2]*.21,spec.accent[3]*.21,1)
     ui.badgeText:SetTextColor(unpack(spec.accent));setText(ui.badgeText,spec.badge)
     local inner=width-26
     local actionWidth=inner-59
-    setText(ui.action,p.approachOnly and (p.stage=="boarding" and "Board manually toward "..p.land.name or "Walk to "..p.board.name) or spec.action..p.land.name)
-    setText(ui.boardTag,p.approachOnly and "BOARDING APPROACH" or "BOARDING HUB")
+    setText(ui.action,p.connectionOnly and (p.stage=="boarding" and "Take flight to "..p.land.name or "Walk to "..p.board.name)
+        or p.approachOnly and (p.stage=="boarding" and "Board manually toward "..p.land.name or "Walk to "..p.board.name) or spec.action..p.land.name)
+    setText(ui.boardTag,p.approachOnly and not p.connectionOnly and "BOARDING APPROACH" or "BOARDING HUB")
     setText(ui.landTag,p.approachOnly and "ARRIVAL HUB" or "DESTINATION HUB")
-    setText(ui.distanceTag,p.approachOnly and "TO APPROACH" or "TO BOARDING POINT")
-    setText(ui.etaTag,p.approachOnly and "ETA TO APPROACH" or "ETA TO BOARD")
+    setText(ui.distanceTag,p.approachOnly and not p.connectionOnly and "TO APPROACH" or "TO BOARDING POINT")
+    setText(ui.etaTag,p.approachOnly and not p.connectionOnly and "ETA TO APPROACH" or "ETA TO BOARD")
     local ah=measured(ui.action,actionWidth,22)
     place(ui.action,ui.body,70,34,actionWidth,ah)
     local dy=math.max(65,34+ah+10)
@@ -426,6 +438,17 @@ end
 -- floating advice should stay suppressed even when this leg is minimized,
 -- dismissed or boarded. A nil payload with jobID is a terminal clear for
 -- that job; only a newer job can publish another leg afterwards.
+-- A temporarily unverified target/pose is not terminal cancellation.
+-- Preserve the existing job and dismissal/boarding receipts but clear
+-- visibility and actionable ownership until the exact job republishes.
+local suspendedJob
+function AT.SuspendTransitPopup(r,j,l)
+    resetOwner()
+    if not enabled() or not current or not ordinary(r) or not ordinary(j) or not ordinary(l)
+        or current.routeKey~=r or current.jobID~=j or current.legKey~=l then return false end
+    suspendedJob=j;awaitingVerifiedUpdate=true;fade(false,true)
+    return true
+end
 function AT.UpdateTransitPopup(payload,jobID)
     resetOwner();if not enabled() then retireDisabled();return false end
     installWatch()
@@ -433,7 +456,7 @@ function AT.UpdateTransitPopup(payload,jobID)
     if payload==nil then
         local j=jobID
         if not integer(j,0,9007199254740991) or j<highWater then return false end
-        highWater=j;clearedJob=j;current=nil;notice=nil;mode=nil;fade(false)
+        highWater=j;clearedJob=j;current=nil;notice=nil;mode=nil;suspendedJob=nil;fade(false)
         return true
     end
     local p=decode(payload)
@@ -447,7 +470,7 @@ function AT.UpdateTransitPopup(payload,jobID)
         if p.legKey~=current.legKey then
             if not completedLegs[current.legKey] or p.stage=="aboard" or p.stage=="complete" then return false end
         else
-            if p.kind~=current.kind or (p.stage=="approach" or p.stage=="boarding") and p.approachOnly~=current.approachOnly then return false end
+            if p.kind~=current.kind or (p.stage=="approach" or p.stage=="boarding") and (p.approachOnly~=current.approachOnly or p.connectionOnly~=current.connectionOnly) then return false end
             if current.board and p.board then
                 local a,b,c,d=current.board,p.board,current.land,p.land
                 if a.map~=b.map or a.x~=b.x or a.y~=b.y or a.name~=b.name or c.map~=d.map
@@ -464,7 +487,7 @@ function AT.UpdateTransitPopup(payload,jobID)
         mode=nil;notice=nil
     end
     highWater=p.jobID
-    current=p
+    current=p;suspendedJob=nil
     if not zoning then awaitingVerifiedUpdate=false end
     if p.stage=="aboard" or p.stage=="complete" or p.kind=="flight" and onTaxi() then
         completedLegs[p.legKey]=true;mode=nil;notice=nil;fade(false)
@@ -474,7 +497,7 @@ end
 function AT.IsTransitPopupCurrent(r,j,l)
     resetOwner()
     if not enabled() then retireDisabled();return false end
-    if not current or not ordinary(r) or not ordinary(j) or not ordinary(l) then return false end
+    if not current or suspendedJob==current.jobID or not ordinary(r) or not ordinary(j) or not ordinary(l) then return false end
     return (r==nil or r==current.routeKey)
         and (j==nil or j==current.jobID)
         and (l==nil or l==current.legKey)

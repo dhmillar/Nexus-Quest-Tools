@@ -8,9 +8,14 @@ local ICON_SIZE = 45
 local preview, dragX, dragY
 local RAPTOR_STRIKE, WING_CLIP, AUTO_SHOT, ARCANE_SHOT = 2973, 2974, 75, 3044
 local ownPlateUnit
+local placedX, placedY
 
 local function readable(value, kind)
     return (not issecretvalue or not issecretvalue(value)) and type(value) == kind
+end
+
+local function finite(value)
+    return readable(value,"number") and value==value and math.abs(value)<math.huge
 end
 
 local function boolean(value)
@@ -64,15 +69,60 @@ local function shouldShow()
     return ranged == false
 end
 
+local function nativeMember(plate,key)
+    local ok,v=pcall(function()return plate[key]end)
+    if not ok or (issecretvalue and issecretvalue(v)) then return false end
+    return true,v
+end
+local function nativePlateToken(plate)
+    local ok,fn=nativeMember(plate,"GetUnit")
+    if not ok then return false end
+    if type(fn)=="function" then
+        local unit=call(fn,plate)
+        return readable(unit,"string") and unit~="",unit
+    elseif fn~=nil then return false end
+    local a,first=nativeMember(plate,"namePlateUnitToken")
+    local b,second=nativeMember(plate,"unitToken")
+    if not a or not b or (first~=nil and not readable(first,"string")) or (second~=nil and not readable(second,"string"))
+        or first and second and first~=second then return false end
+    return true,first or second
+end
+local function sameNativePlate(api,unit,plate)
+    local mapped=call(api.GetNamePlateForUnit,unit,false)
+    return readable(mapped,"table") and rawequal(mapped,plate)
+end
+local function exactPersonalPlate(plate,unit)
+    local valid,bound=nativePlateToken(plate)
+    if not valid then return false end
+    if bound then
+        if unit:match("^nameplate%d+$") and bound~=unit then return false end
+        if bound:match("^nameplate%d+$") then
+            return boolean(call(UnitIsUnit,bound,"player"))==true
+                and sameNativePlate(C_NamePlate,bound,plate)
+        end
+        return bound=="player" and (unit=="player" or unit=="nameplateplayer")
+            or bound=="nameplateplayer" and boolean(call(UnitIsUnit,bound,"player"))==true
+    end
+    -- Older frame contracts can omit GetUnit and token fields. A direct
+    -- native special player alias is still exact; numeric native aliases
+    -- require positive current identity and the existing reverse lookup.
+    return unit=="player" or unit=="nameplateplayer"
+        or boolean(call(UnitIsUnit,unit,"player"))==true
+end
+
 local function platePoint(unit, width, height, uiScale)
     local plate = C_NamePlate.GetNamePlateForUnit(unit)
-    if not plate or not plate.IsForbidden or plate:IsForbidden()
-        or not plate.IsVisible or not plate:IsVisible() then return end
-    local x = plate:GetCenter()
-    local y = plate:GetTop()
-    local scale = plate:GetEffectiveScale()
-    if not (readable(x, "number") and readable(y, "number") and readable(scale, "number")
-        and scale > 0 and uiScale > 0) then return end
+    if not readable(plate,"table") or boolean(call(plate.IsForbidden,plate))~=false
+        or boolean(call(plate.IsVisible,plate))~=true then return end
+    if type(plate.GetEffectiveAlpha)=="function" then
+        local alpha=call(plate.GetEffectiveAlpha,plate)
+        if not finite(alpha) or alpha<=0 or alpha>1 then return end
+    end
+    if not exactPersonalPlate(plate,unit) then return end
+    local x = call(plate.GetCenter,plate)
+    local y = call(plate.GetTop,plate)
+    local scale = call(plate.GetEffectiveScale,plate)
+    if not (finite(x) and finite(y) and finite(scale) and scale > 0 and uiScale > 0) then return end
     x, y = x * scale / uiScale, y * scale / uiScale + 5
     if x >= 0 and x <= width and y >= 0 and y <= height then return x, y end
 end
@@ -85,17 +135,21 @@ local function recoverPersonalPlate()
     local api=C_NamePlate
     if not api then return end
     local direct=call(api.GetNamePlateForUnit,"player")
-    if readable(direct,"table") and call(direct.IsForbidden,direct)==false
-        and call(direct.IsVisible,direct)==true then return end
-    local plates=call(api.GetNamePlates)
+    if readable(direct,"table") and boolean(call(direct.IsForbidden,direct))==false
+        and boolean(call(direct.IsVisible,direct))==true and exactPersonalPlate(direct,"player") then return end
+    local plates=call(api.GetNamePlates,false)
     if not readable(plates,"table") then return end
-    for i=1,math.min(#plates,64) do
-        local plate=plates[i]
-        if readable(plate,"table") and call(plate.IsForbidden,plate)==false
-            and call(plate.IsVisible,plate)==true then
-            local unit=call(function() return plate.namePlateUnitToken end)
-            if readable(unit,"string") and unit:match("^nameplate%d+$")
-                and boolean(call(UnitIsUnit,unit,"player"))==true then
+    -- This bounded exposed census runs only on enable/zone/preview, never
+    -- on the range ticker. The personal native alias is not limited to 64.
+    local seen,count={},0
+    for _,plate in pairs(plates) do
+        count=count+1;if count>2048 then return end
+        if readable(plate,"table") and not seen[plate] and boolean(call(plate.IsForbidden,plate))==false then
+            seen[plate]=true
+            local valid,unit=nativePlateToken(plate)
+            if valid and readable(unit,"string") and unit:match("^nameplate%d+$")
+                and boolean(call(UnitIsUnit,unit,"player"))==true and boolean(call(plate.IsVisible,plate))==true
+                and sameNativePlate(api,unit,plate) then
                 ownPlateUnit=unit;return
             end
         end
@@ -103,12 +157,19 @@ local function recoverPersonalPlate()
 end
 
 local function anchor()
-    local width, height, scale = UIParent:GetWidth(), UIParent:GetHeight(), UIParent:GetEffectiveScale()
+    if not UIParent then return end
+    local width, height, scale = call(UIParent.GetWidth,UIParent), call(UIParent.GetHeight,UIParent), call(UIParent.GetEffectiveScale,UIParent)
+    if not (finite(width) and finite(height) and width>0 and height>0) then return end
     local x, y
-    if C_NamePlate and C_NamePlate.GetNamePlateForUnit and readable(scale, "number") then
-        x, y = call(platePoint, ownPlateUnit or "player", width, height, scale)
-        if not x and ownPlateUnit then x, y = call(platePoint, "player", width, height, scale) end
-        if not x then x, y = call(platePoint, "nameplateplayer", width, height, scale) end
+    if C_NamePlate and C_NamePlate.GetNamePlateForUnit and finite(scale) and scale>0 then
+        -- A cached native plate token can be reused before a remove event.
+        -- On cold identity use the normal screen fallback instead of stale
+        -- geometry; retain only the alias witness to recheck next time.
+        local own=ownPlateUnit and boolean(call(UnitIsUnit,ownPlateUnit,"player"))
+        if own==false then ownPlateUnit=nil end
+        if own==true then x,y=call(platePoint,ownPlateUnit,width,height,scale) end
+        if not x then x,y=call(platePoint,"player",width,height,scale) end
+        if not x then x,y=call(platePoint,"nameplateplayer",width,height,scale) end
     end
     -- Only use player-relative screen coordinates the client makes available.
     return x or width / 2, y or (height / 2 + math.max(48, math.min(140, height * .10))), width, height
@@ -121,18 +182,23 @@ end
 
 local function position()
     local x, y, width, height = anchor()
-    local half = ICON_SIZE / 2
+    if not x then placedX,placedY=nil,nil;return false end
+    local half = math.min(ICON_SIZE / 2,width / 2)
     x = math.max(half, math.min(width - half, x + offset("hunterDeadzoneX")))
     y = math.max(0, math.min(height - ICON_SIZE, y + offset("hunterDeadzoneY")))
-    icon:ClearAllPoints()
-    icon:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", x, y)
+    if x==placedX and y==placedY then return true end
+    local cleared,result=pcall(icon.ClearAllPoints,icon)
+    if not cleared or (issecretvalue and issecretvalue(result)) or result==false then placedX,placedY=nil,nil;return false end
+    local anchored,receipt=pcall(icon.SetPoint,icon,"BOTTOM", UIParent, "BOTTOMLEFT", x, y)
+    if not anchored or (issecretvalue and issecretvalue(receipt)) or receipt==false then placedX,placedY=nil,nil;return false end
+    placedX,placedY=x,y
+    return true
 end
 
 local function paint()
     if preview then return end
     if not shouldShow() then icon:Hide(); return end
-    position()
-    icon:Show()
+    if position() then icon:Show() else icon:Hide() end
 end
 
 local function endDrag()
@@ -144,6 +210,7 @@ local function endDrag()
         AT.db.hunterDeadzoneY = offset("hunterDeadzoneY") + y - dragY
     end
     dragX, dragY = nil, nil
+    placedX,placedY=nil,nil
 end
 
 local function ensureIcon()
@@ -272,9 +339,9 @@ function AT.SetHunterDeadzonePreview(on)
     icon:SetFrameStrata("TOOLTIP")
     icon:EnableMouse(true)
     if not subscribed then recoverPersonalPlate() end
-    position()
+    local placed=position()
     if not subscribed then ownPlateUnit=nil end
-    icon:Show()
+    if placed then icon:Show() else icon:Hide() end
 end
 
 function AT.InitHunterDeadzone()

@@ -36,6 +36,14 @@ local function write(o,k,...)
     if type(f)~="function" then return false end
     local ok,res=pcall(f,o,...);return ok and plain(res) and res~=false
 end
+local function combatKnown()
+    local state=call(InCombatLockdown)
+    return state==true or state==false
+end
+local function nativeWrite(o,k,...)
+    if not combatKnown() then return false end
+    return write(o,k,...)
+end
 local function num(v) return plain(v) and type(v)=="number" and v==v and v>=0 and v<100000 end
 local function token(u) return plain(u) and type(u)=="string" and u:match("^nameplate%d+$")~=nil end
 local function accessible(o)
@@ -71,16 +79,123 @@ local function iconSize()
     local size=AT.db and AT.db.corpseLootIconSize
     return num(size) and math.max(24,math.min(64,math.floor(size+.5))) or 42
 end
+local barParts
+local restores,restoreList,restoreIndex={}, {}, 1
+local function forgetRestore(part)
+    local receipt=restores[part]
+    if not receipt then return end
+    restores[part]=nil
+    local last=restoreList[#restoreList]
+    restoreList[receipt.index]=last
+    if last then last.index=receipt.index end
+    restoreList[#restoreList]=nil
+end
+local function restoreOwner(receipt)
+    local raw=call(UnitGUID,receipt.u)
+    local p=plateFor(receipt.u)
+    if call(UnitExists,receipt.u)==false or type(raw)=="string" and raw~=receipt.guid
+        or p and p~=receipt.plate then return false end
+    if raw~=receipt.guid or p~=receipt.plate or not accessible(p) then return end
+    local u=bound(p)
+    if token(u) and u~=receipt.u then return false end
+    if u~=receipt.u then return end
+    local parent=get(receipt.part,"GetParent")
+    if parent and parent~=receipt.parent then return false end
+    if parent~=receipt.parent or not writable(receipt.part) then return end
+    local parts,stock=barParts(p,receipt.u)
+    if receipt.kind=="alpha" then
+        if parts[receipt.part]==true then return true end
+        return -- current native structure can temporarily be unreadable
+    end
+    local nativeOwner=field(stock,"SoftTargetFrame")
+    if nativeOwner==receipt.parent and field(nativeOwner,"Icon")==receipt.part
+        and get(nativeOwner,"GetParent")==stock then return true end
+end
+local function restoreNativePart(receipt)
+    local owned=restoreOwner(receipt)
+    if owned==false then return true end
+    if owned~=true then return false end
+    local part=receipt.part
+    -- The active renderer adopts its own pending receipt in maskPart/
+    -- marker. Never first publish the old positive alpha or smaller icon
+    -- on a still-dead exact current corpse; that would flash the health
+    -- bar before the bounded active row receives its turn.
+    local row=active and rows[receipt.u]
+    if row and (not row.guid or row.guid==receipt.guid)
+        and (not row.plate or row.plate==receipt.plate) then
+        local dead=call(UnitIsDead,receipt.u)
+        if dead==nil then dead=call(UnitIsDeadOrGhost,receipt.u) end
+        if dead==true and call(UnitPlayerControlled,receipt.u)~=true then
+            if receipt.kind=="alpha" and row.hostile then return false end
+            local loot=lootFor(receipt.guid)
+            local reaction=call(UnitReaction,"player",receipt.u)
+            local mob=row.hostile or call(UnitCanAttack,"player",receipt.u)==true
+                or loot==true or num(reaction) and reaction>=1 and reaction<=4
+            if mob and (receipt.kind=="alpha" or loot==true and get(part,"IsVisible")==true) then return false end
+        end
+    end
+    if receipt.kind=="alpha" then
+        local alpha=get(part,"GetAlpha")
+        if not num(alpha) then return false end
+        if alpha~=0 then return true end -- a newer ordinary native paint owns it
+        return nativeWrite(part,"SetAlpha",receipt.alpha) and get(part,"GetAlpha")==receipt.alpha
+    end
+    local w,h=get(part,"GetWidth"),get(part,"GetHeight")
+    if not (num(w) and num(h)) then return false end
+    if w~=receipt.size or h~=receipt.size then return true end
+    return nativeWrite(part,"SetSize",receipt.width,receipt.height)
+        and get(part,"GetWidth")==receipt.width and get(part,"GetHeight")==receipt.height
+end
+local function queueRestore(r,part,parent,kind,old)
+    if not (r.guid and r.plate and parent) or restores[part] then return end
+    local receipt={u=r.u,guid=r.guid,plate=r.plate,part=part,parent=parent,kind=kind,
+        alpha=old.alpha,size=old.size,width=old.width,height=old.height,index=#restoreList+1}
+    if restoreOwner(receipt)==false then return end
+    restores[part]=receipt;restoreList[#restoreList+1]=receipt
+end
+local function retryRestore()
+    -- Exceptional releases only. Rotate up to 16 exact owned native art
+    -- receipts, never a new nameplate census or native visibility request.
+    for _=1,math.min(16,#restoreList) do
+        if restoreIndex>#restoreList then restoreIndex=1 end
+        local receipt=restoreList[restoreIndex]
+        if not receipt then break end
+        if restoreNativePart(receipt) then forgetRestore(receipt.part)
+        else restoreIndex=restoreIndex+1 end
+    end
+end
 local function undoAlpha(r,part)
     local old=r.mask and r.mask[part]
+    local parent=r.maskParents and r.maskParents[part]
     if leases[part]==r then leases[part]=nil end
     if r.mask then r.mask[part]=nil end
-    if old~=nil and old~=0 and writable(part) and get(part,"GetAlpha")==0 then write(part,"SetAlpha",old) end
+    if r.maskParents then r.maskParents[part]=nil end
+    if old==nil or old==0 then return end
+    -- Existing synchronous cleanup of our last zero on ordinary reused
+    -- health art remains needed for recycled living nameplates; if the
+    -- release cannot be completed legally now, do not carry that authority
+    -- forward to a different unit or native attachment.
+    if writable(part) then
+        local alpha=get(part,"GetAlpha")
+        if num(alpha) then
+            if alpha~=0 then return end
+            if nativeWrite(part,"SetAlpha",old) and get(part,"GetAlpha")==old then return end
+        end
+    end
+    queueRestore(r,part,parent,"alpha",{alpha=old})
 end
 local function undoNative(r)
     local n=r.native
-    if n and writable(n.icon) and get(n.icon,"GetWidth")==n.size and get(n.icon,"GetHeight")==n.size then
-        write(n.icon,"SetSize",n.width,n.height)
+    if n then
+        if writable(n.icon) then
+            local w,h=get(n.icon,"GetWidth"),get(n.icon,"GetHeight")
+            if num(w) and num(h) then
+                if w~=n.size or h~=n.size then r.native=nil;return end
+                if nativeWrite(n.icon,"SetSize",n.width,n.height) and get(n.icon,"GetWidth")==n.width
+                    and get(n.icon,"GetHeight")==n.height then r.native=nil;return end
+            end
+        end
+        queueRestore(r,n.icon,n.parent,"size",n)
     end
     r.native=nil
 end
@@ -137,7 +252,7 @@ local function stockParts(p,u,parts,castRoots)
     end
     return stock
 end
-local function barParts(p,u)
+barParts=function(p,u)
     local parts,castRoots={},{}
     local custom=field(p,"unitFramePlater")
     local isLoaded=field(C_AddOns,"IsAddOnLoaded") or IsAddOnLoaded
@@ -178,6 +293,7 @@ end
 local function keepMasked(part)
     local r=leases[part]
     if not active or not r or rows[r.u]~=r or not r.mask or r.mask[part]==nil then return end
+    if not combatKnown() then hideOverlay(r);return end
     local alpha=get(part,"GetAlpha")
     if not num(alpha) or alpha<=0 or alpha>1 or not writable(part) then return end
     local p=plateFor(r.u)
@@ -189,7 +305,7 @@ local function keepMasked(part)
     if dead~=true then return end
     local parts=barParts(p,r.u)
     if not parts[part] then return end
-    if write(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then r.mask[part]=alpha end
+    if nativeWrite(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then r.mask[part]=alpha end
 end
 local function maskPart(r,part)
     if not writable(part) then return end
@@ -201,8 +317,17 @@ local function maskPart(r,part)
         if not num(alpha) or alpha>1 then return end
     end
     leases[part]=r
-    r.mask=r.mask or {}
-    if r.mask[part]==nil then r.mask[part]=alpha end
+    r.mask=r.mask or {};r.maskParents=r.maskParents or {}
+    local pending=restores[part]
+    if pending then
+        local owned=restoreOwner(pending)
+        if owned==false then forgetRestore(part)
+        elseif owned==true and pending.kind=="alpha" and pending.guid==r.guid and pending.plate==r.plate then
+            if alpha==0 then r.mask[part]=pending.alpha;r.maskParents[part]=pending.parent end
+            forgetRestore(part)
+        end
+    end
+    if r.mask[part]==nil then r.mask[part]=alpha;r.maskParents[part]=get(part,"GetParent") end
     if type(hooksecurefunc)=="function" and not hooks[part] then
         hooks[part]=true
         pcall(hooksecurefunc,part,"SetAlpha",function(self,value)
@@ -218,7 +343,7 @@ local function maskPart(r,part)
             end)
         end
     end
-    if alpha~=0 and write(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then
+    if alpha~=0 and nativeWrite(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then
         r.mask[part]=alpha
     end
 end
@@ -238,7 +363,7 @@ local function keepCastHidden(part)
     if dead~=true then return end
     local _,_,castRoots=barParts(p,r.u)
     if not castRoots[part] then return end
-    r.hidingCast=true;write(part,"Hide");r.hidingCast=nil
+    r.hidingCast=true;nativeWrite(part,"Hide");r.hidingCast=nil
 end
 local function hideCast(r,part)
     if not writable(part) then return end
@@ -278,10 +403,21 @@ local function marker(p,r,stock,loot)
         if r.native and (r.native.icon~=native or r.native.size~=size
             or get(native,"GetWidth")~=r.native.size or get(native,"GetHeight")~=r.native.size) then undoNative(r) end
         if not r.native and writable(native) then
+            local pending=restores[native]
+            if pending then
+                local owned=restoreOwner(pending)
+                if owned==false then forgetRestore(native)
+                elseif owned==true and pending.kind=="size" and pending.guid==r.guid and pending.plate==r.plate then
+                    if get(native,"GetWidth")==pending.size and get(native,"GetHeight")==pending.size then
+                        r.native={icon=native,parent=pending.parent,width=pending.width,height=pending.height,size=pending.size}
+                    end
+                    forgetRestore(native)
+                end
+            end
             local w,h=get(native,"GetWidth"),get(native,"GetHeight")
-            if num(w) and num(h) and w>0 and h>0 and w<size and h<size
-                and write(native,"SetSize",size,size) and get(native,"GetWidth")==size and get(native,"GetHeight")==size then
-                r.native={icon=native,width=w,height=h,size=size}
+            if not r.native and num(w) and num(h) and w>0 and h>0 and w<size and h<size
+                and nativeWrite(native,"SetSize",size,size) and get(native,"GetWidth")==size and get(native,"GetHeight")==size then
+                r.native={icon=native,parent=nativeOwner,width=w,height=h,size=size}
             end
         end
         return
@@ -361,6 +497,14 @@ local function update(u)
     -- This stays current after a loot is taken or a different mob reuses
     -- the plate. Poll only the exposed, positively dead creature rows.
     r.hostile=true;watch[u]=true
+    -- Keep exact receipt ownership for ordinary recovery, but do not
+    -- repaint native regions or draw detached competing art while the
+    -- native combat contract is temporarily unavailable.
+    if not combatKnown() then hideOverlay(r);return end
+    -- A confirmed native corpse can coexist with a stale NQT threat label
+    -- if death settled on this bounded retry after the last threat event.
+    -- The optional sibling owns and validates removal of its own art only.
+    if type(AT.HideEnemyThreatForCorpse)=="function" then call(AT.HideEnemyThreatForCorpse,u,p,g) end
     local parts,stock,castRoots=barParts(p,u)
     for part in pairs(r.mask or {}) do if not parts[part] then undoAlpha(r,part) end end
     for part in pairs(r.castHidden or {}) do if not castRoots[part] then releaseCast(r,part) end end
@@ -383,10 +527,11 @@ local function onTick(_,dt)
             update(batch[watchIndex]);watchIndex=watchIndex%#batch+1
         end
     end
-    if not next(watch) then driver:SetScript("OnUpdate",nil);ticking=false end
+    retryRestore()
+    if not next(watch) and #restoreList==0 then driver:SetScript("OnUpdate",nil);ticking=false end
 end
 local function wake()
-    if driver and not ticking and next(watch) then driver:SetScript("OnUpdate",onTick);ticking=true end
+    if driver and not ticking and (next(watch) or #restoreList>0) then driver:SetScript("OnUpdate",onTick);ticking=true end
 end
 local function add(u)
     if not token(u) then return end
@@ -398,6 +543,7 @@ local function clear()
     if driver then driver:SetScript("OnUpdate",nil) end
     elapsed,ticking,watchIndex=0,false,1
     aliasRows,lootRows={},{}
+    wake()
 end
 local function seed()
     local list=call(C_NamePlate and C_NamePlate.GetNamePlates)
@@ -462,10 +608,19 @@ local function refreshEvent(e)
     for id in pairs(todo) do update(id) end
     wake()
 end
+local function refreshHealthRow(u,e)
+    update(u)
+    -- A readable zero can precede the native death flag. It only arms
+    -- the same bounded retry for an exact existing hostile row, never
+    -- hides a living bar or decides that a mob is dead.
+    if e=="UNIT_HEALTH" and rows[u] and rows[u].hostile and not watch[u]
+        and call(UnitHealth,u)==0 then rows[u].deadRetry=4;watch[u]=true end
+    wake()
+end
 local function event(_,e,u)
     if not active then return end
     if e=="NAME_PLATE_UNIT_ADDED" then add(u)
-    elseif e=="NAME_PLATE_UNIT_REMOVED" then if token(u) then release(u) end
+    elseif e=="NAME_PLATE_UNIT_REMOVED" then if token(u) then release(u);wake() end
     elseif e=="PLAYER_LEAVING_WORLD" then clear()
     elseif e=="PLAYER_ENTERING_WORLD" then clear();seed()
     elseif castEvents[e] then
@@ -480,19 +635,24 @@ local function event(_,e,u)
             if receipt then update(receipt.u);wake() end
         end
     elseif token(u) and rows[u] then
-        update(u)
-        -- A health notification can lead the actual death flag. A readable
-        -- zero only arms a bounded retry; it never means the mob is dead.
-        if e=="UNIT_HEALTH" and rows[u] and rows[u].hostile and not watch[u]
-            and call(UnitHealth,u)==0 then rows[u].deadRetry=4;watch[u]=true end
-        wake()
+        refreshHealthRow(u,e)
     elseif e=="UNIT_HEALTH" or e=="UNIT_FLAGS" or e=="UNIT_FACTION" then
         -- Some variants report a target alias instead of a nameplate token.
-        -- Resolve only the exact observed dead GUID; don't scan live plates
-        -- for unrelated player, pet, party or raid health notifications.
-        if plain(u) and (u=="target" or u=="mouseover" or u=="softinteract") and call(UnitIsDead,u)==true then
-            local g=guidFor(u)
-            if g then for id,row in pairs(rows) do if row.guid==g then update(id);break end end;wake() end
+        -- For the early zero-health path require the same exact accessible
+        -- native plate/token/GUID receipt used by cursor notifications, and
+        -- re-read health on that nameplate before arming a bounded retry.
+        if plain(u) and (u=="target" or u=="mouseover" or u=="softinteract") then
+            local dead=call(UnitIsDead,u)
+            if dead==true or dead==false and e=="UNIT_HEALTH" and call(UnitHealth,u)==0 then
+                local receipt=aliasReceipt(u)
+                if receipt then refreshHealthRow(receipt.u,e)
+                elseif dead==true then
+                    -- Preserve the existing exact-GUID recovery for a
+                    -- confirmed dead alias whose direct plate API is cold.
+                    local g=guidFor(u)
+                    if g then for id,row in pairs(rows) do if row.guid==g then update(id);break end end;wake() end
+                end
+            end
         end
     elseif e=="PLAYER_REGEN_ENABLED" or e=="PLAYER_REGEN_DISABLED" then
         for id,row in pairs(rows) do row.overlayRefused=nil;update(id) end

@@ -1,5 +1,5 @@
 local _, AT = ...
-local MAX_VISIBLE = 40
+local MAX_NATIVE_PLATES = 2048
 local DISPLAY_SECONDS = 4.0
 local ui, active, remaining, accumulator
 local request = 0
@@ -18,19 +18,42 @@ end
 
 local function readableUnit(unit, name, guid)
     if not known(UnitExists(unit),true) then return end
+    -- In a large visible census only a matching name can be a candidate;
+    -- unrelated plates do not need attack/tap/death/GUID reads.
+    local candidateName=UnitName(unit)
+    if not usable(candidateName,"string") or candidateName~=name then return end
     local hostile, player, dead, blocked =
         UnitCanAttack("player", unit), UnitIsPlayer(unit), UnitIsDeadOrGhost(unit), UnitIsTapDenied(unit)
     if not (known(hostile,true) and known(player,false)
         and known(dead,false) and known(blocked,false)) then return end
-    local candidateName, candidateGUID = UnitName(unit), UnitGUID(unit)
-    if not usable(candidateName,"string") or candidateName ~= name
-        or not usable(candidateGUID,"string") or candidateGUID == "" or candidateGUID == guid then return end
+    local candidateGUID=UnitGUID(unit)
+    if not usable(candidateGUID,"string") or candidateGUID=="" or candidateGUID==guid then return end
     return candidateGUID
 end
 
-local function pointForPlate(unit)
-    local frame = C_NamePlate.GetNamePlateForUnit(unit)
+local function exposedToken(frame)
+    if not usable(frame,"table") or not frame.IsForbidden or not known(frame:IsForbidden(),false) then return end
+    if type(frame.GetUnit)=="function" then
+        local u=frame:GetUnit()
+        if not usable(u,"nil") then
+            if usable(u,"string") and u:match("^nameplate%d+$") then return u end
+            return
+        end
+    end
+    for _,key in ipairs({"unitToken","namePlateUnitToken"})do
+        local u=frame[key]
+        if usable(u,"string") and u:match("^nameplate%d+$") then return u end
+    end
+end
+
+local function pointForPlate(unit,expected)
+    local frame = C_NamePlate.GetNamePlateForUnit(unit,false)
+    if not usable(frame,"table") or frame~=expected or exposedToken(frame)~=unit then return end
     if not frame or not frame.IsForbidden or not known(frame:IsForbidden(),false) or not known(frame:IsVisible(),true) then return end
+    -- A shown native frame can still be fully transparent. Only an
+    -- ordinary positive effective alpha proves its art is visible.
+    local alpha=type(frame.GetEffectiveAlpha)=="function" and frame:GetEffectiveAlpha()
+    if not numeric(alpha) or alpha<=0 or alpha>1 then return end
     local x,y = frame:GetCenter()
     local sourceScale, uiScale = frame:GetEffectiveScale(), UIParent:GetEffectiveScale()
     if not (numeric(x) and numeric(y) and numeric(sourceScale) and numeric(uiScale) and sourceScale > 0 and uiScale > 0) then return end
@@ -53,9 +76,14 @@ function AT.CancelNextMobHint()
 end
 
 local function drawAt(x, y)
-    ui:ClearAllPoints()
-    ui:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", x, y + 13)
-    ui:Show()
+    if active.x~=x or active.y~=y then
+        local ok,result=pcall(ui.ClearAllPoints,ui)
+        if not ok or (issecretvalue and issecretvalue(result)) or result==false then conceal();return end
+        ok,result=pcall(ui.SetPoint,ui,"BOTTOM", UIParent, "BOTTOMLEFT", x, y + 13)
+        if not ok or (issecretvalue and issecretvalue(result)) or result==false then conceal();return end
+        active.x,active.y=x,y
+    end
+    if not ui:IsShown() then ui:Show() end
 end
 
 local function update(_, dt)
@@ -70,7 +98,7 @@ local function update(_, dt)
         if not (usable(selected,"nil") or usable(selected,"string")) then return end
         local guid = readableUnit(active.unit, active.name, selected)
         if guid ~= active.guid then return end
-        return pointForPlate(active.unit)
+        return pointForPlate(active.unit,active.plate)
     end)
     if not ok or not x then conceal(); return end
     drawAt(x,y)
@@ -99,17 +127,30 @@ local function ensureHint()
 end
 
 local function renderCandidates(name, currentGUID)
+    local all=C_NamePlate.GetNamePlates(false)
+    if not usable(all,"table") then return end
     local best,bestX,bestY,bestScore
-    for i=1,MAX_VISIBLE do
-        local unit = "nameplate" .. i
-        local ok, guid, x, y, score = pcall(function()
-            local candidate = readableUnit(unit,name,currentGUID)
-            if not candidate then return end
-            local sx,sy,rank=pointForPlate(unit)
-            if sx then return candidate,sx,sy,rank end
-        end)
-        if ok and guid and (not bestScore or score<bestScore) then
-            best,bestX,bestY,bestScore={unit=unit,name=name,guid=guid},x,y,score
+    local seen,visited={},0
+    -- One native visible census per explicit user request. Nameplate
+    -- indices are recyclable and are not limited to the first forty.
+    -- Recheck the exact public unit-to-frame binding before using geometry.
+    for _,plate in pairs(all) do
+        visited=visited+1
+        if visited>MAX_NATIVE_PLATES then return end
+        if usable(plate,"table") and not seen[plate] then
+            seen[plate]=true
+            local ok, guid, unit, x, y, score = pcall(function()
+                local u=exposedToken(plate)
+                if not u then return end
+                local candidate=readableUnit(u,name,currentGUID)
+                if not candidate then return end
+                local sx,sy,rank=pointForPlate(u,plate)
+                if sx then return candidate,u,sx,sy,rank end
+            end)
+            if ok and guid and (not bestScore or score<bestScore
+                or score==bestScore and unit<best.unit) then
+                best,bestX,bestY,bestScore={unit=unit,name=name,guid=guid,plate=plate},x,y,score
+            end
         end
     end
     if not best then return end
@@ -123,15 +164,21 @@ function AT.ShowNextMobHint(name)
     local generation = request
     conceal()
     if not (AT.db and AT.db.enabled and AT.db.nextMobHint ~= false and
-        C_NamePlate and C_NamePlate.GetNamePlateForUnit and UnitIsTapDenied and UnitGUID and
+        C_NamePlate and type(C_NamePlate.GetNamePlateForUnit)=="function"
+        and type(C_NamePlate.GetNamePlates)=="function" and UnitIsTapDenied and UnitGUID and
         usable(name,"string")) then return end
-    local currentName, tapped, currentGUID = UnitName("target"), UnitIsTapDenied("target"), UnitGUID("target")
-    if not (usable(currentName,"string") and currentName==name and usable(tapped,"boolean")
-        and usable(currentGUID,"string") and currentGUID~="") then return end
-    if not tapped then
-        local currentMark = GetRaidTargetIndex and GetRaidTargetIndex("target")
-        if not usable(currentMark,"number") or currentMark ~= (AT.GetPrimaryMarker and AT.GetPrimaryMarker() or 8) then return end
-    end
+    local ok,currentGUID=pcall(function()
+        local currentName, tapped, guid = UnitName("target"), UnitIsTapDenied("target"), UnitGUID("target")
+        if not (usable(currentName,"string") and currentName==name and usable(tapped,"boolean")
+            and usable(guid,"string") and guid~="") then return end
+        if not tapped then
+            local currentMark = GetRaidTargetIndex and GetRaidTargetIndex("target")
+            local marker=AT.GetPrimaryMarker and AT.GetPrimaryMarker() or 8
+            if not usable(currentMark,"number") or not usable(marker,"number") or currentMark~=marker then return end
+        end
+        return guid
+    end)
+    if not ok or not usable(currentGUID,"string") then return end
     local function deferred()
         if generation ~= request or not AT.db or not AT.db.enabled or AT.db.nextMobHint == false then return end
         local latest = UnitGUID("target")
@@ -139,9 +186,14 @@ function AT.ShowNextMobHint(name)
         renderCandidates(name, currentGUID)
     end
     -- Capture pre-press marker/tag status above; scan only once the native macro completes.
-    if C_Timer and C_Timer.After then
-        C_Timer.After(0, function() pcall(deferred) end)
-    else
-        pcall(deferred)
+    if C_Timer and type(C_Timer.After)=="function" then
+        local accepted,premature,consumed
+        local scheduled,result=pcall(C_Timer.After,0,function()
+            if accepted==nil then premature=true;return end
+            if not accepted or consumed then return end
+            consumed=true;pcall(deferred)
+        end)
+        accepted=scheduled and (not issecretvalue or not issecretvalue(result))
+            and result~=false and not premature
     end
 end

@@ -5447,4 +5447,4 @@ AT.LevelGuideHistoricalStartLeads={
 -- The legacy recorded #909 uses the same item/name and cannot supply that proof.
 -- The native Horde moulding requires its own #94973 slot metadata.
 -- Native Bijou reports are distinct identity-checked starters.
-AT.LiveOnlyItemStarterWitnesses={[5791]=1100,[275985]=97267,[16782]=6922,[267137]=94973,[12652]=4983,[12770]=5002,[17008]=6522,[10682]=3523,[10441]=6981,[274077]=96337,[14381]=5724}
+AT.LiveOnlyItemStarterWitnesses={[5791]=1100,[275985]=97267,[16782]=6922,[267137]=94973,[12652]=4983,[12770]=5002,[17008]=6522,[10682]=3523,[10441]=6981,[274077]=96337,[14381]=5724,[16408]=1918,[9250]=2876,[4926]=819,[10621]=3513,[5099]=883,[5102]=884,[5103]=885,[5138]=897,[16305]=2,[16303]=23,[16304]=24,[5877]=1148,[12564]=4881,[11463]=4281,[9370]=2978,[18969]=7735,[18972]=7738,[8623]=351,[8704]=485,[8705]=2766} -- Current Forever native item starters: Befouled Water Globe #1918, Ship Schedule #2876 require exact current slot quest identity.

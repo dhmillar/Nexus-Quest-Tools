@@ -1981,6 +1981,28 @@ local function installWindowUpdates()
     end)
     window:SetScript("OnHide",function()searchRecovery=nil;flightSearchHold=nil;nearbyChoice=nil;call(filterUI.box.ClearFocus,filterUI.box);window:StopMovingOrSizing()end)
 end
+function filterUI.applyText(raw)
+    -- A temporary native read failure is not an explicit empty search.
+    -- Preserve the current visible filter and selection until a readable
+    -- edit-box value arrives, rather than broadening the result list.
+    if not plain(raw) or type(raw)~="string" then return end
+    local value=clean(raw)
+    if value==filterUI.text then return end
+    filterUI.text=value
+    filterUI.hint:SetShown(value=="" and not collapsed);filterUI.clear:SetShown(value~="" and not collapsed)
+    if not searching then selected,selectedGroup,results=nil,nil,nil end
+    resetResultsScroll=true
+    render()
+    if window:IsShown() and not collapsed and catBody and catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
+end
+function filterUI.clearText()
+    -- This is only the explicit user clear/escape/back action. If the native
+    -- setter accepted the empty text but its immediate getter is cold, use
+    -- that exact accepted value; never treat an unrelated failed read as empty.
+    local ok,result=pcall(filterUI.box.SetText,filterUI.box,"")
+    if ok and plain(result) and result~=false then filterUI.applyText("") end
+    call(filterUI.box.ClearFocus,filterUI.box)
+end
 function filterUI.setup()
     filterUI.box=CreateFrame("EditBox",nil,window,"BackdropTemplate")
     backdrop(filterUI.box,.075,.059,.040)
@@ -1995,19 +2017,10 @@ function filterUI.setup()
     filterUI.hint=label(filterUI.box,"Search nearby services...",11)
     filterUI.hint:SetPoint("LEFT",24,0);filterUI.hint:SetPoint("RIGHT",-25,0)
     filterUI.hint:SetTextColor(.55,.52,.46);if filterUI.hint.SetWordWrap then filterUI.hint:SetWordWrap(false) end
-    filterUI.clear=button(filterUI.box,"×",function()filterUI.box:SetText("");call(filterUI.box.ClearFocus,filterUI.box)end)
+    filterUI.clear=button(filterUI.box,"×",filterUI.clearText)
     filterUI.clear:SetPoint("RIGHT",-3,0);filterUI.clear:SetSize(20,19);filterUI.clear:Hide()
-    filterUI.box:SetScript("OnTextChanged",function(self)
-        local value=clean(call(self.GetText,self) or "")
-        if value==filterUI.text then return end
-        filterUI.text=value
-        filterUI.hint:SetShown(value=="" and not collapsed);filterUI.clear:SetShown(value~="" and not collapsed)
-        if not searching then selected,selectedGroup,results=nil,nil,nil end
-        resetResultsScroll=true
-        render()
-        if window:IsShown() and not collapsed and catBody and catBody:GetHeight()>1 then catScroll:SetVerticalScroll(0) end
-    end)
-    filterUI.box:SetScript("OnEscapePressed",function(self)self:SetText("");call(self.ClearFocus,self)end)
+    filterUI.box:SetScript("OnTextChanged",function(self)filterUI.applyText(call(self.GetText,self))end)
+    filterUI.box:SetScript("OnEscapePressed",filterUI.clearText)
     filterUI.box:SetScript("OnEnterPressed",function(self)call(self.ClearFocus,self)end)
 end
 local function setup()
@@ -2103,7 +2116,7 @@ local function setup()
     listScroll:SetPoint("TOPLEFT");listScroll:SetPoint("BOTTOMRIGHT",-2,27)
     status=label(body,"",10);status:SetPoint("BOTTOMLEFT",1,7);status:SetPoint("BOTTOMRIGHT",-13,7)
     backButton=button(body,"Back",function()
-        if filterUI.text~="" and not selected and not searching then filterUI.box:SetText("");return end
+        if filterUI.text~="" and not selected and not searching then filterUI.clearText();return end
         selected,selectedGroup,results=nil,nil,nil
         searchRecovery,flightSearchHold=nil,nil
         render()

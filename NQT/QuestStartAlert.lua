@@ -41,7 +41,26 @@ local guideNativePhases={
 local function canOfferItemStarter(item)
     return (item~=11446 and not nativePhases[item]) or call(UnitFactionGroup,"player")=="Alliance"
 end
-local function locked() return InCombatLockdown and InCombatLockdown() end
+-- A false native result explicitly permits a secure layout change.
+-- Unavailable/secret native combat state must leave the current binding alone.
+local function locked() return call(InCombatLockdown)~=false end
+-- Native secure state-driver registration is a receipt, not merely a Lua
+-- call that happened not to throw. Keep a single hidden pending control and
+-- retry only on existing lifecycle/bag events with bounded backoff.
+local function registerDriver(frame,state,retry)
+    if locked() or type(RegisterStateDriver)~="function" then return false end
+    local now=call(GetTime)
+    local clock=readable(now,"number") and now==now and now>=0 and now<math.huge
+    if retry.delay and (not clock or retry.at and now<retry.at) then return false end
+    local ok,result=pcall(RegisterStateDriver,frame,state,"[combat] locked; free")
+    if ok and (not issecretvalue or not issecretvalue(result)) and result~=false then
+        retry.delay,retry.at=nil,nil
+        return true
+    end
+    retry.delay=math.min(4,(retry.delay or .25)*2)
+    retry.at=clock and now+retry.delay or nil
+    return false
+end
 local function enabled() return AT.db and AT.db.enabled and AT.db.questStartItemAlert ~= false end
 local starterIndex, indexedWitnesses, indexedLiveOnly
 local function witnessIndex()
@@ -94,6 +113,27 @@ local function currentNativeOffer(info,q)
         and call(quests.IsOnQuest,q)==false and call(quests.IsQuestFlaggedCompleted,q)==false
         and call(quests.IsQuestDisabledForSession,q)==false
 end
+-- Current exact Yeti rare repeat may have a previous paid flag while
+-- a new, unused native slot exists. This is read-only Guide evidence;
+-- the secure starter alert continues to use currentNativeOffer alone.
+local function guideRepeatNativeOffer(info,q,item)
+    if q~=7735 and q~=7738 then return false end
+    if type(GetBuildInfo)~="function" then return false end
+    local ok,version,build=pcall(GetBuildInfo)
+    if not ok or not readable(version,"string") or version~="1.60.1"
+        or not (readable(build,"string") and build=="71619" or readable(build,"number") and build==71619) then return false end
+    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q]
+    local r=call(AT.GetLevelGuideYetiRepeatRule,q,d,71619)
+    local side,title,level=field(r,"side"),field(r,"title"),field(r,"level")
+    return (side==1 or side==2) and readable(title,"string") and title~="" and positive(level)
+        and positive(item) and field(r,"item")==item and field(info,"questID")==q
+        and field(info,"isQuestItem")==true and field(info,"isActive")==false
+        and call(UnitFactionGroup,"player")== (side==1 and "Alliance" or "Horde")
+        and call(quests.GetTitleForQuestID,q)==title
+        and call(quests.GetQuestDifficultyLevel,q)==level
+        and call(quests.IsOnQuest,q)==false and call(quests.IsQuestDisabledForSession,q)==false
+        and call(quests.IsQuestFlaggedCompleted,q)==true and call(quests.IsRepeatableQuest,q)==true
+end
 local function guideSlotOffer(r,index,wanted)
     local phases=guideNativePhases[r.item]
     if not canOfferItemStarter(r.item) or phases and guidePhaseCounts[r.item]~=1
@@ -102,7 +142,8 @@ local function guideSlotOffer(r,index,wanted)
     local q=phases and field(info,"questID") or index[r.item]
     local phase=phases and positive(q) and phases[q]
     if (not wanted or q==wanted) and (not phases or phase==true
-        or type(phase)=="string" and phase==call(UnitFactionGroup,"player")) and currentNativeOffer(info,q) then return q end
+        or type(phase)=="string" and phase==call(UnitFactionGroup,"player"))
+        and (currentNativeOffer(info,q) or guideRepeatNativeOffer(info,q,r.item)) then return q end
 end
 function AT.RecheckLevelGuideCarriedStarter(q,item)
     if not bags or not quests or type(bags.GetContainerItemQuestInfo)~="function" or not guideSlots
@@ -190,13 +231,23 @@ local function questFor(bag,slot,item)
     if quest and not accepted[quest] and call(quests.IsOnQuest,quest)==false
         and call(quests.IsQuestFlaggedCompleted,quest)==false then return quest end
 end
+-- Never interpret a rejected or incomplete native bag census as the
+-- player having lost every existing item. That would make old quest-start
+-- items look newly acquired when the client finishes loading their bags.
 local function snapshot(check)
-    local totals, starters, phaseCounts = {}, {}, {}
+    local totals,starters,phaseCounts = {},{},{}
     for bag=0,NUM_BAG_SLOTS or 4 do
         local size=call(bags.GetContainerNumSlots,bag)
-        for slot=1,positive(size) and math.min(100,size) or 0 do
-            local info=call(bags.GetContainerItemInfo,bag,slot)
-            local item=field(info,"itemID") or call(bags.GetContainerItemID,bag,slot)
+        if not readable(size,"number") or size<0 or size>100 or size%1~=0 then return nil,{} end
+        for slot=1,size do
+            local ok,info=pcall(bags.GetContainerItemInfo,bag,slot)
+            if not ok or issecretvalue and issecretvalue(info) or info~=nil and not readable(info,"table") then return nil,{} end
+            local item=field(info,"itemID")
+            if not positive(item) and type(bags.GetContainerItemID)=="function" then
+                local got,v=pcall(bags.GetContainerItemID,bag,slot)
+                if not got or issecretvalue and issecretvalue(v) or v~=nil and not positive(v) then return nil,{} end
+                item=v
+            end
             if positive(item) then
                 local qty=field(info,"stackCount")
                 totals[item]=(totals[item] or 0)+(positive(qty) and qty or 1)
@@ -208,7 +259,7 @@ local function snapshot(check)
                             link=field(info,"hyperlink"),bag=bag,slot=slot}
                     end
                 end
-            end
+            elseif info~=nil then return nil,{} end -- occupied slot, unreadable identity
         end
     end
     for item,n in pairs(phaseCounts) do if n~=1 then starters[item]=nil end end
@@ -262,13 +313,27 @@ end
 local refresh
 local function scheduleRetry()
     local work,owner=pending,AT.char
-    if scheduled==work or not C_Timer or not C_Timer.After then return end
-    scheduled=work
-    C_Timer.After(.5,function()
-        if scheduled~=work then return end
+    if scheduled and scheduled.work==work or not C_Timer then return end
+    local function arm(fn,needsCancel)
+        if type(fn)~="function" then return false end
+        local ticket,arming={work=work},true
+        scheduled=ticket
+        local ok,result=pcall(fn,.5,function()
+            if scheduled~=ticket then return end
+            scheduled=nil
+            if not arming and pending==work and AT.char==owner and next(work) then refresh() end
+        end)
+        arming=false
+        if scheduled~=ticket then return true end
+        if ok and (not issecretvalue or not issecretvalue(result)) and result~=false then
+            if not needsCancel then return true end
+            local valid,canCancel=pcall(function()return result and type(result.Cancel)=="function" end)
+            if valid and canCancel then return true end
+        end
         scheduled=nil
-        if pending==work and AT.char==owner and next(work) then refresh() end
-    end)
+        return false
+    end
+    if not arm(C_Timer.After,false) then arm(C_Timer.NewTimer,true) end
 end
 refresh=function(reset)
     if not button then return end
@@ -283,7 +348,15 @@ refresh=function(reset)
     local totals,starters=snapshot(function(item)
         return queued[item] or pending[item] or not counts[item] and not seen[item]
     end)
-    local now=call(GetTime) or 0
+    local now=call(GetTime)
+    if not readable(now,"number") or now~=now or now<0 or now>=math.huge then return end
+    if not totals then
+        -- Preserve the last complete baseline across a partial census.
+        -- Existing finite retry receipts may settle, but never renew them.
+        for item,expires in pairs(pending) do if now>=expires then pending[item]=nil end end
+        if next(pending) then scheduleRetry() end
+        return
+    end
     for item in pairs(totals) do
         if not seen[item] and not counts[item] then pending[item]=now+4 end
     end
@@ -316,38 +389,62 @@ local function updateAlertEvents()
         end
     end
 end
+local pendingStarter,bootstrap
+local starterDriverRetry={}
+local startupEvents={"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","BAG_UPDATE_DELAYED","UI_SCALE_CHANGED"}
+local function waitForStarter()
+    if bootstrap then return end
+    bootstrap=CreateFrame("Frame")
+    bootstrap:SetScript("OnEvent",function() AT.InitQuestStartItemAlert() end)
+    for _,event in ipairs(startupEvents) do bootstrap:RegisterEvent(event) end
+end
+local function finishStarterBootstrap()
+    if not bootstrap then return end
+    bootstrap:SetScript("OnEvent",nil)
+    for _,event in ipairs(startupEvents) do bootstrap:UnregisterEvent(event) end
+    bootstrap=nil
+end
 function AT.RefreshQuestStartItemAlert()
     -- The global enable toggle also refreshes the independent clam shortcut.
     if AT.RefreshClamButton then AT.RefreshClamButton() end
+    if not observer and enabled() and AT.InitQuestStartItemAlert then AT.InitQuestStartItemAlert() end
     if not enabled() then
+        if not observer then finishStarterBootstrap() end
         accepted,scheduled={},nil
     end
     updateAlertEvents()
     refresh()
 end
 function AT.InitQuestStartItemAlert()
-    if observer or not bags or not quests or not UIParent or not RegisterStateDriver or locked() then return end
-    button=CreateFrame("Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
-    button:SetSize(SIZE,SIZE)
-    button:SetFrameStrata("HIGH")
-    button:RegisterForClicks("LeftButtonUp","RightButtonUp")
-    button:SetAttribute("useOnKeyDown",false)
-    button.icon=button:CreateTexture(nil,"ARTWORK")
-    button.icon:SetPoint("TOPLEFT",2,-2)
-    button.icon:SetPoint("BOTTOMRIGHT",-2,2)
-    button.icon:SetTexCoord(.06,.94,.06,.94)
-    local rim=button:CreateTexture(nil,"BACKGROUND")
-    rim:SetAllPoints()
-    rim:SetColorTexture(.92,.71,.23,1)
-    button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
-    button:SetAttribute("_onstate-startercombat",[[
-        if newstate == "locked" then
-            self:SetAttribute("type1",nil)
-            self:SetAttribute("item1",nil)
-            self:Hide()
-        end
-    ]])
-    RegisterStateDriver(button,"startercombat","[combat] locked; free")
+    if observer or not bags or not quests or not UIParent or type(CreateFrame)~="function" then return end
+    if not enabled() then finishStarterBootstrap();return end
+    if locked() or type(RegisterStateDriver)~="function" then waitForStarter();return end
+    if not pendingStarter then
+        pendingStarter=CreateFrame("Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
+        pendingStarter:Hide()
+        pendingStarter:SetSize(SIZE,SIZE)
+        pendingStarter:SetFrameStrata("HIGH")
+        pendingStarter:RegisterForClicks("LeftButtonUp","RightButtonUp")
+        pendingStarter:SetAttribute("useOnKeyDown",false)
+        pendingStarter.icon=pendingStarter:CreateTexture(nil,"ARTWORK")
+        pendingStarter.icon:SetPoint("TOPLEFT",2,-2)
+        pendingStarter.icon:SetPoint("BOTTOMRIGHT",-2,2)
+        pendingStarter.icon:SetTexCoord(.06,.94,.06,.94)
+        local rim=pendingStarter:CreateTexture(nil,"BACKGROUND")
+        rim:SetAllPoints()
+        rim:SetColorTexture(.92,.71,.23,1)
+        pendingStarter:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
+        pendingStarter:SetAttribute("_onstate-startercombat",[[
+            if newstate == "locked" then
+                self:SetAttribute("type1",nil)
+                self:SetAttribute("item1",nil)
+                self:Hide()
+            end
+        ]])
+    end
+    if not registerDriver(pendingStarter,"startercombat",starterDriverRetry) then waitForStarter();return end
+    button,pendingStarter=pendingStarter,nil
+    finishStarterBootstrap()
     -- A rejected manual click can leave a verified queued offer behind the
     -- old popup. Recover only the two independently signed native starters.
     local queueWitness={[11446]=4264,[5791]=1100}
@@ -458,7 +555,8 @@ do
         [15874]="Interface\\Icons\\INV_Misc_Shell_03",
     }
     local CLAM_SIZE=60
-    local clam,observer,shown,lootOpen
+    local clam,observer,shown,lootOpen,pendingClam,createClam
+    local clamDriverRetry={}
     local function active() return AT.db and AT.db.enabled==true end
     local function safeCombat() return call(InCombatLockdown)==false end
     local function bagCount()
@@ -584,36 +682,41 @@ do
         clam:Show()
     end
     function AT.RefreshClamButton()
+        if observer and not clam then createClam() end
         if clam then refreshClam() end
     end
-    local function createClam()
-        if clam or not safeCombat() then return end
-        clam=CreateFrame("Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
-        clam:SetSize(CLAM_SIZE,CLAM_SIZE)
-        clam:SetFrameStrata("HIGH")
-        clam:RegisterForClicks("LeftButtonUp")
-        clam:SetAttribute("useOnKeyDown",false)
-        local rim=clam:CreateTexture(nil,"BACKGROUND")
-        rim:SetAllPoints()
-        rim:SetColorTexture(.92,.71,.23,1)
-        clam.icon=clam:CreateTexture(nil,"ARTWORK")
-        clam.icon:SetPoint("TOPLEFT",3,-3)
-        clam.icon:SetPoint("BOTTOMRIGHT",-3,3)
-        clam.icon:SetTexCoord(.06,.94,.06,.94)
-        clam.count=clam:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
-        clam.count:SetPoint("BOTTOMRIGHT",-4,4)
-        clam.count:SetTextColor(1,1,1)
-        clam.count:SetShadowColor(0,0,0,1)
-        clam.count:SetShadowOffset(1,-1)
-        clam:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
-        clam:SetAttribute("_onstate-clamcombat",[[
-            if newstate == "locked" then
-                self:SetAttribute("type1",nil)
-                self:SetAttribute("item1",nil)
-                self:Hide()
-            end
-        ]])
-        RegisterStateDriver(clam,"clamcombat","[combat] locked; free")
+    createClam=function()
+        if clam or not active() or not safeCombat() or type(RegisterStateDriver)~="function" then return end
+        if not pendingClam then
+            pendingClam=CreateFrame("Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
+            pendingClam:Hide()
+            pendingClam:SetSize(CLAM_SIZE,CLAM_SIZE)
+            pendingClam:SetFrameStrata("HIGH")
+            pendingClam:RegisterForClicks("LeftButtonUp")
+            pendingClam:SetAttribute("useOnKeyDown",false)
+            local rim=pendingClam:CreateTexture(nil,"BACKGROUND")
+            rim:SetAllPoints()
+            rim:SetColorTexture(.92,.71,.23,1)
+            pendingClam.icon=pendingClam:CreateTexture(nil,"ARTWORK")
+            pendingClam.icon:SetPoint("TOPLEFT",3,-3)
+            pendingClam.icon:SetPoint("BOTTOMRIGHT",-3,3)
+            pendingClam.icon:SetTexCoord(.06,.94,.06,.94)
+            pendingClam.count=pendingClam:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
+            pendingClam.count:SetPoint("BOTTOMRIGHT",-4,4)
+            pendingClam.count:SetTextColor(1,1,1)
+            pendingClam.count:SetShadowColor(0,0,0,1)
+            pendingClam.count:SetShadowOffset(1,-1)
+            pendingClam:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
+            pendingClam:SetAttribute("_onstate-clamcombat",[[
+                if newstate == "locked" then
+                    self:SetAttribute("type1",nil)
+                    self:SetAttribute("item1",nil)
+                    self:Hide()
+                end
+            ]])
+        end
+        if not registerDriver(pendingClam,"clamcombat",clamDriverRetry) then return end
+        clam,pendingClam=pendingClam,nil
         clam:SetScript("PreClick",function(_,key)
             if not safeCombat() then return end
             -- Never open a different item than the icon the player clicked.
@@ -654,8 +757,7 @@ do
         clam:Hide()
     end
     function AT.InitClamButton()
-        if observer or not bags or not UIParent or type(RegisterStateDriver)~="function"
-            or type(InCombatLockdown)~="function" then return end
+        if observer or not bags or not UIParent or type(CreateFrame)~="function" then return end
         observer=CreateFrame("Frame")
         observer:SetScript("OnEvent",function(_,event)
             if event=="LOOT_OPENED" then lootOpen=true

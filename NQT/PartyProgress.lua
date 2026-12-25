@@ -13,14 +13,43 @@ end
 local function number(v)
     return is(v,"number") and v>=0 and v<math.huge
 end
+-- A native After request that throws, refuses, returns an opaque value or
+-- calls before acceptance cannot own a later party callback.
+local function armAfter(delay,callback)
+    if not C_Timer or type(C_Timer.After)~="function" then return false end
+    local accepted,premature,consumed
+    local ok,result=pcall(C_Timer.After,delay,function()
+        if accepted==nil then premature=true;return end
+        if not accepted or consumed then return end
+        consumed=true;callback()
+    end)
+    accepted=ok and ordinary(result) and result~=false and not premature
+    return accepted
+end
 local function eq(a,v)
     return ordinary(a) and a==v
+end
+-- The current Forever native APIs expose two ordinary, non-nil chat
+-- security states. A restricted or unreadable state must not initiate an
+-- outgoing request. Older clients without these APIs keep only their
+-- existing native send path; the native client still owns enforcement.
+local function chatGateOpen(name)
+    if not ordinary(C_ChatInfo) or (C_ChatInfo~=nil and type(C_ChatInfo)~="table") then return false end
+    local gate=C_ChatInfo and C_ChatInfo[name]
+    if not ordinary(gate) then return false end
+    if type(gate)=="function" then return eq(call(gate),false) end
+    if gate~=nil then return false end
+    local version,build=call(GetBuildInfo)
+    return not (eq(version,"1.60.1") and (eq(build,"71619") or eq(build,71619)))
+end
+local function outgoingOpen()
+    return chatGateOpen("AreOutgoingAddonChatMessagesRestricted") and chatGateOpen("InChatMessagingLockdown")
 end
 local function progressEnabled()
     return not AT.db or (AT.db.enabled~=false and AT.db.questPartyProgress~=false)
 end
 function AT.IsQuestPartyProgressActive()
-    return progressEnabled() and eq(call(IsInGroup),true) and not eq(call(IsInRaid),true)
+    return progressEnabled() and eq(call(IsInGroup),true) and eq(call(IsInRaid),false)
 end
 
 local function partyRoster()
@@ -171,7 +200,7 @@ end
 local PREFIX="NQTQuestState1"
 local remote,outbound,departed={},{},{}
 local nativeDone,waitingForNativeReset={},{}
-local sentFor,queuedRefresh,queuedBagScan,queuedCompleteScan
+local sentFor,queuedRefresh,queuedBagScan,queuedCompleteScan,refreshDirty
 local syncFrame,syncControls,syncRunning,nativeSetting
 local syncControlEvents={"GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD"}
 local syncWorkEvents={"CHAT_MSG_ADDON","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED",
@@ -179,8 +208,11 @@ local syncWorkEvents={"CHAT_MSG_ADDON","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","
 local function questID(v) return number(v) and v>0 and v<=99999999 and v%1==0 end
 
 local function groupChannel()
-    if LE_PARTY_CATEGORY_INSTANCE and eq(call(IsInGroup,LE_PARTY_CATEGORY_INSTANCE),true) then
-        return "INSTANCE_CHAT"
+    if not AT.IsQuestPartyProgressActive() then return end
+    if LE_PARTY_CATEGORY_INSTANCE then
+        local instance=call(IsInGroup,LE_PARTY_CATEGORY_INSTANCE)
+        if eq(instance,true) then return "INSTANCE_CHAT" end
+        if not eq(instance,false) then return end
     end
     return "PARTY"
 end
@@ -195,15 +227,17 @@ local function senderKey(name,realm)
 end
 
 local function refreshAfterMessage()
+    refreshDirty=true
     if queuedRefresh then return end
     local ticket={}
     queuedRefresh=ticket
     local function refresh()
         if queuedRefresh~=ticket then return end
-        queuedRefresh=nil
+        queuedRefresh,refreshDirty=nil,nil
         if AT.IsQuestPartyProgressActive() and AT.RefreshQuestHUD then AT.RefreshQuestHUD() end
     end
-    if C_Timer and C_Timer.After then C_Timer.After(0,refresh)
+    if C_Timer and type(C_Timer.After)=="function" then
+        if not armAfter(0,refresh) and queuedRefresh==ticket then queuedRefresh=nil end
     else refresh() end
 end
 
@@ -249,7 +283,8 @@ local function coversSharedObjectives(data,shared)
 end
 
 local function receive(payload,channel,sender)
-    if not activeSync() or not is(payload,"string") or #payload>220 or not eq(channel,groupChannel()) then return end
+    local ownChannel=groupChannel()
+    if not ownChannel or not activeSync() or not is(payload,"string") or #payload>220 or not eq(channel,ownChannel) then return end
     local state,raw=payload:match("^([DLO]):(%d+)$")
     local qid=tonumber(raw)
     if not state then qid,state=decodeProgress(payload) end
@@ -297,10 +332,13 @@ local function receive(payload,channel,sender)
 end
 
 local function announce(qid,state,progress)
-    if not questID(qid) then return end
+    local channel=groupChannel()
+    if not channel or not questID(qid) then return end
     local payload=state..":"..qid..(progress and (":"..progress) or "")
     if #payload>220 or outbound[qid]==payload then return end
-    local result=call(C_ChatInfo.SendAddonMessage,PREFIX,payload,groupChannel())
+    local send=field(C_ChatInfo,"SendAddonMessage")
+    if type(send)~="function" or groupChannel()~=channel or not outgoingOpen() then return end
+    local result=call(send,PREFIX,payload,channel)
     local success=Enum and Enum.SendAddonMessageResult and Enum.SendAddonMessageResult.Success
     if eq(result,true) or eq(result,0) or (success~=nil and eq(result,success)) then outbound[qid]=payload end
 end
@@ -335,7 +373,9 @@ local function rosterChanged()
         if not next(states) then pending[qid]=nil end
     end
     table.sort(keys)
-    local signature=groupChannel().."|"..table.concat(keys,"|")
+    local channel=groupChannel()
+    if not channel then sentFor=nil;outbound={};cache={};return end
+    local signature=channel.."|"..table.concat(keys,"|")
     if signature~=sentFor then
         sentFor=signature
         outbound={}
@@ -381,6 +421,7 @@ local function onSyncEvent(_,event,a,b,c,d)
     end
     if not syncRunning then return end
     if not activeSync() then AT.RefreshQuestPartySync();return end
+    if refreshDirty and not queuedRefresh then refreshAfterMessage() end
     if event=="CHAT_MSG_ADDON" then
         if eq(a,PREFIX) then receive(b,c,d) end
     elseif event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then
@@ -394,22 +435,22 @@ local function onSyncEvent(_,event,a,b,c,d)
         if not queuedCompleteScan and C_Timer and C_Timer.After then
             local ticket={}
             queuedCompleteScan=ticket
-            C_Timer.After(.2,function()
+            if not armAfter(.2,function()
                 if queuedCompleteScan~=ticket then return end
                 queuedCompleteScan=nil
                 if activeSync() then scanLocal() end
-            end)
+            end) and queuedCompleteScan==ticket then queuedCompleteScan=nil end
         end
     elseif event=="BAG_UPDATE_DELAYED" and C_Timer and C_Timer.After then
         -- Allow the quest log to catch up with the changed bag contents.
         if not queuedBagScan then
             local ticket={}
             queuedBagScan=ticket
-            C_Timer.After(.2,function()
+            if not armAfter(.2,function()
                 if queuedBagScan~=ticket then return end
                 queuedBagScan=nil
                 if activeSync() then scanLocal() end
-            end)
+            end) and queuedBagScan==ticket then queuedBagScan=nil end
         end
     else
         scanLocal(event=="QUEST_WATCH_UPDATE" and a or nil)
@@ -441,7 +482,7 @@ function AT.RefreshQuestPartySync(rosterEvent)
         syncRunning=running
         syncEvents(syncWorkEvents,running)
         if not running then
-            queuedRefresh,queuedBagScan,queuedCompleteScan=nil,nil,nil
+            queuedRefresh,queuedBagScan,queuedCompleteScan,refreshDirty=nil,nil,nil,nil
             AT.ClearRankQuestPartyProgress()
         else
             rosterEvent=true
@@ -451,8 +492,15 @@ function AT.RefreshQuestPartySync(rosterEvent)
 end
 
 function AT.InitQuestPartySync()
-    if syncFrame or not C_ChatInfo or type(C_ChatInfo.SendAddonMessage)~="function"
-        or not eq(call(C_ChatInfo.RegisterAddonMessagePrefix,PREFIX),true) then return end
+    if syncFrame or not is(C_ChatInfo,"table") or type(C_ChatInfo.SendAddonMessage)~="function" then return end
+    -- Native current RegisterAddonMessagePrefix returns an enum:
+    -- Success=0, DuplicatePrefix=1, InvalidPrefix=2, MaxPrefixes=3.
+    -- Retain the legacy bool true contract, and require independent exact
+    -- prefix registration evidence for the existing duplicate receipt.
+    local result=call(C_ChatInfo.RegisterAddonMessagePrefix,PREFIX)
+    local accepted=eq(result,true) or eq(result,0)
+        or (eq(result,1) and eq(call(C_ChatInfo.IsAddonMessagePrefixRegistered,PREFIX),true))
+    if not accepted then return end
     syncFrame=CreateFrame("Frame")
     syncControls,syncRunning=false,false
     syncFrame:SetScript("OnEvent",onSyncEvent)
@@ -598,11 +646,12 @@ end
 do
     local Q=C_QuestLog
     local prior,departed,queue,accepting={},{},{},{}
-    local active,scanPending,sendPending,rosterKey
+    local active,scanPending,sendPending,rosterKey,sendBlocked
     local function id(v) return number(v) and v>0 and v%1==0 end
     local function partyChat()
         if not AT.db or AT.db.enabled==false or AT.db.rankQuestPartyAnnouncements~=true
-            or not eq(call(IsInGroup),true) or not eq(call(IsInRaid),false) then return nil end
+            or not eq(call(IsInGroup),true) or not eq(call(IsInRaid),false)
+            or not outgoingOpen() then return nil end
         return C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
     end
     -- Party announcements do not depend on the optional party-progress
@@ -639,9 +688,17 @@ do
     end
     local function reset()
         prior,departed,queue,accepting={},{},{},{}
-        active,scanPending,sendPending,rosterKey=nil,nil,nil,nil
+        active,scanPending,sendPending,rosterKey,sendBlocked=nil,nil,nil,nil,nil
     end
     local function sendNext()
+        if sendPending then return end
+        if sendBlocked then
+            local now=call(GetTime)
+            if not number(now) then return end
+            if sendBlocked==true then sendBlocked=now+1;return end
+            if now<sendBlocked then return end
+            sendBlocked=nil
+        end
         local send=partyChat()
         if type(send)~="function" then reset();return end
         local live=rosterIdentity()
@@ -650,17 +707,28 @@ do
             -- Keep the legacy event-only behavior only when APIs are absent.
             queue={};scanPending=nil;rosterKey=live;return
         end
+        if partyChat()~=send or rosterIdentity()~=rosterKey then
+            queue={};scanPending=nil;return
+        end
+        -- The exact native membership check above can itself be followed
+        -- by a security transition. Never drain a blocked chat queue.
+        if queue[1]==nil then return end
+        if not outgoingOpen() then reset();return end
         local message=table.remove(queue,1)
         if not message then return end
         call(send,message,"PARTY")
         -- Space out simultaneous completions; never resend an attempted message.
-        if C_Timer and C_Timer.After and not sendPending then
-            local ticket={}
-            sendPending=ticket
-            C_Timer.After(1,function()
-                if sendPending~=ticket then return end
-                sendPending=nil;sendNext()
-            end)
+        local ticket={}
+        sendPending=ticket
+        if not armAfter(1,function()
+            if sendPending~=ticket then return end
+            sendPending=nil;sendNext()
+        end) and sendPending==ticket then
+            sendPending=nil
+            -- The attempted message is not retried. A later fresh event can
+            -- drain the same-roster queue only after the native rate window.
+            local now=call(GetTime)
+            sendBlocked=number(now) and now+1 or true
         end
     end
     local function announceCompletion(qid,state,detail)
@@ -675,10 +743,12 @@ do
         local state=prior[qid]
         local ready=call(AT.IsQuestReadyForTurnIn or Q.ReadyForTurnIn,qid)
         local complete=eq(ready,true) or eq(ready,1)
-        local newComplete=complete and state and not state.completed
+        local incomplete=eq(ready,false) or eq(ready,0)
+        local newComplete=complete and state and state.readyKnown==false and not state.completed
         if not state then state={rows={}};prior[qid]=state end
         state.title=title or state.title
-        if complete then state.completed=true end
+        if complete then state.completed,state.readyKnown=true,true
+        elseif incomplete then state.readyKnown=false end
         if allow and newComplete then announceCompletion(qid,state,"Quest complete!") end
         local list=call(Q.GetQuestObjectives,qid)
         if not is(list,"table") then return end
@@ -750,6 +820,12 @@ do
             if type(live)=="string" and live==rosterKey then return end
             queue={} -- do not replay pending chat to a changed or unknown roster
             scanPending=nil
+            if sendPending then
+                -- Do not let the old roster callback send a new group's queue.
+                sendPending=nil
+                local now=call(GetTime)
+                sendBlocked=number(now) and now+1 or true
+            end
             rosterKey=live
             activeQuestScan(false)
             return
@@ -766,6 +842,19 @@ do
             if id(a) and not departed[a] then departed[a]="removed" end
             return
         end
+        if event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED" then
+            local now=call(GetTime)
+            if number(now) then
+                for qid,ticket in pairs(accepting) do
+                    if ticket.fallback then
+                        if not number(ticket.at) then ticket.at=now+.2
+                        elseif now>=ticket.at and eq(call(Q.IsOnQuest,qid),true) then
+                            observe(qid,false);accepting[qid]=nil
+                        end
+                    end
+                end
+            end
+        end
         if event=="QUEST_ACCEPTED" then
             local qid=id(b) and b or a
             if id(qid) then
@@ -775,12 +864,15 @@ do
                 local ticket={}
                 accepting[qid]=ticket
                 observe(qid,false)
-                if C_Timer and C_Timer.After then
-                    C_Timer.After(.2,function()
+                if C_Timer and type(C_Timer.After)=="function" then
+                    if not armAfter(.2,function()
                         if accepting[qid]~=ticket then return end
                         observe(qid,false)
                         accepting[qid]=nil
-                    end)
+                    end) and accepting[qid]==ticket then
+                        local now=call(GetTime)
+                        ticket.fallback=true;ticket.at=number(now) and now+.2 or nil
+                    end
                 else accepting[qid]=nil end
             end
         elseif event=="QUEST_WATCH_UPDATE" and id(a) and eq(call(Q.IsOnQuest,a),true) then
@@ -791,11 +883,11 @@ do
         if not (C_Timer and C_Timer.After) then activeQuestScan(true);return end
         local ticket={}
         scanPending=ticket
-        C_Timer.After(.2,function()
+        if not armAfter(.2,function()
             if scanPending~=ticket then return end
             scanPending=nil
             if type(partyChat())=="function" then activeQuestScan(true) else reset() end
-        end)
+        end) and scanPending==ticket then scanPending=nil end
     end
     function AT.InitRankQuestAnnouncements()
         if not Q or type(Q.GetQuestObjectives)~="function" then return end

@@ -1,6 +1,6 @@
 local _, AT = ...
 local watcher, watching, volatile
-local open, openGeneration = false, 0
+local open, openGeneration, discoveryEpoch = false, 0, 0
 local liveBoard, taxiCue, taxiText, taxiMark
 local manualCueGeneration,manualCueBoard,manualCueLanding,manualCuePending
 local manualBoardOpening
@@ -562,6 +562,11 @@ local function capture(openedAt,probe)
     return true
 end
 
+-- Native taxi visibility/discovery events invalidate only a completed
+-- negative journey comparison. Active certified routes do not replan
+-- merely because the player opens or updates a flight master board.
+function AT.GetTransitDiscoveryEpoch() return discoveryEpoch end
+
 function AT.InitFlightRoutes()
     -- Transit.lua initializes once before ForeverTaxiMeasured.lua is loaded.
     if stormwindSamples==nil and type(AT.ForeverTaxiPooled)=="table" then
@@ -587,6 +592,9 @@ function AT.InitFlightRoutes()
         watcher=CreateFrame("Frame")
         watcher:SetScript("OnEvent",function(_,event)
             if not watching or not transitEnabled() then return end
+            if event=="TAXIMAP_OPENED" or event=="TAXI_NODE_STATUS_CHANGED" then
+                discoveryEpoch=discoveryEpoch+1
+            end
             -- Advice changes with native reachability and taxi-map visibility.
             if event~="TAXI_NODE_STATUS_CHANGED" or open then safe(AT.InvalidateTravelAdvice) end
             if event=="TAXIMAP_CLOSED" then
@@ -3886,7 +3894,7 @@ AT.InitFlightRoutes()
 -- substitution. Existing advisory travel remains available if this fails.
 ;(function()
 local MAX_NODES,MAX_WALK_PAIRS=120,512
-local active,lastJob,skipKey=nil,0,nil
+local active,lastJob,skipKey,skipConnection=nil,0,nil,nil
 local nativeMaps={
     [2]=1453,[4]=1436,[5]=1433,[6]=1455,[7]=1437,[8]=1432,[10]=1421,[11]=1458,[12]=1431,[13]=1424,
     [14]=1424,[16]=1417,[17]=1417,[18]=1434,[19]=1434,[20]=1434,[21]=1418,[22]=1456,[23]=1454,
@@ -3956,6 +3964,32 @@ local function samePoint(a,b)
     return checkedPoint(a) and checkedPoint(b) and a.map==b.map and a.x==b.x and a.y==b.y
         and field(a,"z")==field(b,"z")
 end
+-- Nearby public transport may sit across an ordinary native zone chart
+-- boundary. Both local endpoint charts must independently round-trip
+-- into the same respective world, with a strict local physical bound.
+-- This is not a continent-wide alternate transport search.
+local ADJACENT_DOCK_YARDS=1600
+local function boundedDockEndpoint(p,anchor)
+    if not checkedPoint(p) or not checkedPoint(anchor) then return false end
+    local maps=C_Map
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local info,other=safe(maps and maps.GetMapInfo,p.map),safe(maps and maps.GetMapInfo,anchor.map)
+    if field(info,"mapID")~=p.map or field(other,"mapID")~=anchor.map
+        or field(info,"mapType")~=zone or field(other,"mapType")~=zone then return false end
+    local w,x,y=pointWorld(p)
+    local W,X,Y=pointWorld(anchor)
+    if w==nil or W~=w or (X-x)^2+(Y-y)^2>ADJACENT_DOCK_YARDS^2 then return false end
+    local q=roundPoint(p.map,w,x,y,p.name,p.z)
+    return q and math.abs(q.x-p.x)<=.00001 and math.abs(q.y-p.y)<=.00001 or false
+end
+local function actualAdjacentOrigin(p)
+    if not checkedPoint(p) or not C_Map or safe(C_Map.GetBestMapForUnit,"player")~=p.map then return false end
+    local u,v=coordinates(safe(C_Map.GetPlayerMapPosition,p.map,"player"))
+    local w,x,y=pointWorld(p)
+    local X,Y,Z,W=safe(UnitPosition,"player")
+    return num(u) and num(v) and math.abs(u-p.x)<=.00001 and math.abs(v-p.y)<=.00001
+        and num(W) and W==w and num(X) and num(Y) and (X-x)^2+(Y-y)^2<=1 or false
+end
 local function gap(a,b)
     if not checkedPoint(a) or not checkedPoint(b) then return end
     local w,x,y=pointWorld(a)
@@ -3969,10 +4003,29 @@ local function schedule(fn)
     if C_Timer and type(C_Timer.After)=="function" then C_Timer.After(0,fn)
     else fn() end
 end
-local function sameOwner(s)
-    return active==s and not s.cancelled and AT.char==s.character and AT.db==s.settings and C_Map==s.maps
+local function sameActor(s)
+    local guid=safe(UnitGUID,"player")
+    return s and active==s and not s.cancelled and AT.char==s.character and AT.db==s.settings and C_Map==s.maps
         and buildEpoch()==s.build and transitEnabled() and safe(UnitFactionGroup,"player")==s.side
-        and (not s.request.isCurrent or safe(s.request.isCurrent)==true)
+        and ordinary(guid) and type(s.guid)=="string" and s.guid~="" and guid==s.guid
+end
+local function exactZephrasOwner(id,source,side,goal)
+    if not positiveID(id) or not ordinary(source) or type(source)~="string" then return false end
+    local trip=skycutterTrips[id]
+    local _,_,race=safe(UnitRace,"player")
+    local q,kind=safe(AT.GetWalkingNavigationID)
+    local held,ready,turnIn=safe(C_QuestLog and C_QuestLog.IsOnQuest,id),
+        safe(AT.IsQuestReadyForTurnIn,id),safe(AT.IsQuestTurnInNavigation,id)
+    if not trip or trip.side~=side or not num(race) or race~=trip.race or not positiveID(q) or q~=id
+        or not ordinary(kind) or kind~=source or not ordinary(held) or held~=true
+        or not ordinary(ready) or ready~=true or not ordinary(turnIn) or turnIn~=true then return false end
+    local Q,m,x,y=safe(AT.GetFocusedQuestRoutePoint)
+    return positiveID(Q) and Q==id and positiveID(m) and m==trip.goal.map and m==goal.map
+        and num(x) and num(y) and x==goal.x and y==goal.y
+end
+local function sameOwner(s)
+    return sameActor(s) and (not s.request.isCurrent or safe(s.request.isCurrent)==true)
+        and (not s.zephrasQuest or exactZephrasOwner(s.zephrasQuest,s.zephrasSource,s.side,s.request.goal))
 end
 local function completePopup(s)
     if not s or not s.popup then return end
@@ -3984,6 +4037,7 @@ local function completePopup(s)
     s.popup,s.popupStamp=nil,nil
 end
 local function clearPopup(s)
+    if s then s.suspendedVisual=nil end
     if s and (s.popup or s.popupPublished) then
         s.popup=nil;s.popupStamp=nil;s.popupPublished=nil
         safe(AT.UpdateTransitPopup,nil,s.jobID)
@@ -4227,13 +4281,14 @@ local function publicLeg(e)
 end
 local function publish(s,position,remainingWalkYards)
     if not sameOwner(s) then stop(s,"stale",false);return end
+    s.suspendedVisual=nil
     local leg=s.result and s.result.legs[s.legIndex]
     if not leg then clearPopup(s);return end
     local later=leg
     if leg.kind=="walk" then later=s.result.legs[s.legIndex+1] end
     local k=later and later.kind
     if not s.result.recommended and not s.result.approachOnly then clearPopup(s);return end
-    if not later or (k~="flight" and k~="boat" and k~="zeppelin") then completePopup(s);return end
+    if not later or (k~="flight" and k~="boat" and k~="zeppelin" and k~="skycutter") then completePopup(s);return end
     local stage=leg.kind=="walk" and "approach" or s.phase or "boarding"
     local d=gap(position or s.request.origin,later.from)
     -- No false precision: the moving route owner can supply the exact
@@ -4251,6 +4306,7 @@ local function publish(s,position,remainingWalkYards)
         distanceYards=d,etaSeconds=eta,faction=s.side}
     if s.result.approachOnly then
         payload.approachOnly=true
+        payload.connectionOnly=s.result.connectionOnly==true
         payload.walkStand=copyPoint(later.walkStand)
         payload.vehicleAnchor=copyPoint(later.vehicleAnchor)
         payload.arrivalStand=copyPoint(later.arrivalStand)
@@ -4258,6 +4314,7 @@ local function publish(s,position,remainingWalkYards)
         -- Only the known approach-walk metric is legitimate. No modeled
         -- boarding or disembarkation path, waiting time or whole-trip ETA.
         if stage~="approach" or not eta then payload.distanceYards,payload.etaSeconds=nil,nil end
+        if s.result.departureOnly then payload.etaSeconds=nil end
     end
     local stamp=stage..":"..later.edgeKey..":"..tostring(d and math.floor(d/5) or -1)..":"..tostring(eta and math.floor(eta) or -1)
     s.popup=payload
@@ -4272,24 +4329,22 @@ end
 -- boarding access. Only offer a separately labeled walk to a dry stand
 -- if the current provider can certify both local ground portions.
 local APPROACH_RADIUS,APPROACH_CANDIDATES=150,8
-local function candidateStands(s,anchor,explicit,done)
+local function candidateStands(s,anchor,explicit,done,reference)
     if explicit then done({explicit});return end
     local provider=AT.RequestTransportApproachCandidates
     if type(provider)~="function" then done({});return end
     local world=pointWorld(anchor)
     local replied=false
     local function current()return sameOwner(s) end
-    local function reply(rows)
+    local function reply(rows,backup)
         if replied then return end
         replied=true;s.cancelWalk=nil
         if not current() then stop(s,"stale",false);return end
-        local result={}
-        if ordinary(rows) and type(rows)=="table" then
+        local result,ranks={},{}
+        local function admit(list)
+            if not ordinary(list) or type(list)~="table" then return end
             for i=1,APPROACH_CANDIDATES do
-                local p=field(rows,i)
-                -- Source-bound independent roundtrip at the transport
-                -- consumer boundary. The provider supplies exact static
-                -- XYZ, never an inferred moving vehicle coordinate.
+                local p=field(list,i)
                 if checkedPoint(p) and p.map==anchor.map and num(field(p,"z"))
                     and field(p,"approachOnly")==true then
                     local w,x,y=pointWorld(p)
@@ -4298,40 +4353,161 @@ local function candidateStands(s,anchor,explicit,done)
                         anchor.name.." dry approach",p.z)
                     if q and math.abs(q.x-p.x)<=.00001 and math.abs(q.y-p.y)<=.00001 then
                         if num(field(p,"layer")) then q.layer=p.layer end
-                        result[#result+1]=q
+                        local duplicate=false
+                        for _,old in ipairs(result) do
+                            if samePoint(old,q) and old.layer==q.layer then duplicate=true;break end
+                        end
+                        if not duplicate then
+                            local at=#result+1
+                            while at>1 and ranks[at-1]>d do
+                                ranks[at],result[at]=ranks[at-1],result[at-1];at=at-1
+                            end
+                            ranks[at],result[at]=d,q
+                        end
                     end
                 end
             end
         end
+        admit(rows);admit(backup)
         schedule(function()
             if current() then done(result) else stop(s,"stale",false) end
         end)
     end
-    local ok,cancel=pcall(provider,copyPoint(anchor),APPROACH_RADIUS,reply,current)
+    local ok,cancel=pcall(provider,copyPoint(anchor),APPROACH_RADIUS,reply,current,copyPoint(reference),true)
     if not ok then reply({})
     elseif not replied then
         if type(cancel)=="function" then s.cancelWalk=cancel else reply({}) end
     end
 end
-local function fallbackApproach(s,g,reason)
-    if s.groundOnly or not g.start or not g.goal or g.start.world==g.goal.world then
-        stop(s,reason,true);return
-    end
-    -- Exact departure and arrival map, known public direction, same side.
-    -- If there is any competing eligible route, do NOT guess which crossing
-    -- is best. No remote inferred leg, no alternate unknown land connection.
-    local options={}
-    for _,a in ipairs(g.approaches) do
-        if a.board.map==s.request.origin.map and a.land.map==s.request.goal.map
-            and pointWorld(a.board)==g.start.world and pointWorld(a.land)==g.goal.world then
-            options[#options+1]=a
+-- The exact ready outbound race quest establishes a single required
+-- skycutter crossing. Only the departure walk is certified here. The
+-- opposite berth remains a vehicle anchor, not an arrival walking node.
+local function planZephrasDeparture(s)
+    local trip=skycutterTrips[s.zephrasQuest]
+    local board,land=confirmedStop(trip.board),confirmedStop(trip.land)
+    if not board or not land then stop(s,"incomplete_ground_evidence",true);return end
+    local function current()return sameOwner(s) end
+    candidateStands(s,board,nil,function(stands)
+        if #stands==0 then stop(s,"incomplete_ground_evidence",true);return end
+        local replied=false
+        local function reply(rows)
+            if replied then return end
+            replied=true;s.cancelWalk=nil
+            if not current() then stop(s,"stale",false);return end
+            local stand,yards
+            for i,p in ipairs(stands) do
+                local cost=field(rows,i)
+                -- The provider orders certified dry cells by distance
+                -- to the real berth. Prefer the nearest positively
+                -- reachable stand, not the cheapest walk (which could
+                -- select the player's current cell far from boarding).
+                if num(cost) and cost>=0 and cost<=1000000 then stand,yards=p,cost;break end
+            end
+            if not stand then stop(s,"incomplete_ground_evidence",true);return end
+            local legs={{kind="walk",from=copyPoint(s.request.origin),to=copyPoint(stand),
+                distanceYards=yards,seconds=yards/s.speed,maxSeconds=yards/s.speed},
+                {kind="skycutter",from=copyPoint(stand),to=copyPoint(land),edgeKey="skycutter:quest:"..s.zephrasQuest,
+                walkStand=copyPoint(stand),vehicleAnchor=copyPoint(board),arrivalVehicleAnchor=copyPoint(land),approachOnly=true}}
+            s.result={routeKey=s.routeKey,jobID=s.jobID,legs=legs,recommended=false,hasTransit=true,
+                approachOnly=true,departureOnly=true,comparisonComplete=false,boardingGapUnmapped=true,
+                arrivalGapUnmapped=true,groundSeconds=false}
+            s.legIndex=1;s.phase="boarding";s.delivered=true
+            publish(s,s.request.origin);safe(s.callback,s.result)
+        end
+        local ok,cancel=pcall(s.walkCost,copyPoint(s.request.origin),stands,reply,current)
+        if not ok then reply({}) elseif not replied then
+            if type(cancel)=="function" then s.cancelWalk=cancel else reply({}) end
+        end
+    end,s.request.origin)
+end
+local function currentDirectedFlight(s,g,edge)
+    local from,to=edge.from.point,edge.to.point
+    local native,seen={},{}
+    local faction=Enum and Enum.FlightPathFaction
+    local side
+    if faction then if s.side=="Alliance" then side=faction.Alliance else side=faction.Horde end end
+    if not faction or not num(side) or not num(faction.Neutral) or C_TaxiMap~=s.taxiAPI
+        or not C_TaxiMap or C_TaxiMap.GetTaxiNodesForMap~=s.taxiDirectory then return false end
+    local charts={g.start.world==0 and 1415 or 1414,from.map,to.map}
+    for _,map in ipairs(charts) do
+        if not seen[map] then
+            seen[map]=true
+            local directory=safe(s.taxiDirectory,map)
+            if ordinary(directory) and type(directory)=="table" and #directory<=1024 then
+                local seenIDs={}
+                for _,row in ipairs(directory) do
+                    local id=field(row,"nodeID")
+                    if id==from.id or id==to.id then
+                        local p=id==from.id and from or to
+                        local who=field(row,"faction")
+                        if seenIDs[id] or field(row,"isUndiscovered")~=false
+                            or who==nil or (who~=side and who~=faction.Neutral) then return false end
+                        seenIDs[id]=true
+                        local nativePoint=location(map,row)
+                        local checked=nativePoint and currentKnownTaxiMap(id,nativePoint)
+                        local d=checked and gap(p,checked)
+                        if not d or d>1 or checked.name~=p.name then return false end
+                        native[id]=true
+                    end
+                end
+            end
         end
     end
-    if #options~=1 then stop(s,reason,true);return end
-    local a=options[1]
+    local board=currentTaxiSnapshot()
+    local times=AT.ForeverTaxiLegEstimates and AT.ForeverTaxiLegEstimates[s.build]
+    local duration=times and times[from.id] and times[from.id][to.id]
+    local factor,rank=safe(AT.GetForeverTaxiSpeedFactor)
+    if not (num(factor) and num(rank) and (factor==1 and rank==0 or factor==1/1.2 and rank==1)) then factor=1 end
+    return native[from.id] and native[to.id] and positive(duration)
+        and (not board or board.board~=from.id or liveTaxiReachable(board,to.id))
+        and math.abs(duration*factor+10-edge.seconds)<.0001
+        and math.abs(duration*factor*1.20+25-edge.maxSeconds)<.0001 or false
+end
+
+local function fallbackApproach(s,g,reason,ground)
+    if s.groundOnly or not g.start or not g.goal then stop(s,reason,true);return end
+    local sameWorld=g.start.world==g.goal.world
+    -- A same-continent ferry can bridge a genuinely disconnected pair
+    -- (island vs mainland). Only an exhaustive false direct walking
+    -- result is eligible, never an unknown provider/budget or merely
+    -- inconvenient path. Do not claim an optimal travel time.
+    if sameWorld and ground~=false then stop(s,reason,true);return end
+    local exactOptions,nearbyOptions={},{}
+    local hasAdjacent=false
+    for _,a in ipairs(g.approaches) do
+        if pointWorld(a.board)==g.start.world and pointWorld(a.land)==g.goal.world then
+            local exact=a.board.map==s.request.origin.map and a.land.map==s.request.goal.map
+            if exact then exactOptions[#exactOptions+1]=a end
+            -- Cross-continent only for adjacent-chart expansion. The
+            -- existing same-world exhaustive disconnection and direction
+            -- comparisons remain unchanged.
+            if not sameWorld and s.request.adjacentTransfer
+                and boundedDockEndpoint(s.request.origin,a.board)
+                and boundedDockEndpoint(s.request.goal,a.land) then
+                nearbyOptions[#nearbyOptions+1]=a
+                if not exact then hasAdjacent=true end
+            end
+        end
+    end
+    local options,fallbackOptions=exactOptions,nil
+    -- A single identified local direction can be independently tested
+    -- even if an old exact-chart route is much farther from either
+    -- berth. Never choose between multiple nearby directions, and never
+    -- claim this partial route is the optimal full journey.
+    if hasAdjacent and #nearbyOptions==1 then
+        options=nearbyOptions
+        if #exactOptions==1 and exactOptions[1]~=nearbyOptions[1] then fallbackOptions=exactOptions end
+    end
+    if #options==0 or not sameWorld and #options~=1 or sameWorld and #options>4 then stop(s,reason,true);return end
     local function current() return sameOwner(s) end
-    local function costs(from,targets,done)
+    local begin=safe(GetTime)
+    local function timedOut()
+        local now=safe(GetTime)
+        return sameWorld and num(begin) and num(now) and now>=begin and now-begin>=8
+    end
+    local function costs(from,targets,done,provider)
         if #targets==0 then done({});return end
+        if timedOut() then done({});return end
         local replied=false
         local function reply(rows)
             if replied then return end
@@ -4341,52 +4517,350 @@ local function fallbackApproach(s,g,reason)
                 if current() then done(rows or {}) else stop(s,"stale",false) end
             end)
         end
-        local ok,cancel=pcall(s.walkCost,copyPoint(from),targets,reply,current)
+        local ok,cancel=pcall(provider or s.walkCost,copyPoint(from),targets,reply,current)
         if not ok then reply({})
         elseif not replied then
             if type(cancel)=="function" then s.cancelWalk=cancel else reply({}) end
         end
     end
-    candidateStands(s,a.board,a.walkStand,function(boards)
-        if #boards==0 then stop(s,reason,true);return end
-        costs(s.request.origin,boards,function(rows)
-            local stand,yards
-            for i,p in ipairs(boards) do
-                local cost=field(rows,i)
-                if num(cost) and cost>=0 and cost<=1000000 and (not yards or cost<yards) then stand,yards=p,cost end
-            end
-            if not stand then stop(s,reason,true);return end
-            candidateStands(s,a.land,a.arrivalStand,function(lands)
-                local index=0
-                local function nextLanding()
-                    index=index+1
-                    local land=lands[index]
-                    if not land then stop(s,reason,true);return end
-                    costs(land,{s.request.goal},function(landRows)
-                        local onward=field(landRows,1)
-                        if not num(onward) or onward<0 or onward>1000000 then nextLanding();return end
-                        local legs={{kind="walk",from=copyPoint(s.request.origin),to=copyPoint(stand),
-                            seconds=yards/s.speed,maxSeconds=yards/s.speed,distanceYards=yards},
-                            {kind=a.kind,from=copyPoint(stand),to=copyPoint(a.land),edgeKey=a.edgeKey,
-                            walkStand=copyPoint(stand),vehicleAnchor=copyPoint(a.board),
-                            arrivalStand=copyPoint(land),arrivalVehicleAnchor=copyPoint(a.land),approachOnly=true}}
-                        s.result={routeKey=s.routeKey,jobID=s.jobID,legs=legs,recommended=false,
-                            hasTransit=true,approachOnly=true,comparisonComplete=false,boardingGapUnmapped=true,
-                            arrivalGapUnmapped=true,groundSeconds=false}
-                        s.legIndex=1;s.phase="boarding";s.delivered=true
-                        publish(s,s.request.origin)
-                        safe(s.callback,s.result)
-                    end)
+    local function evaluate(a,done)
+        local function boardAttempt(explicit)
+            if timedOut() then done(nil,nil);return end
+            candidateStands(s,a.board,explicit,function(boards)
+                if #boards==0 then done(nil,nil);return end
+                costs(s.request.origin,boards,function(rows)
+                    local stand,yards,rank,unknown
+                    local W,X,Y=pointWorld(a.board)
+                    for i,p in ipairs(boards) do
+                        local cost=field(rows,i)
+                        if num(cost) and cost>=0 and cost<=1000000 then
+                            local w,x,y=pointWorld(p)
+                            if w==W and num(x) and num(y) and num(X) and num(Y) then
+                                local d=(x-X)^2+(y-Y)^2
+                                -- Prefer proximity to the actual vehicle
+                                -- berth among proven reachable dry stands.
+                                if not rank or d<rank or d==rank and cost<yards then stand,yards,rank=p,cost,d end
+                            else unknown=true end
+                        elseif cost~=false then unknown=true end
+                    end
+                    if not stand then
+                        -- Keep a signed surveyed stand first. Only its
+                        -- positively disconnected ground proof permits a
+                        -- bounded alternative source scan; a transient
+                        -- unreadable/budget result proves neither.
+                        if explicit and not unknown then boardAttempt(nil)
+                        elseif unknown then done(nil,nil) else done(nil,true) end
+                        return
+                    end
+                    local function landAttempt(explicitLand)
+                        if timedOut() then done(nil,nil);return end
+                        candidateStands(s,a.land,explicitLand,function(lands)
+                            if #lands==0 then done(nil,nil);return end
+                            if not explicitLand and type(s.arrivalCost)=="function" then
+                                -- A default exact reciprocal terrain
+                                -- provider can prove all forward local
+                                -- arrival routes in one reverse search.
+                                -- Unknown results neither exclude a
+                                -- direction nor fabricate arrival.
+                                costs(s.request.goal,lands,function(rows)
+                                    local unknown
+                                    for i,land in ipairs(lands) do
+                                        local onward=field(rows,i)
+                                        if num(onward) and onward>=0 and onward<=1000000 then
+                                            done({a=a,stand=stand,yards=yards,land=land},false);return
+                                        elseif onward~=false then unknown=true end
+                                    end
+                                    if unknown then done(nil,nil) else done(nil,true) end
+                                end,s.arrivalCost)
+                                return
+                            end
+                            local index,unproven=0,false
+                            local function nextLanding()
+                                index=index+1
+                                local land=lands[index]
+                                if not land then
+                                    if explicitLand and not unproven then landAttempt(nil)
+                                    elseif unproven then done(nil,nil) else done(nil,true) end
+                                    return
+                                end
+                                if timedOut() then done(nil,nil);return end
+                                costs(land,{s.request.goal},function(landRows)
+                                    local onward=field(landRows,1)
+                                    if not num(onward) or onward<0 or onward>1000000 then
+                                        if onward~=false then unproven=true end
+                                        nextLanding();return
+                                    end
+                                    done({a=a,stand=stand,yards=yards,land=land},false)
+                                end)
+                            end
+                            nextLanding()
+                        end,s.request.goal)
+                    end
+                    landAttempt(a.arrivalStand)
+                end)
+            end,s.request.origin)
+        end
+        boardAttempt(a.walkStand)
+    end
+    -- Once a specific public crossing and both dry approaches are
+    -- positively established, a known directed *single taxi flight* can
+    -- replace the long walk to that very same departure stand. Compare
+    -- only this local approach, including conservative booking/wait time,
+    -- not an invented complete vessel journey or global optimum.
+    local function connectionFlight(chosen,done)
+        local resolve=AT.GetTransitTaxiDryStand
+        local function exactBody()
+            local _,_,z=safe(UnitPosition,"player")
+            return actualAdjacentOrigin(s.request.origin) and num(s.request.origin.z)
+                and s.request.origin.z~=0 and num(z) and z~=0 and math.abs(z-s.request.origin.z)<=1
+        end
+        if sameWorld or skipConnection and skipConnection.routeKey==s.routeKey
+            or not s.request.adjacentTransfer or not exactBody()
+            or type(resolve)~="function" or chosen.yards<=0 then done();return end
+        local direct=chosen.yards/s.speed
+        local candidates={}
+        for _,from in ipairs(g.nodes) do
+            if from.world==g.start.world and positiveID(from.point.id) then
+                local d1=gap(s.request.origin,from.point)
+                if d1 and d1<=500 then
+                    for _,edge in ipairs(from.edges) do
+                        local to=edge.to
+                        if edge.kind=="flight" and to.world==from.world and positiveID(to.point.id) then
+                            local d2=gap(to.point,chosen.stand)
+                            if d2 and d2<=500 then
+                                local lower=(d1+d2)/s.speed+edge.maxSeconds
+                                if lower<direct then candidates[#candidates+1]={edge=edge,lower=lower} end
+                            end
+                        end
+                    end
                 end
-                nextLanding()
+            end
+        end
+        table.sort(candidates,function(a,b) return a.lower==b.lower and a.edge.edgeKey<b.edge.edgeKey or a.lower<b.lower end)
+        local i,best=0,nil
+        local function nextFlight()
+            if not current() then stop(s,"stale",false);return end
+            i=i+1
+            local c=i<=3 and candidates[i]
+            if not c or best and c.lower>=best.upper then
+                local board=best and safe(resolve,best.edge.from.point)
+                local land=best and safe(resolve,best.edge.to.point)
+                if best and exactBody() and currentDirectedFlight(s,g,best.edge)
+                    and samePoint(board,best.board) and board.layer==best.board.layer
+                    and samePoint(land,best.land) and land.layer==best.land.layer then done(best) else done() end
+                return
+            end
+            local edge=c.edge
+            if not currentDirectedFlight(s,g,edge) then nextFlight();return end
+            local board,land=safe(resolve,edge.from.point),safe(resolve,edge.to.point)
+            if not checkedPoint(board) or not checkedPoint(land) or not num(board.z) or not num(land.z)
+                or not num(board.layer) or not num(land.layer) then nextFlight();return end
+            costs(s.request.origin,{board},function(rows)
+                local a=field(rows,1)
+                if not num(a) or a<0 or a>1000000 or a/s.speed+edge.maxSeconds>=direct then nextFlight();return end
+                costs(land,{chosen.stand},function(rows)
+                    local b=field(rows,1)
+                    if num(b) and b>=0 and b<=1000000 then
+                        local upper=(a+b)/s.speed+edge.maxSeconds
+                        if upper<direct and (not best or upper<best.upper) then
+                            best={edge=edge,board=board,land=land,walk=a,upper=upper}
+                        end
+                    end
+                    nextFlight()
+                end)
+            end)
+        end
+        nextFlight()
+    end
+    local index,chosen,ambiguous=0,nil,false
+    local function nextOption()
+        index=index+1
+        local option=options[index]
+        if not option then
+            if not chosen or ambiguous then
+                if fallbackOptions then
+                    options,fallbackOptions=fallbackOptions,nil
+                    index,chosen,ambiguous=0,nil,false
+                    nextOption();return
+                end
+                stop(s,reason,true);return
+            end
+            local a,stand,yards,land=chosen.a,chosen.stand,chosen.yards,chosen.land
+            connectionFlight(chosen,function(connection)
+                if not current() then stop(s,"stale",false);return end
+                local legs,connectionOnly
+                if connection then
+                    local edge=connection.edge
+                    legs={{kind="walk",from=copyPoint(s.request.origin),to=copyPoint(connection.board),
+                        seconds=connection.walk/s.speed,maxSeconds=connection.walk/s.speed,distanceYards=connection.walk},
+                        {kind="flight",from=copyPoint(connection.board),to=copyPoint(edge.to.point),edgeKey=edge.edgeKey,
+                        walkStand=copyPoint(connection.board),vehicleAnchor=copyPoint(edge.from.point),
+                        arrivalStand=copyPoint(connection.land),arrivalVehicleAnchor=copyPoint(edge.to.point)}}
+                    connectionOnly=true
+                else
+                    legs={{kind="walk",from=copyPoint(s.request.origin),to=copyPoint(stand),
+                        seconds=yards/s.speed,maxSeconds=yards/s.speed,distanceYards=yards},
+                        {kind=a.kind,from=copyPoint(stand),to=copyPoint(a.land),edgeKey=a.edgeKey,
+                        walkStand=copyPoint(stand),vehicleAnchor=copyPoint(a.board),
+                        arrivalStand=copyPoint(land),arrivalVehicleAnchor=copyPoint(a.land),approachOnly=true}}
+                end
+                s.result={routeKey=s.routeKey,jobID=s.jobID,legs=legs,recommended=false,
+                    hasTransit=true,approachOnly=true,comparisonComplete=false,boardingGapUnmapped=true,
+                    arrivalGapUnmapped=true,groundSeconds=false,sameWorldDisconnected=sameWorld,
+                    connectionOnly=connectionOnly,
+                    connectionSavingsSeconds=connection and yards/s.speed-connection.upper or nil}
+                s.legIndex=1;s.phase="boarding";s.delivered=true
+                publish(s,s.request.origin);safe(s.callback,s.result)
+            end)
+            return
+        end
+        evaluate(option,function(value,disproved)
+            if value then
+                if chosen then ambiguous=true else chosen=value end
+            elseif disproved~=true then ambiguous=true end
+            -- Must positively rule out every competing direction, not
+            -- use a nearer dock, a symmetric name or incomplete search.
+            nextOption()
+        end)
+    end
+    nextOption()
+end
+
+-- An exact direct terrain search may exhaust its budget even though
+-- a single known player flight has both short local walking portions.
+-- Compare that verified local *model* against a mathematical lower
+-- bound between the actual dry source graph nodes, not an invented
+-- straight walking route. The public result remains a first-flight
+-- approach only; after observed dismount its owner replans from the
+-- real body and unchanged native destination.
+local function sameWorldFlightBound(s,g,done)
+    local resolve=AT.GetTransitTaxiDryStand
+    if s.groundOnly or not s.nativeGround or not s.request.adjacentTransfer
+        or skipConnection and skipConnection.routeKey==s.routeKey
+        or g.start.world~=g.goal.world or (g.start.world~=0 and g.start.world~=1)
+        or type(resolve)~="function" or AT.RequestTransitGroundCosts~=s.walkCost then done();return end
+    local origin,goalPoint=s.request.origin,s.request.goal
+    local function exactOrigin()
+        local w,x,y,z=taxiGroundPose()
+        local _,speed=safe(GetUnitSpeed,"player")
+        return num(w) and w==g.start.world and num(z) and z~=0 and num(origin.z) and origin.z~=0
+            and math.abs(z-origin.z)<=1 and num(speed) and math.abs(speed-s.speed)<.01
+            and actualAdjacentOrigin(origin) and AT.GetTransitTaxiDryStand==resolve
+            and AT.RequestTransitGroundCosts==s.walkCost
+    end
+    local function dry(p)
+        local q=safe(resolve,p)
+        if checkedPoint(q) and num(q.z) and num(q.layer) then return q end
+    end
+    local function sameDry(a,b)
+        return samePoint(a,b) and a.layer==b.layer
+    end
+    if not exactOrigin() then done();return end
+    local originStand,goalStand=dry(origin),dry(goalPoint)
+    if not originStand or not goalStand then done();return end
+    -- The default visible-body source snap uses the same single dry
+    -- cell (horizontal <=6yd, height <=3yd); the resolver's reciprocal
+    -- projection can differ by at most 1yd. Require <=5yd to leave
+    -- that margin. Separately the static goal has one represented row.
+    local w,x,y,z=taxiGroundPose()
+    local W,X,Y=pointWorld(originStand)
+    local V,U,J=pointWorld(goalStand)
+    if not num(w) or not num(x) or not num(y) or not num(z) or w~=W or W~=V
+        or not num(X) or not num(Y) or not num(U) or not num(J)
+        or (X-x)^2+(Y-y)^2>5^2 or math.abs(originStand.z-z)>3 then done();return end
+    -- Two possible <=1yd reciprocal errors cannot inflate the bound.
+    -- Horizontal only: no unknown altitude, terrain or connector is
+    -- assigned distance. Every source path between these cells is at
+    -- least this long for the same observed constant walking speed.
+    local lower=math.max(0,math.sqrt((X-U)^2+(Y-J)^2)-2)/s.speed
+    if lower<=0 then done();return end
+    local candidates={}
+    for _,from in ipairs(g.nodes) do
+        if from.world==W and positiveID(from.point.id) then
+            local a=gap(origin,from.point)
+            if a and a<=500 then
+                for _,edge in ipairs(from.edges) do
+                    if edge.kind=="flight" and edge.to.world==W and positiveID(edge.to.point.id)
+                        and positive(edge.maxSeconds) and edge.maxSeconds<lower then
+                        local b=gap(edge.to.point,goalPoint)
+                        if b and b<=500 then
+                            candidates[#candidates+1]={edge=edge,rank=a+b+edge.maxSeconds*s.speed}
+                        end
+                    end
+                end
+            end
+        end
+    end
+    table.sort(candidates,function(a,b)return a.rank==b.rank and a.edge.edgeKey<b.edge.edgeKey or a.rank<b.rank end)
+    if #candidates==0 then done();return end
+    local started=safe(GetTime)
+    if not num(started) then done();return end
+    local i=0
+    local function within()
+        local now=safe(GetTime)
+        return num(now) and now>=started and now-started<3
+    end
+    local function current()return sameOwner(s) end
+    local function costs(from,target,reply)
+        local replied=false
+        local function finish(rows)
+            if replied then return end
+            replied=true;s.cancelWalk=nil
+            if not current() then stop(s,"stale",false);return end
+            schedule(function()
+                if current() then reply(field(rows,1)) else stop(s,"stale",false) end
+            end)
+        end
+        local ok,cancel=pcall(s.walkCost,copyPoint(from),{copyPoint(target)},finish,current)
+        if not ok then finish(nil)
+        elseif not replied then
+            if type(cancel)=="function" then s.cancelWalk=cancel else finish(nil) end
+        end
+    end
+    local function nextFlight()
+        if not current() then stop(s,"stale",false);return end
+        if not within() or not exactOrigin() then done();return end
+        i=i+1
+        local c=i<=3 and candidates[i]
+        if not c then done();return end
+        local edge=c.edge
+        if not currentDirectedFlight(s,g,edge) then nextFlight();return end
+        local board,land=dry(edge.from.point),dry(edge.to.point)
+        if not board or not land then nextFlight();return end
+        costs(origin,board,function(a)
+            if not within() or not exactOrigin() then done();return end
+            if not num(a) or a<0 or a>1000000 or a/s.speed+edge.maxSeconds>=lower then nextFlight();return end
+            costs(land,goalPoint,function(b)
+                if not within() or not exactOrigin() then done();return end
+                if not num(b) or b<0 or b>1000000 then nextFlight();return end
+                local upper=(a+b)/s.speed+edge.maxSeconds
+                -- The local graph walks and conservative flight estimate
+                -- are positive receipts. No whole-route time is published.
+                if upper>=lower or not currentDirectedFlight(s,g,edge)
+                    or not sameDry(originStand,dry(origin)) or not sameDry(goalStand,dry(goalPoint))
+                    or not sameDry(board,dry(edge.from.point)) or not sameDry(land,dry(edge.to.point)) then
+                    nextFlight();return
+                end
+                s.result={routeKey=s.routeKey,jobID=s.jobID,
+                    legs={{kind="walk",from=copyPoint(origin),to=copyPoint(board),seconds=a/s.speed,
+                        maxSeconds=a/s.speed,distanceYards=a},
+                        {kind="flight",from=copyPoint(board),to=copyPoint(edge.to.point),edgeKey=edge.edgeKey,
+                        walkStand=copyPoint(board),vehicleAnchor=copyPoint(edge.from.point),
+                        arrivalStand=copyPoint(land),arrivalVehicleAnchor=copyPoint(edge.to.point)}},
+                    recommended=false,hasTransit=true,approachOnly=true,connectionOnly=true,
+                    comparisonComplete=false,boardingGapUnmapped=true,arrivalGapUnmapped=true}
+                s.legIndex=1;s.phase="boarding";s.delivered=true
+                publish(s,s.request.origin);safe(s.callback,s.result)
             end)
         end)
-    end)
+    end
+    nextFlight()
 end
+
 local function finish(s,g,best,parents,unknown,ground)
     if not sameOwner(s) then stop(s,"stale",false);return end
     local goal=g.goal
-    if not goal or not best[goal] then fallbackApproach(s,g,unknown and "incomplete_ground_evidence" or "unreachable");return end
+    if not goal or not best[goal] then fallbackApproach(s,g,unknown and "incomplete_ground_evidence" or "unreachable",ground);return end
     local reversed,n,max,travel={},goal,0,false
     while n~=g.start do
         local e=parents[n]
@@ -4490,7 +4964,11 @@ local function solve(s,g)
     -- Direct comparison first. Different independently projected worlds
     -- have no ground-only link, even if their UiMap chart positions overlap.
     if g.start.world~=g.goal.world then ground=false;nextNode()
-    else costs(g.start,{g.goal},nextNode) end
+    else
+        costs(g.start,{g.goal},function()
+            if ground==nil then sameWorldFlightBound(s,g,nextNode) else nextNode() end
+        end)
+    end
 end
 function AT.RequestTransitJourney(request,callback)
     if type(request)~="table" or type(callback)~="function" or not transitEnabled()
@@ -4500,6 +4978,8 @@ function AT.RequestTransitJourney(request,callback)
         or not checkedPoint(request.origin) or not checkedPoint(request.goal) then return nil,"invalid_request" end
     local side=safe(UnitFactionGroup,"player")
     if side~="Horde" and side~="Alliance" then return nil,"faction_unavailable" end
+    local guid=safe(UnitGUID,"player")
+    if not ordinary(guid) or type(guid)~="string" or guid=="" then return nil,"character_unavailable" end
     local walkCost=request.walkCost or AT.RequestTransitGroundCosts
     if type(walkCost)~="function" then return nil,"ground_provider_missing" end
     local speed=request.speedYardsPerSecond
@@ -4511,25 +4991,51 @@ function AT.RequestTransitJourney(request,callback)
     if request.isCurrent and safe(request.isCurrent)~=true then return nil,"stale" end
     if active then stop(active,"superseded",false) end
     if skipKey~=request.routeKey then skipKey=nil end
+    if skipConnection and (skipConnection.routeKey~=request.routeKey or skipConnection.character~=AT.char
+        or skipConnection.settings~=AT.db or skipConnection.guid~=guid or skipConnection.side~=side
+        or skipConnection.maps~=C_Map) then skipConnection=nil end
     lastJob=request.jobID
     -- Snapshot points, never allow caller table mutation to move an
     -- existing request's target without a new monotonic owner job.
     local r={origin=copyPoint(request.origin),goal=copyPoint(request.goal),isCurrent=request.isCurrent,
-        onReplan=request.onReplan,onSkip=request.onSkip,onFocus=request.onFocus}
+        onReplan=request.onReplan,onSkip=request.onSkip,onFocus=request.onFocus,
+        adjacentTransfer=request.adjacentTransfer==true and type(request.isCurrent)=="function"
+            and actualAdjacentOrigin(request.origin)}
     local factor,rank=safe(AT.GetForeverTaxiSpeedFactor)
     if not (num(factor) and num(rank) and (factor==1 and rank==0 or factor==1/1.2 and rank==1)) then factor=nil end
     local s={request=r,callback=callback,routeKey=request.routeKey,jobID=request.jobID,character=AT.char,settings=AT.db,
-        maps=C_Map,build=buildEpoch(),side=side,speed=speed,taxiFactor=factor,walkCost=walkCost,startedAt=safe(GetTime),groundOnly=request.groundOnly==true or skipKey==request.routeKey}
+        maps=C_Map,taxiAPI=C_TaxiMap,taxiDirectory=C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap,
+        build=buildEpoch(),side=side,guid=guid,speed=speed,taxiFactor=factor,walkCost=walkCost,
+        nativeGround=request.walkCost==nil and request.speedYardsPerSecond==nil,
+        startedAt=safe(GetTime),groundOnly=request.groundOnly==true or skipKey==request.routeKey}
+    -- Do not reverse a caller-supplied custom/directional ground model.
+    -- The default source helper proves its own reverse-edge policy.
+    if request.walkCost==nil and type(AT.RequestTransitArrivalCosts)=="function" then
+        s.arrivalCost=AT.RequestTransitArrivalCosts
+    end
     active=s
-    buildGraph(s,function(g) solve(s,g) end)
+    local q,kind=safe(AT.GetWalkingNavigationID)
+    -- The ordinary graph does not know the moving skycutter platforms or
+    -- the mainland turn-in floor. No general cross-world shortcut from
+    -- world 2991 is allowed through the generic hypothetical planner.
+    if pointWorld(r.origin)==2991 then
+        if not s.groundOnly and r.origin.map==2521 and positiveID(q) and skycutterTrips[q]
+            and exactZephrasOwner(q,kind,side,r.goal) then
+            s.zephrasQuest,s.zephrasSource=q,kind
+            planZephrasDeparture(s)
+        else stop(s,"incomplete_ground_evidence",true) end
+    else buildGraph(s,function(g) solve(s,g) end) end
     return function() if active==s then stop(s,"cancelled",false) end end
 end
 function AT.GetActiveTransitPopup()
     local s=active
-    if s and sameOwner(s) then return s.popup end
+    if s and not s.suspendedVisual and sameOwner(s) then return s.popup end
 end
 function AT.IsTransitPopupOwned()
-    return AT.GetActiveTransitPopup()~=nil
+    local s=active
+    -- Private pause still suppresses legacy ferry/flight advisories.
+    -- It supplies no active popup, position, or actionable control.
+    return s and s.suspendedVisual==true and sameActor(s) or AT.GetActiveTransitPopup()~=nil
 end
 function AT.GetTransitWalkingGoal(routeKey,jobID)
     local s=active
@@ -4545,6 +5051,20 @@ function AT.GetTransitLegState(routeKey,jobID)
     if leg then return {kind=leg.kind,stage=s.phase,index=s.legIndex,armed=s.armed==true,from=copyPoint(leg.from),
         to=copyPoint(leg.to),approachOnly=s.result.approachOnly==true,vehicleAnchor=copyPoint(leg.vehicleAnchor)} end
 end
+function AT.SuspendTransitJourney(routeKey,jobID)
+    local s=active
+    local guid=safe(UnitGUID,"player")
+    if not s or s.routeKey~=routeKey or s.jobID~=jobID or not s.result
+        or AT.char~=s.character or AT.db~=s.settings or C_Map~=s.maps
+        or buildEpoch()~=s.build or safe(UnitFactionGroup,"player")~=s.side or not ordinary(guid) or guid~=s.guid then return false end
+    s.suspendedVisual=true
+    safe(AT.HidePinnedFerryCard);safe(AT.HideOpenMapCrossingNotice)
+    if s.popup then
+        safe(AT.SuspendTransitPopup,routeKey,jobID,s.popup.legKey)
+        s.popupStamp=nil -- next exact, verified positioning republishes
+    end
+    return true
+end
 function AT.CancelTransitJourney(routeKey,jobID)
     local s=active
     if s and (routeKey==nil or s.routeKey==routeKey and s.jobID==jobID) then stop(s,"cancelled",false);return true end
@@ -4559,20 +5079,42 @@ function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
     if not leg then clearPopup(s);return "complete" end
     local taxi=field(observation,"taxi")
     if taxi==nil then taxi=safe(UnitOnTaxi,"player") end
+    if s.result.connectionOnly and (not ordinary(taxi) or taxi~=true and taxi~=false) then return end
     local exactTransport=field(observation,"transportKey")
     local moving=taxi==true or exactTransport~=nil
     local d=gap(position,leg.to)
     local at=gap(position,leg.from)
     if leg.kind=="walk" then
-        if s.result.approachOnly and pointWorld(position)~=pointWorld(leg.from) then
+        local fromWorld,nowWorld=pointWorld(leg.from),pointWorld(position)
+        if fromWorld~=nil and nowWorld~=nil and nowWorld~=fromWorld then
+            -- A real world change during an ordinary walking leg (e.g.
+            -- hearthstone/portal used manually) invalidates its departure
+            -- plan even for fully modeled journeys. Unknown world is not
+            -- a reason to assume relocation.
+            local replan=s.request.onReplan
+            stop(s,"walk_world_changed",false);safe(replan,routeKey,jobID,"walk_world_changed")
+            return "replan"
+        end
+        local nextLeg=s.result.legs[s.legIndex+1]
+        -- An unobserved manual crossing may relocate the player before
+        -- the first boarding-stand refresh. Only an independently proven
+        -- opposite-shore body location can retire this same-world walk.
+        if s.result.sameWorldDisconnected and s.result.approachOnly and nextLeg
+            and (nextLeg.kind=="boat" or nextLeg.kind=="zeppelin") and not moving
+            and safe(AT.IsTransitApproachPositionChanged,nextLeg.walkStand,nextLeg.arrivalStand,nextLeg.arrivalVehicleAnchor)==true then
             local replan=s.request.onReplan
             stop(s,"approach_position_changed",false);safe(replan,routeKey,jobID,"approach_position_changed")
             return "replan"
         end
-        local nextLeg=s.result.legs[s.legIndex+1]
         local boardingNow=nextLeg and d and d<=35 and
             (nextLeg.kind=="flight" and taxi==true or exactTransport~=nil and exactTransport==nextLeg.edgeKey)
-        if boardingNow or d and d<=15 and not moving then
+        local reached
+        if s.result.departureOnly then
+            reached=not moving and safe(AT.IsZephrasTransitStandReached,leg.to,function()return sameOwner(s)end)==true
+        elseif s.result.approachOnly then
+            reached=d and d<=15 and not moving and safe(AT.IsTransitDryStandReached,leg.to)==true
+        else reached=d and d<=15 and not moving end
+        if boardingNow or reached then
             s.legIndex=s.legIndex+1;s.phase=boardingNow and "aboard" or "boarding"
             if nextLeg and nextLeg.kind~="walk" then s.armed=true end
             if boardingNow then s.sawBoard=true end
@@ -4592,8 +5134,18 @@ function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
         local arrived=d and d<=35 and s.armed and not moving and
             (s.sawBoard or mapArrival and (leg.kind=="boat" or leg.kind=="zeppelin" or leg.kind=="skycutter" or leg.kind=="portal")
                 or leg.kind=="tram" and position.map==leg.to.map and position.map~=leg.from.map)
+        if s.result.sameWorldDisconnected and s.armed and not moving
+            and safe(AT.IsTransitApproachPositionChanged,leg.walkStand,leg.arrivalStand,leg.arrivalVehicleAnchor)==true then
+            local replan=s.request.onReplan
+            stop(s,"approach_position_changed",false);safe(replan,routeKey,jobID,"approach_position_changed")
+            return "replan"
+        end
+        if s.result.departureOnly and worldNow~=nil and worldA~=nil and worldNow~=worldA and not moving then
+            local replan=s.request.onReplan
+            stop(s,"approach_position_changed",false);safe(replan,routeKey,jobID,"approach_position_changed")
+            return "replan"
+        end
         if arrived then
-            completePopup(s)
             if s.result.approachOnly then
                 -- Neither the final boarding gap nor the arrival gap is
                 -- modeled. After positive crossing evidence, ask the
@@ -4603,6 +5155,7 @@ function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
                 stop(s,"approach_arrival",false);safe(replan,routeKey,jobID,"approach_arrival")
                 return "replan"
             end
+            completePopup(s)
             s.legIndex=s.legIndex+1;s.phase="boarding";s.sawBoard=nil;s.armed=nil
         elseif s.result.approachOnly and worldNow~=nil and worldNow~=worldA and not moving then
             local replan=s.request.onReplan
@@ -4664,7 +5217,12 @@ end
 function AT.SkipTransitForRoute(routeKey,jobID,legKey)
     local s,p=active,AT.GetActiveTransitPopup()
     if not s or not p or p.routeKey~=routeKey or p.jobID~=jobID or p.legKey~=legKey or p.stage=="aboard" then return false end
-    skipKey=routeKey
+    if s.result and s.result.connectionOnly then
+        -- This flight is optional; the proven public crossing is still
+        -- required. Keep the walk-to-vessel alternative for this owner.
+        skipConnection={routeKey=routeKey,character=s.character,settings=s.settings,
+            guid=s.guid,side=s.side,maps=s.maps}
+    else skipKey=routeKey end
     local fn=s.request.onSkip
     stop(s,"transit_skipped",false)
     safe(fn,routeKey,jobID,legKey)

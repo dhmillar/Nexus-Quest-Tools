@@ -3,13 +3,18 @@ local pool,targets={},{}
 local viewport,verify,observer
 local syncItemActivity
 local suspended,preparedItems=false,false
+local pendingButton,pendingDriverRetry,pendingDriverDelay
 local elapsed,cooldownElapsed=0,0
 
 local function rankEnabled()
     return AT.db and AT.db.enabled~=false and AT.db.questHUDEnabled==true
 end
 local function locked()
-    return InCombatLockdown and InCombatLockdown()
+    if type(InCombatLockdown)~="function" then return true end
+    local ok,state=pcall(InCombatLockdown)
+    -- Secure attributes and geometry are writable only on an ordinary,
+    -- affirmative native out-of-combat result, not a failed/restricted read.
+    return not ok or (issecretvalue and issecretvalue(state)) or state~=false
 end
 -- Keep pre-bound item buttons on the exact icons the user could see when
 -- entering combat. Secure actions and geometry are not rewritten in combat.
@@ -28,7 +33,13 @@ local function call(fn,...)
     if ok then return a,b,c,d,e end
 end
 local function rect(frame)
-    if not frame or not frame.IsVisible or not frame:IsVisible() then return end
+    if not frame then return end
+    if type(frame.IsForbidden)=="function" then
+        local forbidden=call(frame.IsForbidden,frame)
+        if not readable(forbidden,"boolean") or forbidden then return end
+    end
+    local visible=call(frame.IsVisible,frame)
+    if not readable(visible,"boolean") or visible~=true then return end
     local l,b,w,h=call(frame.GetRect,frame)
     local scale=call(frame.GetEffectiveScale,frame)
     local rootScale=UIParent and call(UIParent.GetEffectiveScale,UIParent)
@@ -268,25 +279,41 @@ local function validate(b)
 end
 local function newButton()
     if locked() or not UIParent or type(RegisterStateDriver)~="function" then return end
-    local btn=call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
-    if not btn then return end
-    btn:Hide()
-    btn:SetFrameStrata("MEDIUM")
-    if btn.EnableMouse then btn:EnableMouse(true) end
-    btn:RegisterForClicks("LeftButtonUp")
-    btn:SetAttribute("useOnKeyDown",false)
-    btn:SetAttribute("_onstate-rankquestcombat",[[
-        if newstate == "locked" and self:GetAttribute("type1") ~= "item" then
-            self:SetAttribute("type1", nil)
-            self:SetAttribute("item1", nil)
-            self:SetAttribute("macrotext1", nil)
-            self:SetAttribute("nqtIdentity1", nil)
-            self:SetAttribute("unit", nil)
-            self:Hide()
-        end
-    ]])
-    local ok=pcall(RegisterStateDriver,btn,"rankquestcombat","[combat] locked; free")
-    if not ok then return end
+    local btn=pendingButton
+    if btn then
+        local now=call(GetTime)
+        if not finite(now) or pendingDriverRetry and now<pendingDriverRetry then return end
+    else
+        btn=call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
+        if not btn then return end
+        pendingButton=btn
+        btn:Hide()
+        btn:SetFrameStrata("MEDIUM")
+        if btn.EnableMouse then btn:EnableMouse(true) end
+        btn:RegisterForClicks("LeftButtonUp")
+        btn:SetAttribute("useOnKeyDown",false)
+        btn:SetAttribute("_onstate-rankquestcombat",[[
+            if newstate == "locked" and self:GetAttribute("type1") ~= "item" then
+                self:SetAttribute("type1", nil)
+                self:SetAttribute("item1", nil)
+                self:SetAttribute("macrotext1", nil)
+                self:SetAttribute("nqtIdentity1", nil)
+                self:SetAttribute("unit", nil)
+                self:Hide()
+            end
+        ]])
+    end
+    if locked() then return end
+    local ok,result=pcall(RegisterStateDriver,btn,"rankquestcombat","[combat] locked; free")
+    if not ok or (issecretvalue and issecretvalue(result)) or result==false then
+        -- Retain this single hidden owned button; no secure item binding can
+        -- be published until its native restricted-state driver is accepted.
+        pendingDriverDelay=math.min(4,(pendingDriverDelay or .25)*2)
+        local now=call(GetTime)
+        pendingDriverRetry=finite(now) and now+pendingDriverDelay or nil
+        return
+    end
+    pendingButton,pendingDriverRetry,pendingDriverDelay=nil,nil,nil
     btn:SetScript("PreClick",function(self)
         if locked() then return end
         local b=self.bound
@@ -337,6 +364,7 @@ function AT.SyncRankQuestItemButtons()
             used=used+1
             local btn=pool[used]
             if not btn then btn=newButton();pool[used]=btn end
+            if not btn then used=used-1;break end -- preserve a contiguous pool while native registration waits
             if btn then
                 local active=btn.bound
                 local attr=b.kind=="target" and "nqtIdentity1" or b.kind=="macro" and "macrotext1" or "item1"
@@ -418,96 +446,178 @@ local function cancelMerchantJob(key)
     if job.timer then call(job.timer.Cancel,job.timer) end
 end
 local function queueMerchantJob(key,action)
-    if not rankEnabled() or merchantJobs[key] then return end
-    local job={}
-    merchantJobs[key]=job
-    local function run()
-        if merchantJobs[key]~=job then return end
+    if not rankEnabled() or merchantJobs[key] or not C_Timer then return end
+    local function arm(fn,needsCancel)
+        if type(fn)~="function" then return false end
+        local job,arming={},true
+        merchantJobs[key]=job
+        local function run()
+            if merchantJobs[key]~=job then return end
+            merchantJobs[key]=nil
+            if not arming and rankEnabled() then action() end
+        end
+        local ok,result=pcall(fn,0,run)
+        arming=false
+        if merchantJobs[key]~=job then return true end
+        if ok and (not issecretvalue or not issecretvalue(result)) and result~=false then
+            if not needsCancel then return true end
+            local valid,canCancel=pcall(function()return result and type(result.Cancel)=="function" end)
+            if valid and canCancel then job.timer=result;return true end
+        end
         merchantJobs[key]=nil
-        if rankEnabled() then action() end
+        return false
     end
-    if C_Timer and C_Timer.NewTimer then job.timer=C_Timer.NewTimer(0,run)
-    elseif C_Timer and C_Timer.After then C_Timer.After(0,run)
-    else run() end
+    if not arm(C_Timer.NewTimer,true) then arm(C_Timer.After,false) end
+end
+local function merchantAccessible(frame)
+    if not readable(frame,"table") then return false end
+    if frame.IsForbidden then
+        local forbidden=call(frame.IsForbidden,frame)
+        if not readable(forbidden,"boolean") or forbidden~=false then return false end
+    end
+    if frame.CanBeAccessedInContext then
+        local allowed=call(frame.CanBeAccessedInContext,frame)
+        if not readable(allowed,"boolean") or allowed~=true then return false end
+    end
+    return true
+end
+local function merchantWritable(frame)
+    if not merchantAccessible(frame) then return false end
+    local combat=call(InCombatLockdown)
+    if not readable(combat,"boolean") then return false end
+    if combat and frame.IsProtected then
+        local protected=call(frame.IsProtected,frame)
+        if not readable(protected,"boolean") or protected~=false then return false end
+    end
+    return true
+end
+local function writeArt(region,method,...)
+    if not merchantWritable(region) or type(region[method])~="function" then return false end
+    local ok,result=pcall(region[method],region,...)
+    return ok and (not issecretvalue or not issecretvalue(result)) and result~=false
 end
 local function clearMerchantArt()
-    for _,regions in pairs(merchantArt) do
-        for _,r in ipairs(regions) do r:Hide() end
+    local refused={}
+    for button,regions in pairs(merchantArt) do
+        if not merchantWritable(button) then refused[button]=true
+        else
+            for index=1,6 do
+                local r=regions[index]
+                if r and not writeArt(r,"Hide") then refused[button]=true end
+            end
+        end
     end
+    return refused
 end
 local function drawMerchantBox(button)
+    if not merchantWritable(button) then return end
     local art=merchantArt[button]
-    if not art then
-        art={}
-        local function edge(a,b,dimension)
-            local t=button:CreateTexture(nil,"OVERLAY",nil,6)
-            t:SetColorTexture(1,.75,.21,1)
-            t:SetPoint(a,button,a)
-            t:SetPoint(b,button,b)
-            if dimension=="height" then t:SetHeight(2) else t:SetWidth(2) end
-            art[#art+1]=t
+    if not art then art={};merchantArt[button]=art end
+    local function ensure(index,creator,...)
+        local r=art[index]
+        if not r then
+            if type(button[creator])~="function" then return end
+            local ok,new=pcall(button[creator],button,...)
+            if not ok or not readable(new,"table") then return end
+            art[index]=new;r=new -- retain partial owns, never allocate repeatedly
         end
-        edge("TOPLEFT","TOPRIGHT","height")
-        edge("BOTTOMLEFT","BOTTOMRIGHT","height")
-        edge("TOPLEFT","BOTTOMLEFT","width")
-        edge("TOPRIGHT","BOTTOMRIGHT","width")
-        local bg=button:CreateTexture(nil,"OVERLAY",nil,6)
-        bg:SetColorTexture(.17,.11,.035,1)
-        bg:SetPoint("BOTTOMRIGHT",button,"BOTTOMRIGHT",-1,1)
-        bg:SetSize(12,15);art[#art+1]=bg
-        local bang=button:CreateFontString(nil,"OVERLAY","GameFontNormal")
-        bang:SetDrawLayer("OVERLAY",7)
-        bang:SetPoint("CENTER",bg,"CENTER",0,0)
-        bang:SetTextColor(1,.83,.27)
-        bang:SetText("!");art[#art+1]=bang
-        merchantArt[button]=art
+        if writeArt(r,"Hide") then return r end
     end
-    for _,r in ipairs(art) do r:Show() end
+    local function clear()
+        for i=1,6 do if art[i] then writeArt(art[i],"Hide") end end
+    end
+    if not art.ready then
+        local function edge(index,a,b,dimension)
+            local t=ensure(index,"CreateTexture",nil,"OVERLAY",nil,6)
+            return t and writeArt(t,"SetColorTexture",1,.75,.21,1)
+                and writeArt(t,"SetPoint",a,button,a) and writeArt(t,"SetPoint",b,button,b)
+                and writeArt(t,dimension=="height" and "SetHeight" or "SetWidth",2)
+        end
+        if not (edge(1,"TOPLEFT","TOPRIGHT","height") and edge(2,"BOTTOMLEFT","BOTTOMRIGHT","height")
+            and edge(3,"TOPLEFT","BOTTOMLEFT","width") and edge(4,"TOPRIGHT","BOTTOMRIGHT","width")) then clear();return end
+        local bg=ensure(5,"CreateTexture",nil,"OVERLAY",nil,6)
+        local bang=ensure(6,"CreateFontString",nil,"OVERLAY","GameFontNormal")
+        if not (bg and bang and writeArt(bg,"SetColorTexture",.17,.11,.035,1)
+            and writeArt(bg,"SetPoint","BOTTOMRIGHT",button,"BOTTOMRIGHT",-1,1)
+            and writeArt(bg,"SetSize",12,15) and writeArt(bang,"SetDrawLayer","OVERLAY",7)
+            and writeArt(bang,"SetPoint","CENTER",bg,"CENTER",0,0)
+            and writeArt(bang,"SetTextColor",1,.83,.27) and writeArt(bang,"SetText","!")) then clear();return end
+        art.ready=true
+    end
+    for i=1,6 do
+        if not writeArt(art[i],"Show") then clear();return end
+    end
+end
+local function merchantItemID(link)
+    local token=itemToken(link)
+    local id=token and tonumber(token:match("%d+"))
+    if finite(id) and id>0 and id<=2147483647 and id%1==0 then return id end
+end
+local function validMerchantButton(button,page,slot,perPage,item)
+    if not merchantAccessible(button) or not readable(button.hasItem,"boolean") or button.hasItem~=true then return end
+    local visible=call(button.IsVisible,button)
+    if not readable(visible,"boolean") or visible~=true then return end
+    if locked() and button.IsProtected then
+        local protected=call(button.IsProtected,button)
+        if not readable(protected,"boolean") or protected~=false then return end
+    end
+    local index=call(button.GetID,button)
+    if not finite(index) or index~=(page-1)*perPage+slot then return end
+    -- Native stock index and the visible recycled item button must agree.
+    -- A cold or stale row never receives passive quest-requirement artwork.
+    local ok,link=pcall(function()return button.link end)
+    return ok and merchantItemID(link)==item
 end
 local function refreshMerchantArt()
     if not rankEnabled() then return end
-    clearMerchantArt()
+    local refused=clearMerchantArt()
     local frame=_G.MerchantFrame
-    if not frame or not call(frame.IsShown,frame) or frame.selectedTab~=1
+    if not merchantAccessible(frame) or not finite(frame.selectedTab) or frame.selectedTab~=1
         or not AT.db or AT.db.enabled==false then return end
+    local shown=call(frame.IsShown,frame)
+    if not readable(shown,"boolean") or shown~=true then return end
     local count=call(GetMerchantNumItems)
-    if not finite(count) or count<1 or count>500 then return end
+    if not finite(count) or count<1 or count>500 or count%1~=0 then return end
     local stock,byIndex={},{}
     for index=1,count do
         local item=call(GetMerchantItemID,index)
-        if not finite(item) or item<=0 then
-            local token=itemToken(call(GetMerchantItemLink,index))
-            item=token and tonumber(token:match("%d+"))
-        end
-        if finite(item) and item>0 and item%1==0 then stock[item],byIndex[index]=true,item end
+        local linkItem=merchantItemID(call(GetMerchantItemLink,index))
+        if not finite(item) or item<=0 or item>2147483647 or item%1~=0 then item=linkItem
+        elseif linkItem and linkItem~=item then item=nil end
+        if item then stock[item],byIndex[index]=true,item end
     end
     local guid=call(UnitGUID,"npc")
     local npc=readable(guid,"string") and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
     local needed,changed=call(AT.GetNeededQuestVendorItems,stock,npc,call(UnitName,"npc"))
-    if not needed or not next(needed) then return end
-    local perPage=MERCHANT_ITEMS_PER_PAGE
-    if finite(perPage) and perPage>=1 and perPage<=50 then
+    if not readable(needed,"table") or not next(needed) then return end
+    local perPage,page=MERCHANT_ITEMS_PER_PAGE,frame.page
+    if finite(perPage) and perPage>=1 and perPage<=50 and perPage%1==0
+        and finite(page) and page>=1 and page%1==0 then
         for slot=1,perPage do
             local button=_G["MerchantItem"..slot.."ItemButton"]
-            local index=button and call(button.GetID,button)
-            local item=finite(index) and byIndex[index]
-            if item and needed[item] and call(button.IsShown,button) then drawMerchantBox(button) end
+            local index=(page-1)*perPage+slot
+            local item=byIndex[index]
+            if item and not refused[button] and readable(needed[item],"boolean") and needed[item]==true
+                and validMerchantButton(button,page,slot,perPage,item) then drawMerchantBox(button) end
         end
     end
-    if changed and AT.RefreshQuestHUD then queueMerchantJob("hud",AT.RefreshQuestHUD) end
+    if readable(changed,"boolean") and changed and AT.RefreshQuestHUD then queueMerchantJob("hud",AT.RefreshQuestHUD) end
 end
 local function bindMerchantArt()
     if not merchantHook and type(_G.MerchantFrame_UpdateMerchantInfo)=="function" then
-        hooksecurefunc("MerchantFrame_UpdateMerchantInfo",refreshMerchantArt)
-        merchantHook=true
+        local ok,result=pcall(hooksecurefunc,"MerchantFrame_UpdateMerchantInfo",refreshMerchantArt)
+        merchantHook=ok and (not issecretvalue or not issecretvalue(result)) and result~=false or nil
     end
     if not merchantBuybackHook and type(_G.MerchantFrame_UpdateBuybackInfo)=="function" then
-        hooksecurefunc("MerchantFrame_UpdateBuybackInfo",clearMerchantArt)
-        merchantBuybackHook=true
+        local ok,result=pcall(hooksecurefunc,"MerchantFrame_UpdateBuybackInfo",clearMerchantArt)
+        merchantBuybackHook=ok and (not issecretvalue or not issecretvalue(result)) and result~=false or nil
     end
-    if not merchantFrameHook and _G.MerchantFrame then
-        _G.MerchantFrame:HookScript("OnHide",clearMerchantArt)
-        merchantFrameHook=true
+    local host=_G.MerchantFrame
+    if host and merchantFrameHook~=host and type(host.HookScript)=="function" then
+        local ok,result=pcall(host.HookScript,host,"OnHide",function()
+            if _G.MerchantFrame==host then clearMerchantArt() end
+        end)
+        if ok and (not issecretvalue or not issecretvalue(result)) and result~=false then merchantFrameHook=host end
     end
 end
 local function refreshMerchantActivity()

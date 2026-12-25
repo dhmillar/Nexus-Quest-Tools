@@ -2,7 +2,7 @@ local _, AT = ...
 local buttons = setmetatable({}, {__mode = "k"})
 local frames = setmetatable({}, {__mode = "k"})
 local requested, pending, merchantPending = {}, {}, {}
-local generation = 0
+local generation,requestPass = 0,0
 local eventFrame, scheduled, merchantScheduled
 local customCore,merchantHost,merchantHooks
 local merchantWatched=setmetatable({},{__mode="k"})
@@ -70,13 +70,40 @@ local function render(button, entry)
     end
     if call(entry.label.IsShown,entry.label)~=true then entry.label:Show() end
 end
+local function requestClock()
+    local t=call(GetTime)
+    if is(t,"number") and t==t and t>=0 and t<math.huge then return t end
+end
+local function failRequest(itemID,previous,t)
+    requested[itemID]={accepted=false,at=t,pass=requestPass,
+        failures=math.min(4,(previous and previous.failures or 0)+1)}
+end
 local function waitForData(itemID,forMerchant)
-    if not is(itemID, "number") or itemID <= 0 then return end
+    if not is(itemID,"number") or itemID<=0 or itemID>2147483647 or itemID%1~=0 then return end
     local waiting=forMerchant and merchantPending or pending
-    waiting[itemID] = true
-    if requested[itemID] then return end
-    requested[itemID] = true
-    call(C_Item and C_Item.RequestLoadItemDataByID, itemID)
+    waiting[itemID]=true
+    local t,previous=requestClock(),requested[itemID]
+    if previous then
+        -- A native accepted request is shared by all item widgets. Retry
+        -- only on a later real refresh after an explicit rejection or a
+        -- sufficiently old still-unfilled receipt, never in an event loop.
+        if previous.accepted then
+            if t==nil then return end
+            if previous.at==nil then previous.at=t;return end
+            if t>=previous.at and t-previous.at<10 then return end
+        else
+            local delay=math.min(4,.5*2^math.max(0,previous.failures-1))
+            if t~=nil and previous.at~=nil then
+                if t>=previous.at and t-previous.at<delay then return end
+            elseif previous.pass==requestPass then return end
+        end
+    end
+    local request=C_Item and C_Item.RequestLoadItemDataByID
+    local ok,result=false,nil
+    if type(request)=="function" then ok,result=pcall(request,itemID) end
+    if ok and (not issecretvalue or not issecretvalue(result)) and result~=false then
+        requested[itemID]={accepted=true,at=t,pass=requestPass,failures=previous and previous.failures or 0}
+    else failRequest(itemID,previous,t) end
 end
 local function paint(button)
     local entry = buttons[button]
@@ -180,19 +207,44 @@ local function cancelMerchantRefresh()
     merchantScheduled=nil
     if old and old.timer then call(old.timer.Cancel,old.timer) end
 end
+-- Schedule only after the native layout stack, with separate owned
+-- tickets for the bag and merchant views. A rejected/late timer must
+-- never leave either refresh permanently queued or publish stale rows.
+local function deferRefresh(merchant,host,refresh)
+    local function get() if merchant then return merchantScheduled end;return scheduled end
+    local function set(v) if merchant then merchantScheduled=v else scheduled=v end end
+    local function arm(fn,needsCancel)
+        if type(fn)~="function" then return false end
+        local ticket={host=host}
+        set(ticket)
+        local function run()
+            if get()~=ticket then return end
+            set(nil)
+            refresh()
+        end
+        local ok,result=pcall(fn,0,run)
+        if get()~=ticket then return true end -- synchronous timer callback already completed
+        if ok and (not issecretvalue or not issecretvalue(result)) and result~=false then
+            if not needsCancel then return true end
+            local valid,canCancel=pcall(function()return result and type(result.Cancel)=="function" end)
+            if valid and canCancel then ticket.timer=result;return true end
+        end
+        set(nil)
+        return false
+    end
+    if not C_Timer then return false end
+    return arm(C_Timer.NewTimer,true) or arm(C_Timer.After,false)
+end
 local function refreshSoon()
     if scheduled or not enabled() then return end
-    cancelMerchantRefresh() -- the pending bag pass already includes merchant
-    local ticket={}
-    scheduled=ticket
-    local function run()
-        if scheduled~=ticket then return end
-        scheduled=nil
+    local previousMerchant=merchantScheduled
+    local accepted=deferRefresh(false,nil,function()
         if enabled() then AT.RefreshBagItemLevels() end
-    end
-    if C_Timer and type(C_Timer.NewTimer)=="function" then ticket.timer=C_Timer.NewTimer(0,run)
-    elseif C_Timer and type(C_Timer.After)=="function" then C_Timer.After(0,run)
-    else run() end
+    end)
+    -- The broader bag pass includes the merchant only after it is accepted.
+    -- A rejected scheduler must preserve the still-owned merchant callback;
+    -- a synchronous completion or new callback may already replaced it.
+    if accepted and previousMerchant and merchantScheduled==previousMerchant then cancelMerchantRefresh() end
 end
 local function visitCustomBags()
     local q = _G.EnhanceQoL
@@ -291,16 +343,9 @@ local function merchantLayoutChanged()
     end
     if merchantScheduled and merchantScheduled.host~=host then cancelMerchantRefresh() end
     if scheduled or merchantScheduled then return end
-    local ticket={host=host}
-    merchantScheduled=ticket
-    local function run()
-        if merchantScheduled~=ticket then return end
-        merchantScheduled=nil
-        if running and enabled() and _G.MerchantFrame==host then paintMerchant() end
-    end
-    if C_Timer and type(C_Timer.NewTimer)=="function" then ticket.timer=C_Timer.NewTimer(0,run)
-    elseif C_Timer and type(C_Timer.After)=="function" then C_Timer.After(0,run)
-    else run() end
+    deferRefresh(true,host,function()
+        if running and enabled() and _G.MerchantFrame==host then requestPass=requestPass+1;paintMerchant() end
+    end)
 end
 local function hookMerchant(frame)
     if call(InCombatLockdown)==true then return end
@@ -356,6 +401,7 @@ function AT.RefreshBagItemLevels()
         clearMerchant()
         return
     end
+    requestPass=requestPass+1
     pending = {}
     visitFrame(_G.ContainerFrameCombinedBags)
     for i = 1, (NUM_CONTAINER_FRAMES or 13) do visitFrame(_G["ContainerFrame" .. i]) end
@@ -379,7 +425,7 @@ end
 function AT.InitBagItemLevels()
     if eventFrame then return end
     eventFrame = CreateFrame("Frame")
-    eventFrame:SetScript("OnEvent", function(_, event, itemID)
+    eventFrame:SetScript("OnEvent", function(_, event, itemID, success)
         if not enabled() then return end
         if event=="MERCHANT_CLOSED" then merchantClosed=true;cancelMerchantRefresh();clearMerchant();return end
         if event=="MERCHANT_SHOW" then merchantClosed=false end
@@ -389,6 +435,15 @@ function AT.InitBagItemLevels()
             return
         end
         if event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
+            if is(itemID,"number") and is(success,"boolean") then
+                local previous=requested[itemID]
+                if success==false then
+                    if previous and previous.accepted then failRequest(itemID,previous,requestClock()) end
+                    -- Nothing new to render, and a failed result is not
+                    -- a fresh native bag/merchant observation to retry on.
+                    return
+                elseif previous and previous.accepted then previous.failures=0 end
+            end
             if is(itemID,"number") and pending[itemID] then refreshSoon()
             elseif is(itemID,"number") and merchantPending[itemID] then merchantLayoutChanged() end
             return

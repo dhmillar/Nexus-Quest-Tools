@@ -19,6 +19,20 @@ local function value(fn,...)
     local ok,v=call(fn,...)
     if ok then return v end
 end
+local function accepted(fn,...)
+    local ok,result=call(fn,...)
+    return ok and result~=false
+end
+local function after(delay,callback)
+    local queued,premature,consumed
+    local ok,result=call(C_Timer and C_Timer.After,delay,function()
+        if queued==nil then premature=true;return end
+        if not queued or consumed then return end
+        consumed=true;callback()
+    end)
+    queued=ok and result~=false and not premature
+    return queued
+end
 local function field(t,k)
     if ordinary(t) and type(t)=="table" and ordinary(t[k]) then return t[k] end
 end
@@ -29,8 +43,14 @@ local function nonempty(s)
     return type(s)=="string" and s~=""
 end
 local ok,version,build,_,interface=call(GetBuildInfo)
+-- Pinned Forever UI builds 71346 -> 71427 -> 71542 -> 71619.
+-- The last two UI commits change language/network settings only; the
+-- existing native trainer, spellbook and action-bar contracts are unchanged.
+local supported={ [71346]=true,[71427]=true,[71542]=true,[71619]=true }
+local nativeBuild=type(build)=="string" and tonumber(build) or build
 if not ok or version~="1.60.1" or interface~=16001
-    or (build~="71346" and build~=71346 and build~="71427" and build~=71427) then return end
+    or (type(build)~="string" and type(build)~="number") or not supported[nativeBuild]
+    or type(build)=="string" and build~=tostring(nativeBuild) then return end
 
 local book,spell,bar,spec,trainer=C_SpellBook,C_Spell,C_ActionBar,C_SpecializationInfo,C_Trainer
 local playerBank=Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
@@ -74,7 +94,7 @@ local function cooldownClock()
     if type(t)=="number" and t>=0 and t<math.huge then return t end
 end
 local function pose()
-    if not enabled() or not off(InCombatLockdown) or not off(UnitInVehicle,"player") or not off(UnitOnTaxi,"player")
+    if not enabled() or value(InCombatLockdown)~=false or not off(UnitInVehicle,"player") or not off(UnitOnTaxi,"player")
         or not off(UnitIsDeadOrGhost,"player") or value(bar.HasBonusActionBar)~=false or value(bar.HasOverrideActionBar)~=false
         or value(bar.HasVehicleActionBar)~=false or value(bar.HasTempShapeshiftActionBar)~=false
         or shown(PossessActionBar) or value(ActionBarController_GetCurrentActionBarState)~=LE_ACTIONBAR_STATE_MAIN then return end
@@ -357,22 +377,27 @@ end
 -- Called synchronously from the single affirmative click. A failed readback or
 -- foreign cursor never grants permission to try the next slot or undo another action.
 local function transfer(a,row,from,fromSlot,to,toSlot,permitted)
+    -- Recheck the same user-approved slot and ordinary combat state after all
+    -- native inventory reads, not just at the beginning of the dialog click.
+    if not unchanged(a) or not permitted() or cursor()~="empty" or not unchanged(a) then
+        return false,cursor()~="empty"
+    end
     local start=cursorSerial
-    local picked=call(book.PickupSpellBookItem,toSlot,playerBank)
+    local picked=accepted(book.PickupSpellBookItem,toSlot,playerBank)
     if not picked or not unchanged(a) or not permitted()
-        or not ownsSpell(to.id,toSlot,start,true) then
+        or not ownsSpell(to.id,toSlot,start,true) or not unchanged(a) then
         if unchanged(a) and ownsSpell(to.id,toSlot,start,false) then call(ClearCursor) end
         return false,cursor()~="empty"
     end
     local beforePlace=cursorSerial
-    local placed=call(PlaceAction,row.slot)
+    local placed=accepted(PlaceAction,row.slot)
     local actual=spellAction(row.slot)
     local refused=false
     if placed and actual==to.id and cursor()=="spell" and unchanged(a) then
         if ownsSpell(from.id,fromSlot,beforePlace,true) then call(ClearCursor) end
     elseif placed and actual==from.id and cursorSerial==beforePlace and unchanged(a)
         and ownsSpell(to.id,toSlot,start,false) then
-        local cleared=call(ClearCursor)
+        local cleared=accepted(ClearCursor)
         refused=cleared and cursor()=="empty" and unchanged(a) and permitted()
     end
     actual=spellAction(row.slot)
@@ -591,7 +616,7 @@ local function close()
     if not a.attempt or not now or now<a.attempt or not unchanged(a) then watch(false);return end
     a.closed=now
     pending=a
-    local queued=call(C_Timer.After,SETTLE_SECONDS,function() offer(a) end)
+    local queued=after(SETTLE_SECONDS,function() offer(a) end)
     if not queued then cancel() end
 end
 local function attempted(index)
@@ -673,7 +698,7 @@ frame:SetScript("OnEvent",function(_,event,x)
         end
     end
 end)
-if not call(hooksecurefunc,"BuyTrainerService",attempted) then StaticPopupDialogs[POPUP]=nil;return end
+if not accepted(hooksecurefunc,"BuyTrainerService",attempted) then StaticPopupDialogs[POPUP]=nil;return end
 function AT.CancelTrainerRankPrompt()
     generation=generation+1
     cancel()

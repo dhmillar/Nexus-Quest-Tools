@@ -50,7 +50,7 @@ local function identity(button)
     if has then return nil,bag,idx end
 end
 local function ctrl()
-    return safe(IsControlKeyDown)==true and safe(IsAltKeyDown)~=true and safe(IsShiftKeyDown)~=true
+    return safe(IsControlKeyDown)==true and safe(IsAltKeyDown)==false and safe(IsShiftKeyDown)==false
 end
 local function say(s)if AT.Say then AT.Say(s) end end
 local function tooltip(owner,button)
@@ -101,7 +101,7 @@ local function shields(button)
             row.press=nil
             if AT.OpenBagQuestLink and AT.OpenBagQuestLink(button,mouse,down) then return end
             if not active() or mouse~="RightButton" or not ctrl()
-                or safe(CursorHasItem)==true or safe(SpellIsTargeting)==true then return end
+                or safe(CursorHasItem)~=false or safe(SpellIsTargeting)~=false then return end
             local guid,bag,idx=identity(button)
             if not guid then say("WoW did not identify this item. It wasn't locked.");return end
             local db=locks()
@@ -211,7 +211,7 @@ local function refreshButton(button,locking,linking,modified,db)
     local locked=guid and db[guid]==true
     local pendingHold=not guid and bag~=nil and row and row.bag==bag and row.idx==idx
         and row.lastLocked and db[row.lastLocked]==true
-    if not row and (locked or questCapture or modified and bag~=nil) and safe(InCombatLockdown)~=true then row=shields(button) end
+    if not row and (locked or questCapture or modified and bag~=nil) and safe(InCombatLockdown)==false then row=shields(button) end
     if not row then return end
     if not pendingHold then row.lastLocked=locked and guid or nil end
     row.bag,row.idx,row.guid=bag,idx,guid
@@ -246,14 +246,28 @@ end
 local function refreshSoon()
     local mode=captureMode()
     if queued or mode==0 or not C_Timer then return end
-    local ticket={}
-    local function run()
-        if queued~=ticket then return end
+    local function arm(fn,needsCancel)
+        if type(fn)~="function" then return false end
+        local ticket={}
+        queued=ticket
+        local function run()
+            if queued~=ticket then return end
+            queued=nil
+            if captureMode()==mode then AT.RefreshBagItemLocks() end
+        end
+        local ok,result=pcall(fn,0,run)
+        if queued~=ticket then return true end -- synchronous callback completed
+        if ok and clean(result) and result~=false then
+            if not needsCancel then return true end
+            local valid,canCancel=pcall(function()return result and type(result.Cancel)=="function" end)
+            if valid and canCancel then ticket.timer=result;return true end
+        end
+        -- Rejected or malformed timer cannot own the next refresh. A
+        -- callback that arrives later has the obsolete ticket and no effect.
         queued=nil
-        if captureMode()==mode then AT.RefreshBagItemLocks() end
+        return false
     end
-    if type(C_Timer.NewTimer)=="function" then queued=ticket;ticket.timer=C_Timer.NewTimer(0,run)
-    elseif type(C_Timer.After)=="function" then queued=ticket;C_Timer.After(0,run) end
+    if not arm(C_Timer.NewTimer,true) then arm(C_Timer.After,false) end
 end
 local function stockLayoutChanged(frame)
     if not active() or safe(frame.IsVisible,frame)~=true
@@ -274,7 +288,7 @@ local function stockLayoutChanged(frame)
     if not ok then refreshSoon() end
 end
 local function hookBags()
-    if safe(InCombatLockdown)==true then return end
+    if safe(InCombatLockdown)~=false then return end
     local function watch(frame,stock)
         if not frame or observedFrames[frame] then return end
         if type(frame.HookScript)=="function" then

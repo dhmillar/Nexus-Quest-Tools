@@ -1,5 +1,6 @@
 local _, AT = ...
 local frame, prompt, offer, accepted
+local ensurePrompt, confirm, driverReady, driverRetryAt
 local elapsed, seenItem, ignored, stock = 0, nil, {}, {}
 local periodic, nextMerchantScan = 1, nil
 local stockListening=false
@@ -47,7 +48,7 @@ local function sleepWhenSettled()
     -- Keep the existing native cleanup path for a prior protected prompt.
     -- Unknown visibility or a still-armed user click is not clean shutdown.
     if not explicitOptOut() then return end
-    local settled=not offer and not accepted and prompt and call(prompt.IsShown,prompt)==false
+    local settled=not offer and not accepted and (not prompt or call(prompt.IsShown,prompt)==false)
     listenStock(not settled)
 end
 local function lowAmmo()
@@ -269,7 +270,7 @@ local function refresh()
         return
     end
     if seenItem~=ammo.itemID then ignored,seenItem={},ammo.itemID end
-    if not canAct() then hide();return end
+    if not canAct() or not ensurePrompt() then hide();return end
     -- Opening another gameplay panel shouldn't make a new yes/no obstruct it.
     if MerchantFrame and call(MerchantFrame.IsShown,MerchantFrame)==true then hide();return end
     local rows,visited,unmeasured,positionUnverified=candidates(ammo,true)
@@ -326,9 +327,35 @@ function AT.RefreshHunterAmmoVendor()
     refresh()
     sleepWhenSettled()
 end
-function AT.InitHunterAmmoVendor()
-    if frame or not CreateFrame then return end
-    frame=CreateFrame("Frame")
+local function setupNative(fn,...)
+    if call(InCombatLockdown)~=false or type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and plain(result) and result~=false
+end
+local function installCombatDriver()
+    if driverReady then return true end
+    if not prompt or not confirm or call(InCombatLockdown)~=false then return false end
+    local now=call(GetTime)
+    if number(now,0,1e12) and driverRetryAt and now<driverRetryAt then return false end
+    -- A rejected/opaque registration cannot own a combat-safe prompt. Keep
+    -- the same hidden native controls and retry only on a later legal wake.
+    driverReady=setupNative(confirm.SetAttribute,confirm,"useOnKeyDown",false)
+        and setupNative(prompt.SetFrameRef,prompt,"confirm",confirm)
+        and setupNative(prompt.SetAttribute,prompt,"_onstate-nqtammocombat",[[
+            if newstate == "locked" then
+                local confirm = self:GetFrameRef("confirm")
+                confirm:SetAttribute("type1",nil)
+                confirm:SetAttribute("macrotext1",nil)
+                self:Hide()
+            end
+        ]])
+        and setupNative(RegisterStateDriver,prompt,"nqtammocombat","[combat] locked; free")
+    driverRetryAt=not driverReady and number(now,0,1e12) and now+.5 or nil
+    return driverReady
+end
+ensurePrompt=function()
+    if call(InCombatLockdown)~=false then return false end
+    if prompt then return installCombatDriver() end
     -- A secure parent can be hidden immediately on combat lockdown, without
     -- an insecure Show/Hide or stale protected attributes in combat.
     prompt=CreateFrame("Frame",nil,UIParent,"BackdropTemplate,SecureHandlerStateTemplate")
@@ -351,26 +378,14 @@ function AT.InitHunterAmmoVendor()
     prompt.body:SetWordWrap(true)
     prompt:Hide()
     local yes=CreateFrame("Button",nil,prompt,"UIPanelButtonTemplate,SecureActionButtonTemplate")
+    confirm=yes
     local notNow=CreateFrame("Button",nil,prompt,"UIPanelButtonTemplate")
     yes:SetSize(103,24);yes:SetPoint("BOTTOMRIGHT",prompt,"BOTTOMRIGHT",-12,11);yes:SetText("Pin vendor")
     notNow:SetSize(92,24);notNow:SetPoint("RIGHT",yes,"LEFT",-8,0);notNow:SetText("Not now")
     yes:RegisterForClicks("LeftButtonUp")
-    yes:SetAttribute("useOnKeyDown",false)
-    if type(RegisterStateDriver)=="function" then
-        prompt:SetFrameRef("confirm",yes)
-        prompt:SetAttribute("_onstate-nqtammocombat",[[
-            if newstate == "locked" then
-                local confirm = self:GetFrameRef("confirm")
-                confirm:SetAttribute("type1",nil)
-                confirm:SetAttribute("macrotext1",nil)
-                self:Hide()
-            end
-        ]])
-        call(RegisterStateDriver,prompt,"nqtammocombat","[combat] locked; free")
-    end
     yes:SetScript("PreClick",function(self,button,down)
         accepted=nil
-        if call(InCombatLockdown)~=false then return end
+        if not driverReady or call(InCombatLockdown)~=false then return end
         self:SetAttribute("type1",nil);self:SetAttribute("macrotext1",nil)
         if button~="LeftButton" or down or not offer or not canAct() then return end
         local ammo=lowAmmo()
@@ -385,7 +400,7 @@ function AT.InitHunterAmmoVendor()
         end
     end)
     yes:SetScript("PostClick",function(self)
-        if call(InCombatLockdown)~=false then accepted=nil;return end
+        if not driverReady or call(InCombatLockdown)~=false then accepted=nil;return end
         self:SetAttribute("type1",nil);self:SetAttribute("macrotext1",nil)
         if accepted then
             if call(AT.TrackTownService,accepted.row)==true then
@@ -401,6 +416,13 @@ function AT.InitHunterAmmoVendor()
         if offer then ignored[offer.key]=true end
         hide()
     end)
+    return installCombatDriver()
+end
+function AT.InitHunterAmmoVendor()
+    if frame or not CreateFrame then return end
+    frame=CreateFrame("Frame")
+    -- Only the ordinary event observer may be allocated while combat state
+    -- is locked or unreadable. A later real event can create the prompt.
     frame:SetScript("OnEvent",function(_,event,unit)
         if not stockListening and explicitOptOut() then return end
         if event=="UNIT_INVENTORY_CHANGED" and unit~="player" then return end
@@ -429,6 +451,7 @@ function AT.InitHunterAmmoVendor()
             if event=="PLAYER_REGEN_ENABLED" then sleepWhenSettled() end
         end
     end)
+    if call(InCombatLockdown)==false then ensurePrompt() end
     AT.RefreshHunterAmmoVendor()
 end
 

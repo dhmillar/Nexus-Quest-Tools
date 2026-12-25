@@ -15401,3 +15401,550 @@ do
         end
     end
 end
+
+-- Typed, outbound Zephras race-quest transport approaches on the exact
+-- signed 71542/71619 strict island graph. The berth is a moving vehicle
+-- anchor, never a walking vertex or a completion location.
+;(function()
+local MAP,WORLD=2521,2991
+local SOURCE_SHA="7a50126f8157ef7af9870ef6ab30a1250570cd033c7a9763b7c45e003f6dfd65"
+-- Current 71619 TaxiPathNode: 11398 / 11457, stop flag 2 (the
+-- archived vehicle heights are NOT standing heights). Exact public
+-- export SHA b0c6a777dbd934bf299c41feda0ed0a3f4845bbf58b373115724e6c6abb585c8.
+local trips={
+    [1]={race=95,quest=94946,x=1848.2847900391,y=569.14929199219},
+    [2]={race=96,quest=95349,x=1952.1031494141,y=1017.1119995117},
+}
+local function plain(v)return not issecretvalue or not issecretvalue(v)end
+local function yes(fn,...)
+    local v=call(fn,...)
+    return plain(v) and v==true
+end
+local function no(fn,...)
+    local v=call(fn,...)
+    return plain(v) and v==false
+end
+local function typedPoint(p)
+    return plain(p) and type(p)=="table" and finite(p.map) and p.map>0
+        and finite(p.x) and finite(p.y) and p.x>=0 and p.x<=1 and p.y>=0 and p.y<=1
+        and (p.x~=0 or p.y~=0)
+end
+local function supported()
+    local v,b=call(GetBuildInfo)
+    return plain(v) and plain(b) and v=="1.60.1"
+        and (b=="71542" or b==71542 or b=="71619" or b==71619)
+end
+local atlas=AT.NQTDB
+local graph=atlas and atlas.Zephras71542
+local index=atlas and atlas.ZephrasTransit71542
+local function meta(D)
+    return type(D)=="table" and D.world==WORLD and D.cells==67
+        and D.nx==7 and D.ny==6 and D.tx==2 and D.ty==0 and D.navigationBuild==71542
+end
+local function capture(rows)
+    if not plain(rows) or type(rows)~="table" then return end
+    local r,n={},0
+    for k,v in pairs(rows) do
+        if not plain(k) or not plain(v) or type(k)~="number" or type(v)~="string" then return end
+        r[k]=v;n=n+1
+    end
+    if n==25 then return r end
+end
+local baseRows=meta(graph) and graph.tiles
+local componentRows=meta(index) and index.sourceSHA==SOURCE_SHA and index.components
+local baseReceipt,componentReceipt=capture(baseRows),capture(componentRows)
+local function sameRows(rows,receipt)
+    if not receipt or not plain(rows) or type(rows)~="table" then return false end
+    local n=0
+    for k,v in pairs(rows) do
+        if not plain(k) or not plain(v) or receipt[k]~=v then return false end
+        n=n+1
+    end
+    return n==25
+end
+local function graphCurrent()
+    return supported() and AT.NQTDB==atlas and atlas and atlas.Zephras71542==graph
+        and atlas.ZephrasTransit71542==index and meta(graph) and meta(index)
+        and graph.codec=="nq1" and graph.endpointFlags2==true and index.sourceSHA==SOURCE_SHA
+        and graph.tiles==baseRows and index.components==componentRows
+        and sameRows(baseRows,baseReceipt) and sameRows(componentRows,componentReceipt)
+end
+-- Positive labels are used only to exclude a different component.
+-- Actual strict graph path search remains mandatory for a selected stand.
+local function zephrasComponent(i,j)
+    if not finite(i) or not finite(j) or i~=floor(i) or j~=floor(j)
+        or i<0 or i>=graph.nx*67 or j<0 or j>=graph.ny*67 then return end
+    local k=floor(i/67)*graph.ny+floor(j/67)+1
+    local s=componentRows[k]
+    if type(s)~="string" or #s%5~=0 then return end
+    local at=(i%67)*67+j%67
+    for p=1,#s,5 do
+        local a,b,c,d,e=s:byte(p,p+4)
+        a,b,c,d,e=digits[a],digits[b],digits[c],digits[d],digits[e]
+        if not(a and b and c and d and e) then return end
+        local n=a*64+b
+        if n<=0 then return end
+        if at<n then
+            local id=c*4096+d*64+e
+            if id>0 then return id end
+            return
+        end
+        at=at-n
+    end
+end
+local back={2,1,4,3,8,7,6,5}
+local function reciprocalCells(i,j,I,J)
+    local direction
+    for d=1,8 do if I-i==dx[d] and J-j==dy[d] then direction=d;break end end
+    if not direction then return end
+    local m,h,l,n=bits(graph,i,j)
+    local M,H,L,N=bits(graph,I,J)
+    if not m or not M or l or n or L or N or not finite(h) or not finite(H)
+        or floor(m/2^(direction-1))%2~=1 or floor(M/2^(back[direction]-1))%2~=1 then return end
+    local a,b=zephrasComponent(i,j),zephrasComponent(I,J)
+    if not a or a~=b then return end
+    return direction,h,H
+end
+local function chartOK(m)
+    local info=call(m.GetMapInfo,MAP)
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local best=call(m.GetBestMapForUnit,"player")
+    return plain(info) and type(info)=="table" and finite(info.mapID) and info.mapID==MAP
+        and finite(info.mapType) and info.mapType==zone and finite(best) and best==MAP
+end
+local function inverse(m,x,y)
+    local id,p=call(m.GetMapPosFromWorldPos,WORLD,CreateVector2D(x,y),MAP)
+    if not finite(id) or id~=MAP or not plain(p) or not p then return end
+    local u,v=call(p.GetXY,p)
+    local q={map=MAP,x=u,y=v}
+    if not typedPoint(q) then return end
+    local w,X,Y=project(q)
+    if w==WORLD and finite(X) and finite(Y) and (X-x)^2+(Y-y)^2<=.02^2 then return q end
+end
+local function livePose(m)
+    if not chartOK(m) or not currentOnFoot()
+        or not no(UnitIsDeadOrGhost,"player") or not no(IsFalling) then return end
+    local p=call(m.GetPlayerMapPosition,MAP,"player")
+    if not plain(p) or not p then return end
+    local u,v=call(p.GetXY,p)
+    local point={map=MAP,x=u,y=v}
+    if not typedPoint(point) then return end
+    local w,X,Y=project(point)
+    local x,y,z,world=call(UnitPosition,"player")
+    if w~=WORLD or not (finite(X) and finite(Y) and finite(x) and finite(y)
+        and finite(z) and z~=0 and finite(world) and world==WORLD)
+        or (X-x)^2+(Y-y)^2>.20^2 then return end
+    local native=inverse(m,x,y)
+    local chart=inverse(m,X,Y)
+    if not native or not chart or abs(chart.x-u)>.000001 or abs(chart.y-v)>.000001 then return end
+    local i,j=floor(X/TILE*67-graph.tx*67),floor(Y/TILE*67-graph.ty*67)
+    local bi,bj=floor(x/TILE*67-graph.tx*67),floor(y/TILE*67-graph.ty*67)
+    -- Both ordinary native observations round-trip. At an exact cell
+    -- seam, sub-yard sampling can straddle two different cells; only a
+    -- reciprocal strict source edge and compatible physical height allow
+    -- that case. The actual UnitPosition body selects the occupied cell.
+    if i~=bi or j~=bj then
+        local d,a,b=reciprocalCells(i,j,bi,bj)
+        if not d or abs(z-a)>4 or abs(z-b)>4 then return end
+        i,j=bi,bj
+    end
+    local mask,h,layer,narrow=bits(graph,i,j)
+    if not mask or layer or narrow or not finite(h) or abs(z-h)>4 then return end
+    local id=zephrasComponent(i,j)
+    if not id then return end
+    return point,i,j,id,x,y,z
+end
+local function activeTrip()
+    local side=playerSide()
+    local trip=trips[side]
+    local _,_,race=call(UnitRace,"player")
+    if not trip or not finite(race) or race~=trip.race then return end
+    local q,source=call(AT.GetWalkingNavigationID)
+    if not finite(q) or q~=trip.quest or not plain(source)
+        or (source~="hud" and source~="turn-in" and source~="nearby-turn-in")
+        or not yes(C_QuestLog and C_QuestLog.IsOnQuest,q)
+        or not yes(AT.IsQuestReadyForTurnIn,q)
+        or not yes(AT.IsQuestTurnInNavigation,q) then return end
+    return trip,side,source
+end
+local function makeScope(from,stillCurrent)
+    if not plain(stillCurrent) or type(stillCurrent)~="function" or not yes(stillCurrent)
+        or not graphCurrent() or not C_Map or not C_QuestLog or not C_Timer
+        or type(C_Timer.After)~="function" then return end
+    local character,settings,m,qapi,timer=AT.char,AT.db,C_Map,C_QuestLog,C_Timer
+    if not plain(character) or type(character)~="table" or not plain(settings) or type(settings)~="table"
+        or settings.enabled==false or settings.showQuestRoute==false or settings.showQuestFlightAdvice==false then return end
+    local guid=call(UnitGUID,"player")
+    if not plain(guid) or type(guid)~="string" or #guid==0 then return end
+    local trip,side,source=activeTrip()
+    if not trip then return end
+    local point,i,j,id,x,y,z=livePose(m)
+    if not point then return end
+    if from then
+        if not typedPoint(from) or from.map~=MAP or not plain(from.z)
+            or from.z~=nil and (not finite(from.z) or abs(from.z-z)>4) then return end
+        local w,X,Y=project(from)
+        if w~=WORLD or not (finite(X) and finite(Y)) or (X-x)^2+(Y-y)^2>2^2 then return end
+        local I,J=floor(X/TILE*67-graph.tx*67),floor(Y/TILE*67-graph.ty*67)
+        if I~=i or J~=j then
+            local d,a,b=reciprocalCells(I,J,i,j)
+            if (X-x)^2+(Y-y)^2>.20^2 or not d or abs(z-a)>4 or abs(z-b)>4 then return end
+        end
+        local hint=inverse(m,X,Y)
+        if not hint or abs(hint.x-from.x)>.000001 or abs(hint.y-from.y)>.000001 then return end
+    end
+    local readers={m.GetMapInfo,m.GetBestMapForUnit,m.GetPlayerMapPosition,m.GetWorldPosFromMapPos,
+        m.GetMapPosFromWorldPos,CreateVector2D,UnitPosition,UnitGUID,UnitRace,UnitFactionGroup,
+        GetBuildInfo,AT.GetWalkingNavigationID,AT.IsQuestReadyForTurnIn,AT.IsQuestTurnInNavigation,qapi.IsOnQuest,
+        IsIndoors,IsInInstance,IsSwimming,IsFlying,UnitOnTaxi,UnitInVehicle,IsFalling,UnitIsDeadOrGhost,timer.After}
+    for n=1,24 do if not plain(readers[n]) or type(readers[n])~="function" then return end end
+    local scope={map=m,trip=trip,side=side,source=source,point=point,i=i,j=j,component=id,
+        x=x,y=y,z=z,owner=stillCurrent}
+    function scope.ownerCurrent()
+        if AT.char~=character or AT.db~=settings or C_Map~=m or C_QuestLog~=qapi or C_Timer~=timer
+            or settings.enabled==false or settings.showQuestRoute==false or settings.showQuestFlightAdvice==false
+            or not graphCurrent() or not yes(stillCurrent) then return false end
+        local now={m.GetMapInfo,m.GetBestMapForUnit,m.GetPlayerMapPosition,m.GetWorldPosFromMapPos,
+            m.GetMapPosFromWorldPos,CreateVector2D,UnitPosition,UnitGUID,UnitRace,UnitFactionGroup,
+            GetBuildInfo,AT.GetWalkingNavigationID,AT.IsQuestReadyForTurnIn,AT.IsQuestTurnInNavigation,qapi.IsOnQuest,
+            IsIndoors,IsInInstance,IsSwimming,IsFlying,UnitOnTaxi,UnitInVehicle,IsFalling,UnitIsDeadOrGhost,timer.After}
+        for n=1,24 do if not plain(now[n]) or readers[n]~=now[n] then return false end end
+        local actualGUID=call(UnitGUID,"player")
+        local a,b,c=activeTrip()
+        if not plain(actualGUID) or actualGUID~=guid or a~=trip or b~=side or c~=source then return false end
+        return true
+    end
+    function scope.pose()
+        if not scope.ownerCurrent() then return nil,"stale" end
+        local p,I,J,C,X,Y,Z=livePose(m)
+        if not p then return nil,"position_unknown" end
+        if C~=id then return nil,"offpath" end
+        return p,I,J,C,X,Y,Z
+    end
+    function scope.current() return scope.pose()~=nil end
+    if scope.current() then return scope end
+end
+local function exactBerth(scope,anchor)
+    if not typedPoint(anchor) or anchor.map~=MAP then return false end
+    local w,x,y=project(anchor)
+    if w~=WORLD or not (finite(x) and finite(y)) or
+        (x-scope.trip.x)^2+(y-scope.trip.y)^2>.20^2 then return false end
+    local q=inverse(scope.map,x,y)
+    return q and abs(q.x-anchor.x)<=.000001 and abs(q.y-anchor.y)<=.000001 or false
+end
+local function standProof(scope,p)
+    if not typedPoint(p) or p.map~=MAP or not finite(p.z) or p.z==0
+        or not finite(p.layer) or p.layer~=0 then return end
+    local w,x,y=project(p)
+    if w~=WORLD or not (finite(x) and finite(y))
+        or (x-scope.trip.x)^2+(y-scope.trip.y)^2>150^2 then return end
+    local q=inverse(scope.map,x,y)
+    if not q or abs(q.x-p.x)>.000001 or abs(q.y-p.y)>.000001 then return end
+    local i,j=floor(x/TILE*67-graph.tx*67),floor(y/TILE*67-graph.ty*67)
+    local cx,cy=cellCenter(graph,i,j)
+    if (cx-x)^2+(cy-y)^2>.02^2 then return end
+    local mask,h,layer,narrow=bits(graph,i,j)
+    local id=zephrasComponent(i,j)
+    if not mask or layer or narrow or not finite(h) or h~=p.z or not id then return end
+    return i,j,id,h
+end
+-- Arrival here means only that the player actually reached the dry
+-- approach stand, never that they boarded, crossed or completed a quest.
+function AT.IsZephrasTransitStandReached(stand,stillCurrent)
+    local scope=makeScope(nil,stillCurrent)
+    if not scope then return false end
+    local i,j,c,h=standProof(scope,stand)
+    if i~=scope.i or j~=scope.j or c~=scope.component or not finite(h) then return false end
+    local X,Y=cellCenter(graph,i,j)
+    return (scope.x-X)^2+(scope.y-Y)^2<=2^2 and abs(scope.z-h)<=3
+end
+-- Return only selected-cell candidates from the current positively
+-- observed strict component. This avoids isolated near-dock fragments
+-- crowding out a reachable dry approach. Search still proves each path.
+function AT.RequestZephrasTransitApproachCandidates(anchor,radius,callback,stillCurrent)
+    if not plain(callback) or type(callback)~="function" or not finite(radius) or radius<=0 then return end
+    local scope=makeScope(nil,stillCurrent)
+    if not scope or not exactBerth(scope,anchor) then return end
+    radius=math.min(radius,150)
+    local x,y=scope.trip.x,scope.trip.y
+    local step=TILE/67
+    local I0,J0=floor((x-radius)/step-graph.tx*67),floor((y-radius)/step-graph.ty*67)
+    local I1,J1=floor((x+radius)/step-graph.tx*67),floor((y+radius)/step-graph.ty*67)
+    local i,j=I0,J0
+    local out,stopped,delivered={},false,false
+    local function finish(rows)
+        if stopped or delivered then return end
+        delivered=true
+        if yes(stillCurrent) then callback(rows) end
+    end
+    local function tick()
+        if stopped or delivered then return end
+        if not scope.current() or not exactBerth(scope,anchor) then finish({});return end
+        local began=call(debugprofilestop)
+        for n=1,24 do
+            if i>I1 then
+                local picked={}
+                for k,e in ipairs(out) do picked[k]=e.point end
+                finish(picked);return
+            end
+            local cx,cy=cellCenter(graph,i,j)
+            local d=(cx-x)^2+(cy-y)^2
+            if d<=radius^2 and (#out<8 or d<out[#out].distance)
+                and zephrasComponent(i,j)==scope.component then
+                local mask,h,layer,narrow=bits(graph,i,j)
+                if mask and finite(h) and h~=0 and not layer and not narrow then
+                    local p=inverse(scope.map,cx,cy)
+                    if p then
+                        p.z,p.layer,p.approachOnly=h,0,true
+                        p.name=plain(anchor.name) and type(anchor.name)=="string" and anchor.name.." approach" or "Skycutter approach"
+                        local at=#out+1
+                        while at>1 and d<out[at-1].distance do out[at]=out[at-1];at=at-1 end
+                        out[at]={point=p,distance=d}
+                        if #out>8 then out[9]=nil end
+                    end
+                end
+            end
+            j=j+1;if j>J1 then j=J0;i=i+1 end
+            local now=call(debugprofilestop)
+            if finite(began) and finite(now) and now-began>=.85 then break end
+        end
+        C_Timer.After(0,tick)
+    end
+    C_Timer.After(0,tick)
+    return function()stopped=true end
+end
+-- Only the actual island origin, exact source dry stands and positive
+-- other-world disconnections are admitted. Raw moving berths remain unknown.
+function AT.RequestZephrasTransitGroundCosts(from,targets,callback,stillCurrent)
+    if not typedPoint(from) or not plain(targets) or type(targets)~="table" or not plain(callback) or type(callback)~="function" then return end
+    local scope=makeScope(from,stillCurrent)
+    if not scope then return end
+    local list,indices,result={},{},{}
+    for i,p in ipairs(targets) do
+        if i>120 then break end
+        if typedPoint(p) then
+            local w=project(p)
+            if finite(w) and w~=WORLD then result[i]=false
+            elseif w==WORLD then
+                local X,Y,C=standProof(scope,p)
+                if X then
+                    if C~=scope.component then result[i]=false
+                    else list[#list+1]=p;indices[#indices+1]=i end
+                end
+            end
+        end
+    end
+    if #list==0 then
+        if scope.current() then callback(result) end
+        return function()end
+    end
+    local cancel,stopped,delivered,slot
+    slot=0
+    local function finish()
+        if stopped or delivered then return end
+        delivered=true
+        if yes(stillCurrent) then callback(scope.current() and result or {}) end
+    end
+    local function onWork()
+        if not stopped and not delivered and not scope.current() then
+            if cancel then cancel() end
+            finish()
+        end
+    end
+    local function nextGoal()
+        if stopped or delivered then return end
+        if not scope.current() then finish();return end
+        slot=slot+1
+        local target=list[slot]
+        if not target then finish();return end
+        local X,Y,C=standProof(scope,target)
+        if not X or C~=scope.component then C_Timer.After(0,nextGoal);return end
+        -- Same existing strict route search and cost units, with no
+        -- continent contours or speculative connectors. A budget is
+        -- unknown, not a disconnected/zero-cost route.
+        cancel=search(graph,scope.i,scope.j,X,Y,function(found,yards)
+            if stopped or delivered then return end
+            if not scope.current() then finish();return end
+            local a,b,c=standProof(scope,target)
+            if a==X and b==Y and c==C then
+                if found==true and finite(yards) and yards>=0 then result[indices[slot]]=yards
+                elseif not found and yards=="unreachable" then result[indices[slot]]=false end
+            end
+            C_Timer.After(0,nextGoal)
+        end,true,nil,onWork,true,nil,12000,false)
+        if type(cancel)~="function" then C_Timer.After(0,nextGoal) end
+    end
+    C_Timer.After(0,nextGoal)
+    return function()stopped=true;if type(cancel)=="function" then cancel() end end
+end
+-- The normal display consumes real source-solved geometry to the dry
+-- stand only. A private receipt cannot be promoted by an arbitrary path
+-- table or establish the unobserved vehicle/landing segment.
+local receipts=setmetatable({},{__mode="k"})
+local function strictEdge(a,b)
+    local d,h,H=reciprocalCells(a.i,a.j,b.i,b.j)
+    return d and h==a.z and H==b.z and d or nil
+end
+function AT.RequestZephrasTransitApproachPath(from,stand,callback,stillCurrent)
+    if not typedPoint(from) or not plain(callback) or type(callback)~="function" then return end
+    local scope=makeScope(from,stillCurrent)
+    if not scope then return end
+    local X,Y,C=standProof(scope,stand)
+    if not X or C~=scope.component then return end
+    local cancel,stopped,delivered
+    local function finish(path,why)
+        if stopped or delivered then return end
+        delivered=true
+        if not scope.current() then if yes(stillCurrent) then callback(nil,"stale") end;return end
+        callback(path,why)
+    end
+    local function onWork()
+        if not stopped and not delivered and not scope.current() then
+            if cancel then cancel() end
+            finish(nil,"stale")
+        end
+    end
+    local function traced(keys,yards,winner,vertexCosts)
+        if stopped or delivered then return end
+        if not scope.current() then finish(nil,"stale");return end
+        if type(keys)~="table" or not finite(yards) or yards<0 or type(vertexCosts)~="table"
+            or #keys==0 or #keys>512 or #keys~=#vertexCosts then finish(nil,keys and "budget" or yards);return end
+        local W=graph.ny*67
+        local vertices,points,cumulative,byCell,corners={},{},{},{},{}
+        local k=#keys
+        local function projectBatch()
+            if stopped or delivered then return end
+            if not scope.current() then finish(nil,"stale");return end
+            local began=call(debugprofilestop)
+            for _=1,24 do
+                if k<1 then
+                    local first,last=vertices[1],vertices[#vertices]
+                    local x,y,c=standProof(scope,stand)
+                    if not first or not last or first.i~=scope.i or first.j~=scope.j
+                        or x~=X or y~=Y or c~=C or last.i~=X or last.j~=Y
+                        or abs(last.point.x-stand.x)>.000001 or abs(last.point.y-stand.y)>.000001
+                        or abs(cumulative[#cumulative]-yards)>.0001 then finish(nil,"projection");return end
+                    local path={waypoints=points,yards=yards,cumulativeYards=cumulative,navVersion="NQTDB-zephras71542-strict-1",
+                        roadAware=false,targetIndex=1,current71542Graph=true,zephrasTransitApproach=true,
+                        nearbyApproach=true,current71542Approach=true}
+                    receipts[path]={scope=scope,stand={map=stand.map,x=stand.x,y=stand.y,z=stand.z,layer=0},
+                        i=X,j=Y,vertices=vertices,byCell=byCell,corners=corners,points=points,cumulative=cumulative,yards=yards}
+                    finish(path);return
+                end
+                local key,cost=keys[k],vertexCosts[k]
+                if not finite(key) or key~=floor(key) or key<0 or not finite(cost) or cost<0 or byCell[key] then
+                    finish(nil,"projection");return
+                end
+                local i,j=floor(key/W),key%W
+                local mask,h,layer,narrow=bits(graph,i,j)
+                if not mask or layer or narrow or not finite(h) or h==0 or zephrasComponent(i,j)~=scope.component then
+                    finish(nil,"unreachable");return
+                end
+                local wx,wy=cellCenter(graph,i,j)
+                local p=inverse(scope.map,wx,wy)
+                if not p then finish(nil,"projection");return end
+                local v={i=i,j=j,x=wx,y=wy,z=h,point={map=p.map,x=p.x,y=p.y},cost=cost}
+                local prev=vertices[#vertices]
+                if prev then
+                    local direction=strictEdge(prev,v)
+                    if not direction or cost-prev.cost~=costs[direction] then finish(nil,"unreachable");return end
+                    if direction>=5 then
+                        -- A diagonal passes exactly through the shared cell
+                        -- corner. Both orthogonal side cells must carry
+                        -- their own reciprocal cardinal witnesses; the
+                        -- source index cannot grant a new connector.
+                        for _,c in ipairs({{prev.i,v.j},{v.i,prev.j}}) do
+                            local a=reciprocalCells(prev.i,prev.j,c[1],c[2])
+                            local b=reciprocalCells(c[1],c[2],v.i,v.j)
+                            if a and a<=4 and b and b<=4 then
+                                local key=c[1]*W+c[2]
+                                local list=corners[key] or {};corners[key]=list;list[#list+1]=#vertices
+                            end
+                        end
+                    end
+                elseif cost~=0 then finish(nil,"unreachable");return end
+                vertices[#vertices+1]=v;points[#points+1]=p;cumulative[#cumulative+1]=cost/UNIT*TILE/67
+                byCell[key]=#vertices;k=k-1
+                local now=call(debugprofilestop)
+                if finite(began) and finite(now) and now-began>=.85 then break end
+            end
+            C_Timer.After(0,projectBatch)
+        end
+        C_Timer.After(0,projectBatch)
+    end
+    -- Existing strict search, explicit no contours or regional shortcut.
+    -- Reconstruct each adjacent signed vertex; no chord compression or
+    -- route geometry to the moving berth itself.
+    cancel=search(graph,scope.i,scope.j,X,Y,traced,false,nil,onWork,true,nil,12000,false)
+    if type(cancel)~="function" then finish(nil,"unreachable") end
+    return function()stopped=true;if cancel then cancel() end end
+end
+local function witness(path)
+    if not plain(path) or type(path)~="table" then return nil,"stale" end
+    local r=receipts[path]
+    if not r or path.waypoints~=r.points or path.cumulativeYards~=r.cumulative
+        or path.yards~=r.yards or #r.points~=#r.vertices or #r.cumulative~=#r.vertices then return nil,"stale" end
+    local p,i,j,c,x,y,z=r.scope.pose()
+    if not p then return nil,i or "position_unknown" end
+    local I,J,C=standProof(r.scope,r.stand)
+    if I~=r.i or J~=r.j or C~=r.scope.component then return nil,"stale" end
+    return r,i,j,c,x,y,z
+end
+function AT.IsZephrasTransitApproachPathCurrent(path)
+    return witness(path)~=nil
+end
+local function sameVertex(r,k)
+    local v,p=r.vertices[k],r.points[k]
+    return v and typedPoint(p) and p.map==v.point.map and p.x==v.point.x and p.y==v.point.y
+        and r.cumulative[k]==v.cost/UNIT*TILE/67
+end
+-- Native body progress only on a positive path cell or unique adjacent
+-- signed centerline. No nearest-line jumping, arbitrary cell connector,
+-- inferred floor, or generated arrival position.
+function AT.GetZephrasTransitPathProgress(path,previousIndex)
+    local r,i,j,_,x,y,z=witness(path)
+    if not r then return nil,i end
+    if not plain(previousIndex) or previousIndex~=nil and (not finite(previousIndex)
+        or previousIndex~=floor(previousIndex) or previousIndex<1 or previousIndex>#r.vertices) then return nil,"stale" end
+    local key=i*graph.ny*67+j
+    local k,list=r.byCell[key],r.corners[key]
+    if not k and not list then return nil,"offpath" end
+    if k then
+        if not sameVertex(r,k) then return nil,"stale" end
+        local v=r.vertices[k]
+        if (v.x-x)^2+(v.y-y)^2<=.65^2 and abs(z-v.z)<=4 then
+            return {index=k,fraction=0,x=x,y=y,z=z}
+        end
+    end
+    local selected,ambiguous,seen=nil,false,{}
+    local function segment(aIndex,bIndex)
+        if aIndex<1 or bIndex>#r.vertices or not sameVertex(r,aIndex) or not sameVertex(r,bIndex) then return end
+        local a,b=r.vertices[aIndex],r.vertices[bIndex]
+        if not strictEdge(a,b) then return end
+        local dx,dy=b.x-a.x,b.y-a.y
+        local length=dx*dx+dy*dy
+        if length<=0 then return end
+        local f=((x-a.x)*dx+(y-a.y)*dy)/length
+        if f<0 or f>1 or (x-a.x-f*dx)^2+(y-a.y-f*dy)^2>.65^2
+            or abs(z-(a.z+f*(b.z-a.z)))>4 then return end
+        return {index=aIndex,fraction=f,x=x,y=y,z=z}
+    end
+    local function consider(aIndex,cornerOnly)
+        if seen[aIndex] then return end
+        seen[aIndex]=true
+        local p=segment(aIndex,aIndex+1)
+        if not p or cornerOnly and abs(p.fraction-.5)>.10 then return end
+        if selected then ambiguous=true else selected=p end
+    end
+    if k then consider(k-1,false);consider(k,false) end
+    for _,aIndex in ipairs(list or {}) do consider(aIndex,true) end
+    if ambiguous or not selected then
+        -- Still on a represented route cell/corner, but not on a unique
+        -- strict centerline: preserve privately rather than replan the
+        -- identical route on every slightly off-center movement sample.
+        return nil,"position_unknown"
+    end
+    return selected
+end
+
+end)()

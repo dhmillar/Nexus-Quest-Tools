@@ -454,7 +454,7 @@ local function installHooks()
         end)
     end
 end
-local observer,eventMode,scheduled
+local observer,eventMode,scheduled,settlement
 local generation=0
 local badgeEvents={"QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","BAG_UPDATE_DELAYED"}
 local tooltipEvents={"BAG_OPEN","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","ADDON_LOADED"}
@@ -463,7 +463,7 @@ local function observe()
     local mode=enabled() and "marks" or AT.db and AT.db.enabled~=false and "links" or "off"
     if mode==eventMode then return end
     eventMode=mode
-    scheduled=nil
+    scheduled,settlement=nil,nil
     generation=generation+1
     for _,event in ipairs(badgeEvents) do
         pcall(mode=="marks" and observer.RegisterEvent or observer.UnregisterEvent,observer,event)
@@ -483,6 +483,34 @@ function AT.GetQuestBagMarkStatus()
     end
     local covered=completeLog and "quest-log coverage verified" or "quest-log coverage not verified"
     return "Bag marks: "..(enabled() and "enabled" or "disabled").."; "..covered.."; "..shown.." visible badges."
+end
+local function queueBadgeRefresh(settle)
+    local function get() if settle then return settlement end;return scheduled end
+    local function set(ticket) if settle then settlement=ticket else scheduled=ticket end end
+    if get() then return end
+    local stamp=generation
+    local function arm(fn,needsCancel)
+        if type(fn)~="function" then return false end
+        local ticket,arming={},true
+        set(ticket)
+        local ok,result=pcall(fn,settle and .3 or 0,function()
+            if get()~=ticket then return end
+            set(nil)
+            if not arming and generation==stamp and enabled() then AT.RefreshQuestLeftovers() end
+        end)
+        arming=false
+        if get()~=ticket then return true end
+        if ok and clean(result) and result~=false then
+            if not needsCancel then return true end
+            local valid,canCancel=pcall(function()return result and type(result.Cancel)=="function" end)
+            if valid and canCancel then return true end
+        end
+        set(nil)
+        return false
+    end
+    if C_Timer then
+        if not arm(C_Timer.After,false) then arm(C_Timer.NewTimer,true) end
+    elseif not settle and generation==stamp and enabled() then AT.RefreshQuestLeftovers() end
 end
 function AT.InitQuestLeftovers()
     if observer then return end
@@ -504,27 +532,14 @@ function AT.InitQuestLeftovers()
             return
         end
         if event=="QUEST_TURNED_IN" then remember(qid)
-        elseif event=="QUEST_REMOVED" and not isReplay then remember(qid,true) end
+        elseif event=="QUEST_REMOVED" and clean(isReplay) and (isReplay==nil or isReplay==false) then remember(qid,true) end
         for _,mark in pairs(painted) do mark:Hide() end
         completeLog,scanned=false,false
-        if scheduled then return end
-        local ticket={}
-        local stamp=generation
-        scheduled=ticket
-        local function run()
-            if scheduled~=ticket then return end
-            scheduled=nil
-            if generation==stamp and enabled() then AT.RefreshQuestLeftovers() end
-        end
-        if C_Timer and C_Timer.After then
-            C_Timer.After(0,run)
-            if event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" then
-                -- The quest event can arrive before the bag's active-item bit changes.
-                C_Timer.After(.3,function()
-                    if generation==stamp and enabled() then AT.RefreshQuestLeftovers() end
-                end)
-            end
-        else run() end
+        queueBadgeRefresh(false)
+        -- A turn-in/removal can arrive after a generic zero-delay scan
+        -- is already queued, while native bag metadata still says active.
+        -- Coalesce a separate bounded settlement regardless of that scan.
+        if event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" then queueBadgeRefresh(true) end
     end)
     AT.RefreshQuestLeftovers()
 end
@@ -665,9 +680,9 @@ function AT.IsBagQuestLinkEnabled()
 end
 function AT.IsBagQuestLinkGesture(mouse,down)
     return mouse=="RightButton" and down~=true and AT.IsBagQuestLinkEnabled()
-        and call(IsShiftKeyDown)==true and call(IsControlKeyDown)~=true and call(IsAltKeyDown)~=true
-        and call(InCombatLockdown)~=true
-        and call(CursorHasItem)~=true and call(SpellIsTargeting)~=true
+        and call(IsShiftKeyDown)==true and call(IsControlKeyDown)==false and call(IsAltKeyDown)==false
+        and call(InCombatLockdown)==false
+        and call(CursorHasItem)==false and call(SpellIsTargeting)==false
 end
 function AT.CanOpenBagQuestLink(bag,slot)
     if not AT.IsBagQuestLinkEnabled() then return false end

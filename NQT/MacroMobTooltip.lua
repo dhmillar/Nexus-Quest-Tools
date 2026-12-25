@@ -13,6 +13,12 @@ local function read(fn, ...)
     return a, b
 end
 
+local function write(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and readable(result) and result~=false
+end
+
 local function plain(value)
     if readable(value) and type(value) == "string" and #value > 0 and #value <= 160
         and not value:find("[%c|]") and value:find("%S") then return value end
@@ -31,11 +37,11 @@ local classificationText = {
 local function makeLines()
     local name = plain(read(AT.GetTargetName))
     if not name then return "Saved target: Not set", {} end
-    local partial = read(AT.IsPartialTarget) == true
-    local summary = "Saved target: " .. name .. (partial and " (partial match)" or "")
+    local partial = read(AT.IsPartialTarget)
+    local summary = "Saved target: " .. name .. (partial==true and " (partial match)" or "")
     local details = {}
     -- A partial name is a search query, not a verified creature identity.
-    if partial then return summary, details end
+    if partial~=false then return summary, details end
     local profile = read(AT.GetQuestMobProfile, name)
     if type(profile) ~= "table" then return summary, details end
     local minLevel, maxLevel = whole(profile.minLevel), whole(profile.maxLevel)
@@ -76,26 +82,26 @@ local function alreadyHas(tooltip, summary, count)
     -- only the last slot, because the same slot can be rebuilt after a page swap.
     for i = 1, count do
         local line = _G[tooltipName .. "TextLeft" .. i]
-        if line and read(line.GetText, line) == summary then return true end
+        if readable(line) and line and read(function()return line:GetText()end)==summary then return true end
     end
     return false
 end
 
 local function onSetAction(tooltip, slot)
-    if tooltip ~= GameTooltip or not whole(slot) then return end
+    if AT.db and AT.db.enabled==false or not readable(tooltip) or tooltip~=GameTooltip or not whole(slot) then return end
     local actionType, macroID = read(GetActionInfo, slot)
     if actionType ~= "macro" or not whole(macroID)
         or read(AT.IsOwnTargetMacro, macroID) ~= true then return end
     local count = whole(read(tooltip.NumLines, tooltip))
     -- If stock has declined to build a tooltip, do not start one ourselves.
-    if not count or type(tooltip.AddLine) ~= "function" then return end
+    if not count or count>256 or type(tooltip.AddLine) ~= "function" then return end
     local summary, details = makeLines()
     if alreadyHas(tooltip, summary, count) then return end
-    tooltip:AddLine(summary, 1, .82, .38, true)
-    for _, line in ipairs(details) do tooltip:AddLine(line, .83, .90, .96, true) end
-    if read(tooltip.IsShown, tooltip) == true and type(tooltip.Show) == "function" then
-        tooltip:Show()
+    if not write(tooltip.AddLine,tooltip,summary,1,.82,.38,true) then return end
+    for _,line in ipairs(details) do
+        if not write(tooltip.AddLine,tooltip,line,.83,.90,.96,true) then break end
     end
+    if read(tooltip.IsShown,tooltip)==true then write(tooltip.Show,tooltip) end
 end
 
 local installed
@@ -105,16 +111,18 @@ local function install()
         or type(hooksecurefunc) ~= "function" then return false end
     -- No click, secure attribute, target, action slot, or native tooltip is
     -- replaced. This reads the slot only after Blizzard builds its tooltip.
-    installed = pcall(hooksecurefunc, GameTooltip, "SetAction", onSetAction)
+    installed=write(hooksecurefunc,GameTooltip,"SetAction",onSetAction)
     return installed
 end
 
-if not install() and type(CreateFrame) == "function" then
-    local listener = CreateFrame("Frame")
-    listener:RegisterEvent("PLAYER_LOGIN")
-    listener:SetScript("OnEvent", function(self)
-        install()
-        self:UnregisterEvent("PLAYER_LOGIN")
+if not install() and type(CreateFrame)=="function" then
+    local listener=CreateFrame("Frame")
+    -- Only existing stock login/world lifecycle opportunities, never polling.
+    for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD"}) do listener:RegisterEvent(event) end
+    listener:SetScript("OnEvent",function(self)
+        if install() then
+            for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD"}) do write(self.UnregisterEvent,self,event) end
+        end
     end)
 end
 
@@ -123,11 +131,12 @@ end
 -- install a click, select a unit, activate a macro or alter the objective.
 do
     local active,frame,hooked,indexedMap
-    local byNPC,lootByNPC,lootReceiptByNPC,plates,units={},{},{},setmetatable({}, {__mode="k"}),{}
+    local byNPC,lootByNPC,lootReceiptByNPC={},{},{}
     local contactsByNPC,listedByNPC={},{}
     local indexedLootMode,lastGroupMode,lastReceiptPreference
     local watchedTooltip
-    local queued,zoneGeneration,settling=false,0,false
+    local queued,zoneGeneration,settling=nil,0,false
+    local arrivalRetry
     local pendingChart,lastChart,lastChartTime
     local function npc(unit)
         if not unit or read(UnitIsPlayer,unit)==true or read(UnitCanAttack,"player",unit)~=true then return end
@@ -175,7 +184,8 @@ do
         local contacts=AT.VerifiedWorldQuestContacts
         local contactMap=contacts and AT.IsWorldQuestContactMap(map) and read(IsInInstance)==false
         local listedMap=read(AT.IsRankQuestListedOutdoorChart,map)==true and read(IsInInstance)==false
-        if not hostileMap and not contactMap and not listedMap then return end
+        local currentMap=read(AT.IsCurrentWorldObjectiveMap,map)==true
+        if not hostileMap and not contactMap and not listedMap and not currentMap then return end
         local Q=C_QuestLog
         local n=read(Q.GetNumQuestLogEntries)
         if type(n)~="number" or n<1 or n>500 then return end
@@ -188,8 +198,9 @@ do
             local signed=native and native[id] and native[id][5]~=nil
             local contact=contactMap and contacts[id]
             local listed=listedMap and read(AT.GetRankQuestWorldListedSource,id)==true
+            local current=currentMap and read(AT.IsCurrentWorldObjectiveQuest,id,map)==true
             local hostile=hostileMap and (catalog and catalog[id] or native and native[id] or corpse and corpse[id])
-            if type(id)=="number" and (hostile or contact or listed) and readable(q.isHeader)
+            if type(id)=="number" and (hostile or contact or listed or current) and readable(q.isHeader)
                 and not q.isHeader and readable(q.isComplete) and q.isComplete~=true and q.isComplete~=1
                 and (not signed or readable(q.isHidden) and q.isHidden==false)
                 then
@@ -200,11 +211,30 @@ do
                 local hostileHeld=hostile and (not Q.IsOnQuest or held==true) and failed~=true and disabled~=true
                 local listedHeld=listed and held==true and failed==false and disabled==false
                     and readable(q.isHidden) and q.isHidden==false
-                local ready=(hostileHeld or contactHeld or listedHeld) and read(Q.ReadyForTurnIn,id)
-                local complete=(hostileHeld or contactHeld or listedHeld) and read(Q.IsComplete,id)
-                if (hostileHeld or contactHeld or listedHeld) and ready~=true and ready~=1 and complete~=true and complete~=1 then
+                local currentHeld=current and held==true and failed==false and disabled==false
+                    and readable(q.isHidden) and q.isHidden==false
+                local ready=(hostileHeld or contactHeld or listedHeld or currentHeld) and read(Q.ReadyForTurnIn,id)
+                local complete=(hostileHeld or contactHeld or listedHeld or currentHeld) and read(Q.IsComplete,id)
+                if (hostileHeld or contactHeld or listedHeld or currentHeld) and ready~=true and ready~=1 and complete~=true and complete~=1 then
                     local list=read(Q.GetQuestObjectives,id)
                     if type(list)=="table" then
+                        -- Exact current-build objective rows share existing
+                        -- native world cursor identity and tooltip-only art.
+                        if currentHeld and ready==false and complete==false then
+                            local rows=read(AT.GetCurrentWorldObjectiveTooltipRows,id,q,list,map)
+                            if type(rows)=="table" then
+                                for _,row in ipairs(rows)do
+                                    if readable(row) and type(row)=="table" then
+                                        local actor,name,line=row.actor,plain(row.name),plain(row.line)
+                                        if readable(actor) and type(actor)=="number" and actor>0 and name and line then
+                                            local entry=listedByNPC[actor]
+                                            if not entry then entry={name=name};listedByNPC[actor]=entry end
+                                            if entry.name==name then addLine(entry,"lines",line) end
+                                        end
+                                    end
+                                end
+                            end
+                        end
                         if listedHeld and ready==false and read(Q.IsQuestFlaggedCompleted,id)==false then
                             local multi=AT.GetRankQuestWorldListedMulti(id,list,map)
                             local resolve=multi and AT.GetRankQuestWorldListedMultiActors or AT.GetRankQuestWorldListedActors
@@ -287,40 +317,19 @@ do
             end
         end
     end
-    local function paint(plate,unit,validMap)
-        -- Quest objectives remain in the tooltip. Never add a second quest
-        -- punctuation glyph over a stock NPC/nameplate.
-        if not plate or not readable(plate) then return end
-        local mark=plates[plate]
-        if mark then read(mark.Hide,mark) end
-    end
-    local function refreshPlates()
-        units={}
-        local all=C_NamePlate and read(C_NamePlate.GetNamePlates)
-        local seen={}
-        if type(all)=="table" then
-            for _,p in ipairs(all) do
-                if readable(p) and p then
-                    local unit=plain(p.namePlateUnitToken) or plain(p.unitToken)
-                    if not unit and readable(p.UnitFrame) and p.UnitFrame then unit=plain(p.UnitFrame.unit) end
-                    if unit and active then units[unit]=p end
-                    seen[p]=true
-                    paint(p,unit,true)
-                end
-            end
-        end
-        -- A recycled/removed plate must not retain its previous task marker.
-        for p in pairs(plates) do
-            if not seen[p] then paint(p,nil,false) end
-        end
-    end
-    local function appendRows(t,rows,count)
+    -- Objective guidance is tooltip-only. No marker is created here, so
+    -- there is no per-plate artwork or census to maintain in busy areas.
+    local function appendRows(t,rows,count,contact)
         for _,line in ipairs(rows) do
-            if count==0 or not alreadyHas(t,line,count) then
-                if line:sub(1,21)=="Recorded loot sample:" then t:AddLine(line,.83,.90,.96,true)
-                else t:AddLine(line,1,.59,.22,true) end
+            if not alreadyHas(t,line,count) then
+                local accepted
+                if contact then accepted=write(t.AddLine,t,line,.39,.86,.81,true)
+                elseif line:sub(1,21)=="Recorded loot sample:" then accepted=write(t.AddLine,t,line,.83,.90,.96,true)
+                else accepted=write(t.AddLine,t,line,1,.59,.22,true) end
+                if not accepted then return false end
             end
         end
+        return true
     end
     local function tooltipRows(id)
         if not active or indexedMap~=playerMap() then return end
@@ -414,15 +423,15 @@ do
             else watchedTooltip={info=info,unit=unit,guid=guid,regular=regular,sources=sources,contact=contact,contactOwner=owner,listed=listed,listedOwner=listedOwner} end
         else watchedTooltip=nil end
         if not regular and not sources and not contact and not listed then return end
-        local count=whole(read(t.NumLines,t)) or 0
-        if regular then appendRows(t,regular,count) end
-        if sources then appendRows(t,sources,count) end
-        if listed then appendRows(t,listed,count) end
-        if contact then
-            for _,line in ipairs(contact) do
-                if count==0 or not alreadyHas(t,line,count) then t:AddLine(line,.39,.86,.81,true) end
-            end
-        end
+        local count=whole(read(t.NumLines,t))
+        -- An unreadable/empty native tooltip is not duplicate evidence.
+        -- Never start a new stock tooltip or assume it has zero existing rows.
+        local accepted=count and count<=256
+        if accepted and regular then accepted=appendRows(t,regular,count) end
+        if accepted and sources then accepted=appendRows(t,sources,count) end
+        if accepted and listed then accepted=appendRows(t,listed,count) end
+        if accepted and contact then accepted=appendRows(t,contact,count,true) end
+        if watchedTooltip then watchedTooltip.needsRefresh=not accepted or nil end
     end
     local function refreshVisibleTooltip()
         local old,t=watchedTooltip,GameTooltip
@@ -459,60 +468,93 @@ do
             if not owner then return end
             old={info=info,unit=unit,guid=guid,firstOwner=owner,contactOwner=contact and owner}
             watchedTooltip=old
-        elseif old.pending or sameLines(old.regular,regular) and sameLines(old.sources,sources) and sameLines(old.contact,contact)
-            and sameLines(old.listed,listed) and old.listedOwner==listedOwner then
+        elseif old.pending or not old.needsRefresh and sameLines(old.regular,regular) and sameLines(old.sources,sources)
+            and sameLines(old.contact,contact) and sameLines(old.listed,listed) and old.listedOwner==listedOwner then
             return
         end
         -- Let Blizzard do its ordinary next-update rebuild. It keeps native
         -- content/owner selection and reruns the safe Unit tooltip post-call.
         -- No ClearLines, SetUnit, named region rewrite, or new ticking job.
         old.pending=true
-        if not pcall(t.RefreshDataNextUpdate,t) and watchedTooltip==old then
+        if not write(t.RefreshDataNextUpdate,t) and watchedTooltip==old then
             old.pending=nil
             if old.firstOwner then watchedTooltip=nil end
         end
     end
     local function rebuild()
-        index();refreshPlates();refreshVisibleTooltip()
+        index();refreshVisibleTooltip()
+    end
+    local function armAfter(delay,callback)
+        local timer=C_Timer and C_Timer.After
+        if type(timer)~="function" then return false end
+        local accepted,premature,consumed
+        local ok,result=pcall(timer,delay,function()
+            if accepted==nil then premature=true;return end
+            if not accepted or consumed then return end
+            consumed=true;callback()
+        end)
+        accepted=ok and readable(result) and result~=false and not premature
+        return accepted
+    end
+    local function chartID(value)
+        return readable(value) and type(value)=="number"
+            and value>0 and value<math.huge and value%1==0
+    end
+    local function clockValue()
+        local now=read(GetTime)
+        if type(now)=="number" and now==now and now>=0 and now<math.huge then return now end
+    end
+    local function settleChart(generation,sampled,final,before)
+        if not active or not settling or generation~=zoneGeneration then return false end
+        local confirmed=pendingChart and sampled==pendingChart
+        if final or confirmed or not pendingChart and chartID(sampled) and sampled~=before then
+            settling=false;arrivalRetry=nil
+            rebuild()
+            if confirmed and not pendingChart then zoneGeneration=zoneGeneration+1 end
+            return true
+        end
+        return false
+    end
+    local function recoverArrival()
+        local retry=arrivalRetry
+        if not settling or not retry or retry.generation~=zoneGeneration then return false end
+        local now=clockValue()
+        if now and retry.lastProbe and now-retry.lastProbe<.05 then return false end
+        retry.lastProbe=now
+        local sampled=playerMap()
+        if now and not retry.due then retry.due=now+.65 end
+        return settleChart(retry.generation,sampled,now and retry.due and now>=retry.due,retry.before)
     end
     local function schedule()
-        if queued or settling then return end
+        if settling then recoverArrival();return end
+        if queued then return end
         if C_Timer and type(C_Timer.After)=="function" then
-            queued=true
-            C_Timer.After(0,function()
-                queued=false
-                if active and not settling then rebuild() end
-            end)
+            local ticket={generation=zoneGeneration}
+            queued=ticket
+            if not armAfter(0,function()
+                if queued~=ticket then return end
+                queued=nil
+                if active and not settling and ticket.generation==zoneGeneration then rebuild() end
+            end) and queued==ticket then queued=nil end
         else rebuild() end
     end
     local function zoneChanged()
         zoneGeneration=zoneGeneration+1
         local generation=zoneGeneration
         local before=indexedMap
-        settling=true
+        queued=nil;arrivalRetry=nil;settling=true
         -- Invalidate the old chart immediately, even when the client still
         -- returns it during the zone event. Re-read at bounded arrival points.
         byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,listedByNPC,indexedLootMode={},{},{},{},{},nil
-        refreshPlates();refreshVisibleTooltip()
-        if C_Timer and type(C_Timer.After)=="function" then
-            for _,delay in ipairs({.15,.65}) do
-                C_Timer.After(delay,function()
-                    if not active or generation~=zoneGeneration then return end
-                    local sampled=playerMap()
-                    local confirmed=pendingChart and sampled==pendingChart
-                    if delay>=.65 or confirmed or not pendingChart and sampled~=before and sampled~=nil then
-                        settling=false
-                        -- A precise arrival needs no second early probe.
-                        rebuild()
-                        if confirmed and not pendingChart then zoneGeneration=zoneGeneration+1 end
-                    end
-                end)
-            end
-        else settling=false;rebuild() end
-    end
-    local function chartID(value)
-        return readable(value) and type(value)=="number"
-            and value>0 and value<math.huge and value%1==0
+        refreshVisibleTooltip()
+        armAfter(.15,function()settleChart(generation,playerMap(),false,before)end)
+        if not armAfter(.65,function()settleChart(generation,playerMap(),true,before)end) then
+            -- The final native receipt failed. An ordinary later event may
+            -- recover a positively matching chart or the same bounded time
+            -- window; never synchronously restore the departed chart.
+            local now=clockValue()
+            arrivalRetry={generation=generation,before=before,due=now and now+.65}
+        end
     end
     local function playerChartChanged(departed,arriving)
         if not chartID(arriving) or not readable(departed) or type(departed)~="number"
@@ -524,7 +566,7 @@ do
             -- for the next quest update or a mouse re-entry to see this chart.
             pendingChart=arriving
             zoneGeneration=zoneGeneration+1
-            settling=false;rebuild()
+            queued=nil;arrivalRetry=nil;settling=false;rebuild()
             if pendingChart then zoneChanged()
             else lastChart,lastChartTime=arriving,read(GetTime) end
         elseif (departed~=indexedMap and departed~=pendingChart) or pendingChart==arriving then
@@ -539,24 +581,11 @@ do
     local function events(_,event,unit,arriving)
         if event=="PLAYER_MAP_CHANGED" then
             playerChartChanged(unit,arriving)
-        elseif event=="NAME_PLATE_UNIT_ADDED" or event=="NAME_PLATE_UNIT_REMOVED" then
-            if not plain(unit) then return end
-            if event=="NAME_PLATE_UNIT_REMOVED" then paint(units[unit],nil,false);units[unit]=nil
-            else
-                if not settling and pendingChart and playerMap()==pendingChart then rebuild();return end
-                local p=C_NamePlate and read(C_NamePlate.GetNamePlateForUnit,unit)
-                if p then
-                    units[unit]=p;paint(p,unit,indexedMap~=nil and indexedMap==playerMap())
-                end
-            end
-        elseif event=="UNIT_NAME_UPDATE" or event=="UNIT_FACTION" then
-            -- A stock plate may be assigned before its name/faction is
-            -- readable. Recheck only that already-bound frame, never the
-            -- whole log or all visible nameplates on a per-unit event.
-            local p=plain(unit) and units[unit]
-            if p and next(listedByNPC) and C_NamePlate and read(C_NamePlate.GetNamePlateForUnit,unit)==p then
-                paint(p,unit,not settling and not pendingChart and indexedMap~=nil and indexedMap==playerMap())
-            end
+        elseif event=="NAME_PLATE_UNIT_ADDED" then
+            -- Existing chart-arrival witness only. There is no per-plate
+            -- tooltip art to update, so ordinary crowd events are inert.
+            if settling then recoverArrival()
+            elseif pendingChart and playerMap()==pendingChart then rebuild() end
         elseif event=="PLAYER_ENTERING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" then
             local observed,stamp=lastChart,lastChartTime
             lastChart,lastChartTime=nil,nil
@@ -573,7 +602,7 @@ do
             lastGroupMode=mode
             if indexedLootMode~=nil and indexedLootMode~=mode then
                 lootByNPC,lootReceiptByNPC,indexedLootMode={},{},nil
-                refreshPlates();refreshVisibleTooltip()
+                refreshVisibleTooltip()
             end
             schedule()
         elseif event~="UNIT_QUEST_LOG_CHANGED" or unit=="player" then
@@ -584,10 +613,9 @@ do
         local wanted=AT.db and AT.db.enabled==true and AT.db.questHUDEnabled==true
         if not wanted then
             if active then
-                active=false;zoneGeneration=zoneGeneration+1;settling=false;pendingChart=nil;lastChart,lastChartTime=nil,nil
+                active=false;zoneGeneration=zoneGeneration+1;queued=nil;arrivalRetry=nil;settling=false;pendingChart=nil;lastChart,lastChartTime=nil,nil
                 frame:UnregisterAllEvents()
-                byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,listedByNPC,units,indexedMap,indexedLootMode,lastGroupMode,lastReceiptPreference={},{},{},{},{},{},nil,nil,nil,nil
-                for _,m in pairs(plates) do read(m.Hide,m) end
+                byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,listedByNPC,indexedMap,indexedLootMode,lastGroupMode,lastReceiptPreference={},{},{},{},{},nil,nil,nil,nil
                 refreshVisibleTooltip()
                 watchedTooltip=nil
             end
@@ -618,7 +646,7 @@ do
         end
         active=true
         for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_LOG_UPDATE","UNIT_QUEST_LOG_CHANGED",
-                "NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","UNIT_NAME_UPDATE","UNIT_FACTION","GROUP_ROSTER_UPDATE"}) do
+                "NAME_PLATE_UNIT_ADDED","GROUP_ROSTER_UPDATE"}) do
             pcall(frame.RegisterEvent,frame,event)
         end
         rebuild()

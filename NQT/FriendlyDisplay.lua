@@ -2,6 +2,7 @@ local _,AT=...
 local nameplate=C_NamePlate
 local current,visual,mask={},{},setmetatable({},{__mode="k"})
 local maskedByUnit={}
+local released,restoreWork=setmetatable({},{__mode="k"}),{}
 local hooks=setmetatable({},{__mode="k"})
 local pools=setmetatable({},{__mode="k"})
 local eventFrame,writing,leasing,rangeActive,enemyNameActive
@@ -66,14 +67,21 @@ local function forgetWaiting(u)
     if row then detach(waitingWork,row);waiting[u]=nil end
 end
 local function scheduleMaintenance()
-    if timerPending or not (active.first or retryFirst.first or retryLast.friend.first or retryLast.enemy.first or waitingWork.first)
+    if timerPending or not (active.first or retryFirst.first or retryLast.friend.first or retryLast.enemy.first or waitingWork.first or restoreWork.first)
         or not (C_Timer and type(C_Timer.After)=="function") then return end
-    timerPending=true
-    C_Timer.After(.15,function()
-        timerPending=false
+    local ticket={}
+    local delay=(active.first or retryFirst.first or retryLast.friend.first or retryLast.enemy.first or waitingWork.first) and .15 or .5
+    local arming=true
+    timerPending=ticket
+    local ok,result=pcall(C_Timer.After,delay,function()
+        if timerPending~=ticket then return end
+        timerPending=nil
+        if arming then return end -- rejected synchronous scheduler, no recursive work
         maintain()
         scheduleMaintenance()
     end)
+    arming=false
+    if timerPending==ticket and (not ok or issecretvalue and issecretvalue(result) or result==false) then timerPending=nil end
 end
 local events={}
 local function setEvent(event, enabled)
@@ -183,12 +191,49 @@ end
 local function setting(name)
     return safe(C_CVar and C_CVar.GetCVar or GetCVar,name or key)
 end
+local function combatKnown()
+    local locked=safe(InCombatLockdown)
+    return locked==true or locked==false
+end
+local function setFriendlyCVar(name,value)
+    if writing or safe(InCombatLockdown)~=false then return false end
+    local native
+    if not plain(C_CVar) then return false end
+    if C_CVar~=nil then
+        if type(C_CVar)~="table" then return false end
+        local ok,value=pcall(function()return C_CVar.SetCVar end)
+        if not ok or not plain(value) or value~=nil and type(value)~="function" then return false end
+        native=value
+    end
+    local current=type(native)=="function"
+    local set=current and native or SetCVar
+    if not plain(set) or type(set)~="function" then return false end
+    writing=true
+    local ok,result=pcall(set,name,value)
+    writing=nil
+    -- The current native setter documents a non-nullable success bool.
+    -- A void ordinary return is accepted only from the legacy global API.
+    return ok and plain(result) and (current and result==true or not current and result~=false)
+end
+-- Cold native reads are not native preference changes. Retain only the
+-- narrowly relevant CVar notification until the ordinary receipt recovers.
+local cvarCold={}
+local function readCVarState(cvar,valid)
+    if valid then cvarCold[cvar]=nil else cvarCold[cvar]=true end
+    return valid
+end
+local function hasNativeLease()
+    local d=AT.db
+    return d and (d.friendlyRangeLease or d.friendlyDisplayLease or d.friendlyDungeonLease
+        or d.enemyNeutralPlateLease or d.enemyNativeNameLease)
+end
 local function syncRange(active)
-    if writing or safe(InCombatLockdown)==true then return end
+    if writing or safe(InCombatLockdown)~=false then return end
     local d=AT.db
     if not d then return end
     local present=setting(rangeKey)
     local v=tonumber(present)
+    if not readCVarState(rangeKey,finite(v) and v>0) then return end
     local lease=d.friendlyRangeLease
     if type(lease)~="table" then lease=nil end
     local original=lease and tonumber(lease.prior)
@@ -196,10 +241,7 @@ local function syncRange(active)
     if not active then
         rangeActive=false
         if original and original>0 and original<45 and applied and v==applied and applied>original then
-            writing=true
-            safe(C_CVar and C_CVar.SetCVar or SetCVar,rangeKey,tostring(original))
-            writing=nil
-            if tonumber((setting(rangeKey)))==original then d.friendlyRangeLease=nil end
+            if setFriendlyCVar(rangeKey,tostring(original)) and tonumber((setting(rangeKey)))==original then d.friendlyRangeLease=nil end
         else d.friendlyRangeLease=nil end
         return
     end
@@ -210,17 +252,16 @@ local function syncRange(active)
     -- This is the public player-only distance setting. Do not change the
     -- general cap, bypass the client limit, or manufacture off-range anchors.
     if not v or v<=0 or v>=45 then return end
-    writing=true
-    safe(C_CVar and C_CVar.SetCVar or SetCVar,rangeKey,"45")
-    writing=nil
+    if not setFriendlyCVar(rangeKey,"45") then rangeActive=false;return end
     local final=tonumber((setting(rangeKey)))
     if final and final>v and final<=45 then d.friendlyRangeLease={prior=v,applied=final} end
 end
 local function syncVisibility(active)
-    if writing or safe(InCombatLockdown)==true then return end
+    if writing or safe(InCombatLockdown)~=false then return end
     local db=AT.db
     if not db then return end
     local old=setting()
+    if not readCVarState(key,old=="0" or old=="1") then return end
     local value
     if active and not leasing and old=="0" then value="1"
     elseif not active and db.friendlyDisplayLease==true and old=="1" then value="0" end
@@ -229,18 +270,16 @@ local function syncVisibility(active)
         if not active and old~="1" then db.friendlyDisplayLease=nil end
         return
     end
-    writing=true
-    safe(C_CVar and C_CVar.SetCVar or SetCVar,key,value)
-    writing=nil
-    if setting()==value then db.friendlyDisplayLease=(value=="1") or nil end
+    if setFriendlyCVar(key,value) and setting()==value then db.friendlyDisplayLease=(value=="1") or nil
+    elseif active then leasing=false end
 end
 -- Use only Blizzard's player-specific native controls on protected plates.
 -- No addon regions, visibility hooks, or anchor edits inside these instances.
 local dungeonPlayerCVars={"nameplateShowFriendlyPlayers",
     "nameplateShowOnlyNameForFriendlyPlayerUnits","nameplateUseClassColorForFriendlyPlayerUnitNames"}
 local yieldedDungeonKeys={}
-local function syncDungeonNative()
-    if writing or safe(InCombatLockdown)==true then return end
+local function syncDungeonNative(only)
+    if writing or safe(InCombatLockdown)~=false then return end
     local d=AT.db
     if not d then return end
     local inside,kind=call(IsInInstance)
@@ -252,50 +291,48 @@ local function syncDungeonNative()
     local set=C_CVar and C_CVar.SetCVar or SetCVar
     if not set then return end
     for i,cvar in ipairs(dungeonPlayerCVars) do
+      if not only or only==cvar then
         local old=setting(cvar)
         local before=lease[cvar]
         local valid=type(before)=="table" and (before.prior=="0" or before.prior=="1")
             and (before.applied=="0" or before.applied=="1")
         local target=active and desired[i] or nil
+        if readCVarState(cvar,old=="0" or old=="1") then
         if valid and old~=before.applied then
             -- Another addon or the player changed it: yield until next visit.
             lease[cvar]=nil;valid=false;yieldedDungeonKeys[cvar]=true
         end
         if not target then
             if valid then
-                writing=true;safe(set,cvar,before.prior);writing=false
-                if setting(cvar)==before.prior then lease[cvar]=nil end
+                if setFriendlyCVar(cvar,before.prior) and setting(cvar)==before.prior then lease[cvar]=nil end
             else lease[cvar]=nil end
         elseif (old=="0" or old=="1") and old~=target and not yieldedDungeonKeys[cvar] then
-            writing=true;safe(set,cvar,target);writing=false
-            if setting(cvar)==target then lease[cvar]={prior=valid and before.prior or old,applied=target} end
+            if setFriendlyCVar(cvar,target) and setting(cvar)==target then lease[cvar]={prior=valid and before.prior or old,applied=target} end
         end
+        end
+      end
     end
     if not active then yieldedDungeonKeys={} end
     d.friendlyDungeonLease=next(lease) and lease or nil
 end
 local function syncEnemyNames()
-    if writing or safe(InCombatLockdown)==true then return end
+    if writing or safe(InCombatLockdown)~=false then return end
     local d=AT.db
     if not d then return end
     local active=enemyOn()
     local currentValue=setting(enemyNameKey)
+    if not readCVarState(enemyNameKey,currentValue=="0" or currentValue=="1") then return end
     if active then
         if enemyNameActive then return end
         enemyNameActive=true
         if currentValue~="0" then return end
-        writing=true
-        safe(C_CVar and C_CVar.SetCVar or SetCVar,enemyNameKey,"1")
-        writing=nil
-        if setting(enemyNameKey)=="1" then d.enemyNativeNameLease=true end
+        if setFriendlyCVar(enemyNameKey,"1") and setting(enemyNameKey)=="1" then d.enemyNativeNameLease=true
+        else enemyNameActive=false end
     else
         enemyNameActive=false
         if not d.enemyNativeNameLease then return end
         if currentValue=="1" then
-            writing=true
-            safe(C_CVar and C_CVar.SetCVar or SetCVar,enemyNameKey,"0")
-            writing=nil
-            if setting(enemyNameKey)~="0" then return end
+            if not setFriendlyCVar(enemyNameKey,"0") or setting(enemyNameKey)~="0" then return end
         end
         if currentValue~=nil then d.enemyNativeNameLease=nil end
     end
@@ -318,28 +355,114 @@ local function syncOutdoorPlayerPlates(active,selected)
     end
     if not selected then d.friendlyPlayerAllocationYield=nil end
     if not active then neutralPlateActive,neutralPlateLast=false,nil end
-    if old~="0" and old~="1" then return end
+    if not readCVarState(friendlyPlayerKey,old=="0" or old=="1") then return end
     if active then neutralPlateLast=old end
-    if safe(InCombatLockdown)==true then return end
+    if safe(InCombatLockdown)~=false then return end
     local target
     if active then
         if not neutralPlateActive and not d.friendlyPlayerAllocationYield and old=="0" then target="1" end
         neutralPlateActive=true
     elseif owned and old=="1" then target="0" end
     if not target then return end
-    writing=true
-    safe(C_CVar and C_CVar.SetCVar or SetCVar,friendlyPlayerKey,target)
-    writing=nil
-    if setting(friendlyPlayerKey)==target then
+    if setFriendlyCVar(friendlyPlayerKey,target) and setting(friendlyPlayerKey)==target then
         d.enemyNeutralPlateLease=(target=="1") or nil
         if active then neutralPlateLast=target end
-    end
+    elseif active then neutralPlateActive=false end
 end
 local applying
+local function regionWritable(plate,region)
+    return modifiable(plate) and plain(region) and type(region)=="table"
+        and (not region.IsForbidden or safe(region.IsForbidden,region)==false)
+        and (not region.IsProtected or safe(region.IsProtected,region)==false)
+        and (not region.CanBeAccessedInContext or safe(region.CanBeAccessedInContext,region)==true)
+        and (not plate.CanBeAccessedInContext or safe(plate.CanBeAccessedInContext,plate)==true)
+end
+local friendlyPrimaryFields={"UnitFrame","unitFramePlater","unitFrame"}
+local function stockFriendlyWritable(plate)
+    -- Our independent friendly caption is only a replacement when its
+    -- primary exposed native artwork can actually be masked safely.
+    for _,k in ipairs(friendlyPrimaryFields)do
+        local ok,region=pcall(function()return plate[k]end)
+        if not ok or not plain(region) then return false end
+        if region and not regionWritable(plate,region) then return false end
+    end
+    return true
+end
 local function writeAlpha(region,alpha)
+    if not combatKnown() then return end
     applying=region
     safe(region.SetAlpha,region,alpha)
     applying=nil
+end
+local function forgetReleased(region)
+    local row=released[region]
+    if row then detach(restoreWork,row);released[region]=nil end
+end
+-- A deferred restore may touch only the same exposed stock/attached
+-- artwork, not a newly recycled frame. No native pool or map census here.
+local restoreDirectFields={"UnitFrame","unitFramePlater","unitFrame","ActorNameSpecial","ActorTitleSpecial","unitName","healthBar","HealthBar","nameText","castBar"}
+local function restoreAttachment(region,plate)
+    if not plain(region) or not plain(plate)
+        or plate.CanBeAccessedInContext and safe(plate.CanBeAccessedInContext,plate)~=true then return end
+    for _,k in ipairs(restoreDirectFields)do
+        local ok,part=pcall(function()return plate[k]end)
+        if ok and plain(part) and part==region then return true end
+    end
+    local current=region
+    for _=1,5 do
+        local ok,fn=pcall(function()return current.GetParent end)
+        if not ok or not plain(fn) or type(fn)~="function" then return end
+        local readable,parent=pcall(fn,current)
+        if not readable or not plain(parent) then return end
+        if parent==nil or parent==UIParent then return false end
+        if type(parent)~="table" then return end
+        if parent==plate then return true end
+        if parent==current then return end
+        current=parent
+    end
+end
+local function restoreIdentity(region,s)
+    if type(s.guid)~="string" or s.guid=="" then return false end
+    local plate=safe(nameplate.GetNamePlateForUnit,s.u,false)
+    local guid=safe(UnitGUID,s.u)
+    if safe(UnitExists,s.u)==false or plate and plate~=s.plate or type(guid)=="string" and guid~=s.guid then return false end
+    if plate==s.plate and guid==s.guid and modifiable(plate) then return restoreAttachment(region,plate) end
+end
+local function queueReleased(region,s)
+    if not finite(s.alpha) or s.alpha<=0 or restoreIdentity(region,s)==false then return end
+    local row=released[region]
+    if not row then
+        s.region=region;s.retryDelay=.25;s.retryAt=nil;released[region]=s;append(restoreWork,s)
+    end
+    scheduleMaintenance()
+end
+local function retryReleased(force)
+    local now=safe(GetTime)
+    local stop=restoreWork.last
+    for _=1,12 do
+        local row=restoreWork.first
+        if not row then break end
+        detach(restoreWork,row);append(restoreWork,row)
+        if force or not finite(now) or not row.retryAt or now>=row.retryAt then
+            local region=row.region
+            local identity=restoreIdentity(region,row)
+            if identity==false then forgetReleased(region)
+            elseif identity==true and regionWritable(row.plate,region) then
+                local alpha=safe(region.GetAlpha,region)
+                if finite(alpha) then
+                    if alpha~=0 then forgetReleased(region)
+                    else
+                        writeAlpha(region,row.alpha)
+                        if safe(region.GetAlpha,region)==row.alpha then forgetReleased(region) end
+                    end
+                end
+            end
+            if released[region]==row and finite(now) then
+                row.retryAt=now+row.retryDelay;row.retryDelay=math.min(3,row.retryDelay*1.5)
+            end
+        end
+        if row==stop then break end
+    end
 end
 local function unmask(region)
     local s=mask[region]
@@ -347,12 +470,151 @@ local function unmask(region)
     mask[region]=nil
     local owner=maskedByUnit[s.u]
     if owner then owner[region]=nil end
-    if modifiable(s.plate) and (not region.IsForbidden or safe(region.IsForbidden,region)==false)
-        and safe(region.GetAlpha,region)==0 then writeAlpha(region,s.alpha) end
+    if not finite(s.alpha) or s.alpha<=0 then return end
+    local alpha=safe(region.GetAlpha,region)
+    if finite(alpha) and alpha~=0 then return end -- newer native/addon repaint owns it
+    local identity=restoreIdentity(region,s)
+    if identity==false then return end -- the stock region now belongs to a different unit
+    if alpha==0 and identity==true and regionWritable(s.plate,region) then
+        writeAlpha(region,s.alpha)
+        if safe(region.GetAlpha,region)==s.alpha then return end
+    end
+    queueReleased(region,s)
+end
+-- Native 71619 clears its exact child unit before returning that stock
+-- frame to the pool. A secure post-observer releases only our already
+-- owned alpha-zero receipt while that same stock frame is still attached
+-- and positively has no new unit; ordinary later recycled GUIDs cannot
+-- inherit a stale restore. No protected/foreign frame or native visibility
+-- change is authorized by this hook.
+local stockClearHooks=setmetatable({},{__mode="k"})
+local nativeStockNameFields={"name","Name","nameText"}
+local function ordinaryField(obj,key)
+    local ok,v=pcall(function()return obj[key]end)
+    return ok and plain(v),v
+end
+local function exactStockClear(plate,stock,u,receipt)
+    local base,mixin,driver=NamePlateBaseMixin,NamePlateUnitFrameMixin,NamePlateDriverFrame
+    if not (plain(base) and type(base)=="table" and plain(mixin) and type(mixin)=="table"
+        and plain(driver) and type(driver)=="table" and modifiable(plate) and modifiable(stock)) then return false end
+    local function equal(obj,key,expected)
+        local ok,v=ordinaryField(obj,key)
+        return ok and v==expected
+    end
+    local baseGet,baseClear,stockClear
+    local getOK,clearOK,stockOK
+    getOK,baseGet=ordinaryField(base,"GetUnit")
+    clearOK,baseClear=ordinaryField(base,"ClearUnit")
+    stockOK,stockClear=ordinaryField(mixin,"OnUnitCleared")
+    if not (getOK and type(baseGet)=="function" and clearOK and type(baseClear)=="function"
+        and stockOK and type(stockClear)=="function"
+        and equal(plate,"driverFrame",driver) and equal(plate,"unitFrameTemplate","NamePlateUnitFrameTemplate")
+        and equal(plate,"UnitFrame",stock) and equal(plate,"GetUnit",baseGet)
+        and equal(plate,"ClearUnit",baseClear)
+        and equal(stock,"OnUnitCleared",receipt and receipt.method or stockClear)) then return false end
+    local pOK,plateProtected=ordinaryField(plate,"IsProtected")
+    local sOK,stockProtected=ordinaryField(stock,"IsProtected")
+    local parentOK,parentMethod=ordinaryField(stock,"GetParent")
+    if not (pOK and safe(plateProtected,plate)==false and sOK and safe(stockProtected,stock)==false
+        and parentOK and safe(parentMethod,stock)==plate) then return false end
+    if type(issecurevariable)=="function" and (safe(issecurevariable,plate,"UnitFrame")~=true
+        or safe(issecurevariable,stock,"OnUnitCleared")~=true) then return false end
+    local ok,unit=pcall(baseGet,plate)
+    local readable,childUnit=ordinaryField(stock,"unit")
+    return ok and plain(unit) and unit==u and readable and childUnit==u
+end
+local function nativeStockArtwork(stock,region)
+    if stock==region then return true end
+    local ok,parent=ordinaryField(region,"GetParent")
+    if not ok or safe(parent,region)~=stock then return false end
+    for _,k in ipairs(nativeStockNameFields)do
+        local ok,piece=ordinaryField(stock,k)
+        if ok and piece==region then return true end
+    end
+    return false
+end
+local function releaseClearedStock(stock,receipt)
+    if stockClearHooks[stock]~=receipt then return end
+    local ok,parent=ordinaryField(stock,"GetParent")
+    local plate=ok and safe(parent,stock)
+    if not exactStockClear(plate,stock,nil,receipt) then return end
+    local f=pools[plate]
+    local u=f and f.owner
+    if not token(u) or visual[u]~=f or f.plate~=plate or type(f.guid)~="string" or f.guid=="" then return end
+    local owner=maskedByUnit[u]
+    if not owner then return end
+    local function release(region)
+        if not region or not nativeStockArtwork(stock,region) then return end
+        local s=mask[region]
+        if not s or s.u~=u or s.plate~=plate or s.guid~=f.guid or s.nativeStock~=stock
+            or not regionWritable(plate,region) then return end
+        local a=safe(region.GetAlpha,region)
+        if not finite(a) then return end
+        if a==0 and finite(s.alpha) and s.alpha>0 then
+            writeAlpha(region,s.alpha)
+            if safe(region.GetAlpha,region)~=s.alpha then return end
+        end
+        mask[region]=nil;owner[region]=nil
+    end
+    release(stock)
+    for _,k in ipairs(nativeStockNameFields)do
+        local ok,region=ordinaryField(stock,k)
+        if ok and plain(region) and type(region)=="table" then release(region) end
+    end
+end
+local function rememberNativeStock(plate,u,region,row)
+    if not row or type(row.guid)~="string" or row.guid=="" then return end
+    local ok,stock=ordinaryField(plate,"UnitFrame")
+    if not ok or type(stock)~="table" or not nativeStockArtwork(stock,region) then return end
+    local receipt=stockClearHooks[stock]
+    if receipt==false or not exactStockClear(plate,stock,u,receipt) then return end
+    if not receipt then
+        if type(hooksecurefunc)~="function" then return end
+        receipt={}
+        local hooked,result=pcall(hooksecurefunc,stock,"OnUnitCleared",function(self)
+            if plain(self) and self==stock then releaseClearedStock(stock,receipt) end
+        end)
+        local readable,method=ordinaryField(stock,"OnUnitCleared")
+        if not hooked or not plain(result) or result==false or not readable or type(method)~="function" then
+            stockClearHooks[stock]=false;return
+        end
+        receipt.method=method
+        stockClearHooks[stock]=receipt
+    end
+    row.nativeStock=stock
+end
+local function primaryArt(plate,region)
+    for _,k in ipairs(friendlyPrimaryFields)do
+        local ok,part=ordinaryField(plate,k)
+        if ok and part==region then return true end
+    end
+    return false
+end
+local function markPrimaryRefusal(f,s)
+    if s.primary and current[s.u]=="friend" then
+        f.maskReady=false;f.nextMaskAudit=nil
+        f:Hide() -- only our own detached overlay; native art stays untouched
+    end
 end
 local function hideArt(region,plate,u)
-    if not plain(region) or type(region)~="table" or region==plate or not region.SetAlpha
-        or region.IsForbidden and safe(region.IsForbidden,region)~=false then return end
+    if not plain(region) or type(region)~="table" or region==plate
+        or not regionWritable(plate,region) or type(region.SetAlpha)~="function" then return end
+    local deferred=released[region]
+    if deferred then
+        local identity=restoreIdentity(region,deferred)
+        if identity==false then forgetReleased(region)
+        elseif identity==true and deferred.u==u and deferred.plate==plate then
+            local alpha=safe(region.GetAlpha,region)
+            if finite(alpha) then
+                forgetReleased(region)
+                if alpha==0 then
+                    local own=maskedByUnit[u]
+                    if not own then own=setmetatable({},{__mode="k"});maskedByUnit[u]=own end
+                    own[region]=true;mask[region]=deferred;deferred.region=nil
+                end
+            else return end
+        else return end
+    end
     local old=mask[region]
     if old and (old.u~=u or old.plate~=plate) then unmask(region);old=nil end
     local a=safe(region.GetAlpha,region)
@@ -367,8 +629,10 @@ local function hideArt(region,plate,u)
         local own=maskedByUnit[u]
         if not own then own=setmetatable({},{__mode="k"});maskedByUnit[u]=own end
         own[region]=true
-        mask[region]={u=u,alpha=a,plate=plate}
+        mask[region]={u=u,alpha=a,plate=plate,guid=visual[u] and visual[u].guid}
     end
+    mask[region].primary=primaryArt(plate,region)
+    rememberNativeStock(plate,u,region,mask[region])
     if a~=0 then writeAlpha(region,0) end
     if hooksecurefunc and not hooks[region] then
         hooks[region]=true
@@ -381,7 +645,9 @@ local function hideArt(region,plate,u)
             if not f or f.owner~=s.u or f.plate~=s.plate or not available(s.plate)
                 or safe(nameplate.GetNamePlateForUnit,s.u)~=s.plate
                 or f.guid and safe(UnitGUID,s.u)~=f.guid then return end
+            if not regionWritable(s.plate,self) then markPrimaryRefusal(f,s);return end
             s.alpha=alpha;writeAlpha(self,0)
+            if s.primary and safe(self.GetAlpha,self)~=0 then markPrimaryRefusal(f,s) end
         end)
     end
 end
@@ -395,7 +661,7 @@ local function clear(u)
     if f then
         if f.owner==u then
             forgetPublicPaint(f)
-            f.layout,f.nextMaskAudit=nil,nil
+            f.layout,f.nextMaskAudit,f.maskReady=nil,nil,nil
             f:Hide();f.horde:Hide();f.owner,f.guid,f.classToken=nil,nil,nil
             if f.active then detach(active,f.active);f.active=nil end
         end
@@ -503,12 +769,25 @@ local function maskPlate(plate,u)
     if plate.GetChildren then maskOwned(plate,u,pcall(plate.GetChildren,plate)) end
     if plate.GetRegions then maskOwned(plate,u,pcall(plate.GetRegions,plate)) end
 end
+local function maskAccepted(region,plate,u)
+    local owned=mask[region]
+    return owned and owned.u==u and owned.plate==plate and safe(region.GetAlpha,region)==0
+end
+local function primaryMaskAccepted(plate,u)
+    for _,k in ipairs(friendlyPrimaryFields)do
+        local ok,region=ordinaryField(plate,k)
+        if not ok or region~=nil and not maskAccepted(region,plate,u) then return false end
+    end
+    return true
+end
 local function auditFriendlyMask(f,plate,u,force)
     local now=safe(GetTime)
     if force or not finite(now) or not f.nextMaskAudit or now>=f.nextMaskAudit then
         maskPlate(plate,u)
+        f.maskReady=primaryMaskAccepted(plate,u)
         f.nextMaskAudit=finite(now) and now+2.5 or nil
     end
+    return f.maskReady==true
 end
 local function maskEnemyName(plate,u)
     local stock,custom=plate.UnitFrame,plate.unitFramePlater
@@ -598,6 +877,7 @@ local function healthStillOwned(u,lease)
         and not mask[lease.stock] and safe(lease.stock.GetAlpha,lease.stock)==lease.alpha and healthReturn[u]==lease
 end
 local function update(u,recovery,lostHealth,returnHealth)
+    if not combatKnown() then clear(u);return end
     local plate=safe(nameplate.GetNamePlateForUnit,u)
     if returnHealth and (plate~=returnHealth.base or not healthStillOwned(u,returnHealth)) then return end
     if recovery and (plate~=recovery.plate or refreshStyle~=recovery.mode) then forgetRetry(u);return end
@@ -608,7 +888,7 @@ local function update(u,recovery,lostHealth,returnHealth)
     local style,source=mode(u,plate)
     if returnHealth and (style~="friend" or source~=u) then return end
     if recovery and (style~="friend" or source~=u) then forgetRetry(u);return end
-    if not style then clear(u);return end
+    if not style or style=="friend" and not stockFriendlyWritable(plate) then clear(u);return end
     local guid=safe(UnitGUID,u)
     if returnHealth and guid~=returnHealth.guid then return end
     if recovery and guid~=recovery.guid then forgetRetry(u);return end
@@ -675,6 +955,16 @@ local function update(u,recovery,lostHealth,returnHealth)
     local fresh=f.owner~=u or f.guid~=guid or current[u]~=style or not f.layout
     visual[u],current[u],f.owner,f.guid,f.generation=f,style,u,guid,censusSerial
     f.classToken=style=="friend" and klass or nil
+    -- Do not show a replacement while an ordinary native primary alpha
+    -- setter has failed/refused. The existing delayed discovery/retry
+    -- path can recover its actual readable mask; no per-health paint.
+    if returnHealth then
+        hideArt(returnHealth.stock,plate,u)
+        if not maskAccepted(returnHealth.stock,plate,u) then clear(u);return end
+        f.maskReady=true
+    elseif style=="friend" and not auditFriendlyMask(f,plate,u,fresh) then
+        clear(u);return
+    end
     if not f.active then f.active={u=u};append(active,f.active);scheduleMaintenance() end
     local l=fresh and {} or f.layout
     local font=STANDARD_TEXT_FONT or "Fonts\\ARIALN.TTF"
@@ -702,9 +992,7 @@ local function update(u,recovery,lostHealth,returnHealth)
     l.names,l.bars,l.font,l.size,l.text=names,bars==true,font,size,n
     l.r,l.g,l.b,l.w,l.h=c.r,c.g,c.b,w,h;f.layout=l
     if bars then rememberPublicPaint(f,u,plate,guid,public) end
-    if returnHealth then hideArt(returnHealth.stock,plate,u)
-    elseif style=="enemy" then maskEnemyName(plate,u)
-    else auditFriendlyMask(f,plate,u,fresh) end
+    if style=="enemy" then maskEnemyName(plate,u) end
     return style
 end
 local function updateHealth(u)
@@ -840,16 +1128,22 @@ local function beginCensus(findOnly,rosterOnly)
 end
 local function scheduleDiscovery()
     if not discoveryEnabled or discoveryPending or not (C_Timer and type(C_Timer.After)=="function") then return end
-    discoveryPending=true
-    C_Timer.After(2.5,function()
-        discoveryPending=false
-        if not discoveryEnabled or not friendOn() or not outdoor() then return end
+    local ticket,arming={},true
+    discoveryPending=ticket
+    local ok,result=pcall(C_Timer.After,2.5,function()
+        if discoveryPending~=ticket then return end
+        discoveryPending=nil
+        if arming or not discoveryEnabled or not friendOn() or not outdoor() then return end
         if not census then beginCensus(true);work() end
         scheduleDiscovery()
     end)
+    arming=false
+    if discoveryPending==ticket and (not ok or not plain(result) or result==false) then discoveryPending=nil end
 end
+
 function AT.RefreshFriendlyDisplay()
     if not eventFrame then return end
+    retryReleased(true)
     if armingHealth then armingHealth=nil end
     healthReturn={}
     publicPaintEpoch=publicPaintEpoch+1
@@ -867,11 +1161,10 @@ function AT.RefreshFriendlyDisplay()
     syncEnemyNames()
     syncRange(show and outside)
     local d=AT.db
-    local pending=d and (d.friendlyRangeLease or d.friendlyDisplayLease or d.friendlyDungeonLease
-        or d.enemyNeutralPlateLease or d.enemyNativeNameLease)
+    local pending=hasNativeLease()
     setEvent("PLAYER_ENTERING_WORLD",any)
-    setEvent("PLAYER_REGEN_ENABLED",any or pending)
-    setEvent("CVAR_UPDATE",outside and any)
+    setEvent("PLAYER_REGEN_ENABLED",any or pending or restoreWork.first~=nil)
+    setEvent("CVAR_UPDATE",outside and any or pending or any and next(cvarCold)~=nil)
     setEvent("GROUP_ROSTER_UPDATE",friendlyHere)
     setEvent("NAME_PLATE_UNIT_ADDED",show)
     setEvent("NAME_PLATE_UNIT_REMOVED",show)
@@ -891,6 +1184,8 @@ function AT.RefreshFriendlyDisplay()
         waiting,waitingWork={},{}
         for u in pairs(current) do clear(u) end
         for region in pairs(mask) do unmask(region) end
+        if restoreWork.first then setEvent("PLAYER_REGEN_ENABLED",true) end
+        scheduleMaintenance()
         work()
         return
     end
@@ -908,6 +1203,7 @@ function AT.RefreshFriendlyDisplay()
         tostring(d.friendlyNameSize),tostring(d.friendlyBarWidth),tostring(d.friendlyBarHeight)},"/")
     if not census or style~=refreshStyle then beginCensus() end
     refreshStyle=style
+    scheduleMaintenance()
     work()
 end
 local function censusOwner(c,p,u)
@@ -1013,6 +1309,7 @@ local function checkWaiting(now)
     end
 end
 maintain=function()
+    retryReleased()
     local now=safe(GetTime)
     if finite(now) then
         -- Two FIFO deadline waves; no timer closure per crowded token.
@@ -1054,20 +1351,24 @@ maintain=function()
         local u=node.u
         local f=visual[u]
         local p=safe(nameplate.GetNamePlateForUnit,u)
-        if not f or not available(p) or p~=f.plate then
+        if not combatKnown() then
+            clear(u)
+        elseif not f or not available(p) or p~=f.plate then
             clear(u)
             if p and modifiable(p) then enqueue(u,true,true) end
         else
             local style,source=mode(u,p)
             local guid=f.guid and safe(UnitGUID,u)
-            if style~=current[u] or f.guid and guid~=f.guid then
+            if style=="friend" and not stockFriendlyWritable(p) then
+                clear(u);enqueue(u,true,true)
+            elseif style~=current[u] or f.guid and guid~=f.guid then
                 local waitingGuid=not style and current[u]=="friend" and type(guid)=="string"
                     and guid~="" and guid==f.guid and guid
                 clear(u)
                 if style then enqueue(u,true)
                 elseif waitingGuid then rememberWaiting(u,waitingGuid) end
             elseif style=="enemy" then syncEnemyBadge(f,style,source,u);maskEnemyName(p,u)
-            else auditFriendlyMask(f,p,u,false) end
+            elseif not auditFriendlyMask(f,p,u,false) then clear(u);enqueue(u,true,true) end
         end
         if node==stop then break end
     end
@@ -1165,10 +1466,37 @@ function AT.InitFriendlyDisplay()
     attachStockWitness()
     eventFrame:SetScript("OnEvent",function(_,e,u)
         if e=="CVAR_UPDATE" then
-            if not writing and outdoor() and plain(u) and type(u)=="string"
-                and u:lower()=="nameplateshowfriendlyplayers" and (friendOn() or enemyOn()) then
+            if writing or not plain(u) or type(u)~="string" then return end
+            local inside=safe(IsInInstance)
+            if inside~=true and inside~=false then return end
+            local any=friendOn() or enemyOn()
+            local name=u:lower()
+            local d=AT.db
+            if name==friendlyPlayerKey:lower() and inside==false and any then
+                -- Existing explicit player-allocation preference observer.
                 syncOutdoorPlayerPlates(true,true)
+            elseif safe(InCombatLockdown)==false then
+                if name==key:lower() and (cvarCold[key] and any or d and d.friendlyDisplayLease and not (inside==false and friendOn())) then
+                    syncVisibility(inside==false and friendOn())
+                elseif name==rangeKey:lower() and (cvarCold[rangeKey] and any or d and d.friendlyRangeLease and not any) then
+                    syncRange(inside==false and (friendOn() or enemyOn() and enemyArea()))
+                elseif name==enemyNameKey:lower() and (cvarCold[enemyNameKey] and any or d and d.enemyNativeNameLease and not enemyOn()) then
+                    syncEnemyNames()
+                else
+                    for _,cvar in ipairs(dungeonPlayerCVars) do
+                        if name==cvar:lower() and (cvarCold[cvar] and any
+                            or d and d.friendlyDungeonLease and d.friendlyDungeonLease[cvar] and not any) then
+                            syncDungeonNative(cvar);break
+                        end
+                    end
+                end
+                if name==friendlyPlayerKey:lower() and d and d.enemyNeutralPlateLease and not any then
+                    syncOutdoorPlayerPlates(false,false)
+                end
             end
+            local pending=hasNativeLease()
+            setEvent("CVAR_UPDATE",inside==false and any or pending or any and next(cvarCold)~=nil)
+            setEvent("PLAYER_REGEN_ENABLED",any or pending or restoreWork.first~=nil)
             return
         end
         if e=="GROUP_ROSTER_UPDATE" then

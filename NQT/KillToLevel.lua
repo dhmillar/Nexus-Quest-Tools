@@ -143,6 +143,15 @@ local function ensureContext()
     if key~=context then clearObservations();context=key end
     return key,rest,size,raid
 end
+-- Only an ordinary, exposed native GUID can distinguish equally named
+-- creatures. Cache the NPC type, not the spawn-specific GUID.
+local function creatureIdentity(guid)
+    if not guid then return end
+    local kind,id=guid:match("^([^-]+)%-%d+%-%d+%-%d+%-%d+%-(%d+)%-%x+$")
+    if kind~="Creature" and kind~="Vehicle" then return end
+    local n=num(tonumber(id))
+    if n and n>0 and n<=2147483647 and n==floor(n) then return kind..":"..tostring(n) end
+end
 local function readTarget()
     local exists=read(UnitExists,"target")
     if exists~=true then return end
@@ -160,7 +169,12 @@ local function readTarget()
     local same=target and target.serial==serial and target.name==name and target.level==level and (not target.guid or not guid or target.guid==guid)
     if classification=="unknown" and same and dead==true then classification=target.classification or classification end
     if attack~=true and not (deathKnown and dead==true and same) then return end
-    return {name=name,level=level,guid=guid,classification=classification,key=name..":"..tostring(level)..":"..classification,dead=deathKnown and dead==true,serial=serial}
+    local identity=creatureIdentity(guid)
+    -- A previously exposed type may disappear as this very target dies.
+    -- Never reuse a previous target's identity for a new selection.
+    if not identity and not guid and same and deathKnown and dead==true then identity=target.creatureIdentity end
+    local key=(identity and ("npc:"..identity) or ("name:"..name))..":"..tostring(level)..":"..classification
+    return {name=name,level=level,guid=guid,classification=classification,creatureIdentity=identity,key=key,dead=deathKnown and dead==true,serial=serial}
 end
 local function retireObserved()
     local r=lastLive
@@ -310,6 +324,9 @@ local function targetXPBlocked(live)
         or (critter and creatureType==critter)
         or live.classification=="trivial" or read(UnitIsTrivial,"target")==true
 end
+local function targetXPReadable(live)
+    return not live or live.dead or (read(UnitPlayerControlled,"target")==false and read(UnitIsTapDenied,"target")==false)
+end
 local partyBonus={[1]=1,[2]=1,[3]=1.1667,[4]=1.3,[5]=1.4}
 local function modeledXP(live,remaining)
     if not live or live.dead then return end
@@ -319,7 +336,7 @@ local function modeledXP(live,remaining)
     local base=levelXP(p,live.level)
     if base==0 then return 0,0,"This target is too low-level to award experience." end
     -- Never guess through unavailable or protected eligibility fields.
-    if read(UnitPlayerControlled,"target")~=false or read(UnitIsTapDenied,"target")~=false then return end
+    if not targetXPReadable(live) then return end
     if live.classification=="elite" or live.classification=="rareelite" then base=base*2
     elseif live.classification~="normal" and live.classification~="rare" then return end
     local _,_,size,raid=playerContext()
@@ -606,7 +623,7 @@ render=function()
     else
         local remaining=max(0,maximum-xp)
         local row=shown and samples[shown.key]
-        if row and row.at and t>=row.at and t-row.at<=1200 and #row>0 and not targetXPBlocked(live) then
+        if row and row.at and t>=row.at and t-row.at<=1200 and #row>0 and targetXPReadable(live) and not targetXPBlocked(live) then
             activeRow=row
             local sum=0;for _,n in ipairs(row)do sum=sum+n end
             local average=sum/#row
@@ -677,13 +694,14 @@ events:SetScript("OnEvent",function(_,event,payload,...)
             local line=num(select(10,...))
             local lineVerified=line and line>0 and line==floor(line) or false
             if lineVerified then
-                if seenLines[line] then render();return end
-                seenLines[line]=now()
+                local t=now()
                 local count=0
                 for k,at in pairs(seenLines)do
-                    if now()-at>4 then seenLines[k]=nil else count=count+1 end
+                    if t-at>4 or t<at then seenLines[k]=nil else count=count+1 end
                 end
-                if count>64 then seenLines={[line]=now()} end
+                if seenLines[line] then render();return end
+                if count>=64 then seenLines={} end
+                seenLines[line]=t
             end
             local ticket,atSerial,accepted,terminal=epoch,serial,false,false
             accepted,terminal=accept(name,xp,rested,group,ticket,atSerial,lineVerified)

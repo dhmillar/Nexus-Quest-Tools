@@ -230,3 +230,139 @@ bounded search of the source graph may identify a reachable approach, but
 the unrecorded vehicle gap is not represented as a walkable edge, a total
 ETA, or a shortest-route recommendation. Manual boarding and native
 arrival are required before the next leg. No portal shortcut is assumed.
+
+## Negative-only cell connectivity index (71542 / 71619)
+
+`CaveWorldComponents.lua` is a derived compact index of the already
+bundled, attributed static graphs described above. It does not add or
+change any route, terrain, movement, or transport edge. For reproducible
+source input, use the official NQT 1.5.2371 Forever package, SHA-256
+`6b61ddf826d37dc47d9bf1f3dcf74b00f1538eedaf400d5773e0ad872a359ea5`.
+The index and generator remain GPL-3.0-or-later under the existing SPF
+source attribution and license.
+
+From the addon source directory:
+
+    python RouteData.LayeredConnectivity71542.py <NQT-1.5.2371.zip> <output-directory>
+
+The generator decodes the current-build ordinary components and layered
+records, deliberately collapses all coincident floors to one cell, retains
+all previous ordinary component connections even when a cell is overlaid,
+and merges every declared supplemental neighbor-cell connection. This is
+a conservative *superset* of possible static walking connectivity. The
+independent decoding verifies all 1,573,149 ordinary nodes and 9,696,190
+directed ordinary edges, all 2,945,990 supplemental records and
+18,157,436 declared supplemental edges, all sparse source offsets and
+all emitted lookup anchors. The same label is never evidence of a
+reachable path, compatible floor, or arrival. Different positive labels
+can reject a static walking query only once both exact graph nodes have
+already been admitted. Unavailable source data, unsupported build or
+changed graph source disables the optimization and leaves the existing
+solver responsible. Bounded 64-cell RLE anchors limit lookup work.
+The source uses no game-client extraction or live-client testing.
+
+## Typed Zephras outbound skycutter dry approaches (71542 / 71619)
+
+`NQTDBZephrasTransit71542.lua` is an exact component index of
+`NQTDBZephras71542.lua` (SHA-256
+`7a50126f8157ef7af9870ef6ab30a1250570cd033c7a9763b7c45e003f6dfd65`).
+It adds no route edge, terrain or floor. The independent decoder checks all
+25 source tiles, 23,053 dry ordinary cells, 139,170 directed reciprocal
+edges and exactly 298 connected components. Source and data remain
+GPL-3.0-or-later under the existing SPF attribution above. To reproduce:
+
+    python RouteData.ZephrasTransit71542.py <NQT-1.5.2371.zip> <output-directory>
+
+The exact current 71619 TaxiPathNode export (see the taxi evidence above),
+SHA-256 `b0c6a777dbd934bf299c41feda0ed0a3f4845bbf58b373115724e6c6abb585c8`,
+records the outbound vehicle stops on paths 11398 and 11457. The named
+quest exits and destinations are independently documented by the live
+Forever Wowhead quest records:
+- 94946, The Magical City of Dalaran:
+  https://www.wowhead.com/forever/quest=94946/the-magical-city-of-dalaran
+- 95349, The Earthen Ring:
+  https://www.wowhead.com/forever/quest=95349/the-earthen-ring
+
+The moving vehicle anchor is not a walking vertex or standing altitude.
+Only the current held, ready and actively tracked exact race/faction
+exit quest, current ordinary native body position, signed source floor
+and reciprocal outdoor chart permit a bounded dry approach candidate.
+Different positive strict components exclude a candidate; a matching
+component never establishes path availability. The existing strict
+graph search proves the selected dry approach, including every adjacent
+centerline and source height, with no fabricated endpoint connector.
+Standing at the dry approach is not boarding, landing or quest completion.
+No return ride, waiting time, remaining route or automatic boarding is
+inferred. After a positive native location change, the route may be
+replanned from the actual new position. No live-client tests are used.
+
+## Exact layered negative-only connectivity refinement
+
+`CaveWorldLayerComponents.lua` is an independently derived exact-layer
+connectivity index of the same attributed GPL-3.0-or-later 71542 terrain
+and signed 71619 parity. It uses the runtime's actual source row precedence:
+an overlay replaces the corresponding ordinary base cell, blocked source
+rows are excluded, and only positive reciprocal directional layer edges
+are joined. Faction and other restrictive runtime policies are omitted
+from this static graph, so every actual runtime edge is included; the
+layer labels are a negative-only connectivity superset, never evidence
+that a walk, a boarding gap, a physical arrival or an optimal route exists.
+A missing label, altered source, unsupported build or ambiguous floor
+grants no negative authority. The existing coarse cell graph remains a
+separately verified fallback. The optional exact refinement is consulted
+only where coarse connectivity cannot establish disconnection.
+
+The source graph is unchanged. An independent exhaustive decoder compared
+1,609,225 and 2,088,405 actual unblocked source nodes, 11,027,902 and
+14,486,994 directed reciprocal layer edges, and all source tile/row
+coverage in worlds 0 and 1. It also verified that blocked records have no
+exact-layer labels. The optimized delta-key and RLE representation
+reproduces every exact source label. Runtime acquisition shares the earlier
+coarse graph-byte witness and validates the exact source identities; its
+lazy layer reader is valid only within that immediate synchronous scope,
+and callers reacquire after yield or owner/source changes.
+
+To reproduce from the exact official NQT 1.5.2371 Forever archive
+(SHA-256 6b61ddf826d37dc47d9bf1f3dcf74b00f1538eedaf400d5773e0ad872a359ea5):
+
+    python RouteData.ExactLayerConnectivity71542.py <archive.zip> <output-dir>
+    python RouteData.ExactLayerConnectivity71542.pack.py <output-dir>/exact-data.lua <output-dir>/CaveWorldLayerComponents.lua
+    python RouteData.ExactLayerConnectivity71542.split.py <output-dir>/CaveWorldLayerComponents.lua <chunk-output-dir>
+
+These portable scripts derive only static attributed graph labels from
+the already distributed source geometry. No additional client files,
+upstream executable runtime, protected API access or route topology are
+introduced. Distribute only the deterministic split form (15 inert data chunks, the
+initial data header and final reader), never the monolithic intermediate
+plus chunks. All 5,565 encoded strings and the complete shared reader tail
+are byte-identical to the sealed monolith. The exact TOC sequence is
+CaveWorldComponents.lua, CaveWorldLayerComponentsData.lua,
+CaveWorldLayerComponentsData_01.lua through _15.lua in numerical order,
+CaveWorldLayerComponents.lua, then CaveWalking.lua. A missing, duplicate,
+reordered, malformed or wrong-version chunk disables the optional exact
+reader without changing the existing coarse source proof.
+
+### Connector-size coarse connectivity distribution (optional packing)
+
+When connector-sized source blobs are needed, the already attributed
+coarse `CaveWorldComponents.lua` source module can also be distributed as
+its deterministic split form. All 3,430 encoded cell label and index
+strings, and the complete source receipt reader tail, are byte-identical
+to the original sealed monolith. There is no additional graph scan or
+new route data. A missing, duplicate, reordered, malformed or wrong-version
+coarse chunk withholds its static proof; ordinary source search and other
+valid navigation providers retain their own authority. The exact-layer
+shared refinement requires a current coarse source receipt and therefore
+does not claim negative evidence when the coarse assembly is incomplete.
+
+To reproduce, first generate the previously documented coarse monolith
+from the official 1.5.2371 archive with
+`RouteData.LayeredConnectivity71542.py`. Then:
+
+    python RouteData.LayeredConnectivity71542.split.py <output-dir>/CaveWorldComponents.lua <coarse-chunk-dir>
+
+Distribute only one coarse representation. For the split representation,
+the precise TOC sequence after the existing CaveWorld1 chunks is
+CaveWorldComponentsData.lua, CaveWorldComponentsData_01.lua through _07.lua
+in numerical order, CaveWorldComponents.lua, then the exact-layer data
+header/chunks and final reader (if included), followed by CaveWalking.lua.

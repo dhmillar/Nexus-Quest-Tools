@@ -28,6 +28,24 @@ local function inverse(w,x,y,map)
     local W,X,Y=project(p)
     if W==w and (X-x)^2+(Y-y)^2<=1 then return p end
 end
+-- Layered chains can cross an intervening outdoor zone that is outside
+-- both endpoint charts. Trust only the client's native chart choice, with
+-- ordinary zone/continent metadata and an independent same-world round trip.
+local function ordinaryRouteChart(id)
+    local info=call(C_Map and C_Map.GetMapInfo,id)
+    return clean(info) and type(info)=="table" and clean(info.mapType)
+        and (info.mapType==2 or info.mapType==3) and clean(info.mapID)
+        and (info.mapID==nil or info.mapID==id) or false
+end
+local function nativeRouteChart(w,x,y)
+    local id,v=call(C_Map and C_Map.GetMapPosFromWorldPos,w,CreateVector2D(x,y))
+    if not finite(id) or id<=0 or id~=floor(id) then return end
+    if not ordinaryRouteChart(id) then return end
+    local u,t=call(v and v.GetXY,v)
+    local W,X,Y=project({map=id,x=u,y=t})
+    if W~=w or (X-x)^2+(Y-y)^2>1 then return end
+    return inverse(w,x,y,id)
+end
 local function worldOK()
     local v,b=call(GetBuildInfo)
     return v=="1.60.1" and (tonumber(b)==71542 or tonumber(b)==71619)
@@ -280,17 +298,110 @@ end
 -- order is geometric separation from the untouched native target, not
 -- a guessed entrance/floor. A higher-rank stand can win only after the
 -- solver exhaustively rules out every closer retained stand.
+-- The source-audited connectivity index is a conservative supergraph:
+-- it includes all real reciprocal edges, collapses layers and ignores
+-- faction exclusions. Different positive labels exclude a walking
+-- connection; equality never proves a path or selects a floor.
+local coarseFactory=AT.GetNQTCaveConnectivityReader
+local exactFactory=AT.GetNQTCaveLayerConnectivityReader
+local sharedFactory=AT.GetNQTCaveConnectivityReaders
+local function coarseConnectivityReader(D)
+    local reader
+    if type(sharedFactory)=="function" then
+        if AT.GetNQTCaveConnectivityReaders~=sharedFactory then return end
+        reader=call(sharedFactory,D.world)
+    elseif type(coarseFactory)=="function" and AT.GetNQTCaveConnectivityReader==coarseFactory then
+        reader=call(coarseFactory,D.world)
+    end
+    if type(reader)=="function" then return reader end
+end
+local function componentAt(reader,i,j,layer)
+    if not reader then return end
+    local id=call(reader,i,j,layer)
+    if finite(id) and id>0 and id==floor(id) then return id end
+end
+local function component(reader,n)
+    if n then return componentAt(reader,n.i,n.j,n.layer) end
+end
+local function exactReceipt(r)
+    if not r.layerAttempted then
+        r.layerAttempted=true
+        local reader=call(r.layerFactory)
+        if type(reader)=="function" then
+            r.layer, r.layerID=reader,component(reader,r.start)
+        end
+    end
+    return r.layer,r.layerID
+end
+local function connectivityReceipt(D,start,prior)
+    local coarse,factory
+    if type(sharedFactory)=="function" then
+        -- The shared proof owns both source label spaces. A denied or
+        -- replaced guard cannot be bypassed with a separately acquired
+        -- potentially incompatible or untrusted provider.
+        if AT.GetNQTCaveConnectivityReaders==sharedFactory then
+            coarse,factory=call(sharedFactory,D.world)
+        end
+        if type(coarse)~="function" then coarse,factory=nil,nil end
+    else
+        coarse=coarseConnectivityReader(D)
+        if type(exactFactory)=="function" and AT.GetNQTCaveLayerConnectivityReader==exactFactory then
+            factory=function()return call(exactFactory,D.world)end
+        end
+    end
+    local r={cell=coarse,cellID=component(coarse,start),layerFactory=factory,start=start}
+    if prior then
+        if prior.cellID and r.cellID~=prior.cellID then return end
+        r.cellUsed=prior.cellUsed==true
+        -- A previously excluded exact-layer candidate remains excluded
+        -- only if the independently guarded exact source receipt can be
+        -- reacquired in the SAME layer label space. Never compare a
+        -- layer label to a coarse cell label after a cooperative yield.
+        if prior.layerUsed then
+            local reader,id=exactReceipt(r)
+            if not reader or id~=prior.layerID then return end
+            r.layerUsed=true
+        end
+    end
+    return r
+end
+local function differentCell(r,i,j,layer)
+    if not r then return false end
+    local id=componentAt(r.cell,i,j,layer)
+    if r.cellID and id and id~=r.cellID then r.cellUsed=true;return true end
+    -- Only the coarse-equal/unknown pair needs a finer source proof.
+    local reader,source=exactReceipt(r)
+    local target=source and componentAt(reader,i,j,layer)
+    if source and target and source~=target then r.layerUsed=true;return true end
+    return false
+end
+local function separated(r,n)
+    return n and differentCell(r,n.i,n.j,n.layer) or false
+end
+local function receiptCurrent(D,r)
+    if not r or not (r.cellUsed or r.layerUsed) then return true end
+    return connectivityReceipt(D,r.start,r)~=nil
+end
 local function scanGeneric(ctx)
     local D,p=ctx.D,ctx.original
     local w,x,y=project(p)
     if w~=D.world then return {} end
     local si,sj=indices(D,x-150,y-150);local ei,ej=indices(D,x+150,y+150)
     local near,count={},0
+    local receipt=connectivityReceipt(D,ctx.start)
+    -- Source receipt acquisition is separately bounded; do not consume
+    -- the entire scan slice before its first candidate when the exact
+    -- layer reader guard takes close to a millisecond.
+    local scanStart=call(debugprofilestop)
     for i=si,ei do for j=sj,ej do
         local rr=rows(D,i,j)
         if rr and #rr==1 and not rr[1].blocked and not rr[1].cave then
             local r=rr[1];local X,Y=pos(D,i,j,r);local d=(X-x)^2+(Y-y)^2
-            if d<=150^2 and D.edgePolicy(X,Y,X,Y) and (#near<8 or d<near[#near].gap) then
+            -- The nearest eight must not be consumed by cells already
+            -- positively disconnected from this exact current start.
+            -- Static superset equality does NOT prove reachability.
+            if d<=150^2 and not differentCell(receipt,i,j,r.layer)
+                and D.edgePolicy(X,Y,X,Y) and (#near<8 or d<near[#near].gap) then
                 local q=inverse(w,X,Y,p.map)
                 local n=q and node(D,i,j,r.layer)
                 if n then
@@ -304,8 +415,14 @@ local function scanGeneric(ctx)
         end
         count=count+1
         local now=call(debugprofilestop)
-        if count%24==0 or (now and ctx.sliceStart and now-ctx.sliceStart>=.9) then coroutine.yield() end
+        if count%24==0 or (now and scanStart and now-scanStart>=.65) then
+            coroutine.yield()
+            receipt=connectivityReceipt(D,ctx.start,receipt)
+            if not receipt then ctx.indexProofLost=true;return {} end
+            scanStart=call(debugprofilestop)
+        end
     end end
+    ctx.scanReceipt=receipt
     return near
 end
 local function solve(ctx)
@@ -315,7 +432,13 @@ local function solve(ctx)
     end
     local heap,best,parent,nodes,advisory={}, {},{},{},{}
     local start,D=ctx.start,ctx.D
-    local goals,goalIDs=ctx.goals,{}
+    local receipt=connectivityReceipt(D,start)
+    ctx.componentReceipt=receipt
+    local goals,goalIDs={},{}
+    for _,g in ipairs(ctx.goals) do
+        if not separated(receipt,g.node) then goals[#goals+1]=g end
+    end
+    if #goals==0 then return nil,"unreachable" end
     local lx,ly,lz,hx,hy,hz
     for i,g in ipairs(goals) do
         local n=g.node
@@ -386,8 +509,8 @@ end
 -- the full exact snapshot still revalidates periodically and before
 -- commit. Resolved/projected targets without a direct witness use the
 -- full snapshot every slice rather than inferring their raw coordinate.
-local function captureGenericFast(ctx)
-    local p=ctx.original
+local function captureNativeFast(ctx,p,allowScoped)
+    if not p then return end
     if ctx.source=="waypoint" and p.evidence=="native-pin" then
         local read,epoch=AT.GetNativeUserWaypoint,AT.GetSignedOverviewPinEpoch
         local a=call(read)
@@ -398,7 +521,15 @@ local function captureGenericFast(ctx)
     elseif p.evidence=="native-objective" then
         local Q=C_QuestLog;local read=Q and Q.GetNextWaypoint
         local map,x,y=call(read,ctx.quest)
-        if map==p.map and x==p.x and y==p.y then ctx.fastQuest={Q=Q,read=read} end
+        if map==p.map and x==p.x and y==p.y then ctx.fastQuest={Q=Q,read=read}
+        elseif allowScoped and p.map==ctx.map and not pointOK({map=map,x=x,y=y}) then
+            local u,v=call(Q and Q.GetNextWaypointForMap,ctx.quest,p.map)
+            if u==p.x and v==p.y then ctx.fastQuest={Q=Q,read=read} end
+        end
+        if allowScoped and ctx.fastQuest then
+            local u,v=call(Q and Q.GetNextWaypointForMap,ctx.quest,ctx.map)
+            if pointOK({map=ctx.map,x=u,y=v}) then ctx.fastQuest.localScoped={x=u,y=v} end
+        end
     end
 end
 local function chartBodyMatches(w,x,y,map)
@@ -434,14 +565,100 @@ local function genericSliceCurrent(ctx,forceSnapshot)
     if forceSnapshot or not ctx.fastPin and not ctx.fastQuest or ctx.guardSlice%8==1 then return targetCurrent(ctx) end
     return true
 end
+-- A normal pending terrain job can legitimately start while the player
+-- walks a few cells along the future chain. Unlike generic approach
+-- discovery, do not require the exact starting cell. Retire promptly
+-- only on positive incompatible native marker/provider/body evidence;
+-- the complete snapshot and physical context are checked before commit.
+local function normalSliceCurrent(ctx,forceSnapshot)
+    local x,y,z,w=call(UnitPosition,"player")
+    local raw=call(C_Map and C_Map.GetBestMapForUnit,"player")
+    if finite(w) and w~=ctx.world or finite(raw) and raw~=ctx.raw then return false end
+    local falling=call(IsFalling)
+    if call(UnitIsDeadOrGhost,"player")==true or call(IsSwimming)==true
+        or call(IsFlying)==true or call(UnitOnTaxi,"player")==true or call(UnitInVehicle,"player")==true then return false end
+    if w==ctx.world and finite(x) and finite(y) then
+        -- Existing refresh permits 30 yards between snapped cells; allow
+        -- the physical sample its documented six-yard snap radius.
+        if (x-ctx.start.x)^2+(y-ctx.start.y)^2>36^2 then return false end
+        local i,j=indices(ctx.D,x,y)
+        -- A brief ordinary jump is not a proved new floor. A completed
+        -- job still requires a grounded sample before publication.
+        if falling~=true and i==ctx.start.i and j==ctx.start.j and finite(z) and z~=0 and abs(z-ctx.start.z)>3 then return false end
+        if finite(raw) then
+            local native=call(C_Map.GetPlayerMapPosition,raw,"player")
+            local u,v=call(native and native.GetXY,native)
+            local W,X,Y=project({map=raw,x=u,y=v})
+            if finite(W) and (W~=w or (X-x)^2+(Y-y)^2>1) then return false end
+        end
+    end
+    if forceSnapshot then
+        local D,_,_,_,W,side,chart,map=sample()
+        if D~=ctx.D or W~=ctx.world or side~=ctx.side or chart~=ctx.raw or map~=ctx.map then return false end
+    end
+    if ctx.transitKey then return targetCurrent(ctx) end
+    local p=ctx.pendingNative
+    if ctx.pendingNativeScope then
+        if ctx.source=="waypoint" then
+            if C_Map.GetUserWaypoint~=ctx.waypointRead or C_Map.HasUserWaypoint~=ctx.hasPin then return false end
+        else
+            if not C_QuestLog or C_QuestLog.GetNextWaypoint~=ctx.nativeRead
+                or C_QuestLog.GetNextWaypointForMap~=ctx.nativeScoped then return false end
+        end
+    end
+    if ctx.fastPin then
+        local f=ctx.fastPin
+        if AT.GetNativeUserWaypoint~=f.read or AT.GetSignedOverviewPinEpoch~=f.epoch
+            or C_Map.GetUserWaypoint~=ctx.waypointRead or C_Map.HasUserWaypoint~=ctx.hasPin then return false end
+        local owner,revision=call(f.epoch)
+        if owner~=f.owner or revision~=f.revision then return false end
+        local q=call(f.read)
+        if pointOK(q) and (q.map~=p.map or q.x~=p.x or q.y~=p.y) then return false end
+    elseif ctx.fastQuest then
+        local f=ctx.fastQuest
+        if C_QuestLog~=f.Q or f.Q.GetNextWaypoint~=f.read or f.Q.GetNextWaypointForMap~=ctx.nativeScoped
+            or call(AT.IsQuestTurnInNavigation,ctx.quest)==true then return false end
+        local map,u,v=call(f.read,ctx.quest)
+        local A,B=call(f.Q.GetNextWaypointForMap,ctx.quest,ctx.map)
+        -- A newly observed distinct local native objective invalidates
+        -- the old singleton candidate set even if its global point still
+        -- exists. An unchanged previously observed (but inadmissible)
+        -- raw scope is not a new contradiction or a source of authority.
+        if pointOK({map=ctx.map,x=A,y=B}) and (ctx.map~=p.map or A~=p.x or B~=p.y)
+            and (not f.localScoped or A~=f.localScoped.x or B~=f.localScoped.y) then return false end
+        if pointOK({map=map,x=u,y=v}) then
+            if map~=p.map or u~=p.x or v~=p.y then return false end
+        else
+            -- A positive prior scoped replacement wins during a missing
+            -- global marker; no historical coordinate is inferred from nil.
+            if ctx.map~=p.map then A,B=call(f.Q.GetNextWaypointForMap,ctx.quest,p.map) end
+            if pointOK({map=p.map,x=A,y=B}) and (A~=p.x or B~=p.y) then return false end
+        end
+    end
+    ctx.guardSlice=(ctx.guardSlice or 0)+1
+    if forceSnapshot or ctx.guardSlice%8==1 then return targetCurrent(ctx) end
+    return true
+end
 local function schedule(ctx)
     if not (C_Timer and C_Timer.After) then return end
     active=ctx;ctx.co=coroutine.create(function()return solve(ctx) end)
-    if ctx.generic then captureGenericFast(ctx) end
+    if ctx.generic then captureNativeFast(ctx,ctx.original)
+    else
+        local list=ctx.snapshot and ctx.snapshot.candidates or {}
+        for _,q in ipairs(list) do
+            if q.evidence=="native-objective" or q.evidence=="native-child-objective"
+                or q.evidence=="native-pin" or q.evidence=="openmap-pin" then ctx.pendingNativeScope=true;break end
+        end
+        local p=#list==1 and list[1]
+        if p and (p.evidence=="native-objective" or p.evidence=="native-pin") then
+            ctx.pendingNative=p;captureNativeFast(ctx,p,true)
+        end
+    end
     local function tick()
-        if active~=ctx or not owns(ctx) or ctx.generic and not genericSliceCurrent(ctx) then
+        if active~=ctx or not owns(ctx) or ctx.generic and not genericSliceCurrent(ctx)
+            or not ctx.generic and not normalSliceCurrent(ctx) then
             if active==ctx then
-                if ctx.generic then retireActiveGeneric() else active=nil end
+                if ctx.generic then retireActiveGeneric() else ctx.cancelled=true;active=nil end
             end
             return
         end
@@ -452,9 +669,17 @@ local function schedule(ctx)
             local current
             -- Recheck the body/chart and full native owner at commit,
             -- including the final slice after any deferred callbacks.
-            if ctx.generic then current=genericSliceCurrent(ctx,true) else current=targetCurrent(ctx) end
+            if ctx.generic then current=genericSliceCurrent(ctx,true) else current=normalSliceCurrent(ctx,true) end
+            -- An exact negative exclusion from a prior source slice must
+            -- still be valid at publication. Discard the job privately
+            -- if its graph receipt was withdrawn; do not cache a false
+            -- unreachable or claim a path selected with stale exclusions.
+            if ctx.indexProofLost or not receiptCurrent(ctx.D,ctx.scanReceipt)
+                or not receiptCurrent(ctx.D,ctx.componentReceipt) then
+                ctx.cancelled=true;return
+            end
             if ok and path and current then ctx.nodes=path;ctx.ordinary=not layers and not ctx.transitKey and not ctx.generic;done=ctx;failed=nil
-            elseif not ctx.generic or current then
+            elseif current then
                 ctx.failure=ok and type(layers)=="string" and layers or "position";failed=ctx
             else ctx.cancelled=true end
         else C_Timer.After(0,tick) end
@@ -530,22 +755,61 @@ local function progress(ctx,start,x,y,z)
     end
     return best
 end
+-- A stored intermediate chart point is only a serialization of a known
+-- immutable world-space terrain vertex. Native mapping can later return
+-- contradictory same-world coordinates; never let either renderer move
+-- the certified graph geometry. Share verification within one native
+-- frame, including the actual map provider identities.
+local function thirdGeometryCurrent(ctx,geometry)
+    local proof=geometry and geometry.thirdProof
+    if not proof then return true end
+    local now=call(GetTime)
+    local maps=C_Map
+    local fwd,info=maps and maps.GetWorldPosFromMapPos,maps and maps.GetMapInfo
+    if finite(now) and geometry.proofAt==now and geometry.proofMaps==maps
+        and geometry.proofForward==fwd and geometry.proofInfo==info then return true end
+    local charts={}
+    for _,p in ipairs(proof) do
+        local q,n=p.point,p.node
+        if not charts[q.map] then
+            if not ordinaryRouteChart(q.map) then return false end
+            charts[q.map]=true
+        end
+        local W,X,Y=project(q)
+        if W~=ctx.world or (X-n.x)^2+(Y-n.y)^2>1 then return false end
+    end
+    geometry.proofAt,geometry.proofMaps,geometry.proofForward,geometry.proofInfo=now,maps,fwd,info
+    return true
+end
 local function suffix(ctx,start,x,y,z)
     local pose=progress(ctx,start,x,y,z)
     if not pose then return end
     local index=pose.index
     local cached=ctx.cachedGeometry
+    if cached and not thirdGeometryCurrent(ctx,cached) then
+        ctx.cachedGeometry,ctx.cached=nil,nil
+        return nil,"projection"
+    end
     if not cached or cached.index~=index then
         local points,cost={},{};local yards=0
+        local thirdProof
         for i=index,#ctx.nodes do
             local n=ctx.nodes[i]
             local p=inverse(ctx.world,n.x,n.y,ctx.map) or inverse(ctx.world,n.x,n.y,ctx.selected.map)
-            if not p then return end
+            if not p then
+                p=nativeRouteChart(ctx.world,n.x,n.y)
+                if p then thirdProof=thirdProof or {};thirdProof[#thirdProof+1]={point=p,node=n} end
+            end
+            if not p then return nil,"projection" end
             if i>index then yards=yards+dist(ctx.nodes[i-1],n) end
             p.z=n.z;p.layer=n.layer;p.advisoryFromPrevious=i>index and n.advisoryFromPrevious or nil
             points[#points+1]=p;cost[#cost+1]=yards
         end
-        cached={index=index,waypoints=points,cumulativeYards=cost,yards=yards}
+        cached={index=index,waypoints=points,cumulativeYards=cost,yards=yards,thirdProof=thirdProof}
+        if thirdProof then
+            cached.proofAt,cached.proofMaps=call(GetTime),C_Map
+            cached.proofForward,cached.proofInfo=C_Map.GetWorldPosFromMapPos,C_Map.GetMapInfo
+        end
         ctx.cachedGeometry=cached
     end
     local path=ctx.cached
@@ -557,6 +821,7 @@ local function suffix(ctx,start,x,y,z)
     ctx.progress=pose
     ctx.cached={waypoints=cached.waypoints,cumulativeYards=cached.cumulativeYards,yards=cached.yards,
         caveRemainingYards=math.max(0,cached.yards-firstCost*pose.fraction),caveProgress=pose,
+        thirdChartLayered=cached.thirdProof~=nil,
         roadAware=false,caveLayered=true,caveApproach=ctx.approach,transitLeg=ctx.transitKey~=nil,
         navVersion="NQT-current-layer-71542",caveContext=ctx,firstNode=ctx.nodes[index].id,
         genericApproach=ctx.generic==true,approachStand=ctx.genericStand,approachTarget=ctx.generic and ctx.original or nil}
@@ -623,12 +888,13 @@ local function exactNative(ctx)
     local p=s and #s.candidates==1 and s.candidates[1]
     return p and (p.evidence=="native-objective" or p.evidence=="native-pin") and p
 end
-local function sameNativeMarker(ctx,snapshot)
+local function sameNativeMarker(ctx,snapshot,chartTransition)
     local prior=exactNative(ctx)
     local p=snapshot and #snapshot.candidates==1 and snapshot.candidates[1]
     if not ctx.guid or call(UnitGUID,"player")~=ctx.guid or not prior or not p
         or ctx.maps~=C_Map or ctx.log~=C_QuestLog or ctx.stock~=C_SuperTrack or ctx.nav~=AT.GetWalkingNavigationID
-        or snapshot.phase~=ctx.snapshot.phase or snapshot.chart~=ctx.snapshot.chart or snapshot.map~=ctx.snapshot.map
+        or snapshot.phase~=ctx.snapshot.phase
+        or not chartTransition and (snapshot.chart~=ctx.snapshot.chart or snapshot.map~=ctx.snapshot.map)
         or p.evidence~=prior.evidence
         or p.map~=prior.map or p.x~=prior.x or p.y~=prior.y or p.nativeChart~=prior.nativeChart
         or call(snapshot.current)~=true then return false end
@@ -640,20 +906,40 @@ local function sameNativeMarker(ctx,snapshot)
     return C_QuestLog and C_QuestLog.GetNextWaypoint==ctx.nativeRead
         and C_QuestLog.GetNextWaypointForMap==ctx.nativeScoped
 end
-local function nativeGap(ctx,snapshot)
+-- A native read gap may keep only the private solved chain. It must
+-- never hide a positive replacement native destination, or survive a
+-- changed provider/owner/phase. An unchanged prior scoped marker is
+-- partial continuity, not a current authoritative snapshot to paint.
+local function nativeGap(ctx,snapshot,map)
     local p=exactNative(ctx)
-    if not p or snapshot and snapshot.phase~=ctx.snapshot.phase then return false end
+    if not p or snapshot and (snapshot.phase~=ctx.snapshot.phase
+        or snapshot.id~=ctx.quest or snapshot.source~=ctx.source) then return false end
+    for _,q in ipairs(snapshot and snapshot.candidates or {}) do
+        if q.evidence=="native-objective" or q.evidence=="native-child-objective"
+            or q.evidence=="native-pin" or q.evidence=="openmap-pin" then
+            if q.evidence~=p.evidence or q.map~=p.map or q.x~=p.x or q.y~=p.y
+                or q.nativeChart~=p.nativeChart or q.nativeX~=p.nativeX or q.nativeY~=p.nativeY then return false end
+        end
+    end
     if ctx.source=="waypoint" then
         local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
         return ctx.pinOwner~=nil and owner==ctx.pinOwner and epoch==ctx.pinEpoch
+            and C_Map.GetUserWaypoint==ctx.waypointRead and C_Map.HasUserWaypoint==ctx.hasPin
             and call(C_Map.HasUserWaypoint)==true and call(AT.GetNativeUserWaypoint)==nil
     end
     local Q=C_QuestLog
-    if not Q or call(Q.IsOnQuest,ctx.quest)~=true or call(AT.IsQuestTurnInNavigation,ctx.quest)==true
+    if not Q or Q.GetNextWaypoint~=ctx.nativeRead or Q.GetNextWaypointForMap~=ctx.nativeScoped
+        or call(Q.IsOnQuest,ctx.quest)~=true or call(AT.IsQuestTurnInNavigation,ctx.quest)==true
         or call(AT.IsCompletedNativeQuestObjectivePoint,ctx.quest,p.map,p.x,p.y)==true then return false end
     local m,x,y=call(Q.GetNextWaypoint,ctx.quest)
+    if pointOK({map=m,x=x,y=y}) then return false end
     local X,Y=call(Q.GetNextWaypointForMap,ctx.quest,p.map)
-    return not pointOK({map=m,x=x,y=y}) and not pointOK({map=p.map,x=X,y=Y})
+    if pointOK({map=p.map,x=X,y=Y}) and (X~=p.x or Y~=p.y) then return false end
+    if map~=p.map then
+        local u,v=call(Q.GetNextWaypointForMap,ctx.quest,map)
+        if pointOK({map=map,x=u,y=v}) then return false end
+    end
+    return true
 end
 -- Re-resolve the selected cell against current objective/floor facts
 -- before reusing the route. A native marker can retain the same XY
@@ -771,7 +1057,145 @@ function AT.CancelGenericQuestApproach()
     if failed and failed.generic then failed.cancelled=true;failed=nil end
     approachReceipt,approachProspect=nil,nil
 end
+-- The independently signed Zephras graph supplies its own strict dry
+-- path and live progress proof. Keep its committed geometry separate from
+-- the mainland layered cache; the native quest remains the route owner.
+local zephrasState
+local function clearZephras()
+    local z=zephrasState;zephrasState=nil
+    if z and type(z.cancel)=="function" then call(z.cancel) end
+end
+local function zephrasOwner(z)
+    return zephrasState==z and call(AT.GetWalkingNavigationID)==z.quest
+        and worldOK() and call(UnitGUID,"player")==z.guid and C_Map==z.maps
+        and AT.char==z.character and AT.db==z.settings
+        and call(AT.IsIntegratedTransitGoalCurrent,z.quest,z.source,z.stand,z.key,z.job)==true
+end
+local function copyZephrasGeometry(path,stand)
+    if not clean(path) or type(path)~="table" or not clean(path.waypoints) or type(path.waypoints)~="table"
+        or not clean(path.cumulativeYards) or type(path.cumulativeYards)~="table" or not finite(path.yards)
+        or #path.waypoints==0 or #path.waypoints>512 or #path.waypoints~=#path.cumulativeYards then return end
+    local points,costs={},{}
+    for i,p in ipairs(path.waypoints) do
+        local c=path.cumulativeYards[i]
+        if not pointOK(p) or p.map~=2521 or not finite(c) or i==1 and c~=0
+            or i>1 and (c<=costs[i-1] or c-costs[i-1]>12) then return end
+        points[i]={map=p.map,x=p.x,y=p.y};costs[i]=c
+    end
+    local last=points[#points]
+    if not last or abs(last.x-stand.x)>.000001 or abs(last.y-stand.y)>.000001
+        or abs(costs[#costs]-path.yards)>.0001 then return end
+    return points,costs
+end
+local function zephrasRead(quest,source)
+    if call(C_Map and C_Map.GetBestMapForUnit,"player")~=2521 then clearZephras();return end
+    local ok,stand,owned,key,job,reason=pcall(AT.GetIntegratedTransitGoal or function()end,quest,source)
+    if not ok or not clean(owned) or owned~=true then clearZephras();return end
+    local P=call(C_Map.GetPlayerMapPosition,2521,"player")
+    local u,v=call(P and P.GetXY,P)
+    local origin={map=2521,x=u,y=v}
+    local guid=call(UnitGUID,"player")
+    local W,x,y=project(origin)
+    local X,Y,Z,w=call(UnitPosition,"player")
+    if not pointOK(origin) or W~=2991 or w~=W or not finite(X) or not finite(Y)
+        or not finite(Z) or (x-X)^2+(y-Y)^2>1 or type(guid)~="string" or guid==""
+        or call(AT.GetWalkingTravelSuspension)~=nil or call(IsInInstance)~=false then
+        return true,nil,nil,nil,"position",2521
+    end
+    if not stand then
+        if reason~="loading" then clearZephras() end
+        return true,origin,nil,nil,reason=="loading" and "loading" or "transit_boarding",2521
+    end
+    if not pointOK(stand) or stand.map~=2521 or type(key)~="string" or not finite(job) then
+        clearZephras();return true,origin,nil,nil,"loading",2521
+    end
+    local z=zephrasState
+    if z and not zephrasOwner(z) then clearZephras();z=nil end
+    if z and z.path then
+        local pose,progressReason=call(AT.GetZephrasTransitPathProgress,z.path,z.index)
+        local i,f=type(pose)=="table" and pose.index,type(pose)=="table" and pose.fraction
+        local points,costs=z.points,z.costs
+        if finite(i) and i%1==0 and i>=1 and i<=#points and finite(f) and f>=0 and f<=1
+            and finite(pose.x) and finite(pose.y) and finite(pose.z)
+            and (pose.x-X)^2+(pose.y-Y)^2<=.10^2 and abs(pose.z-Z)<=.10
+            and call(AT.IsZephrasTransitApproachPathCurrent,z.path)==true then
+            if not z.cachedGeometry or z.index~=i then
+                local suffix,total={},{};local base=costs[i]
+                for n=i,#points do suffix[#suffix+1]=points[n];total[#total+1]=costs[n]-base end
+                z.cachedGeometry={waypoints=suffix,cumulativeYards=total,yards=total[#total]}
+            end
+            z.index=i
+            local g=z.cachedGeometry
+            local remaining=math.max(0,g.yards-(g.cumulativeYards[2] or 0)*f)
+            local p=z.cached
+            if not p or p.waypoints~=g.waypoints or p.caveProgress.x~=pose.x or p.caveProgress.y~=pose.y
+                or p.caveProgress.z~=pose.z or p.caveProgress.fraction~=f then
+                p={waypoints=g.waypoints,cumulativeYards=g.cumulativeYards,yards=g.yards,caveRemainingYards=remaining,
+                    caveProgress=pose,roadAware=false,caveLayered=true,transitLeg=true,caveApproach=true,
+                    zephrasSourcePath=z.path,zephrasContext=z}
+                z.cached=p
+            end
+            return true,origin,p,stand,nil,2521
+        end
+        -- A transient or ambiguous reading cannot admit new geometry. Keep
+        -- the prior receipt privately; only a positively off-path dry pose
+        -- authorizes a fresh strict solve. Never show a bearing instead.
+        if progressReason~="offpath" then return true,origin,nil,stand,"loading",2521 end
+        clearZephras();z=nil
+    end
+    local retryAttempt=0
+    if z and z.failed then
+        local now=call(GetTime)
+        if (X-z.startX)^2+(Y-z.startY)^2>12^2 then
+            clearZephras();z=nil
+        elseif z.retryAt and finite(now) and now>=z.retryAt then
+            retryAttempt=z.attempts or 0
+            clearZephras();z=nil
+        end
+    end
+    if not z then
+        z={quest=quest,source=source,stand=stand,key=key,job=job,guid=guid,maps=C_Map,
+            character=AT.char,settings=AT.db,startX=X,startY=Y,attempts=retryAttempt+1}
+        zephrasState=z
+        local function fail(why)
+            z.failed=why or "loading"
+            local now=call(GetTime)
+            -- A transient native pose/provider refusal is not exhaustive
+            -- unreachability. Retry only while the exact owner and current
+            -- body are positively readable, with increasing delay and
+            -- a hard frequency cap. Expensive path failures remain
+            -- terminal until real displacement or target replacement.
+            if finite(now) and (z.failed=="loading" or z.failed=="position_unknown" or z.failed=="position"
+                or (z.failed=="stale" or z.failed=="projection") and z.attempts<=3) then
+                local delay=min(15,.5*2^min(5,z.attempts-1))
+                if z.failed=="projection" then delay=math.max(2,delay) end
+                z.retryAt=now+delay
+            end
+        end
+        local request=AT.RequestZephrasTransitApproachPath
+        if type(request)=="function" then
+            local reply=false
+            local function current()return zephrasOwner(z) end
+            local function complete(path,why)
+                if reply then return end
+                reply=true;z.cancel=nil
+                if not current() then return end
+                local points,costs=copyZephrasGeometry(path,stand)
+                if points and call(AT.IsZephrasTransitApproachPathCurrent,path)==true then
+                    z.path,z.points,z.costs=path,points,costs
+                else fail(why or (path and "projection" or "loading")) end
+            end
+            local ok,cancel=pcall(request,origin,stand,complete,current)
+            if not ok then complete(nil,"loading") elseif not reply then
+                if type(cancel)=="function" then z.cancel=cancel else complete(nil,"loading") end
+            end
+        else fail("loading") end
+    end
+    return true,origin,nil,stand,z.failed or "planning",2521
+end
 function AT.GetCaveQuestWalkingData(quest,source)
+    local handled,a,b,c,d,e=zephrasRead(quest,source)
+    if handled then return handled,a,b,c,d,e end
     approachProspect=nil
     if source~="selected" and source~="hud" and source~="watched" and source~="nearby" and source~="order" and source~="turn-in" and source~="nearby-turn-in" and source~="waypoint" and source~="guide" then retireActiveGeneric();return end
     local D,x,y,z,w,side,raw,map,origin=sample()
@@ -784,6 +1208,22 @@ function AT.GetCaveQuestWalkingData(quest,source)
         local u,v=call(native and native.GetXY,native)
         local NW,NX,NY=project({map=chart,x=u,y=v})
         local conflict=finite(W) and finite(NW) and (NW~=W or finite(X) and finite(Y) and (X-NX)^2+(Y-NY)^2>1)
+        -- A routine jump may overlap ordinary renderer refreshes while
+        -- the actual terrain solve is still pending. Keep that private
+        -- job only for a brief, positively concordant airborne sample;
+        -- never paint a path/bearing or commit until grounded again.
+        local pending=active
+        if pending and not pending.generic and pending.quest==quest and pending.source==source
+            and call(IsFalling)==true and owns(pending) and finite(now)
+            and W==pending.world and chart==pending.raw and finite(X) and finite(Y)
+            and NW==W and finite(NX) and finite(NY) and not conflict
+            and (X-pending.start.x)^2+(Y-pending.start.y)^2<=36^2
+            and normalSliceCurrent(pending) and targetCurrent(pending) then
+            pending.airborneAt=pending.airborneAt or now
+            if now>=pending.airborneAt and now-pending.airborneAt<=1.8 then
+                return true,nil,nil,nil,"position",chart
+            end
+        end
         if not conflict and old and old.quest==quest and old.source==source and owns(old) and finite(now)
             and (not finite(W) or W==old.world) and (not finite(chart) or chart==old.raw or chart==old.map)
             and call(IsIndoors)~=true and call(IsSwimming)~=true and call(IsFlying)~=true
@@ -797,15 +1237,22 @@ function AT.GetCaveQuestWalkingData(quest,source)
         end
         retireActiveGeneric();active,done,failed,previousPose,approachReceipt=nil,nil,nil,nil,nil;return
     end
+    if active then active.airborneAt=nil end
     local guid=call(UnitGUID,"player")
     if type(guid)~="string" or guid=="" then
         retireActiveGeneric();active,done,failed,previousPose,approachReceipt=nil,nil,nil,nil,nil
         return true,origin,nil,nil,"loading",raw
     end
     local inside=call(IsIndoors)==true or raw~=map
-    local target,transit,transitKey,transitJob=call(AT.GetIntegratedTransitGoal,quest,source)
+    local target,transit,transitKey,transitJob,transitReason
+    if type(AT.GetIntegratedTransitGoal)=="function" then
+        local ok,a,b,c,d,e=pcall(AT.GetIntegratedTransitGoal,quest,source)
+        if ok and clean(a) and clean(b) and clean(c) and clean(d) and clean(e) then
+            target,transit,transitKey,transitJob,transitReason=a,b,c,d,e
+        end
+    end
     if transit then AT.CancelGenericQuestApproach() end
-    if transit and not target then return true,origin,nil,nil,"transit_boarding",raw end
+    if transit and not target then return true,origin,nil,nil,transitReason=="loading" and "loading" or "transit_boarding",raw end
     local snapshot=not transit and call(AT.CaptureActiveNavigationTarget,map)
     if not transit and inside and (not snapshot or not snapshot.candidates or #snapshot.candidates==0) then snapshot=interiorNative(quest,source,raw,map) end
     local scope=side..":"..tostring(AT.char)..":"..map
@@ -816,6 +1263,43 @@ function AT.GetCaveQuestWalkingData(quest,source)
         or snapshot.requestID~=active.snapshot.requestID
         or not bodyConcordant(w,x,y,map,raw) or call(snapshot.current)~=true) then retireActiveGeneric() end
     local old=done
+    -- A native outdoor chart seam is not itself a terrain failure. Carry
+    -- only the exact owner and unchanged marker/transfer across a newly
+    -- observed ordinary native chart, and only when the physical body
+    -- positively fits the already-certified chain. Never carry a generic
+    -- approximation, interior alias, or missing target authority.
+    if old and old.map~=map and old.raw==old.map and raw==map and not old.generic and not old.ordinary
+        and sameScope(old,D,quest,source,w,side,old.map) and bodyConcordant(w,x,y,map,raw)
+        and finite(z) then
+        local pose=progress(old,start,x,y,z)
+        if pose then
+            local transfer=transit and old.transitKey==transitKey and old.transitJob==transitJob
+                and targetCurrent(old)
+            local priorNative=not transit and not old.transitKey and old.snapshot
+                and old.snapshot.map==old.map and old.snapshot.chart==old.raw
+            local native=priorNative and snapshot
+                and snapshot.map==map and snapshot.chart==raw and sameNativeMarker(old,snapshot,true)
+            if transfer or native then
+                old.map,old.raw=map,raw
+                if native then old.snapshot=snapshot;old.key=tostring(snapshot.requestID)..old.goalKey end
+                old.cached,old.cachedGeometry=nil,nil
+                retireActiveGeneric();active=nil
+            elseif priorNative then
+                -- Native POIs can briefly disappear at the same instant
+                -- as a real chart seam. Keep only the private chain while
+                -- its exact owner/provider and certified body progress
+                -- survive. A positive new scoped native marker always
+                -- wins; a recorded backup never replaces this gap.
+                local now=call(GetTime)
+                if finite(now) and nativeGap(old,snapshot,map) then
+                    old.nativeGapAt=old.nativeGapAt or now;old.poseGapAt=nil;old.progress=pose
+                    retireActiveGeneric();active=nil
+                    local brief=now>=old.nativeGapAt and now-old.nativeGapAt<=1.8
+                    return true,origin,nil,old.selected,brief and "loading" or "objective_missing",raw
+                end
+            end
+        end
+    end
     if sameScope(old,D,quest,source,w,side,map) then
         old.poseGapAt=nil
         local transitMatch=transit and old.transitKey==transitKey and old.transitJob==transitJob
@@ -832,7 +1316,7 @@ function AT.GetCaveQuestWalkingData(quest,source)
                 if old.generic and approachReceipt and approachReceipt.context==old then
                     approachReceipt.snapshot=snapshot;approachReceipt.requestID=snapshot.requestID
                 end
-            elseif nativeGap(old,snapshot) then
+            elseif nativeGap(old,snapshot,map) then
                 local now=call(GetTime)
                 if finite(now) then
                     old.nativeGapAt=old.nativeGapAt or now
@@ -859,7 +1343,16 @@ function AT.GetCaveQuestWalkingData(quest,source)
         end
         if current and targetCurrent(old) then
             old.nativeGapAt=nil
-            local path=suffix(old,start,x,y,z)
+            local path,wait=suffix(old,start,x,y,z)
+            if wait=="projection" then
+                -- The exact owner, terminal floor and current physical
+                -- position on the chain are already proved. A chart
+                -- conversion gap is not a terrain failure; do not solve
+                -- the same chain again or paint unverifiable geometry.
+                if active and active~=old and same(active,old) then active=nil end
+                if old.ordinary then return end
+                return true,origin,nil,old.selected,"projection",raw
+            end
             if path then
                 if active and active~=old and same(active,old) then active=nil end
                 if old.ordinary then return end
@@ -980,11 +1473,25 @@ function AT.GetCaveQuestWalkingData(quest,source)
     return (inside or cave or transit or same(done,ctx) and not done.ordinary) and true or nil,origin,nil,first,"planning",raw
 end
 function AT.IsCavePathCurrent(path)
+    if path and path.zephrasSourcePath then
+        local z=path.zephrasContext
+        if not z or not zephrasOwner(z) or z.cached~=path
+            or call(AT.IsZephrasTransitApproachPathCurrent,path.zephrasSourcePath)~=true then return false end
+        local X,Y,Z,W=call(UnitPosition,"player")
+        local pose=path.caveProgress
+        return finite(X) and finite(Y) and finite(Z) and W==2991 and pose
+            and finite(pose.x) and finite(pose.y) and finite(pose.z)
+            and (X-pose.x)^2+(Y-pose.y)^2<=.10^2 and abs(Z-pose.z)<=.10 or false
+    end
     local ctx=path and path.caveContext
     if not ctx or not owns(ctx) then return false end
     local D,x,y,z,w,side,raw,map=sample()
     if D~=ctx.D or w~=ctx.world or side~=ctx.side or map~=ctx.map then return false end
     local pose=path.caveProgress
+    if path.thirdChartLayered then
+        if ctx.cached~=path or not ctx.cachedGeometry or not ctx.cachedGeometry.thirdProof
+            or not thirdGeometryCurrent(ctx,ctx.cachedGeometry) then return false end
+    end
     if ctx.generic and (done~=ctx or not bodyConcordant(w,x,y,map,raw)) then return false end
     if pose then
         return done==ctx and (x-pose.x)^2+(y-pose.y)^2<=.10^2 and z==pose.z and targetCurrent(ctx) or false
@@ -998,13 +1505,21 @@ end
 -- Multi-destination static ground cost provider for the transit planner.
 -- It reads the exact same graph, but never promotes a hypothetical hub into
 -- live player position, never publishes geometry and never writes a waypoint.
-function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
+local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reverse,preferred)
     if not worldOK() or not pointOK(from) or type(targets)~="table"
         or type(callback)~="function" or not (C_Timer and C_Timer.After) then return end
     local w,x,y=project(from)
+    if w==2991 then
+        if reverse then callback({});return end
+        local helper=AT.RequestZephrasTransitGroundCosts
+        if type(helper)=="function" then return helper(from,targets,callback,stillCurrent) end
+        callback({});return
+    end
     local D=w and AT.NQTCaveWorlds and AT.NQTCaveWorlds[w]
     local side=call(UnitFactionGroup,"player")
-    if not D or (side~="Alliance" and side~="Horde") then callback({});return end
+    local guid,character,settings,maps=call(UnitGUID,"player"),AT.char,AT.db,C_Map
+    if stillCurrent and call(stillCurrent)~=true then return end
+    if not D or (side~="Alliance" and side~="Horde") or type(guid)~="string" or guid=="" then callback({});return end
     local base,policy=call(AT.GetCaveWorldReaders,w)
     if not base or not policy then callback({});return end
     D.baseReader,D.edgePolicy=base,policy
@@ -1016,6 +1531,10 @@ function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
     end
     if not start or not policy(start.x,start.y,start.x,start.y) then callback({});return end
     local pending,result,remaining={}, {},0
+    local receipt=connectivityReceipt(D,start)
+    local function deliver()
+        if receiptCurrent(D,receipt) then callback(result) else callback({}) end
+    end
     local lx,ly,lz,hx,hy,hz
     for i,p in ipairs(targets) do
         if i>120 then break end
@@ -1025,6 +1544,7 @@ function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
             local n=goal(D,p,false,finite(p.z) and p.z or nil,true)
             if n and policy(n.x,n.y,n.x,n.y) then
                 if n.id==start.id then result[i]=0
+                elseif separated(receipt,n) then result[i]=false
                 else
                     local g=pending[n.id]
                     if not g then
@@ -1037,7 +1557,17 @@ function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
             end
         end
     end
-    if remaining==0 then callback(result);return end
+    -- A local arrival stand is only a feasibility witness within the
+    -- exact berth radius; no optimal or final walking route is displayed.
+    -- Once any reverse source path is proven, avoid the remaining budget
+    -- on unmodeled coincident deck floors. Track this in O(1) per visit.
+    local preferredFound=false
+    if preferred then
+        for i=1,math.min(120,#targets) do
+            if finite(result[i]) then preferredFound=true;break end
+        end
+    end
+    if remaining==0 or preferredFound then deliver();return end
     local heap,best={}, {[start.id]=0}
     local function lower(n)
         if remaining<=8 then
@@ -1053,6 +1583,7 @@ function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
     local startedAt=call(GetTime)
     local function current()
         return not cancelled and worldOK() and call(UnitFactionGroup,"player")==side
+            and call(UnitGUID,"player")==guid and AT.char==character and AT.db==settings and C_Map==maps
             and (not stillCurrent or call(stillCurrent)==true)
     end
     local function tick()
@@ -1060,18 +1591,18 @@ function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
         local now=call(GetTime)
         -- A speculative high-level query cannot occupy unlimited frames.
         -- Unfinished target slots remain unknown, never false unreachable.
-        if finite(now) and finite(startedAt) and now>=startedAt and now-startedAt>=3 then callback(result);return end
+        if finite(now) and finite(startedAt) and now>=startedAt and now-startedAt>=3 then deliver();return end
         -- Give a player-visible route priority over hypothetical transit
         -- estimates, so simultaneous job slices do not multiply frame time.
         if active then C_Timer.After(.05,tick);return end
         local began=call(debugprofilestop)
         for work=1,80 do
-            if remaining==0 then callback(result);return end
+            if remaining==0 or preferredFound then deliver();return end
             if #heap==0 then
                 for _,g in pairs(pending) do for _,i in ipairs(g.indices) do result[i]=false end end
-                callback(result);return
+                deliver();return
             end
-            if visits>=100000 then callback(result);return end -- unknown, never false
+            if visits>=100000 then deliver();return end -- unknown, never false
             local e=pop(heap);local a=e.node
             if best[a.id]==e.g then
                 visits=visits+1
@@ -1079,10 +1610,18 @@ function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
                 if g then
                     for _,i in ipairs(g.indices) do result[i]=e.g end
                     pending[a.id]=nil;remaining=remaining-1
+                    if preferred then preferredFound=true end
                 end
+                if preferredFound then deliver();return end
                 local function step(d,l)
                     local b=node(D,a.i+dx[d],a.j+dy[d],l)
-                    if not b or not edge(b.r,opp[d],a.layer) or not policy(a.x,a.y,b.x,b.y) then return end
+                    if not b or not edge(b.r,opp[d],a.layer) then return end
+                    -- Arrival queries start at the exact native destination
+                    -- and traverse reciprocal graph edges backwards. Test
+                    -- the *forward* stand-to-destination faction policy
+                    -- in reversed argument order; never assume symmetry.
+                    if reverse and not policy(b.x,b.y,a.x,a.y)
+                        or not reverse and not policy(a.x,a.y,b.x,b.y) then return end
                     local cost=e.g+dist(a,b)
                     if not best[b.id] or cost<best[b.id] then
                         best[b.id]=cost
@@ -1101,6 +1640,132 @@ function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
     end
     C_Timer.After(0,tick)
     return function()cancelled=true end
+end
+function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
+    return requestTransitGroundCosts(from,targets,callback,stillCurrent,false,false)
+end
+-- One ranked reverse query proves the actual *forward* path cost from
+-- each possible local arrival stand to the unchanged native destination.
+-- Keep ordinary public ground cost semantics and external custom
+-- directional providers unchanged.
+function AT.RequestTransitArrivalCosts(goal,stands,callback,stillCurrent)
+    return requestTransitGroundCosts(goal,stands,callback,stillCurrent,true,true)
+end
+
+-- An exact transport stand may sit on a signed raised platform above
+-- an explicitly blocked lower record. It is still a unique *walkable*
+-- dry floor if every other record is blocked. Never choose between two
+-- traversable floors, even if one is subterranean.
+local function uniqueTransportSurface(rr)
+    local found
+    for _,r in ipairs(rr or {}) do
+        if not r.blocked then
+            if found or r.cave then return end
+            found=r
+        end
+    end
+    return found
+end
+
+-- A projected nearby boarding coordinate is not proof of standing on
+-- its source dry floor. End an approach only at the same independently
+-- selected exact source node, live chart/body, height, and faction policy.
+-- Exact native taxi-node footprint only: no nearest-cell guess. A
+-- known taxi directory point may be serialized as its one represented
+-- dry source cell, preserving the actual native booking endpoint separately.
+function AT.GetTransitTaxiDryStand(point)
+    if not worldOK() or not pointOK(point) or not ordinaryRouteChart(point.map) then return end
+    local info=call(C_Map.GetMapInfo,point.map)
+    if not info or info.mapType~=3 then return end
+    local side=call(UnitFactionGroup,"player")
+    if side~="Alliance" and side~="Horde" then return end
+    local w,x,y=project(point)
+    local D=w and AT.NQTCaveWorlds and AT.NQTCaveWorlds[w]
+    if not D then return end
+    local base,policy=call(AT.GetCaveWorldReaders,w)
+    if type(base)~="function" or type(policy)~="function" then return end
+    D.baseReader,D.edgePolicy=base,policy
+    local n=goal(D,point,false,nil,true)
+    if not n or n.r.cave or not D.edgePolicy(n.x,n.y,n.x,n.y)
+        or (n.x-x)^2+(n.y-y)^2>12^2 then return end
+    local result=inverse(w,n.x,n.y,point.map)
+    if not result then return end
+    result.z,result.layer,result.name,result.id=n.z,n.layer,point.name,point.id
+    return result
+end
+
+function AT.IsTransitDryStandReached(stand)
+    if not pointOK(stand) then return false end
+    local D,x,y,z,w,side,raw,map=sample()
+    if not D or raw~=map or map~=stand.map or not bodyConcordant(w,x,y,map,raw) then return false end
+    local W,X,Y=project(stand)
+    if W~=w or not finite(X) or not finite(Y) or (X-x)^2+(Y-y)^2>2^2 then return false end
+    local target=goal(D,stand,false,finite(stand.z) and stand.z or nil,true)
+    if not target then return false end
+    -- Native zero altitude can be a placeholder. Never infer a floor
+    -- from it, except when the exact dry target is itself height zero,
+    -- the entire represented cell has only that source floor, and a
+    -- second actual native body read positively returns concordant zero.
+    if not finite(z) then
+        local bx,by,bz,bw=call(UnitPosition,"player")
+        local rr=rows(D,target.i,target.j)
+        if bz~=0 or target.z~=0 or not rr or #rr~=1 or bw~=w
+            or not finite(bx) or not finite(by) or (bx-x)^2+(by-y)^2>.10^2 then return false end
+        z=0
+    end
+    local actual=snap(D,x,y,z,side..":"..tostring(AT.char)..":"..map)
+    if not target or not actual or target.id~=actual.id or target.r.cave or actual.r.cave
+        or finite(stand.z) and abs(target.z-stand.z)>.01
+        or finite(stand.layer) and target.layer~=stand.layer
+        or abs(z-target.z)>3 then return false end
+    return D.edgePolicy(target.x,target.y,target.x,target.y)==true
+end
+
+-- A same-world bounded public transport approach may retire/replan
+-- when the actual physical body is positively on its exact sourced dry
+-- arrival stand. This observes location, never an inferred boat ride.
+function AT.IsTransitApproachPositionChanged(board,land,anchor)
+    if not pointOK(board) or not pointOK(land) or not pointOK(anchor)
+        or call(IsIndoors)~=false then return false end
+    local D,x,y,z,w,side,raw,map=sample()
+    if not D or raw~=map or map~=land.map or not chartBodyMatches(w,x,y,map) then return false end
+    local actual=snap(D,x,y,z,side..":"..tostring(AT.char)..":"..map)
+    local target=goal(D,land,false,finite(land.z) and land.z or nil,true)
+    if not actual or not target then return false end
+    local ar,tr=rows(D,actual.i,actual.j),rows(D,target.i,target.j)
+    -- Zero placeholder or absent native height cannot positively attest
+    -- a raised arrival. Permit explicit zero only on the one represented
+    -- exact dry zero-height source floor with concordant native reread.
+    if not finite(z) then
+        local bx,by,bz,bw=call(UnitPosition,"player")
+        if bz~=0 or actual.z~=0 or not ar or #ar~=1 or bw~=w
+            or not finite(bx) or not finite(by) or (bx-x)^2+(by-y)^2>.10^2 then return false end
+        z=0
+    end
+    local a,t=uniqueTransportSurface(ar),uniqueTransportSurface(tr)
+    -- A signed ordinary stand can omit height only when its exact
+    -- represented source cell has one surface (goal staticUnique).
+    -- Raised arrivals require positive explicit source/layer and body Z.
+    if not a or not t or a.layer~=actual.layer or t.layer~=target.layer
+        or #ar>1 and not finite(z) or #tr>1 and not finite(land.z)
+        or finite(land.z) and abs(target.z-land.z)>.01
+        or finite(land.layer) and target.layer~=land.layer then return false end
+    if not D.edgePolicy(actual.x,actual.y,actual.x,actual.y) then return false end
+    if actual.id==target.id then return true end
+    local from=goal(D,board,false,finite(board.z) and board.z or nil,true)
+    local rr=from and rows(D,from.i,from.j)
+    local f=uniqueTransportSurface(rr)
+    if not f or f.layer~=from.layer or finite(board.layer) and board.layer~=from.layer then return false end
+    local W,X,Y=project(anchor)
+    if not from or W~=w or (X-x)^2+(Y-y)^2>150^2 then return false end
+    -- This is only a new-shore location receipt, not a walking
+    -- connection. Retain the former coarse region witness here; finer
+    -- graph disconnection does not invalidate a positively observed body
+    -- in a distinct arrival region near the signed berth.
+    local reader=coarseConnectivityReader(D)
+    local actualID,fromID=component(reader,actual),component(reader,from)
+    return actualID~=nil and actualID==component(reader,target)
+        and fromID~=nil and fromID~=actualID or false
 end
 
 -- A bearing is only a direction to a marker, never a walking path. Even
@@ -1130,53 +1795,108 @@ end
 -- source-proven list of nearby dry approach stands; the journey planner
 -- must separately solve actual walking costs and mark the remaining
 -- boarding/arrival gap. No nearest point may become the vehicle anchor.
-function AT.RequestTransportApproachCandidates(anchor,radius,callback,stillCurrent)
+function AT.RequestTransportApproachCandidates(anchor,radius,callback,stillCurrent,reference,reserveOrdinary)
     if not worldOK() or not pointOK(anchor) or not finite(radius) or radius<=0 or type(callback)~="function"
         or not (C_Timer and C_Timer.After) then return end
     radius=min(150,radius)
     local w,x,y=project(anchor)
+    if w==2991 then
+        local helper=AT.RequestZephrasTransitApproachCandidates
+        if type(helper)=="function" then return helper(anchor,radius,callback,stillCurrent) end
+        callback({});return
+    end
     local D=w and AT.NQTCaveWorlds and AT.NQTCaveWorlds[w]
     local side=call(UnitFactionGroup,"player")
+    local guid,character,settings,maps=call(UnitGUID,"player"),AT.char,AT.db,C_Map
+    if stillCurrent and call(stillCurrent)~=true then return end
     local base,policy
     if D then base,policy=call(AT.GetCaveWorldReaders,w) end
-    if not D or not base or not policy or (side~="Horde" and side~="Alliance") then callback({});return end
+    if not D or not base or not policy or (side~="Horde" and side~="Alliance") or type(guid)~="string" or guid=="" then callback({});return end
     D.baseReader,D.edgePolicy=base,policy
+    -- Optional known walking origin (board) or exact remote goal (arrival).
+    -- Resolve only an independently admitted source floor. A positive
+    -- different static component excludes this candidate; neither an
+    -- absent label nor a same label proves a path.
+    local ref,refReceipt
+    if pointOK(reference) then
+        local W,X,Y=project(reference)
+        local round=W==w and inverse(w,X,Y,reference.map)
+        if round and abs(round.x-reference.x)<=.00001 and abs(round.y-reference.y)<=.00001 then
+            ref=goal(D,reference,false,finite(reference.z) and reference.z or nil,true)
+            local live,U,V,Z,_,_,_,M,origin=sample()
+            if live==D and origin and origin.map==reference.map and abs(origin.x-reference.x)<1e-7 and abs(origin.y-reference.y)<1e-7 then
+                ref=snap(D,U,V,Z,side..":"..tostring(AT.char)..":"..M)
+            end
+            if ref and policy(ref.x,ref.y,ref.x,ref.y) then refReceipt=connectivityReceipt(D,ref) end
+        end
+    end
     local si,sj=indices(D,x-radius,y-radius);local ei,ej=indices(D,x+radius,y+radius)
     local I,J=si,sj
-    local result,keep={},8
+    local result,excluded,ordinary,keep={},{},{},8
     local cancelled
     local function current() return not cancelled and worldOK() and call(UnitFactionGroup,"player")==side
+        and call(UnitGUID,"player")==guid and AT.char==character and AT.db==settings and C_Map==maps
         and (not stillCurrent or call(stillCurrent)==true)
     end
-    local function add(p,d)
-        local at=#result+1
-        while at>1 and d<result[at-1].distanceSquared do result[at]=result[at-1];at=at-1 end
-        result[at]={point=p,distanceSquared=d}
-        if #result>keep then result[keep+1]=nil end
+    local function add(list,p,d)
+        local at=#list+1
+        while at>1 and d<list[at-1].distanceSquared do list[at]=list[at-1];at=at-1 end
+        list[at]={point=p,distanceSquared=d}
+        if #list>keep then list[keep+1]=nil end
     end
     local function tick()
         if not current() then return end
         if active then C_Timer.After(.05,tick);return end
+        if refReceipt then
+            refReceipt=connectivityReceipt(D,ref,refReceipt)
+            if not refReceipt then callback({});return end
+        end
         local began=call(debugprofilestop)
         for n=1,24 do
             if I>ei then
-                local out={};for i,e in ipairs(result) do out[i]=e.point end
-                callback(out);return
+                if not receiptCurrent(D,refReceipt) then callback({});return end
+                -- If every source candidate was positively disconnected,
+                -- retain a bounded excluded sample for the independent
+                -- ground provider to return false. This is essential for
+                -- proving other directions nonviable rather than treating
+                -- an empty candidate array as unknown evidence.
+                local list=#result>0 and result or excluded
+                local out={};for i,e in ipairs(list) do out[i]=e.point end
+                local backup
+                if reserveOrdinary==true then
+                    backup={};for i,e in ipairs(ordinary) do backup[i]=e.point end
+                end
+                callback(out,backup);return
             end
             local rr=rows(D,I,J)
-            -- No arbitrary choice among coincident floors. A signed stand
-            -- with known source altitude can be supplied separately by the
-            -- transit catalog; generic candidates must be unambiguous.
-            if rr and #rr==1 and not rr[1].blocked and not rr[1].cave then
-                local r=rr[1];local X,Y=pos(D,I,J,r);local d=(X-x)^2+(Y-y)^2
-                if d<=radius^2 and policy(X,Y,X,Y) and (#result<keep or d<result[#result].distanceSquared) then
-                    local p=inverse(w,X,Y,anchor.map)
-                    if p then p.z,p.layer,p.name,p.approachOnly=r.z,r.layer,(type(anchor.name)=="string" and anchor.name or "Transit").." approach",true;add(p,d) end
+            -- A single source-admitted nonblocked dry floor is explicit
+            -- altitude/layer evidence, including raised dock overlays.
+            -- The generic arbitrary quest-pin scanner remains stricter.
+            local r=uniqueTransportSurface(rr)
+            if r then
+                local X,Y=pos(D,I,J,r);local d=(X-x)^2+(Y-y)^2
+                if d<=radius^2 and policy(X,Y,X,Y) then
+                    local list=differentCell(refReceipt,I,J,r.layer) and excluded or result
+                    local primary=#list<keep or d<list[#list].distanceSquared
+                    -- The supergraph may collapse a raised deck and an
+                    -- ordinary shore that are not actually connected.
+                    -- Preserve a separate bounded tier of original
+                    -- one-record dry cells for the planner only.
+                    local backup=reserveOrdinary==true and list==result and #rr==1
+                        and (#ordinary<keep or d<ordinary[#ordinary].distanceSquared)
+                    if primary or backup then
+                        local p=inverse(w,X,Y,anchor.map)
+                        if p then
+                            p.z,p.layer,p.name,p.approachOnly=r.z,r.layer,(type(anchor.name)=="string" and anchor.name or "Transit").." approach",true
+                            if primary then add(list,p,d) end
+                            if backup then add(ordinary,p,d) end
+                        end
+                    end
                 end
             end
             J=J+1;if J>ej then J=sj;I=I+1 end
             local now=call(debugprofilestop)
-            if began and now and now-began>=.9 then break end
+            if began and now and now-began>=.65 then break end
         end
         C_Timer.After(0,tick)
     end
