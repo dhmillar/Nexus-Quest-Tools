@@ -1,833 +1,395 @@
-diff --git a/NQT/CharacterStats.lua b/NQT/CharacterStats.lua
---- a/NQT/CharacterStats.lua
-+++ b/NQT/CharacterStats.lua
-@@ -44,6 +44,13 @@
-     if not plain(v) then return end
-     if type(v)=="number" and number(v) then v=tostring(v) end
-     if type(v)=="string" and #v>0 and #v<=(limit or 240) then return v end
-+end
-+-- Only public API results that are ordinary finite numbers are eligible.
-+-- A secret return is discarded, not formatted, compared or cached.
-+local function numbers(fn,...)
-+    if type(fn)~="function" then return end
-+    local ok,a,b,c,d,e,f=pcall(fn,...)
-+    if ok then return number(a),number(b),number(c),number(d),number(e),number(f) end
- end
- local function visible(frame)
-     return frame and call(frame.IsVisible,frame)==true
-@@ -117,14 +124,18 @@
- local function setPanelBounds(p,w,h,wide,collapsed)
-     if not (w and h and w>=158 and h>0) then return false end
-     if p.anchorW~=w or p.anchorH~=h or p.wide~=wide or p.collapsed~=collapsed then
-+        if combatState()~=false and (call(p.IsProtected,p)~=false or call(p.IsForbidden,p)==true) then return false end
-         UI.settingBounds=true
-+        local target=p.area=="below" and UI.character or UI.stock
-+        local ok=pcall(function()
-+            p:ClearAllPoints()
-+            p:SetPoint("TOPLEFT",target,p.area=="below" and "BOTTOMLEFT" or "TOPLEFT",0,0)
-+            p:SetSize(w,h)
-+        end)
-+        UI.settingBounds=nil
-+        if not ok then return false end
-         p.anchorW,p.anchorH,p.wide,p.collapsed=w,h,wide,collapsed
--        p:ClearAllPoints()
--        local target=p.area=="below" and UI.character or UI.stock
--        p:SetPoint("TOPLEFT",target,p.area=="below" and "BOTTOMLEFT" or "TOPLEFT",0,0)
--        p:SetSize(w,h)
-         p.layout=nil
--        UI.settingBounds=nil
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -20,6 +20,8 @@
+ local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
+ local inWorld=true
+ local visibleUnits = {}
++local pendingUnits,pendingCount,pendingElapsed,pendingSerial={},0,0,0
++local retryDormant,retryHadUnready,retryBaseline=false,false,nil
+ local styles = {arrow=true,circle=true,triangle=true}
+ -- Gathering-object classification facts only. No terrain, node positions, artwork
+ -- or source-addon implementation are included.
+@@ -374,12 +376,17 @@
      end
+     restorePendingNotice=false;pendingRestore=false
+     local plan={}
++    -- Keep the exact pre-attempt observations through a temporarily
++    -- rejected initialization, even if transactional rollback cleared its
++    -- ledger. A later provider recovery must not overwrite a third value.
++    retryBaseline=retryBaseline or {}
+     for _,spec in ipairs(cvars) do
+         local current=cget(spec[1])
+         if not current then
+             started=true;observingNative=true;initialRetry=true
+             notify("Gatherer is using available native object markers while Interact settings load.");return true
+         end
++        if retryBaseline[spec[1]]==nil then retryBaseline[spec[1]]=current end
+         if not sameValue(current,spec[2]) and (not spec[3] or (tonumber(current) or 0)<tonumber(spec[2])) then
+             plan[#plan+1]={spec[1],current,spec[2]}
+         end
+@@ -393,6 +400,7 @@
+         end
+     end
+     started=true;observingNative=false;initialRetry=false
++    retryDormant,retryHadUnready,retryBaseline=false,false,nil
      return true
  end
-@@ -165,6 +176,16 @@
- }
- local function fallbackLabel(key,id)
-     local p=labels[key]
-+    if key=="POWER" then
-+        local _,token=call(UnitPowerType,"player")
-+        token=text(token,32)
-+        if token and token:match("^[A-Z][A-Z_]*$") then
-+            local localized=text(_G[token])
-+            if localized then return localized end
-+            local known={MANA="Mana",RAGE="Rage",ENERGY="Energy",FOCUS="Focus"}
-+            if known[token] then return known[token] end
-+        end
-+    end
-     if key=="WEAPON_SKILL" and id then
-         local skill=call(C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID,id)
-         local n=text(field(skill,"name"))
-@@ -219,15 +240,101 @@
-     if shownValue>=target then return clear end
+ -- Distinguish a temporary unreadable setting from a proven reset. A
+@@ -418,6 +426,7 @@
  end
- 
-+-- Native Forever resistance rows (CharacterFrame.lua, 71619):
-+-- use the exact client atlas key and Enum.Damageclass, never a guessed ID.
-+local resistanceClasses={
-+    Arcane="DAMAGE_SCHOOL7",Fire="DAMAGE_SCHOOL3",Frost="DAMAGE_SCHOOL5",
-+    Nature="DAMAGE_SCHOOL4",Shadow="DAMAGE_SCHOOL6",
-+}
-+local primaryIndex={STRENGTH=1,AGILITY=2,STAMINA=3,INTELLECT=4,SPIRIT=5}
-+local resistancePrefix="atlas:UI-Character-Info-Resistance-"
-+-- Read the public numeric contracts directly; only use values whose complete
-+-- native definition is understood. Complex/unknown formats use the last
-+-- normal-state native snapshot. Do not call Blizzard formatters in combat.
-+local function directValue(identifier,key)
-+    local v,detail
-+    if primaryIndex[identifier] then
-+        local _,effective=numbers(UnitStat,"player",primaryIndex[identifier]);v=effective
-+    elseif identifier=="HEALTH" then v=numbers(UnitHealthMax,"player")
-+    elseif identifier=="POWER" then v=numbers(UnitPowerMax,"player")
-+    elseif identifier=="ALTERNATEMANA" then v=numbers(UnitPowerMax,"player",0)
-+    elseif identifier=="MOVESPEED" then
-+        local _,run,flight,swim=numbers(GetUnitSpeed,"player")
-+        local base=number(_G.BASE_MOVEMENT_SPEED)
-+        local flying,swimming=call(IsFlying),call(IsSwimming)
-+        if base and base>0 and type(flying)=="boolean" and type(swimming)=="boolean" then
-+            local speed
-+            if flying then speed=flight elseif swimming then speed=swim else speed=run end
-+            if speed and speed>=0 then return ("%.0f%%"):format(speed/base*100),speed/base*100 end
-+        end
-+    elseif identifier=="MAINHAND_DAMAGE" or identifier=="OFFHAND_DAMAGE" then
-+        local a,b,c,d=numbers(UnitDamage,"player")
-+        if identifier=="OFFHAND_DAMAGE" then a,b=c,d end
-+        if a and b and a>0 and b>=a then return floor(a).."-"..math.ceil(b) end
-+    elseif identifier=="RANGED_DAMAGE" then
-+        local _,a,b=numbers(UnitRangedDamage,"player")
-+        if a and b and a>0 and b>=a then return floor(a).."-"..math.ceil(b) end
-+    elseif identifier=="ARMOR" then local _,effective=numbers(UnitArmor,"player");v=effective
-+    elseif identifier=="DEFENSE" then
-+        local a,b=numbers(UnitDefenseSkill,"player");local lv=numbers(UnitLevel,"player")
-+        if a and b and lv and lv>=1 then
-+            v=max(0,a+b);return tostring(floor(v)).." / "..floor(lv*5),v
-+        end
-+    elseif identifier=="DODGE" then v=numbers(GetDodgeChance);detail="percent"
-+    elseif identifier=="PARRY" then v=numbers(GetParryChance);detail="percent"
-+    elseif identifier=="BLOCK" then v=numbers(GetBlockChance);detail="percent"
-+    elseif identifier=="CRITCHANCE" then
-+        local a,b,c=numbers(GetCritChance),numbers(GetRangedCritChance),numbers(GetSpellCritChance)
-+        if a and b and c then v=max(a,b,c);detail="percent" end
-+    elseif identifier=="HASTE" then
-+        local a,b,c=numbers(GetMeleeHaste),numbers(UnitSpellHaste,"player"),nil
-+        local ranged,ammo=numbers(GetRangedHaste)
-+        if a and b and ranged and ammo then v=max(a,b,ranged+ammo);detail="percent" end
-+    elseif identifier=="HITCHANCE" then
-+        local m=numbers(GetCombatRatingBonus,CR_HIT_MELEE)
-+        local r=numbers(GetCombatRatingBonus,CR_HIT_RANGED)
-+        local s=numbers(GetCombatRatingBonus,CR_HIT_SPELL)
-+        local a,b,c,d=numbers(GetHitModifier),numbers(GetOffhandHitModifier),numbers(GetRangedHitModifier),numbers(GetSpellHitModifier)
-+        if m and r and s and a and b and c and d then v=max(m+a,m+b,r+c,s+d);detail="percent" end
-+    elseif identifier=="ATTACK_AP" or identifier=="RANGED_ATTACK_AP" then
-+        -- The client can substitute spell power for AP. Use the simple
-+        -- public AP tuple only when that override is positively zero.
-+        if numbers(GetOverrideAPBySpellPower)==0 then
-+            local a,b,c=numbers(identifier=="ATTACK_AP" and UnitAttackPower or UnitRangedAttackPower,"player")
-+            if a and b and c then v=max(0,a+b+c) end
-+        end
-+    elseif key and key:sub(1,#resistancePrefix)==resistancePrefix then
-+        local school=key:sub(#resistancePrefix+1)
-+        local dm=resistanceClasses[school] and field(field(Enum,"Damageclass"),school)
-+        if number(dm) then local _,_,effective=numbers(UnitResistance,"player",dm);v=effective end
-+    end
-+    if not number(v) or v<0 then return end
-+    if detail=="percent" then return ("%.1f%%"):format(v),v end
-+    return text(call(BreakUpLargeNumbers,v)) or tostring(floor(v+.5)),v
+ local function relinquishChangedSettings()
+     observingNative=true;initialRetry=false
++    retryDormant,retryHadUnready,retryBaseline=false,false,nil
+     local ledger=AT.db and AT.db.gathererCVarRestore
+     if type(ledger)=="table" then
+         for _,spec in ipairs(cvars)do
+@@ -434,6 +443,24 @@
+     if recoveryCount>=2 then return false end
+     if recoveryCount>0 and t-recoveryAt<3 then return nil end
+     recoveryAt=t;recoveryCount=recoveryCount+1;return true
 +end
- local function layerText()
--    return {SetText=function(self,v) self.value=v end,SetTextColor=noop}
--end
--local function materialize(raw,identifier,id,readOnlyCombat)
-+    return {SetText=function(self,v) if plain(v) then self.value=v else self.value=nil;self.restricted=true end end,SetTextColor=noop}
-+end
-+local function materialize(raw,identifier,id,readOnlyCombat,key)
-     local name=text(field(raw,"labelText"))
--    if readOnlyCombat and not plain(raw.valueText) then return name end
-+    -- On combat events the stock element's text may lag a direct current
-+    -- stat read. Use the independently ordinary exact live numeric contract
-+    -- where available; otherwise accept only ordinary stock display text.
-+    if readOnlyCombat then
-+        local direct,numeric=directValue(identifier,key)
-+        if direct then return (identifier=="POWER" and fallbackLabel(identifier,id)) or name or identifier and fallbackLabel(identifier,id),direct,nil,nil,numeric end
++local function retryReadiness()
++    -- A depleted retry budget stays dormant under steady conditions; only
++    -- an actually observed loss and return of the native provider/loaded
++    -- CVars earns another bounded initialization attempt, not mere time or
++    -- normal combat/zone events. This check performs no native writes.
++    if not retryDormant then return end
++    if not nativeAvailable() then retryHadUnready=true;return end
++    if C_CVar and C_CVar.AreCVarsLoaded then
++        local loaded=read(C_CVar.AreCVarsLoaded)
++        if loaded==false then retryHadUnready=true;return end
++        if loaded~=true then return end -- an unreadable flag proves nothing
 +    end
-     local value=text(field(raw,"valueText"))
-     if value then
-         return name,value,text(field(raw,"tooltip2"),1400),text(field(raw,"tooltip3"),1200),number(field(raw,"numericValue"))
-+    end
-+    if readOnlyCombat then return name or identifier and fallbackLabel(identifier,id) end
-+    if not plain(raw.valueText) then
-+        -- Independently permitted public numeric API results are safe to
-+        -- display even if the stock formatted text is inaccessible. Never
-+        -- invoke the formatter to recover inaccessible raw text.
-+        local direct,numeric=directValue(identifier,key)
-+        return name or identifier and fallbackLabel(identifier,id),direct,nil,nil,numeric
-     end
-     local info=field(_G.PAPERDOLL_STATINFO,identifier)
-     local update=field(info,"updateFunc")
-@@ -235,12 +342,12 @@
-     -- Native stat formatters set text and local tooltip fields on this
-     -- disposable sink. It has no access to the original frames or scripts.
-     local sink={Label=layerText(),Value=layerText(),Show=noop,Hide=noop}
--    local ok=pcall(update,sink,"player",id)
--    if not ok then return end
-+    local ok,numeric=pcall(update,sink,"player",id)
-+    if not ok or sink.Label.restricted or sink.Value.restricted then return end
-     name=text(sink.Label.value) or name
-     value=text(sink.Value.value)
-     if not (name and value) then return end
--    return (name:gsub("%s*:%s*$","")),value,text(sink.tooltip2,1400),text(sink.tooltip3,1200),number(sink.numericValue)
-+    return (name:gsub("%s*:%s*$","")),value,text(sink.tooltip2,1400),text(sink.tooltip3,1200),number(sink.numericValue) or number(numeric)
++    if not retryHadUnready then return end
++    retryDormant,retryHadUnready,initialRetry=false,false,true
++    recoveryCount,recoveryAt=0,0
++    recoveryWindow=read(GetTime) or 0
++    return true
  end
- local function insertWeaponSkills(groups,index,position,afterKey,data)
-     local bySlot,counts={},{}
-@@ -272,10 +379,83 @@
-     if #section.rows>0 then table.insert(groups,position,section) end
-     return #section.rows
- end
-+-- Preserve only ordinary native schema descriptors, never a native
-+-- row object, tooltip function, secret valueText or native backing table.
-+local function copySchemaRows(rows)
-+    if not plain(rows) or type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return end
-+    local result,seen={},{}
-+    for i=1,#rows do
-+        local raw=field(rows,i)
-+        local kind=field(raw,"isHeader")
-+        if kind==true then
-+            local name=text(field(raw,"name"))
-+            if not name then return end
-+            result[#result+1]={isHeader=true,name=name}
-+        elseif kind==false then
-+            local key=nativeKey(raw)
-+            local unit=field(raw,"unit")
-+            if not key or seen[key] or unit~=nil and unit~="player" then return end
-+            seen[key]=true
-+            result[#result+1]={isHeader=false,name=text(field(raw,"name")),id=number(field(raw,"id")),
-+                atlas=text(field(raw,"atlas")),labelText=text(field(raw,"labelText")),unit="player"}
-+        else return end
-+    end
-+    return result
-+end
-+-- A single inaccessible native descriptor must not erase other ordinary
-+-- rows. If the live schema is damaged, restore only the exact same-form
-+-- ordinary saved descriptors, replacing them with current readable native
-+-- rows by key. New readable rows are never suppressed by the cached schema.
-+local function combatRows(pane,schema)
-+    local rows=field(pane,"elementData")
-+    if type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return schema end
-+    local valid,index,seen={}, {}, {}
-+    local damaged=false
-+    for i=1,#rows do
-+        local raw=field(rows,i)
-+        local kind=field(raw,"isHeader")
-+        if kind==true and text(field(raw,"name")) then
-+            valid[#valid+1]=raw
-+        elseif kind==false then
-+            local key=nativeKey(raw)
-+            local unit=field(raw,"unit")
-+            if key and not seen[key] and (unit==nil or unit=="player") then
-+                seen[key]=true;index[key]=raw;valid[#valid+1]=raw
-+            else damaged=true end
-+        else damaged=true end
-+    end
-+    if not damaged then return rows end
-+    if type(schema)~="table" or #schema==0 then return valid end
-+    local merged,used={},{}
-+    for _,raw in ipairs(schema) do
-+        if #merged>=MAX_STATS then break end
-+        if field(raw,"isHeader")==true then
-+            merged[#merged+1]=raw
-+        else
-+            local key=nativeKey(raw)
-+            if key and not used[key] then
-+                used[key]=true;merged[#merged+1]=index[key] or raw
-+            end
-+        end
-+    end
-+    local name,added
-+    for _,raw in ipairs(valid) do
-+        if #merged>=MAX_STATS-1 then break end
-+        if field(raw,"isHeader")==true then name=text(field(raw,"name"));added=false
-+        else
-+            local key=nativeKey(raw)
-+            if key and not used[key] then
-+                if name and not added then merged[#merged+1]={isHeader=true,name=name};added=true end
-+                used[key]=true;merged[#merged+1]=raw
-+            end
-+        end
-+    end
-+    return merged
-+end
- -- Native UpdateStats has applied official class/form/rating visibility. Build
- -- a display-only list from its rows and leave its ScrollBox data provider alone.
--local function readNative(pane,readOnlyCombat,prior)
--    local rows=field(pane,"elementData")
-+local function readNative(pane,readOnlyCombat,prior,schema)
-+    local rows=readOnlyCombat and combatRows(pane,schema) or field(pane,"elementData")
-     if type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return end
-     local groups,index,activeGroup,found={},{},nil,0
-     local genericHit
-@@ -295,22 +475,22 @@
-             local key,identifier,id=nativeKey(raw)
-             local unit=field(raw,"unit")
-             if not key or index[key] or unit~=nil and unit~="player" then return end
--            local label,value,detail,more,nativeNumber
-+            local label,value,detail,more,nativeNumber,stale
-             if identifier=="WEAPON_SKILL" and replaceWeaponSkill then
-                 -- Keep its schema/key only until the equipped-slot section
-                 -- replaces it below. An unreadable redundant stock value
-                 -- must not veto unrelated stats or a verified equipped skill.
-                 label,value="",""
-             else
--                label,value,detail,more,nativeNumber=materialize(raw,identifier,id,readOnlyCombat)
-+                label,value,detail,more,nativeNumber=materialize(raw,identifier,id,readOnlyCombat,key)
-                 if not label or value==nil then
--                    if not readOnlyCombat then return end -- normal mode retains exact stock fallback
-                     local last=prior and prior[key]
-                     label=label or (last and last.label) or (identifier and fallbackLabel(identifier,id)) or text(field(raw,"labelText"))
-                     if not label then return end -- never invent a native schema label
-                     value=last and (last.value.." *") or "—"
--                    detail=last and "Last readable value before combat; not a live measurement."
--                        or "This stat is not readable during combat."
-+                    stale=true
-+                    detail=last and "Last readable value in the current form before combat; not a live measurement."
-+                        or "This stat is not currently readable."
-                     more,nativeNumber=nil,nil
-                 end
-             end
-@@ -319,11 +499,10 @@
-                 if genericHit==nil then genericHit=genericHitTarget() or false end
-                 threshold=genericHit
-             end
--            local reached=not (readOnlyCombat and detail and (detail=="Last readable value before combat; not a live measurement."
--                or detail=="This stat is not readable during combat.")) and hitCaption(value,threshold,nativeNumber) or nil
-+            local reached=not stale and hitCaption(value,threshold,nativeNumber) or nil
-             activeGroup=activeGroup or group(text(_G.STAT_CATEGORY_GENERAL) or "General")
-             local row={key=key,label=label,value=value,hitReached=reached,
--                hitHelp=identifier=="HITCHANCE" or explicitHit[identifier]~=nil,detail=detail,more=more,available=true}
-+                hitHelp=identifier=="HITCHANCE" or explicitHit[identifier]~=nil,detail=detail,more=more,available=true,stale=stale}
-             activeGroup.rows[#activeGroup.rows+1]=row;index[key]=row;found=found+1
-         else
-             return
-@@ -516,14 +695,169 @@
-     UI.weaponLoad=nil
-     if eventFrame then eventFrame:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
- end
--local function rememberReadableStats(o,g,pane,index)
--    if not (o and g and pane and type(index)=="table") then return end
--    local rows={}
-+-- Volatile per-character history. Cache only the positively matching
-+-- form/resource/spec context; a value from another form is not a
-+-- valid last-known measurement for the current form.
-+local function statContext()
-+    local _,class=call(UnitClass,"player")
-+    if not text(class) then return end
-+    local form=number(call(GetShapeshiftFormID))
-+    if not form then form=number(call(GetShapeshiftForm)) end
-+    local _,power=call(UnitPowerType,"player")
-+    if not form or not text(power) then return end
-+    -- A readable nil from the native specialization function means no
-+    -- specialization selected (the stock pane uses it that way). A
-+    -- restricted value or thrown read is NOT evidence of the same spec.
-+    local specKey="none"
-+    local getSpec=field(C_SpecializationInfo,"GetSpecialization")
-+    if type(getSpec)=="function" then
-+        local ok,v=pcall(getSpec)
-+        if not ok or not plain(v) or v~=nil and not number(v) then return end
-+        if v~=nil then specKey=tostring(v) end
-+    elseif class=="DRUID" then
-+        -- Current Forever exposes this public API; an unavailable API
-+        -- leaves an ambiguous Druid cache scope rather than inventing one.
-+        return
-+    end
-+    local talentKey="none"
-+    if type(GetActiveTalentGroup)=="function" then
-+        local ok,v=pcall(GetActiveTalentGroup)
-+        if not ok or not plain(v) or v~=nil and not number(v) then return end
-+        if v~=nil then talentKey=tostring(v) end
-+    end
-+    return class..":"..tostring(form or "none")..":"..(text(power) or "none")..":"..specKey..":"..talentKey
-+end
-+local function statHistory(o,g)
-+    if not o or not g then return end
-+    local h=UI.statHistory
-+    if not h or h.owner~=o or h.guid~=g then
-+        h={owner=o,guid=g,forms={},order={}};UI.statHistory=h
-+    end
-+    return h
-+end
-+local function statPrior(o,g)
-+    local h=UI.statHistory
-+    if not (h and h.owner==o and h.guid==g) then return end
-+    local form=statContext()
-+    local current=form and h.forms[form]
-+    if current then return current.rows,current.schema end
-+end
-+local function rememberReadableStats(o,g,index,schema)
-+    if combatState()~=false or type(index)~="table" then return end
-+    local currentOwner,currentGuid=owner()
-+    if currentOwner~=o or currentGuid~=g then return end
-+    local form=statContext()
-+    local h=form and statHistory(o,g)
-+    if not h then return end
-+    local snap=h.forms[form]
-+    if not snap then
-+        if #h.order>=8 then h.forms[table.remove(h.order,1)]=nil end
-+        snap={rows={},form=form};h.forms[form]=snap;h.order[#h.order+1]=form
-+    end
-     for key,r in pairs(index) do
-         local label,value=text(r.label),text(r.value)
--        if r.available and label and value and value~="—" then rows[key]={label=label,value=value} end
--    end
--    UI.lastReadable={owner=o,guid=g,pane=pane,rows=rows}
-+        if r.available and not r.stale and label and value and value~="—" then snap.rows[key]={label=label,value=value} end
-+    end
-+    if type(schema)=="table" and #schema>0 then snap.schema=schema end
-+    if next(snap.rows) then h.latest=snap end
-+end
-+-- The native stock pane is not initialized, shown, refreshed or touched.
-+-- Its public player category descriptors are read to build an ephemeral
-+-- list and feed the same disposable normal-state stat formatter sink.
-+-- No stock frame pool, ScrollBox or protected UI operations are involved.
-+local function sampleBackgroundStats()
-+    if not isEnabled() or combatState()~=false then return end
-+    local o,g=owner()
-+    if not o then return end
-+    statHistory(o,g)
-+    local startForm=statContext()
-+    local catalog=field(_G,"PAPERDOLL_STATCATEGORIES")
-+    local schema,index,seen={}, {}, {}
-+    local count=0
-+    local spec=number(call(C_SpecializationInfo and C_SpecializationInfo.GetSpecialization))
-+    local role=spec and call(GetSpecializationRoleEnum,spec)
-+    local primary
-+    if spec then
-+        local _,_,_,_,_,p=numbers(C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo,
-+            spec,false,false,nil,call(UnitSex,"player"))
-+        primary=p
-+    end
-+    local function save(key,label,value)
-+        if count>=MAX_STATS or not key or seen[key] or not text(label) or not text(value) then return end
-+        seen[key]=true;count=count+1
-+        index[key]={available=true,label=label,value=value}
-+    end
-+    -- Direct ordinary APIs work even with a lazy-loaded character add-on.
-+    for identifier in pairs(labels) do
-+        local v=directValue(identifier,identifier)
-+        if v then save(identifier,fallbackLabel(identifier),v) end
-+    end
-+    if type(catalog)=="table" then
-+        for _,cat in ipairs(catalog) do
-+            if combatState()~=false then return end
-+            local catUnit=field(cat,"unit")
-+            local name,list=text(field(cat,"categoryName")),field(cat,"stats")
-+            if (catUnit==nil or catUnit=="player") and name and type(list)=="table" then
-+                local began=false
-+                for _,def in ipairs(list) do
-+                    if combatState()~=false then return end
-+                    local identifier,id=field(def,"stat"),number(field(def,"id"))
-+                    local key=identifier and nativeKey({name=identifier,id=id})
-+                    local unit=field(def,"unit");local roles=field(def,"roles")
-+                    local show=unit==nil or unit=="player"
-+                    local preferred=number(field(def,"primary"))
-+                    if show and preferred and spec then show=primary~=nil and preferred==primary end
-+                    if show and type(roles)=="table" then
-+                        show=false
-+                        for _,v in pairs(roles) do if plain(v) and role~=nil and v==role then show=true;break end end
-+                    end
-+                    local predicate=field(def,"showFunc")
-+                    if show and type(predicate)=="function" then local v=call(predicate);show=v~=nil and v~=false end
-+                    if key and show and #schema<MAX_STATS-2 then
-+                        local raw={isHeader=false,name=identifier,id=id,unit="player"}
-+                        local label,value,_,_,numeric=materialize(raw,identifier,id,false,key)
-+                        local hideAt=number(field(def,"hideAt"))
-+                        if not (hideAt and numeric==hideAt) then
-+                            if not began then schema[#schema+1]={isHeader=true,name=name};began=true end
-+                            raw.labelText=label or fallbackLabel(identifier,id)
-+                            schema[#schema+1]=raw
-+                            if text(label) and text(value) then index[key]={available=true,label=label,value=value} end
-+                        end
-+                    end
-+                end
-+            end
-+        end
-+    end
-+    local resistanceHeader=text(_G.STAT_CATEGORY_RESISTANCE)
-+    local began=false
-+    for _,school in ipairs({"Arcane","Fire","Frost","Nature","Shadow"}) do
-+        local key=resistancePrefix..school
-+        local value=directValue(nil,key)
-+        local label=text(_G[resistanceClasses[school]])
-+        if label and value then
-+            save(key,label,value)
-+            if resistanceHeader and #schema<MAX_STATS-2 then
-+                if not began then schema[#schema+1]={isHeader=true,name=resistanceHeader};began=true end
-+                schema[#schema+1]={isHeader=false,atlas=key:sub(7),labelText=label,unit="player"}
-+            end
-+        end
-+    end
-+    local currentOwner,currentGuid=owner()
-+    if currentOwner==o and currentGuid==g and combatState()==false and startForm==statContext() then
-+        rememberReadableStats(o,g,index,schema)
-+    end
-+end
-+local function warmStats(immediate)
-+    if not isEnabled() or combatState()~=false then return end
-+    if immediate then sampleBackgroundStats();return end
-+    if UI.warmPending then return end
-+    local token={};UI.warmPending=token
-+    local function run()
-+        if UI.warmPending~=token then return end
-+        UI.warmPending=nil
-+        if isEnabled() and combatState()==false then sampleBackgroundStats() end
-+    end
-+    if not (C_Timer and type(C_Timer.After)=="function" and pcall(C_Timer.After,.12,run)) then run() end
- end
- local function release(keepChrome)
-     clearWeaponLoad()
-@@ -543,7 +877,7 @@
-         if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton);UI.stockButton.anchor=nil end
-     end
-     UI.groups,UI.index,UI.live,UI.raw,UI.drag,UI.dropActive=nil,nil,nil,nil,nil,nil
--    UI.flowPlan,UI.autoPlacement,UI.combatFrozen,UI.closedProjection,UI.combatReadonly=nil,nil,nil,nil,nil
-+    UI.flowPlan,UI.autoPlacement,UI.combatFrozen,UI.closedProjection,UI.combatReadonly,UI.projectedContext=nil,nil,nil,nil,nil,nil
- end
- 
- local function exactProjection()
-@@ -590,6 +924,8 @@
- end
- 
- local function keepCombatProjection()
-+    local context=statContext()
-+    if not context or UI.projectedContext~=context then return false end
-     local p,ch,paper,pane=exactProjection()
-     if not p then return false end
-     if not (visible(ch) and visible(paper) and visible(pane)) then
-@@ -599,22 +935,9 @@
-         return (UI.combatFrozen==true or UI.closedProjection==true)
-             and closedProjection(ch,paper,pane)
-     end
--    if not UI.combatFrozen then
--        UI.combatFrozen=true;UI.drag=nil
--        if UI.gear then UI.gear:Hide();hideTip(UI.gear) end
--        if UI.stockButton then UI.stockButton:Hide();hideTip(UI.stockButton) end
--        for _,panel in pairs(UI.panels) do
--            if panel.restore then panel.restore:Hide();hideTip(panel.restore) end
--            if panel.collapse then panel.collapse:Hide();hideTip(panel.collapse) end
--            if panel.dropCue then panel.dropCue:Hide() end
--            panel.slider:Hide()
--            for _,card in ipairs(panel.cards) do
--                card.nqtDragging=nil;card.check:Hide();hideTip(card);hideTip(card.check)
--            end
--        end
--        p.combatNote:Show()
--    end
--    return true
-+    -- A visible projection must be freshly reconstructed. A failed read
-+    -- cannot certify previously live values even in the same form.
-+    return false
- end
- 
- local function refreshCombatWeaponRows()
-@@ -1521,7 +1844,7 @@
- local function create(pane,area)
-     local below=area=="below"
-     local p=CreateFrame("Frame",below and "NQTCharacterStatsDropPanel" or "NQTCharacterStatsPanel",pane)
--    if combatState()==true and call(p.IsProtected,p)~=false then return end
-+    if combatState()==true and (call(p.IsProtected,p)~=false or call(p.IsForbidden,p)==true) then return end
-     p.area,p.offset=area,0
-     p:Hide()
-     p:SetFrameLevel(pane:GetFrameLevel()+12)
-@@ -1695,7 +2018,7 @@
-                 if not began then list[#list+1]={category=g.name,categoryKey=g.key,collapsed=folded,attachedTo=g.after};began=true end
-                 if not folded then
-                     list[#list+1]={key=r.key,section=g.key,attachedTo=g.after,label=r.label,value=r.value,hitReached=r.hitReached,hitHelp=r.hitHelp,
--                        detail=r.detail,more=r.more,available=r.available,off=off}
-+                        detail=r.detail,more=r.more,available=r.available,off=off,stale=r.stale}
+ local function recoverNative()
+     if not outOfCombat() or changing or lueurLoaded() or isGamepad() then return end
+@@ -454,9 +481,17 @@
                  end
              end
          end
-@@ -1889,7 +2212,7 @@
-                 labelAt(f.label,f,r.labelX,r.textY,r.labelW,r.labelH,r.label)
-                 labelAt(f.value,f,r.valueX,r.valueY,r.valueW,r.valueH,r.val)
-                 f.label:SetTextColor(unpack((r.off or not r.available) and muted or light))
--                f.value:SetTextColor(unpack((r.off or not r.available) and muted or r.hitReached and hitGreen or bronze))
-+                f.value:SetTextColor(unpack((r.off or not r.available or r.stale) and muted or r.hitReached and hitGreen or bronze))
-             end
-             fill(f.bg,f.color)
-         end
-@@ -1913,20 +2236,58 @@
- local function repaintCombatReadonly()
-     local p=UI.panel
-     local o,g=readonlyCombatPane()
--    if not (p and UI.groups and o==UI.owner and g==UI.guid and call(p.IsProtected,p)==false) then return false end
-+    if not (p and UI.groups and o==UI.owner and g==UI.guid and call(p.IsProtected,p)==false and call(p.IsForbidden,p)~=true) then return false end
-     local w,h=panelBounds(p)
-     if not (w and h and w>=158 and h>=177) or not setPanelBounds(p,w,h,false,false) then return false end
-     local scale=settingScale("characterStatsTextScale",100,160)
-     local density=settingScale("characterStatsLayoutScale",85,150)
--    local groups=sectionLists(false)
-+    local lower=UI.panels and UI.panels.below
-+    local lw,lh,wide,collapsed=panelBounds(lower or {area="below"})
-+    if lw then measurePrimary(p,w,h,scale,density) end
-+    local groups,added=sectionLists(lw~=nil)
-+    local prefs=settings()
-+    local hasLower=false
-+    for _,group in ipairs(added) do
-+        for _,row in ipairs(group.rows) do
-+            if row.available and field(prefs,row.key)~=true then hasLower=true;break end
-+        end
-+        if hasLower then break end
-+    end
-+    UI.dropActive=lw~=nil and hasLower
-+    -- Every combat repaint uses the current schema and checked display
-+    -- values; never reuse a layout whose text or category set is stale.
-+    p.layout=nil
-     p:Show();renderPanel(p,groups,scale,density)
--    if UI.gear then UI.gear:Hide() end
--    if UI.stockButton then UI.stockButton:Hide() end
-+    if UI.gear and call(UI.gear.IsProtected,UI.gear)==false then UI.gear:Hide() end
-+    if UI.stockButton and call(UI.stockButton.IsProtected,UI.stockButton)==false then UI.stockButton:Hide() end
-     if p.collapse then p.collapse:Hide() end
-     if p.restore then p.restore:Hide() end
-     if p.dropCue then p.dropCue:Hide() end
--    local lower=UI.panels and UI.panels.below
--    if lower and call(lower.IsProtected,lower)==false then lower:Hide() end
-+    if UI.dropActive and not collapsed and not lower then
-+        local ok,result=pcall(create,UI.character,"below")
-+        if ok then lower=result end
-+    end
-+    if lower and call(lower.IsProtected,lower)==false and call(lower.IsForbidden,lower)~=true then
-+        local resized=lower.anchorW~=lw or lower.anchorH~=lh
-+        if UI.dropActive and not collapsed and setPanelBounds(lower,lw,lh,wide,false) then
-+            -- Use the existing NQT artwork if securely prepared earlier;
-+            -- a cold combat extension uses its plain NQT-owned backdrop.
-+            -- Do not invoke stock layout proxy utilities in combat.
-+            if resized or not lower.artKey then
-+                lower.trimFloor,lower.trimPad=6,10
-+                lower.bg:ClearAllPoints();lower.bg:SetAllPoints(lower)
-+                for _,list in ipairs({lower.skinJoin,lower.skinCurve,lower.lowerTrim}) do
-+                    for _,t in ipairs(list or {}) do t:Hide() end
-+                end
-+                if lower.innerFoot then lower.innerFoot:Hide() end
-+                lower.artKey=nil
+-        for _,spec in ipairs(cvars)do if cget(spec[1])==nil then return end end
++        for _,spec in ipairs(cvars)do
++            local k=spec[1];local curr=cget(k)
++            if curr==nil then return end
++            local original=retryBaseline and retryBaseline[k]
++            local desired=spec[3] and (tonumber(curr) or -1)>=tonumber(spec[2]) or sameValue(curr,spec[2])
++            if original and not desired and not sameValue(curr,original) then
++                pendingRestore=false;relinquishChangedSettings();return
 +            end
-+            lower.bg:Show()
-+            lower.layout=nil
-+            lower:Show();renderPanel(lower,added,scale,density)
-+            if lower.dropCue then lower.dropCue:Hide() end
-+        else lower:Hide() end
-+    end
-     if p.combatNote then
-         p.combatNote:SetText("* Last known  |  — Unavailable")
-         p.combatNote:Show()
-@@ -1993,50 +2354,28 @@
-     end
- end
- 
--local function refreshCombatExistingValues()
--    local p,ch,paper,pane=exactProjection()
--    if not (p and visible(ch) and visible(paper) and visible(pane)) then return end
--    local cached=UI.lastReadable
--    local prior=cached and cached.owner==UI.owner and cached.guid==UI.guid and cached.pane==pane and cached.rows or nil
--    local _,index=readNative(pane,true,prior)
--    if not index then return end
--    for _,panel in pairs(UI.panels or {}) do
--        if call(panel.IsProtected,panel)==false and visible(panel) then
--            for _,f in ipairs(panel.cards) do
--                local old=f.data
--                local row=old and old.key and index[old.key]
--                if row and visible(f) and call(f.IsProtected,f)==false then
--                    local value=row.hitReached or row.value or "—"
--                    -- The same existing row/frame stays in the exact layout.
--                    -- In combat, an unreadable value is clearly marked stale.
--                    if old.val~=value then
--                        old.value,old.val,old.hitReached=row.value,value,row.hitReached
--                        f.value:SetText(value)
--                        f.value:SetTextColor(unpack(row.hitReached and hitGreen or bronze))
--                    end
--                end
--            end
--        end
--    end
--    if p.combatNote then p.combatNote:SetText("* Last known  |  — Unavailable") end
--end
- local function showCombatReadonly()
-     local o,g,pane=readonlyCombatPane()
-     if not o or UI.stockMode then return false end
-     if UI.owner~=o or UI.guid~=g then
-         release();UI.owner,UI.guid,UI.edit,UI.stockMode=o,g,false,false
--        UI.lastReadable=nil
--    end
--    local cached=UI.lastReadable
--    local prior=cached and cached.owner==o and cached.guid==g and cached.pane==pane and cached.rows or nil
--    local groups,index,live=readNative(pane,true,prior)
-+        resetScroll()
-+    end
-+    local context=statContext()
-+    local prior,schema=statPrior(o,g)
-+    local groups,index,live=readNative(pane,true,prior,schema)
-+    -- A same-character, same-form ordinary backup schema is valid for
-+    -- display only when the first native open has not yet populated it.
-+    if not groups and type(schema)=="table" then groups,index,live=readNative({elementData=schema},true,prior) end
-     if not groups then return false end
--    if not UI.panel then create(pane,"side") end
--    if not (UI.panel and call(UI.panel.IsProtected,UI.panel)==false) then return false end
-+    if not UI.panel then pcall(create,pane,"side") end
-+    if not (UI.panel and call(UI.panel.IsProtected,UI.panel)==false and call(UI.panel.IsForbidden,UI.panel)~=true) then return false end
-     UI.groups,UI.index,UI.live,UI.raw=groups,index,live,field(pane,"elementData")
--    UI.edit,UI.dropActive,UI.combatFrozen,UI.combatReadonly=false,false,true,true
--    UI.panel.layout=nil;UI.drag=nil
--    return repaintCombatReadonly()
-+    UI.edit,UI.combatFrozen,UI.combatReadonly=false,true,true
-+    UI.flowPlan=nil;UI.panel.layout=nil;UI.drag=nil
-+    local shown=repaintCombatReadonly()
-+    if shown then UI.projectedContext=context end
-+    return shown
- end
- refresh=function(nativeUpdated)
-     if not isEnabled() or UI.refreshing then return end
-@@ -2044,13 +2383,7 @@
-     if combat~=false then
-         clearWeaponLoad()
-         if combat~=true then release();return end
--        if UI.combatReadonly then
--            if not showCombatReadonly() and not keepCombatProjection() then release() end
--        else
--            if keepCombatProjection() then
--                if nativeUpdated then refreshCombatExistingValues() end
--            elseif not showCombatReadonly() then release() end
--        end
-+        if not showCombatReadonly() and not keepCombatProjection() then release() end
-         return
-     end
-     if not nativeUpdated and parkClosedProjection() then return end
-@@ -2066,7 +2399,6 @@
-         local pausedStock=UI.pausedStock
-         UI.pausedStock=nil
-         UI.owner,UI.guid=o,g
--        UI.lastReadable=nil
-         UI.stockMode=pausedStock~=nil and pausedStock.owner==o and pausedStock.guid==g
-         UI.edit=false;resetScroll();release()
-     end
-@@ -2081,14 +2413,16 @@
-     local equipment=showEquippedSkills()==true
-     -- Sliders only reflow the existing snapshot. The real stock update
-     -- callback can repeat with the same table, so it forces a fresh read.
--    if not nativeUpdated and UI.groups and raw==UI.raw and UI.equippedSkillOption==equipment then repaint();return end
-+    if not nativeUpdated and UI.groups and raw==UI.raw and UI.equippedSkillOption==equipment and UI.projectedContext~=nil and UI.projectedContext==statContext() then repaint();return end
-     UI.refreshing=true
-     clearWeaponLoad()
--    local groups,index,live,retry=readNative(UI.stock)
-+    local prior=statPrior(o,g)
-+    local groups,index,live,retry=readNative(UI.stock,false,prior)
-     if groups then
-         if not UI.panel then create(UI.stock,"side") end
-         UI.groups,UI.index,UI.live,UI.raw,UI.equippedSkillOption=groups,index,live,raw,equipment
--        rememberReadableStats(o,g,UI.stock,index)
-+        UI.projectedContext=statContext()
-+        rememberReadableStats(o,g,index,copySchemaRows(raw))
-         invalidate()
-         UI.panel:Show()
-         repaint()
-@@ -2123,6 +2457,7 @@
-     -- native reinitialization, equipment interactions, or parallel stat polling.
-     local ok=pcall(hooksecurefunc,pane,"UpdateStats",function(self)
-         if self==UI.stock and isEnabled() then
-+            if combatState()==false then warmStats(false) end
-             if UI.combatFrozen or hasVisibleOwner() then refresh(true)
-             elseif UI.closedProjection then release() end
++        end
+         local allowed=recoveryPermit()
+-        if allowed==false then initialRetry=false;return end
++        if allowed==false then initialRetry=false;retryDormant=true;return end
+         if not allowed then return end
+         started=false;initialRetry=false
+         apply()
+@@ -568,6 +603,10 @@
+     if read(UnitIsGameObject,unit)~=true then return nil end
+     prepareCursor()
+     if not probe or type(SetUnitCursorTexture)~="function" then return nil end
++    -- Reused native cursor probes can retain the previous target's art
++    -- during a handoff. Clear only our own scratch texture before asking
++    -- the native API to paint the current unit.
++    if type(probe.SetTexture)=="function" and not pcall(probe.SetTexture,probe,nil) then return nil end
+     local called,hasCursor=pcall(SetUnitCursorTexture,probe,unit,nil,true,false)
+     if not called or not ordinary(hasCursor) or type(hasCursor)~="boolean" then return nil end
+     local kind,blocked
+@@ -584,7 +623,13 @@
+             refreshCursorIDs(true)
+             kind,blocked=classifyArt(raw)
          end
-@@ -2208,22 +2543,51 @@
-     UI.live=UI.live+insertWeaponSkills(UI.groups,UI.index,retry.position,retry.after,retry.data)
-     invalidate();repaint()
+-        if kind=="herb" or kind=="ore" then return kind,blocked end
++        if kind=="herb" or kind=="ore" then
++            local exact=catalogKind(unit,true)
++            -- Two contradictory ordinary category receipts are not
++            -- permission to draw for the wrong learned profession.
++            if exact and exact~=kind then return nil end
++            return kind,blocked
++        end
+     end
+     -- No stale probe texture read after false; no fallback on a secret
+     -- cursor/identity. A conflicting explicit category requires exact ID.
+@@ -597,9 +642,9 @@
+ local function plateFor(unit)
+     local p=read(C_NamePlate and C_NamePlate.GetNamePlateForUnit,unit,false)
+     if not p or method(p,"IsForbidden")~=false or method(p,"IsShown")~=true then return nil end
+-    if method(p,"IsVisible")==false then return nil end
++    if method(p,"IsVisible")~=true then return nil end
+     local alpha=method(p,"GetEffectiveAlpha")
+-    if type(alpha)=="number" and alpha<=0 then return nil end
++    if type(alpha)~="number" or not (alpha>0 and alpha<=1) then return nil end
+     return p
  end
-+local statEvents={
-+    PLAYER_EQUIPMENT_CHANGED=true,PLAYER_LEVEL_UP=true,UPDATE_SHAPESHIFT_FORM=true,UPDATE_SHAPESHIFT_FORMS=true,
-+    PLAYER_TALENT_UPDATE=true,ACTIVE_TALENT_GROUP_CHANGED=true,PLAYER_SPECIALIZATION_CHANGED=true,
-+    UNIT_STATS=true,UNIT_ATTACK_POWER=true,UNIT_RANGED_ATTACK_POWER=true,UNIT_DAMAGE=true,
-+    UNIT_MAXHEALTH=true,UNIT_MAXPOWER=true,COMBAT_RATING_UPDATE=true,PLAYER_DAMAGE_DONE_MODS=true,
-+    UNIT_RESISTANCES=true,UNIT_ATTACK_SPEED=true,UNIT_SPELL_HASTE=true,UNIT_DISPLAYPOWER=true,
-+}
-+local function queueStatRepaint()
-+    if UI.statRepaintPending or not visible(UI.character) then return end
-+    local token={};UI.statRepaintPending=token
-+    local o,g=owner()
-+    local function run()
-+        if UI.statRepaintPending~=token then return end
-+        UI.statRepaintPending=nil
-+        local a,b=owner()
-+        if o==a and g==b and isEnabled() and visible(UI.character) then refresh(true) end
-+    end
-+    if not (C_Timer and type(C_Timer.After)=="function" and pcall(C_Timer.After,.12,run)) then run() end
+ local function sameNativeObject(a,b)
+@@ -628,6 +673,45 @@
+     end
+     visibleUnits=fresh
+ end
++local function removePending(unit)
++    if pendingUnits[unit] then pendingUnits[unit]=nil;pendingCount=pendingCount-1 end
 +end
- local function event(_,ev,name,ok)
-     if ev=="ITEM_DATA_LOAD_RESULT" then UI.settleWeaponLoad(name,ok);return end
-     if ev=="ADDON_LOADED" and name~="Blizzard_UIPanels_Game" then return end
--    if ev=="PLAYER_REGEN_DISABLED" then UI.combatEvent=true;refresh();return end
-+    if ev=="PLAYER_REGEN_DISABLED" then UI.combatEvent=true;UI.warmPending=nil;refresh();return end
-     if ev=="PLAYER_REGEN_ENABLED" then
-         UI.combatEvent=nil
--        if UI.combatFrozen then refresh(true);return end
--    end
--    if ev=="SKILL_LINES_CHANGED" or ev=="PLAYER_EQUIPMENT_CHANGED" then
--        if ev=="PLAYER_EQUIPMENT_CHANGED" and name~=16 and name~=17 and name~=18 then return end
-+        warmStats(true)
-+        refresh(true)
-+        return
++local function ordinaryNonObject(unit)
++    local guid,ok=identityValue(UnitGUID,unit)
++    if not ok or type(guid)~="string" then return false end
++    local kind=guid:match("^([%a]+)%-")
++    return kind=="Player" or kind=="Creature" or kind=="Pet" or kind=="Vehicle"
++end
++local function queuePending(unit)
++    -- Only actual native ADD event tokens. An initially absent object bit
++    -- can settle on the next frames; never scan arbitrary unit IDs.
++    if pendingUnits[unit] or ordinaryNonObject(unit) then return end
++    if pendingCount>=48 then
++        local oldest,index
++        for token,row in pairs(pendingUnits)do
++            if not index or row.serial<index then oldest,index=token,row.serial end
++        end
++        if oldest then removePending(oldest) end
 +    end
-+    if ev=="SKILL_LINES_CHANGED" or statEvents[ev] then
-+        if ev:sub(1,5)=="UNIT_" or ev=="PLAYER_SPECIALIZATION_CHANGED" then
-+            if name~="player" then return end
++    pendingSerial=pendingSerial+1
++    pendingUnits[unit]={left=8,serial=pendingSerial};pendingCount=pendingCount+1
++end
++local function reconcilePending(force)
++    -- At most 48 event tokens, every quarter second for two seconds; no
++    -- indefinite polling and no broader native enumeration.
++    if pendingCount==0 or not force and pendingElapsed<.25 then return end
++    pendingElapsed=0
++    for token,row in pairs(pendingUnits)do
++        if read(UnitIsGameObject,token)==true then
++            visibleUnits[token]=plateFor(token) or true
++            removePending(token)
++        elseif ordinaryNonObject(token) then removePending(token)
++        else
++            row.left=row.left-1
++            if row.left<=0 then removePending(token) end
 +        end
-         local combat=combatState()
--        if combat==true then clearWeaponLoad();refreshCombatWeaponRows()
--        elseif combat==false and showEquippedSkills() and canOverlay() and not UI.stockMode then refresh(true)
--        elseif UI.closedProjection then release() end
-+        if combat==false then
-+            warmStats(false)
-+            if canOverlay() and not UI.stockMode then queueStatRepaint()
-+            elseif UI.closedProjection then release() end
-+        elseif combat==true then
-+            clearWeaponLoad()
-+            queueStatRepaint()
-+        end
-         return
-     end
-+    if ev=="PLAYER_ENTERING_WORLD" or ev=="ADDON_LOADED" then warmStats(true) end
-     AT.RefreshCharacterStats()
++    end
++end
+ local function candidate(u,p,requireReach)
+     if not p or read(UnitIsGameObject,u)~=true then return nil end
+     if requireReach and read(UnitIsInInteractRange,u)~=true then return nil end
+@@ -635,8 +719,13 @@
+     if k and eligibleKind(k) then return u,p,k,b end
  end
- 
-@@ -2240,7 +2604,7 @@
-             UI.pausedStock=nil
-         end
-         UI.owner,UI.guid,UI.edit,UI.stockMode,UI.combatEvent=nil,nil,false,false,nil
--        UI.lastReadable=nil
-+        UI.statHistory,UI.warmPending,UI.statRepaintPending=nil,nil,nil
-         resetScroll();release()
-         return
+ local function resolve()
+-    local soft=read(UnitIsGameObject,SOFT)
+-    -- Restricted or unavailable identity is not permission to search around it.
++    if type(UnitIsGameObject)~="function" then return nil end
++    local soft,readable=identityValue(UnitIsGameObject,SOFT)
++    -- A native no-unit result can be ordinary nil rather than false. Only
++    -- normalize it when UnitExists affirmatively confirms absence; secret
++    -- or failed queries are never permission to use a different object.
++    if not readable then return nil end
++    if soft==nil and read(UnitExists,SOFT)==false then soft=false end
+     if type(soft)~="boolean" then return nil end
+     if soft then
+         local u,p,k,b=candidate(SOFT,plateFor(SOFT),false)
+@@ -806,7 +895,7 @@
+ end
+ local function hide()
+     if combatMarker then pcall(combatMarker.Hide,combatMarker);pcall(combatMarker.ClearAllPoints,combatMarker) end
+-    if marker and activePlate then
++    if marker and (activeMode=="world" or method(marker,"IsShown")==true) then
+         pcall(marker.Hide,marker)
+         if outOfCombat() then pcall(marker.ClearAllPoints,marker) end
      end
-@@ -2250,13 +2614,12 @@
+@@ -846,22 +935,39 @@
+     end)
+     return ok
+ end
+-local function show(unit,p,blocked)
++local function show(unit,p,blocked,forceScreen)
+     local key=AT.GetGathererStyle()
+     local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
+     local combat=read(InCombatLockdown)
+     if type(combat)~="boolean" then hide();return end
+-    local mode=combat and "combat" or "world"
+-    if combat then
++    -- If the previous native frame was recycled/restricted, the ordinary
++    -- native center can still support the same addon-owned screen overlay
++    -- used in combat. Never retry parenting to a restricted native frame.
++    local screen=combat or forceScreen==true or activeMode=="screen" and activePlate==p
++    local mode=combat and "combat" or screen and "screen" or "world"
++    if screen then
+         if not screenPoint(p) then hide();return end
+-        if not combatMarker then combatMarker=newMarker();if combatMarker.SetFrameStrata then combatMarker:SetFrameStrata("MEDIUM") end end
+-    elseif not marker then marker=newMarker() end
++        if not combatMarker then
++            local ok,f=pcall(newMarker);if not ok or not f then hide();return end
++            combatMarker=f
++            if combatMarker.SetFrameStrata then pcall(combatMarker.SetFrameStrata,combatMarker,"MEDIUM") end
++        end
++    elseif not marker then
++        local ok,f=pcall(newMarker);if not ok or not f then hide();return end
++        marker=f
++    end
+     if activeMode~=mode then hide() end
+-    local m=combat and combatMarker or marker
++    local m=screen and combatMarker or marker
++    local function failed()
++        pcall(m.Hide,m);hide()
++        -- Positive ordinary screen center is the sole fallback. No
++        -- protected reparent, force-show or guessed coordinate.
++        if not screen and method(m,"IsVisible")~=true and screenPoint(p) then show(unit,p,blocked,true) end
++    end
+     if activePlate~=p or activeUnit~=unit or activeStyle~=key or activeMode~=mode or m.markerSize~=size or m.markerOffset~=offset then
+         local ok=pcall(function()
+             m:Hide();m:ClearAllPoints();m:SetSize(size,size)
+-            if not combat then
++            if not screen then
+                 m:SetParent(p);m:SetPoint("CENTER",p,"CENTER",0,offset+(key=="arrow" and arrowY(size) or 0))
+                 local level=method(p,"GetFrameLevel")
+                 if type(level)=="number" then m:SetFrameLevel(level+1) end
+@@ -870,26 +976,29 @@
+             f:ClearAllPoints();f:SetPoint("CENTER",m,"CENTER",0,0)
+             m.markerSize,m.markerOffset=size,offset
+         end)
+-        if not ok then pcall(m.Hide,m);hide();return end
++        if not ok then failed();return end
+         activePlate,activeUnit,activeStyle,activeMode=p,unit,key,mode
      end
-     eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
-     eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
-+    for ev in pairs(statEvents) do pcall(eventFrame.RegisterEvent,eventFrame,ev) end
-     if showEquippedSkills() then
-         eventFrame:RegisterEvent("SKILL_LINES_CHANGED")
--        eventFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+-    if combat then
++    if screen then
+         local t=read(GetTime)
+         if not combatPosition(m,p,key,size,offset,type(t)=="number" and t or nil) then hide();return end
      else
-         clearWeaponLoad()
-         eventFrame:UnregisterEvent("SKILL_LINES_CHANGED")
--        eventFrame:UnregisterEvent("PLAYER_EQUIPMENT_CHANGED")
+         local opaque=visibleAlpha(p)
+-        if m.SetIgnoreParentAlpha then m:SetIgnoreParentAlpha(opaque) else opaque=false end
++        if m.SetIgnoreParentAlpha then
++            if not pcall(m.SetIgnoreParentAlpha,m,opaque) then failed();return end
++        else opaque=false end
+         m.ownOpaque=opaque
      end
-     eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-     eventFrame:RegisterEvent("GAME_PAD_ACTIVE_CHANGED")
-@@ -2264,5 +2627,8 @@
-     eventFrame:RegisterEvent("UI_SCALE_CHANGED")
-     if attach() then eventFrame:UnregisterEvent("ADDON_LOADED")
-     else eventFrame:RegisterEvent("ADDON_LOADED") end
-+    local o,g=owner()
-+    local history=UI.statHistory
-+    if o and (not history or history.owner~=o or history.guid~=g or not history.latest) then warmStats(true) end
-     refresh()
+     local inRange=read(UnitIsInInteractRange,unit)
+-    m:SetAlpha(blocked and .70 or inRange==false and .95 or 1)
+-    m:Show()
++    if not pcall(m.SetAlpha,m,blocked and .70 or inRange==false and .95 or 1)
++        or not pcall(m.Show,m) then failed();return end
  end
+ local function evaluate()
+     if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then hide();return end
+     local combat=read(InCombatLockdown)
+     if type(combat)~="boolean" or not started and not combat then hide();return end
+     if professionDirty then refreshProfessions() end
++    reconcilePending(false)
+     local u,p,k,blocked,resolution=resolve()
+     if not u or not k then hide();return end
+     show(u,p,blocked)
+@@ -897,6 +1006,7 @@
+ end
+ local function tick(_,dt)
+     elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt;reseedElapsed=reseedElapsed+dt
++    pendingElapsed=pendingElapsed+dt
+     if professionElapsed>=.5 then professionDirty=true end
+     if not enabled() or not inWorld or lueurLoaded() or isGamepad() then
+         hide(); if not enabled() then watch:SetScript("OnUpdate",nil) end
+@@ -904,6 +1014,7 @@
+     end
+     if cvarElapsed>=.50 then
+         cvarElapsed=0
++        retryReadiness()
+         if sessionPaused then
+             if not nativeAvailable() then hide();return end
+             sessionPaused=false
+@@ -922,15 +1033,16 @@
+     if reseedElapsed>=1 then
+         reseedElapsed=0
+         if not activePlate or activeResolution=="unique" then
+-            local soft=read(UnitIsGameObject,SOFT)
+-            if type(soft)=="boolean" then seedVisibleObjects();evaluate() end
+-        end
+-    end
+-    local m=activeMode=="combat" and combatMarker or marker
++            local soft,readable=identityValue(UnitIsGameObject,SOFT)
++            if readable and (type(soft)=="boolean" or soft==nil and read(UnitExists,SOFT)==false) then seedVisibleObjects();evaluate() end
++        end
++    end
++    local screen=activeMode=="combat" or activeMode=="screen"
++    local m=screen and combatMarker or marker
+     if activePlate and m then
+         local currentCombat=read(InCombatLockdown)
+         if type(currentCombat)~="boolean" or currentCombat~=(activeMode=="combat") then hide();return end
+-        if activeMode=="combat" then
++        if screen then
+             local t=read(GetTime)
+             if not combatPosition(m,activePlate,activeStyle,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),type(t)=="number" and t or nil) then hide();return end
+         elseif m.ownOpaque and not visibleAlpha(activePlate) then hide();return
+@@ -944,7 +1056,7 @@
+         end
+         -- Every shape gets a soft glow pulse using one texture-alpha write.
+         -- Core opacity remains constant and ring/triangle positions remain fixed.
+-        pulseGlow(m.art[activeStyle],read(GetTime))
++        if not pcall(pulseGlow,m.art[activeStyle],read(GetTime)) then hide();return end
+     end
+ end
+ function AT.SetGathererStyle(key)
+@@ -973,10 +1085,15 @@
+     if reset then
+         sessionPaused=false;pausedNotice=false;initialRetry=false;restorePendingNotice=false;pendingRestore=false
+         recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
++        retryDormant,retryHadUnready,retryBaseline=false,false,nil
+         cursorIDAttempts,cursorIDRetryAt=0,0
+     end
+     hide()
+-    if not enabled() then initialRetry=false;watch:SetScript("OnUpdate",nil);restore();return end
++    if not enabled() then
++        initialRetry=false;retryDormant,retryHadUnready,retryBaseline=false,false,nil
++        pendingUnits,pendingCount,pendingElapsed={},0,0
++        watch:SetScript("OnUpdate",nil);restore();return
++    end
+     if lueurLoaded() then
+         watch:SetScript("OnUpdate",nil)
+         if reset then notify("Gatherer is paused while Lueur is loaded. Disable Lueur in AddOns and restart WoW to prevent duplicate markers.") end
+@@ -984,7 +1101,12 @@
+     end
+     watch:SetScript("OnUpdate",tick)
+     if sessionPaused and nativeAvailable() then sessionPaused=false end
+-    if not sessionPaused then local wasStarted=started;apply();if started and (not wasStarted or reset) then seedVisibleObjects() end;evaluate() end
++    local rearmed=retryReadiness()
++    if not sessionPaused then
++        local wasStarted=started;apply();if started and (not wasStarted or reset) then seedVisibleObjects() end
++        evaluate()
++        if rearmed and initialRetry and not activePlate then recoverNative();evaluate() end
++    end
+ end
+ function AT.InitGatherer()
+     if watch then return end
+@@ -995,19 +1117,24 @@
+             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
+             return
+         elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
+-            if not enabled() or read(UnitIsGameObject,unit)~=true then return end
+-            visibleUnits[unit]=plateFor(unit) or true
++            if not enabled() then return end
++            if read(UnitIsGameObject,unit)==true then
++                removePending(unit);visibleUnits[unit]=plateFor(unit) or true
++            else queuePending(unit) end
+         elseif event=="NAME_PLATE_UNIT_REMOVED" and ordinary(unit) and type(unit)=="string" then
+-            local old=visibleUnits[unit];visibleUnits[unit]=nil
+-            if not old then return end
+-            if unit==activeUnit or old==activePlate or activePlate and method(activePlate,"IsShown")~=true then hide() end
++            local old=visibleUnits[unit];visibleUnits[unit]=nil;removePending(unit)
++            -- The direct soft-interact marker may predate its ADD token.
++            -- A matching native removal (or loss of the exact positive
++            -- active plate) clears it immediately even without a cache row.
++            if activePlate and (unit==activeUnit or old==activePlate
++                or method(activePlate,"GetUnit")==unit or plateFor(activeUnit)~=activePlate) then hide() end
+             return
+         elseif event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then
+             professionDirty=true
+             if enabled() then evaluate() else hide() end
+             return
+         elseif event=="PLAYER_LOGOUT" then hide();restore();return
+-        elseif event=="PLAYER_LEAVING_WORLD" then inWorld=false;visibleUnits={};learnedGathering={};professionDirty=true;hide();return
++        elseif event=="PLAYER_LEAVING_WORLD" then retryReadiness();inWorld=false;visibleUnits={};pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
+         elseif event=="PLAYER_REGEN_DISABLED" then hide();evaluate();return
+         elseif event=="PLAYER_ENTERING_WORLD" then inWorld=true;cursorIDAttempts,cursorIDRetryAt=0,0;AT.RefreshGatherer();if enabled() and started then seedVisibleObjects();evaluate() end;return
+         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_INTERFACE_STYLE_CHANGED" then AT.RefreshGatherer();return
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -835,8 +397,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2364
-+## Version: 1.5.2365
+-## Version: 1.5.2365
++## Version: 1.5.2366
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal

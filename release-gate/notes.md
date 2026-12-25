@@ -1,10 +1,11 @@
-# Nexus Quest Tools 1.5.2365 — WoW Forever
+# Nexus Quest Tools 1.5.2366 — WoW Forever
 
-## Character panel — combat-safe stat values and complete layout
-- Warm a character/form-scoped, session-only display snapshot while permitted and out of combat, even when the character sheet has never been opened. Reconcile safe public values when readable; mark same-context cached values as last known and leave restricted or unknown values unavailable instead of guessing.
-- Rebuild both addon-owned character stat sections, including the lower Weapons/Modifiers panel, during a cold in-combat open. Keep the native stock frame unchanged and preserve the existing wide/compact settings.
-- Respect native form, resource and specialization boundaries, current stat identifiers and exact movement mode. Never substitute a previous form's numeric values or another movement mode's speed; secret values are not read or converted, and restricted combat formatter calls are not attempted.
-- Independently tested first combat open after hidden login, empty native stat list, same-form cache, a new character/form, lower panel layout, live public stat precedence and unreadable swim speed. Combat-locked live-only values remain subject to Blizzard restrictions.
+## Gatherer marker recovery
+- Recover automatically when a transiently unavailable native object provider returns, including after combat, using bounded lifecycle retries while respecting changes to tracking settings made by the player or another addon.
+- Replace stale object anchors with supported, ordinary native screen-position evidence where available. Recover late object-nameplate identification and discard recycled or removed objects immediately instead of leaving the marker stalled.
+- Distinguish a confirmed ordinary absence of a soft target from unreadable restricted data. Reject contradictory profession, exact object/cursor identity, and secret visibility; positively identified NPC/player crowd events do not starve gathering-object detection.
+- Preserve profession filtering, native maximum distance, combat restrictions, all existing HD arrow/circle/triangle art, saved colors, sizes and preview.
+- Reproduced intermittent stale-parent, delayed add, ordinary absence, rejected initialization, recycled event and cursor cases offline. No automated gathering, interaction or protected data access.
 
 ## Verification
 - 377 exact file paths, 343 Lua 5.1 modules compile, deterministic archive and reversible source patch.
