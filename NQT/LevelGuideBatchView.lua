@@ -3851,6 +3851,9 @@ local forecastResource71619={
     [98915]={50,60,16606,0,"ffffffffffffffff","Theramore Advanced Care Package",{{6,2799,5}}},
 }
 local function resourceDefinition71619(q,d,build)
+    local clan=read(AT.GetLevelGuideCentaurForecastRule,q,d,build)
+    if clan and clan[9]>0 and clan[10]>0 then return {{6,clan[9],clan[10]}} end
+    if not clan and read(AT.IsLevelGuideCentaurForecastKnownID,q,build) then return false end
     local r=build==71619 and forecastResource71619[q]
     if not r then return end
     if not (d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
@@ -4021,6 +4024,24 @@ local forecastTransfer71619={
     [93773]={54,58,616,0,"ffffffffffffffff","The Pact",3699}, -- https://questing.wiki/wow-forever/quests/93773/
 }
 function AT.GetLevelingForecastTransferMinutes(record,d,build,side)
+    local dust=record and not record.held and read(AT.GetLevelGuideDustwallowForecast,record.id,d,build)
+    if dust and dust[12]==side and type(dust[10])=="number" and record.name==d[9] and record.level==d[2] then
+        return dust[10]/420
+    end
+    if side==1 and record and not record.held then
+        local story=read(AT.GetLevelGuideAllianceStoryForecast,record.id,d,build)
+        if story and type(story[10])=="number" and story[10]>0 and record.name==d[9] and record.level==d[2] then
+            return story[10]/420 -- same-world direct chart, not route promise
+        end
+    end
+    if side==1 and record and not record.held then
+        local z=read(AT.GetLevelGuideZinMalorForecast,record.id,d,build)
+        if z and type(z[10])=="number" and record.name==d[9] and record.level==d[2] then return z[10]/420 end
+    end
+    if record and not record.held then
+        local r=read(AT.GetLevelGuideDarrowshireForecast,record.id,d,build)
+        if r and type(r[9])=="number" and r[9]>0 and record.name==d[9] and record.level==d[2] then return r[9]/420 end
+    end
     if side==2 and record and not record.held then
         local h=read(AT.GetLevelGuideHordeFieldHandoffForecast,record.id,d,build)
         if h and h[10]~="unknown" and h[11]>0 and record.name==d[9] and record.level==d[2] then return h[11]/420 end
@@ -4162,6 +4183,40 @@ do
         local smith=read(AT.GetLevelGuideMithrilForecastRule,record.id,data,build)
         if smith and record.id==2757 then return nil,"unknown" end -- cross-continent route/time not measured
         local base=dungeon and 15 or 3
+        local dust=read(AT.GetLevelGuideDustwallowForecast,record.id,data,build)
+        if dust and dust[12]==side and record.name==data[9] and record.level==data[2] then
+            if dust[11]=="unknown" or record.held then return nil,"unknown" end
+            return base+dust[10]/420,"model"
+        end
+        local story=side==1 and read(AT.GetLevelGuideAllianceStoryForecast,record.id,data,build)
+        if story and record.name==data[9] and record.level==data[2] then
+            if story[11]=="unknown" then return nil,"unknown" end
+            if story[11]=="handoff" then
+                if record.held then return nil,"unknown" end
+                return base+story[10]/420,"model"
+            end
+            -- Collection work adds its ordinary modeled objective effort
+            -- plus the source-backed starter/end approach where recorded.
+        end
+        local zin=side==1 and read(AT.GetLevelGuideZinMalorForecast,record.id,data,build)
+        if zin and record.name==data[9] and record.level==data[2] then
+            -- Cross-zone/continental and instance/material acquisition
+            -- have no reliable measured duration. Do not treat a long
+            -- supplied-item delivery as a generic one-item collection.
+            if zin[10]==false then return nil,"unknown" end
+            if type(zin[10])=="number" and not record.held then
+                return base+zin[10]/420,"model" -- direct local chart only
+            end
+        end
+        local darrowshire=read(AT.GetLevelGuideDarrowshireForecast,record.id,data,build)
+        if darrowshire and record.name==data[9] and record.level==data[2] then
+            -- Unknown group battle, skull conversion effort, conflicting
+            -- older travel locations: keep XP but no invented solo timing.
+            if darrowshire[9]==false then return nil,"unknown" end
+            if type(darrowshire[9])=="number" and not record.held then
+                return base+darrowshire[9]/420,"model" -- supplied item, direct chart approach only
+            end
+        end
         local training=not record.held and read(AT.GetLevelGuideFlightTrainingForecast,record.id,data,build)
         if training and side==training[6] and record.name==data[9] and record.level==data[2] then
             -- Supplied items and conversation/local handoffs have no
@@ -4194,6 +4249,11 @@ do
             end
         end
         local challenge=id(playerLevel) and id(record.level) and 1+.14*math.max(0,record.level-playerLevel-3) or 1
+        if story and record.id==98 and not record.held then
+            -- Current Forever Wowhead observed 88.33% ring drop.
+            -- Expected kill effort, not guaranteed drop or spawn wait.
+            return (base+.5/.8833)*challenge+transfer,"model"
+        end
         local shendar=read(AT.GetLevelGuideShendarForecast,record.id,data,build)
         if shendar and not record.held and record.name==data[9] and record.level==data[2] then
             if record.id==92514 or record.id==93461 then return 3,"model" end -- local conversations
@@ -4401,6 +4461,14 @@ do
             end
         end
     end
+    function AT.ReadLevelGuideForecastFactionReaction(id)
+        local f=read(C_Reputation and C_Reputation.GetFactionDataByID,id)
+        if ordinary(f) and type(f)=="table" and ordinary(f.factionID)
+            and f.factionID==id and ordinary(f.isHeader) and f.isHeader==false and ordinary(f.reaction)
+            and type(f.reaction)=="number" and f.reaction>=1 and f.reaction<=8
+            and f.reaction%1==0 then return f.reaction end
+        return false
+    end
     function AT.GetLevelingTop10ZoneTotals(snapshot,scope)
         local result={}
         if not AT.IsLevelingTop10SnapshotEligible(snapshot) then return result end
@@ -4411,6 +4479,14 @@ do
         if build~=71542 and build~=71619 then return result end
         local byName,byMap,records,witnesses,forecastNodes={},{},{},{},{}
         local resourceReactions,purse={},nil
+        local function resourceReaction(id)
+            local reaction=resourceReactions[id]
+            if reaction==nil then
+                reaction=AT.ReadLevelGuideForecastFactionReaction(id)
+                resourceReactions[id]=reaction
+            end
+            return reaction
+        end
         local purseRead=false
         snapshot.levelingForecastMoneyRelevant=nil
         local forecastMaterialCounts={}
@@ -4430,15 +4506,7 @@ do
                             and coins<=9007199254740991 and coins%1==0 then purse=coins end
                     end
                 elseif r[1]==6 then
-                    local reaction=resourceReactions[r[2]]
-                    if reaction==nil then
-                        local f=read(C_Reputation and C_Reputation.GetFactionDataByID,r[2])
-                        if ordinary(f) and type(f)=="table" and ordinary(f.factionID)
-                            and f.factionID==r[2] and ordinary(f.isHeader) and f.isHeader==false and ordinary(f.reaction)
-                            and type(f.reaction)=="number" and f.reaction>=1 and f.reaction<=8
-                            and f.reaction%1==0 then reaction=f.reaction else reaction=false end
-                        resourceReactions[r[2]]=reaction
-                    end
+                    local reaction=resourceReaction(r[2])
                     if reaction==false or reaction<r[3] then covered=false end
                 end
             end
@@ -4493,6 +4561,41 @@ do
                     and (q.held or q.status=="Pick up") and safeTitle(q.name) and id(q.min) and id(q.level) then
                     records[q.id]={place=p,record={id=q.id,name=q.name,min=q.min,level=q.level,
                         held=q.held,offered=q.status=="Pick up",top10Eligible=true}}
+                end
+            end
+        end
+        -- The rival-clan quests are a single coherent plan, not two
+        -- simultaneous payouts. Choose a unique observed Friendly clan, or
+        -- a unique held clan quest when standings do not select one. Do not
+        -- infer allegiance from a tooltip, historical completion or atWar.
+        snapshot.levelingForecastCentaurStanding=nil
+        local centaurMaps,clanRows,heldClan,heldConflict={}, {},nil,false
+        if build==71619 then
+            for qid,entry in pairs(records) do
+                local d=(AT.ForeverLevelGuideQuests or {})[qid]
+                local r=read(AT.GetLevelGuideCentaurForecastRule,qid,d,build)
+                if r and r[9]>0 then
+                    clanRows[qid]=r;if id(entry.place.map) then centaurMaps[entry.place.map]=true end
+                    local held=entry.record.held and snapshot.listedQuestIDs and snapshot.listedQuestIDs[qid]
+                    if held and r[12]~="repeat" then
+                        if heldClan and heldClan~=r[9] then heldConflict=true else heldClan=r[9] end
+                    end
+                end
+            end
+            if next(clanRows) then
+                local gel,mag=resourceReaction(92),resourceReaction(93)
+                local gelFriendly=gel~=false and gel>=5
+                local magFriendly=mag~=false and mag>=5
+                local choice=gelFriendly~=magFriendly and (gelFriendly and 92 or 93)
+                    or not heldConflict and heldClan or nil
+                snapshot.levelingForecastCentaurStanding={[92]=gel,[93]=mag,choice=choice}
+                local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
+                local otherBuy=choice==92 and (side==1 and 93226 or 94872) or choice==93 and (side==1 and 93227 or 94873)
+                for qid,r in pairs(clanRows) do
+                    local record=records[qid].record
+                    local oppositePaid=r[12]=="buy" and otherBuy and snapshot.completed and snapshot.completed[otherBuy]==true
+                        and not (record.held or record.offered)
+                    if not choice or r[9]~=choice or r[12]=="repeat" or oppositePaid then records[qid]=nil end
                 end
             end
         end
@@ -4625,6 +4728,9 @@ do
                         and exactData[9]=="Tabetha's Task" then contact(1445) end
                     local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
                     if p.kind=="zone" and exactData then contact(p.map) end
+                    if side==1 and qid==5247 and read(AT.GetLevelGuideZinMalorForecast,qid,exactData,build) then
+                        contact(1423) -- Aurora's actual start/return; Dire Maul water objective
+                    end
                     -- Both the recorded outdoor work chart and exact
                     -- faction's pickup chart are related dungeon prep;
                     -- count each payout only once per zone.
@@ -4746,11 +4852,35 @@ do
                     fitData={};for k,v in pairs(exactData) do fitData[k]=v end
                     fitData[4]=1
                 end
+                if exactData and qid==5721 and read(AT.GetLevelGuideDarrowshireForecast,qid,exactData,build) then
+                    fitData={};for k,v in pairs(exactData) do fitData[k]=v end
+                    fitData[4]=1 -- outdoor group battle, no solo qualification
+                end
                 local instance=not referral and #dungeonNames>0 and (byName[dungeonNames[1]] or true) or nil
                 local minutes,timing=AT.EstimateTop10QuestMinutes(r,q,exactData,not necklaceCity and not royalCity and not referral and #dungeonNames>0,rewardLevel,build,
                     snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2,forecastMaterialCounts)
-                local fit=AT.ClassifyLevelingOptimalQuest and AT.ClassifyLevelingOptimalQuest(r,q,fitData,snapshot,instance)
+                local clan=read(AT.GetLevelGuideCentaurForecastRule,qid,exactData,build)
+                if clan and clan[9]>0 and clan[10]>0 then
+                    local reaction=resourceReaction(clan[9])
+                    if reaction==false or reaction<clan[10] then minutes,timing=nil,"unknown"
+                    elseif (clan[12]=="escort" or qid==92844 or qid==92873)
+                        and timing~="Wowhead" and not (q and q.status=="Turn in") then
+                        -- Escort waves and the 426-bone scripts have no
+                        -- measured duration: a bone is not one defeated mob.
+                        minutes,timing=nil,"unknown"
+                    elseif clan[12]=="remote" and timing~="Wowhead" and not (q and q.status=="Turn in") then minutes,timing=nil,"unknown"
+                    elseif type(clan[14])=="number" and not r.held and timing~="Wowhead" then
+                        minutes,timing=3+clan[14]/420,"model"
+                    end
+                end
+                local signedChainReceipt=r.zinMalorReceipt==true and read(AT.GetLevelGuideZinMalorForecast,qid,exactData,build)
+                    or r.allianceStoryReceipt==true and read(AT.GetLevelGuideAllianceStoryForecast,qid,exactData,build)
+                    or r.dustwallowReceipt==true and read(AT.GetLevelGuideDustwallowForecast,qid,exactData,build)
+                    or r.centaurReceipt==true and read(AT.GetLevelGuideCentaurForecastRule,qid,exactData,build)
+                local fit=AT.ClassifyLevelingOptimalQuest and AT.ClassifyLevelingOptimalQuest(r,q,fitData,snapshot,instance,
+                    signedChainReceipt and r.locked==false or nil)
                 local locked=r.locked or q and q.locked
+                if signedChainReceipt then locked=r.locked end -- forecast receipt only
                 local openFit=locked and exactData and AT.ClassifyLevelingOptimalQuest
                     and AT.ClassifyLevelingOptimalQuest(r,q,fitData,snapshot,instance,true) or fit
                 local prerequisiteFit=exactData and AT.ClassifyLevelingOptimalQuest
@@ -4758,11 +4888,16 @@ do
                 local resourceCovered,fee=false,0
                 if openFit and openFit.bucket=="now" or prerequisiteFit and prerequisiteFit.bucket=="now" then
                     resourceCovered,fee=resourceState(qid,exactData)
+                    if clan and (not minutes or clan[12]=="escort" and not r.held and not r.offered) then resourceCovered=false end
                     if qid==2757 and not minutes and read(AT.GetLevelGuideMithrilForecastRule,qid,exactData,build) then resourceCovered=false end
                     if qid==627 and not minutes and read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build) then resourceCovered=false end
                     if not minutes and (qid==2925 or qid==2931) and exterior then resourceCovered=false end
                     if not minutes and (read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
-                        or read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)) then
+                        or read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
+                        or read(AT.GetLevelGuideDarrowshireForecast,qid,exactData,build)
+                        or read(AT.GetLevelGuideZinMalorForecast,qid,exactData,build)
+                        or read(AT.GetLevelGuideAllianceStoryForecast,qid,exactData,build)
+                        or read(AT.GetLevelGuideDustwallowForecast,qid,exactData,build)) then
                         resourceCovered=false -- uncertain travel cannot inflate the solo XP rate
                     end
                 end
@@ -4786,7 +4921,9 @@ do
                     -- Count the same reward once per zone, even when it
                     -- has multiple dungeon memberships or duplicate starts.
                     local variant=not distinctStage and not read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build)
-                        and q and q.variantKey
+                        and not read(AT.GetLevelGuideAllianceStoryForecast,qid,exactData,build)
+                        and not read(AT.GetLevelGuideDustwallowForecast,qid,exactData,build)
+                        and not read(AT.GetLevelGuideCentaurForecastRule,qid,exactData,build) and q and q.variantKey
                     if not zone.seen[qid] and not (variant and zone.seen[variant]) then
                         zone.seen[qid]=true
                         if variant then zone.seen[variant]=true end
@@ -4957,6 +5094,52 @@ do
                     all({94997})
                 end
             end
+            local clan=read(AT.GetLevelGuideCentaurForecastRule,qid,n.data,build)
+            if clan and #clan[13]>0 then
+                local priors=read(AT.GetLevelGuideCentaurForecastPriors,clan,AT.ForeverLevelGuideQuests or {},build,side)
+                if not priors then return nil end
+                all(priors)
+            end
+            local dust=read(AT.GetLevelGuideDustwallowForecast,qid,n.data,build)
+            if dust then
+                if side~=dust[12] then return nil end
+                local choices={}
+                for _,v in ipairs(dust[9]) do
+                    local d=(AT.ForeverLevelGuideQuests or {})[v]
+                    if read(AT.GetLevelGuideDustwallowForecast,v,d,build) then choices[#choices+1]=v
+                    elseif dust[13]=="all" then return nil end
+                end
+                if #dust[9]>0 and #choices==0 then return nil end
+                if dust[13]=="any" then any(choices) else all(choices) end
+            end
+            local story=read(AT.GetLevelGuideAllianceStoryForecast,qid,n.data,build)
+            if story then
+                if side~=1 then return nil end
+                local choices={}
+                for _,v in ipairs(story[9]) do
+                    local data=AT.ForeverLevelGuideQuests or {}
+                    if read(AT.GetLevelGuideAllianceStoryForecast,v,data[v],build) then choices[#choices+1]=v end
+                end
+                if #story[9]>0 and #choices==0 then return nil end
+                any(choices) -- only 322 has two independently valid options
+            end
+            local zin=read(AT.GetLevelGuideZinMalorForecast,qid,n.data,build)
+            if zin then
+                if side~=1 then return nil end
+                if zin[9] then
+                    local data=AT.ForeverLevelGuideQuests or {}
+                    if not read(AT.GetLevelGuideZinMalorForecast,zin[9],data[zin[9]],build) then return nil end
+                    all({zin[9]})
+                end
+            end
+            local darrowshire=read(AT.GetLevelGuideDarrowshireForecast,qid,n.data,build)
+            if darrowshire then
+                for _,prior in ipairs(darrowshire[8]) do
+                    local data=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[prior]
+                    if not read(AT.GetLevelGuideDarrowshireForecast,prior,data,build) then return nil end
+                    all({prior})
+                end
+            end
             local handoff=read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,n.data,build)
             if handoff then
                 if side~=2 then return nil end
@@ -5064,7 +5247,8 @@ do
                 local optional=forecastOptionalBreadcrumb71619(qid,n.data,n.place,build)
                 local matchedOptional=false
                 for _,v in ipairs(db.GuideChainPredecessors and db.GuideChainPredecessors[qid] or {}) do
-                    if optional and v==optional then matchedOptional=true
+                    if optional and v==optional or zin and qid==5244 and (v==5249 or v==5250)
+                        and read(AT.GetLevelGuideZinMalorForecast,v,AT.ForeverLevelGuideQuests[v],build) then matchedOptional=true
                     elseif id(v) and v~=qid and not (AT.QuestSearchDifferentEligibility and AT.QuestSearchDifferentEligibility[v]==qid
                         or AT.QuestSearchUnpaired and AT.QuestSearchUnpaired[v]==qid) then candidates[#candidates+1]=v end
                 end
@@ -5281,6 +5465,13 @@ do
             end
             z.seen,z.entries=nil,nil
         end
+        local stand=snapshot.levelingForecastCentaurStanding
+        if stand then
+            for map in pairs(centaurMaps) do
+                local z=result["zone:"..map]
+                if z then z.centaurChoice=stand.choice or false end
+            end
+        end
         AT.RefreshLevelingZoneRankingScores(result,level,snapshot)
         return result
     end
@@ -5297,6 +5488,12 @@ do
         end
         return false
     end
+    function AT.CheckLevelingForecastCentaurChange(s)
+        local prior=s and s.levelingForecastCentaurStanding
+        if type(prior)~="table" or not AT.IsLevelingTop10SnapshotEligible(s) then return false end
+        return AT.ReadLevelGuideForecastFactionReaction(92)~=prior[92]
+            or AT.ReadLevelGuideForecastFactionReaction(93)~=prior[93]
+    end
     function AT.InvalidateLevelingZoneOpportunityStats(s)
         if s==opportunitySnapshot then opportunitySnapshot,opportunityTotals=nil,nil end
     end
@@ -5305,7 +5502,7 @@ do
         local who=characterKey()
         if not AT.IsLevelingTop10SnapshotEligible(s) then return {} end
         if opportunitySnapshot==s and opportunityOwner==AT.char and opportunityGUID==who and opportunityLevel==s.level
-            and not AT.CheckLevelingForecastMaterialChange(s) then
+            and not AT.CheckLevelingForecastMaterialChange(s) and not AT.CheckLevelingForecastCentaurChange(s) then
             AT.RefreshLevelingZoneRankingScores(opportunityTotals,s.level,s)
             return opportunityTotals
         end
@@ -16764,7 +16961,20 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         return solo and s and w.journeyStrategy=="balanced" and s.listedQuestCount==0
             and self:ReviewIdentity(s,solo) or false
     end
+    -- A filtered clan forecast must not advertise an excluded rival as
+    -- the next speculative contact. Actual held/confirmed work stays visible.
+    function comparison:CentaurForecastVisible(s,a,row,z)
+        if not (a and row and id(row.id)) then return true end
+        local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[row.id]
+        local clan=read(AT.GetLevelGuideCentaurForecastRule,row.id,d,71619)
+        if not clan or clan[9]==0 then return true end
+        z=z or (AT.GetLevelingZoneOpportunityStats(s))[a.id]
+        if not z or z.centaurChoice==nil or z.forecastByID and z.forecastByID[row.id] then return true end
+        local q=a.sources and a.sources[row.id] and a.sources[row.id].quest
+        return row.actionable==true or q and q.confirmed==true and (q.held==true or q.status=="Pick up") or false
+    end
     function comparison:LocalContact(s,a,row,stats)
+        if not self:CentaurForecastVisible(s,a,row,stats.zoneTotal) then return end
         local q=AT.GetLevelingTop10CatalogQuest(a,row)
         if not (q and row.recordedPoint and q.name==row.name and q.id==row.id
             and not (row.projected or row.recordedObject or row.catalogRequirement
@@ -17022,6 +17232,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         for _,row in ipairs(area.rows) do
             local q=AT.GetLevelingTop10CatalogQuest(area,row)
             if q and not (comparisonStats.omit and comparisonStats.omit[row.id])
+                and self:CentaurForecastVisible(s,area,row,comparisonStats.zoneTotal)
                 and safeTitle(row.giver) and safeTitle(row.name) then
                 -- First visit a signed paid prerequisite handoff if present.
                 -- Otherwise preserve the existing prospect order within level fit.
@@ -17636,6 +17847,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             local c=v.stats
             if c and c.zoneTotal then
                 local z=c.zoneTotal
+                if z.centaurChoice~=nil then
+                    GameTooltip:AddLine(z.centaurChoice and ((z.centaurChoice==92 and "Gelkis" or "Magram").." clan plan; rival quests excluded.")
+                        or "Choose a centaur clan to include its quest line. Rival paths are not added together.",.92,.77,.56,true)
+                end
                 local o=z.optimal
                 if o then
                     GameTooltip:AddLine(("Optimal now: %d quests · %s · %s"):format(o.count,top10XP(o),
@@ -22801,6 +23016,15 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         local totals=top and selected and not areaPicker.frontierMode and not showLeads
             and areaPicker.catalogPreview and areaPicker.catalogPreview.zoneTotal
         if totals and totals.forecastByID then
+            if totals.centaurChoice~=nil then
+                local visible={}
+                for _,item in ipairs(output) do
+                    if comparison:CentaurForecastVisible(w.result,selected,item,totals) then
+                        visible[#visible+1]=item
+                    elseif item==firstCheck then firstCheck=nil end
+                end
+                output=visible
+            end
             local seen,missing={},{}
             for _,item in ipairs(output) do seen[item.id]=true end
             for qid,r in pairs(totals.forecastByID) do
