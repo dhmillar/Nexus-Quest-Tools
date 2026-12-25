@@ -1,395 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -20,6 +20,8 @@
- local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
- local inWorld=true
- local visibleUnits = {}
-+local pendingUnits,pendingCount,pendingElapsed,pendingSerial={},0,0,0
-+local retryDormant,retryHadUnready,retryBaseline=false,false,nil
- local styles = {arrow=true,circle=true,triangle=true}
- -- Gathering-object classification facts only. No terrain, node positions, artwork
- -- or source-addon implementation are included.
-@@ -374,12 +376,17 @@
-     end
-     restorePendingNotice=false;pendingRestore=false
-     local plan={}
-+    -- Keep the exact pre-attempt observations through a temporarily
-+    -- rejected initialization, even if transactional rollback cleared its
-+    -- ledger. A later provider recovery must not overwrite a third value.
-+    retryBaseline=retryBaseline or {}
-     for _,spec in ipairs(cvars) do
-         local current=cget(spec[1])
-         if not current then
-             started=true;observingNative=true;initialRetry=true
-             notify("Gatherer is using available native object markers while Interact settings load.");return true
-         end
-+        if retryBaseline[spec[1]]==nil then retryBaseline[spec[1]]=current end
-         if not sameValue(current,spec[2]) and (not spec[3] or (tonumber(current) or 0)<tonumber(spec[2])) then
-             plan[#plan+1]={spec[1],current,spec[2]}
-         end
-@@ -393,6 +400,7 @@
-         end
-     end
-     started=true;observingNative=false;initialRetry=false
-+    retryDormant,retryHadUnready,retryBaseline=false,false,nil
-     return true
- end
- -- Distinguish a temporary unreadable setting from a proven reset. A
-@@ -418,6 +426,7 @@
- end
- local function relinquishChangedSettings()
-     observingNative=true;initialRetry=false
-+    retryDormant,retryHadUnready,retryBaseline=false,false,nil
-     local ledger=AT.db and AT.db.gathererCVarRestore
-     if type(ledger)=="table" then
-         for _,spec in ipairs(cvars)do
-@@ -434,6 +443,24 @@
-     if recoveryCount>=2 then return false end
-     if recoveryCount>0 and t-recoveryAt<3 then return nil end
-     recoveryAt=t;recoveryCount=recoveryCount+1;return true
-+end
-+local function retryReadiness()
-+    -- A depleted retry budget stays dormant under steady conditions; only
-+    -- an actually observed loss and return of the native provider/loaded
-+    -- CVars earns another bounded initialization attempt, not mere time or
-+    -- normal combat/zone events. This check performs no native writes.
-+    if not retryDormant then return end
-+    if not nativeAvailable() then retryHadUnready=true;return end
-+    if C_CVar and C_CVar.AreCVarsLoaded then
-+        local loaded=read(C_CVar.AreCVarsLoaded)
-+        if loaded==false then retryHadUnready=true;return end
-+        if loaded~=true then return end -- an unreadable flag proves nothing
-+    end
-+    if not retryHadUnready then return end
-+    retryDormant,retryHadUnready,initialRetry=false,false,true
-+    recoveryCount,recoveryAt=0,0
-+    recoveryWindow=read(GetTime) or 0
-+    return true
- end
- local function recoverNative()
-     if not outOfCombat() or changing or lueurLoaded() or isGamepad() then return end
-@@ -454,9 +481,17 @@
-                 end
-             end
-         end
--        for _,spec in ipairs(cvars)do if cget(spec[1])==nil then return end end
-+        for _,spec in ipairs(cvars)do
-+            local k=spec[1];local curr=cget(k)
-+            if curr==nil then return end
-+            local original=retryBaseline and retryBaseline[k]
-+            local desired=spec[3] and (tonumber(curr) or -1)>=tonumber(spec[2]) or sameValue(curr,spec[2])
-+            if original and not desired and not sameValue(curr,original) then
-+                pendingRestore=false;relinquishChangedSettings();return
-+            end
-+        end
-         local allowed=recoveryPermit()
--        if allowed==false then initialRetry=false;return end
-+        if allowed==false then initialRetry=false;retryDormant=true;return end
-         if not allowed then return end
-         started=false;initialRetry=false
-         apply()
-@@ -568,6 +603,10 @@
-     if read(UnitIsGameObject,unit)~=true then return nil end
-     prepareCursor()
-     if not probe or type(SetUnitCursorTexture)~="function" then return nil end
-+    -- Reused native cursor probes can retain the previous target's art
-+    -- during a handoff. Clear only our own scratch texture before asking
-+    -- the native API to paint the current unit.
-+    if type(probe.SetTexture)=="function" and not pcall(probe.SetTexture,probe,nil) then return nil end
-     local called,hasCursor=pcall(SetUnitCursorTexture,probe,unit,nil,true,false)
-     if not called or not ordinary(hasCursor) or type(hasCursor)~="boolean" then return nil end
-     local kind,blocked
-@@ -584,7 +623,13 @@
-             refreshCursorIDs(true)
-             kind,blocked=classifyArt(raw)
-         end
--        if kind=="herb" or kind=="ore" then return kind,blocked end
-+        if kind=="herb" or kind=="ore" then
-+            local exact=catalogKind(unit,true)
-+            -- Two contradictory ordinary category receipts are not
-+            -- permission to draw for the wrong learned profession.
-+            if exact and exact~=kind then return nil end
-+            return kind,blocked
-+        end
-     end
-     -- No stale probe texture read after false; no fallback on a secret
-     -- cursor/identity. A conflicting explicit category requires exact ID.
-@@ -597,9 +642,9 @@
- local function plateFor(unit)
-     local p=read(C_NamePlate and C_NamePlate.GetNamePlateForUnit,unit,false)
-     if not p or method(p,"IsForbidden")~=false or method(p,"IsShown")~=true then return nil end
--    if method(p,"IsVisible")==false then return nil end
-+    if method(p,"IsVisible")~=true then return nil end
-     local alpha=method(p,"GetEffectiveAlpha")
--    if type(alpha)=="number" and alpha<=0 then return nil end
-+    if type(alpha)~="number" or not (alpha>0 and alpha<=1) then return nil end
-     return p
- end
- local function sameNativeObject(a,b)
-@@ -628,6 +673,45 @@
-     end
-     visibleUnits=fresh
- end
-+local function removePending(unit)
-+    if pendingUnits[unit] then pendingUnits[unit]=nil;pendingCount=pendingCount-1 end
-+end
-+local function ordinaryNonObject(unit)
-+    local guid,ok=identityValue(UnitGUID,unit)
-+    if not ok or type(guid)~="string" then return false end
-+    local kind=guid:match("^([%a]+)%-")
-+    return kind=="Player" or kind=="Creature" or kind=="Pet" or kind=="Vehicle"
-+end
-+local function queuePending(unit)
-+    -- Only actual native ADD event tokens. An initially absent object bit
-+    -- can settle on the next frames; never scan arbitrary unit IDs.
-+    if pendingUnits[unit] or ordinaryNonObject(unit) then return end
-+    if pendingCount>=48 then
-+        local oldest,index
-+        for token,row in pairs(pendingUnits)do
-+            if not index or row.serial<index then oldest,index=token,row.serial end
-+        end
-+        if oldest then removePending(oldest) end
-+    end
-+    pendingSerial=pendingSerial+1
-+    pendingUnits[unit]={left=8,serial=pendingSerial};pendingCount=pendingCount+1
-+end
-+local function reconcilePending(force)
-+    -- At most 48 event tokens, every quarter second for two seconds; no
-+    -- indefinite polling and no broader native enumeration.
-+    if pendingCount==0 or not force and pendingElapsed<.25 then return end
-+    pendingElapsed=0
-+    for token,row in pairs(pendingUnits)do
-+        if read(UnitIsGameObject,token)==true then
-+            visibleUnits[token]=plateFor(token) or true
-+            removePending(token)
-+        elseif ordinaryNonObject(token) then removePending(token)
-+        else
-+            row.left=row.left-1
-+            if row.left<=0 then removePending(token) end
-+        end
-+    end
-+end
- local function candidate(u,p,requireReach)
-     if not p or read(UnitIsGameObject,u)~=true then return nil end
-     if requireReach and read(UnitIsInInteractRange,u)~=true then return nil end
-@@ -635,8 +719,13 @@
-     if k and eligibleKind(k) then return u,p,k,b end
- end
- local function resolve()
--    local soft=read(UnitIsGameObject,SOFT)
--    -- Restricted or unavailable identity is not permission to search around it.
-+    if type(UnitIsGameObject)~="function" then return nil end
-+    local soft,readable=identityValue(UnitIsGameObject,SOFT)
-+    -- A native no-unit result can be ordinary nil rather than false. Only
-+    -- normalize it when UnitExists affirmatively confirms absence; secret
-+    -- or failed queries are never permission to use a different object.
-+    if not readable then return nil end
-+    if soft==nil and read(UnitExists,SOFT)==false then soft=false end
-     if type(soft)~="boolean" then return nil end
-     if soft then
-         local u,p,k,b=candidate(SOFT,plateFor(SOFT),false)
-@@ -806,7 +895,7 @@
- end
- local function hide()
-     if combatMarker then pcall(combatMarker.Hide,combatMarker);pcall(combatMarker.ClearAllPoints,combatMarker) end
--    if marker and activePlate then
-+    if marker and (activeMode=="world" or method(marker,"IsShown")==true) then
-         pcall(marker.Hide,marker)
-         if outOfCombat() then pcall(marker.ClearAllPoints,marker) end
-     end
-@@ -846,22 +935,39 @@
-     end)
-     return ok
- end
--local function show(unit,p,blocked)
-+local function show(unit,p,blocked,forceScreen)
-     local key=AT.GetGathererStyle()
-     local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
-     local combat=read(InCombatLockdown)
-     if type(combat)~="boolean" then hide();return end
--    local mode=combat and "combat" or "world"
--    if combat then
-+    -- If the previous native frame was recycled/restricted, the ordinary
-+    -- native center can still support the same addon-owned screen overlay
-+    -- used in combat. Never retry parenting to a restricted native frame.
-+    local screen=combat or forceScreen==true or activeMode=="screen" and activePlate==p
-+    local mode=combat and "combat" or screen and "screen" or "world"
-+    if screen then
-         if not screenPoint(p) then hide();return end
--        if not combatMarker then combatMarker=newMarker();if combatMarker.SetFrameStrata then combatMarker:SetFrameStrata("MEDIUM") end end
--    elseif not marker then marker=newMarker() end
-+        if not combatMarker then
-+            local ok,f=pcall(newMarker);if not ok or not f then hide();return end
-+            combatMarker=f
-+            if combatMarker.SetFrameStrata then pcall(combatMarker.SetFrameStrata,combatMarker,"MEDIUM") end
-+        end
-+    elseif not marker then
-+        local ok,f=pcall(newMarker);if not ok or not f then hide();return end
-+        marker=f
-+    end
-     if activeMode~=mode then hide() end
--    local m=combat and combatMarker or marker
-+    local m=screen and combatMarker or marker
-+    local function failed()
-+        pcall(m.Hide,m);hide()
-+        -- Positive ordinary screen center is the sole fallback. No
-+        -- protected reparent, force-show or guessed coordinate.
-+        if not screen and method(m,"IsVisible")~=true and screenPoint(p) then show(unit,p,blocked,true) end
-+    end
-     if activePlate~=p or activeUnit~=unit or activeStyle~=key or activeMode~=mode or m.markerSize~=size or m.markerOffset~=offset then
-         local ok=pcall(function()
-             m:Hide();m:ClearAllPoints();m:SetSize(size,size)
--            if not combat then
-+            if not screen then
-                 m:SetParent(p);m:SetPoint("CENTER",p,"CENTER",0,offset+(key=="arrow" and arrowY(size) or 0))
-                 local level=method(p,"GetFrameLevel")
-                 if type(level)=="number" then m:SetFrameLevel(level+1) end
-@@ -870,26 +976,29 @@
-             f:ClearAllPoints();f:SetPoint("CENTER",m,"CENTER",0,0)
-             m.markerSize,m.markerOffset=size,offset
-         end)
--        if not ok then pcall(m.Hide,m);hide();return end
-+        if not ok then failed();return end
-         activePlate,activeUnit,activeStyle,activeMode=p,unit,key,mode
-     end
--    if combat then
-+    if screen then
-         local t=read(GetTime)
-         if not combatPosition(m,p,key,size,offset,type(t)=="number" and t or nil) then hide();return end
-     else
-         local opaque=visibleAlpha(p)
--        if m.SetIgnoreParentAlpha then m:SetIgnoreParentAlpha(opaque) else opaque=false end
-+        if m.SetIgnoreParentAlpha then
-+            if not pcall(m.SetIgnoreParentAlpha,m,opaque) then failed();return end
-+        else opaque=false end
-         m.ownOpaque=opaque
-     end
-     local inRange=read(UnitIsInInteractRange,unit)
--    m:SetAlpha(blocked and .70 or inRange==false and .95 or 1)
--    m:Show()
-+    if not pcall(m.SetAlpha,m,blocked and .70 or inRange==false and .95 or 1)
-+        or not pcall(m.Show,m) then failed();return end
- end
- local function evaluate()
-     if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then hide();return end
-     local combat=read(InCombatLockdown)
-     if type(combat)~="boolean" or not started and not combat then hide();return end
-     if professionDirty then refreshProfessions() end
-+    reconcilePending(false)
-     local u,p,k,blocked,resolution=resolve()
-     if not u or not k then hide();return end
-     show(u,p,blocked)
-@@ -897,6 +1006,7 @@
- end
- local function tick(_,dt)
-     elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt;reseedElapsed=reseedElapsed+dt
-+    pendingElapsed=pendingElapsed+dt
-     if professionElapsed>=.5 then professionDirty=true end
-     if not enabled() or not inWorld or lueurLoaded() or isGamepad() then
-         hide(); if not enabled() then watch:SetScript("OnUpdate",nil) end
-@@ -904,6 +1014,7 @@
-     end
-     if cvarElapsed>=.50 then
-         cvarElapsed=0
-+        retryReadiness()
-         if sessionPaused then
-             if not nativeAvailable() then hide();return end
-             sessionPaused=false
-@@ -922,15 +1033,16 @@
-     if reseedElapsed>=1 then
-         reseedElapsed=0
-         if not activePlate or activeResolution=="unique" then
--            local soft=read(UnitIsGameObject,SOFT)
--            if type(soft)=="boolean" then seedVisibleObjects();evaluate() end
--        end
--    end
--    local m=activeMode=="combat" and combatMarker or marker
-+            local soft,readable=identityValue(UnitIsGameObject,SOFT)
-+            if readable and (type(soft)=="boolean" or soft==nil and read(UnitExists,SOFT)==false) then seedVisibleObjects();evaluate() end
-+        end
-+    end
-+    local screen=activeMode=="combat" or activeMode=="screen"
-+    local m=screen and combatMarker or marker
-     if activePlate and m then
-         local currentCombat=read(InCombatLockdown)
-         if type(currentCombat)~="boolean" or currentCombat~=(activeMode=="combat") then hide();return end
--        if activeMode=="combat" then
-+        if screen then
-             local t=read(GetTime)
-             if not combatPosition(m,activePlate,activeStyle,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),type(t)=="number" and t or nil) then hide();return end
-         elseif m.ownOpaque and not visibleAlpha(activePlate) then hide();return
-@@ -944,7 +1056,7 @@
-         end
-         -- Every shape gets a soft glow pulse using one texture-alpha write.
-         -- Core opacity remains constant and ring/triangle positions remain fixed.
--        pulseGlow(m.art[activeStyle],read(GetTime))
-+        if not pcall(pulseGlow,m.art[activeStyle],read(GetTime)) then hide();return end
-     end
- end
- function AT.SetGathererStyle(key)
-@@ -973,10 +1085,15 @@
-     if reset then
-         sessionPaused=false;pausedNotice=false;initialRetry=false;restorePendingNotice=false;pendingRestore=false
-         recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
-+        retryDormant,retryHadUnready,retryBaseline=false,false,nil
-         cursorIDAttempts,cursorIDRetryAt=0,0
-     end
-     hide()
--    if not enabled() then initialRetry=false;watch:SetScript("OnUpdate",nil);restore();return end
-+    if not enabled() then
-+        initialRetry=false;retryDormant,retryHadUnready,retryBaseline=false,false,nil
-+        pendingUnits,pendingCount,pendingElapsed={},0,0
-+        watch:SetScript("OnUpdate",nil);restore();return
-+    end
-     if lueurLoaded() then
-         watch:SetScript("OnUpdate",nil)
-         if reset then notify("Gatherer is paused while Lueur is loaded. Disable Lueur in AddOns and restart WoW to prevent duplicate markers.") end
-@@ -984,7 +1101,12 @@
-     end
-     watch:SetScript("OnUpdate",tick)
-     if sessionPaused and nativeAvailable() then sessionPaused=false end
--    if not sessionPaused then local wasStarted=started;apply();if started and (not wasStarted or reset) then seedVisibleObjects() end;evaluate() end
-+    local rearmed=retryReadiness()
-+    if not sessionPaused then
-+        local wasStarted=started;apply();if started and (not wasStarted or reset) then seedVisibleObjects() end
-+        evaluate()
-+        if rearmed and initialRetry and not activePlate then recoverNative();evaluate() end
-+    end
- end
- function AT.InitGatherer()
-     if watch then return end
-@@ -995,19 +1117,24 @@
-             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
-             return
-         elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
--            if not enabled() or read(UnitIsGameObject,unit)~=true then return end
--            visibleUnits[unit]=plateFor(unit) or true
-+            if not enabled() then return end
-+            if read(UnitIsGameObject,unit)==true then
-+                removePending(unit);visibleUnits[unit]=plateFor(unit) or true
-+            else queuePending(unit) end
-         elseif event=="NAME_PLATE_UNIT_REMOVED" and ordinary(unit) and type(unit)=="string" then
--            local old=visibleUnits[unit];visibleUnits[unit]=nil
--            if not old then return end
--            if unit==activeUnit or old==activePlate or activePlate and method(activePlate,"IsShown")~=true then hide() end
-+            local old=visibleUnits[unit];visibleUnits[unit]=nil;removePending(unit)
-+            -- The direct soft-interact marker may predate its ADD token.
-+            -- A matching native removal (or loss of the exact positive
-+            -- active plate) clears it immediately even without a cache row.
-+            if activePlate and (unit==activeUnit or old==activePlate
-+                or method(activePlate,"GetUnit")==unit or plateFor(activeUnit)~=activePlate) then hide() end
-             return
-         elseif event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then
-             professionDirty=true
-             if enabled() then evaluate() else hide() end
-             return
-         elseif event=="PLAYER_LOGOUT" then hide();restore();return
--        elseif event=="PLAYER_LEAVING_WORLD" then inWorld=false;visibleUnits={};learnedGathering={};professionDirty=true;hide();return
-+        elseif event=="PLAYER_LEAVING_WORLD" then retryReadiness();inWorld=false;visibleUnits={};pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
-         elseif event=="PLAYER_REGEN_DISABLED" then hide();evaluate();return
-         elseif event=="PLAYER_ENTERING_WORLD" then inWorld=true;cursorIDAttempts,cursorIDRetryAt=0,0;AT.RefreshGatherer();if enabled() and started then seedVisibleObjects();evaluate() end;return
-         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_INTERFACE_STYLE_CHANGED" then AT.RefreshGatherer();return
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -397,8 +5,199 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2365
-+## Version: 1.5.2366
+-## Version: 1.5.2366
++## Version: 1.5.2367
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
+--- a/NQT/VendorIcons.lua
++++ b/NQT/VendorIcons.lua
+@@ -209,9 +209,54 @@
+ -- from vendor overlays and from the existing CVar leases.
+ local questCursorReceipts={}
+ local queueQuestCursor
++local questCursorHook
++-- hooksecurefunc may expose a new callable identity on the driver. Trust
++-- only the original stock method or the exact secure post-hook installed
++-- by this module on that same driver/mixin; reject later replacements.
++local function stockCursorMethod(driver,mixin,method)
++    if not plain(driver) or not plain(mixin) or not driver or not mixin
++        or safe(issecurevariable,driver,method)~=true then return false end
++    local original=mixin[method]
++    if not plain(original) or type(original)~="function" then return false end
++    local current=driver[method]
++    if not plain(current) then return false end
++    if rawequal(current,original) then return true end
++    local h=questCursorHook
++    return h and method=="UpdateSoftTargetIconInternal"
++        and rawequal(h.driver,driver) and rawequal(h.mixin,mixin)
++        and rawequal(h.original,original) and rawequal(h.current,current)
++        and type(current)=="function" or false
++end
+ local function questCursorBuild()
+     local ok,v,b=pcall(GetBuildInfo or function() end)
+     return ok and plain(v) and plain(b) and v=="1.60.1" and tonumber(b)==71619
++end
++local function watchStockQuestCursor()
++    if questCursorHook or not questCursorBuild() or not AT.db or AT.db.enabled==false
++        or type(hooksecurefunc)~="function" then return end
++    local driver,mixin=NamePlateDriverFrame,NamePlateDriverMixin
++    local method="UpdateSoftTargetIconInternal"
++    if not driver or not mixin or safe(InCombatLockdown)~=false
++        or not stockCursorMethod(driver,mixin,method)
++        or not stockCursorMethod(driver,mixin,"UpdateSoftTargetIcon") then return end
++    local original=driver[method]
++    local ok=pcall(hooksecurefunc,driver,method,function(self,plate,_size,_enemy,friend,interact)
++        -- Stock's direct and bulk repaint routes both call this method.
++        -- Observe only, outside the native call stack; no stock call here,
++        -- no scan across the nameplate pool, and no duplicate timers.
++        if self~=driver or NamePlateDriverFrame~=driver or NamePlateDriverMixin~=mixin
++            or not AT.db or AT.db.enabled==false or not queueQuestCursor
++            or not plain(friend) or not plain(interact) or not (friend==true or interact==true)
++            or not plain(plate) or not plate or safe(InCombatLockdown)~=false then return end
++        local get=C_NamePlate and C_NamePlate.GetNamePlateForUnit
++        if (friend==true and rawequal(safe(get,"softfriend",false),plate))
++            or (interact==true and rawequal(safe(get,"softinteract",false),plate)) then
++            queueQuestCursor()
++        end
++    end)
++    if ok and type(driver[method])=="function" and safe(issecurevariable,driver,method)==true then
++        questCursorHook={driver=driver,mixin=mixin,original=original,current=driver[method]}
++    end
+ end
+ local function syncVendorEvents()
+     if not eventFrame then return end
+@@ -322,7 +367,7 @@
+             or field(target,"Icon")~=icon or safe(icon.GetParent,icon)~=target or safe(icon.GetObjectType,icon)~="Texture"
+             or safe(issecurevariable,frame,"SoftTargetFrame")~=true or safe(issecurevariable,target,"Icon")~=true then return finish() end
+         for _,method in ipairs({"UpdateSoftTargetIcon","UpdateSoftTargetIconInternal"}) do
+-            if driver[method]~=mixin[method] or safe(issecurevariable,driver,method)~=true then return finish() end
++            if not stockCursorMethod(driver,mixin,method) then return finish() end
+         end
+         local cached=safe(CVarCallbackRegistry and CVarCallbackRegistry.GetCVarValue,CVarCallbackRegistry,key)
+         if cached~=value then
+@@ -695,6 +740,23 @@
+     return prefix=="quest" or prefix=="campaignquest" or prefix=="legendaryquest" or prefix=="importantquest"
+         or prefix=="wrapperquest" or prefix=="repeatablequest" or prefix=="recurringquest"
+ end
++-- Optional finer distinction for already-recognized art. A native
++-- available ! and an active/ready ? are different kinds; don't suppress
++-- one merely because the other is visible or returned by the probe.
++local function statusKind(v)
++    if type(v)=="number" then v=safe(C_Texture and C_Texture.GetFilenameFromFileDataID,v) end
++    if type(v)~="string" then return end
++    local k=v:lower():gsub("\\","/"):match("([^/]+)$")
++    if not k then return end
++    k=k:gsub("%.blp$",""):gsub("%.dds$","")
++    local cue=k:match("^cursor_crosshair_(.-)_%d+$") or k:match("^cursor_crosshair_(.+)$") or k
++    if cue=="quest" or cue=="questrepeatable" or cue=="unablequest" or cue=="unablequestrepeatable"
++        or cue:find("available",1,true) and not cue:find("unavailable",1,true)
++        or cue=="dailyquesticon" then return "available" end
++    if cue=="questturnin" or cue=="unablequestturnin" or cue:find("turnin",1,true)
++        or cue:find("activequesticon",1,true) or cue:find("activelegendaryquesticon",1,true)
++        or cue:find("complete",1,true) or cue:find("inprogress",1,true) then return "turn-in" end
++end
+ local function readArt(icon)
+     if not plain(icon) or type(icon)~="table" or safe(icon.IsForbidden,icon)==true then return false end
+     -- Read only ordinary native artwork; no mutation of any stock region.
+@@ -703,19 +765,24 @@
+         if plain(method) and type(method)=="function" then
+             local ok,v=pcall(method,icon)
+             if not ok or not plain(v) then return false end
+-            if statusArt(v) then return true end
++            if statusArt(v) then return true,statusKind(v) end
+         end
+     end
+     return false
+ end
+ local function shownQuestArt(icon)
+-    return plain(icon) and type(icon)=="table" and safe(icon.IsForbidden,icon)~=true
++    if plain(icon) and type(icon)=="table" and safe(icon.IsForbidden,icon)~=true
+         and safe(icon.IsVisible or icon.IsShown,icon)==true and safe(icon.GetAlpha,icon)~=0
+-        and safe(icon.GetEffectiveAlpha,icon)~=0 and readArt(icon)
+-end
+-local function liveQuestMarker(plate,excludedCursor)
++        and safe(icon.GetEffectiveAlpha,icon)~=0 then return readArt(icon) end
++    return false
++end
++local function liveQuestMarker(plate,excludedCursor,expectedKind)
++    local conflict=false
+     local function visible(icon)
+-        return plain(icon) and not rawequal(icon,excludedCursor) and shownQuestArt(icon)
++        if not plain(icon) or rawequal(icon,excludedCursor) then return false end
++        local shown,kind=shownQuestArt(icon)
++        if shown and kind and expectedKind and kind~=expectedKind then conflict=true;return false end
++        return shown
+     end
+     for _,owner in ipairs({plate,field(plate,"UnitFrame") or plate,field(plate,"unitFramePlater") or plate,
+         field(plate,"unitFrame") or plate}) do
+@@ -732,7 +799,7 @@
+         local target=field(owner,"SoftTargetFrame")
+         if not excludedCursor and target and visible(field(target,"Icon")) then return true end
+     end
+-    return false
++    return false,conflict
+ end
+ local questProbe
+ local function nativeQuestCursor(entry)
+@@ -756,7 +823,9 @@
+     if not ok or not plain(has) or has~=true then return false end
+     -- Nameplate pools can recycle while the native cursor receipt settles.
+     -- Refuse art unless the exact same readable owner still exists.
+-    return readArt(questProbe) and same() or false
++    local art,kind=readArt(questProbe)
++    if art and same() then return true,kind end
++    return false
+ end
+ 
+ -- The world-rendered quest mark may not be the winning interaction cursor
+@@ -937,7 +1006,7 @@
+         and (not icon.IsProtected or safe(icon.IsProtected,icon)==false)
+         and safe(issecurevariable,frame,"SoftTargetFrame")==true and safe(issecurevariable,target,"Icon")==true) then return end
+     for _,method in ipairs({"UpdateSoftTargetIcon","UpdateSoftTargetIconInternal"}) do
+-        if driver[method]~=mixin[method] or safe(issecurevariable,driver,method)~=true then return end
++        if not stockCursorMethod(driver,mixin,method) then return end
+     end
+     return {soft=soft,unit=unit,plate=plate,icon=icon,guid=guid,driver=driver,owner=AT.char,db=AT.db}
+ end
+@@ -951,12 +1020,19 @@
+     -- interaction status into our own hidden texture. Unlike the stock
+     -- nameplate cursor, this query explicitly includes low-priority quest
+     -- status and prefers the ordinary cursor, not gamepad art.
+-    if not readArt(r.icon) then return false end
++    local art,kind=readArt(r.icon)
++    if not art then return false end
+     -- A separately exposed primary quest-status region is also positive
+     -- proof, including when the ordinary cursor temporarily prefers loot.
+-    -- Never count any SoftTargetFrame icon as that second region.
+-    return (liveQuestMarker(r.plate,r.icon) or nativeQuestCursor({token=r.unit,guid=r.guid,plate=r.plate}))
+-        and sameQuestCursor(r,currentQuestCursor(r.soft))
++    -- Never count any SoftTargetFrame icon as that second region. A
++    -- different visible glyph is not the duplicate we intend to suppress.
++    local shown,conflict=liveQuestMarker(r.plate,r.icon,kind)
++    if conflict and not shown then return false end
++    if not shown then
++        local native,nativeKind=nativeQuestCursor({token=r.unit,guid=r.guid,plate=r.plate})
++        if not native or kind and nativeKind and kind~=nativeKind then return false end
++    end
++    return sameQuestCursor(r,currentQuestCursor(r.soft))==true
+ end
+ local function syncQuestCursors()
+     -- Keep same-identity restoration receipts during a temporary unsafe
+@@ -994,6 +1070,7 @@
+ end
+ local questCursorQueued,questCursorSettleQueued=false,false
+ queueQuestCursor=function(settle)
++    watchStockQuestCursor()
+     if not questCursorBuild() and not next(questCursorReceipts)
+         or not (C_Timer and type(C_Timer.After)=="function") then return end
+     if not questCursorQueued then
+@@ -1837,6 +1914,7 @@
+     reconcileVendorOverlays(true)
+ end
+ function AT.RefreshVendorIcons()
++    watchStockQuestCursor()
+     syncAvailability()
+     if queueQuestCursor then queueQuestCursor() end
+     for token in pairs(epochs) do clear(token) end
