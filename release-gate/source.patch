@@ -5,181 +5,85 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2353
-+## Version: 1.5.2354
+-## Version: 1.5.2354
++## Version: 1.5.2355
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -88,7 +88,20 @@
- 
- function AT.ShouldHideCompletedQuest(id)
-     local db=AT.db
--    return db and db.enabled and db.hideCompleted and not AT.IsQuestExcluded(id) and manualHUDQuest~=id and not (focus==id and focusTurnIn) and completed(id) or false
-+    if not (db and db.enabled and db.hideCompleted and not AT.IsQuestExcluded(id)
-+        and manualHUDQuest~=id and not (focus==id and focusTurnIn) and completed(id)) then return false end
-+    -- With automatic focus disabled, the user's current native quest is a
-+    -- navigation choice, not an automatic watch to discard. Final objective
-+    -- credit (including loot) must advance it to its actual hand-in. Never
-+    -- preserve a stale supertracked ID if the native tracking kind differs.
-+    if db.autoFocus==false and db.showQuestRoute~=false and id~=ownedSuper
-+        and call(Q.IsOnQuest,id)==true and S then
-+        if call(S.GetSuperTrackedQuestID)==id and call(S.IsSuperTrackingQuest)==true then return false end
-+        -- An exact sole manual watch without any active supertrack likewise
-+        -- retains its existing ready-route ownership, when proven natively.
-+        if AT.CaptureCurrentManualWatchOwner and AT.CaptureCurrentManualWatchOwner(id,true) then return false end
-+    end
-+    return true
- end
- 
- local function trackingOrder()
-diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
---- a/NQT/VendorIcons.lua
-+++ b/NQT/VendorIcons.lua
-@@ -230,6 +230,12 @@
-             setVendorEvent(event,true)
-         end
-     end
-+    -- A loot-based turn-in can change native status while the same soft
-+    -- target remains selected. Watch actual item/quest events only, not
-+    -- bag contents or game-object discovery.
-+    for _,event in ipairs({"BAG_UPDATE_DELAYED","QUEST_ITEM_UPDATE","QUEST_WATCH_UPDATE"}) do
-+        setVendorEvent(event,cursorWanted)
-+    end
-     -- The Blizzard secondary interaction icons must be reconciled even
-     -- when no vendor overlay is present.
-     local get=C_CVar and C_CVar.GetCVar or GetCVar
-@@ -707,21 +713,24 @@
-         and safe(icon.IsVisible or icon.IsShown,icon)==true and safe(icon.GetAlpha,icon)~=0
-         and safe(icon.GetEffectiveAlpha,icon)~=0 and readArt(icon)
- end
--local function liveQuestMarker(plate)
-+local function liveQuestMarker(plate,excludedCursor)
-+    local function visible(icon)
-+        return plain(icon) and not rawequal(icon,excludedCursor) and shownQuestArt(icon)
-+    end
-     for _,owner in ipairs({plate,field(plate,"UnitFrame") or plate,field(plate,"unitFramePlater") or plate,
-         field(plate,"unitFrame") or plate}) do
-         for _,key in ipairs({"QuestIcon","questIcon","QuestMarker","questMarker","QuestIndicator","questIndicator",
-             "QuestMark","questMark","QuestStatusIcon","questStatusIcon"}) do
-             local icon=field(owner,key)
--            if shownQuestArt(icon) then return true end
--            if type(icon)=="table" then
--                if shownQuestArt(field(icon,"Icon")) or shownQuestArt(field(icon,"Texture")) then return true end
-+            if visible(icon) then return true end
-+            if plain(icon) and type(icon)=="table" and not rawequal(icon,excludedCursor) then
-+                if visible(field(icon,"Icon")) or visible(field(icon,"Texture")) then return true end
+diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -549,13 +549,56 @@
+             local px,py,pz,pw=call(UnitPosition,"player")
+             if finite(pw) and pw~=world then return end
+             if finite(pz) and pz~=0 and abs(pz-z)>4 then return end
+-            if finite(px) and finite(py) and (px~=0 or py~=0) then
+-                if (px-x)^2+(py-y)^2>.20^2 then return end
+-            end
++            local bodyDifference=finite(px) and finite(py) and (px~=0 or py~=0)
++                and (px-x)^2+(py-y)^2>.20^2
+             local pos=call(maps.GetPlayerMapPosition,point.map,"player")
+             local u,v
+             if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
+             local nativeMatch=finite(u) and finite(v) and abs(u-point.x)<=.000001 and abs(v-point.y)<=.000001
++            if bodyDifference or not nativeMatch then
++                -- The two native position readers can be sampled on
++                -- different frames. Refusing a small, same-cell displacement
++                -- discards the verified route throughout ordinary movement.
++                -- Admit only ordinary mainland cells when BOTH current
++                -- observations independently round-trip, agree on the exact
++                -- single-surface graph cell and stay within two yards.
++                -- Do not add a connector from the old/current body position;
++                -- the already published dry center is the route origin.
++                local function sameCellProof()
++                    if not (asOrigin and rawMap==liveMap and liveMap==point.map
++                        and (world==0 or world==1) and not narrow and not layered
++                        and finite(px) and finite(py) and finite(pz) and finite(pw) and pw==world
++                        and (px~=0 or py~=0) and abs(pz-z)<=4
++                        and finite(u) and finite(v) and u>=0 and u<=1 and v>=0 and v<=1
++                        and (u~=0 or v~=0) and (px-x)^2+(py-y)^2<=2^2) then return end
++                    local function cell(a,b)
++                        return floor(a/TILE*D.cells-D.tx*D.cells)==X
++                            and floor(b/TILE*D.cells-D.ty*D.cells)==Y
++                    end
++                    if not cell(px,py) then return end
++                    local w,mx,my=project({map=point.map,x=u,y=v})
++                    if w~=world or not (finite(mx) and finite(my) and cell(mx,my)
++                        and (mx-x)^2+(my-y)^2<=2^2 and (mx-px)^2+(my-py)^2<=2^2) then return end
++                    local id,q=call(maps.GetMapPosFromWorldPos,world,CreateVector2D(mx,my),point.map)
++                    local a,b
++                    if (not issecretvalue or not issecretvalue(q)) and q then a,b=call(q.GetXY,q) end
++                    if not (finite(id) and id==point.map and finite(a) and finite(b)
++                        and abs(a-u)<=.000001 and abs(b-v)<=.000001) then return end
++                    local bodyMap,bodyPos=call(maps.GetMapPosFromWorldPos,world,CreateVector2D(px,py),point.map)
++                    local bu,bv
++                    if (not issecretvalue or not issecretvalue(bodyPos)) and bodyPos then bu,bv=call(bodyPos.GetXY,bodyPos) end
++                    if not (finite(bodyMap) and bodyMap==point.map and finite(bu) and finite(bv)
++                        and bu>=0 and bu<=1 and bv>=0 and bv<=1 and (bu~=0 or bv~=0)) then return end
++                    local bw,bx,by=project({map=point.map,x=bu,y=bv})
++                    if bw~=world or not (finite(bx) and finite(by) and (bx-px)^2+(by-py)^2<=.02^2) then return end
++                    local hazards=factionHazards(world)
++                    if not hazards or intersects(hazards.rows,px,py,cx,cy)
++                        or intersects(hazards.rows,mx,my,cx,cy) or intersects(hazards.rows,x,y,cx,cy) then return end
++                    return true
++                end
++                if sameCellProof() then nativeMatch,near,bodyDifference=true,false,false end
++                if bodyDifference then return end
++            end
+             -- A positively readable contradictory parent sample is never
+             -- replaced. If the parent has no sample or a loading sentinel,
+             -- prove the same point through the active child chart.
+diff --git a/NQT/Options.lua b/NQT/Options.lua
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -1335,8 +1335,8 @@
+                 -- replace a real path, another blocker, or flight advice.
+                 local ok,version,build=pcall(GetBuildInfo)
+                 if ok and (not issecretvalue or not issecretvalue(version) and not issecretvalue(build))
+-                    and version=="1.60.1" and (build=="71542" or build==71542) then
+-                    messages.provider_missing="No verified local walking route for this target on build 71542."
++                    and version=="1.60.1" and (build=="71542" or build==71542 or build=="71619" or build==71619) then
++                    messages.provider_missing="No verified local walking route for this target on build "..tostring(build).."."
+                 end
              end
-         end
-         -- Native SoftTargetFrame.Icon is an exposed status cursor, not the
--        -- engine-rendered main mark. Read its quest art without touching it.
-+        -- engine-rendered main mark. Read it for vendor placement only.
-         local target=field(owner,"SoftTargetFrame")
--        if target and shownQuestArt(field(target,"Icon")) then return true end
-+        if not excludedCursor and target and visible(field(target,"Icon")) then return true end
-     end
-     return false
- end
-@@ -835,7 +844,13 @@
-     if not questCursorBuild() or safe(InCombatLockdown)~=false
-         or safe(InputUtil and InputUtil.IsGamepadUIEnabled)==true then return end
-     local guid=safe(UnitGUID,soft)
--    if type(guid)~="string" or not guid:match("^Creature%-") or not C_NamePlate then return end
-+    if type(guid)~="string" or not C_NamePlate then return end
-+    -- Lootable quest starters/turn-ins can be native GameObjects, not
-+    -- creatures. Restrict this path to positively identified soft-interact
-+    -- objects and exact current visible stock plate ownership.
-+    local object=soft=="softinteract" and guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-%d+%-[%x]+$")
-+        and safe(UnitIsGameObject,soft)==true
-+    if not object and not guid:match("^Creature%-") then return end
-     local plate=safe(C_NamePlate.GetNamePlateForUnit,soft,false)
-     local driver,mixin,baseMixin=NamePlateDriverFrame,NamePlateDriverMixin,NamePlateBaseMixin
-     local function editable(f)
-@@ -846,8 +861,11 @@
-         and safe(plate.IsVisible,plate)==true) then return end
-     local unit=safe(plate.GetUnit,plate)
-     if not tokenOK(unit) or safe(UnitGUID,unit)~=guid or safe(UnitIsUnit,unit,soft)~=true
--        or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate or not isNPC(unit)
--        or safe(UnitIsPlayer,unit)~=false or safe(UnitPlayerControlled,unit)~=false
-+        or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return end
-+    if object then
-+        if safe(UnitIsGameObject,unit)~=true or safe(UnitIsPlayer,unit)==true
-+            or safe(UnitPlayerControlled,unit)==true or safe(UnitCanAttack,"player",unit)==true then return end
-+    elseif not isNPC(unit) or safe(UnitIsPlayer,unit)~=false or safe(UnitPlayerControlled,unit)~=false
-         or safe(UnitCanAttack,"player",unit)~=false then return end
-     local frame=field(plate,"UnitFrame")
-     local target=field(frame,"SoftTargetFrame")
-@@ -874,11 +892,16 @@
-     -- nameplate cursor, this query explicitly includes low-priority quest
-     -- status and prefers the ordinary cursor, not gamepad art.
-     if not readArt(r.icon) then return false end
--    return nativeQuestCursor({token=r.unit,guid=r.guid,plate=r.plate})
-+    -- A separately exposed primary quest-status region is also positive
-+    -- proof, including when the ordinary cursor temporarily prefers loot.
-+    -- Never count any SoftTargetFrame icon as that second region.
-+    return (liveQuestMarker(r.plate,r.icon) or nativeQuestCursor({token=r.unit,guid=r.guid,plate=r.plate}))
-         and sameQuestCursor(r,currentQuestCursor(r.soft))
- end
- local function syncQuestCursors()
--    if safe(InCombatLockdown)~=false then return end
-+    -- Keep same-identity restoration receipts during a temporary unsafe
-+    -- input state; never write to gamepad or combat-controlled surfaces.
-+    if safe(InCombatLockdown)~=false or safe(InputUtil and InputUtil.IsGamepadUIEnabled)==true then return end
-     local current={}
-     for _,soft in ipairs({"softfriend","softinteract"}) do
-         local r=currentQuestCursor(soft)
-@@ -909,17 +932,29 @@
-     end
-     syncVendorEvents()
- end
--local questCursorQueued=false
--queueQuestCursor=function()
--    if questCursorQueued or not questCursorBuild() and not next(questCursorReceipts)
-+local questCursorQueued,questCursorSettleQueued=false,false
-+queueQuestCursor=function(settle)
-+    if not questCursorBuild() and not next(questCursorReceipts)
-         or not (C_Timer and type(C_Timer.After)=="function") then return end
--    questCursorQueued=true
--    if not pcall(C_Timer.After,0,function()
--        questCursorQueued=false
--        -- The stock event handler owns cursor painting; reconcile only
--        -- after it finishes. No recursive hook, recurring ticker or scan.
--        safe(syncQuestCursors)
--    end) then questCursorQueued=false end
-+    if not questCursorQueued then
-+        questCursorQueued=true
-+        if not pcall(C_Timer.After,0,function()
-+            questCursorQueued=false
-+            -- The stock event handler owns cursor painting; reconcile only
-+            -- after it finishes. No recursive hook, ticker or scan.
-+            safe(syncQuestCursors)
-+        end) then questCursorQueued=false end
-+    end
-+    if settle and not questCursorSettleQueued then
-+        questCursorSettleQueued=true
-+        -- Some inventory/quest updates paint the existing cursor after
-+        -- the zero-delay event callback. One coalesced delayed pass checks
-+        -- only the two currently exposed soft units, never a plate census.
-+        if not pcall(C_Timer.After,.12,function()
-+            questCursorSettleQueued=false
-+            safe(syncQuestCursors)
-+        end) then questCursorSettleQueued=false end
-+    end
- end
- 
- -- Plater can switch between multiple strings on the same plate. Follow its
-@@ -1936,7 +1971,11 @@
-         elseif event=="PLAYER_SOFT_INTERACT_CHANGED" or event=="PLAYER_SOFT_FRIEND_CHANGED" or event=="PLAYER_SOFT_ENEMY_CHANGED" then
-             -- The stock callback paints only the cursor.
-         else questMarkers=nil end
--        if queueQuestCursor then queueQuestCursor() end
-+        if queueQuestCursor then
-+            queueQuestCursor(event=="BAG_UPDATE_DELAYED" or event=="QUEST_ITEM_UPDATE"
-+                or event=="QUEST_WATCH_UPDATE" or event=="QUEST_LOG_UPDATE"
-+                or event=="QUEST_ACCEPTED" or event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED")
-+        end
-     end)
-     if type(SlashCmdList)=="table" then
-         SLASH_NQTNAMES1="/nqtnames"
+             AT.Say("GPS" .. (source=="waypoint" and " waypoint" or quest and (" quest #" .. quest) or "") .. ": " ..
