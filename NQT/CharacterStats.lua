@@ -121,20 +121,66 @@ local function panelBounds(p)
     if room<need then return end
     return width,room,width>=380,collapsed
 end
+-- Bounds belong only to NQT's own display panels. A returned false,
+-- restricted result or silent native geometry refusal cannot establish
+-- the cached layout. The next existing native refresh can retry.
+local function panelWrite(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,value=pcall(fn,...)
+    return ok and plain(value) and value~=false
+end
+local function panelAllowed(p)
+    if combatState()==false then return call(p.IsForbidden,p)==false end
+    return call(p.IsProtected,p)==false and call(p.IsForbidden,p)==false
+end
+local function panelDimension(p,key,expected)
+    local value=number(call(p[key],p))
+    return value~=nil and abs(value-expected)<.01
+end
+local function panelAnchor(p,target,relative)
+    if number(call(p.GetNumPoints,p))~=1 or type(p.GetPoint)~="function" then return false end
+    local ok,point,host,anchor,x,y=pcall(p.GetPoint,p,1)
+    return ok and plain(point) and plain(host) and plain(anchor) and plain(x) and plain(y)
+        and point=="TOPLEFT" and host==target and anchor==relative and x==0 and y==0
+end
 local function setPanelBounds(p,w,h,wide,collapsed)
     if not (w and h and w>=158 and h>0) then return false end
-    if p.anchorW~=w or p.anchorH~=h or p.wide~=wide or p.collapsed~=collapsed then
-        if combatState()~=false and (call(p.IsProtected,p)~=false or call(p.IsForbidden,p)==true) then return false end
+    if p.area~="below" then
+        -- Preserve the existing primary-pane path; this recovery concerns
+        -- the separate, ordinary NQT extension and its physical bounds.
+        if p.anchorW~=w or p.anchorH~=h or p.wide~=wide or p.collapsed~=collapsed then
+            if combatState()~=false and (call(p.IsProtected,p)~=false or call(p.IsForbidden,p)==true) then return false end
+            UI.settingBounds=true
+            local ok=pcall(function()
+                p:ClearAllPoints()
+                p:SetPoint("TOPLEFT",UI.stock,"TOPLEFT",0,0)
+                p:SetSize(w,h)
+            end)
+            UI.settingBounds=nil
+            if not ok then return false end
+            p.anchorW,p.anchorH,p.wide,p.collapsed=w,h,wide,collapsed
+            p.layout=nil
+        end
+        return true
+    end
+    if not panelAllowed(p) then return false end
+    local target,relative=UI.character,"BOTTOMLEFT"
+    local expectedHeight=p.renderedHeight
+    if not p.boundsReady or p.anchorW~=w or p.anchorH~=h or p.wide~=wide or p.collapsed~=collapsed
+        or not panelAnchor(p,target,relative) or not panelDimension(p,"GetWidth",w)
+        or not expectedHeight or not panelDimension(p,"GetHeight",expectedHeight) then
+        p.boundsReady=false
         UI.settingBounds=true
-        local target=p.area=="below" and UI.character or UI.stock
-        local ok=pcall(function()
-            p:ClearAllPoints()
-            p:SetPoint("TOPLEFT",target,p.area=="below" and "BOTTOMLEFT" or "TOPLEFT",0,0)
-            p:SetSize(w,h)
-        end)
+        local ok=panelWrite(p.ClearAllPoints,p)
+            and panelWrite(p.SetPoint,p,"TOPLEFT",target,relative,0,0)
+            and panelAnchor(p,target,relative)
+            and panelWrite(p.SetSize,p,w,h)
+            and panelDimension(p,"GetWidth",w) and panelDimension(p,"GetHeight",h)
         UI.settingBounds=nil
         if not ok then return false end
         p.anchorW,p.anchorH,p.wide,p.collapsed=w,h,wide,collapsed
+        p.renderedHeight=h
+        p.boundsReady=true
         p.layout=nil
     end
     return true
@@ -2223,9 +2269,14 @@ local function renderPanel(p,groups,scale,density)
         local contentHeight=l.bodyY+l.total+l.trimSpace
         if UI.edit then contentHeight=max(52,contentHeight+8) end
         local shownHeight=min(h,contentHeight)
-        if p:GetHeight()~=shownHeight then
-            UI.settingBounds=true;p:SetHeight(shownHeight);UI.settingBounds=nil
+        if not panelDimension(p,"GetHeight",shownHeight) then
+            if not panelAllowed(p) then p.boundsReady=false;return false end
+            UI.settingBounds=true
+            local sized=panelWrite(p.SetHeight,p,shownHeight) and panelDimension(p,"GetHeight",shownHeight)
+            UI.settingBounds=nil
+            if not sized then p.boundsReady=false;return false end
         end
+        p.renderedHeight=shownHeight
         l.bodyH=min(l.bodyH,max(1,shownHeight-l.bodyY-l.trimSpace))
         p.viewport:SetHeight(l.bodyH);p.slider:SetHeight(l.bodyH);p.columnDivider:SetHeight(l.bodyH)
     end
@@ -2282,6 +2333,7 @@ local function renderPanel(p,groups,scale,density)
     for i=used+1,#p.cards do
         local f=p.cards[i];f.data=nil;f:Hide();hideTip(f);hideTip(f.check)
     end
+    return true
 end
 local function readonlyCombatPane()
     local ch,pane=stockPane()
@@ -2329,7 +2381,8 @@ local function repaintCombatReadonly()
         local ok,result=pcall(create,UI.character,"below")
         if ok then lower=result end
     end
-    if lower and call(lower.IsProtected,lower)==false and call(lower.IsForbidden,lower)~=true then
+    local lowerReady=false
+    if lower and panelAllowed(lower) then
         local resized=lower.anchorW~=lw or lower.anchorH~=lh
         if UI.dropActive and not collapsed and setPanelBounds(lower,lw,lh,wide,false) then
             -- Use the existing NQT artwork if securely prepared earlier;
@@ -2346,9 +2399,20 @@ local function repaintCombatReadonly()
             end
             lower.bg:Show()
             lower.layout=nil
-            lower:Show();renderPanel(lower,added,scale,density)
+            lowerReady=renderPanel(lower,added,scale,density)
+                and panelWrite(lower.Show,lower) and call(lower.IsShown,lower)==true
+            if not lowerReady and panelAllowed(lower) then panelWrite(lower.Hide,lower) end
             if lower.dropCue then lower.dropCue:Hide() end
-        else lower:Hide() end
+        elseif panelAllowed(lower) then panelWrite(lower.Hide,lower) end
+    end
+    if UI.dropActive and not collapsed and not lowerReady then
+        -- Keep the currently readable stats in the existing scrollable
+        -- primary panel during a refused lower geometry receipt. Do not
+        -- rewrite the user's placement; the next native refresh restores it.
+        p.layout=nil
+        local all=sectionLists(false)
+        renderPanel(p,all,scale,density)
+        p.layout=nil -- do not reuse the emergency primary split after recovery
     end
     if p.combatNote then
         p.combatNote:SetText("* Last known  |  — Unavailable")
@@ -2401,18 +2465,28 @@ repaint=function()
         if not (dropActive and not UI.edit) then hideTip(p.collapse) end
         p.collapse:SetShown(dropActive and not UI.edit)
     end
+    local lowerReady=false
     if lower then
         if dropActive and not collapsed and setPanelBounds(lower,w,h,wide,false) then
-            lower:Show();positionLowerArt(lower);renderPanel(lower,added,scale,density)
+            positionLowerArt(lower)
+            lowerReady=renderPanel(lower,added,scale,density)
+                and panelWrite(lower.Show,lower) and call(lower.IsShown,lower)==true
+            if not lowerReady and panelAllowed(lower) then panelWrite(lower.Hide,lower) end
             local mainControls=lower:GetFrameLevel()+13
             local chrome=call(lower.GetFrameStrata,lower)
             for _,c in ipairs({p.collapse,p.restore}) do
                 if c:GetFrameLevel()~=mainControls then c:SetFrameLevel(mainControls) end
                 if type(chrome)=="string" and chrome~="PARENT" and call(c.GetFrameStrata,c)~=chrome then c:SetFrameStrata(chrome) end
             end
-        else
-            lower:Hide();if lower.dropCue then lower.dropCue:Hide() end
+        elseif panelAllowed(lower) then
+            panelWrite(lower.Hide,lower);if lower.dropCue then lower.dropCue:Hide() end
         end
+    end
+    if dropActive and not collapsed and not lowerReady then
+        p.layout=nil
+        local all=sectionLists(false)
+        renderPanel(p,all,scale,density)
+        p.layout=nil -- do not reuse the emergency primary split after recovery
     end
 end
 

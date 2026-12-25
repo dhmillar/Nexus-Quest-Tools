@@ -248,9 +248,22 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
         elseif stage=="replan" or stage=="stale" then stop();s=nil;lastCheck=nil end
         if s then return end
     end
-    -- A completed negative (including provider refusal) is only evidence
-    -- for its original start. Re-evaluate after a material body or chart
-    -- change, not every refresh and not after actual arrival.
+    -- A synchronous missing input is not a completed walking comparison.
+    -- Retry the same owner only when that exact input has become usable;
+    -- no new attempts while the provider/speed is still unavailable.
+    if s and s.evaluated and not s.arrived and not s.recommended and s.refused then
+        local recovered=false
+        if s.refused=="ground_provider_missing" then
+            recovered=clean(AT.RequestTransitGroundCosts) and type(AT.RequestTransitGroundCosts)=="function"
+        elseif s.refused=="speed_unavailable" then
+            local _,speed=call(GetUnitSpeed,"player")
+            recovered=finite(speed) and speed>0 and speed<=30
+        end
+        if recovered then stop();s=nil;lastCheck=nil end
+    end
+    -- A completed negative is only evidence for its original start.
+    -- Re-evaluate after a material body/chart or discovery change,
+    -- not every refresh and not after actual arrival.
     local discovery=call(AT.GetTransitDiscoveryEpoch)
     if s and s.evaluated and not s.arrived and not s.recommended
         and finite(discovery) and discovery~=s.discovery then
@@ -284,13 +297,14 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
         -- objective or guarded native/OpenMap pin, not a recorded fallback
         -- or an unverified hypothetical destination.
         adjacentTransfer=authority=="native-objective" or authority=="pin"}
-    local cancel=call(AT.RequestTransitJourney,request,function(result)
+    local cancel,refused=call(AT.RequestTransitJourney,request,function(result)
         if not current() then return end
         s.recommended=type(result)=="table" and (result.recommended==true or result.approachOnly==true)
         s.approachOnly=type(result)=="table" and result.approachOnly==true
         s.departureOnly=s.approachOnly and result.departureOnly==true
         s.evaluated=true
     end)
-    if type(cancel)=="function" then s.cancel=cancel else s.evaluated=true end
+    if type(cancel)=="function" then s.cancel=cancel
+    else s.evaluated=true;s.refused=refused end
 end
 function AT.CancelIntegratedTransit() stop();nativeWitness=nil;lastCheck=nil end

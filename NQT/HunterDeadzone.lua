@@ -2,6 +2,7 @@ local _, AT = ...
 
 local icon, watcher
 local subscribed,polling
+local eventReceipts, eventScriptReceipt, scriptAttempts = {}, false, {}
 local elapsed = 0
 local INTERVAL = 0.08
 local ICON_SIZE = 45
@@ -29,6 +30,54 @@ local function call(fn, ...)
     if type(fn) ~= "function" then return end
     local ok, a, b = pcall(fn, ...)
     if ok then return a, b end
+end
+
+local function write(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,value=pcall(fn,...)
+    return ok and (not issecretvalue or not issecretvalue(value)) and value~=false
+end
+
+-- These are private NQT frames. A native readback, where exposed, is the
+-- authoritative witness; a rejected setter is not a cached subscription.
+local function ownedScript(frame,name,callback,wanted,receipt)
+    if not frame then return false end
+    local get=frame.GetScript
+    local expected=wanted and callback or nil
+    if type(get)=="function" then
+        local ok,current=pcall(get,frame,name)
+        local known=ok and (not issecretvalue or not issecretvalue(current))
+            and (current==nil or type(current)=="function")
+        if known then
+            scriptAttempts[name]=rawequal(current,callback) or nil
+            if rawequal(current,expected) then return wanted end
+            -- Do not overwrite or clear a foreign callback.
+            if current~=nil and not rawequal(current,callback) then return false end
+            receipt=rawequal(current,callback)
+        elseif not wanted and not receipt and not scriptAttempts[name] then return false end
+        if wanted then scriptAttempts[name]=true end
+        write(frame.SetScript,frame,name,expected)
+        local observed,fresh=pcall(get,frame,name)
+        if observed and (not issecretvalue or not issecretvalue(fresh))
+            and (fresh==nil or type(fresh)=="function") then
+            scriptAttempts[name]=rawequal(fresh,callback) or nil
+            return rawequal(fresh,callback)
+        end
+        -- Unknown readback is not a new accepted attachment. The exact
+        -- attempted own write remains pending for a later bounded clear.
+        return not wanted and receipt and true or false
+    end
+    if receipt==wanted then return receipt end
+    if write(frame.SetScript,frame,name,expected) then return wanted end
+    return receipt
+end
+
+local function ownedShown(wanted)
+    if not icon then return false end
+    if type(icon.IsShown)=="function" and boolean(call(icon.IsShown,icon))==wanted then return true end
+    if not write(wanted and icon.Show or icon.Hide,icon) then return false end
+    if type(icon.IsShown)=="function" then return boolean(call(icon.IsShown,icon))==wanted end
+    return true
 end
 
 local function hunter()
@@ -180,25 +229,42 @@ local function offset(key)
     return readable(value, "number") and value == value and math.abs(value) < math.huge and value or 0
 end
 
+local function anchorReceipt(x,y)
+    if type(icon.GetNumPoints)~="function" and type(icon.GetPoint)~="function" then return nil,false end
+    local count=call(icon.GetNumPoints,icon)
+    if not finite(count) then return nil,true end
+    if count~=1 then return false,true end
+    if type(icon.GetPoint)~="function" then return nil,true end
+    local ok,a,b,c,d,e=pcall(icon.GetPoint,icon,1)
+    if not(ok and readable(a,"string") and (not issecretvalue or not issecretvalue(b))
+        and readable(c,"string") and finite(d) and finite(e)) then return nil,true end
+    return a=="BOTTOM" and rawequal(b,UIParent) and c=="BOTTOMLEFT"
+        and math.abs(d-x)<.01 and math.abs(e-y)<.01,true
+end
+
 local function position()
     local x, y, width, height = anchor()
     if not x then placedX,placedY=nil,nil;return false end
     local half = math.min(ICON_SIZE / 2,width / 2)
     x = math.max(half, math.min(width - half, x + offset("hunterDeadzoneX")))
     y = math.max(0, math.min(height - ICON_SIZE, y + offset("hunterDeadzoneY")))
-    if x==placedX and y==placedY then return true end
-    local cleared,result=pcall(icon.ClearAllPoints,icon)
-    if not cleared or (issecretvalue and issecretvalue(result)) or result==false then placedX,placedY=nil,nil;return false end
-    local anchored,receipt=pcall(icon.SetPoint,icon,"BOTTOM", UIParent, "BOTTOMLEFT", x, y)
-    if not anchored or (issecretvalue and issecretvalue(receipt)) or receipt==false then placedX,placedY=nil,nil;return false end
+    local matched,observed=anchorReceipt(x,y)
+    if observed then
+        if matched==true then placedX,placedY=x,y;return true end
+        if matched==nil then placedX,placedY=nil,nil;return false end
+    elseif x==placedX and y==placedY then return true end
+    if not write(icon.ClearAllPoints,icon) then placedX,placedY=nil,nil;return false end
+    if not write(icon.SetPoint,icon,"BOTTOM",UIParent,"BOTTOMLEFT",x,y) then placedX,placedY=nil,nil;return false end
+    matched,observed=anchorReceipt(x,y)
+    if observed and matched~=true then placedX,placedY=nil,nil;return false end
     placedX,placedY=x,y
     return true
 end
 
 local function paint()
     if preview then return end
-    if not shouldShow() then icon:Hide(); return end
-    if position() then icon:Show() else icon:Hide() end
+    if not shouldShow() then ownedShown(false); return end
+    ownedShown(position()==true)
 end
 
 local function endDrag()
@@ -233,25 +299,43 @@ local function ensureIcon()
     local texture = icon:CreateTexture(nil, "OVERLAY")
     texture:SetAllPoints()
     texture:SetTexture("Interface\\AddOns\\NQT\\HunterDeadzone.tga")
-    icon:Hide()
+    ownedShown(false)
 end
 
 local events={"PLAYER_ENTERING_WORLD","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED",
     "PLAYER_TARGET_CHANGED","PLAYER_DEAD","PLAYER_ALIVE","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED"}
 
-local function stopTick()
-    elapsed=0
-    if polling then
-        polling=nil
-        watcher:SetScript("OnUpdate",nil)
+local function syncEvents(wanted)
+    if not watcher then return end
+    for _,event in ipairs(events) do
+        local witnessed
+        if type(watcher.IsEventRegistered)=="function" then
+            witnessed=boolean(call(watcher.IsEventRegistered,watcher,event))
+        end
+        local current=witnessed
+        if current==nil then current=eventReceipts[event]==true end
+        if current~=wanted or (witnessed==nil and type(watcher.IsEventRegistered)=="function") then
+            local changed=write(wanted and watcher.RegisterEvent or watcher.UnregisterEvent,watcher,event)
+            if type(watcher.IsEventRegistered)=="function" then
+                local fresh=boolean(call(watcher.IsEventRegistered,watcher,event))
+                if fresh~=nil then eventReceipts[event]=fresh or nil end
+            elseif changed then eventReceipts[event]=wanted or nil end
+        else eventReceipts[event]=current or nil end
     end
 end
-local function tick(_,dt)
+
+local tick
+local function stopTick()
+    elapsed=0
+    if watcher then polling=ownedScript(watcher,"OnUpdate",tick,false,polling==true) end
+end
+tick=function(_,dt)
+    if not finite(dt) or dt<0 then return end
     elapsed=elapsed+dt
     if elapsed<INTERVAL then return end
     elapsed=0
     if not enabled() then AT.RefreshHunterDeadzone();return end
-    if not fighting() then stopTick();if not preview then icon:Hide() end;return end
+    if preview or not fighting() then stopTick();if not preview then ownedShown(false) end;return end
     paint()
 end
 
@@ -261,7 +345,7 @@ local function endPreview()
     preview=false
     icon:SetFrameStrata("MEDIUM")
     icon:EnableMouse(false)
-    icon:Hide()
+    ownedShown(false)
 end
 
 local function onEvent(_,event,unit)
@@ -279,7 +363,8 @@ local function onEvent(_,event,unit)
         if hunter() then recoverPersonalPlate() end
     elseif event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_DEAD" then
         stopTick()
-        if not preview then icon:Hide() end
+        syncEvents(true)
+        if not preview then ownedShown(false) end
         return
     end
     AT.RefreshHunterDeadzone()
@@ -290,34 +375,29 @@ function AT.RefreshHunterDeadzone()
     if not isHunter then endPreview() end
     if not isHunter or not enabled() then
         stopTick()
-        if subscribed then
-            for _,event in ipairs(events) do watcher:UnregisterEvent(event) end
-            subscribed=nil
-        end
+        syncEvents(false)
+        subscribed=nil
         ownPlateUnit=nil
-        if icon and not preview then icon:Hide() end
+        if icon and not preview then ownedShown(false) end
         return
     end
     ensureIcon()
     if not watcher then
         watcher=CreateFrame("Frame",nil,UIParent)
-        watcher:SetScript("OnEvent",onEvent)
     end
+    eventScriptReceipt=ownedScript(watcher,"OnEvent",onEvent,true,eventScriptReceipt==true)
+    syncEvents(true)
     if not subscribed then
-        for _,event in ipairs(events) do watcher:RegisterEvent(event) end
         subscribed=true
         recoverPersonalPlate()
     end
     elapsed=0
     if not preview and fighting() then
-        if not polling then
-            watcher:SetScript("OnUpdate",tick)
-            polling=true
-        end
-        paint()
+        polling=ownedScript(watcher,"OnUpdate",tick,true,polling==true)
+        if polling then paint() else ownedShown(false) end
     else
         stopTick()
-        if not preview then icon:Hide() end
+        if not preview then ownedShown(false) end
     end
 end
 
@@ -341,7 +421,7 @@ function AT.SetHunterDeadzonePreview(on)
     if not subscribed then recoverPersonalPlate() end
     local placed=position()
     if not subscribed then ownPlateUnit=nil end
-    if placed then icon:Show() else icon:Hide() end
+    ownedShown(placed==true)
 end
 
 function AT.InitHunterDeadzone()

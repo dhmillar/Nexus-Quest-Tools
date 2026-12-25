@@ -229,66 +229,222 @@ local function showQuestItemBackdrop(tip)
     if texture then texture:Show() end
 end
 
-local function hint(tip,bag,slot)
-    if not tip or not tip.AddLine or not AT.db or AT.db.enabled==false or not C_Container
-        or not isa(bag,"number") or bag<0 or bag>(NUM_BAG_SLOTS or 4) or bag%1~=0 or not id(slot) then return end
-    local added=false
-    local function append(...)
-        tip:AddLine(...)
-        added=true
+-- Positive purpose records only. No record asserts that an item has no
+-- other possible use. Exact quest/item IDs correspond to the bundled
+-- Forever facts, rewards and Level Guide data (Efficient Games, CC BY 4.0).
+-- Current Forever item/spell and quest pages corroborate these purposes:
+-- https://www.wowhead.com/forever/item=9241/sacred-mallet
+-- https://www.wowhead.com/forever/spell=11435/create-mallet-of-zulfarrak
+-- https://www.wowhead.com/forever/quest=2843/gnomer-gooooone
+-- https://www.wowhead.com/forever/quest=78143/secrets-of-the-dreamers
+-- https://www.wowhead.com/forever/item=270312/translated-tale-of-ilalai
+-- https://www.wowhead.com/forever/item=272124/translated-tale-of-ilalai
+local purposes={
+    [11107]={qid=3845,role=2,text="Contains the items needed for It's a Secret to Everybody."},
+    [209846]={qid=78143,role=3,text="Library book turned in for Secrets of the Dreamers."},
+    [9241]={qid=2770,text="Used at the altar atop Jintha'Alor to make the Mallet of Zul'Farrak.",functional=true,mallet=true},
+    [9240]={qid=2770,text="Rings the gong at the sacred pool in Zul'Farrak.",functional=true},
+    [9173]={qid=2843,role=1,text="Keep for teleport access to Gnomeregan from Booty Bay.",functional=true},
+    [270312]={qid=96078,role=1,text="Lore reward from A Tale Spun Around the Fire."},
+    [272124]={qid=95799,role=1,text="Lore reward from Findings for the Explorer's League."},
+}
+-- Only authoritative positive evidence covering all remaining uses may
+-- populate this table. Completed quests or missing spell data never suffice.
+local confirmedNoRemainingUse={}
+local function questStatus(qid)
+    local on=call(C_QuestLog and C_QuestLog.IsOnQuest,qid)
+    local done=call(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,qid)
+    if not isa(on,"boolean") then return "Status unavailable","unknown" end
+    if on then return "In your quest log","active" end
+    if clean(done) and done==true then return "Turned in","done" end
+    if clean(done) and done==false then return "Not in your quest log","future" end
+    return "Status unavailable","unknown"
+end
+local function tooltipTitle(qid,item)
+    local title=call(C_QuestLog and C_QuestLog.GetTitleForQuestID,qid)
+    if isa(title,"string") and title~="" then return title end
+    local record=AT.ForeverLevelGuideEquipmentRewards and AT.ForeverLevelGuideEquipmentRewards[qid]
+    if isa(record,"table") and isa(record[2],"string") and record[2]~="" then return record[2] end
+    local english=call(GetLocale)
+    local knownTitle=item==3248 and qid==252 and (english=="enUS" or english=="enGB") and "Translation to Ello"
+    return verifiedQuestRefs[item] and verifiedQuestRefs[item][qid] or knownTitle or ("Quest #"..qid)
+end
+local function selectedRef(selected,qid)
+    return selected==qid or isa(selected,"table") and selected[qid]==true
+end
+local function sameBagItem(bag,slot,item)
+    local current=call(C_Container and C_Container.GetContainerItemID,bag,slot)
+    return id(current) and current==item
+end
+local function recommendation(bag,slot)
+    if not C_Container or not C_QuestLog then return end
+    local item=call(C_Container.GetContainerItemID,bag,slot)
+    if not id(item) then return end
+    local info=call(C_Container.GetContainerItemQuestInfo,bag,slot)
+    local purpose=purposes[item]
+    local questItem=field(info,"isQuestItem")==true
+    local reported,_,_,_,_,class=call(C_Item and C_Item.GetItemInfoInstant,item)
+    local sameClass=id(reported) and reported==item and clean(class) and class==(Enum and Enum.ItemClass and Enum.ItemClass.Questitem or 12)
+    local oldQuest,oldItem,category=AT.GetLeftoverQuestBagHint(bag,slot)
+    local writ=call(AT.IsCompletedWritItem,item)
+    if oldItem~=item or not clean(writ) or writ==true then oldQuest,category=nil,nil end
+    local selected,refs,linkedItem
+    if bagQuestLinks then selected,refs,linkedItem=bagQuestLinks(bag,slot) end
+    if linkedItem and linkedItem~=item then return end
+    -- Only copy/augment tooltip evidence. The gesture/mark classifiers are
+    -- intentionally left untouched, including reward-only link behavior.
+    local links={}
+    for qid in pairs(refs or {}) do if id(qid) then links[qid]=true end end
+    if id(oldQuest) then links[oldQuest]=true end
+    if purpose then links[purpose.qid]=true end
+    local starter=field(info,"questID")
+    if id(starter) and (questItem or isa(field(info,"isActive"),"boolean")) then links[starter]=true end
+    if not (questItem or sameClass or purpose or next(links)) then return end
+    local direct=AT.GetForeverObjectiveQuests and AT.GetForeverObjectiveQuests(item)
+    local origins=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
+    local rows,active,unfinished,unknown={ },false,false,false
+    for qid in pairs(links) do
+        local role=origins and origins[qid]
+        if purpose and qid==purpose.qid and purpose.role then role=purpose.role end
+        local required=direct and direct[qid]==true or role==3
+        local label,state=questStatus(qid)
+        if state=="active" and (required or role==2 or selectedRef(selected,qid) and role~=1 or
+                field(info,"isActive")==true and starter==qid) then
+            active=true
+        elseif state=="future" and role~=1 then unfinished=true
+        elseif state=="unknown" then unknown=true end
+        local relation=required and "Required for " or role==1 and "Reward from " or role==2 and "Provided by "
+            or id(starter) and starter==qid and field(info,"isActive")==false and "Starts " or "Quest: "
+        rows[#rows+1]={qid=qid,state=state,text=relation..tooltipTitle(qid,item).." (#"..qid.."): "..label}
     end
-    local quest,item,category=AT.GetLeftoverQuestBagHint(bag,slot)
-    if call(AT.IsCompletedWritItem,item)==true then quest,category=nil,nil end
-    if category=="review" then
-        append("Nexus Quest: review before discarding",1,.74,.32)
-        append("Its quest is no longer in your log and was not turned in. Keep this item if you plan to take that quest again.",.9,.89,.86,true)
-    elseif quest then
-        append("Nexus Quest: leftover quest item",1,.74,.32)
-        append("Its recorded quest was turned in; no current quest in the checked log uses it. A future quest may still need it.",.9,.89,.86,true)
+    local priority={active=1,future=2,unknown=3,done=4}
+    table.sort(rows,function(a,b)
+        if priority[a.state]~=priority[b.state] then return priority[a.state]<priority[b.state] end
+        return a.qid<b.qid
+    end)
+    local spell,spellID=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
+    local hasUse=isa(spell,"string") and spell~="" and id(spellID)
+    local finishedMallet=purpose and purpose.mallet and call(AT.GetGahzrillaMalletStage)=="finished"
+    local state,reason="Maybe","Keep until its remaining use is known."
+    if active or field(info,"isActive")==true then
+        state,reason="Yep!","Keep: you have an active use for this item."
+    elseif purpose and purpose.functional and not finishedMallet then
+        state,reason="Yep!","Keep: remains useful even after the quest is turned in."
+    elseif finishedMallet then
+        reason="You already carry the finished mallet; keep this precursor only if you want a spare."
+    elseif unfinished then
+        reason="Keep for a possible future quest or if you plan to accept it again."
+    elseif hasUse then
+        state,reason="Yep!","Keep: the item has an on-use effect."
+    elseif confirmedNoRemainingUse[item] and not unknown and not unfinished and not active
+        and field(info,"isActive")==false and id(reported) and reported==item and sameClass
+        and not (AT.ForeverProtectedQuestItems and AT.ForeverProtectedQuestItems[item])
+        and not id(starter) and #rows>0 then
+        state,reason="Nope!",confirmedNoRemainingUse[item]
+    elseif category=="review" then
+        reason="Quest was removed. Keep this item if you plan to accept it again."
+    elseif category=="turned-in" or #rows>0 and not unknown then
+        reason="No remaining quest use confirmed; a future quest may still need it."
     end
-    if bagQuestLinks then
-        local selected,refs,item=bagQuestLinks(bag,slot)
-        if refs and next(refs) then
-            append("Nexus Quest Tools: quest links",.40,.91,.83)
-            local order={}
-            for qid in pairs(refs) do order[#order+1]=qid end
-            table.sort(order)
-            for _,qid in ipairs(order) do
-                local on=call(C_QuestLog.IsOnQuest,qid)
-                local done=call(C_QuestLog.IsQuestFlaggedCompleted,qid)
-                local status
-                if not clean(on) then status="Status not available"
-                elseif on==true then status="In your quest log"
-                elseif on~=false or not clean(done) then status="Status not available"
-                elseif done==true then status="Turned in"
-                elseif done==false then status="Not in your quest log"
-                else status="Status not available" end
-                local title=call(C_QuestLog.GetTitleForQuestID,qid)
-                if not isa(title,"string") or title=="" then
-                    local english=call(GetLocale)
-                    local knownTitle=item==3248 and qid==252 and (english=="enUS" or english=="enGB") and "Translation to Ello"
-                    title=verifiedQuestRefs[item] and verifiedQuestRefs[item][qid] or knownTitle or ("Quest #"..qid)
-                end
-                local origins=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
-                local role=origins and origins[qid]
-                local relation=role==1 and "Reward from " or role==2 and "Provided by " or ""
-                append(relation..title.." (#"..qid.."): "..status,.88,.92,.93,true)
+    if purpose and (item==270312 or item==272124) and state=="Maybe" and not unknown then
+        reason="Lore reward; no remaining quest use confirmed. Keep if you want the lore."
+    end
+    if not sameBagItem(bag,slot,item) then return end
+    return item,state,reason,purpose and purpose.text or hasUse and ("Use: "..spell),rows,selected
+end
+local function tooltipItem(tip,item)
+    if type(tip.GetItem)~="function" then return type(tip.GetName)~="function" and type(tip.NumLines)~="function" end -- older tooltip adapter
+    local _,link=call(tip.GetItem,tip)
+    return isa(link,"string") and tonumber(link:match("|Hitem:(%d+)[:|]") or link:match("^item:(%d+)[:]?"))==item
+end
+local function lineText(name,i)
+    local region=rawget(_G,name.."TextLeft"..i)
+    if not clean(region) or not region then return nil,false end
+    local ok,label=pcall(function() return region:GetText() end)
+    if not ok or not clean(label) or label~=nil and type(label)~="string" then return nil,false end
+    return label,true
+end
+local pendingTooltip=setmetatable({},{__mode="k"})
+local function renderHint(tip,bag,slot)
+    if not tip or tip~=GameTooltip or not tip.AddLine or not AT.db or AT.db.enabled==false or not C_Container
+        or not isa(bag,"number") or bag<0 or bag>(NUM_BAG_SLOTS or 4) or bag%1~=0 or not id(slot)
+        then return end
+    if type(tip.IsForbidden)=="function" then
+        local forbidden=call(tip.IsForbidden,tip)
+        if not isa(forbidden,"boolean") or forbidden then return end
+    end
+    local item,state,reason,purpose,rows,selected=recommendation(bag,slot)
+    if not item or not tooltipItem(tip,item) then return end
+    local lines={}
+    local function add(text,r,g,b) lines[#lines+1]={text,r,g,b} end
+    if state=="Yep!" then add("Do I need this?  Yep!",.28,.95,.48)
+    elseif state=="Nope!" then add("Do I need this?  Nope!",1,.32,.32)
+    else add("Do I need this?  Maybe",1,.75,.29) end
+    if purpose then add(purpose,.90,.92,.95) end
+    for i=1,math.min(#rows,4) do
+        local row=rows[i]
+        if row.state=="active" then add(row.text,.49,.92,.61)
+        elseif row.state=="done" then add(row.text,.68,.74,.78)
+        else add(row.text,.91,.88,.80) end
+    end
+    if #rows>4 then add(("Plus %d more quest links."):format(#rows-4),.68,.74,.78) end
+    add(reason,.91,.89,.83)
+    if selected and AT.SearchRankQuestItem then add("Shift-right-click to find linked quests in Nexus Quest.",.67,.85,.83) end
+    -- Stock tooltips expose rendered native lines. Never append a duplicate
+    -- recommendation onto an existing layout, or use a stale bag identity.
+    local name=call(tip.GetName,tip)
+    local count=call(tip.NumLines,tip)
+    local native=type(tip.NumLines)=="function" or type(tip.GetName)=="function"
+    local snapshot={}
+    if native then
+        if not isa(name,"string") or not isa(count,"number") or count<1 or count>200 or count%1~=0 then return end
+        for i=1,count do
+            local label,known=lineText(name,i)
+            if not known or label and label:find("^Do I need this%?") then return end
+            snapshot[i]=label or false
+        end
+        local pending=pendingTooltip[tip]
+        if pending then
+            local same=item==pending.item and count>pending.before
+            if same then
+                for i=1,pending.before do if snapshot[i]~=pending.prefix[i] then same=false;break end end
             end
-            if selected and AT.SearchRankQuestItem then append("Shift-right-click to find linked quests in Nexus Quest.",.67,.85,.83,true) end
-        elseif item then
-            local info=call(C_Container.GetContainerItemQuestInfo,bag,slot)
-            if field(info,"isQuestItem")==true then
-                append("Nexus Quest Tools: quest link not verified",.68,.76,.78,true)
-            end
+            if same then return end -- a failed native append remains; await stock rebuild
+            pendingTooltip[tip]=nil
         end
     end
-    -- The native bag tooltip was laid out before the secure post-hook
-    -- ran. Show again after adding lines so Blizzard resizes the actual
-    -- tooltip and its backdrop, not a separate overlay label.
-    if added then
-        showQuestItemBackdrop(tip)
-        if tip.Show then tip:Show() end
+    local added=false
+    for _,line in ipairs(lines) do
+        if not tooltipItem(tip,item) or not sameBagItem(bag,slot,item) then break end
+        local ok,result=pcall(tip.AddLine,tip,line[1],line[2],line[3],line[4],true)
+        local accepted=ok and clean(result) and result~=false
+        if native then
+            local after=call(tip.NumLines,tip)
+            local actual,known=lineText(name,count+1)
+            if not accepted or not isa(after,"number") or after~=count+1 or not known or actual~=line[1] then
+                if not isa(after,"number") or after>count then
+                    pendingTooltip[tip]={item=item,before=count,prefix=snapshot}
+                end
+                break
+            end
+            count=after;snapshot[count]=actual
+        elseif not accepted then break end
+        added=true
     end
+    if added and tooltipItem(tip,item) and sameBagItem(bag,slot,item) then
+        -- Reuse existing owned background only outside lockdown. The native
+        -- tooltip still carries the visible text during an ordinary combat hover.
+        local combat=call(InCombatLockdown)
+        if isa(combat,"boolean") and not combat then pcall(showQuestItemBackdrop,tip) end
+        if tip.Show then pcall(tip.Show,tip) end
+    end
+end
+local renderingHint
+local function hint(tip,bag,slot)
+    if renderingHint then return end
+    renderingHint=true
+    pcall(renderHint,tip,bag,slot)
+    renderingHint=false
 end
 local function unlocked()
     local v=call(InCombatLockdown)
@@ -301,40 +457,82 @@ end
 local function sized(v)
     return isa(v,"number") and v>0 and v<=512
 end
+-- Discard-related artwork is only a presentation of the native item
+-- evidence above. Never keep an unconfirmed own texture/geometry visible.
+local badgeArt=setmetatable({},{__mode="k"})
+local trashArt="Interface/AddOns/NQT/LeftoverTrash.tga"
+local function ownWrite(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,value=pcall(fn,...)
+    return ok and clean(value) and value~=false
+end
+local function hideMark(mark)
+    if mark then ownWrite(mark.Hide,mark) end
+end
+local function artReady(mark,prior)
+    if type(mark.GetTexture)~="function" then return prior==true,true end
+    local value=call(mark.GetTexture,mark)
+    if isa(value,"string") then return value:lower():gsub("\\","/")==trashArt:lower(),value end
+    if id(value) and value<math.huge then return prior==nil or prior==value,value end
+    return false
+end
+local function layoutReady(mark,host,size)
+    if type(mark.GetSize)=="function" then
+        local w,h=call(mark.GetSize,mark)
+        if not sized(w) or not sized(h) or math.abs(w-size)>.01 or math.abs(h-size)>.01 then return false end
+    end
+    if type(mark.GetPoint)=="function" or type(mark.GetNumPoints)=="function" then
+        local n=call(mark.GetNumPoints,mark)
+        if not isa(n,"number") or n~=1 then return false end
+        local p,r,q,x,y=call(mark.GetPoint,mark,1)
+        if not isa(p,"string") or not clean(r) or not isa(q,"string") or not isa(x,"number") or not isa(y,"number")
+            or p~="CENTER" or r~=host or q~="CENTER" or x~=0 or y~=0 then return false end
+    end
+    return true
+end
 local function paint(button)
     if not button then return end
     local mark=painted[button]
     if not enabled() or not visibleButtons[button] or not positivelyVisible(button) then
-        if mark then mark:Hide() end;return
+        hideMark(mark);return
     end
     local forbidden=call(button.IsForbidden,button)
-    if not isa(forbidden,"boolean") or forbidden then if mark then mark:Hide() end;return end
+    if not isa(forbidden,"boolean") or forbidden then hideMark(mark);return end
     local bag,slot=call(button.GetBagID,button),call(button.GetID,button)
     local quest,item,category=AT.GetLeftoverQuestBagHint(bag,slot)
-    if not quest or category~="turned-in" then if mark then mark:Hide() end;return end
+    if not quest or category~="turned-in" then hideMark(mark);return end
     local writ=call(AT.IsCompletedWritItem,item)
-    if not clean(writ) or writ==true then if mark then mark:Hide() end;return end
+    if not clean(writ) or writ==true then hideMark(mark);return end
     local name=call(button.GetName,button)
     local icon=button.icon or button.Icon or (isa(name,"string") and _G[name.."IconTexture"])
-    if not clean(icon) then if mark then mark:Hide() end;return end
+    if not clean(icon) then hideMark(mark);return end
     local parent=icon and call(icon.GetParent,icon)
     local host=icon and clean(parent) and rawequal(parent,button) and icon or button
     local w,h=call(host.GetWidth,host),call(host.GetHeight,host)
-    if not sized(w) or not sized(h) then if mark then mark:Hide() end;return end
+    if not sized(w) or not sized(h) then hideMark(mark);return end
     local size=math.min(w,h)*.30
     if not mark then
         if not button.CreateTexture or not unlocked() then return end
-        mark=button:CreateTexture(nil,"OVERLAY",nil,7)
-        mark:SetTexture("Interface/AddOns/NQT/LeftoverTrash.tga")
-        if mark.SetVertexColor then mark:SetVertexColor(1,.15,.15) end
+        mark=call(button.CreateTexture,button,nil,"OVERLAY",nil,7)
+        if not clean(mark) or not mark then return end
         painted[button]=mark
+        hideMark(mark)
+    end
+    local art=badgeArt[button]
+    if not art or not artReady(mark,art) then
+        if not unlocked() or not ownWrite(mark.SetTexture,mark,trashArt) then hideMark(mark);return end
+        local ok,witness=artReady(mark,art)
+        if type(mark.GetTexture)~="function" then ok,witness=true,true end
+        if not ok or (mark.SetVertexColor and not ownWrite(mark.SetVertexColor,mark,1,.15,.15)) then hideMark(mark);return end
+        badgeArt[button]=witness
     end
     local prior=badgeLayout[button]
-    if not prior or prior.host~=host or prior.size~=size then
+    if not prior or prior.host~=host or prior.size~=size or not layoutReady(mark,host,size) then
         -- Do not reanchor an owned marker to a recycled/protected bag
         -- button while the native combat lockdown state is not readable.
-        if not unlocked() then mark:Hide();return end
-        mark:ClearAllPoints();mark:SetPoint("CENTER",host,"CENTER",0,0);mark:SetSize(size,size)
+        if not unlocked() then hideMark(mark);return end
+        if not (ownWrite(mark.ClearAllPoints,mark) and ownWrite(mark.SetPoint,mark,"CENTER",host,"CENTER",0,0)
+            and ownWrite(mark.SetSize,mark,size,size) and layoutReady(mark,host,size)) then hideMark(mark);return end
         badgeLayout[button]={host=host,size=size}
     end
     -- Resize in place without re-reading the whole log or adding hitboxes.
@@ -352,7 +550,7 @@ local function paint(button)
             if hooked then layoutHooks[region]=true end
         end
     end
-    mark:Show()
+    if not ownWrite(mark.Show,mark) then hideMark(mark) end
 end
 local function refreshButtons()
     visibleButtons=setmetatable({},{__mode="k"})
@@ -379,7 +577,7 @@ local function refreshButtons()
         -- pools, not cached alts, banks or dummy buttons.
         if AT.VisitBaganatorBagButtons then AT.VisitBaganatorBagButtons(visit) end
     end
-    for button,mark in pairs(painted) do if not visibleButtons[button] then mark:Hide() end end
+    for button,mark in pairs(painted) do if not visibleButtons[button] then hideMark(mark) end end
 end
 -- Writ toggle may change only which visual cue owns an item. Reuse
 -- the existing owner-validated census; never scan the log for a setting repaint.

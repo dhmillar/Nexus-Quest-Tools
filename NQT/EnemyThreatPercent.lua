@@ -41,13 +41,13 @@ local function plateFor(unit)
     return read(C_NamePlate and C_NamePlate.GetNamePlateForUnit, unit, false)
 end
 
+local function ordinaryField(o,k)
+    if not plain(o) or (type(o)~="table" and type(o)~="userdata") then return nil,false end
+    local ok,v=pcall(function()return o[k]end)
+    if not ok or not plain(v) then return nil,false end
+    return v,true
+end
 local function boundUnit(plate)
-    local function ordinaryField(o,k)
-        if not plain(o) or (type(o)~="table" and type(o)~="userdata") then return nil,false end
-        local ok,v=pcall(function()return o[k]end)
-        if not ok or not plain(v) then return nil,false end
-        return v,true
-    end
     local getter,known=ordinaryField(plate,"GetUnit")
     if not known then return nil,"unknown" end
     if getter~=nil then
@@ -73,13 +73,20 @@ local function boundUnit(plate)
     return found,found and "legacy-bound" or "legacy-missing"
 end
 
+-- An ordinary missing older method is distinct from an inaccessible
+-- current method/return. Never borrow a stale visible anchor from the
+-- latter. Native IsForbidden remains a mandatory positive receipt.
+local function optionalReceipt(frame,key,expected)
+    local fn,known=ordinaryField(frame,key)
+    return known and (fn==nil or type(fn)=="function" and read(fn,frame)==expected)
+end
 local function accessible(frame)
     return method(frame, "IsForbidden") == false
-        and (not field(frame, "CanBeAccessedInContext") or method(frame, "CanBeAccessedInContext") == true)
+        and optionalReceipt(frame,"CanBeAccessedInContext",true)
 end
 
 local function visible(frame)
-    return not field(frame, "IsVisible") or method(frame, "IsVisible") == true
+    return optionalReceipt(frame,"IsVisible",true)
 end
 
 local function readable(frame)
@@ -87,8 +94,7 @@ local function readable(frame)
 end
 
 local function anchorable(frame)
-    return readable(frame) and (not field(frame, "IsAnchoringRestricted")
-        or method(frame, "IsAnchoringRestricted") == false)
+    return readable(frame) and optionalReceipt(frame,"IsAnchoringRestricted",false)
 end
 
 local function activePlaterFrame(plate)
@@ -145,11 +151,34 @@ local function plateLayout(plate, unit)
     if not visible(plate) then return nil, "plate_hidden" end
     -- Forever's stock unit frame is pooled and the displayed bar isn't the
     -- outer click rectangle. Prefer the current stock bar, never an old one.
-    local unitFrame = field(plate, "UnitFrame")
-    local bars = field(unitFrame, "HealthBarsContainer")
-    local hp = field(bars, "healthBar") or field(unitFrame, "healthBar") or field(unitFrame, "HealthBar")
-    return plate, "stock", anchorable(hp) and hp or nil, anchorable(bars) and bars or nil,
-        anchorable(plate) and plate or nil
+    local outer=anchorable(plate) and plate or nil
+    local template=field(plate,"unitFrameTemplate")
+    local currentDriver=NamePlateDriverFrame
+    local nativeShape=template=="NamePlateUnitFrameTemplate"
+        or plain(currentDriver) and currentDriver~=nil and field(plate,"driverFrame")==currentDriver
+    local function attached(region,parent)
+        if nativeShape then return method(region,"GetParent")==parent end
+        return optionalReceipt(region,"GetParent",parent)
+    end
+    local unitFrame,stockKnown=ordinaryField(plate,"UnitFrame")
+    if not stockKnown or not readable(unitFrame) or not attached(unitFrame,plate) then
+        return plate,"stock",nil,nil,outer
+    end
+    local child,childKnown=ordinaryField(unitFrame,"unit")
+    if not childKnown or child~=unit and (nativeShape or child~=nil) then return plate,"stock",nil,nil,outer end
+    local bars,barsKnown=ordinaryField(unitFrame,"HealthBarsContainer")
+    if not barsKnown or bars~=nil and (not readable(bars) or not attached(bars,unitFrame)) then
+        return plate,"stock",nil,nil,outer
+    end
+    local hp,hpKnown
+    if bars then
+        hp,hpKnown=ordinaryField(bars,"healthBar")
+    else
+        hp,hpKnown=ordinaryField(unitFrame,"healthBar")
+        if hpKnown and hp==nil then hp,hpKnown=ordinaryField(unitFrame,"HealthBar") end
+    end
+    return plate,"stock",hpKnown and anchorable(hp) and attached(hp,bars or unitFrame) and hp or nil,
+        anchorable(bars) and bars or nil,outer
 end
 
 local function labelWrite(label, setter, ...)

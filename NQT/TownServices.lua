@@ -1440,6 +1440,54 @@ local function nearbyResults(c,map,capital,chart,x,y,directZone,instance,lists,d
             maps=C_Map,best=C_Map.GetBestMapForUnit,position=C_Map.GetPlayerMapPosition,info=C_Map.GetMapInfo}
     end
 end
+-- A pooled result row owns a service only after the exact ordinary
+-- text and native ready state are present. A stale-looking NPC must never
+-- acquire another NPC's waypoint, including a click before repaint.
+local function resultWrite(fn,...)
+    if not plain(fn) or type(fn)~="function" then return false end
+    local ok,value=pcall(fn,...)
+    return ok and plain(value) and value~=false
+end
+local function resultReadText(region)
+    local fn=region.GetText
+    if not plain(fn) or type(fn)~="function" then return end
+    local ok,value=pcall(fn,region)
+    -- Native FontString:GetText may return ordinary nil for an empty label.
+    -- A rejected/opaque read remains unavailable, not a blank receipt.
+    if ok and plain(value) and (value==nil or type(value)=="string") then return value or "" end
+end
+local function resultText(region,want)
+    if not plain(want) or type(want)~="string" then return false end
+    if resultReadText(region)==want then return true end
+    return resultWrite(region.SetText,region,want) and resultReadText(region)==want
+end
+local function resultEnabled(b,want)
+    local getter=b.IsEnabled
+    if not plain(getter) then return false end
+    if type(getter)=="function" then
+        if call(getter,b)==want then return true end
+        return resultWrite(b.SetEnabled,b,want) and call(getter,b)==want
+    end
+    if b.nqtRowEnabled==want then return true end
+    if resultWrite(b.SetEnabled,b,want) then b.nqtRowEnabled=want;return true end
+    return false
+end
+local function resultReady(b,receipt)
+    local getter,visibility=b.IsEnabled,b.IsVisible
+    if not plain(getter) or not plain(visibility) then return false end
+    return receipt and receipt.result==b.result and call(b.IsShown,b)==true
+        and (type(visibility)~="function" or call(visibility,b)==true)
+        and resultReadText(b.title)==receipt.title
+        and resultReadText(b.detail)==receipt.detail
+        and resultReadText(b.distance)==receipt.distance
+        and (type(getter)=="function" and call(getter,b)==true
+            or type(getter)~="function" and b.nqtRowEnabled==true)
+end
+local function retireResultRow(b)
+    b.result,b.nqtRowReceipt=nil,nil
+    resultEnabled(b,false)
+    resultWrite(b.Hide,b)
+end
 local function renderResultRows()
     if not activeResults then return end
     local list,count,resultColumn,map=activeResults.list,activeResults.count,activeResults.width,activeResults.map
@@ -1463,6 +1511,10 @@ local function renderResultRows()
             b=button(listBody,"",function(self)
                 if self.lastConfirmed or not self.result then return end
                 local active=activeResults
+                if not active or not active.first or active.list[active.first+slot-1]~=self.result
+                    or not window:IsShown() or collapsed or not resultReady(self,self.nqtRowReceipt) then
+                    retireResultRow(self);return
+                end
                 local scope=searching and active and active.reuse and active.source==results and results and results.searchScope
                 -- A fresh display can precede the next visible taxi redraw.
                 -- Confirm this exact Stock row before reading the click-time state.
@@ -1508,50 +1560,61 @@ local function renderResultRows()
                 b:HookScript("OnHide",closeRecordedTip)
             end
         end
-        b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(rowIndex-1)*39)
-        local trainerType=(selected==r.role or not searching and filterUI.text~="") and resultTrainerType(r)
-        -- The detail starts at x=7; leave two units inside the same row.
-        local trainerInset=updateTrainerRowIcon(b,r)
-        b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61-trainerInset);b.detail:SetWidth(resultColumn-(trainerType and 12 or 17))
-        if b.lastConfirmed~=lastConfirmed then
-            b.lastConfirmed=lastConfirmed
-            b:SetEnabled(not lastConfirmed)
-        end
-        b.distance:SetText(not lastConfirmed and finite(r.distance) and (math.floor(r.distance+.5).." yd") or "")
-        if b.title.SetWordWrap then b.title:SetWordWrap(false);b.detail:SetWordWrap(false) end
-        if b.result~=r and b.result and (b.result.trainerBuild or b.result.repairBuild or b.result.merchantBuild
-            or b.result.distantMerchant) and GameTooltip
-            and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
-        b.title:SetText(r.name)
-        if not lastConfirmed or b.result~=r or priorCapitalPending then
-            local area
-            if priorCapitalPending then
-                local recordedCity=cities[r.map]
-                area=recordedCity and recordedCity.name
-            elseif not lastConfirmed then
-                if r.additionalMerchant then
-                    -- An added fallback row must not trigger extra native map lookups.
-                    local knownCity=cities[r.map]
-                    area=r.map~=map and knownCity and knownCity.name
+        local previousResult,previousReceipt=b.result,b.nqtRowReceipt
+        -- Invalidate click ownership before any native paint work, including
+        -- a setter that throws partway through a recycled row.
+        b.result,b.nqtRowReceipt=nil,nil
+        local ok,receipt=pcall(function()
+            b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(rowIndex-1)*39)
+            local trainerType=(selected==r.role or not searching and filterUI.text~="") and resultTrainerType(r)
+            -- The detail starts at x=7; leave two units inside the same row.
+            local trainerInset=updateTrainerRowIcon(b,r)
+            b:SetWidth(resultColumn-3);b.title:SetWidth(resultColumn-61-trainerInset);b.detail:SetWidth(resultColumn-(trainerType and 12 or 17))
+            if not resultEnabled(b,not lastConfirmed) then return false end
+            local distanceText=not lastConfirmed and finite(r.distance) and (math.floor(r.distance+.5).." yd") or ""
+            if not resultText(b.distance,distanceText) then return false end
+            if b.title.SetWordWrap then b.title:SetWordWrap(false);b.detail:SetWordWrap(false) end
+            if previousResult~=r and previousResult and (previousResult.trainerBuild or previousResult.repairBuild or previousResult.merchantBuild
+                or previousResult.distantMerchant) and GameTooltip
+                and GameTooltip.IsOwned and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+            if not resultText(b.title,r.name) then return false end
+            local detailText=previousReceipt and previousReceipt.detail
+            if not lastConfirmed or previousResult~=r or priorCapitalPending or not detailText then
+                local area
+                if priorCapitalPending then
+                    local recordedCity=cities[r.map]
+                    area=recordedCity and recordedCity.name
+                elseif not lastConfirmed then
+                    if r.additionalMerchant then
+                        -- An added fallback row must not trigger extra native map lookups.
+                        local knownCity=cities[r.map]
+                        area=r.map~=map and knownCity and knownCity.name
+                    else
+                        local destination=call(C_Map and C_Map.GetMapInfo,r.map)
+                        area=r.map~=map and field(destination,"name")
+                    end
+                end
+                if trainerType then
+                    detailText=trainerType.." "..("%.1f, %.1f"):format(r.x*100,r.y*100)
+                        ..(type(area)=="string" and (" · "..area) or "")
                 else
-                    local destination=call(C_Map and C_Map.GetMapInfo,r.map)
-                    area=r.map~=map and field(destination,"name")
+                    local specialty=r.merchantRoles or trainerSpecialty(r) or (not searching and filterUI.text~="" and byRole[r.role] and byRole[r.role][2])
+                    detailText=(specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
+                        ..("%.1f, %.1f"):format(r.x*100,r.y*100)
+                        ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or "")
                 end
             end
-            if trainerType then
-                b.detail:SetText(trainerType.." "..("%.1f, %.1f"):format(r.x*100,r.y*100)
-                    ..(type(area)=="string" and (" · "..area) or ""))
-            else
-                local specialty=r.merchantRoles or trainerSpecialty(r) or (not searching and filterUI.text~="" and byRole[r.role] and byRole[r.role][2])
-                b.detail:SetText((specialty and (specialty.."  ·  ") or "")..(r.classicReference and "Classic location: " or "")
-                    ..("%.1f, %.1f"):format(r.x*100,r.y*100)
-                    ..(type(area)=="string" and ("  ·  "..area) or not specialty and r.group and ("  ·  "..r.group) or ""))
-            end
-        end
-        b.result=r
-        b:Show()
+            if not resultText(b.detail,detailText) then return false end
+            if call(b.IsShown,b)~=true and not resultWrite(b.Show,b) then return false end
+            if call(b.IsShown,b)~=true then return false end
+            return {result=r,title=r.name,detail=detailText,distance=distanceText}
+        end)
+        if ok and type(receipt)=="table" then
+            b.lastConfirmed=lastConfirmed
+            b.nqtRowReceipt,b.result=receipt,r
+        else retireResultRow(b) end
     end
-    for i=shown+1,#resultButtons do resultButtons[i]:Hide();resultButtons[i].result=nil end
+    for i=shown+1,#resultButtons do retireResultRow(resultButtons[i]) end
 end
 local function refreshSearch(retry,recovered,sample)
     if not retry then searchRetries=3;searchRecovery=nil end

@@ -1472,15 +1472,26 @@ function AT.ClearNavigationWaypoint(expectedNative,allowOpenMap,displayedTarget,
 end
 
 local function verifiedArrivalChart(maps,id)
-    local info=safe(maps and maps.GetMapInfo,id)
-    local kind=clean(info) and type(info)=="table" and rawget(info,"mapType")
+    local reader=maps and maps.GetMapInfo
+    local info=safe(reader,id)
+    if not clean(info) or type(info)~="table" then return false end
+    local actual,kind,parent=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID")
     local types=Enum and Enum.UIMapType
     -- A raw map overview is enough to keep a pin visible, not to prove
     -- the floor beneath it. An overview pin must freshly resolve to its
     -- exact underlying zone before the native watcher can auto-clear it.
     -- Require a positively identified zone, not just a type outside
     -- today's denylist. An orphan or new chart type may expose valid XY.
-    return finite(kind) and kind==(types and types.Zone or 3)
+    -- A partially loaded or contradictory zone row is not a receipt
+    -- for this exact chart. Zephras has an independently known root;
+    -- an unrelated parent cannot select its source mask or permit XY
+    -- fallback to clear a vertically ambiguous native pin.
+    if not finite(actual) or actual~=id or not finite(kind)
+        or kind~=(types and types.Zone or 3) or not finite(parent)
+        or parent<=0 or parent%1~=0 or parent==id
+        or id==2521 and parent~=947 or C_Map~=maps
+        or not rawequal(reader,maps.GetMapInfo) then return false end
+    return true,parent
 end
 
 -- Exact player-chart reconstruction for a simultaneous native player
@@ -2117,6 +2128,14 @@ function AT.WaypointArrivalReached(point,yards,native)
     if not finite(yards) or yards>8 then return false end
     if native==true and safe(AT.IsGenericApproachPinOutstanding,point)==true then return false end
     if safe(AT.IsCurrentDryWaypointHeightContradicted,point)==true then return false end
+    local arrivalMaps,arrivalInfo,arrivalParent
+    local function currentArrivalChart()
+        if native~=true then return true end
+        if C_Map~=arrivalMaps or not rawequal(arrivalInfo,arrivalMaps.GetMapInfo) then return false end
+        local valid,parent=verifiedArrivalChart(arrivalMaps,point.map)
+        return valid and parent==arrivalParent and C_Map==arrivalMaps
+            and rawequal(arrivalInfo,arrivalMaps.GetMapInfo)
+    end
     if native==true then
         -- Clearance changes the user's saved destination. Passing over the
         -- same horizontal position in the air (or as a ghost) is not proof
@@ -2130,7 +2149,30 @@ function AT.WaypointArrivalReached(point,yards,native)
         -- Some cave entrances briefly report outdoor flags even when the
         -- selected pin belongs to an interior micro/dungeon chart. A close
         -- position, or a prior surface distance, cannot prove that floor.
-        if not goodPlace(point) or not verifiedArrivalChart(C_Map,point.map) then return false end
+        if not goodPlace(point) then return false end
+        local maps=C_Map
+        arrivalMaps,arrivalInfo=maps,maps and maps.GetMapInfo
+        local verified,parent=verifiedArrivalChart(maps,point.map)
+        if not verified then return false end
+        arrivalParent=parent
+        local expected=point.map==2521 and 2991 or parent==1414 and 1 or parent==1415 and 0
+        if finite(expected) then
+            -- A positively contradictory continent/world cannot select
+            -- the floor. A missing forward transform retains the
+            -- established same-chart body witness; never use it to
+            -- override a positive projection to a different world.
+            local forward,best,body=maps.GetWorldPosFromMapPos,maps.GetBestMapForUnit,UnitPosition
+            local vec=safe(CreateVector2D,point.x,point.y)
+            local w=clean(vec) and vec and safe(forward,point.map,vec)
+            if finite(w) and w~=expected then return false end
+            local chart=safe(best,"player")
+            if finite(chart) and chart==point.map then
+                local _,_,_,world=safe(body,"player")
+                if finite(world) and world~=expected then return false end
+            end
+            if C_Map~=maps or not rawequal(forward,maps.GetWorldPosFromMapPos)
+                or not rawequal(best,maps.GetBestMapForUnit) or not rawequal(body,UnitPosition) then return false end
+        end
         -- Current native waypoints carry only XY; even a cached walking
         -- distance cannot prove which represented stacked floor the
         -- player selected. Withhold auto-clear, never select a floor.
@@ -2150,13 +2192,14 @@ function AT.WaypointArrivalReached(point,yards,native)
     end
     local remaining=safe(AT.GetWaypointWalkingDistance,point)
     local known=clean(remaining) and type(remaining)=="number" and remaining==remaining
-    if known then return remaining>=0 and remaining<=10 end
+    if known then return remaining>=0 and remaining<=10 and currentArrivalChart() end
     -- A close XY sample cannot establish which floor an explicitly layered
     -- native endpoint is on. Nearby Services keeps its separate arrival policy.
     if yards>3 then return false end
     if native~=true then return true end
     local layered,unverified=safe(AT.IsBundledWaypointEndpointLayered,point)
     return layered~=true and not (clean(unverified) and unverified=="unverified_build_71427")
+        and currentArrivalChart()
 end
 
 function AT.UpdateNativeWaypointArrival()

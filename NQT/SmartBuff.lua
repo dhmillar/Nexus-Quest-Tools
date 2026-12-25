@@ -824,6 +824,21 @@ local function body(entry,class,enabled)
     return "#showtooltip\n/cast [@"..entry.unit..",help,nodead,nocombat] "..entry.name
 end
 local reminderTicker,callbackGen,watching= nil,0,{}
+local function watchState(event)
+    local fn=watcher.IsEventRegistered
+    if not ordinary(fn) then return nil,true end
+    if type(fn)~="function" then return nil,false end
+    local ok,value=pcall(fn,watcher,event)
+    if ok and ordinary(value) and type(value)=="boolean" then return value,true end
+    return nil,true
+end
+local function watchWrite(fn,event,want)
+    if not ordinary(fn) or type(fn)~="function" then return false end
+    local ok,value=pcall(fn,watcher,event)
+    if not ok or not ordinary(value) or value==false then return false end
+    local observed,hasReadback=watchState(event)
+    return not hasReadback or observed==want
+end
 local function refreshBuffWatch(reminders,hunter,restore)
     if not watcher then return end
     local wanted={
@@ -835,11 +850,19 @@ local function refreshBuffWatch(reminders,hunter,restore)
         UNIT_INVENTORY_CHANGED=reminders, BAG_UPDATE_DELAYED=reminders, PLAYER_EQUIPMENT_CHANGED=reminders,
     }
     for event,want in pairs(wanted) do
-        if want and not watching[event] then
-            if pcall(watcher.RegisterEvent,watcher,event) then watching[event]=true end
-        elseif not want and watching[event] and watcher.UnregisterEvent then
-            pcall(watcher.UnregisterEvent,watcher,event)
-            watching[event]=nil
+        local observed,hasReadback=watchState(event)
+        if want then
+            if observed==true then watching[event]=true
+            elseif hasReadback or watching[event]~=true then
+                -- Keep uncertain native registrations retryable through the
+                -- existing event/refresh path; do not add a repair ticker.
+                watching[event]="pending"
+                if watchWrite(watcher.RegisterEvent,event,true) then watching[event]=true end
+            end
+        elseif observed==false then watching[event]=nil
+        elseif observed==true or watching[event] then
+            watching[event]="pending"
+            if watchWrite(watcher.UnregisterEvent,event,false) then watching[event]=nil end
         end
     end
     if reminders and not reminderTicker and C_Timer and type(C_Timer.NewTicker)=="function" then

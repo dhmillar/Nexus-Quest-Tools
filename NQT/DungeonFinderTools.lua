@@ -702,6 +702,52 @@ end
 local function active()
     return enabled() and panel and shown(panel)
 end
+-- Own pooled listing rows must show the exact ordinary native labels
+-- before a click can select their current listing. The native contact
+-- authorization below remains independent and unchanged.
+local function listingWritable(row,parent)
+    return observed(row,"GetParent")==parent and observed(row,"IsForbidden")==false
+        and observed(row,"CanChangeProtectedState")==true
+end
+local function listingText(region)
+    local fn=method(region,"GetText")
+    if type(fn)~="function" then return end
+    local ok,value=pcall(fn,region)
+    if ok and public(value) and (value==nil or type(value)=="string") then return value or "" end
+end
+local function drawListingText(region,value)
+    if listingText(region)==value then return true end
+    return accepted(method(region,"SetText"),region,value) and listingText(region)==value
+end
+local function listingEnabled(row,want)
+    return observed(row,"IsEnabled")==want or
+        (accepted(method(row,"SetEnabled"),row,want) and observed(row,"IsEnabled")==want)
+end
+local function listingShown(row,want)
+    return observed(row,"IsShown")==want or
+        (accepted(method(row,"SetShown"),row,want) and observed(row,"IsShown")==want)
+end
+local function retireListingRow(row,parent)
+    row.entry,row.nqtListingReceipt=nil,nil
+    if listingWritable(row,parent) then
+        listingEnabled(row,false)
+        listingShown(row,false)
+    end
+end
+local function listingReady(row,parent)
+    local receipt=row.nqtListingReceipt
+    return receipt and row.entry==receipt.entry and listingWritable(row,parent)
+        and observed(row,"IsShown")==true and observed(row,"IsVisible")==true
+        and observed(row,"IsEnabled")==true
+        and listingText(row.caption)==receipt.caption and listingText(row.activity)==receipt.activity
+end
+local function clearListingSelection(f)
+    f.selected,f.selectedIdentity=nil,nil
+    if f.ready then
+        f.ready.entry=nil
+        if listingWritable(f.ready,f) then listingEnabled(f.ready,false) end
+    end
+end
 local function menu(button,options,getter,setter)
     button:SetupMenu(function(_,root)
         local session=button.session
@@ -807,6 +853,11 @@ local function makePanel()
         b:SetScript("OnClick",function(self)
             local entry=self.entry
             if entry and active() then
+                if not listingReady(self,f) then
+                    retireListingRow(self,f)
+                    if f.selected==entry.id then clearListingSelection(f) end
+                    return
+                end
                 if f.selected==entry.id then
                     f.selected,f.selectedIdentity=nil,nil
                 else
@@ -825,6 +876,15 @@ local function makePanel()
     button(">",28,49,-362,function()shift(8)end)
     f.ready=button("Ask to join",104,410,-362,function()
         local row=f.ready.entry
+        -- A presently visible selected row must still show its data. An
+        -- ordinary off-page selection retains the existing explicit identity.
+        if row then
+            for _,visibleRow in ipairs(f.rows) do
+                if visibleRow.entry==row and not listingReady(visibleRow,f) then
+                    retireListingRow(visibleRow,f);clearListingSelection(f);return
+                end
+            end
+        end
         local _,reason=sendReady(row)
         f.footer:SetText(reason)
     end)
@@ -949,26 +1009,36 @@ repaint=function(force)
             and (entry.destination and entry.destination.id)==identity.destination then selected=entry;break end
     end
     if not selected then f.selected,f.selectedIdentity=nil,nil end
+    local selectedPaintFailed=false
     for i,b in ipairs(f.rows) do
         local entry=rows[i+f.offset-1]
-        b.entry=entry
+        b.entry,b.nqtListingReceipt=nil,nil
         if entry then
             local name=(entry==selected and "> " or "")..(entry.title and entry.title~="" and entry.title or entry.name)
-            b.caption:SetText(name)
             local c=RAID_CLASS_COLORS and RAID_CLASS_COLORS[entry.class]
-            b.caption:SetTextColor(c and c.r or .94,c and c.g or .88,c and c.b or .81)
             local first=entry.dungeons[1]
-            b.activity:SetText(first and (first.name..(#entry.dungeons>1 and ("  +"..(#entry.dungeons-1)) or "")) or "")
-        end
-        b:SetShown(entry~=nil)
+            local activity=first and (first.name..(#entry.dungeons>1 and ("  +"..(#entry.dungeons-1)) or "")) or ""
+            if listingWritable(b,f) and drawListingText(b.caption,name)
+                and accepted(method(b.caption,"SetTextColor"),b.caption,c and c.r or .94,c and c.g or .88,c and c.b or .81)
+                and drawListingText(b.activity,activity) and listingEnabled(b,true) and listingShown(b,true) then
+                b.nqtListingReceipt={entry=entry,caption=name,activity=activity}
+                b.entry=entry
+            else
+                retireListingRow(b,f)
+                if entry==selected then selectedPaintFailed=true end
+            end
+        else retireListingRow(b,f) end
     end
+    if selectedPaintFailed then clearListingSelection(f);selected=nil end
     local msg=mode or (why and "No readable search results yet.")
         or (zoneUnavailable and "Your current zone is unavailable.")
         or (cat and #rows==0 and (raid and "No raid listings match these filters." or "No dungeon listings match these filters."))
     f.empty:SetText(msg or "");f.empty:SetShown(msg~=nil)
     f.page:SetText(#rows==0 and "" or ("%d–%d of %d"):format(f.offset,math.min(#rows,f.offset+#f.rows-1),#rows))
     f.ready.entry=selected and selected.solo and not selected.recoveredOnly and selected.contactGUID and selected.destination and selected or nil
-    f.ready:SetEnabled(f.ready.entry~=nil)
+    if listingWritable(f.ready,f) then
+        if not listingEnabled(f.ready,f.ready.entry~=nil) then f.ready.entry=nil end
+    else f.ready.entry=nil end
     f.footer:SetText("Use WoW’s result list for the native listing actions.")
 end
 
@@ -1084,7 +1154,7 @@ function AT.RefreshDungeonFinderTools()
             f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
             f.manual,f.wasNative,f.observedCategory,f.dismissed,f.nativeState,f.categoryState,f.hadSupported=nil,nil,nil,nil,nil,nil,nil
             f.ready.entry=nil;f.ready:SetEnabled(false)
-            for _,row in ipairs(f.rows) do row.entry=nil;row:Hide() end
+            for _,row in ipairs(f.rows) do retireListingRow(row,f) end
             for _,button in ipairs({f.role,f.class}) do
                 button.session={}
                 call(button.CloseMenu,button)

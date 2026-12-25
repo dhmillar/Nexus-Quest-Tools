@@ -2,6 +2,7 @@ local _, AT = ...
 local MAX_NATIVE_PLATES = 2048
 local DISPLAY_SECONDS = 4.0
 local ui, active, remaining, accumulator
+local background,label,hintReady,hiddenAlpha
 local request, inWorld = 0, true
 
 local function usable(value, kind)
@@ -51,6 +52,28 @@ local function accessible(frame)
     return readable and known(allowed,true)
 end
 
+local function ownRead(object,key,...)
+    local readable,fn=ordinaryField(object,key)
+    if not readable or type(fn)~="function" then return end
+    local ok,result=pcall(fn,object,...)
+    if ok and (not issecretvalue or not issecretvalue(result)) then return result end
+end
+local function ownMutable(object)
+    if not accessible(object) then return false end
+    local known,fn=ordinaryField(object,"IsProtected")
+    return known and (fn==nil or type(fn)=="function" and ownRead(object,"IsProtected")==false)
+end
+local function ownWrite(object,key,...)
+    if not ownMutable(object) then return false end
+    local known,fn=ordinaryField(object,key)
+    if not known or type(fn)~="function" then return false end
+    local ok,result=pcall(fn,object,...)
+    return ok and (not issecretvalue or not issecretvalue(result)) and (result==nil or result==true)
+end
+local function ownedParent(object,parent)
+    local known,fn=ordinaryField(object,"GetParent")
+    return known and (fn==nil or type(fn)=="function" and ownRead(object,"GetParent")==parent)
+end
 local function exposedToken(frame)
     if not accessible(frame) then return end
     local knownGetter,getter=ordinaryField(frame,"GetUnit")
@@ -100,10 +123,15 @@ end
 
 local function conceal()
     active = nil
-    if ui then
-        local readable,hide=ordinaryField(ui,"Hide")
-        if readable and type(hide)=="function" then pcall(hide,ui) end
-    end
+    if not ui or not ownMutable(ui) then return end
+    if ownRead(ui,"IsShown")==false then return end
+    ownWrite(ui,"Hide")
+    if ownRead(ui,"IsShown")==false then return end
+    -- This is our own display-only frame. A refused Hide must not leave
+    -- stale NEXT artwork over another creature or across a world change.
+    local alpha=ownRead(ui,"GetAlpha")
+    if numeric(alpha) and alpha>0 and alpha<=1 and ownWrite(ui,"SetAlpha",0)
+        and ownRead(ui,"GetAlpha")==0 then hiddenAlpha=alpha end
 end
 
 function AT.CancelNextMobHint()
@@ -112,12 +140,7 @@ function AT.CancelNextMobHint()
 end
 
 local function ownParent()
-    local readable,getter=ordinaryField(ui,"GetParent")
-    if not readable then return false end
-    if getter==nil then return true end -- older ordinary surface, we created it under UIParent
-    if type(getter)~="function" then return false end
-    local ok,parent=pcall(getter,ui)
-    return ok and (not issecretvalue or not issecretvalue(parent)) and rawequal(parent,UIParent)
+    return ownedParent(ui,UIParent)
 end
 local function pointMatches(x,y)
     local readable,getter=ordinaryField(ui,"GetPoint")
@@ -130,20 +153,27 @@ local function pointMatches(x,y)
         and numeric(dx) and numeric(dy) and math.abs(dx-x)<.001 and math.abs(dy-y-13)<.001
 end
 local function drawAt(x, y)
-    if not ownParent() then conceal();return end
+    if not ownParent() or not ownMutable(ui) then conceal();return end
     if active.x~=x or active.y~=y or pointMatches(x,y)==false then
-        local ok,result=pcall(ui.ClearAllPoints,ui)
-        if not ok or (issecretvalue and issecretvalue(result)) or result==false then conceal();return end
-        ok,result=pcall(ui.SetPoint,ui,"BOTTOM", UIParent, "BOTTOMLEFT", x, y + 13)
-        if not ok or (issecretvalue and issecretvalue(result)) or result==false
+        if not ownWrite(ui,"ClearAllPoints")
+            or not ownWrite(ui,"SetPoint","BOTTOM",UIParent,"BOTTOMLEFT",x,y+13)
             or pointMatches(x,y)==false then conceal();return end
         active.x,active.y=x,y
     end
-    local ok,shown=pcall(ui.IsShown,ui)
-    if not ok or not usable(shown,"boolean") then conceal();return end
-    if not shown then
-        local shownOK,result=pcall(ui.Show,ui)
-        if not shownOK or (issecretvalue and issecretvalue(result)) or result==false then conceal() end
+    if hiddenAlpha then
+        local alpha=ownRead(ui,"GetAlpha")
+        if not numeric(alpha) or alpha==0 and (not ownWrite(ui,"SetAlpha",hiddenAlpha)
+            or ownRead(ui,"GetAlpha")~=hiddenAlpha) then conceal();return end
+        hiddenAlpha=nil
+    end
+    local shown=ownRead(ui,"IsShown")
+    if not usable(shown,"boolean") or not shown and not ownWrite(ui,"Show")
+        or ownRead(ui,"IsShown")~=true then conceal();return end
+    local known,getter=ordinaryField(ui,"GetEffectiveAlpha")
+    if not known then conceal();return end
+    if getter~=nil then
+        local alpha=ownRead(ui,"GetEffectiveAlpha")
+        if not numeric(alpha) or alpha<=0 or alpha>1 then conceal() end
     end
 end
 
@@ -165,30 +195,73 @@ local function update(_, dt)
     drawAt(x,y)
 end
 
+local hintEvents={"NAME_PLATE_UNIT_REMOVED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD"}
+local function onHintEvent(_,event,unit)
+    if event=="PLAYER_LEAVING_WORLD" or event=="PLAYER_ENTERING_WORLD" then
+        inWorld=event=="PLAYER_ENTERING_WORLD"
+        AT.CancelNextMobHint()
+    elseif active and usable(unit,"string") and unit==active.unit then conceal() end
+end
+local function ownValue(object,key,expected,...)
+    local known,fn=ordinaryField(object,key)
+    return known and (fn==nil or type(fn)=="function" and ownRead(object,key,...)==expected)
+end
+local function observerReady()
+    if not ownMutable(ui) or not ownParent() then return false end
+    if not ownValue(ui,"GetScript",update,"OnUpdate") or not ownValue(ui,"GetScript",onHintEvent,"OnEvent") then return false end
+    for _,e in ipairs(hintEvents)do
+        if not ownValue(ui,"IsEventRegistered",true,e) then return false end
+    end
+    return true
+end
+local function makeChild(key,...)
+    local child=ownRead(ui,key,...)
+    if ownMutable(child) and ownedParent(child,ui) then return child end
+end
 local function ensureHint()
-    if ui then return end
-    ui = CreateFrame("Frame", nil, UIParent)
-    ui:SetSize(56, 17)
-    ui:SetFrameStrata("HIGH")
-    ui:EnableMouse(false)
-    local background = ui:CreateTexture(nil, "BACKGROUND")
-    background:SetAllPoints()
-    background:SetColorTexture(.015,.035,.045,.96)
-    local label = ui:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    label:SetPoint("CENTER")
-    label:SetText("NEXT")
-    label:SetTextColor(.35,1,.82)
-    ui:SetScript("OnUpdate", update)
-    ui:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
-    ui:RegisterEvent("PLAYER_ENTERING_WORLD")
-    ui:RegisterEvent("PLAYER_LEAVING_WORLD")
-    ui:SetScript("OnEvent", function(_, event, unit)
-        if event=="PLAYER_LEAVING_WORLD" or event=="PLAYER_ENTERING_WORLD" then
-            inWorld=event=="PLAYER_ENTERING_WORLD"
-            AT.CancelNextMobHint()
-        elseif active and usable(unit,"string") and unit==active.unit then conceal() end
-    end)
-    ui:Hide()
+    if not ui then
+        local ok,created=pcall(CreateFrame,"Frame",nil,UIParent)
+        if not ok or not usable(created,"table") or not ownedParent(created,UIParent) then return false end
+        ui=created
+    end
+    if not ownMutable(ui) or not ownParent() then return false end
+    if hintReady and observerReady() and ownMutable(background) and ownMutable(label)
+        and ownedParent(background,ui) and ownedParent(label,ui) and ownValue(label,"GetText","NEXT") then return true end
+    hintReady=nil
+    conceal()
+    if ownRead(ui,"IsShown")~=false and not (hiddenAlpha and ownRead(ui,"GetAlpha")==0) then return false end
+    if not ownWrite(ui,"SetSize",56,17) or not ownWrite(ui,"SetFrameStrata","HIGH")
+        or not ownWrite(ui,"EnableMouse",false) then return false end
+    local known,size=ordinaryField(ui,"GetSize")
+    if not known then return false end
+    if size~=nil then
+        if type(size)~="function" then return false end
+        local ok,w,h=pcall(size,ui)
+        if not ok or not numeric(w) or not numeric(h) or w~=56 or h~=17 then return false end
+    end
+    if not background then background=makeChild("CreateTexture",nil,"BACKGROUND") end
+    if not background or not ownWrite(background,"SetAllPoints")
+        or not ownWrite(background,"SetColorTexture",.015,.035,.045,.96) then return false end
+    if not label then label=makeChild("CreateFontString",nil,"OVERLAY","GameFontNormalSmall") end
+    if not label or not ownWrite(label,"SetPoint","CENTER")
+        or not ownWrite(label,"SetText","NEXT") or not ownValue(label,"GetText","NEXT")
+        or not ownWrite(label,"SetTextColor",.35,1,.82) then return false end
+    -- A cold first request may be followed by a real native loading
+    -- transition before its deferred render. Verify actual registration
+    -- and handlers before granting the timer any census authority.
+    if not ownWrite(ui,"SetScript","OnUpdate",update) or not ownWrite(ui,"SetScript","OnEvent",onHintEvent) then return false end
+    for _,e in ipairs(hintEvents)do
+        -- The current native registration may already have succeeded on
+        -- an earlier partial setup. Do not require a duplicate register.
+        local known,query=ordinaryField(ui,"IsEventRegistered")
+        if not known or query~=nil and type(query)~="function" then return false end
+        if query==nil or ownRead(ui,"IsEventRegistered",e)~=true then
+            if not ownWrite(ui,"RegisterEvent",e) then return false end
+        end
+    end
+    if not observerReady() then return false end
+    hintReady=true
+    return true
 end
 
 local function renderCandidates(name, currentGUID)
@@ -219,7 +292,7 @@ local function renderCandidates(name, currentGUID)
         end
     end
     if not best then return end
-    ensureHint()
+    if not ensureHint() then return end
     active,remaining,accumulator = best,DISPLAY_SECONDS,0
     drawAt(bestX,bestY)
 end
@@ -245,7 +318,8 @@ function AT.ShowNextMobHint(name)
     end)
     if not ok or not usable(currentGUID,"string") then return end
     local function deferred()
-        if generation ~= request or not inWorld or not AT.db or not AT.db.enabled or AT.db.nextMobHint == false then return end
+        if generation ~= request or not inWorld or not AT.db or not AT.db.enabled or AT.db.nextMobHint == false
+            or not hintReady or not observerReady() then return end
         local latest = UnitGUID("target")
         if not usable(latest,"string") or latest ~= currentGUID then return end
         renderCandidates(name, currentGUID)
@@ -256,7 +330,7 @@ function AT.ShowNextMobHint(name)
         -- accepting the deferred render, including a first-ever request.
         -- Otherwise a loading transition can preserve stale target/plate
         -- aliases long enough for a queued callback to resurrect old art.
-        ensureHint()
+        if not ensureHint() or generation~=request or not inWorld then return end
         local accepted,premature,consumed
         local scheduled,result=pcall(C_Timer.After,0,function()
             if accepted==nil then premature=true;return end

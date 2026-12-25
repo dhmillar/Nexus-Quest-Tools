@@ -415,6 +415,17 @@ local function dungeonZone(name,place)
 end
 local function zoneQuestIDs(s,zoneMap,onlyID)
     local records,best,byName={}, {}, {}
+    -- The zone card already computes exact character-scoped attribution:
+    -- outdoor dungeon contacts, current hand-ins, signed cross-zone work,
+    -- and duplicate/variant retirement. Reuse that same passive receipt
+    -- instead of independently reducing every dungeon to its entrance.
+    local useForecast=zoneMap and type(AT.GetLevelingZoneOpportunityStats)=="function"
+    local forecast
+    if useForecast then
+        local zones=read(AT.GetLevelingZoneOpportunityStats,s)
+        local zone=field(zones,"zone:"..zoneMap)
+        forecast=field(zone,"forecastByID")
+    end
     for _,p in ipairs(s.places or {}) do
         if p.kind=="dungeon" and caption(p.name) then byName[p.name]=p end
         for _,q in ipairs(p.quests or {}) do
@@ -444,6 +455,12 @@ local function zoneQuestIDs(s,zoneMap,onlyID)
             and not (q and (q.journeyFailed or q.journeyUnavailable or q.journeyActiveRepeat)) then
             local here,names
             if not zoneMap then here=true
+            elseif useForecast then
+                local f=field(forecast,qid)
+                here=field(f,"id")==qid and field(f,"name")==r.name
+                    and field(f,"min")==r.min and field(f,"level")==r.level
+                    and field(f,"held")== (r.held==true)
+                names=here and caption(field(f,"dungeon")) and true or false
             else
                 local membership=read(AT.ForeverDungeonsForQuest,qid)
                 if type(membership)=="table" then
@@ -456,7 +473,7 @@ local function zoneQuestIDs(s,zoneMap,onlyID)
             if here then
                 local stage=r.held and "Quest in log" or r.offered and "Reported offer" or r.locked and "Locked follow-up" or "Possible quest"
                 out[#out+1]={id=qid,name=r.name,min=r.min,level=r.level,held=r.held==true,offered=r.offered==true,
-                    stage=stage,dungeon=names==true or p.kind=="dungeon"}
+                    stage=stage,dungeon=useForecast and names==true or not useForecast and (names==true or p.kind=="dungeon")}
             end
         end
     end

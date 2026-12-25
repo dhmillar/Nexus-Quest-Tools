@@ -13,6 +13,7 @@ local leases,hooks=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
 -- container can animate its own alpha in the engine, so use a separate
 -- display-only Hide lease and secure post-hooks; never manufacture a cast.
 local castLeases,castHooks=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
+local hookEpoch,hookGeneration=0,0
 local castEvents={UNIT_SPELLCAST_START=true,UNIT_SPELLCAST_STOP=true,UNIT_SPELLCAST_FAILED=true,
     UNIT_SPELLCAST_INTERRUPTED=true,UNIT_SPELLCAST_CHANNEL_START=true,UNIT_SPELLCAST_CHANNEL_STOP=true,
     UNIT_SPELLCAST_EMPOWER_START=true,UNIT_SPELLCAST_EMPOWER_STOP=true}
@@ -354,6 +355,36 @@ end
 -- returning the child to its pool. Release only our existing masks/size
 -- receipt on that unassigned exact stock child, never a custom actor.
 local stockClearHooks=setmetatable({},{__mode="k"})
+local stockClearAttempts=setmetatable({},{__mode="k"})
+-- A secure registration can be temporarily refused. Retry only through
+-- ordinary quarter-second refreshes, with a bounded per-owner budget.
+-- A failed/partially installed post-hook never gains lease authority.
+local function nextHookAttempt(old,r,provider)
+    if old and old.accepted then return end
+    local same=old and old.guid==r.guid and old.unit==r.u
+        and old.generation==hookGeneration and old.provider==provider
+    if same and (old.attempts>=4 or hookEpoch<old.retryAt) then return end
+    local attempts=same and old.attempts+1 or 1
+    return {guid=r.guid,unit=r.u,generation=hookGeneration,provider=provider,
+        attempts=attempts,retryAt=hookEpoch+4*2^(attempts-1)}
+end
+local function acceptsHook(ok,result)
+    return ok and plain(result) and (result==nil or result==true)
+end
+local function observeVisualHook(book,part,method,r,callback)
+    local entries=book[part]
+    if entries and entries[method] and entries[method].accepted then return end
+    local provider=hooksecurefunc
+    if not plain(provider) or type(provider)~="function" or type(field(part,method))~="function" then return end
+    if not entries then entries={};book[part]=entries end
+    local attempt=nextHookAttempt(entries[method],r,provider)
+    if not attempt then return end
+    entries[method]=attempt
+    local ok,result=pcall(provider,part,method,function(self,...)
+        if attempt.accepted and entries[method]==attempt then callback(self,...) end
+    end)
+    if acceptsHook(ok,result) then attempt.accepted=true end
+end
 local function clearField(o,k)
     if not plain(o) or (type(o)~="table" and type(o)~="userdata") then return false end
     local ok,v=pcall(function()return o[k]end)
@@ -440,18 +471,20 @@ local function rememberNativeClear(p,stock,r)
     -- No repeated native hook-layout proof on an unchanged exact active
     -- corpse. The secure callback revalidates stock identity at release.
     if receipt and receipt.row==r and r.nativeStock==stock then return end
-    if not stock or receipt==false or not exactStockClear(p,stock,r.u,receipt) then return end
+    if not stock or not exactStockClear(p,stock,r.u,receipt) then return end
     if not receipt then
-        if type(hooksecurefunc)~="function" then return end
+        local provider=hooksecurefunc
+        if not plain(provider) or type(provider)~="function" then return end
+        local attempt=nextHookAttempt(stockClearAttempts[stock],r,provider)
+        if not attempt then return end
+        stockClearAttempts[stock]=attempt
         receipt={}
-        local hooked,result=pcall(hooksecurefunc,stock,"OnUnitCleared",function(self)
+        local hooked,result=pcall(provider,stock,"OnUnitCleared",function(self)
             if plain(self) and self==stock then releaseClearedStock(stock,receipt) end
         end)
         local readable,method=clearField(stock,"OnUnitCleared")
-        if not hooked or not plain(result) or result==false or not readable or type(method)~="function" then
-            stockClearHooks[stock]=false;return
-        end
-        receipt.method=method;stockClearHooks[stock]=receipt
+        if not acceptsHook(hooked,result) or not readable or type(method)~="function" then return end
+        receipt.method=method;stockClearHooks[stock]=receipt;stockClearAttempts[stock]=nil
     end
     r.nativeStock=stock;receipt.row=r
 end
@@ -476,6 +509,12 @@ local function keepMasked(part)
     if not parts[part] then return end
     if nativeWrite(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then r.mask[part]=alpha end
 end
+local function keepMaskedAlpha(self,value)
+    if num(value) and value>0 and value<=1 then keepMasked(self) end
+end
+local function keepMaskedShown(self,value)
+    if plain(value) and value==true then keepMasked(self) end
+end
 local function maskPart(r,part)
     if not writable(part) then return end
     local alpha=get(part,"GetAlpha")
@@ -497,21 +536,9 @@ local function maskPart(r,part)
         end
     end
     if r.mask[part]==nil then r.mask[part]=alpha;r.maskParents[part]=get(part,"GetParent") end
-    if type(hooksecurefunc)=="function" and not hooks[part] then
-        hooks[part]=true
-        pcall(hooksecurefunc,part,"SetAlpha",function(self,value)
-            -- Our own zero write is ignored, including on recursive callbacks.
-            if num(value) and value>0 and value<=1 then keepMasked(self) end
-        end)
-        if type(field(part,"Show"))=="function" then
-            pcall(hooksecurefunc,part,"Show",keepMasked)
-        end
-        if type(field(part,"SetShown"))=="function" then
-            pcall(hooksecurefunc,part,"SetShown",function(self,value)
-                if plain(value) and value==true then keepMasked(self) end
-            end)
-        end
-    end
+    observeVisualHook(hooks,part,"SetAlpha",r,keepMaskedAlpha)
+    observeVisualHook(hooks,part,"Show",r,keepMasked)
+    observeVisualHook(hooks,part,"SetShown",r,keepMaskedShown)
     if alpha~=0 and nativeWrite(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then
         r.mask[part]=alpha
     end
@@ -534,21 +561,116 @@ local function keepCastHidden(part)
     if not castRoots[part] then return end
     r.hidingCast=true;nativeWrite(part,"Hide");r.hidingCast=nil
 end
+local function keepCastShown(self,value)
+    if plain(value) and value==true then keepCastHidden(self) end
+end
 local function hideCast(r,part)
     if not writable(part) then return end
     local old=castLeases[part]
     if old and old~=r then releaseCast(old,part) end
     castLeases[part]=r;r.castHidden=r.castHidden or {};r.castHidden[part]=true
-    if type(hooksecurefunc)=="function" and not castHooks[part] then
-        castHooks[part]=true
-        if type(field(part,"Show"))=="function" then pcall(hooksecurefunc,part,"Show",keepCastHidden) end
-        if type(field(part,"SetShown"))=="function" then
-            pcall(hooksecurefunc,part,"SetShown",function(self,value)
-                if plain(value) and value==true then keepCastHidden(self) end
-            end)
+    observeVisualHook(castHooks,part,"Show",r,keepCastHidden)
+    observeVisualHook(castHooks,part,"SetShown",r,keepCastShown)
+    keepCastHidden(part)
+end
+local function markerWrite(o,k,...)
+    local known,fn=clearField(o,k)
+    if not known or type(fn)~="function" then return false end
+    local ok,result=pcall(fn,o,...)
+    return acceptsHook(ok,result)
+end
+local bagArt="Interface\\Icons\\INV_Misc_Bag_08"
+local function texturePath(v)
+    return type(v)=="string" and v~="" and v:lower():gsub("\\","/"):gsub("%.blp$","") or nil
+end
+local function textureState(icon)
+    local hasRead,asset=false,nil
+    for _,k in ipairs({"GetTexture","GetTextureFilePath"})do
+        local known,fn=clearField(icon,k)
+        if not known then return "unknown" end
+        if fn~=nil then
+            if type(fn)~="function" then return "unknown" end
+            local ok,v=pcall(fn,icon)
+            if not ok or not plain(v) then return "unknown" end
+            hasRead=true
+            local path=texturePath(v)
+            if path then
+                if type(asset)=="string" and asset~=path then return "unknown" end
+                asset=path
+            elseif type(v)=="number" and v>0 and v<math.huge and v%1==0 then
+                local path=texturePath(call(C_Texture and C_Texture.GetFilenameFromFileDataID,v))
+                if type(asset)=="string" and path and asset~=path then return "unknown" end
+                asset=path or asset or v
+            elseif v~=nil and v~="" and v~=0 then return "unknown" end
         end
     end
-    keepCastHidden(part)
+    if not hasRead then return "legacy" end
+    if asset then return "asset",asset end
+    return "blank"
+end
+local function setMarkerTexture(w,r)
+    local state=textureState(w.icon)
+    if state=="legacy" then
+        -- Older ordinary/mock texture surfaces without either getter
+        -- retain the explicit native cursor/fallback setter behavior.
+        if call(SetUnitCursorTexture,w.icon,r.u,nil,nil,true)==true or markerWrite(w.icon,"SetTexture",bagArt) then
+            w.artState="legacy";return true
+        end
+        return false
+    end
+    if state=="unknown" then return false end
+    -- The same pooled texture can still contain previous cursor artwork.
+    -- Clear and confirm blank before the current unit's native probe.
+    if not markerWrite(w.icon,"SetTexture",nil) or textureState(w.icon)~="blank" then return false end
+    local accepted=call(SetUnitCursorTexture,w.icon,r.u,nil,nil,true)==true
+    local actual,asset=textureState(w.icon)
+    if not accepted or actual~="asset" then
+        -- A refused, no-op or partially accepted cursor is not an art
+        -- receipt. The verified public loot eligibility still authorizes
+        -- the standard game bag; require its actual positive path.
+        if not markerWrite(w.icon,"SetTexture",nil) or textureState(w.icon)~="blank"
+            or not markerWrite(w.icon,"SetTexture",bagArt) then return false end
+        actual,asset=textureState(w.icon)
+        if actual~="asset" or asset~=texturePath(bagArt) then return false end
+    end
+    w.artState,w.art=actual,asset
+    return true
+end
+local function markerArtReady(w)
+    local state,asset=textureState(w.icon)
+    return w.artState==state and (state=="legacy" or state=="asset" and asset==w.art)
+end
+local function markerPointMatches(f,p)
+    local known,fn=clearField(f,"GetPoint")
+    if not known then return false end
+    if fn==nil then return true end
+    if type(fn)~="function" then return false end
+    local ok,a,b,c,d,e=pcall(fn,f,1)
+    return ok and plain(a) and plain(b) and plain(c) and plain(d) and plain(e)
+        and a=="BOTTOM" and b==p and c=="TOP" and d==0 and e==6
+end
+local function prepareMarker(w,p)
+    local f=w.frame
+    if not accessible(f) or get(f,"IsProtected")~=false or get(f,"GetParent")~=p then return false end
+    if not w.ready or not markerPointMatches(f,p) then
+        w.ready=nil
+        if not markerWrite(f,"Hide") or get(f,"IsShown")~=false or not markerWrite(f,"EnableMouse",false) then return false end
+        local known,clear=clearField(f,"ClearAllPoints")
+        if not known or clear~=nil and not markerWrite(f,"ClearAllPoints") then return false end
+        if not markerWrite(f,"SetPoint","BOTTOM",p,"TOP",0,6) or not markerPointMatches(f,p) then return false end
+        if not w.icon then w.icon=get(f,"CreateTexture",nil,"OVERLAY") end
+        if not accessible(w.icon) or get(w.icon,"GetParent")~=f or not markerWrite(w.icon,"SetAllPoints",f) then return false end
+        w.ready=true
+    end
+    return accessible(w.icon) and get(w.icon,"GetParent")==f
+end
+local function newMarkerDraft(p,r)
+    if r.overlayRefused then return end
+    local f=call(CreateFrame,"Frame",nil,p)
+    if not plain(f) or type(f)~="table" and type(f)~="userdata" then r.overlayRefused=true;return end
+    local w={frame=f,draftGeneration=hookGeneration}
+    widgets[p]=w
+    return w
 end
 local function marker(p,r,stock,loot)
     local nativeOwner=field(stock,"SoftTargetFrame")
@@ -602,31 +724,40 @@ local function marker(p,r,stock,loot)
     end
     local w=widgets[p]
     if not w then
-        if r.overlayRefused then return end
-        local f=call(CreateFrame,"Frame",nil,p)
-        if not accessible(f) or get(f,"IsProtected")~=false then r.overlayRefused=true;return end
-        write(f,"Hide")
-        if not write(f,"EnableMouse",false) or not write(f,"SetPoint","BOTTOM",p,"TOP",0,6) then r.overlayRefused=true;return end
-        local tex=get(f,"CreateTexture",nil,"OVERLAY")
-        if not accessible(tex) or not write(tex,"SetAllPoints",f) then r.overlayRefused=true;return end
-        w={frame=f,icon=tex};widgets[p]=w
+        -- Retain exactly one same-plate draft. A temporary native anchor
+        -- or texture refusal must not leak a frame every polling tick.
+        w=newMarkerDraft(p,r)
+    end
+    if not w then return end
+    if not prepareMarker(w,p) then
+        -- An already hidden draft that remains unrepairable following
+        -- an ordinary native world/combat context transition may retire
+        -- once. Never replace an uncertain/visible old draft.
+        if not w.ready and w.draftGeneration~=hookGeneration and get(w.frame,"IsShown")==false then
+            if w.owner then w.owner.widget=nil;w.owner=nil end
+            w=newMarkerDraft(p,r)
+        else hideOverlay(r);return end
+        if not w or not prepareMarker(w,p) then hideOverlay(r);return end
     end
     if w.owner~=r then
         if w.owner then w.owner.widget=nil end
         w.owner,r.widget=r,w
-        -- Use the native cursor art when exposed, otherwise a standard
-        -- game bag icon, never an invented lootability signal.
-        if call(SetUnitCursorTexture,w.icon,r.u,nil,nil,true)~=true then
-            if not write(w.icon,"SetTexture","Interface\\Icons\\INV_Misc_Bag_08") then
-                hideOverlay(r);return
-            end
+        w.artState,w.art=nil,nil
+    end
+    if not markerArtReady(w) then
+        if not markerWrite(w.frame,"Hide") or get(w.frame,"IsShown")~=false or not setMarkerTexture(w,r) then
+            hideOverlay(r);return
         end
     end
-    if w.size~=size then
-        if not write(w.frame,"SetSize",size,size) then hideOverlay(r);return end
+    if w.size~=size or get(w.frame,"GetWidth")~=size or get(w.frame,"GetHeight")~=size then
+        if not markerWrite(w.frame,"SetSize",size,size) or get(w.frame,"GetWidth")~=size or get(w.frame,"GetHeight")~=size then
+            hideOverlay(r);return
+        end
         w.size=size
     end
-    if get(w.frame,"IsShown")~=true and not write(w.frame,"Show") then hideOverlay(r) end
+    if get(w.frame,"IsShown")~=true and not markerWrite(w.frame,"Show") or get(w.frame,"IsShown")~=true then
+        hideOverlay(r);return
+    end
 end
 local function update(u)
     local r=rows[u]
@@ -686,7 +817,7 @@ local elapsed,ticking,watchIndex=0,false,1
 local function onTick(_,dt)
     elapsed=elapsed+dt
     if elapsed<.25 then return end
-    elapsed=0
+    elapsed=0;hookEpoch=hookEpoch+1
     -- No live-nameplate census or scan on every frame.
     local batch={}
     for u in pairs(watch) do batch[#batch+1]=u end
@@ -792,7 +923,7 @@ local function event(_,e,u)
     if e=="NAME_PLATE_UNIT_ADDED" then add(u)
     elseif e=="NAME_PLATE_UNIT_REMOVED" then if token(u) then release(u);wake() end
     elseif e=="PLAYER_LEAVING_WORLD" then clear()
-    elseif e=="PLAYER_ENTERING_WORLD" then clear();seed()
+    elseif e=="PLAYER_ENTERING_WORLD" then hookGeneration=hookGeneration+1;clear();seed()
     elseif castEvents[e] then
         -- Ignore party/player cast traffic. Reconcile only an exact exposed
         -- row; live interrupts never authorize hiding a cast. A genuine new
@@ -825,6 +956,7 @@ local function event(_,e,u)
             end
         end
     elseif e=="PLAYER_REGEN_ENABLED" or e=="PLAYER_REGEN_DISABLED" then
+        hookGeneration=hookGeneration+1
         for id,row in pairs(rows) do row.overlayRefused=nil;update(id) end
         wake()
     else

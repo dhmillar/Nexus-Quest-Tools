@@ -1937,13 +1937,15 @@ local function run(early)
     -- native POI/distance temporarily disappears, don't thrash to another
     -- quest and back. Keep only the watch/ID over one short scan window;
     -- explicitly suppress route publication until fresh measurement
-    -- returns. No saved distance or historical point is used. A proven
+    -- returns. A broad-area fallback for this same owner is still not
+    -- a fresh measured route: do not replace its measured receipt on
+    -- the first gap pulse. No saved distance or historical point is used. A proven
     -- foreign objective, phase change, exclusion, removal, owner/zone
     -- change, or expired window releases normal nearest selection.
     local samePhase=rankReceipt and rankReceipt.ready==(currentReady==true)
     if rankOwner and rankReceipt.measured and samePhase and not currentMeasured and currentLocal~=false
         and call(Q.IsOnQuest,rankFocus)==true and not AT.IsQuestExcluded(rankFocus)
-        and not runtime.questRouteBlocked(rankFocus) and best~=rankFocus then
+        and not runtime.questRouteBlocked(rankFocus) then
         local now=call(GetTime)
         if finite(now) then
             local gap=runtime.autoUnmeasured

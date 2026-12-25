@@ -408,40 +408,82 @@ local function savePosition()
     local size=floor(clamp(widget:GetWidth(),minSize,maxSize,166)+.5)
     AT.db.killToLevelSize=size
 end
+-- The cosmetic widget is not the XP evidence. Never cache rejected
+-- native text, geometry or font writes as a successful display.
+local function writeUI(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,v=pcall(fn,...)
+    return ok and plain(v) and v~=false
+end
+local function hideWidget()
+    if widget then writeUI(widget.Hide,widget) end
+end
 local function fontSize(fs,size)
-    local font=fs.GetFont and fs:GetFont()
-    if str(font) then fs:SetFont(font,size,"OUTLINE") end
+    local ok,font=pcall(fs.GetFont,fs)
+    if not ok or not str(font) or not writeUI(fs.SetFont,fs,font,size,"OUTLINE") then return false end
+    local readOK,_,observed=pcall(fs.GetFont,fs)
+    return readOK and num(observed) and math.abs(observed-size)<.01
 end
 local function fitLabel(fs,value,width,preferred,minimum)
     local size=max(minimum,floor(preferred+.5))
-    fs:SetWidth(width)
-    fontSize(fs,size)
+    if not writeUI(fs.SetWidth,fs,width) or num(read(fs.GetWidth,fs))~=width or not fontSize(fs,size) then return false end
     local measure=fs.GetUnboundedStringWidth or fs.GetStringWidth
     local actual=num(read(measure,fs))
     if not actual or actual<=0 then actual=#value*size*.57 end
     if actual>width then
-        fontSize(fs,max(minimum,floor(size*width/actual)))
+        -- The preferred minimum must not force a clipped label in the
+        -- smallest circle. Keep a readable 11px hard floor, and verify
+        -- the native measurement once more after fitting.
+        size=max(11,floor(size*width/actual))
+        if not fontSize(fs,size) then return false end
+        local measured=num(read(measure,fs))
+        if measured and measured>width and size>11 then
+            size=max(11,floor(size*width/measured))
+            if not fontSize(fs,size) then return false end
+            measured=num(read(measure,fs))
+        end
+        if measured and measured>width then return false end
     end
+    return true
+end
+local function shapeMatches(plate,circle)
+    local ok,a,b,c,d,e,f,g,h=pcall(plate.GetTexCoord,plate)
+    if not ok then return false end
+    local left,right=circle and .5 or 0,circle and 1 or .5
+    -- Native Texture:GetTexCoord returns the four corners (eight values).
+    -- Some older texture hosts expose the equivalent four rectangle values.
+    if plain(e) and plain(f) and plain(g) and plain(h) and e==nil and f==nil and g==nil and h==nil then
+        return num(a)==left and num(b)==right and num(c)==0 and num(d)==1
+    end
+    return num(a)==left and num(b)==0 and num(c)==left and num(d)==1
+        and num(e)==right and num(f)==0 and num(g)==right and num(h)==1
 end
 local function reflow()
-    if not widget then return end
-    local size=clamp(widget:GetWidth(),minSize,maxSize,166)
+    if not widget then return false end
+    widget.layoutValid=false
+    local size=num(read(widget.GetWidth,widget))
+    if not size or size<minSize or size>maxSize then hideWidget();return false end
     local circle=AT.GetKillToLevelShape()=="circle"
-    if widget.shape~=circle then
-        widget.shape=circle
-        -- Single 512x256 atlas; each half has its own transparent edge.
-        widget.plate:SetTexCoord(circle and .5 or 0,circle and 1 or .5,0,1)
+    if widget.shape~=circle or not shapeMatches(widget.plate,circle) then
+        if not writeUI(widget.plate.SetTexCoord,widget.plate,circle and .5 or 0,circle and 1 or .5,0,1)
+            or not shapeMatches(widget.plate,circle) then hideWidget();return false end
     end
     local width=floor(size*(circle and .77 or .86))
-    widget.count:ClearAllPoints()
-    widget.count:SetPoint("CENTER",widget,"CENTER",0,floor(size*.14+.5))
-    widget.subtitle:ClearAllPoints()
-    widget.subtitle:SetPoint("CENTER",widget,"CENTER",0,-floor(size*.15+.5))
-    fitLabel(widget.count,widget.countValue or "— kills",width,size*.21,17)
-    fitLabel(widget.subtitle,widget.xpValue or "— XP/kill",width,size*.147,13)
-    grip:ClearAllPoints()
     local inset=circle and floor(size*.145+.5) or 6
-    grip:SetPoint("BOTTOMRIGHT",widget,"BOTTOMRIGHT",-inset,inset)
+    if not (writeUI(widget.count.ClearAllPoints,widget.count)
+        and writeUI(widget.count.SetPoint,widget.count,"CENTER",widget,"CENTER",0,floor(size*.14+.5))
+        and writeUI(widget.subtitle.ClearAllPoints,widget.subtitle)
+        and writeUI(widget.subtitle.SetPoint,widget.subtitle,"CENTER",widget,"CENTER",0,-floor(size*.15+.5))
+        and fitLabel(widget.count,widget.countValue or "— kills",width,size*.21,17)
+        and fitLabel(widget.subtitle,widget.xpValue or "— XP/kill",width,size*.147,13)
+        and writeUI(grip.ClearAllPoints,grip)
+        and writeUI(grip.SetPoint,grip,"BOTTOMRIGHT",widget,"BOTTOMRIGHT",-inset,inset)) then
+        hideWidget();return false
+    end
+    widget.shape=circle
+    widget.layoutSize=size
+    widget.layoutValid=true
+    return true
 end
 function AT.SetKillToLevelShape(shape)
     if not AT.db or shape~="circle" and shape~="square" then return false end
@@ -488,11 +530,19 @@ local function beginResize()
     grip:SetScript("OnUpdate",changeSize)
 end
 local function setWidgetValues(count,xp)
-    if widget.countValue~=count or widget.xpValue~=xp then
-        widget.countValue,widget.xpValue=count,xp
-        widget.count:SetText(count);widget.subtitle:SetText(xp)
-        reflow()
+    local changed=widget.countValue~=count or widget.xpValue~=xp
+    local function text(label,value)
+        if read(label.GetText,label)==value then return true end
+        return writeUI(label.SetText,label,value) and read(label.GetText,label)==value
     end
+    if not (text(widget.count,count) and text(widget.subtitle,xp)) then
+        widget.layoutValid=false;hideWidget();return false
+    end
+    widget.countValue,widget.xpValue=count,xp
+    local circle=AT.GetKillToLevelShape()=="circle"
+    if changed or widget.layoutValid~=true or widget.shape~=circle or not shapeMatches(widget.plate,circle)
+        or widget.layoutSize~=num(read(widget.GetWidth,widget)) then return reflow() end
+    return true
 end
 local function makeWidget()
     if widget then return end
@@ -547,7 +597,7 @@ local function makeWidget()
         if GameTooltip then GameTooltip:Hide()end
     end)
     setWidgetValues("— kills","— XP/kill")
-    reflow();f:Hide()
+    hideWidget()
 end
 local expiryTimer,expiryAt,expiryToken,expiryFallback
 local render
@@ -652,20 +702,75 @@ render=function()
             widget.sampleMessage="Select an XP-awarding enemy."
         end
     end
-    setWidgetValues(killText,xpText)
+    local displayReady=setWidgetValues(killText,xpText)
     scheduleExpiry(activeRow)
-    widget:Show()
+    if displayReady then
+        if read(widget.IsShown,widget)~=true then
+            if not writeUI(widget.Show,widget) or read(widget.IsShown,widget)~=true then hideWidget() end
+        end
+    else hideWidget() end
+end
+-- Event registrations belong to this ordinary NQT watcher. A successful
+-- void setter is not evidence that the native subscription exists.
+-- Recover through existing native events/refreshes only, never a new poll.
+local registrationPending=false
+local function eventState(event)
+    local getter=events.IsEventRegistered
+    if not plain(getter) then return nil,true end
+    if type(getter)~="function" then return nil,false end
+    local value,known=read(getter,events,event)
+    if known and type(value)=="boolean" then return value,true end
+    return nil,true
+end
+local function eventWrite(fn,event,want)
+    if not plain(fn) or type(fn)~="function" then return false end
+    local ok,value=pcall(fn,events,event)
+    if not ok or not plain(value) or value==false then return false end
+    local current,hasReadback=eventState(event)
+    return not hasReadback or current==want
+end
+local function retryDue(e,t,force)
+    local previous=registrationRetry[e]
+    return force or previous==nil or t and (type(previous)~="number" or t<previous or t-previous>=.5)
 end
 local function registerMissing(force)
     local t=clockNow()
+    registrationPending=false
     for _,e in ipairs(wantedEvents)do
-        local previous=registrationRetry[e]
-        if not registered[e] and (force or previous==nil or t and (type(previous)~="number" or t<previous or t-previous>=.5)) then
-            local ok,value=pcall(events.RegisterEvent,events,e)
-            if ok and plain(value) and value~=false then registered[e]=true;registrationRetry[e]=nil
-            else registrationRetry[e]=t or true end
+        local current,hasReadback=eventState(e)
+        if current==true then registered[e]=true;registrationRetry[e]=nil
+        elseif hasReadback or registered[e]~=true then
+            registered[e]="pending"
+            if retryDue(e,t,force) then
+                if eventWrite(events.RegisterEvent,e,true) then registered[e]=true;registrationRetry[e]=nil
+                else registrationRetry[e]=t or true end
+            end
+        end
+        if registered[e]~=true then registrationPending=true end
+    end
+end
+local function unregisterPending(force)
+    local t=clockNow()
+    for _,e in ipairs(wantedEvents)do
+        if force or registered[e] and retryDue(e,t,false) then
+            local current=eventState(e)
+            if current==false then registered[e],registrationRetry[e]=nil,nil
+            elseif current==true or registered[e] then
+                registered[e]="pending"
+                if eventWrite(events.UnregisterEvent,e,false) then registered[e],registrationRetry[e]=nil,nil
+                else registrationRetry[e]=t or true end
+            end
         end
     end
+    registrationPending=false
+end
+local function registrationDue()
+    if not registrationPending then return false end
+    local t=clockNow()
+    for _,e in ipairs(wantedEvents)do
+        if registered[e]~=true and retryDue(e,t,false) then return true end
+    end
+    return false
 end
 function AT.RefreshKillToLevel()
     local on=enabled()
@@ -674,11 +779,11 @@ function AT.RefreshKillToLevel()
         if on then
             buildPatterns();context=nil;clearObservations();registerMissing(true)
         else
-            for e in pairs(registered)do pcall(events.UnregisterEvent,events,e)end
-            registered,registrationRetry={},{};context=nil;clearObservations()
+            unregisterPending(true);context=nil;clearObservations()
         end
-    elseif on then registerMissing(true) end
-    if on then render() else cancelExpiry();if widget then widget:Hide() end end
+    elseif on then registerMissing(true)
+    elseif next(registered) then unregisterPending(false) end
+    if on then render() else cancelExpiry();hideWidget() end
 end
 -- Keep only finitely many unmatched *native* named XP lines for the
 -- existing one-second settle window. Fresh real target/death observations
@@ -719,7 +824,15 @@ local function queueXP(name,xp,rested,group,lineVerified)
 end
 events:SetScript("OnEvent",function(_,event,payload,...)
     if not enabled() then AT.RefreshKillToLevel();return end
-    if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEVEL_UP" then registerMissing(false) end
+    -- A real player XP event can disclose a lost target subscription
+    -- when the target event itself cannot reach the watcher.
+    local targetRegistrationLost=false
+    if event=="PLAYER_XP_UPDATE" and plain(payload) and (payload==nil or payload=="player") then
+        local current,hasReadback=eventState("PLAYER_TARGET_CHANGED")
+        targetRegistrationLost=hasReadback and current==false
+    end
+    if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEVEL_UP"
+        or targetRegistrationLost or registrationDue() then registerMissing(false) end
     if event=="PLAYER_TARGET_CHANGED" then
         retireObserved();serial=serial+1;target,lastLive=nil,nil
     elseif event=="GROUP_ROSTER_UPDATE" then

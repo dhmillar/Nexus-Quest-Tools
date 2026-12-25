@@ -44,8 +44,8 @@ local function makeLines()
     if partial~=false then return summary, details end
     local profile = read(AT.GetQuestMobProfile, name)
     if type(profile) ~= "table" then return summary, details end
-    local minLevel, maxLevel = whole(profile.minLevel), whole(profile.maxLevel)
-    local kind = plain(profile.classification)
+    local minLevel, maxLevel = whole(rawget(profile,"minLevel")), whole(rawget(profile,"maxLevel"))
+    local kind = plain(rawget(profile,"classification"))
     kind = kind and classificationText[kind:lower()]
     if minLevel and maxLevel and maxLevel < minLevel then minLevel, maxLevel = nil, nil end
     local level
@@ -56,13 +56,14 @@ local function makeLines()
     end
     if level and kind then level = level .. "  ·  " .. kind end
     if level or kind then details[#details + 1] = level or ("Type: " .. kind) end
-    local family = plain(profile.family)
+    local family = plain(rawget(profile,"family"))
     if family then details[#details + 1] = "Family: " .. family end
     local drops, seen = {}, {}
-    if readable(profile.drops) and type(profile.drops) == "table" then
-        for i = 1, math.min(16, #profile.drops) do
-            local entry = profile.drops[i]
-            if readable(entry) and type(entry) == "table" then entry = entry.name end
+    local entries=rawget(profile,"drops")
+    if readable(entries) and type(entries)=="table" then
+        for i=1,math.min(16,#entries) do
+            local entry=rawget(entries,i)
+            if readable(entry) and type(entry)=="table" then entry=rawget(entry,"name") end
             local label = plain(entry)
             if label and not seen[label] then
                 seen[label] = true
@@ -87,21 +88,112 @@ local function alreadyHas(tooltip, summary, count)
     return false
 end
 
-local function onSetAction(tooltip, slot)
-    if AT.db and AT.db.enabled==false or not readable(tooltip) or tooltip~=GameTooltip or not whole(slot) then return end
-    local actionType, macroID = read(GetActionInfo, slot)
-    if actionType ~= "macro" or not whole(macroID)
-        or read(AT.IsOwnTargetMacro, macroID) ~= true then return end
-    local count = whole(read(tooltip.NumLines, tooltip))
-    -- If stock has declined to build a tooltip, do not start one ourselves.
-    if not count or count>256 or type(tooltip.AddLine) ~= "function" then return end
-    local summary, details = makeLines()
-    if alreadyHas(tooltip, summary, count) then return end
-    if not write(tooltip.AddLine,tooltip,summary,1,.82,.38,true) then return end
-    for _,line in ipairs(details) do
-        if not write(tooltip.AddLine,tooltip,line,.83,.90,.96,true) then break end
+local MAX_LINES=256
+local pendingLine
+
+local function visibleLine(tooltipName,index)
+    local region=rawget(_G,tooltipName.."TextLeft"..index)
+    if not readable(region) or not region then return nil,false end
+    local ok,text=pcall(function()return region:GetText()end)
+    if not ok or not readable(text) or (text~=nil and type(text)~="string") then return nil,false end
+    return text==nil and false or text,true
+end
+
+local function nativeLines(tooltipName,count)
+    local snapshot,seen={},{}
+    for i=1,count do
+        local label,known=visibleLine(tooltipName,i)
+        if not known then return end
+        snapshot[i]=label
+        if type(label)=="string" then seen[label]=(seen[label] or 0)+1 end
     end
-    if read(tooltip.IsShown,tooltip)==true then write(tooltip.Show,tooltip) end
+    return snapshot,seen
+end
+
+local function pendingBlocks(snapshot,count)
+    if not pendingLine then return false end
+    local p=pendingLine
+    if count<=p.before then pendingLine=nil;return false end
+    for i=1,p.before do
+        if snapshot[i]~=p.prefix[i] then pendingLine=nil;return false end
+    end
+    if snapshot[p.before+1]==p.label then pendingLine=nil;return false end
+    -- A refused/wrong appended row is still present in this native layout.
+    -- Wait for the actual stock rebuild rather than growing another row.
+    return true
+end
+
+local function appendOwned(tooltip,tooltipName,snapshot,seen,count,label,summary)
+    if count>=MAX_LINES then return nil end
+    local accepted=write(tooltip.AddLine,tooltip,label,
+        summary and 1 or .83,summary and .82 or .90,summary and .38 or .96,true)
+    local after=whole(read(tooltip.NumLines,tooltip))
+    local rendered,known=visibleLine(tooltipName,count+1)
+    if not accepted or after~=count+1 or not known or rendered~=label then
+        if (not after or after>count) and (not known or rendered~=label) then
+            pendingLine={before=count,prefix=snapshot,label=label}
+        end
+        return nil
+    end
+    count=count+1
+    snapshot[count]=label;seen[label]=(seen[label] or 0)+1
+    return count
+end
+
+local function renderAction(tooltip, slot)
+    if AT.db and AT.db.enabled==false or not readable(tooltip) or tooltip~=GameTooltip or not whole(slot) then return end
+    local actionType,macroID=read(GetActionInfo,slot)
+    if actionType~="macro" or not whole(macroID)
+        or read(AT.IsOwnTargetMacro,macroID)~=true then return end
+    local count=whole(read(tooltip.NumLines,tooltip))
+    local tooltipName=plain(read(tooltip.GetName,tooltip))
+    -- A stock tooltip must already exist; never add against opaque
+    -- line ownership or recreate the native surface.
+    if not count or count>MAX_LINES or not tooltipName or type(tooltip.AddLine)~="function" then return end
+    local snapshot,seen=nativeLines(tooltipName,count)
+    if not snapshot or pendingBlocks(snapshot,count) then return end
+    local summary,details=makeLines()
+    local summaryIndex
+    for i=1,count do
+        local text=snapshot[i]
+        if type(text)=="string" and text:match("^Saved target: ") then
+            if text~=summary or summaryIndex then return end
+            summaryIndex=i
+        end
+    end
+    if summaryIndex then
+        local expected={}
+        for _,line in ipairs(details) do expected[line]=true end
+        for i=summaryIndex+1,count do
+            local line=snapshot[i]
+            if type(line)=="string" and (line:match("^Observed level: ") or line:match("^Type: ")
+                or line:match("^Family: ") or line:match("^Known drops: ")) and not expected[line] then
+                return -- retained prior details, wait for stock rebuild
+            end
+        end
+    end
+    local changed=false
+    if not summaryIndex then
+        count=appendOwned(tooltip,tooltipName,snapshot,seen,count,summary,true)
+        if not count then return end
+        changed=true
+    end
+    for _,line in ipairs(details) do
+        if not seen[line] then
+            local nextCount=appendOwned(tooltip,tooltipName,snapshot,seen,count,line,false)
+            if not nextCount then break end
+            count=nextCount;changed=true
+        end
+    end
+    if changed and read(tooltip.IsShown,tooltip)==true then write(tooltip.Show,tooltip) end
+end
+
+local rendering
+local function onSetAction(tooltip,slot)
+    if rendering then return end
+    rendering=true
+    pcall(renderAction,tooltip,slot)
+    rendering=false
 end
 
 local installed

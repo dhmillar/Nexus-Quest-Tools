@@ -4,6 +4,7 @@ local current,visual,mask={},{},setmetatable({},{__mode="k"})
 local maskedByUnit={}
 local released,restoreWork=setmetatable({},{__mode="k"}),{}
 local hooks=setmetatable({},{__mode="k"})
+local hookGeneration=0
 local pools=setmetatable({},{__mode="k"})
 local eventFrame,writing,leasing,rangeActive,enemyNameActive
 local publicPaintEpoch=0
@@ -532,6 +533,19 @@ end
 -- inherit a stale restore. No protected/foreign frame or native visibility
 -- change is authorized by this hook.
 local stockClearHooks=setmetatable({},{__mode="k"})
+local stockClearAttempts=setmetatable({},{__mode="k"})
+local function nextHookAttempt(old,u,guid,provider)
+    if old and old.accepted then return end
+    local same=old and old.u==u and old.guid==guid and old.generation==hookGeneration and old.provider==provider
+    local now=safe(GetTime)
+    if same and (old.attempts>=4 or not finite(now) or not old.retryAt or now<old.retryAt) then return end
+    local attempts=same and old.attempts+1 or 1
+    return {u=u,guid=guid,generation=hookGeneration,provider=provider,attempts=attempts,
+        retryAt=finite(now) and now+2^(attempts-1) or nil}
+end
+local function acceptsHook(ok,result)
+    return ok and plain(result) and (result==nil or result==true)
+end
 local nativeStockNameFields={"name","Name","nameText"}
 local function ordinaryField(obj,key)
     local ok,v=pcall(function()return obj[key]end)
@@ -611,21 +625,31 @@ local function rememberNativeStock(plate,u,region,row)
     local ok,stock=ordinaryField(plate,"UnitFrame")
     if not ok or type(stock)~="table" or not nativeStockArtwork(stock,region) then return end
     local receipt=stockClearHooks[stock]
-    if receipt==false or not exactStockClear(plate,stock,u,receipt) then return end
+    if not exactStockClear(plate,stock,u,receipt) then
+        -- A previously rejected exact stock registration (including an
+        -- installation that left an unrecognized wrapper) cannot authorize
+        -- a new native mask. Preserve the existing ordinary binding
+        -- fallback for stock/custom layouts not eligible for this observer.
+        if stockClearAttempts[stock] then return false end
+        return
+    end
     if not receipt then
-        if type(hooksecurefunc)~="function" then return end
+        local provider=hooksecurefunc
+        if not plain(provider) or type(provider)~="function" then return false end
+        local attempt=nextHookAttempt(stockClearAttempts[stock],u,row.guid,provider)
+        if not attempt then return false end
+        stockClearAttempts[stock]=attempt
         receipt={}
-        local hooked,result=pcall(hooksecurefunc,stock,"OnUnitCleared",function(self)
+        local hooked,result=pcall(provider,stock,"OnUnitCleared",function(self)
             if plain(self) and self==stock then releaseClearedStock(stock,receipt) end
         end)
         local readable,method=ordinaryField(stock,"OnUnitCleared")
-        if not hooked or not plain(result) or result==false or not readable or type(method)~="function" then
-            stockClearHooks[stock]=false;return
-        end
+        if not acceptsHook(hooked,result) or not readable or type(method)~="function" then return false end
         receipt.method=method
-        stockClearHooks[stock]=receipt
+        stockClearHooks[stock]=receipt;stockClearAttempts[stock]=nil
     end
     row.nativeStock=stock
+    return true
 end
 local function primaryArt(plate,region)
     for _,k in ipairs(friendlyPrimaryFields)do
@@ -662,6 +686,41 @@ local function markPrimaryRefusal(f,s)
         hideOwned(f) -- only our own detached overlay; native art stays untouched
     end
 end
+local function keepFriendlyMasked(self,alpha)
+    local s=mask[self]
+    if not s or applying==self or not plain(alpha) or not finite(alpha) or alpha<=0 then return end
+    local f=visual[s.u]
+    -- A stock alpha setter can run many times per frame. Use
+    -- the exact overlay ownership already classified at events.
+    if not f or f.owner~=s.u or f.plate~=s.plate or not available(s.plate)
+        or safe(nameplate.GetNamePlateForUnit,s.u)~=s.plate
+        or f.guid and safe(UnitGUID,s.u)~=f.guid then return end
+    local known,parent=ordinaryField(f,"GetParent")
+    if not known or parent~=nil and (type(parent)~="function" or safe(parent,f)~=UIParent)
+        or safe(f.IsVisible,f)~=true then
+        f.maskReady=false;f.nextMaskAudit=nil;hideOwned(f);return
+    end
+    if stockBindingState(s.plate,s.u)~=true then
+        f.maskReady=false;f.nextMaskAudit=nil;hideOwned(f);return
+    end
+    if not regionWritable(s.plate,self) then markPrimaryRefusal(f,s);return end
+    s.alpha=alpha;writeAlpha(self,0)
+    if s.primary and safe(self.GetAlpha,self)~=0 then markPrimaryRefusal(f,s) end
+end
+local function ensureFriendlyHook(region,u,guid)
+    local accepted=hooks[region]
+    if accepted and accepted.accepted then return true end
+    local provider=hooksecurefunc
+    if not plain(provider) or type(provider)~="function" then return false end
+    local attempt=nextHookAttempt(accepted,u,guid,provider)
+    if not attempt then return false end
+    hooks[region]=attempt
+    local ok,result=pcall(provider,region,"SetAlpha",function(self,alpha)
+        if attempt.accepted then keepFriendlyMasked(self,alpha) end
+    end)
+    if acceptsHook(ok,result) then attempt.accepted=true;return true end
+    return false
+end
 local function hideArt(region,plate,u)
     if not plain(region) or type(region)~="table" or region==plate
         or not regionWritable(plate,region) or type(region.SetAlpha)~="function"
@@ -687,44 +746,20 @@ local function hideArt(region,plate,u)
     local a=safe(region.GetAlpha,region)
     if not finite(a) then return end
     if old and a==0 then return end
-    if not old and a==0 then
-        -- An already invisible region may still be shown by a later stock update.
-        if not hooksecurefunc then return end
-    end
+    local row=old or {u=u,alpha=a,plate=plate,guid=visual[u] and visual[u].guid}
+    -- Do not suppress the native nameplate until the actual observer can
+    -- maintain the alpha lease and, for exact stock, release it before
+    -- native pooling. Existing discovery retries a refused owner.
+    if rememberNativeStock(plate,u,region,row)==false or not ensureFriendlyHook(region,u,row.guid) then return end
     if old then old.alpha=a
     else
         local own=maskedByUnit[u]
         if not own then own=setmetatable({},{__mode="k"});maskedByUnit[u]=own end
         own[region]=true
-        mask[region]={u=u,alpha=a,plate=plate,guid=visual[u] and visual[u].guid}
+        mask[region]=row
     end
     mask[region].primary=primaryArt(plate,region)
-    rememberNativeStock(plate,u,region,mask[region])
     if a~=0 then writeAlpha(region,0) end
-    if hooksecurefunc and not hooks[region] then
-        hooks[region]=true
-        pcall(hooksecurefunc,region,"SetAlpha",function(self,alpha)
-            local s=mask[self]
-            if not s or applying==self or not plain(alpha) or not finite(alpha) or alpha<=0 then return end
-            local f=visual[s.u]
-            -- A stock alpha setter can run many times per frame. Use
-            -- the exact overlay ownership already classified at events.
-            if not f or f.owner~=s.u or f.plate~=s.plate or not available(s.plate)
-                or safe(nameplate.GetNamePlateForUnit,s.u)~=s.plate
-                or f.guid and safe(UnitGUID,s.u)~=f.guid then return end
-            local known,parent=ordinaryField(f,"GetParent")
-            if not known or parent~=nil and (type(parent)~="function" or safe(parent,f)~=UIParent)
-                or safe(f.IsVisible,f)~=true then
-                f.maskReady=false;f.nextMaskAudit=nil;hideOwned(f);return
-            end
-            if stockBindingState(s.plate,s.u)~=true then
-                f.maskReady=false;f.nextMaskAudit=nil;hideOwned(f);return
-            end
-            if not regionWritable(s.plate,self) then markPrimaryRefusal(f,s);return end
-            s.alpha=alpha;writeAlpha(self,0)
-            if s.primary and safe(self.GetAlpha,self)~=0 then markPrimaryRefusal(f,s) end
-        end)
-    end
 end
 local function forgetPublicPaint(f)
     f.publicHealth,f.publicHealthBar,f.publicHealthStock,f.publicHealthEpoch=nil,nil,nil,nil
@@ -1750,6 +1785,7 @@ function AT.InitFriendlyDisplay()
             return
         end
         if e=="PLAYER_ENTERING_WORLD" or e=="PLAYER_REGEN_ENABLED" then
+            hookGeneration=hookGeneration+1
             if e=="PLAYER_ENTERING_WORLD" then
                 census,rosterPending=nil,nil;observedTokenLimit=60;discoveryProbe=1
                 attachStockWitness()

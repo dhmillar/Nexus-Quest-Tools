@@ -79,6 +79,33 @@ local function hideFromHook(owner)
     if enabled() then hide(owner) end
 end
 
+-- Read back only our own texture and its exact icon anchors. Older hosts
+-- without native readback retain the accepted setter receipt.
+local function textureReceipt(overlay,prior)
+    if type(overlay.GetTexture)~="function" then return prior==true,true end
+    local value=call(overlay.GetTexture,overlay)
+    if type(value)=="string" then
+        return value:lower():gsub("/","\\")==cleanTexture:lower(),value
+    end
+    if type(value)=="number" and value>0 and value<math.huge and value%1==0 then
+        return prior==nil or prior==value,value
+    end
+    return false
+end
+
+local function anchorReceipt(overlay,icon,prior)
+    if type(overlay.GetNumPoints)~="function" and type(overlay.GetPoint)~="function" then return prior==icon end
+    if call(overlay.GetNumPoints,overlay)~=2 or type(overlay.GetPoint)~="function" then return false end
+    local found={}
+    for i=1,2 do
+        local ok,p,r,q,x,y=pcall(overlay.GetPoint,overlay,i)
+        if not ok or not ordinary(p) or not ordinary(r) or not ordinary(q) or not ordinary(x) or not ordinary(y)
+            or r~=icon or p~=q or x~=0 or y~=0 or (p~="TOPLEFT" and p~="BOTTOMRIGHT") then return false end
+        found[p]=true
+    end
+    return found.TOPLEFT and found.BOTTOMRIGHT
+end
+
 local function paint(owner, icon, item)
     if not ordinary(owner) or not owner then return end
     if not ordinary(icon) or not icon or not completed(item) or call(owner.IsVisible,owner)~=true
@@ -94,13 +121,17 @@ local function paint(owner, icon, item)
         overlays[owner]=overlay
         write(overlay.Hide,overlay)
     end
-    if not overlayReady[owner] then
+    local prior=overlayReady[owner]
+    if not prior or not textureReceipt(overlay,prior) then
         if not unlocked() or not write(overlay.SetTexture,overlay,cleanTexture) then hide(owner);return end
-        overlayReady[owner]=true
+        local ok,witness=textureReceipt(overlay,prior)
+        if type(overlay.GetTexture)~="function" then ok,witness=true,true end
+        if not ok then hide(owner);return end
+        overlayReady[owner]=witness
     end
-    if overlayIcon[owner]~=icon then
+    if overlayIcon[owner]~=icon or not anchorReceipt(overlay,icon,overlayIcon[owner]) then
         if not unlocked() or not write(overlay.ClearAllPoints,overlay)
-            or not write(overlay.SetAllPoints,overlay,icon) then hide(owner);return end
+            or not write(overlay.SetAllPoints,overlay,icon) or not anchorReceipt(overlay,icon,icon) then hide(owner);return end
         overlayIcon[owner]=icon
     end
     write(overlay.Show,overlay)
@@ -207,6 +238,22 @@ local function refreshBags()
     for owner in pairs(previous) do if not bagOwners[owner] then hide(owner) end end
 end
 
+local busyTooltip=setmetatable({},{__mode="k"})
+local function tooltipRows(tooltip)
+    local count=call(tooltip.NumLines,tooltip)
+    local name=call(tooltip.GetName,tooltip)
+    if type(count)~="number" or count<0 or count>100 or count%1~=0 or type(name)~="string" then return end
+    local match
+    for i=1,count do
+        local region=rawget(_G,name.."TextLeft"..i)
+        if not ordinary(region) or not region or type(region.GetText)~="function" then return end
+        local ok,text=pcall(region.GetText,region)
+        if not ok or not ordinary(text) or (text~=nil and type(text)~="string") then return end
+        if text==tooltipLine then match=i end
+    end
+    return count,match
+end
+
 local function addTooltip(tooltip, id)
     if not enabled() or (tooltip~=_G.GameTooltip and tooltip~=_G.ItemRefTooltip) then return end
     local _, link=call(tooltip.GetItem,tooltip)
@@ -214,9 +261,21 @@ local function addTooltip(tooltip, id)
     id=itemID(id)
     if linked and id and linked~=id then return end
     id=linked or id
-    if not completed(id) or tooltips[tooltip]==id or type(tooltip.AddLine)~="function" then return end
-    tooltip:AddLine(tooltipLine,1,.24,.25)
-    tooltips[tooltip]=id
+    if not completed(id) or busyTooltip[tooltip] or type(tooltip.AddLine)~="function" then return end
+    local count,match=tooltipRows(tooltip)
+    if not count then return end
+    local prior=tooltips[tooltip]
+    if match then
+        if not prior or prior.id~=id or prior.line~=match then tooltips[tooltip]=nil end
+        return
+    end
+    tooltips[tooltip]=nil
+    if count>=100 then return end
+    busyTooltip[tooltip]=true
+    local accepted=write(tooltip.AddLine,tooltip,tooltipLine,1,.24,.25)
+    busyTooltip[tooltip]=nil
+    local after,line=tooltipRows(tooltip)
+    if accepted and after==count+1 and line==after then tooltips[tooltip]={id=id,line=line} end
 end
 
 local function hookTooltips()
@@ -510,7 +569,12 @@ function AT.RefreshWritCompletion()
         for owner in pairs(overlays) do hide(owner) end
         bagOwners=setmetatable({}, {__mode="k"})
         clearAuction()
-        for tip in pairs(tooltips) do call(tip.Hide,tip);tooltips[tip]=nil end
+        for tip,receipt in pairs(tooltips) do
+            local _,link=call(tip.GetItem,tip)
+            local _,line=tooltipRows(tip)
+            if itemID(link)==receipt.id and line==receipt.line then call(tip.Hide,tip) end
+            tooltips[tip]=nil
+        end
         call(AT.RefreshQuestLeftoverBadges)
         return
     end

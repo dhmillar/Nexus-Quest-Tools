@@ -153,13 +153,22 @@ end
 local function key(r)
     return table.concat({r.id or 0,r.map,math.floor(r.x*100000+.5),math.floor(r.y*100000+.5)},":")
 end
-local function rowSafe(r,allowUnmeasured)
-    return type(r)=="table" and number(r.map,1,1e8) and number(r.x,0,1) and number(r.y,0,1)
-        and (number(r.distance,0,nearbyYards) or allowUnmeasured and plain(r.distance) and r.distance==nil)
-        and clean(r.name)~=""
+local function rowIdentitySafe(r)
+    if not plain(r) or type(r)~="table" or getmetatable(r)~=nil then return false end
+    local id=rawget(r,"id")
+    local map=rawget(r,"map")
+    local role=rawget(r,"role")
+    -- Anonymous static shop locations have no NPC ID. Keep those existing
+    -- coordinate-only suggestions, but never key or rank an opaque or
+    -- structurally invalid identity.
+    return plain(id) and (id==nil or number(id,0,1e9) and id%1==0)
+        and number(map,1,1e8) and map%1==0
+        and number(rawget(r,"x"),0,1) and number(rawget(r,"y"),0,1)
+        and clean(rawget(r,"name"))~=""
+        and plain(role) and (role==nil or type(role)=="string")
 end
 local function candidates(ammo,checkDismissals)
-    local rows, visited = {}, {}
+    local rows,visited,seenCandidates = {},{},{}
     local watching=checkDismissals and next(ignored)~=nil
     local unmeasured,positionUnverified
     local records=recordedStock()
@@ -167,22 +176,48 @@ local function candidates(ammo,checkDismissals)
         local list,positionStatus=call(AT.FindTownServices,role,nil,watching==true)
         if watching and positionStatus=="position_unverified" then positionUnverified=true end
         if type(list)=="table" then
+            local counted=0
             for _,r in ipairs(list) do
-                if rowSafe(r) then
-                    local score,recorded=stockMatch(r,ammo,records)
-                    local id=score and key(r)
-                    if id and not visited[id] then
-                        visited[id]=true
-                        rows[#rows+1]={row=r,key=id,score=score,ammo=ammo,recorded=recorded}
-                    end
-                elseif watching and rowSafe(r,true) and plain(r.id) then
+                counted=counted+1
+                if counted>4096 then positionUnverified=true;break end
+                if rowIdentitySafe(r) then
                     local id=key(r)
-                    if ignored[id] then
+                    local distance=rawget(r,"distance")
+                    if number(distance,0,nearbyYards) then
+                        -- A physically nearby shop is still nearby when the
+                        -- item has rotated out of its stock. Dismissal must
+                        -- not be reset merely because it ceased qualifying.
+                        visited[id]=true
+                        local score,recorded=stockMatch(r,ammo,records)
+                        if score~=nil and not seenCandidates[id] then
+                            seenCandidates[id]=true
+                            rows[#rows+1]={row=r,key=id,score=score,ammo=ammo,recorded=recorded}
+                        end
+                    elseif watching and ignored[id] and not number(distance,0,1e9) then
+                        -- Actual measured >100 yd is a departure. Unreadable,
+                        -- absent, negative or nonsensical geometry is not.
                         unmeasured=unmeasured or {}
                         unmeasured[id]=true
                     end
+                elseif watching then
+                    positionUnverified=true
                 end
             end
+            if watching then
+                -- Own query normally returns a dense array. If a partial
+                -- or malformed provider reply loses rows, absence isn't a
+                -- receipt that the dismissed NPC departed.
+                local keys=0
+                for index in pairs(list) do
+                    keys=keys+1
+                    if keys>4096 or not number(index,1,4096) or index%1~=0 or index>counted then
+                        positionUnverified=true;break
+                    end
+                end
+                if keys~=counted then positionUnverified=true end
+            end
+        elseif watching then
+            positionUnverified=true
         end
     end
     table.sort(rows,function(a,b)

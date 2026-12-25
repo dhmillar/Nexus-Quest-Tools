@@ -463,8 +463,30 @@ end
 -- The fast redraw and full solver share the same floor classification.
 -- A temporarily unreadable chart can only reuse bounded, verified geometry
 -- through the full refresh hold; a positively interior chart cannot.
+-- Only a positive conflicting native chart identity invalidates an existing
+-- route here. Missing/secret metadata remains subject to the existing
+-- bounded position-gap and source-specific floor checks.
+function watchedSwitch.chartIdentityConflict(maps,id)
+    if not maps or not finite(id) then return false end
+    local row=call(maps.GetMapInfo,id)
+    local actual=ordinary(row) and type(row)=="table" and rawget(row,"mapID")
+    return finite(actual) and actual~=id
+end
+function watchedSwitch.routeChartConflict(d,raw)
+    if not d then return false end
+    local maps,seen=C_Map,{}
+    local function conflict(id)
+        if not finite(id) or seen[id] then return false end
+        seen[id]=true
+        return watchedSwitch.chartIdentityConflict(maps,id)
+    end
+    return conflict(raw) or conflict(d.rawPlayerChart) or conflict(d.origin and d.origin.map)
+        or conflict(d.selected and d.selected.map)
+end
 local function walkingPlayerChart(maps,playerMap)
     local info = call(maps.GetMapInfo,playerMap)
+    local actual=ordinary(info) and type(info)=="table" and rawget(info,"mapID")
+    if finite(actual) and actual~=playerMap then return nil,"position_conflict" end
     local mapType=ordinary(info) and type(info)=="table" and rawget(info,"mapType")
     local kinds=Enum and Enum.UIMapType
     -- A chart swap may expose coordinates before a valid map type.
@@ -1588,6 +1610,9 @@ local function data(quest,diagnostic)
     end
     local maps = C_Map
     if not (maps and maps.GetBestMapForUnit and maps.GetPlayerMapPosition) then return nil,"position" end
+    if watchedSwitch.chartIdentityConflict(maps,call(maps.GetBestMapForUnit,"player")) then
+        return nil,"position_conflict"
+    end
     -- Layered routes are resolved against the physical 3-D body before the
     -- stock outdoor-only chart guard. No direct fallback through a cave wall.
     if AT.GetCaveQuestWalkingData then
@@ -3926,6 +3951,7 @@ local function holdPainted(quest,from)
     local extended=age>1.25
     if age<0 or extended and (from or not scopeWaypoint or age>3) then return false end
     local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
+    if watchedSwitch.routeChartConflict(painted.minimapData or painted.snapshot,map) then return false end
     if extended and (not ordinary(map) or map~=nil) then return false end
     if finite(map) and map~=painted.map
         and call(AT.GetOutdoorMicroRouteParent,map)~=painted.map then return false end
@@ -4630,6 +4656,7 @@ local function draw(diagnostic)
         end
     end
     local ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat=pcall(data,quest,diagnostic)
+    if ok and d and watchedSwitch.routeChartConflict(d) then d,reason=nil,"position_conflict" end
     if not ok or not d then
         watchedSwitch.bearingFailure=nil
         if oldPaint then oldPaint.turn,oldPaint.turnBasis=nil,nil end
@@ -5227,6 +5254,7 @@ local function fastMinimap()
     local map=call(maps and maps.GetBestMapForUnit,"player")
     if not finite(map) then return false end
     local rawMap=map
+    if watchedSwitch.chartIdentityConflict(maps,p.snapshot.selected and p.snapshot.selected.map) then return false end
     map=walkingPlayerChart(maps,map)
     if map~=cached.origin.map then return false end
     -- A fast minimap paint can precede the next full refresh. Share the

@@ -1123,29 +1123,89 @@ function AT.GetGathererColor(key)
     if type(row)~="table" then return d[1],d[2],d[3] end
     return colorChannel(row[1],d[1]),colorChannel(row[2],d[2]),colorChannel(row[3],d[3])
 end
+-- The current frame mutators are void on success. A thrown or
+-- explicitly refused/opaque receipt is never a completed layout.
+local function ownedWrite(obj,k,...)
+    if not ordinary(obj) or not obj then return false end
+    local ok,fn=pcall(function()return obj[k]end)
+    if not ok or not ordinary(fn) or type(fn)~="function" then return false end
+    local called,result=pcall(fn,obj,...)
+    return called and ordinary(result) and result~=false
+end
 local function paint(frame,key)
     local r,g,b=AT.GetGathererColor(key)
-    frame.core:SetVertexColor(r,g,b,1)
-    frame.glow:SetVertexColor(r,g,b,1)
     -- Pale beveled highlight preserves contrast even for dark chosen tints.
-    frame.highlight:SetVertexColor(r+(1-r)*.66,g+(1-g)*.66,b+(1-b)*.66,1)
+    return ownedWrite(frame.core,"SetVertexColor",r,g,b,1)
+        and ownedWrite(frame.glow,"SetVertexColor",r,g,b,1)
+        and ownedWrite(frame.highlight,"SetVertexColor",r+(1-r)*.66,g+(1-g)*.66,b+(1-b)*.66,1)
 end
-local function tile(frame,key,layer,u1,u2,v1,v2,blend)
-    local t=frame:CreateTexture(nil,layer)
-    t:SetTexture(assets[key])
-    t:SetTexCoord(u1,u2,v1,v2)
-    t:SetSize(132,132);t:SetPoint("CENTER",frame,"CENTER",0,0)
-    t:SetBlendMode(blend)
+local function atlasTexture(t,key)
+    if not ordinary(t) or not t then return false end
+    local expected=assets[key]:lower():gsub("\\","/")
+    local matched=false
+    -- Current SimpleTextureBase paths are ordinary nullable values. A
+    -- positive exact path, not a successful setter alone, is a drawable
+    -- asset receipt. Read only our own allocated textures.
+    for _,k in ipairs({"GetTexture","GetTextureFilePath"})do
+        local ok,getter=pcall(function()return t[k]end)
+        if not ok or not ordinary(getter) then return false end
+        if getter~=nil then
+            if type(getter)~="function" then return false end
+            local got,value=pcall(getter,t)
+            if not got or not ordinary(value) then return false end
+            if type(value)=="number" and value~=0 then
+                if value~=value or value<=0 or value>=math.huge or value%1~=0 then return false end
+                value=read(C_Texture and C_Texture.GetFilenameFromFileDataID,value)
+            end
+            if type(value)=="string" and value~="" then
+                if value:lower():gsub("\\","/")~=expected then return false end
+                matched=true
+            elseif value~=nil and value~="" and value~=0 then return false end
+        end
+    end
+    return matched
+end
+local function tile(frame,key,slot,layer,u1,u2,v1,v2,blend)
+    -- Cache the native draft even if a subsequent texture write refuses.
+    -- An unready atlas uses at most three pooled layers per style, not
+    -- a new native frame/texture on each ordinary visual retry.
+    local t=frame[slot]
+    if not t then t=frame:CreateTexture(nil,layer);frame[slot]=t end
+    if not ordinary(t) or not t then error("Atlas layer unavailable") end
+    local ok,setter=pcall(function()return t.SetTexture end)
+    if not ok or not ordinary(setter) or type(setter)~="function" then error("Atlas setter unavailable") end
+    local wrote,result=pcall(setter,t,assets[key])
+    -- Current SetTexture returns a native bool. An older void setter is
+    -- compatible only with exact ordinary texture readback; explicit
+    -- false, opaque or contradictory assignment never becomes ready.
+    if not wrote or not ordinary(result) or result~=nil and result~=true or not atlasTexture(t,key)
+        or not ownedWrite(t,"SetTexCoord",u1,u2,v1,v2)
+        or not ownedWrite(t,"SetSize",132,132) or not ownedWrite(t,"ClearAllPoints")
+        or not ownedWrite(t,"SetPoint","CENTER",frame,"CENTER",0,0)
+        or not ownedWrite(t,"SetBlendMode",blend) then error("Atlas layer rejected") end
     return t
 end
-local function shape(frame,key)
-    -- Keep all atlas sampling inside the individual padded tiles. The atlas
-    -- is fixed and all rendering stays on the addon-owned visual frame.
-    frame.glow=tile(frame,key,"BACKGROUND",0,.5,0,.5,"ADD")
-    frame.core=tile(frame,key,"ARTWORK",.5,1,0,.5,"BLEND")
-    frame.highlight=tile(frame,key,"OVERLAY",0,.5,.5,1,"BLEND")
-    frame.glow:SetAlpha(.88)
-    paint(frame,key)
+local function artReady(frame,key)
+    return frame and frame.atlasReady==true and atlasTexture(frame.glow,key)
+        and atlasTexture(frame.core,key) and atlasTexture(frame.highlight,key)
+end
+local function prepareArt(frame,key)
+    if artReady(frame,key) then return true end
+    frame.atlasReady=nil
+    if not ownedWrite(frame,"Hide") or not ownedWrite(frame,"SetSize",100,100)
+        or not ownedWrite(frame,"EnableMouse",false) then return false end
+    local ok=pcall(function()
+        -- Each exact layer is retained in the same draft on a failed
+        -- attempt; its last accepted texture does not imply fresh success.
+        frame.glow=tile(frame,key,"glow","BACKGROUND",0,.5,0,.5,"ADD")
+        frame.core=tile(frame,key,"core","ARTWORK",.5,1,0,.5,"BLEND")
+        frame.highlight=tile(frame,key,"highlight","OVERLAY",0,.5,.5,1,"BLEND")
+        if not ownedWrite(frame.glow,"SetAlpha",.88) or not paint(frame,key) then error("Atlas paint rejected") end
+    end)
+    if not ok then return false end
+    frame.atlasReady=true
+    if not artReady(frame,key) then frame.atlasReady=nil;return false end
+    return true
 end
 local function pulseGlow(frame,t)
     if frame and frame.glow and type(t)=="number" then
@@ -1167,17 +1227,19 @@ end
 -- geometry; scaling changes size without reallocating textures.
 local function makeArt(owner,key)
     local f=CreateFrame("Frame",nil,owner)
-    f:SetSize(100,100);f:EnableMouse(false)
-    if not f.CreateTexture or not pcall(shape,f,key) then f:Hide();return nil end
+    if not prepareArt(f,key) or not ownedWrite(f,"Show") then ownedWrite(f,"Hide");return nil end
     return f
 end
 local function displayArt(owner,key,scale)
     owner.art=owner.art or {}
-    if not owner.art[key] then owner.art[key]=makeArt(owner,key) end
+    if not owner.art[key] then owner.art[key]=CreateFrame("Frame",nil,owner) end
     local f=owner.art[key]
-    if not f then return nil end
-    for k,v in pairs(owner.art) do v:SetShown(k==key) end
-    f:SetScale(scale)
+    if not f or not prepareArt(f,key) then return nil end
+    for k,v in pairs(owner.art) do
+        local wanted=k==key
+        if not ownedWrite(v,"SetShown",wanted) or method(v,"IsShown")~=wanted then return nil end
+    end
+    if not ownedWrite(f,"SetScale",scale) then return nil end
     return f
 end
 local function arrowY(size,t)
@@ -1195,7 +1257,7 @@ local function updateLivePreview()
     local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
     local styleChanged=livePreview.key~=key or livePreview.markerSize~=size
     local f=livePreview.art and livePreview.art[key]
-    if styleChanged or not f then
+    if styleChanged or not f or not f.atlasReady then
         f=displayArt(livePreview,key,size/100*.62)
         livePreview.key,livePreview.markerSize=key,size
     end
@@ -1223,15 +1285,6 @@ function AT.CreateGathererLivePreview(owner)
         if preview.elapsed>=.025 then preview.elapsed=0;updateLivePreview() end
     end)
     return preview
-end
--- The current frame mutators are void on success. A thrown or
--- explicitly refused/opaque receipt is never a completed layout.
-local function ownedWrite(obj,k,...)
-    if not ordinary(obj) or not obj then return false end
-    local ok,fn=pcall(function()return obj[k]end)
-    if not ok or not ordinary(fn) or type(fn)~="function" then return false end
-    local called,result=pcall(fn,obj,...)
-    return called and ordinary(result) and result~=false
 end
 local function anchorIs(obj,point,relative,relativePoint,x,y)
     local ok,fn=pcall(function()return obj.GetPoint end)
@@ -1353,6 +1406,12 @@ local function show(unit,p,blocked,forceScreen)
         end)
         if not ok then failed();return end
         activePlate,activeUnit,activeStyle,activeMode=p,unit,key,mode
+    elseif not artReady(m.art[key],key) or method(m.art[key],"IsShown")~=true then
+        -- Existing ordinary evaluation (at most once per .12s) repairs a
+        -- silently lost own atlas in the same native draft. A failed
+        -- repair cannot leave a blank cached marker marked active.
+        local ok,f=pcall(displayArt,m,key,size/100)
+        if not ok or not f or not anchor(f,"CENTER",m,"CENTER",0,0) then failed();return end
     end
     if screen then
         local t=read(GetTime)
@@ -1366,7 +1425,8 @@ local function show(unit,p,blocked,forceScreen)
     end
     local inRange=read(UnitIsInInteractRange,unit)
     if not ownedWrite(m,"SetAlpha",blocked and .70 or inRange==false and .95 or 1)
-        or not ownedWrite(m,"Show") then failed();return end
+        or not ownedWrite(m,"Show") or method(m,"IsShown")~=true
+        or method(m,"IsVisible")~=true or method(m.art[key],"IsVisible")~=true then failed();return end
 end
 local function evaluate()
     if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then hide();return end

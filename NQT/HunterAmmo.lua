@@ -6,7 +6,7 @@ AT.HunterAmmo = Ammo
 local DEFAULT_LIMIT, DEFAULT_SCALE = 200, 100
 local PREVIEW_ICON = "Interface\\Icons\\INV_Ammo_Arrow_02"
 local lastEquipped, dismissedID, watcher, badge, picture, number, border
-local preview, dragging, eventLease
+local preview, dragging, pendingStop, eventLease
 local eventAccepted, eventRetryAt = {}, nil
 
 local function readable(value)
@@ -132,45 +132,142 @@ local function setting(key, fallback, low, high)
     return math.max(low, math.min(high, math.floor(value + 0.5)))
 end
 
+local function eventWrite(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and readable(result) and result~=false
+end
+
+local function near(a,b)
+    return finite(a) and finite(b) and math.abs(a-b)<.01
+end
+
+local function ownSize(frame,w,h)
+    local have=type(frame.GetWidth)=="function" and type(frame.GetHeight)=="function"
+    if have and near(call(frame.GetWidth,frame),w) and near(call(frame.GetHeight,frame),h) then return true end
+    if not eventWrite(frame.SetSize,frame,w,h) then return false end
+    return not have or near(call(frame.GetWidth,frame),w) and near(call(frame.GetHeight,frame),h)
+end
+
+local function ownHeight(frame,h)
+    local have=type(frame.GetHeight)=="function"
+    if have and near(call(frame.GetHeight,frame),h) then return true end
+    if not eventWrite(frame.SetHeight,frame,h) then return false end
+    return not have or near(call(frame.GetHeight,frame),h)
+end
+
+local function ownText(value)
+    local have=type(number.GetText)=="function"
+    if have and stringValue(call(number.GetText,number))==value then return true end
+    if not eventWrite(number.SetText,number,value) then return false end
+    return not have or stringValue(call(number.GetText,number))==value
+end
+
+local function sameTexture(a,b)
+    if not texture(a) or not texture(b) then return false end
+    if type(a)=="string" and type(b)=="string" then
+        return a:lower():gsub("/","\\")==b:lower():gsub("/","\\")
+    end
+    return a==b
+end
+
+local function ownTexture(value)
+    local have=type(picture.GetTexture)=="function"
+    if have and sameTexture(call(picture.GetTexture,picture),value) then return true end
+    if type(picture.SetTexture)~="function" then return false end
+    local ok,result=pcall(picture.SetTexture,picture,value)
+    if not ok or not readable(result) or result==false then return false end
+    if not have then return true end
+    local current=call(picture.GetTexture,picture)
+    if sameTexture(current,value) then return true end
+    -- Native path strings may normalize to file IDs. Only an explicit
+    -- successful SetTexture and a positive file ID can corroborate that case.
+    return result==true and stringValue(value)~=nil and positiveID(current)~=nil
+end
+
+local function ownFont(size)
+    local font,prior,flags=call(number.GetFont,number)
+    if not stringValue(font) then return false end
+    if near(prior,size) and readable(flags) and flags=="OUTLINE" then return true end
+    if not eventWrite(number.SetFont,number,font,size,"OUTLINE") then return false end
+    local after,newSize,newFlags=call(number.GetFont,number)
+    if not stringValue(after) or after~=font or not readable(newSize) or not readable(newFlags) then return false end
+    -- Older native/mock contracts expose the font path only.
+    if readable(prior) and prior==nil and newSize==nil then return true end
+    return near(newSize,size) and (newFlags=="OUTLINE" or newFlags==nil)
+end
+
+local function ownShown(wanted)
+    if not badge then return false end
+    if type(badge.IsShown)=="function" then
+        local current=call(badge.IsShown,badge)
+        if readable(current) and current==wanted then return true end
+    end
+    if not eventWrite(wanted and badge.Show or badge.Hide,badge) then return false end
+    if type(badge.IsShown)=="function" then
+        local current=call(badge.IsShown,badge)
+        return readable(current) and current==wanted
+    end
+    return true
+end
 local function screen()
-    return UIParent:GetWidth(), UIParent:GetHeight()
+    if not UIParent then return end
+    return call(UIParent.GetWidth,UIParent), call(UIParent.GetHeight,UIParent)
 end
 
 local function position(edge)
     local width, height = screen()
-    if not finite(width) or not finite(height) or width <= 0 or height <= 0 then return end
+    if not finite(width) or not finite(height) or width <= 0 or height <= 0 then return false end
     local coords = AT.db and AT.db.hunterAmmoAlertPosition
     local x, y = 0.54, 0.66
-    if type(coords) == "table" and finite(coords.x) and finite(coords.y) then
+    if readable(coords) and type(coords) == "table" and finite(coords.x) and finite(coords.y) then
         x, y = coords.x, coords.y
     end
     local function clamp(value, extent)
         local half = math.min(edge / 2, extent / 2)
         return math.max(half, math.min(extent - half, value * extent))
     end
-    badge:ClearAllPoints()
-    badge:SetPoint("CENTER", UIParent, "BOTTOMLEFT", clamp(x, width), clamp(y, height))
+    x,y=clamp(x,width),clamp(y,height)
+    local have=type(badge.GetPoint)=="function" and type(badge.GetNumPoints)=="function"
+    local function anchored()
+        if not have then return nil end
+        local count=call(badge.GetNumPoints,badge)
+        if not finite(count) then return nil end
+        if count~=1 then return false end
+        local ok,a,b,c,d,e=pcall(badge.GetPoint,badge,1)
+        if not(ok and readable(a) and readable(b) and readable(c) and finite(d) and finite(e)) then return nil end
+        return a=="CENTER" and rawequal(b,UIParent) and c=="BOTTOMLEFT" and near(d,x) and near(e,y)
+    end
+    local current=anchored()
+    if current then return true end
+    if have and current==nil then return false end
+    if not eventWrite(badge.ClearAllPoints,badge) or not eventWrite(badge.SetPoint,badge,"CENTER",UIParent,"BOTTOMLEFT",x,y) then return false end
+    return not have or anchored()==true
 end
 
 local function stopDragging()
-    if not dragging then return end
-    dragging = nil
-    badge:StopMovingOrSizing()
+    if not dragging and not pendingStop then return true end
+    local wasDragging=dragging
+    if not eventWrite(badge.StopMovingOrSizing,badge) then pendingStop=true;return false end
+    pendingStop,dragging=nil,nil
+    if not wasDragging then return true end
     local width, height = screen()
-    local x, y = badge:GetCenter()
-    local left, bottom = UIParent:GetLeft(), UIParent:GetBottom()
+    local x, y = call(badge.GetCenter,badge)
+    local left, bottom = UIParent and call(UIParent.GetLeft,UIParent), UIParent and call(UIParent.GetBottom,UIParent)
     if AT.db and finite(x) and finite(y) and finite(width) and finite(height) and width > 0 and height > 0 then
         AT.db.hunterAmmoAlertPosition = {
             x = (x - (finite(left) and left or 0)) / width,
             y = (y - (finite(bottom) and bottom or 0)) / height,
         }
     end
+    return true
 end
 
 local function hide()
     if not badge then return end
     stopDragging()
-    badge:Hide()
+    badge.itemID,badge.title=nil,nil
+    ownShown(false)
 end
 
 local function setupBadge()
@@ -182,7 +279,15 @@ local function setupBadge()
     badge:SetClampedToScreen(true)
     badge:RegisterForDrag("LeftButton")
     badge:RegisterForClicks("RightButtonUp")
-    badge:SetScript("OnDragStart", function() dragging = true; badge:StartMoving() end)
+    badge:SetScript("OnDragStart",function()
+        if pendingStop and not stopDragging() then return end
+        if eventWrite(badge.StartMoving,badge) then dragging=true
+        else
+            -- A refused native write may still have started the exact own
+            -- frame. Stop that attempted movement without persisting it.
+            pendingStop=true;stopDragging()
+        end
+    end)
     badge:SetScript("OnDragStop", function() stopDragging(); Ammo.Refresh() end)
     badge:SetScript("OnClick", function(_, button)
         if button ~= "RightButton" then return end
@@ -224,11 +329,6 @@ end
 local badgeEvents = {"PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "UNIT_INVENTORY_CHANGED",
     "PLAYER_EQUIPMENT_CHANGED", "GET_ITEM_INFO_RECEIVED", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED"}
 
-local function eventWrite(fn,...)
-    if type(fn)~="function" then return false end
-    local ok,result=pcall(fn,...)
-    return ok and readable(result) and result~=false
-end
 
 local function watchBadge(active, fromEvent)
     if active then
@@ -291,19 +391,19 @@ function Ammo.Refresh(fromEvent)
     end
 
     setupBadge()
+    if pendingStop and not stopDragging() then badge.itemID,badge.title=nil,nil;ownShown(false);return end
     local multiplier = setting("hunterAmmoAlertScale", DEFAULT_SCALE, 50, 200) / 100
     local edge = math.floor(46 * multiplier + .5)
-    badge:SetSize(edge, edge)
-    badge.countShade:SetHeight(math.floor(16 * multiplier + .5))
-    local font = number:GetFont()
-    if font then number:SetFont(font, math.floor(12 * multiplier + .5), "OUTLINE") end
-    picture:SetTexture(state and state.icon or PREVIEW_ICON)
-    number:SetText(state and tostring(state.count) or tostring(limit))
-    badge.itemID = state and state.itemID
-    local title = state and state.name
-    badge.title = title and ("Low ammo: " .. title) or "Low ammo"
-    if not dragging then position(edge) end
-    badge:Show()
+    local drawable=ownSize(badge,edge,edge)
+        and ownHeight(badge.countShade,math.floor(16*multiplier+.5))
+        and ownFont(math.floor(12*multiplier+.5))
+        and ownTexture(state and state.icon or PREVIEW_ICON)
+        and ownText(state and tostring(state.count) or tostring(limit))
+    if not drawable or (not dragging and not position(edge)) then hide();return end
+    badge.itemID=state and state.itemID
+    local title=state and state.name
+    badge.title=title and ("Low ammo: " .. title) or "Low ammo"
+    if not ownShown(true) then hide() end
 end
 
 function Ammo.SetPreview(on)

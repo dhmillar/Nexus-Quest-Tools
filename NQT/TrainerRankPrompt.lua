@@ -79,9 +79,10 @@ end
 
 local POPUP="NQT_CONFIRM_TRAINED_SPELL_RANK"
 local SETTLE_SECONDS,MAX_SETTLE_SECONDS,PROMPT_SECONDS=1,3,30
+local BOOK_SETTLE_SECONDS,COMBAT_DEFER_SECONDS=8,120
 local generation,cursorSerial=0,0
 local frame,visit,pending,prompt,promptDialog,applying
-local watch
+local watch,offer,scheduleSettle,deferCombat
 local function off(fn,...)
     local readable,result=call(fn,...)
     return readable and (result==false or result==nil)
@@ -306,7 +307,19 @@ local function readDestinations(a)
         local after=before and readLine(line,l.names)
         if after and after.name==before.name and after.icon==before.icon then
             l.destinations={}
-            for name in pairs(l.names) do l.destinations[name]=nextTop(before.families[name],after.families[name]) end
+            for name in pairs(l.names) do
+                local prior,fresh=before.families[name],after.families[name]
+                local target=nextTop(prior,fresh)
+                if target and not a.hookedAttempt then
+                    local observed=a.observedLearned and a.observedLearned[line]
+                    local proof=false
+                    for id in pairs(observed or {}) do
+                        if fresh.byID[id] and not prior.byID[id] then proof=true;break end
+                    end
+                    if not proof then target=nil end
+                end
+                l.destinations[name]=target
+            end
         end
     end
 end
@@ -412,6 +425,11 @@ local function apply(dialog,a)
         say("Close the trainer before updating your action bars.")
         return true -- Keep this same native dialog and its original timeout.
     end
+    if value(InCombatLockdown)==true and deferCombat(a) then return end
+    if valid and cursor()~="empty" then
+        say("Clear your cursor first, then click Yes again. No spell ranks were replaced.")
+        return true
+    end
     prompt,promptDialog=nil,nil
     if not valid then
         if not visit then watch(false) end
@@ -502,7 +520,7 @@ StaticPopupDialogs[POPUP]={
     hideOnEscape=true,whileDead=false,OnAccept=apply,OnEscape=dismissed,
     OnCancel=dismissed,OnHide=dismissed,
 }
-local function offer(a,checkedNow)
+offer=function(a,checkedNow)
     if pending~=a then return end
     if a.browseCount==0 then
         pending=nil
@@ -510,27 +528,100 @@ local function offer(a,checkedNow)
         return
     end
     local browsing=visit and visit.browsedPending==a and not visit.attempt and visit or nil
-    if not browsing then pending=nil end
     local now=checkedNow or cooldownClock()
     if browsing and (pending~=a or visit~=browsing) then return end
-    if not now or now<a.closed or now>a.closed+MAX_SETTLE_SECONDS then
-        if browsing then pending=nil else watch(false) end
+    local untilTime=a.settleUntil or (a.closed+BOOK_SETTLE_SECONDS)
+    -- Preserve the original short browse lease; a new ordinary NPC visit must
+    -- not silently extend old trainer ownership.
+    if browsing then untilTime=math.min(untilTime,a.closed+MAX_SETTLE_SECONDS) end
+    if not now or now<a.closed or now>untilTime then
+        pending=nil
+        if not browsing then watch(false) end
         return
     end
+    if value(InCombatLockdown)==true then deferCombat(a);return end
+    if a.combatDeferred then return end
     -- The original timer can mature during a browse, but the trainer may
     -- not show or offer bar changes until the player closes it.
     if browsing then a.browseDue=true;return end
-    if not unchanged(a) then watch(false);return end
+    if not unchanged(a) then pending=nil;watch(false);return end
+    -- Native SPELLS_CHANGED can follow the trainer close and the first timer.
+    -- A short quiet interval coalesces actual learned-rank bursts. Never
+    -- write here; only the affirmative native dialog click may do that.
+    if a.bookEventAt and now-a.bookEventAt<SETTLE_SECONDS and now<untilTime then
+        if not scheduleSettle(a) then cancel() end
+        return
+    end
     local rows,count=changes(a)
-    if not unchanged(a) or #rows==0 then watch(false);return end
+    if not unchanged(a) then pending=nil;watch(false);return end
+    if #rows==0 then
+        if now<untilTime then
+            if not scheduleSettle(a) then cancel() end
+        else pending=nil;watch(false) end
+        return
+    end
     a.rows,a.shown=rows,now
+    pending=nil
     prompt=a
     local intro=count==1 and ("New rank after your trainer visit: %s (%s)."):format(rows[1].target.name,rows[1].target.caption)
         or ("%d spells have new ranks after your trainer visit."):format(count)
-    local text=("%s\n\nReplace the lower-rank copies in %d action-bar slot%s? Macros and other actions won't change.")
+    local text=("%s\n\nUpdate all %d action-bar slot%s to their highest learned spell rank? Macros and other actions won't change.")
         :format(intro,#rows,#rows==1 and "" or "s")
     local shownDialog=value(StaticPopup_Show,POPUP,text,nil,a)
     if prompt==a and shownDialog then promptDialog=shownDialog else cancel() end
+end
+scheduleSettle=function(a)
+    if pending~=a or a.settleQueued or a.combatDeferred then return pending==a end
+    if (a.settleReads or 0)>=BOOK_SETTLE_SECONDS then return false end
+    a.settleReads=(a.settleReads or 0)+1
+    a.settleQueued=true
+    local queued=after(SETTLE_SECONDS,function()
+        a.settleQueued=nil
+        if pending==a and not a.combatDeferred then offer(a) end
+    end)
+    if not queued then a.settleQueued=nil end
+    return queued
+end
+deferCombat=function(a)
+    if not a or not enabled() or applying or value(InCombatLockdown)~=true then return false end
+    local now=cooldownClock()
+    if not now or prompt==a and (not a.shown or now>a.shown+PROMPT_SECONDS)
+        or pending==a and not a.combatDeferred and a.settleUntil and now>a.settleUntil
+        or a.combatLeaseUntil and now>a.combatLeaseUntil then cancel();return false end
+    if not a.combatDeferred then
+        a.combatDeferred=true
+        a.combatLeaseUntil=a.combatLeaseUntil or now+COMBAT_DEFER_SECONDS
+        a.deferUntil=a.combatLeaseUntil
+    end
+    -- A prior visible offer is retired, then re-proved after combat.
+    -- Its approved candidate IDs may be narrowed, never expanded.
+    if prompt==a then
+        for _,row in ipairs(a.rows) do row.browseTarget=row.target end
+        a.closed=a.closed or now
+        pending=a
+        hidePrompt()
+    end
+    return true
+end
+local function resumeCombat()
+    local a=visit or pending
+    if not a or not a.combatDeferred then return end
+    local now=cooldownClock()
+    if not now or now>a.deferUntil or not unchanged(a) then cancel();return end
+    a.combatDeferred,a.deferUntil=nil,nil
+    if visit==a then
+        local prior=a.combatLinked
+        if prior and (pending~=prior or now>prior.deferUntil or not unchanged(prior)) then cancel() end
+        return
+    end
+    if a.awaitingLearn then
+        if now>a.settleUntil then cancel() end
+        return
+    end
+    a.settleUntil=now+BOOK_SETTLE_SECONDS
+    a.settleReads=0
+    a.bookEventAt=now
+    if not scheduleSettle(a) then cancel() end
 end
 local function matchSettlingBrowse(old,fresh,previousGeneration)
     if not (old and fresh and old.attempt and old.closed and not old.browseUsed
@@ -601,6 +692,22 @@ local function close()
     visit=nil
     if not a then return end -- Duplicated or out-of-order close does not cancel a valid post-close lease.
     local now=cooldownClock()
+    local linked=a.combatLinked
+    if linked and pending==linked then
+        if a.attempt then
+            pending=nil
+        else
+            if linked.combatDeferred and value(InCombatLockdown)==true then return end
+            if not now or not linked.deferUntil or now>linked.deferUntil or not unchanged(linked) then cancel();return end
+            linked.combatDeferred,linked.deferUntil=nil,nil
+            linked.closed=now
+            linked.settleUntil=now+BOOK_SETTLE_SECONDS
+            linked.settleReads=0
+            linked.bookEventAt=now
+            if not scheduleSettle(linked) then cancel() end
+            return
+        end
+    end
     if prompt and a.browsedPrompt==prompt then
         if not a.attempt and unchanged(a) and shown(promptDialog) and currentOffer(prompt,now) then return end
         hidePrompt()
@@ -613,20 +720,38 @@ local function close()
         end
         pending=nil
     end
-    if not a.attempt or not now or now<a.attempt or not unchanged(a) then watch(false);return end
+    if not now or a.attempt and now<a.attempt then watch(false);return end
+    if not a.attempt then
+        if not unchanged(a) then watch(false);return end
+        a.closed=now
+        a.settleUntil=now+BOOK_SETTLE_SECONDS
+        a.awaitingLearn=true
+        pending=a
+        if not after(BOOK_SETTLE_SECONDS,function()
+            if pending==a and a.awaitingLearn then pending=nil;watch(false) end
+        end) then pending=nil;watch(false) end
+        return
+    end
+    if a.combatDeferred and value(InCombatLockdown)==true then
+        a.closed=now
+        pending=a
+        return
+    end
+    if not unchanged(a) then watch(false);return end
     a.closed=now
+    a.settleUntil=now+BOOK_SETTLE_SECONDS
     pending=a
-    local queued=after(SETTLE_SECONDS,function() offer(a) end)
-    if not queued then cancel() end
+    if not scheduleSettle(a) then cancel() end
 end
 local function attempted(index)
     local a=visit
-    if a and pending and a.browsedPending==pending then pending=nil end
+    if a and pending and (a.browsedPending==pending or a.combatLinked==pending) then pending=nil;a.combatLinked=nil end
     if a and prompt and a.browsedPrompt==prompt then hidePrompt() end
     if not a or not ordinary(index) or not integer(index,1,4096) or not unchanged(a) then return end
     local npc,kind=trainerIdentity()
     if npc==a.npc and kind==a.kind then
         a.attempt=cooldownClock()
+        a.hookedAttempt=a.attempt~=nil
     end
 end
 
@@ -644,11 +769,58 @@ watch=function(start)
     isWatching=start
     local change=start and frame.RegisterEvent or frame.UnregisterEvent
     change(frame,"ACTIONBAR_SLOT_CHANGED")
+    change(frame,"LEARNED_SPELL_IN_SKILL_LINE")
+    change(frame,"SPELLS_CHANGED")
+    change(frame,"PLAYER_REGEN_ENABLED")
     for event in pairs(boundaries) do change(frame,event) end
 end
-frame:SetScript("OnEvent",function(_,event,x)
+frame:SetScript("OnEvent",function(_,event,x,line,guild)
     if event=="TRAINER_SHOW" then open()
     elseif event=="TRAINER_CLOSED" then close()
+    elseif event=="LEARNED_SPELL_IN_SKILL_LINE" or event=="SPELLS_CHANGED" then
+        local a=visit or pending
+        if not a or applying or a.combatDeferred then return end
+        local now=cooldownClock()
+        if event=="LEARNED_SPELL_IN_SKILL_LINE" then
+            if not ordinary(x) or not ordinary(line) or not ordinary(guild)
+                or not integer(x,1,2147483647) or not integer(line,1,32) or guild~=false or not a.lines[line] then return end
+            -- In a freshly observed native trainer, this synchronous event is
+            -- a second receipt independent of BuyTrainerService's observer.
+            -- Later exact known-family comparison must contain this new ID.
+            if visit==a and now and unchanged(a) then
+                local npc,kind=trainerIdentity()
+                if npc==a.npc and kind==a.kind then
+                    a.observedLearned=a.observedLearned or {}
+                    a.observedLearned[line]=a.observedLearned[line] or {}
+                    a.observedLearned[line][x]=true
+                    a.attempt=a.attempt or now
+                end
+            elseif a==pending and (a.attempt or a.awaitingLearn) and now and now<=a.settleUntil and unchanged(a) then
+                a.observedLearned=a.observedLearned or {}
+                a.observedLearned[line]=a.observedLearned[line] or {}
+                a.observedLearned[line][x]=true
+                if a.awaitingLearn then
+                    a.awaitingLearn=nil
+                    a.attempt=now
+                end
+            end
+        end
+        if not a.attempt then return end
+        if now and now>=a.attempt and (not a.settleUntil or now<=a.settleUntil) then
+            a.bookEventAt=now
+            if a==pending and not a.settleQueued and not scheduleSettle(a) then cancel() end
+        end
+    elseif event=="PLAYER_REGEN_ENABLED" then resumeCombat()
+    elseif event=="PLAYER_REGEN_DISABLED" then
+        if visit and not visit.attempt then
+            local prior=visit.browsedPrompt==prompt and prompt or visit.browsedPending==pending and pending
+            if prior and deferCombat(prior) and deferCombat(visit) then
+                visit.combatLinked=prior
+                return
+            end
+        end
+        local a=visit or pending or prompt
+        if not deferCombat(a) then generation=generation+1;cancel() end
     elseif event=="CURSOR_CHANGED" then
         if applying then cursorSerial=cursorSerial+1 end
     elseif boundaries[event] or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEAVING_WORLD" then
@@ -698,7 +870,13 @@ frame:SetScript("OnEvent",function(_,event,x)
         end
     end
 end)
-if not accepted(hooksecurefunc,"BuyTrainerService",attempted) then StaticPopupDialogs[POPUP]=nil;return end
+local hookAccepted
+local hookOK,hookResult=call(hooksecurefunc,"BuyTrainerService",function(...)
+    if hookAccepted then attempted(...) end
+end)
+hookAccepted=hookOK and (hookResult==nil or hookResult==true)
+-- A refused/partial secure observer is inert. Actual native spell-learn
+-- observation remains usable; no protected action is ever triggered here.
 function AT.CancelTrainerRankPrompt()
     generation=generation+1
     cancel()

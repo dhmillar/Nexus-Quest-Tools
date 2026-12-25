@@ -55,8 +55,38 @@ local function fraction(n)
     return type(n) == "number" and n >= 0 and n <= 1
 end
 
+-- Our own cursor label must acknowledge native writes before a cached
+-- parent, anchor or visibility can be reused. Older hosts without a
+-- getter retain the ordinary accepted setter receipt.
+local function matches(frame,key,expected,...)
+    local ok,fn=member(frame,key)
+    if not ok then return false end
+    if fn==nil then return true end
+    if type(fn)~="function" then return false end
+    local got,value=pcall(fn,frame,...)
+    return got and ordinary(value) and value==expected
+end
+local function sizeMatches(frame,w,h)
+    local ok,fn=member(frame,"GetSize")
+    if not ok then return false end
+    if fn==nil then return true end
+    local a,b=read(fn,frame)
+    return a==w and b==h
+end
+local function anchorMatches(frame,view)
+    local ok,fn=member(frame,"GetPoint")
+    local numberOK,n=member(frame,"GetNumPoints")
+    if not ok or not numberOK then return false end
+    if fn==nil and n==nil then return true end
+    if type(fn)~="function" or read(n,frame)~=1 then return false end
+    local got,p,parent,q,x,y=pcall(fn,frame,1)
+    return got and ordinary(p) and ordinary(parent) and ordinary(q) and ordinary(x) and ordinary(y)
+        and p=="BOTTOM" and parent==view and q=="BOTTOM" and x==0 and y==5
+end
 local function hide()
-    return not label or frameWrite(label,"Hide")
+    if not label then return true end
+    if frameRead(label,"IsShown")==false then return true end
+    return frameWrite(label,"Hide") and matches(label,"IsShown",false)
 end
 
 local function object(value)
@@ -71,23 +101,26 @@ local function ensureLabel(view)
     end
     if not styled then
         if not hide() then return false end
-        if not frameWrite(label,"SetSize",112,19) or not frameWrite(label,"EnableMouse",false) then return false end
+        if not frameWrite(label,"SetSize",112,19) or not sizeMatches(label,112,19)
+            or not frameWrite(label,"EnableMouse",false) or not matches(label,"IsMouseEnabled",false) then return false end
         if not object(background) then background=frameRead(label,"CreateTexture",nil,"BACKGROUND") end
         if not object(background) or not frameWrite(background,"SetAllPoints") or not frameWrite(background,"SetColorTexture",.08,.056,.036,.88) then return false end
         if not object(labelText) then labelText=frameRead(label,"CreateFontString",nil,"OVERLAY","GameFontNormalSmall") end
         if not object(labelText) or not frameWrite(labelText,"SetPoint","CENTER") then return false end
         styled=true
     end
-    if labelView~=view then
+    local level=frameRead(view,"GetFrameLevel")
+    if type(level)~="number" or level~=level or level<0 or level==math.huge then return false end
+    if labelView~=view or not matches(label,"GetParent",view) or not anchorMatches(label,view)
+        or not matches(label,"GetFrameLevel",level+35) then
         if not hide() then return false end
-        if labelParent~=view then
-            if not frameWrite(label,"SetParent",view) then return false end
+        if labelParent~=view or not matches(label,"GetParent",view) then
+            if not frameWrite(label,"SetParent",view) or not matches(label,"GetParent",view) then return false end
             labelParent=view
         end
-        local level=frameRead(view,"GetFrameLevel")
-        if type(level)~="number" or level~=level or level<0 or level==math.huge then return false end
         if not frameWrite(label,"ClearAllPoints") or not frameWrite(label,"SetPoint","BOTTOM",view,"BOTTOM",0,5)
-            or not frameWrite(label,"SetFrameLevel",level+35) then return false end
+            or not anchorMatches(label,view) or not frameWrite(label,"SetFrameLevel",level+35)
+            or not matches(label,"GetFrameLevel",level+35) then return false end
         labelView=view
     end
     return true
@@ -108,22 +141,31 @@ local function update(map)
     if not fraction(x) or not fraction(y) or (x == 0 and y == 0) then hide(); return end
 
     if not ensureLabel(view) then hide();return end
-    if not frameWrite(labelText,"SetText",("Cursor: %.1f, %.1f"):format(x*100,y*100))
-        or not frameWrite(label,"Show") then hide() end
+    local text=("Cursor: %.1f, %.1f"):format(x*100,y*100)
+    if frameRead(labelText,"GetText")~=text then
+        if not frameWrite(labelText,"SetText",text) or not matches(labelText,"GetText",text) then hide();return end
+    end
+    if not frameWrite(label,"Show") or not matches(label,"IsShown",true) then hide() end
 end
 
 local owner
 local watched=setmetatable({},{__mode="k"})
 local listening,updating,elapsed={},nil,0
-local recoveryWanted, cleanupPending
+local recoveryWanted, cleanupPending, updateCleanupPending
+local watchLateHost
 local recoveryEvents={"ADDON_LOADED","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD"}
 local function enabled()
     return AT.db and AT.db.enabled~=false
 end
 local function stop()
-    if updating then updating=nil;frameWrite(driver,"SetScript","OnUpdate",nil) end
+    if updating or updateCleanupPending or frameRead(driver,"GetScript","OnUpdate")~=nil then
+        updating=nil
+        updateCleanupPending=not (frameWrite(driver,"SetScript","OnUpdate",nil)
+            and matches(driver,"GetScript",nil,"OnUpdate"))
+    end
     elapsed=0
-    return hide()
+    local hidden=hide()
+    return hidden and not updateCleanupPending
 end
 local function tick(_,dt)
     if not updating then return end
@@ -153,19 +195,19 @@ local function bind(map)
     end
     if not entry.hide then
         local function hidden(self)
-            if entry.hide==hidden and self==owner then stop() end
+            if entry.hide==hidden and self==owner and not stop() then watchLateHost(true) end
         end
         if write(hook,map,"OnHide",hidden) then entry.hide=hidden end
     end
     return entry.show and entry.hide
 end
-local function watchLateHost(want)
+watchLateHost=function(want)
     recoveryWanted=want
     for _,event in ipairs(recoveryEvents) do
         if want and not listening[event] then
-            if frameWrite(driver,"RegisterEvent",event) then listening[event]=true end
+            if frameWrite(driver,"RegisterEvent",event) and matches(driver,"IsEventRegistered",true,event) then listening[event]=true end
         elseif not want and listening[event] then
-            if frameWrite(driver,"UnregisterEvent",event) then listening[event]=nil end
+            if frameWrite(driver,"UnregisterEvent",event) and matches(driver,"IsEventRegistered",false,event) then listening[event]=nil end
         end
     end
 end
@@ -188,10 +230,11 @@ function AT.RefreshMapCoordinates()
     if not driver then local created=read(CreateFrame,"Frame");if object(created) then driver=created end end
     if not driver then return end
     if not driverReady then
-        driverReady=frameWrite(driver,"SetScript","OnEvent",function(_,event,addon)
+        local function onEvent(_,event,addon)
             if not recoveryWanted or not listening[event] or (not enabled() and not cleanupPending) then return end
             if cleanupPending or event~="ADDON_LOADED" or addon=="Blizzard_WorldMap" or readable(WorldMapFrame) then AT.RefreshMapCoordinates() end
-        end)
+        end
+        driverReady=frameWrite(driver,"SetScript","OnEvent",onEvent) and matches(driver,"GetScript",onEvent,"OnEvent")
     end
     -- An existing but temporarily restricted root, or a native hook that
     -- rejected registration, must recover like a lazily loaded map. No
@@ -199,11 +242,12 @@ function AT.RefreshMapCoordinates()
     watchLateHost(not bound or not driverReady)
     if not bound or not driverReady then owner=nil;stop();return end
     owner=map
-    if frameRead(map,"IsVisible")~=true then stop();return end
+    if frameRead(map,"IsVisible")~=true then if not stop() then watchLateHost(true) end;return end
     if not updating then
         elapsed=0
-        updating=frameWrite(driver,"SetScript","OnUpdate",tick)
+        updating=frameWrite(driver,"SetScript","OnUpdate",tick) and matches(driver,"GetScript",tick,"OnUpdate")
         if not updating then watchLateHost(true);hide();return end
+        updateCleanupPending=nil
     end
     update(map)
 end

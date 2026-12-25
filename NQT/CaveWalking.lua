@@ -1108,20 +1108,42 @@ local function thirdGeometryCurrent(ctx,geometry)
         local W,X,Y=project(q)
         if W~=ctx.world or (X-n.x)^2+(Y-n.y)^2>1 then return false end
     end
+    -- Native callbacks can replace readers before the last checked
+    -- vertex returns. The whole proof must belong to the same epoch.
+    if C_Map~=maps or maps.GetWorldPosFromMapPos~=fwd or maps.GetMapInfo~=info
+        or maps.GetMapPosFromWorldPos~=geometry.projectionInverse then return false end
     geometry.proofAt,geometry.proofMaps,geometry.proofForward,geometry.proofInfo=now,maps,fwd,info
     return true
+end
+-- The immutable node chain is independent of native map projection.
+-- A provider replacement invalidates the serialized chart coordinates,
+-- not the solved terrain. Re-serialize that suffix once against the
+-- current inverse/forward readers; stable providers add no vertex scan.
+local function sameProjectionProvider(g)
+    local maps=C_Map
+    return g and maps and maps==g.projectionMaps
+        and maps.GetWorldPosFromMapPos==g.projectionForward
+        and maps.GetMapPosFromWorldPos==g.projectionInverse
+        and maps.GetMapInfo==g.projectionInfo
 end
 local function suffix(ctx,start,x,y,z)
     local pose=progress(ctx,start,x,y,z)
     if not pose then return end
     local index=pose.index
     local cached=ctx.cachedGeometry
+    if cached and not sameProjectionProvider(cached) then
+        ctx.cachedGeometry,ctx.cached=nil,nil;cached=nil
+    end
     if cached and not thirdGeometryCurrent(ctx,cached) then
         ctx.cachedGeometry,ctx.cached=nil,nil
         return nil,"projection"
     end
     if not cached or cached.index~=index then
         local points,cost={},{};local yards=0
+        local maps=C_Map
+        if not maps then return nil,"projection" end
+        local projection={projectionMaps=maps,projectionForward=maps.GetWorldPosFromMapPos,
+            projectionInverse=maps.GetMapPosFromWorldPos,projectionInfo=maps.GetMapInfo}
         local thirdProof
         for i=index,#ctx.nodes do
             local n=ctx.nodes[i]
@@ -1135,7 +1157,9 @@ local function suffix(ctx,start,x,y,z)
             p.z=n.z;p.layer=n.layer;p.advisoryFromPrevious=i>index and n.advisoryFromPrevious or nil
             points[#points+1]=p;cost[#cost+1]=yards
         end
-        cached={index=index,waypoints=points,cumulativeYards=cost,yards=yards,thirdProof=thirdProof}
+        if not sameProjectionProvider(projection) then return nil,"projection" end
+        cached=projection
+        cached.index,cached.waypoints,cached.cumulativeYards,cached.yards,cached.thirdProof=index,points,cost,yards,thirdProof
         if thirdProof then
             cached.proofAt,cached.proofMaps=call(GetTime),C_Map
             cached.proofForward,cached.proofInfo=C_Map.GetWorldPosFromMapPos,C_Map.GetMapInfo
@@ -1153,7 +1177,7 @@ local function suffix(ctx,start,x,y,z)
         caveRemainingYards=math.max(0,cached.yards-firstCost*pose.fraction),caveProgress=pose,
         thirdChartLayered=cached.thirdProof~=nil,
         roadAware=false,caveLayered=true,caveApproach=ctx.approach,transitLeg=ctx.transitKey~=nil,
-        navVersion="NQT-current-layer-71542",caveContext=ctx,firstNode=ctx.nodes[index].id,
+        navVersion="NQT-current-layer-71542",caveContext=ctx,caveGeometry=cached,firstNode=ctx.nodes[index].id,
         genericApproach=ctx.generic==true,approachStand=ctx.genericStand,approachTarget=ctx.generic and ctx.original or nil}
     return ctx.cached
 end
@@ -1845,6 +1869,10 @@ function AT.IsCavePathCurrent(path)
     local D,x,y,z,w,side,raw,map=sample()
     if D~=ctx.D or w~=ctx.world or side~=ctx.side or map~=ctx.map then return false end
     local pose=path.caveProgress
+    -- A provider can change after the suffix was serialized but before
+    -- either canvas validates the published path. Reject only that stale
+    -- geometry; the next refresh may safely re-serialize the same nodes.
+    if pose and not sameProjectionProvider(path.caveGeometry) then return false end
     if path.thirdChartLayered then
         if ctx.cached~=path or not ctx.cachedGeometry or not ctx.cachedGeometry.thirdProof
             or not thirdGeometryCurrent(ctx,ctx.cachedGeometry) then return false end
@@ -1868,7 +1896,7 @@ function AT.IsCavePathCurrent(path)
             local live=progress(ctx,nil,x,y,z)
             if not live or live.index~=pose.index then return false end
         end
-        return targetCurrent(ctx) or false
+        return targetCurrent(ctx) and sameProjectionProvider(path.caveGeometry) or false
     end
     local scope=side..":"..tostring(AT.char)..":"..map
     local start=snap(D,x,y,z,scope)
@@ -1879,9 +1907,35 @@ end
 -- Multi-destination static ground cost provider for the transit planner.
 -- It reads the exact same graph, but never promotes a hypothetical hub into
 -- live player position, never publishes geometry and never writes a waypoint.
+-- A static cost endpoint is evidence only when the native chart
+-- projects and independently reads back the SAME normalized point.
+-- A contradictory chart/world is unknown, not a zero cost, traversable
+-- alternate floor, or evidence that two valid worlds are disconnected.
+local function foreignCostChart(id)
+    local row=call(C_Map and C_Map.GetMapInfo,id)
+    local actual=clean(row) and type(row)=="table" and rawget(row,"mapID")
+    return finite(actual) and actual~=id
+end
+local function costEndpoint(p,w,x,y)
+    if not pointOK(p) then return end
+    if w==nil then w,x,y=project(p) end
+    if not finite(w) or not finite(x) or not finite(y) or foreignCostChart(p.map) then return end
+    local q=inverse(w,x,y,p.map)
+    if not q or abs(q.x-p.x)>.00001 or abs(q.y-p.y)>.00001 or foreignCostChart(p.map) then return end
+    return {point={map=p.map,x=p.x,y=p.y},world=w,x=x,y=y}
+end
 local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reverse,preferred)
     if not worldOK() or not pointOK(from) or type(targets)~="table"
         or type(callback)~="function" or not (C_Timer and C_Timer.After) then return end
+    local maps=C_Map
+    local function providerReceipt()
+        return maps and {forward=maps.GetWorldPosFromMapPos,readback=maps.GetMapPosFromWorldPos,info=maps.GetMapInfo}
+    end
+    local function providersCurrent(r)
+        return C_Map==maps and r and maps.GetWorldPosFromMapPos==r.forward
+            and maps.GetMapPosFromWorldPos==r.readback and maps.GetMapInfo==r.info
+    end
+    local admittedProviders=providerReceipt()
     local w,x,y=project(from)
     if w==2991 then
         if reverse then callback({});return end
@@ -1891,13 +1945,49 @@ local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reve
     end
     local D=w and AT.NQTCaveWorlds and AT.NQTCaveWorlds[w]
     local side=call(UnitFactionGroup,"player")
-    local guid,character,settings,maps=call(UnitGUID,"player"),AT.char,AT.db,C_Map
+    local guid,character,settings=call(UnitGUID,"player"),AT.char,AT.db
+    local cancelled=false
+    local function current()
+        return not cancelled and worldOK() and call(UnitFactionGroup,"player")==side
+            and call(UnitGUID,"player")==guid and AT.char==character and AT.db==settings and C_Map==maps
+            and (not stillCurrent or call(stillCurrent)==true)
+    end
     if stillCurrent and call(stillCurrent)~=true then return end
     if not D or (side~="Alliance" and side~="Horde") or type(guid)~="string" or guid=="" then callback({});return end
+    local originReceipt=costEndpoint(from,w,x,y)
+    if not originReceipt or not providersCurrent(admittedProviders) then if current() then callback({}) end;return end
+    -- A forward current-player origin cannot masquerade as a hypothetical
+    -- dry point just because sample() rejected a positively contradictory
+    -- chart. Match the exact native map point both before and after an
+    -- ordinary physical-body read, through the same live readers. Missing
+    -- or protected body data grants no new conflict or floor authority.
+    local function currentBodyConflict()
+        if reverse then return false end
+        local best,position,body=maps.GetBestMapForUnit,maps.GetPlayerMapPosition,UnitPosition
+        local function matchingPoint()
+            local map=call(best,"player")
+            if map~=from.map then return false end
+            local p=call(position,map,"player")
+            local u,v=call(p and p.GetXY,p)
+            return finite(u) and finite(v) and abs(u-from.x)<1e-7 and abs(v-from.y)<1e-7
+        end
+        if not matchingPoint() then return false end
+        local X,Y,_,W=call(body,"player")
+        if not finite(X) or not finite(Y) or not finite(W) or not matchingPoint()
+            or C_Map~=maps or maps.GetBestMapForUnit~=best or maps.GetPlayerMapPosition~=position
+            or UnitPosition~=body then return false end
+        return W~=originReceipt.world or (X-originReceipt.x)^2+(Y-originReceipt.y)^2>1
+    end
+    if currentBodyConflict() or not providersCurrent(admittedProviders) then if current() then callback({}) end;return end
     local base,policy=call(AT.GetCaveWorldReaders,w)
     if not base or not policy then callback({});return end
     D.baseReader,D.edgePolicy=base,policy
-    local start=goal(D,from,false,finite(from.z) and from.z or nil,true)
+    local function sourceGoal(p,endpoint)
+        local n=goal(D,p,false,finite(p.z) and p.z or nil,true)
+        local i,j=indices(D,endpoint.x,endpoint.y)
+        return n and n.i==i and n.j==j and n or nil
+    end
+    local start=sourceGoal(from,originReceipt)
     -- The actual origin may be an overlapping bridge or cave floor.
     local live,X,Y,Z,W,_,_,M,origin=sample()
     if live==D and origin and origin.map==from.map and abs(origin.x-from.x)<1e-7 and abs(origin.y-from.y)<1e-7 then
@@ -1905,17 +1995,44 @@ local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reve
     end
     if not start or not policy(start.x,start.y,start.x,start.y) then callback({});return end
     local pending,result,remaining={}, {},0
+    local endpoints={}
     local receipt=connectivityReceipt(D,start)
+    local function endpointCurrent(r)
+        local q=r and costEndpoint(r.point)
+        if not q or q.world~=r.world or (q.x-r.x)^2+(q.y-r.y)^2>1 then return false end
+        if r.world==w then
+            local i,j=indices(D,r.x,r.y)
+            local I,J=indices(D,q.x,q.y)
+            if i~=I or j~=J then return false end
+        end
+        return true
+    end
     local function deliver()
-        if receiptCurrent(D,receipt) then callback(result) else callback({}) end
+        if not current() then return end
+        -- The source-world search is independent of native projection.
+        -- Equivalent replacement readers are allowed only after the
+        -- same endpoints read back under one stable current epoch.
+        local provedProviders=providerReceipt()
+        if not endpointCurrent(originReceipt) or not receiptCurrent(D,receipt) then
+            if current() then callback({}) end;return
+        end
+        -- Recheck only completed result slots once, not each search
+        -- slice. A lost individual endpoint does not invalidate other
+        -- independently proven targets in this same query.
+        for i in pairs(result) do if not endpointCurrent(endpoints[i]) then result[i]=nil end end
+        if current() then
+            if providersCurrent(provedProviders) then callback(result) else callback({}) end
+        end
     end
     local lx,ly,lz,hx,hy,hz
     for i,p in ipairs(targets) do
         if i>120 then break end
-        local W=project(p)
+        local endpoint=costEndpoint(p)
+        endpoints[i]=endpoint
+        local W=endpoint and endpoint.world
         if finite(W) and W~=w then result[i]=false
         elseif W==w then
-            local n=goal(D,p,false,finite(p.z) and p.z or nil,true)
+            local n=sourceGoal(p,endpoint)
             if n and policy(n.x,n.y,n.x,n.y) then
                 if n.id==start.id then result[i]=0
                 elseif separated(receipt,n) then result[i]=false
@@ -1931,6 +2048,7 @@ local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reve
             end
         end
     end
+    if not providersCurrent(admittedProviders) then if current() then callback({}) end;return end
     -- A local arrival stand is only a feasibility witness within the
     -- exact berth radius; no optimal or final walking route is displayed.
     -- Once any reverse source path is proven, avoid the remaining budget
@@ -1953,13 +2071,8 @@ local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reve
         return sqrt(x*x+y*y+z*z)
     end
     push(heap,{node=start,g=0,f=lower(start)})
-    local cancelled,visits=false,0
+    local visits=0
     local startedAt=call(GetTime)
-    local function current()
-        return not cancelled and worldOK() and call(UnitFactionGroup,"player")==side
-            and call(UnitGUID,"player")==guid and AT.char==character and AT.db==settings and C_Map==maps
-            and (not stillCurrent or call(stillCurrent)==true)
-    end
     local function tick()
         if not current() then return end
         local now=call(GetTime)

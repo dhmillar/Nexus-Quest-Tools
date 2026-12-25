@@ -121,9 +121,26 @@ local defaults = {
     questHUDY = -255,
 }
 
+local function ordinary(value)
+    return not issecretvalue or not issecretvalue(value)
+end
+local function startupRead(fn,...)
+    if type(fn)~="function" then return nil,false end
+    local ok,value=pcall(fn,...)
+    if ok and ordinary(value) then return value,true end
+    return nil,false
+end
+local function startupWrite(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,value=pcall(fn,...)
+    return ok and ordinary(value) and value~=false
+end
 function AT.Say(message)
-    if DEFAULT_CHAT_FRAME then
-        DEFAULT_CHAT_FRAME:AddMessage("|cff39dcceNexus Quest Tools:|r " .. tostring(message))
+    if not ordinary(message) or not ordinary(DEFAULT_CHAT_FRAME) or not DEFAULT_CHAT_FRAME then return end
+    -- Native chat/text failure is not a reason to stop unrelated setup.
+    local ok,text=pcall(tostring,message)
+    if ok and ordinary(text) and type(text)=="string" then
+        pcall(function() DEFAULT_CHAT_FRAME:AddMessage("|cff39dcceNexus Quest Tools:|r "..text) end)
     end
 end
 
@@ -161,73 +178,162 @@ function AT.PerfCommand(command)
     else AT.Say("Use /nqt perf start or /nqt perf stop.") end
 end
 
-local function safeInit(label, fn)
-    if not fn then return end
-    local ok, err = pcall(fn)
-    if not ok then AT.Say(label .. " could not start: " .. tostring(err)) end
+local function safeInit(label,fn)
+    if type(fn)~="function" then return end
+    local ok,err=pcall(fn)
+    if not ok then
+        local message
+        if ordinary(err) then message=startupRead(tostring,err) end
+        pcall(AT.Say,label.." could not start: "..(type(message)=="string" and message or "native error"))
+    end
 end
 
-local loader = CreateFrame("Frame")
-loader:RegisterEvent("ADDON_LOADED")
-loader:SetScript("OnEvent", function(self, event, arg)
-    if event == "ADDON_LOADED" and arg == name then
-        self:UnregisterEvent("ADDON_LOADED")
-        if type(AutoTrackDB) ~= "table" then AutoTrackDB = {} end
-        if type(AutoTrackCharDB) ~= "table" then AutoTrackCharDB = {} end
-        AT.db, AT.char = AutoTrackDB, AutoTrackCharDB
-        safeInit("Shared Smart Buff settings", AT.MigrateSharedSmartBuffSettings)
-        AT.db.routeStraightFallback = nil -- Retire the old saved fallback preference.
-        AT.db.questHUDCompact = nil
-        AT.db.companionEnabled = nil -- Retire the old optional desktop integration setting.
-        local oldBarScale = AT.db.friendlyBarScale
-        if type(oldBarScale)=="number" and oldBarScale>=60 and oldBarScale<=160 then
-            if type(AT.db.friendlyBarWidth)~="number" then AT.db.friendlyBarWidth=math.floor(64*oldBarScale/100+.5) end
-            if type(AT.db.friendlyBarHeight)~="number" then AT.db.friendlyBarHeight=math.floor(9*oldBarScale/100+.5) end
-        end
-        AT.db.friendlyBarScale=nil
-        for k, v in pairs(defaults) do
-            if type(AT.db[k]) ~= type(v) then AT.db[k] = v end
-        end
-        self:RegisterEvent("PLAYER_LOGIN")
-    elseif event == "PLAYER_LOGIN" then
-        self:UnregisterEvent("PLAYER_LOGIN")
-        safeInit("Quest tracking", AT.InitQuests)
-        safeInit("Quest menus", AT.InitQuestMenus)
-        safeInit("Target macro", AT.InitTarget)
-        safeInit("Target portrait", AT.InitPortrait)
-        safeInit("Minimap guidance", AT.InitQuestRoute)
-        safeInit("Nexus Quest", AT.InitQuestHUD)
-        safeInit("Quest party sync", AT.InitQuestPartySync)
-        safeInit("Quest party announcements", AT.InitRankQuestAnnouncements)
-        safeInit("Map cursor coordinates", AT.InitMapCoordinates)
-        safeInit("Quest leftover bag marks", AT.InitQuestLeftovers)
-        safeInit("Bag quest links", AT.InitBagQuestLink)
-        safeInit("Bag item locks", AT.InitBagItemLocks)
-        safeInit("Bag item levels", AT.InitBagItemLevels)
-        safeInit("Writ completion", AT.RefreshWritCompletion)
-        safeInit("Quest-starting item alerts", AT.InitQuestStartItemAlert)
-        safeInit("Openable clam alert", AT.InitClamButton)
-        safeInit("Dungeons", AT.InitDungeonPosition)
-        safeInit("Dungeon Finder Tools", AT.InitDungeonFinderTools)
-        safeInit("Boss Target Marking", AT.InitBossTargetMarking)
-        safeInit("Hunter Deadzone", AT.InitHunterDeadzone)
-        safeInit("Hunter low ammo", AT.HunterAmmo and AT.HunterAmmo.Init)
-        safeInit("Hunter ammo vendors", AT.InitHunterAmmoVendor)
-        safeInit("Pet Bar", AT.InitPetBar)
-        safeInit("Vendor Icons", AT.InitVendorIcons)
-        safeInit("Town Services", AT.RefreshTownServicesWindow)
-        safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
-        safeInit("Enemy threat percentage", AT.RefreshEnemyThreatPercent)
-        safeInit("Corpse loot plates", AT.RefreshCorpseLootPlates)
-        safeInit("Smart Buff", AT.InitSmartBuff)
-        safeInit("Druid Smart Shift", AT.InitSmartShift)
-        safeInit("Gatherer", AT.InitGatherer)
-        safeInit("Group escort confirmation", AT.InitEscortConfirm)
-        safeInit("Character gear", AT.RefreshCharacterGear)
-        safeInit("Character stats", AT.RefreshCharacterStats)
-        safeInit("Player ILVL", AT.RefreshPlayerILVL)
-        safeInit("Flight timer", AT.RefreshFlightTimer)
-        safeInit("Kill-to-level counter", AT.RefreshKillToLevel)
-        safeInit("Settings", AT.InitOptions)
+local loader=CreateFrame("Frame")
+local settingsReady,settingsStarting,loginReady,loginSeen
+local eventReceipt,scriptReceipt,recoveryQueued={},false,false
+local reconcile
+local function setupSettings()
+    if settingsReady then return true end
+    if settingsStarting then return false end
+    settingsStarting=true
+    if type(AutoTrackDB) ~= "table" then AutoTrackDB = {} end
+    if type(AutoTrackCharDB) ~= "table" then AutoTrackCharDB = {} end
+    AT.db, AT.char = AutoTrackDB, AutoTrackCharDB
+    safeInit("Shared Smart Buff settings", AT.MigrateSharedSmartBuffSettings)
+    AT.db.routeStraightFallback = nil -- Retire the old saved fallback preference.
+    AT.db.questHUDCompact = nil
+    AT.db.companionEnabled = nil -- Retire the old optional desktop integration setting.
+    local oldBarScale = AT.db.friendlyBarScale
+    if type(oldBarScale)=="number" and oldBarScale>=60 and oldBarScale<=160 then
+        if type(AT.db.friendlyBarWidth)~="number" then AT.db.friendlyBarWidth=math.floor(64*oldBarScale/100+.5) end
+        if type(AT.db.friendlyBarHeight)~="number" then AT.db.friendlyBarHeight=math.floor(9*oldBarScale/100+.5) end
     end
-end)
+    AT.db.friendlyBarScale=nil
+    for k, v in pairs(defaults) do
+        if type(AT.db[k]) ~= type(v) then AT.db[k] = v end
+    end
+    settingsReady,settingsStarting=true,false
+    return true
+end
+
+local function startModules()
+    if loginReady or not setupSettings() then return end
+    -- The single accepted startup is marked before any module callback so
+    -- reentrant, stale or repeated native events cannot initialize twice.
+    loginReady=true
+    if reconcile then reconcile() end
+    safeInit("Quest tracking", AT.InitQuests)
+    safeInit("Quest menus", AT.InitQuestMenus)
+    safeInit("Target macro", AT.InitTarget)
+    safeInit("Target portrait", AT.InitPortrait)
+    safeInit("Minimap guidance", AT.InitQuestRoute)
+    safeInit("Nexus Quest", AT.InitQuestHUD)
+    safeInit("Quest party sync", AT.InitQuestPartySync)
+    safeInit("Quest party announcements", AT.InitRankQuestAnnouncements)
+    safeInit("Map cursor coordinates", AT.InitMapCoordinates)
+    safeInit("Quest leftover bag marks", AT.InitQuestLeftovers)
+    safeInit("Bag quest links", AT.InitBagQuestLink)
+    safeInit("Bag item locks", AT.InitBagItemLocks)
+    safeInit("Bag item levels", AT.InitBagItemLevels)
+    safeInit("Writ completion", AT.RefreshWritCompletion)
+    safeInit("Quest-starting item alerts", AT.InitQuestStartItemAlert)
+    safeInit("Openable clam alert", AT.InitClamButton)
+    safeInit("Dungeons", AT.InitDungeonPosition)
+    safeInit("Dungeon Finder Tools", AT.InitDungeonFinderTools)
+    safeInit("Boss Target Marking", AT.InitBossTargetMarking)
+    safeInit("Hunter Deadzone", AT.InitHunterDeadzone)
+    safeInit("Hunter low ammo", AT.HunterAmmo and AT.HunterAmmo.Init)
+    safeInit("Hunter ammo vendors", AT.InitHunterAmmoVendor)
+    safeInit("Pet Bar", AT.InitPetBar)
+    safeInit("Vendor Icons", AT.InitVendorIcons)
+    safeInit("Town Services", AT.RefreshTownServicesWindow)
+    safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
+    safeInit("Enemy threat percentage", AT.RefreshEnemyThreatPercent)
+    safeInit("Corpse loot plates", AT.RefreshCorpseLootPlates)
+    safeInit("Smart Buff", AT.InitSmartBuff)
+    safeInit("Druid Smart Shift", AT.InitSmartShift)
+    safeInit("Gatherer", AT.InitGatherer)
+    safeInit("Group escort confirmation", AT.InitEscortConfirm)
+    safeInit("Character gear", AT.RefreshCharacterGear)
+    safeInit("Character stats", AT.RefreshCharacterStats)
+    safeInit("Player ILVL", AT.RefreshPlayerILVL)
+    safeInit("Flight timer", AT.RefreshFlightTimer)
+    safeInit("Kill-to-level counter", AT.RefreshKillToLevel)
+    safeInit("Settings", AT.InitOptions)
+end
+
+local function onEvent(_,event,arg)
+    if not ordinary(event) or type(event)~="string" then return end
+    if event=="ADDON_LOADED" and ordinary(arg) and arg==name then
+        if setupSettings() and (loginSeen or startupRead(IsLoggedIn)==true) then startModules() end
+    elseif event=="PLAYER_LOGIN" then
+        -- This native event itself proves the login phase; the addon's
+        -- original file has loaded even if ADDON_LOADED was not received.
+        loginSeen=true
+        startModules()
+    else return end
+    if reconcile then reconcile() end
+end
+
+local function ownEvent(event,wanted)
+    local current,known
+    if type(loader.IsEventRegistered)=="function" then
+        current,known=startupRead(loader.IsEventRegistered,loader,event)
+        known=known and type(current)=="boolean"
+    else current,known=eventReceipt[event]==true,true end
+    if known and current==wanted then eventReceipt[event]=wanted or nil;return true end
+    local accepted=startupWrite(wanted and loader.RegisterEvent or loader.UnregisterEvent,loader,event)
+    if type(loader.IsEventRegistered)=="function" then
+        local actual,readable=startupRead(loader.IsEventRegistered,loader,event)
+        if readable and type(actual)=="boolean" then
+            eventReceipt[event]=actual or nil
+            return actual==wanted
+        end
+        return false
+    end
+    if accepted then eventReceipt[event]=wanted or nil end
+    return accepted
+end
+
+local function ownScript()
+    if type(loader.GetScript)=="function" then
+        local current,known=startupRead(loader.GetScript,loader,"OnEvent")
+        if known and current==onEvent then scriptReceipt=true;return true end
+        if known and type(current)=="function" then return false end
+        startupWrite(loader.SetScript,loader,"OnEvent",onEvent)
+        local actual,observed=startupRead(loader.GetScript,loader,"OnEvent")
+        scriptReceipt=observed and actual==onEvent
+        return scriptReceipt
+    end
+    if not scriptReceipt then scriptReceipt=startupWrite(loader.SetScript,loader,"OnEvent",onEvent) end
+    return scriptReceipt
+end
+
+local function loaded()
+    local current,known=startupRead(C_AddOns and C_AddOns.IsAddOnLoaded,name)
+    if not known or type(current)~="boolean" then current=startupRead(IsAddOnLoaded,name) end
+    return current==true
+end
+
+local function retryOnce()
+    -- At most one deferred native startup opportunity. No permanent timer
+    -- or guess about whether the character has actually logged in.
+    if recoveryQueued or loginReady or not C_Timer or type(C_Timer.After)~="function" then return end
+    recoveryQueued=true
+    startupWrite(C_Timer.After,.2,function()
+        if not settingsReady and loaded() then setupSettings() end
+        if settingsReady and startupRead(IsLoggedIn)==true then startModules() end
+        if reconcile then reconcile() end
+    end)
+end
+
+reconcile=function()
+    local script=loginReady or ownScript()
+    local addon=ownEvent("ADDON_LOADED",not settingsReady)
+    local login=ownEvent("PLAYER_LOGIN",not loginReady)
+    if not loginReady and (not script or not addon or not login) then retryOnce() end
+end
+
+-- Register both native lifecycle events before either can be missed.
+-- Normal event ordering still initializes the exact prior sequence once.
+reconcile()
