@@ -209,9 +209,54 @@ local pendingInteraction
 -- from vendor overlays and from the existing CVar leases.
 local questCursorReceipts={}
 local queueQuestCursor
+local questCursorHook
+-- hooksecurefunc may expose a new callable identity on the driver. Trust
+-- only the original stock method or the exact secure post-hook installed
+-- by this module on that same driver/mixin; reject later replacements.
+local function stockCursorMethod(driver,mixin,method)
+    if not plain(driver) or not plain(mixin) or not driver or not mixin
+        or safe(issecurevariable,driver,method)~=true then return false end
+    local original=mixin[method]
+    if not plain(original) or type(original)~="function" then return false end
+    local current=driver[method]
+    if not plain(current) then return false end
+    if rawequal(current,original) then return true end
+    local h=questCursorHook
+    return h and method=="UpdateSoftTargetIconInternal"
+        and rawequal(h.driver,driver) and rawequal(h.mixin,mixin)
+        and rawequal(h.original,original) and rawequal(h.current,current)
+        and type(current)=="function" or false
+end
 local function questCursorBuild()
     local ok,v,b=pcall(GetBuildInfo or function() end)
     return ok and plain(v) and plain(b) and v=="1.60.1" and tonumber(b)==71619
+end
+local function watchStockQuestCursor()
+    if questCursorHook or not questCursorBuild() or not AT.db or AT.db.enabled==false
+        or type(hooksecurefunc)~="function" then return end
+    local driver,mixin=NamePlateDriverFrame,NamePlateDriverMixin
+    local method="UpdateSoftTargetIconInternal"
+    if not driver or not mixin or safe(InCombatLockdown)~=false
+        or not stockCursorMethod(driver,mixin,method)
+        or not stockCursorMethod(driver,mixin,"UpdateSoftTargetIcon") then return end
+    local original=driver[method]
+    local ok=pcall(hooksecurefunc,driver,method,function(self,plate,_size,_enemy,friend,interact)
+        -- Stock's direct and bulk repaint routes both call this method.
+        -- Observe only, outside the native call stack; no stock call here,
+        -- no scan across the nameplate pool, and no duplicate timers.
+        if self~=driver or NamePlateDriverFrame~=driver or NamePlateDriverMixin~=mixin
+            or not AT.db or AT.db.enabled==false or not queueQuestCursor
+            or not plain(friend) or not plain(interact) or not (friend==true or interact==true)
+            or not plain(plate) or not plate or safe(InCombatLockdown)~=false then return end
+        local get=C_NamePlate and C_NamePlate.GetNamePlateForUnit
+        if (friend==true and rawequal(safe(get,"softfriend",false),plate))
+            or (interact==true and rawequal(safe(get,"softinteract",false),plate)) then
+            queueQuestCursor()
+        end
+    end)
+    if ok and type(driver[method])=="function" and safe(issecurevariable,driver,method)==true then
+        questCursorHook={driver=driver,mixin=mixin,original=original,current=driver[method]}
+    end
 end
 local function syncVendorEvents()
     if not eventFrame then return end
@@ -322,7 +367,7 @@ local function refreshInteraction(value)
             or field(target,"Icon")~=icon or safe(icon.GetParent,icon)~=target or safe(icon.GetObjectType,icon)~="Texture"
             or safe(issecurevariable,frame,"SoftTargetFrame")~=true or safe(issecurevariable,target,"Icon")~=true then return finish() end
         for _,method in ipairs({"UpdateSoftTargetIcon","UpdateSoftTargetIconInternal"}) do
-            if driver[method]~=mixin[method] or safe(issecurevariable,driver,method)~=true then return finish() end
+            if not stockCursorMethod(driver,mixin,method) then return finish() end
         end
         local cached=safe(CVarCallbackRegistry and CVarCallbackRegistry.GetCVarValue,CVarCallbackRegistry,key)
         if cached~=value then
@@ -695,6 +740,23 @@ local function statusArt(v)
     return prefix=="quest" or prefix=="campaignquest" or prefix=="legendaryquest" or prefix=="importantquest"
         or prefix=="wrapperquest" or prefix=="repeatablequest" or prefix=="recurringquest"
 end
+-- Optional finer distinction for already-recognized art. A native
+-- available ! and an active/ready ? are different kinds; don't suppress
+-- one merely because the other is visible or returned by the probe.
+local function statusKind(v)
+    if type(v)=="number" then v=safe(C_Texture and C_Texture.GetFilenameFromFileDataID,v) end
+    if type(v)~="string" then return end
+    local k=v:lower():gsub("\\","/"):match("([^/]+)$")
+    if not k then return end
+    k=k:gsub("%.blp$",""):gsub("%.dds$","")
+    local cue=k:match("^cursor_crosshair_(.-)_%d+$") or k:match("^cursor_crosshair_(.+)$") or k
+    if cue=="quest" or cue=="questrepeatable" or cue=="unablequest" or cue=="unablequestrepeatable"
+        or cue:find("available",1,true) and not cue:find("unavailable",1,true)
+        or cue=="dailyquesticon" then return "available" end
+    if cue=="questturnin" or cue=="unablequestturnin" or cue:find("turnin",1,true)
+        or cue:find("activequesticon",1,true) or cue:find("activelegendaryquesticon",1,true)
+        or cue:find("complete",1,true) or cue:find("inprogress",1,true) then return "turn-in" end
+end
 local function readArt(icon)
     if not plain(icon) or type(icon)~="table" or safe(icon.IsForbidden,icon)==true then return false end
     -- Read only ordinary native artwork; no mutation of any stock region.
@@ -703,19 +765,24 @@ local function readArt(icon)
         if plain(method) and type(method)=="function" then
             local ok,v=pcall(method,icon)
             if not ok or not plain(v) then return false end
-            if statusArt(v) then return true end
+            if statusArt(v) then return true,statusKind(v) end
         end
     end
     return false
 end
 local function shownQuestArt(icon)
-    return plain(icon) and type(icon)=="table" and safe(icon.IsForbidden,icon)~=true
+    if plain(icon) and type(icon)=="table" and safe(icon.IsForbidden,icon)~=true
         and safe(icon.IsVisible or icon.IsShown,icon)==true and safe(icon.GetAlpha,icon)~=0
-        and safe(icon.GetEffectiveAlpha,icon)~=0 and readArt(icon)
+        and safe(icon.GetEffectiveAlpha,icon)~=0 then return readArt(icon) end
+    return false
 end
-local function liveQuestMarker(plate,excludedCursor)
+local function liveQuestMarker(plate,excludedCursor,expectedKind)
+    local conflict=false
     local function visible(icon)
-        return plain(icon) and not rawequal(icon,excludedCursor) and shownQuestArt(icon)
+        if not plain(icon) or rawequal(icon,excludedCursor) then return false end
+        local shown,kind=shownQuestArt(icon)
+        if shown and kind and expectedKind and kind~=expectedKind then conflict=true;return false end
+        return shown
     end
     for _,owner in ipairs({plate,field(plate,"UnitFrame") or plate,field(plate,"unitFramePlater") or plate,
         field(plate,"unitFrame") or plate}) do
@@ -732,7 +799,7 @@ local function liveQuestMarker(plate,excludedCursor)
         local target=field(owner,"SoftTargetFrame")
         if not excludedCursor and target and visible(field(target,"Icon")) then return true end
     end
-    return false
+    return false,conflict
 end
 local questProbe
 local function nativeQuestCursor(entry)
@@ -756,7 +823,9 @@ local function nativeQuestCursor(entry)
     if not ok or not plain(has) or has~=true then return false end
     -- Nameplate pools can recycle while the native cursor receipt settles.
     -- Refuse art unless the exact same readable owner still exists.
-    return readArt(questProbe) and same() or false
+    local art,kind=readArt(questProbe)
+    if art and same() then return true,kind end
+    return false
 end
 
 -- The world-rendered quest mark may not be the winning interaction cursor
@@ -937,7 +1006,7 @@ local function currentQuestCursor(soft)
         and (not icon.IsProtected or safe(icon.IsProtected,icon)==false)
         and safe(issecurevariable,frame,"SoftTargetFrame")==true and safe(issecurevariable,target,"Icon")==true) then return end
     for _,method in ipairs({"UpdateSoftTargetIcon","UpdateSoftTargetIconInternal"}) do
-        if driver[method]~=mixin[method] or safe(issecurevariable,driver,method)~=true then return end
+        if not stockCursorMethod(driver,mixin,method) then return end
     end
     return {soft=soft,unit=unit,plate=plate,icon=icon,guid=guid,driver=driver,owner=AT.char,db=AT.db}
 end
@@ -951,12 +1020,19 @@ local function questCursorProved(r)
     -- interaction status into our own hidden texture. Unlike the stock
     -- nameplate cursor, this query explicitly includes low-priority quest
     -- status and prefers the ordinary cursor, not gamepad art.
-    if not readArt(r.icon) then return false end
+    local art,kind=readArt(r.icon)
+    if not art then return false end
     -- A separately exposed primary quest-status region is also positive
     -- proof, including when the ordinary cursor temporarily prefers loot.
-    -- Never count any SoftTargetFrame icon as that second region.
-    return (liveQuestMarker(r.plate,r.icon) or nativeQuestCursor({token=r.unit,guid=r.guid,plate=r.plate}))
-        and sameQuestCursor(r,currentQuestCursor(r.soft))
+    -- Never count any SoftTargetFrame icon as that second region. A
+    -- different visible glyph is not the duplicate we intend to suppress.
+    local shown,conflict=liveQuestMarker(r.plate,r.icon,kind)
+    if conflict and not shown then return false end
+    if not shown then
+        local native,nativeKind=nativeQuestCursor({token=r.unit,guid=r.guid,plate=r.plate})
+        if not native or kind and nativeKind and kind~=nativeKind then return false end
+    end
+    return sameQuestCursor(r,currentQuestCursor(r.soft))==true
 end
 local function syncQuestCursors()
     -- Keep same-identity restoration receipts during a temporary unsafe
@@ -994,6 +1070,7 @@ local function syncQuestCursors()
 end
 local questCursorQueued,questCursorSettleQueued=false,false
 queueQuestCursor=function(settle)
+    watchStockQuestCursor()
     if not questCursorBuild() and not next(questCursorReceipts)
         or not (C_Timer and type(C_Timer.After)=="function") then return end
     if not questCursorQueued then
@@ -1837,6 +1914,7 @@ function AT.RefreshVendorIconSizes()
     reconcileVendorOverlays(true)
 end
 function AT.RefreshVendorIcons()
+    watchStockQuestCursor()
     syncAvailability()
     if queueQuestCursor then queueQuestCursor() end
     for token in pairs(epochs) do clear(token) end
