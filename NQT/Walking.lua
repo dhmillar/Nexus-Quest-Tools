@@ -2115,6 +2115,7 @@ end
 function AT.WaypointArrivalReached(point,yards,native)
     if safe(AT.IsCityApproachArrivalUnverified,point)==true then return false end
     if not finite(yards) or yards>8 then return false end
+    if native==true and safe(AT.IsGenericApproachPinOutstanding,point)==true then return false end
     if safe(AT.IsCurrentDryWaypointHeightContradicted,point)==true then return false end
     if native==true then
         -- Clearance changes the user's saved destination. Passing over the
@@ -3742,6 +3743,7 @@ clear=function()
 end
 
 function AT.CancelQuestWalking()
+    if AT.CancelGenericQuestApproach then AT.CancelGenericQuestApproach() end
     AT.pendingDirectDryObjectiveWake=nil
     if AT.StopSW71542 then AT.StopSW71542() end
     explicit71427.stop()

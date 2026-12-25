@@ -901,9 +901,18 @@ local function build()
         related[a]=related[a] or {};related[b]=related[b] or {}
         related[a][b]=true;related[b][a]=true
     end
+    -- The 71542 archived Highland Hides row points backwards to
+    -- Young Crocolisk Skins. Current explicit Forever unlock reports
+    -- establish 484 -> 98815, and the signed two identities agree.
+    -- Suppress only the contradictory advisory sequence, never a hard edge.
+    local function reversedHalloran(from,to)
+        return from==98815 and to==484 and hard["484:98815"]
+            and call(AT.GetLevelGuideAllianceStoryForecast,from,base[from],71619)
+            and call(AT.GetLevelGuideAllianceStoryForecast,to,base[to],71619)
+    end
     for to,list in pairs(db.GuideChainPredecessors or {}) do
         for _,from in ipairs(list) do
-            if not hard[from..":"..to] and expanded[from]~=to then
+            if not reversedHalloran(from,to) and not hard[from..":"..to] and expanded[from]~=to then
                 if heldBack[from]==to then unresolved[from]=true
                 elseif different[from]==to or id(nextFor[from]) and nextFor[from]~=to then rel(from,to)
                 else edge(from,to,"sequence") end
@@ -911,7 +920,7 @@ local function build()
         end
     end
     for from,to in pairs(nextFor) do
-        if expanded[from]~=to then
+        if not reversedHalloran(from,to) and expanded[from]~=to then
             if heldBack[from]==to then unresolved[from]=true
             elseif different[from]==to then rel(from,to)
             elseif id(to) and not hard[from..":"..to] then edge(from,to,"sequence") end

@@ -4033,8 +4033,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         local city=call(AT.ReadCityApproachVisual)
         if city and stockChartInk.renderCityApproach(city) then return end
     end
-    if status=="interior" then
-        AT.HideWorldQuestRoute("no walking geometry")
+    if status=="interior" or status=="objective_approach" then
+        AT.HideWorldQuestRoute(status=="objective_approach" and "approach reached; final walk unmapped" or "no walking geometry")
         return
     end
     if not (CreateFrame and C_Map and finite(quest) and (quest>0 or waypoint))
@@ -4921,6 +4921,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 if span>=400 then text="APPROACH ONLY  |  FINAL LEG UNVERIFIED"
                 elseif span>=250 then text="APPROACH ONLY" end
             end
+            if path.genericApproach then text="APPROACH ONLY  |  FINAL WALK UNMAPPED" end
             if turnIn then
                 local _,_,_,provenance=call(AT.GetQuestRouteDisplayPoint,quest)
                 if provenance=="recorded NPC location" then text=text.."  |  RECORDED NPC" end

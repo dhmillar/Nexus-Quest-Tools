@@ -238,12 +238,15 @@ local function boundCave(quest,source,p)
     for _,v in ipairs(r.points or {}) do if abs(p.x-v[1])<=.00015 and abs(p.y-v[2])<=.00015 then return true end end
     return false
 end
-local active,done,failed
+local active,done,failed,approachReceipt,approachProspect
+local function retireActiveGeneric()
+    if active and active.generic then active.cancelled=true;active=nil end
+end
 local function same(a,b) return a and b and a.D==b.D and a.quest==b.quest and a.source==b.source and a.side==b.side and a.world==b.world and a.map==b.map and a.key==b.key and a.character==b.character and a.settings==b.settings
     and a.guid==b.guid and a.maps==b.maps and a.log==b.log and a.stock==b.stock and a.nav==b.nav end
 local function owns(ctx)
     local q,s=call(AT.GetWalkingNavigationID)
-    return q==ctx.quest and s==ctx.source and worldOK() and AT.char==ctx.character and AT.db==ctx.settings
+    return not ctx.cancelled and q==ctx.quest and s==ctx.source and worldOK() and AT.char==ctx.character and AT.db==ctx.settings
         and type(ctx.guid)=="string" and ctx.guid~="" and ctx.guid==call(UnitGUID,"player") and ctx.maps==C_Map and ctx.log==C_QuestLog and ctx.stock==C_SuperTrack
         and ctx.nav==AT.GetWalkingNavigationID and call(UnitFactionGroup,"player")==ctx.side
         and call(IsInInstance)==false and call(AT.GetWalkingTravelSuspension)==nil
@@ -251,6 +254,10 @@ end
 local function targetCurrent(ctx)
     if not owns(ctx) then return false end
     if ctx.transitKey then return call(AT.IsIntegratedTransitGoalCurrent,ctx.quest,ctx.source,ctx.selected,ctx.transitKey,ctx.transitJob)==true end
+    if ctx.generic then
+        local _,transit=call(AT.GetIntegratedTransitGoal,ctx.quest,ctx.source)
+        if transit then return false end
+    end
     if ctx.snapshot then return call(ctx.snapshot.current)==true end
     local id,list=call(AT.GetFocusedQuestRouteTargets,ctx.map)
     if id~=ctx.quest or type(list)~="table" then return false end
@@ -269,14 +276,50 @@ local function pop(h)
     while i*2<=#h do local j=i*2;if h[j+1] and h[j+1].f<h[j].f then j=j+1 end;if h[j].f>=e.f then break end;h[i]=h[j];i=j end
     h[i]=e;return a
 end
+-- Bounded, source-backed dry stands (same outdoor chart). Candidate
+-- order is geometric separation from the untouched native target, not
+-- a guessed entrance/floor. A higher-rank stand can win only after the
+-- solver exhaustively rules out every closer retained stand.
+local function scanGeneric(ctx)
+    local D,p=ctx.D,ctx.original
+    local w,x,y=project(p)
+    if w~=D.world then return {} end
+    local si,sj=indices(D,x-150,y-150);local ei,ej=indices(D,x+150,y+150)
+    local near,count={},0
+    for i=si,ei do for j=sj,ej do
+        local rr=rows(D,i,j)
+        if rr and #rr==1 and not rr[1].blocked and not rr[1].cave then
+            local r=rr[1];local X,Y=pos(D,i,j,r);local d=(X-x)^2+(Y-y)^2
+            if d<=150^2 and D.edgePolicy(X,Y,X,Y) and (#near<8 or d<near[#near].gap) then
+                local q=inverse(w,X,Y,p.map)
+                local n=q and node(D,i,j,r.layer)
+                if n then
+                    q.z,q.layer,q.approachOnly=r.z,r.layer,true
+                    local at=#near+1
+                    while at>1 and d<near[at-1].gap do near[at]=near[at-1];at=at-1 end
+                    near[at]={node=n,point=q,approach=true,gap=d}
+                    if #near>8 then near[9]=nil end
+                end
+            end
+        end
+        count=count+1
+        local now=call(debugprofilestop)
+        if count%24==0 or (now and ctx.sliceStart and now-ctx.sliceStart>=.9) then coroutine.yield() end
+    end end
+    return near
+end
 local function solve(ctx)
+    if ctx.generic then
+        ctx.goals=scanGeneric(ctx)
+        if #ctx.goals==0 then return nil,"approach_unavailable" end
+    end
     local heap,best,parent,nodes,advisory={}, {},{},{},{}
     local start,D=ctx.start,ctx.D
     local goals,goalIDs=ctx.goals,{}
     local lx,ly,lz,hx,hy,hz
-    for _,g in ipairs(goals) do
+    for i,g in ipairs(goals) do
         local n=g.node
-        if not goalIDs[n.id] then goalIDs[n.id]=g end
+        if not goalIDs[n.id] then goalIDs[n.id]=g;g.rank=i end
         lx,ly,lz=lx and min(lx,n.x) or n.x,ly and min(ly,n.y) or n.y,lz and min(lz,n.z) or n.z
         hx,hy,hz=hx and math.max(hx,n.x) or n.x,hy and math.max(hy,n.y) or n.y,hz and math.max(hz,n.z) or n.z
     end
@@ -288,27 +331,35 @@ local function solve(ctx)
         return sqrt(x*x+y*y+z*z)
     end
     best[start.id]=0;nodes[start.id]=start;push(heap,{node=start,g=0,f=h(start)})
+    local function reconstruct(a)
+        local target=goalIDs[a.id]
+        if ctx.generic then ctx.genericStand=target.point;ctx.approach=true
+        else ctx.selected=target.point;ctx.approach=target.approach end
+        local reverse={};local k=a.id
+        while k do reverse[#reverse+1]=nodes[k];k=parent[k] end
+        local r={};local layered=false
+        for i=#reverse,1,-1 do
+            local raw=reverse[i];local v={id=raw.id,i=raw.i,j=raw.j,layer=raw.layer,x=raw.x,y=raw.y,z=raw.z,r=raw.r,advisoryFromPrevious=advisory[raw.id]==true};r[#r+1]=v
+            if v.layer>0 or v.r.cave or v.advisoryFromPrevious or v.r.ox~=.5 or v.r.oy~=.5 then layered=true end
+            if v.r.overlay and not layered then
+                local m=call(AT.ReadNQTCaveBaseNode,D.world,v.i,v.j)
+                local next=reverse[i-1]
+                if next then
+                    for d=1,8 do if next.i-v.i==dx[d] and next.j-v.j==dy[d] and (not m or not has(m,d)) then layered=true end end
+                end
+            end
+        end
+        return r,layered
+    end
+    local reached,reachedRank
     local count=0
     while #heap>0 and count<100000 do
         local e=pop(heap);local a=e.node
         if e.g==best[a.id] then
             if goalIDs[a.id] then
-                ctx.selected=goalIDs[a.id].point;ctx.approach=goalIDs[a.id].approach
-                local reverse={};local k=a.id
-                while k do reverse[#reverse+1]=nodes[k];k=parent[k] end
-                local r={};local layered=false
-                for i=#reverse,1,-1 do
-                    local raw=reverse[i];local v={id=raw.id,i=raw.i,j=raw.j,layer=raw.layer,x=raw.x,y=raw.y,z=raw.z,r=raw.r,advisoryFromPrevious=advisory[raw.id]==true};r[#r+1]=v
-                    if v.layer>0 or v.r.cave or v.advisoryFromPrevious or v.r.ox~=.5 or v.r.oy~=.5 then layered=true end
-                    if v.r.overlay and not layered then
-                        local m=call(AT.ReadNQTCaveBaseNode,D.world,v.i,v.j)
-                        local next=reverse[i-1]
-                        if next then
-                            for d=1,8 do if next.i-v.i==dx[d] and next.j-v.j==dy[d] and (not m or not has(m,d)) then layered=true end end
-                        end
-                    end
-                end
-                return r,layered
+                local rank=goalIDs[a.id].rank
+                if not ctx.generic or rank==1 then return reconstruct(a) end
+                if not reachedRank or rank<reachedRank then reached,reachedRank=a,rank end
             end
             count=count+1
             local function step(d,l)
@@ -328,18 +379,84 @@ local function solve(ctx)
             end
         end
     end
+    if ctx.generic and reached and #heap==0 then return reconstruct(reached) end
     return nil,#heap>0 and "budget" or "unreachable"
+end
+-- Direct native coordinates are a cheap per-slice negative witness;
+-- the full exact snapshot still revalidates periodically and before
+-- commit. Resolved/projected targets without a direct witness use the
+-- full snapshot every slice rather than inferring their raw coordinate.
+local function captureGenericFast(ctx)
+    local p=ctx.original
+    if ctx.source=="waypoint" and p.evidence=="native-pin" then
+        local read,epoch=AT.GetNativeUserWaypoint,AT.GetSignedOverviewPinEpoch
+        local a=call(read)
+        local owner,revision=call(epoch)
+        if pointOK(a) and a.map==p.map and a.x==p.x and a.y==p.y and owner and finite(revision) then
+            ctx.fastPin={read=read,epoch=epoch,owner=owner,revision=revision}
+        end
+    elseif p.evidence=="native-objective" then
+        local Q=C_QuestLog;local read=Q and Q.GetNextWaypoint
+        local map,x,y=call(read,ctx.quest)
+        if map==p.map and x==p.x and y==p.y then ctx.fastQuest={Q=Q,read=read} end
+    end
+end
+local function chartBodyMatches(w,x,y,map)
+    local native=call(C_Map and C_Map.GetPlayerMapPosition,map,"player")
+    local u,v=call(native and native.GetXY,native)
+    local W,X,Y=project({map=map,x=u,y=v})
+    return W==w and (X-x)^2+(Y-y)^2<=1
+end
+local function genericSliceCurrent(ctx,forceSnapshot)
+    -- A not-yet-published route can only start on the same physically
+    -- witnessed graph cell. Do not retain solve work across motion,
+    -- map transitions or contradictory body altitude.
+    local x,y,z,w=call(UnitPosition,"player")
+    if w~=ctx.world or not finite(x) or not finite(y)
+        or call(C_Map and C_Map.GetBestMapForUnit,"player")~=ctx.map or call(IsIndoors)~=false then return false end
+    local i,j=indices(ctx.D,x,y)
+    if i~=ctx.start.i or j~=ctx.start.j or finite(z) and z~=0 and abs(z-ctx.start.z)>3
+        or not chartBodyMatches(w,x,y,ctx.map) then return false end
+    local p=ctx.original
+    if ctx.fastPin then
+        local f=ctx.fastPin
+        if AT.GetNativeUserWaypoint~=f.read or AT.GetSignedOverviewPinEpoch~=f.epoch then return false end
+        local q=call(f.read);local owner,revision=call(f.epoch)
+        if not pointOK(q) or q.map~=p.map or q.x~=p.x or q.y~=p.y
+            or owner~=f.owner or revision~=f.revision then return false end
+    elseif ctx.fastQuest then
+        local f=ctx.fastQuest
+        if C_QuestLog~=f.Q or f.Q.GetNextWaypoint~=f.read or call(AT.IsQuestTurnInNavigation,ctx.quest)==true then return false end
+        local map,x,y=call(f.read,ctx.quest)
+        if map~=p.map or x~=p.x or y~=p.y then return false end
+    end
+    ctx.guardSlice=(ctx.guardSlice or 0)+1
+    if forceSnapshot or not ctx.fastPin and not ctx.fastQuest or ctx.guardSlice%8==1 then return targetCurrent(ctx) end
+    return true
 end
 local function schedule(ctx)
     if not (C_Timer and C_Timer.After) then return end
     active=ctx;ctx.co=coroutine.create(function()return solve(ctx) end)
+    if ctx.generic then captureGenericFast(ctx) end
     local function tick()
-        if active~=ctx or not owns(ctx) then if active==ctx then active=nil end;return end
+        if active~=ctx or not owns(ctx) or ctx.generic and not genericSliceCurrent(ctx) then
+            if active==ctx then
+                if ctx.generic then retireActiveGeneric() else active=nil end
+            end
+            return
+        end
         ctx.sliceStart=call(debugprofilestop)
         local ok,path,layers=coroutine.resume(ctx.co)
         if not ok or coroutine.status(ctx.co)=="dead" then
             active=nil
-            if ok and path and targetCurrent(ctx) then ctx.nodes=path;ctx.ordinary=not layers and not ctx.transitKey;done=ctx;failed=nil else ctx.failure=ok and type(layers)=="string" and layers or "position";failed=ctx end
+            local current
+            -- Recheck the body/chart and full native owner at commit,
+            -- including the final slice after any deferred callbacks.
+            if ctx.generic then current=genericSliceCurrent(ctx,true) else current=targetCurrent(ctx) end
+            if ok and path and current then ctx.nodes=path;ctx.ordinary=not layers and not ctx.transitKey and not ctx.generic;done=ctx;failed=nil
+            elseif not ctx.generic or current then
+                ctx.failure=ok and type(layers)=="string" and layers or "position";failed=ctx
+            else ctx.cancelled=true end
         else C_Timer.After(0,tick) end
     end
     C_Timer.After(0,tick)
@@ -441,7 +558,8 @@ local function suffix(ctx,start,x,y,z)
     ctx.cached={waypoints=cached.waypoints,cumulativeYards=cached.cumulativeYards,yards=cached.yards,
         caveRemainingYards=math.max(0,cached.yards-firstCost*pose.fraction),caveProgress=pose,
         roadAware=false,caveLayered=true,caveApproach=ctx.approach,transitLeg=ctx.transitKey~=nil,
-        navVersion="NQT-current-layer-71542",caveContext=ctx,firstNode=ctx.nodes[index].id}
+        navVersion="NQT-current-layer-71542",caveContext=ctx,firstNode=ctx.nodes[index].id,
+        genericApproach=ctx.generic==true,approachStand=ctx.genericStand,approachTarget=ctx.generic and ctx.original or nil}
     return ctx.cached
 end
 -- Native target recovery when the existing outdoor candidate census has
@@ -554,8 +672,108 @@ local function resolveRouteGoal(D,quest,source,p,map,transit)
     local g,c=goal(D,p,bound,transit and finite(p.z) and p.z or nil)
     return g,c,bound
 end
+-- Fallback is allowed only after the normal exact-route owner reports
+-- offmesh/unreachable for this exact native destination. Neither a broad
+-- objective area, a different floor, a budget expiry, nor travel planning
+-- supplies authority to invent an approach to an arbitrary point.
+local function bodyConcordant(w,x,y,map,raw)
+    if raw~=map or call(IsIndoors)~=false or call(IsInInstance)~=false then return false end
+    return chartBodyMatches(w,x,y,map)
+end
+local function genericTarget(snapshot,D,quest,source,start,map,raw,x,y)
+    if not snapshot or type(snapshot.current)~="function" or call(snapshot.current)~=true
+        or snapshot.id~=quest or snapshot.source~=source or #snapshot.candidates~=1
+        or #(snapshot.approaches or {})>0 or not bodyConcordant(D.world,x,y,map,raw)
+        or not start or start.r.cave or not D.edgePolicy(start.x,start.y,start.x,start.y) then return end
+    local startRows=rows(D,start.i,start.j)
+    if not startRows or #startRows~=1 or startRows[1].blocked then return end
+    local p=snapshot.candidates[1]
+    if not pointOK(p) or p.map~=map or p.nativeChart~=nil or p.approach==true
+        or boundCave(quest,source,p) then return end
+    if snapshot.phase=="pin" then
+        if p.evidence~="native-pin" and p.evidence~="openmap-pin" then return end
+    elseif snapshot.phase=="objective" then
+        if p.evidence~="native-objective" or call(AT.IsQuestTurnInNavigation,quest)==true then return end
+    else return end
+    local w,X,Y=project(p)
+    if w~=D.world or (X-x)^2+(Y-y)^2>2500^2 or not D.edgePolicy(X,Y,X,Y) then return end
+    local i,j=indices(D,X,Y);local all=rows(D,i,j) or {}
+    if #all>1 or (#all==1 and all[1].cave) then return end
+    return p
+end
+function AT.NoteGenericApproachFailure(quest,source,selected,reason)
+    local prospect=approachProspect
+    -- A missing legacy provider is not a disconnect by itself. It can
+    -- only follow a same-owner exact layered *exhaustive* unreachable
+    -- result, never an unknown/budget result.
+    if reason~="offmesh" and reason~="unreachable" and not (reason=="provider_missing"
+        and prospect and prospect.exhaustiveLayered==true) then return end
+    if not prospect or prospect.quest~=quest or prospect.source~=source
+        or not prospect.context or not owns(prospect.context) or call(prospect.snapshot.current)~=true then return end
+    local D,x,y,z,w,side,raw,map,origin=sample()
+    if not D then return end
+    local _,transit=call(AT.GetIntegratedTransitGoal,quest,source)
+    if transit then return end
+    local snapshot=call(AT.CaptureActiveNavigationTarget,map)
+    local start=snap(D,x,y,z,side..":"..tostring(AT.char)..":"..map)
+    local p=genericTarget(snapshot,D,quest,source,start,map,raw,x,y)
+    if not p or snapshot.requestID~=prospect.snapshot.requestID or start.id~=prospect.start
+        or p.map~=prospect.point.map or p.x~=prospect.point.x or p.y~=prospect.point.y then return end
+    -- A failed legacy provider may omit its selected point altogether.
+    -- The exact candidate snapshot captured just before that read is the
+    -- only alternate authority, and must still match after the read.
+    if selected~=nil and (not pointOK(selected) or p.map~=selected.map or p.x~=selected.x or p.y~=selected.y) then return end
+    approachReceipt={snapshot=snapshot,requestID=snapshot.requestID,map=map,world=w,
+        side=side,quest=quest,source=source,start=start.id,character=AT.char,settings=AT.db,context=prospect.context}
+end
+-- A same-zone target with no source-admitted static floor cannot acquire
+-- an exact walking arrival by adding a taxi journey. Avoid the redundant
+-- continent-scale search only while this exact outdoor failure receipt is
+-- current. An already owned transit or a represented exact dry target
+-- always retains its normal transit comparison/route.
+function AT.DeferGenericApproachTransit(quest,source)
+    local a,r=approachProspect,approachReceipt
+    if not a or not r or a.quest~=quest or a.source~=source or r.quest~=quest or r.source~=source
+        or not owns(r.context) or not owns(a.context) or r.requestID~=a.snapshot.requestID or call(a.snapshot.current)~=true or call(r.snapshot.current)~=true then return false end
+    local _,transit=call(AT.GetIntegratedTransitGoal,quest,source)
+    if transit then return false end
+    local D,x,y,z,w,side,raw,map=sample()
+    if not D or side~=r.side or w~=r.world or map~=r.map or AT.char~=r.character or AT.db~=r.settings then return false end
+    local start=snap(D,x,y,z,side..":"..tostring(AT.char)..":"..map)
+    local p=genericTarget(a.snapshot,D,quest,source,start,map,raw,x,y)
+    if not p or p.map~=a.point.map or p.x~=a.point.x or p.y~=a.point.y then return false end
+    return goal(D,p,false,nil,true)==nil
+end
+-- Never turn an approximate dry stand (even one within the stock
+-- proximity threshold) into evidence that the native pin was reached.
+-- Exact current native placement and owner are still the authority.
+function AT.IsGenericApproachPinOutstanding(point)
+    if not pointOK(point) then return false end
+    local r=approachReceipt
+    if not r or r.source~="waypoint" or not owns(r.context) or call(r.snapshot.current)~=true then return false end
+    local original=r.snapshot.candidates[1]
+    if not pointOK(original) or original.map~=point.map or original.x~=point.x or original.y~=point.y then return false end
+    local _,transit=call(AT.GetIntegratedTransitGoal,r.quest,r.source)
+    if transit then return false end
+    local D,x,y,z,w,side,raw,map=sample()
+    if not D or w~=r.world or map~=r.map or side~=r.side or not bodyConcordant(w,x,y,map,raw) then return true end
+    local start=snap(D,x,y,z,side..":"..tostring(AT.char)..":"..map)
+    if not start then return true end
+    if done and done.generic and done.snapshot.requestID==r.requestID and targetCurrent(done)
+        and progress(done,start,x,y,z) then return true end
+    -- A new body component may later have a full exact path to the same
+    -- native point; the earlier failed start cannot veto that resolution.
+    return start.id==r.start
+end
+function AT.CancelGenericQuestApproach()
+    retireActiveGeneric()
+    if done and done.generic then done.cancelled=true;done=nil end
+    if failed and failed.generic then failed.cancelled=true;failed=nil end
+    approachReceipt,approachProspect=nil,nil
+end
 function AT.GetCaveQuestWalkingData(quest,source)
-    if source~="selected" and source~="hud" and source~="watched" and source~="nearby" and source~="order" and source~="turn-in" and source~="nearby-turn-in" and source~="waypoint" and source~="guide" then return end
+    approachProspect=nil
+    if source~="selected" and source~="hud" and source~="watched" and source~="nearby" and source~="order" and source~="turn-in" and source~="nearby-turn-in" and source~="waypoint" and source~="guide" then retireActiveGeneric();return end
     local D,x,y,z,w,side,raw,map,origin=sample()
     if not D then
         local old=done
@@ -572,26 +790,31 @@ function AT.GetCaveQuestWalkingData(quest,source)
             and call(UnitOnTaxi,"player")~=true and call(UnitInVehicle,"player")~=true then
             old.poseGapAt=old.poseGapAt or now
             if now>=old.poseGapAt and now-old.poseGapAt<=1.8 then
-                active=nil
+                retireActiveGeneric();active=nil
                 if not old.ordinary then return true,nil,nil,nil,"position" end
                 return
             end
         end
-        active,done,failed,previousPose=nil,nil,nil,nil;return
+        retireActiveGeneric();active,done,failed,previousPose,approachReceipt=nil,nil,nil,nil,nil;return
     end
     local guid=call(UnitGUID,"player")
     if type(guid)~="string" or guid=="" then
-        active,done,failed,previousPose=nil,nil,nil,nil
+        retireActiveGeneric();active,done,failed,previousPose,approachReceipt=nil,nil,nil,nil,nil
         return true,origin,nil,nil,"loading",raw
     end
     local inside=call(IsIndoors)==true or raw~=map
     local target,transit,transitKey,transitJob=call(AT.GetIntegratedTransitGoal,quest,source)
+    if transit then AT.CancelGenericQuestApproach() end
     if transit and not target then return true,origin,nil,nil,"transit_boarding",raw end
     local snapshot=not transit and call(AT.CaptureActiveNavigationTarget,map)
     if not transit and inside and (not snapshot or not snapshot.candidates or #snapshot.candidates==0) then snapshot=interiorNative(quest,source,raw,map) end
     local scope=side..":"..tostring(AT.char)..":"..map
     local start=snap(D,x,y,z,scope)
     remember(D,x,y,scope,start)
+    if active and active.generic and (not sameScope(active,D,quest,source,w,side,map)
+        or not start or start.id~=active.start.id or not snapshot
+        or snapshot.requestID~=active.snapshot.requestID
+        or not bodyConcordant(w,x,y,map,raw) or call(snapshot.current)~=true) then retireActiveGeneric() end
     local old=done
     if sameScope(old,D,quest,source,w,side,map) then
         old.poseGapAt=nil
@@ -606,6 +829,9 @@ function AT.GetCaveQuestWalkingData(quest,source)
                 old.snapshot=snapshot
                 old.key=tostring(snapshot.requestID)..old.goalKey
                 old.nativeGapAt=nil;current=true
+                if old.generic and approachReceipt and approachReceipt.context==old then
+                    approachReceipt.snapshot=snapshot;approachReceipt.requestID=snapshot.requestID
+                end
             elseif nativeGap(old,snapshot) then
                 local now=call(GetTime)
                 if finite(now) then
@@ -622,7 +848,11 @@ function AT.GetCaveQuestWalkingData(quest,source)
         end
         if current and targetCurrent(old) then
             local last=old.nodes and old.nodes[#old.nodes]
-            local live=resolveRouteGoal(D,quest,source,old.selected,map,transit)
+            local live
+            if old.generic and bodyConcordant(w,x,y,map,raw) and not transit then
+                live=goal(D,old.genericStand,false,old.genericStand.z,true)
+                if live and (live.r.cave or #rows(D,live.i,live.j)~=1) then live=nil end
+            elseif not old.generic then live=resolveRouteGoal(D,quest,source,old.selected,map,transit) end
             local exactFloor=last and live and live.id==last.id and live.x==last.x and live.y==last.y
                 and live.z==last.z and D.edgePolicy(live.x,live.y,live.x,live.y)
             if not exactFloor then current=false;done=nil end
@@ -644,9 +874,9 @@ function AT.GetCaveQuestWalkingData(quest,source)
     if transit and target then actual,targets=quest,{target}
     elseif snapshot and snapshot.id==quest and snapshot.source==source then actual,targets=snapshot.id,snapshot.candidates
     elseif source~="guide" and source~="waypoint" then actual,targets=call(AT.GetFocusedQuestRouteTargets,map) end
-    if actual~=quest or type(targets)~="table" then return inside and true or nil,origin,nil,nil,"interior" end
-    if #targets>64 then return inside and true or nil,origin,nil,nil,"budget",raw end
-    if not start then return inside and true or nil,origin,nil,nil,"position" end
+    if actual~=quest or type(targets)~="table" then retireActiveGeneric();return inside and true or nil,origin,nil,nil,"interior" end
+    if #targets>64 then retireActiveGeneric();return inside and true or nil,origin,nil,nil,"budget",raw end
+    if not start then retireActiveGeneric();return inside and true or nil,origin,nil,nil,"position" end
     local goals,keys={},{}
     local cave,ambiguous=false,false
     local first
@@ -669,7 +899,49 @@ function AT.GetCaveQuestWalkingData(quest,source)
     -- Recorded approach candidates are not equivalent to the objective.
     -- Use them only when no eligible exact goal survived the floor checks.
     if #goals==0 and snapshot and not ambiguous and #(snapshot.approaches or {})<=64 then add(snapshot.approaches,true) end
-    if #goals==0 then return (inside or cave or transit) and true or nil,origin,nil,first,(ambiguous and "floor_unknown" or "interior") end
+    local generic=not transit and not inside and not cave and not ambiguous
+        and genericTarget(snapshot,D,quest,source,start,map,raw,x,y)
+    -- Check an existing candidate before scheduling another normal solve.
+    -- The receipt is bound to the exact native snapshot and original
+    -- start cell; progress along a committed approach remains a suffix.
+    local genericCtx
+    local pinOwner,pinEpoch
+    if source=="waypoint" then pinOwner,pinEpoch=call(AT.GetSignedOverviewPinEpoch) end
+    if generic then
+        approachProspect={quest=quest,source=source,snapshot=snapshot,start=start.id,point=generic}
+        genericCtx={D=D,world=w,side=side,map=map,quest=quest,source=source,start=start,
+            goals={},selected=generic,original=generic,generic=true,
+            key=tostring(snapshot.requestID)..":generic:"..generic.map..":"..generic.x..":"..generic.y,
+            snapshot=snapshot,character=AT.char,settings=AT.db,raw=raw,
+            goalKey=":generic:"..generic.map..":"..generic.x..":"..generic.y,
+            guid=guid,maps=C_Map,log=C_QuestLog,stock=C_SuperTrack,nav=AT.GetWalkingNavigationID,
+            pinOwner=pinOwner,pinEpoch=pinEpoch,
+            nativeRead=C_QuestLog and C_QuestLog.GetNextWaypoint,nativeScoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,
+            waypointRead=C_Map and C_Map.GetUserWaypoint,hasPin=C_Map and C_Map.HasUserWaypoint}
+        approachProspect.context=genericCtx
+        if same(done,genericCtx) then
+            local path=targetCurrent(done) and suffix(done,start,x,y,z)
+            if path then retireActiveGeneric();return true,origin,path,done.selected,nil,raw end
+            if not targetCurrent(done) then done=nil end
+        end
+        if same(active,genericCtx) and active.start.id==start.id then return true,origin,nil,generic,"planning",raw end
+    end
+    if active and active.generic and (not same(active,genericCtx) or active.start.id~=start.id) then retireActiveGeneric() end
+    local receipt=genericCtx and approachReceipt
+    local canOffer=receipt and receipt.requestID==snapshot.requestID and receipt.quest==quest and receipt.source==source
+        and receipt.side==side and receipt.world==w and receipt.map==map and receipt.start==start.id
+        and receipt.character==AT.char and receipt.settings==AT.db and owns(receipt.context) and call(receipt.snapshot.current)==true
+    local function offer()
+        if not canOffer then return end
+        if same(failed,genericCtx) and failed.start.id==start.id then return end
+        if not same(active,genericCtx) then receipt.context=genericCtx;schedule(genericCtx) end
+        return true,origin,nil,generic,"planning",raw
+    end
+    if #goals==0 then
+        local handled,o,path,p,reason,chart=offer()
+        if handled then return handled,o,path,p,reason,chart end
+        return (inside or cave or transit) and true or nil,origin,nil,first,(ambiguous and "floor_unknown" or "interior")
+    end
     -- If a candidate is an explicitly supported cave objective, never
     -- silently substitute a different surface when its layer is ambiguous.
     if ambiguous and cave and not inside then
@@ -679,8 +951,6 @@ function AT.GetCaveQuestWalkingData(quest,source)
     table.sort(keys)
     local goalKey=table.concat(keys,"|")
     local key=(snapshot and tostring(snapshot.requestID) or transitKey and tostring(transitKey)..":"..tostring(transitJob) or "")..goalKey
-    local pinOwner,pinEpoch
-    if source=="waypoint" then pinOwner,pinEpoch=call(AT.GetSignedOverviewPinEpoch) end
     local ctx={D=D,world=w,side=side,map=map,raw=raw,quest=quest,source=source,start=start,goals=goals,selected=goals[1].point,key=key,goalKey=goalKey,snapshot=snapshot,transitKey=transitKey,transitJob=transitJob,character=AT.char,settings=AT.db,pinOwner=pinOwner,pinEpoch=pinEpoch,
         guid=guid,maps=C_Map,log=C_QuestLog,stock=C_SuperTrack,nav=AT.GetWalkingNavigationID,
         nativeRead=C_QuestLog and C_QuestLog.GetNextWaypoint,nativeScoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,
@@ -688,15 +958,23 @@ function AT.GetCaveQuestWalkingData(quest,source)
     if same(done,ctx) then
         local path=targetCurrent(done) and suffix(done,start,x,y,z)
         if path then
+            if not done.generic then approachReceipt=nil end
             if done.ordinary then return end
             return true,origin,path,done.selected,nil,raw
         end
         if not (done and targetCurrent(done)) then done=nil end
     end
-    if same(failed,ctx) and failed.start.id==start.id then return (inside or cave or transit) and true or nil,origin,nil,first,failed.failure or "unreachable" end
-    -- A genuinely detached body may replan, but do not restart an
-    -- already queued same-owner solve because the player advanced a cell
-    -- while it was working. Publish only a currently supported suffix.
+    if same(failed,ctx) and failed.start.id==start.id then
+        if failed.failure=="unreachable" then
+            if genericCtx and approachProspect then approachProspect.exhaustiveLayered=true end
+            local handled,o,path,p,reason,chart=offer()
+            if handled then return handled,o,path,p,reason,chart end
+        end
+        return (inside or cave or transit) and true or nil,origin,nil,first,failed.failure or "unreachable"
+    end
+    if genericCtx and same(failed,genericCtx) and failed.start.id==start.id then
+        return nil,origin,nil,first,failed.failure or "unreachable",raw
+    end
     if not same(active,ctx) or dist(active.start,start)>30
         or active.start.layer~=start.layer and abs(active.start.z-start.z)>=8 then schedule(ctx) end
     return (inside or cave or transit or same(done,ctx) and not done.ordinary) and true or nil,origin,nil,first,"planning",raw
@@ -707,11 +985,13 @@ function AT.IsCavePathCurrent(path)
     local D,x,y,z,w,side,raw,map=sample()
     if D~=ctx.D or w~=ctx.world or side~=ctx.side or map~=ctx.map then return false end
     local pose=path.caveProgress
+    if ctx.generic and (done~=ctx or not bodyConcordant(w,x,y,map,raw)) then return false end
     if pose then
         return done==ctx and (x-pose.x)^2+(y-pose.y)^2<=.10^2 and z==pose.z and targetCurrent(ctx) or false
     end
     local scope=side..":"..tostring(AT.char)..":"..map
     local start=snap(D,x,y,z,scope)
+    if ctx.generic and (done~=ctx or not bodyConcordant(w,x,y,map,raw) or not start or start.r.cave) then return false end
     return start and start.id==path.firstNode and targetCurrent(ctx) or false
 end
 

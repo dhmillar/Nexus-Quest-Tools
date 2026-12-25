@@ -4620,15 +4620,44 @@ function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
 end
 function AT.FocusTransitBoardingPoint(routeKey,jobID,legKey,boardMap,x,y)
     local s,p=active,AT.GetActiveTransitPopup()
+    local locked=safe(InCombatLockdown)
     if not s or not p or p.routeKey~=routeKey or p.jobID~=jobID or p.legKey~=legKey or
         p.stage=="aboard" or p.board.map~=boardMap or p.board.x~=x or p.board.y~=y
-        or safe(InCombatLockdown)~=false then return false end
+        or not ordinary(locked) or locked~=false then return false end
     if type(s.request.onFocus)=="function" then return safe(s.request.onFocus,copyPoint(p.board),routeKey,jobID)==true end
     -- Visual focus only, never C_Map.SetUserWaypoint or a new quest watch.
+    if not positiveID(boardMap) then return false end
+    local opener=field(C_Map,"OpenWorldMap")
+    if type(opener)=="function" then
+        local ok,result=pcall(opener,boardMap)
+        if not ok or not ordinary(result) or result==false then return false end
+        local map=WorldMapFrame
+        if ordinary(map) and map then
+            local shown,chart=safe(map.IsShown,map),safe(map.GetMapID,map)
+            if ordinary(shown) and shown==true and positiveID(chart) and chart==boardMap then return true end
+        end
+        -- The native void-returning request may finish after the click.
+        -- Do not treat this as evidence of a new route, pin or exact chart.
+        return true,"pending"
+    end
+    -- No direct frame fallback on current/unknown clients or after a
+    -- native opening fails. Only older readable Forever builds use it.
+    local version,build=safe(GetBuildInfo)
+    build=ordinary(build) and tonumber(build)
+    if not ordinary(version) or version~="1.60.1" or not build or build<=0 or build%1~=0 or build>=71542
+        or rawget(_G,"OpenMap")~=nil or rawget(_G,"OpenMapAPI")~=nil or rawget(_G,"MapWiseAPI")~=nil then return false end
     local map=WorldMapFrame
-    if map and type(map.SetMapID)=="function" and type(map.Show)=="function" then
-        local ok=pcall(map.SetMapID,map,boardMap)
-        if ok then pcall(map.Show,map);return true end
+    local forbidden=ordinary(map) and map and safe(map.IsForbidden,map)
+    local protected=ordinary(map) and map and safe(map.IsProtected,map)
+    if ordinary(map) and map and ordinary(forbidden) and forbidden==false
+        and ordinary(protected) and protected==false
+        and type(map.SetMapID)=="function" and type(map.Show)=="function" then
+        local ok,result=pcall(map.SetMapID,map,boardMap)
+        if ok and ordinary(result) and result~=false then
+            local opened=pcall(map.Show,map)
+            local shown,chart=safe(map.IsShown,map),safe(map.GetMapID,map)
+            return opened and ordinary(shown) and shown==true and positiveID(chart) and chart==boardMap
+        end
     end
     return false
 end

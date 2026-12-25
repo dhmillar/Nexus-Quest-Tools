@@ -1171,6 +1171,7 @@ local dungeonPrerequisites={
     [166]={14,22,1581,"The Defias Brotherhood",1,1436,234,"Gryan Stoutmantle",{155},"deadmines"},
     [914]={10,22,718,"Leaders of the Fang",2,1456,5770,"Nara Wildmane",{1490},"wailing caverns"},
     [1113]={30,33,796,"Hearts of Zeal",2,1458,2055,"Master Apothecary Faranell",{1109},"scarlet monastery"},
+    [1491]={13,18,718,"Smart Drinks",0,1413,3446,"Mebok Mizzyrix",{865},"wailing caverns"},
     [1445]={38,50,1417,"The Temple of Atal'Hakkar",2,1435,1443,"Fel'zerul",{1444},"sunken temple"},
     [2284]={37,41,1517,"Necklace Recovery, Take 2",2,1454,6986,"Dran Droffers",{2283},"uldaman"},
     [2936]={40,45,1176,"The Spider God",2,1411,3188,"Master Gadrin",{2935},"zul'farrak"},
@@ -1205,6 +1206,16 @@ function AT.GetLevelGuideDungeonPrerequisite(q,d,place)
     local r=dungeonPrerequisites[q]
     if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==81 and d[9]==r[4]
         and place.kind=="dungeon" and place.id=="dungeon:"..r[10]) then return end
+    if q==1491 then
+        local prior=(AT.ForeverLevelGuideQuests or {})[865]
+        local obj,priorObj=field(d,10),field(prior,10)
+        if not (d[5]=="ffffffffffffffff" and d[7]==1.95 and type(obj)=="table" and #obj==1
+            and type(obj[1])=="table" and #obj[1]==3 and obj[1][1]==2 and obj[1][2]==6464 and obj[1][3]==6
+            and prior and prior[1]==13 and prior[2]==18 and prior[3]==17 and prior[4]==0
+            and prior[5]=="ffffffffffffffff" and prior[7]==1 and prior[9]=="Raptor Horns"
+            and type(priorObj)=="table" and #priorObj==1 and type(priorObj[1])=="table" and #priorObj[1]==3
+            and priorObj[1][1]==2 and priorObj[1][2]==5055 and priorObj[1][3]==5) then return end
+    end
     return r
 end
 function AT.GetLevelGuideDungeonPriorState(rule,done,held)
@@ -1661,6 +1672,54 @@ function AT.GetLevelGuideForecastOutdoorAlternative(q,d,place,build)
 end
 end
 
+-- Both-faction Ratchet forecast receipt: exact current neutral
+-- identities, explicit paid prerequisites, passive census only.
+do
+    local rows={
+        [858]={13,18,17,0,"ffffffffffffffff",5,"Ignition",{{2,5050,1}},{},false,"unknown",1413,readyMap=1413},
+        [863]={13,18,17,0,"ffffffffffffffff",6,"The Escape",{},{858},false,"unknown",1413,readyMap=1413},
+        [894]={10,14,17,0,"ffffffffffffffff",4,"Samophlange",{},{},2035,"handoff",1413,readyMap=1413},
+        [900]={10,14,17,0,"ffffffffffffffff",3,"Samophlange",{{3,0,1},{3,0,1},{3,0,1}},{894},false,"unknown",1413,readyMap=1413},
+        [901]={10,14,17,0,"ffffffffffffffff",4,"Samophlange",{{2,5089,1}},{900},false,"unknown",1413,readyMap=1413},
+        [902]={10,16,17,0,"ffffffffffffffff",5,"Samophlange",{{2,5054,1}},{901},2035,"handoff",1413,readyMap=1413},
+        [887]={9,14,17,0,"ffffffffffffffff",4,"Southsea Freebooters",{{1,3381,12},{1,3382,6}},{},1585,"work",1413,readyMap=1413,killWork=18},
+        [890]={9,14,17,0,"ffffffffffffffff",1,"The Missing Shipment",{{2,5080,1}},{887},164,"handoff",1413,readyMap=1413},
+        [892]={9,14,17,0,"ffffffffffffffff",1,"The Missing Shipment",{{2,5080,1}},{890},164,"handoff",1413,readyMap=1413},
+        [888]={9,16,17,0,"ffffffffffffffff",5,"Stolen Booty",{{2,5076,1},{2,5077,1}},{892},false,"unknown",1413,readyMap=1413},
+        [865]={13,18,17,0,"ffffffffffffffff",5,"Raptor Horns",{{2,5055,5}},{},2341,"work",1413,readyMap=1413,dropWork={5055,5,24927,70621}},
+        [896]={13,18,17,0,"ffffffffffffffff",6,"Miner's Fortune",{{2,5097,1}},{},false,"unknown",1413,readyMap=1413},
+        [97253]={9,15,17,0,"ffffffffffffffff",5,"Parts and Pieces",{{2,277331,5}},{},1123,"work",1413,readyMap=1413,objectWork={277331,5}},
+        -- Real egg collection and engineer referral are in Stonetalon;
+        -- raw Barrens zone IDs describe the pickup, not their work.
+        [1069]={15,20,17,0,"ffffffffffffffff",6,"Deepmoss Spider Eggs",{{2,5570,15}},{},false,"unknown",1442,1413,readyMap=1413},
+        [1483]={16,21,17,0,"ffffffffffffffff",2,"Ziz Fizziks",{},{},false,"unknown",1442,1413,readyMap=1442},
+    }
+    function AT.GetLevelGuideNeutralStoryForecast(q,d,build)
+        local r=build==71619 and rows[q]
+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
+            and d[5]==r[5] and d[6]==r[6] and d[7]==1 and d[8]==0 and d[9]==r[7]
+            and type(d[10])=="table" and #d[10]==#r[8]) then return end
+        for i,o in ipairs(r[8]) do
+            local v=d[10][i]
+            if type(v)~="table" or v[1]~=o[1] or v[2]~=o[2] or v[3]~=o[3] then return end
+        end
+        return r
+    end
+    function AT.GetLevelGuideNeutralStoryForecastEdges()
+        local data,edges=AT.ForeverLevelGuideQuests or {},{}
+        for q,r in pairs(rows) do
+            if AT.GetLevelGuideNeutralStoryForecast(q,data[q],71619) then
+                for _,parent in ipairs(r[9]) do
+                    if AT.GetLevelGuideNeutralStoryForecast(parent,data[parent],71619) then
+                        edges[#edges+1]={from=parent,to=q,kind="hard_all",optionSide=0,targetSide=0}
+                    end
+                end
+            end
+        end
+        return edges
+    end
+end
+
 -- Project only signed Guide relationships into the read-only catalog. A
 -- faction-specific alternative is a separate branch, not another required turn-in.
 function AT.GetLevelGuideQuestSearchOutdoorEdges()
@@ -1680,6 +1739,7 @@ function AT.GetLevelGuideQuestSearchOutdoorEdges()
     for _,edge in ipairs(AT.GetLevelGuideDarrowshireForecastEdges and AT.GetLevelGuideDarrowshireForecastEdges() or {}) do edges[#edges+1]=edge end
     for _,edge in ipairs(AT.GetLevelGuideZinMalorForecastEdges and AT.GetLevelGuideZinMalorForecastEdges() or {}) do edges[#edges+1]=edge end
     for _,edge in ipairs(AT.GetLevelGuideAllianceStoryForecastEdges and AT.GetLevelGuideAllianceStoryForecastEdges() or {}) do edges[#edges+1]=edge end
+    for _,edge in ipairs(AT.GetLevelGuideNeutralStoryForecastEdges and AT.GetLevelGuideNeutralStoryForecastEdges() or {}) do edges[#edges+1]=edge end
     for _,edge in ipairs(AT.GetLevelGuideDustwallowForecastEdges and AT.GetLevelGuideDustwallowForecastEdges() or {}) do edges[#edges+1]=edge end
     for _,edge in ipairs(AT.GetLevelGuideCentaurForecastEdges and AT.GetLevelGuideCentaurForecastEdges() or {}) do edges[#edges+1]=edge end
     return edges
@@ -2283,7 +2343,10 @@ do
         [286]={20,25,11,"ffffffffffffffff",4,"Return the Statuette",{{2,2625,1}},1437,285,98189,1453},
         [98189]={20,25,11,"55155555b1354c4d",1,"Return the Statuette",{{2,279589,1}},1437,286,98190,1453},
         [98190]={20,25,1519,"55155555b1354c4d",1,"A Friend of the Family",{{2,279595,1}},1437,98189,98191,1453},
-        [98191]={20,25,1519,"55155555b1354c4d",5,"A Friend of the Family",{{2,279598,1}},1437,98190,0,1453},
+        [98191]={20,25,1519,"55155555b1354c4d",5,"A Friend of the Family",{{2,279598,1}},1437,98190,98219,1453},
+        -- Its recipient is Southshore, not a Stormwind leveling zone.
+        -- The real cross-zone trip is unmeasured; this is only a census.
+        [98219]={20,30,1519,"55155555b1354c4d",1,"The Shamed Lieutenant",{},1424,98191,0,1453},
         [317]={2,6,1,"ffffffffffffffff",6,"Stocking Jetsteam",{{2,769,4},{2,6952,2}},1426,0,318,0},
         [318]={2,7,1,"ffffffffffffffff",2,"Evershine",{},1426,317,319,0},
         [319]={2,8,1,"ffffffffffffffff",4,"A Favor for Evershine",{{1,1196,6},{1,1127,8},{1,1201,8}},1426,318,320,0},
@@ -2414,6 +2477,62 @@ end
 -- and supplied-item handoff versus uncertain travel/patrol are separate.
 do
     local rows={
+        -- Crown of Will: five exact current 71619 authored stages.
+        -- https://questing.wiki/wow-forever/quests/series/495/
+        -- https://questing.wiki/wow-forever/zones/objectives/1416/
+        -- The city referral and supplied Crown return support the actual
+        -- Alterac work chapter, not an Undercity or Hillsbrad ranking.
+        -- All three Mauler/lieutenant/Mug'Thol stages are native elite:
+        -- do not invent combat/drop duration or solo completion.
+        [495]={34,39,1497,0,1,"The Crown of Will",{},{},1416,"handoff",1823,false},
+        [518]={34,39,267,1,4,"The Crown of Will",{{1,2254,14}},{495},1416,"unknown",0,false},
+        [519]={34,41,267,1,5,"The Crown of Will",{{2,3550,1},{2,3551,1},{2,3552,1}},{518},1416,"unknown",0,false},
+        [520]={34,43,267,1,6,"The Crown of Will",{{2,3553,1},{2,3554,1}},{519},1416,"unknown",0,false},
+        [521]={34,43,267,0,5,"The Crown of Will",{{2,3554,1}},{520},1416,"handoff",1823,false},
+        -- Lydon's three independent series: 8 native 71619 identities,
+        -- 524 archived 71309 corroborated by current individual Forever
+        -- quest and current 517 native successor. No cross-series edge.
+        -- https://questing.wiki/wow-forever/quests/series/496/
+        -- https://questing.wiki/wow-forever/quests/series/501/
+        -- https://questing.wiki/wow-forever/quests/series/509/
+        -- 502 native XP multiplier is 2; supplied items are handoffs.
+        -- 515 exact native item 3388 is Lesser, despite quest text saying
+        -- Strong. 517 is elite; unknown group/inside acquisition duration.
+        -- Collect rows use evidence-backed bag-dependent work/approach.
+        [496]={19,22,267,0,1,"Elixir of Suffering",{{2,3476,10},{2,3477,1}},{},1424,"lydon-collect",678,false},
+        [499]={19,22,267,0,5,"Elixir of Suffering",{{2,3495,1}},{496},1424,"handoff",0,false},
+        [501]={21,24,267,0,5,"Elixir of Pain",{{2,3496,10}},{},1424,"lydon-collect",915,false},
+        [502]={21,24,267,0,4,"Elixir of Pain",{{2,3497,1}},{501},1424,"handoff",984,false,2},
+        [509]={24,28,267,0,5,"Elixir of Agony",{{2,3502,6}},{},1424,"lydon-collect",1787,false},
+        [513]={24,28,267,0,3,"Elixir of Agony",{{2,3506,1}},{509},1424,"handoff",1947,false},
+        [515]={24,30,267,0,6,"Elixir of Agony",{{2,3508,1},{2,3388,1},{2,3509,5},{2,3510,5}},{513},1424,"lydon-collect",5167,false},
+        [517]={24,30,267,1,3,"Elixir of Agony",{{2,3517,1}},{515},1424,"unknown",0,false},
+        [524]={24,30,267,0,7,"Elixir of Agony",{{2,3520,1}},{517},1424,"handoff",46,false},
+        -- Battle of Hillsbrad: all seven exact current 71619 stages.
+        -- https://questing.wiki/wow-forever/quests/series/527/
+        -- https://questing.wiki/wow-forever/zones/objectives/1424/
+        -- https://zephras.com/forever/enUS/object/1736/
+        -- https://zephras.com/forever/enUS/object/1761/
+        -- Round-trip direct field-chart approach estimates, fixed kill/
+        -- object workload (existing 0.5 kill, 1.25 item, 2.5 task model).
+        -- The elite Dun Garok stage has unknown group duration. The final
+        -- supplied commendation is a direct city handoff, not a drop.
+        [527]={19,24,267,0,5,"Battle of Hillsbrad",{{1,2266,6},{1,2360,6},{1,232,1},{1,2403,1}},{},1424,"combat",2120,7},
+        [528]={19,25,267,0,5,"Battle of Hillsbrad",{{1,2267,15}},{527},1424,"combat",2316,7.5},
+        [529]={19,26,267,0,5,"Battle of Hillsbrad",{{1,2404,1},{1,2265,4},{2,3564,1}},{528},1424,"combat",2308,3.75},
+        [532]={19,26,267,0,5,"Battle of Hillsbrad",{{1,2335,1},{1,2387,5},{3,0,1},{2,3657,1}},{529},1424,"combat",2320,6.75},
+        [539]={19,28,267,0,5,"Battle of Hillsbrad",{{1,2305,1},{1,2269,10}},{532},1424,"combat",2669,5.5},
+        [541]={19,30,267,1,5,"Battle of Hillsbrad",{{1,2344,10},{1,2345,8},{1,2346,4},{1,2304,1}},{539},1424,"unknown",0,false},
+        [550]={19,32,267,0,5,"Battle of Hillsbrad",{{2,3701,1}},{541},1424,"handoff",1828,false},
+        -- Excavation Site Horde chains. The exact current records use
+        -- the 2.2 multiplier; the relic's follow-up item is a distinct ID.
+        -- Required mainland referral and group dungeon work are separate;
+        -- no measured cross-continent/instance duration is available.
+        [95663]={24,31,16732,81,1,"Dragonmaw Rumors",{},{},1417,"unknown",0,false,2.2},
+        [95682]={24,31,16732,81,6,"Open the Maw",{{1,275045,2},{1,275044,4},{2,284844,1}},{95663},1437,"unknown",0,false,2.2},
+        [95664]={24,31,16732,81,2,"Elder Knowledge",{{2,270866,1}},{},1437,"unknown",0,false,2.2,"aa2aaaaa4e0ab3b2"},
+        [98823]={24,31,16732,81,6,"Earthen Echo",{{2,287958,1}},{95664},1437,"unknown",0,false,2.2,"aa2aaaaa4e0ab3b2",1412},
+        [95697]={24,31,16732,81,6,"Changing Tastes",{{2,271100,4}},{},1437,"unknown",0,false,2.2,"aa2aaaaa4e0ab3b2"},
         -- Hadrec's boat investigation and both ordinary follow-up branches.
         [437]={10,14,130,0,5,"The Dead Fields",{{2,3622,1},{3,0,1}},{},1421,"combat",1131},
         [438]={10,16,130,0,4,"The Decrepit Ferry",{},{437},1421,"handoff",651},
@@ -2456,7 +2575,7 @@ do
     function AT.GetLevelGuideHordeFieldHandoffForecast(q,d,build)
         local r=build==71619 and rows[q]
         if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
-            and d[5]=="ffffffffffffffff" and d[6]==r[5] and d[7]==1 and d[8]==0 and d[9]==r[6]
+            and d[5]==(r[14] or "ffffffffffffffff") and d[6]==r[5] and d[7]==(r[13] or 1) and d[8]==0 and d[9]==r[6]
             and type(d[10])=="table" and #d[10]==#r[7]) then return end
         for i,o in ipairs(r[7]) do
             local a=d[10][i]
@@ -2638,9 +2757,93 @@ end
 -- https://www.wowhead.com/forever/quest=951/mathystra-relics
 do
     local rows={
+        -- Phin's plague investigation: four exact native 71619 quests
+        -- plus archived final return 661 corroborated by the individual
+        -- Forever record and native 660 successor. 657 is a zero-XP
+        -- conversation, not an escort; 657→660 is corroborated by both
+        -- individual Forever prerequisite records, not title similarity.
+        -- https://questing.wiki/wow-forever/quests/series/659/
+        -- https://questing.wiki/wow-forever/quests/657/
+        -- https://questing.wiki/wow-forever/quests/660/
+        -- https://questing.wiki/wow-forever/quests/661/
+        -- Actual work in Arathi; Southshore referral/return are support.
+        -- Moving courier search and escort waves have unknown duration.
+        [659]={30,33,267,0,"ffffffffffffffff",3,"Hints of a New Plague?",{},{},2558,"handoff",1417,1424},
+        [658]={30,36,267,0,"ffffffffffffffff",5,"Hints of a New Plague?",{{2,4482,1}},{659},false,"unknown",1417,1417},
+        [657]={30,36,267,0,"ffffffffffffffff",0,"Hints of a New Plague?",{},{658},0,"handoff",1417,1417},
+        [660]={30,37,267,0,"ffffffffffffffff",5,"Hints of a New Plague?",{},{657},false,"unknown",1417,1417},
+        [661]={30,37,267,0,"ffffffffffffffff",6,"Hints of a New Plague?",{},{660},2558,"handoff",1417,1417},
+        -- The Missing Diplomat: 17 exact Alliance stages, three outdoor
+        -- story regions. City chapters are capital support for the associated
+        -- chain, never a ranked city. See Forever 1.60.1:
+        -- https://questing.wiki/wow-forever/quests/series/1274/
+        -- https://questing.wiki/wow-forever/quests/series/1250/
+        -- https://zephras.com/forever/enUS/quest/1274/
+        -- Direct same-world chart distances from current Forever contacts
+        -- are estimates, not route promises. Scripted fights, crate search,
+        -- sea crossing, exploration and moving final NPC have unknown effort.
+        [1274]={28,28,1519,0,"ffffffffffffffff",1,"The Missing Diplomat",{},{},532,"handoff",1431,1453},
+        [1241]={28,28,1519,0,"ffffffffffffffff",1,"The Missing Diplomat",{{2,5948,1}},{1274},480,"handoff",1431,1453},
+        [1242]={28,28,1519,0,"ffffffffffffffff",1,"The Missing Diplomat",{{2,5946,1}},{1241},220,"handoff",1431,1453},
+        [1243]={28,28,1519,0,"ffffffffffffffff",1,"The Missing Diplomat",{{2,5960,1}},{1242},2420,"handoff",1431,1453},
+        [1244]={28,30,1519,0,"ffffffffffffffff",5,"The Missing Diplomat",{{2,5947,1}},{1243},false,"unknown",1431,1431},
+        [1245]={28,30,1519,0,"ffffffffffffffff",1,"The Missing Diplomat",{{2,5947,1}},{1244},2420,"handoff",1431,1431},
+        [1246]={28,31,1519,0,"ffffffffffffffff",1,"The Missing Diplomat",{},{1245},225,"handoff",1437,1453},
+        [1447]={28,31,1519,0,"ffffffffffffffff",3,"The Missing Diplomat",{},{1246},false,"unknown",1437,1453},
+        [1247]={28,31,1519,0,"ffffffffffffffff",1,"The Missing Diplomat",{},{1447},225,"handoff",1437,1453},
+        [1248]={28,33,1519,0,"ffffffffffffffff",2,"The Missing Diplomat",{},{1247},5223,"handoff",1437,1453},
+        [1249]={28,33,1519,0,"ffffffffffffffff",3,"The Missing Diplomat",{},{1248},false,"unknown",1437,1437},
+        [1250]={28,33,1519,0,"ffffffffffffffff",1,"The Missing Diplomat",{},{1249},14,"handoff",1437,1437},
+        [1264]={28,33,1519,0,"ffffffffffffffff",3,"The Missing Diplomat",{},{1250},false,"unknown",1445,1437},
+        [1265]={28,35,1519,0,"ffffffffffffffff",1,"The Missing Diplomat",{{3,0,1}},{1264},false,"unknown",1445,1445},
+        [1266]={28,36,1519,0,"ffffffffffffffff",2,"The Missing Diplomat",{},{1265},1409,"handoff",1445,1445},
+        [1324]={28,38,1519,0,"ffffffffffffffff",4,"The Missing Diplomat",{},{1266},false,"unknown",1445,1445},
+        [1267]={28,38,1519,0,"ffffffffffffffff",7,"The Missing Diplomat",{},{1324},false,"unknown",1445,1445},
         -- Raene: two recorded series with corroborated 1023 -> 1024.
         -- https://questing.wiki/wow-forever/quests/series/991/
         -- https://questing.wiki/wow-forever/quests/series/1024/
+        -- Current Forest Song story: Kurothel's belongings can occur at
+        -- several sites. Unknown acquisition duration; only the paid
+        -- first stage unlocks the exact four-species followup. Current
+        -- shared rare Betrayer spawns make complete workload unknown.
+        [98417]={23,28,331,0,"55155555b1354c4d",4,"Vengeful Trail",{{2,281014,1}},{},false,"unknown",1440,readyMap=1440},
+        [98418]={23,30,331,0,"55155555b1354c4d",5,"Shared Fury",{{1,3754,5},{1,3755,5},{1,3757,5},{1,3752,5}},{98417},1172,"unknown",1440,readyMap=1440},
+        -- Independent object-start river necklace is supplied on
+        -- acceptance, not a random drop from the shared item catalog.
+        [98027]={22,26,331,0,"55155555b1354c4d",4,"Gleaming Crescent Necklace",{},{},3467,"handoff",1440,readyMap=1440},
+        -- Relara's five exact remedy stages. Ground objects and the
+        -- supplied cure are not random mob drops. The final named
+        -- creature is modeled from its current observed loot sample.
+        [1010]={20,20,331,0,"ffffffffffffffff",3,"Bathran's Hair",{{2,5437,5}},{},1151,"work",1440,readyMap=1440,objectWork={5437,5}},
+        [1020]={20,20,331,0,"ffffffffffffffff",6,"Orendil's Cure",{{2,5460,1}},{1010},811,"handoff",1440,readyMap=1440},
+        [1033]={20,22,331,0,"ffffffffffffffff",5,"Elune's Tear",{{2,5493,1}},{1020},1121,"work",1440,readyMap=1440,objectWork={5493,1}},
+        [1034]={20,23,331,0,"ffffffffffffffff",5,"The Ruins of Stardust",{{2,5494,5}},{1033},1383,"work",1440,readyMap=1440,objectWork={5494,5}},
+        [1035]={20,30,331,0,"ffffffffffffffff",6,"Fallen Sky Lake",{{2,5508,1}},{1034},3993,"work",1440,readyMap=1440,dropWork={5508,1,633,811}},
+        -- Gaxim's actual Stonetalon story splits into two independent
+        -- continental preparation chains. Both paid chains unlock both
+        -- operation quests; both paid operations unlock Kaela's update.
+        -- City and cross-continent workloads are not local quick XP.
+        [1070]={17,21,331,0,"ffffffffffffffff",3,"On Guard in Stonetalon",{},{},false,"unknown",1442,1440,readyMap=1442},
+        [1085]={17,21,331,0,"ffffffffffffffff",1,"On Guard in Stonetalon",{},{1070},21,"handoff",1442,readyMap=1442},
+        [1071]={17,21,406,0,"ffffffffffffffff",5,"A Gnome's Respite",{{1,3989,10},{1,3991,10}},{1085},1574,"work",1442,readyMap=1442,killWork=20},
+        [1072]={17,21,406,0,"ffffffffffffffff",3,"An Old Colleague",{},{1071},false,"unknown",1442,readyMap=1455},
+        [1073]={17,21,406,0,"ffffffffffffffff",5,"Ineptitude + Chemicals = Fun",{{2,2455,4},{2,2458,2}},{1072},false,"unknown",1442,1455,readyMap=1455},
+        [1074]={17,21,406,0,"ffffffffffffffff",3,"Ineptitude + Chemicals = Fun",{{2,5732,1}},{1073},false,"unknown",1442,1455,readyMap=1442},
+        [1075]={17,21,406,0,"ffffffffffffffff",3,"A Scroll from Mauren",{},{1071},false,"unknown",1442,readyMap=1453},
+        [1076]={17,21,406,0,"ffffffffffffffff",5,"Devils in Westfall",{{2,5669,1}},{1075},false,"unknown",1436,1453,readyMap=1453},
+        [1077]={17,21,406,0,"ffffffffffffffff",3,"Special Delivery for Gaxim",{{2,5731,1}},{1076},false,"unknown",1442,1453,readyMap=1442},
+        [1079]={17,22,406,0,"ffffffffffffffff",6,"Covert Ops - Alpha",{{2,5718,1}},{1074,1077},false,"unknown",1442,readyMap=1442},
+        [1080]={17,22,406,0,"ffffffffffffffff",6,"Covert Ops - Beta",{{2,5717,1}},{1074,1077},false,"unknown",1442,readyMap=1442},
+        [1091]={17,22,406,0,"ffffffffffffffff",1,"Kaela's Update",{{2,5717,1}},{1079,1080},19,"handoff",1442,readyMap=1442},
+        -- Current player reports and aggregate ember samples disagree
+        -- substantially. Do not invent a personal expected drop time.
+        [1083]={20,26,406,0,"ffffffffffffffff",5,"Enraged Spirits",{{2,5659,8}},{1091},0,"work",1442,readyMap=1442,carryWork={5659,8}},
+        [1084]={22,28,406,0,"ffffffffffffffff",5,"Wounded Ancients",{{2,5664,1}},{1091},2653,"work",1442,readyMap=1442,dropWork={5664,1,70,2084}},
+        [1082]={17,22,406,0,"ffffffffffffffff",3,"Update for Sentinel Thenysil",{},{1083,1084},false,"unknown",1440,1442,readyMap=1440},
+        [1081]={17,28,406,0,"ffffffffffffffff",7,"Reception from Tyrande",{},{1082},false,"unknown",1440,readyMap=1457},
+        -- Independent Mauren request involves a separate city delivery,
+        -- possible regional alternatives and unmeasured complete travel.
+        [1078]={17,26,406,0,"ffffffffffffffff",5,"Retrieval for Mauren",{{2,5675,8}},{},false,"unknown",1442,1453,readyMap=1453},
         [991]={18,19,331,0,"ffffffffffffffff",5,"Raene's Cleansing",{},{},988,"handoff"},
         [1023]={18,21,331,0,"ffffffffffffffff",4,"Raene's Cleansing",{{2,5463,1}},{991},false,"unknown"},
         [1024]={18,21,331,0,"ffffffffffffffff",3,"Raene's Cleansing",{{2,5463,1}},{1023},978,"handoff"},
@@ -2652,6 +2855,230 @@ do
         [1030]={18,28,331,0,"ffffffffffffffff",4,"Raene's Cleansing",{},{1029},1274,"handoff"},
         [1045]={18,30,331,0,"ffffffffffffffff",5,"Raene's Cleansing",{{1,3932,4},{2,5388,1}},{1030},false,"unknown"},
         [1046]={18,30,331,0,"ffffffffffffffff",6,"Raene's Cleansing",{{2,5388,1},{2,5462,1}},{1045},1274,"handoff"},
+        -- The Southshore coastal assignment is a single Alliance chain.
+        -- Fixed kills and current observed item drops are modeled separately.
+        -- Same-zone chart approach only; capital delivery travel unmeasured.
+        [536]={25,30,267,0,"ffffffffffffffff",4,"Down the Coast",{{1,2377,10},{1,2376,10}},{},1074,"work"},
+        [559]={25,32,267,0,"ffffffffffffffff",5,"Farren's Proof",{{2,3716,10}},{536},1323,"work"},
+        [560]={25,32,267,0,"ffffffffffffffff",1,"Farren's Proof",{{2,3717,1}},{559},58,"handoff"},
+        [561]={25,32,267,0,"ffffffffffffffff",1,"Farren's Proof",{},{560},58,"handoff"},
+        [562]={25,32,267,0,"ffffffffffffffff",4,"Stormwind Ho!",{{1,2369,10},{1,2371,10}},{561},787,"work"},
+        [563]={25,32,267,0,"ffffffffffffffff",6,"Reassignment",{{2,3721,1}},{562},false,"unknown"},
+        -- Abercrombie's Alliance story. Supplied errands are chart
+        -- handoffs, not drops. #254 is a repeatable while-active object
+        -- interaction, not a payable successor after #253 completion.
+        [165]={17,25,10,0,"ffffffffffffffff",3,"The Hermit",{},{},1312,"handoff"},
+        [148]={20,24,10,0,"ffffffffffffffff",2,"Supplies from Darkshire",{},{165},1311,"handoff"},
+        [149]={20,24,10,0,"ffffffffffffffff",2,"Ghost Hair Thread",{{2,1453,1}},{148},301,"handoff"},
+        [154]={20,24,10,0,"ffffffffffffffff",1,"Return the Comb",{{2,1518,1}},{149},301,"handoff"},
+        [157]={20,24,10,0,"ffffffffffffffff",4,"Deliver the Thread",{{2,1596,1}},{154},1311,"handoff"},
+        [158]={20,24,10,0,"ffffffffffffffff",2,"Zombie Juice",{},{157},1265,"handoff"},
+        [156]={20,24,10,0,"ffffffffffffffff",3,"Gather Rot Blossoms",{{2,1598,8}},{158},3042,"work"},
+        [159]={20,24,10,0,"ffffffffffffffff",3,"Juice Delivery",{{2,1451,1}},{156},1265,"handoff"},
+        [133]={20,27,10,0,"ffffffffffffffff",4,"Ghoulish Effigy",{{2,884,7}},{159},214,"work"},
+        [134]={20,30,10,0,"ffffffffffffffff",3,"Ogre Thieves",{{2,1349,1}},{133},1642,"work"},
+        [160]={20,30,10,0,"ffffffffffffffff",2,"Note to the Mayor",{{2,1637,1}},{134},1212,"handoff"},
+        [251]={20,30,10,0,"ffffffffffffffff",1,"Translate Abercrombie's Note",{{2,1637,1}},{160},27,"handoff"},
+        [401]={20,30,10,0,"ffffffffffffffff",4,"Wait for Sirra to Finish",{},{251},false,"unknown"},
+        [252]={20,30,10,0,"ffffffffffffffff",1,"Translation to Ello",{{2,1656,1}},{401},27,"handoff"},
+        [253]={20,30,10,1,"ffffffffffffffff",7,"Bride of the Embalmer",{{2,2382,1}},{252},false,"unknown"},
+        -- Greenwarden: #463 is an optional, missable referral.
+        -- The exact current sequence's combat chain begins at #276.
+        [463]={20,21,11,0,"ffffffffffffffff",3,"The Greenwarden",{},{},1950,"handoff"},
+        [276]={20,21,11,0,"ffffffffffffffff",4,"Tramping Paws",{{1,1007,15},{1,1008,10}},{},1742,"work"},
+        [277]={20,23,11,0,"ffffffffffffffff",5,"Fire Taboo",{{2,2611,9}},{276},0,"work"},
+        [275]={20,26,11,0,"ffffffffffffffff",6,"Blisters on the Land",{{1,1040,12}},{277},2757,"work"},
+        [98283]={22,30,11,1,"ffffffffffffffff",6,"Carnage",{{2,280331,1},{2,280330,1}},{275},false,"unknown"},
+        -- Independent dungeon branch after the outdoor hunt sequence.
+        -- Exact archived 71542 multiplier 1.95; do not synthesize a
+        -- current payout, measured group run, or prerequisite Carnage.
+        [95646]={24,31,16732,81,"55155555b1354c4d",6,"Horrors in the Highland",{{2,270180,1}},{275},false,"unknown",nil,nil,1.95},
+        -- Halloran's two skin branches. Current Forever player reports
+        -- identify Young Crocolisk Skins as the Highland Hides gate,
+        -- not the optional Daily Delivery or an unrelated giant-skin step.
+        [469]={18,21,11,0,"ffffffffffffffff",3,"Daily Delivery",{{2,3347,1}},{},1763,"handoff"},
+        [484]={18,22,11,0,"ffffffffffffffff",5,"Young Crocolisk Skins",{{2,3397,6}},{},876,"work"},
+        [471]={18,26,11,0,"ffffffffffffffff",5,"Apprentice's Duties",{{2,3348,6}},{484},2178,"work"},
+        [98815]={24,28,16732,81,"ffffffffffffffff",3,"Highland Hides",{{2,284845,4}},{484},false,"unknown"},
+        -- Halloran's later branch and Howin's independent assembly.
+        -- Crate delivery is a missable referral, not a paid gate to
+        -- Needling; Stoutfist's referral remains independent of Howin's
+        -- actual two required collection arms.
+        [98072]={19,27,11,0,"ffffffffffffffff",5,"Crocs of the Sky",{{2,279385,8}},{471},4222,"work",1437,readyMap=1437,dropWork={279385,8,4554,14253}},
+        [98240]={19,29,11,0,"55155555b1354c4d",3,"Crimson Crate Delivery",{{2,280099,1}},{98072},1729,"handoff",1437,readyMap=1437},
+        [98230]={22,29,11,0,"55155555b1354c4d",1,"This Land Was Their Land",{},{474,98223},1686,"handoff",1437,readyMap=1437},
+        [98245]={21,29,11,0,"55155555b1354c4d",5,"Razormaw Needling",{{2,280103,10}},{},2063,"work",1437,readyMap=1437,dropWork={280103,10,13445,27853}},
+        [98246]={21,29,11,0,"55155555b1354c4d",5,"Trying Times",{{2,280132,12}},{},false,"unknown",1437,readyMap=1437},
+        [98291]={22,30,11,1,"55155555b1354c4d",6,"Death to the Dragonmaw",{{1,271351,8},{1,271348,5},{1,271346,3}},{98245,98246},false,"unknown",1437,readyMap=1437},
+        [98297]={24,34,11,1,"55155555b1354c4d",5,"Stopping the Cycle",{{1,271373,1}},{98291},false,"unknown",1437,readyMap=1437},
+        [98300]={24,34,1537,0,"55155555b1354c4d",5,"Word to Ironforge",{{2,280392,1}},{98297},false,"unknown",1437,1437,readyMap=1455},
+        -- Two independent Excavation Site narratives. Caitlin's
+        -- cross-continent referral is optional/missable; actual dungeon
+        -- completion and return deliveries are exact paid dependencies.
+        [95737]={24,31,16732,81,"ffffffffffffffff",2,"Seeking Caitlin",{},{},false,"unknown",nil,nil,1.95},
+        [95647]={24,31,16732,81,"55155555b1354c4d",5,"Lost in the Thicket Things",{{3,0,1}},{},false,"unknown",nil,nil,1.95},
+        [95809]={24,31,16732,81,"55155555b1354c4d",6,"Heartwoven",{{2,270901,1}},{95647},false,"unknown",nil,nil,1.95},
+        [95772]={24,31,16732,81,"ffffffffffffffff",6,"Songblade Search",{},{},false,"unknown",nil,1433,1.95},
+        [95795]={24,31,16732,81,"ffffffffffffffff",6,"Fallen in the Fen",{},{95772},false,"unknown",nil,nil,1.95,1433},
+        -- Alliance relic payout: item starts after the final boss, then
+        -- supplied relic replacement is a separate paid delivery, not
+        -- another group run. Both exact native 71619 identities.
+        [95810]={24,31,16732,81,"55155555b1354c4d",2,"Lost Relic Carry",{{2,270865,1}},{},false,"unknown",nil,nil,1.95,1437},
+        [98824]={24,31,16732,81,"55155555b1354c4d",6,"Prehistoric Prism",{{2,287959,1}},{95810},false,"unknown",nil,nil,1.95},
+        -- Dun Algaz and Stoutfist branches: the two introductions
+        -- are optional and missable. Current Forever requires BOTH
+        -- War Banners and From the Ashes before the catapult assignment.
+        [468]={19,21,11,0,"ffffffffffffffff",1,"Report to Mountaineer Rockgar",{},{},727,"handoff",1432,1432},
+        [455]={19,21,11,0,"ffffffffffffffff",4,"The Algaz Gauntlet",{{1,2103,8},{1,2102,6},{3,0,1}},{},false,"unknown",1437,1432},
+        [473]={23,28,11,0,"55155555b1354c4d",1,"Report to Captain Stoutfist",{},{455},18,"handoff"},
+        [464]={23,28,11,0,"ffffffffffffffff",5,"War Banners",{{2,3337,8}},{},3044,"work"},
+        [98221]={23,28,11,0,"55155555b1354c4d",5,"From the Ashes",{{3,0,1},{3,0,1},{3,0,1},{3,0,1}},{},3440,"work"},
+        [465]={23,31,11,0,"ffffffffffffffff",4,"Nek'rosh's Gambit",{{2,3339,1}},{464,98221},1581,"work"},
+        [474]={23,32,11,1,"ffffffffffffffff",5,"Defeat Nek'rosh",{{2,3625,1}},{465},false,"unknown"},
+        -- The nearby book is interactable only while #474 remains active
+        -- and incomplete; completing #474 is not a prerequisite. Group
+        -- approach and hostile elite access have no measured solo time.
+        [98223]={23,31,11,0,"55155555b1354c4d",3,"Old Habits",{{2,280042,1}},{98221},false,"unknown",nil,nil,nil,nil,474},
+        -- Three distinct Ormer payouts; the named raptor is the
+        -- archived-but-currently corroborated third stage. Goaz fragments
+        -- are shared spawn objects, not four generic monster drops.
+        [294]={22,24,11,0,"ffffffffffffffff",5,"Ormer's Revenge",{{1,1020,10},{1,1021,10}},{},1450,"work"},
+        [295]={22,27,11,0,"ffffffffffffffff",5,"Ormer's Revenge",{{1,1022,10},{1,1023,10}},{294},576,"work"},
+        [296]={22,29,11,0,"ffffffffffffffff",6,"Ormer's Revenge",{{2,3638,1}},{295},599,"work"},
+        [299]={22,27,11,0,"ffffffffffffffff",5,"Uncovering the Past",{{2,2658,1},{2,2659,1},{2,2660,1},{2,2661,1}},{},false,"unknown"},
+        [98216]={23,31,11,1,"55155555b1354c4d",6,"Understanding Our Present",{{2,279993,1}},{299},false,"unknown"},
+        [98310]={24,32,11,1,"55155555b1354c4d",6,"Gleaning Our Future",{{2,280395,1},{2,280396,1},{2,280397,1},{2,280398,1}},{98216},false,"unknown"},
+        [98313]={24,32,1537,0,"ffffffffffffffff",1,"For Further Study",{{2,280403,1}},{98310},false,"unknown",1437,1437},
+        -- Dun Modr's parallel elite assignments and the four-stage
+        -- Thandol Span. Native 71619 has lower minimums than old
+        -- Classic guides. #647 has a 900-second deadline, not a measured
+        -- travel duration, and crosses zones from a bridge ledge.
+        [472]={25,30,11,0,"ffffffffffffffff",3,"Fall of Dun Modr",{},{},1917,"handoff"},
+        [303]={22,30,11,1,"ffffffffffffffff",5,"The Dark Iron War",{{1,1051,15},{1,1053,5},{1,1052,5},{1,1054,5}},{},false,"unknown"},
+        [304]={26,34,11,1,"ffffffffffffffff",6,"A Grim Task",{{2,3639,1}},{},false,"unknown"},
+        [631]={26,31,11,1,"ffffffffffffffff",5,"The Thandol Span",{},{},false,"unknown"},
+        [632]={26,31,11,0,"ffffffffffffffff",5,"The Thandol Span",{{2,4429,1}},{631},false,"unknown"},
+        [633]={26,31,11,0,"ffffffffffffffff",5,"The Thandol Span",{{3,0,1}},{632},false,"unknown",1417,1437},
+        [634]={28,31,11,0,"ffffffffffffffff",3,"Plea to the Alliance",{},{633},false,"unknown",1437},
+        [647]={28,30,11,0,"ffffffffffffffff",6,"MacKreel's Moonshine",{{2,4441,1}},{},false,"unknown",1437},
+        -- Third Fleet requires a real vendor consumable, not random
+        -- loot or a native quest payment. Undiscounted documented cost
+        -- is a conservative forecast only; no purchase is performed.
+        [288]={22,27,11,0,"ffffffffffffffff",1,"The Third Fleet",{{2,2594,1}},{},69,"work",nil,nil,nil,nil,nil,{2594,1500}},
+        [289]={22,29,11,0,"ffffffffffffffff",4,"The Cursed Crew",{{1,1157,13},{1,1158,5},{2,3619,1}},{288},false,"unknown"},
+        [290]={22,30,11,0,"ffffffffffffffff",3,"Lifting the Curse",{{2,2629,1}},{289},false,"unknown"},
+        [292]={22,30,11,0,"ffffffffffffffff",3,"The Eye of Paleth",{{2,2944,1}},{290},false,"unknown"},
+        [293]={22,30,11,0,"ffffffffffffffff",5,"Cleansing the Eye",{{2,2944,1}},{292},false,"unknown",1437},
+        -- Wetlands local collections: exact loot samples for two
+        -- random objectives; shared underwater piles and the guarded
+        -- flower/boat handoff have no reliable measured full duration.
+        [470]={19,24,11,0,"ffffffffffffffff",6,"Digging Through the Ooze",{{2,3349,1}},{},3143,"work"},
+        [98282]={20,22,11,0,"55155555b1354c4d",5,"Alchemical Hazards",{{2,280319,1}},{},3716,"work"},
+        [98197]={18,22,11,0,"55155555b1354c4d",5,"Spoils of War",{{2,279821,6},{2,279822,30}},{},false,"unknown"},
+        [98208]={22,29,11,0,"ffffffffffffffff",4,"Bloom of the Heavens",{{2,279915,1}},{},false,"unknown"},
+        [98209]={22,29,11,0,"ffffffffffffffff",3,"Bloom of the Heavens",{{2,279924,1}},{98208},false,"unknown",1437,readyMap=1439},
+        -- Two cross-zone supplied-item referrals, plus Tarrel/Merrin
+        -- excavation handoffs. Unrequited Love is a missable breadcrumb
+        -- rather than a hard prerequisite for the local investigation.
+        [98459]={18,21,11,0,"55155555b1354c4d",1,"A Lack of Virtue",{{2,281240,1}},{},false,"unknown",1437,1424,readyMap=1437},
+        [98461]={18,21,11,0,"55155555b1354c4d",1,"Unrequited Love",{{2,281243,1}},{},false,"unknown",1437,1439,readyMap=1437},
+        [305]={21,24,11,0,"ffffffffffffffff",3,"In Search of the Excavation Team",{},{},false,"unknown"},
+        [306]={21,24,11,0,"ffffffffffffffff",2,"In Search of the Excavation Team",{{2,2639,1}},{305},false,"unknown"},
+        -- Distinct source/destination charts and optional referral. Escort,
+        -- inter-zone transportation and poorly sampled artifact collection
+        -- cannot be treated as a quick generic conversation or kill.
+        [730]={14,14,1657,0,"ffffffffffffffff",3,"Trouble In Darkshore?",{},{},false,"unknown",1439,1457,readyMap=1439},
+        [729]={15,20,148,0,"ffffffffffffffff",4,"The Absent Minded Prospector",{},{},1831,"handoff",1439,readyMap=1439},
+        [731]={15,20,148,0,"ffffffffffffffff",6,"The Absent Minded Prospector",{},{729},false,"unknown",1439,readyMap=1439},
+        [741]={15,20,148,0,"ffffffffffffffff",4,"The Absent Minded Prospector",{{2,4654,1}},{731},false,"unknown",1439,readyMap=1457},
+        [942]={15,20,148,0,"ffffffffffffffff",5,"The Absent Minded Prospector",{{2,4654,1}},{741},false,"unknown",1437,1457,readyMap=1437},
+        [943]={15,24,11,0,"ffffffffffffffff",6,"The Absent Minded Prospector",{{2,5233,1},{2,5234,1}},{942},1344,"work",1437,readyMap=1437,dropWork={5233,1,460,15414,5234}},
+        -- Bashal'Aran exact current four-stage chain. Chart effort is
+        -- a census estimate over documented surface points, not navigation.
+        [954]={7,12,148,0,"ffffffffffffffff",4,"Bashal'Aran",{},{},475,"handoff",1439,readyMap=1439},
+        [955]={7,12,148,0,"ffffffffffffffff",5,"Bashal'Aran",{{2,5336,8}},{954},121,"work",1439,readyMap=1439,dropWork={5336,8,6984,23059}},
+        [956]={7,13,148,0,"ffffffffffffffff",5,"Bashal'Aran",{{2,5338,1}},{955},336,"work",1439,readyMap=1439,dropWork={5338,1,2013,8487}},
+        [957]={7,13,148,0,"ffffffffffffffff",4,"Bashal'Aran",{{3,0,1}},{956},2239,"handoff",1439,readyMap=1439},
+        -- Glynda's three exact stages: survey, fill supplied tube and
+        -- use at the crystal, then report. The archive-only final row is
+        -- independently corroborated by the current quest record and
+        -- q4812's native next pointer. No random drop workload.
+        [4811]={12,14,148,0,"ffffffffffffffff",3,"The Red Crystal",{{3,0,1}},{},1340,"handoff",1439,readyMap=1439},
+        [4812]={12,14,148,0,"ffffffffffffffff",3,"As Water Cascades",{{2,14339,1}},{4811},682,"handoff",1439,readyMap=1439},
+        [4813]={12,14,148,0,"ffffffffffffffff",5,"The Fragments Within",{},{4812},670,"handoff",1439,readyMap=1439},
+        -- Optional Stormwind boat referral is not an eligibility gate for
+        -- the independent underwater two-lockbox objective.
+        [97894]={13,17,148,0,"55155555b1354c4d",3,"Business in Auberdine",{},{},false,"unknown",1439,1453,readyMap=1439},
+        [982]={13,17,148,0,"ffffffffffffffff",5,"Deep Ocean, Vast Sea",{{2,12191,1},{2,12192,1}},{},false,"work",1439,readyMap=1439},
+        -- Terenthis branches immediately after the scouting credit.
+        -- The two Volcor escapes are mutually exclusive, and either paid
+        -- alternative unlocks the independent Ashenvale referral.
+        [984]={10,14,148,0,"ffffffffffffffff",4,"How Big a Threat?",{{1,277995,1}},{},891,"handoff",1439,readyMap=1439},
+        [985]={10,14,148,0,"ffffffffffffffff",5,"How Big a Threat?",{{1,2167,8},{1,2324,5}},{984},1155,"work",1439,readyMap=1439,killWork=13},
+        [986]={10,20,148,0,"ffffffffffffffff",5,"A Lost Master",{{2,5386,5}},{985},3403,"work",1439,readyMap=1439,dropWork={5386,5,4503,9439}},
+        [993]={10,20,148,0,"ffffffffffffffff",3,"A Lost Master",{{2,5387,1}},{986},false,"unknown",1439,readyMap=1439},
+        [994]={10,22,148,0,"ffffffffffffffff",5,"Escape Through Force",{},{993},false,"unknown",1439,readyMap=1439},
+        [995]={10,20,148,0,"ffffffffffffffff",3,"Escape Through Stealth",{},{993},false,"unknown",1439,readyMap=1439},
+        [990]={15,19,331,0,"ffffffffffffffff",2,"Trek to Ashenvale",{},{994,995},false,"unknown",1440,1439,readyMap=1440,anyGroup="volcor:990"},
+        [4761]={11,15,148,0,"ffffffffffffffff",1,"Thundris Windweaver",{},{984},198,"handoff",1439,readyMap=1439},
+        [4762]={11,15,148,0,"ffffffffffffffff",4,"The Cliffspring River",{{2,12349,1}},{4761},2164,"handoff",1439,readyMap=1439},
+        [4763]={15,18,148,0,"ffffffffffffffff",6,"The Blackwood Corrupted",{{2,12355,1}},{4762},false,"unknown",1439,readyMap=1439},
+        -- Independent Ameth'Aran and coastal errands. The same outing
+        -- can cover multiple quests, but timings are conservative
+        -- per-quest surface estimates; never fabricate a shared route.
+        [953]={9,12,148,0,"ffffffffffffffff",5,"The Fall of Ameth'Aran",{{3,0,1},{3,0,1}},{},613,"handoff",1439,readyMap=1439},
+        [958]={9,12,148,0,"ffffffffffffffff",5,"Tools of the Highborne",{{2,5360,7}},{},1751,"work",1439,readyMap=1439,dropWork={5360,7,2753,9400}},
+        [963]={11,16,148,0,"ffffffffffffffff",4,"For Love Eternal",{{2,5382,1}},{},1680,"work",1439,readyMap=1439,dropWork={5382,1,2146,2313}},
+        [98025]={10,13,148,0,"55155555b1354c4d",6,"WANTED: Jai'vhanel",{{2,281038,1}},{},1582,"work",1439,readyMap=1439,dropWork={281038,1,2482,2657}},
+        [1138]={15,17,148,0,"ffffffffffffffff",5,"Fruit of the Sea",{{2,12237,6}},{},1114,"work",1439,readyMap=1439,dropWork={12237,6,6083,17761}},
+        -- Item-start elite summon requires precursor fragment work, a
+        -- stone and spawned encounter; no measured complete duration.
+        [98028]={17,21,148,0,"55155555b1354c4d",5,"Baron Marinous",{{2,279275,1}},{},false,"unknown",1439,readyMap=1439},
+        -- Trap/escort credit cannot be treated as a kill. Only the
+        -- second quest has exact fixed kills and a surface chart effort.
+        [2118]={10,14,148,0,"ffffffffffffffff",5,"Plagued Lands",{{3,0,1}},{},false,"unknown",1439,readyMap=1439},
+        [2138]={10,16,148,0,"ffffffffffffffff",5,"Cleansing of the Infected",{{1,2164,20}},{2118},1191,"work",1439,readyMap=1439,killWork=20},
+        [2139]={10,18,148,0,"ffffffffffffffff",5,"Tharnariun's Hope",{{1,6788,1}},{2138},false,"unknown",1439,readyMap=1439},
+        -- A rare book drop plus a cross-continent capital hand-in. The
+        -- acquisition zone is Darkshore but actual Ironforge payout
+        -- must not become outdoor leveling XP or a dungeon quest.
+        [968]={10,18,148,0,"55155555b1354c4d",6,"The Powers Below",{{2,5352,1}},{},false,"unknown",1439,readyMap=1455},
+        -- Two required Washed Ashore quests precede nine independent
+        -- beach-object deliveries. Each supplied item has a distinct
+        -- object start; matching bag item IDs are not start evidence.
+        -- Only exact local hub-to-object surface estimates, never a
+        -- shared route. The second acquisition is underwater.
+        [3524]={11,13,148,0,"ffffffffffffffff",4,"Washed Ashore",{{2,12242,1}},{},464,"handoff",1439,readyMap=1439},
+        [4681]={11,14,148,0,"ffffffffffffffff",5,"Washed Ashore",{{2,12289,1}},{3524},false,"unknown",1439,readyMap=1439},
+        [4722]={11,13,148,0,"ffffffffffffffff",3,"Beached Sea Turtle",{{2,12289,1}},{4681},1451,"handoff",1439,readyMap=1439},
+        [4723]={11,13,148,0,"ffffffffffffffff",3,"Beached Sea Creature",{{2,12242,1}},{4681},1414,"handoff",1439,readyMap=1439},
+        [4725]={12,15,148,0,"ffffffffffffffff",3,"Beached Sea Turtle",{{2,12292,1}},{4681},2400,"handoff",1439,readyMap=1439},
+        [4727]={12,15,148,0,"ffffffffffffffff",3,"Beached Sea Turtle",{{2,12289,1}},{4681},3225,"handoff",1439,readyMap=1439},
+        [4728]={12,14,148,0,"ffffffffffffffff",3,"Beached Sea Creature",{{2,12242,1}},{4681},2211,"handoff",1439,readyMap=1439},
+        [4730]={12,16,148,0,"ffffffffffffffff",3,"Beached Sea Creature",{{2,12242,1}},{4681},3116,"handoff",1439,readyMap=1439},
+        [4731]={13,19,148,0,"ffffffffffffffff",3,"Beached Sea Turtle",{{2,12292,1}},{4681},3389,"handoff",1439,readyMap=1439},
+        [4732]={13,19,148,0,"ffffffffffffffff",3,"Beached Sea Turtle",{{2,12289,1}},{4681},3564,"handoff",1439,readyMap=1439},
+        [4733]={13,19,148,0,"ffffffffffffffff",3,"Beached Sea Creature",{{2,12242,1}},{4681},3716,"handoff",1439,readyMap=1439},
+        -- The coastal capstone is available only after all nine paid
+        -- beach object branches, not any single completed branch.
+        [87760]={15,20,148,0,"ffffffffffffffff",5,"Holy Diver",{{2,280686,1}},{4722,4723,4725,4727,4728,4730,4731,4732,4733},false,"unknown",1439,readyMap=1439},
+        -- Onu's two independent late branches use distinct exact gates.
+        -- Carrying an eye bypasses random acquisition, not its delivery.
+        [98042]={12,17,148,0,"ffffffffffffffff",5,"It's All Fun and Games Until...",{{2,279279,1}},{949},2109,"work",1439,readyMap=1439,dropWork={279279,1,681,14895,carryYards=2010}},
+        [98013]={12,20,148,0,"ffffffffffffffff",5,"Swelling Forces",{{1,2181,12},{1,2182,8},{1,2183,6}},{950},5295,"work",1439,readyMap=1439,killWork=26},
+        -- The fish are tradable, so a profession lock would wrongly
+        -- exclude characters carrying the exact six. Unmeasured fishing
+        -- skill/cast acquisition is not a generic one-item workload.
+        [1141]={10,14,148,0,"ffffffffffffffff",5,"The Family and the Fishing Pole",{{2,12238,6}},{},0,"work",1439,readyMap=1439,carryWork={12238,6}},
+        -- Independent escorts/defense are work in Darkshore with actual
+        -- Ashenvale turn-ins. A timer limit, wave count or supplied horn
+        -- is not a measured complete duration.
+        [945]={10,18,148,0,"ffffffffffffffff",5,"Therylune's Escape",{},{},false,"unknown",1439,readyMap=1440},
+        [5321]={17,20,148,0,"ffffffffffffffff",5,"The Sleeper Has Awakened",{{2,13536,1},{3,0,1}},{},false,"unknown",1439,readyMap=1440},
+        [5713]={10,15,148,0,"ffffffffffffffff",5,"One Shot. One Kill.",{},{},false,"unknown",1439,readyMap=1440},
+        -- Murkdeep only appears after camp clearing and waves; the final
+        -- single kill objective does not describe the complete workload.
+        [4740]={15,18,148,0,"ffffffffffffffff",6,"WANTED: Murkdeep!",{{1,10323,1}},{},false,"unknown",1439,readyMap=1439},
         [947]={12,17,148,0,"ffffffffffffffff",5,"Cave Mushrooms",{{2,5271,5},{2,5270,1}},{},2508,"work"},
         [948]={12,17,148,0,"ffffffffffffffff",3,"Onu",{},{947},1492,"handoff"},
         [944]={12,17,148,0,"ffffffffffffffff",3,"The Master's Glaive",{},{948},539,"handoff"},
@@ -2689,7 +3116,7 @@ do
         [270]={20,29,10,0,"ffffffffffffffff",3,"The Doomed Fleet",{},{269},5008,"handoff"},
         [321]={20,29,10,0,"ffffffffffffffff",2,"Lightforge Iron",{},{270},119,"work"},
         [324]={20,29,10,0,"ffffffffffffffff",4,"The Lost Ingots",{{2,2702,5}},{321},false,"unknown"},
-        [322]={20,29,10,0,"ffffffffffffffff",3,"Blessed Arm",{{2,2712,1}},{324,526},4822,"handoff"},
+        [322]={20,29,10,0,"ffffffffffffffff",3,"Blessed Arm",{{2,2712,1}},{324,526},4822,"handoff",anyGroup="lightforge:322"},
         [325]={20,29,10,0,"ffffffffffffffff",2,"Armed and Ready",{{2,7297,1}},{322},1939,"handoff"},
         [55]={20,32,10,1,"ffffffffffffffff",7,"Morbent Fel",{{1,1200,1},{2,7297,1}},{325},false,"unknown"},
         [526]={20,29,10,0,"ffffffffffffffff",4,"Lightforge Ingots",{{2,2702,5}},{321},false,"unknown"},
@@ -2698,7 +3125,7 @@ do
     function AT.GetLevelGuideAllianceStoryForecast(q,d,build)
         local r=build==71619 and rows[q]
         if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
-            and d[5]==r[5] and d[6]==r[6] and d[7]==1 and d[8]==0 and d[9]==r[7]
+            and d[5]==r[5] and d[6]==r[6] and d[7]==(r[14] or 1) and d[8]==0 and d[9]==r[7]
             and type(d[10])=="table" and #d[10]==#r[8]) then return end
         for i,o in ipairs(r[8]) do
             local v=d[10][i]
@@ -2706,18 +3133,45 @@ do
         end
         return r
     end
+    local activeParents={}
     for q,r in pairs(rows) do
         for _,parent in ipairs(r[9]) do
             children[parent]=children[parent] or {};children[parent][#children[parent]+1]=q
         end
+        if r[16] then activeParents[r[16]]=true end
+    end
+    function AT.GetLevelGuideAllianceStoryActiveParent(q,d,build)
+        return activeParents[q] and AT.GetLevelGuideAllianceStoryForecast(q,d,build)
     end
     function AT.IsLevelGuideAllianceStoryPast(q,d,build,data,done,held,listed)
-        if not AT.GetLevelGuideAllianceStoryForecast(q,d,build) then return false end
+        local story=AT.GetLevelGuideAllianceStoryForecast(q,d,build)
+        if not story then return false end
         local function active(v)
             return AT.GetLevelGuideAllianceStoryForecast(v,data[v],build)
                 and (done(v)==true or held[v] or listed[v])
         end
         if (q==324 or q==526) and active(q==324 and 526 or 324) then return true end
+        if q==463 then
+            for _,v in ipairs({276,277,275,98283,95646}) do if active(v) then return true end end
+        end
+        if q==95737 and (active(95647) or active(95809)) then return true end
+        -- Direct current reports confirm these optional introductions
+        -- vanish after their successors are held/completed. Native held
+        -- or actual offered quests still bypass prospective retirement.
+        if q==469 and (active(484) or active(471) or active(98815)) then return true end
+        if q==98461 and (active(305) or active(306)) then return true end
+        if q==730 and (active(729) or active(731) or active(741) or active(942) or active(943)) then return true end
+        if q==98240 then
+            for _,v in ipairs({98245,98291,98297,98300}) do
+                if AT.GetLevelGuideAllianceStoryForecast(v,data[v],build)
+                    and done(v)==true and not (held[v] or listed[v]) then return true end
+            end
+        end
+        if q==468 and (active(455) or active(473)) then return true end
+        if q==473 and (active(464) or active(98221) or active(465) or active(474)) then return true end
+        local activeParent=story[16]
+        if activeParent and AT.GetLevelGuideAllianceStoryForecast(activeParent,data[activeParent],build)
+            and done(activeParent)==true then return true end
         local visited={}
         local function later(v)
             for _,child in ipairs(children[v] or {}) do
@@ -2731,12 +3185,38 @@ do
     end
     function AT.GetLevelGuideAllianceStoryForecastEdges()
         local data,edges=AT.ForeverLevelGuideQuests or {},{}
+        if AT.GetLevelGuideAllianceStoryForecast(463,data[463],71619)
+            and AT.GetLevelGuideAllianceStoryForecast(276,data[276],71619) then
+            edges[#edges+1]={from=463,to=276,kind="breadcrumb",optionSide=1,targetSide=1}
+        end
+        if AT.GetLevelGuideAllianceStoryForecast(469,data[469],71619)
+            and AT.GetLevelGuideAllianceStoryForecast(484,data[484],71619) then
+            edges[#edges+1]={from=469,to=484,kind="breadcrumb",optionSide=1,targetSide=1}
+        end
+        if AT.GetLevelGuideAllianceStoryForecast(95737,data[95737],71619)
+            and AT.GetLevelGuideAllianceStoryForecast(95647,data[95647],71619) then
+            edges[#edges+1]={from=95737,to=95647,kind="breadcrumb",optionSide=1,targetSide=1}
+        end
+        if AT.GetLevelGuideAllianceFieldForecast(98219,data[98219],71619) then
+            if AT.GetLevelGuideAllianceFieldForecast(98191,data[98191],71619) then
+                edges[#edges+1]={from=98191,to=98219,kind="hard_all",optionSide=1,targetSide=1}
+            end
+            if AT.GetLevelGuideAllianceStoryForecast(536,data[536],71619) then
+                edges[#edges+1]={from=98219,to=536,kind="breadcrumb",optionSide=1,targetSide=1}
+            end
+        end
+        for _,pair in ipairs({{468,455},{473,464},{473,98221},{472,304},{98461,305},{730,729},{98240,98245},{97894,982}}) do
+            if AT.GetLevelGuideAllianceStoryForecast(pair[1],data[pair[1]],71619)
+                and AT.GetLevelGuideAllianceStoryForecast(pair[2],data[pair[2]],71619) then
+                edges[#edges+1]={from=pair[1],to=pair[2],kind="breadcrumb",optionSide=1,targetSide=1}
+            end
+        end
         for q,r in pairs(rows) do
             if AT.GetLevelGuideAllianceStoryForecast(q,data[q],71619) then
                 for _,parent in ipairs(r[9]) do
                     if AT.GetLevelGuideAllianceStoryForecast(parent,data[parent],71619) then
-                        edges[#edges+1]={from=parent,to=q,kind=q==322 and "hard_any" or "hard_all",
-                            group=q==322 and "lightforge:322" or nil,optionSide=1,targetSide=1}
+                        edges[#edges+1]={from=parent,to=q,kind=r.anyGroup and "hard_any" or "hard_all",
+                            group=r.anyGroup,optionSide=1,targetSide=1}
                     end
                 end
             end
@@ -3103,6 +3583,10 @@ do
         [2923]={20,26,133,"Tinkmaster Overspark",{},1,1455,1453,"Gnomeregan","referral",2922},
         [2925]={24,30,133,"Klockmort's Essentials",{},1,1455,1457,"Gnomeregan","referral",2924},
         [2931]={25,28,133,"Castpipe's Task",{},1,1455,1442,"Gnomeregan","referral",2930},
+        -- Exact native 71619 dungeon-tagged breadcrumb travels from
+        -- Astranaar to Menethil; no instance run or measured sea crossing.
+        [95737]={24,31,16732,"Seeking Caitlin",{},1,1440,1437,"Excavation Site: Wetlands","referral",95647},
+        [95663]={24,31,16732,"Dragonmaw Rumors",{},2,1417,1437,"Excavation Site: Wetlands","referral",95682},
         -- Techbot is a level-26 elite in the Train Depot, outside the instance.
         [2922]={20,26,133,"Save Techbot's Brain!",{{2,9277,1}},1,1426,1455,"Gnomeregan","group",0},
         -- Two supplied-satchel deliveries after Krol'dok; no second run.
@@ -4815,6 +5299,8 @@ function AT.GetLevelGuideExactForecastFaction(q,d,build)
     local dust=AT.GetLevelGuideDustwallowForecast(q,d,build)
     if dust then return dust[12] end
     if AT.GetLevelGuideAllianceStoryForecast(q,d,build) then return 1 end
+    local hordeField=AT.GetLevelGuideHordeFieldHandoffForecast(q,d,build)
+    if hordeField and hordeField[12]~=nil then return 2 end
     local row=build==71619 and forecastQuestSide71619[q]
     if row and d and d[1]==row[1] and d[2]==row[2] and d[3]==row[3]
         and d[4]==row[4] and d[5]==row[5] and d[9]==row[6] then return row[7] end
@@ -4917,6 +5403,12 @@ function AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,f
     if d then
         local mask=field(d,5)
         local cm=field(d,8)
+        -- Eliza's grave interaction is repeatable and requires #253
+        -- active, not completed. Its beta record has no XP payout.
+        -- Keep native offers/quest-log behavior; never rank it as a quest.
+        if q==254 and d[1]==20 and d[2]==35 and d[3]==10 and d[4]==0
+            and mask=="ffffffffffffffff" and d[6]==0 and d[7]==1
+            and cm==0 and d[9]=="Digging Through the Dirt" and type(d[10])=="table" and #d[10]==0 then return false end
         if side~=1 and AT.GetLevelGuideAllianceFieldForecast(q,d,71619) then return false end
         if side~=1 and AT.GetLevelGuideBurningAttunementForecast(q,d,71619) then return false end
         if AT.IsLevelGuideZephrasStartingIdentity(d) and not (nativeProof
@@ -7047,6 +7539,16 @@ function AT.BuildLevelGuide(playerLevel,size)
                 end
                 candidates[q]=true
                 local logState=field(v,"isComplete")
+                -- Record only readable exact native active/incomplete row,
+                -- not a HUD receipt, acceptance event, or inference from
+                -- a missing completion flag. Later duplicate, pending and
+                -- removal guards are checked before consuming this receipt.
+                local activeStory=fieldPoints.currentContactBuild71619 and AT.GetLevelGuideAllianceStoryActiveParent(q,data[q],71619)
+                if activeStory and header==false and hidden==false and field(v,"isTask")==false
+                    and title==activeStory[7] and questLevel==activeStory[2] then
+                    fieldPoints.storyActiveNative=fieldPoints.storyActiveNative or {}
+                    fieldPoints.storyActiveNative[q]=logState==false or logState==0
+                end
                 if logState==true or logState==1 then ready[q]=true
                 elseif logState==false or logState==0 then
                     -- Native state for this exact quest supersedes the older HUD snapshot.
@@ -7256,6 +7758,48 @@ function AT.BuildLevelGuide(playerLevel,size)
                 or field(fieldPoints.duplicateListedQuestIDs,prior)) then
             fieldPoints.shendarIntroProof=done(prior)==true
                 or held[prior]~=nil and listedQuestIDs[prior]==true and safe(Q and Q.IsOnQuest,prior)==true
+        end
+    end
+    -- This choice is strictly a census receipt, not an automatic
+    -- selection or a change to either native offer/held quest. If two
+    -- mutually exclusive native reports conflict, count neither until
+    -- the state resolves. Otherwise keep the actual held alternative,
+    -- then the sole exact direct offer; for unchosen future work use
+    -- the lower-XP stealth branch rather than summing both alternatives.
+    fieldPoints.volcorForecastChoice=false
+    fieldPoints.volcorAlternativeAmbiguous=false
+    if fieldPoints.currentContactBuild71619 and side==1 then
+        local force=AT.GetLevelGuideAllianceStoryForecast(994,data[994],71619)
+        local stealth=AT.GetLevelGuideAllianceStoryForecast(995,data[995],71619)
+        if force and stealth then
+            local fa=held[994] or listedQuestIDs[994]
+            local sa=held[995] or listedQuestIDs[995]
+            local fp=done(994)==true and not fa
+            local sp=done(995)==true and not sa
+            fieldPoints.volcorAlternativeAmbiguous=not not ((fa and (sa or sp)) or (sa and fp))
+            if not fieldPoints.volcorAlternativeAmbiguous then
+                if fa then
+                    if held[994] and listedQuestIDs[994] and safe(Q and Q.IsOnQuest,994)==true then fieldPoints.volcorForecastChoice=994 end
+                elseif sa then
+                    if held[995] and listedQuestIDs[995] and safe(Q and Q.IsOnQuest,995)==true then fieldPoints.volcorForecastChoice=995 end
+                elseif not (fp or sp) and not (AT.GetLevelGuideAllianceStoryForecast(990,data[990],71619)
+                    and (done(990)==true or held[990] or listedQuestIDs[990])) then
+                    local fo,so=gossipOffers[994],gossipOffers[995]
+                    local function exactOffer(o,q)
+                        return o and o.entity==3692 and o.name=="Volcor" and (o.direct==true or o.detail==true)
+                            and (o.title==nil or o.title==data[q][9]) and not blockedStarts[q]
+                    end
+                    local fb,fNative=blocked(994)
+                    local sb=blocked(995)
+                    if exactOffer(fo,994) and not exactOffer(so,995) and not fb then
+                        fieldPoints.volcorForecastChoice=994
+                    elseif sb and fNative==false then
+                        fieldPoints.volcorForecastChoice=994
+                    elseif not sb then
+                        fieldPoints.volcorForecastChoice=995
+                    end
+                end
+            end
         end
     end
     local dungeonCensus={exterior={}}
@@ -8303,6 +8847,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                             end
                             nextField=follow[10]
                         end
+                        -- This verified optional breadcrumb disappears
+                        -- when Down the Coast is already active/paid.
+                        if q==98219 and AT.GetLevelGuideAllianceFieldForecast(q,d,71619)
+                            and AT.GetLevelGuideAllianceStoryForecast(536,data[536],71619)
+                            and (done(536)==true or held[536] or listedQuestIDs[536]) then
+                            fieldPoints.exteriorForecastOkay=false
+                        end
                         if fieldPoints.hordeAttunement and AT.IsLevelGuideHordeAttunementPast(q,d,71619,data,done,held,listedQuestIDs) then
                             fieldPoints.exteriorForecastOkay=false
                         end
@@ -8427,17 +8978,81 @@ function AT.BuildLevelGuide(playerLevel,size)
                             and AT.GetLevelGuideDustwallowForecastPending(q,dust,data,done,held,listedQuestIDs) or false
                     end
                 end
+                fieldPoints.hordeFieldPending=nil
+                do
+                    local rule=fieldPoints.currentContactBuild71619 and AT.GetLevelGuideHordeFieldHandoffForecast(q,d,71619)
+                    if rule and rule[12]~=nil then
+                        fieldPoints.hordeFieldPending=false
+                        if not (h or liveOffer) then
+                            for _,prior in ipairs(rule[8]) do
+                                if not AT.GetLevelGuideHordeFieldHandoffForecast(prior,data[prior],71619)
+                                    or done(prior)~=true or held[prior] or listedQuestIDs[prior] then
+                                    fieldPoints.hordeFieldPending=true;break
+                                end
+                            end
+                        end
+                    end
+                end
+                fieldPoints.shamedLieutenantPending=nil
+                if q==98219 and fieldPoints.currentContactBuild71619
+                    and AT.GetLevelGuideAllianceFieldForecast(q,d,71619) then
+                    fieldPoints.shamedLieutenantPending=not (h or liveOffer)
+                        and not (AT.GetLevelGuideAllianceFieldForecast(98191,data[98191],71619)
+                            and done(98191)==true and not (listedQuestIDs[98191] or held[98191])) or false
+                end
                 fieldPoints.allianceStoryPending=nil
+                fieldPoints.allianceStoryActiveSatisfied=nil
                 do
                     local story=fieldPoints.currentContactBuild71619 and AT.GetLevelGuideAllianceStoryForecast(q,d,71619)
                     if story then
                         fieldPoints.allianceStoryPending=false
                         if not (h or liveOffer) and #story[9]>0 then
-                            fieldPoints.allianceStoryPending=true
+                            -- Only explicitly named source groups are
+                            -- OR. Other signed dependencies remain hard AND.
+                            local any=story.anyGroup~=nil
+                            fieldPoints.allianceStoryPending=any
                             for _,prior in ipairs(story[9]) do
-                                if AT.GetLevelGuideAllianceStoryForecast(prior,data[prior],71619)
-                                    and done(prior)==true and not (listedQuestIDs[prior] or held[prior]) then
-                                    fieldPoints.allianceStoryPending=false;break
+                                local paid=AT.GetLevelGuideAllianceStoryForecast(prior,data[prior],71619)
+                                    and done(prior)==true and not (listedQuestIDs[prior] or held[prior])
+                                if any and paid then fieldPoints.allianceStoryPending=false;break
+                                elseif not any and not paid then fieldPoints.allianceStoryPending=true;break end
+                            end
+                        end
+                        if q==990 and fieldPoints.volcorAlternativeAmbiguous and not (h or liveOffer) then
+                            fieldPoints.allianceStoryPending=true
+                        end
+                        local activeParent=story[16]
+                        if activeParent then
+                            local liveReady=safe(Q and Q.ReadyForTurnIn,activeParent)
+                            local liveComplete=safe(Q and Q.IsComplete,activeParent)
+                            local liveFailed=safe(Q and Q.IsFailed,activeParent)
+                            local proof=AT.GetLevelGuideAllianceStoryForecast(activeParent,data[activeParent],71619)
+                                and field(fieldPoints.storyActiveNative,activeParent)==true and listedQuestIDs[activeParent]==true
+                                and held[activeParent]~=nil and not ready[activeParent] and done(activeParent)==false
+                                and safe(Q and Q.IsOnQuest,activeParent)==true
+                                and liveFailed~=true and liveFailed~=1 and liveReady~=true and liveReady~=1
+                                and liveComplete~=true and liveComplete~=1
+                                and not (hiddenQuestIDs[activeParent] or retired[activeParent] or pending[activeParent]
+                                    or field(fieldPoints.duplicateListedQuestIDs,activeParent))
+                            fieldPoints.allianceStoryActiveSatisfied=not not proof
+                            if not (h or liveOffer or proof) then fieldPoints.allianceStoryPending=true end
+                        end
+                    end
+                end
+                if fieldPoints.currentContactBuild71619 and (q==994 or q==995)
+                    and fieldPoints.volcorForecastChoice~=q then
+                    fieldPoints.exteriorForecastOkay=false
+                end
+                fieldPoints.neutralStoryPending=nil
+                do
+                    local story=fieldPoints.currentContactBuild71619 and AT.GetLevelGuideNeutralStoryForecast(q,d,71619)
+                    if story then
+                        fieldPoints.neutralStoryPending=false
+                        if not (h or liveOffer) then
+                            for _,prior in ipairs(story[9]) do
+                                if not AT.GetLevelGuideNeutralStoryForecast(prior,data[prior],71619)
+                                    or done(prior)~=true or held[prior] or listedQuestIDs[prior] then
+                                    fieldPoints.neutralStoryPending=true;break
                                 end
                             end
                         end
@@ -8470,9 +9085,23 @@ function AT.BuildLevelGuide(playerLevel,size)
                         p.top10Catalog[q].locked=not not fieldPoints.zinMalorPending
                         p.top10Catalog[q].zinMalorReceipt=true
                     end
+                    if fieldPoints.hordeFieldPending~=nil then
+                        p.top10Catalog[q].locked=fieldPoints.hordeFieldPending
+                        p.top10Catalog[q].hordeFieldReceipt=true
+                    end
+                    if fieldPoints.shamedLieutenantPending~=nil then
+                        p.top10Catalog[q].locked=fieldPoints.shamedLieutenantPending
+                        p.top10Catalog[q].allianceFieldBridgeReceipt=true
+                    end
                     if fieldPoints.allianceStoryPending~=nil then
                         p.top10Catalog[q].locked=fieldPoints.allianceStoryPending
                         p.top10Catalog[q].allianceStoryReceipt=true
+                        p.top10Catalog[q].allianceStoryActiveSatisfied=fieldPoints.allianceStoryActiveSatisfied
+                        if q==990 then p.top10Catalog[q].allianceStoryAltAmbiguous=fieldPoints.volcorAlternativeAmbiguous end
+                    end
+                    if fieldPoints.neutralStoryPending~=nil then
+                        p.top10Catalog[q].locked=fieldPoints.neutralStoryPending
+                        p.top10Catalog[q].neutralStoryReceipt=true
                     end
                     if fieldPoints.dustwallowPending~=nil then
                         p.top10Catalog[q].locked=fieldPoints.dustwallowPending
@@ -8501,9 +9130,23 @@ function AT.BuildLevelGuide(playerLevel,size)
                         p.top10FutureCatalog[q].locked=not not fieldPoints.zinMalorPending
                         p.top10FutureCatalog[q].zinMalorReceipt=true
                     end
+                    if fieldPoints.hordeFieldPending~=nil then
+                        p.top10FutureCatalog[q].locked=fieldPoints.hordeFieldPending
+                        p.top10FutureCatalog[q].hordeFieldReceipt=true
+                    end
+                    if fieldPoints.shamedLieutenantPending~=nil then
+                        p.top10FutureCatalog[q].locked=fieldPoints.shamedLieutenantPending
+                        p.top10FutureCatalog[q].allianceFieldBridgeReceipt=true
+                    end
                     if fieldPoints.allianceStoryPending~=nil then
                         p.top10FutureCatalog[q].locked=fieldPoints.allianceStoryPending
                         p.top10FutureCatalog[q].allianceStoryReceipt=true
+                        p.top10FutureCatalog[q].allianceStoryActiveSatisfied=fieldPoints.allianceStoryActiveSatisfied
+                        if q==990 then p.top10FutureCatalog[q].allianceStoryAltAmbiguous=fieldPoints.volcorAlternativeAmbiguous end
+                    end
+                    if fieldPoints.neutralStoryPending~=nil then
+                        p.top10FutureCatalog[q].locked=fieldPoints.neutralStoryPending
+                        p.top10FutureCatalog[q].neutralStoryReceipt=true
                     end
                     if fieldPoints.dustwallowPending~=nil then
                         p.top10FutureCatalog[q].locked=fieldPoints.dustwallowPending
@@ -10328,40 +10971,101 @@ function AT.FilterLevelGuide(result,mode,name,lo,hi)
     return rows
 end
 local function openMap(map)
-    if not positive(map) then return end
-    local f=_G.WorldMapFrame
-    if not f then
-        local loader=C_AddOns and C_AddOns.LoadAddOn or _G.LoadAddOn
-        safe(loader,"Blizzard_WorldMap")
-        f=_G.WorldMapFrame
-    end
-    if f then
-        local w=guide
-        if w then
-            local strata=safe(f.GetFrameStrata,f)
-            if strata=="BACKGROUND" or not strata then w:SetFrameStrata("BACKGROUND") else w:SetFrameStrata("LOW") end
-            if strata=="LOW" then w:SetFrameStrata("BACKGROUND") end
-            if not f.nqtLevelGuideRestore and f.HookScript then
-                f:HookScript("OnHide",function()
-                    if guide then guide:SetFrameStrata("FULLSCREEN_DIALOG") end
-                end)
-                f.nqtLevelGuideRestore=true
-            end
+    if not positive(map) or map%1~=0 or safe(InCombatLockdown)~=false then return false end
+    local api=C_Map
+    local opener=field(api,"OpenWorldMap")
+    local w=guide
+    if w then w.nativeMapOpenPending=nil end
+    local initial=_G.WorldMapFrame
+    local initialShown,initialChart=initial and safe(initial.IsShown,initial),initial and safe(initial.GetMapID,initial)
+    local initialZone=safe(field(api,"GetBestMapForUnit"),"player")
+    local owner,settings,person=AT.char,AT.db,safe(UnitGUID,"player")
+    local opened
+    if type(opener)=="function" then
+        -- Forever 71619 MapDocumentation exposes C_Map.OpenWorldMap.
+        -- The explicit button delegates the native UI transition; never
+        -- call the native frame's Show/SetMapID methods or hook its scripts.
+        local ok,result=pcall(opener,map)
+        opened=ok and plain(result) and result~=false
+    else
+        -- The old documented UI path is retained only for a readable legacy
+        -- Forever client, never as a retry after a rejected native opening.
+        local version,build=safe(GetBuildInfo)
+        build=plain(build) and tonumber(build)
+        if version~="1.60.1" or not build or build<=0 or build%1~=0 or build>=71542
+            or rawget(_G,"OpenMap")~=nil or rawget(_G,"OpenMapAPI")~=nil or rawget(_G,"MapWiseAPI")~=nil then return false end
+        local f=_G.WorldMapFrame
+        if not f then
+            local loader=C_AddOns and C_AddOns.LoadAddOn or _G.LoadAddOn
+            safe(loader,"Blizzard_WorldMap")
+            f=_G.WorldMapFrame
         end
+        if not f or safe(f.IsForbidden,f)~=false or safe(f.IsProtected,f)~=false then return false end
         if ShowUIPanel then safe(ShowUIPanel,f) elseif f.Show then safe(f.Show,f) end
         local moved,reported
         if type(f.SetMapID)=="function" then moved,reported=pcall(f.SetMapID,f,map) end
-        safe(f.Raise,f)
-        local shown=safe(f.IsShown,f)
-        if w and shown==false then w:SetFrameStrata("FULLSCREEN_DIALOG") end
-        local active=safe(f.GetMapID,f)
-        return moved==true and plain(reported) and reported~=false and shown~=false
-            and (not positive(active) or active==map)
+        opened=moved==true and plain(reported) and reported~=false
     end
-    return false
+    if not opened then return false end
+    local function confirmed()
+        local f=_G.WorldMapFrame
+        if f and safe(f.IsShown,f)==true and safe(f.GetMapID,f)==map then return f end
+    end
+    -- The Level Guide owns its strata. Observe native visibility by a
+    -- bounded-frequency private lease instead of storing fields or scripts
+    -- on Blizzard/OpenMap's shared map frame.
+    local function lower(f)
+        if not (w and guide==w and safe(w.IsShown,w)==true
+            and C_Timer and type(C_Timer.After)=="function") then return end
+        local strata=safe(f.GetFrameStrata,f)
+        local lease={}
+        w.nativeMapStrataLease=lease
+        w:SetFrameStrata((strata=="BACKGROUND" or strata=="LOW" or not strata) and "BACKGROUND" or "LOW")
+        local function restore()
+            if w.nativeMapStrataLease~=lease then return end
+            if guide~=w or _G.WorldMapFrame~=f or safe(f.IsShown,f)~=true or safe(w.IsShown,w)~=true then
+                w.nativeMapStrataLease=nil
+                w:SetFrameStrata("FULLSCREEN_DIALOG")
+            else C_Timer.After(.2,restore) end
+        end
+        C_Timer.After(.2,restore)
+    end
+    local f=confirmed()
+    if f then lower(f);return true end
+    if type(opener)~="function" then return false end
+    -- Native OpenWorldMap has no return value. Its accepted dispatch can
+    -- finish after the click callback (including a newly loaded map). The
+    -- return indicates the request, not verified chart visibility. Only
+    -- lower our window on a subsequent exact map receipt, never retry or
+    -- modify the native map to manufacture a success.
+    if w and C_Timer and type(C_Timer.After)=="function" then
+        local token,attempt={},0
+        w.nativeMapOpenPending=token
+        local function observe()
+            if w.nativeMapOpenPending~=token then return end
+            local mapNow=_G.WorldMapFrame
+            local shownNow,chartNow=mapNow and safe(mapNow.IsShown,mapNow),mapNow and safe(mapNow.GetMapID,mapNow)
+            if guide~=w or safe(w.IsShown,w)~=true or safe(InCombatLockdown)~=false
+                or C_Map~=api or AT.char~=owner or AT.db~=settings or safe(UnitGUID,"player")~=person
+                or safe(field(api,"GetBestMapForUnit"),"player")~=initialZone
+                or initial and mapNow~=initial or initialShown==true and shownNow==false
+                or shownNow==true and positive(chartNow) and chartNow~=map
+                    and (initialShown~=true or chartNow~=initialChart) then
+                w.nativeMapOpenPending=nil;return
+            end
+            local current=confirmed()
+            if current then w.nativeMapOpenPending=nil;lower(current);return end
+            attempt=attempt+1
+            if attempt<5 then C_Timer.After(.1,observe)
+            else w.nativeMapOpenPending=nil end
+        end
+        C_Timer.After(.1,observe)
+    end
+    return true,"pending"
 end
 function AT.ViewLevelingProspectZone(map)
-    return positive(map) and outdoor(map)==map and openMap(map) or false
+    if positive(map) and outdoor(map)==map then return openMap(map) end
+    return false
 end
 
 -- Only six source-verified capital charts may be read-only itinerary
@@ -10405,7 +11109,8 @@ do
     end
 end
 function AT.ViewLevelingProspectCapitalLeg(map)
-    return AT.GetLevelGuideCapitalItineraryName(map) and openMap(map) or false
+    if AT.GetLevelGuideCapitalItineraryName(map) then return openMap(map) end
+    return false
 end
 
 local render,refreshGuideNavigation
@@ -14561,7 +15266,7 @@ local exactColdGoals={
     [5203]="Recover Lightforge and Arko'narin's equipment with her, then keep her safe as she escapes Shadow Hold. Report to Jessir Moonbow near the Ashenvale border in Felwood.",
     [6523]="Escort Kaya Flathoof to Camp Aparaje, then return to Makaba Flathoof near the southeastern edge of Stonetalon Mountains.",
     [6641]="Keep Muglash safe on the way to the brazier. Put out the brazier, then defend him against the naga and defeat Vorsha. Report to the Warsong Runner at Zoram'gar Outpost.",
-    [660]="Protect Kinelory until she returns to Quae in Hillsbrad Foothills.",
+    [660]="Protect Kinelory during her investigation of Go'Shek Farm in Arathi Highlands, then report to Quae.",
     [898]="Escort Gilthares Firebough to safety, then report to Captain Brightsun in Ratchet.",
     [4261]="Escort Arei to safety out of Felwood, then speak with Kayneth Stillwind in Forest Song, in eastern Ashenvale.",
     [4904]="Escort Lakota Windsong out of Darkcloud Pinnacle, then speak with Thalia Amberhide at Freewind Post.",
@@ -15522,7 +16227,7 @@ local exactColdHandoffs={
     [5203]={1448,"Jessir Moonbow near the Ashenvale border in Felwood"},
     [6523]={1442,"Makaba Flathoof in southeastern Stonetalon Mountains","Horde"},
     [6641]={1440,"the Warsong Runner at Zoram'gar Outpost","Horde"},
-    [660]={1424,"Quae in Hillsbrad Foothills"},
+    [660]={1417,"Quae near Go'Shek Farm in Arathi Highlands","Alliance"},
     [898]={1413,"Captain Brightsun in Ratchet","Horde"},
     [4261]={1440,"Kayneth Stillwind in Forest Song"},
     [4904]={1441,"Thalia Amberhide at Freewind Post"},
@@ -27549,7 +28254,7 @@ local function buildWindow()
             local follow=w.batchView.areaPicker and w.batchView.areaPicker.expeditionFollow
             if follow then follow:ParkForWindowClose() end
         end
-        finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
+        finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w.nativeMapOpenPending,w.nativeMapStrataLease=nil,nil;w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
         if event=="USER_WAYPOINT_UPDATED" then pickupReceipt.updates=pickupReceipt.updates+1 end

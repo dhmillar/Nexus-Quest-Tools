@@ -3441,7 +3441,7 @@ local function setHudLabel(region,text)
 end
 
 local function distanceStatus(blockedOrigin,blockedOwner,blockedEpoch,blockedPin)
-    if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" or routeStatus=="position_conflict" or routeStatus=="floor_unknown" or routeStatus=="cave_approach" or routeStatus=="loading" or routeStatus=="objective_missing" or routeStatus=="replan" or routeStatus=="planning" then return end
+    if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" or routeStatus=="position_conflict" or routeStatus=="floor_unknown" or routeStatus=="cave_approach" or routeStatus=="objective_approach" or routeStatus=="loading" or routeStatus=="objective_missing" or routeStatus=="replan" or routeStatus=="planning" then return end
     if routeStatus=="sw_local" or routeStatus=="sw_end" or routeStatus=="sw_sector" then return end
     if routeStatus=="routed" and mapRoute and mapRoute.path and mapRoute.path.swApproach then
         distanceSource="verified approach only"
@@ -3449,7 +3449,7 @@ local function distanceStatus(blockedOrigin,blockedOwner,blockedEpoch,blockedPin
     end
     if routeStatus=="arrival" or routeStatus=="cave_staging" then return end
     if (routeStatus=="routed" or routeStatus=="road") and travelDetail and finite(travelDetail.remain) then
-        distanceSource=currentPath and currentPath.current71542Approach and "walk to verified approach" or "walking path"
+        distanceSource=currentPath and (currentPath.current71542Approach or currentPath.genericApproach) and "walk to verified approach" or "walking path"
         return travelDetail.remain,false
     end
     if statusQuest==10 and call(AT.GetScrimshankStagingTarget,10,1446) then return end
@@ -3764,6 +3764,9 @@ local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified
     if routeStatus=="replan" or routeStatus=="planning" then setHudLabel(meter.label,"UPDATING ROUTE");meter:Show();return end
     if routeStatus=="transit_boarding" then setHudLabel(meter.label,"BOARD TRANSIT");meter:Show();return end
     if routeStatus=="floor_unknown" then setHudLabel(meter.label,"FLOOR UNKNOWN");meter:Show();return end
+    if routeStatus=="objective_approach" then
+        setHudLabel(meter.label,"APPROACH ONLY");setHudLabel(meter.turnCue,"FINAL WALK UNMAPPED");meter.turnCue:Show();meter.turnCueVisible=true;meter:Show();return
+    end
     if routeStatus=="cave_approach" then setHudLabel(meter.label,"OBJECTIVE APPROACH");meter:Show();return end
     if routeStatus=="cave_staging" then setHudLabel(meter.label,"CAVE STAGING ONLY");meter:Show();return end
     if routeStatus=="zeppelin_staging" then setHudLabel(meter.label,"ZEPPELIN APPROACH");meter:Show();return end
@@ -3796,6 +3799,7 @@ local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified
     end
     setHudLabel(meter.label,math.floor(yards+.5) .. (mapRoute and mapRoute.caveStaging and " yd  |  CAVE STAGING"
         or mapRoute and mapRoute.path and mapRoute.path.transitLeg and " yd  |  BOARDING"
+        or mapRoute and mapRoute.path and mapRoute.path.genericApproach and " yd  |  APPROACH ONLY"
         or mapRoute and mapRoute.path and mapRoute.path.caveLayered and " yd  |  WALK / DOTS"
         or mapRoute and mapRoute.path and mapRoute.path.freewindApproach and " yd  |  LIFT APPROACH"
         or mapRoute and mapRoute.path and mapRoute.path.gromgolApproach and " yd  |  ZEPPELIN APPROACH" or " yd"))
@@ -4781,6 +4785,7 @@ local function draw(diagnostic)
         if not watchedSwitch.cityApproach and (routeStatus=="unreachable" or routeStatus=="offmesh") then
             watchedSwitch.directBearing(d,minimapScale,xLimit,yLimit,minimapMask,true)
         else watchedSwitch.bearingFailure=nil end
+        call(AT.NoteGenericApproachFailure,quest,selectionSource,d.selected,routeStatus)
         call(AT.NoteRouteNavigationResult,quest,d.origin.map,selectionSource,routeStatus=="floor_unknown" and "layer_mismatch" or routeStatus)
         if pinOwner and routeStatus=="hostile_settlement" and d.rawPlayerChart==d.origin.map
             and pinPoint.map==d.origin.map and rawequal(d.freshMaps,C_Map)
@@ -4818,7 +4823,7 @@ local function draw(diagnostic)
     end
     if routeWait=="cave_end" then
         painted,currentPath,mapRoute,travelDetail,arrival=nil,nil,nil,nil,nil
-        routeStatus="cave_approach";hide();return
+        routeStatus=d.path.genericApproach and "objective_approach" or "cave_approach";hide();return
     end
     if routeWait=="sw_end" then
         painted,currentPath,mapRoute,travelDetail,arrival=nil,nil,nil,nil,nil
@@ -4852,7 +4857,7 @@ local function draw(diagnostic)
         hide(); return
     end
     routeStatus=steadyStatus(d.path.roadAware and "road" or "routed",d.origin.map)
-    call(AT.NoteRouteNavigationResult,quest,d.origin.map,selectionSource,routeStatus)
+    if not d.path.genericApproach then call(AT.NoteRouteNavigationResult,quest,d.origin.map,selectionSource,routeStatus) end
     local now=call(GetTime) or 0
     local minimapAt=count and now
     local pixelRotation,pixelCosine,pixelSine
@@ -4902,7 +4907,7 @@ end
 -- an independently verified walking route still has a detour left.
 function AT.GetWaypointWalkingDistance(point)
     if type(point)~="table" or not scopeWaypoint or not mapRoute or not travelDetail then return end
-    if mapRoute.path.sw71542 then return end
+    if mapRoute.path.sw71542 or mapRoute.path.genericApproach then return end
     local p=mapRoute.selected
     if p and p.map==point.map and p.x==point.x and p.y==point.y and not mapRoute.path.freewindApproach and not mapRoute.path.gromgolApproach then
         return travelDetail.remain
@@ -6659,7 +6664,11 @@ function AT.RefreshQuestRoute(key,diagnostic)
     if wantRoute() then
         local hadTarget=statusQuest~=nil
         refresh(nil,diagnostic)
-        call(AT.UpdateIntegratedTransit,statusQuest,selectionSource,mapRoute and mapRoute.path and mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil,routeStatus,travelDetail and travelDetail.remain)
+        if call(AT.DeferGenericApproachTransit,statusQuest,selectionSource)==true then
+            call(AT.CancelIntegratedTransit)
+        else
+            call(AT.UpdateIntegratedTransit,statusQuest,selectionSource,mapRoute and mapRoute.path and mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil,routeStatus,travelDetail and travelDetail.remain)
+        end
         if routePolling and routeTimer and hadTarget~=(statusQuest~=nil) then
             padOpenWake.cancelRouteTimer();queuePoll()
         end

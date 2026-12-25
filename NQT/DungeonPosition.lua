@@ -18,7 +18,7 @@ local journalDots, journalArmed, journalElapsed = nil, false, 0
 local journalPins, panelPins = {}, {}
 local journalLocation, journalGameMap, preferGame
 local panelRoom, journalRoom, panelAtlas
-local showCurrent,explicitMap
+local showCurrent,explicitMap,nativeDungeonOpen
 local stockZoneKnown,previousInstance,stockLandmark
 local journalStock, panelStock, journalEntrance, panelEntrance, panelStockArt
 -- Blizzard legacy texture file IDs for the 1002x668 Stockade floor (225),
@@ -1603,12 +1603,13 @@ local function attach()
         end
     end)
     map:HookScript("OnShow",function()
-        if not explicitMap and not leaving and AT.db and AT.db.dungeonPositionAutoOpen~=false then
+        if not explicitMap and not leaving and not nativeDungeonOpen and AT.db and AT.db.dungeonPositionAutoOpen~=false then
             journalOpenPending=showCurrent() and journalMapProvider() and true or nil
         end
         if refreshDungeonWatch then refreshDungeonWatch() end
     end)
     map:HookScript("OnHide",function()
+        nativeDungeonOpen=nil
         updateMinimapLayer(false);journalOpenPending=nil;journalArmed=false;preferGame=nil;hideJournalDots();if not explicitMap then panel:Hide() end
         if refreshDungeonWatch then refreshDungeonWatch() end
     end)
@@ -1629,20 +1630,83 @@ function AT.RefreshDungeonPosition()
 end
 
 function AT.OpenDungeonPositionMap()
+    nativeDungeonOpen=nil
     if not (AT.db and AT.db.enabled~=false and AT.db.dungeonPositionEnabled~=false) then
         if AT.Say then AT.Say("Enable dungeon maps to open this map.") end
         return false
     end
-    if not instance() then
+    local name,instanceID,kind=instance()
+    if not name then
         if AT.Say then AT.Say("Enter a dungeon or instance to open its map.") end
         return false
     end
+    local locked=safe(InCombatLockdown)
+    if not usable(locked,"boolean") or locked~=false then return false end
     attach()
-    if not watchedMap or not watchedMap:IsShown() then
+    local shown=watchedMap and safe(watchedMap.IsShown,watchedMap)
+    if not watchedMap or not usable(shown,"boolean") or shown~=true then
+        local api=C_Map
+        local opener=field(api,"OpenWorldMap")
+        local requestedChart=currentPlayerMap()
+        local owner,settings,person=AT.char,AT.db,safe(UnitGUID,"player")
+        local initial=watchedMap
+        local ok,result
         leaving=true
-        safe(ToggleWorldMap)
+        if type(opener)=="function" then
+            -- The explicit map request uses the current ordinary player
+            -- chart (or the API's default), not a native frame toggle.
+            ok,result=pcall(opener,requestedChart)
+        else
+            local version,build=safe(GetBuildInfo)
+            build=ordinary(build) and tonumber(build)
+            local forbidden=watchedMap and safe(watchedMap.IsForbidden,watchedMap)
+            local protected=watchedMap and safe(watchedMap.IsProtected,watchedMap)
+            if usable(version,"string") and version=="1.60.1" and build and build>0 and build%1==0 and build<71542
+                and type(ToggleWorldMap)=="function" and watchedMap
+                and rawget(_G,"OpenMap")==nil and rawget(_G,"OpenMapAPI")==nil and rawget(_G,"MapWiseAPI")==nil
+                and usable(forbidden,"boolean") and forbidden==false
+                and usable(protected,"boolean") and protected==false then
+                ok,result=pcall(ToggleWorldMap)
+            end
+        end
         leaving=false
+        if not ok or not ordinary(result) or result==false then return false end
         attach()
+        shown=watchedMap and safe(watchedMap.IsShown,watchedMap)
+        if not watchedMap or not usable(shown,"boolean") or shown~=true then
+            if type(opener)~="function" or not (C_Timer and type(C_Timer.After)=="function") then return false end
+            -- Accepted native opens may complete asynchronously. Only
+            -- activate the NQT overlay for this still-current explicit
+            -- dungeon request after its map actually becomes visible.
+            local token,attempt={},0
+            nativeDungeonOpen=token
+            local function observe()
+                if nativeDungeonOpen~=token then return end
+                local n,id,k=instance()
+                local lockedNow=safe(InCombatLockdown)
+                local who=safe(UnitGUID,"player")
+                if not (AT.db and AT.db.enabled~=false and AT.db.dungeonPositionEnabled~=false
+                    and n==name and id==instanceID and k==kind and usable(lockedNow,"boolean") and lockedNow==false
+                    and C_Map==api and AT.char==owner and AT.db==settings and ordinary(person)
+                    and ordinary(who) and who==person and currentPlayerMap()==requestedChart
+                    and (not initial or _G.WorldMapFrame==initial)) then
+                    nativeDungeonOpen=nil;return
+                end
+                attach()
+                local visible=watchedMap and safe(watchedMap.IsShown,watchedMap)
+                if watchedMap==_G.WorldMapFrame and usable(visible,"boolean") and visible==true then
+                    local chart=safe(watchedMap.GetMapID,watchedMap)
+                    nativeDungeonOpen=nil
+                    if not requestedChart or mapID(chart) and chart==requestedChart then showCurrent(true) end
+                    return
+                end
+                attempt=attempt+1
+                if attempt<5 then C_Timer.After(.1,observe)
+                else nativeDungeonOpen=nil end
+            end
+            C_Timer.After(.1,observe)
+            return true,"pending"
+        end
     end
     return showCurrent(true)
 end
