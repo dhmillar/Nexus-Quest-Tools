@@ -1,4 +1,4 @@
--- A display-only replacement for the health artwork of an accessible dead
+-- A display-only replacement for the health and casting artwork of an accessible dead
 -- creature. Native public loot eligibility is the only source for the icon.
 -- Never make a nameplate visible, change a CVar, target, interact or loot.
 local _,AT=...
@@ -9,10 +9,18 @@ local widgets=setmetatable({},{__mode="k"})
 -- Hook only positively owned health artwork. Hooks are permanent but have
 -- no authority after the lease is released or the unit/frame changes.
 local leases,hooks=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
+-- The native cast container is alpha-masked. A cast bar without a dedicated
+-- container can animate its own alpha in the engine, so use a separate
+-- display-only Hide lease and secure post-hooks; never manufacture a cast.
+local castLeases,castHooks=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
+local castEvents={UNIT_SPELLCAST_START=true,UNIT_SPELLCAST_STOP=true,UNIT_SPELLCAST_FAILED=true,
+    UNIT_SPELLCAST_INTERRUPTED=true,UNIT_SPELLCAST_CHANNEL_START=true,UNIT_SPELLCAST_CHANNEL_STOP=true,
+    UNIT_SPELLCAST_EMPOWER_START=true,UNIT_SPELLCAST_EMPOWER_STOP=true}
 local events={"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","UNIT_HEALTH","UNIT_FLAGS",
     "UNIT_FACTION","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_REGEN_ENABLED",
     "PLAYER_REGEN_DISABLED","LOOT_READY","LOOT_OPENED","LOOT_CLOSED","LOOT_SLOT_CLEARED",
     "PLAYER_TARGET_CHANGED","PLAYER_SOFT_INTERACT_CHANGED","UPDATE_MOUSEOVER_UNIT"}
+for e in pairs(castEvents) do events[#events+1]=e end
 local function plain(v) return type(issecretvalue)~="function" or not issecretvalue(v) end
 local function call(f,...)
     if not plain(f) or type(f)~="function" then return end
@@ -83,8 +91,15 @@ local function hideOverlay(r)
     end
     r.widget=nil
 end
+local function releaseCast(r,part)
+    if castLeases[part]==r then castLeases[part]=nil end
+    if r.castHidden then r.castHidden[part]=nil end
+    -- Never call Show on a recycled frame or revive an interrupted cast.
+    -- The native/Plater renderer owns visibility for the next actual cast.
+end
 local function clearVisual(r)
     hideOverlay(r);undoNative(r)
+    for part in pairs(r.castHidden or {}) do releaseCast(r,part) end
     for part in pairs(r.mask or {}) do undoAlpha(r,part) end
 end
 local function release(u)
@@ -92,9 +107,24 @@ local function release(u)
     if r then clearVisual(r) end
     rows[u],watch[u]=nil,nil
 end
-local function stockParts(p,u,parts)
+local function stockParts(p,u,parts,castRoots)
     local stock=field(p,"UnitFrame")
     if not (accessible(stock) and get(stock,"GetParent")==p and field(stock,"unit")==u) then return end
+    -- Forever 1.60.1.71619 uses CastBarsContainer.castBar, a separate
+    -- dedicated sibling of HealthBarsContainer. Masking the outer container
+    -- keeps the bar, icon, text and child fade animation invisible without
+    -- touching the unit frame or the sibling WidgetContainer/quest marker.
+    local castContainer=field(stock,"CastBarsContainer")
+    local cast=field(castContainer,"castBar")
+    if accessible(castContainer) and get(castContainer,"GetParent")==stock
+        and accessible(cast) and get(cast,"GetParent")==castContainer then
+        if writable(castContainer) then parts[castContainer]=true
+        elseif writable(cast) then castRoots[cast]=true end
+    elseif not castContainer then
+        -- Older renderer: only a named, direct, exact owned cast frame.
+        cast=field(stock,"castBar") or field(stock,"CastBar") or field(stock,"CastingBar")
+        if writable(cast) and get(cast,"GetParent")==stock then castRoots[cast]=true end
+    end
     local bars=field(stock,"HealthBarsContainer")
     local bar=field(bars,"healthBar") or field(stock,"healthBar") or field(stock,"HealthBar")
     if not (accessible(bar) and (get(bar,"GetParent")==stock
@@ -108,27 +138,38 @@ local function stockParts(p,u,parts)
     return stock
 end
 local function barParts(p,u)
-    local parts={}
+    local parts,castRoots={},{}
     local custom=field(p,"unitFramePlater")
     local isLoaded=field(C_AddOns,"IsAddOnLoaded") or IsAddOnLoaded
     if custom and field(p,"unitFrame")==custom and call(isLoaded,"Plater")==true then
         local hp=field(custom,"healthBar")
         if accessible(custom) and field(custom,"PlateFrame")==p
             and field(custom,"namePlateUnitToken")==u and field(custom,"PlaterOnScreen")==true
-            and get(custom,"IsVisible")==true and field(hp,"unitFrame")==custom
-            and field(hp,"PlateFrame")==p and writable(hp) then
-            parts[hp]=true
-            for _,k in ipairs({"healthBarBorder","HealthBarBorder","healthBarBackground","HealthBarBackground"}) do
-                local item=field(custom,k)
-                if writable(item) and (get(item,"GetParent")==custom or get(item,"GetParent")==hp) then parts[item]=true end
+            and get(custom,"IsVisible")==true then
+            if field(hp,"unitFrame")==custom and field(hp,"PlateFrame")==p and writable(hp) then
+                parts[hp]=true
+                for _,k in ipairs({"healthBarBorder","HealthBarBorder","healthBarBackground","HealthBarBackground"}) do
+                    local item=field(custom,k)
+                    if writable(item) and (get(item,"GetParent")==custom or get(item,"GetParent")==hp) then parts[item]=true end
+                end
             end
+            -- Plater constructs castBar as a direct child of the live unit
+            -- frame with reciprocal ownership. Its optional castBar2 is
+            -- also a direct child but does not always have cached owner fields.
+            local cast=field(custom,"castBar")
+            if writable(cast) and get(cast,"GetParent")==custom
+                and field(cast,"unitFrame")==custom and field(cast,"PlateFrame")==p then castRoots[cast]=true end
+            local extra=field(custom,"castBar2")
+            if extra~=cast and writable(extra) and get(extra,"GetParent")==custom
+                and (field(extra,"unitFrame")==nil or field(extra,"unitFrame")==custom)
+                and (field(extra,"PlateFrame")==nil or field(extra,"PlateFrame")==p) then castRoots[extra]=true end
         end
     end
     -- If Plater deliberately uses the stock renderer, these are the exact
-    -- current native parts. Mask only the health artwork, never the unit
+    -- current native parts. Only health and cast artwork, never the unit
     -- frame, name, raid/quest marker, click area or other addon widgets.
-    local stock=stockParts(p,u,parts)
-    return parts,stock
+    local stock=stockParts(p,u,parts,castRoots)
+    return parts,stock,castRoots
 end
 -- Native renderer and third-party nameplate refreshes may publish a positive
 -- alpha after this addon's health event, between the corpse polling ticks.
@@ -180,6 +221,40 @@ local function maskPart(r,part)
     if alpha~=0 and write(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then
         r.mask[part]=alpha
     end
+end
+-- Cast fades can be native animations that don't call Lua SetAlpha.
+-- Hide only the exact unprotected standalone cast display and keep it
+-- hidden when the renderer re-shows after an interrupt/death notification.
+local function keepCastHidden(part)
+    local r=castLeases[part]
+    if not active or not r or rows[r.u]~=r or not r.castHidden or not r.castHidden[part]
+        or r.hidingCast or not writable(part) or get(part,"IsShown")~=true then return end
+    local p=plateFor(r.u)
+    if p~=r.plate or not accessible(p) or bound(p)~=r.u or guidFor(r.u)~=r.guid
+        or call(UnitExists,r.u)~=true or call(UnitIsPlayer,r.u)~=false
+        or call(UnitPlayerControlled,r.u)==true then return end
+    local dead=call(UnitIsDead,r.u)
+    if dead==nil then dead=call(UnitIsDeadOrGhost,r.u) end
+    if dead~=true then return end
+    local _,_,castRoots=barParts(p,r.u)
+    if not castRoots[part] then return end
+    r.hidingCast=true;write(part,"Hide");r.hidingCast=nil
+end
+local function hideCast(r,part)
+    if not writable(part) then return end
+    local old=castLeases[part]
+    if old and old~=r then releaseCast(old,part) end
+    castLeases[part]=r;r.castHidden=r.castHidden or {};r.castHidden[part]=true
+    if type(hooksecurefunc)=="function" and not castHooks[part] then
+        castHooks[part]=true
+        if type(field(part,"Show"))=="function" then pcall(hooksecurefunc,part,"Show",keepCastHidden) end
+        if type(field(part,"SetShown"))=="function" then
+            pcall(hooksecurefunc,part,"SetShown",function(self,value)
+                if plain(value) and value==true then keepCastHidden(self) end
+            end)
+        end
+    end
+    keepCastHidden(part)
 end
 local function marker(p,r,stock,loot)
     local nativeOwner=field(stock,"SoftTargetFrame")
@@ -286,9 +361,11 @@ local function update(u)
     -- This stays current after a loot is taken or a different mob reuses
     -- the plate. Poll only the exposed, positively dead creature rows.
     r.hostile=true;watch[u]=true
-    local parts,stock=barParts(p,u)
+    local parts,stock,castRoots=barParts(p,u)
     for part in pairs(r.mask or {}) do if not parts[part] then undoAlpha(r,part) end end
+    for part in pairs(r.castHidden or {}) do if not castRoots[part] then releaseCast(r,part) end end
     for part in pairs(parts) do maskPart(r,part) end
+    for part in pairs(castRoots) do hideCast(r,part) end
     marker(p,r,stock,loot==true)
 end
 local elapsed,ticking,watchIndex=0,false,1
@@ -391,6 +468,17 @@ local function event(_,e,u)
     elseif e=="NAME_PLATE_UNIT_REMOVED" then if token(u) then release(u) end
     elseif e=="PLAYER_LEAVING_WORLD" then clear()
     elseif e=="PLAYER_ENTERING_WORLD" then clear();seed()
+    elseif castEvents[e] then
+        -- Ignore party/player cast traffic. Reconcile only an exact exposed
+        -- row; live interrupts never authorize hiding a cast. A genuine new
+        -- cast on a recycled living unit restores any old corpse masks.
+        if token(u) and rows[u] then
+            local r=rows[u]
+            if call(UnitIsDead,u)==true or next(r.mask or {}) or next(r.castHidden or {}) then update(u);wake() end
+        elseif plain(u) and (u=="target" or u=="mouseover" or u=="softinteract") and call(UnitIsDead,u)==true then
+            local receipt=aliasReceipt(u)
+            if receipt then update(receipt.u);wake() end
+        end
     elseif token(u) and rows[u] then
         update(u)
         -- A health notification can lead the actual death flag. A readable

@@ -347,7 +347,7 @@ local function restore()
     return false
 end
 local function nativeAvailable()
-    return UIParent and type(UIParent.CreateLine)=="function" and type(SetUnitCursorTexture)=="function"
+    return UIParent and type(UIParent.CreateTexture)=="function" and type(SetUnitCursorTexture)=="function"
         and type(UnitIsGameObject)=="function" and C_NamePlate and type(C_NamePlate.GetNamePlateForUnit)=="function"
 end
 local function apply()
@@ -679,17 +679,18 @@ local function resolve()
         if count==1 then return u,p,k,b,"unique" end
     end
 end
--- Original art: vector-like line textures, no external artwork.
-local function segment(frame,x1,y1,x2,y2,thick,r,g,b,a)
-    local line=frame:CreateLine(nil,"OVERLAY")
-    line:SetStartPoint("CENTER",frame,x1,y1)
-    line:SetEndPoint("CENTER",frame,x2,y2)
-    line:SetThickness(thick)
-    line:SetColorTexture(r,g,b,a)
-    return line
-end
--- Independent editable palette per shape. All line regions are reused and
--- recolored rather than recreated as the player moves a color picker.
+-- Original art: vector-like line textures replaced with original 512px
+-- RGBA shape tiles in three power-of-two TGA atlases. Three texture regions
+-- per marker, rather than up to 128 line primitives, retain smooth edges at
+-- every supported size. Geometry uses the same nominal marker coordinate
+-- system; the extra 16px per edge is transparent space for the optical bloom.
+local assets={
+    arrow="Interface\\AddOns\\NQT\\GathererArrowHD.tga",
+    circle="Interface\\AddOns\\NQT\\GathererCircleHD.tga",
+    triangle="Interface\\AddOns\\NQT\\GathererTriangleHD.tga",
+}
+-- Independent editable palette per shape. Tint all layers immediately; core
+-- geometry is reused, and the soft glow genuinely adds light to the scene.
 local defaultColors={arrow={1,.83,.12},circle={1,.12,.10},triangle={.21,1,.22}}
 local function colorChannel(v,d)
     if not ordinary(v) or type(v)~="number" or v~=v or v==math.huge or v==-math.huge then return d end
@@ -702,65 +703,35 @@ function AT.GetGathererColor(key)
     if type(row)~="table" then return d[1],d[2],d[3] end
     return colorChannel(row[1],d[1]),colorChannel(row[2],d[2]),colorChannel(row[3],d[3])
 end
-local function paintInk(line,key,role,a)
-    local r,g,b=AT.GetGathererColor(key)
-    if role=="edge" then r,g,b=.025,.028,.034
-    elseif role=="light" then r,g,b=r+(1-r)*.48,g+(1-g)*.48,b+(1-b)*.48
-    elseif role=="shade" then r,g,b=r*.70,g*.70,b*.70
-    elseif role=="mid" then r,g,b=r*.9,g*.9,b*.9
-    elseif role=="top" then r,g,b=r+(1-r)*.22,g+(1-g)*.22,b+(1-b)*.22 end
-    line:SetColorTexture(r,g,b,a)
-end
-local function ink(frame,key,x1,y1,x2,y2,w,role,alpha)
-    local line=segment(frame,x1,y1,x2,y2,w,1,1,1,alpha or 1)
-    frame.inks[#frame.inks+1]={line,role,alpha or 1}
-    paintInk(line,key,role,alpha or 1)
-end
 local function paint(frame,key)
-    for _,v in ipairs(frame.inks or {})do paintInk(v[1],key,v[2],v[3])end
+    local r,g,b=AT.GetGathererColor(key)
+    frame.core:SetVertexColor(r,g,b,1)
+    frame.glow:SetVertexColor(r,g,b,1)
+    -- Pale beveled highlight preserves contrast even for dark chosen tints.
+    frame.highlight:SetVertexColor(r+(1-r)*.66,g+(1-g)*.66,b+(1-b)*.66,1)
 end
--- Sleek faceted gold pointer, broad tapered shaft and spearhead: overlapping
--- fill rows form smooth solid geometry without the previous thin outlined
--- double edges. Deep rim, a tinted aura, and a subtle raised center highlight.
-local function arrow(frame,size)
-    local key="arrow"
-    local outline={{-.07,.43},{.07,.43},{.13,.30},{.13,.06},{.34,.06},{0,-.44},{-.34,.06},{-.13,.06},{-.13,.30},{-.07,.43}}
-    for i=1,#outline-1 do
-        local a,b=outline[i],outline[i+1]
-        ink(frame,key,a[1]*size,a[2]*size,b[1]*size,b[2]*size,12,"core",.20)
-        ink(frame,key,a[1]*size,a[2]*size,b[1]*size,b[2]*size,6,"edge",1)
-    end
-    local function width(y)
-        if y>.30 then return .07+(.43-y)/.13*.06 end
-        if y>.06 then return .13 end
-        return math.max(.008,.34*(y+.44)/.50)
-    end
-    for i=0,51 do
-        local y=.43-.87*i/51
-        local w=width(y)*size
-        ink(frame,key,-w,y*size,w,y*size,3,"edge",1)
-    end
-    for i=1,50 do
-        local y=.43-.87*i/51
-        local w=math.max(.6,width(y)*size-2.6)
-        local role=y>.23 and "top" or y<-.15 and "mid" or "core"
-        ink(frame,key,-w,y*size,w,y*size,2.8,role,1)
-    end
-    -- One narrow upper shaft accent; no horizontal striping or duplicate outline.
-    ink(frame,key,-.058*size,.35*size,-.082*size,.115*size,2.5,"light",.9)
-    ink(frame,key,-.28*size,.024*size,0,-.39*size,2,"light",.8)
+local function tile(frame,key,layer,u1,u2,v1,v2,blend)
+    local t=frame:CreateTexture(nil,layer)
+    t:SetTexture(assets[key])
+    t:SetTexCoord(u1,u2,v1,v2)
+    t:SetSize(132,132);t:SetPoint("CENTER",frame,"CENTER",0,0)
+    t:SetBlendMode(blend)
+    return t
 end
-local function shape(frame,style,size)
-    frame.inks={}
-    if style=="arrow" then arrow(frame,size);return end
-    local points={}
-    if style=="circle" then
-        for i=0,32 do local n=i*math.pi/16;points[#points+1]={math.cos(n)*size*.43,math.sin(n)*size*.43} end
-    else points={{0,size*.47},{-size*.48,-size*.34},{size*.48,-size*.34},{0,size*.47}} end
-    for i=1,#points-1 do local a,c=points[i],points[i+1];ink(frame,style,a[1],a[2],c[1],c[2],15,"core",.32) end
-    for i=1,#points-1 do local a,c=points[i],points[i+1];ink(frame,style,a[1],a[2],c[1],c[2],9,"edge",1) end
-    for i=1,#points-1 do local a,c=points[i],points[i+1];ink(frame,style,a[1],a[2],c[1],c[2],5,"core",1) end
-    for i=1,#points-1 do local a,c=points[i],points[i+1];ink(frame,style,a[1],a[2],c[1],c[2],1.3,"light",.95) end
+local function shape(frame,key)
+    -- Keep all atlas sampling inside the individual padded tiles. The atlas
+    -- is fixed and all rendering stays on the addon-owned visual frame.
+    frame.glow=tile(frame,key,"BACKGROUND",0,.5,0,.5,"ADD")
+    frame.core=tile(frame,key,"ARTWORK",.5,1,0,.5,"BLEND")
+    frame.highlight=tile(frame,key,"OVERLAY",0,.5,.5,1,"BLEND")
+    frame.glow:SetAlpha(.88)
+    paint(frame,key)
+end
+local function pulseGlow(frame,t)
+    if frame and frame.glow and type(t)=="number" then
+        -- Animate bloom only: the readable solid marker never fades.
+        frame.glow:SetAlpha(.86+.14*math.sin(t*4))
+    end
 end
 local function bounded(v,lo,hi,default)
     if not ordinary(v) or type(v)~="number" or v~=v or v==math.huge or v==-math.huge then return default end
@@ -773,11 +744,11 @@ function AT.GetGathererStyle()
     return ordinary(key) and styles[key] and key or "arrow"
 end
 -- Both in-world art and preview are created at exactly the same nominal
--- geometry; scaling changes size without recreating dozens of regions.
+-- geometry; scaling changes size without reallocating textures.
 local function makeArt(owner,key)
     local f=CreateFrame("Frame",nil,owner)
     f:SetSize(100,100);f:EnableMouse(false)
-    if not f.CreateLine or not pcall(shape,f,key,100) then f:Hide();return nil end
+    if not f.CreateTexture or not pcall(shape,f,key) then f:Hide();return nil end
     return f
 end
 local function displayArt(owner,key,scale)
@@ -814,7 +785,7 @@ local function updateLivePreview()
     local y=(offset-DEFAULT_OFFSET+(key=="arrow" and arrowY(size,t) or 0))*.62
     -- Representative node, centered below the nameplate by the default offset.
     f:ClearAllPoints();f:SetPoint("CENTER",livePreview,"CENTER",0,-24+y)
-    if key=="triangle" then f:SetAlpha(.91+.09*math.sin(t*4)) else f:SetAlpha(1) end
+    pulseGlow(f,t)
 end
 function AT.CreateGathererLivePreview(owner)
     if not owner then return nil end
@@ -971,10 +942,9 @@ local function tick(_,dt)
                 end);if not ok then hide() end
             end
         end
-        if activeStyle=="triangle" then
-            local t=read(GetTime)
-            if type(t)=="number" and m.art.triangle then m.art.triangle:SetAlpha(.91+.09*math.sin(t*4)) end
-        end
+        -- Every shape gets a soft glow pulse using one texture-alpha write.
+        -- Core opacity remains constant and ring/triangle positions remain fixed.
+        pulseGlow(m.art[activeStyle],read(GetTime))
     end
 end
 function AT.SetGathererStyle(key)
