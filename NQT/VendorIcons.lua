@@ -210,6 +210,17 @@ local pendingInteraction
 local questCursorReceipts={}
 local queueQuestCursor
 local questCursorHook
+-- Only the two native soft aliases. A stock driver repaint can have
+-- exact current plate ownership through its nameplate token even while
+-- the public soft-alias-to-plate lookup has an ordinary nil result.
+local stockQuestWitness={}
+local function cursorPlate(unit)
+    local get=C_NamePlate and C_NamePlate.GetNamePlateForUnit
+    if type(get)~="function" then return nil,false end
+    local ok,p=pcall(get,unit,false)
+    if not ok or not plain(p) or p~=nil and type(p)~="table" then return nil,false end
+    return p,true
+end
 -- hooksecurefunc may expose a new callable identity on the driver. Trust
 -- only the original stock method or the exact secure post-hook installed
 -- by this module on that same driver/mixin; reject later replacements.
@@ -248,11 +259,36 @@ local function watchStockQuestCursor()
             or not AT.db or AT.db.enabled==false or not queueQuestCursor
             or not plain(friend) or not plain(interact) or not (friend==true or interact==true)
             or not plain(plate) or not plate or safe(InCombatLockdown)~=false then return end
-        local get=C_NamePlate and C_NamePlate.GetNamePlateForUnit
-        if (friend==true and rawequal(safe(get,"softfriend",false),plate))
-            or (interact==true and rawequal(safe(get,"softinteract",false),plate)) then
-            queueQuestCursor()
+        local base=NamePlateBaseMixin
+        if not plain(base) or not base or type(plate)~="table" or safe(plate.IsForbidden,plate)~=false
+            or field(plate,"driverFrame")~=driver or field(plate,"GetUnit")~=field(base,"GetUnit")
+            or field(plate,"unitFrameTemplate")~="NamePlateUnitFrameTemplate" then return end
+        local unit=safe(plate.GetUnit,plate)
+        if type(unit)~="string" or not unit:match("^nameplate%d+$") then return end
+        -- Stock bulk repaint visits every visible plate; only the two
+        -- positively matching soft units need any coordinate/identity
+        -- reads from the addon's observer.
+        local matchFriend=friend==true and safe(UnitIsUnit,unit,"softfriend")==true
+        local matchInteract=interact==true and safe(UnitIsUnit,unit,"softinteract")==true
+        if not matchFriend and not matchInteract then return end
+        local mapped,readable=cursorPlate(unit)
+        if not readable or not rawequal(mapped,plate) then return end
+        local guid=safe(UnitGUID,unit)
+        if type(guid)~="string" then return end
+        local function observe(soft,flag)
+            if not flag or safe(UnitGUID,soft)~=guid then return false end
+            local p,known=cursorPlate(soft)
+            if not known or p and not rawequal(p,plate) then return false end
+            -- Exact current native frame/token/guid and positive alias
+            -- identity, witnessed by stock's actual callback. Unknown or
+            -- contradictory alias reads never authorize a different frame.
+            stockQuestWitness[soft]={plate=plate,unit=unit,guid=guid,driver=driver,base=base,
+                owner=AT.char,db=AT.db}
+            return true
         end
+        local f=observe("softfriend",matchFriend)
+        local i=observe("softinteract",matchInteract)
+        if f or i then queueQuestCursor() end
     end)
     if ok and type(driver[method])=="function" and safe(issecurevariable,driver,method)==true then
         questCursorHook={driver=driver,mixin=mixin,original=original,current=driver[method]}
@@ -980,8 +1016,19 @@ local function currentQuestCursor(soft)
     local object=soft=="softinteract" and guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-%d+%-[%x]+$")
         and safe(UnitIsGameObject,soft)==true
     if not object and not guid:match("^Creature%-") then return end
-    local plate=safe(C_NamePlate.GetNamePlateForUnit,soft,false)
+    local plate,readable=cursorPlate(soft)
+    if not readable then return end
     local driver,mixin,baseMixin=NamePlateDriverFrame,NamePlateDriverMixin,NamePlateBaseMixin
+    local witnessed
+    if not plate then
+        local w=stockQuestWitness[soft]
+        if not w or w.guid~=guid or w.owner~=AT.char or w.db~=AT.db
+            or w.driver~=driver or w.base~=baseMixin or safe(UnitGUID,w.unit)~=guid
+            or safe(UnitIsUnit,w.unit,soft)~=true then return end
+        local exact,known=cursorPlate(w.unit)
+        if not known or not rawequal(exact,w.plate) then return end
+        plate,witnessed=w.plate,w.unit
+    end
     local function editable(f)
         return plain(f) and f and safe(f.IsForbidden,f)==false and safe(f.IsProtected,f)==false
     end
@@ -989,7 +1036,8 @@ local function currentQuestCursor(soft)
         and plate.unitFrameTemplate=="NamePlateUnitFrameTemplate" and plate.GetUnit==baseMixin.GetUnit
         and safe(plate.IsVisible,plate)==true) then return end
     local unit=safe(plate.GetUnit,plate)
-    if not tokenOK(unit) or safe(UnitGUID,unit)~=guid or safe(UnitIsUnit,unit,soft)~=true
+    if not tokenOK(unit) or witnessed and witnessed~=unit or safe(UnitGUID,unit)~=guid
+        or safe(UnitIsUnit,unit,soft)~=true
         or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return end
     if object then
         if safe(UnitIsGameObject,unit)~=true or safe(UnitIsPlayer,unit)==true
@@ -2089,9 +2137,10 @@ function AT.InitVendorIcons()
         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then
             if pendingInteraction and pendingInteraction.unit==token then cancelInteraction();syncVendorEvents() end
             for icon,r in pairs(questCursorReceipts) do if r.unit==token then questCursorReceipts[icon]=nil end end
+            for soft,r in pairs(stockQuestWitness) do if r.unit==token then stockQuestWitness[soft]=nil end end
             clear(token)
         elseif event=="PLAYER_ENTERING_WORLD" then
-            cancelInteraction();duplicateEventSpent={};questMarkers=nil;AT.RefreshVendorIcons()
+            cancelInteraction();duplicateEventSpent={};questMarkers=nil;stockQuestWitness={};AT.RefreshVendorIcons()
         elseif event=="CVAR_UPDATE" then
             -- Some nameplate addons load their interaction preference
             -- after NQT. Reconcile it once per world entry, not a CVar war.
