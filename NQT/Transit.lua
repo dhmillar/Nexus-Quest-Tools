@@ -3254,6 +3254,7 @@ end
 -- This renders only the existing closed native Ready-flight receipt.
 -- Closing the board is not evidence that today's flight is still selectable.
 function AT.ShowClosedReadyQuestFlightCard(status,q)
+    if AT.IsTransitPopupOwned and AT.IsTransitPopupOwned() then AT.HidePinnedFerryCard();return end
     local receipt=readyQuestFlight
     local map,taxi=WorldMapFrame,TaxiFrame
     if not (status=="offmesh" and positiveID(q) and receipt and receipt.quest==q and receipt.closed
@@ -3284,6 +3285,10 @@ function AT.ShowClosedReadyQuestFlightCard(status,q)
 end
 
 function AT.UpdatePinnedFerryCard(status,quest,idle,draw)
+    if AT.IsTransitPopupOwned and AT.IsTransitPopupOwned() then
+        AT.HidePinnedFerryCard()
+        return
+    end
     local nav,kind
     if idle and status=="no_quest" and quest==nil and type(AT.ReadIdleWalkingNavigationID)=="function" then
         nav,kind=safe(AT.ReadIdleWalkingNavigationID,idle)
@@ -3873,3 +3878,760 @@ end
 
 
 AT.InitFlightRoutes()
+
+-- High-level, read-only multimodal journey planner.
+-- A transport stop is not proof of walkable terrain. The walking provider
+-- must independently verify all ground legs, including hypothetical landing
+-- starts, with current layer/faction context. No Euclidean ground-cost
+-- substitution. Existing advisory travel remains available if this fails.
+;(function()
+local MAX_NODES,MAX_WALK_PAIRS=120,512
+local active,lastJob,skipKey=nil,0,nil
+local nativeMaps={
+    [2]=1453,[4]=1436,[5]=1433,[6]=1455,[7]=1437,[8]=1432,[10]=1421,[11]=1458,[12]=1431,[13]=1424,
+    [14]=1424,[16]=1417,[17]=1417,[18]=1434,[19]=1434,[20]=1434,[21]=1418,[22]=1456,[23]=1454,
+    [25]=1413,[26]=1439,[27]=1438,[28]=1440,[29]=1442,[30]=1441,[31]=1444,[32]=1445,[33]=1442,
+    [37]=1443,[38]=1443,[39]=1446,[40]=1446,[41]=1444,[42]=1444,[43]=1425,[44]=1447,[45]=1419,
+    [48]=1448,[49]=1450,[52]=1452,[53]=1452,[55]=1445,[56]=1435,[58]=1440,[61]=1440,[64]=1447,
+    [65]=1448,[66]=1422,[67]=1423,[68]=1423,[69]=1450,[70]=1428,[71]=1428,[72]=1451,[73]=1451,
+    [74]=1427,[75]=1427,[76]=1425,[77]=1413,[79]=1449,[80]=1413,[559]=2482,[3242]=2482,
+    [3203]=2548,[3276]=2548,
+}
+-- Exact alternate parent charts for capital stations. A taxi observation must
+-- have a unique typed map and reciprocal coordinates, not just a matching name.
+local parentTaxiMap={[2]=1429,[6]=1426,[11]=1420,[22]=1412,[23]=1411}
+-- Durations: client-path model from https://maxdps.com/forever/travel
+-- (1.60.1.71542), not a stopwatch or current-server countdown. Topology for
+-- 71619 was verified byte-identical in ForeverTaxiMeasured.lua. Stop
+-- identities/directions cross-checked against current
+-- https://www.wowhead.com/forever/guide/flight-points-zeppelins-and-ships
+-- and existing independently recorded native TaxiPathNode anchors.
+-- [out seconds, reverse seconds (false for circuit), maximum wait/cycle]
+local shipTimes={
+    {111,false,416},{65,false,416},{59,false,416},{93,101,314},
+    {128,false,322},{110,false,321},{74,77,271},{81,85,286},
+    {52,42,215},{54,81,255},{110,80,310},{91,75,285},
+}
+local function copyPoint(p)
+    if not checkedPoint(p) then return end
+    local v={map=p.map,x=p.x,y=p.y}
+    if num(field(p,"z")) then v.z=p.z end
+    if num(field(p,"layer")) then v.layer=p.layer end
+    if num(field(p,"world")) then v.world=p.world end
+    if positiveID(field(p,"id")) then v.id=p.id end
+    local name=field(p,"name")
+    if type(name)=="string" and #name<=180 and #name>0 and not name:find("[%c|]") then v.name=name end
+    return v
+end
+local function positive(v) return num(v) and v>0 end
+local function pointWorld(p)
+    local w,x,y=fromMap(p.map,p)
+    if num(w) and num(x) and num(y) and (x~=0 or y~=0) then return w,x,y end
+end
+local function roundPoint(map,world,x,y,name,z)
+    if not C_Map or not positiveID(map) or not num(world) or not num(x) or not num(y) then return end
+    local info=safe(C_Map.GetMapInfo,map)
+    local typ=field(info,"mapType")
+    local types=Enum and Enum.UIMapType
+    if field(info,"mapID")~=map or (typ~=(types and types.Zone or 3) and not (types and types.City and typ==types.City)) then return end
+    local id,pos=safe(C_Map.GetMapPosFromWorldPos,world,safe(CreateVector2D,x,y),map)
+    local u,v=coordinates(pos)
+    if id~=map or not u then return end
+    local p={map=map,x=u,y=v,name=name,world=world,z=z}
+    local w,a,b=pointWorld(p)
+    if w~=world or not a or (x-a)^2+(y-b)^2>2^2 then return end
+    return p
+end
+local function confirmedStop(dock)
+    if dock.wx then
+        local p=roundPoint(dock.map,dock.world,dock.wx,dock.wy,dock.name,dock.z)
+        if p and math.abs(p.x-dock.x)<=.015 and math.abs(p.y-dock.y)<=.015 then return p end
+    elseif checkedPoint(dock) then
+        local w,x,y=pointWorld(dock)
+        local p=w and (dock.world==nil or dock.world==w) and roundPoint(dock.map,w,x,y,dock.name,dock.z)
+        if p and math.abs(p.x-dock.x)<=.00001 and math.abs(p.y-dock.y)<=.00001 then return p end
+    end
+end
+local function samePoint(a,b)
+    return checkedPoint(a) and checkedPoint(b) and a.map==b.map and a.x==b.x and a.y==b.y
+        and field(a,"z")==field(b,"z")
+end
+local function gap(a,b)
+    if not checkedPoint(a) or not checkedPoint(b) then return end
+    local w,x,y=pointWorld(a)
+    local v,X,Y=pointWorld(b)
+    if w==nil or v~=w then return end
+    local z,Z=field(a,"z"),field(b,"z")
+    local dz=num(z) and num(Z) and z-Z or 0
+    return math.sqrt((x-X)^2+(y-Y)^2+dz^2)
+end
+local function schedule(fn)
+    if C_Timer and type(C_Timer.After)=="function" then C_Timer.After(0,fn)
+    else fn() end
+end
+local function sameOwner(s)
+    return active==s and not s.cancelled and AT.char==s.character and AT.db==s.settings and C_Map==s.maps
+        and buildEpoch()==s.build and transitEnabled() and safe(UnitFactionGroup,"player")==s.side
+        and (not s.request.isCurrent or safe(s.request.isCurrent)==true)
+end
+local function completePopup(s)
+    if not s or not s.popup then return end
+    local p=s.popup
+    local terminal={}
+    for k,v in pairs(p) do terminal[k]=v end
+    terminal.stage,terminal.distanceYards,terminal.etaSeconds="complete",nil,nil
+    safe(AT.UpdateTransitPopup,terminal)
+    s.popup,s.popupStamp=nil,nil
+end
+local function clearPopup(s)
+    if s and (s.popup or s.popupPublished) then
+        s.popup=nil;s.popupStamp=nil;s.popupPublished=nil
+        safe(AT.UpdateTransitPopup,nil,s.jobID)
+    end
+end
+local function stop(s,reason,notify)
+    if not s or s.cancelled then return end
+    s.cancelled=true
+    if type(s.cancelWalk)=="function" then safe(s.cancelWalk) end
+    s.cancelWalk=nil
+    clearPopup(s)
+    if active==s then active=nil end
+    if notify and not s.delivered and type(s.callback)=="function" then
+        s.delivered=true;safe(s.callback,nil,reason)
+    end
+end
+local function addNode(g,key,p,boarding)
+    if g.byKey[key] then return g.byKey[key] end
+    if #g.nodes>=MAX_NODES then g.incomplete=true;return end
+    local w=pointWorld(p)
+    if not w then return end
+    local n={key=key,point=copyPoint(p),world=w,boarding=boarding==true,edges={}}
+    g.nodes[#g.nodes+1]=n;g.byKey[key]=n
+    return n
+end
+local function addEdge(g,from,to,kind,seconds,maxSeconds,edgeKey)
+    if not from or not to or from==to or not positive(seconds) or not positive(maxSeconds)
+        or g.edgeKeys[edgeKey] then return end
+    g.edgeKeys[edgeKey]=true
+    from.boarding=true
+    from.edges[#from.edges+1]={kind=kind,from=from,to=to,seconds=seconds,maxSeconds=maxSeconds,edgeKey=edgeKey}
+end
+local function currentKnownTaxiMap(id,native)
+    local map=nativeMaps[id]
+    if not map then return end
+    local w,x,y=pointWorld(native)
+    if w==nil then return end
+    local p=roundPoint(map,w,x,y,native.name)
+    if not p and parentTaxiMap[id] then p=roundPoint(parentTaxiMap[id],w,x,y,native.name) end
+    if p then p.id=id end
+    return p
+end
+local function taxiGraph(s,g,yieldStep)
+    local times=AT.ForeverTaxiLegEstimates and AT.ForeverTaxiLegEstimates[s.build]
+    if type(times)~="table" then return end
+    local native,contradictory,known={}, {}, {}
+    local maps,seen={1414,1415,s.request.origin.map,s.request.goal.map},{[1414]=true,[1415]=true}
+    -- Include observed native-board scopes where available. Do not invent
+    -- discoveries from the static topology or retain an undiscovered node.
+    local observed=evidence(false)
+    if type(observed)=="table" then
+        for _,board in pairs(observed) do
+            local map=field(board,"map")
+            if positiveID(map) and not seen[map] and #maps<12 then maps[#maps+1]=map;seen[map]=true end
+        end
+    end
+    local scanned={}
+    for _,m in ipairs(maps) do
+        if not scanned[m] then
+            scanned[m]=true
+            local directory,duplicate=discovered(m,true,1024)
+            for id in pairs(duplicate or {}) do contradictory[id]=true;yieldStep() end
+            for id,n in pairs(directory) do
+                if not duplicate[id] and nativeMaps[id] then
+                    local old=native[id]
+                    if old then
+                        local d=gap(old,n)
+                        if not d or d>2 or old.name~=n.name then contradictory[id]=true end
+                    else native[id]=n end
+                elseif duplicate[id] then contradictory[id]=true end
+                yieldStep()
+            end
+        end
+    end
+    for id,n in pairs(native) do
+        if not contradictory[id] then
+            local p=currentKnownTaxiMap(id,n)
+            if p then known[id]=addNode(g,"taxi:"..id,p,true) end
+        end
+        yieldStep()
+    end
+    local snap=currentTaxiSnapshot()
+    for id,from in pairs(known) do
+        local list=times[id]
+        if type(list)=="table" then
+            for landID,seconds in pairs(list) do
+                local to=known[landID]
+                -- Exact current directory faction/discovery is required on
+                -- both ends. A live board's negative reachability wins.
+                if to and (not snap or snap.board~=id or liveTaxiReachable(snap,landID)) and positive(seconds)
+                    and seconds<=7200 then
+                    addEdge(g,from,to,"flight",seconds+10,seconds*1.20+25,"flight:"..id..":"..landID)
+                end
+                yieldStep()
+            end
+        end
+    end
+end
+-- Explicit signed dry approach endpoints from the earlier audited stage
+-- tables (NQTDBWalking.lua, 71139/71346), independently revalidated against
+-- the 71619 static graph. These are NOT the moving ship stop anchors.
+local signedApproachCells={
+    [gromgolToUndercity]={-1558,26},
+    [undercityToGromgol]={259,28},
+    [orgrimmarToUndercity]={164,-586},
+    [undercityToOrgrimmar]={260,37},
+    [gromgolToOrgrimmar]={-1566,24},
+}
+local function signedWalkStand(dock)
+    local ij=signedApproachCells[dock]
+    if not ij then return end
+    local step=(1600/3)/67
+    return roundPoint(dock.map,dock.world,(ij[1]+.5)*step,(ij[2]+.5)*step,
+        dock.name.." dry approach")
+end
+local function recordApproach(g,key,a,b,kind,from,to)
+    if (kind~="boat" and kind~="zeppelin") or not from or not to then return end
+    g.approaches[#g.approaches+1]={edgeKey=key,kind=kind,board=copyPoint(from),land=copyPoint(to),
+        walkStand=signedWalkStand(a),arrivalStand=signedWalkStand(b)}
+end
+local function publicGraph(s,g,yieldStep)
+    local function route(key,a,b,side,kind,ride,returnRide,cycle)
+        if side and side~=s.side then return end
+        local from,to=confirmedStop(a),confirmedStop(b)
+        if not from or not to then return end
+        local A,B=addNode(g,key..":a",from,true),addNode(g,key..":b",to,returnRide~=false)
+        -- A time estimate, not an exact live departure. Bias toward walking
+        -- if the full possible waiting time could erase its advantage.
+        local function add(X,Y,seconds,dir)
+            if positive(seconds) then
+                addEdge(g,X,Y,kind,seconds+cycle*.5,seconds*1.25+cycle+20,key..":"..dir)
+                if dir=="ab" then recordApproach(g,key..":"..dir,a,b,kind,from,to)
+                else recordApproach(g,key..":"..dir,b,a,kind,to,from) end
+            end
+        end
+        add(A,B,ride,"ab");add(B,A,returnRide,"ba")
+    end
+    -- Canonical circuit hubs must be shared so continuing over the
+    -- Menethil -> Southshore -> Auberdine direction is possible.
+    if s.side=="Alliance" then
+        local hubs={}
+        for i,p in ipairs(southshoreCircuit) do
+            p=confirmedStop(p)
+            if p then hubs[i]=addNode(g,"boat:circuit:"..i,p,true) end
+        end
+        for i=1,3 do
+            local j=i%3+1
+            local ride,cycle=shipTimes[i][1],shipTimes[i][3]
+            addEdge(g,hubs[i],hubs[j],"boat",ride+cycle*.5,ride*1.25+cycle+20,"boat:circuit:"..i..":"..j)
+            if hubs[i] and hubs[j] then recordApproach(g,"boat:circuit:"..i..":"..j,southshoreCircuit[i],southshoreCircuit[j],
+                "boat",hubs[i].point,hubs[j].point) end
+        end
+        -- Staying aboard avoids charging another full wait at the middle
+        -- stop. Dwell is retained; no reverse direct link is invented.
+        for i=1,3 do
+            local j=i%3+1
+            local k=j%3+1
+            local ride=shipTimes[i][1]+60+shipTimes[j][1]
+            local cycle=shipTimes[i][3]
+            addEdge(g,hubs[i],hubs[k],"boat",ride+cycle*.5,ride*1.25+cycle+20,"boat:circuit:"..i..":"..k..":stay")
+            if hubs[i] and hubs[k] then recordApproach(g,"boat:circuit:"..i..":"..k..":stay",southshoreCircuit[i],southshoreCircuit[k],
+                "boat",hubs[i].point,hubs[k].point) end
+        end
+    end
+    for i=4,#knownShipPairs do
+        local pair,t=knownShipPairs[i],shipTimes[i]
+        if t then
+            if pair[4]=="skycutter" then
+                -- Preserve existing race + current quest unlock proof; do not
+                -- infer a return or admission just from the route directory.
+                local _,_,r=safe(UnitRace,"player")
+                local q=pair[6]==95 and 94946 or 95349
+                local allowed=r==pair[6] and s.side==pair[3] and (safe(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted,q)==true
+                    or safe(C_QuestLog and C_QuestLog.IsOnQuest,q)==true and safe(AT.IsQuestReadyForTurnIn,q)==true)
+                if allowed then route("skycutter:"..i,pair[1],pair[2],pair[3],"skycutter",t[1],false,t[3]) end
+            else route((pair[4]=="zeppelin" and "zeppelin:" or "boat:")..i,pair[1],pair[2],pair[3],
+                pair[4]=="zeppelin" and "zeppelin" or "boat",t[1],t[2],t[3]) end
+        end
+        yieldStep()
+    end
+    route("boat:feralas",moonDock,coastDock,"Alliance","boat",30,106,283)
+    route("boat:steamwheedle",{map=steam.map,x=steam.x,y=steam.y,name=steam.name,world=1},
+        {map=powder.map,x=powder.x,y=powder.y,name=powder.name,world=0},nil,"boat",52,53,225)
+    -- Exact current Forever guide entrance points. The ground solver
+    -- remains responsible for admitting the typed city/zone floor.
+    route("tram:deeprun",{map=1426,x=.636,y=.293,name="Ironforge tram entrance",world=0},
+        {map=1453,x=.696,y=.303,name="Stormwind tram entrance",world=0},"Alliance","tram",59,59,143)
+    -- Existing surveyed Freewind static endpoints (not moving car
+    -- positions). TOS-safe visual guidance only; current graph must
+    -- independently admit these exact heights on both floors.
+    local lower=roundPoint(1441,1,-5402,-2514,"Freewind Post lower lift landing",-40.562396)
+    local upper=roundPoint(1441,1,-5404,-2496,"Freewind Post upper lift landing",88.935265)
+    if s.side=="Horde" and lower and upper then
+        local a,b=addNode(g,"lift:freewind:lower",lower,true),addNode(g,"lift:freewind:upper",upper,true)
+        -- Client animation estimate, 10s travel / 30s cycle:
+        -- https://www.theoutfitguild.com/travel.html
+        addEdge(g,a,b,"lift",25,45,"lift:freewind:up")
+        addEdge(g,b,a,"lift",25,45,"lift:freewind:down")
+    end
+end
+local function buildGraph(s,ready)
+    local g={nodes={},byKey={},edgeKeys={},approaches={}}
+    local co
+    local count,started=0,nil
+    local function yieldStep()
+        count=count+1
+        local t=safe(debugprofilestop)
+        if count>=12 or num(t) and num(started) and t-started>=1.0 then
+            count=0;coroutine.yield()
+        end
+    end
+    co=coroutine.create(function()
+        g.start=addNode(g,"start",s.request.origin,false)
+        g.goal=addNode(g,"goal",s.request.goal,false)
+        if g.start and g.goal and not s.groundOnly then taxiGraph(s,g,yieldStep);publicGraph(s,g,yieldStep) end
+    end)
+    local function step()
+        if not sameOwner(s) then stop(s,"stale",false);return end
+        started=safe(debugprofilestop)
+        local ok=coroutine.resume(co)
+        if not ok then stop(s,"graph_error",true);return end
+        if coroutine.status(co)=="dead" then ready(g) else schedule(step) end
+    end
+    step()
+end
+local function publicLeg(e)
+    local leg={kind=e.kind,from=copyPoint(e.from.point),to=copyPoint(e.to.point),
+        seconds=e.seconds,maxSeconds=e.maxSeconds,edgeKey=e.edgeKey,distanceYards=e.yards}
+    -- Freewind's sourced XYZ values are stationary dry landings, not
+    -- independently measured moving-car coordinates.
+    if e.kind=="lift" then leg.walkStand=copyPoint(leg.from);leg.arrivalStand=copyPoint(leg.to) end
+    if e.kind=="boat" or e.kind=="zeppelin" then
+        leg.vehicleAnchor=copyPoint(leg.from);leg.arrivalVehicleAnchor=copyPoint(leg.to)
+    end
+    return leg
+end
+local function publish(s,position,remainingWalkYards)
+    if not sameOwner(s) then stop(s,"stale",false);return end
+    local leg=s.result and s.result.legs[s.legIndex]
+    if not leg then clearPopup(s);return end
+    local later=leg
+    if leg.kind=="walk" then later=s.result.legs[s.legIndex+1] end
+    local k=later and later.kind
+    if not s.result.recommended and not s.result.approachOnly then clearPopup(s);return end
+    if not later or (k~="flight" and k~="boat" and k~="zeppelin") then completePopup(s);return end
+    local stage=leg.kind=="walk" and "approach" or s.phase or "boarding"
+    local d=gap(position or s.request.origin,later.from)
+    -- No false precision: the moving route owner can supply the exact
+    -- validated remaining walking distance. Otherwise display only
+    -- spatial separation; do not keep the original full-leg ETA.
+    local eta
+    if leg.kind=="walk" then
+        local remaining=num(remainingWalkYards) and remainingWalkYards>=0 and remainingWalkYards<=1000000 and remainingWalkYards
+            or samePoint(position,leg.from) and leg.distanceYards
+        if num(remaining) then d,eta=remaining,remaining/s.speed end
+    end
+    if stage=="aboard" then d,eta=nil,nil end
+    local payload={routeKey=s.routeKey,jobID=s.jobID,legKey=later.edgeKey,kind=k,stage=stage,
+        board=copyPoint(later.from),land=copyPoint(later.to),legIndex=s.legIndex,
+        distanceYards=d,etaSeconds=eta,faction=s.side}
+    if s.result.approachOnly then
+        payload.approachOnly=true
+        payload.walkStand=copyPoint(later.walkStand)
+        payload.vehicleAnchor=copyPoint(later.vehicleAnchor)
+        payload.arrivalStand=copyPoint(later.arrivalStand)
+        payload.arrivalVehicleAnchor=copyPoint(later.arrivalVehicleAnchor)
+        -- Only the known approach-walk metric is legitimate. No modeled
+        -- boarding or disembarkation path, waiting time or whole-trip ETA.
+        if stage~="approach" or not eta then payload.distanceYards,payload.etaSeconds=nil,nil end
+    end
+    local stamp=stage..":"..later.edgeKey..":"..tostring(d and math.floor(d/5) or -1)..":"..tostring(eta and math.floor(eta) or -1)
+    s.popup=payload
+    if s.popupStamp~=stamp then
+        s.popupStamp=stamp
+        safe(AT.HidePinnedFerryCard)
+        safe(AT.HideOpenMapCrossingNotice)
+        safe(AT.UpdateTransitPopup,payload);s.popupPublished=true
+    end
+end
+-- Bounded fallback: a static cell near a sourced berth does not prove
+-- boarding access. Only offer a separately labeled walk to a dry stand
+-- if the current provider can certify both local ground portions.
+local APPROACH_RADIUS,APPROACH_CANDIDATES=150,8
+local function candidateStands(s,anchor,explicit,done)
+    if explicit then done({explicit});return end
+    local provider=AT.RequestTransportApproachCandidates
+    if type(provider)~="function" then done({});return end
+    local world=pointWorld(anchor)
+    local replied=false
+    local function current()return sameOwner(s) end
+    local function reply(rows)
+        if replied then return end
+        replied=true;s.cancelWalk=nil
+        if not current() then stop(s,"stale",false);return end
+        local result={}
+        if ordinary(rows) and type(rows)=="table" then
+            for i=1,APPROACH_CANDIDATES do
+                local p=field(rows,i)
+                -- Source-bound independent roundtrip at the transport
+                -- consumer boundary. The provider supplies exact static
+                -- XYZ, never an inferred moving vehicle coordinate.
+                if checkedPoint(p) and p.map==anchor.map and num(field(p,"z"))
+                    and field(p,"approachOnly")==true then
+                    local w,x,y=pointWorld(p)
+                    local d=gap(p,anchor)
+                    local q=w==world and d and d<=APPROACH_RADIUS and roundPoint(p.map,w,x,y,
+                        anchor.name.." dry approach",p.z)
+                    if q and math.abs(q.x-p.x)<=.00001 and math.abs(q.y-p.y)<=.00001 then
+                        if num(field(p,"layer")) then q.layer=p.layer end
+                        result[#result+1]=q
+                    end
+                end
+            end
+        end
+        schedule(function()
+            if current() then done(result) else stop(s,"stale",false) end
+        end)
+    end
+    local ok,cancel=pcall(provider,copyPoint(anchor),APPROACH_RADIUS,reply,current)
+    if not ok then reply({})
+    elseif not replied then
+        if type(cancel)=="function" then s.cancelWalk=cancel else reply({}) end
+    end
+end
+local function fallbackApproach(s,g,reason)
+    if s.groundOnly or not g.start or not g.goal or g.start.world==g.goal.world then
+        stop(s,reason,true);return
+    end
+    -- Exact departure and arrival map, known public direction, same side.
+    -- If there is any competing eligible route, do NOT guess which crossing
+    -- is best. No remote inferred leg, no alternate unknown land connection.
+    local options={}
+    for _,a in ipairs(g.approaches) do
+        if a.board.map==s.request.origin.map and a.land.map==s.request.goal.map
+            and pointWorld(a.board)==g.start.world and pointWorld(a.land)==g.goal.world then
+            options[#options+1]=a
+        end
+    end
+    if #options~=1 then stop(s,reason,true);return end
+    local a=options[1]
+    local function current() return sameOwner(s) end
+    local function costs(from,targets,done)
+        if #targets==0 then done({});return end
+        local replied=false
+        local function reply(rows)
+            if replied then return end
+            replied=true;s.cancelWalk=nil
+            if not current() then stop(s,"stale",false);return end
+            schedule(function()
+                if current() then done(rows or {}) else stop(s,"stale",false) end
+            end)
+        end
+        local ok,cancel=pcall(s.walkCost,copyPoint(from),targets,reply,current)
+        if not ok then reply({})
+        elseif not replied then
+            if type(cancel)=="function" then s.cancelWalk=cancel else reply({}) end
+        end
+    end
+    candidateStands(s,a.board,a.walkStand,function(boards)
+        if #boards==0 then stop(s,reason,true);return end
+        costs(s.request.origin,boards,function(rows)
+            local stand,yards
+            for i,p in ipairs(boards) do
+                local cost=field(rows,i)
+                if num(cost) and cost>=0 and cost<=1000000 and (not yards or cost<yards) then stand,yards=p,cost end
+            end
+            if not stand then stop(s,reason,true);return end
+            candidateStands(s,a.land,a.arrivalStand,function(lands)
+                local index=0
+                local function nextLanding()
+                    index=index+1
+                    local land=lands[index]
+                    if not land then stop(s,reason,true);return end
+                    costs(land,{s.request.goal},function(landRows)
+                        local onward=field(landRows,1)
+                        if not num(onward) or onward<0 or onward>1000000 then nextLanding();return end
+                        local legs={{kind="walk",from=copyPoint(s.request.origin),to=copyPoint(stand),
+                            seconds=yards/s.speed,maxSeconds=yards/s.speed,distanceYards=yards},
+                            {kind=a.kind,from=copyPoint(stand),to=copyPoint(a.land),edgeKey=a.edgeKey,
+                            walkStand=copyPoint(stand),vehicleAnchor=copyPoint(a.board),
+                            arrivalStand=copyPoint(land),arrivalVehicleAnchor=copyPoint(a.land),approachOnly=true}}
+                        s.result={routeKey=s.routeKey,jobID=s.jobID,legs=legs,recommended=false,
+                            hasTransit=true,approachOnly=true,comparisonComplete=false,boardingGapUnmapped=true,
+                            arrivalGapUnmapped=true,groundSeconds=false}
+                        s.legIndex=1;s.phase="boarding";s.delivered=true
+                        publish(s,s.request.origin)
+                        safe(s.callback,s.result)
+                    end)
+                end
+                nextLanding()
+            end)
+        end)
+    end)
+end
+local function finish(s,g,best,parents,unknown,ground)
+    if not sameOwner(s) then stop(s,"stale",false);return end
+    local goal=g.goal
+    if not goal or not best[goal] then fallbackApproach(s,g,unknown and "incomplete_ground_evidence" or "unreachable");return end
+    local reversed,n,max,travel={},goal,0,false
+    while n~=g.start do
+        local e=parents[n]
+        if not e then stop(s,"incomplete_path",true);return end
+        reversed[#reversed+1]=publicLeg(e);max=max+e.maxSeconds
+        if e.kind~="walk" then travel=true end
+        n=e.from
+        if #reversed>MAX_NODES then stop(s,"path_cycle",true);return end
+    end
+    local legs={}
+    for i=#reversed,1,-1 do legs[#legs+1]=reversed[i] end
+    local recommended=travel and (ground==false or num(ground) and max<ground)
+    -- If transit is not demonstrably faster even under the conservative
+    -- wait allowance, retain the complete verified direct walking path.
+    if travel and not recommended then
+        if num(ground) then
+            legs={{kind="walk",from=copyPoint(g.start.point),to=copyPoint(g.goal.point),
+                seconds=ground,maxSeconds=ground,distanceYards=ground*s.speed}}
+            best[goal],max,travel=ground,ground,false
+        else stop(s,"unknown_direct_ground_comparison",true);return end
+    end
+    s.result={routeKey=s.routeKey,jobID=s.jobID,legs=legs,totalSeconds=best[goal],
+        upperEstimateSeconds=max,groundSeconds=ground,comparisonComplete=not unknown and not g.incomplete,
+        recommended=recommended==true,hasTransit=travel}
+    s.legIndex=1;s.phase="boarding";s.delivered=true
+    publish(s,s.request.origin)
+    safe(s.callback,s.result)
+end
+local function solve(s,g)
+    if not(g.start and g.goal) then stop(s,"projection_unavailable",true);return end
+    local best,parents,closed={[g.start]=0},{},{}
+    local unknown,ground,pairsUsed=false,nil,0
+    local function relax(e)
+        local v=best[e.from]+e.seconds
+        local old=best[e.to]
+        if not closed[e.to] and (not old or v<old) then best[e.to],parents[e.to]=v,e end
+    end
+    local function walk(from,to,yards)
+        if num(yards) and yards>=0 and yards<=1000000 then
+            local seconds=yards/s.speed
+            relax({kind="walk",from=from,to=to,seconds=seconds,maxSeconds=seconds,yards=yards})
+            if from==g.start and to==g.goal then ground=seconds end
+        elseif from==g.start and to==g.goal and yards==false then ground=false
+        elseif yards~=false then unknown=true end
+    end
+    local nextNode
+    local function costs(from,targets,after)
+        if #targets==0 then schedule(after);return end
+        local pts={}
+        for i,node in ipairs(targets) do pts[i]=copyPoint(node.point) end
+        local replied=false
+        local function current() return sameOwner(s) end
+        local function done(rows)
+            if replied then return end
+            replied=true;s.cancelWalk=nil
+            if not current() then stop(s,"stale",false);return end
+            for i,node in ipairs(targets) do
+                -- Array values and holes have different meanings.
+                local value=field(rows,i)
+                if value==nil then unknown=true end
+                walk(from,node,value)
+            end
+            schedule(after)
+        end
+        pairsUsed=pairsUsed+#targets
+        local ok,cancel=pcall(s.walkCost,copyPoint(from.point),pts,done,current)
+        if not ok then done(nil)
+        elseif not replied then
+            if type(cancel)=="function" then s.cancelWalk=cancel else done(nil) end
+        end
+    end
+    nextNode=function()
+        if not sameOwner(s) then stop(s,"stale",false);return end
+        local now=safe(GetTime)
+        if num(now) and num(s.startedAt) and now>=s.startedAt and now-s.startedAt>=10 then
+            g.incomplete=true
+            finish(s,g,best,parents,true,ground);return
+        end
+        local n
+        for _,node in ipairs(g.nodes) do
+            if best[node]~=nil and not closed[node] and (not n or best[node]<best[n]
+                or best[node]==best[n] and node.key<n.key) then n=node end
+        end
+        if not n or n==g.goal then finish(s,g,best,parents,unknown,ground);return end
+        closed[n]=true
+        for _,edge in ipairs(n.edges) do relax(edge) end
+        if s.groundOnly then schedule(nextNode);return end
+        local targets={}
+        for _,node in ipairs(g.nodes) do
+            if node~=n and node~=g.start and not closed[node] and (node==g.goal or node.boarding)
+                and n.world==node.world and not (n==g.start and node==g.goal) then
+                local d=gap(n.point,node.point)
+                if d and (not best[node] or best[n]+d/s.speed<best[node])
+                    and (not best[g.goal] or best[n]+d/s.speed<best[g.goal]) then
+                    if pairsUsed+#targets<MAX_WALK_PAIRS then targets[#targets+1]=node else unknown=true;g.incomplete=true end
+                end
+            end
+        end
+        costs(n,targets,nextNode)
+    end
+    -- Direct comparison first. Different independently projected worlds
+    -- have no ground-only link, even if their UiMap chart positions overlap.
+    if g.start.world~=g.goal.world then ground=false;nextNode()
+    else costs(g.start,{g.goal},nextNode) end
+end
+function AT.RequestTransitJourney(request,callback)
+    if type(request)~="table" or type(callback)~="function" or not transitEnabled()
+        or buildEpoch()~="71619" or safe(GetBuildInfo)~="1.60.1"
+        or not ordinary(request.routeKey) or type(request.routeKey)~="string" and not num(request.routeKey)
+        or not positiveID(request.jobID) or request.jobID<=lastJob
+        or not checkedPoint(request.origin) or not checkedPoint(request.goal) then return nil,"invalid_request" end
+    local side=safe(UnitFactionGroup,"player")
+    if side~="Horde" and side~="Alliance" then return nil,"faction_unavailable" end
+    local walkCost=request.walkCost or AT.RequestTransitGroundCosts
+    if type(walkCost)~="function" then return nil,"ground_provider_missing" end
+    local speed=request.speedYardsPerSecond
+    if not positive(speed) then
+        local _,run=safe(GetUnitSpeed,"player")
+        speed=positive(run) and run or nil
+    end
+    if not positive(speed) or speed>30 then return nil,"speed_unavailable" end
+    if request.isCurrent and safe(request.isCurrent)~=true then return nil,"stale" end
+    if active then stop(active,"superseded",false) end
+    if skipKey~=request.routeKey then skipKey=nil end
+    lastJob=request.jobID
+    -- Snapshot points, never allow caller table mutation to move an
+    -- existing request's target without a new monotonic owner job.
+    local r={origin=copyPoint(request.origin),goal=copyPoint(request.goal),isCurrent=request.isCurrent,
+        onReplan=request.onReplan,onSkip=request.onSkip,onFocus=request.onFocus}
+    local s={request=r,callback=callback,routeKey=request.routeKey,jobID=request.jobID,character=AT.char,settings=AT.db,
+        maps=C_Map,build=buildEpoch(),side=side,speed=speed,walkCost=walkCost,startedAt=safe(GetTime),groundOnly=request.groundOnly==true or skipKey==request.routeKey}
+    active=s
+    buildGraph(s,function(g) solve(s,g) end)
+    return function() if active==s then stop(s,"cancelled",false) end end
+end
+function AT.GetActiveTransitPopup()
+    local s=active
+    if s and sameOwner(s) then return s.popup end
+end
+function AT.IsTransitPopupOwned()
+    return AT.GetActiveTransitPopup()~=nil
+end
+function AT.GetTransitWalkingGoal(routeKey,jobID)
+    local s=active
+    if not s or not sameOwner(s) or s.routeKey~=routeKey or s.jobID~=jobID or not s.result
+        or (not s.result.recommended and not s.result.approachOnly) then return end
+    local leg=s.result.legs[s.legIndex]
+    if leg and leg.kind=="walk" then return copyPoint(leg.to),s.legIndex,#s.result.legs end
+end
+function AT.GetTransitLegState(routeKey,jobID)
+    local s=active
+    if not s or s.routeKey~=routeKey or s.jobID~=jobID or not sameOwner(s) or not s.result then return end
+    local leg=s.result.legs[s.legIndex]
+    if leg then return {kind=leg.kind,stage=s.phase,index=s.legIndex,armed=s.armed==true,from=copyPoint(leg.from),
+        to=copyPoint(leg.to),approachOnly=s.result.approachOnly==true,vehicleAnchor=copyPoint(leg.vehicleAnchor)} end
+end
+function AT.CancelTransitJourney(routeKey,jobID)
+    local s=active
+    if s and (routeKey==nil or s.routeKey==routeKey and s.jobID==jobID) then stop(s,"cancelled",false);return true end
+    return false
+end
+function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
+    local s=active
+    if not s or s.routeKey~=routeKey or s.jobID~=jobID then return nil,"stale" end
+    if not sameOwner(s) then stop(s,"stale",false);return nil,"stale" end
+    if not checkedPoint(position) or not s.result then return end
+    local leg=s.result.legs[s.legIndex]
+    if not leg then clearPopup(s);return "complete" end
+    local taxi=field(observation,"taxi")
+    if taxi==nil then taxi=safe(UnitOnTaxi,"player") end
+    local exactTransport=field(observation,"transportKey")
+    local moving=taxi==true or exactTransport~=nil
+    local d=gap(position,leg.to)
+    local at=gap(position,leg.from)
+    if leg.kind=="walk" then
+        if s.result.approachOnly and pointWorld(position)~=pointWorld(leg.from) then
+            local replan=s.request.onReplan
+            stop(s,"approach_position_changed",false);safe(replan,routeKey,jobID,"approach_position_changed")
+            return "replan"
+        end
+        local nextLeg=s.result.legs[s.legIndex+1]
+        local boardingNow=nextLeg and d and d<=35 and
+            (nextLeg.kind=="flight" and taxi==true or exactTransport~=nil and exactTransport==nextLeg.edgeKey)
+        if boardingNow or d and d<=15 and not moving then
+            s.legIndex=s.legIndex+1;s.phase=boardingNow and "aboard" or "boarding"
+            if nextLeg and nextLeg.kind~="walk" then s.armed=true end
+            if boardingNow then s.sawBoard=true end
+        end
+    else
+        local nearOrigin=at and at<=35
+        if nearOrigin then s.armed=true end
+        -- Taxi phase and explicit transport-identity observation are
+        -- positive evidence. UnitInVehicle by itself is not boat identity.
+        local aboard=leg.kind=="flight" and taxi==true or exactTransport~=nil and exactTransport==leg.edgeKey
+        if s.armed and aboard then s.phase="aboard";s.sawBoard=true end
+        if leg.kind=="flight" and not s.sawBoard and taxi==false and at and at>150 then s.armed=nil end
+        local worldA=pointWorld(leg.from)
+        local worldB=pointWorld(leg.to)
+        local worldNow=pointWorld(position)
+        local mapArrival=worldA~=nil and worldB~=nil and worldA~=worldB and worldNow==worldB
+        local arrived=d and d<=35 and s.armed and not moving and
+            (s.sawBoard or mapArrival and (leg.kind=="boat" or leg.kind=="zeppelin" or leg.kind=="skycutter" or leg.kind=="portal")
+                or leg.kind=="tram" and position.map==leg.to.map and position.map~=leg.from.map)
+        if arrived then
+            completePopup(s)
+            if s.result.approachOnly then
+                -- Neither the final boarding gap nor the arrival gap is
+                -- modeled. After positive crossing evidence, ask the
+                -- owner to replan from its actual new position and the
+                -- unchanged native target, never a synthetic landing pin.
+                local replan=s.request.onReplan
+                stop(s,"approach_arrival",false);safe(replan,routeKey,jobID,"approach_arrival")
+                return "replan"
+            end
+            s.legIndex=s.legIndex+1;s.phase="boarding";s.sawBoard=nil;s.armed=nil
+        elseif s.result.approachOnly and worldNow~=nil and worldNow~=worldA and not moving then
+            local replan=s.request.onReplan
+            stop(s,"approach_position_changed",false);safe(replan,routeKey,jobID,"approach_position_changed")
+            return "replan"
+        elseif s.sawBoard and leg.kind=="flight" and taxi==false and not (d and d<=35) then
+            local replan=s.request.onReplan
+            stop(s,"different_taxi_landing",false);safe(replan,routeKey,jobID,"different_taxi_landing")
+            return "replan"
+        end
+    end
+    if not s.result.legs[s.legIndex] then clearPopup(s);return "complete" end
+    publish(s,position,field(observation,"walkingDistanceYards"))
+    return s.phase,s.legIndex
+end
+function AT.FocusTransitBoardingPoint(routeKey,jobID,legKey,boardMap,x,y)
+    local s,p=active,AT.GetActiveTransitPopup()
+    if not s or not p or p.routeKey~=routeKey or p.jobID~=jobID or p.legKey~=legKey or
+        p.stage=="aboard" or p.board.map~=boardMap or p.board.x~=x or p.board.y~=y
+        or safe(InCombatLockdown)~=false then return false end
+    if type(s.request.onFocus)=="function" then return safe(s.request.onFocus,copyPoint(p.board),routeKey,jobID)==true end
+    -- Visual focus only, never C_Map.SetUserWaypoint or a new quest watch.
+    local map=WorldMapFrame
+    if map and type(map.SetMapID)=="function" and type(map.Show)=="function" then
+        local ok=pcall(map.SetMapID,map,boardMap)
+        if ok then pcall(map.Show,map);return true end
+    end
+    return false
+end
+function AT.SkipTransitForRoute(routeKey,jobID,legKey)
+    local s,p=active,AT.GetActiveTransitPopup()
+    if not s or not p or p.routeKey~=routeKey or p.jobID~=jobID or p.legKey~=legKey or p.stage=="aboard" then return false end
+    skipKey=routeKey
+    local fn=s.request.onSkip
+    stop(s,"transit_skipped",false)
+    safe(fn,routeKey,jobID,legKey)
+    return true
+end
+end)()

@@ -1460,6 +1460,7 @@ local function staleNativeDepartureChart(origin,target)
 end
 
 local function flightInstruction(status,quest,kind,snapshot,origin,target,stock,recovered,freshCardChoice,directStock)
+    if call(AT.IsTransitPopupOwned)==true then return end
     if status=="position_conflict" or suspendPinnedTravelAdvice(kind) or (not AT.GetFlightRouteAdvice and not AT.GetPinnedFerryRouteAdvice) or (AT.db and AT.db.showQuestFlightAdvice==false)
         or status=="interior" or status=="hostile_settlement" then return end
     if not origin or not target then
@@ -1675,6 +1676,7 @@ function AT.HideOpenMapCrossingNotice()
 end
 
 local function renderControllerCrossing(map,status,quest,snapshot)
+    if call(AT.IsTransitPopupOwned)==true then AT.HideOpenMapCrossingNotice();return true end
     local liftStaging,zeppelinStaging=status=="lift_staging",status=="zeppelin_staging"
     if quest~=-1 or not (liftStaging or zeppelinStaging or optionStatus(status)) or not controllerWalkPhase()
         or call(InCombatLockdown)~=false then return false end

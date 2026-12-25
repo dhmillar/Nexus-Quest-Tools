@@ -217,3 +217,16 @@ A single surface or a positively established reciprocal adjacent
 continuation can maintain floor identity, but cold overlapping surfaces
 require further evidence. An unverified route ends at a clearly labeled
 approach or direction-only bearing, not a false walking path or arrival.
+
+## Multi-modal journeys and directed transport approaches
+
+The transit coordinator uses the bundled measured Forever taxi topology for
+71542/71619, filtered by native discovery and faction, and the existing
+source-recorded ferry, zeppelin, tram and lift stages. Walking costs use
+the above retained reciprocal geometry and faction restrictions. Boat and
+zeppelin vehicle anchors are distinct from dry standing locations. Where
+a corresponding exact dry boarding/arrival path is not documented, a
+bounded search of the source graph may identify a reachable approach, but
+the unrecorded vehicle gap is not represented as a walkable edge, a total
+ETA, or a shortest-route recommendation. Manual boarding and native
+arrival are required before the next leg. No portal shortcut is assumed.

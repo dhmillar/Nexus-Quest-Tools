@@ -265,8 +265,20 @@ local function solve(ctx)
     local heap,best,parent,nodes,advisory={}, {},{},{},{}
     local start,D=ctx.start,ctx.D
     local goals,goalIDs=ctx.goals,{}
-    for _,g in ipairs(goals) do if not goalIDs[g.node.id] then goalIDs[g.node.id]=g end end
-    local function h(v) local d=math.huge;for _,g in ipairs(goals) do d=min(d,dist(v,g.node)) end;return d end
+    local lx,ly,lz,hx,hy,hz
+    for _,g in ipairs(goals) do
+        local n=g.node
+        if not goalIDs[n.id] then goalIDs[n.id]=g end
+        lx,ly,lz=lx and min(lx,n.x) or n.x,ly and min(ly,n.y) or n.y,lz and min(lz,n.z) or n.z
+        hx,hy,hz=hx and math.max(hx,n.x) or n.x,hy and math.max(hy,n.y) or n.y,hz and math.max(hz,n.z) or n.z
+    end
+    local function h(v)
+        if #goals<=8 then local d=math.huge;for _,g in ipairs(goals) do d=min(d,dist(v,g.node)) end;return d end
+        -- An enclosing box is an admissible lower bound for every exact
+        -- candidate and independent of candidate order or count.
+        local x=math.max(0,lx-v.x,v.x-hx);local y=math.max(0,ly-v.y,v.y-hy);local z=math.max(0,lz-v.z,v.z-hz)
+        return sqrt(x*x+y*y+z*z)
+    end
     best[start.id]=0;nodes[start.id]=start;push(heap,{node=start,g=0,f=h(start)})
     local count=0
     while #heap>0 and count<100000 do
@@ -406,6 +418,7 @@ function AT.GetCaveQuestWalkingData(quest,source)
     elseif snapshot and snapshot.id==quest and snapshot.source==source then actual,targets=snapshot.id,snapshot.candidates
     elseif source~="guide" and source~="waypoint" then actual,targets=call(AT.GetFocusedQuestRouteTargets,map) end
     if actual~=quest or type(targets)~="table" then return inside and true or nil,origin,nil,nil,"interior" end
+    if #targets>64 then return inside and true or nil,origin,nil,nil,"budget",raw end
     local scope=side..":"..tostring(AT.char)..":"..map
     local start=snap(D,x,y,z,scope)
     remember(D,x,y,scope,start)
@@ -415,7 +428,7 @@ function AT.GetCaveQuestWalkingData(quest,source)
     local first
     local function add(list,approach)
         for i,p in ipairs(list or {}) do
-            if i>16 then break end
+            if i>64 then break end
             if pointOK(p) then
                 first=first or p
                 local bound=boundCave(quest,source,p)
@@ -441,7 +454,7 @@ function AT.GetCaveQuestWalkingData(quest,source)
     add(targets,false)
     -- Recorded approach candidates are not equivalent to the objective.
     -- Use them only when no eligible exact goal survived the floor checks.
-    if #goals==0 and snapshot and not ambiguous then add(snapshot.approaches,true) end
+    if #goals==0 and snapshot and not ambiguous and #(snapshot.approaches or {})<=64 then add(snapshot.approaches,true) end
     if #goals==0 then return (inside or cave or transit) and true or nil,origin,nil,first,(ambiguous and "floor_unknown" or "interior") end
     -- If a candidate is an explicitly supported cave objective, never
     -- silently substitute a different surface when its layer is ambiguous.
@@ -495,6 +508,7 @@ function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
     end
     if not start or not policy(start.x,start.y,start.x,start.y) then callback({});return end
     local pending,result,remaining={}, {},0
+    local lx,ly,lz,hx,hy,hz
     for i,p in ipairs(targets) do
         if i>120 then break end
         local W=project(p)
@@ -505,7 +519,11 @@ function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
                 if n.id==start.id then result[i]=0
                 else
                     local g=pending[n.id]
-                    if not g then g={node=n,indices={}};pending[n.id]=g;remaining=remaining+1 end
+                    if not g then
+                        g={node=n,indices={}};pending[n.id]=g;remaining=remaining+1
+                        lx,ly,lz=lx and min(lx,n.x) or n.x,ly and min(ly,n.y) or n.y,lz and min(lz,n.z) or n.z
+                        hx,hy,hz=hx and math.max(hx,n.x) or n.x,hy and math.max(hy,n.y) or n.y,hz and math.max(hz,n.z) or n.z
+                    end
                     g.indices[#g.indices+1]=i
                 end
             end
@@ -514,18 +532,27 @@ function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
     if remaining==0 then callback(result);return end
     local heap,best={}, {[start.id]=0}
     local function lower(n)
-        local v=math.huge
-        for _,g in pairs(pending) do v=min(v,dist(n,g.node)) end
-        return v
+        if remaining<=8 then
+            local v=math.huge
+            for _,g in pairs(pending) do v=min(v,dist(n,g.node)) end
+            return v
+        end
+        local x=math.max(0,lx-n.x,n.x-hx);local y=math.max(0,ly-n.y,n.y-hy);local z=math.max(0,lz-n.z,n.z-hz)
+        return sqrt(x*x+y*y+z*z)
     end
     push(heap,{node=start,g=0,f=lower(start)})
     local cancelled,visits=false,0
+    local startedAt=call(GetTime)
     local function current()
         return not cancelled and worldOK() and call(UnitFactionGroup,"player")==side
             and (not stillCurrent or call(stillCurrent)==true)
     end
     local function tick()
         if not current() then return end
+        local now=call(GetTime)
+        -- A speculative high-level query cannot occupy unlimited frames.
+        -- Unfinished target slots remain unknown, never false unreachable.
+        if finite(now) and finite(startedAt) and now>=startedAt and now-startedAt>=3 then callback(result);return end
         -- Give a player-visible route priority over hypothetical transit
         -- estimates, so simultaneous job slices do not multiply frame time.
         if active then C_Timer.After(.05,tick);return end
@@ -589,4 +616,62 @@ function AT.CanShowLayeredDirectionOnly()
     if not D then return true end -- other supported providers retain their own gates
     local n=snap(D,X0,Y0,Z0,side..":"..tostring(AT.char)..":"..map)
     return n~=nil
+end
+
+-- An unmapped vehicle anchor is not a walking cell. Supply a bounded,
+-- source-proven list of nearby dry approach stands; the journey planner
+-- must separately solve actual walking costs and mark the remaining
+-- boarding/arrival gap. No nearest point may become the vehicle anchor.
+function AT.RequestTransportApproachCandidates(anchor,radius,callback,stillCurrent)
+    if not worldOK() or not pointOK(anchor) or not finite(radius) or radius<=0 or type(callback)~="function"
+        or not (C_Timer and C_Timer.After) then return end
+    radius=min(150,radius)
+    local w,x,y=project(anchor)
+    local D=w and AT.NQTCaveWorlds and AT.NQTCaveWorlds[w]
+    local side=call(UnitFactionGroup,"player")
+    local base,policy
+    if D then base,policy=call(AT.GetCaveWorldReaders,w) end
+    if not D or not base or not policy or (side~="Horde" and side~="Alliance") then callback({});return end
+    D.baseReader,D.edgePolicy=base,policy
+    local si,sj=indices(D,x-radius,y-radius);local ei,ej=indices(D,x+radius,y+radius)
+    local I,J=si,sj
+    local result,keep={},8
+    local cancelled
+    local function current() return not cancelled and worldOK() and call(UnitFactionGroup,"player")==side
+        and (not stillCurrent or call(stillCurrent)==true)
+    end
+    local function add(p,d)
+        local at=#result+1
+        while at>1 and d<result[at-1].distanceSquared do result[at]=result[at-1];at=at-1 end
+        result[at]={point=p,distanceSquared=d}
+        if #result>keep then result[keep+1]=nil end
+    end
+    local function tick()
+        if not current() then return end
+        if active then C_Timer.After(.05,tick);return end
+        local began=call(debugprofilestop)
+        for n=1,24 do
+            if I>ei then
+                local out={};for i,e in ipairs(result) do out[i]=e.point end
+                callback(out);return
+            end
+            local rr=rows(D,I,J)
+            -- No arbitrary choice among coincident floors. A signed stand
+            -- with known source altitude can be supplied separately by the
+            -- transit catalog; generic candidates must be unambiguous.
+            if rr and #rr==1 and not rr[1].blocked and not rr[1].cave then
+                local r=rr[1];local X,Y=pos(D,I,J,r);local d=(X-x)^2+(Y-y)^2
+                if d<=radius^2 and policy(X,Y,X,Y) and (#result<keep or d<result[#result].distanceSquared) then
+                    local p=inverse(w,X,Y,anchor.map)
+                    if p then p.z,p.layer,p.name,p.approachOnly=r.z,r.layer,(type(anchor.name)=="string" and anchor.name or "Transit").." approach",true;add(p,d) end
+                end
+            end
+            J=J+1;if J>ej then J=sj;I=I+1 end
+            local now=call(debugprofilestop)
+            if began and now and now-began>=.9 then break end
+        end
+        C_Timer.After(0,tick)
+    end
+    C_Timer.After(0,tick)
+    return function()cancelled=true end
 end
