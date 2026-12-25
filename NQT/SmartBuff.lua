@@ -408,12 +408,16 @@ local function makePlan(class)
         local db=AT.db
         local mark=not db or db.smartBuffDruidMark~=false
         local thorns=db and db.smartBuffDruidThorns==true
+        local partyThorns=thorns and db.smartBuffDruidPartyThorns==true
         if mark or thorns then
             for _,r in ipairs(units) do
-                if eligible(r.unit) then
+                local trackThorns=thorns and (r.unit=="player" or partyThorns and r.subgroup)
+                if (mark or trackThorns) and eligible(r.unit) then
                     -- Finish the player's own selected buffs before moving to group members.
+                    -- Party Thorns never expands to other raid subgroups, and a
+                    -- disabled option removes their reminders and manual cast targets.
                     if mark then check("mark",r) end
-                    if thorns then check("thorns",r) end
+                    if trackThorns then check("thorns",r) end
                 end
             end
         end

@@ -759,6 +759,30 @@ local function nativeQuestCursor(entry)
     return readArt(questProbe) and same() or false
 end
 
+-- The world-rendered quest mark may not be the winning interaction cursor
+-- on a vendor/trainer. Read direct visible status regions, including client
+-- templates with anonymous textures, only for service placement. Never use
+-- this wider scan as authority to hide a native cursor or marker.
+local function vendorRegionQuestMarker(plate)
+    local seen={}
+    for _,owner in ipairs({plate,field(plate,"UnitFrame") or plate,field(plate,"unitFramePlater") or plate,
+        field(plate,"unitFrame") or plate}) do
+        if plain(owner) and type(owner)=="table" and not seen[owner] and safe(owner.IsForbidden,owner)~=true then
+            seen[owner]=true
+            local fn=owner.GetRegions
+            if plain(fn) and type(fn)=="function" then
+                local regions={pcall(fn,owner)}
+                if regions[1] then
+                    for i=2,math.min(#regions,25) do
+                        if shownQuestArt(regions[i]) then return true end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
 local function markerIndex()
     local m,q=C_Map,C_QuestLog
     local map=safe(m and m.GetBestMapForUnit,"player")
@@ -768,45 +792,74 @@ local function markerIndex()
     if questMarkers and questMarkers.map==map and questMarkers.faction==faction
         and questMarkers.guid==guid and questMarkers.owner==AT.char
         and now>=questMarkers.at and now-questMarkers.at<2 then return questMarkers end
-    local idx={map=map,at=now,ids={},names={},faction=faction,guid=guid,owner=AT.char}
+    local idx={map=map,at=now,ids={},names={},remoteIDs={},faction=faction,guid=guid,owner=AT.char}
     questMarkers=idx
     if type(map)~="number" or not q or type(guid)~="string"
         or (faction~="Alliance" and faction~="Horde") then return idx end
     local side=faction=="Alliance" and 1 or 2
-    local function record(id,name)
-        if type(id)=="number" and id>0 then idx.ids[id]=true
-        else
+    local function record(id,name,chart)
+        if type(id)=="number" and id>0 and id%1==0 then idx.ids[id]=true
+        elseif chart then
             name=clean(name)
             if name~="" then idx.names[name]=true end
         end
     end
-    local function offers(rows)
+    -- A local micro chart/subzone may not carry the zone's actual quest
+    -- start POI. Include only a typed zone ancestor; never scan continents.
+    local charts={[map]=true}
+    local current=map
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local dungeon=Enum and Enum.UIMapType and Enum.UIMapType.Dungeon or 4
+    for i=1,6 do
+        local info=safe(m.GetMapInfo,current)
+        local kind,parent=field(info,"mapType"),field(info,"parentMapID")
+        if field(info,"mapID")~=current or type(kind)~="number" or kind<=zone or kind==dungeon
+            or type(parent)~="number" or parent<=0 or charts[parent] then break end
+        local p=safe(m.GetMapInfo,parent)
+        local k=field(p,"mapType")
+        if field(p,"mapID")~=parent or type(k)~="number" or k<zone or k==dungeon then break end
+        charts[parent]=true;current=parent
+    end
+    local function offers(rows,chart)
         for _,p in ipairs(type(rows)=="table" and rows or {}) do
             local id,startMap,poiMap=field(p,"questID"),field(p,"startMapID"),field(p,"mapID")
             if field(p,"isQuestStart")==true and field(p,"isHidden")~=true and field(p,"inProgress")~=true
-                and (not startMap or startMap==map) and (not poiMap or poiMap==map) and type(id)=="number" and safe(q.IsOnQuest,id)~=true
-                and safe(q.IsQuestFlaggedCompleted,id)~=true then
-                record(field(p,"questGiverCreatureID") or field(p,"questGiverNPCID"),field(p,"questGiverName"))
+                and (not startMap or charts[startMap]) and (not poiMap or charts[poiMap]) and type(id)=="number"
+                and safe(q.IsOnQuest,id)~=true and (safe(q.IsQuestFlaggedCompleted,id)~=true
+                    or safe(q.IsRepeatableQuest,id)==true) then
+                record(field(p,"questGiverCreatureID") or field(p,"questGiverNPCID"),field(p,"questGiverName"),chart)
                 for _,db in ipairs({AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {},
                     AT.NQTDB and AT.NQTDB.ClassicStarts or {}}) do
                     for _,g in ipairs(db[id] or {}) do
-                        if g[1]==map and (g[4]==0 or g[4]==side) then record(g[5],g[6]) end
+                        if charts[g[1]] and g[7]~=1 and (g[4]==0 or g[4]==side) then record(g[5],g[6],g[1]) end
                     end
                 end
             end
         end
     end
-    offers(safe(q.GetQuestsOnMap,map))
-    offers(safe(C_QuestLine and C_QuestLine.GetAvailableQuestLines,map))
+    for chart in pairs(charts) do
+        offers(safe(q.GetQuestsOnMap,chart),chart)
+        offers(safe(C_QuestLine and C_QuestLine.GetAvailableQuestLines,chart),chart)
+    end
     local function endpoints(rows)
         for _,r in ipairs(rows or {}) do
-            if r[1]==map and r[4]==1 and (r[6]==0 or r[6]==side) then record(r[5],r[7]) end
+            -- A held quest's exact local creature recipient is enough
+            -- to reserve space, including gray/incomplete ?. Outside these
+            -- charts require that exact ID AND a positive current native
+            -- relation to an active quest; never shift an unrelated
+            -- same-name or remote copy. No new quest authority.
+            if r[4]==1 and (r[6]==0 or r[6]==side) then
+                if charts[r[1]] then record(r[5],r[7],true)
+                elseif type(r[5])=="number" and r[5]>0 and r[5]%1==0 then
+                    idx.remoteIDs[r[5]]=true
+                end
+            end
         end
     end
     -- Marin's stock overhead marker is not always exposed as a Lua region
     -- or map pin. Only use exact, verified offers in this chain, not every
     -- possible vendor quest from the bundled catalog.
-    if map==1446 and (safe(UnitLevel,"player") or 0)>=44 then
+    if charts[1446] and (safe(UnitLevel,"player") or 0)>=44 then
         local function unclaimed(id)
             return safe(q.IsOnQuest,id)==false and safe(q.IsQuestFlaggedCompleted,id)==false
         end
@@ -818,13 +871,15 @@ local function markerIndex()
     for i=1,type(n)=="number" and math.min(n,250) or 0 do
         local row=safe(q.GetInfo,i)
         local id=field(row,"questID")
-        if type(id)=="number" and field(row,"isHeader")~=true then
-            local ready=safe(AT.IsQuestReadyForTurnIn,id)
-            if ready==nil then ready=safe(q.ReadyForTurnIn,id) end
-            if ready==true or ready==1 then
-                endpoints(AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id])
-                endpoints(AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id])
-            end
+        if type(id)=="number" and id>0 and field(row,"isHeader")~=true and field(row,"isHidden")~=true
+            and field(row,"isFailed")~=true and safe(q.IsFailed,id)~=true and safe(q.IsQuestDisabledForSession,id)~=true
+            and safe(q.IsOnQuest,id)~=false then
+            endpoints(AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id])
+            endpoints(AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id])
+            endpoints(AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id])
+            local db=AT.NQTDB
+            endpoints(db and db.VerifiedCompletionTurnIns and db.VerifiedCompletionTurnIns[id])
+            endpoints(db and db.TurnIns and db.TurnIns[id])
         end
     end
     return idx
@@ -833,7 +888,12 @@ end
 local function questMarkerState(entry)
     if liveQuestMarker(entry.plate) or nativeQuestCursor(entry) then return true end
     local idx=markerIndex()
-    return idx.ids[entry.npcID]==true or idx.names[clean(entry.labelName)]==true
+    if idx.ids[entry.npcID]==true or idx.names[clean(entry.labelName)]==true then return true end
+    if idx.remoteIDs[entry.npcID]==true
+        and safe(UnitGUID,entry.token)==entry.guid
+        and safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,entry.token)==entry.plate
+        and safe(C_QuestLog and C_QuestLog.UnitIsRelatedToActiveQuest,entry.token)==true then return true end
+    return vendorRegionQuestMarker(entry.plate)
 end
 -- Native Forever 71619 NamePlateDriverMixin.UpdateSoftTargetIconInternal:
 -- friendly icon takes priority over the interaction icon. A quest NPC can
@@ -1607,7 +1667,16 @@ local function paint(entry,beside,label,marked)
             local drawn=roles[i]=="flight" and flightSize or size
             c.border:SetSize(drawn+3,drawn+3)
             c.border:ClearAllPoints()
-            if beside or marked then
+            if beside then
+                -- Reserve a real center lane for the native world !/?.
+                -- A name string can be tiny, centered off axis or hidden;
+                -- anchoring just 6 px left of it can still cover the mark.
+                -- Only our own service art moves; the native plate and
+                -- quest marker keep their existing position and visibility.
+                local gap=math.max(44,math.ceil(span*.7)+12,inset)
+                local x=-6-gap-(n-i)*(span+6)
+                c.border:SetPoint("RIGHT",f,"CENTER",x,-18)
+            elseif marked then
                 local x=-6-(n-i)*(span+6)
                 if not label or not pcall(c.border.SetPoint,c.border,"RIGHT",label,"LEFT",x,0) then
                     c.border:SetPoint("RIGHT",f,"CENTER",x-inset,-28)

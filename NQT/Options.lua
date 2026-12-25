@@ -592,7 +592,7 @@ local function buildPanel()
                 refreshPanel()
                 return
             end
-            if key == "smartBuffDruidMark" or key == "smartBuffDruidThorns" then
+            if key == "smartBuffDruidMark" or key == "smartBuffDruidThorns" or key == "smartBuffDruidPartyThorns" then
                 if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
                 refreshPanel()
                 return
@@ -860,8 +860,10 @@ local function buildPanel()
     option(druid,"smartBuffDruidMark","Mark of the Wild",-31,
         "Track and cast Mark of the Wild. Gift of the Wild also covers this buff.",19)
     option(druid,"smartBuffDruidThorns","Thorns",-31,
-        "Track and cast Thorns independently of Mark of the Wild.",291)
-    makeText(druid,"GameFontHighlightSmall",-65,"One missing buff per press, out of combat. You first, then nearby party and raid.")
+        "Track and cast Thorns independently of Mark of the Wild. By default, Thorns reminders and casts are only for you.",291,106)
+    option(druid,"smartBuffDruidPartyThorns","Party Thorns",-31,
+        "Requires Thorns. Include nearby party members (your own subgroup in a raid) in Thorns reminders and Smart Buff. Uncheck to remind and cast Thorns only on yourself.",403,155)
+    makeText(druid,"GameFontHighlightSmall",-65,"One missing buff per press, out of combat. You first; Party Thorns is optional.")
     setupButton(druid,"Place Smart Buff macro",172,19,-90,placeSmartBuff)
     setupButton(druid,"Smart Buff settings",145,205,-90,function()showClassPage(1)end,false,
         "Open the shared Smart Buff options to turn on reminders and the macro.")

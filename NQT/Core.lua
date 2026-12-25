@@ -83,6 +83,7 @@ local defaults = {
     smartBuffHunterAspect = "hawk",
     smartBuffDruidMark = true,
     smartBuffDruidThorns = false,
+    smartBuffDruidPartyThorns = false,
     smartShiftBear = true,
     smartShiftCat = false,
     gathererEnabled = false,
