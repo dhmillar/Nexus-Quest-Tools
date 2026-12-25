@@ -1,379 +1,3 @@
-diff --git a/NQT/CaveWalking.lua b/NQT/CaveWalking.lua
---- a/NQT/CaveWalking.lua
-+++ b/NQT/CaveWalking.lua
-@@ -61,6 +61,10 @@
-     if not info or info.mapType~=3 then return end
-     local origin=inverse(w,x,y,map)
-     if not origin then return end
-+    local native=call(C_Map.GetPlayerMapPosition,raw,"player")
-+    local u,v=call(native and native.GetXY,native)
-+    local W,X,Y=project({map=raw,x=u,y=v})
-+    if finite(W) and (W~=w or (X-x)^2+(Y-y)^2>1) then return end
-     return D,x,y,z,w,side,raw,map,origin
- end
- -- Sparse group offsets address a cell directly without decoding a
-@@ -235,10 +239,14 @@
-     return false
- end
- local active,done,failed
--local function same(a,b) return a and b and a.quest==b.quest and a.source==b.source and a.side==b.side and a.world==b.world and a.map==b.map and a.key==b.key and a.character==b.character and a.settings==b.settings end
-+local function same(a,b) return a and b and a.D==b.D and a.quest==b.quest and a.source==b.source and a.side==b.side and a.world==b.world and a.map==b.map and a.key==b.key and a.character==b.character and a.settings==b.settings
-+    and a.guid==b.guid and a.maps==b.maps and a.log==b.log and a.stock==b.stock and a.nav==b.nav end
- local function owns(ctx)
-     local q,s=call(AT.GetWalkingNavigationID)
--    return q==ctx.quest and s==ctx.source and worldOK() and AT.char==ctx.character and AT.db==ctx.settings and call(UnitFactionGroup,"player")==ctx.side and call(IsInInstance)==false and call(AT.GetWalkingTravelSuspension)==nil
-+    return q==ctx.quest and s==ctx.source and worldOK() and AT.char==ctx.character and AT.db==ctx.settings
-+        and type(ctx.guid)=="string" and ctx.guid~="" and ctx.guid==call(UnitGUID,"player") and ctx.maps==C_Map and ctx.log==C_QuestLog and ctx.stock==C_SuperTrack
-+        and ctx.nav==AT.GetWalkingNavigationID and call(UnitFactionGroup,"player")==ctx.side
-+        and call(IsInInstance)==false and call(AT.GetWalkingTravelSuspension)==nil
- end
- local function targetCurrent(ctx)
-     if not owns(ctx) then return false end
-@@ -336,20 +344,104 @@
-     end
-     C_Timer.After(0,tick)
- end
--local function suffix(ctx,start)
--    if ctx.cached and ctx.cached.firstNode==start.id then return ctx.cached end
--    local points,cost={},{};local index
--    for i,n in ipairs(ctx.nodes) do if n.id==start.id then index=i;break end end
--    if not index then return end
--    local yards=0
--    for i=index,#ctx.nodes do
--        local n=ctx.nodes[i]
--        local p=inverse(ctx.world,n.x,n.y,ctx.map) or inverse(ctx.world,n.x,n.y,ctx.selected.map)
--        if not p then return end
--        if i>index then yards=yards+dist(ctx.nodes[i-1],n) end
--        p.z=n.z;p.layer=n.layer;p.advisoryFromPrevious=i>index and n.advisoryFromPrevious or nil;points[#points+1]=p;cost[#cost+1]=yards
--    end
--    ctx.cached={waypoints=points,cumulativeYards=cost,yards=yards,roadAware=false,caveLayered=true,caveApproach=ctx.approach,transitLeg=ctx.transitKey~=nil,navVersion="NQT-current-layer-71542",caveContext=ctx,firstNode=start.id}
-+-- Keep the solved reciprocal node chain immutable. Running between two
-+-- consecutive, already certified edges is not a new route job: trim its
-+-- consumed prefix from the exact physical sample, including diagonal
-+-- cell boundaries that may not snap to either endpoint.
-+local function progress(ctx,start,x,y,z)
-+    local nodes=ctx.nodes
-+    if not nodes or #nodes==0 then return end
-+    if not ctx.pathIndex then
-+        ctx.pathIndex={}
-+        for i,n in ipairs(nodes) do ctx.pathIndex[n.id]=i end
-+    end
-+    local j=start and ctx.pathIndex[start.id]
-+    local now=call(GetTime)
-+    local prev=ctx.progress
-+    local recent=prev and finite(now) and finite(prev.at) and now>=prev.at and now-prev.at<=2.5
-+        and (x-prev.x)^2+(y-prev.y)^2<=20^2
-+    local candidates={}
-+    if j then candidates[j-1]=true;candidates[j]=true end
-+    -- A diagonal midpoint can inhabit a different cell. Admit only the
-+    -- recent ordered trace, with readable Z and verified actual fit.
-+    if recent and finite(z) then for i=prev.index-1,prev.index+2 do candidates[i]=true end end
-+    local best,fit,tie
-+    for i in pairs(candidates) do
-+        if i>=1 and i<#nodes then
-+            local a,b=nodes[i],nodes[i+1]
-+            local direction
-+            for d=1,8 do if b.i-a.i==dx[d] and b.j-a.j==dy[d] then direction=d;break end end
-+            local A=node(ctx.D,a.i,a.j,a.layer);local B=node(ctx.D,b.i,b.j,b.layer)
-+            local adjacent=direction and A and B and A.id==a.id and B.id==b.id
-+                and A.x==a.x and A.y==a.y and A.z==a.z and B.x==b.x and B.y==b.y and B.z==b.z
-+                and edge(A.r,direction,B.layer) and edge(B.r,opp[direction],A.layer)
-+                and ctx.D.edgePolicy(A.x,A.y,B.x,B.y)
-+            local anchored=j==i or j==i+1
-+            if adjacent and (anchored or recent and finite(z)) then
-+                local dX,dY,dZ=b.x-a.x,b.y-a.y,b.z-a.z
-+                local l=dX*dX+dY*dY
-+                if l>0 then
-+                    local f=((x-a.x)*dX+(y-a.y)*dY)/l
-+                    if anchored or f>=-.0001 and f<=1.0001 then
-+                        f=math.max(0,math.min(1,f))
-+                        local horizontal=(x-a.x-f*dX)^2+(y-a.y-f*dY)^2
-+                        local vertical=finite(z) and (z-a.z-f*dZ)^2 or 0
-+                        local tolerance=anchored and 3.5 or 1.25
-+                        if horizontal<=tolerance^2 and (not finite(z) or vertical<=2.5^2) then
-+                            local score=horizontal+vertical
-+                            local k,part=i,f
-+                            if part>=.999999 then k,part=i+1,0 elseif part<.000001 then part=0 end
-+                            local along=k+part
-+                            local continuity=recent and abs(along-(prev.index+prev.fraction)) or 0
-+                            if not fit or score<fit-1e-8 or abs(score-fit)<=1e-8 and continuity<(tie or math.huge) then
-+                                best={index=k,fraction=part,x=x,y=y,z=z,at=now}
-+                                fit,tie=score,continuity
-+                            end
-+                        end
-+                    end
-+                end
-+            end
-+        end
-+    end
-+    -- A uniquely snapped exact node remains a valid start when standing
-+    -- at its center or reversing direction; do not add a fabricated lead.
-+    if not best and j then
-+        local n=nodes[j]
-+        if (x-n.x)^2+(y-n.y)^2<=1^2 and (not finite(z) or abs(z-n.z)<=3) then
-+            best={index=j,fraction=0,x=x,y=y,z=z,at=now}
-+        end
-+    end
-+    return best
-+end
-+local function suffix(ctx,start,x,y,z)
-+    local pose=progress(ctx,start,x,y,z)
-+    if not pose then return end
-+    local index=pose.index
-+    local cached=ctx.cachedGeometry
-+    if not cached or cached.index~=index then
-+        local points,cost={},{};local yards=0
-+        for i=index,#ctx.nodes do
-+            local n=ctx.nodes[i]
-+            local p=inverse(ctx.world,n.x,n.y,ctx.map) or inverse(ctx.world,n.x,n.y,ctx.selected.map)
-+            if not p then return end
-+            if i>index then yards=yards+dist(ctx.nodes[i-1],n) end
-+            p.z=n.z;p.layer=n.layer;p.advisoryFromPrevious=i>index and n.advisoryFromPrevious or nil
-+            points[#points+1]=p;cost[#cost+1]=yards
-+        end
-+        cached={index=index,waypoints=points,cumulativeYards=cost,yards=yards}
-+        ctx.cachedGeometry=cached
-+    end
-+    local path=ctx.cached
-+    local old=path and path.caveProgress
-+    if old and old.index==index and old.fraction==pose.fraction and old.x==x and old.y==y and old.z==z then
-+        ctx.progress=pose;return path
-+    end
-+    local firstCost=cached.cumulativeYards[2] or 0
-+    ctx.progress=pose
-+    ctx.cached={waypoints=cached.waypoints,cumulativeYards=cached.cumulativeYards,yards=cached.yards,
-+        caveRemainingYards=math.max(0,cached.yards-firstCost*pose.fraction),caveProgress=pose,
-+        roadAware=false,caveLayered=true,caveApproach=ctx.approach,transitLeg=ctx.transitKey~=nil,
-+        navVersion="NQT-current-layer-71542",caveContext=ctx,firstNode=ctx.nodes[index].id}
-     return ctx.cached
- end
- -- Native target recovery when the existing outdoor candidate census has
-@@ -404,24 +496,156 @@
-     return {id=quest,source=source,candidates={p},approaches={},requestID="interior:"..quest..":"..source..":"..p.map..":"..p.x..":"..p.y..":"..tostring(key or "")..":"..tostring(turnIn),
-         current=current}
- end
-+local function sameScope(ctx,D,quest,source,w,side,map)
-+    return ctx and ctx.D==D and ctx.quest==quest and ctx.source==source and ctx.world==w and ctx.side==side
-+        and ctx.map==map and ctx.character==AT.char and ctx.settings==AT.db and owns(ctx)
-+end
-+local function exactNative(ctx)
-+    local s=ctx and ctx.snapshot
-+    local p=s and #s.candidates==1 and s.candidates[1]
-+    return p and (p.evidence=="native-objective" or p.evidence=="native-pin") and p
-+end
-+local function sameNativeMarker(ctx,snapshot)
-+    local prior=exactNative(ctx)
-+    local p=snapshot and #snapshot.candidates==1 and snapshot.candidates[1]
-+    if not ctx.guid or call(UnitGUID,"player")~=ctx.guid or not prior or not p
-+        or ctx.maps~=C_Map or ctx.log~=C_QuestLog or ctx.stock~=C_SuperTrack or ctx.nav~=AT.GetWalkingNavigationID
-+        or snapshot.phase~=ctx.snapshot.phase or snapshot.chart~=ctx.snapshot.chart or snapshot.map~=ctx.snapshot.map
-+        or p.evidence~=prior.evidence
-+        or p.map~=prior.map or p.x~=prior.x or p.y~=prior.y or p.nativeChart~=prior.nativeChart
-+        or call(snapshot.current)~=true then return false end
-+    if ctx.source=="waypoint" then
-+        local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
-+        return ctx.pinOwner~=nil and owner==ctx.pinOwner and epoch==ctx.pinEpoch
-+            and C_Map.GetUserWaypoint==ctx.waypointRead and C_Map.HasUserWaypoint==ctx.hasPin
-+    end
-+    return C_QuestLog and C_QuestLog.GetNextWaypoint==ctx.nativeRead
-+        and C_QuestLog.GetNextWaypointForMap==ctx.nativeScoped
-+end
-+local function nativeGap(ctx,snapshot)
-+    local p=exactNative(ctx)
-+    if not p or snapshot and snapshot.phase~=ctx.snapshot.phase then return false end
-+    if ctx.source=="waypoint" then
-+        local owner,epoch=call(AT.GetSignedOverviewPinEpoch)
-+        return ctx.pinOwner~=nil and owner==ctx.pinOwner and epoch==ctx.pinEpoch
-+            and call(C_Map.HasUserWaypoint)==true and call(AT.GetNativeUserWaypoint)==nil
-+    end
-+    local Q=C_QuestLog
-+    if not Q or call(Q.IsOnQuest,ctx.quest)~=true or call(AT.IsQuestTurnInNavigation,ctx.quest)==true
-+        or call(AT.IsCompletedNativeQuestObjectivePoint,ctx.quest,p.map,p.x,p.y)==true then return false end
-+    local m,x,y=call(Q.GetNextWaypoint,ctx.quest)
-+    local X,Y=call(Q.GetNextWaypointForMap,ctx.quest,p.map)
-+    return not pointOK({map=m,x=x,y=y}) and not pointOK({map=p.map,x=X,y=Y})
-+end
-+-- Re-resolve the selected cell against current objective/floor facts
-+-- before reusing the route. A native marker can retain the same XY
-+-- across a credited item, child chart or explicit lower-floor change.
-+local function resolveRouteGoal(D,quest,source,p,map,transit)
-+    local bound=boundCave(quest,source,p)
-+    if not bound and p.map~=map then
-+        local W,X,Y=project(p);local q=W==D.world and inverse(W,X,Y,map)
-+        if q then bound=boundCave(quest,source,q) end
-+    end
-+    local nativeInfo=finite(p.nativeChart) and call(C_Map.GetMapInfo,p.nativeChart)
-+    if nativeInfo and nativeInfo.mapType==5 and type(nativeInfo.name)=="string" then
-+        local n=nativeInfo.name:lower()
-+        if n:find("mine",1,true) or n:find("cave",1,true) or n:find("cavern",1,true) or n:find("hive",1,true) then bound=true end
-+    end
-+    local g,c=goal(D,p,bound,transit and finite(p.z) and p.z or nil)
-+    return g,c,bound
-+end
- function AT.GetCaveQuestWalkingData(quest,source)
-     if source~="selected" and source~="hud" and source~="watched" and source~="nearby" and source~="order" and source~="turn-in" and source~="nearby-turn-in" and source~="waypoint" and source~="guide" then return end
-     local D,x,y,z,w,side,raw,map,origin=sample()
--    if not D then active,done,failed,previousPose=nil,nil,nil,nil;return end
-+    if not D then
-+        local old=done
-+        local X,Y,Z,W=call(UnitPosition,"player")
-+        local chart=call(C_Map and C_Map.GetBestMapForUnit,"player")
-+        local now=call(GetTime)
-+        local native=finite(chart) and call(C_Map.GetPlayerMapPosition,chart,"player")
-+        local u,v=call(native and native.GetXY,native)
-+        local NW,NX,NY=project({map=chart,x=u,y=v})
-+        local conflict=finite(W) and finite(NW) and (NW~=W or finite(X) and finite(Y) and (X-NX)^2+(Y-NY)^2>1)
-+        if not conflict and old and old.quest==quest and old.source==source and owns(old) and finite(now)
-+            and (not finite(W) or W==old.world) and (not finite(chart) or chart==old.raw or chart==old.map)
-+            and call(IsIndoors)~=true and call(IsSwimming)~=true and call(IsFlying)~=true
-+            and call(UnitOnTaxi,"player")~=true and call(UnitInVehicle,"player")~=true then
-+            old.poseGapAt=old.poseGapAt or now
-+            if now>=old.poseGapAt and now-old.poseGapAt<=1.8 then
-+                active=nil
-+                if not old.ordinary then return true,nil,nil,nil,"position" end
-+                return
-+            end
-+        end
-+        active,done,failed,previousPose=nil,nil,nil,nil;return
-+    end
-+    local guid=call(UnitGUID,"player")
-+    if type(guid)~="string" or guid=="" then
-+        active,done,failed,previousPose=nil,nil,nil,nil
-+        return true,origin,nil,nil,"loading",raw
-+    end
-     local inside=call(IsIndoors)==true or raw~=map
-     local target,transit,transitKey,transitJob=call(AT.GetIntegratedTransitGoal,quest,source)
-     if transit and not target then return true,origin,nil,nil,"transit_boarding",raw end
-     local snapshot=not transit and call(AT.CaptureActiveNavigationTarget,map)
-     if not transit and inside and (not snapshot or not snapshot.candidates or #snapshot.candidates==0) then snapshot=interiorNative(quest,source,raw,map) end
-+    local scope=side..":"..tostring(AT.char)..":"..map
-+    local start=snap(D,x,y,z,scope)
-+    remember(D,x,y,scope,start)
-+    local old=done
-+    if sameScope(old,D,quest,source,w,side,map) then
-+        old.poseGapAt=nil
-+        local transitMatch=transit and old.transitKey==transitKey and old.transitJob==transitJob
-+        local current=transitMatch or not transit and not old.transitKey and snapshot and old.snapshot
-+            and snapshot.requestID==old.snapshot.requestID and targetCurrent(old)
-+        if not current and not transit and not old.transitKey then
-+            if sameNativeMarker(old,snapshot) then
-+                -- A positively restored exact native marker may reuse
-+                -- its certified chain; no geometry was painted during
-+                -- the missing authority. Placement/phase still match.
-+                old.snapshot=snapshot
-+                old.key=tostring(snapshot.requestID)..old.goalKey
-+                old.nativeGapAt=nil;current=true
-+            elseif nativeGap(old,snapshot) then
-+                local now=call(GetTime)
-+                if finite(now) then
-+                    old.nativeGapAt=old.nativeGapAt or now
-+                    -- Without positive new native coordinates or an
-+                    -- observed completed/changed objective, even a longer
-+                    -- absence cannot promote a historical backup location.
-+                    -- Retain only the private chain, not its pixels.
-+                    active=nil
-+                    local brief=now>=old.nativeGapAt and now-old.nativeGapAt<=1.8
-+                    return true,origin,nil,old.selected,brief and "loading" or "objective_missing",raw
-+                end
-+            end
-+        end
-+        if current and targetCurrent(old) then
-+            local last=old.nodes and old.nodes[#old.nodes]
-+            local live=resolveRouteGoal(D,quest,source,old.selected,map,transit)
-+            local exactFloor=last and live and live.id==last.id and live.x==last.x and live.y==last.y
-+                and live.z==last.z and D.edgePolicy(live.x,live.y,live.x,live.y)
-+            if not exactFloor then current=false;done=nil end
-+        end
-+        if current and targetCurrent(old) then
-+            old.nativeGapAt=nil
-+            local path=suffix(old,start,x,y,z)
-+            if path then
-+                if active and active~=old and same(active,old) then active=nil end
-+                if old.ordinary then return end
-+                return true,origin,path,old.selected,nil,raw
-+            end
-+            -- No connecting segment is invented. Keep the certified chain
-+            -- privately while a genuine off-corridor position replans.
-+            if not start then return true,origin,nil,old.selected,"position",raw end
-+        else done=nil end
-+    elseif old then done=nil end
-     local actual,targets
-     if transit and target then actual,targets=quest,{target}
-     elseif snapshot and snapshot.id==quest and snapshot.source==source then actual,targets=snapshot.id,snapshot.candidates
-     elseif source~="guide" and source~="waypoint" then actual,targets=call(AT.GetFocusedQuestRouteTargets,map) end
-     if actual~=quest or type(targets)~="table" then return inside and true or nil,origin,nil,nil,"interior" end
-     if #targets>64 then return inside and true or nil,origin,nil,nil,"budget",raw end
--    local scope=side..":"..tostring(AT.char)..":"..map
--    local start=snap(D,x,y,z,scope)
--    remember(D,x,y,scope,start)
-     if not start then return inside and true or nil,origin,nil,nil,"position" end
-     local goals,keys={},{}
-     local cave,ambiguous=false,false
-@@ -431,17 +655,7 @@
-             if i>64 then break end
-             if pointOK(p) then
-                 first=first or p
--                local bound=boundCave(quest,source,p)
--                if not bound and p.map~=map then
--                    local W,X,Y=project(p);local q=W==D.world and inverse(W,X,Y,map)
--                    if q then bound=boundCave(quest,source,q) end
--                end
--                local nativeInfo=finite(p.nativeChart) and call(C_Map.GetMapInfo,p.nativeChart)
--                if nativeInfo and nativeInfo.mapType==5 and type(nativeInfo.name)=="string" then
--                    local n=nativeInfo.name:lower()
--                    if n:find("mine",1,true) or n:find("cave",1,true) or n:find("cavern",1,true) or n:find("hive",1,true) then bound=true end
--                end
--                local g,c=goal(D,p,bound,transit and finite(p.z) and p.z or nil)
-+                local g,c,bound=resolveRouteGoal(D,quest,source,p,map,transit)
-                 cave=cave or c or bound
-                 ambiguous=ambiguous or (not g and (c or bound))
-                 if g and dist(start,g)<=(transit and 10000 or 2500) then
-@@ -463,25 +677,39 @@
-         if not anyCave then return true,origin,nil,first,"floor_unknown",raw end
-     end
-     table.sort(keys)
--    local key=(snapshot and tostring(snapshot.requestID) or transitKey and tostring(transitKey)..":"..tostring(transitJob) or "")..table.concat(keys,"|")
--    local ctx={D=D,world=w,side=side,map=map,quest=quest,source=source,start=start,goals=goals,selected=goals[1].point,key=key,snapshot=snapshot,transitKey=transitKey,transitJob=transitJob,character=AT.char,settings=AT.db}
-+    local goalKey=table.concat(keys,"|")
-+    local key=(snapshot and tostring(snapshot.requestID) or transitKey and tostring(transitKey)..":"..tostring(transitJob) or "")..goalKey
-+    local pinOwner,pinEpoch
-+    if source=="waypoint" then pinOwner,pinEpoch=call(AT.GetSignedOverviewPinEpoch) end
-+    local ctx={D=D,world=w,side=side,map=map,raw=raw,quest=quest,source=source,start=start,goals=goals,selected=goals[1].point,key=key,goalKey=goalKey,snapshot=snapshot,transitKey=transitKey,transitJob=transitJob,character=AT.char,settings=AT.db,pinOwner=pinOwner,pinEpoch=pinEpoch,
-+        guid=guid,maps=C_Map,log=C_QuestLog,stock=C_SuperTrack,nav=AT.GetWalkingNavigationID,
-+        nativeRead=C_QuestLog and C_QuestLog.GetNextWaypoint,nativeScoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,
-+        waypointRead=C_Map and C_Map.GetUserWaypoint,hasPin=C_Map and C_Map.HasUserWaypoint}
-     if same(done,ctx) then
--        local path=targetCurrent(done) and suffix(done,start)
-+        local path=targetCurrent(done) and suffix(done,start,x,y,z)
-         if path then
-             if done.ordinary then return end
-             return true,origin,path,done.selected,nil,raw
-         end
--        done=nil
-+        if not (done and targetCurrent(done)) then done=nil end
-     end
-     if same(failed,ctx) and failed.start.id==start.id then return (inside or cave or transit) and true or nil,origin,nil,first,failed.failure or "unreachable" end
--    if not same(active,ctx) then schedule(ctx) end
--    return (inside or cave or transit) and true or nil,origin,nil,first,"planning",raw
-+    -- A genuinely detached body may replan, but do not restart an
-+    -- already queued same-owner solve because the player advanced a cell
-+    -- while it was working. Publish only a currently supported suffix.
-+    if not same(active,ctx) or dist(active.start,start)>30
-+        or active.start.layer~=start.layer and abs(active.start.z-start.z)>=8 then schedule(ctx) end
-+    return (inside or cave or transit or same(done,ctx) and not done.ordinary) and true or nil,origin,nil,first,"planning",raw
- end
- function AT.IsCavePathCurrent(path)
-     local ctx=path and path.caveContext
-     if not ctx or not owns(ctx) then return false end
-     local D,x,y,z,w,side,raw,map=sample()
-     if D~=ctx.D or w~=ctx.world or side~=ctx.side or map~=ctx.map then return false end
-+    local pose=path.caveProgress
-+    if pose then
-+        return done==ctx and (x-pose.x)^2+(y-pose.y)^2<=.10^2 and z==pose.z and targetCurrent(ctx) or false
-+    end
-     local scope=side..":"..tostring(AT.char)..":"..map
-     local start=snap(D,x,y,z,scope)
-     return start and start.id==path.firstNode and targetCurrent(ctx) or false
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -381,384 +5,114 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2367
-+## Version: 1.5.2368
+-## Version: 1.5.2368
++## Version: 1.5.2369
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -797,7 +797,7 @@
- end
- 
- local function release()
--    runtime.zoneArrival,runtime.zoneFirstWalk=nil,nil
-+    runtime.zoneArrival,runtime.zoneFirstWalk,runtime.autoRank,runtime.autoUnmeasured=nil,nil,nil,nil
-     local id = focus
-     if not id then return end
-     if focusFromOrder then
-@@ -1493,6 +1493,7 @@
- function AT.ResumeNearestQuestTracking()
-     if not Q or not AT.db or not AT.db.enabled then return false end
-     runtime.zoneArrival,runtime.zoneFirstWalk,runtime.stockHUDInk=nil,nil,nil
-+    runtime.autoRank,runtime.autoUnmeasured=nil,nil
-     local order=trackingOrder()
-     if order and #order>0 then AT.char.questOrderPaused=true end
-     if manualHUDQuest then retiringManual=manualHUDQuest end
-@@ -1767,8 +1768,12 @@
-     if db.autoFocus~=true and db.hideCompleted~=true and not focus and not manualHUDQuest and not retiringManual
-         and (type(order)~="table" or #order==0) then return end
-     local hasWaypoint=AT.HasPriorityWaypoint or AT.GetSelectedUserWaypoint
--    if hasWaypoint and hasWaypoint() then runtime.autoFallback=nil;return end
--    if AT.GetLevelGuideRoutePoint and call(AT.GetLevelGuideRoutePoint) then runtime.autoFallback=nil;return end
-+    if hasWaypoint and hasWaypoint() then
-+        runtime.autoFallback,runtime.autoRank,runtime.autoUnmeasured=nil,nil,nil;return
-+    end
-+    if AT.GetLevelGuideRoutePoint and call(AT.GetLevelGuideRoutePoint) then
-+        runtime.autoFallback,runtime.autoRank,runtime.autoUnmeasured=nil,nil,nil;return
-+    end
-     if manualHUDQuest and not AT.GetQuestHUDManualFocus() then
-         retiringManual,manualHUDQuest,manualWasReady,manualFromMap,runtime.stockHUDInk=manualHUDQuest,nil,nil,nil,nil
-     end
-@@ -1829,6 +1834,17 @@
-     end
-     local best,bestDist,bestTurnIn,areaFallback
-     local currentZone=not blocked and ctx and zoneID(ctx.id)
-+    -- Logs and POI lists do not settle atomically after combat or loot.
-+    -- Include the current quest only on affirmative native held evidence;
-+    -- no cached quest, route target or historical position is introduced.
-+    if not early and validID(focus) and call(Q.IsOnQuest,focus)==true then ids[focus]=true end
-+    local rankReceipt=runtime.autoRank
-+    local rankOwner=not early and rankReceipt and rawequal(rankReceipt.owner,AT.char)
-+        and rawequal(rankReceipt.settings,db) and rankReceipt.quest==focus
-+        and currentZone and rankReceipt.area==currentZone and autoFocusArea==currentZone
-+        and not focusFromOrder and not manualHUDQuest
-+    local currentDist,currentTurnIn,currentLocal,currentMeasured
-+    local currentReady
-     local resumeWorld
-     if early then
-         if not (ctx and ctx.id==currentZone and currentZone==early.map) then return false end
-@@ -1841,27 +1857,6 @@
-             and (not early.cross or bw==early.world and crossArrivalRoundTrip(early,bw,currentZone,x,y,px,py))) then return false end
-         resumeWorld=bw
-     end
--    local nextBest,nextDist,nextTurnIn
--    local fallback=runtime.autoFallback
--    if fallback then
--        local w,x,y
--        if ctx then w,x,y=getPlayerWorld(ctx) end
--        local z,side
--        if w~=nil then
--            local ok,px,py,pz,pw=pcall(UnitPosition,"player")
--            if ok and finite(px) and finite(py) and finite(pz) and finite(pw) and pw==w
--                and (px-x)^2+(py-y)^2<=.5^2 then z=pz end
--            side=call(UnitFactionGroup,"player")
+diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
+--- a/NQT/VendorIcons.lua
++++ b/NQT/VendorIcons.lua
+@@ -210,6 +210,17 @@
+ local questCursorReceipts={}
+ local queueQuestCursor
+ local questCursorHook
++-- Only the two native soft aliases. A stock driver repaint can have
++-- exact current plate ownership through its nameplate token even while
++-- the public soft-alias-to-plate lookup has an ordinary nil result.
++local stockQuestWitness={}
++local function cursorPlate(unit)
++    local get=C_NamePlate and C_NamePlate.GetNamePlateForUnit
++    if type(get)~="function" then return nil,false end
++    local ok,p=pcall(get,unit,false)
++    if not ok or not plain(p) or p~=nil and type(p)~="table" then return nil,false end
++    return p,true
++end
+ -- hooksecurefunc may expose a new callable identity on the driver. Trust
+ -- only the original stock method or the exact secure post-hook installed
+ -- by this module on that same driver/mixin; reject later replacements.
+@@ -248,11 +259,36 @@
+             or not AT.db or AT.db.enabled==false or not queueQuestCursor
+             or not plain(friend) or not plain(interact) or not (friend==true or interact==true)
+             or not plain(plate) or not plate or safe(InCombatLockdown)~=false then return end
+-        local get=C_NamePlate and C_NamePlate.GetNamePlateForUnit
+-        if (friend==true and rawequal(safe(get,"softfriend",false),plate))
+-            or (interact==true and rawequal(safe(get,"softinteract",false),plate)) then
+-            queueQuestCursor()
 -        end
--        if AT.db.showQuestRoute==false or fallback.owner~=AT.char or currentZone~=fallback.map
--            or ctx.id~=fallback.map or focus~=fallback.alternate or w~=fallback.world or not finite(z)
--            or not call(fallback.sameGround,w,x,y,z)
--            or side~=fallback.side
--            or not exactAutomaticObjective(fallback.primary,ctx,fallback.primaryPoint)
--            or not exactAutomaticObjective(fallback.alternate,ctx,fallback.alternatePoint) then
--            runtime.autoFallback=nil;fallback=nil
--        end
--    end
-     local mapLists,remaining={},24
-     if ctx then mapLists[ctx.id]=ctx.points or false end
-     if parent then mapLists[parent.id]=parent.list or false end
-@@ -1872,30 +1867,43 @@
-         end
-         return mapLists[map]
-     end
--    local rankFocus=focus
-+    local rankFocus=(early or rankOwner) and focus or nil
-     if early and rejectsCensusFocus(ids) then rankFocus=nil end
-     local function nearer(id,d,other,otherDistance)
-         return not otherDistance or d<otherDistance or d==otherDistance and (id==rankFocus or other~=rankFocus and id<other)
-     end
-     local function consider(id,d,point)
--        if not finite(d) or d<0 or (fallback and id==fallback.primary and not point) then return end
--        if nearer(id,d,best,bestDist) then
--            nextBest,nextDist,nextTurnIn=best,bestDist,bestTurnIn
--            best,bestDist,bestTurnIn=id,d,point
--        elseif nearer(id,d,nextBest,nextDist) then
--            nextBest,nextDist,nextTurnIn=id,d,point
--        end
-+        if not finite(d) or d<0 then return end
-+        if id==rankFocus then currentDist,currentTurnIn,currentMeasured=d,point,true end
-+        if nearer(id,d,best,bestDist) then best,bestDist,bestTurnIn=id,d,point end
-     end
-     for id in pairs(ids) do
--        if not AT.IsQuestExcluded(id) and not runtime.questRouteBlocked(id) then
-+        if not AT.IsQuestExcluded(id) and not runtime.questRouteBlocked(id) and activeQuest(id,ids) then
-             local d,turnIn
--            if completed(id) then
-+            local ready=completed(id)
-+            local unknownReady=false
-+            if rankOwner and id==rankFocus and rankReceipt.ready and not ready then
-+                local native,state=call(Q.ReadyForTurnIn,id),call(Q.IsComplete,id)
-+                local idx=call(Q.GetLogIndexForQuestID,id)
-+                local info=validID(idx) and call(Q.GetInfo,idx)
-+                local logState
-+                if field(info,"questID")==id then logState=field(info,"isComplete") end
-+                unknownReady=native~=false and native~=0 and state~=false and state~=0
-+                    and logState~=false and logState~=0
-+            end
-+            if id==rankFocus then currentReady=ready or unknownReady end
-+            if unknownReady then
-+                -- A prior ready phase is not an unfinished objective just
-+                -- because all current completion readers dropped out.
-+                -- It supplies no distance or route until they settle.
-+            elseif ready then
-                 if currentZone and activeQuest(id,ids) then
-                     d,turnIn=turnInDistance(id,ctx,poiByID[id],parent,blocked,lookup,currentZone)
-                     consider(id,d,turnIn)
-                 end
-             else
-                 local localObjective=progressInZone(id,ctx,poiByID[id],parent,currentZone)
-+                if id==rankFocus then currentLocal=localObjective end
-                 local dist,how=measureProximity(id,ctx,poiByID[id],parent,blocked or not localObjective,nil,true)
-                 if how=="inside" and localObjective~=false then
-                     -- Being inside a broad objective area is not a measured
-@@ -1909,6 +1917,45 @@
-     end
- 
-     best=best or areaFallback
-+    -- Compare distances in the same live yard coordinate system. An
-+    -- exact first selection is always the nearest eligible quest. For an
-+    -- already-owned, still-measurable quest, small differences at the
-+    -- crossover boundary are native position jitter, not a new route
-+    -- request. A materially nearer candidate wins immediately.
-+    if rankOwner and rankReceipt.ready==(currentReady==true) and currentMeasured
-+        and best and best~=rankFocus and finite(bestDist) then
-+        local oldYards,newYards=math.sqrt(currentDist),math.sqrt(bestDist)
-+        -- 4 yards at nearby objectives, capped at 12 yards for long trips.
-+        -- Very close objectives use a proportionate 25% floor instead:
-+        -- standing almost on another objective must still win.
-+        local margin=math.min(oldYards*.25,math.max(4,math.min(12,oldYards*.05)))
-+        if oldYards-newYards<margin then
-+            best,bestDist,bestTurnIn=rankFocus,currentDist,currentTurnIn
++        local base=NamePlateBaseMixin
++        if not plain(base) or not base or type(plate)~="table" or safe(plate.IsForbidden,plate)~=false
++            or field(plate,"driverFrame")~=driver or field(plate,"GetUnit")~=field(base,"GetUnit")
++            or field(plate,"unitFrameTemplate")~="NamePlateUnitFrameTemplate" then return end
++        local unit=safe(plate.GetUnit,plate)
++        if type(unit)~="string" or not unit:match("^nameplate%d+$") then return end
++        -- Stock bulk repaint visits every visible plate; only the two
++        -- positively matching soft units need any coordinate/identity
++        -- reads from the addon's observer.
++        local matchFriend=friend==true and safe(UnitIsUnit,unit,"softfriend")==true
++        local matchInteract=interact==true and safe(UnitIsUnit,unit,"softinteract")==true
++        if not matchFriend and not matchInteract then return end
++        local mapped,readable=cursorPlate(unit)
++        if not readable or not rawequal(mapped,plate) then return end
++        local guid=safe(UnitGUID,unit)
++        if type(guid)~="string" then return end
++        local function observe(soft,flag)
++            if not flag or safe(UnitGUID,soft)~=guid then return false end
++            local p,known=cursorPlate(soft)
++            if not known or p and not rawequal(p,plate) then return false end
++            -- Exact current native frame/token/guid and positive alias
++            -- identity, witnessed by stock's actual callback. Unknown or
++            -- contradictory alias reads never authorize a different frame.
++            stockQuestWitness[soft]={plate=plate,unit=unit,guid=guid,driver=driver,base=base,
++                owner=AT.char,db=AT.db}
++            return true
 +        end
++        local f=observe("softfriend",matchFriend)
++        local i=observe("softinteract",matchInteract)
++        if f or i then queueQuestCursor() end
+     end)
+     if ok and type(driver[method])=="function" and safe(issecurevariable,driver,method)==true then
+         questCursorHook={driver=driver,mixin=mixin,original=original,current=driver[method]}
+@@ -980,8 +1016,19 @@
+     local object=soft=="softinteract" and guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-%d+%-[%x]+$")
+         and safe(UnitIsGameObject,soft)==true
+     if not object and not guid:match("^Creature%-") then return end
+-    local plate=safe(C_NamePlate.GetNamePlateForUnit,soft,false)
++    local plate,readable=cursorPlate(soft)
++    if not readable then return end
+     local driver,mixin,baseMixin=NamePlateDriverFrame,NamePlateDriverMixin,NamePlateBaseMixin
++    local witnessed
++    if not plate then
++        local w=stockQuestWitness[soft]
++        if not w or w.guid~=guid or w.owner~=AT.char or w.db~=AT.db
++            or w.driver~=driver or w.base~=baseMixin or safe(UnitGUID,w.unit)~=guid
++            or safe(UnitIsUnit,w.unit,soft)~=true then return end
++        local exact,known=cursorPlate(w.unit)
++        if not known or not rawequal(exact,w.plate) then return end
++        plate,witnessed=w.plate,w.unit
 +    end
-+    -- If the prior current local quest is positively still held but its
-+    -- native POI/distance temporarily disappears, don't thrash to another
-+    -- quest and back. Keep only the watch/ID over one short scan window;
-+    -- explicitly suppress route publication until fresh measurement
-+    -- returns. No saved distance or historical point is used. A proven
-+    -- foreign objective, phase change, exclusion, removal, owner/zone
-+    -- change, or expired window releases normal nearest selection.
-+    local samePhase=rankReceipt and rankReceipt.ready==(currentReady==true)
-+    if rankOwner and rankReceipt.measured and samePhase and not currentMeasured and currentLocal~=false
-+        and call(Q.IsOnQuest,rankFocus)==true and not AT.IsQuestExcluded(rankFocus)
-+        and not runtime.questRouteBlocked(rankFocus) and best~=rankFocus then
-+        local now=call(GetTime)
-+        if finite(now) then
-+            local gap=runtime.autoUnmeasured
-+            if not gap or gap.receipt~=rankReceipt then
-+                gap={receipt=rankReceipt,at=now};runtime.autoUnmeasured=gap
-+            end
-+            if now>=gap.at and now-gap.at<=1.75 then
-+                return true
-+            end
-+        end
-+    end
-+    if not early then runtime.autoUnmeasured=nil end
-     local payoutPoint
-     if early then
-         if early.paid then
-@@ -1941,7 +1988,7 @@
-                 if w~=resumeWorld or not crossArrivalRoundTrip(early,w,target.map,x,y,target.x,target.y) then return false end
-             end
-         end
--        runtime.autoAlternate=nil
-+        runtime.autoAlternate,runtime.autoUnmeasured=nil,nil
-         cleanFocusBeforeRanking(db,ids,watchedIDs)
+     local function editable(f)
+         return plain(f) and f and safe(f.IsForbidden,f)==false and safe(f.IsProtected,f)==false
      end
-     if best then
-@@ -1967,10 +2014,13 @@
-             end
-             autoFocusArea=currentZone or ctx and ctx.id
-             noteNear(best,ctx,bestDist)
--            if not bestTurnIn and nextBest and not nextTurnIn and currentZone==ctx.id
--                and db.showQuestRoute~=false then
--                runtime.autoAlternate={primary=best,alternate=nextBest,map=currentZone,owner=AT.char}
--            end
-+            -- The route solver may try another path to this quest, but
-+            -- inability to find a walking path is not proof another quest
-+            -- is nearer. Keep ownership on the nearest ranked quest;
-+            -- route fallback/bearing handles its unwalkable destination.
-+            runtime.autoAlternate,runtime.autoFallback=nil,nil
-+            runtime.autoRank={quest=best,area=autoFocusArea,ready=bestTurnIn~=nil,
-+                measured=finite(bestDist),owner=AT.char,settings=db}
-         end
-     elseif focus then
-         local crossing=runtime.zoneArrival
-@@ -2228,6 +2278,11 @@
-         end
-     end
-     if AT.db.autoFocus then
-+        local gap=runtime.autoUnmeasured
-+        if gap and gap.receipt==runtime.autoRank and gap.receipt.quest==focus
-+            and rawequal(gap.receipt.owner,AT.char) and rawequal(gap.receipt.settings,AT.db) then
-+            return
-+        end
-         -- Blizzard can choose a new SuperTrackedQuest automatically after
-         -- an old watch is cleared. That is not a manual cross-zone choice.
-         -- Use only a successful local auto-focus pass, and drop it
-@@ -5403,6 +5458,7 @@
-     if not shouldReconcile() then return end
-     running=true
-     local oldFocus,oldRole,oldAutoArea=focus,focusTurnIn,autoFocusArea
-+    local wasUnmeasured=runtime.autoUnmeasured~=nil
-     local perf=AT.PerfBegin and AT.PerfBegin()
-     local ok, result=pcall(run,early)
-     if perf then AT.PerfEnd("Quest focus",perf) end
-@@ -5416,6 +5472,7 @@
-         and AT.db.showQuestRoute~=false and zoneID(autoFocusArea)==autoFocusArea
-         and call(IsIndoors)~=true and call(IsInInstance)~=true
-     local switched=oldFocus~=focus or not sameTurnInRoute(oldRole,focusTurnIn) or changedChart
-+        or wasUnmeasured~=(runtime.autoUnmeasured~=nil)
-     local changedTarget
-     if (runtime.routeDirty or switched) and not (InCombatLockdown and InCombatLockdown()) then
-         local nativePOI=runtime.routeProjectionDirty==true
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -3028,9 +3028,10 @@
- 
- local function walk(d, scale, xLimit, yLimit, mask)
-     if d.path ~= currentPath then
--        currentPath,cursor,currentProjectionMap=d.path,1,nil
--        worldRetread=nil
--        trimSegment,trimFraction=nil,nil
-+        local sameGeometry=currentPath and d.path.caveLayered and currentPath.caveLayered
-+            and currentPath.waypoints==d.path.waypoints
-+        currentPath=d.path
-+        if not sameGeometry then cursor,currentProjectionMap=1,nil;worldRetread=nil;trimSegment,trimFraction=nil,nil end
-     end
-     if currentProjectionMap~=d.origin.map then
-         currentProjectionMap,projected,measure,projectionWaitAt=d.origin.map,{},nil,nil
-@@ -3042,10 +3043,13 @@
-         if call(AT.IsCavePathCurrent,d.path)~=true then return nil,"projection" end
-         local count=#d.path.waypoints
-         if count<2 then return 0,"cave_end" end
--        trimSegment,trimFraction,cursor=1,0,1
--        mapRoute={path=d.path,selected=d.selected,segment=1,fraction=0,quest=d.quest,caveLayered=true}
--        travelDetail={remain=d.path.yards}
--        if scale then return paintMinimap(d,scale,xLimit,yLimit,1,0,mask) end
-+        local pose=d.path.caveProgress
-+        local fraction=pose and pose.fraction or 0
-+        if not finite(fraction) or fraction<0 or fraction>1 then return nil,"projection" end
-+        trimSegment,trimFraction,cursor=1,fraction,1
-+        mapRoute={path=d.path,selected=d.selected,segment=1,fraction=fraction,quest=d.quest,caveLayered=true}
-+        travelDetail={remain=d.path.caveRemainingYards or d.path.yards}
-+        if scale then return paintMinimap(d,scale,xLimit,yLimit,1,fraction,mask) end
-         return
-     end
-     local count = #d.path.waypoints
-@@ -3437,7 +3441,7 @@
- end
- 
- local function distanceStatus(blockedOrigin,blockedOwner,blockedEpoch,blockedPin)
--    if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" or routeStatus=="position_conflict" or routeStatus=="floor_unknown" or routeStatus=="cave_approach" then return end
-+    if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" or routeStatus=="position_conflict" or routeStatus=="floor_unknown" or routeStatus=="cave_approach" or routeStatus=="loading" or routeStatus=="objective_missing" or routeStatus=="replan" or routeStatus=="planning" then return end
-     if routeStatus=="sw_local" or routeStatus=="sw_end" or routeStatus=="sw_sector" then return end
-     if routeStatus=="routed" and mapRoute and mapRoute.path and mapRoute.path.swApproach then
-         distanceSource="verified approach only"
-@@ -3755,6 +3759,9 @@
-     if watchedSwitch.bearing and call(watchedSwitch.bearing.current)==true then
-         setHudLabel(meter.label,"DIRECT BEARING");setHudLabel(meter.turnCue,"NO WALK ROUTE");meter.turnCue:Show();meter.turnCueVisible=true;meter:Show();return
-     end
-+    if routeStatus=="loading" then setHudLabel(meter.label,"TARGET LOADING");meter:Show();return end
-+    if routeStatus=="objective_missing" then setHudLabel(meter.label,"TARGET UNAVAILABLE");meter:Show();return end
-+    if routeStatus=="replan" or routeStatus=="planning" then setHudLabel(meter.label,"UPDATING ROUTE");meter:Show();return end
-     if routeStatus=="transit_boarding" then setHudLabel(meter.label,"BOARD TRANSIT");meter:Show();return end
-     if routeStatus=="floor_unknown" then setHudLabel(meter.label,"FLOOR UNKNOWN");meter:Show();return end
-     if routeStatus=="cave_approach" then setHudLabel(meter.label,"OBJECTIVE APPROACH");meter:Show();return end
-@@ -4457,23 +4464,40 @@
- end
- end
- 
--function watchedSwitch.directBearing(d,scale,xLimit,yLimit,mask)
-+function watchedSwitch.directBearing(d,scale,xLimit,yLimit,mask,waitStable)
-+    local function refuse() if waitStable then watchedSwitch.bearingFailure=nil end end
-     if not d or not d.origin or not finite(d.w) or not finite(d.h) or call(IsInInstance)~=false
-         or call(IsIndoors)~=false or call(AT.GetWalkingTravelSuspension)~=nil
--        or AT.CanShowLayeredDirectionOnly and call(AT.CanShowLayeredDirectionOnly)~=true then return end
-+        or AT.CanShowLayeredDirectionOnly and call(AT.CanShowLayeredDirectionOnly)~=true then refuse();return end
-     local snap=call(AT.CaptureActiveNavigationTarget,d.origin.map)
--    if not snap or snap.id~=d.quest or snap.source~=selectionSource or call(snap.current)~=true then return end
-+    if not snap or snap.id~=d.quest or snap.source~=selectionSource or call(snap.current)~=true then refuse();return end
-     local p=d.selected
-     if not p then p=snap.candidates and snap.candidates[1] end
--    if not p or p.map~=d.origin.map or not frac(p.x,p.y) then return end
-+    if not p or p.map~=d.origin.map or not frac(p.x,p.y) then refuse();return end
-     local matched=false
-     for _,v in ipairs(snap.candidates or {}) do if v.map==p.map and v.x==p.x and v.y==p.y then matched=true;break end end
--    if not matched then return end
-+    if not matched then watchedSwitch.bearingFailure=nil;return end
-+    if waitStable then
-+    local now=call(GetTime)
-+    local failure=watchedSwitch.bearingFailure
-+    if not finite(now) then return end
-+    if not failure or failure.key~=snap.requestID or failure.quest~=d.quest or failure.source~=selectionSource
-+        or failure.map~=p.map or failure.x~=p.x or failure.y~=p.y or failure.phase~=snap.phase
-+        or failure.reason~=routeStatus or failure.side~=routeFaction() or failure.character~=AT.char
-+        or failure.settings~=AT.db or failure.maps~=C_Map or now<failure.at
-+        or ((d.origin.x-failure.ox)*d.w)^2+((d.origin.y-failure.oy)*d.h)^2>16^2 then
-+        watchedSwitch.bearingFailure={key=snap.requestID,quest=d.quest,source=selectionSource,
-+            map=p.map,x=p.x,y=p.y,phase=snap.phase,reason=routeStatus,side=routeFaction(),
-+            character=AT.char,settings=AT.db,maps=C_Map,at=now,ox=d.origin.x,oy=d.origin.y}
-+        return
-+    end
-+    if now-failure.at<1.25 then return end
-+    end
-     local a={map=d.origin.map,x=d.origin.x,y=d.origin.y}
-     local b={map=p.map,x=p.x,y=p.y}
-     local yards=math.sqrt(((b.x-a.x)*d.w)^2+((b.y-a.y)*d.h)^2)
--    if AT.IsFactionWalkSegmentSafe and call(AT.IsFactionWalkSegmentSafe,a,b)~=true then return end
--    if not finite(yards) or yards<.5 then return end
-+    if AT.IsFactionWalkSegmentSafe and call(AT.IsFactionWalkSegmentSafe,a,b)~=true then refuse();return end
-+    if not finite(yards) or yards<.5 then refuse();return end
-     local function current()
-         if call(snap.current)~=true or call(IsIndoors)~=false or call(IsInInstance)~=false or call(C_Map.GetBestMapForUnit,"player")~=a.map or call(AT.GetWalkingTravelSuspension)~=nil
-             or AT.CanShowLayeredDirectionOnly and call(AT.CanShowLayeredDirectionOnly)~=true then return false end
-@@ -4482,7 +4506,7 @@
-         return frac(u,v) and (u-a.x)^2+(v-a.y)^2<=.00005^2
-             and (not AT.IsFactionWalkSegmentSafe or call(AT.IsFactionWalkSegmentSafe,a,b)==true)
-     end
--    if not current() then return end
-+    if not current() then refuse();return end
-     local bearing={quest=d.quest,selected=b,bearing=true,origin=a,current=current}
-     watchedSwitch.bearing=bearing;mapRoute=bearing;distanceSource="direct bearing only (no walking route)"
-     if scale and d.minimapProjection then
-@@ -4603,6 +4627,7 @@
-     end
-     local ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat=pcall(data,quest,diagnostic)
-     if not ok or not d then
-+        watchedSwitch.bearingFailure=nil
-         if oldPaint then oldPaint.turn,oldPaint.turnBasis=nil,nil end
-         worldRetread=nil
-         if ok and gapMap and turnIn and origin=="nearby-turn-in" and finite(old) and old>0 and old~=quest
-@@ -4753,9 +4778,9 @@
-         painted=nil
-         hide()
-         watchedSwitch.paintCityApproach(d)
--        if not watchedSwitch.cityApproach and (routeStatus=="unreachable" or routeStatus=="offmesh" or routeStatus=="provider_missing" or routeStatus=="budget" or routeStatus=="floor_unknown" or routeStatus=="layer_mismatch") then
--            watchedSwitch.directBearing(d,minimapScale,xLimit,yLimit,minimapMask)
--        end
-+        if not watchedSwitch.cityApproach and (routeStatus=="unreachable" or routeStatus=="offmesh") then
-+            watchedSwitch.directBearing(d,minimapScale,xLimit,yLimit,minimapMask,true)
-+        else watchedSwitch.bearingFailure=nil end
-         call(AT.NoteRouteNavigationResult,quest,d.origin.map,selectionSource,routeStatus=="floor_unknown" and "layer_mismatch" or routeStatus)
-         if pinOwner and routeStatus=="hostile_settlement" and d.rawPlayerChart==d.origin.map
-             and pinPoint.map==d.origin.map and rawequal(d.freshMaps,C_Map)
-@@ -4765,6 +4790,7 @@
-         end
-         return
-     end
-+    watchedSwitch.bearingFailure=nil
-     if d.path.current71542Graph and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true then
-         -- Keep the solve across a transient chart gap, never its pixels.
-         painted,currentPath,routeStatus,arrival=nil,nil,"position",nil
+@@ -989,7 +1036,8 @@
+         and plate.unitFrameTemplate=="NamePlateUnitFrameTemplate" and plate.GetUnit==baseMixin.GetUnit
+         and safe(plate.IsVisible,plate)==true) then return end
+     local unit=safe(plate.GetUnit,plate)
+-    if not tokenOK(unit) or safe(UnitGUID,unit)~=guid or safe(UnitIsUnit,unit,soft)~=true
++    if not tokenOK(unit) or witnessed and witnessed~=unit or safe(UnitGUID,unit)~=guid
++        or safe(UnitIsUnit,unit,soft)~=true
+         or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return end
+     if object then
+         if safe(UnitIsGameObject,unit)~=true or safe(UnitIsPlayer,unit)==true
+@@ -2089,9 +2137,10 @@
+         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then
+             if pendingInteraction and pendingInteraction.unit==token then cancelInteraction();syncVendorEvents() end
+             for icon,r in pairs(questCursorReceipts) do if r.unit==token then questCursorReceipts[icon]=nil end end
++            for soft,r in pairs(stockQuestWitness) do if r.unit==token then stockQuestWitness[soft]=nil end end
+             clear(token)
+         elseif event=="PLAYER_ENTERING_WORLD" then
+-            cancelInteraction();duplicateEventSpent={};questMarkers=nil;AT.RefreshVendorIcons()
++            cancelInteraction();duplicateEventSpent={};questMarkers=nil;stockQuestWitness={};AT.RefreshVendorIcons()
+         elseif event=="CVAR_UPDATE" then
+             -- Some nameplate addons load their interaction preference
+             -- after NQT. Reconcile it once per world entry, not a CVar war.
