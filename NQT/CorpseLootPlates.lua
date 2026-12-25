@@ -4,7 +4,11 @@
 local _,AT=...
 local active,driver
 local rows,watch={},{}
+local aliasRows,lootRows={},{}
 local widgets=setmetatable({},{__mode="k"})
+-- Hook only positively owned health artwork. Hooks are permanent but have
+-- no authority after the lease is released or the unit/frame changes.
+local leases,hooks=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
 local events={"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","UNIT_HEALTH","UNIT_FLAGS",
     "UNIT_FACTION","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_REGEN_ENABLED",
     "PLAYER_REGEN_DISABLED","LOOT_READY","LOOT_OPENED","LOOT_CLOSED","LOOT_SLOT_CLEARED",
@@ -61,8 +65,9 @@ local function iconSize()
 end
 local function undoAlpha(r,part)
     local old=r.mask and r.mask[part]
-    if old~=nil and writable(part) and get(part,"GetAlpha")==0 then write(part,"SetAlpha",old) end
+    if leases[part]==r then leases[part]=nil end
     if r.mask then r.mask[part]=nil end
+    if old~=nil and old~=0 and writable(part) and get(part,"GetAlpha")==0 then write(part,"SetAlpha",old) end
 end
 local function undoNative(r)
     local n=r.native
@@ -86,14 +91,6 @@ local function release(u)
     local r=rows[u]
     if r then clearVisual(r) end
     rows[u],watch[u]=nil,nil
-end
-local function maskPart(r,part)
-    if not writable(part) then return end
-    local alpha=get(part,"GetAlpha")
-    if not num(alpha) or alpha>1 then return end
-    if alpha~=0 and write(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then
-        r.mask=r.mask or {};r.mask[part]=alpha
-    end
 end
 local function stockParts(p,u,parts)
     local stock=field(p,"UnitFrame")
@@ -132,6 +129,57 @@ local function barParts(p,u)
     -- frame, name, raid/quest marker, click area or other addon widgets.
     local stock=stockParts(p,u,parts)
     return parts,stock
+end
+-- Native renderer and third-party nameplate refreshes may publish a positive
+-- alpha after this addon's health event, between the corpse polling ticks.
+-- Suppress that visual repaint synchronously using a secure post-hook; never
+-- override the original method, hide the plate itself, or touch protected art.
+local function keepMasked(part)
+    local r=leases[part]
+    if not active or not r or rows[r.u]~=r or not r.mask or r.mask[part]==nil then return end
+    local alpha=get(part,"GetAlpha")
+    if not num(alpha) or alpha<=0 or alpha>1 or not writable(part) then return end
+    local p=plateFor(r.u)
+    if p~=r.plate or not accessible(p) or bound(p)~=r.u or guidFor(r.u)~=r.guid
+        or call(UnitExists,r.u)~=true or call(UnitIsPlayer,r.u)~=false
+        or call(UnitPlayerControlled,r.u)==true then return end
+    local dead=call(UnitIsDead,r.u)
+    if dead==nil then dead=call(UnitIsDeadOrGhost,r.u) end
+    if dead~=true then return end
+    local parts=barParts(p,r.u)
+    if not parts[part] then return end
+    if write(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then r.mask[part]=alpha end
+end
+local function maskPart(r,part)
+    if not writable(part) then return end
+    local alpha=get(part,"GetAlpha")
+    if not num(alpha) or alpha>1 then return end
+    if leases[part] and leases[part]~=r then
+        undoAlpha(leases[part],part)
+        alpha=get(part,"GetAlpha")
+        if not num(alpha) or alpha>1 then return end
+    end
+    leases[part]=r
+    r.mask=r.mask or {}
+    if r.mask[part]==nil then r.mask[part]=alpha end
+    if type(hooksecurefunc)=="function" and not hooks[part] then
+        hooks[part]=true
+        pcall(hooksecurefunc,part,"SetAlpha",function(self,value)
+            -- Our own zero write is ignored, including on recursive callbacks.
+            if num(value) and value>0 and value<=1 then keepMasked(self) end
+        end)
+        if type(field(part,"Show"))=="function" then
+            pcall(hooksecurefunc,part,"Show",keepMasked)
+        end
+        if type(field(part,"SetShown"))=="function" then
+            pcall(hooksecurefunc,part,"SetShown",function(self,value)
+                if plain(value) and value==true then keepMasked(self) end
+            end)
+        end
+    end
+    if alpha~=0 and write(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then
+        r.mask[part]=alpha
+    end
 end
 local function marker(p,r,stock,loot)
     local nativeOwner=field(stock,"SoftTargetFrame")
@@ -272,6 +320,7 @@ local function clear()
     for u in pairs(rows) do release(u) end
     if driver then driver:SetScript("OnUpdate",nil) end
     elapsed,ticking,watchIndex=0,false,1
+    aliasRows,lootRows={},{}
 end
 local function seed()
     local list=call(C_NamePlate and C_NamePlate.GetNamePlates)
@@ -280,6 +329,61 @@ local function seed()
         local u=bound(p)
         if token(u) and plateFor(u)==p and not rows[u] then add(u) end
     end
+end
+-- Ordinary aliases are only evidence for the currently exposed native
+-- plate. Remember the previous exact identity so moving the soft target
+-- also clears its former native cursor lease, without scanning all corpses.
+local aliases={"target","softinteract","mouseover"}
+local function aliasReceipt(alias)
+    local g=guidFor(alias)
+    if not g then return end
+    local p=plateFor(alias)
+    if not accessible(p) then return end
+    local u=bound(p)
+    local r=token(u) and rows[u]
+    if r and plateFor(u)==p and guidFor(u)==g then
+        return {u=u,row=r,plate=p,guid=g}
+    end
+end
+local function refreshEvent(e)
+    local todo={}
+    local function retain(r)
+        if r and rows[r.u]==r.row and plateFor(r.u)==r.plate and guidFor(r.u)==r.guid then
+            todo[r.u]=true
+        end
+    end
+    local current={}
+    for _,alias in ipairs(aliases) do
+        retain(aliasRows[alias])
+        local receipt=aliasReceipt(alias)
+        current[alias]=receipt
+        retain(receipt)
+    end
+    aliasRows=current
+    local lootEvent=e=="LOOT_READY" or e=="LOOT_OPENED" or e=="LOOT_CLOSED" or e=="LOOT_SLOT_CLEARED"
+    if lootEvent then
+        -- An exact focus may disappear before the last loot event. Refresh
+        -- those still exposed former focus rows too; no assumption that an
+        -- alias was the actual loot source and no inventory/slot inspection.
+        for _,alias in ipairs(aliases) do retain(lootRows[alias]) end
+        if e=="LOOT_READY" then lootRows=current
+        elseif e=="LOOT_OPENED" then
+            for _,alias in ipairs(aliases) do
+                if current[alias] then lootRows[alias]=current[alias] end
+            end
+        elseif e=="LOOT_CLOSED" then lootRows={} end
+    end
+    -- Small ordinary encounters retain immediate updates. In a crowd,
+    -- ambiguous notifications do not each synchronously traverse the watch;
+    -- the existing 32-per-quarter-second rotation checks native loot state.
+    local small={}
+    for id in pairs(watch) do
+        small[#small+1]=id
+        if #small>8 then break end
+    end
+    if #small<=8 then for _,id in ipairs(small) do todo[id]=true end end
+    for id in pairs(todo) do update(id) end
+    wake()
 end
 local function event(_,e,u)
     if not active then return end
@@ -306,10 +410,7 @@ local function event(_,e,u)
         for id,row in pairs(rows) do row.overlayRefused=nil;update(id) end
         wake()
     else
-        -- Loot/cursor/target events only need refresh exposed corpses and
-        -- delayed frames. They do not enumerate unrelated world units.
-        for id in pairs(watch) do update(id) end
-        wake()
+        refreshEvent(e)
     end
 end
 function AT.RefreshCorpseLootPlates()
