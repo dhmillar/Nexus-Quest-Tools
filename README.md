@@ -6,7 +6,13 @@
 
 Nexus Quest Tools is a World of Warcraft: Forever addon that organizes your quest log, tracks what you’re working on, and helps you get to the next objective. It also adds a reusable action-bar macro for named targets and an optional dungeon map view. Formerly Rankor Tools and Auto Track.
 
-[Read the Nexus Quest Tools Field Manual](https://nighteternal.net/NQT) for installation, screenshots, and feature walkthroughs.
+**[Try the interactive demo and open the Field Manual](https://nighteternal.net/NQT/)** for installation, feature walkthroughs, and a browser-based sample of NQT.
+
+## Quick start
+
+1. In WoW, type `/nqt` to open **Settings**.
+2. Choose **General → Open Level Guide** or the map-book icon on Nexus Quest.
+3. Use **Leveling** for your next area, **Guide** for the next steps, **Review Local Quest** to inspect a quest, or **Top 10 Zones** to compare areas.
 
 ## What it does
 
@@ -15,6 +21,7 @@ Nexus Quest Tools is a World of Warcraft: Forever addon that organizes your ques
 - **Nearby quest focus.** Automatically watches eligible nearby quests. It sticks with the current quest while you’re in range, looks for the next one after completion or when you move on, and can unwatch finished objectives without removing the quest from your log. Right-click a quest to exclude it from automatic tracking.
 - **Your order comes first.** Ctrl-click to build a numbered queue of up to 10 quests. The queue takes priority over nearby tracking and advances as quests are completed. You can also pin one quest directly or reset the queue from the quest menu.
 - **Navigation on both maps.** Follow the focused quest, a turn-in, or a tracked Blizzard map waypoint on the minimap and world map. NQT includes its own outdoor walking terrain; no other addon is required. If a verified walking route is unavailable, neither map draws a straight-line substitute.
+- **Travel connections.** Supported routes can include known flight paths, ferries, zeppelins, trams, supported public lifts, and portals. Follow the displayed walking approach and board or use transport yourself. Skipping an optional flight connection keeps a required ferry leg; it does not turn a ferry crossing into an unsupported walk.
 
 ### Dungeon Finder Tools
 
@@ -44,13 +51,20 @@ Nexus Quest displays the XP reward to the right of the quest name when the game 
 
 ### NQT Level Guide
 
-Open with the map-book icon in Nexus Quest. **For You** ranks available leveling areas; **Zones** and **Dungeons** let you browse. Pick Solo, 2 players, or 3 players to adjust recommendations, and filter by Kill, Collect, Mixed, or Other. Select a quest to see objectives and highlight its known start on the guide map. **Track** sets a waypoint to a known start or highlights a recorded item-drop area. Scroll Location and Quests independently. Quest Details shows the recorded starter beneath the right-hand quest list. **NPC Icons** toggles service categories, all off by default, and shows counts for the displayed map. Coverage is not exhaustive.
+Open **General → Open Level Guide** in Settings, or use the map-book icon on Nexus Quest.
 
-**Journey** is the default Level Guide view. Build or rebuild a saved plan for the current area. Journey shows confirmed pickups, active objective work and ready turn-ins, including a verified nearby hand-in for a quest from a different zone. Use **Track next** to route when a destination is verified, **Map** to inspect a location, or **Skip** to leave a step out. Clicking a quest in the game replaces a temporary Journey pickup route, not a pin you placed yourself. Journey never accepts or turns in a quest for you. If the guide verifies an eligible quest-start item already in your bags, it tells you which item to use instead of sending you back to where it dropped. After at least one turn-in, once you have turned in or intentionally skipped all steps in a saved Journey, **Preview next area** opens the next verified area checklist when there is no remaining confirmed work nearby. Previewing does not start a new plan or change your tracking.
+- **Leveling** recommends an area based on your faction, class, level, current quest progress, feasible quest chains, and estimated XP efficiency. Compare current work with the larger remaining quest catalog; unknown effort is not counted as a precise time.
+- **Guide** provides the step-by-step plan, with pickups, active objectives, turn-ins, **Track next**, map inspection and **Skip**. It updates as the quest log changes. It never accepts, completes, or turns in quests for you.
+- **Review Local Quest** lets you inspect nearby or current quests, map locations when known, quest chains and rewards.
+- **Top 10 Zones** compares currently feasible XP and estimated XP per hour, with regular and dungeon quests separated from the larger catalog. Select a zone to inspect its forecast.
+- **Dungeons** lists instance quests and their known starts, chains and current status. **Hide In-Log Quests** filters held quests from the visible list.
+- **Quest Search** finds quests and their chains by name. Select a quest to inspect available details and map locations.
+
+Use the guide's map controls to inspect known locations. An item-start quest may show an item already in your bags rather than a drop-location trip. A native pin you placed yourself remains your choice; the guide does not automatically replace it. The quest and travel information depend on available source and current game data.
 
 ### Auto Macro
 
-- Place the **Auto Track** macro on an action bar and use that slot’s normal keybind. Save a selected mob or type an exact or partial name, then reuse it without editing the macro each time. Lock a manually entered name if you don’t want other selections to replace it.
+- In **Auto Macro**, select **Place Target Macro** to place the existing **Auto Track** macro on an action bar, then use that slot’s normal keybind. Save a selected mob or type an exact or partial name, then reuse it without editing the macro each time. Lock a manually entered name if you don’t want other selections to replace it.
 - Choose a raid marker and optionally request an Attack ping when using the macro. These are player-triggered actions subject to WoW’s targeting, combat, range, and group permissions. The game chooses the match; the addon does not guarantee the nearest target.
 
 ### Dungeons
@@ -65,9 +79,10 @@ Nexus Quest uses built-in game APIs first, including active quest-item links and
 
 ## Install and update
 
+- **CurseForge:** [Nexus Quest Tools files](https://www.curseforge.com/wow/addons/nexus-quest-tools/files). Select the Forever release.
 - **WowUp:** Select **WoW Forever**. If Nexus Quest Tools is not yet visible in Get Addons, choose **Install from URL** and paste `https://github.com/dhmillar/Nexus-Quest-Tools`. Use the repository URL, not the ZIP URL, to stay on the release update channel.
 - **Manual:** Download the attached Forever ZIP from [Releases](https://github.com/dhmillar/Nexus-Quest-Tools/releases/latest), not GitHub’s autogenerated source ZIP. Extract the folder supplied by the release into the Forever Interface/AddOns directory. Version 1.5.45 used the AutoTrack folder; version 1.5.95 uses NQT. Keep just one installed copy.
-- **Start here:** Type `/nqt` to open settings. `/at` and `/autotrack` still work. The four settings tabs are **General**, **Auto Macro**, **Nexus Quest**, and **Dungeons**. Use `/reload` for updates to existing addon files; reopen WoW for a fresh install if it doesn’t appear on the addon list.
+- **Start here:** Type `/nqt` to open settings. `/at` and `/autotrack` still work. Settings include **General**, **Character**, **Auto Macro**, **Nexus Quest**, **Dungeons**, **Classes**, **Nameplates**, **Bags**, **Dungeon Finder**, and **Gatherer**. Use `/reload` for updates to existing addon files; reopen WoW for a fresh install if it doesn’t appear on the addon list.
 
 See the [changelog and hotfixes](CHANGELOG.md), [detailed controls](NQT/README.md), or [public release notes](https://github.com/dhmillar/Nexus-Quest-Tools/releases).
 

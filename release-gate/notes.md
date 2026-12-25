@@ -1,33 +1,34 @@
-# Nexus Quest Tools 1.5.2372 — WoW Forever
+# Nexus Quest Tools 1.5.2373 — WoW Forever
 
-## Level Guide and quest XP
-- Adds 430 distinct source-signed quest IDs (464 → 894) and 238 outdoor Quest Search prerequisite/graph edges (422 → 660) compared with the exact previous release. No previously signed quest ID or graph edge was removed. This is exact source-backed added coverage, not a claim that the entire live quest catalog is complete.
-- Expanded source-backed quest chains and prerequisites across outdoor zones and dungeon-related quests. Eligibility now distinguishes known faction/level, optional breadcrumbs, paid prerequisites, native active/ready/failed states, repeatable zero-XP quests, and contradictory or stale history.
-- Fixed quest XP and timing that could be counted twice across shared objectives or alternative stages; feasible chains use remaining work, actual carried quantities, and positive current quest-log identity. Ineligible or unavailable quests do not inflate the recommended now-rate.
-- Improved documented NPC/objective and turn-in attribution, especially multi-zone/dungeon handoffs and native-ready quests. Unknown travel, uncertain shared-spawn/drop workloads, or unsupported group work do not get invented fixed durations.
-- Guide, preview, local review and map state update when lawful native bag/quest/paid progression changes. No automated quest completion or item use.
+## Level Guide, quest chains, and remaining XP
 
-## Routing and transport
-- Added conservative source-graph connectivity guard and layered terrain connectivity index with reproducible source outputs. Reject disconnected/wrong-floor route requests before expensive solve; a connected label is not itself a route proof.
-- Corrected native route ownership and map transitions, preserving exact selected/automatic target and remaining route on real movement instead of clearing/re-solving unnecessarily. Stale selected quest/pin/provider or physical travel evidence retired an actual pending solve after one callback rather than 61 in the controlled offline case; regular short jumps and valid movement retain the private job until grounded, without unverified geometry. Intermediate geographic chart sections require positive same-world reciprocal projection; stale or contradicted geometry is hidden, and positively recovered geometry reuses the private route where appropriate.
-- Improved local endpoint and dry boarding approach selection on documented ferries/bridges and cross-map nearby transport. Native relocation drives next guidance; no presumed boarding/arrival or invented exact ETA.
-- Added source-backed Zephras transport endpoints and proper lane/height checks.
-- Optional first-flight guidance can feed a required ferry when known directed flight timing and both local walk approaches are positively supported. Skip flight keeps the required ferry path. For same-world targets with unknown direct-ground solve, a known directed first-flight connection is recommended only when conservative flight/local-walk model is strictly below the mathematical walking lower bound; actual source-backed examples include Sun Rock Retreat, Camp Mojache, Bloodvenom Post, Zoram’gar Outpost and Splintertree Post. No automatic travel or claimed global optimum; actual native dismount triggers onward route. Definite source separation prevents wrong-floor cave routes where the source terrain cannot connect.
-- Package connector-safe chunked graph files load only the exact one representation; loader ordering, source topology, and equivalence are verified.
+- The Guide now keeps supported, feasible work in the leveling forecast after a quest enters the log. For the covered fixed-kill and single-item quests, remaining work and XP/hour update from the player's actual progress. Item progress must agree with the carried inventory; a full counter without the actual ready state does not promise a hand-in.
+- Corrected paid prerequisite chains, optional referrals, same-profession alternatives, faction/race eligibility, and quest-log progression for many source-backed Alliance and Horde quests. The updates cover Westfall's People's Militia and Defias chains, Unsent Letter/Stockade, Mulgore Rites and Tauren wells, Scholomance, Sunken Temple, the Plaguelands, Camping, Skyborne, and other reviewed quests.
+- Reconciled shared physical quest items so the same material cannot count toward two simultaneous paid turn-ins. Improved verified multi-item hand-ins; a stale or partial native objective state cannot claim a ready payout while required physical items or objectives are missing.
+- Kept capital-city pickups and hand-ins separate from outdoor zone ranking. Corrected Deadmines and other supported dungeon membership and exterior recipient information; unknown interior maps do not imply false outdoor routing.
+- Actual visible current quest offers remain inspectable even when a source-only forecast cannot establish a quest's availability or timing. Corrected exact Camping profession and trainer variants and current source actor/map requirements, including capital-only trainers, eligible introductory branches and actual visible current offers. Corrected Zephras/Skyborne source-backed mixed objective readiness, class notes, faction elders, and accepted local handoff estimates without timing unknown cave, transport, or scripted work.
+- Existing player progress and held quests remain visible; unsupported or incomplete evidence does not create a made-up route, reward, XP rate, or timing. All 18 character/faction leveling profiles were rerun against the final cumulative source and matched their independently checked current ranking and forecast fields.
 
-## Addon-wide stability and UI
-- Addressed native secret/unavailable data and rejected refresh/timer callbacks across character panels, item levels/locks, XP/kill estimates, quest items/start reminders, trainers, targeting, smart buff, nearby services, dungeon finder and party progress. Last accepted readable values and exact current identity govern restore/retry; no protected action bypass.
-- Friendly nameplate and vendor marker work is more stable in dense scenes while preserving visible quest symbols and existing stock UI. Exact native ownership, geometry and legal restoration prevent stale or duplicate effects; repeated layout/native reads are reduced in controlled crowd tests.
-- Gatherer census and marker retry now preserve exact owned results through a bounded partial census and restart after valid native state is available. Invalid/contradictory owners withdraw rather than incorrectly reuse marks.
-- Corpse and threat labels recover without stale native repaint/false interrupts, and the manual NEXT hint now handles a larger native visible census, exact plate identity and positive effective visibility.
-- Restored documented native party-prefix result and lawful, ordinary native chat permission gates; pausing from the minimap immediately discards queued pre-pause progress and retires the existing secure starter/clam prompt. Existing click-based behavior remains manual.
-- Added a bounded current-build native tooltip source for 36 exact objective/actor rows over 21 quests (34 typed monster identities and 2 quest-item associations); no old-data cap lift or unsupported kill/drop-rate claims.
-- Nearby services search preserves the last accepted text when native reads are temporarily unavailable; explicit clear still works. Existing Dungeon Finder contact remains a player-click action only; native restrictions, identity and result are checked.
+## Walking and travel routing
 
-## Integrated offline test results
-- 349 exact final-source test fixtures and 252,912 assertions passed: 322 addon-wide/native (41,304), 14 Level Guide (169,480), 13 routing (42,128). Separate earlier and independent review totals are not added to these numbers.
-- Estimates remain model-based where applicable; unsupported data is not represented as exact time/availability.
+- Added supported source-backed dry public approaches for Thunder Bluff's west and north lifts in both directions, and the Darnassus–Rut'theran portal in both directions. Follow the marked walking approach; use transport yourself. Actual observed grounded far-side positioning triggers a route refresh. Unknown transport duration remains unknown.
+- Hardened arrival checks for stacked terrain, raised docks, and Zephras' mapped multi-layer cells. A native two-dimensional pin will not clear simply because the player is close horizontally on an ambiguous or wrong floor.
+- Corrected a route liveness issue where tiny real player-position changes along a verified sloped edge could blank both world-map and minimap paths. Existing certified path progress stays visible without starting another terrain solve; the line continues from the player's actual progress.
+- Improved pending-route continuation when a player moves between valid adjacent source cells. Target, native chart, source layer, and current route ownership still must match. No straight-line walking fallback or fabricated shortcut.
+
+## Addon reliability and usability
+
+- Hardened friendly nameplate, corpse loot, quest-giver/vendor, gatherer, threat, and next-mob visual ownership and native drawing receipts. If an NQT overlay is not genuinely drawable, stock display is restored where lawful rather than leaving a blank nameplate. Native friendly crowd mocks retain all 140 tested visible plates without redundant layout or HP writes during stationary updates.
+- Improved character stats and gear, pet displays, bag item levels and locks, Smart Buff, the kill-to-level widget, player item levels, player XP, and the minimap shortcut's native receipt, deferred refresh, and recovery behavior.
+- Improved the existing player-clicked SmartTarget and quest-item controls. Native scripts, state and binding receipts must be current; stale or uncertain state does not create new actions. Existing hardware-only gameplay behavior stays unchanged.
+- Improved Nearby Services search clearing and reopening when the native edit box refuses to change: the visible search text and actual filter stay consistent.
+- Corrected the Nexus Quest tracker and Blizzard tracker concealment/restore lifecycle. Shared headers, replaced or reparented native frames, protected/unknown states, missed native timers, and event registration recover without forced native layout changes or extra permanent polling.
+- Improved portraits, Dungeon Finder's own independent panel, and temporary target sound recovery without changing the player's actions or searches.
+
+## Documentation and browser demo
+
+- Updated the quick-start directions to match the current settings and Level Guide navigation. The browser demo includes representative manual travel approaches, stacked-floor arrival behavior, and interactive remaining-quest-progress estimates. The demo uses sample data and does not access a character or the game client. The demo's separate staging and publication checks follow the matching official addon release.
 
 ## Verification
-- 412 exact file paths, 371 Lua 5.1 modules compile, deterministic archive and reversible source patch.
-- Tested offline only. No actual WoW client or SavedVariables accessed.
+- 419 exact paths; 374 Lua 5.1 modules compile. 578 actual offline fixtures and 804907 assertions passed.
+- Deterministic archive, reversible patch. No actual game or SavedVariables accessed.
