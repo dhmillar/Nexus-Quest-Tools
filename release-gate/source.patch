@@ -1,184 +1,32 @@
-diff --git a/NQT/CorpseLootPlates.lua b/NQT/CorpseLootPlates.lua
---- a/NQT/CorpseLootPlates.lua
-+++ b/NQT/CorpseLootPlates.lua
-@@ -4,7 +4,11 @@
- local _,AT=...
- local active,driver
- local rows,watch={},{}
-+local aliasRows,lootRows={},{}
- local widgets=setmetatable({},{__mode="k"})
-+-- Hook only positively owned health artwork. Hooks are permanent but have
-+-- no authority after the lease is released or the unit/frame changes.
-+local leases,hooks=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
- local events={"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","UNIT_HEALTH","UNIT_FLAGS",
-     "UNIT_FACTION","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_REGEN_ENABLED",
-     "PLAYER_REGEN_DISABLED","LOOT_READY","LOOT_OPENED","LOOT_CLOSED","LOOT_SLOT_CLEARED",
-@@ -61,8 +65,9 @@
- end
- local function undoAlpha(r,part)
-     local old=r.mask and r.mask[part]
--    if old~=nil and writable(part) and get(part,"GetAlpha")==0 then write(part,"SetAlpha",old) end
-+    if leases[part]==r then leases[part]=nil end
-     if r.mask then r.mask[part]=nil end
-+    if old~=nil and old~=0 and writable(part) and get(part,"GetAlpha")==0 then write(part,"SetAlpha",old) end
- end
- local function undoNative(r)
-     local n=r.native
-@@ -86,14 +91,6 @@
-     local r=rows[u]
-     if r then clearVisual(r) end
-     rows[u],watch[u]=nil,nil
--end
--local function maskPart(r,part)
--    if not writable(part) then return end
--    local alpha=get(part,"GetAlpha")
--    if not num(alpha) or alpha>1 then return end
--    if alpha~=0 and write(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then
--        r.mask=r.mask or {};r.mask[part]=alpha
--    end
- end
- local function stockParts(p,u,parts)
-     local stock=field(p,"UnitFrame")
-@@ -132,6 +129,57 @@
-     -- frame, name, raid/quest marker, click area or other addon widgets.
-     local stock=stockParts(p,u,parts)
-     return parts,stock
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -4385,6 +4385,25 @@
+     [84330]={54,59,0,81,"ffffffffffffffff","A Wee Bit O' Necromancy",2}, -- https://questing.wiki/wow-forever/quests/84330/
+     [97169]={58,60,0,81,"ffffffffffffffff","The Darkreaver Menace",7}, -- https://questing.wiki/wow-forever/quests/97169/
+ }
++-- Pure display classification for an already held native quest. Do not
++-- treat arbitrary zone-less quests or class words in their titles as class
++-- quests. Only exact current catalog identity or an authored class witness.
++function AT.IsLevelGuideHeldClassQuestIdentity(q,title,build,class)
++    if not (plain(build) and (build==71619 or build=="71619") and positive(class)
++        and class%1==0 and class<=53 and positive(q) and q%1==0 and validName(title)) then return false end
++    local d=field(AT.ForeverLevelGuideQuests,q)
++    if field(d,9)~=title then return false end
++    local exact=forecastQuestClass[q]
++    if exact and d[1]==exact[1] and d[2]==exact[2] and d[3]==exact[3]
++        and d[4]==exact[4] and d[5]==exact[5] and d[9]==exact[6] then return exact[7]==class end
++    local mask=AT.GetLevelingGuideClassMask(q,d)
++    if mask==2^(class-1) then return true end
++    local lane=heldTrainingZones[q]
++    if lane and class==(lane[3] or 11) then return true end
++    if heldPriestGarments[q] and class==5 or heldWarriorArmorMaps[q] and class==1
++        or heldShamanElementalMaps[q] and class==7 then return true end
++    return false
 +end
-+-- Native renderer and third-party nameplate refreshes may publish a positive
-+-- alpha after this addon's health event, between the corpse polling ticks.
-+-- Suppress that visual repaint synchronously using a secure post-hook; never
-+-- override the original method, hide the plate itself, or touch protected art.
-+local function keepMasked(part)
-+    local r=leases[part]
-+    if not active or not r or rows[r.u]~=r or not r.mask or r.mask[part]==nil then return end
-+    local alpha=get(part,"GetAlpha")
-+    if not num(alpha) or alpha<=0 or alpha>1 or not writable(part) then return end
-+    local p=plateFor(r.u)
-+    if p~=r.plate or not accessible(p) or bound(p)~=r.u or guidFor(r.u)~=r.guid
-+        or call(UnitExists,r.u)~=true or call(UnitIsPlayer,r.u)~=false
-+        or call(UnitPlayerControlled,r.u)==true then return end
-+    local dead=call(UnitIsDead,r.u)
-+    if dead==nil then dead=call(UnitIsDeadOrGhost,r.u) end
-+    if dead~=true then return end
-+    local parts=barParts(p,r.u)
-+    if not parts[part] then return end
-+    if write(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then r.mask[part]=alpha end
-+end
-+local function maskPart(r,part)
-+    if not writable(part) then return end
-+    local alpha=get(part,"GetAlpha")
-+    if not num(alpha) or alpha>1 then return end
-+    if leases[part] and leases[part]~=r then
-+        undoAlpha(leases[part],part)
-+        alpha=get(part,"GetAlpha")
-+        if not num(alpha) or alpha>1 then return end
-+    end
-+    leases[part]=r
-+    r.mask=r.mask or {}
-+    if r.mask[part]==nil then r.mask[part]=alpha end
-+    if type(hooksecurefunc)=="function" and not hooks[part] then
-+        hooks[part]=true
-+        pcall(hooksecurefunc,part,"SetAlpha",function(self,value)
-+            -- Our own zero write is ignored, including on recursive callbacks.
-+            if num(value) and value>0 and value<=1 then keepMasked(self) end
-+        end)
-+        if type(field(part,"Show"))=="function" then
-+            pcall(hooksecurefunc,part,"Show",keepMasked)
-+        end
-+        if type(field(part,"SetShown"))=="function" then
-+            pcall(hooksecurefunc,part,"SetShown",function(self,value)
-+                if plain(value) and value==true then keepMasked(self) end
-+            end)
-+        end
-+    end
-+    if alpha~=0 and write(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then
-+        r.mask[part]=alpha
-+    end
- end
- local function marker(p,r,stock,loot)
-     local nativeOwner=field(stock,"SoftTargetFrame")
-@@ -272,6 +320,7 @@
-     for u in pairs(rows) do release(u) end
-     if driver then driver:SetScript("OnUpdate",nil) end
-     elapsed,ticking,watchIndex=0,false,1
-+    aliasRows,lootRows={},{}
- end
- local function seed()
-     local list=call(C_NamePlate and C_NamePlate.GetNamePlates)
-@@ -280,6 +329,61 @@
-         local u=bound(p)
-         if token(u) and plateFor(u)==p and not rows[u] then add(u) end
-     end
-+end
-+-- Ordinary aliases are only evidence for the currently exposed native
-+-- plate. Remember the previous exact identity so moving the soft target
-+-- also clears its former native cursor lease, without scanning all corpses.
-+local aliases={"target","softinteract","mouseover"}
-+local function aliasReceipt(alias)
-+    local g=guidFor(alias)
-+    if not g then return end
-+    local p=plateFor(alias)
-+    if not accessible(p) then return end
-+    local u=bound(p)
-+    local r=token(u) and rows[u]
-+    if r and plateFor(u)==p and guidFor(u)==g then
-+        return {u=u,row=r,plate=p,guid=g}
-+    end
-+end
-+local function refreshEvent(e)
-+    local todo={}
-+    local function retain(r)
-+        if r and rows[r.u]==r.row and plateFor(r.u)==r.plate and guidFor(r.u)==r.guid then
-+            todo[r.u]=true
-+        end
-+    end
-+    local current={}
-+    for _,alias in ipairs(aliases) do
-+        retain(aliasRows[alias])
-+        local receipt=aliasReceipt(alias)
-+        current[alias]=receipt
-+        retain(receipt)
-+    end
-+    aliasRows=current
-+    local lootEvent=e=="LOOT_READY" or e=="LOOT_OPENED" or e=="LOOT_CLOSED" or e=="LOOT_SLOT_CLEARED"
-+    if lootEvent then
-+        -- An exact focus may disappear before the last loot event. Refresh
-+        -- those still exposed former focus rows too; no assumption that an
-+        -- alias was the actual loot source and no inventory/slot inspection.
-+        for _,alias in ipairs(aliases) do retain(lootRows[alias]) end
-+        if e=="LOOT_READY" then lootRows=current
-+        elseif e=="LOOT_OPENED" then
-+            for _,alias in ipairs(aliases) do
-+                if current[alias] then lootRows[alias]=current[alias] end
-+            end
-+        elseif e=="LOOT_CLOSED" then lootRows={} end
-+    end
-+    -- Small ordinary encounters retain immediate updates. In a crowd,
-+    -- ambiguous notifications do not each synchronously traverse the watch;
-+    -- the existing 32-per-quarter-second rotation checks native loot state.
-+    local small={}
-+    for id in pairs(watch) do
-+        small[#small+1]=id
-+        if #small>8 then break end
-+    end
-+    if #small<=8 then for _,id in ipairs(small) do todo[id]=true end end
-+    for id in pairs(todo) do update(id) end
-+    wake()
- end
- local function event(_,e,u)
-     if not active then return end
-@@ -306,10 +410,7 @@
-         for id,row in pairs(rows) do row.overlayRefused=nil;update(id) end
-         wake()
-     else
--        -- Loot/cursor/target events only need refresh exposed corpses and
--        -- delayed frames. They do not enumerate unrelated world units.
--        for id in pairs(watch) do update(id) end
--        wake()
-+        refreshEvent(e)
-     end
- end
- function AT.RefreshCorpseLootPlates()
+ -- Blizzard's Zephras starting experience (levels 1–12) requires
+ -- character-specific access. The authored zone-area and bounded quest
+ -- levels cover this starter cohort, not the island's high-level content.
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -186,8 +34,275 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2355
-+## Version: 1.5.2356
+-## Version: 1.5.2356
++## Version: 1.5.2357
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
+--- a/NQT/QuestHUD.lua
++++ b/NQT/QuestHUD.lua
+@@ -6,7 +6,7 @@
+ function lifecycle.wants()
+     return AT.db and AT.db.enabled~=false and AT.db.questHUDEnabled==true
+ end
+-local ALL_ZONES,ALL_DUNGEONS,QUEST_ITEMS={},{},{}
++local ALL_ZONES,ALL_DUNGEONS,QUEST_ITEMS,CLASS_QUESTS={},{},{},{}
+ local popupOpen,toolbarOpen=false,false
+ local visibleAutoTurnIn,renderedNavigationID
+ local selectedDungeon,selectedDungeonOwner
+@@ -557,8 +557,31 @@
+     return stage.map
+ end
+ 
++-- Class status comes from a real held log row, never from a title keyword.
++-- Blizzard's QuestTag.Class is 21; the exact localized class header and
++-- independently sourced class-specific catalog identities cover untagged
++-- Classic/Forever training quests.
++function lifecycle.heldClassQuest(qid,title,header,info,tag,localClass,token,classID,build)
++    if not id(qid) or field(info,"isHidden")==true or field(info,"isHeader")==true then return false end
++    local cls=Enum and Enum.QuestTag and Enum.QuestTag.Class
++    local classTag=id(cls) and cls or 21
++    local native=field(tag,"tagID")
++    local questType=call(Q and Q.GetQuestType,qid)
++    if native==classTag or is(questType,"number") and questType==classTag then return true end
++    if is(header,"string") and header~="" then
++        if is(localClass,"string") and localClass~="" and header==localClass then return true end
++        if is(token,"string") then
++            for _,names in ipairs({LOCALIZED_CLASS_NAMES_MALE or {},LOCALIZED_CLASS_NAMES_FEMALE or {}}) do
++                local name=field(names,token)
++                if is(name,"string") and name~="" and name==header then return true end
++            end
++        end
++    end
++    return call(AT.IsLevelGuideHeldClassQuestIdentity,qid,title,build,classID)==true
++end
+ local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex,legacyView)
+-    local result={zones={},rows={},dungeons={},remoteReadyZones={},current=zoneID,total=0,orderOwner=AT.char}
++    local result={zones={},rows={},dungeons={},classQuests={key=CLASS_QUESTS,name="Class Quests",rows={}},
++        remoteReadyZones={},current=zoneID,total=0,orderOwner=AT.char}
+     if not Q then return result end
+     local zonesByName,associated={},{}
+     local party=call(AT.IsQuestPartyProgressActive)==true
+@@ -609,6 +632,10 @@
+     if missingIndex and outdoorOwner and rawequal(outdoorOwner,AT.char) then
+         result.outdoorLogPendingOwner=outdoorOwner
+     end
++    local localizedClass,classToken,classID=call(UnitClass,"player")
++    if not id(classID) then classID=call(AT.ReadLevelGuideClassIdentity) end
++    local version,buildID=call(GetBuildInfo)
++    if not is(version,"string") or version~="1.60.1" or not (is(buildID,"number") or is(buildID,"string")) then buildID=nil end
+     for qid,source in pairs(ownLog) do
+         local entry,header,i=source.info,source.header,source.index
+         local title=field(entry,"title") or call(Q.GetTitleForQuestID,qid)
+@@ -628,14 +655,16 @@
+                     local facts=AT.ForeverQuestFacts and AT.ForeverQuestFacts[qid]
+                     if facts and id(facts[2]) then row.level=facts[2] end
+                 end
++                local tag=call(Q.GetQuestTagInfo,qid)
++                row.classQuest=lifecycle.heldClassQuest(qid,title,header,entry,tag,localizedClass,classToken,classID,buildID)
++                if row.classQuest then result.classQuests.rows[qid]={row=row,kind="unassigned"} end
+                 local suggested=field(entry,"suggestedGroup")
+                 if not id(suggested) or suggested<=1 then suggested=call(Q.GetSuggestedGroupSize,qid) end
+                 if id(suggested) and suggested>1 then
+                     row.group=true; row.groupSize=suggested
+                 else
+                     local tags=Enum and Enum.QuestTag
+-                    local info=tags and tags.Group~=nil and call(Q.GetQuestTagInfo,qid)
+-                    row.group=info and field(info,"tagID")==tags.Group or false
++                    row.group=tags and tags.Group~=nil and field(tag,"tagID")==tags.Group or false
+                 end
+                 local target,targetX,targetY=call(Q.GetNextWaypoint,qid)
+                 row.destination=zone(target)
+@@ -6773,8 +6802,8 @@
+     for _,bucket in pairs(model.dungeons) do
+         allDungeonCount=allDungeonCount+ownedCount(bucket,seenDungeons)
+     end
+-    local counts={ownedCount(model.currentDungeon or model.currentOutdoor),model.total,allDungeonCount}
+-    local choices={not selectedDungeon and not viewedZone,allZones,selectedDungeon==ALL_DUNGEONS}
++    local counts={ownedCount(model.currentDungeon or model.currentOutdoor),model.total,allDungeonCount,ownedCount(model.classQuests)}
++    local choices={not selectedDungeon and not viewedZone,allZones,selectedDungeon==ALL_DUNGEONS,not selectedDungeon and viewedZone==CLASS_QUESTS}
+     for i,option in ipairs(hud.scopeRows) do
+         option:ClearAllPoints()
+         option:SetPoint("TOPLEFT",menu,"TOPLEFT",6,-6-(i-1)*step)
+@@ -6851,7 +6880,7 @@
+     style(items,viewedZone==QUEST_ITEMS,itemCount)
+     y=y+step
+     for i=used+1,#hud.zoneRows do local row=hud.zoneRows[i];row.choice=nil;row:Hide() end
+-    local top=12+3*step
++    local top=12+#hud.scopeRows*step
+     -- The menu is anchored just below Zones. Use only the available panel
+     -- height; short lists end at their last row instead of leaving empty space.
+     local menuInset=zoneMenuLayout.buttonFromTop+zoneMenuLayout.buttonHeight+zoneMenuLayout.gap
+@@ -6879,6 +6908,7 @@
+             local list={lowerSearch(row.title),tostring(qid),
+                 row.complete and "completed ready to turn in" or row.failed and ("failed "..lowerSearch(lifecycle.failedCaption())) or "in progress"}
+             add(list,row.header)
++            if row.classQuest then add(list,"Class Quests") end
+             local objectives=call(Q and Q.GetQuestObjectives,qid)
+             if is(objectives,"table") then
+                 for _,objective in ipairs(objectives) do add(list,field(objective,"text")) end
+@@ -7422,7 +7452,7 @@
+ 
+ -- Keep all explicitly ordered, active player quests in one fixed section,
+ -- even if the current zone, dungeon, bag-item view, or search excludes them.
+-function lifecycle.partitionTrackingOrder(data,entries)
++function lifecycle.partitionTrackingOrder(data,entries,classOnly)
+     local rows,selected={},{}
+     if not (is(data.orderOwner,"table") and rawequal(data.orderOwner,AT.char)) then lifecycle.priorityRoster=nil;return rows,entries,0 end
+     local slots,roster=call(AT.GetTrackingOrderSlots,true)
+@@ -7438,12 +7468,12 @@
+             local progress=("%d/%d turned in"):format(slot.done,slot.total)
+             for _,qid in ipairs(slot.active) do
+                 local row=id(qid) and data.rows[qid]
+-                if row and row.id==qid and not (row.partyOnly or removedQuests[qid] or selected[qid]) then
++                if row and row.id==qid and (not classOnly or row.classQuest) and not (row.partyOnly or removedQuests[qid] or selected[qid]) then
+                     rows[#rows+1]={row=row,kind="unassigned",indent=6,order=pos,orderProgress=progress}
+                     selected[qid]=true;any=true;owned=owned+1
+                 end
+             end
+-            if not any then
++            if not any and not classOnly then
+                 local title=slot.nextID and call(Q.GetTitleForQuestID,slot.nextID)
+                 if not is(title,"string") or title=="" then title=slot.nextID and ("Quest #"..slot.nextID) or "Checking chain completion" end
+                 rows[#rows+1]={group={name=("#%d  %s"):format(pos,title),entries={}},
+@@ -7520,6 +7550,8 @@
+         end
+     end
+     local function readyToTurnIn(row) return row.complete and not row.partyOnly end
++    local classView=not selectedDungeon and viewedZone==CLASS_QUESTS
++    if classView then selected=model.classQuests end
+     local itemView=not selectedDungeon and viewedZone==QUEST_ITEMS
+     local itemRows,itemCount={},0
+     if itemView or popupOpen then
+@@ -7565,13 +7597,13 @@
+     hud.count:SetPoint("TOPRIGHT",hud.body,"TOPRIGHT",-13,-82+contentShift)
+     hud.zoneProgress:ClearAllPoints()
+     hud.zoneProgress:SetPoint("TOPLEFT",hud.body,"TOPLEFT",13,-82+contentShift)
+-    local progressZone=not selectedDungeon and (id(viewedZone) and viewedZone or not model.currentDungeon and model.current)
++    local progressZone=not classView and not selectedDungeon and (id(viewedZone) and viewedZone or not model.currentDungeon and model.current)
+     local zoneLog=freshZoneLog or model.zoneProgressLog
+     local done,total=call(AT.GetZoneQuestProgress,progressZone,zoneLog,freshZoneLog~=nil)
+     if freshZoneLog and not freshZoneLog.guid and model.zoneProgressLog==freshZoneLog then
+         model.zoneProgressLog=nil
+     end
+-    hud.zoneProgress:SetText(is(done,"number") and is(total,"number") and ("%d/%d Zone Quests"):format(done,total) or "")
++    hud.zoneProgress:SetText(not classView and is(done,"number") and is(total,"number") and ("%d/%d Zone Quests"):format(done,total) or "")
+     color(hud.searchBack,a.map and .10 or .045,a.map and .065 or .055,a.map and .035 or .065,.94)
+     for _,control in ipairs({hud.palette,hud.collapse,hud.smaller,hud.larger,hud.zoneButton,hud.guideButton,hud.tab}) do
+         applyTypography(control.label,a,10,"GameFontHighlightSmall")
+@@ -7606,7 +7638,11 @@
+     hud.scroll:SetPoint("TOPLEFT",hud.body,"TOPLEFT",13,-102+contentShift)
+     hud.scroll:SetPoint("BOTTOMRIGHT",hud.body,"BOTTOMRIGHT",-13,15)
+     local entries={}
+-    if itemSearchQuestID then
++    if classView then
++        -- The dedicated filter never imports an unrelated quest (including
++        -- ordered and automatically selected quests); class rows are added
++        -- from the owned-log bucket below.
++    elseif itemSearchQuestID then
+         for qid in pairs(itemSearchQuestID) do
+             local row=model.rows[qid]
+             if row and not row.partyOnly then entries[#entries+1]={row=row,kind="unassigned"} end
+@@ -7625,24 +7661,41 @@
+             entries[#entries+1]=e
+         end
+     end
+-    if automaticTurnIn then
++    if automaticTurnIn and not classView then
+         entries[#entries+1]={row=model.rows[automaticTurnIn],kind="unassigned"}
+     end
+     local orderRows,orderOwned
+-    orderRows,entries,orderOwned=lifecycle.partitionTrackingOrder(model,entries)
+-    table.sort(entries,function(a,b)
++    orderRows,entries,orderOwned=lifecycle.partitionTrackingOrder(model,entries,classView)
++    -- Promote all owned class quests to a single always-visible section,
++    -- independent of geographic, dungeon, item and search filters. Keep
++    -- explicit tracking order first and never render the same quest twice.
++    local classRows,ordered,remaining={},{},{}
++    for _,e in ipairs(orderRows) do if e.row then ordered[e.row.id]=true end end
++    for qid,e in pairs(model.classQuests.rows) do
++        if not ordered[qid] then classRows[#classRows+1]=e end
++    end
++    for _,e in ipairs(entries) do
++        if not model.classQuests.rows[e.row.id] then remaining[#remaining+1]=e end
++    end
++    entries=remaining
++    local function compareEntries(a,b)
+         local qa,qb=a.row,b.row
+         local pa,pb=questSortPriority(qa,activeID),questSortPriority(qb,activeID)
+         if pa~=pb then return pa<pb end
+         local la,lb=questSortLevel(qa),questSortLevel(qb)
+         if la~=lb then return la<lb end
+         return qa.title==qb.title and qa.id<qb.id or qa.title<qb.title
++    end
++    table.sort(entries,compareEntries)
++    table.sort(classRows,function(a,b)
++        if a.row.complete~=b.row.complete then return not a.row.complete end
++        return compareEntries(a,b)
+     end)
+     hud.shownZone=not allZones and selected and selected.key
+-    hud.zoneName:SetText(searching and "Search Results" or allZones and "All Zones" or (selected and selected.name or "Finding your zone"))
++    hud.zoneName:SetText(classView and "Class Quests" or searching and "Search Results" or allZones and "All Zones" or (selected and selected.name or "Finding your zone"))
+     local groupWord=(selectedDungeon or currentDungeonView) and "dungeon" or "zone"
+     local progress,completed={},{}
+-    local owned=orderOwned
++    local owned=orderOwned+#classRows
+     for _,e in ipairs(entries) do
+         -- Completed means this character can turn it in, even if a party
+         -- member is still working on it. Never show a party row twice.
+@@ -7657,10 +7710,10 @@
+     local outdoorPending=#progress+#completed==0 and not (searching or selectedDungeon or viewedZone or currentDungeonView)
+         and selected and selected==model.currentOutdoor and currentZone==model.current
+         and model.outdoorLogPendingOwner and rawequal(model.outdoorLogPendingOwner,AT.char)
+-    hud.empty:SetText(searching and "No matching quests."
++    hud.empty:SetText(classView and "No active class quests." or searching and "No matching quests."
+         or (namedDungeonPending or outdoorPending) and "Waiting for quest log data."
+         or ("No quests" .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
+-    hud.empty:SetShown(#orderRows+#progress+#completed==0)
++    hud.empty:SetShown(#orderRows+#classRows+#progress+#completed==0)
+     hud.empty:ClearAllPoints()
+     hud.empty:SetPoint("TOPLEFT",hud.scroll,"TOPLEFT",11,-16)
+     local pinnedID=call(AT.GetQuestHUDManualFocus)
+@@ -7736,6 +7789,12 @@
+     if #orderRows>0 then
+         visual[#visual+1]={group={name="Tracking Order",entries=orderRows},indent=0}
+         for _,entry in ipairs(orderRows) do visual[#visual+1]=entry end
++    end
++    if #classRows>0 then
++        -- A fixed, non-collapsible header: class quests cannot accidentally
++        -- disappear by collapsing either geographic/status tree.
++        visual[#visual+1]={group={name="Class Quests",entries=classRows},indent=0}
++        for _,entry in ipairs(classRows) do visual[#visual+1]={row=entry.row,kind=entry.kind,indent=6} end
+     end
+     drawTree("progress","In Progress",progress)
+     drawTree("completed","Completed",completed)
+@@ -8307,7 +8366,7 @@
+     local instanceKey=insideDungeon and (dungeon or true)
+     if pos~=currentZone or instanceKey~=currentDungeon then
+         currentZone,currentDungeon=pos,instanceKey
+-        if viewedZone~=ALL_ZONES then viewedZone=nil end
++        if viewedZone~=ALL_ZONES and viewedZone~=CLASS_QUESTS then viewedZone=nil end
+         if selectedDungeon~=ALL_DUNGEONS then selectedDungeon,selectedDungeonOwner=nil,nil end
+         popupOpen=false
+         hud.zoneMenuScroll:SetVerticalScroll(0)
+@@ -8363,6 +8422,7 @@
+     end
+     local search=hud.search
+     AT.db.questHUDCollapsed=false
++    if viewedZone==CLASS_QUESTS then viewedZone=nil end -- a deliberate bag-item lookup opens the global results
+     itemSearchQuestID,settingItemSearch,itemSearchCollapsed=targets,true,{}
+     search:SetText(title)
+     settingItemSearch=nil
+@@ -8793,6 +8853,11 @@
+     end)
+     scope(2,"All Zones",function() if popupOpen then browse(ALL_ZONES) end end)
+     scope(3,"All Dungeons",function() if popupOpen then hud.selectDungeon(ALL_DUNGEONS) end end)
++    scope(4,"Class Quests",function()
++        if not popupOpen then return end
++        lifecycle.leaveGlobalTextSearch()
++        browse(CLASS_QUESTS)
++    end)
+     hud.zonesHeading=text(menuContent,"GameFontNormalSmall");hud.zonesHeading:SetText("ZONES")
+     hud.dungeonsHeading=text(menuContent,"GameFontNormalSmall");hud.dungeonsHeading:SetText("DUNGEONS")
+     hud.noZones=text(menuContent,"GameFontDisableSmall");hud.noZones:SetText("No other zones")
