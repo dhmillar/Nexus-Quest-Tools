@@ -1597,10 +1597,38 @@ function AT.GetLevelGuideOutdoorPaidPrior(q,d,place,offerEligibility)
         and place.kind=="zone" and (type(rule[10])~="table" or place.map==rule[7])
         and (not rule[11] or outdoorAlternativeVerified(q,rule)) then return rule end
 end
+-- Blizzard's Forever product page says access to the Skyborne race
+-- OR the Zephras Isle starting experience requires a specific account
+-- entitlement. A native Skyborne character proves that access, but
+-- mere zone visitation or an unrestricted cached race mask does not.
+-- These exact Shen'dar Village introductions and follow-ups are part
+-- of that starting experience, not a rule for every quest on the island.
+do
+    local rows={
+        [92514]={4,6,0,"aa2aaaaa4e0ab3b2",2,"Welcome to Shen'dar Village",{{3,0,1},{3,0,1}}},
+        [93461]={4,6,0,"55155555b1354c4d",2,"Welcome to Shen'dar Village",{{3,0,1},{3,0,1}}},
+        [92517]={4,7,0,"ffffffffffffffff",4,"The Criminal Element",{{1,251918,10},{1,255534,1}}},
+        [92515]={4,6,0,"ffffffffffffffff",5,"The Problem With Prideclaws",{{2,252670,10}}},
+        [93318]={4,9,1,"ffffffffffffffff",5,"WANTED: Vulgara the Insatiable",{{2,257942,1}}},
+    }
+    function AT.GetLevelGuideShendarForecast(q,d,build)
+        local r=build==71619 and rows[q]
+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==16593 and d[4]==r[3]
+            and d[5]==r[4] and d[6]==r[5] and d[7]==1 and d[8]==0 and d[9]==r[6]
+            and type(d[10])=="table" and #d[10]==#r[7]) then return end
+        for i,o in ipairs(r[7]) do
+            local v=d[10][i]
+            if type(v)~="table" or v[1]~=o[1] or v[2]~=o[2] or v[3]~=o[3] then return end
+        end
+        return r
+    end
+end
 -- Forecast-only alternative dependencies, not native offer/marker authority.
 -- Efficient Games CC BY 4.0 exact 71619 public snapshot (blob 92c75534c44e1c260f61b67ca3f7274b98d90c80).
 -- Every option below independently preserves the authored faction-specific
--- parent relation and is present with its exact identity and nextQuestId.
+-- parent relation and is present with its exact identity and nextQuestId,
+-- except Shen'dar's sibling quests (older signed observed relationships
+-- with current corroborating quest pages and exact native introductions).
 -- Do not enable the older live-marker gate for the new build.
 do
 local forecastAlternative71619={
@@ -1608,6 +1636,9 @@ local forecastAlternative71619={
     [1123]={{1123,54,55,1638,"ffffffffffffffff","Rabine Saturna"},{1000,54,55,1638,"ffffffffffffffff","The New Frontier"},{1004,54,55,1497,"ffffffffffffffff","The New Frontier"},{1018,54,55,1637,"ffffffffffffffff","The New Frontier"}},
     [4496]={{4496,50,53,440,"ffffffffffffffff","Bungle in the Jungle"},{4493,50,53,1657,"ffffffffffffffff","March of the Silithid"},{4494,50,53,1637,"ffffffffffffffff","March of the Silithid"}},
     [6761]={{6761,54,55,1657,"ffffffffffffffff","The New Frontier"},{1015,54,55,1519,"ffffffffffffffff","The New Frontier"},{1019,54,55,1537,"ffffffffffffffff","The New Frontier"},{1047,54,55,1657,"ffffffffffffffff","The New Frontier"}},
+    [92517]={{92517,4,7,16593,"ffffffffffffffff","The Criminal Element"},{92514,4,6,16593,"aa2aaaaa4e0ab3b2","Welcome to Shen'dar Village"},{93461,4,6,16593,"55155555b1354c4d","Welcome to Shen'dar Village"}},
+    [92515]={{92515,4,6,16593,"ffffffffffffffff","The Problem With Prideclaws"},{92514,4,6,16593,"aa2aaaaa4e0ab3b2","Welcome to Shen'dar Village"},{93461,4,6,16593,"55155555b1354c4d","Welcome to Shen'dar Village"}},
+    [93318]={{93318,4,9,16593,"ffffffffffffffff","WANTED: Vulgara the Insatiable"},{92514,4,6,16593,"aa2aaaaa4e0ab3b2","Welcome to Shen'dar Village"},{93461,4,6,16593,"55155555b1354c4d","Welcome to Shen'dar Village"}},
 }
 function AT.GetLevelGuideForecastOutdoorAlternative(q,d,place,build)
     local evidence=build==71619 and forecastAlternative71619[q]
@@ -1616,6 +1647,11 @@ function AT.GetLevelGuideForecastOutdoorAlternative(q,d,place,build)
         and d[1]==rule[1] and d[2]==rule[2] and d[3]==rule[3] and d[4]==rule[4] and d[9]==rule[5]
         and #evidence==#rule[10]+1) then return end
     local data=AT.ForeverLevelGuideQuests or {}
+    if q==92517 or q==92515 or q==93318 then
+        if not AT.GetLevelGuideShendarForecast(q,d,build)
+            or not AT.GetLevelGuideShendarForecast(92514,data[92514],build)
+            or not AT.GetLevelGuideShendarForecast(93461,data[93461],build) then return end
+    end
     for i,w in ipairs(evidence) do
         local def=data[w[1]]
         if not (def and (i==1 and w[1]==q or i>1 and w[1]==rule[10][i-1])
@@ -2131,6 +2167,98 @@ do
             and d[10][2][1]==2 and d[10][2][2]==13512 and d[10][2][3]==1 then return "dungeon","Blackrock Spire" end
     end
 end
+-- Alliance's Onyxia opening and Lower Spire quest sequences. These
+-- exact Forever quest records have neutral masks on several faction
+-- exclusive stages. Current source: Wowhead Forever attunement guide,
+-- questing.wiki/wow-forever/quests/series/4182/ and /5001/.
+-- Forecast-only: no new quest offers, map pins or completion assumed.
+do
+    local rows={
+        [4182]={48,54,46,1,"ffffffffffffffff",5,1,"Dragonkin Menace",{{1,7047,15},{1,7040,10},{1,7041,4},{1,7044,1}},0,4183},
+        [4183]={48,54,46,0,"ffffffffffffffff",4,1,"The True Masters",{{2,11366,1}},4182,4184,1004},
+        [4184]={48,54,46,0,"ffffffffffffffff",4,1,"The True Masters",{{2,11367,1}},4183,4185,2667},
+        [4185]={48,54,46,0,"ffffffffffffffff",1,1,"The True Masters",{{1,269760,1}},4184,4186},
+        [4186]={48,54,46,0,"ffffffffffffffff",5,1,"The True Masters",{{2,11368,1}},4185,4223,2667},
+        [4223]={48,54,46,0,"ffffffffffffffff",1,1,"The True Masters",{},4186,4224,991},
+        [4224]={48,54,46,0,"ffffffffffffffff",1,1,"The True Masters",{{1,9563,1}},4223,4241,2105},
+        [4241]={48,54,1584,81,"ffffffffffffffff",5,2.1,"Marshal Windsor",{},4224,4242,1723,"Blackrock Depths"},
+        [4242]={48,54,1584,81,"ffffffffffffffff",5,1.8,"Abandoned Hope",{},4241,4264,1723,"Blackrock Depths"},
+        [4264]={50,58,1584,81,"ffffffffffffffff",5,1.8,"A Crumpled Up Note",{{2,11446,1}},4242,4282,1723,"Blackrock Depths"},
+        [4282]={50,58,1584,81,"ffffffffffffffff",5,1.8,"A Shred of Hope",{{2,11464,1},{2,11465,1}},4264,4322,nil,"Blackrock Depths"},
+        [4322]={50,58,1584,81,"ffffffffffffffff",6,1.8,"Jail Break!",{},4282,6402,1723,"Blackrock Depths"},
+        [6402]={50,60,1519,62,"ffffffffffffffff",1,1,"Stormwind Rendezvous",{{1,17804,1}},4322,6403,3296,nil,1453},
+        [6403]={50,60,1519,62,"ffffffffffffffff",7,1,"The Great Masquerade",{},6402,6501,nil,nil,1453},
+        -- Native alternate acceptance during the same scripted march.
+        [99435]={50,60,1519,62,"ffffffffffffffff",7,1,"The Great Masquerade",{{3,0,1}},6402,6501,nil,nil,1453},
+        -- 6501 goes to Winterspring; 6502 requires an Eastern Kingdoms
+        -- dungeon and a return to Winterspring. No reliable transit time.
+        [6501]={50,60,1519,62,"ffffffffffffffff",5,1,"The Dragon's Eye",{{2,16662,1}},0,6502,nil,nil,1452},
+        [6502]={50,60,1583,81,"ffffffffffffffff",6,2.675,"Drakefire Amulet",{{2,16663,1}},6501,0,nil,"Blackrock Spire"},
+        [5001]={55,59,1583,81,"55155555b1354c4d",5,1.95,"Bijou's Belongings",{{2,12345,1}},0,5002,nil,"Blackrock Spire"},
+        [5002]={55,59,1583,81,"ffffffffffffffff",5,1,"Message to Maxwell",{{2,12770,1}},5001,5081,1723,"Blackrock Spire"},
+        [5081]={55,60,1583,81,"ffffffffffffffff",6,1.95,"Maxwell's Mission",{{1,9237,1},{1,9196,1},{1,9568,1}},5002,0,3446,"Blackrock Spire"},
+    }
+    function AT.GetLevelGuideBurningAttunementForecast(q,d,build)
+        local r=build==71619 and rows[q]
+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
+            and d[5]==r[5] and d[6]==r[6] and d[7]==r[7] and d[8]==0 and d[9]==r[8]
+            and type(d[10])=="table" and #d[10]==#r[9]) then return end
+        for i,o in ipairs(r[9]) do
+            local v=d[10][i]
+            if type(v)~="table" or v[1]~=o[1] or v[2]~=o[2] or v[3]~=o[3] then return end
+        end
+        return r
+    end
+end
+-- Native 71619 Horde Onyxia attunement. Wowhead Forever's current
+-- attunement guide confirms every step, including the three independent
+-- skull hunts followed by Axtroz. Never infer a moving Rexxar location,
+-- use a raid-tag exception as a live offer, or credit the Alliance.
+do
+    local rows={
+        [4903]={55,60,1583,81,6,1.85,"Warlord's Command",{{1,9568,1},{1,9196,1},{1,9237,1},{2,12562,1}},{},{4941},nil,nil,1418,"document",3105},
+        [4941]={55,60,1637,0,5,1,"Eitrigg's Wisdom",{},{4903},{4974},1454,1418,nil,"unknown"},
+        [4974]={55,60,1583,81,7,2.675,"For The Horde!",{{2,12630,1}},{4941},{6566},nil,nil,nil,"unknown"},
+        [6566]={55,60,1637,0,1,1,"What the Wind Carries",{},{4974},{6567},1454,1428,nil,"local"},
+        [6567]={55,60,1637,0,3,1,"The Champion of the Horde",{},{6566},{6568},1443,nil,nil,"unknown"},
+        [6568]={55,60,405,0,4,1,"The Testament of Rexxar",{{2,16785,1}},{6567},{6569},1422,nil,nil,"unknown"},
+        [6569]={55,60,1583,81,5,1,"Oculus Illusions",{{2,16786,20}},{6568},{6570},nil,nil,1422,"unknown"},
+        [6570]={55,60,15,1,4,1,"Emberstrife",{},{6569},{6582,6583,6584},1445,nil,nil,"unknown"},
+        [6582]={55,60,15,62,5,1,"The Test of Skulls, Scryer",{{2,16869,1}},{6570},{6585},1452,nil,nil,"boss",21971},
+        [6583]={55,60,15,62,5,1,"The Test of Skulls, Somnus",{{2,16870,1}},{6570},{6585},1435,nil,nil,"unknown"},
+        [6584]={55,60,15,62,5,1,"The Test of Skulls, Chronalis",{{2,16871,1}},{6570},{6585},1446,nil,nil,"boss",6385},
+        [6585]={55,60,15,62,5,1,"The Test of Skulls, Axtroz",{{2,16872,1}},{6582,6583,6584},{6601},1437,nil,nil,"unknown"},
+        [6601]={55,60,15,0,4,1,"Ascension...",{{2,16888,1}},{6585},{6602},1443,nil,nil,"unknown"},
+        [6602]={55,60,1583,81,7,2.675,"Blood of the Black Dragon Champion",{{2,16663,1}},{6601},{},nil,nil,1443,"unknown"},
+    }
+    function AT.GetLevelGuideHordeAttunementForecast(q,d,build)
+        local r=build==71619 and rows[q]
+        if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4]
+            and d[5]=="ffffffffffffffff" and d[6]==r[5] and d[7]==r[6] and d[8]==0 and d[9]==r[7]
+            and type(d[10])=="table" and #d[10]==#r[8]) then return end
+        for i,o in ipairs(r[8]) do
+            local v=d[10][i]
+            if type(v)~="table" or v[1]~=o[1] or v[2]~=o[2] or v[3]~=o[3] then return end
+        end
+        return r
+    end
+    function AT.IsLevelGuideHordeAttunementPast(q,d,build,data,done,held,listed)
+        local root=AT.GetLevelGuideHordeAttunementForecast(q,d,build)
+        if not root then return false end
+        local visited={}
+        local function nextStage(row)
+            for _,v in ipairs(row[10]) do
+                local n=not visited[v] and AT.GetLevelGuideHordeAttunementForecast(v,data[v],build)
+                if n then
+                    visited[v]=true
+                    if done(v)==true or held[v] or listed[v] or nextStage(n) then return true end
+                end
+            end
+            return false
+        end
+        return nextStage(root)
+    end
+end
 -- Exact Alliance quest series with neutral follow-up cache masks.
 -- Current Forever series corroborate all stages; older 286 and
 -- 98190/98191 retain archived numerical quality, not new native offers.
@@ -2392,11 +2520,20 @@ do
         [3906]={48,52,25,"Disharmony of Flame",{{1,9026,1}},2,1428,1418,"Blackrock Depths","group",3907},
         [4262]={48,52,25,"Overmaster Pyron",{{1,9026,1}},1,1428,1428,"Blackrock Depths","group",4263},
         [6562]={17,22,719,"Trouble in the Deeps",{},2,1440,1442,"Blackfathom Deeps","referral",6563},
+        -- Optional Gnomeregan introductions are exterior city handoffs.
+        [2923]={20,26,133,"Tinkmaster Overspark",{},1,1455,1453,"Gnomeregan","referral",2922},
+        [2925]={24,30,133,"Klockmort's Essentials",{},1,1455,1457,"Gnomeregan","referral",2924},
+        [2931]={25,28,133,"Castpipe's Task",{},1,1455,1442,"Gnomeregan","referral",2930},
+        -- Techbot is a level-26 elite in the Train Depot, outside the instance.
+        [2922]={20,26,133,"Save Techbot's Brain!",{{2,9277,1}},1,1426,1455,"Gnomeregan","group",0},
+        -- Two supplied-satchel deliveries after Krol'dok; no second run.
+        [94997]={38,42,16842,"Lingering Essence",{},1,2548,2548,"Krol'dok Stronghold","referral",94998,0,"55155555b1354c4d"},
+        [94998]={38,42,16842,"Curios of Curiosity",{},1,2548,2548,"Krol'dok Stronghold","referral",0,0,"55155555b1354c4d"},
     }
     function AT.GetLevelGuideExteriorDungeonForecastRule(q,d,build)
         local e=build==71619 and exterior[q]
-        if not (e and d and d[1]==e[1] and d[2]==e[2] and d[3]==e[3] and d[4]==81
-            and d[5]=="ffffffffffffffff" and d[9]==e[4] and type(d[10])=="table" and #d[10]==#e[5]) then return end
+        if not (e and d and d[1]==e[1] and d[2]==e[2] and d[3]==e[3] and d[4]==(e[12] or 81)
+            and d[5]==(e[13] or "ffffffffffffffff") and d[9]==e[4] and type(d[10])=="table" and #d[10]==#e[5]) then return end
         for i,v in ipairs(e[5]) do
             local o=d[10][i]
             if type(o)~="table" or o[1]~=v[1] or o[2]~=v[2] or o[3]~=v[3] then return end
@@ -3995,6 +4132,10 @@ local forecastQuestSide71619={
     [2782]={42,47,47,0,"ffffffffffffffff","Rin'ji's Secret",2}, -- https://questing.wiki/wow-forever/quests/2782/
     [2842]={20,35,133,0,"ffffffffffffffff","Chief Engineer Scooty",2}, -- https://questing.wiki/wow-forever/quests/2842/
     [2843]={20,35,133,0,"ffffffffffffffff","Gnomer-gooooone!",2}, -- https://questing.wiki/wow-forever/quests/2843/
+    [2923]={20,26,133,81,"ffffffffffffffff","Tinkmaster Overspark",1},
+    [2924]={24,30,133,81,"ffffffffffffffff","Essential Artificials",1},
+    [2925]={24,30,133,81,"ffffffffffffffff","Klockmort's Essentials",1},
+    [2931]={25,28,133,81,"ffffffffffffffff","Castpipe's Task",1},
     [2922]={20,26,133,81,"ffffffffffffffff","Save Techbot's Brain!",1}, -- https://questing.wiki/wow-forever/quests/2922/
     [2930]={25,30,133,81,"ffffffffffffffff","Data Rescue",1}, -- https://questing.wiki/wow-forever/quests/2930/
     [2991]={40,47,1176,81,"ffffffffffffffff","Nekrum's Medallion",1}, -- https://questing.wiki/wow-forever/quests/2991/
@@ -4099,7 +4240,19 @@ local forecastQuestClass={
     [84330]={54,59,0,81,"ffffffffffffffff","A Wee Bit O' Necromancy",2}, -- https://questing.wiki/wow-forever/quests/84330/
     [97169]={58,60,0,81,"ffffffffffffffff","The Darkreaver Menace",7}, -- https://questing.wiki/wow-forever/quests/97169/
 }
-function AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,factionRule,place,nativeProof)
+-- Blizzard's Zephras starting experience (levels 1–12) requires
+-- character-specific access. The authored zone-area and bounded quest
+-- levels cover this starter cohort, not the island's high-level content.
+-- Forecast only: never infer ownership merely from having visited the map.
+-- https://worldofwarcraft.blizzard.com/en-us/forever
+-- https://worldofwarcraft.blizzard.com/en-us/news/24317866/purchase-world-of-warcraft-forever-upgrades-and-begin-your-next-journey-in-azeroth
+function AT.IsLevelGuideZephrasStartingIdentity(d)
+    return type(d)=="table" and d[3]==16593
+        and positive(d[1]) and d[1]%1==0 and d[1]<=12
+        and positive(d[2]) and d[2]%1==0 and d[2]<=13
+        and (d[4]==0 or d[4]==1) and d[7]==1
+end
+function AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,factionRule,place,nativeProof,shendarIntroProof)
     if (side~=1 and side~=2) or not (positive(race) and race%1==0
         and (race<=64 or race==95 or race==96)) or not (positive(class) and class%1==0 and class<=53)
         or not (positive(level) and level%1==0 and level<=60)
@@ -4109,6 +4262,11 @@ function AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,f
         local mask=field(d,5)
         local cm=field(d,8)
         if side~=1 and AT.GetLevelGuideAllianceFieldForecast(q,d,71619) then return false end
+        if side~=1 and AT.GetLevelGuideBurningAttunementForecast(q,d,71619) then return false end
+        if AT.IsLevelGuideZephrasStartingIdentity(d) and not (nativeProof
+            or side==1 and race==95 or side==2 and race==96
+            or shendarIntroProof and q~=92514 and q~=93461) then return false end
+        if side~=2 and AT.GetLevelGuideHordeAttunementForecast(q,d,71619) then return false end
 
         local training=AT.GetLevelGuideFlightTrainingForecast(q,d,71619)
         if training and (side~=training[6] or not nativeProof
@@ -6431,6 +6589,19 @@ function AT.BuildLevelGuide(playerLevel,size)
         return id==62 or id==41 or id==83 or id==84 or id==85 or id==88 or id==89
             or tags and (id==tags.Raid or id==tags.Raid10 or id==tags.Raid25 or id==tags.PvP)
     end
+    -- Resolve the same-side introduction only once per snapshot.
+    -- A witnessed paid or listed native introduction is character-scoped;
+    -- another faction's quest ID is never an entitlement signal.
+    fieldPoints.shendarIntroProof=false
+    if fieldPoints.currentContactBuild71619 and side>0 then
+        local prior=side==1 and 93461 or 92514
+        if AT.GetLevelGuideShendarForecast(prior,data[prior],71619)
+            and not (hiddenQuestIDs[prior] or retired[prior] or pending[prior]
+                or field(fieldPoints.duplicateListedQuestIDs,prior)) then
+            fieldPoints.shendarIntroProof=done(prior)==true
+                or held[prior]~=nil and listedQuestIDs[prior]==true and safe(Q and Q.IsOnQuest,prior)==true
+        end
+    end
     local dungeonCensus={exterior={}}
     for q in pairs(hiddenQuestIDs) do candidates[q]=nil end
     for q in pairs(candidates) do
@@ -6705,7 +6876,21 @@ function AT.BuildLevelGuide(playerLevel,size)
         local wildhammer=(q==7842 or q==7843) and h and side==2 and area==47 and tag==41
             and AT.GetHeldWildhammerMessagePhase(q)
         if wildhammer and zones[1425] then p,outdoors=zones[1425],true end
-        if not raidOrPvP or stormwindAttunement or skullMap or wildhammer or q==7841 and h and side==2 and area==47 then
+        fieldPoints.hordeAttunement=fieldPoints.currentContactBuild71619 and side==2
+            and AT.GetLevelGuideHordeAttunementForecast(q,d,71619)
+        if fieldPoints.hordeAttunement and tag==62 and not skullMap and fieldPoints.hordeAttunement[11] then
+            p,outdoors=zones[fieldPoints.hordeAttunement[11]],true
+            fieldPoints.forecastOnlyArea=true
+        end
+        fieldPoints.attunementRaidForecast=fieldPoints.currentContactBuild71619 and side==1 and tag==62
+            and AT.GetLevelGuideBurningAttunementForecast(q,d,71619)
+        if fieldPoints.attunementRaidForecast and fieldPoints.attunementRaidForecast[14] and not stormwindAttunement then
+            -- This is not a raid instance and these exact chain steps
+            -- belong in the passive census. Do not expose a native action.
+            p,outdoors=zones[fieldPoints.attunementRaidForecast[14]],true
+            fieldPoints.forecastOnlyArea=true
+        end
+        if not raidOrPvP or stormwindAttunement or fieldPoints.attunementRaidForecast or fieldPoints.hordeAttunement and tag==62 or skullMap or wildhammer or q==7841 and h and side==2 and area==47 then
             if not p and not outdoors and h then
                 local map=field(h,"targetMap") or safe(Q and Q.GetQuestUiMapID,q,false)
                 p=positive(map) and dungeonMaps[map] or nil
@@ -6742,6 +6927,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                     and zones[AT.GetLevelGuideNewZoneWorkChart(q,d,71619)]
                 or area and categories[area] or choose(known[q]) or h and zones[h.destination]
                 or recordedStartZone(q,h~=nil)
+            if fieldPoints.hordeAttunement and fieldPoints.hordeAttunement[11]
+                and not (h or liveStart or gossipOffer or carried or unlistedBag) then
+                local chart=zones[fieldPoints.hordeAttunement[11]]
+                if chart and p~=chart then
+                    p,outdoors=chart,true;fieldPoints.forecastOnlyArea=true
+                end
+            end
             if fieldPoints.currentContactBuild71619 and q==687 and side==1 and p
                 and AT.GetLevelGuideMyzraelForecast(q,d,71619)
                 and not (h or liveStart or gossipOffer or carried or unlistedBag) then
@@ -7415,6 +7607,17 @@ function AT.BuildLevelGuide(playerLevel,size)
                     fieldPoints.exteriorForecastOkay=true
                     local exactNative=h and listedQuestIDs[q] and safe(Q and Q.IsOnQuest,q)==true
                         or liveOffer==true and gossipOffer and (gossipOffer.direct==true or gossipOffer.detail==true)
+                    if fieldPoints.currentContactBuild71619 and AT.GetLevelGuideBurningAttunementForecast(q,d,71619) then
+                        if q==99435 and not exactNative then
+                            -- An in-progress-event offer is an alternate,
+                            -- not an extra prospective payout.
+                            fieldPoints.exteriorForecastOkay=false
+                        elseif q==6403 and (done(99435)==true or held[99435] or listedQuestIDs[99435]) then
+                            fieldPoints.exteriorForecastOkay=false
+                        elseif q==99435 and done(6403)==true then
+                            fieldPoints.exteriorForecastOkay=false
+                        end
+                    end
                     if not exactNative and fieldPoints.currentContactBuild71619 then
                         local chain=AT.GetLevelGuideAllianceFieldForecast(q,d,71619)
                         local nextField=chain and chain[10]
@@ -7425,6 +7628,20 @@ function AT.BuildLevelGuide(playerLevel,size)
                                 fieldPoints.exteriorForecastOkay=false;break
                             end
                             nextField=follow[10]
+                        end
+                        if fieldPoints.hordeAttunement and AT.IsLevelGuideHordeAttunementPast(q,d,71619,data,done,held,listedQuestIDs) then
+                            fieldPoints.exteriorForecastOkay=false
+                        end
+                        local attunement=AT.GetLevelGuideBurningAttunementForecast(q,d,71619)
+                        local nextAttune=attunement and attunement[11]
+                        while nextAttune and nextAttune>0 do
+                            local follow=AT.GetLevelGuideBurningAttunementForecast(nextAttune,data[nextAttune],71619)
+                            if not follow then break end
+                            if done(nextAttune)==true or held[nextAttune] or listedQuestIDs[nextAttune]
+                                or nextAttune==6403 and (done(99435)==true or held[99435] or listedQuestIDs[99435]) then
+                                fieldPoints.exteriorForecastOkay=false;break
+                            end
+                            nextAttune=follow[11]
                         end
                         local training=AT.GetLevelGuideFlightTrainingForecast(q,d,71619)
                         local nextTrain=training and training[10]
@@ -7472,7 +7689,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     end
                     if exterior and not exactNative then
                         local successor=exterior[11]
-                        if done(successor)==true or held[successor] or listedQuestIDs[successor] then
+                        if positive(successor) and (done(successor)==true or held[successor] or listedQuestIDs[successor]) then
                             fieldPoints.exteriorForecastOkay=false
                         end
                     end
@@ -7487,7 +7704,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     and (not listedQuestIDs[q] or h) and (p.kind=="zone" or p.kind=="dungeon")
                     and AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,factionRule,p,
                         h~=nil and listedQuestIDs[q]==true and safe(Q and Q.IsOnQuest,q)==true
-                            or liveOffer==true and gossipOffer~=nil)
+                            or liveOffer==true and gossipOffer~=nil,fieldPoints.shendarIntroProof)
                 -- None of these records create a start, route or pickup.
                 if fieldPoints.top10Eligible and d and plausible then
                     p.top10Catalog=p.top10Catalog or {}
@@ -7505,7 +7722,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     and not (blockedStarts[q] or hiddenQuestIDs[q] or retired[q] or pending[q] or listedQuestIDs[q])
                     and not (AT.GetLevelGuideCampingSkill(q,d) or AT.GetLevelGuideSalveSkill(q,d) or campaign and campaign[10])
                     and (p.kind=="zone" or p.kind=="dungeon")
-                    and AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,minLevel,minLevel,factionRule,p,false) then
+                    and AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,minLevel,minLevel,factionRule,p,false,fieldPoints.shendarIntroProof) then
                     p.top10FutureCatalog=p.top10FutureCatalog or {}
                     p.top10FutureCatalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,top10Eligible=false,
                         futureOnly=true,locked=not not pendingChain}

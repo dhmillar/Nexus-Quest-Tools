@@ -1,0 +1,332 @@
+-- A display-only replacement for the health artwork of an accessible dead
+-- creature. Native public loot eligibility is the only source for the icon.
+-- Never make a nameplate visible, change a CVar, target, interact or loot.
+local _,AT=...
+local active,driver
+local rows,watch={},{}
+local widgets=setmetatable({},{__mode="k"})
+local events={"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","UNIT_HEALTH","UNIT_FLAGS",
+    "UNIT_FACTION","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_REGEN_ENABLED",
+    "PLAYER_REGEN_DISABLED","LOOT_READY","LOOT_OPENED","LOOT_CLOSED","LOOT_SLOT_CLEARED",
+    "PLAYER_TARGET_CHANGED","PLAYER_SOFT_INTERACT_CHANGED","UPDATE_MOUSEOVER_UNIT"}
+local function plain(v) return type(issecretvalue)~="function" or not issecretvalue(v) end
+local function call(f,...)
+    if not plain(f) or type(f)~="function" then return end
+    local ok,v=pcall(f,...);if ok and plain(v) then return v end
+end
+local function field(o,k)
+    if not plain(o) or (type(o)~="table" and type(o)~="userdata") then return end
+    return call(function() return o[k] end)
+end
+local function get(o,k,...) return call(field(o,k),o,...) end
+local function write(o,k,...)
+    local f=field(o,k)
+    if type(f)~="function" then return false end
+    local ok,res=pcall(f,o,...);return ok and plain(res) and res~=false
+end
+local function num(v) return plain(v) and type(v)=="number" and v==v and v>=0 and v<100000 end
+local function token(u) return plain(u) and type(u)=="string" and u:match("^nameplate%d+$")~=nil end
+local function accessible(o)
+    return o and get(o,"IsForbidden")==false
+        and (not field(o,"CanBeAccessedInContext") or get(o,"CanBeAccessedInContext")==true)
+end
+local function writable(o)
+    if not accessible(o) then return false end
+    if field(o,"IsProtected") then return get(o,"IsProtected")==false end
+    -- Older native texture/font-string regions may not expose IsProtected.
+    local t=get(o,"GetObjectType")
+    return (t=="Texture" or t=="FontString") and accessible(get(o,"GetParent"))
+        and get(get(o,"GetParent"),"IsProtected")==false
+end
+local function plateFor(u) return call(C_NamePlate and C_NamePlate.GetNamePlateForUnit,u,false) end
+local function bound(p)
+    return get(p,"GetUnit") or field(p,"unitToken") or field(p,"namePlateUnitToken")
+        or field(field(p,"UnitFrame"),"unit")
+end
+local function creatureGUID(g)
+    if type(g)=="string" and #g<=128 and g:match("^Creature%-%d+%-") then return g end
+end
+local function guidFor(u) return creatureGUID(call(UnitGUID,u)) end
+local function lootFor(g)
+    if not g or type(CanLootUnit)~="function" or not plain(CanLootUnit) then return end
+    -- Both flags are required, including the player's own right to loot.
+    local ok,has,can=pcall(CanLootUnit,g)
+    if ok and plain(has) and plain(can) and type(has)=="boolean" and type(can)=="boolean" then
+        return has and can
+    end
+end
+local function iconSize()
+    local size=AT.db and AT.db.corpseLootIconSize
+    return num(size) and math.max(24,math.min(64,math.floor(size+.5))) or 42
+end
+local function undoAlpha(r,part)
+    local old=r.mask and r.mask[part]
+    if old~=nil and writable(part) and get(part,"GetAlpha")==0 then write(part,"SetAlpha",old) end
+    if r.mask then r.mask[part]=nil end
+end
+local function undoNative(r)
+    local n=r.native
+    if n and writable(n.icon) and get(n.icon,"GetWidth")==n.size and get(n.icon,"GetHeight")==n.size then
+        write(n.icon,"SetSize",n.width,n.height)
+    end
+    r.native=nil
+end
+local function hideOverlay(r)
+    local w=r.widget
+    if w and w.owner==r then
+        write(w.frame,"Hide");w.owner=nil
+    end
+    r.widget=nil
+end
+local function clearVisual(r)
+    hideOverlay(r);undoNative(r)
+    for part in pairs(r.mask or {}) do undoAlpha(r,part) end
+end
+local function release(u)
+    local r=rows[u]
+    if r then clearVisual(r) end
+    rows[u],watch[u]=nil,nil
+end
+local function maskPart(r,part)
+    if not writable(part) then return end
+    local alpha=get(part,"GetAlpha")
+    if not num(alpha) or alpha>1 then return end
+    if alpha~=0 and write(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then
+        r.mask=r.mask or {};r.mask[part]=alpha
+    end
+end
+local function stockParts(p,u,parts)
+    local stock=field(p,"UnitFrame")
+    if not (accessible(stock) and get(stock,"GetParent")==p and field(stock,"unit")==u) then return end
+    local bars=field(stock,"HealthBarsContainer")
+    local bar=field(bars,"healthBar") or field(stock,"healthBar") or field(stock,"HealthBar")
+    if not (accessible(bar) and (get(bar,"GetParent")==stock
+        or accessible(bars) and get(bars,"GetParent")==stock and get(bar,"GetParent")==bars)) then return stock end
+    if writable(bars) and get(bars,"GetParent")==stock and get(bar,"GetParent")==bars then parts[bars]=true end
+    if writable(bar) then parts[bar]=true end
+    for _,k in ipairs({"healthBarBorder","HealthBarBorder","healthBarBackground","HealthBarBackground"}) do
+        local item=field(stock,k)
+        if writable(item) and (get(item,"GetParent")==stock or get(item,"GetParent")==bar) then parts[item]=true end
+    end
+    return stock
+end
+local function barParts(p,u)
+    local parts={}
+    local custom=field(p,"unitFramePlater")
+    local isLoaded=field(C_AddOns,"IsAddOnLoaded") or IsAddOnLoaded
+    if custom and field(p,"unitFrame")==custom and call(isLoaded,"Plater")==true then
+        local hp=field(custom,"healthBar")
+        if accessible(custom) and field(custom,"PlateFrame")==p
+            and field(custom,"namePlateUnitToken")==u and field(custom,"PlaterOnScreen")==true
+            and get(custom,"IsVisible")==true and field(hp,"unitFrame")==custom
+            and field(hp,"PlateFrame")==p and writable(hp) then
+            parts[hp]=true
+            for _,k in ipairs({"healthBarBorder","HealthBarBorder","healthBarBackground","HealthBarBackground"}) do
+                local item=field(custom,k)
+                if writable(item) and (get(item,"GetParent")==custom or get(item,"GetParent")==hp) then parts[item]=true end
+            end
+        end
+    end
+    -- If Plater deliberately uses the stock renderer, these are the exact
+    -- current native parts. Mask only the health artwork, never the unit
+    -- frame, name, raid/quest marker, click area or other addon widgets.
+    local stock=stockParts(p,u,parts)
+    return parts,stock
+end
+local function marker(p,r,stock,loot)
+    local nativeOwner=field(stock,"SoftTargetFrame")
+    local native=field(nativeOwner,"Icon")
+    if native and not (accessible(nativeOwner) and get(nativeOwner,"GetParent")==stock
+        and accessible(native) and get(native,"GetParent")==nativeOwner) then
+        -- Native region identity is unavailable: leave it untouched, and
+        -- don't create a potentially duplicate replacement.
+        hideOverlay(r);undoNative(r);return
+    end
+    local visible=accessible(native) and get(native,"IsVisible")
+    local alpha=accessible(native) and (field(native,"GetEffectiveAlpha")
+        and get(native,"GetEffectiveAlpha") or get(native,"GetAlpha"))
+    local nativeVisible=visible==true and num(alpha) and alpha>0
+    if not loot then hideOverlay(r);undoNative(r);return end
+    local size=iconSize()
+    if nativeVisible then
+        -- The shown native loot/interact cursor already occupies this
+        -- corpse's marker. Enlarge it instead of drawing a second icon.
+        hideOverlay(r)
+        if r.native and (r.native.icon~=native or r.native.size~=size
+            or get(native,"GetWidth")~=r.native.size or get(native,"GetHeight")~=r.native.size) then undoNative(r) end
+        if not r.native and writable(native) then
+            local w,h=get(native,"GetWidth"),get(native,"GetHeight")
+            if num(w) and num(h) and w>0 and h>0 and w<size and h<size
+                and write(native,"SetSize",size,size) and get(native,"GetWidth")==size and get(native,"GetHeight")==size then
+                r.native={icon=native,width=w,height=h,size=size}
+            end
+        end
+        return
+    end
+    undoNative(r)
+    -- If an existing native region is unreadable, do not risk drawing
+    -- a competing second icon over it.
+    if native and (not accessible(native) or visible==nil or visible==true and not num(alpha)) then
+        hideOverlay(r);return
+    end
+    if not accessible(p) or get(p,"IsVisible")~=true or get(p,"IsAnchoringRestricted")==true then
+        hideOverlay(r);return
+    end
+    local w=widgets[p]
+    if not w then
+        if r.overlayRefused then return end
+        local f=call(CreateFrame,"Frame",nil,p)
+        if not accessible(f) or get(f,"IsProtected")~=false then r.overlayRefused=true;return end
+        write(f,"Hide")
+        if not write(f,"EnableMouse",false) or not write(f,"SetPoint","BOTTOM",p,"TOP",0,6) then r.overlayRefused=true;return end
+        local tex=get(f,"CreateTexture",nil,"OVERLAY")
+        if not accessible(tex) or not write(tex,"SetAllPoints",f) then r.overlayRefused=true;return end
+        w={frame=f,icon=tex};widgets[p]=w
+    end
+    if w.owner~=r then
+        if w.owner then w.owner.widget=nil end
+        w.owner,r.widget=r,w
+        -- Use the native cursor art when exposed, otherwise a standard
+        -- game bag icon, never an invented lootability signal.
+        if call(SetUnitCursorTexture,w.icon,r.u,nil,nil,true)~=true then
+            if not write(w.icon,"SetTexture","Interface\\Icons\\INV_Misc_Bag_08") then
+                hideOverlay(r);return
+            end
+        end
+    end
+    if w.size~=size then
+        if not write(w.frame,"SetSize",size,size) then hideOverlay(r);return end
+        w.size=size
+    end
+    if get(w.frame,"IsShown")~=true and not write(w.frame,"Show") then hideOverlay(r) end
+end
+local function update(u)
+    local r=rows[u]
+    if not r then return end
+    local raw=call(UnitGUID,u)
+    local g=creatureGUID(raw)
+    -- Native player/pet/object GUIDs are ordinary negative evidence.
+    -- Retire them immediately instead of wasting the delayed-frame retry
+    -- on a crowd of friendly player nameplates.
+    if type(raw)=="string" and not g or call(UnitIsPlayer,u)==true then release(u);return end
+    local p=plateFor(u)
+    if not (accessible(p) and bound(p)==u and g and call(UnitExists,u)==true and call(UnitIsPlayer,u)==false) then
+        clearVisual(r)
+        if r.retry>0 then r.retry=r.retry-1;watch[u]=true else watch[u]=nil end
+        return
+    end
+    if r.guid and (r.guid~=g or r.plate~=p) then
+        clearVisual(r);r.hostile=nil;r.overlayRefused=nil;r.deadRetry=nil
+    end
+    r.guid,r.plate=g,p
+    if type(UnitPlayerControlled)=="function" and call(UnitPlayerControlled,u)==true then release(u);return end
+    local dead=call(UnitIsDead,u)
+    if dead==nil then dead=call(UnitIsDeadOrGhost,u) end
+    if dead~=true then
+        clearVisual(r)
+        if dead==false then
+            r.hostile=call(UnitCanAttack,"player",u)==true or r.hostile
+            if (r.deadRetry or 0)>0 then r.deadRetry=r.deadRetry-1;watch[u]=true else watch[u]=nil end
+        elseif r.retry>0 then r.retry=r.retry-1;watch[u]=true else watch[u]=nil end
+        return
+    end
+    local loot=lootFor(g)
+    local reaction=call(UnitReaction,"player",u)
+    local mob=r.hostile or call(UnitCanAttack,"player",u)==true or loot==true
+        or num(reaction) and reaction>=1 and reaction<=4
+    if not mob then clearVisual(r);watch[u]=nil;return end
+    -- This stays current after a loot is taken or a different mob reuses
+    -- the plate. Poll only the exposed, positively dead creature rows.
+    r.hostile=true;watch[u]=true
+    local parts,stock=barParts(p,u)
+    for part in pairs(r.mask or {}) do if not parts[part] then undoAlpha(r,part) end end
+    for part in pairs(parts) do maskPart(r,part) end
+    marker(p,r,stock,loot==true)
+end
+local elapsed,ticking,watchIndex=0,false,1
+local function onTick(_,dt)
+    elapsed=elapsed+dt
+    if elapsed<.25 then return end
+    elapsed=0
+    -- No live-nameplate census or scan on every frame.
+    local batch={}
+    for u in pairs(watch) do batch[#batch+1]=u end
+    if #batch>0 then
+        table.sort(batch)
+        if watchIndex>#batch then watchIndex=1 end
+        for _=1,math.min(32,#batch) do
+            update(batch[watchIndex]);watchIndex=watchIndex%#batch+1
+        end
+    end
+    if not next(watch) then driver:SetScript("OnUpdate",nil);ticking=false end
+end
+local function wake()
+    if driver and not ticking and next(watch) then driver:SetScript("OnUpdate",onTick);ticking=true end
+end
+local function add(u)
+    if not token(u) then return end
+    release(u);rows[u]={u=u,retry=8,mask={}}
+    update(u);wake()
+end
+local function clear()
+    for u in pairs(rows) do release(u) end
+    if driver then driver:SetScript("OnUpdate",nil) end
+    elapsed,ticking,watchIndex=0,false,1
+end
+local function seed()
+    local list=call(C_NamePlate and C_NamePlate.GetNamePlates)
+    if type(list)~="table" then return end
+    for _,p in ipairs(list) do
+        local u=bound(p)
+        if token(u) and plateFor(u)==p and not rows[u] then add(u) end
+    end
+end
+local function event(_,e,u)
+    if not active then return end
+    if e=="NAME_PLATE_UNIT_ADDED" then add(u)
+    elseif e=="NAME_PLATE_UNIT_REMOVED" then if token(u) then release(u) end
+    elseif e=="PLAYER_LEAVING_WORLD" then clear()
+    elseif e=="PLAYER_ENTERING_WORLD" then clear();seed()
+    elseif token(u) and rows[u] then
+        update(u)
+        -- A health notification can lead the actual death flag. A readable
+        -- zero only arms a bounded retry; it never means the mob is dead.
+        if e=="UNIT_HEALTH" and rows[u] and rows[u].hostile and not watch[u]
+            and call(UnitHealth,u)==0 then rows[u].deadRetry=4;watch[u]=true end
+        wake()
+    elseif e=="UNIT_HEALTH" or e=="UNIT_FLAGS" or e=="UNIT_FACTION" then
+        -- Some variants report a target alias instead of a nameplate token.
+        -- Resolve only the exact observed dead GUID; don't scan live plates
+        -- for unrelated player, pet, party or raid health notifications.
+        if plain(u) and (u=="target" or u=="mouseover" or u=="softinteract") and call(UnitIsDead,u)==true then
+            local g=guidFor(u)
+            if g then for id,row in pairs(rows) do if row.guid==g then update(id);break end end;wake() end
+        end
+    elseif e=="PLAYER_REGEN_ENABLED" or e=="PLAYER_REGEN_DISABLED" then
+        for id,row in pairs(rows) do row.overlayRefused=nil;update(id) end
+        wake()
+    else
+        -- Loot/cursor/target events only need refresh exposed corpses and
+        -- delayed frames. They do not enumerate unrelated world units.
+        for id in pairs(watch) do update(id) end
+        wake()
+    end
+end
+function AT.RefreshCorpseLootPlates()
+    local wanted=AT.db and AT.db.enabled~=false and AT.db.corpseLootPlates==true
+        and C_NamePlate and type(CreateFrame)=="function" and true or false
+    if wanted==active then
+        if wanted then for u in pairs(watch) do update(u) end;wake() end
+        return
+    end
+    active=wanted
+    if wanted then
+        if not driver then driver=CreateFrame("Frame");driver:SetScript("OnEvent",event) end
+        -- Missing optional events in a different client must not abort
+        -- login or subsequent module initialization.
+        for _,e in ipairs(events) do pcall(driver.RegisterEvent,driver,e) end
+        seed()
+    elseif driver then
+        driver:UnregisterAllEvents();clear()
+    end
+end

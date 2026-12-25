@@ -54,6 +54,8 @@ local defaults = {
     friendlyNames = false,
     enemyPlayerNames = false,
     enemyThreatPercent = false,
+    corpseLootPlates = true,
+    corpseLootIconSize = 42,
     friendlyBars = false,
     friendlyNameSize = 16,
     friendlyBarWidth = 64,
@@ -215,6 +217,7 @@ loader:SetScript("OnEvent", function(self, event, arg)
         safeInit("Town Services", AT.RefreshTownServicesWindow)
         safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
         safeInit("Enemy threat percentage", AT.RefreshEnemyThreatPercent)
+        safeInit("Corpse loot plates", AT.RefreshCorpseLootPlates)
         safeInit("Smart Buff", AT.InitSmartBuff)
         safeInit("Druid Smart Shift", AT.InitSmartShift)
         safeInit("Gatherer", AT.InitGatherer)

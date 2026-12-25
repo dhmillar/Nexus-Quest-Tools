@@ -1,5 +1,5 @@
 local _, AT = ...
-local panel, minimapButton, checks, status
+local panel, minimapButton, checks, status, primaryChoice, targetStatus
 local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleText, warlockStoneButton, hunterAspectButton
 local playerILVLOpen
 local ammoPreviewButton
@@ -8,6 +8,12 @@ local killShapeButtons={}
 local gatherColorSwatches={}
 local stoneNames={off="Off",spellstone="Spellstone",firestone="Firestone"}
 local titleColor={.97,.81,.50}
+local function raidMarkerIcon(id)
+    if type(id)=="number" and id>=1 and id<=8 and id%1==0 then
+        return "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_"..id..":18:18:0:0|t"
+    end
+    return ""
+end
 local function controlY(y) return -73+math.floor(y*1.18) end
 
 -- Scale the lettering, not the layout or mouse targets.
@@ -67,6 +73,16 @@ local function refreshPanel()
     if buffScaleText and AT.GetSmartBuffAppearance then
         buffScaleText:SetText(('%d%%'):format(math.floor(AT.GetSmartBuffAppearance()*100+.5)))
     end
+    if primaryChoice and AT.GetPrimaryMarker and AT.MarkerNames then
+        local marker=AT.GetPrimaryMarker()
+        local name=AT.MarkerNames[marker]
+        if name then primaryChoice:SetText("Primary marker: "..raidMarkerIcon(marker).." "..name) end
+        primaryChoice:SetEnabled(AT.db.enabled~=false)
+    end
+    if targetStatus then
+        local name=AT.GetTargetName and AT.GetTargetName()
+        targetStatus:SetText(name and name~="" and ("Saved target: "..name..(AT.IsPartialTarget and AT.IsPartialTarget() and " (partial)" or "")) or "No target saved")
+    end
     local id = AT.GetFocusedQuestID and AT.GetFocusedQuestID()
     local title = id and C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
     if issecretvalue and issecretvalue(title) then title = nil end
@@ -97,6 +113,7 @@ local function updateState()
     if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
     if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
     if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
+    if AT.RefreshCorpseLootPlates then AT.RefreshCorpseLootPlates() end
     if AT.RefreshSmartTargetButton then AT.RefreshSmartTargetButton() end
     if AT.RefreshSmartTargetBarKeys then AT.RefreshSmartTargetBarKeys() end
     if AT.RefreshQuests then AT.RefreshQuests() end
@@ -180,11 +197,8 @@ local buttonHelp = {
     ["Blessing assignments"] = "Choose default Paladin blessings by class and overrides for individual characters.",
     Add = "Add the names in the box without removing any saved pet names.",
     ["Save list"] = "Replace the friendly pet list with the names in the box. Save an empty box to clear the list.",
-    ["Primary marker: Skull"] = "Choose the raid marker used by Smart Target, the primary marker macro, and Nexus Quest party announcements.",
-    ["Place recall macro"] = "Pick up the Auto Track macro. Place it on an empty action-bar slot to recall your saved enemy.",
-    ["Place primary macro"] = "Pick up the action-bar macro that marks your current enemy with your primary raid marker, and pings if enabled.",
-    ["Place mouseover Ping"] = "Pick up the action-bar macro that sends an Attack ping for the enemy under your mouse.",
-    ["Place secondary marker"] = "Pick up the action-bar macro that applies your secondary raid marker to the enemy under your mouse.",
+    ["Primary marker"] = "Choose the raid marker for Smart Target and Nexus Quest party announcements.",
+    ["Place Target Macro"] = "Pick up the existing Auto Track character macro. Click an empty action-bar slot to place it.",
 }
 local function setupButton(parent,label,w,x,y,action,rail,help,helpTitle)
     local b=CreateFrame("Button",nil,parent,"BackdropTemplate")
@@ -251,7 +265,7 @@ local function choosePrimary(self)
             root:CreateTitle("Primary raid marker")
             for i, label in ipairs(AT.MarkerNames) do
                 local id = i
-                root:CreateButton(label, function() selectMarker(id) end)
+                root:CreateButton(raidMarkerIcon(id).." "..label, function() selectMarker(id) end)
             end
         end)
     else
@@ -499,9 +513,9 @@ local function buildPanel()
     local names={"General","Character","Auto Macro","Nexus Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder","Gatherer"}
     local subtitles={"Core behavior and navigation.","Equipment details and your character stats.","Targeting, pings, and action-bar shortcuts.",
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
-        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor displays and friendly or enemy player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
+        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor, player, and corpse nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
-    local contentHeights={520,480,390,405,340,515,485,220,235,720}
+    local contentHeights={520,480,390,405,340,515,545,220,235,720}
     local function showPage(which)
         for i,container in ipairs(containers) do
             container:SetShown(i==which)
@@ -590,6 +604,11 @@ local function buildPanel()
             end
             if key == "flightTimerEnabled" then
                 AT.RefreshFlightTimer(true)
+                refreshPanel()
+                return
+            end
+            if key == "corpseLootPlates" then
+                if AT.RefreshCorpseLootPlates then AT.RefreshCorpseLootPlates() end
                 refreshPanel()
                 return
             end
@@ -970,6 +989,10 @@ local function buildPanel()
         "Show your threat percentage left of enemy creature health bars, including while you hold aggro. The label stays blank if WoW does not supply a percentage.",300,220)
     option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-308,
         "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. NQT replaces the game’s tracked and interactive NPC captions while this is enabled. Leave it off to preserve WoW’s stock caption settings. Friendly nameplates must also be enabled in WoW.")
+    option(nameplates,"corpseLootPlates","Corpse Loot Icons",-353,
+        "Hide dead creature health bars and enlarge the loot icon when WoW confirms you can loot that corpse. Living units and native raid markers remain unchanged.")
+    sizeSlider("corpseLootIconSize","Loot icon size",-351,24,64,1,42," px",
+        "Change the size of the lootable corpse icon.",AT.RefreshCorpseLootPlates,300,220)
     option(general,"playerILVLEnabled","Player ILVL",-3,
         "Show equipped item levels for your party or raid in a popup and on player character or nameplate tooltips. WoW must allow inspecting the player. Off by default.",310,212)
     option(general,"playerILVLFloating","Show floating ILVL button",-36,
@@ -1126,7 +1149,24 @@ local function buildPanel()
     option(dungeon, "bossMarkPing", "Also ping the boss", -179,
         "Include an Attack ping on the same macro press when the client allows it.")
     makeText(dungeon, "GameFontHighlightSmall", -210, "Uses your existing macro. Enemy nameplates help.")
-    setupButton(macro, "Place recall macro", 151, 18, -192, function()
+    -- Keep the four existing behavior settings on their intended page.
+    -- These options were lost when the settings layout was reorganized.
+    shellText(macro,"Target behavior",19,controlY(-2)-3,15)
+    shellText(macro,"Raid marking",312,controlY(-2)-3,15)
+    option(macro,"quietTarget","Mute target macro sounds",-25,
+        "Suppress the game's error sounds while the Auto Track target macro runs.",14,268)
+    option(macro,"nextMobHint","Highlight next visible untagged mob",-57,
+        "Highlight a visible enemy matching your saved target that has not been tagged by another player.",14,268)
+    option(macro,"pressSkull","Raid marker on Smart Target press",-25,
+        "Apply your selected raid marker to a valid target when you press Smart Target and WoW permits it.",307,268)
+    option(macro,"pingWithMarker","Ping when placing marker",-57,
+        "Include a ping on the same player-initiated Smart Target press when the client supports it.",307,268)
+    primaryChoice=setupButton(macro,"Primary marker: "..raidMarkerIcon(8).." Skull",240,307,-92,choosePrimary,
+        false,buttonHelp["Primary marker"],"Primary marker")
+    shellText(macro,"Action bar",19,controlY(-135)-3,15)
+    targetStatus=makeText(macro,"GameFontHighlightSmall",-158,"")
+    targetStatus:SetTextColor(.87,.78,.62)
+    setupButton(macro,"Place Target Macro",184,19,-183,function()
         if InCombatLockdown() then AT.Say("Leave combat before setting up the target macro."); return end
         if AT.PickupTargetMacro then
             local ok, why = AT.PickupTargetMacro()
@@ -1137,9 +1177,6 @@ local function buildPanel()
         end
         refreshPanel()
     end)
-    setupButton(macro, "Place primary macro", 139, 177, -192, placeSkullMacro)
-    setupButton(macro, "Place mouseover Ping", 151, 18, -224, function() placeMouseoverMacro(AT.PickupPingMacro,"AT Ping") end)
-    setupButton(macro, "Place secondary marker", 139, 177, -224, function() placeMouseoverMacro(AT.PickupCrossMacro,"AT X (secondary marker)") end)
     pageHeights[6](classContentHeights[1])
     showPage(1)
 end

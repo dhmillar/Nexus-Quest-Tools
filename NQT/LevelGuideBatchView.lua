@@ -1823,15 +1823,21 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
                 -- weighted bonus, missing rates receive no rate bonus.
                 local coverage=t.count>0 and t.known/t.count or 0
                 local bonus=.42*coverage*t.xp/(t.xp+4*xpAnchor)
-                if t.xpHour and t.xpHour>0 then bonus=bonus+.28*t.xpHour/(t.xpHour+2*xpAnchor) end
+                local rate=AT.LevelingArrivalRateForRank and AT.LevelingArrivalRateForRank(t) or t.xpHour
+                if t.arrivalStatus and not t.arrivalRate then rate=nil end
+                if rate and rate>0 then bonus=bonus+.28*rate/(rate+2*xpAnchor) end
                 candidate.rank=candidate.rank+bonus
                 if candidate.withoutLocal then candidate.withoutLocal=candidate.withoutLocal+bonus end
-                candidate.opportunityBonus=bonus;candidate.optimalRate=t.xpHour;candidate.optimalXP=t.xp
+                candidate.opportunityBonus=bonus;candidate.optimalRate=rate;candidate.optimalXP=t.xp
+                candidate.arrivalStatus=t.arrivalStatus;candidate.arrivalComparable=t.arrivalRate~=nil
             end
         end
     end
     table.sort(candidates,function(a,b)
         if a.tier~=b.tier then return a.tier>b.tier end
+        if a.arrivalStatus and b.arrivalStatus and a.arrivalComparable~=b.arrivalComparable then
+            return a.arrivalComparable
+        end
         if (a.optimalRate~=nil)~=(b.optimalRate~=nil) then return a.optimalRate~=nil end
         if a.optimalRate and a.optimalRate~=b.optimalRate then return a.optimalRate>b.optimalRate end
         if a.rank~=b.rank then return a.rank>b.rank end
@@ -4002,6 +4008,10 @@ local forecastTransfer71619={
     [3906]={48,52,25,81,"ffffffffffffffff","Disharmony of Flame",3007}, -- Kargath to BRD exterior approach and return; not a route
     [4262]={48,52,25,81,"ffffffffffffffff","Overmaster Pyron",3506}, -- Morgan's Vigil to BRD exterior approach and return
     [6562]={17,22,719,81,"ffffffffffffffff","Trouble in the Deeps",2534}, -- Tsunaman to Zoram'gar, one-way
+    [2923]={20,26,133,81,"ffffffffffffffff","Tinkmaster Overspark",4194}, -- Stormwind to Ironforge
+    [2922]={20,26,133,81,"ffffffffffffffff","Save Techbot's Brain!",3806}, -- Ironforge and exterior approach round trip
+    [94997]={38,42,16842,0,"55155555b1354c4d","Lingering Essence",2035},
+    [94998]={38,42,16842,0,"55155555b1354c4d","Curios of Curiosity",78},
     [2759]={40,40,0,0,"ffffffffffffffff","In Search of Galvan",6206}, -- same-world Stormwind to Booty Bay
     [2760]={40,40,0,0,"ffffffffffffffff","The Mithril Order",2722}, -- Booty Bay to Galvan
     [86798]={47,55,1769,0,"ffffffffffffffff","Timbermaw Reinforcements",4075}, -- https://questing.wiki/wow-forever/quests/86798/
@@ -4011,6 +4021,23 @@ local forecastTransfer71619={
     [93773]={54,58,616,0,"ffffffffffffffff","The Pact",3699}, -- https://questing.wiki/wow-forever/quests/93773/
 }
 function AT.GetLevelingForecastTransferMinutes(record,d,build,side)
+    if record and not record.held and read(AT.GetLevelGuideShendarForecast,record.id,d,build)
+        and record.name==d[9] and record.level==d[2] then
+        -- Recorded objective area and giver coordinates, straight-line
+        -- exterior approach only; not a cave/terrain path.
+        local yards=record.id==92517 and 1040 or record.id==92515 and 321
+        if yards then return yards/420 end
+    end
+    if side==2 and record and not record.held then
+        local h=read(AT.GetLevelGuideHordeAttunementForecast,record.id,d,build)
+        if h and h[15] and record.name==d[9] and record.level==d[2] then return h[15]/420 end
+    end
+    if side==1 and record and not record.held then
+        local a=read(AT.GetLevelGuideBurningAttunementForecast,record.id,d,build)
+        -- Source coordinates from Wowhead's current attunement guide,
+        -- plus the Blackrock Mountain approach (not an indoor path).
+        if a and a[12] and record.name==d[9] and record.level==d[2] then return a[12]/420 end
+    end
     if side==1 and record and not record.held and read(AT.GetLevelGuideAllianceFieldForecast,record.id,d,build)
         and record.name==d[9] and record.level==d[2] then
         -- Same-world straight-line endpoint/search-area model from the
@@ -4049,7 +4076,8 @@ function AT.GetLevelingForecastTransferMinutes(record,d,build,side)
             or read(AT.GetLevelGuideNecklaceForecast,record.id,d,build))
         and (record.id~=3821 and record.id~=3822
             or read(AT.GetLevelGuideDreadmaulForecast,record.id,d,build))
-        and (record.id~=3906 and record.id~=4262 and record.id~=6562
+        and (record.id~=3906 and record.id~=4262 and record.id~=6562 and record.id~=2923 and record.id~=2922
+                and record.id~=94997 and record.id~=94998
             or read(AT.GetLevelGuideExteriorDungeonForecastRule,record.id,d,build))
         and (record.id~=2759 and record.id~=2760
             or read(AT.GetLevelGuideMithrilForecastRule,record.id,d,build))
@@ -4066,6 +4094,18 @@ end
 -- https://www.wowhead.com/forever/quest=2861/tabethas-task
 -- https://www.foreverwiki.net/w/Tabetha%27s_Task/
 local function forecastOptionalBreadcrumb71619(q,d,place,build)
+    -- Current Gnomeregan guide explicitly lists independent dungeon
+    -- pickups; current Forever player reports corroborate optional
+    -- introductions for 2922, 2924 and 2930.
+    local gn=q==2922 and 2923 or q==2924 and 2925 or q==2930 and 2931
+    if build==71619 and gn and d and d[3]==133 and d[4]==81 and d[5]=="ffffffffffffffff"
+        and ((q==2922 and read(AT.GetLevelGuideExteriorDungeonForecastRule,q,d,build))
+            or q==2924 and d[1]==24 and d[2]==30 and d[9]=="Essential Artificials"
+                and #d[10]==1 and d[10][1][1]==2 and d[10][1][2]==9278 and d[10][1][3]==12
+            or q==2930 and d[1]==25 and d[2]==30 and d[9]=="Data Rescue"
+                and #d[10]==1 and d[10][1][1]==2 and d[10][1][2]==9316 and d[10][1][3]==1)
+        and (place.kind=="dungeon" and place.name=="Gnomeregan" or q==2922 and place.map==1426)
+        and read(AT.GetLevelGuideExteriorDungeonForecastRule,gn,AT.ForeverLevelGuideQuests[gn],build) then return gn end
     local parent=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[2861]
     if build==71619 and q==2846 and d and d[1]==40 and d[2]==46 and d[3]==1176 and d[4]==81
         and d[5]=="ffffffffffffffff" and d[9]=="Tiara of the Deep"
@@ -4132,7 +4172,73 @@ do
             return base,"model"
         end
         local transfer=AT.GetLevelingForecastTransferMinutes(record,data,build,side) or 0
+        local exterior=read(AT.GetLevelGuideExteriorDungeonForecastRule,record.id,data,build)
+        if side==1 and exterior and record.name==data[9] and record.level==data[2] then
+            if record.id==2925 or record.id==2931 then return nil,"unknown" end -- actual continent transfer
+            if not record.held then
+                if record.id==2923 or record.id==94997 or record.id==94998 then return 3+transfer,"model" end
+                if record.id==2922 then
+                    -- Exact level-26 elite; sampled 1168/1415 Memory Cores
+                    -- and exterior approach only, no fabricated inside route.
+                    return (3+1415/1168*.5)+transfer,"model"
+                end
+            end
+        end
         local challenge=id(playerLevel) and id(record.level) and 1+.14*math.max(0,record.level-playerLevel-3) or 1
+        local shendar=read(AT.GetLevelGuideShendarForecast,record.id,data,build)
+        if shendar and not record.held and record.name==data[9] and record.level==data[2] then
+            if record.id==92514 or record.id==93461 then return 3,"model" end -- local conversations
+            if record.id==92515 then
+                -- Current Forever sample 35161/70312; expected missing
+                -- pelt effort, not guaranteed player-specific drops.
+                local count=read(C_Item and C_Item.GetItemCount,252670,false,false,false,false)
+                count=quantity(count) and count or false
+                if materialCounts then materialCounts[252670]=count end
+                return (base+math.max(0,10-(count or 0))*70312/35161*.5)*challenge+transfer,"model"
+            end
+            if record.id==92517 then return (base+11*.5)*challenge+transfer,"model" end
+        end
+        local horde=read(AT.GetLevelGuideHordeAttunementForecast,record.id,data,build)
+        if horde and side==2 and record.name==data[9] and record.level==data[2] then
+            -- Cross-continent transfers, moving Rexxar/dragons, and
+            -- conditional eye acquisition have no measured duration.
+            if horde[14]=="unknown" then return nil,"unknown" end
+            if not record.held then
+                if horde[14]=="local" then return base,"model" end
+                -- A chest document isn't a generic drop. Fixed-group
+                -- effort and source-chart transfer are explicit estimates.
+                if horde[14]=="document" then return (base+3*.5)*challenge+transfer,"model" end
+                if horde[14]=="boss" then return (base+.5)*challenge+transfer,"model" end
+            end
+        end
+        local attunement=read(AT.GetLevelGuideBurningAttunementForecast,record.id,data,build)
+        if attunement and side==1 and record.name==data[9] and record.level==data[2]
+            and (record.id==6501 or record.id==6502 or record.id==6403 or record.id==99435 or record.id==4322) then
+            -- Incomplete scripted events and cross-continent workflows
+            -- have no reliable remaining duration, even if already held.
+            return nil,"unknown"
+        end
+        if attunement and side==1 and not record.held and record.name==data[9] and record.level==data[2] then
+            -- Supplied letters/decrees and dialogue-credit objectives are
+            -- handoffs, not item drops or kill requirements. Inside-instance
+            -- time is still modeled, not a measured full clear duration.
+            local q=record.id
+            if q==4264 then
+                -- Public Forever Quarry Slave sample 80/1504: item starts
+                -- the quest and is not a guaranteed drop. The model
+                -- includes the expected acquisition effort once, even
+                -- though the turn-in is inside Blackrock Depths.
+                local count=read(C_Item and C_Item.GetItemCount,11446,false,false,false,false)
+                count=quantity(count) and count or false
+                if materialCounts then materialCounts[11446]=count end
+                local carried=count and count>0 or quest and quest.giver
+                    and quest.giver.carried==true and quest.giver.item==11446
+                return (base+(carried and 0 or 1504/80*.5))*challenge+transfer,"model"
+            elseif q==4282 then
+                -- Two distinct lost-information items from named bosses.
+                return (base+2*.5)*challenge,"model"
+            elseif q~=4182 and q~=5081 then return base+transfer,"model" end
+        end
         local fieldChain=read(AT.GetLevelGuideAllianceFieldForecast,record.id,data,build)
         if fieldChain and side==1 and record.name==data[9] and record.level==data[2] then
             local q=record.id
@@ -4268,20 +4374,21 @@ do
     end
     -- A one-off three-minute quest is not a sustainable leveling zone.
     -- Use the player's actual XP remaining to next level as a transparent
-    -- plan horizon; do not invent inter-zone travel minutes. The displayed
-    -- raw XP/hour and total XP remain unchanged, while a short prospect
-    -- receives proportionally less ranking weight. A complete level's worth
-    -- of eligible work preserves the original rate-first order.
-    function AT.RefreshLevelingZoneRankingScores(stats,expectedLevel)
+    -- plan horizon. If current native map position and recorded contacts
+    -- allow a direct approach estimate, include it over that same horizon.
+    -- Raw quest XP, time and rate remain unchanged; never invent transfers.
+    function AT.RefreshLevelingZoneRankingScores(stats,expectedLevel,snapshot)
         if type(stats)~="table" then return end
         local c=read(AT.ReadCurrentLevelingXPContext,expectedLevel)
         local gap=c and quantity(c.xp) and quantity(c.maximum) and c.maximum>c.xp and c.maximum-c.xp
+        if AT.RefreshLevelingZoneArrivalEstimates then AT.RefreshLevelingZoneArrivalEstimates(stats,snapshot,gap) end
         for _,z in pairs(stats) do
             local o=z.optimal
             if o then
                 o.nextLevelGap=gap or nil
                 o.nextLevelCoverage=gap and math.min(1,o.xp/gap) or nil
-                o.rankScore=o.xpHour and o.nextLevelCoverage and o.xpHour*o.nextLevelCoverage or nil
+                local rate=o.arrivalRankRate or o.xpHour
+                o.rankScore=rate and o.nextLevelCoverage and rate*o.nextLevelCoverage or nil
             end
         end
     end
@@ -4513,6 +4620,11 @@ do
                     -- faction's pickup chart are related dungeon prep;
                     -- count each payout only once per zone.
                     if exterior and exterior[6]==side then contact(exterior[7]);contact(exterior[8]) end
+                    if side==1 and qid==6502 and read(AT.GetLevelGuideBurningAttunementForecast,qid,exactData,build) then
+                        contact(1452) -- Haleh starts and receives the quest in Winterspring
+                    end
+                    local horde=side==2 and read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
+                    if horde and horde[13] then contact(horde[13]) end
                     -- Authoritative static quest-specific giver rows, not an
                     -- arbitrary actor or the player's present location. A
                     -- neutral/unspecified row cannot override opposing evidence.
@@ -4565,7 +4677,8 @@ do
                     local althalaxx=read(AT.GetLevelGuideAlthalaxxForecast,qid,exactData,build)
                     local krusk=read(AT.GetLevelGuideKruskForecast,qid,exactData,build)
                     local myzrael=read(AT.GetLevelGuideMyzraelForecast,qid,exactData,build)
-                    local chart=componentChart or fieldChain and fieldChain[8] or training and training[8] or althalaxx and althalaxx[5] or myzrael and myzrael[8] or krusk and krusk[6] or exactData and read(AT.GetLevelGuideDreadmaulForecast,qid,exactData,build)
+                    local horde=read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
+                    local chart=componentChart or horde and horde[11] or fieldChain and fieldChain[8] or training and training[8] or althalaxx and althalaxx[5] or myzrael and myzrael[8] or krusk and krusk[6] or exactData and read(AT.GetLevelGuideDreadmaulForecast,qid,exactData,build)
                         or exactData and read(AT.GetLevelGuideNewZoneWorkChart,qid,exactData,build)
                     if chart and byMap[chart] and not (q and q.held and q.status=="Turn in"
                         and id(q.journeyTurnInMap) and q.journeyTurnInMap~=chart) then addTarget(chart)
@@ -4573,6 +4686,15 @@ do
                 else
                     local side=snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2
                     cityWorkMap=forecastOutdoorCityWork71619(qid,exactData,p,build,side,q)
+                    local horde=side==2 and read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
+                    if horde and p.kind=="zone" and p.map==1454 then
+                        cityWorkMap=horde[12] or (qid==6567 and horde[11])
+                    end
+                    if not cityWorkMap and side==1 and p.kind=="zone" and p.map==1453
+                        and (qid==6402 or qid==6403 or qid==99435)
+                        and read(AT.GetLevelGuideBurningAttunementForecast,qid,exactData,build) then
+                        cityWorkMap=1428 -- city handoffs are part of the Burning Steppes chain
+                    end
                     local fieldChain=read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build)
                     if not cityWorkMap and fieldChain and side==1 and p.kind=="zone"
                         and fieldChain[11]>0 and p.map==fieldChain[11] then
@@ -4599,9 +4721,17 @@ do
                 -- Preserve the source tag and rewards; only the pure current
                 -- fitness classifier receives the signed solo travel phase.
                 local fitData=exactData
-                if referral then
+                if referral or exactData and exactData[4]==62 and snapshot.levelingOfferIdentity.faction=="Alliance"
+                    and read(AT.GetLevelGuideBurningAttunementForecast,qid,exactData,build) then
                     fitData={};for k,v in pairs(exactData) do fitData[k]=v end
-                    fitData[4]=0
+                    -- Rendezvous is a conversation; don't classify the
+                    -- scripted escort or dangerous cavern as solo-fit.
+                    fitData[4]=(referral or qid==6402) and 0 or 1
+                end
+                if exactData and exactData[4]==62 and snapshot.levelingOfferIdentity.faction=="Horde"
+                    and read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build) then
+                    fitData={};for k,v in pairs(exactData) do fitData[k]=v end
+                    fitData[4]=1
                 end
                 local instance=not referral and #dungeonNames>0 and (byName[dungeonNames[1]] or true) or nil
                 local minutes,timing=AT.EstimateTop10QuestMinutes(r,q,exactData,not necklaceCity and not royalCity and not referral and #dungeonNames>0,rewardLevel,build,
@@ -4617,6 +4747,10 @@ do
                     resourceCovered,fee=resourceState(qid,exactData)
                     if qid==2757 and not minutes and read(AT.GetLevelGuideMithrilForecastRule,qid,exactData,build) then resourceCovered=false end
                     if qid==627 and not minutes and read(AT.GetLevelGuideAllianceFieldForecast,qid,exactData,build) then resourceCovered=false end
+                    if not minutes and (qid==2925 or qid==2931) and exterior then resourceCovered=false end
+                    if not minutes and read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build) then
+                        resourceCovered=false -- uncertain travel cannot inflate the solo XP rate
+                    end
                 end
                 local distinctStage=distinctForecastStage71619(qid,exactData,build,
                     snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2)
@@ -4782,6 +4916,53 @@ do
                     if not (e and e[6]==side) then return nil end
                     all({parent})
                 end
+            end
+            if side==1 and build==71619 then
+                local d=n.data
+                local data=AT.ForeverLevelGuideQuests or {}
+                local function mementos(o)
+                    return o and o[1]==38 and o[2]==42 and o[3]==16842 and o[4]==81
+                        and o[5]=="55155555b1354c4d" and o[9]=="Twilight Mementos" and type(o[10])=="table"
+                        and #o[10]==1 and o[10][1][1]==2 and o[10][1][2]==267234 and o[10][1][3]==8
+                end
+                if qid==94983 and mementos(d) then
+                    local prior=data[94890]
+                    -- Current guide confirms Twilight's Shroud completion;
+                    -- current Forever report identifies Sergeant Riftan's
+                    -- Kilgar turn-in as the specific unlock.
+                    if not (prior and prior[1]==38 and prior[2]==46 and prior[3]==16591 and prior[4]==1
+                        and prior[5]=="55155555b1354c4d" and prior[9]=="Bring Me His Head"
+                        and type(prior[10])=="table" and #prior[10]==1 and prior[10][1][1]==2
+                        and prior[10][1][2]==265837 and prior[10][1][3]==1) then return nil end
+                    all({94890})
+                elseif qid==94997 and read(AT.GetLevelGuideExteriorDungeonForecastRule,qid,d,build) then
+                    if not mementos(data[94983]) then return nil end
+                    all({94983})
+                elseif qid==94998 and read(AT.GetLevelGuideExteriorDungeonForecastRule,qid,d,build) then
+                    if not read(AT.GetLevelGuideExteriorDungeonForecastRule,94997,data[94997],build) then return nil end
+                    all({94997})
+                end
+            end
+            local horde=read(AT.GetLevelGuideHordeAttunementForecast,qid,n.data,build)
+            if horde then
+                if side~=2 then return nil end
+                for _,v in ipairs(horde[9]) do
+                    local parent=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[v]
+                    if not read(AT.GetLevelGuideHordeAttunementForecast,v,parent,build) then return nil end
+                    all({v})
+                end
+            end
+            local attunement=read(AT.GetLevelGuideBurningAttunementForecast,qid,n.data,build)
+            if attunement and attunement[10]>0 then
+                local parent=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[attunement[10]]
+                if side~=1 or not read(AT.GetLevelGuideBurningAttunementForecast,attunement[10],parent,build) then return nil end
+                all({attunement[10]})
+            end
+            if attunement and qid==6501 then
+                local a=AT.ForeverLevelGuideQuests or {}
+                if side~=1 or not read(AT.GetLevelGuideBurningAttunementForecast,6403,a[6403],build)
+                    or not read(AT.GetLevelGuideBurningAttunementForecast,99435,a[99435],build) then return nil end
+                any({6403,99435})
             end
             local fieldChain=read(AT.GetLevelGuideAllianceFieldForecast,qid,n.data,build)
             if fieldChain and fieldChain[9]>0 then
@@ -5077,7 +5258,7 @@ do
             end
             z.seen,z.entries=nil,nil
         end
-        AT.RefreshLevelingZoneRankingScores(result,level)
+        AT.RefreshLevelingZoneRankingScores(result,level,snapshot)
         return result
     end
     -- Per-census opportunity read used by both the ranker and dashboard.
@@ -5102,7 +5283,7 @@ do
         if not AT.IsLevelingTop10SnapshotEligible(s) then return {} end
         if opportunitySnapshot==s and opportunityOwner==AT.char and opportunityGUID==who and opportunityLevel==s.level
             and not AT.CheckLevelingForecastMaterialChange(s) then
-            AT.RefreshLevelingZoneRankingScores(opportunityTotals,s.level)
+            AT.RefreshLevelingZoneRankingScores(opportunityTotals,s.level,s)
             return opportunityTotals
         end
         local scope=read(AT.LevelGuideCurrentRewardScope,AT.char,who,t.faction,s.level)
@@ -5124,7 +5305,10 @@ do
             if (x.xp>0)~=(y.xp>0) then return x.xp>0 end
             if (x.known>0)~=(y.known>0) then return x.known>0 end
             if (x.xpHour~=nil)~=(y.xpHour~=nil) then return x.xpHour~=nil end
-            local xr,yr=x.rankScore or x.xpHour,y.rankScore or y.xpHour
+            if x.arrivalStatus and y.arrivalStatus and (x.arrivalRate~=nil)~=(y.arrivalRate~=nil) then
+                return x.arrivalRate~=nil
+            end
+            local xr,yr=x.rankScore or x.arrivalRankRate or x.xpHour,y.rankScore or y.arrivalRankRate or y.xpHour
             if xr and yr and xr~=yr then return xr>yr end
             if x.xpHour and x.xpHour~=y.xpHour then return x.xpHour>y.xpHour end
             if x.xp~=y.xp then return x.xp>y.xp end
@@ -17434,6 +17618,17 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     GameTooltip:AddLine(("Optimal now: %d quests · %s · %s"):format(o.count,top10XP(o),
                         o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"),.53,.93,.68,true)
                     GameTooltip:AddLine("Current solo-fit, including reachable chains · "..top10Duration(o),.53,.93,.68,true)
+                    if o.arrivalStatus=="here" then
+                        GameTooltip:AddLine("Already in this zone; no inter-zone approach added.",.53,.93,.68,true)
+                    elseif o.arrivalStatus=="approach" then
+                        GameTooltip:AddLine(("Approach estimate %s · %s XP/hr incl. approach"):format(
+                            o.arrivalMinutes>0 and AT.FormatLevelingQuestTime(o.arrivalMinutes):gsub("^Est%. ","") or "0m",rewardNumber(o.arrivalRate)),.53,.93,.68,true)
+                        GameTooltip:AddLine("Direct distance to a recorded eligible starter at walking speed. Terrain, flight and transport may change this; not a route.",.83,.81,.74,true)
+                    elseif o.arrivalStatus=="transfer" then
+                        GameTooltip:AddLine("Different world: transfer time unavailable. Quest rate excludes travel.",.92,.77,.56,true)
+                    elseif o.arrivalStatus=="unknown" then
+                        GameTooltip:AddLine("Approach time unavailable. Quest rate excludes travel.",.92,.77,.56,true)
+                    end
                     if (o.chainCount or 0)>0 then GameTooltip:AddLine(o.chainCount.." reachable follow-up quests included.",.53,.93,.68,true) end
                     if (o.prerequisiteCount or 0)>0 then GameTooltip:AddLine(o.prerequisiteCount.." prerequisite quests outside the current zone XP included in time, not XP.",.53,.93,.68,true) end
                     if (o.feeCopper or 0)>0 then GameTooltip:AddLine(("Required quest fees included: %dg %ds %dc."):format(math.floor(o.feeCopper/10000),math.floor(o.feeCopper/100)%100,o.feeCopper%100),.92,.77,.56,true) end
@@ -17480,7 +17675,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 end
                 if o and o.rankScore and o.nextLevelCoverage then
                     GameTooltip:AddLine(("Ranking score %s · %d%% of XP to next level"):format(rewardNumber(math.floor(o.rankScore+.5)),math.floor(o.nextLevelCoverage*100+.5)),.92,.77,.56,true)
-                    GameTooltip:AddLine("Short quest pockets are weighted by how much of the next level they can supply. Full-level opportunities retain their XP/hour rank.",.79,.79,.73,true)
+                    GameTooltip:AddLine("Short quest pockets are weighted by how much of the next level they can supply. Known approach costs are applied over that next-level horizon; incomplete travel ranks below comparable approaches.",.79,.79,.73,true)
                 end
                 GameTooltip:AddLine("Current solo-fit XP only. Future, harder and group quests remain in overall totals. Rewards may change as you level.",.79,.79,.73,true)
                 GameTooltip:Show();return
@@ -17568,12 +17763,16 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 self.total:SetText(o.count==0 and "0" or o.known>0 and rewardNumber(o.xp)..(o.unknown>0 and "+" or "") or "Unknown")
                 self.caution:SetText(o.rankScore and o.nextLevelCoverage and o.nextLevelCoverage<1
                     and ("Rank "..rewardNumber(math.floor(o.rankScore+.5)).." · "..math.floor(o.nextLevelCoverage*100+.5).."%")
-                    or o.xpHour and (rewardNumber(o.xpHour).." XP/hr")
+                    or o.arrivalStatus=="transfer" and "Transfer time?"
+                    or o.arrivalStatus=="unknown" and "Approach time?"
+                    or (o.arrivalRate or o.xpHour) and (rewardNumber(o.arrivalRate or o.xpHour).." XP/hr")
                     or o.count==0 and "No current fit" or o.unknown>0 and (o.unknown.." XP unknown") or "Rate unknown")
                 self.live:SetText(("Now · %d"):format(o.count))
                 self.catalog:SetText(("All levels · %d"):format(t.count))
                 column(self.timeRate,row,10,79,width-20,16)
-                self.timeRate:SetText("Current "..top10Duration(o).."  ·  "..(o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"));self.timeRate:Show()
+                local arrival=o.arrivalStatus=="approach" and (" + "..(o.arrivalMinutes>0 and AT.FormatLevelingQuestTime(o.arrivalMinutes):gsub("^Est%. ","") or "0m").." est. approach")
+                    or o.arrivalStatus=="transfer" and " · transfer unknown" or o.arrivalStatus=="unknown" and " · approach unknown" or ""
+                self.timeRate:SetText("Current "..top10Duration(o)..arrival.."  ·  "..((o.arrivalRate or o.xpHour) and rewardNumber(o.arrivalRate or o.xpHour).." XP/hr" or "Rate unknown"));self.timeRate:Show()
                 column(self.optimal,row,10,114,width-20,16)
                 self.optimal:SetText(("All levels · %s · %s"):format(top10XP(t),top10Duration(t)));self.optimal:Show()
                 column(self.splitOutdoor,row,10,132,width-20,15)

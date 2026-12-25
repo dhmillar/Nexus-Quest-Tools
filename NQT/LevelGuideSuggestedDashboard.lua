@@ -23,6 +23,15 @@ local function time(g)
     local m=math.ceil(g.minutes)
     return (m>=60 and ("%dh %02dm"):format(math.floor(m/60),m%60) or (m.."m"))..((g.count>g.timed or g.prerequisiteTimeUnknown) and "+" or "")
 end
+local function arrivalNote(o)
+    if o.arrivalStatus=="approach" then
+        local m=math.ceil(o.arrivalMinutes)
+        return "+"..(m>=60 and ("%dh %02dm"):format(math.floor(m/60),m%60) or (m.."m")).." est. approach"
+    end
+    return o.arrivalStatus=="here" and "Already in this zone"
+        or o.arrivalStatus=="transfer" and "Transfer unknown"
+        or o.arrivalStatus=="unknown" and "Approach unknown"
+end
 local function clean(v)
     return type(v)=="string" and not v:find("[%z\1-\31|]") and v or nil
 end
@@ -551,6 +560,9 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
             self.projectionLine:SetText("XP forecast unavailable")
             return
         end
+        local o=z.optimal or z.total
+        self.metrics[4].value:SetText((o.arrivalRate or o.xpHour) and fmt(o.arrivalRate or o.xpHour) or "Unknown")
+        self.metrics[4].note:SetText(arrivalNote(o) or (o.unknown>0 and "Partial XP coverage" or "Current solo-fit quests"))
         local forecast=AT.GetLevelingXPComparison(z.optimal or z.total,z.total,AT.ReadCurrentLevelingXPContext(s.level))
         self.metrics[5].value:SetText(forecast.now.gain.." / "..forecast.overall.gain)
         self.metrics[5].note:SetText("Now / overall estimate")
@@ -579,6 +591,8 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         box(self.head,self,0,0,width,56);box(self.accent,self,0,0,3,56)
         lab(self.heading,self,13,5,width-146,28,(guide and "Guide · " or "")..(clean(a.name) or "Suggested zone"))
         lab(self.subtitle,self,13,34,width-146,16,(guide and (rank==1 and "CURRENT LEVELING PLAN" or "LIVE NEXT ACTION · Current location")
+            or rank==1 and z.optimal and (z.optimal.arrivalStatus=="transfer" or z.optimal.arrivalStatus=="unknown")
+                and "SUGGESTED AREA · Travel time unavailable"
             or rank==1 and "BEST LEVELING VALUE · XP rate and progress" or "SUGGESTED LEVELING AREA · Check available offers")..
             "  ·  Level "..s.level.."  ·  "..(clean(s.levelingOfferIdentity.faction) or "Faction unavailable")..(rank and rank>0 and "  ·  #"..rank or ""))
         box(self.steps,self,width-126,16,112,25)
@@ -592,7 +606,8 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         local specs={{"OPTIMAL NOW XP",shortXP(o),count(o)..((o.chainCount or 0)>0 and (" · "..o.chainCount.." follow-ups") or "")},
             {"TOTAL QUEST XP",shortXP(t),count(t)},
             {"OPTIMAL TIME",time(o),(o.prerequisiteCount or 0)>0 and "Includes prerequisite time" or "Estimated time"},
-            {"OPTIMAL XP / HOUR",o.xpHour and fmt(o.xpHour) or "Unknown",o.unknown>0 and "Partial XP coverage" or "Current solo-fit quests"},
+            {"OPTIMAL XP / HOUR",(o.arrivalRate or o.xpHour) and fmt(o.arrivalRate or o.xpHour) or "Unknown",
+                arrivalNote(o) or (o.unknown>0 and "Partial XP coverage" or "Current solo-fit quests")},
             {"LEVELS GAINED","—","From current XP"}}
         local cw=math.floor((width-24)/5)
         for i,f in ipairs(self.metrics) do
