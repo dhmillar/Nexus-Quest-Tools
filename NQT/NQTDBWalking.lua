@@ -267,6 +267,40 @@ local function bits(D,x,y)
     local layerFlag=D.layerTransit and z%2 or 0
     return mask,z-layerFlag,layerFlag==1,false
 end
+-- Same immutable current-build graph and faction policy for layered walks.
+function AT.ReadNQTCaveBaseNode(world,i,j)
+    if geometryEvidenceBuild()~="71542" or (world~=0 and world~=1) then return end
+    local db=AT.NQTDB
+    local D=db and db.Current71542Worlds and db.Current71542Worlds[world]
+    if not D then return end
+    local m,z,layer,narrow=bits(D,i,j)
+    if m and not layer and not narrow then return m,z end
+end
+function AT.IsNQTCaveWorldEdgeSafe(world,x,y,X,Y)
+    if geometryEvidenceBuild()~="71542" or playerSide()==0 then return false end
+    local h=factionHazards(world)
+    if not h then return false end
+    return not intersects(h.buckets[bucket(floor(x/TILE),floor(y/TILE))] or {},x,y,X,Y)
+end
+
+-- Capture immutable current-build tile and faction tables once per
+-- cooperative-layered job. The caller revalidates build/side before each
+-- slice and before publication; the hot edge loop never calls WoW APIs.
+function AT.GetCaveWorldReaders(world)
+    if geometryEvidenceBuild()~="71542" or (world~=0 and world~=1) or playerSide()==0 then return end
+    local db=AT.NQTDB
+    local D=db and db.Current71542Worlds and db.Current71542Worlds[world]
+    local h=factionHazards(world)
+    if not D or not h then return end
+    local function read(i,j)
+        local m,z,layer,narrow=bits(D,i,j)
+        if m and not layer and not narrow then return m,z end
+    end
+    local function safeEdge(x,y,X,Y)
+        return not intersects(h.buckets[bucket(floor(x/TILE),floor(y/TILE))] or {},x,y,X,Y)
+    end
+    return read,safeEdge
+end
 -- The build-specific reader receives the existing immutable tile bytes.
 -- It never changes eligible(), other worlds or the bundled provider.
 function AT.DecodeStormwindLocal(D,key,tile)

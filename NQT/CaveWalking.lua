@@ -1,0 +1,592 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Independent NQT layered route search. All links are reciprocal dry source
+-- landings; live position, floor, quest ownership and faction are read-only.
+local _,AT=...
+local floor,sqrt,abs,min=math.floor,math.sqrt,math.abs,math.min
+local TILE,N=1600/3,67
+local dx,dy={1,-1,0,0,1,1,-1,-1},{0,0,1,-1,1,-1,1,-1}
+local opp={2,1,4,3,8,7,6,5}
+local digit={}
+do local a="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" for i=1,#a do digit[a:byte(i)]=i-1 end end
+local function num(s,p,n) local r=0 for i=p,p+n-1 do local d=digit[s:byte(i)];if not d then return end;r=r*64+d end;return r end
+local function clean(v) return not issecretvalue or not issecretvalue(v) end
+local function finite(v) return clean(v) and type(v)=="number" and v==v and abs(v)<math.huge end
+local function call(f,...) if type(f)=="function" then local ok,a,b,c,d=pcall(f,...);if ok and clean(a) and clean(b) and clean(c) and clean(d) then return a,b,c,d end end end
+local function pointOK(p) return clean(p) and type(p)=="table" and finite(p.map) and finite(p.x) and finite(p.y) and p.x>=0 and p.x<=1 and p.y>=0 and p.y<=1 and (p.x~=0 or p.y~=0) end
+local function has(m,d) return floor(m/2^(d-1))%2==1 end
+local function project(p)
+    if not pointOK(p) or not CreateVector2D or not C_Map then return end
+    local w,v=call(C_Map.GetWorldPosFromMapPos,p.map,CreateVector2D(p.x,p.y))
+    local x,y=call(v and v.GetXY,v)
+    if finite(w) and finite(x) and finite(y) then return w,x,y end
+end
+local function inverse(w,x,y,map)
+    local id,v=call(C_Map and C_Map.GetMapPosFromWorldPos,w,CreateVector2D(x,y),map)
+    if id~=map then return end
+    local u,t=call(v and v.GetXY,v)
+    local p={map=id,x=u,y=t}
+    local W,X,Y=project(p)
+    if W==w and (X-x)^2+(Y-y)^2<=1 then return p end
+end
+local function worldOK()
+    local v,b=call(GetBuildInfo)
+    return v=="1.60.1" and (tonumber(b)==71542 or tonumber(b)==71619)
+end
+local function sample()
+    if not worldOK() or call(IsInInstance)~=false or call(AT.GetWalkingTravelSuspension)~=nil
+        or call(UnitIsDeadOrGhost,"player")~=false or call(IsFalling)~=false
+        or call(IsSwimming)~=false or call(IsFlying)~=false or call(UnitOnTaxi,"player")~=false or call(UnitInVehicle,"player")~=false then return end
+    local side=call(UnitFactionGroup,"player")
+    if side~="Alliance" and side~="Horde" then return end
+    local x,y,z,w=call(UnitPosition,"player")
+    if not(finite(x) and finite(y) and (w==0 or w==1)) then return end
+    -- Stock UnitPosition may return a zero placeholder for elevation. Never
+    -- use zero (or missing/protected Z) as evidence for a physical floor.
+    if not finite(z) or z==0 then z=nil end
+    local D=AT.NQTCaveWorlds and AT.NQTCaveWorlds[w]
+    local raw=call(C_Map and C_Map.GetBestMapForUnit,"player")
+    local map=raw
+    for _=1,5 do
+        if not finite(map) then return end
+        local info=call(C_Map.GetMapInfo,map)
+        if not info then return end
+        if info.mapType==3 then break end
+        if info.mapType~=4 and info.mapType~=5 then return end
+        map=info.parentMapID
+    end
+    if not D or not finite(map) then return end
+    if AT.GetCaveWorldReaders then D.baseReader,D.edgePolicy=call(AT.GetCaveWorldReaders,w) end
+    if not D.baseReader or not D.edgePolicy then return end
+    local info=call(C_Map.GetMapInfo,map)
+    if not info or info.mapType~=3 then return end
+    local origin=inverse(w,x,y,map)
+    if not origin then return end
+    return D,x,y,z,w,side,raw,map,origin
+end
+-- Sparse group offsets address a cell directly without decoding a
+-- complete 100KB+ tile. Only the requested cell's surfaces are unpacked.
+-- A bounded ring avoids all-world table allocation or an LRU scan.
+local cellCache,ring,ringPos={}, {},0
+local function tileCell(D,k,c)
+    local s,idx=D.tiles[k],D.index and D.index[k]
+    if not s or not idx then return end
+    local key=D.world*100000000+k*5000+c
+    local old=cellCache[key]
+    if old and old.source==s then return old.rows end
+    local p=num(idx,floor(c/32)*4+1,4)
+    if not p or p==0 then return end
+    local r={}
+    while p<=#s do
+        local C=num(s,p,3)
+        if not C or C>c then break end
+        local f,n=num(s,p+6,1),num(s,p+11,1)
+        if not n then return end
+        if C<c then p=p+12+2*n+(has(f,4) and 2 or 0)
+        else
+            local l,z,m,a=num(s,p+3,1),num(s,p+4,2),num(s,p+7,2),num(s,p+9,2)
+            local extra={};p=p+12
+            for _=1,n do local d,L=num(s,p,1),num(s,p+1,1);if not d or not L then return end;extra[#extra+1]={d%8+1,L,d>=8};p=p+2 end
+            local ox,oy=.5,.5
+            if has(f,4) then ox,oy=(num(s,p,1)+.5)/64,(num(s,p+1,1)+.5)/64;p=p+2 end
+            r[#r+1]={layer=l,z=z-2048,mask=m,advisory=a,extra=extra,cave=has(f,1),blocked=has(f,2) or has(f,3),ox=ox,oy=oy,overlay=true}
+        end
+    end
+    if #r==0 then r=nil end
+    ringPos=ringPos%8192+1
+    local prior=ring[ringPos]
+    if prior then cellCache[prior]=nil end
+    ring[ringPos]=key;cellCache[key]={rows=r,source=s}
+    return r
+end
+local function indices(D,x,y) return floor((x/TILE-D.tx)*N),floor((y/TILE-D.ty)*N) end
+local function pos(D,i,j,r) return (D.tx+(i+r.ox)/N)*TILE,(D.ty+(j+r.oy)/N)*TILE end
+local baseCache,baseRing,baseRingPos={}, {},0
+local function rows(D,i,j)
+    if i<0 or j<0 or i>=D.nx*N or j>=D.ny*N then return end
+    local c=(i%N)*N+j%N
+    local k=floor(i/N)*D.ny+floor(j/N)+1
+    local t=tileCell(D,k,c)
+    if t then return t end
+    local key=D.world*100000000+k*5000+c
+    local old=baseCache[key]
+    if old then return old.rows end
+    local m,z
+    if D.baseReader then m,z=D.baseReader(i,j) else m,z=call(AT.ReadNQTCaveBaseNode,D.world,i,j) end
+    local r=m and finite(z) and {{layer=0,z=z,mask=m,advisory=0,extra={},ox=.5,oy=.5}} or nil
+    baseRingPos=baseRingPos%8192+1
+    local prior=baseRing[baseRingPos]
+    if prior then baseCache[prior]=nil end
+    baseRing[baseRingPos]=key;baseCache[key]={rows=r}
+    return r
+end
+local function id(D,i,j,l) return (i*D.ny*N+j)*64+l end
+local function node(D,i,j,l)
+    for _,r in ipairs(rows(D,i,j) or {}) do if r.layer==l and not r.blocked then
+        if not r.node then
+            local x,y=pos(D,i,j,r)
+            r.node={id=id(D,i,j,l),i=i,j=j,layer=l,x=x,y=y,z=r.z,r=r}
+        end
+        return r.node
+    end end
+end
+local function edge(r,d,l)
+    if l==0 and has(r.mask,d) then return true,has(r.advisory or 0,d) end
+    for _,v in ipairs(r.extra) do if v[1]==d and v[2]==l then return true,v[3] end end
+end
+local function dist(a,b) return sqrt((a.x-b.x)^2+(a.y-b.y)^2+(a.z-b.z)^2) end
+local previousPose
+local function snap(D,x,y,z,scope)
+    local i,j=indices(D,x,y)
+    -- First ascertain the physical cell. With no trustworthy vertical
+    -- datum, a cold start is permitted only on one represented surface.
+    local here=rows(D,i,j) or {}
+    if z==nil then
+        if #here==1 then return node(D,i,j,here[1].layer) end
+        local prev=previousPose
+        if not prev or prev.D~=D or prev.scope~=scope or not finite(prev.at) then return end
+        local now=call(GetTime)
+        if not finite(now) or now<prev.at or now-prev.at>2 or (x-prev.x)^2+(y-prev.y)^2>14^2 then return end
+        local a=prev.node
+        if a.i==i and a.j==j then
+            -- Same cell and no vertical evidence cannot prove a jump
+            -- between overlapping floors; retain only same observed node.
+            return node(D,i,j,a.layer)
+        end
+        local d
+        for k=1,8 do if i-a.i==dx[k] and j-a.j==dy[k] then d=k;break end end
+        if not d then return end
+        local best
+        for _,r in ipairs(here) do
+            if not r.blocked and edge(a.r,d,r.layer) and edge(r,opp[d],a.layer) then
+                if best then return end
+                best=node(D,i,j,r.layer)
+            end
+        end
+        return best
+    end
+    local best,score,other
+    for I=i,i do for J=j,j do for _,r in ipairs(rows(D,I,J) or {}) do
+        local X,Y=pos(D,I,J,r);local h=(X-x)^2+(Y-y)^2
+        if h<=6^2 and abs(r.z-z)<=3 then
+            local v=h+(r.z-z)^2
+            if not score or v<score then other=score;score=v;best=node(D,I,J,r.layer)
+            elseif not other or v<other then other=v end
+        end
+    end end end
+    if best and (not other or other-score>0.25) then return best end
+end
+local function remember(D,x,y,scope,n)
+    if n then previousPose={D=D,x=x,y=y,scope=scope,node=n,at=call(GetTime)}
+    else previousPose=nil end
+end
+-- A two-dimensional outdoor pin cannot select a lower coincident floor.
+-- A unique cave surface can; a native interior chart can disambiguate a
+-- unique traversable subterranean surface. Other ambiguity remains unknown.
+local function goal(D,p,indoorChart,sourceZ,staticUnique)
+    local w,x,y=project(p);if w~=D.world then return end
+    local i,j=indices(D,x,y);local all=rows(D,i,j) or {}
+    local cave,ground,possible,n=0,0,nil,0
+    for _,r in ipairs(all) do
+        n=n+1
+        if r.cave then cave=cave+1 else ground=ground+1 end
+        if not r.blocked and (not indoorChart or r.cave) and (not sourceZ or abs(r.z-sourceZ)<=3) then
+            if possible then possible=false elseif possible==nil then possible=r end
+        end
+    end
+    if staticUnique and not sourceZ and n~=1 then return nil,cave>0 end
+    if cave>0 and not indoorChart and not sourceZ and n~=1 then return nil,true end
+    if possible and type(possible)=="table" then
+        return node(D,i,j,possible.layer),cave>0
+    end
+    return nil,cave>0 or indoorChart
+end
+-- Source-backed floor bindings are quest + current objective + exact
+-- objective-coordinate scoped. New evidence can populate this table without
+-- modifying the solver. This first record is a documented subterranean item:
+-- Forever quest 10, item 8593/object 144053, Tanaris 56.0/71.2.
+local floorBindings={
+    [10]={map=1446,points={{.5596,.7124},{.56,.7116},{.56,.7121},{.56,.712}},items={[8593]=true},objectives={[380049]=true}},
+    -- Current Forever observations locate Goldtooth inside Fargodeep Mine;
+    -- the current source has two surfaces at this location, only one cave.
+    [87]={map=1429,points={{.4171,.7803}},items={[981]=true}},
+    [765]={map=1412,points={{.6033,.5009},{.6061,.4983},{.6066,.4986},{.608,.4974},{.6082,.4969},{.6097,.4951}},items={[4819]=true}},
+    -- All three referenced pages are inside the Venture Co. Mine. This
+    -- area witness selects a unique cave floor only, never the lowest floor.
+    [98424]={map=1412,area={.578,.470,.635,.545},items={[281035]=true,[281036]=true,[281037]=true},objectives={[673494]=true,[673496]=true,[673497]=true}}
+}
+local function boundCave(quest,source,p)
+    local r=floorBindings[quest]
+    if not r or p.map~=r.map or source=="turn-in" or source=="nearby-turn-in" or source=="guide" or source=="waypoint" or call(AT.IsQuestTurnInNavigation,quest)==true then return false end
+    local Q=C_QuestLog
+    if call(Q and Q.IsOnQuest,quest)~=true then return false end
+    local list=call(Q.GetQuestObjectives,quest)
+    if type(list)~="table" or #list==0 then return false end
+    local pending
+    for _,item in ipairs(list) do
+        if not clean(item) or type(item)~="table" then return false end
+        local finished,kind,itemID,objectiveID,have,need=rawget(item,"finished"),rawget(item,"type"),rawget(item,"itemID"),rawget(item,"objectiveID"),rawget(item,"numFulfilled"),rawget(item,"numRequired")
+        if clean(finished) and clean(kind) and clean(itemID) and clean(objectiveID)
+            and finished==false and kind=="item" and (r.items[itemID] or r.objectives and r.objectives[objectiveID])
+            and finite(have) and finite(need) and have<need then pending=true end
+    end
+    if not pending then return false end
+    if r.area and p.x>=r.area[1] and p.y>=r.area[2] and p.x<=r.area[3] and p.y<=r.area[4] then return true end
+    for _,v in ipairs(r.points or {}) do if abs(p.x-v[1])<=.00015 and abs(p.y-v[2])<=.00015 then return true end end
+    return false
+end
+local active,done,failed
+local function same(a,b) return a and b and a.quest==b.quest and a.source==b.source and a.side==b.side and a.world==b.world and a.map==b.map and a.key==b.key and a.character==b.character and a.settings==b.settings end
+local function owns(ctx)
+    local q,s=call(AT.GetWalkingNavigationID)
+    return q==ctx.quest and s==ctx.source and worldOK() and AT.char==ctx.character and AT.db==ctx.settings and call(UnitFactionGroup,"player")==ctx.side and call(IsInInstance)==false and call(AT.GetWalkingTravelSuspension)==nil
+end
+local function targetCurrent(ctx)
+    if not owns(ctx) then return false end
+    if ctx.transitKey then return call(AT.IsIntegratedTransitGoalCurrent,ctx.quest,ctx.source,ctx.selected,ctx.transitKey,ctx.transitJob)==true end
+    if ctx.snapshot then return call(ctx.snapshot.current)==true end
+    local id,list=call(AT.GetFocusedQuestRouteTargets,ctx.map)
+    if id~=ctx.quest or type(list)~="table" then return false end
+    for _,p in ipairs(list) do if pointOK(p) and p.map==ctx.selected.map and p.x==ctx.selected.x and p.y==ctx.selected.y then return true end end
+    return false
+end
+local function push(h,e)
+    local i=#h+1
+    while i>1 do local p=floor(i/2);if h[p].f<=e.f then break end;h[i]=h[p];i=p end
+    h[i]=e
+end
+local function pop(h)
+    local a,e=h[1],table.remove(h)
+    if #h==0 then return a end
+    local i=1
+    while i*2<=#h do local j=i*2;if h[j+1] and h[j+1].f<h[j].f then j=j+1 end;if h[j].f>=e.f then break end;h[i]=h[j];i=j end
+    h[i]=e;return a
+end
+local function solve(ctx)
+    local heap,best,parent,nodes,advisory={}, {},{},{},{}
+    local start,D=ctx.start,ctx.D
+    local goals,goalIDs=ctx.goals,{}
+    for _,g in ipairs(goals) do if not goalIDs[g.node.id] then goalIDs[g.node.id]=g end end
+    local function h(v) local d=math.huge;for _,g in ipairs(goals) do d=min(d,dist(v,g.node)) end;return d end
+    best[start.id]=0;nodes[start.id]=start;push(heap,{node=start,g=0,f=h(start)})
+    local count=0
+    while #heap>0 and count<100000 do
+        local e=pop(heap);local a=e.node
+        if e.g==best[a.id] then
+            if goalIDs[a.id] then
+                ctx.selected=goalIDs[a.id].point;ctx.approach=goalIDs[a.id].approach
+                local reverse={};local k=a.id
+                while k do reverse[#reverse+1]=nodes[k];k=parent[k] end
+                local r={};local layered=false
+                for i=#reverse,1,-1 do
+                    local raw=reverse[i];local v={id=raw.id,i=raw.i,j=raw.j,layer=raw.layer,x=raw.x,y=raw.y,z=raw.z,r=raw.r,advisoryFromPrevious=advisory[raw.id]==true};r[#r+1]=v
+                    if v.layer>0 or v.r.cave or v.advisoryFromPrevious or v.r.ox~=.5 or v.r.oy~=.5 then layered=true end
+                    if v.r.overlay and not layered then
+                        local m=call(AT.ReadNQTCaveBaseNode,D.world,v.i,v.j)
+                        local next=reverse[i-1]
+                        if next then
+                            for d=1,8 do if next.i-v.i==dx[d] and next.j-v.j==dy[d] and (not m or not has(m,d)) then layered=true end end
+                        end
+                    end
+                end
+                return r,layered
+            end
+            count=count+1
+            local function step(d,l)
+                local b=node(D,a.i+dx[d],a.j+dy[d],l)
+                if not b then return end
+                local rev,uncertainBack=edge(b.r,opp[d],a.layer)
+                local fwd,uncertain=edge(a.r,d,l)
+                if not rev or not fwd or not D.edgePolicy(a.x,a.y,b.x,b.y) then return end
+                local g=e.g+dist(a,b)
+                if not best[b.id] or g<best[b.id] then best[b.id]=g;parent[b.id]=a.id;nodes[b.id]=b;advisory[b.id]=uncertain or uncertainBack;push(heap,{node=b,g=g,f=g+h(b)}) end
+            end
+            for d=1,8 do if has(a.r.mask,d) then step(d,0) end end
+            for _,v in ipairs(a.r.extra) do step(v[1],v[2]) end
+            if count%1==0 then
+                local now=call(debugprofilestop)
+                if count%40==0 or (now and ctx.sliceStart and now-ctx.sliceStart>=.9) then coroutine.yield() end
+            end
+        end
+    end
+    return nil,#heap>0 and "budget" or "unreachable"
+end
+local function schedule(ctx)
+    if not (C_Timer and C_Timer.After) then return end
+    active=ctx;ctx.co=coroutine.create(function()return solve(ctx) end)
+    local function tick()
+        if active~=ctx or not owns(ctx) then if active==ctx then active=nil end;return end
+        ctx.sliceStart=call(debugprofilestop)
+        local ok,path,layers=coroutine.resume(ctx.co)
+        if not ok or coroutine.status(ctx.co)=="dead" then
+            active=nil
+            if ok and path and targetCurrent(ctx) then ctx.nodes=path;ctx.ordinary=not layers and not ctx.transitKey;done=ctx;failed=nil else ctx.failure=ok and type(layers)=="string" and layers or "position";failed=ctx end
+        else C_Timer.After(0,tick) end
+    end
+    C_Timer.After(0,tick)
+end
+local function suffix(ctx,start)
+    if ctx.cached and ctx.cached.firstNode==start.id then return ctx.cached end
+    local points,cost={},{};local index
+    for i,n in ipairs(ctx.nodes) do if n.id==start.id then index=i;break end end
+    if not index then return end
+    local yards=0
+    for i=index,#ctx.nodes do
+        local n=ctx.nodes[i]
+        local p=inverse(ctx.world,n.x,n.y,ctx.map) or inverse(ctx.world,n.x,n.y,ctx.selected.map)
+        if not p then return end
+        if i>index then yards=yards+dist(ctx.nodes[i-1],n) end
+        p.z=n.z;p.layer=n.layer;p.advisoryFromPrevious=i>index and n.advisoryFromPrevious or nil;points[#points+1]=p;cost[#cost+1]=yards
+    end
+    ctx.cached={waypoints=points,cumulativeYards=cost,yards=yards,roadAware=false,caveLayered=true,caveApproach=ctx.approach,transitLeg=ctx.transitKey~=nil,navVersion="NQT-current-layer-71542",caveContext=ctx,firstNode=start.id}
+    return ctx.cached
+end
+-- Native target recovery when the existing outdoor candidate census has
+-- intentionally declined an actual interior chart. Same live owner, phase
+-- and exact native reading must survive the read and the route commit.
+local function interiorNative(quest,source,raw,parent)
+    local Q=C_QuestLog
+    local function read()
+        local id,kind=call(AT.GetWalkingNavigationID)
+        if id~=quest or kind~=source or call(IsInInstance)~=false
+            or call(C_Map.GetBestMapForUnit,"player")~=raw then return end
+        if source=="guide" then
+            local q,m,x,y=call(AT.GetLevelGuideRoutePoint)
+            if q==quest and pointOK({map=m,x=x,y=y}) then return {map=m,x=x,y=y,evidence="guide-native"} end
+        elseif source=="waypoint" then
+            local p,guard,key=call(AT.CaptureNavigationWaypointOwner)
+            if pointOK(p) and type(guard)=="function" and call(guard)==true then return p,guard,key end
+        elseif Q and call(Q.IsOnQuest,quest)==true then
+            local turnIn=call(AT.IsQuestTurnInNavigation,quest)==true
+            if turnIn then
+                if call(Q.ReadyForTurnIn,quest)~=true then return end
+                local m,x,y=call(AT.GetQuestTurnInPoint,quest,parent)
+                if pointOK({map=m,x=x,y=y}) then return {map=m,x=x,y=y,evidence="native-ready-floor"},nil,nil,true end
+            else
+                local m,x,y=call(Q.GetNextWaypoint,quest)
+                local p={map=m,x=x,y=y,evidence="native-interior-objective"}
+                if not pointOK(p) then
+                    x,y=call(Q.GetNextWaypointForMap,quest,raw);p={map=raw,x=x,y=y,evidence="native-interior-objective"}
+                end
+                if not pointOK(p) then
+                    x,y=call(Q.GetNextWaypointForMap,quest,parent);p={map=parent,x=x,y=y,evidence="native-parent-objective"}
+                end
+                if pointOK(p) and call(AT.IsCompletedNativeQuestObjectivePoint,quest,p.map,p.x,p.y)~=true then
+                    local W,X,Y=project(p)
+                    if finite(W) and inverse(W,X,Y,parent) then
+                        local info=call(C_Map.GetMapInfo,p.map)
+                        if info and (info.mapType==4 or info.mapType==5) then p.nativeChart,p.nativeX,p.nativeY=p.map,p.x,p.y end
+                        return p,nil,nil,false
+                    end
+                end
+            end
+        end
+    end
+    local p,guard,key,turnIn=read()
+    if not p then return end
+    local function current()
+        if guard and call(guard)~=true then return false end
+        local v,_,k,ready=read()
+        return pointOK(v) and v.map==p.map and v.x==p.x and v.y==p.y and k==key and ready==turnIn or false
+    end
+    if not current() then return end
+    return {id=quest,source=source,candidates={p},approaches={},requestID="interior:"..quest..":"..source..":"..p.map..":"..p.x..":"..p.y..":"..tostring(key or "")..":"..tostring(turnIn),
+        current=current}
+end
+function AT.GetCaveQuestWalkingData(quest,source)
+    if source~="selected" and source~="hud" and source~="watched" and source~="nearby" and source~="order" and source~="turn-in" and source~="nearby-turn-in" and source~="waypoint" and source~="guide" then return end
+    local D,x,y,z,w,side,raw,map,origin=sample()
+    if not D then active,done,failed,previousPose=nil,nil,nil,nil;return end
+    local inside=call(IsIndoors)==true or raw~=map
+    local target,transit,transitKey,transitJob=call(AT.GetIntegratedTransitGoal,quest,source)
+    if transit and not target then return true,origin,nil,nil,"transit_boarding",raw end
+    local snapshot=not transit and call(AT.CaptureActiveNavigationTarget,map)
+    if not transit and inside and (not snapshot or not snapshot.candidates or #snapshot.candidates==0) then snapshot=interiorNative(quest,source,raw,map) end
+    local actual,targets
+    if transit and target then actual,targets=quest,{target}
+    elseif snapshot and snapshot.id==quest and snapshot.source==source then actual,targets=snapshot.id,snapshot.candidates
+    elseif source~="guide" and source~="waypoint" then actual,targets=call(AT.GetFocusedQuestRouteTargets,map) end
+    if actual~=quest or type(targets)~="table" then return inside and true or nil,origin,nil,nil,"interior" end
+    local scope=side..":"..tostring(AT.char)..":"..map
+    local start=snap(D,x,y,z,scope)
+    remember(D,x,y,scope,start)
+    if not start then return inside and true or nil,origin,nil,nil,"position" end
+    local goals,keys={},{}
+    local cave,ambiguous=false,false
+    local first
+    local function add(list,approach)
+        for i,p in ipairs(list or {}) do
+            if i>16 then break end
+            if pointOK(p) then
+                first=first or p
+                local bound=boundCave(quest,source,p)
+                if not bound and p.map~=map then
+                    local W,X,Y=project(p);local q=W==D.world and inverse(W,X,Y,map)
+                    if q then bound=boundCave(quest,source,q) end
+                end
+                local nativeInfo=finite(p.nativeChart) and call(C_Map.GetMapInfo,p.nativeChart)
+                if nativeInfo and nativeInfo.mapType==5 and type(nativeInfo.name)=="string" then
+                    local n=nativeInfo.name:lower()
+                    if n:find("mine",1,true) or n:find("cave",1,true) or n:find("cavern",1,true) or n:find("hive",1,true) then bound=true end
+                end
+                local g,c=goal(D,p,bound,transit and finite(p.z) and p.z or nil)
+                cave=cave or c or bound
+                ambiguous=ambiguous or (not g and (c or bound))
+                if g and dist(start,g)<=(transit and 10000 or 2500) then
+                    goals[#goals+1]={node=g,point=p,approach=approach or p.approach}
+                    keys[#keys+1]=p.map..":"..p.x..":"..p.y..":"..g.id
+                end
+            end
+        end
+    end
+    add(targets,false)
+    -- Recorded approach candidates are not equivalent to the objective.
+    -- Use them only when no eligible exact goal survived the floor checks.
+    if #goals==0 and snapshot and not ambiguous then add(snapshot.approaches,true) end
+    if #goals==0 then return (inside or cave or transit) and true or nil,origin,nil,first,(ambiguous and "floor_unknown" or "interior") end
+    -- If a candidate is an explicitly supported cave objective, never
+    -- silently substitute a different surface when its layer is ambiguous.
+    if ambiguous and cave and not inside then
+        local anyCave=false;for _,g in ipairs(goals) do if g.node.r.cave then anyCave=true;break end end
+        if not anyCave then return true,origin,nil,first,"floor_unknown",raw end
+    end
+    table.sort(keys)
+    local key=(snapshot and tostring(snapshot.requestID) or transitKey and tostring(transitKey)..":"..tostring(transitJob) or "")..table.concat(keys,"|")
+    local ctx={D=D,world=w,side=side,map=map,quest=quest,source=source,start=start,goals=goals,selected=goals[1].point,key=key,snapshot=snapshot,transitKey=transitKey,transitJob=transitJob,character=AT.char,settings=AT.db}
+    if same(done,ctx) then
+        local path=targetCurrent(done) and suffix(done,start)
+        if path then
+            if done.ordinary then return end
+            return true,origin,path,done.selected,nil,raw
+        end
+        done=nil
+    end
+    if same(failed,ctx) and failed.start.id==start.id then return (inside or cave or transit) and true or nil,origin,nil,first,failed.failure or "unreachable" end
+    if not same(active,ctx) then schedule(ctx) end
+    return (inside or cave or transit) and true or nil,origin,nil,first,"planning",raw
+end
+function AT.IsCavePathCurrent(path)
+    local ctx=path and path.caveContext
+    if not ctx or not owns(ctx) then return false end
+    local D,x,y,z,w,side,raw,map=sample()
+    if D~=ctx.D or w~=ctx.world or side~=ctx.side or map~=ctx.map then return false end
+    local scope=side..":"..tostring(AT.char)..":"..map
+    local start=snap(D,x,y,z,scope)
+    return start and start.id==path.firstNode and targetCurrent(ctx) or false
+end
+
+-- Multi-destination static ground cost provider for the transit planner.
+-- It reads the exact same graph, but never promotes a hypothetical hub into
+-- live player position, never publishes geometry and never writes a waypoint.
+function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
+    if not worldOK() or not pointOK(from) or type(targets)~="table"
+        or type(callback)~="function" or not (C_Timer and C_Timer.After) then return end
+    local w,x,y=project(from)
+    local D=w and AT.NQTCaveWorlds and AT.NQTCaveWorlds[w]
+    local side=call(UnitFactionGroup,"player")
+    if not D or (side~="Alliance" and side~="Horde") then callback({});return end
+    local base,policy=call(AT.GetCaveWorldReaders,w)
+    if not base or not policy then callback({});return end
+    D.baseReader,D.edgePolicy=base,policy
+    local start=goal(D,from,false,finite(from.z) and from.z or nil,true)
+    -- The actual origin may be an overlapping bridge or cave floor.
+    local live,X,Y,Z,W,_,_,M,origin=sample()
+    if live==D and origin and origin.map==from.map and abs(origin.x-from.x)<1e-7 and abs(origin.y-from.y)<1e-7 then
+        start=snap(D,X,Y,Z,side..":"..tostring(AT.char)..":"..M)
+    end
+    if not start or not policy(start.x,start.y,start.x,start.y) then callback({});return end
+    local pending,result,remaining={}, {},0
+    for i,p in ipairs(targets) do
+        if i>120 then break end
+        local W=project(p)
+        if finite(W) and W~=w then result[i]=false
+        elseif W==w then
+            local n=goal(D,p,false,finite(p.z) and p.z or nil,true)
+            if n and policy(n.x,n.y,n.x,n.y) then
+                if n.id==start.id then result[i]=0
+                else
+                    local g=pending[n.id]
+                    if not g then g={node=n,indices={}};pending[n.id]=g;remaining=remaining+1 end
+                    g.indices[#g.indices+1]=i
+                end
+            end
+        end
+    end
+    if remaining==0 then callback(result);return end
+    local heap,best={}, {[start.id]=0}
+    local function lower(n)
+        local v=math.huge
+        for _,g in pairs(pending) do v=min(v,dist(n,g.node)) end
+        return v
+    end
+    push(heap,{node=start,g=0,f=lower(start)})
+    local cancelled,visits=false,0
+    local function current()
+        return not cancelled and worldOK() and call(UnitFactionGroup,"player")==side
+            and (not stillCurrent or call(stillCurrent)==true)
+    end
+    local function tick()
+        if not current() then return end
+        -- Give a player-visible route priority over hypothetical transit
+        -- estimates, so simultaneous job slices do not multiply frame time.
+        if active then C_Timer.After(.05,tick);return end
+        local began=call(debugprofilestop)
+        for work=1,80 do
+            if remaining==0 then callback(result);return end
+            if #heap==0 then
+                for _,g in pairs(pending) do for _,i in ipairs(g.indices) do result[i]=false end end
+                callback(result);return
+            end
+            if visits>=100000 then callback(result);return end -- unknown, never false
+            local e=pop(heap);local a=e.node
+            if best[a.id]==e.g then
+                visits=visits+1
+                local g=pending[a.id]
+                if g then
+                    for _,i in ipairs(g.indices) do result[i]=e.g end
+                    pending[a.id]=nil;remaining=remaining-1
+                end
+                local function step(d,l)
+                    local b=node(D,a.i+dx[d],a.j+dy[d],l)
+                    if not b or not edge(b.r,opp[d],a.layer) or not policy(a.x,a.y,b.x,b.y) then return end
+                    local cost=e.g+dist(a,b)
+                    if not best[b.id] or cost<best[b.id] then
+                        best[b.id]=cost
+                        push(heap,{node=b,g=cost,f=cost+lower(b)})
+                    end
+                end
+                if remaining>0 then
+                    for d=1,8 do if has(a.r.mask,d) then step(d,0) end end
+                    for _,v in ipairs(a.r.extra) do step(v[1],v[2]) end
+                end
+            end
+            local now=work%4==0 and call(debugprofilestop)
+            if now and began and now-began>=.95 then break end
+        end
+        C_Timer.After(0,tick)
+    end
+    C_Timer.After(0,tick)
+    return function()cancelled=true end
+end
+
+-- A bearing is only a direction to a marker, never a walking path. Even
+-- that advisory is withheld when the current native body positively
+-- contradicts the represented surface or a cold overlapping floor cannot
+-- be established.
+function AT.CanShowLayeredDirectionOnly()
+    -- An ordinary native map projection disagrees positively with a
+    -- readable physical world/position: neither a route nor a bearing
+    -- may survive this contradictory origin.
+    local raw=call(C_Map and C_Map.GetBestMapForUnit,"player")
+    local p=finite(raw) and call(C_Map.GetPlayerMapPosition,raw,"player")
+    local u,v=call(p and p.GetXY,p)
+    local W,X,Y=project({map=raw,x=u,y=v})
+    local x,y,z,w=call(UnitPosition,"player")
+    if finite(W) and finite(w) and W~=w then return false end
+    if finite(W) and W==w and finite(X) and finite(Y) and finite(x) and finite(y) then
+        if (x-X)^2+(y-Y)^2>1^2 or not inverse(W,x,y,raw) then return false end
+    end
+    local D,X0,Y0,Z0,_,side,_,map=sample()
+    if not D then return true end -- other supported providers retain their own gates
+    local n=snap(D,X0,Y0,Z0,side..":"..tostring(AT.char)..":"..map)
+    return n~=nil
+end

@@ -1588,6 +1588,22 @@ local function data(quest,diagnostic)
     end
     local maps = C_Map
     if not (maps and maps.GetBestMapForUnit and maps.GetPlayerMapPosition) then return nil,"position" end
+    -- Layered routes are resolved against the physical 3-D body before the
+    -- stock outdoor-only chart guard. No direct fallback through a cave wall.
+    if AT.GetCaveQuestWalkingData then
+        local ok,handled,origin,path,selected,reason,raw=pcall(AT.GetCaveQuestWalkingData,quest,selectionSource)
+        if not ok or not ordinary(handled) or not ordinary(origin) or not ordinary(path) or not ordinary(selected) or not ordinary(reason) or not ordinary(raw) then handled=nil end
+        if handled and origin then
+            local w,h=routeMapSize(origin.map)
+            if not finite(w) or not finite(h) or w<=0 or h<=0 then return nil,"position" end
+            local rotating=rotateEnabled()
+            local projection=ordinary(rotating) and type(rotating)=="boolean"
+            local heading=rotating and call(GetPlayerFacing) or 0
+            if not finite(heading) then heading=0;projection=false end
+            return {quest=quest,origin=origin,w=w,h=h,cosine=math.cos(heading),sine=math.sin(heading),
+                path=path,selected=selected,reason=reason,minimapProjection=projection,rotating=rotating,rawPlayerChart=raw}
+        elseif handled then return nil,reason or "position" end
+    end
     if quest==10 and not scopeTurnIn and not scopeGuide and not scopeWaypoint then
         local outside=call(IsIndoors)
         if not ordinary(outside) or outside~=false then return nil,"interior" end
@@ -2215,7 +2231,7 @@ local function mayReturnForNearbyObjective(d)
     local path=d.path
     return selectionSource=="nearby" and not scopeTurnIn and not scopeWaypoint and not scopeGuide
         and not d.caveStaging and not d.recoveredOrigin and not d.minimapRecovering
-        and path.roadAware==false and not path.measuredFloorOrigin and not path.signedAlternative
+        and path.roadAware==false and not path.caveLayered and not path.measuredFloorOrigin and not path.signedAlternative
         and not path.nearbyApproach and not path.observedApproach and not path.verifiedTurnInApproach
         and not path.surveyedNarrowOrigin and not path.durotarFloorArc and not path.teldrassilFloorArc
         and not path.freewindApproach and not path.gromgolApproach
@@ -2223,7 +2239,7 @@ end
 
 local function admitsMinimapReturn(d,exitEdge,nearby)
     local path,chart=d.path,d.origin.map
-    if not (scopeWaypoint or nearby) or path.roadAware~=false or path.measuredFloorOrigin or path.signedAlternative
+    if not (scopeWaypoint or nearby) or path.caveLayered or path.roadAware~=false or path.measuredFloorOrigin or path.signedAlternative
         or path.nearbyApproach or d.caveStaging or d.recoveredOrigin then return end
     local points,cost=path.waypoints,path.cumulativeYards
     if not ordinary(cost) or type(cost)~="table" or #cost~=#points or cost[1]~=0
@@ -2322,7 +2338,7 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
                 -- This short return-to-route lead is visual guidance only:
                 -- it does not replace verified terrain or change the ETA.
                 if not d.path.explicit71427 and not d.path.sw71542 and not d.path.freewindApproach and not d.path.gromgolApproach
-                    and not d.path.current71542Graph and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
+                    and not d.path.current71542Graph and not d.path.caveLayered and ax*ax+ay*ay>.01 and ax*ax+ay*ay<=limitSquared then
                     local a,b,c,e=clipMini(0,0,ax,ay,xLimit,yLimit,mask)
                     local x0,y0=projectedPoint(d,i)
                     local tx,ty=projectedPoint(d,i+1)
@@ -2351,7 +2367,17 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
             local x1,y1,x2,y2,u1,v1,u2,v2=clipMini(ax,ay,bx,by,xLimit,yLimit,mask,seekReturn)
             if x1 then
                 used=used+1
-                placeMinimapStroke(lineFor(used),x1,y1,x2,y2,scale,gx,gy,gr,pad,mask)
+                if d.path.caveLayered and d.path.waypoints[i+1].advisoryFromPrevious then
+                    -- A baked walking adjacency without straight clearance:
+                    -- show a short, muted breadcrumb, not a solid shortcut.
+                    local stroke=lineFor(used)
+                    local sx,sy=x1+(x2-x1)*.25,y1+(y2-y1)*.25
+                    local tx,ty=x1+(x2-x1)*.75,y1+(y2-y1)*.75
+                    placeMinimapStroke(stroke,sx,sy,tx,ty,scale,gx,gy,gr,pad,mask)
+                    stroke:SetColorTexture(.75,.82,.89,.86);stroke.autoTrackGlow:Hide()
+                else
+                    placeMinimapStroke(lineFor(used),x1,y1,x2,y2,scale,gx,gy,gr,pad,mask)
+                end
                 -- Two visible portions can belong to one ordinary signed
                 -- edge on an oblong mixed mask. Keep a single muted return,
                 -- never color the intervening offscreen pixels.
@@ -3009,6 +3035,19 @@ local function walk(d, scale, xLimit, yLimit, mask)
     if currentProjectionMap~=d.origin.map then
         currentProjectionMap,projected,measure,projectionWaitAt=d.origin.map,{},nil,nil
     end
+    if d.path.caveLayered then
+        -- This suffix is anchored to the live height-selected grid node.
+        -- Never use 2-D nearest-segment progress across overlapping floors.
+        worldRetread,arrival=nil,nil
+        if call(AT.IsCavePathCurrent,d.path)~=true then return nil,"projection" end
+        local count=#d.path.waypoints
+        if count<2 then return 0,"cave_end" end
+        trimSegment,trimFraction,cursor=1,0,1
+        mapRoute={path=d.path,selected=d.selected,segment=1,fraction=0,quest=d.quest,caveLayered=true}
+        travelDetail={remain=d.path.yards}
+        if scale then return paintMinimap(d,scale,xLimit,yLimit,1,0,mask) end
+        return
+    end
     local count = #d.path.waypoints
     if count < 2 then worldRetread=nil;return 0 end
     local candidate, fraction, best, cursorFraction, cursorOffsetSquared
@@ -3398,7 +3437,7 @@ local function setHudLabel(region,text)
 end
 
 local function distanceStatus(blockedOrigin,blockedOwner,blockedEpoch,blockedPin)
-    if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" or routeStatus=="position_conflict" then return end
+    if not statusQuest or routeStatus=="disabled" or routeStatus=="no_quest" or routeStatus=="interior" or routeStatus=="not_walking" or routeStatus=="position_conflict" or routeStatus=="floor_unknown" or routeStatus=="cave_approach" then return end
     if routeStatus=="sw_local" or routeStatus=="sw_end" or routeStatus=="sw_sector" then return end
     if routeStatus=="routed" and mapRoute and mapRoute.path and mapRoute.path.swApproach then
         distanceSource="verified approach only"
@@ -3713,6 +3752,12 @@ local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified
     if routeStatus=="routed" and mapRoute and mapRoute.path and mapRoute.path.swApproach then
         setHudLabel(meter.label,"APPROACH ONLY");meter:Show();return
     end
+    if watchedSwitch.bearing and call(watchedSwitch.bearing.current)==true then
+        setHudLabel(meter.label,"DIRECT BEARING");setHudLabel(meter.turnCue,"NO WALK ROUTE");meter.turnCue:Show();meter.turnCueVisible=true;meter:Show();return
+    end
+    if routeStatus=="transit_boarding" then setHudLabel(meter.label,"BOARD TRANSIT");meter:Show();return end
+    if routeStatus=="floor_unknown" then setHudLabel(meter.label,"FLOOR UNKNOWN");meter:Show();return end
+    if routeStatus=="cave_approach" then setHudLabel(meter.label,"OBJECTIVE APPROACH");meter:Show();return end
     if routeStatus=="cave_staging" then setHudLabel(meter.label,"CAVE STAGING ONLY");meter:Show();return end
     if routeStatus=="zeppelin_staging" then setHudLabel(meter.label,"ZEPPELIN APPROACH");meter:Show();return end
     if routeStatus=="lift_staging" then setHudLabel(meter.label,"LIFT APPROACH");meter:Show();return end
@@ -3743,6 +3788,8 @@ local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified
         meter:Show();return
     end
     setHudLabel(meter.label,math.floor(yards+.5) .. (mapRoute and mapRoute.caveStaging and " yd  |  CAVE STAGING"
+        or mapRoute and mapRoute.path and mapRoute.path.transitLeg and " yd  |  BOARDING"
+        or mapRoute and mapRoute.path and mapRoute.path.caveLayered and " yd  |  WALK / DOTS"
         or mapRoute and mapRoute.path and mapRoute.path.freewindApproach and " yd  |  LIFT APPROACH"
         or mapRoute and mapRoute.path and mapRoute.path.gromgolApproach and " yd  |  ZEPPELIN APPROACH" or " yd"))
     meter:Show()
@@ -3789,7 +3836,7 @@ local function steadyStatus(status,map)
     local now=GetTime and GetTime() or 0
     if status=="routed" or status=="road" then
         lastWalkAt,lastWalkMap=now,map
-    elseif map~=lastWalkMap or (status=="arrival" or status=="interior" or status=="turnin_missing" or status=="objective_missing") then
+    elseif map~=lastWalkMap or (status=="arrival" or status=="interior" or status=="turnin_missing" or status=="objective_missing" or status=="floor_unknown" or status=="transit_boarding") then
         lastWalkAt,lastWalkMap=nil,nil
     elseif not scopeWaypoint and lastWalkAt and now>=lastWalkAt and now-lastWalkAt<1.8
         and status~="planning" and status~="loading" then
@@ -3837,7 +3884,7 @@ end
 -- route also needs its original independent floor proof on fast redraws.
 local function routeFloorCurrent(path,from)
     if not path then return true end
-    if path.sw71542 or path.explicit71427 or path.current71542Graph then return false end -- require a fresh position
+    if path.caveLayered or path.sw71542 or path.explicit71427 or path.current71542Graph then return false end -- require a fresh position
     if path.gromgolApproach and (not from or call(AT.IsGromgolWalkStageCurrent,path,from)~=true) then return false end
     if path.freewindApproach and (not from or call(AT.IsFreewindWalkStageCurrent,path,from)~=true) then return false end
     if path.signedAlternative and (not from or call(AT.IsBundledSignedObjectiveAlternativeCurrent,path,from)~=true) then return false end
@@ -4410,11 +4457,57 @@ if scopeWaypoint and d.origin.map==1457 and d.rawPlayerChart==1457
 end
 end
 
+function watchedSwitch.directBearing(d,scale,xLimit,yLimit,mask)
+    if not d or not d.origin or not finite(d.w) or not finite(d.h) or call(IsInInstance)~=false
+        or call(IsIndoors)~=false or call(AT.GetWalkingTravelSuspension)~=nil
+        or AT.CanShowLayeredDirectionOnly and call(AT.CanShowLayeredDirectionOnly)~=true then return end
+    local snap=call(AT.CaptureActiveNavigationTarget,d.origin.map)
+    if not snap or snap.id~=d.quest or snap.source~=selectionSource or call(snap.current)~=true then return end
+    local p=d.selected
+    if not p then p=snap.candidates and snap.candidates[1] end
+    if not p or p.map~=d.origin.map or not frac(p.x,p.y) then return end
+    local matched=false
+    for _,v in ipairs(snap.candidates or {}) do if v.map==p.map and v.x==p.x and v.y==p.y then matched=true;break end end
+    if not matched then return end
+    local a={map=d.origin.map,x=d.origin.x,y=d.origin.y}
+    local b={map=p.map,x=p.x,y=p.y}
+    local yards=math.sqrt(((b.x-a.x)*d.w)^2+((b.y-a.y)*d.h)^2)
+    if AT.IsFactionWalkSegmentSafe and call(AT.IsFactionWalkSegmentSafe,a,b)~=true then return end
+    if not finite(yards) or yards<.5 then return end
+    local function current()
+        if call(snap.current)~=true or call(IsIndoors)~=false or call(IsInInstance)~=false or call(C_Map.GetBestMapForUnit,"player")~=a.map or call(AT.GetWalkingTravelSuspension)~=nil
+            or AT.CanShowLayeredDirectionOnly and call(AT.CanShowLayeredDirectionOnly)~=true then return false end
+        local q=call(C_Map.GetPlayerMapPosition,a.map,"player")
+        local u,v=call(q and q.GetXY,q)
+        return frac(u,v) and (u-a.x)^2+(v-a.y)^2<=.00005^2
+            and (not AT.IsFactionWalkSegmentSafe or call(AT.IsFactionWalkSegmentSafe,a,b)==true)
+    end
+    if not current() then return end
+    local bearing={quest=d.quest,selected=b,bearing=true,origin=a,current=current}
+    watchedSwitch.bearing=bearing;mapRoute=bearing;distanceSource="direct bearing only (no walking route)"
+    if scale and d.minimapProjection then
+        local x,y=relative(d,b.x,b.y)
+        local A,B,C,E=clipMini(0,0,x,y,xLimit,yLimit,mask)
+        if A then
+            local used=0
+            for i=0,5 do
+                local u,v=i/6,(i+.48)/6
+                local l=lineFor(used+1)
+                l:SetColorTexture(.42,.65,.94,.78);l.autoTrackGlow:Hide()
+                place(l,(A+(C-A)*u)*scale,(B+(E-B)*u)*scale,(A+(C-A)*v)*scale,(B+(E-B)*v)*scale)
+                used=used+1
+            end
+            clearLines(used+1)
+            if current() then frame:Show() else hide() end
+        end
+    end
+end
 local function draw(diagnostic)
     watchedSwitch.emptyCredit=nil
     if watchedSwitch.pending and not watchedSwitch.fresh(watchedSwitch.pending) then watchedSwitch.pending=nil end
     travelDetail,mapRoute=nil,nil
     watchedSwitch.cityApproach=nil
+    watchedSwitch.bearing=nil
     if delayedTaxiChart then
         local now=call(GetTime)
         if not finite(now) or now<delayedTaxiChart.at or now-delayedTaxiChart.at>.8 then delayedTaxiChart=nil end
@@ -4660,6 +4753,10 @@ local function draw(diagnostic)
         painted=nil
         hide()
         watchedSwitch.paintCityApproach(d)
+        if not watchedSwitch.cityApproach and (routeStatus=="unreachable" or routeStatus=="offmesh" or routeStatus=="provider_missing" or routeStatus=="budget" or routeStatus=="floor_unknown" or routeStatus=="layer_mismatch") then
+            watchedSwitch.directBearing(d,minimapScale,xLimit,yLimit,minimapMask)
+        end
+        call(AT.NoteRouteNavigationResult,quest,d.origin.map,selectionSource,routeStatus=="floor_unknown" and "layer_mismatch" or routeStatus)
         if pinOwner and routeStatus=="hostile_settlement" and d.rawPlayerChart==d.origin.map
             and pinPoint.map==d.origin.map and rawequal(d.freshMaps,C_Map)
             and finite(d.freshX) and finite(d.freshY) and finite(d.freshZ)
@@ -4693,6 +4790,10 @@ local function draw(diagnostic)
         routeStatus=steadyStatus(routeWait,d.origin.map)
         hide();return
     end
+    if routeWait=="cave_end" then
+        painted,currentPath,mapRoute,travelDetail,arrival=nil,nil,nil,nil,nil
+        routeStatus="cave_approach";hide();return
+    end
     if routeWait=="sw_end" then
         painted,currentPath,mapRoute,travelDetail,arrival=nil,nil,nil,nil,nil
         routeStatus="sw_end"
@@ -4725,6 +4826,7 @@ local function draw(diagnostic)
         hide(); return
     end
     routeStatus=steadyStatus(d.path.roadAware and "road" or "routed",d.origin.map)
+    call(AT.NoteRouteNavigationResult,quest,d.origin.map,selectionSource,routeStatus)
     local now=call(GetTime) or 0
     local minimapAt=count and now
     local pixelRotation,pixelCosine,pixelSine
@@ -4824,7 +4926,7 @@ function AT.GetQuestRouteStatus(key,diagnostic)
     local city=call(AT.ReadCityApproachVisual)
     local details=string.format("quest source: %s; location: %s; distance: %s; minimap: %s%s",
         selectionSource or "none",location,city and "verified city approach length; final connector unverified" or distanceSource or "unavailable",
-        call(frame and frame.IsShown,frame)==true and (city and "city approach only" or "walking path") or "hidden",drawFailure and ("; rendering error: " .. drawFailure) or "")
+        call(frame and frame.IsShown,frame)==true and (watchedSwitch.bearing and "direct bearing only" or city and "city approach only" or "walking path") or "hidden",drawFailure and ("; rendering error: " .. drawFailure) or "")
     if routeStatus=="routed" and currentPath and currentPath.current71542Approach then
         details=details.."; final step to objective not verified"
     end
@@ -6531,10 +6633,12 @@ function AT.RefreshQuestRoute(key,diagnostic)
     if wantRoute() then
         local hadTarget=statusQuest~=nil
         refresh(nil,diagnostic)
+        call(AT.UpdateIntegratedTransit,statusQuest,selectionSource,mapRoute and mapRoute.path and mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil,routeStatus,travelDetail and travelDetail.remain)
         if routePolling and routeTimer and hadTarget~=(statusQuest~=nil) then
             padOpenWake.cancelRouteTimer();queuePoll()
         end
     else
+        call(AT.CancelIntegratedTransit)
         padOpenWake.clear()
         if routeStatus~="disabled" or next(hiddenQuestArrows) then stopRoute() end
         refreshControl()

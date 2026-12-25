@@ -156,3 +156,64 @@ testing or full city-coverage claim.
 ### Darnassus layered endpoint exclusion
 
 The same independently verified nine attributed static navigation tiles supply 3,281 positively observed multi-surface cells encoded as 1,068 inclusive y-ranges across 88 x-rows. On the supported 71542 and 71619 static-parity builds these cells deny automatic arrival on ambiguous 2D native waypoints. They do not grant a walk route, identify an NPC floor, or establish arrival authority. Explicit user clearing remains available.
+
+## Exact multi-surface terrain supplement, build 71542 / 71619
+
+The independent NQT layered walking engine and supplemental geometry are
+derived from the already identified GPL-3.0-or-later SPF 71542 terrain
+snapshot (commit c5f657d7f5b91d584e92b58371e7212191bb08ce).
+The signed 71619 terrain parity documented above remains the applicable
+build gate. The original terrain modules and base graph are unchanged.
+The source uses base heights in two-yard units and supplemental floor
+heights in whole yards. The importer normalizes both to whole yards and
+preserves distinct layer landings, standing offsets, terrain and ceiling
+context. Packed clearances distinguish source-certified walking adjacency
+from straight dry segment clearance; the latter is deliberately not
+inferred from topology. A dotted leg indicates the next connected terrain
+point, not an assertion that a literal straight line is clear.
+
+The supplemental files are GPL-3.0-or-later and the exact generation scripts
+are included (RouteData.Layered71542.convert.py, .split.py, .verify.py).
+Use the existing sealed .source.json as source-manifest.json with the pinned
+public Nav modules and upstream decoder helpers pack_nav_columns.py and
+pack_nav_clearance.py. Invoke the converter with SOURCE, the directory of
+the original bundled current graph (BASE_NQT), and RAW_OUTPUT; then run
+the verifier and splitter against that output. No client extraction or
+upstream runtime is included. No priced falls, scripted movement, or
+invented teleport paths are imported. Raw reciprocal dry/equal-height
+steep adjacency and existing faction boundary policy are retained.
+An explicitly source-clear one-cell approach stitch connects the
+supplement back to the ordinary graph without recursively expanding it.
+
+Independent packed verification, including cross-tile reciprocity:
+- World 0: 1,307,365 supplemental node records, 8,095,974 directed links.
+- World 1: 1,638,625 supplemental node records, 10,061,462 directed links.
+- All 18,157,436 directed links admitted reciprocally by independent decoding;
+  10,445,698 carry an adjacency-only advisory designation.
+- Exact 71542 derived packed world SHA256 values before splitting:
+  world 0 46defe1699c6a0f4b9bd6897977d99417052c89e7ac5886f543417eb2904f87a;
+  world 1 9721faa589f1acbd54cf494d16109f8d993b63b3a32dc7f4cd11d144e6831beb.
+
+Representative quest-floor evidence (current Forever public pages) is
+scoped to exact quest/objective identity and recorded locations:
+- Goldtooth #87, Bernice's Necklace #981, NPC #327: current Forever
+  location inside the mine, 41.71/78.03:
+  https://www.wowhead.com/forever/quest=87/goldtooth
+  and https://wowforever.gg/en/atlas/knowledge/npcs/goldtooth-n327/ .
+- Supervisor Fizsprocket #765, item #4819, current Forever Mulgore source
+  points: https://wowforever.gg/en/atlas/knowledge/quests/supervisor-fizsprocket-q765/ .
+- Fizsprocket's Notes #98424, all three required pages inside the mine:
+  https://wowforever.gg/en/atlas/knowledge/quests/fizsprocket-s-notes-q98424/ .
+- The Scrimshank Redemption #10, item #8593/object #144053:
+  https://www.wowhead.com/forever/quest=10/the-scrimshank-redemption .
+  Two reachable candidate cave floors at the recorded XY coordinate
+  remain ambiguous; a two-dimensional pin cannot independently establish
+  the exact floor. Do not guess or mark completion there.
+
+The addon consumes ordinary exposed position and map APIs, never movement
+automation or inaccessible aura data. UnitPosition may omit usable
+elevation; unknown/zero vertical data is never treated as a known floor.
+A single surface or a positively established reciprocal adjacent
+continuation can maintain floor identity, but cold overlapping surfaces
+require further evidence. An unverified route ends at a clearly labeled
+approach or direction-only bearing, not a false walking path or arrival.

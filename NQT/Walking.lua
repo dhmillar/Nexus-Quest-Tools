@@ -9,6 +9,7 @@ local coldAutoNativeWake, retiredObjectiveGap, switchedNativeGap
 local wakeSwitchedPOI
 local clear
 local warmNativeGeneration=0
+local routeJobID=0
 local NO_CANCEL = function() end
 
 local function finite(n)
@@ -1189,6 +1190,38 @@ local function sameClearTarget(a,b)
     return a and b and a.kind~="native-unreadable" and a.kind==b.kind and a.map==b.map and a.x==b.x and a.y==b.y
         and a.id==b.id and rawequal(a.owner,b.owner)
         and (a.kind~="native" or a.revision==b.revision)
+end
+
+-- Read-only waypoint witness for layered consumers. A native placement
+-- event increments this epoch even for a replacement at the same XY. The
+-- existing OpenMap and Nearby Services owner objects remain authoritative.
+function AT.CaptureNavigationWaypointOwner()
+    local read,clearTarget=AT.GetSelectedUserWaypoint,AT.GetWorldWaypointClearTarget
+    local point,op=safe(read)
+    local target=safe(clearTarget)
+    if not (goodPlace(point) and type(target)=="table" and
+        (target.kind=="native" or target.kind=="openmap" or target.kind=="town")) then return end
+    local db,character,maps=AT.db,AT.char,C_Map
+    local epoch,native,open,town=nativePinPlacementRevision,nativeRoutingOwner,openMapWalkOwner,
+        target.kind=="town" and target.owner or nil
+    local api,addon,reader=OpenMapAPI,OpenMap,openMapReader
+    local identity=target.kind=="native" and native or target.kind=="openmap" and open or town
+    if not identity or target.kind=="openmap" and op~=open then return end
+    local goal={map=point.map,x=point.x,y=point.y,destinationEvidence=
+        target.kind=="native" and "native-pin" or target.kind=="openmap" and "openmap-pin" or "service-pin"}
+    local function current()
+        if not (db==AT.db and character==AT.char and maps==C_Map and db and db.enabled~=false
+            and db.showQuestRoute~=false and read==AT.GetSelectedUserWaypoint and clearTarget==AT.GetWorldWaypointClearTarget
+            and epoch==nativePinPlacementRevision and api==OpenMapAPI and addon==OpenMap) then return false end
+        local now,scope=safe(read)
+        local currentTarget=safe(clearTarget)
+        return goodPlace(now) and now.map==goal.map and now.x==goal.x and now.y==goal.y
+            and sameClearTarget(target,currentTarget) and native==nativeRoutingOwner
+            and open==openMapWalkOwner and reader==openMapReader
+            and (target.kind~="openmap" or scope==open)
+            and epoch==nativePinPlacementRevision
+    end
+    if current() then return goal,current,identity end
 end
 
 -- A directly numbered Stock zone on the other world is a separate
@@ -3703,7 +3736,9 @@ end
 clear=function()
     local old = state
     state = nil
+    routeJobID=routeJobID+1
     if old and old.cancel then pcall(old.cancel) end
+    return routeJobID
 end
 
 function AT.CancelQuestWalking()
@@ -5778,7 +5813,10 @@ function AT.IsPublishedWaypointFloorCurrent(path,map)
 end
 
 local function valid(job)
-    if state ~= job or not active(job.quest) or isTurnIn(job.quest)~=job.turnIn or travelSuspension() then return false end
+    if state ~= job or job.routeJobID~=routeJobID
+        or not (AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false) then return false end
+    local id,source=safe(AT.GetWalkingNavigationID)
+    if id~=job.quest or source~=job.source or isTurnIn(job.quest)~=job.turnIn or travelSuspension() then return false end
     local api, nav = apiForWalking(job.from, job.quest,true,job.key,job.targets,job)
     if api ~= job.api or nav ~= job.nav or job.faction~=walkingFaction(api) then return false end
     local proof=job.remoteChart
@@ -6994,6 +7032,8 @@ tryAutomaticAlternate=function(job,why)
             if state~=job or not active(id) then return end
             local cache=currentTargets(id,job.from.map,true)
             if not cache.autoAuthority or not sameExactSurvey(cache.autoAuthority,goal) or cache.stale then clear();return end
+            routeJobID=routeJobID+1
+            job.routeJobID=routeJobID
             job.quest,job.key,job.best,job.autoAuthority=id,cache.key,cache.autoAuthority,cache.autoAuthority
             job.targets,job.primaryTargets,job.backups=cache.points,cache.points,cache.backups
             job.usingBackup,job.nearbyTried=nil,nil
@@ -7195,9 +7235,10 @@ currentTargets = function(quest, map, force, warm, priorDunemaul)
         return {quest=quest,map=map,at=time(),turnIn=false,points={staging},backups={},key="scrimshank-exterior-71139"}
     end
     local turnIn=isTurnIn(quest)
+    local _,source=safe(AT.GetWalkingNavigationID)
     -- The same quest ID (even at identical coordinates) can change stage
     -- while a path is being calculated. Never show the old objective route.
-    if not force and candidateCache and not candidateCache.liveUnit and candidateCache.turnIn==turnIn and candidateCache.quest == quest and candidateCache.map == map
+    if not force and candidateCache and not candidateCache.liveUnit and candidateCache.source==source and candidateCache.turnIn==turnIn and candidateCache.quest == quest and candidateCache.map == map
         and time() < candidateCache.at + SAMPLE_SECONDS then return candidateCache end
     local ok,id,points,backup,authority,split,firstReady,retiredDunemaul
     if priorDunemaul then
@@ -7237,7 +7278,7 @@ currentTargets = function(quest, map, force, warm, priorDunemaul)
     if split==true and #list==0 and lastGoodTargets and lastGoodTargets.quest==quest and lastGoodTargets.map==map then
         lastGoodTargets=nil -- a formerly admitted split is no longer authenticated
     end
-    if #list==0 and lastGoodTargets and not lastGoodTargets.liveUnit and lastGoodTargets.quest==quest and lastGoodTargets.map==map and lastGoodTargets.turnIn==turnIn
+    if #list==0 and lastGoodTargets and not lastGoodTargets.liveUnit and lastGoodTargets.quest==quest and lastGoodTargets.map==map and lastGoodTargets.source==source and lastGoodTargets.turnIn==turnIn
         and now-lastGoodTargets.at < 2 then
         if not turnIn then
             for _,p in ipairs(lastGoodTargets.points) do
@@ -7245,11 +7286,11 @@ currentTargets = function(quest, map, force, warm, priorDunemaul)
             end
         end
         if lastGoodTargets then
-            candidateCache={quest=quest,map=map,at=now,turnIn=turnIn,points=lastGoodTargets.points,backups=lastGoodTargets.backups,key=lastGoodTargets.key,stale=true,mutedDunemaul=mutedDunemaul}
+            candidateCache={quest=quest,source=source,map=map,at=now,turnIn=turnIn,points=lastGoodTargets.points,backups=lastGoodTargets.backups,key=lastGoodTargets.key,stale=true,mutedDunemaul=mutedDunemaul}
             return candidateCache
         end
     end
-    candidateCache = {quest=quest, map=map, at=now, turnIn=turnIn, points=list, backups=backups, key=table.concat(signature, "|"),
+    candidateCache = {quest=quest, source=source, map=map, at=now, turnIn=turnIn, points=list, backups=backups, key=table.concat(signature, "|"),
         autoAuthority=not turnIn and #list==1 and list[1]==authority and authority or nil,
         firstNativeReady=turnIn and #list==1 and firstReady or nil,mutedDunemaul=mutedDunemaul}
     if candidateCache.autoAuthority then
@@ -8397,6 +8438,16 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
         return nil,nil,"hostile_settlement"
     end
     local saved=lastPublished
+    local _,source=safe(AT.GetWalkingNavigationID)
+    -- An explicit owner can select the same quest ID during a queued
+    -- solve. Its admissible candidates can differ even on the same chart.
+    -- Revoke prior owner geometry before fetching the fresh candidates.
+    if quest~=WAYPOINT_ID then
+        if saved and saved.source~=nil and saved.source~=source then
+            lastPublished,lastRouteProgress,saved=nil,nil,nil
+        end
+        if state and state.quest==quest and state.source~=source then clear() end
+    end
     -- Do not hold or publish a route based on a different settlement
     -- policy, even if the coordinates and provider version are identical.
     if saved and saved.faction~=walkingFaction(saved.api) then
@@ -8611,7 +8662,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
                     path,point=AT.GetBundledPairedSignedObjectiveAlternative(quest,from,cache.points)
                 end
                 if path then
-                    lastPublished={path=path,target=point,quest=quest,map=from.map,key=cache.key,turnIn=false}
+                    lastPublished={path=path,target=point,quest=quest,source=source,map=from.map,key=cache.key,turnIn=false}
                     return path,point,"routed"
                 end
                 if currentSide and knownTime and hasFloorSample then
@@ -8719,7 +8770,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
                 end
             end
         end
-        state = {quest=quest, source=source, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
+        local newJobID=clear()
+        state = {quest=quest, source=source, routeJobID=newJobID, from=from, api=api, nav=nav, targets=cache.points, backups=cache.backups, key=cache.key, turnIn=turnIn,
             remoteChart=remote,
             started=now, phase=0, road=road,width=width,height=height,primaryTargets=cache.points,faction=walkingFaction(api),
             originZ=originZ,originWorld=originWorld,originWorldX=originWorldX,originWorldY=originWorldY,
@@ -8908,7 +8960,7 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
             if candidateCache and candidateCache.firstNativeReady==firstReady then candidateCache.firstNativeReady=nil end
             if lastGoodTargets and lastGoodTargets.firstNativeReady==firstReady then lastGoodTargets.firstNativeReady=nil end
         end
-        lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction,
+        lastPublished={path=state.path,target=state.best,primary=state.turnIn and state.primaryTargets[1] or nil,quest=quest,source=state.source,map=from.map,key=cache.key,turnIn=cache.turnIn,api=api,nav=nav,faction=state.faction,
             remoteChart=state.remoteChart,readyNativeReceipt=state.readyNativeReceipt,
             startedWithoutFloor=quest==WAYPOINT_ID and state.originZ==nil or nil,
             nativeOwner=state.nativeOwner,openOwner=state.openOwner,nativeRawChart=state.nativeRawChart,
@@ -9152,6 +9204,48 @@ end
 
 
 
+
+-- Last route result only: bounded, memory-only telemetry; no chat spam,
+-- coordinates, or claim about a missing graph layer. Layered providers can
+-- report a positively known layer mismatch using the same code vocabulary.
+do
+    local solve=AT.GetFocusedQuestWalkingPath
+    local last,sequence=nil,0
+    local codes={objective_missing="NO_TARGET",turnin_missing="NO_TARGET",no_quest="NO_TARGET",
+        offmesh="OFF_MESH",unreachable="UNREACHABLE",budget="BUDGET_EXCEEDED",
+        projection="PROJECTION_UNAVAILABLE",position="POSITION_UNAVAILABLE",
+        position_conflict="POSITION_CONFLICT",layer_mismatch="LAYER_MISMATCH",
+        hostile_settlement="FACTION_BLOCKED",provider_missing="PROVIDER_UNAVAILABLE",
+        loading="LOADING",planning="PLANNING",replan="REPLANNING",routed="ROUTED"}
+    function AT.NoteRouteNavigationResult(id,map,source,reason)
+        if not clean(reason) or type(reason)~="string" then return end
+        local code=codes[reason] or codes[string.lower(reason)] or "UNAVAILABLE"
+        id,map=finite(id) and id or nil,finite(map) and map or nil
+        source=clean(source) and type(source)=="string" and source or nil
+        local job=state and state.quest==id and state.routeJobID or nil
+        if not last or last.id~=id or last.map~=map or last.source~=source
+            or last.code~=code or last.reason~=reason or last.routeJobID~=job then
+            sequence=sequence+1
+            last={id=finite(id) and id or nil,map=finite(map) and map or nil,
+                source=clean(source) and type(source)=="string" and source or nil,
+                reason=reason,code=code,sequence=sequence,at=time(),
+                routeJobID=job}
+        end
+    end
+    function AT.GetRouteFailureTelemetry()
+        if not last then return end
+        return {id=last.id,map=last.map,source=last.source,reason=last.reason,code=last.code,
+            sequence=last.sequence,at=last.at,routeJobID=last.routeJobID}
+    end
+    function AT.GetFocusedQuestWalkingPath(quest,from,...)
+        local path,target,why,a,b,c=solve(quest,from,...)
+        local id,source=safe(AT.GetWalkingNavigationID)
+        if id==quest then
+            AT.NoteRouteNavigationResult(quest,type(from)=="table" and from.map or nil,source,why or (path and "routed" or "unavailable"))
+        end
+        return path,target,why,a,b,c
+    end
+end
 
 -- Only the exact, freshly witnessed City origin may stand in for its
 -- absent scoped inverse while serializing a verified manual route. No

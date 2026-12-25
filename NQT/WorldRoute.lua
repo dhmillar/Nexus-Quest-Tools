@@ -595,9 +595,15 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds)
         glow:SetThickness(4/artScale)
         region.nqtScale=artScale
     end
-    local style=waypoint=="city_approach" and 4 or waypoint and 3 or turnIn and 2 or 1
+    local style=waypoint=="direct_bearing" and 6 or waypoint=="layer_advisory" and 5 or waypoint=="city_approach" and 4 or waypoint and 3 or turnIn and 2 or 1
     if region.nqtStyle~=style then
-        if style==4 then
+        if style==6 then
+            region:SetColorTexture(.42,.65,.94,.78)
+            glow:SetColorTexture(.25,.40,.70,.01)
+        elseif style==5 then
+            region:SetColorTexture(.75,.82,.89,.86)
+            glow:SetColorTexture(.35,.40,.46,.04)
+        elseif style==4 then
             region:SetColorTexture(.82,.45,1,.96)
             glow:SetColorTexture(.60,.24,1,.35)
         elseif style==3 then
@@ -3930,9 +3936,60 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
     return {project=onChild,current=current,host=host}
 end
 
+-- Layered child chart rendering: native parent and current physical body
+-- must round-trip into the child surface. Do not reuse the ordinary
+-- outdoor child helper, which intentionally excludes indoor/multi-floor maps.
+function stockChartInk.layeredChild(map,id,snapshot)
+    local maps=C_Map
+    local path=snapshot and snapshot.path
+    if not path or not path.caveLayered or not map or call(map.IsVisible,map)~=true
+        or call(map.GetMapID,map)~=id or call(maps.GetBestMapForUnit,"player")~=id
+        or call(IsInInstance)~=false or call(AT.IsCavePathCurrent,path)~=true then return end
+    local info=call(maps.GetMapInfo,id)
+    if type(info)~="table" or info.mapType~=4 and info.mapType~=5 or not finite(info.parentMapID) then return end
+    local host=call(map.GetCanvas,map)
+    if not measurable(host) then return end
+    local forward,inverse,body,vec=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,UnitPosition,CreateVector2D
+    local X,Y,Z,W=call(body,"player")
+    if not(finite(X) and finite(Y) and finite(W) and (W==0 or W==1)) then return end
+    local function projectWorld(x,y)
+        local m,v=call(inverse,W,call(vec,x,y),id)
+        if m~=id or not v then return end
+        local u,t=call(v.GetXY,v)
+        if not fraction(u,t) then return end
+        local w,q=call(forward,id,call(vec,u,t))
+        if w~=W or not q then return end
+        local a,b=call(q.GetXY,q)
+        if finite(a) and finite(b) and (a-x)^2+(b-y)^2<=1 then return u,t end
+    end
+    local px,py=projectWorld(X,Y)
+    local p=call(maps.GetPlayerMapPosition,id,"player")
+    local u,v=call(p and p.GetXY,p)
+    if not (px and fraction(u,v) and math.abs(px-u)<.00005 and math.abs(py-v)<.00005) then return end
+    local function current()
+        if not rawequal(maps,C_Map) or not rawequal(forward,maps.GetWorldPosFromMapPos)
+            or not rawequal(inverse,maps.GetMapPosFromWorldPos) or not rawequal(body,UnitPosition)
+            or not rawequal(vec,CreateVector2D) or call(map.IsVisible,map)~=true or call(map.GetMapID,map)~=id
+            or call(map.GetCanvas,map)~=host or call(maps.GetBestMapForUnit,"player")~=id
+            or call(IsInInstance)~=false or call(AT.IsCavePathCurrent,path)~=true then return false end
+        local x,y,z,w=call(body,"player")
+        return x==X and y==Y and z==Z and w==W
+    end
+    local function projectPoint(pt)
+        if not pt or not finite(pt.map) or not fraction(pt.x,pt.y) then return end
+        local w,p=call(forward,pt.map,call(vec,pt.x,pt.y))
+        if w~=W or not p then return end
+        local x,y=call(p.GetXY,p)
+        if finite(x) and finite(y) then return projectWorld(x,y) end
+    end
+    return {host=host,project=projectPoint,current=current,localOnly=true,layered=true}
+end
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     stockTravelLegend=nil
     stockChartInk.quest=nil
+    local layered=snapshot and snapshot.path and snapshot.path.caveLayered==true
+    local bearing=snapshot and snapshot.bearing==true and call(snapshot.current)==true
+    if layered and call(AT.IsCavePathCurrent,snapshot.path)~=true then suspendWorldProjection("floor changed");return end
     if snapshot and snapshot.path and snapshot.path.sw71542 then
         local host=WorldMapFrame
         if not (host and quest==snapshot.path.swQuest and status=="routed" and call(host.IsVisible,host)==true
@@ -4039,7 +4096,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             and snapshot.selected.map==1446 and fraction(snapshot.selected.x,snapshot.selected.y)
             and type(AT.db)=="table" and AT.db.enabled~=false and AT.db.showQuestRoute~=false
             and call(AT.GetWalkingTravelSuspension)==nil
-        if (stageOnly or (waypoint or auto or explicit or measured or journey) and status=="routed") and controllerWalkPhase() then
+        if (stageOnly or (waypoint or auto or explicit or measured or journey) and status=="routed") and (controllerWalkPhase() or layered) or bearing and controllerWalkPhase() then
             pad=controllerSurface(map)
         end
         if not pad then suspendWorldProjection("OpenMap controller view");return end
@@ -4049,6 +4106,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             suspendWorldProjection("OpenMap controller waypoint unavailable");return
         end
         pad.epoch,pad.side,pad.character,pad.settings=epoch,side,AT.char,AT.db
+        if bearing then pad.autoSource=kind;pad.auto=snapshot.current end
         if stageOnly then
             pad.caveLabel,pad.autoSource=true,kind
             pad.auto=controllerCaveStageLegend(pad,snapshot)
@@ -4063,9 +4121,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         and snapshot.segment<#snapshot.path.waypoints and finite(snapshot.fraction)
         and snapshot.fraction>=0 and snapshot.fraction<=1
     if full and not walk then AT.HideWorldQuestRoute("missing route geometry");return end
-    if pad and not waypoint and not pad.caveLabel then
+    if pad and not waypoint and not pad.caveLabel and not bearing then
         pad.autoSource=kind
-        if kind=="selected" and walk and quest==10 and snapshot.caveStaging then
+        if layered and walk then
+            pad.auto=function() return call(AT.IsCavePathCurrent,snapshot.path)==true end
+        elseif kind=="selected" and walk and quest==10 and snapshot.caveStaging then
             pad.cave=call(AT.CaptureOpenMapScrimshankApproach,snapshot.path,snapshot.selected,pad.module,kind)
             pad.auto=pad.cave
         elseif kind=="guide" and walk then
@@ -4088,13 +4148,16 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         if type(pad.auto)~="function" then suspendWorldProjection("OpenMap objective not currently verified");return end
     end
     local directStockPin
-    if walk and waypoint and type(AT.GetSelectedUserWaypoint)=="function" then
+    if pad and layered and walk and snapshot.path.transitLeg then
+        pad.autoSource=kind;pad.auto=function() return call(AT.IsCavePathCurrent,snapshot.path)==true end
+    end
+    if walk and waypoint and not (layered and snapshot.path.transitLeg) and type(AT.GetSelectedUserWaypoint)=="function" then
         -- All manual destinations share the same internal ID. A pin can
         -- move between the walking update and world painting; require the
         -- same resolved destination before reusing its geometry.
         local selected=snapshot.selected
         local current,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
-        local match=call(AT.DoesPublishedWaypointMatch,snapshot.path,openOwner,rawChart)
+        local match=layered and call(AT.IsCavePathCurrent,snapshot.path) or call(AT.DoesPublishedWaypointMatch,snapshot.path,openOwner,rawChart)
         if pad and match==true and clean(current) and type(current)=="table"
             and call(AT.IsActiveTownServiceWaypoint,current)==true then
             pad.town=call(captureControllerTownWalk,pad,snapshot.path,current,rawChart,openOwner)
@@ -4203,7 +4266,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     local calculating=status=="planning" or status=="replan" or status=="loading"
     local guide=finite(nav) and nav==quest and kind=="guide"
     local turnIn=not waypoint and call(AT.IsQuestTurnInNavigation,quest)
-    if not walk and not flight and status~="cave_staging" and not calculating then
+    if not walk and not flight and not bearing and status~="cave_staging" and not calculating then
         AT.HideWorldQuestRoute("no walking geometry")
         return
     end
@@ -4221,14 +4284,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         return
     end
     local child
-    if kindOnMap==(kinds and kinds.Micro or 5) then
-        if walk and status=="routed" and not (pad or mw or chartInk or modeInk) then
+    if kindOnMap==(kinds and kinds.Micro or 5) or kindOnMap==(kinds and kinds.Dungeon or 4) then
+        if layered and walk and not (pad or mw or chartInk or modeInk) then
+            child=call(stockChartInk.layeredChild,map,id,snapshot)
+        elseif kindOnMap==(kinds and kinds.Micro or 5) and walk and status=="routed" and not (pad or mw or chartInk or modeInk) then
             child=call(stockChartInk.outdoorChild,map,id,parentOnMap,snapshot,quest,kind)
         end
-        if not child then suspendWorldProjection("outdoor chart unavailable");return end
-    elseif kindOnMap==(kinds and kinds.Dungeon or 4) then
-        AT.HideWorldQuestRoute()
-        return
+        if not child then suspendWorldProjection("interior chart unavailable");return end
     end
     local nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable
     if not pad then nextStitch,ownCanvas,ownPort,pinLevel,ownUnavailable=openMapSurface(map,r~=nil) end
@@ -4798,7 +4860,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 if (edge or outside) and not checkedOpenMapEdge(edgeScope,path.waypoints[i],path.waypoints[i+1],
                     a,b,u,v,startX,startY) then
                     flush()
+                elseif layered and path.waypoints[i+1].advisoryFromPrevious then
+                    flush()
+                    local sx,sy=startX+(u-startX)*.25,startY+(v-startY)*.25
+                    local tx,ty=startX+(u-startX)*.75,startY+(v-startY)*.75
+                    if line(used+1,w,h,sx,sy,tx,ty,turnIn,artScale,"layer_advisory") then used=used+1 end
                 elseif u~=startX or v~=startY then
+                    if layered then flush() end
                     local extends=false
                     if headX and tailX==startX and tailY==startY then
                         local dx,dy=tailX-headX,tailY-headY
@@ -4832,7 +4900,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             stockWitness=window.current
         end
         if used>0 then
-            text=(path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
+            text=(path.transitLeg and "WALK TO TRANSIT  |  DOTTED = NEXT TERRAIN POINT" or path.caveLayered and "MULTI-LEVEL WALK  |  DOTTED = NEXT TERRAIN POINT" or path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
                 or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
             if path.swApproach or path.current71542Approach then
                 text="VERIFIED APPROACH ONLY  |  FINAL WALK UNVERIFIED"
@@ -4858,6 +4926,19 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         end
     else
         projectedPath,projectedMap,points=nil,nil,nil
+    end
+    if bearing and not walk and not flight and call(snapshot.current)==true then
+        local a,b=snapshot.origin,snapshot.selected
+        local ax,ay=project(a.map,a.x,a.y,id,false)
+        local bx,by=project(b.map,b.x,b.y,id,false)
+        if ax and bx then
+            for i=0,7 do
+                local t,u=i/8,(i+.45)/8
+                if line(used+1,w,h,ax+(bx-ax)*t,ay+(by-ay)*t,ax+(bx-ax)*u,ay+(by-ay)*u,turnIn,artScale,"direct_bearing") then used=used+1 end
+            end
+            if used>0 then text="DIRECT BEARING ONLY  |  NO WALK ROUTE" end
+        end
+        if call(snapshot.current)~=true then suspendWorldProjection("bearing target changed");return end
     end
     if used==0 and calculating then
         local _,provenance
@@ -4936,7 +5017,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             if not finite(q) or q~=quest or not clean(source) or source~=pad.autoSource or not finite(epoch) or epoch~=pad.epoch
                 or not rawequal(AT.char,pad.character) or not rawequal(AT.db,pad.settings)
                 or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
-                or call(UnitFactionGroup,"player")~=pad.side or not controllerWalkPhase()
+                or call(UnitFactionGroup,"player")~=pad.side or not (controllerWalkPhase() or layered and call(AT.IsCavePathCurrent,snapshot.path)==true)
                 or call(AT.GetWalkingTravelSuspension)~=nil or call(pad.api.Showing)~="pad"
                 or call(pad.auto)~=true then
                 suspendWorldProjection("OpenMap controller objective changed")
@@ -4951,13 +5032,13 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             if not finite(q) or q~=quest or source~="waypoint" or not finite(epoch) or epoch~=pad.epoch
                 or not clean(p) or type(p)~="table" or not finite(p.map) or not fraction(p.x,p.y)
                 or p.map~=snapshot.selected.map or p.x~=snapshot.selected.x or p.y~=snapshot.selected.y
-                or call(AT.DoesPublishedWaypointMatch,snapshot.path,o,rawChart)~=true
+                or not (layered and call(AT.IsCavePathCurrent,snapshot.path)==true or call(AT.DoesPublishedWaypointMatch,snapshot.path,o,rawChart)==true)
                 or not (pad.town and call(pad.town)==true
                     or pad.scopedStock and not o and rawChart==p.map and call(pad.scopedStock)==true
                     or not pad.town and not pad.scopedStock and controllerPinOwner(p,o,rawChart))
                 or not rawequal(AT.char,pad.character) or not rawequal(AT.db,pad.settings)
                 or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false
-                or call(UnitFactionGroup,"player")~=pad.side or not controllerWalkPhase()
+                or call(UnitFactionGroup,"player")~=pad.side or not (controllerWalkPhase() or layered and call(AT.IsCavePathCurrent,snapshot.path)==true)
                 or call(AT.GetWalkingTravelSuspension)~=nil or call(pad.api.Showing)~="pad"
                 or pad.authoredStand and call(pad.authoredStand)~=true then
                 suspendWorldProjection("OpenMap controller route changed")
@@ -5072,10 +5153,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         suspendWorldProjection("world-map placement or ground changed during preview recovery")
         return
     end
-    if flight then legend:SetTextColor(.62,.88,1)
+    if bearing then legend:SetTextColor(.42,.65,.94)
+    elseif flight then legend:SetTextColor(.62,.88,1)
     elseif waypoint then legend:SetTextColor(.40,.75,1)
     elseif turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end
-    worldRouteDisplay=used>0 and ("walking path ("..(pad and "OpenMap controller" or m and "MapWise" or stitch and "OpenMap" or "Blizzard")..")")
+    worldRouteDisplay=used>0 and ((bearing and "direct bearing only (" or "walking path (")..(pad and "OpenMap controller" or m and "MapWise" or stitch and "OpenMap" or "Blizzard")..")")
         or walk and "path outside view or projection unavailable"
         or pad and pad.caveLabel and "cave staging (OpenMap controller)"
         or flight and "travel advice only"

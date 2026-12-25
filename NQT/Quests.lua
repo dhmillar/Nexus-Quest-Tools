@@ -4867,7 +4867,7 @@ function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
     local split,point=readSplitObjective(id,ctx,source)
     if split then return id,point and {point} or {},{},point,true end
     local targets, seen, backups = {}, {}, {}
-    local function capture(x, y, otherMap, into)
+    local function capture(x, y, otherMap, into, evidence)
         if not xyValid(x, y) then return end
         local useMap = otherMap or mapID
         if (source=="nearby" or source=="nearby-turn-in" or source=="watched")
@@ -4883,14 +4883,14 @@ function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
         if seen[key] then return end
         seen[key] = true
         into=into or targets
-        into[#into+1] = {map=useMap, x=x, y=y}
+        into[#into+1] = {map=useMap, x=x, y=y, destinationEvidence=evidence or (into==backups and "recorded-approach" or "resolved-target")}
     end
     -- An explicitly tracked Level Guide giver is a distinct destination.
     -- Never walk to a native objective for an unaccepted guide quest.
     if source=="guide" then
         local ok,q,m,x,y=pcall(AT.GetLevelGuideRoutePoint)
         if ok and validID(q) and q==id and validID(m) and zoneID(m)==m and zoneID(mapID)==mapID and call(IsInInstance)~=true then
-            capture(x,y,m)
+            capture(x,y,m,nil,"guide-giver")
             -- A source-specific world object may sit outside an exact walk cell.
             -- Keep its native/chart location as the destination pin. An alternate
             -- is usable only for this witness and with the same object and chart.
@@ -4915,9 +4915,9 @@ function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
         if not m then
             if source=="turn-in" and AT.CaptureCurrentDirectQuestOwner(id,"order",true) then return id,targets,backups end
             m,x,y=liveMovingHandIn(id,mapID,ctx)
-            if m then capture(x,y,m);if targets[1] then targets[1].liveFinisher=true end;return id,targets,backups end
+            if m then capture(x,y,m,nil,"live-finisher");if targets[1] then targets[1].liveFinisher=true end;return id,targets,backups end
         end
-        if m then capture(x,y,m) end
+        if m then capture(x,y,m,nil,"resolved-hand-in") end
         -- Only an independently verified same-quest turn-in near the native
         -- destination can back up a hand-in. Never substitute an objective.
         if #targets>0 and not roamingTurnIn(id) and completed(id) and call(Q.IsOnQuest,id)==true
@@ -5074,9 +5074,9 @@ function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
             end
             if normalized then
                 local count=#targets
-                capture(normalized.x,normalized.y,normalized.map)
+                capture(normalized.x,normalized.y,normalized.map,nil,"native-child-objective")
                 if #targets>count then targets[#targets].nativeChildObjective={map=m,x=x,y=y} end
-            else capture(x,y,m) end
+            else capture(x,y,m,nil,"native-objective") end
         end
     end
     if AT.GetNativeQuestRoutePointForMap then
@@ -5162,15 +5162,15 @@ function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
             nativeA.dunemaulSelected=dunemaul
         elseif not oldA or credit[5472]~=true then oldA=nil end
     else oldA=nil end
-    for _,p in ipairs(localSpots or {}) do capture(p[2],p[3],p[1],into) end
+    for _,p in ipairs(localSpots or {}) do capture(p[2],p[3],p[1],into,"recorded-objective") end
     if explicit and #(localSpots or {})==0 then
         for _,p in ipairs(nearbyObservedObjectiveSpots(ctx,offZone,seen) or {}) do
-            capture(p[2],p[3],p[1],into)
+            capture(p[2],p[3],p[1],into,"recorded-objective")
         end
     end
     if #targets==0 and #backups==0 then
         local m,x,y=liveQuestMonster(id,mapID,ctx)
-        if m then capture(x,y,m);if targets[1] then targets[1].liveObjective=true end end
+        if m then capture(x,y,m,nil,"live-objective");if targets[1] then targets[1].liveObjective=true end end
     end
     local function rank(a,b)
         if a.map~=b.map then
@@ -5188,6 +5188,125 @@ function AT.GetFocusedQuestRouteTargets(mapID,priorDunemaul)
     end
     return id,targets,backups,automaticAuthority
 end
+-- Read-only destination contract for multi-layer consumers. Existing native,
+-- documented objective, ready receiver and guide admission checks remain the
+-- sole coordinate authorities; a 2-D candidate carries no implicit floor.
+do
+    local serial,last=0,nil
+    local sources={selected=true,watched=true,hud=true,order=true,nearby=true,
+        ["nearby-turn-in"]=true,["turn-in"]=true,guide=true,waypoint=true}
+    local function copyCandidates(points,approach)
+        local list={}
+        if type(points)~="table" then return list end
+        -- The layered consumer can defer oversized sets instead of quietly
+        -- selecting an incomplete subset of the native/catalog destinations.
+        if #points>512 then return nil end
+        for _,p in ipairs(points) do
+            local m,x,y=field(p,"map"),field(p,"x"),field(p,"y")
+            if validID(m) and xyValid(x,y) then
+                local evidence=field(p,"destinationEvidence")
+                if not isType(evidence,"string") then evidence=approach and "recorded-approach" or "existing-route-target" end
+                local row={map=m,x=x,y=y,evidence=evidence,approach=approach==true}
+                -- Only the existing reciprocal child-objective normalization
+                -- is allowed to carry the raw native child chart. A generic
+                -- parent projection does not identify a lower layer.
+                local child=field(p,"nativeChildObjective")
+                local raw,u,v=field(child,"map"),field(child,"x"),field(child,"y")
+                if evidence=="native-child-objective" and validID(raw) and xyValid(u,v) then
+                    row.nativeChart,row.nativeX,row.nativeY=raw,u,v
+                elseif evidence=="native-objective" and field(call(M and M.GetMapInfo,m),"mapType")==5 then
+                    row.nativeChart,row.nativeX,row.nativeY=m,x,y
+                end
+                list[#list+1]=row
+            end
+        end
+        return list
+    end
+    local function signature(points)
+        local out={}
+        for _,p in ipairs(points) do
+            local raw=p.nativeChart and string.format(":%d:%.17g:%.17g",p.nativeChart,p.nativeX,p.nativeY) or ""
+            out[#out+1]=string.format("%d:%.17g:%.17g:%s",p.map,p.x,p.y,p.evidence)..raw
+        end
+        table.sort(out)
+        return table.concat(out,"|")
+    end
+    local function read(mapID)
+        local db,char=AT.db,AT.char
+        if not (type(db)=="table" and db.enabled~=false and db.showQuestRoute~=false
+            and validID(mapID)) then return end
+        local nav=AT.GetWalkingNavigationID or AT.GetQuestNavigationID
+        local id,source=call(nav)
+        if not (isType(source,"string") and sources[source]
+            and (validID(id) or source=="waypoint" and id==-1)) then return end
+        local chart=call(M and M.GetBestMapForUnit,"player")
+        if not validID(chart) then return end
+        local phase=source=="waypoint" and "pin" or source=="guide" and "pickup"
+            or AT.IsQuestTurnInNavigation(id) and "turn-in" or "objective"
+        local x,y,pinGuard,pinIdentity
+        if phase=="pin" then
+            local p,guard,key=call(AT.CaptureNavigationWaypointOwner)
+            if p and type(guard)=="function" then
+                x=copyCandidates({p},false);y={};pinGuard,pinIdentity=guard,key
+            else x,y={},{} end
+        else
+            local q,a,b=call(AT.GetFocusedQuestRouteTargets,mapID)
+            if q~=id then return end
+            x,y=copyCandidates(a,false),copyCandidates(b,true)
+        end
+        local currentQuest,currentSource=call(nav)
+        local currentPhase=source=="waypoint" and "pin" or source=="guide" and "pickup"
+            or AT.IsQuestTurnInNavigation(id) and "turn-in" or "objective"
+        if currentQuest~=id or currentSource~=source or currentPhase~=phase
+            or db~=AT.db or char~=AT.char or nav~=(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
+            or M~=C_Map or chart~=call(M and M.GetBestMapForUnit,"player") then return end
+        return {id=id,source=source,phase=phase,map=mapID,chart=chart,
+            candidates=x or {},approaches=y or {},oversize=x==nil or y==nil,
+            db=db,char=char,nav=nav,resolve=AT.GetFocusedQuestRouteTargets,
+            side=call(UnitFactionGroup,"player"),guid=call(UnitGUID,"player"),
+            build=select(2,call(GetBuildInfo)),log=Q,stock=S,maps=M,
+            pinGuard=pinGuard,pinIdentity=pinIdentity,
+            fingerprint=signature(x or {}).."/"..signature(y or {})}
+    end
+    local function same(a,b)
+        return a and b and a.id==b.id and a.source==b.source and a.phase==b.phase
+            and a.map==b.map and a.chart==b.chart and a.db==b.db and a.char==b.char
+            and a.nav==b.nav and a.resolve==b.resolve and a.log==b.log and a.stock==b.stock
+            and a.maps==b.maps and a.side==b.side and a.guid==b.guid and a.build==b.build
+            and a.fingerprint==b.fingerprint and a.oversize==b.oversize
+            and a.pinIdentity==b.pinIdentity
+    end
+    function AT.CaptureActiveNavigationTarget(mapID)
+        local r=read(mapID)
+        if not same(last,r) or last and last.pinGuard and call(last.pinGuard)~=true then serial=serial+1 end
+        last=r
+        if not r then return end
+        local generation=serial
+        local function current()
+            if serial~=generation or r.oversize or #r.candidates==0
+                or r.log~=C_QuestLog or r.stock~=C_SuperTrack or r.maps~=C_Map
+                or r.pinGuard and call(r.pinGuard)~=true then return false end
+            local next=read(mapID)
+            return serial==generation and same(r,next)
+        end
+        -- No returned tables expose owner internals or mutate solver inputs.
+        -- The closure keeps the private witness even when a caller edits its
+        -- candidate copies. A read-only inspection never accepts a quest.
+        local function publicList(points)
+            local result={}
+            for i,p in ipairs(points) do
+                result[i]={map=p.map,x=p.x,y=p.y,evidence=p.evidence,approach=p.approach,
+                    nativeChart=p.nativeChart,nativeX=p.nativeX,nativeY=p.nativeY}
+            end
+            return result
+        end
+        return {id=r.id,source=r.source,phase=r.phase,map=r.map,chart=r.chart,
+            candidates=publicList(r.candidates),approaches=publicList(r.approaches),
+            requestID=generation,reason=r.oversize and "CANDIDATE_LIMIT" or #r.candidates==0 and "NO_TARGET" or nil,
+            current=current}
+    end
+end
+
 function AT.GetFocusedQuestRoutePoint()
     local focus,source = AT.GetQuestNavigationID()
     if source=="guide" then return AT.GetLevelGuideRoutePoint() end
