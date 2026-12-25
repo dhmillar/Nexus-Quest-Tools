@@ -1,15 +1,12 @@
-# Nexus Quest Tools 1.5.2361 — WoW Forever
+# Nexus Quest Tools 1.5.2362 — WoW Forever
 
-## Corpse nameplates
-- Hide the native dedicated cast-bar artwork on confirmed dead creatures, so the native interrupt animation cannot reappear under the loot icon.
-- Suppress the exact Plater primary and optional secondary cast displays on death, including late Show/SetShown and spell-event refreshes. Live interrupts and subsequent real casts on reused nameplates remain intact.
-- Only positively-owned, unprotected visual parts are affected; no targeting, looting, stock unit-frame visibility changes, protected access or secret data.
+## Leveling stability — restricted auras and Edit Mode
+- Stop indexed/spell aura queries before Blizzard rejects restricted or unreadable aura data; preserve normal permitted buff and pet behavior.
+- Isolate Nexus Quest presentation from native objective tracker Edit Mode layout callbacks on current Forever builds. Owned visual suppression/restoration remains event-driven, without re-entering the stock layout update.
+- Harden the Scarlet quest guide's aura detection under the same public access contract.
 
-## Gatherer
-- Replace the arrow, circle, and triangle with crisp original 512px shape tiles in 1024px transparent RGBA atlases. Distinct core, highlight and soft additive glow preserve legibility across terrain.
-- All three selectable markers now glow and subtly pulse. Existing size, color, offset and bouncing-arrow controls are kept; the settings preview shares the same rendering.
-- Three reusable texture regions per marker replace dozens of line regions. Profession detection and native node visibility remain unchanged.
+Offline regressions exercise the reported warning's native call chain and restricted, unknown and readable aura states. No actual WoW client or SavedVariables accessed.
 
 ## Verification
-- 176 paths, 145 Lua 5.1 modules compile, deterministic archive and reversible byte-exact binary patch.
-- 199,268 offline checks. Actual corpse renderer and Gatherer entry points, 18 full-catalog profiles, prior feature regressions. No actual WoW client or SavedVariables accessed.
+- 176 files, 145 Lua 5.1 modules compile, deterministic bytes and reversible patch.
+- 1,400 passing focused and retained assertions; five dedicated baseline failures turn green. Identical pre-existing mock failures were not counted.
