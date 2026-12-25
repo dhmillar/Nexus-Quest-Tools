@@ -1,18 +1,15 @@
-# Nexus Quest Tools 1.5.2351 — WoW Forever
+# Nexus Quest Tools 1.5.2352 — WoW Forever
+
+## Auto Macro and nameplates
+- Restored the four missing targeting settings and all eight native raid marker choices on the Auto Macro tab. Keep only the Place Target Macro action, which places the existing Auto Track character macro. Existing macros and bindings are preserved.
+- Added Corpse Loot Icons (Nameplates, on by default): dead creature health artwork is replaced by a larger native loot icon (42 px, 24–64 adjustable) where native public loot status and editable nameplates permit. The marker disappears after looting; living mobs and raid markers are untouched.
 
 ## Level Guide
-- Forecast reachable quest-chain XP dynamically; account for prerequisite time once, faction/race/class/level restrictions, completed quests, carried materials and verified prerequisite order.
-- Rank zones by feasible XP rate and next-level coverage, with current and later payouts separated; exclude cities as leveling destinations while preserving quest-chain XP.
-- Correct chain eligibility and timing across Darkshore/Ashenvale, Silverpine, Arathi, Hillsbrad, Blackrock Depths, Uldaman, Wetlands, Dun Morogh, Stranglethorn, and six racial flight-training series.
-- Preserve explicit uncertainty for unassigned random branches, missing source data and unsupported time estimates. Forecasts do not create a pickup or route.
-- Refine the level-guide atlas and preview: reveal supported chart art, handle cold or delayed map data, display travel estimates and material requirements, and refresh the plan dynamically.
-
-## Interface and compatibility
-- Defer XP-bar and quest-tracker native presentation changes until Blizzard's Edit Mode layout pass settles; restore native presentation while editing. This is a compatibility mitigation for reported new-character Lua warnings, not a confirmed resolution of every Blizzard/third-party warning.
-- Avoid overlapping minimap labels and improve route/flight refresh, gear and weapon-skill settling, gathering markers, kill-to-level cleanup, and NPC service overlays.
+- Calculate a travel-adjusted XP/hour ranking using ordinary live chart transforms, current player position and recorded eligible quest starters, separate from the raw quest payout and time totals. The next-level comparison includes the one-time approach cost. Transfers without a dependable approach estimate stay clearly labeled instead of being assumed free.
+- Correct Alliance and Horde Onyxia attunement branches, optional Gnomeregan referrals, Krol'dok follow-ups, and faction-specific Shen'dar progression. Include only the accessible Zephras starter cohort, respecting character-specific access evidence, without assuming account ownership.
+- Continue to account for eligible regular and dungeon quests, future/deferred work, exact faction and prerequisite rules, inventory and travel time. Estimates do not grant an offer or route.
 
 ## Verification
-- All 171 package paths preserved; 143 Lua 5.1 files compile.
-- 117,377 retained, 9,673 focused and 31,928 extended offline assertions, 17 module suites, 12 full-catalog character profiles, and feature-specific red/green and UI tests passed.
-- No live WoW client, SavedVariables or saved Edit Mode layouts were accessed. No Questie code or layout changes.
-
+- 173 add-on files; all 145 Lua 5.1 modules compile. Deterministic ZIP and reversible source patch verified.
+- 117,377 retained + 9,673 focused + 31,928 extended offline assertions; direct feature and actual UI regression tests passed. 18 full-catalog profiles preserve 43,603 quest-payout instances and raw quest/prerequisite effort across the travel-ranking change; all six Skyborne examples recommend their current starter island instead of a remote mainland.
+- No actual game client or SavedVariables accessed. Native accessibility and loot behavior still require the player's own live test.
