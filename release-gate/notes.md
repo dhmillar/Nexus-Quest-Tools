@@ -1,21 +1,25 @@
-# Nexus Quest Tools 1.5.2375 — WoW Forever
+# Nexus Quest Tools 1.5.2376 — WoW Forever
+
+## Performance and navigation
+- Removed obsolete survey data from the current client build; approximately 28.6 MB less retained Lua memory in the offline benchmark.
+- In-flight walking computations now rest while travel is active. Confirmed taxi or flying state uses light checks and resumes normal routing after landing, a new map or an explicit update.
+- Automatic proximity ranking pauses during flight and resumes on landing. Offline: 201 to 13 full route refreshes and 40 to 0 automatic proximity scans per minute.
+- Released unused decoded walking and cave caches when flight begins; removed straight-line routing fallback. No walking route is drawn through terrain when a path cannot be established.
+- Improved exact current cave objective matching for Goldtooth, Supervisor Fizsprocket, Fizsprocket's Notes, and Stormrage Barrow Den relics, including stale markers and native interior chart targets.
+- Added 28 source-backed flight-time itineraries and corrected flight timer recovery.
+
+## Nameplates, bags and character
+- Fixed friendly health bars reappearing through native nameplate refresh, changed health-bar hooks, and recycled frames.
+- Named friendly-pet display now suppresses unlisted other players' pet bars, while preserving the player's own enabled pet display and configured matches.
+- Improved quest-item tooltip, badge and trainer notification recovery. Stale item advice is hidden, and updating trained action-bar spell ranks still requires the player's affirmative click.
+- Improved Gatherer recovery, character stats, quest countdown and party-tooltip timers.
 
 ## Level Guide
-- Improved class eligibility, faction-aware quest chains and story-zone attribution. Fixed cross-region referrals, misleading current XP estimates and paid chain/item progression.
-- 25 character profiles compared; 274 incorrect class entries removed, 114 story/referral entries placed in their correct zones, 46 incorrect current-XP entries removed.
-
-## Routing and travel
-- Preserved pending walking paths and exact quest/marker ownership when native map coordinates briefly disappear.
-- Improved lift, portal and flight landing recovery. Stale or conflicting destinations do not advance an unrelated route; valid projection resumes the route.
-
-## Character, bags and UI
-- Hardened player and pet XP updates, character-stat observer recovery, smart buffs, nearby services and the action-bar rank-up confirmation. Existing spell updates still require the user's own confirmation.
-- Improved friendly nameplates so temporarily refused native artwork can recover without repeatedly creating new frames. Native art remains visible if the replacement cannot be drawn.
-- Gatherer markers retain the solid marker when an optional glow update is refused and recover the effect through existing updates.
-- Shatterspear Trolls no longer display a modeled positive XP award; actual observed native XP remains authoritative.
-- Quest-item tooltips recognize four additional useful reward items and three exact replaceable lore copies, with conservative keep advice when evidence is missing. No automatic item deletion.
+- Corrected additional class and faction quest identities and zone attribution, and excluded inaccessible or inactive event opportunities from current rankings.
+- Updated 501 exact current-build reward records, including two previously missing reward records and Return the Statuette item choices.
+- Current quest, reward and route updates retain separate future XP and optimal-current XP forecasts.
 
 ## Offline verification
-- 14 functional modules updated; 419 package files and all 374 Lua 5.1 modules checked.
-- 25 Guide profiles, 27 routing scenarios, 38 general scenarios, 8 Gatherer scenarios, and a 140-player native-mock nameplate stress test. 14,000 health events without new nameplate art allocation.
-- Fresh integrated offline tests on reconstructed source; actual game client not accessed.
+- 20 functional modules updated; 419 package files and all 374 Lua 5.1 modules checked.
+- 13 integrated terrain-routing regression suites, 13 friendly-nameplate scenarios, 10 pet-filter scenarios and a 140-player/14,000-health-event stress regression passed in offline mocks.
+- Actual WoW client not accessed; live memory savings and frame-rate improvement require player testing.
