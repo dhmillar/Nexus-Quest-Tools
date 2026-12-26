@@ -387,7 +387,72 @@ local function currentRaidSoloMember(id,result,zone)
     for i=1,#activities do if field(freshIDs,i)~=activities[i] then return end end
     return leader,leader,true
 end
-local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeonZone)
+-- Native 71619 LfgSearchResultPlayerInfo.name/areaName are nullable.
+-- A current indexed sole member or explicit leader record identifies the
+-- row without inventing a name/zone from class, activity or world data.
+local function observedMemberField(record,key)
+    if not public(record) or type(record)~="table" then return nil,false end
+    local ok,value=pcall(function()return record[key]end)
+    if ok and public(value) then return value,true end
+    return nil,false
+end
+local function displayMember(record,name)
+    local actual,known=observedMemberField(record,"name")
+    local leader,leaderKnown=observedMemberField(record,"isLeader")
+    local leaver,leaverKnown=observedMemberField(record,"isLeaver")
+    return known and (actual==nil or clean(actual,100)==name)
+        and leaderKnown and leader==true and leaverKnown and leaver==false
+end
+local function displayArea(record)
+    local value,known=observedMemberField(record,"areaName")
+    if not known then return nil,false end
+    if value==nil or value=="" then return nil,true end
+    local area=clean(value,180)
+    return area,area~=nil
+end
+local function missingSoloArea(id,result,member,name)
+    -- Only an ordinary absent area on the exactly current native sole
+    -- player warrants one direct leader read. Do not substitute against
+    -- a denied, opaque, mismatching, or no-longer-current listing.
+    local version,build=call(GetBuildInfo)
+    local api,chat=C_LFGList,C_ChatInfo
+    if version~="1.60.1" or tonumber(build)~=71619 or not public(api) or type(api)~="table"
+        or not public(chat) or type(chat)~="table" then return end
+    local get,check,fresh=api.GetSearchResultLeaderInfo,chat.InChatMessagingLockdown,api.GetSearchResultInfo
+    local function readable()
+        return type(get)=="function" and public(get) and type(check)=="function" and public(check)
+            and type(fresh)=="function" and public(fresh) and C_LFGList==api and C_ChatInfo==chat
+            and api.GetSearchResultLeaderInfo==get and api.GetSearchResultInfo==fresh
+            and chat.InChatMessagingLockdown==check and call(check)==false
+    end
+    if not readable() or not displayMember(member,name)
+        or field(result,"searchResultID")~=id or clean(field(result,"leaderName"),100)~=name
+        or field(result,"numMembers")~=1 or field(result,"hasSelf")~=false
+        or field(result,"isDelisted")~=false or field(result,"censored")~=false then return end
+    local guid=clean(field(result,"partyGUID"),128)
+    local ids=field(result,"activityIDs")
+    if not guid or type(ids)~="table" or #ids<1 or #ids>96 then return end
+    local activities={}
+    for i=1,#ids do
+        local activity=field(ids,i)
+        if type(activity)~="number" or activity<=0 or activity%1~=0 then return end
+        activities[i]=activity
+    end
+    local leader=call(get,id)
+    if not readable() or not displayMember(leader,name)
+        or clean(field(leader,"name"),100)~=name then return end
+    local area=displayArea(leader)
+    if not area then return end
+    local latest=call(fresh,id)
+    local latestIDs=field(latest,"activityIDs")
+    if not readable() or field(latest,"searchResultID")~=id or field(latest,"partyGUID")~=guid
+        or field(latest,"leaderName")~=name or field(latest,"numMembers")~=1 or field(latest,"hasSelf")~=false
+        or field(latest,"isDelisted")~=false or field(latest,"censored")~=false
+        or type(latestIDs)~="table" or #latestIDs~=#activities then return end
+    for i=1,#activities do if field(latestIDs,i)~=activities[i] then return end end
+    return area
+end
+local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeonZone,displayFields)
     local result=call(C_LFGList.GetSearchResultInfo,id)
     local count=field(result,"numMembers")
     if type(count)~="number" or count<1 or (count~=1 and not includeGroups)
@@ -426,6 +491,21 @@ local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeo
     if not (choices.TANK or choices.HEALER or choices.DAMAGER) and type(assigned)=="string" and choices[assigned]~=nil then choices[assigned]=true end
     dungeons=dungeons or activityList(result,cache,category,raid,observeDungeonZone)
     if #dungeons==0 then return end
+    -- Leave filter choices and zone admission identical. The row's visible
+    -- role/location belong only to this native member or verified leader.
+    local location,displayRoles
+    if displayFields and name and not locked() and displayMember(member,name) then
+        displayRoles=choices
+        local readable
+        location,readable=displayArea(member)
+        if readable and not location then
+            if leader~=member and displayMember(leader,name) and clean(field(leader,"name"),100)==name then
+                location=displayArea(leader)
+            elseif displayFields and count==1 and not zone and leader==nil then
+                location=missingSoloArea(id,result,member,name)
+            end
+        end
+    end
     local lvl,age=field(member,"level"),field(result,"age")
     -- Display remains read-only when an optional listing packet is cold.
     -- Explicit contact needs the exact native result and party identity,
@@ -437,7 +517,8 @@ local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeo
     return {id=id,name=name or listingTitle or "",title=listingTitle,category=category or 2,solo=count==1,recoveredOnly=recoveredOnly,contactGUID=contactGUID,
         class=clean(field(member,"classFilename"),24) or "UNKNOWN",
         level=type(lvl)=="number" and lvl>=1 and lvl<=1000 and lvl or nil,
-        age=type(age)=="number" and age>=0 and age or math.huge, roles=choices,dungeons=dungeons},result
+        age=type(age)=="number" and age>=0 and age or math.huge, roles=choices,
+        displayRoles=displayRoles,location=location,dungeons=dungeons},result
 end
 local function classChoices(selectedRole,rows)
     local out,seen={"ALL"},{}
@@ -505,7 +586,7 @@ local function finderEvidence(onlyZone,category,raid,leaderHints)
         local id=field(ids,i)
         if type(id)=="number" and id>0 and not seen[id] then
             seen[id]=true
-            local row=candidate(id,cache,zone,raid or onlyZone,category,raid)
+            local row=candidate(id,cache,zone,raid or onlyZone,category,raid,nil,true)
             if row then packet.all[#packet.all+1]=row end
         end
     end
@@ -740,6 +821,7 @@ local function listingReady(row,parent)
         and observed(row,"IsShown")==true and observed(row,"IsVisible")==true
         and observed(row,"IsEnabled")==true
         and listingText(row.caption)==receipt.caption and listingText(row.activity)==receipt.activity
+        and listingText(row.roleIcons)==receipt.roleIcons and listingText(row.location)==receipt.location
 end
 local function clearListingSelection(f)
     f.selected,f.selectedIdentity=nil,nil
@@ -845,11 +927,16 @@ local function makePanel()
         b:SetSize(502,25)
         local back=b:CreateTexture(nil,"BACKGROUND");back:SetAllPoints();back:SetColorTexture(.13,.11,.15,.68)
         local hover=b:CreateTexture(nil,"HIGHLIGHT");hover:SetAllPoints();hover:SetColorTexture(.49,.34,.20,.38)
+        local icons=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+        icons:SetPoint("LEFT",b,"LEFT",8,0);icons:SetWidth(46);icons:SetJustifyH("LEFT");icons:SetWordWrap(false)
         local name=b:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-        name:SetPoint("LEFT",b,"LEFT",8,0);name:SetWidth(246);name:SetJustifyH("LEFT");name:SetWordWrap(false)
+        name:SetPoint("LEFT",b,"LEFT",60,6);name:SetWidth(194);name:SetJustifyH("LEFT");name:SetWordWrap(false)
+        local location=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+        location:SetPoint("LEFT",b,"LEFT",60,-7);location:SetWidth(194);location:SetJustifyH("LEFT");location:SetWordWrap(false)
+        location:SetTextColor(.64,.73,.76)
         local activity=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
         activity:SetPoint("LEFT",b,"LEFT",262,0);activity:SetWidth(232);activity:SetJustifyH("LEFT");activity:SetWordWrap(false)
-        b.caption,b.activity=name,activity
+        b.caption,b.activity,b.roleIcons,b.location=name,activity,icons,location
         b:SetScript("OnClick",function(self)
             local entry=self.entry
             if entry and active() then
@@ -1010,6 +1097,9 @@ repaint=function(force)
     end
     if not selected then f.selected,f.selectedIdentity=nil,nil end
     local selectedPaintFailed=false
+    -- A cached, previously public label must not survive a newly locked
+    -- result provider. Other existing filters/contact rules stay unchanged.
+    local displayReadable=not locked()
     for i,b in ipairs(f.rows) do
         local entry=rows[i+f.offset-1]
         b.entry,b.nqtListingReceipt=nil,nil
@@ -1018,10 +1108,19 @@ repaint=function(force)
             local c=RAID_CLASS_COLORS and RAID_CLASS_COLORS[entry.class]
             local first=entry.dungeons[1]
             local activity=first and (first.name..(#entry.dungeons>1 and ("  +"..(#entry.dungeons-1)) or "")) or ""
+            local icons={}
+            for _,spec in ipairs(roleTotals) do
+                if displayReadable and entry.displayRoles and entry.displayRoles[spec[1]] then
+                    icons[#icons+1]="|A:"..spec[3]..":14:14|a"
+                end
+            end
+            local roleIcons=table.concat(icons)
+            local location=displayReadable and entry.location and ((entry.solo and "At: " or "Leader at: ")..entry.location) or "Location unavailable"
             if listingWritable(b,f) and drawListingText(b.caption,name)
                 and accepted(method(b.caption,"SetTextColor"),b.caption,c and c.r or .94,c and c.g or .88,c and c.b or .81)
-                and drawListingText(b.activity,activity) and listingEnabled(b,true) and listingShown(b,true) then
-                b.nqtListingReceipt={entry=entry,caption=name,activity=activity}
+                and drawListingText(b.activity,activity) and drawListingText(b.roleIcons,roleIcons)
+                and drawListingText(b.location,location) and listingEnabled(b,true) and listingShown(b,true) then
+                b.nqtListingReceipt={entry=entry,caption=name,activity=activity,roleIcons=roleIcons,location=location}
                 b.entry=entry
             else
                 retireListingRow(b,f)
