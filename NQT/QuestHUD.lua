@@ -8186,9 +8186,27 @@ end
 -- (Gethe wow-ui-source 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac).
 -- Only inspect explicit, ordinary module presence; never call GetContentsHeight,
 -- Update, Hide, Show or any aura/layout API on the shared parent/scenario.
+function lifecycle.stockReadable(frame)
+    if not ordinary(frame) or type(frame)~="table" and type(frame)~="userdata" then return false end
+    local denied=call(frame.IsForbidden,frame)
+    return ordinary(denied) and denied==false
+end
+function lifecycle.stockWindow()
+    local locked=call(InCombatLockdown)
+    if not ordinary(locked) or locked~=false or not ordinary(C_Secrets) then return false end
+    if C_Secrets then
+        local restrictions=call(C_Secrets.HasSecretRestrictions)
+        if not ordinary(restrictions) then return false end
+        if restrictions~=false then
+            local hidden=call(C_Secrets.ShouldAurasBeSecret)
+            if not ordinary(hidden) or hidden~=false then return false end
+        end
+    end
+    return true
+end
 function lifecycle.stockParentState(module,container)
     local function object(v)return ordinary(v) and (type(v)=="table" or type(v)=="userdata") end
-    if not object(module) or not object(container) then return "cold" end
+    if not object(module) or not object(container) or not lifecycle.stockReadable(module) then return "cold" end
     local parent=call(module.GetParent,module)
     local bound=call(function()return module.parentContainer end)
     -- The exact current native SetContainer updates both witnesses.
@@ -8217,7 +8235,7 @@ local function stockQuestOnlyHeader(container,questFrame,modules,count)
     if not (is(version,"string") and version=="1.60.1" and (is(build,"string") or is(build,"number"))
         and tonumber(build)==71619 and call(InCombatLockdown)==false) then return end
     local header=call(function()return container.Header end)
-    if not (ordinary(header) and header) then return end
+    if not lifecycle.stockReadable(header) then return end
     local parent=call(header.GetParent,header)
     if not (ordinary(parent) and parent==container
         and call(header.IsForbidden,header)==false and call(header.IsProtected,header)==false) then return end
@@ -8240,11 +8258,13 @@ local function stockQuestOnlyHeader(container,questFrame,modules,count)
     return header,true
 end
 local function setStockAlpha(frame,alpha)
-    if not frame or not frame.SetAlpha then return end
-    if stockTrackerSecretBuild() and (call(InCombatLockdown)~=false
-        or call(frame.IsForbidden,frame)~=false or call(frame.IsProtected,frame)~=false) then return end
+    if not frame then return end
+    if stockTrackerSecretBuild() and (not lifecycle.stockWindow() or not lifecycle.stockReadable(frame)
+        or call(frame.IsProtected,frame)~=false or call(InCombatLockdown)~=false) then return end
+    local setter=frame.SetAlpha
+    if not is(setter,"function") then return end
     applyingOpacity[frame]=true
-    local ok,result=pcall(frame.SetAlpha,frame,alpha)
+    local ok,result=pcall(setter,frame,alpha)
     applyingOpacity[frame]=nil
     return ok and ordinary(result) and result~=false
 end
@@ -8358,6 +8378,16 @@ function AT.SyncBlizzardQuestHUD(presentationOnly)
     local questFrame,container=QuestObjectiveTracker,ObjectiveTrackerFrame
     if not ordinary(questFrame) or not ordinary(container) or not questFrame or not container then return end
     syncing=true
+    if secretTracker then
+        -- Cold native method lookup can itself fail before call() runs.
+        -- Release the re-entry flag even when a pooled frame disappears.
+        pcall(lifecycle.stockPass,questFrame,container,true,false)
+    else lifecycle.stockPass(questFrame,container,false,canChangeVisibility) end
+    syncing=false
+end
+function lifecycle.stockPass(questFrame,container,secretTracker,canChangeVisibility)
+    if secretTracker and (not lifecycle.stockWindow() or not lifecycle.stockReadable(container)
+        or not lifecycle.stockReadable(questFrame)) then return end
     -- Current Forever's EditMode anchor callbacks call the shared
     -- ObjectiveTrackerFrame:Update, which can reach the native scenario
     -- Maw aura query. Never attach scripts or method hooks to that native
@@ -8389,7 +8419,7 @@ function AT.SyncBlizzardQuestHUD(presentationOnly)
         stockAlpha(container,false)
         local header,questOnly=stockQuestOnlyHeader(container,questFrame,modules,count)
         local previous=lifecycle.stockObjectiveHeader
-        if previous and previous~=header then
+        if previous and previous~=header and lifecycle.stockReadable(previous) then
             local rawHeader=call(function()return container.Header end)
             local parent=call(previous.GetParent,previous)
             if ordinary(rawHeader) and rawHeader and rawHeader~=previous
@@ -8409,7 +8439,6 @@ function AT.SyncBlizzardQuestHUD(presentationOnly)
         if previous and previous~=header and stockOpacity[previous]==nil then
             if lifecycle.stockObjectiveHeader==previous then lifecycle.stockObjectiveHeader=nil end
         end
-        syncing=false
         return
     end
     local isCollapsed=call(container.IsCollapsed,container)==true
@@ -8449,7 +8478,6 @@ function AT.SyncBlizzardQuestHUD(presentationOnly)
             stockRestore(container,isCollapsed or hasQuest~=false or other)
         end
     end
-    syncing=false
 end
 
 local partyPollCursor=0

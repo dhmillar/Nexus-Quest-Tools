@@ -1205,7 +1205,14 @@ local function shiftForms()
             end
             local form=forms[key]
             if not form then form={name=name,id=id,indices={}};forms[key]=form end
-            if key=="bear" and id==9634 then form.name,form.id=name,id end
+            if key=="bear" then
+                if id==9634 then form.name,form.id=name,id end
+                -- A client can report both Bear variants. To toggle off
+                -- use the exact current form's localized spell, not the
+                -- preferred higher-rank form from another stance slot.
+                form.stances=form.stances or {}
+                form.stances[#form.stances+1]={index=i,name=name}
+            end
             form.indices[#form.indices+1]=i
         end
     end
@@ -1220,8 +1227,8 @@ function AT.BuildSmartShiftMacro()
     local function indices(form)
         return table.concat(form.indices,"/")
     end
-    local function add(test,form)
-        clauses[#clauses+1]=test.." !"..form.name
+    local function add(test,form,toggle)
+        clauses[#clauses+1]=(test~="" and test.." " or "")..(toggle and "" or "!")..form.name
     end
     -- In water, the next native press alternates Aquatic and the
     -- preferred learned combat form, even in combat. No automatic cast.
@@ -1231,6 +1238,8 @@ function AT.BuildSmartShiftMacro()
     end
     if preferred then
         local alternate=preferred==forms.bear and forms.cat or preferred==forms.cat and forms.bear
+        local bearOnly=preferred==forms.bear and not forms.cat
+        local singleBear=bearOnly and #preferred.indices==1
         -- These travel and indoor alternatives also match the same
         -- preferred form in combat. Removing redundant combat tests
         -- preserves the native choice while saving macro-body bytes for
@@ -1244,8 +1253,25 @@ function AT.BuildSmartShiftMacro()
             condition="[noform:"..preferredIndices.."]"
         end
         if forms.aquatic then condition="[swimming,form:"..indices(forms.aquatic).."]"..condition end
-        add(condition,preferred)
-        if alternate then add("[combat,form:"..indices(preferred).."]",alternate) end
+        if singleBear then
+            -- A plain native /cast of the same active shapeshift spell
+            -- toggles it off. The ! prefix deliberately prevents that
+            -- toggle. One clause handles enter/exit, so there is no
+            -- second /cast after cancelling and no state-order race.
+            -- Aquatic keeps its earlier swimming priority, and Travel
+            -- keeps its previous entrance/exit choices when available.
+            condition=forms.travel and (condition.."[form:"..preferredIndices.."]") or ""
+            add(condition,preferred,true)
+        else
+            add(condition,preferred)
+            if bearOnly then
+                for _,stance in ipairs(preferred.stances) do
+                    add("[form:"..stance.index.."]",stance,true)
+                end
+            elseif alternate then
+                add("[combat,form:"..indices(preferred).."]",alternate)
+            end
+        end
     end
     if forms.travel then
         -- The previous travel-form condition wins before this branch.
