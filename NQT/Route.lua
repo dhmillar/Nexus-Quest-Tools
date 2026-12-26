@@ -21,6 +21,7 @@ local watchingTaxiReturn,watchingIndoorPin,watchingManualObjective=false,false,f
 local watchingVehicleExit=false
 local worldRetread
 local watchedSwitch={}
+watchedSwitch.ink={}
 
 local function ordinary(value)
     return not issecretvalue or not issecretvalue(value)
@@ -383,6 +384,8 @@ local function manualMapMetrics(map,u,v)
 end
 
 local function hide()
+    local ink=watchedSwitch.ink
+    if ink.abort then ink.abort() end
     if frame then frame:Hide() end
 end
 
@@ -1826,6 +1829,10 @@ local function anchorStroke(region,x,y,u,v)
 end
 
 local function place(line,x,y,u,v,gx,gy,gu,gv)
+    if line.atomicInk then
+        line.x,line.y,line.u,line.v,line.gx,line.gy,line.gu,line.gv=x,y,u,v,gx,gy,gu,gv
+        return
+    end
     anchorStroke(line,x,y,u,v)
     local glow=line.autoTrackGlow
     local lit=line.nqtLit and gx~=false
@@ -1840,18 +1847,18 @@ local function place(line,x,y,u,v,gx,gy,gu,gv)
     if not line.nqtShown then line:Show();line.nqtShown=true end
 end
 
-local function lineFor(i,style,alpha)
-    local line=lines[i]
-    if not line then
-        local glow=frame:CreateLine(nil,"ARTWORK")
-        glow:SetThickness(4)
-        line=frame:CreateLine(nil,"OVERLAY")
-        line:SetThickness(1.65)
-        line.autoTrackGlow=glow
-        lines[i]=line
-    end
-    if i>(lines.used or 0) then lines.used=i end
-    style=style or (scopeWaypoint and 3 or scopeTurnIn and 2 or 1)
+local function createStroke()
+    local glow=frame:CreateLine(nil,"ARTWORK")
+    glow:Hide();glow.nqtShown=false
+    glow:SetThickness(4)
+    local line=frame:CreateLine(nil,"OVERLAY")
+    line:Hide();line.nqtShown=false
+    line:SetThickness(1.65)
+    line.autoTrackGlow=glow
+    return line
+end
+
+local function styleStroke(line,style,alpha)
     if line.nqtStyle~=style or line.nqtAlpha~=alpha then
         local glow=line.autoTrackGlow
         if style==7 then line:SetColorTexture(.25,.65,1,.67)
@@ -1872,7 +1879,114 @@ local function lineFor(i,style,alpha)
         end
         line.nqtStyle,line.nqtAlpha,line.nqtLit=style,alpha,style<=4 and not alpha
     end
+end
+
+local function lineFor(i,style,alpha)
+    style=style or (scopeWaypoint and 3 or scopeTurnIn and 2 or 1)
+    local ink=watchedSwitch.ink
+    if ink.plan then
+        local spec={atomicInk=true,style=style,alpha=alpha}
+        ink.plan[i]=spec
+        return spec
+    end
+    local line=lines[i]
+    if not line then line=createStroke();lines[i]=line end
+    if i>(lines.used or 0) then lines.used=i end
+    styleStroke(line,style,alpha)
     return line
+end
+
+-- Replacement drawing is recorded first, then prepared in a bounded
+-- spare pool. Existing exact strokes are reused without native writes,
+-- and no old visible stroke is retired until all new strokes are drawn.
+-- A native exception destroys only the uncommitted spare ink.
+function watchedSwitch.ink.abort()
+    local ink=watchedSwitch.ink
+    ink.plan=nil
+    local clean=true
+    if ink.staged then
+        for _,r in ipairs(ink.staged) do
+            local a=pcall(r.Hide,r)
+            if not a then a=pcall(r.Hide,r) end
+            local g=r.autoTrackGlow
+            local b=pcall(g.Hide,g)
+            if not b then b=pcall(g.Hide,g) end
+            if a and b then
+                r.nqtShown=false;g.nqtShown=false
+                ink.spare[#ink.spare+1]=r
+            else clean=false end
+        end
+    end
+    ink.staged=nil
+    -- A native region that refuses to hide cannot safely coexist with
+    -- the prior pixels. Retire the owned frame instead of stale ink.
+    if not clean then
+        ink.retiring=true
+        if frame then call(frame.Hide,frame) end
+    end
+    return clean
+end
+function watchedSwitch.ink.begin()
+    local ink=watchedSwitch.ink
+    if ink.host~=frame or ink.ownerPool~=lines then
+        ink.spare={};ink.host=frame;ink.ownerPool=lines
+    end
+    ink.plan={};ink.staged={};ink.retiring=nil
+end
+function watchedSwitch.ink.commit(count,valid)
+    local ink=watchedSwitch.ink
+    local plan=ink.plan
+    if not plan then return true end
+    if not finite(count) or count<=0 or count>minimapScanBudget*2+2 then ink.abort();return false end
+    local nextLines,retained,free={}, {},ink.spare or {}
+    -- Only spare strokes may be re-anchored. Inactive slots in the
+    -- old active pool are reclaimed after a successful commit.
+    for i=1,count do
+        local spec,old=plan[i],lines[i]
+        if not spec or not finite(spec.x) or not finite(spec.y) or not finite(spec.u) or not finite(spec.v) then
+            ink.abort();return false
+        end
+        local lit=spec.style<=4 and not spec.alpha and spec.gx~=false
+        local glow=old and old.autoTrackGlow
+        local gx,gy,gu,gv=spec.gx or spec.x,spec.gy or spec.y,spec.gu or spec.u,spec.gv or spec.v
+        if old and old.nqtShown and old.nqtStyle==spec.style and old.nqtAlpha==spec.alpha
+            and old.nqtX==spec.x and old.nqtY==spec.y and old.nqtEndX==spec.u and old.nqtEndY==spec.v
+            and glow.nqtShown==(lit and true or false)
+            and (not lit or glow.nqtX==gx and glow.nqtY==gy and glow.nqtEndX==gu and glow.nqtEndY==gv) then
+            nextLines[i]=old;retained[old]=true
+        else
+            local r=table.remove(free) or createStroke()
+            ink.staged[#ink.staged+1]=r
+            styleStroke(r,spec.style,spec.alpha)
+            place(r,spec.x,spec.y,spec.u,spec.v,spec.gx,spec.gy,spec.gu,spec.gv)
+            nextLines[i]=r
+        end
+    end
+    -- A Show failure cannot retire the previous frame. Do this before
+    -- hiding any obsolete stroke, even if the frame is already shown.
+    if type(valid)~="function" or call(valid)~=true then return false end
+    frame:Show()
+    if call(valid)~=true then return false end
+    for i=1,lines.used or 0 do
+        local r=lines[i]
+        if not retained[r] then
+            if r.nqtShown~=false then
+                if not pcall(r.Hide,r) and not pcall(r.Hide,r) then ink.retiring=true;error("route ink retirement failed") end
+                r.nqtShown=false
+            end
+            if r.autoTrackGlow.nqtShown~=false then
+                local g=r.autoTrackGlow
+                if not pcall(g.Hide,g) and not pcall(g.Hide,g) then ink.retiring=true;error("route ink retirement failed") end
+                g.nqtShown=false
+            end
+            free[#free+1]=r
+        end
+    end
+    for i=(lines.used or 0)+1,#lines do free[#free+1]=lines[i] end
+    nextLines.used=count
+    lines=nextLines;ink.ownerPool=lines;ink.spare=free
+    ink.plan,ink.staged=nil,nil
+    return true
 end
 
 local function clearLines(first)
@@ -3959,6 +4073,155 @@ local function heldTurnInReplaced(quest,point)
         and call(AT.HasReplacedNativeQuestTurnInPoint,quest,point.map,point.x,point.y)==true
 end
 
+-- Atomic route ink is allowed only with a current native owner and
+-- explicitly validated walking geometry. This is not a provider or route
+-- fallback: no old pixels survive a changed map, floor, pin, quest or
+-- projection. Ordinary live progress continues through the normal walk.
+function watchedSwitch.ink.capture(p,d)
+    local m=C_Map
+    if not (p and d and d.path and d.minimapProjection and m and d.origin and d.rawPlayerChart==d.origin.map
+        and (d.path.current71542Graph==true or d.path.caveLayered==true)
+        and not (d.metricWitness or d.coldGround or d.recoveredOrigin or d.bodyX or d.caveStaging
+            or d.path.sw71542 or d.path.explicit71427 or d.path.signedAlternative or d.path.gromgolApproach
+            or d.path.freewindApproach or d.path.measuredFloorOrigin or d.path.surveyedNarrowOrigin
+            or d.path.nearbyApproach or d.path.genericApproach or d.path.continentProjectionCarrier)
+        and not (scopeGuide or scopeTurnIn) and frame and call(frame.IsShown,frame)==true) then return end
+    local guid=call(UnitGUID,"player")
+    if not ordinary(guid) or type(guid)~="string" or guid=="" then return end
+    local bodyOK,x,y,z,w=pcall(UnitPosition,"player")
+    if not (bodyOK and finite(x) and finite(y) and finite(z) and z~=0 and (w==0 or w==1)) then return end
+    local version,build=call(GetBuildInfo)
+    if not ordinary(version) or version~="1.60.1" or not ordinary(build) or (build~=71619 and build~="71619") then return end
+    local _,epoch=call(AT.GetSignedOverviewPinEpoch)
+    p.atomicInk={frame=frame,host=Minimap,character=AT.char,settings=AT.db,side=p.faction,guid=guid,
+        nav=AT.GetWalkingNavigationID,source=selectionSource,quest=d.quest,maps=m,log=C_QuestLog,stock=C_SuperTrack,
+        body=UnitPosition,best=m.GetBestMapForUnit,position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,
+        inverse=m.GetMapPosFromWorldPos,info=m.GetMapInfo,vector=CreateVector2D,guidRead=UnitGUID,
+        build=GetBuildInfo,version=version,buildID=build,reader=AT.GetCaveWorldReaders,atlas=AT.NQTDB,epoch=epoch,
+        terrain=AT.NQTDB and AT.NQTDB.Current71542Worlds and AT.NQTDB.Current71542Worlds[w],
+        has=m.HasUserWaypoint,get=m.GetUserWaypoint,rawPin=AT.GetSelectedUserWaypoint,
+        next=C_QuestLog and C_QuestLog.GetNextWaypoint,scoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,
+        held=C_QuestLog and C_QuestLog.IsOnQuest,complete=AT.IsCompletedNativeQuestObjectivePoint,
+        x=x,y=y,z=z,world=w}
+end
+
+function watchedSwitch.ink.current(p,d,stationary)
+    local t=p and p.atomicInk
+    local old=p and p.snapshot
+    local path=old and old.path
+    local goal=old and old.selected
+    local m=C_Map
+    if not (t and path and goal and d and d.origin and d.quest==t.quest and d.rawPlayerChart==p.map
+        and d.origin.map==p.map and old.quest==t.quest and selectionSource==t.source
+        and not (scopeGuide or scopeTurnIn or d.metricWitness or d.coldGround or d.recoveredOrigin or d.bodyX or d.caveStaging)
+        and (ordinary(d.selected) and (d.selected==nil or type(d.selected)=="table"
+            and finite(d.selected.map) and frac(d.selected.x,d.selected.y)
+            and d.selected.map==goal.map and d.selected.x==goal.x and d.selected.y==goal.y))
+        and frame==t.frame and Minimap==t.host and padOpenWake.miniReady()
+        and call(frame.IsShown,frame)==true and AT.char==t.character and AT.db==t.settings
+        and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false
+        and routeFaction()==t.side and AT.GetWalkingNavigationID==t.nav and UnitGUID==t.guidRead
+        and call(t.guidRead,"player")==t.guid and m==t.maps and C_QuestLog==t.log and C_SuperTrack==t.stock
+        and UnitPosition==t.body and m.GetBestMapForUnit==t.best and m.GetPlayerMapPosition==t.position
+        and m.GetWorldPosFromMapPos==t.forward and m.GetMapPosFromWorldPos==t.inverse and m.GetMapInfo==t.info
+        and CreateVector2D==t.vector and GetBuildInfo==t.build and AT.GetCaveWorldReaders==t.reader
+        and AT.NQTDB==t.atlas and m.HasUserWaypoint==t.has and m.GetUserWaypoint==t.get
+        and AT.GetSelectedUserWaypoint==t.rawPin and AT.IsCompletedNativeQuestObjectivePoint==t.complete
+        and (not t.log or t.log.GetNextWaypoint==t.next and t.log.GetNextWaypointForMap==t.scoped and t.log.IsOnQuest==t.held)
+        and d.minimapProjection and call(t.best,"player")==p.map) then return false end
+    local version,build=call(t.build)
+    if not ordinary(version) or not ordinary(build) or version~=t.version or build~=t.buildID
+        or not rawequal(t.terrain,t.atlas and t.atlas.Current71542Worlds and t.atlas.Current71542Worlds[t.world]) then return false end
+    local q,source=call(t.nav)
+    if not finite(q) or q~=t.quest or not ordinary(source) or source~=t.source or call(AT.GetWalkingTravelSuspension)~=nil
+        or call(IsInInstance)~=false or call(IsSwimming)~=false or call(IsFlying)~=false
+        or call(IsFalling)~=false or call(UnitOnTaxi,"player")~=false
+        or call(UnitInVehicle,"player")~=false or call(UnitIsDeadOrGhost,"player")~=false then return false end
+    if scopeWaypoint then
+        local pin,owner,chart=call(t.rawPin)
+        local _,epoch=call(AT.GetSignedOverviewPinEpoch)
+        if t.source~="waypoint" or not finite(epoch) or epoch~=t.epoch or not ordinary(owner) or owner~=nil
+            or not ordinary(pin) or type(pin)~="table" or not finite(pin.map) or not frac(pin.x,pin.y)
+            or pin.map~=goal.map or pin.x~=goal.x or pin.y~=goal.y or call(t.has)~=true
+            or not path.caveLayered and call(AT.DoesPublishedWaypointMatch,path,owner,chart)~=true
+            or not path.caveLayered and call(AT.IsPublishedWaypointFloorCurrent,path,p.map)==false then return false end
+    else
+        if not (t.source=="selected" or t.source=="watched" or t.source=="hud" or t.source=="nearby" or t.source=="order")
+            or call(t.held,q)~=true or call(AT.IsQuestTurnInNavigation,q)==true
+            or call(AT.HasPriorityWaypoint)~=false or call(t.complete,q,goal.map,goal.x,goal.y)~=false then return false end
+        local G,X,Y=call(t.next,q)
+        local U,V=call(t.scoped,q,goal.map)
+        if not (finite(G) and finite(X) and finite(Y) and finite(U) and finite(V))
+            or G~=goal.map or X~=goal.x or Y~=goal.y or U~=X or V~=Y then return false end
+    end
+    local bodyOK,x,y,z,w=pcall(t.body,"player")
+    local function vectorXY(value)
+        if ordinary(value) and value then return call(value.GetXY,value) end
+    end
+    local vec=call(t.position,p.map,"player")
+    local u,v=vectorXY(vec)
+    local W,world=call(t.forward,p.map,call(t.vector,d.origin.x,d.origin.y))
+    local X,Y=vectorXY(world)
+    if not (bodyOK and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and finite(W) and w==t.world and W==w
+        and finite(X) and finite(Y) and (x-X)^2+(y-Y)^2<=.20^2
+        and finite(u) and finite(v) and u==d.origin.x and v==d.origin.y) then return false end
+    local M,position=call(t.inverse,w,call(t.vector,x,y),p.map)
+    local a,b=vectorXY(position)
+    if not finite(M) or M~=p.map or not finite(a) or not finite(b)
+        or math.abs(a-d.origin.x)>1e-6 or math.abs(b-d.origin.y)>1e-6 then return false end
+    if stationary then
+        local origin=p.minimapOrigin or p.minimapData and p.minimapData.origin
+        if not origin or origin.map~=d.origin.map or origin.x~=d.origin.x or origin.y~=d.origin.y
+            or (x-t.x)^2+(y-t.y)^2>.03^2 or math.abs(z-t.z)>.12
+            or not heldMinimapProjectionMatches(p,true) then return false end
+    end
+    if path.caveLayered then
+        if call(AT.IsCavePathCurrent,path)==true then return true end
+        -- A new suffix of the same exact immutable cave-context chain
+        -- is a visual replacement, not a new floor or navigation owner.
+        -- Never freeze the old suffix after any physical displacement.
+        local nextPath=d.path
+        return not stationary and nextPath and nextPath.caveLayered==true and path.caveContext~=nil
+            and rawequal(path.caveContext,nextPath.caveContext)
+            and call(AT.IsCavePathCurrent,nextPath)==true or false
+    end
+    if call(IsIndoors)~=false or path.current71542Graph~=true
+        or call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)~=true then return false end
+    local D=t.atlas and t.atlas.Current71542Worlds and t.atlas.Current71542Worlds[w]
+    if not D or D.navigationBuild~=71542 or D.cells~=67 then return false end
+    local read=call(t.reader,w)
+    if type(read)~="function" then return false end
+    local step=(1600/3)/D.cells
+    local mask,h=call(read,math.floor(x/step-D.tx*D.cells),math.floor(y/step-D.ty*D.cells))
+    if not (finite(mask) and mask>0 and finite(h) and math.abs(z-h)<=4) then return false end
+    if d.atomicPending then
+        -- During a replacement solve only a fresh physical pose on the
+        -- old signed source chain can authorize retaining it. No off-route
+        -- connector, projected gap or distant line may be held.
+        local points=path.waypoints
+        local segment=trimSegment or old.segment
+        if not ordinary(points) or type(points)~="table" or not finite(segment) then return false end
+        local function ground(pt)
+            if ordinary(pt) and type(pt)=="table" and finite(pt.map) and frac(pt.x,pt.y) then
+                local W,P=call(t.forward,pt.map,call(t.vector,pt.x,pt.y))
+                local X,Y=vectorXY(P)
+                if finite(W) and W==w and finite(X) and finite(Y) then return X,Y end
+            end
+        end
+        for i=math.max(1,segment-3),math.min(#points-1,segment+8) do
+            local X,Y=ground(points[i]);local A,B=ground(points[i+1])
+            if X and A then
+                local dx,dy=A-X,B-Y
+                local len=dx*dx+dy*dy
+                local f=len>0 and math.max(0,math.min(1,((x-X)*dx+(y-Y)*dy)/len)) or 0
+                if (x-X-dx*f)^2+(y-Y-dy*f)^2<=3.5^2 then return true end
+            end
+        end
+        return false
+    end
+    return true
+end
+
 local function holdPainted(quest,from)
     -- A double-blank projection was proven only for its exact active
     -- sample. Losing that proof is not permission to show stale pixels.
@@ -4881,6 +5144,17 @@ local function draw(diagnostic)
         local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
         minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
     end
+    -- During a replacement calculation a still-current prior
+    -- provider path can be re-trimmed through the normal walking
+    -- projector. Never hold a frozen past-player line, and never retain
+    -- an old path after authority/terrain/position changes.
+    local atomic=watchedSwitch.ink
+    if not d.path and (d.reason=="planning" or d.reason=="loading") and oldPaint then
+        d.atomicPending=true
+        if atomic.current(oldPaint,d,false) then
+            d.path,d.selected=oldPaint.snapshot.path,oldPaint.snapshot.selected
+        else d.atomicPending=nil end
+    end
     -- No verified route means no geometry.
     if not d.path then
         worldRetread=nil
@@ -4928,7 +5202,34 @@ local function draw(diagnostic)
         if meter then call(meter.Hide,meter) end
         minimapScale=nil
     end
-    local count,routeWait=walk(d,minimapScale,xLimit,yLimit,minimapMask)
+    local correction=oldPaint and oldPaint.snapshot and (d.atomicPending or d.path~=oldPaint.snapshot.path
+        or oldPaint.minimapData and oldPaint.minimapData.origin
+            and oldPaint.minimapData.origin.x==d.origin.x and oldPaint.minimapData.origin.y==d.origin.y)
+    local retain=correction and minimapScale and atomic.current(oldPaint,d,false)
+    if retain then atomic.begin()
+    elseif correction and frame and call(frame.IsShown,frame)==true and oldPaint.snapshot.path~=d.path then
+        local oldPath,oldGoal=oldPaint.snapshot.path,oldPaint.snapshot.selected
+        -- Retire a replaced owner or known stale provider immediately.
+        -- A layered suffix from the same source chain that cannot use the
+        -- narrow atomic proof keeps the existing normal redraw behavior.
+        local sameCave=oldPath and oldPath.caveLayered and d.path.caveLayered
+            and oldPath.caveContext and rawequal(oldPath.caveContext,d.path.caveContext)
+        if oldPaint.map~=d.origin.map or oldSource~=origin
+            or not oldGoal or not d.selected or oldGoal.map~=d.selected.map
+            or oldGoal.x~=d.selected.x or oldGoal.y~=d.selected.y
+            or oldPath and oldPath.current71542Graph and not sameCave then hide() end
+    end
+    local drawn,count,routeWait=pcall(walk,d,minimapScale,xLimit,yLimit,minimapMask)
+    if not drawn then
+        -- Ordinary progress updates reuse their existing strokes. A
+        -- transient native write failure may safely retry that same
+        -- current provider path in the same pulse, not clear it first.
+        if not atomic.plan and oldPaint and d.path==oldPaint.snapshot.path
+            and atomic.current(oldPaint,d,false) then
+            drawn,count,routeWait=pcall(walk,d,minimapScale,xLimit,yLimit,minimapMask)
+        end
+        if not drawn then error(count) end
+    end
     if routeWait=="projection" then
         painted=nil
         routeStatus=steadyStatus(routeWait,d.origin.map)
@@ -5007,13 +5308,51 @@ local function draw(diagnostic)
         hide();return
     end
     if not count then
+        atomic.abort()
         -- World-map progress continues; retain the last minimap geometry
         -- only briefly when rotation data, not the whole path, drops out.
         if not minimapAt then hide() end
         return
     end
-    clearLines(count+1)
-    frame:Show()
+    if atomic.plan then
+        local function valid()
+            if not atomic.current(oldPaint,d,false) then return false end
+            if d.path.caveLayered then return call(AT.IsCavePathCurrent,d.path)==true end
+            return call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)==true
+        end
+        local plan=atomic.plan
+        local ok,committed=pcall(atomic.commit,count,valid)
+        if not ok or not committed then
+            local retry=not atomic.retiring and valid()
+            retry=atomic.abort() and retry
+            if retry then
+                -- Retry exactly the recorded draw, not the provider.
+                -- The old ink stays visible throughout transient native
+                -- anchor/style failures, even while the player advances.
+                atomic.begin();atomic.plan=plan
+                ok,committed=pcall(atomic.commit,count,valid)
+            end
+            if not ok or not committed then
+                local canRetain=not atomic.retiring and atomic.current(oldPaint,d,true)
+                canRetain=atomic.abort() and canRetain
+                if canRetain then
+                    painted,mapRoute,travelDetail,routeStatus=oldPaint,oldPaint.snapshot,oldPaint.detail,oldPaint.status
+                    return
+                end
+                -- No surviving native projection can authorize a
+                -- world snapshot after a failed mid-commit provider or
+                -- owner check. Retire display state, not the private solve.
+                painted,mapRoute,travelDetail=nil,nil,nil
+                routeStatus=steadyStatus("position",d.origin.map)
+                hide()
+                return
+            end
+        end
+    else
+        clearLines(count+1)
+        frame:Show()
+    end
+    atomic.capture(painted,d)
 end
 
 -- A town waypoint near the other side of a wall is not an arrival if

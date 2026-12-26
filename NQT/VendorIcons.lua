@@ -198,6 +198,10 @@ local nameEntries,compactLabels,freeLabels,mutedStock={},{},{},{}
 -- compact caption's font, text geometry and optional vendor classification.
 local npcHealth={leases=setmetatable({},{__mode="k"}),hooks=setmetatable({},{__mode="k"}),
     clears=setmetatable({},{__mode="k"})}
+function npcHealth.active()
+    return AT.db and AT.db.enabled~=false
+        and (active() or AT.db.friendlyNames==true) and safe(IsInInstance)==false
+end
 local eventFrame,pollVisible,watching
 local vendorPollRetry
 local clickPool,clickElapsed,clickInUse={},0,0
@@ -417,6 +421,9 @@ end
 local function syncVendorEvents()
     if not eventFrame then return end
     local want=active()
+    local health=npcHealth.active()
+    local healthEvents={NAME_PLATE_UNIT_ADDED=true,NAME_PLATE_UNIT_REMOVED=true,
+        PLAYER_REGEN_DISABLED=true,PLAYER_TARGET_CHANGED=true,ZONE_CHANGED_NEW_AREA=true}
     local d=AT.db
     local pending=next(npcHealth.leases)~=nil or d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease or d.duplicateInteractIconLease or d.duplicateFriendIconLease)
     local cursorWanted=d and d.enabled~=false and questCursorBuild() or next(questCursorReceipts)~=nil
@@ -424,7 +431,7 @@ local function syncVendorEvents()
         QUEST_ACCEPTED=true,QUEST_TURNED_IN=true,QUEST_REMOVED=true,PLAYER_TARGET_CHANGED=true}
     for _,event in ipairs(vendorEvents) do
         if event~="PLAYER_ENTERING_WORLD" then
-            setVendorEvent(event,want or cursorWanted and shared[event] or event=="NAME_PLATE_UNIT_REMOVED" and (pendingInteraction~=nil or pendingFriend~=nil))
+            setVendorEvent(event,want or health and healthEvents[event] or cursorWanted and shared[event] or event=="NAME_PLATE_UNIT_REMOVED" and (pendingInteraction~=nil or pendingFriend~=nil))
         end
     end
     for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","PLAYER_SOFT_FRIEND_CHANGED","PLAYER_SOFT_ENEMY_CHANGED"}) do
@@ -453,7 +460,7 @@ local function syncVendorEvents()
     -- Both cursor reads can be cold at login with vendor overlays off.
     -- Keep the world-entry retry independent of the first read.
     setVendorEvent("PLAYER_ENTERING_WORLD",want or pending or (pendingInteraction~=nil or pendingFriend~=nil) or d and d.enabled~=false)
-    setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or (pendingInteraction~=nil or pendingFriend~=nil) or duplicateSupported or cursorWanted or clickInUse>0)
+    setVendorEvent("PLAYER_REGEN_ENABLED",want or health or pending or (pendingInteraction~=nil or pendingFriend~=nil) or duplicateSupported or cursorWanted or clickInUse>0)
     setVendorEvent("CVAR_UPDATE",duplicateSupported or (pendingInteraction~=nil or pendingFriend~=nil) or cursorWanted)
 end
 local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
@@ -1717,48 +1724,76 @@ function npcHealth.exact(plate,stock,unit,expected)
     local m,original=cursorMember(mixin,"OnUnitCleared")
     if not (g and type(get)=="function" and c and type(clear)=="function" and m and type(original)=="function"
         and eq(plate,"driverFrame",driver) and eq(plate,"unitFrameTemplate","NamePlateUnitFrameTemplate")
-        and eq(plate,"UnitFrame",stock) and eq(plate,"GetUnit",get) and eq(plate,"ClearUnit",clear)
+        and eq(plate,"UnitFrame",stock) and eq(plate,"ClearUnit",clear)
         and safe(stock.GetParent,stock)==plate) then return end
+    local read,public=cursorMember(plate,"GetUnit")
+    if not read or public~=nil and public~=get then return end
     local method=type(AT.NQTNativeStockClearMethod)=="function" and AT.NQTNativeStockClearMethod(stock,original)
     if type(method)~="function" or expected and expected~=method or not eq(stock,"OnUnitCleared",method) then return end
     if type(issecurevariable)=="function" and (safe(issecurevariable,plate,"UnitFrame")~=true
         or safe(issecurevariable,stock,"OnUnitCleared")~=true) then return end
+    if not eq(stock,"unit",unit) then return end
+    if public==nil then
+        -- Same exact attached child fallback already accepted by
+        -- stockBindingState; a secret/replaced getter remains rejected.
+        local tokenKnown,rawToken=cursorMember(plate,"unitToken")
+        if not tokenKnown or rawToken~=nil and rawToken~=unit then return end
+        if unit==nil or stockBindingState(plate,unit)==true then return original,method end
+        return
+    end
     local ok,value=pcall(get,plate)
-    if ok and plain(value) and value==unit and eq(stock,"unit",unit) then return original,method end
+    if ok and plain(value) and value==unit then return original,method end
 end
 function npcHealth.parts(plate,stock,visit)
     -- Exact pinned native XML: stock name is a distinct sibling of the
     -- HealthBarsContainer and PlayerLevelDiffFrame. Never mute the plate,
     -- stock name, raid/quest/soft cursor or arbitrary foreign child here.
-    local name=field(stock,"name")
-    if type(name)~="table" or safe(name.GetParent,name)~=stock then return end
-    local group,level=field(stock,"HealthBarsContainer"),field(stock,"PlayerLevelDiffFrame")
-    local bar
-    if type(group)=="table" and group~=name and safe(group.GetParent,group)==stock and cursorEditable(group) then
-        if visit(group) then return group end
-        bar=field(group,"healthBar")
-        if type(bar)=="table" and bar~=name and safe(bar.GetParent,bar)==group and cursorEditable(bar) then
-            if visit(bar) then return bar end
-            -- Native OnLoad reparents this explicit ignore-parent-alpha
-            -- selection texture to the exact health bar (not quest art).
-            local highlight=field(stock,"selectionHighlight")
-            if type(highlight)=="table" and safe(highlight.GetParent,highlight)==bar
-                and safe(highlight.GetObjectType,highlight)=="Texture" and cursorEditable(highlight,true)
-                and visit(highlight) then return highlight end
+    local nameRead,name=cursorMember(stock,"name")
+    if not nameRead or name~=nil and (type(name)~="table" or safe(name.GetParent,name)~=stock) then return end
+    local function attached(part,parent)
+        return type(part)=="table" and part~=name and safe(part.GetParent,part)==parent
+    end
+    local function texture(part,parent,ignoreOnly)
+        if attached(part,parent) and safe(part.GetObjectType,part)=="Texture"
+            and (not ignoreOnly or safe(part.IsIgnoringParentAlpha,part)==true)
+            and cursorEditable(part,true) and visit(part) then return part end
+    end
+    local group=field(stock,"HealthBarsContainer")
+    if attached(group,stock) then
+        -- A native group may be inaccessible to visual writers while an
+        -- exact named child is ordinary and editable. Never write the
+        -- protected group merely to reach that independent child.
+        if cursorEditable(group) and visit(group) then return group end
+        local bar=field(group,"healthBar")
+        if attached(bar,group) then
+            if cursorEditable(bar) and visit(bar) then return bar end
+            local found=texture(field(stock,"selectionHighlight"),bar,false)
+            if found then return found end
+            -- Pinned native XML exposes these exact health-art textures.
+            -- Independently suppress only an explicitly ignore-parent-alpha
+            -- piece; ordinary parent-following art needs no additional lease.
+            for _,key in ipairs({"barTexture","bgTexture","selectedBorder"})do
+                found=texture(field(bar,key),bar,true)
+                if found then return found end
+            end
         end
     end
-    if type(level)=="table" and level~=name and safe(level.GetParent,level)==stock and cursorEditable(level) then
-        if visit(level) then return level end
-        -- The exact native level badge has these two named art children.
-        for _,key in ipairs({"playerLevelDiffText","playerLevelDiffIcon"})do
-            local child=field(level,key)
-            if type(child)=="table" and child~=name and safe(child.GetParent,child)==level
-                and cursorEditable(child,true) and visit(child) then return child end
+    -- Retail-derived Classic layout also exposes the distinct native
+    -- LevelFrame.LevelText beside the health bar.
+    for _,key in ipairs({"PlayerLevelDiffFrame","LevelFrame"})do
+        local level=field(stock,key)
+        if attached(level,stock) then
+            if cursorEditable(level) and visit(level) then return level end
+            local children=key=="LevelFrame" and {"LevelText"} or {"playerLevelDiffText","playerLevelDiffIcon"}
+            for _,childKey in ipairs(children)do
+                local child=field(level,childKey)
+                if attached(child,level) and cursorEditable(child,true) and visit(child) then return child end
+            end
         end
     end
 end
 function npcHealth.npc(token,plate,guid)
-    return compactActive() and safe(IsInInstance)==false and combatKnown()
+    return npcHealth.active() and combatKnown()
         and type(guid)=="string" and guid:match("^Creature%-")~=nil
         and safe(UnitGUID,token)==guid and safe(UnitExists,token)==true
         and safe(UnitIsPlayer,token)==false and safe(UnitPlayerControlled,token)==false
@@ -1909,7 +1944,6 @@ function npcHealth.scan(plate,token,guid,seen)
     local base,driver=NamePlateBaseMixin,NamePlateDriverFrame
     local current=type(base)=="table" and plain(base) and type(driver)=="table" and plain(driver)
         and field(plate,"driverFrame")==driver and type(field(base,"GetUnit"))=="function"
-        and field(plate,"GetUnit")==field(base,"GetUnit")
         and field(plate,"unitFrameTemplate")=="NamePlateUnitFrameTemplate" and type(stock)=="table"
     if not current then return false end
     -- Exact stock path does not fall back to unowned generic health masks
@@ -2636,6 +2670,17 @@ local function syncCompactNames()
         for _,row in pairs(independentRaid)do if row.marker then row.marker:Hide() end end
         return
     end
+    -- Native health-only styling does not depend on caption construction,
+    -- vendor discovery or the vendor icon setting when Friendly Names
+    -- remains selected. Continue to reject unknown native ownership.
+    local exactHealthByToken={}
+    if compactActive() or npcHealth.active() then
+        for token,e in pairs(nameEntries) do
+            local guid=safe(UnitGUID,token)
+            if npcHealth.npc(token,e.plate,guid) then e.guid=guid end
+            exactHealthByToken[token]=npcHealth.scan(e.plate,token,guid,healthSeen)
+        end
+    end
     if compactActive() then
         local size=number(AT.db.friendlyNPCNameSize,7,24,10)
         local get=C_CVar and C_CVar.GetCVar or GetCVar
@@ -2672,7 +2717,7 @@ local function syncCompactNames()
                 end
                 if type(guid)=="string" then e.guid=guid end
                 local candidates={}
-                local exactHealth=friendly and npcHealth.scan(e.plate,token,guid,healthSeen)
+                local exactHealth=friendly and exactHealthByToken[token]
                 local bar=friendly and stockHealthRegions(e.plate) or nil
                 local raidRow,raidCaption
                 local name=stockNameRegion(e,candidates,true)
@@ -2931,7 +2976,7 @@ local function anchorVendor(entry,plate)
     return true
 end
 local function update(token)
-    if not active() or not tokenOK(token) then return false end
+    if not (active() or npcHealth.active()) or not tokenOK(token) then return false end
     local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
     if not plate or safe(plate.IsForbidden,plate)~=false or plate.IsVisible and safe(plate.IsVisible,plate)~=true
         or stockBindingState(plate,token)~=true then return false end
@@ -2939,7 +2984,7 @@ local function update(token)
     -- replacement is not a vendor. Also invalidate that owner's retries.
     local cached=plateCache[plate]
     if cached and cached.token and cached.token~=token then clear(cached.token) end
-    if compactActive() then
+    if compactActive() or npcHealth.active() then
         local eligible,guid=isNPC(token,true)
         if eligible then
             local name=textOnly(safe(UnitName,token))
@@ -2997,7 +3042,7 @@ end
 local function added(token)
     if not tokenOK(token) then return end
     clear(token)
-    if not active() then return end
+    if not (active() or npcHealth.active()) then return end
     -- A positively identified player cannot be a vendor or NPC label.
     -- Still evict a stale pooled NPC owner if the native anchor was recycled.
     -- This avoids two retry timers per player when a crowd comes into view.
@@ -3012,10 +3057,10 @@ local function added(token)
     update(token)
     if C_Timer and C_Timer.After then
         nativeAfter(.35,function()
-            if epochs[token]~=generation or not active() then return end
+            if epochs[token]~=generation or not (active() or npcHealth.active()) then return end
             if not update(token) and overlays[token] then clear(token);return end
             nativeAfter(1,function()
-                if epochs[token]==generation and active() then update(token) end
+                if epochs[token]==generation and (active() or npcHealth.active()) then update(token) end
             end)
         end)
     end
@@ -3088,7 +3133,7 @@ function AT.RefreshVendorIcons()
     if queueQuestCursor then queueQuestCursor() end
     for token in pairs(epochs) do clear(token) end
     syncVendorEvents()
-    if not active() or not C_NamePlate then
+    if not (active() or npcHealth.active()) or not C_NamePlate then
         syncCompactNames()
         if syncClickButtons and clickInUse>0 then syncClickButtons() end
         syncVendorEvents()

@@ -578,7 +578,57 @@ local function checkedOpenMapEdge(scope,A,B,a,b,u,v,startX,startY)
     return good
 end
 
-local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds)
+-- Native region setters normally return nil. Retry a transient refusal
+-- once, on this same region. Permanent failures still withdraw the overlay.
+function stockChartInk.write(r,fn,...)
+    local ok,result=pcall(fn,r,...)
+    if ok and result~=false then return end
+    if fn(r,...)==false then error("world route stroke refused") end
+end
+function stockChartInk.reveal(r)
+    stockChartInk.write(r,r.Show)
+    if r.IsShown and r:IsShown()~=true then
+        r:Show()
+        if r:IsShown()~=true then error("world route stroke hidden") end
+    end
+end
+-- Only sample during a dry-graph handoff, never on an unchanged
+-- contour or an ordinary leading trim. The walking owner remains
+-- responsible for certifying the path and segment.
+function stockChartInk.guardBody(path)
+    if not path.current71542Graph or lines.guard then return end
+    local x,y,z,w=call(UnitPosition,"player")
+    lines.guard={x,y,z,w,UnitPosition,C_Map,AT.CheckPublishedDryWalk,AT.GetBundledWalkingAPI}
+end
+function stockChartInk.sameBody(g)
+    local x,y,z,w=call(UnitPosition,"player")
+    return finite(x) and finite(y) and finite(z) and finite(w)
+        and x==g[1] and y==g[2] and z==g[3] and w==g[4]
+        and UnitPosition==g[5] and C_Map==g[6] and AT.CheckPublishedDryWalk==g[7]
+        and AT.GetBundledWalkingAPI==g[8]
+end
+function stockChartInk.newPair()
+    local function acquire(layer)
+        local ok,r=pcall(overlay.CreateLine,overlay,nil,layer)
+        if not ok or not r then r=assert(overlay:CreateLine(nil,layer)) end
+        r:Hide()
+        return r
+    end
+    local region=lines.partial or acquire("OVERLAY")
+    lines.partial=region
+    region.autoTrackGlow=acquire("ARTWORK")
+    lines.partial=nil
+    return region
+end
+function stockChartInk.retire(used)
+    for i=used+1,#lines do
+        local hidden=lines[i]
+        if hidden.nqtShown then
+            hidden:Hide();hidden.autoTrackGlow:Hide();hidden.nqtShown=false
+        end
+    end
+end
+local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
     local x,y,u,v=clip(ax,ay,bx,by,bounds)
     if not x or (controller and x==u and y==v)
         or not controller and (math.abs(x-u)+math.abs(y-v))<.00001 then return false end
@@ -589,7 +639,7 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds)
     -- Find the retained end once near the head, then try that same
     -- offset in constant time. Only unconsumed slots on this canvas
     -- may swap. The normal checks below still apply both exact anchors.
-    if i==1 then lines.shift=nil end
+    if i==1 then lines.shift,lines.spare=nil,1 end
     if region and region.nqtShown and (region.nqtEndX~=c or region.nqtEndY~=d) then
         local shift=lines.shift
         local last=shift or (i<=3 and 8 or 0)
@@ -604,53 +654,69 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds)
             end
         end
     end
+    if path and region and region.nqtShown then
+        -- Only the freshly projected leading start is allowed to move
+        -- on a live stroke. This keeps progress cheap on a stable walk.
+        -- All other unequal geometry is built on a hidden spare pair.
+        local trim=i==1 and lines.walkPath==path
+        if region.nqtScale~=artScale or region.nqtStyle~=style
+            or region.nqtEndX~=c or region.nqtEndY~=d
+            or not trim and (region.nqtX~=a or region.nqtY~=b) then
+            stockChartInk.guardBody(path)
+            local spare=math.max(i+1,lines.spare)
+            while lines[spare] and lines[spare].nqtShown do spare=spare+1 end
+            lines.spare=spare+1
+            local replacement=lines[spare] or stockChartInk.newPair()
+            lines[spare],lines[i]=region,replacement
+            region=replacement
+        end
+    end
+    if path and (not region or not region.nqtShown) then stockChartInk.guardBody(path) end
     if not region then
-        local glow=overlay:CreateLine(nil,"ARTWORK")
-        region=overlay:CreateLine(nil,"OVERLAY")
-        region.autoTrackGlow=glow
+        region=stockChartInk.newPair()
         lines[i]=region
     end
     local glow=region.autoTrackGlow
     if region.nqtScale~=artScale then
-        region:SetThickness(1.65/artScale)
-        glow:SetThickness(4/artScale)
+        stockChartInk.write(region,region.SetThickness,1.65/artScale)
+        stockChartInk.write(glow,glow.SetThickness,4/artScale)
         region.nqtScale=artScale
     end
     if region.nqtStyle~=style then
         if style==6 then
-            region:SetColorTexture(.42,.65,.94,.78)
-            glow:SetColorTexture(.25,.40,.70,.01)
+            stockChartInk.write(region,region.SetColorTexture,.42,.65,.94,.78)
+            stockChartInk.write(glow,glow.SetColorTexture,.25,.40,.70,.01)
         elseif style==5 then
-            region:SetColorTexture(.75,.82,.89,.86)
-            glow:SetColorTexture(.35,.40,.46,.04)
+            stockChartInk.write(region,region.SetColorTexture,.75,.82,.89,.86)
+            stockChartInk.write(glow,glow.SetColorTexture,.35,.40,.46,.04)
         elseif style==4 then
-            region:SetColorTexture(.82,.45,1,.96)
-            glow:SetColorTexture(.60,.24,1,.35)
+            stockChartInk.write(region,region.SetColorTexture,.82,.45,1,.96)
+            stockChartInk.write(glow,glow.SetColorTexture,.60,.24,1,.35)
         elseif style==3 then
-            region:SetColorTexture(.25,.65,1,1)
-            glow:SetColorTexture(.12,.43,1,.36)
+            stockChartInk.write(region,region.SetColorTexture,.25,.65,1,1)
+            stockChartInk.write(glow,glow.SetColorTexture,.12,.43,1,.36)
         elseif style==2 then
-            region:SetColorTexture(.32,1,.22,1)
-            glow:SetColorTexture(.22,.85,.14,.29)
+            stockChartInk.write(region,region.SetColorTexture,.32,1,.22,1)
+            stockChartInk.write(glow,glow.SetColorTexture,.22,.85,.14,.29)
         else
-            region:SetColorTexture(1,.85,.13,1)
-            glow:SetColorTexture(1,.64,.08,.34)
+            stockChartInk.write(region,region.SetColorTexture,1,.85,.13,1)
+            stockChartInk.write(glow,glow.SetColorTexture,1,.64,.08,.34)
         end
         region.nqtStyle=style
     end
     -- Existing lines usually retain all or most of their geometry. Avoid
     -- resetting native anchor points every refresh just to redraw them.
     if a~=region.nqtX or b~=region.nqtY then
-        glow:SetStartPoint("TOPLEFT",canvas,a,b)
-        region:SetStartPoint("TOPLEFT",canvas,a,b)
+        stockChartInk.write(glow,glow.SetStartPoint,"TOPLEFT",canvas,a,b)
+        stockChartInk.write(region,region.SetStartPoint,"TOPLEFT",canvas,a,b)
         region.nqtX,region.nqtY=a,b
     end
     if c~=region.nqtEndX or d~=region.nqtEndY then
-        glow:SetEndPoint("TOPLEFT",canvas,c,d)
-        region:SetEndPoint("TOPLEFT",canvas,c,d)
+        stockChartInk.write(glow,glow.SetEndPoint,"TOPLEFT",canvas,c,d)
+        stockChartInk.write(region,region.SetEndPoint,"TOPLEFT",canvas,c,d)
         region.nqtEndX,region.nqtEndY=c,d
     end
-    if not region.nqtShown then
+    if not path and not region.nqtShown then
         glow:Show();region:Show();region.nqtShown=true
     end
     return true
@@ -897,6 +963,7 @@ function AT.HideWorldQuestRoute(reason)
         end
     end
     if lines then
+        lines.walkPath,lines.revoked,lines.guard=nil,true,nil
         for _,line in ipairs(lines) do
             if line.nqtShown then
                 call(line.Hide,line)
@@ -4430,6 +4497,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     legend:ClearAllPoints()
     legend:SetPoint("TOP",canvas,"TOPLEFT",w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
     local used,x,y,text=0
+    lines.revoked,lines.revealed,lines.guard=nil,nil,nil
     local clippedStrokes
     local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
         and walk and #snapshot.path.waypoints<=128 and snapshot.selected and snapshot.selected.map==id
@@ -4862,7 +4930,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         local headX,headY,tailX,tailY
         local function flush()
             if headX then
-                if line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint) then
+                if line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint,nil,path) then
                     used=used+1
                     clippedStrokes=nil
                 elseif watchClipped and used==0 then
@@ -4891,7 +4959,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     flush()
                     local sx,sy=startX+(u-startX)*.25,startY+(v-startY)*.25
                     local tx,ty=startX+(u-startX)*.75,startY+(v-startY)*.75
-                    if line(used+1,w,h,sx,sy,tx,ty,turnIn,artScale,"layer_advisory") then used=used+1 end
+                    if line(used+1,w,h,sx,sy,tx,ty,turnIn,artScale,"layer_advisory",nil,path) then used=used+1 end
                 elseif u~=startX or v~=startY then
                     if layered then flush() end
                     local extends=false
@@ -4981,6 +5049,19 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         end
         if x then
             text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE").."  |  PLANNING WALKING ROUTE"
+        end
+    end
+    if walk then
+        -- All anchors are ready. Show the complete new set before the
+        -- final owner checks and retirement of the old visible strokes.
+        for i=1,used do
+            local r=lines[i]
+            if not r.nqtShown then
+                r.nqtShown=true -- include both parts in error cleanup
+                stockChartInk.reveal(r.autoTrackGlow)
+                stockChartInk.reveal(r)
+                r.nqtShown,lines.revealed=true,true
+            end
         end
     end
     if edgeScope and edgeScope.used and not edgeScope.finish() then
@@ -5084,12 +5165,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             return
         end
     end
-    for i=used+1,#lines do
-        local hidden=lines[i]
-        if hidden.nqtShown then
-            hidden:Hide();hidden.autoTrackGlow:Hide();hidden.nqtShown=false
-        end
-    end
+
     text=status=="cave_staging" and "CAVE STAGING POINT  |  INDOOR ROUTE UNAVAILABLE" or flight or text
     if not earlyLegend then legend:SetText(text or "") end
     if zeroAuto and not pad and walk and status=="routed" then
@@ -5219,6 +5295,32 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     else
         stockChartInk.paint=nil
     end
+    if walk and lines.revealed then
+        if directStockPin then
+            local p,o,raw=call(AT.GetSelectedUserWaypoint)
+            if not (clean(o) and o==nil and finite(raw) and raw==directStockPin.map
+                and sameTravelPoint(p,snapshot.selected)
+                and (layered and call(AT.IsCavePathCurrent,snapshot.path)==true
+                    or not layered and call(AT.DoesPublishedWaypointMatch,snapshot.path,o,raw)==true)) then
+                suspendWorldProjection("waypoint changed during stroke handoff")
+                return
+            end
+        end
+        if lines.guard and not stockChartInk.sameBody(lines.guard) then
+            suspendWorldProjection("walking position changed during stroke handoff")
+            return
+        end
+        if snapshot.path.current71542Graph and nav==quest then
+            local current,source=call(AT.GetWalkingNavigationID)
+            if not finite(current) or current~=nav or not clean(source) or source~=kind then
+                suspendWorldProjection("route owner changed during stroke handoff")
+                return
+            end
+        end
+    end
+    if lines.revoked then suspendWorldProjection("world route withdrawn during paint");return end
+    lines.walkPath=walk and snapshot.path or nil
+    stockChartInk.retire(used)
     local mute=quest==5863 and kind=="selected" and walk and not (pad or m or stitch or ownCanvas)
         and call(AT.IsDunemaulDisplayMuted,snapshot.path)==true or false
     if mute~=(overlay.nqtDunemaulMuted==true) then
