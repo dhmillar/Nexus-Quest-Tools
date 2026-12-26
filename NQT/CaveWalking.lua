@@ -418,6 +418,20 @@ local function edge(r,d,l)
 end
 local function dist(a,b) return sqrt((a.x-b.x)^2+(a.y-b.y)^2+(a.z-b.z)^2) end
 local previousPose
+-- A continuity receipt belongs only to the native body/provider that
+-- established it. Subsequent ambiguous samples may move along reciprocal
+-- edges, but cannot renew the independent vertical/unique-floor witness.
+local function poseProviderCurrent(p)
+    local maps=C_Map
+    return p and clean(maps) and type(maps)=="table" and rawequal(p.maps,maps)
+        and rawequal(p.body,UnitPosition) and p.guid==call(UnitGUID,"player")
+        and type(p.guid)=="string" and p.guid~=""
+        and rawequal(p.character,AT.char) and rawequal(p.settings,AT.db) and rawequal(p.atlas,AT.NQTDB)
+        and rawequal(p.reader,AT.GetCaveWorldReaders)
+        and rawequal(p.best,maps.GetBestMapForUnit) and rawequal(p.position,maps.GetPlayerMapPosition)
+        and rawequal(p.forward,maps.GetWorldPosFromMapPos) and rawequal(p.inverse,maps.GetMapPosFromWorldPos)
+        and rawequal(p.info,maps.GetMapInfo) and p.raw==call(p.best,"player")
+end
 local function snap(D,x,y,z,scope)
     local i,j=indices(D,x,y)
     -- First ascertain the physical cell. With no trustworthy vertical
@@ -426,9 +440,11 @@ local function snap(D,x,y,z,scope)
     if z==nil then
         if #here==1 then return node(D,i,j,here[1].layer) end
         local prev=previousPose
-        if not prev or prev.D~=D or prev.scope~=scope or not finite(prev.at) then return end
+        if not prev or prev.D~=D or prev.scope~=scope or not finite(prev.at)
+            or not finite(prev.provedAt) or not poseProviderCurrent(prev) then return end
         local now=call(GetTime)
-        if not finite(now) or now<prev.at or now-prev.at>2 or (x-prev.x)^2+(y-prev.y)^2>14^2 then return end
+        if not finite(now) or now<prev.at or now<prev.provedAt or now-prev.at>2
+            or now-prev.provedAt>2 or (x-prev.x)^2+(y-prev.y)^2>14^2 then return end
         local a=prev.node
         if a.i==i and a.j==j then
             -- Same cell and no vertical evidence cannot prove a jump
@@ -458,9 +474,27 @@ local function snap(D,x,y,z,scope)
     end end end
     if best and (not other or other-score>0.25) then return best end
 end
-local function remember(D,x,y,scope,n)
-    if n then previousPose={D=D,x=x,y=y,scope=scope,node=n,at=call(GetTime)}
-    else previousPose=nil end
+local function remember(D,x,y,z,scope,n,raw,guid)
+    if not n then previousPose=nil;return end
+    local now=call(GetTime)
+    local i,j=indices(D,x,y)
+    local prior=previousPose
+    -- A direct readable height or a uniquely represented surface can
+    -- establish a new observation. An overlapping cell with no height
+    -- only carries the previous observation; its age must keep increasing.
+    local provedAt
+    if finite(z) or #(rows(D,i,j) or {})==1 then provedAt=now
+    elseif prior and prior.D==D and prior.scope==scope and poseProviderCurrent(prior) then
+        provedAt=prior.provedAt
+    end
+    local maps=C_Map
+    if not clean(maps) or type(maps)~="table" or call(maps.GetBestMapForUnit,"player")~=raw
+        or call(UnitGUID,"player")~=guid then previousPose=nil;return end
+    previousPose={D=D,x=x,y=y,scope=scope,node=n,at=now,provedAt=provedAt,raw=raw,
+        maps=maps,body=UnitPosition,guid=guid,character=AT.char,settings=AT.db,
+        atlas=AT.NQTDB,reader=AT.GetCaveWorldReaders,best=maps.GetBestMapForUnit,
+        position=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,
+        inverse=maps.GetMapPosFromWorldPos,info=maps.GetMapInfo}
 end
 -- A two-dimensional outdoor pin cannot select a lower coincident floor.
 -- A unique cave surface can; a native interior chart can disambiguate a
@@ -489,6 +523,25 @@ end
 -- Forever quest 10, item 8593/object 144053, Tanaris 56.0/71.2.
 local floorBindings={
     [10]={map=1446,points={{.5596,.7124},{.56,.7116},{.56,.7121},{.56,.712}},items={[8593]=true},objectives={[380049]=true}},
+    -- Rethban Gauntlet: exact 71619 quest 1699, singleton event 385494
+    -- / AreaTrigger 482, unphased world 0 sphere (radius 12). The source
+    -- cell contains cave Z140 and unrelated outdoor Z222. Only a native
+    -- unfinished objective and a unique dry cave node physically inside
+    -- the sphere grant routing; no trigger completion is ever inferred.
+    -- Data from Efficient Games (https://efficient.games), CC BY 4.0, filtered exact quest/objective IDs.
+    -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/quests.enUS.json
+    -- Quest export SHA-256 9dd84094ea7ad4b9d9e1ab779e3b4811ce177de8e8ce80f1652b0bf6a928df9b.
+    -- https://wago.tools/db2/AreaTrigger/csv?build=1.60.1.71619
+    -- exact CSV SHA-256 c42305d819d250a0003159458f458c17f0720ae1561194fdc1283d7e530f8a8e.
+    [1699]={map=1433,trigger={id=482,objective=385494,world=0,cave=true,
+        x=-8932.7802734375,y=-1986.4000244141,z=139.9049987793,radius=12}},
+    -- The Missing Diplomat (Sentry Point): singleton event 385516 /
+    -- trigger 1667, current world 1 unphased radius 9 sphere on the
+    -- lower exterior deck. The same XY has source Z18, Z29 and Z53.
+    -- Only the lower deck lies inside the physical event sphere.
+    -- Same exact attributed current quest and AreaTrigger exports.
+    [1265]={map=1445,trigger={id=1667,objective=385516,world=1,cave=false,
+        x=-3464.7099609375,y=-4120.9301757812,z=17.0986995697,radius=9}},
     -- Current Forever observations locate Goldtooth inside Fargodeep Mine;
     -- the current source has two surfaces at this location, only one cave.
     -- Exact 71619 quest packets: Goldtooth item 981/objective
@@ -561,7 +614,7 @@ local function floorReceiptPoint(r,p)
 end
 local function currentCaveObjectiveScope(quest,source,p)
     local r=floorBindings[quest]
-    if not r or not (r.currentBoxes or r.relics or r.currentSingle) then return false end
+    if not r or not (r.currentBoxes or r.relics or r.currentSingle or r.trigger) then return false end
     if not pointOK(p) or source=="turn-in" or source=="nearby-turn-in"
         or source=="guide" or source=="waypoint"
         or call(AT.IsQuestTurnInNavigation,quest)==true then return false end
@@ -571,16 +624,20 @@ local function currentCaveObjectiveScope(quest,source,p)
     -- marker box. A raw, signed interior marker also needs its exact
     -- native parent/receipt; a generic "cave" chart name cannot authorize
     -- the wrong parent, a completed objective, or an unrelated item.
-    if strictInteriorReceipt(p) then return true end
+    if r.trigger or strictInteriorReceipt(p) then return true end
     if r.currentBoxes or r.relics then return p.map==r.map end
     return exactReceiptPoint(r,p)
 end
 local function boundCave(quest,source,p)
     local r=floorBindings[quest]
     if not r or source=="turn-in" or source=="nearby-turn-in" or source=="guide" or source=="waypoint" or call(AT.IsQuestTurnInNavigation,quest)==true then return false end
+    if r.trigger then
+        local version,build=call(GetBuildInfo)
+        if version~="1.60.1" or tonumber(build)~=71619 then return false end
+    end
     if p.map~=r.map then
         local version,build=call(GetBuildInfo)
-        if version~="1.60.1" or tonumber(build)~=71619 or not (r.currentBoxes or r.relics or r.currentSingle) then return false end
+        if version~="1.60.1" or tonumber(build)~=71619 or not (r.currentBoxes or r.relics or r.currentSingle or r.trigger) then return false end
         p=floorReceiptPoint(r,p)
         if not p then return false end
     end
@@ -588,6 +645,32 @@ local function boundCave(quest,source,p)
     if call(Q and Q.IsOnQuest,quest)~=true then return false end
     local list=call(Q.GetQuestObjectives,quest)
     if type(list)~="table" or #list==0 then return false end
+    if r.trigger then
+        local t=r.trigger
+        if not clean(p.evidence) or (p.evidence~="native-objective" and p.evidence~="native-child-objective"
+            and p.evidence~="native-interior-objective" and p.evidence~="native-parent-objective") then return false end
+        local w,x,y=project(p)
+        if w~=t.world or (x-t.x)^2+(y-t.y)^2>t.radius^2 then return false end
+        -- The exact current quest contains one event only. Stock IDs and
+        -- objectiveType are optional, but if present must agree. Never
+        -- infer the event from another objective, a credit or catalog pin.
+        if #list~=1 then return false end
+        for k in pairs(list) do if not clean(k) or k~=1 then return false end end
+        local item=list[1]
+        if not clean(item) or type(item)~="table" then return false end
+        local finished,kind,have,need=rawget(item,"finished"),rawget(item,"type"),
+            rawget(item,"numFulfilled"),rawget(item,"numRequired")
+        if not (clean(finished) and clean(kind) and clean(have) and clean(need)
+            and finished==false and (kind=="event" or kind=="areaTrigger") and have==0 and need==1) then return false end
+        for _,field in ipairs({"objectiveID","objectiveId","objectiveType","typeID","typeId",
+            "areaTriggerID","areaTriggerId","objectID","objectId"}) do
+            local v=rawget(item,field)
+            local expected=(field=="objectiveID" or field=="objectiveId") and t.objective
+                or (field=="objectiveType" or field=="typeID" or field=="typeId") and 10 or t.id
+            if not clean(v) or v~=nil and v~=expected then return false end
+        end
+        return true
+    end
     local bindings=r.relics
     if r.currentBoxes then
         local version,build=call(GetBuildInfo)
@@ -1141,7 +1224,15 @@ local function schedule(ctx)
                     if pose then ctx.progress=pose else current=false end
                 else current=false end
             end
-            if ok and path and current then ctx.nodes=path;ctx.ordinary=not layers and not ctx.transitKey and not ctx.generic;done=ctx;failed=nil
+            if ok and path and current then
+                ctx.nodes=path
+                -- A ground-level event can still have additional floors
+                -- at its exact native endpoint. Keep the physical source
+                -- chain rather than passing it back to a 2-D planner.
+                local trigger=floorBindings[ctx.quest] and floorBindings[ctx.quest].trigger
+                local scoped=trigger and currentCaveObjectiveScope(ctx.quest,ctx.source,ctx.selected)
+                ctx.ordinary=not layers and not ctx.transitKey and not ctx.generic and not scoped
+                done=ctx;failed=nil
             elseif current then
                 ctx.failure=ok and type(layers)=="string" and layers or "position";failed=ctx
             else ctx.cancelled=true end
@@ -1444,6 +1535,30 @@ local function resolveRouteGoal(D,quest,source,p,map,transit)
     if nativeInfo and nativeInfo.mapType==5 and type(nativeInfo.name)=="string" then
         local n=nativeInfo.name:lower()
         if n:find("mine",1,true) or n:find("cave",1,true) or n:find("cavern",1,true) or n:find("hive",1,true) then bound=true end
+    end
+    local trigger=not transit and floorBindings[quest] and floorBindings[quest].trigger
+    if trigger and currentCaveObjectiveScope(quest,source,p) then
+        -- A matching XY marker is not proof of the physical event floor.
+        -- Select a unique represented dry stand of the signed surface
+        -- class in that same native marker cell and 3-D sphere. Do not
+        -- search another cell, add a fake lead, or choose the nearest
+        -- of two still-eligible floors.
+        local w,x,y=project(p)
+        if not bound or w~=trigger.world or D.world~=trigger.world then return nil,true,true end
+        local i,j=indices(D,x,y)
+        local found
+        for _,r in ipairs(rows(D,i,j) or {}) do
+            if not r.blocked and (r.cave==true)==trigger.cave then
+                local candidate=node(D,i,j,r.layer)
+                if candidate and (candidate.x-trigger.x)^2+(candidate.y-trigger.y)^2+(candidate.z-trigger.z)^2
+                    <=(trigger.radius-1)^2 then
+                    if found then return nil,true,true end
+                    found=candidate
+                end
+            end
+        end
+        if not found then return nil,true,true end
+        return found,trigger.cave,true
     end
     local g,c=goal(D,p,bound,transit and finite(p.z) and p.z or nil)
     return g,c,bound
@@ -1767,7 +1882,7 @@ function AT.GetCaveQuestWalkingData(quest,source)
     if not transit and inside and (not snapshot or not snapshot.candidates or #snapshot.candidates==0) then snapshot=interiorNative(quest,source,raw,map) end
     local scope=side..":"..tostring(AT.char)..":"..map
     local start=snap(D,x,y,z,scope)
-    remember(D,x,y,scope,start)
+    remember(D,x,y,z,scope,start,raw,guid)
     local pendingApproach=active and active.generic and active.motionOffmesh and not transit and not inside
         and sameScope(active,D,quest,source,w,side,map) and snapshot and active.snapshot
         and snapshot.requestID==active.snapshot.requestID and genericSliceCurrent(active,true) and active
@@ -2030,6 +2145,15 @@ function AT.IsCavePathCurrent(path)
         if done~=ctx then return false end
         local horizontal=(x-pose.x)^2+(y-pose.y)^2
         if horizontal>.10^2 then return false end
+        if not finite(z) then
+            -- A canvas can validate a cached path without another planner
+            -- sample. Do not let equal nil heights bypass the bounded
+            -- continuity receipt or admit a different overlapping layer.
+            local scope=side..":"..tostring(AT.char)..":"..map
+            local start=snap(D,x,y,nil,scope)
+            local live=start and progress(ctx,start,x,y,nil)
+            if not live or live.index~=pose.index or abs(live.fraction-pose.fraction)>.01 then return false end
+        end
         if z~=pose.z then
             -- Native body reads in one paint pass can advance by a few
             -- millimeters along a signed slope. Require an ordinary

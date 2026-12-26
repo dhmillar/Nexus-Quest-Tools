@@ -2849,6 +2849,13 @@ do
         -- two native catalog monster IDs: no simple kill count model.
         -- Exact current quest objective region and recorded hard chain.
         -- Passive rank receipts, never new pickup or route authority.
+        -- Current exact cross-region hand-ins, physical payout chart only.
+        -- Cross-zone time is not a measured local quest; do not infer travel or route.
+        [625]={35,43,33,0,"ffffffffffffffff",5,"Cortello's Riddle",{},{},false,"unknown",1445,readyMap=1445,startMap=1435,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true}, -- https://questing.wiki/wow-forever/quests/625/
+        [4808]={50,54,46,0,"ffffffffffffffff",3,"Felnok Steelspring",{{2,12438,1}},{},false,"unknown",1452,readyMap=1452,startMap=1428,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true,readyCarryWork={12438,1},readyTransferItem=true}, -- https://questing.wiki/wow-forever/quests/4808/
+        [6844]={54,57,1377,0,"ffffffffffffffff",3,"Umber, Archivist",{{2,17346,1}},{},false,"unknown",1450,readyMap=1450,startMap=1451,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true,readyCarryWork={17346,1},readyTransferItem=true}, -- https://questing.wiki/wow-forever/quests/6844/
+        [93684]={45,55,4,0,"ffffffffffffffff",3,"The Found One",{},{},false,"unknown",1419,readyMap=1419,startMap=1435,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true}, -- https://questing.wiki/wow-forever/quests/93684/
+        [93773]={54,58,616,0,"ffffffffffffffff",3,"The Pact",{},{},false,"unknown",2482,readyMap=2482,startMap=1450,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true}, -- https://questing.wiki/wow-forever/quests/93773/
         [79229]={30,40,405,0,"ffffffffffffffff",3,"Highway Robbery",{},{},0,"work",1443,readyMap=1443,startMap=1443,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true,retireAfter={79235,79236,79242}}, -- https://questing.wiki/wow-forever/quests/79229/
         [79235]={30,40,405,0,"ffffffffffffffff",3,"On the Lam",{},{79229},false,"unknown",1434,readyMap=1434,startMap=1443,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true,retireAfter={79236,79242}}, -- https://questing.wiki/wow-forever/quests/79235/
         [79236]={30,40,405,0,"ffffffffffffffff",3,"Cherry for Your Thoughts?",{{2,4600,1}},{79235},0,"work",1434,readyMap=1434,startMap=1434,strictReady=true,strictNativePoint=true,retainDeferredWorkOnUnclearReady=true,carryWork={4600,1},readyCarryWork={4600,1},retireAfter={79242}}, -- https://questing.wiki/wow-forever/quests/79236/
@@ -6382,7 +6389,9 @@ function AT.GetZoneQuestProgress(map,log,fresh)
         local counted,session
         local childSide=childSides[q]
         local classMask=childSide and AT.GetLevelingGuideClassMask(q,d) or recordedClassMask[q] or d[8]
-        local eligible=not completion and (not bundledFaction[q] or side<0 or bundledFaction[q]==faction)
+        local extraSide=safe(AT.GetLevelGuideAdditionalExactCensusSide,q,d)
+        local eligible=not completion and (not extraSide or extraSide==side)
+            and (not bundledFaction[q] or side<0 or bundledFaction[q]==faction)
             and (not childSide or (childSide==side or childSide==0 and side>0) and (not classMask or classMask<=0 or positive(class)))
             and AT.QuestCatalogRaceAllows(d[5],race,side) and maskHas(classMask,class)
         if eligible then session=safe(Q and Q.IsQuestDisabledForSession,q) end
@@ -7298,6 +7307,28 @@ local heldShamanElementalMaps={
 -- the shipped source identity (current 71619 data when captured).
 do
 local forecastQuestSide71619={
+    -- Current 71619 raw/native identity plus independent current Forever faction facts.
+    -- Rank/browse exclusion only; no race list, route, pickup or native log mutation.
+    [45]={7,10,12,0,"ffffffffffffffff","Discover Rolf's Fate",1,0,nil,{7,10,12,0,"ffffffffffffffff",3,1,0,"Discover Rolf's Fate"},{}}, -- https://questing.wiki/wow-forever/quests/45/
+    [71]={7,10,12,0,"ffffffffffffffff","Report to Thomas",1,0,nil,{7,10,12,0,"ffffffffffffffff",2,1,0,"Report to Thomas"},{{2,735,1}}}, -- https://questing.wiki/wow-forever/quests/71/
+    [287]={7,9,1,0,"ffffffffffffffff","Frostmane Hold",1,0,nil,{7,9,1,0,"ffffffffffffffff",4,1,0,"Frostmane Hold"},{{1,1123,5},{3,0,1}}}, -- https://questing.wiki/wow-forever/quests/287/
+    [291]={1,10,1,0,"ffffffffffffffff","The Reports",1,0,nil,{1,10,1,0,"ffffffffffffffff",3,1,0,"The Reports"},{{2,2628,1}}}, -- https://questing.wiki/wow-forever/quests/291/
+    [478]={10,14,130,0,"ffffffffffffffff","Maps and Runes",2,0,nil,{10,14,130,0,"ffffffffffffffff",4,1,0,"Maps and Runes"},{{2,3353,1}}}, -- https://questing.wiki/wow-forever/quests/478/
+    [718]={35,38,3,0,"ffffffffffffffff","Mirages",1,0,nil,{35,38,3,0,"ffffffffffffffff",4,1,0,"Mirages"},{{2,4629,1}}}, -- https://questing.wiki/wow-forever/quests/718/
+    [733]={35,40,3,0,"ffffffffffffffff","Scrounging",1,0,nil,{35,40,3,0,"ffffffffffffffff",5,1,0,"Scrounging"},{{2,4630,7}}}, -- https://questing.wiki/wow-forever/quests/733/
+    [1204]={33,38,15,0,"ffffffffffffffff","Mudrock Soup and Bugs",1,0,nil,{33,38,15,0,"ffffffffffffffff",5,1,0,"Mudrock Soup and Bugs"},{{2,5883,8}}}, -- https://questing.wiki/wow-forever/quests/1204/
+    [1258]={33,40,15,0,"ffffffffffffffff","... and Bugs",1,0,nil,{33,40,15,0,"ffffffffffffffff",5,1,0,"... and Bugs"},{{2,5938,12}}}, -- https://questing.wiki/wow-forever/quests/1258/
+    [1260]={33,38,15,0,"ffffffffffffffff","Morgan Stern",1,0,nil,{33,38,15,0,"ffffffffffffffff",2,1,0,"Morgan Stern"},{}}, -- https://questing.wiki/wow-forever/quests/1260/
+    [1437]={30,33,405,0,"ffffffffffffffff","Vahlarriel's Search",1,0,nil,{30,33,405,0,"ffffffffffffffff",4,1,0,"Vahlarriel's Search"},{}}, -- https://questing.wiki/wow-forever/quests/1437/
+    [1439]={30,33,405,0,"ffffffffffffffff","Search for Tyranis",1,0,nil,{30,33,405,0,"ffffffffffffffff",5,1,0,"Search for Tyranis"},{{2,6767,1}}}, -- https://questing.wiki/wow-forever/quests/1439/
+    [1455]={30,39,405,0,"ffffffffffffffff","The Karnitol Shipwreck",1,0,nil,{30,39,405,0,"ffffffffffffffff",3,1,0,"The Karnitol Shipwreck"},{}}, -- https://questing.wiki/wow-forever/quests/1455/
+    [1459]={30,35,405,0,"ffffffffffffffff","Reagents for Reclaimers Inc.",1,0,nil,{30,35,405,0,"ffffffffffffffff",5,1,0,"Reagents for Reclaimers Inc."},{{2,6248,7},{2,6249,3}}}, -- https://questing.wiki/wow-forever/quests/1459/
+    [1465]={30,33,405,0,"ffffffffffffffff","Vahlarriel's Search",1,0,nil,{30,33,405,0,"ffffffffffffffff",4,1,0,"Vahlarriel's Search"},{{2,6479,1}}}, -- https://questing.wiki/wow-forever/quests/1465/
+    [3377]={40,50,51,0,"ffffffffffffffff","Prayer to Elune",1,0,nil,{40,50,51,0,"ffffffffffffffff",1,1,0,"Prayer to Elune"},{}}, -- https://questing.wiki/wow-forever/quests/3377/
+    [3378]={40,50,51,0,"ffffffffffffffff","Prayer to Elune",1,0,nil,{40,50,51,0,"ffffffffffffffff",6,1,0,"Prayer to Elune"},{{2,10458,1}}}, -- https://questing.wiki/wow-forever/quests/3378/
+    [3823]={48,52,46,0,"ffffffffffffffff","Extinguish the Firegut",1,0,nil,{48,52,46,0,"ffffffffffffffff",5,1,0,"Extinguish the Firegut"},{{1,7034,15},{1,7033,7},{1,7035,7}}}, -- https://questing.wiki/wow-forever/quests/3823/
+    [3824]={48,53,46,0,"ffffffffffffffff","Gor'tesh the Brute Lord",1,0,nil,{48,53,46,0,"ffffffffffffffff",5,1,0,"Gor'tesh the Brute Lord"},{{2,11080,1}}}, -- https://questing.wiki/wow-forever/quests/3824/
+    [3825]={48,53,46,0,"ffffffffffffffff","Ogre Head On A Stick = Party",1,0,nil,{48,53,46,0,"ffffffffffffffff",5,1,0,"Ogre Head On A Stick = Party"},{{3,0,1}}}, -- https://questing.wiki/wow-forever/quests/3825/
     -- Exact current regional faction receipts, independently matched by quest identity.
     [535]={29,34,36,0,"ffffffffffffffff","Valik",2,0}, -- https://questing.wiki/wow-forever/quests/535/
     [1388]={37,42,10,0,"ffffffffffffffff","Nothing But The Truth",2,0}, -- https://questing.wiki/wow-forever/quests/1388/
@@ -7703,8 +7734,21 @@ function AT.GetLevelGuideExactForecastFaction(q,d,build)
                     or work[1][1]~=2 or work[1][2]~=row[9] or work[1][3]~=1 then return end
             end
         end
+        if row[10]~=nil then
+            for i=1,9 do if field(d,i)~=row[10][i] then return end end
+            local work=field(d,10)
+            if type(work)~="table" or #work~=#row[11] then return end
+            for i,o in ipairs(row[11]) do
+                local v=field(work,i)
+                if type(v)~="table" or field(v,1)~=o[1] or field(v,2)~=o[2] or field(v,3)~=o[3] then return end
+            end
+        end
         return row[7]
     end
+end
+function AT.GetLevelGuideAdditionalExactCensusSide(q,d)
+    local row=forecastQuestSide71619[q]
+    if row and row[10]~=nil then return AT.GetLevelGuideExactForecastFaction(q,d,71619) end
 end
 local forecastQuestClass={
     [1501]={10,11,0,0,"ffffffffffffffff","Creature of the Void",9}, -- https://www.wowhead.com/forever/quest=1501/creature-of-the-void

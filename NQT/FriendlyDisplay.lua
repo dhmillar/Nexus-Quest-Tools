@@ -87,11 +87,18 @@ local function forgetWaiting(u)
     local row=waiting[u]
     if row then detach(waitingWork,row);waiting[u]=nil end
 end
+local function ticketExpired(ticket)
+    local now=nativeReceipt(GetTime)
+    return ticket and type(now)=="number" and now==now and type(ticket.deadline)=="number"
+        and (now>=ticket.deadline or now<ticket.started)
+end
 local function scheduleMaintenance()
+    if ticketExpired(timerPending) then timerPending=nil end
     if timerPending or not (active.first or retryFirst.first or retryLast.friend.first or retryLast.enemy.first or waitingWork.first or restoreWork.first)
         or not (C_Timer and type(C_Timer.After)=="function") then return end
-    local ticket={}
     local delay=(active.first or retryFirst.first or retryLast.friend.first or retryLast.enemy.first or waitingWork.first) and .15 or .5
+    local now=nativeReceipt(GetTime)
+    local ticket={started=type(now)=="number" and now or nil,deadline=type(now)=="number" and now+delay+1 or nil}
     local arming=true
     timerPending=ticket
     local ok,result=pcall(C_Timer.After,delay,function()
@@ -343,20 +350,32 @@ local function syncVisibility(active)
     if setFriendlyCVar(key,value) and setting()==value then db.friendlyDisplayLease=(value=="1") or nil
     elseif active then leasing=false end
 end
--- Use only Blizzard's player-specific native controls on protected plates.
--- No addon regions, visibility hooks, or anchor edits inside these instances.
+-- Blizzard exposes a player-only Show Only Name control for every
+-- friendly player nameplate, not only protected instance plates.
+-- Use it as a native backstop when the requested outdoor display is
+-- names-only; a delayed or inaccessible custom overlay must not restore
+-- the Blizzard health bar. No native region edits inside instances.
 local dungeonPlayerCVars={"nameplateShowFriendlyPlayers",
     "nameplateShowOnlyNameForFriendlyPlayerUnits","nameplateUseClassColorForFriendlyPlayerUnitNames"}
 local yieldedDungeonKeys={}
+local nativePlayerStyleScope
 local function syncDungeonNative(only)
     if writing or safe(InCombatLockdown)~=false then return end
     local d=AT.db
     if not d then return end
     local inside,kind=call(IsInInstance)
+    if inside~=true and inside~=false then return end
     local names=d.friendlyNames==true and d.friendlyNameSize~=0
     local bars=d.friendlyBars==true
-    local active=inside==true and (kind=="party" or kind=="raid") and friendOn() and (names or bars)
-    local desired={"1",bars and "0" or "1",names and "1" or nil}
+    local dungeon=inside==true and (kind=="party" or kind=="raid") and friendOn() and (names or bars)
+    local overworld=inside==false and friendOn() and names and not bars
+    local scope=dungeon and "dungeon" or overworld and "outdoor" or nil
+    if scope~=nativePlayerStyleScope then yieldedDungeonKeys={};nativePlayerStyleScope=scope end
+    local active=scope~=nil
+    -- The existing outdoor allocation lease owns the first CVar. Outside,
+    -- request only the native name-only and class-color controls.
+    local desired={dungeon and "1" or nil,dungeon and (bars and "0" or "1") or overworld and "1" or nil,
+        active and names and "1" or nil}
     local lease=type(d.friendlyDungeonLease)=="table" and d.friendlyDungeonLease or {}
     local set=C_CVar and C_CVar.SetCVar or SetCVar
     if not set then return end
@@ -377,7 +396,13 @@ local function syncDungeonNative(only)
                 if setFriendlyCVar(cvar,before.prior) and setting(cvar)==before.prior then lease[cvar]=nil end
             else lease[cvar]=nil end
         elseif (old=="0" or old=="1") and old~=target and not yieldedDungeonKeys[cvar] then
-            if setFriendlyCVar(cvar,target) and setting(cvar)==target then lease[cvar]={prior=valid and before.prior or old,applied=target} end
+            if setFriendlyCVar(cvar,target) and setting(cvar)==target then
+                lease[cvar]={prior=valid and before.prior or old,applied=target}
+            else
+                -- A native refusal/readback disagreement may recover at the
+                -- next ordinary CVar notification, never through a write loop.
+                cvarCold[cvar]=true
+            end
         end
         end
       end
@@ -1548,14 +1573,19 @@ local function beginCensus(findOnly,rosterOnly)
     census={seen={},unknown=0,total=0,id=censusSerial,findOnly=findOnly,rosterOnly=rosterOnly}
 end
 local function scheduleDiscovery()
+    if ticketExpired(discoveryPending) then discoveryPending=nil end
     if not discoveryEnabled or discoveryPending or not (C_Timer and type(C_Timer.After)=="function") then return end
-    local ticket,arming={},true
+    local now=safe(GetTime)
+    local ticket,arming={started=finite(now) and now or nil,deadline=finite(now) and now+3.5 or nil},true
     discoveryPending=ticket
     local ok,result=pcall(C_Timer.After,2.5,function()
         if discoveryPending~=ticket then return end
         discoveryPending=nil
         if arming or not discoveryEnabled or not friendOn() or not outdoor() then return end
         if not census then beginCensus(true);work() end
+        -- Discovery and maintenance use separate native receipts: one
+        -- surviving callback can rearm the other if delivery was lost.
+        scheduleMaintenance()
         scheduleDiscovery()
     end)
     arming=false
@@ -1796,6 +1826,7 @@ maintain=function()
         end
         if node==stop then break end
     end
+    scheduleDiscovery()
 end
 pump=function()
     -- Roster batches coalesce behind any established discovery/settings sweep.
@@ -1844,6 +1875,8 @@ pump=function()
         else break end
         if spent() then break end
     end
+    scheduleMaintenance()
+    scheduleDiscovery()
     work()
 end
 local function wakePlate(u,p)
@@ -1913,8 +1946,10 @@ function AT.InitFriendlyDisplay()
                     syncEnemyNames()
                 else
                     for _,cvar in ipairs(dungeonPlayerCVars) do
-                        if name==cvar:lower() and (cvarCold[cvar] and any
-                            or d and d.friendlyDungeonLease and d.friendlyDungeonLease[cvar] and not any) then
+                        local outdoorNamesOnly=inside==false and friendOn() and d.friendlyNames==true
+                            and d.friendlyNameSize~=0 and d.friendlyBars~=true and cvar~=friendlyPlayerKey
+                        if name==cvar:lower() and (cvarCold[cvar] and any or outdoorNamesOnly
+                            or d and d.friendlyDungeonLease and d.friendlyDungeonLease[cvar]) then
                             syncDungeonNative(cvar);break
                         end
                     end
@@ -1938,6 +1973,9 @@ function AT.InitFriendlyDisplay()
             hookGeneration=hookGeneration+1
             if e=="PLAYER_ENTERING_WORLD" then
                 census,rosterPending=nil,nil;observedTokenLimit=60;discoveryProbe=1
+                -- A real world-entry boundary may rebuild the native profile.
+                -- Allow one new scoped lease, not continuous CVar enforcement.
+                nativePlayerStyleScope=nil
                 attachStockWitness(true)
             end
             AT.RefreshFriendlyDisplay();return

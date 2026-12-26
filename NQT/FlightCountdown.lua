@@ -17,10 +17,11 @@ local function id(n)
     return type(n) == "number" and n > 0 and n <= 10000000 and n == math.floor(n)
 end
 local function clock()
-    local t = safe(GetTimePreciseSec)
-    if type(t) == "number" and t >= 0 and t < math.huge then return t end
-    t = safe(GetTime)
-    if type(t) == "number" and t >= 0 and t < math.huge then return t end
+    local fn=GetTimePreciseSec
+    local t = safe(fn)
+    if type(t) == "number" and t >= 0 and t < math.huge then return t,fn end
+    fn=GetTime;t = safe(fn)
+    if type(t) == "number" and t >= 0 and t < math.huge then return t,fn end
 end
 local function onTaxi()
     return safe(UnitOnTaxi, "player")
@@ -56,6 +57,7 @@ local frame = CreateFrame("Frame")
 local status
 local widgets = {}
 local current, pending, trip, dormant, unidentifiedAt, resumeProbe
+local unidentifiedReader,unidentifiedTaxi
 local lastHook, earlyHook, hookedMap
 local getEarlyHook, earlyAttemptFn, earlyAttemptAt
 local sameBookingOwner
@@ -63,6 +65,10 @@ local boardHookAttemptFn, boardHookAttemptAt
 local bookingHookToken, landingHookToken, mapHookToken, mapHookMethod
 local listening = false
 local boardOpen, crossing
+local tick,flightEvent
+local updateWanted=false
+local updateRetry,updateGeneration=nil,0
+local scriptOwned,scriptRetry,eventOwned,eventRetry={},{},{},{}
 local function enabled()
     local settings = NQT.db
     return settings and settings.enabled ~= false and settings.flightTimerEnabled ~= false
@@ -97,6 +103,68 @@ local function readUI(fn,...)
     if not ok then return false end
     if type(issecretvalue)=="function" and (issecretvalue(a) or issecretvalue(b)) then return false end
     return true,a,b
+end
+local function observerRead(method,...)
+    if type(issecretvalue)=="function" and issecretvalue(method) then return nil,true,false end
+    if type(method)~="function" then return nil,false end
+    local ok,v=pcall(method,...)
+    if ok and not (type(issecretvalue)=="function" and issecretvalue(v)) then return v,true,true end
+    return nil,true,false
+end
+local function syncNativeScript(key,wanted)
+    local value,has,known=observerRead(frame.GetScript,frame,key)
+    if has and known and value==wanted or not has and scriptOwned[key]==wanted then
+        scriptOwned[key]=wanted;scriptRetry[key]=nil;return true
+    end
+    local now=clock();local retry=scriptRetry[key]
+    if retry and retry.want==wanted and (not now or not retry.at or now>=retry.started and now<retry.at) then return false end
+    local ok=writeUI(frame.SetScript,frame,key,wanted)
+    value,has,known=observerRead(frame.GetScript,frame,key)
+    if has and known and value==wanted or not has and ok then
+        scriptOwned[key]=wanted;scriptRetry[key]=nil;return true
+    end
+    scriptRetry[key]={want=wanted,started=now,at=now and now+.25};return false
+end
+local function syncNativeEvent(event,wanted)
+    wanted=wanted==true
+    local value,has,known=observerRead(frame.IsEventRegistered,frame,event)
+    if has and known and value==wanted or not has and (eventOwned[event]==true)==wanted then
+        eventOwned[event]=wanted or nil;eventRetry[event]=nil;return
+    end
+    local now=clock();local retry=eventRetry[event]
+    if retry and retry.want==wanted and (not now or not retry.at or now>=retry.started and now<retry.at) then return end
+    local method=wanted and frame.RegisterEvent or frame.UnregisterEvent
+    local ok=writeUI(method,frame,event)
+    value,has,known=observerRead(frame.IsEventRegistered,frame,event)
+    if has and known and value==wanted or not has and ok then
+        eventOwned[event]=wanted or nil;eventRetry[event]=nil
+    else eventRetry[event]={want=wanted,started=now,at=now and now+.5} end
+end
+local function syncUpdate(wanted,fromRetry)
+    wanted=wanted==true
+    if updateWanted~=wanted then
+        updateWanted=wanted;updateGeneration=updateGeneration+1;updateRetry=nil
+    end
+    if syncNativeScript("OnUpdate",wanted and tick or nil) then
+        updateRetry=nil;return true
+    end
+    -- Only a refused native script needs a bounded repair callback.
+    -- Normal flights retain their single native OnUpdate, with no timers.
+    local now=clock();local prior=updateRetry
+    if prior and prior.queued and (not now or not prior.at or now>=prior.at and now-prior.at<1) then return false end
+    local attempts=prior and prior.attempts or 0
+    if attempts>=3 or not (C_Timer and type(C_Timer.After)=="function") then return false end
+    local ticket={attempts=attempts+1,at=now,queued=true,generation=updateGeneration}
+    updateRetry=ticket
+    local arming=true
+    local ok=writeUI(C_Timer.After,.35,function()
+        if updateRetry~=ticket or ticket.generation~=updateGeneration then return end
+        ticket.queued=false
+        if not arming then syncUpdate(wanted,true) end
+    end)
+    arming=false
+    if not ok then ticket.queued=false end
+    return false
 end
 local function sizeUI(o,w,h)
     if not writeUI(o.SetSize,o,w,h) then return false end
@@ -149,12 +217,16 @@ local function hideEndedDisplay(owner)
     writeUI(own.Hide,own)
     if safe(own.IsShown,own)==false then return end
     local after=C_Timer and C_Timer.After
-    if type(after)=="function" and own.hideRetry~=true then
-        own.hideRetry=true
+    local now=clock();local old=own.hideRetry
+    if type(old)=="table" and (old.owner~=owner or now and old.at and (now<old.at or now-old.at>=.6)) then own.hideRetry=nil end
+    if type(after)=="function" and type(own.hideRetry)~="table" then
+        local receipt={owner=owner,at=now}
+        own.hideRetry=receipt
         if not writeUI(after,.2,function()
+            if own.hideRetry~=receipt then return end
             own.hideRetry=nil
             if status==own and trip==owner and (not owner or owner.dismissed) then writeUI(own.Hide,own) end
-        end) then own.hideRetry=nil end
+        end) and own.hideRetry==receipt then own.hideRetry=nil end
     end
 end
 local function construct()
@@ -169,8 +241,9 @@ local function construct()
         or safe(status.IsShown,status)~=false then return false end
     if not (writeUI(status.ClearAllPoints,status) and writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",0,-108)
         and writeUI(status.SetFrameStrata,status,"HIGH") and writeUI(status.RegisterForClicks,status,"RightButtonUp")) then return false end
-    local pass=type(status.SetPassThroughButtons)=="function"
+    local pass=safe(InCombatLockdown)==false and type(status.SetPassThroughButtons)=="function"
         and writeUI(status.SetPassThroughButtons,status,"LeftButton","MiddleButton","Button4","Button5")
+    status.passReady=pass and true or nil
     local bg=rect("bg",status,"BACKGROUND",color.panel)
     if not bg or not writeUI(bg.SetAllPoints,bg) then return false end
     if not (rect("top",status,"BORDER",color.bar)
@@ -310,6 +383,14 @@ local function draw(t)
     if not trip or trip.dismissed then return end
     if not construct() then unavailableDisplay();return end
     if not layout() then unavailableDisplay();return end
+    if status.passReady~=true and safe(InCombatLockdown)==false and type(status.SetPassThroughButtons)=="function" then
+        local last=status.passAttempt
+        if type(last)~="number" or t<last or t-last>=1 then
+            status.passAttempt=t
+            if writeUI(status.SetPassThroughButtons,status,"LeftButton","MiddleButton","Button4","Button5")
+                and writeUI(status.EnableMouse,status,true) then status.passReady=true end
+        end
+    end
     local elapsed=math.max(0,t-trip.since)
     local value,seconds=0,elapsed
     local unit=trip.crossing and "SINCE LOAD" or trip.partial and not trip.resumed and "SINCE RELOAD" or "ELAPSED"
@@ -451,7 +532,8 @@ local function store(tr, elapsed)
     -- A positive taxi sample establishes a ride, not its precise start.
     -- A missed control-loss/boarding receipt must never shorten a learned
     -- route or replace an earlier verified duration with a partial one.
-    if currentBuild and (TaxiRequestEarlyLanding~=earlyHook or tr.departureObserved~=true) then return end
+    if currentBuild and (type(TaxiRequestEarlyLanding)~="function" or TaxiRequestEarlyLanding~=earlyHook
+        or not landingHookToken or tr.departureObserved~=true or tr.taxiReader~=UnitOnTaxi or tr.clockInvalid) then return end
     -- Never pool trips interrupted by loading, early landing, death or a speed-mode change.
     local _, boost = speed()
     if boost ~= tr.boost or faction() ~= tr.side or safe(UnitIsDeadOrGhost, "player") ~= false then return end
@@ -479,24 +561,43 @@ local function store(tr, elapsed)
 end
 
 local function endTrip()
-    trip, pending, dormant, unidentifiedAt, resumeProbe = nil, nil, nil, nil, nil
+    trip, pending, dormant, unidentifiedAt, resumeProbe, unidentifiedReader,unidentifiedTaxi = nil, nil, nil, nil, nil,nil,nil
     hideEndedDisplay(nil)
     taxiCompatibility(false)
-    frame:SetScript("OnUpdate", nil)
+    syncUpdate(false)
 end
 
-local function tick(_, elapsed)
+tick=function(_, elapsed)
+    -- A refused removal can leave the native callback installed. It may
+    -- repair only its own script, without repeatedly ending/hiding rides
+    -- or touching another timer's compatibility state.
+    if not updateWanted then syncUpdate(false);return end
+    if type(issecretvalue)=="function" and issecretvalue(elapsed) or type(elapsed)~="number" or elapsed~=elapsed or elapsed<0 or elapsed>=math.huge then return end
     progress = progress + elapsed
     if progress < 0.15 then return end
     progress = 0
-    local t = clock()
+    local t,source = clock()
     if not t or not enabled() then endTrip(); return end
-    local taxi = onTaxi()
+    local taxiReader=UnitOnTaxi
+    local taxi = safe(taxiReader,"player")
     local initialPaint
+    if not trip and pending and (pending.requestClock and pending.requestClock~=source or pending.requestTaxi and pending.requestTaxi~=taxiReader) then
+        -- The selected route remains a historical request, but its age
+        -- and any departure timestamp now belong to another clock.
+        -- Wait only for fresh native boarding; never learn that request.
+        resumeProbe={at=t,wait=true,resumed=true,unknown=true}
+        pending,dormant,unidentifiedAt,unidentifiedReader,unidentifiedTaxi=nil,nil,nil,nil,nil
+    end
+    if not trip and unidentifiedAt and (unidentifiedReader and unidentifiedReader~=source or unidentifiedTaxi and unidentifiedTaxi~=taxiReader) then
+        if taxi==true then
+            trip={since=t,partial=true,resumed=true,unidentified=true,cancelled=true}
+            unidentifiedAt,unidentifiedReader,unidentifiedTaxi=nil,nil,nil
+        else unidentifiedAt,unidentifiedReader,unidentifiedTaxi=nil,nil,nil end
+    end
     if not trip and pending and t < pending.at then
         -- A backwards clock invalidates the pending request's time window.
         -- Still show elapsed time when native taxi status proves boarding.
-        pending, dormant, unidentifiedAt = nil, nil, t
+        pending, dormant, unidentifiedAt,unidentifiedReader,unidentifiedTaxi = nil, nil, t,source,taxiReader
     end
     -- A control change can narrowly precede the booking timeout while
     -- UnitOnTaxi is still cold. Expire the itinerary on time, but keep
@@ -549,7 +650,7 @@ local function tick(_, elapsed)
             -- A third-party confirmation may defer boarding. Stop polling and retain
             -- only a short event-bound receipt, never display or write for a no-op.
             dormant, pending = pending, nil
-            frame:SetScript("OnUpdate", nil)
+            syncUpdate(false)
             return
         end
         if taxi ~= true then return end
@@ -557,10 +658,11 @@ local function tick(_, elapsed)
         trip = pending
         unidentifiedAt=nil
         local lostAt = trip.lostAt
-        if lostAt and (lostAt < trip.at or lostAt > t) then lostAt = nil end
+        if lostAt and (lostAt < trip.at or lostAt > t or currentBuild and trip.lostClock~=source) then lostAt = nil end
         trip.since = lostAt or t
         initialPaint = lostAt
         trip.confirmed = true
+        trip.taxiReader,trip.clockReader,trip.lastClock=taxiReader,source,t
         -- Current native board receipt can still supply a nominal ETA when
         -- the control event was missed; its start is estimated, not learned.
         if currentBuild then trip.departureObserved=lostAt~=nil end
@@ -599,6 +701,19 @@ local function tick(_, elapsed)
         endTrip();return
     end
     if type(trip.since) ~= "number" or t - trip.since > 5500 then endTrip(); return end
+    -- The elapsed clock and taxi-reader receipt are per actual ride.
+    -- A replaced provider or backwards clock cannot shorten a recorded
+    -- flight, preserve a stale route key or claim an ETA for the new
+    -- observation. Only positive taxi state restarts elapsed-only display.
+    if trip.lastClock and (t<trip.lastClock or source~=trip.clockReader or taxiReader~=trip.taxiReader) then
+        local dismissed=trip.dismissed
+        if trip.ownsDisplay then taxiCompatibility(false) end
+        if taxi~=true then endTrip();return end
+        trip={since=t,partial=true,resumed=true,unidentified=true,cancelled=true,clockInvalid=true,
+            dismissed=dismissed,taxiReader=taxiReader,clockReader=source,lastClock=t}
+        initialPaint=nil
+    end
+    trip.taxiReader,trip.clockReader,trip.lastClock=taxiReader,source,t
     if taxi == true then
         -- Positive native ride evidence starts a fresh arrival window.
         trip.absent,trip.arrivalUnknown = nil,nil
@@ -629,6 +744,7 @@ local function tick(_, elapsed)
         -- A delayed addon may replace the ordinary public early-landing
         -- function without ADDON_LOADED. Rebind only while the native taxi
         -- state is positive, with a bounded retry after a failed hook.
+        if currentBuild and trip.confirmed and TaxiRequestEarlyLanding~=earlyHook then trip.earlyHookChanged=true end
         if currentBuild and trip.confirmed and type(TaxiRequestEarlyLanding)=="function"
             and TaxiRequestEarlyLanding~=earlyHook and getEarlyHook
             and (earlyAttemptFn~=TaxiRequestEarlyLanding or not earlyAttemptAt or t-earlyAttemptAt>=3) then
@@ -656,7 +772,7 @@ end
 
 local function armTicks(deferFirstDraw)
     progress = deferFirstDraw and 0.15 or 0
-    frame:SetScript("OnUpdate", tick)
+    syncUpdate(true)
     if not deferFirstDraw then tick(frame, 0.15) end
 end
 
@@ -1096,10 +1212,10 @@ local function take(slot)
     if not enabled() then return end
     if trip and id(slot) and separateBoard(true) then return end
     if trip then return end
-    local t
+    local t,source
     local receipt = pending
     if not receipt and dormant then
-        t = clock()
+        t,source = clock()
         if t and t >= dormant.at and t - dormant.at <= 40 then receipt = dormant end
     end
     if receipt then
@@ -1110,7 +1226,7 @@ local function take(slot)
         return
     end
     if not id(slot) then return end
-    t = t or clock()
+    if not t then t,source=clock() end
     if not t then return end
     -- Prefer a still-open taxi read. The stock call may have closed the map before
     -- this secure post-hook; the most recent verified open/close snapshot then wins.
@@ -1138,9 +1254,15 @@ local function take(slot)
     local profiles = observedProfiles(side, map.origin, dst.id)
     local chain = dst.chain
     if profiles then chain = dst.observedChain end
+    local taxiReader=UnitOnTaxi
+    if boardingAt and (unidentifiedReader~=source or unidentifiedTaxi~=taxiReader) then
+        current,dormant,unidentifiedAt,unidentifiedReader,unidentifiedTaxi=nil,nil,nil,nil,nil
+        return waitForRide(t)
+    end
+    local lost=boardingAt or (safe(taxiReader,"player")==true and t or nil)
     pending = { at=boardingAt or t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
         side=side, profiles=profiles, chain=chain, pooled=dst.pooled, legEstimate=dst.legEstimate,
-        lostAt=boardingAt or (onTaxi()==true and t or nil),closing=closing,booking=map.booking }
+        requestClock=source,requestTaxi=taxiReader,lostAt=lost,lostClock=lost and source or nil,closing=closing,booking=map.booking }
     current, dormant, resumeProbe = nil, nil, nil
     armTicks()
 end
@@ -1155,6 +1277,22 @@ local function acceptedHook(...)
     return receipt==nil or receipt==true
 end
 
+local hookAttempts={}
+local function hookAttempt(kind,host,method,t)
+    local old=hookAttempts[kind]
+    local same=old and old.host==host and old.method==method and old.provider==hooksecurefunc
+    if same and (old.attempts>=4 or not t or not old.retryAt or t>=old.at and t<old.retryAt) then return end
+    local count=same and old.attempts+1 or 1
+    local r={host=host,method=method,provider=hooksecurefunc,attempts=count,at=t,
+        retryAt=t and t+(count==1 and 0 or 2^(count-1))}
+    hookAttempts[kind]=r
+    return r
+end
+local function hookFailed(r,installed)
+    -- A rejected wrapper may have changed the callable anyway. Keep
+    -- that identity on the same bounded refusal, not a fresh attempt.
+    if type(installed)=="function" then r.method=installed end
+end
 local function getHooks()
     if type(hooksecurefunc) ~= "function" then return end
     -- A later flight addon may wrap the already-hooked native global.
@@ -1162,21 +1300,29 @@ local function getHooks()
     -- same physical request. Only the successfully installed current
     -- generation can own a receipt; two real calls still reach it twice.
     if type(TakeTaxiNode) == "function" and TakeTaxiNode ~= lastHook then
-        local token = {}
-        local ok = acceptedHook("TakeTaxiNode", function(slot)
-            if bookingHookToken==token and TakeTaxiNode==lastHook then take(slot) end
-        end)
-        if ok then lastHook,bookingHookToken=TakeTaxiNode,token end
+        local attempt=hookAttempt("booking",_G,TakeTaxiNode,clock())
+        if attempt then
+            local token = {}
+            local ok = acceptedHook("TakeTaxiNode", function(slot)
+                if bookingHookToken==token and TakeTaxiNode==lastHook then take(slot) end
+            end)
+            if ok then lastHook,bookingHookToken=TakeTaxiNode,token;hookAttempts.booking=nil
+            else hookFailed(attempt,TakeTaxiNode) end
+        end
     end
     local host = FlightMapFrame
     if host and type(host.SetMapID) == "function"
         and (hookedMap ~= host or mapHookMethod ~= host.SetMapID) then
-        local token = {}
-        local ok = acceptedHook(host, "SetMapID", function()
-            if mapHookToken==token and hookedMap==host and FlightMapFrame==host
-                and host.SetMapID==mapHookMethod and enabled() and boardOpen then snapshot() end
-        end)
-        if ok then hookedMap,mapHookMethod,mapHookToken=host,host.SetMapID,token end
+        local attempt=hookAttempt("map",host,host.SetMapID,clock())
+        if attempt then
+            local token = {}
+            local ok = acceptedHook(host, "SetMapID", function()
+                if mapHookToken==token and hookedMap==host and FlightMapFrame==host
+                    and host.SetMapID==mapHookMethod and enabled() and boardOpen then snapshot() end
+            end)
+            if ok then hookedMap,mapHookMethod,mapHookToken=host,host.SetMapID,token;hookAttempts.map=nil
+            else hookFailed(attempt,host.SetMapID) end
+        end
     end
     getEarlyHook(clock())
 end
@@ -1188,6 +1334,8 @@ getEarlyHook=function(t)
     -- Keep a previously grounded ETA visible, but never learn a duration
     -- from the uncertain ride; an observed early request clears the ETA.
     if currentBuild and trip and trip.confirmed then trip.earlyHookChanged=true end
+    local attempt=hookAttempt("landing",_G,TaxiRequestEarlyLanding,t)
+    if not attempt then return end
     earlyAttemptFn,earlyAttemptAt=TaxiRequestEarlyLanding,t
     local token={}
     local ok=acceptedHook("TaxiRequestEarlyLanding",function()
@@ -1196,7 +1344,8 @@ getEarlyHook=function(t)
         if pending then pending.cancelled,pending.early=true,true end
         if dormant then dormant.cancelled,dormant.early=true,true end
     end)
-    if ok then earlyHook,landingHookToken=TaxiRequestEarlyLanding,token end
+    if ok then earlyHook,landingHookToken=TaxiRequestEarlyLanding,token;hookAttempts.landing=nil
+    else hookFailed(attempt,TaxiRequestEarlyLanding);earlyAttemptFn=TaxiRequestEarlyLanding end
 end
 
 local function resumePartial(resumed)
@@ -1216,8 +1365,11 @@ local function resumePartial(resumed)
     end
 end
 
-frame:SetScript("OnEvent", function(_, event)
+flightEvent=function(_, event)
     if not listening or not enabled() then return end
+    if not trip or trip.dismissed then hideEndedDisplay(trip) end
+    if updateWanted then syncUpdate(true) end
+    for name,retry in pairs(eventRetry) do syncNativeEvent(name,retry.want) end
     if event == "ADDON_LOADED" then
         getHooks()
     elseif event == "TAXIMAP_OPENED" then
@@ -1275,7 +1427,8 @@ frame:SetScript("OnEvent", function(_, event)
             else current=nil end
         end
     elseif event == "PLAYER_CONTROL_LOST" then
-        if onTaxi() ~= true then
+        local eventTaxiReader=UnitOnTaxi
+        if safe(eventTaxiReader,"player") ~= true then
             -- A deferred booking may already be asleep when the control
             -- event precedes taxi state. Wake once without its old ETA.
             local request=pending or dormant
@@ -1301,8 +1454,18 @@ frame:SetScript("OnEvent", function(_, event)
             end
             return
         end
-        local t = clock()
+        local t,source = clock()
         if not t then return end
+        local taxiReader=eventTaxiReader
+        local function replaced(request)
+            return request and (request.requestClock and source~=request.requestClock
+                or request.requestTaxi and taxiReader~=request.requestTaxi)
+        end
+        if replaced(pending) or replaced(dormant) then
+            pending,dormant,unidentifiedAt,unidentifiedReader,unidentifiedTaxi=nil,nil,nil,nil,nil
+            waitForRide(t)
+            return
+        end
         -- Use the same event window whether the last frame has already
         -- put the request to sleep or has not run yet.
         if pending and t-pending.at>6 and not pending.lostAt then
@@ -1310,14 +1473,14 @@ frame:SetScript("OnEvent", function(_, event)
         end
         if not pending and dormant and t >= dormant.at and t - dormant.at <= 40 then
             pending, dormant = dormant, nil
-            pending.at = t
-            pending.lostAt = t
+            pending.at,pending.requestClock,pending.requestTaxi = t,source,taxiReader
+            pending.lostAt,pending.lostClock = t,source
             armTicks(true)
         elseif pending and t >= pending.at then
             -- Keep the first proven boarding. Repeated control-loss events
             -- must not reset the clock or shrink saved flight durations.
             if t >= pending.at and (not pending.lostAt or t < pending.lostAt) then
-                pending.lostAt = t
+                pending.lostAt,pending.lostClock = t,source
             end
             -- The secure post-hook can still report a competing request
             -- within this same native call. Let the armed first frame draw it.
@@ -1326,7 +1489,7 @@ frame:SetScript("OnEvent", function(_, event)
             pending = nil
             -- A post-hook from the same native boarding call wins if it
             -- identifies the route before the first scheduled frame.
-            unidentifiedAt=t
+            unidentifiedAt,unidentifiedReader,unidentifiedTaxi=t,source,taxiReader
             dormant,resumeProbe=nil,nil
             armTicks(true)
         end
@@ -1362,22 +1525,31 @@ frame:SetScript("OnEvent", function(_, event)
         current, boardOpen, coldBoard = nil, nil, nil
         endTrip()
     end
-end)
+end
+syncNativeScript("OnEvent",flightEvent)
 local events = {"ADDON_LOADED","TAXIMAP_OPENED","TAXIMAP_CLOSED",
     "TAXI_NODE_STATUS_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED",
     "PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_DEAD"}
 
 function NQT.RefreshFlightTimer(resumed)
     local want = not not enabled()
-    if want == listening then return end
-    listening = want
-    if not listening then
-        current, boardOpen, crossing, coldBoard = nil, nil, nil, nil
-        endTrip()
-        for _, event in ipairs(events) do pcall(frame.UnregisterEvent, frame, event) end
+    local changed=want~=listening
+    listening=want
+    syncNativeScript("OnEvent",flightEvent)
+    for _,event in ipairs(events) do syncNativeEvent(event,want) end
+    if not want then
+        if changed or trip or pending or dormant or resumeProbe or unidentifiedAt then
+            current, boardOpen, crossing, coldBoard = nil, nil, nil, nil
+            endTrip()
+        else
+            syncUpdate(false)
+            hideEndedDisplay(nil)
+        end
         return
     end
-    for _, event in ipairs(events) do pcall(frame.RegisterEvent, frame, event) end
     getHooks()
-    resumePartial(resumed)
+    if updateWanted then syncUpdate(true) end
+    if changed or not (trip or pending or dormant or resumeProbe or unidentifiedAt) and onTaxi()==true then
+        resumePartial(resumed or not changed)
+    end
 end

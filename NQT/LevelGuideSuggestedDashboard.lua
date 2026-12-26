@@ -26,6 +26,23 @@ local function scheduleRewardSettle(callback)
     if not armed then callback() end
 end
 local function number(n) return type(n)=="number" and n==n and n>=0 and n<1e12 end
+local function itemEventRelevant(c,itemID,success)
+    -- Older provider/fixture coverage without the interest contract remains
+    -- compatible. New comparisons identify unresolved exact reward/gear IDs.
+    if type(c)~="table" or type(c.itemEventIDs)~="table" then return true end
+    if issecretvalue and (issecretvalue(itemID) or issecretvalue(success)) then return false end
+    if not number(itemID) or itemID<=0 or itemID%1~=0 or success==false then return false end
+    return c.itemEventUnknown==true or c.itemEventIDs[itemID]==true
+end
+local function rewardTicket()
+    local t=safe(GetTime)
+    return {deadline=number(t) and t+1 or nil}
+end
+local function ticketPending(ticket)
+    if not ticket then return false end
+    local t=safe(GetTime)
+    return not ticket.deadline or not number(t) or t<ticket.deadline
+end
 local function fmt(n)
     if not number(n) then return "Unknown" end
     return (tostring(math.floor(n+.5)):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
@@ -523,6 +540,7 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
     end
     function d:RefreshRewards()
         self.rewardDirty=nil
+        self.rewardQueued=nil
         if not (self.area and validContext(self.snapshot)) then
             self.rewards,self.rewardCoverageData={}, {status="Waiting for current character"}
             return
@@ -534,7 +552,9 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
         for _,event in ipairs({"PLAYER_EQUIPMENT_CHANGED","PLAYER_TALENT_UPDATE","ACTIVE_TALENT_GROUP_CHANGED",
             "PLAYER_SPECIALIZATION_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT",
             "PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED"}) do pcall(d.RegisterEvent,d,event) end
-        d:SetScript("OnEvent",function(self,event)
+        d:SetScript("OnEvent",function(self,event,itemID,success)
+            local itemEvent=event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT"
+            if itemEvent and not itemEventRelevant(self.rewardCoverageData,itemID,success) then return end
             self.rewardDirty=true
             if event=="PLAYER_REGEN_DISABLED" then
                 self.rewardQueued=nil
@@ -550,8 +570,8 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
                 self:RefreshRewards();showRewardState(self)
                 return
             end
-            if self.rewardQueued then return end
-            local ticket={}
+            if ticketPending(self.rewardQueued) then return end
+            local ticket=rewardTicket()
             self.rewardQueued=ticket
             local function settle()
                 if self.rewardQueued~=ticket then return end
@@ -699,6 +719,7 @@ function AT.CreateLevelGuideUpgradeReminder()
     local events=CreateFrame("Frame",nil,UIParent)
     local reminder
     local queued,opened=nil,false
+    local lastCoverage
     local function build()
         local f=CreateFrame("Frame",nil,UIParent)
         f:SetFrameStrata("DIALOG");f:SetFrameLevel(30)
@@ -733,8 +754,9 @@ function AT.CreateLevelGuideUpgradeReminder()
         queued=nil
         local q=QuestFrame
         if not (opened and AT.db and AT.db.enabled~=false and q and safe(q.IsVisible,q)==true
-            and safe(InCombatLockdown)==false and type(AT.GetLevelGuideOpenRewardReminder)=="function") then hide();return end
+            and safe(InCombatLockdown)==false and type(AT.GetLevelGuideOpenRewardReminder)=="function") then lastCoverage=nil;hide();return end
         local rows,coverage=safe(AT.GetLevelGuideOpenRewardReminder)
+        lastCoverage=coverage
         if type(rows)~="table" or #rows==0 then hide();return end
         local first=rows[1]
         local current=safe(GetQuestID)
@@ -765,14 +787,15 @@ function AT.CreateLevelGuideUpgradeReminder()
         end
         f:SetSize(310,51+math.min(4,#items)*39);f:Show()
     end
-    events:SetScript("OnEvent",function(_,event)
-        if event=="QUEST_FINISHED" or event=="PLAYER_ENTERING_WORLD" then opened=false;queued=nil;hide();return end
-        if event=="PLAYER_REGEN_DISABLED" then queued=nil;hide();return end
+    events:SetScript("OnEvent",function(_,event,itemID,success)
+        if event=="QUEST_FINISHED" or event=="PLAYER_ENTERING_WORLD" then opened=false;queued=nil;lastCoverage=nil;hide();return end
+        if event=="PLAYER_REGEN_DISABLED" then queued=nil;lastCoverage=nil;hide();return end
         if event=="QUEST_DETAIL" or event=="QUEST_COMPLETE" or event=="QUEST_PROGRESS" then opened=true;queued=nil;hide();update()
         elseif opened and QuestFrame and safe(QuestFrame.IsVisible,QuestFrame)==true then
             if event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT" then
-                if queued then return end
-                local ticket={}
+                if not itemEventRelevant(lastCoverage,itemID,success) then return end
+                if ticketPending(queued) then return end
+                local ticket=rewardTicket()
                 queued=ticket
                 local function settle()
                     if queued==ticket then update() end

@@ -270,13 +270,72 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
         f:SetHeight(h);f:Show()
         p.detailY=p.detailY+h
     end
-    local requested={}
+    -- Requests belong to the currently displayed quest and character, never the
+    -- full catalog. A refused or lost native request must not blacklist an item.
+    local requested,shownRewardIDs={},{}
+    local rewardScope,rewardOwner,retryReceipt,retryGeneration=nil,nil,nil,0
+    local paintingRewards=false
+    local function now()
+        local t=safe(GetTime)
+        return type(t)=="number" and t==t and t>=0 and t<math.huge and t or nil
+    end
+    local function resetRequests()
+        requested,shownRewardIDs={},{}
+        retryReceipt=nil;retryGeneration=retryGeneration+1
+    end
+    local function queueRewardRetry()
+        if paintingRewards or not p:IsVisible() or not matches(p.snapshot) then return end
+        local t=now()
+        if not t or type(C_Timer and C_Timer.After)~="function" then return end
+        if retryReceipt and t<retryReceipt.deadline then return end
+        retryReceipt=nil
+        local soon
+        for i in pairs(shownRewardIDs) do
+            local r=requested[i]
+            if r and r.attempts<3 and type(r.provider)=="function" then
+                local due=math.max(.05,(r.nextAt or t)-t)
+                soon=not soon and due or math.min(soon,due)
+            end
+        end
+        if not soon then return end
+        retryGeneration=retryGeneration+1
+        local receipt={generation=retryGeneration,deadline=t+soon+1}
+        retryReceipt=receipt
+        local scheduling=true
+        local ok,answer=pcall(C_Timer.After,soon,function()
+            if retryReceipt~=receipt or receipt.generation~=retryGeneration then return end
+            retryReceipt=nil
+            if scheduling or not p:IsVisible() or not matches(p.snapshot) then return end
+            p:PaintDetail()
+        end)
+        scheduling=false
+        if not ok or not plain(answer) or answer==false then
+            if retryReceipt==receipt then retryReceipt=nil end
+        end
+    end
     local function itemInfo(i,budget)
         local name,link,quality,_,_,_,_,_,_,icon=safe(C_Item and C_Item.GetItemInfo,i)
         local linkID=type(link)=="string" and tonumber(link:match("|Hitem:(%d+):") or link:match("|Hitem:(%d+)|h"))
-        if linkID~=i then link=nil end
-        if not name and budget.n>0 and not requested[i] and type(C_Item and C_Item.RequestLoadItemDataByID)=="function" then
-            requested[i]=true;budget.n=budget.n-1;pcall(C_Item.RequestLoadItemDataByID,i)
+        if linkID and linkID~=i then name,link,quality,icon=nil,nil,nil,nil
+        elseif linkID~=i then link=nil end
+        shownRewardIDs[i]=true
+        local ready=text(name) and link
+        if ready then requested[i]=nil
+        else
+            local t=now()
+            local provider=C_Item and C_Item.RequestLoadItemDataByID
+            local r=requested[i]
+            if r and r.provider~=provider then requested[i]=nil;r=nil end
+            if not r then r={attempts=0,provider=provider};requested[i]=r end
+            if p:IsVisible() and matches(p.snapshot) and budget.n>0 and r.attempts<3
+                and (not t or not r.nextAt or t>=r.nextAt) and type(provider)=="function" then
+                r.attempts=r.attempts+1
+                budget.n=budget.n-1
+                -- Account before calling native code: synchronous delivery cannot
+                -- recursively issue another request or repeat the same paint.
+                r.nextAt=t and t+({.35,1.0,2.0})[r.attempts] or nil
+                pcall(provider,i)
+            end
         end
         if not id(icon) then
             local found,_,_,_,image=safe(C_Item and C_Item.GetItemInfoInstant,i)
@@ -316,6 +375,8 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
             p.rewardIndex=p.rewardIndex+1
             local f=p.rewardSlots[p.rewardIndex] or rewardSlot();p.rewardSlots[p.rewardIndex]=f
             local name,icon,link,quality=itemInfo(r[1],budget)
+            local previous=f.reward
+            if previous and previous.id~=r[1] then closeTooltip(f) end
             f.reward={id=r[1],link=link,name=name}
             local col=(i-1)%cols;local row=math.floor((i-1)/cols)
             box(f,p.detailContent,col*(width+gap),p.detailY+row*46,width,42)
@@ -325,6 +386,11 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
             local qc=ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
             f.name:SetTextColor(qc and qc.r or .96,qc and qc.g or .9,qc and qc.b or .72)
             f:Show()
+            if previous and previous.id==r[1] and previous.link~=link and GameTooltip
+                and GameTooltip.IsOwned and GameTooltip:IsOwned(f) then
+                local onEnter=f.GetScript and f:GetScript("OnEnter")
+                if onEnter then onEnter(f) end
+            end
         end
         p.detailY=p.detailY+math.ceil(#entries/cols)*46
         return #entries
@@ -363,7 +429,12 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
         return f
     end
     function p:PaintDetail()
-        if not self.rightW then return end
+        if not self.rightW or paintingRewards then return end
+        paintingRewards=true
+        if rewardScope~=self.selected or rewardOwner~=AT.char or not matches(self.snapshot) then
+            rewardScope,rewardOwner=self.selected,AT.char;resetRequests()
+        end
+        shownRewardIDs={}
         self.drawIndex,self.detailY,self.chainIndex,self.rewardIndex=0,0,0,0
         local q=self.byID and self.byID[self.selected]
         if not q then line("Select a local quest.",colors.muted,true)
@@ -473,6 +544,9 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
         for i=self.chainIndex+1,#self.chainCards do self.chainCards[i]:Hide() end
         self.detailContent:SetSize(math.max(1,self.rightW-20),math.max(1,self.detailY))
         self.detailScroll:SetVerticalScroll(math.min(self.detailScroll:GetVerticalScroll(),math.max(0,self.detailY-self.detailScroll:GetHeight())))
+        paintingRewards=false
+        for i in pairs(requested) do if not shownRewardIDs[i] then requested[i]=nil end end
+        queueRewardRetry()
     end
     function p:Select(i)
         if not (self.byID and self.byID[i] and matches(self.snapshot)) then return end
@@ -529,7 +603,17 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
     end
     if p.RegisterEvent then
         for _,e in ipairs({"GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT"}) do pcall(p.RegisterEvent,p,e) end
-        p:SetScript("OnEvent",function(self) if self:IsVisible() and matches(self.snapshot) then self:PaintDetail() end end)
+        p:SetScript("OnEvent",function(self,_,i,success)
+            if paintingRewards or not id(i) or not shownRewardIDs[i] or not requested[i]
+                or not self:IsVisible() or not matches(self.snapshot) then return end
+            if plain(success) and success==true then self:PaintDetail()
+            else queueRewardRetry() end
+        end)
     end
+    p:SetScript("OnShow",function(self) if matches(self.snapshot) then self:PaintDetail() end end)
+    p:SetScript("OnHide",function(self)
+        resetRequests()
+        for _,f in ipairs(self.rewardSlots) do closeTooltip(f) end
+    end)
     return p
 end

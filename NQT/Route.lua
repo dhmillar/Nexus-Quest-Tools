@@ -5213,7 +5213,11 @@ local function routeDelay()
     -- The child-only sample requires a full origin check. Keep the normal
     -- full-refresh period instead of running that proof on fast minimap ticks.
     if painted and painted.minimapData and painted.minimapData.microOrigin then return refreshPeriod end
-    if painted and painted.minimapAt and trimSegment and not painted.snapshot.path.explicit71427 and not painted.snapshot.path.sw71542 then return minimapPeriod end
+    -- Layered suffix progress is height-selected by CaveWalking. The
+    -- ordinary 2-D fast painter cannot advance or retain it between
+    -- full pose/owner checks, even on the outdoor part of a cave path.
+    if painted and painted.minimapAt and trimSegment and not painted.snapshot.path.caveLayered
+        and not painted.snapshot.path.explicit71427 and not painted.snapshot.path.sw71542 then return minimapPeriod end
     return statusQuest and refreshPeriod or .9
 end
 
@@ -5285,7 +5289,11 @@ local function fastMinimap()
         and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and frame and call(frame.IsShown,frame)~=false
         and padOpenWake.miniReady()) then return false end
     local cached=p.minimapData
-    if cached.path.sw71542 or cached.path.explicit71427 then return false end -- keep the ordinary full-refresh cadence
+    -- Never infer progress from XY on a layered route. Its suffix and
+    -- floor are current only through the full native-body solver receipt.
+    -- This also protects event-driven/early pulses before the normal
+    -- 300ms cadence, when the native indoor flag may still be unchanged.
+    if cached.path.caveLayered or cached.path.sw71542 or cached.path.explicit71427 then return false end
     local paintedX,paintedY=p.bodyX or p.cornerX,p.bodyY or p.cornerY
     if p.turn and call(InCombatLockdown)~=false then clearTurnCue();p.turn=nil end
     if cached.path~=currentPath or cached.origin.map~=currentProjectionMap or not projected

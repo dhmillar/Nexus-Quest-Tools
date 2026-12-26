@@ -1399,6 +1399,17 @@ local searching,searchError,searchInTransit,searchRetries
 local searchRecovery
 local flightSearchHold
 local activeResults
+local nearbyInTransit,nearbyTransitOwner=false,nil
+local function sameNearbyTransitOwner()
+    local o=nearbyTransitOwner
+    return o and o.db==AT.db and o.character==AT.char and o.maps==C_Map
+end
+local function nearbyTaxiPaused()
+    local taxi=call(UnitOnTaxi,"player")
+    -- Unknown is not proof of taxi by itself; after a witnessed boarding,
+    -- require an ordinary false before exposing fresh clickable rows.
+    return taxi==true or taxi==nil and nearbyInTransit and sameNearbyTransitOwner()==true
+end
 function filterUI.matches(text)
     for token in filterUI.text:gmatch("%S+") do
         if not text:find(token,1,true) then return false end
@@ -1559,6 +1570,11 @@ local function renderResultRows()
             local slot=i
             b=button(listBody,"",function(self)
                 if self.lastConfirmed or not self.result then return end
+                -- Boarding may precede the next visible window tick.
+                -- A passenger must never click a stale passive Nearby row.
+                if not searching and (nearbyInTransit or nearbyTaxiPaused()) then
+                    retireResultRow(self);return
+                end
                 local active=activeResults
                 if not active or not active.first or active.list[active.first+slot-1]~=self.result
                     or not window:IsShown() or collapsed or not resultReady(self,self.nqtRowReceipt) then
@@ -1705,6 +1721,7 @@ local function trySearchRecovery()
     elseif r.remaining==0 then searchRecovery=nil end
 end
 local function choose(role,group)
+    if not searching and nearbyTaxiPaused() then render();return end
     searchRecovery=nil
     local repeatSearch=searching and selected==role and selectedGroup==group and results and #results>0
     selected,selectedGroup=role,group
@@ -1811,8 +1828,40 @@ local function updateSearch(repeatSearch,newSearch,changed,map,capital,chart,x,y
     searchInTransit=inTransit
     return priorCapitalPending
 end
+local function nearbyRenderMode()
+    if searching then return false end
+    local paused=nearbyTaxiPaused()
+    if paused~=nearbyInTransit then
+        -- Do not hold the previous city's or a passing zone's rows,
+        -- query receipt, or category across forced travel. Landing
+        -- always re-ranks a fresh current pose; this is UI-local.
+        nearbyChoice,selected,selectedGroup,results,activeResults=nil,nil,nil,nil,nil
+        activeMap,activeCapital,query=nil,nil,nil
+        lastRenderedLists=emptyServices
+        showUnavailable=false
+        for _,b in ipairs(resultButtons) do retireResultRow(b) end
+    end
+    nearbyInTransit=paused
+    if paused then
+        if not sameNearbyTransitOwner() then nearbyTransitOwner={db=AT.db,character=AT.char,maps=C_Map} end
+    else nearbyTransitOwner=nil end
+    return paused
+end
+local function compactNearbyLists(map,capital,chart,x,y)
+    -- The compact header may reuse an exact current pose's existing
+    -- receipt, but never enumerate the catalog merely to name a
+    -- hidden list. An unproved location uses its ordinary city or
+    -- generic Nearby title until the window expands.
+    if query and query.bestMap==map and query.map==chart and query.capital==capital
+        and query.px==x and query.py==y and query.faction==side() then
+        local stamp=call(GetTime)
+        if finite(stamp) and finite(query.at) and stamp>=query.at and stamp-query.at<15 then return query.lists end
+    end
+    return emptyServices
+end
 render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     if not window or layoutChanging or not window:IsShown() then return end
+    local paused=nearbyRenderMode()
     local previous=nearbyChoice
     nearbyChoice=nil
     local map,capital,zone,x,y,instance,chart,missing,directZone
@@ -1820,7 +1869,7 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
         -- Use the same native pose read for context and an explicitly chosen category.
         local _
         map,capital,_,zone,x,y,instance,chart=player()
-    else
+    elseif not paused then
         local _
         map,capital,_,zone,x,y,instance,chart,missing,directZone=nearbyContext(nearbyTick=="missing",selected~=nil or nearbyTick=="current")
     end
@@ -1836,19 +1885,21 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     local priorCapitalPending
     if searching then priorCapitalPending=updateSearch(repeatSearch,newSearch,changed,map,capital,chart,x,y,instance) end
     local lists,currentDirect,now=emptyServices
-    if not searching then
-        local _
-        lists,_,currentDirect,now=queryServices(false,nearbyTick=="current")
+    if not searching and not paused then
+        if not collapsed then
+            local _
+            lists,_,currentDirect,now=queryServices(false,nearbyTick=="current")
+        else lists=compactNearbyLists(map,capital,chart,x,y) end
     end
-    if keep then retainNearbyChoice(previous,missing,instance,lists) end
-    lastRenderedLists=lists
+    if keep and not paused then retainNearbyChoice(previous,missing,instance,lists) end
+    lastRenderedLists=collapsed and emptyServices or lists
     local loc=townName(capital,zone,lists)
-    title:SetText(searching and "Service Search" or loc)
-    subtitle:SetText(searching and "All categories" or capital and "City directory" or "Nearby only")
+    title:SetText(searching and "Service Search" or paused and "Nearby Services" or loc)
+    subtitle:SetText(searching and "All categories" or paused and "Waiting for landing" or capital and "City directory" or "Nearby only")
     searchButton.title:SetText(searching and "Show Nearby" or "Search All")
     topControls()
     if collapsed then return end
-    if not searching then
+    if not searching and not paused then
         nearbyResults(previous,map,capital,chart,x,y,directZone,instance,lists,currentDirect,now)
     end
     local source=results or {}
@@ -2011,7 +2062,9 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     status:ClearAllPoints()
     status:SetPoint("BOTTOMLEFT",body,"BOTTOMLEFT",1,7)
     status:SetPoint("BOTTOMRIGHT",body,"BOTTOMRIGHT",showingPane and -67 or -13,7)
-    if showingResults and (list.lastConfirmed or priorCapitalPending) then
+    if paused then
+        status:SetText("Nearby services resume after landing.")
+    elseif showingResults and (list.lastConfirmed or priorCapitalPending) then
         status:SetText("Last confirmed · "..(searchInTransit and "Waiting for landing" or "Updating position"))
     elseif filterUI.text~="" and #list>0 then status:SetText(shown.." "..(shown==1 and "match" or "matches").." · Click to track")
     elseif filterUI.text~="" and searching and not selected and #live>0 then status:SetText("Choose a matching category.")
@@ -2082,6 +2135,9 @@ local function installWindowUpdates()
                 trySearchRecovery()
             end
         else
+            local paused=nearbyTaxiPaused()
+            if paused~=nearbyInTransit then render();return end
+            if paused then return end
             local c=nearbyInterval and nearbyChoice
             local lists,missing,direct=queryServices(c and not c.started,c and c.started~=nil)
             if lists~=lastRenderedLists then
@@ -2091,7 +2147,7 @@ local function installWindowUpdates()
             end
         end
     end)
-    window:SetScript("OnHide",function()searchRecovery=nil;flightSearchHold=nil;nearbyChoice=nil;call(filterUI.box.ClearFocus,filterUI.box);window:StopMovingOrSizing()end)
+    window:SetScript("OnHide",function()searchRecovery=nil;flightSearchHold=nil;nearbyChoice=nil;nearbyInTransit,nearbyTransitOwner=false,nil;call(filterUI.box.ClearFocus,filterUI.box);window:StopMovingOrSizing()end)
 end
 function filterUI.applyText(raw)
     if filterUI.resetting then return end
@@ -2296,6 +2352,7 @@ local function setup()
 end
 local function show()
     activeMap,activeCapital,selected,selectedGroup,results=nil,nil,nil,nil,nil
+    nearbyInTransit,nearbyTransitOwner=false,nil
     heightSignature=nil
     searching,searchError,searchInTransit,searchRetries=nil,nil,nil,nil
     searchRecovery,flightSearchHold=nil,nil

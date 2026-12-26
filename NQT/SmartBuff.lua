@@ -35,6 +35,7 @@ local choices={"kings","might","wisdom","light","sanctuary","skip"}
 local choiceLabels={kings="Blessing of Kings",might="Blessing of Might",wisdom="Blessing of Wisdom",
     light="Blessing of Light",sanctuary="Blessing of Sanctuary",skip="Skip"}
 local overlay,preview,watcher,queued,nextAction,syncedBody,clicker,clickerDraft
+local createOverlay,overlayDraft,watcherHandler,watcherRestore
 local function ordinary(v)
     return not issecretvalue or not issecretvalue(v)
 end
@@ -50,8 +51,13 @@ end
 local function auraAllowed(predicate,...)
     local secrets=C_Secrets
     if not secrets then
-        local _,build=call(GetBuildInfo)
-        return not (tonumber(build) and tonumber(build)>=71542)
+        local version,build=call(GetBuildInfo)
+        local n=type(build)=="string" or type(build)=="number"
+        n=n and tonumber(build)
+        -- Missing/opaque/current build identity is not proof that ordinary
+        -- aura reads are safe. Only an identified older Forever client
+        -- can use the pre-secret fallback when C_Secrets is absent.
+        return version=="1.60.1" and type(n)=="number" and n>0 and n%1==0 and n<71542
     end
     if call(secrets.HasSecretRestrictions)==false then return true end
     if call(secrets.ShouldAurasBeSecret)~=false then return false end
@@ -298,8 +304,9 @@ local function inRange(spell,unit,requireSpellRange)
     local r,checked=call(UnitInRange,unit)
     return checked~=true or r~=false
 end
-local function auraSnapshot(unit)
+local function auraSnapshot(unit,capture)
     local ids,names,unknownNames={},{},{}
+    local records=capture and {} or nil
     local api=C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
     if not api and type(UnitBuff)~="function" then return end
     for i=1,80 do
@@ -308,13 +315,18 @@ local function auraSnapshot(unit)
         if api then
             local ok,a=pcall(api,unit,i,"HELPFUL")
             if not ok or not ordinary(a) then return end
-            if a==nil then return {ids=ids,names=names,unknownNames=unknownNames} end
+            if a==nil then return {ids=ids,names=names,unknownNames=unknownNames,records=records} end
             if type(a)~="table" then return end
             name,id=safe(a.name),safe(a.spellId)
+            if records then
+                -- Copy only ordinary render-relevant values; never retain
+                -- a native aura table or a secret source flag.
+                records[#records+1]={name=name,spellId=id,sourceUnit=safe(a.sourceUnit),isFromPlayerOrPlayerPet=safe(a.isFromPlayerOrPlayerPet)}
+            end
         else
             local ok,n,_,_,_,_,_,_,_,_,spell=pcall(UnitBuff,unit,i)
             if not ok or not ordinary(n) then return end
-            if not n then return {ids=ids,names=names,unknownNames=unknownNames} end
+            if not n then return {ids=ids,names=names,unknownNames=unknownNames,records=records} end
             name,id=n,safe(spell)
         end
         if type(id)~="number" and type(name)~="string" then return end
@@ -365,7 +377,7 @@ local function warlockStoneReminder()
         if known(id) then return {name="Create "..stone.label,who="Conjure the stone, then apply it.",icon=stone.icon} end
     end
 end
-local function makePlan(class)
+local function makePlan(class,sharedSnapshots)
     if not plans[class] then return {} end
     if class=="ROGUE" then
         local main,_,_,_,off=call(GetWeaponEnchantInfo)
@@ -375,7 +387,7 @@ local function makePlan(class)
         end
         return {}
     end
-    local list,spells,units,snapshots={}, {}, recipients(),{}
+    local list,spells,units,snapshots={}, {}, recipients(),sharedSnapshots or {}
     local druid=class=="DRUID"
     local function get(key)
         if spells[key]==nil then spells[key]=spellFor(key) or false end
@@ -386,7 +398,7 @@ local function makePlan(class)
         local spell=get(key)
         if not spell or spell.mode=="self" and unit~="player" or spell.mode=="group" and not r.subgroup
             or spell.totem and call(GetTotemInfo,spell.totem)==true or not inRange(spell,unit,druid) then return end
-        if snapshots[unit]==nil then snapshots[unit]=auraSnapshot(unit) or false end
+        if snapshots[unit]==nil then snapshots[unit]=auraSnapshot(unit,class=="HUNTER" and unit=="player") or false end
         if hasAura(snapshots[unit],spell,druid)==false then
             local name,realm=currentName(unit)
             local identity=nameKey(name,realm)
@@ -509,19 +521,27 @@ end
 
 local function draw(plan)
     if not overlay then return end
-    applyAppearance(overlay)
     local entry=plan and plan[1]
-    if preview then
-        overlay.text:SetText("Buff reminder")
-        overlay.detail:SetText("Drag to place  |  Click Done Moving")
-        overlay.icon:SetTexture(135987)
-    elseif entry then
-        overlay.text:SetText(entry.name)
-        overlay.detail:SetText(entry.who..(#plan>1 and ("  |  "..#plan.." missing") or ""))
-        overlay.icon:SetTexture(entry.icon or 135987)
+    local shown=preview==true or entry~=nil
+    if shown then
+        applyAppearance(overlay)
+        local title,detail,icon
+        if preview then
+            title,detail,icon="Buff reminder","Drag to place  |  Click Done Moving",135987
+        else
+            title,detail,icon=entry.name,entry.who..(#plan>1 and ("  |  "..#plan.." missing") or ""),entry.icon or 135987
+        end
+        if call(overlay.text.GetText,overlay.text)~=title then overlay.text:SetText(title) end
+        if call(overlay.detail.GetText,overlay.detail)~=detail then overlay.detail:SetText(detail) end
+        local actual=call(overlay.icon.GetTexture,overlay.icon)
+        if overlay.nqtIconWanted~=icon or actual==nil or actual~=overlay.nqtIconReceipt then
+            overlay.icon:SetTexture(icon)
+            overlay.nqtIconWanted=icon
+            overlay.nqtIconReceipt=call(overlay.icon.GetTexture,overlay.icon)
+        end
     end
-    overlay:EnableMouse(preview==true)
-    overlay:SetShown(preview==true or entry~=nil)
+    if call(overlay.IsMouseEnabled,overlay)~=(preview==true) then overlay:EnableMouse(preview==true) end
+    if call(overlay.IsShown,overlay)~=shown then overlay:SetShown(shown) end
 end
 -- Secure setup is legal only with a positive ordinary unlocked observation.
 -- A refused native call cannot be treated as an armed clickable action.
@@ -572,6 +592,9 @@ local function secureAttribute(frame,key,value)
     return secureCall(frame.SetAttribute,frame,key,value) and attributeMatches(frame,key,value)
 end
 local function clearReminderClick(frame)
+    if not frame.bound and mouseMatches(frame,false) and call(frame.IsShown,frame)==false
+        and attributeMatches(frame,"type1",nil) and attributeMatches(frame,"spell1",nil)
+        and attributeMatches(frame,"unit1",nil) then return true end
     frame.bound=nil
     local mouseOff=secureMouse(frame,false)
     local disarmed=secureAttribute(frame,"type1",nil)
@@ -627,8 +650,8 @@ local function updateReminderClick(entry)
         if not secureAttribute(clicker,"spell1",entry.name) or not secureAttribute(clicker,"unit1",entry.unit)
             or not secureAttribute(clicker,"type1","spell") then clearReminderClick(clicker);return end
     end
-    if not secureCall(clicker.Show,clicker) or call(clicker.IsShown,clicker)~=true
-        or not entryCurrent(entry) or not attributeMatches(clicker,"state-nqtbuffcombat","free")
+    if (call(clicker.IsShown,clicker)~=true and not secureCall(clicker.Show,clicker))
+        or call(clicker.IsShown,clicker)~=true or not entryCurrent(entry) or not attributeMatches(clicker,"state-nqtbuffcombat","free")
         or not attributeMatches(clicker,"spell1",entry.name) or not attributeMatches(clicker,"unit1",entry.unit)
         or not attributeMatches(clicker,"type1","spell") or not secureGeometryMatches(clicker,x*scale,y*scale,w*scale,h*scale)
         or ((changed or moving or not mouseMatches(clicker,true)) and not secureMouse(clicker,true)) then clearReminderClick(clicker);return end
@@ -710,7 +733,7 @@ local function aspectFromID(id)
 end
 local function travelAspect(key) return key=="cheetah" or key=="pack" end
 
-local function hunterTravelActive(primary,primaryKey,cheetah,pack)
+local function hunterTravelActive(primary,primaryKey,cheetah,pack,snapshots)
     local age=recentAspect and aspectNow()-recentAspect.at or math.huge
     -- Spell success can precede the corresponding aura update by a frame.
     if recentAspect and age>=0 and age<.8 then return travelAspect(recentAspect.key) end
@@ -739,26 +762,37 @@ local function hunterTravelActive(primary,primaryKey,cheetah,pack)
         end
     end
     if not found and auras and auras.GetAuraDataByIndex then
-        for i=1,80 do
-            if not auraAllowed("ShouldUnitAuraIndexBeSecret","player",i,"HELPFUL") then break end
-            local ok,a=pcall(auras.GetAuraDataByIndex,"player",i,"HELPFUL")
-            if not ok or ordinary(a) and a==nil then break end
-            if ordinary(a) and type(a)=="table" then
-                local key=aspectFromID(safe(a.spellId))
-                local name=safe(a.name)
-                if not key and type(name)=="string" then
-                    if pack and name==pack.name then key="pack"
-                    elseif cheetah and name==cheetah.name then key="cheetah"
-                    elseif primary and name==primary.name then key=primaryKey end
-                end
-                seen(a,key)
+        local function inspect(a)
+            if not ordinary(a) or type(a)~="table" then return end
+            local key=aspectFromID(safe(a.spellId))
+            local name=safe(a.name)
+            if not key and type(name)=="string" then
+                if pack and name==pack.name then key="pack"
+                elseif cheetah and name==cheetah.name then key="cheetah"
+                elseif primary and name==primary.name then key=primaryKey end
+            end
+            seen(a,key)
+        end
+        local complete=snapshots and snapshots.player
+        if complete and type(complete.records)=="table" then
+            -- Same synchronous refresh only: reuse the complete ordinary
+            -- player snapshot used by the plan/melee reminder.
+            for _,a in ipairs(complete.records) do inspect(a) end
+        else
+            -- An incomplete snapshot is not proof of the current aspect.
+            -- Preserve the existing guarded native fallback.
+            for i=1,80 do
+                if not auraAllowed("ShouldUnitAuraIndexBeSecret","player",i,"HELPFUL") then break end
+                local ok,a=pcall(auras.GetAuraDataByIndex,"player",i,"HELPFUL")
+                if not ok or ordinary(a) and a==nil then break end
+                inspect(a)
             end
         end
     end
     if found then return travelAspect(found) end
     if recentAspect and age>=0 and age<20 then return travelAspect(recentAspect.key) end
 end
-local function hunterMacro()
+local function hunterMacro(snapshots)
     local primary,key=primaryHunterAspect()
     local monkey,cheetah,pack=spellFor("monkey"),spellFor("cheetah"),spellFor("pack")
     local clauses={}
@@ -767,7 +801,7 @@ local function hunterMacro()
     end
     add("combat,mod:shift",monkey)
     add("combat",primary)
-    local travel=hunterTravelActive(primary,key,cheetah,pack)
+    local travel=hunterTravelActive(primary,key,cheetah,pack,snapshots)
     if travel then
         add("nocombat",primary)
     elseif travel==false then
@@ -799,7 +833,7 @@ local function hunterMacro()
     end
     return command
 end
-local function hunterMeleeReminder()
+local function hunterMeleeReminder(snapshots)
     if call(UnitAffectingCombat,"player")~=true or call(UnitAffectingCombat,"target")~=true
         or call(UnitIsUnit,"targettarget","player")~=true or call(UnitCanAttack,"player","target")~=true
         or call(UnitIsDeadOrGhost,"target")~=false then return end
@@ -813,13 +847,14 @@ local function hunterMeleeReminder()
     end
     if not range(2973) and not range(2974) then return end
     local monkey=spellFor("monkey")
-    if monkey and hasAura(auraSnapshot("player"),monkey)==false then
+    if monkey and snapshots.player==nil then snapshots.player=auraSnapshot("player",true) or false end
+    if monkey and hasAura(snapshots.player,monkey)==false then
         monkey.who="Shift + Smart Buff"
         return monkey
     end
 end
-local function body(entry,class,enabled)
-    if enabled and class=="HUNTER" then return hunterMacro() end
+local function body(entry,class,enabled,snapshots)
+    if enabled and class=="HUNTER" then return hunterMacro(snapshots) end
     if not entry or not entry.unit then return idleMacro end
     return "#showtooltip\n/cast [@"..entry.unit..",help,nodead,nocombat] "..entry.name
 end
@@ -832,15 +867,45 @@ local function watchState(event)
     if ok and ordinary(value) and type(value)=="boolean" then return value,true end
     return nil,true
 end
+local watchRetry={}
 local function watchWrite(fn,event,want)
     if not ordinary(fn) or type(fn)~="function" then return false end
+    local now=call(GetTime);local pending=watchRetry[event]
+    if pending and pending.want==want and (type(now)~="number" or not pending.at or now<pending.at) then return false end
     local ok,value=pcall(fn,watcher,event)
-    if not ok or not ordinary(value) or value==false then return false end
     local observed,hasReadback=watchState(event)
-    return not hasReadback or observed==want
+    if hasReadback and observed==want or not hasReadback and ok and ordinary(value) and value~=false then
+        watchRetry[event]=nil;return true
+    end
+    watchRetry[event]={want=want,at=type(now)=="number" and now+.5 or nil}
+    return false
+end
+local watcherScript,watcherScriptRetry
+local function syncBuffScript(wanted)
+    local function state()
+        local method=watcher.GetScript
+        if not ordinary(method) then return nil,true,false end
+        if type(method)~="function" then return nil,false end
+        local ok,value=pcall(method,watcher,"OnEvent")
+        if ok and ordinary(value) then return value,true,true end
+        return nil,true,false
+    end
+    local observed,has,known=state()
+    if has and known and observed==wanted or not has and watcherScript==wanted then
+        watcherScript=wanted;watcherScriptRetry=nil;return
+    end
+    local now=call(GetTime);local pending=watcherScriptRetry
+    if pending and pending.want==wanted and (type(now)~="number" or not pending.at or now<pending.at) then return end
+    local ok,value=pcall(watcher.SetScript,watcher,"OnEvent",wanted)
+    observed,has,known=state()
+    if has and known and observed==wanted or not has and ok and ordinary(value) and value~=false then
+        watcherScript=wanted;watcherScriptRetry=nil
+    else watcherScriptRetry={want=wanted,at=type(now)=="number" and now+.5 or nil} end
 end
 local function refreshBuffWatch(reminders,hunter,restore)
     if not watcher then return end
+    watcherRestore=restore==true
+    syncBuffScript((reminders or hunter or restore) and watcherHandler or nil)
     local wanted={
         PLAYER_ENTERING_WORLD=reminders or hunter, PLAYER_DEAD=hunter, SPELLS_CHANGED=reminders or hunter,
         GROUP_ROSTER_UPDATE=reminders or hunter, UNIT_AURA=reminders or hunter,
@@ -852,14 +917,14 @@ local function refreshBuffWatch(reminders,hunter,restore)
     for event,want in pairs(wanted) do
         local observed,hasReadback=watchState(event)
         if want then
-            if observed==true then watching[event]=true
+            if observed==true then watching[event]=true;watchRetry[event]=nil
             elseif hasReadback or watching[event]~=true then
                 -- Keep uncertain native registrations retryable through the
                 -- existing event/refresh path; do not add a repair ticker.
                 watching[event]="pending"
                 if watchWrite(watcher.RegisterEvent,event,true) then watching[event]=true end
             end
-        elseif observed==false then watching[event]=nil
+        elseif observed==false then watching[event]=nil;watchRetry[event]=nil
         elseif observed==true or watching[event] then
             watching[event]="pending"
             if watchWrite(watcher.UnregisterEvent,event,false) then watching[event]=nil end
@@ -893,15 +958,22 @@ function AT.RefreshSmartBuff()
     local hunter=AT.db.enabled~=false and class=="HUNTER"
     local fighting=call(InCombatLockdown)~=false
     refreshBuffWatch(enabled,hunter,fighting and (syncedBody~=nil or clicker~=nil))
-    local plan=enabled and makePlan(class) or nil
-    local melee=enabled and class=="HUNTER" and hunterMeleeReminder()
+    local snapshots={}
+    local plan=enabled and makePlan(class,snapshots) or nil
+    local melee=enabled and class=="HUNTER" and hunterMeleeReminder(snapshots)
     if melee then plan={melee} end
     nextAction=plan and plan[1]
+    if not overlay and (preview or nextAction) and createOverlay then
+        local ok,created=pcall(createOverlay)
+        if ok and ordinary(created) and created then overlay=created end
+    end
     draw(plan)
     if fighting then return end
-    if overlay and enabled and not clicker then clicker=createReminderClicker() end
+    if overlay and enabled and nextAction and nextAction.unit and nextAction.id and not preview and not clicker then
+        clicker=createReminderClicker()
+    end
     updateReminderClick(nextAction)
-    local command=body(nextAction,class,AT.db.enabled~=false)
+    local command=body(nextAction,class,AT.db.enabled~=false,snapshots)
     if AT.SyncSmartBuffAction and syncedBody~=command then
         if AT.SyncSmartBuffAction(command,false) then syncedBody=command end
     end
@@ -918,21 +990,25 @@ function AT.PickupSmartBuffMacro()
 end
 function AT.IsSmartBuffPreview() return preview==true end
 function AT.SetSmartBuffPreview(state)
-    if not overlay then return end
-    if not state and overlay.isMoving then overlay.finishDrag() end
+    if not state and overlay and overlay.isMoving then overlay.finishDrag() end
     preview=state==true
     AT.RefreshSmartBuff()
 end
-local function createOverlay()
-    local f=CreateFrame("Frame",nil,UIParent,"BackdropTemplate")
+createOverlay=function()
+    -- No UI allocation at addon load or for a completely satisfied class.
+    -- Keep a hidden exact draft across constructor refusals.
+    local f=overlayDraft or CreateFrame("Frame",nil,UIParent,"BackdropTemplate")
+    if not f or not ordinary(f) then return end
+    overlayDraft=f
+    f:Hide()
     f:SetSize(257,52);f:SetFrameStrata("HIGH");f:SetClampedToScreen(true);f:SetMovable(true)
     f:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8",edgeFile="Interface/Tooltips/UI-Tooltip-Border",
         edgeSize=12,insets={left=3,right=3,top=3,bottom=3}})
     f:SetBackdropColor(.024,.049,.064,.97);f:SetBackdropBorderColor(.29,.74,.68,1)
-    f.icon=f:CreateTexture(nil,"ARTWORK");f.icon:SetSize(33,33);f.icon:SetPoint("LEFT",10,0)
-    f.text=f:CreateFontString(nil,"OVERLAY","GameFontNormal");f.text:SetPoint("TOPLEFT",52,-9);f.text:SetPoint("RIGHT",-8,0)
+    f.icon=f.icon or f:CreateTexture(nil,"ARTWORK");f.icon:SetSize(33,33);f.icon:SetPoint("LEFT",10,0)
+    f.text=f.text or f:CreateFontString(nil,"OVERLAY","GameFontNormal");f.text:SetPoint("TOPLEFT",52,-9);f.text:SetPoint("RIGHT",-8,0)
     f.text:SetJustifyH("LEFT");f.text:SetWordWrap(false)
-    f.detail=f:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall");f.detail:SetPoint("BOTTOMLEFT",52,9)
+    f.detail=f.detail or f:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall");f.detail:SetPoint("BOTTOMLEFT",52,9)
     f.detail:SetPoint("RIGHT",-8,0);f.detail:SetJustifyH("LEFT");f.detail:SetWordWrap(false)
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart",function() if preview then f.isMoving=true;f:StartMoving() end end)
@@ -949,8 +1025,10 @@ local function createOverlay()
         end
     end
     f:SetScript("OnDragStop",f.finishDrag)
+    f.nqtScale,f.nqtIconOnly=nil,nil
     applyAppearance(f)
     f:Hide()
+    overlayDraft=nil
     return f
 end
 
@@ -1049,9 +1127,12 @@ function AT.OpenSmartBuffSetup(prefill)
 end
 function AT.InitSmartBuff()
     if watcher or not CreateFrame then return end
-    overlay=createOverlay()
     watcher=CreateFrame("Frame")
-    watcher:SetScript("OnEvent",function(_,event,unit,_,spellID)
+    watcherHandler=function(_,event,unit,_,spellID)
+        if not AT.db then return end
+        local enabled=AT.db.enabled~=false and AT.db.smartBuffEnabled==true
+        local hunter=AT.db.enabled~=false and shortClass()=="HUNTER"
+        if not enabled and not hunter and not (event=="PLAYER_REGEN_ENABLED" and watcherRestore) then return end
         if event=="PLAYER_DEAD" then recentAspect=nil;return end
         if event=="UNIT_SPELLCAST_SUCCEEDED" then
             if unit~="player" then return end
@@ -1066,7 +1147,6 @@ function AT.InitSmartBuff()
         end
         if event=="UNIT_AURA" and (type(unit)~="string" or not (unit=="player" or unit:match("^party%d+$") or unit:match("^raid%d+$"))) then return end
         if event=="PLAYER_REGEN_ENABLED" or event=="GROUP_ROSTER_UPDATE" then AT.RefreshSmartBuff();return end
-        local hunter=AT.db.enabled~=false and shortClass()=="HUNTER"
         if hunter and (event=="UNIT_AURA" and unit=="player" or AT.db.smartBuffEnabled and
             (event=="PLAYER_TARGET_CHANGED" or event=="UNIT_TARGET" and unit=="target")) then
             AT.RefreshSmartBuff();return
@@ -1080,7 +1160,7 @@ function AT.InitSmartBuff()
             if not queued.started then queued.started=now
             elseif now<queued.started or now-queued.started>=.6 then queued=nil end
         end
-        if (not AT.db.smartBuffEnabled and not hunter) or queued or not (C_Timer and C_Timer.After) then return end
+        if (not enabled and not hunter) or queued or not (C_Timer and C_Timer.After) then return end
         local ticket,arming={started=now},true
         queued=ticket
         local gen=callbackGen
@@ -1091,7 +1171,7 @@ function AT.InitSmartBuff()
         end)
         arming=false
         if queued==ticket and (not ok or not ordinary(result) or result==false) then queued=nil end
-    end)
+    end
     AT.RefreshSmartBuff()
 end
 

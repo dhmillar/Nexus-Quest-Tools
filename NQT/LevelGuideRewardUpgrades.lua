@@ -317,6 +317,7 @@ local function requestEquippedData(slots,ctx,cover)
         local e=slots[slot]
         if not e or e.state=="unknown" then
             cover.unknownGear=cover.unknownGear+1
+            if e and id(e.id) then cover.itemEventIDs[e.id]=true end
             if e and e.id and read(C_Item and C_Item.IsItemDataCachedByID,e.id)~=true then
                 if request(e.id,ctx)=="pending" then cover.pendingGear=cover.pendingGear+1 end
             end
@@ -408,6 +409,7 @@ end
 local function coverage()
     return {questCount=0,currentQuests=0,priorQuests=0,nativeQuests=0,unknownQuests=0,partialQuests=0,
         itemCount=0,analyzedItems=0,unknownItems=0,pendingItems=0,partialItems=0,unknownGear=0,pendingGear=0,fullCount=0,complete=false,
+        itemEventIDs={},itemEventUnknown=false,
         status="Read-only possible stat upgrades"}
 end
 local function sourceFor(q)
@@ -526,8 +528,8 @@ local function evaluateRewards(rows,cover,ctx,p,slots,byID,q,build,guaranteed,ch
                         cover.partialItems=cover.partialItems+1
                     end
                 end
-                if status=="pending" then cover.pendingItems=cover.pendingItems+1
-                elseif status=="unknown" then cover.unknownItems=cover.unknownItems+1
+                if status=="pending" then cover.pendingItems=cover.pendingItems+1;cover.itemEventIDs[r[1]]=true
+                elseif status=="unknown" then cover.unknownItems=cover.unknownItems+1;cover.itemEventIDs[r[1]]=true
                 else cover.analyzedItems=cover.analyzedItems+1 end
                 if compare and item then
                     compare.questID=q.id;compare.questName=q.name;compare.questStatus=q.stage
@@ -648,7 +650,10 @@ function AT.GetLevelGuideOpenRewardReminder()
     local q,name,actor,stage=openIdentity()
     if not q then c.status="No quest reward window open";return {},c end
     local guaranteed,choices,partial=readOpenRewardItems(q,name,actor,stage)
-    if not guaranteed then c.status="Quest rewards loading";return {},c end
+    if not guaranteed then c.status="Quest rewards loading";c.itemEventUnknown=true;return {},c end
+    -- Native reward buttons with missing links cannot yet identify an item.
+    -- Keep the visible dialog's conservative fallback until its own rows resolve.
+    c.itemEventUnknown=partial==true
     c.questCount=1;c.questID=q;c.questStage=stage
     local rows,ctx={}, {remaining=MAXITEMREQUESTS}
     local equipped,byID=gearSnapshot()

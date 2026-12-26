@@ -736,10 +736,57 @@ local function button(parent,caption,callback,highlight)
     b:SetScript("OnLeave",function(self) fill(self.bg,highlight and active or card) end)
     return b
 end
+local statEventOwned,statEventRetry={},{}
+local function statEventState(event)
+    local method=eventFrame and eventFrame.IsEventRegistered
+    if not plain(method) then return nil,true end
+    if type(method)~="function" then return nil,false end
+    local ok,v=pcall(method,eventFrame,event)
+    if ok and plain(v) and type(v)=="boolean" then return v,true end
+    return nil,true
+end
+local function setStatEvent(event,want)
+    if not eventFrame then return end
+    want=want==true
+    local state,has=statEventState(event)
+    if has and state==want or not has and (statEventOwned[event]==true)==want then
+        statEventOwned[event]=want or nil;statEventRetry[event]=nil;return
+    end
+    local now=number(call(GetTime));local retry=statEventRetry[event]
+    if retry and retry.want==want and (not now or not retry.at or now<retry.at) then return end
+    local method=want and eventFrame.RegisterEvent or eventFrame.UnregisterEvent
+    local ok,result=pcall(method,eventFrame,event)
+    state,has=statEventState(event)
+    if has and state==want or not has and ok and plain(result) and result~=false then
+        statEventOwned[event]=want or nil;statEventRetry[event]=nil
+    else statEventRetry[event]={want=want,at=now and now+.5} end
+end
+local statScript,statScriptRetry
+local function syncStatScript(wanted)
+    if not eventFrame then return end
+    local function state()
+        local fn=eventFrame.GetScript
+        if not plain(fn) then return nil,true,false end
+        if type(fn)~="function" then return nil,false end
+        local ok,value=pcall(fn,eventFrame,"OnEvent")
+        if ok and plain(value) then return value,true,true end
+        return nil,true,false
+    end
+    local observed,has,known=state()
+    if has and known and observed==wanted or not has and statScript==wanted then
+        statScript=wanted;statScriptRetry=nil;return
+    end
+    local now=number(call(GetTime));local retry=statScriptRetry
+    if retry and retry.want==wanted and (not now or not retry.at or now<retry.at) then return end
+    local ok,result=pcall(eventFrame.SetScript,eventFrame,"OnEvent",wanted)
+    observed,has,known=state()
+    if has and known and observed==wanted or not has and ok and plain(result) and result~=false then
+        statScript=wanted;statScriptRetry=nil
+    else statScriptRetry={want=wanted,at=now and now+.5} end
+end
 local function clearWeaponLoad()
-    if not UI.weaponLoad then return end
     UI.weaponLoad=nil
-    if eventFrame then eventFrame:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
+    if eventFrame then setStatEvent("ITEM_DATA_LOAD_RESULT",false) end
 end
 -- Volatile per-character history. Cache only the positively matching
 -- form/resource/spec context; a value from another form is not a
@@ -928,6 +975,11 @@ local function queueStatWork(pendingKey,fallbackKey,delay,work)
         UI[fallbackKey]=true
     end
     work()
+end
+local function needsWarmStats()
+    if not UI.groups or type(UI.index)~="table" then return true end
+    for _,row in pairs(UI.index) do if row.stale then return true end end
+    return false
 end
 local function warmStats(immediate)
     if not isEnabled() or combatState()~=false then return end
@@ -2608,7 +2660,7 @@ function UI.refreshBody(nativeUpdated)
             for _,pending in ipairs(retry.pending) do
                 if pending.kind=="skill" then skillWaiting=true else itemWaiting=true end
             end
-            if itemWaiting then eventFrame:RegisterEvent("ITEM_DATA_LOAD_RESULT") end
+            if itemWaiting then setStatEvent("ITEM_DATA_LOAD_RESULT",true) end
             if skillWaiting and C_Timer and type(C_Timer.After)=="function" then
                 -- One deferred exact-slot read for this same visible
                 -- projection; no polling and no unrelated native stats.
@@ -2632,55 +2684,108 @@ refresh=function(nativeUpdated)
     UI.refreshing=nil
 end
 
+-- Native observers are exact object/method receipts. A refused or
+-- replaced hook is not proof of attachment; old callbacks are inert.
+local statHooks=setmetatable({},{__mode="k"})
+local event
+local function observeStat(host,key,kind,callback)
+    if not host then return false end
+    local methods=statHooks[host]
+    if not methods then methods={};statHooks[host]=methods end
+    local name=kind..":"..key
+    local old=methods[name]
+    local fn=kind=="script" and host.HookScript or hooksecurefunc
+    local current=kind=="script" and fn or host[key]
+    if not plain(fn) or type(fn)~="function" or not plain(current) or type(current)~="function" then return false end
+    if old and old.accepted and old.current==current and old.provider==fn then return true end
+    local same=old and not old.accepted and old.current==current and old.provider==fn
+    local now=number(call(GetTime))
+    if same and (old.attempts>=4 or not now or not old.retryAt or now<old.retryAt) then return false end
+    local attempts=same and old.attempts+1 or 1
+    local receipt={provider=fn,current=current,attempts=attempts,retryAt=now and now+2^(attempts-1)}
+    methods[name]=receipt
+    local function handler(...)
+        if methods[name]~=receipt or not receipt.accepted or not isEnabled() then return end
+        if kind=="script" or kind=="method" then
+            if select(1,...)~=host then return end
+        end
+        callback(...)
+    end
+    local ok,result
+    if kind=="global" then ok,result=pcall(fn,key,handler)
+    else ok,result=pcall(fn,host,key,handler) end
+    local installed=kind=="script" and host.HookScript or host[key]
+    if plain(installed) and type(installed)=="function" then
+        -- Even explicit refusal can leave a wrapper behind. Retain its
+        -- identity for the same bounded retry window, never adopt it.
+        receipt.current=installed
+        if ok and plain(result) and result~=false then receipt.accepted=true;return true end
+    end
+    return false
+end
 local function attach()
     local character,pane=stockPane()
     if not pane or UI.stock and UI.stock~=pane then return end
-    if UI.stock then return true end
+    if combatState()~=false then return UI.stock==pane end
     if type(hooksecurefunc)~="function" then return end
-    -- Native post-update is the authoritative point; no OnUpdate, timer-driven full stat reads,
-    -- native reinitialization, equipment interactions, or parallel stat polling.
-    local ok=pcall(hooksecurefunc,pane,"UpdateStats",function(self)
-        if self==UI.stock and isEnabled() then
+    -- Native post-update is authoritative. A visible snapshot already
+    -- refreshes the same readable history, so do not schedule a parallel
+    -- full background formatter pass or retain an older queued repaint.
+    local ok=observeStat(pane,"UpdateStats","method",function(self)
+        if self~=UI.stock then return end
+        if combatState()==false then
+            if event then syncStatScript(event) end
+            for ev,retry in pairs(statEventRetry) do setStatEvent(ev,retry.want) end
+        end
+        if combatState()==false and canOverlay() and not UI.stockMode then
+            UI.warmPending,UI.statRepaintPending=nil,nil
+            refresh(true)
+            if needsWarmStats() then warmStats(false) end
+        else
             if combatState()==false then warmStats(false) end
             if UI.combatFrozen or hasVisibleOwner() then refresh(true)
             elseif UI.closedProjection then release() end
         end
     end)
-    if not ok then return end
+    if not ok then UI.nativeRepairWaiting=true;return end
     UI.stock,UI.character=pane,character
-    local function switched() if isEnabled() then refresh() end end
-    pane:HookScript("OnShow",switched)
-    pane:HookScript("OnHide",switched)
+    local complete=true
+    local function observe(host,key,kind,callback)
+        if not observeStat(host,key,kind,callback) then complete=false end
+    end
+    local function switched() if UI.stock==pane and UI.character==character then refresh() end end
+    observe(pane,"OnShow","script",switched)
+    observe(pane,"OnHide","script",switched)
     local paper=_G.PaperDollFrame
     UI.paper=paper
     if paper and type(paper.HookScript)=="function" then
-        paper:HookScript("OnShow",switched)
-        paper:HookScript("OnHide",switched)
+        observe(paper,"OnShow","script",switched)
+        observe(paper,"OnHide","script",switched)
     end
-    if type(_G.PaperDollFrame_SetSidebar)=="function" then pcall(hooksecurefunc,"PaperDollFrame_SetSidebar",switched) end
-    if type(_G.ToggleCharacter)=="function" then pcall(hooksecurefunc,"ToggleCharacter",switched) end
+    if type(_G.PaperDollFrame_SetSidebar)=="function" then observe(_G,"PaperDollFrame_SetSidebar","global",switched) end
+    if type(_G.ToggleCharacter)=="function" then observe(_G,"ToggleCharacter","global",switched) end
     if type(character.SetRightPaneCollapsed)=="function" then
-        pcall(hooksecurefunc,character,"SetRightPaneCollapsed",switched)
+        observe(character,"SetRightPaneCollapsed","method",switched)
     end
     local function shifted()
-        if not (isEnabled() and UI.panel) then return end
+        if not (UI.stock==pane and UI.character==character and UI.panel) then return end
         if canOverlay() and not UI.stockMode and UI.groups then UI.panel:Show();repaint()
         else refresh() end
     end
-    pane:HookScript("OnSizeChanged",shifted)
-    character:HookScript("OnSizeChanged",shifted)
+    observe(pane,"OnSizeChanged","script",shifted)
+    observe(character,"OnSizeChanged","script",shifted)
     if type(_G.UpdateUIPanelPositions)=="function" then
-        pcall(hooksecurefunc,"UpdateUIPanelPositions",shifted)
+        observe(_G,"UpdateUIPanelPositions","global",shifted)
     end
-    character:HookScript("OnHide",function()
+    observe(character,"OnHide","script",function()
+        if UI.stock~=pane or UI.character~=character then return end
         UI.pausedStock=nil
-        if isEnabled() then
-            local combat=combatState()
-            if combat==true and keepCombatProjection() or combat==false and parkClosedProjection() then return end
-            UI.stockMode,UI.edit=false,false;resetScroll();release()
-        end
+        local combat=combatState()
+        if combat==true and keepCombatProjection() or combat==false and parkClosedProjection() then return end
+        UI.stockMode,UI.edit=false,false;resetScroll();release()
     end)
-    return true
+    UI.nativeRepairWaiting=not complete or nil
+    return complete
 end
 
 function UI.settleWeaponLoad(itemID,ok,skillRetry)
@@ -2739,18 +2844,34 @@ local function queueStatRepaint()
     local o,g=owner()
     queueStatWork("statRepaintPending","statRepaintFallbackAt",.12,function()
         local a,b=owner()
-        if o==a and g==b and isEnabled() and visible(UI.character) then refresh(true) end
+        if o==a and g==b and isEnabled() and visible(UI.character) then
+            refresh(true)
+            if combatState()==false and needsWarmStats() then warmStats(false) end
+        end
     end)
 end
-local function event(_,ev,name,ok)
+event=function(_,ev,name,ok)
+    if not isEnabled() then return end
+    local method=UI.stock and field(UI.stock,"UpdateStats")
+    local receipt=UI.stock and statHooks[UI.stock] and statHooks[UI.stock]["method:UpdateStats"]
+    if combatState()==false and (UI.nativeRepairWaiting or receipt and type(method)=="function" and receipt.current~=method) then
+        local now=number(call(GetTime))
+        if not now or not UI.nativeRepairAt or now>=UI.nativeRepairAt then
+            UI.nativeRepairAt=now and now+.5
+            setStatEvent("ADDON_LOADED",not attach())
+        end
+    end
     if ev=="ITEM_DATA_LOAD_RESULT" then UI.settleWeaponLoad(name,ok);return end
     if ev=="ADDON_LOADED" and name~="Blizzard_UIPanels_Game" then return end
     if ev=="PLAYER_REGEN_DISABLED" then UI.combatEvent=true;UI.warmPending,UI.statRepaintPending,UI.statRepaintFallbackAt=nil,nil,nil;refresh();return end
     if ev=="PLAYER_REGEN_ENABLED" then
         UI.combatEvent=nil
         UI.statRepaintPending,UI.statRepaintFallbackAt=nil,nil
-        warmStats(true)
-        refresh(true)
+        setStatEvent("ADDON_LOADED",not attach())
+        if canOverlay() and not UI.stockMode then
+            UI.warmPending=nil;refresh(true)
+            if needsWarmStats() then warmStats(true) end
+        else warmStats(true);refresh(true) end
         return
     end
     if ev=="SKILL_LINES_CHANGED" or statEvents[ev] then
@@ -2759,9 +2880,12 @@ local function event(_,ev,name,ok)
         end
         local combat=combatState()
         if combat==false then
-            warmStats(false)
-            if canOverlay() and not UI.stockMode then queueStatRepaint()
-            elseif UI.closedProjection then release() end
+            if canOverlay() and not UI.stockMode then
+                UI.warmPending=nil;queueStatRepaint()
+            else
+                warmStats(false)
+                if UI.closedProjection then release() end
+            end
         elseif combat==true then
             clearWeaponLoad()
             queueStatRepaint()
@@ -2777,7 +2901,13 @@ end
 
 function AT.RefreshCharacterStats()
     if not isEnabled() then
-        if eventFrame then eventFrame:UnregisterAllEvents() end
+        if eventFrame then
+            for ev in pairs(statEvents) do setStatEvent(ev,false) end
+            for _,ev in ipairs({"PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","SKILL_LINES_CHANGED",
+                "PLAYER_ENTERING_WORLD","GAME_PAD_ACTIVE_CHANGED","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED",
+                "ADDON_LOADED","ITEM_DATA_LOAD_RESULT"}) do setStatEvent(ev,false) end
+            syncStatScript(nil)
+        end
         if AT.db and AT.db.enabled==false and AT.db.characterStatsEdit==true then
             -- A master pause hides the controls without changing a deliberate
             -- Blizzard view choice for this same still-open Character sheet.
@@ -2794,23 +2924,19 @@ function AT.RefreshCharacterStats()
     end
     if not eventFrame then
         eventFrame=CreateFrame("Frame")
-        eventFrame:SetScript("OnEvent",event)
     end
-    eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
-    eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
-    for ev in pairs(statEvents) do pcall(eventFrame.RegisterEvent,eventFrame,ev) end
-    if showEquippedSkills() then
-        eventFrame:RegisterEvent("SKILL_LINES_CHANGED")
-    else
-        clearWeaponLoad()
-        eventFrame:UnregisterEvent("SKILL_LINES_CHANGED")
+    syncStatScript(event)
+    for ev in pairs(statEvents) do setStatEvent(ev,true) end
+    for _,ev in ipairs({"PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD",
+        "GAME_PAD_ACTIVE_CHANGED","DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED"}) do setStatEvent(ev,true) end
+    setStatEvent("SKILL_LINES_CHANGED",showEquippedSkills())
+    if not showEquippedSkills() then clearWeaponLoad() end
+    local waitingItem=false
+    for _,pending in ipairs(UI.weaponLoad and UI.weaponLoad.pending or {}) do
+        if pending.kind~="skill" then waitingItem=true;break end
     end
-    eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-    eventFrame:RegisterEvent("GAME_PAD_ACTIVE_CHANGED")
-    eventFrame:RegisterEvent("DISPLAY_SIZE_CHANGED")
-    eventFrame:RegisterEvent("UI_SCALE_CHANGED")
-    if attach() then eventFrame:UnregisterEvent("ADDON_LOADED")
-    else eventFrame:RegisterEvent("ADDON_LOADED") end
+    setStatEvent("ITEM_DATA_LOAD_RESULT",waitingItem)
+    setStatEvent("ADDON_LOADED",not attach())
     local o,g=owner()
     local history=UI.statHistory
     if o and (not history or history.owner~=o or history.guid~=g or not history.latest) then warmStats(true) end
