@@ -78,8 +78,24 @@ local function ctrlLeft(button, id)
     changeOrder(id)
     return true
 end
-local function addOption(root, id)
+-- Browsing a quest must never select/watch it in the native log or route it.
+local function addSearchOption(root,id,owner,key,live)
+    local character,profile=AT.char,AT.db
+    local ok,guid=pcall(UnitGUID,"player")
+    if not ok or not readable(guid) or type(guid)~="string" or guid=="" then return end
+    root:CreateButton("Show in Quest Search",function()
+        if not questMenusEnabled() or not rawequal(AT.char,character) or not rawequal(AT.db,profile)
+            or key and readFrame(owner,key)~=id or live and not live() then return end
+        local currentOK,current=pcall(UnitGUID,"player")
+        if not currentOK or not readable(current) or current~=guid then return end
+        local opened,reason
+        if AT.OpenQuestInSearch then opened,reason=AT.OpenQuestInSearch(id) end
+        if not opened and AT.Say then AT.Say(reason or ("Quest #"..id.." is not available in Quest Search.")) end
+    end)
+end
+local function addOption(root, id, owner, key)
     if not questMenusEnabled() or not validID(id) or not AT.char then return end
+    addSearchOption(root,id,owner,key)
     root:CreateButton(textFor(id), function() AT.ToggleQuestExcluded(id) end)
     root:CreateButton(orderLabel(id), function() changeOrder(id) end)
     if AT.GetTrackingOrderCount() > 0 then
@@ -118,16 +134,18 @@ end
 
 local function trackerMenu(owner, root, context)
     local id = directContextID(context)
+    local source,key=context,validID(readFrame(context,"questID")) and "questID" or nil
     if not validID(id) then
         id = questFromFocus(function(frame)
             local module = readFrame(frame, "parentModule")
             -- Forever sets menu owner to the tracker container, not the clicked row.
             if module and invoke(module, "GetContextMenuParent") == owner then
-                return readFrame(frame, "id")
+                local candidate=readFrame(frame,"id")
+                if validID(candidate) then source,key=frame,"id";return candidate end
             end
         end)
     end
-    addOption(root, id)
+    addOption(root,id,source,key)
 end
 
 local function questLogMenu(owner, root, context)
@@ -135,7 +153,7 @@ local function questLogMenu(owner, root, context)
     -- used by user waypoints; those have no questID and get no addon entry.
     local id = directContextID(context)
     if not validID(id) then id = readFrame(owner, "questID") end
-    addOption(root, id)
+    addOption(root,id,owner,validID(readFrame(owner,"questID")) and "questID" or nil)
 end
 
 local rows = setmetatable({}, {__mode="k"})
@@ -1611,6 +1629,8 @@ function AT.OpenRankQuestMenu(owner,id,controls)
         root:CreateTitle(title)
         if not blocked then root:CreateButton("Show on Map",activeOnly(function() openDetails(id) end)) end
         root:CreateButton("Show in Quest Log",live(function() openDetails(id) end))
+        addSearchOption(root,id,owner,validID(readFrame(owner,"qid")) and "qid" or nil,
+            function() return rankEnabled() and questLogEntry(id) end)
         root:CreateButton("Wowhead URL",live(function() openQuestURL(id) end))
         if not blocked and IsInGroup and IsInGroup() and menuCall(q.IsPushableQuest,id)==true and (QuestLogPushQuest or q.QuestLogPushQuest) then
             root:CreateButton("Share Quest",activeOnly(function()

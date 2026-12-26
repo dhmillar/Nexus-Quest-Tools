@@ -2274,7 +2274,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     function pane:ForgetSearchKeyboardResult() clearKeyboardResult() end
     function pane:CloseZones() zoneSearch:ClearFocus();zoneMenu:Hide() end
-    function pane:ShowLeftTab(mode)
+    function pane:ShowLeftTab(mode,skipRefresh)
         if mode~="search" and mode~="map" then return end
         local changed=self.leftMode~=mode
         if changed then
@@ -2299,7 +2299,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             self:StopMapDrag()
             hideTip(pin)
             for _,f in ipairs(markerPool) do hideTip(f) end
-            if changed then self:RefreshResults() end
+            if changed and not skipRefresh then self:RefreshResults() end
         else
             search:ClearFocus()
             if hoveredRecordRow and hoveredRecordRow.quest then hoveredRecordRow=nil end
@@ -2856,6 +2856,28 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         -- A full-chain row keeps its viewport unless it moves out of view.
         if not branch then self:ShowLeftTab("map") else self:RefreshResults() end
         self:RefreshMapCompletion()
+    end
+    -- Explicit context-menu navigation is exact-ID, not a text/title search.
+    -- Open connected branches without changing their dependency classification.
+    function pane:RevealExactQuest(id)
+        if not idOf(id) or not self:IsShown() or self.owner~=AT.char
+            or not s(self.character,nil) or invoke(UnitGUID,"player")~=self.character then return end
+        clearKeyboardResult()
+        self.zone,self.zoneLabel,self.resultOffset,self.zoneOffset="all",nil,0,0
+        self.cachedResults,self.resultProgress,self.earnedFilter=nil,nil,nil
+        self.paidFilterStats,self.shownRewardFilter,self.mapFilterReopen=nil,nil,nil
+        self.rebinding=true;search:SetText("#"..id);self.rebinding=nil
+        self:ShowLeftTab("search",true)
+        self:RefreshResults()
+        local data=self.cachedResults and self.cachedResults.data
+        local result=rows[1] and rows[1].quest
+        if not (data and data.total==1 and data.exactMatchID==id and result and result.id==id) then return end
+        self:Select(result,false)
+        if not self.tree or self.selected~=id then return end
+        self.fullChain=(self.tree.edgeCount or 0)>0
+        for _,group in ipairs(self.tree.groups or {}) do self.expandedBranches[group.id]=true end
+        self:UpdateChainView()
+        return self:JumpTo(id)
     end
     function pane:UpdateChainView()
         self.chainView=self.fullChain and projectTree(self.tree,self.expandedBranches) or requiredTree(self.tree,self.selected)
@@ -3732,7 +3754,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         pane.paidFilterStats=nil;pane.levelReward=nil;pane:InvalidateProgress()
         pane.mapFilterReopen=pane.leftMode=="map" and pane.progressRevision or nil
     end)
-    function pane:Refresh(owner,character,guideResult,searchMapPayout)
+    function pane:Refresh(owner,character,guideResult,searchMapPayout,exactQuest)
         local reopen=self.mapFilterReopen
         self.mapFilterReopen=nil
         local levelChange=self:FindSettledRewardLevelChange(owner,character,self.guideXPSource,guideResult)
@@ -3763,7 +3785,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             drawChart()
             objectNote:Hide()
             pin:Hide();cancelPin:Hide()
-            self:ShowLeftTab("search")
+            self:ShowLeftTab("search",exactQuest~=nil)
             self.rebinding=true;search:SetText("");self.rebinding=nil
         end
         local paidFilter=self:CurrentPaidFilterStats()
@@ -3787,6 +3809,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 or scope.faction~=paidFilter.faction or scope.rawMapID~=paidFilter.raw
                 or scope.level~=paidFilter.level then self.paidFilterStats=nil end
         end
+        if exactQuest then return self:RevealExactQuest(exactQuest) end
         local exact,exactRevision,warm
         if reopen and reopen==self.progressRevision and not levelChange then
             local filter=self.shownRewardFilter

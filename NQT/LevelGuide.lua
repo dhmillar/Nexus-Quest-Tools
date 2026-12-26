@@ -28570,7 +28570,7 @@ function AT.SameDungeonLocationPress(w,press,place)
         and AT.char==press.owner and stamp and stamp.owner==press.owner and stamp.guid==press.guid
         and stamp.faction==press.faction and stamp.rawMapID==press.chart
 end
-render=function(reopenArt,searchMapPayout)
+render=function(reopenArt,searchMapPayout,exactQuest)
     local w=guide
     if not w or not w:IsShown() or AT.db and AT.db.enabled==false then return end
     local journey=w.batchView and w.batchView:IsShown()
@@ -28632,8 +28632,7 @@ render=function(reopenArt,searchMapPayout)
     w.RefreshSuntaraRecovery()
     if questSearch then
         w.dalaranBrowseAccess=nil
-        questSearch:Refresh(AT.char,safe(UnitGUID,"player"),w.result,searchMapPayout)
-        return
+        return questSearch:Refresh(AT.char,safe(UnitGUID,"player"),w.result,searchMapPayout,exactQuest)
     end
     if journey then w.dalaranBrowseAccess=nil;w.batchView:Update();return end
     if localReview then
@@ -29852,7 +29851,7 @@ function AT.RestoreSettledDungeonChain(w,before)
     end
 end
 end
-local function update(searchGiverPOI,reopenArt,searchMapPayout)
+local function update(searchGiverPOI,reopenArt,searchMapPayout,exactQuest)
     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
     AT.LevelGuidePartyPreference(guide)
     local previous=guide.result
@@ -29864,11 +29863,12 @@ local function update(searchGiverPOI,reopenArt,searchMapPayout)
             AT.ReadLevelGuideNearbyParty(guide.result)
     end
     AT.RestoreSettledDungeonChain(guide,previous)
-    render(reopenArt,searchMapPayout and searchMapPayout.source==previous and searchMapPayout or nil)
+    local revealed=render(reopenArt,searchMapPayout and searchMapPayout.source==previous and searchMapPayout or nil,exactQuest)
     if searchGiverPOI and guide.mode=="questSearch" then
         local pane=guide.questSearchPanel
         if pane then pane:RevealCapturedGiverPOI(searchGiverPOI,previous,guide.result) end
     end
+    return revealed
 end
 local function queueRefresh(force,navigationOnly,reopenArt)
     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
@@ -32012,7 +32012,7 @@ local function buildWindow()
     end
     if AT.CreateLevelGuideQuestSearch then
         w.questSearchPanel=AT.CreateLevelGuideQuestSearch(page,{fill=fill,label=label,button=button,wheel=guideWheel})
-        w.searchTab=button(w.sectionNav,"Quest Search",105,21,0,0,function()
+        function w:ShowQuestSearchView(exactQuest,refresh)
             if not w.questSearchPanel:IsVisible() then
                 local view=w.batchView
                 w.deferredSearchPayout=nil
@@ -32031,9 +32031,11 @@ local function buildWindow()
             if w.partyMenu then w.partyMenu:Hide() end
             if w.scaleMenu then w.scaleMenu:Hide() end
             w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
-            if w.layout then w.layout() end
-            render()
-        end)
+            if w.layout and (not exactQuest or not w.questSearchPanel:IsVisible()) then w.layout() end
+            if refresh then return end
+            return render(nil,nil,exactQuest)
+        end
+        w.searchTab=button(w.sectionNav,"Quest Search",105,21,0,0,function() w:ShowQuestSearchView() end)
         w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",6)
     end
     function w:RecheckStockadeCollectReview(work)
@@ -33891,6 +33893,32 @@ do
             end
         end)
     end
+end
+-- The menu click owns only the addon's browse presentation, not native
+-- selection, tracking order, supertracking, waypoints or a Journey resume.
+function AT.OpenQuestInSearch(id)
+    if AT.db and AT.db.enabled==false or not positive(id) or id%1~=0 or not AT.char then return false end
+    local unavailable="Quest #"..id.." is not available in Quest Search."
+    local guid=safe(UnitGUID,"player")
+    if type(guid)~="string" or guid=="" then return false,unavailable end
+    local owner=AT.char
+    local result=safe(AT.QueryLevelGuideQuestSearch,"#"..id,"all",0,1,nil,false)
+    local hits=field(result,"rows")
+    if field(result,"exactMatchID")~=id or field(result,"total")~=1
+        or field(field(hits,1),"id")~=id then return false,unavailable end
+    local w=guide or buildWindow()
+    if not (w and w.ShowQuestSearchView and owner==AT.char and guid==safe(UnitGUID,"player")) then return false,unavailable end
+    local reopening=not w:IsShown()
+    if reopening then
+        w:Show()
+        w.closedSection=nil
+        if w.batchView then safe(w.batchView.ForgetClosedBagOffer,w.batchView) end
+    end
+    if reopening or not w.result then
+        w:ShowQuestSearchView(id,true)
+        return not not update(nil,nil,nil,id),unavailable
+    end
+    return not not w:ShowQuestSearchView(id),unavailable
 end
 function AT.ToggleLevelGuide()
     if AT.db and AT.db.enabled==false then return end

@@ -1400,6 +1400,9 @@ end
 local function atlasTexture(t,key)
     if not ordinary(t) or not t then return false end
     local expected=assets[key]:lower():gsub("\\","/")
+    -- The native texture path can omit its extension. All three exact
+    -- bundled stems uniquely identify their own TGA, not arbitrary art.
+    local stem=expected:gsub("%.tga$","")
     local matched=false
     -- Current SimpleTextureBase paths are ordinary nullable values. A
     -- positive exact path, not a successful setter alone, is a drawable
@@ -1413,10 +1416,26 @@ local function atlasTexture(t,key)
             if not got or not ordinary(value) then return false end
             if type(value)=="number" and value~=0 then
                 if value~=value or value<=0 or value>=math.huge or value%1~=0 then return false end
-                value=read(C_Texture and C_Texture.GetFilenameFromFileDataID,value)
+                local id=value
+                if not ordinary(C_Texture) or C_Texture~=nil and type(C_Texture)~="table" then return false end
+                local found,resolver=pcall(function()return C_Texture and C_Texture.GetFilenameFromFileDataID end)
+                if not found or not ordinary(resolver) or resolver~=nil and type(resolver)~="function" then return false end
+                if resolver then
+                    local ok,filename=pcall(resolver,id)
+                    if not ok or not ordinary(filename) then return false end
+                    value=filename
+                    -- Native ID formatting is not a path. It contributes
+                    -- no evidence, but a separate exact path can identify
+                    -- our same texture. A conflicting real path never can.
+                    if type(value)=="string" then
+                        local unresolved=value:lower():match("^filedata%s*id%s+(%d+)$")
+                        if unresolved and tonumber(unresolved)==id then value=nil end
+                    end
+                else value=nil end
             end
             if type(value)=="string" and value~="" then
-                if value:lower():gsub("\\","/")~=expected then return false end
+                local canonical=value:lower():gsub("\\","/")
+                if canonical~=expected and canonical~=stem then return false end
                 matched=true
             elseif value~=nil and value~="" and value~=0 then return false end
         end
@@ -1525,25 +1544,53 @@ function AT.CreateGathererPreview(owner,key)
     ownedWrite(f,"Hide")
     return nil
 end
+local function ownVisualWritable(region)
+    if method(region,"IsForbidden")~=false then return false end
+    local got,protected=pcall(function()return region.IsProtected end)
+    if not got or not ordinary(protected) or protected~=nil and read(protected,region)~=false then return false end
+    local known,access=pcall(function()return region.CanBeAccessedInContext end)
+    return known and ordinary(access) and (access==nil or read(access,region)==true)
+end
+local function previewScaleReady(f,scale)
+    if not ownedObject(f) or method(f,"IsShown")~=true then return false end
+    local ok,getter=pcall(function()return f.GetScale end)
+    if not ok or not ordinary(getter) then return false end
+    if getter==nil then return f.previewScaleReceipt==scale end
+    if type(getter)~="function" then return false end
+    return close(read(getter,f),scale)
+end
 local function updateLivePreview()
     if not livePreview then return end
     local key=AT.GetGathererStyle()
     local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
+    local scale=size/100*.62
+    local t=clock()
+    local retry=livePreview.layoutRetry
+    if retry and retry.key==key and retry.size==size and retry.offset==offset and not retryDue(retry,t) then return end
+    local function failed(f)
+        -- Keep the same owned draft; do not leave a hidden, unscaled or
+        -- misplaced frame as a permanently accepted preview style.
+        if ownedObject(f) and ownVisualWritable(f) then ownedWrite(f,"Hide") end
+        livePreview.layoutRetry={key=key,size=size,offset=offset,failed=true,at=t}
+        livePreview.key,livePreview.markerSize=nil,nil
+    end
     local styleChanged=livePreview.key~=key or livePreview.markerSize~=size
     local f=livePreview.art and livePreview.art[key]
-    if styleChanged or not artReady(f,key) then
-        f=displayArt(livePreview,key,size/100*.62)
-        livePreview.key,livePreview.markerSize=key,size
+    if ownedObject(f) and not ownVisualWritable(f) then failed(f);return end
+    if styleChanged or not artReady(f,key) or not previewScaleReady(f,scale) then
+        f=displayArt(livePreview,key,scale)
+        if not f then failed(livePreview.art and livePreview.art[key]);return end
+        f.previewScaleReceipt=scale
+        if not previewScaleReady(f,scale) then failed(f);return end
     end
     if not f then return end
-    local t=read(GetTime)
-    if type(t)~="number" then t=0 end
-    local y=(offset-DEFAULT_OFFSET+(key=="arrow" and arrowY(size,t) or 0))*.62
+    local y=(offset-DEFAULT_OFFSET+(key=="arrow" and arrowY(size,t or 0) or 0))*.62
     -- Representative node, centered below the nameplate by the default offset.
-    if anchorIs(f,"CENTER",livePreview,"CENTER",0,-24+y)~=true then
-        anchor(f,"CENTER",livePreview,"CENTER",0,-24+y)
-    end
-    pulseGlow(f,t)
+    if anchorIs(f,"CENTER",livePreview,"CENTER",0,-24+y)~=true
+        and not anchor(f,"CENTER",livePreview,"CENTER",0,-24+y) then failed(f);return end
+    livePreview.layoutRetry=nil
+    livePreview.key,livePreview.markerSize=key,size
+    pulseGlow(f,t or 0)
 end
 function AT.CreateGathererLivePreview(owner)
     if not owner then return nil end
@@ -1672,13 +1719,7 @@ local function knownVisualAnchor(region,count,relative,x,y)
         or type(dx)~="number" or type(dy)~="number" or dx~=dx or dy~=dy then return nil end
     return p=="CENTER" and r==relative and rp=="CENTER" and math.abs(dx-x)<.001 and math.abs(dy-y)<.001
 end
-local function ownVisualWritable(region)
-    if method(region,"IsForbidden")~=false then return false end
-    local got,protected=pcall(function()return region.IsProtected end)
-    if not got or not ordinary(protected) or protected~=nil and read(protected,region)~=false then return false end
-    local known,access=pcall(function()return region.CanBeAccessedInContext end)
-    return known and ordinary(access) and (access==nil or read(access,region)==true)
-end
+
 local function ordinaryVisualValue(region,key)
     local v=method(region,key)
     if type(v)=="number" and v==v and v>=0 and v<math.huge then return v end
