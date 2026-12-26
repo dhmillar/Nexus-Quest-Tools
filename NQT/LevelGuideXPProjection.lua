@@ -160,7 +160,7 @@ function AT.FormatLevelingXPProjection(r)
             and math.floor(r.endXP*100/r.endXPMax) or math.floor(100*r.endProgress)
         endpoint=endpoint.." "..math.min(99,percent).."%"
     end
-    return {gain=gain,endpoint=endpoint,full=gain.." → "..endpoint,partial=partial}
+    return {gain=gain,endpoint=endpoint,full=gain.." "..endpoint,partial=partial}
 end
 
 function AT.GetLevelingXPComparison(optimal,total,context)

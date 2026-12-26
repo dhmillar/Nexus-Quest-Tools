@@ -20861,11 +20861,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local o=z.optimal or {count=0,xp=0,known=0,unknown=0,minutes=0,timed=0}
                 self.totalTag:SetText("XP NOW")
                 self.total:SetText(o.count==0 and "0" or o.known>0 and rewardNumber(o.xp)..(o.unknown>0 and "+" or "") or "Unknown")
-                self.caution:SetText(o.rankScore and o.nextLevelCoverage and o.nextLevelCoverage<1
-                    and ("Rank "..rewardNumber(math.floor(o.rankScore+.5)).." · "..math.floor(o.nextLevelCoverage*100+.5).."%")
+                self.caution:SetText((o.arrivalRate or o.xpHour) and (rewardNumber(o.arrivalRate or o.xpHour).." XP/hr")
                     or o.arrivalStatus=="transfer" and "Transfer time?"
                     or o.arrivalStatus=="unknown" and "Approach time?"
-                    or (o.arrivalRate or o.xpHour) and (rewardNumber(o.arrivalRate or o.xpHour).." XP/hr")
                     or o.count==0 and z.untimedTravel and z.untimedTravel.count>0 and "Travel time unknown"
                     or o.count==0 and "No current fit" or o.unknown>0 and (o.unknown.." XP unknown") or "Rate unknown")
                 self.live:SetText(("Now · %d"):format(o.count))
