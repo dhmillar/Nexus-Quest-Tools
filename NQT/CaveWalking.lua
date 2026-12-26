@@ -1348,7 +1348,7 @@ local function sameProjectionProvider(g)
     return g and maps and maps==g.projectionMaps
         and maps.GetWorldPosFromMapPos==g.projectionForward
         and maps.GetMapPosFromWorldPos==g.projectionInverse
-        and maps.GetMapInfo==g.projectionInfo
+        and maps.GetMapInfo==g.projectionInfo and CreateVector2D==g.projectionVector
 end
 local function suffix(ctx,start,x,y,z)
     local pose=progress(ctx,start,x,y,z)
@@ -1363,15 +1363,33 @@ local function suffix(ctx,start,x,y,z)
         return nil,"projection"
     end
     if not cached or cached.index~=index then
+        -- Trimming changes the first source node, not the certified
+        -- remaining graph. Reuse a previously serialized ordinary
+        -- tail point only when its current native forward projection
+        -- STILL matches the same immutable source vertex. This avoids
+        -- repeating the inverse transform for every remaining vertex.
+        -- Third-chart proof has separate per-frame rules; never borrow
+        -- one of those receipts across a newly serialized suffix.
+        local prior=cached and not cached.thirdProof and cached
         local points,cost={},{};local yards=0
         local maps=C_Map
         if not maps then return nil,"projection" end
         local projection={projectionMaps=maps,projectionForward=maps.GetWorldPosFromMapPos,
-            projectionInverse=maps.GetMapPosFromWorldPos,projectionInfo=maps.GetMapInfo}
+            projectionInverse=maps.GetMapPosFromWorldPos,projectionInfo=maps.GetMapInfo,projectionVector=CreateVector2D}
         local thirdProof
         for i=index,#ctx.nodes do
             local n=ctx.nodes[i]
-            local p=inverse(ctx.world,n.x,n.y,ctx.map) or inverse(ctx.world,n.x,n.y,ctx.selected.map)
+            local p
+            local old=prior and i>=prior.index and prior.waypoints[i-prior.index+1]
+            if pointOK(old) and (old.map==ctx.map or old.map==ctx.selected.map) then
+                local W,X,Y=project(old)
+                if W==ctx.world and (X-n.x)^2+(Y-n.y)^2<=1 then
+                    -- Published snapshots are immutable. A newly exposed
+                    -- head must not inherit the previous segment's dots.
+                    p={map=old.map,x=old.x,y=old.y}
+                end
+            end
+            p=p or inverse(ctx.world,n.x,n.y,ctx.map) or inverse(ctx.world,n.x,n.y,ctx.selected.map)
             if not p then
                 p=nativeRouteChart(ctx.world,n.x,n.y)
                 if p then thirdProof=thirdProof or {};thirdProof[#thirdProof+1]={point=p,node=n} end

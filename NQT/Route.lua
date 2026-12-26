@@ -1812,41 +1812,77 @@ local function data(quest,diagnostic)
         freshBody=freshBody,freshPosition=freshPosition,freshForward=freshForward,freshMaps=freshMaps}
 end
 
-local function place(line, x1, y1, x2, y2)
-    line:SetStartPoint("CENTER", frame, x1, y1)
-    line:SetEndPoint("CENTER", frame, x2, y2)
-    local glow=line.autoTrackGlow
-    glow:SetStartPoint("CENTER",frame,x1,y1)
-    glow:SetEndPoint("CENTER",frame,x2,y2)
+-- The retained values are only native drawing state. A fresh projection
+-- still decides which strokes are authorized, clipped and visible.
+local function anchorStroke(region,x,y,u,v)
+    if x~=region.nqtX or y~=region.nqtY then
+        region:SetStartPoint("CENTER",frame,x,y)
+        region.nqtX,region.nqtY=x,y
+    end
+    if u~=region.nqtEndX or v~=region.nqtEndY then
+        region:SetEndPoint("CENTER",frame,u,v)
+        region.nqtEndX,region.nqtEndY=u,v
+    end
 end
 
-local function lineFor(i)
-    local line = lines[i]
+local function place(line,x,y,u,v,gx,gy,gu,gv)
+    anchorStroke(line,x,y,u,v)
+    local glow=line.autoTrackGlow
+    local lit=line.nqtLit and gx~=false
+    if lit then
+        if gx then anchorStroke(glow,gx,gy,gu,gv)
+        else anchorStroke(glow,x,y,u,v) end
+    end
+    if glow.nqtShown~=lit then
+        if lit then glow:Show() else glow:Hide() end
+        glow.nqtShown=lit
+    end
+    if not line.nqtShown then line:Show();line.nqtShown=true end
+end
+
+local function lineFor(i,style,alpha)
+    local line=lines[i]
     if not line then
         local glow=frame:CreateLine(nil,"ARTWORK")
         glow:SetThickness(4)
-
-        line = frame:CreateLine(nil, "OVERLAY")
+        line=frame:CreateLine(nil,"OVERLAY")
+        line:SetThickness(1.65)
         line.autoTrackGlow=glow
-        lines[i] = line
+        lines[i]=line
     end
-    line:SetThickness(1.65)
-    if scopeWaypoint then
-        line:SetColorTexture(.25,.65,1,.96)
-        line.autoTrackGlow:SetColorTexture(.12,.43,1,.36)
-    elseif scopeTurnIn then
-        line:SetColorTexture(.27,1,.32,.96)
-        line.autoTrackGlow:SetColorTexture(.17,.96,.24,.29)
-    else
-        line:SetColorTexture(1,.88,.19,.96)
-        line.autoTrackGlow:SetColorTexture(1,.69,.10,.29)
+    if i>(lines.used or 0) then lines.used=i end
+    style=style or (scopeWaypoint and 3 or scopeTurnIn and 2 or 1)
+    if line.nqtStyle~=style or line.nqtAlpha~=alpha then
+        local glow=line.autoTrackGlow
+        if style==7 then line:SetColorTexture(.25,.65,1,.67)
+        elseif style==6 then line:SetColorTexture(1,.88,.19,.67)
+        elseif style==5 then line:SetColorTexture(.75,.82,.89,.86)
+        elseif style==4 then
+            line:SetColorTexture(.82,.45,1,.96)
+            glow:SetColorTexture(.60,.24,1,.35)
+        elseif style==3 then
+            line:SetColorTexture(.25,.65,1,alpha or .96)
+            if not alpha then glow:SetColorTexture(.12,.43,1,.36) end
+        elseif style==2 then
+            line:SetColorTexture(.27,1,.32,alpha or .96)
+            if not alpha then glow:SetColorTexture(.17,.96,.24,.29) end
+        else
+            line:SetColorTexture(1,.88,.19,alpha or .96)
+            if not alpha then glow:SetColorTexture(1,.69,.10,.29) end
+        end
+        line.nqtStyle,line.nqtAlpha,line.nqtLit=style,alpha,style<=4 and not alpha
     end
-    if line.Show then line:Show(); line.autoTrackGlow:Show() end
     return line
 end
 
 local function clearLines(first)
-    for i=first,#lines do if lines[i].Hide then lines[i]:Hide(); lines[i].autoTrackGlow:Hide() end end
+    for i=first,lines.used or 0 do
+        local line=lines[i]
+        local glow=line.autoTrackGlow
+        if line.nqtShown~=false then line:Hide();line.nqtShown=false end
+        if glow.nqtShown~=false then glow:Hide();glow.nqtShown=false end
+    end
+    lines.used=first-1
 end
 
 local function relative(d, x, y)
@@ -2062,12 +2098,10 @@ local function placeMinimapStroke(line,x1,y1,x2,y2,scale,X,Y,R,pad,mask)
         end
         a,b,c,d=clip(x1,y1,x2,y2,X,Y)
     end
-    line:SetStartPoint("CENTER",frame,x1*scale,y1*scale)
-    line:SetEndPoint("CENTER",frame,x2*scale,y2*scale)
-    local glow=line.autoTrackGlow
-    if not a then glow:Hide();return end
-    glow:SetStartPoint("CENTER",frame,a*scale,b*scale)
-    glow:SetEndPoint("CENTER",frame,c*scale,d*scale)
+    if a then
+        return place(line,x1*scale,y1*scale,x2*scale,y2*scale,a*scale,b*scale,c*scale,d*scale)
+    end
+    place(line,x1*scale,y1*scale,x2*scale,y2*scale,false)
 end
 
 -- The new muted segment may enter a square corner exactly at the axis,
@@ -2288,12 +2322,6 @@ local function canPaintMinimapReturn(d,nearby)
     return true
 end
 
-local function styleMinimapReturn(line,nearby)
-    if nearby then line:SetColorTexture(1,.88,.19,.67)
-    else line:SetColorTexture(.25,.65,1,.67) end
-    line.autoTrackGlow:Hide()
-end
-
 local function paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,exitEdge,stop,ax,ay,exitX,exitY,returned,nearby)
     local path,chart=d.path,d.origin.map
     local points,cost=path.waypoints,path.cumulativeYards
@@ -2328,9 +2356,8 @@ local function paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,exitEdge,stop,
             if returned and math.abs(x1-ax)+math.abs(y1-ay)>1e-6
                 or not returned and ((x1-ax)^2+(y1-ay)^2>left*left or not canPaintMinimapReturn(d,nearby)) then break end
             used=used+1
-            local line=lineFor(used)
+            local line=lineFor(used,nearby and 6 or 7)
             place(line,x1*scale,y1*scale,x2*scale,y2*scale)
-            styleMinimapReturn(line,nearby)
             returned=true
             if math.abs(x2-bx)>1e-6 or math.abs(y2-by)>1e-6 then break end
         elseif returned then
@@ -2378,13 +2405,8 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
                         and d.freshWorld==2991 and (c-ax)^2+(e-ay)^2<=.000001^2 and d or nil
                     if a and join and (not AT.IsFactionWalkSegmentSafe or AT.IsFactionWalkSegmentSafe(d.origin,join,signedLead)) then
                         used=used+1
-                        local lead=lineFor(used)
-                        place(lead,a*scale,b*scale,c*scale,e*scale)
                         local leadAlpha=ax*ax+ay*ay<=12^2 and .88 or .58
-                        if scopeWaypoint then lead:SetColorTexture(.25,.65,1,leadAlpha)
-                        elseif scopeTurnIn then lead:SetColorTexture(.27,1,.32,leadAlpha)
-                        else lead:SetColorTexture(1,.88,.19,leadAlpha) end
-                        lead.autoTrackGlow:Hide()
+                        place(lineFor(used,nil,leadAlpha),a*scale,b*scale,c*scale,e*scale)
                     end
                 end
             end
@@ -2395,11 +2417,10 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
                 if d.path.caveLayered and d.path.waypoints[i+1].advisoryFromPrevious then
                     -- A baked walking adjacency without straight clearance:
                     -- show a short, muted breadcrumb, not a solid shortcut.
-                    local stroke=lineFor(used)
+                    local stroke=lineFor(used,5)
                     local sx,sy=x1+(x2-x1)*.25,y1+(y2-y1)*.25
                     local tx,ty=x1+(x2-x1)*.75,y1+(y2-y1)*.75
                     placeMinimapStroke(stroke,sx,sy,tx,ty,scale,gx,gy,gr,pad,mask)
-                    stroke:SetColorTexture(.75,.82,.89,.86);stroke.autoTrackGlow:Hide()
                 else
                     placeMinimapStroke(lineFor(used),x1,y1,x2,y2,scale,gx,gy,gr,pad,mask)
                 end
@@ -2412,9 +2433,8 @@ local function paintMinimap(d, scale, xLimit, yLimit, candidate, fraction, mask)
                     if u1 and admits and (u1-x2)^2+(v1-y2)^2<=96^2 then
                         if not canPaintMinimapReturn(d,nearby) then break end
                         used=used+1
-                        local line=lineFor(used)
+                        local line=lineFor(used,nearby and 6 or 7)
                         place(line,u1*scale,v1*scale,u2*scale,v2*scale)
-                        styleMinimapReturn(line,nearby)
                         if math.abs(u2-bx)<=1e-6 and math.abs(v2-by)<=1e-6 then
                             used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2,true,nearby)
                         end
@@ -4475,9 +4495,7 @@ if scopeWaypoint and d.origin.map==1457 and d.rawPlayerChart==1457
                 local x,y,u,v=clipMini(ax,ay,bx,by,xlim,ylim,mask)
                 if x then
                     used=used+1
-                    local l=lineFor(used)
-                    l:SetColorTexture(.82,.45,1,.96)
-                    l.autoTrackGlow:SetColorTexture(.60,.24,1,.35)
+                    local l=lineFor(used,4)
                     place(l,x*scale,y*scale,u*scale,v*scale)
                 end
             end

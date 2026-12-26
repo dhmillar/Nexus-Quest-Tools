@@ -582,7 +582,28 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds)
     local x,y,u,v=clip(ax,ay,bx,by,bounds)
     if not x or (controller and x==u and y==v)
         or not controller and (math.abs(x-u)+math.abs(y-v))<.00001 then return false end
+    local style=waypoint=="direct_bearing" and 6 or waypoint=="layer_advisory" and 5 or waypoint=="city_approach" and 4 or waypoint and 3 or turnIn and 2 or 1
+    local a,b,c,d=x*w,-y*h,u*w,-v*h
     local region=lines[i]
+    -- A leading edge can retire while every later edge stays in place.
+    -- Find the retained end once near the head, then try that same
+    -- offset in constant time. Only unconsumed slots on this canvas
+    -- may swap. The normal checks below still apply both exact anchors.
+    if i==1 then lines.shift=nil end
+    if region and region.nqtShown and (region.nqtEndX~=c or region.nqtEndY~=d) then
+        local shift=lines.shift
+        local last=shift or (i<=3 and 8 or 0)
+        for delta=shift or 1,last do
+            local nextLine=lines[i+delta]
+            if not nextLine or not nextLine.nqtShown then break end
+            if nextLine.nqtEndX==c and nextLine.nqtEndY==d and nextLine.nqtStyle==style
+                and nextLine.nqtScale==artScale then
+                lines[i+delta],lines[i]=region,nextLine
+                lines.shift,region=delta,nextLine
+                break
+            end
+        end
+    end
     if not region then
         local glow=overlay:CreateLine(nil,"ARTWORK")
         region=overlay:CreateLine(nil,"OVERLAY")
@@ -595,7 +616,6 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds)
         glow:SetThickness(4/artScale)
         region.nqtScale=artScale
     end
-    local style=waypoint=="direct_bearing" and 6 or waypoint=="layer_advisory" and 5 or waypoint=="city_approach" and 4 or waypoint and 3 or turnIn and 2 or 1
     if region.nqtStyle~=style then
         if style==6 then
             region:SetColorTexture(.42,.65,.94,.78)
@@ -620,7 +640,6 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds)
     end
     -- Existing lines usually retain all or most of their geometry. Avoid
     -- resetting native anchor points every refresh just to redraw them.
-    local a,b,c,d=x*w,-y*h,u*w,-v*h
     if a~=region.nqtX or b~=region.nqtY then
         glow:SetStartPoint("TOPLEFT",canvas,a,b)
         region:SetStartPoint("TOPLEFT",canvas,a,b)

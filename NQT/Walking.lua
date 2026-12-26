@@ -3936,6 +3936,39 @@ end
 function AT.NoteQuestWalkingProgress(path, from, yards, segment)
     if lastPublished and path==lastPublished.path and goodPlace(from) and finite(yards) and yards<=8 then
         lastRouteProgress={path=path, from=from, at=time(), segment=segment}
+        local s=lastPublished
+        -- A source-verified cross-zone walk may pause briefly while the
+        -- current client switches native charts. Capture only the old
+        -- physical observation, exact actor/providers and route arrays;
+        -- no second solve and no guessed connector are introduced.
+        if path.current71542Graph==true and s.road==false and not s.turnIn and s.target
+            and (s.target.map~=from.map or s.remoteChart) and not (path.measuredFloorOrigin
+                or path.surveyedNarrowOrigin or path.signedAlternative or path.verifiedDryFeeder
+                or path.continentProjectionCarrier or path.coldForwardWaypoint or path.openMapCrossZoneProjection
+                or path.nearbyApproach or path.current71542Approach or path.caveLayered) then
+            local maps=C_Map
+            local version,build=safe(GetBuildInfo)
+            local guid=safe(UnitGUID,"player")
+            local z,w,x,y=currentFloorSample()
+            if maps and clean(version) and version=="1.60.1" and clean(build)
+                and (build==71619 or build=="71619") and clean(guid) and type(guid)=="string" and guid~=""
+                and finite(x) and finite(y) and finite(z) and z~=0 and (w==0 or w==1) then
+                lastRouteProgress.currentStrict={saved=s,points=path.waypoints,costs=path.cumulativeYards,yards=path.yards,
+                    char=AT.char,db=AT.db,guid=guid,guidRead=UnitGUID,maps=maps,log=C_QuestLog,stock=C_SuperTrack,
+                    best=maps.GetBestMapForUnit,pose=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,
+                    inverse=maps.GetMapPosFromWorldPos,info=maps.GetMapInfo,city=maps.IsCityMap,body=UnitPosition,
+                    vector=CreateVector2D,buildRead=GetBuildInfo,navRead=AT.GetWalkingNavigationID,
+                    reader=AT.GetCaveWorldReaders,atlas=AT.NQTDB,epoch=nativePinPlacementRevision,
+                    terrain=AT.NQTDB and AT.NQTDB.Current71542Worlds and AT.NQTDB.Current71542Worlds[w],
+                    remoteRead=AT.ReadRemoteDryChart,has=maps.HasUserWaypoint,get=maps.GetUserWaypoint,
+                    rawRead=AT.GetNativeUserWaypoint,priority=AT.HasPriorityWaypoint,
+                    town=AT.IsActiveTownServiceWaypoint,guide=AT.IsLevelGuideNativeWaypoint,
+                    held=C_QuestLog and C_QuestLog.IsOnQuest,goal=C_QuestLog and C_QuestLog.GetNextWaypoint,
+                    scoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,ready=AT.IsQuestTurnInNavigation,
+                    done=AT.IsCompletedNativeQuestObjectivePoint,
+                    x=x,y=y,z=z,world=w}
+            end
+        end
         local open=lastPublished.openOwner
         local directOpen=open and not lastPublished.nativeOwner and lastPublished.nativeRawChart==nil
             and lastPublished.road==false
@@ -7495,6 +7528,176 @@ local function canCarryRouteBoundary(from,now)
     return false
 end
 
+-- Exact 71619 strict-graph seam recovery. The old short age gate is
+-- intentionally left alone. A slow native chart refresh may retain the
+-- immutable walk only after independently re-proving both physical
+-- poses, unchanged target/owner, current exact reciprocal source cells,
+-- and bounded movement along the SAME original signed path.
+function AT.CanCarryCurrentStrictSeam(saved,from,cache,now,api,nav)
+    local r,maps=lastRouteProgress,C_Map
+    local t=r and r.currentStrict
+    local path=saved and saved.path
+    if not (t and t.saved==saved and path and r.path==path and path.current71542Graph==true and path.roadAware==false
+        and saved.map==r.from.map and from.map~=r.from.map and finite(now) and finite(r.at)
+        and now-r.at>1.2 and now-r.at<=3 and finite(r.segment) and r.segment>=1 and r.segment%1==0
+        and saved.api==api and saved.nav==nav and not cache.stale and not cache.turnIn and not saved.turnIn
+        and #cache.points==1 and exactDryRetryGoal(cache.points[1],saved.target)
+        and rawequal(t.points,path.waypoints) and rawequal(t.costs,path.cumulativeYards) and t.yards==path.yards
+        and #t.points==#t.costs and finite(t.yards) and t.yards>0 and maps and t.world~=2991) then return false end
+    local root=t.world==0 and 1415 or 1414
+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+    local function off(f,...)
+        local v=safe(f,...);return clean(v) and v==false
+    end
+    local function current()
+        local v,b=safe(GetBuildInfo)
+        local id,source=safe(t.navRead)
+        local guid=safe(t.guidRead,"player")
+        return rawequal(lastPublished,saved) and state and state.path==path and rawequal(AT.char,t.char)
+            and rawequal(AT.db,t.db) and t.db and t.db.enabled~=false and t.db.showQuestRoute~=false
+            and rawequal(maps,C_Map) and rawequal(maps,t.maps) and rawequal(C_QuestLog,t.log) and rawequal(C_SuperTrack,t.stock)
+            and rawequal(t.best,maps.GetBestMapForUnit) and rawequal(t.pose,maps.GetPlayerMapPosition)
+            and rawequal(t.forward,maps.GetWorldPosFromMapPos) and rawequal(t.inverse,maps.GetMapPosFromWorldPos)
+            and rawequal(t.info,maps.GetMapInfo) and rawequal(t.city,maps.IsCityMap) and rawequal(t.vector,CreateVector2D)
+            and rawequal(t.body,UnitPosition) and rawequal(t.guidRead,UnitGUID) and clean(guid) and guid==t.guid
+            and rawequal(t.buildRead,GetBuildInfo) and clean(v) and clean(b) and v=="1.60.1" and (b==71619 or b=="71619")
+            and rawequal(t.navRead,AT.GetWalkingNavigationID) and finite(id) and id==saved.quest and clean(source) and source==saved.source
+            and rawequal(t.reader,AT.GetCaveWorldReaders) and rawequal(t.atlas,AT.NQTDB)
+            and rawequal(t.terrain,t.atlas and t.atlas.Current71542Worlds and t.atlas.Current71542Worlds[t.world])
+            and rawequal(t.remoteRead,AT.ReadRemoteDryChart) and rawequal(t.has,maps.HasUserWaypoint)
+            and rawequal(t.get,maps.GetUserWaypoint) and rawequal(t.rawRead,AT.GetNativeUserWaypoint)
+            and rawequal(t.priority,AT.HasPriorityWaypoint) and rawequal(t.town,AT.IsActiveTownServiceWaypoint)
+            and rawequal(t.guide,AT.IsLevelGuideNativeWaypoint) and rawequal(t.ready,AT.IsQuestTurnInNavigation)
+            and rawequal(t.done,AT.IsCompletedNativeQuestObjectivePoint)
+            and (not t.log or rawequal(t.held,t.log.IsOnQuest) and rawequal(t.goal,t.log.GetNextWaypoint)
+                and rawequal(t.scoped,t.log.GetNextWaypointForMap)) and walkingFaction(api)==saved.faction
+            and (saved.faction==1 or saved.faction==2) and nativePinPlacementRevision==t.epoch
+            and safe(t.best,"player")==from.map and verifiedOutdoors() and off(IsSwimming) and off(IsFlying)
+            and off(IsFalling) and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
+    end
+    local function typed(m)
+        local info=safe(t.info,m)
+        return clean(info) and type(info)=="table" and rawget(info,"mapID")==m and rawget(info,"mapType")==zone
+            and rawget(info,"parentMapID")==root and off(t.city,m)
+    end
+    local function owner()
+        local goal=cache.points[1]
+        if saved.quest==WAYPOINT_ID then
+            local raw=safe(AT.GetNativeUserWaypoint)
+            return saved.source=="waypoint" and saved.nativeOwner and not saved.openOwner
+                and sameWaypointOwner(saved,cache) and rawequal(saved.nativeOwner,nativeRoutingOwner)
+                and saved.nativeRawChart==goal.map and not cache.nativeProjection and not saved.nativeProjection
+                and exactDryRetryGoal(raw,goal) and safe(maps.HasUserWaypoint)==true
+                and off(AT.IsActiveTownServiceWaypoint,goal) and (not AT.IsLevelGuideNativeWaypoint or off(AT.IsLevelGuideNativeWaypoint,goal))
+        end
+        if not (saved.quest>0 and (saved.source=="selected" or saved.source=="watched" or saved.source=="hud"
+            or saved.source=="order" or saved.source=="nearby") and saved.target.destinationEvidence=="native-objective"
+            and goal.destinationEvidence=="native-objective" and off(AT.HasPriorityWaypoint)
+            and safe(t.log.IsOnQuest,saved.quest)==true and off(AT.IsQuestTurnInNavigation,saved.quest)) then return false end
+        local m,x,y=safe(t.log.GetNextWaypoint,saved.quest)
+        local a,b=safe(t.log.GetNextWaypointForMap,saved.quest,goal.map)
+        return finite(m) and m==goal.map and finite(x) and x==goal.x and finite(y) and y==goal.y
+            and finite(a) and a==x and finite(b) and b==y and off(AT.IsCompletedNativeQuestObjectivePoint,saved.quest,m,x,y)
+    end
+    if not current() or not typed(r.from.map) or not typed(from.map) or not owner() then return false end
+    local function physical(p)
+        if not goodPlace(p) then return end
+        local w,v=safe(t.forward,p.map,safe(t.vector,p.x,p.y))
+        local x,y;if clean(v) and v then x,y=safe(function()return v:GetXY()end) end
+        if finite(w) and w==t.world and finite(x) and finite(y) then return x,y end
+    end
+    local function reciprocal(p,x,y)
+        local m,v=safe(t.inverse,t.world,safe(t.vector,x,y),p.map)
+        local u,vv;if clean(v) and v then u,vv=safe(function()return v:GetXY()end) end
+        return finite(m) and m==p.map and finite(u) and finite(vv) and math.abs(u-p.x)<=.000001 and math.abs(vv-p.y)<=.000001
+    end
+    local X,Y=physical(from);local ox,oy=physical(r.from)
+    local x,y,z,w=safe(t.body,"player")
+    local p=safe(t.pose,from.map,"player")
+    local u,v;if clean(p) and p then u,v=safe(function()return p:GetXY()end) end
+    if not (X and ox and finite(x) and finite(y) and finite(z) and z~=0 and w==t.world
+        and (x-X)^2+(y-Y)^2<=1 and (ox-t.x)^2+(oy-t.y)^2<=1 and finite(u) and finite(v)
+        and u==from.x and v==from.y and reciprocal(from,X,Y) and reciprocal(r.from,ox,oy)) then return false end
+    local D=t.atlas and t.atlas.Current71542Worlds and t.atlas.Current71542Worlds[t.world]
+    if not (D and D.navigationBuild==71542 and D.cells==67) then return false end
+    local read,policy=safe(t.reader,t.world)
+    if type(read)~="function" or type(policy)~="function" then return false end
+    local step=(1600/3)/D.cells
+    local function cell(x,y)
+        return math.floor(x/step-D.tx*D.cells),math.floor(y/step-D.ty*D.cells)
+    end
+    local function center(i,j)return (D.tx+(i+.5)/D.cells)*(1600/3),(D.ty+(j+.5)/D.cells)*(1600/3)end
+    local function ordinary(i,j)
+        local mask,h=safe(read,i,j)
+        if finite(mask) and mask>0 and finite(h) then return mask,h end
+    end
+    local oldI,oldJ=cell(t.x,t.y);local newI,newJ=cell(x,y)
+    local oldMask,oldH=ordinary(oldI,oldJ);local newMask,newH=ordinary(newI,newJ)
+    if not oldMask or not newMask or math.abs(t.z-oldH)>4 or math.abs(z-newH)>4 then return false end
+    local maxTravel=math.min(48,(now-r.at)*16+8)
+    if (x-t.x)^2+(y-t.y)^2>maxTravel^2 then return false end
+    local localPoints={}
+    local function vertex(i)
+        local q=localPoints[i]
+        if q then return q end
+        local a,b=physical(t.points[i]);if not a then return end
+        local I,J=cell(a,b);local cx,cy=center(I,J)
+        if (a-cx)^2+(b-cy)^2>1 then return end
+        local m,h=ordinary(I,J)
+        if not m then return end
+        q={x=cx,y=cy,i=I,j=J,mask=m,z=h};localPoints[i]=q;return q
+    end
+    local function fit(px,py)
+        local best,arc,edge
+        for k=math.max(1,r.segment-3),math.min(#t.points-1,r.segment+8) do
+            local a,b=vertex(k),vertex(k+1)
+            if not a or not b then return end
+            local dx,dy=b.x-a.x,b.y-a.y;local len=dx*dx+dy*dy
+            local A,B=t.costs[k],t.costs[k+1]
+            if len<=0 or not finite(A) or not finite(B) or B<=A or math.abs(math.sqrt(len)-(B-A))>.25 then return end
+            local f=math.max(0,math.min(1,((px-a.x)*dx+(py-a.y)*dy)/len))
+            local d=(px-a.x-dx*f)^2+(py-a.y-dy*f)^2
+            if d<=3.5^2 then
+                local at=A+(B-A)*f
+                if arc and math.abs(at-arc)>1 then return end -- ambiguous parallel path
+                if not best or d<best then best,arc,edge=d,at,k end
+            end
+        end
+        return arc,edge
+    end
+    local before,first=fit(t.x,t.y);local after,last=fit(x,y)
+    if not before or not after or math.abs(after-before)>maxTravel then return false end
+    local dx,dy={1,-1,0,0,1,1,-1,-1},{0,0,1,-1,1,-1,1,-1}
+    local opposite={2,1,4,3,8,7,6,5}
+    local function bit(mask,d)return math.floor(mask/2^(d-1))%2==1 end
+    local oldOn,newOn,work=false,false,0
+    local function seen(i,j)
+        if i==oldI and j==oldJ then oldOn=true end
+        if i==newI and j==newJ then newOn=true end
+    end
+    for k=math.min(first,last),math.max(first,last) do
+        local a,b=vertex(k),vertex(k+1)
+        local I,J=b.i-a.i,b.j-a.j;local n=math.max(math.abs(I),math.abs(J))
+        if n<1 or n>48 or I~=0 and J~=0 and math.abs(I)~=math.abs(J) then return false end
+        local sx,sy=I/n,J/n;local dir
+        for d=1,8 do if dx[d]==sx and dy[d]==sy then dir=d;break end end
+        if not dir then return false end
+        local i,j=a.i,a.j;local m,h=a.mask,a.z;seen(i,j)
+        for _=1,n do
+            work=work+1;if work>128 then return false end
+            local ni,nj=i+sx,j+sy;local nm,nh=ordinary(ni,nj)
+            if not nm or not bit(m,dir) or not bit(nm,opposite[dir]) then return false end
+            local ax,ay=center(i,j);local bx,by=center(ni,nj)
+            if safe(policy,ax,ay,bx,by)~=true then return false end
+            i,j,m,h=ni,nj,nm,nh;seen(i,j)
+        end
+    end
+    if not oldOn or not newOn then return false end
+    if saved.remoteChart and not AT.ReadRemoteDryChart(saved.target,saved.remoteChart.world,saved.remoteChart) then return false end
+    return current() and owner() and rawequal(t.points,path.waypoints) and rawequal(t.costs,path.cumulativeYards)
+        and path.yards==t.yards or false
+end
+
 -- A single slow chart refresh can age out the ordinary boundary hold even
 -- when the player physically follows the next already signed walk edge.
 -- Keep the general timeout. Prove the exact manual owner, charts, body and
@@ -8819,7 +9022,8 @@ function AT.GetFocusedQuestWalkingPath(quest, from, width, height, diagnostic,X,
     if lastPublished and lastPublished.map~=from.map then
         if not road and state and state.path==lastPublished.path
             and not state.cancel and (canCarryRouteBoundary(from,now)
-                or canCarryProvenWaypointSeam(lastPublished,from,cache,now)) then
+                or canCarryProvenWaypointSeam(lastPublished,from,cache,now)
+                or AT.CanCarryCurrentStrictSeam(lastPublished,from,cache,now,api,nav)) then
             -- A verified dry origin and unchanged destination can keep its
             -- already-planned suffix when only the UI map changes.
             state.from,state.width,state.height=from,width,height
