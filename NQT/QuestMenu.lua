@@ -992,9 +992,98 @@ local function scanWorldMapPins()
     end
 end
 
+-- Passive map annotations for the exact held Trial of the Lake.
+-- This is NQT-owned artwork, never a stock POI, native pin, or click target.
+do
+    local canvas,frame,markers,lastPaint
+    function AT.HideTrialLakeMapMarkers()
+        lastPaint=nil
+        if frame then pcall(frame.Hide,frame) end
+    end
+    local function pointRead(fn,...)
+        if type(fn)~="function" then return end
+        local ok,v=pcall(fn,...)
+        if ok and readable(v) then return v end
+    end
+    function AT.RefreshTrialLakeMapMarkers()
+        local map=WorldMapFrame
+        if not questMenusEnabled() or not map or invoke(map,"IsShown")~=true
+            or invoke(map,"GetMapID")~=1450 or type(AT.GetTrialLakeMapMarkers)~="function"
+            or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then AT.HideTrialLakeMapMarkers();return end
+        -- Never project world-zone coordinates onto a continent/stitched
+        -- or provider-specific surface whose chart does not match.
+        if readable(OpenMapAPI) and type(OpenMapAPI)=="table" and type(readFrame(OpenMapAPI,"Showing"))=="function" then
+            local showing=pointRead(readFrame(OpenMapAPI,"Showing"))
+            if showing=="stitched" or showing=="pad" then AT.HideTrialLakeMapMarkers();return end
+        end
+        local mapWiseUI=readFrame(readFrame(MapWiseAPI,"UI"),"frame")
+        if mapWiseUI and invoke(mapWiseUI,"IsVisible")==true then AT.HideTrialLakeMapMarkers();return end
+        local points=AT.GetTrialLakeMapMarkers(28,1450) or AT.GetTrialLakeMapMarkers(29,1450)
+        if type(points)~="table" or #points==0 then AT.HideTrialLakeMapMarkers();return end
+        local host=invoke(map,"GetCanvas")
+        local w,h=invoke(host,"GetWidth"),invoke(host,"GetHeight")
+        if not host or invoke(host,"IsForbidden")==true or invoke(host,"CanBeAccessedInContext")==false
+            or invoke(host,"IsAnchoringRestricted")==true
+            or type(w)~="number" or type(h)~="number" or w<=0 or h<=0 or w~=w or h~=h
+            or w==math.huge or h==math.huge then AT.HideTrialLakeMapMarkers();return end
+        if host~=canvas or not frame then
+            AT.HideTrialLakeMapMarkers()
+            local f
+            local ok=pcall(function()
+                f=CreateFrame("Frame",nil,host)
+                f:Hide();f:SetAllPoints(host);f:EnableMouse(false)
+                -- Reject a changed chart immediately, not on the next
+                -- 0.4-second quest menu scan. Only this visible frame ticks.
+                local elapsed=0
+                f:SetScript("OnUpdate",function(self,dt)
+                    elapsed=elapsed+(type(dt)=="number" and dt or 0)
+                    if elapsed<.05 then return end;elapsed=0
+                    local live=WorldMapFrame
+                    if live~=map or invoke(live,"GetMapID")~=1450 or invoke(live,"GetCanvas")~=host
+                        or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then
+                        lastPaint=nil;self:Hide()
+                    end
+                end)
+                local level=invoke(host,"GetFrameLevel")
+                if type(level)=="number" then f:SetFrameLevel(level+16) end
+            end)
+            if not ok or not f then if f then pcall(f.Hide,f) end;return end
+            canvas,frame,markers=host,f,{}
+            lastPaint=nil
+        end
+        local signature={tostring(w),tostring(h)}
+        for _,p in ipairs(points)do signature[#signature+1]=p.kind..":"..p.x..":"..p.y..":"..p.label end
+        signature=table.concat(signature,"|")
+        if lastPaint==signature and invoke(frame,"IsShown")==true then return end
+        local ok=pcall(function()
+            for i,p in ipairs(points) do
+                local v=markers[i]
+                if not v then
+                    local f=CreateFrame("Frame",nil,frame)
+                    f:EnableMouse(false);f:SetSize(14,14)
+                    local edge=f:CreateTexture(nil,"ARTWORK");edge:SetAllPoints(f);edge:SetColorTexture(.03,.05,.07,.94)
+                    local dot=f:CreateTexture(nil,"OVERLAY");dot:SetPoint("TOPLEFT",f,"TOPLEFT",2,-2);dot:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-2,2)
+                    local caption=f:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
+                    caption:SetPoint("LEFT",f,"RIGHT",4,0);caption:SetShadowOffset(1,-1)
+                    v={frame=f,dot=dot,caption=caption};markers[i]=v
+                end
+                local green=p.kind=="turn-in"
+                local blue=p.kind=="search"
+                v.dot:SetColorTexture(green and .23 or blue and .27 or 1,green and 1 or blue and .75 or .77,green and .42 or blue and 1 or .24,.95)
+                v.caption:SetText(p.label);v.caption:SetTextColor(green and .66 or blue and .73 or 1,green and 1 or blue and .92 or .88,green and .72 or blue and 1 or .55)
+                v.frame:ClearAllPoints();v.frame:SetPoint("CENTER",host,"TOPLEFT",w*p.x,-h*p.y);v.frame:Show()
+            end
+            for i=#points+1,#markers do markers[i].frame:Hide() end
+            frame:Show()
+        end)
+        if ok then lastPaint=signature else AT.HideTrialLakeMapMarkers() end
+    end
+end
+
 local menuTicker,menuWasEnabled
 function AT.RefreshQuestOrderBadges()
     local enabled=questMenusEnabled()
+    pcall(AT.RefreshTrialLakeMapMarkers)
     if not enabled then
         nativeLogClick=nil
         clearStitchedChoice()

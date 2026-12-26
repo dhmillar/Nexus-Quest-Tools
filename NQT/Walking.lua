@@ -115,8 +115,24 @@ local function rawNativeWaypoint()
     return nil,nil,not ok or hidden,definiteNil
 end
 
+local nativeEventGuard,nativeClearedReceipt
+local nativePinPlacementRevision=0
 function AT.GetNativeUserWaypoint()
+    local event=nativeEventGuard
+    local epoch=nativePinPlacementRevision
+    local maps=C_Map
+    local get,has=maps and maps.GetUserWaypoint,maps and maps.HasUserWaypoint
     local point=rawNativeWaypoint()
+    if event or nativeEventGuard or epoch~=nativePinPlacementRevision then
+        local guidReader=UnitGUID
+        local guid=safe(guidReader,"player")
+        local ok,present
+        if type(has)=="function" then ok,present=pcall(has) end
+        if not (event and nativeEventGuard==event and epoch==nativePinPlacementRevision and ok and clean(present) and present==true
+            and clean(guid) and type(guid)=="string" and guid~="" and guid==event.guid
+            and rawequal(guidReader,UnitGUID) and rawequal(event.character,AT.char) and rawequal(event.db,AT.db) and rawequal(maps,C_Map)
+            and rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)) then return end
+    end
     return point
 end
 
@@ -130,7 +146,6 @@ local openMapOwner,openMapReader,openMapCharacter,openMapSeenAt
 local openMapAPISeen,openMapAddonSeen,openMapResolverSeen
 local nativeRoutingOwner,nativePendingOwner,nativeBudgetOwner
 local nativePlacementPending,nativePlacementReading,nativeWaitingSurvey
-local nativePinPlacementRevision=0
 local explicit71427={}
 function explicit71427.stop()
     local r=explicit71427.held
@@ -390,6 +405,7 @@ end
 -- attempts a destructive native clear. A changed or unreadable
 -- marker is not permission to clear the old one.
 function AT.IsNativeWaypointClearVeto(point)
+    if nativeEventGuard then return true end
     if not clean(point) or not goodPlace(point) then return true end
     local current=rawNativeWaypoint()
     if not current or current.map~=point.map or current.x~=point.x or current.y~=point.y then return true end
@@ -410,6 +426,14 @@ local function nativeForRouting(proveEmpty)
     nativePlacementPending=nil
     if reading then reading.reentered=true;placement=nil end
     if placement then nativePlacementReading=placement end
+    local event=nativeEventGuard
+    local beforeEpoch=nativePinPlacementRevision
+    local eventMaps,eventGet,eventHas,eventGuid
+    if event then
+        eventMaps=C_Map
+        eventGet,eventHas=eventMaps and eventMaps.GetUserWaypoint,eventMaps and eventMaps.HasUserWaypoint
+        eventGuid=UnitGUID
+    end
     local pin,chart,getterFault,definiteNil=rawNativeWaypoint()
     local explicit=explicit71427.held
     if explicit and not explicit.exact(pin) then explicit71427.stop() end
@@ -430,6 +454,38 @@ local function nativeForRouting(proveEmpty)
         -- Some integrations expose GetUserWaypoint without a presence
         -- probe. A fault is not a clear; ordinary nil remains authoritative.
         unknown=true
+    end
+    -- On the current native client an explicit map-pin update can report
+    -- HasUserWaypoint=false before the raw getter drops the old object.
+    -- That contradiction is not a valid pin or absence receipt. Never
+    -- let the old raw point or a projected historical marker repaint
+    -- after the update. Only a concordant fresh native read ends it.
+    if beforeEpoch~=nativePinPlacementRevision or nativeEventGuard~=event and nativeEventGuard then
+        if placement then nativePlacementReading=nil end
+        return nil,nil,true,true
+    end
+    if event and nativeEventGuard==event then
+        local guid=safe(eventGuid,"player")
+        local guidOK=clean(guid) and type(guid)=="string" and guid~=""
+        if event.epoch~=nativePinPlacementRevision or not rawequal(event.character,AT.char)
+            or guidOK and event.guid and guid~=event.guid
+            or not rawequal(event.db,AT.db) or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false then
+            nativeEventGuard=nil
+        else
+            local ok,value
+            if type(has)=="function" then ok,value=pcall(has) end
+            local stable=guidOK and (not event.guid or guid==event.guid) and rawequal(eventGuid,UnitGUID)
+                and ok and clean(value) and type(value)=="boolean" and rawequal(maps,C_Map) and rawequal(eventMaps,maps)
+                and rawequal(eventGet,get) and rawequal(eventHas,has)
+                and rawequal(get,maps.GetUserWaypoint) and rawequal(has,maps.HasUserWaypoint)
+                and nativeEventGuard==event and nativePinPlacementRevision==event.epoch and rawequal(event.character,AT.char) and rawequal(event.db,AT.db)
+            if stable and (value==true and pin or value==false and definiteNil==true and not pin and not chart and not getterFault) then
+                nativeEventGuard=nil;present=value;unknown=nil
+            else
+                if placement then nativePlacementReading=nil end
+                return nil,nil,true,true
+            end
+        end
     end
     local previous=nativeRoutingOwner
     local usable=finite(now) and clean(maps) and clean(has) and clean(get) and type(get)=="function"
@@ -504,6 +560,7 @@ local function nativeForRouting(proveEmpty)
         elseif not (direct and previous==old and not exhausted.cleared) then nativeBudgetOwner=nil end
     end
     if present then
+        nativeClearedReceipt=nil
         if same then previous.stamp=now
         elseif usable then nativeRoutingOwner={maps=maps,has=has,get=get,owner=AT.char,stamp=now}
         else nativeRoutingOwner=nil end
@@ -525,7 +582,13 @@ local function nativeForRouting(proveEmpty)
         if sharedPin.check(pin) then return nil,pin and pin.map or chart,true,true,nil,true end
         return pin,chart,true
     end
-    if present==false and definiteNil then sharedPin.empty() end
+    if present==false and definiteNil then
+        sharedPin.empty()
+        -- Quests or another renderer may observe the same native clear
+        -- before Route receives the event. Keep only a short exact old
+        -- actor/epoch receipt for retirement, never the removed point.
+        if same then nativeClearedReceipt={character=AT.char,db=AT.db,epoch=nativePinPlacementRevision,at=now} end
+    end
     -- A successful read returning nil is not a confirmed clear.
     if unknown and same and now>=previous.stamp
         and now-previous.stamp<=1.25 then return nil,nil,true,true end
@@ -3797,7 +3860,7 @@ function AT.CancelQuestWalking()
     explicit71427.stop()
     local db=AT.db
     if not db or db.enabled==false or db.showQuestRoute==false then
-        nativePendingOwner,nativePlacementPending,nativeBudgetOwner=nil,nil,nil
+        nativePendingOwner,nativePlacementPending,nativeBudgetOwner,nativeEventGuard,nativeClearedReceipt=nil,nil,nil,nil,nil
     end
     clear()
     candidateCache, lastGoodTargets, lastPublished, lastRouteProgress = nil, nil, nil, nil
@@ -5600,14 +5663,29 @@ end
 
 function AT.RevokeStationaryNativePinHold(explicit)
     if AT.StopSW71542 then AT.StopSW71542() end
+    local cleared,now=nativeClearedReceipt,safe(GetTime)
+    local recent=cleared and rawequal(cleared.character,AT.char) and rawequal(cleared.db,AT.db)
+        and cleared.epoch==nativePinPlacementRevision and finite(now) and now>=cleared.at and now-cleared.at<=1.25
+    local hadNative=nativeRoutingOwner or nativePendingOwner or nativeEventGuard
+        or lastPublished and lastPublished.nativeOwner or state and state.nativeOwner or recent and cleared or nil
+    nativeClearedReceipt=nil
     nativePinPlacementRevision=nativePinPlacementRevision+1
+    local version,build=safe(GetBuildInfo)
+    local retire=hadNative~=nil and clean(version) and clean(build)
+        and version=="1.60.1" and (build=="71619" or build==71619)
+    -- A second update (clear/re-pin at identical coordinates included)
+    -- supersedes the previous event's native ownership, not its geometry.
+    local guid=retire and safe(UnitGUID,"player")
+    if not clean(guid) or type(guid)~="string" or guid=="" then guid=nil end
+    nativeEventGuard=retire and {epoch=nativePinPlacementRevision,character=AT.char,db=AT.db,guid=guid,guidRead=UnitGUID} or nil
+    if retire then nativeRoutingOwner,nativePendingOwner,nativeBudgetOwner=nil,nil,nil end
     explicit71427.stop()
     nativeWaitingSurvey=nil
     if lastPublished and lastPublished.quest==WAYPOINT_ID then
         lastPublished.stationaryStock,lastPublished.stationaryOpen=nil,nil
     end
     local db,maps=AT.db,C_Map
-    if explicit~=true or not db or db.enabled==false or db.showQuestRoute==false or not maps then return end
+    if explicit~=true or not db or db.enabled==false or db.showQuestRoute==false or not maps then return nil,retire end
     local token={epoch=nativePinPlacementRevision,db=db,maps=maps,character=AT.char,
         has=maps.HasUserWaypoint,get=maps.GetUserWaypoint}
     -- The already queued native wake may read zero, one or several times.
@@ -5619,7 +5697,7 @@ function AT.RevokeStationaryNativePinHold(explicit)
         if rawequal(nativePlacementPending,token) then nativePlacementPending=nil end
         if not ok then error(err,0) end
         if token.epoch==nativePinPlacementRevision then safe(AT.SettleGuidePickupPlacement,token.epoch) end
-    end
+    end,retire
 end
 
 -- Do not substitute a guessed zone when the best-map reader is blank.

@@ -7327,11 +7327,44 @@ function lifecycle.feeMoneyChanged()
     pushRefresh()
 end
 
+-- These are NQT's own watcher events, not Blizzard tracker hooks. Keep
+-- intent distinct from a positive native registration readback; a silent
+-- registration refusal cannot strand a live quest cost/skill/standing row.
+lifecycle.dynamicEvents={standing="UPDATE_FACTION",camping="SKILL_LINES_CHANGED",handInGear="PLAYER_EQUIPMENT_CHANGED"}
+lifecycle.dynamicWants={}
+lifecycle.dynamicRetry={}
+function lifecycle.eventState(watcher,event)
+    local observed=call(watcher.IsEventRegistered,watcher,event)
+    if is(observed,"boolean") then return observed end
+end
+function lifecycle.eventReceipt(watcher,event,wanted,retries)
+    local observed=lifecycle.eventState(watcher,event)
+    if observed==wanted then retries[event]=nil;return true end
+    if observed==nil then return false end -- unreadable is not an authorization
+    local now=lifecycle.timerClock()
+    local retry=retries[event]
+    if retry and retry.want==wanted then
+        if not now or retry.at and retry.started and now>=retry.started and now<retry.at then return false end
+    end
+    local method=wanted and watcher.RegisterEvent or watcher.UnregisterEvent
+    lifecycle.accepted(method,watcher,event)
+    if lifecycle.eventState(watcher,event)==wanted then retries[event]=nil;return true end
+    retries[event]={want=wanted,started=now,at=now and now+.5}
+    return false
+end
+function lifecycle.dynamicEvent(key,wanted)
+    wanted=wanted==true and lifecycle.wants() and not AT.db.questHUDCollapsed or false
+    lifecycle.dynamicWants[key]=wanted
+    local watcher=lifecycle.watcher
+    local event=lifecycle.dynamicEvents[key]
+    local forbidden=watcher and call(watcher.IsForbidden,watcher)
+    if not watcher or not event or not is(forbidden,"boolean") or forbidden~=false then return false end
+    local accepted=lifecycle.eventReceipt(watcher,event,wanted,lifecycle.dynamicRetry)
+    if accepted then lifecycle[key.."Active"]=wanted else lifecycle[key.."Active"]=nil end
+    return accepted
+end
 function lifecycle.standingSet(wanted)
-    if not lifecycle.watcher or lifecycle.standingActive==wanted then return end
-    local method=wanted and lifecycle.watcher.RegisterEvent or lifecycle.watcher.UnregisterEvent
-    call(method,lifecycle.watcher,"UPDATE_FACTION")
-    lifecycle.standingActive=wanted
+    lifecycle.dynamicEvent("standing",wanted)
 end
 
 function lifecycle.standingStop()
@@ -7357,11 +7390,7 @@ function lifecycle.standingChanged()
 end
 
 function lifecycle.campingSet(wanted)
-    if not lifecycle.watcher or lifecycle.campingActive==wanted then return end
-    local fn=wanted and lifecycle.watcher.RegisterEvent or lifecycle.watcher.UnregisterEvent
-    if type(fn)=="function" and pcall(fn,lifecycle.watcher,"SKILL_LINES_CHANGED") then
-        lifecycle.campingActive=wanted
-    end
+    lifecycle.dynamicEvent("camping",wanted)
 end
 function lifecycle.campingStop()
     lifecycle.campingView=nil
@@ -7379,11 +7408,7 @@ function lifecycle.campingChanged()
 end
 
 function lifecycle.handInGearSet(wanted)
-    if not lifecycle.watcher or lifecycle.handInGearActive==wanted then return end
-    local fn=wanted and lifecycle.watcher.RegisterEvent or lifecycle.watcher.UnregisterEvent
-    if type(fn)=="function" and pcall(fn,lifecycle.watcher,"PLAYER_EQUIPMENT_CHANGED") then
-        lifecycle.handInGearActive=wanted
-    end
+    lifecycle.dynamicEvent("handInGear",wanted)
 end
 function lifecycle.handInGearStop()
     lifecycle.handInGearView=nil
@@ -8474,23 +8499,52 @@ end
 function lifecycle.sync()
     if not lifecycle.watcher then return end
     local active=not not lifecycle.wants()
-    local restore=not active and (next(hiddenStock)~=nil or next(stockOpacity)~=nil)
     local tickerWanted=active and not AT.db.questHUDCollapsed
     local watcher=lifecycle.watcher
-    if lifecycle.active~=active or lifecycle.restore~=restore or lifecycle.eventsPending then
-        lifecycle.active,lifecycle.restore=active,restore
-        local complete=call(watcher.IsForbidden,watcher)==false
-        if complete and lifecycle.eventHandler and call(watcher.GetScript,watcher,"OnEvent")~=lifecycle.eventHandler then
-            complete=lifecycle.accepted(watcher.SetScript,watcher,"OnEvent",lifecycle.eventHandler)
-                and call(watcher.GetScript,watcher,"OnEvent")==lifecycle.eventHandler
+    local dynamicReady=true
+    for key in pairs(lifecycle.dynamicEvents) do
+        if not lifecycle.dynamicEvent(key,tickerWanted and lifecycle.dynamicWants[key]==true) then dynamicReady=false end
+    end
+    local restore=not active and (next(hiddenStock)~=nil or next(stockOpacity)~=nil or not dynamicReady)
+    local function expected(event)
+        return active or restore and (event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD") or false
+    end
+    local forbidden=call(watcher.IsForbidden,watcher)
+    local readable=is(forbidden,"boolean") and forbidden==false
+    local script=readable and call(watcher.GetScript,watcher,"OnEvent")
+    local scriptReady=readable and ordinary(script) and script==lifecycle.eventHandler
+    local full=lifecycle.active~=active or lifecycle.restore~=restore or lifecycle.eventsPending or not scriptReady
+    -- With no separate polling timer, sample four accepted core events
+    -- on ordinary refreshes and the existing 1.4 s HUD tick. Native
+    -- registration loss can occur after an earlier accepted receipt.
+    if not full and readable then
+        local count=#lifecycle.events
+        for _=1,math.min(4,count) do
+            lifecycle.eventAuditCursor=(lifecycle.eventAuditCursor or 0)%count+1
+            local event=lifecycle.events[lifecycle.eventAuditCursor]
+            if lifecycle.eventState(watcher,event)~=expected(event) then full=true;break end
         end
-        if call(watcher.IsForbidden,watcher)==false then
+    end
+    if full then
+        lifecycle.active,lifecycle.restore=active,restore
+        local complete=readable
+        if readable and lifecycle.eventHandler and not scriptReady then
+            local now=lifecycle.timerClock()
+            local retry=lifecycle.scriptRetry
+            local waiting=ordinary(script) and retry and retry.observed==script and retry.handler==lifecycle.eventHandler
+                and (not now or retry.at and retry.started and now>=retry.started and now<retry.at)
+            if ordinary(script) and not waiting then
+                lifecycle.accepted(watcher.SetScript,watcher,"OnEvent",lifecycle.eventHandler)
+                lifecycle.scriptRetry={observed=script,handler=lifecycle.eventHandler,started=now,at=now and now+.5}
+            end
+            local installed=call(watcher.GetScript,watcher,"OnEvent")
+            if not ordinary(installed) or installed~=lifecycle.eventHandler then complete=false
+            else lifecycle.scriptRetry=nil end
+        elseif scriptReady then lifecycle.scriptRetry=nil end
+        if readable then
+            lifecycle.baseEventRetry=lifecycle.baseEventRetry or {}
             for _,event in ipairs(lifecycle.events) do
-                local wantEvent=active or restore and (event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD") or false
-                if call(watcher.IsEventRegistered,watcher,event)~=wantEvent then
-                    if not lifecycle.accepted(wantEvent and watcher.RegisterEvent or watcher.UnregisterEvent,watcher,event)
-                        or call(watcher.IsEventRegistered,watcher,event)~=wantEvent then complete=false end
-                end
+                if not lifecycle.eventReceipt(watcher,event,expected(event),lifecycle.baseEventRetry) then complete=false end
             end
         end
         lifecycle.eventsPending=not complete
@@ -8700,7 +8754,7 @@ end
 
 lifecycle.poll=function()
             if not lifecycle.wants() or AT.db.questHUDCollapsed then return end
-            if lifecycle.eventsPending then lifecycle.sync() end
+            lifecycle.sync()
             if initialPaintPending or refreshPending and lifecycle.timerExpired(refreshPending) then pushRefresh() end
             if lifecycle.clockRows and lifecycle.repeaterStale(lifecycle.clockTicker) then lifecycle.clockViewport() end
             if hover then lifecycle.refreshHoverTicker(true) end

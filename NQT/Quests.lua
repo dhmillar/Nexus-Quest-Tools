@@ -872,8 +872,9 @@ end
 
 local function mapContext(routeMap)
     if not M then return end
-    local id = call(M.GetBestMapForUnit, "player")
-    if not validID(id) then return end
+    local ok,id=pcall(M.GetBestMapForUnit,"player")
+    if not ok or not ordinary(id) then return end
+    if not validID(id) then return nil,id==nil and "nil-map" or nil end
     -- Routing already normalizes a positively outdoor child chart to its
     -- zone. Use the same live proof for its objective query, never an
     -- arbitrary requested map or an interior/dungeon floor.
@@ -908,9 +909,12 @@ local function zoneID(id)
     local dungeonType = mapTypes and mapTypes.Dungeon or 4
     for _ = 1, 12 do
         if not validID(id) then return end
-        local info = call(M.GetMapInfo, id)
+        local reader=M.GetMapInfo
+        local ok,info=pcall(reader,id)
+        if not ok or not ordinary(info) then return end
+        if info==nil then return nil,"nil-info" end
         local kind = field(info, "mapType")
-        if kind == zoneType then return id end
+        if kind == zoneType then return id,nil,info,reader end
         if kind == dungeonType then return end
         id = field(info, "parentMapID")
     end
@@ -993,11 +997,16 @@ local function getPlayerWorld(ctx)
     if not ctx then return end
     if not ctx.worldChecked then
         ctx.worldChecked = true
-        local position = call(M.GetPlayerMapPosition, ctx.id, "player")
+        local positionRead,projectRead,vectorRead=M.GetPlayerMapPosition,M.GetWorldPosFromMapPos,CreateVector2D
+        local position = call(positionRead, ctx.id, "player")
         if position then
             local ok, x, y = pcall(function() return position:GetXY() end)
             if ok and xyValid(x, y) then
                 ctx.world, ctx.wx, ctx.wy = worldPosition(ctx.id, x, y)
+                if rawequal(positionRead,M.GetPlayerMapPosition) and rawequal(projectRead,M.GetWorldPosFromMapPos)
+                    and rawequal(vectorRead,CreateVector2D) then
+                    ctx.worldPositionRead,ctx.worldProjectRead,ctx.worldVectorRead=positionRead,projectRead,vectorRead
+                end
             end
         end
     end
@@ -1032,6 +1041,24 @@ local function noteNear(id, ctx, d2)
     save()
 end
 
+-- Map queries can include projected or transition markers whose real
+-- destinations belong to a different zone. Don't mistake their normalized
+-- coordinates for a local objective or finisher.
+local function pointOnQuestMap(p,map)
+    if not p or field(p,"isMapTransition")==true then return false end
+    local actual=field(p,"uiMapID") or field(p,"mapID")
+    if not validID(actual) then return true end
+    local z=zoneID(map)
+    return actual==map or z and zoneID(actual)==z
+end
+
+local function rankPOIOnMap(p,map)
+    if not isType(p,"table") then return false end
+    local ok,transition,ui,legacy=pcall(function()return p.isMapTransition,p.uiMapID,p.mapID end)
+    if not (ok and ordinary(transition) and ordinary(ui) and ordinary(legacy)) then return false end
+    return pointOnQuestMap(p,map)
+end
+
 local function nativeDistance(id, ctx, poi)
     local d, continent = call(Q.GetDistanceSqToQuest, id)
     local native = finite(d) and d>0 and continent==true and d or nil
@@ -1049,7 +1076,7 @@ local function nativeDistance(id, ctx, poi)
                 otherMap, otherX, otherY = mapID, wx, wy
             end
         end
-        if not xyValid(x, y) and poi and field(poi,"isQuestStart")~=true
+        if not xyValid(x, y) and rankPOIOnMap(poi,ctx.id) and field(poi,"isQuestStart")~=true
             and field(poi,"inProgress")~=false then
             x, y = field(poi, "x"), field(poi, "y")
         end
@@ -1086,7 +1113,7 @@ local function distance(id, ctx, poi)
     return nativeDistance(id, ctx, poi)
 end
 local function proximityContext()
-    local ctx=mapContext()
+    local ctx,mapGap=mapContext()
     local points={}
     if ctx then
         for _,poi in ipairs(ctx.points or {}) do
@@ -1097,7 +1124,8 @@ local function proximityContext()
     -- A roof or cave is not an instance: a valid outdoor zone still
     -- provides quest geometry. Never apply open-world distances in a dungeon.
     local inInstance, instanceKind=call(IsInInstance)
-    local parentZone=ctx and zoneID(ctx.id)
+    local parentZone,zoneGap
+    if ctx then parentZone,zoneGap=zoneID(ctx.id) end
     local kind=ctx and field(call(M.GetMapInfo,ctx.id),"mapType")
     local blocked=inInstance==true and instanceKind~="none" or kind==4 or kind==5 and not parentZone
         or not ctx and call(IsIndoors)==true
@@ -1114,19 +1142,9 @@ local function proximityContext()
             end
         end
     end
-    return ctx,points,parent,blocked
+    return ctx,points,parent,blocked,mapGap or zoneGap
 end
 
--- Map queries can include projected or transition markers whose real
--- destinations belong to a different zone. Don't mistake their normalized
--- coordinates for a local objective or finisher.
-local function pointOnQuestMap(p,map)
-    if not p or field(p,"isMapTransition")==true then return false end
-    local actual=field(p,"uiMapID") or field(p,"mapID")
-    if not validID(actual) then return true end
-    local z=zoneID(map)
-    return actual==map or z and zoneID(actual)==z
-end
 local function turnInPin(p)
     return field(p,"isQuestStart")~=true and field(p,"inProgress")==false
 end
@@ -1285,7 +1303,7 @@ end
 local function progressInZone(id,ctx,poi,parent,zone)
     if not zone or not ctx then return end
     local function localPOI(context,row,exact)
-        if not context or not pointOnQuestMap(row,context.id) or field(row,"isQuestStart")==true
+        if not context or not rankPOIOnMap(row,context.id) or field(row,"isQuestStart")==true
             or field(row,"inProgress")==false or not xyValid(field(row,"x"),field(row,"y")) then return false end
         if not exact then return true end
         local actual=field(row,"uiMapID") or field(row,"mapID")
@@ -1310,6 +1328,20 @@ local function progressInZone(id,ctx,poi,parent,zone)
         return xyValid(a,b) or localPOI(context,row,false)
     end
     if point(ctx,poi) or point(parent,up) then return true end
+    -- A quest's acceptance/UI map is not its actual objective map when
+    -- the current POI positively describes a transition or foreign zone.
+    -- A fresh exact scoped/native point above can still establish locality.
+    local function contradicts(context,row)
+        if not context or not isType(row,"table") or field(row,"isQuestStart")==true
+            or field(row,"inProgress")==false then return false end
+        local ok,transition,ui,legacy=pcall(function()return row.isMapTransition,row.uiMapID,row.mapID end)
+        if not (ok and ordinary(transition) and ordinary(ui) and ordinary(legacy)) then return true end
+        if transition==true then return true end
+        local actual=validID(ui) and ui or validID(legacy) and legacy
+        local destination=actual and zoneID(actual)
+        return destination~=nil and destination~=false and destination~=zone
+    end
+    if contradicts(ctx,poi) or contradicts(parent,up) then return false end
     if known then return true end
 end
 
@@ -1753,6 +1785,137 @@ local function cleanFocusBeforeRanking(db,ids,watchedIDs)
     end
 end
 
+-- A short, ordinary native chart-read gap must not tear down an already
+-- measured automatic watch. Capture the body/readers together only on a
+-- real successful mainland census; this is private ownership, never a
+-- saved distance, inferred chart, stale geometry or arrival permission.
+function runtime.rankChartPhase()
+    return call(IsInInstance)==false and call(UnitOnTaxi,"player")==false
+        and call(IsFlying)==false and call(IsSwimming)==false
+        and call(UnitInVehicle,"player")==false and call(UnitIsDeadOrGhost,"player")==false
+end
+
+function runtime.captureRankChart(rank,ctx,row,infoReader)
+    local version,build=call(GetBuildInfo)
+    if not (rank.measured and ctx and ctx.id==rank.area and validID(ctx.id)
+        and version=="1.60.1" and (build=="71619" or build==71619)
+        and Q and M and S and Q==C_QuestLog and M==C_Map and S==C_SuperTrack
+        and runtime.rankChartPhase() and call(Q.IsOnQuest,rank.quest)==true
+        and watched(rank.quest) and getSuper()==rank.quest and call(S.IsSuperTrackingQuest)==true) then return end
+    local parent=field(row,"parentMapID")
+    if not rawequal(infoReader,M.GetMapInfo) or field(row,"mapID")~=ctx.id or field(row,"mapType")~=3
+        or (parent~=1414 and parent~=1415) or ctx.id>=1453 and ctx.id<=1458 then return end
+    local side,guid=call(UnitFactionGroup,"player"),call(UnitGUID,"player")
+    local now=call(GetTime)
+    local w,x,y=getPlayerWorld(ctx)
+    local position,project,vector=ctx.worldPositionRead,ctx.worldProjectRead,ctx.worldVectorRead
+    local best,info,body=M.GetBestMapForUnit,M.GetMapInfo,UnitPosition
+    if not (type(position)=="function" and type(project)=="function" and type(vector)=="function"
+        and rawequal(position,M.GetPlayerMapPosition) and rawequal(project,M.GetWorldPosFromMapPos)
+        and rawequal(vector,CreateVector2D)) then return end
+    local ok,X,Y,Z,W=pcall(body,"player")
+    local ready=call(Q.ReadyForTurnIn,rank.quest)
+    if not (ok and finite(now) and finite(w) and finite(x) and finite(y)
+        and finite(X) and finite(Y) and finite(Z) and Z~=0 and finite(W) and W==w
+        and (W==0 and parent==1415 or W==1 and parent==1414)
+        and (X-x)^2+(Y-y)^2<=1 and type(guid)=="string" and guid~=""
+        and (side=="Horde" or side=="Alliance") and call(best,"player")==ctx.id
+        and rawequal(best,M.GetBestMapForUnit) and rawequal(info,M.GetMapInfo) and rawequal(body,UnitPosition)
+        and rawequal(position,M.GetPlayerMapPosition) and rawequal(project,M.GetWorldPosFromMapPos)
+        and rawequal(vector,CreateVector2D)
+        and (ready==true or ready==1 or ready==false or ready==0)
+        and (ready==true or ready==1)==rank.ready and completed(rank.quest)==rank.ready) then return end
+    return {at=now,raw=ctx.id,parent=parent,w=W,x=X,y=Y,z=Z,side=side,guid=guid,version=version,build=build,
+        maps=M,log=Q,stock=S,best=best,info=info,position=position,
+        project=project,vector=vector,inverse=M.GetMapPosFromWorldPos,body=body,
+        poi=Q.GetQuestsOnMap,general=Q.GetNextWaypoint,scoped=Q.GetNextWaypointForMap,
+        held=Q.IsOnQuest,ready=Q.ReadyForTurnIn,complete=Q.IsComplete,
+        watch=Q.GetQuestWatchType,tracked=S.GetSuperTrackedQuestID,tracking=S.IsSuperTrackingQuest,
+        ownedWatch=ownedWatch,ownedSuper=ownedSuper}
+end
+
+function runtime.holdRankChartGap(rank)
+    local t=rank and rank.chart
+    if not (t and rank.quest==focus and rank.area==autoFocusArea and rank.measured
+        and not focusFromOrder and not manualHUDQuest and not retiringManual
+        and rawequal(rank.owner,AT.char) and rawequal(rank.settings,AT.db)
+        and rawequal(t.maps,M) and rawequal(M,C_Map) and rawequal(t.log,Q) and rawequal(Q,C_QuestLog)
+        and rawequal(t.stock,S) and rawequal(S,C_SuperTrack)
+        and rawequal(t.best,M.GetBestMapForUnit) and rawequal(t.info,M.GetMapInfo)
+        and rawequal(t.position,M.GetPlayerMapPosition) and rawequal(t.project,M.GetWorldPosFromMapPos)
+        and rawequal(t.inverse,M.GetMapPosFromWorldPos) and rawequal(t.vector,CreateVector2D) and rawequal(t.body,UnitPosition)
+        and rawequal(t.poi,Q.GetQuestsOnMap) and rawequal(t.general,Q.GetNextWaypoint)
+        and rawequal(t.scoped,Q.GetNextWaypointForMap) and rawequal(t.held,Q.IsOnQuest)
+        and rawequal(t.ready,Q.ReadyForTurnIn) and rawequal(t.complete,Q.IsComplete)
+        and rawequal(t.watch,Q.GetQuestWatchType) and rawequal(t.tracked,S.GetSuperTrackedQuestID)
+        and rawequal(t.tracking,S.IsSuperTrackingQuest) and t.ownedWatch==ownedWatch and t.ownedSuper==ownedSuper
+        and call(UnitGUID,"player")==t.guid and call(UnitFactionGroup,"player")==t.side
+        and runtime.rankChartPhase() and call(t.held,focus)==true and watched(focus)
+        and getSuper()==focus and call(t.tracking)==true
+        and not AT.IsQuestExcluded(focus) and not runtime.questRouteBlocked(focus)) then return false end
+    local version,build=call(GetBuildInfo)
+    local ready=call(t.ready,focus)
+    if version~=t.version or build~=t.build
+        or not (ready==true or ready==1 or ready==false or ready==0)
+        or (ready==true or ready==1)~=rank.ready or completed(focus)~=rank.ready then return false end
+    local function cleanGap()
+        local ok,raw=pcall(t.best,"player")
+        if not ok or not ordinary(raw) then return false end
+        if raw==nil then return true end
+        if raw~=t.raw then return false end
+        -- Only ordinary nil metadata for the same native chart is such a
+        -- gap. A foreign chart, instance or protected answer is not nil.
+        local read,info=pcall(t.info,raw)
+        if not read or not ordinary(info) then return false end
+        if info==nil then return true end
+        -- If the same chart settled between the census and this check,
+        -- keep only the private watch until a fresh census can measure it.
+        return field(info,"mapID")==t.raw and field(info,"mapType")==3
+            and field(info,"parentMapID")==t.parent
+    end
+    if not cleanGap() then return false end
+    local ok,x,y,z,w=pcall(t.body,"player")
+    local now=call(GetTime)
+    if not (ok and finite(now) and finite(x) and finite(y) and finite(z) and z~=0 and finite(w)
+        and w==t.w and (x-t.x)^2+(y-t.y)^2<=30^2 and math.abs(z-t.z)<=8
+        and cleanGap() and call(t.held,focus)==true and getSuper()==focus and runtime.rankChartPhase()) then return false end
+    local gap=runtime.autoUnmeasured
+    if not gap or gap.receipt~=rank then
+        if now<t.at or now-t.at>2 then return false end
+        gap={receipt=rank,at=now};runtime.autoUnmeasured=gap
+    end
+    if now>=gap.at and now-gap.at<=1.75 then gap.chart=true;return true end
+    return false
+end
+
+-- The route painter can encounter a clean chart gap before the next
+-- 1.5-second ranking pulse. Retain only the existing private watch receipt.
+-- This is not a walking navigation ID, never an endpoint or drawing right.
+function AT.GetAutomaticChartGapRouteOwner()
+    local db,rank=AT.db,runtime.autoRank
+    local t=rank and rank.chart
+    if not (db and db.enabled==true and db.autoFocus==true and db.showQuestRoute~=false and t
+        and rawequal(rank.owner,AT.char) and rawequal(rank.settings,db)
+        and rawequal(t.maps,C_Map) and rawequal(t.maps,M) and rawequal(t.best,M.GetBestMapForUnit)
+        and rawequal(t.info,M.GetMapInfo)
+        and call(AT.HasPriorityWaypoint)==false and not validID(call(AT.GetLevelGuideRoutePoint))) then return end
+    local gap=runtime.autoUnmeasured
+    if not (gap and gap.chart and gap.receipt==rank) then
+        -- Only the actual clean nil observation can begin this receipt.
+        -- A late positive same-chart answer may maintain it, not create it.
+        local ok,raw=pcall(t.best,"player")
+        if not ok or not ordinary(raw) then return end
+        if raw~=nil then
+            if raw~=t.raw then return end
+            local read,info=pcall(t.info,raw)
+            if not read or not ordinary(info) or info~=nil then return end
+        end
+    end
+    if runtime.holdRankChartGap(rank) then
+        return rank.quest,rank.ready and "nearby-turn-in" or "nearby",rank
+    end
+end
+
 function runtime.pauseFlightCensus()
     local version,build=call(GetBuildInfo)
     return version=="1.60.1" and (build=="71619" or build==71619)
@@ -1840,17 +2003,33 @@ local function run(early)
         release()
     end
     if not db.autoFocus then release(); return end
-    local ctx,poiByID,parent,blocked=proximityContext()
+    local ctx,poiByID,parent,blocked,chartGap=proximityContext()
+    local currentZone,zoneGap,zoneRow,zoneReader
+    if not blocked and ctx then currentZone,zoneGap,zoneRow,zoneReader=zoneID(ctx.id) end
+    chartGap=chartGap or zoneGap
+    if not early and chartGap and not currentZone and runtime.autoRank and runtime.autoRank.chart then
+        -- A single blank native chart read can settle immediately. Run
+        -- only one fresh ordinary census context before holding the old
+        -- watch; never substitute the historical map for the live one.
+        ctx,poiByID,parent,blocked,chartGap=proximityContext()
+        currentZone,zoneGap,zoneRow,zoneReader=nil,nil,nil,nil
+        if not blocked and ctx then currentZone,zoneGap,zoneRow,zoneReader=zoneID(ctx.id) end
+        chartGap=chartGap or zoneGap
+    end
     for id in pairs(poiByID) do
         if activeQuest(id,ids) then ids[id]=true end
     end
     local best,bestDist,bestTurnIn,areaFallback
-    local currentZone=not blocked and ctx and zoneID(ctx.id)
     -- Logs and POI lists do not settle atomically after combat or loot.
     -- Include the current quest only on affirmative native held evidence;
     -- no cached quest, route target or historical position is introduced.
     if not early and validID(focus) and call(Q.IsOnQuest,focus)==true then ids[focus]=true end
     local rankReceipt=runtime.autoRank
+    if not early and chartGap and not currentZone and runtime.holdRankChartGap(rankReceipt) then
+        -- Watch ownership stays private; GetQuestNavigationID already
+        -- withholds the route while this unmeasured receipt is present.
+        return true
+    end
     local rankOwner=not early and rankReceipt and rawequal(rankReceipt.owner,AT.char)
         and rawequal(rankReceipt.settings,db) and rankReceipt.quest==focus
         and currentZone and rankReceipt.area==currentZone and autoFocusArea==currentZone
@@ -2033,8 +2212,10 @@ local function run(early)
             -- is nearer. Keep ownership on the nearest ranked quest;
             -- route fallback/bearing handles its unwalkable destination.
             runtime.autoAlternate,runtime.autoFallback=nil,nil
-            runtime.autoRank={quest=best,area=autoFocusArea,ready=bestTurnIn~=nil,
+            local rank={quest=best,area=autoFocusArea,ready=bestTurnIn~=nil,
                 measured=finite(bestDist),owner=AT.char,settings=db}
+            rank.chart=runtime.captureRankChart(rank,ctx,zoneRow,zoneReader)
+            runtime.autoRank=rank
         end
     elseif focus then
         local crossing=runtime.zoneArrival
@@ -3744,7 +3925,97 @@ function runtime.proveStockStaticItemPoint(db,live,w)
     end
 end
 
+-- Trial of the Lake has an area-only criterion in current Forever 71619.
+-- The exact bauble is a moving underwater container, not a fixed objective.
+-- Public Forever object observations and player reports are search-area
+-- sightings only; the shrine and recipient are separate fixed phases.
+-- Source: Wowhead Forever quests 28/29; Warcraft Hub quests 28/29;
+-- Out of Games object 177785; Forever Guide object 177785.
+do
+    local trials={
+        [28]={faction="Horde",race=6,skyborne=96,mask="0000000200000020"},
+        [29]={faction="Alliance",race=4,skyborne=95,mask="0000000100000008"},
+    }
+    local lakeMap=1450
+    local search={
+        {.480,.471,"Search lake; chest moves"}, -- Forever object observation, not live spawn
+        {.546,.466,"Reported search spot"},     -- Forever player report
+        {.563,.537,"Reported search spot"},     -- Forever player report
+        {.590,.510,"Reported search spot"},     -- Forever Scout reported location
+    }
+    function AT.GetTrialLakeMapMarkers(id,map)
+        local r=trials[id]
+        if not r or map~=lakeMap or Q~=C_QuestLog or M~=C_Map or AT.IsQuestExcluded(id) then return end
+        local version,build=call(GetBuildInfo)
+        local _,_,class=call(UnitClass,"player")
+        local _,_,race=call(UnitRace,"player")
+        if version~="1.60.1" or tostring(build)~="71619" or class~=11
+            or (race~=r.race and race~=r.skyborne) or call(UnitFactionGroup,"player")~=r.faction
+            or call(IsInInstance)~=false or zoneID(map)~=map
+            or call(Q.IsOnQuest,id)~=true or call(Q.IsQuestFlaggedCompleted,id)~=false
+            or call(Q.IsFailed,id)~=false or call(Q.IsQuestDisabledForSession,id)~=false then return end
+        local nativeTitle=call(Q.GetTitleForQuestID,id)
+        if nativeTitle==nil then
+            local index=call(Q.GetLogIndexForQuestID,id) or call(Q.GetQuestLogIndexByID,id)
+            local info=validID(index) and call(Q.GetInfo,index)
+            if field(info,"questID")==id and field(info,"isHeader")==false
+                and field(info,"isHidden")~=true and field(info,"level")==16 then nativeTitle=field(info,"title") end
+        end
+        local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
+        local obj=field(d,10)
+        if field(d,1)~=16 or field(d,2)~=16 or field(d,3)~=0 or field(d,4)~=0
+            or field(d,5)~=r.mask or field(d,6)~=4 or field(d,7)~=1 or field(d,8)~=0
+            or field(d,9)~="Trial of the Lake" or not isType(obj,"table") or next(obj)~=nil
+            or nativeTitle~="Trial of the Lake"
+            or call(AT.QuestCatalogRaceAllows,r.mask,race,r.faction=="Alliance" and 1 or 2)~=true then return end
+        -- The native area can be absent (the actual missing-marker case),
+        -- but an explicit different chart is contradictory.
+        local chart=call(Q.GetQuestUiMapID,id,false)
+        if chart~=nil and chart~=0 and chart~=lakeMap
+            and not (chart==1414 and field(call(M.GetMapInfo,lakeMap),"parentMapID")==1414) then return end
+        local ready=call(Q.ReadyForTurnIn,id)
+        if ready==true or ready==1 then
+            return {{map=lakeMap,x=.365,y=.401,kind="turn-in",label="Tajarri · turn in"}}
+        end
+        if ready~=false and ready~=0 then return end
+        local count=call(C_Item and C_Item.GetItemCount or GetItemCount,15877,false,false,false,false)
+        if not finite(count) or count<0 or count%1~=0 then return end
+        if count>0 then
+            return {{map=lakeMap,x=.360,y=.414,kind="shrine",label="Use bauble at Shrine of Remulos"}}
+        end
+        local points={}
+        for _,v in ipairs(search) do
+            points[#points+1]={map=lakeMap,x=v[1],y=v[2],kind="search",label=v[3]}
+        end
+        return points
+    end
+
+    function AT.TrialLakeRouteLegend(id,map,text)
+        local points=AT.GetTrialLakeMapMarkers(id,map)
+        if points and points[1] and points[1].kind=="search" and isType(text,"string") then
+            return text.."  |  LAKE SEARCH; CHEST MOVES"
+        end
+        return text
+    end
+
+    function AT.GetTrialLakeRouteAreas(id,map)
+        -- A route goal is a search area or use site, never an exact live
+        -- chest match, native quest marker, or hand-in override.
+        if call(M and M.GetBestMapForUnit,"player")~=lakeMap then return end
+        local points=AT.GetTrialLakeMapMarkers(id,map)
+        local out={}
+        for _,v in ipairs(points or {})do
+            if v.kind~="turn-in" then out[#out+1]={v.map,v.x,v.y} end
+        end
+        if #out>0 then return out end
+    end
+end
+
 function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot,routeProgress,dunemaulProof,pointWitness)
+    if (id==28 or id==29) and not strictIdentity and not includeMatchedObjectives then
+        local areas=AT.GetTrialLakeRouteAreas(id,map)
+        if areas then return areas end
+    end
     local db=AT.NQTDB
     local refs=db and db.ObjectiveSpots and db.ObjectiveSpots[id]
     local objects=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[id]

@@ -63,6 +63,8 @@ local getEarlyHook, earlyAttemptFn, earlyAttemptAt
 local sameBookingOwner
 local boardHookAttemptFn, boardHookAttemptAt
 local bookingHookToken, landingHookToken, mapHookToken, mapHookMethod
+local pinHookHost,pinHookMethod,pinHookToken,lastGlobalBooking
+local hookFlightPins,pinGeneration,pinSeen,pinArmTicket=nil,0,nil,nil
 local listening = false
 local boardOpen, crossing
 local tick,flightEvent
@@ -123,13 +125,13 @@ local function syncNativeScript(key,wanted)
     if has and known and value==wanted or not has and ok then
         scriptOwned[key]=wanted;scriptRetry[key]=nil;return true
     end
-    scriptRetry[key]={want=wanted,started=now,at=now and now+.25};return false
+    scriptRetry[key]={want=wanted,started=now,at=now and now+(key=="OnUpdate" and .15 or .25)};return false
 end
 local function syncNativeEvent(event,wanted)
     wanted=wanted==true
     local value,has,known=observerRead(frame.IsEventRegistered,frame,event)
     if has and known and value==wanted or not has and (eventOwned[event]==true)==wanted then
-        eventOwned[event]=wanted or nil;eventRetry[event]=nil;return
+        eventOwned[event]=wanted or nil;eventRetry[event]=nil;return true
     end
     local now=clock();local retry=eventRetry[event]
     if retry and retry.want==wanted and (not now or not retry.at or now>=retry.started and now<retry.at) then return end
@@ -137,8 +139,9 @@ local function syncNativeEvent(event,wanted)
     local ok=writeUI(method,frame,event)
     value,has,known=observerRead(frame.IsEventRegistered,frame,event)
     if has and known and value==wanted or not has and ok then
-        eventOwned[event]=wanted or nil;eventRetry[event]=nil
+        eventOwned[event]=wanted or nil;eventRetry[event]=nil;return true
     else eventRetry[event]={want=wanted,started=now,at=now and now+.5} end
+    return false
 end
 local function syncUpdate(wanted,fromRetry)
     wanted=wanted==true
@@ -146,6 +149,7 @@ local function syncUpdate(wanted,fromRetry)
         updateWanted=wanted;updateGeneration=updateGeneration+1;updateRetry=nil
     end
     if syncNativeScript("OnUpdate",wanted and tick or nil) then
+        if wanted and fromRetry then progress=.15 end
         updateRetry=nil;return true
     end
     -- Only a refused native script needs a bounded repair callback.
@@ -157,7 +161,7 @@ local function syncUpdate(wanted,fromRetry)
     local ticket={attempts=attempts+1,at=now,queued=true,generation=updateGeneration}
     updateRetry=ticket
     local arming=true
-    local ok=writeUI(C_Timer.After,.35,function()
+    local ok=writeUI(C_Timer.After,.18,function()
         if updateRetry~=ticket or ticket.generation~=updateGeneration then return end
         ticket.queued=false
         if not arming then syncUpdate(wanted,true) end
@@ -700,7 +704,7 @@ tick=function(_, elapsed)
         or not rawequal(trip.booking.character,NQT.char) or not rawequal(trip.booking.settings,NQT.db)) then
         endTrip();return
     end
-    if type(trip.since) ~= "number" or t - trip.since > 5500 then endTrip(); return end
+    if type(trip.since) ~= "number" then endTrip(); return end
     -- The elapsed clock and taxi-reader receipt are per actual ride.
     -- A replaced provider or backwards clock cannot shorten a recorded
     -- flight, preserve a stale route key or claim an ETA for the new
@@ -713,6 +717,9 @@ tick=function(_, elapsed)
             dismissed=dismissed,taxiReader=taxiReader,clockReader=source,lastClock=t}
         initialPaint=nil
     end
+    -- Compare age only after retiring a changed clock domain. An
+    -- unrelated native epoch must not look like a 90-minute flight.
+    if t-trip.since>5500 then endTrip();return end
     trip.taxiReader,trip.clockReader,trip.lastClock=taxiReader,source,t
     if taxi == true then
         -- Positive native ride evidence starts a fresh arrival window.
@@ -1005,6 +1012,7 @@ local function snapshot(opening,expected)
     end
     if expected then return observed end
     current=observed
+    if opening and hookFlightPins then hookFlightPins(observed) end
 end
 
 -- A stock board can become readable without a status event or a route
@@ -1293,8 +1301,115 @@ local function hookFailed(r,installed)
     -- that identity on the same bounded refusal, not a fresh attempt.
     if type(installed)=="function" then r.method=installed end
 end
-local function getHooks()
+local function pinIdentity(pin)
+    if type(issecretvalue)=="function" and issecretvalue(pin) or type(pin)~="table" then return end
+    local ok,data,owner,transition=pcall(function()return pin.taxiNodeData,pin.owner,pin.isMapLayerTransition end)
+    if not ok or type(issecretvalue)=="function" and (issecretvalue(data) or issecretvalue(owner) or issecretvalue(transition))
+        or type(data)~="table" or type(owner)~="table" or transition~=false then return end
+    local good,slot,node,name,state,layer=pcall(function()return data.slotIndex,data.nodeID,data.name,data.state,data.isMapLayerTransition end)
+    if not good or not id(slot) or not id(node) or type(name)~="string"
+        or type(issecretvalue)=="function" and (issecretvalue(name) or issecretvalue(state) or issecretvalue(layer))
+        or state~=1 or layer~=false then return end
+    local exact,mapped,getMap=pcall(function()return owner.slotIndexToPin and owner.slotIndexToPin[slot],owner.GetMap end)
+    if not exact or type(issecretvalue)=="function" and issecretvalue(mapped) or not rawequal(mapped,pin)
+        or safe(getMap,owner)~=FlightMapFrame then return end
+    return slot,node,name
+end
+local function pinBooking(pin,button)
+    -- Forever's stock FlightMap pin calls TakeTaxiNode(slotIndex).
+    -- This read-only secure posthook is redundant evidence only when the
+    -- global observation was lost. Never click or call the native taxi API.
+    if not enabled() or not currentBuild or type(issecretvalue)=="function" and issecretvalue(button) or button~="LeftButton" then return end
+    local slot,node,name=pinIdentity(pin)
+    if not slot then return end
+    local t,reader=clock()
+    if not t then return end
+    -- A pooled pin can have both a newly hooked instance and an inherited
+    -- wrapper. Deduplicate their same-call posthooks, not later requests.
+    local seen=pinSeen
+    if seen and rawequal(seen.pin,pin) and seen.slot==slot and seen.reader==reader and t>=seen.at and t-seen.at<=.01 then return end
+    pinSeen={pin=pin,slot=slot,reader=reader,at=t}
+    local receipt=lastGlobalBooking
+    lastGlobalBooking=nil
+    if receipt and receipt.slot==slot and receipt.reader==reader and t>=receipt.at and t-receipt.at<=.25 then return end
+    local b=current
+    local dst=b and b.slots and b.slots[slot]
+    if not (b and b.booking and sameBookingOwner(b.booking) and dst and dst.ordinary and dst.reachable
+        and dst.id==node and dst.name==name and type(b.at)=="number" and t>=b.at
+        and ((boardOpen==true and not b.closed)
+            or (boardOpen==false and b.closed and t>=b.closed and t-b.closed<=1.5))) then return end
+    take(slot)
+end
+-- MapCanvas 71619 dispatches pin:OnClick on the actual pooled pin, and
+-- existing pins may predate the mixin hook. Observe only the exact live,
+-- reachable pins from the current ordinary native board. A weak receipt
+-- keeps one successful secure hook per actual callable across pool reuse.
+local flightPinHooks=setmetatable({},{__mode="k"})
+hookFlightPins=function(b)
+    local host=FlightMapFrame
+    if not (currentBuild and enabled() and boardOpen==true and onTaxi()~=true and b and b.booking
+        and sameBookingOwner(b.booking) and host and type(host.EnumeratePinsByTemplate)=="function") then return end
+    local expected=0
+    for _,dst in pairs(b.slots) do if dst.ordinary and dst.reachable then expected=expected+1 end end
+    if expected==0 then return end
+    local covered,visited=0,0
+    local ok,iter,state,key=pcall(host.EnumeratePinsByTemplate,host,"FlightMap_FlightPointPinTemplate")
+    if ok and type(iter)=="function" and not (type(issecretvalue)=="function" and (issecretvalue(iter) or issecretvalue(state) or issecretvalue(key))) then
+        pcall(function()
+            for pin in iter,state,key do
+                visited=visited+1
+                if visited>512 then break end
+                local slot,node,name=pinIdentity(pin)
+                local dst=slot and b.slots[slot]
+                if dst and dst.ordinary and dst.reachable and dst.id==node and dst.name==name then
+                    local method=pin.OnClick
+                    if type(method)=="function" and not (type(issecretvalue)=="function" and issecretvalue(method)) then
+                        local old=flightPinHooks[pin]
+                        if method==pinHookMethod or old and old.token and old.method==method then
+                            covered=covered+1
+                        elseif not old or old.method~=method or old.generation~=pinGeneration or old.attempts<2 then
+                            local token={}
+                            local n=old and old.method==method and old.generation==pinGeneration and old.attempts+1 or 1
+                            local installed=acceptedHook(pin,"OnClick",function(self,button)
+                                if type(issecretvalue)=="function" and issecretvalue(self) or type(self)~="table" then return end
+                                local r=flightPinHooks[self]
+                                if r and r.token==token and self.OnClick==r.method then pinBooking(self,button) end
+                            end)
+                            flightPinHooks[pin]={method=pin.OnClick,token=installed and token or nil,generation=pinGeneration,attempts=n}
+                            if installed then covered=covered+1 end
+                        end
+                    end
+                end
+            end
+        end)
+    end
+    if covered>=expected then pinArmTicket=nil;return end
+    -- Native board creation can follow the event in the same frame.
+    -- At most two short enumeration retries per board, no idle polling.
+    local ticket=pinArmTicket
+    if not ticket or ticket.generation~=pinGeneration then
+        ticket={generation=pinGeneration,tries=0};pinArmTicket=ticket
+    end
+    if ticket.queued or ticket.tries>=2 or not (C_Timer and type(C_Timer.After)=="function") then return end
+    ticket.tries=ticket.tries+1;ticket.queued=true
+    local armed,premature
+    local scheduled=writeUI(C_Timer.After,ticket.tries==1 and .05 or .15,function()
+        if armed==nil then premature=true;return end
+        if not armed or pinArmTicket~=ticket or ticket.generation~=pinGeneration then return end
+        ticket.queued=false
+        if enabled() and boardOpen==true then hookFlightPins(current) end
+    end)
+    armed=scheduled and not premature
+    if not armed then ticket.queued=false end
+end
+local function getHooks(freshBoard)
     if type(hooksecurefunc) ~= "function" then return end
+    -- A new actual board is a fresh native booking opportunity. A
+    -- bounded refusal on an earlier board must not disable future rides.
+    if freshBoard then
+        hookAttempts.booking,hookAttempts.map,hookAttempts.pin,hookAttempts.landing=nil,nil,nil,nil
+        pinGeneration=pinGeneration+1;pinArmTicket,pinSeen,lastGlobalBooking=nil,nil,nil
+    end
     -- A later flight addon may wrap the already-hooked native global.
     -- The retired callback then runs inside the newer callback for the
     -- same physical request. Only the successfully installed current
@@ -1304,7 +1419,11 @@ local function getHooks()
         if attempt then
             local token = {}
             local ok = acceptedHook("TakeTaxiNode", function(slot)
-                if bookingHookToken==token and TakeTaxiNode==lastHook then take(slot) end
+                if bookingHookToken==token and TakeTaxiNode==lastHook then
+                    local t,reader=clock()
+                    lastGlobalBooking=id(slot) and t and {slot=slot,at=t,reader=reader} or nil
+                    take(slot)
+                end
             end)
             if ok then lastHook,bookingHookToken=TakeTaxiNode,token;hookAttempts.booking=nil
             else hookFailed(attempt,TakeTaxiNode) end
@@ -1322,6 +1441,20 @@ local function getHooks()
             end)
             if ok then hookedMap,mapHookMethod,mapHookToken=host,host.SetMapID,token;hookAttempts.map=nil
             else hookFailed(attempt,host.SetMapID) end
+        end
+    end
+    local pinHost=FlightMap_FlightPointPinMixin
+    if currentBuild and type(pinHost)=="table" and not (type(issecretvalue)=="function" and issecretvalue(pinHost))
+        and type(pinHost.OnClick)=="function" and (pinHookHost~=pinHost or pinHookMethod~=pinHost.OnClick) then
+        local attempt=hookAttempt("pin",pinHost,pinHost.OnClick,clock())
+        if attempt then
+            local token={}
+            local ok=acceptedHook(pinHost,"OnClick",function(pin,button)
+                if pinHookToken==token and pinHookHost==pinHost and FlightMap_FlightPointPinMixin==pinHost
+                    and pinHost.OnClick==pinHookMethod then pinBooking(pin,button) end
+            end)
+            if ok then pinHookHost,pinHookMethod,pinHookToken=pinHost,pinHost.OnClick,token;hookAttempts.pin=nil
+            else hookFailed(attempt,pinHost.OnClick) end
         end
     end
     getEarlyHook(clock())
@@ -1373,13 +1506,13 @@ flightEvent=function(_, event)
     if event == "ADDON_LOADED" then
         getHooks()
     elseif event == "TAXIMAP_OPENED" then
-        getHooks()
+        getHooks(boardOpen~=true)
         if currentBuild and trip then
             local ground = onTaxi()
             trip.boardAt = (ground == false or ground == nil and trip.absent) and clock() or nil
             separateBoard()
         end
-        if resumeProbe and resumeProbe.nativeBoard then endTrip() end
+        if resumeProbe and (resumeProbe.nativeBoard or resumeProbe.boardClose) then endTrip() end
         current, dormant, boardOpen = nil, nil, true
         if pending then
             pending.cancelled=true
@@ -1399,6 +1532,7 @@ flightEvent=function(_, event)
                 end
             end
             snapshot()
+            if hookFlightPins then hookFlightPins(current) end
         end
     elseif event == "TAXIMAP_CLOSED" then
         if pending and pending.closing then
@@ -1413,7 +1547,8 @@ flightEvent=function(_, event)
                 pending.profiles,pending.chain,pending.pooled,pending.legEstimate=nil,nil,nil,nil
             end
         end
-        boardOpen,coldBoard=false,nil
+        local wasOpen=boardOpen==true
+        boardOpen,coldBoard=false,nil;pinArmTicket=nil
         if current and not current.closed then
             local closed = clock()
             if closed then
@@ -1425,6 +1560,18 @@ flightEvent=function(_, event)
                     closedBoardDeparture(closed)
                 end
             else current=nil end
+        end
+        -- The actual native board close gives one short opportunity to
+        -- witness boarding even if the booking hook/control event was
+        -- missed. Manual dismissal stays completely silent: only a
+        -- positive taxi observation can create an elapsed-only display.
+        if wasOpen and not trip and not pending and not dormant and not unidentifiedAt and not resumeProbe then
+            local t=clock()
+            if t then
+                closedBoardDeparture(t)
+                if not resumeProbe then waitForRide(t) end
+                if resumeProbe then resumeProbe.boardClose=true end
+            end
         end
     elseif event == "PLAYER_CONTROL_LOST" then
         local eventTaxiReader=UnitOnTaxi
@@ -1531,12 +1678,32 @@ local events = {"ADDON_LOADED","TAXIMAP_OPENED","TAXIMAP_CLOSED",
     "TAXI_NODE_STATUS_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED",
     "PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_DEAD"}
 
+local observerTicket,observerTries
+local function repairObservers(wanted,ready)
+    if not wanted or ready then observerTicket,observerTries=nil,nil;return end
+    if observerTicket or (observerTries or 0)>=3 or not (C_Timer and type(C_Timer.After)=="function") then return end
+    observerTries=(observerTries or 0)+1
+    local token={};observerTicket=token
+    local armed,premature
+    local ok=writeUI(C_Timer.After,.55*observerTries,function()
+        if armed==nil then premature=true;return end
+        if not armed or observerTicket~=token then return end
+        observerTicket=nil
+        if enabled() then NQT.RefreshFlightTimer(true) end
+    end)
+    armed=ok and not premature
+    if not armed and observerTicket==token then observerTicket=nil end
+end
 function NQT.RefreshFlightTimer(resumed)
     local want = not not enabled()
     local changed=want~=listening
     listening=want
-    syncNativeScript("OnEvent",flightEvent)
-    for _,event in ipairs(events) do syncNativeEvent(event,want) end
+    local ready=syncNativeScript("OnEvent",flightEvent)
+    for _,event in ipairs(events) do
+        if not syncNativeEvent(event,want) then ready=false end
+    end
+    if changed then observerTicket,observerTries=nil,nil end
+    repairObservers(want,ready)
     if not want then
         if changed or trip or pending or dormant or resumeProbe or unidentifiedAt then
             current, boardOpen, crossing, coldBoard = nil, nil, nil, nil

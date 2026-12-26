@@ -8,6 +8,7 @@ local xpListening=false
 local masked={}
 local anchors=setmetatable({},{__mode="k"})
 local stockHooks=setmetatable({},{__mode="k"})
+local sharedOwnAlpha,sharedNamedAlpha=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
 local confirmedToken
 local namedDriver,namedElapsed,namedWatchScope
 local ownHealthRefresh={}
@@ -289,6 +290,10 @@ local function artWrite(frame,guard,value)
     if not artWritable(frame,guard) then return false end
     local ok,method=nativeMember(frame,"SetAlpha")
     if not ok or type(method)~="function" then return false end
+    if type(AT.NQTStockAlphaRestoreMethod)=="function" then
+        local exact,known=AT.NQTStockAlphaRestoreMethod(frame)
+        if known then if not exact then return false end;method=exact end
+    end
     local accepted,result=pcall(method,frame,value)
     return accepted and ordinary(result) and result~=false and safe(frame.GetAlpha,frame)==value
 end
@@ -333,6 +338,13 @@ local function ordinaryRemovalWitness(plate,state,token,observed)
     return ok and ordinary(current) and type(current)=="string" and current==state.token
 end
 local rememberStockClear
+local function clearReceiptCurrent(state)
+    if not state.clearReceipt or type(AT.NQTNativeStockClearMethod)~="function" then return true end
+    local known,stock=nativeMember(state.plate,"UnitFrame")
+    local originalOK,original=nativeMember(NamePlateUnitFrameMixin,"OnUnitCleared")
+    return known and originalOK and type(stock)=="table"
+        and AT.NQTNativeStockClearMethod(stock,original)==state.clearReceipt.method
+end
 local function artOwner(frame,state,removal)
     if not ordinary(state.plate) or type(state.plate)~="table" then return false end
     local p=state.plate
@@ -411,12 +423,28 @@ local function maskArt(frame,plate,token,petLabel,own)
         if artOwner(frame,state)~=true then return false end
         state.restore,state.retryAt=nil,nil
     end
-    if alpha~=0 then
-        if not artWrite(frame,guard,0) then return false end
-        masked[frame]={token=token,guid=guid,alpha=alpha,petLabel=petLabel,own=own,plate=plate,guard=guard}
-        if rememberStockClear then rememberStockClear(frame,masked[frame]) end
+    if state and type(AT.NQTObserveStockClear)=="function" and rememberStockClear(frame,state)==false then
+        restoreArt(frame);return false
     end
-    if own and masked[frame] and not stockHooks[frame] and type(hooksecurefunc)=="function" then
+    if alpha~=0 then
+        local pending={token=token,guid=guid,alpha=alpha,petLabel=petLabel,own=own,plate=plate,guard=guard}
+        if rememberStockClear and type(AT.NQTObserveStockClear)=="function"
+            and rememberStockClear(frame,pending)==false then return false end
+        if own and pending.clearReceipt and pending.clearReceipt.stock and type(AT.NQTObserveStockAlpha)=="function" then
+            -- Establish the shared native observer before a protected or
+            -- foreign-replaced alpha setter could be touched. Subscribe
+            -- the real callback below in the same ordinary call.
+            local method=AT.NQTObserveStockAlpha(frame,pending.clearReceipt.stock,"pet-own",stockHooks[frame] or function()end)
+            if type(method)~="function" then return false end
+        end
+        if not artWrite(frame,guard,0) then return false end
+        masked[frame]=pending
+        if rememberStockClear and type(AT.NQTObserveStockClear)~="function" then rememberStockClear(frame,pending) end
+    end
+    local share=masked[frame] and masked[frame].clearReceipt and masked[frame].clearReceipt.stock
+        and type(AT.NQTObserveStockAlpha)=="function" and masked[frame].clearReceipt.stock
+    local refreshShared=share and (not sharedOwnAlpha[frame] or AT.NQTStockAlphaMethod(frame,share)~=sharedOwnAlpha[frame])
+    if own and masked[frame] and (not stockHooks[frame] or refreshShared) and type(hooksecurefunc)=="function" then
         local function onAlpha(self,value)
             local state=masked[self]
             if stockHooks[self]~=onAlpha or not state or state.restore or not state.own or state.plate~=anchoredPlate or not ownHealthReady
@@ -424,13 +452,22 @@ local function maskArt(frame,plate,token,petLabel,own)
                 or not outdoor() or not usable(state.plate) or safe(bar and bar.IsShown,bar)~=true
                 or not ordinary(value) or type(value)~="number" or value<=0 or not finite(value)
                 or artOwner(self,state)~=true or not artWritable(self,state.guard) then return end
+            if not clearReceiptCurrent(state) then
+                ownArtReady=false;bar:Hide();restoreOwnArt();return
+            end
             state.alpha=value
             if not artWrite(self,state.guard,0) then
                 ownArtReady=false;bar:Hide();restoreOwnArt()
             end
         end
-        local ok,result=pcall(hooksecurefunc,frame,"SetAlpha",onAlpha)
-        if ok and ordinary(result) and result~=false then stockHooks[frame]=onAlpha end
+        if share then
+            local method=AT.NQTObserveStockAlpha(frame,share,"pet-own",onAlpha)
+            if type(method)=="function" then stockHooks[frame],sharedOwnAlpha[frame]=onAlpha,method
+            else restoreArt(frame);return false end
+        else
+            local ok,result=pcall(hooksecurefunc,frame,"SetAlpha",onAlpha)
+            if ok and ordinary(result) and result~=false then stockHooks[frame]=onAlpha end
+        end
     end
     return true
 end
@@ -1033,17 +1070,31 @@ local function hideNamedArt(entry,region)
         if inherited.token~=entry.token or inherited.guid~=entry.guid or inherited.plate~=entry.plate then return false end
         if alpha==0 and artOwner(region,inherited)==true then
             s={entry=entry,plate=entry.plate,token=entry.token,guid=entry.guid,guard=guard,alpha=inherited.alpha}
+            if rememberStockClear and type(AT.NQTObserveStockClear)=="function"
+                and rememberStockClear(region,s)==false then return false end
             entry.art[region],namedMasks[region]=s,s;masked[region]=nil
         elseif alpha~=0 then masked[region]=nil
         else return false end
     end
     if alpha~=0 then
         local pending={entry=entry,plate=entry.plate,token=entry.token,guid=entry.guid,guard=guard,alpha=alpha}
+        if rememberStockClear and type(AT.NQTObserveStockClear)=="function"
+            and rememberStockClear(region,pending)==false then return false end
+        if pending.clearReceipt and pending.clearReceipt.stock and type(AT.NQTObserveStockAlpha)=="function" then
+            local method=AT.NQTObserveStockAlpha(region,pending.clearReceipt.stock,"pet-named",namedHooks[region] or function()end)
+            if type(method)~="function" then return false end
+        end
         if not writeNamedAlpha(region,pending,0) then return false end
         s=pending;entry.art[region],namedMasks[region]=s,s
     end
-    if s and rememberStockClear then rememberStockClear(region,s) end
-    if s and type(hooksecurefunc)=="function" and not namedHooks[region] then
+    if s and rememberStockClear and rememberStockClear(region,s)==false
+        and type(AT.NQTObserveStockClear)=="function" then
+        releaseNamedArt(region,s);return false
+    end
+    local share=s and s.clearReceipt and s.clearReceipt.stock
+        and type(AT.NQTObserveStockAlpha)=="function" and s.clearReceipt.stock
+    local refreshShared=share and (not sharedNamedAlpha[region] or AT.NQTStockAlphaMethod(region,share)~=sharedNamedAlpha[region])
+    if s and type(hooksecurefunc)=="function" and (not namedHooks[region] or refreshShared) then
         local function onAlpha(self,newAlpha)
             local state=namedMasks[self]
             if namedHooks[self]~=onAlpha or namedWriting==self or not state or state.restore
@@ -1056,14 +1107,24 @@ local function hideNamedArt(entry,region)
                 exact=namedBars[owner.plate]==owner and matchNamed(owner.token,owner.plate)
             end
             if not exact or namedOwner(self,state)~=true or not artWritable(self,state.guard) then return end
+            if not clearReceiptCurrent(state) then
+                if owner.display then owner.display:Hide() end
+                releaseNamedArts(owner);return
+            end
             state.alpha=newAlpha
             if not writeNamedAlpha(self,state,0) then
                 if owner.display then owner.display:Hide() end
                 releaseNamedArts(owner)
             end
         end
-        local ok,result=pcall(hooksecurefunc,region,"SetAlpha",onAlpha)
-        if ok and ordinary(result) and result~=false then namedHooks[region]=onAlpha end
+        if share then
+            local method=AT.NQTObserveStockAlpha(region,share,"pet-named",onAlpha)
+            if type(method)=="function" then namedHooks[region],sharedNamedAlpha[region]=onAlpha,method
+            else releaseNamedArt(region,s);return false end
+        else
+            local ok,result=pcall(hooksecurefunc,region,"SetAlpha",onAlpha)
+            if ok and ordinary(result) and result~=false then namedHooks[region]=onAlpha end
+        end
     end
     return true
 end
@@ -1081,10 +1142,14 @@ local function exactStockClear(plate,stock,unit,receipt)
     local g,get=nativeMember(base,"GetUnit")
     local c,clear=nativeMember(base,"ClearUnit")
     local h,childClear=nativeMember(mixin,"OnUnitCleared")
+    local expected=receipt and receipt.method or childClear
+    if not receipt and type(AT.NQTNativeStockClearMethod)=="function" then
+        expected=AT.NQTNativeStockClearMethod(stock,childClear)
+    end
     if not (g and type(get)=="function" and c and type(clear)=="function" and h and type(childClear)=="function"
         and equal(plate,"driverFrame",driver) and equal(plate,"unitFrameTemplate","NamePlateUnitFrameTemplate")
         and equal(plate,"UnitFrame",stock) and equal(plate,"GetUnit",get) and equal(plate,"ClearUnit",clear)
-        and equal(stock,"OnUnitCleared",receipt and receipt.method or childClear)
+        and type(expected)=="function" and equal(stock,"OnUnitCleared",expected)
         and artFlag(plate,"IsProtected",false,false) and artFlag(stock,"IsProtected",false,false)
         and rawequal(safe(stock.GetParent,stock),plate)) then return false end
     if type(issecurevariable)=="function" and (safe(issecurevariable,plate,"UnitFrame")~=true
@@ -1128,18 +1193,34 @@ rememberStockClear=function(region,state)
     local known,stock=nativeMember(plate,"UnitFrame")
     if not known or type(stock)~="table" or not stockPart(region,state,stock) then return end
     local receipt=stockClearHooks[stock]
-    if receipt==false or not exactStockClear(plate,stock,state.token,receipt) then return end
+    local templateKnown,template=nativeMember(plate,"unitFrameTemplate")
+    local sharedExact=type(AT.NQTObserveStockClear)=="function" and templateKnown and template=="NamePlateUnitFrameTemplate"
+    if receipt==false then if sharedExact then return false end;return end
+    if receipt and not exactStockClear(plate,stock,state.token,receipt)
+        and exactStockClear(plate,stock,state.token,nil) then stockClearHooks[stock]=nil;receipt=nil end
+    if not exactStockClear(plate,stock,state.token,receipt) then if sharedExact then return false end;return end
     if not receipt then
-        if type(hooksecurefunc)~="function" then return end
+        if type(hooksecurefunc)~="function" then if sharedExact then return false end;return end
         receipt={owned=setmetatable({},{__mode="k"})}
-        local ok,result=pcall(hooksecurefunc,stock,"OnUnitCleared",function(self)
+        local function observer(self)
             if rawequal(self,stock) then releaseClearedStock(stock,receipt) end
-        end)
-        local readable,method=nativeMember(stock,"OnUnitCleared")
-        if not ok or not ordinary(result) or result==false or not readable or type(method)~="function" then stockClearHooks[stock]=false;return end
-        receipt.method=method;stockClearHooks[stock]=receipt
+        end
+        local method
+        if type(AT.NQTObserveStockClear)=="function" then
+            local known,original=nativeMember(NamePlateUnitFrameMixin,"OnUnitCleared")
+            if not known then return false end
+            method=AT.NQTObserveStockClear(stock,original,"pet",observer)
+            if type(method)~="function" then return false end
+        else
+            local ok,result=pcall(hooksecurefunc,stock,"OnUnitCleared",observer)
+            local readable
+            readable,method=nativeMember(stock,"OnUnitCleared")
+            if not ok or not ordinary(result) or result==false or not readable or type(method)~="function" then stockClearHooks[stock]=false;return end
+        end
+        receipt.method=method;receipt.stock=stock;stockClearHooks[stock]=receipt
     end
     state.clearReceipt=receipt;receipt.owned[region]=state
+    return true
 end
 local function replaceNamedArt(entry)
     if not outdoor() then releaseNamedArts(entry);return true end

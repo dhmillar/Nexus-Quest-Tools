@@ -4064,9 +4064,9 @@ end
 local function addNode(g,key,p,boarding)
     if g.byKey[key] then return g.byKey[key] end
     if #g.nodes>=MAX_NODES then g.incomplete=true;return end
-    local w=pointWorld(p)
+    local w,x,y=pointWorld(p)
     if not w then return end
-    local n={key=key,point=copyPoint(p),world=w,boarding=boarding==true,edges={}}
+    local n={key=key,point=copyPoint(p),world=w,wx=x,wy=y,boarding=boarding==true,edges={}}
     g.nodes[#g.nodes+1]=n;g.byKey[key]=n
     return n
 end
@@ -4237,18 +4237,9 @@ local function publicGraph(s,g,yieldStep)
     -- remains responsible for admitting the typed city/zone floor.
     route("tram:deeprun",{map=1426,x=.636,y=.293,name="Ironforge tram entrance",world=0},
         {map=1453,x=.696,y=.303,name="Stormwind tram entrance",world=0},"Alliance","tram",59,59,143)
-    -- Existing surveyed Freewind static endpoints (not moving car
-    -- positions). TOS-safe visual guidance only; current graph must
-    -- independently admit these exact heights on both floors.
-    local lower=roundPoint(1441,1,-5402,-2514,"Freewind Post lower lift landing",-40.562396)
-    local upper=roundPoint(1441,1,-5404,-2496,"Freewind Post upper lift landing",88.935265)
-    if s.side=="Horde" and lower and upper then
-        local a,b=addNode(g,"lift:freewind:lower",lower,true),addNode(g,"lift:freewind:upper",upper,true)
-        -- Client animation estimate, 10s travel / 30s cycle:
-        -- https://www.theoutfitguild.com/travel.html
-        addEdge(g,a,b,"lift",25,45,"lift:freewind:up")
-        addEdge(g,b,a,"lift",25,45,"lift:freewind:down")
-    end
+    -- Freewind has two exact same-chart dry floor vicinities below.
+    -- The prior generic timed edge could recommend an unobserved car
+    -- crossing and leave the user without a valid lift popup.
 end
 local function buildGraph(s,ready)
     local g={nodes={},byKey={},edgeKeys={},approaches={}}
@@ -4883,7 +4874,7 @@ local function captureTransferSource(kind,key,side)
     if ordinary(entries) and type(entries)=="table" and #entries<=4 then
         for i=1,#entries do
             local row=field(entries,i)
-            receipt[i]={source=row,id=field(row,"id"),name=field(row,"name"),
+            receipt[i]={source=row,id=field(row,"id"),name=field(row,"name"),sameChart=field(row,"sameChart"),
                 lower=transferPointReceipt(field(row,"lower")),upper=transferPointReceipt(field(row,"upper"))}
         end
     end
@@ -4900,7 +4891,7 @@ local function publicTransferSourceCurrent(src)
         or #receipt==0 or #entries~=#receipt then return false end
     for i,r in ipairs(receipt) do
         local row=field(entries,i)
-        if row~=r.source or field(row,"id")~=r.id or field(row,"name")~=r.name then return false end
+        if row~=r.source or field(row,"id")~=r.id or field(row,"name")~=r.name or field(row,"sameChart")~=r.sameChart then return false end
         for _,k in ipairs({"lower","upper"}) do
             local a,b=field(row,k),r[k]
             if not b or a~=b.source then return false end
@@ -4933,24 +4924,62 @@ local function publicTransferVicinity(s,g,done)
     local pairs,kind=src.entries,src.kind
     local resolve,reverse=AT.GetTransitTaxiDryStand,AT.RequestTransitArrivalCosts
     local origin,goalPoint=s.request.origin,s.request.goal
+    local sameChart=origin.map==goalPoint.map
     if s.groundOnly or not s.nativeGround or not s.request.adjacentTransfer
-        or g.start.world~=1 or g.goal.world~=1 or origin.map==goalPoint.map
+        or g.start.world~=1 or g.goal.world~=1 or sameChart and kind~="lift"
         or type(resolve)~="function" or type(reverse)~="function" or reverse~=s.arrivalCost
         or s.walkCost~=AT.RequestTransitGroundCosts or not publicTransferSourceCurrent(src) then done();return end
-    local function dry(p)
-        local q=safe(resolve,p)
-        if checkedPoint(q) and num(q.z) and num(q.layer) then return q end
+    if sameChart then
+        -- Ordinary disconnected same-zone targets outside a sourced lift
+        -- chart do not need additional exact-component reads.
+        local matching=false
+        for i=1,#pairs do
+            local row=field(pairs,i)
+            if field(row,"sameChart")==true and field(field(row,"lower"),"map")==origin.map
+                and field(field(row,"upper"),"map")==goalPoint.map then matching=true;break end
+        end
+        if not matching then done();return end
     end
-    local function sameDry(a,b) return samePoint(a,b) and a.layer==b.layer end
-    local function fixed(raw)
+    local factories={AT.GetNQTCaveConnectivityReaders,AT.GetNQTCaveConnectivityReader,AT.GetNQTCaveLayerConnectivityReader,
+        AT.GetCaveWorldReaders,AT.ReadNQTCaveBaseNode,AT.IsSameChartLiftWalkingPose,AT.IsTransitApproachPositionChanged,AT.IsFixedTransferDryPose}
+    local maps=C_Map
+    local mapRead={maps and maps.GetBestMapForUnit,maps and maps.GetPlayerMapPosition,maps and maps.GetWorldPosFromMapPos,
+        maps and maps.GetMapPosFromWorldPos,maps and maps.GetMapInfo,UnitPosition,CreateVector2D}
+    local layers,bases=AT.NQTCaveWorlds,AT.NQTDB and AT.NQTDB.Current71542Worlds
+    local layer,base=layers and layers[1],bases and bases[1]
+    local tiles,index,baseTiles=layer and layer.tiles,layer and layer.index,base and base.tiles
+    local function sameChartSourcesCurrent()
+        return not sameChart or type(factories[1])=="function" and type(factories[2])=="function"
+            and AT.GetNQTCaveConnectivityReaders==factories[1] and AT.GetNQTCaveConnectivityReader==factories[2]
+            and AT.GetNQTCaveLayerConnectivityReader==factories[3] and AT.GetCaveWorldReaders==factories[4]
+            and AT.ReadNQTCaveBaseNode==factories[5] and type(factories[6])=="function" and AT.IsSameChartLiftWalkingPose==factories[6]
+            and type(factories[7])=="function" and AT.IsTransitApproachPositionChanged==factories[7]
+            and type(factories[8])=="function" and AT.IsFixedTransferDryPose==factories[8]
+            and C_Map==maps and maps.GetBestMapForUnit==mapRead[1] and maps.GetPlayerMapPosition==mapRead[2]
+            and maps.GetWorldPosFromMapPos==mapRead[3] and maps.GetMapPosFromWorldPos==mapRead[4]
+            and maps.GetMapInfo==mapRead[5] and UnitPosition==mapRead[6] and CreateVector2D==mapRead[7]
+            and AT.NQTCaveWorlds==layers and layers and layers[1]==layer
+            and AT.NQTDB and AT.NQTDB.Current71542Worlds==bases and bases and bases[1]==base
+            and layer and layer.tiles==tiles and layer.index==index and base and base.tiles==baseTiles or false
+    end
+    if not sameChartSourcesCurrent() then done();return end
+    local function dry(p,wantComponent)
+        local q=safe(resolve,p,wantComponent==true)
+        if checkedPoint(q) and num(q.z) and num(q.layer)
+            and (not wantComponent or positiveID(field(q,"component"))) then return q end
+    end
+    local function sameDry(a,b) return samePoint(a,b) and a.layer==b.layer
+        and (not sameChart or a.component==b.component) end
+    local function fixed(raw,wantComponent)
         local m,x,y,z,layer,name=field(raw,"map"),field(raw,"wx"),field(raw,"wy"),
             field(raw,"z"),field(raw,"layer"),field(raw,"name")
         if not positiveID(m) or not num(x) or not num(y) or not num(z) or not num(layer)
             or layer<0 or layer>63 or layer%1~=0 or type(name)~="string"
             or #name<1 or #name>180 or name:find("[%c|]") then return end
         local p=roundPoint(m,1,x,y,name,z)
-        local q=p and dry(p)
-        if not q or q.map~=m or q.z~=z or q.layer~=layer then return end
+        local q=p and dry(p,wantComponent)
+        if not q or q.map~=m or q.z~=z or q.layer~=layer
+            or wantComponent and q.component~=field(raw,"component") then return end
         local w,X,Y=pointWorld(q)
         if w~=1 or (x-X)^2+(y-Y)^2>1 then return end
         if kind=="portal" then
@@ -4966,7 +4995,7 @@ local function publicTransferVicinity(s,g,done)
         end
         return q
     end
-    local actualOrigin,actualGoal=dry(origin),dry(goalPoint)
+    local actualOrigin,actualGoal=dry(origin,sameChart),dry(goalPoint,sameChart)
     if not actualOrigin or not actualGoal or not num(origin.z) or origin.z==0
         or math.abs(origin.z-actualOrigin.z)>3 then done();return end
     local function body()
@@ -4981,14 +5010,14 @@ local function publicTransferVicinity(s,g,done)
         if not checkedPoint(p) then return end
         local W,X,Y=pointWorld(p)
         if W~=1 or (X-x)^2+(Y-y)^2>1 then return end
-        local n=dry(p)
+        local n=dry(p,sameChart)
         local nw,nx,ny
         if n then nw,nx,ny=pointWorld(n) end
         if nw~=1 or (nx-x)^2+(ny-y)^2>6^2 or math.abs(z-n.z)>3 then return end
         return p,n
     end
     local function current()
-        if not sameOwner(s) or not publicTransferSourceCurrent(src)
+        if not sameOwner(s) or not publicTransferSourceCurrent(src) or not sameChartSourcesCurrent()
             or AT.GetTransitTaxiDryStand~=resolve or AT.RequestTransitGroundCosts~=s.walkCost
             or AT.RequestTransitArrivalCosts~=reverse then return end
         local p,n=body()
@@ -5009,11 +5038,20 @@ local function publicTransferVicinity(s,g,done)
     local function pair(row)
         local id=field(row,"id")
         if type(id)~="string" or #id<1 or #id>100 or not id:match("^[a-z0-9%-]+$") then return end
-        local low,up=fixed(field(row,"lower")),fixed(field(row,"upper"))
-        if not low or not up or low.map==up.map or kind=="lift" and up.z-low.z<15 then return end
+        local rowSame=field(row,"sameChart")==true
+        if rowSame~=sameChart or rowSame and kind~="lift" then return end
+        local low,up=fixed(field(row,"lower"),rowSame),fixed(field(row,"upper"),rowSame)
+        if not low or not up or (low.map==up.map)~=rowSame or kind=="lift" and up.z-low.z<15 then return end
         if kind=="portal" and field(field(row,"lower"),"triggerID")==field(field(row,"upper"),"triggerID") then return end
         local ab,ba=kind=="lift" and "up" or "lower-to-upper",kind=="lift" and "down" or "upper-to-lower"
-        if origin.map==low.map and goalPoint.map==up.map then return low,up,kind..":"..id..":"..ab
+        if rowSame then
+            if low.map~=origin.map or low.map~=goalPoint.map or low.component==up.component then return end
+            -- Native chart cannot select a direction here: both current
+            -- unambiguous dry endpoints must match opposite exact source
+            -- connectivity labels before either directional walk is tried.
+            if actualOrigin.component==low.component and actualGoal.component==up.component then return low,up,kind..":"..id..":"..ab
+            elseif actualOrigin.component==up.component and actualGoal.component==low.component then return up,low,kind..":"..id..":"..ba end
+        elseif origin.map==low.map and goalPoint.map==up.map then return low,up,kind..":"..id..":"..ab
         elseif origin.map==up.map and goalPoint.map==low.map then return up,low,kind..":"..id..":"..ba end
     end
     local options,boards,seen={},{},{}
@@ -5068,8 +5106,8 @@ local function publicTransferVicinity(s,g,done)
             end
             local live=current()
             if not live then unavailable();return end
-            if not chosen or not sameDry(actualOrigin,dry(origin))
-                or not sameDry(actualGoal,dry(goalPoint)) then done();return end
+            if not chosen or not sameDry(actualOrigin,dry(origin,sameChart))
+                or not sameDry(actualGoal,dry(goalPoint,sameChart)) then done();return end
             local a,b,key=pair(chosen.row)
             -- Captured data record, exact source identity and native typed
             -- dry coordinates must still match immediately at publication.
@@ -5078,7 +5116,7 @@ local function publicTransferVicinity(s,g,done)
             if not present or key~=chosen.key or not sameDry(a,chosen.a) or not sameDry(b,chosen.b) then done();return end
             local yards=chosen.yards
             s.fixedTransferSourceCurrent=function()
-                return publicTransferSourceCurrent(src) and AT.GetTransitTaxiDryStand==resolve
+                return publicTransferSourceCurrent(src) and sameChartSourcesCurrent() and AT.GetTransitTaxiDryStand==resolve
                     and AT.RequestTransitGroundCosts==s.walkCost and AT.RequestTransitArrivalCosts==reverse
             end
             s.result={routeKey=s.routeKey,jobID=s.jobID,
@@ -5087,7 +5125,7 @@ local function publicTransferVicinity(s,g,done)
                     {kind=kind,from=copyPoint(a),to=copyPoint(b),edgeKey=key,
                         walkStand=copyPoint(a),arrivalStand=copyPoint(b),approachOnly=true}},
                 recommended=false,hasTransit=true,approachOnly=true,fixedTransferVicinity=true,
-                liftVicinity=kind=="lift",portalVicinity=kind=="portal",
+                sameChartLift=sameChart and kind=="lift",liftVicinity=kind=="lift",portalVicinity=kind=="portal",
                 comparisonComplete=false,boardingGapUnmapped=true,arrivalGapUnmapped=true,
                 groundSeconds=false,sameWorldDisconnected=true}
             s.legIndex=1;s.phase="boarding";s.delivered=true
@@ -5100,7 +5138,7 @@ local function finish(s,g,best,parents,unknown,ground)
     if not sameOwner(s) then stop(s,"stale",false);return end
     local goal=g.goal
     if not goal or not best[goal] then fallbackApproach(s,g,unknown and "incomplete_ground_evidence" or "unreachable",ground);return end
-    local reversed,n,max,travel={},goal,0,false
+    local reversed,n,max,expected,travel={},goal,0,0,false
     while n~=g.start do
         local e=parents[n]
         if not e then stop(s,"incomplete_path",true);return end
@@ -5110,7 +5148,7 @@ local function finish(s,g,best,parents,unknown,ground)
         if #reversed>MAX_NODES then stop(s,"path_cycle",true);return end
     end
     local legs={}
-    for i=#reversed,1,-1 do legs[#legs+1]=reversed[i] end
+    for i=#reversed,1,-1 do legs[#legs+1]=reversed[i];expected=expected+reversed[i].seconds end
     local recommended=travel and (ground==false or num(ground) and max<ground)
     -- If transit is not demonstrably faster even under the conservative
     -- wait allowance, retain the complete verified direct walking path.
@@ -5118,10 +5156,10 @@ local function finish(s,g,best,parents,unknown,ground)
         if num(ground) then
             legs={{kind="walk",from=copyPoint(g.start.point),to=copyPoint(g.goal.point),
                 seconds=ground,maxSeconds=ground,distanceYards=ground*s.speed}}
-            best[goal],max,travel=ground,ground,false
+            expected,max,travel=ground,ground,false
         else stop(s,"unknown_direct_ground_comparison",true);return end
     end
-    s.result={routeKey=s.routeKey,jobID=s.jobID,legs=legs,totalSeconds=best[goal],
+    s.result={routeKey=s.routeKey,jobID=s.jobID,legs=legs,totalSeconds=expected,
         upperEstimateSeconds=max,groundSeconds=ground,comparisonComplete=not unknown and not g.incomplete,
         recommended=recommended==true,hasTransit=travel}
     s.legIndex=1;s.phase="boarding";s.delivered=true
@@ -5132,8 +5170,32 @@ local function solve(s,g)
     if not(g.start and g.goal) then stop(s,"projection_unavailable",true);return end
     local best,parents,closed={[g.start]=0},{},{}
     local unknown,ground,pairsUsed=false,nil,0
+    local conservative=false
+    -- Keep only directed already-queried costs for this one job. The
+    -- fallback must not replay an expensive terrain solve or infer a
+    -- reverse path; nil (unknown) is distinct from proven disconnected.
+    local groundCache={}
+    local maps=C_Map
+    local mapForward,mapInverse,mapInfo=maps and maps.GetWorldPosFromMapPos,maps and maps.GetMapPosFromWorldPos,maps and maps.GetMapInfo
+    local vector,body,chart,pose=CreateVector2D,UnitPosition,maps and maps.GetBestMapForUnit,maps and maps.GetPlayerMapPosition
+    local groundProvider,reader,worlds=AT.RequestTransitGroundCosts,AT.GetCaveWorldReaders,AT.NQTCaveWorlds
+    local taxiAPI,taxiDirectory=C_TaxiMap,C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap
+    local function sameSources()
+        return sameOwner(s) and C_Map==maps and maps.GetWorldPosFromMapPos==mapForward
+            and maps.GetMapPosFromWorldPos==mapInverse and maps.GetMapInfo==mapInfo
+            and CreateVector2D==vector and UnitPosition==body and maps.GetBestMapForUnit==chart and maps.GetPlayerMapPosition==pose
+            and AT.RequestTransitGroundCosts==groundProvider and AT.GetCaveWorldReaders==reader and AT.NQTCaveWorlds==worlds
+            and C_TaxiMap==taxiAPI and (not taxiAPI or taxiAPI.GetTaxiNodesForMap==taxiDirectory)
+    end
+    local function sameProjection(node)
+        local w,x,y=pointWorld(node.point)
+        return num(w) and w==node.world and num(x) and num(y) and (x-node.wx)^2+(y-node.wy)^2<=.01^2
+    end
+    local function cachedCurrent(from,node,prior)
+        return prior and sameSources() and sameProjection(from) and sameProjection(node)
+    end
     local function relax(e)
-        local v=best[e.from]+e.seconds
+        local v=best[e.from]+(conservative and e.maxSeconds or e.seconds)
         local old=best[e.to]
         if not closed[e.to] and (not old or v<old) then best[e.to],parents[e.to]=v,e end
     end
@@ -5148,53 +5210,108 @@ local function solve(s,g)
     local nextNode
     local function costs(from,targets,after)
         if #targets==0 then schedule(after);return end
-        local pts={}
-        for i,node in ipairs(targets) do pts[i]=copyPoint(node.point) end
+        local cache=groundCache[from]
+        if not cache then cache={};groundCache[from]=cache end
+        local pts,missing={},{}
+        for _,node in ipairs(targets) do
+            local prior=cache[node]
+            if prior then
+                if conservative and not cachedCurrent(from,node,prior) then stop(s,"stale",false);return end
+                walk(from,node,prior.value)
+            else pts[#pts+1]=copyPoint(node.point);missing[#missing+1]=node end
+        end
+        if #missing==0 then schedule(after);return end
         local replied=false
-        local function current() return sameOwner(s) end
+        local function current() return conservative and sameSources() or not conservative and sameOwner(s) end
         local function done(rows)
             if replied then return end
             replied=true;s.cancelWalk=nil
             if not current() then stop(s,"stale",false);return end
-            for i,node in ipairs(targets) do
+            for i,node in ipairs(missing) do
                 -- Array values and holes have different meanings.
                 local value=field(rows,i)
                 if value==nil then unknown=true end
+                cache[node]={value=value}
                 walk(from,node,value)
             end
             schedule(after)
         end
-        pairsUsed=pairsUsed+#targets
+        pairsUsed=pairsUsed+#missing
         local ok,cancel=pcall(s.walkCost,copyPoint(from.point),pts,done,current)
         if not ok then done(nil)
         elseif not replied then
             if type(cancel)=="function" then s.cancelWalk=cancel else done(nil) end
         end
     end
+    -- Keep the fastest expected itinerary whenever its full upper bound
+    -- beats the proven direct walk. Otherwise, try the best upper-bound
+    -- itinerary before abandoning all transport. An expected-time-only
+    -- winner can have a larger waiting allowance than another route.
+    local function retryConservative()
+        if conservative or not num(ground) or not best[g.goal] then return false end
+        local n,upper,travel,steps=g.goal,0,false,0
+        while n~=g.start do
+            local e=parents[n]
+            if not e or steps>=MAX_NODES then return false end
+            upper=upper+e.maxSeconds;travel=travel or e.kind~="walk";n=e.from;steps=steps+1
+        end
+        if not travel or upper<ground then return false end
+        -- The direct walking proof and all reused ground results belong
+        -- exclusively to their original native source and projections.
+        local prior=groundCache[g.start] and groundCache[g.start][g.goal]
+        if not cachedCurrent(g.start,g.goal,prior) then stop(s,"stale",false);return true end
+        conservative=true
+        best,parents,closed={[g.start]=0,[g.goal]=ground},{},{}
+        parents[g.goal]={kind="walk",from=g.start,to=g.goal,seconds=ground,maxSeconds=ground,yards=ground*s.speed}
+        schedule(nextNode)
+        return true
+    end
+    local function deliverResult(incomplete)
+        if conservative then
+            -- Re-prove every selected node before the result may leave
+            -- this job, including taxi-only intermediates that never
+            -- needed a cached walking edge during the second pass.
+            local n,steps=g.goal,0
+            if not sameSources() or not sameProjection(n) then stop(s,"stale",false);return end
+            while n~=g.start do
+                local e=parents[n]
+                if not e or steps>=MAX_NODES or not sameProjection(e.from) then stop(s,"stale",false);return end
+                n=e.from;steps=steps+1
+            end
+        end
+        finish(s,g,best,parents,incomplete or unknown,ground)
+    end
     nextNode=function()
-        if not sameOwner(s) then stop(s,"stale",false);return end
+        if not sameOwner(s) or conservative and not sameSources() then stop(s,"stale",false);return end
         local now=safe(GetTime)
         if num(now) and num(s.startedAt) and now>=s.startedAt and now-s.startedAt>=10 then
             g.incomplete=true
-            finish(s,g,best,parents,true,ground);return
+            deliverResult(true);return
         end
         local n
         for _,node in ipairs(g.nodes) do
             if best[node]~=nil and not closed[node] and (not n or best[node]<best[n]
                 or best[node]==best[n] and node.key<n.key) then n=node end
         end
-        if not n or n==g.goal then finish(s,g,best,parents,unknown,ground);return end
+        if not n or n==g.goal then
+            if retryConservative() then return end
+            deliverResult(false);return
+        end
         closed[n]=true
         for _,edge in ipairs(n.edges) do relax(edge) end
         if s.groundOnly then schedule(nextNode);return end
-        local targets={}
+        local targets,uncached={},0
+        local cache=groundCache[n]
         for _,node in ipairs(g.nodes) do
             if node~=n and node~=g.start and not closed[node] and (node==g.goal or node.boarding)
                 and n.world==node.world and not (n==g.start and node==g.goal) then
                 local d=gap(n.point,node.point)
                 if d and (not best[node] or best[n]+d/s.speed<best[node])
                     and (not best[g.goal] or best[n]+d/s.speed<best[g.goal]) then
-                    if pairsUsed+#targets<MAX_WALK_PAIRS then targets[#targets+1]=node else unknown=true;g.incomplete=true end
+                    if cache and cache[node] then targets[#targets+1]=node
+                    elseif pairsUsed+uncached<MAX_WALK_PAIRS then
+                        targets[#targets+1]=node;uncached=uncached+1
+                    else unknown=true;g.incomplete=true end
                 end
             end
         end
@@ -5386,6 +5503,18 @@ function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
         return waitFixedFloor()
     end
     local transfer=leg.kind=="walk" and s.result.legs[s.legIndex+1] or leg
+    if s.result.sameChartLift and transfer and transfer.walkStand and transfer.arrivalStand
+        and position.map==transfer.walkStand.map then
+        -- Both levels occupy the same native chart. A moving car or
+        -- zero/unknown/conflicting Z must not reveal the old departure
+        -- or count as arrival. Only a new grounded source floor can
+        -- restore/replan; do not use planar distance as floor evidence.
+        local exactWalk=leg.kind=="walk" and not moving and num(position.z) and position.z~=0
+            and safe(AT.IsSameChartLiftWalkingPose,leg.to,routeKey,jobID)==true
+        if moving or not exactWalk and safe(AT.IsFixedTransferDryPose,position)~=true then
+            return waitFixedFloor()
+        end
+    end
     if s.result.fixedTransferVicinity and transfer and transfer.walkStand and transfer.arrivalStand
         and position.map~=transfer.walkStand.map and position.map~=transfer.arrivalStand.map then
         -- A positively observed unrelated chart also retires an obsolete
@@ -5415,7 +5544,7 @@ function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
         if s.result.sameWorldDisconnected and s.result.approachOnly and nextLeg
             and (nextLeg.kind=="boat" or nextLeg.kind=="zeppelin" or (nextLeg.kind=="lift" or nextLeg.kind=="portal") and s.result.fixedTransferVicinity) and not moving
             and safe(AT.IsTransitApproachPositionChanged,nextLeg.walkStand,nextLeg.arrivalStand,
-                s.result.fixedTransferVicinity and nextLeg.arrivalStand or nextLeg.arrivalVehicleAnchor)==true then
+                s.result.fixedTransferVicinity and nextLeg.arrivalStand or nextLeg.arrivalVehicleAnchor,s.result.sameChartLift)==true then
             local replan=s.request.onReplan
             stop(s,"approach_position_changed",false);safe(replan,routeKey,jobID,"approach_position_changed")
             return "replan"
@@ -5463,7 +5592,7 @@ function AT.RefreshTransitJourneyPosition(routeKey,jobID,position,observation)
                 or leg.kind=="tram" and position.map==leg.to.map and position.map~=leg.from.map)
         if s.result.sameWorldDisconnected and s.armed and not moving
             and safe(AT.IsTransitApproachPositionChanged,leg.walkStand,leg.arrivalStand,
-                s.result.fixedTransferVicinity and leg.arrivalStand or leg.arrivalVehicleAnchor)==true then
+                s.result.fixedTransferVicinity and leg.arrivalStand or leg.arrivalVehicleAnchor,s.result.sameChartLift)==true then
             local replan=s.request.onReplan
             stop(s,"approach_position_changed",false);safe(replan,routeKey,jobID,"approach_position_changed")
             return "replan"

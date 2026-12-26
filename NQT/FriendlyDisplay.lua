@@ -359,6 +359,10 @@ local dungeonPlayerCVars={"nameplateShowFriendlyPlayers",
     "nameplateShowOnlyNameForFriendlyPlayerUnits","nameplateUseClassColorForFriendlyPlayerUnitNames"}
 local yieldedDungeonKeys={}
 local nativePlayerStyleScope
+-- Only current-scope ordinary observations can establish that the player
+-- or another addon changed an already applied lease. Persisted metadata
+-- from a previous login is not a current-session override receipt.
+local nativePlayerStyleObserved={}
 local function syncDungeonNative(only)
     if writing or safe(InCombatLockdown)~=false then return end
     local d=AT.db
@@ -370,7 +374,9 @@ local function syncDungeonNative(only)
     local dungeon=inside==true and (kind=="party" or kind=="raid") and friendOn() and (names or bars)
     local overworld=inside==false and friendOn() and names and not bars
     local scope=dungeon and "dungeon" or overworld and "outdoor" or nil
-    if scope~=nativePlayerStyleScope then yieldedDungeonKeys={};nativePlayerStyleScope=scope end
+    if scope~=nativePlayerStyleScope then
+        yieldedDungeonKeys={};nativePlayerStyleObserved={};nativePlayerStyleScope=scope
+    end
     local active=scope~=nil
     -- The existing outdoor allocation lease owns the first CVar. Outside,
     -- request only the native name-only and class-color controls.
@@ -387,9 +393,15 @@ local function syncDungeonNative(only)
             and (before.applied=="0" or before.applied=="1")
         local target=active and desired[i] or nil
         if readCVarState(cvar,old=="0" or old=="1") then
+        local observedHere=nativePlayerStyleObserved[cvar]==true
+        nativePlayerStyleObserved[cvar]=true
         if valid and old~=before.applied then
-            -- Another addon or the player changed it: yield until next visit.
-            lease[cvar]=nil;valid=false;yieldedDungeonKeys[cvar]=true
+            -- A persisted lease whose native setting changed before this
+            -- scope began is stale, not a live user override. Forget its
+            -- prior value and request the explicitly selected mode once.
+            -- A later ordinary mismatch in this scope still yields.
+            lease[cvar]=nil;valid=false
+            if observedHere then yieldedDungeonKeys[cvar]=true end
         end
         if not target then
             if valid then
@@ -485,8 +497,14 @@ local function stockFriendlyWritable(plate)
 end
 local function writeAlpha(region,alpha)
     if not combatKnown() then return end
+    local readable,method=pcall(function()return region.SetAlpha end)
+    if not readable or not plain(method) or type(method)~="function" then return end
+    if type(AT.NQTStockAlphaRestoreMethod)=="function" then
+        local exact,known=AT.NQTStockAlphaRestoreMethod(region)
+        if known then if not exact then return end;method=exact end
+    end
     applying=region
-    safe(region.SetAlpha,region,alpha)
+    safe(method,region,alpha)
     applying=nil
 end
 local function forgetReleased(region)
@@ -618,12 +636,16 @@ local function exactStockClear(plate,stock,u,receipt)
     getOK,baseGet=ordinaryField(base,"GetUnit")
     clearOK,baseClear=ordinaryField(base,"ClearUnit")
     stockOK,stockClear=ordinaryField(mixin,"OnUnitCleared")
+    local expected=receipt and receipt.method or stockClear
+    if not receipt and type(AT.NQTNativeStockClearMethod)=="function" then
+        expected=AT.NQTNativeStockClearMethod(stock,stockClear)
+    end
     if not (getOK and type(baseGet)=="function" and clearOK and type(baseClear)=="function"
         and stockOK and type(stockClear)=="function"
         and equal(plate,"driverFrame",driver) and equal(plate,"unitFrameTemplate","NamePlateUnitFrameTemplate")
         and equal(plate,"UnitFrame",stock) and equal(plate,"GetUnit",baseGet)
         and equal(plate,"ClearUnit",baseClear)
-        and equal(stock,"OnUnitCleared",receipt and receipt.method or stockClear)) then return false end
+        and type(expected)=="function" and equal(stock,"OnUnitCleared",expected)) then return false end
     local pOK,plateProtected=ordinaryField(plate,"IsProtected")
     local sOK,stockProtected=ordinaryField(stock,"IsProtected")
     local parentOK,parentMethod=ordinaryField(stock,"GetParent")
@@ -813,6 +835,8 @@ local function rememberNativeStock(plate,u,region,row)
         -- a new native mask. Preserve the existing ordinary binding
         -- fallback for stock/custom layouts not eligible for this observer.
         if stockClearAttempts[stock] then return false end
+        local known,template=ordinaryField(plate,"unitFrameTemplate")
+        if type(AT.NQTObserveStockClear)=="function" and known and template=="NamePlateUnitFrameTemplate" then return false end
         return
     end
     if not receipt then
@@ -822,11 +846,20 @@ local function rememberNativeStock(plate,u,region,row)
         if not attempt then return false end
         stockClearAttempts[stock]=attempt
         receipt={}
-        local hooked,result=pcall(provider,stock,"OnUnitCleared",function(self)
+        local function observer(self)
             if plain(self) and self==stock then releaseClearedStock(stock,receipt) end
-        end)
-        local readable,method=ordinaryField(stock,"OnUnitCleared")
-        if not acceptsHook(hooked,result) or not readable or type(method)~="function" then return false end
+        end
+        local readable,method
+        if type(AT.NQTObserveStockClear)=="function" then
+            local known,original=ordinaryField(NamePlateUnitFrameMixin,"OnUnitCleared")
+            if not known then return false end
+            method=AT.NQTObserveStockClear(stock,original,"friendly",observer)
+            if type(method)~="function" then return false end
+        else
+            local hooked,result=pcall(provider,stock,"OnUnitCleared",observer)
+            readable,method=ordinaryField(stock,"OnUnitCleared")
+            if not acceptsHook(hooked,result) or not readable or type(method)~="function" then return false end
+        end
         receipt.method=method
         stockClearHooks[stock]=receipt;stockClearAttempts[stock]=nil
     end
@@ -871,6 +904,13 @@ end
 local function keepFriendlyMasked(self,alpha)
     local s=mask[self]
     if not s or applying==self or not plain(alpha) or not finite(alpha) or alpha<=0 then return end
+    if s.nativeStock and type(AT.NQTNativeStockClearMethod)=="function" then
+        local receipt=stockClearHooks[s.nativeStock]
+        local known,original=ordinaryField(NamePlateUnitFrameMixin,"OnUnitCleared")
+        if not receipt or not known or AT.NQTNativeStockClearMethod(s.nativeStock,original)~=receipt.method then
+            unmask(self);return
+        end
+    end
     if s.barOnly then
         if barOnlyWanted(s.plate,s.u,s.guid,self) then
             s.alpha=alpha;writeAlpha(self,0)
@@ -903,30 +943,42 @@ local function keepFriendlyMasked(self,alpha)
     s.alpha=alpha;writeAlpha(self,0)
     if s.primary and safe(self.GetAlpha,self)~=0 then markPrimaryRefusal(f,s) end
 end
-local function ensureFriendlyHook(region,u,guid)
+local function ensureFriendlyHook(region,u,guid,stock)
     local accepted=hooks[region]
     local readable,method=ordinaryField(region,"SetAlpha")
     if not readable or type(method)~="function" then return false end
     if accepted and accepted.accepted then
-        if accepted.method==method then return true end
+        if accepted.method==method and (not stock or type(AT.NQTStockAlphaMethod)~="function"
+            or AT.NQTStockAlphaMethod(region,stock)==method) then return true end
         -- A recycled or repainted native frame can replace its setter and
         -- thereby discard the secure post-hook. Retire our old callback.
         hooks[region]=nil;accepted=nil
     end
     local provider=hooksecurefunc
     if not plain(provider) or type(provider)~="function" then return false end
-    local attempt=nextHookAttempt(accepted,u,guid,provider)
+    local shared=stock and type(AT.NQTObserveStockAlpha)=="function"
+    -- The common exact observer owns its own bounded refusal window.
+    -- A local stale attempt must not block a positive native callable reset.
+    local attempt=shared and {} or nextHookAttempt(accepted,u,guid,provider)
     if not attempt then return false end
     hooks[region]=attempt
-    local ok,result=pcall(provider,region,"SetAlpha",function(self,alpha)
+    local function observer(self,alpha)
         if hooks[region]==attempt and attempt.accepted then
             attempt.observed=true
             keepFriendlyMasked(self,alpha)
         end
-    end)
-    local readable,installed=ordinaryField(region,"SetAlpha")
-    if acceptsHook(ok,result) and readable and type(installed)=="function" then
-        attempt.accepted=true;attempt.method=installed;return true
+    end
+    local installed
+    if stock and type(AT.NQTObserveStockAlpha)=="function" then
+        installed=AT.NQTObserveStockAlpha(region,stock,"friendly",observer)
+        if type(installed)=="function" then attempt.accepted=true;attempt.method=installed;return true end
+    else
+        local ok,result=pcall(provider,region,"SetAlpha",observer)
+        local readable
+        readable,installed=ordinaryField(region,"SetAlpha")
+        if acceptsHook(ok,result) and readable and type(installed)=="function" then
+            attempt.accepted=true;attempt.method=installed;return true
+        end
     end
     return false
 end
@@ -969,13 +1021,23 @@ local function hideArt(region,plate,u,barGuid)
     local row=old or {u=u,alpha=a,plate=plate,guid=barGuid or visual[u] and visual[u].guid}
     if barGuid then row.barOnly=true end
     if old and a==0 then
-        if rememberNativeStock(plate,u,region,row)~=false and ensureFriendlyHook(region,u,row.guid) then observerPaint(region) end
+        local remembered=rememberNativeStock(plate,u,region,row)
+        if remembered~=false and ensureFriendlyHook(region,u,row.guid,row.nativeStock) then observerPaint(region)
+        elseif (remembered==false or row.nativeStock) and type(AT.NQTObserveStockClear)=="function" then unmask(region) end
         return
     end
     -- Do not suppress the native nameplate until the actual observer can
     -- maintain the alpha lease and, for exact stock, release it before
     -- native pooling. Existing discovery retries a refused owner.
-    if rememberNativeStock(plate,u,region,row)==false or not ensureFriendlyHook(region,u,row.guid) then return end
+    local remembered=rememberNativeStock(plate,u,region,row)
+    if remembered==false then
+        if old and type(AT.NQTObserveStockClear)=="function" then unmask(region) end
+        return
+    end
+    if not ensureFriendlyHook(region,u,row.guid,row.nativeStock) then
+        if old and row.nativeStock and type(AT.NQTObserveStockAlpha)=="function" then unmask(region) end
+        return
+    end
     if old then old.alpha=a
     else
         local own=maskedByUnit[u]

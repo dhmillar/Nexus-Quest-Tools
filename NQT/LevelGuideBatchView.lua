@@ -3677,6 +3677,27 @@ local function forecastOutdoorCityWork71619(q,d,p,build,side,quest)
     return r[2]
 end
 local forecastPaid71619={
+    -- Exact current 71619 raw chain plus individual hard paid turn-in receipts for cross-region referrals.
+    [366]={1420,0,{366,5,8,85,0,"ffffffffffffffff","Return the Book"},{357,5,8,1497,0,"ffffffffffffffff","The Lich's Identity"},{{{2,3016,1}},{{2,2833,1}}},{{5,8,85,0,"ffffffffffffffff",3,1,0,"Return the Book"},{5,8,1497,0,"ffffffffffffffff",4,1,0,"The Lich's Identity"}}}, -- https://warcrafthub.com/forever/quest/366-return-the-book
+    [4809]={1452,0,{4809,50,54,618,0,"ffffffffffffffff","Chillwind Horns"},{4808,50,54,46,0,"ffffffffffffffff","Felnok Steelspring"},{{{2,12444,8}},{{2,12438,1}}},{{50,54,618,0,"ffffffffffffffff",5,1,0,"Chillwind Horns"},{50,54,46,0,"ffffffffffffffff",3,1,0,"Felnok Steelspring"}}}, -- https://warcrafthub.com/forever/quest/4809-chillwind-horns
+    [95161]={1431,0,{95161,15,22,10,0,"ffffffffffffffff","Remember That I Love You"},{92415,15,22,16611,81,"55155555b1354c4d","Remember That I Love You"},{{{2,251522,1}},{{2,251522,1}}},{{15,22,10,0,"ffffffffffffffff",1,1,0,"Remember That I Love You"},{15,22,16611,81,"55155555b1354c4d",7,2.375,0,"Remember That I Love You"}}}, -- https://questing.wiki/wow-forever/quests/95161/
+    [97282]={1411,0,{97282,6,10,14,0,"ffffffffffffffff","Stormy Potential"},{97281,7,11,14,0,"ffffffffffffffff","A Simmering Storm"},{{{2,277665,5}},{}},{{6,10,14,0,"ffffffffffffffff",5,1,0,"Stormy Potential"},{7,11,14,0,"ffffffffffffffff",5,1,0,"A Simmering Storm"}}}, -- https://warcrafthub.com/forever/quest/97282-stormy-potential
+    [99080]={1412,0,{99080,4,11,215,0,"aa2aaaaa4e0ab3b2","Drive Them Out"},{99101,4,9,215,0,"aa2aaaaa4e0ab3b2","Our Ancient Enemy"},{{{1,2967,6},{1,2968,4},{2,286075,1}},{{2,286104,1}}},{{4,11,215,0,"aa2aaaaa4e0ab3b2",5,1,0,"Drive Them Out"},{4,9,215,0,"aa2aaaaa4e0ab3b2",1,1,0,"Our Ancient Enemy"}}}, -- https://warcrafthub.com/forever/quest/99080-drive-them-out
+    -- Exact current 71619 raw chain plus individual hard paid turn-in receipts for cross-region referrals.
+    [444]={{1421,1458},0,{444,10,17,130,0,"ffffffffffffffff","Rot Hide Origins"},{443,10,17,130,0,"ffffffffffffffff","Rot Hide Ichor"},{{{2,3237,1}},{{2,3236,8}}},{{10,17,130,0,"ffffffffffffffff",2,1,0,"Rot Hide Origins"},{10,17,130,0,"ffffffffffffffff",5,1,0,"Rot Hide Ichor"}}}, -- https://questing.wiki/wow-forever/quests/444/
+    [491]={{1421,1458},0,{491,12,18,130,0,"ffffffffffffffff","Wand to Bethor"},{461,12,18,130,0,"ffffffffffffffff","The Hidden Niche"},{{{2,3425,1}},{{2,3318,1}}},{{12,18,130,0,"ffffffffffffffff",6,1,0,"Wand to Bethor"},{12,18,130,0,"ffffffffffffffff",3,1,0,"The Hidden Niche"}}}, -- https://questing.wiki/wow-forever/quests/491/
+    [513]={{1424,1458},0,{513,24,28,267,0,"ffffffffffffffff","Elixir of Agony"},{509,24,28,267,0,"ffffffffffffffff","Elixir of Agony"},{{{2,3506,1}},{{2,3502,6}}},{{24,28,267,0,"ffffffffffffffff",3,1,0,"Elixir of Agony"},{24,28,267,0,"ffffffffffffffff",5,1,0,"Elixir of Agony"}}}, -- https://questing.wiki/wow-forever/quests/513/
+    [514]={{1416,1424,1455},0,{514,30,34,36,0,"ffffffffffffffff","Letter to Stormpike"},{511,30,34,36,0,"ffffffffffffffff","Encrypted Letter"},{{{2,3521,1}},{{2,3521,1}}},{{30,34,36,0,"ffffffffffffffff",3,1,0,"Letter to Stormpike"},{30,34,36,0,"ffffffffffffffff",3,1,0,"Encrypted Letter"}}}, -- https://questing.wiki/wow-forever/quests/514/
+    [831]={{1411,1454},0,{831,1,7,14,0,"ffffffffffffffff","The Admiral's Orders"},{830,1,7,14,0,"aa2aaaaa4e0ab3b2","The Admiral's Orders"},{{{2,4883,1}},{{2,4883,1}}},{{1,7,14,0,"ffffffffffffffff",5,1,0,"The Admiral's Orders"},{1,7,14,0,"aa2aaaaa4e0ab3b2",5,1,0,"The Admiral's Orders"}}}, -- https://questing.wiki/wow-forever/quests/831/
+    [935]={{1438,1457},0,{935,1,11,141,0,"ffffffffffffffff","Crown of the Earth"},{7383,1,11,141,0,"ffffffffffffffff","Crown of the Earth"},{{{2,5188,1}},{{2,18151,1}}},{{1,11,141,0,"ffffffffffffffff",6,1,0,"Crown of the Earth"},{1,11,141,0,"ffffffffffffffff",4,1,0,"Crown of the Earth"}}}, -- https://questing.wiki/wow-forever/quests/935/
+    [980]={{1449,1452},0,{980,51,55,490,0,"ffffffffffffffff","The New Springs"},{974,51,55,490,0,"ffffffffffffffff","Finding the Source"},{{},{{1,10541,1},{2,12472,1}}},{{51,55,490,0,"ffffffffffffffff",3,1,0,"The New Springs"},{51,55,490,0,"ffffffffffffffff",5,1,0,"Finding the Source"}}}, -- https://questing.wiki/wow-forever/quests/980/
+    [1240]={{1434,1445},0,{1240,30,35,15,0,"ffffffffffffffff","The Troll Witchdoctor"},{1239,30,35,15,0,"ffffffffffffffff","The Severed Head"},{{{2,5918,1}},{{2,5918,1}}},{{30,35,15,0,"ffffffffffffffff",5,1,0,"The Troll Witchdoctor"},{30,35,15,0,"ffffffffffffffff",4,1,0,"The Severed Head"}}}, -- https://questing.wiki/wow-forever/quests/1240/
+    [1262]={{1445,1454},0,{1262,30,40,15,0,"ffffffffffffffff","Report to Zor"},{1261,30,40,15,0,"ffffffffffffffff","Marg Speaks"},{{{2,5942,1}},{{2,5942,1}}},{{30,40,15,0,"ffffffffffffffff",5,1,0,"Report to Zor"},{30,40,15,0,"ffffffffffffffff",5,1,0,"Marg Speaks"}}}, -- https://questing.wiki/wow-forever/quests/1262/
+    [2990]={{1419,1425},0,{2990,40,47,47,0,"ffffffffffffffff","Thadius Grimshade"},{2989,40,48,47,0,"ffffffffffffffff","The Altar of Zul"},{{{2,9468,1}},{{3,0,1}}},{{40,47,47,0,"ffffffffffffffff",3,1,0,"Thadius Grimshade"},{40,48,47,0,"ffffffffffffffff",5,1,0,"The Altar of Zul"}}}, -- https://questing.wiki/wow-forever/quests/2990/
+    [3368]={{1427,1455},0,{3368,40,48,51,0,"ffffffffffffffff","Suntara Stones"},{3367,40,48,51,0,"55155555b1354c4d","Suntara Stones"},{{{2,10443,1}},{}},{{40,48,51,0,"ffffffffffffffff",5,1,0,"Suntara Stones"},{40,48,51,0,"55155555b1354c4d",5,1,0,"Suntara Stones"}}}, -- https://questing.wiki/wow-forever/quests/3368/
+    [3908]={{1449,1452},0,{3908,47,52,490,0,"ffffffffffffffff","It's a Secret to Everybody"},{3845,47,52,490,0,"ffffffffffffffff","It's a Secret to Everybody"},{{{2,11133,1}},{{2,11104,1},{2,11105,1},{2,11106,1}}},{{47,52,490,0,"ffffffffffffffff",5,1,0,"It's a Secret to Everybody"},{47,52,490,0,"ffffffffffffffff",5,1,0,"It's a Secret to Everybody"}}}, -- https://questing.wiki/wow-forever/quests/3908/
+    [4810]={{1428,1452},0,{4810,50,54,618,0,"ffffffffffffffff","Return to Tinkee"},{4809,50,54,618,0,"ffffffffffffffff","Chillwind Horns"},{{{2,12445,1}},{{2,12444,8}}},{{50,54,618,0,"ffffffffffffffff",3,1,0,"Return to Tinkee"},{50,54,618,0,"ffffffffffffffff",5,1,0,"Chillwind Horns"}}}, -- https://questing.wiki/wow-forever/quests/4810/
+    [94893]={{1453,2548},0,{94893,36,47,16591,0,"55155555b1354c4d","Delivering Closure"},{94892,36,47,16591,0,"55155555b1354c4d","Dying Wish"},{{{2,266428,1}},{{2,266428,1}}},{{36,47,16591,0,"55155555b1354c4d",5,1,0,"Delivering Closure"},{36,47,16591,0,"55155555b1354c4d",5,1,0,"Dying Wish"}}}, -- https://questing.wiki/wow-forever/quests/94893/
     -- Current raw 71619 nextQuestId plus individually explicit exact hard turn-ins.
     -- Passive forecast closure only; no new offer, route, travel time or eligibility.
     [7]={1429,0,{7,1,2,9,0,"ffffffffffffffff","Kobold Camp Cleanup"},{783,1,1,9,0,"ffffffffffffffff","A Threat Within"},{{{1,6,10}},{}},{{1,2,9,0,"ffffffffffffffff",5,1,0,"Kobold Camp Cleanup"},{1,1,9,0,"ffffffffffffffff",3,1,0,"A Threat Within"}}}, -- https://questing.wiki/wow-forever/quests/7/
@@ -3879,6 +3900,19 @@ local function strictCurrentForecastPaidParent(qid,build,side)
     if not edge or side~=edge[2] and not (edge[2]==0 and (side==1 or side==2)) then return false end
     local child=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[childID]
     return forecastPaidPrior71619(childID,child,{kind="zone",map=type(edge[1])=="table" and edge[1][1] or edge[1]},build,side)==qid
+end
+
+-- A signed cross-area parent may not have an ordinary outdoor forecast row
+-- (for example a dungeon item introduction). Only exact strict identities
+-- enter this bounded native completion sample; never grant a pickup/route.
+function AT.GetLevelGuideCurrentForecastPaidParents(build,side)
+    local out={}
+    if build==71619 and (side==1 or side==2) then
+        for parent in pairs(strictCurrentForecastChildren) do
+            if strictCurrentForecastPaidParent(parent,build,side) then out[parent]=true end
+        end
+    end
+    return out
 end
 
 -- Forecast-only current-build resource objectives, not reward values.

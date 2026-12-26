@@ -19,7 +19,7 @@ P.add_argument('assignments',type=Path)
 P.add_argument('output',type=Path)
 a=P.parse_args()
 expected={
-'archive':'078276f605beee63ee9c77718705245fec620e511ae8f4128da3b98024886c6f',
+'archive':'1a54cb89de57b139bbe69fc8584207a989fca12fbe605737f8c231a0f6bfa4eb',
 'animation':'d734b9cc688c122e2e57cd0c890a3d0545034d48c8a377dfa4da0df50f5836eb',
 'historical':'4504f652e13ac771d2a7ba87c7f7a3881e42bee8f3f84446f5a69c467cb3d76d',
 'old_lips':'6fecca76e7059e82b4a5e88d6be73134bfc7a4c3843947709a5da2289850435f',
@@ -31,11 +31,11 @@ csvrows=lambda p:list(csv.DictReader(p.open()))
 animation=csvrows(a.animation);historical_lips=csvrows(a.old_lips);spawns=json.loads(a.historical.read_text())['spawns']
 maps={int(r['ID']):r for r in csvrows(a.maps)}
 assignments=csvrows(a.assignments)
-for m in (1412,1456):
+for m in (1412,1456,1441):
  assert maps[m]['Type']=='3' and maps[m]['ParentUiMapID']=='1414'
  assert len([r for r in assignments if int(r['UiMapID'])==m and r['MapID']=='1'])==1
 regions={}
-for m in (1412,1456):
+for m in (1412,1456,1441):
  r=next(r for r in assignments if int(r['UiMapID'])==m and r['MapID']=='1')
  regions[m]=tuple(float(r['Region_'+str(i)]) for i in (0,1,3,4))
 B64={x:i for i,x in enumerate(b'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/')}
@@ -143,7 +143,29 @@ with ZipFile(a.archive) as z:
   assert lower[1][3]==471 and upper[1][3]==7649
   # Preserve physical chart/type, graph cell, signed floor. The adjacent
   # static source graph cannot prove the last connector onto the moving car.
-  pairs.append((name,ident,tid,lower,upper))
+  pairs.append((name,ident,tid,1412,1456,lower,upper))
+  print(json.dumps({'lift':ident,'transportAnimation':tid,'historical':sp,'animationAbsoluteZ':[lo,hi],
+                    'lower':lower,'upper':upper},sort_keys=True))
+
+ # Two independent Freewind shafts in Thousand Needles, not Great Lift.
+ # The same animation IDs have two historical placements each: name and
+ # exact shaft XY, not object ID alone, distinguish the two locations.
+ for name,ident,tid,guid,expectedxy in [
+    ('Freewind Post West Lift','freewind-post-west',11898,16875,(-5399.19,-2504.62)),
+    ('Freewind Post East Lift','freewind-post-east',11899,16877,(-5382.5,-2489.42))]:
+  sources=spawns[str(tid)];assert len(sources)==2
+  sp=next(r for r in sources if r['guid']==guid);assert sp['map']==1 and (sp['x'],sp['y'])==expectedxy
+  track=[r for r in animation if int(r['TransportID'])==tid]
+  assert track and max(int(r['TimeIndex']) for r in track)==30000
+  assert all(abs(float(r['Pos_0']))<.01 and abs(float(r['Pos_1']))<.01 for r in track)
+  zs=[float(r['Pos_2'])+sp['z'] for r in track];lo,hi=min(zs),max(zs);assert 129<hi-lo<130
+  lip=[r for r in historical_lips if r['map']=='1' and r['build']=='1.60.1.71346'
+       and abs(float(r['x'])-sp['x'])<=.01 and abs(float(r['y'])-sp['y'])<=.01]
+  assert len(lip)==2 and abs(min(float(r['z']) for r in lip)-lo)<=.01 and abs(max(float(r['z']) for r in lip)-hi)<=.01
+  assert all(math.hypot(float(r['lip_x'])-sp['x'],float(r['lip_y'])-sp['y'])<8 and abs(float(r['lip_z'])-float(r['z']))<2 for r in lip)
+  lower=choose(sp['x'],sp['y'],lo,1441);upper=choose(sp['x'],sp['y'],hi,1441)
+  assert lower[1][3]==471 and upper[1][3]==4154
+  pairs.append((name,ident,tid,1441,1441,lower,upper))
   print(json.dumps({'lift':ident,'transportAnimation':tid,'historical':sp,'animationAbsoluteZ':[lo,hi],
                     'lower':lower,'upper':upper},sort_keys=True))
 
@@ -152,9 +174,9 @@ lines=['-- SPDX-License-Identifier: GPL-3.0-or-later',
 '-- See RouteData.Notice.md; no transfer geometry, timing or automated action.',
 'local _,AT=...',
 'AT.NQTPublicLiftApproaches={build=71619,world=1,side="Horde",pairs={']
-for name,ident,tid,lo,hi in pairs:
- lines.append(' {id="'+ident+'",name="'+name+'",')
- for direction,mapid,(_,n) in [('lower',1412,lo),('upper',1456,hi)]:
+for name,ident,tid,maplo,maphi,lo,hi in pairs:
+ lines.append(' {id="'+ident+'",name="'+name+'",'+('sameChart=true,' if maplo==maphi else ''))
+ for direction,mapid,(_,n) in [('lower',maplo,lo),('upper',maphi,hi)]:
   X,Y,h,comp,i,j=n
   lines.append(f'  {direction}={{map={mapid},wx={X:.12f},wy={Y:.12f},z={h},layer=0,i={i},j={j},component={comp},name="{name} ({direction} dry approach)"}},')
  lines.append(' },')

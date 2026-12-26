@@ -194,7 +194,12 @@ local function compactActive()
 end
 local overlays,epochs={},{}
 local nameEntries,compactLabels,freeLabels,mutedStock={},{},{},{}
+-- Exact current native NPC health/level leases are independent of the
+-- compact caption's font, text geometry and optional vendor classification.
+local npcHealth={leases=setmetatable({},{__mode="k"}),hooks=setmetatable({},{__mode="k"}),
+    clears=setmetatable({},{__mode="k"})}
 local eventFrame,pollVisible,watching
+local vendorPollRetry
 local clickPool,clickElapsed,clickInUse={},0,0
 local clickDraft,clickAttempts,clickRetryAt=nil,0,nil
 local function rearmClickSetup() clickAttempts,clickRetryAt=0,nil end
@@ -226,17 +231,39 @@ local function setVendorEvent(event,want)
         registered[event]=want or nil;vendorEventRetry[event]=nil
     else vendorEventRetry[event]={want=want,at=type(now)=="number" and now+.5 or nil} end
 end
-local function syncVendorPoll()
+local function syncVendorPoll(running)
     if not eventFrame or not pollVisible then return end
     local want=next(overlays)~=nil or next(nameEntries)~=nil or next(compactLabels)~=nil
-        or next(mutedStock)~=nil or (clickInUse>0 and safe(InCombatLockdown)~=true)
-    if want~=watching then
-        watching=want
-        eventFrame:SetScript("OnUpdate",want and pollVisible or nil)
+        or next(mutedStock)~=nil or next(npcHealth.leases)~=nil or (clickInUse>0 and safe(InCombatLockdown)~=true)
+    if running and want and watching==true then return end -- current own callback proves delivery
+    local expected=want and pollVisible or nil
+    local ok,getter=pcall(function()return eventFrame.GetScript end)
+    if not ok or not plain(getter) then return end
+    if type(getter)=="function" then
+        local readable,current=pcall(getter,eventFrame,"OnUpdate")
+        if not readable or not plain(current) then return end
+        if current==expected then watching=want;vendorPollRetry=nil;return end
+    elseif getter~=nil or want==watching then return end
+    local now=safe(GetTime)
+    local retry=vendorPollRetry
+    if retry and retry.want==want and (type(now)~="number"
+        or retry.at and retry.start and now>=retry.start and now<retry.at) then return end
+    local accepted,result=pcall(eventFrame.SetScript,eventFrame,"OnUpdate",expected)
+    local current,readback
+    if type(getter)=="function" then
+        local read,value=pcall(getter,eventFrame,"OnUpdate")
+        if read and plain(value) then current,readback=value,true end
+    end
+    if accepted and plain(result) and result~=false and
+        (readback and current==expected or getter==nil) then
+        watching=want;vendorPollRetry=nil
+    else
+        vendorPollRetry={want=want,start=type(now)=="number" and now or nil,at=type(now)=="number" and now+.5 or nil}
     end
 end
 local duplicateKeys={SoftTargetLowPriorityIcons="duplicateQuestIconLease",SoftTargetIconInteract="duplicateInteractIconLease"}
-local pendingInteraction
+local pendingInteraction,pendingFriend
+local friendCursorScope={}
 -- The friendly soft cursor can also draw quest art with the interact
 -- cursor switched off. Keep the quest-only reconciliation independent
 -- from vendor overlays and from the existing CVar leases.
@@ -391,13 +418,13 @@ local function syncVendorEvents()
     if not eventFrame then return end
     local want=active()
     local d=AT.db
-    local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease or d.duplicateInteractIconLease)
+    local pending=next(npcHealth.leases)~=nil or d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease or d.duplicateInteractIconLease or d.duplicateFriendIconLease)
     local cursorWanted=d and d.enabled~=false and questCursorBuild() or next(questCursorReceipts)~=nil
     local shared={NAME_PLATE_UNIT_ADDED=true,NAME_PLATE_UNIT_REMOVED=true,QUEST_LOG_UPDATE=true,
         QUEST_ACCEPTED=true,QUEST_TURNED_IN=true,QUEST_REMOVED=true,PLAYER_TARGET_CHANGED=true}
     for _,event in ipairs(vendorEvents) do
         if event~="PLAYER_ENTERING_WORLD" then
-            setVendorEvent(event,want or cursorWanted and shared[event] or event=="NAME_PLATE_UNIT_REMOVED" and pendingInteraction~=nil)
+            setVendorEvent(event,want or cursorWanted and shared[event] or event=="NAME_PLATE_UNIT_REMOVED" and (pendingInteraction~=nil or pendingFriend~=nil))
         end
     end
     for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","PLAYER_SOFT_FRIEND_CHANGED","PLAYER_SOFT_ENEMY_CHANGED"}) do
@@ -419,11 +446,15 @@ local function syncVendorEvents()
             if plain(value) and (value=="0" or value=="1") then duplicateSupported=true end
         end
     end
+    if d and (d.enabled~=false or d.duplicateFriendIconLease==true) then
+        local value=safe(get,"SoftTargetIconFriend")
+        if value=="0" or value=="1" then duplicateSupported=true end
+    end
     -- Both cursor reads can be cold at login with vendor overlays off.
     -- Keep the world-entry retry independent of the first read.
-    setVendorEvent("PLAYER_ENTERING_WORLD",want or pending or pendingInteraction~=nil or d and d.enabled~=false)
-    setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or pendingInteraction~=nil or duplicateSupported or cursorWanted or clickInUse>0)
-    setVendorEvent("CVAR_UPDATE",duplicateSupported or pendingInteraction~=nil or cursorWanted)
+    setVendorEvent("PLAYER_ENTERING_WORLD",want or pending or (pendingInteraction~=nil or pendingFriend~=nil) or d and d.enabled~=false)
+    setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or (pendingInteraction~=nil or pendingFriend~=nil) or duplicateSupported or cursorWanted or clickInUse>0)
+    setVendorEvent("CVAR_UPDATE",duplicateSupported or (pendingInteraction~=nil or pendingFriend~=nil) or cursorWanted)
 end
 local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
 -- These are the game-world friendly/interactive captions, separate from
@@ -444,12 +475,18 @@ end
 -- Leave friend/enemy selection and the actual texture entirely to Blizzard.
 local function cancelInteraction(receipt)
     if not receipt or pendingInteraction==receipt then pendingInteraction=nil end
+    if not receipt or pendingFriend==receipt then pendingFriend=nil end
 end
-local function refreshInteraction(value)
-    cancelInteraction()
-    local guid=safe(UnitGUID,"softinteract")
-    if type(guid)~="string" or not guid:match("^Creature%-") or not (C_Timer and type(C_Timer.After)=="function") then return end
-    local plate=safe(C_NamePlate.GetNamePlateForUnit,"softinteract",false)
+local function refreshInteraction(value,key)
+    key=key or "SoftTargetIconInteract"
+    local friend=key=="SoftTargetIconFriend"
+    local soft=friend and "softfriend" or "softinteract"
+    if friend then pendingFriend=nil else pendingInteraction=nil end
+    local function pending() if friend then return pendingFriend else return pendingInteraction end end
+    if friend and safe(field(InputUtil,"IsGamepadUIEnabled"))~=false then return end
+    local guid=safe(UnitGUID,soft)
+    if type(guid)~="string" or not guid:match("^Creature%-") and not (friend and guid:match("^Player%-")) or not (C_Timer and type(C_Timer.After)=="function") then return end
+    local plate=safe(C_NamePlate.GetNamePlateForUnit,soft,false)
     if not plate or safe(plate.IsForbidden,plate)~=false then return end
     local frame=field(plate,"UnitFrame")
     local target=field(frame,"SoftTargetFrame")
@@ -458,40 +495,40 @@ local function refreshInteraction(value)
     local unit=baseMixin and plate.GetUnit==baseMixin.GetUnit and safe(plate.GetUnit,plate)
     if not (frame and target and icon and driver and mixin and type(unit)=="string"
         and unit:match("^nameplate%d+$") and safe(UnitGUID,unit)==guid
-        and safe(UnitIsUnit,unit,"softinteract")==true and safe(C_NamePlate.GetNamePlateForUnit,unit,false)==plate) then return end
+        and safe(UnitIsUnit,unit,soft)==true and safe(C_NamePlate.GetNamePlateForUnit,unit,false)==plate) then return end
     local receipt={value=value,unit=unit,db=AT.db,owner=AT.char,attempts=0}
-    pendingInteraction=receipt
+    if friend then pendingFriend=receipt else pendingInteraction=receipt end
     -- One exact pending native repaint is not another setting change.
     -- Carry it through a short cache-settle delay or the next regen.
     setVendorEvent("NAME_PLATE_UNIT_REMOVED",true)
     setVendorEvent("PLAYER_ENTERING_WORLD",true)
     setVendorEvent("PLAYER_REGEN_ENABLED",true)
     local function finish()
-        if pendingInteraction==receipt then
+        if pending()==receipt then
             cancelInteraction(receipt);syncVendorEvents()
         end
     end
     local run
     local function repaint()
-        if pendingInteraction~=receipt then return end
-        local key="SoftTargetIconInteract"
-        if receipt.db~=AT.db or receipt.owner~=AT.char or safe(UnitGUID,"softinteract")~=guid
-            or safe(C_NamePlate.GetNamePlateForUnit,"softinteract",false)~=plate
+        if pending()~=receipt then return end
+        if friend and safe(field(InputUtil,"IsGamepadUIEnabled"))~=false then return finish() end
+        if receipt.db~=AT.db or receipt.owner~=AT.char or safe(UnitGUID,soft)~=guid
+            or safe(C_NamePlate.GetNamePlateForUnit,soft,false)~=plate
             or safe(C_CVar and C_CVar.GetCVar or GetCVar,key)~=value then return finish() end
         local state=safe(InCombatLockdown)
         if state==true then receipt.paused=true;return end
         if state~=false then return finish() end
         receipt.paused=nil
         local function editable(f)
-            return f and safe(f.IsForbidden,f)==false and safe(f.IsProtected,f)==false
+            return f and (not friend or cursorEditable(f)) and safe(f.IsForbidden,f)==false and safe(f.IsProtected,f)==false
         end
         if driver~=NamePlateDriverFrame or mixin~=NamePlateDriverMixin or baseMixin~=NamePlateBaseMixin
             or not editable(plate) or plate.driverFrame~=driver or plate.unitFrameTemplate~="NamePlateUnitFrameTemplate"
             or plate.GetUnit~=baseMixin.GetUnit or field(plate,"UnitFrame")~=frame
             or not editable(frame) or safe(frame.GetParent,frame)~=plate then return finish() end
         if safe(plate.GetUnit,plate)~=unit or safe(UnitGUID,unit)~=guid
-            or safe(UnitIsUnit,unit,"softinteract")~=true or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return finish() end
-        if field(frame,"SoftTargetFrame")~=target or not editable(target) or safe(target.GetParent,target)~=frame
+            or safe(UnitIsUnit,unit,soft)~=true or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return finish() end
+        if friend and not cursorEditable(icon,true) or field(frame,"SoftTargetFrame")~=target or not editable(target) or safe(target.GetParent,target)~=frame
             or field(target,"Icon")~=icon or safe(icon.GetParent,icon)~=target or safe(icon.GetObjectType,icon)~="Texture"
             or safe(issecurevariable,frame,"SoftTargetFrame")~=true or safe(issecurevariable,target,"Icon")~=true then return finish() end
         for _,method in ipairs({"UpdateSoftTargetIcon","UpdateSoftTargetIconInternal"}) do
@@ -512,7 +549,7 @@ local function refreshInteraction(value)
         safe(driver.UpdateSoftTargetIcon,driver,plate)
     end
     run=function()
-        if pendingInteraction==receipt and not pcall(repaint) then finish() end
+        if pending()==receipt and not pcall(repaint) then finish() end
     end
     receipt.repaint=run
     if not nativeAfter(0,run) then finish() end
@@ -563,6 +600,47 @@ local function syncAvailability()
             elseif value=="1" then db[field]=nil end
         end
     end
+    -- Normal native soft-friend cursor preference, distinct from the
+    -- engine quest effects and the nameplate allocation used by Gatherer.
+    -- Own only an actual 1->0 setting change in explicitly enabled
+    -- nameplate mode; a later deliberate/native change yields this scope.
+    local friendKey="SoftTargetIconFriend"
+    local gamepad=safe(field(InputUtil,"IsGamepadUIEnabled"))
+    local friendWant=questCursorBuild() and db.enabled~=false
+        and (active() or db.friendlyNames==true or db.friendlyBars==true) and gamepad==false
+    -- Unknown accessibility state: retain ownership receipts, no writes.
+    if gamepad==false or gamepad==true then
+        if friendCursorScope.db~=db or friendCursorScope.want~=friendWant then
+            friendCursorScope={db=db,want=friendWant}
+        end
+        local value=safe(get,friendKey)
+        if value=="0" or value=="1" then
+            if friendWant then
+                if not friendCursorScope.seen then
+                    friendCursorScope.seen=true
+                    -- A prior session's receipt is not a live ownership claim
+                    -- if the native option has independently returned to 1.
+                    if value=="1" then db.duplicateFriendIconLease=nil end
+                    friendCursorScope.expectedZero=value=="0"
+                elseif friendCursorScope.expectedZero and value=="1" then
+                    db.duplicateFriendIconLease=nil
+                    friendCursorScope.yielded=true
+                    if pendingFriend then cancelInteraction(pendingFriend) end
+                end
+                if not friendCursorScope.yielded and value=="1" and apply(friendKey,"0") then
+                    db.duplicateFriendIconLease=true
+                    friendCursorScope.expectedZero=true
+                    safe(refreshInteraction,"0",friendKey)
+                end
+            elseif db.duplicateFriendIconLease==true then
+                if value=="1" then db.duplicateFriendIconLease=nil
+                elseif apply(friendKey,"1") then
+                    db.duplicateFriendIconLease=nil
+                    safe(refreshInteraction,"1",friendKey)
+                end
+            end
+        end
+    end
     for _,key in ipairs(cvarKeys) do
         local value=safe(get,key)
         -- Vendor icons do not own the global friendly player-nameplate switch.
@@ -609,6 +687,7 @@ end
 local function clear(token)
     epochs[token]=(epochs[token] or 0)+1
     nameEntries[token]=nil
+    if npcHealth.releaseToken then npcHealth.releaseToken(token) end
     local old=overlays[token]
     if old then
         overlays[token]=nil
@@ -1445,6 +1524,7 @@ end
 -- active string first, then verified aliases; never select an unrelated region.
 local nameKeys={"CurrentUnitNameString","ActorNameSpecial","name","Name","NameText","nameText","unitName","UnitName","NameFontString"}
 local nameLease,nameHooked=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
+local nameAlphaShared,nameShownHooked=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
 local function stockNameRegion(entry,collect,stable)
     local plate=entry.plate
     local wanted=clean(entry.labelName)
@@ -1621,6 +1701,248 @@ local function combatKnown()
     local state=safe(InCombatLockdown)
     return state==true or state==false
 end
+function npcHealth.alpha(region)
+    local value=safe(region.GetAlpha,region)
+    if type(value)=="number" and value==value and value>=0 and value<=1 then return value end
+end
+function npcHealth.exact(plate,stock,unit,expected)
+    local base,mixin,driver=NamePlateBaseMixin,NamePlateUnitFrameMixin,NamePlateDriverFrame
+    if not plain(base) or type(base)~="table" or not plain(mixin) or type(mixin)~="table"
+        or not plain(driver) or type(driver)~="table" or not cursorEditable(plate) or not cursorEditable(stock) then return end
+    local function eq(obj,key,value)
+        local ok,actual=cursorMember(obj,key);return ok and actual==value
+    end
+    local g,get=cursorMember(base,"GetUnit")
+    local c,clear=cursorMember(base,"ClearUnit")
+    local m,original=cursorMember(mixin,"OnUnitCleared")
+    if not (g and type(get)=="function" and c and type(clear)=="function" and m and type(original)=="function"
+        and eq(plate,"driverFrame",driver) and eq(plate,"unitFrameTemplate","NamePlateUnitFrameTemplate")
+        and eq(plate,"UnitFrame",stock) and eq(plate,"GetUnit",get) and eq(plate,"ClearUnit",clear)
+        and safe(stock.GetParent,stock)==plate) then return end
+    local method=type(AT.NQTNativeStockClearMethod)=="function" and AT.NQTNativeStockClearMethod(stock,original)
+    if type(method)~="function" or expected and expected~=method or not eq(stock,"OnUnitCleared",method) then return end
+    if type(issecurevariable)=="function" and (safe(issecurevariable,plate,"UnitFrame")~=true
+        or safe(issecurevariable,stock,"OnUnitCleared")~=true) then return end
+    local ok,value=pcall(get,plate)
+    if ok and plain(value) and value==unit and eq(stock,"unit",unit) then return original,method end
+end
+function npcHealth.parts(plate,stock,visit)
+    -- Exact pinned native XML: stock name is a distinct sibling of the
+    -- HealthBarsContainer and PlayerLevelDiffFrame. Never mute the plate,
+    -- stock name, raid/quest/soft cursor or arbitrary foreign child here.
+    local name=field(stock,"name")
+    if type(name)~="table" or safe(name.GetParent,name)~=stock then return end
+    local group,level=field(stock,"HealthBarsContainer"),field(stock,"PlayerLevelDiffFrame")
+    local bar
+    if type(group)=="table" and group~=name and safe(group.GetParent,group)==stock and cursorEditable(group) then
+        if visit(group) then return group end
+        bar=field(group,"healthBar")
+        if type(bar)=="table" and bar~=name and safe(bar.GetParent,bar)==group and cursorEditable(bar) then
+            if visit(bar) then return bar end
+            -- Native OnLoad reparents this explicit ignore-parent-alpha
+            -- selection texture to the exact health bar (not quest art).
+            local highlight=field(stock,"selectionHighlight")
+            if type(highlight)=="table" and safe(highlight.GetParent,highlight)==bar
+                and safe(highlight.GetObjectType,highlight)=="Texture" and cursorEditable(highlight,true)
+                and visit(highlight) then return highlight end
+        end
+    end
+    if type(level)=="table" and level~=name and safe(level.GetParent,level)==stock and cursorEditable(level) then
+        if visit(level) then return level end
+        -- The exact native level badge has these two named art children.
+        for _,key in ipairs({"playerLevelDiffText","playerLevelDiffIcon"})do
+            local child=field(level,key)
+            if type(child)=="table" and child~=name and safe(child.GetParent,child)==level
+                and cursorEditable(child,true) and visit(child) then return child end
+        end
+    end
+end
+function npcHealth.npc(token,plate,guid)
+    return compactActive() and safe(IsInInstance)==false and combatKnown()
+        and type(guid)=="string" and guid:match("^Creature%-")~=nil
+        and safe(UnitGUID,token)==guid and safe(UnitExists,token)==true
+        and safe(UnitIsPlayer,token)==false and safe(UnitPlayerControlled,token)==false
+        and safe(UnitCanAttack,"player",token)==false and safe(UnitIsFriend,"player",token)==true
+        and safe(UnitIsDeadOrGhost,token)==false and safe(UnitIsDead,token)==false
+        and safe(C_NamePlate.GetNamePlateForUnit,token,false)==plate and stockBindingState(plate,token)==true
+        and safe(plate.IsVisible,plate)==true
+end
+function npcHealth.same(row,region)
+    local plate,known=cursorPlate(row.token)
+    local guid=safe(UnitGUID,row.token)
+    if known and plate and plate~=row.plate or type(guid)=="string" and guid~=row.guid
+        or safe(UnitExists,row.token)==false then return false end
+    if known and plate==row.plate and guid==row.guid then
+        local binding=stockBindingState(plate,row.token)
+        local read,stock=cursorMember(plate,"UnitFrame")
+        if binding==false or read and stock~=nil and stock~=row.stock then return false end
+        if binding==true and read and stock==row.stock
+            and npcHealth.parts(plate,row.stock,function(part)return part==region end)==region then return true end
+    end
+end
+function npcHealth.setAlpha(region,value)
+    local known,set=cursorMember(region,"SetAlpha")
+    if not known or type(set)~="function" then return false end
+    if type(AT.NQTStockAlphaRestoreMethod)=="function" then
+        local exact,observed=AT.NQTStockAlphaRestoreMethod(region)
+        if observed then if not exact then return false end;set=exact end
+    end
+    return pcall(set,region,value)
+end
+function npcHealth.write(region,value)
+    local kind=safe(region.GetObjectType,region)
+    if not combatKnown() or not cursorEditable(region,kind=="Texture" or kind=="FontString") then return false end
+    npcHealth.applying=region
+    local ok,result=npcHealth.setAlpha(region,value)
+    npcHealth.applying=nil
+    return ok and plain(result) and result~=false and npcHealth.alpha(region)==value
+end
+function npcHealth.release(region,row,cleared)
+    if npcHealth.leases[region]~=row then return end
+    row.releasing=true
+    local now=safe(GetTime)
+    if not cleared and type(now)=="number" and row.retryAt and now>=row.retryStart and now<row.retryAt then return end
+    local same=cleared and true or npcHealth.same(row,region)
+    if same==false then npcHealth.leases[region]=nil;return end
+    if same==true then
+        local alpha=npcHealth.alpha(region)
+        if alpha~=nil and (alpha~=0 or row.alpha==0 or npcHealth.write(region,row.alpha)) then
+            npcHealth.leases[region]=nil;return
+        end
+    end
+    if type(now)=="number" and now==now and now>=0 and now<math.huge then
+        row.retryDelay=math.min(2,(row.retryDelay or .15)*1.5)
+        row.retryStart,row.retryAt=now,now+row.retryDelay
+    end
+end
+function npcHealth.clearReceipt(plate,stock,token,guid)
+    local original,method=npcHealth.exact(plate,stock,token)
+    if not original or type(AT.NQTObserveStockClear)~="function" then return end
+    local prior=npcHealth.clears[stock]
+    if prior and prior.method==method then prior.token,prior.guid=token,guid;return prior end
+    local receipt={token=token,guid=guid}
+    method=AT.NQTObserveStockClear(stock,original,"vendor",function(self)
+        if self~=stock or npcHealth.clears[stock]~=receipt then return end
+        local parent=safe(stock.GetParent,stock)
+        if not npcHealth.exact(parent,stock,nil,receipt.method) then return end
+        for region,row in pairs(npcHealth.leases)do
+            if row.stock==stock and row.plate==parent and row.clear==receipt
+                and npcHealth.parts(parent,stock,function(part)return part==region end)==region then
+                npcHealth.release(region,row,true)
+            end
+        end
+        if npcHealth.restoreCaption then npcHealth.restoreCaption(stock,parent,receipt) end
+        if npcHealth.retirePlate then npcHealth.retirePlate(parent,receipt) end
+    end)
+    if type(method)~="function" then return end
+    receipt.method=method;npcHealth.clears[stock]=receipt;return receipt
+end
+function npcHealth.hook(region,stock)
+    local known,method=cursorMember(region,"SetAlpha")
+    local provider=hooksecurefunc
+    if not known or type(method)~="function" or not plain(provider) or type(provider)~="function"
+        or type(issecurevariable)=="function" and safe(issecurevariable,region,"SetAlpha")~=true then return end
+    local old=npcHealth.hooks[region]
+    if old and old.accepted and old.current==method
+        and (type(AT.NQTStockAlphaMethod)~="function" or AT.NQTStockAlphaMethod(region,stock)==method) then return old end
+    local now=safe(GetTime)
+    local timeKnown=type(now)=="number" and now==now and now>=0 and now<math.huge
+    local same=old and not old.accepted and old.provider==provider and old.current==method
+    if same and (old.attempts>=4 or not timeKnown or old.at and old.start and now>=old.start and now<old.at) then return end
+    local attempts=same and old.attempts+1 or 1
+    local receipt={provider=provider,current=method,attempts=attempts,start=timeKnown and now or nil,at=timeKnown and now+2^(attempts-1) or nil}
+    npcHealth.hooks[region]=receipt
+    local function observer(self,value)
+        if self~=region or npcHealth.hooks[region]~=receipt or not receipt.accepted then return end
+        receipt.observed=true
+        local row=npcHealth.leases[region]
+        if not row or row.releasing or npcHealth.applying==self or not plain(value)
+            or type(value)~="number" or not (value>0 and value<=1) then return end
+        if npcHealth.npc(row.token,row.plate,row.guid) and npcHealth.same(row,region)==true
+            and npcHealth.exact(row.plate,row.stock,row.token,row.clear.method) then
+            row.alpha=value
+            if not npcHealth.write(region,0) then npcHealth.release(region,row) end
+        else npcHealth.release(region,row) end
+    end
+    local installed
+    if type(AT.NQTObserveStockAlpha)=="function" then
+        installed=AT.NQTObserveStockAlpha(region,stock,"vendor-health",observer)
+        if type(installed)=="function" then receipt.current=installed;receipt.accepted=true;return receipt end
+    else
+        local ok,result=pcall(provider,region,"SetAlpha",observer)
+        local readable
+        readable,installed=cursorMember(region,"SetAlpha")
+        if readable and type(installed)=="function" then receipt.current=installed end
+        if ok and plain(result) and (result==nil or result==true) and readable and type(installed)=="function"
+            and (type(issecurevariable)~="function" or safe(issecurevariable,region,"SetAlpha")==true) then
+            receipt.accepted=true;return receipt
+        end
+    end
+end
+function npcHealth.hold(region,plate,stock,token,guid,clear)
+    if mutedStock[region] then return end -- let existing legacy lease retire first
+    local old=npcHealth.leases[region]
+    if old and (old.guid~=guid or old.plate~=plate or old.stock~=stock or old.token~=token) then
+        npcHealth.release(region,old)
+        if npcHealth.leases[region] then return end
+        old=nil
+    end
+    local a=npcHealth.alpha(region)
+    local witness=npcHealth.hook(region,stock)
+    if a==nil or not witness then
+        if old then npcHealth.release(region,old) end
+        return
+    end
+    local row=old or {plate=plate,stock=stock,token=token,guid=guid,alpha=a}
+    row.clear=clear;row.releasing,row.retryAt,row.retryStart,row.retryDelay=nil,nil,nil,nil
+    if old and a~=0 then row.alpha=a end
+    npcHealth.leases[region]=row
+    if a~=0 or not witness.observed then
+        if not npcHealth.write(region,0) or not witness.observed then
+            npcHealth.release(region,row);return
+        end
+    end
+end
+function npcHealth.scan(plate,token,guid,seen)
+    if type(AT.NQTObserveStockClear)~="function" then return false end -- standalone legacy path
+    local stock=field(plate,"UnitFrame")
+    local base,driver=NamePlateBaseMixin,NamePlateDriverFrame
+    local current=type(base)=="table" and plain(base) and type(driver)=="table" and plain(driver)
+        and field(plate,"driverFrame")==driver and type(field(base,"GetUnit"))=="function"
+        and field(plate,"GetUnit")==field(base,"GetUnit")
+        and field(plate,"unitFrameTemplate")=="NamePlateUnitFrameTemplate" and type(stock)=="table"
+    if not current then return false end
+    -- Exact stock path does not fall back to unowned generic health masks
+    -- if its native ownership or shared observer cannot be verified.
+    if not npcHealth.npc(token,plate,guid) then return true end
+    local clear=npcHealth.clearReceipt(plate,stock,token,guid)
+    if clear then
+        npcHealth.parts(plate,stock,function(region)
+            seen[region]=true;npcHealth.hold(region,plate,stock,token,guid,clear)
+        end)
+    end
+    return true
+end
+function npcHealth.finish(seen)
+    for region,row in pairs(npcHealth.leases)do if not seen[region] then npcHealth.release(region,row) end end
+end
+function npcHealth.releaseToken(token)
+    for region,row in pairs(npcHealth.leases)do
+        if row.token==token and not npcHealth.npc(token,row.plate,row.guid) then npcHealth.release(region,row) end
+    end
+end
+function npcHealth.stable()
+    local now=safe(GetTime)
+    for region,row in pairs(npcHealth.leases)do
+        local entry=nameEntries[row.token]
+        local witness=npcHealth.hooks[region]
+        if row.releasing then
+            if type(now)~="number" or not row.retryAt or now<row.retryStart or now>=row.retryAt then return false end
+        elseif not entry or entry.plate~=row.plate or entry.guid~=row.guid
+            or not witness or not witness.accepted or not witness.observed or npcHealth.alpha(region)~=0 then return false end
+    end
+    return true
+end
 local function hideOwnCaption(label)
     local row=compactLabels[label]
     if row then row.frame:Hide();if row.marker then row.marker:Hide() end end
@@ -1673,30 +1995,27 @@ local function releaseStockName(label)
     nameLease[label]=nil
     return true
 end
-local function holdStockName(label,token,plate,guid)
-    if stockBindingState(plate,token)~=true or not combatKnown() or type(label.SetAlpha)~="function"
-        or type(label.IsForbidden)=="function" and safe(label.IsForbidden,label)~=false
-        or type(label.IsProtected)=="function" and safe(label.IsProtected,label)~=false
-        or label.CanBeAccessedInContext and safe(label.CanBeAccessedInContext,label)~=true then return end
-    local wanted=clean(safe(label.GetText,label))
-    if wanted=="" then return end
-    local previous=nameLease[label]
-    local changed=previous and (previous.token~=token or previous.plate~=plate or previous.wanted~=wanted
-        or type(previous.guid)=="string" and type(guid)=="string" and previous.guid~=guid)
-    if not previous or changed then
-        if changed then nameLease[label]=nil;mutedStock[label]=nil end
-        nameLease[label]={token=token,plate=plate,wanted=wanted,guid=guid or safe(UnitGUID,token)}
-    elseif not previous.guid and type(guid)=="string" then previous.guid=guid end
-    if not nameHooked[label] and type(hooksecurefunc)=="function" then
-        nameHooked[label]=pcall(hooksecurefunc,label,"SetAlpha",function(self,alpha)
-            if not plain(alpha) or type(alpha)~="number" or not (alpha>0 and alpha<=1) then return end
-            if not combatKnown() then hideOwnCaption(self);return end
-            if not nameOwnerStillMatches(self,nameLease[self]) then return end
-            local replacement=compactLabels[self]
-            if pcall(self.SetAlpha,self,0) and safe(self.GetAlpha,self)==0 then
-                if replacement then replacement.alpha=alpha else mutedStock[self]=alpha end
-            end
-        end)
+local function nameAlphaObserver(self,alpha)
+    if not plain(alpha) or type(alpha)~="number" or not (alpha>0 and alpha<=1) then return end
+    if not combatKnown() then hideOwnCaption(self);return end
+    if not nameOwnerStillMatches(self,nameLease[self]) then return end
+    local replacement=compactLabels[self]
+    if npcHealth.setAlpha(self,0) and safe(self.GetAlpha,self)==0 then
+        if replacement then replacement.alpha=alpha else mutedStock[self]=alpha end
+    end
+end
+local function ensureNameObserver(label,stock)
+    if stock and type(AT.NQTObserveStockAlpha)=="function" then
+        local method=AT.NQTStockAlphaMethod(label,stock)
+        if not nameAlphaShared[label] or method~=nameAlphaShared[label] then
+            method=AT.NQTObserveStockAlpha(label,stock,"vendor-name",nameAlphaObserver)
+            if type(method)~="function" then return false end
+            nameAlphaShared[label]=method;nameHooked[label]=true
+        end
+    elseif not nameHooked[label] and type(hooksecurefunc)=="function" then
+        nameHooked[label]=pcall(hooksecurefunc,label,"SetAlpha",nameAlphaObserver)
+    end
+    if not nameShownHooked[label] and type(hooksecurefunc)=="function" then
         local function onShow(self) suppressStockName(self,nameLease[self]) end
         local attached=false
         if type(label.HookScript)=="function" then
@@ -1711,6 +2030,28 @@ local function holdStockName(label,token,plate,guid)
                 end)
             end
         end
+        nameShownHooked[label]=true
+    end
+    return nameHooked[label]==true
+end
+local function holdStockName(label,token,plate,guid)
+    if stockBindingState(plate,token)~=true or not combatKnown() or type(label.SetAlpha)~="function"
+        or type(label.IsForbidden)=="function" and safe(label.IsForbidden,label)~=false
+        or type(label.IsProtected)=="function" and safe(label.IsProtected,label)~=false
+        or label.CanBeAccessedInContext and safe(label.CanBeAccessedInContext,label)~=true then return end
+    local wanted=clean(safe(label.GetText,label))
+    if wanted=="" then return end
+    local previous=nameLease[label]
+    local changed=previous and (previous.token~=token or previous.plate~=plate or previous.wanted~=wanted
+        or type(previous.guid)=="string" and type(guid)=="string" and previous.guid~=guid)
+    if not previous or changed then
+        if changed then nameLease[label]=nil;mutedStock[label]=nil end
+        nameLease[label]={token=token,plate=plate,wanted=wanted,guid=guid or safe(UnitGUID,token)}
+    elseif not previous.guid and type(guid)=="string" then previous.guid=guid end
+    local stock=field(plate,"UnitFrame")
+    local exact=stock and field(stock,"name")==label and npcHealth.clears[stock]
+    if not ensureNameObserver(label,exact and stock or nil) and exact then
+        nameLease[label]=nil;return
     end
     local owner=nameLease[label]
     if owner then
@@ -1725,7 +2066,7 @@ local function muteDuplicate(label)
         or type(label.IsProtected)=="function" and safe(label.IsProtected,label)~=false then return end
     local alpha=safe(label.GetAlpha,label)
     if type(alpha)~="number" then return end
-    if alpha>0 and combatKnown() and type(label.SetAlpha)=="function" and pcall(label.SetAlpha,label,0)
+    if alpha>0 and combatKnown() and type(label.SetAlpha)=="function" and npcHealth.setAlpha(label,0)
         and safe(label.GetAlpha,label)==0 then mutedStock[label]=alpha end
 end
 local function releaseDuplicate(label)
@@ -1742,7 +2083,7 @@ local function releaseDuplicate(label)
             if owner then owner.releasing=true;nameLease[label]=owner end
             return
         end
-        local ok,result=pcall(label.SetAlpha,label,mutedStock[label])
+        local ok,result=npcHealth.setAlpha(label,mutedStock[label])
         if not ok or not plain(result) or result==false or safe(label.GetAlpha,label)~=mutedStock[label] then
             if owner then owner.releasing=true;nameLease[label]=owner end
             return
@@ -1766,6 +2107,35 @@ local function retireCompact(label,row)
     row.colorSource,row.restoreOwner,row.restorePending,row.restoreAt=nil,nil,nil,nil
     freeLabels[#freeLabels+1]=row
     compactLabels[label]=nil
+end
+-- Native ClearUnit first sets the base and child unit nil, then invokes
+-- OnUnitCleared, before the driver releases this exact stock frame.
+-- Restore only the old NPC's own exact stock name sibling receipt here;
+-- normal text/GUID reads can already be cold, but no new unit is bound.
+function npcHealth.restoreCaption(stock,plate,receipt)
+    local label=field(stock,"name")
+    if type(label)~="table" or safe(label.GetParent,label)~=stock
+        or safe(label.GetObjectType,label)~="FontString" or not combatKnown() or not cursorEditable(label,true) then return end
+    local owner=nameLease[label]
+    if not owner or owner.plate~=plate or owner.token~=receipt.token or type(receipt.guid)~="string"
+        or owner.guid~=receipt.guid then return end
+    local row=compactLabels[label]
+    if row and row.restoreOwner~=owner then return end
+    local original=row and row.alpha or mutedStock[label]
+    local alpha=npcHealth.alpha(label)
+    if alpha==nil or alpha==0 and (type(original)~="number" or original<=0 or original>1) then return end
+    owner.releasing=true
+    if row then row.frame:Hide();if row.marker then row.marker:Hide() end end
+    if alpha==0 then
+        local ok,result=npcHealth.setAlpha(label,original)
+        if not ok or not plain(result) or result==false or npcHealth.alpha(label)~=original then return end
+    end
+    if owner.hidden and safe(label.IsShown,label)==false then
+        local ok,result=pcall(label.Show,label)
+        if not ok or not plain(result) or result==false or safe(label.IsShown,label)~=true then return end
+    end
+    nameLease[label]=nil;mutedStock[label]=nil
+    if row then retireCompact(label,row) end
 end
 local function releaseCompact(label)
     local row=compactLabels[label]
@@ -1798,7 +2168,7 @@ local function releaseCompact(label)
             end
             if alpha==0 then
                 if not combatKnown() then return end
-                local ok,result=pcall(label.SetAlpha,label,row.alpha)
+                local ok,result=npcHealth.setAlpha(label,row.alpha)
                 if not ok or result==false or safe(label.GetAlpha,label)~=row.alpha then return end
             end
         end
@@ -1818,7 +2188,7 @@ local function releaseCompact(label)
             end
             if alpha==0 then
                 if not combatKnown() then return end
-                local ok,result=pcall(label.SetAlpha,label,row.alpha)
+                local ok,result=npcHealth.setAlpha(label,row.alpha)
                 if not ok or result==false then
                     if compactRestoreState(label,owner)~=false then deferRestore();return end
                 end
@@ -1924,11 +2294,24 @@ local function captionShown(row)
 end
 local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,guid)
     if not UIParent or not label or not (above or anchor or underBar or x and y) or not compactWritable(label)
-        or type(label.GetFont)~="function" or type(label.SetAlpha)~="function" then return end
+        or type(label.SetAlpha)~="function" then return end
     local caption=safe(label.GetText,label)
     if type(caption)~="string" or caption=="" then return end
+    local stock=field(plate,"UnitFrame")
+    if stock and field(stock,"name")==label and type(AT.NQTObserveStockAlpha)=="function"
+        and field(plate,"unitFrameTemplate")=="NamePlateUnitFrameTemplate" then
+        local clear=npcHealth.clearReceipt(plate,stock,token,guid)
+        if not clear or not ensureNameObserver(label,stock) then return end
+    end
     local ok,path,_,flags=pcall(label.GetFont,label)
-    if not ok or not plain(path) or not plain(flags) or type(path)~="string" then return end
+    if not ok or not plain(path) or not plain(flags) or type(path)~="string" or path==""
+        or flags~=nil and type(flags)~="string" then
+        -- Font information is cosmetic, not identity. Our independent
+        -- fixed-size NPC text can use the same known default as the
+        -- existing fallback, without borrowing restricted native data.
+        path=plain(STANDARD_TEXT_FONT) and type(STANDARD_TEXT_FONT)=="string" and STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+        flags="OUTLINE"
+    end
     flags=flags or ""
     local alpha=safe(label.GetAlpha,label)
     if type(alpha)~="number" then return end
@@ -2014,7 +2397,7 @@ local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,gu
             if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
             return
         end
-        local hidden=pcall(label.SetAlpha,label,0)
+        local hidden=npcHealth.setAlpha(label,0)
         if not hidden or safe(label.GetAlpha,label)~=0 then
             row.frame:Hide()
             if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
@@ -2186,6 +2569,16 @@ local function syncNPCRaidMarker(row,token,plate,seen,caption)
     row.marker:Show()
 end
 local captionFallback=setmetatable({},{__mode="k"})
+function npcHealth.retirePlate(plate,receipt)
+    local entry=nameEntries[receipt.token]
+    if not entry or entry.plate~=plate or entry.guid~=receipt.guid then return end
+    local fallback=captionFallback[plate]
+    if fallback then fallback.frame:Hide() end
+    local own=independentRaid[plate]
+    if own and own.marker then own.marker:Hide() end
+    -- Only NQT-owned vendor/caption art and retries, no native frame write.
+    clear(receipt.token)
+end
 local function drawFallbackCaption(plate,caption,size,bar)
     if not UIParent or caption=="" then return end
     local item=captionFallback[plate]
@@ -2231,7 +2624,7 @@ end
 local lastCompactAudit
 local function syncCompactNames()
     lastCompactAudit=safe(GetTime)
-    local seen,duplicates,raidSeen,ownedNames,captionSeen={},{},{},{},{}
+    local seen,duplicates,raidSeen,ownedNames,captionSeen,healthSeen={},{},{},{},{},{}
     local combat=safe(InCombatLockdown)
     if combat~=true and combat~=false then
         -- Unknown native lockdown is neither ordinary out-of-combat nor
@@ -2257,6 +2650,13 @@ local function syncCompactNames()
             local stock=field(e.plate,"UnitFrame")
             local editable=not combat or friendly and safe(e.plate.IsProtected,e.plate)~=true
                 and (not stock or safe(stock.IsProtected,stock)~=true)
+            local nativeDriver=NamePlateDriverFrame
+            local exactCurrent=type(nativeDriver)=="table" and plain(nativeDriver)
+                and field(e.plate,"driverFrame")==nativeDriver and field(e.plate,"unitFrameTemplate")=="NamePlateUnitFrameTemplate"
+            if exactCurrent then
+                editable=editable and (attack==true or attack==false) and cursorEditable(e.plate)
+                    and type(stock)=="table" and cursorEditable(stock)
+            end
             local npc,guid
             if editable and safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate
                 and stockBindingState(e.plate,token)==true
@@ -2272,6 +2672,7 @@ local function syncCompactNames()
                 end
                 if type(guid)=="string" then e.guid=guid end
                 local candidates={}
+                local exactHealth=friendly and npcHealth.scan(e.plate,token,guid,healthSeen)
                 local bar=friendly and stockHealthRegions(e.plate) or nil
                 local raidRow,raidCaption
                 local name=stockNameRegion(e,candidates,true)
@@ -2320,18 +2721,28 @@ local function syncCompactNames()
                         -- Suppress only NPC health artwork, never the plate
                         -- itself (which also owns quest marks and interaction).
                         -- Leave attackable neutral units, pets and players alone.
-                        if friendly then stockHealthRegions(e.plate,duplicates) end
+                        if friendly and not exactHealth then stockHealthRegions(e.plate,duplicates) end
                         raidRow,raidCaption=compactLabels[name],drawn
                     end
                 end
                 if friendly then
                     if not raidRow and backupCaptions then
                         local actual=textOnly(safe(UnitName,token))
-                        if actual==e.labelName then raidCaption=drawFallbackCaption(e.plate,actual,size,bar) end
+                        local canFallback=true
+                        if exactHealth then
+                            local raw=stock and field(stock,"name")
+                            -- A visible/unknown exact stock name cannot be
+                            -- replaced by a second caption unless its text
+                            -- is positively attributable to this NPC.
+                            if type(raw)=="table" and safe(raw.GetParent,raw)==stock
+                                and safe(raw.IsVisible,raw)~=false and safe(raw.GetAlpha,raw)~=0
+                                and clean(safe(raw.GetText,raw))~=clean(actual) then canFallback=false end
+                        end
+                        if canFallback and actual==e.labelName then raidCaption=drawFallbackCaption(e.plate,actual,size,bar) end
                         if raidCaption then
                             captionSeen[e.plate]=true
                             -- The fallback caption owns the same friendly NPC artwork.
-                            stockHealthRegions(e.plate,duplicates)
+                            if not exactHealth then stockHealthRegions(e.plate,duplicates) end
                             for label in pairs(candidates) do
                                 duplicates[label],ownedNames[label]=true,true
                                 holdStockName(label,token,e.plate,guid)
@@ -2344,6 +2755,7 @@ local function syncCompactNames()
             end
         end
     end
+    npcHealth.finish(healthSeen)
     for plate,row in pairs(captionFallback) do if not captionSeen[plate] then row.frame:Hide() end end
     for plate,row in pairs(independentRaid) do
         if not raidSeen[plate] and row.marker then row.marker:Hide() end
@@ -2371,7 +2783,7 @@ local function fastCompactNames()
     if type(now)~="number" or now~=now or now<0 or now>=math.huge or type(lastCompactAudit)~="number"
         or lastCompactAudit~=lastCompactAudit or lastCompactAudit<0 or lastCompactAudit>=math.huge
         or now<lastCompactAudit or now-lastCompactAudit>=.18
-        or not compactActive() or safe(InCombatLockdown)~=false then return false end
+        or not compactActive() or safe(InCombatLockdown)~=false or not npcHealth.stable() then return false end
     local size=number(AT.db.friendlyNPCNameSize,7,24,10)
     local seen={}
     for _,row in pairs(captionFallback)do
@@ -2535,8 +2947,10 @@ local function update(token)
             if not entry or entry.plate~=plate or (name~="" and name~=entry.labelName)
                 or type(guid)=="string" and type(entry.guid)=="string" and guid~=entry.guid then
                 nameEntries[token]={plate=plate,labelName=name,guid=guid}
-                syncVendorPoll()
             end
+            -- The ordinary delayed same-NPC retry is also a recovery
+            -- opportunity for a declined/lost own poll script receipt.
+            syncVendorPoll()
         end
     end
     local npc,guid=isNPC(token)
@@ -2943,14 +3357,14 @@ function AT.InitVendorIcons()
             clickElapsed=clickElapsed+dt
             if clickElapsed>=.08 then clickElapsed=0;syncClickButtons() end
         end
-        if next(nameEntries) or next(compactLabels) or next(mutedStock) then
+        if next(nameEntries) or next(compactLabels) or next(mutedStock) or next(npcHealth.leases) then
             nameElapsed=nameElapsed+dt
             if nameElapsed>=.045 then
                 nameElapsed=0
                 if not fastCompactNames() then syncCompactNames() end
             end
         end
-        syncVendorPoll()
+        syncVendorPoll(true)
         if not active() or not next(overlays) then return end
         elapsed=elapsed+dt
         if elapsed<.4 then return end
@@ -2960,7 +3374,8 @@ function AT.InitVendorIcons()
     eventFrame:SetScript("OnEvent",function(_,event,token)
         if event=="NAME_PLATE_UNIT_ADDED" then added(token)
         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then
-            if pendingInteraction and pendingInteraction.unit==token then cancelInteraction();syncVendorEvents() end
+            if pendingInteraction and pendingInteraction.unit==token then cancelInteraction(pendingInteraction);syncVendorEvents() end
+            if pendingFriend and pendingFriend.unit==token then cancelInteraction(pendingFriend);syncVendorEvents() end
             for icon,r in pairs(questCursorReceipts) do if r.unit==token then questCursorReceipts[icon]=nil end end
             for soft,r in pairs(stockQuestWitness) do if r.unit==token then stockQuestWitness[soft]=nil end end
             clear(token)
@@ -2973,7 +3388,11 @@ function AT.InitVendorIcons()
             if not applying and plain(token) and type(token)=="string" then
                 local get=C_CVar and C_CVar.GetCVar or GetCVar
                 if pendingInteraction and token:lower()=="softtargeticoninteract"
-                    and safe(get,"SoftTargetIconInteract")~=pendingInteraction.value then cancelInteraction();syncVendorEvents() end
+                    and safe(get,"SoftTargetIconInteract")~=pendingInteraction.value then cancelInteraction(pendingInteraction);syncVendorEvents() end
+                if token:lower()=="softtargeticonfriend" then
+                    if pendingFriend and safe(get,"SoftTargetIconFriend")~=pendingFriend.value then cancelInteraction(pendingFriend) end
+                    syncAvailability();syncVendorEvents()
+                end
                 for key in pairs(duplicateKeys) do
                     if token:lower()==key:lower() and not duplicateEventSpent[key]
                         and safe(get,key)=="1" and safe(InCombatLockdown)~=true then
@@ -2987,6 +3406,8 @@ function AT.InitVendorIcons()
             rearmClickSetup()
             syncAvailability()
             local pending=pendingInteraction
+            if pending and pending.paused then safe(pending.repaint) end
+            pending=pendingFriend
             if pending and pending.paused then safe(pending.repaint) end
             syncCompactNames()
             if not active() and clickInUse>0 then syncClickButtons() end

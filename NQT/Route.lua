@@ -4499,6 +4499,128 @@ end
 function watchedSwitch.directBearing()
     watchedSwitch.bearing,watchedSwitch.bearingFailure=nil,nil
 end
+-- A confirmed short automatic chart gap retires ink, not the already
+-- solved local dry path. It can be reused only after the same exact
+-- native objective and route/provider owners are independently restored.
+function padOpenWake.captureAutoChartHold(rank,quest,source,oldPaint,nav)
+    local snap=oldPaint and oldPaint.snapshot
+    local path,goal=snap and snap.path,snap and snap.selected
+    if not (rank and snap and snap.quest==quest and oldPaint.status=="routed"
+        and oldPaint.faction==routeFaction() and ordinary(goal) and type(goal)=="table" and oldPaint.map==goal.map
+        and source=="nearby" and not (scopeTurnIn or scopeGuide or scopeWaypoint)
+        and ordinary(path) and type(path)=="table" and path==currentPath and path.current71542Graph==true and path.roadAware==false
+        and not (path.caveLayered or path.explicit71427 or path.sw71542 or path.verifiedDryFeeder
+            or path.durotarFloorArc or path.teldrassilFloorArc or path.coldForwardWaypoint
+            or path.continentProjectionCarrier or path.openMapCrossZoneProjection)
+        and sameColdQuestPath(path,goal,goal) and ordinary(goal.destinationEvidence) and goal.destinationEvidence=="native-objective"
+        and ordinary(C_Map) and ordinary(C_QuestLog) and ordinary(C_SuperTrack)) then return end
+    local maps,log=C_Map,C_QuestLog
+    return {rank=rank,quest=quest,source=source,path=path,points=path.waypoints,costs=path.cumulativeYards,
+        yards=path.yards,goal={map=goal.map,x=goal.x,y=goal.y},nav=nav,owner=AT.char,settings=AT.db,
+        maps=maps,log=log,stock=C_SuperTrack,best=maps.GetBestMapForUnit,info=maps.GetMapInfo,
+        position=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,inverse=maps.GetMapPosFromWorldPos,
+        body=UnitPosition,general=log.GetNextWaypoint,scoped=log.GetNextWaypointForMap,
+        resolve=AT.GetFocusedQuestRouteTargets,faction=oldPaint.faction}
+end
+
+function padOpenWake.sameAutoChartHold(h,quest,source,nav)
+    local maps,log=h.maps,h.log
+    return h.quest==quest and h.source==source and source=="nearby" and h.path==currentPath
+        and rawequal(h.points,h.path.waypoints) and rawequal(h.costs,h.path.cumulativeYards)
+        and h.yards==h.path.yards and h.faction==routeFaction()
+        and rawequal(h.nav,nav) and rawequal(h.owner,AT.char) and rawequal(h.settings,AT.db)
+        and rawequal(maps,C_Map) and rawequal(log,C_QuestLog) and rawequal(h.stock,C_SuperTrack)
+        and rawequal(h.best,maps.GetBestMapForUnit) and rawequal(h.info,maps.GetMapInfo)
+        and rawequal(h.position,maps.GetPlayerMapPosition) and rawequal(h.forward,maps.GetWorldPosFromMapPos)
+        and rawequal(h.inverse,maps.GetMapPosFromWorldPos) and rawequal(h.body,UnitPosition)
+        and rawequal(h.general,log.GetNextWaypoint) and rawequal(h.scoped,log.GetNextWaypointForMap)
+        and rawequal(h.resolve,AT.GetFocusedQuestRouteTargets)
+end
+
+function padOpenWake.resumeAutoChartHold(h,quest,source,nav)
+    if not padOpenWake.sameAutoChartHold(h,quest,source,nav) then return false end
+    local function off(fn,...)
+        local v=call(fn,...)
+        return ordinary(v) and v==false
+    end
+    local raw,held,ready=call(h.best,"player"),call(h.log.IsOnQuest,quest),call(AT.IsQuestTurnInNavigation,quest)
+    if not finite(raw) or raw~=h.goal.map or not off(AT.HasPriorityWaypoint)
+        or not ordinary(held) or held~=true or not ordinary(ready) or ready==true then return false end
+    local goal=h.goal
+    local prior=h.rank and h.rank.chart
+    local ok,x,y,z,w=pcall(h.body,"player")
+    local suspended=call(AT.GetWalkingTravelSuspension)
+    if not (prior and ok and finite(x) and finite(y) and finite(z) and z~=0 and finite(w)
+        and w==prior.w and (x-prior.x)^2+(y-prior.y)^2<=30^2 and math.abs(z-prior.z)<=8
+        and ordinary(suspended) and suspended==nil and off(IsIndoors) and off(IsInInstance)
+        and off(IsSwimming) and off(IsFlying) and off(IsFalling)
+        and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player")
+        and off(UnitIsDeadOrGhost,"player")) then return false end
+    local pos=call(h.position,goal.map,"player")
+    if not ordinary(pos) or not pos then return false end
+    local u,v=call(pos.GetXY,pos)
+    local world,physical=call(h.forward,goal.map,pos)
+    if not ordinary(physical) or not physical then return false end
+    local X,Y=call(physical.GetXY,physical)
+    if not (frac(u,v) and (u~=0 or v~=0) and finite(world) and world==w and finite(X) and finite(Y)
+        and (X-x)^2+(Y-y)^2<=1) then return false end
+    local dry=call(AT.CheckPublishedDryWalk,h.path,quest,{map=goal.map,x=u,y=v})
+    if not ordinary(dry) or dry~=true then return false end
+    local m,x,y=call(h.general,quest)
+    local a,b=call(h.scoped,quest,goal.map)
+    if not (finite(m) and m==goal.map and frac(x,y) and x==goal.x and y==goal.y
+        and frac(a,b) and a==x and b==y
+        and off(AT.IsCompletedNativeQuestObjectivePoint,quest,m,x,y)) then return false end
+    local ok,id,points,_,authority=pcall(h.resolve,goal.map)
+    if not (ok and finite(id) and id==quest and ordinary(points) and type(points)=="table" and #points==1
+        and ordinary(authority) and type(authority)=="table" and rawequal(authority,points[1])
+        and finite(authority.map) and finite(authority.x) and finite(authority.y)
+        and authority.map==goal.map and authority.x==goal.x and authority.y==goal.y
+        and ordinary(authority.destinationEvidence) and authority.destinationEvidence=="native-objective") then return false end
+    local q,kind=call(nav)
+    local chart=call(h.best,"player")
+    return finite(q) and q==quest and ordinary(kind) and kind==source
+        and finite(chart) and chart==goal.map and padOpenWake.sameAutoChartHold(h,quest,source,nav)
+end
+
+function padOpenWake.handleAutoChartHold(quest,origin,source,old,oldSource,oldPaint)
+    local chartHold=padOpenWake.autoChartHold
+    if ordinary(quest) and quest==nil and ordinary(origin) and origin==nil then
+        local q,kind,rank=call(AT.GetAutomaticChartGapRouteOwner)
+        if finite(q) and q==old and ordinary(kind) and kind=="nearby" and oldSource==kind
+            and ordinary(rank) and type(rank)=="table" then
+            if not chartHold then chartHold=padOpenWake.captureAutoChartHold(rank,q,kind,oldPaint,source) end
+            if chartHold and rawequal(rank,chartHold.rank)
+                and padOpenWake.sameAutoChartHold(chartHold,q,kind,source) then
+                padOpenWake.autoChartHold=chartHold
+                -- No canvas, target, distance or stock-arrow suppression
+                -- survives this private receipt. The signed solver path
+                -- and scope only remain available for a later re-proof.
+                painted,metadata,arrival,worldRetread,taskArrivalAt=nil,nil,nil,nil,nil
+                lastWalkAt,lastWalkMap,projectionWaitAt=nil,nil,nil
+                newFocusPose,handedOffPose,indoorAuto,exteriorWake,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil,nil,nil,nil
+                watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
+                setTaxiRouteReceipts(nil);setIndoorPinReceipt(nil);setVehiclePinReceipt(nil)
+                routeStatus,statusQuest="position",nil
+                hide();return true,false
+            end
+        end
+    end
+    local retireChartHold
+    if chartHold then
+        padOpenWake.autoChartHold=nil
+        if finite(quest) and ordinary(origin) and padOpenWake.resumeAutoChartHold(chartHold,quest,origin,source) then
+            -- Reproject the real path against the current chart after its
+            -- exact native point was independently recovered.
+            currentProjectionMap=nil
+        else retireChartHold=true end
+    end
+    return false,retireChartHold
+end
+
+watchedSwitch.handleAutoChartHold=padOpenWake.handleAutoChartHold
+function watchedSwitch.clearAutoChartHold() padOpenWake.autoChartHold=nil end
+
 local function draw(diagnostic)
     watchedSwitch.emptyCredit=nil
     if watchedSwitch.pending and not watchedSwitch.fresh(watchedSwitch.pending) then watchedSwitch.pending=nil end
@@ -4519,6 +4641,7 @@ local function draw(diagnostic)
     -- still has its own player, target, chart and terrain witnesses.
     if not (AT.db and AT.db.enabled ~= false and AT.db.showQuestRoute ~= false) then
         worldRetread,delayedTaxiChart,delayedSelectedTaxi=nil,nil,nil
+        watchedSwitch.clearAutoChartHold()
         if AT.CancelQuestWalking then AT.CancelQuestWalking() end
         arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost = nil,nil,nil,nil,nil,nil
         lastWalkAt,lastWalkMap=nil,nil
@@ -4548,6 +4671,8 @@ local function draw(diagnostic)
     local source=AT.GetWalkingNavigationID or AT.GetQuestNavigationID or AT.GetFocusedQuestID
     local quest,origin=call(source)
     local old,oldSource,oldPaint,oldPose=scopeQuest,selectionSource,painted,newFocusPose
+    local held,retireChartHold=watchedSwitch.handleAutoChartHold(quest,origin,source,old,oldSource,oldPaint)
+    if held then return end
     -- The HUD can take and release the same ID without changing its role
     -- flags. Only the selected owner can supply a Stormwind objective.
     local swSwitch=finite(quest) and quest==scopeQuest and oldSource~=origin
@@ -4557,7 +4682,7 @@ local function draw(diagnostic)
     local waypoint=origin=="waypoint"
     local turnIn=not waypoint and quest and AT.IsQuestTurnInNavigation and AT.IsQuestTurnInNavigation(quest) or false
     local guide=origin=="guide"
-    if swSwitch or quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
+    if retireChartHold or swSwitch or quest~=scopeQuest or turnIn~=scopeTurnIn or guide~=scopeGuide or waypoint~=scopeWaypoint then
         watchedSwitch.pending,watchedSwitch.wake,watchedSwitch.list=nil,nil,nil
         -- Only the exact new native selection can carry its own proof
         -- through retiring the old quest. Neither the old path nor its
@@ -5003,12 +5128,25 @@ function padOpenWake.routePaintFailed(err)
     call(AT.HideWorldQuestRoute,"position unavailable")
     call(AT.UpdateVisibleRouteModeLease,nil,padOpenWake.stockChartProof)
 end
+function padOpenWake.finishRetiredNativeRefresh(epoch,perf)
+    if epoch==padOpenWake.nativeRetireEpoch then return false end
+    -- A native update can be delivered by a native callback while a
+    -- previous draw is on the stack. Never let that old stack restore
+    -- its private path, overlay, meter, ferry card, or arrow afterward.
+    call(AT.CancelIntegratedTransit)
+    stopRoute()
+    routeStatus="position"
+    if perf then call(AT.PerfEnd,"Quest route",perf) end
+    return true
+end
 function padOpenWake.refreshBody(periodic,diagnostic)
+    local nativeEpoch=padOpenWake.nativeRetireEpoch
     if padOpenWake.pending then padOpenWake.clear() end
     lastRefreshAt=call(GetTime)
     local perf=call(AT.PerfBegin)
     distanceSource,drawFailure,watchedSwitch.travelCardDraw=nil,nil,nil
     local ok,err,blockedOwner,blockedEpoch,blockedPin = pcall(draw,diagnostic)
+    if padOpenWake.finishRetiredNativeRefresh(nativeEpoch,perf) then return end
     local cardDraw=ok and watchedSwitch.travelCardDraw
     watchedSwitch.travelCardDraw=nil
     if not ok then
@@ -5030,6 +5168,7 @@ function padOpenWake.refreshBody(periodic,diagnostic)
     else pcall(drawMeter,yards,estimated,direct,nearUnverified,blockedUnverified,serviceDirection) end
     pcall(padOpenWake.meterCoexistence)
     pcall(updateStockQuestArrow)
+    if padOpenWake.finishRetiredNativeRefresh(nativeEpoch,perf) then return end
     -- Share one same-pulse visibility read. Only terminal idle consumers
     -- can omit their otherwise unused quest fallback, not their pin reads.
     local idle=periodic and routeStatus=="no_quest" and statusQuest==nil and mapRoute==nil
@@ -5063,6 +5202,7 @@ function padOpenWake.refreshBody(periodic,diagnostic)
         end
         if not mapOK and AT.HideWorldQuestRoute then pcall(AT.HideWorldQuestRoute) end
     end
+    if padOpenWake.finishRetiredNativeRefresh(nativeEpoch,perf) then return end
     watchedSwitch.finishCityApproach()
     if mapRoute and mapRoute.path and mapRoute.path.sw71542
         and call(AT.CheckSW71542,mapRoute.path,1453)~=true then
@@ -5172,7 +5312,7 @@ local function wantRoute()
 end
 
 stopRoute=function()
-    padOpenWake.taxiIdle,padOpenWake.taxiMemoryRide=nil,nil
+    padOpenWake.taxiIdle,padOpenWake.taxiMemoryRide,padOpenWake.autoChartHold=nil,nil,nil
     swNotice.watchBoarding(false)
     if AT.RevokeSW71542 then AT.RevokeSW71542() end
     watchedSwitch.emptyCredit=nil
@@ -6820,6 +6960,14 @@ function AT.InitQuestRoute()
     local manualChartWake,otherNormalEvent,vehicleExitWake,vehicleChartWake
     local selectedTaxiEvents={await=awaitingSelectedTaxiChart,awaitMarker=awaitingSelectedTaxiMarker,
         exterior=exteriorProof,captureSwitch=selectedQuestSwitch,applySwitch=currentSelectedQuestSwitch,watch=watchedSwitch}
+    function selectedTaxiEvents.retireNativePin()
+        if scopeWaypoint or scopeGuide or statusQuest==-1 then
+            padOpenWake.nativeRetireEpoch=(padOpenWake.nativeRetireEpoch or 0)+1
+            call(AT.CancelIntegratedTransit)
+            stopRoute()
+            routeStatus="position"
+        end
+    end
     function selectedTaxiEvents.canSettleNativePin()
     return scopeWaypoint and selectionSource=="waypoint" and statusQuest==-1
         and (routeStatus=="provider_missing" or routeStatus=="objective_missing") and not painted and not currentPath
@@ -7300,8 +7448,16 @@ function AT.InitQuestRoute()
             if taxiManual then setTaxiRouteReceipts(taxiAuto,nil) end
             if indoorManual then setIndoorPinReceipt(nil) end
             if vehicleManual then setVehiclePinReceipt(nil) end
-            selectedTaxiEvents.withNativePinPlacement=call(AT.RevokeStationaryNativePinHold,
+            local placement,retire=call(AT.RevokeStationaryNativePinHold,
                 ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil)
+            selectedTaxiEvents.withNativePinPlacement=placement
+            if retire==true then
+                -- Retire old route ownership and every drawable/callback
+                -- synchronously, before yielding to the coalesced paint.
+                -- This is internal visual/solver state only; never clear a
+                -- native pin. A fresh pin/quest must prove its own route.
+                selectedTaxiEvents.retireNativePin()
+            end
             if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
             call(AT.OnPinnedTravelNativeWaypointChanged)
         end

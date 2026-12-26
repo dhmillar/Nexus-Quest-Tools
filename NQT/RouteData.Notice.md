@@ -422,9 +422,10 @@ archive and source hashes, static centered single-surface records,
 signed dry adjacency, current exact component labels, matching
 historical shaft and animation endpoints, and the destination chart
 bounds. Reproduce from the official archive and exact factual source
-exports using:
+exports using the 1.5.2380 archive (the two previously derived Thunder Bluff
+rows remain byte identical in the enlarged source table below):
 
-    python RouteData.PublicLiftApproaches71619.py NQT-1.5.2372.zip TransportAnimation.csv transit.json lift_boarding.csv UiMap.csv UiMapAssignment.csv NQTPublicLiftApproaches71619.lua
+    python RouteData.PublicLiftApproaches71619.py NexusQuestTools-1.5.2380-forever.zip TransportAnimation.csv transit.json lift_boarding.csv UiMap.csv UiMapAssignment.csv NQTPublicLiftApproaches71619.lua
 
 The runtime still must validate the selected native target, faction,
 exact current chart and body height, source node and dry-ground path
@@ -433,6 +434,39 @@ location and elevation before replanning. It cannot infer boarding,
 ride completion, an optimal complete route, an ETA, or a connection
 across the unmodeled moving lift. No client files or third-party
 transport runtime are included. No live game-client test is claimed.
+
+## Public Freewind Post same-chart lift dry vicinities (71619 only)
+
+The same public-lift source generator now also validates the two Freewind
+Post shafts in Thousand Needles (native chart 1441). Both ends share a
+chart but the exact static graph labels are distinct (471 lower, 4154
+upper). The exact current `1.5.2380` ZIP SHA-256 is
+`1a54cb89de57b139bbe69fc8584207a989fca12fbe605737f8c231a0f6bfa4eb`.
+The three pinned historical/current factual publications and UiMap exports
+above are unchanged and independently hashed. The current TransportAnimation
+tracks 11898 and 11899 have vertical ranges 129.300 and 129.554 yards;
+pinned historical spawn GUIDs 16875/16877 at Freewind are distinguished
+from the same object IDs at Great Lift by the exact shaft coordinates.
+The prior 71346 boarded-lip records independently corroborate shaft
+ownership and height. The newly selected eight total lift dry nodes
+(including four retained Thunder Bluff nodes) are ordinary current exact
+centered terrain cells, not moving-platform coordinates or new graph edges.
+Freewind's four cells are 11.91–20.67 yards from historical shaft anchors.
+Great Lift is not added: its sampled current upper and lower candidates
+share component 471 and do not establish a disconnected-floor lift route.
+
+Reproduce the complete now-four-pair table using the exact current archive:
+
+    python RouteData.PublicLiftApproaches71619.py NexusQuestTools-1.5.2380-forever.zip TransportAnimation.csv transit.json lift_boarding.csv UiMap.csv UiMapAssignment.csv NQTPublicLiftApproaches71619.lua
+
+The planner must positively prove direct-ground disconnection, exactly
+match current dry source/target components, and solve both ground portions
+with the native direction-aware provider before it may suggest a walk to
+a lift vicinity. It displays no lift ride or total journey timing, and
+never claims a lift traversal. Only a positively observed current native
+physical body at the distinct dry arrival component (not a chart-change,
+unknown/zero altitude, or moving lift), authorizes replanning from the
+current physical location. The user boards manually.
 
 ## Public Darnassus / Rut'theran portal dry vicinities (71619 only)
 

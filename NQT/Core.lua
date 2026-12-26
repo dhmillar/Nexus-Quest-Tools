@@ -135,6 +135,177 @@ local function startupWrite(fn,...)
     local ok,value=pcall(fn,...)
     return ok and ordinary(value) and value~=false
 end
+-- One NQT-only secure pool-clear observer per exact native stock frame.
+-- The native nameplate frame pool is reused for players, pets and NPCs.
+-- Independent module-specific secure wrappers can otherwise make another
+-- NQT module reject the same legitimately observed native method.
+local nativeStockClear=setmetatable({},{__mode="k"})
+local function nativeClearMethod(stock,original)
+    if not ordinary(stock) or type(stock)~="table" or not ordinary(original) or type(original)~="function" then return end
+    local mixin=NamePlateUnitFrameMixin
+    if not ordinary(mixin) or type(mixin)~="table" then return end
+    local native,known=startupRead(function()return mixin.OnUnitCleared end)
+    if not known or native~=original then return end
+    local forbidden,forbiddenOK=startupRead(function()return stock.IsForbidden end)
+    local protected,protectedOK=startupRead(function()return stock.IsProtected end)
+    if not forbiddenOK or not protectedOK or startupRead(forbidden,stock)~=false
+        or startupRead(protected,stock)~=false then return end
+    local access,read=startupRead(function()return stock.CanBeAccessedInContext end)
+    if not read or access~=nil and startupRead(access,stock)~=true then return end
+    if type(issecurevariable)=="function" and startupRead(issecurevariable,stock,"OnUnitCleared")~=true then return end
+    local method,methodOK=startupRead(function()return stock.OnUnitCleared end)
+    if not methodOK or type(method)~="function" then return end
+    local receipt=nativeStockClear[stock]
+    if receipt and receipt.accepted and receipt.original==original and receipt.current==method then return method,receipt end
+    if method==original then
+        -- Positive native reset retires any old wrapper and its callbacks.
+        if receipt and (receipt.accepted or receipt.original~=original or receipt.current~=method) then
+            nativeStockClear[stock]=nil
+        end
+        return method
+    end
+end
+function AT.NQTNativeStockClearMethod(stock,original)
+    local method=nativeClearMethod(stock,original)
+    return method
+end
+function AT.NQTObserveStockClear(stock,original,owner,callback)
+    if owner~="friendly" and owner~="pet" and owner~="vendor" or type(callback)~="function" then return end
+    local method,receipt=nativeClearMethod(stock,original)
+    if not method then return end
+    if receipt then receipt.callbacks[owner]=callback;return method end
+    local provider=hooksecurefunc
+    if not ordinary(provider) or type(provider)~="function" then return end
+    local old=nativeStockClear[stock]
+    local now=startupRead(GetTime)
+    local timeKnown=type(now)=="number" and now==now and now>=0 and now<math.huge
+    local same=old and old.original==original and old.current==method and old.provider==provider
+    if same and (old.attempts>=4 or not timeKnown
+        or old.retryAt and old.started and now>=old.started and now<old.retryAt) then return end
+    local attempts=same and old.attempts+1 or 1
+    receipt={original=original,current=method,provider=provider,attempts=attempts,
+        started=timeKnown and now or nil,retryAt=timeKnown and now+2^(attempts-1) or nil,callbacks={}}
+    nativeStockClear[stock]=receipt
+    local ok,result=pcall(provider,stock,"OnUnitCleared",function(self)
+        if not ordinary(self) or self~=stock or nativeStockClear[stock]~=receipt or not receipt.accepted
+            or nativeClearMethod(stock,original)~=receipt.current then return end
+        -- Every subscribed module still proves its own current cleared unit,
+        -- attachment, alpha and protection state before any restoration.
+        for _,key in ipairs({"pet","vendor","friendly"})do
+            local observer=receipt.callbacks[key]
+            if observer then pcall(observer,self) end
+        end
+    end)
+    local installed,readable=startupRead(function()return stock.OnUnitCleared end)
+    if readable and type(installed)=="function" then receipt.current=installed end
+    if not ok or not ordinary(result) or result~=nil and result~=true or not readable or type(installed)~="function"
+        or type(issecurevariable)=="function" and startupRead(issecurevariable,stock,"OnUnitCleared")~=true then return end
+    receipt.accepted=true;receipt.callbacks[owner]=callback
+    return installed
+end
+-- One NQT observer per exact native stock alpha surface. This only
+-- subscribes to ordinary attached native art with a positively observed
+-- stock pool-clear receipt. Never adopt a later unknown callable as one
+-- of our observers; a positive return to the original callable resets it.
+local nativeStockAlpha=setmetatable({},{__mode="k"})
+local function nativeAlphaSurface(region,stock,restoring)
+    if not ordinary(region) or type(region)~="table" or not ordinary(stock) or type(stock)~="table" then return end
+    local mixin=NamePlateUnitFrameMixin
+    if not ordinary(mixin) or type(mixin)~="table" then return end
+    local original,known=startupRead(function()return mixin.OnUnitCleared end)
+    if not restoring then
+        local _,clear=nativeClearMethod(stock,known and original)
+        if not clear then return end
+    end
+    local current=region
+    local attached=current==stock
+    for _=1,5 do
+        if attached then break end
+        local get,read=startupRead(function()return current.GetParent end)
+        local parent=read and startupRead(get,current)
+        if not parent or type(parent)~="table" or parent==current then return end
+        current=parent;attached=current==stock
+    end
+    if not attached then return end
+    local forbidden,forbiddenOK=startupRead(function()return region.IsForbidden end)
+    local protected,protectedOK=startupRead(function()return region.IsProtected end)
+    local getType,typeOK=startupRead(function()return region.GetObjectType end)
+    local kind=typeOK and startupRead(getType,region)
+    if not forbiddenOK or not protectedOK or startupRead(forbidden,region)~=false
+        or (protected~=nil and startupRead(protected,region)~=false
+            or protected==nil and kind~="Texture" and kind~="FontString") then return end
+    local access,read=startupRead(function()return region.CanBeAccessedInContext end)
+    if not read or access~=nil and startupRead(access,region)~=true then return end
+    if type(issecurevariable)=="function" and startupRead(issecurevariable,region,"SetAlpha")~=true then return end
+    local method,methodOK=startupRead(function()return region.SetAlpha end)
+    if not methodOK or type(method)~="function" then return end
+    return method
+end
+function AT.NQTStockAlphaMethod(region,stock)
+    local method=nativeAlphaSurface(region,stock)
+    local receipt=method and nativeStockAlpha[region]
+    if receipt and receipt.accepted and receipt.stock==stock and receipt.current==method then return method end
+end
+-- Restoration never calls a replaced/unknown setter merely because
+-- NQT previously owned alpha zero. A known native original or the exact
+-- positively accepted shared callable remains eligible; the individual
+-- module still proves the same current owner or exact pool clear.
+function AT.NQTStockAlphaRestoreMethod(region)
+    if not ordinary(region) or type(region)~="table" then return nil,true end
+    local receipt=nativeStockAlpha[region]
+    if not receipt then return nil,false end
+    local method=nativeAlphaSurface(region,receipt.stock,true)
+    if method and (method==receipt.original or receipt.accepted and method==receipt.current) then return method,true end
+    return nil,true
+end
+function AT.NQTObserveStockAlpha(region,stock,owner,callback)
+    if owner~="friendly" and owner~="pet-own" and owner~="pet-named"
+        and owner~="vendor-health" and owner~="vendor-name" or type(callback)~="function" then return end
+    local method=nativeAlphaSurface(region,stock)
+    if not method then return end
+    local prior=nativeStockAlpha[region]
+    if prior then
+        if prior.stock~=stock then return end
+        if prior.accepted and prior.current==method then prior.callbacks[owner]=callback;return method end
+        if prior.original~=method then return end -- foreign/replaced wrapper, including ambiguous failed install
+        if prior.accepted then nativeStockAlpha[region]=nil;prior=nil end
+    end
+    local provider=hooksecurefunc
+    if not ordinary(provider) or type(provider)~="function" then return end
+    local now=startupRead(GetTime)
+    local timeKnown=type(now)=="number" and now==now and now>=0 and now<math.huge
+    local same=prior and prior.provider==provider and prior.original==method
+    if same and (prior.attempts>=4 or not timeKnown
+        or prior.retryAt and prior.started and now>=prior.started and now<prior.retryAt) then return end
+    local attempts=same and prior.attempts+1 or 1
+    local receipt={stock=stock,original=method,current=method,provider=provider,attempts=attempts,
+        started=timeKnown and now or nil,retryAt=timeKnown and now+2^(attempts-1) or nil,callbacks={}}
+    nativeStockAlpha[region]=receipt
+    local ok,result=pcall(provider,region,"SetAlpha",function(self,value)
+        if not ordinary(self) or self~=region or nativeStockAlpha[region]~=receipt or not receipt.accepted
+            or AT.NQTStockAlphaMethod(region,stock)~=receipt.current then return end
+        receipt.observed=true
+        for _,key in ipairs({"pet-own","pet-named","vendor-health","vendor-name","friendly"})do
+            local observer=receipt.callbacks[key]
+            if observer then pcall(observer,self,value) end
+        end
+    end)
+    local installed,readable=startupRead(function()return region.SetAlpha end)
+    if readable and type(installed)=="function" then receipt.current=installed end
+    if not ok or not ordinary(result) or result~=nil and result~=true or not readable or type(installed)~="function"
+        or type(issecurevariable)=="function" and startupRead(issecurevariable,region,"SetAlpha")~=true then return end
+    -- Unlike pool ClearUnit (which must never be invoked by an addon),
+    -- the exact ordinary alpha observer can be proved with a harmless
+    -- same-value native write before any visual lease is authorized.
+    local value,alphaOK=startupRead(region.GetAlpha,region)
+    if not alphaOK or type(value)~="number" or not (value>=0 and value<=1) then return end
+    receipt.accepted=true
+    local wrote,result=pcall(installed,region,value)
+    if not wrote or not ordinary(result) or result==false or not receipt.observed
+        or startupRead(region.GetAlpha,region)~=value then receipt.accepted=false;return end
+    receipt.callbacks[owner]=callback
+    return installed
+end
 function AT.Say(message)
     if not ordinary(message) or not ordinary(DEFAULT_CHAT_FRAME) or not DEFAULT_CHAT_FRAME then return end
     -- Native chat/text failure is not a reason to stop unrelated setup.

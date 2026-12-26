@@ -217,8 +217,16 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
         -- zero/unknown/contradictory altitude or show its old direction.
         -- A fresh positive current floor starts a new native-owned job.
         if call(AT.IsFixedTransferDryPose,p)~=true then return end
-        if s.fixedSourceHold and (p.map==s.fixedBoardMap or p.map==s.fixedLandMap)
-            and call(AT.IsFixedTransitSourceReady,s.fixedTransferKind)~=true then return end
+        if s.fixedSourceHold and (p.map==s.fixedBoardMap or p.map==s.fixedLandMap) then
+            if call(AT.IsFixedTransitSourceReady,s.fixedTransferKind)~=true then return end
+            -- A same-chart lift also requires a restored exact-layer
+            -- source label; availability of the ordinary dry resolver
+            -- alone cannot trigger repeated failed probes.
+            if s.fixedSameChartLift then
+                local dry=call(AT.GetTransitTaxiDryStand,p,true)
+                if not dry or not finite(dry.component) or dry.component<=0 then return end
+            end
+        end
         stop();s=nil;lastCheck=nil
     end
     -- A committed approach remains immutable during normal path trim.
@@ -235,7 +243,8 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
         -- privately suspend the old departure, rather than treating a
         -- zero-Z placeholder as an ordinary route displacement.
         local fixedArrival=popup and popup.approachOnly and (popup.kind=="lift" or popup.kind=="portal")
-            and popup.land and popup.board and p.map==popup.land.map and p.map~=popup.board.map
+            and popup.land and popup.board and p.map==popup.land.map and (p.map~=popup.board.map
+                or s.fixedSameChartLift and call(AT.IsFixedTransferDryPose,p)~=true)
         if moved and leg and leg.kind=="walk" and popup and popup.stage=="approach" and not fixedArrival then
             stop();s=nil;lastCheck=nil
         end
@@ -317,6 +326,7 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
             local transfer=type(result.legs)=="table" and result.legs[2]
             if type(transfer)=="table" and (transfer.kind=="lift" or transfer.kind=="portal") then
                 s.fixedTransferKind=transfer.kind
+                s.fixedSameChartLift=result.sameChartLift==true
                 s.fixedBoardMap=transfer.from and transfer.from.map
                 s.fixedLandMap=transfer.to and transfer.to.map
             end

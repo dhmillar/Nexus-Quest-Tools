@@ -2432,7 +2432,7 @@ end
 -- Exact native taxi-node footprint only: no nearest-cell guess. A
 -- known taxi directory point may be serialized as its one represented
 -- dry source cell, preserving the actual native booking endpoint separately.
-function AT.GetTransitTaxiDryStand(point)
+function AT.GetTransitTaxiDryStand(point,withExactComponent)
     if not worldOK() or not pointOK(point) or not ordinaryRouteChart(point.map) then return end
     local info=call(C_Map.GetMapInfo,point.map)
     if not info or info.mapType~=3 then return end
@@ -2450,6 +2450,15 @@ function AT.GetTransitTaxiDryStand(point)
     local result=inverse(w,n.x,n.y,point.map)
     if not result then return end
     result.z,result.layer,result.name,result.id=n.z,n.layer,point.name,point.id
+    -- Same-chart lift approaches need independent proof that both ends
+    -- are on the signed exact (not layer-collapsed) component. The normal
+    -- taxi/portal dry resolver does not pay for this optional label.
+    if withExactComponent==true then
+        local receipt=connectivityReceipt(D,n)
+        local reader,id=exactReceipt(receipt)
+        if not reader or not finite(id) then return end
+        result.component=id
+    end
     return result
 end
 
@@ -2480,10 +2489,31 @@ function AT.IsTransitDryStandReached(stand)
     return D.edgePolicy(target.x,target.y,target.x,target.y)==true
 end
 
+-- The actual dry approach can cross a signed layered walkway before
+-- reaching the unambiguous lift vicinity. Do not suspend the same
+-- journey merely because that already-proven intermediate cell is not
+-- itself a permissible taxi/transport landing. This grants no new
+-- endpoint or floor transition and is valid only on the current path.
+function AT.IsSameChartLiftWalkingPose(stand,routeKey,jobID)
+    local ctx=done
+    if not ctx or not ctx.transitKey or ctx.transitKey~=routeKey or ctx.transitJob~=jobID
+        or not pointOK(stand) or not pointOK(ctx.selected) or ctx.selected.map~=stand.map
+        or ctx.selected.x~=stand.x or ctx.selected.y~=stand.y or ctx.selected.z~=stand.z
+        or ctx.selected.layer~=stand.layer or not owns(ctx) or not targetCurrent(ctx)
+        or ctx.cachedGeometry and not sameProjectionProvider(ctx.cachedGeometry) then return false end
+    local D,x,y,z,w,side,raw,map=sample()
+    if D~=ctx.D or w~=ctx.world or side~=ctx.side or raw~=map or map~=stand.map
+        or not finite(z) or z==0 or not bodyConcordant(w,x,y,map,raw) then return false end
+    local start=snap(D,x,y,z,side..":"..tostring(AT.char)..":"..map)
+    if not start or not D.edgePolicy(start.x,start.y,start.x,start.y) then return false end
+    local p=progress(ctx,start,x,y,z)
+    return p~=nil and owns(ctx) and targetCurrent(ctx) or false
+end
+
 -- A same-world bounded public transport approach may retire/replan
 -- when the actual physical body is positively on its exact sourced dry
 -- arrival stand. This observes location, never an inferred boat ride.
-function AT.IsTransitApproachPositionChanged(board,land,anchor)
+function AT.IsTransitApproachPositionChanged(board,land,anchor,sameChartLift)
     if not pointOK(board) or not pointOK(land) or not pointOK(anchor)
         or call(IsIndoors)~=false then return false end
     local D,x,y,z,w,side,raw,map=sample()
@@ -2492,6 +2522,10 @@ function AT.IsTransitApproachPositionChanged(board,land,anchor)
     local target=goal(D,land,false,finite(land.z) and land.z or nil,true)
     if not actual or not target then return false end
     local ar,tr=rows(D,actual.i,actual.j),rows(D,target.i,target.j)
+    -- The Freewind ends share one chart and may overlap horizontally.
+    -- Unknown, zero or protected altitude is never a new floor receipt.
+    if sameChartLift==true and (board.map~=land.map or not finite(z) or z==0
+        or not finite(board.z) or not finite(land.z) or not finite(board.layer) or not finite(land.layer)) then return false end
     -- Zero placeholder or absent native height cannot positively attest
     -- a raised arrival. Permit explicit zero only on the one represented
     -- exact dry zero-height source floor with concordant native reread.
@@ -2510,13 +2544,22 @@ function AT.IsTransitApproachPositionChanged(board,land,anchor)
         or finite(land.z) and abs(target.z-land.z)>.01
         or finite(land.layer) and target.layer~=land.layer then return false end
     if not D.edgePolicy(actual.x,actual.y,actual.x,actual.y) then return false end
-    if actual.id==target.id then return true end
+    if sameChartLift~=true and actual.id==target.id then return true end
     local from=goal(D,board,false,finite(board.z) and board.z or nil,true)
     local rr=from and rows(D,from.i,from.j)
     local f=uniqueTransportSurface(rr)
     if not f or f.layer~=from.layer or finite(board.layer) and board.layer~=from.layer then return false end
     local W,X,Y=project(anchor)
     if not from or W~=w or (X-x)^2+(Y-y)^2>150^2 then return false end
+    if sameChartLift==true then
+        if abs(z-actual.z)>3 or abs(from.z-board.z)>.01 or abs(target.z-land.z)>.01
+            or not D.edgePolicy(from.x,from.y,from.x,from.y) then return false end
+        local receipt=connectivityReceipt(D,actual)
+        local reader,actualID=exactReceipt(receipt)
+        local fromID=component(reader,from)
+        return finite(actualID) and finite(fromID) and actualID~=fromID
+            and actualID==component(reader,target) or false
+    end
     -- This is only a new-shore location receipt, not a walking
     -- connection. Retain the former coarse region witness here; finer
     -- graph disconnection does not invalidate a positively observed body

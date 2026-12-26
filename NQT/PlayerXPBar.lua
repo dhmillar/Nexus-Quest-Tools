@@ -113,6 +113,8 @@ local function xpTarget(manager)
 end
 
 local labels = setmetatable({}, {__mode="k"})
+local labelReady = setmetatable({}, {__mode="k"})
+local labelRetryAt = setmetatable({}, {__mode="k"})
 local anchors = setmetatable({}, {__mode="k"})
 local paint = setmetatable({}, {__mode="k"})
 local owned,shownLabel
@@ -121,6 +123,30 @@ local needsRecovery
 local function clock()
     local t=number(read(GetTime))
     if t and t>=0 then return t end
+end
+local draftRecovery
+local function cancelDraftRecovery() draftRecovery=nil end
+local function scheduleDraftRecovery(bar,layer,native,db)
+    -- This is a bounded settlement of an addon-owned label, not a new
+    -- status-bar ticker. Retire the ticket on any scope change or opt-out.
+    local r=draftRecovery
+    if not r or r.bar~=bar or r.layer~=layer or r.native~=native or r.db~=db or r.character~=AT.char then
+        r={bar=bar,layer=layer,native=native,db=db,character=AT.char,tries=0};draftRecovery=r
+    end
+    if r.token or r.tries>=4 or not (C_Timer and type(C_Timer.After)=="function") then return end
+    local token={};r.token=token;r.tries=r.tries+1
+    local armed,premature
+    local ok,result=pcall(C_Timer.After,.6*r.tries,function()
+        if armed==nil then premature=true;return end
+        if not armed or draftRecovery~=r or r.token~=token then return end
+        r.token=nil
+        if AT.db~=r.db or AT.char~=r.character or not AT.db or AT.db.enabled==false or not AT.db.playerXPPercent then
+            cancelDraftRecovery();return
+        end
+        AT.RefreshPlayerXPBar()
+    end)
+    armed=ok and ordinary(result) and result~=false and not premature
+    if draftRecovery==r and r.token==token and not armed then r.token=nil end
 end
 local function expired(ticket)
     if not ticket then return false end
@@ -256,6 +282,10 @@ local function restore()
     owned,shownLabel=nil,nil
     retryRestores()
 end
+local function draftWait(bar,layer,native,db)
+    restore()
+    scheduleDraftRecovery(bar,layer,native,db)
+end
 local function ownPoint(label,native)
     local known,fn=member(label,"GetPoint")
     local countKnown,countFn=member(label,"GetNumPoints")
@@ -371,7 +401,7 @@ function AT.RefreshPlayerXPBar()
     local wanted = not not (db and db.enabled ~= false and db.playerXPPercent)
     watchEvents(wanted)
     if not wanted then
-        pending,layoutPending=nil,nil;restore();watchRecovery();return
+        pending,layoutPending=nil,nil;cancelDraftRecovery();restore();watchRecovery();return
     end
     if expired(layoutPending) then layoutPending=nil end
     if layoutPending then return end
@@ -379,10 +409,10 @@ function AT.RefreshPlayerXPBar()
     if edit and type(edit.IsEditModeActive)=="function" then
         local ok,active=pcall(edit.IsEditModeActive,edit)
         if not ok or issecretvalue and issecretvalue(active) then return end
-        if active==true then restore();return end
+        if active==true then cancelDraftRecovery();restore();return end
     end
     retryRestores()
-    if not UnitXP or not UnitXPMax then restore();return end
+    if not UnitXP or not UnitXPMax then cancelDraftRecovery();restore();return end
     local manager = StatusTrackingBarManager
     after(manager,"UpdateBarsShown")
     -- The manager starts a fade. The new bar can appear long after the
@@ -393,22 +423,39 @@ function AT.RefreshPlayerXPBar()
     local bar, layer, native = xpTarget(manager)
     -- Keep the native visibility hooks armed, but don't sample XP until
     -- there is a current XP text region to render.
-    if not bar then restore();return end
+    if not bar then cancelDraftRecovery();restore();return end
     local current=read(UnitXP,"player")
     local maximum=read(UnitXPMax,"player")
     local shownPercent = percent(current,maximum)
-    if not shownPercent then restore();return end
+    if not shownPercent then cancelDraftRecovery();restore();return end
     local label = labels[layer]
     if not label then
+        local now=clock()
+        local at=labelRetryAt[layer]
+        if now and at and now>=at and now-at<.25 then draftWait(bar,layer,native,db);return end
+        labelRetryAt[layer]=now
         local ok,newLabel=pcall(layer.CreateFontString,layer,nil,"OVERLAY","GameFontHighlightSmall",7)
-        if not ok or not accessible(newLabel) then restore();return end
-        label=newLabel
-        labels[layer]=label
-        if not hideOwn(label) then restore();return end
+        -- An ordinary addon-created region can temporarily reject access.
+        -- Keep that draft before checking native writability; do not
+        -- create another FontString for each XP or layout event.
+        if not ok or not ordinary(newLabel) or type(newLabel)~="table" then draftWait(bar,layer,native,db);return end
+        label=newLabel;labels[layer]=label;labelRetryAt[layer]=nil
     end
-    if not writable(label) then restore();return end
+    if not writable(label) then draftWait(bar,layer,native,db);return end
     local kind,parent=parentState(label)
-    if kind=="cold" or kind=="known" and not rawequal(parent,layer) then hideOwn(label);restore();return end
+    if kind=="cold" then draftWait(bar,layer,native,db);return end
+    if kind=="known" and not rawequal(parent,layer) then
+        -- The addon owns this label, but the current native layer no
+        -- longer owns its geometry. Retire only our region and use a
+        -- bounded new allocation rather than caching a wrong parent.
+        hideOwn(label);labels[layer],labelReady[label],anchors[label],paint[label]=nil,nil,nil,nil
+        labelRetryAt[layer]=clock();draftWait(bar,layer,native,db);return
+    end
+    if not labelReady[label] then
+        if not hideOwn(label) then draftWait(bar,layer,native,db);return end
+        labelReady[label]=true
+    end
+    cancelDraftRecovery()
     if anchors[label]~=native or not ownPoint(label,native) then
         local known,clear=member(label,"ClearAllPoints")
         if not known or clear~=nil and not accepted(clear,label)
