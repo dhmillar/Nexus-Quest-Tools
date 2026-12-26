@@ -6,6 +6,7 @@ local padOpenWake={}
 local autoPaintPending,refreshing
 local refreshPeriod, enterAreaYards, leaveAreaYards = 0.3, 35, 52
 local minimapPeriod, lastRefreshAt = .075, nil
+local stableMinimapPeriod,stableRefreshPeriod=.20,1.05
 local previewYards, minimapScanBudget, offPathYards = 90, 256, 50
 local currentPath, cursor, projected, arrival, currentProjectionMap
 local scopeQuest, scopeTurnIn, scopeGuide, scopeWaypoint, positionLost, routeStatus, statusQuest
@@ -384,6 +385,7 @@ local function manualMapMetrics(map,u,v)
 end
 
 local function hide()
+    watchedSwitch.ink.pixelPath,watchedSwitch.ink.pixelFrame,watchedSwitch.ink.chartRoundoff=nil,nil,nil
     local ink=watchedSwitch.ink
     if ink.abort then ink.abort() end
     if frame then frame:Hide() end
@@ -1817,15 +1819,34 @@ end
 
 -- The retained values are only native drawing state. A fresh projection
 -- still decides which strokes are authorized, clipped and visible.
+-- Native adjacent-chart projections of the same signed physical path
+-- can differ by floating-point roundoff (observed <1e-12 UI pixels).
+-- This is only drawing-state equality, never geometric/owner tolerance.
+local function samePixel(a,b)
+    return a==b or finite(a) and finite(b) and math.abs(a-b)<=1e-8
+end
 local function anchorStroke(region,x,y,u,v)
+    local ink=watchedSwitch.ink
+    local path=currentPath
+    if ink.pixelPath~=path or ink.pixelFrame~=frame then
+        ink.pixelPath,ink.pixelFrame=path,frame
+        ink.pixelEpoch=(ink.pixelEpoch or 0)+1
+    end
+    local same=ink.chartRoundoff==true and path and path.current71542Graph==true and not path.caveLayered
+        and region.nqtPixelEpoch==ink.pixelEpoch
     if x~=region.nqtX or y~=region.nqtY then
-        region:SetStartPoint("CENTER",frame,x,y)
-        region.nqtX,region.nqtY=x,y
+        if not same or not samePixel(x,region.nqtX) or not samePixel(y,region.nqtY) then
+            region:SetStartPoint("CENTER",frame,x,y)
+            region.nqtX,region.nqtY=x,y
+        end
     end
     if u~=region.nqtEndX or v~=region.nqtEndY then
-        region:SetEndPoint("CENTER",frame,u,v)
-        region.nqtEndX,region.nqtEndY=u,v
+        if not same or not samePixel(u,region.nqtEndX) or not samePixel(v,region.nqtEndY) then
+            region:SetEndPoint("CENTER",frame,u,v)
+            region.nqtEndX,region.nqtEndY=u,v
+        end
     end
+    region.nqtPixelEpoch=ink.pixelEpoch
 end
 
 local function place(line,x,y,u,v,gx,gy,gu,gv)
@@ -3229,6 +3250,9 @@ local function worldRetreadPaint(d,t)
 end
 
 local function walk(d, scale, xLimit, yLimit, mask)
+    local ink=watchedSwitch.ink
+    ink.chartRoundoff=d.path==currentPath and d.path.current71542Graph==true and not d.path.caveLayered
+        and ink.pixelFrame==frame and currentProjectionMap~=nil and currentProjectionMap~=d.origin.map or nil
     if d.path ~= currentPath then
         local sameGeometry=currentPath and d.path.caveLayered and currentPath.caveLayered
             and currentPath.waypoints==d.path.waypoints
@@ -5461,7 +5485,7 @@ local function draw(diagnostic)
         end
     else
         clearLines(count+1)
-        frame:Show()
+        if not atomic.chartRoundoff or call(frame.IsShown,frame)~=true then frame:Show() end
     end
     atomic.capture(painted,d)
 end
@@ -5814,6 +5838,49 @@ stopRoute=function()
     elseif AT.RenderWorldQuestRoute then pcall(AT.RenderWorldQuestRoute,"disabled") end
 end
 
+-- Only the exact current signed ordinary route/owner receipt may
+-- extend the normal full repaint interval. An open or unreadable world
+-- canvas, special/layered route, or missing proof keeps its old cadence.
+function padOpenWake.exactPacedInk(p)
+    local d=p and p.minimapData
+    local path=d and d.path
+    return p and p.atomicInk and p.status=="routed" and path and path==currentPath
+        and p.snapshot and p.snapshot.path==path and (path.current71542Graph==true or path.caveLayered==true)
+        and not (scopeGuide or scopeTurnIn or positionLost or p.turn
+            or p.bodyX or p.cornerX or p.shortVisible or p.minimapRecovering or d.coldGround
+            or d.recoveredOrigin or d.metricWitness or d.caveStaging or d.microOrigin)
+        and not (exteriorWake or delayedTaxiChart or delayedSelectedTaxi or autoPaintPending
+            or watchedSwitch.pending or padOpenWake.pending or eventPending)
+        and p.map==currentProjectionMap and padOpenWake.miniReady() and ordinary(C_Map) and type(C_Map)=="table"
+end
+function padOpenWake.pacedThirdPartyClosed()
+    local api,addon,other=OpenMapAPI,OpenMap,MapWiseAPI
+    if not ordinary(api) or not ordinary(addon) or not ordinary(other) or other~=nil then return false end
+    if api==nil then return addon==nil end
+    if type(api)~="table" then return false end
+    local showing=call(function()return api.Showing end)
+    return ordinary(showing) and call(showing)==false
+end
+function padOpenWake.canPaceDry(p)
+    if not padOpenWake.exactPacedInk(p) or p.snapshot.path.caveLayered
+        or not padOpenWake.pacedThirdPartyClosed() then return false end
+    local host=WorldMapFrame
+    if not ordinary(host) then return false end
+    if host==nil then return true end
+    local method=call(function()return host.IsVisible end)
+    return ordinary(method) and call(method,host)==false
+end
+function padOpenWake.pacedDry(p)
+    return p and p.pacedReady==true and padOpenWake.canPaceDry(p)
+end
+function padOpenWake.pacedDryCurrent(p,map,x,y,raw,notice)
+    if not ((notice and padOpenWake.exactPacedInk(p) or not notice and padOpenWake.canPaceDry(p))
+        and finite(map) and raw==map and map==p.map
+        and frac(x,y) and not (x==0 and y==0)) then return false end
+    return watchedSwitch.ink.current(p,{quest=p.snapshot.quest,origin={map=map,x=x,y=y},
+        rawPlayerChart=raw,minimapProjection=true,selected=p.snapshot.selected,path=p.snapshot.path},false)
+        and painted==p and currentPath==p.snapshot.path
+end
 local function routeDelay()
     -- Lightweight positive taxi-state/landing check; the full walking
     -- renderer is not needed on every in-flight tick.
@@ -5825,7 +5892,9 @@ local function routeDelay()
     -- ordinary 2-D fast painter cannot advance or retain it between
     -- full pose/owner checks, even on the outdoor part of a cave path.
     if painted and painted.minimapAt and trimSegment and not painted.snapshot.path.caveLayered
-        and not painted.snapshot.path.explicit71427 and not painted.snapshot.path.sw71542 then return minimapPeriod end
+        and not painted.snapshot.path.explicit71427 and not painted.snapshot.path.sw71542 then
+        return padOpenWake.pacedDry(painted) and stableMinimapPeriod or minimapPeriod
+    end
     return statusQuest and refreshPeriod or .9
 end
 
@@ -5889,12 +5958,15 @@ function shortCorner.automaticBody(d,p,segment,pct,x,y,verify,scale,xLimit,yLimi
 end
 
 local function fastMinimap()
+    watchedSwitch.ink.chartRoundoff=nil
     local p,now=painted,call(GetTime)
+    local paced=padOpenWake.pacedDry(p)
+    local deadline=paced and stableRefreshPeriod or refreshPeriod
     local pending=p and p.shortPending
     local accepted=p and p.shortProven
     if p then p.shortPending,p.shortProven=nil,nil end
     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
-        and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and frame and call(frame.IsShown,frame)~=false
+        and now>=lastRefreshAt and now-lastRefreshAt<deadline-.001 and frame and call(frame.IsShown,frame)~=false
         and padOpenWake.miniReady()) then return false end
     local cached=p.minimapData
     -- Never infer progress from XY on a layered route. Its suffix and
@@ -5962,6 +6034,18 @@ local function fastMinimap()
                 automaticBody=true
             end
         end
+    end
+    -- The longer interval is not a relaxation of the original owner,
+    -- target, native inverse or signed floor proof. A fresh exact receipt
+    -- is required on every extended trim, otherwise reconcile now.
+    if paced or p.pacedReady==nil and padOpenWake.canPaceDry(p) then
+        local proven=not (recovered or coldGround or frac(bodyX,bodyY))
+            and padOpenWake.pacedDryCurrent(p,map,x,y,rawMap)
+        p.pacedReady=proven==true
+        -- Admission failure must not select the new faster full-refresh
+        -- loop. Only an already admitted path needs immediate full
+        -- reconciliation on loss; otherwise keep the prior fast pulse.
+        if paced and not proven then return false end
     end
     if not frac(x,y) or (x==0 and y==0) then
         clearTurnCue();p.turn,p.turnBasis=nil,nil
@@ -7624,8 +7708,36 @@ function AT.InitQuestRoute()
         end
         return selectedTaxiEvents.recheck~=nil
     end
+    function selectedTaxiEvents.ignorePacedNotice(event,questID,nextMap)
+        -- Duplicate ordinary native notices used to run the complete
+        -- draw/transit/world refresh every frame. Only suppress an
+        -- unchanged destination and positively current physical receipt;
+        -- actual target, pin, chart, floor and lifecycle changes still
+        -- take the existing synchronous/coalesced invalidation path.
+        if not refreshing and not eventPending and (event=="SUPER_TRACKING_CHANGED" or event=="PLAYER_MAP_CHANGED")
+            and not (selectedTaxiEvents.sampling or selectedTaxiEvents.readyRole or selectedTaxiEvents.recheck
+                or selectedTaxiEvents.watch.pending or selectedTaxiEvents.watch.list or selectedTaxiEvents.watch.pinClear
+                or selectedTaxiEvents.watch.readyItemPending or selectedTaxiEvents.nativePinSettlement
+                or selectedTaxiEvents.settled or selectedTaxiEvents.notice or selectedTaxiEvents.questSwitch
+                or selectedTaxiEvents.chartSwitch or selectedTaxiEvents.withNativePinPlacement)
+            and ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil
+            and padOpenWake.exactPacedInk(painted) and padOpenWake.pacedThirdPartyClosed() then
+            local p=painted
+            local maps=C_Map
+            local map=call(call(function()return maps.GetBestMapForUnit end),"player")
+            local pos=finite(map) and call(call(function()return maps.GetPlayerMapPosition end),map,"player")
+            if ordinary(pos) and pos then
+                local x,y=call(call(function()return pos.GetXY end),pos)
+                if padOpenWake.pacedDryCurrent(p,map,x,y,map,true) then
+                    if padOpenWake.canPaceDry(p) then p.pacedReady=true end
+                    return true
+                end
+            end
+        end
+    end
     local function onEvent(_,event,questID,nextMap)
         if event=="ADDON_LOADED" or event=="PLAYER_ENTERING_WORLD" then return selectedTaxiEvents.frameReady() end
+        if selectedTaxiEvents.ignorePacedNotice(event,questID,nextMap) then return end
         local sw=selectedTaxiEvents.sw
         if event=="MINIMAP_UPDATE_ZOOM" then return sw.zoom() end
         if event=="PLAYER_CONTROL_LOST" or event=="UNIT_ENTERED_VEHICLE" and sw.boarding then

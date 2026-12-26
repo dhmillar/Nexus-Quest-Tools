@@ -865,6 +865,32 @@ local function exactObservedChain(slots, originSlot, lastSlot, legs, legRows)
     return table.concat(chain, ">"), total and minutes(total) and total or nil
 end
 
+-- Stock FlightMap OnShow starts from GetTaxiMapID. A hidden previously
+-- loaded FlightMap may retain a different chart while the native classic
+-- TaxiFrame is active, and the opening event may precede its OnShow.
+-- Use the native starting chart in those positively known states.
+local function boardChart(opening)
+    local host=FlightMapFrame
+    local reader=host and host.GetMapID
+    local view=safe(reader,host)
+    if not currentBuild then
+        if id(view) then return view,"view",reader end
+        return safe(GetTaxiMapID),"native",reader
+    end
+    local native=safe(GetTaxiMapID)
+    if opening and id(native) then return native,"native",reader end
+    local visible=safe(host and host.IsShown,host)
+    if visible==true and id(view) then return view,"view",reader end
+    if id(native) and (visible==false or not id(view) or view==native) then
+        return native,"native",reader
+    end
+end
+local function bookedChart(proof)
+    if proof.chartSource=="native" then return safe(proof.fallbackReader) end
+    local value=safe(proof.mapReader,proof.flightFrame)
+    if id(value) then return value end
+    return safe(proof.fallbackReader)
+end
 local coldBoard
 local function rememberOpening(map,origin,slot,name)
     coldBoard={map=map,api=C_TaxiMap,reader=C_TaxiMap.GetAllTaxiNodes,character=NQT.char,
@@ -894,9 +920,7 @@ local function snapshot(opening,expected)
     -- An incomplete refresh cannot prove a slot belongs to the old board.
     -- A real TAXIMAP_CLOSED receipt is handled separately by take().
     current = nil
-    local getMap = FlightMapFrame and FlightMapFrame.GetMapID
-    local map = safe(getMap, FlightMapFrame)
-    if not id(map) then map = safe(GetTaxiMapID) end
+    local map,chartSource,getMap=boardChart(opening)
     if not id(map) or type(C_TaxiMap) ~= "table" then return end
     if expected and expected.map~=map then return end
     -- Distinguish a readable missing/empty board from a rejected,
@@ -920,6 +944,7 @@ local function snapshot(opening,expected)
     if type(list) ~= "table" then return end
     local slots, origin, originName, originSlot, seen = {}, nil, nil, nil, {}
     local nodesSeen, duplicateNode = {}, false
+    local ordinaryRows=0
     local size=#list
     if size > 512 then return end
     if currentBuild then
@@ -937,11 +962,18 @@ local function snapshot(opening,expected)
         -- Never index a secret nested row; do not treat it as a cold board
         -- or reuse earlier itinerary evidence on its behalf.
         if type(issecretvalue)=="function" and issecretvalue(raw) then return end
-        if type(raw) == "table" and id(raw.slotIndex) and raw.slotIndex <= 512 and id(raw.nodeID)
+        local layer=type(raw)=="table" and raw.isMapLayerTransition
+        if currentBuild and not (type(issecretvalue)=="function" and issecretvalue(layer)) and layer==true then
+            -- Stock flight provider excludes map-layer-only pins from the
+            -- starting chart; they are never eligible TakeTaxiNode targets.
+            -- Do not let a positively identified transition slot collide
+            -- with a real current-board slot or supply any route leg.
+        elseif type(raw) == "table" and id(raw.slotIndex) and raw.slotIndex <= 512 and id(raw.nodeID)
             and type(raw.name) == "string"
             and not (type(issecretvalue) == "function" and issecretvalue(raw.name))
             and #raw.name > 0 and #raw.name <= 160 then
             local slot = raw.slotIndex
+            ordinaryRows=ordinaryRows+1
             if seen[slot] then return end
             seen[slot] = true
             if nodesSeen[raw.nodeID] then duplicateNode = true end
@@ -959,7 +991,7 @@ local function snapshot(opening,expected)
         elseif currentBuild then return end
     end
     if not origin then return end
-    if currentBuild and next(list)==1 and next(list,1)==nil
+    if currentBuild and ordinaryRows==1
         and slots[originSlot].ordinary and slots[originSlot].state==0
         and safe(TaxiNodeGetType,originSlot)=="CURRENT" and safe(TaxiNodeName,originSlot)==originName then
         if opening and NQT.char then rememberOpening(map,origin,originSlot,originName)
@@ -1029,11 +1061,12 @@ local function snapshot(opening,expected)
             dst.reachable = true
         end
     end
-    local observed = { origin = origin, originName = originName, slots = slots, at = clock() }
+    local observedAt,observedClock=clock()
+    local observed = { origin = origin, originName = originName, slots = slots, at = observedAt }
     if currentBuild and type(NQT.char)=="table" and TaxiFrame then
         local side=faction()
         if side then
-            observed.booking={map=map,character=NQT.char,settings=NQT.db,side=side,taxiFrame=TaxiFrame,
+            observed.booking={map=map,chartSource=chartSource,nativeCount=safe(NumTaxiNodes),clockReader=observedClock,character=NQT.char,settings=NQT.db,side=side,taxiFrame=TaxiFrame,
                 flightFrame=FlightMapFrame,mapReader=getMap,fallbackReader=GetTaxiMapID,api=C_TaxiMap,reader=reader,
                 nodeType=TaxiNodeGetType,nodeName=TaxiNodeName,nodeCount=NumTaxiNodes,
                 routeCount=GetNumRoutes,nodeSlot=TaxiGetNodeSlot,masterSlot=originSlot,guid=safe(UnitGUID,"player")}
@@ -1078,8 +1111,7 @@ local function probeColdFlightBoard()
                 if rawequal(coldBoard,c) then coldBoard=nil end
                 return
             end
-            local map=safe(FlightMapFrame and FlightMapFrame.GetMapID,FlightMapFrame)
-            if not id(map) then map=safe(GetTaxiMapID) end
+            local map=boardChart(false)
             if map~=c.map or not valid() then coldBoard=nil;return end
             snapshot()
             if current then
@@ -1209,12 +1241,62 @@ local function ordinaryRead(fn,...)
     if not ok or type(issecretvalue)=="function" and issecretvalue(v) then return nil,false end
     return v,true
 end
+-- A player may examine a stock taxi board for more than six seconds.
+-- Old missing/opaque data is never renewed. Explicit ordinary route
+-- conflicts and denied/opaque reads invalidate even a recent receipt.
+-- Only a fully repeated native itinerary can corroborate a longer-open
+-- board when its ordinary ID list disappears during the booking.
+local function repeatOpenItinerary(prior,proof,slot,dst,t,long)
+    local byID,sequence,n={},{},0
+    for index,row in pairs(prior.slots) do byID[row.id]=index end
+    for raw in dst.chain:gmatch("%d+") do
+        local index=byID[tonumber(raw)]
+        if not index then return false end
+        n=n+1;sequence[n]=index
+    end
+    if n<2 or n>33 or sequence[1]~=proof.masterSlot or sequence[n]~=slot then return false end
+    local complete=true
+    local function matchRead(reader,expected,...)
+        local value,ok=ordinaryRead(reader,...)
+        if not ok then return false end
+        if value==nil or value==0 then complete=false;return true end
+        return id(value) and value==expected
+    end
+    if not matchRead(proof.nodeCount,proof.nativeCount) then return false end
+    local legs,legsOK=ordinaryRead(proof.routeCount,slot)
+    if not legsOK then return false end
+    if legs==nil or legs==0 then complete=false
+    elseif not id(legs) or legs~=n-1 then return false
+    else
+        for i=1,n-1 do
+            if not matchRead(proof.nodeSlot,sequence[i],slot,i,true)
+                or not matchRead(proof.nodeSlot,sequence[i+1],slot,i,false) then return false end
+        end
+    end
+    local seenName={}
+    for i,index in ipairs(sequence) do
+        local row=prior.slots[index]
+        local name,nameOK=ordinaryRead(proof.nodeName,index)
+        local kind,kindOK=ordinaryRead(proof.nodeType,index)
+        if not nameOK or not kindOK then return false end
+        if name==nil or name=="" then complete=false
+        elseif type(name)~="string" or name~=row.name or long and seenName[name] then return false
+        else seenName[name]=true end
+        local expected=row.state==0 and "CURRENT" or row.state==1 and "REACHABLE" or row.state==2 and "DISTANT"
+        if kind==nil or kind=="NONE" then complete=false
+        elseif not expected or kind~=expected then return false end
+    end
+    local now,source=clock()
+    return (not long or complete) and now and source==proof.clockReader and now>=t
+        and now-prior.at<=120 and boardOpen==true and sameBookingOwner(proof)
+        and bookedChart(proof)==proof.map
+end
 local function posthookBooking(prior,map,slot,t)
     local proof=prior and prior.booking
     local dst=prior and prior.slots[slot]
     if not (currentBuild and proof and dst and dst.reachable
         and type(dst.chain)=="string" and dst.id~=prior.origin and not prior.closed
-        and type(prior.at)=="number" and t>=prior.at and t-prior.at<=6
+        and type(prior.at)=="number" and t>=prior.at and t-prior.at<=120
         and proof.map==map and boardOpen==true and sameBookingOwner(proof)) then return end
     -- The raw board may already be gone but the stock master or the
     -- destination name still readable. Any positive conflict rejects
@@ -1231,8 +1313,8 @@ local function posthookBooking(prior,map,slot,t)
         or masterType=="REACHABLE" or masterType=="DISTANT"
         or type(destinationName)=="string" and destinationName~="" and destinationName~=dst.name
         or destinationType=="CURRENT" or destinationType=="DISTANT" then return end
-    local chart=safe(proof.mapReader,proof.flightFrame)
-    if not id(chart) then chart=safe(proof.fallbackReader) end
+    if not repeatOpenItinerary(prior,proof,slot,dst,t,t-prior.at>6) then return end
+    local chart=bookedChart(proof)
     local checked=clock()
     if not (chart==map and boardOpen==true and sameBookingOwner(proof) and checked and checked>=t) then return end
     if onTaxi()==true and type(unidentifiedAt)=="number" and unidentifiedAt>=prior.at
@@ -1614,8 +1696,7 @@ flightEvent=function(_, event)
     elseif event == "TAXIMAP_CLOSED" then
         if pending and pending.closing then
             local c=pending.closing;local t=clock()
-            local chart=safe(c.proof.mapReader,c.proof.flightFrame)
-            if not id(chart) then chart=safe(c.proof.fallbackReader) end
+            local chart=bookedChart(c.proof)
             if t and t>=c.at and t-c.at<=.75 and boardOpen==true and sameBookingOwner(c.proof)
                 and (not id(chart) or chart==c.chart) then pending.closing=nil
             else

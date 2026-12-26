@@ -1816,6 +1816,9 @@ end
 -- bounded frame-pool lease; an ordinary replacement/absence retires it.
 local function compactRestoreState(label,owner)
     if not owner or not owner.plate then return false,"unproved" end
+    if owner.protectedRoot and (safe(InCombatLockdown)~=false or not npcHealth.rootRead(owner.plate)) then
+        return nil,"binding_unknown"
+    end
     local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,owner.token,false)
     local guid=safe(UnitGUID,owner.token)
     local text=safe(label.GetText,label)
@@ -1872,6 +1875,11 @@ function npcHealth.rootRead(plate)
     local state=safe(protected,plate)
     if state==false then return true,false end
     if state==true and type(access)=="function" and safe(InCombatLockdown)==false then return true,true end
+end
+function npcHealth.captionChild(region,parent,kind)
+    return cursorEditable(region) and safe(npcHealth.read(region,"CanBeAccessedInContext"),region)==true
+        and safe(npcHealth.read(region,"GetParent"),region)==parent
+        and safe(npcHealth.read(region,"GetObjectType"),region)==kind
 end
 function npcHealth.exact(plate,stock,unit,expected)
     local base,mixin,driver=NamePlateBaseMixin,NamePlateUnitFrameMixin,NamePlateDriverFrame
@@ -2129,10 +2137,8 @@ function npcHealth.clearReceipt(plate,stock,token,guid)
                 npcHealth.release(region,row,true)
             end
         end
-        if not independentClear then
-            if npcHealth.restoreCaption then npcHealth.restoreCaption(stock,parent,receipt) end
-            if npcHealth.retirePlate then npcHealth.retirePlate(parent,receipt) end
-        end
+        if npcHealth.restoreCaption then npcHealth.restoreCaption(stock,parent,receipt,independentClear) end
+        if not independentClear and npcHealth.retirePlate then npcHealth.retirePlate(parent,receipt) end
     end)
     if type(method)~="function" then return end
     receipt.method=method;npcHealth.clears[stock]=receipt;return receipt
@@ -2306,6 +2312,10 @@ local function hideOwnCaption(label)
 end
 local function nameOwnerStillMatches(label,owner)
     return combatKnown() and owner and not owner.releasing and compactActive()
+        and (not owner.protectedRoot or safe(InCombatLockdown)==false and npcHealth.rootRead(owner.plate)
+            and npcHealth.captionChild(label,owner.stock,"FontString")
+            and npcHealth.read(owner.stock,"name")==label
+            and npcHealth.exact(owner.plate,owner.stock,owner.token,owner.clear))
         and (type(label.IsForbidden)~="function" or safe(label.IsForbidden,label)==false)
         and (type(label.IsProtected)~="function" or safe(label.IsProtected,label)==false)
         and (not label.CanBeAccessedInContext or safe(label.CanBeAccessedInContext,label)==true)
@@ -2317,6 +2327,9 @@ local function nameOwnerStillMatches(label,owner)
 end
 local function suppressStockName(label,owner)
     if not combatKnown() then hideOwnCaption(label);return end
+    -- Protected base caption uses the independent ordinary alpha receipt
+    -- only. Never invoke native Show/Hide or anchor setters on this path.
+    if owner and owner.protectedRoot then return end
     if type(label.Hide)~="function" or safe(label.IsShown,label)~=true
         or not nameOwnerStillMatches(label,owner) then return end
     if pcall(label.Hide,label) and safe(label.IsShown,label)==false then owner.hidden=true end
@@ -2355,13 +2368,17 @@ end
 local function nameAlphaObserver(self,alpha)
     if not plain(alpha) or type(alpha)~="number" or not (alpha>0 and alpha<=1) then return end
     if not combatKnown() then hideOwnCaption(self);return end
-    if not nameOwnerStillMatches(self,nameLease[self]) then return end
+    local owner=nameLease[self]
+    if not nameOwnerStillMatches(self,owner) then
+        if owner and owner.protectedRoot then hideOwnCaption(self) end
+        return
+    end
     local replacement=compactLabels[self]
     if npcHealth.setAlpha(self,0) and safe(self.GetAlpha,self)==0 then
         if replacement then replacement.alpha=alpha else mutedStock[self]=alpha end
     end
 end
-local function ensureNameObserver(label,stock)
+local function ensureNameObserver(label,stock,alphaOnly)
     if stock and type(AT.NQTObserveStockAlpha)=="function" then
         local method=AT.NQTStockAlphaMethod(label,stock)
         if not nameAlphaShared[label] or method~=nameAlphaShared[label] then
@@ -2372,7 +2389,7 @@ local function ensureNameObserver(label,stock)
     elseif not nameHooked[label] and type(hooksecurefunc)=="function" then
         nameHooked[label]=pcall(hooksecurefunc,label,"SetAlpha",nameAlphaObserver)
     end
-    if not nameShownHooked[label] and type(hooksecurefunc)=="function" then
+    if not alphaOnly and not nameShownHooked[label] and type(hooksecurefunc)=="function" then
         local function onShow(self) suppressStockName(self,nameLease[self]) end
         local attached=false
         if type(label.HookScript)=="function" then
@@ -2469,15 +2486,32 @@ end
 -- OnUnitCleared, before the driver releases this exact stock frame.
 -- Restore only the old NPC's own exact stock name sibling receipt here;
 -- normal text/GUID reads can already be cold, but no new unit is bound.
-function npcHealth.restoreCaption(stock,plate,receipt)
+function npcHealth.restoreCaption(stock,plate,receipt,independentClear)
     local label=npcHealth.read(stock,"name")
-    if type(label)~="table" or safe(label.GetParent,label)~=stock
+    if receipt.captionLabel then
+        local prior=compactLabels[receipt.captionLabel]
+        local old=prior and prior.restoreOwner
+        if old and old.protectedRoot and old.stock==stock and old.plate==plate and old.token==receipt.token
+            and old.guid==receipt.guid then
+            prior.frame:Hide();if prior.marker then prior.marker:Hide() end
+        end
+    end
+    if receipt.protectedRoot then
+        if not combatKnown() or not npcHealth.captionChild(label,stock,"FontString") then return end
+    elseif type(label)~="table" or safe(label.GetParent,label)~=stock
         or safe(label.GetObjectType,label)~="FontString" or not combatKnown() or not cursorEditable(label,true) then return end
     local owner=nameLease[label]
     if not owner or owner.plate~=plate or owner.token~=receipt.token or type(receipt.guid)~="string"
         or owner.guid~=receipt.guid then return end
     local row=compactLabels[label]
     if row and row.restoreOwner~=owner then return end
+    if independentClear and not owner.protectedRoot then return end
+    if owner.protectedRoot then
+        if row then row.frame:Hide();if row.marker then row.marker:Hide() end end
+        if safe(InCombatLockdown)~=false or not npcHealth.captionChild(label,stock,"FontString") then return end
+        -- The accepted same-stock clear callback positively proves the
+        -- old owner is cleared. Restore its exact ordinary alpha only.
+    end
     local original=row and row.alpha or mutedStock[label]
     local alpha=npcHealth.alpha(label)
     if alpha==nil or alpha==0 and (type(original)~="number" or original<=0 or original>1) then return end
@@ -2501,6 +2535,42 @@ local function releaseCompact(label)
     if row.marker then row.marker:Hide() end
     if not combatKnown() then return end
     local owner=nameLease[label] or row.restoreOwner
+    if owner and owner.protectedRoot then
+        local clear=owner.clearReceipt
+        -- A leaf may be denied at the actual native pool clear and become
+        -- ordinary while the same stock frame is still empty. The exact
+        -- accepted old clear is sufficient only for that old alpha restore.
+        -- Never write onto a newly bound unit or inspect the denied base.
+        if safe(InCombatLockdown)==false and clear and npcHealth.clears[owner.stock]==clear and clear.cleared
+            and clear.token==owner.token and clear.guid==owner.guid and clear.plate==owner.plate
+            and cursorEditable(owner.stock) and safe(npcHealth.read(owner.stock,"CanBeAccessedInContext"),owner.stock)==true
+            and safe(npcHealth.read(owner.stock,"GetParent"),owner.stock)==owner.plate then
+            local readable,unit=cursorMember(owner.stock,"unit")
+            local original=npcHealth.read(NamePlateUnitFrameMixin,"OnUnitCleared")
+            local method=type(original)=="function" and type(AT.NQTNativeStockClearMethod)=="function"
+                and AT.NQTNativeStockClearMethod(owner.stock,original)
+            if readable and unit==nil and method==clear.method then
+                npcHealth.restoreCaption(owner.stock,owner.plate,clear,true)
+                if compactLabels[label]==row then owner.releasing=true;row.restorePending=true end
+                return
+            end
+        end
+        local state=compactRestoreState(label,owner)
+        if state==nil or not npcHealth.captionChild(label,owner.stock,"FontString") then
+            owner.releasing=true;row.restorePending=true;return
+        end
+        if state==true then
+            local alpha=npcHealth.alpha(label)
+            if alpha==nil then owner.releasing=true;row.restorePending=true;return end
+            if alpha==0 then
+                local ok,result=npcHealth.setAlpha(label,row.alpha)
+                if not ok or result==false or npcHealth.alpha(label)~=row.alpha then
+                    owner.releasing=true;row.restorePending=true;return
+                end
+            end
+        end
+        nameLease[label]=nil;retireCompact(label,row);return
+    end
     local now=safe(GetTime)
     if row.restorePending and type(now)=="number" and row.restoreAt and now<row.restoreAt then return end
     local function deferRestore()
@@ -2649,16 +2719,42 @@ local function captionShown(row)
     if safe(row.frame.IsShown,row.frame)~=true and not captionWrite(row.frame,"Show") then return false end
     return safe(row.frame.IsShown,row.frame)==true and captionVisible(row)
 end
-local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,guid)
+function npcHealth.protectedCaptionParts(plate,stock,token,guid)
+    local known,protected=npcHealth.rootRead(plate)
+    if not known or not protected or not npcHealth.npc(token,plate,guid)
+        or not npcHealth.exact(plate,stock,token) then return end
+    local label=npcHealth.read(stock,"name")
+    local bar=npcHealth.read(stock,"HealthBarsContainer")
+    if not npcHealth.captionChild(label,stock,"FontString") or not npcHealth.captionChild(bar,stock,"Frame")
+        or safe(npcHealth.read(bar,"IsAnchoringRestricted"),bar)~=false
+        or not measurementAllowed(bar) then return end
+    local name=safe(UnitName,token)
+    if type(name)~="string" or clean(name)=="" or clean(safe(label.GetText,label))~=clean(name)
+        or npcHealth.alpha(label)==nil then return end
+    local row=compactLabels[label]
+    local owner=row and row.restoreOwner
+    if not owner or not owner.protectedRoot or owner.plate~=plate or owner.token~=token or owner.guid~=guid then
+        -- Replace only actually drawable original stock text. An already
+        -- invisible native caption may belong to another presentation path.
+        local alpha=safe(npcHealth.read(label,"GetEffectiveAlpha"),label)
+        if safe(npcHealth.read(label,"IsVisible"),label)~=true or type(alpha)~="number" or alpha<=0 or alpha>1 then return end
+    end
+    return label,bar
+end
+local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,guid,protectedRoot)
     if not UIParent or not label or not (above or anchor or underBar or x and y) or not compactWritable(label)
         or type(label.SetAlpha)~="function" then return end
     local caption=safe(label.GetText,label)
     if type(caption)~="string" or caption=="" then return end
     local stock=field(plate,"UnitFrame")
+    if protectedRoot then
+        local current,bar=npcHealth.protectedCaptionParts(plate,stock,token,guid)
+        if current~=label or bar~=underBar then return end
+    end
     if stock and field(stock,"name")==label and type(AT.NQTObserveStockAlpha)=="function"
         and field(plate,"unitFrameTemplate")=="NamePlateUnitFrameTemplate" then
         local clear=npcHealth.clearReceipt(plate,stock,token,guid)
-        if not clear or not ensureNameObserver(label,stock) then return end
+        if not clear or not ensureNameObserver(label,stock,protectedRoot) then return end
     end
     local ok,path,_,flags=pcall(label.GetFont,label)
     if not ok or not plain(path) or not plain(flags) or type(path)~="string" or path==""
@@ -2748,21 +2844,52 @@ local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,gu
         if not compactLabels[label] then freeLabels[#freeLabels+1]=row end
         return
     end
+    if protectedRoot then
+        local current,bar=npcHealth.protectedCaptionParts(plate,stock,token,guid)
+        local clear=npcHealth.clears[stock]
+        local point=npcHealth.read(row.text,"GetPoint")
+        local count=npcHealth.read(row.text,"GetNumPoints")
+        local visible=safe(npcHealth.read(row.text,"IsVisible"),row.text)==true
+            and safe(npcHealth.read(row.frame,"IsVisible"),row.frame)==true
+        local alpha=safe(npcHealth.read(row.text,"GetEffectiveAlpha"),row.text)
+        if current~=label or bar~=underBar or not clear or not captionOwned(row)
+            or type(point)~="function" or type(count)~="function" or safe(count,row.text)~=1
+            or not visible or type(alpha)~="number" or alpha<=0 or alpha>1
+            or safe(npcHealth.read(row.text,"GetText"),row.text)~=caption
+            or not captionPointMatches(row.text,"TOP",bar,"BOTTOM",0,-5) then
+            row.frame:Hide();if not compactLabels[label] then freeLabels[#freeLabels+1]=row end;return
+        end
+        local owner={token=token,plate=plate,guid=guid,wanted=clean(caption),protectedRoot=true,stock=stock,clear=clear.method,clearReceipt=clear}
+        if row.restoreOwner and row.restoreOwner.protectedRoot then owner=row.restoreOwner;owner.releasing=nil end
+        nameLease[label]=owner;row.restoreOwner=owner
+    end
     if alpha>0 then
-        if not combatKnown() or stockBindingState(plate,token)~=true then
+        local bound
+        if protectedRoot then
+            local current,bar=npcHealth.protectedCaptionParts(plate,stock,token,guid)
+            bound=current==label and bar==underBar
+        else bound=stockBindingState(plate,token)==true end
+        if not combatKnown() or not bound then
             row.frame:Hide()
-            if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
+            if not compactLabels[label] then
+                if protectedRoot then nameLease[label]=nil;row.restoreOwner=nil end
+                row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row
+            end
             return
         end
-        local hidden=npcHealth.setAlpha(label,0)
-        if not hidden or safe(label.GetAlpha,label)~=0 then
+        local hidden,result=npcHealth.setAlpha(label,0)
+        if not hidden or protectedRoot and (not plain(result) or result==false) or safe(label.GetAlpha,label)~=0 then
             row.frame:Hide()
-            if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
+            if not compactLabels[label] then
+                if protectedRoot then nameLease[label]=nil;row.restoreOwner=nil end
+                row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row
+            end
             return
         end
         row.alpha=alpha
     end
     compactLabels[label]=row
+    if protectedRoot then npcHealth.clears[stock].captionLabel=label end
     return row.text
 end
 -- The visible NPC caption and native plate can have different centers
@@ -3033,7 +3160,21 @@ local function syncCompactNames()
                     and type(stock)=="table" and cursorEditable(stock)
             end
             local npc,guid
-            if editable and safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate
+            local rootOK,protectedRoot
+            if exactCurrent and friendly then rootOK,protectedRoot=npcHealth.rootRead(e.plate) end
+            if rootOK and protectedRoot then
+                local currentGUID=safe(UnitGUID,token)
+                local label,bar=npcHealth.protectedCaptionParts(e.plate,stock,token,currentGUID)
+                if label and bar then
+                    local drawn=drawCompact(label,size,nil,nil,nil,nil,bar,token,e.plate,currentGUID,true)
+                    if drawn then
+                        e.lastName=label;e.guid=currentGUID
+                        seen[label],ownedNames[label]=true,true
+                        local refs=compactRefs(e.plate)
+                        if refs then e.fastCompact={guid=currentGUID,name=label,friendly=true,size=size,refs=refs,protectedRoot=true} end
+                    end
+                end
+            elseif editable and safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate
                 and stockBindingState(e.plate,token)==true
                 and safe(npcHealth.read(e.plate,"IsForbidden"),e.plate)==false and npcHealth.optional(e.plate,"IsVisible",true) then
                 npc,guid=isNPC(token,true)
@@ -3195,11 +3336,18 @@ local function fastCompactNames()
     end
     for token,e in pairs(nameEntries)do
         local state=e.fastCompact
-        if not state or state.size~=size or safe(C_NamePlate.GetNamePlateForUnit,token,false)~=e.plate
+        if not state or state.size~=size
+            or state.protectedRoot and not npcHealth.rootRead(e.plate)
+            or safe(C_NamePlate.GetNamePlateForUnit,token,false)~=e.plate
             or stockBindingState(e.plate,token)~=true
             or safe(npcHealth.read(e.plate,"IsForbidden"),e.plate)~=false
             or not npcHealth.optional(e.plate,"IsVisible",true)
-            or not npcHealth.optional(e.plate,"IsProtected",false) then return false end
+            or not state.protectedRoot and not npcHealth.optional(e.plate,"IsProtected",false) then return false end
+        if state.protectedRoot then
+            local label,bar=npcHealth.protectedCaptionParts(e.plate,state.refs.UnitFrame,token,state.guid)
+            local row=label and compactLabels[label]
+            if label~=state.name or not bar or not row or row.underBar~=bar then return false end
+        end
         for _,key in ipairs(compactRefFields)do
             local ok,ref=pcall(function()return e.plate[key]end)
             if not ok or not plain(ref) or ref~=state.refs[key] then return false end
