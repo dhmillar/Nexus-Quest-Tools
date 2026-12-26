@@ -1,72 +1,3 @@
-diff --git a/NQT/Core.lua b/NQT/Core.lua
---- a/NQT/Core.lua
-+++ b/NQT/Core.lua
-@@ -140,6 +140,9 @@
- -- Independent module-specific secure wrappers can otherwise make another
- -- NQT module reject the same legitimately observed native method.
- local nativeStockClear=setmetatable({},{__mode="k"})
-+-- A recovery credit may be issued only during our positively observed
-+-- exact native pool-clear callback. Nested native callbacks restore it.
-+local activeNativeClearStock,activeNativeClearReceipt
- local function nativeClearMethod(stock,original)
-     if not ordinary(stock) or type(stock)~="table" or not ordinary(original) or type(original)~="function" then return end
-     local mixin=NamePlateUnitFrameMixin
-@@ -191,10 +194,13 @@
-             or nativeClearMethod(stock,original)~=receipt.current then return end
-         -- Every subscribed module still proves its own current cleared unit,
-         -- attachment, alpha and protection state before any restoration.
-+        local previousStock,previousReceipt=activeNativeClearStock,activeNativeClearReceipt
-+        activeNativeClearStock,activeNativeClearReceipt=stock,receipt
-         for _,key in ipairs({"pet","vendor","friendly"})do
-             local observer=receipt.callbacks[key]
-             if observer then pcall(observer,self) end
-         end
-+        activeNativeClearStock,activeNativeClearReceipt=previousStock,previousReceipt
-     end)
-     local installed,readable=startupRead(function()return stock.OnUnitCleared end)
-     if readable and type(installed)=="function" then receipt.current=installed end
-@@ -282,7 +288,24 @@
-         return method
-     end
- end
--function AT.NQTObserveStockAlpha(region,stock,owner,callback)
-+-- An ordinary previously installed health observer can exhaust its
-+-- transient same-value proof budget on one pooled NPC. Permit exactly
-+-- one further proof for that installation, reserved only inside a
-+-- confirmed native pool clear; never install another hook.
-+function AT.NQTReserveStockHealthProof(region,stock,clearMethod)
-+    local clear=activeNativeClearReceipt
-+    local prior=ordinary(region) and nativeStockAlpha[region]
-+    if not clear or activeNativeClearStock~=stock or not clear.accepted
-+        or clear.current~=clearMethod or not prior or prior.stock~=stock
-+        or not prior.pendingHealth or prior.accepted or prior.proving or prior.attempts<4
-+        or prior.rearmUsed or not ordinary(hooksecurefunc) or prior.provider~=hooksecurefunc
-+        or nativeAlphaSurface(region,stock)~=prior.current then return end
-+    prior.rearmUsed=true
-+    local ticket={}
-+    prior.rearmTicket=ticket
-+    return ticket
-+end
-+function AT.NQTObserveStockAlpha(region,stock,owner,callback,rearmTicket)
-     if owner~="friendly" and owner~="pet-own" and owner~="pet-named"
-         and owner~="vendor-health" and owner~="vendor-name" or type(callback)~="function" then return end
-     local method=nativeAlphaSurface(region,stock)
-@@ -297,11 +320,13 @@
-             prior.pendingHealth=nil
-         end
-         if prior.pendingHealth then
-+            local rearm=ordinary(rearmTicket) and rearmTicket~=nil and prior.rearmTicket==rearmTicket
-             if owner~="vendor-health" or prior.current~=method or not ordinary(hooksecurefunc)
--                or prior.provider~=hooksecurefunc or prior.attempts>=4 then return end
-+                or prior.provider~=hooksecurefunc or prior.attempts>=4 and not rearm then return end
-             local now=startupRead(GetTime)
-             if type(now)~="number" or not (now>=0 and now<math.huge)
--                or prior.retryAt and now>=prior.started and now<prior.retryAt then return end
-+                or not rearm and prior.retryAt and now>=prior.started and now<prior.retryAt then return end
-+            if rearm then prior.rearmTicket=nil end
-             prior.attempts=prior.attempts+1
-             prior.started,prior.retryAt=now,now+2^(prior.attempts-1)
-             return proveHealthObserver(region,stock,prior,callback)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -74,407 +5,630 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2389
-+## Version: 1.5.2390
+-## Version: 1.5.2390
++## Version: 1.5.2391
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -537,7 +537,7 @@
+  end
+ end
+ 
+-local function transform(D,point,checkHeight,asOrigin)
++local function transform(D,point,checkHeight,asOrigin,retainedBlank)
+     local world,x,y=project(point)
+     if not D or world~=D.world then return end
+     local X,Y=floor(x/TILE*D.cells-D.tx*D.cells),floor(y/TILE*D.cells-D.ty*D.cells)
+@@ -585,7 +585,13 @@
+             if finite(pz) and pz~=0 and abs(pz-z)>4 then return end
+             local bodyDifference=finite(px) and finite(py) and (px~=0 or py~=0)
+                 and (px-x)^2+(py-y)^2>.20^2
+-            local pos=call(maps.GetPlayerMapPosition,point.map,"player")
++            local pos,blankOK
++            if retainedBlank then
++                local ok,raw=pcall(maps.GetPlayerMapPosition,point.map,"player")
++                local readable=ok and (not issecretvalue or not issecretvalue(raw))
++                blankOK=readable and raw==nil
++                if readable then pos=raw end
++            else pos=call(maps.GetPlayerMapPosition,point.map,"player") end
+             local u,v
+             if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
+             local nativeMatch=finite(u) and finite(v) and abs(u-point.x)<=.000001 and abs(v-point.y)<=.000001
+@@ -649,6 +655,29 @@
+                         if p and (not issecretvalue or not issecretvalue(p)) then A,B=call(p.GetXY,p) end
+                         nativeMatch=finite(id) and id==rawMap and finite(A) and finite(B) and abs(A-a)<=.000001 and abs(B-b)<=.000001
+                     end
++                end
++            end
++            -- Only the published-path renderer requests this mode.
++            -- Stock XY must have successfully returned an ordinary nil;
++            -- prove the same current dry body through its exact native
++            -- chart/inverse, not a stale position or unknown floor.
++            if not nativeMatch and retainedBlank and blankOK and asOrigin and rawMap==liveMap and liveMap==point.map
++                and (world==0 or world==1) and not narrow and not layered and not bodyDifference
++                and finite(px) and finite(py) and finite(pz) and finite(pw) and pz~=0 and pw==world
++                and (px-x)^2+(py-y)^2<=.02^2 and abs(pz-z)<=4
++                then
++                local falling,dead=call(IsFalling),call(UnitIsDeadOrGhost,"player")
++                local reader=maps.GetPlayerMapPosition
++                local ok,raw=pcall(reader,point.map,"player")
++                local chart=call(maps.GetBestMapForUnit,"player")
++                if ok and (not issecretvalue or not (issecretvalue(raw) or issecretvalue(falling) or issecretvalue(dead)))
++                    and raw==nil and falling==false and dead==false and finite(chart) and chart==point.map
++                    and call(AT.IsRecoveredWaypointOriginGround,point,world,px,py,pz)==true
++                    and rawequal(maps,C_Map) and rawequal(reader,maps.GetPlayerMapPosition)
++                    and currentOnFoot() then
++                    local a,b,c,d=call(UnitPosition,"player")
++                    nativeMatch=finite(a) and finite(b) and finite(c) and finite(d)
++                        and a==px and b==py and c==pz and d==pw
+                 end
+             end
+             if not nativeMatch then return end
+@@ -15043,6 +15072,16 @@
+         if witness and witness[8]=="measured-floor" then return api end
+     end
+ end
++-- This does not admit new path searches. The caller must already hold
++-- the exact published path, provider, navigation epoch and owner.
++function AT.GetRetainedDryWalkAPI(origin)
++    local version,build=call(GetBuildInfo)
++    if (issecretvalue and (issecretvalue(version) or issecretvalue(build)))
++        or version~="1.60.1" or (build~="71619" and build~=71619) then return end
++    local D=eligible(origin)
++    if D and D.navigationBuild==71542 and (D.world==0 or D.world==1)
++        and transform(D,origin,true,true,true) then return api end
++end
+ -- Read-only proof for retrying an unchanged manual pin after an independently
+ -- observed change of ordinary ground within the same chart. This authorizes
+ -- only another normal solve, never a link between the two regions.
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -3728,14 +3728,12 @@
+     end
+ end
+ 
+--- Another navigation addon may draw its yard counter on the same
+--- bottom-center minimap pixels. This is display coexistence only.
+--- Inspect visible, ordinary FontStrings in the minimap host tree and
+--- suppress OUR numeric caption only on a positive screen-space collision.
+--- Never change another frame, navigation ownership, waypoint, or route.
++-- Coexist with coordinate and other navigation readouts without changing
++-- their frames or hiding a real route/status/turn instruction. Only our
++-- bare duplicate yard counter may be suppressed on a positive collision.
+ function padOpenWake.meterCoexistence()
+     if not (meter and meter.label and type(meter.label.SetAlpha)=="function") then return end
+-    local label,host=meter.label,Minimap
++    local label,cue,host=meter.label,meter.turnCue,Minimap
+     local function captionText(t)
+         if not ordinary(t) or type(t)~="string" or #t>80 then return end
+         return t:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+@@ -3749,7 +3747,9 @@
+     local function coordinateText(t)
+         t=captionText(t)
+         if not t then return false end
+-        local a,b=t:match("^%s*(%d+%.%d+)%s*[,/]%s*(%d+%.%d+)%s*$")
++        -- A bounded comma/slash pair also covers integer coordinate
++        -- widgets. Unseparated pairs still require decimal precision.
++        local a,b=t:match("^%s*(%d+%.?%d*)%s*[,/]%s*(%d+%.?%d*)%s*$")
+         if not a then a,b=t:match("^%s*(%d+%.%d+)%s+(%d+%.%d+)%s*$") end
+         a,b=tonumber(a),tonumber(b)
+         return finite(a) and finite(b) and a>=0 and a<=100 and b>=0 and b<=100
+@@ -3780,38 +3780,64 @@
+         if not finite(a) then a=call(f.GetAlpha,f) end
+         return finite(a) and a>.05
+     end
++    local text=captionText(label.lastATText)
++    local numeric=distanceText(text)
++    local cueText=cue and meter.turnCueVisible and captionText(cue.lastATText)
+     local active=readable(host) and padOpenWake.miniReady() and call(meter.IsVisible,meter)==true
+-        and distanceText(label.lastATText)
+-    local now=call(GetTime)
+-    -- Main navigation can repaint at 75ms; this optional presentation scan
+-    -- is throttled independently, at most three times per second.
+-    if active and rawequal(meter.collisionHost,host) and finite(now)
+-        and finite(meter.collisionAt) and now>=meter.collisionAt and now-meter.collisionAt<.35 then return end
+-    meter.collisionHost,meter.collisionAt=host,now
++        and (text and text:find("%S") or cueText and cueText:find("%S"))
++    local baseOK,base=pcall(meterOffset)
++    if not baseOK or not finite(base) then base=5 end
+     local collision,lift=false,0
+     if active then
+-        local l,r,b,t=rect(label,meter)
++        local l,r,b,t
++        if text and text:find("%S") then l,r,b,t=rect(label,meter) end
++        local cl,cr,cb,ct
++        if cueText and cueText:find("%S") and call(cue.IsVisible,cue)==true then cl,cr,cb,ct=rect(cue,meter) end
+         local scale=call(host.GetEffectiveScale,host)
+-        if l and finite(scale) and scale>0 then
+-            -- Inspect the normal unshifted caption location, so a prior
+-            -- coordinate collision cannot make the next scan oscillate.
+-            local baseOK,base=pcall(meterOffset)
+-            if not baseOK or not finite(base) then base=5 end
+-            local current=finite(meter.atOffset) and meter.atOffset or base
+-            b,t=b-(current-base)*scale,t-(current-base)*scale
++        local current=finite(meter.atOffset) and meter.atOffset or 5
++        if finite(scale) and scale>0 and (l or cl) then
++            -- Compare normal unshifted geometry even after our previous lift.
++            local shift=(current-base)*scale
++            if l then b,t=b-shift,t-shift end
++            if cl then cb,ct=cb-shift,ct-shift end
++            local now=call(GetTime)
++            local old=meter.collisionGeometry
++            -- No census on every yard tick. A change in actual text extent,
++            -- anchor/scale, status-vs-numeric mode, or cue visibility must
++            -- invalidate immediately rather than overlap for a full tick.
++            local function same(a,b)
++                return a==b or finite(a) and finite(b) and math.abs(a-b)<.01
++            end
++            if rawequal(meter.collisionHost,host) and old and finite(now)
++                and finite(meter.collisionAt) and now>=meter.collisionAt and now-meter.collisionAt<.35
++                and same(old.l,l) and same(old.r,r) and same(old.b,b) and same(old.t,t)
++                and same(old.cl,cl) and same(old.cr,cr) and same(old.cb,cb) and same(old.ct,ct)
++                and same(old.scale,scale) and old.numeric==numeric and old.base==base then return end
++            meter.collisionHost,meter.collisionAt=host,now
++            meter.collisionGeometry={l=l,r=r,b=b,t=t,cl=cl,cr=cr,cb=cb,ct=ct,scale=scale,numeric=numeric,base=base}
++            local low=math.min(b or cb,cb or b)
++            local high=math.max(t or ct,ct or t)
++            local _,_,_,hostTop=rect(host,host)
++            -- Known lower-center readouts may occupy several rows. Inspect
++            -- the visible host rather than retaining the former 24px cap,
++            -- which could leave stacked coordinates partially overlapped.
++            local scanTop=finite(hostTop) and math.max(high+25*scale,hostTop) or high+64*scale
+             local visited,count,regions={},0,0
+             local rows={}
+-            -- SexyMap's optional coordinate module has one public, named
+-            -- frame rooted at Minimap. Its integer "34,59" format is not
+-            -- generically identifiable as coordinates, so admit only this
+-            -- positively identified visible frame, without touching it.
++            local function horizontal(x,y,left,right)
++                return left and math.min(right,y)>math.max(left,x)
++            end
++            local function record(x,y,z,w,yards)
++                if x and (horizontal(x,y,l,r) or horizontal(x,y,cl,cr))
++                    and w>=low-2*scale and z<=scanTop then
++                    rows[#rows+1]={left=x,right=y,bottom=z,top=w,yards=yards}
++                end
++            end
++            -- SexyMap's explicitly identified coordinate frame also covers
++            -- a widget whose FontString text is not independently readable.
+             local coord=SexyMapCoordFrame
+             if visible(coord) and rawequal(call(coord.GetParent,coord),host) then
+-                local x,y,z,w=rect(coord,host)
+-                if x and math.min(r,y)-math.max(l,x)>=math.min(r-l,y-x)*.35
+-                    and w>=b-2*scale and z<=t+25*scale then
+-                    rows[#rows+1]={bottom=z,top=w,yards=false}
+-                end
++                local x,y,z,w=rect(coord,host);record(x,y,z,w,false)
+             end
+             local function scan(root,depth)
+                 if count>=72 or regions>=160 or not readable(root)
+@@ -3824,17 +3850,12 @@
+                         for i=2,math.min(#result,161-regions) do
+                             regions=regions+1
+                             local region=result[i]
+-                            if not rawequal(region,label) and not rawequal(region,meter.turnCue) and visible(region)
++                            if not rawequal(region,label) and not rawequal(region,cue) and visible(region)
+                                 and call(region.GetObjectType,region)=="FontString" then
+                                 local text=call(region.GetText,region)
+                                 local yards=distanceText(text)
+-                                local coord=not yards and coordinateText(text)
+-                                if yards or coord then
+-                                    local x,y,z,w=rect(region,root)
+-                                    if x and math.min(r,y)-math.max(l,x)>=math.min(r-l,y-x)*.35
+-                                        and w>=b-2*scale and z<=t+25*scale then
+-                                        rows[#rows+1]={bottom=z,top=w,yards=yards==true}
+-                                    end
++                                if yards or coordinateText(text) then
++                                    local x,y,z,w=rect(region,root);record(x,y,z,w,yards==true)
+                                 end
+                             end
+                         end
+@@ -3853,46 +3874,56 @@
+             scan(host,2)
+             local parent=call(host.GetParent,host)
+             if readable(parent) and not rawequal(parent,UIParent) and not rawequal(parent,host) then scan(parent,1) end
+-            local function overlap(row,shift)
+-                return math.min(t+shift,row.top)-math.max(b+shift,row.bottom)
+-                    >=math.min(t-b,row.top-row.bottom)*.5
++            local margin=2*scale
++            local function overlaps(row,left,right,bottom,top,dy,gap)
++                return horizontal(row.left,row.right,left,right)
++                    and row.top+gap>bottom+dy and row.bottom-gap<top+dy
+             end
+-            for _,row in ipairs(rows) do
+-                if row.yards and overlap(row,0) then collision=true;break end
++            -- The monotonically increasing lift clears at least one more
++            -- finite row each time. Bound by the observed row count; never
++            -- suppress a status/cue or hide someone else's coordinates.
++            for _=1,2*#rows+2 do
++                local need=lift
++                local restart=false
++                for _,row in ipairs(rows) do
++                    if l and not collision and overlaps(row,l,r,b,t,lift*scale,margin) then
++                        if numeric and row.yards and overlaps(row,l,r,b,t,lift*scale,0) then
++                            collision=true;lift=0;restart=true;break
++                        end
++                        need=math.max(need,math.ceil((row.top-b)/scale+2))
++                    end
++                    if cl and overlaps(row,cl,cr,cb,ct,lift*scale,margin) then
++                        need=math.max(need,math.ceil((row.top-cb)/scale+2))
++                    end
++                end
++                if not restart then
++                    if need<=lift then break end
++                    lift=need
++                end
+             end
+-            if not collision then
+-                -- A coordinate readout is not a second route. Lift our
+-                -- caption only enough to clear the actual adjoining text.
+-                local changed=true
+-                while changed and lift<=24 do
+-                    changed=false
+-                    for _,row in ipairs(rows) do
+-                        if overlap(row,lift*scale) then
+-                            if row.yards then collision=true;break end
+-                            local need=math.ceil((row.top-b)/scale+2)
+-                            if need>lift then lift=need;changed=true end
+-                        end
+-                    end
+-                    if collision then break end
+-                end
+-                -- Do not displace the sole route counter excessively.
+-                lift=math.min(24,lift)
+-            end
+-        end
++        else
++            -- Geometry can be unavailable during native host replacement.
++            -- Preserve the last safe lift until a readable sample; a
++            -- status must never inherit numeric alpha suppression.
++            lift=meter.coordLift or 0
++            meter.collisionGeometry=nil
++            collision=numeric and meter.distanceSuppressed==true or false
++        end
++    else
++        meter.collisionGeometry=nil
++        meter.collisionHost,meter.collisionAt=nil,nil
+     end
+     if collision~=not not meter.distanceSuppressed then
+-        -- Alpha keeps the owned anchor readable for the next sample.
+         if pcall(label.SetAlpha,label,collision and 0 or 1) then meter.distanceSuppressed=collision end
+     end
+-    if collision then lift=0 end
+-    if lift~=(meter.coordLift or 0) then
+-        local ok,base=pcall(meterOffset)
+-        if not ok or not finite(base) then base=5 end
++    if readable(host) and padOpenWake.miniReady() and call(meter.IsVisible,meter)==true then
++        local offset=base+lift
++        if offset~=meter.atOffset then
++            meter:ClearAllPoints();meter:SetPoint("BOTTOM",host,"BOTTOM",0,offset)
++            meter.atOffset=offset
++        end
+         meter.coordLift=lift
+-        meter:ClearAllPoints();meter:SetPoint("BOTTOM",host,"BOTTOM",0,base+lift)
+-        meter.atOffset=base+lift
+-    end
+-
++    end
+ end
+ 
+ local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified,serviceDirection)
+@@ -3906,25 +3937,18 @@
+         setHudLabel(meter.turnCue,math.floor(city.yards+.5).." yd | PIN KEPT")
+         meter.turnCue:Show();meter.turnCueVisible=true;meter:Show();return
+     end
+-    if routeStatus=="sw_sector" then
+-        setHudLabel(meter.label,"NO VERIFIED LINK");meter:Show();return
+-    end
+-    if routeStatus=="sw_end" or routeStatus=="sw_local" then
+-        setHudLabel(meter.label,scopeWaypoint and "PIN KEPT" or "NO LOCAL WALK");meter:Show();return
+-    end
++    if routeStatus=="sw_sector" then meter:Hide();return end
++    if routeStatus=="sw_end" or routeStatus=="sw_local" then meter:Hide();return end
+     if routeStatus=="routed" and mapRoute and mapRoute.path and mapRoute.path.swApproach then
+         setHudLabel(meter.label,"APPROACH ONLY");meter:Show();return
+     end
+-    if routeStatus=="unreachable" or routeStatus=="offmesh" then
+-        setHudLabel(meter.label,"NO WALK ROUTE");meter:Show();return
+-    end
+-    if routeStatus=="loading" then setHudLabel(meter.label,"TARGET LOADING");meter:Show();return end
+-    if routeStatus=="objective_missing" then setHudLabel(meter.label,"TARGET UNAVAILABLE");meter:Show();return end
+-    if routeStatus=="replan" or routeStatus=="planning" then setHudLabel(meter.label,"UPDATING ROUTE");meter:Show();return end
++    if (routeStatus=="unreachable" or routeStatus=="offmesh") and serviceDirection==nil
++        and not (estimated==true and direct==true and finite(yards) and yards>=.5 and distanceSource=="map coordinates")
++        or routeStatus=="loading" or routeStatus=="objective_missing" or routeStatus=="replan" or routeStatus=="planning"
++        or routeStatus=="floor_unknown" then meter:Hide();return end
+     if routeStatus=="transit_boarding" then setHudLabel(meter.label,"BOARD TRANSIT");meter:Show();return end
+-    if routeStatus=="floor_unknown" then setHudLabel(meter.label,"FLOOR UNKNOWN");meter:Show();return end
+     if routeStatus=="objective_approach" then
+-        setHudLabel(meter.label,"APPROACH ONLY");setHudLabel(meter.turnCue,"FINAL WALK UNMAPPED");meter.turnCue:Show();meter.turnCueVisible=true;meter:Show();return
++        setHudLabel(meter.label,"APPROACH ONLY");meter:Show();return
+     end
+     if routeStatus=="cave_approach" then setHudLabel(meter.label,"OBJECTIVE APPROACH");meter:Show();return end
+     if routeStatus=="cave_staging" then setHudLabel(meter.label,"CAVE STAGING ONLY");meter:Show();return end
+@@ -3940,15 +3964,13 @@
+         meter.atOffset=offset
+     end
+     if serviceDirection~=nil then
+-        setHudLabel(meter.label,finite(yards) and yards>=.5
+-            and (serviceDirection.." "..math.floor(yards+.5).." yd direct") or "PIN ONLY")
+-        setHudLabel(meter.turnCue,finite(yards) and yards>=.5 and "PIN ONLY - NO WALK" or "NO WALK ROUTE")
+-        meter.turnCue:Show()
+-        meter.turnCueVisible=true
+-        meter:Show();return
+-    end
+-    if blockedUnverified then setHudLabel(meter.label,"No verified route");meter:Show();return end
+-    if nearUnverified then setHudLabel(meter.label,"No verified walk");meter:Show();return end
++        if finite(yards) and yards>=.5 then
++            setHudLabel(meter.label,serviceDirection.." "..math.floor(yards+.5).." yd direct")
++            meter:Show()
++        else meter:Hide() end
++        return
++    end
++    if blockedUnverified or nearUnverified then meter:Hide();return end
+     -- Cross-chart pin range is not a walk or the distance to board.
+     if estimated==true and direct==true and distanceSource=="map coordinates"
+         and not mapRoute and not travelDetail
+@@ -4105,7 +4127,7 @@
+         x=x,y=y,z=z,world=w}
+ end
+ 
+-function watchedSwitch.ink.current(p,d,stationary)
++function watchedSwitch.ink.current(p,d,stationary,blankPosition)
+     local t=p and p.atomicInk
+     local old=p and p.snapshot
+     local path=old and old.path
+@@ -4158,13 +4180,15 @@
+     local function vectorXY(value)
+         if ordinary(value) and value then return call(value.GetXY,value) end
+     end
+-    local vec=call(t.position,p.map,"player")
++    local posOK,vec=pcall(t.position,p.map,"player")
+     local u,v=vectorXY(vec)
++    local cleanBlank=blankPosition and stationary and posOK and ordinary(vec) and vec==nil
+     local W,world=call(t.forward,p.map,call(t.vector,d.origin.x,d.origin.y))
+     local X,Y=vectorXY(world)
+     if not (bodyOK and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and finite(W) and w==t.world and W==w
+         and finite(X) and finite(Y) and (x-X)^2+(y-Y)^2<=.20^2
+-        and finite(u) and finite(v) and u==d.origin.x and v==d.origin.y) then return false end
++        and (cleanBlank or finite(u) and finite(v) and u==d.origin.x and v==d.origin.y)) then return false end
++    if blankPosition and not cleanBlank then return false end
+     local M,position=call(t.inverse,w,call(t.vector,x,y),p.map)
+     local a,b=vectorXY(position)
+     if not finite(M) or M~=p.map or not finite(a) or not finite(b)
+@@ -4219,6 +4243,22 @@
+         end
+         return false
+     end
++    return true
++end
++
++-- A missing ordinary stock XY is not a loss of player position when the
++-- same native body, inverse, floor, owner and projection all independently
++-- prove the already drawn stationary pose. Never renew the receipt here.
++function watchedSwitch.ink.holdBlank(p,quest)
++    local d=p and p.minimapData
++    local now=call(GetTime)
++    if not (p and d and p.snapshot and p.snapshot.path==currentPath
++        and p.snapshot.quest==quest and p.status=="routed" and p.atomicInk
++        and p.snapshot.path.current71542Graph==true and not p.snapshot.path.caveLayered
++        and not (p.bodyX or p.cornerX or p.shortVisible or p.minimapRecovering)
++        and finite(now) and now>=p.at and now-p.at<=1.25
++        and watchedSwitch.ink.current(p,d,true,true)) then return false end
++    mapRoute,travelDetail,routeStatus=p.snapshot,p.detail,p.status
+     return true
+ end
+ 
+@@ -5008,6 +5048,11 @@
+     if ok and d and watchedSwitch.routeChartConflict(d) then d,reason=nil,"position_conflict" end
+     if not ok or not d then
+         watchedSwitch.bearingFailure=nil
++        -- Only the ordinary blank-position case, not a provider error,
++        -- floor conflict, changed owner or unknown body, can retain ink.
++        if ok and (reason==nil or reason=="position") and painted==oldPaint
++            and not (scopeGuide or scopeTurnIn or exteriorWake)
++            and watchedSwitch.ink.holdBlank(oldPaint,quest) then return end
+         if oldPaint then oldPaint.turn,oldPaint.turnBasis=nil,nil end
+         worldRetread=nil
+         if ok and gapMap and turnIn and origin=="nearby-turn-in" and finite(old) and old>0 and old~=quest
 diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
 --- a/NQT/SmartBuff.lua
 +++ b/NQT/SmartBuff.lua
-@@ -496,6 +496,10 @@
-     if f.nqtIconOnly~=iconOnly then
-         f.nqtIconOnly=iconOnly
-         f:SetSize(iconOnly and 52 or 257,52)
-+        -- The icon-only reminder is just the native spell artwork. Keep
-+        -- the same geometry for dragging and the hardware-click receiver.
-+        f:SetBackdropColor(.024,.049,.064,iconOnly and 0 or .97)
-+        f:SetBackdropBorderColor(.29,.74,.68,iconOnly and 0 or 1)
-         f.icon:ClearAllPoints()
-         if iconOnly then f.icon:SetPoint("CENTER") else f.icon:SetPoint("LEFT",10,0) end
-         f.text:SetShown(not iconOnly)
-@@ -1004,7 +1008,6 @@
-     f:SetSize(257,52);f:SetFrameStrata("HIGH");f:SetClampedToScreen(true);f:SetMovable(true)
-     f:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8",edgeFile="Interface/Tooltips/UI-Tooltip-Border",
-         edgeSize=12,insets={left=3,right=3,top=3,bottom=3}})
--    f:SetBackdropColor(.024,.049,.064,.97);f:SetBackdropBorderColor(.29,.74,.68,1)
-     f.icon=f.icon or f:CreateTexture(nil,"ARTWORK");f.icon:SetSize(33,33);f.icon:SetPoint("LEFT",10,0)
-     f.text=f.text or f:CreateFontString(nil,"OVERLAY","GameFontNormal");f.text:SetPoint("TOPLEFT",52,-9);f.text:SetPoint("RIGHT",-8,0)
-     f.text:SetJustifyH("LEFT");f.text:SetWordWrap(false)
-@@ -1269,7 +1272,12 @@
+@@ -1266,7 +1266,11 @@
+             condition=forms.travel and (condition.."[form:"..preferredIndices.."]") or ""
+             add(condition,preferred,true)
+         else
+-            add(condition,preferred)
++            -- With both combat forms learned, the guarded destination is
++            -- different from the active form. Use the plain native spell
++            -- cast, exactly like pressing the other learned form directly;
++            -- the no-toggle (!) prefix is not needed for a different form.
++            add(condition,preferred,alternate~=nil)
+             if bearOnly then
+                 for _,stance in ipairs(preferred.stances) do
                      add("[form:"..stance.index.."]",stance,true)
-                 end
-             elseif alternate then
--                add("[combat,form:"..indices(preferred).."]",alternate)
-+                -- Earlier clauses already choose the preferred form if
-+                -- it is not active. In combat or indoors, alternate from
-+                -- it; without learned Travel, alternate on dry land even
-+                -- outside combat. Aquatic retains first priority.
-+                local test=forms.travel and "[combat][indoors]" or "[form:"..preferredIndices.."]"
-+                add(test,alternate)
+@@ -1277,7 +1281,10 @@
+                 -- it; without learned Travel, alternate on dry land even
+                 -- outside combat. Aquatic retains first priority.
+                 local test=forms.travel and "[combat][indoors]" or "[form:"..preferredIndices.."]"
+-                add(test,alternate)
++                -- Prior options establish the current preferred form.
++                -- Cast the other spell directly in this same single /cast;
++                -- never cancel first, and keep the localized macro compact.
++                add(test,alternate,true)
              end
          end
      end
-diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
---- a/NQT/VendorIcons.lua
-+++ b/NQT/VendorIcons.lua
-@@ -197,7 +197,7 @@
- -- Exact current native NPC health/level leases are independent of the
- -- compact caption's font, text geometry and optional vendor classification.
- local npcHealth={leases=setmetatable({},{__mode="k"}),hooks=setmetatable({},{__mode="k"}),
--    clears=setmetatable({},{__mode="k"}),admissions={}}
-+    clears=setmetatable({},{__mode="k"}),admissions={},failedProofs=setmetatable({},{__mode="k"})}
- function npcHealth.active()
-     return AT.db and AT.db.enabled~=false
-         and (active() or AT.db.friendlyNames==true) and safe(IsInInstance)==false
-@@ -1744,7 +1744,7 @@
-     end
-     local group=field(stock,"HealthBarsContainer")
-     local groupOK=group and type(field(group,"SetAlpha"))=="function" and safe(group.IsForbidden,group)~=true
--        and safe(group.IsProtected,group)~=true and type(safe(group.GetAlpha,group))=="number"
-+        and safe(group.IsProtected,group)~=true and type((safe(group.GetAlpha,group)))=="number"
-     if groupOK then
-         if not seen then return group end
-         seen[group]=true
-@@ -1823,10 +1823,30 @@
-     local value=safe(npcHealth.read(region,"GetAlpha"),region)
-     if type(value)=="number" and value==value and value>=0 and value<=1 then return value end
- end
-+-- The exact native nameplate base is an identity anchor, never an alpha
-+-- or secure-hook target. An ordinary accessible protected base can be
-+-- read only out of combat. Every actual stock/visual target still uses
-+-- the existing strict nonprotected write receipt.
-+function npcHealth.rootContextAllowed(plate)
-+    local known,forbidden=cursorMember(plate,"IsForbidden")
-+    if not known or safe(forbidden,plate)~=false then return end
-+    local accessKnown,access=cursorMember(plate,"CanBeAccessedInContext")
-+    if not accessKnown or access~=nil and safe(access,plate)~=true then return end
-+    return true,access
-+end
-+function npcHealth.rootRead(plate)
-+    local allowed,access=npcHealth.rootContextAllowed(plate)
-+    if not allowed then return end
-+    local protectedKnown,protected=cursorMember(plate,"IsProtected")
-+    if not protectedKnown then return end
-+    local state=safe(protected,plate)
-+    if state==false then return true,false end
-+    if state==true and type(access)=="function" and safe(InCombatLockdown)==false then return true,true end
-+end
- function npcHealth.exact(plate,stock,unit,expected)
-     local base,mixin,driver=NamePlateBaseMixin,NamePlateUnitFrameMixin,NamePlateDriverFrame
-     if not plain(base) or type(base)~="table" or not plain(mixin) or type(mixin)~="table"
--        or not plain(driver) or type(driver)~="table" or not cursorEditable(plate) or not cursorEditable(stock) then return end
-+        or not plain(driver) or type(driver)~="table" or not npcHealth.rootRead(plate) or not cursorEditable(stock) then return end
-     local function eq(obj,key,value)
-         local ok,actual=cursorMember(obj,key);return ok and actual==value
-     end
-@@ -1867,12 +1887,19 @@
- npcHealth.extraAudit=setmetatable({},{__mode="k"})
- npcHealth.diffArt={"playerLevelDiffText","playerLevelDiffIcon","highLevelTexture"}
- npcHealth.classicArt={"LevelText","HighLevelTexture"}
--function npcHealth.parts(plate,stock,visit,membershipOnly,extended)
-+function npcHealth.parts(plate,stock,visit,membershipOnly,extended,restoreOnly)
-     -- Exact pinned native XML: stock name is a distinct sibling of the
-     -- HealthBarsContainer and PlayerLevelDiffFrame. Never mute the plate,
-     -- stock name, raid/quest/soft cursor or arbitrary foreign child here.
-     local nameRead,name=cursorMember(stock,"name")
--    if not nameRead or name~=nil and (type(name)~="table" or safe(npcHealth.read(name,"GetParent"),name)~=stock) then return end
-+    if not nameRead or name~=nil and (type(name)~="table" or safe(npcHealth.read(name,"GetParent"),name)~=stock) then
-+        -- Only a previously captured exact ordinary native region can be
-+        -- restored after an observed stock clear. Cold/denied caption
-+        -- metadata must not strand its alpha on a recycled hostile frame.
-+        -- Never broaden acquisition or adopt arbitrary native regions.
-+        if not (membershipOnly and restoreOnly) then return end
-+        if not nameRead then name=nil end
+diff --git a/NQT/Target.lua b/NQT/Target.lua
+--- a/NQT/Target.lua
++++ b/NQT/Target.lua
+@@ -385,11 +385,74 @@
+ -- game on the player's press. The question-mark icon + #showtooltip is
+ -- resolved by the same native cast command, including in combat.
+ local shiftHeader, shiftLabels = "# NQT:smart-shift:v1", {"NQT Smart Shift","NQT Shift"}
++local shiftBusy
++local function refreshShiftCopies(command,pickup)
++    if pickup and (not PickupMacro or not cursorIs(nil)) then
++        return false,"Clear your cursor before picking up Smart Shift."
 +    end
-     local function attached(part,parent)
-         return type(part)=="table" and part~=name and safe(npcHealth.read(part,"GetParent"),part)==parent
-     end
-@@ -1944,12 +1971,14 @@
-         and safe(UnitIsPlayer,token)==false and safe(UnitPlayerControlled,token)==false
-         and safe(UnitCanAttack,"player",token)==false and safe(UnitIsFriend,"player",token)==true
-         and safe(UnitIsDeadOrGhost,token)==false and safe(UnitIsDead,token)==false
-+        and npcHealth.rootRead(plate)
-         and safe(C_NamePlate.GetNamePlateForUnit,token,false)==plate and stockBindingState(plate,token)==true
- end
- function npcHealth.npc(token,plate,guid)
-     return npcHealth.identity(token,plate,guid) and safe(npcHealth.read(plate,"IsVisible"),plate)==true
- end
- function npcHealth.same(row,region)
-+    if row.clear and row.clear.protectedRoot and (safe(InCombatLockdown)~=false or not npcHealth.rootRead(row.plate)) then return end
-     local plate,known=cursorPlate(row.token)
-     local guid=safe(UnitGUID,row.token)
-     if known and plate and plate~=row.plate or type(guid)=="string" and guid~=row.guid
-@@ -1973,7 +2002,9 @@
- end
- function npcHealth.write(region,value)
-     local kind=safe(region.GetObjectType,region)
--    if not combatKnown() or not cursorEditable(region,kind=="Texture" or kind=="FontString") then return false end
-+    local row=npcHealth.leases[region]
-+    if not combatKnown() or not cursorEditable(region,kind=="Texture" or kind=="FontString")
-+        or value==0 and row and row.clear and row.clear.protectedRoot and safe(InCombatLockdown)~=false then return false end
-     npcHealth.applying=region
-     local ok,result=npcHealth.setAlpha(region,value)
-     npcHealth.applying=nil
-@@ -2000,26 +2031,67 @@
- function npcHealth.clearReceipt(plate,stock,token,guid)
-     local original,method=npcHealth.exact(plate,stock,token)
-     if not original or type(AT.NQTObserveStockClear)~="function" then return end
-+    local rootOK,protectedRoot=npcHealth.rootRead(plate)
-+    if not rootOK then return end
-     local prior=npcHealth.clears[stock]
--    if prior and prior.method==method then prior.token,prior.guid=token,guid;return prior end
--    local receipt={token=token,guid=guid}
-+    if prior and prior.method==method then
-+        prior.token,prior.guid,prior.cleared,prior.plate,prior.protectedRoot=token,guid,nil,plate,protectedRoot
-+        return prior
++    local limits=Constants and Constants.MacroConsts or {}
++    local first=limits.MAX_ACCOUNT_MACROS or MAX_ACCOUNT_MACROS or 120
++    local count=limits.MAX_CHARACTER_MACROS or MAX_CHARACTER_MACROS or 18
++    local prefix=shiftHeader.."\n"
++    local wanted=prefix..command
++    local retry="Smart Shift could not verify every character copy. Leave combat and try again."
++    -- Action bars may refer to different copies. Only an exact first-line
++    -- marker in the character bank establishes ownership, never the name.
++    local copies={}
++    for id=first+1,first+count do
++        local name,_,body,known=macroInfo(id)
++        if not known then return false,retry end
++        if body and body:sub(1,#prefix)==prefix then
++            copies[#copies+1]={id=id,name=name,body=body}
++        end
 +    end
-+    local receipt={token=token,guid=guid,epoch=0,plate=plate,protectedRoot=protectedRoot}
-     method=AT.NQTObserveStockClear(stock,original,"vendor",function(self)
-         if self~=stock or npcHealth.clears[stock]~=receipt then return end
--        local parent=safe(stock.GetParent,stock)
--        if not npcHealth.exact(parent,stock,nil,receipt.method) then return end
-+        local parent=safe(npcHealth.read(stock,"GetParent"),stock)
-+        local independentClear=receipt.protectedRoot and (safe(InCombatLockdown)~=false or not npcHealth.rootRead(parent))
-+        if independentClear then
-+            -- Core invoked this callback only for its accepted exact native
-+            -- nonprotected stock-clear observer. If the ancestor's read
-+            -- permission has ended, do NOT inspect its identity fields:
-+            -- the old OOC identity and current
-+            -- ordinary attached cleared stock suffice ONLY to restore
-+            -- previously owned ordinary leaf alpha, never acquire a mask.
-+            local ok,unit=cursorMember(stock,"unit")
-+            local read,method=cursorMember(stock,"OnUnitCleared")
-+            if not combatKnown() or not cursorEditable(stock) or parent~=receipt.plate
-+                or not ok or unit~=nil or not read or method~=receipt.method then return end
-+        elseif not npcHealth.exact(parent,stock,nil,receipt.method) then return end
-+        local newClear=not receipt.cleared
-+        if newClear then receipt.cleared=true;receipt.epoch=receipt.epoch+1 end
-+        -- Ordinary healthy pool clears do no extra surface audit. Only
-+        -- this stock's previously exhausted hook receipts may reserve a
-+        -- bounded retry, and only if exact named membership still holds.
-+        local failed=not independentClear and newClear and npcHealth.failedProofs[stock]
-+        if failed then
-+            npcHealth.failedProofs[stock]=nil
-+            if type(AT.NQTReserveStockHealthProof)=="function" then
-+                for region,old in pairs(failed)do
-+                    if npcHealth.hooks[region]==old and not old.accepted and old.stock==stock and old.clear==receipt
-+                        and old.ownerEpoch==receipt.epoch-1 and old.attempts>=4 and not old.rearmTicket
-+                        and npcHealth.parts(parent,stock,function(part)return part==region end,true)==region then
-+                        local ticket=AT.NQTReserveStockHealthProof(region,stock,receipt.method)
-+                        if plain(ticket) and type(ticket)=="table" then
-+                            old.rearmTicket,old.rearmEpoch=ticket,receipt.epoch
-+                        end
-+                    end
-+                end
++    if #copies==0 then
++        if pickup then return pickupNative(shiftHeader,shiftLabels,134400,command) end
++        return true
++    end
++    local failed,edited=false,false
++    for _,copy in ipairs(copies) do
++        if copy.body~=wanted then
++            local name,_,body,known=macroInfo(copy.id)
++            if not known or name~=copy.name or body~=copy.body or not unlocked() then return false,retry end
++            local ok,result=pcall(EditMacro,copy.id,name,nil,wanted)
++            edited=true
++            if not ok or private(result) or result==false then failed=true end
++        end
++    end
++    if failed or not unlocked() then return false,retry end
++    if edited or pickup then
++        -- A native edit may silently fail or trigger another macro update.
++        local n=0
++        for id=first+1,first+count do
++            local name,_,body,known=macroInfo(id)
++            if not known then return false,retry end
++            if body and body:sub(1,#prefix)==prefix then
++                n=n+1
++                local copy=copies[n]
++                if not copy or copy.id~=id or copy.name~=name or body~=wanted then return false,retry end
 +            end
 +        end
-         for region,row in pairs(npcHealth.leases)do
-             if row.stock==stock and row.plate==parent and row.clear==receipt
--                and npcHealth.parts(parent,stock,function(part)return part==region end,true)==region then
-+                and npcHealth.parts(parent,stock,function(part)return part==region end,true,nil,true)==region then
-                 npcHealth.release(region,row,true)
-             end
-         end
--        if npcHealth.restoreCaption then npcHealth.restoreCaption(stock,parent,receipt) end
--        if npcHealth.retirePlate then npcHealth.retirePlate(parent,receipt) end
-+        if not independentClear then
-+            if npcHealth.restoreCaption then npcHealth.restoreCaption(stock,parent,receipt) end
-+            if npcHealth.retirePlate then npcHealth.retirePlate(parent,receipt) end
-+        end
-     end)
-     if type(method)~="function" then return end
-     receipt.method=method;npcHealth.clears[stock]=receipt;return receipt
- end
--function npcHealth.hook(region,stock)
-+function npcHealth.hook(region,stock,plate,token,guid,clear)
-+    if clear.protectedRoot and safe(InCombatLockdown)~=false then return end
-     local known,method=cursorMember(region,"SetAlpha")
-     local provider=hooksecurefunc
-     if not known or type(method)~="function" or not plain(provider) or type(provider)~="function"
-@@ -2030,9 +2102,17 @@
-     local now=safe(GetTime)
-     local timeKnown=type(now)=="number" and now==now and now>=0 and now<math.huge
-     local same=old and not old.accepted and old.provider==provider and old.current==method
--    if same and (old.attempts>=4 or not timeKnown or old.at and old.start and now>=old.start and now<old.at) then return end
-+    -- A new ordinary assigned native owner after that exact observed
-+    -- pool clear may consume the one reserved prior-hook proof credit.
-+    local rearm=same and old.stock==stock and old.clear==clear and old.rearmTicket
-+        and old.rearmEpoch<=clear.epoch and old.ownerEpoch<clear.epoch
-+        and npcHealth.npc(token,plate,guid) and npcHealth.exact(plate,stock,token,clear.method)
-+        and npcHealth.parts(plate,stock,function(part)return part==region end,true)==region
-+    if same and not rearm and (old.attempts>=4 or not timeKnown or old.at and old.start and now>=old.start and now<old.at) then return end
-     local attempts=same and old.attempts+1 or 1
--    local receipt={provider=provider,current=method,attempts=attempts,start=timeKnown and now or nil,at=timeKnown and now+2^(attempts-1) or nil}
-+    local ticket=rearm and old.rearmTicket or nil
-+    local receipt={provider=provider,current=method,attempts=attempts,start=timeKnown and now or nil,at=timeKnown and now+2^(attempts-1) or nil,
-+        stock=stock,clear=clear,ownerEpoch=clear.epoch}
-     npcHealth.hooks[region]=receipt
-     local function observer(self,value)
-         if self~=region or npcHealth.hooks[region]~=receipt or not receipt.accepted then return end
-@@ -2047,9 +2127,18 @@
-         else npcHealth.release(region,row) end
-     end
-     local installed
-+    if clear.protectedRoot and safe(InCombatLockdown)~=false then return end
-     if type(AT.NQTObserveStockAlpha)=="function" then
--        installed=AT.NQTObserveStockAlpha(region,stock,"vendor-health",observer)
--        if type(installed)=="function" then receipt.current=installed;receipt.accepted=true;return receipt end
-+        installed=AT.NQTObserveStockAlpha(region,stock,"vendor-health",observer,ticket)
-+        if type(installed)=="function" then
-+            local failed=npcHealth.failedProofs[stock]
-+            if failed then failed[region]=nil;if not next(failed) then npcHealth.failedProofs[stock]=nil end end
-+            receipt.current=installed;receipt.accepted=true;return receipt
-+        elseif receipt.attempts>=4 then
-+            local failed=npcHealth.failedProofs[stock]
-+            if not failed then failed=setmetatable({},{__mode="k"});npcHealth.failedProofs[stock]=failed end
-+            failed[region]=receipt
-+        end
-     else
-         local ok,result=pcall(provider,region,"SetAlpha",observer)
-         local readable
-@@ -2074,7 +2163,7 @@
-         if old then npcHealth.release(region,old) end
-         return
-     end
--    local witness=npcHealth.hook(region,stock)
-+    local witness=npcHealth.hook(region,stock,plate,token,guid,clear)
-     -- The shared observer proves itself by invoking the native setter.
-     -- Its callbacks may synchronously recycle this plate. Stop visiting
-     -- siblings before assigning a zero to the replacement owner.
-@@ -2106,11 +2195,12 @@
- end
- function npcHealth.scan(plate,token,guid,seen)
-     if type(AT.NQTObserveStockClear)~="function" then return false end -- standalone legacy path
--    local stock=field(plate,"UnitFrame")
-     local base,driver=NamePlateBaseMixin,NamePlateDriverFrame
--    local current=type(base)=="table" and plain(base) and type(driver)=="table" and plain(driver)
--        and field(plate,"driverFrame")==driver and type(field(base,"GetUnit"))=="function"
--        and field(plate,"unitFrameTemplate")=="NamePlateUnitFrameTemplate" and type(stock)=="table"
-+    if not plain(base) or type(base)~="table" or not plain(driver) or type(driver)~="table" then return false end
-+    if not npcHealth.rootRead(plate) then return true end
-+    local stock=npcHealth.read(plate,"UnitFrame")
-+    local current=npcHealth.read(plate,"driverFrame")==driver and type(npcHealth.read(base,"GetUnit"))=="function"
-+        and npcHealth.read(plate,"unitFrameTemplate")=="NamePlateUnitFrameTemplate" and type(stock)=="table"
-     if not current then return false end
-     -- Exact stock path does not fall back to unowned generic health masks
-     -- if its native ownership or shared observer cannot be verified.
-@@ -2332,7 +2422,7 @@
- -- Restore only the old NPC's own exact stock name sibling receipt here;
- -- normal text/GUID reads can already be cold, but no new unit is bound.
- function npcHealth.restoreCaption(stock,plate,receipt)
--    local label=field(stock,"name")
-+    local label=npcHealth.read(stock,"name")
-     if type(label)~="table" or safe(label.GetParent,label)~=stock
-         or safe(label.GetObjectType,label)~="FontString" or not combatKnown() or not cursorEditable(label,true) then return end
-     local owner=nameLease[label]
-@@ -2665,7 +2755,7 @@
-         return region and safe(region.IsForbidden,region)~=true and safe(region.IsProtected,region)~=true
-             and type(region.SetAlpha)=="function"
-             and (not region.CanBeAccessedInContext or safe(region.CanBeAccessedInContext,region)==true)
--            and type(safe(region.GetAlpha,region))=="number"
-+            and type((safe(region.GetAlpha,region)))=="number"
-     end
-     local unmanaged
-     local function consider(frame,root)
-@@ -2858,12 +2948,18 @@
-     -- Native health-only styling does not depend on caption construction,
-     -- vendor discovery or the vendor icon setting when Friendly Names
-     -- remains selected. Continue to reject unknown native ownership.
--    local exactHealthByToken={}
-+    local exactHealthByToken,rootReadableByToken={},{}
-     if compactActive() or npcHealth.active() then
-+        local nativeScan=type(AT.NQTObserveStockClear)=="function" and plain(NamePlateDriverFrame)
-+            and type(NamePlateDriverFrame)=="table"
-         for token,e in pairs(nameEntries) do
--            local guid=safe(UnitGUID,token)
--            if npcHealth.npc(token,e.plate,guid) then e.guid=guid end
--            exactHealthByToken[token]=npcHealth.scan(e.plate,token,guid,healthSeen)
-+            local allowed=not nativeScan or npcHealth.rootRead(e.plate)
-+            rootReadableByToken[token]=allowed==true
-+            if allowed then
-+                local guid=safe(UnitGUID,token)
-+                if npcHealth.npc(token,e.plate,guid) then e.guid=guid end
-+                exactHealthByToken[token]=npcHealth.scan(e.plate,token,guid,healthSeen)
-+            else exactHealthByToken[token]=true end
-         end
-     end
-     if compactActive() then
-@@ -2873,6 +2969,7 @@
-             and (safe(get,"UnitNameFriendlySpecialNPCName")=="0" or safe(get,"UnitNameInteractiveNPC")=="0")
-         for token,e in pairs(nameEntries) do
-             e.fastCompact=nil
-+            if rootReadableByToken[token] then
-             local attack=safe(UnitCanAttack,"player",token)
-             local reaction=attack==nil and safe(UnitReaction,token,"player")
-             local friendly=attack==false or attack==0 or type(reaction)=="number" and reaction>=5
-@@ -2983,6 +3080,7 @@
-                     syncNPCRaidMarker(raidRow,token,e.plate,duplicates,raidCaption)
-                 elseif raidRow then syncNPCRaidMarker(raidRow,token,e.plate) end
-             end
-+            end
-         end
-     end
-     npcHealth.finish(healthSeen)
-@@ -3424,7 +3522,7 @@
-     local combat=safe(InCombatLockdown)
-     for token,entry in pairs(overlays) do
-         local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
--        local visible=plate and safe(npcHealth.read(plate,"IsForbidden"),plate)==false
-+        local visible=plate and npcHealth.rootContextAllowed(plate)
-             and npcHealth.optional(plate,"IsVisible",true)
-             and safe(UnitExists,token)~=false
-         local binding=visible and stockBindingState(plate,token)
-@@ -3476,6 +3574,19 @@
-     if not active() then return end
-     reconcileVendorOverlays(true)
- end
-+-- The public native API returns a table, not a dense-array contract.
-+-- Blizzard's own driver enumerates it with pairs. Bound one explicit
-+-- refresh/diagnostic snapshot and stop on an inaccessible iterator key.
-+local function eachPublicNameplate(list,visit)
-+    if not plain(list) or type(list)~="table" then return end
-+    local cursor
-+    for _=1,1024 do
-+        local ok,key,plate=pcall(next,list,cursor)
-+        if not ok or not plain(key) or key==nil then return end
-+        cursor=key
-+        if plain(plate) and type(plate)=="table" then visit(plate) end
++        if n~=#copies then return false,retry end
 +    end
++    local firstID=copies[1].id
++    if not pickup then return true,nil,firstID,copies[1].name end
++    if not cursorIs(nil) or not unlocked() then return false,retry end
++    local ok,result=pcall(PickupMacro,firstID)
++    if not ok or private(result) or result==false or not cursorIs("macro") then
++        return false,"Open /macro and drag the Smart Shift character macro to your bar."
++    end
++    return true
 +end
- function AT.RefreshVendorIcons()
-     cameraRecoveries={}
-     rearmClickSetup()
-@@ -3500,8 +3611,8 @@
-     local unmatched,seen,pendingNative={},{},{}
-     local list=safe(C_NamePlate.GetNamePlates)
-     if type(list)~="table" then return end
--    for _,plate in ipairs(list) do
--        if plain(plate) and plate and safe(npcHealth.read(plate,"IsForbidden"),plate)==false then
-+    eachPublicNameplate(list,function(plate)
-+        if safe(npcHealth.read(plate,"IsForbidden"),plate)==false then
-             -- The stock plate GetUnit method exposes the live token even
-             -- when legacy Lua fields are omitted or retained by a recycled
-             -- frame. Validate each candidate independently so a stale
-@@ -3533,7 +3644,7 @@
-                 else pendingNative[plate]=true end
+ function AT.SyncSmartShiftAction(command,pickup)
+     if not unlocked() then return false,"Leave combat before setting up Smart Shift." end
+     if private(command) or type(command)~="string" or #shiftHeader+1+#command>255 then return false,"Smart Shift exceeds WoW's macro limit." end
+-    if pickup then return pickupNative(shiftHeader,shiftLabels,134400,command) end
+-    return syncNative(shiftHeader,shiftLabels,134400,command,false)
++    if shiftBusy then return false,"Smart Shift is already updating." end
++    shiftBusy=true
++    local ok,ready,why,id,name=pcall(refreshShiftCopies,command,pickup)
++    shiftBusy=nil
++    if not ok then return false,"Smart Shift could not read the character macros. Try again." end
++    return ready,why,id,name
+ end
+ 
+ local primaryHeader, primaryLabels = "# AutoTrack:skull:v1", {"AT Skull", "AutoTrack Skull"}
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -4098,6 +4098,41 @@
+         and saved.map==from.map and saved.road==false and saved.api and saved.nav==path.navVersion
+         and (saved.faction==1 or saved.faction==2)) then return false end
+     local api=safe(AT.GetBundledWalkingAPI,from,false)
++    if clean(api) and api==nil and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
++        or path.nearbyApproach or path.genericApproach or path.gromgolApproach or path.freewindApproach
++        or path.continentProjectionCarrier or path.verifiedDryFeeder) then
++        -- A live dry native body can survive a clean blank map XY.
++        -- This branch can validate only the already-published path;
++        -- the normal new-plan API remains unchanged.
++        local function ownerCurrent()
++            local q,source=safe(AT.GetWalkingNavigationID)
++            if not finite(q) or q~=quest or not clean(source) or source~=saved.source or saved.turnIn then return false end
++            local target=saved.target
++            if not goodPlace(target) then return false end
++            if quest==WAYPOINT_ID then
++                local has=safe(C_Map and C_Map.HasUserWaypoint)
++                return clean(has) and has==true and source=="waypoint" and saved.openOwner==nil and not saved.nativeProjection
++                    and saved.nativeRawChart==target.map and rawequal(saved.nativeOwner,nativeRoutingOwner)
++                    and exactDryRetryGoal(rawNativeWaypoint(),target)
++            end
++            local log=C_QuestLog
++            local held=log and safe(log.IsOnQuest,quest)
++            local pin=safe(AT.HasPriorityWaypoint)
++            local turn=safe(AT.IsQuestTurnInNavigation,quest)
++            local completed=safe(AT.IsCompletedNativeQuestObjectivePoint,quest,target.map,target.x,target.y)
++            if not log or not (source=="selected" or source=="watched" or source=="hud" or source=="nearby" or source=="order")
++                or not clean(held) or held~=true or not clean(pin) or pin~=false
++                or not clean(turn) or turn~=false or not clean(completed) or completed~=false then return false end
++            local m,x,y=safe(log.GetNextWaypoint,quest)
++            local u,v=safe(log.GetNextWaypointForMap,quest,target.map)
++            return finite(m) and finite(x) and finite(y) and finite(u) and finite(v)
++                and m==target.map and x==target.x and y==target.y and u==x and v==y
++        end
++        if ownerCurrent() then
++            api=safe(AT.GetRetainedDryWalkAPI,from)
++            if not ownerCurrent() then api=nil end
++        end
++    end
+     if not clean(api) or not rawequal(api,saved.api) then return false end
+     local proof=saved.remoteChart
+     -- A town view can show the local part of a walk to another zone
+@@ -8732,13 +8767,11 @@
+                 explicit71427.stop()
+             else
+                 r.path,r.reason=path,reason
+-                if not path and type(AT.Say)=="function" then AT.Say("No verified walking route to that waypoint.") end
              end
+             AT.RefreshQuestRoute()
+         end)
+         if not r.cancel then
+             r.reason="unreachable"
+-            if type(AT.Say)=="function" then AT.Say("No verified walking route to that waypoint.") end
          end
--    end
-+    end)
-     if next(unmatched) then
-         -- One bounded recovery during refresh (login, zone or options),
-         -- not a per-frame scan, CVar change, or name matching fallback.
-@@ -3905,9 +4016,9 @@
-         SlashCmdList.NQTVENDORS=function()
-             local count,withIcon=0,0
-             for _,entry in pairs(overlays) do if #entry.roles>0 then withIcon=withIcon+1 end end
--            for _,p in ipairs(safe(C_NamePlate.GetNamePlates) or {}) do
--                if safe(p.IsForbidden,p)==false then count=count+1 end
--            end
-+            eachPublicNameplate(safe(C_NamePlate.GetNamePlates),function(p)
-+                if safe(npcHealth.read(p,"IsForbidden"),p)==false then count=count+1 end
-+            end)
-             local cvar=safe(C_CVar and C_CVar.GetCVar or GetCVar,"nameplateShowFriendlyNpcs") or "not exposed"
-             local message=("Vendor Icons %s: %d visible NPC icons, %d available nameplate anchors (friendly NPCs: %s)."):format(active() and "on" or "off",withIcon,count,tostring(cvar))
-             if AT.Say then AT.Say(message) else print(message) end
+         if explicit71427.held~=r then return false end
+     elseif r.ground and not r.ground(X,Y,Z) then
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -5035,7 +5035,7 @@
+                 local t,u=i/8,(i+.45)/8
+                 if line(used+1,w,h,ax+(bx-ax)*t,ay+(by-ay)*t,ax+(bx-ax)*u,ay+(by-ay)*u,turnIn,artScale,"direct_bearing") then used=used+1 end
+             end
+-            if used>0 then text="DIRECT BEARING ONLY  |  NO WALK ROUTE" end
++            if used>0 then text="DIRECT BEARING ONLY" end
+         end
+         if call(snapshot.current)~=true then suspendWorldProjection("bearing target changed");return end
+     end
+@@ -5048,7 +5048,7 @@
+             x,y,_,provenance=objective(quest,id,guide)
+         end
+         if x then
+-            text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE").."  |  PLANNING WALKING ROUTE"
++            text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE")
+         end
+     end
+     if walk then
+@@ -5166,7 +5166,7 @@
+         end
+     end
+ 
+-    text=status=="cave_staging" and "CAVE STAGING POINT  |  INDOOR ROUTE UNAVAILABLE" or flight or text
++    text=status=="cave_staging" and "CAVE STAGING POINT" or flight or text
+     if not earlyLegend then legend:SetText(text or "") end
+     if zeroAuto and not pad and walk and status=="routed" then
+         local a,b,p=call(AT.ReadExactAutoFocusZeroPose,quest,zeroAuto.map)
