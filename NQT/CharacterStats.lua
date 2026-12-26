@@ -7,6 +7,7 @@ local MAX_STATS = 128
 local min, max, floor, abs = math.min, math.max, math.floor, math.abs
 local sides={"side","below"}
 local equippedSkillSection="nqt:equipped-weapon-skill"
+local attackSpeedKey="ATTACK_ATTACKSPEED"
 local weaponSlots={16,17,18}
 local function showEquippedSkills()
     return AT.db and AT.db.characterWeaponSkill==true
@@ -218,7 +219,7 @@ local labels = {
     SPELLHEALING={"STAT_SPELLHEALING","Bonus healing"},SPELLPENETRATION={"STAT_SPELLPENETRATION","Spell penetration"},
     DEFENSE={"DEFENSE","Defense"},DODGE={"STAT_DODGE","Dodge"},PARRY={"STAT_PARRY","Parry"},
     BLOCK={"STAT_BLOCK","Block"},ARMOR={"ARMOR","Armor"},MANAREGEN={"MANA_REGEN","Mana regeneration"},
-    WEAPON_SKILL={nil,"Weapon skill"},
+    WEAPON_SKILL={nil,"Weapon skill"},ATTACK_ATTACKSPEED={"ATTACK_SPEED","Attack Speed"},
 }
 local function fallbackLabel(key,id)
     local p=labels[key]
@@ -238,6 +239,66 @@ local function fallbackLabel(key,id)
         if n then return n end
     end
     return p and (p[1] and text(_G[p[1]]) or p[2]) or (key:gsub("_"," "))
+end
+
+-- Forever 71619 UnitAttackSpeed returns the current intervals in seconds:
+-- main hand, optional off hand and optional ranged. Use the first two only.
+-- Stock PaperDollFrame uses IsDualWielding for actual off-hand attacks.
+-- Do not turn an ordinary nil, secret or rejected read into a speed.
+local function attackSpeedEquipment(dual)
+    if type(dual)~="boolean" or type(GetInventoryItemID)~="function" then return end
+    local parts={dual and "dual" or "single"}
+    local fn=GetShapeshiftFormID
+    if not plain(fn) then return end
+    if type(fn)=="function" then
+        local ok,form=pcall(fn)
+        if not ok or not plain(form) then return end
+        if form==nil then
+            if number(call(GetShapeshiftForm))~=0 then return end
+            parts[#parts+1]="id:none"
+        elseif number(form) and form>=0 and form%1==0 then parts[#parts+1]="id:"..form
+        else return end
+    elseif fn==nil then
+        -- A changing stance-bar position is not proof of an exact form.
+        -- Without the ID accessor accept only ordinary unshifted slot zero.
+        if number(call(GetShapeshiftForm))~=0 then return end
+        parts[#parts+1]="slot:none"
+    else return end
+    for _,slot in ipairs({16,17}) do
+        local ok,item=pcall(GetInventoryItemID,"player",slot)
+        if not ok or not plain(item) or item~=nil and (not number(item) or item<=0 or item%1~=0) then return end
+        parts[#parts+1]=item and tostring(item) or "empty"
+    end
+    return table.concat(parts,":")
+end
+local function attackSpeedRow(prior)
+    if type(UnitAttackSpeed)~="function" then return end
+    local main,off=numbers(UnitAttackSpeed,"player")
+    main=main and main>0 and main or nil
+    off=off and off>0 and off or nil
+    local dual=call(IsDualWielding)
+    if dual~=true then off=nil end
+    local context=attackSpeedEquipment(dual)
+    local row={key=attackSpeedKey,label=fallbackLabel(attackSpeedKey),available=true,
+        attackSpeedContext=context}
+    local seconds=function(v)return v and ("%.2f"):format(v) or "—" end
+    if main or off then
+        row.value=seconds(main)..(dual==true and (" / "..seconds(off)) or "").." s"
+        row.detail=dual==true and "Current main-hand / off-hand attack intervals in seconds."
+            or "Current main-hand attack interval in seconds."
+        if dual==true and (not main or not off) then row.detail=row.detail.." — means unavailable." end
+        row.attackSpeedComplete=main~=nil and (dual==false or dual==true and off~=nil)
+    else
+        local last=prior and prior[attackSpeedKey]
+        if context and last and last.attackSpeedContext==context and text(last.value) then
+            row.value=last.value.." *"
+            row.detail="Last readable attack speed for the current form and weapons; not a live measurement."
+        else
+            row.value="—";row.detail="Attack speed is not currently readable."
+        end
+        row.stale=true
+    end
+    return row
 end
 
 local function nativeKey(raw)
@@ -522,7 +583,10 @@ local function readNative(pane,readOnlyCombat,prior,schema)
             local unit=field(raw,"unit")
             if not key or index[key] or unit~=nil and unit~="player" then return end
             local label,value,detail,more,nativeNumber,stale
-            if identifier=="WEAPON_SKILL" and replaceWeaponSkill then
+            local speed=key==attackSpeedKey and attackSpeedRow(prior)
+            if speed then
+                label,value,detail,stale=speed.label,speed.value,speed.detail,speed.stale
+            elseif identifier=="WEAPON_SKILL" and replaceWeaponSkill then
                 -- Keep its schema/key only until the equipped-slot section
                 -- replaces it below. An unreadable redundant stock value
                 -- must not veto unrelated stats or a verified equipped skill.
@@ -547,7 +611,7 @@ local function readNative(pane,readOnlyCombat,prior,schema)
             end
             local reached=not stale and hitCaption(value,threshold,nativeNumber) or nil
             activeGroup=activeGroup or group(text(_G.STAT_CATEGORY_GENERAL) or "General")
-            local row={key=key,label=label,value=value,hitReached=reached,
+            local row=speed or {key=key,label=label,value=value,hitReached=reached,
                 hitHelp=identifier=="HITCHANCE" or explicitHit[identifier]~=nil,detail=detail,more=more,available=true,stale=stale}
             activeGroup.rows[#activeGroup.rows+1]=row;index[key]=row;found=found+1
         else
@@ -556,6 +620,38 @@ local function readNative(pane,readOnlyCombat,prior,schema)
     end
     if found==0 then return end
     local catalog=_G.PAPERDOLL_STATCATEGORIES
+    -- The client has this formatter, but its Weapons category can omit
+    -- the row. Add just the NQT view row, never mutate the stock schema.
+    if type(UnitAttackSpeed)=="function" then
+        local speed=index[attackSpeedKey] or attackSpeedRow(prior)
+        local weapon,attack,previous,title
+        local damageKeys={MAINHAND_DAMAGE=true,OFFHAND_DAMAGE=true,RANGED_DAMAGE=true,ATTACK_DAMAGE=true}
+        for _,category in ipairs(type(catalog)=="table" and catalog or {}) do
+            local list=field(category,"stats")
+            if field(category,"unit")~="pet" and type(list)=="table" then
+                for _,def in ipairs(list) do
+                    if damageKeys[field(def,"stat")] then title=title or text(field(category,"categoryName")) end
+                end
+            end
+        end
+        for _,g in ipairs(groups) do
+            for j=#g.rows,1,-1 do
+                local r=g.rows[j]
+                if r.key==attackSpeedKey then
+                    previous=previous or g
+                    table.remove(g.rows,j);found=found-1
+                elseif damageKeys[r.key] then weapon=weapon or g
+                elseif r.key=="ATTACK_AP" or r.key=="RANGED_ATTACK_AP" then attack=attack or g end
+            end
+        end
+        if not weapon and title then
+            for _,g in ipairs(groups) do if g.name==title then weapon=g;break end end
+        end
+        weapon=weapon or attack or previous or group(title or text(_G.STAT_CATEGORY_ATTACK) or "Weapons")
+        local at=1
+        for j,r in ipairs(weapon.rows) do if damageKeys[r.key] then at=j+1 end end
+        table.insert(weapon.rows,at,speed);index[attackSpeedKey]=speed;found=found+1
+    end
     local signatures,assigned={},{}
     for _,schema in ipairs(type(catalog)=="table" and catalog or {}) do
         if field(schema,"unit")~="pet" then
@@ -578,7 +674,7 @@ local function readNative(pane,readOnlyCombat,prior,schema)
             for j=#g.rows,1,-1 do
                 local r=g.rows[j]
                 local stat=r.key:match("^([^:]+)")
-                if stat=="MAINHAND_DAMAGE" or stat=="OFFHAND_DAMAGE" or stat=="RANGED_DAMAGE" then after=after or i end
+                if stat=="MAINHAND_DAMAGE" or stat=="OFFHAND_DAMAGE" or stat=="RANGED_DAMAGE" or stat==attackSpeedKey then after=after or i end
                 if r.key=="WEAPON_SKILL" or r.key:match("^WEAPON_SKILL:") then
                     -- Keep Blizzard's own pane intact; the NQT view replaces
                     -- generic skill rows with the verified equipped-slot set.
@@ -849,7 +945,12 @@ local function rememberReadableStats(o,g,index,schema)
     end
     for key,r in pairs(index) do
         local label,value=text(r.label),text(r.value)
-        if r.available and not r.stale and label and value and value~="—" then snap.rows[key]={label=label,value=value} end
+        if r.available and not r.stale and label and value and value~="—" then
+            if key~=attackSpeedKey then snap.rows[key]={label=label,value=value}
+            elseif r.attackSpeedComplete and r.attackSpeedContext then
+                snap.rows[key]={label=label,value=value,attackSpeedContext=r.attackSpeedContext}
+            end
+        end
     end
     if type(schema)=="table" and #schema>0 then snap.schema=schema end
     if next(snap.rows) then h.latest=snap end
@@ -885,6 +986,8 @@ local function sampleBackgroundStats()
         local v=directValue(identifier,identifier)
         if v then save(identifier,fallbackLabel(identifier),v) end
     end
+    local speed=attackSpeedRow()
+    if speed and speed.attackSpeedComplete and speed.attackSpeedContext then index[attackSpeedKey]=speed end
     if type(catalog)=="table" then
         for _,cat in ipairs(catalog) do
             if combatState()~=false then return end
@@ -908,13 +1011,20 @@ local function sampleBackgroundStats()
                     if show and type(predicate)=="function" then local v=call(predicate);show=v~=nil and v~=false end
                     if key and show and #schema<MAX_STATS-2 then
                         local raw={isHeader=false,name=identifier,id=id,unit="player"}
-                        local label,value,_,_,numeric=materialize(raw,identifier,id,false,key)
+                        local label,value,numeric
+                        if key==attackSpeedKey and speed then label,value=speed.label,speed.value
+                        else
+                            local detail,more
+                            label,value,detail,more,numeric=materialize(raw,identifier,id,false,key)
+                        end
                         local hideAt=number(field(def,"hideAt"))
                         if not (hideAt and numeric==hideAt) then
                             if not began then schema[#schema+1]={isHeader=true,name=name};began=true end
                             raw.labelText=label or fallbackLabel(identifier,id)
                             schema[#schema+1]=raw
-                            if text(label) and text(value) then index[key]={available=true,label=label,value=value} end
+                            if (key~=attackSpeedKey or not speed) and text(label) and text(value) then
+                                index[key]={available=true,label=label,value=value}
+                            end
                         end
                     end
                 end
@@ -2875,6 +2985,13 @@ event=function(_,ev,name,ok)
         return
     end
     if ev=="SKILL_LINES_CHANGED" or statEvents[ev] then
+        -- A weapon swap (including another copy of the same item ID)
+        -- invalidates only this last-known statistic in every cached form.
+        if ev=="PLAYER_EQUIPMENT_CHANGED" and (not number(name) or name==16 or name==17) then
+            for _,snap in pairs(UI.statHistory and UI.statHistory.forms or {}) do
+                if snap.rows then snap.rows[attackSpeedKey]=nil end
+            end
+        end
         if ev:sub(1,5)=="UNIT_" or ev=="PLAYER_SPECIALIZATION_CHANGED" then
             if name~="player" then return end
         end

@@ -674,7 +674,15 @@ end
 -- parent/field/ordinary checks are independent: an unavailable aura frame
 -- cannot prevent suppression of a known health/level visual, or vice versa.
 local nativeOnly={}
-nativeOnly.fields={"AurasFrame","ClassificationFrame","RaidTargetFrame","PlayerLevelDiffFrame"}
+nativeOnly.fields={"AurasFrame","ClassificationFrame","RaidTargetFrame","PlayerLevelDiffFrame","LevelFrame"}
+-- Pinned native NamePlates XML and Camelot level template expose these
+-- exact attached leaf surfaces. Independent alpha can outlive a hidden
+-- stock or level parent; never touch unrelated native name/quest artwork.
+nativeOnly.levelParts={
+    PlayerLevelDiffFrame={{"playerLevelDiffText","FontString"},{"playerLevelDiffIcon","Texture"},
+        {"highLevelTexture","Texture"},{"selectedBorder","Texture"}},
+    LevelFrame={{"LevelText","FontString"},{"HighLevelTexture","Texture"}}
+}
 nativeOnly.nested={{"HealthBarsContainer","healthBar"},{"CastBarsContainer","castBar"}}
 nativeOnly.leases=setmetatable({},{__mode="k"})
 function nativeOnly.name(plate,stock)
@@ -701,6 +709,16 @@ function nativeOnly.each(plate,stock,visit)
         if ok and type(child)=="table" and child~=name and safe(child.GetParent,child)==stock
             and regionWritable(plate,child) then
             if visit(child) then return child end
+            for _,spec in ipairs(nativeOnly.levelParts[key] or {})do
+                local known,leaf=ordinaryField(child,spec[1])
+                if known and type(leaf)=="table" and leaf~=name and regionWritable(plate,leaf) then
+                    local parentOK,parent=ordinaryField(leaf,"GetParent")
+                    local typeOK,getType=ordinaryField(leaf,"GetObjectType")
+                    if parentOK and safe(parent,leaf)==child and typeOK and safe(getType,leaf)==spec[2] then
+                        if visit(leaf,true) then return leaf end
+                    end
+                end
+            end
         end
     end
 end
@@ -1699,6 +1717,14 @@ local function updateOverlay(u,recovery,lostHealth,returnHealth)
     if style=="enemy" then maskEnemyName(plate,u) end
     return style
 end
+local function protectedFriendlyLevelWanted(u,plate,guid)
+    local d=AT.db
+    return d and d.enabled~=false and d.friendlyNames==true and d.friendlyBars~=true
+        and d.friendlyNameSize~=0 and outdoor() and friendly(u) and not otherFaction(u)
+        and safe(UnitIsUnit,u,"player")==false and safe(UnitCanAttack,"player",u)==false
+        and type(guid)=="string" and guid:match("^Player%-")~=nil
+        and safe(UnitGUID,u)==guid and safe(nameplate.GetNamePlateForUnit,u,false)==plate
+end
 local function syncBarOnly(u,maintenance)
     local activeVisual=visual[u]
     local now=safe(GetTime)
@@ -1708,6 +1734,11 @@ local function syncBarOnly(u,maintenance)
     local plate=safe(nameplate.GetNamePlateForUnit,u)
     local guid=safe(UnitGUID,u)
     local stock,name=nativeOnly.stock(plate,u,guid)
+    if stock then
+        if type(AT.NQTRetireProtectedLevelBadge)=="function" then AT.NQTRetireProtectedLevelBadge(plate,"friendly") end
+    elseif type(AT.NQTMaskProtectedLevelBadge)=="function" and protectedFriendlyLevelWanted(u,plate,guid) then
+        AT.NQTMaskProtectedLevelBadge("friendly",plate,u,guid,protectedFriendlyLevelWanted)
+    end
     local owned=maskedByUnit[u]
     if owned then
         for region in pairs(owned) do
@@ -1722,7 +1753,15 @@ local function syncBarOnly(u,maintenance)
         if ok and old then nativeOnly.restore(old) end
         return
     end
-    nativeOnly.each(plate,stock,function(part)
+    nativeOnly.each(plate,stock,function(part,levelLeaf)
+        if levelLeaf and not mask[part] then
+            local ok,ignore=ordinaryField(part,"IsIgnoringParentAlpha")
+            local read,effective=ordinaryField(part,"GetEffectiveAlpha")
+            local alpha=read and safe(effective,part)
+            -- Only separately visible level artwork needs an additional
+            -- exact lease; parent-following leaves cost no new observer.
+            if not (ok and safe(ignore,part)==true) and not (finite(alpha) and alpha>0 and alpha<=1) then return end
+        end
         hideArt(part,plate,u,guid)
         local lease,witness=mask[part],hooks[part]
         if lease and lease.barOnly and (not witness or not witness.accepted or not witness.observed
@@ -1941,6 +1980,7 @@ local function scheduleDiscovery()
 end
 
 function AT.RefreshFriendlyDisplay()
+    if type(AT.NQTRefreshProtectedLevelBadges)=="function" then AT.NQTRefreshProtectedLevelBadges("friendly") end
     if eventFrame and attachStockWitness then attachStockWitness() end
     if not eventFrame then return end
     retryReleased(true)

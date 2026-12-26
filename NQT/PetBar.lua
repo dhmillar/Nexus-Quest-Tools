@@ -311,10 +311,44 @@ local function artWrite(frame,guard,value)
     local accepted,result=pcall(method,frame,value)
     return accepted and ordinary(result) and result~=false and safe(frame.GetAlpha,frame)==value
 end
+local otherLevelParts={
+    {"PlayerLevelDiffFrame",{{"playerLevelDiffText","FontString"},{"playerLevelDiffIcon","Texture"},
+        {"highLevelTexture","Texture"},{"selectedBorder","Texture"}}},
+    {"LevelFrame",{{"LevelText","FontString"},{"HighLevelTexture","Texture"}}}
+}
+local function otherLevelArt(stock,visit)
+    local function exact(parent,key,kind)
+        local known,part=nativeMember(parent,key)
+        if not known or type(part)~="table" then return end
+        if not artFlag(part,"IsForbidden",false,false)
+            or not artFlag(part,"CanBeAccessedInContext",true,true)
+            or not artFlag(part,"IsProtected",false,kind~="Frame") then return end
+        local read,getParent=nativeMember(part,"GetParent")
+        local typeOK,getType=nativeMember(part,"GetObjectType")
+        if not read or safe(getParent,part)~=parent or not typeOK or safe(getType,part)~=kind then return end
+        return part
+    end
+    for _,row in ipairs(otherLevelParts)do
+        local level=exact(stock,row[1],"Frame")
+        if level then
+            if visit(level) then return level end
+            for _,spec in ipairs(row[2])do
+                local part=exact(level,spec[1],spec[2])
+                if part and visit(part) then return part end
+            end
+        end
+    end
+end
 local function attachedPart(frame,state)
     local p=state.plate
     local known,stock=nativeMember(p,"UnitFrame")
     if not known then return end
+    if state.otherLevel then
+        if type(stock)=="table" and safe(stock.GetParent,stock)==p then
+            return otherLevelArt(stock,function(part)return part==frame end)==frame
+        end
+        return
+    end
     if not state.petLabel then return stock==frame end
     local parentOK,parentMethod=nativeMember(frame,"GetParent")
     if not parentOK then return end
@@ -428,7 +462,19 @@ local function hasPendingOwnArt()
     for _,state in pairs(namedMasks)do if state.restore then return true end end
     return false
 end
-local function maskArt(frame,plate,token,petLabel,own)
+local function otherLevelWanted(frame,state)
+    local d=AT.db
+    if not state.otherLevel or not d or d.enabled==false or d.petBarEnabled~=true
+        or not outdoor() or read(UnitExists,"pet","boolean")~=true or ownsUnit(state.token)
+        or not usable(state.plate) or safe(UnitIsFriend,"player",state.token)~=true
+        or read(UnitGUID,state.token,"string")~=state.guid
+        or not positiveOtherPet(state.guid,safe(UnitIsOtherPlayersPet,state.token))
+        or artOwner(frame,state)~=true or not artWritable(frame,state.guard)
+        or not state.clearReceipt or not clearReceiptCurrent(state) then return false end
+    local stock=state.clearReceipt.stock
+    return stock and not namedMasks[stock] and safe(stock.GetAlpha,stock)==0
+end
+local function maskArt(frame,plate,token,petLabel,own,otherLevel)
     if not plateAccessible(plate) or not ordinary(frame) or type(frame)~="table" or frame==plate then return false end
     local guard=frame
     if petLabel then guard=safe(frame.GetParent,frame) end
@@ -436,6 +482,7 @@ local function maskArt(frame,plate,token,petLabel,own)
     local guid=read(UnitGUID,token,"string")
     if not guid or guid=="" then return false end
     local state=masked[frame]
+    if otherLevel and state and not state.otherLevel then return false end
     if state and (state.guid~=guid or state.plate~=plate or state.token~=token) then
         restoreArt(frame);state=masked[frame]
         if state then return false end
@@ -449,11 +496,13 @@ local function maskArt(frame,plate,token,petLabel,own)
     if state and type(AT.NQTObserveStockClear)=="function" and rememberStockClear(frame,state)==false then
         restoreArt(frame);return false
     end
+    if otherLevel and state and not otherLevelWanted(frame,state) then restoreArt(frame);return false end
     if alpha~=0 then
-        local pending={token=token,guid=guid,alpha=alpha,petLabel=petLabel,own=own,plate=plate,guard=guard}
+        local pending={token=token,guid=guid,alpha=alpha,petLabel=petLabel,own=own,otherLevel=otherLevel==true,plate=plate,guard=guard}
         if rememberStockClear and type(AT.NQTObserveStockClear)=="function"
             and rememberStockClear(frame,pending)==false then return false end
-        if own and pending.clearReceipt and pending.clearReceipt.stock and type(AT.NQTObserveStockAlpha)=="function" then
+        if otherLevel and (type(AT.NQTObserveStockAlpha)~="function" or not otherLevelWanted(frame,pending)) then return false end
+        if (own or otherLevel) and pending.clearReceipt and pending.clearReceipt.stock and type(AT.NQTObserveStockAlpha)=="function" then
             -- Establish the shared native observer before a protected or
             -- foreign-replaced alpha setter could be touched. Subscribe
             -- the real callback below in the same ordinary call.
@@ -465,6 +514,7 @@ local function maskArt(frame,plate,token,petLabel,own)
                 or AT.db.petBarEnabled~=true or artOwner(frame,pending)~=true
                 or not clearReceiptCurrent(pending) or rememberStockClear(frame,pending)~=true then return false end
         end
+        if otherLevel and not otherLevelWanted(frame,pending) then return false end
         if not artWrite(frame,guard,0) then return false end
         masked[frame]=pending
         if rememberStockClear and type(AT.NQTObserveStockClear)~="function" then rememberStockClear(frame,pending) end
@@ -472,9 +522,16 @@ local function maskArt(frame,plate,token,petLabel,own)
     local share=masked[frame] and masked[frame].clearReceipt and masked[frame].clearReceipt.stock
         and type(AT.NQTObserveStockAlpha)=="function" and masked[frame].clearReceipt.stock
     local refreshShared=share and (not sharedOwnAlpha[frame] or AT.NQTStockAlphaMethod(frame,share)~=sharedOwnAlpha[frame])
-    if own and masked[frame] and (not stockHooks[frame] or refreshShared) and type(hooksecurefunc)=="function" then
+    if (own or otherLevel) and masked[frame] and (not stockHooks[frame] or refreshShared) and type(hooksecurefunc)=="function" then
         local function onAlpha(self,value)
             local state=masked[self]
+            if state and state.otherLevel then
+                if stockHooks[self]~=onAlpha or state.restore or not ordinary(value) or not finite(value) or value<=0 or value>1 then return end
+                if not otherLevelWanted(self,state) then restoreArt(self);return end
+                state.alpha=value
+                if not artWrite(self,state.guard,0) then restoreArt(self) end
+                return
+            end
             if stockHooks[self]~=onAlpha or not state or state.restore or not state.own or state.plate~=anchoredPlate or not ownHealthReady
                 or not AT.db or AT.db.enabled==false or AT.db.petBarEnabled~=true
                 or not outdoor() or not usable(state.plate) or safe(bar and bar.IsShown,bar)~=true
@@ -499,6 +556,8 @@ local function maskArt(frame,plate,token,petLabel,own)
     end
     return true
 end
+local protectedOtherLevelWanted
+local protectedOtherLevelDeferred
 local function hideStockArt(plate,token)
     if not outdoor() then return true end
     if not usable(plate) then return false end
@@ -515,10 +574,31 @@ local function hideStockArt(plate,token)
         local other=safe(UnitIsOtherPlayersPet,token)
         if not ((guid and guid:match("^Pet%-")) or other==true)
             or safe(UnitIsFriend,"player",token)~=true or not positiveOtherPet(guid,other) then return end
+        if type(AT.NQTMaskProtectedLevelBadge)=="function" and protectedOtherLevelWanted
+            and protectedOtherLevelWanted(token,plate,guid) then
+            if safe(InCombatLockdown)==true then protectedOtherLevelDeferred=true
+            else AT.NQTMaskProtectedLevelBadge("pet",plate,token,guid,protectedOtherLevelWanted) end
+        end
+    elseif type(AT.NQTRetireProtectedLevelBadge)=="function" then
+        AT.NQTRetireProtectedLevelBadge(plate,"pet")
     end
     if frame and not maskArt(frame,plate,token,false,own) then
         if own then restoreOwnArt() end
         return false
+    end
+    if not own and type(frame)=="table" and safe(frame.GetAlpha,frame)==0 and not namedMasks[frame] then
+        -- The existing unlisted-pet filter already owns/suppresses its
+        -- stock frame. Some native level art ignores that opacity; add
+        -- only exact independently visible level leaves/containers.
+        otherLevelArt(frame,function(part)
+            local prior=masked[part]
+            local read,ignore=nativeMember(part,"IsIgnoringParentAlpha")
+            local good,effective=nativeMember(part,"GetEffectiveAlpha")
+            local alpha=good and safe(effective,part)
+            if prior and prior.otherLevel or read and safe(ignore,part)==true or finite(alpha) and alpha>0 and alpha<=1 then
+                maskArt(part,plate,token,true,false,true)
+            end
+        end)
     end
     if own and type(frame)=="table" and safe(frame.IsForbidden,frame)==false then
         -- These stock art branches can fade independently of UnitFrame.
@@ -968,6 +1048,45 @@ function AT.SetFriendlyPetBarNames(raw,append)
     return AT.db.petBarFriendlyNames
 end
 local namesWanted={}
+protectedOtherLevelWanted=function(token,plate,guid)
+    local d=AT.db
+    if not d or d.enabled==false or d.petBarEnabled~=true or not outdoor()
+        or read(UnitExists,"pet","boolean")~=true or ownsUnit(token)
+        or read(UnitExists,token,"boolean")~=true or safe(UnitIsPlayer,token)~=false
+        or safe(UnitIsFriend,"player",token)~=true or safe(UnitCanAttack,"player",token)~=false
+        or read(UnitGUID,token,"string")~=guid or not positiveOtherPet(guid,safe(UnitIsOtherPlayersPet,token))
+        or not rawequal(safe(C_NamePlate.GetNamePlateForUnit,token,false),plate) then return false end
+    if next(namesWanted) then
+        local key=nameKey(read(UnitName,token,"string"))
+        if not key or namesWanted[key] then return false end
+    end
+    return true
+end
+local function recoverProtectedOtherLevels()
+    if not protectedOtherLevelDeferred or safe(InCombatLockdown)~=false then return end
+    protectedOtherLevelDeferred=nil
+    if not AT.db or AT.db.enabled==false or AT.db.petBarEnabled~=true or not outdoor()
+        or read(UnitExists,"pet","boolean")~=true or type(AT.NQTMaskProtectedLevelBadge)~="function" then return end
+    -- One public snapshot on the already subscribed combat-exit event,
+    -- only after an ordinary positive other-pet discovery in combat. No
+    -- timer, ongoing scan, native health/name edit or retained old token.
+    local list=C_NamePlate and safe(C_NamePlate.GetNamePlates,false)
+    if not ordinary(list) or type(list)~="table" then return end
+    local key
+    for _=1,200 do
+        local ok,nextKey,plate=pcall(next,list,key)
+        if not ok or not ordinary(nextKey) or nextKey==nil then return end
+        key=nextKey
+        if usable(plate) and artFlag(plate,"IsProtected",true,false) then
+            local token,known=plateToken(plate)
+            local guid=token and read(UnitGUID,token,"string")
+            if known and guid and protectedOtherLevelWanted(token,plate,guid) then
+                AT.NQTMaskProtectedLevelBadge("pet",plate,token,guid,protectedOtherLevelWanted)
+            end
+        end
+    end
+end
+
 local filteredBars={}
 local function otherPet(token,plate)
     if not usable(plate) or plateToken(plate)~=token or ownsUnit(token)
@@ -1259,6 +1378,7 @@ local function exactStockClear(plate,stock,unit,receipt)
 end
 local function stockPart(region,state,stock)
     if region==stock then return true end
+    if state.otherLevel then return otherLevelArt(stock,function(part)return part==region end)==region end
     if state.entry and namedStockArt(stock,function(part)return part==region end)==region then return true end
     local parent=safe(region.GetParent,region)
     if parent==stock then return state.entry and namedAttached(region,state)==true or not state.entry and attachedPart(region,state)==true end
@@ -1667,11 +1787,15 @@ local function petEvent(_,event,unit)
             for _,state in pairs(namedMasks)do if state.restore then state.retryAt=nil end end
         end
         AT.RefreshPetBar()
+        if event=="PLAYER_REGEN_ENABLED" then recoverProtectedOtherLevels() end
         return
     elseif event=="NAME_PLATE_UNIT_ADDED" then
         if not ownsUnit(unit) then
             if AT.db.petBarEnabled==true and C_NamePlate and read(UnitExists,"pet","boolean")==true then
                 local candidate=safe(C_NamePlate.GetNamePlateForUnit,unit)
+                local guid=read(UnitGUID,unit,"string")
+                if safe(InCombatLockdown)==true and candidate and guid and protectedOtherLevelWanted
+                    and protectedOtherLevelWanted(unit,candidate,guid) then protectedOtherLevelDeferred=true end
                 if usable(candidate) and confirmedToken(candidate) then
                     AT.RefreshPetBar()
                 else
@@ -1715,6 +1839,7 @@ function AT.RefreshPetBar(reason)
     local enabled=addonEnabled and AT.db.petBarEnabled==true
     local wantXP=enabled and wantsPetXP() or false
     namesWanted=nameList(addonEnabled and AT.db.petBarFriendlyNames)
+    if type(AT.NQTRefreshProtectedLevelBadges)=="function" then AT.NQTRefreshProtectedLevelBadges("pet") end
     local named=next(namesWanted)~=nil and C_NamePlate~=nil
     -- The native pet category is not a substitute for an inaccessible
     -- overhead bar in instances. Release only the setting NQT enabled.

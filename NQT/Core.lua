@@ -173,7 +173,7 @@ function AT.NQTNativeStockClearMethod(stock,original)
     return method
 end
 function AT.NQTObserveStockClear(stock,original,owner,callback)
-    if owner~="friendly" and owner~="pet" and owner~="vendor" or type(callback)~="function" then return end
+    if owner~="friendly" and owner~="pet" and owner~="vendor" and owner~="level" or type(callback)~="function" then return end
     local method,receipt=nativeClearMethod(stock,original)
     if not method then return end
     if receipt then receipt.callbacks[owner]=callback;return method end
@@ -196,7 +196,7 @@ function AT.NQTObserveStockClear(stock,original,owner,callback)
         -- attachment, alpha and protection state before any restoration.
         local previousStock,previousReceipt=activeNativeClearStock,activeNativeClearReceipt
         activeNativeClearStock,activeNativeClearReceipt=stock,receipt
-        for _,key in ipairs({"pet","vendor","friendly"})do
+        for _,key in ipairs({"pet","vendor","friendly","level"})do
             local observer=receipt.callbacks[key]
             if observer then pcall(observer,self) end
         end
@@ -307,7 +307,7 @@ function AT.NQTReserveStockHealthProof(region,stock,clearMethod)
 end
 function AT.NQTObserveStockAlpha(region,stock,owner,callback,rearmTicket)
     if owner~="friendly" and owner~="pet-own" and owner~="pet-named"
-        and owner~="vendor-health" and owner~="vendor-name" or type(callback)~="function" then return end
+        and owner~="vendor-health" and owner~="vendor-name" and owner~="level" or type(callback)~="function" then return end
     local method=nativeAlphaSurface(region,stock)
     if not method then return end
     local prior=nativeStockAlpha[region]
@@ -354,7 +354,7 @@ function AT.NQTObserveStockAlpha(region,stock,owner,callback,rearmTicket)
         if not ordinary(self) or self~=region or nativeStockAlpha[region]~=receipt or not receipt.accepted
             or AT.NQTStockAlphaMethod(region,stock)~=receipt.current then return end
         receipt.observed=true
-        for _,key in ipairs({"pet-own","pet-named","vendor-health","vendor-name","friendly"})do
+        for _,key in ipairs({"pet-own","pet-named","vendor-health","vendor-name","friendly","level"})do
             local observer=receipt.callbacks[key]
             if observer then pcall(observer,self,value) end
         end
@@ -379,6 +379,242 @@ function AT.NQTObserveStockAlpha(region,stock,owner,callback,rearmTicket)
     receipt.callbacks[owner]=callback
     return installed
 end
+-- A separate level-only receipt for a protected (but explicitly
+-- accessible) native root. It never mutates or hooks that root, never
+-- changes the health bar/name, and uses the same exact nonprotected stock
+-- clear/alpha observers as the ordinary art owners above.
+local protectedLevel={stocks=setmetatable({},{__mode="k"}),plates=setmetatable({},{__mode="k"}),
+    fields={{"PlayerLevelDiffFrame",{{"playerLevelDiffText","FontString"},{"playerLevelDiffIcon","Texture"},
+        {"highLevelTexture","Texture"},{"selectedBorder","Texture"}}},{"LevelFrame",{{"LevelText","FontString"},{"HighLevelTexture","Texture"}}}}}
+function protectedLevel.member(o,k)
+    if not ordinary(o) or type(o)~="table" then return nil,false end
+    return startupRead(function()return o[k]end)
+end
+function protectedLevel.flag(o,k,value,optional)
+    local fn,known=protectedLevel.member(o,k)
+    return known and (fn==nil and optional or type(fn)=="function" and startupRead(fn,o)==value)
+end
+function protectedLevel.child(o,kind)
+    return ordinary(o) and type(o)=="table" and protectedLevel.flag(o,"IsForbidden",false,false)
+        and protectedLevel.flag(o,"CanBeAccessedInContext",true,true)
+        and protectedLevel.flag(o,"IsProtected",false,kind~="Frame")
+end
+function protectedLevel.root(plate,unit,acquire)
+    if startupRead(InCombatLockdown)~=false or not protectedLevel.flag(plate,"IsForbidden",false,false)
+        or not protectedLevel.flag(plate,"CanBeAccessedInContext",true,false) then return end
+    local isProtected,known=protectedLevel.member(plate,"IsProtected")
+    if not known or type(isProtected)~="function" then return end
+    local state=startupRead(isProtected,plate)
+    if state~=true and (acquire or state~=false) then return end
+    local base,mixin,driver=NamePlateBaseMixin,NamePlateUnitFrameMixin,NamePlateDriverFrame
+    if not ordinary(base) or type(base)~="table" or not ordinary(mixin) or type(mixin)~="table"
+        or not ordinary(driver) or type(driver)~="table"
+        or not protectedLevel.flag(driver,"IsForbidden",false,true)
+        or not protectedLevel.flag(driver,"CanBeAccessedInContext",true,true) then return end
+    local function eq(o,k,v)
+        local actual,read=protectedLevel.member(o,k);return read and actual==v
+    end
+    local get,g=protectedLevel.member(base,"GetUnit")
+    local clear,c=protectedLevel.member(base,"ClearUnit")
+    local original,o=protectedLevel.member(mixin,"OnUnitCleared")
+    local stock,read=protectedLevel.member(plate,"UnitFrame")
+    if not (g and type(get)=="function" and c and type(clear)=="function" and o and type(original)=="function"
+        and read and protectedLevel.child(stock,"Frame") and eq(plate,"driverFrame",driver)
+        and eq(plate,"unitFrameTemplate","NamePlateUnitFrameTemplate") and eq(plate,"ClearUnit",clear)
+        and eq(stock,"unit",unit)) then return end
+    local parent,parentOK=protectedLevel.member(stock,"GetParent")
+    if not parentOK or startupRead(parent,stock)~=plate then return end
+    local public,publicOK=protectedLevel.member(plate,"GetUnit")
+    if not publicOK or public~=nil and public~=get then return end
+    if public then
+        local current,currentOK=startupRead(get,plate)
+        if not currentOK or current~=unit then return end
+    else
+        local raw,rawOK=protectedLevel.member(plate,"unitToken")
+        if not rawOK or raw~=nil and raw~=unit then return end
+    end
+    local map=C_NamePlate and C_NamePlate.GetNamePlateForUnit
+    if startupRead(map,unit,false)~=plate then return end
+    if type(issecurevariable)=="function" and (startupRead(issecurevariable,plate,"UnitFrame")~=true
+        or startupRead(issecurevariable,stock,"OnUnitCleared")~=true) then return end
+    local method=AT.NQTNativeStockClearMethod(stock,original)
+    if type(method)~="function" or not eq(stock,"OnUnitCleared",method) then return end
+    return stock,original,method
+end
+function protectedLevel.each(stock,visit)
+    local function part(parent,key,kind)
+        local region,known=protectedLevel.member(parent,key)
+        if not known or not protectedLevel.child(region,kind) then return end
+        local getParent,read=protectedLevel.member(region,"GetParent")
+        local getType,typeOK=protectedLevel.member(region,"GetObjectType")
+        if read and typeOK and startupRead(getParent,region)==parent and startupRead(getType,region)==kind then
+            return region
+        end
+    end
+    for _,row in ipairs(protectedLevel.fields)do
+        local level=part(stock,row[1],"Frame")
+        if level then
+            if visit(level,false) then return level end
+            for _,spec in ipairs(row[2])do
+                local leaf=part(level,spec[1],spec[2])
+                if leaf and visit(leaf,true) then return leaf end
+            end
+        end
+    end
+end
+function protectedLevel.alpha(region)
+    local get,known=protectedLevel.member(region,"GetAlpha")
+    local a=known and startupRead(get,region)
+    if type(a)=="number" and a>=0 and a<=1 then return a end
+end
+function protectedLevel.forget(receipt,region)
+    receipt.parts[region]=nil
+    if not next(receipt.parts) then
+        if protectedLevel.stocks[receipt.stock]==receipt then protectedLevel.stocks[receipt.stock]=nil end
+        if protectedLevel.plates[receipt.plate]==receipt then protectedLevel.plates[receipt.plate]=nil end
+    end
+end
+function protectedLevel.restore(receipt,region,row)
+    if receipt.parts[region]~=row or protectedLevel.stocks[receipt.stock]~=receipt
+        or protectedLevel.each(receipt.stock,function(part)return part==region end)~=region then return end
+    local a=protectedLevel.alpha(region)
+    if a==nil then return end
+    if a~=0 then protectedLevel.forget(receipt,region);return end
+    local method,known=AT.NQTStockAlphaRestoreMethod(region)
+    if known and type(method)=="function" and startupWrite(method,region,row.alpha)
+        and protectedLevel.alpha(region)==row.alpha then protectedLevel.forget(receipt,region) end
+end
+function protectedLevel.wanted(receipt)
+    if protectedLevel.stocks[receipt.stock]~=receipt or receipt.cleared
+        or startupRead(UnitGUID,receipt.unit)~=receipt.guid
+        or startupRead(receipt.eligible,receipt.unit,receipt.plate,receipt.guid)~=true then return false end
+    local stock,_,method=protectedLevel.root(receipt.plate,receipt.unit,true)
+    return stock==receipt.stock and method==receipt.method
+end
+function protectedLevel.retire(receipt)
+    if startupRead(InCombatLockdown)~=false or protectedLevel.root(receipt.plate,receipt.unit,false)~=receipt.stock
+        or startupRead(UnitGUID,receipt.unit)~=receipt.guid then return end
+    for region,row in pairs(receipt.parts)do protectedLevel.restore(receipt,region,row) end
+end
+function AT.NQTRetireProtectedLevelBadge(plate,role)
+    if not ordinary(plate) or type(plate)~="table" then return end
+    local receipt=protectedLevel.plates[plate]
+    if receipt and receipt.role==role then protectedLevel.retire(receipt) end
+end
+function AT.NQTRefreshProtectedLevelBadges(role)
+    for _,receipt in pairs(protectedLevel.stocks)do
+        if receipt.role==role then
+            if startupRead(receipt.eligible,receipt.unit,receipt.plate,receipt.guid)~=true then
+                protectedLevel.retire(receipt)
+            elseif receipt.pending and startupRead(InCombatLockdown)==false and protectedLevel.wanted(receipt) then
+                -- A native repaint observed during restricted access may
+                -- resume only the exact pre-existing owned leaf at the
+                -- next ordinary refresh. No census, retry timer or new
+                -- region acquisition.
+                receipt.pending=nil
+                for region,row in pairs(receipt.parts)do
+                    if row.pending then
+                        if protectedLevel.each(receipt.stock,function(part)return part==region end)==region
+                            and protectedLevel.wanted(receipt) then
+                            local alpha=protectedLevel.alpha(region)
+                            if alpha==0 then row.pending=nil
+                            elseif alpha and alpha>0 then
+                                local method=AT.NQTStockAlphaMethod(region,receipt.stock)
+                                row.alpha=alpha;row.applying=true
+                                local wrote=type(method)=="function" and startupWrite(method,region,0)
+                                row.applying=nil
+                                if wrote and protectedLevel.alpha(region)==0 then row.pending=nil
+                                else protectedLevel.restore(receipt,region,row) end
+                            end
+                        end
+                        if receipt.parts[region]==row and row.pending then receipt.pending=true end
+                    end
+                end
+            end
+        end
+    end
+end
+function AT.NQTMaskProtectedLevelBadge(role,plate,unit,guid,eligible)
+    if role~="friendly" and role~="pet" or type(eligible)~="function" or not ordinary(guid)
+        or type(guid)~="string" or guid=="" or not ordinary(unit) or type(unit)~="string" then return end
+    if not protectedLevel.flag(plate,"IsForbidden",false,false)
+        or not protectedLevel.flag(plate,"CanBeAccessedInContext",true,false) then return end
+    if not protectedLevel.flag(plate,"IsProtected",true,false) then
+        AT.NQTRetireProtectedLevelBadge(plate,role);return
+    end
+    if startupRead(eligible,unit,plate,guid)~=true or startupRead(UnitGUID,unit)~=guid then return end
+    local stock,original=protectedLevel.root(plate,unit,true)
+    if not stock then return end
+    local receipt=protectedLevel.stocks[stock]
+    if receipt and (receipt.plate~=plate or receipt.unit~=unit or receipt.guid~=guid or receipt.role~=role) then return end
+    if not receipt then
+        if not protectedLevel.each(stock,function(region)return (protectedLevel.alpha(region) or 0)>0 end) then return end
+        receipt={stock=stock,plate=plate,unit=unit,guid=guid,role=role,eligible=eligible,parts=setmetatable({},{__mode="k"})}
+        local function cleared(self)
+            if self~=stock or protectedLevel.stocks[stock]~=receipt or not protectedLevel.child(stock,"Frame") then return end
+            local parent,read=protectedLevel.member(stock,"GetParent")
+            local unit,known=protectedLevel.member(stock,"unit")
+            local current,methodOK=protectedLevel.member(stock,"OnUnitCleared")
+            -- The shared observer proves exact native clear delivery.
+            -- Old ordinary child receipt and nil stock unit suffice only
+            -- to restore; never index a denied protected root on clear.
+            if not read or startupRead(parent,stock)~=plate or not known or unit~=nil
+                or not methodOK or current~=receipt.method then return end
+            local lock=startupRead(InCombatLockdown)
+            if lock~=true and lock~=false then return end
+            receipt.cleared=true
+            for region,row in pairs(receipt.parts)do protectedLevel.restore(receipt,region,row) end
+        end
+        local method=AT.NQTObserveStockClear(stock,original,"level",cleared)
+        if type(method)~="function" then return end
+        receipt.method=method
+        protectedLevel.stocks[stock],protectedLevel.plates[plate]=receipt,receipt
+    end
+    if not protectedLevel.wanted(receipt) then return end
+    protectedLevel.each(stock,function(region,leaf)
+        local row=receipt.parts[region]
+        if leaf and not row then
+            local ignore,known=protectedLevel.member(region,"IsIgnoringParentAlpha")
+            local effective,read=protectedLevel.member(region,"GetEffectiveAlpha")
+            local value=read and startupRead(effective,region)
+            if not (known and startupRead(ignore,region)==true) and not (type(value)=="number" and value>0 and value<=1) then return end
+        end
+        local alpha=protectedLevel.alpha(region)
+        if alpha==nil or alpha==0 and not row then return end
+        if not row then
+            row={alpha=alpha}
+            local function observer(self,value)
+                if self~=region or receipt.parts[region]~=row or row.applying
+                    or not ordinary(value) or type(value)~="number" or value<=0 or value>1 then return end
+                if not protectedLevel.wanted(receipt) then
+                    row.pending=true;receipt.pending=true;return
+                end
+                row.pending=nil;row.alpha=value;row.applying=true
+                local method,known=AT.NQTStockAlphaRestoreMethod(region)
+                local wrote=known and type(method)=="function" and startupWrite(method,region,0)
+                row.applying=nil
+                if not wrote or protectedLevel.alpha(region)~=0 then protectedLevel.restore(receipt,region,row) end
+            end
+            local method=AT.NQTObserveStockAlpha(region,stock,"level",observer)
+            if type(method)~="function" or not protectedLevel.wanted(receipt)
+                or protectedLevel.each(stock,function(part)return part==region end)~=region then return end
+            receipt.parts[region]=row
+        elseif alpha>0 then row.alpha=alpha end
+        if alpha>0 and protectedLevel.wanted(receipt) then
+            local method=AT.NQTStockAlphaMethod(region,stock)
+            row.applying=true
+            local wrote=type(method)=="function" and startupWrite(method,region,0)
+            row.applying=nil
+            if not wrote or protectedLevel.alpha(region)~=0 then protectedLevel.restore(receipt,region,row)
+            else row.pending=nil end
+        end
+    end)
+    if not next(receipt.parts) then
+        if protectedLevel.stocks[stock]==receipt then protectedLevel.stocks[stock]=nil end
+        if protectedLevel.plates[plate]==receipt then protectedLevel.plates[plate]=nil end
+    end
+end
+
 function AT.Say(message)
     if not ordinary(message) or not ordinary(DEFAULT_CHAT_FRAME) or not DEFAULT_CHAT_FRAME then return end
     -- Native chat/text failure is not a reason to stop unrelated setup.
