@@ -2513,8 +2513,48 @@ local function showCombatReadonly()
     if shown then UI.projectedContext=context end
     return shown
 end
-refresh=function(nativeUpdated)
-    if not isEnabled() or UI.refreshing then return end
+-- A temporary refusal by an NQT-owned display frame must not strand
+-- the refresh latch or leave a partially painted statistic projection.
+-- In combat, never touch a protected or forbidden frame to recover.
+function UI.recoverRefreshFault()
+    pcall(clearWeaponLoad)
+    UI.groups,UI.index,UI.live,UI.raw,UI.drag,UI.dropActive=nil,nil,nil,nil,nil,nil
+    UI.flowPlan,UI.autoPlacement,UI.combatFrozen,UI.closedProjection,UI.combatReadonly,UI.projectedContext=nil,nil,nil,nil,nil,nil
+    UI.settingBounds,UI.settingScroll=nil,nil
+    UI.faultMuted=UI.faultMuted or {}
+    local function hideOwned(p)
+        if not p or not panelAllowed(p) then return end
+        pcall(p.Hide,p)
+        if call(p.IsShown,p)~=false and call(p.IsProtected,p)==false and call(p.IsForbidden,p)==false then
+            local alpha=number(call(p.GetAlpha,p))
+            if alpha and alpha>0 and alpha<=1 and panelWrite(p.SetAlpha,p,0)
+                and number(call(p.GetAlpha,p))==0 then UI.faultMuted[p]=alpha end
+        end
+    end
+    for _,p in pairs(UI.panels or {}) do
+        p.view,p.layout,p.categoryAnchor,p.boundsReady=nil,nil,nil,nil
+        for _,f in ipairs(p.cards or {}) do f.data=nil;pcall(hideTip,f);pcall(hideTip,f.check) end
+        hideOwned(p)
+    end
+    hideOwned(UI.gear);hideOwned(UI.stockButton)
+end
+function UI.restoreRefreshFaultViews()
+    for p,alpha in pairs(UI.faultMuted or {}) do
+        if panelAllowed(p) then
+            local now=number(call(p.GetAlpha,p))
+            -- Another owner changing the alpha cancels our exact receipt.
+            if now~=nil and now~=0 then UI.faultMuted[p]=nil
+            elseif now==0 and (call(p.IsShown,p)==false or UI.groups) then
+                if panelWrite(p.SetAlpha,p,alpha) and number(call(p.GetAlpha,p))==alpha then
+                    UI.faultMuted[p]=nil
+                else
+                    pcall(p.Hide,p)
+                end
+            end
+        end
+    end
+end
+function UI.refreshBody(nativeUpdated)
     local combat=combatState()
     if combat~=false then
         clearWeaponLoad()
@@ -2550,7 +2590,6 @@ refresh=function(nativeUpdated)
     -- Sliders only reflow the existing snapshot. The real stock update
     -- callback can repeat with the same table, so it forces a fresh read.
     if not nativeUpdated and UI.groups and raw==UI.raw and UI.equippedSkillOption==equipment and UI.projectedContext~=nil and UI.projectedContext==statContext() then repaint();return end
-    UI.refreshing=true
     clearWeaponLoad()
     local prior=statPrior(o,g)
     local groups,index,live,retry=readNative(UI.stock,false,prior)
@@ -2584,6 +2623,12 @@ refresh=function(nativeUpdated)
     else
         release(true);showGear();showStockButton()
     end
+end
+refresh=function(nativeUpdated)
+    if not isEnabled() or UI.refreshing then return end
+    UI.refreshing=true
+    local ok=pcall(UI.refreshBody,nativeUpdated)
+    if ok then pcall(UI.restoreRefreshFaultViews) else pcall(UI.recoverRefreshFault) end
     UI.refreshing=nil
 end
 

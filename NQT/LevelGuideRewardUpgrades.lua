@@ -290,17 +290,27 @@ local requested={}
 local function request(id,ctx)
     local now=read(GetTime)
     if not positiveNumber(now) then return "unknown" end
+    local provider=C_Item
+    local load=field(provider,"RequestLoadItemDataByID")
+    if type(load)~="function" then return "unknown" end
     local last=requested[id]
-    if last and now-last.at<30 then return "pending" end
-    if last and last.count>=2 then return "unknown" end
-    if ctx.remaining<=0 then return "pending" end
-    if type(C_Item and C_Item.RequestLoadItemDataByID)=="function" then
-        ctx.remaining=ctx.remaining-1
-        requested[id]={at=now,count=last and last.count+1 or 1}
-        local ok=pcall(C_Item.RequestLoadItemDataByID,id)
-        if ok then return "pending" end
+    if last and (last.provider~=provider or last.load~=load or now<last.at) then
+        -- A positively replaced API or clock epoch must not inherit an
+        -- unrelated request's backoff.
+        requested[id]=nil;last=nil
     end
-    return "unknown"
+    if last and now-last.at<last.delay then return last.accepted and "pending" or "unknown" end
+    if ctx.remaining<=0 then return "pending" end
+    ctx.remaining=ctx.remaining-1
+    local ok,result=call(load,id)
+    local accepted=ok and (result==nil or result==true)
+    local count=last and last.accepted==accepted and math.min(4,last.count+1) or 1
+    -- Accepted requests cool down, but do not permanently blacklist a
+    -- reward after two attempts. Rejected/opaque requests are not
+    -- advertised as loading; only a later ordinary refresh can retry.
+    local delay=accepted and math.min(120,30*2^(count-1)) or math.min(60,5*2^(count-1))
+    requested[id]={at=now,count=count,accepted=accepted,delay=delay,provider=provider,load=load}
+    return accepted and "pending" or "unknown"
 end
 local function requestEquippedData(slots,ctx,cover)
     for _,slot in ipairs(SLOT_NAMES) do

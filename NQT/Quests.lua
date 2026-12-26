@@ -1753,6 +1753,12 @@ local function cleanFocusBeforeRanking(db,ids,watchedIDs)
     end
 end
 
+function runtime.pauseFlightCensus()
+    local version,build=call(GetBuildInfo)
+    return version=="1.60.1" and (build=="71619" or build==71619)
+        and (call(UnitOnTaxi,"player")==true or call(IsFlying)==true)
+end
+
 local function run(early)
     local db = AT.db
     local reassertMapQuest=reassertMapQuestOnce
@@ -1777,6 +1783,12 @@ local function run(early)
     if manualHUDQuest and not AT.GetQuestHUDManualFocus() then
         retiringManual,manualHUDQuest,manualWasReady,manualFromMap,runtime.stockHUDInk=manualHUDQuest,nil,nil,nil,nil
     end
+    -- An automatic proximity census has no walking destination to rank
+    -- on a positively observed taxi. Preserve explicit manual/order work
+    -- and defer automatic cleanup/ranking until the native ride ends.
+    if not early and db.autoFocus==true and not manualHUDQuest and not retiringManual and not focusFromOrder
+        and (order==nil or type(order)=="table" and next(order)==nil)
+        and runtime.pauseFlightCensus() then return end
     -- Ready cleanup consults only native watches. When there is no focus
     -- or ordered work, do not rescan the full log or the Nexus Quest cache.
     local watchesOnly=not early and db.autoFocus==false and db.hideCompleted==true
@@ -5444,7 +5456,8 @@ local function updateQuestRuntime()
         call(runtime.ticker.Cancel,runtime.ticker);runtime.ticker=nil
     elseif poll and not runtime.ticker and C_Timer and C_Timer.NewTicker then
         runtime.ticker=C_Timer.NewTicker(1.5,function()
-            if AT.db and AT.db.enabled~=false and AT.db.autoFocus==true then AT.RefreshQuests() end
+            if AT.db and AT.db.enabled~=false and AT.db.autoFocus==true
+                and not runtime.pauseFlightCensus() then AT.RefreshQuests() end
         end)
     end
 end

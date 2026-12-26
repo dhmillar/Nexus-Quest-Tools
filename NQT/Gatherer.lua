@@ -452,9 +452,13 @@ local function settingDrift()
     end
     return #resets>0 and "reset" or "ready",resets
 end
-local function relinquishChangedSettings()
+local function relinquishChangedSettings(retryReceipt)
     observingNative=true;initialRetry=false
-    retryDormant,retryHadUnready,retryBaseline=false,false,nil
+    -- A rejected write is not ownership. A separate exact baseline may
+    -- authorize one bounded, fresh initialization only after the native
+    -- provider actually becomes unavailable and returns. Never retry an
+    -- external third value or a rejected write just because time passed.
+    retryDormant,retryHadUnready,retryBaseline=type(retryReceipt)=="table",false,retryReceipt
     local ledger=AT.db and AT.db.gathererCVarRestore
     if type(ledger)=="table" then
         for _,spec in ipairs(cvars)do
@@ -462,7 +466,26 @@ local function relinquishChangedSettings()
             if type(row)=="table" and curr and not sameValue(curr,row.applied) then ledger[k]=nil end
         end
     end
-    notify("Gatherer is now following the game's native Interact settings without overriding the changed setting.")
+    if retryDormant then
+        notify("Gatherer is following native Interact settings while the unavailable provider settles.")
+    else
+        notify("Gatherer is now following the game's native Interact settings without overriding the changed setting.")
+    end
+end
+local function resetRetryBaseline()
+    local ledger=AT.db and AT.db.gathererCVarRestore
+    if type(ledger)~="table" then return end
+    local baseline={}
+    for _,spec in ipairs(cvars) do
+        local k=spec[1];local curr=cget(k);local row=ledger[k]
+        if curr==nil then return end
+        local desired=spec[3] and (tonumber(curr) or -1)>=tonumber(spec[2]) or sameValue(curr,spec[2])
+        if type(row)=="table" and type(row.original)=="string" and type(row.applied)=="string"
+            and sameValue(row.applied,spec[2]) and (desired or sameValue(curr,row.original)) then baseline[k]=row.original
+        elseif desired then baseline[k]=curr
+        else return end -- a third value or unowned mismatch is not our reset
+    end
+    return baseline
 end
 local function recoveryPermit()
     local t=read(GetTime)
@@ -543,8 +566,12 @@ local function recoverNative()
         end
         local applied,accepted=cset(row[1],row[3])
         if not applied then
+            local retryReceipt
+            if not accepted and sameValue(cget(row[1]),row[2]) then
+                retryReceipt=resetRetryBaseline()
+            end
             if not accepted and type(ledger)=="table" then ledger[row[1]]=nil end
-            relinquishChangedSettings();return
+            relinquishChangedSettings(retryReceipt);return
         end
     end
 end

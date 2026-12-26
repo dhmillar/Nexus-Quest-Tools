@@ -35,11 +35,31 @@ local function detach(q,node)
     if node.next then node.next.prev=node.prev else q.last=node.prev end
     node.prev,node.next=nil,nil
 end
+local function nativeReceipt(fn,...)
+    if type(fn)~="function" then return nil,false end
+    local ok,value=pcall(fn,...)
+    if not ok or issecretvalue and issecretvalue(value) then return nil,true,false end
+    return value,true,true
+end
+local pumpRetry
 local function work()
     local want=census~=nil or rosterPending or priority.first~=nil or healthWork.first~=nil
-    if want==pumpOn then return end
-    pumpOn=want
-    eventFrame:SetScript("OnUpdate",want and pump or nil)
+    local expected=want and pump or nil
+    local actual,has,known=nativeReceipt(eventFrame.GetScript,eventFrame,"OnUpdate")
+    if has and known and actual==expected or not has and want==pumpOn then
+        pumpOn=want;pumpRetry=nil;return
+    end
+    local now=nativeReceipt(GetTime)
+    if pumpRetry and pumpRetry.want==want and (type(now)~="number" or type(pumpRetry.at)~="number" or now<pumpRetry.at) then return end
+    local ok,result=pcall(eventFrame.SetScript,eventFrame,"OnUpdate",expected)
+    actual,has,known=nativeReceipt(eventFrame.GetScript,eventFrame,"OnUpdate")
+    if has and known and actual==expected or not has and ok and result~=false
+        and (not issecretvalue or not issecretvalue(result)) then
+        pumpOn=want;pumpRetry=nil
+    else
+        pumpOn=false
+        pumpRetry={want=want,at=type(now)=="number" and now+.25 or nil}
+    end
 end
 local function discard(u)
     local row=jobs[u]
@@ -85,14 +105,23 @@ local function scheduleMaintenance()
     if timerPending==ticket and (not ok or issecretvalue and issecretvalue(result) or result==false) then timerPending=nil end
 end
 local events={}
+local eventRetry={}
 local function setEvent(event, enabled)
-    if enabled and not events[event] then
-        local ok = pcall(eventFrame.RegisterEvent,eventFrame,event)
-        if ok then events[event]=true end
-    elseif not enabled and events[event] and eventFrame.UnregisterEvent then
-        pcall(eventFrame.UnregisterEvent,eventFrame,event)
-        events[event]=nil
+    enabled=enabled==true
+    local actual,has,known=nativeReceipt(eventFrame.IsEventRegistered,eventFrame,event)
+    if has and known and actual==enabled or not has and (events[event]==true)==enabled then
+        events[event]=enabled or nil;eventRetry[event]=nil;return
     end
+    local now=nativeReceipt(GetTime)
+    local retry=eventRetry[event]
+    if retry and retry.enabled==enabled and (type(now)~="number" or type(retry.at)~="number" or now<retry.at) then return end
+    local method=enabled and eventFrame.RegisterEvent or eventFrame.UnregisterEvent
+    local ok,result=pcall(method,eventFrame,event)
+    actual,has,known=nativeReceipt(eventFrame.IsEventRegistered,eventFrame,event)
+    if has and known and actual==enabled or not has and ok and result~=false
+        and (not issecretvalue or not issecretvalue(result)) then
+        events[event]=enabled or nil;eventRetry[event]=nil
+    else eventRetry[event]={enabled=enabled,at=type(now)=="number" and now+.5 or nil} end
 end
 local enemyNameKey="UnitNameEnemyPlayerName"
 local friendlyPlayerKey="nameplateShowFriendlyPlayers"
@@ -418,7 +447,7 @@ local function regionWritable(plate,region)
         and (not region.CanBeAccessedInContext or safe(region.CanBeAccessedInContext,region)==true)
         and (not plate.CanBeAccessedInContext or safe(plate.CanBeAccessedInContext,plate)==true)
 end
-local friendlyPrimaryFields={"UnitFrame","unitFramePlater","unitFrame"}
+local friendlyPrimaryFields={"UnitFrame","unitFramePlater","unitFrame","healthBar","HealthBar"}
 local function stockFriendlyWritable(plate)
     -- Our independent friendly caption is only a replacement when its
     -- primary exposed native artwork can actually be masked safely.
@@ -625,6 +654,12 @@ local function rememberNativeStock(plate,u,region,row)
     local ok,stock=ordinaryField(plate,"UnitFrame")
     if not ok or type(stock)~="table" or not nativeStockArtwork(stock,region) then return end
     local receipt=stockClearHooks[stock]
+    -- The original, exact native method can be reinstalled by the pool.
+    -- Only that positively identified replacement permits a new observer.
+    if receipt and not exactStockClear(plate,stock,u,receipt)
+        and exactStockClear(plate,stock,u,nil) then
+        stockClearHooks[stock]=nil;receipt=nil
+    end
     if not exactStockClear(plate,stock,u,receipt) then
         -- A previously rejected exact stock registration (including an
         -- installation that left an unrecognized wrapper) cannot authorize
@@ -703,6 +738,9 @@ local function keepFriendlyMasked(self,alpha)
     if stockBindingState(s.plate,s.u)~=true then
         f.maskReady=false;f.nextMaskAudit=nil;hideOwned(f);return
     end
+    if current[s.u]=="friend" and not (friendOn() and outdoor() and friendly(s.u)) then
+        f.maskReady=false;f.nextMaskAudit=nil;hideOwned(f);enqueue(s.u,true,true);return
+    end
     -- Immediate native repaint must not hide stock art when our detached
     -- replacement has lost a drawable texture, layout or class color.
     if f.layout and currentDrawable and not currentDrawable(f) then
@@ -714,17 +752,42 @@ local function keepFriendlyMasked(self,alpha)
 end
 local function ensureFriendlyHook(region,u,guid)
     local accepted=hooks[region]
-    if accepted and accepted.accepted then return true end
+    local readable,method=ordinaryField(region,"SetAlpha")
+    if not readable or type(method)~="function" then return false end
+    if accepted and accepted.accepted then
+        if accepted.method==method then return true end
+        -- A recycled or repainted native frame can replace its setter and
+        -- thereby discard the secure post-hook. Retire our old callback.
+        hooks[region]=nil;accepted=nil
+    end
     local provider=hooksecurefunc
     if not plain(provider) or type(provider)~="function" then return false end
     local attempt=nextHookAttempt(accepted,u,guid,provider)
     if not attempt then return false end
     hooks[region]=attempt
     local ok,result=pcall(provider,region,"SetAlpha",function(self,alpha)
-        if attempt.accepted then keepFriendlyMasked(self,alpha) end
+        if hooks[region]==attempt and attempt.accepted then
+            attempt.observed=true
+            keepFriendlyMasked(self,alpha)
+        end
     end)
-    if acceptsHook(ok,result) then attempt.accepted=true;return true end
+    local readable,installed=ordinaryField(region,"SetAlpha")
+    if acceptsHook(ok,result) and readable and type(installed)=="function" then
+        attempt.accepted=true;attempt.method=installed;return true
+    end
     return false
+end
+local function observerPaint(region)
+    local witness=hooks[region]
+    if not witness or not witness.accepted then return false end
+    if not witness.observed then
+        -- A successful call return is not the secure post-hook itself.
+        -- A same-value native alpha write proves this exact local callback
+        -- without making currently hidden artwork visible.
+        writeAlpha(region,0)
+        if not witness.observed then witness.accepted=false;return false end
+    end
+    return true
 end
 local function hideArt(region,plate,u)
     if not plain(region) or type(region)~="table" or region==plate
@@ -750,8 +813,11 @@ local function hideArt(region,plate,u)
     if old and (old.u~=u or old.plate~=plate) then unmask(region);old=nil end
     local a=safe(region.GetAlpha,region)
     if not finite(a) then return end
-    if old and a==0 then return end
     local row=old or {u=u,alpha=a,plate=plate,guid=visual[u] and visual[u].guid}
+    if old and a==0 then
+        if rememberNativeStock(plate,u,region,row)~=false and ensureFriendlyHook(region,u,row.guid) then observerPaint(region) end
+        return
+    end
     -- Do not suppress the native nameplate until the actual observer can
     -- maintain the alpha lease and, for exact stock, release it before
     -- native pooling. Existing discovery retries a refused owner.
@@ -765,6 +831,7 @@ local function hideArt(region,plate,u)
     end
     mask[region].primary=primaryArt(plate,region)
     if a~=0 then writeAlpha(region,0) end
+    observerPaint(region)
 end
 local function forgetPublicPaint(f)
     f.publicHealth,f.publicHealthBar,f.publicHealthStock,f.publicHealthEpoch=nil,nil,nil,nil
@@ -1092,7 +1159,9 @@ local function maskPlate(plate,u)
 end
 local function maskAccepted(region,plate,u)
     local owned=mask[region]
-    return owned and owned.u==u and owned.plate==plate and safe(region.GetAlpha,region)==0
+    local witness=hooks[region]
+    return owned and owned.u==u and owned.plate==plate and witness and witness.accepted and witness.observed
+        and safe(region.GetAlpha,region)==0
 end
 local function primaryMaskAccepted(plate,u)
     for _,k in ipairs(friendlyPrimaryFields)do

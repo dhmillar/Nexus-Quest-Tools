@@ -3989,6 +3989,12 @@ end
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     stockTravelLegend=nil
     stockChartInk.quest=nil
+    -- A bearing is not walking geometry. Reject even a stale previously
+    -- issued bearing snapshot instead of painting a line through terrain.
+    if snapshot and snapshot.bearing==true then
+        AT.HideWorldQuestRoute("no walking geometry")
+        return
+    end
     local layered=snapshot and snapshot.path and snapshot.path.caveLayered==true
     local bearing=snapshot and snapshot.bearing==true and call(snapshot.current)==true
     if layered and call(AT.IsCavePathCurrent,snapshot.path)~=true then suspendWorldProjection("floor changed");return end

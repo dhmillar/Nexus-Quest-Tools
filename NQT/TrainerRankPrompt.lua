@@ -23,16 +23,6 @@ local function accepted(fn,...)
     local ok,result=call(fn,...)
     return ok and result~=false
 end
-local function after(delay,callback)
-    local queued,premature,consumed
-    local ok,result=call(C_Timer and C_Timer.After,delay,function()
-        if queued==nil then premature=true;return end
-        if not queued or consumed then return end
-        consumed=true;callback()
-    end)
-    queued=ok and result~=false and not premature
-    return queued
-end
 local function field(t,k)
     if ordinary(t) and type(t)=="table" and ordinary(t[k]) then return t[k] end
 end
@@ -82,7 +72,7 @@ local SETTLE_SECONDS,MAX_SETTLE_SECONDS,PROMPT_SECONDS=1,3,30
 local BOOK_SETTLE_SECONDS,COMBAT_DEFER_SECONDS=8,120
 local generation,cursorSerial=0,0
 local frame,visit,pending,prompt,promptDialog,applying
-local watch,offer,scheduleSettle,deferCombat,observerLeaseCurrent
+local watch,offer,scheduleSettle,deferCombat,observerLeaseCurrent,cancel
 local function off(fn,...)
     local readable,result=call(fn,...)
     return readable and (result==false or result==nil)
@@ -93,6 +83,88 @@ end
 local function cooldownClock()
     local t=value(GetTime)
     if type(t)=="number" and t>=0 and t<math.huge then return t end
+end
+-- The native timer is preferred. A short, owned frame watchdog is
+-- present only while a post-trainer receipt is settling. A refused,
+-- early or lost timer cannot strand the notification, and neither
+-- mechanism ever applies a spell to an action bar.
+local settleTimers={}
+local timerPump
+local pumpElapsed=0
+local function retirePump()
+    if next(settleTimers) or not frame or not timerPump then return end
+    local ok,current=call(frame.GetScript,frame,"OnUpdate")
+    if ok and current==timerPump then call(frame.SetScript,frame,"OnUpdate",nil) end
+    pumpElapsed=0
+end
+local function clearSettleTimers(keep)
+    for r in pairs(settleTimers) do
+        if r.owner~=keep then settleTimers[r]=nil end
+    end
+    retirePump()
+end
+local function deliverTimer(r,now)
+    if not settleTimers[r] then return end
+    settleTimers[r]=nil
+    if pending==r.owner and enabled() then
+        if not now or now<r.started or not observerLeaseCurrent() then
+            if cancel then cancel() end
+        else
+            local ok=pcall(r.callback)
+            if not ok and cancel then cancel() end
+        end
+    end
+    retirePump()
+end
+timerPump=function(_,elapsed)
+    local ok,current=call(frame.GetScript,frame,"OnUpdate")
+    if not ok or current~=timerPump then return end
+    if not enabled() or not pending then clearSettleTimers();return end
+    if not ordinary(elapsed) or type(elapsed)~="number" or elapsed<0 or elapsed>=math.huge then return end
+    pumpElapsed=pumpElapsed+elapsed
+    if pumpElapsed<.1 then return end
+    pumpElapsed=0
+    local now=cooldownClock()
+    -- At most two timers (the original expiry and one settle attempt).
+    -- Snapshot due work before a callback can schedule a successor.
+    local due={}
+    for r in pairs(settleTimers) do
+        if r.owner~=pending then settleTimers[r]=nil
+        elseif not now or now<r.started or now>=r.due+(r.native and .25 or 0) then due[#due+1]=r end
+    end
+    for _,r in ipairs(due) do deliverTimer(r,now) end
+    for r in pairs(settleTimers) do
+        if r.owner~=pending then settleTimers[r]=nil end
+    end
+    retirePump()
+end
+local function armPump()
+    local ok,current=call(frame.GetScript,frame,"OnUpdate")
+    if not ok or current~=nil and current~=timerPump then return false end
+    if current~=timerPump then
+        call(frame.SetScript,frame,"OnUpdate",timerPump)
+        ok,current=call(frame.GetScript,frame,"OnUpdate")
+    end
+    return ok and current==timerPump
+end
+local function after(a,delay,callback)
+    local now=cooldownClock()
+    if pending~=a or not now then return false end
+    local r={owner=a,started=now,due=now+delay,callback=callback}
+    settleTimers[r]=true
+    local ok,result=call(C_Timer and C_Timer.After,delay,function()
+        if not settleTimers[r] then return end
+        if r.native==nil then r.premature=true;return end
+        if r.native~=true then return end
+        local t=cooldownClock()
+        if not t or t<r.started or t>=r.due then deliverTimer(r,t) end
+    end)
+    r.native=ok and not r.premature and (result==nil or result==true)
+    local pump=armPump()
+    if r.native or pump then return true end
+    settleTimers[r]=nil
+    retirePump()
+    return false
 end
 local function pose()
     if not enabled() or value(InCombatLockdown)~=false or not off(UnitInVehicle,"player") or not off(UnitOnTaxi,"player")
@@ -369,8 +441,9 @@ local function hidePrompt()
     prompt,promptDialog=nil,nil
     if stale then call(StaticPopup_Hide,POPUP,stale) end
 end
-local function cancel()
+cancel=function(keep)
     visit,pending=nil,nil
+    clearSettleTimers(keep)
     hidePrompt()
     if not applying then watch(false) end
 end
@@ -563,6 +636,7 @@ offer=function(a,checkedNow)
     end
     a.rows,a.shown=rows,now
     pending=nil
+    clearSettleTimers()
     prompt=a
     local intro=count==1 and ("New rank after your trainer visit: %s (%s)."):format(rows[1].target.name,rows[1].target.caption)
         or ("%d spells have new ranks after your trainer visit."):format(count)
@@ -576,7 +650,7 @@ scheduleSettle=function(a)
     if (a.settleReads or 0)>=BOOK_SETTLE_SECONDS then return false end
     a.settleReads=(a.settleReads or 0)+1
     a.settleQueued=true
-    local queued=after(SETTLE_SECONDS,function()
+    local queued=after(a,SETTLE_SECONDS,function()
         a.settleQueued=nil
         if pending==a and not a.combatDeferred then offer(a) end
     end)
@@ -675,8 +749,8 @@ local function open()
     end
     local settling,previousGeneration=not offered and pending or nil,generation
     generation=generation+1
-    cancel()
-    if not npc then return end
+    cancel(settling)
+    if not npc then clearSettleTimers();return end
     visit=snapshot(npc,kind)
     if visit then
         local linked,count=matchSettlingBrowse(settling,visit,previousGeneration)
@@ -684,8 +758,12 @@ local function open()
             settling.generation,settling.browseUsed,settling.browseCount=generation,true,count
             pending=settling
             visit.browsedPending,visit.pendingRows=settling,linked
+        else
+            clearSettleTimers()
         end
         if not watch(true) then cancel() end
+    else
+        clearSettleTimers()
     end
 end
 local function close()
@@ -728,7 +806,7 @@ local function close()
         a.settleUntil=now+BOOK_SETTLE_SECONDS
         a.awaitingLearn=true
         pending=a
-        if not after(BOOK_SETTLE_SECONDS,function()
+        if not after(a,BOOK_SETTLE_SECONDS,function()
             if pending==a and a.awaitingLearn then pending=nil;watch(false) end
         end) then pending=nil;watch(false) end
         return

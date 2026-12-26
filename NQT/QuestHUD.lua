@@ -1295,7 +1295,7 @@ function lifecycle.accepted(fn,...)
     return ok and ordinary(result) and result~=false
 end
 function lifecycle.timerCancel(timer)
-    if timer and ordinary(timer) then
+    if ordinary(timer) and timer then
         local method=call(function()return timer.Cancel end)
         if is(method,"function") then lifecycle.accepted(method,timer) end
     end
@@ -1314,6 +1314,41 @@ function lifecycle.armTimer(fn,delay,callback,needsCancel)
         accepted=is(cancel,"function")
     end
     return accepted,accepted and needsCancel and result or nil
+end
+-- Clock and hover are optional display observers, not core quest
+-- state. Accept only a cancellable ordinary ticker, do not let a
+-- synchronous or retired callback paint a newly assigned row, and
+-- recover a missing callback from the existing HUD event/poll path.
+function lifecycle.armRepeater(delay,callback)
+    local fn=C_Timer and C_Timer.NewTicker
+    if not is(fn,"function") then return end
+    local ticket={at=lifecycle.timerClock()}
+    local arming,premature=true,false
+    local ok,result=pcall(fn,delay,function()
+        if arming then premature=true;return end
+        if not ticket.active then return end
+        ticket.at=lifecycle.timerClock()
+        callback()
+    end)
+    arming=false
+    local cancel=ok and ordinary(result) and call(function()return result and result.Cancel end)
+    if ok and ordinary(result) and is(cancel,"function") then
+        if premature then lifecycle.timerCancel(result);return end
+        ticket.active,ticket.handle=true,result
+        return ticket
+    end
+end
+function lifecycle.retireRepeater(ticket)
+    if not ticket then return end
+    ticket.active=false
+    lifecycle.timerCancel(ticket.handle)
+end
+function lifecycle.repeaterStale(ticket)
+    if not ticket or not ticket.active then return true end
+    local now=lifecycle.timerClock()
+    if not now then return false end
+    if not ticket.at then ticket.at=now;return false end
+    return now<ticket.at or now-ticket.at>=3.2
 end
 local function pushRefresh()
     if not lifecycle.wants() then return end
@@ -1361,7 +1396,8 @@ local function openQuest(qid)
 end
 local function stopQuestHover()
     hover=nil
-    if tooltipTicker then tooltipTicker:Cancel();tooltipTicker=nil end
+    local ticket=tooltipTicker;tooltipTicker=nil
+    lifecycle.retireRepeater(ticket)
     if questTooltip then questTooltip:Hide() end
 end
 local function addPartyTooltip(tip,snapshot,stock)
@@ -1441,14 +1477,20 @@ local function drawQuestHover()
     end
     tip:Show()
 end
+function lifecycle.refreshHoverTicker(repaint)
+    if not hover or call(AT.IsQuestPartyProgressActive)~=true
+        or not lifecycle.repeaterStale(tooltipTicker) then return end
+    local old=tooltipTicker;tooltipTicker=nil
+    lifecycle.retireRepeater(old)
+    if repaint then drawQuestHover() end
+    if hover then tooltipTicker=lifecycle.armRepeater(.55,drawQuestHover) end
+end
 local function startQuestHover(row)
     stopQuestHover()
     if not row.qid then return end
     hover={row=row,qid=row.qid}
     drawQuestHover()
-    if hover and C_Timer and C_Timer.NewTicker and call(AT.IsQuestPartyProgressActive)==true then
-        tooltipTicker=C_Timer.NewTicker(.55,drawQuestHover)
-    end
+    lifecycle.refreshHoverTicker(false)
 end
 
 local function openRowMenu(row)
@@ -7083,10 +7125,8 @@ function lifecycle.clockHide(row)
 end
 
 function lifecycle.clockStop()
-    if lifecycle.clockTicker then
-        call(lifecycle.clockTicker.Cancel,lifecycle.clockTicker)
-        lifecycle.clockTicker=nil
-    end
+    local ticket=lifecycle.clockTicker;lifecycle.clockTicker=nil
+    lifecycle.retireRepeater(ticket)
     if lifecycle.clockRows then
         for row in pairs(lifecycle.clockRows) do lifecycle.clockHide(row) end
         lifecycle.clockRows=nil
@@ -7232,8 +7272,10 @@ function lifecycle.clockViewport()
     end
     if not next(rows) then lifecycle.clockStop();return end
     lifecycle.clockRows=rows
-    if not lifecycle.clockTicker and C_Timer and type(C_Timer.NewTicker)=="function" then
-        lifecycle.clockTicker=C_Timer.NewTicker(1,lifecycle.clockTick)
+    if lifecycle.repeaterStale(lifecycle.clockTicker) then
+        local old=lifecycle.clockTicker;lifecycle.clockTicker=nil
+        lifecycle.retireRepeater(old)
+        lifecycle.clockTicker=lifecycle.armRepeater(1,lifecycle.clockTick)
     end
 end
 
@@ -8660,6 +8702,8 @@ lifecycle.poll=function()
             if not lifecycle.wants() or AT.db.questHUDCollapsed then return end
             if lifecycle.eventsPending then lifecycle.sync() end
             if initialPaintPending or refreshPending and lifecycle.timerExpired(refreshPending) then pushRefresh() end
+            if lifecycle.clockRows and lifecycle.repeaterStale(lifecycle.clockTicker) then lifecycle.clockViewport() end
+            if hover then lifecycle.refreshHoverTicker(true) end
             if not model then return end
             -- Recheck the ordinary header ownership if a protected parent
             -- could not accept a post-layout observer. No new timer.

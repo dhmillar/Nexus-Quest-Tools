@@ -902,7 +902,8 @@ function AT.SetFriendlyPetBarNames(raw,append)
     return AT.db.petBarFriendlyNames
 end
 local namesWanted={}
-local function matchNamed(token,plate)
+local filteredBars={}
+local function otherPet(token,plate)
     if not usable(plate) or plateToken(plate)~=token or ownsUnit(token)
         or safe(UnitIsPlayer,token)==true or safe(UnitCanAttack,"player",token)==true
         or safe(UnitIsFriend,"player",token)~=true then return end
@@ -911,7 +912,23 @@ local function matchNamed(token,plate)
     if safe(C_NamePlate.GetNamePlateForUnit,token)~=plate then return end
     local name=read(UnitName,token,"string")
     local key=nameKey(name)
-    if key and namesWanted[key] and guid and guid~="" then return name,guid end
+    if key and guid and guid~="" then return name,guid,key end
+end
+local function matchNamed(token,plate)
+    local name,guid,key=otherPet(token,plate)
+    if key and namesWanted[key] then return name,guid end
+end
+local function matchUnlisted(token,plate)
+    if not outdoor() or not AT.db or AT.db.enabled==false or not next(namesWanted) then return end
+    local name,guid,key=otherPet(token,plate)
+    if not key or namesWanted[key] then return end
+    -- A cold own-pet identity must not be confused with another player's
+    -- pet merely because its GUID starts with Pet-. Require a positive
+    -- native other-owner indication, a readable different own GUID, or
+    -- positive absence of our own pet.
+    if safe(UnitIsOtherPlayersPet,token)==true or read(UnitExists,"pet","boolean")==false then return name,guid end
+    local ownGuid=read(UnitGUID,"pet","string")
+    if ownGuid and ownGuid~="" and ownGuid~=guid then return name,guid end
 end
 local function namedGuard(region,plate)
     if not ordinary(region) or type(region)~="table" or region==plate then return end
@@ -1032,10 +1049,18 @@ local function hideNamedArt(entry,region)
             if namedHooks[self]~=onAlpha or namedWriting==self or not state or state.restore
                 or not finite(newAlpha) or newAlpha<=0 or newAlpha>1 then return end
             local owner=state.entry
-            if namedBars[owner.plate]~=owner or not matchNamed(owner.token,owner.plate)
-                or namedOwner(self,state)~=true or not artWritable(self,state.guard) then return end
+            local exact
+            if owner.filtered then
+                exact=filteredBars[owner.plate]==owner and matchUnlisted(owner.token,owner.plate)
+            else
+                exact=namedBars[owner.plate]==owner and matchNamed(owner.token,owner.plate)
+            end
+            if not exact or namedOwner(self,state)~=true or not artWritable(self,state.guard) then return end
             state.alpha=newAlpha
-            if not writeNamedAlpha(self,state,0) then owner.display:Hide();releaseNamedArts(owner) end
+            if not writeNamedAlpha(self,state,0) then
+                if owner.display then owner.display:Hide() end
+                releaseNamedArts(owner)
+            end
         end
         local ok,result=pcall(hooksecurefunc,region,"SetAlpha",onAlpha)
         if ok and ordinary(result) and result~=false then namedHooks[region]=onAlpha end
@@ -1149,9 +1174,32 @@ local function dropNamed(plate,removal)
     entry.display:Hide()
     anchors[entry.display]=nil;pcall(entry.display.ClearAllPoints,entry.display)
 end
+-- A named-only user still enables WoW's global companion category to
+-- expose native anchors. Suppress only exact, positively identified
+-- unlisted friendly pets using the same existing art ownership receipts.
+-- Do not hide the native anchor, change other addons' settings, or write
+-- any art the existing native accessibility checks reject.
+local function dropFiltered(plate,removal)
+    local entry=filteredBars[plate]
+    if not entry then return end
+    filteredBars[plate]=nil
+    releaseNamedArts(entry,removal)
+end
+local function updateFiltered(token,plate)
+    local name,guid=matchUnlisted(token,plate)
+    if not name then dropFiltered(plate);return end
+    local e=filteredBars[plate]
+    if not e or e.token~=token or e.guid~=guid then
+        dropFiltered(plate)
+        e={filtered=true,token=token,guid=guid,plate=plate,art={}}
+        filteredBars[plate]=e
+    end
+    replaceNamedArt(e)
+end
 local function updateNamed(token,plate)
     local name,guid=matchNamed(token,plate)
-    if not name then dropNamed(plate);return end
+    if not name then dropNamed(plate);updateFiltered(token,plate);return end
+    dropFiltered(plate)
     local e=namedBars[plate]
     if not e or e.token~=token or e.guid~=guid then
         dropNamed(plate)
@@ -1247,6 +1295,7 @@ end
 local function clearNamed()
     namedWatchScope=nil
     for plate in pairs(namedBars)do dropNamed(plate) end
+    for plate in pairs(filteredBars)do dropFiltered(plate) end
 end
 local function scanNamed()
     if not namedReady() then clearNamed();return end
@@ -1262,6 +1311,7 @@ local function scanNamed()
         end
     end
     for plate in pairs(namedBars)do if not seen[plate] then dropNamed(plate)end end
+    for plate in pairs(filteredBars)do if not seen[plate] then dropFiltered(plate)end end
     if type(list)~="table" then namedWatchScope=nil;return end
     return true
 end
@@ -1270,6 +1320,7 @@ namedEvent=function(_,event,token)
     if type(token)~="string" or issecretvalue and issecretvalue(token) then return end
     if event=="NAME_PLATE_UNIT_REMOVED" then
         for plate,e in pairs(namedBars)do if e.token==token then dropNamed(plate,true) end end
+        for plate,e in pairs(filteredBars)do if e.token==token then dropFiltered(plate,true) end end
     else
         local p=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
         if p then updateNamed(token,p) end
@@ -1439,7 +1490,9 @@ function AT.RefreshPetBar(reason)
         and type(anchoredToken)=="string" and anchoredToken~="pet" and namedWatchScope
     local deferNamed=scope and namedWatchCurrent(scope)
     restorePendingNamedArts()
+    local hadNamed=namedActive
     if not deferNamed then syncNamed(named) end
+    if ownWanted and hadNamed and not named then filterExistingPlates() end
     if not ownWanted then restoreAllArt() end
     if not enabled and not named then
         bootstrapGeneration=(bootstrapGeneration or 0)+1

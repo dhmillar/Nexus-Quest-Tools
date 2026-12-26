@@ -12342,15 +12342,15 @@ db.VerifiedDryPinFeeds={
 
 
 -- The packed survey family has only the verified 71139 geometry stamp.
--- The separate 71427 ordinary-grid solver never needs it, and 71542
--- is rejected by every consumer of this older survey family.
+-- The separate 71427 ordinary-grid solver never needs it; 71542 and exact
+-- 71619 (same current static graph) reject this older survey family.
 local function omitIncompatibleSurvey()
  if type(GetBuildInfo)~="function" or type(issecretvalue)~="function" then return false end
  local ok,exact=pcall(function()
   local version,build=GetBuildInfo()
   return issecretvalue(version)==false and issecretvalue(build)==false
-   and type(version)=="string" and type(build)=="string"
-   and version=="1.60.1" and (build=="71427" or build=="71542")
+   and type(version)=="string"
+   and version=="1.60.1" and (build=="71427" or build=="71542" or build=="71619" or build==71619)
  end)
  return ok and exact==true
 end

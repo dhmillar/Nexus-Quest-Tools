@@ -1145,6 +1145,16 @@ local function take(slot)
     armTicks()
 end
 
+-- Native hooksecurefunc normally returns no value. A refused or opaque
+-- compatibility wrapper must not promote an uninstalled callback to
+-- the active generation. In particular, losing the early-landing hook
+-- must never authorize recording a truncated flight.
+local function acceptedHook(...)
+    local ok,receipt=pcall(hooksecurefunc,...)
+    if not ok or (type(issecretvalue)=="function" and issecretvalue(receipt)) then return false end
+    return receipt==nil or receipt==true
+end
+
 local function getHooks()
     if type(hooksecurefunc) ~= "function" then return end
     -- A later flight addon may wrap the already-hooked native global.
@@ -1153,7 +1163,7 @@ local function getHooks()
     -- generation can own a receipt; two real calls still reach it twice.
     if type(TakeTaxiNode) == "function" and TakeTaxiNode ~= lastHook then
         local token = {}
-        local ok = pcall(hooksecurefunc, "TakeTaxiNode", function(slot)
+        local ok = acceptedHook("TakeTaxiNode", function(slot)
             if bookingHookToken==token and TakeTaxiNode==lastHook then take(slot) end
         end)
         if ok then lastHook,bookingHookToken=TakeTaxiNode,token end
@@ -1162,7 +1172,7 @@ local function getHooks()
     if host and type(host.SetMapID) == "function"
         and (hookedMap ~= host or mapHookMethod ~= host.SetMapID) then
         local token = {}
-        local ok = pcall(hooksecurefunc, host, "SetMapID", function()
+        local ok = acceptedHook(host, "SetMapID", function()
             if mapHookToken==token and hookedMap==host and FlightMapFrame==host
                 and host.SetMapID==mapHookMethod and enabled() and boardOpen then snapshot() end
         end)
@@ -1180,7 +1190,7 @@ getEarlyHook=function(t)
     if currentBuild and trip and trip.confirmed then trip.earlyHookChanged=true end
     earlyAttemptFn,earlyAttemptAt=TaxiRequestEarlyLanding,t
     local token={}
-    local ok=pcall(hooksecurefunc,"TaxiRequestEarlyLanding",function()
+    local ok=acceptedHook("TaxiRequestEarlyLanding",function()
         if landingHookToken~=token or TaxiRequestEarlyLanding~=earlyHook then return end
         if trip then trip.cancelled,trip.early,trip.duration=true,true,nil end
         if pending then pending.cancelled,pending.early=true,true end

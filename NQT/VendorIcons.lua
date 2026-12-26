@@ -229,6 +229,7 @@ local pendingInteraction
 local questCursorReceipts={}
 local queueQuestCursor
 local questCursorHook,questCursorAttempt
+local questCursorHooks=setmetatable({},{__mode="kv"})
 local questCursorGeneration=0
 -- Only the two native soft aliases. A stock driver repaint can have
 -- exact current plate ownership through its nameplate token even while
@@ -280,12 +281,38 @@ local function questCursorBuild()
 end
 local function watchStockQuestCursor()
     local provider=hooksecurefunc
-    if questCursorHook or not questCursorBuild() or not AT.db or AT.db.enabled==false
+    if not questCursorBuild() or not AT.db or AT.db.enabled==false
         or not plain(provider) or type(provider)~="function" then return end
     local driver,mixin=NamePlateDriverFrame,NamePlateDriverMixin
     local method="UpdateSoftTargetIconInternal"
-    if not driver or not mixin or safe(InCombatLockdown)~=false
-        or not stockCursorMethod(driver,mixin,method)
+    if not plain(driver) or not plain(mixin) or not driver or not mixin
+        or safe(InCombatLockdown)~=false then return end
+    if questCursorHook then
+        local h=questCursorHook
+        local current,original=field(driver,method),field(mixin,method)
+        -- A native driver can be recreated at a layout/world transition.
+        -- A cold or restricted read does NOT retire a good hook. Only
+        -- positive identity loss can retire its exact observer receipt;
+        -- the existing post-hook becomes inert and is never removed.
+        if h.driver==driver and h.mixin==mixin then
+            if type(current)~="function" or type(original)~="function"
+                or rawequal(h.current,current) and rawequal(h.original,original) then return end
+        end
+        questCursorHook,questCursorAttempt=nil,nil
+        stockQuestWitness={}
+    end
+    -- A previously observed native driver may return. Reuse its exact
+    -- surviving secure post-hook instead of registering it twice.
+    local prior=questCursorHooks[driver]
+    if prior and prior.accepted and prior.mixin==mixin
+        and rawequal(field(driver,method),prior.current) and rawequal(field(mixin,method),prior.original)
+        and safe(issecurevariable,driver,method)==true and stockCursorMethod(driver,mixin,"UpdateSoftTargetIcon") then
+        questCursorHook,questCursorAttempt=prior,nil
+        return
+    end
+    -- The replacement must independently be the exact secure native
+    -- method, not a third-party wrapper or a former driver.
+    if not stockCursorMethod(driver,mixin,method)
         or not stockCursorMethod(driver,mixin,"UpdateSoftTargetIcon") then return end
     local original=driver[method]
     local old=questCursorAttempt
@@ -343,6 +370,7 @@ local function watchStockQuestCursor()
         and plain(current) and type(current)=="function" and safe(issecurevariable,driver,method)==true then
         receipt.current=current;receipt.accepted=true
         questCursorHook=receipt;questCursorAttempt=nil
+        questCursorHooks[driver]=receipt
     end
 end
 local function syncVendorEvents()

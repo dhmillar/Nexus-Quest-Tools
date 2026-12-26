@@ -458,16 +458,44 @@ NQT.ForeverTaxiLegEstimates["71619"] = NQT.ForeverTaxiLegEstimates["71542"]
 
 -- Timer-only current completed arrivals; no pooled travel-route admission.
 -- Efficient Games (https://efficient.games), CC BY 4.0,
--- https://github.com/JIVESCORP/eg-link-output-wowf/blob/main/data/wowf/1.60.1.71619/flights.json
--- Git blob f11ed5a44de8e947d965a75c8358a337f00b0a6c,
--- SHA256 575206967ed8b2701b403d315b9cdc668ee09dd5f97b72cf67aea3697ef66d89, Dec23 2026.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/flights.json
+-- Git blob cccfc49b6ef3015c46f212095f07354812ad596b,
+-- SHA256 bed476de73bcd4898b5987e5bcd1587eac1eb5b1c77ae6580b5a47bbb8ae1aad, Dec25 2026.
 -- Each itinerary has an arrived sample at the exact final TaxiNodes world
 -- within .1 yard. Other observed routes supply no completed duration.
 -- Rider faction/speed not known; do not apply a speed multiplier to samples.
 NQT.ForeverTaxiTimerSamples["71619"] = {
+    ["11>13"] = { chain = "11>13", seconds = 141, rides = 1, low = 141, high = 141, pooled = true },
+    ["11>21"] = { chain = "11>21", seconds = 336, rides = 1, low = 336, high = 336, pooled = true },
+    ["11>21>70"] = { chain = "11>21>70", seconds = 388, rides = 2, low = 388, high = 388, pooled = true },
+    ["11>68"] = { chain = "11>68", seconds = 262, rides = 2, low = 262, high = 262, pooled = true },
+    ["14>6"] = { chain = "14>6", seconds = 206, rides = 1, low = 206, high = 206, pooled = true },
+    ["16>8"] = { chain = "16>8", seconds = 171, rides = 1, low = 171, high = 171, pooled = true },
     ["19>2>6>7>14"] = { chain = "19>2>6>7>14", seconds = 650, rides = 1, low = 650, high = 650, pooled = true },
-    ["2>19"] = { chain = "2>19", seconds = 244, rides = 1, low = 244, high = 244, pooled = true },
-    ["2>5>3276"] = { chain = "2>5>3276", seconds = 245, rides = 1, low = 245, high = 245, pooled = true },
+    ["21>56"] = { chain = "21>56", seconds = 281, rides = 1, low = 281, high = 281, pooled = true },
+    ["23>40"] = { chain = "23>40", seconds = 417, rides = 1, low = 417, high = 417, pooled = true },
+    ["23>53"] = { chain = "23>53", seconds = 320, rides = 3, low = 320, high = 320, pooled = true },
+    ["23>55"] = { chain = "23>55", seconds = 229, rides = 1, low = 229, high = 229, pooled = true },
+    ["23>61"] = { chain = "23>61", seconds = 89, rides = 1, low = 89, high = 89, pooled = true },
+    ["2>12"] = { chain = "2>12", seconds = 117, rides = 1, low = 117, high = 117, pooled = true },
+    ["2>19"] = { chain = "2>19", seconds = 244, rides = 2, low = 244, high = 244, pooled = true },
+    ["2>5>3276"] = { chain = "2>5>3276", seconds = 245, rides = 2, low = 245, high = 245, pooled = true },
+    ["2>6"] = { chain = "2>6", seconds = 259, rides = 1, low = 259, high = 259, pooled = true },
+    ["2>6>7>14"] = { chain = "2>6>7>14", seconds = 444, rides = 1, low = 444, high = 444, pooled = true },
+    ["2>6>7>16"] = { chain = "2>6>7>16", seconds = 450, rides = 1, low = 450, high = 450, pooled = true },
+    ["2>6>8"] = { chain = "2>6>8", seconds = 317, rides = 1, low = 317, high = 317, pooled = true },
+    ["3242>52>49>26"] = { chain = "3242>52>49>26", seconds = 233, rides = 1, low = 233, high = 233, pooled = true },
     ["39>32"] = { chain = "39>32", seconds = 154, rides = 1, low = 154, high = 154, pooled = true },
+    ["42>72>79"] = { chain = "42>72>79", seconds = 222, rides = 1, low = 222, high = 222, pooled = true },
+    ["49>52>3242"] = { chain = "49>52>3242", seconds = 212, rides = 1, low = 212, high = 212, pooled = true },
+    ["53>23"] = { chain = "53>23", seconds = 304, rides = 1, low = 304, high = 304, pooled = true },
+    ["61>25>42"] = { chain = "61>25>42", seconds = 412, rides = 1, low = 412, high = 412, pooled = true },
+    ["69>53"] = { chain = "69>53", seconds = 142, rides = 2, low = 142, high = 142, pooled = true },
+    ["69>53>44>23"] = { chain = "69>53>44>23", seconds = 397, rides = 1, low = 397, high = 397, pooled = true },
+    ["69>53>44>25>29"] = { chain = "69>53>44>25>29", seconds = 599, rides = 1, low = 599, high = 599, pooled = true },
+    ["6>67"] = { chain = "6>67", seconds = 348, rides = 1, low = 348, high = 348, pooled = true },
+    ["6>8"] = { chain = "6>8", seconds = 101, rides = 1, low = 101, high = 101, pooled = true },
+    ["7>6>74"] = { chain = "7>6>74", seconds = 136, rides = 2, low = 136, high = 136, pooled = true },
     ["80>32"] = { chain = "80>32", seconds = 105, rides = 1, low = 105, high = 105, pooled = true },
+    ["8>3276>5>12"] = { chain = "8>3276>5>12", seconds = 375, rides = 1, low = 375, high = 375, pooled = true },
 }

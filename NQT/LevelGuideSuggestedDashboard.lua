@@ -9,6 +9,22 @@ local function safe(fn,...)
     local ok,a,b=pcall(fn,...)
     if ok and (not issecretvalue or not issecretvalue(a)) then return a,b end
 end
+-- Native After has a void success result. A false/opaque/throwing
+-- registration cannot hold the coalesced reward-ticket latch forever.
+-- If a provider invokes the callback synchronously, settle once after
+-- the provider returns, never recursively inside its callback.
+local function scheduleRewardSettle(callback)
+    local armed,early
+    local ok,result
+    if C_Timer and type(C_Timer.After)=="function" then
+        ok,result=pcall(C_Timer.After,.25,function()
+            if armed==nil then early=true;return end
+            if armed then callback() end
+        end)
+    end
+    armed=ok and (not issecretvalue or not issecretvalue(result)) and result~=false and not early or false
+    if not armed then callback() end
+end
 local function number(n) return type(n)=="number" and n==n and n>=0 and n<1e12 end
 local function fmt(n)
     if not number(n) then return "Unknown" end
@@ -544,7 +560,7 @@ function AT.CreateSuggestedLevelingDashboard(parent,theme,showSteps)
                     self:RefreshRewards();showRewardState(self)
                 end
             end
-            if not (C_Timer and type(C_Timer.After)=="function" and pcall(C_Timer.After,.25,settle)) then settle() end
+            scheduleRewardSettle(settle)
         end)
     end
     function d:DetachActionPane()
@@ -761,7 +777,7 @@ function AT.CreateLevelGuideUpgradeReminder()
                 local function settle()
                     if queued==ticket then update() end
                 end
-                if not (C_Timer and type(C_Timer.After)=="function" and pcall(C_Timer.After,.25,settle)) then settle() end
+                scheduleRewardSettle(settle)
             else
                 -- Exact currently visible native pane must be compared with
                 -- the changed equipment/spec; never leave a stale toast.

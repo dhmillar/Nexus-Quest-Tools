@@ -6160,6 +6160,36 @@ do
                 end
             end
         end
+        -- One conditional reward from the two exact Horde Darkreaver
+        -- alternatives. A paid sibling settles the forecast family; native
+        -- held rows are still visible in their original quest-log sections.
+        -- The current linked Material Assistance variant is the cold choice
+        -- when there is no stronger observed held/offer witness. This is
+        -- not a new prerequisite, route, or source of offer availability.
+        do
+            local list={8258,7668}
+            local data=AT.ForeverLevelGuideQuests or {}
+            if build==71619 and snapshot.levelingOfferIdentity.faction=="Horde"
+                and read(AT.GetLevelGuideDarkreaverAlternative,8258,data[8258],build)==1
+                and read(AT.GetLevelGuideDarkreaverAlternative,7668,data[7668],build)==2 then
+                local chosen,weight,settled,listed=nil,0,false,false
+                for _,qid in ipairs(list) do
+                    if paidTier(qid) then settled=true end
+                    if snapshot.listedQuestIDs and snapshot.listedQuestIDs[qid]==true then listed=true end
+                    local r=records[qid] and records[qid].record
+                    if r then
+                        local q=matchingWitness(qid,r)
+                        local priority=q and q.confirmed==true and q.held==true and r.held==true
+                            and snapshot.listedQuestIDs and snapshot.listedQuestIDs[qid]==true and 3
+                            or q and q.confirmed==true and r.offered==true and q.status=="Pick up" and 2 or 1
+                        if priority>weight then chosen,weight=qid,priority end
+                    end
+                end
+                for _,qid in ipairs(list) do
+                    if qid~=chosen or (settled or listed) and weight<3 then records[qid]=nil end
+                end
+            end
+        end
         -- The exact WSG package tiers are mutually exclusive once per
         -- faction. Prefer actual held/offer; otherwise highest current
         -- eligible payout, or earliest future tier if none is accessible.

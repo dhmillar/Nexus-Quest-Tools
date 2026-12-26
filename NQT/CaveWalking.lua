@@ -491,19 +491,150 @@ local floorBindings={
     [10]={map=1446,points={{.5596,.7124},{.56,.7116},{.56,.7121},{.56,.712}},items={[8593]=true},objectives={[380049]=true}},
     -- Current Forever observations locate Goldtooth inside Fargodeep Mine;
     -- the current source has two surfaces at this location, only one cave.
-    [87]={map=1429,points={{.4171,.7803}},items={[981]=true}},
-    [765]={map=1412,points={{.6033,.5009},{.6061,.4983},{.6066,.4986},{.608,.4974},{.6082,.4969},{.6097,.4951}},items={[4819]=true}},
+    -- Exact 71619 quest packets: Goldtooth item 981/objective
+    -- 380146 and Supervisor Fizsprocket item 4819/objective 380482.
+    -- Their existing coordinate receipts are unchanged.
+    [87]={map=1429,points={{.4171,.7803}},items={[981]=true},currentSingle={981,380146}},
+    [765]={map=1412,points={{.6033,.5009},{.6061,.4983},{.6066,.4986},{.608,.4974},{.6082,.4969},{.6097,.4951}},items={[4819]=true},currentSingle={4819,380482}},
     -- All three referenced pages are inside the Venture Co. Mine. This
     -- area witness selects a unique cave floor only, never the lowest floor.
-    [98424]={map=1412,area={.578,.470,.635,.545},items={[281035]=true,[281036]=true,[281037]=true},objectives={[673494]=true,[673496]=true,[673497]=true}}
+    -- Legacy broad mine receipt is retained for 71542 only. The exact
+    -- 71619 quest packet has new objective IDs and three individual
+    -- pages. Public Forever observations independently give their
+    -- rounded positions; the graph may choose only a unique cave layer
+    -- inside the relevant small native marker box.
+    -- https://www.wowhead.com/forever/quest=98424/fizsprockets-notes
+    -- https://www.magicgameworld.com/wow-forever-fizsprockets-notes-three-page-locations-mulgore/
+    -- https://everlookdb.com/quest/98424/fizsprockets-notes
+    [98424]={map=1412,area={.578,.470,.635,.545},items={[281035]=true,[281036]=true,[281037]=true},objectives={[673494]=true,[673496]=true,[673497]=true},
+        currentBoxes={{281035,477614,.5855,.4725,.5865,.4735},
+            {281036,477615,.6165,.4725,.6175,.4735},
+            {281037,477616,.5895,.4635,.5905,.4645}}},
+    -- Current 71619 native quest rows identify the three distinct relic
+    -- objectives. Public in-game observations locate their containers
+    -- inside Stormrage Barrow Den. Boxes only identify the matching
+    -- native objective's floor; they are NOT generated destinations.
+    -- https://foreverdb.net/quest/98404-the-great-windborne-cat-spirit
+    -- https://foreverdb.net/quest/98396-the-great-cat-spirit
+    -- https://foreverquestlog.com/objects/672821/
+    -- https://foreverquestlog.com/objects/673094/
+    -- https://warcrafthub.com/forever/quest/98404-the-great-windborne-cat-spirit
+    [98342]={map=1450,relics={{280502,477441,.7235,.6575,.7245,.6615},{280679,477497,.7515,.6715,.7535,.6735},{280680,477498,.7435,.6535,.7445,.6545}}},
+    [98396]={map=1450,relics={{280502,477548,.7235,.6575,.7245,.6615},{280679,477549,.7515,.6715,.7535,.6735},{280680,477550,.7435,.6535,.7445,.6545}}},
+    [98404]={map=1450,relics={{280502,477555,.7235,.6575,.7245,.6615},{280679,477556,.7515,.6715,.7535,.6735},{280680,477557,.7435,.6535,.7445,.6545}}}
 }
+local function exactReceiptPoint(r,p)
+    if not r or p.map~=r.map then return false end
+    for _,v in ipairs(r.points or {}) do
+        if abs(p.x-v[1])<=.00015 and abs(p.y-v[2])<=.00015 then return true end
+    end
+    return false
+end
+local function strictInteriorReceipt(p)
+    return pointOK(p) and clean(p.evidence) and p.evidence=="native-interior-objective"
+        and finite(p.nativeChart) and p.nativeChart==p.map and finite(p.nativeX) and p.nativeX==p.x
+        and finite(p.nativeY) and p.nativeY==p.y
+end
+local function floorReceiptPoint(r,p)
+    if not r or not pointOK(p) then return end
+    if p.map==r.map then return p end
+    -- Only the actual native interior reader signs the raw chart
+    -- coordinate. Walk the native chart ancestry, then require the
+    -- existing sub-yard physical round trip into the documented zone.
+    if not strictInteriorReceipt(p) then return end
+    local id=p.map
+    local matched=false
+    for _=1,5 do
+        local info=call(C_Map and C_Map.GetMapInfo,id)
+        if type(info)~="table" or not clean(info.mapType) or not clean(info.mapID)
+            or info.mapID~=nil and info.mapID~=id then return end
+        if id==r.map then matched=info.mapType==3;break end
+        if info.mapType~=4 and info.mapType~=5 or not finite(info.parentMapID)
+            or info.parentMapID==id then return end
+        id=info.parentMapID
+    end
+    if not matched then return end
+    local w,x,y=project(p)
+    if not finite(w) then return end
+    local q=inverse(w,x,y,r.map)
+    if q then q.evidence=p.evidence;return q end
+end
+local function currentCaveObjectiveScope(quest,source,p)
+    local r=floorBindings[quest]
+    if not r or not (r.currentBoxes or r.relics or r.currentSingle) then return false end
+    if not pointOK(p) or source=="turn-in" or source=="nearby-turn-in"
+        or source=="guide" or source=="waypoint"
+        or call(AT.IsQuestTurnInNavigation,quest)==true then return false end
+    local version,build=call(GetBuildInfo)
+    if version~="1.60.1" or tonumber(build)~=71619 then return false end
+    -- Every native objective in these multi-item quests has its own
+    -- marker box. A raw, signed interior marker also needs its exact
+    -- native parent/receipt; a generic "cave" chart name cannot authorize
+    -- the wrong parent, a completed objective, or an unrelated item.
+    if strictInteriorReceipt(p) then return true end
+    if r.currentBoxes or r.relics then return p.map==r.map end
+    return exactReceiptPoint(r,p)
+end
 local function boundCave(quest,source,p)
     local r=floorBindings[quest]
-    if not r or p.map~=r.map or source=="turn-in" or source=="nearby-turn-in" or source=="guide" or source=="waypoint" or call(AT.IsQuestTurnInNavigation,quest)==true then return false end
+    if not r or source=="turn-in" or source=="nearby-turn-in" or source=="guide" or source=="waypoint" or call(AT.IsQuestTurnInNavigation,quest)==true then return false end
+    if p.map~=r.map then
+        local version,build=call(GetBuildInfo)
+        if version~="1.60.1" or tonumber(build)~=71619 or not (r.currentBoxes or r.relics or r.currentSingle) then return false end
+        p=floorReceiptPoint(r,p)
+        if not p then return false end
+    end
     local Q=C_QuestLog
     if call(Q and Q.IsOnQuest,quest)~=true then return false end
     local list=call(Q.GetQuestObjectives,quest)
     if type(list)~="table" or #list==0 then return false end
+    local bindings=r.relics
+    if r.currentBoxes then
+        local version,build=call(GetBuildInfo)
+        if version~="1.60.1" or (tonumber(build)~=71619 and tonumber(build)~=71542) then return false end
+        if tonumber(build)==71619 then bindings=r.currentBoxes end
+    end
+    local single
+    if r.currentSingle then
+        local version,build=call(GetBuildInfo)
+        if version=="1.60.1" and tonumber(build)==71619 then
+            if not exactReceiptPoint(r,p) then return false end
+            single=r.currentSingle
+        end
+    end
+    if bindings or single then
+        local version,build=call(GetBuildInfo)
+        if version~="1.60.1" or tonumber(build)~=71619
+            or not clean(p.evidence) or (p.evidence~="native-objective" and p.evidence~="native-child-objective"
+                and p.evidence~="native-interior-objective" and p.evidence~="native-parent-objective") then return false end
+        local match=single
+        if bindings then
+            for _,a in ipairs(bindings) do
+                if p.x>=a[3] and p.y>=a[4] and p.x<=a[5] and p.y<=a[6] then
+                    if match then return false end
+                    match=a
+                end
+            end
+        end
+        if not match then return false end
+        -- Bind each target to its OWN unfinished objective. A different
+        -- pending relic cannot authorize the previous completed marker.
+        local pending,seen=false,false
+        for _,item in ipairs(list) do
+            if not clean(item) or type(item)~="table" then return false end
+            local finished,kind,itemID,objectiveID,have,need=rawget(item,"finished"),rawget(item,"type"),
+                rawget(item,"itemID"),rawget(item,"objectiveID"),rawget(item,"numFulfilled"),rawget(item,"numRequired")
+            if not (clean(finished) and clean(kind) and clean(itemID) and clean(objectiveID) and clean(have) and clean(need)) then return false end
+            if itemID==match[1] or objectiveID==match[2] then
+                if seen then return false end
+                seen=true
+                if itemID~=nil and itemID~=match[1] or objectiveID~=nil and objectiveID~=match[2]
+                    or kind~="item" or finished~=false or have~=0 or need~=1 then return false end
+                pending=true
+            end
+        end
+        return pending
+    end
     local pending
     for _,item in ipairs(list) do
         if not clean(item) or type(item)~="table" then return false end
@@ -533,6 +664,8 @@ end
 local function targetCurrent(ctx)
     if not owns(ctx) then return false end
     if ctx.transitKey then return call(AT.IsIntegratedTransitGoalCurrent,ctx.quest,ctx.source,ctx.selected,ctx.transitKey,ctx.transitJob)==true end
+    if currentCaveObjectiveScope(ctx.quest,ctx.source,ctx.selected)
+        and not boundCave(ctx.quest,ctx.source,ctx.selected) then return false end
     if ctx.generic then
         local _,transit=call(AT.GetIntegratedTransitGoal,ctx.quest,ctx.source)
         if transit then return false end
@@ -1300,6 +1433,9 @@ end
 -- across a credited item, child chart or explicit lower-floor change.
 local function resolveRouteGoal(D,quest,source,p,map,transit)
     local bound=boundCave(quest,source,p)
+    -- A completed or unrelated page cannot authorize even a unique
+    -- cave deck at the stale marker. Hold rather than route to it.
+    if not transit and currentCaveObjectiveScope(quest,source,p) and not bound then return nil,true,true end
     if not bound and p.map~=map then
         local W,X,Y=project(p);local q=W==D.world and inverse(W,X,Y,map)
         if q then bound=boundCave(quest,source,q) end
@@ -1426,6 +1562,18 @@ local zephrasState
 local function clearZephras()
     local z=zephrasState;zephrasState=nil
     if z and type(z.cancel)=="function" then call(z.cancel) end
+end
+-- Called once when walking guidance is deliberately suspended for a
+-- confirmed taxi ride or switched off. The immutable packed graph remains
+-- available; no solved geometry or decoded local cells need survive it.
+function AT.ReleaseCaveWalkingCaches()
+    if active then active.cancelled=true end
+    if done then done.cancelled=true end
+    if failed then failed.cancelled=true end
+    active,done,failed,previousPose,approachReceipt,approachProspect=nil,nil,nil,nil,nil,nil
+    cellCache,ring,ringPos={}, {},0
+    baseCache,baseRing,baseRingPos={}, {},0
+    clearZephras()
 end
 local function zephrasOwner(z)
     return zephrasState==z and call(AT.GetWalkingNavigationID)==z.quest

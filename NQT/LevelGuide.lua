@@ -37,6 +37,21 @@ local function plausibleQuest(q,title)
     if not validName(title) then return true end
     local name=lower(title):match("^%s*(.*)$")
     local prefix=name:match("^<([%a]+)>") or name:match("^%[([%a]+)%]")
+    -- Native catalog #636 and #7741 carry explicit NYI/TXT markers
+    -- at the end of otherwise normal titles. A prefix-only check lets
+    -- both placeholders enter the passive XP forecast. Only exact
+    -- reserved bracketed markers are rejected; ordinary title words
+    -- such as "test" or "unused" in the middle remain valid.
+    if name:find("<",1,true) then
+        for tag in name:gmatch("<%s*([%a]+)%s*>") do
+            if internalQuestTags[tag] then return false end
+        end
+    end
+    if name:find("[",1,true) then
+        for tag in name:gmatch("%[%s*([%a]+)%s*%]") do
+            if internalQuestTags[tag] then return false end
+        end
+    end
     return not (internalQuestTags[prefix] or name:match("^test quest") or name:match("^qa[%s:_]")
         or name:match("^unused[:%s]") or name:match("^deprecated[:%s]")
         or name=="unused" or name=="reuse me" or name:match("^%(%s*unused%s*%)")
@@ -970,6 +985,399 @@ local earlyTrainingClass={
 -- Exact current 71619 catalog identity and explicit Forever class records.
 -- Missing exported masks are supplemented only when the full identity matches.
 local exactCurrentClass={
+    [1470]={256,1,3,0,0,"ffffffffffffffff","Piercing the Veil",71619}, -- https://questing.wiki/wow-forever/quests/1470/
+    [1472]={256,20,20,0,0,"ffffffffffffffff","Devourer of Souls",71619}, -- https://questing.wiki/wow-forever/quests/1472/
+    [1473]={256,10,10,0,0,"ffffffffffffffff","Creature of the Void",71619}, -- https://questing.wiki/wow-forever/quests/1473/
+    [1474]={256,20,20,0,0,"ffffffffffffffff","The Binding",71619}, -- https://questing.wiki/wow-forever/quests/1474/
+    [1476]={256,20,20,0,0,"ffffffffffffffff","Hearts of the Pure",71619}, -- https://questing.wiki/wow-forever/quests/1476/
+    [1478]={256,10,10,0,0,"ffffffffffffffff","Halgar's Summons",71619}, -- https://questing.wiki/wow-forever/quests/1478/
+    [1507]={256,20,20,0,0,"ffffffffffffffff","Devourer of Souls",71619}, -- https://questing.wiki/wow-forever/quests/1507/
+    [1508]={256,20,20,0,0,"ffffffffffffffff","Blind Cazul",71619}, -- https://questing.wiki/wow-forever/quests/1508/
+    [1509]={256,20,20,0,0,"ffffffffffffffff","News of Dogran",71619}, -- https://questing.wiki/wow-forever/quests/1509/
+    [1511]={256,20,20,0,0,"ffffffffffffffff","Ken'zigla's Draught",71619}, -- https://questing.wiki/wow-forever/quests/1511/
+    [1512]={256,20,20,0,0,"ffffffffffffffff","Love's Gift",71619}, -- https://questing.wiki/wow-forever/quests/1512/
+    [1513]={256,20,20,0,0,"ffffffffffffffff","The Binding",71619}, -- https://questing.wiki/wow-forever/quests/1513/
+    [1515]={256,20,20,0,0,"ffffffffffffffff","Dogran's Captivity",71619}, -- https://questing.wiki/wow-forever/quests/1515/
+    [1599]={256,1,4,0,0,"ffffffffffffffff","Beginnings",71619}, -- https://questing.wiki/wow-forever/quests/1599/
+    [1654]={2,20,22,0,81,"ffffffffffffffff","The Test of Righteousness",71619}, -- https://questing.wiki/wow-forever/quests/1654/
+    [1688]={256,10,10,0,0,"ffffffffffffffff","Surena Caledon",71619}, -- https://questing.wiki/wow-forever/quests/1688/
+    [1716]={256,20,20,0,0,"ffffffffffffffff","Devourer of Souls",71619}, -- https://questing.wiki/wow-forever/quests/1716/
+    [1717]={256,20,20,0,0,"ffffffffffffffff","Gakin's Summons",71619}, -- https://questing.wiki/wow-forever/quests/1717/
+    [1858]={8,10,13,0,0,"0000000000000082","The Shattered Hand",71619}, -- https://questing.wiki/wow-forever/quests/1858/
+    [1859]={8,10,10,0,0,"0000000000000002","Therzok",71619}, -- https://questing.wiki/wow-forever/quests/1859/
+    [1885]={8,10,10,0,0,"0000000000000010","Mennet Carkad",71619}, -- https://questing.wiki/wow-forever/quests/1885/
+    [1898]={8,10,13,0,0,"0000000000000010","The Deathstalkers",71619}, -- https://questing.wiki/wow-forever/quests/1898/
+    [1899]={8,10,13,0,0,"0000000000000010","The Deathstalkers",71619}, -- https://questing.wiki/wow-forever/quests/1899/
+    [1963]={8,10,13,0,0,"0000000000000082","The Shattered Hand",71619}, -- https://questing.wiki/wow-forever/quests/1963/
+    [1978]={8,10,13,0,0,"0000000000000010","The Deathstalkers",71619}, -- https://questing.wiki/wow-forever/quests/1978/
+    [1998]={8,16,16,0,0,"0000000000000010","Fenwick Thatros",71619}, -- https://questing.wiki/wow-forever/quests/1998/
+    [2205]={8,10,10,0,0,"55155555b1354c4d","Seek out SI: 7",71619}, -- https://questing.wiki/wow-forever/quests/2205/
+    [2206]={8,10,10,0,0,"55155555b1354c4d","Snatch and Grab",71619}, -- https://questing.wiki/wow-forever/quests/2206/
+    [2218]={8,10,10,0,0,"55155555b1354c4d","Road to Salvation",71619}, -- https://questing.wiki/wow-forever/quests/2218/
+    [2238]={8,10,10,0,0,"ffffffffffffffff","Simple Subterfugin'",71619}, -- https://questing.wiki/wow-forever/quests/2238/
+    [2239]={8,10,10,0,0,"55155555b1354c4d","Onin's Report",71619}, -- https://questing.wiki/wow-forever/quests/2239/
+    [2241]={8,10,10,0,0,"55155555b1354c4d","The Apple Falls",71619}, -- https://questing.wiki/wow-forever/quests/2241/
+    [2242]={8,10,10,0,0,"55155555b1354c4d","Destiny Calls",71619}, -- https://questing.wiki/wow-forever/quests/2242/
+    [2260]={8,16,16,0,0,"ffffffffffffffff","Erion's Behest",71619}, -- https://questing.wiki/wow-forever/quests/2260/
+    [2281]={8,16,16,0,0,"ffffffffffffffff","Redridge Rendezvous",71619}, -- https://questing.wiki/wow-forever/quests/2281/
+    [2282]={8,16,20,0,0,"ffffffffffffffff","Alther's Mill",71619}, -- https://questing.wiki/wow-forever/quests/2282/
+    [2298]={8,16,16,0,0,"ffffffffffffffff","Kingly Shakedown",71619}, -- https://questing.wiki/wow-forever/quests/2298/
+    [2299]={8,16,16,0,0,"ffffffffffffffff","To Hulfdan!",71619}, -- https://questing.wiki/wow-forever/quests/2299/
+    [2300]={8,16,16,0,0,"ffffffffffffffff","SI:7",71619}, -- https://questing.wiki/wow-forever/quests/2300/
+    [2359]={8,20,24,0,1,"ffffffffffffffff","Klaven's Tower",71619}, -- https://questing.wiki/wow-forever/quests/2359/
+    [2360]={8,20,20,0,0,"ffffffffffffffff","Mathias and the Defias",71619}, -- https://questing.wiki/wow-forever/quests/2360/
+    [2379]={8,16,16,0,0,"ffffffffffffffff","Zando'zan",71619}, -- https://questing.wiki/wow-forever/quests/2379/
+    [2380]={8,16,16,0,0,"ffffffffffffffff","To Orgrimmar!",71619}, -- https://questing.wiki/wow-forever/quests/2380/
+    [2381]={8,16,18,0,0,"aa2aaaaa4e0ab3b2","Plundering the Plunderers",71619}, -- https://questing.wiki/wow-forever/quests/2381/
+    [2382]={8,16,16,0,0,"ffffffffffffffff","Wrenix of Ratchet",71619}, -- https://questing.wiki/wow-forever/quests/2382/
+    [2458]={8,20,20,0,0,"ffffffffffffffff","Deep Cover",71619}, -- https://questing.wiki/wow-forever/quests/2458/
+    [2460]={8,20,20,0,0,"ffffffffffffffff","The Shattered Salute",71619}, -- https://questing.wiki/wow-forever/quests/2460/
+    [2478]={8,20,24,0,1,"ffffffffffffffff","Mission: Possible But Not Probable",71619}, -- https://questing.wiki/wow-forever/quests/2478/
+    [2480]={8,20,20,0,0,"ffffffffffffffff","Hinott's Assistance",71619}, -- https://questing.wiki/wow-forever/quests/2480/
+    [2607]={8,20,20,0,0,"ffffffffffffffff","The Touch of Zanzil",71619}, -- https://questing.wiki/wow-forever/quests/2607/
+    [2609]={8,20,20,0,0,"ffffffffffffffff","The Touch of Zanzil",71619}, -- https://questing.wiki/wow-forever/quests/2609/
+    [2996]={256,30,30,0,0,"ffffffffffffffff","Seeking Strahad",71619}, -- https://questing.wiki/wow-forever/quests/2996/
+    [2997]={2,12,12,0,0,"0000000000000004","Tome of Divinity",71619}, -- https://questing.wiki/wow-forever/quests/2997/
+    [2998]={2,12,12,0,0,"0000000000000001","Tome of Divinity",71619}, -- https://questing.wiki/wow-forever/quests/2998/
+    [2999]={2,12,12,0,0,"0000000000000004","Tome of Divinity",71619}, -- https://questing.wiki/wow-forever/quests/2999/
+    [3000]={2,12,12,0,0,"0000000000000004","Tome of Divinity",71619}, -- https://questing.wiki/wow-forever/quests/3000/
+    [3001]={256,30,30,0,0,"ffffffffffffffff","Seeking Strahad",71619}, -- https://questing.wiki/wow-forever/quests/3001/
+    [3088]={8,1,1,0,0,"0000000000000002","Encrypted Parchment",71619}, -- https://questing.wiki/wow-forever/quests/3088/
+    [3096]={8,1,1,0,0,"0000000000000010","Encrypted Scroll",71619}, -- https://questing.wiki/wow-forever/quests/3096/
+    [3097]={16,1,1,0,0,"0000000000000010","Hallowed Scroll",71619}, -- https://questing.wiki/wow-forever/quests/3097/
+    [3099]={256,1,1,0,0,"0000000000000010","Tainted Scroll",71619}, -- https://questing.wiki/wow-forever/quests/3099/
+    [3101]={2,1,1,0,0,"0000000000000001","Consecrated Letter",71619}, -- https://questing.wiki/wow-forever/quests/3101/
+    [3102]={8,1,1,0,0,"0000000000000001","Encrypted Letter",71619}, -- https://questing.wiki/wow-forever/quests/3102/
+    [3103]={16,1,1,0,0,"0000000000000001","Hallowed Letter",71619}, -- https://questing.wiki/wow-forever/quests/3103/
+    [3105]={256,1,1,0,0,"0000000000000001","Tainted Letter",71619}, -- https://questing.wiki/wow-forever/quests/3105/
+    [3109]={8,1,1,0,0,"0000000000000004","Encrypted Rune",71619}, -- https://questing.wiki/wow-forever/quests/3109/
+    [3113]={8,1,1,0,0,"0000000000000040","Encrypted Memorandum",71619}, -- https://questing.wiki/wow-forever/quests/3113/
+    [3115]={256,1,1,0,0,"0000000000000040","Tainted Memorandum",71619}, -- https://questing.wiki/wow-forever/quests/3115/
+    [3118]={8,1,1,0,0,"0000000000000008","Encrypted Sigil",71619}, -- https://questing.wiki/wow-forever/quests/3118/
+    [3119]={16,1,1,0,0,"0000000000000008","Hallowed Sigil",71619}, -- https://questing.wiki/wow-forever/quests/3119/
+    [3631]={256,40,40,0,0,"ffffffffffffffff","Summon Felsteed",71619}, -- https://questing.wiki/wow-forever/quests/3631/
+    [3681]={2,12,12,0,0,"0000000000000001","Tome of Divinity",71619}, -- https://questing.wiki/wow-forever/quests/3681/
+    [4485]={2,40,40,0,0,"ffffffffffffffff","The Tome of Nobility",71619}, -- https://questing.wiki/wow-forever/quests/4485/
+    [4486]={2,40,40,0,0,"ffffffffffffffff","The Tome of Nobility",71619}, -- https://questing.wiki/wow-forever/quests/4486/
+    [4736]={256,31,31,0,0,"ffffffffffffffff","In Search of Menara Voidrender",71619}, -- https://questing.wiki/wow-forever/quests/4736/
+    [4738]={256,31,31,0,0,"ffffffffffffffff","In Search of Menara Voidrender",71619}, -- https://questing.wiki/wow-forever/quests/4738/
+    [4784]={256,31,37,0,0,"ffffffffffffffff","Components for the Enchanted Gold Bloodrobe",71619}, -- https://questing.wiki/wow-forever/quests/4784/
+    [4969]={256,35,35,0,0,"ffffffffffffffff","Knowledge of the Orb of Orahil",71619}, -- https://questing.wiki/wow-forever/quests/4969/
+    [5622]={16,5,4,0,0,"0000000000000008","In Favor of Elune",71619}, -- https://questing.wiki/wow-forever/quests/5622/
+    [5626]={16,5,4,0,0,"0000000000000044","In Favor of the Light",71619}, -- https://questing.wiki/wow-forever/quests/5626/
+    [5627]={16,10,10,0,0,"0000000000000008","Stars of Elune",71619}, -- https://questing.wiki/wow-forever/quests/5627/
+    [5628]={16,10,10,0,0,"0000000000000008","Returning Home",71619}, -- https://questing.wiki/wow-forever/quests/5628/
+    [5629]={16,10,10,0,0,"0000000000000008","Returning Home",71619}, -- https://questing.wiki/wow-forever/quests/5629/
+    [5630]={16,10,10,0,0,"0000000000000008","Returning Home",71619}, -- https://questing.wiki/wow-forever/quests/5630/
+    [5631]={16,10,10,0,0,"0000000000000008","Returning Home",71619}, -- https://questing.wiki/wow-forever/quests/5631/
+    [5632]={16,10,10,0,0,"0000000000000008","Returning Home",71619}, -- https://questing.wiki/wow-forever/quests/5632/
+    [5633]={16,10,10,0,0,"0000000000000008","Returning Home",71619}, -- https://questing.wiki/wow-forever/quests/5633/
+    [5634]={16,10,10,0,0,"0000000000000004","Desperate Prayer",71619}, -- https://questing.wiki/wow-forever/quests/5634/
+    [5635]={16,10,10,0,0,"0000000000000004","Desperate Prayer",71619}, -- https://questing.wiki/wow-forever/quests/5635/
+    [5637]={16,10,10,0,0,"0000000000000004","Desperate Prayer",71619}, -- https://questing.wiki/wow-forever/quests/5637/
+    [5638]={16,10,10,0,0,"0000000000000004","Desperate Prayer",71619}, -- https://questing.wiki/wow-forever/quests/5638/
+    [5639]={16,10,10,0,0,"0000000000000004","Desperate Prayer",71619}, -- https://questing.wiki/wow-forever/quests/5639/
+    [5640]={16,10,10,0,0,"0000000000000004","Desperate Prayer",71619}, -- https://questing.wiki/wow-forever/quests/5640/
+    [5641]={16,20,20,0,0,"0000000000000004","Chastise",71619}, -- https://questing.wiki/wow-forever/quests/5641/
+    [5642]={16,20,20,0,0,"0000000000000080","Shadowguard",71619}, -- https://questing.wiki/wow-forever/quests/5642/
+    [5643]={16,20,20,0,0,"0000000000000080","Shadowguard",71619}, -- https://questing.wiki/wow-forever/quests/5643/
+    [5644]={16,20,20,0,0,"0000000000000010","Dark Sacrifice",71619}, -- https://questing.wiki/wow-forever/quests/5644/
+    [5645]={16,20,20,0,0,"0000000000000004","Chastise",71619}, -- https://questing.wiki/wow-forever/quests/5645/
+    [5646]={16,20,20,0,0,"0000000000000010","Dark Sacrifice",71619}, -- https://questing.wiki/wow-forever/quests/5646/
+    [5647]={16,20,20,0,0,"0000000000000004","Chastise",71619}, -- https://questing.wiki/wow-forever/quests/5647/
+    [5649]={16,5,4,0,0,"0000000000000080","In Favor of Spirituality",71619}, -- https://questing.wiki/wow-forever/quests/5649/
+    [5651]={16,5,4,0,0,"0000000000000010","In Favor of Darkness",71619}, -- https://questing.wiki/wow-forever/quests/5651/
+    [5652]={16,10,10,0,0,"0000000000000080","Hex of Weakness",71619}, -- https://questing.wiki/wow-forever/quests/5652/
+    [5654]={16,10,10,0,0,"0000000000000080","Hex of Weakness",71619}, -- https://questing.wiki/wow-forever/quests/5654/
+    [5655]={16,10,10,0,0,"0000000000000080","Hex of Weakness",71619}, -- https://questing.wiki/wow-forever/quests/5655/
+    [5657]={16,10,10,0,0,"0000000000000080","Hex of Weakness",71619}, -- https://questing.wiki/wow-forever/quests/5657/
+    [5660]={16,10,10,0,0,"0000000000000010","Touch of Weakness",71619}, -- https://questing.wiki/wow-forever/quests/5660/
+    [5662]={16,10,10,0,0,"0000000000000010","Touch of Weakness",71619}, -- https://questing.wiki/wow-forever/quests/5662/
+    [5672]={16,20,20,0,0,"0000000000000008","Elune's Grace",71619}, -- https://questing.wiki/wow-forever/quests/5672/
+    [5673]={16,20,20,0,0,"0000000000000008","Elune's Grace",71619}, -- https://questing.wiki/wow-forever/quests/5673/
+    [5675]={16,20,20,0,0,"0000000000000008","Elune's Grace",71619}, -- https://questing.wiki/wow-forever/quests/5675/
+    [5676]={16,20,20,0,0,"0000000000000001","Arcane Feedback",71619}, -- https://questing.wiki/wow-forever/quests/5676/
+    [5677]={16,20,20,0,0,"0000000000000001","Arcane Feedback",71619}, -- https://questing.wiki/wow-forever/quests/5677/
+    [5678]={16,20,20,0,0,"0000000000000001","Arcane Feedback",71619}, -- https://questing.wiki/wow-forever/quests/5678/
+    [5679]={16,20,20,0,0,"0000000000000010","Dark Sacrifice",71619}, -- https://questing.wiki/wow-forever/quests/5679/
+    [5680]={16,20,20,0,0,"0000000000000080","Shadowguard",71619}, -- https://questing.wiki/wow-forever/quests/5680/
+    [6681]={8,24,24,0,0,"ffffffffffffffff","The Manor, Ravenholdt",71619}, -- https://questing.wiki/wow-forever/quests/6681/
+    [6701]={8,24,60,0,0,"ffffffffffffffff","Syndicate Emblems",71619}, -- https://questing.wiki/wow-forever/quests/6701/
+    [7562]={256,60,58,0,0,"ffffffffffffffff","Mor'zul Bloodbringer",71619}, -- https://questing.wiki/wow-forever/quests/7562/
+    [7563]={256,60,58,0,0,"ffffffffffffffff","Rage of Blood",71619}, -- https://questing.wiki/wow-forever/quests/7563/
+    [7581]={256,60,60,0,81,"ffffffffffffffff","The Prison's Bindings",71619}, -- https://questing.wiki/wow-forever/quests/7581/
+    [7582]={256,60,60,0,1,"ffffffffffffffff","The Prison's Casing",71619}, -- https://questing.wiki/wow-forever/quests/7582/
+    [7583]={256,60,60,0,1,"ffffffffffffffff","Suppression",71619}, -- https://questing.wiki/wow-forever/quests/7583/
+    [7601]={256,50,50,0,0,"ffffffffffffffff","What Niby Commands",71619}, -- https://questing.wiki/wow-forever/quests/7601/
+    [7602]={256,50,55,0,0,"ffffffffffffffff","Flawless Fel Essence",71619}, -- https://questing.wiki/wow-forever/quests/7602/
+    [7603]={256,50,55,0,1,"ffffffffffffffff","Kroshius' Infernal Core",71619}, -- https://questing.wiki/wow-forever/quests/7603/
+    [7621]={16,60,60,0,0,"ffffffffffffffff","A Warning",71619}, -- https://questing.wiki/wow-forever/quests/7621/
+    [7623]={256,60,58,0,0,"ffffffffffffffff","Lord Banehollow",71619}, -- https://questing.wiki/wow-forever/quests/7623/
+    [7624]={256,60,58,0,0,"ffffffffffffffff","Ulathek the Traitor",71619}, -- https://questing.wiki/wow-forever/quests/7624/
+    [7625]={256,60,60,0,0,"ffffffffffffffff","Xorothian Stardust",71619}, -- https://questing.wiki/wow-forever/quests/7625/
+    [7626]={256,60,60,0,0,"ffffffffffffffff","Bell of Dethmoora",71619}, -- https://questing.wiki/wow-forever/quests/7626/
+    [7627]={256,60,60,0,0,"ffffffffffffffff","Wheel of the Black March",71619}, -- https://questing.wiki/wow-forever/quests/7627/
+    [7628]={256,60,60,0,0,"ffffffffffffffff","Doomsday Candle",71619}, -- https://questing.wiki/wow-forever/quests/7628/
+    [7629]={256,60,60,0,81,"ffffffffffffffff","Imp Delivery",71619}, -- https://questing.wiki/wow-forever/quests/7629/
+    [7630]={256,60,60,0,0,"ffffffffffffffff","Arcanite",71619}, -- https://questing.wiki/wow-forever/quests/7630/
+    [7631]={256,60,60,0,81,"ffffffffffffffff","Dreadsteed of Xoroth",71619}, -- https://questing.wiki/wow-forever/quests/7631/
+    [7637]={2,60,60,0,0,"ffffffffffffffff","Emphasis on Sacrifice",71619}, -- https://questing.wiki/wow-forever/quests/7637/
+    [7639]={2,60,60,0,0,"ffffffffffffffff","To Show Due Judgment",71619}, -- https://questing.wiki/wow-forever/quests/7639/
+    [7640]={2,60,60,0,0,"ffffffffffffffff","Exorcising Terrordale",71619}, -- https://questing.wiki/wow-forever/quests/7640/
+    [7641]={2,60,60,0,0,"ffffffffffffffff","The Work of Grimand Elmore",71619}, -- https://questing.wiki/wow-forever/quests/7641/
+    [7642]={2,60,60,0,81,"ffffffffffffffff","Collection of Goods",71619}, -- https://questing.wiki/wow-forever/quests/7642/
+    [7643]={2,60,60,0,81,"ffffffffffffffff","Ancient Equine Spirit",71619}, -- https://questing.wiki/wow-forever/quests/7643/
+    [7644]={2,60,60,0,0,"55155555b1354c4d","Blessed Arcanite Barding",71619}, -- https://questing.wiki/wow-forever/quests/7644/
+    [7645]={2,60,60,0,0,"ffffffffffffffff","Manna-Enriched Horse Feed",71619}, -- https://questing.wiki/wow-forever/quests/7645/
+    [7646]={2,60,60,0,0,"ffffffffffffffff","The Divination Scryer",71619}, -- https://questing.wiki/wow-forever/quests/7646/
+    [7647]={2,60,60,0,81,"ffffffffffffffff","Judgment and Redemption",71619}, -- https://questing.wiki/wow-forever/quests/7647/
+    [7648]={2,60,60,0,0,"ffffffffffffffff","Grimand's Finest Work",71619}, -- https://questing.wiki/wow-forever/quests/7648/
+    [8249]={8,50,60,0,0,"ffffffffffffffff","Junkboxes Needed",71619}, -- https://guide.wow4ever.se/en/quests/8249
+    [8415]={2,50,52,0,0,"ffffffffffffffff","Chillwind Point",71619}, -- https://questing.wiki/wow-forever/quests/8415/
+    [65593]={256,20,20,0,0,"ffffffffffffffff","Hearts of the Lovers",71619}, -- https://questing.wiki/wow-forever/quests/65593/
+    [65601]={256,20,20,0,0,"ffffffffffffffff","Love Hurts",71619}, -- https://questing.wiki/wow-forever/quests/65601/
+    [65602]={256,20,20,0,0,"ffffffffffffffff","What Is Love?",71619}, -- https://questing.wiki/wow-forever/quests/65602/
+    [65603]={256,20,20,0,0,"ffffffffffffffff","The Binding",71619}, -- https://questing.wiki/wow-forever/quests/65603/
+    [65604]={256,20,20,0,0,"ffffffffffffffff","The Binding",71619}, -- https://questing.wiki/wow-forever/quests/65604/
+    [65610]={256,20,27,0,0,"ffffffffffffffff","Wish You Were Here",71619}, -- https://questing.wiki/wow-forever/quests/65610/
+    [78088]={2,22,30,0,0,"55155555b1354c4d","A Strange Artifact",71619}, -- https://questing.wiki/wow-forever/quests/78088/
+    [78089]={2,22,30,0,0,"55155555b1354c4d","Advice From Stormwind",71619}, -- https://questing.wiki/wow-forever/quests/78089/
+    [78090]={2,22,30,0,0,"55155555b1354c4d","A Second Opinion",71619}, -- https://questing.wiki/wow-forever/quests/78090/
+    [78091]={2,22,30,0,0,"55155555b1354c4d","Earning Your Salt",71619}, -- https://questing.wiki/wow-forever/quests/78091/
+    [78092]={2,22,30,0,0,"55155555b1354c4d","It Must Be Destroyed",71619}, -- https://questing.wiki/wow-forever/quests/78092/
+    [78093]={2,22,30,0,0,"55155555b1354c4d","Return to Delgren",71619}, -- https://questing.wiki/wow-forever/quests/78093/
+    [78261]={8,1,23,0,0,"ffffffffffffffff","The Horn of Xelthos",71619}, -- https://questing.wiki/wow-forever/quests/78261/
+    [78676]={8,25,35,0,0,"ffffffffffffffff","The Eye of Bhossca",71619}, -- https://questing.wiki/wow-forever/quests/78676/
+    [79731]={16,1,35,0,0,"ffffffffffffffff","The Troll Scroll",71619}, -- https://questing.wiki/wow-forever/quests/79731/
+    [79939]={2,35,40,0,0,"55155555b1354c4d","The Broken Hammer",71619}, -- https://questing.wiki/wow-forever/quests/79939/
+    [79940]={2,35,40,0,0,"55155555b1354c4d","A Lost Brother",71619}, -- https://questing.wiki/wow-forever/quests/79940/
+    [79945]={2,35,40,0,0,"55155555b1354c4d","Orders from the Grand Crusader",71619}, -- https://questing.wiki/wow-forever/quests/79945/
+    [80453]={8,45,50,0,0,"ffffffffffffffff","Best Laid Plans",71619}, -- https://questing.wiki/wow-forever/quests/80453/
+    [80454]={8,45,50,0,0,"ffffffffffffffff","One Last Drop",71619}, -- https://questing.wiki/wow-forever/quests/80454/
+    [80455]={8,45,50,0,0,"ffffffffffffffff","Biding Our Time",71619}, -- https://questing.wiki/wow-forever/quests/80455/
+    [80526]={8,45,50,0,0,"ffffffffffffffff","Fool Me Twice",71619}, -- https://questing.wiki/wow-forever/quests/80526/
+    [81762]={2,45,50,0,0,"55155555b1354c4d","Some Good News",71619}, -- https://questing.wiki/wow-forever/quests/81762/
+    [81764]={2,45,50,0,0,"55155555b1354c4d","The Mysterious Merchant",71619}, -- https://questing.wiki/wow-forever/quests/81764/
+    [81765]={2,45,50,0,0,"55155555b1354c4d","Elrick, Paladin of the Silver Hand",71619}, -- https://questing.wiki/wow-forever/quests/81765/
+    [81766]={2,45,50,0,0,"55155555b1354c4d","The Bloody Missive",71619}, -- https://questing.wiki/wow-forever/quests/81766/
+    [81790]={2,45,53,0,81,"55155555b1354c4d","Materials of Significance",71619}, -- https://questing.wiki/wow-forever/quests/81790/
+    [81944]={2,45,53,0,0,"55155555b1354c4d","A Newly Discovered Purpose...",71619}, -- https://questing.wiki/wow-forever/quests/81944/
+    [82135]={2,44,53,0,0,"55155555b1354c4d","The Price of Hope",71619}, -- https://questing.wiki/wow-forever/quests/82135/
+    [84318]={2,54,57,0,0,"ffffffffffffffff","Oi!",71619}, -- https://questing.wiki/wow-forever/quests/84318/
+    [84319]={2,54,58,0,0,"ffffffffffffffff","Oh No Ye Don't!",71619}, -- https://questing.wiki/wow-forever/quests/84319/
+    [84332]={2,54,59,0,0,"ffffffffffffffff","A Thane's Gratitude",71619}, -- https://questing.wiki/wow-forever/quests/84332/
+    [84414]={2,54,59,0,0,"ffffffffffffffff","Send Me On Me Way",71619}, -- https://questing.wiki/wow-forever/quests/84414/
+    [90902]={2,2,2,0,0,"0000000000000010","Rediscovering the Light",71619}, -- https://questing.wiki/wow-forever/quests/90902/
+    [91208]={2,4,4,0,0,"0000000000000010","Coming to Terms",71619}, -- https://questing.wiki/wow-forever/quests/91208/
+    [91209]={2,4,4,0,0,"0000000000000010","Continue Your Training",71619}, -- https://questing.wiki/wow-forever/quests/91209/
+    [91282]={2,8,11,0,0,"0000000000000010","A Second Home",71619}, -- https://questing.wiki/wow-forever/quests/91282/
+    [91285]={2,7,11,0,0,"0000000000000010","Murlocs at the Gates",71619}, -- https://questing.wiki/wow-forever/quests/91285/
+    [91294]={2,8,11,0,0,"0000000000000010","Touring the Grounds",71619}, -- https://questing.wiki/wow-forever/quests/91294/
+    [91858]={2,18,22,0,0,"0000000000000010","Diplomatic Incident",71619}, -- https://questing.wiki/wow-forever/quests/91858/
+    [91859]={2,18,22,0,0,"0000000000000010","A Curious Pair",71619}, -- https://questing.wiki/wow-forever/quests/91859/
+    [91860]={2,18,22,0,0,"0000000000000010","A Grim Fate",71619}, -- https://questing.wiki/wow-forever/quests/91860/
+    [91861]={2,18,22,0,0,"0000000000000010","Into Fenris Keep",71619}, -- https://questing.wiki/wow-forever/quests/91861/
+    [94441]={2,12,12,0,0,"0000000000000010","A Lesson in Divinity",71619}, -- https://efficient.games/wowf/quests/id94441
+    [94773]={16,10,10,0,0,"0000000000000001","Divine Grace",71619}, -- https://questing.wiki/wow-forever/quests/94773/
+    [94777]={16,10,10,0,0,"0000000000000001","Divine Grace",71619}, -- https://questing.wiki/wow-forever/quests/94777/
+    [94778]={16,10,10,0,0,"0000000000000001","Divine Grace",71619}, -- https://questing.wiki/wow-forever/quests/94778/
+    [94779]={16,10,10,0,0,"0000000000000001","Divine Grace",71619}, -- https://www.wowhead.com/forever/quest=94779/divine-grace
+    [94817]={16,10,10,0,0,"0000000000000040","Confounding Flash",71619}, -- https://questing.wiki/wow-forever/quests/94817/
+    [94818]={16,20,20,0,0,"0000000000000040","Contingency Plan",71619}, -- https://questing.wiki/wow-forever/quests/94818/
+    [94819]={16,20,20,0,0,"0000000000000040","Contingency Plan",71619}, -- https://questing.wiki/wow-forever/quests/94819/
+    [94820]={16,20,20,0,0,"0000000000000040","Contingency Plan",71619}, -- https://www.wowhead.com/forever/quest=94820/contingency-plan
+    [94821]={16,10,10,0,0,"0000000000000040","Confounding Flash",71619}, -- https://questing.wiki/wow-forever/quests/94821/
+    [94822]={16,10,10,0,0,"0000000000000040","Confounding Flash",71619}, -- https://questing.wiki/wow-forever/quests/94822/
+    [94823]={16,10,10,0,0,"0000000000000040","Confounding Flash",71619}, -- https://questing.wiki/wow-forever/quests/94823/
+    [94824]={16,10,10,0,0,"0000000000000040","Confounding Flash",71619}, -- https://questing.wiki/wow-forever/quests/94824/
+    [94825]={16,10,10,0,0,"0000000000000040","Confounding Flash",71619}, -- https://questing.wiki/wow-forever/quests/94825/
+    [94826]={16,10,10,0,0,"0000000000000040","Confounding Flash",71619}, -- https://www.wowhead.com/forever/quest=94826/confounding-flash
+    [95034]={2,18,24,0,0,"0000000000000010","The Debt",71619}, -- https://questing.wiki/wow-forever/quests/95034/
+    [95036]={2,20,25,0,81,"0000000000000010","A Moon-Kissed Blade",71619}, -- https://questing.wiki/wow-forever/quests/95036/
+    [95125]={2,20,25,0,0,"0000000000000010","Ott's Masterwork",71619}, -- https://questing.wiki/wow-forever/quests/95125/
+    [95126]={2,20,25,0,0,"0000000000000010","The Moonsilver Blade",71619}, -- https://questing.wiki/wow-forever/quests/95126/
+    [95140]={2,20,26,0,1,"0000000000000010","Old Fire-Eye",71619}, -- https://questing.wiki/wow-forever/quests/95140/
+    [95803]={2,9,12,0,0,"0000000000000010","A Token of Good Faith",71619}, -- https://questing.wiki/wow-forever/quests/95803/
+    [96438]={2,35,40,0,0,"55155555b1354c4d","Battle at the Mannoroc Coven",71619}, -- https://questing.wiki/wow-forever/quests/96438/
+    [96449]={2,35,40,0,0,"55155555b1354c4d","Aeonas's Secret Refuge",71619}, -- https://questing.wiki/wow-forever/quests/96449/
+    [96476]={2,45,53,0,0,"55155555b1354c4d","In Search of Aeonas",71619}, -- https://questing.wiki/wow-forever/quests/96476/
+    [96779]={8,24,24,0,0,"ffffffffffffffff","Syndicate Sabotage",71619}, -- https://questing.wiki/wow-forever/quests/96779/
+    [96781]={8,24,36,0,0,"ffffffffffffffff","What's the Big Idea?",71619}, -- https://questing.wiki/wow-forever/quests/96781/
+    [96782]={8,24,36,0,0,"ffffffffffffffff","Covert Extraction",71619}, -- https://questing.wiki/wow-forever/quests/96782/
+    [96783]={8,24,36,0,0,"ffffffffffffffff","A Way In",71619}, -- https://questing.wiki/wow-forever/quests/96783/
+    [96784]={8,24,36,0,0,"ffffffffffffffff","Master of Disguise",71619}, -- https://questing.wiki/wow-forever/quests/96784/
+    [96785]={8,24,36,0,0,"ffffffffffffffff","Ain't No Telling",71619}, -- https://questing.wiki/wow-forever/quests/96785/
+    [96786]={8,24,36,0,0,"ffffffffffffffff","The Syndicate Sting",71619}, -- https://foreverquestlog.com/quests/96786/
+    [97022]={2,40,40,0,0,"0000000000000010","Report to Danitha",71619}, -- https://questing.wiki/wow-forever/quests/97022/
+    [97174]={2,60,60,0,0,"aa2aaaaa4e0ab3b2","A Worthy Endeavor",71619}, -- https://questing.wiki/wow-forever/quests/97174/
+    [97175]={2,60,60,0,0,"aa2aaaaa4e0ab3b2","Due Sacrifice",71619}, -- https://questing.wiki/wow-forever/quests/97175/
+    [97176]={2,60,60,0,0,"aa2aaaaa4e0ab3b2","Exorcising Terrordale",71619}, -- https://questing.wiki/wow-forever/quests/97176/
+    [97177]={2,60,60,0,0,"aa2aaaaa4e0ab3b2","Acts of Mercy",71619}, -- https://questing.wiki/wow-forever/quests/97177/
+    [97178]={2,60,60,0,0,"ffffffffffffffff","Ott of Tarren Mill",71619}, -- https://questing.wiki/wow-forever/quests/97178/
+    [97179]={2,60,60,0,81,"aa2aaaaa4e0ab3b2","Collection of Goods",71619}, -- https://questing.wiki/wow-forever/quests/97179/
+    [97180]={2,60,60,0,0,"aa2aaaaa4e0ab3b2","Ott's Finest Work",71619}, -- https://questing.wiki/wow-forever/quests/97180/
+    [97182]={2,60,60,0,81,"aa2aaaaa4e0ab3b2","An Offering of Vengeance",71619}, -- https://questing.wiki/wow-forever/quests/97182/
+    [97184]={2,60,60,0,0,"aa2aaaaa4e0ab3b2","The Divination Scryer",71619}, -- https://questing.wiki/wow-forever/quests/97184/
+    [97185]={2,60,60,0,81,"ffffffffffffffff","Justice and Retribution",71619}, -- https://questing.wiki/wow-forever/quests/97185/
+    [97186]={2,60,60,0,0,"ffffffffffffffff","Manna-Enriched Horse Feed",71619}, -- https://questing.wiki/wow-forever/quests/97186/
+    [98529]={8,50,60,0,0,"ffffffffffffffff","Junkboxes Needed",71619}, -- https://questing.wiki/wow-forever/quests/98529/
+    [98574]={16,1,1,0,0,"0000000000000040","Hallowed Memorandum",71619}, -- https://questing.wiki/wow-forever/quests/98574/
+    [98575]={256,1,1,0,0,"0000000000000080","Tainted Tablet",71619}, -- https://questing.wiki/wow-forever/quests/98575/
+    [99187]={2,50,58,0,81,"aa2aaaaa4e0ab3b2","The Reliquary of Tyr",71619}, -- https://questing.wiki/wow-forever/quests/99187/
+    [26]={1024,16,16,0,0,"0000000100000008","A Lesson to Learn",71619}, -- https://questing.wiki/wow-forever/quests/26/
+    [1503]={1,10,10,0,0,"ffffffffffffffff","Forged Steel",71619}, -- https://questing.wiki/wow-forever/quests/1503/
+    [1666]={1,10,10,0,0,"ffffffffffffffff","Marshal Haggard",71619}, -- https://questing.wiki/wow-forever/quests/1666/
+    [1667]={1,10,10,0,0,"ffffffffffffffff","Dead-tooth Jack",71619}, -- https://questing.wiki/wow-forever/quests/1667/
+    [1682]={1,10,10,0,0,"ffffffffffffffff","Grey Iron Weapons",71619}, -- https://questing.wiki/wow-forever/quests/1682/
+    [1693]={1,10,10,0,0,"ffffffffffffffff","Weapons of Elunite",71619}, -- https://questing.wiki/wow-forever/quests/1693/
+    [1699]={1,20,22,0,0,"ffffffffffffffff","The Rethban Gauntlet",71619}, -- https://questing.wiki/wow-forever/quests/1699/
+    [1700]={1,20,28,0,0,"0000000000000001","Grimand Elmore",71619}, -- https://questing.wiki/wow-forever/quests/1700/
+    [1701]={1,20,28,0,1,"ffffffffffffffff","Fire Hardened Mail",71619}, -- https://questing.wiki/wow-forever/quests/1701/
+    [1702]={1,20,22,0,0,"ffffffffffffffff","The Shieldsmith",71619}, -- https://questing.wiki/wow-forever/quests/1702/
+    [1703]={1,20,28,0,0,"0000000000000008","Mathiel",71619}, -- https://questing.wiki/wow-forever/quests/1703/
+    [1704]={1,20,28,0,0,"0000000000000044","Klockmort Spannerspan",71619}, -- https://questing.wiki/wow-forever/quests/1704/
+    [1705]={1,20,28,0,0,"ffffffffffffffff","Burning Blood",71619}, -- https://questing.wiki/wow-forever/quests/1705/
+    [1706]={1,20,30,0,0,"ffffffffffffffff","Grimand's Armor",71619}, -- https://questing.wiki/wow-forever/quests/1706/
+    [1709]={1,20,30,0,0,"ffffffffffffffff","Klockmort's Creation",71619}, -- https://questing.wiki/wow-forever/quests/1709/
+    [1712]={1,30,40,0,0,"ffffffffffffffff","Cyclonian",71619}, -- https://questing.wiki/wow-forever/quests/1712/
+    [1719]={1,30,30,0,0,"ffffffffffffffff","The Affray",71619}, -- https://questing.wiki/wow-forever/quests/1719/
+    [1791]={1,30,30,0,0,"ffffffffffffffff","The Windwatcher",71619}, -- https://questing.wiki/wow-forever/quests/1791/
+    [1792]={1,30,40,0,0,"ffffffffffffffff","Whirlwind Weapon",71619}, -- https://questing.wiki/wow-forever/quests/1792/
+    [1818]={1,10,10,0,0,"ffffffffffffffff","Speak with Dillinger",71619}, -- https://questing.wiki/wow-forever/quests/1818/
+    [1819]={1,10,10,0,0,"ffffffffffffffff","Ulag the Cleaver",71619}, -- https://questing.wiki/wow-forever/quests/1819/
+    [1820]={1,10,10,0,0,"ffffffffffffffff","Speak with Coleman",71619}, -- https://questing.wiki/wow-forever/quests/1820/
+    [1821]={1,10,11,0,0,"ffffffffffffffff","Agamand Heirlooms",71619}, -- https://questing.wiki/wow-forever/quests/1821/
+    [1822]={1,10,11,0,0,"ffffffffffffffff","Heirloom Weapon",71619}, -- https://questing.wiki/wow-forever/quests/1822/
+    [1824]={1,20,20,0,0,"ffffffffffffffff","Trial at the Field of Giants",71619}, -- https://questing.wiki/wow-forever/quests/1824/
+    [1825]={1,20,20,0,0,"ffffffffffffffff","Speak with Thun'grim",71619}, -- https://questing.wiki/wow-forever/quests/1825/
+    [1838]={1,20,30,0,0,"ffffffffffffffff","Brutal Armor",71619}, -- https://questing.wiki/wow-forever/quests/1838/
+    [1840]={1,20,30,0,0,"ffffffffffffffff","Orm Stonehoof and the Brutal Helm",71619}, -- https://questing.wiki/wow-forever/quests/1840/
+    [1843]={1,20,30,0,0,"ffffffffffffffff","Brutal Gauntlets",71619}, -- https://questing.wiki/wow-forever/quests/1843/
+    [1844]={1,20,30,0,0,"ffffffffffffffff","Chimaeric Horn",71619}, -- https://questing.wiki/wow-forever/quests/1844/
+    [1845]={1,20,30,0,0,"ffffffffffffffff","Brutal Helm",71619}, -- https://questing.wiki/wow-forever/quests/1845/
+    [1847]={1,20,30,0,0,"ffffffffffffffff","Brutal Legguards",71619}, -- https://questing.wiki/wow-forever/quests/1847/
+    [1860]={128,10,10,0,0,"ffffffffffffffff","Speak with Jennea",71619}, -- https://questing.wiki/wow-forever/quests/1860/
+    [1861]={128,10,10,0,0,"ffffffffffffffff","Mirror Lake",71619}, -- https://questing.wiki/wow-forever/quests/1861/
+    [1879]={128,10,10,0,0,"ffffffffffffffff","Speak with Bink",71619}, -- https://questing.wiki/wow-forever/quests/1879/
+    [1880]={128,10,10,0,0,"ffffffffffffffff","Mage-tastic Gizmonitor",71619}, -- https://questing.wiki/wow-forever/quests/1880/
+    [1882]={128,10,10,0,0,"ffffffffffffffff","The Balnir Farmstead",71619}, -- https://questing.wiki/wow-forever/quests/1882/
+    [1884]={128,10,10,0,0,"ffffffffffffffff","Ju-Ju Heaps",71619}, -- https://questing.wiki/wow-forever/quests/1884/
+    [1919]={128,15,15,0,0,"ffffffffffffffff","Report to Jennea",71619}, -- https://questing.wiki/wow-forever/quests/1919/
+    [1920]={128,15,16,0,0,"ffffffffffffffff","Investigate the Blue Recluse",71619}, -- https://questing.wiki/wow-forever/quests/1920/
+    [1921]={128,15,15,0,0,"ffffffffffffffff","Gathering Materials",71619}, -- https://questing.wiki/wow-forever/quests/1921/
+    [1938]={128,26,28,0,0,"ffffffffffffffff","Ur's Treatise on Shadow Magic",71619}, -- https://questing.wiki/wow-forever/quests/1938/
+    [1939]={128,26,26,0,0,"ffffffffffffffff","High Sorcerer Andromath",71619}, -- https://questing.wiki/wow-forever/quests/1939/
+    [1940]={128,26,26,0,0,"ffffffffffffffff","Pristine Spider Silk",71619}, -- https://questing.wiki/wow-forever/quests/1940/
+    [1942]={128,26,26,0,0,"ffffffffffffffff","Astral Knot Garment",71619}, -- https://questing.wiki/wow-forever/quests/1942/
+    [1943]={128,26,26,0,0,"ffffffffffffffff","Speak with Deino",71619}, -- https://questing.wiki/wow-forever/quests/1943/
+    [1944]={128,26,26,0,0,"ffffffffffffffff","Waters of Xavian",71619}, -- https://questing.wiki/wow-forever/quests/1944/
+    [1945]={128,26,26,0,0,"ffffffffffffffff","Laughing Sisters",71619}, -- https://questing.wiki/wow-forever/quests/1945/
+    [1946]={128,26,26,0,0,"ffffffffffffffff","Nether-lace Garment",71619}, -- https://questing.wiki/wow-forever/quests/1946/
+    [1947]={128,30,38,0,0,"ffffffffffffffff","Journey to the Marsh",71619}, -- https://questing.wiki/wow-forever/quests/1947/
+    [1948]={128,30,40,0,0,"ffffffffffffffff","Items of Power",71619}, -- https://questing.wiki/wow-forever/quests/1948/
+    [1959]={128,15,15,0,0,"ffffffffffffffff","Report to Anastasia",71619}, -- https://questing.wiki/wow-forever/quests/1959/
+    [1960]={128,15,16,0,0,"ffffffffffffffff","Investigate the Alchemist Shop",71619}, -- https://questing.wiki/wow-forever/quests/1960/
+    [1962]={128,15,15,0,0,"ffffffffffffffff","Spellfire Robes",71619}, -- https://questing.wiki/wow-forever/quests/1962/
+    [2383]={1,1,1,0,0,"0000000000000002","Simple Parchment",71619}, -- https://questing.wiki/wow-forever/quests/2383/
+    [2984]={64,10,10,0,0,"00000000000000b2","Call of Fire",71619}, -- https://questing.wiki/wow-forever/quests/2984/
+    [3065]={1,1,1,0,0,"0000000000000080","Simple Tablet",71619}, -- https://questing.wiki/wow-forever/quests/3065/
+    [3091]={1,1,1,0,0,"0000000000000020","Simple Note",71619}, -- https://questing.wiki/wow-forever/quests/3091/
+    [3098]={128,1,1,0,0,"0000000000000010","Glyphic Scroll",71619}, -- https://questing.wiki/wow-forever/quests/3098/
+    [3100]={1,1,1,0,0,"0000000000000001","Simple Letter",71619}, -- https://questing.wiki/wow-forever/quests/3100/
+    [3104]={128,1,1,0,0,"0000000000000001","Glyphic Letter",71619}, -- https://questing.wiki/wow-forever/quests/3104/
+    [3106]={1,1,1,0,0,"0000000000000004","Simple Rune",71619}, -- https://questing.wiki/wow-forever/quests/3106/
+    [3112]={1,1,1,0,0,"0000000000000040","Simple Memorandum",71619}, -- https://questing.wiki/wow-forever/quests/3112/
+    [3114]={128,1,1,0,0,"0000000000000040","Glyphic Memorandum",71619}, -- https://questing.wiki/wow-forever/quests/3114/
+    [3116]={1,1,1,0,0,"0000000000000008","Simple Sigil",71619}, -- https://questing.wiki/wow-forever/quests/3116/
+    [5924]={1024,10,10,0,0,"0000000000000008","Heeding the Call",71619}, -- https://questing.wiki/wow-forever/quests/5924/
+    [6001]={1024,10,10,0,0,"0000000000000008","Body and Heart",71619}, -- https://questing.wiki/wow-forever/quests/6001/
+    [6002]={1024,10,10,0,0,"0000000000000020","Body and Heart",71619}, -- https://questing.wiki/wow-forever/quests/6002/
+    [6068]={4,10,10,0,0,"0000000000000082","The Hunter's Path",71619}, -- https://questing.wiki/wow-forever/quests/6068/
+    [6070]={4,10,10,0,0,"0000000000000082","The Hunter's Path",71619}, -- https://questing.wiki/wow-forever/quests/6070/
+    [6073]={4,10,10,0,0,"0000000000000008","The Hunter's Path",71619}, -- https://questing.wiki/wow-forever/quests/6073/
+    [9362]={128,60,60,0,0,"ffffffffffffffff","Warlord Krellian",71619}, -- https://questing.wiki/wow-forever/quests/9362/
+    [9364]={128,60,60,0,0,"ffffffffffffffff","Fragmented Magic",71619}, -- https://questing.wiki/wow-forever/quests/9364/
+    [79358]={64,30,43,0,0,"55155555b1354c4d","Storm, Earth, and Fire",71619}, -- https://questing.wiki/wow-forever/quests/79358/
+    [84124]={1,55,60,0,0,"ffffffffffffffff","Legacy of Valor",71619}, -- https://guide.wow4ever.se/en/quests/84124
+    [90789]={128,60,60,0,0,"ffffffffffffffff","Scalebeard",71619}, -- https://questing.wiki/wow-forever/quests/90789/
+    [93791]={128,10,10,0,0,"55155555b1354c4d","Speak with Belann",71619}, -- https://questing.wiki/wow-forever/quests/93791/
+    [93797]={128,10,10,0,0,"55155555b1354c4d","Boughs in the Wind",71619}, -- https://www.icy-veins.com/wow-forever/mage-class-quests
+    [94003]={1,10,10,0,0,"0000000300000000","The Skybreaker Bulwark",71619}, -- https://questing.wiki/wow-forever/quests/94003/
+    [94466]={64,10,14,0,0,"ffffffffffffffff","Call of Fire",71619}, -- https://foreverquestlog.com/quests/94466/
+    [94912]={1024,10,10,0,0,"0000000100000000","Child of Nature",71619}, -- https://questing.wiki/wow-forever/quests/94912/
+    [95753]={64,37,45,0,0,"ffffffffffffffff","Challenge of the Desert Wolf",71619}, -- https://questing.wiki/wow-forever/quests/95753/
+    [97244]={64,10,10,0,0,"0000000200000000","Call of Fire",71619}, -- https://questing.wiki/wow-forever/quests/97244/
+    [97257]={64,10,10,0,0,"0000000200000000","Call of Fire",71619}, -- https://foreverquestlog.com/quests/97257/
+    [97286]={128,1,20,0,0,"ffffffffffffffff","Research Access",71619}, -- https://questing.wiki/wow-forever/quests/97286/
+    [98342]={1024,20,20,0,0,"0000000000000020","The Great Cat Spirit",71619}, -- https://foreverquestlog.com/quests/98342/
+    [98404]={1024,20,20,0,0,"0000000300000000","The Great Windborne Cat Spirit",71619}, -- https://warcrafthub.com/forever/quest/98404-the-great-windborne-cat-spirit
+    [98576]={128,1,1,0,0,"0000000000000002","Glyphic Parchment",71619}, -- https://questing.wiki/wow-forever/quests/98576/
+    [98581]={64,1,1,0,0,"0000000000000004","Archaic Rune",71619}, -- https://questing.wiki/wow-forever/quests/98581/
+    [1519]={64,4,4,0,0,"ffffffffffffffff","Call of Earth",71619}, -- https://questing.wiki/wow-forever/quests/1519/
+    [1520]={64,4,4,0,0,"ffffffffffffffff","Call of Earth",71619}, -- https://questing.wiki/wow-forever/quests/1520/
+    [1521]={64,4,4,0,0,"ffffffffffffffff","Call of Earth",71619}, -- https://questing.wiki/wow-forever/quests/1521/
+    [1523]={64,10,10,0,0,"00000000000000b2","Call of Fire",71619}, -- https://questing.wiki/wow-forever/quests/1523/
+    [1528]={64,20,20,0,0,"aa2aaaaa4e0ab3b2","Call of Water",71619}, -- https://questing.wiki/wow-forever/quests/1528/
+    [2985]={64,20,20,0,0,"aa2aaaaa4e0ab3b2","Call of Water",71619}, -- https://questing.wiki/wow-forever/quests/2985/
+    [3087]={4,1,1,0,0,"0000000000000002","Etched Parchment",71619}, -- https://questing.wiki/wow-forever/quests/3087/
+    [3089]={64,1,1,0,0,"0000000000000002","Rune-Inscribed Parchment",71619}, -- https://questing.wiki/wow-forever/quests/3089/
+    [3094]={1024,1,1,0,0,"0000000000000020","Verdant Note",71619}, -- https://questing.wiki/wow-forever/quests/3094/
+    [3108]={4,1,1,0,0,"0000000000000004","Etched Rune",71619}, -- https://questing.wiki/wow-forever/quests/3108/
+    [3120]={1024,1,1,0,0,"0000000000000008","Verdant Sigil",71619}, -- https://questing.wiki/wow-forever/quests/3120/
+    [5921]={1024,10,10,0,0,"0000000000000008","Moonglade",71619}, -- https://questing.wiki/wow-forever/quests/5921/
+    [5922]={1024,10,10,0,0,"0000000000000020","Moonglade",71619}, -- https://questing.wiki/wow-forever/quests/5922/
+    [5923]={1024,10,10,0,0,"0000000000000008","Heeding the Call",71619}, -- https://questing.wiki/wow-forever/quests/5923/
+    [5925]={1024,10,10,0,0,"0000000000000008","Heeding the Call",71619}, -- https://questing.wiki/wow-forever/quests/5925/
+    [5926]={1024,10,10,0,0,"0000000000000020","Heeding the Call",71619}, -- https://questing.wiki/wow-forever/quests/5926/
+    [5927]={1024,10,10,0,0,"0000000000000020","Heeding the Call",71619}, -- https://questing.wiki/wow-forever/quests/5927/
+    [5928]={1024,10,10,0,0,"0000000000000020","Heeding the Call",71619}, -- https://questing.wiki/wow-forever/quests/5928/
+    [6064]={4,10,10,0,0,"0000000000000004","Taming the Beast",71619}, -- https://questing.wiki/wow-forever/quests/6064/
+    [6065]={4,10,10,0,0,"0000000000000020","The Hunter's Path",71619}, -- https://questing.wiki/wow-forever/quests/6065/
+    [6069]={4,10,10,0,0,"0000000000000082","The Hunter's Path",71619}, -- https://questing.wiki/wow-forever/quests/6069/
+    [6071]={4,10,10,0,0,"0000000000000008","The Hunter's Path",71619}, -- https://questing.wiki/wow-forever/quests/6071/
+    [6074]={4,10,10,0,0,"0000000000000004","The Hunter's Path",71619}, -- https://questing.wiki/wow-forever/quests/6074/
+    [6076]={4,10,10,0,0,"0000000000000004","The Hunter's Path",71619}, -- https://questing.wiki/wow-forever/quests/6076/
+    [6084]={4,10,10,0,0,"0000000000000004","Taming the Beast",71619}, -- https://questing.wiki/wow-forever/quests/6084/
+    [6085]={4,10,10,0,0,"ffffffffffffffff","Taming the Beast",71619}, -- https://questing.wiki/wow-forever/quests/6085/
+    [6086]={4,10,10,0,0,"0000000000000004","Training the Beast",71619}, -- https://questing.wiki/wow-forever/quests/6086/
+    [6089]={4,10,10,0,0,"0000000000000020","Training the Beast",71619}, -- https://questing.wiki/wow-forever/quests/6089/
+    [6122]={1024,14,14,0,0,"55155555b1354c4d","The Principal Source",71619}, -- https://questing.wiki/wow-forever/quests/6122/
+    [6722]={4,10,10,131,0,"0000000000000008","The Hunter's Path",71619}, -- https://questing.wiki/wow-forever/quests/6722/
+    [7632]={4,60,60,0,0,"ffffffffffffffff","The Ancient Leaf",71619}, -- https://questing.wiki/wow-forever/quests/7632/
+    [7667]={64,58,60,0,0,"ffffffffffffffff","Material Assistance",71619}, -- https://questing.wiki/wow-forever/quests/7667/
+    [7668]={64,58,60,0,81,"ffffffffffffffff","The Darkreaver Menace",71619}, -- https://questing.wiki/wow-forever/quests/7668/
+    [8258]={64,58,60,0,81,"ffffffffffffffff","The Darkreaver Menace",71619}, -- https://questing.wiki/wow-forever/quests/8258/
+    [8259]={64,58,60,0,0,"ffffffffffffffff","A More Fitting Reward",71619}, -- https://questing.wiki/wow-forever/quests/8259/
+    [8411]={64,50,52,0,0,"ffffffffffffffff","Mastering the Elements",71619}, -- https://utils.im/en/wowforever/quests/8411
+    [94007]={4,10,10,0,0,"0000000300000000","Taming the Beast",71619}, -- https://questing.wiki/wow-forever/quests/94007/
+    [94050]={4,10,10,0,0,"0000000300000000","Training the Beast",71619}, -- https://questing.wiki/wow-forever/quests/94050/
+    [94373]={64,4,4,0,0,"ffffffffffffffff","Call of Earth",71619}, -- https://warcrafthub.com/forever/quest/94373-call-of-earth
+    [94374]={64,4,4,0,0,"ffffffffffffffff","Call of Earth",71619}, -- https://warcrafthub.com/forever/quest/94374-call-of-earth
+    [94375]={64,4,4,0,0,"55155555b1354c4d","Call of Earth",71619}, -- https://warcrafthub.com/forever/quest/94375-call-of-earth
+    [94467]={64,10,14,0,0,"55155555b1354c4d","Call of Fire",71619}, -- https://warcrafthub.com/forever/quest/94467-call-of-fire
+    [94494]={64,20,20,0,0,"55155555b1354c4d","Call of Water",71619}, -- https://questing.wiki/wow-forever/quests/94494/
+    [94495]={64,20,22,0,0,"55155555b1354c4d","Call of Water",71619}, -- https://warcrafthub.com/forever/quest/94495-call-of-water
+    [94793]={4,10,10,0,0,"55155555b1354c4d","Training the Beast",71619}, -- https://warcrafthub.com/forever/quest/94793-training-the-beast
+    [94863]={4,10,10,0,0,"55155555b1354c4d","Taming the Beast",71619}, -- https://warcrafthub.com/forever/quest/94863-taming-the-beast
+    [94864]={4,10,10,0,0,"55155555b1354c4d","Taming the Beast",71619}, -- https://warcrafthub.com/forever/quest/94864-taming-the-beast
+    [94911]={1024,10,10,0,0,"0000000200000000","Child of Nature",71619}, -- https://questing.wiki/wow-forever/quests/94911/
+    [94913]={1024,10,10,0,0,"0000000200000000","Moonglade",71619}, -- https://questing.wiki/wow-forever/quests/94913/
+    [94914]={1024,10,10,0,0,"0000000100000000","Moonglade",71619}, -- https://questing.wiki/wow-forever/quests/94914/
+    [96136]={64,30,35,0,0,"0000000200000000","Call of Air",71619}, -- https://questing.wiki/wow-forever/quests/96136/
+    [96243]={64,4,4,0,0,"55155555b1354c4d","Call of Earth",71619}, -- https://warcrafthub.com/forever/quest/96243-call-of-earth
+    [97168]={64,58,60,0,0,"55155555b1354c4d","Material Assistance",71619}, -- https://questing.wiki/wow-forever/quests/97168/
+    [97243]={64,10,10,0,0,"0000000200000000","Call of Fire",71619}, -- https://questing.wiki/wow-forever/quests/97243/
+    [97245]={64,10,10,0,0,"0000000200000000","Call of Fire",71619}, -- https://warcrafthub.com/forever/quest/97245-call-of-fire
+    [98341]={1024,20,20,0,0,"0000000300000000","The Great Windborne Cat Spirit",71619}, -- https://warcrafthub.com/forever/quest/98341-the-great-windborne-cat-spirit
+    [98393]={1024,20,20,0,0,"0000000100000008","The Great Cat Spirit",71619}, -- https://warcrafthub.com/forever/quest/98393-the-great-cat-spirit
+    [98394]={1024,20,20,0,0,"0000000000000008","The Great Cat Spirit",71619}, -- https://warcrafthub.com/forever/quest/98394-the-great-cat-spirit
+    [98396]={1024,20,20,0,0,"0000000000000008","The Great Cat Spirit",71619}, -- https://warcrafthub.com/forever/quest/98396-the-great-cat-spirit
+    [98397]={1024,20,20,0,0,"0000000100000008","To Darnassus",71619}, -- https://warcrafthub.com/forever/quest/98397-to-darnassus
+    [98405]={1024,20,20,0,0,"0000000000000020","The Great Cat Spirit",71619}, -- https://questing.wiki/wow-forever/quests/98405/
+    [98517]={64,10,10,0,0,"0000000200000000","Call of Fire",71619}, -- https://questing.wiki/wow-forever/quests/98517/
+    [98731]={1024,20,20,0,0,"0000000000000008","Blessings of the Great Cat Spirit",71619}, -- https://warcrafthub.com/forever/quest/98731-blessings-of-the-great-cat-spirit
+    [98738]={1024,20,20,0,0,"0000000300000000","Blessings of the Great Windborne Cat Spirit",71619}, -- https://warcrafthub.com/forever/quest/98738-blessings-of-the-great-windborne-cat-spirit
+    [98739]={1024,20,20,0,0,"0000000000000020","Blessings of the Great Cat Spirit",71619}, -- https://warcrafthub.com/forever/quest/98739-blessings-of-the-great-cat-spirit
     [792]={1247,2,4,363,0,"ffffffffffffffff","Vile Familiars"}, -- https://questing.wiki/wow-forever/quests/792/
     [1485]={256,1,4,0,0,"ffffffffffffffff","Vile Familiars"}, -- https://questing.wiki/wow-forever/quests/1485/
     [1506]={256,10,10,0,0,"ffffffffffffffff","Gan'rul's Summons"}, -- https://questing.wiki/wow-forever/quests/1506/
@@ -1006,8 +1414,11 @@ function AT.GetLevelingGuideClassMask(q,d)
     if positive(supplied) and supplied==floor(supplied) and supplied<2^53 then return supplied end
     local current=exactCurrentClass[q]
     if current and d and d[1]==current[2] and d[2]==current[3] and d[3]==current[4]
-        and d[4]==current[5] and d[5]==current[6] and d[8]==0 and d[9]==current[7]
-        then return current[1] end
+        and d[4]==current[5] and d[5]==current[6] and d[8]==0 and d[9]==current[7] then
+        if not current[8] then return current[1] end
+        local version,build=safe(GetBuildInfo)
+        if version=="1.60.1" and (build==current[8] or build==tostring(current[8])) then return current[1] end
+    end
     local early=earlyTrainingClass[q]
     if early and d and d[1]==early[2] and d[2]==early[3] and d[3]==0 and d[4]==0 and d[9]==early[4]
         then return early[1] end
@@ -5753,6 +6164,129 @@ local zoneProgressCampaignSide={
 }
 -- The HUD counts catalog work areas, not the starter contact's chart.
 local zoneProgressCampaignArea={[1422]=28,[1440]=331,[1423]=139}
+-- Exact 71619 catalog child-area census. World AreaTable parent IDs
+-- and matching native UiMap outdoor zone IDs; explicit individual Forever
+-- quest faction fields. Count only these signed identities, not every task
+-- in a child area or a starter's city. No pin or offer authority.
+do
+    local children={
+        [6]={2,5,9,0,"ffffffffffffffff",4,1,0,"Bounty on Garrick Padfoot",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/6/
+        [170]={1,2,132,0,"ffffffffffffffff",5,1,0,"A New Threat",1426,1,1415,"Dun Morogh"}, -- https://questing.wiki/wow-forever/quests/170/
+        [364]={1,2,154,0,"ffffffffffffffff",5,1,0,"The Mindless Ones",1420,2,1415,"Tirisfal Glades"}, -- https://questing.wiki/wow-forever/quests/364/
+        [456]={1,2,188,0,"ffffffffffffffff",5,1,0,"The Balance of Nature",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/456/
+        [747]={1,2,220,0,"ffffffffffffffff",5,1,0,"The Hunt Begins",1412,2,1414,"Mulgore"}, -- https://questing.wiki/wow-forever/quests/747/
+        [788]={1,2,363,0,"ffffffffffffffff",5,1,0,"Cutting Teeth",1411,2,1414,"Durotar"}, -- https://questing.wiki/wow-forever/quests/788/
+        [789]={1,3,363,0,"ffffffffffffffff",5,1,0,"Sting of the Scorpid",1411,2,1414,"Durotar"}, -- https://questing.wiki/wow-forever/quests/789/
+        [792]={2,4,363,0,"ffffffffffffffff",6,1,0,"Vile Familiars",1411,2,1414,"Durotar"}, -- https://questing.wiki/wow-forever/quests/792/
+        [794]={1,5,363,0,"ffffffffffffffff",7,1,0,"Burning Blade Medallion",1411,2,1414,"Durotar"}, -- https://questing.wiki/wow-forever/quests/794/
+        [6722]={10,10,131,0,"0000000000000008",1,1,0,"The Hunter's Path",1426,1,1415,"Dun Morogh"}, -- https://questing.wiki/wow-forever/quests/6722/
+        [97236]={1,5,188,0,"ffffffffffffffff",5,1,0,"Fang of Githyiss",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/97236/
+        [97279]={1,2,363,0,"ffffffffffffffff",5,1,0,"Wayward Weapons",1411,2,1414,"Durotar"}, -- https://questing.wiki/wow-forever/quests/97279/
+        [97977]={1,3,188,0,"ffffffffffffffff",5,1,0,"Nature's Call",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/97977/
+        [750]={1,3,220,0,"ffffffffffffffff",5,1,0,"The Hunt Continues",1412,2,1414,"Mulgore"}, -- https://questing.wiki/wow-forever/quests/750/
+        [752]={1,2,220,0,"ffffffffffffffff",3,1,0,"A Humble Task",1412,2,1414,"Mulgore"}, -- https://questing.wiki/wow-forever/quests/752/
+        [753]={1,3,220,0,"ffffffffffffffff",5,1,0,"A Humble Task",1412,2,1414,"Mulgore"}, -- https://questing.wiki/wow-forever/quests/753/
+        [755]={1,3,220,0,"ffffffffffffffff",5,1,0,"Rites of the Earthmother",1412,2,1414,"Mulgore"}, -- https://questing.wiki/wow-forever/quests/755/
+        [757]={1,4,220,0,"ffffffffffffffff",6,1,0,"Rite of Strength",1412,2,1414,"Mulgore"}, -- https://questing.wiki/wow-forever/quests/757/
+        [763]={1,5,220,0,"ffffffffffffffff",4,1,0,"Rites of the Earthmother",1412,2,1414,"Mulgore"}, -- https://questing.wiki/wow-forever/quests/763/
+        [780]={1,4,220,0,"ffffffffffffffff",6,1,0,"The Battleboars",1412,2,1414,"Mulgore"}, -- https://questing.wiki/wow-forever/quests/780/
+        [781]={1,4,220,0,"aa2aaaaa4e0ab3b2",5,1,0,"Attack on Camp Narache",1412,2,1414,"Mulgore"}, -- https://questing.wiki/wow-forever/quests/781/
+        [1656]={1,5,220,0,"ffffffffffffffff",2,1,0,"A Task Unfinished",1412,2,1414,"Mulgore"}, -- https://questing.wiki/wow-forever/quests/1656/
+        [3376]={3,5,220,0,"ffffffffffffffff",7,1,0,"Break Sharptusk!",1412,2,1414,"Mulgore"}, -- https://questing.wiki/wow-forever/quests/3376/
+        [7]={1,2,9,0,"ffffffffffffffff",5,1,0,"Kobold Camp Cleanup",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/7/
+        [8]={1,5,154,0,"ffffffffffffffff",2,1,0,"A Rogue's Deal",1420,2,1415,"Tirisfal Glades"}, -- https://questing.wiki/wow-forever/quests/8/
+        [15]={1,3,9,0,"ffffffffffffffff",5,1,0,"Investigate Echo Ridge",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/15/
+        [18]={2,4,9,0,"ffffffffffffffff",5,1,0,"Brotherhood of Thieves",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/18/
+        [21]={1,5,9,0,"ffffffffffffffff",5,1,0,"Skirmish at Echo Ridge",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/21/
+        [33]={1,2,9,0,"ffffffffffffffff",5,1,0,"Wolves Across the Border",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/33/
+        [54]={1,5,9,0,"ffffffffffffffff",3,1,0,"Report to Goldshire",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/54/
+        [179]={1,1,132,0,"ffffffffffffffff",5,1,0,"Dwarven Outfitters",1426,1,1415,"Dun Morogh"}, -- https://questing.wiki/wow-forever/quests/179/
+        [182]={1,4,132,0,"ffffffffffffffff",5,1,0,"The Troll Cave",1426,1,1415,"Dun Morogh"}, -- https://questing.wiki/wow-forever/quests/182/
+        [183]={1,3,132,0,"ffffffffffffffff",5,1,0,"The Boar Hunter",1426,1,1415,"Dun Morogh"}, -- https://questing.wiki/wow-forever/quests/183/
+        [218]={1,5,132,0,"ffffffffffffffff",6,1,0,"The Stolen Journal",1426,1,1415,"Dun Morogh"}, -- https://questing.wiki/wow-forever/quests/218/
+        [233]={1,3,132,0,"ffffffffffffffff",4,1,0,"Coldridge Valley Mail Delivery",1426,1,1415,"Dun Morogh"}, -- https://questing.wiki/wow-forever/quests/233/
+        [234]={1,4,132,0,"ffffffffffffffff",4,1,0,"Coldridge Valley Mail Delivery",1426,1,1415,"Dun Morogh"}, -- https://questing.wiki/wow-forever/quests/234/
+        [282]={1,5,132,0,"ffffffffffffffff",4,1,0,"Senir's Observations",1426,1,1415,"Dun Morogh"}, -- https://questing.wiki/wow-forever/quests/282/
+        [363]={1,1,154,0,"0000000000000010",3,1,0,"Rude Awakening",1420,2,1415,"Tirisfal Glades"}, -- https://questing.wiki/wow-forever/quests/363/
+        [376]={2,2,154,0,"ffffffffffffffff",5,1,0,"The Damned",1420,2,1415,"Tirisfal Glades"}, -- https://questing.wiki/wow-forever/quests/376/
+        [380]={2,4,154,0,"ffffffffffffffff",5,1,0,"Night Web's Hollow",1420,2,1415,"Tirisfal Glades"}, -- https://questing.wiki/wow-forever/quests/380/
+        [381]={2,4,154,0,"ffffffffffffffff",5,1,0,"The Scarlet Crusade",1420,2,1415,"Tirisfal Glades"}, -- https://questing.wiki/wow-forever/quests/381/
+        [383]={2,5,154,0,"ffffffffffffffff",4,1,0,"Vital Intelligence",1420,2,1415,"Tirisfal Glades"}, -- https://questing.wiki/wow-forever/quests/383/
+        [420]={1,5,132,0,"ffffffffffffffff",4,1,0,"Senir's Observations",1426,1,1415,"Dun Morogh"}, -- https://questing.wiki/wow-forever/quests/420/
+        [457]={1,3,188,0,"ffffffffffffffff",5,1,0,"The Balance of Nature",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/457/
+        [458]={1,1,188,0,"ffffffffffffffff",3,1,0,"The Woodland Protector",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/458/
+        [459]={1,3,188,0,"ffffffffffffffff",5,1,0,"The Woodland Protector",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/459/
+        [783]={1,1,9,0,"ffffffffffffffff",3,1,0,"A Threat Within",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/783/
+        [790]={1,5,363,0,"ffffffffffffffff",5,1,0,"Sarkoth",1411,2,1414,"Durotar"}, -- https://questing.wiki/wow-forever/quests/790/
+        [804]={1,5,363,0,"ffffffffffffffff",2,1,0,"Sarkoth",1411,2,1414,"Durotar"}, -- https://questing.wiki/wow-forever/quests/804/
+        [805]={1,5,363,0,"ffffffffffffffff",3,1,0,"Report to Sen'jin Village",1411,2,1414,"Durotar"}, -- https://questing.wiki/wow-forever/quests/805/
+        [916]={3,4,188,0,"ffffffffffffffff",5,1,0,"Webwood Venom",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/916/
+        [917]={1,5,188,0,"ffffffffffffffff",6,1,0,"Webwood Egg",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/917/
+        [920]={1,5,188,0,"ffffffffffffffff",1,1,0,"Tenaron's Summons",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/920/
+        [921]={1,5,188,0,"ffffffffffffffff",4,1,0,"Crown of the Earth",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/921/
+        [928]={1,5,188,0,"ffffffffffffffff",3,1,0,"Crown of the Earth",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/928/
+        [3361]={3,3,132,0,"ffffffffffffffff",5,1,0,"A Refugee's Quandary",1426,1,1415,"Dun Morogh"}, -- https://questing.wiki/wow-forever/quests/3361/
+        [3364]={4,5,132,0,"ffffffffffffffff",3,1,0,"Scalding Mornbrew Delivery",1426,1,1415,"Dun Morogh"}, -- https://questing.wiki/wow-forever/quests/3364/
+        [3365]={4,5,132,0,"ffffffffffffffff",5,1,0,"Bring Back the Mug",1426,1,1415,"Dun Morogh"}, -- https://questing.wiki/wow-forever/quests/3365/
+        [3519]={2,4,188,0,"ffffffffffffffff",2,1,0,"A Friend in Need",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/3519/
+        [3521]={2,4,188,0,"ffffffffffffffff",5,1,0,"Iverron's Antidote",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/3521/
+        [3522]={2,4,188,0,"ffffffffffffffff",6,1,0,"Iverron's Antidote",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/3522/
+        [3901]={1,3,154,0,"ffffffffffffffff",5,1,0,"Rattling the Rattlecages",1420,2,1415,"Tirisfal Glades"}, -- https://questing.wiki/wow-forever/quests/3901/
+        [3902]={2,3,154,0,"ffffffffffffffff",6,1,0,"Scavenging Deathknell",1420,2,1415,"Tirisfal Glades"}, -- https://questing.wiki/wow-forever/quests/3902/
+        [3903]={2,4,9,0,"ffffffffffffffff",1,1,0,"Milly Osworth",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/3903/
+        [3905]={2,4,9,0,"ffffffffffffffff",5,1,0,"Grape Manifest",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/3905/
+        [4402]={1,3,363,0,"ffffffffffffffff",7,1,0,"Galgar's Cactus Apple Surprise",1411,2,1414,"Durotar"}, -- https://questing.wiki/wow-forever/quests/4402/
+        [4495]={2,4,188,0,"ffffffffffffffff",4,1,0,"A Good Friend",1438,1,1414,"Teldrassil"}, -- https://questing.wiki/wow-forever/quests/4495/
+        [5441]={3,4,363,0,"ffffffffffffffff",6,1,0,"Lazy Peons",1411,2,1414,"Durotar"}, -- https://questing.wiki/wow-forever/quests/5441/
+        [6394]={3,4,363,0,"ffffffffffffffff",6,1,0,"Thazz'ril's Pick",1411,2,1414,"Durotar"}, -- https://questing.wiki/wow-forever/quests/6394/
+        [6395]={3,5,154,0,"ffffffffffffffff",5,1,0,"Marla's Last Wish",1420,2,1415,"Tirisfal Glades"}, -- https://questing.wiki/wow-forever/quests/6395/
+        [91741]={1,2,24,0,"ffffffffffffffff",3,1,0,"Nibbled-On Book",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/91741/
+        [91743]={1,2,9,0,"ffffffffffffffff",5,1,0,"Rascally Rodents",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/91743/
+        [91745]={1,3,9,0,"ffffffffffffffff",1,1,0,"Mining Consultant",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/91745/
+        [91772]={1,4,9,0,"ffffffffffffffff",5,1,0,"Shhh! We're Hunting Kobolds",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/91772/
+        [92124]={1,2,9,0,"ffffffffffffffff",1,1,0,"Book Inventory",1429,1,1415,"Elwynn Forest"}, -- https://questing.wiki/wow-forever/quests/92124/
+        [97277]={4,6,77,0,"ffffffffffffffff",4,1,0,"Grund and Gozwin",1426,1,1415,"Dun Morogh"}, -- https://questing.wiki/wow-forever/quests/97277/
+        [98389]={2,4,154,0,"aa2aaaaa4e0ab3b2",5,1,0,"A Light in the Darkness",1420,2,1415,"Tirisfal Glades"}, -- https://questing.wiki/wow-forever/quests/98389/
+        [3788]={47,50,1116,0,"ffffffffffffffff",1,1,0,"Jonespyre's Request",1444,1,1414,"Feralas"}, -- https://questing.wiki/wow-forever/quests/3788/
+        [8461]={45,55,1769,0,"ffffffffffffffff",5,1,0,"Deadwood of the North",1448,0,1414,"Felwood"}, -- https://questing.wiki/wow-forever/quests/8461/
+        [84135]={55,60,987,0,"ffffffffffffffff",2,1,0,"Beach Bot",1446,0,1414,"Tanaris"}, -- https://questing.wiki/wow-forever/quests/84135/
+        [86615]={40,41,348,0,"55155555b1354c4d",1,1,0,"Treaty Obligations",1425,1,1415,"The Hinterlands"}, -- https://questing.wiki/wow-forever/quests/86615/
+        [86620]={40,41,348,0,"ffffffffffffffff",5,1,0,"Fledgling Rescue",1425,1,1415,"The Hinterlands"}, -- https://questing.wiki/wow-forever/quests/86620/
+        [95006]={54,58,2361,0,"ffffffffffffffff",1,1,0,"Stolen Power",1450,0,1414,"Moonglade"}, -- https://questing.wiki/wow-forever/quests/95006/
+        [96622]={54,57,16848,0,"aa2aaaaa4e0ab3b2",1,1,0,"A Rest Without Pain",2482,2,1414,"Mount Hyjal"}, -- https://questing.wiki/wow-forever/quests/96622/
+        [96674]={54,56,16848,0,"55155555b1354c4d",3,1,0,"Ewe Wandered Off",2482,1,1414,"Mount Hyjal"}, -- https://questing.wiki/wow-forever/quests/96674/
+    }
+    function AT.GetLevelGuideZoneChildCensusIdentity(q,d,build)
+        local r=build==71619 and children[q]
+        if not (r and type(d)=="table") then return end
+        for i=1,9 do if field(d,i)~=r[i] then return end end
+        return r
+    end
+    function AT.GetLevelGuideZoneChildCensusRows(map,data,existing)
+        local version,raw=safe(GetBuildInfo)
+        if version~="1.60.1" or raw~=71619 and raw~="71619" then return existing,{} end
+        -- Keep the ordinary census cache independent of a late build/map
+        -- read. These few signed rows are admitted per current chart draw.
+        local native=mapInfo(map)
+        local nativeID,nativeType,nativeParent,nativeName=field(native,"mapID"),field(native,"mapType"),field(native,"parentMapID"),field(native,"name")
+        local locale=safe(GetLocale)
+        local list,seen,signed
+        for q,r in pairs(children) do
+            if r[10]==map and AT.GetLevelGuideZoneChildCensusIdentity(q,data[q],71619)
+                and (nativeID==nil or nativeID==map) and (nativeType==nil or nativeType==3)
+                and (nativeParent==nil or nativeParent==r[12])
+                and (locale~="enUS" and locale~="enGB" or nativeName==nil or nativeName==r[13]) then
+                if not list then
+                    list,seen,signed={},{},{}
+                    for _,id in ipairs(existing or {}) do list[#list+1]=id;seen[id]=true end
+                end
+                if not seen[q] then list[#list+1]=q;seen[q]=true end
+                signed[q]=r[11]
+            end
+        end
+        return list or existing,signed or {}
+    end
+end
 function AT.GetZoneQuestProgress(map,log,fresh)
     if not positive(map) then return end
     local data=AT.ForeverLevelGuideQuests
@@ -5822,7 +6356,8 @@ function AT.GetZoneQuestProgress(map,log,fresh)
     local active=side>0 and log and not log.invalid and log.guid==guid and log.active
     local intro=active and side==2 and log.introChart==map and zoneIntroFamily[map]
     local introRows,introPaid,introUnpaid,introConflict=0,0,0,false
-    for _,q in ipairs(zoneCensus[map] or {}) do
+    local census,childSides=AT.GetLevelGuideZoneChildCensusRows(map,data,zoneCensus[map])
+    for _,q in ipairs(census or {}) do
         local d=data[q]
         local signed=zoneProgressCampaignSide[q]
         local introID=zoneIntroIDs[q]
@@ -5845,8 +6380,11 @@ function AT.GetZoneQuestProgress(map,log,fresh)
             end
         end
         local counted,session
+        local childSide=childSides[q]
+        local classMask=childSide and AT.GetLevelingGuideClassMask(q,d) or recordedClassMask[q] or d[8]
         local eligible=not completion and (not bundledFaction[q] or side<0 or bundledFaction[q]==faction)
-            and AT.QuestCatalogRaceAllows(d[5],race,side) and maskHas(recordedClassMask[q] or d[8],class)
+            and (not childSide or (childSide==side or childSide==0 and side>0) and (not classMask or classMask<=0 or positive(class)))
+            and AT.QuestCatalogRaceAllows(d[5],race,side) and maskHas(classMask,class)
         if eligible then session=safe(Q and Q.IsQuestDisabledForSession,q) end
         if completion or eligible and session~=true then
             local rule=active and not log.invalid and not completion and miss==false and signed and signed~=side
@@ -6760,6 +7298,163 @@ local heldShamanElementalMaps={
 -- the shipped source identity (current 71619 data when captured).
 do
 local forecastQuestSide71619={
+    -- Exact current regional faction receipts, independently matched by quest identity.
+    [535]={29,34,36,0,"ffffffffffffffff","Valik",2,0}, -- https://questing.wiki/wow-forever/quests/535/
+    [1388]={37,42,10,0,"ffffffffffffffff","Nothing But The Truth",2,0}, -- https://questing.wiki/wow-forever/quests/1388/
+    [1391]={37,42,10,0,"ffffffffffffffff","Nothing But The Truth",2,0}, -- https://questing.wiki/wow-forever/quests/1391/
+    [1458]={30,33,405,0,"ffffffffffffffff","Reagents for Reclaimers Inc.",1,0}, -- https://questing.wiki/wow-forever/quests/1458/
+    [2933]={40,43,47,0,"ffffffffffffffff","Venom Bottles",2,0}, -- https://questing.wiki/wow-forever/quests/2933/
+    [96390]={9,13,1,0,"ffffffffffffffff","Nip 'Em in the Bud",1,0}, -- https://questing.wiki/wow-forever/quests/96390/
+    [98096]={45,47,16,0,"ffffffffffffffff","Sisters In Duty",1,0}, -- https://questing.wiki/wow-forever/quests/98096/
+    -- Current exact high-value leveling opportunity faction corrections.
+    [4261]={49,56,361,0,"ffffffffffffffff","Ancient Spirit",1,0}, -- https://questing.wiki/wow-forever/quests/4261/
+    [4864]={53,59,618,0,"ffffffffffffffff","Enraged Wildkin",1,0}, -- https://questing.wiki/wow-forever/quests/4864/
+    [6022]={54,58,139,0,"ffffffffffffffff","To Kill With Purpose",2,0}, -- https://questing.wiki/wow-forever/quests/6022/
+    [6042]={54,58,139,0,"ffffffffffffffff","Un-Life's Little Annoyances",2,0}, -- https://questing.wiki/wow-forever/quests/6042/
+    [6133]={54,60,139,0,"ffffffffffffffff","The Ranger Lord's Behest",2,0}, -- https://questing.wiki/wow-forever/quests/6133/
+    [8922]={58,60,440,0,"ffffffffffffffff","A Supernatural Device",1,0}, -- https://questing.wiki/wow-forever/quests/8922/
+    [8923]={58,60,440,0,"ffffffffffffffff","A Supernatural Device",2,0}, -- https://questing.wiki/wow-forever/quests/8923/
+    -- Exact current opposing-faction census corrections: native all-race masks alone are insufficient.
+    -- #6390 is a conservative existing-catalog exclusion: current 5902 points to it, current public page and native 70938 agree Horde. No native 71619 child or payout claim.
+    -- #1425 exact current title from live Wowhead, shortened title and explicit faction from matching quest ID at the other source.
+    [398]={6,10,85,0,"ffffffffffffffff","WANTED: Maggot Eye",2,0}, -- https://questing.wiki/wow-forever/quests/398/
+    [566]={35,40,267,0,"ffffffffffffffff","WANTED: Baron Vardus",2,0}, -- https://questing.wiki/wow-forever/quests/566/
+    [719]={35,35,3,0,"ffffffffffffffff","A Dwarf and His Tools",1,0}, -- https://questing.wiki/wow-forever/quests/719/
+    [739]={30,42,3,0,"ffffffffffffffff","Murdaloc",1,0}, -- https://questing.wiki/wow-forever/quests/739/
+    [1052]={34,40,405,0,"ffffffffffffffff","Down the Scarlet Path",1,0}, -- https://questing.wiki/wow-forever/quests/1052/
+    [1261]={30,40,15,0,"ffffffffffffffff","Marg Speaks",2,0}, -- https://questing.wiki/wow-forever/quests/1261/
+    [1372]={37,42,10,0,"ffffffffffffffff","Nothing But The Truth",2,0}, -- https://questing.wiki/wow-forever/quests/1372/
+    [1396]={30,37,8,0,"ffffffffffffffff","Encroaching Wildlife",1,0}, -- https://questing.wiki/wow-forever/quests/1396/
+    [1398]={30,42,8,0,"ffffffffffffffff","Driftwood",1,0}, -- https://questing.wiki/wow-forever/quests/1398/
+    [1421]={30,35,8,0,"ffffffffffffffff","The Lost Caravan",1,0}, -- https://questing.wiki/wow-forever/quests/1421/
+    [1425]={30,42,8,0,"ffffffffffffffff","Deliver the First Shipment",1,0,6178}, -- https://questing.wiki/wow-forever/quests/1425/ | https://www.wowhead.com/forever/quest=1425/deliver-the-first-shipment
+    [1438]={30,33,405,0,"ffffffffffffffff","Vahlarriel's Search",1,0}, -- https://questing.wiki/wow-forever/quests/1438/
+    [1454]={30,39,405,0,"ffffffffffffffff","The Karnitol Shipwreck",1,0}, -- https://questing.wiki/wow-forever/quests/1454/
+    [1456]={30,39,405,0,"ffffffffffffffff","The Karnitol Shipwreck",1,0}, -- https://questing.wiki/wow-forever/quests/1456/
+    [1457]={30,39,405,0,"ffffffffffffffff","The Karnitol Shipwreck",1,0}, -- https://questing.wiki/wow-forever/quests/1457/
+    [1467]={30,40,405,0,"ffffffffffffffff","Reagents for Reclaimers Inc.",1,0}, -- https://questing.wiki/wow-forever/quests/1467/
+    [2877]={40,48,47,0,"ffffffffffffffff","Skulk Rock Clean-up",1,0}, -- https://questing.wiki/wow-forever/quests/2877/
+    [2880]={40,45,47,0,"ffffffffffffffff","Troll Necklace Bounty",1,0}, -- https://questing.wiki/wow-forever/quests/2880/
+    [4902]={52,57,618,0,"ffffffffffffffff","Wildkin of Elune",1,0}, -- https://questing.wiki/wow-forever/quests/4902/
+    [5901]={48,55,85,0,"ffffffffffffffff","A Plague Upon Thee",2,0}, -- https://questing.wiki/wow-forever/quests/5901/
+    [5902]={48,55,85,0,"ffffffffffffffff","A Plague Upon Thee",2,0}, -- https://questing.wiki/wow-forever/quests/5902/
+    [5903]={48,55,28,0,"ffffffffffffffff","A Plague Upon Thee",1,0}, -- https://questing.wiki/wow-forever/quests/5903/
+    [5904]={48,55,28,0,"ffffffffffffffff","A Plague Upon Thee",1,0}, -- https://questing.wiki/wow-forever/quests/5904/
+    [6389]={48,55,28,0,"ffffffffffffffff","A Plague Upon Thee",1,0}, -- https://questing.wiki/wow-forever/quests/6389/
+    [6390]={48,55,28,0,"ffffffffffffffff","A Plague Upon Thee",2,0,15044}, -- https://questing.wiki/wow-forever/quests/6390/ | https://foreverquestlog.com/quests/6390/
+    [7541]={30,40,15,0,"ffffffffffffffff","Service to the Horde",2,0}, -- https://questing.wiki/wow-forever/quests/7541/
+    [87295]={46,52,4,0,"ffffffffffffffff","Deflective Surface",1,0}, -- https://questing.wiki/wow-forever/quests/87295/
+    [91882]={55,55,4,0,"ffffffffffffffff","The Grand Alliance",1,0}, -- https://questing.wiki/wow-forever/quests/91882/
+    [96391]={9,15,1,0,"ffffffffffffffff","Underground Map",1,0}, -- https://questing.wiki/wow-forever/quests/96391/
+    -- Exact current class-quest faction receipts. These restrict the passive census only.
+    [1470]={1,3,0,0,"ffffffffffffffff","Piercing the Veil",2,0}, -- https://questing.wiki/wow-forever/quests/1470/
+    [1472]={20,20,0,0,"ffffffffffffffff","Devourer of Souls",2,0}, -- https://questing.wiki/wow-forever/quests/1472/
+    [1473]={10,10,0,0,"ffffffffffffffff","Creature of the Void",2,0}, -- https://questing.wiki/wow-forever/quests/1473/
+    [1474]={20,20,0,0,"ffffffffffffffff","The Binding",2,0}, -- https://questing.wiki/wow-forever/quests/1474/
+    [1476]={20,20,0,0,"ffffffffffffffff","Hearts of the Pure",2,0}, -- https://questing.wiki/wow-forever/quests/1476/
+    [1478]={10,10,0,0,"ffffffffffffffff","Halgar's Summons",2,0}, -- https://questing.wiki/wow-forever/quests/1478/
+    [1503]={10,10,0,0,"ffffffffffffffff","Forged Steel",2,0}, -- https://questing.wiki/wow-forever/quests/1503/
+    [1507]={20,20,0,0,"ffffffffffffffff","Devourer of Souls",2,0}, -- https://questing.wiki/wow-forever/quests/1507/
+    [1508]={20,20,0,0,"ffffffffffffffff","Blind Cazul",2,0}, -- https://questing.wiki/wow-forever/quests/1508/
+    [1509]={20,20,0,0,"ffffffffffffffff","News of Dogran",2,0}, -- https://questing.wiki/wow-forever/quests/1509/
+    [1511]={20,20,0,0,"ffffffffffffffff","Ken'zigla's Draught",2,0}, -- https://questing.wiki/wow-forever/quests/1511/
+    [1512]={20,20,0,0,"ffffffffffffffff","Love's Gift",2,0}, -- https://questing.wiki/wow-forever/quests/1512/
+    [1513]={20,20,0,0,"ffffffffffffffff","The Binding",2,0}, -- https://questing.wiki/wow-forever/quests/1513/
+    [1515]={20,20,0,0,"ffffffffffffffff","Dogran's Captivity",2,0}, -- https://questing.wiki/wow-forever/quests/1515/
+    [1599]={1,4,0,0,"ffffffffffffffff","Beginnings",1,0}, -- https://questing.wiki/wow-forever/quests/1599/
+    [1654]={20,22,0,81,"ffffffffffffffff","The Test of Righteousness",1,0}, -- https://questing.wiki/wow-forever/quests/1654/
+    [1666]={10,10,0,0,"ffffffffffffffff","Marshal Haggard",1,0}, -- https://questing.wiki/wow-forever/quests/1666/
+    [1667]={10,10,0,0,"ffffffffffffffff","Dead-tooth Jack",1,0}, -- https://questing.wiki/wow-forever/quests/1667/
+    [1682]={10,10,0,0,"ffffffffffffffff","Grey Iron Weapons",1,0}, -- https://questing.wiki/wow-forever/quests/1682/
+    [1688]={10,10,0,0,"ffffffffffffffff","Surena Caledon",1,0}, -- https://questing.wiki/wow-forever/quests/1688/
+    [1693]={10,10,0,0,"ffffffffffffffff","Weapons of Elunite",1,0}, -- https://questing.wiki/wow-forever/quests/1693/
+    [1699]={20,22,0,0,"ffffffffffffffff","The Rethban Gauntlet",1,0}, -- https://questing.wiki/wow-forever/quests/1699/
+    [1701]={20,28,0,1,"ffffffffffffffff","Fire Hardened Mail",1,0}, -- https://questing.wiki/wow-forever/quests/1701/
+    [1702]={20,22,0,0,"ffffffffffffffff","The Shieldsmith",1,0}, -- https://questing.wiki/wow-forever/quests/1702/
+    [1705]={20,28,0,0,"ffffffffffffffff","Burning Blood",1,0}, -- https://questing.wiki/wow-forever/quests/1705/
+    [1706]={20,30,0,0,"ffffffffffffffff","Grimand's Armor",1,0}, -- https://questing.wiki/wow-forever/quests/1706/
+    [1709]={20,30,0,0,"ffffffffffffffff","Klockmort's Creation",1,0}, -- https://questing.wiki/wow-forever/quests/1709/
+    [1716]={20,20,0,0,"ffffffffffffffff","Devourer of Souls",1,0}, -- https://questing.wiki/wow-forever/quests/1716/
+    [1717]={20,20,0,0,"ffffffffffffffff","Gakin's Summons",1,0}, -- https://questing.wiki/wow-forever/quests/1717/
+    [1818]={10,10,0,0,"ffffffffffffffff","Speak with Dillinger",2,0}, -- https://questing.wiki/wow-forever/quests/1818/
+    [1819]={10,10,0,0,"ffffffffffffffff","Ulag the Cleaver",2,0}, -- https://questing.wiki/wow-forever/quests/1819/
+    [1820]={10,10,0,0,"ffffffffffffffff","Speak with Coleman",2,0}, -- https://questing.wiki/wow-forever/quests/1820/
+    [1821]={10,11,0,0,"ffffffffffffffff","Agamand Heirlooms",2,0}, -- https://questing.wiki/wow-forever/quests/1821/
+    [1822]={10,11,0,0,"ffffffffffffffff","Heirloom Weapon",2,0}, -- https://questing.wiki/wow-forever/quests/1822/
+    [1824]={20,20,0,0,"ffffffffffffffff","Trial at the Field of Giants",2,0}, -- https://questing.wiki/wow-forever/quests/1824/
+    [1825]={20,20,0,0,"ffffffffffffffff","Speak with Thun'grim",2,0}, -- https://questing.wiki/wow-forever/quests/1825/
+    [1838]={20,30,0,0,"ffffffffffffffff","Brutal Armor",2,0}, -- https://questing.wiki/wow-forever/quests/1838/
+    [1840]={20,30,0,0,"ffffffffffffffff","Orm Stonehoof and the Brutal Helm",2,0}, -- https://questing.wiki/wow-forever/quests/1840/
+    [1843]={20,30,0,0,"ffffffffffffffff","Brutal Gauntlets",2,0}, -- https://questing.wiki/wow-forever/quests/1843/
+    [1844]={20,30,0,0,"ffffffffffffffff","Chimaeric Horn",2,0}, -- https://questing.wiki/wow-forever/quests/1844/
+    [1845]={20,30,0,0,"ffffffffffffffff","Brutal Helm",2,0}, -- https://questing.wiki/wow-forever/quests/1845/
+    [1847]={20,30,0,0,"ffffffffffffffff","Brutal Legguards",2,0}, -- https://questing.wiki/wow-forever/quests/1847/
+    [1860]={10,10,0,0,"ffffffffffffffff","Speak with Jennea",1,0}, -- https://questing.wiki/wow-forever/quests/1860/
+    [1861]={10,10,0,0,"ffffffffffffffff","Mirror Lake",1,0}, -- https://questing.wiki/wow-forever/quests/1861/
+    [1879]={10,10,0,0,"ffffffffffffffff","Speak with Bink",1,0}, -- https://questing.wiki/wow-forever/quests/1879/
+    [1880]={10,10,0,0,"ffffffffffffffff","Mage-tastic Gizmonitor",1,0}, -- https://questing.wiki/wow-forever/quests/1880/
+    [1882]={10,10,0,0,"ffffffffffffffff","The Balnir Farmstead",2,0}, -- https://questing.wiki/wow-forever/quests/1882/
+    [1884]={10,10,0,0,"ffffffffffffffff","Ju-Ju Heaps",2,0}, -- https://questing.wiki/wow-forever/quests/1884/
+    [1919]={15,15,0,0,"ffffffffffffffff","Report to Jennea",1,0}, -- https://questing.wiki/wow-forever/quests/1919/
+    [1920]={15,16,0,0,"ffffffffffffffff","Investigate the Blue Recluse",1,0}, -- https://questing.wiki/wow-forever/quests/1920/
+    [1921]={15,15,0,0,"ffffffffffffffff","Gathering Materials",1,0}, -- https://questing.wiki/wow-forever/quests/1921/
+    [1938]={26,28,0,0,"ffffffffffffffff","Ur's Treatise on Shadow Magic",1,0}, -- https://questing.wiki/wow-forever/quests/1938/
+    [1939]={26,26,0,0,"ffffffffffffffff","High Sorcerer Andromath",1,0}, -- https://questing.wiki/wow-forever/quests/1939/
+    [1940]={26,26,0,0,"ffffffffffffffff","Pristine Spider Silk",1,0}, -- https://questing.wiki/wow-forever/quests/1940/
+    [1942]={26,26,0,0,"ffffffffffffffff","Astral Knot Garment",1,0}, -- https://questing.wiki/wow-forever/quests/1942/
+    [1943]={26,26,0,0,"ffffffffffffffff","Speak with Deino",2,0}, -- https://questing.wiki/wow-forever/quests/1943/
+    [1944]={26,26,0,0,"ffffffffffffffff","Waters of Xavian",2,0}, -- https://questing.wiki/wow-forever/quests/1944/
+    [1945]={26,26,0,0,"ffffffffffffffff","Laughing Sisters",2,0}, -- https://questing.wiki/wow-forever/quests/1945/
+    [1946]={26,26,0,0,"ffffffffffffffff","Nether-lace Garment",2,0}, -- https://questing.wiki/wow-forever/quests/1946/
+    [1959]={15,15,0,0,"ffffffffffffffff","Report to Anastasia",2,0}, -- https://questing.wiki/wow-forever/quests/1959/
+    [1960]={15,16,0,0,"ffffffffffffffff","Investigate the Alchemist Shop",2,0}, -- https://questing.wiki/wow-forever/quests/1960/
+    [1962]={15,15,0,0,"ffffffffffffffff","Spellfire Robes",2,0}, -- https://questing.wiki/wow-forever/quests/1962/
+    [2238]={10,10,0,0,"ffffffffffffffff","Simple Subterfugin'",1,0}, -- https://questing.wiki/wow-forever/quests/2238/
+    [2260]={16,16,0,0,"ffffffffffffffff","Erion's Behest",1,0}, -- https://questing.wiki/wow-forever/quests/2260/
+    [2281]={16,16,0,0,"ffffffffffffffff","Redridge Rendezvous",1,0}, -- https://questing.wiki/wow-forever/quests/2281/
+    [2282]={16,20,0,0,"ffffffffffffffff","Alther's Mill",1,0}, -- https://questing.wiki/wow-forever/quests/2282/
+    [2298]={16,16,0,0,"ffffffffffffffff","Kingly Shakedown",1,0}, -- https://questing.wiki/wow-forever/quests/2298/
+    [2299]={16,16,0,0,"ffffffffffffffff","To Hulfdan!",1,0}, -- https://questing.wiki/wow-forever/quests/2299/
+    [2300]={16,16,0,0,"ffffffffffffffff","SI:7",1,0}, -- https://questing.wiki/wow-forever/quests/2300/
+    [2359]={20,24,0,1,"ffffffffffffffff","Klaven's Tower",1,0}, -- https://questing.wiki/wow-forever/quests/2359/
+    [2360]={20,20,0,0,"ffffffffffffffff","Mathias and the Defias",1,0}, -- https://questing.wiki/wow-forever/quests/2360/
+    [2379]={16,16,0,0,"ffffffffffffffff","Zando'zan",2,0}, -- https://questing.wiki/wow-forever/quests/2379/
+    [2380]={16,16,0,0,"ffffffffffffffff","To Orgrimmar!",2,0}, -- https://questing.wiki/wow-forever/quests/2380/
+    [2382]={16,16,0,0,"ffffffffffffffff","Wrenix of Ratchet",2,0}, -- https://questing.wiki/wow-forever/quests/2382/
+    [2458]={20,20,0,0,"ffffffffffffffff","Deep Cover",2,0}, -- https://questing.wiki/wow-forever/quests/2458/
+    [2460]={20,20,0,0,"ffffffffffffffff","The Shattered Salute",2,0}, -- https://questing.wiki/wow-forever/quests/2460/
+    [2478]={20,24,0,1,"ffffffffffffffff","Mission: Possible But Not Probable",2,0}, -- https://questing.wiki/wow-forever/quests/2478/
+    [2480]={20,20,0,0,"ffffffffffffffff","Hinott's Assistance",2,0}, -- https://questing.wiki/wow-forever/quests/2480/
+    [2607]={20,20,0,0,"ffffffffffffffff","The Touch of Zanzil",1,0}, -- https://questing.wiki/wow-forever/quests/2607/
+    [2609]={20,20,0,0,"ffffffffffffffff","The Touch of Zanzil",1,0}, -- https://questing.wiki/wow-forever/quests/2609/
+    [2996]={30,30,0,0,"ffffffffffffffff","Seeking Strahad",2,0}, -- https://questing.wiki/wow-forever/quests/2996/
+    [3001]={30,30,0,0,"ffffffffffffffff","Seeking Strahad",2,0}, -- https://questing.wiki/wow-forever/quests/3001/
+    [3631]={40,40,0,0,"ffffffffffffffff","Summon Felsteed",2,0}, -- https://questing.wiki/wow-forever/quests/3631/
+    [4485]={40,40,0,0,"ffffffffffffffff","The Tome of Nobility",1,0}, -- https://questing.wiki/wow-forever/quests/4485/
+    [4486]={40,40,0,0,"ffffffffffffffff","The Tome of Nobility",1,0}, -- https://questing.wiki/wow-forever/quests/4486/
+    [4736]={31,31,0,0,"ffffffffffffffff","In Search of Menara Voidrender",1,0}, -- https://questing.wiki/wow-forever/quests/4736/
+    [4738]={31,31,0,0,"ffffffffffffffff","In Search of Menara Voidrender",1,0}, -- https://questing.wiki/wow-forever/quests/4738/
+    [4969]={35,35,0,0,"ffffffffffffffff","Knowledge of the Orb of Orahil",2,0}, -- https://questing.wiki/wow-forever/quests/4969/
+    [7637]={60,60,0,0,"ffffffffffffffff","Emphasis on Sacrifice",1,0}, -- https://questing.wiki/wow-forever/quests/7637/
+    [7639]={60,60,0,0,"ffffffffffffffff","To Show Due Judgment",1,0}, -- https://questing.wiki/wow-forever/quests/7639/
+    [7640]={60,60,0,0,"ffffffffffffffff","Exorcising Terrordale",1,0}, -- https://questing.wiki/wow-forever/quests/7640/
+    [7641]={60,60,0,0,"ffffffffffffffff","The Work of Grimand Elmore",1,0}, -- https://questing.wiki/wow-forever/quests/7641/
+    [7642]={60,60,0,81,"ffffffffffffffff","Collection of Goods",1,0}, -- https://questing.wiki/wow-forever/quests/7642/
+    [7643]={60,60,0,81,"ffffffffffffffff","Ancient Equine Spirit",1,0}, -- https://questing.wiki/wow-forever/quests/7643/
+    [7645]={60,60,0,0,"ffffffffffffffff","Manna-Enriched Horse Feed",1,0}, -- https://questing.wiki/wow-forever/quests/7645/
+    [7646]={60,60,0,0,"ffffffffffffffff","The Divination Scryer",1,0}, -- https://questing.wiki/wow-forever/quests/7646/
+    [7647]={60,60,0,81,"ffffffffffffffff","Judgment and Redemption",1,0}, -- https://questing.wiki/wow-forever/quests/7647/
+    [7648]={60,60,0,0,"ffffffffffffffff","Grimand's Finest Work",1,0}, -- https://questing.wiki/wow-forever/quests/7648/
+    [8415]={50,52,0,0,"ffffffffffffffff","Chillwind Point",1,0}, -- https://questing.wiki/wow-forever/quests/8415/
+    [65593]={20,20,0,0,"ffffffffffffffff","Hearts of the Lovers",2,0}, -- https://questing.wiki/wow-forever/quests/65593/
+    [65601]={20,20,0,0,"ffffffffffffffff","Love Hurts",2,0}, -- https://questing.wiki/wow-forever/quests/65601/
+    [65602]={20,20,0,0,"ffffffffffffffff","What Is Love?",1,0}, -- https://questing.wiki/wow-forever/quests/65602/
+    [65603]={20,20,0,0,"ffffffffffffffff","The Binding",1,0}, -- https://questing.wiki/wow-forever/quests/65603/
+    [65604]={20,20,0,0,"ffffffffffffffff","The Binding",2,0}, -- https://questing.wiki/wow-forever/quests/65604/
+    [65610]={20,27,0,0,"ffffffffffffffff","Wish You Were Here",2,0}, -- https://questing.wiki/wow-forever/quests/65610/
+    [97178]={60,60,0,0,"ffffffffffffffff","Ott of Tarren Mill",2,0}, -- https://questing.wiki/wow-forever/quests/97178/
+    [97185]={60,60,0,81,"ffffffffffffffff","Justice and Retribution",2,0}, -- https://questing.wiki/wow-forever/quests/97185/
+    [97186]={60,60,0,0,"ffffffffffffffff","Manna-Enriched Horse Feed",2,0}, -- https://questing.wiki/wow-forever/quests/97186/
     -- Exact complete faction-specific quest families, not zone-wide assumptions.
     -- https://questing.wiki/wow-forever/quests/series/5249/
     [5249]={53,56,361,0,"55155555b1354c4d","To Winterspring!",1},
@@ -6957,6 +7652,11 @@ local forecastQuestSide71619={
     [79008]={14,22,40,0,"55155555b1354c4d","... and that note you found",1}, -- https://questing.wiki/wow-forever/quests/79008/
     [79963]={35,40,0,81,"55155555b1354c4d","By The Light's Grace",1}, -- https://questing.wiki/wow-forever/quests/79963/
     [79970]={35,40,0,0,"55155555b1354c4d","Aeonas the Vindicated",1}, -- https://questing.wiki/wow-forever/quests/79970/
+    [7667]={58,60,0,0,"ffffffffffffffff","Material Assistance",2}, -- https://questing.wiki/wow-forever/quests/7667/
+    [7668]={58,60,0,81,"ffffffffffffffff","The Darkreaver Menace",2}, -- https://questing.wiki/wow-forever/quests/7668/
+    [8258]={58,60,0,81,"ffffffffffffffff","The Darkreaver Menace",2}, -- https://questing.wiki/wow-forever/quests/8258/
+    [8259]={58,60,0,0,"ffffffffffffffff","A More Fitting Reward",2}, -- https://foreverchanges.pro/quest/8259/a-more-fitting-reward
+    [97168]={58,60,0,0,"55155555b1354c4d","Material Assistance",1}, -- https://questing.wiki/wow-forever/quests/97168/
     [97169]={58,60,0,81,"ffffffffffffffff","The Darkreaver Menace",1}, -- https://questing.wiki/wow-forever/quests/97169/
 }
 -- Explicit class requirements from the public Forever quest identity pages
@@ -6966,6 +7666,19 @@ local forecastQuestSide71619={
 -- pickup authority, quest markers, or class training walkthrough state.
 -- Never infer from the title of a quest or from the class category alone.
 -- Reuse the same exact faction receipt in cold browsing and ranked census.
+-- Scholomance: the two exact Horde Darkreaver variants represent
+-- alternative rewards for one summon, not two prospective XP payouts.
+-- This is an accounting identity only, never a pickup or an offer rule.
+-- https://questing.wiki/wow-forever/quests/7668/
+-- https://questing.wiki/wow-forever/quests/8258/
+function AT.GetLevelGuideDarkreaverAlternative(q,d,build)
+    if not (build==71619 and (q==7668 or q==8258) and type(d)=="table"
+        and d[1]==58 and d[2]==60 and d[3]==0 and d[4]==81 and d[5]=="ffffffffffffffff"
+        and d[6]==7 and d[7]==2 and d[8]==0 and d[9]=="The Darkreaver Menace"
+        and type(d[10])=="table" and #d[10]==1 and type(d[10][1])=="table"
+        and #d[10][1]==3 and d[10][1][1]==2 and d[10][1][2]==18880 and d[10][1][3]==1) then return end
+    return q==8258 and 1 or 2
+end
 function AT.GetLevelGuideExactForecastFaction(q,d,build)
     local clan=AT.GetLevelGuideCentaurForecastRule(q,d,build)
     if clan and clan[11]>0 then return clan[11] end
@@ -6976,9 +7689,22 @@ function AT.GetLevelGuideExactForecastFaction(q,d,build)
     if neutral and neutral.side then return neutral.side end
     local hordeField=AT.GetLevelGuideHordeFieldHandoffForecast(q,d,build)
     if hordeField and hordeField[12]~=nil then return 2 end
+    local child=AT.GetLevelGuideZoneChildCensusIdentity(q,d,build)
+    if child and child[11]>0 then return child[11] end -- neutral child census does not invent a forecast faction
     local row=build==71619 and forecastQuestSide71619[q]
     if row and d and d[1]==row[1] and d[2]==row[2] and d[3]==row[3]
-        and d[4]==row[4] and d[5]==row[5] and d[9]==row[6] then return row[7] end
+        and d[4]==row[4] and d[5]==row[5] and d[9]==row[6] and (row[8]==nil or d[8]==row[8]) then
+        if row[8]~=nil then
+            local version,reported=safe(GetBuildInfo)
+            if version~="1.60.1" or (reported~=71619 and reported~="71619") then return end
+            if row[9]~=nil then
+                local work=d[10]
+                if type(work)~="table" or #work~=1 or type(work[1])~="table" or #work[1]~=3
+                    or work[1][1]~=2 or work[1][2]~=row[9] or work[1][3]~=1 then return end
+            end
+        end
+        return row[7]
+    end
 end
 local forecastQuestClass={
     [1501]={10,11,0,0,"ffffffffffffffff","Creature of the Void",9}, -- https://www.wowhead.com/forever/quest=1501/creature-of-the-void
@@ -7188,13 +7914,38 @@ do
         return r
     end
 end
+-- The exact three inherited Colossus deliveries historically require
+-- the time-limited AQ gate event. Blizzard's current Forever raid notice
+-- announces Barrow Deeps, Hyjal Summit and Onyxia, not an AQ date.
+-- Do not infer an event's status from this client catalog or name alone:
+-- require positive present-character native offer/held evidence instead.
+-- https://www.wowhead.com/classic/news/the-ten-hour-war-time-limited-opening-of-ahnqiraj-event-317211
+-- https://worldofwarcraft.blizzard.com/en-us/news/24320506/world-of-warcraft-forever-raids-now-live
+do
+    local colossus={
+        [8857]={"Secrets of the Colossus - Ashi",21534},
+        [8858]={"Secrets of the Colossus - Regal",21535},
+        [8859]={"Secrets of the Colossus - Zora",21533},
+    }
+    function AT.GetLevelGuideColossusEventIdentity(q,d,build)
+        local r=build==71619 and colossus[q]
+        if not (r and d and d[1]==51 and d[2]==60 and d[3]==1377 and d[4]==0
+            and d[5]=="ffffffffffffffff" and d[6]==7 and d[7]==1 and d[8]==0
+            and d[9]==r[1] and type(d[10])=="table" and #d[10]==1
+            and type(d[10][1])=="table" and #d[10][1]==3
+            and d[10][1][1]==2 and d[10][1][2]==r[2] and d[10][1][3]==1) then return end
+        local version,reported=safe(GetBuildInfo)
+        return version=="1.60.1" and (reported==71619 or reported=="71619") or nil
+    end
+end
 -- Source-signed rank rules must not degrade into generic XP/time when an
 -- actual native row contradicts their exact title or difficulty. This gate
 -- affects the passive ranked census only; native quest UI and routing remain
 -- independent. No translated or catalog-filled title counts as native proof.
 function AT.RequiresLevelGuideSignedRankIdentity(q,d,build)
     if not d then return false end
-    return not not (AT.GetLevelGuideUnassignedIncursionForecast(q,d,build)
+    return not not (AT.GetLevelGuideColossusEventIdentity(q,d,build)
+        or AT.GetLevelGuideUnassignedIncursionForecast(q,d,build)
         or AT.GetLevelGuideHordeFieldHandoffForecast(q,d,build)
         or AT.GetLevelGuideAllianceFieldForecast(q,d,build)
         or AT.GetLevelGuideAllianceStoryForecast(q,d,build)
@@ -7247,6 +7998,7 @@ function AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,f
         if support and support.supportParent and d[6]==0 then return false end
         if support and support.legacyBFD and not nativeProof then return false end
         if AT.GetLevelGuideUnassignedIncursionForecast(q,d,71619) and not nativeProof then return false end
+        if AT.GetLevelGuideColossusEventIdentity(q,d,71619) and nativeProof~=true then return false end
         local neutral=AT.GetLevelGuideNeutralStoryForecast(q,d,71619)
         if neutral and (neutral.noXP and d[6]==0 or neutral.nativeOnly and not nativeProof
             or neutral.rankRace~=nil and race~=neutral.rankRace

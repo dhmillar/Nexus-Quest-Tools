@@ -3781,8 +3781,8 @@ local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified
     if routeStatus=="routed" and mapRoute and mapRoute.path and mapRoute.path.swApproach then
         setHudLabel(meter.label,"APPROACH ONLY");meter:Show();return
     end
-    if watchedSwitch.bearing and call(watchedSwitch.bearing.current)==true then
-        setHudLabel(meter.label,"DIRECT BEARING");setHudLabel(meter.turnCue,"NO WALK ROUTE");meter.turnCue:Show();meter.turnCueVisible=true;meter:Show();return
+    if routeStatus=="unreachable" or routeStatus=="offmesh" then
+        setHudLabel(meter.label,"NO WALK ROUTE");meter:Show();return
     end
     if routeStatus=="loading" then setHudLabel(meter.label,"TARGET LOADING");meter:Show();return end
     if routeStatus=="objective_missing" then setHudLabel(meter.label,"TARGET UNAVAILABLE");meter:Show();return end
@@ -4494,67 +4494,10 @@ if scopeWaypoint and d.origin.map==1457 and d.rawPlayerChart==1457
 end
 end
 
-function watchedSwitch.directBearing(d,scale,xLimit,yLimit,mask,waitStable)
-    local function refuse() if waitStable then watchedSwitch.bearingFailure=nil end end
-    if not d or not d.origin or not finite(d.w) or not finite(d.h) or call(IsInInstance)~=false
-        or call(IsIndoors)~=false or call(AT.GetWalkingTravelSuspension)~=nil
-        or AT.CanShowLayeredDirectionOnly and call(AT.CanShowLayeredDirectionOnly)~=true then refuse();return end
-    local snap=call(AT.CaptureActiveNavigationTarget,d.origin.map)
-    if not snap or snap.id~=d.quest or snap.source~=selectionSource or call(snap.current)~=true then refuse();return end
-    local p=d.selected
-    if not p then p=snap.candidates and snap.candidates[1] end
-    if not p or p.map~=d.origin.map or not frac(p.x,p.y) then refuse();return end
-    local matched=false
-    for _,v in ipairs(snap.candidates or {}) do if v.map==p.map and v.x==p.x and v.y==p.y then matched=true;break end end
-    if not matched then watchedSwitch.bearingFailure=nil;return end
-    if waitStable then
-    local now=call(GetTime)
-    local failure=watchedSwitch.bearingFailure
-    if not finite(now) then return end
-    if not failure or failure.key~=snap.requestID or failure.quest~=d.quest or failure.source~=selectionSource
-        or failure.map~=p.map or failure.x~=p.x or failure.y~=p.y or failure.phase~=snap.phase
-        or failure.reason~=routeStatus or failure.side~=routeFaction() or failure.character~=AT.char
-        or failure.settings~=AT.db or failure.maps~=C_Map or now<failure.at
-        or ((d.origin.x-failure.ox)*d.w)^2+((d.origin.y-failure.oy)*d.h)^2>16^2 then
-        watchedSwitch.bearingFailure={key=snap.requestID,quest=d.quest,source=selectionSource,
-            map=p.map,x=p.x,y=p.y,phase=snap.phase,reason=routeStatus,side=routeFaction(),
-            character=AT.char,settings=AT.db,maps=C_Map,at=now,ox=d.origin.x,oy=d.origin.y}
-        return
-    end
-    if now-failure.at<1.25 then return end
-    end
-    local a={map=d.origin.map,x=d.origin.x,y=d.origin.y}
-    local b={map=p.map,x=p.x,y=p.y}
-    local yards=math.sqrt(((b.x-a.x)*d.w)^2+((b.y-a.y)*d.h)^2)
-    if AT.IsFactionWalkSegmentSafe and call(AT.IsFactionWalkSegmentSafe,a,b)~=true then refuse();return end
-    if not finite(yards) or yards<.5 then refuse();return end
-    local function current()
-        if call(snap.current)~=true or call(IsIndoors)~=false or call(IsInInstance)~=false or call(C_Map.GetBestMapForUnit,"player")~=a.map or call(AT.GetWalkingTravelSuspension)~=nil
-            or AT.CanShowLayeredDirectionOnly and call(AT.CanShowLayeredDirectionOnly)~=true then return false end
-        local q=call(C_Map.GetPlayerMapPosition,a.map,"player")
-        local u,v=call(q and q.GetXY,q)
-        return frac(u,v) and (u-a.x)^2+(v-a.y)^2<=.00005^2
-            and (not AT.IsFactionWalkSegmentSafe or call(AT.IsFactionWalkSegmentSafe,a,b)==true)
-    end
-    if not current() then refuse();return end
-    local bearing={quest=d.quest,selected=b,bearing=true,origin=a,current=current}
-    watchedSwitch.bearing=bearing;mapRoute=bearing;distanceSource="direct bearing only (no walking route)"
-    if scale and d.minimapProjection then
-        local x,y=relative(d,b.x,b.y)
-        local A,B,C,E=clipMini(0,0,x,y,xLimit,yLimit,mask)
-        if A then
-            local used=0
-            for i=0,5 do
-                local u,v=i/6,(i+.48)/6
-                local l=lineFor(used+1)
-                l:SetColorTexture(.42,.65,.94,.78);l.autoTrackGlow:Hide()
-                place(l,(A+(C-A)*u)*scale,(B+(E-B)*u)*scale,(A+(C-A)*v)*scale,(B+(E-B)*v)*scale)
-                used=used+1
-            end
-            clearLines(used+1)
-            if current() then frame:Show() else hide() end
-        end
-    end
+-- No straight-line fallback: an unproved walking route must stay
+-- hidden. Retain a harmless internal entry point for stale local callers.
+function watchedSwitch.directBearing()
+    watchedSwitch.bearing,watchedSwitch.bearingFailure=nil,nil
 end
 local function draw(diagnostic)
     watchedSwitch.emptyCredit=nil
@@ -4809,9 +4752,9 @@ local function draw(diagnostic)
         painted=nil
         hide()
         watchedSwitch.paintCityApproach(d)
-        if not watchedSwitch.cityApproach and (routeStatus=="unreachable" or routeStatus=="offmesh") then
-            watchedSwitch.directBearing(d,minimapScale,xLimit,yLimit,minimapMask,true)
-        else watchedSwitch.bearingFailure=nil end
+        -- Only verified approach geometry may be drawn without a full
+        -- walking path. An unreachable/offmesh goal has no route line.
+        watchedSwitch.bearingFailure=nil
         call(AT.NoteGenericApproachFailure,quest,selectionSource,d.selected,routeStatus)
         call(AT.NoteRouteNavigationResult,quest,d.origin.map,selectionSource,routeStatus=="floor_unknown" and "layer_mismatch" or routeStatus)
         if pinOwner and routeStatus=="hostile_settlement" and d.rawPlayerChart==d.origin.map
@@ -5037,12 +4980,33 @@ local function updateStockQuestArrow()
     end
 end
 
-refresh=function(periodic,diagnostic)
-    if refreshing then return end
+-- Route painting may encounter a temporarily unavailable native region or
+-- callback. Withdraw only the failed display; keep the solver and native
+-- navigation owner intact for the next ordinary paced reconciliation.
+function padOpenWake.routePaintFailed(err)
+    refreshing=nil
+    padOpenWake.taxiIdle=nil
+    painted,mapRoute,travelDetail,metadata=nil,nil,nil,nil
+    routeStatus,distanceSource="position",nil
+    dunemaulDisplayMuted=nil
+    if ordinary(err) and type(err)=="string" then drawFailure=err:sub(1,140) end
+    local function withdrawOwn(widget)
+        if not widget then return end
+        call(function() widget:Hide() end)
+        -- A refusing own-region hide must not leave a stale route visible.
+        -- This is the existing alpha property of our own painter only.
+        if call(function() return widget:IsShown() end)~=false then
+            call(function() widget:SetAlpha(0) end)
+        end
+    end
+    withdrawOwn(frame);withdrawOwn(meter)
+    call(AT.HideWorldQuestRoute,"position unavailable")
+    call(AT.UpdateVisibleRouteModeLease,nil,padOpenWake.stockChartProof)
+end
+function padOpenWake.refreshBody(periodic,diagnostic)
     if padOpenWake.pending then padOpenWake.clear() end
-    refreshing=true
     lastRefreshAt=call(GetTime)
-    local perf=AT.PerfBegin and AT.PerfBegin()
+    local perf=call(AT.PerfBegin)
     distanceSource,drawFailure,watchedSwitch.travelCardDraw=nil,nil,nil
     local ok,err,blockedOwner,blockedEpoch,blockedPin = pcall(draw,diagnostic)
     local cardDraw=ok and watchedSwitch.travelCardDraw
@@ -5057,7 +5021,7 @@ refresh=function(periodic,diagnostic)
     local mute=routeStatus=="routed" and selectionSource=="selected" and statusQuest==5863
         and not (scopeTurnIn or scopeGuide or scopeWaypoint) and mapRoute
         and call(AT.IsDunemaulDisplayMuted,mapRoute.path)==true or false
-    if mute~=(dunemaulDisplayMuted==true) then
+    if dunemaulDisplayMuted==nil or mute~=(dunemaulDisplayMuted==true) then
         dunemaulDisplayMuted=mute
         if frame then frame:SetAlpha(mute and 0 or 1) end
         if meter then meter:SetAlpha(mute and 0 or 1) end
@@ -5110,9 +5074,93 @@ refresh=function(periodic,diagnostic)
     end
     swNotice.watchBoarding(routeStatus=="routed" and currentPath and currentPath.sw71542
         and mapRoute and rawequal(mapRoute.path,currentPath) or false)
-    if perf then AT.PerfEnd("Quest route",perf) end
+    if perf then call(AT.PerfEnd,"Quest route",perf) end
+end
+-- Current Forever has a separate flight timer/travel coordinator. Once
+-- the ordinary route renderer has positively withdrawn walking ink on a
+-- taxi, there is nothing to solve, trim or repaint every .3s. Retain an
+-- exact native ride receipt for cheap poll-time checks; all explicit and
+-- native event refreshes still execute normally, and landing/host/zone
+-- changes fall through immediately. The legacy surveyed taxi receipts
+-- are deliberately outside this current-build optimization.
+function padOpenWake.taxiBuild()
+    local version,build=call(GetBuildInfo)
+    return ordinary(version) and ordinary(build) and version=="1.60.1"
+        and (build=="71619" or build==71619)
+end
+function padOpenWake.airborneState()
+    local taxi=call(UnitOnTaxi,"player")
+    if not ordinary(taxi) then return end
+    if taxi==true then return "taxi" end
+    local flying=call(IsFlying)
+    if not ordinary(flying) then return end
+    if taxi==false and flying==true then return "flight" end
+    if taxi==false and flying==false then return "ground" end
+end
+function padOpenWake.captureTaxiIdle()
+    local mode=padOpenWake.airborneState()
+    local old=padOpenWake.taxiMemoryRide
+    if mode=="ground" or not padOpenWake.taxiBuild() then
+        padOpenWake.taxiIdle,padOpenWake.taxiMemoryRide=nil,nil
+        return
+    end
+    if (mode~="taxi" and mode~="flight") or (routeStatus~="not_walking" and routeStatus~="no_quest")
+        or painted or mapRoute or not AT.char or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false then
+        padOpenWake.taxiIdle=nil;return
+    end
+    local maps=C_Map
+    if not ordinary(maps) or type(maps)~="table" or not ordinary(Minimap) or not ordinary(WorldMapFrame) then
+        padOpenWake.taxiIdle=nil;return
+    end
+    local chart=call(maps.GetBestMapForUnit,"player")
+    local now,guid=call(GetTime),call(UnitGUID,"player")
+    if not finite(chart) or not finite(now) or not ordinary(guid) or type(guid)~="string" or guid=="" then
+        padOpenWake.taxiIdle=nil;return
+    end
+    if not old or old.guid~=guid or old.owner~=AT.char or old.settings~=AT.db or old.mode~=mode then
+        -- The ordinary renderer has just cancelled the walking solve.
+        -- Release only derived walking state/caches, once per ride.
+        currentPath=nil
+        call(AT.ReleaseCaveWalkingCaches)
+        call(AT.ReleaseBundledWalkingCaches)
+        padOpenWake.taxiMemoryRide={guid=guid,owner=AT.char,settings=AT.db,mode=mode}
+    end
+    local open=WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)
+    if not ordinary(open) then padOpenWake.taxiIdle=nil;return end
+    padOpenWake.taxiIdle={at=now,guid=guid,owner=AT.char,settings=AT.db,maps=maps,chart=chart,
+        taxi=UnitOnTaxi,flying=IsFlying,mode=mode,readChart=maps.GetBestMapForUnit,nav=AT.GetWalkingNavigationID,
+        mini=Minimap,world=WorldMapFrame,visible=open==true,
+        status=routeStatus,quest=statusQuest,source=selectionSource}
+end
+function padOpenWake.taxiIdleCurrent()
+    local r=padOpenWake.taxiIdle
+    if not r or eventPending or refreshing or padOpenWake.pending or not padOpenWake.taxiBuild()
+        or not ordinary(C_Map) or not ordinary(Minimap) or not ordinary(WorldMapFrame)
+        or not rawequal(r.owner,AT.char) or not rawequal(r.settings,AT.db)
+        or not rawequal(r.maps,C_Map) or not rawequal(r.taxi,UnitOnTaxi) or not rawequal(r.flying,IsFlying)
+        or not rawequal(r.readChart,C_Map and C_Map.GetBestMapForUnit)
+        or not rawequal(r.nav,AT.GetWalkingNavigationID)
+        or not rawequal(r.mini,Minimap) or not rawequal(r.world,WorldMapFrame)
+        or r.status~=routeStatus or r.quest~=statusQuest or r.source~=selectionSource
+        or painted or mapRoute then return false end
+    local mode=padOpenWake.airborneState()
+    local guid,chart=call(UnitGUID,"player"),call(r.readChart,"player")
+    if mode~=r.mode or not ordinary(guid) or guid~=r.guid
+        or not finite(chart) or chart~=r.chart then return false end
+    local open=WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)
+    if not ordinary(open) then return false end
+    local visible=open==true
+    local now=call(GetTime)
+    return visible==r.visible and finite(now) and now>=r.at and now-r.at<(visible and 1.5 or 5)
+end
+refresh=function(periodic,diagnostic)
+    if refreshing then return end
+    refreshing=true
+    local ok,err=pcall(padOpenWake.refreshBody,periodic,diagnostic)
     refreshing=nil
+    if not ok then padOpenWake.routePaintFailed(err);return end
     call(AT.UpdateVisibleRouteModeLease,periodic==true and mapRoute or nil,padOpenWake.stockChartProof)
+    call(padOpenWake.captureTaxiIdle)
 end
 
 local function enabled()
@@ -5124,6 +5172,7 @@ local function wantRoute()
 end
 
 stopRoute=function()
+    padOpenWake.taxiIdle,padOpenWake.taxiMemoryRide=nil,nil
     swNotice.watchBoarding(false)
     if AT.RevokeSW71542 then AT.RevokeSW71542() end
     watchedSwitch.emptyCredit=nil
@@ -5135,6 +5184,7 @@ stopRoute=function()
     if AT.ResetNativeWaypointArrival then AT.ResetNativeWaypointArrival() end
     if AT.CancelQuestWalking then AT.CancelQuestWalking() end
     if AT.ReleaseBundledWalkingCaches then AT.ReleaseBundledWalkingCaches() end
+    call(AT.ReleaseCaveWalkingCaches)
     currentPath,cursor,projected,currentProjectionMap=nil,nil,nil,nil
     arrival,scopeQuest,scopeTurnIn,scopeGuide,scopeWaypoint,positionLost=nil,nil,nil,nil,nil,nil
     painted,trimSegment,trimFraction,taskArrivalAt,projectionWaitAt=nil,nil,nil,nil,nil
@@ -5157,6 +5207,9 @@ stopRoute=function()
 end
 
 local function routeDelay()
+    -- Lightweight positive taxi-state/landing check; the full walking
+    -- renderer is not needed on every in-flight tick.
+    if padOpenWake.taxiIdle then return .5 end
     -- The child-only sample requires a full origin check. Keep the normal
     -- full-refresh period instead of running that proof on fast minimap ticks.
     if painted and painted.minimapData and painted.minimapData.microOrigin then return refreshPeriod end
@@ -5475,6 +5528,7 @@ function padOpenWake.chartHookChanged(map)
 end
 
 local function pulseRoute()
+    if padOpenWake.taxiIdleCurrent() then return end
     -- A native selection event may have a proved replacement queued for
     -- this same frame. Let the ordinary poll use that receipt before it
     -- retires the old snapshot; it still runs the normal reconciliation.
@@ -5518,7 +5572,8 @@ local function tick(_,dt)
     -- for third-party pins; native selections wake immediately on events.
     if elapsed<routeDelay() then return end
     elapsed=0
-    pulseRoute()
+    local ok,err=pcall(pulseRoute)
+    if not ok then padOpenWake.routePaintFailed(err) end
 end
 
 function padOpenWake.cancelRouteTimer()
@@ -5540,7 +5595,10 @@ local function queuePoll()
         if not routeTimer then ticket.early=true;return end
         padOpenWake.routePollTicket,routeTimer=nil,nil
         if not routePolling or not wantRoute() then return end
-        pulseRoute()
+        local ok,err=pcall(pulseRoute)
+        if not ok then padOpenWake.routePaintFailed(err) end
+        -- Native failure cannot strand the sole route-poll mechanism.
+        -- queuePoll rechecks the current settings and generation itself.
         queuePoll()
     end)
     local cancel=ok and ordinary(timer) and timer and call(function()return timer.Cancel end)

@@ -13,6 +13,7 @@ local function call(fn,...)
 end
 local pending, active, completeLog, scanned={}, {}, false, false
 local scanOwner
+local badgeObserverCurrent
 local visibleButtons, layoutHooks=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
 local badgeLayout=setmetatable({},{__mode="k"})
 local painted=setmetatable({},{__mode="k"})
@@ -197,7 +198,8 @@ function AT.GetLeftoverQuestBagHint(bag,slot)
     if not id(current) or current~=item or not inactiveBagQuestInfo(bag,slot) then return end
     current=call(C_Container.GetContainerItemID,bag,slot)
     if not id(current) or current~=item or not enabled() or not scanned
-        or not rawequal(scanOwner,AT.char) or active[item] then return end
+        or not rawequal(scanOwner,AT.char) or active[item]
+        or not badgeObserverCurrent or not badgeObserverCurrent() then return end
     return quest,item,reviewOnly and "review" or "turned-in"
 end
 -- Verified item relationship only. Do not feed this into the trash classifier:
@@ -635,14 +637,16 @@ end
 function AT.RefreshQuestLeftoverBadges()
     refreshButtons()
 end
-local hookedTooltips=setmetatable({},{__mode="k"})
 local hookedFrames=setmetatable({},{__mode="k"})
 local methodHooks=setmetatable({},{__mode="k"})
 -- Hook a late native or adapter method when the actual function appears
 -- or changes, independently of the frame's show/hide scripts. Ignore
 -- superseded post-hooks if an addon wraps the previously hooked method.
-local function hookCurrent(host,method,callback)
-    if not clean(host) or not host or not unlocked() or type(hooksecurefunc)~="function" then return end
+local function hookCurrent(host,method,callback,tooltip)
+    -- The stock tooltip already used a read-only secure post-hook in combat.
+    -- Only bag layout hooks require an ordinary unlocked state.
+    if not clean(host) or not host or (not tooltip and not unlocked())
+        or type(hooksecurefunc)~="function" then return end
     local function readMethod()
         local fn=call(function() return host[method] end)
         if isa(fn,"function") then return fn end
@@ -658,9 +662,13 @@ local function hookCurrent(host,method,callback)
         local current=methods[method]
         if current and current.token==token and current.method and rawequal(readMethod(),current.method) then callback(...) end
     end
-    if pcall(hooksecurefunc,host,method,after) then
-        methods[method]={token=token,method=readMethod()}
-        return true
+    local ok,result=pcall(hooksecurefunc,host,method,after)
+    if ok and clean(result) and (result==nil or result==true) then
+        local current=readMethod()
+        if current then
+            methods[method]={token=token,method=current}
+            return true
+        end
     end
 end
 local function hookBagFrame(frame)
@@ -684,9 +692,7 @@ end
 local function installHooks()
     if not AT.db or AT.db.enabled==false then return end
     local tip=GameTooltip
-    if hooksecurefunc and tip and type(tip.SetBagItem)=="function" and not hookedTooltips[tip] then
-        hookedTooltips[tip]=pcall(hooksecurefunc,tip,"SetBagItem",hint)
-    end
+    if tip then hookCurrent(tip,"SetBagItem",hint,true) end
     if not enabled() then return end
     hookBagFrame(_G.ContainerFrameCombinedBags)
     for i=1,(NUM_CONTAINER_FRAMES or 13) do hookBagFrame(_G["ContainerFrame"..i]) end
@@ -705,21 +711,64 @@ local function installHooks()
 end
 local observer,eventMode,scheduled,settlement
 local generation=0
+local observerHandler,pump,stopPump
+local eventReceipts={}
+local handlerReceipt=false
 local badgeEvents={"QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","BAG_UPDATE_DELAYED"}
 local tooltipEvents={"BAG_OPEN","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","ADDON_LOADED"}
+local function acceptedWrite(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and clean(result) and (result==nil or result==true)
+end
+local function registered(event)
+    if type(observer.IsEventRegistered)~="function" then return eventReceipts[event],false end
+    local result=call(observer.IsEventRegistered,observer,event)
+    if isa(result,"boolean") then return result,true end
+    return nil,true
+end
+local function handlerCurrent()
+    if type(observer.GetScript)~="function" then return handlerReceipt end
+    local fn=call(observer.GetScript,observer,"OnEvent")
+    return clean(fn) and fn==observerHandler
+end
+badgeObserverCurrent=function()
+    if not observer or eventMode~="marks" or not handlerCurrent() then
+        completeLog,scanned=false,false
+        return false
+    end
+    -- Check only potential discard-related classifications. A dropped
+    -- subscription cannot make a previously scanned census authoritative.
+    for _,event in ipairs(badgeEvents) do
+        if registered(event)~=true then completeLog,scanned=false,false;return false end
+    end
+    return true
+end
+local function setRegistration(event,want)
+    local current,readback=registered(event)
+    if current==want then eventReceipts[event]=want;return end
+    local accepted=acceptedWrite(want and observer.RegisterEvent or observer.UnregisterEvent,observer,event)
+    if readback then
+        current=registered(event)
+        if current==want then eventReceipts[event]=want else eventReceipts[event]=nil end
+    elseif accepted then eventReceipts[event]=want
+    else eventReceipts[event]=nil end
+end
 local function observe()
     if not observer then return end
     local mode=enabled() and "marks" or AT.db and AT.db.enabled~=false and "links" or "off"
-    if mode==eventMode then return end
-    eventMode=mode
-    scheduled,settlement=nil,nil
-    generation=generation+1
-    for _,event in ipairs(badgeEvents) do
-        pcall(mode=="marks" and observer.RegisterEvent or observer.UnregisterEvent,observer,event)
+    if mode~=eventMode then
+        eventMode=mode
+        scheduled,settlement=nil,nil
+        generation=generation+1
+        if stopPump then stopPump() end
     end
-    for _,event in ipairs(tooltipEvents) do
-        pcall(mode~="off" and observer.RegisterEvent or observer.UnregisterEvent,observer,event)
+    if not handlerCurrent() and observerHandler then
+        handlerReceipt=acceptedWrite(observer.SetScript,observer,"OnEvent",observerHandler)
     end
+    for _,event in ipairs(badgeEvents) do setRegistration(event,mode=="marks") end
+    for _,event in ipairs(tooltipEvents) do setRegistration(event,mode~="off") end
+    if stopPump then stopPump() end
 end
 function AT.RefreshQuestLeftovers()
     observe()
@@ -733,33 +782,114 @@ function AT.GetQuestBagMarkStatus()
     local covered=completeLog and "quest-log coverage verified" or "quest-log coverage not verified"
     return "Bag marks: "..(enabled() and "enabled" or "disabled").."; "..covered.."; "..shown.." visible badges."
 end
+local function ordinaryClock()
+    local t=call(GetTime)
+    if isa(t,"number") and t>=0 and t<math.huge then return t end
+end
+local function getTicket(settle)if settle then return settlement end;return scheduled end
+local function setTicket(settle,ticket)if settle then settlement=ticket else scheduled=ticket end end
+local pumpElapsed=0
+stopPump=function()
+    if scheduled or settlement or not observer or not pump then return end
+    if type(observer.GetScript)=="function" then
+        local ok,current=pcall(observer.GetScript,observer,"OnUpdate")
+        if ok and clean(current) and current==pump then acceptedWrite(observer.SetScript,observer,"OnUpdate",nil) end
+    end
+    pumpElapsed=0
+end
+local function refreshFromEvent()
+    if not pcall(AT.RefreshQuestLeftovers) then
+        completeLog,scanned=false,false
+        for _,mark in pairs(painted) do hideMark(mark) end
+    end
+end
+local function deliver(settle,ticket)
+    if getTicket(settle)~=ticket then return end
+    setTicket(settle,nil)
+    if generation==ticket.generation and enabled() and rawequal(AT.char,ticket.owner) then
+        refreshFromEvent()
+    end
+    stopPump()
+end
+pump=function(_,elapsed)
+    if not scheduled and not settlement then return end
+    local current=call(observer.GetScript,observer,"OnUpdate")
+    if not clean(current) or current~=pump then return end
+    if not enabled() then scheduled,settlement=nil,nil;stopPump();return end
+    if not isa(elapsed,"number") or elapsed<0 or elapsed>=math.huge then return end
+    pumpElapsed=pumpElapsed+elapsed
+    if pumpElapsed<.1 then return end
+    pumpElapsed=0
+    local now=ordinaryClock()
+    for _,settle in ipairs({false,true})do
+        local ticket=getTicket(settle)
+        if ticket then
+            if generation~=ticket.generation or not rawequal(AT.char,ticket.owner) or not now or not ticket.started or now<ticket.started then
+                setTicket(settle,nil)
+            elseif now>=ticket.due+(ticket.native and .25 or 0) then deliver(settle,ticket) end
+        end
+    end
+    stopPump()
+end
+local function armPump()
+    if not observer or type(observer.GetScript)~="function" then return false end
+    local ok,current=pcall(observer.GetScript,observer,"OnUpdate")
+    if not ok or not clean(current) or current~=nil and current~=pump then return false end
+    if current~=pump then acceptedWrite(observer.SetScript,observer,"OnUpdate",pump) end
+    ok,current=pcall(observer.GetScript,observer,"OnUpdate")
+    return ok and clean(current) and current==pump
+end
+local lastImmediate
 local function queueBadgeRefresh(settle)
-    local function get() if settle then return settlement end;return scheduled end
-    local function set(ticket) if settle then settlement=ticket else scheduled=ticket end end
-    if get() then return end
-    local stamp=generation
+    local now=ordinaryClock()
+    local prior=getTicket(settle)
+    if prior then
+        -- If the optional frame watchdog was lost, an ordinary event can
+        -- still retire an overdue receipt. Never reset an in-flight scan.
+        if now and prior.started and (now<prior.started or now-prior.started>=(settle and .9 or .6)) then
+            setTicket(settle,nil)
+        else return end
+    end
+    local function newTicket()
+        return {generation=generation,owner=AT.char,started=now,due=now and now+(settle and .3 or 0)}
+    end
     local function arm(fn,needsCancel)
         if type(fn)~="function" then return false end
-        local ticket,arming={},true
-        set(ticket)
+        local ticket=newTicket()
+        setTicket(settle,ticket)
         local ok,result=pcall(fn,settle and .3 or 0,function()
-            if get()~=ticket then return end
-            set(nil)
-            if not arming and generation==stamp and enabled() then AT.RefreshQuestLeftovers() end
+            if getTicket(settle)~=ticket then return end
+            if ticket.native==nil then ticket.premature=true;return end
+            if ticket.native~=true then return end
+            local t=ordinaryClock()
+            if ticket.due and (not t or t<ticket.started or t<ticket.due) then return end
+            deliver(settle,ticket)
         end)
-        arming=false
-        if get()~=ticket then return true end
-        if ok and clean(result) and result~=false then
-            if not needsCancel then return true end
-            local valid,canCancel=pcall(function()return result and type(result.Cancel)=="function" end)
-            if valid and canCancel then return true end
-        end
-        set(nil)
+        local valid,canCancel=pcall(function()
+            return ok and clean(result) and result and type(result.Cancel)=="function"
+        end)
+        ticket.native=ok and clean(result) and not ticket.premature and
+            (needsCancel and valid and canCancel==true or not needsCancel and (result==nil or result==true))
+        if ticket.native then if now then armPump() end;return true end
+        setTicket(settle,nil)
+        if needsCancel and valid and canCancel==true then pcall(result.Cancel,result) end
         return false
     end
-    if C_Timer then
-        if not arm(C_Timer.After,false) then arm(C_Timer.NewTimer,true) end
-    elseif not settle and generation==stamp and enabled() then AT.RefreshQuestLeftovers() end
+    if C_Timer and (arm(C_Timer.After,false) or arm(C_Timer.NewTimer,true)) then return end
+    local ticket=newTicket();ticket.native=false
+    if now then
+        setTicket(settle,ticket)
+        if armPump() then return end
+        setTicket(settle,nil)
+    end
+    -- Both timer providers and the owned frame can be unavailable. A
+    -- bounded immediate census is safe for the generic invalidation;
+    -- a delayed turn-in is never guessed when native data is still active.
+    if not settle and enabled() and (not lastImmediate or now and (now<lastImmediate or now-lastImmediate>=.2)) then
+        lastImmediate=now or lastImmediate or 0
+        refreshFromEvent()
+    end
+    stopPump()
 end
 function AT.InitQuestLeftovers()
     if observer then return end
@@ -771,9 +901,11 @@ function AT.InitQuestLeftovers()
         end
     end
     observer=CreateFrame("Frame")
-    observer:SetScript("OnEvent",function(_,event,qid,isReplay)
-        if eventMode=="off" or not AT.db or AT.db.enabled==false then return end
+    observerHandler=function(_,event,qid,isReplay)
+        if eventMode=="off" or not AT.db or AT.db.enabled==false
+            or not handlerCurrent() or registered(event)~=true then return end
         if not enabled() then
+            observe()
             -- Quest links in bag tooltips are independent of badge checks.
             -- Discover a late tooltip without running a census or painting.
             if event=="BAG_OPEN" or event=="PLAYER_REGEN_ENABLED"
@@ -782,14 +914,14 @@ function AT.InitQuestLeftovers()
         end
         if event=="QUEST_TURNED_IN" then remember(qid)
         elseif event=="QUEST_REMOVED" and clean(isReplay) and (isReplay==nil or isReplay==false) then remember(qid,true) end
-        for _,mark in pairs(painted) do mark:Hide() end
+        for _,mark in pairs(painted) do hideMark(mark) end
         completeLog,scanned=false,false
         queueBadgeRefresh(false)
         -- A turn-in/removal can arrive after a generic zero-delay scan
         -- is already queued, while native bag metadata still says active.
         -- Coalesce a separate bounded settlement regardless of that scan.
         if event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN" then queueBadgeRefresh(true) end
-    end)
+    end
     AT.RefreshQuestLeftovers()
 end
 
