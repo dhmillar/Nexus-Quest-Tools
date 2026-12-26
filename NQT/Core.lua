@@ -140,6 +140,9 @@ end
 -- Independent module-specific secure wrappers can otherwise make another
 -- NQT module reject the same legitimately observed native method.
 local nativeStockClear=setmetatable({},{__mode="k"})
+-- A recovery credit may be issued only during our positively observed
+-- exact native pool-clear callback. Nested native callbacks restore it.
+local activeNativeClearStock,activeNativeClearReceipt
 local function nativeClearMethod(stock,original)
     if not ordinary(stock) or type(stock)~="table" or not ordinary(original) or type(original)~="function" then return end
     local mixin=NamePlateUnitFrameMixin
@@ -191,10 +194,13 @@ function AT.NQTObserveStockClear(stock,original,owner,callback)
             or nativeClearMethod(stock,original)~=receipt.current then return end
         -- Every subscribed module still proves its own current cleared unit,
         -- attachment, alpha and protection state before any restoration.
+        local previousStock,previousReceipt=activeNativeClearStock,activeNativeClearReceipt
+        activeNativeClearStock,activeNativeClearReceipt=stock,receipt
         for _,key in ipairs({"pet","vendor","friendly"})do
             local observer=receipt.callbacks[key]
             if observer then pcall(observer,self) end
         end
+        activeNativeClearStock,activeNativeClearReceipt=previousStock,previousReceipt
     end)
     local installed,readable=startupRead(function()return stock.OnUnitCleared end)
     if readable and type(installed)=="function" then receipt.current=installed end
@@ -282,7 +288,24 @@ local function proveHealthObserver(region,stock,receipt,callback)
         return method
     end
 end
-function AT.NQTObserveStockAlpha(region,stock,owner,callback)
+-- An ordinary previously installed health observer can exhaust its
+-- transient same-value proof budget on one pooled NPC. Permit exactly
+-- one further proof for that installation, reserved only inside a
+-- confirmed native pool clear; never install another hook.
+function AT.NQTReserveStockHealthProof(region,stock,clearMethod)
+    local clear=activeNativeClearReceipt
+    local prior=ordinary(region) and nativeStockAlpha[region]
+    if not clear or activeNativeClearStock~=stock or not clear.accepted
+        or clear.current~=clearMethod or not prior or prior.stock~=stock
+        or not prior.pendingHealth or prior.accepted or prior.proving or prior.attempts<4
+        or prior.rearmUsed or not ordinary(hooksecurefunc) or prior.provider~=hooksecurefunc
+        or nativeAlphaSurface(region,stock)~=prior.current then return end
+    prior.rearmUsed=true
+    local ticket={}
+    prior.rearmTicket=ticket
+    return ticket
+end
+function AT.NQTObserveStockAlpha(region,stock,owner,callback,rearmTicket)
     if owner~="friendly" and owner~="pet-own" and owner~="pet-named"
         and owner~="vendor-health" and owner~="vendor-name" or type(callback)~="function" then return end
     local method=nativeAlphaSurface(region,stock)
@@ -297,11 +320,13 @@ function AT.NQTObserveStockAlpha(region,stock,owner,callback)
             prior.pendingHealth=nil
         end
         if prior.pendingHealth then
+            local rearm=ordinary(rearmTicket) and rearmTicket~=nil and prior.rearmTicket==rearmTicket
             if owner~="vendor-health" or prior.current~=method or not ordinary(hooksecurefunc)
-                or prior.provider~=hooksecurefunc or prior.attempts>=4 then return end
+                or prior.provider~=hooksecurefunc or prior.attempts>=4 and not rearm then return end
             local now=startupRead(GetTime)
             if type(now)~="number" or not (now>=0 and now<math.huge)
-                or prior.retryAt and now>=prior.started and now<prior.retryAt then return end
+                or not rearm and prior.retryAt and now>=prior.started and now<prior.retryAt then return end
+            if rearm then prior.rearmTicket=nil end
             prior.attempts=prior.attempts+1
             prior.started,prior.retryAt=now,now+2^(prior.attempts-1)
             return proveHealthObserver(region,stock,prior,callback)

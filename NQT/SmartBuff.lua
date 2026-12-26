@@ -496,6 +496,10 @@ local function applyAppearance(f)
     if f.nqtIconOnly~=iconOnly then
         f.nqtIconOnly=iconOnly
         f:SetSize(iconOnly and 52 or 257,52)
+        -- The icon-only reminder is just the native spell artwork. Keep
+        -- the same geometry for dragging and the hardware-click receiver.
+        f:SetBackdropColor(.024,.049,.064,iconOnly and 0 or .97)
+        f:SetBackdropBorderColor(.29,.74,.68,iconOnly and 0 or 1)
         f.icon:ClearAllPoints()
         if iconOnly then f.icon:SetPoint("CENTER") else f.icon:SetPoint("LEFT",10,0) end
         f.text:SetShown(not iconOnly)
@@ -1004,7 +1008,6 @@ createOverlay=function()
     f:SetSize(257,52);f:SetFrameStrata("HIGH");f:SetClampedToScreen(true);f:SetMovable(true)
     f:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8",edgeFile="Interface/Tooltips/UI-Tooltip-Border",
         edgeSize=12,insets={left=3,right=3,top=3,bottom=3}})
-    f:SetBackdropColor(.024,.049,.064,.97);f:SetBackdropBorderColor(.29,.74,.68,1)
     f.icon=f.icon or f:CreateTexture(nil,"ARTWORK");f.icon:SetSize(33,33);f.icon:SetPoint("LEFT",10,0)
     f.text=f.text or f:CreateFontString(nil,"OVERLAY","GameFontNormal");f.text:SetPoint("TOPLEFT",52,-9);f.text:SetPoint("RIGHT",-8,0)
     f.text:SetJustifyH("LEFT");f.text:SetWordWrap(false)
@@ -1269,7 +1272,12 @@ function AT.BuildSmartShiftMacro()
                     add("[form:"..stance.index.."]",stance,true)
                 end
             elseif alternate then
-                add("[combat,form:"..indices(preferred).."]",alternate)
+                -- Earlier clauses already choose the preferred form if
+                -- it is not active. In combat or indoors, alternate from
+                -- it; without learned Travel, alternate on dry land even
+                -- outside combat. Aquatic retains first priority.
+                local test=forms.travel and "[combat][indoors]" or "[form:"..preferredIndices.."]"
+                add(test,alternate)
             end
         end
     end
