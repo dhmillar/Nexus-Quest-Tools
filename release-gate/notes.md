@@ -1,5 +1,5 @@
-## Nexus Quest Tools 1.5.2391
+## Nexus Quest Tools 1.5.2392
 
-- Smart Shift uses direct, single native Cat/Bear spell casts when both forms are learned, with the existing situational Travel/Aquatic behavior and Bear-only exit. Owned character copies refresh together to prevent outdated action-bar macros.
-- Stabilized already verified walking paths when native map coordinates temporarily disappear while the same owner, chart, dry ground and route remain independently verified. Genuine route invalidation still clears the path.
-- Fixed minimap route labels overlapping coordinate text. Removed unnecessary no-route notices and preserved valid distance, approach and transit guidance.
+- Added Attack Speed to the Weapons statistics section, using current native main-hand and dual-wield attack intervals; last readable matching form and weapon information is marked.
+- Corrected the remaining detached level badges on names-only friendly players and unlisted other-player pets without re-enabling health bars or changing configured own pets.
+- Restored party quest completion announcements on verified completion transitions, including temporary native chat restrictions, while preserving user settings, native permissions and duplicate prevention.
