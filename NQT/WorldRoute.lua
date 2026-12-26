@@ -5035,7 +5035,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 local t,u=i/8,(i+.45)/8
                 if line(used+1,w,h,ax+(bx-ax)*t,ay+(by-ay)*t,ax+(bx-ax)*u,ay+(by-ay)*u,turnIn,artScale,"direct_bearing") then used=used+1 end
             end
-            if used>0 then text="DIRECT BEARING ONLY  |  NO WALK ROUTE" end
+            if used>0 then text="DIRECT BEARING ONLY" end
         end
         if call(snapshot.current)~=true then suspendWorldProjection("bearing target changed");return end
     end
@@ -5048,7 +5048,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             x,y,_,provenance=objective(quest,id,guide)
         end
         if x then
-            text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE").."  |  PLANNING WALKING ROUTE"
+            text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE")
         end
     end
     if walk then
@@ -5166,7 +5166,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         end
     end
 
-    text=status=="cave_staging" and "CAVE STAGING POINT  |  INDOOR ROUTE UNAVAILABLE" or flight or text
+    text=status=="cave_staging" and "CAVE STAGING POINT" or flight or text
     if not earlyLegend then legend:SetText(text or "") end
     if zeroAuto and not pad and walk and status=="routed" then
         local a,b,p=call(AT.ReadExactAutoFocusZeroPose,quest,zeroAuto.map)

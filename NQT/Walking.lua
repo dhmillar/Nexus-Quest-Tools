@@ -4098,6 +4098,41 @@ function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld,readyWi
         and saved.map==from.map and saved.road==false and saved.api and saved.nav==path.navVersion
         and (saved.faction==1 or saved.faction==2)) then return false end
     local api=safe(AT.GetBundledWalkingAPI,from,false)
+    if clean(api) and api==nil and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
+        or path.nearbyApproach or path.genericApproach or path.gromgolApproach or path.freewindApproach
+        or path.continentProjectionCarrier or path.verifiedDryFeeder) then
+        -- A live dry native body can survive a clean blank map XY.
+        -- This branch can validate only the already-published path;
+        -- the normal new-plan API remains unchanged.
+        local function ownerCurrent()
+            local q,source=safe(AT.GetWalkingNavigationID)
+            if not finite(q) or q~=quest or not clean(source) or source~=saved.source or saved.turnIn then return false end
+            local target=saved.target
+            if not goodPlace(target) then return false end
+            if quest==WAYPOINT_ID then
+                local has=safe(C_Map and C_Map.HasUserWaypoint)
+                return clean(has) and has==true and source=="waypoint" and saved.openOwner==nil and not saved.nativeProjection
+                    and saved.nativeRawChart==target.map and rawequal(saved.nativeOwner,nativeRoutingOwner)
+                    and exactDryRetryGoal(rawNativeWaypoint(),target)
+            end
+            local log=C_QuestLog
+            local held=log and safe(log.IsOnQuest,quest)
+            local pin=safe(AT.HasPriorityWaypoint)
+            local turn=safe(AT.IsQuestTurnInNavigation,quest)
+            local completed=safe(AT.IsCompletedNativeQuestObjectivePoint,quest,target.map,target.x,target.y)
+            if not log or not (source=="selected" or source=="watched" or source=="hud" or source=="nearby" or source=="order")
+                or not clean(held) or held~=true or not clean(pin) or pin~=false
+                or not clean(turn) or turn~=false or not clean(completed) or completed~=false then return false end
+            local m,x,y=safe(log.GetNextWaypoint,quest)
+            local u,v=safe(log.GetNextWaypointForMap,quest,target.map)
+            return finite(m) and finite(x) and finite(y) and finite(u) and finite(v)
+                and m==target.map and x==target.x and y==target.y and u==x and v==y
+        end
+        if ownerCurrent() then
+            api=safe(AT.GetRetainedDryWalkAPI,from)
+            if not ownerCurrent() then api=nil end
+        end
+    end
     if not clean(api) or not rawequal(api,saved.api) then return false end
     local proof=saved.remoteChart
     -- A town view can show the local part of a walk to another zone
@@ -8732,13 +8767,11 @@ function explicit71427.route(quest,from,X,Y,Z,W)
                 explicit71427.stop()
             else
                 r.path,r.reason=path,reason
-                if not path and type(AT.Say)=="function" then AT.Say("No verified walking route to that waypoint.") end
             end
             AT.RefreshQuestRoute()
         end)
         if not r.cancel then
             r.reason="unreachable"
-            if type(AT.Say)=="function" then AT.Say("No verified walking route to that waypoint.") end
         end
         if explicit71427.held~=r then return false end
     elseif r.ground and not r.ground(X,Y,Z) then

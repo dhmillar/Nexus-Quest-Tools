@@ -3728,14 +3728,12 @@ local function showTurnCue(cue,segment,fraction,resize)
     end
 end
 
--- Another navigation addon may draw its yard counter on the same
--- bottom-center minimap pixels. This is display coexistence only.
--- Inspect visible, ordinary FontStrings in the minimap host tree and
--- suppress OUR numeric caption only on a positive screen-space collision.
--- Never change another frame, navigation ownership, waypoint, or route.
+-- Coexist with coordinate and other navigation readouts without changing
+-- their frames or hiding a real route/status/turn instruction. Only our
+-- bare duplicate yard counter may be suppressed on a positive collision.
 function padOpenWake.meterCoexistence()
     if not (meter and meter.label and type(meter.label.SetAlpha)=="function") then return end
-    local label,host=meter.label,Minimap
+    local label,cue,host=meter.label,meter.turnCue,Minimap
     local function captionText(t)
         if not ordinary(t) or type(t)~="string" or #t>80 then return end
         return t:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
@@ -3749,7 +3747,9 @@ function padOpenWake.meterCoexistence()
     local function coordinateText(t)
         t=captionText(t)
         if not t then return false end
-        local a,b=t:match("^%s*(%d+%.%d+)%s*[,/]%s*(%d+%.%d+)%s*$")
+        -- A bounded comma/slash pair also covers integer coordinate
+        -- widgets. Unseparated pairs still require decimal precision.
+        local a,b=t:match("^%s*(%d+%.?%d*)%s*[,/]%s*(%d+%.?%d*)%s*$")
         if not a then a,b=t:match("^%s*(%d+%.%d+)%s+(%d+%.%d+)%s*$") end
         a,b=tonumber(a),tonumber(b)
         return finite(a) and finite(b) and a>=0 and a<=100 and b>=0 and b<=100
@@ -3780,38 +3780,64 @@ function padOpenWake.meterCoexistence()
         if not finite(a) then a=call(f.GetAlpha,f) end
         return finite(a) and a>.05
     end
+    local text=captionText(label.lastATText)
+    local numeric=distanceText(text)
+    local cueText=cue and meter.turnCueVisible and captionText(cue.lastATText)
     local active=readable(host) and padOpenWake.miniReady() and call(meter.IsVisible,meter)==true
-        and distanceText(label.lastATText)
-    local now=call(GetTime)
-    -- Main navigation can repaint at 75ms; this optional presentation scan
-    -- is throttled independently, at most three times per second.
-    if active and rawequal(meter.collisionHost,host) and finite(now)
-        and finite(meter.collisionAt) and now>=meter.collisionAt and now-meter.collisionAt<.35 then return end
-    meter.collisionHost,meter.collisionAt=host,now
+        and (text and text:find("%S") or cueText and cueText:find("%S"))
+    local baseOK,base=pcall(meterOffset)
+    if not baseOK or not finite(base) then base=5 end
     local collision,lift=false,0
     if active then
-        local l,r,b,t=rect(label,meter)
+        local l,r,b,t
+        if text and text:find("%S") then l,r,b,t=rect(label,meter) end
+        local cl,cr,cb,ct
+        if cueText and cueText:find("%S") and call(cue.IsVisible,cue)==true then cl,cr,cb,ct=rect(cue,meter) end
         local scale=call(host.GetEffectiveScale,host)
-        if l and finite(scale) and scale>0 then
-            -- Inspect the normal unshifted caption location, so a prior
-            -- coordinate collision cannot make the next scan oscillate.
-            local baseOK,base=pcall(meterOffset)
-            if not baseOK or not finite(base) then base=5 end
-            local current=finite(meter.atOffset) and meter.atOffset or base
-            b,t=b-(current-base)*scale,t-(current-base)*scale
+        local current=finite(meter.atOffset) and meter.atOffset or 5
+        if finite(scale) and scale>0 and (l or cl) then
+            -- Compare normal unshifted geometry even after our previous lift.
+            local shift=(current-base)*scale
+            if l then b,t=b-shift,t-shift end
+            if cl then cb,ct=cb-shift,ct-shift end
+            local now=call(GetTime)
+            local old=meter.collisionGeometry
+            -- No census on every yard tick. A change in actual text extent,
+            -- anchor/scale, status-vs-numeric mode, or cue visibility must
+            -- invalidate immediately rather than overlap for a full tick.
+            local function same(a,b)
+                return a==b or finite(a) and finite(b) and math.abs(a-b)<.01
+            end
+            if rawequal(meter.collisionHost,host) and old and finite(now)
+                and finite(meter.collisionAt) and now>=meter.collisionAt and now-meter.collisionAt<.35
+                and same(old.l,l) and same(old.r,r) and same(old.b,b) and same(old.t,t)
+                and same(old.cl,cl) and same(old.cr,cr) and same(old.cb,cb) and same(old.ct,ct)
+                and same(old.scale,scale) and old.numeric==numeric and old.base==base then return end
+            meter.collisionHost,meter.collisionAt=host,now
+            meter.collisionGeometry={l=l,r=r,b=b,t=t,cl=cl,cr=cr,cb=cb,ct=ct,scale=scale,numeric=numeric,base=base}
+            local low=math.min(b or cb,cb or b)
+            local high=math.max(t or ct,ct or t)
+            local _,_,_,hostTop=rect(host,host)
+            -- Known lower-center readouts may occupy several rows. Inspect
+            -- the visible host rather than retaining the former 24px cap,
+            -- which could leave stacked coordinates partially overlapped.
+            local scanTop=finite(hostTop) and math.max(high+25*scale,hostTop) or high+64*scale
             local visited,count,regions={},0,0
             local rows={}
-            -- SexyMap's optional coordinate module has one public, named
-            -- frame rooted at Minimap. Its integer "34,59" format is not
-            -- generically identifiable as coordinates, so admit only this
-            -- positively identified visible frame, without touching it.
+            local function horizontal(x,y,left,right)
+                return left and math.min(right,y)>math.max(left,x)
+            end
+            local function record(x,y,z,w,yards)
+                if x and (horizontal(x,y,l,r) or horizontal(x,y,cl,cr))
+                    and w>=low-2*scale and z<=scanTop then
+                    rows[#rows+1]={left=x,right=y,bottom=z,top=w,yards=yards}
+                end
+            end
+            -- SexyMap's explicitly identified coordinate frame also covers
+            -- a widget whose FontString text is not independently readable.
             local coord=SexyMapCoordFrame
             if visible(coord) and rawequal(call(coord.GetParent,coord),host) then
-                local x,y,z,w=rect(coord,host)
-                if x and math.min(r,y)-math.max(l,x)>=math.min(r-l,y-x)*.35
-                    and w>=b-2*scale and z<=t+25*scale then
-                    rows[#rows+1]={bottom=z,top=w,yards=false}
-                end
+                local x,y,z,w=rect(coord,host);record(x,y,z,w,false)
             end
             local function scan(root,depth)
                 if count>=72 or regions>=160 or not readable(root)
@@ -3824,17 +3850,12 @@ function padOpenWake.meterCoexistence()
                         for i=2,math.min(#result,161-regions) do
                             regions=regions+1
                             local region=result[i]
-                            if not rawequal(region,label) and not rawequal(region,meter.turnCue) and visible(region)
+                            if not rawequal(region,label) and not rawequal(region,cue) and visible(region)
                                 and call(region.GetObjectType,region)=="FontString" then
                                 local text=call(region.GetText,region)
                                 local yards=distanceText(text)
-                                local coord=not yards and coordinateText(text)
-                                if yards or coord then
-                                    local x,y,z,w=rect(region,root)
-                                    if x and math.min(r,y)-math.max(l,x)>=math.min(r-l,y-x)*.35
-                                        and w>=b-2*scale and z<=t+25*scale then
-                                        rows[#rows+1]={bottom=z,top=w,yards=yards==true}
-                                    end
+                                if yards or coordinateText(text) then
+                                    local x,y,z,w=rect(region,root);record(x,y,z,w,yards==true)
                                 end
                             end
                         end
@@ -3853,46 +3874,56 @@ function padOpenWake.meterCoexistence()
             scan(host,2)
             local parent=call(host.GetParent,host)
             if readable(parent) and not rawequal(parent,UIParent) and not rawequal(parent,host) then scan(parent,1) end
-            local function overlap(row,shift)
-                return math.min(t+shift,row.top)-math.max(b+shift,row.bottom)
-                    >=math.min(t-b,row.top-row.bottom)*.5
+            local margin=2*scale
+            local function overlaps(row,left,right,bottom,top,dy,gap)
+                return horizontal(row.left,row.right,left,right)
+                    and row.top+gap>bottom+dy and row.bottom-gap<top+dy
             end
-            for _,row in ipairs(rows) do
-                if row.yards and overlap(row,0) then collision=true;break end
-            end
-            if not collision then
-                -- A coordinate readout is not a second route. Lift our
-                -- caption only enough to clear the actual adjoining text.
-                local changed=true
-                while changed and lift<=24 do
-                    changed=false
-                    for _,row in ipairs(rows) do
-                        if overlap(row,lift*scale) then
-                            if row.yards then collision=true;break end
-                            local need=math.ceil((row.top-b)/scale+2)
-                            if need>lift then lift=need;changed=true end
+            -- The monotonically increasing lift clears at least one more
+            -- finite row each time. Bound by the observed row count; never
+            -- suppress a status/cue or hide someone else's coordinates.
+            for _=1,2*#rows+2 do
+                local need=lift
+                local restart=false
+                for _,row in ipairs(rows) do
+                    if l and not collision and overlaps(row,l,r,b,t,lift*scale,margin) then
+                        if numeric and row.yards and overlaps(row,l,r,b,t,lift*scale,0) then
+                            collision=true;lift=0;restart=true;break
                         end
+                        need=math.max(need,math.ceil((row.top-b)/scale+2))
                     end
-                    if collision then break end
+                    if cl and overlaps(row,cl,cr,cb,ct,lift*scale,margin) then
+                        need=math.max(need,math.ceil((row.top-cb)/scale+2))
+                    end
                 end
-                -- Do not displace the sole route counter excessively.
-                lift=math.min(24,lift)
+                if not restart then
+                    if need<=lift then break end
+                    lift=need
+                end
             end
+        else
+            -- Geometry can be unavailable during native host replacement.
+            -- Preserve the last safe lift until a readable sample; a
+            -- status must never inherit numeric alpha suppression.
+            lift=meter.coordLift or 0
+            meter.collisionGeometry=nil
+            collision=numeric and meter.distanceSuppressed==true or false
         end
+    else
+        meter.collisionGeometry=nil
+        meter.collisionHost,meter.collisionAt=nil,nil
     end
     if collision~=not not meter.distanceSuppressed then
-        -- Alpha keeps the owned anchor readable for the next sample.
         if pcall(label.SetAlpha,label,collision and 0 or 1) then meter.distanceSuppressed=collision end
     end
-    if collision then lift=0 end
-    if lift~=(meter.coordLift or 0) then
-        local ok,base=pcall(meterOffset)
-        if not ok or not finite(base) then base=5 end
+    if readable(host) and padOpenWake.miniReady() and call(meter.IsVisible,meter)==true then
+        local offset=base+lift
+        if offset~=meter.atOffset then
+            meter:ClearAllPoints();meter:SetPoint("BOTTOM",host,"BOTTOM",0,offset)
+            meter.atOffset=offset
+        end
         meter.coordLift=lift
-        meter:ClearAllPoints();meter:SetPoint("BOTTOM",host,"BOTTOM",0,base+lift)
-        meter.atOffset=base+lift
     end
-
 end
 
 local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified,serviceDirection)
@@ -3906,25 +3937,18 @@ local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified
         setHudLabel(meter.turnCue,math.floor(city.yards+.5).." yd | PIN KEPT")
         meter.turnCue:Show();meter.turnCueVisible=true;meter:Show();return
     end
-    if routeStatus=="sw_sector" then
-        setHudLabel(meter.label,"NO VERIFIED LINK");meter:Show();return
-    end
-    if routeStatus=="sw_end" or routeStatus=="sw_local" then
-        setHudLabel(meter.label,scopeWaypoint and "PIN KEPT" or "NO LOCAL WALK");meter:Show();return
-    end
+    if routeStatus=="sw_sector" then meter:Hide();return end
+    if routeStatus=="sw_end" or routeStatus=="sw_local" then meter:Hide();return end
     if routeStatus=="routed" and mapRoute and mapRoute.path and mapRoute.path.swApproach then
         setHudLabel(meter.label,"APPROACH ONLY");meter:Show();return
     end
-    if routeStatus=="unreachable" or routeStatus=="offmesh" then
-        setHudLabel(meter.label,"NO WALK ROUTE");meter:Show();return
-    end
-    if routeStatus=="loading" then setHudLabel(meter.label,"TARGET LOADING");meter:Show();return end
-    if routeStatus=="objective_missing" then setHudLabel(meter.label,"TARGET UNAVAILABLE");meter:Show();return end
-    if routeStatus=="replan" or routeStatus=="planning" then setHudLabel(meter.label,"UPDATING ROUTE");meter:Show();return end
+    if (routeStatus=="unreachable" or routeStatus=="offmesh") and serviceDirection==nil
+        and not (estimated==true and direct==true and finite(yards) and yards>=.5 and distanceSource=="map coordinates")
+        or routeStatus=="loading" or routeStatus=="objective_missing" or routeStatus=="replan" or routeStatus=="planning"
+        or routeStatus=="floor_unknown" then meter:Hide();return end
     if routeStatus=="transit_boarding" then setHudLabel(meter.label,"BOARD TRANSIT");meter:Show();return end
-    if routeStatus=="floor_unknown" then setHudLabel(meter.label,"FLOOR UNKNOWN");meter:Show();return end
     if routeStatus=="objective_approach" then
-        setHudLabel(meter.label,"APPROACH ONLY");setHudLabel(meter.turnCue,"FINAL WALK UNMAPPED");meter.turnCue:Show();meter.turnCueVisible=true;meter:Show();return
+        setHudLabel(meter.label,"APPROACH ONLY");meter:Show();return
     end
     if routeStatus=="cave_approach" then setHudLabel(meter.label,"OBJECTIVE APPROACH");meter:Show();return end
     if routeStatus=="cave_staging" then setHudLabel(meter.label,"CAVE STAGING ONLY");meter:Show();return end
@@ -3940,15 +3964,13 @@ local function drawMeter(yards,estimated,direct,nearUnverified,blockedUnverified
         meter.atOffset=offset
     end
     if serviceDirection~=nil then
-        setHudLabel(meter.label,finite(yards) and yards>=.5
-            and (serviceDirection.." "..math.floor(yards+.5).." yd direct") or "PIN ONLY")
-        setHudLabel(meter.turnCue,finite(yards) and yards>=.5 and "PIN ONLY - NO WALK" or "NO WALK ROUTE")
-        meter.turnCue:Show()
-        meter.turnCueVisible=true
-        meter:Show();return
+        if finite(yards) and yards>=.5 then
+            setHudLabel(meter.label,serviceDirection.." "..math.floor(yards+.5).." yd direct")
+            meter:Show()
+        else meter:Hide() end
+        return
     end
-    if blockedUnverified then setHudLabel(meter.label,"No verified route");meter:Show();return end
-    if nearUnverified then setHudLabel(meter.label,"No verified walk");meter:Show();return end
+    if blockedUnverified or nearUnverified then meter:Hide();return end
     -- Cross-chart pin range is not a walk or the distance to board.
     if estimated==true and direct==true and distanceSource=="map coordinates"
         and not mapRoute and not travelDetail
@@ -4105,7 +4127,7 @@ function watchedSwitch.ink.capture(p,d)
         x=x,y=y,z=z,world=w}
 end
 
-function watchedSwitch.ink.current(p,d,stationary)
+function watchedSwitch.ink.current(p,d,stationary,blankPosition)
     local t=p and p.atomicInk
     local old=p and p.snapshot
     local path=old and old.path
@@ -4158,13 +4180,15 @@ function watchedSwitch.ink.current(p,d,stationary)
     local function vectorXY(value)
         if ordinary(value) and value then return call(value.GetXY,value) end
     end
-    local vec=call(t.position,p.map,"player")
+    local posOK,vec=pcall(t.position,p.map,"player")
     local u,v=vectorXY(vec)
+    local cleanBlank=blankPosition and stationary and posOK and ordinary(vec) and vec==nil
     local W,world=call(t.forward,p.map,call(t.vector,d.origin.x,d.origin.y))
     local X,Y=vectorXY(world)
     if not (bodyOK and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and finite(W) and w==t.world and W==w
         and finite(X) and finite(Y) and (x-X)^2+(y-Y)^2<=.20^2
-        and finite(u) and finite(v) and u==d.origin.x and v==d.origin.y) then return false end
+        and (cleanBlank or finite(u) and finite(v) and u==d.origin.x and v==d.origin.y)) then return false end
+    if blankPosition and not cleanBlank then return false end
     local M,position=call(t.inverse,w,call(t.vector,x,y),p.map)
     local a,b=vectorXY(position)
     if not finite(M) or M~=p.map or not finite(a) or not finite(b)
@@ -4219,6 +4243,22 @@ function watchedSwitch.ink.current(p,d,stationary)
         end
         return false
     end
+    return true
+end
+
+-- A missing ordinary stock XY is not a loss of player position when the
+-- same native body, inverse, floor, owner and projection all independently
+-- prove the already drawn stationary pose. Never renew the receipt here.
+function watchedSwitch.ink.holdBlank(p,quest)
+    local d=p and p.minimapData
+    local now=call(GetTime)
+    if not (p and d and p.snapshot and p.snapshot.path==currentPath
+        and p.snapshot.quest==quest and p.status=="routed" and p.atomicInk
+        and p.snapshot.path.current71542Graph==true and not p.snapshot.path.caveLayered
+        and not (p.bodyX or p.cornerX or p.shortVisible or p.minimapRecovering)
+        and finite(now) and now>=p.at and now-p.at<=1.25
+        and watchedSwitch.ink.current(p,d,true,true)) then return false end
+    mapRoute,travelDetail,routeStatus=p.snapshot,p.detail,p.status
     return true
 end
 
@@ -5008,6 +5048,11 @@ local function draw(diagnostic)
     if ok and d and watchedSwitch.routeChartConflict(d) then d,reason=nil,"position_conflict" end
     if not ok or not d then
         watchedSwitch.bearingFailure=nil
+        -- Only the ordinary blank-position case, not a provider error,
+        -- floor conflict, changed owner or unknown body, can retain ink.
+        if ok and (reason==nil or reason=="position") and painted==oldPaint
+            and not (scopeGuide or scopeTurnIn or exteriorWake)
+            and watchedSwitch.ink.holdBlank(oldPaint,quest) then return end
         if oldPaint then oldPaint.turn,oldPaint.turnBasis=nil,nil end
         worldRetread=nil
         if ok and gapMap and turnIn and origin=="nearby-turn-in" and finite(old) and old>0 and old~=quest

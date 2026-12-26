@@ -1266,7 +1266,11 @@ function AT.BuildSmartShiftMacro()
             condition=forms.travel and (condition.."[form:"..preferredIndices.."]") or ""
             add(condition,preferred,true)
         else
-            add(condition,preferred)
+            -- With both combat forms learned, the guarded destination is
+            -- different from the active form. Use the plain native spell
+            -- cast, exactly like pressing the other learned form directly;
+            -- the no-toggle (!) prefix is not needed for a different form.
+            add(condition,preferred,alternate~=nil)
             if bearOnly then
                 for _,stance in ipairs(preferred.stances) do
                     add("[form:"..stance.index.."]",stance,true)
@@ -1277,7 +1281,10 @@ function AT.BuildSmartShiftMacro()
                 -- it; without learned Travel, alternate on dry land even
                 -- outside combat. Aquatic retains first priority.
                 local test=forms.travel and "[combat][indoors]" or "[form:"..preferredIndices.."]"
-                add(test,alternate)
+                -- Prior options establish the current preferred form.
+                -- Cast the other spell directly in this same single /cast;
+                -- never cancel first, and keep the localized macro compact.
+                add(test,alternate,true)
             end
         end
     end

@@ -385,11 +385,74 @@ end
 -- game on the player's press. The question-mark icon + #showtooltip is
 -- resolved by the same native cast command, including in combat.
 local shiftHeader, shiftLabels = "# NQT:smart-shift:v1", {"NQT Smart Shift","NQT Shift"}
+local shiftBusy
+local function refreshShiftCopies(command,pickup)
+    if pickup and (not PickupMacro or not cursorIs(nil)) then
+        return false,"Clear your cursor before picking up Smart Shift."
+    end
+    local limits=Constants and Constants.MacroConsts or {}
+    local first=limits.MAX_ACCOUNT_MACROS or MAX_ACCOUNT_MACROS or 120
+    local count=limits.MAX_CHARACTER_MACROS or MAX_CHARACTER_MACROS or 18
+    local prefix=shiftHeader.."\n"
+    local wanted=prefix..command
+    local retry="Smart Shift could not verify every character copy. Leave combat and try again."
+    -- Action bars may refer to different copies. Only an exact first-line
+    -- marker in the character bank establishes ownership, never the name.
+    local copies={}
+    for id=first+1,first+count do
+        local name,_,body,known=macroInfo(id)
+        if not known then return false,retry end
+        if body and body:sub(1,#prefix)==prefix then
+            copies[#copies+1]={id=id,name=name,body=body}
+        end
+    end
+    if #copies==0 then
+        if pickup then return pickupNative(shiftHeader,shiftLabels,134400,command) end
+        return true
+    end
+    local failed,edited=false,false
+    for _,copy in ipairs(copies) do
+        if copy.body~=wanted then
+            local name,_,body,known=macroInfo(copy.id)
+            if not known or name~=copy.name or body~=copy.body or not unlocked() then return false,retry end
+            local ok,result=pcall(EditMacro,copy.id,name,nil,wanted)
+            edited=true
+            if not ok or private(result) or result==false then failed=true end
+        end
+    end
+    if failed or not unlocked() then return false,retry end
+    if edited or pickup then
+        -- A native edit may silently fail or trigger another macro update.
+        local n=0
+        for id=first+1,first+count do
+            local name,_,body,known=macroInfo(id)
+            if not known then return false,retry end
+            if body and body:sub(1,#prefix)==prefix then
+                n=n+1
+                local copy=copies[n]
+                if not copy or copy.id~=id or copy.name~=name or body~=wanted then return false,retry end
+            end
+        end
+        if n~=#copies then return false,retry end
+    end
+    local firstID=copies[1].id
+    if not pickup then return true,nil,firstID,copies[1].name end
+    if not cursorIs(nil) or not unlocked() then return false,retry end
+    local ok,result=pcall(PickupMacro,firstID)
+    if not ok or private(result) or result==false or not cursorIs("macro") then
+        return false,"Open /macro and drag the Smart Shift character macro to your bar."
+    end
+    return true
+end
 function AT.SyncSmartShiftAction(command,pickup)
     if not unlocked() then return false,"Leave combat before setting up Smart Shift." end
     if private(command) or type(command)~="string" or #shiftHeader+1+#command>255 then return false,"Smart Shift exceeds WoW's macro limit." end
-    if pickup then return pickupNative(shiftHeader,shiftLabels,134400,command) end
-    return syncNative(shiftHeader,shiftLabels,134400,command,false)
+    if shiftBusy then return false,"Smart Shift is already updating." end
+    shiftBusy=true
+    local ok,ready,why,id,name=pcall(refreshShiftCopies,command,pickup)
+    shiftBusy=nil
+    if not ok then return false,"Smart Shift could not read the character macros. Try again." end
+    return ready,why,id,name
 end
 
 local primaryHeader, primaryLabels = "# AutoTrack:skull:v1", {"AT Skull", "AutoTrack Skull"}

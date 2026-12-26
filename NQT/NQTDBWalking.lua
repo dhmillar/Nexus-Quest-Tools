@@ -537,7 +537,7 @@ local function q1Origin(D,p,check,measuredOnly)
  end
 end
 
-local function transform(D,point,checkHeight,asOrigin)
+local function transform(D,point,checkHeight,asOrigin,retainedBlank)
     local world,x,y=project(point)
     if not D or world~=D.world then return end
     local X,Y=floor(x/TILE*D.cells-D.tx*D.cells),floor(y/TILE*D.cells-D.ty*D.cells)
@@ -585,7 +585,13 @@ local function transform(D,point,checkHeight,asOrigin)
             if finite(pz) and pz~=0 and abs(pz-z)>4 then return end
             local bodyDifference=finite(px) and finite(py) and (px~=0 or py~=0)
                 and (px-x)^2+(py-y)^2>.20^2
-            local pos=call(maps.GetPlayerMapPosition,point.map,"player")
+            local pos,blankOK
+            if retainedBlank then
+                local ok,raw=pcall(maps.GetPlayerMapPosition,point.map,"player")
+                local readable=ok and (not issecretvalue or not issecretvalue(raw))
+                blankOK=readable and raw==nil
+                if readable then pos=raw end
+            else pos=call(maps.GetPlayerMapPosition,point.map,"player") end
             local u,v
             if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
             local nativeMatch=finite(u) and finite(v) and abs(u-point.x)<=.000001 and abs(v-point.y)<=.000001
@@ -649,6 +655,29 @@ local function transform(D,point,checkHeight,asOrigin)
                         if p and (not issecretvalue or not issecretvalue(p)) then A,B=call(p.GetXY,p) end
                         nativeMatch=finite(id) and id==rawMap and finite(A) and finite(B) and abs(A-a)<=.000001 and abs(B-b)<=.000001
                     end
+                end
+            end
+            -- Only the published-path renderer requests this mode.
+            -- Stock XY must have successfully returned an ordinary nil;
+            -- prove the same current dry body through its exact native
+            -- chart/inverse, not a stale position or unknown floor.
+            if not nativeMatch and retainedBlank and blankOK and asOrigin and rawMap==liveMap and liveMap==point.map
+                and (world==0 or world==1) and not narrow and not layered and not bodyDifference
+                and finite(px) and finite(py) and finite(pz) and finite(pw) and pz~=0 and pw==world
+                and (px-x)^2+(py-y)^2<=.02^2 and abs(pz-z)<=4
+                then
+                local falling,dead=call(IsFalling),call(UnitIsDeadOrGhost,"player")
+                local reader=maps.GetPlayerMapPosition
+                local ok,raw=pcall(reader,point.map,"player")
+                local chart=call(maps.GetBestMapForUnit,"player")
+                if ok and (not issecretvalue or not (issecretvalue(raw) or issecretvalue(falling) or issecretvalue(dead)))
+                    and raw==nil and falling==false and dead==false and finite(chart) and chart==point.map
+                    and call(AT.IsRecoveredWaypointOriginGround,point,world,px,py,pz)==true
+                    and rawequal(maps,C_Map) and rawequal(reader,maps.GetPlayerMapPosition)
+                    and currentOnFoot() then
+                    local a,b,c,d=call(UnitPosition,"player")
+                    nativeMatch=finite(a) and finite(b) and finite(c) and finite(d)
+                        and a==px and b==py and c==pz and d==pw
                 end
             end
             if not nativeMatch then return end
@@ -15042,6 +15071,16 @@ function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefi
         local _,_,witness=q1Origin(D,origin,true,true)
         if witness and witness[8]=="measured-floor" then return api end
     end
+end
+-- This does not admit new path searches. The caller must already hold
+-- the exact published path, provider, navigation epoch and owner.
+function AT.GetRetainedDryWalkAPI(origin)
+    local version,build=call(GetBuildInfo)
+    if (issecretvalue and (issecretvalue(version) or issecretvalue(build)))
+        or version~="1.60.1" or (build~="71619" and build~=71619) then return end
+    local D=eligible(origin)
+    if D and D.navigationBuild==71542 and (D.world==0 or D.world==1)
+        and transform(D,origin,true,true,true) then return api end
 end
 -- Read-only proof for retrying an unchanged manual pin after an independently
 -- observed change of ordinary ground within the same chart. This authorizes
