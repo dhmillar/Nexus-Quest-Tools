@@ -646,7 +646,7 @@ end
 do
     local Q=C_QuestLog
     local prior,departed,queue,accepting={},{},{},{}
-    local active,scanPending,sendPending,rosterKey,sendBlocked
+    local active,scanPending,sendPending,rosterKey,sendBlocked,scanFallbackAt
     local function id(v) return number(v) and v>0 and v%1==0 end
     local function partyChat()
         if not AT.db or AT.db.enabled==false or AT.db.rankQuestPartyAnnouncements~=true
@@ -688,9 +688,23 @@ do
     end
     local function reset()
         prior,departed,queue,accepting={},{},{},{}
-        active,scanPending,sendPending,rosterKey,sendBlocked=nil,nil,nil,nil,nil
+        active,scanPending,sendPending,rosterKey,sendBlocked,scanFallbackAt=nil,nil,nil,nil,nil,nil
+    end
+    -- An accepted native callback can be lost. A fresh ordinary event
+    -- may retire only that expired receipt. No polling or extra timer.
+    local function announcementTicket(delay)
+        local now=call(GetTime)
+        return {delay=delay,started=number(now) and now or nil}
+    end
+    local function announcementExpired(ticket)
+        if not ticket then return false end
+        local now=call(GetTime)
+        if not number(now) then return false end
+        if not number(ticket.started) or now<ticket.started then ticket.started=now;return false end
+        return now-ticket.started>=ticket.delay+.6
     end
     local function sendNext()
+        if announcementExpired(sendPending) then sendPending=nil end
         if sendPending then return end
         if sendBlocked then
             local now=call(GetTime)
@@ -714,11 +728,12 @@ do
         -- by a security transition. Never drain a blocked chat queue.
         if queue[1]==nil then return end
         if not outgoingOpen() then reset();return end
-        local message=table.remove(queue,1)
+        local entry=table.remove(queue,1)
+        local message=entry and entry.message
         if not message then return end
         call(send,message,"PARTY")
         -- Space out simultaneous completions; never resend an attempted message.
-        local ticket={}
+        local ticket=announcementTicket(1)
         sendPending=ticket
         if not armAfter(1,function()
             if sendPending~=ticket then return end
@@ -731,17 +746,45 @@ do
             sendBlocked=number(now) and now+1 or true
         end
     end
-    local function announceCompletion(qid,state,detail)
+    -- A rate-limited message belongs to one acceptance of one quest.
+    -- Keep the current send window and the order of all other quests.
+    local function retireQuest(qid)
+        for i=#queue,1,-1 do
+            local entry=queue[i]
+            if entry.qid==qid then
+                table.remove(queue,i)
+                -- Removal can precede a real turn-in. The unsent ready
+                -- notice must not suppress that subsequent event.
+                if entry.whole and prior[qid] then prior[qid].completed=nil end
+            end
+        end
+    end
+    local function announceCompletion(qid,state,detail,whole)
         local quest=state.title or cleanChatText(call(Q.GetTitleForQuestID,qid)) or ("Quest #"..qid)
         local mark=call(AT.GetPrimaryMarker)
         if not id(mark) or mark>8 then mark=8 end
-        queue[#queue+1]=("{rt%d} [%s] %s"):format(mark,clip(quest,85),detail)
+        queue[#queue+1]={qid=qid,whole=whole,message=("{rt%d} [%s] %s"):format(mark,clip(quest,85),detail)}
+    end
+    -- The shared HUD helper intentionally returns false for unknown
+    -- readiness. Announcements need a positively ordinary old false,
+    -- or a native paid event, not an invented incomplete baseline.
+    local function observedReady(qid)
+        local ready=call(Q.ReadyForTurnIn,qid)
+        if eq(ready,true) or eq(ready,1) then return true end
+        local complete=call(Q.IsComplete,qid)
+        if eq(complete,true) or eq(complete,1) then return true end
+        local index=call(Q.GetLogIndexForQuestID,qid)
+        local row=id(index) and call(Q.GetInfo,index)
+        local state=field(row,"questID")==qid and field(row,"isComplete")
+        if eq(state,true) or eq(state,1) then return true end
+        if eq(ready,false) or eq(ready,0) or eq(complete,false) or eq(complete,0)
+            or field(row,"questID")==qid and (eq(state,false) or eq(state,0)) then return false end
     end
     local function observe(qid,allow,title)
         if not id(qid) or departed[qid] or eq(call(Q.IsOnQuest,qid),false) then return end
         allow=allow and not accepting[qid]
         local state=prior[qid]
-        local ready=call(AT.IsQuestReadyForTurnIn or Q.ReadyForTurnIn,qid)
+        local ready=observedReady(qid)
         local complete=eq(ready,true) or eq(ready,1)
         local incomplete=eq(ready,false) or eq(ready,0)
         local newComplete=complete and state and state.readyKnown==false and not state.completed
@@ -749,7 +792,7 @@ do
         state.title=title or state.title
         if complete then state.completed,state.readyKnown=true,true
         elseif incomplete then state.readyKnown=false end
-        if allow and newComplete then announceCompletion(qid,state,"Quest complete!") end
+        if allow and newComplete then announceCompletion(qid,state,"Quest complete!",true) end
         local list=call(Q.GetQuestObjectives,qid)
         if not is(list,"table") then return end
         local rows=state.rows
@@ -803,7 +846,7 @@ do
                 elseif not departed[qid] then prior[qid]=nil end
             end
         end
-        if not sendPending then sendNext() end
+        sendNext()
     end
     function AT.RefreshRankQuestAnnouncements()
         reset()
@@ -815,11 +858,26 @@ do
             AT.RefreshRankQuestAnnouncements()
             if event~="QUEST_ACCEPTED" then return end
         end
+        if announcementExpired(scanPending) then scanPending=nil end
+        if announcementExpired(sendPending) then sendPending=nil end
+        -- An accepted .2s baseline timer may never arrive. Keep the
+        -- actual quiet acceptance window, then allow a later ordinary
+        -- transition from a positively observed incomplete baseline.
+        for qid,ticket in pairs(accepting) do
+            if not ticket.fallback and announcementExpired(ticket) then
+                local state=prior[qid]
+                if not state or state.readyKnown==nil then observe(qid,false) end
+                accepting[qid]=nil
+            end
+        end
         if event=="GROUP_ROSTER_UPDATE" then
             local live=rosterIdentity()
-            if type(live)=="string" and live==rosterKey then return end
+            if type(live)=="string" and live==rosterKey then
+                if queue[1] then sendNext() end
+                return
+            end
             queue={} -- do not replay pending chat to a changed or unknown roster
-            scanPending=nil
+            scanPending,scanFallbackAt=nil,nil
             if sendPending then
                 -- Do not let the old roster callback send a new group's queue.
                 sendPending=nil
@@ -835,11 +893,11 @@ do
                 local state=prior[a] or {}
                 if not state.completed and not accepting[a] then announceCompletion(a,state,"Quest complete!") end
                 departed[a],prior[a],accepting[a]="turned-in",nil,nil
-                if not sendPending then sendNext() end
+                sendNext()
             end
             return
         elseif event=="QUEST_REMOVED" then
-            if id(a) and not departed[a] then departed[a]="removed" end
+            if id(a) and not departed[a] then retireQuest(a);departed[a]="removed" end
             return
         end
         if event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED" then
@@ -858,10 +916,11 @@ do
         if event=="QUEST_ACCEPTED" then
             local qid=id(b) and b or a
             if id(qid) then
+                retireQuest(qid)
                 departed[qid],prior[qid]=nil,nil
                 -- Ready and objective data can arrive on the log update just
                 -- after acceptance. Establish this quest's baseline silently.
-                local ticket={}
+                local ticket=announcementTicket(.2)
                 accepting[qid]=ticket
                 observe(qid,false)
                 if C_Timer and type(C_Timer.After)=="function" then
@@ -877,17 +936,30 @@ do
             end
         elseif event=="QUEST_WATCH_UPDATE" and id(a) and eq(call(Q.IsOnQuest,a),true) then
             observe(a,true)
-            if not sendPending then sendNext() end
+            sendNext()
         end
         if scanPending then return end
         if not (C_Timer and C_Timer.After) then activeQuestScan(true);return end
-        local ticket={}
+        local now=call(GetTime)
+        if scanFallbackAt then
+            if not number(now) then return end
+            if scanFallbackAt==true then scanFallbackAt=now;return end
+            if now>=scanFallbackAt and now-scanFallbackAt<.2 then return end
+        end
+        local ticket=announcementTicket(.2)
         scanPending=ticket
         if not armAfter(.2,function()
             if scanPending~=ticket then return end
             scanPending=nil
             if type(partyChat())=="function" then activeQuestScan(true) else reset() end
-        end) and scanPending==ticket then scanPending=nil end
+        end) and scanPending==ticket then
+            scanPending=nil
+            -- Rejected/inline registration cannot strand the current
+            -- real event. Bound immediate fallback/native retries to
+            -- the same .2s scan cadence under a burst of real updates.
+            scanFallbackAt=number(now) and now or true
+            activeQuestScan(true)
+        else scanFallbackAt=nil end
     end
     function AT.InitRankQuestAnnouncements()
         if not Q or type(Q.GetQuestObjectives)~="function" then return end

@@ -64,6 +64,177 @@ end
 local function watched(id)
     return isType(call(Q.GetQuestWatchType, id), "number")
 end
+-- 71619 native watch/supertrack events can dirty the shared ObjectiveTracker
+-- scenario layout. A failed/opaque combat or aura permission is not an
+-- ordinary unlocked receipt. Never inspect an aura or invoke native layout.
+-- Blizzard-generated RestrictedActions/SecretPredicate documentation,
+-- Gethe wow-ui-source 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac.
+runtime.watchRestrictionNames={"Combat","Encounter","ChallengeMode","PvPMatch","Map"}
+function runtime.watchRestrictionsClear()
+    local restricted=C_RestrictedActions
+    if not ordinary(restricted) then return false end
+    if restricted==nil then
+        local version,build=call(GetBuildInfo)
+        local legacy=(isType(build,"number") or isType(build,"string")) and tonumber(build)
+        if not (version=="1.60.1" and finite(legacy) and legacy>0 and legacy%1==0 and legacy<71542) then return false end
+    else
+        if not isType(restricted,"table") then return false end
+        local get=field(restricted,"GetAddOnRestrictionState")
+        local inactive=field(field(Enum,"AddOnRestrictionState"),"Inactive")
+        local kinds=field(Enum,"AddOnRestrictionType")
+        if not isType(get,"function") or not isType(inactive,"number") then return false end
+        -- The boolean restriction API reports false during activation events;
+        -- the full enum state distinguishes Activating from Inactive.
+        for _,name in ipairs(runtime.watchRestrictionNames) do
+            local kind=field(kinds,name)
+            if not isType(kind,"number") or call(get,kind)~=inactive then return false end
+        end
+    end
+    return true
+end
+function runtime.nativeWatchAllowed()
+    if call(InCombatLockdown)~=false or not runtime.watchRestrictionsClear() then return false end
+    local secrets=C_Secrets
+    if not ordinary(secrets) or secrets~=nil and not isType(secrets,"table") then return false end
+    if isType(secrets,"table") then
+        local restrictions=call(field(secrets,"HasSecretRestrictions"))
+        if restrictions~=false and (restrictions~=true or call(field(secrets,"ShouldAurasBeSecret"))~=false) then return false end
+        -- Aura/permission queries can synchronously notify restriction
+        -- activation. Check the full current enum after those reads too.
+        return runtime.watchRestrictionsClear() and call(InCombatLockdown)==false
+    end
+    local version,build=call(GetBuildInfo)
+    local n=(isType(build,"number") or isType(build,"string")) and tonumber(build)
+    return version=="1.60.1" and finite(n) and n>0 and n%1==0 and n<71542 and runtime.watchRestrictionsClear() and call(InCombatLockdown)==false
+end
+function runtime.nativeWatchWrite(super,key,id)
+    local api,current
+    if super then api,current=S,C_SuperTrack else api,current=Q,C_QuestLog end
+    if not isType(api,"table") or not ordinary(current) or api~=current or not ordinary(id)
+        or not (validID(id) or super and id==0) then return false end
+    local fn=field(api,key)
+    if not isType(fn,"function") or not runtime.nativeWatchAllowed() then return false end
+    if super then current=C_SuperTrack else current=C_QuestLog end
+    if not ordinary(current) or api~=current or field(api,key)~=fn then return false end
+    local ok,result=pcall(fn,id)
+    return true,ok and ordinary(result) and result or nil
+end
+-- Both native getters have a documented nilable ordinary result. Keep
+-- opaque/refused reads distinct from a genuine absent watch/selection.
+function runtime.readNativeWatch(id)
+    local method=field(Q,"GetQuestWatchType")
+    if not isType(Q,"table") or not ordinary(C_QuestLog) or Q~=C_QuestLog or not isType(method,"function") then return false end
+    local ok,value=pcall(method,id)
+    if not ok or not ordinary(value) or value~=nil and not isType(value,"number") then return false end
+    return true,value~=nil
+end
+function runtime.readNativeSuper()
+    local method=field(S,"GetSuperTrackedQuestID")
+    if not isType(S,"table") or not ordinary(C_SuperTrack) or S~=C_SuperTrack or not isType(method,"function") then return false end
+    local ok,value=pcall(method)
+    if not ok or not ordinary(value) or value~=nil and value~=0 and not validID(value) then return false end
+    return true,value
+end
+function runtime.stockLease(id)
+    return {quest=id,owner=AT.char,db=AT.db,log=Q,super=S,
+        add=field(Q,"AddQuestWatch"),remove=field(Q,"RemoveQuestWatch"),watch=field(Q,"GetQuestWatchType"),
+        set=field(S,"SetSuperTrackedQuestID"),get=field(S,"GetSuperTrackedQuestID")}
+end
+function runtime.currentStockLease(l)
+    return l and isType(Q,"table") and ordinary(S) and ordinary(C_QuestLog) and ordinary(C_SuperTrack)
+        and l.owner==AT.char and l.db==AT.db and l.log==Q and Q==C_QuestLog and l.super==S and S==C_SuperTrack
+        and l.add==field(Q,"AddQuestWatch") and l.remove==field(Q,"RemoveQuestWatch")
+        and l.watch==field(Q,"GetQuestWatchType") and l.set==field(S,"SetSuperTrackedQuestID")
+        and l.get==field(S,"GetSuperTrackedQuestID")
+end
+function runtime.retireStockLease(l)
+    if not runtime.currentStockLease(l) then return true end
+    local id=l.quest
+    if l.clearSuper then
+        local known,selected=runtime.readNativeSuper()
+        if not known then return false end
+        if selected==id then
+            if not runtime.nativeWatchWrite(true,"SetSuperTrackedQuestID",0) then return false end
+            known,selected=runtime.readNativeSuper()
+            if not known or selected==id and not runtime.nativeWatchAllowed() then return false end
+        end
+        l.clearSuper=nil
+    end
+    -- A native clear may synchronously hand control to a different
+    -- character, profile or tracker. Never remove its watch.
+    if not runtime.currentStockLease(l) then return true end
+    if l.clearWatch then
+        local known,present=runtime.readNativeWatch(id)
+        if not known then return false end
+        if present then
+            if not runtime.nativeWatchWrite(false,"RemoveQuestWatch",id) then return false end
+            known,present=runtime.readNativeWatch(id)
+            if not known or present and not runtime.nativeWatchAllowed() then return false end
+        end
+        l.clearWatch=nil
+    end
+    return true
+end
+function runtime.drainRetiredWatch()
+    local l=runtime.retiredWatch
+    if not l then return true end
+    if not runtime.retireStockLease(l) then return false end
+    if runtime.retiredWatch==l then runtime.retiredWatch=nil end
+    return true
+end
+function runtime.restoreOldWatch(l)
+    if not runtime.currentStockLease(l) or focus~=l.quest or ownedWatch~=l.quest then return true end
+    local known,present=runtime.readNativeWatch(l.quest)
+    if not known then return false end
+    if present and not l.restored then
+        ownedWatch=nil
+        if AT.char then AT.char.questWatchOwned=nil end
+        return true
+    end
+    if not present then
+        local attempted,result=runtime.nativeWatchWrite(false,"AddQuestWatch",l.quest)
+        if not attempted then return false end
+        known,present=runtime.readNativeWatch(l.quest)
+        if result==true or known and present then l.restored=true end
+        if not known then return false end
+        if not present then
+            if not runtime.nativeWatchAllowed() then return false end
+            ownedWatch=nil
+            if AT.char then AT.char.questWatchOwned=nil end
+            if runtime.releaseNativeFocus then runtime.releaseNativeFocus() end
+            return true
+        end
+    end
+    if not runtime.currentStockLease(l) then return true end
+    if l.restoreSuper then
+        local read,selected=runtime.readNativeSuper()
+        if not read then return false end
+        if selected~=l.quest and selected==l.afterRemove then
+            if not runtime.nativeWatchWrite(true,"SetSuperTrackedQuestID",l.quest) then return false end
+        end
+    end
+    return true
+end
+function runtime.drainOldWatch()
+    local l=runtime.oldWatchRestore
+    if not l then return true end
+    if not runtime.restoreOldWatch(l) then return false end
+    if runtime.oldWatchRestore==l then runtime.oldWatchRestore=nil end
+    return true
+end
+function runtime.retryOwnedSuper(id)
+    local l=runtime.pendingOwnedSuper
+    if not l then return end
+    if not runtime.currentStockLease(l) or l.quest~=id or focus~=id then runtime.pendingOwnedSuper=nil;return end
+    local known,selected=runtime.readNativeSuper()
+    if not known then return end
+    if selected~=l.before then runtime.pendingOwnedSuper=nil;return end
+    if runtime.nativeWatchWrite(true,"SetSuperTrackedQuestID",id) then
+        runtime.pendingOwnedSuper=nil
+        local observed,value=runtime.readNativeSuper()
+        if observed and value==id then ownedSuper=id;if AT.char then AT.char.questSuperOwned=id end end
+    end
+end
 
 local function completed(id,wantStockReady)
     if not Q or not validID(id) then return false end
@@ -805,58 +976,80 @@ local function release()
             if click.anchor==id then click.nativeTypes=nil end
         end
     end
-    if ownedSuper == id and S and getSuper() == id then
-        call(S.SetSuperTrackedQuestID, 0)
-    end
-    if ownedWatch == id and watched(id) then
-        call(Q.RemoveQuestWatch, id)
+    local lease=runtime.stockLease(id)
+    lease.clearSuper=ownedSuper==id
+    lease.clearWatch=ownedWatch==id
+    if runtime.pendingOwnedSuper and runtime.pendingOwnedSuper.quest==id then runtime.pendingOwnedSuper=nil end
+    if (lease.clearSuper or lease.clearWatch) and not runtime.retireStockLease(lease) then
+        runtime.retiredWatch=lease
     end
     focus, ownedWatch, ownedSuper, lastNear, focusFromOrder, focusTurnIn = nil, nil, nil, nil, nil, nil
     autoFocusArea,movingReadyHold=nil,nil
     runtime.solvedNativeChart,runtime.splitNativeChart=nil,nil
-    save()
+    if AT.char==lease.owner and AT.db==lease.db then save() end
 end
+runtime.releaseNativeFocus=release
 
 local function acquire(id,turnIn)
-    local added = not watched(id)
+    local owner,profile=AT.char,AT.db
+    if not runtime.nativeWatchAllowed() or not runtime.drainRetiredWatch() or not runtime.drainOldWatch() then return false end
+    if owner~=AT.char or profile~=AT.db then return false end
+    local known,present=runtime.readNativeWatch(id)
+    if not known then return false end
+    local added = not present
     if added then
-        local result = call(Q.AddQuestWatch, id)
-        if result ~= true and not watched(id) and turnIn then
+        local attempted,result=runtime.nativeWatchWrite(false,"AddQuestWatch",id)
+        if not attempted then return false end
+        if owner~=AT.char or profile~=AT.db then return false end
+        local read,nowWatched=runtime.readNativeWatch(id)
+        if not read and result~=true then return false end
+        if result ~= true and not nowWatched and turnIn then
             -- Some clients need a watch before accepting native super-tracking;
             -- others reject watches on completed quests. Keep local focus either way.
             added=false
-        elseif result ~= true and not watched(id) then
+        elseif result ~= true and not nowWatched then
             -- A full native tracker can block an otherwise valid switch.
             -- Only free the previous watch if this addon added that watch.
             local old = focus
             if not old or ownedWatch ~= old or not watched(old) then return false end
-            local previousSuper = getSuper()
-            call(Q.RemoveQuestWatch, old)
-            if watched(old) then return false end
-            result = call(Q.AddQuestWatch, id)
-            if result ~= true and not watched(id) then
-                local restored = call(Q.AddQuestWatch, old)
-                if restored == true or watched(old) then
-                    if S and previousSuper == old and getSuper() ~= old then
-                        call(S.SetSuperTrackedQuestID, old)
-                    end
-                else
-                    -- Native state no longer has our previous watch. Rescan on the next tick.
-                    release()
-                end
+            local superKnown,previousSuper=runtime.readNativeSuper()
+            if S and not superKnown then return false end
+            local restore=runtime.stockLease(old)
+            if not runtime.nativeWatchWrite(false,"RemoveQuestWatch",old) then return false end
+            if owner~=AT.char or profile~=AT.db then return false end
+            local oldKnown,oldPresent=runtime.readNativeWatch(old)
+            if not oldKnown then runtime.oldWatchRestore=restore;return false end
+            if oldPresent then return false end
+            local afterKnown,afterRemove=runtime.readNativeSuper()
+            -- A different nonzero selection is already someone else's
+            -- choice, even if it appeared inside RemoveQuestWatch.
+            restore.restoreSuper=superKnown and previousSuper==old and afterKnown
+                and (afterRemove==nil or afterRemove==0)
+            restore.afterRemove=afterRemove
+            attempted,result=runtime.nativeWatchWrite(false,"AddQuestWatch",id)
+            if owner~=AT.char or profile~=AT.db then return false end
+            local newKnown,newPresent=runtime.readNativeWatch(id)
+            if not attempted or result~=true and not newPresent then
+                if not runtime.restoreOldWatch(restore) then runtime.oldWatchRestore=restore end
                 return false
             end
         end
     end
     release()
+    if owner~=AT.char or profile~=AT.db then return false end
     focus, focusTurnIn = id, turnIn
     ownedWatch = added and id or nil
     if S then
-        local before = getSuper()
-        if before ~= id then
-            call(S.SetSuperTrackedQuestID, id)
-            if getSuper() == id then ownedSuper = id end
-        elseif added then
+        local known,before=runtime.readNativeSuper()
+        if known and before ~= id then
+            if runtime.nativeWatchWrite(true,"SetSuperTrackedQuestID",id) then
+                if owner~=AT.char or profile~=AT.db then return false end
+                if getSuper()==id then ownedSuper=id end
+            else
+                local pending=runtime.stockLease(id);pending.before=before
+                runtime.pendingOwnedSuper=pending
+            end
+        elseif known and added then
             -- AddQuestWatch itself may select the new watch.
             ownedSuper = id
         end
@@ -1657,7 +1850,7 @@ end
 -- Its addon avoids AddQuestWatch to prevent tainting the native tracker.
 -- Keep only explicit NQT route intent here; OpenMap owns its native click.
 function AT.FocusQuestFromOpenMap(id)
-    if (InCombatLockdown and InCombatLockdown()) or not manualEligible(id,true) then return false end
+    if call(InCombatLockdown)~=false or not manualEligible(id,true) then return false end
     runtime.stockHUDInk=nil
     retireCrossWalkForManual(id)
     local previous=runtime.openMapObjectiveChoice
@@ -1775,7 +1968,7 @@ end
 local function cleanFocusBeforeRanking(db,ids,watchedIDs)
     if db.hideCompleted then
         for _, id in ipairs(watchedIDs) do
-            if AT.ShouldHideCompletedQuest(id) then call(Q.RemoveQuestWatch, id) end
+            if AT.ShouldHideCompletedQuest(id) then runtime.nativeWatchWrite(false,"RemoveQuestWatch",id) end
         end
     end
     if rejectsCensusFocus(ids) then
@@ -1925,10 +2118,10 @@ end
 local function run(early)
     local db = AT.db
     local reassertMapQuest=reassertMapQuestOnce
+    if not db or not Q or not runtime.nativeWatchAllowed() or not runtime.drainRetiredWatch() or not runtime.drainOldWatch() then return end
     if not early then
         runtime.autoAlternate,reassertMapQuestOnce=nil,nil
     elseif not earlyCensusScope(early) then return false end
-    if not db or not Q or (InCombatLockdown and InCombatLockdown()) then return end
     if not db.enabled then manualHUDQuest,manualWasReady,retiringManual,manualFromMap,runtime.stockHUDInk=nil,nil,nil,nil,nil; release(); return end
     local order=AT.char and AT.char.trackingOrder
     if db.autoFocus~=true and focus and not manualHUDQuest and not focusFromOrder then
@@ -1965,21 +2158,23 @@ local function run(early)
     end
     if manualHUDQuest then
         if manualFromMap=="openmap" then return end
-        if focus~=manualHUDQuest then acquire(manualHUDQuest) end
+        local sameManual=focus==manualHUDQuest
+        if not sameManual then acquire(manualHUDQuest) end
         if focus==manualHUDQuest then
             focusTurnIn=nil
             if focusFromOrder then focusFromOrder=nil;save() end
+            if sameManual then runtime.retryOwnedSuper(focus) end
             if S and manualFromMap then
                 local selected=getSuper()
                 if reassertMapQuest==focus and selected==0 then
-                    call(S.SetSuperTrackedQuestID,focus)
-                    selected=getSuper()
+                    if runtime.nativeWatchWrite(true,"SetSuperTrackedQuestID",focus) then selected=getSuper()
+                    else reassertMapQuestOnce=focus end
                 end
                 -- Native map close can clear its selection. Restore it once;
                 -- never fight another consumer of native tracking on a timer.
                 if restoreMapQuestOnce==focus and call(WorldMapFrame and WorldMapFrame.IsShown,WorldMapFrame)~=true then
-                    restoreMapQuestOnce=nil
-                    if selected==0 then call(S.SetSuperTrackedQuestID,focus);selected=getSuper() end
+                    if selected~=0 then restoreMapQuestOnce=nil
+                    elseif runtime.nativeWatchWrite(true,"SetSuperTrackedQuestID",focus) then restoreMapQuestOnce=nil;selected=getSuper() end
                 end
                 if selected==focus and ownedSuper~=focus then ownedSuper=focus;save() end
             end
@@ -1991,6 +2186,7 @@ local function run(early)
     local ordered = not early and nextOrderedQuest()
     if ordered then
         if focus == ordered then
+            runtime.retryOwnedSuper(focus)
             if not focusFromOrder then focusFromOrder = true; save() end
         elseif acquire(ordered) then
             focusFromOrder = true
@@ -2187,7 +2383,9 @@ local function run(early)
     if best then
         runtime.zoneArrival=nil
         local first=best==focus and focusTurnIn and focusTurnIn.firstNativeReady
-        if best==focus or acquire(best,bestTurnIn) then
+        local sameFocus=best==focus
+        if sameFocus or acquire(best,bestTurnIn) then
+            if sameFocus then runtime.retryOwnedSuper(focus) end
             -- A normal nearby scan can reconstruct the same ready point
             -- before its first signed path has actually been published.
             local now=first and first.paid and call(GetTime)
@@ -5696,6 +5894,7 @@ end
 local function shouldReconcile()
     local db=AT.db
     if not db then return false end
+    if runtime.retiredWatch or runtime.oldWatchRestore or runtime.pendingOwnedSuper then return true end
     if db.enabled==false then
         return focus~=nil or manualHUDQuest~=nil or retiringManual~=nil
     end
@@ -5711,7 +5910,8 @@ local function updateQuestRuntime()
     if runtime.reconcile~=reconcile or runtime.master~=master then
         runtime.reconcile,runtime.master=reconcile,master
         for _,event in ipairs(runtime.events) do
-            if reconcile and (AT.db.enabled~=false or event=="PLAYER_REGEN_ENABLED") then
+            if reconcile and (AT.db.enabled~=false or event=="PLAYER_REGEN_ENABLED"
+                or event=="ADDON_RESTRICTION_STATE_CHANGED") then
                 call(runtime.frame.RegisterEvent,runtime.frame,event)
             else
                 call(runtime.frame.UnregisterEvent,runtime.frame,event)
@@ -5760,7 +5960,7 @@ local function refreshQuests(routeAlreadyHandled,early)
     local switched=oldFocus~=focus or not sameTurnInRoute(oldRole,focusTurnIn) or changedChart
         or wasUnmeasured~=(runtime.autoUnmeasured~=nil)
     local changedTarget
-    if (runtime.routeDirty or switched) and not (InCombatLockdown and InCombatLockdown()) then
+    if (runtime.routeDirty or switched) and call(InCombatLockdown)==false then
         local nativePOI=runtime.routeProjectionDirty==true
         runtime.routeDirty,runtime.routeProjectionDirty=nil,nil
         if nativePOI and movingReadyScene(movingReadyHold) then inspectMovingReady(movingReadyHold) end
@@ -6193,7 +6393,7 @@ function AT.InitQuests()
                 and validID(focus) and validID(autoFocusArea) and not focusTurnIn
                 and not focusFromOrder and not manualHUDQuest
                 and (event=="QUEST_POI_UPDATE" or event=="QUEST_WATCH_UPDATE" and validID(id) and id==focus)
-                and not (InCombatLockdown and InCombatLockdown()) and completed(focus)
+                and runtime.nativeWatchAllowed() and completed(focus)
             schedule(routine and not readyHandoff and .22 or 0,
                 autoRoute and (event=="PLAYER_MAP_CHANGED" or event=="ZONE_CHANGED_NEW_AREA"),readyHandoff,
                 event=="QUEST_ACCEPTED" and id)
@@ -6208,7 +6408,7 @@ function AT.InitQuests()
         end
     end)
     runtime.events={
-        "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_MAP_CHANGED",
+        "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "ADDON_RESTRICTION_STATE_CHANGED", "PLAYER_MAP_CHANGED",
         "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA",
         "QUEST_ACCEPTED", "QUEST_COMPLETE", "QUEST_FINISHED", "QUEST_LOG_UPDATE",
         "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_WATCH_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_POI_UPDATE", "USER_WAYPOINT_UPDATED",
