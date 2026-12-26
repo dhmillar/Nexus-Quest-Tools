@@ -5,6 +5,7 @@ local _,AT=...
 local KEY="NQT_GROUP_ESCORT_CONFIRM"
 local frame,button,original,wrapper,pending,ownedDialog
 local notified=false
+local offerSerial,passiveWarnedId=0,nil
 local function ordinary(v)
     if type(issecretvalue)~="function" then return true end
     local ok,s=pcall(issecretvalue,v)
@@ -98,6 +99,47 @@ end
 local function safeButton(b)
     return b and method(b,"IsForbidden")==false and method(b,"IsProtected")==false
         and type(b.GetScript)=="function" and type(b.SetScript)=="function"
+end
+-- Passive offer notice is independent of native Accept script ownership.
+-- It is advisory only: never accepts/declines, and does not touch the native
+-- party confirmation, protected controls, or another addon's handler.
+local function passiveOfferWarning()
+    if not enabled() or detail()~=true then return end
+    local id=read(GetQuestID)
+    if not qid(id) or passiveWarnedId==id or not manualOffer(id) then return end
+    local reason=AT.GetGroupEscortReason(id,read(GetObjectiveText))
+    local group=grouped()
+    -- Solo warnings are restricted to positively identified escorts. A
+    -- party-event flag alone does not identify an escort.
+    if reason~="escort" and not (reason=="group-event" and group==true) then return end
+    -- When the usual grouped Yes/No guard is available, its dialog is the
+    -- warning. Otherwise the offer still gets a visible advisory notice.
+    if group==true and read(InCombatLockdown)==false and rawequal(button,QuestFrameAcceptButton)
+        and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
+        and StaticPopupDialogs and ownedDialog and rawequal(StaticPopupDialogs[KEY],ownedDialog)
+        and type(StaticPopup_Show)=="function" then return end
+    passiveWarnedId=id
+    local title=read(GetTitleText)
+    if type(title)~="string" or title=="" then title="Quest #"..id end
+    title=title:gsub("[%c]"," "):sub(1,200)
+    local text=(reason=="escort" and "Escort quest: " or "Group event quest: ")..title
+        .. (group==true and ". Make sure your group is ready before accepting." or ". Be ready before accepting.")
+    say(text)
+    method(UIErrorsFrame,"AddMessage",text,1,.75,.2,1)
+end
+local function checkOfferWarning()
+    offerSerial=offerSerial+1
+    local serial=offerSerial
+    local id=read(GetQuestID)
+    passiveOfferWarning()
+    -- Native QUEST_DETAIL can arrive before QuestFrame's OnEvent displays
+    -- the detail panel. One read-only next-frame retry, tied to this offer.
+    if C_Timer and type(C_Timer.After)=="function" then
+        pcall(C_Timer.After,0,function()
+            if serial~=offerSerial or (qid(id) and read(GetQuestID)~=id) then return end
+            passiveOfferWarning()
+        end)
+    end
 end
 local function clear()
     if not pending then return end
@@ -218,8 +260,14 @@ function AT.InitEscortConfirm()
     frame:SetScript("OnEvent",function(_,event)
         if event=="PLAYER_REGEN_ENABLED" then AT.RefreshEscortConfirm();return end
         if event=="GROUP_ROSTER_UPDATE" then clear();return end
-        if event=="QUEST_DETAIL" then clear();AT.RefreshEscortConfirm();return end
-        if event=="PLAYER_ENTERING_WORLD" then clear();AT.RefreshEscortConfirm();return end
+        if event=="QUEST_DETAIL" then
+            clear();AT.RefreshEscortConfirm();checkOfferWarning();return
+        end
+        if event=="PLAYER_ENTERING_WORLD" then
+            offerSerial=offerSerial+1;passiveWarnedId=nil
+            clear();AT.RefreshEscortConfirm();return
+        end
+        offerSerial=offerSerial+1;passiveWarnedId=nil
         -- Native QUEST_ACCEPT_CONFIRM is intentionally not intercepted.
         clear()
     end)

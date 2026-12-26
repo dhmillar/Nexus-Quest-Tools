@@ -3,6 +3,7 @@ local bags, quests = C_Container, C_QuestLog
 local pending, offers, seen, accepted = {}, {}, {}, {}
 local counts, button, observer, active, scheduled
 local eventMode
+local alertAccepted,alertRetry={},{}
 local alertEvents={"BAG_UPDATE_DELAYED","QUEST_ACCEPTED","QUEST_LOG_UPDATE","QUEST_DETAIL",
     "PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","UI_SCALE_CHANGED"}
 local SIZE = 38
@@ -280,6 +281,13 @@ local function playerPlatePoint()
     local ratio=scale/UIParent:GetEffectiveScale()
     return x*ratio,y*ratio+9
 end
+local function sameOwnPoint(frame,x,y)
+    if type(frame.GetPoint)~="function" then return false end
+    local ok,a,b,c,d,e=pcall(frame.GetPoint,frame,1)
+    return ok and readable(a,"string") and a=="BOTTOM" and (not issecretvalue or not issecretvalue(b)) and rawequal(b,UIParent)
+        and readable(c,"string") and c=="BOTTOMLEFT" and readable(d,"number") and readable(e,"number")
+        and math.abs(d-x)<.01 and math.abs(e-y)<.01
+end
 local function position()
     local w,h=UIParent:GetWidth(),UIParent:GetHeight()
     local ok,x,y=pcall(playerPlatePoint)
@@ -287,6 +295,7 @@ local function position()
         x,y=w/2,h*.62
     end
     x,y=math.max(SIZE/2,math.min(w-SIZE/2,x)),math.max(0,math.min(h-SIZE,y))
+    if sameOwnPoint(button,x,y) then return end
     button:ClearAllPoints()
     button:SetPoint("BOTTOM",UIParent,"BOTTOMLEFT",x,y)
 end
@@ -313,10 +322,20 @@ end
 local refresh
 local function scheduleRetry()
     local work,owner=pending,AT.char
-    if scheduled and scheduled.work==work or not C_Timer then return end
+    if not C_Timer then return end
+    local now=call(GetTime)
+    local clock=readable(now,"number") and now==now and now>=0 and now<math.huge
+    if scheduled and scheduled.work==work then
+        if not clock then return end
+        if not scheduled.at then scheduled.at=now;return end
+        if now>=scheduled.at and now-scheduled.at<1.1 then return end
+        -- A silently lost accepted timer cannot block a later real item.
+        -- The former callback checks its ticket and becomes inert.
+        scheduled=nil
+    end
     local function arm(fn,needsCancel)
         if type(fn)~="function" then return false end
-        local ticket,arming={work=work},true
+        local ticket,arming={work=work,at=clock and now or nil},true
         scheduled=ticket
         local ok,result=pcall(fn,.5,function()
             if scheduled~=ticket then return end
@@ -379,13 +398,26 @@ end
 local function updateAlertEvents()
     if not observer then return end
     local mode=enabled() and "active" or locked() and "settle" or "off"
-    if eventMode==mode then return end
     eventMode=mode
     for _,event in ipairs(alertEvents) do
-        if mode=="active" or mode=="settle" and event=="PLAYER_REGEN_ENABLED" then
-            observer:RegisterEvent(event)
+        local desired=mode=="active" or mode=="settle" and event=="PLAYER_REGEN_ENABLED" or false
+        local getter=observer.IsEventRegistered
+        local actual
+        if type(getter)=="function" then actual=call(getter,observer,event) end
+        if actual==desired or getter==nil and (alertAccepted[event]==true)==desired then
+            alertAccepted[event]=desired or nil;alertRetry[event]=nil
         else
-            observer:UnregisterEvent(event)
+            local now=call(GetTime)
+            local clock=readable(now,"number") and now==now and now>=0 and now<math.huge
+            local retry=alertRetry[event]
+            if not retry or retry.want~=desired or clock and (not retry.at or now>=retry.at) then
+                local fn=desired and observer.RegisterEvent or observer.UnregisterEvent
+                local ok,result=pcall(fn,observer,event)
+                if type(getter)=="function" then actual=call(getter,observer,event) end
+                if actual==desired or getter==nil and ok and (not issecretvalue or not issecretvalue(result)) and result~=false then
+                    alertAccepted[event]=desired or nil;alertRetry[event]=nil
+                else alertRetry[event]={want=desired,at=clock and now+.5 or nil} end
+            end
         end
     end
 end
@@ -521,9 +553,11 @@ function AT.InitQuestStartItemAlert()
         if not enabled() then
             -- Leave the secure button alone in combat. On exit, clear
             -- it once and remove this last event subscription too.
-            if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestStartItemAlert() end
+            if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestStartItemAlert()
+            else updateAlertEvents() end
             return
         end
+        updateAlertEvents()
         if event=="QUEST_ACCEPTED" then
             local quest=positive(reloaded) and reloaded or initial
             if positive(quest) then accepted[quest]=true end

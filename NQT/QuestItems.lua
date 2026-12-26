@@ -849,7 +849,12 @@ local function finishItemCleanup()
     end
 end
 function AT.RefreshRankQuestItemsLifecycle()
-    if not observer then return end
+    if not observer then
+        -- The HUD may have been disabled at login. Re-enabling it must also
+        -- create its observer, not leave a draft native click receiver idle.
+        if rankEnabled() then AT.InitRankQuestItems() end
+        return
+    end
     syncItemActivity()
     refreshMerchantActivity()
     if rankEnabled() then
@@ -867,7 +872,9 @@ end
 
 function AT.InitRankQuestItems()
     if observer or not CreateFrame or not rankEnabled() then return end
-    observer=CreateFrame("Frame")
+    local frame=call(CreateFrame,"Frame")
+    if not readable(frame,"table") or observed(frame,"IsForbidden")~=false then return end
+    observer=frame
     observerHandler=function(_,event)
         if event~="PLAYER_REGEN_ENABLED" or not cleanupOnRegen or locked() then return end
         if rankEnabled() then

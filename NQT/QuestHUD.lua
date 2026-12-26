@@ -1654,13 +1654,73 @@ end
 
 
 local questBagActions, pendingItemData, bagQuestItems
+-- Cold metadata can fail to load even when the native request returned
+-- normally. One shared, bounded recovery wake asks the existing HUD paint to
+-- re-read ordinary metadata. No item is used and no extra polling is added.
+local function rankQuestItemDataReady(item)
+    local cached=call(C_Item and C_Item.IsItemDataCachedByID,item)
+    return is(cached,"boolean") and cached
+end
+function lifecycle.armQuestItemDataRecovery(item,receipt)
+    local newTimer,after=C_Timer and C_Timer.NewTimer,C_Timer and C_Timer.After
+    if not is(newTimer,"function") and not is(after,"function") then return end
+    local now=lifecycle.timerClock()
+    if not now or not receipt.at or receipt.attempts>=3 or not lifecycle.wants()
+        or AT.db.questHUDCollapsed or rankQuestItemDataReady(item) then return end
+    local deadline=receipt.at+.5*2^(receipt.attempts-1)
+    local old=lifecycle.itemDataRecovery
+    local same=old and old.work==pendingItemData and old.owner==AT.char and old.db==AT.db
+    if same and now>=old.started and now<=old.deadline+.75 and old.deadline<=deadline then
+        old.items[item]=receipt;return
+    end
+    local ticket={work=pendingItemData,owner=AT.char,db=AT.db,started=now,deadline=deadline,items=same and old.items or {}}
+    ticket.items[item]=receipt
+    lifecycle.itemDataRecovery=ticket
+    if old then lifecycle.timerCancel(old.handle) end
+    local function wake()
+        if lifecycle.itemDataRecovery~=ticket then return end
+        lifecycle.itemDataRecovery=nil
+        if pendingItemData~=ticket.work or AT.char~=ticket.owner or AT.db~=ticket.db
+            or not lifecycle.wants() or AT.db.questHUDCollapsed then return end
+        for id,r in pairs(ticket.items) do
+            -- The cache may have filled without ITEM_DATA_LOAD_RESULT.
+            -- Rebuild the stale bag index once even when no request is needed.
+            if pendingItemData[id]==r and r.attempts<3 then
+                questBagActions=nil
+                pushRefresh()
+                return
+            end
+        end
+    end
+    local delay=math.max(.1,deadline-now)
+    local accepted,handle=lifecycle.armTimer(newTimer,delay,wake,true)
+    if not accepted then accepted=lifecycle.armTimer(after,delay,wake,false) end
+    if accepted then ticket.handle=handle
+    elseif lifecycle.itemDataRecovery==ticket then lifecycle.itemDataRecovery=nil end
+end
 local function requestRankQuestItemData(item)
     if not id(item) or not (C_Item and C_Item.RequestLoadItemDataByID) then return end
-    pendingItemData=pendingItemData or {}
-    if not pendingItemData[item] then
-        pendingItemData[item]=true
-        call(C_Item.RequestLoadItemDataByID,item)
+    if rankQuestItemDataReady(item) then
+        local _,spell=call(C_Item.GetItemSpell or GetItemSpell,item)
+        return id(spell) and spell or nil
     end
+    pendingItemData=pendingItemData or {}
+    local prior=pendingItemData[item]
+    if prior and (prior.owner~=AT.char or prior.db~=AT.db) then prior=nil end
+    local now=lifecycle.timerClock()
+    if prior then
+        if prior.attempts>=3 or not now then return end
+        if not prior.at then prior.at=now end
+        if now>=prior.at and now-prior.at<.5*2^(prior.attempts-1) then lifecycle.armQuestItemDataRecovery(item,prior);return end
+    end
+    -- Publish the receipt before the native call; synchronous item events
+    -- must not create another request, even when the call throws or is opaque.
+    local receipt={attempts=prior and prior.attempts+1 or 1,at=now,owner=AT.char,db=AT.db}
+    pendingItemData[item]=receipt
+    call(C_Item.RequestLoadItemDataByID,item)
+    local _,spell=call(C_Item.GetItemSpell or GetItemSpell,item)
+    if id(spell) then return spell end
+    if pendingItemData and pendingItemData[item]==receipt then lifecycle.armQuestItemDataRecovery(item,receipt) end
 end
 
 -- Build the live index once per bag/log invalidation, not once per quest row.
@@ -1688,14 +1748,14 @@ local function liveQuestBagActions()
                     local item=call(bags.GetContainerItemID,bag,slot)
                     if id(item) then
                         local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
+                        if not id(spell) then spell=requestRankQuestItemData(item) end
+                        if questBagActions~=snapshot then lifecycle.bagActionScan=nil;return end
                         if id(spell) then
                             local list=snapshot[quest] or {}
                             snapshot[quest]=list
                             if not list[item] then
                                 list[item]=call(bags.GetContainerItemLink,bag,slot) or ("item:"..item)
                             end
-                        else
-                            requestRankQuestItemData(item)
                         end
                     end
                 end
@@ -1847,7 +1907,8 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
                 if id(count) then
                     local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
-                    if id(spell) and spell==expectedSpell then add("item:"..item,nil,count) elseif not id(spell) then requestRankQuestItemData(item) end
+                    if not id(spell) then spell=requestRankQuestItemData(item) end
+                    if id(spell) and spell==expectedSpell then add("item:"..item,nil,count) end
                 end
             end
         end
@@ -1861,8 +1922,8 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
         if id(item) and id(expectedSpell) and not seen[item] then
             local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
             local _,actual=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
-            if id(count) and id(actual) and actual==expectedSpell then add("item:"..item,nil,count)
-            elseif id(count) and not id(actual) then requestRankQuestItemData(item) end
+            if id(count) and not id(actual) then actual=requestRankQuestItemData(item) end
+            if id(count) and id(actual) and actual==expectedSpell then add("item:"..item,nil,count) end
         end
     end
     if qid==6504 or seaLion then
