@@ -1,4 +1,6 @@
-## Druid Smart Buff and Smart Debuff
-- Keep ordinary Smart Buff available when Smart Debuff is enabled but a poison-specific native restriction API is unavailable. Independent ordinary native helpful aura access must be verified, and existing active, secret, or refused restrictions stay in effect.
-- Keep both features on the same owned user-clickable macro. Valid poison removal retains priority; when it clears, normal Mark and Thorns resume. No automatic casts or combat macro mutation.
-- Synchronize existing NQT-owned character macro copies when the shared Druid action changes, so an older copy cannot remain on a stale poison target. Preserve unrelated macros, account macros, and custom icon choices. Do not create additional copies.
+## Minimap routing
+- Preserve an already verified same-owner route across short, ordinary gaps in native player position and quest marker information, including automatic nearest quest and physically verified layered cave cases. Continue trimming traveled segments. Expire unrenewable temporary evidence and immediately retire invalid routes when owner, goal or layer changes; no straight-line fallback.
+- Coalesce duplicate stationary cave route updates only when exact valid context remains unchanged.
+
+## Quest markers
+- Correct duplicate native secondary interaction markers that reappear after ordinary fade transitions for positively identified quest objects. Preserve lone markers, unrelated cursor art, and unavailable or protected states.

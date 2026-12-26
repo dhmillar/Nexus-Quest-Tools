@@ -1,277 +1,599 @@
+--- a/NQT/CaveWalking.lua
++++ b/NQT/CaveWalking.lua
+@@ -90,11 +90,14 @@
+     if not info or info.mapType~=3 then return end
+     local origin=inverse(w,x,y,map)
+     if not origin then return end
+-    local native=call(C_Map.GetPlayerMapPosition,raw,"player")
++    local readOK,native=pcall(C_Map.GetPlayerMapPosition,raw,"player")
++    if not readOK or not clean(native) then native=nil end
+     local u,v=call(native and native.GetXY,native)
+     local W,X,Y=project({map=raw,x=u,y=v})
+     if finite(W) and (W~=w or (X-x)^2+(Y-y)^2>1) then return end
+-    return D,x,y,z,w,side,raw,map,origin
++    local positiveXY=readOK and finite(W) and W==w and finite(X) and finite(Y)
++        and (X-x)^2+(Y-y)^2<=.20^2
++    return D,x,y,z,w,side,raw,map,origin,nil,positiveXY
+ end
+ -- Sparse group offsets address a cell directly without decoding a
+ -- complete 100KB+ tile. Only the requested cell's surfaces are unpacked.
+@@ -1085,6 +1088,7 @@
+     return false
+ end
+ local active,done,failed,approachReceipt,approachProspect
++local markerGap={}
+ local function retireActiveGeneric()
+     if active and active.generic then active.cancelled=true;active=nil end
+ end
+@@ -1134,7 +1138,7 @@
+         local _,transit=call(AT.GetIntegratedTransitGoal,ctx.quest,ctx.source)
+         if transit then return false end
+     end
+-    if ctx.snapshot then return call(ctx.snapshot.current)==true end
++    if ctx.snapshot then return ctx.markerGapActive and markerGap.current(ctx)==true or call(ctx.snapshot.current)==true end
+     local id,list=call(AT.GetFocusedQuestRouteTargets,ctx.map)
+     if id~=ctx.quest or type(list)~="table" then return false end
+     for _,p in ipairs(list) do if pointOK(p) and p.map==ctx.selected.map and p.x==ctx.selected.x and p.y==ctx.selected.y then return true end end
+@@ -2011,6 +2015,120 @@
+     end
+     return g,c,bound
+ end
++-- The native marker can be temporarily unavailable while the *existing*
++-- signed layered chain is still positively owned and situated. This
++-- receipt cannot authorize a new solve or any other floor/destination.
++function markerGap.rows(log,q,prior)
++    if not (clean(log) and type(log)=="table") then return end
++    local read,ready,complete=rawget(log,"GetQuestObjectives"),rawget(log,"ReadyForTurnIn"),rawget(log,"IsComplete")
++    if not (clean(read) and type(read)=="function" and clean(ready) and type(ready)=="function"
++        and clean(complete) and type(complete)=="function") then return end
++    local r,c=call(ready,q),call(complete,q)
++    if r~=false or c~=false then return end
++    local rows=call(read,q)
++    if not (clean(rows) and type(rows)=="table" and #rows>=1 and #rows<=32)
++        or prior and #prior~=#rows then return end
++    local out=not prior and {} or nil
++    local unfinished=0
++    for k in pairs(rows) do if not finite(k) or k%1~=0 or k<1 or k>#rows then return end end
++    for i=1,#rows do
++        local row=rows[i]
++        if not clean(row) or type(row)~="table" then return end
++        local typ,text,finished,have,need,objective,kind=rawget(row,"type"),rawget(row,"text"),
++            rawget(row,"finished"),rawget(row,"numFulfilled"),rawget(row,"numRequired"),
++            rawget(row,"objectiveID"),rawget(row,"objectiveType")
++        if not (clean(typ) and type(typ)=="string" and clean(text) and type(text)=="string" and text~=""
++            and clean(finished) and type(finished)=="boolean" and finite(have) and finite(need)
++            and have>=0 and need>=1 and have<=need and clean(objective) and clean(kind))
++            or objective~=nil and not finite(objective) or kind~=nil and not finite(kind) then return end
++        if not finished then if have>=need then return end;unfinished=unfinished+1 end
++        if prior then
++            local p=prior[i]
++            if typ~=p[1] or text~=p[2] or finished~=p[3] or have~=p[4] or need~=p[5]
++                or objective~=p[6] or kind~=p[7] then return end
++        else out[i]={typ,text,finished,have,need,objective,kind} end
++    end
++    if unfinished==1 then return prior or out end
++end
++function markerGap.native(ctx,blank)
++    local p=exactNative(ctx)
++    local Q=C_QuestLog
++    if not (p and ctx.selected and p.evidence=="native-objective" and p.map==ctx.map
++        and p.map==ctx.selected.map and p.x==ctx.selected.x and p.y==ctx.selected.y
++        and clean(Q) and type(Q)=="table" and Q==ctx.log
++        and rawequal(rawget(Q,"GetNextWaypoint"),ctx.nativeRead) and rawequal(rawget(Q,"GetNextWaypointForMap"),ctx.nativeScoped)
++        and clean(ctx.nativeRead) and type(ctx.nativeRead)=="function"
++        and clean(ctx.nativeScoped) and type(ctx.nativeScoped)=="function"
++        and rawequal(rawget(Q,"IsOnQuest"),ctx.questHeldReader) and call(ctx.questHeldReader,ctx.quest)==true
++        and AT.IsQuestTurnInNavigation==ctx.questTurnReader and call(AT.IsQuestTurnInNavigation,ctx.quest)==false
++        and AT.IsCompletedNativeQuestObjectivePoint==ctx.questCompletedReader
++        and call(AT.IsCompletedNativeQuestObjectivePoint,ctx.quest,p.map,p.x,p.y)==false) then return false end
++    local ok,m,x,y=pcall(ctx.nativeRead,ctx.quest)
++    local scoped,u,v=pcall(ctx.nativeScoped,ctx.quest,p.map)
++    if not (ok and scoped and clean(m) and clean(x) and clean(y) and clean(u) and clean(v)) then return false end
++    if blank then return m==nil and x==nil and y==nil and u==nil and v==nil end
++    return m==p.map and x==p.x and y==p.y and u==p.x and v==p.y
++end
++function markerGap.scope(ctx,structuralOnly)
++    local v,b=call(GetBuildInfo)
++    return ctx and done==ctx and not ctx.cancelled and (ctx.source=="selected" or ctx.source=="nearby")
++        and not active and v=="1.60.1" and (b=="71619" or b==71619)
++        and not (ctx.ordinary or ctx.generic or ctx.transitKey or ctx.approach or ctx.eventKillScope)
++        and ctx.map==ctx.raw and ctx.snapshot and ctx.snapshot.map==ctx.map and ctx.snapshot.chart==ctx.raw
++        and ctx.snapshot.phase=="objective" and ctx.cached and ctx.cached.caveLayered
++        and ctx.cachedGeometry and not ctx.cachedGeometry.thirdProof
++        and sameProjectionProvider(ctx.cachedGeometry) and C_Map==ctx.maps
++        and clean(C_Map) and type(C_Map)=="table" and clean(C_QuestLog) and type(C_QuestLog)=="table"
++        and rawequal(rawget(C_Map,"GetBestMapForUnit"),ctx.chartReader)
++        and rawequal(rawget(C_Map,"GetPlayerMapPosition"),ctx.positionReader)
++        and UnitPosition==ctx.bodyReader and rawequal(rawget(C_QuestLog,"GetQuestObjectives"),ctx.questObjectiveReader)
++        and rawequal(AT.GetIntegratedTransitGoal,ctx.transitReader)
++        and (structuralOnly or owns(ctx) and call(ctx.chartReader,"player")==ctx.raw)
++end
++function markerGap.capture(ctx,z,positiveXY)
++    if not finite(z) or z==0 or positiveXY~=true or not markerGap.scope(ctx,true) then return end
++    local now=call(GetTime)
++    if not finite(now) then return end
++    local r=ctx.markerReceipt
++    if r and now>=r.at and now-r.at<.50 and not ctx.markerGapActive then return end
++    if call(ctx.snapshot.current)~=true then return end
++    local rows=call(markerGap.rows,ctx.log,ctx.quest)
++    if not rows or done~=ctx or not markerGap.scope(ctx) or not markerGap.native(ctx,false) then return end
++    ctx.markerReceipt={at=now,rows=rows,ready=rawget(ctx.log,"ReadyForTurnIn"),complete=rawget(ctx.log,"IsComplete"),
++        forward=rawget(ctx.maps,"GetWorldPosFromMapPos"),inverse=rawget(ctx.maps,"GetMapPosFromWorldPos"),
++        info=rawget(ctx.maps,"GetMapInfo"),vector=CreateVector2D}
++    ctx.markerGapActive=nil
++end
++function markerGap.current(ctx)
++    local r=ctx and ctx.markerReceipt
++    if not (ctx and ctx.markerGapActive and r and markerGap.scope(ctx,true)
++        and rawequal(rawget(ctx.log,"ReadyForTurnIn"),r.ready) and rawequal(rawget(ctx.log,"IsComplete"),r.complete)
++        and rawequal(rawget(ctx.maps,"GetWorldPosFromMapPos"),r.forward)
++        and rawequal(rawget(ctx.maps,"GetMapPosFromWorldPos"),r.inverse)
++        and rawequal(rawget(ctx.maps,"GetMapInfo"),r.info) and CreateVector2D==r.vector) then return false end
++    local now=call(GetTime)
++    if not finite(now) or now<r.at or now-r.at>1.25 or not markerGap.native(ctx,true)
++        or call(markerGap.rows,ctx.log,ctx.quest,r.rows)~=r.rows then return false end
++    if ctx.transitReader then
++        local ok,a,b=pcall(ctx.transitReader,ctx.quest,ctx.source)
++        if not ok or not clean(a) or not clean(b) or b~=nil and b~=false then return false end
++    end
++    local x,y,z,w=call(ctx.bodyReader,"player")
++    return finite(x) and finite(y) and finite(z) and z~=0 and w==ctx.world
++        and done==ctx and markerGap.scope(ctx) and markerGap.native(ctx,true)
++end
++function markerGap.arm(ctx,snapshot,map,raw,z,positiveXY)
++    if not finite(z) or z==0 or positiveXY~=true or raw~=map or map~=ctx.map or not markerGap.scope(ctx,true)
++        or not ctx.markerReceipt or snapshot and (snapshot.id~=ctx.quest or snapshot.source~=ctx.source
++            or snapshot.phase~=ctx.snapshot.phase or snapshot.map~=ctx.map or snapshot.chart~=ctx.raw) then return false end
++    ctx.markerGapActive=true
++    -- The caller immediately runs the normal exact terminal floor
++    -- re-resolution and subsequent live target check before suffix.
++    -- Do not repeat either before that adjacent checked branch.
++    if not markerGap.current(ctx) then ctx.markerGapActive=nil;return false end
++    return true
++end
++
+ -- Fallback is allowed only after the normal exact-route owner reports
+ -- offmesh/unreachable for this exact native destination. Neither a broad
+ -- objective area, a different floor, a budget expiry, nor travel planning
+@@ -2389,7 +2507,7 @@
+     approachProspect=nil
+     if source~="selected" and source~="hud" and source~="watched" and source~="nearby" and source~="order" and source~="turn-in" and source~="nearby-turn-in" and source~="waypoint" and source~="guide" then retireActiveGeneric();return end
+     local entryActive,entryDone=active,done
+-    local D,x,y,z,w,side,raw,map,origin,chartGap=sample()
++    local D,x,y,z,w,side,raw,map,origin,chartGap,positiveXY=sample()
+     if active~=entryActive or done~=entryDone then return true,nil,nil,nil,"position" end
+     if not D then
+         local old=done
+@@ -2540,13 +2658,16 @@
+                 local now=call(GetTime)
+                 if finite(now) then
+                     old.nativeGapAt=old.nativeGapAt or now
+-                    -- Without positive new native coordinates or an
+-                    -- observed completed/changed objective, even a longer
+-                    -- absence cannot promote a historical backup location.
+-                    -- Retain only the private chain, not its pixels.
+-                    active=nil
+-                    local brief=now>=old.nativeGapAt and now-old.nativeGapAt<=1.8
+-                    return true,origin,nil,old.selected,brief and "loading" or "objective_missing",raw
++                    if markerGap.arm(old,snapshot,map,raw,z,positiveXY) then
++                        -- The same committed signed chain can be trimmed
++                        -- through fresh exact physical floor/projection proof.
++                        current,checked=true,true
++                    else
++                        old.markerGapActive=nil
++                        active=nil
++                        local brief=now>=old.nativeGapAt and now-old.nativeGapAt<=1.8
++                        return true,origin,nil,old.selected,brief and "loading" or "objective_missing",raw
++                    end
+                 end
+             end
+         end
+@@ -2565,7 +2686,7 @@
+             if not exactFloor then current=false;done=nil end
+         end
+         if current and targetCurrent(old) then
+-            old.nativeGapAt=nil
++            if not old.markerGapActive then old.nativeGapAt=nil end
+             local path,wait=suffix(old,start,x,y,z)
+             if wait=="projection" then
+                 -- The exact owner, terminal floor and current physical
+@@ -2579,6 +2700,7 @@
+             if path then
+                 if active and active~=old and same(active,old) then active=nil end
+                 if old.ordinary then return end
++                if not old.markerGapActive or markerGap.native(old,false) then markerGap.capture(old,z,positiveXY) end
+                 return true,origin,path,old.selected,nil,raw
+             end
+             -- No connecting segment is invented. Keep the certified chain
+@@ -2695,6 +2817,7 @@
+         if path then
+             if not done.generic then approachReceipt=nil end
+             if done.ordinary then return end
++            if not done.markerGapActive or markerGap.native(done,false) then markerGap.capture(done,z,positiveXY) end
+             return true,origin,path,done.selected,nil,raw
+         end
+         if not (done and targetCurrent(done)) then done=nil end
+@@ -2728,8 +2851,9 @@
+     end
+     local ctx=path and path.caveContext
+     if not ctx or not owns(ctx) then return false end
+-    local D,x,y,z,w,side,raw,map=sample()
++    local D,x,y,z,w,side,raw,map,_,_,positiveXY=sample()
+     if D~=ctx.D or w~=ctx.world or side~=ctx.side or map~=ctx.map then return false end
++    if ctx.markerGapActive and (not finite(z) or z==0 or raw~=ctx.raw or positiveXY~=true) then return false end
+     local pose=path.caveProgress
+     -- A provider can change after the suffix was serialized but before
+     -- either canvas validates the published path. Reject only that stale
+@@ -2767,7 +2891,14 @@
+             local live=progress(ctx,nil,x,y,z)
+             if not live or live.index~=pose.index then return false end
+         end
+-        return targetCurrent(ctx) and sameProjectionProvider(path.caveGeometry) or false
++        if not targetCurrent(ctx) or not sameProjectionProvider(path.caveGeometry) then return false end
++        if ctx.markerGapActive then
++            local X,Y,Z,W=call(ctx.bodyReader,"player")
++            if not (finite(X) and finite(Y) and finite(Z) and finite(pose.z) and W==ctx.world
++                and (X-pose.x)^2+(Y-pose.y)^2+(Z-pose.z)^2<=.10^2 and done==ctx
++                and ctx.cached==path and call(ctx.chartReader,"player")==ctx.raw) then return false end
++        end
++        return true
+     end
+     local scope=side..":"..tostring(AT.char)..":"..map
+     local start=snap(D,x,y,z,scope)
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2400
-+## Version: 1.5.2401
+-## Version: 1.5.2401
++## Version: 1.5.2402
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/SmartBuff.lua
-+++ b/NQT/SmartBuff.lua
-@@ -327,17 +327,18 @@
-     local r,checked=call(UnitInRange,unit)
-     return checked~=true or r~=false
- end
--local function auraSnapshot(unit,capture)
-+local function auraSnapshot(unit,capture,guard)
-     local ids,names,unknownNames={},{},{}
-     local records=capture and {} or nil
-     local api=C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
-     if not api and type(UnitBuff)~="function" then return end
-     for i=1,80 do
-         local name,id
--        if not auraAllowed("ShouldUnitAuraIndexBeSecret",unit,i,"HELPFUL") then return end
-+        if guard and not guard() or not auraAllowed("ShouldUnitAuraIndexBeSecret",unit,i,"HELPFUL")
-+            or guard and not guard() then return end
-         if api then
-             local ok,a=pcall(api,unit,i,"HELPFUL")
--            if not ok or not ordinary(a) then return end
-+            if guard and not guard() or not ok or not ordinary(a) then return end
-             if a==nil then return {ids=ids,names=names,unknownNames=unknownNames,records=records} end
-             if type(a)~="table" then return end
-             name,id=safe(a.name),safe(a.spellId)
-@@ -448,6 +449,79 @@
-     return (has==false or has==true and call(poison.field(p,"ShouldAurasBeSecret"))==false)
-         and ordinary(C_Secrets) and p==C_Secrets and poison.restrictionsClear()
-         and call(InCombatLockdown)==false
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -4263,13 +4263,29 @@
+         body=UnitPosition,best=m.GetBestMapForUnit,position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,
+         inverse=m.GetMapPosFromWorldPos,info=m.GetMapInfo,vector=CreateVector2D,guidRead=UnitGUID,
+         build=GetBuildInfo,version=version,buildID=build,reader=AT.GetCaveWorldReaders,atlas=AT.NQTDB,epoch=epoch,
++        caveReader=AT.IsCavePathCurrent,
+         terrain=AT.NQTDB and AT.NQTDB.Current71542Worlds and AT.NQTDB.Current71542Worlds[w],
+         has=m.HasUserWaypoint,get=m.GetUserWaypoint,rawPin=AT.GetSelectedUserWaypoint,
+         next=C_QuestLog and C_QuestLog.GetNextWaypoint,scoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,
+         held=C_QuestLog and C_QuestLog.IsOnQuest,complete=AT.IsCompletedNativeQuestObjectivePoint,
+         x=x,y=y,z=z,world=w}
+     local t=p.atomicInk
+-    if selectionSource=="selected" and d.path.current71542Graph==true and not d.path.caveLayered
++    if (selectionSource=="selected" or selectionSource=="nearby") and d.path.current71542Graph==true and not d.path.caveLayered
++        and not scopeWaypoint then
++        t.xyReady,t.xyComplete=t.log and t.log.ReadyForTurnIn,t.log and t.log.IsComplete
++        if d.blankXY then
++            t.xyAt=d.blankXY
++            t.xyReady,t.xyComplete=d.blankXYReady,d.blankXYComplete
++        else
++            local ok,pos=pcall(t.position,p.map,"player")
++            local u,v
++            if ok and ordinary(pos) and pos then u,v=call(pos.GetXY,pos) end
++            if finite(u) and finite(v) and u==d.origin.x and v==d.origin.y and finite(p.at) then
++                t.xyAt=p.at
++            end
++        end
++    end
++    if (selectionSource=="selected" or selectionSource=="nearby") and d.path.current71542Graph==true and not d.path.caveLayered
+         and not scopeWaypoint then
+         if d.markerGap then
+             t.markerReceipt=d.markerGap
+@@ -4328,6 +4344,13 @@
+         if not (t.source=="selected" or t.source=="watched" or t.source=="hud" or t.source=="nearby" or t.source=="order")
+             or call(t.held,q)~=true or call(AT.IsQuestTurnInNavigation,q)==true
+             or call(AT.HasPriorityWaypoint)~=false or call(t.complete,q,goal.map,goal.x,goal.y)~=false then return false end
++        if (blankPosition or d.blankXY) and (t.source=="selected" or t.source=="nearby") then
++            if not (ordinary(t.xyReady) and type(t.xyReady)=="function" and ordinary(t.xyComplete)
++                and type(t.xyComplete)=="function" and rawequal(t.log.ReadyForTurnIn,t.xyReady)
++                and rawequal(t.log.IsComplete,t.xyComplete)) then return false end
++            local ready,complete=call(t.xyReady,q),call(t.xyComplete,q)
++            if not (ordinary(ready) and ready==false and ordinary(complete) and complete==false) then return false end
++        end
+         local marker=watchedSwitch.ink.markerCurrent(t,goal,d.markerGap~=nil and t.markerReceipt==d.markerGap)
+         if marker~="current" and marker~="gap" then return false end
+     end
+@@ -4337,7 +4360,11 @@
+     end
+     local posOK,vec=pcall(t.position,p.map,"player")
+     local u,v=vectorXY(vec)
+-    local cleanBlank=blankPosition and stationary and posOK and ordinary(vec) and vec==nil
++    blankPosition=blankPosition or d.blankXY~=nil
++    local now=call(GetTime)
++    local retainedXY=d.blankXY~=nil and finite(t.xyAt) and d.blankXY==t.xyAt
++        and finite(now) and now>=t.xyAt and now-t.xyAt<=1.25
++    local cleanBlank=blankPosition and (stationary or retainedXY) and posOK and ordinary(vec) and vec==nil
+     local W,world=call(t.forward,p.map,call(t.vector,d.origin.x,d.origin.y))
+     local X,Y=vectorXY(world)
+     if not (bodyOK and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and finite(W) and w==t.world and W==w
+@@ -4373,7 +4400,7 @@
+     local step=(1600/3)/D.cells
+     local mask,h=call(read,math.floor(x/step-D.tx*D.cells),math.floor(y/step-D.ty*D.cells))
+     if not (finite(mask) and mask>0 and finite(h) and math.abs(z-h)<=4) then return false end
+-    if d.atomicPending then
++    if d.atomicPending or d.blankXY then
+         -- During a replacement solve only a fresh physical pose on the
+         -- old signed source chain can authorize retaining it. No off-route
+         -- connector, projected gap or distant line may be held.
+@@ -4398,8 +4425,9 @@
+         end
+         return false
+     end
++    if not blankPosition and (t.source=="selected" or t.source=="nearby") and finite(now) then t.xyAt=now end
+     local receipt=t.markerReceipt
+-    if receipt and not d.markerGap and t.source=="selected" then
++    if receipt and not d.markerGap and (t.source=="selected" or t.source=="nearby") then
+         local now=call(GetTime)
+         if finite(now) and now>=receipt.at+.20 and t.log.GetQuestObjectives==receipt.reader
+             and t.log.ReadyForTurnIn==receipt.ready and t.log.IsComplete==receipt.complete
+@@ -4408,6 +4436,44 @@
+         end
+     end
+     return true
 +end
-+-- A missing poison-only restriction facility is not a missing helpful
-+-- aura. Preserve ordinary buff planning only with independent native
-+-- authority and exact unchanged providers; active/opaque/refused states
-+-- are never treated as clean or as proof that a unit has no poison.
-+function poison.buffFallbackProof(prior)
-+    local proof=prior or {}
-+    local function same(k,v)
-+        if not ordinary(v) then return false end
-+        if prior then return rawequal(proof[k],v) end
-+        proof[k]=v;return true
-+    end
-+    local function member(t,k)
-+        if not ordinary(t) or type(t)~="table" then return false end
-+        local ok,v=pcall(function()return t[k]end)
-+        if ok and ordinary(v) then return true,v end
-+        return false
-+    end
-+    if not poison.ownerPresent() or not same("owner",AT.char) or not same("profile",AT.db)
-+        or not same("combat",InCombatLockdown) or call(InCombatLockdown)~=false then return end
-+    local secrets=C_Secrets
-+    local present,authority=member(secrets,"HasSecretRestrictions")
-+    if not present or type(authority)~="function" or not same("secrets",secrets) or not same("authority",authority)
-+        or call(authority)~=false then return end
-+    local auras=C_UnitAuras
-+    local readable,reader=member(auras,"GetAuraDataByIndex")
-+    if not readable or type(reader)~="function" or not same("auras",auras) or not same("reader",reader) then return end
-+    local restricted=C_RestrictedActions
-+    if not same("restricted",restricted) then return end
-+    local missing=false
-+    if restricted==nil then missing=true
-+    else
-+        local known,get=member(restricted,"GetAddOnRestrictionState")
-+        if not known or not same("get",get) then return end
-+        if get==nil then missing=true
-+        elseif type(get)=="function" then
-+            local knownState,state=member(Enum,"AddOnRestrictionState")
-+            local knownTypes,types=member(Enum,"AddOnRestrictionType")
-+            local knownInactive,inactive=member(state,"Inactive")
-+            if not knownState or not knownTypes or not knownInactive or type(inactive)~="number"
-+                or not same("enum",Enum) or not same("state",state) or not same("types",types)
-+                or not same("inactive",inactive) then return end
-+            for _,key in ipairs({"Combat","Encounter","ChallengeMode","PvPMatch","Map"}) do
-+                local knownKind,kind=member(types,key)
-+                if not knownKind or not same(key,kind) then return end
-+                if kind==nil then missing=true
-+                elseif type(kind)~="number" or call(get,kind)~=inactive then return end
-+            end
-+            if not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted
-+                or poison.field(restricted,"GetAddOnRestrictionState")~=get
-+                or not ordinary(Enum) or Enum~=proof.enum or poison.field(Enum,"AddOnRestrictionState")~=state
-+                or poison.field(Enum,"AddOnRestrictionType")~=types
-+                or poison.field(state,"Inactive")~=inactive then return end
-+            for _,key in ipairs({"Combat","Encounter","ChallengeMode","PvPMatch","Map"}) do
-+                local knownKind,kind=member(types,key)
-+                if not knownKind or not rawequal(proof[key],kind) then return end
-+            end
-+        else return end
-+    end
-+    if not missing or not poison.ownerPresent() or AT.char~=proof.owner or AT.db~=proof.profile
-+        or not ordinary(C_Secrets) or C_Secrets~=secrets or poison.field(secrets,"HasSecretRestrictions")~=authority
-+        or not ordinary(C_UnitAuras) or C_UnitAuras~=auras or poison.field(auras,"GetAuraDataByIndex")~=reader
-+        or not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted
-+        or call(authority)~=false or call(InCombatLockdown)~=false then return end
-+    if not same("combat",InCombatLockdown) or not ordinary(C_Secrets) or C_Secrets~=secrets
-+        or poison.field(secrets,"HasSecretRestrictions")~=authority
-+        or not ordinary(C_UnitAuras) or C_UnitAuras~=auras or poison.field(auras,"GetAuraDataByIndex")~=reader
-+        or not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted then return end
-+    if restricted then
-+        local known,get=member(restricted,"GetAddOnRestrictionState")
-+        if not known or not rawequal(proof.get,get) then return end
-+    end
-+    return proof
++
++-- Retain only the existing published ordinary dry route when stock XY
++-- successfully returns nil AND the same current native body exactly
++-- round-trips to its ordinary signed floor. The normal new-plan API
++-- cannot use this origin. Carry the last positive XY's original deadline.
++function watchedSwitch.ink.blankData(p,quest)
++    local t=p and p.atomicInk
++    local old=p and p.snapshot
++    local path=old and old.path
++    local now=call(GetTime)
++    if not (t and path and old.quest==quest and path==currentPath and (t.source=="selected" or t.source=="nearby")
++        and selectionSource==t.source and p.status=="routed" and path.current71542Graph==true
++        and not (path.caveLayered or p.bodyX or p.cornerX or p.shortVisible or p.minimapRecovering
++            or scopeWaypoint or scopeGuide or scopeTurnIn or exteriorWake or p.coldGround)
++        and finite(t.xyAt) and finite(now) and now>=t.xyAt and now-t.xyAt<=1.25
++        and rawequal(C_Map,t.maps) and rawequal(UnitPosition,t.body) and rawequal(CreateVector2D,t.vector)
++        and rawequal(t.maps.GetPlayerMapPosition,t.position) and rawequal(t.maps.GetBestMapForUnit,t.best)
++        and rawequal(t.maps.GetWorldPosFromMapPos,t.forward) and rawequal(t.maps.GetMapPosFromWorldPos,t.inverse)
++        and call(t.best,"player")==p.map) then return end
++    local ok,stock=pcall(t.position,p.map,"player")
++    if not ok or not ordinary(stock) or stock~=nil then return end
++    local body,x,y,z,w=pcall(t.body,"player")
++    if not (body and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and w==t.world) then return end
++    local m,v=call(t.inverse,w,call(t.vector,x,y),p.map)
++    if not (finite(m) and m==p.map and ordinary(v) and v) then return end
++    local u,f=call(v.GetXY,v)
++    if not frac(u,f) or u==0 and f==0 then return end
++    local width,height=routeMapSize(m)
++    if not (finite(width) and width>0 and finite(height) and height>0) then return end
++    local rotating=rotateEnabled()
++    if not ordinary(rotating) or type(rotating)~="boolean" then return end
++    local facing=rotating and call(GetPlayerFacing) or 0
++    if not finite(facing) then return end
++    local d={quest=quest,path=path,selected=old.selected,origin={map=m,x=u,y=f},w=width,h=height,
++        cosine=math.cos(facing),sine=math.sin(facing),rotating=rotating,minimapProjection=true,
++        rawPlayerChart=m,blankXY=t.xyAt,blankXYReady=t.xyReady,blankXYComplete=t.xyComplete}
++    if watchedSwitch.ink.current(p,d,false,true) and painted==p and currentPath==path then return d end
  end
- function poison.number(v)
-     return type(v)=="number" and v==v and v>=0 and v<math.huge
-@@ -623,8 +697,8 @@
-         if known(id) then return {name="Create "..stone.label,who="Conjure the stone, then apply it.",icon=stone.icon} end
+ 
+ -- A missing ordinary stock XY is not a loss of player position when the
+@@ -4416,11 +4482,13 @@
+ function watchedSwitch.ink.holdBlank(p,quest)
+     local d=p and p.minimapData
+     local now=call(GetTime)
++    local positiveAt=p and p.at
++    if p and p.atomicInk and (p.atomicInk.source=="selected" or p.atomicInk.source=="nearby") then positiveAt=p.atomicInk.xyAt end
+     if not (p and d and p.snapshot and p.snapshot.path==currentPath
+         and p.snapshot.quest==quest and p.status=="routed" and p.atomicInk
+         and p.snapshot.path.current71542Graph==true and not p.snapshot.path.caveLayered
+         and not (p.bodyX or p.cornerX or p.shortVisible or p.minimapRecovering)
+-        and finite(now) and now>=p.at and now-p.at<=1.25
++        and finite(positiveAt) and finite(now) and now>=positiveAt and now-positiveAt<=1.25
+         and watchedSwitch.ink.current(p,d,true,true)) then return false end
+     mapRoute,travelDetail,routeStatus=p.snapshot,p.detail,p.status
+     return true
+@@ -5210,7 +5278,8 @@
+     end
+     local replacementMap,replacementX,replacementY
+     if oldPaint==painted and oldPaint and oldPaint.minimapData and oldPaint.minimapData.markerGap
+-        and selectionSource=="selected" and oldPaint.atomicInk and oldPaint.snapshot.quest==quest then
++        and (selectionSource=="selected" or selectionSource=="nearby") and oldPaint.atomicInk
++        and oldPaint.atomicInk.source==selectionSource and oldPaint.snapshot.quest==quest then
+         local marker,M,X,Y=watchedSwitch.ink.markerCurrent(oldPaint.atomicInk,oldPaint.snapshot.selected,true)
+         if marker=="changed" and painted==oldPaint then
+             replacementMap,replacementX,replacementY=M,X,Y
+@@ -5225,6 +5294,13 @@
+     if ok and d and replacementMap and d.path and (not d.selected or d.selected.map~=replacementMap
+         or d.selected.x~=replacementX or d.selected.y~=replacementY) then
+         d.path,d.selected,d.reason=nil,nil,"planning"
++    end
++    if ok and not d and (reason==nil or reason=="position") and painted==oldPaint
++        and oldPaint and oldPaint.atomicInk and (oldPaint.atomicInk.source=="selected" or oldPaint.atomicInk.source=="nearby")
++        and not (scopeGuide or scopeTurnIn or exteriorWake) then
++        if watchedSwitch.ink.holdBlank(oldPaint,quest) then return end
++        local recovered=watchedSwitch.ink.blankData(oldPaint,quest)
++        if recovered then d,reason=recovered,nil end
+     end
+     if ok and d and watchedSwitch.routeChartConflict(d) then d,reason=nil,"position_conflict" end
+     if not ok or not d then
+@@ -5378,7 +5454,7 @@
+     if not d.path and (d.reason=="planning" or d.reason=="loading" or d.reason=="objective_missing") and oldPaint then
+         d.atomicPending=true
+         local ink=oldPaint.atomicInk
+-        if (d.reason=="loading" or d.reason=="objective_missing") and selectionSource=="selected" and ink and ink.markerReceipt
++        if (d.reason=="loading" or d.reason=="objective_missing") and (selectionSource=="selected" or selectionSource=="nearby") and ink and ink.source==selectionSource and ink.markerReceipt
+             and oldPaint.snapshot.path==currentPath and currentPath.current71542Graph==true and not currentPath.caveLayered
+             and atomic.markerCurrent(ink,oldPaint.snapshot.selected,true)=="gap" then
+             d.markerGap=ink.markerReceipt
+@@ -5462,6 +5538,15 @@
+         end
+         if not drawn then error(count) end
+     end
++    if d.blankXY and not atomic.plan and (painted~=oldPaint or currentPath~=d.path
++        or not atomic.current(oldPaint,d,false,true)) then
++        if painted==oldPaint then
++            painted,mapRoute,travelDetail=nil,nil,nil
++            routeStatus=steadyStatus("position",d.origin.map)
++            hide()
++        end
++        return
++    end
+     if routeWait=="projection" then
+         painted=nil
+         routeStatus=steadyStatus(routeWait,d.origin.map)
+@@ -5554,7 +5639,7 @@
+         end
+         local plan=atomic.plan
+         local repeatDry=d.path==oldPaint.snapshot.path and d.path.current71542Graph==true
+-            and not d.path.caveLayered and (not d.atomicPending or d.markerGap~=nil)
++            and not d.path.caveLayered and (not d.atomicPending or d.markerGap~=nil or d.blankXY~=nil)
+         local ok,committed=pcall(atomic.commit,count,valid,repeatDry)
+         if not ok or not committed then
+             local retry=not atomic.retiring and valid()
+@@ -5971,6 +6056,55 @@
+ end
+ function padOpenWake.pacedDry(p)
+     return p and p.pacedReady==true and padOpenWake.canPaceDry(p)
++end
++-- A tracking notification with no new native owner, goal, physical
++-- pose, floor or projection does not need to repaint an already-visible
++-- signed cave suffix. Only the separately proved active marker-gap
++-- context is eligible; ordinary positive tracking, chart events, moving
++-- poses and all other route lifecycles keep their existing rules.
++function padOpenWake.quietCaveMarkerNotice(p,map,x,y)
++    local t=p and p.atomicInk
++    local d=p and p.minimapData
++    local path=p and p.snapshot and p.snapshot.path
++    local ctx=path and path.caveContext
++    local pose=path and path.caveProgress
++    if not (t and d and path and path.caveLayered==true and ctx and ctx.markerGapActive==true
++        and not (scopeWaypoint or scopeGuide or scopeTurnIn or path.genericApproach or path.transitLeg or path.thirdChartLayered)
++        and (t.source=="selected" or t.source=="nearby") and selectionSource==t.source and ctx.source==t.source and statusQuest==ctx.quest
++        and d.origin and finite(map) and map==p.map and map==d.rawPlayerChart and map==ctx.raw
++        and frac(x,y) and d.origin.x==x and d.origin.y==y
++        and pose and finite(pose.x) and finite(pose.y) and finite(pose.z) and pose.z~=0
++        and pose.x==t.x and pose.y==t.y and pose.z==t.z and frame==t.frame and Minimap==t.host
++        and frame and rawequal(C_Map,t.maps)
++        and rawequal(UnitPosition,t.body) and rawequal(AT.char,t.character) and rawequal(AT.db,t.settings)
++        and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false
++        and rawequal(AT.GetWalkingNavigationID,t.nav) and ordinary(t.caveReader) and type(t.caveReader)=="function"
++        and rawequal(AT.IsCavePathCurrent,t.caveReader) and routeFaction()==t.side
++        and heldMinimapProjectionMatches(p,true)) then return false end
++    local shown,pin=call(frame.IsShown,frame),call(AT.HasPriorityWaypoint)
++    if not (ordinary(shown) and shown==true and ordinary(pin) and pin==false) then return false end
++    local host=WorldMapFrame
++    if not ordinary(host) then return false end
++    if host then
++        local method=call(function()return host.IsVisible end)
++        if not ordinary(method) or type(method)~="function" then return false end
++        local visible=call(method,host)
++        if not ordinary(visible) or visible~=false then return false end
++    end
++    local q,source=call(t.nav)
++    if not finite(q) or q~=ctx.quest or not ordinary(source) or source~=t.source then return false end
++    local ok,X,Y,Z,W=pcall(t.body,"player")
++    if not (ok and finite(X) and finite(Y) and finite(Z) and finite(W) and W==t.world
++        and X==pose.x and Y==pose.y and Z==pose.z) then return false end
++    -- Take the exact complete provider/floor proof last. No new
++    -- native getter may change scope between it and the owner check.
++    local current=call(t.caveReader,path)
++    if not ordinary(current) or current~=true then return false end
++    return painted==p and currentPath==path and ctx.markerGapActive==true
++        and frame==t.frame and ordinary(Minimap) and rawequal(Minimap,t.host)
++        and ordinary(C_Map) and rawequal(C_Map,t.maps)
++        and AT.char==t.character and AT.db==t.settings
++        and ordinary(AT.IsCavePathCurrent) and rawequal(AT.IsCavePathCurrent,t.caveReader)
+ end
+ function padOpenWake.pacedDryCurrent(p,map,x,y,raw,notice)
+     if not ((notice and padOpenWake.exactPacedInk(p) or not notice and padOpenWake.canPaceDry(p))
+@@ -7827,6 +7961,7 @@
+             local pos=finite(map) and call(call(function()return maps.GetPlayerMapPosition end),map,"player")
+             if ordinary(pos) and pos then
+                 local x,y=call(call(function()return pos.GetXY end),pos)
++                if event=="SUPER_TRACKING_CHANGED" and padOpenWake.quietCaveMarkerNotice(p,map,x,y) then return true end
+                 if padOpenWake.pacedDryCurrent(p,map,x,y,map,true) then
+                     if padOpenWake.canPaceDry(p) then p.pacedReady=true end
+                     return true
+--- a/NQT/VendorIcons.lua
++++ b/NQT/VendorIcons.lua
+@@ -1148,11 +1148,14 @@
+     if not artReadable(icon) then return false end
+     local visibleOK,visible=artMember(icon,"IsVisible")
+     local alphaOK,alpha=artMember(icon,"GetAlpha")
+-    if not visibleOK or safe(visible,icon)~=true or not alphaOK or not positiveArtAlpha(safe(alpha,icon)) then return false end
++    if not visibleOK or safe(visible,icon)~=true or not alphaOK then return false end
++    local opacity=safe(alpha,icon)
++    if not positiveArtAlpha(opacity) then return false,nil,opacity==0 end
+     local effectiveOK,effective=artMember(icon,"GetEffectiveAlpha")
+     if not effectiveOK then return false end
+     if effective~=nil then
+-        if not positiveArtAlpha(safe(effective,icon)) then return false end
++        opacity=safe(effective,icon)
++        if not positiveArtAlpha(opacity) then return false,nil,opacity==0 end
+     else
+         -- GetEffectiveAlpha belongs to the current SimpleFrame API;
+         -- an actual native Texture may only expose GetAlpha. In that case
+@@ -1167,7 +1170,9 @@
+             local parentFrame=parentOK and safe(parent,icon)
+             if not artReadable(parentFrame) then return false end
+             local parentAlphaOK,parentAlpha=artMember(parentFrame,"GetEffectiveAlpha")
+-            if not parentAlphaOK or not positiveArtAlpha(safe(parentAlpha,parentFrame)) then return false end
++            if not parentAlphaOK then return false end
++            opacity=safe(parentAlpha,parentFrame)
++            if not positiveArtAlpha(opacity) then return false,nil,opacity==0 end
+         end
+     end
+     return readArt(icon,strict)
+@@ -1571,7 +1576,8 @@
+         end
      end
  end
--local function makePlan(class,sharedSnapshots)
--    if not plans[class] then return {} end
-+local function makePlan(class,sharedSnapshots,guard)
-+    if guard and not guard() or not plans[class] then return {} end
-     if class=="ROGUE" then
-         local main,_,_,_,off=call(GetWeaponEnchantInfo)
-         if call(IsPlayerSpell,2842)==true or (tonumber(call(UnitLevel,"player")) or 0)>=20 then
-@@ -642,12 +716,12 @@
+-local function syncQuestCursors()
++local function syncQuestCursors(allowSettle)
++    local settling=false
+     -- Keep same-identity restoration receipts during a temporary unsafe
+     -- input state; never write to gamepad or combat-controlled surfaces.
+     if safe(InCombatLockdown)~=false or safe(InputUtil and InputUtil.IsGamepadUIEnabled)==true then return end
+@@ -1597,7 +1603,11 @@
+         local r=current[icon]
+         local same=r and r.guid==old.guid and r.plate==old.plate and r.unit==old.unit
+             and r.owner==old.owner and r.db==old.db and r.driver==old.driver
+-        if not same or not enabled or not questCursorProved(r) then
++        -- A shown texture is no longer hidden by our previous lease.
++        -- Do not ask the driver to repaint over a newer loot/attack cursor.
++        if same and safe(npcHealth.read(icon,"IsShown"),icon)==true then
++            questCursorReceipts[icon]=nil
++        elseif not same or not enabled or not questCursorProved(r) then
+             local restore=same and r or currentQuestCursor(old.soft,true)
+             local exact=sameQuestCursor(old,restore)
+             local fresh=exact and restore.repaint and currentQuestCursor(restore.soft,true)
+@@ -1620,7 +1630,12 @@
+             -- receipt as the separate primary, but do not use this gate
+             -- on an already hidden restoration lease.
+             local shownOK,shown=cursorMember(icon,"IsShown")
+-            if shownOK and safe(shown,icon)==true and shownQuestArt(icon,r.strict) and questCursorProved(r,true)
++            local drawn,kind,transparent
++            if shownOK and safe(shown,icon)==true then drawn,kind,transparent=shownQuestArt(icon,r.strict) end
++            -- A stock repaint can precede the plate fade-in. Zero alpha
++            -- only requests one fresh check, never permission to hide.
++            if allowSettle and transparent and not settling and readArt(icon,true) then settling=true end
++            if drawn and questCursorProved(r,true)
+                 and type(icon.Hide)=="function" and safe(issecurevariable,icon,"Hide")==true then
+                 local ok=pcall(icon.Hide,icon)
+                 if ok and safe(icon.IsShown,icon)==false then questCursorReceipts[icon]=r end
+@@ -1628,6 +1643,7 @@
+         end
      end
-     local function check(key,r,receipt)
-         local unit=r.unit
--        if key=="thorns" and not receipt then return end
-+        if guard and not guard() or key=="thorns" and not receipt then return end
-         local spell=get(key)
-         if not spell or spell.mode=="self" and unit~="player" or spell.mode=="group" and not r.subgroup
-             or spell.totem and call(GetTotemInfo,spell.totem)==true or not inRange(spell,unit,druid) then return end
--        if snapshots[unit]==nil then snapshots[unit]=auraSnapshot(unit,class=="HUNTER" and unit=="player") or false end
--        if hasAura(snapshots[unit],spell,druid)==false then
-+        if snapshots[unit]==nil then snapshots[unit]=auraSnapshot(unit,class=="HUNTER" and unit=="player",guard) or false end
-+        if (not guard or guard()) and hasAura(snapshots[unit],spell,druid)==false then
-             local name,realm,guid
-             if key=="thorns" then
-                 local current=thornsReceipt(r)
-@@ -1672,13 +1746,21 @@
-         if not ok then poison.retireMacro() end
-     else poison.retireMacro() end
+     syncVendorEvents()
++    return settling
  end
--function poison.publishBody(action,enabled,debuff,class,snapshots)
-+function poison.publishBody(action,enabled,debuff,class,snapshots,guard)
-+    if guard and not guard() then
-+        if clicker then clearReminderClick(clicker) end
-+        nextAction=nil;draw(nil);return idleMacro,false
-+    end
-     local visual=action and poison.frame or overlay
-     if visual and (not action or poison.iconReady(visual) and poison.labelReady(visual,action)) and (enabled or debuff) and nextAction and nextAction.unit and nextAction.id and not preview and not poison.preview and not clicker then
-         clicker=createReminderClicker(visual)
-     end
-     updateReminderClick(nextAction)
-     local command=body(nextAction,class,AT.db.enabled~=false,snapshots)
-+    if guard and not guard() then
-+        if clicker then clearReminderClick(clicker) end
-+        nextAction=nil;draw(nil);return idleMacro,false
-+    end
-     if action and command==idleMacro then
-         if clicker then clearReminderClick(clicker) end
-         nextAction=nil
-@@ -1718,7 +1800,17 @@
-     local snapshots={}
-     local action,notice
-     if debuff and not fighting then action,notice=poison.plan() end
--    local plan=enabled and not action and (not debuff or poison.context()) and makePlan(class,snapshots) or nil
-+    local normalContext=enabled and not action and (not debuff or poison.context())
-+    local normalGuard
-+    if enabled and not action and debuff and not normalContext and not fighting then
-+        local proof=poison.buffFallbackProof()
-+        if proof then
-+            normalGuard=function()return poison.buffFallbackProof(proof)~=nil end
-+            normalContext=true
-+        end
-+    end
-+    local plan=enabled and not action and normalContext and makePlan(class,snapshots,normalGuard) or nil
-+    if normalGuard and not normalGuard() then plan=nil end
-     local melee=enabled and class=="HUNTER" and hunterMeleeReminder(snapshots)
-     if melee then plan={melee} end
-     nextAction=action or plan and plan[1]
-@@ -1738,12 +1830,12 @@
-         -- callbacks. Reconcile their latest state before writing any macro.
-         poison.macroWriting=true;poison.macroPending=nil
-         local ok
--        ok,command,invalid=pcall(poison.publishBody,action,enabled,debuff,class,snapshots)
-+        ok,command,invalid=pcall(poison.publishBody,action,enabled,debuff,class,snapshots,normalGuard)
-         local pending=poison.macroPending
-         poison.macroWriting=nil;poison.macroPending=nil
-         if not ok then poison.retireMacro();return end
-         if pending then poison.reconcilePublication();return end
--    else command,invalid=poison.publishBody(action,enabled,debuff,class,snapshots) end
-+    else command,invalid=poison.publishBody(action,enabled,debuff,class,snapshots,normalGuard) end
-     if invalid then notice=nil end
-     if AT.SyncSmartBuffAction and syncedBody~=command then
-         if guarded then
-@@ -1753,7 +1845,8 @@
-             syncedBody=nil;poison.macroWriting=true;poison.macroPending=nil
-             local ok,synced=pcall(AT.SyncSmartBuffAction,command,false)
-             local checked,current=true,true
--            if action and command~=idleMacro then checked,current=pcall(poison.confirm,action) end
-+            if action and command~=idleMacro then checked,current=pcall(poison.confirm,action)
-+            elseif normalGuard and command~=idleMacro then checked,current=pcall(normalGuard) end
-             local pending=poison.macroPending
-             poison.macroWriting=nil;poison.macroPending=nil
-             if ok and synced and owner==AT.char and profile==AT.db then syncedBody=command end
---- a/NQT/Target.lua
-+++ b/NQT/Target.lua
-@@ -374,17 +374,60 @@
-     if spell and getTexture then
-         local got, texture = pcall(getTexture, spell)
-         if got and not private(texture) and type(texture) == "number" and texture > 0 and texture ~= 134400 then
--            return texture
--        end
--    end
--    return legacyBuffIcon
-+            return texture,nil,class=="DRUID"
-+        end
-+    end
-+    return legacyBuffIcon,nil,class=="DRUID"
- end
- function AT.SyncSmartBuffAction(command,pickup)
-     if not unlocked() then return false,"Leave combat before setting up Smart Buff." end
-     if private(command) or type(command)~="string" then return false,"Smart Buff command is unavailable." end
--    local fallback, hunter = smartBuffMacroIcon()
-+    local fallback, hunter, druid = smartBuffMacroIcon()
-     local dynamic = hunter and command:sub(1,19) == "#showtooltip\n/cast "
-     local buffIcon = dynamic and 134400 or fallback
-+    if druid then
-+        if pickup and (not PickupMacro or not cursorIs(nil)) then
-+            return false,"Clear your cursor before picking up Smart Buff."
-+        end
-+        local owner,profile,reader,editor=AT.char,AT.db,GetMacroInfo,EditMacro
-+        local ok,why,id,name=syncNative(buffHeader,buffLabels,buffIcon,command,false,true)
-+        if not ok then return false,why end
-+        -- Different bar buttons can reference separate character copies.
-+        -- Never leave a stale cleanse on an otherwise updated buff bar.
-+        if id then
-+            local prefix=buffHeader.."\n"
-+            local wanted=prefix..command
-+            local limits=Constants and Constants.MacroConsts or {}
-+            local first=limits.MAX_ACCOUNT_MACROS or MAX_ACCOUNT_MACROS or 120
-+            local count=limits.MAX_CHARACTER_MACROS or MAX_CHARACTER_MACROS or 18
-+            local retry="Smart Buff could not verify all character copies. Leave combat and try again."
-+            local function current()
-+                return owner==AT.char and profile==AT.db and reader==GetMacroInfo and editor==EditMacro and unlocked()
-+            end
-+            local edited
-+            for slot=id+1,first+count do
-+                local label,_,body,known=macroInfo(slot)
-+                if not known then return false,retry end
-+                if body and body:sub(1,#prefix)==prefix and body~=wanted then
-+                    local same,_,before,readable=macroInfo(slot)
-+                    if not readable or same~=label or before~=body or not current() then return false,retry end
-+                    local saved,result=pcall(editor,slot,label,nil,wanted)
-+                    if not saved or private(result) or result==false then return false,retry end
-+                    edited=edited or {[id]=name}
-+                    edited[slot]=label
-+                end
-+            end
-+            if edited then
-+                for slot=first+1,first+count do
-+                    local label,_,body,known=macroInfo(slot)
-+                    if not known or edited[slot] and (label~=edited[slot] or body~=wanted)
-+                        or body and body:sub(1,#prefix)==prefix and body~=wanted then return false,retry end
-+                end
-+            end
-+            if not current() then return false,retry end
-+        end
-+        if not pickup then return true,nil,id,name end
-+    end
-     if pickup then return pickupNative(buffHeader,buffLabels,buffIcon,command,true,dynamic and fallback) end
-     return syncNative(buffHeader,buffLabels,buffIcon,command,false,true,dynamic and fallback)
- end
+ local cursorTimers={}
+ local function deferQuestCursor(delay)
+@@ -1642,7 +1658,7 @@
+         if cursorTimers[delay]~=receipt then return end
+         cursorTimers[delay]=nil
+         if arming then return end -- native stock observer must not recurse
+-        safe(syncQuestCursors)
++        if safe(syncQuestCursors,delay==0)==true then deferQuestCursor(.12) end
+     end)
+     arming=false
+     if cursorTimers[delay]==receipt and (not ok or not plain(result) or result==false) then cursorTimers[delay]=nil end
