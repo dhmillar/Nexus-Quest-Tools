@@ -1,761 +1,180 @@
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1400,6 +1400,9 @@
- local function atlasTexture(t,key)
-     if not ordinary(t) or not t then return false end
-     local expected=assets[key]:lower():gsub("\\","/")
-+    -- The native texture path can omit its extension. All three exact
-+    -- bundled stems uniquely identify their own TGA, not arbitrary art.
-+    local stem=expected:gsub("%.tga$","")
-     local matched=false
-     -- Current SimpleTextureBase paths are ordinary nullable values. A
-     -- positive exact path, not a successful setter alone, is a drawable
-@@ -1413,10 +1416,26 @@
-             if not got or not ordinary(value) then return false end
-             if type(value)=="number" and value~=0 then
-                 if value~=value or value<=0 or value>=math.huge or value%1~=0 then return false end
--                value=read(C_Texture and C_Texture.GetFilenameFromFileDataID,value)
-+                local id=value
-+                if not ordinary(C_Texture) or C_Texture~=nil and type(C_Texture)~="table" then return false end
-+                local found,resolver=pcall(function()return C_Texture and C_Texture.GetFilenameFromFileDataID end)
-+                if not found or not ordinary(resolver) or resolver~=nil and type(resolver)~="function" then return false end
-+                if resolver then
-+                    local ok,filename=pcall(resolver,id)
-+                    if not ok or not ordinary(filename) then return false end
-+                    value=filename
-+                    -- Native ID formatting is not a path. It contributes
-+                    -- no evidence, but a separate exact path can identify
-+                    -- our same texture. A conflicting real path never can.
-+                    if type(value)=="string" then
-+                        local unresolved=value:lower():match("^filedata%s*id%s+(%d+)$")
-+                        if unresolved and tonumber(unresolved)==id then value=nil end
-+                    end
-+                else value=nil end
-             end
-             if type(value)=="string" and value~="" then
--                if value:lower():gsub("\\","/")~=expected then return false end
-+                local canonical=value:lower():gsub("\\","/")
-+                if canonical~=expected and canonical~=stem then return false end
-                 matched=true
-             elseif value~=nil and value~="" and value~=0 then return false end
-         end
-@@ -1525,25 +1544,53 @@
-     ownedWrite(f,"Hide")
-     return nil
- end
-+local function ownVisualWritable(region)
-+    if method(region,"IsForbidden")~=false then return false end
-+    local got,protected=pcall(function()return region.IsProtected end)
-+    if not got or not ordinary(protected) or protected~=nil and read(protected,region)~=false then return false end
-+    local known,access=pcall(function()return region.CanBeAccessedInContext end)
-+    return known and ordinary(access) and (access==nil or read(access,region)==true)
-+end
-+local function previewScaleReady(f,scale)
-+    if not ownedObject(f) or method(f,"IsShown")~=true then return false end
-+    local ok,getter=pcall(function()return f.GetScale end)
-+    if not ok or not ordinary(getter) then return false end
-+    if getter==nil then return f.previewScaleReceipt==scale end
-+    if type(getter)~="function" then return false end
-+    return close(read(getter,f),scale)
-+end
- local function updateLivePreview()
-     if not livePreview then return end
-     local key=AT.GetGathererStyle()
-     local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
-+    local scale=size/100*.62
-+    local t=clock()
-+    local retry=livePreview.layoutRetry
-+    if retry and retry.key==key and retry.size==size and retry.offset==offset and not retryDue(retry,t) then return end
-+    local function failed(f)
-+        -- Keep the same owned draft; do not leave a hidden, unscaled or
-+        -- misplaced frame as a permanently accepted preview style.
-+        if ownedObject(f) and ownVisualWritable(f) then ownedWrite(f,"Hide") end
-+        livePreview.layoutRetry={key=key,size=size,offset=offset,failed=true,at=t}
-+        livePreview.key,livePreview.markerSize=nil,nil
-+    end
-     local styleChanged=livePreview.key~=key or livePreview.markerSize~=size
-     local f=livePreview.art and livePreview.art[key]
--    if styleChanged or not artReady(f,key) then
--        f=displayArt(livePreview,key,size/100*.62)
--        livePreview.key,livePreview.markerSize=key,size
-+    if ownedObject(f) and not ownVisualWritable(f) then failed(f);return end
-+    if styleChanged or not artReady(f,key) or not previewScaleReady(f,scale) then
-+        f=displayArt(livePreview,key,scale)
-+        if not f then failed(livePreview.art and livePreview.art[key]);return end
-+        f.previewScaleReceipt=scale
-+        if not previewScaleReady(f,scale) then failed(f);return end
-     end
-     if not f then return end
--    local t=read(GetTime)
--    if type(t)~="number" then t=0 end
--    local y=(offset-DEFAULT_OFFSET+(key=="arrow" and arrowY(size,t) or 0))*.62
-+    local y=(offset-DEFAULT_OFFSET+(key=="arrow" and arrowY(size,t or 0) or 0))*.62
-     -- Representative node, centered below the nameplate by the default offset.
--    if anchorIs(f,"CENTER",livePreview,"CENTER",0,-24+y)~=true then
--        anchor(f,"CENTER",livePreview,"CENTER",0,-24+y)
--    end
--    pulseGlow(f,t)
-+    if anchorIs(f,"CENTER",livePreview,"CENTER",0,-24+y)~=true
-+        and not anchor(f,"CENTER",livePreview,"CENTER",0,-24+y) then failed(f);return end
-+    livePreview.layoutRetry=nil
-+    livePreview.key,livePreview.markerSize=key,size
-+    pulseGlow(f,t or 0)
- end
- function AT.CreateGathererLivePreview(owner)
-     if not owner then return nil end
-@@ -1672,13 +1719,7 @@
-         or type(dx)~="number" or type(dy)~="number" or dx~=dx or dy~=dy then return nil end
-     return p=="CENTER" and r==relative and rp=="CENTER" and math.abs(dx-x)<.001 and math.abs(dy-y)<.001
- end
--local function ownVisualWritable(region)
--    if method(region,"IsForbidden")~=false then return false end
--    local got,protected=pcall(function()return region.IsProtected end)
--    if not got or not ordinary(protected) or protected~=nil and read(protected,region)~=false then return false end
--    local known,access=pcall(function()return region.CanBeAccessedInContext end)
--    return known and ordinary(access) and (access==nil or read(access,region)==true)
--end
-+
- local function ordinaryVisualValue(region,key)
-     local v=method(region,key)
-     if type(v)=="number" and v==v and v>=0 and v<math.huge then return v end
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -28570,7 +28570,7 @@
-         and AT.char==press.owner and stamp and stamp.owner==press.owner and stamp.guid==press.guid
-         and stamp.faction==press.faction and stamp.rawMapID==press.chart
- end
--render=function(reopenArt,searchMapPayout)
-+render=function(reopenArt,searchMapPayout,exactQuest)
-     local w=guide
-     if not w or not w:IsShown() or AT.db and AT.db.enabled==false then return end
-     local journey=w.batchView and w.batchView:IsShown()
-@@ -28632,8 +28632,7 @@
-     w.RefreshSuntaraRecovery()
-     if questSearch then
-         w.dalaranBrowseAccess=nil
--        questSearch:Refresh(AT.char,safe(UnitGUID,"player"),w.result,searchMapPayout)
--        return
-+        return questSearch:Refresh(AT.char,safe(UnitGUID,"player"),w.result,searchMapPayout,exactQuest)
-     end
-     if journey then w.dalaranBrowseAccess=nil;w.batchView:Update();return end
-     if localReview then
-@@ -29852,7 +29851,7 @@
-     end
- end
- end
--local function update(searchGiverPOI,reopenArt,searchMapPayout)
-+local function update(searchGiverPOI,reopenArt,searchMapPayout,exactQuest)
-     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
-     AT.LevelGuidePartyPreference(guide)
-     local previous=guide.result
-@@ -29864,11 +29863,12 @@
-             AT.ReadLevelGuideNearbyParty(guide.result)
-     end
-     AT.RestoreSettledDungeonChain(guide,previous)
--    render(reopenArt,searchMapPayout and searchMapPayout.source==previous and searchMapPayout or nil)
-+    local revealed=render(reopenArt,searchMapPayout and searchMapPayout.source==previous and searchMapPayout or nil,exactQuest)
-     if searchGiverPOI and guide.mode=="questSearch" then
-         local pane=guide.questSearchPanel
-         if pane then pane:RevealCapturedGiverPOI(searchGiverPOI,previous,guide.result) end
-     end
-+    return revealed
- end
- local function queueRefresh(force,navigationOnly,reopenArt)
-     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
-@@ -32012,7 +32012,7 @@
-     end
-     if AT.CreateLevelGuideQuestSearch then
-         w.questSearchPanel=AT.CreateLevelGuideQuestSearch(page,{fill=fill,label=label,button=button,wheel=guideWheel})
--        w.searchTab=button(w.sectionNav,"Quest Search",105,21,0,0,function()
-+        function w:ShowQuestSearchView(exactQuest,refresh)
-             if not w.questSearchPanel:IsVisible() then
-                 local view=w.batchView
-                 w.deferredSearchPayout=nil
-@@ -32031,9 +32031,11 @@
-             if w.partyMenu then w.partyMenu:Hide() end
-             if w.scaleMenu then w.scaleMenu:Hide() end
-             w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
--            if w.layout then w.layout() end
--            render()
--        end)
-+            if w.layout and (not exactQuest or not w.questSearchPanel:IsVisible()) then w.layout() end
-+            if refresh then return end
-+            return render(nil,nil,exactQuest)
-+        end
-+        w.searchTab=button(w.sectionNav,"Quest Search",105,21,0,0,function() w:ShowQuestSearchView() end)
-         w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",6)
-     end
-     function w:RecheckStockadeCollectReview(work)
-@@ -33892,6 +33894,32 @@
-         end)
-     end
- end
-+-- The menu click owns only the addon's browse presentation, not native
-+-- selection, tracking order, supertracking, waypoints or a Journey resume.
-+function AT.OpenQuestInSearch(id)
-+    if AT.db and AT.db.enabled==false or not positive(id) or id%1~=0 or not AT.char then return false end
-+    local unavailable="Quest #"..id.." is not available in Quest Search."
-+    local guid=safe(UnitGUID,"player")
-+    if type(guid)~="string" or guid=="" then return false,unavailable end
-+    local owner=AT.char
-+    local result=safe(AT.QueryLevelGuideQuestSearch,"#"..id,"all",0,1,nil,false)
-+    local hits=field(result,"rows")
-+    if field(result,"exactMatchID")~=id or field(result,"total")~=1
-+        or field(field(hits,1),"id")~=id then return false,unavailable end
-+    local w=guide or buildWindow()
-+    if not (w and w.ShowQuestSearchView and owner==AT.char and guid==safe(UnitGUID,"player")) then return false,unavailable end
-+    local reopening=not w:IsShown()
-+    if reopening then
-+        w:Show()
-+        w.closedSection=nil
-+        if w.batchView then safe(w.batchView.ForgetClosedBagOffer,w.batchView) end
-+    end
-+    if reopening or not w.result then
-+        w:ShowQuestSearchView(id,true)
-+        return not not update(nil,nil,nil,id),unavailable
-+    end
-+    return not not w:ShowQuestSearchView(id),unavailable
-+end
- function AT.ToggleLevelGuide()
-     if AT.db and AT.db.enabled==false then return end
-     if guide and guide:IsShown() then guide:Hide();return end
---- a/NQT/LevelGuideQuestSearch.lua
-+++ b/NQT/LevelGuideQuestSearch.lua
-@@ -2274,7 +2274,7 @@
-     end
-     function pane:ForgetSearchKeyboardResult() clearKeyboardResult() end
-     function pane:CloseZones() zoneSearch:ClearFocus();zoneMenu:Hide() end
--    function pane:ShowLeftTab(mode)
-+    function pane:ShowLeftTab(mode,skipRefresh)
-         if mode~="search" and mode~="map" then return end
-         local changed=self.leftMode~=mode
-         if changed then
-@@ -2299,7 +2299,7 @@
-             self:StopMapDrag()
-             hideTip(pin)
-             for _,f in ipairs(markerPool) do hideTip(f) end
--            if changed then self:RefreshResults() end
-+            if changed and not skipRefresh then self:RefreshResults() end
-         else
-             search:ClearFocus()
-             if hoveredRecordRow and hoveredRecordRow.quest then hoveredRecordRow=nil end
-@@ -2856,6 +2856,28 @@
-         -- A full-chain row keeps its viewport unless it moves out of view.
-         if not branch then self:ShowLeftTab("map") else self:RefreshResults() end
-         self:RefreshMapCompletion()
-+    end
-+    -- Explicit context-menu navigation is exact-ID, not a text/title search.
-+    -- Open connected branches without changing their dependency classification.
-+    function pane:RevealExactQuest(id)
-+        if not idOf(id) or not self:IsShown() or self.owner~=AT.char
-+            or not s(self.character,nil) or invoke(UnitGUID,"player")~=self.character then return end
-+        clearKeyboardResult()
-+        self.zone,self.zoneLabel,self.resultOffset,self.zoneOffset="all",nil,0,0
-+        self.cachedResults,self.resultProgress,self.earnedFilter=nil,nil,nil
-+        self.paidFilterStats,self.shownRewardFilter,self.mapFilterReopen=nil,nil,nil
-+        self.rebinding=true;search:SetText("#"..id);self.rebinding=nil
-+        self:ShowLeftTab("search",true)
-+        self:RefreshResults()
-+        local data=self.cachedResults and self.cachedResults.data
-+        local result=rows[1] and rows[1].quest
-+        if not (data and data.total==1 and data.exactMatchID==id and result and result.id==id) then return end
-+        self:Select(result,false)
-+        if not self.tree or self.selected~=id then return end
-+        self.fullChain=(self.tree.edgeCount or 0)>0
-+        for _,group in ipairs(self.tree.groups or {}) do self.expandedBranches[group.id]=true end
-+        self:UpdateChainView()
-+        return self:JumpTo(id)
-     end
-     function pane:UpdateChainView()
-         self.chainView=self.fullChain and projectTree(self.tree,self.expandedBranches) or requiredTree(self.tree,self.selected)
-@@ -3732,7 +3754,7 @@
-         pane.paidFilterStats=nil;pane.levelReward=nil;pane:InvalidateProgress()
-         pane.mapFilterReopen=pane.leftMode=="map" and pane.progressRevision or nil
-     end)
--    function pane:Refresh(owner,character,guideResult,searchMapPayout)
-+    function pane:Refresh(owner,character,guideResult,searchMapPayout,exactQuest)
-         local reopen=self.mapFilterReopen
-         self.mapFilterReopen=nil
-         local levelChange=self:FindSettledRewardLevelChange(owner,character,self.guideXPSource,guideResult)
-@@ -3763,7 +3785,7 @@
-             drawChart()
-             objectNote:Hide()
-             pin:Hide();cancelPin:Hide()
--            self:ShowLeftTab("search")
-+            self:ShowLeftTab("search",exactQuest~=nil)
-             self.rebinding=true;search:SetText("");self.rebinding=nil
-         end
-         local paidFilter=self:CurrentPaidFilterStats()
-@@ -3787,6 +3809,7 @@
-                 or scope.faction~=paidFilter.faction or scope.rawMapID~=paidFilter.raw
-                 or scope.level~=paidFilter.level then self.paidFilterStats=nil end
-         end
-+        if exactQuest then return self:RevealExactQuest(exactQuest) end
-         local exact,exactRevision,warm
-         if reopen and reopen==self.progressRevision and not levelChange then
-             local filter=self.shownRewardFilter
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2396
-+## Version: 1.5.2397
+-## Version: 1.5.2397
++## Version: 1.5.2398
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -690,10 +690,28 @@
- -- Visible party announcements are independent of the addon-to-addon sync.
- do
-     local Q=C_QuestLog
--    local prior,departed,queue,accepting={},{},{},{}
-+    local prior,departed,queue,accepting,removedProof={},{},{},{},{}
-+    local sessionSettings,sessionChar,sendBlockedArm
-     local active,scanPending,sendPending,rosterKey,sendBlocked,scanFallbackAt,paused
-     local watchDirty,watchReading
-     local function id(v) return number(v) and v>0 and v%1==0 end
-+    -- Native stock chat explicitly redirects a user PARTY message to
-+    -- INSTANCE_CHAT when the home group is absent and instance group
-+    -- present. Raw addon sends have no such edit-box routing. Only a
-+    -- positively identified single ordinary non-raid party may own chat.
-+    local function announcementChannel()
-+        local home,instance=LE_PARTY_CATEGORY_HOME,LE_PARTY_CATEGORY_INSTANCE
-+        if not ordinary(home) or not ordinary(instance) then return end
-+        if home==nil and instance==nil then
-+            local version,build=call(GetBuildInfo)
-+            if eq(version,"1.60.1") and (eq(build,"71619") or eq(build,71619)) then return end
-+            return "PARTY" -- legacy clients lacking native categories
-+        end
-+        if not number(home) or not number(instance) or home==instance then return end
-+        local h,i=call(IsInGroup,home),call(IsInGroup,instance)
-+        if eq(h,true) and (eq(i,false) or eq(i,true)) and eq(call(IsInRaid,home),false) then return "PARTY",home,i==true end
-+        if eq(h,false) and eq(i,true) and eq(call(IsInRaid,instance),false) then return "INSTANCE_CHAT",instance end
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -4187,6 +4187,61 @@
+ -- explicitly validated walking geometry. This is not a provider or route
+ -- fallback: no old pixels survive a changed map, floor, pin, quest or
+ -- projection. Ordinary live progress continues through the normal walk.
++-- A short marker cache gap is not a new target if native quest ownership,
++-- current progress and the existing signed path are independently proved.
++-- Snapshot only ordinary native rows; no inferred or frozen progress.
++function watchedSwitch.ink.objectiveRows(log,q,prior)
++    if not ordinary(log) or type(log)~="table" then return end
++    local reader,readyReader,completeReader=log.GetQuestObjectives,log.ReadyForTurnIn,log.IsComplete
++    if not (ordinary(reader) and type(reader)=="function" and ordinary(readyReader)
++        and type(readyReader)=="function" and ordinary(completeReader) and type(completeReader)=="function") then return end
++    local ready,complete=call(readyReader,q),call(completeReader,q)
++    if not (ordinary(ready) and ordinary(complete) and ready==false and complete==false) then return end
++    local ok,rows=pcall(reader,q)
++    if not ok or not ordinary(rows) or type(rows)~="table" or #rows<1 or #rows>32
++        or prior and #prior~=#rows then return end
++    local snapshot=not prior and {} or nil
++    local unfinished=false
++    for i=1,#rows do
++        local row=rows[i]
++        if not ordinary(row) or type(row)~="table" then return end
++        local kind,text,done,got,need,objectiveType=row.type,row.text,row.finished,row.numFulfilled,row.numRequired,row.objectiveType
++        if not ordinary(kind) or type(kind)~="string" or not ordinary(text) or type(text)~="string"
++            or not ordinary(done) or type(done)~="boolean" or not finite(got) or not finite(need)
++            or got<0 or need<1 or got>need or not ordinary(objectiveType)
++            or objectiveType~=nil and not finite(objectiveType) then return end
++        if not done then unfinished=true end
++        if prior then
++            local r=prior[i]
++            if kind~=r[1] or text~=r[2] or done~=r[3] or got~=r[4] or need~=r[5] or objectiveType~=r[6] then return end
++        else snapshot[i]={kind,text,done,got,need,objectiveType} end
 +    end
-     local function partySession()
-         if not ordinary(C_QuestLog) or not rawequal(C_QuestLog,Q) then return end
-         if not AT.db or AT.db.enabled==false or AT.db.rankQuestPartyAnnouncements~=true
-@@ -702,31 +720,57 @@
-         local ok,send=pcall(function()return C_ChatInfo and C_ChatInfo.SendChatMessage end)
-         if not ok or not ordinary(send) then return end
-         if send==nil then send=SendChatMessage end
--        if is(send,"function") then return send end
-+        if is(send,"function") then
-+            local channel,category=announcementChannel()
-+            if channel then return send,channel,category end
-+        end
-     end
-     local function partyChat()
--        local send=partySession()
--        if send and outgoingOpen() then return send end
-+        local send,channel,category=partySession()
-+        if send and outgoingOpen() then return send,channel,category end
-         return nil
-     end
-     -- Party announcements do not depend on the optional party-progress
-     -- feature. Coalesce a roster notification only when the complete public
-     -- membership is positively unchanged (slot order is not membership).
-     local function rosterIdentity()
--        if type(GetNumSubgroupMembers)~="function" or type(UnitGUID)~="function" then return false end
--        local count=call(GetNumSubgroupMembers)
-+        local channel,category,dual=announcementChannel()
-+        if not channel then return end
-+        if type(GetNumSubgroupMembers)~="function" or type(UnitGUID)~="function" then
-+            if category==nil then return false end
-+            return
-+        end
-+        local count
-+        if category~=nil then count=call(GetNumSubgroupMembers,category) else count=call(GetNumSubgroupMembers) end
-         if not id(count) or count>4 then return end
-+        if category~=nil and not eq(call(GetNumSubgroupMembers),count) then return end
-         local owner=call(UnitGUID,"player")
-         if not is(owner,"string") or not owner:match("^Player%-[%w%-]+$") then return end
-         local members,seen={}, {[owner]=true}
-+        local partyAPI,memberRead
-+        if dual then
-+            partyAPI=C_PartyInfo
-+            if not is(partyAPI,"table") then return end
-+            memberRead=field(partyAPI,"IsGUIDInGroup")
-+            if not is(memberRead,"function") or not eq(call(memberRead,owner,category),true) then return end
-+        end
-         for i=1,count do
-             local guid=call(UnitGUID,"party"..i)
-             if not is(guid,"string") or not guid:match("^Player%-[%w%-]+$") or seen[guid] then return end
-+            if dual and not eq(call(memberRead,guid,category),true) then return end
-             seen[guid]=true
-             members[#members+1]=guid
-         end
-+        if dual then
-+            local ch,cat,both=announcementChannel()
-+            if ch~=channel or cat~=category or both~=true
-+                or not ordinary(C_PartyInfo) or not rawequal(C_PartyInfo,partyAPI)
-+                or not rawequal(field(partyAPI,"IsGUIDInGroup"),memberRead)
-+                or not eq(call(GetNumSubgroupMembers,category),count)
-+                or not eq(call(GetNumSubgroupMembers),count) then return end
-+        end
-         table.sort(members)
--        return owner..":"..table.concat(members,"|")
-+        return channel..":"..owner..":"..table.concat(members,"|")
-     end
-     local function cleanChatText(text)
-         if not is(text,"string") then return end
-@@ -754,7 +798,8 @@
-         return ticket and ticket.held==true and acceptanceReadersCurrent(ticket)
-     end
-     local function reset()
--        prior,departed,queue,accepting={},{},{},{}
-+        prior,departed,queue,accepting,removedProof={},{},{},{},{}
-+        sessionSettings,sessionChar,sendBlockedArm=nil,nil,nil
-         active,scanPending,sendPending,rosterKey,sendBlocked,scanFallbackAt,paused=nil,nil,nil,nil,nil,nil,nil
-         watchDirty,watchReading={},nil
-     end
-@@ -764,7 +809,7 @@
-     -- Do not read quest progress or originate messages while paused.
-     local function pause()
-         local live=rosterIdentity()
--        if not partySession() or not active or type(live)~="string" or live~=rosterKey then reset();return end
-+        if not partySession() or not active or type(live)~="string" or live~=rosterKey or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
-         paused=true
-         scanPending,scanFallbackAt=nil,nil
-         for qid,ticket in pairs(accepting) do
-@@ -781,7 +826,7 @@
-         if sendPending then
-             sendPending=nil
-             local now=call(GetTime)
--            sendBlocked=number(now) and now+1 or true
-+            sendBlocked=number(now) and now+1 or true;sendBlockedArm=nil
-         end
-     end
-     -- An accepted native callback can be lost. A fresh ordinary event
-@@ -797,17 +842,26 @@
-         if not number(ticket.started) or now<ticket.started then ticket.started=now;return false end
-         return now-ticket.started>=ticket.delay+.6
-     end
-+    local function completionMessage(qid,state,detail)
-+        local quest=state.title or cleanChatText(call(Q.GetTitleForQuestID,qid)) or ("Quest #"..qid)
-+        local mark=call(AT.GetPrimaryMarker)
-+        if not id(mark) or mark>8 then mark=8 end
-+        return ("{rt%d} [%s] %s"):format(mark,clip(quest,85),detail)
++    if unfinished then return prior or snapshot end
++end
++
++function watchedSwitch.ink.markerCurrent(t,goal,permitGap)
++    if not (t and t.log and ordinary(t.next) and type(t.next)=="function" and ordinary(t.scoped) and type(t.scoped)=="function"
++        and ordinary(goal) and type(goal)=="table") then return end
++    local a,G,X,Y=pcall(t.next,t.quest)
++    local b,U,V=pcall(t.scoped,t.quest,goal.map)
++    if not a or not b or not (ordinary(G) and ordinary(X) and ordinary(Y) and ordinary(U) and ordinary(V)) then return end
++    if finite(G) and finite(X) and finite(Y) and finite(U) and finite(V)
++        and U==X and V==Y then
++        if G==goal.map and X==goal.x and Y==goal.y then return "current" end
 +    end
-+    local function paidCurrent(proof,maxAge)
-+        local reader=GetTime
-+        if not (proof and type(rosterKey)=="string" and proof.roster==rosterKey
-+            and rawequal(proof.settings,AT.db) and rawequal(proof.character,AT.char)
-+            and is(reader,"function") and rawequal(proof.clock,reader)) then return false end
-+        local now=call(reader)
-+        return number(now) and number(proof.at) and now>=proof.at and now-proof.at<=maxAge
-+            and rawequal(proof.settings,AT.db) and rawequal(proof.character,AT.char)
-+    end
-     local function sendNext()
-+        if not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
-         if announcementExpired(sendPending) then sendPending=nil end
-         if sendPending then return end
--        if sendBlocked then
--            local now=call(GetTime)
--            if not number(now) then return end
--            if sendBlocked==true then sendBlocked=now+1;return end
--            if now<sendBlocked then return end
--            sendBlocked=nil
--        end
--        local send=partyChat()
-+        local send,channel=partyChat()
-         if type(send)~="function" then pause();return end
-         local live=rosterIdentity()
-         if live==nil or live~=rosterKey then
-@@ -815,17 +869,51 @@
-             -- Keep the legacy event-only behavior only when APIs are absent.
-             reset();return
-         end
--        if partyChat()~=send then pause();return end
-+        local currentSend,currentChannel=partyChat()
-+        if currentSend~=send or currentChannel~=channel then pause();return end
-         if rosterIdentity()~=rosterKey then reset();return end
-         paused=nil
--        -- The exact native membership check above can itself be followed
--        -- by a security transition. Never drain a blocked chat queue.
-         if queue[1]==nil then return end
-         if not outgoingOpen() then pause();return end
--        local entry=table.remove(queue,1)
--        local message=entry and entry.message
--        if not message then return end
--        call(send,message,"PARTY")
-+        if sendBlocked then
-+            local now=call(GetTime)
-+            if not number(now) then return end
-+            if sendBlocked==true then sendBlocked=now+1 end
-+            if now<sendBlocked then
-+                if sendBlockedArm==sendBlocked then return end
-+                sendBlockedArm=sendBlocked
-+                -- A permitted queue can wake before the retained spacing
-+                -- deadline after a restriction/roster change. Use its same
-+                -- bounded spacing observer, not a new poll or resend.
-+                local delay=sendBlocked-now
-+                local ticket=announcementTicket(delay)
-+                sendPending=ticket
-+                if not armAfter(delay,function()
-+                    if sendPending~=ticket then return end
-+                    sendPending=nil;sendNext()
-+                end) and sendPending==ticket then sendPending=nil end
-+                return
++    -- Positive different general coordinates revoke the old marker;
++    -- mismatching/absent scoped proof never authorizes the new path.
++    if finite(G) and G>0 and frac(X,Y)
++        and (G~=goal.map or X~=goal.x or Y~=goal.y) then return "changed",G,X,Y end
++    if not permitGap or G~=nil or X~=nil or Y~=nil or U~=nil or V~=nil then return end
++    local receipt=t.markerReceipt
++    local now=call(GetTime)
++    if not (receipt and finite(now) and now>=receipt.at and now-receipt.at<=1.25
++        and t.log.GetQuestObjectives==receipt.reader and t.log.ReadyForTurnIn==receipt.ready
++        and t.log.IsComplete==receipt.complete) then return end
++    if call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows then return "gap" end
++end
++
+ function watchedSwitch.ink.capture(p,d)
+     local m=C_Map
+     if not (p and d and d.path and d.minimapProjection and m and d.origin and d.rawPlayerChart==d.origin.map
+@@ -4213,6 +4268,20 @@
+         next=C_QuestLog and C_QuestLog.GetNextWaypoint,scoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,
+         held=C_QuestLog and C_QuestLog.IsOnQuest,complete=AT.IsCompletedNativeQuestObjectivePoint,
+         x=x,y=y,z=z,world=w}
++    local t=p.atomicInk
++    if selectionSource=="selected" and d.path.current71542Graph==true and not d.path.caveLayered
++        and not scopeWaypoint then
++        if d.markerGap then
++            t.markerReceipt=d.markerGap
++        elseif watchedSwitch.ink.markerCurrent(t,d.selected,false)=="current" then
++            local rows=call(watchedSwitch.ink.objectiveRows,t.log,d.quest)
++            local at=call(GetTime)
++            if rows and finite(at) then
++                t.markerReceipt={at=at,rows=rows,reader=t.log.GetQuestObjectives,
++                    ready=t.log.ReadyForTurnIn,complete=t.log.IsComplete}
 +            end
-+            sendBlocked,sendBlockedArm=nil,nil
 +        end
-+        while queue[1] and queue[1].paid and not paidCurrent(queue[1].paid,120) do table.remove(queue,1) end
-+        local entry=queue[1]
-+        if not entry then return end
-+        local message=entry.message
-+        if entry.paid then
-+            -- The ordinary native paid event was retained while sending
-+            -- was blocked. Resolve title/marker only after permission.
-+            message=completionMessage(entry.qid,entry.paid,"Quest complete!")
-+            if queue[1]~=entry or not paidCurrent(entry.paid,120) then return end
-+        end
-+        local finalSend,finalChannel=partyChat()
-+        if finalSend~=send or finalChannel~=channel then pause();return end
-+        if rosterIdentity()~=rosterKey then reset();return end
-+        if not outgoingOpen() then pause();return end
-+        if queue[1]~=entry or not message then return end
-+        if not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
-+        table.remove(queue,1)
-+        call(send,message,channel)
-         -- Space out simultaneous completions; never resend an attempted message.
-         local ticket=announcementTicket(1)
-         sendPending=ticket
-@@ -837,7 +925,7 @@
-             -- The attempted message is not retried. A later fresh event can
-             -- drain the same-roster queue only after the native rate window.
-             local now=call(GetTime)
--            sendBlocked=number(now) and now+1 or true
-+            sendBlocked=number(now) and now+1 or true;sendBlockedArm=nil
-         end
++    end
+ end
+ 
+ function watchedSwitch.ink.current(p,d,stationary,blankPosition)
+@@ -4259,10 +4328,8 @@
+         if not (t.source=="selected" or t.source=="watched" or t.source=="hud" or t.source=="nearby" or t.source=="order")
+             or call(t.held,q)~=true or call(AT.IsQuestTurnInNavigation,q)==true
+             or call(AT.HasPriorityWaypoint)~=false or call(t.complete,q,goal.map,goal.x,goal.y)~=false then return false end
+-        local G,X,Y=call(t.next,q)
+-        local U,V=call(t.scoped,q,goal.map)
+-        if not (finite(G) and finite(X) and finite(Y) and finite(U) and finite(V))
+-            or G~=goal.map or X~=goal.x or Y~=goal.y or U~=X or V~=Y then return false end
++        local marker=watchedSwitch.ink.markerCurrent(t,goal,d.markerGap~=nil and t.markerReceipt==d.markerGap)
++        if marker~="current" and marker~="gap" then return false end
      end
-     -- A rate-limited message belongs to one acceptance of one quest.
-@@ -853,11 +941,41 @@
+     local bodyOK,x,y,z,w=pcall(t.body,"player")
+     local function vectorXY(value)
+@@ -4330,6 +4397,15 @@
              end
          end
-     end
-+    local function knownPaidWitness(qid)
-+        local state=prior[qid]
-+        local queued
-+        for _,entry in ipairs(queue) do
-+            if entry.qid==qid and entry.whole then queued=true;break end
-+        end
-+        if not (queued or state and state.readyKnown==false and not state.completed
-+            and (not accepting[qid] or acceptedCurrent(accepting[qid]))) then return end
+         return false
++    end
++    local receipt=t.markerReceipt
++    if receipt and not d.markerGap and t.source=="selected" then
 +        local now=call(GetTime)
-+        if number(now) and type(rosterKey)=="string" and rosterIdentity()==rosterKey and is(GetTime,"function") then
-+            return {title=state and state.title,roster=rosterKey,at=now,clock=GetTime,settings=AT.db,character=AT.char}
++        if finite(now) and now>=receipt.at+.20 and t.log.GetQuestObjectives==receipt.reader
++            and t.log.ReadyForTurnIn==receipt.ready and t.log.IsComplete==receipt.complete
++            and call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows then
++            receipt.at=now
 +        end
-+    end
-+    local function rememberRemoved(qid,proof)
-+        local count=0
-+        for id,old in pairs(removedProof) do
-+            if not paidCurrent(old,10) then removedProof[id]=nil else count=count+1 end
-+        end
-+        if proof and (removedProof[qid] or count<32) then removedProof[qid]=proof end
-+    end
-+    local function queuePaid(qid,proof)
-+        if not paidCurrent(proof,10) then return end
-+        local n=0
-+        for _,entry in ipairs(queue) do
-+            if entry.qid==qid and entry.whole then return end
-+            if entry.paid then n=n+1 end
-+        end
-+        local now=call(GetTime)
-+        if n<32 and number(now) then
-+            proof.at=now
-+            queue[#queue+1]={qid=qid,whole=true,paid=proof}
-+        end
-+    end
-     local function announceCompletion(qid,state,detail,whole)
--        local quest=state.title or cleanChatText(call(Q.GetTitleForQuestID,qid)) or ("Quest #"..qid)
--        local mark=call(AT.GetPrimaryMarker)
--        if not id(mark) or mark>8 then mark=8 end
--        queue[#queue+1]={qid=qid,whole=whole,message=("{rt%d} [%s] %s"):format(mark,clip(quest,85),detail)}
-+        queue[#queue+1]={qid=qid,whole=whole,message=completionMessage(qid,state,detail)}
      end
-     -- The shared HUD helper intentionally returns false for unknown
-     -- readiness. Announcements need a positively ordinary old false,
-@@ -1058,9 +1176,10 @@
-     end
-     function AT.RefreshRankQuestAnnouncements()
-         reset()
--        if type(partyChat())=="function" then active=true;rosterKey=rosterIdentity();activeQuestScan(false) end
-+        if type(partyChat())=="function" then active=true;sessionSettings,sessionChar=AT.db,AT.char;rosterKey=rosterIdentity();activeQuestScan(false) end
-     end
-     local function onEvent(_,event,a,b)
-+        if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
-         if type(partyChat())~="function" then
-             if event=="PLAYER_ENTERING_WORLD" then reset();return end
-             pause()
-@@ -1070,9 +1189,24 @@
-             -- or announce their restricted state.
-             local qid=event=="QUEST_ACCEPTED" and (id(b) and b or a) or a
-             if active and id(qid) and (event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") then
--                retireQuest(qid)
--                prior[qid],accepting[qid]=nil,nil
--                departed[qid]=event=="QUEST_TURNED_IN" and "turned-in" or event=="QUEST_REMOVED" and "removed" or nil
-+                if event=="QUEST_ACCEPTED" then
-+                    retireQuest(qid);removedProof[qid]=nil
-+                    prior[qid],accepting[qid],departed[qid]=nil,nil,nil
-+                elseif departed[qid]~="turned-in" then
-+                    local proof=knownPaidWitness(qid) or removedProof[qid]
-+                    local complete=prior[qid] and prior[qid].completed and not proof
-+                    retireQuest(qid)
-+                    prior[qid],accepting[qid]=nil,nil
-+                    if event=="QUEST_REMOVED" then
-+                        if not departed[qid] then
-+                            rememberRemoved(qid,proof)
-+                            departed[qid]=complete and "removed-complete" or "removed"
-+                        end
-+                    else
-+                        if departed[qid]~="removed-complete" then queuePaid(qid,proof) end
-+                        removedProof[qid]=nil;departed[qid]="turned-in"
-+                    end
-+                end
-             end
-             return
-         end
-@@ -1103,7 +1237,7 @@
-                 if queue[1] then sendNext() end
-                 return
-             end
--            queue={} -- do not replay pending chat to a changed or unknown roster
-+            queue,removedProof={},{} -- do not replay pending chat to a changed or unknown roster
-             -- The previous party's incomplete/milestone evidence cannot
-             -- authorize an announcement to the new audience. Retain only
-             -- quest IDs for collapsed-header discovery and already-complete
-@@ -1123,7 +1257,7 @@
-                 -- Do not let the old roster callback send a new group's queue.
-                 sendPending=nil
-                 local now=call(GetTime)
--                sendBlocked=number(now) and now+1 or true
-+                sendBlocked=number(now) and now+1 or true;sendBlockedArm=nil
-             end
-             rosterKey=live
-             watchDirty={}
-@@ -1140,11 +1274,11 @@
-         end
-         if event=="QUEST_TURNED_IN" then
-             if id(a) and departed[a]~="turned-in" then
--                local state=prior[a] or {}
--                if not state.completed and (not accepting[a] or state.readyKnown==false and acceptedCurrent(accepting[a])) then
-+                local state=prior[a] or (paidCurrent(removedProof[a],10) and removedProof[a]) or {}
-+                if departed[a]~="removed-complete" and not state.completed and (not accepting[a] or state.readyKnown==false and acceptedCurrent(accepting[a])) then
-                     announceCompletion(a,state,"Quest complete!",true)
-                 end
--                departed[a],prior[a],accepting[a]="turned-in",nil,nil
-+                departed[a],prior[a],accepting[a],removedProof[a]="turned-in",nil,nil,nil
-                 sendNext()
-             end
-             return
-@@ -1152,11 +1286,11 @@
-             if id(a) and not departed[a] then retireQuest(a);departed[a]="removed" end
-             return
-         end
--        if event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED" then
-+        if event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED" then
-             local now=call(GetTime)
-             if number(now) then
-                 for qid,ticket in pairs(accepting) do
--                    if event~="QUEST_WATCH_UPDATE" or id(a) and a==qid then ticket.progress=true end
-+                    if event~="QUEST_WATCH_UPDATE" and event~="QUEST_AUTOCOMPLETE" or id(a) and a==qid then ticket.progress=true end
-                     -- A native log publication can be the only ordinary
-                     -- incomplete witness before the next ready event.
-                     -- A cold event needs only the ordinary held predicate.
-@@ -1187,7 +1321,7 @@
-             local qid=id(b) and b or a
-             if id(qid) then
-                 retireQuest(qid)
--                departed[qid],prior[qid]=nil,nil
-+                departed[qid],prior[qid],removedProof[qid]=nil,nil,nil
-                 -- Ready and objective data can arrive on the log update just
-                 -- after acceptance. Establish this quest's baseline silently.
-                 local ticket=announcementTicket(.2)
-@@ -1211,7 +1345,7 @@
-                     end
-                 else accepting[qid]=nil end
-             end
--        elseif event=="QUEST_WATCH_UPDATE" and id(a) and eq(call(Q.IsOnQuest,a),true) then
-+        elseif (event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE") and id(a) and eq(call(Q.IsOnQuest,a),true) then
-             observe(a,true)
-             sendNext()
-         end
-@@ -1245,7 +1379,7 @@
-         if not Q or type(Q.GetQuestObjectives)~="function" then return end
-         local f=CreateFrame("Frame")
-         for _,event in ipairs({"PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE",
--            "QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","QUEST_COMPLETE","BAG_UPDATE_DELAYED",
-+            "QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","QUEST_COMPLETE","QUEST_AUTOCOMPLETE","BAG_UPDATE_DELAYED",
-             "PLAYER_REGEN_ENABLED","ADDON_RESTRICTION_STATE_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_WATCH_LIST_CHANGED"}) do
-             pcall(f.RegisterEvent,f,event)
-         end
---- a/NQT/QuestMenu.lua
-+++ b/NQT/QuestMenu.lua
-@@ -78,8 +78,24 @@
-     changeOrder(id)
      return true
  end
--local function addOption(root, id)
-+-- Browsing a quest must never select/watch it in the native log or route it.
-+local function addSearchOption(root,id,owner,key,live)
-+    local character,profile=AT.char,AT.db
-+    local ok,guid=pcall(UnitGUID,"player")
-+    if not ok or not readable(guid) or type(guid)~="string" or guid=="" then return end
-+    root:CreateButton("Show in Quest Search",function()
-+        if not questMenusEnabled() or not rawequal(AT.char,character) or not rawequal(AT.db,profile)
-+            or key and readFrame(owner,key)~=id or live and not live() then return end
-+        local currentOK,current=pcall(UnitGUID,"player")
-+        if not currentOK or not readable(current) or current~=guid then return end
-+        local opened,reason
-+        if AT.OpenQuestInSearch then opened,reason=AT.OpenQuestInSearch(id) end
-+        if not opened and AT.Say then AT.Say(reason or ("Quest #"..id.." is not available in Quest Search.")) end
-+    end)
-+end
-+local function addOption(root, id, owner, key)
-     if not questMenusEnabled() or not validID(id) or not AT.char then return end
-+    addSearchOption(root,id,owner,key)
-     root:CreateButton(textFor(id), function() AT.ToggleQuestExcluded(id) end)
-     root:CreateButton(orderLabel(id), function() changeOrder(id) end)
-     if AT.GetTrackingOrderCount() > 0 then
-@@ -118,16 +134,18 @@
- 
- local function trackerMenu(owner, root, context)
-     local id = directContextID(context)
-+    local source,key=context,validID(readFrame(context,"questID")) and "questID" or nil
-     if not validID(id) then
-         id = questFromFocus(function(frame)
-             local module = readFrame(frame, "parentModule")
-             -- Forever sets menu owner to the tracker container, not the clicked row.
-             if module and invoke(module, "GetContextMenuParent") == owner then
--                return readFrame(frame, "id")
-+                local candidate=readFrame(frame,"id")
-+                if validID(candidate) then source,key=frame,"id";return candidate end
-             end
-         end)
+@@ -5132,7 +5208,24 @@
+             pinOwner,pinEpoch,pinPoint=owner,epoch,owner.placement
+         end
      end
--    addOption(root, id)
-+    addOption(root,id,source,key)
- end
- 
- local function questLogMenu(owner, root, context)
-@@ -135,7 +153,7 @@
-     -- used by user waypoints; those have no questID and get no addon entry.
-     local id = directContextID(context)
-     if not validID(id) then id = readFrame(owner, "questID") end
--    addOption(root, id)
-+    addOption(root,id,owner,validID(readFrame(owner,"questID")) and "questID" or nil)
- end
- 
- local rows = setmetatable({}, {__mode="k"})
-@@ -1611,6 +1629,8 @@
-         root:CreateTitle(title)
-         if not blocked then root:CreateButton("Show on Map",activeOnly(function() openDetails(id) end)) end
-         root:CreateButton("Show in Quest Log",live(function() openDetails(id) end))
-+        addSearchOption(root,id,owner,validID(readFrame(owner,"qid")) and "qid" or nil,
-+            function() return rankEnabled() and questLogEntry(id) end)
-         root:CreateButton("Wowhead URL",live(function() openQuestURL(id) end))
-         if not blocked and IsInGroup and IsInGroup() and menuCall(q.IsPushableQuest,id)==true and (QuestLogPushQuest or q.QuestLogPushQuest) then
-             root:CreateButton("Share Quest",activeOnly(function()
++    local replacementMap,replacementX,replacementY
++    if oldPaint==painted and oldPaint and oldPaint.minimapData and oldPaint.minimapData.markerGap
++        and selectionSource=="selected" and oldPaint.atomicInk and oldPaint.snapshot.quest==quest then
++        local marker,M,X,Y=watchedSwitch.ink.markerCurrent(oldPaint.atomicInk,oldPaint.snapshot.selected,true)
++        if marker=="changed" and painted==oldPaint then
++            replacementMap,replacementX,replacementY=M,X,Y
++            local oldPath=oldPaint.snapshot.path
++            painted,currentPath,arrival,lastWalkAt,lastWalkMap,metadata=nil,nil,nil,nil,nil,nil
++            hide()
++            call(AT.ReplanQuestWalking,oldPath)
++            oldPaint=nil
++        end
++    end
+     local ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat=pcall(data,quest,diagnostic)
++    if ok and d and replacementMap and d.path and (not d.selected or d.selected.map~=replacementMap
++        or d.selected.x~=replacementX or d.selected.y~=replacementY) then
++        d.path,d.selected,d.reason=nil,nil,"planning"
++    end
+     if ok and d and watchedSwitch.routeChartConflict(d) then d,reason=nil,"position_conflict" end
+     if not ok or not d then
+         watchedSwitch.bearingFailure=nil
+@@ -5282,11 +5375,17 @@
+     -- projector. Never hold a frozen past-player line, and never retain
+     -- an old path after authority/terrain/position changes.
+     local atomic=watchedSwitch.ink
+-    if not d.path and (d.reason=="planning" or d.reason=="loading") and oldPaint then
++    if not d.path and (d.reason=="planning" or d.reason=="loading" or d.reason=="objective_missing") and oldPaint then
+         d.atomicPending=true
+-        if atomic.current(oldPaint,d,false) then
++        local ink=oldPaint.atomicInk
++        if (d.reason=="loading" or d.reason=="objective_missing") and selectionSource=="selected" and ink and ink.markerReceipt
++            and oldPaint.snapshot.path==currentPath and currentPath.current71542Graph==true and not currentPath.caveLayered
++            and atomic.markerCurrent(ink,oldPaint.snapshot.selected,true)=="gap" then
++            d.markerGap=ink.markerReceipt
++        end
++        if (d.reason~="objective_missing" or d.markerGap) and atomic.current(oldPaint,d,false) then
+             d.path,d.selected=oldPaint.snapshot.path,oldPaint.snapshot.selected
+-        else d.atomicPending=nil end
++        else d.atomicPending,d.markerGap=nil,nil end
+     end
+     -- No verified route means no geometry.
+     if not d.path then
+@@ -5455,7 +5554,7 @@
+         end
+         local plan=atomic.plan
+         local repeatDry=d.path==oldPaint.snapshot.path and d.path.current71542Graph==true
+-            and not d.path.caveLayered and not d.atomicPending
++            and not d.path.caveLayered and (not d.atomicPending or d.markerGap~=nil)
+         local ok,committed=pcall(atomic.commit,count,valid,repeatDry)
+         if not ok or not committed then
+             local retry=not atomic.retiring and valid()
