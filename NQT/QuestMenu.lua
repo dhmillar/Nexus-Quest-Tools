@@ -7,6 +7,16 @@ end
 local function questMenusEnabled()
     return not AT.db or AT.db.enabled~=false
 end
+local function secretTrackerBuild()
+    local version,build
+    if type(GetBuildInfo)=="function" then
+        local ok,v,b=pcall(GetBuildInfo)
+        if ok and readable(v) and readable(b) then version,build=v,b end
+    end
+    local numeric=(type(build)=="string" or type(build)=="number") and tonumber(build)
+    return not (version=="1.60.1" and type(numeric)=="number" and numeric>0
+        and numeric%1==0 and numeric<71542)
+end
 
 local function validID(id)
     return readable(id) and type(id) == "number" and id > 0 and id % 1 == 0
@@ -198,8 +208,68 @@ local function plainMapClick(button,id,stockProof)
     end
 end
 
+local nativeLogClick
 local function attachClick(row, data, intercept, strict)
     if data.clickAttached then return end
+    if intercept and secretTrackerBuild() then
+        -- The native log title opens quest details (and Shift-click can
+        -- change watches). Never replace that native script or invoke the
+        -- original under an addon call stack on a secret-aura build.
+        -- Preserve the stock click, then observe its positively accepted
+        -- quest from a separate deferred receipt. Context menus and the
+        -- NQT HUD still offer the same explicit queue actions.
+        if not data.mapClick or not (C_Timer and type(C_Timer.After)=="function")
+            or type(readFrame(row,"HookScript"))~="function"
+            or not (InCombatLockdown and InCombatLockdown()==false)
+            or invoke(row,"IsForbidden")~=false or invoke(row,"IsProtected")~=false then return end
+        -- HookScript has no exact callback readback. A partially installed
+        -- observer must remain inert rather than being appended repeatedly
+        -- to a pooled native script after an ambiguous refusal.
+        if data.clickAttachAttempted then return end
+        data.clickAttachAttempted=true
+        local accepted=false
+        local ok,result=pcall(row.HookScript,row,"OnClick",function(self,button)
+            if not accepted or self~=row or button~="LeftButton" or not questMenusEnabled()
+                or not (InCombatLockdown and InCombatLockdown()==false) then return end
+            local id=data.getID(self)
+            if not validID(id) then return end
+            local ctrl=IsControlKeyDown and IsControlKeyDown()
+            local shift=IsShiftKeyDown and IsShiftKeyDown()
+            local alt=IsAltKeyDown and IsAltKeyDown()
+            if shift or alt or not ctrl and not plainMapQuest(id) then return end
+            local function selected()
+                local details=invoke(QuestMapFrame and QuestMapFrame.DetailsFrame,"GetQuestID")
+                if not validID(details) then details=readFrame(QuestMapFrame and QuestMapFrame.DetailsFrame,"questID") end
+                if details==id then return true end
+                local get=readFrame(C_SuperTrack,"GetSuperTrackedQuestID")
+                if type(get)~="function" then return false end
+                local valid,value=pcall(get)
+                return valid and readable(value) and value==id
+            end
+            -- Native details or a native supertrack must corroborate this
+            -- physical row; never recreate a click from a pooled stale ID.
+            if not selected() then return end
+            local receipt={row=row,id=id,map=WorldMapFrame,db=AT.db,char=AT.char}
+            nativeLogClick=receipt
+            local armed,premature
+            local queued,result=pcall(C_Timer.After,0,function()
+                if armed==nil then premature=true;return end
+                if not armed or nativeLogClick~=receipt then return end
+                nativeLogClick=nil
+                if not questMenusEnabled() or AT.db~=receipt.db or AT.char~=receipt.char
+                    or WorldMapFrame~=receipt.map or invoke(WorldMapFrame,"IsShown")~=true
+                    or not (InCombatLockdown and InCombatLockdown()==false)
+                    or data.getID(row)~=id or not selected() then return end
+                if ctrl then changeOrder(id)
+                else plainMapClick(button,id) end
+            end)
+            armed=queued and not premature and readable(result) and result~=false
+            if not armed and nativeLogClick==receipt then nativeLogClick=nil end
+        end)
+        accepted=ok and readable(result) and result~=false
+        if accepted then data.clickAttached=true end
+        return
+    end
     if intercept and type(row.GetScript) == "function" and type(row.SetScript) == "function" then
         -- The Blizzard title template's XML installs an ordinary OnClick
         -- script. Consume only Ctrl+left; keep its original for all other clicks.
@@ -926,6 +996,7 @@ local menuTicker,menuWasEnabled
 function AT.RefreshQuestOrderBadges()
     local enabled=questMenusEnabled()
     if not enabled then
+        nativeLogClick=nil
         clearStitchedChoice()
         if menuTicker then
             if menuTicker.Cancel then menuTicker:Cancel() end
@@ -948,18 +1019,10 @@ function AT.RefreshQuestOrderBadges()
     -- secret-aura scenario layout. Never install insecure OnClick wrappers
     -- or change stock pooled POI artwork on that client. NQT's own HUD and
     -- the supported context menus retain the quest-order controls.
-    local version,build
-    if type(GetBuildInfo)=="function" then
-        local ok,v,b=pcall(GetBuildInfo)
-        if ok and readable(v) and readable(b) then version,build=v,b end
-    end
     -- 71619 retains the shared stock tracker/scenario aura layout.
     -- Only readable legacy Forever builds use the old direct tracker
     -- click wrappers; unknown/newer clients keep native layout untouched.
-    local numeric=(type(build)=="string" or type(build)=="number") and tonumber(build)
-    local secretTracker=not (version=="1.60.1" and type(numeric)=="number" and numeric>0
-        and numeric%1==0 and numeric<71542)
-    if not secretTracker then
+    if not secretTrackerBuild() then
         pcall(scanNativeTracker, QuestObjectiveTracker)
         pcall(scanNativeTracker, CampaignQuestObjectiveTracker)
         for block in pairs(blockCircle) do pcall(drawBlockCircle, block) end

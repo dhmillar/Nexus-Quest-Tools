@@ -382,6 +382,7 @@ local function modeledXP(live,remaining)
 end
 
 local widget,grip
+local render
 local events=CreateFrame("Frame")
 local listening=false
 local wantedEvents={"PLAYER_ENTERING_WORLD","PLAYER_TARGET_CHANGED","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP","PLAYER_MAX_LEVEL_UPDATE",
@@ -429,7 +430,11 @@ local function fontSize(fs,size)
 end
 local function fitLabel(fs,value,width,preferred,minimum)
     local size=max(minimum,floor(preferred+.5))
-    if not writeUI(fs.SetWidth,fs,width) or num(read(fs.GetWidth,fs))~=width or not fontSize(fs,size) then return false end
+    if not writeUI(fs.SetWidth,fs,width) then return false end
+    local observed=num(read(fs.GetWidth,fs))
+    -- FontString width is in UI units; scaled hosts can round the
+    -- readback to a nearby pixel. This is a cosmetic tolerance only.
+    if not observed or math.abs(observed-width)>1 or not fontSize(fs,size) then return false end
     local measure=fs.GetUnboundedStringWidth or fs.GetStringWidth
     local actual=num(read(measure,fs))
     if not actual or actual<=0 then actual=#value*size*.57 end
@@ -462,36 +467,51 @@ local function shapeMatches(plate,circle)
         and num(e)==right and num(f)==0 and num(g)==right and num(h)==1
 end
 local function reflow()
-    if not widget then return false end
-    widget.layoutValid=false
+    if not widget or not widget.constructed then return false end
     local size=num(read(widget.GetWidth,widget))
-    if not size or size<minSize or size>maxSize then hideWidget();return false end
+    if not size or size<minSize or size>maxSize then return widget.layoutDrawable==true end
     local circle=AT.GetKillToLevelShape()=="circle"
-    if widget.shape~=circle or not shapeMatches(widget.plate,circle) then
-        if not writeUI(widget.plate.SetTexCoord,widget.plate,circle and .5 or 0,circle and 1 or .5,0,1)
-            or not shapeMatches(widget.plate,circle) then hideWidget();return false end
-    end
+    local t=clockNow()
+    if widget.layoutValid~=true and widget.layoutRetrySize==size and widget.layoutRetryShape==circle
+        and recent(widget.layoutRetryAt,.5,t) then return widget.layoutDrawable==true end
+    widget.layoutRetryAt,widget.layoutRetrySize,widget.layoutRetryShape=t,size,circle
+    widget.layoutValid=false
     local width=floor(size*(circle and .77 or .86))
     local inset=circle and floor(size*.145+.5) or 6
-    if not (writeUI(widget.count.ClearAllPoints,widget.count)
+    -- Establish readable anchors before optional atlas/font measurement.
+    -- A rejected cosmetic setter is not a reason to erase both XP labels.
+    local anchored=writeUI(widget.count.ClearAllPoints,widget.count)
         and writeUI(widget.count.SetPoint,widget.count,"CENTER",widget,"CENTER",0,floor(size*.14+.5))
         and writeUI(widget.subtitle.ClearAllPoints,widget.subtitle)
         and writeUI(widget.subtitle.SetPoint,widget.subtitle,"CENTER",widget,"CENTER",0,-floor(size*.15+.5))
-        and fitLabel(widget.count,widget.countValue or "— kills",width,size*.21,17)
-        and fitLabel(widget.subtitle,widget.xpValue or "— XP/kill",width,size*.147,13)
-        and writeUI(grip.ClearAllPoints,grip)
-        and writeUI(grip.SetPoint,grip,"BOTTOMRIGHT",widget,"BOTTOMRIGHT",-inset,inset)) then
-        hideWidget();return false
+    widget.layoutDrawable=anchored==true
+    local shape=shapeMatches(widget.plate,circle)
+    if not shape then
+        shape=writeUI(widget.plate.SetTexCoord,widget.plate,circle and .5 or 0,circle and 1 or .5,0,1)
+            and shapeMatches(widget.plate,circle)
     end
-    widget.shape=circle
+    -- Never display both halves of the atlas when its initial crop was
+    -- rejected. Keep the text usable while the optional artwork recovers.
+    if shape then
+        widget.shape=circle
+        if read(widget.plate.IsShown,widget.plate)==false then
+            shape=writeUI(widget.plate.Show,widget.plate) and read(widget.plate.IsShown,widget.plate)~=false
+        end
+    elseif (widget.shape==nil or not shapeMatches(widget.plate,widget.shape))
+        and read(widget.plate.IsShown,widget.plate)~=false then writeUI(widget.plate.Hide,widget.plate) end
+    local countFit=fitLabel(widget.count,widget.countValue or "— kills",width,size*.21,17)
+    local xpFit=fitLabel(widget.subtitle,widget.xpValue or "— XP/kill",width,size*.147,13)
+    local gripReady=writeUI(grip.ClearAllPoints,grip)
+        and writeUI(grip.SetPoint,grip,"BOTTOMRIGHT",widget,"BOTTOMRIGHT",-inset,inset)
     widget.layoutSize=size
-    widget.layoutValid=true
-    return true
+    widget.layoutValid=anchored and shape and countFit and xpFit and gripReady and true or false
+    return widget.layoutDrawable
 end
 function AT.SetKillToLevelShape(shape)
     if not AT.db or shape~="circle" and shape~="square" then return false end
     AT.db.killToLevelShape=shape
     if widget then reflow() end
+    if enabled() and render then render() end
     return true
 end
 local resize
@@ -538,42 +558,78 @@ local function setWidgetValues(count,xp)
         if read(label.GetText,label)==value then return true end
         return writeUI(label.SetText,label,value) and read(label.GetText,label)==value
     end
-    if not (text(widget.count,count) and text(widget.subtitle,xp)) then
-        widget.layoutValid=false;hideWidget();return false
+    local countOK=text(widget.count,count)
+    local xpOK=text(widget.subtitle,xp)
+    -- Do not display stale XP. A refused update hides just the affected
+    -- label until an ordinary current value can be written and read back.
+    if read(widget.count.IsShown,widget.count)~=countOK then
+        writeUI(countOK and widget.count.Show or widget.count.Hide,widget.count)
     end
+    if read(widget.subtitle.IsShown,widget.subtitle)~=xpOK then
+        writeUI(xpOK and widget.subtitle.Show or widget.subtitle.Hide,widget.subtitle)
+    end
+    widget.textPending=not (countOK and xpOK)
+    if not countOK and read(widget.count.IsShown,widget.count)~=false
+        or not xpOK and read(widget.subtitle.IsShown,widget.subtitle)~=false then return false end
+    if not countOK then count=read(widget.count.GetText,widget.count) or "— kills" end
+    if not xpOK then xp=read(widget.subtitle.GetText,widget.subtitle) or "— XP/kill" end
     widget.countValue,widget.xpValue=count,xp
     local circle=AT.GetKillToLevelShape()=="circle"
     if changed or widget.layoutValid~=true or widget.shape~=circle or not shapeMatches(widget.plate,circle)
-        or widget.layoutSize~=num(read(widget.GetWidth,widget)) then return reflow() end
-    return true
+        or widget.layoutSize~=num(read(widget.GetWidth,widget)) then reflow() end
+    return widget.layoutDrawable==true and (countOK or xpOK)
+end
+local function object(v)
+    return plain(v) and (type(v)=="table" or type(v)=="userdata")
 end
 local function makeWidget()
-    if widget then return end
-    local f=CreateFrame("Frame","NQTKillToLevelWidget",UIParent)
-    widget=f
-    local size=widgetSize()
-    f:SetSize(size,size)
-    f:SetPoint("CENTER",UIParent,"CENTER",clamp(AT.db.killToLevelX,-10000,10000,230),clamp(AT.db.killToLevelY,-10000,10000,-150))
-    f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(true)
-    f:SetFrameStrata("MEDIUM")
-    f.plate=f:CreateTexture(nil,"BACKGROUND")
-    f.plate:SetAllPoints(f)
-    f.plate:SetTexture([[Interface\AddOns\NQT\KillToLevelPlate]])
-    local function label(template)
-        local x=f:CreateFontString(nil,"OVERLAY",template)
-        x:SetJustifyH("CENTER");x:SetJustifyV("MIDDLE")
-        if x.SetWordWrap then x:SetWordWrap(false) end
-        return x
+    if widget and widget.constructed then return true end
+    -- Retain ordinary draft objects before each native setup call;
+    -- an opaque constructor or transient refusal must not poison the
+    -- root cache or allocate an additional frame on each event.
+    if not object(widget) then
+        local f=read(CreateFrame,"Frame","NQTKillToLevelWidget",UIParent)
+        if not object(f) then return false end
+        widget=f
     end
-    f.count=label("GameFontNormalHuge");f.count:SetTextColor(1,.86,.48)
-    f.subtitle=label("GameFontHighlightLarge");f.subtitle:SetTextColor(.93,.99,1)
+    local f=widget
+    if not writeUI(f.Hide,f) then return false end
+    if not f.rootReady then
+        local size=widgetSize()
+        if not (writeUI(f.SetSize,f,size,size)
+            and writeUI(f.SetPoint,f,"CENTER",UIParent,"CENTER",clamp(AT.db.killToLevelX,-10000,10000,230),clamp(AT.db.killToLevelY,-10000,10000,-150))
+            and writeUI(f.SetMovable,f,true) and writeUI(f.SetClampedToScreen,f,true) and writeUI(f.EnableMouse,f,true)
+            and writeUI(f.SetFrameStrata,f,"MEDIUM")) then return false end
+        f.rootReady=true
+    end
+    if not object(f.plate) then f.plate=read(f.CreateTexture,f,nil,"BACKGROUND") end
+    if not object(f.plate) then f.plate=nil;return false end
+    if not f.plateReady then
+        if not (writeUI(f.plate.SetAllPoints,f.plate,f)
+            and writeUI(f.plate.SetTexture,f.plate,[[Interface\AddOns\NQT\KillToLevelPlate]])) then return false end
+        f.plateReady=true
+    end
+    local function label(key,template,r,g,b)
+        local x=f[key]
+        if not object(x) then x=read(f.CreateFontString,f,nil,"OVERLAY",template);f[key]=x end
+        if not object(x) then f[key]=nil;return false end
+        if f[key.."Ready"] then return true end
+        if not (writeUI(x.SetJustifyH,x,"CENTER") and writeUI(x.SetJustifyV,x,"MIDDLE")
+            and (not x.SetWordWrap or writeUI(x.SetWordWrap,x,false)) and writeUI(x.SetTextColor,x,r,g,b)) then return false end
+        f[key.."Ready"]=true;return true
+    end
+    if not label("count","GameFontNormalHuge",1,.86,.48) or not label("subtitle","GameFontHighlightLarge",.93,.99,1) then return false end
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart",function(self)if not resize then self:StartMoving() end end)
     f:SetScript("OnDragStop",function(self)self:StopMovingOrSizing();savePosition()end)
-    grip=CreateFrame("Button",nil,f);grip:SetSize(19,19)
-    local g=grip:CreateTexture(nil,"ARTWORK");g:SetAllPoints();g:SetTexture([[Interface\ChatFrame\UI-ChatIM-SizeGrabber-Up]])
-    g:SetVertexColor(.78,.91,.93,.78)
-    grip:SetAlpha(0)
+    if not object(grip) then grip=read(CreateFrame,"Button",nil,f) end
+    if not object(grip) then grip=nil;return false end
+    if not writeUI(grip.SetSize,grip,19,19) then return false end
+    if not object(grip.image) then grip.image=read(grip.CreateTexture,grip,nil,"ARTWORK") end
+    local g=grip.image
+    if not object(g) then grip.image=nil;return false end
+    if not (writeUI(g.SetAllPoints,g) and writeUI(g.SetTexture,g,[[Interface\ChatFrame\UI-ChatIM-SizeGrabber-Up]])
+        and writeUI(g.SetVertexColor,g,.78,.91,.93,.78) and writeUI(grip.SetAlpha,grip,0)) then return false end
     grip:SetScript("OnEnter",function()grip:SetAlpha(1)end)
     grip:SetScript("OnLeave",function()if not resize then grip:SetAlpha(0) end end)
     grip:SetScript("OnMouseDown",function(_,button)if button=="LeftButton" then beginResize() end end)
@@ -599,11 +655,28 @@ local function makeWidget()
         if not resize then grip:SetAlpha(0) end
         if GameTooltip then GameTooltip:Hide()end
     end)
-    setWidgetValues("— kills","— XP/kill")
-    hideWidget()
+    f.constructed=true
+    return true
 end
 local expiryTimer,expiryAt,expiryToken,expiryFallback
-local render
+local recoveryToken,recoveryCount,recoveryAt
+local function cancelRecovery()
+    recoveryToken,recoveryCount,recoveryAt=nil,nil,nil
+end
+local function recoverDisplay()
+    if recoveryToken or (recoveryCount or 0)>=4 or not C_Timer or type(C_Timer.After)~="function" then return end
+    recoveryCount=(recoveryCount or 0)+1
+    local token={};recoveryToken=token
+    local armed,premature
+    local ok,result=pcall(C_Timer.After,.6*recoveryCount,function()
+        if not armed then premature=true;return end
+        if recoveryToken~=token then return end
+        recoveryToken=nil
+        if enabled() then render() end
+    end)
+    armed=ok and plain(result) and result~=false and not premature
+    if not armed then recoveryToken=nil end
+end
 local function cancelExpiry()
     local timer=expiryTimer
     expiryTimer,expiryAt,expiryToken=nil,nil,nil
@@ -662,8 +735,14 @@ local function scheduleExpiry(row)
     fallback()
 end
 render=function()
-    if not enabled() then cancelExpiry();return end
-    makeWidget()
+    if not enabled() then cancelExpiry();cancelRecovery();hideWidget();return end
+    local t=clockNow()
+    if not widget or not widget.constructed then
+        if recent(recoveryAt,.5,t) then recoverDisplay();return end
+        recoveryAt=t
+        local ok,ready=pcall(makeWidget)
+        if not ok or not ready then hideWidget();recoverDisplay();return end
+    end
     local xp,maximum=xpState()
     local live=observe()
     local absent=read(UnitExists,"target")==false
@@ -705,13 +784,13 @@ render=function()
             widget.sampleMessage="Select an XP-awarding enemy."
         end
     end
-    local displayReady=setWidgetValues(killText,xpText)
+    local ok,displayReady=pcall(setWidgetValues,killText,xpText)
     scheduleExpiry(activeRow)
-    if displayReady then
-        if read(widget.IsShown,widget)~=true then
-            if not writeUI(widget.Show,widget) or read(widget.IsShown,widget)~=true then hideWidget() end
-        end
-    else hideWidget() end
+    if ok and displayReady then
+        if read(widget.IsShown,widget)~=true then writeUI(widget.Show,widget) end
+        if read(widget.IsShown,widget)==true and widget.layoutValid and not widget.textPending then cancelRecovery()
+        else recoverDisplay() end
+    else hideWidget();recoverDisplay() end
 end
 -- Event registrations belong to this ordinary NQT watcher. A successful
 -- void setter is not evidence that the native subscription exists.
@@ -786,7 +865,7 @@ function AT.RefreshKillToLevel()
         end
     elseif on then registerMissing(true)
     elseif next(registered) then unregisterPending(false) end
-    if on then render() else cancelExpiry();hideWidget() end
+    if on then render() else cancelExpiry();cancelRecovery();hideWidget() end
 end
 -- Keep only finitely many unmatched *native* named XP lines for the
 -- existing one-second settle window. Fresh real target/death observations

@@ -203,14 +203,28 @@ local registered={}
 local vendorEvents={"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_ENTERING_WORLD",
     "MERCHANT_SHOW","PLAYER_REGEN_DISABLED","RAID_TARGET_UPDATE","PLAYER_TARGET_CHANGED",
     "QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_TURNED_IN","QUEST_REMOVED","ZONE_CHANGED_NEW_AREA"}
+local vendorEventRetry={}
+local function vendorEventState(event)
+    if type(eventFrame.IsEventRegistered)~="function" then return nil,false end
+    local ok,value=pcall(eventFrame.IsEventRegistered,eventFrame,event)
+    if ok and plain(value) and type(value)=="boolean" then return value,true end
+    return nil,true
+end
 local function setVendorEvent(event,want)
-    if want and not registered[event] then
-        local ok=pcall(eventFrame.RegisterEvent,eventFrame,event)
-        if ok then registered[event]=true end
-    elseif not want and registered[event] and eventFrame.UnregisterEvent then
-        pcall(eventFrame.UnregisterEvent,eventFrame,event)
-        registered[event]=nil
+    want=not not want
+    local state,has=vendorEventState(event)
+    if has and state==want or not has and (registered[event]==true)==want then
+        registered[event]=want or nil;vendorEventRetry[event]=nil;return
     end
+    local now=safe(GetTime)
+    local retry=vendorEventRetry[event]
+    if retry and retry.want==want and (type(now)~="number" or type(retry.at)~="number" or now<retry.at) then return end
+    local method=want and eventFrame.RegisterEvent or eventFrame.UnregisterEvent
+    local ok,result=pcall(method,eventFrame,event)
+    state,has=vendorEventState(event)
+    if has and state==want or not has and ok and plain(result) and result~=false then
+        registered[event]=want or nil;vendorEventRetry[event]=nil
+    else vendorEventRetry[event]={want=want,at=type(now)=="number" and now+.5 or nil} end
 end
 local function syncVendorPoll()
     if not eventFrame or not pollVisible then return end
@@ -376,24 +390,23 @@ end
 local function syncVendorEvents()
     if not eventFrame then return end
     local want=active()
-    for _,event in ipairs(vendorEvents) do
-        if event~="PLAYER_ENTERING_WORLD" then setVendorEvent(event,want or event=="NAME_PLATE_UNIT_REMOVED" and pendingInteraction~=nil) end
-    end
     local d=AT.db
     local pending=d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease or d.duplicateInteractIconLease)
     local cursorWanted=d and d.enabled~=false and questCursorBuild() or next(questCursorReceipts)~=nil
+    local shared={NAME_PLATE_UNIT_ADDED=true,NAME_PLATE_UNIT_REMOVED=true,QUEST_LOG_UPDATE=true,
+        QUEST_ACCEPTED=true,QUEST_TURNED_IN=true,QUEST_REMOVED=true,PLAYER_TARGET_CHANGED=true}
+    for _,event in ipairs(vendorEvents) do
+        if event~="PLAYER_ENTERING_WORLD" then
+            setVendorEvent(event,want or cursorWanted and shared[event] or event=="NAME_PLATE_UNIT_REMOVED" and pendingInteraction~=nil)
+        end
+    end
     for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","PLAYER_SOFT_FRIEND_CHANGED","PLAYER_SOFT_ENEMY_CHANGED"}) do
         setVendorEvent(event,cursorWanted)
-    end
-    if cursorWanted then
-        for _,event in ipairs({"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_TURNED_IN","QUEST_REMOVED","PLAYER_TARGET_CHANGED"}) do
-            setVendorEvent(event,true)
-        end
     end
     -- A loot-based turn-in can change native status while the same soft
     -- target remains selected. Watch actual item/quest events only, not
     -- bag contents or game-object discovery.
-    for _,event in ipairs({"BAG_UPDATE_DELAYED","QUEST_ITEM_UPDATE","QUEST_WATCH_UPDATE"}) do
+    for _,event in ipairs({"BAG_UPDATE_DELAYED","QUEST_ITEM_UPDATE","QUEST_WATCH_UPDATE","QUEST_COMPLETE","QUEST_FINISHED"}) do
         setVendorEvent(event,cursorWanted)
     end
     -- The Blizzard secondary interaction icons must be reconciled even
@@ -957,6 +970,29 @@ end
 local function positiveArtAlpha(value)
     return plain(value) and type(value)=="number" and value>0 and value<=1
 end
+local function readableLootCursor(icon)
+    if not artReadable(icon) then return false end
+    local loot={lootall=true,pickup=true}
+    local found=false
+    for _,key in ipairs({"GetAtlas","GetTexture","GetTextureFileID","GetTextureFilePath"}) do
+        local known,method=artMember(icon,key)
+        if not known then return false end
+        if method~=nil then
+            if type(method)~="function" then return false end
+            local ok,value=pcall(method,icon)
+            if not ok or not plain(value) then return false end
+            if type(value)=="number" then value=safe(C_Texture and C_Texture.GetFilenameFromFileDataID,value) end
+            if type(value)=="string" then
+                local path=value:lower():gsub("\\","/")
+                local k=path:match("^interface/cursor/([^/]+)$")
+                if k then k=k:gsub("%.blp$",""):gsub("%.dds$","")
+                else k=path:match("^cursor_crosshair_(.-)_%d+$") or path:match("^cursor_crosshair_(.+)$") end
+                if loot[k] then found=true end
+            end
+        end
+    end
+    return found
+end
 local function shownQuestArt(icon)
     if not artReadable(icon) then return false end
     local visibleOK,visible=artMember(icon,"IsVisible")
@@ -1072,6 +1108,7 @@ local function nativeQuestCursor(entry)
     -- Refuse art unless the exact same readable owner still exists.
     local art,kind=readArt(questProbe)
     if art and same() then return true,kind end
+    if not art and readableLootCursor(questProbe) and same() then return false,nil,"loot" end
     return false
 end
 
@@ -1108,7 +1145,7 @@ local function markerIndex()
     if questMarkers and questMarkers.map==map and questMarkers.faction==faction
         and questMarkers.guid==guid and questMarkers.owner==AT.char
         and now>=questMarkers.at and now-questMarkers.at<2 then return questMarkers end
-    local idx={map=map,at=now,ids={},names={},remoteIDs={},faction=faction,guid=guid,owner=AT.char}
+    local idx={map=map,at=now,ids={},names={},remoteIDs={},recipientIDs={},faction=faction,guid=guid,owner=AT.char}
     questMarkers=idx
     if type(map)~="number" or not q or type(guid)~="string"
         or (faction~="Alliance" and faction~="Horde") then return idx end
@@ -1157,7 +1194,7 @@ local function markerIndex()
         offers(safe(q.GetQuestsOnMap,chart),chart)
         offers(safe(C_QuestLine and C_QuestLine.GetAvailableQuestLines,chart),chart)
     end
-    local function endpoints(rows)
+    local function endpoints(rows,held)
         for _,r in ipairs(rows or {}) do
             -- A held quest's exact local creature recipient is enough
             -- to reserve space, including gray/incomplete ?. Outside these
@@ -1165,6 +1202,9 @@ local function markerIndex()
             -- relation to an active quest; never shift an unrelated
             -- same-name or remote copy. No new quest authority.
             if r[4]==1 and (r[6]==0 or r[6]==side) then
+                if held and charts[r[1]] and type(r[5])=="number" and r[5]>0 and r[5]%1==0 then
+                    local ids=idx.recipientIDs[r[5]] or {};idx.recipientIDs[r[5]]=ids;ids[held]=true
+                end
                 if charts[r[1]] then record(r[5],r[7],true)
                 elseif type(r[5])=="number" and r[5]>0 and r[5]%1==0 then
                     idx.remoteIDs[r[5]]=true
@@ -1190,12 +1230,13 @@ local function markerIndex()
         if type(id)=="number" and id>0 and field(row,"isHeader")~=true and field(row,"isHidden")~=true
             and field(row,"isFailed")~=true and safe(q.IsFailed,id)~=true and safe(q.IsQuestDisabledForSession,id)~=true
             and safe(q.IsOnQuest,id)~=false then
-            endpoints(AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id])
-            endpoints(AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id])
-            endpoints(AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id])
+            local held=safe(q.IsOnQuest,id)==true and id or nil
+            endpoints(AT.ForeverVerifiedEndpointReferences and AT.ForeverVerifiedEndpointReferences[id],held)
+            endpoints(AT.ForeverSupplementalTurnInReferences and AT.ForeverSupplementalTurnInReferences[id],held)
+            endpoints(AT.ObservedQuestTurnIns and AT.ObservedQuestTurnIns[id],held)
             local db=AT.NQTDB
-            endpoints(db and db.VerifiedCompletionTurnIns and db.VerifiedCompletionTurnIns[id])
-            endpoints(db and db.TurnIns and db.TurnIns[id])
+            endpoints(db and db.VerifiedCompletionTurnIns and db.VerifiedCompletionTurnIns[id],held)
+            endpoints(db and db.TurnIns and db.TurnIns[id],held)
         end
     end
     return idx
@@ -1233,12 +1274,23 @@ local function currentQuestCursor(soft)
     local witnessed
     if not plate then
         local w=stockQuestWitness[soft]
-        if not w or w.guid~=guid or w.owner~=AT.char or w.db~=AT.db
-            or w.driver~=driver or w.base~=baseMixin or safe(UnitGUID,w.unit)~=guid
-            or safe(UnitIsUnit,w.unit,soft)~=true then return end
-        local exact,known=cursorPlate(w.unit)
-        if not known or not rawequal(exact,w.plate) then return end
-        plate,witnessed=w.plate,w.unit
+        if w and w.guid==guid and w.owner==AT.char and w.db==AT.db
+            and w.driver==driver and w.base==baseMixin and safe(UnitGUID,w.unit)==guid
+            and safe(UnitIsUnit,w.unit,soft)==true then
+            local exact,known=cursorPlate(w.unit)
+            if known and rawequal(exact,w.plate) then plate,witnessed=w.plate,w.unit end
+        end
+        if not plate then
+            -- Ordinary nil alias lookup does not erase an independently
+            -- exact current target/mouseover binding. Never scan all plates.
+            for _,alias in ipairs({"target","mouseover"}) do
+                if safe(UnitGUID,alias)==guid and safe(UnitIsUnit,alias,soft)==true then
+                    local exact,known=cursorPlate(alias)
+                    if known and exact then plate=exact;break end
+                end
+            end
+        end
+        if not plate then return end
     end
     if not (cursorEditable(plate) and driver and mixin and baseMixin and plate.driverFrame==driver
         and plate.unitFrameTemplate=="NamePlateUnitFrameTemplate" and plate.GetUnit==baseMixin.GetUnit
@@ -1284,8 +1336,26 @@ local function questCursorProved(r)
     local shown,conflict=liveQuestMarker(r.plate,r.icon,kind)
     if conflict and not shown then return false end
     if not shown then
-        local native,nativeKind=nativeQuestCursor({token=r.unit,guid=r.guid,plate=r.plate})
-        if not native or kind and nativeKind and kind~=nativeKind then return false end
+        local native,nativeKind,reason=nativeQuestCursor({token=r.unit,guid=r.guid,plate=r.plate})
+        if native then
+            if kind and nativeKind and kind~=nativeKind then return false end
+        else
+            -- An item turn-in can retain an actual stock ? while the
+            -- ordinary native cursor now prefers loot and the engine
+            -- overhead glyph has no Lua region. Only a positive exact
+            -- local held-quest recipient plus current native relation
+            -- can corroborate that small turn-in cursor. No name guesses,
+            -- generic quest objectives, available ! or unknown probe art.
+            local npcID=kind=="turn-in" and reason=="loot" and creatureID(r.guid)
+            if not npcID or safe(C_QuestLog and C_QuestLog.UnitIsRelatedToActiveQuest,r.unit)~=true then return false end
+            local index=markerIndex()
+            local held=false
+            for id in pairs(index.recipientIDs[npcID] or {}) do
+                if safe(C_QuestLog.IsOnQuest,id)==true and safe(C_QuestLog.IsFailed,id)~=true
+                    and safe(C_QuestLog.IsQuestDisabledForSession,id)~=true then held=true;break end
+            end
+            if not held then return false end
+        end
     end
     return sameQuestCursor(r,currentQuestCursor(r.soft))==true
 end
@@ -1345,8 +1415,12 @@ local function syncQuestCursors()
 end
 local cursorTimers={}
 local function deferQuestCursor(delay)
-    if cursorTimers[delay] then return end
-    local receipt,arming={},true
+    local now=safe(GetTime)
+    local previous=cursorTimers[delay]
+    if previous and (type(now)~="number" or not previous.expires or now<previous.expires) then return end
+    -- A native After may accept but never deliver. Existing ordinary
+    -- repaint/quest events may renew that expired ticket; never poll.
+    local receipt,arming={expires=type(now)=="number" and now+delay+.6 or nil},true
     cursorTimers[delay]=receipt
     local ok,result=pcall(C_Timer.After,delay,function()
         if cursorTimers[delay]~=receipt then return end
@@ -2924,7 +2998,8 @@ function AT.InitVendorIcons()
         if queueQuestCursor then
             queueQuestCursor(event=="BAG_UPDATE_DELAYED" or event=="QUEST_ITEM_UPDATE"
                 or event=="QUEST_WATCH_UPDATE" or event=="QUEST_LOG_UPDATE"
-                or event=="QUEST_ACCEPTED" or event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED")
+                or event=="QUEST_ACCEPTED" or event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED"
+                or event=="QUEST_COMPLETE" or event=="QUEST_FINISHED")
         end
     end)
     if type(SlashCmdList)=="table" then
