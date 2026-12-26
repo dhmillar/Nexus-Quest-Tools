@@ -1,28 +1,9 @@
-# Nexus Quest Tools 1.5.2395
+# Nexus Quest Tools 1.5.2396
 
-## Routing and performance
-- Keep a valid walking route visible while a replacement is being calculated, and preserve the correct destination when a stale request finishes. Trim the route as the player travels, without rebuilding the entire line for routine progress.
-- Corrected route ownership and cancellation during travel, map changes and destination changes. Existing cave/bridge routes and native map pins retain their normal behavior.
-- Reduced unnecessary allocation and redraw work in route rendering, walking-data checks, quest tooltips and other repeated UI updates. No automatic movement or straight-line walking fallback.
-- Dungeon minimap docking now releases its own saved layout when leaving the dungeon or closing the map. It waits safely when visibility or combat permissions cannot be confirmed.
+- Friendly pets: extend the existing own-pet visibility control to positively identified other friendly pets, including characters without a currently summoned pet, while leaving unknown/opaque native identity and protected controls alone; retain independently legal suppression when a sibling cannot be changed.
+- Friendly NPC captions: improve the low-position compact name display for supported native nameplate layouts without altering protected root anchors or quest icon behavior.
+- Flight timer: recognize ordinary native taxi endpoints even when the flight map retains an inactive chart, ignore explicit non-taxi layer rows without guessing missing endpoints, and preserve the current route's known timer. Recorded flight times and source-backed estimates remain distinct; estimated duration is not a guarantee of actual travel time. Unknown routes still show elapsed time rather than invented duration.
 
-## Quest tracking and Level Guide
-- Improved class-quest prerequisites for the Shaman Call of Fire, Hunter Taming the Beast and Druid Power over Poison chains. Actual current offers and held quests still take precedence over forecast restrictions.
-- Expanded source-supported quest objectives, contextual item instructions, summon-item steps, recorded quest contact locations and reward choices. Recorded locations are suggestions, not guaranteed current quest offers. Corrected the Scarlet Path letter quest to show the recorded Brother Anton contact for Alliance players, while keeping Raleigh’s current delivery step.
-- The quest starter alert can recover when the game initially delays quest eligibility. The popup remains tied to the actual acquired item and manual use.
-- Quest completion announcements now recover for eligible native-watched quests hidden beneath collapsed quest-log headings. Already-complete quests are not announced just because the addon loads.
-- Improved quest-item keep/discard guidance and clickable quest-item tiles, and recovered escort warnings when valid offer information arrives late.
+- Routing display: coalesce duplicate native refresh events for the same stable route and avoid re-anchoring identical map projections. Healthy ordinary routes trim player progress every 0.20 seconds with a full fallback refresh every 1.05 seconds. Caves, active or unreadable third-party map canvases and unsupported strict route proof retain their existing safe timing. Real owner, target, map or floor changes remain immediate.
 
-## Character, nameplates and Gatherer
-- Improved character stat recovery in combat, including separate main-hand/off-hand attack speed when available. Last-known values remain distinct from unavailable live data. Cached item-level, enchant and gem labels can safely recover after matching item data arrives, without writing the protected layout or re-querying denied values.
-- Improved kills-to-level estimates for targets without a readable identity, while keeping estimates separate from measured XP. The XP percentage returns when an ordinary temporary XP data delay ends.
-- Tightened friendly NPC/pet level glyph and duplicate quest-marker handling where Blizzard exposes the matching UI elements. Removed an additional dead-corpse cast-bar display path.
-- Gatherer recovers its existing marker watcher on real object arrivals and relevant profession changes, including temporarily unavailable map/skill data. No new polling loop.
-- Smart Debuff restores its poison icon/glow and correct current recipient label; an unavailable or stale icon will not arm a mismatched click. The manually pressed Smart Buff macro remains independent.
-- Trainer rank updates verify the exact action-bar spell and only proceed after the player's confirmation. Nearby Services guards against a re-filtered or stale row replacing a user's map pin.
-
-## Flight timers
-- Added 45 compatible previous-build directed flight estimates for unchanged native routes, explicitly labeled as previous-build estimates. The existing 35 current-build community recordings and 291 nominal leg estimates remain available; current or personally recorded times take precedence, and speed perks are handled separately.
-- Improved timer startup/recovery and native booking ownership; no live arrival time is invented where the required data is unavailable.
-
-These changes are verified in offline Lua and addon-state regression tests. Actual client behavior is still for players to verify.
+These changes are validated offline only; actual in-game behavior still requires player confirmation.
