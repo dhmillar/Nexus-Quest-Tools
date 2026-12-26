@@ -327,17 +327,18 @@ local function inRange(spell,unit,requireSpellRange)
     local r,checked=call(UnitInRange,unit)
     return checked~=true or r~=false
 end
-local function auraSnapshot(unit,capture)
+local function auraSnapshot(unit,capture,guard)
     local ids,names,unknownNames={},{},{}
     local records=capture and {} or nil
     local api=C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
     if not api and type(UnitBuff)~="function" then return end
     for i=1,80 do
         local name,id
-        if not auraAllowed("ShouldUnitAuraIndexBeSecret",unit,i,"HELPFUL") then return end
+        if guard and not guard() or not auraAllowed("ShouldUnitAuraIndexBeSecret",unit,i,"HELPFUL")
+            or guard and not guard() then return end
         if api then
             local ok,a=pcall(api,unit,i,"HELPFUL")
-            if not ok or not ordinary(a) then return end
+            if guard and not guard() or not ok or not ordinary(a) then return end
             if a==nil then return {ids=ids,names=names,unknownNames=unknownNames,records=records} end
             if type(a)~="table" then return end
             name,id=safe(a.name),safe(a.spellId)
@@ -448,6 +449,79 @@ function poison.context()
     return (has==false or has==true and call(poison.field(p,"ShouldAurasBeSecret"))==false)
         and ordinary(C_Secrets) and p==C_Secrets and poison.restrictionsClear()
         and call(InCombatLockdown)==false
+end
+-- A missing poison-only restriction facility is not a missing helpful
+-- aura. Preserve ordinary buff planning only with independent native
+-- authority and exact unchanged providers; active/opaque/refused states
+-- are never treated as clean or as proof that a unit has no poison.
+function poison.buffFallbackProof(prior)
+    local proof=prior or {}
+    local function same(k,v)
+        if not ordinary(v) then return false end
+        if prior then return rawequal(proof[k],v) end
+        proof[k]=v;return true
+    end
+    local function member(t,k)
+        if not ordinary(t) or type(t)~="table" then return false end
+        local ok,v=pcall(function()return t[k]end)
+        if ok and ordinary(v) then return true,v end
+        return false
+    end
+    if not poison.ownerPresent() or not same("owner",AT.char) or not same("profile",AT.db)
+        or not same("combat",InCombatLockdown) or call(InCombatLockdown)~=false then return end
+    local secrets=C_Secrets
+    local present,authority=member(secrets,"HasSecretRestrictions")
+    if not present or type(authority)~="function" or not same("secrets",secrets) or not same("authority",authority)
+        or call(authority)~=false then return end
+    local auras=C_UnitAuras
+    local readable,reader=member(auras,"GetAuraDataByIndex")
+    if not readable or type(reader)~="function" or not same("auras",auras) or not same("reader",reader) then return end
+    local restricted=C_RestrictedActions
+    if not same("restricted",restricted) then return end
+    local missing=false
+    if restricted==nil then missing=true
+    else
+        local known,get=member(restricted,"GetAddOnRestrictionState")
+        if not known or not same("get",get) then return end
+        if get==nil then missing=true
+        elseif type(get)=="function" then
+            local knownState,state=member(Enum,"AddOnRestrictionState")
+            local knownTypes,types=member(Enum,"AddOnRestrictionType")
+            local knownInactive,inactive=member(state,"Inactive")
+            if not knownState or not knownTypes or not knownInactive or type(inactive)~="number"
+                or not same("enum",Enum) or not same("state",state) or not same("types",types)
+                or not same("inactive",inactive) then return end
+            for _,key in ipairs({"Combat","Encounter","ChallengeMode","PvPMatch","Map"}) do
+                local knownKind,kind=member(types,key)
+                if not knownKind or not same(key,kind) then return end
+                if kind==nil then missing=true
+                elseif type(kind)~="number" or call(get,kind)~=inactive then return end
+            end
+            if not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted
+                or poison.field(restricted,"GetAddOnRestrictionState")~=get
+                or not ordinary(Enum) or Enum~=proof.enum or poison.field(Enum,"AddOnRestrictionState")~=state
+                or poison.field(Enum,"AddOnRestrictionType")~=types
+                or poison.field(state,"Inactive")~=inactive then return end
+            for _,key in ipairs({"Combat","Encounter","ChallengeMode","PvPMatch","Map"}) do
+                local knownKind,kind=member(types,key)
+                if not knownKind or not rawequal(proof[key],kind) then return end
+            end
+        else return end
+    end
+    if not missing or not poison.ownerPresent() or AT.char~=proof.owner or AT.db~=proof.profile
+        or not ordinary(C_Secrets) or C_Secrets~=secrets or poison.field(secrets,"HasSecretRestrictions")~=authority
+        or not ordinary(C_UnitAuras) or C_UnitAuras~=auras or poison.field(auras,"GetAuraDataByIndex")~=reader
+        or not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted
+        or call(authority)~=false or call(InCombatLockdown)~=false then return end
+    if not same("combat",InCombatLockdown) or not ordinary(C_Secrets) or C_Secrets~=secrets
+        or poison.field(secrets,"HasSecretRestrictions")~=authority
+        or not ordinary(C_UnitAuras) or C_UnitAuras~=auras or poison.field(auras,"GetAuraDataByIndex")~=reader
+        or not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted then return end
+    if restricted then
+        local known,get=member(restricted,"GetAddOnRestrictionState")
+        if not known or not rawequal(proof.get,get) then return end
+    end
+    return proof
 end
 function poison.number(v)
     return type(v)=="number" and v==v and v>=0 and v<math.huge
@@ -623,8 +697,8 @@ local function warlockStoneReminder()
         if known(id) then return {name="Create "..stone.label,who="Conjure the stone, then apply it.",icon=stone.icon} end
     end
 end
-local function makePlan(class,sharedSnapshots)
-    if not plans[class] then return {} end
+local function makePlan(class,sharedSnapshots,guard)
+    if guard and not guard() or not plans[class] then return {} end
     if class=="ROGUE" then
         local main,_,_,_,off=call(GetWeaponEnchantInfo)
         if call(IsPlayerSpell,2842)==true or (tonumber(call(UnitLevel,"player")) or 0)>=20 then
@@ -642,12 +716,12 @@ local function makePlan(class,sharedSnapshots)
     end
     local function check(key,r,receipt)
         local unit=r.unit
-        if key=="thorns" and not receipt then return end
+        if guard and not guard() or key=="thorns" and not receipt then return end
         local spell=get(key)
         if not spell or spell.mode=="self" and unit~="player" or spell.mode=="group" and not r.subgroup
             or spell.totem and call(GetTotemInfo,spell.totem)==true or not inRange(spell,unit,druid) then return end
-        if snapshots[unit]==nil then snapshots[unit]=auraSnapshot(unit,class=="HUNTER" and unit=="player") or false end
-        if hasAura(snapshots[unit],spell,druid)==false then
+        if snapshots[unit]==nil then snapshots[unit]=auraSnapshot(unit,class=="HUNTER" and unit=="player",guard) or false end
+        if (not guard or guard()) and hasAura(snapshots[unit],spell,druid)==false then
             local name,realm,guid
             if key=="thorns" then
                 local current=thornsReceipt(r)
@@ -1672,13 +1746,21 @@ function poison.reconcilePublication()
         if not ok then poison.retireMacro() end
     else poison.retireMacro() end
 end
-function poison.publishBody(action,enabled,debuff,class,snapshots)
+function poison.publishBody(action,enabled,debuff,class,snapshots,guard)
+    if guard and not guard() then
+        if clicker then clearReminderClick(clicker) end
+        nextAction=nil;draw(nil);return idleMacro,false
+    end
     local visual=action and poison.frame or overlay
     if visual and (not action or poison.iconReady(visual) and poison.labelReady(visual,action)) and (enabled or debuff) and nextAction and nextAction.unit and nextAction.id and not preview and not poison.preview and not clicker then
         clicker=createReminderClicker(visual)
     end
     updateReminderClick(nextAction)
     local command=body(nextAction,class,AT.db.enabled~=false,snapshots)
+    if guard and not guard() then
+        if clicker then clearReminderClick(clicker) end
+        nextAction=nil;draw(nil);return idleMacro,false
+    end
     if action and command==idleMacro then
         if clicker then clearReminderClick(clicker) end
         nextAction=nil
@@ -1718,7 +1800,17 @@ function AT.RefreshSmartBuff()
     local snapshots={}
     local action,notice
     if debuff and not fighting then action,notice=poison.plan() end
-    local plan=enabled and not action and (not debuff or poison.context()) and makePlan(class,snapshots) or nil
+    local normalContext=enabled and not action and (not debuff or poison.context())
+    local normalGuard
+    if enabled and not action and debuff and not normalContext and not fighting then
+        local proof=poison.buffFallbackProof()
+        if proof then
+            normalGuard=function()return poison.buffFallbackProof(proof)~=nil end
+            normalContext=true
+        end
+    end
+    local plan=enabled and not action and normalContext and makePlan(class,snapshots,normalGuard) or nil
+    if normalGuard and not normalGuard() then plan=nil end
     local melee=enabled and class=="HUNTER" and hunterMeleeReminder(snapshots)
     if melee then plan={melee} end
     nextAction=action or plan and plan[1]
@@ -1738,12 +1830,12 @@ function AT.RefreshSmartBuff()
         -- callbacks. Reconcile their latest state before writing any macro.
         poison.macroWriting=true;poison.macroPending=nil
         local ok
-        ok,command,invalid=pcall(poison.publishBody,action,enabled,debuff,class,snapshots)
+        ok,command,invalid=pcall(poison.publishBody,action,enabled,debuff,class,snapshots,normalGuard)
         local pending=poison.macroPending
         poison.macroWriting=nil;poison.macroPending=nil
         if not ok then poison.retireMacro();return end
         if pending then poison.reconcilePublication();return end
-    else command,invalid=poison.publishBody(action,enabled,debuff,class,snapshots) end
+    else command,invalid=poison.publishBody(action,enabled,debuff,class,snapshots,normalGuard) end
     if invalid then notice=nil end
     if AT.SyncSmartBuffAction and syncedBody~=command then
         if guarded then
@@ -1753,7 +1845,8 @@ function AT.RefreshSmartBuff()
             syncedBody=nil;poison.macroWriting=true;poison.macroPending=nil
             local ok,synced=pcall(AT.SyncSmartBuffAction,command,false)
             local checked,current=true,true
-            if action and command~=idleMacro then checked,current=pcall(poison.confirm,action) end
+            if action and command~=idleMacro then checked,current=pcall(poison.confirm,action)
+            elseif normalGuard and command~=idleMacro then checked,current=pcall(normalGuard) end
             local pending=poison.macroPending
             poison.macroWriting=nil;poison.macroPending=nil
             if ok and synced and owner==AT.char and profile==AT.db then syncedBody=command end

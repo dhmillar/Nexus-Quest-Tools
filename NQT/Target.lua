@@ -374,17 +374,60 @@ local function smartBuffMacroIcon()
     if spell and getTexture then
         local got, texture = pcall(getTexture, spell)
         if got and not private(texture) and type(texture) == "number" and texture > 0 and texture ~= 134400 then
-            return texture
+            return texture,nil,class=="DRUID"
         end
     end
-    return legacyBuffIcon
+    return legacyBuffIcon,nil,class=="DRUID"
 end
 function AT.SyncSmartBuffAction(command,pickup)
     if not unlocked() then return false,"Leave combat before setting up Smart Buff." end
     if private(command) or type(command)~="string" then return false,"Smart Buff command is unavailable." end
-    local fallback, hunter = smartBuffMacroIcon()
+    local fallback, hunter, druid = smartBuffMacroIcon()
     local dynamic = hunter and command:sub(1,19) == "#showtooltip\n/cast "
     local buffIcon = dynamic and 134400 or fallback
+    if druid then
+        if pickup and (not PickupMacro or not cursorIs(nil)) then
+            return false,"Clear your cursor before picking up Smart Buff."
+        end
+        local owner,profile,reader,editor=AT.char,AT.db,GetMacroInfo,EditMacro
+        local ok,why,id,name=syncNative(buffHeader,buffLabels,buffIcon,command,false,true)
+        if not ok then return false,why end
+        -- Different bar buttons can reference separate character copies.
+        -- Never leave a stale cleanse on an otherwise updated buff bar.
+        if id then
+            local prefix=buffHeader.."\n"
+            local wanted=prefix..command
+            local limits=Constants and Constants.MacroConsts or {}
+            local first=limits.MAX_ACCOUNT_MACROS or MAX_ACCOUNT_MACROS or 120
+            local count=limits.MAX_CHARACTER_MACROS or MAX_CHARACTER_MACROS or 18
+            local retry="Smart Buff could not verify all character copies. Leave combat and try again."
+            local function current()
+                return owner==AT.char and profile==AT.db and reader==GetMacroInfo and editor==EditMacro and unlocked()
+            end
+            local edited
+            for slot=id+1,first+count do
+                local label,_,body,known=macroInfo(slot)
+                if not known then return false,retry end
+                if body and body:sub(1,#prefix)==prefix and body~=wanted then
+                    local same,_,before,readable=macroInfo(slot)
+                    if not readable or same~=label or before~=body or not current() then return false,retry end
+                    local saved,result=pcall(editor,slot,label,nil,wanted)
+                    if not saved or private(result) or result==false then return false,retry end
+                    edited=edited or {[id]=name}
+                    edited[slot]=label
+                end
+            end
+            if edited then
+                for slot=first+1,first+count do
+                    local label,_,body,known=macroInfo(slot)
+                    if not known or edited[slot] and (label~=edited[slot] or body~=wanted)
+                        or body and body:sub(1,#prefix)==prefix and body~=wanted then return false,retry end
+                end
+            end
+            if not current() then return false,retry end
+        end
+        if not pickup then return true,nil,id,name end
+    end
     if pickup then return pickupNative(buffHeader,buffLabels,buffIcon,command,true,dynamic and fallback) end
     return syncNative(buffHeader,buffLabels,buffIcon,command,false,true,dynamic and fallback)
 end
