@@ -1,11 +1,15 @@
 local _, AT = ...
 local bags, quests = C_Container, C_QuestLog
 local pending, offers, seen, accepted = {}, {}, {}, {}
+-- Acquisition receipts survive the short polling budget while the exact
+-- item remains carried. Only real bag/data events may revisit dormant ones.
+local acquired,metadataWoken,expected={},{},{}
+local countsOwner,countsDB
 local counts, button, observer, active, scheduled
 local eventMode
 local alertAccepted,alertRetry={},{}
 local alertEvents={"BAG_UPDATE_DELAYED","QUEST_ACCEPTED","QUEST_LOG_UPDATE","QUEST_DETAIL",
-    "PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","UI_SCALE_CHANGED"}
+    "PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","UI_SCALE_CHANGED","ITEM_DATA_LOAD_RESULT","GET_ITEM_INFO_RECEIVED","QUEST_REMOVED","QUEST_TURNED_IN"}
 local SIZE = 38
 
 local function readable(v, kind)
@@ -194,6 +198,14 @@ function AT.GetLevelGuideCarriedStarts()
     end
     return found
 end
+local function alertNativeOffer(info,q)
+    -- Native ContainerFrame's quest-bang uses questID + inactive,
+    -- not isQuestItem=true (the latter may be false for starters).
+    return positive(q) and field(info,"questID")==q and field(info,"isActive")==false
+        and readable(field(info,"isQuestItem"),"boolean") and not accepted[q]
+        and call(quests.IsOnQuest,q)==false and call(quests.IsQuestFlaggedCompleted,q)==false
+        and call(quests.IsQuestDisabledForSession,q)==false
+end
 local function questFor(bag,slot,item)
     if not canOfferItemStarter(item) then return end
     local info
@@ -202,41 +214,42 @@ local function questFor(bag,slot,item)
         if not ok or issecretvalue and issecretvalue(raw) then return end
         info=raw
         if readable(info,"table") and issecretvalue and
-            (issecretvalue(info.questID) or issecretvalue(info.isActive)) then return end
+            (issecretvalue(info.questID) or issecretvalue(info.isActive) or issecretvalue(info.isQuestItem)) then return end
     end
     local quest=field(info,"questID")
+    -- Once shown/queued, an acquisition owns exactly the original native
+    -- quest. Contradictory ordinary slot data retires it; cold data does not.
+    local prior=expected[item]
+    if prior and (positive(quest) and quest~=prior or field(info,"isActive")==true) then return nil,true end
     local phases=nativePhases[item]
     if phases then
-        if positive(quest) and phases[quest] and not accepted[quest] and currentNativeOffer(info,quest) then return quest end
+        if positive(quest) and phases[quest] and alertNativeOffer(info,quest) then return quest end
         return
     end
     local required=AT.LiveOnlyItemStarterWitnesses and AT.LiveOnlyItemStarterWitnesses[item]
     if required then
-        if quest==required and field(info,"isQuestItem")==true and field(info,"isActive")==false
-            and not accepted[quest] and call(quests.IsOnQuest,quest)==false
-            and call(quests.IsQuestFlaggedCompleted,quest)==false
-            and call(quests.IsQuestDisabledForSession,quest)==false then return quest end
+        if quest==required and alertNativeOffer(info,quest) then return quest end
         return
     end
     -- The supplied journal is an objective item, not a second starter.
     if item==5790 and quest==1100 then return end
     if field(info,"isActive")==true then return end
     if positive(quest) then
-        if not accepted[quest] and call(quests.IsOnQuest,quest)==false
-            and call(quests.IsQuestFlaggedCompleted,quest)==false then return quest end
+        if alertNativeOffer(info,quest) then return quest end
         return
     end
     -- Use only independently proven item-start links, not generic quest
     -- objectives or Level Guide leads. Missing status is not permission.
     quest=verifiedQuestForItem(item)
     if quest and not accepted[quest] and call(quests.IsOnQuest,quest)==false
-        and call(quests.IsQuestFlaggedCompleted,quest)==false then return quest end
+        and call(quests.IsQuestFlaggedCompleted,quest)==false
+        and call(quests.IsQuestDisabledForSession,quest)==false then return quest end
 end
 -- Never interpret a rejected or incomplete native bag census as the
 -- player having lost every existing item. That would make old quest-start
 -- items look newly acquired when the client finishes loading their bags.
 local function snapshot(check)
-    local totals,starters,phaseCounts = {},{},{}
+    local totals,starters,phaseCounts,blocked = {},{},{},{}
     for bag=0,NUM_BAG_SLOTS or 4 do
         local size=call(bags.GetContainerNumSlots,bag)
         if not readable(size,"number") or size<0 or size>100 or size%1~=0 then return nil,{} end
@@ -251,11 +264,21 @@ local function snapshot(check)
             end
             if positive(item) then
                 local qty=field(info,"stackCount")
-                totals[item]=(totals[item] or 0)+(positive(qty) and qty or 1)
+                if not positive(qty) then
+                    -- Exact ID without a readable stack is not proof of
+                    -- a carried item unless the bag-only native count agrees.
+                    local count=call(C_Item and C_Item.GetItemCount,item,false,false,false,false)
+                    if not positive(count) then return nil,{} end
+                    qty=1 -- existence only; phase uniqueness is counted by slot
+                end
+                totals[item]=(totals[item] or 0)+qty
                 if check and nativePhases[item] then phaseCounts[item]=(phaseCounts[item] or 0)+1 end
-                if check and check(item) and not starters[item] then
-                    local quest=questFor(bag,slot,item)
-                    if quest then
+                if check and check(item) then
+                    -- Do not bind stale slot info to a newly moved item.
+                    if type(bags.GetContainerItemID)=="function" and call(bags.GetContainerItemID,bag,slot)~=item then return nil,{} end
+                    local quest,conflict=questFor(bag,slot,item)
+                    if conflict or quest and starters[item] and starters[item].quest~=quest then blocked[item]=true end
+                    if quest and not starters[item] then
                         starters[item]={item=item,quest=quest,texture=field(info,"iconFileID"),
                             link=field(info,"hyperlink"),bag=bag,slot=slot}
                     end
@@ -264,7 +287,8 @@ local function snapshot(check)
         end
     end
     for item,n in pairs(phaseCounts) do if n~=1 then starters[item]=nil end end
-    return totals,starters
+    for item in pairs(blocked)do starters[item]=nil end
+    return totals,starters,blocked
 end
 local function hide()
     active=nil
@@ -304,7 +328,7 @@ local function render(starters)
     while #offers>0 do
         local offer=offers[1]
         local entry=starters[offer.item]
-        if entry and entry.quest==offer.quest then
+        if entry and entry.quest==offer.quest and expected[offer.item]==offer.quest then
             if not active or active.item~=entry.item or not button:IsShown() then
                 button.icon:SetTexture(entry.texture or (C_Item and call(C_Item.GetItemIconByID,entry.item)) or 134400)
                 button:SetAttribute("type1","item")
@@ -354,18 +378,20 @@ local function scheduleRetry()
     end
     if not arm(C_Timer.After,false) then arm(C_Timer.NewTimer,true) end
 end
-refresh=function(reset)
+refresh=function(reset,wakeItem,realBag)
     if not button then return end
-    if reset or not counts or not enabled() then
-        counts,pending,offers=enabled() and snapshot() or nil,{},{}
+    if reset or not counts or not enabled() or countsOwner~=AT.char or countsDB~=AT.db then
+        if countsOwner~=AT.char then seen,accepted={},{} end
+        countsOwner,countsDB=AT.char,AT.db
+        counts,pending,offers,acquired,metadataWoken,expected=enabled() and snapshot() or nil,{},{},{},{},{}
         if not enabled() then seen={} end
         if not locked() then hide() end
         return
     end
     local queued={}
     for _,offer in ipairs(offers) do queued[offer.item]=true end
-    local totals,starters=snapshot(function(item)
-        return queued[item] or pending[item] or not counts[item] and not seen[item]
+    local totals,starters,blocked=snapshot(function(item)
+        return queued[item] or pending[item] or acquired[item] and (realBag or wakeItem==item) or not counts[item] and not seen[item]
     end)
     local now=call(GetTime)
     if not readable(now,"number") or now~=now or now<0 or now>=math.huge then return end
@@ -373,20 +399,53 @@ refresh=function(reset)
         -- Preserve the last complete baseline across a partial census.
         -- Existing finite retry receipts may settle, but never renew them.
         for item,expires in pairs(pending) do if now>=expires then pending[item]=nil end end
+        -- No authoritative slot census: immediately hide the stale
+        -- clickable offer. Keep its queue and one bounded settle window.
+        if not locked() then
+            for item in pairs(queued)do
+                if expected[item] and not acquired[item] then acquired[item]=now+60;pending[item]=now+4 end
+            end
+            if active or button:IsShown() then hide() end
+        end
         if next(pending) then scheduleRetry() end
         return
     end
+    local requests={}
     for item in pairs(totals) do
-        if not seen[item] and not counts[item] then pending[item]=now+4 end
+        if not seen[item] and not counts[item] then
+            pending[item]=now+4;acquired[item]=now+60
+            if not starters[item] and call(C_Item and C_Item.IsItemDataCachedByID,item)==false then
+                requests[#requests+1]=item
+            end
+        end
+    end
+    for item in pairs(seen) do
+        if not totals[item] then seen[item],expected[item],acquired[item],pending[item],metadataWoken[item]=nil,nil,nil,nil,nil end
     end
     counts=totals
+    for item,q in pairs(expected) do
+        if blocked[item] or accepted[q] or call(quests.IsOnQuest,q)==true
+            or call(quests.IsQuestFlaggedCompleted,q)==true or call(quests.IsQuestDisabledForSession,q)==true then
+            starters[item],expected[item],acquired[item],pending[item],metadataWoken[item]=nil,nil,nil,nil,nil
+        elseif queued[item] and not starters[item] and not locked() and not acquired[item] then
+            -- Temporary cold after an already validated offer. Hide the
+            -- old binding via render; retry only its original quest.
+            acquired[item],pending[item]=now+60,now+4
+        end
+    end
     local found={}
-    for item,expires in pairs(pending) do
+    for item,deadline in pairs(acquired) do
         local entry=starters[item]
-        if entry then
-            found[#found+1]=entry
-            seen[item],pending[item]=true,nil
-        elseif not totals[item] or now>=expires then pending[item]=nil end
+        if not totals[item] or now>=deadline or blocked[item] then
+            pending[item],acquired[item],metadataWoken[item],expected[item]=nil,nil,nil,nil
+            if blocked[item] then seen[item]=true end
+            -- A queued stale receipt must not render after expiring.
+            if queued[item] then starters[item]=nil end
+        elseif entry and (not expected[item] or expected[item]==entry.quest) then
+            expected[item]=entry.quest
+            if not queued[item] then found[#found+1]=entry end
+            seen[item],pending[item],acquired[item],metadataWoken[item]=true,nil,nil,nil
+        elseif pending[item] and now>=pending[item] then pending[item]=nil end
     end
     table.sort(found,function(a,b)
         return a.bag==b.bag and a.slot<b.slot or a.bag<b.bag
@@ -394,6 +453,12 @@ refresh=function(reset)
     for _,entry in ipairs(found) do offers[#offers+1]=entry end
     if next(pending) then scheduleRetry() end
     render(starters)
+    -- Request metadata once per newly witnessed cold acquisition; no
+    -- movement/use/click and no indefinite polling. State is committed
+    -- first because native data events may be synchronous.
+    for _,item in ipairs(requests)do
+        if acquired[item] then call(C_Item and C_Item.RequestLoadItemDataByID,item) end
+    end
 end
 local function updateAlertEvents()
     if not observer then return end
@@ -497,13 +562,15 @@ function AT.InitQuestStartItemAlert()
         local offer=active
         if not offer then hide(); return end
         if key=="RightButton" then
+            expected[offer.item],acquired[offer.item],pending[offer.item],metadataWoken[offer.item]=nil,nil,nil,nil
             table.remove(offers,1)
             hide()
             return
         end
         local _,starters=snapshot(function(item) return item==offer.item end)
         local entry=starters[offer.item]
-        if not enabled() or not entry or entry.quest~=offer.quest then
+        if not enabled() or countsOwner~=AT.char or countsDB~=AT.db or expected[offer.item]~=offer.quest
+            or not entry or entry.quest~=offer.quest then
             local head,nextOffer=offers[1],offers[2]
             if key=="LeftButton" and enabled() and readable(AT.char,"table")
                 and head and nextOffer and head.item==offer.item and head.quest==offer.quest
@@ -557,8 +624,28 @@ function AT.InitQuestStartItemAlert()
             else updateAlertEvents() end
             return
         end
+        local data=event=="ITEM_DATA_LOAD_RESULT" or event=="GET_ITEM_INFO_RECEIVED"
+        if data then
+            if not positive(initial) or not readable(reloaded,"boolean") or reloaded~=true
+                or not acquired[initial] or metadataWoken[initial] or countsOwner~=AT.char or countsDB~=AT.db then return end
+            local now=call(GetTime)
+            if not readable(now,"number") or now~=now or now<0 or now>=math.huge then return end
+            if now>=acquired[initial] then
+                acquired[initial],pending[initial],metadataWoken[initial],expected[initial]=nil,nil,nil,nil
+                return
+            end
+            metadataWoken[initial]=true
+            -- One success receipt may arrive before its quest metadata.
+            -- Allow one final finite settle window, never an endless poll.
+            pending[initial]=math.max(pending[initial] or 0,now+2)
+        end
         updateAlertEvents()
-        if event=="QUEST_ACCEPTED" then
+        if event=="QUEST_REMOVED" and positive(initial)
+            and call(quests.IsOnQuest,initial)==false and call(quests.IsQuestFlaggedCompleted,initial)==false then
+            accepted[initial]=nil
+        elseif event=="QUEST_TURNED_IN" and positive(initial) then
+            accepted[initial]=true
+        elseif event=="QUEST_ACCEPTED" then
             local quest=positive(reloaded) and reloaded or initial
             if positive(quest) then accepted[quest]=true end
         end
@@ -566,10 +653,11 @@ function AT.InitQuestStartItemAlert()
             if active and button:IsShown() and not locked() then position() end
             return
         end
-        if event=="QUEST_LOG_UPDATE" or event=="QUEST_DETAIL" or event=="QUEST_ACCEPTED" or event=="PLAYER_REGEN_ENABLED" then
+        if event=="QUEST_LOG_UPDATE" or event=="QUEST_DETAIL" or event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED"
+            or event=="QUEST_TURNED_IN" or event=="PLAYER_REGEN_ENABLED" then
             if not next(pending) and #offers==0 then return end
         end
-        refresh(event=="PLAYER_ENTERING_WORLD" and (initial or reloaded))
+        refresh(event=="PLAYER_ENTERING_WORLD" and (initial or reloaded),data and initial or nil,event=="BAG_UPDATE_DELAYED")
     end)
     updateAlertEvents()
     refresh(true)
