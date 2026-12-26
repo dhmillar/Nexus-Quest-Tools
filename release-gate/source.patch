@@ -1,51 +1,3 @@
-diff --git a/NQT/CaveWalking.lua b/NQT/CaveWalking.lua
---- a/NQT/CaveWalking.lua
-+++ b/NQT/CaveWalking.lua
-@@ -1348,7 +1348,7 @@
-     return g and maps and maps==g.projectionMaps
-         and maps.GetWorldPosFromMapPos==g.projectionForward
-         and maps.GetMapPosFromWorldPos==g.projectionInverse
--        and maps.GetMapInfo==g.projectionInfo
-+        and maps.GetMapInfo==g.projectionInfo and CreateVector2D==g.projectionVector
- end
- local function suffix(ctx,start,x,y,z)
-     local pose=progress(ctx,start,x,y,z)
-@@ -1363,15 +1363,33 @@
-         return nil,"projection"
-     end
-     if not cached or cached.index~=index then
-+        -- Trimming changes the first source node, not the certified
-+        -- remaining graph. Reuse a previously serialized ordinary
-+        -- tail point only when its current native forward projection
-+        -- STILL matches the same immutable source vertex. This avoids
-+        -- repeating the inverse transform for every remaining vertex.
-+        -- Third-chart proof has separate per-frame rules; never borrow
-+        -- one of those receipts across a newly serialized suffix.
-+        local prior=cached and not cached.thirdProof and cached
-         local points,cost={},{};local yards=0
-         local maps=C_Map
-         if not maps then return nil,"projection" end
-         local projection={projectionMaps=maps,projectionForward=maps.GetWorldPosFromMapPos,
--            projectionInverse=maps.GetMapPosFromWorldPos,projectionInfo=maps.GetMapInfo}
-+            projectionInverse=maps.GetMapPosFromWorldPos,projectionInfo=maps.GetMapInfo,projectionVector=CreateVector2D}
-         local thirdProof
-         for i=index,#ctx.nodes do
-             local n=ctx.nodes[i]
--            local p=inverse(ctx.world,n.x,n.y,ctx.map) or inverse(ctx.world,n.x,n.y,ctx.selected.map)
-+            local p
-+            local old=prior and i>=prior.index and prior.waypoints[i-prior.index+1]
-+            if pointOK(old) and (old.map==ctx.map or old.map==ctx.selected.map) then
-+                local W,X,Y=project(old)
-+                if W==ctx.world and (X-n.x)^2+(Y-n.y)^2<=1 then
-+                    -- Published snapshots are immutable. A newly exposed
-+                    -- head must not inherit the previous segment's dots.
-+                    p={map=old.map,x=old.x,y=old.y}
-+                end
-+            end
-+            p=p or inverse(ctx.world,n.x,n.y,ctx.map) or inverse(ctx.world,n.x,n.y,ctx.selected.map)
-             if not p then
-                 p=nativeRouteChart(ctx.world,n.x,n.y)
-                 if p then thirdProof=thirdProof or {};thirdProof[#thirdProof+1]={point=p,node=n} end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -53,484 +5,943 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2381
-+## Version: 1.5.2382
+-## Version: 1.5.2382
++## Version: 1.5.2383
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/Route.lua b/NQT/Route.lua
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -1812,41 +1812,77 @@
-         freshBody=freshBody,freshPosition=freshPosition,freshForward=freshForward,freshMaps=freshMaps}
+@@ -21,6 +21,7 @@
+ local watchingVehicleExit=false
+ local worldRetread
+ local watchedSwitch={}
++watchedSwitch.ink={}
+ 
+ local function ordinary(value)
+     return not issecretvalue or not issecretvalue(value)
+@@ -383,6 +384,8 @@
  end
  
--local function place(line, x1, y1, x2, y2)
--    line:SetStartPoint("CENTER", frame, x1, y1)
--    line:SetEndPoint("CENTER", frame, x2, y2)
-+-- The retained values are only native drawing state. A fresh projection
-+-- still decides which strokes are authorized, clipped and visible.
-+local function anchorStroke(region,x,y,u,v)
-+    if x~=region.nqtX or y~=region.nqtY then
-+        region:SetStartPoint("CENTER",frame,x,y)
-+        region.nqtX,region.nqtY=x,y
+ local function hide()
++    local ink=watchedSwitch.ink
++    if ink.abort then ink.abort() end
+     if frame then frame:Hide() end
+ end
+ 
+@@ -1826,6 +1829,10 @@
+ end
+ 
+ local function place(line,x,y,u,v,gx,gy,gu,gv)
++    if line.atomicInk then
++        line.x,line.y,line.u,line.v,line.gx,line.gy,line.gu,line.gv=x,y,u,v,gx,gy,gu,gv
++        return
 +    end
-+    if u~=region.nqtEndX or v~=region.nqtEndY then
-+        region:SetEndPoint("CENTER",frame,u,v)
-+        region.nqtEndX,region.nqtEndY=u,v
-+    end
+     anchorStroke(line,x,y,u,v)
+     local glow=line.autoTrackGlow
+     local lit=line.nqtLit and gx~=false
+@@ -1840,18 +1847,18 @@
+     if not line.nqtShown then line:Show();line.nqtShown=true end
+ end
+ 
+-local function lineFor(i,style,alpha)
+-    local line=lines[i]
+-    if not line then
+-        local glow=frame:CreateLine(nil,"ARTWORK")
+-        glow:SetThickness(4)
+-        line=frame:CreateLine(nil,"OVERLAY")
+-        line:SetThickness(1.65)
+-        line.autoTrackGlow=glow
+-        lines[i]=line
+-    end
+-    if i>(lines.used or 0) then lines.used=i end
+-    style=style or (scopeWaypoint and 3 or scopeTurnIn and 2 or 1)
++local function createStroke()
++    local glow=frame:CreateLine(nil,"ARTWORK")
++    glow:Hide();glow.nqtShown=false
++    glow:SetThickness(4)
++    local line=frame:CreateLine(nil,"OVERLAY")
++    line:Hide();line.nqtShown=false
++    line:SetThickness(1.65)
++    line.autoTrackGlow=glow
++    return line
 +end
 +
-+local function place(line,x,y,u,v,gx,gy,gu,gv)
-+    anchorStroke(line,x,y,u,v)
-     local glow=line.autoTrackGlow
--    glow:SetStartPoint("CENTER",frame,x1,y1)
--    glow:SetEndPoint("CENTER",frame,x2,y2)
--end
--
--local function lineFor(i)
--    local line = lines[i]
-+    local lit=line.nqtLit and gx~=false
-+    if lit then
-+        if gx then anchorStroke(glow,gx,gy,gu,gv)
-+        else anchorStroke(glow,x,y,u,v) end
-+    end
-+    if glow.nqtShown~=lit then
-+        if lit then glow:Show() else glow:Hide() end
-+        glow.nqtShown=lit
-+    end
-+    if not line.nqtShown then line:Show();line.nqtShown=true end
++local function styleStroke(line,style,alpha)
+     if line.nqtStyle~=style or line.nqtAlpha~=alpha then
+         local glow=line.autoTrackGlow
+         if style==7 then line:SetColorTexture(.25,.65,1,.67)
+@@ -1872,7 +1879,114 @@
+         end
+         line.nqtStyle,line.nqtAlpha,line.nqtLit=style,alpha,style<=4 and not alpha
+     end
 +end
 +
 +local function lineFor(i,style,alpha)
-+    local line=lines[i]
-     if not line then
-         local glow=frame:CreateLine(nil,"ARTWORK")
-         glow:SetThickness(4)
--
--        line = frame:CreateLine(nil, "OVERLAY")
-+        line=frame:CreateLine(nil,"OVERLAY")
-+        line:SetThickness(1.65)
-         line.autoTrackGlow=glow
--        lines[i] = line
--    end
--    line:SetThickness(1.65)
--    if scopeWaypoint then
--        line:SetColorTexture(.25,.65,1,.96)
--        line.autoTrackGlow:SetColorTexture(.12,.43,1,.36)
--    elseif scopeTurnIn then
--        line:SetColorTexture(.27,1,.32,.96)
--        line.autoTrackGlow:SetColorTexture(.17,.96,.24,.29)
--    else
--        line:SetColorTexture(1,.88,.19,.96)
--        line.autoTrackGlow:SetColorTexture(1,.69,.10,.29)
--    end
--    if line.Show then line:Show(); line.autoTrackGlow:Show() end
-+        lines[i]=line
-+    end
-+    if i>(lines.used or 0) then lines.used=i end
 +    style=style or (scopeWaypoint and 3 or scopeTurnIn and 2 or 1)
-+    if line.nqtStyle~=style or line.nqtAlpha~=alpha then
-+        local glow=line.autoTrackGlow
-+        if style==7 then line:SetColorTexture(.25,.65,1,.67)
-+        elseif style==6 then line:SetColorTexture(1,.88,.19,.67)
-+        elseif style==5 then line:SetColorTexture(.75,.82,.89,.86)
-+        elseif style==4 then
-+            line:SetColorTexture(.82,.45,1,.96)
-+            glow:SetColorTexture(.60,.24,1,.35)
-+        elseif style==3 then
-+            line:SetColorTexture(.25,.65,1,alpha or .96)
-+            if not alpha then glow:SetColorTexture(.12,.43,1,.36) end
-+        elseif style==2 then
-+            line:SetColorTexture(.27,1,.32,alpha or .96)
-+            if not alpha then glow:SetColorTexture(.17,.96,.24,.29) end
-+        else
-+            line:SetColorTexture(1,.88,.19,alpha or .96)
-+            if not alpha then glow:SetColorTexture(1,.69,.10,.29) end
-+        end
-+        line.nqtStyle,line.nqtAlpha,line.nqtLit=style,alpha,style<=4 and not alpha
++    local ink=watchedSwitch.ink
++    if ink.plan then
++        local spec={atomicInk=true,style=style,alpha=alpha}
++        ink.plan[i]=spec
++        return spec
 +    end
++    local line=lines[i]
++    if not line then line=createStroke();lines[i]=line end
++    if i>(lines.used or 0) then lines.used=i end
++    styleStroke(line,style,alpha)
      return line
++end
++
++-- Replacement drawing is recorded first, then prepared in a bounded
++-- spare pool. Existing exact strokes are reused without native writes,
++-- and no old visible stroke is retired until all new strokes are drawn.
++-- A native exception destroys only the uncommitted spare ink.
++function watchedSwitch.ink.abort()
++    local ink=watchedSwitch.ink
++    ink.plan=nil
++    local clean=true
++    if ink.staged then
++        for _,r in ipairs(ink.staged) do
++            local a=pcall(r.Hide,r)
++            if not a then a=pcall(r.Hide,r) end
++            local g=r.autoTrackGlow
++            local b=pcall(g.Hide,g)
++            if not b then b=pcall(g.Hide,g) end
++            if a and b then
++                r.nqtShown=false;g.nqtShown=false
++                ink.spare[#ink.spare+1]=r
++            else clean=false end
++        end
++    end
++    ink.staged=nil
++    -- A native region that refuses to hide cannot safely coexist with
++    -- the prior pixels. Retire the owned frame instead of stale ink.
++    if not clean then
++        ink.retiring=true
++        if frame then call(frame.Hide,frame) end
++    end
++    return clean
++end
++function watchedSwitch.ink.begin()
++    local ink=watchedSwitch.ink
++    if ink.host~=frame or ink.ownerPool~=lines then
++        ink.spare={};ink.host=frame;ink.ownerPool=lines
++    end
++    ink.plan={};ink.staged={};ink.retiring=nil
++end
++function watchedSwitch.ink.commit(count,valid)
++    local ink=watchedSwitch.ink
++    local plan=ink.plan
++    if not plan then return true end
++    if not finite(count) or count<=0 or count>minimapScanBudget*2+2 then ink.abort();return false end
++    local nextLines,retained,free={}, {},ink.spare or {}
++    -- Only spare strokes may be re-anchored. Inactive slots in the
++    -- old active pool are reclaimed after a successful commit.
++    for i=1,count do
++        local spec,old=plan[i],lines[i]
++        if not spec or not finite(spec.x) or not finite(spec.y) or not finite(spec.u) or not finite(spec.v) then
++            ink.abort();return false
++        end
++        local lit=spec.style<=4 and not spec.alpha and spec.gx~=false
++        local glow=old and old.autoTrackGlow
++        local gx,gy,gu,gv=spec.gx or spec.x,spec.gy or spec.y,spec.gu or spec.u,spec.gv or spec.v
++        if old and old.nqtShown and old.nqtStyle==spec.style and old.nqtAlpha==spec.alpha
++            and old.nqtX==spec.x and old.nqtY==spec.y and old.nqtEndX==spec.u and old.nqtEndY==spec.v
++            and glow.nqtShown==(lit and true or false)
++            and (not lit or glow.nqtX==gx and glow.nqtY==gy and glow.nqtEndX==gu and glow.nqtEndY==gv) then
++            nextLines[i]=old;retained[old]=true
++        else
++            local r=table.remove(free) or createStroke()
++            ink.staged[#ink.staged+1]=r
++            styleStroke(r,spec.style,spec.alpha)
++            place(r,spec.x,spec.y,spec.u,spec.v,spec.gx,spec.gy,spec.gu,spec.gv)
++            nextLines[i]=r
++        end
++    end
++    -- A Show failure cannot retire the previous frame. Do this before
++    -- hiding any obsolete stroke, even if the frame is already shown.
++    if type(valid)~="function" or call(valid)~=true then return false end
++    frame:Show()
++    if call(valid)~=true then return false end
++    for i=1,lines.used or 0 do
++        local r=lines[i]
++        if not retained[r] then
++            if r.nqtShown~=false then
++                if not pcall(r.Hide,r) and not pcall(r.Hide,r) then ink.retiring=true;error("route ink retirement failed") end
++                r.nqtShown=false
++            end
++            if r.autoTrackGlow.nqtShown~=false then
++                local g=r.autoTrackGlow
++                if not pcall(g.Hide,g) and not pcall(g.Hide,g) then ink.retiring=true;error("route ink retirement failed") end
++                g.nqtShown=false
++            end
++            free[#free+1]=r
++        end
++    end
++    for i=(lines.used or 0)+1,#lines do free[#free+1]=lines[i] end
++    nextLines.used=count
++    lines=nextLines;ink.ownerPool=lines;ink.spare=free
++    ink.plan,ink.staged=nil,nil
++    return true
  end
  
  local function clearLines(first)
--    for i=first,#lines do if lines[i].Hide then lines[i]:Hide(); lines[i].autoTrackGlow:Hide() end end
-+    for i=first,lines.used or 0 do
-+        local line=lines[i]
-+        local glow=line.autoTrackGlow
-+        if line.nqtShown~=false then line:Hide();line.nqtShown=false end
-+        if glow.nqtShown~=false then glow:Hide();glow.nqtShown=false end
-+    end
-+    lines.used=first-1
+@@ -3959,6 +4073,155 @@
+         and call(AT.HasReplacedNativeQuestTurnInPoint,quest,point.map,point.x,point.y)==true
  end
  
- local function relative(d, x, y)
-@@ -2062,12 +2098,10 @@
-         end
-         a,b,c,d=clip(x1,y1,x2,y2,X,Y)
-     end
--    line:SetStartPoint("CENTER",frame,x1*scale,y1*scale)
--    line:SetEndPoint("CENTER",frame,x2*scale,y2*scale)
--    local glow=line.autoTrackGlow
--    if not a then glow:Hide();return end
--    glow:SetStartPoint("CENTER",frame,a*scale,b*scale)
--    glow:SetEndPoint("CENTER",frame,c*scale,d*scale)
-+    if a then
-+        return place(line,x1*scale,y1*scale,x2*scale,y2*scale,a*scale,b*scale,c*scale,d*scale)
-+    end
-+    place(line,x1*scale,y1*scale,x2*scale,y2*scale,false)
- end
- 
- -- The new muted segment may enter a square corner exactly at the axis,
-@@ -2288,12 +2322,6 @@
-     return true
- end
- 
--local function styleMinimapReturn(line,nearby)
--    if nearby then line:SetColorTexture(1,.88,.19,.67)
--    else line:SetColorTexture(.25,.65,1,.67) end
--    line.autoTrackGlow:Hide()
--end
--
- local function paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,exitEdge,stop,ax,ay,exitX,exitY,returned,nearby)
-     local path,chart=d.path,d.origin.map
-     local points,cost=path.waypoints,path.cumulativeYards
-@@ -2328,9 +2356,8 @@
-             if returned and math.abs(x1-ax)+math.abs(y1-ay)>1e-6
-                 or not returned and ((x1-ax)^2+(y1-ay)^2>left*left or not canPaintMinimapReturn(d,nearby)) then break end
-             used=used+1
--            local line=lineFor(used)
-+            local line=lineFor(used,nearby and 6 or 7)
-             place(line,x1*scale,y1*scale,x2*scale,y2*scale)
--            styleMinimapReturn(line,nearby)
-             returned=true
-             if math.abs(x2-bx)>1e-6 or math.abs(y2-by)>1e-6 then break end
-         elseif returned then
-@@ -2378,13 +2405,8 @@
-                         and d.freshWorld==2991 and (c-ax)^2+(e-ay)^2<=.000001^2 and d or nil
-                     if a and join and (not AT.IsFactionWalkSegmentSafe or AT.IsFactionWalkSegmentSafe(d.origin,join,signedLead)) then
-                         used=used+1
--                        local lead=lineFor(used)
--                        place(lead,a*scale,b*scale,c*scale,e*scale)
-                         local leadAlpha=ax*ax+ay*ay<=12^2 and .88 or .58
--                        if scopeWaypoint then lead:SetColorTexture(.25,.65,1,leadAlpha)
--                        elseif scopeTurnIn then lead:SetColorTexture(.27,1,.32,leadAlpha)
--                        else lead:SetColorTexture(1,.88,.19,leadAlpha) end
--                        lead.autoTrackGlow:Hide()
-+                        place(lineFor(used,nil,leadAlpha),a*scale,b*scale,c*scale,e*scale)
-                     end
-                 end
-             end
-@@ -2395,11 +2417,10 @@
-                 if d.path.caveLayered and d.path.waypoints[i+1].advisoryFromPrevious then
-                     -- A baked walking adjacency without straight clearance:
-                     -- show a short, muted breadcrumb, not a solid shortcut.
--                    local stroke=lineFor(used)
-+                    local stroke=lineFor(used,5)
-                     local sx,sy=x1+(x2-x1)*.25,y1+(y2-y1)*.25
-                     local tx,ty=x1+(x2-x1)*.75,y1+(y2-y1)*.75
-                     placeMinimapStroke(stroke,sx,sy,tx,ty,scale,gx,gy,gr,pad,mask)
--                    stroke:SetColorTexture(.75,.82,.89,.86);stroke.autoTrackGlow:Hide()
-                 else
-                     placeMinimapStroke(lineFor(used),x1,y1,x2,y2,scale,gx,gy,gr,pad,mask)
-                 end
-@@ -2412,9 +2433,8 @@
-                     if u1 and admits and (u1-x2)^2+(v1-y2)^2<=96^2 then
-                         if not canPaintMinimapReturn(d,nearby) then break end
-                         used=used+1
--                        local line=lineFor(used)
-+                        local line=lineFor(used,nearby and 6 or 7)
-                         place(line,u1*scale,v1*scale,u2*scale,v2*scale)
--                        styleMinimapReturn(line,nearby)
-                         if math.abs(u2-bx)<=1e-6 and math.abs(v2-by)<=1e-6 then
-                             used=paintMinimapReturn(d,scale,xLimit,yLimit,mask,used,i,stop,bx,by,x2,y2,true,nearby)
-                         end
-@@ -4475,9 +4495,7 @@
-                 local x,y,u,v=clipMini(ax,ay,bx,by,xlim,ylim,mask)
-                 if x then
-                     used=used+1
--                    local l=lineFor(used)
--                    l:SetColorTexture(.82,.45,1,.96)
--                    l.autoTrackGlow:SetColorTexture(.60,.24,1,.35)
-+                    local l=lineFor(used,4)
-                     place(l,x*scale,y*scale,u*scale,v*scale)
-                 end
-             end
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -3936,6 +3936,39 @@
- function AT.NoteQuestWalkingProgress(path, from, yards, segment)
-     if lastPublished and path==lastPublished.path and goodPlace(from) and finite(yards) and yards<=8 then
-         lastRouteProgress={path=path, from=from, at=time(), segment=segment}
-+        local s=lastPublished
-+        -- A source-verified cross-zone walk may pause briefly while the
-+        -- current client switches native charts. Capture only the old
-+        -- physical observation, exact actor/providers and route arrays;
-+        -- no second solve and no guessed connector are introduced.
-+        if path.current71542Graph==true and s.road==false and not s.turnIn and s.target
-+            and (s.target.map~=from.map or s.remoteChart) and not (path.measuredFloorOrigin
-+                or path.surveyedNarrowOrigin or path.signedAlternative or path.verifiedDryFeeder
-+                or path.continentProjectionCarrier or path.coldForwardWaypoint or path.openMapCrossZoneProjection
-+                or path.nearbyApproach or path.current71542Approach or path.caveLayered) then
-+            local maps=C_Map
-+            local version,build=safe(GetBuildInfo)
-+            local guid=safe(UnitGUID,"player")
-+            local z,w,x,y=currentFloorSample()
-+            if maps and clean(version) and version=="1.60.1" and clean(build)
-+                and (build==71619 or build=="71619") and clean(guid) and type(guid)=="string" and guid~=""
-+                and finite(x) and finite(y) and finite(z) and z~=0 and (w==0 or w==1) then
-+                lastRouteProgress.currentStrict={saved=s,points=path.waypoints,costs=path.cumulativeYards,yards=path.yards,
-+                    char=AT.char,db=AT.db,guid=guid,guidRead=UnitGUID,maps=maps,log=C_QuestLog,stock=C_SuperTrack,
-+                    best=maps.GetBestMapForUnit,pose=maps.GetPlayerMapPosition,forward=maps.GetWorldPosFromMapPos,
-+                    inverse=maps.GetMapPosFromWorldPos,info=maps.GetMapInfo,city=maps.IsCityMap,body=UnitPosition,
-+                    vector=CreateVector2D,buildRead=GetBuildInfo,navRead=AT.GetWalkingNavigationID,
-+                    reader=AT.GetCaveWorldReaders,atlas=AT.NQTDB,epoch=nativePinPlacementRevision,
-+                    terrain=AT.NQTDB and AT.NQTDB.Current71542Worlds and AT.NQTDB.Current71542Worlds[w],
-+                    remoteRead=AT.ReadRemoteDryChart,has=maps.HasUserWaypoint,get=maps.GetUserWaypoint,
-+                    rawRead=AT.GetNativeUserWaypoint,priority=AT.HasPriorityWaypoint,
-+                    town=AT.IsActiveTownServiceWaypoint,guide=AT.IsLevelGuideNativeWaypoint,
-+                    held=C_QuestLog and C_QuestLog.IsOnQuest,goal=C_QuestLog and C_QuestLog.GetNextWaypoint,
-+                    scoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,ready=AT.IsQuestTurnInNavigation,
-+                    done=AT.IsCompletedNativeQuestObjectivePoint,
-+                    x=x,y=y,z=z,world=w}
-+            end
-+        end
-         local open=lastPublished.openOwner
-         local directOpen=open and not lastPublished.nativeOwner and lastPublished.nativeRawChart==nil
-             and lastPublished.road==false
-@@ -7495,6 +7528,176 @@
-     return false
- end
- 
-+-- Exact 71619 strict-graph seam recovery. The old short age gate is
-+-- intentionally left alone. A slow native chart refresh may retain the
-+-- immutable walk only after independently re-proving both physical
-+-- poses, unchanged target/owner, current exact reciprocal source cells,
-+-- and bounded movement along the SAME original signed path.
-+function AT.CanCarryCurrentStrictSeam(saved,from,cache,now,api,nav)
-+    local r,maps=lastRouteProgress,C_Map
-+    local t=r and r.currentStrict
-+    local path=saved and saved.path
-+    if not (t and t.saved==saved and path and r.path==path and path.current71542Graph==true and path.roadAware==false
-+        and saved.map==r.from.map and from.map~=r.from.map and finite(now) and finite(r.at)
-+        and now-r.at>1.2 and now-r.at<=3 and finite(r.segment) and r.segment>=1 and r.segment%1==0
-+        and saved.api==api and saved.nav==nav and not cache.stale and not cache.turnIn and not saved.turnIn
-+        and #cache.points==1 and exactDryRetryGoal(cache.points[1],saved.target)
-+        and rawequal(t.points,path.waypoints) and rawequal(t.costs,path.cumulativeYards) and t.yards==path.yards
-+        and #t.points==#t.costs and finite(t.yards) and t.yards>0 and maps and t.world~=2991) then return false end
-+    local root=t.world==0 and 1415 or 1414
-+    local zone=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-+    local function off(f,...)
-+        local v=safe(f,...);return clean(v) and v==false
-+    end
-+    local function current()
-+        local v,b=safe(GetBuildInfo)
-+        local id,source=safe(t.navRead)
-+        local guid=safe(t.guidRead,"player")
-+        return rawequal(lastPublished,saved) and state and state.path==path and rawequal(AT.char,t.char)
-+            and rawequal(AT.db,t.db) and t.db and t.db.enabled~=false and t.db.showQuestRoute~=false
-+            and rawequal(maps,C_Map) and rawequal(maps,t.maps) and rawequal(C_QuestLog,t.log) and rawequal(C_SuperTrack,t.stock)
-+            and rawequal(t.best,maps.GetBestMapForUnit) and rawequal(t.pose,maps.GetPlayerMapPosition)
-+            and rawequal(t.forward,maps.GetWorldPosFromMapPos) and rawequal(t.inverse,maps.GetMapPosFromWorldPos)
-+            and rawequal(t.info,maps.GetMapInfo) and rawequal(t.city,maps.IsCityMap) and rawequal(t.vector,CreateVector2D)
-+            and rawequal(t.body,UnitPosition) and rawequal(t.guidRead,UnitGUID) and clean(guid) and guid==t.guid
-+            and rawequal(t.buildRead,GetBuildInfo) and clean(v) and clean(b) and v=="1.60.1" and (b==71619 or b=="71619")
-+            and rawequal(t.navRead,AT.GetWalkingNavigationID) and finite(id) and id==saved.quest and clean(source) and source==saved.source
-+            and rawequal(t.reader,AT.GetCaveWorldReaders) and rawequal(t.atlas,AT.NQTDB)
-+            and rawequal(t.terrain,t.atlas and t.atlas.Current71542Worlds and t.atlas.Current71542Worlds[t.world])
-+            and rawequal(t.remoteRead,AT.ReadRemoteDryChart) and rawequal(t.has,maps.HasUserWaypoint)
-+            and rawequal(t.get,maps.GetUserWaypoint) and rawequal(t.rawRead,AT.GetNativeUserWaypoint)
-+            and rawequal(t.priority,AT.HasPriorityWaypoint) and rawequal(t.town,AT.IsActiveTownServiceWaypoint)
-+            and rawequal(t.guide,AT.IsLevelGuideNativeWaypoint) and rawequal(t.ready,AT.IsQuestTurnInNavigation)
-+            and rawequal(t.done,AT.IsCompletedNativeQuestObjectivePoint)
-+            and (not t.log or rawequal(t.held,t.log.IsOnQuest) and rawequal(t.goal,t.log.GetNextWaypoint)
-+                and rawequal(t.scoped,t.log.GetNextWaypointForMap)) and walkingFaction(api)==saved.faction
-+            and (saved.faction==1 or saved.faction==2) and nativePinPlacementRevision==t.epoch
-+            and safe(t.best,"player")==from.map and verifiedOutdoors() and off(IsSwimming) and off(IsFlying)
-+            and off(IsFalling) and off(UnitOnTaxi,"player") and off(UnitInVehicle,"player") and off(UnitIsDeadOrGhost,"player")
-+    end
-+    local function typed(m)
-+        local info=safe(t.info,m)
-+        return clean(info) and type(info)=="table" and rawget(info,"mapID")==m and rawget(info,"mapType")==zone
-+            and rawget(info,"parentMapID")==root and off(t.city,m)
-+    end
-+    local function owner()
-+        local goal=cache.points[1]
-+        if saved.quest==WAYPOINT_ID then
-+            local raw=safe(AT.GetNativeUserWaypoint)
-+            return saved.source=="waypoint" and saved.nativeOwner and not saved.openOwner
-+                and sameWaypointOwner(saved,cache) and rawequal(saved.nativeOwner,nativeRoutingOwner)
-+                and saved.nativeRawChart==goal.map and not cache.nativeProjection and not saved.nativeProjection
-+                and exactDryRetryGoal(raw,goal) and safe(maps.HasUserWaypoint)==true
-+                and off(AT.IsActiveTownServiceWaypoint,goal) and (not AT.IsLevelGuideNativeWaypoint or off(AT.IsLevelGuideNativeWaypoint,goal))
-+        end
-+        if not (saved.quest>0 and (saved.source=="selected" or saved.source=="watched" or saved.source=="hud"
-+            or saved.source=="order" or saved.source=="nearby") and saved.target.destinationEvidence=="native-objective"
-+            and goal.destinationEvidence=="native-objective" and off(AT.HasPriorityWaypoint)
-+            and safe(t.log.IsOnQuest,saved.quest)==true and off(AT.IsQuestTurnInNavigation,saved.quest)) then return false end
-+        local m,x,y=safe(t.log.GetNextWaypoint,saved.quest)
-+        local a,b=safe(t.log.GetNextWaypointForMap,saved.quest,goal.map)
-+        return finite(m) and m==goal.map and finite(x) and x==goal.x and finite(y) and y==goal.y
-+            and finite(a) and a==x and finite(b) and b==y and off(AT.IsCompletedNativeQuestObjectivePoint,saved.quest,m,x,y)
-+    end
-+    if not current() or not typed(r.from.map) or not typed(from.map) or not owner() then return false end
-+    local function physical(p)
-+        if not goodPlace(p) then return end
-+        local w,v=safe(t.forward,p.map,safe(t.vector,p.x,p.y))
-+        local x,y;if clean(v) and v then x,y=safe(function()return v:GetXY()end) end
-+        if finite(w) and w==t.world and finite(x) and finite(y) then return x,y end
-+    end
-+    local function reciprocal(p,x,y)
-+        local m,v=safe(t.inverse,t.world,safe(t.vector,x,y),p.map)
-+        local u,vv;if clean(v) and v then u,vv=safe(function()return v:GetXY()end) end
-+        return finite(m) and m==p.map and finite(u) and finite(vv) and math.abs(u-p.x)<=.000001 and math.abs(vv-p.y)<=.000001
-+    end
-+    local X,Y=physical(from);local ox,oy=physical(r.from)
-+    local x,y,z,w=safe(t.body,"player")
-+    local p=safe(t.pose,from.map,"player")
-+    local u,v;if clean(p) and p then u,v=safe(function()return p:GetXY()end) end
-+    if not (X and ox and finite(x) and finite(y) and finite(z) and z~=0 and w==t.world
-+        and (x-X)^2+(y-Y)^2<=1 and (ox-t.x)^2+(oy-t.y)^2<=1 and finite(u) and finite(v)
-+        and u==from.x and v==from.y and reciprocal(from,X,Y) and reciprocal(r.from,ox,oy)) then return false end
-+    local D=t.atlas and t.atlas.Current71542Worlds and t.atlas.Current71542Worlds[t.world]
-+    if not (D and D.navigationBuild==71542 and D.cells==67) then return false end
-+    local read,policy=safe(t.reader,t.world)
-+    if type(read)~="function" or type(policy)~="function" then return false end
-+    local step=(1600/3)/D.cells
-+    local function cell(x,y)
-+        return math.floor(x/step-D.tx*D.cells),math.floor(y/step-D.ty*D.cells)
-+    end
-+    local function center(i,j)return (D.tx+(i+.5)/D.cells)*(1600/3),(D.ty+(j+.5)/D.cells)*(1600/3)end
-+    local function ordinary(i,j)
-+        local mask,h=safe(read,i,j)
-+        if finite(mask) and mask>0 and finite(h) then return mask,h end
-+    end
-+    local oldI,oldJ=cell(t.x,t.y);local newI,newJ=cell(x,y)
-+    local oldMask,oldH=ordinary(oldI,oldJ);local newMask,newH=ordinary(newI,newJ)
-+    if not oldMask or not newMask or math.abs(t.z-oldH)>4 or math.abs(z-newH)>4 then return false end
-+    local maxTravel=math.min(48,(now-r.at)*16+8)
-+    if (x-t.x)^2+(y-t.y)^2>maxTravel^2 then return false end
-+    local localPoints={}
-+    local function vertex(i)
-+        local q=localPoints[i]
-+        if q then return q end
-+        local a,b=physical(t.points[i]);if not a then return end
-+        local I,J=cell(a,b);local cx,cy=center(I,J)
-+        if (a-cx)^2+(b-cy)^2>1 then return end
-+        local m,h=ordinary(I,J)
-+        if not m then return end
-+        q={x=cx,y=cy,i=I,j=J,mask=m,z=h};localPoints[i]=q;return q
-+    end
-+    local function fit(px,py)
-+        local best,arc,edge
-+        for k=math.max(1,r.segment-3),math.min(#t.points-1,r.segment+8) do
-+            local a,b=vertex(k),vertex(k+1)
-+            if not a or not b then return end
-+            local dx,dy=b.x-a.x,b.y-a.y;local len=dx*dx+dy*dy
-+            local A,B=t.costs[k],t.costs[k+1]
-+            if len<=0 or not finite(A) or not finite(B) or B<=A or math.abs(math.sqrt(len)-(B-A))>.25 then return end
-+            local f=math.max(0,math.min(1,((px-a.x)*dx+(py-a.y)*dy)/len))
-+            local d=(px-a.x-dx*f)^2+(py-a.y-dy*f)^2
-+            if d<=3.5^2 then
-+                local at=A+(B-A)*f
-+                if arc and math.abs(at-arc)>1 then return end -- ambiguous parallel path
-+                if not best or d<best then best,arc,edge=d,at,k end
-+            end
-+        end
-+        return arc,edge
-+    end
-+    local before,first=fit(t.x,t.y);local after,last=fit(x,y)
-+    if not before or not after or math.abs(after-before)>maxTravel then return false end
-+    local dx,dy={1,-1,0,0,1,1,-1,-1},{0,0,1,-1,1,-1,1,-1}
-+    local opposite={2,1,4,3,8,7,6,5}
-+    local function bit(mask,d)return math.floor(mask/2^(d-1))%2==1 end
-+    local oldOn,newOn,work=false,false,0
-+    local function seen(i,j)
-+        if i==oldI and j==oldJ then oldOn=true end
-+        if i==newI and j==newJ then newOn=true end
-+    end
-+    for k=math.min(first,last),math.max(first,last) do
-+        local a,b=vertex(k),vertex(k+1)
-+        local I,J=b.i-a.i,b.j-a.j;local n=math.max(math.abs(I),math.abs(J))
-+        if n<1 or n>48 or I~=0 and J~=0 and math.abs(I)~=math.abs(J) then return false end
-+        local sx,sy=I/n,J/n;local dir
-+        for d=1,8 do if dx[d]==sx and dy[d]==sy then dir=d;break end end
-+        if not dir then return false end
-+        local i,j=a.i,a.j;local m,h=a.mask,a.z;seen(i,j)
-+        for _=1,n do
-+            work=work+1;if work>128 then return false end
-+            local ni,nj=i+sx,j+sy;local nm,nh=ordinary(ni,nj)
-+            if not nm or not bit(m,dir) or not bit(nm,opposite[dir]) then return false end
-+            local ax,ay=center(i,j);local bx,by=center(ni,nj)
-+            if safe(policy,ax,ay,bx,by)~=true then return false end
-+            i,j,m,h=ni,nj,nm,nh;seen(i,j)
-+        end
-+    end
-+    if not oldOn or not newOn then return false end
-+    if saved.remoteChart and not AT.ReadRemoteDryChart(saved.target,saved.remoteChart.world,saved.remoteChart) then return false end
-+    return current() and owner() and rawequal(t.points,path.waypoints) and rawequal(t.costs,path.cumulativeYards)
-+        and path.yards==t.yards or false
++-- Atomic route ink is allowed only with a current native owner and
++-- explicitly validated walking geometry. This is not a provider or route
++-- fallback: no old pixels survive a changed map, floor, pin, quest or
++-- projection. Ordinary live progress continues through the normal walk.
++function watchedSwitch.ink.capture(p,d)
++    local m=C_Map
++    if not (p and d and d.path and d.minimapProjection and m and d.origin and d.rawPlayerChart==d.origin.map
++        and (d.path.current71542Graph==true or d.path.caveLayered==true)
++        and not (d.metricWitness or d.coldGround or d.recoveredOrigin or d.bodyX or d.caveStaging
++            or d.path.sw71542 or d.path.explicit71427 or d.path.signedAlternative or d.path.gromgolApproach
++            or d.path.freewindApproach or d.path.measuredFloorOrigin or d.path.surveyedNarrowOrigin
++            or d.path.nearbyApproach or d.path.genericApproach or d.path.continentProjectionCarrier)
++        and not (scopeGuide or scopeTurnIn) and frame and call(frame.IsShown,frame)==true) then return end
++    local guid=call(UnitGUID,"player")
++    if not ordinary(guid) or type(guid)~="string" or guid=="" then return end
++    local bodyOK,x,y,z,w=pcall(UnitPosition,"player")
++    if not (bodyOK and finite(x) and finite(y) and finite(z) and z~=0 and (w==0 or w==1)) then return end
++    local version,build=call(GetBuildInfo)
++    if not ordinary(version) or version~="1.60.1" or not ordinary(build) or (build~=71619 and build~="71619") then return end
++    local _,epoch=call(AT.GetSignedOverviewPinEpoch)
++    p.atomicInk={frame=frame,host=Minimap,character=AT.char,settings=AT.db,side=p.faction,guid=guid,
++        nav=AT.GetWalkingNavigationID,source=selectionSource,quest=d.quest,maps=m,log=C_QuestLog,stock=C_SuperTrack,
++        body=UnitPosition,best=m.GetBestMapForUnit,position=m.GetPlayerMapPosition,forward=m.GetWorldPosFromMapPos,
++        inverse=m.GetMapPosFromWorldPos,info=m.GetMapInfo,vector=CreateVector2D,guidRead=UnitGUID,
++        build=GetBuildInfo,version=version,buildID=build,reader=AT.GetCaveWorldReaders,atlas=AT.NQTDB,epoch=epoch,
++        terrain=AT.NQTDB and AT.NQTDB.Current71542Worlds and AT.NQTDB.Current71542Worlds[w],
++        has=m.HasUserWaypoint,get=m.GetUserWaypoint,rawPin=AT.GetSelectedUserWaypoint,
++        next=C_QuestLog and C_QuestLog.GetNextWaypoint,scoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,
++        held=C_QuestLog and C_QuestLog.IsOnQuest,complete=AT.IsCompletedNativeQuestObjectivePoint,
++        x=x,y=y,z=z,world=w}
 +end
 +
- -- A single slow chart refresh can age out the ordinary boundary hold even
- -- when the player physically follows the next already signed walk edge.
- -- Keep the general timeout. Prove the exact manual owner, charts, body and
-@@ -8819,7 +9022,8 @@
-     if lastPublished and lastPublished.map~=from.map then
-         if not road and state and state.path==lastPublished.path
-             and not state.cancel and (canCarryRouteBoundary(from,now)
--                or canCarryProvenWaypointSeam(lastPublished,from,cache,now)) then
-+                or canCarryProvenWaypointSeam(lastPublished,from,cache,now)
-+                or AT.CanCarryCurrentStrictSeam(lastPublished,from,cache,now,api,nav)) then
-             -- A verified dry origin and unchanged destination can keep its
-             -- already-planned suffix when only the UI map changes.
-             state.from,state.width,state.height=from,width,height
++function watchedSwitch.ink.current(p,d,stationary)
++    local t=p and p.atomicInk
++    local old=p and p.snapshot
++    local path=old and old.path
++    local goal=old and old.selected
++    local m=C_Map
++    if not (t and path and goal and d and d.origin and d.quest==t.quest and d.rawPlayerChart==p.map
++        and d.origin.map==p.map and old.quest==t.quest and selectionSource==t.source
++        and not (scopeGuide or scopeTurnIn or d.metricWitness or d.coldGround or d.recoveredOrigin or d.bodyX or d.caveStaging)
++        and (ordinary(d.selected) and (d.selected==nil or type(d.selected)=="table"
++            and finite(d.selected.map) and frac(d.selected.x,d.selected.y)
++            and d.selected.map==goal.map and d.selected.x==goal.x and d.selected.y==goal.y))
++        and frame==t.frame and Minimap==t.host and padOpenWake.miniReady()
++        and call(frame.IsShown,frame)==true and AT.char==t.character and AT.db==t.settings
++        and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false
++        and routeFaction()==t.side and AT.GetWalkingNavigationID==t.nav and UnitGUID==t.guidRead
++        and call(t.guidRead,"player")==t.guid and m==t.maps and C_QuestLog==t.log and C_SuperTrack==t.stock
++        and UnitPosition==t.body and m.GetBestMapForUnit==t.best and m.GetPlayerMapPosition==t.position
++        and m.GetWorldPosFromMapPos==t.forward and m.GetMapPosFromWorldPos==t.inverse and m.GetMapInfo==t.info
++        and CreateVector2D==t.vector and GetBuildInfo==t.build and AT.GetCaveWorldReaders==t.reader
++        and AT.NQTDB==t.atlas and m.HasUserWaypoint==t.has and m.GetUserWaypoint==t.get
++        and AT.GetSelectedUserWaypoint==t.rawPin and AT.IsCompletedNativeQuestObjectivePoint==t.complete
++        and (not t.log or t.log.GetNextWaypoint==t.next and t.log.GetNextWaypointForMap==t.scoped and t.log.IsOnQuest==t.held)
++        and d.minimapProjection and call(t.best,"player")==p.map) then return false end
++    local version,build=call(t.build)
++    if not ordinary(version) or not ordinary(build) or version~=t.version or build~=t.buildID
++        or not rawequal(t.terrain,t.atlas and t.atlas.Current71542Worlds and t.atlas.Current71542Worlds[t.world]) then return false end
++    local q,source=call(t.nav)
++    if not finite(q) or q~=t.quest or not ordinary(source) or source~=t.source or call(AT.GetWalkingTravelSuspension)~=nil
++        or call(IsInInstance)~=false or call(IsSwimming)~=false or call(IsFlying)~=false
++        or call(IsFalling)~=false or call(UnitOnTaxi,"player")~=false
++        or call(UnitInVehicle,"player")~=false or call(UnitIsDeadOrGhost,"player")~=false then return false end
++    if scopeWaypoint then
++        local pin,owner,chart=call(t.rawPin)
++        local _,epoch=call(AT.GetSignedOverviewPinEpoch)
++        if t.source~="waypoint" or not finite(epoch) or epoch~=t.epoch or not ordinary(owner) or owner~=nil
++            or not ordinary(pin) or type(pin)~="table" or not finite(pin.map) or not frac(pin.x,pin.y)
++            or pin.map~=goal.map or pin.x~=goal.x or pin.y~=goal.y or call(t.has)~=true
++            or not path.caveLayered and call(AT.DoesPublishedWaypointMatch,path,owner,chart)~=true
++            or not path.caveLayered and call(AT.IsPublishedWaypointFloorCurrent,path,p.map)==false then return false end
++    else
++        if not (t.source=="selected" or t.source=="watched" or t.source=="hud" or t.source=="nearby" or t.source=="order")
++            or call(t.held,q)~=true or call(AT.IsQuestTurnInNavigation,q)==true
++            or call(AT.HasPriorityWaypoint)~=false or call(t.complete,q,goal.map,goal.x,goal.y)~=false then return false end
++        local G,X,Y=call(t.next,q)
++        local U,V=call(t.scoped,q,goal.map)
++        if not (finite(G) and finite(X) and finite(Y) and finite(U) and finite(V))
++            or G~=goal.map or X~=goal.x or Y~=goal.y or U~=X or V~=Y then return false end
++    end
++    local bodyOK,x,y,z,w=pcall(t.body,"player")
++    local function vectorXY(value)
++        if ordinary(value) and value then return call(value.GetXY,value) end
++    end
++    local vec=call(t.position,p.map,"player")
++    local u,v=vectorXY(vec)
++    local W,world=call(t.forward,p.map,call(t.vector,d.origin.x,d.origin.y))
++    local X,Y=vectorXY(world)
++    if not (bodyOK and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and finite(W) and w==t.world and W==w
++        and finite(X) and finite(Y) and (x-X)^2+(y-Y)^2<=.20^2
++        and finite(u) and finite(v) and u==d.origin.x and v==d.origin.y) then return false end
++    local M,position=call(t.inverse,w,call(t.vector,x,y),p.map)
++    local a,b=vectorXY(position)
++    if not finite(M) or M~=p.map or not finite(a) or not finite(b)
++        or math.abs(a-d.origin.x)>1e-6 or math.abs(b-d.origin.y)>1e-6 then return false end
++    if stationary then
++        local origin=p.minimapOrigin or p.minimapData and p.minimapData.origin
++        if not origin or origin.map~=d.origin.map or origin.x~=d.origin.x or origin.y~=d.origin.y
++            or (x-t.x)^2+(y-t.y)^2>.03^2 or math.abs(z-t.z)>.12
++            or not heldMinimapProjectionMatches(p,true) then return false end
++    end
++    if path.caveLayered then
++        if call(AT.IsCavePathCurrent,path)==true then return true end
++        -- A new suffix of the same exact immutable cave-context chain
++        -- is a visual replacement, not a new floor or navigation owner.
++        -- Never freeze the old suffix after any physical displacement.
++        local nextPath=d.path
++        return not stationary and nextPath and nextPath.caveLayered==true and path.caveContext~=nil
++            and rawequal(path.caveContext,nextPath.caveContext)
++            and call(AT.IsCavePathCurrent,nextPath)==true or false
++    end
++    if call(IsIndoors)~=false or path.current71542Graph~=true
++        or call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)~=true then return false end
++    local D=t.atlas and t.atlas.Current71542Worlds and t.atlas.Current71542Worlds[w]
++    if not D or D.navigationBuild~=71542 or D.cells~=67 then return false end
++    local read=call(t.reader,w)
++    if type(read)~="function" then return false end
++    local step=(1600/3)/D.cells
++    local mask,h=call(read,math.floor(x/step-D.tx*D.cells),math.floor(y/step-D.ty*D.cells))
++    if not (finite(mask) and mask>0 and finite(h) and math.abs(z-h)<=4) then return false end
++    if d.atomicPending then
++        -- During a replacement solve only a fresh physical pose on the
++        -- old signed source chain can authorize retaining it. No off-route
++        -- connector, projected gap or distant line may be held.
++        local points=path.waypoints
++        local segment=trimSegment or old.segment
++        if not ordinary(points) or type(points)~="table" or not finite(segment) then return false end
++        local function ground(pt)
++            if ordinary(pt) and type(pt)=="table" and finite(pt.map) and frac(pt.x,pt.y) then
++                local W,P=call(t.forward,pt.map,call(t.vector,pt.x,pt.y))
++                local X,Y=vectorXY(P)
++                if finite(W) and W==w and finite(X) and finite(Y) then return X,Y end
++            end
++        end
++        for i=math.max(1,segment-3),math.min(#points-1,segment+8) do
++            local X,Y=ground(points[i]);local A,B=ground(points[i+1])
++            if X and A then
++                local dx,dy=A-X,B-Y
++                local len=dx*dx+dy*dy
++                local f=len>0 and math.max(0,math.min(1,((x-X)*dx+(y-Y)*dy)/len)) or 0
++                if (x-X-dx*f)^2+(y-Y-dy*f)^2<=3.5^2 then return true end
++            end
++        end
++        return false
++    end
++    return true
++end
++
+ local function holdPainted(quest,from)
+     -- A double-blank projection was proven only for its exact active
+     -- sample. Losing that proof is not permission to show stale pixels.
+@@ -4881,6 +5144,17 @@
+         local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
+         minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
+     end
++    -- During a replacement calculation a still-current prior
++    -- provider path can be re-trimmed through the normal walking
++    -- projector. Never hold a frozen past-player line, and never retain
++    -- an old path after authority/terrain/position changes.
++    local atomic=watchedSwitch.ink
++    if not d.path and (d.reason=="planning" or d.reason=="loading") and oldPaint then
++        d.atomicPending=true
++        if atomic.current(oldPaint,d,false) then
++            d.path,d.selected=oldPaint.snapshot.path,oldPaint.snapshot.selected
++        else d.atomicPending=nil end
++    end
+     -- No verified route means no geometry.
+     if not d.path then
+         worldRetread=nil
+@@ -4928,7 +5202,34 @@
+         if meter then call(meter.Hide,meter) end
+         minimapScale=nil
+     end
+-    local count,routeWait=walk(d,minimapScale,xLimit,yLimit,minimapMask)
++    local correction=oldPaint and oldPaint.snapshot and (d.atomicPending or d.path~=oldPaint.snapshot.path
++        or oldPaint.minimapData and oldPaint.minimapData.origin
++            and oldPaint.minimapData.origin.x==d.origin.x and oldPaint.minimapData.origin.y==d.origin.y)
++    local retain=correction and minimapScale and atomic.current(oldPaint,d,false)
++    if retain then atomic.begin()
++    elseif correction and frame and call(frame.IsShown,frame)==true and oldPaint.snapshot.path~=d.path then
++        local oldPath,oldGoal=oldPaint.snapshot.path,oldPaint.snapshot.selected
++        -- Retire a replaced owner or known stale provider immediately.
++        -- A layered suffix from the same source chain that cannot use the
++        -- narrow atomic proof keeps the existing normal redraw behavior.
++        local sameCave=oldPath and oldPath.caveLayered and d.path.caveLayered
++            and oldPath.caveContext and rawequal(oldPath.caveContext,d.path.caveContext)
++        if oldPaint.map~=d.origin.map or oldSource~=origin
++            or not oldGoal or not d.selected or oldGoal.map~=d.selected.map
++            or oldGoal.x~=d.selected.x or oldGoal.y~=d.selected.y
++            or oldPath and oldPath.current71542Graph and not sameCave then hide() end
++    end
++    local drawn,count,routeWait=pcall(walk,d,minimapScale,xLimit,yLimit,minimapMask)
++    if not drawn then
++        -- Ordinary progress updates reuse their existing strokes. A
++        -- transient native write failure may safely retry that same
++        -- current provider path in the same pulse, not clear it first.
++        if not atomic.plan and oldPaint and d.path==oldPaint.snapshot.path
++            and atomic.current(oldPaint,d,false) then
++            drawn,count,routeWait=pcall(walk,d,minimapScale,xLimit,yLimit,minimapMask)
++        end
++        if not drawn then error(count) end
++    end
+     if routeWait=="projection" then
+         painted=nil
+         routeStatus=steadyStatus(routeWait,d.origin.map)
+@@ -5007,13 +5308,51 @@
+         hide();return
+     end
+     if not count then
++        atomic.abort()
+         -- World-map progress continues; retain the last minimap geometry
+         -- only briefly when rotation data, not the whole path, drops out.
+         if not minimapAt then hide() end
+         return
+     end
+-    clearLines(count+1)
+-    frame:Show()
++    if atomic.plan then
++        local function valid()
++            if not atomic.current(oldPaint,d,false) then return false end
++            if d.path.caveLayered then return call(AT.IsCavePathCurrent,d.path)==true end
++            return call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)==true
++        end
++        local plan=atomic.plan
++        local ok,committed=pcall(atomic.commit,count,valid)
++        if not ok or not committed then
++            local retry=not atomic.retiring and valid()
++            retry=atomic.abort() and retry
++            if retry then
++                -- Retry exactly the recorded draw, not the provider.
++                -- The old ink stays visible throughout transient native
++                -- anchor/style failures, even while the player advances.
++                atomic.begin();atomic.plan=plan
++                ok,committed=pcall(atomic.commit,count,valid)
++            end
++            if not ok or not committed then
++                local canRetain=not atomic.retiring and atomic.current(oldPaint,d,true)
++                canRetain=atomic.abort() and canRetain
++                if canRetain then
++                    painted,mapRoute,travelDetail,routeStatus=oldPaint,oldPaint.snapshot,oldPaint.detail,oldPaint.status
++                    return
++                end
++                -- No surviving native projection can authorize a
++                -- world snapshot after a failed mid-commit provider or
++                -- owner check. Retire display state, not the private solve.
++                painted,mapRoute,travelDetail=nil,nil,nil
++                routeStatus=steadyStatus("position",d.origin.map)
++                hide()
++                return
++            end
++        end
++    else
++        clearLines(count+1)
++        frame:Show()
++    end
++    atomic.capture(painted,d)
+ end
+ 
+ -- A town waypoint near the other side of a wall is not an arrival if
+diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
+--- a/NQT/VendorIcons.lua
++++ b/NQT/VendorIcons.lua
+@@ -198,6 +198,10 @@
+ -- compact caption's font, text geometry and optional vendor classification.
+ local npcHealth={leases=setmetatable({},{__mode="k"}),hooks=setmetatable({},{__mode="k"}),
+     clears=setmetatable({},{__mode="k"})}
++function npcHealth.active()
++    return AT.db and AT.db.enabled~=false
++        and (active() or AT.db.friendlyNames==true) and safe(IsInInstance)==false
++end
+ local eventFrame,pollVisible,watching
+ local vendorPollRetry
+ local clickPool,clickElapsed,clickInUse={},0,0
+@@ -417,6 +421,9 @@
+ local function syncVendorEvents()
+     if not eventFrame then return end
+     local want=active()
++    local health=npcHealth.active()
++    local healthEvents={NAME_PLATE_UNIT_ADDED=true,NAME_PLATE_UNIT_REMOVED=true,
++        PLAYER_REGEN_DISABLED=true,PLAYER_TARGET_CHANGED=true,ZONE_CHANGED_NEW_AREA=true}
+     local d=AT.db
+     local pending=next(npcHealth.leases)~=nil or d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease or d.duplicateInteractIconLease or d.duplicateFriendIconLease)
+     local cursorWanted=d and d.enabled~=false and questCursorBuild() or next(questCursorReceipts)~=nil
+@@ -424,7 +431,7 @@
+         QUEST_ACCEPTED=true,QUEST_TURNED_IN=true,QUEST_REMOVED=true,PLAYER_TARGET_CHANGED=true}
+     for _,event in ipairs(vendorEvents) do
+         if event~="PLAYER_ENTERING_WORLD" then
+-            setVendorEvent(event,want or cursorWanted and shared[event] or event=="NAME_PLATE_UNIT_REMOVED" and (pendingInteraction~=nil or pendingFriend~=nil))
++            setVendorEvent(event,want or health and healthEvents[event] or cursorWanted and shared[event] or event=="NAME_PLATE_UNIT_REMOVED" and (pendingInteraction~=nil or pendingFriend~=nil))
+         end
+     end
+     for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","PLAYER_SOFT_FRIEND_CHANGED","PLAYER_SOFT_ENEMY_CHANGED"}) do
+@@ -453,7 +460,7 @@
+     -- Both cursor reads can be cold at login with vendor overlays off.
+     -- Keep the world-entry retry independent of the first read.
+     setVendorEvent("PLAYER_ENTERING_WORLD",want or pending or (pendingInteraction~=nil or pendingFriend~=nil) or d and d.enabled~=false)
+-    setVendorEvent("PLAYER_REGEN_ENABLED",want or pending or (pendingInteraction~=nil or pendingFriend~=nil) or duplicateSupported or cursorWanted or clickInUse>0)
++    setVendorEvent("PLAYER_REGEN_ENABLED",want or health or pending or (pendingInteraction~=nil or pendingFriend~=nil) or duplicateSupported or cursorWanted or clickInUse>0)
+     setVendorEvent("CVAR_UPDATE",duplicateSupported or (pendingInteraction~=nil or pendingFriend~=nil) or cursorWanted)
+ end
+ local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
+@@ -1717,48 +1724,76 @@
+     local m,original=cursorMember(mixin,"OnUnitCleared")
+     if not (g and type(get)=="function" and c and type(clear)=="function" and m and type(original)=="function"
+         and eq(plate,"driverFrame",driver) and eq(plate,"unitFrameTemplate","NamePlateUnitFrameTemplate")
+-        and eq(plate,"UnitFrame",stock) and eq(plate,"GetUnit",get) and eq(plate,"ClearUnit",clear)
++        and eq(plate,"UnitFrame",stock) and eq(plate,"ClearUnit",clear)
+         and safe(stock.GetParent,stock)==plate) then return end
++    local read,public=cursorMember(plate,"GetUnit")
++    if not read or public~=nil and public~=get then return end
+     local method=type(AT.NQTNativeStockClearMethod)=="function" and AT.NQTNativeStockClearMethod(stock,original)
+     if type(method)~="function" or expected and expected~=method or not eq(stock,"OnUnitCleared",method) then return end
+     if type(issecurevariable)=="function" and (safe(issecurevariable,plate,"UnitFrame")~=true
+         or safe(issecurevariable,stock,"OnUnitCleared")~=true) then return end
++    if not eq(stock,"unit",unit) then return end
++    if public==nil then
++        -- Same exact attached child fallback already accepted by
++        -- stockBindingState; a secret/replaced getter remains rejected.
++        local tokenKnown,rawToken=cursorMember(plate,"unitToken")
++        if not tokenKnown or rawToken~=nil and rawToken~=unit then return end
++        if unit==nil or stockBindingState(plate,unit)==true then return original,method end
++        return
++    end
+     local ok,value=pcall(get,plate)
+-    if ok and plain(value) and value==unit and eq(stock,"unit",unit) then return original,method end
++    if ok and plain(value) and value==unit then return original,method end
+ end
+ function npcHealth.parts(plate,stock,visit)
+     -- Exact pinned native XML: stock name is a distinct sibling of the
+     -- HealthBarsContainer and PlayerLevelDiffFrame. Never mute the plate,
+     -- stock name, raid/quest/soft cursor or arbitrary foreign child here.
+-    local name=field(stock,"name")
+-    if type(name)~="table" or safe(name.GetParent,name)~=stock then return end
+-    local group,level=field(stock,"HealthBarsContainer"),field(stock,"PlayerLevelDiffFrame")
+-    local bar
+-    if type(group)=="table" and group~=name and safe(group.GetParent,group)==stock and cursorEditable(group) then
+-        if visit(group) then return group end
+-        bar=field(group,"healthBar")
+-        if type(bar)=="table" and bar~=name and safe(bar.GetParent,bar)==group and cursorEditable(bar) then
+-            if visit(bar) then return bar end
+-            -- Native OnLoad reparents this explicit ignore-parent-alpha
+-            -- selection texture to the exact health bar (not quest art).
+-            local highlight=field(stock,"selectionHighlight")
+-            if type(highlight)=="table" and safe(highlight.GetParent,highlight)==bar
+-                and safe(highlight.GetObjectType,highlight)=="Texture" and cursorEditable(highlight,true)
+-                and visit(highlight) then return highlight end
+-        end
+-    end
+-    if type(level)=="table" and level~=name and safe(level.GetParent,level)==stock and cursorEditable(level) then
+-        if visit(level) then return level end
+-        -- The exact native level badge has these two named art children.
+-        for _,key in ipairs({"playerLevelDiffText","playerLevelDiffIcon"})do
+-            local child=field(level,key)
+-            if type(child)=="table" and child~=name and safe(child.GetParent,child)==level
+-                and cursorEditable(child,true) and visit(child) then return child end
++    local nameRead,name=cursorMember(stock,"name")
++    if not nameRead or name~=nil and (type(name)~="table" or safe(name.GetParent,name)~=stock) then return end
++    local function attached(part,parent)
++        return type(part)=="table" and part~=name and safe(part.GetParent,part)==parent
++    end
++    local function texture(part,parent,ignoreOnly)
++        if attached(part,parent) and safe(part.GetObjectType,part)=="Texture"
++            and (not ignoreOnly or safe(part.IsIgnoringParentAlpha,part)==true)
++            and cursorEditable(part,true) and visit(part) then return part end
++    end
++    local group=field(stock,"HealthBarsContainer")
++    if attached(group,stock) then
++        -- A native group may be inaccessible to visual writers while an
++        -- exact named child is ordinary and editable. Never write the
++        -- protected group merely to reach that independent child.
++        if cursorEditable(group) and visit(group) then return group end
++        local bar=field(group,"healthBar")
++        if attached(bar,group) then
++            if cursorEditable(bar) and visit(bar) then return bar end
++            local found=texture(field(stock,"selectionHighlight"),bar,false)
++            if found then return found end
++            -- Pinned native XML exposes these exact health-art textures.
++            -- Independently suppress only an explicitly ignore-parent-alpha
++            -- piece; ordinary parent-following art needs no additional lease.
++            for _,key in ipairs({"barTexture","bgTexture","selectedBorder"})do
++                found=texture(field(bar,key),bar,true)
++                if found then return found end
++            end
++        end
++    end
++    -- Retail-derived Classic layout also exposes the distinct native
++    -- LevelFrame.LevelText beside the health bar.
++    for _,key in ipairs({"PlayerLevelDiffFrame","LevelFrame"})do
++        local level=field(stock,key)
++        if attached(level,stock) then
++            if cursorEditable(level) and visit(level) then return level end
++            local children=key=="LevelFrame" and {"LevelText"} or {"playerLevelDiffText","playerLevelDiffIcon"}
++            for _,childKey in ipairs(children)do
++                local child=field(level,childKey)
++                if attached(child,level) and cursorEditable(child,true) and visit(child) then return child end
++            end
+         end
+     end
+ end
+ function npcHealth.npc(token,plate,guid)
+-    return compactActive() and safe(IsInInstance)==false and combatKnown()
++    return npcHealth.active() and combatKnown()
+         and type(guid)=="string" and guid:match("^Creature%-")~=nil
+         and safe(UnitGUID,token)==guid and safe(UnitExists,token)==true
+         and safe(UnitIsPlayer,token)==false and safe(UnitPlayerControlled,token)==false
+@@ -1909,7 +1944,6 @@
+     local base,driver=NamePlateBaseMixin,NamePlateDriverFrame
+     local current=type(base)=="table" and plain(base) and type(driver)=="table" and plain(driver)
+         and field(plate,"driverFrame")==driver and type(field(base,"GetUnit"))=="function"
+-        and field(plate,"GetUnit")==field(base,"GetUnit")
+         and field(plate,"unitFrameTemplate")=="NamePlateUnitFrameTemplate" and type(stock)=="table"
+     if not current then return false end
+     -- Exact stock path does not fall back to unowned generic health masks
+@@ -2636,6 +2670,17 @@
+         for _,row in pairs(independentRaid)do if row.marker then row.marker:Hide() end end
+         return
+     end
++    -- Native health-only styling does not depend on caption construction,
++    -- vendor discovery or the vendor icon setting when Friendly Names
++    -- remains selected. Continue to reject unknown native ownership.
++    local exactHealthByToken={}
++    if compactActive() or npcHealth.active() then
++        for token,e in pairs(nameEntries) do
++            local guid=safe(UnitGUID,token)
++            if npcHealth.npc(token,e.plate,guid) then e.guid=guid end
++            exactHealthByToken[token]=npcHealth.scan(e.plate,token,guid,healthSeen)
++        end
++    end
+     if compactActive() then
+         local size=number(AT.db.friendlyNPCNameSize,7,24,10)
+         local get=C_CVar and C_CVar.GetCVar or GetCVar
+@@ -2672,7 +2717,7 @@
+                 end
+                 if type(guid)=="string" then e.guid=guid end
+                 local candidates={}
+-                local exactHealth=friendly and npcHealth.scan(e.plate,token,guid,healthSeen)
++                local exactHealth=friendly and exactHealthByToken[token]
+                 local bar=friendly and stockHealthRegions(e.plate) or nil
+                 local raidRow,raidCaption
+                 local name=stockNameRegion(e,candidates,true)
+@@ -2931,7 +2976,7 @@
+     return true
+ end
+ local function update(token)
+-    if not active() or not tokenOK(token) then return false end
++    if not (active() or npcHealth.active()) or not tokenOK(token) then return false end
+     local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
+     if not plate or safe(plate.IsForbidden,plate)~=false or plate.IsVisible and safe(plate.IsVisible,plate)~=true
+         or stockBindingState(plate,token)~=true then return false end
+@@ -2939,7 +2984,7 @@
+     -- replacement is not a vendor. Also invalidate that owner's retries.
+     local cached=plateCache[plate]
+     if cached and cached.token and cached.token~=token then clear(cached.token) end
+-    if compactActive() then
++    if compactActive() or npcHealth.active() then
+         local eligible,guid=isNPC(token,true)
+         if eligible then
+             local name=textOnly(safe(UnitName,token))
+@@ -2997,7 +3042,7 @@
+ local function added(token)
+     if not tokenOK(token) then return end
+     clear(token)
+-    if not active() then return end
++    if not (active() or npcHealth.active()) then return end
+     -- A positively identified player cannot be a vendor or NPC label.
+     -- Still evict a stale pooled NPC owner if the native anchor was recycled.
+     -- This avoids two retry timers per player when a crowd comes into view.
+@@ -3012,10 +3057,10 @@
+     update(token)
+     if C_Timer and C_Timer.After then
+         nativeAfter(.35,function()
+-            if epochs[token]~=generation or not active() then return end
++            if epochs[token]~=generation or not (active() or npcHealth.active()) then return end
+             if not update(token) and overlays[token] then clear(token);return end
+             nativeAfter(1,function()
+-                if epochs[token]==generation and active() then update(token) end
++                if epochs[token]==generation and (active() or npcHealth.active()) then update(token) end
+             end)
+         end)
+     end
+@@ -3088,7 +3133,7 @@
+     if queueQuestCursor then queueQuestCursor() end
+     for token in pairs(epochs) do clear(token) end
+     syncVendorEvents()
+-    if not active() or not C_NamePlate then
++    if not (active() or npcHealth.active()) or not C_NamePlate then
+         syncCompactNames()
+         if syncClickButtons and clickInUse>0 then syncClickButtons() end
+         syncVendorEvents()
 diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
 --- a/NQT/WorldRoute.lua
 +++ b/NQT/WorldRoute.lua
-@@ -582,7 +582,28 @@
+@@ -578,7 +578,57 @@
+     return good
+ end
+ 
+-local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds)
++-- Native region setters normally return nil. Retry a transient refusal
++-- once, on this same region. Permanent failures still withdraw the overlay.
++function stockChartInk.write(r,fn,...)
++    local ok,result=pcall(fn,r,...)
++    if ok and result~=false then return end
++    if fn(r,...)==false then error("world route stroke refused") end
++end
++function stockChartInk.reveal(r)
++    stockChartInk.write(r,r.Show)
++    if r.IsShown and r:IsShown()~=true then
++        r:Show()
++        if r:IsShown()~=true then error("world route stroke hidden") end
++    end
++end
++-- Only sample during a dry-graph handoff, never on an unchanged
++-- contour or an ordinary leading trim. The walking owner remains
++-- responsible for certifying the path and segment.
++function stockChartInk.guardBody(path)
++    if not path.current71542Graph or lines.guard then return end
++    local x,y,z,w=call(UnitPosition,"player")
++    lines.guard={x,y,z,w,UnitPosition,C_Map,AT.CheckPublishedDryWalk,AT.GetBundledWalkingAPI}
++end
++function stockChartInk.sameBody(g)
++    local x,y,z,w=call(UnitPosition,"player")
++    return finite(x) and finite(y) and finite(z) and finite(w)
++        and x==g[1] and y==g[2] and z==g[3] and w==g[4]
++        and UnitPosition==g[5] and C_Map==g[6] and AT.CheckPublishedDryWalk==g[7]
++        and AT.GetBundledWalkingAPI==g[8]
++end
++function stockChartInk.newPair()
++    local function acquire(layer)
++        local ok,r=pcall(overlay.CreateLine,overlay,nil,layer)
++        if not ok or not r then r=assert(overlay:CreateLine(nil,layer)) end
++        r:Hide()
++        return r
++    end
++    local region=lines.partial or acquire("OVERLAY")
++    lines.partial=region
++    region.autoTrackGlow=acquire("ARTWORK")
++    lines.partial=nil
++    return region
++end
++function stockChartInk.retire(used)
++    for i=used+1,#lines do
++        local hidden=lines[i]
++        if hidden.nqtShown then
++            hidden:Hide();hidden.autoTrackGlow:Hide();hidden.nqtShown=false
++        end
++    end
++end
++local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
      local x,y,u,v=clip(ax,ay,bx,by,bounds)
      if not x or (controller and x==u and y==v)
          or not controller and (math.abs(x-u)+math.abs(y-v))<.00001 then return false end
-+    local style=waypoint=="direct_bearing" and 6 or waypoint=="layer_advisory" and 5 or waypoint=="city_approach" and 4 or waypoint and 3 or turnIn and 2 or 1
-+    local a,b,c,d=x*w,-y*h,u*w,-v*h
-     local region=lines[i]
-+    -- A leading edge can retire while every later edge stays in place.
-+    -- Find the retained end once near the head, then try that same
-+    -- offset in constant time. Only unconsumed slots on this canvas
-+    -- may swap. The normal checks below still apply both exact anchors.
-+    if i==1 then lines.shift=nil end
-+    if region and region.nqtShown and (region.nqtEndX~=c or region.nqtEndY~=d) then
-+        local shift=lines.shift
-+        local last=shift or (i<=3 and 8 or 0)
-+        for delta=shift or 1,last do
-+            local nextLine=lines[i+delta]
-+            if not nextLine or not nextLine.nqtShown then break end
-+            if nextLine.nqtEndX==c and nextLine.nqtEndY==d and nextLine.nqtStyle==style
-+                and nextLine.nqtScale==artScale then
-+                lines[i+delta],lines[i]=region,nextLine
-+                lines.shift,region=delta,nextLine
-+                break
-+            end
+@@ -589,7 +639,7 @@
+     -- Find the retained end once near the head, then try that same
+     -- offset in constant time. Only unconsumed slots on this canvas
+     -- may swap. The normal checks below still apply both exact anchors.
+-    if i==1 then lines.shift=nil end
++    if i==1 then lines.shift,lines.spare=nil,1 end
+     if region and region.nqtShown and (region.nqtEndX~=c or region.nqtEndY~=d) then
+         local shift=lines.shift
+         local last=shift or (i<=3 and 8 or 0)
+@@ -604,53 +654,69 @@
+             end
+         end
+     end
++    if path and region and region.nqtShown then
++        -- Only the freshly projected leading start is allowed to move
++        -- on a live stroke. This keeps progress cheap on a stable walk.
++        -- All other unequal geometry is built on a hidden spare pair.
++        local trim=i==1 and lines.walkPath==path
++        if region.nqtScale~=artScale or region.nqtStyle~=style
++            or region.nqtEndX~=c or region.nqtEndY~=d
++            or not trim and (region.nqtX~=a or region.nqtY~=b) then
++            stockChartInk.guardBody(path)
++            local spare=math.max(i+1,lines.spare)
++            while lines[spare] and lines[spare].nqtShown do spare=spare+1 end
++            lines.spare=spare+1
++            local replacement=lines[spare] or stockChartInk.newPair()
++            lines[spare],lines[i]=region,replacement
++            region=replacement
 +        end
 +    end
++    if path and (not region or not region.nqtShown) then stockChartInk.guardBody(path) end
      if not region then
-         local glow=overlay:CreateLine(nil,"ARTWORK")
-         region=overlay:CreateLine(nil,"OVERLAY")
-@@ -595,7 +616,6 @@
-         glow:SetThickness(4/artScale)
+-        local glow=overlay:CreateLine(nil,"ARTWORK")
+-        region=overlay:CreateLine(nil,"OVERLAY")
+-        region.autoTrackGlow=glow
++        region=stockChartInk.newPair()
+         lines[i]=region
+     end
+     local glow=region.autoTrackGlow
+     if region.nqtScale~=artScale then
+-        region:SetThickness(1.65/artScale)
+-        glow:SetThickness(4/artScale)
++        stockChartInk.write(region,region.SetThickness,1.65/artScale)
++        stockChartInk.write(glow,glow.SetThickness,4/artScale)
          region.nqtScale=artScale
      end
--    local style=waypoint=="direct_bearing" and 6 or waypoint=="layer_advisory" and 5 or waypoint=="city_approach" and 4 or waypoint and 3 or turnIn and 2 or 1
      if region.nqtStyle~=style then
          if style==6 then
-             region:SetColorTexture(.42,.65,.94,.78)
-@@ -620,7 +640,6 @@
+-            region:SetColorTexture(.42,.65,.94,.78)
+-            glow:SetColorTexture(.25,.40,.70,.01)
++            stockChartInk.write(region,region.SetColorTexture,.42,.65,.94,.78)
++            stockChartInk.write(glow,glow.SetColorTexture,.25,.40,.70,.01)
+         elseif style==5 then
+-            region:SetColorTexture(.75,.82,.89,.86)
+-            glow:SetColorTexture(.35,.40,.46,.04)
++            stockChartInk.write(region,region.SetColorTexture,.75,.82,.89,.86)
++            stockChartInk.write(glow,glow.SetColorTexture,.35,.40,.46,.04)
+         elseif style==4 then
+-            region:SetColorTexture(.82,.45,1,.96)
+-            glow:SetColorTexture(.60,.24,1,.35)
++            stockChartInk.write(region,region.SetColorTexture,.82,.45,1,.96)
++            stockChartInk.write(glow,glow.SetColorTexture,.60,.24,1,.35)
+         elseif style==3 then
+-            region:SetColorTexture(.25,.65,1,1)
+-            glow:SetColorTexture(.12,.43,1,.36)
++            stockChartInk.write(region,region.SetColorTexture,.25,.65,1,1)
++            stockChartInk.write(glow,glow.SetColorTexture,.12,.43,1,.36)
+         elseif style==2 then
+-            region:SetColorTexture(.32,1,.22,1)
+-            glow:SetColorTexture(.22,.85,.14,.29)
++            stockChartInk.write(region,region.SetColorTexture,.32,1,.22,1)
++            stockChartInk.write(glow,glow.SetColorTexture,.22,.85,.14,.29)
+         else
+-            region:SetColorTexture(1,.85,.13,1)
+-            glow:SetColorTexture(1,.64,.08,.34)
++            stockChartInk.write(region,region.SetColorTexture,1,.85,.13,1)
++            stockChartInk.write(glow,glow.SetColorTexture,1,.64,.08,.34)
+         end
+         region.nqtStyle=style
      end
      -- Existing lines usually retain all or most of their geometry. Avoid
      -- resetting native anchor points every refresh just to redraw them.
--    local a,b,c,d=x*w,-y*h,u*w,-v*h
      if a~=region.nqtX or b~=region.nqtY then
-         glow:SetStartPoint("TOPLEFT",canvas,a,b)
-         region:SetStartPoint("TOPLEFT",canvas,a,b)
+-        glow:SetStartPoint("TOPLEFT",canvas,a,b)
+-        region:SetStartPoint("TOPLEFT",canvas,a,b)
++        stockChartInk.write(glow,glow.SetStartPoint,"TOPLEFT",canvas,a,b)
++        stockChartInk.write(region,region.SetStartPoint,"TOPLEFT",canvas,a,b)
+         region.nqtX,region.nqtY=a,b
+     end
+     if c~=region.nqtEndX or d~=region.nqtEndY then
+-        glow:SetEndPoint("TOPLEFT",canvas,c,d)
+-        region:SetEndPoint("TOPLEFT",canvas,c,d)
++        stockChartInk.write(glow,glow.SetEndPoint,"TOPLEFT",canvas,c,d)
++        stockChartInk.write(region,region.SetEndPoint,"TOPLEFT",canvas,c,d)
+         region.nqtEndX,region.nqtEndY=c,d
+     end
+-    if not region.nqtShown then
++    if not path and not region.nqtShown then
+         glow:Show();region:Show();region.nqtShown=true
+     end
+     return true
+@@ -897,6 +963,7 @@
+         end
+     end
+     if lines then
++        lines.walkPath,lines.revoked,lines.guard=nil,true,nil
+         for _,line in ipairs(lines) do
+             if line.nqtShown then
+                 call(line.Hide,line)
+@@ -4430,6 +4497,7 @@
+     legend:ClearAllPoints()
+     legend:SetPoint("TOP",canvas,"TOPLEFT",w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
+     local used,x,y,text=0
++    lines.revoked,lines.revealed,lines.guard=nil,nil,nil
+     local clippedStrokes
+     local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
+         and walk and #snapshot.path.waypoints<=128 and snapshot.selected and snapshot.selected.map==id
+@@ -4862,7 +4930,7 @@
+         local headX,headY,tailX,tailY
+         local function flush()
+             if headX then
+-                if line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint) then
++                if line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint,nil,path) then
+                     used=used+1
+                     clippedStrokes=nil
+                 elseif watchClipped and used==0 then
+@@ -4891,7 +4959,7 @@
+                     flush()
+                     local sx,sy=startX+(u-startX)*.25,startY+(v-startY)*.25
+                     local tx,ty=startX+(u-startX)*.75,startY+(v-startY)*.75
+-                    if line(used+1,w,h,sx,sy,tx,ty,turnIn,artScale,"layer_advisory") then used=used+1 end
++                    if line(used+1,w,h,sx,sy,tx,ty,turnIn,artScale,"layer_advisory",nil,path) then used=used+1 end
+                 elseif u~=startX or v~=startY then
+                     if layered then flush() end
+                     local extends=false
+@@ -4983,6 +5051,19 @@
+             text=(waypoint and "WAYPOINT" or turnIn and (provenance=="recorded NPC location" and "RECORDED TURN-IN NPC" or "TURN-IN LOCATION") or guide and "QUEST START" or "QUEST OBJECTIVE").."  |  PLANNING WALKING ROUTE"
+         end
+     end
++    if walk then
++        -- All anchors are ready. Show the complete new set before the
++        -- final owner checks and retirement of the old visible strokes.
++        for i=1,used do
++            local r=lines[i]
++            if not r.nqtShown then
++                r.nqtShown=true -- include both parts in error cleanup
++                stockChartInk.reveal(r.autoTrackGlow)
++                stockChartInk.reveal(r)
++                r.nqtShown,lines.revealed=true,true
++            end
++        end
++    end
+     if edgeScope and edgeScope.used and not edgeScope.finish() then
+         suspendWorldProjection("OpenMap boundary witness changed")
+         return
+@@ -5084,12 +5165,7 @@
+             return
+         end
+     end
+-    for i=used+1,#lines do
+-        local hidden=lines[i]
+-        if hidden.nqtShown then
+-            hidden:Hide();hidden.autoTrackGlow:Hide();hidden.nqtShown=false
+-        end
+-    end
++
+     text=status=="cave_staging" and "CAVE STAGING POINT  |  INDOOR ROUTE UNAVAILABLE" or flight or text
+     if not earlyLegend then legend:SetText(text or "") end
+     if zeroAuto and not pad and walk and status=="routed" then
+@@ -5219,6 +5295,32 @@
+     else
+         stockChartInk.paint=nil
+     end
++    if walk and lines.revealed then
++        if directStockPin then
++            local p,o,raw=call(AT.GetSelectedUserWaypoint)
++            if not (clean(o) and o==nil and finite(raw) and raw==directStockPin.map
++                and sameTravelPoint(p,snapshot.selected)
++                and (layered and call(AT.IsCavePathCurrent,snapshot.path)==true
++                    or not layered and call(AT.DoesPublishedWaypointMatch,snapshot.path,o,raw)==true)) then
++                suspendWorldProjection("waypoint changed during stroke handoff")
++                return
++            end
++        end
++        if lines.guard and not stockChartInk.sameBody(lines.guard) then
++            suspendWorldProjection("walking position changed during stroke handoff")
++            return
++        end
++        if snapshot.path.current71542Graph and nav==quest then
++            local current,source=call(AT.GetWalkingNavigationID)
++            if not finite(current) or current~=nav or not clean(source) or source~=kind then
++                suspendWorldProjection("route owner changed during stroke handoff")
++                return
++            end
++        end
++    end
++    if lines.revoked then suspendWorldProjection("world route withdrawn during paint");return end
++    lines.walkPath=walk and snapshot.path or nil
++    stockChartInk.retire(used)
+     local mute=quest==5863 and kind=="selected" and walk and not (pad or m or stitch or ownCanvas)
+         and call(AT.IsDunemaulDisplayMuted,snapshot.path)==true or false
+     if mute~=(overlay.nqtDunemaulMuted==true) then
