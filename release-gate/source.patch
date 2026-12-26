@@ -1,348 +1,638 @@
 diff --git a/NQT/FriendlyDisplay.lua b/NQT/FriendlyDisplay.lua
 --- a/NQT/FriendlyDisplay.lua
 +++ b/NQT/FriendlyDisplay.lua
-@@ -635,8 +635,39 @@
+@@ -635,20 +635,41 @@
      local readable,childUnit=ordinaryField(stock,"unit")
      return ok and plain(unit) and unit==u and readable and childUnit==u
  end
-+-- Exact stock health visual: native name is a separate sibling, not
-+-- a child of the health bar. No anonymous/foreign art is inferred.
-+local function stockBarOnly(plate,stock)
-+    local ok,group=ordinaryField(stock,"HealthBarsContainer")
-+    if not ok or type(group)~="table" then return end
-+    local known,bar=ordinaryField(group,"healthBar")
-+    local nameOK,name=ordinaryField(stock,"name")
-+    if not known or type(bar)~="table" or not nameOK or type(name)~="table"
-+        or safe(group.GetParent,group)~=stock or safe(bar.GetParent,bar)~=group
-+        or safe(name.GetParent,name)~=stock or not regionWritable(plate,group)
-+        or not regionWritable(plate,bar) then return end
-+    return bar
+--- Exact stock health visual: native name is a separate sibling, not
+--- a child of the health bar. No anonymous/foreign art is inferred.
+-local function stockBarOnly(plate,stock)
+-    local ok,group=ordinaryField(stock,"HealthBarsContainer")
+-    if not ok or type(group)~="table" then return end
+-    local known,bar=ordinaryField(group,"healthBar")
+-    local nameOK,name=ordinaryField(stock,"name")
+-    if not known or type(bar)~="table" or not nameOK or type(name)~="table"
+-        or safe(group.GetParent,group)~=stock or safe(bar.GetParent,bar)~=group
+-        or safe(name.GetParent,name)~=stock or not regionWritable(plate,group)
+-        or not regionWritable(plate,bar) then return end
+-    return bar
+-end
+-local function barOnlyWanted(plate,u,guid,region)
++-- Current Blizzard UpdateShowOnlyName names these exact children. All
++-- parent/field/ordinary checks are independent: an unavailable aura frame
++-- cannot prevent suppression of a known health/level visual, or vice versa.
++local nativeOnly={}
++nativeOnly.fields={"AurasFrame","ClassificationFrame","RaidTargetFrame","PlayerLevelDiffFrame"}
++nativeOnly.nested={{"HealthBarsContainer","healthBar"},{"CastBarsContainer","castBar"}}
++nativeOnly.leases=setmetatable({},{__mode="k"})
++function nativeOnly.name(plate,stock)
++    local ok,name=ordinaryField(stock,"name")
++    if ok and type(name)=="table" and safe(name.GetParent,name)==stock
++        and regionWritable(plate,name) then return name end
++end
++function nativeOnly.each(plate,stock,visit)
++    local name=nativeOnly.name(plate,stock)
++    if not name then return end -- prove the native name is a separate direct sibling
++    for _,keys in ipairs(nativeOnly.nested) do
++        local ok,group=ordinaryField(stock,keys[1])
++        if ok and type(group)=="table" and group~=name and safe(group.GetParent,group)==stock
++            and regionWritable(plate,group) then
++            local known,child=ordinaryField(group,keys[2])
++            if known and type(child)=="table" and child~=name and safe(child.GetParent,child)==group
++                and regionWritable(plate,child) then
++                if visit(child) then return child end
++            end
++        end
++    end
++    for _,key in ipairs(nativeOnly.fields) do
++        local ok,child=ordinaryField(stock,key)
++        if ok and type(child)=="table" and child~=name and safe(child.GetParent,child)==stock
++            and regionWritable(plate,child) then
++            if visit(child) then return child end
++        end
++    end
++end
++function nativeOnly.stock(plate,u,guid)
+     local d=AT.db
+     if not (d and friendOn() and outdoor() and d.friendlyNames==true
+         and d.friendlyNameSize~=0 and d.friendlyBars~=true and combatKnown()
+@@ -660,14 +681,73 @@
+     if not ok or type(stock)~="table" or not regionWritable(plate,stock) then return end
+     local receipt=stockClearHooks[stock]
+     if not exactStockClear(plate,stock,u,receipt) and not exactStockClear(plate,stock,u,nil) then return end
+-    local bar=stockBarOnly(plate,stock)
+-    if bar and (not region or bar==region) then return bar end
++    local name=nativeOnly.name(plate,stock)
++    if name then return stock,name end
 +end
 +local function barOnlyWanted(plate,u,guid,region)
-+    local d=AT.db
-+    if not (d and friendOn() and outdoor() and d.friendlyNames==true
-+        and d.friendlyNameSize~=0 and d.friendlyBars~=true and combatKnown()
-+        and type(guid)=="string" and guid~="" and available(plate)
-+        and safe(nameplate.GetNamePlateForUnit,u)==plate and safe(UnitGUID,u)==guid
-+        and safe(UnitIsUnit,u,"player")==false and safe(UnitCanAttack,"player",u)==false
-+        and friendly(u) and not otherFaction(u) and stockBindingState(plate,u)==true) then return end
-+    local ok,stock=ordinaryField(plate,"UnitFrame")
-+    if not ok or type(stock)~="table" or not regionWritable(plate,stock) then return end
-+    local receipt=stockClearHooks[stock]
-+    if not exactStockClear(plate,stock,u,receipt) and not exactStockClear(plate,stock,u,nil) then return end
-+    local bar=stockBarOnly(plate,stock)
-+    if bar and (not region or bar==region) then return bar end
++    local stock=nativeOnly.stock(plate,u,guid)
++    if stock then return nativeOnly.each(plate,stock,function(part)return part==region end) end
 +end
++-- A fallback native name lease uses ordinary font and color receipts only.
++-- Never overwrite the font path or flags with a guessed value. Restoration
++-- is conditional on the exact original attachment and our last applied tuple.
++function nativeOnly.font(name)
++    local known,fn=ordinaryField(name,"GetFont")
++    if not known or type(fn)~="function" then return end
++    local ok,path,size,flags=pcall(fn,name)
++    if ok and plain(path) and plain(size) and plain(flags) and type(path)=="string"
++        and path~="" and finite(size) and size>0 and type(flags)=="string" then return {path,size,flags} end
++end
++function nativeOnly.color(name)
++    local known,fn=ordinaryField(name,"GetTextColor")
++    if not known or type(fn)~="function" then return end
++    local ok,r,g,b,a=pcall(fn,name)
++    if ok and plain(r) and plain(g) and plain(b) and plain(a)
++        and finite(r) and finite(g) and finite(b) and finite(a) then return {r,g,b,a} end
++end
++function nativeOnly.same(a,b)
++    if not a or not b or #a~=#b then return false end
++    for i=1,#a do
++        if a[i]~=b[i] and not (finite(a[i]) and finite(b[i]) and math.abs(a[i]-b[i])<=.00001) then return false end
++    end
++    return true
++end
++function nativeOnly.write(name,key,tuple,reader)
++    if not tuple then return false end
++    local known,fn=ordinaryField(name,key)
++    if not known or type(fn)~="function" then return false end
++    local before=reader(name)
++    if not before then return false end
++    local ok,result=pcall(fn,name,unpack(tuple))
++    local after=reader(name)
++    if ok and plain(result) and result~=false and nativeOnly.same(after,tuple) then return true end
++    -- A declined native setter might still have changed ordinary artwork.
++    -- Restore the pre-call tuple only when the new tuple is readable.
++    if after and not nativeOnly.same(before,after) then pcall(fn,name,unpack(before)) end
++    return false
++end
++function nativeOnly.restore(stock,cleared)
++    local row=nativeOnly.leases[stock]
++    if not row then return end
++    local name=row.name
++    if nativeOnly.name(row.plate,stock)~=name or not combatKnown() then return end
++    if not cleared and restoreIdentity(name,row)~=true then
++        if restoreIdentity(name,row)==false then nativeOnly.leases[stock]=nil end
++        return
++    end
++    if row.appliedFont and nativeOnly.same(nativeOnly.font(name),row.appliedFont) then
++        if not nativeOnly.write(name,"SetFont",row.originalFont,nativeOnly.font) then return end
++    end
++    if row.appliedColor and nativeOnly.same(nativeOnly.color(name),row.appliedColor) then
++        if not nativeOnly.write(name,"SetTextColor",row.originalColor,nativeOnly.color) then return end
++    end
++    nativeOnly.leases[stock]=nil
+ end
  local function nativeStockArtwork(stock,region)
      if stock==region then return true end
-+    local parentOK,plate=ordinaryField(stock,"GetParent")
-+    local p=parentOK and safe(plate,stock)
-+    if p and stockBarOnly(p,stock)==region then return true end
+     local parentOK,plate=ordinaryField(stock,"GetParent")
+     local p=parentOK and safe(plate,stock)
+-    if p and stockBarOnly(p,stock)==region then return true end
++    if p and nativeOnly.each(p,stock,function(part)return part==region end) then return true end
      local ok,parent=ordinaryField(region,"GetParent")
      if not ok or safe(parent,region)~=stock then return false end
      for _,k in ipairs(nativeStockNameFields)do
-@@ -652,13 +683,19 @@
+@@ -683,8 +763,12 @@
      if not exactStockClear(plate,stock,nil,receipt) then return end
      local f=pools[plate]
      local u=f and f.owner
--    if not token(u) or visual[u]~=f or f.plate~=plate or type(f.guid)~="string" or f.guid=="" then return end
-+    local direct=stockBarOnly(plate,stock)
-+    local directLease=direct and mask[direct]
-+    if not token(u) or visual[u]~=f or f.plate~=plate or type(f.guid)~="string" or f.guid=="" then
-+        if not directLease or not directLease.barOnly or directLease.plate~=plate then return end
-+        u=directLease.u
-+    end
-     local owner=maskedByUnit[u]
-     if not owner then return end
-     local function release(region)
-         if not region or not nativeStockArtwork(stock,region) then return end
-         local s=mask[region]
--        if not s or s.u~=u or s.plate~=plate or s.guid~=f.guid or s.nativeStock~=stock
-+        if not s or s.u~=u or s.plate~=plate or s.nativeStock~=stock
-+            or (not s.barOnly and (not f or s.guid~=f.guid))
-             or not regionWritable(plate,region) then return end
-         local a=safe(region.GetAlpha,region)
-         if not finite(a) then return end
-@@ -669,6 +706,7 @@
+-    local direct=stockBarOnly(plate,stock)
+-    local directLease=direct and mask[direct]
++    nativeOnly.restore(stock,true)
++    local directLease
++    nativeOnly.each(plate,stock,function(part)
++        local lease=mask[part]
++        if lease and lease.barOnly and lease.plate==plate then directLease=lease;return true end
++    end)
+     if not token(u) or visual[u]~=f or f.plate~=plate or type(f.guid)~="string" or f.guid=="" then
+         if not directLease or not directLease.barOnly or directLease.plate~=plate then return end
+         u=directLease.u
+@@ -706,7 +790,7 @@
          mask[region]=nil;owner[region]=nil
      end
      release(stock)
-+    release(direct)
+-    release(direct)
++    nativeOnly.each(plate,stock,function(part)release(part)end)
      for _,k in ipairs(nativeStockNameFields)do
          local ok,region=ordinaryField(stock,k)
          if ok and plain(region) and type(region)=="table" then release(region) end
-@@ -749,6 +787,12 @@
- local function keepFriendlyMasked(self,alpha)
-     local s=mask[self]
-     if not s or applying==self or not plain(alpha) or not finite(alpha) or alpha<=0 then return end
-+    if s.barOnly then
-+        if barOnlyWanted(s.plate,s.u,s.guid,self) then
-+            s.alpha=alpha;writeAlpha(self,0)
-+        elseif plain(alpha) and finite(alpha) then unmask(self) end
-+        return
-+    end
-     local f=visual[s.u]
-     -- A stock alpha setter can run many times per frame. Use
-     -- the exact overlay ownership already classified at events.
-@@ -814,7 +858,7 @@
-     end
-     return true
- end
--local function hideArt(region,plate,u)
-+local function hideArt(region,plate,u,barGuid)
-     if not plain(region) or type(region)~="table" or region==plate
-         or not regionWritable(plate,region) or type(region.SetAlpha)~="function"
-         or stockBindingState(plate,u)~=true then return end
-@@ -838,7 +882,8 @@
-     if old and (old.u~=u or old.plate~=plate) then unmask(region);old=nil end
-     local a=safe(region.GetAlpha,region)
-     if not finite(a) then return end
--    local row=old or {u=u,alpha=a,plate=plate,guid=visual[u] and visual[u].guid}
-+    local row=old or {u=u,alpha=a,plate=plate,guid=barGuid or visual[u] and visual[u].guid}
-+    if barGuid then row.barOnly=true end
-     if old and a==0 then
-         if rememberNativeStock(plate,u,region,row)~=false and ensureFriendlyHook(region,u,row.guid) then observerPaint(region) end
-         return
-@@ -861,7 +906,7 @@
- local function forgetPublicPaint(f)
+@@ -907,6 +991,14 @@
      f.publicHealth,f.publicHealthBar,f.publicHealthStock,f.publicHealthEpoch=nil,nil,nil,nil
  end
--local function clear(u)
-+local function clear(u,retireBar)
+ local function clear(u,retireBar)
++    if retireBar then
++        local plate=safe(nameplate.GetNamePlateForUnit,u)
++        local ok,stock
++        if plate then ok,stock=ordinaryField(plate,"UnitFrame") end
++        -- A removal may already have lost the binding; the exact native
++        -- pool-clear observer remains the authoritative restoration path.
++        if ok and stock then nativeOnly.restore(stock) end
++    end
      healthReturn[u]=nil
      current[u]=nil
      local f=visual[u]
-@@ -876,8 +921,12 @@
-     end
-     local owned=maskedByUnit[u]
-     if owned then
--        maskedByUnit[u]=nil
--        for region in pairs(owned) do unmask(region) end
-+        for region in pairs(owned) do
-+            local lease=mask[region]
-+            if retireBar or not lease or not lease.barOnly
-+                or not barOnlyWanted(lease.plate,u,lease.guid,region) then unmask(region) end
+@@ -1297,6 +1389,43 @@
+     if not ok or not plain(klass) then return end
+     return klass,klass==nil and plain(label) and plain(id) and label==nil and id==nil
+ end
++-- An ordinary empty nameplate class/name is not a secret receipt. A
++-- selected/hovered public alias can fill that cold value only when the
++-- current GUID and exact native plate/UnitIsUnit relationship both agree.
++-- Never borrow identity from a name, a restricted GUID/class, or a proxy
++-- that could be the player, an attackable unit, or a different faction.
++function nativeOnly.aliases(u,plate,guid,visit)
++    if type(guid)~="string" or guid=="" or not available(plate)
++        or not friendly(u) or otherFaction(u) or safe(UnitIsUnit,u,"player")~=false
++        or safe(UnitCanAttack,"player",u)~=false
++        or safe(nameplate.GetNamePlateForUnit,u)~=plate
++        or safe(UnitGUID,u)~=guid or stockBindingState(plate,u)~=true then return end
++    for _,alias in ipairs({"target","mouseover"}) do
++        if eligiblePlayer(alias) and safe(UnitIsUnit,alias,"player")==false
++            and safe(UnitIsFriend,"player",alias)==true
++            and safe(UnitCanAttack,"player",alias)==false and not otherFaction(alias)
++            and safe(UnitGUID,alias)==guid
++            and (safe(UnitIsUnit,u,alias)==true or safe(nameplate.GetNamePlateForUnit,alias)==plate) then
++            local proof=visit(alias)
++            if proof~=nil then return proof,alias end
 +        end
-+        if not next(owned) then maskedByUnit[u]=nil end
-     end
++    end
++end
++function nativeOnly.publicNameEmpty(u)
++    local seen=false
++    for _,method in ipairs({"UnitName","UnitFullName","GetUnitName"}) do
++        local fn=_G[method]
++        if plain(fn) and type(fn)=="function" then
++            seen=true
++            local ok,a,b
++            if method=="GetUnitName" then ok,a,b=pcall(fn,u,false) else ok,a,b=pcall(fn,u) end
++            if not ok or not plain(a) or not plain(b)
++                or a~=nil and (type(a)~="string" or a:find("%S"))
++                or b~=nil and (type(b)~="string" or b:find("%S")) then return false end
++        end
++    end
++    return seen
++end
+ local function onlyStockChild(stock,ok,...)
+     return ok and select("#",...)==1 and plain((...)) and (...)==stock
  end
- local function fontSize(v,enemy)
-@@ -1291,7 +1340,7 @@
-         and pools[p]==lease.frame and stockHealthFrame(u,p)==lease.stock
-         and not mask[lease.stock] and safe(lease.stock.GetAlpha,lease.stock)==lease.alpha and healthReturn[u]==lease
- end
--local function update(u,recovery,lostHealth,returnHealth)
-+local function updateOverlay(u,recovery,lostHealth,returnHealth)
-     if not combatKnown() then clear(u);return end
-     local plate=safe(nameplate.GetNamePlateForUnit,u)
-     if returnHealth and (plate~=returnHealth.base or not healthStillOwned(u,returnHealth)) then return end
-@@ -1432,6 +1481,31 @@
+@@ -1360,6 +1489,13 @@
+     local previous=pools[plate]
+     if previous and previous.owner and previous.owner~=u then clear(previous.owner) end
+     local klass,empty=readClass(source)
++    if style=="friend" and source==u and empty then
++        local found=nativeOnly.aliases(u,plate,guid,function(candidate)
++            local token=readClass(candidate)
++            if type(token)=="string" and token~="" then return token end
++        end)
++        if found then klass,empty=found,false end
++    end
+     if returnHealth and klass~=returnHealth.class then return end
+     if recovery and klass~=recovery.class then
+         if not empty then forgetRetry(u) end
+@@ -1385,7 +1521,14 @@
+     local wantedBars=style=="friend" and d.friendlyBars==true
+     local hideName=style=="friend" and d.friendlyNames==true and d.friendlyNameSize==0
+     local n=(style=="enemy" or d.friendlyNames==true and not hideName) and (nameText(source) or (source~=u and nameText(u)))
+-    local names=type(n)=="string" and n~=""
++    if style=="friend" and source==u and d.friendlyNames==true and not hideName
++        and (type(n)~="string" or not n:find("%S")) and nativeOnly.publicNameEmpty(u) then
++        n=nativeOnly.aliases(u,plate,guid,function(candidate)
++            local name=nameText(candidate)
++            if type(name)=="string" and name:find("%S") then return name end
++        end) or n
++    end
++    local names=type(n)=="string" and n:find("%S")~=nil
+     if not names and not wantedBars and not hideName then clear(u);return end
+     local f=attach(plate,wantedBars)
+     if not f then clear(u);return end
+@@ -1481,23 +1624,79 @@
      if style=="enemy" then maskEnemyName(plate,u) end
      return style
  end
-+local function syncBarOnly(u)
-+    local plate=safe(nameplate.GetNamePlateForUnit,u)
-+    local guid=safe(UnitGUID,u)
-+    local bar=barOnlyWanted(plate,u,guid)
-+    local owned=maskedByUnit[u]
-+    if owned then
-+        for region in pairs(owned) do
-+            local lease=mask[region]
-+            if lease and lease.barOnly and (region~=bar or lease.guid~=guid) then unmask(region) end
+-local function syncBarOnly(u)
++local function syncBarOnly(u,maintenance)
++    local activeVisual=visual[u]
++    local now=safe(GetTime)
++    if maintenance and activeVisual and finite(now) and activeVisual.nextNativeOnlyAudit
++        and now<activeVisual.nextNativeOnlyAudit then return end
++    if activeVisual then activeVisual.nextNativeOnlyAudit=finite(now) and now+2.5 or nil end
+     local plate=safe(nameplate.GetNamePlateForUnit,u)
+     local guid=safe(UnitGUID,u)
+-    local bar=barOnlyWanted(plate,u,guid)
++    local stock,name=nativeOnly.stock(plate,u,guid)
+     local owned=maskedByUnit[u]
+     if owned then
+         for region in pairs(owned) do
+             local lease=mask[region]
+-            if lease and lease.barOnly and (region~=bar or lease.guid~=guid) then unmask(region) end
+-        end
+-    end
+-    if bar then
+-        hideArt(bar,plate,u,guid)
+-        local lease,witness=mask[bar],hooks[bar]
++            if lease and lease.barOnly and (not stock or lease.guid~=guid
++                or not barOnlyWanted(plate,u,guid,region)) then unmask(region) end
 +        end
 +    end
-+    if bar then
-+        hideArt(bar,plate,u,guid)
-+        local lease,witness=mask[bar],hooks[bar]
-+        if lease and lease.barOnly and (not witness or not witness.accepted or not witness.observed
-+            or safe(bar.GetAlpha,bar)~=0) then unmask(bar) end
++    if not stock then
++        local ok,old
++        if plate then ok,old=ordinaryField(plate,"UnitFrame") end
++        if ok and old then nativeOnly.restore(old) end
++        return
 +    end
-+end
-+local function update(u,recovery,lostHealth,returnHealth)
-+    local style,lost=updateOverlay(u,recovery,lostHealth,returnHealth)
-+    -- A requested names-only health lease is independent of class/name
-+    -- overlay construction, and of parent-alpha inheritance.
-+    syncBarOnly(u)
-+    return style,lost
-+end
- local function updateHealth(u)
-     local f=visual[u]
-     if current[u]~="friend" or not f then return end
-@@ -1613,6 +1687,9 @@
-     syncEnemyNames()
-     syncRange(show and outside)
-     local d=AT.db
-+    for region,lease in pairs(mask) do
-+        if lease.barOnly and not barOnlyWanted(lease.plate,lease.u,lease.guid,region) then unmask(region) end
++    nativeOnly.each(plate,stock,function(part)
++        hideArt(part,plate,u,guid)
++        local lease,witness=mask[part],hooks[part]
+         if lease and lease.barOnly and (not witness or not witness.accepted or not witness.observed
+-            or safe(bar.GetAlpha,bar)~=0) then unmask(bar) end
+-    end
++            or safe(part.GetAlpha,part)~=0) then unmask(part) end
++    end)
++    local f=visual[u]
++    if current[u]=="friend" and f and f.plate==plate and f.guid==guid
++        and f.layout and f.layout.names and currentDrawable(f) then
++        nativeOnly.restore(stock)
++        -- Parent alpha isn't sufficient for independently drawn native labels.
++        -- Preserve existing name if no proved drawable replacement.
++        hideArt(name,plate,u)
++        return
++    end
++    -- Only a proved stock pool clear can authorize native font/color styling.
++    -- If class is unavailable, preserve native color rather than guessing.
++    local proof={guid=guid}
++    if rememberNativeStock(plate,u,name,proof)~=true then return end
++    local row=nativeOnly.leases[stock]
++    if row and (row.u~=u or row.guid~=guid or row.name~=name) then
++        -- An unresolved retired native owner cannot transfer its styling.
++        nativeOnly.restore(stock)
++        if nativeOnly.leases[stock] then return end
++        row=nil
++    end
++    row=row or {u=u,guid=guid,plate=plate,name=name}
++    local font=nativeOnly.font(name)
++    if font then
++        if not nativeOnly.same(font,row.appliedFont) then row.originalFont=font;row.appliedFont=nil end
++        local desired={font[1],fontSize(AT.db.friendlyNameSize,false),font[3]}
++        if not nativeOnly.same(font,desired) and nativeOnly.write(name,"SetFont",desired,nativeOnly.font) then
++            row.appliedFont=desired
++        end
++    end
++    local klass,empty=readClass(u)
++    if empty then
++        klass=nativeOnly.aliases(u,plate,guid,function(alias)
++            local token=readClass(alias)
++            if type(token)=="string" and token~="" then return token end
++        end)
++    end
++    local color=type(klass)=="string" and RAID_CLASS_COLORS and RAID_CLASS_COLORS[klass]
++    local original=nativeOnly.color(name)
++    if original and type(color)=="table" and finite(color.r) and finite(color.g) and finite(color.b) then
++        if not nativeOnly.same(original,row.appliedColor) then row.originalColor=original;row.appliedColor=nil end
++        local desired={color.r,color.g,color.b,original[4]}
++        if not nativeOnly.same(original,desired) and nativeOnly.write(name,"SetTextColor",desired,nativeOnly.color) then row.appliedColor=desired end
++    end
++    if row.appliedFont or row.appliedColor then nativeOnly.leases[stock]=row end
+ end
+ local function update(u,recovery,lostHealth,returnHealth)
+     local style,lost=updateOverlay(u,recovery,lostHealth,returnHealth)
+@@ -1690,9 +1889,12 @@
+     for region,lease in pairs(mask) do
+         if lease.barOnly and not barOnlyWanted(lease.plate,lease.u,lease.guid,region) then unmask(region) end
+     end
++    for stock,row in pairs(nativeOnly.leases) do
++        if nativeOnly.stock(row.plate,row.u,row.guid)~=stock then nativeOnly.restore(stock) end
 +    end
      local pending=hasNativeLease()
      setEvent("PLAYER_ENTERING_WORLD",any)
-     setEvent("PLAYER_REGEN_ENABLED",any or pending or restoreWork.first~=nil)
-@@ -1824,6 +1901,7 @@
+-    setEvent("PLAYER_REGEN_ENABLED",any or pending or restoreWork.first~=nil)
++    setEvent("PLAYER_REGEN_ENABLED",any or pending or restoreWork.first~=nil or next(nativeOnly.leases)~=nil)
+     setEvent("CVAR_UPDATE",outside and any or pending or any and next(cvarCold)~=nil)
+     setEvent("GROUP_ROSTER_UPDATE",friendlyHere)
+     setEvent("NAME_PLATE_UNIT_ADDED",show)
+@@ -1713,7 +1915,7 @@
+         waiting,waitingWork={},{}
+         for u in pairs(current) do clear(u) end
+         for region in pairs(mask) do unmask(region) end
+-        if restoreWork.first then setEvent("PLAYER_REGEN_ENABLED",true) end
++        if restoreWork.first or next(nativeOnly.leases) then setEvent("PLAYER_REGEN_ENABLED",true) end
+         scheduleMaintenance()
+         work()
+         return
+@@ -1901,7 +2103,7 @@
              elseif style=="enemy" then syncEnemyBadge(f,style,source,u);maskEnemyName(p,u)
              elseif not auditFriendlyMask(f,p,u,false) then clear(u);enqueue(u,true,true) end
          end
-+        syncBarOnly(u)
+-        syncBarOnly(u)
++        syncBarOnly(u,true)
          if node==stop then break end
      end
      scheduleDiscovery()
-@@ -2006,11 +2084,11 @@
-         learnTokenBound(u)
-         if e=="NAME_PLATE_UNIT_REMOVED" then
-             newHealthBinding(u)
--            forgetRetry(u);forgetWaiting(u);discard(u);clear(u);work();return
-+            forgetRetry(u);forgetWaiting(u);discard(u);clear(u,true);work();return
+@@ -1999,6 +2201,73 @@
+         wakePlate(u,safe(nameplate.GetNamePlateForUnit,u))
+     end)
+     if acceptsHook(ok,result) then witness.arm=arm;witness.accepted=true;stockHooked=true end
++end
++function nativeOnly.diagnostic(p,u,f)
++    -- Distinguish the exposed native artwork from known attached
++    -- alternate fields. This is a read-only observation, not proof
++    -- of the renderer that produced a screenshot. No unit names,
++    -- GUIDs, aura data, addon mutations, or hidden frame traversal.
++    local function yes(v) return v==true and "yes" or v==false and "no" or "?" end
++    local function part(owner,key)
++        if not plain(owner) or type(owner)~="table" then return end
++        local ok,value=ordinaryField(owner,key)
++        if ok and type(value)=="table" and modifiable(value) then return value end
++    end
++    local function alpha(obj)
++        if not obj then return "-" end
++        local a=safe(obj.GetAlpha,obj)
++        local effective=safe(obj.GetEffectiveAlpha,obj)
++        return (finite(a) and ("%.2f"):format(a) or "?").."/"..
++            (finite(effective) and ("%.2f"):format(effective) or "?")
++    end
++    local d=AT.db or {}
++    print(("NQT Display: Names %s, Bars %s, size %s; native friendly plates %s, player name-only %s."):format(
++        yes(d.friendlyNames==true),yes(d.friendlyBars==true),
++        finite(d.friendlyNameSize) and tostring(d.friendlyNameSize) or "?",
++        setting(key) or "?",setting("nameplateShowOnlyNameForFriendlyPlayerUnits") or "?"))
++    if modifiable(p) then
++        local stock=part(p,"UnitFrame")
++        local group=part(stock,"HealthBarsContainer")
++        local alt=part(p,"unitFramePlater")
++        local alt2=part(p,"unitFrame")
++        local nativeName=part(stock,"name")
++        local guid=u and safe(UnitGUID,u)
++        local exact=u and stock and nativeOnly.stock(p,u,guid)==stock
++        local count,masked,sizeReady,colorReady,nameVisible=0,0,false,false,false
++        if exact and nativeName then
++            nativeOnly.each(p,stock,function(child)
++                count=count+1
++                local lease,witness=mask[child],hooks[child]
++                if lease and lease.barOnly and lease.u==u and lease.guid==guid and lease.plate==p
++                    and witness and witness.accepted and witness.observed and safe(child.GetAlpha,child)==0 then
++                    masked=masked+1
++                end
++            end)
++            local font=nativeOnly.font(nativeName)
++            sizeReady=font~=nil and font[2]==fontSize(d.friendlyNameSize,false)
++            local klass,empty=readClass(u)
++            if empty then
++                klass=nativeOnly.aliases(u,p,guid,function(alias)
++                    local token=readClass(alias)
++                    if type(token)=="string" and token~="" then return token end
++                end)
++            end
++            local c=type(klass)=="string" and RAID_CLASS_COLORS and RAID_CLASS_COLORS[klass]
++            local actual=nativeOnly.color(nativeName)
++            colorReady=type(c)=="table" and actual~=nil and finite(c.r) and finite(c.g) and finite(c.b)
++                and nativeOnly.same(actual,{c.r,c.g,c.b,actual[4]}) or false
++            local effective=safe(nativeName.GetEffectiveAlpha,nativeName)
++            nameVisible=safe(nativeName.IsVisible,nativeName)==true and finite(effective) and effective>0
++        end
++        local fallbackStyled=exact and count==6 and masked==count and sizeReady and colorReady and nameVisible or false
++        print(("NQT Native fallback styled %s; exact child receipts %d/6; name size %s, class color %s, name visible %s."):format(
++            yes(fallbackStyled),masked,yes(sizeReady),yes(colorReady),yes(nameVisible)))
++        print(("NQT Renderer alpha/local-effective: own %s, exact names-only stock eligibility %s; stock %s, name %s, health %s, aura %s, level %s; attached alternate fields Plater-shaped %s/%s, generic %s/%s, direct health %s."):format(
++            alpha(f),yes(exact),alpha(stock),alpha(nativeName),alpha(part(group,"healthBar")),
++            alpha(part(stock,"AurasFrame")),alpha(part(stock,"PlayerLevelDiffFrame")),
++            alpha(alt),alpha(part(alt,"healthBar")),alpha(alt2),alpha(part(alt2,"healthBar")),
++            alpha(part(p,"healthBar") or part(p,"HealthBar"))))
++    else print("NQT Renderer: no accessible selected nameplate.") end
+ end
+ function AT.InitFriendlyDisplay()
+     if eventFrame or not nameplate or not CreateFrame then return end
+@@ -2038,7 +2307,7 @@
+             end
+             local pending=hasNativeLease()
+             setEvent("CVAR_UPDATE",inside==false and any or pending or any and next(cvarCold)~=nil)
+-            setEvent("PLAYER_REGEN_ENABLED",any or pending or restoreWork.first~=nil)
++            setEvent("PLAYER_REGEN_ENABLED",any or pending or restoreWork.first~=nil or next(nativeOnly.leases)~=nil)
+             return
          end
-         if e=="NAME_PLATE_UNIT_ADDED" then
-             newHealthBinding(u)
--            forgetRetry(u);forgetWaiting(u);discard(u);clear(u)
-+            forgetRetry(u);forgetWaiting(u);discard(u);clear(u,true)
-             local p=safe(nameplate.GetNamePlateForUnit,u)
-             local prior=modifiable(p) and pools[p]
-             if prior and prior.owner and prior.owner~=u then
+         if e=="GROUP_ROSTER_UPDATE" then
+@@ -2152,6 +2421,7 @@
+             print(("NQT Friendly %s: %s. WoW player plates %s, overhead player names %s, player distance %s."):format(
+                 proxy,state,setting(friendlyPlayerKey) or "?",setting("UnitNameFriendlyPlayerName") or "?",
+                 setting(rangeKey) or "?"))
++            nativeOnly.diagnostic(p,u,f)
+         end
+         SLASH_NQTENEMY1="/nqtenemy"
+         SlashCmdList.NQTENEMY=function()
 diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
 --- a/NQT/Gatherer.lua
 +++ b/NQT/Gatherer.lua
-@@ -19,7 +19,6 @@
- local DEFAULT_SIZE,DEFAULT_OFFSET=112,-48
- local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
- local inWorld=true
--local taxiPaused,taxiChecked,taxiProvider,taxiElapsed=false,nil,nil,0
- local visibleUnits = {}
- local uniqueCoverageUnknown=false
- local censusWork,completeCensus
-@@ -961,7 +960,6 @@
-     return changed
- end
- local function seedVisibleObjects()
--    if taxiPaused then return end
-     if not hasGatheringInterest() then invalidateCensus();return end
-     interestActive=true
-     if censusWork then return end -- never replace an unfinished generation
-@@ -1430,36 +1428,6 @@
+@@ -4,6 +4,8 @@
+ -- protected minimap tooltips, derives world coordinates, or interacts.
+ local SOFT = "softinteract"
+ local watch, marker, probe, activePlate, activeUnit, activeStyle
++local probeReady,probeRetryAt
++local syncUpdate
+ local livePreview, combatMarker, activeMode, activeResolution
+ local samplePreviews={}
+ local learnedGathering={}
+@@ -598,11 +600,38 @@
      end
-     activePlate,activeUnit,activeStyle,activeMode,activeResolution=nil,nil,nil,nil,nil
  end
---- Only a positive ordinary UnitOnTaxi player receipt proves a forced
---- transit where gathering cannot be performed. Free flight, mounting,
---- ordinary movement, and unknown/restricted taxi values do not qualify.
---- Reuse the existing watcher; do not touch tracking or its CVar lease.
--local function taxiGate(force)
--    local provider=UnitOnTaxi
--    if not ordinary(provider) or type(provider)~="function" then provider=nil end
--    local t=read(GetTime)
--    local timed=type(t)=="number" and t==t and t>=0 and t<math.huge
--    if not force and rawequal(provider,taxiProvider) and timed and taxiChecked
--        and t>=taxiChecked and t-taxiChecked<.25 then return taxiPaused end
--    taxiChecked=timed and t or nil
--    taxiProvider=provider;taxiElapsed=0
--    local flying=read(provider,"player")==true
--    if flying==taxiPaused then return taxiPaused end
--    taxiPaused=flying
--    if flying then
--        -- Drop this journey's obsolete native references once. Landing
--        -- earns a fresh current census, never a remembered en-route node.
--        visibleUnits={};duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false
--        objectConflicts,conflictCount,conflictOverflow={},0,false
--        pendingUnits,pendingCount,pendingElapsed={},0,0
--        invalidateCensus();interestActive=false;hide()
--    else
--        -- Existing native evaluation and CVar readiness paths resume
--        -- promptly. No new timer, polling loop, or lease operation.
--        professionDirty=true;elapsed=.12;cvarElapsed=.5;reseedElapsed=0
--    end
--    return taxiPaused
--end
- -- Preserve native visibility and never force a hidden/zero-alpha plate.
- -- A visible native object may be dim; the addon owns its marker opacity.
- local function visibleAlpha(p)
-@@ -1588,9 +1556,7 @@
-         or method(m,"IsVisible")~=true or method(m.art[key],"IsVisible")~=true then failed();return end
+ local function prepareCursor()
+-    if probe or not UIParent or not SetUnitCursorTexture then return end
+-    local ok,t=pcall(UIParent.CreateTexture,UIParent,nil,"BACKGROUND")
+-    if not ok or not t then return end
+-    probe=t;probe:Hide()
++    local available=ordinary(probe) and (type(probe)=="table" or type(probe)=="userdata")
++    if available and probeReady then return true end
++    if not UIParent or type(SetUnitCursorTexture)~="function" then return false end
++    local t=read(GetTime)
++    if type(t)=="number" and t==t and t>=0 and t<math.huge then
++        if probeRetryAt and t>=probeRetryAt and t-probeRetryAt<.25 then return available end
++        probeRetryAt=t
++    end
++    -- Scratch art is addon-owned. Keep an ordinary draft across a
++    -- transient layout refusal, but never cache an opaque constructor
++    -- result as the permanent cursor probe.
++    if not ordinary(probe) or type(probe)~="table" and type(probe)~="userdata" then
++        probe,probeReady=nil,nil
++        local ok,texture=pcall(UIParent.CreateTexture,UIParent,nil,"BACKGROUND")
++        if not ok or not ordinary(texture) or type(texture)~="table" and type(texture)~="userdata" then return false end
++        probe=texture
++    end
++    local ok,hidden=pcall(function()
++        local fn=probe.Hide
++        if not ordinary(fn) or type(fn)~="function" then return false end
++        local result=fn(probe)
++        if not ordinary(result) or result==false then return false end
++        local getter=probe.IsShown
++        if not ordinary(getter) or getter~=nil and type(getter)~="function" then return false end
++        return getter==nil or read(getter,probe)==false
++    end)
++    if ok and hidden==true then probeReady=true;probeRetryAt=nil end
++    -- Scratch geometry is never anchored or sized. Its optional Hide
++    -- receipt must not suppress a usable, exact native cursor sample.
++    -- resetProbe/classify still require fresh ordinary asset evidence.
+     refreshCursorIDs()
++    return true
  end
- local function evaluate()
--    if not enabled() or not inWorld then hide();return end
--    if taxiGate(false) then return end
--    if sessionPaused or lueurLoaded() or isGamepad() then hide();return end
-+    if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then hide();return end
-     local combat=read(InCombatLockdown)
-     if type(combat)~="boolean" or not started and not combat then hide();return end
-     if not hasGatheringInterest() then
-@@ -1616,22 +1582,13 @@
-     if activePlate then activeResolution=resolution end
+ -- Cursor classification by documented SetUnitCursorTexture; only readable
+ -- native cursor art, never tooltips from protected minimap pixels.
+@@ -703,8 +732,7 @@
  end
- local function tick(_,dt)
--    if not enabled() or not inWorld then
--        if censusWork then invalidateCensus() end
--        hide();if not enabled() then watch:SetScript("OnUpdate",nil) end
--        return
--    end
--    taxiElapsed=taxiElapsed+dt
--    if taxiElapsed>=.25 or taxiProvider==nil and taxiChecked==nil then
--        if taxiGate(false) then return end
--    elseif taxiPaused then return end
-     local beforeCensus,advanced=censusGeneration,false
-     elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt;reseedElapsed=reseedElapsed+dt
-     pendingElapsed=pendingElapsed+dt
+ local function classify(unit)
+     if read(UnitIsGameObject,unit)~=true then return nil end
+-    prepareCursor()
+-    if not probe or type(SetUnitCursorTexture)~="function" then return nil end
++    if not prepareCursor() or type(SetUnitCursorTexture)~="function" then return nil end
+     -- Reused native cursor probes can retain the previous target's art
+     -- during a handoff. Clear only our own scratch texture before asking
+     -- the native API to paint the current unit.
+@@ -1588,7 +1616,7 @@
      if professionElapsed>=.5 then professionDirty=true end
--    if lueurLoaded() or isGamepad() then
-+    if not enabled() or not inWorld or lueurLoaded() or isGamepad() then
+     if not enabled() or not inWorld or lueurLoaded() or isGamepad() then
          if censusWork then invalidateCensus() end
--        hide()
-+        hide(); if not enabled() then watch:SetScript("OnUpdate",nil) end
+-        hide(); if not enabled() then watch:SetScript("OnUpdate",nil) end
++        hide(); if not enabled() then syncUpdate(false,false) end
          return
      end
      if cvarElapsed>=.50 then
-@@ -1722,7 +1679,6 @@
+@@ -1644,6 +1672,52 @@
+         pcall(pulseGlow,m.art[activeStyle],read(GetTime))
+     end
+ end
++-- Native script receipts on our own watcher. A silently refused
++-- registration must not strand the only periodic marker/recovery path.
++-- Retry only on existing lifecycle/focus events or a bounded one-shot
++-- settlement sequence; steady-state operation performs no new polling.
++local updateState={tries=0}
++local function updateReceipt(wanted)
++    local ok,fn=pcall(function()return watch.GetScript end)
++    if not ok or not ordinary(fn) or fn~=nil and type(fn)~="function" then return false end
++    if fn==nil then return updateState.legacy==wanted end
++    local called,actual=pcall(fn,watch,"OnUpdate")
++    return called and ordinary(actual) and (wanted and actual==tick or not wanted and actual==nil)
++end
++local function clearUpdateRetry()
++    updateState.token=nil;updateState.tries=0;updateState.at=nil
++end
++syncUpdate=function(wanted,force)
++    if not watch then return false end
++    if updateState.wanted~=wanted then
++        clearUpdateRetry();updateState.wanted=wanted;updateState.legacy=nil
++    elseif force then clearUpdateRetry() end
++    if updateReceipt(wanted) then clearUpdateRetry();return true end
++    local t=read(GetTime)
++    if not force and type(t)=="number" and updateState.at and t>=updateState.at and t-updateState.at<.5 then return false end
++    updateState.at=type(t)=="number" and t or nil
++    local known,fn=pcall(function()return watch.SetScript end)
++    local ok,accepted
++    if known and ordinary(fn) and type(fn)=="function" then ok,accepted=pcall(fn,watch,"OnUpdate",wanted and tick or nil) end
++    if ok and ordinary(accepted) and accepted~=false then
++        updateState.legacy=wanted
++        if updateReceipt(wanted) then clearUpdateRetry();return true end
++    end
++    if wanted and not updateState.token and updateState.tries<4 and C_Timer and type(C_Timer.After)=="function" then
++        updateState.tries=updateState.tries+1
++        local token={};updateState.token=token
++        local armed,premature
++        local scheduled,result=pcall(C_Timer.After,.6*updateState.tries,function()
++            if not armed then premature=true;return end
++            if updateState.token~=token then return end
++            updateState.token=nil
++            if enabled() and inWorld and not lueurLoaded() then syncUpdate(true,false) end
++        end)
++        armed=scheduled and ordinary(result) and result~=false and not premature
++        if not armed then updateState.token=nil end
++    end
++    return false
++end
+ function AT.SetGathererStyle(key)
+     if not AT.db or not ordinary(key) or not styles[key] then return false end
+     AT.db.gathererStyle=key;hide();evaluate();updateLivePreview();return true
+@@ -1673,20 +1747,21 @@
+         recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
+         retryDormant,retryHadUnready,retryBaseline=false,false,nil
+         cursorIDAttempts,cursorIDRetryAt=0,0
++        probeRetryAt=nil
+     end
+     hide()
+     if not enabled() then
          initialRetry=false;retryDormant,retryHadUnready,retryBaseline=false,false,nil
          pendingUnits,pendingCount,pendingElapsed={},0,0
          interestActive=false;invalidateCensus()
--        taxiPaused,taxiChecked,taxiProvider,taxiElapsed=false,nil,nil,0
-         watch:SetScript("OnUpdate",nil);restore();return
+-        watch:SetScript("OnUpdate",nil);restore();return
++        syncUpdate(false,reset==true);restore();return
      end
      if lueurLoaded() then
-@@ -1731,7 +1687,6 @@
+-        watch:SetScript("OnUpdate",nil)
++        syncUpdate(false,reset==true)
+         if reset then notify("Gatherer is paused while Lueur is loaded. Disable Lueur in AddOns and restart WoW to prevent duplicate markers.") end
          return
      end
-     watch:SetScript("OnUpdate",tick)
--    if taxiGate(true) then return end
+-    watch:SetScript("OnUpdate",tick)
++    syncUpdate(true,reset==true)
      if sessionPaused and nativeAvailable() then sessionPaused=false end
      local rearmed=retryReadiness()
      if not sessionPaused then
-@@ -1747,18 +1702,6 @@
+@@ -1700,6 +1775,9 @@
+     watch=CreateFrame("Frame")
+     watch:SetScript("OnEvent",function(_,event,unit)
          -- The soft-interact event carries restricted GUIDs: ignore them.
++        if event=="PLAYER_SOFT_INTERACT_CHANGED" and enabled() and inWorld and not lueurLoaded() then
++            syncUpdate(true,false)
++        end
          if event=="CVAR_UPDATE" then
              if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
--            return
--        elseif event=="PLAYER_CONTROL_LOST" or event=="PLAYER_CONTROL_GAINED" then
--            if enabled() and inWorld then
--                local was=taxiPaused
--                if not taxiGate(true) and was then AT.RefreshGatherer() end
--            end
--            return
--        elseif event~="PLAYER_LOGOUT" and event~="PLAYER_LEAVING_WORLD" and event~="PLAYER_ENTERING_WORLD"
--            and enabled() and inWorld and taxiGate(false) then
--            -- Event bursts along the flight path must not keep classifying
--            -- rapidly recycled nameplates or accumulating pending tokens.
--            if event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then professionDirty=true end
              return
-         elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
-             if not enabled() or not hasGatheringInterest() then
-@@ -1797,13 +1740,13 @@
+@@ -1739,8 +1817,8 @@
+             professionDirty=true
              if enabled() then evaluate() else hide() end
              return
-         elseif event=="PLAYER_LOGOUT" then invalidateCensus();hide();restore();return
--        elseif event=="PLAYER_LEAVING_WORLD" then if not taxiPaused then retryReadiness() end;taxiPaused,taxiChecked,taxiProvider,taxiElapsed=false,nil,nil,0;inWorld=false;visibleUnits={};duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false;objectConflicts,conflictCount,conflictOverflow={},0,false;invalidateCensus();interestActive=false;pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
-+        elseif event=="PLAYER_LEAVING_WORLD" then retryReadiness();inWorld=false;visibleUnits={};duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false;objectConflicts,conflictCount,conflictOverflow={},0,false;invalidateCensus();interestActive=false;pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
+-        elseif event=="PLAYER_LOGOUT" then invalidateCensus();hide();restore();return
+-        elseif event=="PLAYER_LEAVING_WORLD" then retryReadiness();inWorld=false;visibleUnits={};duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false;objectConflicts,conflictCount,conflictOverflow={},0,false;invalidateCensus();interestActive=false;pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
++        elseif event=="PLAYER_LOGOUT" then clearUpdateRetry();invalidateCensus();hide();restore();return
++        elseif event=="PLAYER_LEAVING_WORLD" then clearUpdateRetry();retryReadiness();inWorld=false;visibleUnits={};duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false;objectConflicts,conflictCount,conflictOverflow={},0,false;invalidateCensus();interestActive=false;pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
          elseif event=="PLAYER_REGEN_DISABLED" then hide();evaluate();return
          elseif event=="PLAYER_ENTERING_WORLD" then inWorld=true;cursorIDAttempts,cursorIDRetryAt=0,0;AT.RefreshGatherer();if enabled() and started then seedVisibleObjects();evaluate() end;return
          elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_INTERFACE_STYLE_CHANGED" then AT.RefreshGatherer();return
-         end
-         if enabled() and not sessionPaused then evaluate() else hide() end
-     end)
--    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED","INPUT_INTERFACE_STYLE_CHANGED","CVAR_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED"}) do pcall(watch.RegisterEvent,watch,event) end
-+    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","INPUT_INTERFACE_STYLE_CHANGED","CVAR_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED"}) do pcall(watch.RegisterEvent,watch,event) end
-     AT.RefreshGatherer()
- end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -350,8 +640,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2378
-+## Version: 1.5.2379
+-## Version: 1.5.2379
++## Version: 1.5.2380
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
