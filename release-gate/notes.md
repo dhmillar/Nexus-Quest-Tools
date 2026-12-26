@@ -1,6 +1,8 @@
-## Minimap routing
-- Preserve an already verified same-owner route across short, ordinary gaps in native player position and quest marker information, including automatic nearest quest and physically verified layered cave cases. Continue trimming traveled segments. Expire unrenewable temporary evidence and immediately retire invalid routes when owner, goal or layer changes; no straight-line fallback.
-- Coalesce duplicate stationary cave route updates only when exact valid context remains unchanged.
+## Minimap routes
+- Extend existing same-owner verified route continuity to manually selected Quest HUD, manual tracking order and native watched quests in addition to the automatic nearest route. Temporary native gaps retain the already verified path and trim traveled segments; real owner and floor changes clear invalid paths.
 
-## Quest markers
-- Correct duplicate native secondary interaction markers that reappear after ordinary fade transitions for positively identified quest objects. Preserve lone markers, unrelated cursor art, and unavailable or protected states.
+## Party quest progress
+- Use newer verified party/native objective evidence and expire stale or no-longer-valid peer progress. Match party credit to the exact current shared objective.
+- Refresh eligible current party data from native member quest-log changes without requiring the HUD to be opened. Coalesce duplicate updates and preserve normal completion announcements.
+
+This update does not claim a Plater health-bar color change.
