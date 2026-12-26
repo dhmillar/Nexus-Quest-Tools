@@ -90,11 +90,14 @@ local function sample()
     if not info or info.mapType~=3 then return end
     local origin=inverse(w,x,y,map)
     if not origin then return end
-    local native=call(C_Map.GetPlayerMapPosition,raw,"player")
+    local readOK,native=pcall(C_Map.GetPlayerMapPosition,raw,"player")
+    if not readOK or not clean(native) then native=nil end
     local u,v=call(native and native.GetXY,native)
     local W,X,Y=project({map=raw,x=u,y=v})
     if finite(W) and (W~=w or (X-x)^2+(Y-y)^2>1) then return end
-    return D,x,y,z,w,side,raw,map,origin
+    local positiveXY=readOK and finite(W) and W==w and finite(X) and finite(Y)
+        and (X-x)^2+(Y-y)^2<=.20^2
+    return D,x,y,z,w,side,raw,map,origin,nil,positiveXY
 end
 -- Sparse group offsets address a cell directly without decoding a
 -- complete 100KB+ tile. Only the requested cell's surfaces are unpacked.
@@ -1085,6 +1088,7 @@ local function boundCave(quest,source,p)
     return false
 end
 local active,done,failed,approachReceipt,approachProspect
+local markerGap={}
 local function retireActiveGeneric()
     if active and active.generic then active.cancelled=true;active=nil end
 end
@@ -1134,7 +1138,7 @@ local function targetCurrent(ctx)
         local _,transit=call(AT.GetIntegratedTransitGoal,ctx.quest,ctx.source)
         if transit then return false end
     end
-    if ctx.snapshot then return call(ctx.snapshot.current)==true end
+    if ctx.snapshot then return ctx.markerGapActive and markerGap.current(ctx)==true or call(ctx.snapshot.current)==true end
     local id,list=call(AT.GetFocusedQuestRouteTargets,ctx.map)
     if id~=ctx.quest or type(list)~="table" then return false end
     for _,p in ipairs(list) do if pointOK(p) and p.map==ctx.selected.map and p.x==ctx.selected.x and p.y==ctx.selected.y then return true end end
@@ -2011,6 +2015,120 @@ local function resolveRouteGoal(D,quest,source,p,map,transit)
     end
     return g,c,bound
 end
+-- The native marker can be temporarily unavailable while the *existing*
+-- signed layered chain is still positively owned and situated. This
+-- receipt cannot authorize a new solve or any other floor/destination.
+function markerGap.rows(log,q,prior)
+    if not (clean(log) and type(log)=="table") then return end
+    local read,ready,complete=rawget(log,"GetQuestObjectives"),rawget(log,"ReadyForTurnIn"),rawget(log,"IsComplete")
+    if not (clean(read) and type(read)=="function" and clean(ready) and type(ready)=="function"
+        and clean(complete) and type(complete)=="function") then return end
+    local r,c=call(ready,q),call(complete,q)
+    if r~=false or c~=false then return end
+    local rows=call(read,q)
+    if not (clean(rows) and type(rows)=="table" and #rows>=1 and #rows<=32)
+        or prior and #prior~=#rows then return end
+    local out=not prior and {} or nil
+    local unfinished=0
+    for k in pairs(rows) do if not finite(k) or k%1~=0 or k<1 or k>#rows then return end end
+    for i=1,#rows do
+        local row=rows[i]
+        if not clean(row) or type(row)~="table" then return end
+        local typ,text,finished,have,need,objective,kind=rawget(row,"type"),rawget(row,"text"),
+            rawget(row,"finished"),rawget(row,"numFulfilled"),rawget(row,"numRequired"),
+            rawget(row,"objectiveID"),rawget(row,"objectiveType")
+        if not (clean(typ) and type(typ)=="string" and clean(text) and type(text)=="string" and text~=""
+            and clean(finished) and type(finished)=="boolean" and finite(have) and finite(need)
+            and have>=0 and need>=1 and have<=need and clean(objective) and clean(kind))
+            or objective~=nil and not finite(objective) or kind~=nil and not finite(kind) then return end
+        if not finished then if have>=need then return end;unfinished=unfinished+1 end
+        if prior then
+            local p=prior[i]
+            if typ~=p[1] or text~=p[2] or finished~=p[3] or have~=p[4] or need~=p[5]
+                or objective~=p[6] or kind~=p[7] then return end
+        else out[i]={typ,text,finished,have,need,objective,kind} end
+    end
+    if unfinished==1 then return prior or out end
+end
+function markerGap.native(ctx,blank)
+    local p=exactNative(ctx)
+    local Q=C_QuestLog
+    if not (p and ctx.selected and p.evidence=="native-objective" and p.map==ctx.map
+        and p.map==ctx.selected.map and p.x==ctx.selected.x and p.y==ctx.selected.y
+        and clean(Q) and type(Q)=="table" and Q==ctx.log
+        and rawequal(rawget(Q,"GetNextWaypoint"),ctx.nativeRead) and rawequal(rawget(Q,"GetNextWaypointForMap"),ctx.nativeScoped)
+        and clean(ctx.nativeRead) and type(ctx.nativeRead)=="function"
+        and clean(ctx.nativeScoped) and type(ctx.nativeScoped)=="function"
+        and rawequal(rawget(Q,"IsOnQuest"),ctx.questHeldReader) and call(ctx.questHeldReader,ctx.quest)==true
+        and AT.IsQuestTurnInNavigation==ctx.questTurnReader and call(AT.IsQuestTurnInNavigation,ctx.quest)==false
+        and AT.IsCompletedNativeQuestObjectivePoint==ctx.questCompletedReader
+        and call(AT.IsCompletedNativeQuestObjectivePoint,ctx.quest,p.map,p.x,p.y)==false) then return false end
+    local ok,m,x,y=pcall(ctx.nativeRead,ctx.quest)
+    local scoped,u,v=pcall(ctx.nativeScoped,ctx.quest,p.map)
+    if not (ok and scoped and clean(m) and clean(x) and clean(y) and clean(u) and clean(v)) then return false end
+    if blank then return m==nil and x==nil and y==nil and u==nil and v==nil end
+    return m==p.map and x==p.x and y==p.y and u==p.x and v==p.y
+end
+function markerGap.scope(ctx,structuralOnly)
+    local v,b=call(GetBuildInfo)
+    return ctx and done==ctx and not ctx.cancelled and (ctx.source=="selected" or ctx.source=="nearby")
+        and not active and v=="1.60.1" and (b=="71619" or b==71619)
+        and not (ctx.ordinary or ctx.generic or ctx.transitKey or ctx.approach or ctx.eventKillScope)
+        and ctx.map==ctx.raw and ctx.snapshot and ctx.snapshot.map==ctx.map and ctx.snapshot.chart==ctx.raw
+        and ctx.snapshot.phase=="objective" and ctx.cached and ctx.cached.caveLayered
+        and ctx.cachedGeometry and not ctx.cachedGeometry.thirdProof
+        and sameProjectionProvider(ctx.cachedGeometry) and C_Map==ctx.maps
+        and clean(C_Map) and type(C_Map)=="table" and clean(C_QuestLog) and type(C_QuestLog)=="table"
+        and rawequal(rawget(C_Map,"GetBestMapForUnit"),ctx.chartReader)
+        and rawequal(rawget(C_Map,"GetPlayerMapPosition"),ctx.positionReader)
+        and UnitPosition==ctx.bodyReader and rawequal(rawget(C_QuestLog,"GetQuestObjectives"),ctx.questObjectiveReader)
+        and rawequal(AT.GetIntegratedTransitGoal,ctx.transitReader)
+        and (structuralOnly or owns(ctx) and call(ctx.chartReader,"player")==ctx.raw)
+end
+function markerGap.capture(ctx,z,positiveXY)
+    if not finite(z) or z==0 or positiveXY~=true or not markerGap.scope(ctx,true) then return end
+    local now=call(GetTime)
+    if not finite(now) then return end
+    local r=ctx.markerReceipt
+    if r and now>=r.at and now-r.at<.50 and not ctx.markerGapActive then return end
+    if call(ctx.snapshot.current)~=true then return end
+    local rows=call(markerGap.rows,ctx.log,ctx.quest)
+    if not rows or done~=ctx or not markerGap.scope(ctx) or not markerGap.native(ctx,false) then return end
+    ctx.markerReceipt={at=now,rows=rows,ready=rawget(ctx.log,"ReadyForTurnIn"),complete=rawget(ctx.log,"IsComplete"),
+        forward=rawget(ctx.maps,"GetWorldPosFromMapPos"),inverse=rawget(ctx.maps,"GetMapPosFromWorldPos"),
+        info=rawget(ctx.maps,"GetMapInfo"),vector=CreateVector2D}
+    ctx.markerGapActive=nil
+end
+function markerGap.current(ctx)
+    local r=ctx and ctx.markerReceipt
+    if not (ctx and ctx.markerGapActive and r and markerGap.scope(ctx,true)
+        and rawequal(rawget(ctx.log,"ReadyForTurnIn"),r.ready) and rawequal(rawget(ctx.log,"IsComplete"),r.complete)
+        and rawequal(rawget(ctx.maps,"GetWorldPosFromMapPos"),r.forward)
+        and rawequal(rawget(ctx.maps,"GetMapPosFromWorldPos"),r.inverse)
+        and rawequal(rawget(ctx.maps,"GetMapInfo"),r.info) and CreateVector2D==r.vector) then return false end
+    local now=call(GetTime)
+    if not finite(now) or now<r.at or now-r.at>1.25 or not markerGap.native(ctx,true)
+        or call(markerGap.rows,ctx.log,ctx.quest,r.rows)~=r.rows then return false end
+    if ctx.transitReader then
+        local ok,a,b=pcall(ctx.transitReader,ctx.quest,ctx.source)
+        if not ok or not clean(a) or not clean(b) or b~=nil and b~=false then return false end
+    end
+    local x,y,z,w=call(ctx.bodyReader,"player")
+    return finite(x) and finite(y) and finite(z) and z~=0 and w==ctx.world
+        and done==ctx and markerGap.scope(ctx) and markerGap.native(ctx,true)
+end
+function markerGap.arm(ctx,snapshot,map,raw,z,positiveXY)
+    if not finite(z) or z==0 or positiveXY~=true or raw~=map or map~=ctx.map or not markerGap.scope(ctx,true)
+        or not ctx.markerReceipt or snapshot and (snapshot.id~=ctx.quest or snapshot.source~=ctx.source
+            or snapshot.phase~=ctx.snapshot.phase or snapshot.map~=ctx.map or snapshot.chart~=ctx.raw) then return false end
+    ctx.markerGapActive=true
+    -- The caller immediately runs the normal exact terminal floor
+    -- re-resolution and subsequent live target check before suffix.
+    -- Do not repeat either before that adjacent checked branch.
+    if not markerGap.current(ctx) then ctx.markerGapActive=nil;return false end
+    return true
+end
+
 -- Fallback is allowed only after the normal exact-route owner reports
 -- offmesh/unreachable for this exact native destination. Neither a broad
 -- objective area, a different floor, a budget expiry, nor travel planning
@@ -2389,7 +2507,7 @@ function AT.GetCaveQuestWalkingData(quest,source)
     approachProspect=nil
     if source~="selected" and source~="hud" and source~="watched" and source~="nearby" and source~="order" and source~="turn-in" and source~="nearby-turn-in" and source~="waypoint" and source~="guide" then retireActiveGeneric();return end
     local entryActive,entryDone=active,done
-    local D,x,y,z,w,side,raw,map,origin,chartGap=sample()
+    local D,x,y,z,w,side,raw,map,origin,chartGap,positiveXY=sample()
     if active~=entryActive or done~=entryDone then return true,nil,nil,nil,"position" end
     if not D then
         local old=done
@@ -2540,13 +2658,16 @@ function AT.GetCaveQuestWalkingData(quest,source)
                 local now=call(GetTime)
                 if finite(now) then
                     old.nativeGapAt=old.nativeGapAt or now
-                    -- Without positive new native coordinates or an
-                    -- observed completed/changed objective, even a longer
-                    -- absence cannot promote a historical backup location.
-                    -- Retain only the private chain, not its pixels.
-                    active=nil
-                    local brief=now>=old.nativeGapAt and now-old.nativeGapAt<=1.8
-                    return true,origin,nil,old.selected,brief and "loading" or "objective_missing",raw
+                    if markerGap.arm(old,snapshot,map,raw,z,positiveXY) then
+                        -- The same committed signed chain can be trimmed
+                        -- through fresh exact physical floor/projection proof.
+                        current,checked=true,true
+                    else
+                        old.markerGapActive=nil
+                        active=nil
+                        local brief=now>=old.nativeGapAt and now-old.nativeGapAt<=1.8
+                        return true,origin,nil,old.selected,brief and "loading" or "objective_missing",raw
+                    end
                 end
             end
         end
@@ -2565,7 +2686,7 @@ function AT.GetCaveQuestWalkingData(quest,source)
             if not exactFloor then current=false;done=nil end
         end
         if current and targetCurrent(old) then
-            old.nativeGapAt=nil
+            if not old.markerGapActive then old.nativeGapAt=nil end
             local path,wait=suffix(old,start,x,y,z)
             if wait=="projection" then
                 -- The exact owner, terminal floor and current physical
@@ -2579,6 +2700,7 @@ function AT.GetCaveQuestWalkingData(quest,source)
             if path then
                 if active and active~=old and same(active,old) then active=nil end
                 if old.ordinary then return end
+                if not old.markerGapActive or markerGap.native(old,false) then markerGap.capture(old,z,positiveXY) end
                 return true,origin,path,old.selected,nil,raw
             end
             -- No connecting segment is invented. Keep the certified chain
@@ -2695,6 +2817,7 @@ function AT.GetCaveQuestWalkingData(quest,source)
         if path then
             if not done.generic then approachReceipt=nil end
             if done.ordinary then return end
+            if not done.markerGapActive or markerGap.native(done,false) then markerGap.capture(done,z,positiveXY) end
             return true,origin,path,done.selected,nil,raw
         end
         if not (done and targetCurrent(done)) then done=nil end
@@ -2728,8 +2851,9 @@ function AT.IsCavePathCurrent(path)
     end
     local ctx=path and path.caveContext
     if not ctx or not owns(ctx) then return false end
-    local D,x,y,z,w,side,raw,map=sample()
+    local D,x,y,z,w,side,raw,map,_,_,positiveXY=sample()
     if D~=ctx.D or w~=ctx.world or side~=ctx.side or map~=ctx.map then return false end
+    if ctx.markerGapActive and (not finite(z) or z==0 or raw~=ctx.raw or positiveXY~=true) then return false end
     local pose=path.caveProgress
     -- A provider can change after the suffix was serialized but before
     -- either canvas validates the published path. Reject only that stale
@@ -2767,7 +2891,14 @@ function AT.IsCavePathCurrent(path)
             local live=progress(ctx,nil,x,y,z)
             if not live or live.index~=pose.index then return false end
         end
-        return targetCurrent(ctx) and sameProjectionProvider(path.caveGeometry) or false
+        if not targetCurrent(ctx) or not sameProjectionProvider(path.caveGeometry) then return false end
+        if ctx.markerGapActive then
+            local X,Y,Z,W=call(ctx.bodyReader,"player")
+            if not (finite(X) and finite(Y) and finite(Z) and finite(pose.z) and W==ctx.world
+                and (X-pose.x)^2+(Y-pose.y)^2+(Z-pose.z)^2<=.10^2 and done==ctx
+                and ctx.cached==path and call(ctx.chartReader,"player")==ctx.raw) then return false end
+        end
+        return true
     end
     local scope=side..":"..tostring(AT.char)..":"..map
     local start=snap(D,x,y,z,scope)

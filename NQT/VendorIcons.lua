@@ -1148,11 +1148,14 @@ local function shownQuestArt(icon,strict)
     if not artReadable(icon) then return false end
     local visibleOK,visible=artMember(icon,"IsVisible")
     local alphaOK,alpha=artMember(icon,"GetAlpha")
-    if not visibleOK or safe(visible,icon)~=true or not alphaOK or not positiveArtAlpha(safe(alpha,icon)) then return false end
+    if not visibleOK or safe(visible,icon)~=true or not alphaOK then return false end
+    local opacity=safe(alpha,icon)
+    if not positiveArtAlpha(opacity) then return false,nil,opacity==0 end
     local effectiveOK,effective=artMember(icon,"GetEffectiveAlpha")
     if not effectiveOK then return false end
     if effective~=nil then
-        if not positiveArtAlpha(safe(effective,icon)) then return false end
+        opacity=safe(effective,icon)
+        if not positiveArtAlpha(opacity) then return false,nil,opacity==0 end
     else
         -- GetEffectiveAlpha belongs to the current SimpleFrame API;
         -- an actual native Texture may only expose GetAlpha. In that case
@@ -1167,7 +1170,9 @@ local function shownQuestArt(icon,strict)
             local parentFrame=parentOK and safe(parent,icon)
             if not artReadable(parentFrame) then return false end
             local parentAlphaOK,parentAlpha=artMember(parentFrame,"GetEffectiveAlpha")
-            if not parentAlphaOK or not positiveArtAlpha(safe(parentAlpha,parentFrame)) then return false end
+            if not parentAlphaOK then return false end
+            opacity=safe(parentAlpha,parentFrame)
+            if not positiveArtAlpha(opacity) then return false,nil,opacity==0 end
         end
     end
     return readArt(icon,strict)
@@ -1571,7 +1576,8 @@ local function observeAddedQuestCursor(unit)
         end
     end
 end
-local function syncQuestCursors()
+local function syncQuestCursors(allowSettle)
+    local settling=false
     -- Keep same-identity restoration receipts during a temporary unsafe
     -- input state; never write to gamepad or combat-controlled surfaces.
     if safe(InCombatLockdown)~=false or safe(InputUtil and InputUtil.IsGamepadUIEnabled)==true then return end
@@ -1597,7 +1603,11 @@ local function syncQuestCursors()
         local r=current[icon]
         local same=r and r.guid==old.guid and r.plate==old.plate and r.unit==old.unit
             and r.owner==old.owner and r.db==old.db and r.driver==old.driver
-        if not same or not enabled or not questCursorProved(r) then
+        -- A shown texture is no longer hidden by our previous lease.
+        -- Do not ask the driver to repaint over a newer loot/attack cursor.
+        if same and safe(npcHealth.read(icon,"IsShown"),icon)==true then
+            questCursorReceipts[icon]=nil
+        elseif not same or not enabled or not questCursorProved(r) then
             local restore=same and r or currentQuestCursor(old.soft,true)
             local exact=sameQuestCursor(old,restore)
             local fresh=exact and restore.repaint and currentQuestCursor(restore.soft,true)
@@ -1620,7 +1630,12 @@ local function syncQuestCursors()
             -- receipt as the separate primary, but do not use this gate
             -- on an already hidden restoration lease.
             local shownOK,shown=cursorMember(icon,"IsShown")
-            if shownOK and safe(shown,icon)==true and shownQuestArt(icon,r.strict) and questCursorProved(r,true)
+            local drawn,kind,transparent
+            if shownOK and safe(shown,icon)==true then drawn,kind,transparent=shownQuestArt(icon,r.strict) end
+            -- A stock repaint can precede the plate fade-in. Zero alpha
+            -- only requests one fresh check, never permission to hide.
+            if allowSettle and transparent and not settling and readArt(icon,true) then settling=true end
+            if drawn and questCursorProved(r,true)
                 and type(icon.Hide)=="function" and safe(issecurevariable,icon,"Hide")==true then
                 local ok=pcall(icon.Hide,icon)
                 if ok and safe(icon.IsShown,icon)==false then questCursorReceipts[icon]=r end
@@ -1628,6 +1643,7 @@ local function syncQuestCursors()
         end
     end
     syncVendorEvents()
+    return settling
 end
 local cursorTimers={}
 local function deferQuestCursor(delay)
@@ -1642,7 +1658,7 @@ local function deferQuestCursor(delay)
         if cursorTimers[delay]~=receipt then return end
         cursorTimers[delay]=nil
         if arming then return end -- native stock observer must not recurse
-        safe(syncQuestCursors)
+        if safe(syncQuestCursors,delay==0)==true then deferQuestCursor(.12) end
     end)
     arming=false
     if cursorTimers[delay]==receipt and (not ok or not plain(result) or result==false) then cursorTimers[delay]=nil end
