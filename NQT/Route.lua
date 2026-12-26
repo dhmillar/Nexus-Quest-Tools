@@ -4187,6 +4187,61 @@ end
 -- explicitly validated walking geometry. This is not a provider or route
 -- fallback: no old pixels survive a changed map, floor, pin, quest or
 -- projection. Ordinary live progress continues through the normal walk.
+-- A short marker cache gap is not a new target if native quest ownership,
+-- current progress and the existing signed path are independently proved.
+-- Snapshot only ordinary native rows; no inferred or frozen progress.
+function watchedSwitch.ink.objectiveRows(log,q,prior)
+    if not ordinary(log) or type(log)~="table" then return end
+    local reader,readyReader,completeReader=log.GetQuestObjectives,log.ReadyForTurnIn,log.IsComplete
+    if not (ordinary(reader) and type(reader)=="function" and ordinary(readyReader)
+        and type(readyReader)=="function" and ordinary(completeReader) and type(completeReader)=="function") then return end
+    local ready,complete=call(readyReader,q),call(completeReader,q)
+    if not (ordinary(ready) and ordinary(complete) and ready==false and complete==false) then return end
+    local ok,rows=pcall(reader,q)
+    if not ok or not ordinary(rows) or type(rows)~="table" or #rows<1 or #rows>32
+        or prior and #prior~=#rows then return end
+    local snapshot=not prior and {} or nil
+    local unfinished=false
+    for i=1,#rows do
+        local row=rows[i]
+        if not ordinary(row) or type(row)~="table" then return end
+        local kind,text,done,got,need,objectiveType=row.type,row.text,row.finished,row.numFulfilled,row.numRequired,row.objectiveType
+        if not ordinary(kind) or type(kind)~="string" or not ordinary(text) or type(text)~="string"
+            or not ordinary(done) or type(done)~="boolean" or not finite(got) or not finite(need)
+            or got<0 or need<1 or got>need or not ordinary(objectiveType)
+            or objectiveType~=nil and not finite(objectiveType) then return end
+        if not done then unfinished=true end
+        if prior then
+            local r=prior[i]
+            if kind~=r[1] or text~=r[2] or done~=r[3] or got~=r[4] or need~=r[5] or objectiveType~=r[6] then return end
+        else snapshot[i]={kind,text,done,got,need,objectiveType} end
+    end
+    if unfinished then return prior or snapshot end
+end
+
+function watchedSwitch.ink.markerCurrent(t,goal,permitGap)
+    if not (t and t.log and ordinary(t.next) and type(t.next)=="function" and ordinary(t.scoped) and type(t.scoped)=="function"
+        and ordinary(goal) and type(goal)=="table") then return end
+    local a,G,X,Y=pcall(t.next,t.quest)
+    local b,U,V=pcall(t.scoped,t.quest,goal.map)
+    if not a or not b or not (ordinary(G) and ordinary(X) and ordinary(Y) and ordinary(U) and ordinary(V)) then return end
+    if finite(G) and finite(X) and finite(Y) and finite(U) and finite(V)
+        and U==X and V==Y then
+        if G==goal.map and X==goal.x and Y==goal.y then return "current" end
+    end
+    -- Positive different general coordinates revoke the old marker;
+    -- mismatching/absent scoped proof never authorizes the new path.
+    if finite(G) and G>0 and frac(X,Y)
+        and (G~=goal.map or X~=goal.x or Y~=goal.y) then return "changed",G,X,Y end
+    if not permitGap or G~=nil or X~=nil or Y~=nil or U~=nil or V~=nil then return end
+    local receipt=t.markerReceipt
+    local now=call(GetTime)
+    if not (receipt and finite(now) and now>=receipt.at and now-receipt.at<=1.25
+        and t.log.GetQuestObjectives==receipt.reader and t.log.ReadyForTurnIn==receipt.ready
+        and t.log.IsComplete==receipt.complete) then return end
+    if call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows then return "gap" end
+end
+
 function watchedSwitch.ink.capture(p,d)
     local m=C_Map
     if not (p and d and d.path and d.minimapProjection and m and d.origin and d.rawPlayerChart==d.origin.map
@@ -4213,6 +4268,20 @@ function watchedSwitch.ink.capture(p,d)
         next=C_QuestLog and C_QuestLog.GetNextWaypoint,scoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,
         held=C_QuestLog and C_QuestLog.IsOnQuest,complete=AT.IsCompletedNativeQuestObjectivePoint,
         x=x,y=y,z=z,world=w}
+    local t=p.atomicInk
+    if selectionSource=="selected" and d.path.current71542Graph==true and not d.path.caveLayered
+        and not scopeWaypoint then
+        if d.markerGap then
+            t.markerReceipt=d.markerGap
+        elseif watchedSwitch.ink.markerCurrent(t,d.selected,false)=="current" then
+            local rows=call(watchedSwitch.ink.objectiveRows,t.log,d.quest)
+            local at=call(GetTime)
+            if rows and finite(at) then
+                t.markerReceipt={at=at,rows=rows,reader=t.log.GetQuestObjectives,
+                    ready=t.log.ReadyForTurnIn,complete=t.log.IsComplete}
+            end
+        end
+    end
 end
 
 function watchedSwitch.ink.current(p,d,stationary,blankPosition)
@@ -4259,10 +4328,8 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition)
         if not (t.source=="selected" or t.source=="watched" or t.source=="hud" or t.source=="nearby" or t.source=="order")
             or call(t.held,q)~=true or call(AT.IsQuestTurnInNavigation,q)==true
             or call(AT.HasPriorityWaypoint)~=false or call(t.complete,q,goal.map,goal.x,goal.y)~=false then return false end
-        local G,X,Y=call(t.next,q)
-        local U,V=call(t.scoped,q,goal.map)
-        if not (finite(G) and finite(X) and finite(Y) and finite(U) and finite(V))
-            or G~=goal.map or X~=goal.x or Y~=goal.y or U~=X or V~=Y then return false end
+        local marker=watchedSwitch.ink.markerCurrent(t,goal,d.markerGap~=nil and t.markerReceipt==d.markerGap)
+        if marker~="current" and marker~="gap" then return false end
     end
     local bodyOK,x,y,z,w=pcall(t.body,"player")
     local function vectorXY(value)
@@ -4330,6 +4397,15 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition)
             end
         end
         return false
+    end
+    local receipt=t.markerReceipt
+    if receipt and not d.markerGap and t.source=="selected" then
+        local now=call(GetTime)
+        if finite(now) and now>=receipt.at+.20 and t.log.GetQuestObjectives==receipt.reader
+            and t.log.ReadyForTurnIn==receipt.ready and t.log.IsComplete==receipt.complete
+            and call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows then
+            receipt.at=now
+        end
     end
     return true
 end
@@ -5132,7 +5208,24 @@ local function draw(diagnostic)
             pinOwner,pinEpoch,pinPoint=owner,epoch,owner.placement
         end
     end
+    local replacementMap,replacementX,replacementY
+    if oldPaint==painted and oldPaint and oldPaint.minimapData and oldPaint.minimapData.markerGap
+        and selectionSource=="selected" and oldPaint.atomicInk and oldPaint.snapshot.quest==quest then
+        local marker,M,X,Y=watchedSwitch.ink.markerCurrent(oldPaint.atomicInk,oldPaint.snapshot.selected,true)
+        if marker=="changed" and painted==oldPaint then
+            replacementMap,replacementX,replacementY=M,X,Y
+            local oldPath=oldPaint.snapshot.path
+            painted,currentPath,arrival,lastWalkAt,lastWalkMap,metadata=nil,nil,nil,nil,nil,nil
+            hide()
+            call(AT.ReplanQuestWalking,oldPath)
+            oldPaint=nil
+        end
+    end
     local ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat=pcall(data,quest,diagnostic)
+    if ok and d and replacementMap and d.path and (not d.selected or d.selected.map~=replacementMap
+        or d.selected.x~=replacementX or d.selected.y~=replacementY) then
+        d.path,d.selected,d.reason=nil,nil,"planning"
+    end
     if ok and d and watchedSwitch.routeChartConflict(d) then d,reason=nil,"position_conflict" end
     if not ok or not d then
         watchedSwitch.bearingFailure=nil
@@ -5282,11 +5375,17 @@ local function draw(diagnostic)
     -- projector. Never hold a frozen past-player line, and never retain
     -- an old path after authority/terrain/position changes.
     local atomic=watchedSwitch.ink
-    if not d.path and (d.reason=="planning" or d.reason=="loading") and oldPaint then
+    if not d.path and (d.reason=="planning" or d.reason=="loading" or d.reason=="objective_missing") and oldPaint then
         d.atomicPending=true
-        if atomic.current(oldPaint,d,false) then
+        local ink=oldPaint.atomicInk
+        if (d.reason=="loading" or d.reason=="objective_missing") and selectionSource=="selected" and ink and ink.markerReceipt
+            and oldPaint.snapshot.path==currentPath and currentPath.current71542Graph==true and not currentPath.caveLayered
+            and atomic.markerCurrent(ink,oldPaint.snapshot.selected,true)=="gap" then
+            d.markerGap=ink.markerReceipt
+        end
+        if (d.reason~="objective_missing" or d.markerGap) and atomic.current(oldPaint,d,false) then
             d.path,d.selected=oldPaint.snapshot.path,oldPaint.snapshot.selected
-        else d.atomicPending=nil end
+        else d.atomicPending,d.markerGap=nil,nil end
     end
     -- No verified route means no geometry.
     if not d.path then
@@ -5455,7 +5554,7 @@ local function draw(diagnostic)
         end
         local plan=atomic.plan
         local repeatDry=d.path==oldPaint.snapshot.path and d.path.current71542Graph==true
-            and not d.path.caveLayered and not d.atomicPending
+            and not d.path.caveLayered and (not d.atomicPending or d.markerGap~=nil)
         local ok,committed=pcall(atomic.commit,count,valid,repeatDry)
         if not ok or not committed then
             local retry=not atomic.retiring and valid()
