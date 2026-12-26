@@ -4,6 +4,8 @@ local _, AT = ...
 -- protected minimap tooltips, derives world coordinates, or interacts.
 local SOFT = "softinteract"
 local watch, marker, probe, activePlate, activeUnit, activeStyle
+local probeReady,probeRetryAt
+local syncUpdate
 local livePreview, combatMarker, activeMode, activeResolution
 local samplePreviews={}
 local learnedGathering={}
@@ -598,11 +600,38 @@ local function refreshCursorIDs(unclassifiedNumeric)
     end
 end
 local function prepareCursor()
-    if probe or not UIParent or not SetUnitCursorTexture then return end
-    local ok,t=pcall(UIParent.CreateTexture,UIParent,nil,"BACKGROUND")
-    if not ok or not t then return end
-    probe=t;probe:Hide()
+    local available=ordinary(probe) and (type(probe)=="table" or type(probe)=="userdata")
+    if available and probeReady then return true end
+    if not UIParent or type(SetUnitCursorTexture)~="function" then return false end
+    local t=read(GetTime)
+    if type(t)=="number" and t==t and t>=0 and t<math.huge then
+        if probeRetryAt and t>=probeRetryAt and t-probeRetryAt<.25 then return available end
+        probeRetryAt=t
+    end
+    -- Scratch art is addon-owned. Keep an ordinary draft across a
+    -- transient layout refusal, but never cache an opaque constructor
+    -- result as the permanent cursor probe.
+    if not ordinary(probe) or type(probe)~="table" and type(probe)~="userdata" then
+        probe,probeReady=nil,nil
+        local ok,texture=pcall(UIParent.CreateTexture,UIParent,nil,"BACKGROUND")
+        if not ok or not ordinary(texture) or type(texture)~="table" and type(texture)~="userdata" then return false end
+        probe=texture
+    end
+    local ok,hidden=pcall(function()
+        local fn=probe.Hide
+        if not ordinary(fn) or type(fn)~="function" then return false end
+        local result=fn(probe)
+        if not ordinary(result) or result==false then return false end
+        local getter=probe.IsShown
+        if not ordinary(getter) or getter~=nil and type(getter)~="function" then return false end
+        return getter==nil or read(getter,probe)==false
+    end)
+    if ok and hidden==true then probeReady=true;probeRetryAt=nil end
+    -- Scratch geometry is never anchored or sized. Its optional Hide
+    -- receipt must not suppress a usable, exact native cursor sample.
+    -- resetProbe/classify still require fresh ordinary asset evidence.
     refreshCursorIDs()
+    return true
 end
 -- Cursor classification by documented SetUnitCursorTexture; only readable
 -- native cursor art, never tooltips from protected minimap pixels.
@@ -703,8 +732,7 @@ local function resetProbe()
 end
 local function classify(unit)
     if read(UnitIsGameObject,unit)~=true then return nil end
-    prepareCursor()
-    if not probe or type(SetUnitCursorTexture)~="function" then return nil end
+    if not prepareCursor() or type(SetUnitCursorTexture)~="function" then return nil end
     -- Reused native cursor probes can retain the previous target's art
     -- during a handoff. Clear only our own scratch texture before asking
     -- the native API to paint the current unit.
@@ -1588,7 +1616,7 @@ local function tick(_,dt)
     if professionElapsed>=.5 then professionDirty=true end
     if not enabled() or not inWorld or lueurLoaded() or isGamepad() then
         if censusWork then invalidateCensus() end
-        hide(); if not enabled() then watch:SetScript("OnUpdate",nil) end
+        hide(); if not enabled() then syncUpdate(false,false) end
         return
     end
     if cvarElapsed>=.50 then
@@ -1644,6 +1672,52 @@ local function tick(_,dt)
         pcall(pulseGlow,m.art[activeStyle],read(GetTime))
     end
 end
+-- Native script receipts on our own watcher. A silently refused
+-- registration must not strand the only periodic marker/recovery path.
+-- Retry only on existing lifecycle/focus events or a bounded one-shot
+-- settlement sequence; steady-state operation performs no new polling.
+local updateState={tries=0}
+local function updateReceipt(wanted)
+    local ok,fn=pcall(function()return watch.GetScript end)
+    if not ok or not ordinary(fn) or fn~=nil and type(fn)~="function" then return false end
+    if fn==nil then return updateState.legacy==wanted end
+    local called,actual=pcall(fn,watch,"OnUpdate")
+    return called and ordinary(actual) and (wanted and actual==tick or not wanted and actual==nil)
+end
+local function clearUpdateRetry()
+    updateState.token=nil;updateState.tries=0;updateState.at=nil
+end
+syncUpdate=function(wanted,force)
+    if not watch then return false end
+    if updateState.wanted~=wanted then
+        clearUpdateRetry();updateState.wanted=wanted;updateState.legacy=nil
+    elseif force then clearUpdateRetry() end
+    if updateReceipt(wanted) then clearUpdateRetry();return true end
+    local t=read(GetTime)
+    if not force and type(t)=="number" and updateState.at and t>=updateState.at and t-updateState.at<.5 then return false end
+    updateState.at=type(t)=="number" and t or nil
+    local known,fn=pcall(function()return watch.SetScript end)
+    local ok,accepted
+    if known and ordinary(fn) and type(fn)=="function" then ok,accepted=pcall(fn,watch,"OnUpdate",wanted and tick or nil) end
+    if ok and ordinary(accepted) and accepted~=false then
+        updateState.legacy=wanted
+        if updateReceipt(wanted) then clearUpdateRetry();return true end
+    end
+    if wanted and not updateState.token and updateState.tries<4 and C_Timer and type(C_Timer.After)=="function" then
+        updateState.tries=updateState.tries+1
+        local token={};updateState.token=token
+        local armed,premature
+        local scheduled,result=pcall(C_Timer.After,.6*updateState.tries,function()
+            if not armed then premature=true;return end
+            if updateState.token~=token then return end
+            updateState.token=nil
+            if enabled() and inWorld and not lueurLoaded() then syncUpdate(true,false) end
+        end)
+        armed=scheduled and ordinary(result) and result~=false and not premature
+        if not armed then updateState.token=nil end
+    end
+    return false
+end
 function AT.SetGathererStyle(key)
     if not AT.db or not ordinary(key) or not styles[key] then return false end
     AT.db.gathererStyle=key;hide();evaluate();updateLivePreview();return true
@@ -1673,20 +1747,21 @@ function AT.RefreshGatherer(reset)
         recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
         retryDormant,retryHadUnready,retryBaseline=false,false,nil
         cursorIDAttempts,cursorIDRetryAt=0,0
+        probeRetryAt=nil
     end
     hide()
     if not enabled() then
         initialRetry=false;retryDormant,retryHadUnready,retryBaseline=false,false,nil
         pendingUnits,pendingCount,pendingElapsed={},0,0
         interestActive=false;invalidateCensus()
-        watch:SetScript("OnUpdate",nil);restore();return
+        syncUpdate(false,reset==true);restore();return
     end
     if lueurLoaded() then
-        watch:SetScript("OnUpdate",nil)
+        syncUpdate(false,reset==true)
         if reset then notify("Gatherer is paused while Lueur is loaded. Disable Lueur in AddOns and restart WoW to prevent duplicate markers.") end
         return
     end
-    watch:SetScript("OnUpdate",tick)
+    syncUpdate(true,reset==true)
     if sessionPaused and nativeAvailable() then sessionPaused=false end
     local rearmed=retryReadiness()
     if not sessionPaused then
@@ -1700,6 +1775,9 @@ function AT.InitGatherer()
     watch=CreateFrame("Frame")
     watch:SetScript("OnEvent",function(_,event,unit)
         -- The soft-interact event carries restricted GUIDs: ignore them.
+        if event=="PLAYER_SOFT_INTERACT_CHANGED" and enabled() and inWorld and not lueurLoaded() then
+            syncUpdate(true,false)
+        end
         if event=="CVAR_UPDATE" then
             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
             return
@@ -1739,8 +1817,8 @@ function AT.InitGatherer()
             professionDirty=true
             if enabled() then evaluate() else hide() end
             return
-        elseif event=="PLAYER_LOGOUT" then invalidateCensus();hide();restore();return
-        elseif event=="PLAYER_LEAVING_WORLD" then retryReadiness();inWorld=false;visibleUnits={};duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false;objectConflicts,conflictCount,conflictOverflow={},0,false;invalidateCensus();interestActive=false;pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
+        elseif event=="PLAYER_LOGOUT" then clearUpdateRetry();invalidateCensus();hide();restore();return
+        elseif event=="PLAYER_LEAVING_WORLD" then clearUpdateRetry();retryReadiness();inWorld=false;visibleUnits={};duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false;objectConflicts,conflictCount,conflictOverflow={},0,false;invalidateCensus();interestActive=false;pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
         elseif event=="PLAYER_REGEN_DISABLED" then hide();evaluate();return
         elseif event=="PLAYER_ENTERING_WORLD" then inWorld=true;cursorIDAttempts,cursorIDRetryAt=0,0;AT.RefreshGatherer();if enabled() and started then seedVisibleObjects();evaluate() end;return
         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_INTERFACE_STYLE_CHANGED" then AT.RefreshGatherer();return
