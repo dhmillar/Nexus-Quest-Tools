@@ -1,4 +1,6 @@
-# Nexus Quest Tools 1.5.2387
+# Nexus Quest Tools 1.5.2388
 
-- Prevented an inaccessible native tracker parent from blocking subsequent Nexus Quest refreshes, with guarded recovery when ordinary display state is readable.
-- Smart Shift now toggles back from Bear before Cat is learned, preserving existing learned-form preferences and supported manual macro behavior.
+- Improved friendly NPC name-only display when native nameplates initialize late, return into view, or change reaction.
+- Hide eligible native health and level artwork consistently, including independently rendered elements; restore native appearance safely when a plate is reused.
+- Improved native observer recovery without adding rapid polling or overriding restricted frames.
+- Improved Gatherer HUD marker and glow recovery for eligible gathering nodes, including herbs.
