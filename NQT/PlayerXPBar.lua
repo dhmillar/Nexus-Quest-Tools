@@ -424,8 +424,17 @@ function AT.RefreshPlayerXPBar()
     -- Keep the native visibility hooks armed, but don't sample XP until
     -- there is a current XP text region to render.
     if not bar then cancelDraftRecovery();restore();return end
-    local current=read(UnitXP,"player")
-    local maximum=read(UnitXPMax,"player")
+    local current,currentKnown=read(UnitXP,"player")
+    local maximum,maxKnown=read(UnitXPMax,"player")
+    -- An ordinary missing sample can outlast the event and its next-frame
+    -- refresh. Leave Blizzard text intact while the existing bounded draft
+    -- retry rechecks the current bar. Never retry a denied or secret read.
+    if currentKnown and maxKnown and (current==nil or maximum==nil)
+        and (current==nil or number(current) and current>=0)
+        and (maximum==nil or number(maximum) and maximum>0) then
+        draftWait(bar,layer,native,db)
+        return
+    end
     local shownPercent = percent(current,maximum)
     if not shownPercent then cancelDraftRecovery();restore();return end
     local label = labels[layer]

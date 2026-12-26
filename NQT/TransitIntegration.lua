@@ -2,7 +2,7 @@
 -- accepts a quest, boards a vehicle, or invokes movement. Native target
 -- ownership survives map transitions only while the exact objective does.
 local _,AT=...
-local sequence,active,lastCheck,nativeWitness=0,nil,nil,nil
+local sequence,active,lastCheck,nativeWitness,ownerEpoch=0,nil,nil,nil,0
 local function clean(v)return not issecretvalue or not issecretvalue(v) end
 local function finite(v)return clean(v) and type(v)=="number" and v==v and math.abs(v)<math.huge end
 local function call(f,...) if type(f)=="function" then local ok,a,b,c,d,e=pcall(f,...);if ok and clean(a) and clean(b) and clean(c) and clean(d) and clean(e) then return a,b,c,d,e end end end
@@ -43,10 +43,21 @@ end
 -- Exact character/session identity is required even when AT.char is
 -- the same table after a character transition. Native provider identity
 -- must remain the same, not just a same-coordinate historical backup.
-local function scope(id,source,which)
+local function scope(id,source,which,existing)
     local guid=call(UnitGUID,"player")
     local side=call(UnitFactionGroup,"player")
     if type(guid)~="string" or guid=="" or (side~="Horde" and side~="Alliance") then return end
+    -- Current checks can run once per graph slice. Compare the same
+    -- live receipts without allocating a replacement session each time.
+    if existing then
+        if existing.id==id and existing.source==source and existing.phase==which
+            and existing.guid==guid and existing.side==side and existing.character==AT.char
+            and existing.settings==AT.db and existing.maps==C_Map and existing.log==C_QuestLog
+            and existing.stock==C_SuperTrack and existing.nav==AT.GetWalkingNavigationID
+            and existing.nativeRead==(C_QuestLog and C_QuestLog.GetNextWaypoint)
+            and existing.scopedRead==(C_QuestLog and C_QuestLog.GetNextWaypointForMap) then return existing end
+        return
+    end
     return {id=id,source=source,phase=which,guid=guid,side=side,character=AT.char,settings=AT.db,
         maps=C_Map,log=C_QuestLog,stock=C_SuperTrack,nav=AT.GetWalkingNavigationID,
         nativeRead=C_QuestLog and C_QuestLog.GetNextWaypoint,
@@ -104,21 +115,32 @@ end
 local function activeOwner(s,full,ignoreSuspension)
     if active~=s or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false or AT.db.showQuestFlightAdvice==false then return false end
     local id,source=call(AT.GetWalkingNavigationID)
-    if not id or not source or not sameScope(s,scope(id,source,phase(id,source))) then return false end
+    if not id or not source or not scope(id,source,phase(id,source),s) then return false end
     if s.guard and call(s.guard)~=true then return false end
+    if active~=s then return false end
     if full then
         if s.suspended and not ignoreSuspension then return false end
         local native=s.authority=="native-objective"
         local p,_,k,authority=resolve(id,source,s.phase,native and s.goal.map or nil,native)
-        return same(p,s.goal) and (not s.guard or k==s.pinKey)
+        -- A native read or pin guard may synchronously cancel or replace
+        -- this job. Never let the retired request supersede its successor.
+        return active==s and same(p,s.goal) and (not s.guard or k==s.pinKey)
             and (not native or authority=="native-objective")
     end
     return true
 end
-local function stop()
-    local s=active;active=nil
+-- A native read/cancellation can synchronously install a new journey.
+-- Retire only the captured generation, including nil-to-nil cancellation.
+local function retire(epoch,clearWitness)
+    if ownerEpoch~=epoch then return end
+    local s=active;active=nil;ownerEpoch=ownerEpoch+1
+    local nextEpoch=ownerEpoch
+    if clearWitness then nativeWitness=nil end
+    lastCheck=nil
     if s and type(s.cancel)=="function" then call(s.cancel) end
     if s then call(AT.CancelTransitJourney,s.key,s.job) end
+    if ownerEpoch~=nextEpoch then return end
+    return nextEpoch
 end
 function AT.GetIntegratedTransitGoal(id,source)
     local s=active
@@ -129,22 +151,26 @@ function AT.GetIntegratedTransitGoal(id,source)
     -- previously certified boarding chain or choosing a historical pin.
     if s.suspended or s.fixedFloorHold or s.positionHold then return nil,true,s.key,s.job,"loading" end
     if not activeOwner(s,true) then
+        if active~=s then return end
         if s.departureOnly and s.phase=="turn-in"
             and not resolve(id,source,s.phase,s.goal.map,true)
             and call(C_QuestLog and C_QuestLog.IsOnQuest,id)==true
-            and call(AT.IsQuestReadyForTurnIn,id)==true and call(AT.IsQuestTurnInNavigation,id)==true then
+            and call(AT.IsQuestReadyForTurnIn,id)==true and call(AT.IsQuestTurnInNavigation,id)==true
+            and active==s then
             return nil,true,s.key,s.job,"loading"
         end
+        if active~=s then return end
         if s.authority=="native-objective" then
             local goal=resolve(id,source,s.phase,s.goal.map,true)
-            if not goal and call(C_QuestLog and C_QuestLog.IsOnQuest,id)~=false
-                and call(AT.IsCompletedNativeQuestObjectivePoint,id,s.goal.map,s.goal.x,s.goal.y)~=true then
+            if not goal and active==s and call(C_QuestLog and C_QuestLog.IsOnQuest,id)~=false
+                and call(AT.IsCompletedNativeQuestObjectivePoint,id,s.goal.map,s.goal.x,s.goal.y)~=true and active==s then
                 return nil,true,s.key,s.job,"loading"
             end
         end
         return
     end
     local p=call(AT.GetTransitWalkingGoal,s.key,s.job)
+    if active~=s then return end
     if p then return p,true,s.key,s.job end
     return nil,true,s.key,s.job
 end
@@ -158,30 +184,44 @@ local function suspend(s,reason)
         s.suspended=reason
         call(AT.SuspendTransitJourney,s.key,s.job)
     end
-    return true
+    return active==s
 end
 function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
+    local epoch=ownerEpoch
     if not id or not source or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false or AT.db.showQuestFlightAdvice==false
-        or not AT.RequestTransitJourney then stop();nativeWitness=nil;lastCheck=nil;return end
+        or not AT.RequestTransitJourney then retire(epoch,true);return end
     local nav,navSource=call(AT.GetWalkingNavigationID)
     local which=phase(id,source)
     local owner=nav==id and navSource==source and scope(id,source,which)
-    if not owner then stop();nativeWitness=nil;lastCheck=nil;return end
+    if ownerEpoch~=epoch then return end
+    if not owner then retire(epoch,true);return end
     if nativeWitness and not sameScope(nativeWitness,owner) then nativeWitness=nil end
-    if active and not activeOwner(active,false) then stop();lastCheck=nil end
-    if call(IsInInstance)==true then
+    local checking=active
+    if checking then
+        local owned=activeOwner(checking,false)
+        if ownerEpoch~=epoch then return end
+        if not owned then epoch=retire(epoch);if not epoch then return end end
+    end
+    local instance=call(IsInInstance)
+    if ownerEpoch~=epoch then return end
+    if instance==true then
         local leg=active and call(AT.GetTransitLegState,active.key,active.job)
-        if not leg or leg.kind~="tram" or not leg.armed then stop() end
+        if ownerEpoch~=epoch then return end
+        if not leg or leg.kind~="tram" or not leg.armed then retire(epoch) end
         return -- ordinary instance walking remains suspended
     end
     local p,poseReason=position()
-    if poseReason=="position_conflict" or status=="position_conflict" then stop();lastCheck=nil;return end
+    if ownerEpoch~=epoch then return end
+    if poseReason=="position_conflict" or status=="position_conflict" then retire(epoch);return end
     local s=active
     local nativePrior=nativeWitness and nativeWitness.goal
     local goal,guard,pinKey,authority=resolve(id,source,which,nativePrior and nativePrior.map or nil,
         nativePrior~=nil or status=="loading" or status=="objective_missing" or status=="position_conflict")
+    if ownerEpoch~=epoch then return end
     if goal and authority=="native-objective" then
-        nativeWitness=scope(id,source,which)
+        local witness=scope(id,source,which)
+        if ownerEpoch~=epoch then return end
+        nativeWitness=witness
         if nativeWitness then nativeWitness.goal=goal end
     end
     -- Keep only the private already verified trip on a temporary target
@@ -191,27 +231,36 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
         local zephrasReadyGap=s and s.departureOnly and which=="turn-in"
             and call(C_QuestLog and C_QuestLog.IsOnQuest,id)==true
             and call(AT.IsQuestReadyForTurnIn,id)==true and call(AT.IsQuestTurnInNavigation,id)==true
-        if zephrasReadyGap or nativePrior and which=="objective" and call(C_QuestLog and C_QuestLog.IsOnQuest,id)~=false
-            and call(AT.IsCompletedNativeQuestObjectivePoint,id,nativePrior.map,nativePrior.x,nativePrior.y)~=true then
-            if not suspend(s,"target") then stop();lastCheck=nil end
-        else stop();lastCheck=nil end
+        local keep=zephrasReadyGap or nativePrior and which=="objective" and call(C_QuestLog and C_QuestLog.IsOnQuest,id)~=false
+            and call(AT.IsCompletedNativeQuestObjectivePoint,id,nativePrior.map,nativePrior.x,nativePrior.y)~=true
+        if ownerEpoch~=epoch then return end
+        if keep then
+            if not suspend(s,"target") then retire(epoch) end
+        else retire(epoch) end
         return
     end
     if not p then
-        if s and activeOwner(s,true,true) then suspend(s,"position") else stop();lastCheck=nil end
+        local owned=s and activeOwner(s,true,true)
+        if ownerEpoch~=epoch then return end
+        if owned then suspend(s,"position") else retire(epoch) end
         return
     end
     if s and (not same(goal,s.goal) or s.guard and pinKey~=s.pinKey or s.authority=="native-objective" and authority~="native-objective") then
-        stop();s=nil;lastCheck=nil
+        epoch=retire(epoch);if not epoch then return end;s=nil
     end
     if s and nativeWitness and authority=="native-objective" and same(goal,s.goal) then
         -- Exact native confirmation supersedes the prior same-coordinate
         -- recorded marker without discarding a committed valid itinerary.
         s.authority="native-objective"
     end
-    if s and not activeOwner(s,true,true) then stop();s=nil;lastCheck=nil end
+    if s then
+        local owned=activeOwner(s,true,true)
+        if ownerEpoch~=epoch then return end
+        if not owned then epoch=retire(epoch);if not epoch then return end;s=nil end
+    end
     if s and s.suspended then s.suspended=nil end
     local now=call(GetTime)
+    if ownerEpoch~=epoch then return end
     if s and s.fixedFloorHold then
         -- The old transfer job has expired. Do not replan from a
         -- zero/unknown/contradictory altitude or show its old direction.
@@ -227,7 +276,7 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
                 if not dry or not finite(dry.component) or dry.component<=0 then return end
             end
         end
-        stop();s=nil;lastCheck=nil
+        epoch=retire(epoch);if not epoch then return end;s=nil
     end
     -- A committed approach remains immutable during normal path trim.
     -- Only positive terminal walking disconnection after material
@@ -245,24 +294,43 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
         local fixedArrival=popup and popup.approachOnly and (popup.kind=="lift" or popup.kind=="portal")
             and popup.land and popup.board and p.map==popup.land.map and (p.map~=popup.board.map
                 or s.fixedSameChartLift and call(AT.IsFixedTransferDryPose,p)~=true)
+        if ownerEpoch~=epoch then return end
         if moved and leg and leg.kind=="walk" and popup and popup.stage=="approach" and not fixedArrival then
-            stop();s=nil;lastCheck=nil
+            epoch=retire(epoch);if not epoch then return end;s=nil
         end
     end
     if s and s.recommended then
         local board=call(AT.GetTransitWalkingGoal,s.key,s.job)
         local metric=same(board,s.lastBoard) and finite(remaining) and remaining or nil
+        local taxi=call(UnitOnTaxi,"player")
+        if ownerEpoch~=epoch then return end
         s.lastBoard=board
-        local stage,reason=call(AT.RefreshTransitJourneyPosition,s.key,s.job,p,{taxi=call(UnitOnTaxi,"player"),walkingDistanceYards=metric})
-        s.positionHold=stage=="position"
-        if stage=="complete" then s.recommended=false;s.arrived=true
-        elseif stage=="position_timeout" then s.fixedFloorHold=true
-        elseif stage==nil and reason=="stale" and s.fixedTransferKind then
-            -- The planner already retired the invalid source. Keep only
-            -- the exact native owner while the provider/floor is missing.
-            -- It cannot display the old path or create repeated probes.
-            s.fixedFloorHold=true;s.fixedSourceHold=true
-        elseif stage=="replan" or stage=="stale" or stage==nil and reason=="stale" then stop();s=nil;lastCheck=nil end
+        -- A positive native relocation can retire this exact job and
+        -- return "replan" synchronously. Distinguish that receipt from a
+        -- user clear, an unrelated/new journey or a nested refresh using
+        -- a scalar invocation identity, without allocating hot-path work.
+        local outerRefresh=s.refreshing
+        local refresh=(s.refreshSerial or 0)+1
+        s.refreshSerial=refresh;s.refreshing=refresh
+        local stage,reason=call(AT.RefreshTransitJourneyPosition,s.key,s.job,p,{taxi=taxi,walkingDistanceYards=metric})
+        if s.refreshing==refresh then s.refreshing=outerRefresh end
+        if ownerEpoch~=epoch then
+            if stage~="replan" or active~=nil or s.refreshReplanSerial~=refresh
+                or s.refreshReplanEpoch~=ownerEpoch or ownerEpoch~=epoch+1 then return end
+            epoch=s.refreshReplanEpoch;s=nil
+        else
+            s.positionHold=stage=="position"
+            if stage=="complete" then s.recommended=false;s.arrived=true
+            elseif stage=="position_timeout" then s.fixedFloorHold=true
+            elseif stage==nil and reason=="stale" and s.fixedTransferKind then
+                -- The planner already retired the invalid source. Keep only
+                -- the exact native owner while the provider/floor is missing.
+                -- It cannot display the old path or create repeated probes.
+                s.fixedFloorHold=true;s.fixedSourceHold=true
+            elseif stage=="replan" or stage=="stale" or stage==nil and reason=="stale" then
+                epoch=retire(epoch);if not epoch then return end;s=nil
+            end
+        end
         if s then return end
     end
     -- A synchronous missing input is not a completed walking comparison.
@@ -276,27 +344,32 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
             local _,speed=call(GetUnitSpeed,"player")
             recovered=finite(speed) and speed>0 and speed<=30
         end
-        if recovered then stop();s=nil;lastCheck=nil end
+        if ownerEpoch~=epoch then return end
+        if recovered then epoch=retire(epoch);if not epoch then return end;s=nil end
     end
     -- A completed negative is only evidence for its original start.
     -- Re-evaluate after a material body/chart or discovery change,
     -- not every refresh and not after actual arrival.
     local discovery=call(AT.GetTransitDiscoveryEpoch)
+    if ownerEpoch~=epoch then return end
     if s and s.evaluated and not s.arrived and not s.recommended
         and finite(discovery) and discovery~=s.discovery then
-        stop();s=nil;lastCheck=nil
+        epoch=retire(epoch);if not epoch then return end;s=nil
     end
     if s and not s.arrived and not s.recommended and s.origin then
         local w,x,y=project(p);local W,X,Y=project(s.origin)
+        if ownerEpoch~=epoch then return end
         if p.map~=s.origin.map or finite(w) and finite(W) and (w~=W or finite(x) and finite(y) and finite(X) and finite(Y) and (x-X)^2+(y-Y)^2>100^2) then
-            stop();s=nil;lastCheck=nil
+            epoch=retire(epoch);if not epoch then return end;s=nil
         end
     end
     if s then return end
     if call(UnitOnTaxi,"player")==true or call(IsSwimming)==true or call(IsFlying)==true or call(UnitInVehicle,"player")==true then return end
+    if ownerEpoch~=epoch then return end
     if finite(now) and finite(lastCheck) and now>=lastCheck and now-lastCheck<.8 then return end
-    lastCheck=now
     local w,x,y=project(p);local W,X,Y=project(goal)
+    if ownerEpoch~=epoch then return end
+    lastCheck=now
     if not finite(w) or not finite(W) then return end
     local distance=w==W and math.sqrt((x-X)^2+(y-Y)^2) or math.huge
     -- Nearby routine quest routes should not spin a continent-scale search
@@ -305,14 +378,29 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
     sequence=sequence+1
     local key=table.concat({tostring(id),source,which,tostring(goal.map),tostring(goal.x),tostring(goal.y),tostring(pinKey or "")},":")
     s=owner;s.origin=p;s.goal=goal;s.guard=guard;s.pinKey=pinKey;s.key=key;s.job=sequence;s.authority=authority;s.discovery=discovery
-    active=s
+    active=s;ownerEpoch=ownerEpoch+1
     local function current() return activeOwner(s,true) end
-    local function replan() if active==s then stop();lastCheck=nil end end
+    local function skip() if active==s then retire(ownerEpoch) end end
+    local function replan(k,j,why)
+        if active~=s or not clean(k) or not clean(j) or k~=s.key or j~=s.job then return end
+        local refreshing=s.refreshing
+        -- Every positive relocation reason returned by this native
+        -- refresh is explicit; a skip, clear or asynchronous graph
+        -- callback cannot authorize continuation of an old update.
+        local exact=refreshing and k==s.key and j==s.job and clean(why)
+            and (why=="fixed_transfer_relocation" or why=="walk_world_changed"
+                or why=="approach_position_changed" or why=="approach_arrival"
+                or why=="different_taxi_landing")
+        local retired=retire(ownerEpoch)
+        if exact and retired then
+            s.refreshReplanSerial,s.refreshReplanEpoch=refreshing,retired
+        end
+    end
     local function pendingRetired(k,j)
-        if active==s and not s.evaluated and k==s.key and j==s.job then stop();lastCheck=nil end
+        if active==s and not s.evaluated and k==s.key and j==s.job then retire(ownerEpoch) end
     end
     local request={routeKey=key,jobID=sequence,origin=p,goal=goal,isCurrent=current,
-        onSkip=replan,onReplan=replan,onPendingRetired=pendingRetired,
+        onSkip=skip,onReplan=replan,onPendingRetired=pendingRetired,
         -- Broader nearby chart matching requires the exact current native
         -- objective or guarded native/OpenMap pin, not a recorded fallback
         -- or an unverified hypothetical destination.
@@ -333,7 +421,11 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
         end
         s.evaluated=true
     end)
+    if active~=s then
+        if type(cancel)=="function" then call(cancel) end
+        return
+    end
     if type(cancel)=="function" then s.cancel=cancel
     else s.evaluated=true;s.refused=refused end
 end
-function AT.CancelIntegratedTransit() stop();nativeWitness=nil;lastCheck=nil end
+function AT.CancelIntegratedTransit() retire(ownerEpoch,true) end

@@ -3894,7 +3894,7 @@ AT.InitFlightRoutes()
 -- substitution. Existing advisory travel remains available if this fails.
 ;(function()
 local MAX_NODES,MAX_WALK_PAIRS=120,512
-local active,lastJob,skipKey,skipConnection=nil,0,nil,nil
+local active,lastJob,skipKey,skipConnection,pendingAdmission=nil,0,nil,nil,nil
 local nativeMaps={
     [2]=1453,[4]=1436,[5]=1433,[6]=1455,[7]=1437,[8]=1432,[10]=1421,[11]=1458,[12]=1431,[13]=1424,
     [14]=1424,[16]=1417,[17]=1417,[18]=1434,[19]=1434,[20]=1434,[21]=1418,[22]=1456,[23]=1454,
@@ -4027,6 +4027,7 @@ local function sameOwner(s)
     return sameActor(s) and (not s.request.isCurrent or safe(s.request.isCurrent)==true)
         and (not s.zephrasQuest or exactZephrasOwner(s.zephrasQuest,s.zephrasSource,s.side,s.request.goal))
         and (not s.fixedTransferSourceCurrent or safe(s.fixedTransferSourceCurrent)==true)
+        and active==s and not s.cancelled
 end
 local function completePopup(s)
     if not s or not s.popup then return end
@@ -5328,7 +5329,18 @@ local function solve(s,g)
         end)
     end
 end
+-- While the native admission is between synchronous API reads, reserve
+-- only its exact monotonic job. A nested newer journey or explicit
+-- cancellation can retire this token before the old graph is published.
+local function admitting(a)
+    return pendingAdmission==a and lastJob==a.jobID and active==nil
+end
+local function rejectAdmission(a)
+    if pendingAdmission==a then pendingAdmission=nil end
+    return nil,"stale"
+end
 function AT.RequestTransitJourney(request,callback)
+    local previousJob,previousActive=lastJob,active
     if type(request)~="table" or type(callback)~="function" or not transitEnabled()
         or buildEpoch()~="71619" or safe(GetBuildInfo)~="1.60.1"
         or not ordinary(request.routeKey) or type(request.routeKey)~="string" and not num(request.routeKey)
@@ -5347,12 +5359,15 @@ function AT.RequestTransitJourney(request,callback)
     end
     if not positive(speed) or speed>30 then return nil,"speed_unavailable" end
     if request.isCurrent and safe(request.isCurrent)~=true then return nil,"stale" end
+    if previousJob~=lastJob or previousActive~=active or request.jobID<=lastJob then return nil,"stale" end
+    local admission={routeKey=request.routeKey,jobID=request.jobID}
+    pendingAdmission=admission;lastJob=admission.jobID
     if active then stop(active,"superseded",false) end
+    if not admitting(admission) then return rejectAdmission(admission) end
     if skipKey~=request.routeKey then skipKey=nil end
     if skipConnection and (skipConnection.routeKey~=request.routeKey or skipConnection.character~=AT.char
         or skipConnection.settings~=AT.db or skipConnection.guid~=guid or skipConnection.side~=side
         or skipConnection.maps~=C_Map) then skipConnection=nil end
-    lastJob=request.jobID
     -- Snapshot points, never allow caller table mutation to move an
     -- existing request's target without a new monotonic owner job.
     local r={origin=copyPoint(request.origin),goal=copyPoint(request.goal),isCurrent=request.isCurrent,
@@ -5360,30 +5375,41 @@ function AT.RequestTransitJourney(request,callback)
         onPendingRetired=request.onPendingRetired,
         adjacentTransfer=request.adjacentTransfer==true and type(request.isCurrent)=="function"
             and actualAdjacentOrigin(request.origin)}
+    if not admitting(admission) then return rejectAdmission(admission) end
     local factor,rank=safe(AT.GetForeverTaxiSpeedFactor)
+    if not admitting(admission) then return rejectAdmission(admission) end
     if not (num(factor) and num(rank) and (factor==1 and rank==0 or factor==1/1.2 and rank==1)) then factor=nil end
     local s={request=r,callback=callback,routeKey=request.routeKey,jobID=request.jobID,character=AT.char,settings=AT.db,
         maps=C_Map,taxiAPI=C_TaxiMap,taxiDirectory=C_TaxiMap and C_TaxiMap.GetTaxiNodesForMap,
         build=buildEpoch(),side=side,guid=guid,speed=speed,taxiFactor=factor,walkCost=walkCost,
         nativeGround=request.walkCost==nil and request.speedYardsPerSecond==nil,
         startedAt=safe(GetTime),groundOnly=request.groundOnly==true or skipKey==request.routeKey}
+    if not admitting(admission) or request.jobID~=admission.jobID or request.routeKey~=admission.routeKey then
+        return rejectAdmission(admission)
+    end
     -- Do not reverse a caller-supplied custom/directional ground model.
     -- The default source helper proves its own reverse-edge policy.
     if request.walkCost==nil and type(AT.RequestTransitArrivalCosts)=="function" then
         s.arrivalCost=AT.RequestTransitArrivalCosts
     end
-    active=s
+    pendingAdmission=nil;active=s
     local q,kind=safe(AT.GetWalkingNavigationID)
+    if active~=s or s.cancelled or lastJob~=s.jobID then return nil,"stale" end
     -- The ordinary graph does not know the moving skycutter platforms or
     -- the mainland turn-in floor. No general cross-world shortcut from
     -- world 2991 is allowed through the generic hypothetical planner.
-    if pointWorld(r.origin)==2991 then
-        if not s.groundOnly and r.origin.map==2521 and positiveID(q) and skycutterTrips[q]
-            and exactZephrasOwner(q,kind,side,r.goal) then
+    local world=pointWorld(r.origin)
+    if active~=s or s.cancelled or lastJob~=s.jobID then return nil,"stale" end
+    if world==2991 then
+        local eligible=not s.groundOnly and r.origin.map==2521 and positiveID(q) and skycutterTrips[q]
+            and exactZephrasOwner(q,kind,side,r.goal)
+        if active~=s or s.cancelled or lastJob~=s.jobID then return nil,"stale" end
+        if eligible then
             s.zephrasQuest,s.zephrasSource=q,kind
             planZephrasDeparture(s)
         else stop(s,"incomplete_ground_evidence",true) end
     else buildGraph(s,function(g) solve(s,g) end) end
+    if lastJob~=s.jobID then return nil,"stale" end
     return function() if active==s then stop(s,"cancelled",false) end end
 end
 function AT.GetActiveTransitPopup()
@@ -5426,9 +5452,13 @@ function AT.SuspendTransitJourney(routeKey,jobID)
     return true
 end
 function AT.CancelTransitJourney(routeKey,jobID)
-    local s=active
+    local s,a=active,pendingAdmission
+    local cancelled=false
+    if a and (routeKey==nil or a.routeKey==routeKey and a.jobID==jobID) then
+        pendingAdmission=nil;cancelled=true
+    end
     if s and (routeKey==nil or s.routeKey==routeKey and s.jobID==jobID) then stop(s,"cancelled",false);return true end
-    return false
+    return cancelled
 end
 -- A fixed transfer's far-side observation must be an actual current
 -- dry source floor, not a native zero/secret altitude placeholder.

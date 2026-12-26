@@ -3774,21 +3774,21 @@ end
 -- Coexist with coordinate and other navigation readouts without changing
 -- their frames or hiding a real route/status/turn instruction. Only our
 -- bare duplicate yard counter may be suppressed on a positive collision.
-function padOpenWake.meterCoexistence()
-    if not (meter and meter.label and type(meter.label.SetAlpha)=="function") then return end
-    local label,cue,host=meter.label,meter.turnCue,Minimap
-    local function captionText(t)
+do
+    local readout={}
+    padOpenWake.meterReadout=readout
+    function readout.captionText(t)
         if not ordinary(t) or type(t)~="string" or #t>80 then return end
         return t:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
     end
-    local function distanceText(t)
-        t=captionText(t)
+    function readout.distanceText(t)
+        t=readout.captionText(t)
         if not t then return false end
         return t:match("^%s*~?%d[%d,.]*%s*[yY][dD][sS]?%s*$")~=nil
             or t:match("^%s*~?%d[%d,.]*%s*[yY][aA][rR][dD][sS]?%s*$")~=nil
     end
-    local function coordinateText(t)
-        t=captionText(t)
+    function readout.coordinateText(t)
+        t=readout.captionText(t)
         if not t then return false end
         -- A bounded comma/slash pair also covers integer coordinate
         -- widgets. Unseparated pairs still require decimal precision.
@@ -3797,15 +3797,15 @@ function padOpenWake.meterCoexistence()
         a,b=tonumber(a),tonumber(b)
         return finite(a) and finite(b) and a>=0 and a<=100 and b>=0 and b<=100
     end
-    local function readable(f)
+    function readout.readable(f)
         return ordinary(f) and (type(f)=="table" or type(f)=="userdata")
             and (type(f.IsForbidden)~="function" or call(f.IsForbidden,f)==false)
             and (type(f.CanBeAccessedInContext)~="function" or call(f.CanBeAccessedInContext,f)==true)
     end
-    local function rect(f,owner)
-        if not readable(f) then return end
+    function readout.rect(f,owner)
+        if not readout.readable(f) then return end
         local scale=call(f.GetEffectiveScale,f)
-        if not finite(scale) and readable(owner) then scale=call(owner.GetEffectiveScale,owner) end
+        if not finite(scale) and readout.readable(owner) then scale=call(owner.GetEffectiveScale,owner) end
         if not finite(scale) or scale<=0 then return end
         local l,r,b,t=call(f.GetLeft,f),call(f.GetRight,f),call(f.GetBottom,f),call(f.GetTop,f)
         if not (finite(l) and finite(r) and finite(b) and finite(t)) and type(f.GetRect)=="function" then
@@ -3817,12 +3817,20 @@ function padOpenWake.meterCoexistence()
         if not (finite(l) and finite(r) and finite(b) and finite(t) and r>l and t>b) then return end
         return l*scale,r*scale,b*scale,t*scale
     end
-    local function visible(f)
-        if not readable(f) or call(f.IsVisible,f)~=true then return false end
+    function readout.visible(f)
+        if not readout.readable(f) or call(f.IsVisible,f)~=true then return false end
         local a=call(f.GetEffectiveAlpha,f)
         if not finite(a) then a=call(f.GetAlpha,f) end
         return finite(a) and a>.05
     end
+end
+
+function padOpenWake.meterCoexistence()
+    if not (meter and meter.label and type(meter.label.SetAlpha)=="function") then return end
+    local label,cue,host=meter.label,meter.turnCue,Minimap
+    local readout=padOpenWake.meterReadout
+    local captionText,distanceText,coordinateText,readable,rect,visible=readout.captionText,
+        readout.distanceText,readout.coordinateText,readout.readable,readout.rect,readout.visible
     local text=captionText(label.lastATText)
     local numeric=distanceText(text)
     local cueText=cue and meter.turnCueVisible and captionText(cue.lastATText)
@@ -3882,37 +3890,50 @@ function padOpenWake.meterCoexistence()
             if visible(coord) and rawequal(call(coord.GetParent,coord),host) then
                 local x,y,z,w=rect(coord,host);record(x,y,z,w,false)
             end
-            local function scan(root,depth)
+            -- GetRegions/GetChildren return varargs. Consume them directly
+            -- under the same pcall, without allocating result arrays for
+            -- each visited frame. The existing caps and ordering remain.
+            local scan
+            local function scanRegions(root,ok,...)
+                if not ok then return end
+                local n=select("#",...)
+                -- Wide native result lists are cheaper to index once than
+                -- repeatedly copying a long vararg tail in Lua 5.1.
+                local first,second,third=...
+                local list=n>3 and {...} or nil
+                for i=1,math.min(n,160-regions) do
+                    regions=regions+1
+                    local region
+                    if list then region=list[i] elseif i==1 then region=first elseif i==2 then region=second else region=third end
+                    if not rawequal(region,label) and not rawequal(region,cue) and visible(region)
+                        and call(region.GetObjectType,region)=="FontString" then
+                        local text=call(region.GetText,region)
+                        local yards=distanceText(text)
+                        if yards or coordinateText(text) then
+                            local x,y,z,w=rect(region,root);record(x,y,z,w,yards==true)
+                        end
+                    end
+                end
+            end
+            local function scanChildren(depth,ok,...)
+                if not ok then return end
+                local n=select("#",...)
+                local first,second,third=...
+                local list=n>3 and {...} or nil
+                for i=1,math.min(n,72-count) do
+                    local child
+                    if list then child=list[i] elseif i==1 then child=first elseif i==2 then child=second else child=third end
+                    scan(child,depth-1)
+                    if count>=72 or regions>=160 then return end
+                end
+            end
+            scan=function(root,depth)
                 if count>=72 or regions>=160 or not readable(root)
                     or rawequal(root,meter) or rawequal(root,frame) or visited[root] then return end
                 if not rawequal(root,host) and call(root.IsVisible,root)~=true then return end
                 visited[root]=true;count=count+1
-                if type(root.GetRegions)=="function" then
-                    local result={pcall(root.GetRegions,root)}
-                    if result[1]==true then
-                        for i=2,math.min(#result,161-regions) do
-                            regions=regions+1
-                            local region=result[i]
-                            if not rawequal(region,label) and not rawequal(region,cue) and visible(region)
-                                and call(region.GetObjectType,region)=="FontString" then
-                                local text=call(region.GetText,region)
-                                local yards=distanceText(text)
-                                if yards or coordinateText(text) then
-                                    local x,y,z,w=rect(region,root);record(x,y,z,w,yards==true)
-                                end
-                            end
-                        end
-                    end
-                end
-                if depth>0 and type(root.GetChildren)=="function" then
-                    local children={pcall(root.GetChildren,root)}
-                    if children[1]==true then
-                        for i=2,math.min(#children,73-count) do
-                            scan(children[i],depth-1)
-                            if count>=72 or regions>=160 then return end
-                        end
-                    end
-                end
+                if type(root.GetRegions)=="function" then scanRegions(root,pcall(root.GetRegions,root)) end
+                if depth>0 and type(root.GetChildren)=="function" then scanChildren(depth,pcall(root.GetChildren,root)) end
             end
             scan(host,2)
             local parent=call(host.GetParent,host)

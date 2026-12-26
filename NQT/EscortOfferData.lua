@@ -172,6 +172,10 @@ AT.EscortOfferObjectiveWitness={
   [94556]=true,[94969]=true,[96204]=true,[96811]=true,[97331]=true,[98430]=true,[99053]=true,[99123]=true,[99144]=true,[99435]=true,
  },
  [71619]={
+  -- Explicit authored movement/escort objectives and type-2 event records.
+  -- Do not promote stationary defense events, ordinary deliveries or NYI.
+  [309]=true,[976]=true,[1560]=true,[2078]=true,[2969]=true,[3367]=true,[4265]=true,
+  [4322]=true,[4506]=true,[86796]=true,[94861]=true,[94927]=true,[94992]=true,
   [219]=true,[435]=true,[648]=true,[660]=true,[665]=true,[731]=true,[836]=true,[863]=true,[898]=true,[938]=true,
   [945]=true,[994]=true,[1144]=true,[1222]=true,[1270]=true,[1393]=true,[1440]=true,[2742]=true,[2767]=true,[2904]=true,
   [3525]=true,[4121]=true,[4245]=true,[4261]=true,[4770]=true,[4901]=true,[4904]=true,[5321]=true,[5821]=true,[5943]=true,

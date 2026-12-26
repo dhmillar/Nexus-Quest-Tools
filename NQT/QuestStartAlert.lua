@@ -4,6 +4,10 @@ local pending, offers, seen, accepted = {}, {}, {}, {}
 -- Acquisition receipts survive the short polling budget while the exact
 -- item remains carried. Only real bag/data events may revisit dormant ones.
 local acquired,metadataWoken,expected={},{},{}
+-- A cached native quest bang can be readable before the quest's ordinary
+-- eligibility bits. Preserve the exact acquired item/quest/title for one
+-- real quest-log status wake inside its existing finite acquisition receipt.
+local waitingStatus={}
 local countsOwner,countsDB
 local counts, button, observer, active, scheduled
 local eventMode
@@ -198,13 +202,23 @@ function AT.GetLevelGuideCarriedStarts()
     end
     return found
 end
+local function nativeEligibility(q)
+    if accepted[q] then return false,false end
+    local on=call(quests.IsOnQuest,q)
+    local paid=call(quests.IsQuestFlaggedCompleted,q)
+    local disabled=call(quests.IsQuestDisabledForSession,q)
+    if on==true or paid==true or disabled==true then return false,false end
+    if on==false and paid==false and disabled==false then return true,false end
+    return false,true,on~=false and "IsOnQuest" or paid~=false and "IsQuestFlaggedCompleted" or "IsQuestDisabledForSession" -- unknown, never bind
+end
 local function alertNativeOffer(info,q)
     -- Native ContainerFrame's quest-bang uses questID + inactive,
     -- not isQuestItem=true (the latter may be false for starters).
-    return positive(q) and field(info,"questID")==q and field(info,"isActive")==false
-        and readable(field(info,"isQuestItem"),"boolean") and not accepted[q]
-        and call(quests.IsOnQuest,q)==false and call(quests.IsQuestFlaggedCompleted,q)==false
-        and call(quests.IsQuestDisabledForSession,q)==false
+    if not (positive(q) and field(info,"questID")==q and field(info,"isActive")==false
+        and readable(field(info,"isQuestItem"),"boolean") and not accepted[q]) then return end
+    local eligible,unknown,missing=nativeEligibility(q)
+    if eligible then return q end
+    if unknown then return nil,nil,q,missing end
 end
 local function questFor(bag,slot,item)
     if not canOfferItemStarter(item) then return end
@@ -223,21 +237,21 @@ local function questFor(bag,slot,item)
     if prior and (positive(quest) and quest~=prior or field(info,"isActive")==true) then return nil,true end
     local phases=nativePhases[item]
     if phases then
-        if positive(quest) and phases[quest] and alertNativeOffer(info,quest) then return quest end
+        if positive(quest) and phases[quest] then return alertNativeOffer(info,quest) end
         return
     end
     local required=AT.LiveOnlyItemStarterWitnesses and AT.LiveOnlyItemStarterWitnesses[item]
     if required then
-        if quest==required and alertNativeOffer(info,quest) then return quest end
+        if quest==required then return alertNativeOffer(info,quest) end
         return
     end
     -- The supplied journal is an objective item, not a second starter.
     if item==5790 and quest==1100 then return end
     if field(info,"isActive")==true then return end
-    if positive(quest) then
-        if alertNativeOffer(info,quest) then return quest end
-        return
-    end
+    if positive(quest) then return alertNativeOffer(info,quest) end
+    -- An acquisition captured from an ordinary native bang may only
+    -- settle through the same current native bang, not a cold fallback.
+    if waitingStatus[item] then return end
     -- Use only independently proven item-start links, not generic quest
     -- objectives or Level Guide leads. Missing status is not permission.
     quest=verifiedQuestForItem(item)
@@ -249,7 +263,7 @@ end
 -- player having lost every existing item. That would make old quest-start
 -- items look newly acquired when the client finishes loading their bags.
 local function snapshot(check)
-    local totals,starters,phaseCounts,blocked = {},{},{},{}
+    local totals,starters,phaseCounts,blocked,deferred = {},{},{},{},{} ,{}
     for bag=0,NUM_BAG_SLOTS or 4 do
         local size=call(bags.GetContainerNumSlots,bag)
         if not readable(size,"number") or size<0 or size>100 or size%1~=0 then return nil,{} end
@@ -276,8 +290,18 @@ local function snapshot(check)
                 if check and check(item) then
                     -- Do not bind stale slot info to a newly moved item.
                     if type(bags.GetContainerItemID)=="function" and call(bags.GetContainerItemID,bag,slot)~=item then return nil,{} end
-                    local quest,conflict=questFor(bag,slot,item)
-                    if conflict or quest and starters[item] and starters[item].quest~=quest then blocked[item]=true end
+                    local quest,conflict,waiting,missing=questFor(bag,slot,item)
+                    if conflict or quest and starters[item] and starters[item].quest~=quest
+                        or quest and deferred[item] and deferred[item].quest~=quest
+                        or waiting and starters[item] and starters[item].quest~=waiting then blocked[item]=true end
+                    if waiting and call(C_Item and C_Item.IsItemDataCachedByID,item)==true then
+                        local title=call(quests.GetTitleForQuestID,waiting)
+                        if readable(title,"string") and title~="" then
+                            local old=deferred[item]
+                            if old and (old.quest~=waiting or old.title~=title) then blocked[item]=true
+                            else deferred[item]={quest=waiting,title=title,missing=missing} end
+                        end
+                    end
                     if quest and not starters[item] then
                         starters[item]={item=item,quest=quest,texture=field(info,"iconFileID"),
                             link=field(info,"hyperlink"),bag=bag,slot=slot}
@@ -286,9 +310,9 @@ local function snapshot(check)
             elseif info~=nil then return nil,{} end -- occupied slot, unreadable identity
         end
     end
-    for item,n in pairs(phaseCounts) do if n~=1 then starters[item]=nil end end
-    for item in pairs(blocked)do starters[item]=nil end
-    return totals,starters,blocked
+    for item,n in pairs(phaseCounts) do if n~=1 then starters[item],deferred[item]=nil,nil end end
+    for item in pairs(blocked)do starters[item],deferred[item]=nil,nil end
+    return totals,starters,blocked,deferred
 end
 local function hide()
     active=nil
@@ -378,20 +402,20 @@ local function scheduleRetry()
     end
     if not arm(C_Timer.After,false) then arm(C_Timer.NewTimer,true) end
 end
-refresh=function(reset,wakeItem,realBag)
+refresh=function(reset,wakeItem,realBag,questWake)
     if not button then return end
     if reset or not counts or not enabled() or countsOwner~=AT.char or countsDB~=AT.db then
         if countsOwner~=AT.char then seen,accepted={},{} end
         countsOwner,countsDB=AT.char,AT.db
-        counts,pending,offers,acquired,metadataWoken,expected=enabled() and snapshot() or nil,{},{},{},{},{}
+        counts,pending,offers,acquired,metadataWoken,expected,waitingStatus=enabled() and snapshot() or nil,{},{},{},{},{},{}
         if not enabled() then seen={} end
         if not locked() then hide() end
         return
     end
     local queued={}
     for _,offer in ipairs(offers) do queued[offer.item]=true end
-    local totals,starters,blocked=snapshot(function(item)
-        return queued[item] or pending[item] or acquired[item] and (realBag or wakeItem==item) or not counts[item] and not seen[item]
+    local totals,starters,blocked,deferred=snapshot(function(item)
+        return queued[item] or pending[item] or acquired[item] and (realBag or wakeItem==item or questWake and questWake[item]) or not counts[item] and not seen[item]
     end)
     local now=call(GetTime)
     if not readable(now,"number") or now~=now or now<0 or now>=math.huge then return end
@@ -420,13 +444,20 @@ refresh=function(reset,wakeItem,realBag)
         end
     end
     for item in pairs(seen) do
-        if not totals[item] then seen[item],expected[item],acquired[item],pending[item],metadataWoken[item]=nil,nil,nil,nil,nil end
+        if not totals[item] then seen[item],expected[item],acquired[item],pending[item],metadataWoken[item],waitingStatus[item]=nil,nil,nil,nil,nil,nil end
     end
     counts=totals
     for item,q in pairs(expected) do
-        if blocked[item] or accepted[q] or call(quests.IsOnQuest,q)==true
+        local waiting=waitingStatus[item]
+        local changedTitle
+        if waiting then
+            local title=call(quests.GetTitleForQuestID,q)
+            changedTitle=readable(title,"string") and title~="" and title~=waiting.title
+            if title~=waiting.title or questWake and questWake[item] and call(C_Item and C_Item.IsItemDataCachedByID,item)~=true then starters[item]=nil end
+        end
+        if blocked[item] or changedTitle or accepted[q] or call(quests.IsOnQuest,q)==true
             or call(quests.IsQuestFlaggedCompleted,q)==true or call(quests.IsQuestDisabledForSession,q)==true then
-            starters[item],expected[item],acquired[item],pending[item],metadataWoken[item]=nil,nil,nil,nil,nil
+            starters[item],expected[item],acquired[item],pending[item],metadataWoken[item],waitingStatus[item]=nil,nil,nil,nil,nil,nil
         elseif queued[item] and not starters[item] and not locked() and not acquired[item] then
             -- Temporary cold after an already validated offer. Hide the
             -- old binding via render; retry only its original quest.
@@ -437,15 +468,23 @@ refresh=function(reset,wakeItem,realBag)
     for item,deadline in pairs(acquired) do
         local entry=starters[item]
         if not totals[item] or now>=deadline or blocked[item] then
-            pending[item],acquired[item],metadataWoken[item],expected[item]=nil,nil,nil,nil
+            pending[item],acquired[item],metadataWoken[item],expected[item],waitingStatus[item]=nil,nil,nil,nil,nil
             if blocked[item] then seen[item]=true end
             -- A queued stale receipt must not render after expiring.
             if queued[item] then starters[item]=nil end
         elseif entry and (not expected[item] or expected[item]==entry.quest) then
             expected[item]=entry.quest
             if not queued[item] then found[#found+1]=entry end
-            seen[item],pending[item],acquired[item],metadataWoken[item]=true,nil,nil,nil
-        elseif pending[item] and now>=pending[item] then pending[item]=nil end
+            seen[item],pending[item],acquired[item],metadataWoken[item],waitingStatus[item]=true,nil,nil,nil,nil
+        else
+            local waiting=deferred[item]
+            if waiting and (not expected[item] or expected[item]==waiting.quest) then
+                expected[item]=waiting.quest
+                if not waitingStatus[item] then waitingStatus[item]=waiting
+                elseif waitingStatus[item].title==waiting.title then waitingStatus[item].missing=waiting.missing end
+            end
+            if pending[item] and now>=pending[item] then pending[item]=nil end
+        end
     end
     table.sort(found,function(a,b)
         return a.bag==b.bag and a.slot<b.slot or a.bag<b.bag
@@ -562,7 +601,7 @@ function AT.InitQuestStartItemAlert()
         local offer=active
         if not offer then hide(); return end
         if key=="RightButton" then
-            expected[offer.item],acquired[offer.item],pending[offer.item],metadataWoken[offer.item]=nil,nil,nil,nil
+            expected[offer.item],acquired[offer.item],pending[offer.item],metadataWoken[offer.item],waitingStatus[offer.item]=nil,nil,nil,nil,nil
             table.remove(offers,1)
             hide()
             return
@@ -631,7 +670,7 @@ function AT.InitQuestStartItemAlert()
             local now=call(GetTime)
             if not readable(now,"number") or now~=now or now<0 or now>=math.huge then return end
             if now>=acquired[initial] then
-                acquired[initial],pending[initial],metadataWoken[initial],expected[initial]=nil,nil,nil,nil
+                acquired[initial],pending[initial],metadataWoken[initial],expected[initial],waitingStatus[initial]=nil,nil,nil,nil,nil
                 return
             end
             metadataWoken[initial]=true
@@ -653,11 +692,41 @@ function AT.InitQuestStartItemAlert()
             if active and button:IsShown() and not locked() then position() end
             return
         end
+        local questWake
+        if event=="QUEST_LOG_UPDATE" and countsOwner==AT.char and countsDB==AT.db and next(waitingStatus) then
+            local now=call(GetTime)
+            if readable(now,"number") and now==now and now>=0 and now<math.huge then
+                for item,waiting in pairs(waitingStatus) do
+                    local q=waiting.quest
+                    if not acquired[item] or now>=acquired[item] or expected[item]~=q then
+                        waitingStatus[item],acquired[item],pending[item],metadataWoken[item],expected[item]=nil,nil,nil,nil,nil
+                    elseif not pending[item] and not waiting.woken then
+                        -- Only re-read the exact bit that was unavailable.
+                        -- An unrelated/log storm cannot trigger another bag
+                        -- census or a full eligibility read while it is cold.
+                        local value=waiting.missing and call(quests[waiting.missing],q)
+                        if accepted[q] or value==true then
+                            waitingStatus[item],acquired[item],pending[item],metadataWoken[item],expected[item]=nil,nil,nil,nil,nil
+                        elseif value==false then
+                            local eligible,unknown,missing=nativeEligibility(q)
+                            local title=call(quests.GetTitleForQuestID,q)
+                            if unknown then waiting.missing=missing end
+                            if not eligible and not unknown or readable(title,"string") and title~="" and title~=waiting.title then
+                                waitingStatus[item],acquired[item],pending[item],metadataWoken[item],expected[item]=nil,nil,nil,nil,nil
+                            elseif eligible and title==waiting.title and call(C_Item and C_Item.IsItemDataCachedByID,item)==true then
+                                waiting.woken=true
+                                questWake=questWake or {};questWake[item]=true
+                            end
+                        end
+                    end
+                end
+            end
+        end
         if event=="QUEST_LOG_UPDATE" or event=="QUEST_DETAIL" or event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED"
             or event=="QUEST_TURNED_IN" or event=="PLAYER_REGEN_ENABLED" then
-            if not next(pending) and #offers==0 then return end
+            if not next(pending) and #offers==0 and not questWake then return end
         end
-        refresh(event=="PLAYER_ENTERING_WORLD" and (initial or reloaded),data and initial or nil,event=="BAG_UPDATE_DELAYED")
+        refresh(event=="PLAYER_ENTERING_WORLD" and (initial or reloaded),data and initial or nil,event=="BAG_UPDATE_DELAYED",questWake)
     end)
     updateAlertEvents()
     refresh(true)

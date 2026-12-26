@@ -1419,7 +1419,15 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     local function currentObjectScope(object)
         if not object then return end
-        if object.recordedDungeon or object.currentRecordedOffer or object.recordedPassiveOffer then
+        if object.suppliedContact then
+            local data=invoke(AT.GetLevelGuideQuestSearchGivers,object.quest,true)
+            local proof=data and (object.object and data.objectPreview or data.npcOfferPreview)
+            if not proof or not proof.suppliedContact or proof.quest~=object.quest or proof.map~=object.map or proof.area~=object.area
+                or proof.x~=object.x or proof.y~=object.y or proof.actor~=object.actor or proof.object~=object.object
+                or proof.owner~=object.owner or proof.side~=object.side or proof.name~=object.name
+                or proof.recordedAuthoredContact~=object.recordedAuthoredContact
+                or not rawequal(proof.character,object.character) or proof.item~=nil then return end
+        elseif object.recordedDungeon or object.currentRecordedOffer or object.recordedPassiveOffer then
             local read=object.recordedDungeon and AT.GetDungeonRecordedOffer or object.recordedPassiveOffer
                 and AT.GetCurrentQuestSearchPassiveOffer or AT.GetCurrentQuestSearchOfferPreview
             local proof=invoke(read,object.quest,object.recordedPassiveOffer and object.object~=nil or nil)
@@ -1428,7 +1436,8 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 or (object.currentRecordedOffer or object.recordedPassiveOffer)
                     and (proof.owner~=object.owner or proof.side~=object.side
                     or not rawequal(proof.character,object.character) or proof.item~=object.item
-                    or object.recordedPassiveOffer and (not proof.unknownActorFaction or proof.object~=object.object)) then return end
+                    or object.recordedPassiveOffer and (not proof.unknownActorFaction or proof.object~=object.object
+                    or proof.knownQuestFaction~=object.knownQuestFaction)) then return end
         end
         local side=s(invoke(UnitFactionGroup,"player"))
         local current=side=="Alliance" and 1 or side=="Horde" and 2
@@ -1465,7 +1474,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             local recorded=data and tab(data.npcOfferPreview)
             if #groups==0 and recorded and recorded.quest==self.selected and recorded.owner==self.character
                 and rawequal(recorded.character,self.owner) and idOf(recorded.actor)
-                and (idOf(recorded.item) or (recorded.recordedDungeon or recorded.currentRecordedOffer or recorded.recordedPassiveOffer)
+                and (idOf(recorded.item) or (recorded.recordedDungeon or recorded.currentRecordedOffer or recorded.recordedPassiveOffer or recorded.suppliedContact)
                     and recorded.item==nil and data.reason=="missing")
                 and idOf(recorded.map) and s(recorded.name) and s(recorded.area)
                 and coordinate(recorded.x) and coordinate(recorded.y) then
@@ -1772,7 +1781,60 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
         if recordedSourceClientMatches() then return e[2] end
     end
+    -- Existing observed Search identity; only the current held quest may
+    -- supply the separately signed manual text. No giver or pin authority.
+    local heldManualSearchTitles={
+        [98969]="The Eyes of the Spire",
+        [98970]="The Eyes of the Spire",
+        [98981]="The Weight of the World",
+        [99015]="Blood Pact",
+        [99019]="Heart of Flesh, Heart of Stone",
+        [99027]="A Kingly Tribute",
+        [99036]="The Path of Frost",
+        [98979]="The Weight of the World",
+        [99004]="The Weight of the World",
+        [99008]="Blood Pact",
+        [99020]="Heart of Flesh, Heart of Stone",
+        [99033]="A Kingly Tribute",
+        [99042]="The Path of Frost",
+        [96919]="Field of Honor: Week 8",
+        [96366]="Honorable Mentions",
+        [97269]="The Darkened Glaive",
+        [97272]="The Darkened Glaive",
+        [97273]="The Darkened Glaive",
+        [96351]="Skill Issue",
+        [96915]="Field of Honor: Week 4",
+        [96916]="Field of Honor: Week 5",
+        [96917]="Field of Honor: Week 6",
+        [96918]="Field of Honor: Week 7",
+        [98916]="Take Full Control",
+        [99600]="The Darkness Below",
+        [99602]="The Wild King Must Die",
+    }
+    local function heldManualSearchNote(self)
+        local q,detail,snap,data=self.selected,self.selectedRow,self.treeXPSnapshot,self.giverData
+        local title=idOf(q) and heldManualSearchTitles[q]
+        if not title or self.leftMode~="map" or not absolute(giverView)
+            or self.giverQuest~=q or self.treeQuest~=q or self.treeRevision~=self.progressRevision
+            or not (guideValue(detail,"id")==q and guideValue(detail,"title")==title
+                and guideValue(detail,"level")==60 and guideValue(detail,"source")=="catalog")
+            or not (tab(self.owner) and rawequal(self.owner,AT.char) and s(self.character)
+                and s(invoke(UnitGUID,"player"))==self.character and rawequal(guideValue(snap,"owner"),self.owner)
+                and guideValue(snap,"guid")==self.character and guideValue(guideValue(snap,"logged"),q)=="in_progress")
+            or self.giverChoice or self.giverConfirm
+            or not (guideValue(data,"reason")=="missing" and tab(guideValue(data,"options")) and next(data.options)==nil)
+            then return end
+        for _,k in ipairs({"recordedMissingContact","objectPreview","npcOfferPreview","nativePOIWitness","currentRecordedContact"}) do
+            if not payload(data[k],"nil") then return end
+        end
+        local text=s(invoke(AT.GetCurrentHeldLevelGuideManualInstruction,q,invoke(C_QuestLog and C_QuestLog.GetQuestObjectives,q)))
+        if text and rawequal(self.owner,AT.char) and s(invoke(UnitGUID,"player"))==self.character
+            and self.selected==q and self.treeQuest==q and self.treeRevision==self.progressRevision
+            and self.treeXPSnapshot==snap and self.giverData==data and self.selectedRow==detail then return text end
+    end
+    local wrappedManualNote
     local function paintRecordedGiverName(self,itemContact)
+        if wrappedManualNote then recordedGiverNote:SetWordWrap(false);wrappedManualNote=nil end
         local name=recordedGiverName(self)
         if not name then
             local itemName,itemSource,sourceLabel=staticItemSource(self,self.giverData)
@@ -1789,6 +1851,19 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             recordedGiverNote:SetText(object)
         elseif itemContact then
             recordedGiverNote:SetText("Quest availability varies.")
+        else
+            local instruction=heldManualSearchNote(self)
+            if instruction then
+                if self.selected==96919 then
+                    recordedGiverNote:SetText("Quest objective:\n"..instruction)
+                else
+                    -- The longer signed instructions use both available lines.
+                    recordedGiverNote:SetWordWrap(true);wrappedManualNote=true
+                    recordedGiverNote:SetText("Quest objective: "..instruction)
+                end
+                recordedGiverNote:Show()
+                return
+            end
         end
         recordedGiverNote:SetShown(name~=nil or not not object or itemContact~=nil)
     end
@@ -1897,7 +1972,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local actor=self.giverChoice and s(self.giverChoice.name)
         local active=self.giverCharts and self.giverCharts[self.giverChart or 0]
         local npc=active and active.npcOfferPreview
-        clipped(self.chainLegend,npc and npc.unknownActorFaction and "Quest faction and availability unknown."
+        clipped(self.chainLegend,npc and npc.unknownActorFaction and (npc.knownQuestFaction and "NPC faction unknown. Quest availability varies." or "Quest faction and availability unknown.")
             or npc and not npc.item and "Quest availability varies."
             or npc and ("Item #%d · may start the quest."):format(npc.item)
             or active and active.objectPreview and pickupAreaLabel or actor and ("Quest giver: "..actor) or "",self.rightW-22)
@@ -2117,7 +2192,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if recorded then
             clipped(objectNote,("Pickup unconfirmed. Approx. %s (%.1f, %.1f)"):format(
                 recorded.area,recorded.x*100,recorded.y*100),w-20)
-        else objectNote:SetText(npc and (npc.unknownActorFaction and "Quest · faction unknown" or npcOfferAreaLabel)
+        else objectNote:SetText(npc and (npc.unknownActorFaction and (npc.knownQuestFaction and "Recorded NPC location (approx.)" or "Quest · faction unknown") or npc.recordedAuthoredContact and "Recorded NPC location (approx.)" or npcOfferAreaLabel)
             or object and object.unknownActorFaction and "Quest object (approx.)" or pickupAreaLabel) end
         objectNote:SetShown(object~=nil or npc~=nil or recorded~=nil)
         local many=#options>1 or #options==1 and data and #data.options>1

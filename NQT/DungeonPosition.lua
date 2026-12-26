@@ -50,6 +50,15 @@ local function safe(fn, ...)
     local ok, a, b, c = pcall(fn, ...)
     if ok then return a, b, c end
 end
+-- A restricted/cold shown receipt is not a map close.
+local function watchedMapShown()
+    local map=watchedMap
+    if not ordinary(map) or not map then return end
+    local getter=safe(function() return map.IsShown end)
+    if not ordinary(getter) or type(getter)~="function" then return end
+    local shown=safe(getter,map)
+    if watchedMap==map and usable(shown,"boolean") then return shown end
+end
 local function field(t, key)
     local v = usable(t, "table") and t[key]
     if ordinary(v) then return v end
@@ -1123,7 +1132,7 @@ local function journalMapProvider()
 end
 local function reopenJournal()
     local j=journalMapProvider()
-    if not (j and watchedMap and watchedMap:IsShown() and journalArmed and instance()) then return end
+    if not (j and watchedMapShown()==true and journalArmed and instance()) then return end
     if safe(j.IsWorldMapOverlayAttached)==true then return end
     local name=safe(j.CurrentDungeon)
     if not usable(name,"string") or safe(j.IsDungeonMapLocked,name)==true then return end
@@ -1139,7 +1148,7 @@ end
 showCurrent=function(notify)
     if not (AT.db and AT.db.enabled~=false and AT.db.dungeonPositionEnabled~=false) then return false end
     local name,id,kind=instance()
-    if not name or not panel or not watchedMap or (not explicitMap and not watchedMap:IsShown()) then return false end
+    if not name or not panel or not watchedMap or (not explicitMap and watchedMapShown()~=true) then return false end
     -- When Dungeon Journal already supplies the map in this very window,
     -- leave its controls and view alone; never create competing overlays.
     journalArmed=true
@@ -1177,10 +1186,11 @@ end
 
 -- Dock the one real minimap for this map session. SexyMap owns its
 -- parent; use its public anchor API rather than fighting its hooks.
-local updateMinimapLayer, minimapDockPending
+local updateMinimapLayer, minimapDockPending, minimapDockReleasePending
 do
     local saved,failed,lastDockStatus
     minimapDockPending=function() return saved~=nil end
+    minimapDockReleasePending=function() return saved and saved.releaseRequested==true end
     local strata={BACKGROUND=1,LOW=2,MEDIUM=3,HIGH=4,DIALOG=5,FULLSCREEN=6,FULLSCREEN_DIALOG=7,TOOLTIP=8}
     local function points(m,api)
         local n=safe(m.GetNumPoints,m)
@@ -1527,9 +1537,11 @@ do
     local function restore()
         if not saved then return true end
         local s=saved
+        local ok,locked=pcall(InCombatLockdown)
+        if not ok or not ordinary(locked) or (locked~=false and locked~=nil)
+            or not dotVisual.canAnchor(s.frame) or type(s.frame.IsProtected)~="function" then return false end
         if grip then grip:Hide() end
         stopDrag(s)
-        if safe(s.frame.IsProtected,s.frame)~=false then return false end
         if s.originalParent and safe(s.frame.GetParent,s.frame)~=s.originalParent then
             if safe(InCombatLockdown)==true or not pcall(s.frame.SetParent,s.frame,s.originalParent)
                 or safe(s.frame.GetParent,s.frame)~=s.originalParent then return false end
@@ -1580,7 +1592,12 @@ do
         return false
     end
     function updateMinimapLayer(holder)
-        if not holder then failed=nil;restore();return end
+        if not holder then
+            failed=nil
+            if saved then saved.releaseRequested=true end
+            restore();return
+        end
+        if saved and saved.releaseRequested and not restore() then return end
         if saved then
             if saved.holder==holder and not saved.rollback then
                 if not saved.api and not canRenderMinimap(saved.frame,saved.api) then
@@ -1946,7 +1963,7 @@ function AT.InitDungeonPosition()
     end
     if mapsEnabled() then attach() end
     if watcher then return end
-    if mapsEnabled() and watchedMap and watchedMap:IsShown() and AT.db.dungeonPositionAutoOpen~=false then journalOpenPending=showCurrent() and journalMapProvider() and true or nil end
+    if mapsEnabled() and watchedMapShown()==true and AT.db.dungeonPositionAutoOpen~=false then journalOpenPending=showCurrent() and journalMapProvider() and true or nil end
     watcher=CreateFrame("Frame")
     local registered, hookedPanels={},setmetatable({},{__mode="k"})
     local positionEvents={"ZONE_CHANGED_INDOORS","ZONE_CHANGED","PLAYER_MAP_CHANGED","GROUP_ROSTER_UPDATE",
@@ -1967,14 +1984,21 @@ function AT.InitDungeonPosition()
     refreshDungeonWatch=function()
         local enabled=mapsEnabled()
         local inDungeon=enabled and instance()~=nil
-        local restore=minimapDockPending() and safe(InCombatLockdown)==true
+        -- A zone exit can stop OnUpdate while the world map stays open.
+        -- Return the dock first. A denied restore keeps its original receipt.
+        local shown
+        if inDungeon then shown=watchedMapShown() end
+        local release=minimapDockPending() and (minimapDockReleasePending() or not inDungeon or not watchedMap or shown==false
+            or explicitMap or AT.db.dungeonMapMinimap==false)
+        if release then updateMinimapLayer(false) end
+        local restore=minimapDockPending() and (release or safe(InCombatLockdown)==true)
         watchEvent(watcher,registered,"ADDON_LOADED",enabled)
         watchEvent(watcher,registered,"PLAYER_ENTERING_WORLD",enabled)
         watchEvent(watcher,registered,"ZONE_CHANGED_NEW_AREA",enabled)
         watchEvent(watcher,registered,"PLAYER_REGEN_ENABLED",restore)
         for _,event in ipairs(positionEvents) do watchEvent(watcher,registered,event,inDungeon) end
         if enabled then hookJournal() end
-        local active=inDungeon and (watchedMap and watchedMap:IsShown() or visibleJournal() or journalOpenPending)
+        local active=inDungeon and (shown==true or (shown==nil and minimapDockPending()) or visibleJournal() or journalOpenPending)
         if active then watcher:Show() else watcher:Hide();journalElapsed=0 end
     end
     watcher:SetScript("OnUpdate",function(_,dt)
@@ -1986,7 +2010,12 @@ function AT.InitDungeonPosition()
                 or (journalDots and journalDots:IsShown()) or (journalPins.frame and journalPins.frame:IsShown())
                 or (journalRoom and journalRoom:IsShown()) or (journalStock and journalStock:IsShown()) then updateJournalDots() end
             local holder
-            local dungeonView=AT.db and AT.db.dungeonMapMinimap~=false and watchedMap and watchedMap:IsShown() and not explicitMap and instance()
+            local shown=watchedMapShown()
+            -- An existing dock can wait for the next ordinary receipt; an
+            -- unknown visibility read alone cannot authorize restore or dock.
+            if shown==nil and watchedMap and mapsEnabled() and instance() and not explicitMap
+                and AT.db.dungeonMapMinimap~=false and not minimapDockReleasePending() then return end
+            local dungeonView=AT.db and AT.db.dungeonMapMinimap~=false and shown==true and not explicitMap and instance()
                 and AT.db and AT.db.enabled~=false and AT.db.dungeonPositionEnabled~=false
             if dungeonView then
                 local own,frame=journalOwnsWorldMap()
@@ -2002,8 +2031,6 @@ function AT.InitDungeonPosition()
     watcher:SetScript("OnEvent",function(_,event,addon,second)
         if event=="PLAYER_REGEN_ENABLED" then
             journalDotBind=nil
-            local open=mapsEnabled() and instance() and watchedMap and watchedMap:IsShown() and not explicitMap
-            if not open or AT.db.dungeonMapMinimap==false then updateMinimapLayer(false) end
             refreshDungeonWatch()
             return
         end
@@ -2017,7 +2044,7 @@ function AT.InitDungeonPosition()
         if event=="ADDON_LOADED" and addon=="ForeverDungeonJournal" and C_Timer and C_Timer.After then
             C_Timer.After(0,function() if mapsEnabled() then refreshDungeonWatch() end end)
         end
-        if not panel or (not explicitMap and not watchedMap:IsShown()) then return end
+        if not panel or (not explicitMap and watchedMapShown()~=true) then return end
         local name,id=instance()
         if not name then
             if explicitMap then panel.back:GetScript("OnClick")() end

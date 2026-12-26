@@ -5,7 +5,15 @@ local stitch,viewBounds,mapWise,mapWiseKey
 local surfaces={}
 local controller,crossingNoticeViewport
 local stitchedWake={}
-local stockChartInk={}
+local stockChartInk={full={0,1,0,1}}
+-- The direct projection witness retains its prior bounds by reference.
+-- Reuse exact rectangles, never mutate an earlier paint's witness.
+function stockChartInk.bounds(l,r,t,b)
+    if l==0 and r==1 and t==0 and b==1 then return stockChartInk.full end
+    local v=viewBounds
+    if v and v[1]==l and v[2]==r and v[3]==t and v[4]==b then return v end
+    return {l,r,t,b}
+end
 local stockTravelLegend
 local modeWake={}
 
@@ -721,6 +729,117 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
     end
     return true
 end
+-- Only our own caption shares this line pool. Alternate layouts and
+-- withdrawals invalidate the receipt before touching the font string.
+function stockChartInk.resetCaption()
+    lines.captionX,lines.captionY,lines.captionText,lines.captionColor=nil,nil,nil,nil
+    lines.captionTick=(lines.captionTick or 0)+1
+    lines.wantX,lines.wantY,lines.wantText,lines.wantColor=nil,nil,nil,nil
+    lines.anchorRetry,lines.textRetry,lines.colorRetry=nil,nil,nil
+end
+-- Audit the same owned caption occasionally on the existing render
+-- cadence; never re-write confirmed, unchanged art. Refused/opaque reads
+-- do not confer permission or certify a successful mutation.
+function stockChartInk.captionDue(tick,confirmed,wanted,retry)
+    if confirmed then return tick%16==0 end
+    return not wanted or not retry or tick>=retry
+end
+function stockChartInk.captionOwns(art,pool,host,tick)
+    local saved=surfaces[host]
+    return art==legend and pool==lines and host==canvas and pool.captionTick==tick
+        and saved and saved[1]==overlay and saved[2]==pool and saved[3]==art
+end
+function stockChartInk.captionMethod(art,key)
+    local ok,fn=pcall(frameMember,art,key)
+    if ok and clean(fn) and type(fn)=="function" then return fn end
+end
+function stockChartInk.captionWrite(art,key,...)
+    local fn=stockChartInk.captionMethod(art,key)
+    if not fn then return false end
+    local ok,result=pcall(fn,art,...)
+    return ok and clean(result) and result~=false
+end
+function stockChartInk.anchorMatches(art,host,x,y)
+    if not measurable(art) or not permitsMeasurement(art,"IsAnchoringSecret",false) then return end
+    local count=call(stockChartInk.captionMethod(art,"GetNumPoints"),art)
+    if not finite(count) or count<0 or count%1~=0 then return end
+    if count~=1 then return false,count end
+    local fn=stockChartInk.captionMethod(art,"GetPoint")
+    if not fn then return end
+    local ok,a,b,c,X,Y=pcall(fn,art,1)
+    if not ok or not clean(a) or not clean(b) or not clean(c) or not finite(X) or not finite(Y)
+        or type(a)~="string" or type(c)~="string" or (type(b)~="table" and type(b)~="userdata") then return end
+    return a=="TOP" and b==host and c=="TOPLEFT" and math.abs(X-x)<=.01 and math.abs(Y-y)<=.01,count
+end
+function stockChartInk.anchorCaption(x,y)
+    local art,pool,host=legend,lines,canvas
+    local tick=(pool.captionTick or 0)+1
+    pool.captionTick=tick
+    local same=pool.captionX==x and pool.captionY==y
+    if not stockChartInk.captionDue(tick,same,pool.wantX==x and pool.wantY==y,pool.anchorRetry) then return end
+    pool.wantX,pool.wantY,pool.anchorRetry=x,y,tick+4
+    local matched,count=stockChartInk.anchorMatches(art,host,x,y)
+    if not stockChartInk.captionOwns(art,pool,host,tick) then return end
+    pool.captionX,pool.captionY=nil,nil
+    if matched==false and measurable(art) and call(stockChartInk.captionMethod(art,"CanChangeProtectedState"),art)==true
+        and stockChartInk.captionOwns(art,pool,host,tick) then
+        if count>0 then
+            if not stockChartInk.captionWrite(art,"ClearAllPoints") then return end
+            if not stockChartInk.captionOwns(art,pool,host,tick) or not measurable(art) then return end
+            count=call(stockChartInk.captionMethod(art,"GetNumPoints"),art)
+        end
+        if count~=0 or not measurable(art) or call(stockChartInk.captionMethod(art,"CanChangeProtectedState"),art)~=true
+            or not stockChartInk.captionOwns(art,pool,host,tick) then return end
+        if not stockChartInk.captionWrite(art,"SetPoint","TOP",host,"TOPLEFT",x,y)
+            or not stockChartInk.captionOwns(art,pool,host,tick) then return end
+        matched=stockChartInk.anchorMatches(art,host,x,y)
+    end
+    if matched==true and stockChartInk.captionOwns(art,pool,host,tick) then
+        pool.captionX,pool.captionY=x,y
+    end
+end
+function stockChartInk.textMatches(art,text)
+    if not measurable(art) then return end
+    local actual=call(stockChartInk.captionMethod(art,"GetText"),art)
+    if type(actual)=="string" then return actual==text end
+end
+function stockChartInk.caption(text)
+    local art,pool,host=legend,lines,canvas
+    local tick=pool.captionTick or 0
+    if not stockChartInk.captionDue(tick,pool.captionText==text,pool.wantText==text,pool.textRetry) then return end
+    pool.wantText,pool.textRetry=text,tick+4
+    local matched=stockChartInk.textMatches(art,text)
+    if not stockChartInk.captionOwns(art,pool,host,tick) then return end
+    pool.captionText=nil
+    if matched==false and measurable(art) and stockChartInk.captionOwns(art,pool,host,tick) then
+        if not stockChartInk.captionWrite(art,"SetText",text) or not stockChartInk.captionOwns(art,pool,host,tick) then return end
+        matched=stockChartInk.textMatches(art,text)
+    end
+    if matched==true and stockChartInk.captionOwns(art,pool,host,tick) then pool.captionText=text end
+end
+function stockChartInk.colorMatches(art,r,g,b)
+    if not measurable(art) then return end
+    local R,G,B,A=call(stockChartInk.captionMethod(art,"GetTextColor"),art)
+    if finite(R) and finite(G) and finite(B) and finite(A) then
+        -- Native color values can be stored at 8-bit channel precision.
+        local epsilon=1/255+.000001
+        return math.abs(R-r)<=epsilon and math.abs(G-g)<=epsilon and math.abs(B-b)<=epsilon
+    end
+end
+function stockChartInk.tint(key,r,g,b)
+    local art,pool,host=legend,lines,canvas
+    local tick=pool.captionTick or 0
+    if not stockChartInk.captionDue(tick,pool.captionColor==key,pool.wantColor==key,pool.colorRetry) then return end
+    pool.wantColor,pool.colorRetry=key,tick+4
+    local matched=stockChartInk.colorMatches(art,r,g,b)
+    if not stockChartInk.captionOwns(art,pool,host,tick) then return end
+    pool.captionColor=nil
+    if matched==false and measurable(art) and stockChartInk.captionOwns(art,pool,host,tick) then
+        if not stockChartInk.captionWrite(art,"SetTextColor",r,g,b) or not stockChartInk.captionOwns(art,pool,host,tick) then return end
+        matched=stockChartInk.colorMatches(art,r,g,b)
+    end
+    if matched==true and stockChartInk.captionOwns(art,pool,host,tick) then pool.captionColor=key end
+end
 local function setup(parent)
     if parent==canvas and overlay and lines and legend then return true end
     local saved=surfaces[parent]
@@ -926,6 +1045,7 @@ local function armClippedStitchedPin(map,api,id,port,snapshot,w,h,strokes)
                     if rawequal(overlay,r.overlay) then AT.HideWorldQuestRoute("OpenMap clipped pin changed") end
                     return
                 end
+                stockChartInk.resetCaption()
                 legend:ClearAllPoints()
                 legend:SetPoint("TOP",canvas,"TOPLEFT",w*(bounds[1]+bounds[2])/2,-h*bounds[3]-15)
                 legend:SetTextColor(.40,.75,1)
@@ -972,7 +1092,7 @@ function AT.HideWorldQuestRoute(reason)
             end
         end
     end
-    if legend then call(legend.SetText,legend,"") end
+    if legend then stockChartInk.resetCaption();call(legend.SetText,legend,"") end
 end
 
 -- A closed or replaced view can rebuild its chart without replacing the
@@ -1058,6 +1178,7 @@ function stockChartInk.renderCityApproach(proof)
         and latest.w==s.w and latest.h==s.h and latest.scale==s.scale
         and call(proof.current)==true) then return reject() end
     for i=1,4 do if latest.bounds[i]~=s.bounds[i] then return reject() end end
+    stockChartInk.resetCaption()
     legend:ClearAllPoints()
     legend:SetPoint("TOP",s.host,"TOPLEFT",s.w*(s.bounds[1]+s.bounds[2])/2,-s.h*s.bounds[3]-15)
     legend:SetTextColor(.82,.45,1)
@@ -2283,6 +2404,7 @@ local function renderControllerCrossing(map,status,quest,snapshot)
     crossingNoticeViewport=pad.port
     -- An existing walk must not reappear behind a transfer-stage cue.
     if lift or zeppelinStaging then AT.HideWorldQuestRoute() else overlay:Hide() end
+    stockChartInk.resetCaption()
     legend:ClearAllPoints()
     legend:SetPoint("TOPLEFT",pad.port,"TOPLEFT",14,-17)
     legend:SetPoint("TOPRIGHT",pad.port,"TOPRIGHT",-14,-17)
@@ -2488,6 +2610,7 @@ local function renderControllerQuestVoyage(map,status,quest,kind)
     end
     if not sameDecision(false) or not setup(pad.port) then return false end
     overlay:Hide()
+    stockChartInk.resetCaption()
     legend:ClearAllPoints()
     legend:SetPoint("TOPLEFT",pad.port,"TOPLEFT",14,-17)
     legend:SetPoint("TOPRIGHT",pad.port,"TOPRIGHT",-14,-17)
@@ -2716,6 +2839,7 @@ local function renderControllerReadyQuestFlight(map,status,quest,kind)
     local bounds={controllerBounds(pad,w,h)}
     if not bounds[1] or bounds[3]<320 or bounds[4]<100 or not setup(pad.port) then return false end
     overlay:Hide()
+    stockChartInk.resetCaption()
     legend:ClearAllPoints()
     legend:SetPoint("TOPLEFT",pad.port,"TOPLEFT",14,-17)
     legend:SetPoint("TOPRIGHT",pad.port,"TOPRIGHT",-14,-17)
@@ -3816,6 +3940,7 @@ function AT.HideDismissedStockTravelLegend()
     local r=stockTravelLegend
     if r and r.canvas==canvas and r.overlay==overlay and r.map==WorldMapFrame
         and worldRouteDisplay=="travel advice only" and call(AT.IsStockTravelLegDismissed,r.leg)==true then
+        stockChartInk.resetCaption()
         legend:SetText("")
         overlay:Hide()
         worldRouteDisplay="stock travel advice dismissed"
@@ -4419,7 +4544,6 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         stitch=nextStitch
         projectedPath,projectedMap,points=nil,nil,nil
     end
-    viewBounds={0,1,0,1}
     local port=pad and pad.port or ownPort or (map and map.ScrollContainer)
     local canvasLevel=call(canvas.GetFrameLevel,canvas)
     local level=(finite(canvasLevel) and canvasLevel or 0)+15
@@ -4430,7 +4554,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         local left,right=math.max(0,(l*ps-cl*cs)/(w*cs)),math.min(1,((l+pw)*ps-cl*cs)/(w*cs))
         local top,bottom=math.max(0,((cb+ch)*cs-(b+ph)*ps)/(h*cs)),math.min(1,((cb+ch)*cs-b*ps)/(h*cs))
         if right<=left or bottom<=top then AT.HideWorldQuestRoute();return end
-        viewBounds={left,right,top,bottom}
+        viewBounds=stockChartInk.bounds(left,right,top,bottom)
         artScale=math.max(1,cs/ps)
         pad.bounds={l,b,pw,ph,cl,cb,ch,ps,cs}
     elseif m then
@@ -4438,13 +4562,15 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         local l,t,right,b
         if type(rect)=="table" then l,t,right,b=unpack(rect) end
         if finite(l) and finite(t) and finite(right) and finite(b) and right>l and b>t then
-            viewBounds={l,right,t,b}
+            viewBounds=stockChartInk.bounds(l,right,t,b)
             if finite(scale) and scale>0 then artScale=math.max(1,scale) end
         elseif type(m.Viewport)=="function" then
             -- Active MapWise view is measurable only with a readable viewport;
             -- a transient or empty rectangle does not expose the full canvas.
             suspendWorldProjection("MapWise viewport unavailable")
             return
+        else
+            viewBounds=stockChartInk.full
         end
     else
         local art=pad and pad.top or stitch and call(stitch.ArtTopLevel)
@@ -4476,7 +4602,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                     AT.HideWorldQuestRoute()
                     return
                 end
-                viewBounds={left,right,top,bottom}
+                viewBounds=stockChartInk.bounds(left,right,top,bottom)
                 -- MapCanvas can fit the art below unit scale. Keep the
                 -- walk stroke in viewport units, with bounded compensation.
                 local floorScale=walk and snapshot.path.current71542Graph==true and .125 or 1
@@ -4488,14 +4614,15 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 suspendWorldProjection("world-map viewport geometry unavailable")
                 return
             end
+        else
+            viewBounds=stockChartInk.full
         end
     end
     if overlay.questRouteLevel~=level then
         overlay:SetFrameLevel(level)
         overlay.questRouteLevel=level
     end
-    legend:ClearAllPoints()
-    legend:SetPoint("TOP",canvas,"TOPLEFT",w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
+    stockChartInk.anchorCaption(w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
     local used,x,y,text=0
     lines.revoked,lines.revealed,lines.guard=nil,nil,nil
     local clippedStrokes
@@ -5095,7 +5222,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     local zeroAuto=snapshot and snapshot.zeroAutoOrigin
     local earlyLegend=pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage
         or zeroAuto and pad.autoSource=="nearby")
-    if earlyLegend then legend:SetText(text or "") end
+    if earlyLegend then stockChartInk.caption(text or "") end
     if pad then
         if pad.authoredStand then
             -- Require the live Pad to mirror this native pin, never its
@@ -5170,7 +5297,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     end
 
     text=status=="cave_staging" and "CAVE STAGING POINT" or flight or text
-    if not earlyLegend then legend:SetText(text or "") end
+    if not earlyLegend then stockChartInk.caption(text or "") end
     if zeroAuto and not pad and walk and status=="routed" then
         local a,b,p=call(AT.ReadExactAutoFocusZeroPose,quest,zeroAuto.map)
         local goal=snapshot.selected
@@ -5263,10 +5390,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         suspendWorldProjection("world-map placement or ground changed during preview recovery")
         return
     end
-    if bearing then legend:SetTextColor(.42,.65,.94)
-    elseif flight then legend:SetTextColor(.62,.88,1)
-    elseif waypoint then legend:SetTextColor(.40,.75,1)
-    elseif turnIn then legend:SetTextColor(.42,1,.38) else legend:SetTextColor(1,.85,.30) end
+    if bearing then stockChartInk.tint(1,.42,.65,.94)
+    elseif flight then stockChartInk.tint(2,.62,.88,1)
+    elseif waypoint then stockChartInk.tint(3,.40,.75,1)
+    elseif turnIn then stockChartInk.tint(4,.42,1,.38) else stockChartInk.tint(5,1,.85,.30) end
     worldRouteDisplay=used>0 and ((bearing and "direct bearing only (" or "walking path (")..(pad and "OpenMap controller" or m and "MapWise" or stitch and "OpenMap" or "Blizzard")..")")
         or walk and "path outside view or projection unavailable"
         or pad and pad.caveLabel and "cave staging (OpenMap controller)"

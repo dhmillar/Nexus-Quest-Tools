@@ -106,7 +106,9 @@ end
 local function passiveOfferWarning()
     if not enabled() or detail()~=true then return end
     local id=read(GetQuestID)
-    if not qid(id) or passiveWarnedId==id or not manualOffer(id) then return end
+    if not qid(id) then return end
+    if passiveWarnedId==id then return true end
+    if not manualOffer(id) then return end
     local reason=AT.GetGroupEscortReason(id,read(GetObjectiveText))
     local group=grouped()
     -- Solo warnings are restricted to positively identified escorts. A
@@ -117,7 +119,7 @@ local function passiveOfferWarning()
     if group==true and read(InCombatLockdown)==false and rawequal(button,QuestFrameAcceptButton)
         and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
         and StaticPopupDialogs and ownedDialog and rawequal(StaticPopupDialogs[KEY],ownedDialog)
-        and type(StaticPopup_Show)=="function" then return end
+        and type(StaticPopup_Show)=="function" then return true end
     passiveWarnedId=id
     local title=read(GetTitleText)
     if type(title)~="string" or title=="" then title="Quest #"..id end
@@ -126,19 +128,30 @@ local function passiveOfferWarning()
         .. (group==true and ". Make sure your group is ready before accepting." or ". Be ready before accepting.")
     say(text)
     method(UIErrorsFrame,"AddMessage",text,1,.75,.2,1)
+    return true
 end
 local function checkOfferWarning()
     offerSerial=offerSerial+1
     local serial=offerSerial
     local id=read(GetQuestID)
-    passiveOfferWarning()
-    -- Native QUEST_DETAIL can arrive before QuestFrame's OnEvent displays
-    -- the detail panel. One read-only next-frame retry, tied to this offer.
+    if not qid(id) then return end
+    if passiveOfferWarning() then return end
+    -- Detail visibility and ordinary native manual-offer data can settle
+    -- later than the first frame. Bounded read-only retry; a newer offer
+    -- or close/accept event cancels all remaining work.
     if C_Timer and type(C_Timer.After)=="function" then
-        pcall(C_Timer.After,0,function()
-            if serial~=offerSerial or (qid(id) and read(GetQuestID)~=id) then return end
-            passiveOfferWarning()
-        end)
+        local attempt=0
+        local delays={0,.10,.25}
+        local function retry()
+            if serial~=offerSerial or not enabled() then return end
+            local current=read(GetQuestID)
+            if qid(current) and current~=id then return end
+            if qid(current) and passiveOfferWarning() then return end
+            attempt=attempt+1
+            if delays[attempt] then pcall(C_Timer.After,delays[attempt],retry) end
+        end
+        attempt=1
+        pcall(C_Timer.After,delays[attempt],retry)
     end
 end
 local function clear()
@@ -272,7 +285,7 @@ function AT.InitEscortConfirm()
         clear()
     end)
     for _,event in ipairs({"QUEST_DETAIL","QUEST_FINISHED","QUEST_ACCEPTED","QUEST_GREETING","QUEST_PROGRESS","QUEST_COMPLETE",
-        "GOSSIP_SHOW","GROUP_ROSTER_UPDATE","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD"}) do
+        "GOSSIP_SHOW","QUEST_TURNED_IN","QUEST_REMOVED","GROUP_ROSTER_UPDATE","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD"}) do
         pcall(frame.RegisterEvent,frame,event)
     end
     AT.RefreshEscortConfirm()

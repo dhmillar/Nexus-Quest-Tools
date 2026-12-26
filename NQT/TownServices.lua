@@ -1557,6 +1557,7 @@ local function retireResultRow(b)
     resultEnabled(b,false)
     resultWrite(b.Hide,b)
 end
+local sameSearchOwner
 local function renderResultRows()
     if not activeResults then return end
     local list,count,resultColumn,map=activeResults.list,activeResults.count,activeResults.width,activeResults.map
@@ -1578,30 +1579,28 @@ local function renderResultRows()
         if not b then
             local slot=i
             b=button(listBody,"",function(self)
-                if self.lastConfirmed or not self.result then return end
-                -- Boarding may precede the next visible window tick.
-                -- A passenger must never click a stale passive Nearby row.
-                if not searching and (nearbyInTransit or nearbyTaxiPaused()) then
-                    retireResultRow(self);return
+                -- A native read can synchronously re-filter or recycle this
+                -- button. A click belongs to the exact displayed row only.
+                local active,row,receipt=activeResults,self.result,self.nqtRowReceipt
+                if self.lastConfirmed or not row or not active or not active.first
+                    or active.list[active.first+slot-1]~=row or not window:IsShown() or collapsed then return end
+                if not resultReady(self,receipt) then
+                    if activeResults==active and self.nqtRowReceipt==receipt then retireResultRow(self) end
+                    return
                 end
-                local active=activeResults
-                if not active or not active.first or active.list[active.first+slot-1]~=self.result
-                    or not window:IsShown() or collapsed or not resultReady(self,self.nqtRowReceipt) then
-                    retireResultRow(self);return
+                if searching then
+                    local scope=active.reuse and active.source==results and results and results.searchScope
+                    if not scope or scope.best~=activeMap or scope.capital~=activeCapital
+                        or call(UnitOnTaxi,"player")~=false or not sameSearchOwner(scope) then return end
+                elseif nearbyInTransit or nearbyTaxiPaused() then
+                    if activeResults==active and self.nqtRowReceipt==receipt then retireResultRow(self) end
+                    return
                 end
-                local scope=searching and active and active.reuse and active.source==results and results and results.searchScope
-                -- A fresh display can precede the next visible taxi redraw.
-                -- Confirm this exact Stock row before reading the click-time state.
-                if scope and window:IsShown() and self:IsShown() and not collapsed
-                    and active.first and active.list[active.first+slot-1]==self.result
-                    and scope.best==activeMap and scope.capital==activeCapital
-                    and scope.role==selected and scope.group==selectedGroup and scope.maps==C_Map
-                    and scope.db==AT.db and scope.character and scope.character==AT.char
-                    and AT.db and AT.db.enabled~=false and not (OpenMap or OpenMapAPI or MapWiseAPI) then
-                    local enabled=call(self.IsEnabled,self)
-                    if enabled==true and call(UnitOnTaxi,"player")==true then return end
-                end
-                AT.TrackTownService(self.result,clickToken)
+                if active.faction and active.faction~=side() then return end
+                if not window:IsShown() or collapsed or activeResults~=active or self.result~=row
+                    or AT.db~=active.db or AT.char~=active.character or C_Map~=active.maps
+                    or self.nqtRowReceipt~=receipt or self.lastConfirmed or not AT.db or AT.db.enabled==false then return end
+                AT.TrackTownService(row,clickToken)
             end);resultButtons[i]=b
             b:SetHeight(36)
             b.title:ClearAllPoints();b.title:SetPoint("TOPLEFT",7,-5)
@@ -1743,7 +1742,7 @@ end
 -- While a positively observed taxi carries the same character across
 -- charts, its last confirmed category rows remain useful for browsing.
 -- Identity, faction, selected category and API ownership still match.
-local function sameSearchOwner(scope)
+sameSearchOwner=function(scope)
     local guid=call(UnitGUID,"player")
     return scope and scope.maps==C_Map and scope.db==AT.db and scope.character
         and scope.character==AT.char and AT.db and AT.db.enabled~=false
@@ -2059,7 +2058,8 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     local list=showingResults and display or {}
     local shown=searching and #list or math.min(#list,140)
     local reuse=searching and shown>0
-    activeResults={list=list,source=source,count=shown,reuse=reuse,width=resultColumn,map=map,priorCapitalPending=priorCapitalPending}
+    activeResults={db=AT.db,character=AT.char,maps=C_Map,faction=not searching and query and query.faction,
+        list=list,source=source,count=shown,reuse=reuse,width=resultColumn,map=map,priorCapitalPending=priorCapitalPending}
     listBody:SetHeight(math.max(1,shown*39))
     -- The range may change after ranking or resizing. Keep the offset valid
     -- before binding the buttons, so a retained bottom scroll cannot go blank.

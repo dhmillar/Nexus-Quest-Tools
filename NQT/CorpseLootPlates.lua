@@ -17,6 +17,8 @@ local hookEpoch,hookGeneration=0,0
 local castEvents={UNIT_SPELLCAST_START=true,UNIT_SPELLCAST_STOP=true,UNIT_SPELLCAST_FAILED=true,
     UNIT_SPELLCAST_INTERRUPTED=true,UNIT_SPELLCAST_CHANNEL_START=true,UNIT_SPELLCAST_CHANNEL_STOP=true,
     UNIT_SPELLCAST_EMPOWER_START=true,UNIT_SPELLCAST_EMPOWER_STOP=true}
+local castEnds={UNIT_SPELLCAST_STOP=true,UNIT_SPELLCAST_FAILED=true,
+    UNIT_SPELLCAST_INTERRUPTED=true,UNIT_SPELLCAST_CHANNEL_STOP=true,UNIT_SPELLCAST_EMPOWER_STOP=true}
 local events={"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","UNIT_HEALTH","UNIT_FLAGS",
     "UNIT_FACTION","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_REGEN_ENABLED",
     "PLAYER_REGEN_DISABLED","LOOT_READY","LOOT_OPENED","LOOT_CLOSED","LOOT_SLOT_CLEARED",
@@ -47,13 +49,22 @@ local function nativeWrite(o,k,...)
 end
 local function num(v) return plain(v) and type(v)=="number" and v==v and v>=0 and v<100000 end
 local function token(u) return plain(u) and type(u)=="string" and u:match("^nameplate%d+$")~=nil end
+local function ordinaryMember(o,k)
+    if not plain(o) or (type(o)~="table" and type(o)~="userdata") then return false end
+    local ok,v=pcall(function()return o[k]end)
+    if ok and plain(v) then return true,v end
+    return false
+end
 local function accessible(o)
-    return o and get(o,"IsForbidden")==false
-        and (not field(o,"CanBeAccessedInContext") or get(o,"CanBeAccessedInContext")==true)
+    if not o or get(o,"IsForbidden")~=false then return false end
+    local known,can=ordinaryMember(o,"CanBeAccessedInContext")
+    return known and (can==nil or type(can)=="function" and call(can,o)==true)
 end
 local function writable(o)
     if not accessible(o) then return false end
-    if field(o,"IsProtected") then return get(o,"IsProtected")==false end
+    local known,protected=ordinaryMember(o,"IsProtected")
+    if not known then return false end
+    if protected~=nil then return type(protected)=="function" and call(protected,o)==false end
     -- Older native texture/font-string regions may not expose IsProtected.
     local t=get(o,"GetObjectType")
     return (t=="Texture" or t=="FontString") and accessible(get(o,"GetParent"))
@@ -111,6 +122,7 @@ local function iconSize()
     return num(size) and math.max(24,math.min(64,math.floor(size+.5))) or 42
 end
 local barParts,nativeLootArt
+local castDeathState,exactCastRow,hideCast
 local restores,restoreList,restoreIndex={}, {}, 1
 local function forgetRestore(part)
     local receipt=restores[part]
@@ -287,20 +299,28 @@ local function release(u)
     if r then clearVisual(r) end
     rows[u],watch[u]=nil,nil
 end
+-- Only the ordinary absent native container can use the older direct
+-- cast layout. A denied/opaque current parent is not an absent one.
+local function nativeCastPair(stock)
+    local known,container=ordinaryMember(stock,"CastBarsContainer")
+    if not known then return end
+    if container==nil then return nil,nil,true end
+    if not accessible(container) or get(container,"GetParent")~=stock then return end
+    local childOK,cast=ordinaryMember(container,"castBar")
+    if childOK and accessible(cast) and get(cast,"GetParent")==container then return container,cast end
+end
 local function stockParts(p,u,parts,castRoots)
     local stock=field(p,"UnitFrame")
     if not (accessible(stock) and get(stock,"GetParent")==p and field(stock,"unit")==u) then return end
     -- Forever 1.60.1.71619 uses CastBarsContainer.castBar, a separate
-    -- dedicated sibling of HealthBarsContainer. Masking the outer container
-    -- keeps the bar, icon, text and child fade animation invisible without
-    -- touching the unit frame or the sibling WidgetContainer/quest marker.
-    local castContainer=field(stock,"CastBarsContainer")
-    local cast=field(castContainer,"castBar")
-    if accessible(castContainer) and get(castContainer,"GetParent")==stock
-        and accessible(cast) and get(cast,"GetParent")==castContainer then
+    -- dedicated sibling of HealthBarsContainer. Use its ordinary parent
+    -- alpha mask first; an exact independently editable cast can retain
+    -- the existing child-only Hide path when that mask is ineffective.
+    local castContainer,cast,legacy=nativeCastPair(stock)
+    if castContainer then
         if writable(castContainer) then parts[castContainer]=true
         elseif writable(cast) then castRoots[cast]=true end
-    elseif not castContainer then
+    elseif legacy then
         -- Older renderer: only a named, direct, exact owned cast frame.
         cast=field(stock,"castBar") or field(stock,"CastBar") or field(stock,"CastingBar")
         if writable(cast) and get(cast,"GetParent")==stock then castRoots[cast]=true end
@@ -308,14 +328,14 @@ local function stockParts(p,u,parts,castRoots)
     local bars=field(stock,"HealthBarsContainer")
     local bar=field(bars,"healthBar") or field(stock,"healthBar") or field(stock,"HealthBar")
     if not (accessible(bar) and (get(bar,"GetParent")==stock
-        or accessible(bars) and get(bars,"GetParent")==stock and get(bar,"GetParent")==bars)) then return stock end
+        or accessible(bars) and get(bars,"GetParent")==stock and get(bar,"GetParent")==bars)) then return stock,castContainer,cast end
     if writable(bars) and get(bars,"GetParent")==stock and get(bar,"GetParent")==bars then parts[bars]=true end
     if writable(bar) then parts[bar]=true end
     for _,k in ipairs({"healthBarBorder","HealthBarBorder","healthBarBackground","HealthBarBackground"}) do
         local item=field(stock,k)
         if writable(item) and (get(item,"GetParent")==stock or get(item,"GetParent")==bar) then parts[item]=true end
     end
-    return stock
+    return stock,castContainer,cast
 end
 barParts=function(p,u)
     local parts,castRoots={},{}
@@ -348,8 +368,38 @@ barParts=function(p,u)
     -- If Plater deliberately uses the stock renderer, these are the exact
     -- current native parts. Only health and cast artwork, never the unit
     -- frame, name, raid/quest marker, click area or other addon widgets.
-    local stock=stockParts(p,u,parts,castRoots)
-    return parts,stock,castRoots
+    local stock,container,cast=stockParts(p,u,parts,castRoots)
+    return parts,stock,castRoots,container,cast
+end
+-- Under a confirmed native corpse lease, a positively ineffective
+-- parent mask or an exact independently drawn child is the only reason
+-- to acquire an additional child-only Hide lease. Ordinary inherited
+-- zero-alpha cast artwork gains no extra observer or native write.
+local function nativeCastEscape(r,container,cast)
+    if not container or not cast or not r.mask or r.mask[container]==nil or leases[container]~=r
+        or not writable(container) or not writable(cast) then return false end
+    local alpha,effective=get(container,"GetAlpha"),get(container,"GetEffectiveAlpha")
+    if not num(alpha) or alpha>1 or not num(effective) or effective>1 then return false end
+    local childAlpha=get(cast,"GetEffectiveAlpha")
+    if not num(childAlpha) or childAlpha>1 then return false end
+    if effective==0 then
+        local known,ignore=ordinaryMember(cast,"IsIgnoringParentAlpha")
+        local independent=known and call(ignore,cast)
+        if independent~=true and not (independent==false and childAlpha>0) then return false end
+    end
+    if not accessible(r.plate) then return false end
+    local protected=get(r.plate,"IsProtected")
+    if protected~=false and protected~=true
+        or protected==true and (call(InCombatLockdown)~=false
+            or get(r.plate,"CanBeAccessedInContext")~=true) then return false end
+    if not exactCastRow(r) or castDeathState(r.u)~=true then return false end
+    local stock=field(r.plate,"UnitFrame")
+    if not accessible(stock) or get(stock,"GetParent")~=r.plate or field(stock,"unit")~=r.u then return false end
+    local current,child=nativeCastPair(stock)
+    if current~=container or child~=cast or not writable(cast)
+        or get(cast,"GetObjectType")~="StatusBar" then return false end
+    local shown=get(cast,"IsShown")
+    return shown==true or shown==false
 end
 -- Exact current native ClearUnit calls the attached stock child's
 -- OnUnitCleared after both ordinary unit fields become nil and before
@@ -503,12 +553,11 @@ local function keepMasked(part)
     if p~=r.plate or not accessible(p) or bound(p)~=r.u or guidFor(r.u)~=r.guid
         or call(UnitExists,r.u)~=true or call(UnitIsPlayer,r.u)~=false
         or call(UnitPlayerControlled,r.u)==true then return end
-    local dead=call(UnitIsDead,r.u)
-    if dead==nil then dead=call(UnitIsDeadOrGhost,r.u) end
-    if dead~=true then return end
-    local parts=barParts(p,r.u)
+    if castDeathState(r.u)~=true then hideOverlay(r);return end
+    local parts,_,_,container,cast=barParts(p,r.u)
     if not parts[part] then return end
     if nativeWrite(part,"SetAlpha",0) and get(part,"GetAlpha")==0 then r.mask[part]=alpha end
+    if part==container and nativeCastEscape(r,container,cast) then hideCast(r,cast) end
 end
 local function keepMaskedAlpha(self,value)
     if num(value) and value>0 and value<=1 then keepMasked(self) end
@@ -555,17 +604,15 @@ local function keepCastHidden(part)
     if p~=r.plate or not accessible(p) or bound(p)~=r.u or guidFor(r.u)~=r.guid
         or call(UnitExists,r.u)~=true or call(UnitIsPlayer,r.u)~=false
         or call(UnitPlayerControlled,r.u)==true then return end
-    local dead=call(UnitIsDead,r.u)
-    if dead==nil then dead=call(UnitIsDeadOrGhost,r.u) end
-    if dead~=true then return end
-    local _,_,castRoots=barParts(p,r.u)
-    if not castRoots[part] then return end
+    if castDeathState(r.u)~=true then hideOverlay(r);return end
+    local _,_,castRoots,container,cast=barParts(p,r.u)
+    if not castRoots[part] and (part~=cast or not nativeCastEscape(r,container,cast)) then return end
     r.hidingCast=true;nativeWrite(part,"Hide");r.hidingCast=nil
 end
 local function keepCastShown(self,value)
     if plain(value) and value==true then keepCastHidden(self) end
 end
-local function hideCast(r,part)
+hideCast=function(r,part)
     if not writable(part) then return end
     local old=castLeases[part]
     if old and old~=r then releaseCast(old,part) end
@@ -770,9 +817,58 @@ local function marker(p,r,stock,loot)
         hideOverlay(r);return
     end
 end
-local function update(u)
+-- Ordinary native death receipt: a secret or failed method/result is
+-- not the same as an ordinary absent legacy method or nil return.
+castDeathState=function(u)
+    local provider=UnitIsDead
+    if not plain(provider) then return end
+    if provider~=nil then
+        if type(provider)~="function" then return end
+        local ok,v=pcall(provider,u)
+        if not ok or not plain(v) then return end
+        if v~=nil then if type(v)=="boolean" then return v end;return end
+    end
+    local other=UnitIsDeadOrGhost
+    if not plain(other) or type(other)~="function" then return end
+    local ok,v=pcall(other,u)
+    if ok and plain(v) and type(v)=="boolean" then return v end
+end
+exactCastRow=function(r)
+    if not r or not r.guid or not r.plate or rows[r.u]~=r or not combatKnown() then return false end
+    local p=plateFor(r.u)
+    return p==r.plate and accessible(p) and bound(p)==r.u and guidFor(r.u)==r.guid
+        and call(UnitExists,r.u)==true and call(UnitIsPlayer,r.u)==false
+        and call(UnitPlayerControlled,r.u)==false
+end
+local function stopCastRetry(r)
+    r.castDeathRetry=nil;watch[r.u]=nil
+end
+local function update(u,onRetryTick,castEvidence)
     local r=rows[u]
     if not r then return end
+    local pending=r.castDeathRetry
+    local strictCast=castEvidence or pending~=nil
+    if pending then
+        local t=call(GetTime)
+        if not exactCastRow(r) or r.guid~=pending.guid or r.plate~=pending.plate
+            or type(t)~="number" or t~=t or t<0 or t>=math.huge
+            or t<pending.started or t>=pending.expires then stopCastRetry(r);return end
+        local dead=castDeathState(u)
+        if dead==true then r.castDeathRetry=nil -- normal exact corpse renderer below
+        elseif dead~=false then stopCastRetry(r);return
+        else
+            local hp=call(UnitHealth,u)
+            if hp~=0 then
+                if type(hp)=="number" and hp>0 then r.castDeathSpent=nil end
+                stopCastRetry(r);return
+            end
+            -- Positive zero is only a bounded confirmation request.
+            -- It must never hide an interrupted living cast/bar.
+            if onRetryTick then pending.left=pending.left-1 end
+            if pending.left<=0 then stopCastRetry(r) else watch[u]=true end
+            return
+        end
+    end
     local raw=call(UnitGUID,u)
     local g=creatureGUID(raw)
     -- Native player/pet/object GUIDs are ordinary negative evidence.
@@ -787,11 +883,22 @@ local function update(u)
     end
     if r.guid and (r.guid~=g or r.plate~=p) then
         clearVisual(r);r.hostile=nil;r.overlayRefused=nil;r.deadRetry=nil;r.nativeStock=nil
+        r.castDeathRetry=nil;r.castDeathSpent=nil
     end
     r.guid,r.plate=g,p
     if type(UnitPlayerControlled)=="function" and call(UnitPlayerControlled,u)==true then release(u);return end
-    local dead=call(UnitIsDead,u)
-    if dead==nil then dead=call(UnitIsDeadOrGhost,u) end
+    local dead=castDeathState(u)
+    if dead==nil then
+        -- Preserve the exact old native lease until ordinary owner/death
+        -- evidence returns. An unavailable primary death API is neither
+        -- living nor dead, and cannot grant native writes or restoration.
+        hideOverlay(r)
+        if pending then stopCastRetry(r)
+        elseif not strictCast then
+            if r.retry>0 then r.retry=r.retry-1;watch[u]=true else watch[u]=nil end
+        end
+        return
+    end
     if dead~=true then
         clearVisual(r)
         if dead==false then
@@ -816,11 +923,12 @@ local function update(u)
     -- if death settled on this bounded retry after the last threat event.
     -- The optional sibling owns and validates removal of its own art only.
     if type(AT.HideEnemyThreatForCorpse)=="function" then call(AT.HideEnemyThreatForCorpse,u,p,g) end
-    local parts,stock,castRoots=barParts(p,u)
+    local parts,stock,castRoots,container,cast=barParts(p,u)
     rememberNativeClear(p,stock,r)
     for part in pairs(r.mask or {}) do if not parts[part] then undoAlpha(r,part) end end
-    for part in pairs(r.castHidden or {}) do if not castRoots[part] then releaseCast(r,part) end end
     for part in pairs(parts) do maskPart(r,part) end
+    if nativeCastEscape(r,container,cast) then castRoots[cast]=true end
+    for part in pairs(r.castHidden or {}) do if not castRoots[part] then releaseCast(r,part) end end
     for part in pairs(castRoots) do hideCast(r,part) end
     marker(p,r,stock,loot==true)
 end
@@ -836,7 +944,7 @@ local function onTick(_,dt)
         table.sort(batch)
         if watchIndex>#batch then watchIndex=1 end
         for _=1,math.min(32,#batch) do
-            update(batch[watchIndex]);watchIndex=watchIndex%#batch+1
+            update(batch[watchIndex],true);watchIndex=watchIndex%#batch+1
         end
     end
     retryRestore()
@@ -860,9 +968,18 @@ end
 local function seed()
     local list=call(C_NamePlate and C_NamePlate.GetNamePlates)
     if type(list)~="table" then return end
-    for _,p in ipairs(list) do
-        local u=bound(p)
-        if token(u) and plateFor(u)==p and not rows[u] then add(u) end
+    -- Native driver uses pairs over this ordinary public table, not a
+    -- dense array. Adopt only exact current accessible owner tokens in
+    -- the existing bounded one-time seed; no extra scan or polling.
+    local cursor
+    for _=1,1024 do
+        local ok,key,p=pcall(next,list,cursor)
+        if not ok or not plain(key) or key==nil then return end
+        cursor=key
+        if plain(p) and (type(p)=="table" or type(p)=="userdata") then
+            local u=bound(p)
+            if token(u) and plateFor(u)==p and not rows[u] then add(u) end
+        end
     end
 end
 -- Ordinary aliases are only evidence for the currently exposed native
@@ -921,13 +1038,57 @@ local function refreshEvent(e)
     wake()
 end
 local function refreshHealthRow(u,e)
+    if e=="UNIT_HEALTH" and rows[u] and rows[u].castDeathSpent then
+        local hp=call(UnitHealth,u)
+        if type(hp)=="number" and hp>0 then rows[u].castDeathSpent=nil end
+    end
     update(u)
     -- A readable zero can precede the native death flag. It only arms
     -- the same bounded retry for an exact existing hostile row, never
     -- hides a living bar or decides that a mob is dead.
     if e=="UNIT_HEALTH" and rows[u] and rows[u].hostile and not watch[u]
-        and call(UnitHealth,u)==0 then rows[u].deadRetry=4;watch[u]=true end
+        and call(UnitHealth,u)==0 and castDeathState(u)==false then rows[u].deadRetry=4;watch[u]=true end
     wake()
+end
+-- A cast termination may precede the ordinary native death bit, even
+-- after the earlier zero-health event. Confirm only an exact existing
+-- hostile row with ordinary positive-zero health; never infer death.
+local function castRowEvent(r,e)
+    if not r then return end
+    local u=r.u
+    local dead=castDeathState(u)
+    if dead==true or next(r.mask or {}) or next(r.castHidden or {}) then update(u,false,true);wake();return end
+    if not castEnds[e] or dead~=false or not r.hostile or not exactCastRow(r) then return end
+    local hp=call(UnitHealth,u)
+    if type(hp)=="number" and hp>0 then r.castDeathSpent=nil;return end
+    if hp~=0 or r.castDeathSpent or r.castDeathRetry then return end
+    local t=call(GetTime)
+    if type(t)~="number" or t~=t or t<0 or t>=math.huge then return end
+    r.castDeathSpent=true
+    r.castDeathRetry={guid=r.guid,plate=r.plate,left=4,started=t,expires=t+1.25}
+    watch[u]=true;wake()
+end
+local function castAliasRow(alias)
+    local exact=aliasReceipt(alias)
+    if exact then return exact.row end
+    -- Only ordinary nil map permits the existing row lookup fallback;
+    -- never adopt a conflicting, secret, rejected or inaccessible alias.
+    local provider=field(C_NamePlate,"GetNamePlateForUnit")
+    if type(provider)~="function" then return end
+    local ok,p=pcall(provider,alias,false)
+    if not ok or not plain(p) or p~=nil then return end
+    local g=guidFor(alias)
+    if not g then return end
+    local found,count
+    count=0
+    for _,r in pairs(rows) do
+        count=count+1;if count>1024 then return end
+        if r.guid==g and exactCastRow(r) and call(UnitIsUnit,alias,r.u)==true then
+            if found then return end
+            found=r
+        end
+    end
+    return found
 end
 local function event(_,e,u)
     if not active then return end
@@ -940,11 +1101,10 @@ local function event(_,e,u)
         -- row; live interrupts never authorize hiding a cast. A genuine new
         -- cast on a recycled living unit restores any old corpse masks.
         if token(u) and rows[u] then
-            local r=rows[u]
-            if call(UnitIsDead,u)==true or next(r.mask or {}) or next(r.castHidden or {}) then update(u);wake() end
-        elseif plain(u) and (u=="target" or u=="mouseover" or u=="softinteract") and call(UnitIsDead,u)==true then
-            local receipt=aliasReceipt(u)
-            if receipt then update(receipt.u);wake() end
+            castRowEvent(rows[u],e)
+        elseif plain(u) and (u=="target" or u=="mouseover" or u=="softinteract") then
+            local dead=castDeathState(u)
+            if dead==true or castEnds[e] and dead==false and call(UnitHealth,u)==0 then castRowEvent(castAliasRow(u),e) end
         end
     elseif token(u) and rows[u] then
         refreshHealthRow(u,e)
@@ -954,7 +1114,7 @@ local function event(_,e,u)
         -- native plate/token/GUID receipt used by cursor notifications, and
         -- re-read health on that nameplate before arming a bounded retry.
         if plain(u) and (u=="target" or u=="mouseover" or u=="softinteract") then
-            local dead=call(UnitIsDead,u)
+            local dead=castDeathState(u)
             if dead==true or dead==false and e=="UNIT_HEALTH" and call(UnitHealth,u)==0 then
                 local receipt=aliasReceipt(u)
                 if receipt then refreshHealthRow(receipt.u,e)

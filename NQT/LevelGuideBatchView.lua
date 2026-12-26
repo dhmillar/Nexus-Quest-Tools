@@ -3911,9 +3911,9 @@ local function strictCurrentForecastPaidParent(qid,build,side)
             if edge.from==qid and edge.optionSide==side then return true end
         end
     end
-    if build==71619 and side==1 then
+    if build==71619 then
         for _,edge in ipairs(read(AT.GetLevelGuideMidQuestEdges) or {}) do
-            if edge.from==qid then return true end
+            if edge.from==qid and edge.optionSide==side then return true end
         end
     end
     if build==71619 and side==1 then
@@ -3960,8 +3960,8 @@ function AT.GetLevelGuideCurrentForecastPaidParents(build,side)
         for _,edge in ipairs(read(AT.GetLevelGuideHighQuestEdges) or {}) do
             if edge.optionSide==side then out[edge.from]=true end
         end
-        if side==1 then
-            for _,edge in ipairs(read(AT.GetLevelGuideMidQuestEdges) or {}) do out[edge.from]=true end
+        for _,edge in ipairs(read(AT.GetLevelGuideMidQuestEdges) or {}) do
+            if edge.optionSide==side then out[edge.from]=true end
         end
         if side==1 then
             for _,edge in ipairs(read(AT.GetLevelGuideDwarfQuestEdges) or {}) do out[edge.from]=true end
@@ -6834,6 +6834,14 @@ do
                     and (q.held or q.status=="Pick up") and not (q.levelingPayoutDelay or q.levelingReputationDelay)
                     and (quantity(q.exactXP) and q.exactXP>0 or q.exactXP==0 and q.levelingNoPayout) then
                     amount,quality=q.exactXP,"reported"
+                elseif not future and q and q.name==r.name and q.level==r.level and q.confirmed
+                    and q.held==true and r.held==true and snapshot.listedQuestIDs and snapshot.listedQuestIDs[qid]==true
+                    and q.levelingPayoutDelay and quantity(q.levelingDeferredStandingXP)
+                    and (q.levelingDeferredStandingXP>0 or q.levelingDeferredStandingXP==0 and q.levelingNoPayout)
+                    and read(AT.GetLevelGuideCurrentReputationPayoutIdentity,qid,exactData) then
+                    -- This reward is still part of all remaining quest XP,
+                    -- never an optimal/current payout while standing blocks it.
+                    amount,quality=q.levelingDeferredStandingXP,"reported"
                 elseif not future and scope and AT.ReadLevelGuideCurrentObservedXP then
                     local v,conflict=AT.ReadLevelGuideCurrentObservedXP(qid,level,scope)
                     if conflict then quality="conflict" elseif quantity(v) and v>0 then amount,quality=v,"observed" end
@@ -7562,6 +7570,13 @@ do
                         end
                     end
                 end
+                if q and q.held==true and r.held==true and q.confirmed==true and q.levelingPayoutDelay
+                    and read(AT.GetLevelGuideCurrentReputationPayoutIdentity,qid,exactData) then
+                    -- Standing accrual is still outstanding. A native-ready
+                    -- alias does not establish a two-minute total duration.
+                    minutes,timing=nil,"unknown"
+                    resourceCovered=false
+                end
                 local node={id=qid,record=r,witness=q,data=exactData,place=p,targets=targets,
                     forecastSource=displaySource,forecastSourceIsStart=displaySource~=nil and not signedReadyMap
                         and (storyChart and id(storyChart[13]) or neutralChart and id(neutralChart.startMap)
@@ -7704,9 +7719,9 @@ do
                 end
             end
         end
-        if build==71619 and side==1 then
+        if build==71619 then
             for _,edge in ipairs(read(AT.GetLevelGuideMidQuestEdges) or {}) do
-                local node=forecastNodes[edge.to]
+                local node=edge.targetSide==side and forecastNodes[edge.to]
                 if node then
                     local w=node.witness
                     local held=w and w.held and w.confirmed and (w.status=="In log" or w.status=="Turn in")
@@ -13777,9 +13792,15 @@ local function newExpeditionFollow(picker,frame,w,canvas,theme,desk,recheck)
         local failed=not q.journeyFailed and read(Q and Q.IsFailed,qid)
         if q.journeyFailed or failed==true then return "Quest failed","Check the in-game quest log for retry instructions." end
         local delay,requirement=read(AT.GetLevelGuideCentaurPayoutDelay,qid)
+        if not delay then delay,requirement=read(AT.GetLevelGuideTimbermawPayoutDelay,qid) end
+        local barkDelay,barkHint,barkGoal=read(AT.GetLevelGuideBarkskinPayoutDelay,qid)
+        if not delay and barkDelay then delay,requirement=barkDelay,barkHint end
         local nativeReady=read(Q and Q.ReadyForTurnIn,qid)
         if delay and (q.status=="Turn in" or nativeReady==true or nativeReady==1) then
             return "Reputation before hand-in",requirement,nil,q,true
+        end
+        if barkDelay and barkGoal then
+            return "Reputation goal",barkGoal,nil,q,true
         end
         local progressScene=currentDialogScene(qid,"progress")
         local actor,dialog,choice=read(AT.GetLevelGuideFollowHandInDialog,q,w.result,currentDialogScene(qid,"reward"))

@@ -166,16 +166,72 @@ local function after(a,delay,callback)
     retirePump()
     return false
 end
+-- Native 71619 ActionBarMixin constructs MainActionBar.actionButtons
+-- with the exact global ActionButton names, owner and index. The stock
+-- controller maps active bonus index to actionpage only on base page 1.
+-- Verify its accessible current paged IDs; never set protected attributes.
+local function member(object,key)
+    if not ordinary(object) or (type(object)~="table" and type(object)~="userdata") then return end
+    local ok,v=pcall(function()return object[key]end)
+    if ok and ordinary(v) then return v end
+end
+local function readableFrame(f)
+    return value(member(f,"IsForbidden"),f)==false and value(member(f,"CanBeAccessedInContext"),f)==true
+end
+local nativePagedID=member(ActionBarActionButtonMixin,"GetPagedID")
+local nativeBonusIndex=member(bar,"GetBonusBarIndex")
+local nativeSlotBonusIndex=member(bar,"GetBonusBarIndexForSlot")
+local function mainButton(index,page)
+    if value(InCombatLockdown)~=false then return end
+    local main=MainActionBar
+    local name="ActionButton"..index
+    local btn=_G[name]
+    if not readableFrame(main) or not readableFrame(btn)
+        or value(member(main,"GetName"),main)~="MainActionBar" or value(member(btn,"GetName"),btn)~=name
+        or not rawequal(member(member(main,"actionButtons"),index),btn)
+        or not rawequal(member(btn,"bar"),main) or member(btn,"index")~=index then return end
+    local paged=member(btn,"GetPagedID")
+    if type(paged)~="function" or not rawequal(paged,nativePagedID)
+        or not rawequal(paged,member(ActionBarActionButtonMixin,"GetPagedID")) then return end
+    local slot=(page-1)*12+index
+    if value(paged,btn)==slot and member(btn,"action")==slot and value(InCombatLockdown)==false then return btn end
+end
+local function formBonus(page)
+    local active=value(bar.HasBonusActionBar)
+    if active==false then return 0 end
+    if active~=true or page~=1 or not ordinary(C_ActionBar) or not rawequal(C_ActionBar,bar)
+        or type(nativeBonusIndex)~="function" or not rawequal(member(bar,"GetBonusBarIndex"),nativeBonusIndex)
+        or not rawequal(member(bar,"GetBonusBarIndexForSlot"),nativeSlotBonusIndex)
+        or value(member(InputUtil,"IsMKBUIEnabled"))~=true
+        or value(member(C_PetBattles,"IsInBattle"))~=false then return end
+    local main=MainActionBar
+    local index=value(nativeBonusIndex)
+    local vehicle,override,temp=value(bar.GetVehicleBarIndex),value(bar.GetOverrideBarIndex),value(bar.GetTempShapeshiftBarIndex)
+    if not integer(index,7,15) or not integer(vehicle,0,30) or not integer(override,0,30) or not integer(temp,0,30)
+        or index==vehicle or index==override or index==temp
+        or not mainButton(1,index) or not mainButton(12,index)
+        or value(nativeSlotBonusIndex,(index-1)*12+1)~=index
+        or value(nativeSlotBonusIndex,index*12)~=index
+        or value(bar.HasBonusActionBar)~=true or value(nativeBonusIndex)~=index
+        or value(bar.GetActionBarPage)~=page or value(bar.HasOverrideActionBar)~=false
+        or value(bar.HasVehicleActionBar)~=false or value(bar.HasTempShapeshiftActionBar)~=false
+        or value(member(InputUtil,"IsMKBUIEnabled"))~=true or value(member(C_PetBattles,"IsInBattle"))~=false
+        or not ordinary(MainActionBar) or not rawequal(MainActionBar,main)
+        or not rawequal(member(bar,"GetBonusBarIndex"),nativeBonusIndex)
+        or not rawequal(member(bar,"GetBonusBarIndexForSlot"),nativeSlotBonusIndex) then return end
+    return index,main
+end
 local function pose()
     if not enabled() or value(InCombatLockdown)~=false or not off(UnitInVehicle,"player") or not off(UnitOnTaxi,"player")
-        or not off(UnitIsDeadOrGhost,"player") or value(bar.HasBonusActionBar)~=false or value(bar.HasOverrideActionBar)~=false
+        or not off(UnitIsDeadOrGhost,"player") or value(bar.HasOverrideActionBar)~=false
         or value(bar.HasVehicleActionBar)~=false or value(bar.HasTempShapeshiftActionBar)~=false
         or shown(PossessActionBar) or value(ActionBarController_GetCurrentActionBarState)~=LE_ACTIONBAR_STATE_MAIN then return end
     local owner,group,page=value(UnitGUID,"player"),value(spec.GetActiveSpecGroup),value(bar.GetActionBarPage)
     local got,tree=call(spec.GetSpecialization)
     if nonempty(owner) and integer(group,1,20) and integer(page,1,6) and got
         and (tree==nil or integer(tree,1,100)) then
-        return owner,group,tree or 0,page
+        local bonus,formRoot=formBonus(page)
+        if bonus~=nil and value(InCombatLockdown)==false then return owner,group,tree or 0,page,bonus,formRoot end
     end
 end
 local function cursorLeaseCurrent()
@@ -185,8 +241,9 @@ end
 local function unchanged(a)
     if not observerLeaseCurrent or not observerLeaseCurrent() then return false end
     if applying and not cursorLeaseCurrent() then return false end
-    local who,group,tree,page=pose()
-    return who==a.owner and group==a.group and tree==a.tree and page==a.page and a.generation==generation
+    local who,group,tree,page,bonus,formRoot=pose()
+    return who==a.owner and group==a.group and tree==a.tree and page==a.page and bonus==a.bonus
+        and rawequal(formRoot,a.formRoot) and a.generation==generation
 end
 local function trainerIdentity()
     if not off(IsTradeskillTrainer) then return end
@@ -257,13 +314,65 @@ local function specialPages()
     if not (integer(vehicle,0,30) and integer(override,0,30) and integer(temp,0,30)) then return end
     return {[vehicle]=true,[override]=true,[temp]=true}
 end
-local function nativeSlot(slot,excluded)
+-- Native 71619 ActionButtonUtil classifies BonusBar pages as
+-- player-owned keyboard/mouse action slots. A typed bonus index alone
+-- is not sufficient: use the exact current direct spell's documented Mkb
+-- slot list as a second receipt. Do not include built-in stance buttons,
+-- pet/possess or temporary/vehicle/override. Active form admission
+-- additionally requires the exact currently mapped native button.
+local function mkbSlotProof(slot)
+    local set=Enum and Enum.ActionBarSet and Enum.ActionBarSet.Mkb
+    local api=bar.FindSpellActionButtons
+    local id=spellAction(slot)
+    if not ordinary(set) or set~=1 or type(api)~="function" or not id then return end
+    local rows=value(api,id,set)
+    if type(rows)~="table" then return end
+    local ok,found=pcall(function()
+        local seen,count={},0
+        for pos,index in pairs(rows) do
+            count=count+1
+            if count>180 or not ordinary(pos) or not ordinary(index)
+                or not integer(pos,1,180) or not integer(index,1,180) or seen[index] then return false end
+            seen[index]=true
+        end
+        return seen[slot]==true
+    end)
+    return ok and found and ordinary(C_ActionBar) and rawequal(C_ActionBar,bar)
+        and bar.FindSpellActionButtons==api and spellAction(slot)==id
+end
+local function bonusSlotProof(slot,bonus,active)
+    if not integer(bonus,1,30) then return end
+    if active==0 then
+        if value(bar.HasBonusActionBar)~=false then return end
+    elseif bonus~=active or value(bar.HasBonusActionBar)~=true or value(nativeBonusIndex)~=active then return end
+    if not mkbSlotProof(slot) or value(bar.GetBonusBarIndexForSlot,slot)~=bonus then return end
+    if active==0 then return value(bar.HasBonusActionBar)==false end
+    -- When a form is active, admit only its currently mapped native
+    -- player bar, not a hidden different stance or stale native index.
+    return bonus==active and value(bar.HasBonusActionBar)==true and value(bar.GetBonusBarIndex)==active
+end
+local function nativeSlot(slot,excluded,active)
+    if active~=0 and (not integer(active,7,15) or value(InCombatLockdown)~=false
+        or value(bar.HasBonusActionBar)~=true or value(nativeBonusIndex)~=active
+        or not rawequal(member(bar,"GetBonusBarIndex"),nativeBonusIndex)
+        or not rawequal(member(bar,"GetBonusBarIndexForSlot"),nativeSlotBonusIndex)) then return end
     local page=math.floor((slot-1)/12)+1
     if not excluded or excluded[page] then return end
     local got,bonus=call(bar.GetBonusBarIndexForSlot,slot)
-    if not got or bonus~=nil then return end
+    if not got then return end
     local fixed,frame=call(MultiActionBar_GetBarForPage,page)
     if not fixed then return end
+    if bonus~=nil then
+        if page>6 and frame==nil and bonusSlotProof(slot,bonus,active) then
+            if active==0 then return ("bonus:%d:%d"):format(page,bonus) end
+            if page==active then return mainButton((slot-1)%12+1,active) end
+        end
+        return
+    end
+    -- The existing normal/fixed slot proof remains, with an additional
+    -- MKB membership receipt while the native form owns main page 1.
+    if active~=0 and (not mkbSlotProof(slot) or value(bar.HasBonusActionBar)~=true
+        or value(bar.GetBonusBarIndex)~=active) then return end
     if frame~=nil then
         local label=value(frame.GetName,frame)
         local prefix=fixedNames[label]
@@ -351,7 +460,7 @@ local function nextTop(before,after)
     return next
 end
 local function currentSlot(row)
-    local eligible=nativeSlot(row.slot,specialPages())
+    local eligible=nativeSlot(row.slot,specialPages(),row.activeBonus)
     return not row.changed and eligible==row.origin and spellAction(row.slot)==row.id
 end
 local function bookRank(rank,line,low)
@@ -361,13 +470,13 @@ local function bookRank(rank,line,low)
 end
 
 local function snapshot(npc,kind)
-    local owner,group,tree,page=pose()
+    local owner,group,tree,page,bonus,formRoot=pose()
     local excluded=specialPages()
     if not (owner and excluded) then return end
-    local a={owner=owner,group=group,tree=tree,page=page,npc=npc,kind=kind,generation=generation,rows={},lines={}}
+    local a={owner=owner,group=group,tree=tree,page=page,bonus=bonus,formRoot=formRoot,npc=npc,kind=kind,generation=generation,rows={},lines={}}
     local details={}
     for slot=1,180 do
-        local origin=nativeSlot(slot,excluded)
+        local origin=nativeSlot(slot,excluded,bonus)
         local id=origin and spellAction(slot)
         if id then
             local r=details[id]
@@ -381,7 +490,7 @@ local function snapshot(npc,kind)
                 local l=a.lines[r.line]
                 if not l then l={names={}};a.lines[r.line]=l end
                 l.names[r.name]=true
-                a.rows[#a.rows+1]={slot=slot,id=id,origin=origin,old=r}
+                a.rows[#a.rows+1]={slot=slot,id=id,origin=origin,old=r,activeBonus=bonus}
             end
         end
     end
@@ -475,7 +584,7 @@ local function knownSlots(row)
     if previous and old and target then return target,old end
 end
 local function carries(row,id)
-    return nativeSlot(row.slot,specialPages())==row.origin and spellAction(row.slot)==id
+    return nativeSlot(row.slot,specialPages(),row.activeBonus)==row.origin and spellAction(row.slot)==id
 end
 
 -- Called synchronously from the single affirmative click. A failed readback or
@@ -730,7 +839,7 @@ local function matchSettlingBrowse(old,fresh,previousGeneration)
     if not (old and fresh and old.attempt and old.closed and not old.browseUsed
         and old.generation==previousGeneration and fresh.generation==generation
         and generation==previousGeneration+1 and old.npc==fresh.npc and old.kind==fresh.kind
-        and old.owner==fresh.owner and old.group==fresh.group and old.tree==fresh.tree and old.page==fresh.page) then return end
+        and old.owner==fresh.owner and old.group==fresh.group and old.tree==fresh.tree and old.page==fresh.page and old.bonus==fresh.bonus and rawequal(old.formRoot,fresh.formRoot)) then return end
     -- The ordinary new visit already took this Book and action-slot
     -- snapshot. An observed trainer click alone is not purchase proof.
     local current,targets,linked,count={},{},{},0

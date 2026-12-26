@@ -1668,6 +1668,58 @@ function AT.GetLevelGuideTierSetQuestIdentity(q,d)
     end
     return r
 end
+-- Exact current 71619 Zandalar class-specific raid hand-ins. Each
+-- class explicitly corroborated on the individual current Forever quest
+-- page (Zephras) and independent Questing.wiki class entry. The raw
+-- current quest identity, XP and item/standing objective tuples match.
+-- https://zephras.com/forever/enUS/quest/8053/
+-- https://questing.wiki/wow-forever/quests/8053/
+-- Class restriction only: no raid placement, pickup, route, payout or
+-- standing-duration claim. A neutral race mask is not an unrestricted class.
+local exactZandalarClass71619={
+    [8053]={2,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Freethinker's Armguards"},{{2,19716,1},{3,0,3000}}},
+    [8054]={2,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Freethinker's Belt"},{{2,19721,1}}},
+    [8055]={2,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Freethinker's Breastplate"},{{2,19722,1}}},
+    [8056]={64,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Augur's Bracers"},{{2,19717,1},{3,0,3000}}},
+    [8058]={1,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Vindicator's Armguards"},{{2,19717,1},{3,0,3000}}},
+    [8060]={128,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Illusionist's Wraps"},{{2,19716,1},{3,0,3000}}},
+    [8061]={16,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Confessor's Wraps"},{{2,19718,1},{3,0,3000}}},
+    [8063]={8,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Madcap's Bracers"},{{2,19717,1},{3,0,3000}}},
+    [8064]={1024,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Haruspex's Belt"},{{2,19720,1}}},
+    [8065]={1024,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Haruspex's Tunic"},{{2,19722,1}}},
+    [8066]={4,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Predator's Belt"},{{2,19721,1}}},
+    [8067]={4,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Predator's Mantle"},{{2,19724,1}}},
+    [8068]={128,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Illusionist's Mantle"},{{2,19721,1}}},
+    [8070]={16,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Confessor's Bindings"},{{2,19720,1}}},
+    [8072]={8,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Madcap's Mantle"},{{2,19719,1}}},
+    [8073]={8,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Madcap's Tunic"},{{2,19724,1}}},
+    [8074]={64,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Augur's Belt"},{{2,19719,1}}},
+    [8075]={64,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Augur's Hauberk"},{{2,19722,1}}},
+    [8076]={256,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Demoniac's Mantle"},{{2,19720,1}}},
+    [8077]={256,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Demoniac's Robes"},{{2,19723,1}}},
+    [8078]={1,{58,60,19,62,"ffffffffffffffff",5,1.0,0,"Paragons of Power: The Vindicator's Belt"},{{2,19719,1}}},
+}
+function AT.GetLevelGuideZandalarClassIdentity(q,d)
+    local r=positive(q) and q==floor(q) and exactZandalarClass71619[q]
+    if not r or type(d)~="table" or not plain(d) then return end
+    local v,b=safe(GetBuildInfo)
+    if v~="1.60.1" or (b~=71619 and b~="71619") then return end
+    for i=1,9 do if field(d,i)~=r[2][i] then return end end
+    local work=field(d,10)
+    if type(work)~="table" or #work~=#r[3] then return end
+    local count=0
+    for k in pairs(work) do
+        if not number(k) or k%1~=0 or k<1 or k>#r[3] then return end
+        count=count+1
+    end
+    if count~=#r[3] then return end
+    for i,o in ipairs(r[3]) do
+        local w=field(work,i)
+        if type(w)~="table" or #w~=3 then return end
+        for j=1,3 do if field(w,j)~=o[j] then return end end
+    end
+    return r[1]
+end
 function AT.GetLevelingGuideClassMask(q,d)
     local authored=recordedClassMask[q]
     if authored then return authored end
@@ -1675,6 +1727,8 @@ function AT.GetLevelingGuideClassMask(q,d)
     if positive(supplied) and supplied==floor(supplied) and supplied<2^53 then return supplied end
     local tier=AT.GetLevelGuideTierSetQuestIdentity(q,d)
     if tier then return tier[1],true end
+    local zg=AT.GetLevelGuideZandalarClassIdentity(q,d)
+    if zg then return zg,true end
     local current=exactCurrentClass[q]
     if current and current[10]==nil and d and d[1]==current[2] and d[2]==current[3] and d[3]==current[4]
         and d[4]==current[5] and d[5]==current[6] and d[8]==0 and d[9]==current[7] then
@@ -3769,6 +3823,28 @@ end
 do
 (function()
     local stages={
+        -- Exact current 71619 raw parent nextQuestId plus independent
+        -- explicit Forever prerequisite, not generalized sequence links.
+        -- https://foreverquestlog.com/quests/1425/
+        -- https://www.60.tools/quests/1425-deliver-the-first-shipment
+        -- https://questing.wiki/wow-forever/quests/1425/
+        [1398]={1,0,0,{30,42,8,0,"ffffffffffffffff",5,1.0,0,"Driftwood"},{{2,6146,8}}},
+        [1425]={1,1398,0,{30,42,8,0,"ffffffffffffffff",4,1.0,0,"Deliver the First Shipment"},{{2,6178,1}}},
+        -- Exact current class lesson succession, not title matching.
+        -- Raw 71619 parent nextQuestId, explicit Forever paid prerequisites
+        -- and same-title linked parent IDs corroborated independently in
+        -- foreverquestlog.com, 60.tools and questing.wiki. Existing class
+        -- masks/race sets and authored contact identities are unchanged.
+        [1524]={2,0,0,{10,11,0,0,"00000000000000b2",4,1.0,0,"Call of Fire"},{{2,6653,1}},64,1413,5907,"Kranal Fiss",false,6653},
+        [1525]={2,1524,0,{10,12,0,0,"aa2aaaaa4e0ab3b2",5,1.0,0,"Call of Fire"},{{2,5026,1},{2,6652,1}},64,1411,5900,"Telf Joolam",false,false},
+        [1526]={2,1525,0,{10,13,0,0,"aa2aaaaa4e0ab3b2",6,1.0,0,"Call of Fire"},{{2,6653,1},{2,6655,1}},64,1411,5900,"Telf Joolam",false,6653},
+        [1527]={2,1526,0,{10,13,0,0,"aa2aaaaa4e0ab3b2",6,1.0,0,"Call of Fire"},{{2,6654,1}},64,1411,61934,"Brazier of the Dormant Flame",true,6654},
+        [6062]={2,0,0,{10,10,0,0,"0000000000000082",5,1.0,0,"Taming the Beast"},{},4,1411,3171,"Thotar",false,15917},
+        [6083]={2,6062,0,{10,10,0,0,"0000000000000082",5,1.0,0,"Taming the Beast"},{},4,1411,3171,"Thotar",false,15919},
+        [6082]={2,6083,0,{10,10,0,0,"0000000000000082",5,1.0,0,"Taming the Beast"},{},4,1411,3171,"Thotar",false,15920},
+        [6081]={2,6082,0,{10,10,0,0,"0000000000000082",3,1.0,0,"Training the Beast"},{},4,1411,3171,"Thotar",false,false},
+        [6129]={2,0,0,{14,14,0,0,"aa2aaaaa4e0ab3b2",4,1.0,0,"Curing the Sick"},{{1,12297,10}},1024,1413,3448,"Tonga Runetotem",false,15826},
+        [6130]={2,6129,0,{14,14,0,0,"aa2aaaaa4e0ab3b2",5,1.0,0,"Power over Poison"},{},1024,1450,11802,"Dendrite Starblaze",false,false},
         [684]={1,0,0,{30,39,45,1,"ffffffffffffffff",6,1,0,"WANTED: Marez Cowl"},{{2,4515,1}}},
         [685]={1,0,0,{30,40,45,1,"ffffffffffffffff",6,1,0,"WANTED: Otto and Falconcrest"},{{2,4516,1},{2,4517,1}}},
         [690]={1,0,0,{30,32,1519,0,"ffffffffffffffff",4,1,0,"Malin's Request"},{}},
@@ -3801,6 +3877,17 @@ do
             if type(v)~="table" or not plain(v) or #v~=3 then return end
             for j=1,3 do if field(v,j)~=o[j] then return end end
         end
+        if r[6] then
+            if AT.GetLevelingGuideClassMask(q,d)~=r[6] then return end
+            local starts=AT.LevelGuideItemStarts
+            if not (type(starts)=="table" and plain(starts) and plain(starts[q])) then return end
+            local item=field(starts,q)
+            if r[11] then
+                local sources=field(item,2)
+                if field(item,1)~=r[11] or type(sources)~="table" or next(sources)~=nil
+                    or field(field(AT.ForeverQuestItemOrigins,r[11]),q)~=2 then return end
+            elseif item~=nil then return end
+        end
         return r
     end
     function AT.GetLevelGuideMidQuestPrior(q,d,build,side)
@@ -3808,7 +3895,7 @@ do
         if not r or r[2]==0 or side and side~=r[1] then return end
         local data=AT.ForeverLevelGuideQuests or {}
         local prior=AT.GetLevelGuideMidQuestIdentity(r[2],data[r[2]],build)
-        if prior and prior[1]==r[1] then return r[2] end
+        if prior and prior[1]==r[1] and (not r[6] or prior[6]==r[6]) then return r[2] end
     end
     function AT.GetLevelGuideMidQuestEdges()
         local data,edges=AT.ForeverLevelGuideQuests or {},{}
@@ -9511,6 +9598,108 @@ local function reputationBuild()
     b=plain(b) and (type(b)=="string" or type(b)=="number") and tonumber(b)
     return plain(v) and v=="1.60.1" and (b==71139 or b==71309 or b==71346)
 end
+-- Exact current Forever QuestInfo type-6 goals, signed 1.60.1.71619:
+-- Efficient Games CC BY 4.0, quests.enUS.json collected Dec 23–25.
+-- https://github.com/JIVESCORP/eg-link-output-wowf/tree/main/data/wowf/1.60.1.71619
+-- This is a hand-in condition only. Existing current centaur forecast
+-- already handles alternatives, paid chains and faction standing.
+-- Never infer an offer, a new map point, or a reputation grind duration.
+local currentPayout71619={
+    -- Current exact reputation-only objectives, not pickup prerequisites.
+    [94504]={54,57,616,"Barkskin Beginnings",2747,4,468839,"",true,{"ffffffffffffffff",3,1,0,0},0,94504},
+    [96666]={54,57,616,"Burrow Bonding",2747,5,473851,"3:0:3000",true,{"ffffffffffffffff",3,1,0,0},3000,96666},
+    [1367]={30,33,405,"Magram Alliance",93,5,381144,"3:0:3000",true,{"ffffffffffffffff",2,1,0,0},3000,1367},
+    [1369]={30,33,405,"Broken Tears",93,5,381562,"2:6083:3,3:0:3000",false,{"ffffffffffffffff",5,1,0,0},3000,1369},
+    [1370]={30,35,405,"Stealing Supplies",92,5,381629,"2:6069:6,3:0:3000",false,{"ffffffffffffffff",3,1,0,0},3000,1370},
+    [1371]={30,35,405,"Gizmo for Warug",93,5,381762,"2:4392:1,3:0:3000",false,{"ffffffffffffffff",4,1,0,0},3000,1371},
+    [1382]={30,35,405,"Strange Alliance",92,5,381571,"3:0:3000",true,{"ffffffffffffffff",4,1,0,0},3000,1382},
+    [1384]={30,32,405,"Raid on the Kolkar",92,5,381348,"2:6079:10,3:0:3000",false,{"ffffffffffffffff",5,1,0,0},3000,1384},
+    [1385]={30,35,405,"Brutal Politics",93,5,381398,"3:0:3000",true,{"ffffffffffffffff",4,1,0,0},3000,1385},
+    [92754]={30,35,405,"A New Need for Shadow Protection",93,5,465560,"2:13459:3,3:0:3000",false,{"ffffffffffffffff",4,1,0,0},3000,92754},
+    [92755]={30,35,405,"Mysterious Mysticism",92,5,465564,"2:11135:3,3:0:3000",false,{"ffffffffffffffff",4,1,0,0},3000,92755},
+    [92814]={30,35,405,"I Need a Tailor",92,5,465577,"2:10008:1,3:0:3000",false,{"ffffffffffffffff",4,1,0,0},3000,92814},
+    [92817]={30,35,405,"Leather Technique",92,5,465585,"2:5739:1,3:0:3000",false,{"ffffffffffffffff",4,1,0,0},3000,92817},
+    [92818]={30,35,405,"Big, No, MASSIVE Iron Axes",93,5,465591,"2:3855:2,3:0:3000",false,{"ffffffffffffffff",4,1,0,0},3000,92818},
+    [92841]={35,40,16651,"Valley of Bones",93,6,465669,"",false,{"ffffffffffffffff",1,1,0,0},9000,92841},
+    [92844]={35,42,16651,"Mountain of Bones",93,6,465670,"2:254663:426",false,{"ffffffffffffffff",5,1,0,0},9000,92844},
+    [92846]={35,40,16651,"Outcast Necromancers",93,6,465674,"1:11559:6",false,{"ffffffffffffffff",4,1,0,0},9000,92846},
+    [92847]={35,42,16651,"Corrupting Tears",93,6,465681,"2:254841:3,2:254840:3",false,{"ffffffffffffffff",5,1,0,0},9000,92847},
+    [92893]={35,42,16651,"No Mercy for the Weak",93,6,465782,"1:253431:5",false,{"ffffffffffffffff",4,1,0,0},9000,92893},
+    [92894]={35,40,16651,"Bone Raising",93,6,465788,"1:253446:10",false,{"ffffffffffffffff",4,1,0,0},9000,92894},
+    [93034]={35,38,16651,"Valley of Bones",92,6,465977,"",false,{"ffffffffffffffff",1,1,0,0},9000,93034},
+    [93035]={35,38,16651,"Ravaging Ravagers",92,6,465979,"1:11561:6",false,{"ffffffffffffffff",3,1,0,0},9000,93035},
+    [93037]={35,40,16651,"Outing Outcasts",92,6,465981,"2:255875:1",false,{"ffffffffffffffff",4,1,0,0},9000,93037},
+    [93041]={35,38,16651,"Facing the Truth",92,6,465989,"2:255945:1,2:255941:1",false,{"ffffffffffffffff",2,1,0,0},9000,93041},
+    [93044]={35,38,405,"A Cleansing Cry",92,6,465992,"1:254930:1,2:255878:3",false,{"ffffffffffffffff",4,1,0,0},9000,93044},
+    [93045]={35,38,405,"Test Your Theory",92,6,466000,"2:256061:1,1:253754:1",false,{"ffffffffffffffff",2,1,0,0},9000,93045},
+    [93058]={35,42,16651,"Saving Our Own",92,6,466021,"3:0:5",false,{"ffffffffffffffff",4,1,0,0},9000,93058},
+    [93062]={35,42,16651,"Bone Burying",92,6,466025,"1:253446:8",false,{"ffffffffffffffff",5,1,0,0},9000,93062},
+    [93066]={35,43,16651,"Bristleback Retreat",93,6,466042,"1:253524:4,1:253525:6,1:253526:6",false,{"ffffffffffffffff",5,1,0,0},9000,93066},
+    [93128]={35,42,405,"Khan Jehn",92,6,466189,"1:5601:1",false,{"ffffffffffffffff",5,1,0,0},9000,93128},
+    [93129]={35,43,16651,"Threat of Starvation",93,6,466191,"2:256892:6",false,{"ffffffffffffffff",3,1,0,0},9000,93129},
+    [93188]={35,43,16651,"Return to Orgrul",93,6,473357,"",false,{"ffffffffffffffff",1,1,0,0},9000,93188},
+    [8470]={45,55,361,"Deadwood Ritual Totem",576,4,384186,"2:20741:1",false,{"ffffffffffffffff",5,1,0,0},0,8470},
+    [8471]={50,56,618,"Winterfall Ritual Totem",576,4,384105,"2:20742:1",false,{"ffffffffffffffff",5,1,0,0},0,8471},
+}
+local function currentReputationBuild()
+    local v,b=safe(GetBuildInfo)
+    return v=="1.60.1" and plain(b) and (b==71619 or b=="71619")
+end
+local function currentPayoutIdentity(q,d)
+    local r=positive(q) and currentPayout71619[q]
+    if not (r and currentReputationBuild() and type(d)=="table" and plain(d)
+        and field(d,1)==r[1] and field(d,2)==r[2] and field(d,3)==r[3] and field(d,4)==r[10][5]
+        and field(d,5)==r[10][1] and field(d,6)==r[10][2] and field(d,7)==r[10][3]
+        and field(d,8)==r[10][4] and field(d,9)==r[4]) then return end
+    local work=field(d,10)
+    if type(work)~="table" or #work>8 then return end
+    for k in pairs(work) do
+        if not number(k) or k%1~=0 or k<1 or k>#work then return end
+    end
+    local tuples={}
+    for i,v in ipairs(work) do
+        local k,obj,n=field(v,1),field(v,2),field(v,3)
+        if not number(k) or not number(obj) or not number(n) then return end
+        tuples[i]=k..":"..obj..":"..n
+    end
+    if table.concat(tuples,",")==r[8] then return r end
+end
+function AT.GetLevelGuideCurrentReputationPayoutIdentity(q,d)
+    return currentPayoutIdentity(q,d)
+end
+function AT.GetLevelGuideBarkskinStandingRule(q,d)
+    local r=currentPayoutIdentity(q,d)
+    if r and r[5]==2747 and r[9] then return r end
+end
+local function barkskinStandingDelay(r,reactions,owner)
+    local standing=owner and levelGuideStanding(2747,reactions,true) or false
+    if standing~=false and standing>=r[6] then return end
+    local rank=r[6]==4 and "Neutral" or "Friendly"
+    local goal="Earn "..rank.." reputation with the Barkskin Burrow."
+    local hint="Reach "..rank.." with the Barkskin Burrow before hand-in."
+    if standing==false then return "unknown","Check your Barkskin Burrow standing. "..hint,goal end
+    return "below_required",hint,goal
+end
+function AT.GetLevelGuideBarkskinStandingState(r,reactions,owner)
+    local defs=AT.ForeverLevelGuideQuests
+    if r and r[12] and AT.GetLevelGuideBarkskinStandingRule(r[12],defs and defs[r[12]])==r then
+        return barkskinStandingDelay(r,reactions or {},owner)
+    end
+end
+function AT.GetLevelGuideBarkskinPayoutDelay(q,reactions)
+    local defs=AT.ForeverLevelGuideQuests
+    local r=AT.GetLevelGuideBarkskinStandingRule(q,defs and defs[q])
+    if not r then return end
+    local guid,faction=safe(UnitGUID,"player"),safe(UnitFactionGroup,"player")
+    local owner=AT.char and plain(guid) and type(guid)=="string" and guid:match("^Player%-%d+%-%x+$")
+        and (faction=="Alliance" or faction=="Horde") and AT.GetLiveLevelGuideLevel()
+    return barkskinStandingDelay(r,reactions or {},owner)
+end
+local function currentTimbermawPayout(q,r)
+    local d=AT.ForeverLevelGuideQuests
+    local proof=currentPayoutIdentity(q,d and d[q])
+    return proof and proof[5]==576 and r==timbermawRequirements[q] and r[6]=="payout" and proof[6]==r[5]
+end
 local function timbermawDelay(r,reactions,readable)
     local standing=readable and levelGuideStanding(576,reactions) or false
     if standing~=false and standing>=r[5] then return end
@@ -9534,10 +9723,10 @@ end
 function AT.GetLevelGuideTimbermawPayoutDelay(q,reactions)
     local d=AT.ForeverLevelGuideQuests
     local r=AT.GetLevelGuideTimbermawRequirement(q,d and d[q])
-    if r and r[6]=="payout" then return timbermawDelay(r,reactions or {},reputationBuild()) end
+    if r and r[6]=="payout" then return timbermawDelay(r,reactions or {},reputationBuild() or currentTimbermawPayout(q,r)) end
 end
 function AT.GetLevelGuideTimbermawState(q,r,g,current,raw,reactions,owner,carriedPayout)
-    local signed=owner and reputationBuild()
+    local signed=owner and (reputationBuild() or currentTimbermawPayout(q,r))
     local delay,hint=timbermawDelay(r,reactions,signed)
     if r[6]=="start" and delay=="unknown" and signed and actualTimbermawOffer(q,r,g,current,raw) then return end
     -- Only the current carried-totem display may use this newer receipt.
@@ -9575,6 +9764,8 @@ local centaurPayout={
     [93196]={35,42,405,"Khan Jehn",93,6,466303,"1:254362:1"},
 }
 function AT.GetLevelGuideCentaurPayoutRule(q,d)
+    local current=currentPayoutIdentity(q,d)
+    if current and (current[5]==92 or current[5]==93) then return current end
     local r=positive(q) and centaurPayout[q]
     if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==0 and d[9]==r[4]
         and type(d[10])=="table" and #d[10]>0 and #d[10]<=4) then return end
@@ -9586,7 +9777,13 @@ function AT.GetLevelGuideCentaurPayoutRule(q,d)
     if table.concat(tuples,",")==r[8] then return r end
 end
 local function centaurPayoutDelay(r,reactions,owner)
-    if not reputationBuild() then return end
+    -- Existing older source behavior stays unchanged. The new build is
+    -- admitted only through one exact signed identity from the table.
+    if not reputationBuild() then
+        local d=AT.ForeverLevelGuideQuests
+        if not (r[12] and currentPayoutIdentity(r[12],d and d[r[12]])==r
+            and (r[5]==92 or r[5]==93)) then return end
+    end
     local clan=r[5]==92 and "Gelkis" or "Magram"
     local rank=r[6]==5 and "Friendly" or "Honored"
     local goal="Earn "..rank.." reputation with the "..clan.." Clan, then hand in."
@@ -9616,14 +9813,20 @@ end
 function AT.GetLevelGuideHeldStandingBlock(q,reactions)
     local defs=AT.ForeverLevelGuideQuests
     local d=defs and defs[q]
-    if not reputationBuild() then return end
+    local older=reputationBuild()
+    if not older and not currentReputationBuild() then return end
+    local bark=AT.GetLevelGuideBarkskinStandingRule(q,d)
+    if bark then
+        local delay,hint=barkskinStandingDelay(bark,reactions or {},true)
+        return delay,hint,true
+    end
     local t=AT.GetLevelGuideTimbermawRequirement(q,d)
-    if t and t[6]=="payout" then
+    if t and t[6]=="payout" and (older or currentTimbermawPayout(q,t)) then
         local delay,hint=timbermawDelay(t,reactions,true)
         return delay,hint,true
     end
     local r=AT.GetLevelGuideCentaurPayoutRule(q,d)
-    if r then
+    if r and (older or currentPayoutIdentity(q,d)==r) then
         local delay,hint=centaurPayoutDelay(r,reactions,true)
         return delay,hint,true
     end
@@ -12610,6 +12813,77 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if mid then expectedSide=mid[1];prior=AT.GetLevelGuideMidQuestPrior(q,d,71619) end
                     local high=fieldPoints.currentContactBuild71619 and AT.GetLevelGuideHighQuestIdentity(q,d,71619)
                     if high and high[1]>0 then expectedSide=high[1];prior=AT.GetLevelGuideHighQuestPrior(q,d,71619) end
+                    -- This exact current delivery's strict paid gate may be
+                    -- superseded only by a readable present native offer,
+                    -- not a hidden gossip list, stale map marker or wrong actor.
+                    if q==1425 and mid and prior and not h and liveOffer then
+                        local verified=side==1 and currentArea and currentArea.kind=="zone"
+                            and currentArea.map==1435 and rawCurrent==1435
+                            and pickupOwner==AT.char and type(pickupGUID)=="string"
+                            and pickupGUID:match("^Player%-%d+%-%x+$")
+                            and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
+                            and level==safe(UnitLevel,"player") and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
+                            and gossipOffer and gossipOffer.entity==5476 and gossipOffer.name=="Watcher Biggs"
+                            and AT.HasLevelGuideSignedRankOfferIdentity(q,d,gossipOffer,fieldPoints,Q)
+                        if not verified then canOffer,liveOffer=false,false end
+                    end
+                    -- Exact class lesson records use a present, visible
+                    -- native offer only to override the paid predecessor.
+                    -- The expected actor/chart and character class/race are
+                    -- already recorded; no new contact or location authority.
+                    -- Already-taming Hunter #6062 can be locally held
+                    -- despite a stale recorded introductory breadcrumb.
+                    -- Require the exact ordinary own log and supplied rod,
+                    -- plus current readable tame progress or native ready.
+                    if q==6062 and mid and mid[6] and h and side==mid[1] and class==3
+                        and positive(race) and AT.QuestCatalogRaceAllows(d[5],race,side)==true
+                        and pickupOwner==AT.char and type(pickupGUID)=="string"
+                        and pickupGUID:match("^Player%-%d+%-%x+$") and pickupGUID==safe(UnitGUID,"player")
+                        and faction==safe(UnitFactionGroup,"player") and level==safe(UnitLevel,"player")
+                        and Q==C_QuestLog and listedQuestIDs[q] and not field(fieldPoints.duplicateListedQuestIDs,q)
+                        and safe(Q and Q.IsOnQuest,q)==true and positive(safe(C_Item and C_Item.GetItemCount,15917)) then
+                        local index=safe(Q and Q.GetLogIndexForQuestID,q)
+                        local row=positive(index) and index==floor(index) and safe(Q.GetInfo,index)
+                        if type(row)=="table" and field(row,"questID")==q and field(row,"title")==d[9]
+                            and field(row,"level")==d[2] and field(row,"isHeader")==false and field(row,"isHidden")==false
+                            and field(row,"isTask")==false then
+                            local objectives=safe(Q.GetQuestObjectives,q)
+                            local o=type(objectives)=="table" and #objectives==1 and field(objectives,1)
+                            local text=field(o,"text")
+                            local creature=field(o,"creatureID")
+                            local have,done=field(o,"numFulfilled"),field(o,"finished")
+                            local progress=type(o)=="table" and plain(o.creatureID)
+                                and (creature==3099 or creature==nil and validName(text) and text:find("Dire Mottled Boar",1,true)~=nil)
+                                and field(o,"numRequired")==1 and (have==0 and done==false or have==1 and done==true)
+                            local completion=safe(Q.ReadyForTurnIn,q)
+                            if (progress or completion==true or completion==1)
+                                and safe(Q.IsOnQuest,q)==true and pickupOwner==AT.char
+                                and pickupGUID==safe(UnitGUID,"player") then pendingChain=false end
+                        end
+                    end
+                    if mid and mid[6] and prior and not h and liveOffer then
+                        local actorOkay=gossipOffer and gossipOffer.name==mid[9]
+                            and not mid[10] and gossipOffer.entity==mid[8]
+                        if mid[10] and gossipOffer and gossipOffer.name==mid[9] then
+                            local unit=field(fieldPoints.signedGossipSeen,q)~=nil and "npc" or "questnpc"
+                            local guid=safe(UnitGUID,unit)
+                            actorOkay=type(guid)=="string" and #guid<=128
+                                and tonumber(guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==mid[8]
+                        end
+                        local verified=actorOkay and side==mid[1] and positive(class) and maskHas(mid[6],class)
+                            and positive(race) and AT.QuestCatalogRaceAllows(d[5],race,side)==true
+                            and currentArea and currentArea.kind=="zone" and currentArea.map==mid[7] and rawCurrent==mid[7]
+                            and pickupOwner==AT.char and type(pickupGUID)=="string"
+                            and pickupGUID:match("^Player%-%d+%-%x+$") and pickupGUID==safe(UnitGUID,"player")
+                            and faction==safe(UnitFactionGroup,"player") and level==safe(UnitLevel,"player")
+                            and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
+                            and AT.HasLevelGuideSignedRankOfferIdentity(q,d,gossipOffer,fieldPoints,Q)
+                        if verified then
+                            -- Current exact native offer outranks an older
+                            -- documented predecessor's stale pending flag.
+                            pendingChain,strictReady=false,true
+                        else canOffer,liveOffer=false,false end
+                    end
                     if prior and h and side==expectedSide then pendingChain=false end
                     if prior and not (h or liveOffer) and canConsider and isDone~=true and (liveStart or plausible) then
                         chain=true;documentedPrior={prior}
@@ -13627,6 +13901,16 @@ function AT.BuildLevelGuide(playerLevel,size)
                             score.levelingReputationDelay,score.levelingReputationHint=delayed,hint
                         elseif delayed then
                             score.levelingPayoutDelay,score.levelingPayoutHint=delayed,hint
+                            if h and eligible and not (recordedGiver or carriedLead or locked or failed or xpTooLow)
+                                and level<60 and fieldPoints.top10Eligible and listedQuestIDs[q]==true
+                                and nonrepeatable(q) and safe(Q and Q.IsRepeatableQuest,q)==false
+                                and safe(Q and Q.IsQuestReplayable,q)==false
+                                and not field(fieldPoints.duplicateListedQuestIDs,q)
+                                and field(fieldPoints.heldRewardIdentity,q) and score.name==d[9] and qLevel==d[2]
+                                and (positive(score.exactXP) or score.exactXP==0 and score.levelingNoPayout)
+                                and AT.GetLevelGuideCurrentReputationPayoutIdentity(q,d) then
+                                score.levelingDeferredStandingXP=score.exactXP
+                            end
                             score.potential,score.exactXP=0,nil
                         end
                     end
@@ -13639,11 +13923,51 @@ function AT.BuildLevelGuide(playerLevel,size)
                         if delay and (not centaur[9] or h and status=="Turn in") then
                             score.levelingPayoutDelay,score.levelingPayoutHint=delay,hint
                             score.levelingCentaurPayout=true
+                            if h and eligible and not (recordedGiver or carriedLead or locked or failed or xpTooLow)
+                                and level<60 and fieldPoints.top10Eligible and listedQuestIDs[q]==true
+                                and nonrepeatable(q) and safe(Q and Q.IsRepeatableQuest,q)==false
+                                and safe(Q and Q.IsQuestReplayable,q)==false
+                                and not field(fieldPoints.duplicateListedQuestIDs,q)
+                                and field(fieldPoints.heldRewardIdentity,q) and score.name==d[9] and qLevel==d[2]
+                                and (positive(score.exactXP) or score.exactXP==0 and score.levelingNoPayout)
+                                and AT.GetLevelGuideCurrentReputationPayoutIdentity(q,d) then
+                                score.levelingDeferredStandingXP=score.exactXP
+                            end
                             score.potential,score.exactXP,score.efficiency=0,nil,0
                         end
                     end
                     if h and p.kind=="zone" and (timbermaw and timbermaw[6]=="payout" or centaur) then
                         score.levelingStandingGate=centaur and centaur[9] and "objective" or "payout"
+                    end
+                    -- Current Barkskin standing is an active reputation goal.
+                    -- Keep the exact held quest visible, but do not present
+                    -- the eventual reward as payable or invent a grind time.
+                    do
+                        local bark=h and p.kind=="zone" and p.map==2482 and eligible and not failed
+                            and AT.GetLevelGuideBarkskinStandingRule(q,d)
+                        if bark then
+                            score.levelingStandingGate="objective"
+                            local owner=level==reported and side>0 and plain(pickupGUID) and type(pickupGUID)=="string"
+                                and pickupGUID:match("^Player%-%d+%-%x+$") and AT.char==pickupOwner
+                                and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
+                            local delay,hint,goal=AT.GetLevelGuideBarkskinStandingState(bark,centaurReactions,owner)
+                            if delay then
+                                score.levelingBarkskinStandingObjective=true
+                                score.levelingStandingGoal=goal
+                                score.levelingPayoutDelay,score.levelingPayoutHint=delay,hint
+                                if not (recordedGiver or carriedLead or locked or failed or xpTooLow)
+                                    and level<60 and fieldPoints.top10Eligible and listedQuestIDs[q]==true
+                                    and nonrepeatable(q) and safe(Q and Q.IsRepeatableQuest,q)==false
+                                    and safe(Q and Q.IsQuestReplayable,q)==false
+                                    and not field(fieldPoints.duplicateListedQuestIDs,q)
+                                    and field(fieldPoints.heldRewardIdentity,q) and score.name==d[9] and qLevel==d[2]
+                                    and (positive(score.exactXP) or score.exactXP==0 and score.levelingNoPayout)
+                                    and AT.GetLevelGuideCurrentReputationPayoutIdentity(q,d) then
+                                    score.levelingDeferredStandingXP=score.exactXP
+                                end
+                                score.potential,score.exactXP,score.efficiency=0,nil,0
+                            end
+                        end
                     end
                     score.journeyActiveRepeat=repeatHeld or (fieldPoints.chenRepeatHeld and true) or (fieldPoints.yetiHeldIdentity and true) or (fieldPoints.replacementActive and true) or nil
                     if score.journeySplitDungeonProgress~=nil then score.journeySplitDungeonID=p.id end
@@ -14228,7 +14552,8 @@ function AT.BuildLevelGuide(playerLevel,size)
                 and listedQuestIDs[q.id] and not hiddenQuestIDs[q.id] and q.fits and not q.lowXP
                 and not (q.journeyUnavailable or q.journeyFailed or q.journeyActiveRepeat or q.journeyDialogActor) then
                 levelingHeldStanding[q.id]={name=q.name,
-                    phase=q.levelingPayoutDelay or q.levelingStandingGoal and "objective" or false,
+                    phase=q.levelingBarkskinStandingObjective and q.status=="In log" and "objective"
+                        or q.levelingPayoutDelay or q.levelingStandingGoal and "objective" or false,
                     objectiveOnly=q.levelingStandingGate=="objective" and q.status=="In log"}
             end
             if q.fits and not q.levelingReputationDelay and not q.levelingCentaurPayout
@@ -15876,7 +16201,9 @@ end
 local function heldTrackState(q,allowAuto)
     if type(q)~="table" or not q.held or not positive(q.id) or q.journeyUnavailable or q.journeyFailed or q.waitingForWool or q.waitingForSilk or q.waitingForCloth
         or q.status~="In log" and q.status~="Turn in" then return end
-    if q.status=="Turn in" and AT.GetLevelGuideCentaurPayoutDelay(q.id) then return end
+    if AT.GetLevelGuideBarkskinPayoutDelay(q.id) then return end
+    if q.status=="Turn in" and (AT.GetLevelGuideCentaurPayoutDelay(q.id)
+        or AT.GetLevelGuideTimbermawPayoutDelay(q.id)) then return end
     if q.status=="In log" and mixedDungeonQuests[q.id] then return end
     if characterAcceptances()[q.id]==false or type(AT.FocusQuestFromWorldMap)~="function"
         or not logIdentity(q.id) then return "unavailable" end
@@ -16192,7 +16519,8 @@ function AT.GetLevelGuideDungeonSubstep(q)
 end
 function AT.GetLevelGuideJourneyTrackState(q,status)
     if type(q)=="table" and (status=="turn_in" and (q.levelingPayoutDelay
-            or AT.GetLevelGuideTimbermawPayoutDelay(q.id) or AT.GetLevelGuideCentaurPayoutDelay(q.id))
+            or AT.GetLevelGuideTimbermawPayoutDelay(q.id) or AT.GetLevelGuideCentaurPayoutDelay(q.id)
+            or AT.GetLevelGuideBarkskinPayoutDelay(q.id))
         or status=="pick_up" and q.levelingReputationDelay) then return "unavailable" end
     if status=="objectives" or status=="turn_in" then
         local state=heldTrackState(q,true) or "unavailable"
@@ -16221,7 +16549,8 @@ end
 local function noRankedPOIs() end
 function AT.GetLevelGuideReadyHandoff(q,origin,snapshot,includeReadyChart,allowDisplayObject,wantRecipientEntity,wantStockReady)
     if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in" or q.levelingPayoutDelay
-        or AT.GetLevelGuideCentaurPayoutDelay(q.id)
+        or AT.GetLevelGuideCentaurPayoutDelay(q.id) or AT.GetLevelGuideTimbermawPayoutDelay(q.id)
+        or AT.GetLevelGuideBarkskinPayoutDelay(q.id)
         or not positive(origin) or safe(IsInInstance)==true then return end
     if q.journeyDialogActor then
         if q.journeyTurnInMap==origin and outdoor(origin)==origin and validName(q.journeyDialogActor) then
@@ -18031,6 +18360,213 @@ local function objectiveIcon(r,catalog,qid,objective)
     end
     return r
 end
+-- Exact current 71619 held-only scripted objective facts, Efficient
+-- Games CC BY 4.0 raw snapshot SHA256
+-- 9dd84094ea7ad4b9d9e1ab779e3b4811ce177de8e8ce80f1652b0bf6a928df9b.
+-- Manual instructions only when an ordinary native objective packet is
+-- empty. No fabricated counts/progress, kill target, route or pickup.
+-- q100363 retains the existing authored Barrens held area correction.
+do
+local heldManual71619={
+    [98969]={{60,60,616,0,"ffffffffffffffff",0,1.0,0,"The Eyes of the Spire"},{{2,279033,1},{2,285808,1},{2,285868,1}},0,479084,279033,"Blackrock Spire: Eye of Blackhand + Eye of Drakkisath; bring Corrupted Helm of the Harbinger.",{[1]=true,[7]=true,[9]=true}},
+    [98970]={{60,60,616,0,"ffffffffffffffff",0,1.0,0,"The Eyes of the Spire"},{{2,285808,1},{2,285868,1},{2,279031,1}},0,479098,279031,"Blackrock Spire: Eye of Blackhand + Eye of Drakkisath; bring Corrupted Helm of the Warden.",{[3]=true,[8]=true,[11]=true}},
+    [98981]={{60,60,616,0,"ffffffffffffffff",0,1.0,0,"The Weight of the World"},{{2,279030,1},{2,285872,1},{2,285873,1}},0,479122,279030,"Stratholme: Mantle of the Grand Crusader + Shattered Pauldron of Rivendare; bring Harbinger pauldrons.",{[1]=true,[7]=true,[9]=true}},
+    [99015]={{60,60,616,0,"ffffffffffffffff",0,1.0,0,"Blood Pact"},{{2,279036,1},{2,285949,1}},0,479176,279036,"Dire Maul west: Blood of Immol'thar; bring Corrupted Gloves of the Harbinger.",{[1]=true,[7]=true,[9]=true}},
+    [99019]={{60,60,616,0,"ffffffffffffffff",0,1.0,0,"Heart of Flesh, Heart of Stone"},{{2,279026,1},{2,285951,1},{2,285952,1}},0,479196,279026,"Shaper's Terrace: Direhorn Matriarch's Heart + Stone Heart of the Watcher; bring Harbinger chestguard.",{[1]=true,[7]=true,[9]=true}},
+    [99027]={{60,60,616,0,"ffffffffffffffff",0,1.0,0,"A Kingly Tribute"},{{2,279039,1},{2,285953,1}},0,479221,279039,"Dire Maul: Crown Jewels of Eldre'Thalas from Gordok Tribute Chest; bring Harbinger leggings.",{[1]=true,[7]=true,[9]=true}},
+    [99036]={{60,60,616,0,"ffffffffffffffff",0,1.0,0,"The Path of Frost"},{{2,279042,1},{2,285960,1},{2,285962,1}},0,479242,279042,"Scholomance: Everfrost Sample + Gandling's Signet Ring; bring Corrupted Boots of the Harbinger.",{[1]=true,[7]=true,[9]=true}},
+    [96351]={{60,60,616,0,"ffffffffffffffff",0,1.0,0,"Skill Issue"},{{3,0,1}},0,472960,225581,"Reach skill 300 in Blacksmithing, Leatherworking, or Tailoring, then speak to Aisarra Nightmeadow on Mount Hyjal."},
+    [96915]={{60,60,3358,0,"ffffffffffffffff",0,1.0,0,"Field of Honor: Week 4"},{{3,0,1}},0,475013,229468,"Complete 3 Arathi Basin battlegrounds."},
+    [96916]={{60,60,3358,0,"ffffffffffffffff",0,1.0,0,"Field of Honor: Week 5"},{{3,0,1}},0,475014,229470,"Defeat 25 enemy-faction players in Arathi Basin."},
+    [96917]={{60,60,16606,0,"ffffffffffffffff",0,1.0,0,"Field of Honor: Week 6"},{{3,0,1}},0,475015,229472,"Complete 3 Darkspear Islands battlegrounds."},
+    [96918]={{60,60,16606,0,"ffffffffffffffff",0,1.0,0,"Field of Honor: Week 7"},{{3,0,1}},0,475016,229474,"Defeat 25 enemy-faction players in Darkspear Islands."},
+    [98916]={{50,60,16606,41,"ffffffffffffffff",7,1.0,0,"Take Full Control"},{{3,0,1}},0,478948,233722,"Win a Darkspear Islands match while holding all 4 bases, then return to Nizook Boof at the Merchant Coast."},
+    [99600]={{60,60,16597,62,"ffffffffffffffff",0,1.0,0,"The Darkness Below"},{{3,0,1}},0,480578,236509,"Explore the Rootspire below Mount Hyjal while searching for the Wild King."},
+    [99602]={{60,60,16597,62,"ffffffffffffffff",0,1.0,0,"The Wild King Must Die"},{{3,0,1}},0,480579,236511,"Defeat the Wild King."},
+    [96366]={{60,60,616,0,"ffffffffffffffff",0,1.0,0,"Honorable Mentions"},{{3,0,1}},0,472966,264839,"Speak with Aisarra Nightmeadow and choose an armor slot to study."},
+    [97269]={{60,60,2557,0,"ffffffffffffffff",0,1.0,0,"The Darkened Glaive"},{{3,0,1}},0,478995,275403,"Show Sonya's Darkened Glaive to Lorekeeper Lydros for inspection."},
+    [97272]={{60,60,616,0,"ffffffffffffffff",2,1.0,0,"The Darkened Glaive"},{{3,0,1}},0,478959,267097,"Speak with Maerion Thaelemaches about the next step."},
+    [97273]={{60,60,16871,62,"ffffffffffffffff",2,1.0,0,"The Darkened Glaive"},{{2,269027,1},{3,0,1}},0,479406,234624,"Use the glaive against the demon and its minions. Defeat the demon after the glaive absorbs enough demonic energy."},
+    [100360]={{10,60,44,0,"55155555b1354c4d",0,1.0,0,"You're Hired!"},{{3,0,3}},1,481841,280673,"Deliver 3 stocked Waylaid Crates to Marcy Baker at Three Corners in Redridge Mountains."},
+    [100361]={{10,60,17,0,"aa2aaaaa4e0ab3b2",0,1.0,0,"You're Hired!"},{{3,0,3}},2,481842,280673,"Deliver 3 stocked Waylaid Crates to Dokimi at the trade hub near the Crossroads."},
+    [100362]={{10,60,44,0,"55155555b1354c4d",0,1.0,0,"Special Deliveries"},{{3,0,3}},1,481846,280676,"Fulfill 3 Craftsman's Writs for customers, then return to Marcy Baker at Three Corners."},
+    [100363]={{10,60,17,0,"aa2aaaaa4e0ab3b2",0,1.0,0,"Special Deliveries"},{{3,0,3}},2,481847,280676,"Fulfill 3 Craftsman's Writs for customers, then return to Dokimi at the trade hub near the Crossroads."},
+}
+-- A newly observed weekly quest has no global catalog/held record. Its
+-- independent exact current 71619 source is only read as manual help for
+-- the ordinary current native held log entry, never as a zone/rank/pin.
+-- Efficient Games CC BY 4.0 snapshot: objective #475017, criteria #229476.
+-- Wowhead Forever quest 96919 and current PvP season guide agree.
+-- These tier-token variants have exact current held-only identities but
+-- no current global catalog row. Keep each token and its typed objectives
+-- separate; the permitted token classes are corroborated by the linked
+-- public item records. No new class/availability/XP/route/reward authority.
+local localHeldManual71619={
+    [96919]={"Field of Honor: Week 8",60,nil,"Defeat 25 players in the Battle Ring at Gurubashi Arena."},
+    [98979]={"The Weight of the World",60,{[2]=true,[4]=true,[5]=true},"Stratholme: Mantle of the Grand Crusader + Shattered Pauldron of Rivendare; bring Sentinel pauldrons.",{{279029,1,479113},{285872,1,479114},{285873,1,479115}},true},
+    [99004]={"The Weight of the World",60,{[3]=true,[8]=true,[11]=true},"Stratholme: Mantle of the Grand Crusader + Shattered Pauldron of Rivendare; bring Warden pauldrons.",{{279028,1,479142},{285872,1,479143},{285873,1,479144}},true},
+    [99008]={"Blood Pact",60,{[3]=true,[8]=true,[11]=true},"Dire Maul west: Blood of Immol'thar; bring Corrupted Gloves of the Warden.",{{279034,1,479160},{285949,1,479161}},false},
+    [99020]={"Heart of Flesh, Heart of Stone",60,{[3]=true,[8]=true,[11]=true},"Shaper's Terrace: Direhorn Matriarch's Heart + Stone Heart of the Watcher; bring Warden chestguard.",{{279024,1,479199},{285951,1,479200},{285952,1,479201}},false},
+    [99033]={"A Kingly Tribute",60,{[3]=true,[8]=true,[11]=true},"Dire Maul: Crown Jewels of Eldre'Thalas from Gordok Tribute Chest; bring Warden leggings.",{{279037,1,479234},{285953,1,479235}},false},
+    [99042]={"The Path of Frost",60,{[3]=true,[8]=true,[11]=true},"Scholomance: Everfrost Sample + Gandling's Signet Ring; bring Corrupted Boots of the Warden.",{{279040,1,479267},{285960,1,479268},{285962,1,479269}},false},
+ }
+local function localHeldManualInstruction(q,packet)
+    local spec=localHeldManual71619[q]
+    if not spec or not plain(packet) or type(packet)~="table" or next(packet)~=nil then return end
+    local v,build=safe(GetBuildInfo)
+    local locale=safe(GetLocale)
+    if v~="1.60.1" or (build~=71619 and build~="71619") or (locale~="enUS" and locale~="enGB") then return end
+    local owner,guid,log=AT.char,safe(UnitGUID,"player"),C_QuestLog
+    local faction,level=safe(UnitFactionGroup,"player"),safe(UnitLevel,"player")
+    local race=select(3,safe(UnitRace,"player"))
+    local class=AT.ReadLevelGuideClassIdentity()
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not (type(owner)=="table" and plain(owner) and validName(guid) and guid:match("^Player%-%d+%-%x+$")
+        and type(log)=="table" and plain(log) and log==Q and side
+        and positive(level) and level==floor(level) and level>=spec[2]
+        and positive(race) and race==floor(race) and positive(class) and class==floor(class)
+        and (not spec[3] or spec[3][class]==true)
+        and safe(AT.QuestCatalogRaceAllows,"ffffffffffffffff",race,side)==true) then return end
+    local catalog,held=AT.ForeverLevelGuideQuests,AT.ForeverCurrentHeldQuestDetails71619
+    if not (type(catalog)=="table" and plain(catalog) and type(held)=="table" and plain(held)) then return end
+    local function absent()
+        local a,b=rawget(catalog,q),rawget(held,q)
+        if not (catalog==AT.ForeverLevelGuideQuests and held==AT.ForeverCurrentHeldQuestDetails71619
+            and plain(a) and a==nil and plain(b) and b==nil) then return end
+        if q==96919 then return true end
+        -- A newer ordinary native detail record takes precedence. Do not
+        -- guess whether a dynamically recorded variant agrees with us.
+        local db=AT.NQTDB
+        if type(db)~="table" or not plain(db) then return end
+        local native=rawget(db,"NativeQuestDetails")
+        if not plain(native) then return end
+        if native~=nil then
+            if type(native)~="table" then return end
+            local entry=rawget(native,q)
+            if not plain(entry) or entry~=nil then return end
+        end
+        -- Two shoulder variants have exact older signed work vectors as
+        -- an additional independent identity witness; require equality.
+        if spec[6] then
+            local older=field(AT.ForeverCurrentHeldQuestDetails,q)
+            if not (type(older)=="table" and field(older,1)==60 and field(older,2)==60
+                and field(older,3)==616 and field(older,4)==0 and field(older,5)=="ffffffffffffffff"
+                and field(older,6)==0 and field(older,7)==1 and field(older,8)==0
+                and field(older,9)==spec[1]) then return end
+            local work=field(older,10)
+            if type(work)~="table" or #work~=#spec[5] then return end
+            for i,o in ipairs(spec[5]) do
+                local w=field(work,i)
+                if type(w)~="table" or #w~=3 or field(w,1)~=2 or field(w,2)~=o[1] or field(w,3)~=o[2] then return end
+            end
+        end
+        return true
+    end
+    local index,info,onQuest,paid,disabled,failed,ready,objectives=log.GetLogIndexForQuestID,log.GetInfo,log.IsOnQuest,
+        log.IsQuestFlaggedCompleted,log.IsQuestDisabledForSession,log.IsFailed,log.ReadyForTurnIn,log.GetQuestObjectives
+    local function ownerCurrent()
+        return absent() and owner==AT.char and guid==safe(UnitGUID,"player")
+            and log==C_QuestLog and index==log.GetLogIndexForQuestID and info==log.GetInfo and onQuest==log.IsOnQuest
+            and paid==log.IsQuestFlaggedCompleted and disabled==log.IsQuestDisabledForSession and failed==log.IsFailed
+            and ready==log.ReadyForTurnIn and objectives==log.GetQuestObjectives
+            and faction==safe(UnitFactionGroup,"player") and level==safe(UnitLevel,"player")
+            and race==select(3,safe(UnitRace,"player")) and class==AT.ReadLevelGuideClassIdentity()
+    end
+    local function phaseCurrent()
+        return safe(onQuest,q)==true and safe(paid,q)==false and safe(disabled,q)==false
+            and safe(failed,q)==false and safe(ready,q)==false
+    end
+    local function current()
+        if not (ownerCurrent() and phaseCurrent()) then return end
+        local i=safe(index,q)
+        local row=positive(i) and i==floor(i) and i<=128 and safe(info,i)
+        return type(row)=="table" and plain(row) and field(row,"questID")==q
+            and field(row,"title")==spec[1] and field(row,"level")==spec[2]
+            and field(row,"isHeader")==false and field(row,"isHidden")==false and field(row,"isTask")==false
+            and plain(row.questLogIndex) and (row.questLogIndex==nil or row.questLogIndex==i)
+            and plain(row.isComplete) and (row.isComplete==nil or row.isComplete==false)
+            and phaseCurrent() and ownerCurrent()
+    end
+    if not current() then return end
+    local fresh=safe(objectives,q)
+    if type(fresh)~="table" or not plain(fresh) or next(fresh)~=nil or not current() then return end
+    return spec[4]
+end
+function AT.GetCurrentHeldLevelGuideManualInstruction(q,packet)
+    if positive(q) and localHeldManual71619[q] then return localHeldManualInstruction(q,packet) end
+    local r=positive(q) and q==floor(q) and heldManual71619[q]
+    if not r or not plain(packet) or type(packet)~="table" or next(packet)~=nil then return end
+    local version,build=safe(GetBuildInfo)
+    local locale=safe(GetLocale)
+    if version~="1.60.1" or (build~=71619 and build~="71619") or (locale~="enUS" and locale~="enGB") then return end
+    local d=AT.GetCurrentHeldLevelGuideQuestDetail(q)
+    if not d or d~=field(AT.ForeverCurrentHeldQuestDetails71619,q) or field(AT.ForeverLevelGuideQuests,q) then return end
+    local function tierNativeSourceCurrent()
+        if not r[7] then return true end
+        local db=AT.NQTDB
+        if type(db)~="table" or not plain(db) then return end
+        local native=rawget(db,"NativeQuestDetails")
+        if not plain(native) then return end
+        if native==nil then return true end
+        if type(native)~="table" then return end
+        local entry=rawget(native,q)
+        return plain(entry) and (entry==nil or entry==d)
+    end
+    if not tierNativeSourceCurrent() then return end
+    for i=1,9 do if field(d,i)~=r[1][i] then return end end
+    local work=field(d,10)
+    if type(work)~="table" or #work~=#r[2] then return end
+    for i,o in ipairs(r[2]) do
+        local w=field(work,i)
+        if type(w)~="table" or #w~=3 then return end
+        for j=1,3 do if field(w,j)~=o[j] then return end end
+    end
+    local owner,guid,log=AT.char,safe(UnitGUID,"player"),C_QuestLog
+    local faction,level=safe(UnitFactionGroup,"player"),safe(UnitLevel,"player")
+    local race=select(3,safe(UnitRace,"player"))
+    local class=AT.ReadLevelGuideClassIdentity()
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    if not (type(owner)=="table" and plain(owner) and validName(guid) and guid:match("^Player%-%d+%-%x+$")
+        and log==Q and side and (r[3]==0 or side==r[3])
+        and positive(level) and level==floor(level) and level>=r[1][1]
+        and positive(race) and race==floor(race) and positive(class) and class==floor(class)
+        and (not r[7] or r[7][class]==true)
+        and safe(AT.QuestCatalogRaceAllows,r[1][5],race,side)==true
+        and safe(log.IsOnQuest,q)==true and safe(log.IsQuestFlaggedCompleted,q)==false
+        and safe(log.IsQuestDisabledForSession,q)==false and safe(log.IsFailed,q)==false
+        and safe(log.ReadyForTurnIn,q)==false) then return end
+    local i=safe(log.GetLogIndexForQuestID,q)
+    local row=positive(i) and safe(log.GetInfo,i)
+    if not (field(row,"questID")==q and field(row,"title")==r[1][9] and field(row,"level")==r[1][2]) then return end
+    local fresh=safe(log.GetQuestObjectives,q)
+    if not (type(fresh)=="table" and plain(fresh) and next(fresh)==nil
+        and owner==AT.char and guid==safe(UnitGUID,"player") and log==C_QuestLog
+        and faction==safe(UnitFactionGroup,"player") and level==safe(UnitLevel,"player")
+        and race==select(3,safe(UnitRace,"player")) and class==AT.ReadLevelGuideClassIdentity()
+        and AT.GetCurrentHeldLevelGuideQuestDetail(q)==d and tierNativeSourceCurrent() and safe(log.ReadyForTurnIn,q)==false
+        and safe(log.IsQuestFlaggedCompleted,q)==false and safe(log.IsQuestDisabledForSession,q)==false
+        and safe(log.IsFailed,q)==false) then return end
+    return r[6]
+end
+-- The existing signed Tier1 item rows are not new route/loot authority.
+-- Keep each original item row and its exact order/count presentation; only
+-- append the manually authored context when all rows came from the same
+-- confirmed current held definition. Search can show the same note alone.
+function AT.GetCurrentHeldLevelGuideAdditiveManualInstruction(q,packet,rows,source)
+    local r=positive(q) and heldManual71619[q]
+    if not (r and r[7] and type(rows)=="table" and plain(rows)
+        and type(source)=="table" and plain(source)
+        and source==field(AT.ForeverCurrentHeldQuestDetails71619,q)
+        and #rows==#r[2]) then return end
+    for i,o in ipairs(r[2]) do
+        local row=field(rows,i)
+        if not (o[1]==2 and field(row,"kind")=="collect" and field(row,"item")==o[2]
+            and field(row,"npc")==nil and not field(row,"done")) then return end
+    end
+    return AT.GetCurrentHeldLevelGuideManualInstruction(q,packet)
+end
+end
+
 function AT.GetLevelGuideObjectiveRows(qid,inspectPrePortal)
     local lines={}
     local locale=safe(GetLocale)
@@ -18169,6 +18705,16 @@ function AT.GetLevelGuideObjectiveRows(qid,inspectPrePortal)
         end
     end
     local summary=english and AT.LevelGuideObjectiveSummaries and AT.LevelGuideObjectiveSummaries[qid]
+    -- This raid criterion accompanies a real carried-item requirement.
+    -- Keep the existing item row verbatim; add manual context only when
+    -- the signed helper independently confirms the exact held empty packet.
+    local manualItemContext=qid==97273 and #lines==1 and lines[1].kind=="collect"
+        and lines[1].item==269027 and not lines[1].npc
+    if (#lines==0 or manualItemContext) and not validName(summary) then
+        summary=AT.GetCurrentHeldLevelGuideManualInstruction(qid,live)
+    elseif not validName(summary) then
+        summary=AT.GetCurrentHeldLevelGuideAdditiveManualInstruction(qid,live,lines,row)
+    end
     if validName(summary) then lines[#lines+1]={text=summary,kind="description"} end
     return lines,false
 end

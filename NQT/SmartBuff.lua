@@ -885,7 +885,8 @@ local function updateReminderClick(entry)
     if not frameGetterMatches(clicker,"GetParent",UIParent,false)
         or not attributeMatches(clicker,"state-nqtbuffcombat","free") then clearReminderClick(clicker);return end
     local visual=entry and entry.poison and poison.frame or overlay
-    if preview or poison.preview or not entryCurrent(entry) or not visual or not visual:IsShown() then
+    if preview or poison.preview or not entryCurrent(entry) or not visual or not visual:IsShown()
+        or entry.poison and (not poison.iconReady(visual) or not poison.labelReady(visual,entry)) then
         clearReminderClick(clicker)
         return
     end
@@ -944,7 +945,8 @@ local function createReminderClicker(visual)
     if not secureCall(b.SetScript,b,"PreClick",function(self,button)
         if button~="LeftButton" or call(InCombatLockdown)~=false then return end
         local before=self.bound
-        if not entryCurrent(before) then
+        if not entryCurrent(before) or before.poison
+            and (not poison.iconReady(poison.frame) or not poison.labelReady(poison.frame,before)) then
             clearReminderClick(self)
             if before and before.poison then
                 -- Retire the stale macro and alert now, not on the next ticker.
@@ -1163,6 +1165,228 @@ function poison.position(f)
         f:SetPoint("CENTER",UIParent,"CENTER",p.x,p.y)
     else f:SetPoint("CENTER",UIParent,"CENTER",0,-160) end
 end
+-- Every surface below is NQT-owned. Ordinary positive readbacks repair
+-- missing native art/opacity through the existing reminder refresh; an
+-- opaque or denied getter never authorizes a visual or secure write.
+function poison.visualMember(obj,key)
+    if not ordinary(obj) or (type(obj)~="table" and type(obj)~="userdata") then return false end
+    local ok,fn=pcall(function()return obj[key] end)
+    return ok and ordinary(fn),fn
+end
+function poison.visualRead(obj,key)
+    local known,fn=poison.visualMember(obj,key)
+    if not known then return nil,false,false end
+    if fn==nil then return nil,false,true end
+    if type(fn)~="function" then return nil,false,false end
+    local ok,v=pcall(fn,obj)
+    if ok and ordinary(v) then return v,true,false end
+    return nil,false,false
+end
+function poison.ownsVisual(f,obj)
+    return ordinary(f) and f~=nil and ordinary(obj) and obj~=nil
+        and frameGetterMatches(f,"GetParent",UIParent,false)
+        and frameGetterMatches(f,"IsForbidden",false,false)
+        and frameGetterMatches(f,"IsProtected",false,true)
+        and frameGetterMatches(f,"CanBeAccessedInContext",true,true)
+        and (obj==f or frameGetterMatches(obj,"GetParent",f,false)
+            and frameGetterMatches(obj,"IsForbidden",false,false)
+            and frameGetterMatches(obj,"IsProtected",false,true)
+            and frameGetterMatches(obj,"CanBeAccessedInContext",true,true))
+end
+function poison.visualWrite(f,obj,key,...)
+    if not poison.ownsVisual(f,obj) then return false end
+    local known,fn=poison.visualMember(obj,key)
+    if not known or type(fn)~="function" then return false end
+    local ok,v=pcall(fn,obj,...)
+    return ok and ordinary(v) and v~=false
+end
+function poison.visualLease(f,key,obj,want)
+    f.visualReceipts=f.visualReceipts or {}
+    local row=f.visualReceipts[key]
+    if not row or row.obj~=obj or row.want~=want then
+        row={obj=obj,want=want};f.visualReceipts[key]=row
+    end
+    return row
+end
+function poison.visualDue(row)
+    local now=call(GetTime)
+    return not row.failed or poison.number(now) and (not row.at or now<row.at or now>=row.at+.5)
+end
+function poison.sameVisual(a,b)
+    if type(a)=="number" and type(b)=="number" then return a==a and math.abs(a-b)<.001 end
+    return a==b
+end
+function poison.visualProperty(f,key,obj,reader,writer,want)
+    if not poison.ownsVisual(f,obj) then return false end
+    local value,known,absent=poison.visualRead(obj,reader)
+    local row=poison.visualLease(f,key,obj,want)
+    if known and poison.sameVisual(value,want) then row.ready=true;row.failed=nil;return true end
+    if not known and not absent then return false end
+    if absent and row.ready then return true end
+    if not poison.visualDue(row) then return false end
+    local wrote=poison.visualWrite(f,obj,writer,want)
+    local after,readback,legacy=poison.visualRead(obj,reader)
+    row.ready=wrote and (readback and poison.sameVisual(after,want) or legacy)
+    row.failed=not row.ready;row.at=call(GetTime)
+    return row.ready
+end
+poison.iconAtlas="RaidFrame-Icon-DebuffPoison"
+poison.glowAtlas="ui-debuff-border-poison-noicon"
+function poison.artReceipt(f,slot)
+    local obj=f[slot]
+    if not poison.ownsVisual(f,obj) then return nil end
+    local atlas,known,absent=poison.visualRead(obj,"GetAtlas")
+    if known and atlas==(slot=="icon" and poison.iconAtlas or poison.glowAtlas) then return true end
+    if not known and not absent then return nil end
+    local texture,readable=poison.visualRead(obj,"GetTexture")
+    if not readable then return nil end
+    return slot=="icon" and (absent or atlas==nil or atlas=="") and f.iconFallback~=nil and texture==f.iconFallback or false
+end
+function poison.ensureArt(f,slot)
+    local obj=f[slot]
+    local receipt=poison.artReceipt(f,slot)
+    if receipt~=false then return receipt==true end
+    local row=poison.visualLease(f,"asset-"..slot,obj,slot)
+    if not poison.visualDue(row) then return false end
+    local atlas=slot=="icon" and poison.iconAtlas or poison.glowAtlas
+    poison.visualWrite(f,obj,"SetAtlas",atlas,false)
+    receipt=poison.artReceipt(f,slot)
+    if receipt==false and slot=="icon" then
+        local asset=call(poison.field(C_Spell,"GetSpellTexture"),8946) or call(poison.field(C_Spell,"GetSpellTexture"),2893)
+        if type(asset)=="string" and asset~="" or type(asset)=="number" and asset>0 and asset<math.huge then
+            local wrote=poison.visualWrite(f,obj,"SetTexture",asset)
+            local actual,known=poison.visualRead(obj,"GetTexture")
+            if wrote and known and actual==asset then f.iconFallback=asset end
+            receipt=poison.artReceipt(f,slot)
+        end
+    end
+    row.ready=receipt==true;row.failed=not row.ready;row.at=call(GetTime)
+    return row.ready
+end
+-- An exact texture/text receipt is not drawable with no ordinary anchor.
+-- Current regions expose GetNumPoints/GetPoint; an older absent count
+-- requires an accepted exact owned layout, never a refused/opaque read.
+function poison.layoutReceipt(f,slot)
+    local obj=f[slot]
+    if not poison.ownsVisual(f,obj) then return nil end
+    local count,known,absent=poison.visualRead(obj,"GetNumPoints")
+    if absent then
+        local row=f.visualReceipts and f.visualReceipts["layout-"..slot]
+        return row~=nil and row.obj==obj and row.ready==true,true
+    end
+    if not known or not poison.number(count) or count%1~=0 then return nil end
+    local two=slot=="icon" or slot=="glow"
+    if count~=(two and 2 or 1) then return false end
+    local readable,get=poison.visualMember(obj,"GetPoint")
+    if not readable or type(get)~="function" then return nil end
+    local top,bottom=false,false
+    for i=1,count do
+        local ok,point,relative,relativePoint,x,y=pcall(get,obj,i)
+        if not ok or not ordinary(point) or not ordinary(relative) or not ordinary(relativePoint)
+            or not ordinary(x) or not ordinary(y) or type(point)~="string" or type(relativePoint)~="string"
+            or type(x)~="number" or type(y)~="number" then return nil end
+        if two then
+            local inset=slot=="icon" and 5 or 0
+            if relative~=f or point~=relativePoint then return false end
+            if point=="TOPLEFT" and not top and poison.sameVisual(x,inset) and poison.sameVisual(y,-inset) then top=true
+            elseif point=="BOTTOMRIGHT" and not bottom and poison.sameVisual(x,-inset) and poison.sameVisual(y,inset) then bottom=true
+            else return false end
+        elseif slot=="label" then
+            return point=="LEFT" and relative==f and relativePoint=="RIGHT" and poison.sameVisual(x,8) and poison.sameVisual(y,3)
+        else
+            return point=="TOPLEFT" and relative==f.label and relativePoint=="BOTTOMLEFT" and poison.sameVisual(x,0) and poison.sameVisual(y,-3)
+        end
+    end
+    return top and bottom
+end
+function poison.ensureLayout(f,slot)
+    local obj=f[slot]
+    local receipt=poison.layoutReceipt(f,slot)
+    if receipt~=false then return receipt==true end
+    if slot=="status" and not poison.ownsVisual(f,f.label) then return false end
+    local row=poison.visualLease(f,"layout-"..slot,obj,slot)
+    if not poison.visualDue(row) then return false end
+    local wrote=poison.visualWrite(f,obj,"ClearAllPoints")
+    if wrote then
+        if slot=="icon" then
+            wrote=poison.visualWrite(f,obj,"SetPoint","TOPLEFT",f,"TOPLEFT",5,-5)
+                and poison.visualWrite(f,obj,"SetPoint","BOTTOMRIGHT",f,"BOTTOMRIGHT",-5,5)
+        elseif slot=="glow" then wrote=poison.visualWrite(f,obj,"SetAllPoints",f)
+        elseif slot=="label" then wrote=poison.visualWrite(f,obj,"SetPoint","LEFT",f,"RIGHT",8,3)
+        else wrote=poison.visualWrite(f,obj,"SetPoint","TOPLEFT",f.label,"BOTTOMLEFT",0,-3) end
+    end
+    local after,legacy=poison.layoutReceipt(f,slot)
+    row.ready=wrote and (after==true or legacy)
+    row.failed=not row.ready;row.at=call(GetTime)
+    return row.ready
+end
+function poison.ensureShown(f,slot)
+    local obj=f[slot]
+    if not poison.ownsVisual(f,obj) then return end
+    local shown,known=poison.visualRead(obj,"IsShown")
+    local key=slot.."Shown"
+    if known and shown==false then
+        local row=poison.visualLease(f,key,obj,true)
+        if poison.visualDue(row) then
+            local wrote=poison.visualWrite(f,obj,"Show")
+            local value,readback=poison.visualRead(obj,"IsShown")
+            row.ready=wrote and readback and value==true
+            row.failed=not row.ready;row.at=call(GetTime)
+        end
+    elseif known and shown==true and f.visualReceipts then f.visualReceipts[key]=nil end
+end
+function poison.paintOpacity(f,glowing,showCore)
+    poison.visualProperty(f,"iconAlpha",f.icon,"GetAlpha","SetAlpha",glowing and 1 or .4)
+    poison.visualProperty(f,"iconDesaturation",f.icon,"IsDesaturated","SetDesaturated",not glowing)
+    poison.visualProperty(f,"glowAlpha",f.glow,"GetAlpha","SetAlpha",glowing and 1 or 0)
+    if showCore then
+        poison.ensureShown(f,"icon")
+        if glowing then poison.ensureShown(f,"glow") end
+    end
+end
+-- The secure click must name the actual current recipient visibly.
+-- If an ordinary label update is refused, hide just the owned stale
+-- text; if that cannot be proven, hide the owned alert instead. The
+-- independently validated physical Smart Buff macro is unaffected.
+function poison.ensureLabel(f,want)
+    local label=f.label
+    if not poison.ownsVisual(f,label) then return false end
+    poison.visualProperty(f,"labelText",label,"GetText","SetText",want)
+    local text,known=poison.visualRead(label,"GetText")
+    if known and text==want then
+        if want~="" then poison.ensureShown(f,"label") end
+        return true
+    end
+    local shown,readable=poison.visualRead(label,"IsShown")
+    if readable and shown==false then return true end
+    if readable and shown==true then
+        local row=poison.visualLease(f,"staleLabelHidden",label,want)
+        if poison.visualDue(row) then
+            local wrote=poison.visualWrite(f,label,"Hide")
+            local value,readback=poison.visualRead(label,"IsShown")
+            row.ready=wrote and readback and value==false
+            row.failed=not row.ready;row.at=call(GetTime)
+            return row.ready
+        end
+    end
+    return false
+end
+function poison.labelReady(f,entry)
+    if not ordinary(entry) or type(entry)~="table" or type(entry.who)~="string" or entry.who==""
+        or not f or not poison.ownsVisual(f,f.label) then return false end
+    local text,known=poison.visualRead(f.label,"GetText")
+    return known and text==entry.who and poison.layoutReceipt(f,"label")==true and frameGetterMatches(f,"IsShown",true,false)
+        and frameGetterMatches(f.label,"IsShown",true,false)
+        and frameGetterMatches(f.label,"IsVisible",true,false)
+end
+function poison.iconReady(f)
+    if not f or poison.artReceipt(f,"icon")~=true or poison.layoutReceipt(f,"icon")~=true then return false end
+    local alpha,known,absent=poison.visualRead(f.icon,"GetAlpha")
+    local row=f.visualReceipts and f.visualReceipts.iconAlpha
+    return (known and poison.number(alpha) and alpha>0 or absent and row and row.obj==f.icon and row.ready and row.want>0)
+        and frameGetterMatches(f.icon,"IsShown",true,false)
+        and frameGetterMatches(f.icon,"IsVisible",true,false)
+end
 function poison.create()
     local f=poison.draft or CreateFrame("Frame",nil,UIParent,"BackdropTemplate")
     if not ordinary(f) or not f then return end
@@ -1171,23 +1395,39 @@ function poison.create()
     f:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8",edgeFile="Interface/Tooltips/UI-Tooltip-Border",
         edgeSize=12,insets={left=2,right=2,top=2,bottom=2}})
     f:SetBackdropColor(.06,.09,.06,.94)
-    f.icon=f.icon or f:CreateTexture(nil,"ARTWORK")
-    f.icon:SetPoint("TOPLEFT",5,-5);f.icon:SetPoint("BOTTOMRIGHT",-5,5)
-    f.icon:SetTexCoord(.07,.93,.07,.93)
-    -- Blizzard AuraUtil for build 71619 names the stock poison dispel icon
-    -- and border atlases. These are proof of actual poison art, not guesses.
-    call(f.icon.SetAtlas,f.icon,"RaidFrame-Icon-DebuffPoison",false)
-    f.glow=f.glow or f:CreateTexture(nil,"OVERLAY")
-    f.glow:SetAllPoints(f);call(f.glow.SetAtlas,f.glow,"ui-debuff-border-poison-noicon",false)
-    f.glow:SetAlpha(0)
-    if call(f.icon.GetAtlas,f.icon)~="RaidFrame-Icon-DebuffPoison" then
-        local texture=call(poison.field(C_Spell,"GetSpellTexture"),8946) or call(poison.field(C_Spell,"GetSpellTexture"),2893)
-        if texture then f.icon:SetTexture(texture) end
+    if not ordinary(f.icon) then f.icon=nil end
+    if not f.icon then
+        local icon=call(f.CreateTexture,f,nil,"ARTWORK")
+        if not poison.ownsVisual(f,icon) then return end
+        f.icon=icon
     end
-    f.label=f.label or f:CreateFontString(nil,"OVERLAY","GameFontNormal")
-    f.label:SetPoint("LEFT",f,"RIGHT",8,3);f.label:SetJustifyH("LEFT")
-    f.status=f.status or f:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-    f.status:SetPoint("TOPLEFT",f.label,"BOTTOMLEFT",0,-3)
+    if not poison.ownsVisual(f,f.icon) then return end
+    f.icon:SetTexCoord(.07,.93,.07,.93)
+    -- The stock poison atlas/border are retried only with ordinary owned
+    -- texture readbacks. Never retain an opaque constructor result.
+    if not ordinary(f.glow) then f.glow=nil end
+    if not f.glow then
+        local glow=call(f.CreateTexture,f,nil,"OVERLAY")
+        if not poison.ownsVisual(f,glow) then return end
+        f.glow=glow
+    end
+    if not poison.ownsVisual(f,f.glow) then return end
+    poison.visualWrite(f,f.glow,"SetAlpha",0)
+    if not ordinary(f.label) then f.label=nil end
+    if not f.label then
+        local label=call(f.CreateFontString,f,nil,"OVERLAY","GameFontNormal")
+        if not poison.ownsVisual(f,label) then return end
+        f.label=label
+    end
+    if not poison.ownsVisual(f,f.label) then return end
+    f.label:SetJustifyH("LEFT")
+    if not ordinary(f.status) then f.status=nil end
+    if not f.status then
+        local status=call(f.CreateFontString,f,nil,"OVERLAY","GameFontHighlightSmall")
+        if not poison.ownsVisual(f,status) then return end
+        f.status=status
+    end
+    if not poison.ownsVisual(f,f.status) then return end
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart",function()
         if poison.preview and call(InCombatLockdown)==false then f.moving=true;f:StartMoving() end
@@ -1214,13 +1454,15 @@ function poison.create()
     poison.position(f);poison.draft=nil
     return f
 end
-function poison.prepare()
+function poison.prepare(notice)
     if not poison.enabled() then
         poison.preview=nil
-        if poison.frame then
+        if poison.frame and poison.ownsVisual(poison.frame,poison.frame) then
             local f=poison.frame
-            f.label:SetText("");f.status:SetText("");f.glow:SetAlpha(0);f.icon:SetAlpha(.4);f.glowing=nil
-            f:EnableMouse(false);f:SetShown(false)
+            poison.ensureLabel(f,"")
+            poison.visualProperty(f,"statusText",f.status,"GetText","SetText","")
+            poison.paintOpacity(f,false,false);f.glowing=nil
+            poison.visualWrite(f,f,"EnableMouse",false);poison.visualWrite(f,f,"SetShown",false)
         end
         return
     end
@@ -1229,38 +1471,54 @@ function poison.prepare()
         if ok and ordinary(f) and f then poison.frame=f end
     end
     local f=poison.frame
-    if not f then return end
+    if not f or not poison.ownsVisual(f,f) then return end
     local size=AT.GetSmartDebuffSize()
-    if f.size~=size and not f.moving and call(InCombatLockdown)==false then
-        f:SetSize(size,size);f.size=size;poison.position(f)
+    if not f.moving and call(InCombatLockdown)==false and poison.ownsVisual(f,f) then
+        local w,h=call(f.GetSize,f)
+        if poison.number(w) and poison.number(h) then
+            local row=poison.visualLease(f,"size",f,size)
+            if not poison.sameVisual(w,size) or not poison.sameVisual(h,size) then
+                if poison.visualDue(row) then
+                    local wrote=poison.visualWrite(f,f,"SetSize",size,size)
+                    w,h=call(f.GetSize,f)
+                    row.ready=wrote and poison.sameVisual(w,size) and poison.sameVisual(h,size)
+                    row.failed=not row.ready;row.at=call(GetTime)
+                end
+            else row.ready=true;row.failed=nil end
+            if row.ready and f.size~=size then f.size=size;poison.position(f) end
+        end
     end
-    if call(f.IsShown,f)~=true then f:SetShown(true) end
+    poison.ensureLayout(f,"icon");poison.ensureLayout(f,"glow")
+    poison.ensureLayout(f,"label");poison.ensureLayout(f,"status")
+    poison.ensureArt(f,"icon");poison.ensureArt(f,"glow")
+    poison.paintOpacity(f,notice~=nil,true)
+    local name=poison.preview and "Move poison alert" or notice and notice.name or ""
+    local safeSurface=poison.ensureLabel(f,name)
+    poison.visualProperty(f,"frameShown",f,"IsShown","SetShown",safeSurface)
     return f
 end
 function poison.draw(notice,entry,armed)
     poison.lastNotice=notice
-    local f=poison.prepare()
-    if not f then return end
     local glowing=notice~=nil
+    local f=poison.prepare(notice)
+    if not f then return end
     if f.glowing~=glowing then
         f.glowing=glowing
-        f.icon:SetDesaturated(not glowing)
-        f.icon:SetAlpha(glowing and 1 or .4)
-        f.glow:SetAlpha(glowing and 1 or 0)
         if glowing then f:SetBackdropBorderColor(.32,1,.25,1) else f:SetBackdropBorderColor(.25,.30,.25,.9) end
     end
-    local shownName=notice and notice.name or ""
-    shownName=poison.preview and "Move poison alert" or shownName
-    if call(f.label.GetText,f.label)~=shownName then f.label:SetText(shownName) end
     local status
     if poison.preview then status="Drag, then Done Moving"
-    elseif notice then status=armed and "Click to cleanse" or "Poison • cleanse unavailable"
+    elseif notice then
+        if armed then status="Click to cleanse"
+        elseif entry and entry.poison and syncedBody=="#showtooltip\n/cast [@"..entry.unit..",help,nodead,nocombat] "..entry.name then
+            status="Poison • use Smart Buff"
+        else status="Poison • cleanse unavailable" end
     elseif call(InCombatLockdown)~=false then status="Available out of combat"
     elseif not poison.ownerPresent() or not poison.context() then status="Awaiting safe state"
     else status="No eligible poison" end
-    if call(f.status.GetText,f.status)~=status then f.status:SetText(status) end
+    poison.visualProperty(f,"statusText",f.status,"GetText","SetText",status)
     local mouse=poison.preview==true or not armed
-    if call(f.IsMouseEnabled,f)~=mouse then f:EnableMouse(mouse) end
+    if call(f.IsMouseEnabled,f)~=mouse then poison.visualWrite(f,f,"EnableMouse",mouse) end
 end
 
 -- Restriction-state notifications can be synchronous while the native enum
@@ -1270,9 +1528,11 @@ end
 function poison.interruptAlert()
     poison.lastNotice=nil
     local f=poison.frame
-    if not f then return end
-    f.glowing=nil;f.label:SetText("");f.status:SetText("Awaiting safe state")
-    f.icon:SetDesaturated(true);f.icon:SetAlpha(.4);f.glow:SetAlpha(0)
+    if not f or not poison.ownsVisual(f,f) then return end
+    f.glowing=nil
+    if not poison.ensureLabel(f,"") then poison.visualWrite(f,f,"SetShown",false) end
+    poison.visualProperty(f,"statusText",f.status,"GetText","SetText","Awaiting safe state")
+    poison.paintOpacity(f,false,false)
     f:SetBackdropBorderColor(.25,.30,.25,.9)
 end
 
@@ -1414,7 +1674,7 @@ function poison.reconcilePublication()
 end
 function poison.publishBody(action,enabled,debuff,class,snapshots)
     local visual=action and poison.frame or overlay
-    if visual and (enabled or debuff) and nextAction and nextAction.unit and nextAction.id and not preview and not poison.preview and not clicker then
+    if visual and (not action or poison.iconReady(visual) and poison.labelReady(visual,action)) and (enabled or debuff) and nextAction and nextAction.unit and nextAction.id and not preview and not poison.preview and not clicker then
         clicker=createReminderClicker(visual)
     end
     updateReminderClick(nextAction)
@@ -1468,7 +1728,7 @@ function AT.RefreshSmartBuff()
     end
     draw(plan)
     if fighting then poison.draw(notice,action,false);return end
-    poison.prepare()
+    poison.prepare(notice)
     local command,invalid
     -- Keep the transaction guard until an ordinary replacement of the
     -- previously owned poison macro has actually been acknowledged.

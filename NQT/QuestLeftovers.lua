@@ -19,6 +19,49 @@ local visibleButtons, layoutHooks=setmetatable({},{__mode="k"}),setmetatable({},
 local badgeLayout=setmetatable({},{__mode="k"})
 local painted=setmetatable({},{__mode="k"})
 local turninLimit=250
+-- Forever 1.60.1.71619 native Item, ItemXItemEffect and ItemEffect
+-- rows: quest-class items with a positive trigger-0 spell and shipped
+-- objective backlinks, not otherwise covered by the reward/source guard.
+-- Exact table export blobs (ATT public native DB export) c070e0a635,
+-- e044383e15, b2ebbce2a0. These are numeric factual protections only.
+local knownQuestUse={
+    [737]=3591,[6684]=8283,[6931]=8712,[6997]=8712,[7308]=9095,
+    [8526]=6727,[8683]=7737,[9189]=11402,[9472]=11792,[13180]=17291,
+    [17696]=21885,[256061]=1260031,[258296]=1265776,[266148]=1277874,[278078]=1303509,
+    [280331]=1308246,
+}
+-- The summon registry is loaded after this file. Index its immutable
+-- positive relationships lazily once per table identity, not once per bag
+-- button. A prior completed objective cannot prove a later encounter item
+-- is discardable; this protection does not grant any usage or quest credit.
+local summonIndex,summonTyped,summonStages
+local function summonRefs(item)
+    local typed,stages=AT.ForeverSummonItemSteps,AT.ForeverSummonStageSteps
+    if not summonIndex or typed~=summonTyped or stages~=summonStages then
+        summonIndex,summonTyped,summonStages={},typed,stages
+        for _,pack in ipairs({{typed,"typed"},{stages,"stage"}}) do
+            for q,step in pairs(pack[1] or {}) do
+                if id(q) and isa(step,"table") and isa(step.items,"table") then
+                    for _,entry in ipairs(step.items) do
+                        local i=field(entry,1)
+                        if id(i) then
+                            local refs=summonIndex[i] or {};summonIndex[i]=refs
+                            refs[q]={step=step,kind=pack[2]}
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return summonIndex[item]
+end
+local function itemUse(item)
+    local spell,spellID=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
+    -- Positive ordinary spell identity is useful even if the localized
+    -- display string is not ready. No inference from nil or denied calls.
+    local live=id(spellID)
+    return live or knownQuestUse[item]~=nil,live and isa(spell,"string") and spell~="" and spell or nil
+end
 local function enabled()
     return AT.db and AT.db.enabled~=false and AT.db.questLeftoverMarks==true and isa(AT.char,"table")
 end
@@ -149,7 +192,7 @@ function AT.GetLeftoverQuestBagHint(bag,slot)
     if not enabled() or not scanned or not rawequal(scanOwner,AT.char) or not C_Container or not C_QuestLog or not C_Item
         or not isa(bag,"number") or bag<0 or bag>(NUM_BAG_SLOTS or 4) or bag%1~=0 or not id(slot) then return end
     local item=call(C_Container.GetContainerItemID,bag,slot)
-    if not id(item) or active[item] or item==3898
+    if not id(item) or active[item] or item==3898 or knownQuestUse[item] or summonRefs(item)
         or AT.ForeverProtectedQuestItems and AT.ForeverProtectedQuestItems[item]
         or purposes and purposes[item] and purposes[item].functional then return end
     if not inactiveBagQuestInfo(bag,slot) then return end
@@ -193,6 +236,9 @@ function AT.GetLeftoverQuestBagHint(bag,slot)
     local reported,_,_,_,_,class=call(C_Item.GetItemInfoInstant,item)
     local questClass=Enum and Enum.ItemClass and Enum.ItemClass.Questitem or 12
     if not id(reported) or reported~=item or not clean(class) or class~=questClass then return end
+    -- A completed objective does not make a usable item trash. Query the
+    -- ordinary native on-use receipt only on a possible badge candidate.
+    if itemUse(item) then return end
     -- Native data can settle or the bag position can change across these
     -- reads. Rebind the same item and its inactive status before showing
     -- any discard-related marker or hint; never transfer it to a new slot.
@@ -337,6 +383,21 @@ purposes={
     [13544]={qid=5384,role=1,text="See the spirits of Caer Darrow and use its healing effect.",functional=true},
     [11000]={qid=3802,role=1,text="Opens doors and shortcuts in Blackrock Depths.",functional=true},
     [12344]={qid=4743,role=1,text="Useful for Upper Blackrock Spire access and its resistance bonuses.",functional=true},
+    -- Exact Forever native items and alternative quest reward origins.
+    -- Item classes 13 (key) and 4 (attunement neck/equip-effect trinkets).
+    -- Positive use evidence: current native 71619 reward rows and client
+    -- item effects, prior observed 71139 alternatives corroborated by
+    -- live Forever quest pages. No assumption that ordinary gear is a key.
+    -- https://www.wowhead.com/forever/guide/scholomance-dungeon-overview-location-rewards
+    -- https://www.wowhead.com/forever/guide/raids/onyxias-lair-attunement-guide
+    -- https://www.wowhead.com/forever/quest=5401/argent-dawn-commission
+    -- https://www.wowhead.com/forever/item=13209/seal-of-the-dawn
+    -- https://www.wowhead.com/forever/item=19812/rune-of-the-dawn
+    [13704]={qid=5505,rewardOrigins={5505,5511},role=1,text="Opens the entrance to Scholomance.",functional=true},
+    [16309]={qid=6502,rewardOrigins={6502,6602},role=1,text="Keep for attunement and access to Onyxia's Lair.",functional=true},
+    [12846]={qid=5401,rewardOrigins={5401,5405,5503},role=1,text="Equip when collecting Scourgestones for the Argent Dawn.",functional=true},
+    [13209]={qid=5213,rewardOrigins={5213},role=1,text="Equip for Scourgestones and melee bonuses against undead.",functional=true},
+    [19812]={qid=5213,rewardOrigins={5213},role=1,text="Equip for Scourgestones and spell damage against undead.",functional=true},
     [270312]={qid=96078,role=1,text="Lore reward from A Tale Spun Around the Fire.",loreVendor="Kin'weelay",faction="Horde"},
     [270313]={qid=96078,role=1,text="Lore reward from A Tale Spun Around the Fire.",loreVendor="Kin'weelay",faction="Horde"},
     [272124]={qid=95799,role=1,text="Lore reward from Findings for the Explorer's League.",loreVendor="Loremaster Dibbs",faction="Alliance"},
@@ -352,6 +413,79 @@ local function questStatus(qid)
     if clean(done) and done==true then return "Turned in","done" end
     if clean(done) and done==false then return "Not in your quest log","future" end
     return "Status unavailable","unknown"
+end
+-- Exact 71619 titles and seven archived 71139 titles (live identity
+-- must agree), plus 78681's current authored stage. See summon registry
+-- provenance in ForeverQuestFacts. The title is only an identity guard.
+local summonQuestTitles={
+    [63]="Call of Water",[172]="Children's Week",[348]="Stranglethorn Fever",[618]="Facing Negolash",
+    [656]="Summoning the Princess",[717]="Tremors of the Earth",[772]="Rite of Vision",[793]="Broken Alliances",
+    [881]="Echeyakee",[882]="Ishamuhale",[1136]="Frostmaw",[1221]="Blueleaf Tubers",
+    [1468]="Children's Week",[1471]="The Binding",[1474]="The Binding",[1504]="The Binding",
+    [1513]="The Binding",[1689]="The Binding",[1739]="The Binding",[1795]="The Binding",
+    [2770]="Gahz'rilla",[2937]="Summoning Shadra",[3062]="Dark Heart",[3520]="Screecher Spirits",
+    [3528]="The God Hakkar",[3628]="You Are Rakh'likh, Demon",[4005]="Aquementas",[4292]="The Bait for Lar'korwi",
+    [4506]="Corrupted Sabers",[4507]="Pawn Captures Queen",[4642]="Melding of Influences",[4726]="Broodling Essence",
+    [4763]="The Blackwood Corrupted",[4771]="Dawn's Gambit",[4867]="Urok Doomhowl",[4971]="A Matter of Time",
+    [5056]="Shy-Rotam",[5088]="Arikara",[5163]="Are We There, Yeti?",[5282]="The Restless Souls",
+    [5384]="Kirtonos the Herald",[5721]="The Battle of Darrowshire",[6001]="Body and Heart",[6002]="Body and Heart",
+    [6027]="Book of the Ancients",[6134]="Ghost-o-plasm Round Up",[6481]="Earthen Arise",[6621]="King of the Foulweald",
+    [7029]="Vyletongue Corruption",[7041]="Vyletongue Corruption",[7067]="The Pariah's Instructions",[7603]="Kroshius' Infernal Core",
+    [7629]="Imp Delivery",[7631]="Dreadsteed of Xoroth",[7640]="Exorcising Terrordale",[7647]="Judgment and Redemption",
+    [7668]="The Darkreaver Menace",[8258]="The Darkreaver Menace",[8315]="The Calling",[8481]="The Root of All Evil",
+    [8554]="Facing Negolash",[8966]="The Left Piece of Lord Valthalak's Amulet",[8967]="The Left Piece of Lord Valthalak's Amulet",[8968]="The Left Piece of Lord Valthalak's Amulet",
+    [8969]="The Left Piece of Lord Valthalak's Amulet",[8989]="The Right Piece of Lord Valthalak's Amulet",[8990]="The Right Piece of Lord Valthalak's Amulet",[8991]="The Right Piece of Lord Valthalak's Amulet",
+    [8992]="The Right Piece of Lord Valthalak's Amulet",[8995]="Mea Culpa, Lord Valthalak",[9015]="The Challenge",[9364]="Fragmented Magic",
+    [65597]="The Binding",[65603]="The Binding",[65604]="The Binding",[78681]="The Conjuring",
+    [78830]="Terror of the Desert Skies",[79366]="Heed My Call",[84213]="Rift Away",[84318]="Oi!",
+    [86585]="Banner of the Fallen",[86814]="Blackmaw Counter-Offensive",[89013]="Gettin' Buzzed",[91500]="An Explosive Gambit",
+    [91548]="Vek'zol",[91608]="Gettin' Buzzed",[92102]="Praise",[92446]="Head Scratcher",
+    [92591]="Final Death",[92592]="Final Death",[92873]="Proof of Concept",[92894]="Bone Raising",
+    [93196]="Khan Jehn",[93444]="Bait the Beast",[93551]="Praise",[94502]="Call of Water",
+    [94843]="From Seed to Sprout",[95267]="The Monster Surfaces",[95885]="The Offering of Blood",[95986]="King of the Wild Plains",
+    [96105]="King of the Wild Plains",[96222]="Khan Hratha",[96550]="Battle Recall",[97169]="The Darkreaver Menace",
+    [97176]="Exorcising Terrordale",[97185]="Justice and Retribution",[98067]="Eyes of the Sentinels",[98216]="Understanding Our Present",
+    [98283]="Carnage",[98310]="Gleaning Our Future",
+}
+local function currentSummonBuild()
+    local version,build=call(GetBuildInfo)
+    local locale=call(GetLocale)
+    return isa(version,"string") and version=="1.60.1"
+        and (isa(build,"string") and build=="71619" or isa(build,"number") and build==71619)
+        and isa(locale,"string") and (locale=="enUS" or locale=="enGB")
+end
+local function summonStatus(q,ref)
+    local title=summonQuestTitles[q]
+    if not title then return "Status unavailable","unknown" end
+    local label,state=questStatus(q)
+    local native=call(C_QuestLog.GetTitleForQuestID,q)
+    if not clean(native) or native~=nil and (not isa(native,"string") or native~="" and native~=title) then
+        return "Status unavailable","unknown"
+    end
+    if state~="active" then return label,state end
+    local index=call(C_QuestLog.GetLogIndexForQuestID,q)
+    local info=id(index) and call(C_QuestLog.GetInfo,index)
+    if field(info,"questID")~=q or field(info,"title")~=title
+        or field(info,"isHeader")~=false or field(info,"isHidden")~=false then
+        return "Status unavailable","unknown"
+    end
+    local paid=call(C_QuestLog.IsQuestFlaggedCompleted,q)
+    if not isa(paid,"boolean") or paid~=false then return "Status unavailable","unknown" end
+    local complete=call(C_QuestLog.IsComplete,q)
+    local ok,ready=false,nil
+    if type(C_QuestLog.ReadyForTurnIn)=="function" then ok,ready=pcall(C_QuestLog.ReadyForTurnIn,q) end
+    local failed=call(C_QuestLog.IsFailed,q)
+    local disabled=call(C_QuestLog.IsQuestDisabledForSession,q)
+    if not isa(complete,"boolean") or complete or not ok or not clean(ready)
+        or ready~=nil and ready~=false or not isa(failed,"boolean") or failed
+        or not isa(disabled,"boolean") or disabled then return label,state end
+    local rows
+    if ref.kind=="typed" then
+        rows=call(AT.GetRankQuestSummonItemLines,q,call(C_QuestLog.GetQuestObjectives,q))
+    else
+        rows=call(AT.GetRankQuestSummonStageLines,q,false)
+    end
+    return label,state,isa(rows,"table") and #rows>0 or nil
 end
 local function tooltipTitle(qid,item)
     local title=call(C_QuestLog and C_QuestLog.GetTitleForQuestID,qid)
@@ -517,7 +651,14 @@ local function recommendation(bag,slot)
     local links,sourceOnly={},{}
     for qid in pairs(refs or {}) do if id(qid) then links[qid]=true end end
     if id(oldQuest) then links[oldQuest]=true end
-    if purpose then links[purpose.qid]=true end
+    if purpose then
+        links[purpose.qid]=true
+        for _,qid in ipairs(purpose.rewardOrigins or {}) do links[qid]=true end
+        -- An ordinary conflicting instant item identity is not proof of
+        -- the selected bag item. Exact bag/tooltip IDs remain sufficient
+        -- while the optional item metadata is merely unavailable.
+        if purpose.rewardOrigins and (not clean(reported) or id(reported) and reported~=item) then return end
+    end
     local starter=field(info,"questID")
     if id(starter) and (questItem or isa(field(info,"isActive"),"boolean")) then links[starter]=true end
     local origins=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
@@ -531,32 +672,61 @@ local function recommendation(bag,slot)
             end
         end
     end
+    local summonOnly,summonState={},{}
+    local summon=summonRefs(item)
+    -- This is display-only: no gesture link is added, and ordinary crafting
+    -- commodities remain unannotated unless a real matching quest is held.
+    if summon and currentSummonBuild() then
+        for q,ref in pairs(summon) do
+            local label,state,pending=summonStatus(q,ref)
+            if questItem or sameClass or purpose or state=="active" or links[q] then
+                summonState[q]={label=label,state=state,pending=pending,ref=ref}
+                if not links[q] then links[q]=true;summonOnly[q]=true end
+            end
+        end
+    end
     if not (questItem or sameClass or purpose or next(links)) then return end
     local direct=AT.GetForeverObjectiveQuests and AT.GetForeverObjectiveQuests(item)
     local rows,active,unfinished,unknown,associatedHeld={ },false,false,false,false
+    local summonPending,summonHeld,summonAction,summonGroupOnly
     for qid in pairs(links) do
         local role=origins and origins[qid]
         if purpose and qid==purpose.qid and purpose.role then role=purpose.role end
+        if purpose and purpose.rewardOrigins then
+            for _,origin in ipairs(purpose.rewardOrigins) do if qid==origin then role=1;break end end
+        end
         local required=direct and direct[qid]==true or role==3
+        local ss=summonState[qid]
         local label,state=questStatus(qid)
+        if summonOnly[qid] and ss then label,state=ss.label,ss.state end
+        if ss and ss.state=="active" then
+            summonHeld=true
+            if ss.pending then
+                summonPending=true
+                local group=ss.ref.step.group==true or ss.ref.step.mode=="ritual"
+                if summonGroupOnly~=false then summonGroupOnly=group end
+                if not summonAction or qid<summonAction.qid then
+                    summonAction={qid=qid,text=ss.ref.step.action}
+                end
+            end
+        end
         if state=="active" and (required or role==2 and not sourceOnly[qid] or selectedRef(selected,qid) and role~=1 or
                 field(info,"isActive")==true and starter==qid) then
             active=true
         elseif state=="active" and sourceOnly[qid] then associatedHeld=true
         elseif state=="future" and role~=1 then unfinished=true
         elseif state=="unknown" then unknown=true end
-        local relation=required and "Required for " or sourceOnly[qid] and "Quest item for "
+        local relation=required and "Required for " or summonOnly[qid] and "Encounter item for " or sourceOnly[qid] and "Quest item for "
             or role==1 and "Reward from " or role==2 and "Provided by "
             or id(starter) and starter==qid and field(info,"isActive")==false and "Starts " or "Quest: "
-        rows[#rows+1]={qid=qid,state=state,text=relation..tooltipTitle(qid,item).." (#"..qid.."): "..label}
+        rows[#rows+1]={qid=qid,state=state,text=relation..(summonOnly[qid] and summonQuestTitles[qid] or tooltipTitle(qid,item)).." (#"..qid.."): "..label}
     end
     local priority={active=1,future=2,unknown=3,done=4}
     table.sort(rows,function(a,b)
         if priority[a.state]~=priority[b.state] then return priority[a.state]<priority[b.state] end
         return a.qid<b.qid
     end)
-    local spell,spellID=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
-    local hasUse=isa(spell,"string") and spell~="" and id(spellID)
+    local hasUse,spell=itemUse(item)
     local finishedMallet=purpose and purpose.mallet and call(AT.GetGahzrillaMalletStage)=="finished"
     local state,reason="Maybe","Keep until its remaining use is known."
     if active or field(info,"isActive")==true then
@@ -565,6 +735,14 @@ local function recommendation(bag,slot)
         state,reason="Yep!","Keep: remains useful even after the quest is turned in."
     elseif finishedMallet then
         reason="You already carry the finished mallet; keep this precursor only if you want a spare."
+    elseif summonPending then
+        if summonGroupOnly then
+            reason="Keep until the group encounter is resolved; another member may supply the item."
+        else
+            state,reason="Yep!","Keep for the pending quest encounter. If already activated, finish the encounter before deciding."
+        end
+    elseif summonHeld then
+        reason="Keep while the linked encounter quest is in your log; this item may still be needed."
     elseif associatedHeld then
         reason="Keep while the linked quest is in your log; its remaining use is not known."
     elseif unfinished then
@@ -587,7 +765,8 @@ local function recommendation(bag,slot)
         reason="Lore reward; no remaining quest use confirmed. Keep if you want the lore."
     end
     if not sameBagItem(bag,slot,item) then return end
-    return item,state,reason,purpose and purpose.text or hasUse and ("Use: "..spell),rows,selected
+    local detail=purpose and purpose.text or summonAction and ("If needed: "..summonAction.text) or spell and ("Use: "..spell)
+    return item,state,reason,detail,rows,selected
 end
 local function tooltipItem(tip,item)
     if type(tip.GetItem)~="function" then return type(tip.GetName)~="function" and type(tip.NumLines)~="function" end -- older tooltip adapter
@@ -1126,25 +1305,37 @@ local function call(fn,...)
     if ok and clean(a) then return a,clean(b) and b or nil end
 end
 
--- Use localized live item/objective labels only when the objective has no
--- explicit ID or item link. These hints never feed the discard classifier.
-local function matchesNativeLabel(itemName,qid)
-    if not kind(itemName,"string") or itemName=="" then return end
-    local objectives=call(C_QuestLog.GetQuestObjectives,qid)
-    if not kind(objectives,"table") then return end
+-- Inspect one ordinary current native objective packet. The exact
+-- explicit/link identity still wins across the entire packet; only the
+-- existing localized name fallback may use a name-only row. Never read a
+-- second potentially changed packet or cache a native row across hovers.
+-- These hints never feed the discard classifier.
+local function matchNativeObjective(item,itemName,objectives)
+    if not kind(objectives,"table") then return false,false end
+    local canName=kind(itemName,"string") and itemName~=""
+    local named=false
     for _,obj in pairs(objectives) do
-        local label=field(obj,"text")
-        if field(obj,"type")=="item" and not id(field(obj,"itemID"))
-            and kind(label,"string") and not label:find("|Hitem:",1,true) then
-            label=label:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
-            label=label:gsub("^%s*%d+%s*/%s*%d+%s+","")
-                :gsub("%s*[:(]?%s+%d+%s*/%s*%d+%)?%s*$","")
-                :gsub("^%s+",""):gsub("%s+$","")
-            if label==itemName then return true end
+        if field(obj,"type")=="item" then
+            local explicit=field(obj,"itemID") or field(obj,"itemId")
+            if id(explicit) and explicit==item then return true,false end
+            local label=field(obj,"text")
+            if kind(label,"string") then
+                if label:find("|Hitem:",1,true) then
+                    for raw in label:gmatch("|Hitem:(%d+)") do
+                        if tonumber(raw)==item then return true,false end
+                    end
+                elseif canName and not named and not id(field(obj,"itemID")) then
+                    label=label:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+                    label=label:gsub("^%s*%d+%s*/%s*%d+%s+","")
+                        :gsub("%s*[:(]?%s+%d+%s*/%s*%d+%)?%s*$","")
+                        :gsub("^%s+",""):gsub("%s+$","")
+                    if label==itemName then named=true end
+                end
+            end
         end
     end
+    return false,named
 end
-
 
 local function associatedQuest(bag,slot)
     if not C_Container or not C_QuestLog or not kind(bag,"number") or bag%1~=0 or bag<0
@@ -1170,10 +1361,9 @@ local function associatedQuest(bag,slot)
             local link=call(GetQuestLogSpecialItemInfo,index)
             if kind(link,"string") and tonumber(link:match("|Hitem:(%d+)"))==item then register(qid) end
         end
-        local native={}
-        nativeObjectiveIDs(qid,native)
-        if native[item] then register(qid)
-        elseif matchesNativeLabel(itemName,qid) then textMatches[qid]=true end
+        local explicit,named=matchNativeObjective(item,itemName,call(C_QuestLog.GetQuestObjectives,qid))
+        if explicit then register(qid)
+        elseif named then textMatches[qid]=true end
     end
     local shown,total=call(C_QuestLog.GetNumQuestLogEntries)
     if not kind(shown,"number") or shown<0 or shown>1000 then shown=0 end

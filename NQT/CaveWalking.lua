@@ -56,13 +56,24 @@ local function sample()
         or call(IsSwimming)~=false or call(IsFlying)~=false or call(UnitOnTaxi,"player")~=false or call(UnitInVehicle,"player")~=false then return end
     local side=call(UnitFactionGroup,"player")
     if side~="Alliance" and side~="Horde" then return end
-    local x,y,z,w=call(UnitPosition,"player")
+    local bodyReader=UnitPosition
+    local x,y,z,w=call(bodyReader,"player")
     if not(finite(x) and finite(y) and (w==0 or w==1)) then return end
     -- Stock UnitPosition may return a zero placeholder for elevation. Never
     -- use zero (or missing/protected Z) as evidence for a physical floor.
     if not finite(z) or z==0 then z=nil end
     local D=AT.NQTCaveWorlds and AT.NQTCaveWorlds[w]
-    local raw=call(C_Map and C_Map.GetBestMapForUnit,"player")
+    local maps=C_Map
+    local best=maps and maps.GetBestMapForUnit
+    local ok,raw=pcall(best,"player")
+    if not ok or not clean(raw) then return end
+    if raw==nil then
+        -- Do not conflate a missing native chart with a denied or secret
+        -- read. Only the former can witness a bounded private cave hold.
+        return nil,nil,nil,nil,nil,nil,nil,nil,nil,
+            {maps=maps,best=best,body=bodyReader,position=maps.GetPlayerMapPosition,
+                x=x,y=y,z=z,world=w}
+    end
     local map=raw
     for _=1,5 do
         if not finite(map) then return end
@@ -1080,6 +1091,14 @@ end
 local function stampTerrain(ctx)
     ctx.terrainFactory,ctx.terrainAtlas,ctx.terrainBase,ctx.terrainHazards=terrainSources(ctx.D)
     ctx.terrainTiles,ctx.terrainIndex=ctx.D.tiles,ctx.D.index
+    -- Native pose providers are part of the private chart-gap receipt.
+    -- Ordinary active geometry keeps its existing projection revalidation.
+    ctx.chartReader,ctx.positionReader,ctx.bodyReader=C_Map and C_Map.GetBestMapForUnit,
+        C_Map and C_Map.GetPlayerMapPosition,UnitPosition
+    local Q=C_QuestLog
+    ctx.questObjectiveReader,ctx.questHeldReader=Q and Q.GetQuestObjectives,Q and Q.IsOnQuest
+    ctx.questTurnReader,ctx.questCompletedReader=AT.IsQuestTurnInNavigation,AT.IsCompletedNativeQuestObjectivePoint
+    ctx.transitReader=AT.GetIntegratedTransitGoal
 end
 local function terrainCurrent(ctx)
     local factory,atlas,base,hazards=terrainSources(ctx.D)
@@ -1560,20 +1579,29 @@ local function schedule(ctx)
             end
             return
         end
+        -- Native readers may synchronously retire or supersede a pending
+        -- route. Do not resume a job which no longer owns the live slot.
+        if active~=ctx or ctx.cancelled then return end
         ctx.sliceStart=call(debugprofilestop)
+        if active~=ctx or ctx.cancelled then return end
         local ok,path,layers=coroutine.resume(ctx.co)
+        if active~=ctx or ctx.cancelled then return end
         if not ok or coroutine.status(ctx.co)=="dead" then
-            active=nil
+            -- Keep the pending receipt owned through final native checks.
+            -- Cache release must still be able to cancel this exact job;
+            -- a newer job started by a nested callback must win.
             local current
             -- Recheck the body/chart and full native owner at commit,
             -- including the final slice after any deferred callbacks.
             if ctx.generic then current=genericSliceCurrent(ctx,true) else current=normalSliceCurrent(ctx,true) end
+            if active~=ctx or ctx.cancelled then return end
             -- An exact negative exclusion from a prior source slice must
             -- still be valid at publication. Discard the job privately
             -- if its graph receipt was withdrawn; do not cache a false
             -- unreachable or claim a path selected with stale exclusions.
             if ctx.indexProofLost or not receiptCurrent(ctx.D,ctx.scanReceipt)
                 or not receiptCurrent(ctx.D,ctx.componentReceipt) then
+                if active==ctx then active=nil end
                 ctx.cancelled=true;return
             end
             if current and ctx.generic and ctx.motionOffmesh and ctx.motionNode and ctx.motionNode.id~=ctx.start.id then
@@ -1591,6 +1619,7 @@ local function schedule(ctx)
                     if pose then ctx.progress=pose else current=false end
                 else current=false end
             end
+            if active~=ctx or ctx.cancelled then return end
             if ok and path and current then
                 ctx.nodes=path
                 -- A ground-level event can still have additional floors
@@ -1598,11 +1627,12 @@ local function schedule(ctx)
                 -- chain rather than passing it back to a 2-D planner.
                 local trigger=floorBindings[ctx.quest] and floorBindings[ctx.quest].trigger
                 local scoped=trigger and currentCaveObjectiveScope(ctx.quest,ctx.source,ctx.selected)
+                if active~=ctx or ctx.cancelled then return end
                 ctx.ordinary=not layers and not ctx.transitKey and not ctx.generic and not scoped
-                done=ctx;failed=nil
+                active=nil;done=ctx;failed=nil
             elseif current then
-                ctx.failure=ok and type(layers)=="string" and layers or "position";failed=ctx
-            else ctx.cancelled=true end
+                active=nil;ctx.failure=ok and type(layers)=="string" and layers or "position";failed=ctx
+            else active=nil;ctx.cancelled=true end
         else C_Timer.After(0,tick) end
     end
     C_Timer.After(0,tick)
@@ -2091,9 +2121,10 @@ end
 -- The independently signed Zephras graph supplies its own strict dry
 -- path and live progress proof. Keep its committed geometry separate from
 -- the mainland layered cache; the native quest remains the route owner.
-local zephrasState
+local zephrasState,zephrasEpoch=nil,0
 local function clearZephras()
     local z=zephrasState;zephrasState=nil
+    zephrasEpoch=zephrasEpoch+1
     if z and type(z.cancel)=="function" then call(z.cancel) end
 end
 -- Called once when walking guidance is deliberately suspended for a
@@ -2113,6 +2144,7 @@ local function zephrasOwner(z)
         and worldOK() and call(UnitGUID,"player")==z.guid and C_Map==z.maps
         and AT.char==z.character and AT.db==z.settings
         and call(AT.IsIntegratedTransitGoalCurrent,z.quest,z.source,z.stand,z.key,z.job)==true
+        and zephrasState==z
 end
 local function copyZephrasGeometry(path,stand)
     if not clean(path) or type(path)~="table" or not clean(path.waypoints) or type(path.waypoints)~="table"
@@ -2130,38 +2162,65 @@ local function copyZephrasGeometry(path,stand)
         or abs(costs[#costs]-path.yards)>.0001 then return end
     return points,costs
 end
+local function zephrasInterrupted() return true,nil,nil,nil,"loading",2521 end
+local function retireZephras(epoch)
+    if epoch~=zephrasEpoch then return end
+    clearZephras()
+    if epoch+1==zephrasEpoch then return zephrasEpoch end
+end
 local function zephrasRead(quest,source)
-    if call(C_Map and C_Map.GetBestMapForUnit,"player")~=2521 then clearZephras();return end
+    -- Native reads can synchronously replace the integrated journey. An
+    -- outer read may neither erase nor publish over the newer receipt.
+    local epoch=zephrasEpoch
+    local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
+    if epoch~=zephrasEpoch then
+        local replacement=zephrasState
+        if map~=2521 or not replacement or replacement.quest~=quest or replacement.source~=source then
+            return zephrasInterrupted()
+        end
+        epoch=zephrasEpoch
+    end
+    if map~=2521 then epoch=retireZephras(epoch);if not epoch then return zephrasInterrupted() end;return end
     local ok,stand,owned,key,job,reason=pcall(AT.GetIntegratedTransitGoal or function()end,quest,source)
-    if not ok or not clean(owned) or owned~=true then clearZephras();return end
+    if epoch~=zephrasEpoch then return zephrasInterrupted() end
+    if not ok or not clean(owned) or owned~=true then epoch=retireZephras(epoch);if not epoch then return zephrasInterrupted() end;return end
     local P=call(C_Map.GetPlayerMapPosition,2521,"player")
     local u,v=call(P and P.GetXY,P)
     local origin={map=2521,x=u,y=v}
     local guid=call(UnitGUID,"player")
     local W,x,y=project(origin)
     local X,Y,Z,w=call(UnitPosition,"player")
+    if epoch~=zephrasEpoch then return zephrasInterrupted() end
     if not pointOK(origin) or W~=2991 or w~=W or not finite(X) or not finite(Y)
         or not finite(Z) or (x-X)^2+(y-Y)^2>1 or type(guid)~="string" or guid==""
         or call(AT.GetWalkingTravelSuspension)~=nil or call(IsInInstance)~=false then
+        if epoch~=zephrasEpoch then return zephrasInterrupted() end
         return true,nil,nil,nil,"position",2521
     end
+    if epoch~=zephrasEpoch then return zephrasInterrupted() end
     if not stand then
-        if reason~="loading" then clearZephras() end
+        if reason~="loading" then epoch=retireZephras(epoch);if not epoch then return zephrasInterrupted() end end
         return true,origin,nil,nil,reason=="loading" and "loading" or "transit_boarding",2521
     end
     if not pointOK(stand) or stand.map~=2521 or type(key)~="string" or not finite(job) then
-        clearZephras();return true,origin,nil,nil,"loading",2521
+        epoch=retireZephras(epoch);if not epoch then return zephrasInterrupted() end;return true,origin,nil,nil,"loading",2521
     end
     local z=zephrasState
-    if z and not zephrasOwner(z) then clearZephras();z=nil end
+    if z then
+        local owned=zephrasOwner(z)
+        if epoch~=zephrasEpoch then return zephrasInterrupted() end
+        if not owned then epoch=retireZephras(epoch);if not epoch then return zephrasInterrupted() end;z=nil end
+    end
     if z and z.path then
         local pose,progressReason=call(AT.GetZephrasTransitPathProgress,z.path,z.index)
+        if epoch~=zephrasEpoch then return zephrasInterrupted() end
         local i,f=type(pose)=="table" and pose.index,type(pose)=="table" and pose.fraction
         local points,costs=z.points,z.costs
         if finite(i) and i%1==0 and i>=1 and i<=#points and finite(f) and f>=0 and f<=1
             and finite(pose.x) and finite(pose.y) and finite(pose.z)
             and (pose.x-X)^2+(pose.y-Y)^2<=.10^2 and abs(pose.z-Z)<=.10
             and call(AT.IsZephrasTransitApproachPathCurrent,z.path)==true then
+            if epoch~=zephrasEpoch then return zephrasInterrupted() end
             if not z.cachedGeometry or z.index~=i then
                 local suffix,total={},{};local base=costs[i]
                 for n=i,#points do suffix[#suffix+1]=points[n];total[#total+1]=costs[n]-base end
@@ -2183,26 +2242,29 @@ local function zephrasRead(quest,source)
         -- A transient or ambiguous reading cannot admit new geometry. Keep
         -- the prior receipt privately; only a positively off-path dry pose
         -- authorizes a fresh strict solve. Never show a bearing instead.
+        if epoch~=zephrasEpoch then return zephrasInterrupted() end
         if progressReason~="offpath" then return true,origin,nil,stand,"loading",2521 end
-        clearZephras();z=nil
+        epoch=retireZephras(epoch);if not epoch then return zephrasInterrupted() end;z=nil
     end
     local retryAttempt=0
     if z and z.failed then
         local now=call(GetTime)
+        if epoch~=zephrasEpoch then return zephrasInterrupted() end
         if (X-z.startX)^2+(Y-z.startY)^2>12^2 then
-            clearZephras();z=nil
+            epoch=retireZephras(epoch);if not epoch then return zephrasInterrupted() end;z=nil
         elseif z.retryAt and finite(now) and now>=z.retryAt then
             retryAttempt=z.attempts or 0
-            clearZephras();z=nil
+            epoch=retireZephras(epoch);if not epoch then return zephrasInterrupted() end;z=nil
         end
     end
     if not z then
         z={quest=quest,source=source,stand=stand,key=key,job=job,guid=guid,maps=C_Map,
             character=AT.char,settings=AT.db,startX=X,startY=Y,attempts=retryAttempt+1}
-        zephrasState=z
+        zephrasState=z;zephrasEpoch=zephrasEpoch+1;epoch=zephrasEpoch
         local function fail(why)
             z.failed=why or "loading"
             local now=call(GetTime)
+            if zephrasState~=z then return end
             -- A transient native pose/provider refusal is not exhaustive
             -- unreachability. Retry only while the exact owner and current
             -- body are positively readable, with increasing delay and
@@ -2224,26 +2286,124 @@ local function zephrasRead(quest,source)
                 reply=true;z.cancel=nil
                 if not current() then return end
                 local points,costs=copyZephrasGeometry(path,stand)
-                if points and call(AT.IsZephrasTransitApproachPathCurrent,path)==true then
-                    z.path,z.points,z.costs=path,points,costs
+                local verified=points and call(AT.IsZephrasTransitApproachPathCurrent,path)==true
+                if zephrasState~=z then return end
+                if verified then z.path,z.points,z.costs=path,points,costs
                 else fail(why or (path and "projection" or "loading")) end
             end
             local ok,cancel=pcall(request,origin,stand,complete,current)
+            if epoch~=zephrasEpoch then
+                if ok and not reply and type(cancel)=="function" then call(cancel) end
+                return zephrasInterrupted()
+            end
             if not ok then complete(nil,"loading") elseif not reply then
                 if type(cancel)=="function" then z.cancel=cancel else complete(nil,"loading") end
             end
         else fail("loading") end
     end
+    if epoch~=zephrasEpoch then return zephrasInterrupted() end
     return true,origin,nil,stand,z.failed or "planning",2521
 end
+-- While a real cave chart momentarily fails to return a best map, keep
+-- only the already-certified chain. No map/waypoint, path, position or
+-- renderer output survives this receipt until the native chart returns.
+-- A fresh chain is NOT admitted through this branch.
+local function holdIndoorChartGap(ctx,receipt,quest,source,now)
+    local version,build=call(GetBuildInfo)
+    if version~="1.60.1" or tonumber(build)~=71619 then return false end
+    if not (ctx and receipt and done==ctx and not (ctx.ordinary or ctx.generic or ctx.transitKey)
+        and ctx.quest==quest and ctx.source==source and ctx.raw==ctx.map and finite(ctx.map)
+        and AT.db and AT.db.enabled~=false and AT.db.showQuestRoute~=false
+        and ctx.snapshot and ctx.snapshot.phase=="objective" and ctx.snapshot.chart==ctx.raw
+        and ctx.snapshot.map==ctx.map and owns(ctx) and finite(now)
+        and ctx.maps==receipt.maps and rawequal(C_Map,receipt.maps)
+        and ctx.chartReader==receipt.best and receipt.best==C_Map.GetBestMapForUnit
+        and ctx.positionReader==receipt.position and receipt.position==C_Map.GetPlayerMapPosition
+        and ctx.bodyReader==receipt.body and receipt.body==UnitPosition
+        and sameProjectionProvider(ctx.cachedGeometry)
+        and call(IsIndoors)==true and call(IsInInstance)==false and call(IsFalling)==false
+        and call(IsSwimming)==false and call(IsFlying)==false and call(UnitOnTaxi,"player")==false
+        and call(UnitInVehicle,"player")==false and call(UnitIsDeadOrGhost,"player")==false) then return false end
+    if ctx.poseGapAt and (now<ctx.poseGapAt or now-ctx.poseGapAt>1.8) then return false end
+    local p=exactNative(ctx)
+    local Q=C_QuestLog
+    local function target()
+        if not (p and p.evidence=="native-objective" and p.map==ctx.map and p.nativeChart==nil
+            and pointOK(ctx.selected) and ctx.selected.map==p.map and ctx.selected.x==p.x and ctx.selected.y==p.y
+            and Q and ctx.log==Q and Q.GetNextWaypoint==ctx.nativeRead
+            and Q.GetNextWaypointForMap==ctx.nativeScoped and Q.GetQuestObjectives==ctx.questObjectiveReader
+            and Q.IsOnQuest==ctx.questHeldReader and AT.IsQuestTurnInNavigation==ctx.questTurnReader
+            and AT.IsCompletedNativeQuestObjectivePoint==ctx.questCompletedReader
+            and AT.GetIntegratedTransitGoal==ctx.transitReader
+            and call(Q.IsOnQuest,quest)==true and call(AT.IsQuestTurnInNavigation,quest)==false
+            and call(AT.IsCompletedNativeQuestObjectivePoint,quest,p.map,p.x,p.y)==false) then return false end
+        local m,u,v=call(Q.GetNextWaypoint,quest)
+        local a,b=call(Q.GetNextWaypointForMap,quest,p.map)
+        return pointOK({map=m,x=u,y=v}) and m==p.map and u==p.x and v==p.y
+            and finite(a) and finite(b) and a==u and b==v
+    end
+    if not target() then return false end
+    if type(AT.GetIntegratedTransitGoal)=="function" then
+        local ok,a,b=pcall(AT.GetIntegratedTransitGoal,quest,source)
+        if not ok or not clean(a) or not clean(b) or a~=nil or b~=nil and b~=false then return false end
+    end
+    local X,Y,Z,W=call(receipt.body,"player")
+    local prev=ctx.progress
+    if not (W==ctx.world and receipt.world==W and finite(X) and finite(Y) and finite(Z) and Z~=0
+        and finite(receipt.x) and finite(receipt.y) and finite(receipt.z)
+        and (X-receipt.x)^2+(Y-receipt.y)^2<=.10^2 and abs(Z-receipt.z)<=.10
+        and prev and finite(prev.at) and now>=prev.at and now-prev.at<=2.5
+        and (X-prev.x)^2+(Y-prev.y)^2<=20^2
+        and chartBodyMatches(W,X,Y,ctx.raw) and inverse(W,X,Y,ctx.raw)) then return false end
+    local start=snap(ctx.D,X,Y,Z,ctx.side..":"..tostring(AT.char)..":"..ctx.map)
+    local pose=start and start.r.cave and progress(ctx,start,X,Y,Z)
+    if not pose then return false end
+    local last=ctx.nodes and ctx.nodes[#ctx.nodes]
+    local goal=resolveRouteGoal(ctx.D,quest,source,ctx.selected,ctx.map,false)
+    if not (last and goal and last.id==goal.id and last.x==goal.x and last.y==goal.y and last.z==goal.z
+        and ctx.D.edgePolicy(goal.x,goal.y,goal.x,goal.y) and owns(ctx) and target()
+        and sameProjectionProvider(ctx.cachedGeometry) and rawequal(C_Map,receipt.maps)
+        and receipt.best==C_Map.GetBestMapForUnit and receipt.position==C_Map.GetPlayerMapPosition
+        and receipt.body==UnitPosition) then return false end
+    local ok,raw=pcall(receipt.best,"player")
+    if not ok or not clean(raw) or raw~=nil then return false end
+    local a,b,c,d=call(receipt.body,"player")
+    if not (finite(a) and finite(b) and finite(c) and d==W and a==X and b==Y and c==Z
+        and rawequal(C_Map,receipt.maps) and receipt.best==C_Map.GetBestMapForUnit
+        and receipt.position==C_Map.GetPlayerMapPosition and receipt.body==UnitPosition
+        and call(IsIndoors)==true and call(IsInInstance)==false and call(IsFalling)==false
+        and call(IsSwimming)==false and call(IsFlying)==false and call(UnitOnTaxi,"player")==false
+        and call(UnitInVehicle,"player")==false and call(UnitIsDeadOrGhost,"player")==false) then return false end
+    local started=ctx.poseGapAt or now
+    local finished=call(GetTime)
+    if not (finite(finished) and finished>=started and finished-started<=1.8
+        and owns(ctx) and target() and done==ctx) then return false end
+    ctx.poseGapAt=started
+    ctx.progress=pose
+    return true
+end
+
 function AT.GetCaveQuestWalkingData(quest,source)
     local handled,a,b,c,d,e=zephrasRead(quest,source)
     if handled then return handled,a,b,c,d,e end
     approachProspect=nil
     if source~="selected" and source~="hud" and source~="watched" and source~="nearby" and source~="order" and source~="turn-in" and source~="nearby-turn-in" and source~="waypoint" and source~="guide" then retireActiveGeneric();return end
-    local D,x,y,z,w,side,raw,map,origin=sample()
+    local entryActive,entryDone=active,done
+    local D,x,y,z,w,side,raw,map,origin,chartGap=sample()
+    if active~=entryActive or done~=entryDone then return true,nil,nil,nil,"position" end
     if not D then
         local old=done
+        if chartGap and old then
+            local held=holdIndoorChartGap(old,chartGap,quest,source,call(GetTime))
+            -- A native read can retire or replace the prior scope while
+            -- this stack is still sampling it. Never discard a newer job
+            -- or authorize a retired path after that late event.
+            if done~=old or active~=entryActive then return true,nil,nil,nil,"position" end
+            if held then
+                retireActiveGeneric();active=nil
+                return true,nil,nil,nil,"position"
+            end
+        end
         local X,Y,Z,W=call(UnitPosition,"player")
         local chart=call(C_Map and C_Map.GetBestMapForUnit,"player")
         local now=call(GetTime)
@@ -2273,11 +2433,13 @@ function AT.GetCaveQuestWalkingData(quest,source)
             and call(UnitOnTaxi,"player")~=true and call(UnitInVehicle,"player")~=true then
             old.poseGapAt=old.poseGapAt or now
             if now>=old.poseGapAt and now-old.poseGapAt<=1.8 then
+                if done~=entryDone or active~=entryActive then return true,nil,nil,nil,"position" end
                 retireActiveGeneric();active=nil
                 if not old.ordinary then return true,nil,nil,nil,"position" end
                 return
             end
         end
+        if done~=entryDone or active~=entryActive then return true,nil,nil,nil,"position" end
         retireActiveGeneric();active,done,failed,previousPose,approachReceipt=nil,nil,nil,nil,nil;return
     end
     if active then active.airborneAt=nil end
@@ -2561,7 +2723,8 @@ function AT.IsCavePathCurrent(path)
         local pose=path.caveProgress
         return finite(X) and finite(Y) and finite(Z) and W==2991 and pose
             and finite(pose.x) and finite(pose.y) and finite(pose.z)
-            and (X-pose.x)^2+(Y-pose.y)^2<=.10^2 and abs(Z-pose.z)<=.10 or false
+            and (X-pose.x)^2+(Y-pose.y)^2<=.10^2 and abs(Z-pose.z)<=.10
+            and zephrasState==z and z.cached==path or false
     end
     local ctx=path and path.caveContext
     if not ctx or not owns(ctx) then return false end

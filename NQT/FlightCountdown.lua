@@ -299,6 +299,9 @@ local function construct()
             GameTooltip:AddLine(rides,.96,.79,.47,true)
             local range=sample.low~=sample.high and (textTime(sample.low).."–"..textTime(sample.high)) or textTime(sample.low)
             GameTooltip:AddLine("Observed: "..range..". Estimate, not a live ETA.",.82,.76,.68,true)
+            if trip.timingKind=="compatible" then
+                GameTooltip:AddLine("Previous Forever build 1.60.1."..sample.sourceBuild.."; same flight route.",.82,.76,.68,true)
+            end
             if sample.pooled then
                 GameTooltip:AddLine("Rider speed perks were not reported.",.82,.76,.68,true)
             end
@@ -406,7 +409,10 @@ local function draw(t)
         seconds=trip.duration-elapsed
         value=elapsed/trip.duration
         unit=(trip.observedETA or trip.community or trip.departureObserved==false or trip.speedVerifiedLate) and "EST. TIME LEFT" or "TIME LEFT"
-        if trip.departureObserved==false then
+        if trip.timingKind=="compatible" then
+            note=trip.departureObserved==false and "Prior build; departure estimated"
+                or "Prior-build route estimate"
+        elseif trip.departureObserved==false then
             note="Departure timing uncertain"
         elseif trip.speedVerifiedLate then
             note="Speed verified after boarding"
@@ -457,7 +463,7 @@ local function draw(t)
         if not writeUI(status.Show,status) or safe(status.IsShown,status)~=true then unavailableDisplay();return end
     end
     -- An elapsed-only fallback must not take over another timer with a real ETA.
-    if hasCountdown and trip.timingKind~="legs" then
+    if hasCountdown and trip.timingKind~="legs" and trip.timingKind~="compatible" then
         taxiCompatibility(true); trip.ownsDisplay=true
     elseif trip.ownsDisplay then
         taxiCompatibility(false); trip.ownsDisplay=nil
@@ -519,6 +525,15 @@ local function lookup(tr)
             return tr.legEstimate*tr.factor,true,nil,"legs"
         end
         return tr.pooled.seconds, true, tr.pooled
+    end
+    -- A separately attributed prior-build compatible itinerary remains an
+    -- estimate, not current measurement or own learned history. Rider
+    -- speed was unreported: never rescale it or use it for a known boost.
+    local compatible=tr.compatible
+    if currentBuild and build=="71619" and compatible and compatible.sourceBuild=="71542"
+        and compatible.side==tr.side and faction()==tr.side and compatible.pooled==true
+        and minutes(compatible.seconds) and tr.boost~=1 then
+        return compatible.seconds,true,compatible,"compatible"
     end
     local side = NQT.ForeverTaxiMeasured and NQT.ForeverTaxiMeasured[tr.side]
     local group = side and side[tr.from]
@@ -612,6 +627,7 @@ tick=function(_, elapsed)
     end
     if not trip and not pending and resumeProbe then
         local probe = resumeProbe
+        if probe.nativeDormant and not rawequal(dormant,probe.nativeDormant) then endTrip();return end
         if (taxi == false and not probe.wait) or t < probe.at or t - probe.at > 6 then endTrip(); return end
         local owner=probe.nativeOwner
         if owner and (not rawequal(owner.character,NQT.char) or not rawequal(owner.settings,NQT.db)
@@ -621,6 +637,9 @@ tick=function(_, elapsed)
         if taxi ~= true then return end
         -- Start elapsed only on positive native proof, not the first
         -- opaque frame on login. This trip is never a learned duration.
+        -- Positive taxi after a dormant request without a matching
+        -- departure event proves a ride, never its old selected route.
+        if probe.nativeDormant then dormant=nil end
         trip = { since=t, cancelled=true, partial=true, resumed=probe.resumed,
                 unidentified=probe.unknown, crossing=probe.crossing, dismissed=probe.dismissed }
         resumeProbe = nil
@@ -637,7 +656,7 @@ tick=function(_, elapsed)
             -- The native close was not observed. This remains a normal
             -- elapsed-only probe on positive taxi status, never a known ETA.
             pending.from,pending.fromName,pending.to,pending.toName=nil,nil,nil,nil
-            pending.profiles,pending.chain,pending.pooled,pending.legEstimate=nil,nil,nil,nil
+            pending.profiles,pending.chain,pending.pooled,pending.compatible,pending.legEstimate=nil,nil,nil,nil,nil
             pending.cancelled,pending.closing=true,nil
         else return end
     end
@@ -690,7 +709,7 @@ tick=function(_, elapsed)
                         guid=guid,character=NQT.char,settings=NQT.db,side=trip.side}
                 end
             else
-                trip.key, trip.observed, trip.pooled, trip.legEstimate = nil, nil, nil, nil
+                trip.key, trip.observed, trip.pooled, trip.compatible, trip.legEstimate = nil, nil, nil, nil, nil
                 trip.factor, trip.boost = nil, nil
             end
             trip.profiles, trip.chain = nil, nil
@@ -948,7 +967,8 @@ local function snapshot(opening,expected)
         return nil,"cold",map,origin,originSlot,originName
     end
     if expected and expected.masterSlot and (originSlot~=expected.masterSlot or originName~=expected.masterName) then return end
-    local exactProfiles = not duplicateNode and observedProfiles(faction(), origin)
+    local boardSide=faction()
+    local exactProfiles = not duplicateNode and observedProfiles(boardSide, origin)
     local pooledBuild = safe(GetBuildInfo)=="1.60.1" and NQT.ForeverTaxiPooled
         and NQT.ForeverTaxiPooled[build]
     local pooledRows = not duplicateNode and pooledBuild and pooledBuild[origin]
@@ -973,6 +993,16 @@ local function snapshot(opening,expected)
                         if not dst.pooled and dst.chain and dst.legEstimate then
                             local samples=NQT.ForeverTaxiTimerSamples and NQT.ForeverTaxiTimerSamples[build]
                             dst.pooled=samples and samples[dst.chain]
+                        end
+                        -- Keep compatibility-only evidence separate from
+                        -- the current pooled receipt used by late-board and
+                        -- journey integration. Exact current legs/faction
+                        -- are required before a timer can use it.
+                        if build=="71619" and not dst.pooled and dst.chain and dst.legEstimate then
+                            local samples=NQT.ForeverTaxiCompatibleTimerSamples
+                            local row=samples and samples[build] and samples[build][dst.chain]
+                            if row and row.chain==dst.chain and row.side==boardSide and row.sourceBuild=="71542"
+                                and row.pooled==true and minutes(row.seconds) then dst.compatible=row end
                         end
                     end
                 else
@@ -1229,7 +1259,7 @@ local function take(slot)
         -- TakeTaxiNode is a request, not a boarding receipt. A second call
         -- may have used a different board, even when its numeric slot matches.
         receipt.from, receipt.fromName, receipt.to, receipt.toName = nil, nil, nil, nil
-        receipt.key, receipt.observed, receipt.pooled, receipt.legEstimate, receipt.cancelled = nil, nil, nil, nil, true
+        receipt.key, receipt.observed, receipt.pooled, receipt.compatible, receipt.legEstimate, receipt.cancelled = nil, nil, nil, nil, nil, true
         return
     end
     if not id(slot) then return end
@@ -1278,7 +1308,7 @@ local function take(slot)
         lost=t-unidentifiedAt<=.25 and unidentifiedAt or nil
     end
     pending = { at=lost or t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
-        side=side, profiles=profiles, chain=chain, pooled=dst.pooled, legEstimate=dst.legEstimate,
+        side=side, profiles=profiles, chain=chain, pooled=dst.pooled, compatible=dst.compatible, legEstimate=dst.legEstimate,
         requestClock=source,requestTaxi=taxiReader,lostAt=lost,lostClock=lost and source or nil,closing=closing,booking=map.booking }
     current, dormant, resumeProbe = nil, nil, nil
     armTicks()
@@ -1490,9 +1520,47 @@ getEarlyHook=function(t)
     else hookFailed(attempt,TaxiRequestEarlyLanding);earlyAttemptFn=TaxiRequestEarlyLanding end
 end
 
+-- A dormant request can authorize delayed boarding only within its
+-- original clock/provider window. Retire expired evidence on existing
+-- recovery events rather than making an idle request poll the taxi API.
+local function retireDormant()
+    if not dormant then return end
+    local t,source=clock()
+    if t and (t<dormant.at or t-dormant.at>40
+        or dormant.requestClock and dormant.requestClock~=source
+        or dormant.requestTaxi and not rawequal(dormant.requestTaxi,UnitOnTaxi)) then
+        -- Expiring the historical request must not cancel an already
+        -- witnessed positive ride before its first drawable frame.
+        -- Detach only this exact request; retain the probe's board origin
+        -- flag so a separate native board still retires it.
+        if resumeProbe and rawequal(resumeProbe.nativeDormant,dormant) then resumeProbe.nativeDormant=nil end
+        dormant=nil
+    end
+end
+
 local function resumePartial(resumed)
-    if trip or pending or dormant or unidentifiedAt then return end
+    retireDormant()
+    if trip or pending or unidentifiedAt then return end
     local taxi = onTaxi()
+    if dormant then
+        if taxi==true and not resumeProbe then
+            local t=clock()
+            local guid,side=safe(UnitGUID,"player"),faction()
+            local character,settings=NQT.char,NQT.db
+            if t and type(guid)=="string" and guid:match("^Player%-%d+%-%x+$")
+                and side and type(character)=="table" and type(settings)=="table" then
+                -- A late positive native taxi read may be the first
+                -- evidence since the request slept. Use one deferred
+                -- frame so a same-call control-loss event can still bind
+                -- the existing exact request. Otherwise show elapsed only
+                -- for this ordinary current character/settings owner.
+                resumeProbe={at=t,resumed=resumed,unknown=true,nativeDormant=dormant,dormantRecovery=true,
+                    nativeOwner={guid=guid,side=side,character=character,settings=settings}}
+                armTicks(true)
+            end
+        end
+        return
+    end
     if taxi == false then return end
     -- Reloading or enabling mid-flight cannot recover a proven departure.
     local t = clock()
@@ -1521,7 +1589,7 @@ flightEvent=function(_, event)
             trip.boardAt = (ground == false or ground == nil and trip.absent) and clock() or nil
             separateBoard()
         end
-        if resumeProbe and (resumeProbe.nativeBoard or resumeProbe.boardClose) then endTrip() end
+        if resumeProbe and (resumeProbe.nativeBoard or resumeProbe.boardClose or resumeProbe.dormantRecovery) then endTrip() end
         current, dormant, boardOpen = nil, nil, true
         if pending then
             pending.cancelled=true
@@ -1553,7 +1621,7 @@ flightEvent=function(_, event)
             else
                 pending.closing,pending.cancelled=nil,true
                 pending.from,pending.fromName,pending.to,pending.toName=nil,nil,nil,nil
-                pending.profiles,pending.chain,pending.pooled,pending.legEstimate=nil,nil,nil,nil
+                pending.profiles,pending.chain,pending.pooled,pending.compatible,pending.legEstimate=nil,nil,nil,nil,nil
             end
         end
         local wasOpen=boardOpen==true
@@ -1629,6 +1697,7 @@ flightEvent=function(_, event)
         end
         if not pending and dormant and t >= dormant.at and t - dormant.at <= 40 then
             pending, dormant = dormant, nil
+            if resumeProbe and rawequal(resumeProbe.nativeDormant,pending) then resumeProbe=nil end
             pending.at,pending.requestClock,pending.requestTaxi = t,source,taxiReader
             pending.lostAt,pending.lostClock = t,source
             armTicks(true)
@@ -1668,6 +1737,7 @@ flightEvent=function(_, event)
             endTrip()
         end
     elseif event == "ZONE_CHANGED_NEW_AREA" then
+        retireDormant()
         -- The departure hook can be absent during a loading transition.
         -- A zone name alone proves nothing. Only a current native ride
         -- can resume elapsed display, with no inherited route or duration.
@@ -1737,7 +1807,8 @@ function NQT.RefreshFlightTimer(resumed)
     end
     getHooks()
     if updateWanted then syncUpdate(true) end
-    if changed or not (trip or pending or dormant or resumeProbe or unidentifiedAt) and onTaxi()==true then
+    retireDormant()
+    if changed or not (trip or pending or resumeProbe or unidentifiedAt) and onTaxi()==true then
         resumePartial(resumed or not changed)
     end
 end

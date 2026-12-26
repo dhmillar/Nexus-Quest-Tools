@@ -561,6 +561,8 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
                     for _,o in ipairs(objectives) do if text(get(o,"text")) then
                         line((get(o,"finished")==true and "Complete · " or "Objective · ")..o.text,colors.ink)
                     end end
+                    local instruction=safe(AT.GetCurrentHeldLevelGuideManualInstruction,q.id,objectives)
+                    if text(instruction) then line("Objective · "..instruction,colors.ink) end
                 end
             elseif d and type(d[10])=="table" then
                 for _,o in ipairs(d[10]) do if id(o[3]) then

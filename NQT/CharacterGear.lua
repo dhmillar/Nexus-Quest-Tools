@@ -1,6 +1,6 @@
 local _,AT=...
 local driver,watching,paper
-local combatEvent,renderReceipt,combatReopen
+local combatEvent,renderReceipt,combatReopen,combatItemWake
 local displays,items,requested={},{},{}
 local revision,queued,queueFallbackAt=0,false,nil
 local supportedBuilds={ [71139]=true,[71309]=true,[71346]=true }
@@ -1019,7 +1019,10 @@ local function translatedLayout(receipt)
     end
     return same
 end
-local function paintCombat(slotID,observeReopen)
+local function paintCombat(slotID,observeReopen,wake)
+    -- A real newer inventory/panel event owns its own paint; never allow
+    -- the older item-data callback to overwrite it after a reentrant read.
+    if combatItemWake and wake~=combatItemWake then combatItemWake.superseded=true end
     stopHover()
     local receipt=renderReceipt
     local ch,character,guid=gearOwner()
@@ -1029,6 +1032,22 @@ local function paintCombat(slotID,observeReopen)
         and receipt.level==checkLevel and receipt.detail==checkDetail) then hide();return end
     local checked,geometryPending={},false
     local translated,checkedTranslation
+    local function currentWake()
+        if not wake then return true end
+        if wake.superseded or combatItemWake~=wake or renderReceipt~=receipt or revision~=wake.rev
+            or not watching or not combat() then return false end
+        local currentReader=GetInventoryItemLink
+        if not plain(currentReader) or not rawequal(currentReader,wake.reader) then return false end
+        local frame,owner,id=gearOwner()
+        local level,detail=toggles()
+        return frame==receipt.frame and owner==receipt.character and id==receipt.guid
+            and receipt.paper==paper and receipt.db==AT.db and receipt.level==level and receipt.detail==detail
+            and renderReceipt==receipt and revision==wake.rev and not wake.superseded
+            and plain(GetInventoryItemLink) and rawequal(GetInventoryItemLink,wake.reader)
+    end
+    local function sameBounds(a,b)
+        return a and b and a.l==b.l and a.r==b.r and a.t==b.t and a.b==b.b and a.s==b.s
+    end
     local function sameSlot(ui)
         local ok=checked[ui]
         if ok~=nil then return ok end
@@ -1036,7 +1055,35 @@ local function paintCombat(slotID,observeReopen)
         local button,slot=visibleSlot(ui.token)
         local bound=button==ui.slot and slot==ui.slotID and rect
         local now=bound and bounds(button)
-        local link=(now or observeReopen and bound) and safe(GetInventoryItemLink,"player",slot)
+        local link,cold,reader
+        if (now or observeReopen and bound) and currentWake() then
+            reader=GetInventoryItemLink
+            if plain(reader) and type(reader)=="function" then
+                local accepted,value=pcall(reader,"player",slot)
+                if accepted and plain(value) then link=value;cold=value==nil end
+            end
+        end
+        if wake then
+            -- The item reader can synchronously retire the previous paper
+            -- doll or change the exact slot binding/geometry. No old show.
+            if not currentWake() then checked[ui]=false;return false end
+            local currentButton,currentSlot=visibleSlot(ui.token)
+            if currentButton~=button or currentSlot~=slot or not sameBounds(now,bounds(currentButton))
+                or not currentWake() then checked[ui]=false;return false end
+        end
+        -- Only a successfully returned ordinary nil may arm a finite
+        -- native item-result retry. Opaque/refused/missing reads do not.
+        local pending=now and cold and itemPayload(ui.link)
+        local old=wake and wake.targets[ui] or ui.pendingCombatItem
+        if pending and plain(reader) and plain(GetInventoryItemLink) and rawequal(reader,GetInventoryItemLink) then
+            if wake then
+                if old and old.id==pending and old.receipt==receipt and old.reader==reader and old.tries<2 then
+                    ui.pendingCombatItem=old
+                else ui.pendingCombatItem=nil end
+            else
+                ui.pendingCombatItem={id=pending,reader=reader,receipt=receipt,rev=revision,tries=0}
+            end
+        else ui.pendingCombatItem=nil end
         ok=not not (now and link and link==ui.link and now.l==rect.l and now.r==rect.r
             and now.t==rect.t and now.b==rect.b and now.s==rect.s)
         if not ok and now and link==ui.link then
@@ -1044,14 +1091,37 @@ local function paintCombat(slotID,observeReopen)
             if translated and translated(now,rect) then ok=true end
         end
         if observeReopen and link and link==ui.link and not ok then geometryPending=true end
+        if wake and ok then wake.bounds[ui]=now end
         checked[ui]=ok
         return ok
     end
     for _,ui in pairs(displays) do
         local peer=ui.peer
-        if not slotID or ui.slotID==slotID or peer and peer.slotID==slotID then
-            if sameSlot(ui) and (not peer or sameSlot(peer)) then ui.frame:Show()
-            else ui.frame:Hide() end
+        if wake and (wake.targets[ui] or peer and wake.targets[peer])
+            or not wake and (not slotID or ui.slotID==slotID or peer and peer.slotID==slotID) then
+            local visible=sameSlot(ui) and (not peer or sameSlot(peer))
+            if wake then
+                if not currentWake() then return end
+                wake.paint[ui]=visible
+            elseif visible then ui.frame:Show() else ui.frame:Hide() end
+        end
+    end
+    if wake then
+        -- Read every target/peer before publishing any old cached visual.
+        -- A later native read can invalidate geometry of an earlier slot.
+        for ui,visible in pairs(wake.paint) do
+            if not currentWake() then return end
+            if visible then
+                local button,slot=visibleSlot(ui.token)
+                visible=button==ui.slot and slot==ui.slotID and sameBounds(wake.bounds[ui],bounds(button))
+                local peer=ui.peer
+                if visible and peer then
+                    button,slot=visibleSlot(peer.token)
+                    visible=button==peer.slot and slot==peer.slotID and sameBounds(wake.bounds[peer],bounds(button))
+                end
+                if not currentWake() then return end
+            end
+            if visible then ui.frame:Show() else ui.frame:Hide() end
         end
     end
     return geometryPending
@@ -1229,6 +1299,7 @@ paint=function()
         if badge or label or gems then
             if not ui then ui=make(button);displays[token]=ui end
             if ui.link~=link or ui.slotID~=slot then stopHover(ui) end
+            ui.pendingCombatItem=nil
             ui.token,ui.link,ui.slotID,ui.noLevelWarning=token,link,slot,noLevelWarning
             local entry={token=token,side=side,button=button,ui=ui,badge=badge,
                 primary=label,gems=gems,missing=missing}
@@ -1451,6 +1522,31 @@ function AT.RefreshCharacterGear()
                     paintCombat()
                 elseif event=="PLAYER_EQUIPMENT_CHANGED" and plain(itemID) and integer(itemID,40) then
                     paintCombat(itemID)
+                elseif (event=="ITEM_DATA_LOAD_RESULT" or event=="GET_ITEM_INFO_RECEIVED")
+                    and not combatItemWake and renderReceipt and plain(itemID) and integer(itemID,2147483647)
+                    and items[itemID] and plain(ok) and ok==true and shown(paper) then
+                    local reader=GetInventoryItemLink
+                    local targets
+                    for _,ui in pairs(displays) do
+                        local pending=ui.pendingCombatItem
+                        if ui.slotID and pending and pending.id==itemID then
+                            if plain(reader) and type(reader)=="function" and pending.reader==reader
+                                and pending.receipt==renderReceipt and pending.rev==revision and pending.tries<2 then
+                                if not targets then targets={} end
+                                targets[ui]=pending
+                                pending.tries=pending.tries+1
+                            end
+                            -- Consume before the native read. Only a fresh
+                            -- ordinary nil can re-arm this exact ticket.
+                            ui.pendingCombatItem=nil
+                        end
+                    end
+                    if targets then
+                        local wake={targets=targets,reader=reader,rev=revision,bounds={},paint={}}
+                        combatItemWake=wake
+                        paintCombat(nil,nil,wake)
+                        if combatItemWake==wake then combatItemWake=nil end
+                    end
                 end
                 return
             end

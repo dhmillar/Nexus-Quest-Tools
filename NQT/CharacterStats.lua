@@ -271,23 +271,115 @@ local function attackSpeedEquipment(dual)
     end
     return table.concat(parts,":")
 end
-local function attackSpeedRow(prior)
-    if type(UnitAttackSpeed)~="function" then return end
-    local main,off=numbers(UnitAttackSpeed,"player")
+local statContext
+-- A mixed current/last-known pair uses a separately retained ordinary
+-- numeric hand, never the restricted return or a parsed display string.
+-- Reuse only the exact previously observed public reader/equipment epoch.
+local function speedReceiptCurrent(r)
+    return r.attackSpeedProof==true and r.speedGearEpoch==(UI.gearEpoch or 0)
+        and r.speedFormEpoch==(UI.speedFormEpoch or 0)
+        and plain(UnitAttackSpeed) and rawequal(r.speedProvider,UnitAttackSpeed)
+        and plain(IsDualWielding) and rawequal(r.dualProvider,IsDualWielding)
+        and plain(GetInventoryItemID) and rawequal(r.gearProvider,GetInventoryItemID)
+        and plain(GetShapeshiftFormID) and rawequal(r.formProvider,GetShapeshiftFormID)
+        and plain(GetShapeshiftForm) and rawequal(r.slotProvider,GetShapeshiftForm)
+end
+local function speedSeconds(v)
+    return v and ("%.2f"):format(v) or "—"
+end
+local function mixedSpeedCurrent(row)
+    if not (row.speedMixed or row.speedMixedPending) or not statContext or not speedReceiptCurrent(row)
+        or call(IsDualWielding)~=true then return false end
+    -- Defer the existing two weapon-slot reads for a partial candidate
+    -- until it can actually paint. A later layout-only repaint validates
+    -- only those two slots, not the entire equipped gear census.
+    local context=attackSpeedEquipment(true)
+    if not context or context~=row.speedExpectedContext then return false end
+    local o,g=owner()
+    local form=statContext()
+    local currentOwner,currentGUID=owner()
+    if o and o==row.speedOwner and g==row.speedGUID and form==row.speedForm
+        and currentOwner==o and currentGUID==g and call(IsDualWielding)==true and speedReceiptCurrent(row) then
+        row.attackSpeedContext=context
+        return true
+    end
+end
+local function applyMixedSpeed(row)
+    local main,off,retained=row.speedCurrentMain,row.speedCurrentOff,row.speedRetained
+    local m=main and speedSeconds(main) or speedSeconds(retained).."*"
+    local h=off and speedSeconds(off) or speedSeconds(retained).."*"
+    row.value=m.." / "..h.." s"
+    row.detail=main and "Main hand is current. Off hand marked * is last known; not a live measurement."
+        or "Off hand is current. Main hand marked * is last known; not a live measurement."
+    row.stale=true;row.speedMixedPending=nil;row.speedMixed=true
+end
+-- A mixed receipt can become invalid after another native stat reader or
+-- before a later layout-only repaint. Refresh only the ordinary speed
+-- tuple, never another inventory census or a guessed/cached hand.
+local function retireMixedSpeed(row)
+    row.speedMixed,row.speedMixedPending,row.attackSpeedContext=nil,nil,nil
+    local main,off
+    if plain(UnitAttackSpeed) then main,off=numbers(UnitAttackSpeed,"player") end
     main=main and main>0 and main or nil
     off=off and off>0 and off or nil
-    local dual=call(IsDualWielding)
+    local dual=plain(IsDualWielding) and call(IsDualWielding)
     if dual~=true then off=nil end
-    local context=attackSpeedEquipment(dual)
-    local row={key=attackSpeedKey,label=fallbackLabel(attackSpeedKey),available=true,
-        attackSpeedContext=context}
-    local seconds=function(v)return v and ("%.2f"):format(v) or "—" end
+    row.stale=nil;row.attackSpeedProof=nil;row.attackSpeedComplete=nil
     if main or off then
-        row.value=seconds(main)..(dual==true and (" / "..seconds(off)) or "").." s"
+        row.value=speedSeconds(main)..(dual==true and (" / "..speedSeconds(off)) or "").." s"
         row.detail=dual==true and "Current main-hand / off-hand attack intervals in seconds."
             or "Current main-hand attack interval in seconds."
         if dual==true and (not main or not off) then row.detail=row.detail.." — means unavailable." end
+    else
+        row.value="—";row.detail="Attack speed is not currently readable.";row.stale=true
+    end
+end
+local function attackSpeedRow(prior)
+    local speedProvider,dualProvider,gearProvider=UnitAttackSpeed,IsDualWielding,GetInventoryItemID
+    local formProvider,slotProvider=GetShapeshiftFormID,GetShapeshiftForm
+    if not plain(speedProvider) or type(speedProvider)~="function" then return end
+    local speedGearEpoch,speedFormEpoch=UI.gearEpoch or 0,UI.speedFormEpoch or 0
+    local main,off=numbers(speedProvider,"player")
+    main=main and main>0 and main or nil
+    off=off and off>0 and off or nil
+    local dual=call(dualProvider)
+    if dual~=true then off=nil end
+    local last=prior and prior[attackSpeedKey]
+    local retained
+    if last and dual==true and (main or off) and (not main or not off) then
+        if main then retained=last.attackSpeedOff else retained=last.attackSpeedMain end
+    end
+    local pendingMixed=combatState()==true and number(retained) and retained>0 and last.attackSpeedContext
+        and speedReceiptCurrent(last)
+    local context
+    if not pendingMixed then context=attackSpeedEquipment(dual) end
+    local row={key=attackSpeedKey,label=fallbackLabel(attackSpeedKey),available=true,
+        attackSpeedContext=context}
+    if main or off then
+        row.value=speedSeconds(main)..(dual==true and (" / "..speedSeconds(off)) or "").." s"
+        row.detail=dual==true and "Current main-hand / off-hand attack intervals in seconds."
+            or "Current main-hand attack interval in seconds."
         row.attackSpeedComplete=main~=nil and (dual==false or dual==true and off~=nil)
+        if dual==true and (context or pendingMixed) and plain(dualProvider) and type(dualProvider)=="function"
+            and plain(gearProvider) and type(gearProvider)=="function" and plain(formProvider) and plain(slotProvider) then
+            row.attackSpeedProof=true
+            row.speedGearEpoch,row.speedFormEpoch=speedGearEpoch,speedFormEpoch
+            row.speedProvider,row.dualProvider,row.gearProvider=speedProvider,dualProvider,gearProvider
+            row.formProvider,row.slotProvider=formProvider,slotProvider
+            row.attackSpeedProof=speedReceiptCurrent(row)
+            if row.attackSpeedProof and row.attackSpeedComplete then
+                row.attackSpeedMain,row.attackSpeedOff=main,off
+            end
+        end
+        if dual==true and (not main or not off) then
+            row.detail=row.detail.." — means unavailable."
+            if pendingMixed and speedReceiptCurrent(row) then
+                row.speedOwner,row.speedGUID,row.speedForm=last.speedOwner,last.speedGUID,last.speedForm
+                row.speedExpectedContext=last.attackSpeedContext
+                row.speedCurrentMain,row.speedCurrentOff,row.speedRetained=main,off,retained
+                row.speedMixedPending=true
+            end
+        end
     else
         local last=prior and prior[attackSpeedKey]
         if context and last and last.attackSpeedContext==context and text(last.value) then
@@ -419,8 +511,13 @@ local function directValue(identifier,key)
     if detail=="percent" then return ("%.1f%%"):format(v),v end
     return text(call(BreakUpLargeNumbers,v)) or tostring(floor(v+.5)),v
 end
+-- Every formatter still receives fresh, independent label/value sinks.
+-- The setter has no per-sink closure state.
+local function setLayerText(self,v)
+    if plain(v) then self.value=v else self.value=nil;self.restricted=true end
+end
 local function layerText()
-    return {SetText=function(self,v) if plain(v) then self.value=v else self.value=nil;self.restricted=true end end,SetTextColor=noop}
+    return {SetText=setLayerText,SetTextColor=noop}
 end
 local function materialize(raw,identifier,id,readOnlyCombat,key)
     local name=text(field(raw,"labelText"))
@@ -521,7 +618,44 @@ end
 -- rows. If the live schema is damaged, restore only the exact same-form
 -- ordinary saved descriptors, replacing them with current readable native
 -- rows by key. New readable rows are never suppressed by the cached schema.
-local function combatRows(pane,schema)
+-- Forever 71619 CharacterStatsPaneScrollBoxMixin:UpdateStats appends
+-- this exact resistance section after every ordinary player category.
+-- A readable prefix without that section is not proof the native
+-- projection finished. Only a previously complete same-form schema
+-- (supplied by statPrior) may supplement that incomplete projection.
+local resistanceTail={"Arcane","Fire","Frost","Nature","Shadow"}
+local function completeResistanceTail(rows)
+    if type(rows)~="table" or #rows<6 or #rows>MAX_STATS then return false end
+    local n=#rows
+    local header=field(rows,n-5)
+    if field(header,"isHeader")~=true or not text(field(header,"name")) then return false end
+    for i,school in ipairs(resistanceTail) do
+        local row=field(rows,n-5+i)
+        if field(row,"isHeader")~=false or field(row,"atlas")~="UI-Character-Info-Resistance-"..school then return false end
+    end
+    return true
+end
+-- Capture only public ordinary equipped slot IDs; a readable nil is
+-- empty and an opaque, failed or malformed result proves nothing.
+-- Revalidate only the new prefix recovery path, not every paint.
+local function prefixGearSignature()
+    local fn=GetInventoryItemID
+    if not plain(fn) or type(fn)~="function" then return end
+    local parts={}
+    for slot=1,19 do
+        local ok,item=pcall(fn,"player",slot)
+        if not ok or not plain(item) or item~=nil and (not number(item) or item<=0 or item%1~=0) then return end
+        parts[slot]=item and tostring(item) or "-"
+    end
+    if plain(GetInventoryItemID) and rawequal(fn,GetInventoryItemID) then return table.concat(parts,":"),fn end
+end
+local function prefixGearCurrent(proof)
+    if not proof or proof.epoch~=(UI.gearEpoch or 0) or not plain(GetInventoryItemID)
+        or not rawequal(proof.provider,GetInventoryItemID) then return false end
+    local signature,provider=prefixGearSignature()
+    return signature~=nil and signature==proof.signature and provider==proof.provider and proof.epoch==(UI.gearEpoch or 0)
+end
+local function combatRows(pane,schema,schemaGear)
     local rows=field(pane,"elementData")
     if type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return schema end
     local valid,index,seen={}, {}, {}
@@ -539,7 +673,14 @@ local function combatRows(pane,schema)
             else damaged=true end
         else damaged=true end
     end
-    if not damaged then return rows end
+    local prefixProof
+    if not damaged then
+        local version,build=call(GetBuildInfo)
+        if version~="1.60.1" or tonumber(build)~=71619
+            or not completeResistanceTail(schema) or completeResistanceTail(rows)
+            or not prefixGearCurrent(schemaGear) then return rows end
+        prefixProof=schemaGear
+    end
     if type(schema)~="table" or #schema==0 then return valid end
     local merged,used={},{}
     for _,raw in ipairs(schema) do
@@ -565,12 +706,14 @@ local function combatRows(pane,schema)
             end
         end
     end
-    return merged
+    return merged,prefixProof,prefixProof and rows
 end
 -- Native UpdateStats has applied official class/form/rating visibility. Build
 -- a display-only list from its rows and leave its ScrollBox data provider alone.
-local function readNative(pane,readOnlyCombat,prior,schema)
-    local rows=readOnlyCombat and combatRows(pane,schema) or field(pane,"elementData")
+local function readNative(pane,readOnlyCombat,prior,schema,schemaGear)
+    local rows,prefixProof,prefixRaw
+    if readOnlyCombat then rows,prefixProof,prefixRaw=combatRows(pane,schema,schemaGear) end
+    if not rows then rows=field(pane,"elementData") end
     if type(rows)~="table" or #rows==0 or #rows>MAX_STATS then return end
     local groups,index,activeGroup,found={},{},nil,0
     local genericHit
@@ -718,7 +861,7 @@ local function readNative(pane,readOnlyCombat,prior,schema)
             end
         end
     end
-    return groups,index,found,retry
+    return groups,index,found,retry,prefixProof,prefixRaw
 end
 
 local function rect(parent,layer,color)
@@ -898,7 +1041,7 @@ end
 -- Volatile per-character history. Cache only the positively matching
 -- form/resource/spec context; a value from another form is not a
 -- valid last-known measurement for the current form.
-local function statContext()
+statContext=function()
     local _,class=call(UnitClass,"player")
     if not text(class) then return end
     -- A stance-bar index and a form ID are distinct namespaces.
@@ -950,7 +1093,7 @@ local function statPrior(o,g)
     if not (h and h.owner==o and h.guid==g) then return end
     local form=statContext()
     local current=form and h.forms[form]
-    if current then return current.rows,current.schema end
+    if current then return current.rows,current.schema,current.schemaGear end
 end
 local function rememberReadableStats(o,g,index,schema)
     if combatState()~=false or type(index)~="table" then return end
@@ -967,13 +1110,50 @@ local function rememberReadableStats(o,g,index,schema)
     for key,r in pairs(index) do
         local label,value=text(r.label),text(r.value)
         if r.available and not r.stale and label and value and value~="—" then
-            if key~=attackSpeedKey then snap.rows[key]={label=label,value=value}
+            local old=snap.rows[key]
+            -- History rows are immutable scalar snapshots. Preserve their
+            -- identity only when every retained field is unchanged.
+            if key~=attackSpeedKey then
+                if not old or old.label~=label or old.value~=value then
+                    snap.rows[key]={label=label,value=value}
+                end
             elseif r.attackSpeedComplete and r.attackSpeedContext then
-                snap.rows[key]={label=label,value=value,attackSpeedContext=r.attackSpeedContext}
+                local pair=number(r.attackSpeedMain) and number(r.attackSpeedOff) and speedReceiptCurrent(r)
+                if not old or old.label~=label or old.value~=value
+                    or old.attackSpeedContext~=r.attackSpeedContext
+                    or pair and (old.attackSpeedMain~=r.attackSpeedMain or old.attackSpeedOff~=r.attackSpeedOff
+                        or old.speedOwner~=o or old.speedGUID~=g or old.speedForm~=form or not speedReceiptCurrent(old)) then
+                    local entry={label=label,value=value,attackSpeedContext=r.attackSpeedContext}
+                    if pair then
+                        entry.attackSpeedMain,entry.attackSpeedOff=r.attackSpeedMain,r.attackSpeedOff
+                        entry.attackSpeedProof=true
+                        entry.speedGearEpoch,entry.speedFormEpoch=r.speedGearEpoch,r.speedFormEpoch
+                        entry.speedProvider,entry.dualProvider,entry.gearProvider=r.speedProvider,r.dualProvider,r.gearProvider
+                        entry.formProvider,entry.slotProvider=r.formProvider,r.slotProvider
+                        entry.speedOwner,entry.speedGUID,entry.speedForm=o,g,form
+                    end
+                    snap.rows[key]=entry
+                end
             end
         end
     end
-    if type(schema)=="table" and #schema>0 then snap.schema=schema end
+    if type(schema)=="table" and #schema>0 then
+        snap.schema,snap.schemaGear=schema,nil
+        if completeResistanceTail(schema) then
+            -- At most one public gear census per ordinary owner/equipment
+            -- epoch, even when frequent background stat events repaint.
+            local epoch=UI.gearEpoch or 0
+            if h.gearExaminedEpoch~=epoch then
+                h.gearExaminedEpoch,h.gearReceipt=epoch,nil
+                local signature,provider=prefixGearSignature()
+                local currentOwner,currentGuid=owner()
+                if signature and epoch==(UI.gearEpoch or 0) and currentOwner==o and currentGuid==g and statContext()==form then
+                    h.gearReceipt={epoch=epoch,signature=signature,provider=provider}
+                end
+            end
+            if h.gearReceipt and h.gearReceipt.epoch==epoch then snap.schemaGear=h.gearReceipt end
+        end
+    end
     if next(snap.rows) then h.latest=snap end
 end
 -- The native stock pane is not initialized, shown, refreshed or touched.
@@ -2552,6 +2732,13 @@ local function repaintCombatReadonly()
     if not (p and UI.groups and o==UI.owner and g==UI.guid and panelAllowed(p)) then return false end
     local w,h=panelBounds(p)
     if not (w and h and w>=158 and h>=177) or not setPanelBounds(p,w,h,false,false) then return false end
+    local speed=UI.index and UI.index[attackSpeedKey]
+    if speed and (speed.speedMixed or speed.speedMixedPending) then
+        if not mixedSpeedCurrent(speed) then retireMixedSpeed(speed)
+        elseif speed.speedMixedPending then applyMixedSpeed(speed) end
+        local currentOwner,currentGUID=readonlyCombatPane()
+        if currentOwner~=o or currentGUID~=g then return false end
+    end
     local scale=settingScale("characterStatsTextScale",100,160)
     local density=settingScale("characterStatsLayoutScale",85,150)
     local lower=UI.panels and UI.panels.below
@@ -2697,8 +2884,24 @@ local function showCombatReadonly()
         resetScroll()
     end
     local context=statContext()
-    local prior,schema=statPrior(o,g)
-    local groups,index,live=readNative(pane,true,prior,schema)
+    local prior,schema,schemaGear=statPrior(o,g)
+    local groups,index,live,_,prefixProof,prefixRaw=readNative(pane,true,prior,schema,schemaGear)
+    if prefixProof then
+        local currentOwner,currentGuid,currentPane=readonlyCombatPane()
+        if currentOwner~=o or currentGuid~=g or currentPane~=pane then return false end
+        local currentContext=statContext()
+        local currentRaw=field(pane,"elementData")
+        if currentContext~=context or prefixProof.epoch~=(UI.gearEpoch or 0)
+            or not plain(GetInventoryItemID) or not rawequal(prefixProof.provider,GetInventoryItemID)
+            or not rawequal(prefixRaw,currentRaw) or completeResistanceTail(currentRaw) then
+            -- An ordinary read can dispatch equipment/form/native updates.
+            -- Retire the exact old supplement before painting it. A fresh
+            -- ordinary native projection needs no stale schema or values.
+            groups,index,live=readNative(pane,true,nil)
+            if not groups then return false end
+            context=currentContext
+        end
+    end
     -- A same-character, same-form ordinary backup schema is valid for
     -- display only when the first native open has not yet populated it.
     if not groups and type(schema)=="table" then groups,index,live=readNative({elementData=schema},true,prior) end
@@ -3031,6 +3234,7 @@ event=function(_,ev,name,ok)
         return
     end
     if ev=="SKILL_LINES_CHANGED" or statEvents[ev] then
+        if ev=="PLAYER_EQUIPMENT_CHANGED" then UI.gearEpoch=(UI.gearEpoch or 0)+1 end
         -- A weapon swap (including another copy of the same item ID)
         -- invalidates only this last-known statistic in every cached form.
         if ev=="PLAYER_EQUIPMENT_CHANGED" and (not number(name) or name==16 or name==17) then
@@ -3040,6 +3244,10 @@ event=function(_,ev,name,ok)
         end
         if ev:sub(1,5)=="UNIT_" or ev=="PLAYER_SPECIALIZATION_CHANGED" then
             if name~="player" then return end
+        end
+        if ev=="UPDATE_SHAPESHIFT_FORM" or ev=="UPDATE_SHAPESHIFT_FORMS" or ev=="PLAYER_SPECIALIZATION_CHANGED"
+            or ev=="ACTIVE_TALENT_GROUP_CHANGED" or ev=="PLAYER_TALENT_UPDATE" or ev=="UNIT_DISPLAYPOWER" then
+            UI.speedFormEpoch=(UI.speedFormEpoch or 0)+1
         end
         local combat=combatState()
         if combat==false then

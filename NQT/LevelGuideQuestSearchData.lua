@@ -2237,6 +2237,16 @@ local currentUnknownFactionObjects={
     [5068]={"Breastplate of Bloodthirst",175927,"Malyfous's Catalogue",1452,6102,3876,1,57,60,618,"ffffffffffffffff"},
 }
 local currentUnknownFactionOffers71619={
+    -- Exact current 71619 offer identities (not takes); NPC faction
+    -- not reported by the current Efficient Games source. CC BY 4.0.
+    -- SHA256 eab8a112a3899a29f2f5ec07f5aa9db5a8e2fbded64b7ca4dcf78d178d82849c.
+    -- Existing exact Alliance quest restrictions for Garek, both sides
+    -- for the signed Argent Dawn quests; no new faction/offer authority.
+    [717]={"Tremors of the Earth",2888,"Garek",1418,6188,5416,0,40,50,3,"ffffffffffffffff",1,6,1.0,{{2,4615,1},{2,4645,1},{2,4640,1}},1},
+    [732]={"Tremors of the Earth",2888,"Garek",1418,6188,5416,0,40,43,3,"ffffffffffffffff",0,5,1.0,{{2,4640,1}},1},
+    [5264]={"Lord Maxwell Tyrosus",11039,"Duke Nicholas Zverenhoff",1423,7155,4997,0,55,60,139,"ffffffffffffffff",1,5,1.0,{},0},
+    [5265]={"The Argent Hold",11034,"Lord Maxwell Tyrosus",1423,7186,4847,0,55,60,139,"ffffffffffffffff",1,7,1.0,{},0},
+    [5211]={"Defenders of Darrowshire",11063,"Carlin Redpath",1423,7170,5014,0,50,55,139,"ffffffffffffffff",0,5,1.0,{{3,0,15}},0},
     [1222]={"Stinky's Escape",4880,"\"Stinky\" Ignatz",1445,4686,1765,1,30,37,15,"55155555b1354c4d",0,5,1.0},
 }
 function AT.GetCurrentQuestSearchPassiveOffer(q,object)
@@ -2260,6 +2270,19 @@ function AT.GetCurrentQuestSearchPassiveOffer(q,object)
         and field(d,3)==w[10] and field(d,5)==w[11] and allows(q,side)==true
         and call(AT.QuestCatalogRaceAllows,w[11],nil,side)==true
         and (epoch==71542 or field(d,4)==w[12] and field(d,6)==w[13] and field(d,7)==w[14] and field(d,8)==0)) then return end
+    if epoch==71619 and w[15] then
+        if w[16]~=0 and w[16]~=side then return end
+        local work=field(d,10)
+        if type(work)~="table" or #work~=#w[15] then return end
+        local count=0
+        for k in pairs(work) do if not id(k) or k>#w[15] then return end;count=count+1 end
+        if count~=#w[15] then return end
+        for i,o in ipairs(w[15]) do
+            local row=field(work,i)
+            if type(row)~="table" or #row~=3 then return end
+            for j=1,3 do if field(row,j)~=o[j] then return end end
+        end
+    end
     local function absent(t,k)
         return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
     end
@@ -2279,7 +2302,7 @@ function AT.GetCurrentQuestSearchPassiveOffer(q,object)
         and player()==owner and rawequal(AT.char,character) and call(UnitFactionGroup,"player")==faction) then return end
     -- side identifies the viewing character, NOT the actor's faction.
     return {quest=q,title=w[1],actor=w[2],name=w[3],map=map,x=x,y=y,area=name,side=side,owner=owner,character=character,
-        recordedPassiveOffer=true,unknownActorFaction=true,object=object==true and w[2] or nil}
+        recordedPassiveOffer=true,unknownActorFaction=true,knownQuestFaction=epoch==71619 and w[15]~=nil or nil,object=object==true and w[2] or nil}
 end
 local currentContactWitnesses={}
 currentContactWitness=function(q)
@@ -2321,6 +2344,337 @@ function AT.MatchCurrentNativeOfferContact(q,map,x,y,side,opposing,actor,require
     return contact.name,contact.actor
 end
 
+-- The exact current raw associated item is carried, not used to start the
+-- quest. The existing typed contact is separately corroborated by the
+-- published Forever quest records. Retain a passive recorded location only:
+-- no ordinary giver choice, offer availability or route/pin authority.
+-- https://foreverquestlog.com/quests/59/
+-- https://foreverquestlog.com/quests/71/
+local suppliedElwynnContacts71619={
+    [59]={748,240,"Marshal Dughan",4216,6602,1,0,"Cloth and Leather Armor"},
+    [71]={735,56,"Rolf's corpse",7990,5565,0,1,"Report to Thomas"},
+}
+local function suppliedElwynnContact(q,row,data,side,db,item,preview)
+    local w=suppliedElwynnContacts71619[q]
+    if not (w and data.owner and type(AT.char)=="table" and call(GetLocale)=="enUS"
+        and type(GetBuildInfo)=="function") then return end
+    local ok,version,b=pcall(GetBuildInfo)
+    if not (ok and plain(version) and plain(b) and version=="1.60.1" and (b==71619 or b=="71619")) then return end
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    local signature={7,10,12,0,"ffffffffffffffff",2,1,0,w[8]}
+    for i=1,9 do if field(d,i)~=signature[i] then return end end
+    local work=field(d,10)
+    local objective=field(work,1)
+    if not (type(work)=="table" and #work==1 and type(objective)=="table" and #objective==3
+        and field(objective,1)==2 and field(objective,2)==w[1] and field(objective,3)==1
+        and field(row,"title")==w[8] and field(row,"level")==10 and data.previewMap==1429) then return end
+    local function absent(t,k)
+        return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
+    end
+    local sources=field(item,2)
+    if not (field(item,1)==w[1] and type(sources)=="table" and next(sources)==nil
+        and absent(item,3) and absent(field(db,"ItemStarterWitnesses"),q)
+        and absent(AT.LiveOnlyItemStarterWitnesses,w[1]) and absent(AT.LevelGuideWorldStartAreas,q)
+        and absent(field(db,"QuestSearchTradeCampEvidence"),q)
+        and absent(AT.ForeverObservedOfferContacts,q) and absent(field(db,"Starts"),q)
+        and absent(field(db,"ClassicStarts"),q)) then return end
+    local count=0
+    for _,set in ipairs({AT.LevelGuideQuestGivers or false,AT.LevelGuideMoreOffers or false}) do
+        if not plain(set) or type(set)~="table"then return end
+        local src=field(set,q)
+        if not plain(set[q]) or src~=nil and type(src)~="table" then return end
+        for _,v in ipairs(src or {}) do
+            if not plain(v) or type(v)~="table" then return end
+            local kind=field(v,7)
+            if not plain(v[7]) or (w[7]==1 and kind~=1 or w[7]==0 and kind~=0 and kind~=nil)
+                or field(v,1)~=1429 or field(v,2)~=w[4]/10000 or field(v,3)~=w[5]/10000
+                or field(v,4)~=w[6] or field(v,5)~=w[2] or field(v,6)~=w[3] then return end
+            count=count+1
+        end
+    end
+    if count~=(q==59 and 2 or 1) then return end
+    if side~=1 then data.reason="restricted";return true end
+    data.reason=w[7]==1 and "object" or "missing"
+    if preview==true then
+        local info=call(C_Map and C_Map.GetMapInfo,1429)
+        local area=caption(field(info,"name"))
+        if area and field(info,"mapID")==1429 and field(info,"parentMapID")==1415 and field(info,"mapType")==3 then
+            local contact={quest=q,map=1429,x=w[4]/10000,y=w[5]/10000,name=w[3],area=area,
+                owner=data.owner,character=AT.char,side=side,suppliedContact=true}
+            if w[7]==1 then contact.object=w[2];data.objectPreview=contact
+            else contact.actor=w[2];data.npcOfferPreview=contact end
+        end
+    end
+    return true
+end
+
+-- Current observed offer contact: Theldurin offered this exact quest.
+-- Efficient Games EG Live Link CC BY 4.0, 1.60.1.71619 NPC observations,
+-- SHA256 eab8a112a3899a29f2f5ec07f5aa9db5a8e2fbded64b7ca4dcf78d178d82849c.
+-- Quest #727 gives Sigil of the Hammer on acceptance; it is not a starter.
+-- https://foreverquestlog.com/quests/727/
+-- https://warcrafthub.com/forever/quest/727-to-ironforge-for-yagyins-digest
+-- The sample is an approximate recorded interaction area, not a live
+-- offer, exact active NPC position or map-pin/route authorization.
+local function suppliedBadlandsContact(q,row,data,side,db,item,preview)
+    if q~=727 or not data.owner or type(AT.char)~="table" or call(GetLocale)~="enUS"
+        or type(GetBuildInfo)~="function" then return end
+    local ok,version,b=pcall(GetBuildInfo)
+    if not (ok and plain(version) and plain(b) and version=="1.60.1" and (b==71619 or b=="71619")) then return end
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    local signature={30,40,3,0,"55155555b1354c4d",2,1,0,"To Ironforge for Yagyin's Digest"}
+    for i=1,9 do if field(d,i)~=signature[i] then return end end
+    local work=field(d,10)
+    local objective=field(work,1)
+    if not (type(work)=="table" and #work==1 and type(objective)=="table" and #objective==3
+        and field(objective,1)==2 and field(objective,2)==4648 and field(objective,3)==1
+        and field(row,"title")==signature[9] and field(row,"level")==40 and data.previewMap==1418) then return end
+    local function absent(t,k)
+        return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
+    end
+    local sources=field(item,2)
+    if not (field(item,1)==4648 and type(sources)=="table" and next(sources)==nil
+        and absent(item,3) and absent(field(db,"ItemStarterWitnesses"),q)
+        and absent(AT.LiveOnlyItemStarterWitnesses,4648) and absent(AT.LevelGuideWorldStartAreas,q)
+        and absent(field(db,"QuestSearchTradeCampEvidence"),q)
+        and absent(AT.ForeverObservedOfferContacts,q) and absent(field(db,"Starts"),q)
+        and absent(field(db,"ClassicStarts"),q) and absent(AT.LevelGuideQuestGivers,q)
+        and absent(AT.LevelGuideMoreOffers,q)) then return end
+    if side~=1 then data.reason="restricted";return true end
+    data.reason="missing"
+    if preview==true then
+        local info=call(C_Map and C_Map.GetMapInfo,1418)
+        local area=caption(field(info,"name"))
+        if area and field(info,"mapID")==1418 and field(info,"parentMapID")==1415 and field(info,"mapType")==3 then
+            data.npcOfferPreview={quest=q,map=1418,x=.5123,y=.7662,name="Theldurin the Lost",area=area,
+                actor=2785,owner=data.owner,character=AT.char,side=side,suppliedContact=true}
+        end
+    end
+    return true
+end
+
+-- Exact 71619 observed NPC offers and provided-item roles: the quest
+-- source item is handed out on acceptance, not a pickup item. Preserve
+-- passive recorded contact only, no current offer, route or pin.
+-- Efficient Games EG Link CC BY 4.0 current NPC SHA eab8a112a3899a29f2f5ec07f5aa9db5a8e2fbded64b7ca4dcf78d178d82849c;
+-- raw quest SHA 9dd84094ea7ad4b9d9e1ab779e3b4811ce177de8e8ce80f1652b0bf6a928df9b.
+-- #78830 is the NPC follow-up, distinct from the actual item-start #78823.
+-- https://questing.wiki/wow-forever/quests/78830/
+-- https://efficient.games/wowf/quests/id8995
+-- https://foreverquestlog.com/quests/95219/
+local suppliedCurrentNPC71619={
+    [78830]={211272,715,1434,"Hemet Nesingwary","Stranglethorn Vale",0,1418,2,false,{26,40,3,0,"ffffffffffffffff",6,1.0,0,"Terror of the Desert Skies"},{{2,211293,1}},3568,1079},
+    [8995]={22056,16033,1428,"Bodley","Burning Steppes",0,nil,0,true,{58,60,1583,81,"ffffffffffffffff",7,1.0,0,"Mea Culpa, Lord Valthalak"},{{1,16042,1},{2,22048,1}},3227,2592},
+    [95219]={276068,255897,2548,"Friz Frazzlespark","Riverglades",1,2548,0,false,{40,41,16591,0,"55155555b1354c4d",1,1.0,0,"From Port to Port"},{},7715,5287},
+}
+local function suppliedCurrentNPCContact(q,row,data,side,db,item,preview)
+    local w=suppliedCurrentNPC71619[q]
+    if not (w and data.owner and plain(AT.char) and type(AT.char)=="table"
+        and call(GetLocale)=="enUS" and type(GetBuildInfo)=="function") then return end
+    local ok,version,b=pcall(GetBuildInfo)
+    if not (ok and plain(version) and plain(b) and version=="1.60.1" and (b==71619 or b=="71619")) then return end
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    for i=1,9 do if field(d,i)~=w[10][i] then return end end
+    local work=field(d,10)
+    if not (type(work)=="table" and #work==#w[11] and field(row,"title")==w[10][9]
+        and field(row,"level")==w[10][2] and data.previewMap==w[7]) then return end
+    for i,o in ipairs(w[11]) do
+        local v=field(work,i)
+        if type(v)~="table" or #v~=3 then return end
+        for j=1,3 do if field(v,j)~=o[j] then return end end
+    end
+    local function absent(t,k)
+        return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
+    end
+    local sources=field(item,2)
+    local origin=field(field(AT.ForeverQuestItemOrigins,w[1]),q)
+    if not (origin==2 and field(item,1)==w[1] and type(sources)=="table" and next(sources)==nil
+        and absent(item,3) and absent(field(db,"ItemStarterWitnesses"),q)
+        and absent(AT.LiveOnlyItemStarterWitnesses,w[1]) and absent(AT.LevelGuideWorldStartAreas,q)
+        and absent(field(db,"QuestSearchTradeCampEvidence"),q)
+        and absent(AT.ForeverObservedOfferContacts,q) and absent(AT.ForeverSourceLinkedQuestStarters,q)
+        and absent(field(db,"Starts"),q) and absent(field(db,"ClassicStarts"),q)) then return end
+    if w[9] then
+        local uses=field(AT.ForeverProvidedQuestUses,q)
+        local use=field(uses,1)
+        if not (type(uses)=="table" and #uses==1 and type(use)=="table" and #use==2
+            and field(use,1)==w[1] and field(use,2)==27202) then return end
+    elseif not absent(AT.ForeverProvidedQuestUses,q) then return end
+    local count=0
+    for _,set in ipairs({AT.LevelGuideQuestGivers or false,AT.LevelGuideMoreOffers or false}) do
+        if not plain(set) or type(set)~="table" then return end
+        local old=field(set,q)
+        if not plain(set[q]) or old~=nil and type(old)~="table" then return end
+        for _,v in ipairs(old or {}) do
+            if q~=78830 or not plain(v) or type(v)~="table" or not plain(v[7]) or (v[7]~=nil and v[7]~=0)
+                or field(v,1)~=1434 or field(v,2)~=.3571 or field(v,3)~=.1081
+                or field(v,4)~=0 or field(v,5)~=715 or field(v,6)~="Hemet Nesingwary" then return end
+            count=count+1
+        end
+    end
+    if count~=w[8] then return end
+    if w[6]~=0 and side~=w[6] then data.reason="restricted";return true end
+    data.reason="missing"
+    if preview==true then
+        local info=call(C_Map and C_Map.GetMapInfo,w[3])
+        local area=caption(field(info,"name"))
+        if area==w[5] and field(info,"mapID")==w[3] and field(info,"parentMapID")==1415 and field(info,"mapType")==3 then
+            data.npcOfferPreview={quest=q,map=w[3],x=w[12]/10000,y=w[13]/10000,name=w[4],area=area,
+                actor=w[2],owner=data.owner,character=AT.char,side=side,suppliedContact=true,
+                unknownActorFaction=true,knownQuestFaction=true}
+        end
+    end
+    return true
+end
+
+-- Source-checked older authored contacts, not fresh native NPC observations.
+-- Current raw quest identities from Efficient Games EG Link CC BY 4.0 71619,
+-- SHA 9dd84094ea7ad4b9d9e1ab779e3b4811ce177de8e8ce80f1652b0bf6a928df9b.
+-- NPC and provided-on-acceptance facts independently cross-checked against
+-- foreverquestlog.com/quests/<questID>/ and /npcs/<actorID>/ (70938).
+-- Retain original approximate map coordinates only; never offer, pin or route.
+local suppliedRecordedNPC71619={
+    [5361]={13507,10537,1441,4569,5091,2,"Cliffwatcher Longhorn","Thousand Needles","Cliffwatcher Longhorn",false,false,1414,{32,35,400,0,"ffffffffffffffff",4,1.0,0,"Family Tree"},{{2,13507,1}}},
+    [94737]={265810,257058,2548,6697,1731,2,"Gobam","Riverglades","Gobam",false,false,1415,{36,41,16591,0,"aa2aaaaa4e0ab3b2",1,1.0,0,"A Treat for a Friend"},{}},
+    [553]={3710,2429,1424,6381,1978,2,"Novice Thaivand","Hillsbrad Foothills","Novice Thaivand",false,false,1415,{29,33,267,0,"ffffffffffffffff",6,1.0,0,"Helcular's Revenge"},{{3,0,1},{3,0,1},{3,0,1},{2,3710,1}}},
+    [94873]={257685,5412,1443,5625,5957,2,"Gurda Wildmane","Desolace","Gurda Wildmane",false,false,1414,{30,45,405,0,"ffffffffffffffff",1,1.0,0,"Buying Friendship: Gelkis"},{{2,257685,1}}},
+    [1136]={5838,3441,1456,6144,8080,2,"Melor Stonehoof","Thunder Bluff","Melor Stonehoof",false,false,1414,{26,37,1638,0,"ffffffffffffffff",7,1.0,0,"Frostmaw"},{{2,5811,1}}},
+    [95163]={268521,256728,2548,7072,2822,2,"Na'zok","Riverglades","Na'zok",false,false,1415,{38,40,16591,0,"aa2aaaaa4e0ab3b2",5,1.0,0,"Drive Them Back"},{{1,266883,10},{2,268521,1}}},
+    [2987]={9466,8021,1444,7565,4430,2,"Orwin Gizzmick","Feralas","Orwin Gizzmick",false,false,1414,{38,43,357,0,"ffffffffffffffff",5,1.0,0,"Gordunni Cobalt"},{{2,9463,12},{2,9466,1}}},
+    [5581]={14547,11624,1443,2576,6830,2,"Taiga Wisemane","Desolace","Taiga Wisemane",false,false,1414,{32,38,405,0,"ffffffffffffffff",6,1.0,0,"Portals of the Legion"},{{1,11937,6},{2,14547,1}}},
+    [95147]={263931,260026,2548,2361,6778,1,"Scout Bolain","Riverglades","Scout Bolain",false,false,1415,{36,37,16591,0,"55155555b1354c4d",1,1.0,0,"The Lost Scout"},{}},
+    [96105]={271779,258031,2548,6052,4798,2,"Neza Bloodsnout","Riverglades","Neza Bloodsnout",false,1289490,1415,{36,41,16591,1,"aa2aaaaa4e0ab3b2",5,1.0,0,"King of the Wild Plains"},{{2,281052,1},{2,271779,1}}},
+    [95148]={268421,259353,2548,3956,7471,1,"Cedric Dalton","Riverglades","Cedric Dalton",false,false,1415,{36,37,16591,0,"55155555b1354c4d",1,1.0,0,"Southern Watch Gnoll Report"},{}},
+    [94481]={265066,256655,2548,5865,4471,2,"Gorg","Riverglades","Gorg",false,false,1415,{36,38,16591,0,"aa2aaaaa4e0ab3b2",4,1.0,0,"A Serving of Strength"},{{1,256749,8}}},
+    [95986]={271779,259352,2548,5956,6397,1,"Watcher Cornelius","Riverglades","Watcher Cornelius",false,1289490,1415,{36,41,16591,1,"55155555b1354c4d",5,1.0,0,"King of the Wild Plains"},{{2,281052,1},{2,271779,1}}},
+    [5381]={14523,11624,1443,2576,6830,2,"Taiga Wisemane","Desolace","Taiga Wisemane",false,false,1414,{32,38,405,0,"ffffffffffffffff",5,1.0,0,"Hand of Iruxos"},{{2,13542,1},{2,14523,1}}},
+    [1435]={6436,4498,1443,5224,5358,2,"Maurin Bonesplitter","Desolace","Maurin Bonesplitter",false,false,1414,{25,33,405,0,"ffffffffffffffff",5,1.0,0,"The Burning of Spirits"},{{2,6436,1},{2,6435,15}}},
+    [5441]={16114,11378,1411,4463,6866,2,"Foreman Thazz'ril","Durotar","Foreman Thazz'ril",false,false,1414,{3,4,363,0,"ffffffffffffffff",6,1.0,0,"Lazy Peons"},{{1,10556,5},{2,16114,1}}},
+    [2118]={7586,3701,1439,3880,4343,1,"Tharnariun Treetender","Darkshore","타나리운 트리텐더",false,false,1414,{10,14,148,0,"ffffffffffffffff",5,1.0,0,"Plagued Lands"},{{3,0,1}}},
+    [4762]={12350,3649,1439,3742,4020,1,"Thundris Windweaver","Darkshore","툰드리스 윈드위버",false,false,1414,{11,15,148,0,"ffffffffffffffff",4,1.0,0,"The Cliffspring River"},{{2,12349,1}}},
+    [868]={5059,3428,1413,5110,2964,2,"Korran","The Barrens","Korran",false,false,1414,{17,22,17,0,"ffffffffffffffff",5,1.0,0,"Egg Hunt"},{{2,5058,12}}},
+    [877]={5068,3448,1413,5222,3195,2,"Tonga Runetotem","The Barrens","Tonga Runetotem",false,false,1414,{10,16,17,0,"ffffffffffffffff",5,1.0,0,"The Stagnant Oasis"},{{3,0,1}}},
+    [929]={5619,3515,1438,5619,6168,1,"Corithras Moonrage","Teldrassil","Corithras Moonrage",false,false,1414,{1,5,141,0,"ffffffffffffffff",4,1.0,0,"Crown of the Earth"},{{2,5639,1}}},
+    [4812]={14338,2930,1439,3769,4345,1,"Sentinel Glynda Nal'Shea","Darkshore","Sentinel Glynda Nal'Shea",false,false,1414,{12,14,148,0,"ffffffffffffffff",3,1.0,0,"As Water Cascades"},{{2,14339,1}}},
+    [1492]={6462,3390,1413,5148,3019,2,"Apothecary Helbrim","The Barrens","Apothecary Helbrim",false,false,1414,{9,11,17,0,"ffffffffffffffff",3,1.0,0,"Wharfmaster Dizzywig"},{{2,6462,1}}},
+    [6381]={16208,11864,1442,4739,5853,2,"Tammra Windfield","Stonetalon Mountains","Tammra Windfield",false,false,1414,{17,25,406,0,"ffffffffffffffff",5,1.0,0,"New Life"},{{3,0,10},{2,16208,1}}},
+    [6621]={16972,12757,1440,1186,3455,2,"Karang Amakkar","Ashenvale","Karang Amakkar",false,20737,1414,{21,26,331,0,"ffffffffffffffff",6,1.0,0,"King of the Foulweald"},{{2,16976,1}}},
+    [2520]={8155,7313,1457,3644,8616,1,"Priestess A'moora","Darnassus","Priestess A'moora",false,false,1414,{5,12,1657,0,"ffffffffffffffff",5,1.0,0,"Sathrah's Sacrifice"},{}},
+    [5151]={12942,10941,1441,2141,3256,2,"Wizlo Bearingshiner","Thousand Needles","Wizlo Bearingshiner",false,17176,1414,{24,30,400,1,"ffffffffffffffff",6,1.0,0,"Hypercapacitor Gizmo"},{{2,12942,1},{2,12946,1}}},
+    [91772]={247970,248415,1429,5120,4092,1,"Tordrin Sternblade","Elwynn Forest","Tordrin Sternblade",false,false,1415,{1,4,9,0,"ffffffffffffffff",5,1.0,0,"Shhh! We're Hunting Kobolds"},{{3,0,6},{2,247970,1}}},
+    [91775]={279935,240,1429,4216,6602,1,"Marshal Dughan","Elwynn Forest","Marshal Dughan",false,false,1415,{1,6,12,1,"ffffffffffffffff",6,1.0,0,"Book Return"},{{2,248002,1},{2,248001,6}}},
+    [921]={5185,3514,1438,5909,3942,1,"Tenaron Stormgrip","Teldrassil","Tenaron Stormgrip",true,false,1414,{1,5,188,0,"ffffffffffffffff",4,1.0,0,"Crown of the Earth"},{{2,5184,1}}},
+    [928]={5186,3514,1438,5909,3942,1,"Tenaron Stormgrip","Teldrassil","Tenaron Stormgrip",true,false,1414,{1,5,188,0,"ffffffffffffffff",3,1.0,0,"Crown of the Earth"},{{2,5186,1}}},
+    [3522]={10642,8583,1438,6095,4199,1,"Dirania Silvershine","Teldrassil","Dirania Silvershine",true,false,1414,{2,4,188,0,"ffffffffffffffff",6,1.0,0,"Iverron's Antidote"},{{2,10642,1}}},
+}
+local function suppliedRecordedNPCContact(q,row,data,side,db,item,preview)
+    local w=suppliedRecordedNPC71619[q]
+    if not (w and data.owner and plain(AT.char) and type(AT.char)=="table"
+        and call(GetLocale)=="enUS" and type(GetBuildInfo)=="function") then return end
+    local ok,version,b=pcall(GetBuildInfo)
+    if not (ok and plain(version) and plain(b) and version=="1.60.1" and (b==71619 or b=="71619")) then return end
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    for i=1,9 do if field(d,i)~=w[13][i] then return end end
+    local work=field(d,10)
+    if not (type(work)=="table" and #work==#w[14] and field(row,"title")==w[13][9]
+        and field(row,"level")==w[13][2] and data.previewMap==w[3]) then return end
+    for i,o in ipairs(w[14]) do
+        local v=field(work,i)
+        if type(v)~="table" or #v~=3 then return end
+        for j=1,3 do if field(v,j)~=o[j] then return end end
+    end
+    local function absent(t,k)
+        return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
+    end
+    local sources=field(item,2)
+    if not (field(field(AT.ForeverQuestItemOrigins,w[1]),q)==2 and field(item,1)==w[1]
+        and type(sources)=="table" and next(sources)==nil
+        and absent(item,3) and absent(field(db,"ItemStarterWitnesses"),q)
+        and absent(AT.LiveOnlyItemStarterWitnesses,w[1]) and absent(AT.LevelGuideWorldStartAreas,q)
+        and absent(field(db,"QuestSearchTradeCampEvidence"),q)
+        and absent(AT.ForeverObservedOfferContacts,q) and absent(AT.ForeverSourceLinkedQuestStarters,q)
+        and absent(field(db,"Starts"),q) and absent(field(db,"ClassicStarts"),q)) then return end
+    if w[11] then
+        local uses=field(AT.ForeverProvidedQuestUses,q)
+        local use=field(uses,1)
+        if not (type(uses)=="table" and #uses==1 and type(use)=="table" and #use==2
+            and field(use,1)==w[1] and field(use,2)==w[11]) then return end
+    elseif not absent(AT.ForeverProvidedQuestUses,q) then return end
+    local function matches(set,name,secondary)
+        local rs=field(set,q)
+        if not (type(rs)=="table" and #rs==1) then return end
+        local r=field(rs,1)
+        return type(r)=="table" and field(r,1)==w[3] and field(r,2)==w[4]/10000
+            and field(r,3)==w[5]/10000 and field(r,4)==w[6] and field(r,5)==w[2] and field(r,6)==name
+            and plain(r[7]) and (secondary and r[7]==0 or not secondary and r[7]==nil)
+    end
+    if w[10] then
+        if not absent(AT.LevelGuideQuestGivers,q) then return end
+    elseif not matches(AT.LevelGuideQuestGivers,w[7],false) then return end
+    if not matches(AT.LevelGuideMoreOffers,w[9],true) then return end
+    if side~=w[6] then data.reason="restricted";return true end
+    data.reason="missing"
+    if preview==true then
+        local info=call(C_Map and C_Map.GetMapInfo,w[3])
+        local area=caption(field(info,"name"))
+        if area==w[8] and field(info,"mapID")==w[3] and field(info,"parentMapID")==w[12] and field(info,"mapType")==3 then
+            data.npcOfferPreview={quest=q,map=w[3],x=w[4]/10000,y=w[5]/10000,name=w[7],area=area,
+                actor=w[2],owner=data.owner,character=AT.char,side=side,suppliedContact=true,
+                recordedAuthoredContact=true,knownQuestFaction=true}
+        end
+    end
+    return true
+end
+
+-- q1052: the letter is supplied on acceptance, not a quest starter.
+-- Preserve only the already authored 71542 observed Brother Anton pickup;
+-- 71619 independently confirms the quest identity, item role and delivery
+-- objective. Current Raleigh observation is the turn-in, not the pickup.
+-- https://questing.wiki/wow-forever/quests/1052/
+-- https://forg.gg/en/forever/quest/1052
+-- Never promote an older recorded contact into a native offer or route.
+local function suppliedScarletDeliveryContact(q,row,data,side,db,item,preview)
+    if q~=1052 or not (data.owner and plain(AT.char) and type(AT.char)=="table"
+        and call(GetLocale)=="enUS" and type(GetBuildInfo)=="function") then return end
+    local ok,version,b=pcall(GetBuildInfo)
+    if not (ok and plain(version) and plain(b) and version=="1.60.1" and (b==71619 or b=="71619")) then return end
+    local old=currentRecordedOffers[q]
+    local historical={"Down the Scarlet Path",1182,"Brother Anton",1,1443,6647,779,1,34,40,405,"ffffffffffffffff",5539}
+    for i,v in ipairs(historical) do if field(old,i)~=v then return end end
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    local signature={34,40,405,0,"ffffffffffffffff",3,1,0,"Down the Scarlet Path"}
+    for i,v in ipairs(signature) do if field(d,i)~=v then return end end
+    local work=field(d,10)
+    local objective=field(work,1)
+    if not (type(work)=="table" and #work==1 and type(objective)=="table" and #objective==3
+        and field(objective,1)==2 and field(objective,2)==5539 and field(objective,3)==1
+        and field(row,"title")==signature[9] and field(row,"level")==40 and data.previewMap==1443) then return end
+    local function absent(t,k)
+        return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
+    end
+    local sources=field(item,2)
+    if not (field(field(AT.ForeverQuestItemOrigins,5539),q)==2 and field(item,1)==5539
+        and type(sources)=="table" and next(sources)==nil and absent(item,3)
+        and absent(field(db,"ItemStarterWitnesses"),q) and absent(AT.LiveOnlyItemStarterWitnesses,5539)
+        and absent(AT.LevelGuideWorldStartAreas,q) and absent(field(db,"QuestSearchTradeCampEvidence"),q)
+        and absent(AT.ForeverObservedOfferContacts,q) and absent(AT.ForeverSourceLinkedQuestStarters,q)
+        and absent(field(db,"Starts"),q) and absent(field(db,"ClassicStarts"),q)
+        and absent(AT.ForeverProvidedQuestUses,q) and absent(AT.LevelGuideQuestGivers,q)
+        and absent(AT.LevelGuideMoreOffers,q)) then return end
+    if side~=1 then data.reason="restricted";return true end
+    data.reason="missing"
+    if preview==true then
+        local info=call(C_Map and C_Map.GetMapInfo,1443)
+        local area=caption(field(info,"name"))
+        if area=="Desolace" and field(info,"mapID")==1443 and field(info,"parentMapID")==1414 and field(info,"mapType")==3 then
+            data.npcOfferPreview={quest=q,map=1443,x=old[6]/10000,y=old[7]/10000,name=old[3],area=area,
+                actor=old[2],owner=data.owner,character=AT.char,side=side,suppliedContact=true,
+                recordedAuthoredContact=true,knownQuestFaction=true}
+        end
+    end
+    return true
+end
+
 function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContact,capturedWitness)
     local row=id(q) and build().byID[q]
     if not row then return end
@@ -2340,6 +2694,11 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
     end
 
     local item=field(AT.LevelGuideItemStarts,q)
+    if suppliedElwynnContact(q,row,data,side,db,item,includeObject) then return data end
+    if suppliedBadlandsContact(q,row,data,side,db,item,includeObject) then return data end
+    if suppliedCurrentNPCContact(q,row,data,side,db,item,includeObject) then return data end
+    if suppliedRecordedNPCContact(q,row,data,side,db,item,includeObject) then return data end
+    if suppliedScarletDeliveryContact(q,row,data,side,db,item,includeObject) then return data end
     if isSuppliedShoreObject(q,row,data,side,db,item) then
         data.reason="object"
         return data -- No map pin, coordinates, or current-offer authority.

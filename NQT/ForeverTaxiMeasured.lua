@@ -458,11 +458,12 @@ NQT.ForeverTaxiLegEstimates["71619"] = NQT.ForeverTaxiLegEstimates["71542"]
 
 -- Timer-only current completed arrivals; no pooled travel-route admission.
 -- Efficient Games (https://efficient.games), CC BY 4.0,
--- https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/flights.json
--- Git blob cccfc49b6ef3015c46f212095f07354812ad596b,
--- SHA256 bed476de73bcd4898b5987e5bcd1587eac1eb5b1c77ae6580b5a47bbb8ae1aad, Dec25 2026.
--- Each itinerary has an arrived sample at the exact final TaxiNodes world
--- within .1 yard. Other observed routes supply no completed duration.
+-- https://creativecommons.org/licenses/by/4.0/
+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/7ae4f66e7c4d73f371a40a4108e64f7e21739cb1/data/wowf/1.60.1.71619/flights.json
+-- Git blob 4d005bd6cc2bcdfe6e10aed9f093229846a57b3a,
+-- SHA256 02d7369b10e52ecddd13ca1c80e2abe207dc50e4856d247fe0e18dab5291c285, Dec26 2026.
+-- Adapted: verified ordered directed native hops and completed arrival
+-- within .1 yard at the exact destination; sample count, range and median.
 -- Rider faction/speed not known; do not apply a speed multiplier to samples.
 NQT.ForeverTaxiTimerSamples["71619"] = {
     ["11>13"] = { chain = "11>13", seconds = 141, rides = 1, low = 141, high = 141, pooled = true },
@@ -470,7 +471,7 @@ NQT.ForeverTaxiTimerSamples["71619"] = {
     ["11>21>70"] = { chain = "11>21>70", seconds = 388, rides = 2, low = 388, high = 388, pooled = true },
     ["11>68"] = { chain = "11>68", seconds = 262, rides = 2, low = 262, high = 262, pooled = true },
     ["14>6"] = { chain = "14>6", seconds = 206, rides = 1, low = 206, high = 206, pooled = true },
-    ["16>8"] = { chain = "16>8", seconds = 171, rides = 1, low = 171, high = 171, pooled = true },
+    ["16>8"] = { chain = "16>8", seconds = 171, rides = 2, low = 171, high = 171, pooled = true },
     ["19>2>6>7>14"] = { chain = "19>2>6>7>14", seconds = 650, rides = 1, low = 650, high = 650, pooled = true },
     ["21>56"] = { chain = "21>56", seconds = 281, rides = 1, low = 281, high = 281, pooled = true },
     ["23>40"] = { chain = "23>40", seconds = 417, rides = 1, low = 417, high = 417, pooled = true },
@@ -478,12 +479,12 @@ NQT.ForeverTaxiTimerSamples["71619"] = {
     ["23>55"] = { chain = "23>55", seconds = 229, rides = 1, low = 229, high = 229, pooled = true },
     ["23>61"] = { chain = "23>61", seconds = 89, rides = 1, low = 89, high = 89, pooled = true },
     ["2>12"] = { chain = "2>12", seconds = 117, rides = 1, low = 117, high = 117, pooled = true },
-    ["2>19"] = { chain = "2>19", seconds = 244, rides = 2, low = 244, high = 244, pooled = true },
+    ["2>19"] = { chain = "2>19", seconds = 244, rides = 3, low = 244, high = 245, pooled = true },
     ["2>5>3276"] = { chain = "2>5>3276", seconds = 245, rides = 2, low = 245, high = 245, pooled = true },
-    ["2>6"] = { chain = "2>6", seconds = 259, rides = 1, low = 259, high = 259, pooled = true },
+    ["2>6"] = { chain = "2>6", seconds = 259, rides = 2, low = 259, high = 259, pooled = true },
     ["2>6>7>14"] = { chain = "2>6>7>14", seconds = 444, rides = 1, low = 444, high = 444, pooled = true },
     ["2>6>7>16"] = { chain = "2>6>7>16", seconds = 450, rides = 1, low = 450, high = 450, pooled = true },
-    ["2>6>8"] = { chain = "2>6>8", seconds = 317, rides = 1, low = 317, high = 317, pooled = true },
+    ["2>6>8"] = { chain = "2>6>8", seconds = 317, rides = 2, low = 317, high = 317, pooled = true },
     ["3242>52>49>26"] = { chain = "3242>52>49>26", seconds = 233, rides = 1, low = 233, high = 233, pooled = true },
     ["39>32"] = { chain = "39>32", seconds = 154, rides = 1, low = 154, high = 154, pooled = true },
     ["42>72>79"] = { chain = "42>72>79", seconds = 222, rides = 1, low = 222, high = 222, pooled = true },
@@ -493,9 +494,72 @@ NQT.ForeverTaxiTimerSamples["71619"] = {
     ["69>53"] = { chain = "69>53", seconds = 142, rides = 2, low = 142, high = 142, pooled = true },
     ["69>53>44>23"] = { chain = "69>53>44>23", seconds = 397, rides = 1, low = 397, high = 397, pooled = true },
     ["69>53>44>25>29"] = { chain = "69>53>44>25>29", seconds = 599, rides = 1, low = 599, high = 599, pooled = true },
+    ["6>16"] = { chain = "6>16", seconds = 253, rides = 1, low = 253, high = 253, pooled = true },
     ["6>67"] = { chain = "6>67", seconds = 348, rides = 1, low = 348, high = 348, pooled = true },
-    ["6>8"] = { chain = "6>8", seconds = 101, rides = 1, low = 101, high = 101, pooled = true },
+    ["6>8"] = { chain = "6>8", seconds = 101, rides = 2, low = 101, high = 101, pooled = true },
     ["7>6>74"] = { chain = "7>6>74", seconds = 136, rides = 2, low = 136, high = 136, pooled = true },
-    ["80>32"] = { chain = "80>32", seconds = 105, rides = 1, low = 105, high = 105, pooled = true },
+    ["80>32"] = { chain = "80>32", seconds = 105, rides = 2, low = 105, high = 105, pooled = true },
     ["8>3276>5>12"] = { chain = "8>3276>5>12", seconds = 375, rides = 1, low = 375, high = 375, pooled = true },
+    ["8>6"] = { chain = "8>6", seconds = 109, rides = 1, low = 109, high = 109, pooled = true },
 }
+
+-- Compatible prior-build completed rides, timer-only (NOT current samples).
+-- Efficient Games (https://efficient.games), CC BY 4.0.
+-- https://creativecommons.org/licenses/by/4.0/
+-- https://github.com/JIVESCORP/eg-link-output-wowf/blob/7ae4f66e7c4d73f371a40a4108e64f7e21739cb1/data/wowf/1.60.1.71542/flights.json
+-- Blob 83e678e1af0ca6e7d09fcc3b7a7ba490c6ac3396, SHA256 bf30a3dcedef9967a29163162677a2d32b1f9f6465c062388c812967140fa58d.
+-- Adapted to unique directed ordered native itinerary, faction-compatible
+-- nodes, exact final arrivals within .1 yard, and consistent durations.
+-- Taxi topology exports for 71542 and 71619 are byte-identical; 11
+-- completed shared chains reproduce current medians within one second.
+-- Retain repeated consistent prior durations, or a single completed
+-- duration corroborated within one second of the nominal exact-path time.
+-- Rider speed/faction unreported; side below is native itinerary eligibility,
+-- NOT the sample rider. No factor scaling, current/own evidence takes priority.
+NQT.ForeverTaxiCompatibleTimerSamples = { ["71619"] = {
+    ["13>11"] = { chain = "13>11", side = "Horde", seconds = 139, rides = 2, low = 139, high = 139, pooled = true, sourceBuild = "71542" },
+    ["17>21>70"] = { chain = "17>21>70", side = "Horde", seconds = 345, rides = 1, low = 345, high = 345, pooled = true, sourceBuild = "71542" },
+    ["18>20"] = { chain = "18>20", side = "Horde", seconds = 102, rides = 1, low = 102, high = 102, pooled = true, sourceBuild = "71542" },
+    ["19>2>6>66"] = { chain = "19>2>6>66", side = "Alliance", seconds = 712, rides = 2, low = 712, high = 712, pooled = true, sourceBuild = "71542" },
+    ["20>18"] = { chain = "20>18", side = "Horde", seconds = 81, rides = 1, low = 81, high = 81, pooled = true, sourceBuild = "71542" },
+    ["20>56"] = { chain = "20>56", side = "Horde", seconds = 205, rides = 1, low = 205, high = 205, pooled = true, sourceBuild = "71542" },
+    ["21>18"] = { chain = "21>18", side = "Horde", seconds = 417, rides = 1, low = 417, high = 417, pooled = true, sourceBuild = "71542" },
+    ["21>70"] = { chain = "21>70", side = "Horde", seconds = 87, rides = 1, low = 87, high = 87, pooled = true, sourceBuild = "71542" },
+    ["22>77"] = { chain = "22>77", side = "Horde", seconds = 87, rides = 1, low = 87, high = 87, pooled = true, sourceBuild = "71542" },
+    ["23>25>30>40>79"] = { chain = "23>25>30>40>79", side = "Horde", seconds = 494, rides = 2, low = 494, high = 494, pooled = true, sourceBuild = "71542" },
+    ["23>25>42"] = { chain = "23>25>42", side = "Horde", seconds = 362, rides = 2, low = 362, high = 362, pooled = true, sourceBuild = "71542" },
+    ["23>25>80"] = { chain = "23>25>80", side = "Horde", seconds = 161, rides = 1, low = 161, high = 161, pooled = true, sourceBuild = "71542" },
+    ["26>37"] = { chain = "26>37", side = "Alliance", seconds = 291, rides = 2, low = 291, high = 291, pooled = true, sourceBuild = "71542" },
+    ["2>4"] = { chain = "2>4", side = "Alliance", seconds = 78, rides = 1, low = 78, high = 78, pooled = true, sourceBuild = "71542" },
+    ["2>45"] = { chain = "2>45", side = "Alliance", seconds = 176, rides = 1, low = 176, high = 176, pooled = true, sourceBuild = "71542" },
+    ["2>5"] = { chain = "2>5", side = "Alliance", seconds = 113, rides = 1, low = 113, high = 113, pooled = true, sourceBuild = "71542" },
+    ["2>6>67"] = { chain = "2>6>67", side = "Alliance", seconds = 564, rides = 2, low = 564, high = 564, pooled = true, sourceBuild = "71542" },
+    ["3276>5>2"] = { chain = "3276>5>2", side = "Alliance", seconds = 243, rides = 1, low = 243, high = 243, pooled = true, sourceBuild = "71542" },
+    ["32>39"] = { chain = "32>39", side = "Alliance", seconds = 157, rides = 1, low = 157, high = 157, pooled = true, sourceBuild = "71542" },
+    ["37>32"] = { chain = "37>32", side = "Alliance", seconds = 307, rides = 1, low = 307, high = 307, pooled = true, sourceBuild = "71542" },
+    ["40>72"] = { chain = "40>72", side = "Horde", seconds = 233, rides = 1, low = 233, high = 233, pooled = true, sourceBuild = "71542" },
+    ["49>52"] = { chain = "49>52", side = "Alliance", seconds = 130.5, rides = 2, low = 130, high = 131, pooled = true, sourceBuild = "71542" },
+    ["49>52>64"] = { chain = "49>52>64", side = "Alliance", seconds = 306, rides = 1, low = 306, high = 306, pooled = true, sourceBuild = "71542" },
+    ["53>44>25>42"] = { chain = "53>44>25>42", side = "Horde", seconds = 559, rides = 1, low = 559, high = 559, pooled = true, sourceBuild = "71542" },
+    ["56>18"] = { chain = "56>18", side = "Horde", seconds = 260, rides = 1, low = 260, high = 260, pooled = true, sourceBuild = "71542" },
+    ["5>12"] = { chain = "5>12", side = "Alliance", seconds = 61, rides = 1, low = 61, high = 61, pooled = true, sourceBuild = "71542" },
+    ["5>2"] = { chain = "5>2", side = "Alliance", seconds = 113, rides = 1, low = 113, high = 113, pooled = true, sourceBuild = "71542" },
+    ["66>67"] = { chain = "66>67", side = "Alliance", seconds = 147, rides = 3, low = 147, high = 147, pooled = true, sourceBuild = "71542" },
+    ["67>66"] = { chain = "67>66", side = "Alliance", seconds = 150, rides = 2, low = 150, high = 150, pooled = true, sourceBuild = "71542" },
+    ["68>11"] = { chain = "68>11", side = "Horde", seconds = 262, rides = 2, low = 262, high = 262, pooled = true, sourceBuild = "71542" },
+    ["69>53>44"] = { chain = "69>53>44", side = "Horde", seconds = 277, rides = 2, low = 277, high = 277, pooled = true, sourceBuild = "71542" },
+    ["69>53>44>22"] = { chain = "69>53>44>22", side = "Horde", seconds = 534, rides = 1, low = 534, high = 534, pooled = true, sourceBuild = "71542" },
+    ["6>2"] = { chain = "6>2", side = "Alliance", seconds = 210, rides = 1, low = 210, high = 210, pooled = true, sourceBuild = "71542" },
+    ["6>2>19"] = { chain = "6>2>19", side = "Alliance", seconds = 440, rides = 3, low = 440, high = 441, pooled = true, sourceBuild = "71542" },
+    ["6>66"] = { chain = "6>66", side = "Alliance", seconds = 294, rides = 3, low = 294, high = 294, pooled = true, sourceBuild = "71542" },
+    ["6>7"] = { chain = "6>7", side = "Alliance", seconds = 129, rides = 1, low = 129, high = 129, pooled = true, sourceBuild = "71542" },
+    ["6>74>71"] = { chain = "6>74>71", side = "Alliance", seconds = 173, rides = 2, low = 173, high = 173, pooled = true, sourceBuild = "71542" },
+    ["71>5"] = { chain = "71>5", side = "Alliance", seconds = 63, rides = 1, low = 63, high = 63, pooled = true, sourceBuild = "71542" },
+    ["74>71"] = { chain = "74>71", side = "Alliance", seconds = 96, rides = 1, low = 96, high = 96, pooled = true, sourceBuild = "71542" },
+    ["75>21"] = { chain = "75>21", side = "Horde", seconds = 70, rides = 1, low = 70, high = 70, pooled = true, sourceBuild = "71542" },
+    ["75>70"] = { chain = "75>70", side = "Horde", seconds = 77, rides = 2, low = 77, high = 77, pooled = true, sourceBuild = "71542" },
+    ["76>17"] = { chain = "76>17", side = "Horde", seconds = 93, rides = 1, low = 93, high = 93, pooled = true, sourceBuild = "71542" },
+    ["7>16"] = { chain = "7>16", side = "Alliance", seconds = 113, rides = 1, low = 113, high = 113, pooled = true, sourceBuild = "71542" },
+    ["80>25>23"] = { chain = "80>25>23", side = "Horde", seconds = 210, rides = 1, low = 210, high = 210, pooled = true, sourceBuild = "71542" },
+    ["80>32>31"] = { chain = "80>32>31", side = "Alliance", seconds = 268, rides = 1, low = 268, high = 268, pooled = true, sourceBuild = "71542" },
+} }

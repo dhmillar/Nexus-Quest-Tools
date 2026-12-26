@@ -280,7 +280,8 @@ function AT.IsNQTCaveWorldEdgeSafe(world,x,y,X,Y)
     if geometryEvidenceBuild()~="71542" or playerSide()==0 then return false end
     local h=factionHazards(world)
     if not h then return false end
-    return not intersects(h.buckets[bucket(floor(x/TILE),floor(y/TILE))] or {},x,y,X,Y)
+    local rows=h.buckets[bucket(floor(x/TILE),floor(y/TILE))]
+    return not rows or not intersects(rows,x,y,X,Y)
 end
 
 -- Capture immutable current-build tile and faction tables once per
@@ -297,7 +298,8 @@ function AT.GetCaveWorldReaders(world)
         if m and not layer and not narrow then return m,z end
     end
     local function safeEdge(x,y,X,Y)
-        return not intersects(h.buckets[bucket(floor(x/TILE),floor(y/TILE))] or {},x,y,X,Y)
+        local rows=h.buckets[bucket(floor(x/TILE),floor(y/TILE))]
+        return not rows or not intersects(rows,x,y,X,Y)
     end
     return read,safeEdge
 end

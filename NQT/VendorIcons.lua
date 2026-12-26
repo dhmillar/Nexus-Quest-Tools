@@ -324,19 +324,35 @@ end
 -- exact attached stock child still exposes the current token. Never call
 -- a hidden/replaced/failed getter or invoke stock repaint through nil.
 local function cursorNativeUnit(plate,driver,base)
-    if not cursorEditable(plate) or not plain(driver) or not driver
+    local rootOK,protectedRoot=npcHealth.rootRead(plate)
+    if not rootOK or not plain(driver) or not driver
         or not plain(base) or not base or field(plate,"driverFrame")~=driver
         or field(plate,"unitFrameTemplate")~="NamePlateUnitFrameTemplate" then return end
+    if protectedRoot and safe(npcHealth.read(plate,"IsVisible"),plate)~=true then return end
     local getKnown,get=cursorMember(plate,"GetUnit")
     local nativeKnown,native=cursorMember(base,"GetUnit")
     if not getKnown or not nativeKnown or type(native)~="function" then return end
     local function token(v)return type(v)=="string" and v:match("^nameplate%d+$")~=nil end
     if get==native then
         local unit=safe(get,plate)
-        if token(unit) then return unit,true end
-        return
+        if not token(unit) then return end
+        if protectedRoot then
+            -- The accessible protected native base is read-only. Require
+            -- its exact ordinary visible stock attachment and raw token;
+            -- never infer identity through another renderer or a cold getter.
+            local stock=field(plate,"UnitFrame")
+            if not cursorEditable(stock) or safe(npcHealth.read(stock,"CanBeAccessedInContext"),stock)~=true
+                or safe(npcHealth.read(stock,"GetParent"),stock)~=plate then return end
+            local rawOK,raw=cursorMember(plate,"unitToken")
+            local childOK,childUnit=cursorMember(stock,"unit")
+            if not rawOK or raw~=unit or not childOK or childUnit~=unit
+                or safe(issecurevariable,plate,"UnitFrame")~=true
+                or not npcHealth.optional(driver,"IsForbidden",false)
+                or not npcHealth.optional(driver,"CanBeAccessedInContext",true) then return end
+        end
+        return unit,true,protectedRoot
     end
-    if get~=nil then return end
+    if get~=nil or protectedRoot then return end
     local stock=field(plate,"UnitFrame")
     if not cursorEditable(stock) or safe(stock.GetParent,stock)~=plate then return end
     local childKnown,unit=cursorMember(stock,"unit")
@@ -1426,22 +1442,22 @@ local function currentQuestCursor(soft,restoring)
         end
         if not plate then return end
     end
-    if not mixin or not cursorEditable(plate) or safe(npcHealth.read(plate,"IsVisible"),plate)~=true then return end
-    local unit,repaint=cursorNativeUnit(plate,driver,baseMixin)
+    if not mixin or not npcHealth.rootRead(plate) or safe(npcHealth.read(plate,"IsVisible"),plate)~=true then return end
+    local unit,repaint,protectedRoot=cursorNativeUnit(plate,driver,baseMixin)
     if not tokenOK(unit) or witnessed and witnessed~=unit or safe(UnitGUID,unit)~=guid
         or safe(UnitIsUnit,unit,soft)~=true
         or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return end
     local neutral=soft=="softenemy"
     -- The two expanded cases require ordinary non-gamepad input, not
     -- a missing/secret accessibility preference.
-    if (neutral or attached or not repaint) and safe(field(InputUtil,"IsGamepadUIEnabled"))~=false then return end
+    if (neutral or attached or not repaint or protectedRoot) and safe(field(InputUtil,"IsGamepadUIEnabled"))~=false then return end
     if not restoring then
         if object then
             if safe(UnitIsGameObject,unit)~=true or safe(UnitIsPlayer,unit)==true
                 or safe(UnitPlayerControlled,unit)==true or safe(UnitCanAttack,"player",unit)==true then return end
         elseif neutral then
             if not neutralQuestCursorUnit(unit) then return end
-        elseif (attached or not repaint) and (safe(UnitIsDead,unit)~=false or safe(UnitIsDeadOrGhost,unit)~=false)
+        elseif (attached or not repaint or protectedRoot) and (safe(UnitIsDead,unit)~=false or safe(UnitIsDeadOrGhost,unit)~=false)
             or not isNPC(unit) or safe(UnitIsPlayer,unit)~=false or safe(UnitPlayerControlled,unit)~=false
             or safe(UnitCanAttack,"player",unit)~=false then return end
     end
@@ -1456,6 +1472,15 @@ local function currentQuestCursor(soft,restoring)
     local target=field(frame,"SoftTargetFrame")
     if not cursorEditable(target) or safe(target.GetParent,target)~=frame then return end
     local icon=field(target,"Icon")
+    -- No root/stock/target is ever written by the duplicate mask. For
+    -- this read-only protected root, positively recheck each independent
+    -- attached child and its current visible parent chain.
+    if protectedRoot and (not cursorEditable(icon)
+        or safe(npcHealth.read(icon,"CanBeAccessedInContext"),icon)~=true
+        or safe(npcHealth.read(target,"CanBeAccessedInContext"),target)~=true
+        or safe(npcHealth.read(frame,"IsVisible"),frame)~=true
+        or safe(npcHealth.read(target,"IsVisible"),target)~=true
+        or not npcHealth.rootRead(plate)) then return end
     if not (cursorEditable(icon,true) and safe(icon.GetParent,icon)==target
         and safe(icon.GetObjectType,icon)=="Texture"
         and safe(issecurevariable,frame,"SoftTargetFrame")==true and safe(issecurevariable,target,"Icon")==true) then return end
@@ -1463,7 +1488,7 @@ local function currentQuestCursor(soft,restoring)
         if not stockCursorMethod(driver,mixin,method) then return end
     end
     return {soft=soft,unit=unit,plate=plate,icon=icon,guid=guid,driver=driver,owner=AT.char,db=AT.db,
-        repaint=repaint,strict=neutral or attached~=nil or not repaint}
+        repaint=repaint,strict=neutral or attached~=nil or not repaint or protectedRoot}
 end
 local function sameQuestCursor(r,fresh)
     return fresh and fresh.unit==r.unit and fresh.guid==r.guid and fresh.plate==r.plate
@@ -1522,9 +1547,14 @@ local function observeAddedQuestCursor(unit)
     if not tokenOK(unit) or not AT.db or AT.db.enabled==false or not questCursorBuild()
         or safe(InCombatLockdown)~=false then return end
     local guid=safe(UnitGUID,unit)
-    if type(guid)~="string" or not guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-%d+%-[%x]+$") then return end
+    if type(guid)~="string" then return end
+    local creature=guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-%d+%-[%x]+$")
+    local object=not creature and guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-%d+%-[%x]+$")
+        and safe(UnitIsGameObject,unit)==true
+    if not creature and not object then return end
     for _,soft in ipairs({"softenemy","softfriend","softinteract"}) do
-        if safe(UnitGUID,soft)==guid and safe(UnitIsUnit,unit,soft)==true then
+        if (creature or soft=="softinteract" and safe(UnitIsGameObject,soft)==true)
+            and safe(UnitGUID,soft)==guid and safe(UnitIsUnit,unit,soft)==true then
             local alias,known=cursorPlate(soft)
             if known and not alias then
                 local plate,exact=cursorPlate(unit)
@@ -1887,6 +1917,23 @@ npcHealth.extraBarArt={"deselectedOverlay","Text","LeftText","RightText","myHeal
 npcHealth.extraAudit=setmetatable({},{__mode="k"})
 npcHealth.diffArt={"playerLevelDiffText","playerLevelDiffIcon","highLevelTexture"}
 npcHealth.classicArt={"LevelText","HighLevelTexture"}
+-- Only the exact native level outline has this additional positive
+-- visibility witness. The health-art fast path remains flag-only.
+function npcHealth.independent(region,kind)
+    local observed,method=cursorMember(region,"IsIgnoringParentAlpha")
+    local ignores=observed and safe(method,region)
+    if ignores==true then return true end
+    if kind~="level-outline" or not observed or ignores~=false then return end
+    local parent=safe(npcHealth.read(region,"GetParent"),region)
+    if not cursorEditable(parent) or safe(npcHealth.read(parent,"GetEffectiveAlpha"),parent)~=0 then return end
+    local effective=safe(npcHealth.read(region,"GetEffectiveAlpha"),region)
+    if type(effective)=="number" and effective>0 and effective<=1 then return true end
+    -- The exact previous ordinary outline lease itself explains zero
+    -- effective alpha. Never reacquire from a guessed or opaque receipt.
+    local row=npcHealth.leases[region]
+    return effective==0 and row and not row.releasing and row.levelOutline
+        and npcHealth.alpha(region)==0
+end
 function npcHealth.parts(plate,stock,visit,membershipOnly,extended,restoreOnly)
     -- Exact pinned native XML: stock name is a distinct sibling of the
     -- HealthBarsContainer and PlayerLevelDiffFrame. Never mute the plate,
@@ -1911,7 +1958,7 @@ function npcHealth.parts(plate,stock,visit,membershipOnly,extended,restoreOnly)
         -- Ordinary parent-following pieces need no type check, observer,
         -- alpha read or own write during the fast repeated style audit.
         if independentOnly and not membershipOnly
-            and safe(npcHealth.read(part,"IsIgnoringParentAlpha"),part)~=true then return end
+            and not npcHealth.independent(part,independentOnly) then return end
         if safe(npcHealth.read(part,"GetObjectType"),part)~=expectedKind then return end
         if membershipOnly or visit(part,independentOnly,extra) then return part end
     end
@@ -1956,7 +2003,7 @@ function npcHealth.parts(plate,stock,visit,membershipOnly,extended,restoreOnly)
             if key=="PlayerLevelDiffFrame" and (membershipOnly or extended) then
                 -- The level badge has a separate target/focus outline.
                 -- Mask it only with positive independent art evidence.
-                local found=art(npcHealth.read(level,"selectedBorder"),level,true,"Texture",true)
+                local found=art(npcHealth.read(level,"selectedBorder"),level,"level-outline","Texture",true)
                 if found then return found end
             end
         end
@@ -2175,7 +2222,7 @@ function npcHealth.hold(region,plate,stock,token,guid,clear,independentOnly,extr
     -- The exact named part must still be current before zero is written.
     if (not old or a~=0 or not witness or not witness.observed)
         and (npcHealth.parts(plate,stock,function(part)return part==region end,true)~=region
-            or independentOnly and safe(npcHealth.read(region,"IsIgnoringParentAlpha"),region)~=true) then
+            or independentOnly and not npcHealth.independent(region,independentOnly)) then
         if old then npcHealth.release(region,old) end
         return
     end
@@ -2184,7 +2231,8 @@ function npcHealth.hold(region,plate,stock,token,guid,clear,independentOnly,extr
         return
     end
     local row=old or {plate=plate,stock=stock,token=token,guid=guid,alpha=a}
-    row.clear=clear;row.extra=extra==true;row.releasing,row.retryAt,row.retryStart,row.retryDelay=nil,nil,nil,nil
+    row.clear=clear;row.extra=extra==true;row.levelOutline=independentOnly=="level-outline" and true or nil
+    row.releasing,row.retryAt,row.retryStart,row.retryDelay=nil,nil,nil,nil
     if old and a~=0 then row.alpha=a end
     npcHealth.leases[region]=row
     if a~=0 or not witness.observed then
@@ -3611,6 +3659,23 @@ function AT.RefreshVendorIcons()
     local unmatched,seen,pendingNative={},{},{}
     local list=safe(C_NamePlate.GetNamePlates)
     if type(list)~="table" then return end
+    -- A stock cursor can already be painted before our observer attaches.
+    -- On this existing explicit login/option refresh only, identify a
+    -- missing ordinary alias by its exact GUID. No extra census or
+    -- per-frame scan; ordinary resolved aliases need no per-token reads.
+    local coldQuestAliases={}
+    if questCursorBuild() and safe(InCombatLockdown)==false then
+        for _,soft in ipairs({"softenemy","softfriend","softinteract"}) do
+            local guid=safe(UnitGUID,soft)
+            if type(guid)=="string" and (guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-%d+%-[%x]+$")
+                or soft=="softinteract" and guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-%d+%-[%x]+$")
+                    and safe(UnitIsGameObject,soft)==true) then
+                local plate,known=cursorPlate(soft)
+                if known and not plate then coldQuestAliases[guid]=true end
+            end
+        end
+    end
+    local coldQuest=next(coldQuestAliases)~=nil
     eachPublicNameplate(list,function(plate)
         if safe(npcHealth.read(plate,"IsForbidden"),plate)==false then
             -- The stock plate GetUnit method exposes the live token even
@@ -3629,7 +3694,15 @@ function AT.RefreshVendorIcons()
                     or exact(field(field(plate,"UnitFrame"),"unit"))
             end
             if token then
-                if not seen[token] then added(token);seen[token]=true end
+                if not seen[token] then
+                    added(token);seen[token]=true
+                    if coldQuest then
+                        local guid=safe(UnitGUID,token)
+                        if type(guid)=="string" and coldQuestAliases[guid] then
+                            observeAddedQuestCursor(token)
+                        end
+                    end
+                end
             elseif not stock then unmatched[plate]=true
             elseif npcHealth.active() and cursorEditable(plate)
                 and field(plate,"driverFrame")==NamePlateDriverFrame

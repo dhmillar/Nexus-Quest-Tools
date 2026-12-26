@@ -577,7 +577,28 @@ function lifecycle.heldClassQuest(qid,title,header,info,tag,localClass,token,cla
             end
         end
     end
-    return call(AT.IsLevelGuideHeldClassQuestIdentity,qid,title,build,classID)==true
+    if call(AT.IsLevelGuideHeldClassQuestIdentity,qid,title,build,classID)==true then return true end
+    -- The current 71619 quest cache categorizes the Human Hunter trainer's
+    -- Scribbled Letter under Warrior. Blizzard Game Data API class data
+    -- and the authored current quest/item agree on Hunter, not the category.
+    -- Display an already held exact Human Hunter quest only; no offer,
+    -- eligibility, normal class tag or Guide forecast is inferred here.
+    -- https://legacyofwarcraft.com/db/forever/quest/92479.html
+    if qid==92479 and id(classID) and classID==3
+        and (is(build,"number") and build==71619 or is(build,"string") and build=="71619")
+        and title=="A Scribbled Letter" and field(info,"title")==title
+        and field(info,"questID")==qid and field(info,"isHeader")==false and field(info,"isHidden")==false
+        and Q==C_QuestLog then
+        local _,_,race=call(UnitRace,"player")
+        local side=call(UnitFactionGroup,"player")
+        local held=call(Q.IsOnQuest,qid)
+        local paid=call(Q.IsQuestFlaggedCompleted,qid)
+        local disabled=call(Q.IsQuestDisabledForSession,qid)
+        return id(race) and race==1 and is(side,"string") and side=="Alliance"
+            and is(held,"boolean") and held==true and is(paid,"boolean") and paid==false
+            and is(disabled,"boolean") and disabled==false
+    end
+    return false
 end
 local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex,legacyView)
     local result={zones={},rows={},dungeons={},classQuests={key=CLASS_QUESTS,name="Class Quests",rows={}},
@@ -1416,6 +1437,7 @@ function AT.RefreshTrackingOrderHUD()
 end
 local function noteRemoval(qid)
     removedQuests[qid]=true
+    if lifecycle.pruneItemDataReceipts then lifecycle.pruneItemDataReceipts(qid,false) end
     if logCache then logCache.rows[qid]=nil end
     logDirty=true
 end
@@ -1694,6 +1716,100 @@ end
 
 
 local questBagActions, pendingItemData, bagQuestItems
+-- Legacy GET_ITEM_INFO_RECEIVED broadcasts every item cached by the client,
+-- not just a quest item. Keep a character/profile-owned set of actual HUD
+-- reads, invalidated by the same bag/log events as the bag indexes.
+function lifecycle.retireItemDataReceipts()
+    local old=lifecycle.itemDataRecovery
+    if old then lifecycle.itemDataRecovery=nil;lifecycle.timerCancel(old.handle) end
+    pendingItemData=nil
+end
+function lifecycle.metadataScope(reset)
+    if not lifecycle.wants() or not is(AT.char,"table") or not is(AT.db,"table") then return end
+    local scope=lifecycle.metadataInterest
+    if scope and (scope.owner~=AT.char or scope.db~=AT.db) then
+        lifecycle.retireItemDataReceipts();scope=nil
+    end
+    if reset and scope and not next(scope.ids) and not next(scope.labels) and not next(scope.wakes) then return scope end
+    if reset or not scope then
+        scope={owner=AT.char,db=AT.db,ids={},labels={},wakes={}}
+        lifecycle.metadataInterest=scope
+    end
+    return scope
+end
+function lifecycle.noteMetadataItem(item,force)
+    if not id(item) or not lifecycle.wants() then return end
+    if not force then
+        local cached=call(C_Item and C_Item.IsItemDataCachedByID,item)
+        if is(cached,"boolean") and cached then return end
+    end
+    local scope=lifecycle.metadataScope()
+    if scope then scope.ids[item]=true end
+end
+function lifecycle.noteMetadataLabel(label,qid)
+    if not is(label,"string") or label=="" or not id(qid) then return end
+    local scope=lifecycle.metadataScope()
+    if scope then
+        local refs=scope.labels[label] or {};scope.labels[label]=refs;refs[qid]=true
+    end
+end
+function lifecycle.resolveMetadataLabel(label,qid)
+    local scope=lifecycle.metadataInterest
+    local refs=scope and scope.owner==AT.char and scope.db==AT.db and scope.labels[label]
+    if refs then refs[qid]=nil;if not next(refs) then scope.labels[label]=nil end end
+end
+function lifecycle.removeItemDataReceipt(item)
+    if not pendingItemData or not pendingItemData[item] then return end
+    pendingItemData[item]=nil
+    local old=lifecycle.itemDataRecovery
+    if old and old.work==pendingItemData then
+        old.items[item]=nil
+        if not next(old.items) then lifecycle.itemDataRecovery=nil;lifecycle.timerCancel(old.handle) end
+    end
+end
+function lifecycle.pruneItemDataReceipts(qid,checkNative)
+    if not pendingItemData then return end
+    for item,receipt in pairs(pendingItemData) do
+        if receipt.owner~=AT.char or receipt.db~=AT.db then lifecycle.removeItemDataReceipt(item)
+        elseif is(receipt.quests,"table") then
+            for q in pairs(receipt.quests) do
+                local active=checkNative and call(Q and Q.IsOnQuest,q)
+                if q==qid or checkNative and is(active,"boolean") and active==false then receipt.quests[q]=nil end
+            end
+            if not next(receipt.quests) then lifecycle.removeItemDataReceipt(item) end
+        end
+    end
+end
+function lifecycle.metadataWake(item,legacy)
+    if not id(item) then return false end
+    local scope=lifecycle.metadataScope()
+    if not scope then return false end
+    local receipt=pendingItemData and pendingItemData[item]
+    local pending=receipt and receipt.owner==AT.char and receipt.db==AT.db
+    if not legacy and not pending then return false end
+    if scope.ids[item] then scope.wakes[item]=true;return true end
+    -- A bag/log invalidation may be waiting for its repaint when an exact
+    -- native item request finishes. Keep positively held pending owners.
+    if pending then
+        local unknown=false
+        for q in pairs(receipt.quests or {}) do
+            local held=call(Q and Q.IsOnQuest,q)
+            if is(held,"boolean") and held then scope.wakes[item]=true;return true end
+            if not is(held,"boolean") then unknown=true end
+        end
+        -- No affirmative removal: preserve this exact current receipt
+        -- while native ownership is opaque. Repaint still re-validates
+        -- all actual row and secure item ownership before display.
+        if unknown then scope.wakes[item]=true;return true end
+    end
+    -- The old name-only drop lookup can have no itemID until metadata
+    -- arrives. An ordinary exact name match is a wake, not an identity.
+    if legacy and next(scope.labels) then
+        local name=call(C_Item and C_Item.GetItemNameByID,item)
+        if is(name,"string") and scope.labels[name] then scope.wakes[item]=true;return true end
+    end
+    return false
+end
 -- Cold metadata can fail to load even when the native request returned
 -- normally. One shared, bounded recovery wake asks the existing HUD paint to
 -- re-read ordinary metadata. No item is used and no extra polling is added.
@@ -1738,9 +1854,12 @@ function lifecycle.armQuestItemDataRecovery(item,receipt)
     if accepted then ticket.handle=handle
     elseif lifecycle.itemDataRecovery==ticket then lifecycle.itemDataRecovery=nil end
 end
-local function requestRankQuestItemData(item)
-    if not id(item) or not (C_Item and C_Item.RequestLoadItemDataByID) then return end
+local function requestRankQuestItemData(item,qid)
+    if not id(item) then return end
+    lifecycle.noteMetadataItem(item,true)
+    if not (C_Item and C_Item.RequestLoadItemDataByID) then return end
     if rankQuestItemDataReady(item) then
+        lifecycle.removeItemDataReceipt(item)
         local _,spell=call(C_Item.GetItemSpell or GetItemSpell,item)
         return id(spell) and spell or nil
     end
@@ -1749,13 +1868,15 @@ local function requestRankQuestItemData(item)
     if prior and (prior.owner~=AT.char or prior.db~=AT.db) then prior=nil end
     local now=lifecycle.timerClock()
     if prior then
+        if id(qid) then prior.quests=prior.quests or {};prior.quests[qid]=true end
         if prior.attempts>=3 or not now then return end
         if not prior.at then prior.at=now end
         if now>=prior.at and now-prior.at<.5*2^(prior.attempts-1) then lifecycle.armQuestItemDataRecovery(item,prior);return end
     end
     -- Publish the receipt before the native call; synchronous item events
     -- must not create another request, even when the call throws or is opaque.
-    local receipt={attempts=prior and prior.attempts+1 or 1,at=now,owner=AT.char,db=AT.db}
+    local receipt={attempts=prior and prior.attempts+1 or 1,at=now,owner=AT.char,db=AT.db,quests=prior and prior.quests or {}}
+    if id(qid) then receipt.quests[qid]=true end
     pendingItemData[item]=receipt
     call(C_Item.RequestLoadItemDataByID,item)
     local _,spell=call(C_Item.GetItemSpell or GetItemSpell,item)
@@ -1788,7 +1909,7 @@ local function liveQuestBagActions()
                     local item=call(bags.GetContainerItemID,bag,slot)
                     if id(item) then
                         local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
-                        if not id(spell) then spell=requestRankQuestItemData(item) end
+                        if not id(spell) then spell=requestRankQuestItemData(item,quest) end
                         if questBagActions~=snapshot then lifecycle.bagActionScan=nil;return end
                         if id(spell) then
                             local list=snapshot[quest] or {}
@@ -1913,6 +2034,7 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
     local function add(link,icon,count,native)
         local item=questItemID(link)
         if not id(item) or seen[item] then return end
+        lifecycle.noteMetadataItem(item)
         if not is(icon,"number") and not is(icon,"string") then
             icon=call(C_Item and C_Item.GetItemIconByID or GetItemIcon,item)
         end
@@ -1947,7 +2069,7 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
                 if id(count) then
                     local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
-                    if not id(spell) then spell=requestRankQuestItemData(item) end
+                    if not id(spell) then spell=requestRankQuestItemData(item,qid) end
                     if id(spell) and spell==expectedSpell then add("item:"..item,nil,count) end
                 end
             end
@@ -1957,12 +2079,53 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
     addVerifiedUses(AT.ForeverProvidedQuestUses)
     addVerifiedUses(AT.ForeverInstructedQuestUses)
     addVerifiedUses(AT.NQTDB and AT.NQTDB.QuestUses)
+    -- These extra tiles are independently verified 71619 item-on-use
+    -- spells for explicit summon actions, not inferred from collection
+    -- backlinks. Keep native special slots and other existing tiles in
+    -- control. Pending objective/stage proof is re-read on user pre-click.
+    local summonUse=AT.ForeverSummonVerifiedUses and AT.ForeverSummonVerifiedUses[qid]
+    if summonUse and info then
+        local version,build=call(GetBuildInfo)
+        local locale=call(GetLocale)
+        local read=lifecycle.summonStageRead
+        local ra,active=read(Q.IsOnQuest,qid)
+        local rc,complete=read(Q.IsComplete,qid)
+        local rr,ready=read(Q.ReadyForTurnIn,qid)
+        local rf,failed=read(Q.IsFailed,qid)
+        local rd,disabled=read(Q.IsQuestDisabledForSession,qid)
+        if version=="1.60.1" and tostring(build)=="71619" and (locale=="enUS" or locale=="enGB")
+            and field(info,"title")==summonUse.title and ra and active==true and rc and complete==false
+            and rr and (ready==nil or ready==false) and rf and failed==false and rd and disabled==false then
+            local pending
+            if AT.ForeverSummonItemSteps and AT.ForeverSummonItemSteps[qid] then
+                pending=call(AT.GetRankQuestSummonItemLines,qid,call(Q.GetQuestObjectives,qid))
+            elseif AT.ForeverSummonStageSteps and AT.ForeverSummonStageSteps[qid]
+                and AT.ForeverSummonStageSteps[qid].mode=="event" then
+                pending=call(AT.GetRankQuestSummonStageLines,qid,false)
+            end
+            if is(pending,"table") and #pending>0 then
+                for _,record in ipairs(summonUse.items)do
+                    local item,expectedSpell,required=unpack(record)
+                    if item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool
+                        and not (chainSuppression and chainSuppression[item]) and not seen[item]
+                        and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+                        local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
+                        if id(count) and count<math.huge and count>=required then
+                            local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
+                            if not id(spell) then spell=requestRankQuestItemData(item,qid) end
+                            if spell==expectedSpell then add("item:"..item,nil,count) end
+                        end
+                    end
+                end
+            end
+        end
+    end
     if qid==3962 then
         local _,item,expectedSpell=call(AT.GetRankQuestHeldItemStep,qid,call(Q.GetQuestObjectives,qid))
         if id(item) and id(expectedSpell) and not seen[item] then
             local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
             local _,actual=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
-            if id(count) and not id(actual) then actual=requestRankQuestItemData(item) end
+            if id(count) and not id(actual) then actual=requestRankQuestItemData(item,qid) end
             if id(count) and id(actual) and actual==expectedSpell then add("item:"..item,nil,count) end
         end
     end
@@ -1971,7 +2134,7 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
             assemblyState=call(AT.GetRankQuestHeldAssembly,qid,call(Q.GetQuestObjectives,qid))
         end
         for _,item in ipairs(assemblyState and assemblyState.tiles or {}) do add("item:"..item,nil,1) end
-        for _,item in ipairs(assemblyState and assemblyState.requests or {}) do requestRankQuestItemData(item) end
+        for _,item in ipairs(assemblyState and assemblyState.requests or {}) do requestRankQuestItemData(item,qid) end
     end
     local bagActions=liveQuestBagActions()
     local held=bagActions and bagActions[qid]
@@ -2026,19 +2189,25 @@ end
 local function observedDropItem(qid,label)
     local items=AT.ObservedQuestDrops and AT.ObservedQuestDrops.items
     if not items then return end
+    lifecycle.noteMetadataLabel(label,qid)
     local name,link=call(C_Item and C_Item.GetItemInfo,label)
     if not is(name,"string") then name,link=call(GetItemInfo,label) end
     if is(name,"string") and name==label and is(link,"string") then
         local item=tonumber(link:match("|Hitem:(%d+)"))
-        if id(item) then return item end
+        if id(item) then
+            lifecycle.noteMetadataItem(item)
+            lifecycle.resolveMetadataLabel(label,qid)
+            return item
+        end
     end
     -- For cold item caches, two exact Forever quest/item mappings are verified.
     local known=(qid==22 and 723) or (qid==38 and 730)
     if known and items[known] then
+        lifecycle.noteMetadataItem(known)
         local client=call(C_Item and C_Item.GetItemNameByID,known)
         if is(client,"string") and client==label or call(GetLocale)=="enUS" and
             ((known==723 and label=="Goretusk Liver") or (known==730 and label=="Murloc Eye")) then
-            return known
+            lifecycle.resolveMetadataLabel(label,qid);return known
         end
     end
 
@@ -2062,6 +2231,7 @@ local function factDropItem(qid,objective,wanted)
     for i=3,#facts do
         local item,amount=unpack(facts[i])
         local name=call(C_Item and C_Item.GetItemNameByID,item)
+        if not is(name,"string") or name=="" then lifecycle.noteMetadataItem(item,true) end
         local known=bundled and bundled[item]
         if not known and (not is(name,"string") or name=="") and cold then known=cold[item] end
         if is(name,"string") and name~="" or is(known,"string") then
@@ -2070,7 +2240,7 @@ local function factDropItem(qid,objective,wanted)
                 named=item
             end
         elseif id(required) and required==amount then
-            requestRankQuestItemData(item)
+            requestRankQuestItemData(item,qid)
             if possible and possible~=item then unresolved=true end
             possible=item
         end
@@ -2131,17 +2301,17 @@ end
 local function objectiveDropItem(qid,objective,label)
     if field(objective,"type")~="item" then return end
     local coldItem,coldMatch=exactColdCollection(qid,objective,label)
-    if coldMatch then return coldItem end
+    if coldMatch then lifecycle.noteMetadataItem(coldItem);return coldItem end
     local exact=field(objective,"itemID")
     if not id(exact) then exact=field(objective,"itemId") end
-    if id(exact) then return exact end
+    if id(exact) then lifecycle.noteMetadataItem(exact);return exact end
     local linked
     for raw in label:gmatch("|Hitem:(%d+)") do
         local item=tonumber(raw)
         if linked and linked~=item then return end
         linked=item
     end
-    if id(linked) then return linked end
+    if id(linked) then lifecycle.noteMetadataItem(linked);return linked end
     -- Exact native objective records also work with an uncached localized
     -- item name. Use only bundled item/count/record matches (never slot order).
     if is(objective,"table") then
@@ -2160,7 +2330,7 @@ local function objectiveDropItem(qid,objective,label)
                         item=r[2]
                     end
                 end
-                if item then return item end
+                if item then lifecycle.noteMetadataItem(item);return item end
             end
         end
     end
@@ -2169,21 +2339,35 @@ local function objectiveDropItem(qid,objective,label)
     if not wanted or wanted=="" then return end
     local fact,uncertain=factDropItem(qid,objective,wanted)
     if uncertain then return end
-    if fact then return fact end
-    return observedDropItem(qid,wanted) or call(AT.GetKnownQuestDropItem,qid,wanted)
+    if fact then lifecycle.noteMetadataItem(fact);return fact end
+    local item=observedDropItem(qid,wanted) or call(AT.GetKnownQuestDropItem,qid,wanted)
+    lifecycle.noteMetadataItem(item)
+    if item then lifecycle.resolveMetadataLabel(wanted,qid) end
+    return item
 end
 AT.ResolveRankQuestObjectiveItem=objectiveDropItem
 -- Summon prerequisites are informational bag state, not native quest credit.
 -- Read only exact active quests and ordinary values. A consumed/missing item
 -- never proves a successful summon, and a group may activate shared events.
-lifecycle.summonObjectiveKeys={"objectiveID","objectiveId","itemID","itemId","objectID","objectId","monsterID","monsterId"}
+lifecycle.summonObjectiveKeys={"objectiveID","objectiveId","itemID","itemId","objectID","objectId","monsterID","monsterId","npcID","npcId","gameObjectID","gameObjectId"}
 function lifecycle.summonObjectiveMatch(o,record,entity,kind,required,caption)
-    if not is(o,"table") or field(o,"type")~=kind then return end
+    if not is(o,"table") then return end
+    local actual=field(o,"type")
+    if kind=="talkTo" or kind=="gameObject" then
+        local typ=o.objectiveType
+        if not ordinary(typ) then return end
+        if kind=="talkTo" then
+            if typ~=nil and typ~=3 or not (actual=="talkTo" or actual=="talk" or actual=="monster" and typ==3) then return end
+        else
+            if typ~=nil and typ~=2 or (actual~="gameObject" and actual~="object") then return end
+        end
+    elseif actual~=kind then return end
     local hasIdentity=false
     for _,k in ipairs(lifecycle.summonObjectiveKeys) do
         local v=o[k]
         local applies=k=="objectiveID" or k=="objectiveId" or kind=="item" and (k=="itemID" or k=="itemId")
-            or kind=="monster" and (k=="monsterID" or k=="monsterId") or k=="objectID" or k=="objectId"
+            or (kind=="monster" or kind=="talkTo") and (k=="monsterID" or k=="monsterId" or k=="npcID" or k=="npcId")
+            or kind=="gameObject" and (k=="gameObjectID" or k=="gameObjectId") or k=="objectID" or k=="objectId"
         if applies then
             local want=entity
             if k=="objectiveID" or k=="objectiveId" then want=record end
@@ -2196,6 +2380,7 @@ function lifecycle.summonObjectiveMatch(o,record,entity,kind,required,caption)
     if not hasIdentity then
         local locale=call(GetLocale)
         local name=kind=="item" and call(C_Item and C_Item.GetItemNameByID,entity) or nil
+        if kind=="item" and (not is(name,"string") or name=="") then lifecycle.noteMetadataItem(entity,true) end
         if not is(name,"string") or name=="" then
             if not is(locale,"string") or locale~="enUS" and locale~="enGB" then return end
             name=caption
@@ -2247,6 +2432,7 @@ function AT.GetRankQuestSummonItemLines(qid,list)
         local count=call(reader,itemID,false,false,false,false)
         if not is(count,"number") or count<0 or count>=math.huge or count%1~=0 then return end
         local liveName=call(C_Item and C_Item.GetItemNameByID,itemID)
+        if not is(liveName,"string") or liveName=="" then lifecycle.noteMetadataItem(itemID,true) end
         if is(liveName,"string") and liveName~="" then name=liveName end
         local native,_,ambiguous=lifecycle.summonFindObjective(list,nativeRecord,itemID,"item",required,name)
         if ambiguous or nativeRecord and not native then return end
@@ -2267,6 +2453,129 @@ function AT.GetRankQuestSummonItemLines(qid,list)
         rows[#rows+1]="Summon: A group member may activate the encounter. "..step.action
     else
         rows[#rows+1]="Summon: "..step.action.." If already used, finish the encounter; otherwise reacquire the missing items."
+    end
+    return rows
+end
+
+-- Inventory preparation for native event-only, shared ritual, passive-carry,
+-- and item-offering stages. Never synthesize quest credit from a bag delta.
+-- A successful nil GetQuestObjectives is documented; a refused/secret read
+-- is not the same thing. Current quest state remains the native authority.
+function lifecycle.summonStageRead(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,value=pcall(fn,...)
+    if not ok or not ordinary(value) then return false end
+    return true,value
+end
+
+function lifecycle.summonStageNative(qid,step)
+    if not Q then return end
+    local read=lifecycle.summonStageRead
+    local ok,active=read(Q.IsOnQuest,qid)
+    if not ok or active~=true then return end
+    local ix,index=read(Q.GetLogIndexForQuestID,qid)
+    if not ix or not id(index) then return end
+    local ri,info=read(Q.GetInfo,index)
+    if not ri or not is(info,"table") or field(info,"questID")~=qid
+        or not is(field(info,"title"),"string") or info.title=="" then return end
+    if not ordinary(info.isHeader) or info.isHeader~=nil and info.isHeader~=false then return end
+    if not ordinary(info.questLogIndex) or info.questLogIndex~=nil and info.questLogIndex~=index then return end
+    local loc,locale=read(GetLocale)
+    if not loc or not is(locale,"string") or locale=="" then return end
+    if (locale=="enUS" or locale=="enGB") and info.title~=step.title then return end
+    local rc,complete=read(Q.IsComplete,qid)
+    local rr,ready=read(Q.ReadyForTurnIn,qid)
+    local rf,failed=read(Q.IsFailed,qid)
+    local rd,disabled=read(Q.IsQuestDisabledForSession,qid)
+    if not rc or not is(complete,"boolean") or not rr or ready~=nil and not is(ready,"boolean")
+        or not rf or failed~=false or not rd or disabled~=false then return end
+    local ro,list=read(Q.GetQuestObjectives,qid)
+    if not ro or list~=nil and not is(list,"table") then return end
+    if list then
+        local seen=0
+        for k,o in pairs(list) do
+            if not id(k) or k>#list then return end
+            seen=seen+1
+            if not is(o,"table") or not ordinary(o.type) or not ordinary(o.text)
+                or not ordinary(o.finished) or not ordinary(o.numRequired) or not ordinary(o.numFulfilled) then return end
+            for _,key in ipairs(lifecycle.summonObjectiveKeys) do
+                if not ordinary(o[key]) then return end
+            end
+        end
+        if seen~=#list then return end
+    end
+    return true,complete or ready==true,list
+end
+
+function AT.GetRankQuestSummonStageLines(qid,displayReady)
+    local step=id(qid) and AT.ForeverSummonStageSteps and AT.ForeverSummonStageSteps[qid]
+    if not step then return end
+    local valid,finished,list=lifecycle.summonStageNative(qid,step)
+    if not valid then return end
+    if step.mode~="offering" and step.mode~="handoff" and (finished or displayReady==true) then return end
+    if step.mode=="event" and step.target then
+        if not is(list,"table") or not lifecycle.summonFindObjective(list,unpack(step.target)) then return end
+    elseif step.mode=="handoff" and step.target and list and next(list)~=nil then
+        if not lifecycle.summonFindObjective(list,unpack(step.target)) then return end
+    end
+    if step.mode=="carry" then
+        if not is(list,"table") then return end
+        local found,done=lifecycle.summonFindObjective(list,unpack(step.target))
+        if not found or done then return end
+    end
+    local reader=C_Item and C_Item.GetItemCount or GetItemCount
+    if type(reader)~="function" then return end
+    local rows,allHeld={},true
+    for _,item in ipairs(step.items) do
+        local itemID,name,required,nativeRecord=unpack(item)
+        local read,count=lifecycle.summonStageRead(reader,itemID,false,false,false,false)
+        if not read or not is(count,"number") or count<0 or count>=math.huge or count%1~=0 then return end
+        local liveName=call(C_Item and C_Item.GetItemNameByID,itemID)
+        if not is(liveName,"string") or liveName=="" then lifecycle.noteMetadataItem(itemID,true) end
+        if is(liveName,"string") and liveName~="" then name=liveName end
+        local native,done,ambiguous
+        if list then native,done,ambiguous=lifecycle.summonFindObjective(list,nativeRecord,itemID,"item",required,name) end
+        if ambiguous then return end
+        -- Structured collection/kill quests must retain their exact native
+        -- rows where available. Only an ordinary empty/no-result objective
+        -- list on a still-held offering may display conditional bag facts.
+        if nativeRecord and not native and (step.mode=="carry" or list and next(list)~=nil) then return end
+        local capped=required>0 and math.min(count,required) or count
+        if required>0 and count<required then allHeld=false end
+        -- Native non-ready row already shows its own collection counter.
+        -- A discrepant bag count or a Ready row needs explicit bag detail.
+        local nativeCount
+        if native and list then
+            for _,o in ipairs(list) do
+                if lifecycle.summonObjectiveMatch(o,nativeRecord,itemID,"item",required,name) then
+                    nativeCount=field(o,"numFulfilled");break
+                end
+            end
+        end
+        if not native or displayReady==true or nativeCount~=capped then
+            local label=step.mode=="ritual" and "personal ritual stock"
+                or step.mode=="carry" and "carry item"
+                or step.mode=="offering" and "offering ingredient" or step.mode=="handoff" and "interaction item" or "summon item"
+            if required>0 then
+                rows[#rows+1]=("%s %d/%d in bags · %s"):format(name,capped,required,label)
+            else
+                rows[#rows+1]=("%s %d in bags · variable ritual use"):format(name,count)
+            end
+        end
+    end
+    if step.mode=="offering" then
+        rows[#rows+1]="Offering step: "..step.action
+        if not allHeld then rows[#rows+1]="If already offered, follow the remaining quest interaction; otherwise check the missing ingredients." end
+    elseif step.mode=="handoff" then
+        rows[#rows+1]="Interaction: "..(allHeld and step.action or step.after)
+    elseif step.mode=="carry" then
+        rows[#rows+1]="Carry item: "..step.action
+        if not allHeld then rows[#rows+1]="Check your bags for the required carried item." end
+    elseif step.mode=="ritual" then
+        rows[#rows+1]="Ritual: "..step.action
+        rows[#rows+1]="Ritual tools may be supplied by another warlock in the group; personal bag counts do not show the group's supplies or ritual progress."
+    else
+        rows[#rows+1]="Summon step: "..(allHeld and step.action or step.after)
     end
     return rows
 end
@@ -6757,6 +7066,11 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     end
     if paintedCriterion and is(criteriaNote,"string") then add(criteriaNote,0,.56,.86,.83) end
     lifecycle.hideOpenedReceipts(b,lootLinks+1)
+    if not row.partyOnly and not row.failed then
+        for _,line in ipairs(call(AT.GetRankQuestSummonStageLines,row.id,ready==true) or {}) do
+            add(line,0,.56,.86,.83)
+        end
+    end
     if not ready and not row.partyOnly then
         if not row.failed then
             for _,line in ipairs(call(AT.GetRankQuestSummonItemLines,row.id,list) or {}) do
@@ -8837,7 +9151,9 @@ function AT.RefreshQuestHUD()
     end
     if AT.RefreshRankQuestItemsLifecycle then AT.RefreshRankQuestItemsLifecycle() end
     if not lifecycle.wants() or AT.db.questHUDCollapsed or AT.db.rankQuestDropRates==false then lifecycle.stopOpenedReceipts() end
-    if not lifecycle.wants() then lifecycle.taxiAreaPause=nil end
+    if not lifecycle.wants() then
+        lifecycle.taxiAreaPause=nil;lifecycle.metadataInterest=nil;lifecycle.metadataPrunePending=nil;lifecycle.retireItemDataReceipts()
+    end
     if not lifecycle.wants() or AT.db.questHUDCollapsed then
         lifecycle.stopRankCombatArea()
         lifecycle.priorityRoster=nil
@@ -8870,6 +9186,13 @@ function AT.RefreshQuestHUD()
     lifecycle.sync()
     if initialPaintPending then pushRefresh();return end
     if call(AT.IsRankQuestItemLayoutLocked) then return end
+    local metadataScope=lifecycle.metadataScope()
+    if lifecycle.metadataPrunePending then lifecycle.metadataPrunePending=nil;lifecycle.pruneItemDataReceipts(nil,true) end
+    local metadataWakes
+    if metadataScope and next(metadataScope.wakes) then
+        metadataWakes=metadataScope.wakes;metadataScope.wakes={}
+        for item in pairs(metadataWakes) do metadataScope.ids[item]=nil end
+    end
     local wasShown=hud:IsShown()
     local pos,name,rawMap=playerZone(true)
     local _,dungeon,insideDungeon=playerDungeon(rawMap)
@@ -8909,6 +9232,15 @@ function AT.RefreshQuestHUD()
         if AT.SyncRankQuestItemButtons then AT.SyncRankQuestItemButtons() end
     end
     AT.SyncBlizzardQuestHUD()
+    if metadataWakes and lifecycle.metadataInterest==metadataScope
+        and not AT.db.questHUDCollapsed then
+        -- Positive cached metadata and no remaining cold read retires
+        -- its completed item request. Do not remove shared or opaque
+        -- pending work simply because a quest was outside this view.
+        for item in pairs(metadataWakes) do
+            if not metadataScope.ids[item] and rankQuestItemDataReady(item) then lifecycle.removeItemDataReceipt(item) end
+        end
+    end
     if perf then AT.PerfEnd("Nexus Quest redraw",perf) end
 end
 
@@ -9422,6 +9754,16 @@ function AT.InitQuestHUD()
             if event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD" then AT.RefreshQuestHUD() end
             return
         end
+        if event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT" then
+            if not lifecycle.metadataWake(first,event=="GET_ITEM_INFO_RECEIVED") then return end
+            if AT.db.questHUDCollapsed then
+                -- Keep the accepted native receipt's bag invalidation so
+                -- expanding the HUD rebuilds a previously cold item tile.
+                -- The collapsed display itself needs no metadata redraw.
+                questBagActions,bagQuestItems=nil,nil
+                return
+            end
+        end
         if event=="SCENARIO_UPDATE" or event=="SCENARIO_CRITERIA_UPDATE" or event=="UNIT_AURA" or event=="TRACKED_ACHIEVEMENT_LIST_CHANGED" or event=="TRACKED_ACHIEVEMENT_UPDATE" then
             if event~="UNIT_AURA" or stockTrackerSecretBuild() and is(first,"string") and first=="player" then deferNativeSync() end
             return
@@ -9487,7 +9829,11 @@ function AT.InitQuestHUD()
             return
         end
         if event=="GLOBAL_MOUSE_DOWN" then releaseOnOutsideClick();return end
-        if event=="ITEM_DATA_LOAD_RESULT" and (not id(first) or not pendingItemData or not pendingItemData[first]) then return end
+        if event=="QUEST_LOG_UPDATE" or event=="PLAYER_ENTERING_WORLD" then
+            lifecycle.metadataPrunePending=true
+        end
+        if event=="BAG_UPDATE_DELAYED" or event=="QUEST_LOG_UPDATE" or event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED"
+            or event=="QUEST_TURNED_IN" or event=="PLAYER_ENTERING_WORLD" then lifecycle.metadataScope(true) end
         if event=="BAG_UPDATE_DELAYED" or event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT"
             or event=="QUEST_LOG_UPDATE" or event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED"
             or event=="QUEST_TURNED_IN" or event=="PLAYER_ENTERING_WORLD" then

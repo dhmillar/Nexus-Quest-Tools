@@ -6021,7 +6021,9 @@ local function valid(job)
         local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
         if not ok or (finite(map) and map~=job.from.map and AT.GetOutdoorMicroRouteParent(map)~=job.from.map) then return false end
     end
-    return true
+    -- Native provider/map readers may synchronously replace navigation.
+    -- A positive read cannot restore ownership that changed on its stack.
+    return state==job and job.routeJobID==routeJobID
 end
 
 -- Current 71542 manual pins need the actual current native placement,
@@ -6216,10 +6218,14 @@ local function request(job, method, target, callback, refused)
         if not valid(job) then
             -- This solve actually completed but cannot be published. Do
             -- not leave a dead job marked pending until its 35s timeout.
-            job.cancel=nil
-            state=nil
+            if state==job and job.phase==phase and job.routeJobID==routeJobID then
+                job.cancel=nil
+                state=nil
+            end
             return
         end
+        -- A nested native read can also advance this same job's phase.
+        if state~=job or job.phase~=phase or job.routeJobID~=routeJobID then return end
         local cooperative=job.cancel~=NO_CANCEL
         job.phase = job.phase + 1
         job.cancel = nil
@@ -6660,12 +6666,22 @@ local function queueManualFirstPaint(job,path,latest)
 end
 
 local function acceptPath(job,path,why,projectionReady,cooperative)
-        if not why and type(path)=="table" and pinChangedFloor(job) then
+        local phase=job.phase
+        local function current()
+            return state==job and job.routeJobID==routeJobID and job.phase==phase
+        end
+        if not current() then return end
+        local changedFloor=not why and type(path)=="table" and pinChangedFloor(job)
+        if not current() then return end
+        if changedFloor then
             clear()
             return
         end
         -- Quest progress can replace objective POIs without changing the quest ID.
         local latest = currentTargets(job.quest, job.from.map, true)
+        -- The fresh native target query can clear or replace the pin and
+        -- start a newer solve. Do not retire that job from this old result.
+        if not current() then return end
         if not why and type(path)=="table" and path.directZoneSecondRestart
             and (not job.directRestartRaw or job.directRestartEpoch~=nativePinPlacementRevision
                 or not rawequal(job.nativeOwner,latest.nativeOwner) or latest.openOwner or latest.nativeProjection
@@ -6675,7 +6691,9 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
             return
         end
         local first=job.firstSwitchPOI
-        if first and not firstSwitchStillCurrent(first,latest) then
+        local firstCurrent=not first or firstSwitchStillCurrent(first,latest)
+        if not current() then return end
+        if not firstCurrent then
             if first.latePose then rejectLatePoseCache(latest,first) end
             -- A sole recorded fallback can keep the same signature after
             -- stock withdraws its authority. For the late paired wake,
@@ -6689,12 +6707,17 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
             -- The queued ordinary solve finished at this same physical
             -- pin. Publish it against the new native chart, not its former
             -- display representation or an unnecessary fresh search.
+            if not current() then return end
             bindSolvedNativeGoal(job,latest)
         end
+        if not current() then return end
         local loadingPin=not why and type(path)=="table" and latest.key=="W:"
             and (waypointMetadataGap(job,latest) or waypointReadGap(job))
+        if not current() then return end
         if latest.key ~= job.key and not loadingPin then clear(); return end
-        if job.quest==WAYPOINT_ID and not loadingPin and not sameWaypointOwner(job,latest) then
+        local wrongOwner=job.quest==WAYPOINT_ID and not loadingPin and not sameWaypointOwner(job,latest)
+        if not current() then return end
+        if wrongOwner then
             clear()
             return
         end
@@ -6741,6 +6764,7 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                 if job.best and job.best.keepTurnInMarker then job.best=job.primaryTargets[1] end
             else path.observedApproach=true end
         end
+        if not current() then return end
         if latest.stale or loadingPin then
             job.waitingPath=path
             local receipt=job.waitingManualChart
@@ -6749,8 +6773,10 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
             end
         else
             local ready=job.from.selectedReadyPaint
-            if ready and (not job.turnIn or job.source~="turn-in" or job.usingBackup or job.road
-                or not exactDryRetryGoal(job.best,ready.goal) or safe(ready.current)~=true) then
+            local wrongReady=ready and (not job.turnIn or job.source~="turn-in" or job.usingBackup or job.road
+                or not exactDryRetryGoal(job.best,ready.goal) or safe(ready.current)~=true)
+            if not current() then return end
+            if wrongReady then
                 clear()
                 return
             end
@@ -6984,7 +7010,9 @@ local function acceptPath(job,path,why,projectionReady,cooperative)
                             and (geometryOnly or safe(first.warmPOI,first.point)==true)
                             and rawequal(cell,AT.IsBundledRawStockWaypointCell)
                     end
-                    if not checkPOI(true) then clear();return end
+                    local poiCurrent=checkPOI(true)
+                    if not current() then return end
+                    if not poiCurrent then clear();return end
                 end
                 AT.QueueCurrentAutoQuestPaint(path,function()
                     return owner==AT.char and state==job and job.path==path and ownAutoQuest(job.quest,job.source)

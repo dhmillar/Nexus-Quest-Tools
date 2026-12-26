@@ -1050,8 +1050,9 @@ end
 local namesWanted={}
 protectedOtherLevelWanted=function(token,plate,guid)
     local d=AT.db
-    if not d or d.enabled==false or d.petBarEnabled~=true or not outdoor()
-        or read(UnitExists,"pet","boolean")~=true or ownsUnit(token)
+    if not d or d.enabled==false or not outdoor()
+        or (not next(namesWanted) and (d.petBarEnabled~=true or read(UnitExists,"pet","boolean")~=true))
+        or ownsUnit(token)
         or read(UnitExists,token,"boolean")~=true or safe(UnitIsPlayer,token)~=false
         or safe(UnitIsFriend,"player",token)~=true or safe(UnitCanAttack,"player",token)~=false
         or read(UnitGUID,token,"string")~=guid or not positiveOtherPet(guid,safe(UnitIsOtherPlayersPet,token))
@@ -1160,6 +1161,16 @@ local function namedStockArt(stock,visit)
         if part and (key=="PlayerLevelDiffFrame" or key=="LevelFrame") then
             local keys=key=="LevelFrame" and namedClassicLevelParts or namedDiffLevelParts
             for _,child in ipairs(keys)do found=attached(part,child);if found then return found end end
+            if key=="PlayerLevelDiffFrame" then
+                -- Native level selection outline can ignore its parent alpha.
+                local known,border=nativeMember(part,"selectedBorder")
+                if known and type(border)=="table" and safe(border.GetParent,border)==part
+                    and safe(border.GetObjectType,border)=="Texture"
+                    and artFlag(border,"IsForbidden",false,false)
+                    and artFlag(border,"CanBeAccessedInContext",true,true)
+                    and artFlag(border,"IsProtected",false,true)
+                    and visit(border) then return border end
+            end
         end
     end
 end
@@ -1510,6 +1521,9 @@ local function dropFiltered(plate,removal)
     local entry=filteredBars[plate]
     if not entry then return end
     filteredBars[plate]=nil
+    if type(AT.NQTRetireProtectedLevelBadge)=="function" then
+        AT.NQTRetireProtectedLevelBadge(plate,"pet")
+    end
     releaseNamedArts(entry,removal)
 end
 local function updateFiltered(token,plate)
@@ -1522,6 +1536,18 @@ local function updateFiltered(token,plate)
         filteredBars[plate]=e
     end
     replaceNamedArt(e)
+    -- The named-only filter can have a positive unlisted pet even when
+    -- the player's own pet does not exist. Its protected native root
+    -- remains read-only; use the existing exact level-only Core boundary.
+    if type(AT.NQTMaskProtectedLevelBadge)=="function" and safe(InCombatLockdown)==false then
+        local now=safe(GetTime)
+        if finite(now) and (not e.nextLevelAudit or now>=e.nextLevelAudit or now<e.nextLevelAudit-2.5) then
+            e.nextLevelAudit=now+2.5
+            if artFlag(plate,"IsProtected",true,false) and protectedOtherLevelWanted(token,plate,guid) then
+                AT.NQTMaskProtectedLevelBadge("pet",plate,token,guid,protectedOtherLevelWanted)
+            end
+        end
+    end
 end
 local function updateNamed(token,plate)
     local name,guid=matchNamed(token,plate)

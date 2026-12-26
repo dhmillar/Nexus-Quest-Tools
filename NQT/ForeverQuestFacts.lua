@@ -15280,4 +15280,89 @@ AT.ForeverSummonItemSteps={
  [97169]={items={{18746,"Divination Scryer",1,nil}},targets={{475264,18880,"item",1,"Darkreaver's Head"}},action="Use the scryer in the Great Ossuary basement of Scholomance.",group=true,sources={} },
  [97185]={items={{18746,"Divination Scryer",1,nil}},targets={{475324,276783,"item",1,"Spirit of Retribution"}},action="Use the scryer in the Great Ossuary basement of Scholomance.",group=true,sources={} },
  [98283]={items={{280331,"Malignant Rotclaw Flesh",1,477866}},targets={{477263,280330,"item",1,"Carnage's Head"}},action="Leave the flesh in Carnage's lair; obtain it from diseased bears below Raptor Ridge.",group=false,sources={[280331]="Loot the malignant flesh from diseased bears below Raptor Ridge."} },
+ -- Additional verified activation/summon links from current 71619; 8992 and 65597 archived 71139, gated by exact live objectives and current QuestV2 ID.
+ [717]={items={{4640,"Sign of the Earth",1,380451},{4843,"Amethyst Runestone",1,nil},{4844,"Opal Runestone",1,nil},{4845,"Diamond Runestone",1,nil}},targets={{380449,4615,"item",1,"Blacklash's Bindings"},{380450,4645,"item",1,"Chains of Hematus"}},action="Collect the three runestones using the Sign of the Earth on the pillars in Lethlor Ravine. Place the runestones in the Seal of the Earth to release Blacklash and Hematus.",group=true,sources={[4843]="Collect at the Amethyst Pillar.",[4844]="Collect at the Opal Pillar.",[4845]="Collect at the Diamond Pillar."}},
+ [793]={items={{4640,"Sign of the Earth",1,380738},{4843,"Amethyst Runestone",1,nil},{4844,"Opal Runestone",1,nil},{4845,"Diamond Runestone",1,nil}},targets={{380736,4615,"item",1,"Blacklash's Bindings"},{380737,4645,"item",1,"Chains of Hematus"}},action="Collect the three runestones using the Sign of the Earth on the pillars in Lethlor Ravine. Place the runestones in the Seal of the Earth to release Blacklash and Hematus.",group=true,sources={[4843]="Collect at the Amethyst Pillar.",[4844]="Collect at the Opal Pillar.",[4845]="Collect at the Diamond Pillar."}},
+ [3628]={items={{10757,"Ward of the Defiler",1,382860}},targets={{382859,10759,"item",1,"Severed Horn of the Defiler"}},action="Use the Ward at the Altar of the Defiler after reaching Razelikh's lair in the Blasted Lands.",group=false,sources={}},
+ [5282]={items={{13289,"Egan's Blaster",1,nil}},targets={{382541,11122,"monster",15,"Souls Freed"}},action="Use the blaster on spectral citizens of Stratholme; use it again on the souls released from them.",group=false,sources={}},
+ [5721]={items={{15209,"Relic Bundle",1,nil}},targets={{383871,10936,"monster",1,"Accept Redpath's Forgiveness"}},action="Place the bundle in Darrowshire's town square to begin the battle.",group=true,sources={}},
+ [6621]={items={{16972,"Karang's Banner",1,nil}},targets={{382592,16976,"item",1,"Murgut's Totem"}},action="Plant the banner on the Foulweald Totem Mound southeast of Astranaar and defend it until Murgut arrives.",group=true,sources={}},
+ [7029]={items={{17696,"Filled Cerulean Vial",1,383836}},targets={{383835,13696,"monster",8,"Vylestem Vines healed"}},action="Fill the coated vial at Maraudon's orange crystal pool first, then use the filled vial on Vylestem Vines.",group=false,sources={}},
+ [7041]={items={{17696,"Filled Cerulean Vial",1,383900}},targets={{383899,13696,"monster",8,"Vylestem Vines healed"}},action="Fill the coated vial at Maraudon's orange crystal pool first, then use the filled vial on Vylestem Vines.",group=false,sources={}},
+ [7603]={items={{18626,"Fel Fire",1,nil}},targets={{383611,18625,"item",1,"Kroshius' Infernal Core"}},action="Use Fel Fire on the inert remains of Kroshius in Shatter Scar Vale.",group=true,sources={}},
+ [7640]={items={{18752,"Exorcism Censer",1,383787}},targets={{383786,14564,"monster",25,"Terrordale Spirit"}},action="Use the censer over green disturbances in Terrordale to bring forth the tormented spirits.",group=false,sources={}},
+ [8992]={items={{22052,"Brazier of Beckoning",1,384632}},targets={{384630,16118,"monster",1,"Kormok"}},action="Use the brazier in Ras Frostwhisper's chamber.",group=true,sources={}},
+ [65597]={items={{190181,"Lovers' Hearts",1,423136}},targets={{423135,185335,"monster",1,"Summoned Incubus"}},action="Place the hearts in the summoning circle below the Magic Quarter.",group=false,sources={}},
+ [92894]={items={{255403,"Enhanced Necromancy Staff",1,nil}},targets={{465787,253446,"monster",10,"Summon or Slay Haggard Bones"}},action="Use the staff on suspicious bones in the Valley of Bones and defeat those that resist.",group=false,sources={}},
+ [95885]={items={{210713,"Tortured Soul",1,nil}},targets={{471638,212753,"monster",1,"Tortured Soul"}},action="Use the quest-provided soul at the Offering Stone in Beren's Peril.",group=false,sources={}},
+ [97176]={items={{18752,"Exorcism Censer",1,475290}},targets={{475289,14564,"monster",25,"Terrordale Spirit"}},action="Use the censer over green disturbances in Terrordale to bring forth the tormented spirits.",group=false,sources={}},
+ [98216]={items={{279996,"Goaz Stone",1,nil}},targets={{477035,279993,"item",1,"Titanic Keystone"}},action="Use the stone near the Goaz Warder in the Whelgar excavation.",group=false,sources={}},
+ [98310]={items={{280394,"Goaz Stone",1,nil}},targets={{477338,280395,"item",1,"Heart of Ados"},{477339,280396,"item",1,"Heart of Modr"},{477340,280397,"item",1,"Heart of Golm"},{477341,280398,"item",1,"Heart of Neru"}},action="Use the stone near Ados, Modr, Golm and Neru in the Wetlands to awaken the constructs.",group=false,sources={}},
+}
+
+-- Exact authored Forever quest/item roles: Efficient Games CC BY 4.0
+-- build 71619, plus independently corroborated Forever ritual tools.
+-- #78681 is current QuestV2 identity and exact current public quest/item
+-- text, not an observed objective record. All stage rows require exact
+-- native held quest identity, normal status, and current bag reads.
+AT.ForeverSummonStageSteps={
+ [6001]={title="Body and Heart",mode="event",items={{15208,"Cenarion Moondust",1}},action="Apply the moondust at the Moonkin Stone in the cave east of Auberdine to call Lunaclaw.",after="If Lunaclaw has already been called, finish the encounter; otherwise recover the moondust if needed."},
+ [6002]={title="Body and Heart",mode="event",items={{15710,"Cenarion Lunardust",1}},action="Apply the lunardust at the Moonkin Stone west of Camp Taurajo, near Mulgore, to call Lunaclaw.",after="If Lunaclaw has already been called, finish the encounter; otherwise recover the lunardust if needed."},
+ [4506]={title="Corrupted Sabers",mode="event",items={{12565,"Winna's Kitten Carrier",1}},action="Release the kitten beside the corrupted moonwell in the Ruins of Constellas, then escort it to Winna.",after="If the kitten has already been released, escort it to Winna and interact with the cat; otherwise recover a carrier if needed."},
+ [63]={title="Call of Water",mode="offering",items={{7811,"Remaining Drops of Purest Water",1,381515},{7812,"Corrupt Manifestation's Bracers",1,381514}},action="If not yet offered, place the ingredients on the Brazier of Everfount on the Silverpine coast, then speak with the revealed spirit."},
+ [94502]={title="Call of Water",mode="offering",items={{7811,"Remaining Drops of Purest Water",1,468837},{7812,"Corrupt Manifestation's Bracers",1,468836}},action="If not yet offered, cleanse the corruption at Stendel's Pond in Westfall, place the ingredients on the shrine and speak with the revealed spirit."},
+ [9364]={title="Fragmented Magic",mode="carry",items={{23250,"Prismatic Shell",1,384354}},target={384353,16479,"monster",50,"Polymorph Clone"},action="Carry the shell while casting Polymorph on Spitelash in Azshara. The shell itself is not clicked; defeat the clones that appear."},
+ [7631]={title="Dreadsteed of Xoroth",mode="ritual",items={{18663,"J'eevee's Jar",1},{18629,"Black Lodestone",1},{18670,"Xorothian Glyphs",1},{6265,"Soul Shard",0}},action="Read Mor'zul's instructions. In Dire Maul, use the jar to begin the ritual, use the lodestone with soul shards to maintain it, and use the glyphs only after the circle is empowered."},
+ [78681]={title="The Conjuring",mode="event",items={{210966,"Blood of the Legion",10}},action="Take the blood to the ritual site in Ashenvale and follow the quest's summoning instructions.",after="If the ritual is already underway, continue it; otherwise collect the remaining Blood of the Legion."},
+}
+
+-- Verified native item-use and authored summon/activation relationships.
+-- Archived objective rows are live-gated; native item/spell identities are 71619.
+AT.ForeverSummonItemSteps[4771]={items={{12368,"Dawn's Gambit",1,nil}},targets={{383626,10432,"monster",1,"Vectus"}},action="Place Dawn's Gambit in the Scholomance classroom to activate the encounter with Vectus.",group=true,sources={}}
+AT.ForeverSummonItemSteps[4971]={items={{12627,"Temporal Displacer",1,382091}},targets={{382090,10717,"monster",15,"Temporal Parasite"}},action="Use the displacer near the Andorhal silos and defeat the parasites it summons.",group=false,sources={}}
+AT.ForeverSummonItemSteps[5163]={items={{12928,"Umi's Mechanical Yeti",1,382714}},targets={{382711,10978,"monster",1,"Scare Legacki"},{382712,7583,"monster",1,"Scare Sprinkle"},{382713,10977,"monster",1,"Scare Quixxil"}},action="Use the mechanical yeti near each of the three named friends.",group=false,sources={}}
+AT.ForeverSummonItemSteps[6134]={items={{15848,"Crate of Ghost Magnets",1,382286}},targets={{382287,15849,"item",8,"Ghost-o-plasm"}},action="Place a ghost magnet between the dead Goliaths in the Valley of Bones and collect ghost-o-plasm.",group=true,sources={}}
+AT.ForeverSummonItemSteps[7629]={items={{18688,"Imp in a Jar",1,384135}},targets={{384134,14500,"monster",1,"Parchment Created"}},action="Release the imp at the Scholomance alchemy lab and follow the encounter to create the parchment.",group=false,sources={}}
+AT.ForeverSummonItemSteps[9015]={items={{21986,"Banner of Provocation",1,nil}},targets={{381116,16166,"monster",1,"Theldren's Team Defeated"}},action="Use the banner in the Ring of the Law when sentenced to challenge Theldren's team.",group=true,sources={}}
+AT.ForeverSummonItemSteps[96222]={items={{6074,"War Horn Mouthpiece",1,nil}},targets={{472537,6077,"item",1,"Maraudine Key Fragment"}},action="Use the mouthpiece at the Maraudine war horn on the highest peak to challenge Khan Hratha.",group=true,sources={}}
+AT.ForeverSummonItemSteps[92873]={items={{254870,"Rudimentary Necromancy Staff",1,nil}},targets={{465734,254842,"item",426,"Well Cursed Bone"}},action="Use the staff to awaken skeletons near Orgrul and collect well cursed bones.",group=false,sources={}}
+AT.ForeverSummonItemSteps[93196]={items={{257517,"Ultimate Necromancy Staff",1,nil}},targets={{466302,254362,"monster",1,"Khan Jehn resurrected"}},action="Use the staff to resurrect Khan Jehn.",group=false,sources={}}
+AT.ForeverSummonItemSteps[89013]={items={{238501,"Pellet Gun",1,nil}},targets={{459525,238503,"item",5,"Wild Honey"}},action="Shoot wasp nests in Azshara with the pellet gun and obtain wild honey from the wasps.",group=false,sources={}}
+AT.ForeverSummonItemSteps[91608]={items={{238501,"Pellet Gun",1,nil}},targets={{463106,238503,"item",5,"Wild Honey"}},action="Shoot wasp nests in Azshara with the pellet gun and obtain wild honey from the wasps.",group=false,sources={}}
+AT.ForeverSummonItemSteps[94843]={items={{266161,"Tree Sprouting Kit",1,470322}},targets={{469232,621767,"gameObject",5,"Sapling planted"}},action="Plant saplings around the lumber camp using the sprouting kit.",group=false,sources={}}
+AT.ForeverSummonItemSteps[84213]={items={{276782,"Distant Communication Device",1,475337}},targets={{452362,212252,"monster",1,"Demo the technology"}},action="Use the communications device to call Jurgens for the demonstration.",group=false,sources={}}
+AT.ForeverSummonItemSteps[92102]={items={{274795,"Embroidered Scabbard",1,477644}},targets={{477684,265375,"talkTo",1,"Veteran of the Third War met in Mount Hyjal"}},action="Use the scabbard at the broken cannon in Mourning's Rest to call the Veteran of the Third War.",group=false,sources={}}
+AT.ForeverSummonItemSteps[93551]={items={{274795,"Embroidered Scabbard",1,nil}},targets={{477682,265375,"talkTo",1,"Veteran of the Third War met in Mount Hyjal"}},action="Use the scabbard at the broken cannon in Mourning's Rest to call the Veteran of the Third War.",group=false,sources={}}
+AT.ForeverSummonItemSteps[96550]={items={{274795,"Embroidered Scabbard",1,nil}},targets={{473552,255038,"monster",1,"War Veteran's story told"}},action="Use the scabbard at the overlook in Elderwild to call the veteran and listen to the story.",group=false,sources={}}
+AT.ForeverSummonItemSteps[7067]={items={{17757,"Amulet of Spirits",1,nil}},targets={{383776,17758,"item",1,"Amulet of Union"}},action="Use the amulet near the Khans to make them manifest; collect the gems and keep the amulet for the assembly.",group=false,sources={}}
+AT.ForeverSummonItemSteps[98067]={items={{279378,"Lunar Pendant",1,nil}},targets={{476834,270418,"monster",1,"Cenarion Hold depths entrance"},{476835,270419,"monster",1,"Darnassus Bank"},{476836,270420,"monster",1,"Craftsman's Terrace Inn"},{476837,270421,"monster",1,"City Gate"}},action="Use the pendant to call the Sentinel owl at the four marked locations.",group=false,sources={}}
+AT.ForeverSummonItemSteps[91500]={items={{249390,"Seals of the Sin'dorei",1,nil}},targets={{462912,10597,"item",1,"Head of Magus Rimtori"}},action="Break the seals to unleash the crystal energy and challenge Magus Rimtori.",group=false,sources={}}
+AT.ForeverSummonStageSteps[772]={title="Rite of Vision",mode="handoff",items={{4823,"Water of the Seers",1,480587}},action="Use the water at the tribal fire in Bloodhoof Village and follow the vision.",after="If the vision is present, follow it; otherwise check the water."}
+AT.ForeverSummonStageSteps[172]={title="Children's Week",mode="event",items={{18597,"Orcish Orphan Whistle",1,nil}},action="Use the whistle to call your orphan, then speak with the orphan.",after="If the orphan is already present, speak with them; otherwise recover the whistle if needed."}
+AT.ForeverSummonStageSteps[1468]={title="Children's Week",mode="event",items={{18598,"Human Orphan Whistle",1,nil}},action="Use the whistle to call your orphan, then speak with the orphan.",after="If the orphan is already present, speak with them; otherwise recover the whistle if needed."}
+AT.ForeverSummonStageSteps[84318]={title="Oi!",mode="handoff",items={{227687,"Orthas' Favorite Gold Tooth",1,nil}},action="After obtaining the hammer in Corrin's Crossing, rub Orthas' tooth if he is not present, then speak with him.",after="If Orthas is already present, speak with him; if not, check the tooth.",target={452327,227686,"item",1,"Ornate Warhammer"}}
+
+-- Arikara: 71139 authored objectives, current 71619 QuestV2 and
+-- native spell 16996 with quest-completion effect 5088. This event step
+-- can remain pending even after the serpent skin has been looted.
+AT.ForeverSummonStageSteps[5088]={title="Arikara",mode="event",items={{12785,"Incendia Powder",1,382792}},target={382793,12925,"item",1,"Arikara Serpent Skin"},action="If you have not yet lit the Sacred Fire of Life yourself, use the powder at Darkcloud Pinnacle to summon Arikara. Keep the powder for turn-in.",after="If you have not yet lit the fire yourself, recover the powder if needed; if it is already lit, follow the remaining quest steps."}
+
+-- Exact 71619 native on-use summon actions, current item-effect joins.
+-- Authored step identity and existing native pending-stage guard required.
+-- No automatic actions or sequence inference; placement/ritual inputs omitted.
+AT.ForeverSummonVerifiedUses={
+ [172]={title="Children's Week",items={{18597,23012,1}}},
+ [882]={title="Ishamuhale",items={{10338,12199,1}}},
+ [1136]={title="Frostmaw",items={{5810,6717,1}}},
+ [1221]={title="Blueleaf Tubers",items={{5880,6918,1}}},
+ [1468]={title="Children's Week",items={{18598,23013,1}}},
+ [2770]={title="Gahz'rilla",items={{9240,11434,1}}},
+ [3628]={title="You Are Rakh'likh, Demon",items={{10757,13143,1}}},
+ [4506]={title="Corrupted Sabers",items={{12565,15647,1}}},
+ [5056]={title="Shy-Rotam",items={{12733,16796,1}}},
+ [8315]={title="The Calling",items={{20464,24815,1}}},
+ [78830]={title="Terror of the Desert Skies",items={{211273,428604,1}}},
+ [84213]={title="Rift Away",items={{276782,1300739,1}}},
+ [96222]={title="Khan Hratha",items={{6074,7285,1}}},
+ [98283]={title="Carnage",items={{280331,1308246,1}}},
 }

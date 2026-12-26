@@ -1015,7 +1015,9 @@ do
         local map=WorldMapFrame
         local chart=invoke(map,"GetMapID")
         if not questMenusEnabled() or not map or invoke(map,"IsShown")~=true
-            or not charts[chart] or type(AT.GetClassRiteMapMarkers)~="function"
+            or not (charts[chart] or type(AT.IsObjectiveTriggerMap)=="function" and AT.IsObjectiveTriggerMap(chart)
+                or type(AT.IsObservedPickupMap)=="function" and AT.IsObservedPickupMap(chart))
+            or type(AT.GetClassRiteMapMarkers)~="function"
             or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then AT.HideTrialLakeMapMarkers();return end
         -- Never project world-zone coordinates onto a continent/stitched
         -- or provider-specific surface whose chart does not match.
@@ -1059,7 +1061,7 @@ do
             lastPaint=nil
         end
         local signature={tostring(chart),tostring(w),tostring(h)}
-        for _,p in ipairs(points)do signature[#signature+1]=p.kind..":"..p.x..":"..p.y..":"..p.label end
+        for _,p in ipairs(points)do signature[#signature+1]=p.kind..":"..p.x..":"..p.y..":"..p.label..":"..tostring(p.rx)..":"..tostring(p.ry) end
         signature=table.concat(signature,"|")
         if lastPaint==signature and invoke(frame,"IsShown")==true then return end
         local ok=pcall(function()
@@ -1072,12 +1074,41 @@ do
                     local dot=f:CreateTexture(nil,"OVERLAY");dot:SetPoint("TOPLEFT",f,"TOPLEFT",2,-2);dot:SetPoint("BOTTOMRIGHT",f,"BOTTOMRIGHT",-2,2)
                     local caption=f:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
                     caption:SetPoint("LEFT",f,"RIGHT",4,0);caption:SetShadowOffset(1,-1)
-                    v={frame=f,dot=dot,caption=caption};markers[i]=v
+                    v={frame=f,dot=dot,edge=edge,caption=caption};markers[i]=v
+                end
+                local trigger=p.kind=="trigger"
+                local source=p.kind=="loot-source"
+                local credit=p.kind=="objective-credit"
+                if trigger then
+                    -- The ring's bounds are the exact projected sphere
+                    -- diameter, including subpixel sizes; never enlarge.
+                    -- Caption is advisory and the whole frame is mouse-off.
+                    v.frame:SetSize(2*w*p.rx,2*h*p.ry)
+                    v.edge:Hide()
+                    if not v.ring then
+                        v.ring=v.frame:CreateTexture(nil,"ARTWORK")
+                        v.ring:SetAllPoints(v.frame)
+                        v.ring:SetTexture("Interface\\AddOns\\NQT\\LevelGuideQuestCircle")
+                    end
+                    v.ring:SetAlpha(.78);v.ring:Show();v.dot:Hide()
+                else
+                    local size=(source or credit) and 8 or 14
+                    v.frame:SetSize(size,size);v.edge:Show();v.dot:Show()
+                    if v.ring then v.ring:Hide() end
                 end
                 local green=p.kind=="turn-in"
-                local blue=p.kind=="search"
+                local blue=p.kind=="search" or p.kind=="loot-observed"
                 v.dot:SetColorTexture(green and .23 or blue and .27 or 1,green and 1 or blue and .75 or .77,green and .42 or blue and 1 or .24,.95)
                 v.caption:SetText(p.label);v.caption:SetTextColor(green and .66 or blue and .73 or 1,green and 1 or blue and .92 or .88,green and .72 or blue and 1 or .55)
+                -- Source sightings are dim purple, smaller, and explicitly
+                -- separate from exact one-window pickup observations.
+                if credit then
+                    v.dot:SetColorTexture(.28,.78,.74,.85)
+                    v.caption:SetTextColor(.65,.94,.91)
+                elseif source then
+                    v.dot:SetColorTexture(.59,.47,.78,.78)
+                    v.caption:SetTextColor(.82,.74,.94)
+                end
                 v.frame:ClearAllPoints();v.frame:SetPoint("CENTER",host,"TOPLEFT",w*p.x,-h*p.y);v.frame:Show()
             end
             for i=#points+1,#markers do markers[i].frame:Hide() end

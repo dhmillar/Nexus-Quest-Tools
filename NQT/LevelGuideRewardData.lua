@@ -5507,6 +5507,11 @@ AT.ForeverCurrentHeldLevelGuideRewards71619={
  [99602]={71619,"The Wild King Must Die",60,60,16597,62,"ffffffffffffffff",0,{{294110,1}},{},false,{0,1,{{3,0,1}}},0,0},
  [100360]={71619,"You're Hired!",10,60,44,0,"55155555b1354c4d",0,{{262888,1}},{},false,{0,1,{{3,0,3}}},0,0},
  [100362]={71619,"Special Deliveries",10,60,44,0,"55155555b1354c4d",0,{},{{262888,1},{262889,1},{262890,1}},false,{0,1,{{3,0,3}}},0,0},
+ -- Exact Horde counterpart, current source choice IDs/counts match.
+ -- Raw zoneAreaId 44 is retained as a source discrepancy; use the
+ -- existing signed held-only Barrens area 17 identity (Dokimi, Crossroads).
+ -- No new prospective quest, XP, item use, pickup or route authority.
+ [100363]={71619,"Special Deliveries",10,60,17,0,"aa2aaaaa4e0ab3b2",0,{},{{262888,1},{262889,1},{262890,1}},false,{0,1,{{3,0,3}}},0,2},
  [4295]={71619,"Rocknot's Ale",1,1,1584,81,"ffffffffffffffff",0,{},{},false,{0,1,{{2,11325,2}}},0},
  [5063]={71619,"Cap of the Scarlet Savant",57,60,618,1,"ffffffffffffffff",0,{{12752,1}},{},false,{0,1,{{2,12731,1},{2,12735,5},{2,12363,8},{2,12734,5},{3,0,500000}}},0},
  [5067]={71619,"Leggings of Arcana",57,60,618,1,"ffffffffffffffff",0,{{12756,1}},{},false,{0,1,{{2,12731,1},{2,12735,5},{2,12360,5},{2,12736,5},{3,0,500000}}},0},

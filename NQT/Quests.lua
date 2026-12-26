@@ -1264,18 +1264,35 @@ local function rankPOIOnMap(p,map)
     return pointOnQuestMap(p,map)
 end
 
-local function nativeDistance(id, ctx, poi)
+-- The route destination reader already retires this exact typed native
+-- item marker once the credited objective is finished. Nearby ranking
+-- must not use its old distance or a stale same-zone map POI instead.
+-- Limit the additional proof to the existing signed objective-point row;
+-- ordinary multi-zone / multiple pending objectives keep their policy.
+function runtime.rankRetiredNativePoint(id,map,x,y)
+    local db=AT.NQTDB
+    local pin=db and db.ExactCompletedNativeObjectivePins and db.ExactCompletedNativeObjectivePins[id]
+    if not pin or map~=pin[1] or not xyValid(x,y)
+        or math.abs(x-pin[2])>.001 or math.abs(y-pin[3])>.001 then return false end
+    return call(AT.IsCompletedNativeQuestObjectivePoint,id,map,x,y)==true
+end
+
+local function nativeDistance(id, ctx, poi, ranking)
     local d, continent = call(Q.GetDistanceSqToQuest, id)
     local native = finite(d) and d>0 and continent==true and d or nil
+    local retired=false
     if ctx then
         local x,y
         local split=ctx.splitNativeAuto
         if split and split.quest==id then x,y=split.x,split.y
         else x,y=call(Q.GetNextWaypointForMap,id,ctx.id) end
+        if ranking and runtime.rankRetiredNativePoint(id,ctx.id,x,y) then x,y=nil,nil;retired=true end
         local otherMap, otherX, otherY
         if not xyValid(x, y) then
             local mapID, wx, wy = call(Q.GetNextWaypoint, id)
-            if mapID == ctx.id then
+            if ranking and runtime.rankRetiredNativePoint(id,mapID,wx,wy) then
+                retired=true
+            elseif mapID == ctx.id then
                 x, y = wx, wy
             elseif validID(mapID) and xyValid(wx, wy) then
                 otherMap, otherX, otherY = mapID, wx, wy
@@ -1284,6 +1301,7 @@ local function nativeDistance(id, ctx, poi)
         if not xyValid(x, y) and rankPOIOnMap(poi,ctx.id) and field(poi,"isQuestStart")~=true
             and field(poi,"inProgress")~=false then
             x, y = field(poi, "x"), field(poi, "y")
+            if ranking and runtime.rankRetiredNativePoint(id,ctx.id,x,y) then x,y=nil,nil;retired=true end
         end
         if xyValid(x, y) then
             local px, py = mapPlayer(ctx)
@@ -1311,11 +1329,14 @@ local function nativeDistance(id, ctx, poi)
         end
     end
     if continent == false then return math.huge end
+    -- With only a positively retired marker, numeric native range no
+    -- longer identifies a pending destination and cannot win the ranking.
+    if retired then return nil end
     return native
 end
 
-local function distance(id, ctx, poi)
-    return nativeDistance(id, ctx, poi)
+local function distance(id, ctx, poi, ranking)
+    return nativeDistance(id, ctx, poi, ranking)
 end
 local function proximityContext()
     local ctx,mapGap=mapContext()
@@ -1505,11 +1526,12 @@ end
 -- Require evidence about where the current objective is, not where it was
 -- accepted. Prefer exact waypoint maps; GetQuestUiMapID is a fallback for
 -- an incomplete quest when the client supplies only a numeric distance.
-local function progressInZone(id,ctx,poi,parent,zone)
+local function progressInZone(id,ctx,poi,parent,zone,ranking)
     if not zone or not ctx then return end
     local function localPOI(context,row,exact)
         if not context or not rankPOIOnMap(row,context.id) or field(row,"isQuestStart")==true
             or field(row,"inProgress")==false or not xyValid(field(row,"x"),field(row,"y")) then return false end
+        if ranking and runtime.rankRetiredNativePoint(id,context.id,field(row,"x"),field(row,"y")) then return false end
         if not exact then return true end
         local actual=field(row,"uiMapID") or field(row,"mapID")
         return validID(actual) and zoneID(actual)==zone and field(row,"inProgress")==true
@@ -1517,7 +1539,7 @@ local function progressInZone(id,ctx,poi,parent,zone)
     local up=parent and parent.points and parent.points[id]
     if localPOI(ctx,poi,true) or localPOI(parent,up,true) then return true end
     local map,x,y=call(Q.GetNextWaypoint,id)
-    local destination=validID(map) and xyValid(x,y) and zoneID(map)
+    local destination=(not ranking or not runtime.rankRetiredNativePoint(id,map,x,y)) and validID(map) and xyValid(x,y) and zoneID(map)
     if destination then
         if destination==zone then return true end
         -- Only an already owned, signed route on the adjoining chart can
@@ -1530,7 +1552,7 @@ local function progressInZone(id,ctx,poi,parent,zone)
     local function point(context,row)
         if not context then return false end
         local a,b=call(Q.GetNextWaypointForMap,id,context.id)
-        return xyValid(a,b) or localPOI(context,row,false)
+        return xyValid(a,b) and (not ranking or not runtime.rankRetiredNativePoint(id,context.id,a,b)) or localPOI(context,row,false)
     end
     if point(ctx,poi) or point(parent,up) then return true end
     -- A quest's acceptance/UI map is not its actual objective map when
@@ -1555,9 +1577,9 @@ local function measureProximity(id,ctx,poi,parent,blocked,limit,forFocus)
     local blob=C_Minimap and call(C_Minimap.IsInsideQuestBlob,id)
     if not forFocus and (task==true or blob==true) then return 0,"inside" end
     if not blocked then
-        local dist=distance(id,ctx,poi)
+        local dist=distance(id,ctx,poi,forFocus)
         if parent and (not limit or not dist or dist>limit*limit) then
-            local other=distance(id,parent,parent.points and parent.points[id])
+            local other=distance(id,parent,parent.points and parent.points[id],forFocus)
             if other and (not dist or other<dist) then dist=other end
         end
         if dist then return dist,limit and dist<=limit*limit and "near" or "outside" end
@@ -2301,7 +2323,7 @@ local function run(early)
                     consider(id,d,turnIn)
                 end
             else
-                local localObjective=progressInZone(id,ctx,poiByID[id],parent,currentZone)
+                local localObjective=progressInZone(id,ctx,poiByID[id],parent,currentZone,true)
                 if id==rankFocus then currentLocal=localObjective end
                 local dist,how=measureProximity(id,ctx,poiByID[id],parent,blocked or not localObjective,nil,true)
                 if how=="inside" and localObjective~=false then
@@ -4394,8 +4416,234 @@ end
 
 -- One passive current chart may contain more than one valid class-quest
 -- area. Keep distinct actual held identities and never auto-switch maps.
+-- Read-only exact source volumes for held native type-10 exploration
+-- objectives, Forever 71619. A volume is a map region, not a waypoint,
+-- standing position, ground route, or floor inference.
+do
+    local records={
+        {25,"Stonetalon Standstill",1440,1,1999.1500244141,-1121.2800292969,97.35369873047,9.0,385521,2926,2,0.48923931443531943,0.6956140655365097,0.0015606937187052465,0.002341463488994677},
+        {201,"Investigate the Camp",1434,0,-11634.799804688,-54.06969833374,13.44390010834,30.0,385476,98,1,0.3564980273962809,0.1095513910308765,0.004701273441374681,0.0070519109714604206},
+        {455,"The Algaz Gauntlet",1437,0,-4086.3601074219,-2610.9499511719,46.01430130005,20.0,385480,175,3,0.5371566655327289,0.7032901962868753,0.004836272016509209,0.0072562358276643995},
+        {578,"The Stone of the Tides",1434,0,-12153.62109375,894.01373291016,9.53891277313,80.0,385482,196,1,0.2079247122124701,0.23150744238299498,0.012536729176999151,0.018805095923894455},
+        {870,"The Forgotten Pools",1413,1,90.1003036499,-1943.4399414062,79.47270202637,9.0,385484,216,1,0.45062729526325834,0.2253320409674227,0.0008881579232678286,0.0013320999315611232},
+        {1265,"The Missing Diplomat",1445,1,-3464.7099609375,-4120.9301757812,17.0986995697,9.0,385516,1667,1,0.5992248000462054,0.40896480252266065,0.0017142856943558665,0.002571428750797188},
+        {1658,"Crashing the Wickerman Festival",1420,0,1733.3199462891,526.47399902344,34.24940109253,35.0,385504,3991,1,0.5547683143901289,0.6984829667938027,0.007745505050178948,0.011618257967590452},
+        {1719,"The Affray",1413,1,-1679.3000488281,-4328.9599609375,2.58591008186,4.0,385495,522,2,0.6860404626477861,0.48722293968299724,0.0003947368547857016,0.0005920444140271659},
+        {2989,"The Altar of Zul",1425,0,-295.63900756836,-3460.6799316406,193.88400268555,14.0,385514,1205,1,0.4897869952313247,0.6866125953830932,0.0036363636363636364,0.005454545541017853},
+        {4811,"The Red Crystal",1439,1,6207.5,-152.83299255371,79.8184967041,15.0,385519,2486,1,0.4724426888247937,0.48683200466781423,0.0022900764212367723,0.0034351146318550804},
+        {5156,"Verifying the Corruption",1448,1,5483.8999023438,-749.88098144531,334.62100219727,30.0,385517,2206,3,0.41592134951945076,0.4302869062136214,0.005217391636637511,0.007826087122666643},
+        {6185,"The Eastern Plagues",1423,0,1868.9599609375,-3223.3898925781,123.06500244141,35.0,385520,2726,4,0.22480730178460348,0.6358279619563089,0.008135591989165861,0.012209300939169134},
+        {9261,"Investigate the Scourge of Ironforge",1426,0,-5163.25,-645.92199707031,397.01501464844,6.0,385506,4098,2,0.49705692799497186,0.391725922819994,0.0012182741720670677,0.0018274112128066448},
+        {9262,"Investigate the Scourge of Darnassus",1438,1,9914.169921875,1864.6700439453,1321.2600097656,6.0,385510,4104,2,0.38296168975557904,0.5648854742173113,0.0011783961096817612,0.0017679558011049724},
+        {9265,"Investigate the Scourge of the Undercity",1420,0,1979.9899902344,305.25201416016,41.18650054932,6.0,385507,4100,2,0.6037247715606758,0.6166007895528495,0.0013278008657449626,0.001991701365872649},
+    }
+    local charts={}
+    for _,r in ipairs(records)do
+        local m=r[3];charts[m]=charts[m] or {};charts[m][#charts[m]+1]=r
+    end
+    function AT.IsObjectiveTriggerMap(map)return validID(map) and charts[map]~=nil end
+    local function own(r)
+        local id=r[1]
+        if AT.IsQuestExcluded(id) or call(Q.IsOnQuest,id)~=true
+            or call(Q.IsQuestFlaggedCompleted,id)~=false or call(Q.IsFailed,id)~=false
+            or call(Q.IsQuestDisabledForSession,id)~=false or call(Q.IsComplete,id)~=false then return end
+        -- ReadyForTurnIn has a documented nullable result. Only an
+        -- ordinary successful nil is admitted with explicit IsComplete
+        -- false and a separately proven pending typed objective.
+        local ok,ready=pcall(Q.ReadyForTurnIn,id)
+        if not ok or not ordinary(ready) or ready~=nil and ready~=false then return end
+        local i=call(Q.GetLogIndexForQuestID,id)
+        local info=validID(i) and call(Q.GetInfo,i)
+        if field(info,"questID")~=id or field(info,"isHeader")~=false or field(info,"isHidden")==true or field(info,"title")~=r[2] then return end
+        local list=call(Q.GetQuestObjectives,id)
+        if not isType(list,"table") or #list~=r[11] then return end
+        local seen,target=0,nil
+        for k,o in pairs(list)do
+            if not validID(k) or k>#list or not isType(o,"table") then return end
+            seen=seen+1
+            local ok,ob=pcall(function()return o.objectiveType end)
+            if not ok then return end
+            local typ,need,n,done=field(o,"type"),field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
+            if not ordinary(ob) or not isType(typ,"string") or not validID(need) or not finite(n)
+                or n<0 or n>need or n%1~=0 or not isType(done,"boolean") or done~=(n==need) then return end
+            local event=typ=="areaTrigger" or typ=="areatrigger" or typ=="event"
+            if event then
+                if target or need~=1 or ob~=nil and ob~=10 then return end
+                local identified=false
+                for _,group in ipairs({{r[9],"objectiveID","objectiveId"},{r[10],"areaTriggerID","areaTriggerId","objectID","objectId"}})do
+                    for x=2,#group do
+                        local v=o[group[x]]
+                        if not ordinary(v) or v~=nil and v~=group[1] then return end
+                        if v~=nil then identified=true end
+                    end
+                end
+                -- Native 71619 exposes optional objectiveType, not
+                -- necessarily record IDs. Unique exact type-10 criterion
+                -- within this exact held quest is enough; generic event
+                -- without typed identity is never accepted.
+                if not identified and ob~=10 then return end
+                target=done and "done" or "pending"
+            elseif ob==10 then return end
+        end
+        return seen==#list and target=="pending"
+    end
+    local function projection(r)
+        local map,w,x,y,rad,cx,cy,rx,ry=r[3],r[4],r[5],r[6],r[8],r[12],r[13],r[14],r[15]
+        -- Project actual DB2 center and four cardinal bounds of this
+        -- sphere; every sample must agree with current native UI map
+        -- assignment both directions. No radius padding at any zoom.
+        for _,p in ipairs({{x,y,cx,cy},{x,y+rad,cx-rx,cy},{x,y-rad,cx+rx,cy},
+            {x+rad,y,cx,cy-ry},{x-rad,y,cx,cy+ry}})do
+            local back,vec=call(M.GetMapPosFromWorldPos,w,call(CreateVector2D,p[1],p[2]),map)
+            local u,v=call(function()return vec:GetXY()end)
+            if back~=map or not xyValid(u,v) or math.abs(u-p[3])>1e-5 or math.abs(v-p[4])>1e-5 then return end
+            local a,b,c=worldPosition(map,p[3],p[4])
+            if a~=w or (b-p[1])^2+(c-p[2])^2>.25^2 then return end
+        end
+        if not xyValid(cx-rx,cy-ry) or not xyValid(cx+rx,cy+ry) then return end
+        return {map=map,x=cx,y=cy,rx=rx,ry=ry,kind="trigger",quest=r[1],
+            label=r[2].." · "..(r[1]==870 and "underwater trigger area" or "trigger area")}
+    end
+    function AT.GetObjectiveTriggerMapMarkers(map)
+        local rows=validID(map) and charts[map]
+        if not rows or not Q or not M or Q~=C_QuestLog or M~=C_Map or call(IsInInstance)~=false
+            or zoneID(map)~=map then return end
+        local version,build=call(GetBuildInfo)
+        local locale=call(GetLocale)
+        if version~="1.60.1" or tostring(build)~="71619" or locale~="enUS" and locale~="enGB" then return end
+        local out={}
+        for _,r in ipairs(rows)do
+            if own(r) then local p=projection(r);if p then out[#out+1]=p end end
+        end
+        if #out>0 then return out end
+    end
+end
+
+-- Exact single-window pickups and separately identified source loot locations in Forever
+-- 71619. Efficient Games (https://efficient.games), CC BY 4.0.
+-- Player's observed loot-window or direct objective-gain position, not a present spawn, radius,
+-- objective navigation pin, or walkable destination. No rates inferred.
+do
+    local records={
+        [739]={"Murdaloc",2,"ffffffffffffffff",0,{{2945,381262,1,"Murdaloc",1418,0,-7011.9,-3412.8,0.5361,0.6768,"credit","Murdaloc"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7062.1,-3336.5,0.5054,0.707,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7046.2,-3279.5,0.4825,0.6975,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7045.3,-3365.1,0.517,0.6969,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7041,-3293.3,0.4881,0.6944,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7035.8,-3364.8,0.5169,0.6912,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7027.9,-3353,0.5121,0.6864,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7012.3,-3344.9,0.5088,0.677,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7007,-3375.8,0.5212,0.6738,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7006.3,-3358.8,0.5144,0.6734,"credit","Stonevault Bonesnapper"}},"monster"},
+        [718]={"Mirages",1,"ffffffffffffffff",0,{{4629,380494,1,"Supply Crate",1418,0,-6250.2,-3733.7,0.6651,0.2174}}},
+        [732]={"Tremors of the Earth",1,"ffffffffffffffff",0,{{4640,380417,1,"Sign of the Earth",1418,0,-6776.6,-3287.6,0.4858,0.5349}}},
+        [1204]={"Mudrock Soup and Bugs",1,"ffffffffffffffff",0,{{5883,381478,8,"Forked Mudrock Tongue",1445,1,-3483.2,-4375.3,0.6477,0.4142,"source","Mudrock Tortoise"},{5883,381478,8,"Forked Mudrock Tongue",1445,1,-3407.3,-4347.1,0.6423,0.3926,"source","Mudrock Tortoise"},{5883,381478,8,"Forked Mudrock Tongue",1445,1,-3334.7,-4280.6,0.6296,0.3718,"source","Mudrock Tortoise"},{5883,381478,8,"Forked Mudrock Tongue",1445,1,-3208.5,-4246.5,0.6231,0.3358,"source","Mudrock Tortoise"},{5883,381478,8,"Forked Mudrock Tongue",1445,1,-2781.3,-4210.8,0.6164,0.2137,"source","Mudrock Tortoise"},{5883,381478,8,"Forked Mudrock Tongue",1445,1,-3346.6,-4298.6,0.6331,0.3752,"source","Mudrock Spikeshell"},{5883,381478,8,"Forked Mudrock Tongue",1445,1,-3190.2,-4246.1,0.6231,0.3305,"source","Mudrock Spikeshell"},{5883,381478,8,"Forked Mudrock Tongue",1445,1,-2856.2,-4214.5,0.6171,0.2351,"source","Mudrock Spikeshell"},{5883,381478,8,"Forked Mudrock Tongue",1445,1,-3788.2,-3910.4,0.5591,0.5014,"source","Mudrock Burrower"},{5883,381478,8,"Forked Mudrock Tongue",1445,1,-3735.4,-3913.6,0.5597,0.4863,"source","Mudrock Burrower"},{5883,381478,8,"Forked Mudrock Tongue",1445,1,-3726.8,-3876.3,0.5526,0.4839,"source","Mudrock Burrower"},{5883,381478,8,"Forked Mudrock Tongue",1445,1,-3552.4,-4038.6,0.5835,0.434,"source","Mudrock Burrower"}}},
+        [2500]={"Badlands Reagent Run",3,"ffffffffffffffff",0,{{7846,381646,10,"Crag Coyote Fang",1418,0,-6700.4,-3374.2,0.5206,0.4889,"source","Crag Coyote"},{7846,381646,10,"Crag Coyote Fang",1418,0,-6697.4,-3347.2,0.5097,0.4871,"source","Crag Coyote"},{7846,381646,10,"Crag Coyote Fang",1418,0,-6664.5,-3337.7,0.506,0.4673,"source","Crag Coyote"},{7846,381646,10,"Crag Coyote Fang",1418,0,-6851.4,-3456.7,0.5538,0.58,"source","Feral Crag Coyote"},{7846,381646,10,"Crag Coyote Fang",1418,0,-6829.4,-3396.6,0.5296,0.5667,"source","Feral Crag Coyote"},{7846,381646,10,"Crag Coyote Fang",1418,0,-6821.8,-3487.6,0.5662,0.5622,"source","Feral Crag Coyote"},{7846,381646,10,"Crag Coyote Fang",1418,0,-6816.6,-3421,0.5394,0.559,"source","Feral Crag Coyote"},{7846,381646,10,"Crag Coyote Fang",1418,0,-6802.1,-3446,0.5495,0.5503,"source","Feral Crag Coyote"},{7846,381646,10,"Crag Coyote Fang",1418,0,-6771,-3435.1,0.5451,0.5315,"source","Feral Crag Coyote"},{7846,381646,10,"Crag Coyote Fang",1418,0,-6762.5,-3462.9,0.5563,0.5264,"source","Feral Crag Coyote"},{7846,381646,10,"Crag Coyote Fang",1418,0,-6720.7,-3462.7,0.5562,0.5012,"source","Feral Crag Coyote"},{7846,381646,10,"Crag Coyote Fang",1418,0,-6708,-3486.8,0.5659,0.4935,"source","Feral Crag Coyote"},{7847,381645,5,"Buzzard Gizzard",1418,0,-7027.7,-3548.5,0.5907,0.6863,"source","Buzzard"},{7847,381645,5,"Buzzard Gizzard",1418,0,-6852,-3459,0.5547,0.5803,"source","Buzzard"},{7847,381645,5,"Buzzard Gizzard",1418,0,-6836.8,-3396.2,0.5295,0.5712,"source","Buzzard"},{7847,381645,5,"Buzzard Gizzard",1418,0,-6816.6,-3421,0.5394,0.559,"source","Buzzard"},{7847,381645,5,"Buzzard Gizzard",1418,0,-6774.5,-3441.6,0.5477,0.5336,"source","Buzzard"},{7848,381647,5,"Rock Elemental Shard",1418,0,-7173.3,-3107.7,0.4135,0.7741,"source","Rock Elemental"},{7848,381647,5,"Rock Elemental Shard",1418,0,-7166.4,-3041.1,0.3867,0.77,"source","Rock Elemental"},{7848,381647,5,"Rock Elemental Shard",1418,0,-7163,-3024.6,0.3801,0.7679,"source","Rock Elemental"},{7848,381647,5,"Rock Elemental Shard",1418,0,-7159.3,-3084.6,0.4042,0.7657,"source","Rock Elemental"},{7848,381647,5,"Rock Elemental Shard",1418,0,-7158.6,-3005.9,0.3726,0.7652,"source","Rock Elemental"},{7848,381647,5,"Rock Elemental Shard",1418,0,-7151.8,-2983.8,0.3637,0.7612,"source","Rock Elemental"},{7848,381647,5,"Rock Elemental Shard",1418,0,-7135.8,-3022,0.379,0.7515,"source","Rock Elemental"},{7848,381647,5,"Rock Elemental Shard",1418,0,-7133.7,-2989,0.3658,0.7502,"source","Rock Elemental"},{7848,381647,5,"Rock Elemental Shard",1418,0,-7128.9,-2962.6,0.3552,0.7473,"source","Rock Elemental"}}},
+        [92500]={"A Bit of the Sky",1,"ffffffffffffffff",0,{{272974,472539,1,"The Jewel of the Horizon",2482,1,4931.7,-2580.5,0.4773,0.593}}},
+        [97617]={"Safety Checks",3,"55155555b1354c4d",1,{{278402,476219,8,"Unstudied Artifact",1418,0,-6991.4,-3365.5,0.5171,0.6644},{278402,476219,8,"Unstudied Artifact",1418,0,-7001.4,-3328.4,0.5022,0.6705},{278403,476220,1,"Explorers' League Mining Helmet",1418,0,-6460.2,-3400,0.531,0.3441},{278404,476221,1,"Pristine Mattock",1418,0,-7022,-3302.7,0.4919,0.6829},{278402,476219,8,"Unstudied Artifact",1418,0,-7026.6,-3370.6,0.5192,0.6856,"source","Stonevault Bonesnapper"},{278402,476219,8,"Unstudied Artifact",1418,0,-7014.3,-3359.3,0.5146,0.6782,"source","Stonevault Bonesnapper"},{278402,476219,8,"Unstudied Artifact",1418,0,-6986.5,-3350.2,0.511,0.6615,"source","Stonevault Bonesnapper"}}},
+        [98233]={"Sword in the Slime",1,"55155555b1354c4d",1,{{280203,477094,1,"Jameson's Training Sword",1445,1,-3917.3,-3751.7,0.5289,0.5383,"source","Corrosive Swamp Ooze"},{280203,477094,1,"Jameson's Training Sword",1445,1,-3913.4,-3745,0.5276,0.5372,"source","Corrosive Swamp Ooze"}}},
+    }
+    local charts={}
+    for q,r in pairs(records)do
+        for _,p in ipairs(r[5])do
+            local m=p[5];charts[m]=charts[m] or {};charts[m][q]=r
+        end
+    end
+    function AT.IsObservedPickupMap(map)return validID(map) and charts[map]~=nil end
+    local function pending(q,r)
+        if AT.IsQuestExcluded(q) or call(Q.IsOnQuest,q)~=true or call(Q.IsQuestFlaggedCompleted,q)~=false
+            or call(Q.IsFailed,q)~=false or call(Q.IsQuestDisabledForSession,q)~=false
+            or call(Q.IsComplete,q)~=false then return end
+        local ok,ready=pcall(Q.ReadyForTurnIn,q)
+        if not ok or not ordinary(ready) or ready~=nil and ready~=false then return end
+        if r[4]~=0 then
+            local side=call(UnitFactionGroup,"player")
+            local _,_,race=call(UnitRace,"player")
+            if side~="Alliance" or call(AT.QuestCatalogRaceAllows,r[3],race,1)~=true then return end
+        end
+        local index=call(Q.GetLogIndexForQuestID,q)
+        local info=validID(index) and call(Q.GetInfo,index)
+        if field(info,"questID")~=q or field(info,"title")~=r[1] or field(info,"isHeader")~=false
+            or field(info,"isHidden")==true then return end
+        local list=call(Q.GetQuestObjectives,q)
+        if not isType(list,"table") or #list~=r[2] then return end
+        local known={}
+        for _,p in ipairs(r[5])do known[p[1]]=p end
+        local result,seen,count={},{},0
+        local kind=r[6] or "item"
+        local nativeType=kind=="monster" and 0 or 1
+        for k,o in pairs(list)do
+            if not validID(k) or k>#list or not isType(o,"table") or field(o,"type")~=kind then return end
+            count=count+1
+            local ok,typ=pcall(function()return o.objectiveType end)
+            local n,need,done=field(o,"numFulfilled"),field(o,"numRequired"),field(o,"finished")
+            if not ok or not ordinary(typ) or typ~=nil and typ~=nativeType or not validID(need)
+                or not finite(n) or n<0 or n>need or n%1~=0 or not isType(done,"boolean") or done~=(n==need) then return end
+            local matched
+            for item,p in pairs(known)do
+                if p[3]==need then
+                    local verified,conflict=false,false
+                    local entity=kind=="monster" and {item,"npcID","creatureID","monsterID","objectID","objectId"}
+                        or {item,"itemID","itemId","objectID","objectId"}
+                    for _,group in ipairs({{p[2],"objectiveID","objectiveId"},entity})do
+                        for j=2,#group do
+                            local good,v=pcall(function()return o[group[j]]end)
+                            if not good or not ordinary(v) then return end
+                            if v~=nil then
+                                if v~=group[1] then conflict=true else verified=true end
+                            end
+                        end
+                    end
+                    if not verified and not conflict then
+                        local label=exactObservedCreditLabel(o)
+                        verified=isType(label,"string") and (label:lower()==p[4]:lower()
+                            or kind=="monster" and label:lower()==p[4]:lower().." slain"
+                            or kind=="item" and item==278402 and label:lower()=="unstudied artifacts")
+                    end
+                    if verified and not conflict then if matched then return end;matched=item end
+                end
+            end
+            if not matched or seen[matched] then return end
+            seen[matched]=true
+            if not done then result[matched]=true end
+        end
+        if count==#list then return result end
+    end
+    local function marker(p,q,first)
+        local m,w,x,y,u,v=p[5],p[6],p[7],p[8],p[9],p[10]
+        local chart,point=call(M.GetMapPosFromWorldPos,w,call(CreateVector2D,x,y),m)
+        local a,b=call(function()return point:GetXY()end)
+        -- Source coordinates are rounded to four map decimals and tenths
+        -- of yards. Require native exact chart + reciprocal current world
+        -- projection before displaying that original observed position.
+        if chart~=m or not xyValid(a,b) or math.abs(a-u)>.0001 or math.abs(b-v)>.0001 then return end
+        local world,wx,wy=worldPosition(m,a,b)
+        if world~=w or (wx-x)^2+(wy-y)^2>.25^2 then return end
+        local source,credit=p[11]=="source",p[11]=="credit"
+        return {map=m,x=a,y=b,quest=q,kind=credit and "objective-credit" or source and "loot-source" or "loot-observed",
+            label=first and (credit and "Observed objective progress · "..p[4] or source and "Observed source location · "..p[12] or "Observed pickup · "..p[4]) or ""}
+    end
+    function AT.GetObservedPickupMapMarkers(map)
+        local rows=validID(map) and charts[map]
+        if not rows or not Q or not M or Q~=C_QuestLog or M~=C_Map or call(IsInInstance)~=false or zoneID(map)~=map then return end
+        local version,build=call(GetBuildInfo)
+        local locale=call(GetLocale)
+        if version~="1.60.1" or tostring(build)~="71619" or locale~="enUS" and locale~="enGB" then return end
+        local out,ids={},{}
+        for q in pairs(rows)do ids[#ids+1]=q end;table.sort(ids)
+        for _,q in ipairs(ids)do
+            local r=rows[q];local need=pending(q,r);local labeled={}
+            if need then
+                for _,p in ipairs(r[5])do
+                    if p[5]==map and need[p[1]] then
+                        local key=p[11]=="source" and tostring(p[1])..":"..p[12] or p[1]
+                        local m=marker(p,q,not labeled[key])
+                        if m then out[#out+1]=m;labeled[key]=true end
+                    end
+                end
+            end
+        end
+        if #out>0 then return out end
+    end
+end
+
 function AT.GetClassRiteMapMarkers(map)
     local out={}
+    local loot=call(AT.GetObservedPickupMapMarkers,map)
+    for _,p in ipairs(loot or {})do out[#out+1]=p end
+    local volume=call(AT.GetObjectiveTriggerMapMarkers,map)
+    for _,p in ipairs(volume or {})do out[#out+1]=p end
     local rites=call(AT.GetCurrentClassRiteMapMarkers,map)
     for _,p in ipairs(rites or {})do out[#out+1]=p end
     for _,id in ipairs({28,29,30,272})do

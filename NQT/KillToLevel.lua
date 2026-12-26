@@ -117,8 +117,10 @@ local samples,order={},{}
 local target,lastDead,lastLive,lastEstimate,serial,epoch=nil,nil,nil,nil,0,0
 local retired,deaths,claimed,seenLines,pendingXP={},{},{},{},{}
 local context
+local groupLevels={}
 local function clearObservations()
     samples,order={},{}
+    groupLevels={}
     retired,deaths,claimed,seenLines,pendingXP={},{},{},{},{}
     target,lastDead,lastLive,lastEstimate=nil,nil,nil,nil
     serial=serial+1
@@ -178,6 +180,22 @@ local function readTarget()
     if not identity and not guid and same and deathKnown and dead==true then identity=target.creatureIdentity end
     local key=(identity and ("npc:"..identity) or ("name:"..name))..":"..tostring(level)..":"..classification
     return {name=name,level=level,guid=guid,classification=classification,creatureIdentity=identity,key=key,dead=deathKnown and dead==true,serial=serial}
+end
+-- A name is necessary for a named award receipt, not for the public
+-- level model. This anonymous selection is display-only: it never gets
+-- a cache key, GUID, death witness, or a place in target/retired history.
+local function modelOnlySelection()
+    local atSerial,atEpoch=serial,epoch
+    if read(UnitExists,"target")~=true or read(UnitIsPlayer,"target")~=false
+        or read(UnitCanAttack,"player","target")~=true then return end
+    local dead,known=read(UnitIsDeadOrGhost,"target")
+    if not known then dead,known=read(UnitIsDead,"target") end
+    if not known or dead~=false then return end
+    local level=num(read(UnitLevel,"target"))
+    if not level or level<=0 or level%1~=0 then level=nil end
+    local classification=str(read(UnitClassification,"target")) or "unknown"
+    if serial~=atSerial or epoch~=atEpoch then return end
+    return {anonymous=true,dead=false,level=level,classification=classification,serial=atSerial,epoch=atEpoch}
 end
 local function retireObserved()
     local r,t=lastLive,clockNow()
@@ -297,7 +315,7 @@ end
 -- Zero-difference divisors: https://azerothtools.com/forever/leveling-calculator
 -- Dungeon multiplier: Blizzard Nov 8 (40% -> 60% Classic Era):
 -- https://us.forums.blizzard.com/en/wow/t/the-majority-wants-increased-dungeon-xp/2406555/254
--- Dungeon trivial-party rule (Dec 18):
+-- Dungeon trivial-party rule (Nov 13, in Dec 18 hotfix index):
 -- https://us.forums.blizzard.com/en/wow/t/wow-forever-hotfixes-december-18-2026/2403040/1
 -- Blizzard corrected the lower-level penalty to each player's own level:
 -- https://us.forums.blizzard.com/en/wow/t/the-wow-forever-podcast-episode-3-dive-into-dungeons-with-devs-ft-hammerdancegaming/2376010/20
@@ -332,11 +350,27 @@ end
 local function targetXPReadable(live)
     return not live or live.dead or (read(UnitPlayerControlled,"target")==false and read(UnitIsTapDenied,"target")==false)
 end
+local function groupLevelGUID(unit)
+    local guid=str(read(UnitGUID,unit))
+    if guid and guid:match("^Player%-%d+%-%x+$") then return guid end
+end
 local partyBonus={[1]=1,[2]=1,[3]=1.1667,[4]=1.3,[5]=1.4}
 local function modeledXP(live,remaining)
     if not live or live.dead then return end
     local p=num(read(UnitLevel,"player"))
-    if not p or p%1~=0 or p<1 or p>=60 or live.level>63 then return end
+    if not p or p%1~=0 or p<1 or p>=60 then return end
+    if live.anonymous then
+        -- Native positive exclusion is independent of an unavailable name
+        -- or level. Never turn a missing/secret flag into ordinary false.
+        local controlled=read(UnitPlayerControlled,"target")
+        local denied=read(UnitIsTapDenied,"target")
+        if controlled==true or denied==true or live.classification=="trivial"
+            or read(UnitIsTrivial,"target")==true then return 0,0,"This target is not currently XP-eligible." end
+        if controlled~=false or denied~=false or not live.level
+            or (live.classification~="normal" and live.classification~="rare"
+                and live.classification~="elite" and live.classification~="rareelite") then return end
+    end
+    if not live.level or live.level>63 then return end
     if targetXPBlocked(live) then return 0,0,"This target is not currently XP-eligible." end
     -- Forever November 6 hotfix: the Shatterspear Troll no longer awards XP.
     -- Match the accessible creature type only; actual observed kill awards take priority.
@@ -357,8 +391,16 @@ local function modeledXP(live,remaining)
     if size>0 then
         if size<2 or size>5 or size%1~=0 then return end
         for i=1,size-1 do
-            local member=num(read(UnitLevel,"party"..i))
+            local unit="party"..i
+            local member=num(read(UnitLevel,unit))
             if not member or member<1 or member>60 or member%1~=0 then return end
+            -- The existing model already reads this current roster slot.
+            -- Keep the first ordinary level in this observation epoch.
+            -- A subsequent model refresh can see a new level before its
+            -- native event; do not overwrite the old death/award witness.
+            if not live.anonymous and groupLevels[unit]==nil then
+                groupLevels[unit]={level=member,guid=groupLevelGUID(unit)}
+            end
             if live.level<=grayLevel(member) then
                 if inside then return 0,0,"No dungeon kill XP when a party member finds the enemy trivial." end
                 return -- outdoor extreme-level participation has no exact award proof
@@ -389,8 +431,10 @@ local registrationPending=false
 local events
 local listening=false
 local wantedEvents={"PLAYER_ENTERING_WORLD","PLAYER_TARGET_CHANGED","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP","PLAYER_MAX_LEVEL_UPDATE",
-    "CHAT_MSG_COMBAT_XP_GAIN","UNIT_HEALTH","UNIT_FLAGS","UNIT_FACTION","GROUP_ROSTER_UPDATE","ZONE_CHANGED_NEW_AREA","UPDATE_EXHAUSTION"}
+    "CHAT_MSG_COMBAT_XP_GAIN","UNIT_HEALTH","UNIT_FLAGS","UNIT_FACTION","GROUP_ROSTER_UPDATE","ZONE_CHANGED_NEW_AREA","UPDATE_EXHAUSTION",
+    "PLAYER_REGEN_ENABLED","UNIT_LEVEL"}
 local registered,registrationRetry={},{}
+local registrationReadbackSeen=false
 local function enabled()return AT.db and AT.db.enabled~=false and AT.db.killToLevelEnabled==true end
 local minSize,maxSize=136,340
 local function widgetSize()
@@ -891,9 +935,10 @@ render=function(attempt)
     -- estimate while the script is missing; never record a named-kill
     -- witness across that unobserved native event window.
     local live
-    if watching then live=observe()
+    if watching and not registrationPending then live=observe()
     elseif ensureContext() then live=readTarget() end
-    local absent=read(UnitExists,"target")==false
+    local exists=read(UnitExists,"target")
+    local absent=exists==false
     local last=absent and playerContext()~=nil and lastEstimate
     local t=clockNow()
     if last and (not samples[last.key] or not recent(samples[last.key].at,1200,t)) then last=nil end
@@ -934,9 +979,18 @@ render=function(attempt)
                     widget.sampleMessage="Recent rested average only. Select a readable target for a depletion estimate."
                 end
             end
-        elseif live then
-            local award,count,message=modeledXP(live,remaining)
-            resolved=award~=nil
+        elseif live or exists==true then
+            local atSerial,atEpoch=serial,epoch
+            local anonymous=not live and modelOnlySelection()
+            local model=live or anonymous
+            local award,count,message=modeledXP(model,remaining)
+            -- A reentrant native target/roster boundary owns its newer
+            -- paint. The older display-only call must neither show stale
+            -- XP nor erase the new result.
+            if not live and (atSerial~=serial or atEpoch~=epoch
+                or anonymous and (anonymous.serial~=serial or anonymous.epoch~=epoch)) then return end
+            resolved=live~=nil and award~=nil
+            if anonymous and award~=nil then widget.sampleTarget="Selected enemy" end
             if award==0 then
                 killText="No XP"
                 xpText="0 XP/kill"
@@ -946,7 +1000,7 @@ render=function(attempt)
                 xpText=compact(award).." XP/kill"
                 widget.sampleMessage=message
             else
-                widget.sampleMessage="XP for this target is not available yet."
+                widget.sampleMessage=live and "XP for this target is not available yet." or "Select an XP-awarding enemy."
             end
         else
             widget.sampleMessage="Select an XP-awarding enemy."
@@ -973,9 +1027,9 @@ local function eventState(event)
     if not events then return nil,true end
     local getter=events.IsEventRegistered
     if not plain(getter) then return nil,true end
-    if type(getter)~="function" then return nil,false end
+    if type(getter)~="function" then return nil,registrationReadbackSeen end
     local value,known=read(getter,events,event)
-    if known and type(value)=="boolean" then return value,true end
+    if known and type(value)=="boolean" then registrationReadbackSeen=true;return value,true end
     return nil,true
 end
 local function eventWrite(fn,event,want)
@@ -1008,6 +1062,7 @@ registerMissing=function(force)
         if registered[e]~=true then registrationPending=true end
     end
     if lost then context=nil;clearObservations() end
+    return lost
 end
 local function unregisterPending(force)
     if not events then registered,registrationRetry={},{};registrationPending=false;return end
@@ -1078,26 +1133,65 @@ local function queueXP(name,xp,rested,group,lineVerified)
             if armed==nil then premature=true;return end
             if not armed or not p.active or not enabled() or p.epoch~=epoch or not recent(p.at,1.1,clockNow())
                 or not watcherCurrent() then return end
+            -- This bounded callback also needs a current subscription receipt:
+            -- a missed target/death/roster boundary invalidates the old line.
+            local lost=registerMissing(false)
+            if lost or registrationPending or p.epoch~=epoch then render();return end
             observe()
             if settlePending() then render() end
         end)
         armed=ok and plain(result) and result~=false and not premature
     end
 end
+-- Only an ordinary currently occupied party/raid slot can affect the
+-- grouped XP estimate. Arbitrary UNIT_LEVEL events are ignored.
+local function groupLevelUnit(unit)
+    if not str(unit) then return false end
+    local size=num(read(GetNumGroupMembers))
+    local raid=read(IsInRaid)
+    if not size or size%1~=0 or size<2 then return false end
+    if raid==true then
+        local i=tonumber(unit:match("^raid(%d%d?)$"))
+        return size<=40 and i and i>=1 and i<=size and unit=="raid"..i
+    elseif raid==false then
+        local i=tonumber(unit:match("^party([1-4])$"))
+        return size<=5 and i and i<size
+    end
+    return false
+end
 eventHandler=function(_,event,payload,...)
     if not watcherCurrent() then return end
     if not enabled() then AT.RefreshKillToLevel();return end
-    -- A real player XP event can disclose a lost target subscription
-    -- when the target event itself cannot reach the watcher.
-    local targetRegistrationLost=false
-    if event=="PLAYER_XP_UPDATE" and plain(payload) and (payload==nil or payload=="player") then
-        local current,hasReadback=eventState("PLAYER_TARGET_CHANGED")
-        targetRegistrationLost=hasReadback and current==false
+    local memberLevel
+    if event=="UNIT_LEVEL" then
+        if not str(payload) then return end
+        if payload~="player" and payload~="target" then
+            if not groupLevelUnit(payload) then return end
+            memberLevel=true
+        end
     end
+    -- Low-frequency award and recovery boundaries can disclose lost native
+    -- subscriptions even when the missing event itself cannot reach us.
+    -- Never certify old target/death/roster evidence across that gap.
+    local awardEvent=event=="CHAT_MSG_COMBAT_XP_GAIN"
+    local ownXP=event=="PLAYER_XP_UPDATE" and plain(payload) and (payload==nil or payload=="player")
+    local lost
     if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEVEL_UP"
-        or targetRegistrationLost or registrationDue() then registerMissing(false) end
+        or awardEvent or ownXP or event=="PLAYER_REGEN_ENABLED" or registrationDue() then
+        lost=registerMissing(false)
+    end
     if event=="PLAYER_TARGET_CHANGED" then
         retireObserved();serial=serial+1;target,lastLive=nil,nil
+    elseif memberLevel then
+        local level=num(read(UnitLevel,payload))
+        if not level or level<1 or level>60 or level%1~=0 then level=nil end
+        -- Unreadable or changed current membership level invalidates old
+        -- grouped awards, never supplies a guessed new value. A duplicate
+        -- ordinary level witness leaves the same matched samples intact.
+        local guid=groupLevelGUID(payload)
+        local prior=groupLevels[payload]
+        if not (level and guid and prior and prior.level==level and prior.guid==guid) then clearObservations() end
+        groupLevels[payload]={level=level,guid=guid}
     elseif event=="GROUP_ROSTER_UPDATE" then
         -- A repeated roster event while positively solo changes nothing.
         -- In a group, even same-sized rosters may have different members
@@ -1109,8 +1203,8 @@ eventHandler=function(_,event,payload,...)
     elseif event=="PLAYER_XP_UPDATE" and (not plain(payload) or (payload~=nil and payload~="player")) then return
     elseif (event=="UNIT_HEALTH" or event=="UNIT_FLAGS" or event=="UNIT_FACTION") and (not plain(payload) or payload~="target") then return
     end
-    observe();settlePending()
-    if event=="CHAT_MSG_COMBAT_XP_GAIN" then
+    if not registrationPending then observe();settlePending() end
+    if awardEvent and not lost and not registrationPending then
         local name,xp,rested,group=parseXP(payload)
         if name and xp then
             -- The native chat line ID is optional; match only positive,
@@ -1133,6 +1227,9 @@ eventHandler=function(_,event,payload,...)
     end
     local selected=event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEVEL_UP"
     if selected then selectionRetry=nil end
-    render(selected and 1 or nil)
+    -- A native level publication or exit from combat can be the first
+    -- frame with ordinary unit metadata after selection; reuse the
+    -- existing bounded selection retry only when inputs are still cold.
+    render((selected or event=="PLAYER_REGEN_ENABLED" or event=="UNIT_LEVEL") and 1 or nil)
 end
 ensureWatcher()

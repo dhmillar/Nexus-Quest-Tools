@@ -692,6 +692,7 @@ do
     local Q=C_QuestLog
     local prior,departed,queue,accepting={},{},{},{}
     local active,scanPending,sendPending,rosterKey,sendBlocked,scanFallbackAt,paused
+    local watchDirty,watchReading
     local function id(v) return number(v) and v>0 and v%1==0 end
     local function partySession()
         if not ordinary(C_QuestLog) or not rawequal(C_QuestLog,Q) then return end
@@ -740,8 +741,8 @@ do
         while cut>0 and text:byte(cut+1)>=128 and text:byte(cut+1)<192 do cut=cut-1 end
         return text:sub(1,cut).."..."
     end
-    local function acceptedCurrent(ticket)
-        if not (ticket and ticket.held==true and ticket.log==Q and ordinary(C_QuestLog) and rawequal(Q,C_QuestLog)) then return false end
+    local function acceptanceReadersCurrent(ticket)
+        if not (ticket and ticket.log==Q and ordinary(C_QuestLog) and rawequal(Q,C_QuestLog)) then return false end
         local function same(key,name)
             local ok,reader=pcall(function()return Q[name]end)
             return ok and ordinary(reader) and ordinary(ticket[key]) and rawequal(reader,ticket[key])
@@ -749,9 +750,13 @@ do
         return same("ready","ReadyForTurnIn") and same("complete","IsComplete")
             and same("index","GetLogIndexForQuestID") and same("info","GetInfo") and same("heldRead","IsOnQuest")
     end
+    local function acceptedCurrent(ticket)
+        return ticket and ticket.held==true and acceptanceReadersCurrent(ticket)
+    end
     local function reset()
         prior,departed,queue,accepting={},{},{},{}
         active,scanPending,sendPending,rosterKey,sendBlocked,scanFallbackAt,paused=nil,nil,nil,nil,nil,nil,nil
+        watchDirty,watchReading={},nil
     end
     -- Chat security gates are never bypassed. Only the previously
     -- observed, ordinary baseline and already queued permitted messages
@@ -762,7 +767,16 @@ do
         if not partySession() or not active or type(live)~="string" or live~=rosterKey then reset();return end
         paused=true
         scanPending,scanFallbackAt=nil,nil
-        for qid,ticket in pairs(accepting) do if not acceptedCurrent(ticket) then prior[qid]=nil end end
+        for qid,ticket in pairs(accepting) do
+            local state=prior[qid]
+            -- A quiet-only receipt cannot carry the old party's evidence.
+            -- A known baseline since re-established in this same validated
+            -- party (or an already-complete suppression) is still ordinary.
+            if not (state and state.completed) and not acceptedCurrent(ticket)
+                and not (ticket.quietOnly and state and state.readyKnown==false and acceptedCurrent(ticket.baselineProof)) then
+                prior[qid]=nil
+            end
+        end
         accepting={}
         if sendPending then
             sendPending=nil
@@ -848,40 +862,84 @@ do
     -- The shared HUD helper intentionally returns false for unknown
     -- readiness. Announcements need a positively ordinary old false,
     -- or a native paid event, not an invented incomplete baseline.
-    local function observedReady(qid)
+    local function observedReady(qid,guard)
         local ready=call(Q.ReadyForTurnIn,qid)
         if eq(ready,true) or eq(ready,1) then return true end
+        if guard and not guard() then return end
         local complete=call(Q.IsComplete,qid)
         if eq(complete,true) or eq(complete,1) then return true end
+        if guard and not guard() then return end
         local index=call(Q.GetLogIndexForQuestID,qid)
+        if guard and not guard() then return end
         local row=id(index) and call(Q.GetInfo,index)
         local state=field(row,"questID")==qid and field(row,"isComplete")
         if eq(state,true) or eq(state,1) then return true end
         if eq(ready,false) or eq(ready,0) or eq(complete,false) or eq(complete,0)
             or field(row,"questID")==qid and (eq(state,false) or eq(state,0)) then return false end
     end
-    local function observe(qid,allow,title)
+    local function publishWatch(qid,state,guard)
+        if guard() and not prior[qid] and not departed[qid] and not accepting[qid] and eq(call(Q.IsOnQuest,qid),true) and guard() and not prior[qid] and not departed[qid] and not accepting[qid] then prior[qid]=state end
+    end
+    local function observe(qid,allow,title,requireHeld,guard)
         if not partyChat() then pause();return false end
-        if not id(qid) or departed[qid] or eq(call(Q.IsOnQuest,qid),false) then return end
+        if not id(qid) or departed[qid] or guard and (prior[qid] or accepting[qid]) then return end
+        local quiet=accepting[qid]
+        local proof
+        if quiet and quiet.quietOnly and not quiet.baselineProof then
+            proof={log=Q,ready=Q.ReadyForTurnIn,complete=Q.IsComplete,index=Q.GetLogIndexForQuestID,
+                info=Q.GetInfo,heldRead=Q.IsOnQuest}
+        end
+        local held=call(Q.IsOnQuest,qid)
+        if eq(held,false) or requireHeld and not eq(held,true) then return end
+        -- A native held query can itself be followed by a new restriction.
+        -- Recheck before asking any native readiness/goal questions.
+        if not partyChat() then pause();return false end
+        if guard and not guard() then return end
+        if proof then proof.held=eq(held,true) end
         local state=prior[qid]
         -- The first accepted already-ready state remains silent. Once
         -- an ordinary incomplete baseline exists, a real subsequent
         -- objective/ready event is not suppressed by the quiet window.
         allow=allow and (not accepting[qid] or state and state.readyKnown==false and acceptedCurrent(accepting[qid]))
-        local ready=observedReady(qid)
+        local ready=observedReady(qid,guard)
         if not partyChat() then pause();return false end
+        if guard and not guard() then return end
         local complete=eq(ready,true) or eq(ready,1)
         local incomplete=eq(ready,false) or eq(ready,0)
         local newComplete=complete and state and state.readyKnown==false and not state.completed
-        if not state then state={rows={}};prior[qid]=state end
+        if guard and state then return end -- a newer native event already owns this quest
+        if not state then state={rows={}};if not guard then prior[qid]=state end end
         state.title=title or state.title
         if complete then state.completed,state.readyKnown=true,true
-        elseif incomplete then state.readyKnown=false end
+        elseif incomplete then
+            state.readyKnown=false
+            -- QUEST_ACCEPTED may precede publication of the held quest.
+            -- The first later ordinary held + incomplete observation can
+            -- establish the same acceptance's baseline, never a first-ready
+            -- state or a new party/provider. This observation remains silent.
+            if quiet and not quiet.quietOnly and quiet.held~=true and eq(held,true)
+                and type(quiet.roster)=="string" and quiet.roster==rosterKey
+                and acceptanceReadersCurrent(quiet) and rosterIdentity()==rosterKey
+                and partyChat() and acceptanceReadersCurrent(quiet)
+                and accepting[qid]==quiet and prior[qid]==state and not departed[qid]
+                and not state.completed and state.readyKnown==false and quiet.roster==rosterKey then
+                quiet.held=true
+            end
+            -- The old acceptance callback is retired. A separately proven
+            -- new-party baseline can survive a same-roster gate interruption
+            -- only while its exact ordinary native readers remain current.
+            if proof and accepting[qid]==quiet and type(rosterKey)=="string"
+                and rosterIdentity()==rosterKey and acceptedCurrent(proof) then
+                quiet.baselineProof=proof
+            end
+        end
         if allow and newComplete then announceCompletion(qid,state,"Quest complete!",true) end
-        if state.completed then return end
+        if state.completed then if guard then publishWatch(qid,state,guard) end;return end
+        if guard and not guard() then return end
         local list=call(Q.GetQuestObjectives,qid)
         if not partyChat() then pause();return false end
-        if not is(list,"table") then return end
+        if guard and not guard() then return end
+        if not is(list,"table") then if guard then publishWatch(qid,state,guard) end;return end
         local rows=state.rows
         for i=1,math.min(#list,32) do
             local row=list[i]
@@ -912,6 +970,59 @@ do
                 end
             end
         end
+        if guard then publishWatch(qid,state,guard) end
+    end
+    -- The ordinary quest log enumerates only shown rows (collapsed headers
+    -- can hide quests). Native watches are another bounded, read-only
+    -- identity source, not a reason to mark a first-ready quest complete.
+    -- Discover unseen watches on activation/roster/list changes. No new
+    -- polling or watch mutation; known hidden quests use the existing scan.
+    local function countReader()return Q.GetNumQuestWatches end
+    local function slotReader()return Q.GetQuestIDForQuestWatchIndex end
+    local function progressReaders()return {log=Q,ready=Q.ReadyForTurnIn,complete=Q.IsComplete,index=Q.GetLogIndexForQuestID,info=Q.GetInfo,heldRead=Q.IsOnQuest,objectives=Q.GetQuestObjectives} end
+    local function objectiveReader()return Q.GetQuestObjectives end
+    local function discoverWatched(seen)
+        if not watchDirty or watchReading then return end
+        local ticket=watchDirty
+        local roster=rosterKey
+        if type(roster)~="string" or rosterIdentity()~=roster then return end
+        local countRead,slotRead=call(countReader),call(slotReader)
+        if not is(countRead,"function") or not is(slotRead,"function") then return end
+        local proof=call(progressReaders)
+        if not is(proof,"table") or not is(proof.heldRead,"function") or not ordinary(proof.objectives) or not acceptanceReadersCurrent(proof) then return end
+        local function current()
+            if not (watchDirty==ticket and rosterKey==roster and rosterIdentity()==roster and partyChat()) then return end
+            local countNow,slotNow=call(countReader),call(slotReader)
+            local objectivesNow=call(objectiveReader)
+            return is(countNow,"function") and is(slotNow,"function") and rawequal(countNow,countRead) and rawequal(slotNow,slotRead) and ordinary(objectivesNow) and rawequal(objectivesNow,proof.objectives) and acceptanceReadersCurrent(proof)
+        end
+        if not current() then return end
+        watchReading=ticket
+        local count=call(countRead)
+        local complete=number(count) and count%1==0 and count<=64
+        if complete then
+            local visited={}
+            for i=1,count do
+                if not current() then complete=false;break end
+                local qid=call(slotRead,i)
+                if not current() then complete=false;break end
+                if not id(qid) then complete=false
+                elseif not visited[qid] then
+                    visited[qid]=true
+                    if not seen[qid] and not prior[qid] and not departed[qid] and not accepting[qid] then
+                        local held=call(Q.IsOnQuest,qid)
+                        if not current() then complete=false;break end
+                        if eq(held,true) then
+                            if observe(qid,false,nil,true,current)==false then complete=false;break end
+                            if prior[qid] then seen[qid]=true end
+                            if not prior[qid] or prior[qid].readyKnown==nil then complete=false end
+                        else complete=false end
+                    end
+                end
+            end
+        end
+        if watchReading==ticket then watchReading=nil end
+        if complete and current() then watchDirty=nil end
     end
     local function activeQuestScan(allow)
         if not Q then return end
@@ -927,12 +1038,20 @@ do
                 if observe(qid,allow,cleanChatText(field(row,"title")))==false then return end
             end
         end
+        discoverWatched(seen)
         -- Preserve previously observed quests hidden by collapsed headers.
+        -- An unreadable held query cannot establish removal. Retain its
+        -- ordinary prior baseline only for the same witnessed membership;
+        -- never read progress through an unknown held receipt.
         for qid in pairs(prior) do
             if not seen[qid] then
-                if eq(call(Q.IsOnQuest,qid),true) then
+                if not partyChat() then pause();return end
+                local held=call(Q.IsOnQuest,qid)
+                if eq(held,true) then
                     if observe(qid,allow)==false then return end
-                elseif not departed[qid] then prior[qid]=nil end
+                elseif not departed[qid] then
+                    if eq(held,false) or type(rosterKey)~="string" or rosterIdentity()~=rosterKey then prior[qid]=nil end
+                end
             end
         end
         sendNext()
@@ -945,6 +1064,7 @@ do
         if type(partyChat())~="function" then
             if event=="PLAYER_ENTERING_WORLD" then reset();return end
             pause()
+            if event=="QUEST_WATCH_LIST_CHANGED" then watchDirty={} end
             -- Acceptance/removal/paid identities can change while the
             -- reader is paused. Retire their prior receipt, never read
             -- or announce their restricted state.
@@ -984,6 +1104,20 @@ do
                 return
             end
             queue={} -- do not replay pending chat to a changed or unknown roster
+            -- The previous party's incomplete/milestone evidence cannot
+            -- authorize an announcement to the new audience. Retain only
+            -- quest IDs for collapsed-header discovery and already-complete
+            -- suppression (not a completion trigger).
+            for qid,state in pairs(prior) do
+                prior[qid]={rows={},title=state.title}
+                if state.completed then prior[qid].completed,prior[qid].readyKnown=true,true end
+            end
+            -- Retire exact old callbacks but preserve the original quiet
+            -- acceptance deadline. No old provider/progress witness may
+            -- authorize a transition in the new party's baseline window.
+            for qid,ticket in pairs(accepting) do
+                accepting[qid]={delay=ticket.delay,started=ticket.started,quietOnly=true}
+            end
             scanPending,scanFallbackAt=nil,nil
             if sendPending then
                 -- Do not let the old roster callback send a new group's queue.
@@ -992,8 +1126,17 @@ do
                 sendBlocked=number(now) and now+1 or true
             end
             rosterKey=live
+            watchDirty={}
             activeQuestScan(false)
             return
+        end
+        if event=="QUEST_WATCH_LIST_CHANGED" then
+            -- Removal does not remove the held quest baseline. A known
+            -- duplicate add needs no extra reads or refresh.
+            if eq(b,false) or eq(b,true) and id(a) and prior[a] then return end
+            watchDirty={}
+            discoverWatched({})
+            if not watchDirty then return end
         end
         if event=="QUEST_TURNED_IN" then
             if id(a) and departed[a]~="turned-in" then
@@ -1014,6 +1157,23 @@ do
             if number(now) then
                 for qid,ticket in pairs(accepting) do
                     if event~="QUEST_WATCH_UPDATE" or id(a) and a==qid then ticket.progress=true end
+                    -- A native log publication can be the only ordinary
+                    -- incomplete witness before the next ready event.
+                    -- A cold event needs only the ordinary held predicate.
+                    -- Bound progress reads to two positive publications per
+                    -- acceptance; never miss the ordinary held wake after a
+                    -- burst of cold events. No broad immediate scan or timer.
+                    if event=="QUEST_LOG_UPDATE" and not ticket.quietOnly
+                        and ticket.held~=true and (ticket.earlyReads or 0)<2
+                        and not (prior[qid] and prior[qid].completed)
+                        and type(ticket.roster)=="string" and ticket.roster==rosterKey then
+                        if not partyChat() then pause();return end
+                        if eq(call(Q.IsOnQuest,qid),true) and accepting[qid]==ticket
+                            and acceptanceReadersCurrent(ticket) and rosterIdentity()==rosterKey then
+                            ticket.earlyReads=(ticket.earlyReads or 0)+1
+                            if observe(qid,false,nil,true)==false then return end
+                        end
+                    end
                     if ticket.fallback then
                         if not number(ticket.at) then ticket.at=now+.2
                         elseif now>=ticket.at and eq(call(Q.IsOnQuest,qid),true) then
@@ -1031,6 +1191,7 @@ do
                 -- Ready and objective data can arrive on the log update just
                 -- after acceptance. Establish this quest's baseline silently.
                 local ticket=announcementTicket(.2)
+                ticket.roster=rosterKey
                 ticket.log,ticket.ready,ticket.complete=Q,Q.ReadyForTurnIn,Q.IsComplete
                 ticket.index,ticket.info,ticket.heldRead=Q.GetLogIndexForQuestID,Q.GetInfo,Q.IsOnQuest
                 ticket.held=is(ticket.heldRead,"function") and eq(call(ticket.heldRead,qid),true)
@@ -1085,7 +1246,7 @@ do
         local f=CreateFrame("Frame")
         for _,event in ipairs({"PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE",
             "QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","QUEST_COMPLETE","BAG_UPDATE_DELAYED",
-            "PLAYER_REGEN_ENABLED","ADDON_RESTRICTION_STATE_CHANGED","ZONE_CHANGED_NEW_AREA"}) do
+            "PLAYER_REGEN_ENABLED","ADDON_RESTRICTION_STATE_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_WATCH_LIST_CHANGED"}) do
             pcall(f.RegisterEvent,f,event)
         end
         f:SetScript("OnEvent",onEvent)
