@@ -1,5 +1,4 @@
-# Nexus Quest Tools 1.5.2386
+# Nexus Quest Tools 1.5.2387
 
-- Corrected friendly NPC name-only display, including recycled and late-created native healthbar and level-badge components.
-- Removed duplicate native healthbars on accessible friendly pet plates, while keeping explicitly configured pet overlays.
-- Preserved native restricted frames and avoided redundant healthy-frame writes.
+- Prevented an inaccessible native tracker parent from blocking subsequent Nexus Quest refreshes, with guarded recovery when ordinary display state is readable.
+- Smart Shift now toggles back from Bear before Cat is learned, preserving existing learned-form preferences and supported manual macro behavior.
