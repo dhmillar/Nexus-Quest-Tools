@@ -1,1095 +1,761 @@
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -865,6 +865,32 @@
-     return table.concat(chain, ">"), total and minutes(total) and total or nil
- end
- 
-+-- Stock FlightMap OnShow starts from GetTaxiMapID. A hidden previously
-+-- loaded FlightMap may retain a different chart while the native classic
-+-- TaxiFrame is active, and the opening event may precede its OnShow.
-+-- Use the native starting chart in those positively known states.
-+local function boardChart(opening)
-+    local host=FlightMapFrame
-+    local reader=host and host.GetMapID
-+    local view=safe(reader,host)
-+    if not currentBuild then
-+        if id(view) then return view,"view",reader end
-+        return safe(GetTaxiMapID),"native",reader
-+    end
-+    local native=safe(GetTaxiMapID)
-+    if opening and id(native) then return native,"native",reader end
-+    local visible=safe(host and host.IsShown,host)
-+    if visible==true and id(view) then return view,"view",reader end
-+    if id(native) and (visible==false or not id(view) or view==native) then
-+        return native,"native",reader
-+    end
-+end
-+local function bookedChart(proof)
-+    if proof.chartSource=="native" then return safe(proof.fallbackReader) end
-+    local value=safe(proof.mapReader,proof.flightFrame)
-+    if id(value) then return value end
-+    return safe(proof.fallbackReader)
-+end
- local coldBoard
- local function rememberOpening(map,origin,slot,name)
-     coldBoard={map=map,api=C_TaxiMap,reader=C_TaxiMap.GetAllTaxiNodes,character=NQT.char,
-@@ -894,9 +920,7 @@
-     -- An incomplete refresh cannot prove a slot belongs to the old board.
-     -- A real TAXIMAP_CLOSED receipt is handled separately by take().
-     current = nil
--    local getMap = FlightMapFrame and FlightMapFrame.GetMapID
--    local map = safe(getMap, FlightMapFrame)
--    if not id(map) then map = safe(GetTaxiMapID) end
-+    local map,chartSource,getMap=boardChart(opening)
-     if not id(map) or type(C_TaxiMap) ~= "table" then return end
-     if expected and expected.map~=map then return end
-     -- Distinguish a readable missing/empty board from a rejected,
-@@ -920,6 +944,7 @@
-     if type(list) ~= "table" then return end
-     local slots, origin, originName, originSlot, seen = {}, nil, nil, nil, {}
-     local nodesSeen, duplicateNode = {}, false
-+    local ordinaryRows=0
-     local size=#list
-     if size > 512 then return end
-     if currentBuild then
-@@ -937,11 +962,18 @@
-         -- Never index a secret nested row; do not treat it as a cold board
-         -- or reuse earlier itinerary evidence on its behalf.
-         if type(issecretvalue)=="function" and issecretvalue(raw) then return end
--        if type(raw) == "table" and id(raw.slotIndex) and raw.slotIndex <= 512 and id(raw.nodeID)
-+        local layer=type(raw)=="table" and raw.isMapLayerTransition
-+        if currentBuild and not (type(issecretvalue)=="function" and issecretvalue(layer)) and layer==true then
-+            -- Stock flight provider excludes map-layer-only pins from the
-+            -- starting chart; they are never eligible TakeTaxiNode targets.
-+            -- Do not let a positively identified transition slot collide
-+            -- with a real current-board slot or supply any route leg.
-+        elseif type(raw) == "table" and id(raw.slotIndex) and raw.slotIndex <= 512 and id(raw.nodeID)
-             and type(raw.name) == "string"
-             and not (type(issecretvalue) == "function" and issecretvalue(raw.name))
-             and #raw.name > 0 and #raw.name <= 160 then
-             local slot = raw.slotIndex
-+            ordinaryRows=ordinaryRows+1
-             if seen[slot] then return end
-             seen[slot] = true
-             if nodesSeen[raw.nodeID] then duplicateNode = true end
-@@ -959,7 +991,7 @@
-         elseif currentBuild then return end
-     end
-     if not origin then return end
--    if currentBuild and next(list)==1 and next(list,1)==nil
-+    if currentBuild and ordinaryRows==1
-         and slots[originSlot].ordinary and slots[originSlot].state==0
-         and safe(TaxiNodeGetType,originSlot)=="CURRENT" and safe(TaxiNodeName,originSlot)==originName then
-         if opening and NQT.char then rememberOpening(map,origin,originSlot,originName)
-@@ -1029,11 +1061,12 @@
-             dst.reachable = true
-         end
-     end
--    local observed = { origin = origin, originName = originName, slots = slots, at = clock() }
-+    local observedAt,observedClock=clock()
-+    local observed = { origin = origin, originName = originName, slots = slots, at = observedAt }
-     if currentBuild and type(NQT.char)=="table" and TaxiFrame then
-         local side=faction()
-         if side then
--            observed.booking={map=map,character=NQT.char,settings=NQT.db,side=side,taxiFrame=TaxiFrame,
-+            observed.booking={map=map,chartSource=chartSource,nativeCount=safe(NumTaxiNodes),clockReader=observedClock,character=NQT.char,settings=NQT.db,side=side,taxiFrame=TaxiFrame,
-                 flightFrame=FlightMapFrame,mapReader=getMap,fallbackReader=GetTaxiMapID,api=C_TaxiMap,reader=reader,
-                 nodeType=TaxiNodeGetType,nodeName=TaxiNodeName,nodeCount=NumTaxiNodes,
-                 routeCount=GetNumRoutes,nodeSlot=TaxiGetNodeSlot,masterSlot=originSlot,guid=safe(UnitGUID,"player")}
-@@ -1078,8 +1111,7 @@
-                 if rawequal(coldBoard,c) then coldBoard=nil end
-                 return
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1400,6 +1400,9 @@
+ local function atlasTexture(t,key)
+     if not ordinary(t) or not t then return false end
+     local expected=assets[key]:lower():gsub("\\","/")
++    -- The native texture path can omit its extension. All three exact
++    -- bundled stems uniquely identify their own TGA, not arbitrary art.
++    local stem=expected:gsub("%.tga$","")
+     local matched=false
+     -- Current SimpleTextureBase paths are ordinary nullable values. A
+     -- positive exact path, not a successful setter alone, is a drawable
+@@ -1413,10 +1416,26 @@
+             if not got or not ordinary(value) then return false end
+             if type(value)=="number" and value~=0 then
+                 if value~=value or value<=0 or value>=math.huge or value%1~=0 then return false end
+-                value=read(C_Texture and C_Texture.GetFilenameFromFileDataID,value)
++                local id=value
++                if not ordinary(C_Texture) or C_Texture~=nil and type(C_Texture)~="table" then return false end
++                local found,resolver=pcall(function()return C_Texture and C_Texture.GetFilenameFromFileDataID end)
++                if not found or not ordinary(resolver) or resolver~=nil and type(resolver)~="function" then return false end
++                if resolver then
++                    local ok,filename=pcall(resolver,id)
++                    if not ok or not ordinary(filename) then return false end
++                    value=filename
++                    -- Native ID formatting is not a path. It contributes
++                    -- no evidence, but a separate exact path can identify
++                    -- our same texture. A conflicting real path never can.
++                    if type(value)=="string" then
++                        local unresolved=value:lower():match("^filedata%s*id%s+(%d+)$")
++                        if unresolved and tonumber(unresolved)==id then value=nil end
++                    end
++                else value=nil end
              end
--            local map=safe(FlightMapFrame and FlightMapFrame.GetMapID,FlightMapFrame)
--            if not id(map) then map=safe(GetTaxiMapID) end
-+            local map=boardChart(false)
-             if map~=c.map or not valid() then coldBoard=nil;return end
-             snapshot()
-             if current then
-@@ -1209,12 +1241,62 @@
-     if not ok or type(issecretvalue)=="function" and issecretvalue(v) then return nil,false end
-     return v,true
+             if type(value)=="string" and value~="" then
+-                if value:lower():gsub("\\","/")~=expected then return false end
++                local canonical=value:lower():gsub("\\","/")
++                if canonical~=expected and canonical~=stem then return false end
+                 matched=true
+             elseif value~=nil and value~="" and value~=0 then return false end
+         end
+@@ -1525,25 +1544,53 @@
+     ownedWrite(f,"Hide")
+     return nil
  end
-+-- A player may examine a stock taxi board for more than six seconds.
-+-- Old missing/opaque data is never renewed. Explicit ordinary route
-+-- conflicts and denied/opaque reads invalidate even a recent receipt.
-+-- Only a fully repeated native itinerary can corroborate a longer-open
-+-- board when its ordinary ID list disappears during the booking.
-+local function repeatOpenItinerary(prior,proof,slot,dst,t,long)
-+    local byID,sequence,n={},{},0
-+    for index,row in pairs(prior.slots) do byID[row.id]=index end
-+    for raw in dst.chain:gmatch("%d+") do
-+        local index=byID[tonumber(raw)]
-+        if not index then return false end
-+        n=n+1;sequence[n]=index
-+    end
-+    if n<2 or n>33 or sequence[1]~=proof.masterSlot or sequence[n]~=slot then return false end
-+    local complete=true
-+    local function matchRead(reader,expected,...)
-+        local value,ok=ordinaryRead(reader,...)
-+        if not ok then return false end
-+        if value==nil or value==0 then complete=false;return true end
-+        return id(value) and value==expected
-+    end
-+    if not matchRead(proof.nodeCount,proof.nativeCount) then return false end
-+    local legs,legsOK=ordinaryRead(proof.routeCount,slot)
-+    if not legsOK then return false end
-+    if legs==nil or legs==0 then complete=false
-+    elseif not id(legs) or legs~=n-1 then return false
-+    else
-+        for i=1,n-1 do
-+            if not matchRead(proof.nodeSlot,sequence[i],slot,i,true)
-+                or not matchRead(proof.nodeSlot,sequence[i+1],slot,i,false) then return false end
-+        end
-+    end
-+    local seenName={}
-+    for i,index in ipairs(sequence) do
-+        local row=prior.slots[index]
-+        local name,nameOK=ordinaryRead(proof.nodeName,index)
-+        local kind,kindOK=ordinaryRead(proof.nodeType,index)
-+        if not nameOK or not kindOK then return false end
-+        if name==nil or name=="" then complete=false
-+        elseif type(name)~="string" or name~=row.name or long and seenName[name] then return false
-+        else seenName[name]=true end
-+        local expected=row.state==0 and "CURRENT" or row.state==1 and "REACHABLE" or row.state==2 and "DISTANT"
-+        if kind==nil or kind=="NONE" then complete=false
-+        elseif not expected or kind~=expected then return false end
-+    end
-+    local now,source=clock()
-+    return (not long or complete) and now and source==proof.clockReader and now>=t
-+        and now-prior.at<=120 and boardOpen==true and sameBookingOwner(proof)
-+        and bookedChart(proof)==proof.map
++local function ownVisualWritable(region)
++    if method(region,"IsForbidden")~=false then return false end
++    local got,protected=pcall(function()return region.IsProtected end)
++    if not got or not ordinary(protected) or protected~=nil and read(protected,region)~=false then return false end
++    local known,access=pcall(function()return region.CanBeAccessedInContext end)
++    return known and ordinary(access) and (access==nil or read(access,region)==true)
 +end
- local function posthookBooking(prior,map,slot,t)
-     local proof=prior and prior.booking
-     local dst=prior and prior.slots[slot]
-     if not (currentBuild and proof and dst and dst.reachable
-         and type(dst.chain)=="string" and dst.id~=prior.origin and not prior.closed
--        and type(prior.at)=="number" and t>=prior.at and t-prior.at<=6
-+        and type(prior.at)=="number" and t>=prior.at and t-prior.at<=120
-         and proof.map==map and boardOpen==true and sameBookingOwner(proof)) then return end
-     -- The raw board may already be gone but the stock master or the
-     -- destination name still readable. Any positive conflict rejects
-@@ -1231,8 +1313,8 @@
-         or masterType=="REACHABLE" or masterType=="DISTANT"
-         or type(destinationName)=="string" and destinationName~="" and destinationName~=dst.name
-         or destinationType=="CURRENT" or destinationType=="DISTANT" then return end
--    local chart=safe(proof.mapReader,proof.flightFrame)
--    if not id(chart) then chart=safe(proof.fallbackReader) end
-+    if not repeatOpenItinerary(prior,proof,slot,dst,t,t-prior.at>6) then return end
-+    local chart=bookedChart(proof)
-     local checked=clock()
-     if not (chart==map and boardOpen==true and sameBookingOwner(proof) and checked and checked>=t) then return end
-     if onTaxi()==true and type(unidentifiedAt)=="number" and unidentifiedAt>=prior.at
-@@ -1614,8 +1696,7 @@
-     elseif event == "TAXIMAP_CLOSED" then
-         if pending and pending.closing then
-             local c=pending.closing;local t=clock()
--            local chart=safe(c.proof.mapReader,c.proof.flightFrame)
--            if not id(chart) then chart=safe(c.proof.fallbackReader) end
-+            local chart=bookedChart(c.proof)
-             if t and t>=c.at and t-c.at<=.75 and boardOpen==true and sameBookingOwner(c.proof)
-                 and (not id(chart) or chart==c.chart) then pending.closing=nil
-             else
++local function previewScaleReady(f,scale)
++    if not ownedObject(f) or method(f,"IsShown")~=true then return false end
++    local ok,getter=pcall(function()return f.GetScale end)
++    if not ok or not ordinary(getter) then return false end
++    if getter==nil then return f.previewScaleReceipt==scale end
++    if type(getter)~="function" then return false end
++    return close(read(getter,f),scale)
++end
+ local function updateLivePreview()
+     if not livePreview then return end
+     local key=AT.GetGathererStyle()
+     local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
++    local scale=size/100*.62
++    local t=clock()
++    local retry=livePreview.layoutRetry
++    if retry and retry.key==key and retry.size==size and retry.offset==offset and not retryDue(retry,t) then return end
++    local function failed(f)
++        -- Keep the same owned draft; do not leave a hidden, unscaled or
++        -- misplaced frame as a permanently accepted preview style.
++        if ownedObject(f) and ownVisualWritable(f) then ownedWrite(f,"Hide") end
++        livePreview.layoutRetry={key=key,size=size,offset=offset,failed=true,at=t}
++        livePreview.key,livePreview.markerSize=nil,nil
++    end
+     local styleChanged=livePreview.key~=key or livePreview.markerSize~=size
+     local f=livePreview.art and livePreview.art[key]
+-    if styleChanged or not artReady(f,key) then
+-        f=displayArt(livePreview,key,size/100*.62)
+-        livePreview.key,livePreview.markerSize=key,size
++    if ownedObject(f) and not ownVisualWritable(f) then failed(f);return end
++    if styleChanged or not artReady(f,key) or not previewScaleReady(f,scale) then
++        f=displayArt(livePreview,key,scale)
++        if not f then failed(livePreview.art and livePreview.art[key]);return end
++        f.previewScaleReceipt=scale
++        if not previewScaleReady(f,scale) then failed(f);return end
+     end
+     if not f then return end
+-    local t=read(GetTime)
+-    if type(t)~="number" then t=0 end
+-    local y=(offset-DEFAULT_OFFSET+(key=="arrow" and arrowY(size,t) or 0))*.62
++    local y=(offset-DEFAULT_OFFSET+(key=="arrow" and arrowY(size,t or 0) or 0))*.62
+     -- Representative node, centered below the nameplate by the default offset.
+-    if anchorIs(f,"CENTER",livePreview,"CENTER",0,-24+y)~=true then
+-        anchor(f,"CENTER",livePreview,"CENTER",0,-24+y)
+-    end
+-    pulseGlow(f,t)
++    if anchorIs(f,"CENTER",livePreview,"CENTER",0,-24+y)~=true
++        and not anchor(f,"CENTER",livePreview,"CENTER",0,-24+y) then failed(f);return end
++    livePreview.layoutRetry=nil
++    livePreview.key,livePreview.markerSize=key,size
++    pulseGlow(f,t or 0)
+ end
+ function AT.CreateGathererLivePreview(owner)
+     if not owner then return nil end
+@@ -1672,13 +1719,7 @@
+         or type(dx)~="number" or type(dy)~="number" or dx~=dx or dy~=dy then return nil end
+     return p=="CENTER" and r==relative and rp=="CENTER" and math.abs(dx-x)<.001 and math.abs(dy-y)<.001
+ end
+-local function ownVisualWritable(region)
+-    if method(region,"IsForbidden")~=false then return false end
+-    local got,protected=pcall(function()return region.IsProtected end)
+-    if not got or not ordinary(protected) or protected~=nil and read(protected,region)~=false then return false end
+-    local known,access=pcall(function()return region.CanBeAccessedInContext end)
+-    return known and ordinary(access) and (access==nil or read(access,region)==true)
+-end
++
+ local function ordinaryVisualValue(region,key)
+     local v=method(region,key)
+     if type(v)=="number" and v==v and v>=0 and v<math.huge then return v end
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -28570,7 +28570,7 @@
+         and AT.char==press.owner and stamp and stamp.owner==press.owner and stamp.guid==press.guid
+         and stamp.faction==press.faction and stamp.rawMapID==press.chart
+ end
+-render=function(reopenArt,searchMapPayout)
++render=function(reopenArt,searchMapPayout,exactQuest)
+     local w=guide
+     if not w or not w:IsShown() or AT.db and AT.db.enabled==false then return end
+     local journey=w.batchView and w.batchView:IsShown()
+@@ -28632,8 +28632,7 @@
+     w.RefreshSuntaraRecovery()
+     if questSearch then
+         w.dalaranBrowseAccess=nil
+-        questSearch:Refresh(AT.char,safe(UnitGUID,"player"),w.result,searchMapPayout)
+-        return
++        return questSearch:Refresh(AT.char,safe(UnitGUID,"player"),w.result,searchMapPayout,exactQuest)
+     end
+     if journey then w.dalaranBrowseAccess=nil;w.batchView:Update();return end
+     if localReview then
+@@ -29852,7 +29851,7 @@
+     end
+ end
+ end
+-local function update(searchGiverPOI,reopenArt,searchMapPayout)
++local function update(searchGiverPOI,reopenArt,searchMapPayout,exactQuest)
+     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
+     AT.LevelGuidePartyPreference(guide)
+     local previous=guide.result
+@@ -29864,11 +29863,12 @@
+             AT.ReadLevelGuideNearbyParty(guide.result)
+     end
+     AT.RestoreSettledDungeonChain(guide,previous)
+-    render(reopenArt,searchMapPayout and searchMapPayout.source==previous and searchMapPayout or nil)
++    local revealed=render(reopenArt,searchMapPayout and searchMapPayout.source==previous and searchMapPayout or nil,exactQuest)
+     if searchGiverPOI and guide.mode=="questSearch" then
+         local pane=guide.questSearchPanel
+         if pane then pane:RevealCapturedGiverPOI(searchGiverPOI,previous,guide.result) end
+     end
++    return revealed
+ end
+ local function queueRefresh(force,navigationOnly,reopenArt)
+     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
+@@ -32012,7 +32012,7 @@
+     end
+     if AT.CreateLevelGuideQuestSearch then
+         w.questSearchPanel=AT.CreateLevelGuideQuestSearch(page,{fill=fill,label=label,button=button,wheel=guideWheel})
+-        w.searchTab=button(w.sectionNav,"Quest Search",105,21,0,0,function()
++        function w:ShowQuestSearchView(exactQuest,refresh)
+             if not w.questSearchPanel:IsVisible() then
+                 local view=w.batchView
+                 w.deferredSearchPayout=nil
+@@ -32031,9 +32031,11 @@
+             if w.partyMenu then w.partyMenu:Hide() end
+             if w.scaleMenu then w.scaleMenu:Hide() end
+             w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
+-            if w.layout then w.layout() end
+-            render()
+-        end)
++            if w.layout and (not exactQuest or not w.questSearchPanel:IsVisible()) then w.layout() end
++            if refresh then return end
++            return render(nil,nil,exactQuest)
++        end
++        w.searchTab=button(w.sectionNav,"Quest Search",105,21,0,0,function() w:ShowQuestSearchView() end)
+         w.sectionNav:Attach(w.searchTab,"questSearch","Quest Search","Find quests and chains",6)
+     end
+     function w:RecheckStockadeCollectReview(work)
+@@ -33892,6 +33894,32 @@
+         end)
+     end
+ end
++-- The menu click owns only the addon's browse presentation, not native
++-- selection, tracking order, supertracking, waypoints or a Journey resume.
++function AT.OpenQuestInSearch(id)
++    if AT.db and AT.db.enabled==false or not positive(id) or id%1~=0 or not AT.char then return false end
++    local unavailable="Quest #"..id.." is not available in Quest Search."
++    local guid=safe(UnitGUID,"player")
++    if type(guid)~="string" or guid=="" then return false,unavailable end
++    local owner=AT.char
++    local result=safe(AT.QueryLevelGuideQuestSearch,"#"..id,"all",0,1,nil,false)
++    local hits=field(result,"rows")
++    if field(result,"exactMatchID")~=id or field(result,"total")~=1
++        or field(field(hits,1),"id")~=id then return false,unavailable end
++    local w=guide or buildWindow()
++    if not (w and w.ShowQuestSearchView and owner==AT.char and guid==safe(UnitGUID,"player")) then return false,unavailable end
++    local reopening=not w:IsShown()
++    if reopening then
++        w:Show()
++        w.closedSection=nil
++        if w.batchView then safe(w.batchView.ForgetClosedBagOffer,w.batchView) end
++    end
++    if reopening or not w.result then
++        w:ShowQuestSearchView(id,true)
++        return not not update(nil,nil,nil,id),unavailable
++    end
++    return not not w:ShowQuestSearchView(id),unavailable
++end
+ function AT.ToggleLevelGuide()
+     if AT.db and AT.db.enabled==false then return end
+     if guide and guide:IsShown() then guide:Hide();return end
+--- a/NQT/LevelGuideQuestSearch.lua
++++ b/NQT/LevelGuideQuestSearch.lua
+@@ -2274,7 +2274,7 @@
+     end
+     function pane:ForgetSearchKeyboardResult() clearKeyboardResult() end
+     function pane:CloseZones() zoneSearch:ClearFocus();zoneMenu:Hide() end
+-    function pane:ShowLeftTab(mode)
++    function pane:ShowLeftTab(mode,skipRefresh)
+         if mode~="search" and mode~="map" then return end
+         local changed=self.leftMode~=mode
+         if changed then
+@@ -2299,7 +2299,7 @@
+             self:StopMapDrag()
+             hideTip(pin)
+             for _,f in ipairs(markerPool) do hideTip(f) end
+-            if changed then self:RefreshResults() end
++            if changed and not skipRefresh then self:RefreshResults() end
+         else
+             search:ClearFocus()
+             if hoveredRecordRow and hoveredRecordRow.quest then hoveredRecordRow=nil end
+@@ -2856,6 +2856,28 @@
+         -- A full-chain row keeps its viewport unless it moves out of view.
+         if not branch then self:ShowLeftTab("map") else self:RefreshResults() end
+         self:RefreshMapCompletion()
++    end
++    -- Explicit context-menu navigation is exact-ID, not a text/title search.
++    -- Open connected branches without changing their dependency classification.
++    function pane:RevealExactQuest(id)
++        if not idOf(id) or not self:IsShown() or self.owner~=AT.char
++            or not s(self.character,nil) or invoke(UnitGUID,"player")~=self.character then return end
++        clearKeyboardResult()
++        self.zone,self.zoneLabel,self.resultOffset,self.zoneOffset="all",nil,0,0
++        self.cachedResults,self.resultProgress,self.earnedFilter=nil,nil,nil
++        self.paidFilterStats,self.shownRewardFilter,self.mapFilterReopen=nil,nil,nil
++        self.rebinding=true;search:SetText("#"..id);self.rebinding=nil
++        self:ShowLeftTab("search",true)
++        self:RefreshResults()
++        local data=self.cachedResults and self.cachedResults.data
++        local result=rows[1] and rows[1].quest
++        if not (data and data.total==1 and data.exactMatchID==id and result and result.id==id) then return end
++        self:Select(result,false)
++        if not self.tree or self.selected~=id then return end
++        self.fullChain=(self.tree.edgeCount or 0)>0
++        for _,group in ipairs(self.tree.groups or {}) do self.expandedBranches[group.id]=true end
++        self:UpdateChainView()
++        return self:JumpTo(id)
+     end
+     function pane:UpdateChainView()
+         self.chainView=self.fullChain and projectTree(self.tree,self.expandedBranches) or requiredTree(self.tree,self.selected)
+@@ -3732,7 +3754,7 @@
+         pane.paidFilterStats=nil;pane.levelReward=nil;pane:InvalidateProgress()
+         pane.mapFilterReopen=pane.leftMode=="map" and pane.progressRevision or nil
+     end)
+-    function pane:Refresh(owner,character,guideResult,searchMapPayout)
++    function pane:Refresh(owner,character,guideResult,searchMapPayout,exactQuest)
+         local reopen=self.mapFilterReopen
+         self.mapFilterReopen=nil
+         local levelChange=self:FindSettledRewardLevelChange(owner,character,self.guideXPSource,guideResult)
+@@ -3763,7 +3785,7 @@
+             drawChart()
+             objectNote:Hide()
+             pin:Hide();cancelPin:Hide()
+-            self:ShowLeftTab("search")
++            self:ShowLeftTab("search",exactQuest~=nil)
+             self.rebinding=true;search:SetText("");self.rebinding=nil
+         end
+         local paidFilter=self:CurrentPaidFilterStats()
+@@ -3787,6 +3809,7 @@
+                 or scope.faction~=paidFilter.faction or scope.rawMapID~=paidFilter.raw
+                 or scope.level~=paidFilter.level then self.paidFilterStats=nil end
+         end
++        if exactQuest then return self:RevealExactQuest(exactQuest) end
+         local exact,exactRevision,warm
+         if reopen and reopen==self.progressRevision and not levelChange then
+             local filter=self.shownRewardFilter
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2395
-+## Version: 1.5.2396
+-## Version: 1.5.2396
++## Version: 1.5.2397
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/PetBar.lua
-+++ b/NQT/PetBar.lua
-@@ -14,6 +14,7 @@
- local ownHealthRefresh={}
- local namedBars,namedCache={},setmetatable({},{__mode="k"})
- local namedMasks,namedHooks,namedWriting={},setmetatable({},{__mode="k"})
-+local filteredBars,updateFiltered,dropFiltered={},nil,nil
- local settingMode,leasePending,writing,rangeMode,rangePending
- local petRetryAt,rangeRetryAt,recoveryListening,pendingPetApply
- local modernPetCVar="nameplateShowFriendlyPlayerPets"
-@@ -273,6 +274,19 @@
-     if not known or safe(forbidden,plate)~=false then return false end
-     local ok,access=nativeMember(plate,"CanBeAccessedInContext")
-     return ok and (access==nil or safe(access,plate)==true)
-+end
-+-- The protected native base is a read-only identity anchor. Positive
-+-- ordinary context and OOC state permit inspecting it, not changing it.
-+local function petRootRead(plate)
-+    if not plateAccessible(plate) then return end
-+    local known,method=nativeMember(plate,"IsProtected")
-+    if not known then return end
-+    local protected=safe(method,plate)
-+    if protected==false then return true,false end
-+    if protected==true and safe(InCombatLockdown)==false then
-+        local read,access=nativeMember(plate,"CanBeAccessedInContext")
-+        if read and type(access)=="function" and safe(access,plate)==true then return true,true end
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -690,10 +690,28 @@
+ -- Visible party announcements are independent of the addon-to-addon sync.
+ do
+     local Q=C_QuestLog
+-    local prior,departed,queue,accepting={},{},{},{}
++    local prior,departed,queue,accepting,removedProof={},{},{},{},{}
++    local sessionSettings,sessionChar,sendBlockedArm
+     local active,scanPending,sendPending,rosterKey,sendBlocked,scanFallbackAt,paused
+     local watchDirty,watchReading
+     local function id(v) return number(v) and v>0 and v%1==0 end
++    -- Native stock chat explicitly redirects a user PARTY message to
++    -- INSTANCE_CHAT when the home group is absent and instance group
++    -- present. Raw addon sends have no such edit-box routing. Only a
++    -- positively identified single ordinary non-raid party may own chat.
++    local function announcementChannel()
++        local home,instance=LE_PARTY_CATEGORY_HOME,LE_PARTY_CATEGORY_INSTANCE
++        if not ordinary(home) or not ordinary(instance) then return end
++        if home==nil and instance==nil then
++            local version,build=call(GetBuildInfo)
++            if eq(version,"1.60.1") and (eq(build,"71619") or eq(build,71619)) then return end
++            return "PARTY" -- legacy clients lacking native categories
++        end
++        if not number(home) or not number(instance) or home==instance then return end
++        local h,i=call(IsInGroup,home),call(IsInGroup,instance)
++        if eq(h,true) and (eq(i,false) or eq(i,true)) and eq(call(IsInRaid,home),false) then return "PARTY",home,i==true end
++        if eq(h,false) and eq(i,true) and eq(call(IsInRaid,instance),false) then return "INSTANCE_CHAT",instance end
 +    end
- end
- local function usable(plate)
-     if not plateAccessible(plate) or plate==removedPlate then return false end
-@@ -627,11 +641,20 @@
-     return true
- end
- local function filterExistingPlates()
--    local list=C_NamePlate and safe(C_NamePlate.GetNamePlates)
--    for _,plate in ipairs(type(list)=="table" and list or {}) do
--        if usable(plate) then
-+    local list=C_NamePlate and safe(C_NamePlate.GetNamePlates,false)
-+    if type(list)~="table" or not updateFiltered then return end
-+    local seen,key={}
-+    for _=1,2048 do
-+        local ok,nextKey,plate=pcall(next,list,key)
-+        if not ok or not ordinary(nextKey) then return end
-+        if nextKey==nil then
-+            for p in pairs(filteredBars)do if not seen[p] then dropFiltered(p) end end
+     local function partySession()
+         if not ordinary(C_QuestLog) or not rawequal(C_QuestLog,Q) then return end
+         if not AT.db or AT.db.enabled==false or AT.db.rankQuestPartyAnnouncements~=true
+@@ -702,31 +720,57 @@
+         local ok,send=pcall(function()return C_ChatInfo and C_ChatInfo.SendChatMessage end)
+         if not ok or not ordinary(send) then return end
+         if send==nil then send=SendChatMessage end
+-        if is(send,"function") then return send end
++        if is(send,"function") then
++            local channel,category=announcementChannel()
++            if channel then return send,channel,category end
++        end
+     end
+     local function partyChat()
+-        local send=partySession()
+-        if send and outgoingOpen() then return send end
++        local send,channel,category=partySession()
++        if send and outgoingOpen() then return send,channel,category end
+         return nil
+     end
+     -- Party announcements do not depend on the optional party-progress
+     -- feature. Coalesce a roster notification only when the complete public
+     -- membership is positively unchanged (slot order is not membership).
+     local function rosterIdentity()
+-        if type(GetNumSubgroupMembers)~="function" or type(UnitGUID)~="function" then return false end
+-        local count=call(GetNumSubgroupMembers)
++        local channel,category,dual=announcementChannel()
++        if not channel then return end
++        if type(GetNumSubgroupMembers)~="function" or type(UnitGUID)~="function" then
++            if category==nil then return false end
 +            return
 +        end
-+        key=nextKey
-+        if petRootRead(plate) and usable(plate) then
-             local token=plateToken(plate)
--            if not ownsUnit(token) then hideStockArt(plate,token) end
-+            if token then seen[plate]=true;updateFiltered(token,plate) end
-         end
-     end
- end
-@@ -1088,9 +1111,8 @@
-     end
- end
- 
--local filteredBars={}
- local function otherPet(token,plate)
--    if not usable(plate) or plateToken(plate)~=token or ownsUnit(token)
-+    if not petRootRead(plate) or not usable(plate) or plateToken(plate)~=token or ownsUnit(token)
-         or safe(UnitIsFriend,"player",token)~=true then return end
-     local player,attack=safe(UnitIsPlayer,token),safe(UnitCanAttack,"player",token)
-     if player==true or attack==true then return end
-@@ -1112,9 +1134,14 @@
-     if key and namesWanted[key] then return name,guid end
- end
- local function matchUnlisted(token,plate)
--    if not outdoor() or not AT.db or AT.db.enabled==false or not next(namesWanted) then return end
-+    if not outdoor() or not AT.db or AT.db.enabled==false
-+        or AT.db.petBarEnabled~=true and not next(namesWanted) then return end
-     local name,guid,key=otherPet(token,plate)
-     if not key or namesWanted[key] then return end
-+    -- Own-only filtering does not extend a legacy permissive named
-+    -- display classification to unknown native unit/object identities.
-+    if not next(namesWanted) and (read(UnitExists,token,"boolean")~=true
-+        or safe(UnitIsPlayer,token)~=false or safe(UnitCanAttack,"player",token)~=false) then return end
-     return name,guid
- end
- local function namedGuard(region,plate)
-@@ -1199,6 +1226,7 @@
- end
- local function namedOwner(region,state,removal)
-     local p=state.plate
-+    if not petRootRead(p) then return end
-     local token,observed=plateToken(p)
-     local mapped=C_NamePlate and safe(C_NamePlate.GetNamePlateForUnit,state.token,false)
-     if type(mapped)=="table" and not rawequal(mapped,p) then return false end
-@@ -1261,7 +1289,10 @@
- end
- local function hideNamedArt(entry,region)
-     local guard=namedGuard(region,entry.plate)
--    if not guard or not artWritable(region,guard) then return false end
-+    local rootOK,protectedRoot=petRootRead(entry.plate)
-+    if not rootOK or not guard or not artWritable(region,guard)
-+        or protectedRoot and (guard==entry.plate or not artFlag(guard,"IsProtected",false,false)
-+            or not artFlag(region,"IsProtected",false,region~=guard)) then return false end
-     local s=namedMasks[region]
-     if s and s.entry~=entry then
-         releaseNamedArt(region,s);s=namedMasks[region]
-@@ -1355,7 +1386,7 @@
- local function exactStockClear(plate,stock,unit,receipt)
-     local base,mixin,driver=NamePlateBaseMixin,NamePlateUnitFrameMixin,NamePlateDriverFrame
-     if not ordinary(base) or type(base)~="table" or not ordinary(mixin) or type(mixin)~="table"
--        or not ordinary(driver) or type(driver)~="table" or not artWritable(plate,plate) or not artWritable(stock,stock) then return false end
-+        or not ordinary(driver) or type(driver)~="table" or not petRootRead(plate) or not artWritable(stock,stock) then return false end
-     local function equal(obj,key,expected)
-         local known,v=nativeMember(obj,key);return known and rawequal(v,expected)
-     end
-@@ -1370,7 +1401,7 @@
-         and equal(plate,"driverFrame",driver) and equal(plate,"unitFrameTemplate","NamePlateUnitFrameTemplate")
-         and equal(plate,"UnitFrame",stock) and equal(plate,"ClearUnit",clear)
-         and type(expected)=="function" and equal(stock,"OnUnitCleared",expected)
--        and artFlag(plate,"IsProtected",false,false) and artFlag(stock,"IsProtected",false,false)
-+        and artFlag(stock,"IsProtected",false,false)
-         and rawequal(safe(stock.GetParent,stock),plate)) then return false end
-     if type(issecurevariable)=="function" and (safe(issecurevariable,plate,"UnitFrame")~=true
-         or safe(issecurevariable,stock,"OnUnitCleared")~=true) then return false end
-@@ -1402,16 +1433,26 @@
- local function releaseClearedStock(stock,receipt)
-     if stockClearHooks[stock]~=receipt then return end
-     local plate=safe(stock.GetParent,stock)
--    if not exactStockClear(plate,stock,nil,receipt) then return end
-+    local independent=receipt.protectedRoot and (safe(InCombatLockdown)~=false or not petRootRead(plate))
-+    if independent then
-+        local lock=safe(InCombatLockdown)
-+        local known,unit=nativeMember(stock,"unit")
-+        local methodKnown,method=nativeMember(stock,"OnUnitCleared")
-+        if (lock~=true and lock~=false) or plate~=receipt.plate or not artWritable(stock,stock)
-+            or not artFlag(stock,"IsProtected",false,false) or not known or unit~=nil
-+            or not methodKnown or method~=receipt.method then return end
-+    elseif not exactStockClear(plate,stock,nil,receipt) then return end
-     for region,state in pairs(receipt.owned)do
-         local own=masked[region]==state;local named=namedMasks[region]==state
-         if not own and not named then receipt.owned[region]=nil
-         elseif state.plate==plate and state.clearReceipt==receipt and type(state.guid)=="string" and state.guid~=""
--            and stockPart(region,state,stock) and artWritable(region,state.guard) then
-+            and (independent and (region==stock or state.entry and namedStockArt(stock,function(part)return part==region end)==region)
-+                or not independent and stockPart(region,state,stock)) and artWritable(region,state.guard) then
-             local alpha=safe(region.GetAlpha,region)
-             if finite(alpha) then
-                 state.restore=true
--                local restored=alpha~=0 or (named and writeNamedAlpha(region,state,state.alpha) or own and artWrite(region,state.guard,state.alpha))
-+                local restored=alpha~=0 or (independent and artWrite(region,state.guard,state.alpha)
-+                    or not independent and (named and writeNamedAlpha(region,state,state.alpha) or own and artWrite(region,state.guard,state.alpha)))
-                 if restored then
-                     if own then masked[region]=nil else forgetNamedArt(region,state) end
-                     receipt.owned[region]=nil
-@@ -1422,8 +1463,11 @@
- end
- rememberStockClear=function(region,state)
-     local plate=state.plate
-+    local rootOK,protectedRoot=petRootRead(plate)
-+    if not rootOK then return false end
-     local known,stock=nativeMember(plate,"UnitFrame")
-     if not known or type(stock)~="table" or not stockPart(region,state,stock) then return end
-+    if protectedRoot and not state.entry then return false end
-     local receipt=stockClearHooks[stock]
-     local templateKnown,template=nativeMember(plate,"unitFrameTemplate")
-     local sharedExact=type(AT.NQTObserveStockClear)=="function" and templateKnown and template=="NamePlateUnitFrameTemplate"
-@@ -1451,13 +1495,22 @@
-         end
-         receipt.method=method;receipt.stock=stock;stockClearHooks[stock]=receipt
-     end
-+    local rootOK,protectedRoot=petRootRead(plate)
-+    if not rootOK then return false end
-+    receipt.plate,receipt.protectedRoot=plate,protectedRoot
-     state.clearReceipt=receipt;receipt.owned[region]=state
-     return true
- end
- local function replaceNamedArt(entry)
-     if not outdoor() then releaseNamedArts(entry);return true end
-     local p=entry.plate
--    local stock,custom=p.UnitFrame,p.unitFramePlater
-+    local rootOK,protectedRoot=petRootRead(p)
-+    if not rootOK then return false end
-+    local stockOK,stock=nativeMember(p,"UnitFrame")
-+    local customOK,custom=nativeMember(p,"unitFramePlater")
-+    if not stockOK or not customOK then return false end
-+    if protectedRoot and (type(stock)~="table" or not artFlag(stock,"IsProtected",false,false)
-+        or type(AT.NQTObserveStockClear)~="function" or custom~=nil) then return false end
-     if issecretvalue and issecretvalue(custom) then custom=nil end
-     if not ordinary(stock) or stock~=nil and stock~=custom and not hideNamedArt(entry,stock) then releaseNamedArts(entry);return false end
-     if type(stock)=="table" and stock~=custom and safe(stock.GetParent,stock)==p then
-@@ -1477,19 +1530,37 @@
-                 -- Healthy alpha-zero children require no fresh hook or
-                 -- lease work. Existing post-hooks handle ordinary repaint;
-                 -- the retained scanner catches any native direct repaint.
-+                -- A confirmed-other-pet filter has no replacement bar.
-+                -- Never touch a protected, forbidden or unreadable leaf
-+                -- to obtain an all-or-nothing named-display transaction.
-+                -- Ordinary independently writable siblings remain eligible.
-+                if entry.filtered and (not artFlag(part,"IsProtected",false,true)
-+                    or not artFlag(part,"IsForbidden",false,true)
-+                    or not artFlag(part,"CanBeAccessedInContext",true,true)) then failed=true;return end
-                 local alpha=safe(part.GetAlpha,part)
-                 if finite(alpha) and alpha>0 and alpha<=1 and independent(part) then
-                     if not hideNamedArt(entry,part) then failed=true end
-                 end
-             end)
-         end
--        if failed then releaseNamedArts(entry);return false end
-+        -- Only a named replacement requires an atomic stock-art swap.
-+        -- Filter-only other pets retain accepted, independently authorized
-+        -- masks when a sibling leaf refuses; do not retry through its parent.
-+        if failed then
-+            if not entry.filtered then releaseNamedArts(entry);return false end
-+            local _,guid=matchUnlisted(entry.token,p)
-+            if filteredBars[p]~=entry or guid~=entry.guid or not owner or entry.art[stock]~=owner
-+                or namedOwner(stock,owner)~=true or not clearReceiptCurrent(owner)
-+                or safe(stock.GetAlpha,stock)~=0 then releaseNamedArts(entry);return false end
++        local count
++        if category~=nil then count=call(GetNumSubgroupMembers,category) else count=call(GetNumSubgroupMembers) end
+         if not id(count) or count>4 then return end
++        if category~=nil and not eq(call(GetNumSubgroupMembers),count) then return end
+         local owner=call(UnitGUID,"player")
+         if not is(owner,"string") or not owner:match("^Player%-[%w%-]+$") then return end
+         local members,seen={}, {[owner]=true}
++        local partyAPI,memberRead
++        if dual then
++            partyAPI=C_PartyInfo
++            if not is(partyAPI,"table") then return end
++            memberRead=field(partyAPI,"IsGUIDInGroup")
++            if not is(memberRead,"function") or not eq(call(memberRead,owner,category),true) then return end
 +        end
-     end
-     -- Leave the native anchor and Plater's parent opacity alone. Only cover
-     -- the attached health/name/level art for this exact matching pet.
--    hideNamedArt(entry,p.ActorNameSpecial)
--    hideNamedArt(entry,p.ActorTitleSpecial)
--    hideNamedArt(entry,p.unitName)
-+    if not protectedRoot then
-+        hideNamedArt(entry,p.ActorNameSpecial)
-+        hideNamedArt(entry,p.ActorTitleSpecial)
-+        hideNamedArt(entry,p.unitName)
-+    end
-     if (not issecretvalue or not issecretvalue(custom)) and type(custom)=="table" then
-         for _,key in ipairs({"healthBar","HealthBar"})do
-             local known,part=nativeMember(custom,key)
-@@ -1517,7 +1588,7 @@
- -- unlisted friendly pets using the same existing art ownership receipts.
- -- Do not hide the native anchor, change other addons' settings, or write
- -- any art the existing native accessibility checks reject.
--local function dropFiltered(plate,removal)
-+dropFiltered=function(plate,removal)
-     local entry=filteredBars[plate]
-     if not entry then return end
-     filteredBars[plate]=nil
-@@ -1526,7 +1597,7 @@
-     end
-     releaseNamedArts(entry,removal)
- end
--local function updateFiltered(token,plate)
-+updateFiltered=function(token,plate)
-     local name,guid=matchUnlisted(token,plate)
-     if not name then dropFiltered(plate);return end
-     local e=filteredBars[plate]
-@@ -1645,10 +1716,10 @@
-         and public(db.petBarShowPercent) and db.petBarShowPercent==scope.percent
-         and public(db.petBarExtendedRange) and db.petBarExtendedRange==scope.extended
- end
--local function clearNamed()
-+local function clearNamed(keepFiltered)
-     namedWatchScope=nil
-     for plate in pairs(namedBars)do dropNamed(plate) end
--    for plate in pairs(filteredBars)do dropFiltered(plate) end
-+    if not keepFiltered then for plate in pairs(filteredBars)do dropFiltered(plate) end end
- end
- local function scanNamed()
-     if not namedReady() then clearNamed();return end
-@@ -1657,7 +1728,7 @@
-     local seen={}
-     if type(list)=="table" then
-         for _,plate in ipairs(list)do
--            if usable(plate) then
-+            if petRootRead(plate) and usable(plate) then
-                 local token=plateToken(plate)
-                 if token then seen[plate]=true;updateNamed(token,plate) end
-             end
-@@ -1676,7 +1747,7 @@
-         for plate,e in pairs(filteredBars)do if e.token==token then dropFiltered(plate,true) end end
-     else
-         local p=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
--        if p then updateNamed(token,p) end
-+        if p and petRootRead(p) then updateNamed(token,p) end
-     end
- end
- namedUpdate=function(_,dt)
-@@ -1688,7 +1759,7 @@
-     namedWatchScope=nil
-     namedActive=not not wanted
-     if not wanted then
--        clearNamed()
-+        clearNamed(AT.db and AT.db.enabled~=false and AT.db.petBarEnabled==true and outdoor())
-         if namedDriver then
-             observerWrite(namedDriver,namedReceipt,"event","NAME_PLATE_UNIT_ADDED",false)
-             observerWrite(namedDriver,namedReceipt,"event","NAME_PLATE_UNIT_REMOVED",false)
-@@ -1804,6 +1875,7 @@
-         syncPetCVar(false)
-         syncNamedRange(false)
-         syncNamed(false)
-+        for plate in pairs(filteredBars)do dropFiltered(plate) end
-         restoreAllArt()
-         return
-     elseif event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_REGEN_DISABLED" then
-@@ -1817,16 +1889,9 @@
-         return
-     elseif event=="NAME_PLATE_UNIT_ADDED" then
-         if not ownsUnit(unit) then
--            if AT.db.petBarEnabled==true and C_NamePlate and read(UnitExists,"pet","boolean")==true then
--                local candidate=safe(C_NamePlate.GetNamePlateForUnit,unit)
--                local guid=read(UnitGUID,unit,"string")
--                if safe(InCombatLockdown)==true and candidate and guid and protectedOtherLevelWanted
--                    and protectedOtherLevelWanted(unit,candidate,guid) then protectedOtherLevelDeferred=true end
--                if usable(candidate) and confirmedToken(candidate) then
--                    AT.RefreshPetBar()
--                else
--                    hideStockArt(candidate,unit)
--                end
-+            if AT.db.petBarEnabled==true and C_NamePlate and not next(namesWanted) then
-+                local candidate=safe(C_NamePlate.GetNamePlateForUnit,unit,false)
-+                if candidate and petRootRead(candidate) then updateFiltered(unit,candidate) end
-             end
-             return
+         for i=1,count do
+             local guid=call(UnitGUID,"party"..i)
+             if not is(guid,"string") or not guid:match("^Player%-[%w%-]+$") or seen[guid] then return end
++            if dual and not eq(call(memberRead,guid,category),true) then return end
+             seen[guid]=true
+             members[#members+1]=guid
          end
-@@ -1837,6 +1902,9 @@
-             C_Timer.After(0,function() recheck=nil;AT.RefreshPetBar() end)
-         end
-     elseif event=="NAME_PLATE_UNIT_REMOVED" then
-+        if not next(namesWanted) then
-+            for plate,e in pairs(filteredBars)do if e.token==unit then dropFiltered(plate,true) end end
++        if dual then
++            local ch,cat,both=announcementChannel()
++            if ch~=channel or cat~=category or both~=true
++                or not ordinary(C_PartyInfo) or not rawequal(C_PartyInfo,partyAPI)
++                or not rawequal(field(partyAPI,"IsGUIDInGroup"),memberRead)
++                or not eq(call(GetNumSubgroupMembers,category),count)
++                or not eq(call(GetNumSubgroupMembers),count) then return end
 +        end
-         for frame,state in pairs(masked) do if state.token==unit then restoreArt(frame,true) end end
-         if unit==anchoredToken or unit==tokenHint or ownsUnit(unit)
-             or anchoredToken=="pet" and not confirmedToken(anchoredPlate) then
-@@ -1852,9 +1920,17 @@
-         detach()
-         restoreAllArt()
-         AT.RefreshPetBar()
--        if AT.db.petBarEnabled==true and outdoor() and read(UnitExists,"pet","boolean")==true then filterExistingPlates() end
-         scheduleBootstrap()
--    elseif (event=="UNIT_HEALTH" or event=="UNIT_MAXHEALTH" or event=="UNIT_NAME_UPDATE") and unit=="pet" then
-+    elseif event=="UNIT_NAME_UPDATE" and ordinary(unit) and type(unit)=="string" and unit~="pet" then
-+        -- The native ADD can precede its ordinary name/GUID receipt.
-+        -- A later native nameplate-name event is a bounded identity wake,
-+        -- not a timer or a repeated scan of all visible plates.
-+        if unit:match("^nameplate%d+$") and AT.db and AT.db.enabled~=false and AT.db.petBarEnabled==true
-+            and not next(namesWanted) and C_NamePlate then
-+            local plate=safe(C_NamePlate.GetNamePlateForUnit,unit,false)
-+            if plate and petRootRead(plate) then updateFiltered(unit,plate) end
-+        end
-+    elseif (event=="UNIT_HEALTH" or event=="UNIT_MAXHEALTH" or event=="UNIT_NAME_UPDATE") and ordinary(unit) and unit=="pet" then
-         AT.RefreshPetBar(event~="UNIT_NAME_UPDATE" and ownHealthRefresh or nil)
+         table.sort(members)
+-        return owner..":"..table.concat(members,"|")
++        return channel..":"..owner..":"..table.concat(members,"|")
      end
- end
-@@ -1882,9 +1958,8 @@
-         and type(anchoredToken)=="string" and anchoredToken~="pet" and namedWatchScope
-     local deferNamed=scope and namedWatchCurrent(scope)
-     restorePendingNamedArts()
--    local hadNamed=namedActive
-     if not deferNamed then syncNamed(named) end
--    if ownWanted and hadNamed and not named then filterExistingPlates() end
-+    if enabled and isOutdoor and not named and reason~=ownHealthRefresh then filterExistingPlates() end
-     if not ownWanted then restoreAllArt() end
-     if not enabled and not named then
-         bootstrapGeneration=(bootstrapGeneration or 0)+1
-@@ -1916,11 +1991,10 @@
-         events:RegisterEvent("NAME_PLATE_UNIT_ADDED")
-         events:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
-         events:RegisterUnitEvent("UNIT_PET","player")
--        events:RegisterUnitEvent("UNIT_NAME_UPDATE","pet")
-+        events:RegisterEvent("UNIT_NAME_UPDATE")
-         events:RegisterUnitEvent("UNIT_HEALTH","pet")
-         events:RegisterUnitEvent("UNIT_MAXHEALTH","pet")
-         listening=true
--        if ownWanted then filterExistingPlates() end
+     local function cleanChatText(text)
+         if not is(text,"string") then return end
+@@ -754,7 +798,8 @@
+         return ticket and ticket.held==true and acceptanceReadersCurrent(ticket)
      end
-     -- The main observer may have reset all registrations while changing
-     -- its lifecycle mode. Own XP is bound only after that reset.
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -6,6 +6,7 @@
- local autoPaintPending,refreshing
- local refreshPeriod, enterAreaYards, leaveAreaYards = 0.3, 35, 52
- local minimapPeriod, lastRefreshAt = .075, nil
-+local stableMinimapPeriod,stableRefreshPeriod=.20,1.05
- local previewYards, minimapScanBudget, offPathYards = 90, 256, 50
- local currentPath, cursor, projected, arrival, currentProjectionMap
- local scopeQuest, scopeTurnIn, scopeGuide, scopeWaypoint, positionLost, routeStatus, statusQuest
-@@ -384,6 +385,7 @@
- end
- 
- local function hide()
-+    watchedSwitch.ink.pixelPath,watchedSwitch.ink.pixelFrame,watchedSwitch.ink.chartRoundoff=nil,nil,nil
-     local ink=watchedSwitch.ink
-     if ink.abort then ink.abort() end
-     if frame then frame:Hide() end
-@@ -1817,15 +1819,34 @@
- 
- -- The retained values are only native drawing state. A fresh projection
- -- still decides which strokes are authorized, clipped and visible.
-+-- Native adjacent-chart projections of the same signed physical path
-+-- can differ by floating-point roundoff (observed <1e-12 UI pixels).
-+-- This is only drawing-state equality, never geometric/owner tolerance.
-+local function samePixel(a,b)
-+    return a==b or finite(a) and finite(b) and math.abs(a-b)<=1e-8
-+end
- local function anchorStroke(region,x,y,u,v)
-+    local ink=watchedSwitch.ink
-+    local path=currentPath
-+    if ink.pixelPath~=path or ink.pixelFrame~=frame then
-+        ink.pixelPath,ink.pixelFrame=path,frame
-+        ink.pixelEpoch=(ink.pixelEpoch or 0)+1
-+    end
-+    local same=ink.chartRoundoff==true and path and path.current71542Graph==true and not path.caveLayered
-+        and region.nqtPixelEpoch==ink.pixelEpoch
-     if x~=region.nqtX or y~=region.nqtY then
--        region:SetStartPoint("CENTER",frame,x,y)
--        region.nqtX,region.nqtY=x,y
-+        if not same or not samePixel(x,region.nqtX) or not samePixel(y,region.nqtY) then
-+            region:SetStartPoint("CENTER",frame,x,y)
-+            region.nqtX,region.nqtY=x,y
-+        end
+     local function reset()
+-        prior,departed,queue,accepting={},{},{},{}
++        prior,departed,queue,accepting,removedProof={},{},{},{},{}
++        sessionSettings,sessionChar,sendBlockedArm=nil,nil,nil
+         active,scanPending,sendPending,rosterKey,sendBlocked,scanFallbackAt,paused=nil,nil,nil,nil,nil,nil,nil
+         watchDirty,watchReading={},nil
      end
-     if u~=region.nqtEndX or v~=region.nqtEndY then
--        region:SetEndPoint("CENTER",frame,u,v)
--        region.nqtEndX,region.nqtEndY=u,v
--    end
-+        if not same or not samePixel(u,region.nqtEndX) or not samePixel(v,region.nqtEndY) then
-+            region:SetEndPoint("CENTER",frame,u,v)
-+            region.nqtEndX,region.nqtEndY=u,v
-+        end
-+    end
-+    region.nqtPixelEpoch=ink.pixelEpoch
- end
- 
- local function place(line,x,y,u,v,gx,gy,gu,gv)
-@@ -3229,6 +3250,9 @@
- end
- 
- local function walk(d, scale, xLimit, yLimit, mask)
-+    local ink=watchedSwitch.ink
-+    ink.chartRoundoff=d.path==currentPath and d.path.current71542Graph==true and not d.path.caveLayered
-+        and ink.pixelFrame==frame and currentProjectionMap~=nil and currentProjectionMap~=d.origin.map or nil
-     if d.path ~= currentPath then
-         local sameGeometry=currentPath and d.path.caveLayered and currentPath.caveLayered
-             and currentPath.waypoints==d.path.waypoints
-@@ -5461,7 +5485,7 @@
+@@ -764,7 +809,7 @@
+     -- Do not read quest progress or originate messages while paused.
+     local function pause()
+         local live=rosterIdentity()
+-        if not partySession() or not active or type(live)~="string" or live~=rosterKey then reset();return end
++        if not partySession() or not active or type(live)~="string" or live~=rosterKey or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
+         paused=true
+         scanPending,scanFallbackAt=nil,nil
+         for qid,ticket in pairs(accepting) do
+@@ -781,7 +826,7 @@
+         if sendPending then
+             sendPending=nil
+             local now=call(GetTime)
+-            sendBlocked=number(now) and now+1 or true
++            sendBlocked=number(now) and now+1 or true;sendBlockedArm=nil
          end
-     else
-         clearLines(count+1)
--        frame:Show()
-+        if not atomic.chartRoundoff or call(frame.IsShown,frame)~=true then frame:Show() end
      end
-     atomic.capture(painted,d)
- end
-@@ -5814,6 +5838,49 @@
-     elseif AT.RenderWorldQuestRoute then pcall(AT.RenderWorldQuestRoute,"disabled") end
- end
- 
-+-- Only the exact current signed ordinary route/owner receipt may
-+-- extend the normal full repaint interval. An open or unreadable world
-+-- canvas, special/layered route, or missing proof keeps its old cadence.
-+function padOpenWake.exactPacedInk(p)
-+    local d=p and p.minimapData
-+    local path=d and d.path
-+    return p and p.atomicInk and p.status=="routed" and path and path==currentPath
-+        and p.snapshot and p.snapshot.path==path and (path.current71542Graph==true or path.caveLayered==true)
-+        and not (scopeGuide or scopeTurnIn or positionLost or p.turn
-+            or p.bodyX or p.cornerX or p.shortVisible or p.minimapRecovering or d.coldGround
-+            or d.recoveredOrigin or d.metricWitness or d.caveStaging or d.microOrigin)
-+        and not (exteriorWake or delayedTaxiChart or delayedSelectedTaxi or autoPaintPending
-+            or watchedSwitch.pending or padOpenWake.pending or eventPending)
-+        and p.map==currentProjectionMap and padOpenWake.miniReady() and ordinary(C_Map) and type(C_Map)=="table"
-+end
-+function padOpenWake.pacedThirdPartyClosed()
-+    local api,addon,other=OpenMapAPI,OpenMap,MapWiseAPI
-+    if not ordinary(api) or not ordinary(addon) or not ordinary(other) or other~=nil then return false end
-+    if api==nil then return addon==nil end
-+    if type(api)~="table" then return false end
-+    local showing=call(function()return api.Showing end)
-+    return ordinary(showing) and call(showing)==false
-+end
-+function padOpenWake.canPaceDry(p)
-+    if not padOpenWake.exactPacedInk(p) or p.snapshot.path.caveLayered
-+        or not padOpenWake.pacedThirdPartyClosed() then return false end
-+    local host=WorldMapFrame
-+    if not ordinary(host) then return false end
-+    if host==nil then return true end
-+    local method=call(function()return host.IsVisible end)
-+    return ordinary(method) and call(method,host)==false
-+end
-+function padOpenWake.pacedDry(p)
-+    return p and p.pacedReady==true and padOpenWake.canPaceDry(p)
-+end
-+function padOpenWake.pacedDryCurrent(p,map,x,y,raw,notice)
-+    if not ((notice and padOpenWake.exactPacedInk(p) or not notice and padOpenWake.canPaceDry(p))
-+        and finite(map) and raw==map and map==p.map
-+        and frac(x,y) and not (x==0 and y==0)) then return false end
-+    return watchedSwitch.ink.current(p,{quest=p.snapshot.quest,origin={map=map,x=x,y=y},
-+        rawPlayerChart=raw,minimapProjection=true,selected=p.snapshot.selected,path=p.snapshot.path},false)
-+        and painted==p and currentPath==p.snapshot.path
-+end
- local function routeDelay()
-     -- Lightweight positive taxi-state/landing check; the full walking
-     -- renderer is not needed on every in-flight tick.
-@@ -5825,7 +5892,9 @@
-     -- ordinary 2-D fast painter cannot advance or retain it between
-     -- full pose/owner checks, even on the outdoor part of a cave path.
-     if painted and painted.minimapAt and trimSegment and not painted.snapshot.path.caveLayered
--        and not painted.snapshot.path.explicit71427 and not painted.snapshot.path.sw71542 then return minimapPeriod end
-+        and not painted.snapshot.path.explicit71427 and not painted.snapshot.path.sw71542 then
-+        return padOpenWake.pacedDry(painted) and stableMinimapPeriod or minimapPeriod
-+    end
-     return statusQuest and refreshPeriod or .9
- end
- 
-@@ -5889,12 +5958,15 @@
- end
- 
- local function fastMinimap()
-+    watchedSwitch.ink.chartRoundoff=nil
-     local p,now=painted,call(GetTime)
-+    local paced=padOpenWake.pacedDry(p)
-+    local deadline=paced and stableRefreshPeriod or refreshPeriod
-     local pending=p and p.shortPending
-     local accepted=p and p.shortProven
-     if p then p.shortPending,p.shortProven=nil,nil end
-     if not (p and p.minimapAt and p.minimapData and trimSegment and finite(now) and finite(lastRefreshAt)
--        and now>=lastRefreshAt and now-lastRefreshAt<refreshPeriod-.001 and frame and call(frame.IsShown,frame)~=false
-+        and now>=lastRefreshAt and now-lastRefreshAt<deadline-.001 and frame and call(frame.IsShown,frame)~=false
-         and padOpenWake.miniReady()) then return false end
-     local cached=p.minimapData
-     -- Never infer progress from XY on a layered route. Its suffix and
-@@ -5962,6 +6034,18 @@
-                 automaticBody=true
-             end
-         end
-+    end
-+    -- The longer interval is not a relaxation of the original owner,
-+    -- target, native inverse or signed floor proof. A fresh exact receipt
-+    -- is required on every extended trim, otherwise reconcile now.
-+    if paced or p.pacedReady==nil and padOpenWake.canPaceDry(p) then
-+        local proven=not (recovered or coldGround or frac(bodyX,bodyY))
-+            and padOpenWake.pacedDryCurrent(p,map,x,y,rawMap)
-+        p.pacedReady=proven==true
-+        -- Admission failure must not select the new faster full-refresh
-+        -- loop. Only an already admitted path needs immediate full
-+        -- reconciliation on loss; otherwise keep the prior fast pulse.
-+        if paced and not proven then return false end
+     -- An accepted native callback can be lost. A fresh ordinary event
+@@ -797,17 +842,26 @@
+         if not number(ticket.started) or now<ticket.started then ticket.started=now;return false end
+         return now-ticket.started>=ticket.delay+.6
      end
-     if not frac(x,y) or (x==0 and y==0) then
-         clearTurnCue();p.turn,p.turnBasis=nil,nil
-@@ -7624,8 +7708,36 @@
-         end
-         return selectedTaxiEvents.recheck~=nil
-     end
-+    function selectedTaxiEvents.ignorePacedNotice(event,questID,nextMap)
-+        -- Duplicate ordinary native notices used to run the complete
-+        -- draw/transit/world refresh every frame. Only suppress an
-+        -- unchanged destination and positively current physical receipt;
-+        -- actual target, pin, chart, floor and lifecycle changes still
-+        -- take the existing synchronous/coalesced invalidation path.
-+        if not refreshing and not eventPending and (event=="SUPER_TRACKING_CHANGED" or event=="PLAYER_MAP_CHANGED")
-+            and not (selectedTaxiEvents.sampling or selectedTaxiEvents.readyRole or selectedTaxiEvents.recheck
-+                or selectedTaxiEvents.watch.pending or selectedTaxiEvents.watch.list or selectedTaxiEvents.watch.pinClear
-+                or selectedTaxiEvents.watch.readyItemPending or selectedTaxiEvents.nativePinSettlement
-+                or selectedTaxiEvents.settled or selectedTaxiEvents.notice or selectedTaxiEvents.questSwitch
-+                or selectedTaxiEvents.chartSwitch or selectedTaxiEvents.withNativePinPlacement)
-+            and ordinary(questID) and questID==nil and ordinary(nextMap) and nextMap==nil
-+            and padOpenWake.exactPacedInk(painted) and padOpenWake.pacedThirdPartyClosed() then
-+            local p=painted
-+            local maps=C_Map
-+            local map=call(call(function()return maps.GetBestMapForUnit end),"player")
-+            local pos=finite(map) and call(call(function()return maps.GetPlayerMapPosition end),map,"player")
-+            if ordinary(pos) and pos then
-+                local x,y=call(call(function()return pos.GetXY end),pos)
-+                if padOpenWake.pacedDryCurrent(p,map,x,y,map,true) then
-+                    if padOpenWake.canPaceDry(p) then p.pacedReady=true end
-+                    return true
-+                end
-+            end
-+        end
++    local function completionMessage(qid,state,detail)
++        local quest=state.title or cleanChatText(call(Q.GetTitleForQuestID,qid)) or ("Quest #"..qid)
++        local mark=call(AT.GetPrimaryMarker)
++        if not id(mark) or mark>8 then mark=8 end
++        return ("{rt%d} [%s] %s"):format(mark,clip(quest,85),detail)
 +    end
-     local function onEvent(_,event,questID,nextMap)
-         if event=="ADDON_LOADED" or event=="PLAYER_ENTERING_WORLD" then return selectedTaxiEvents.frameReady() end
-+        if selectedTaxiEvents.ignorePacedNotice(event,questID,nextMap) then return end
-         local sw=selectedTaxiEvents.sw
-         if event=="MINIMAP_UPDATE_ZOOM" then return sw.zoom() end
-         if event=="PLAYER_CONTROL_LOST" or event=="UNIT_ENTERED_VEHICLE" and sw.boarding then
---- a/NQT/VendorIcons.lua
-+++ b/NQT/VendorIcons.lua
-@@ -1816,6 +1816,9 @@
- -- bounded frame-pool lease; an ordinary replacement/absence retires it.
- local function compactRestoreState(label,owner)
-     if not owner or not owner.plate then return false,"unproved" end
-+    if owner.protectedRoot and (safe(InCombatLockdown)~=false or not npcHealth.rootRead(owner.plate)) then
-+        return nil,"binding_unknown"
++    local function paidCurrent(proof,maxAge)
++        local reader=GetTime
++        if not (proof and type(rosterKey)=="string" and proof.roster==rosterKey
++            and rawequal(proof.settings,AT.db) and rawequal(proof.character,AT.char)
++            and is(reader,"function") and rawequal(proof.clock,reader)) then return false end
++        local now=call(reader)
++        return number(now) and number(proof.at) and now>=proof.at and now-proof.at<=maxAge
++            and rawequal(proof.settings,AT.db) and rawequal(proof.character,AT.char)
 +    end
-     local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,owner.token,false)
-     local guid=safe(UnitGUID,owner.token)
-     local text=safe(label.GetText,label)
-@@ -1872,6 +1875,11 @@
-     local state=safe(protected,plate)
-     if state==false then return true,false end
-     if state==true and type(access)=="function" and safe(InCombatLockdown)==false then return true,true end
-+end
-+function npcHealth.captionChild(region,parent,kind)
-+    return cursorEditable(region) and safe(npcHealth.read(region,"CanBeAccessedInContext"),region)==true
-+        and safe(npcHealth.read(region,"GetParent"),region)==parent
-+        and safe(npcHealth.read(region,"GetObjectType"),region)==kind
- end
- function npcHealth.exact(plate,stock,unit,expected)
-     local base,mixin,driver=NamePlateBaseMixin,NamePlateUnitFrameMixin,NamePlateDriverFrame
-@@ -2129,10 +2137,8 @@
-                 npcHealth.release(region,row,true)
-             end
-         end
--        if not independentClear then
--            if npcHealth.restoreCaption then npcHealth.restoreCaption(stock,parent,receipt) end
--            if npcHealth.retirePlate then npcHealth.retirePlate(parent,receipt) end
+     local function sendNext()
++        if not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
+         if announcementExpired(sendPending) then sendPending=nil end
+         if sendPending then return end
+-        if sendBlocked then
+-            local now=call(GetTime)
+-            if not number(now) then return end
+-            if sendBlocked==true then sendBlocked=now+1;return end
+-            if now<sendBlocked then return end
+-            sendBlocked=nil
 -        end
-+        if npcHealth.restoreCaption then npcHealth.restoreCaption(stock,parent,receipt,independentClear) end
-+        if not independentClear and npcHealth.retirePlate then npcHealth.retirePlate(parent,receipt) end
-     end)
-     if type(method)~="function" then return end
-     receipt.method=method;npcHealth.clears[stock]=receipt;return receipt
-@@ -2306,6 +2312,10 @@
- end
- local function nameOwnerStillMatches(label,owner)
-     return combatKnown() and owner and not owner.releasing and compactActive()
-+        and (not owner.protectedRoot or safe(InCombatLockdown)==false and npcHealth.rootRead(owner.plate)
-+            and npcHealth.captionChild(label,owner.stock,"FontString")
-+            and npcHealth.read(owner.stock,"name")==label
-+            and npcHealth.exact(owner.plate,owner.stock,owner.token,owner.clear))
-         and (type(label.IsForbidden)~="function" or safe(label.IsForbidden,label)==false)
-         and (type(label.IsProtected)~="function" or safe(label.IsProtected,label)==false)
-         and (not label.CanBeAccessedInContext or safe(label.CanBeAccessedInContext,label)==true)
-@@ -2317,6 +2327,9 @@
- end
- local function suppressStockName(label,owner)
-     if not combatKnown() then hideOwnCaption(label);return end
-+    -- Protected base caption uses the independent ordinary alpha receipt
-+    -- only. Never invoke native Show/Hide or anchor setters on this path.
-+    if owner and owner.protectedRoot then return end
-     if type(label.Hide)~="function" or safe(label.IsShown,label)~=true
-         or not nameOwnerStillMatches(label,owner) then return end
-     if pcall(label.Hide,label) and safe(label.IsShown,label)==false then owner.hidden=true end
-@@ -2355,13 +2368,17 @@
- local function nameAlphaObserver(self,alpha)
-     if not plain(alpha) or type(alpha)~="number" or not (alpha>0 and alpha<=1) then return end
-     if not combatKnown() then hideOwnCaption(self);return end
--    if not nameOwnerStillMatches(self,nameLease[self]) then return end
-+    local owner=nameLease[self]
-+    if not nameOwnerStillMatches(self,owner) then
-+        if owner and owner.protectedRoot then hideOwnCaption(self) end
-+        return
-+    end
-     local replacement=compactLabels[self]
-     if npcHealth.setAlpha(self,0) and safe(self.GetAlpha,self)==0 then
-         if replacement then replacement.alpha=alpha else mutedStock[self]=alpha end
-     end
- end
--local function ensureNameObserver(label,stock)
-+local function ensureNameObserver(label,stock,alphaOnly)
-     if stock and type(AT.NQTObserveStockAlpha)=="function" then
-         local method=AT.NQTStockAlphaMethod(label,stock)
-         if not nameAlphaShared[label] or method~=nameAlphaShared[label] then
-@@ -2372,7 +2389,7 @@
-     elseif not nameHooked[label] and type(hooksecurefunc)=="function" then
-         nameHooked[label]=pcall(hooksecurefunc,label,"SetAlpha",nameAlphaObserver)
-     end
--    if not nameShownHooked[label] and type(hooksecurefunc)=="function" then
-+    if not alphaOnly and not nameShownHooked[label] and type(hooksecurefunc)=="function" then
-         local function onShow(self) suppressStockName(self,nameLease[self]) end
-         local attached=false
-         if type(label.HookScript)=="function" then
-@@ -2469,15 +2486,32 @@
- -- OnUnitCleared, before the driver releases this exact stock frame.
- -- Restore only the old NPC's own exact stock name sibling receipt here;
- -- normal text/GUID reads can already be cold, but no new unit is bound.
--function npcHealth.restoreCaption(stock,plate,receipt)
-+function npcHealth.restoreCaption(stock,plate,receipt,independentClear)
-     local label=npcHealth.read(stock,"name")
--    if type(label)~="table" or safe(label.GetParent,label)~=stock
-+    if receipt.captionLabel then
-+        local prior=compactLabels[receipt.captionLabel]
-+        local old=prior and prior.restoreOwner
-+        if old and old.protectedRoot and old.stock==stock and old.plate==plate and old.token==receipt.token
-+            and old.guid==receipt.guid then
-+            prior.frame:Hide();if prior.marker then prior.marker:Hide() end
-+        end
-+    end
-+    if receipt.protectedRoot then
-+        if not combatKnown() or not npcHealth.captionChild(label,stock,"FontString") then return end
-+    elseif type(label)~="table" or safe(label.GetParent,label)~=stock
-         or safe(label.GetObjectType,label)~="FontString" or not combatKnown() or not cursorEditable(label,true) then return end
-     local owner=nameLease[label]
-     if not owner or owner.plate~=plate or owner.token~=receipt.token or type(receipt.guid)~="string"
-         or owner.guid~=receipt.guid then return end
-     local row=compactLabels[label]
-     if row and row.restoreOwner~=owner then return end
-+    if independentClear and not owner.protectedRoot then return end
-+    if owner.protectedRoot then
-+        if row then row.frame:Hide();if row.marker then row.marker:Hide() end end
-+        if safe(InCombatLockdown)~=false or not npcHealth.captionChild(label,stock,"FontString") then return end
-+        -- The accepted same-stock clear callback positively proves the
-+        -- old owner is cleared. Restore its exact ordinary alpha only.
-+    end
-     local original=row and row.alpha or mutedStock[label]
-     local alpha=npcHealth.alpha(label)
-     if alpha==nil or alpha==0 and (type(original)~="number" or original<=0 or original>1) then return end
-@@ -2501,6 +2535,42 @@
-     if row.marker then row.marker:Hide() end
-     if not combatKnown() then return end
-     local owner=nameLease[label] or row.restoreOwner
-+    if owner and owner.protectedRoot then
-+        local clear=owner.clearReceipt
-+        -- A leaf may be denied at the actual native pool clear and become
-+        -- ordinary while the same stock frame is still empty. The exact
-+        -- accepted old clear is sufficient only for that old alpha restore.
-+        -- Never write onto a newly bound unit or inspect the denied base.
-+        if safe(InCombatLockdown)==false and clear and npcHealth.clears[owner.stock]==clear and clear.cleared
-+            and clear.token==owner.token and clear.guid==owner.guid and clear.plate==owner.plate
-+            and cursorEditable(owner.stock) and safe(npcHealth.read(owner.stock,"CanBeAccessedInContext"),owner.stock)==true
-+            and safe(npcHealth.read(owner.stock,"GetParent"),owner.stock)==owner.plate then
-+            local readable,unit=cursorMember(owner.stock,"unit")
-+            local original=npcHealth.read(NamePlateUnitFrameMixin,"OnUnitCleared")
-+            local method=type(original)=="function" and type(AT.NQTNativeStockClearMethod)=="function"
-+                and AT.NQTNativeStockClearMethod(owner.stock,original)
-+            if readable and unit==nil and method==clear.method then
-+                npcHealth.restoreCaption(owner.stock,owner.plate,clear,true)
-+                if compactLabels[label]==row then owner.releasing=true;row.restorePending=true end
+-        local send=partyChat()
++        local send,channel=partyChat()
+         if type(send)~="function" then pause();return end
+         local live=rosterIdentity()
+         if live==nil or live~=rosterKey then
+@@ -815,17 +869,51 @@
+             -- Keep the legacy event-only behavior only when APIs are absent.
+             reset();return
+         end
+-        if partyChat()~=send then pause();return end
++        local currentSend,currentChannel=partyChat()
++        if currentSend~=send or currentChannel~=channel then pause();return end
+         if rosterIdentity()~=rosterKey then reset();return end
+         paused=nil
+-        -- The exact native membership check above can itself be followed
+-        -- by a security transition. Never drain a blocked chat queue.
+         if queue[1]==nil then return end
+         if not outgoingOpen() then pause();return end
+-        local entry=table.remove(queue,1)
+-        local message=entry and entry.message
+-        if not message then return end
+-        call(send,message,"PARTY")
++        if sendBlocked then
++            local now=call(GetTime)
++            if not number(now) then return end
++            if sendBlocked==true then sendBlocked=now+1 end
++            if now<sendBlocked then
++                if sendBlockedArm==sendBlocked then return end
++                sendBlockedArm=sendBlocked
++                -- A permitted queue can wake before the retained spacing
++                -- deadline after a restriction/roster change. Use its same
++                -- bounded spacing observer, not a new poll or resend.
++                local delay=sendBlocked-now
++                local ticket=announcementTicket(delay)
++                sendPending=ticket
++                if not armAfter(delay,function()
++                    if sendPending~=ticket then return end
++                    sendPending=nil;sendNext()
++                end) and sendPending==ticket then sendPending=nil end
 +                return
 +            end
++            sendBlocked,sendBlockedArm=nil,nil
 +        end
-+        local state=compactRestoreState(label,owner)
-+        if state==nil or not npcHealth.captionChild(label,owner.stock,"FontString") then
-+            owner.releasing=true;row.restorePending=true;return
++        while queue[1] and queue[1].paid and not paidCurrent(queue[1].paid,120) do table.remove(queue,1) end
++        local entry=queue[1]
++        if not entry then return end
++        local message=entry.message
++        if entry.paid then
++            -- The ordinary native paid event was retained while sending
++            -- was blocked. Resolve title/marker only after permission.
++            message=completionMessage(entry.qid,entry.paid,"Quest complete!")
++            if queue[1]~=entry or not paidCurrent(entry.paid,120) then return end
 +        end
-+        if state==true then
-+            local alpha=npcHealth.alpha(label)
-+            if alpha==nil then owner.releasing=true;row.restorePending=true;return end
-+            if alpha==0 then
-+                local ok,result=npcHealth.setAlpha(label,row.alpha)
-+                if not ok or result==false or npcHealth.alpha(label)~=row.alpha then
-+                    owner.releasing=true;row.restorePending=true;return
-+                end
-+            end
-+        end
-+        nameLease[label]=nil;retireCompact(label,row);return
-+    end
-     local now=safe(GetTime)
-     if row.restorePending and type(now)=="number" and row.restoreAt and now<row.restoreAt then return end
-     local function deferRestore()
-@@ -2649,16 +2719,42 @@
-     if safe(row.frame.IsShown,row.frame)~=true and not captionWrite(row.frame,"Show") then return false end
-     return safe(row.frame.IsShown,row.frame)==true and captionVisible(row)
- end
--local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,guid)
-+function npcHealth.protectedCaptionParts(plate,stock,token,guid)
-+    local known,protected=npcHealth.rootRead(plate)
-+    if not known or not protected or not npcHealth.npc(token,plate,guid)
-+        or not npcHealth.exact(plate,stock,token) then return end
-+    local label=npcHealth.read(stock,"name")
-+    local bar=npcHealth.read(stock,"HealthBarsContainer")
-+    if not npcHealth.captionChild(label,stock,"FontString") or not npcHealth.captionChild(bar,stock,"Frame")
-+        or safe(npcHealth.read(bar,"IsAnchoringRestricted"),bar)~=false
-+        or not measurementAllowed(bar) then return end
-+    local name=safe(UnitName,token)
-+    if type(name)~="string" or clean(name)=="" or clean(safe(label.GetText,label))~=clean(name)
-+        or npcHealth.alpha(label)==nil then return end
-+    local row=compactLabels[label]
-+    local owner=row and row.restoreOwner
-+    if not owner or not owner.protectedRoot or owner.plate~=plate or owner.token~=token or owner.guid~=guid then
-+        -- Replace only actually drawable original stock text. An already
-+        -- invisible native caption may belong to another presentation path.
-+        local alpha=safe(npcHealth.read(label,"GetEffectiveAlpha"),label)
-+        if safe(npcHealth.read(label,"IsVisible"),label)~=true or type(alpha)~="number" or alpha<=0 or alpha>1 then return end
-+    end
-+    return label,bar
-+end
-+local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,guid,protectedRoot)
-     if not UIParent or not label or not (above or anchor or underBar or x and y) or not compactWritable(label)
-         or type(label.SetAlpha)~="function" then return end
-     local caption=safe(label.GetText,label)
-     if type(caption)~="string" or caption=="" then return end
-     local stock=field(plate,"UnitFrame")
-+    if protectedRoot then
-+        local current,bar=npcHealth.protectedCaptionParts(plate,stock,token,guid)
-+        if current~=label or bar~=underBar then return end
-+    end
-     if stock and field(stock,"name")==label and type(AT.NQTObserveStockAlpha)=="function"
-         and field(plate,"unitFrameTemplate")=="NamePlateUnitFrameTemplate" then
-         local clear=npcHealth.clearReceipt(plate,stock,token,guid)
--        if not clear or not ensureNameObserver(label,stock) then return end
-+        if not clear or not ensureNameObserver(label,stock,protectedRoot) then return end
-     end
-     local ok,path,_,flags=pcall(label.GetFont,label)
-     if not ok or not plain(path) or not plain(flags) or type(path)~="string" or path==""
-@@ -2748,21 +2844,52 @@
-         if not compactLabels[label] then freeLabels[#freeLabels+1]=row end
-         return
-     end
-+    if protectedRoot then
-+        local current,bar=npcHealth.protectedCaptionParts(plate,stock,token,guid)
-+        local clear=npcHealth.clears[stock]
-+        local point=npcHealth.read(row.text,"GetPoint")
-+        local count=npcHealth.read(row.text,"GetNumPoints")
-+        local visible=safe(npcHealth.read(row.text,"IsVisible"),row.text)==true
-+            and safe(npcHealth.read(row.frame,"IsVisible"),row.frame)==true
-+        local alpha=safe(npcHealth.read(row.text,"GetEffectiveAlpha"),row.text)
-+        if current~=label or bar~=underBar or not clear or not captionOwned(row)
-+            or type(point)~="function" or type(count)~="function" or safe(count,row.text)~=1
-+            or not visible or type(alpha)~="number" or alpha<=0 or alpha>1
-+            or safe(npcHealth.read(row.text,"GetText"),row.text)~=caption
-+            or not captionPointMatches(row.text,"TOP",bar,"BOTTOM",0,-5) then
-+            row.frame:Hide();if not compactLabels[label] then freeLabels[#freeLabels+1]=row end;return
-+        end
-+        local owner={token=token,plate=plate,guid=guid,wanted=clean(caption),protectedRoot=true,stock=stock,clear=clear.method,clearReceipt=clear}
-+        if row.restoreOwner and row.restoreOwner.protectedRoot then owner=row.restoreOwner;owner.releasing=nil end
-+        nameLease[label]=owner;row.restoreOwner=owner
-+    end
-     if alpha>0 then
--        if not combatKnown() or stockBindingState(plate,token)~=true then
-+        local bound
-+        if protectedRoot then
-+            local current,bar=npcHealth.protectedCaptionParts(plate,stock,token,guid)
-+            bound=current==label and bar==underBar
-+        else bound=stockBindingState(plate,token)==true end
-+        if not combatKnown() or not bound then
-             row.frame:Hide()
--            if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
-+            if not compactLabels[label] then
-+                if protectedRoot then nameLease[label]=nil;row.restoreOwner=nil end
-+                row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row
-+            end
-             return
++        local finalSend,finalChannel=partyChat()
++        if finalSend~=send or finalChannel~=channel then pause();return end
++        if rosterIdentity()~=rosterKey then reset();return end
++        if not outgoingOpen() then pause();return end
++        if queue[1]~=entry or not message then return end
++        if not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
++        table.remove(queue,1)
++        call(send,message,channel)
+         -- Space out simultaneous completions; never resend an attempted message.
+         local ticket=announcementTicket(1)
+         sendPending=ticket
+@@ -837,7 +925,7 @@
+             -- The attempted message is not retried. A later fresh event can
+             -- drain the same-roster queue only after the native rate window.
+             local now=call(GetTime)
+-            sendBlocked=number(now) and now+1 or true
++            sendBlocked=number(now) and now+1 or true;sendBlockedArm=nil
          end
--        local hidden=npcHealth.setAlpha(label,0)
--        if not hidden or safe(label.GetAlpha,label)~=0 then
-+        local hidden,result=npcHealth.setAlpha(label,0)
-+        if not hidden or protectedRoot and (not plain(result) or result==false) or safe(label.GetAlpha,label)~=0 then
-             row.frame:Hide()
--            if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
-+            if not compactLabels[label] then
-+                if protectedRoot then nameLease[label]=nil;row.restoreOwner=nil end
-+                row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row
-+            end
-             return
-         end
-         row.alpha=alpha
      end
-     compactLabels[label]=row
-+    if protectedRoot then npcHealth.clears[stock].captionLabel=label end
-     return row.text
- end
- -- The visible NPC caption and native plate can have different centers
-@@ -3033,7 +3160,21 @@
-                     and type(stock)=="table" and cursorEditable(stock)
+     -- A rate-limited message belongs to one acceptance of one quest.
+@@ -853,11 +941,41 @@
              end
-             local npc,guid
--            if editable and safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate
-+            local rootOK,protectedRoot
-+            if exactCurrent and friendly then rootOK,protectedRoot=npcHealth.rootRead(e.plate) end
-+            if rootOK and protectedRoot then
-+                local currentGUID=safe(UnitGUID,token)
-+                local label,bar=npcHealth.protectedCaptionParts(e.plate,stock,token,currentGUID)
-+                if label and bar then
-+                    local drawn=drawCompact(label,size,nil,nil,nil,nil,bar,token,e.plate,currentGUID,true)
-+                    if drawn then
-+                        e.lastName=label;e.guid=currentGUID
-+                        seen[label],ownedNames[label]=true,true
-+                        local refs=compactRefs(e.plate)
-+                        if refs then e.fastCompact={guid=currentGUID,name=label,friendly=true,size=size,refs=refs,protectedRoot=true} end
+         end
+     end
++    local function knownPaidWitness(qid)
++        local state=prior[qid]
++        local queued
++        for _,entry in ipairs(queue) do
++            if entry.qid==qid and entry.whole then queued=true;break end
++        end
++        if not (queued or state and state.readyKnown==false and not state.completed
++            and (not accepting[qid] or acceptedCurrent(accepting[qid]))) then return end
++        local now=call(GetTime)
++        if number(now) and type(rosterKey)=="string" and rosterIdentity()==rosterKey and is(GetTime,"function") then
++            return {title=state and state.title,roster=rosterKey,at=now,clock=GetTime,settings=AT.db,character=AT.char}
++        end
++    end
++    local function rememberRemoved(qid,proof)
++        local count=0
++        for id,old in pairs(removedProof) do
++            if not paidCurrent(old,10) then removedProof[id]=nil else count=count+1 end
++        end
++        if proof and (removedProof[qid] or count<32) then removedProof[qid]=proof end
++    end
++    local function queuePaid(qid,proof)
++        if not paidCurrent(proof,10) then return end
++        local n=0
++        for _,entry in ipairs(queue) do
++            if entry.qid==qid and entry.whole then return end
++            if entry.paid then n=n+1 end
++        end
++        local now=call(GetTime)
++        if n<32 and number(now) then
++            proof.at=now
++            queue[#queue+1]={qid=qid,whole=true,paid=proof}
++        end
++    end
+     local function announceCompletion(qid,state,detail,whole)
+-        local quest=state.title or cleanChatText(call(Q.GetTitleForQuestID,qid)) or ("Quest #"..qid)
+-        local mark=call(AT.GetPrimaryMarker)
+-        if not id(mark) or mark>8 then mark=8 end
+-        queue[#queue+1]={qid=qid,whole=whole,message=("{rt%d} [%s] %s"):format(mark,clip(quest,85),detail)}
++        queue[#queue+1]={qid=qid,whole=whole,message=completionMessage(qid,state,detail)}
+     end
+     -- The shared HUD helper intentionally returns false for unknown
+     -- readiness. Announcements need a positively ordinary old false,
+@@ -1058,9 +1176,10 @@
+     end
+     function AT.RefreshRankQuestAnnouncements()
+         reset()
+-        if type(partyChat())=="function" then active=true;rosterKey=rosterIdentity();activeQuestScan(false) end
++        if type(partyChat())=="function" then active=true;sessionSettings,sessionChar=AT.db,AT.char;rosterKey=rosterIdentity();activeQuestScan(false) end
+     end
+     local function onEvent(_,event,a,b)
++        if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
+         if type(partyChat())~="function" then
+             if event=="PLAYER_ENTERING_WORLD" then reset();return end
+             pause()
+@@ -1070,9 +1189,24 @@
+             -- or announce their restricted state.
+             local qid=event=="QUEST_ACCEPTED" and (id(b) and b or a) or a
+             if active and id(qid) and (event=="QUEST_ACCEPTED" or event=="QUEST_REMOVED" or event=="QUEST_TURNED_IN") then
+-                retireQuest(qid)
+-                prior[qid],accepting[qid]=nil,nil
+-                departed[qid]=event=="QUEST_TURNED_IN" and "turned-in" or event=="QUEST_REMOVED" and "removed" or nil
++                if event=="QUEST_ACCEPTED" then
++                    retireQuest(qid);removedProof[qid]=nil
++                    prior[qid],accepting[qid],departed[qid]=nil,nil,nil
++                elseif departed[qid]~="turned-in" then
++                    local proof=knownPaidWitness(qid) or removedProof[qid]
++                    local complete=prior[qid] and prior[qid].completed and not proof
++                    retireQuest(qid)
++                    prior[qid],accepting[qid]=nil,nil
++                    if event=="QUEST_REMOVED" then
++                        if not departed[qid] then
++                            rememberRemoved(qid,proof)
++                            departed[qid]=complete and "removed-complete" or "removed"
++                        end
++                    else
++                        if departed[qid]~="removed-complete" then queuePaid(qid,proof) end
++                        removedProof[qid]=nil;departed[qid]="turned-in"
 +                    end
 +                end
-+            elseif editable and safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate
-                 and stockBindingState(e.plate,token)==true
-                 and safe(npcHealth.read(e.plate,"IsForbidden"),e.plate)==false and npcHealth.optional(e.plate,"IsVisible",true) then
-                 npc,guid=isNPC(token,true)
-@@ -3195,11 +3336,18 @@
+             end
+             return
+         end
+@@ -1103,7 +1237,7 @@
+                 if queue[1] then sendNext() end
+                 return
+             end
+-            queue={} -- do not replay pending chat to a changed or unknown roster
++            queue,removedProof={},{} -- do not replay pending chat to a changed or unknown roster
+             -- The previous party's incomplete/milestone evidence cannot
+             -- authorize an announcement to the new audience. Retain only
+             -- quest IDs for collapsed-header discovery and already-complete
+@@ -1123,7 +1257,7 @@
+                 -- Do not let the old roster callback send a new group's queue.
+                 sendPending=nil
+                 local now=call(GetTime)
+-                sendBlocked=number(now) and now+1 or true
++                sendBlocked=number(now) and now+1 or true;sendBlockedArm=nil
+             end
+             rosterKey=live
+             watchDirty={}
+@@ -1140,11 +1274,11 @@
+         end
+         if event=="QUEST_TURNED_IN" then
+             if id(a) and departed[a]~="turned-in" then
+-                local state=prior[a] or {}
+-                if not state.completed and (not accepting[a] or state.readyKnown==false and acceptedCurrent(accepting[a])) then
++                local state=prior[a] or (paidCurrent(removedProof[a],10) and removedProof[a]) or {}
++                if departed[a]~="removed-complete" and not state.completed and (not accepting[a] or state.readyKnown==false and acceptedCurrent(accepting[a])) then
+                     announceCompletion(a,state,"Quest complete!",true)
+                 end
+-                departed[a],prior[a],accepting[a]="turned-in",nil,nil
++                departed[a],prior[a],accepting[a],removedProof[a]="turned-in",nil,nil,nil
+                 sendNext()
+             end
+             return
+@@ -1152,11 +1286,11 @@
+             if id(a) and not departed[a] then retireQuest(a);departed[a]="removed" end
+             return
+         end
+-        if event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED" then
++        if event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED" then
+             local now=call(GetTime)
+             if number(now) then
+                 for qid,ticket in pairs(accepting) do
+-                    if event~="QUEST_WATCH_UPDATE" or id(a) and a==qid then ticket.progress=true end
++                    if event~="QUEST_WATCH_UPDATE" and event~="QUEST_AUTOCOMPLETE" or id(a) and a==qid then ticket.progress=true end
+                     -- A native log publication can be the only ordinary
+                     -- incomplete witness before the next ready event.
+                     -- A cold event needs only the ordinary held predicate.
+@@ -1187,7 +1321,7 @@
+             local qid=id(b) and b or a
+             if id(qid) then
+                 retireQuest(qid)
+-                departed[qid],prior[qid]=nil,nil
++                departed[qid],prior[qid],removedProof[qid]=nil,nil,nil
+                 -- Ready and objective data can arrive on the log update just
+                 -- after acceptance. Establish this quest's baseline silently.
+                 local ticket=announcementTicket(.2)
+@@ -1211,7 +1345,7 @@
+                     end
+                 else accepting[qid]=nil end
+             end
+-        elseif event=="QUEST_WATCH_UPDATE" and id(a) and eq(call(Q.IsOnQuest,a),true) then
++        elseif (event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE") and id(a) and eq(call(Q.IsOnQuest,a),true) then
+             observe(a,true)
+             sendNext()
+         end
+@@ -1245,7 +1379,7 @@
+         if not Q or type(Q.GetQuestObjectives)~="function" then return end
+         local f=CreateFrame("Frame")
+         for _,event in ipairs({"PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE",
+-            "QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","QUEST_COMPLETE","BAG_UPDATE_DELAYED",
++            "QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","QUEST_COMPLETE","QUEST_AUTOCOMPLETE","BAG_UPDATE_DELAYED",
+             "PLAYER_REGEN_ENABLED","ADDON_RESTRICTION_STATE_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_WATCH_LIST_CHANGED"}) do
+             pcall(f.RegisterEvent,f,event)
+         end
+--- a/NQT/QuestMenu.lua
++++ b/NQT/QuestMenu.lua
+@@ -78,8 +78,24 @@
+     changeOrder(id)
+     return true
+ end
+-local function addOption(root, id)
++-- Browsing a quest must never select/watch it in the native log or route it.
++local function addSearchOption(root,id,owner,key,live)
++    local character,profile=AT.char,AT.db
++    local ok,guid=pcall(UnitGUID,"player")
++    if not ok or not readable(guid) or type(guid)~="string" or guid=="" then return end
++    root:CreateButton("Show in Quest Search",function()
++        if not questMenusEnabled() or not rawequal(AT.char,character) or not rawequal(AT.db,profile)
++            or key and readFrame(owner,key)~=id or live and not live() then return end
++        local currentOK,current=pcall(UnitGUID,"player")
++        if not currentOK or not readable(current) or current~=guid then return end
++        local opened,reason
++        if AT.OpenQuestInSearch then opened,reason=AT.OpenQuestInSearch(id) end
++        if not opened and AT.Say then AT.Say(reason or ("Quest #"..id.." is not available in Quest Search.")) end
++    end)
++end
++local function addOption(root, id, owner, key)
+     if not questMenusEnabled() or not validID(id) or not AT.char then return end
++    addSearchOption(root,id,owner,key)
+     root:CreateButton(textFor(id), function() AT.ToggleQuestExcluded(id) end)
+     root:CreateButton(orderLabel(id), function() changeOrder(id) end)
+     if AT.GetTrackingOrderCount() > 0 then
+@@ -118,16 +134,18 @@
+ 
+ local function trackerMenu(owner, root, context)
+     local id = directContextID(context)
++    local source,key=context,validID(readFrame(context,"questID")) and "questID" or nil
+     if not validID(id) then
+         id = questFromFocus(function(frame)
+             local module = readFrame(frame, "parentModule")
+             -- Forever sets menu owner to the tracker container, not the clicked row.
+             if module and invoke(module, "GetContextMenuParent") == owner then
+-                return readFrame(frame, "id")
++                local candidate=readFrame(frame,"id")
++                if validID(candidate) then source,key=frame,"id";return candidate end
+             end
+         end)
      end
-     for token,e in pairs(nameEntries)do
-         local state=e.fastCompact
--        if not state or state.size~=size or safe(C_NamePlate.GetNamePlateForUnit,token,false)~=e.plate
-+        if not state or state.size~=size
-+            or state.protectedRoot and not npcHealth.rootRead(e.plate)
-+            or safe(C_NamePlate.GetNamePlateForUnit,token,false)~=e.plate
-             or stockBindingState(e.plate,token)~=true
-             or safe(npcHealth.read(e.plate,"IsForbidden"),e.plate)~=false
-             or not npcHealth.optional(e.plate,"IsVisible",true)
--            or not npcHealth.optional(e.plate,"IsProtected",false) then return false end
-+            or not state.protectedRoot and not npcHealth.optional(e.plate,"IsProtected",false) then return false end
-+        if state.protectedRoot then
-+            local label,bar=npcHealth.protectedCaptionParts(e.plate,state.refs.UnitFrame,token,state.guid)
-+            local row=label and compactLabels[label]
-+            if label~=state.name or not bar or not row or row.underBar~=bar then return false end
-+        end
-         for _,key in ipairs(compactRefFields)do
-             local ok,ref=pcall(function()return e.plate[key]end)
-             if not ok or not plain(ref) or ref~=state.refs[key] then return false end
+-    addOption(root, id)
++    addOption(root,id,source,key)
+ end
+ 
+ local function questLogMenu(owner, root, context)
+@@ -135,7 +153,7 @@
+     -- used by user waypoints; those have no questID and get no addon entry.
+     local id = directContextID(context)
+     if not validID(id) then id = readFrame(owner, "questID") end
+-    addOption(root, id)
++    addOption(root,id,owner,validID(readFrame(owner,"questID")) and "questID" or nil)
+ end
+ 
+ local rows = setmetatable({}, {__mode="k"})
+@@ -1611,6 +1629,8 @@
+         root:CreateTitle(title)
+         if not blocked then root:CreateButton("Show on Map",activeOnly(function() openDetails(id) end)) end
+         root:CreateButton("Show in Quest Log",live(function() openDetails(id) end))
++        addSearchOption(root,id,owner,validID(readFrame(owner,"qid")) and "qid" or nil,
++            function() return rankEnabled() and questLogEntry(id) end)
+         root:CreateButton("Wowhead URL",live(function() openQuestURL(id) end))
+         if not blocked and IsInGroup and IsInGroup() and menuCall(q.IsPushableQuest,id)==true and (QuestLogPushQuest or q.QuestLogPushQuest) then
+             root:CreateButton("Share Quest",activeOnly(function()
