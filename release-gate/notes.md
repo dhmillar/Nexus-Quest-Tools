@@ -1,5 +1,5 @@
-# Nexus Quest Tools 1.5.2389
+## Nexus Quest Tools 1.5.2390
 
-- Restored clickable active quest inventory item tiles when item metadata loads late or a native request is lost; bounded recovery and exact user-click ownership checks.
-- Restored quest-start item alerts when native inventory event registration or a deferred wake fails.
-- Improved escort quest warnings with additional documented quest identities and safe solo/group offer handling. Existing explicit group Yes/No acceptance remains intact; no automatic acceptance.
+- Smart Buff: remove the outer background and frame border when using icon-only mode.
+- Smart Shift: alternate Cat and Bear with repeated presses when both forms are known and Travel Form is unavailable or indoors, while preserving outdoor Travel and aquatic behavior.
+- Friendly NPC nameplates: improve native nameplate compatibility, preserve names and quest/vendor icons, and safely restore health artwork on native frame reuse. Inaccessible or protected visual regions remain untouched.

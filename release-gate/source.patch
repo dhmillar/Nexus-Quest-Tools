@@ -1,96 +1,72 @@
-diff --git a/NQT/EscortConfirm.lua b/NQT/EscortConfirm.lua
---- a/NQT/EscortConfirm.lua
-+++ b/NQT/EscortConfirm.lua
-@@ -5,6 +5,7 @@
- local KEY="NQT_GROUP_ESCORT_CONFIRM"
- local frame,button,original,wrapper,pending,ownedDialog
- local notified=false
-+local offerSerial,passiveWarnedId=0,nil
- local function ordinary(v)
-     if type(issecretvalue)~="function" then return true end
-     local ok,s=pcall(issecretvalue,v)
-@@ -98,6 +99,47 @@
- local function safeButton(b)
-     return b and method(b,"IsForbidden")==false and method(b,"IsProtected")==false
-         and type(b.GetScript)=="function" and type(b.SetScript)=="function"
-+end
-+-- Passive offer notice is independent of native Accept script ownership.
-+-- It is advisory only: never accepts/declines, and does not touch the native
-+-- party confirmation, protected controls, or another addon's handler.
-+local function passiveOfferWarning()
-+    if not enabled() or detail()~=true then return end
-+    local id=read(GetQuestID)
-+    if not qid(id) or passiveWarnedId==id or not manualOffer(id) then return end
-+    local reason=AT.GetGroupEscortReason(id,read(GetObjectiveText))
-+    local group=grouped()
-+    -- Solo warnings are restricted to positively identified escorts. A
-+    -- party-event flag alone does not identify an escort.
-+    if reason~="escort" and not (reason=="group-event" and group==true) then return end
-+    -- When the usual grouped Yes/No guard is available, its dialog is the
-+    -- warning. Otherwise the offer still gets a visible advisory notice.
-+    if group==true and read(InCombatLockdown)==false and rawequal(button,QuestFrameAcceptButton)
-+        and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
-+        and StaticPopupDialogs and ownedDialog and rawequal(StaticPopupDialogs[KEY],ownedDialog)
-+        and type(StaticPopup_Show)=="function" then return end
-+    passiveWarnedId=id
-+    local title=read(GetTitleText)
-+    if type(title)~="string" or title=="" then title="Quest #"..id end
-+    title=title:gsub("[%c]"," "):sub(1,200)
-+    local text=(reason=="escort" and "Escort quest: " or "Group event quest: ")..title
-+        .. (group==true and ". Make sure your group is ready before accepting." or ". Be ready before accepting.")
-+    say(text)
-+    method(UIErrorsFrame,"AddMessage",text,1,.75,.2,1)
-+end
-+local function checkOfferWarning()
-+    offerSerial=offerSerial+1
-+    local serial=offerSerial
-+    local id=read(GetQuestID)
-+    passiveOfferWarning()
-+    -- Native QUEST_DETAIL can arrive before QuestFrame's OnEvent displays
-+    -- the detail panel. One read-only next-frame retry, tied to this offer.
-+    if C_Timer and type(C_Timer.After)=="function" then
-+        pcall(C_Timer.After,0,function()
-+            if serial~=offerSerial or (qid(id) and read(GetQuestID)~=id) then return end
-+            passiveOfferWarning()
-+        end)
-+    end
- end
- local function clear()
-     if not pending then return end
-@@ -218,8 +260,14 @@
-     frame:SetScript("OnEvent",function(_,event)
-         if event=="PLAYER_REGEN_ENABLED" then AT.RefreshEscortConfirm();return end
-         if event=="GROUP_ROSTER_UPDATE" then clear();return end
--        if event=="QUEST_DETAIL" then clear();AT.RefreshEscortConfirm();return end
--        if event=="PLAYER_ENTERING_WORLD" then clear();AT.RefreshEscortConfirm();return end
-+        if event=="QUEST_DETAIL" then
-+            clear();AT.RefreshEscortConfirm();checkOfferWarning();return
-+        end
-+        if event=="PLAYER_ENTERING_WORLD" then
-+            offerSerial=offerSerial+1;passiveWarnedId=nil
-+            clear();AT.RefreshEscortConfirm();return
-+        end
-+        offerSerial=offerSerial+1;passiveWarnedId=nil
-         -- Native QUEST_ACCEPT_CONFIRM is intentionally not intercepted.
-         clear()
+diff --git a/NQT/Core.lua b/NQT/Core.lua
+--- a/NQT/Core.lua
++++ b/NQT/Core.lua
+@@ -140,6 +140,9 @@
+ -- Independent module-specific secure wrappers can otherwise make another
+ -- NQT module reject the same legitimately observed native method.
+ local nativeStockClear=setmetatable({},{__mode="k"})
++-- A recovery credit may be issued only during our positively observed
++-- exact native pool-clear callback. Nested native callbacks restore it.
++local activeNativeClearStock,activeNativeClearReceipt
+ local function nativeClearMethod(stock,original)
+     if not ordinary(stock) or type(stock)~="table" or not ordinary(original) or type(original)~="function" then return end
+     local mixin=NamePlateUnitFrameMixin
+@@ -191,10 +194,13 @@
+             or nativeClearMethod(stock,original)~=receipt.current then return end
+         -- Every subscribed module still proves its own current cleared unit,
+         -- attachment, alpha and protection state before any restoration.
++        local previousStock,previousReceipt=activeNativeClearStock,activeNativeClearReceipt
++        activeNativeClearStock,activeNativeClearReceipt=stock,receipt
+         for _,key in ipairs({"pet","vendor","friendly"})do
+             local observer=receipt.callbacks[key]
+             if observer then pcall(observer,self) end
+         end
++        activeNativeClearStock,activeNativeClearReceipt=previousStock,previousReceipt
      end)
-diff --git a/NQT/EscortOfferData.lua b/NQT/EscortOfferData.lua
---- a/NQT/EscortOfferData.lua
-+++ b/NQT/EscortOfferData.lua
-@@ -172,8 +172,10 @@
-   [94556]=true,[94969]=true,[96204]=true,[96811]=true,[97331]=true,[98430]=true,[99053]=true,[99123]=true,[99144]=true,[99435]=true,
-  },
-  [71619]={
--  [435]=true,[648]=true,[660]=true,[665]=true,[836]=true,[938]=true,[945]=true,[994]=true,[1222]=true,[1270]=true,
--  [1393]=true,[1440]=true,[3525]=true,[4901]=true,[5321]=true,[5821]=true,[5943]=true,[5944]=true,[6132]=true,[6403]=true,
--  [88857]=true,[91696]=true,[93585]=true,[94969]=true,[99053]=true,[99144]=true,[99435]=true,
-+  [219]=true,[435]=true,[648]=true,[660]=true,[665]=true,[731]=true,[836]=true,[863]=true,[898]=true,[938]=true,
-+  [945]=true,[994]=true,[1144]=true,[1222]=true,[1270]=true,[1393]=true,[1440]=true,[2742]=true,[2767]=true,[2904]=true,
-+  [3525]=true,[4121]=true,[4245]=true,[4261]=true,[4770]=true,[4901]=true,[4904]=true,[5321]=true,[5821]=true,[5943]=true,
-+  [5944]=true,[6132]=true,[6403]=true,[6482]=true,[6544]=true,[6641]=true,[87491]=true,[88857]=true,[91696]=true,[93572]=true,
-+  [93585]=true,[94556]=true,[94969]=true,[96811]=true,[98430]=true,[99053]=true,[99144]=true,[99435]=true,
-  },
- }
+     local installed,readable=startupRead(function()return stock.OnUnitCleared end)
+     if readable and type(installed)=="function" then receipt.current=installed end
+@@ -282,7 +288,24 @@
+         return method
+     end
+ end
+-function AT.NQTObserveStockAlpha(region,stock,owner,callback)
++-- An ordinary previously installed health observer can exhaust its
++-- transient same-value proof budget on one pooled NPC. Permit exactly
++-- one further proof for that installation, reserved only inside a
++-- confirmed native pool clear; never install another hook.
++function AT.NQTReserveStockHealthProof(region,stock,clearMethod)
++    local clear=activeNativeClearReceipt
++    local prior=ordinary(region) and nativeStockAlpha[region]
++    if not clear or activeNativeClearStock~=stock or not clear.accepted
++        or clear.current~=clearMethod or not prior or prior.stock~=stock
++        or not prior.pendingHealth or prior.accepted or prior.proving or prior.attempts<4
++        or prior.rearmUsed or not ordinary(hooksecurefunc) or prior.provider~=hooksecurefunc
++        or nativeAlphaSurface(region,stock)~=prior.current then return end
++    prior.rearmUsed=true
++    local ticket={}
++    prior.rearmTicket=ticket
++    return ticket
++end
++function AT.NQTObserveStockAlpha(region,stock,owner,callback,rearmTicket)
+     if owner~="friendly" and owner~="pet-own" and owner~="pet-named"
+         and owner~="vendor-health" and owner~="vendor-name" or type(callback)~="function" then return end
+     local method=nativeAlphaSurface(region,stock)
+@@ -297,11 +320,13 @@
+             prior.pendingHealth=nil
+         end
+         if prior.pendingHealth then
++            local rearm=ordinary(rearmTicket) and rearmTicket~=nil and prior.rearmTicket==rearmTicket
+             if owner~="vendor-health" or prior.current~=method or not ordinary(hooksecurefunc)
+-                or prior.provider~=hooksecurefunc or prior.attempts>=4 then return end
++                or prior.provider~=hooksecurefunc or prior.attempts>=4 and not rearm then return end
+             local now=startupRead(GetTime)
+             if type(now)~="number" or not (now>=0 and now<math.huge)
+-                or prior.retryAt and now>=prior.started and now<prior.retryAt then return end
++                or not rearm and prior.retryAt and now>=prior.started and now<prior.retryAt then return end
++            if rearm then prior.rearmTicket=nil end
+             prior.attempts=prior.attempts+1
+             prior.started,prior.retryAt=now,now+2^(prior.attempts-1)
+             return proveHealthObserver(region,stock,prior,callback)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -98,255 +74,407 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2388
-+## Version: 1.5.2389
+-## Version: 1.5.2389
++## Version: 1.5.2390
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -1654,13 +1654,73 @@
- 
- 
- local questBagActions, pendingItemData, bagQuestItems
-+-- Cold metadata can fail to load even when the native request returned
-+-- normally. One shared, bounded recovery wake asks the existing HUD paint to
-+-- re-read ordinary metadata. No item is used and no extra polling is added.
-+local function rankQuestItemDataReady(item)
-+    local cached=call(C_Item and C_Item.IsItemDataCachedByID,item)
-+    return is(cached,"boolean") and cached
-+end
-+function lifecycle.armQuestItemDataRecovery(item,receipt)
-+    local newTimer,after=C_Timer and C_Timer.NewTimer,C_Timer and C_Timer.After
-+    if not is(newTimer,"function") and not is(after,"function") then return end
-+    local now=lifecycle.timerClock()
-+    if not now or not receipt.at or receipt.attempts>=3 or not lifecycle.wants()
-+        or AT.db.questHUDCollapsed or rankQuestItemDataReady(item) then return end
-+    local deadline=receipt.at+.5*2^(receipt.attempts-1)
-+    local old=lifecycle.itemDataRecovery
-+    local same=old and old.work==pendingItemData and old.owner==AT.char and old.db==AT.db
-+    if same and now>=old.started and now<=old.deadline+.75 and old.deadline<=deadline then
-+        old.items[item]=receipt;return
-+    end
-+    local ticket={work=pendingItemData,owner=AT.char,db=AT.db,started=now,deadline=deadline,items=same and old.items or {}}
-+    ticket.items[item]=receipt
-+    lifecycle.itemDataRecovery=ticket
-+    if old then lifecycle.timerCancel(old.handle) end
-+    local function wake()
-+        if lifecycle.itemDataRecovery~=ticket then return end
-+        lifecycle.itemDataRecovery=nil
-+        if pendingItemData~=ticket.work or AT.char~=ticket.owner or AT.db~=ticket.db
-+            or not lifecycle.wants() or AT.db.questHUDCollapsed then return end
-+        for id,r in pairs(ticket.items) do
-+            -- The cache may have filled without ITEM_DATA_LOAD_RESULT.
-+            -- Rebuild the stale bag index once even when no request is needed.
-+            if pendingItemData[id]==r and r.attempts<3 then
-+                questBagActions=nil
-+                pushRefresh()
-+                return
-+            end
-+        end
-+    end
-+    local delay=math.max(.1,deadline-now)
-+    local accepted,handle=lifecycle.armTimer(newTimer,delay,wake,true)
-+    if not accepted then accepted=lifecycle.armTimer(after,delay,wake,false) end
-+    if accepted then ticket.handle=handle
-+    elseif lifecycle.itemDataRecovery==ticket then lifecycle.itemDataRecovery=nil end
-+end
- local function requestRankQuestItemData(item)
-     if not id(item) or not (C_Item and C_Item.RequestLoadItemDataByID) then return end
-+    if rankQuestItemDataReady(item) then
-+        local _,spell=call(C_Item.GetItemSpell or GetItemSpell,item)
-+        return id(spell) and spell or nil
-+    end
-     pendingItemData=pendingItemData or {}
--    if not pendingItemData[item] then
--        pendingItemData[item]=true
--        call(C_Item.RequestLoadItemDataByID,item)
--    end
-+    local prior=pendingItemData[item]
-+    if prior and (prior.owner~=AT.char or prior.db~=AT.db) then prior=nil end
-+    local now=lifecycle.timerClock()
-+    if prior then
-+        if prior.attempts>=3 or not now then return end
-+        if not prior.at then prior.at=now end
-+        if now>=prior.at and now-prior.at<.5*2^(prior.attempts-1) then lifecycle.armQuestItemDataRecovery(item,prior);return end
-+    end
-+    -- Publish the receipt before the native call; synchronous item events
-+    -- must not create another request, even when the call throws or is opaque.
-+    local receipt={attempts=prior and prior.attempts+1 or 1,at=now,owner=AT.char,db=AT.db}
-+    pendingItemData[item]=receipt
-+    call(C_Item.RequestLoadItemDataByID,item)
-+    local _,spell=call(C_Item.GetItemSpell or GetItemSpell,item)
-+    if id(spell) then return spell end
-+    if pendingItemData and pendingItemData[item]==receipt then lifecycle.armQuestItemDataRecovery(item,receipt) end
- end
- 
- -- Build the live index once per bag/log invalidation, not once per quest row.
-@@ -1688,14 +1748,14 @@
-                     local item=call(bags.GetContainerItemID,bag,slot)
-                     if id(item) then
-                         local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
-+                        if not id(spell) then spell=requestRankQuestItemData(item) end
-+                        if questBagActions~=snapshot then lifecycle.bagActionScan=nil;return end
-                         if id(spell) then
-                             local list=snapshot[quest] or {}
-                             snapshot[quest]=list
-                             if not list[item] then
-                                 list[item]=call(bags.GetContainerItemLink,bag,slot) or ("item:"..item)
-                             end
--                        else
--                            requestRankQuestItemData(item)
-                         end
-                     end
+diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
+--- a/NQT/SmartBuff.lua
++++ b/NQT/SmartBuff.lua
+@@ -496,6 +496,10 @@
+     if f.nqtIconOnly~=iconOnly then
+         f.nqtIconOnly=iconOnly
+         f:SetSize(iconOnly and 52 or 257,52)
++        -- The icon-only reminder is just the native spell artwork. Keep
++        -- the same geometry for dragging and the hardware-click receiver.
++        f:SetBackdropColor(.024,.049,.064,iconOnly and 0 or .97)
++        f:SetBackdropBorderColor(.29,.74,.68,iconOnly and 0 or 1)
+         f.icon:ClearAllPoints()
+         if iconOnly then f.icon:SetPoint("CENTER") else f.icon:SetPoint("LEFT",10,0) end
+         f.text:SetShown(not iconOnly)
+@@ -1004,7 +1008,6 @@
+     f:SetSize(257,52);f:SetFrameStrata("HIGH");f:SetClampedToScreen(true);f:SetMovable(true)
+     f:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8",edgeFile="Interface/Tooltips/UI-Tooltip-Border",
+         edgeSize=12,insets={left=3,right=3,top=3,bottom=3}})
+-    f:SetBackdropColor(.024,.049,.064,.97);f:SetBackdropBorderColor(.29,.74,.68,1)
+     f.icon=f.icon or f:CreateTexture(nil,"ARTWORK");f.icon:SetSize(33,33);f.icon:SetPoint("LEFT",10,0)
+     f.text=f.text or f:CreateFontString(nil,"OVERLAY","GameFontNormal");f.text:SetPoint("TOPLEFT",52,-9);f.text:SetPoint("RIGHT",-8,0)
+     f.text:SetJustifyH("LEFT");f.text:SetWordWrap(false)
+@@ -1269,7 +1272,12 @@
+                     add("[form:"..stance.index.."]",stance,true)
                  end
-@@ -1847,7 +1907,8 @@
-                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
-                 if id(count) then
-                     local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
--                    if id(spell) and spell==expectedSpell then add("item:"..item,nil,count) elseif not id(spell) then requestRankQuestItemData(item) end
-+                    if not id(spell) then spell=requestRankQuestItemData(item) end
-+                    if id(spell) and spell==expectedSpell then add("item:"..item,nil,count) end
-                 end
+             elseif alternate then
+-                add("[combat,form:"..indices(preferred).."]",alternate)
++                -- Earlier clauses already choose the preferred form if
++                -- it is not active. In combat or indoors, alternate from
++                -- it; without learned Travel, alternate on dry land even
++                -- outside combat. Aquatic retains first priority.
++                local test=forms.travel and "[combat][indoors]" or "[form:"..preferredIndices.."]"
++                add(test,alternate)
              end
          end
-@@ -1861,8 +1922,8 @@
-         if id(item) and id(expectedSpell) and not seen[item] then
-             local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
-             local _,actual=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
--            if id(count) and id(actual) and actual==expectedSpell then add("item:"..item,nil,count)
--            elseif id(count) and not id(actual) then requestRankQuestItemData(item) end
-+            if id(count) and not id(actual) then actual=requestRankQuestItemData(item) end
-+            if id(count) and id(actual) and actual==expectedSpell then add("item:"..item,nil,count) end
+     end
+diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
+--- a/NQT/VendorIcons.lua
++++ b/NQT/VendorIcons.lua
+@@ -197,7 +197,7 @@
+ -- Exact current native NPC health/level leases are independent of the
+ -- compact caption's font, text geometry and optional vendor classification.
+ local npcHealth={leases=setmetatable({},{__mode="k"}),hooks=setmetatable({},{__mode="k"}),
+-    clears=setmetatable({},{__mode="k"}),admissions={}}
++    clears=setmetatable({},{__mode="k"}),admissions={},failedProofs=setmetatable({},{__mode="k"})}
+ function npcHealth.active()
+     return AT.db and AT.db.enabled~=false
+         and (active() or AT.db.friendlyNames==true) and safe(IsInInstance)==false
+@@ -1744,7 +1744,7 @@
+     end
+     local group=field(stock,"HealthBarsContainer")
+     local groupOK=group and type(field(group,"SetAlpha"))=="function" and safe(group.IsForbidden,group)~=true
+-        and safe(group.IsProtected,group)~=true and type(safe(group.GetAlpha,group))=="number"
++        and safe(group.IsProtected,group)~=true and type((safe(group.GetAlpha,group)))=="number"
+     if groupOK then
+         if not seen then return group end
+         seen[group]=true
+@@ -1823,10 +1823,30 @@
+     local value=safe(npcHealth.read(region,"GetAlpha"),region)
+     if type(value)=="number" and value==value and value>=0 and value<=1 then return value end
+ end
++-- The exact native nameplate base is an identity anchor, never an alpha
++-- or secure-hook target. An ordinary accessible protected base can be
++-- read only out of combat. Every actual stock/visual target still uses
++-- the existing strict nonprotected write receipt.
++function npcHealth.rootContextAllowed(plate)
++    local known,forbidden=cursorMember(plate,"IsForbidden")
++    if not known or safe(forbidden,plate)~=false then return end
++    local accessKnown,access=cursorMember(plate,"CanBeAccessedInContext")
++    if not accessKnown or access~=nil and safe(access,plate)~=true then return end
++    return true,access
++end
++function npcHealth.rootRead(plate)
++    local allowed,access=npcHealth.rootContextAllowed(plate)
++    if not allowed then return end
++    local protectedKnown,protected=cursorMember(plate,"IsProtected")
++    if not protectedKnown then return end
++    local state=safe(protected,plate)
++    if state==false then return true,false end
++    if state==true and type(access)=="function" and safe(InCombatLockdown)==false then return true,true end
++end
+ function npcHealth.exact(plate,stock,unit,expected)
+     local base,mixin,driver=NamePlateBaseMixin,NamePlateUnitFrameMixin,NamePlateDriverFrame
+     if not plain(base) or type(base)~="table" or not plain(mixin) or type(mixin)~="table"
+-        or not plain(driver) or type(driver)~="table" or not cursorEditable(plate) or not cursorEditable(stock) then return end
++        or not plain(driver) or type(driver)~="table" or not npcHealth.rootRead(plate) or not cursorEditable(stock) then return end
+     local function eq(obj,key,value)
+         local ok,actual=cursorMember(obj,key);return ok and actual==value
+     end
+@@ -1867,12 +1887,19 @@
+ npcHealth.extraAudit=setmetatable({},{__mode="k"})
+ npcHealth.diffArt={"playerLevelDiffText","playerLevelDiffIcon","highLevelTexture"}
+ npcHealth.classicArt={"LevelText","HighLevelTexture"}
+-function npcHealth.parts(plate,stock,visit,membershipOnly,extended)
++function npcHealth.parts(plate,stock,visit,membershipOnly,extended,restoreOnly)
+     -- Exact pinned native XML: stock name is a distinct sibling of the
+     -- HealthBarsContainer and PlayerLevelDiffFrame. Never mute the plate,
+     -- stock name, raid/quest/soft cursor or arbitrary foreign child here.
+     local nameRead,name=cursorMember(stock,"name")
+-    if not nameRead or name~=nil and (type(name)~="table" or safe(npcHealth.read(name,"GetParent"),name)~=stock) then return end
++    if not nameRead or name~=nil and (type(name)~="table" or safe(npcHealth.read(name,"GetParent"),name)~=stock) then
++        -- Only a previously captured exact ordinary native region can be
++        -- restored after an observed stock clear. Cold/denied caption
++        -- metadata must not strand its alpha on a recycled hostile frame.
++        -- Never broaden acquisition or adopt arbitrary native regions.
++        if not (membershipOnly and restoreOnly) then return end
++        if not nameRead then name=nil end
++    end
+     local function attached(part,parent)
+         return type(part)=="table" and part~=name and safe(npcHealth.read(part,"GetParent"),part)==parent
+     end
+@@ -1944,12 +1971,14 @@
+         and safe(UnitIsPlayer,token)==false and safe(UnitPlayerControlled,token)==false
+         and safe(UnitCanAttack,"player",token)==false and safe(UnitIsFriend,"player",token)==true
+         and safe(UnitIsDeadOrGhost,token)==false and safe(UnitIsDead,token)==false
++        and npcHealth.rootRead(plate)
+         and safe(C_NamePlate.GetNamePlateForUnit,token,false)==plate and stockBindingState(plate,token)==true
+ end
+ function npcHealth.npc(token,plate,guid)
+     return npcHealth.identity(token,plate,guid) and safe(npcHealth.read(plate,"IsVisible"),plate)==true
+ end
+ function npcHealth.same(row,region)
++    if row.clear and row.clear.protectedRoot and (safe(InCombatLockdown)~=false or not npcHealth.rootRead(row.plate)) then return end
+     local plate,known=cursorPlate(row.token)
+     local guid=safe(UnitGUID,row.token)
+     if known and plate and plate~=row.plate or type(guid)=="string" and guid~=row.guid
+@@ -1973,7 +2002,9 @@
+ end
+ function npcHealth.write(region,value)
+     local kind=safe(region.GetObjectType,region)
+-    if not combatKnown() or not cursorEditable(region,kind=="Texture" or kind=="FontString") then return false end
++    local row=npcHealth.leases[region]
++    if not combatKnown() or not cursorEditable(region,kind=="Texture" or kind=="FontString")
++        or value==0 and row and row.clear and row.clear.protectedRoot and safe(InCombatLockdown)~=false then return false end
+     npcHealth.applying=region
+     local ok,result=npcHealth.setAlpha(region,value)
+     npcHealth.applying=nil
+@@ -2000,26 +2031,67 @@
+ function npcHealth.clearReceipt(plate,stock,token,guid)
+     local original,method=npcHealth.exact(plate,stock,token)
+     if not original or type(AT.NQTObserveStockClear)~="function" then return end
++    local rootOK,protectedRoot=npcHealth.rootRead(plate)
++    if not rootOK then return end
+     local prior=npcHealth.clears[stock]
+-    if prior and prior.method==method then prior.token,prior.guid=token,guid;return prior end
+-    local receipt={token=token,guid=guid}
++    if prior and prior.method==method then
++        prior.token,prior.guid,prior.cleared,prior.plate,prior.protectedRoot=token,guid,nil,plate,protectedRoot
++        return prior
++    end
++    local receipt={token=token,guid=guid,epoch=0,plate=plate,protectedRoot=protectedRoot}
+     method=AT.NQTObserveStockClear(stock,original,"vendor",function(self)
+         if self~=stock or npcHealth.clears[stock]~=receipt then return end
+-        local parent=safe(stock.GetParent,stock)
+-        if not npcHealth.exact(parent,stock,nil,receipt.method) then return end
++        local parent=safe(npcHealth.read(stock,"GetParent"),stock)
++        local independentClear=receipt.protectedRoot and (safe(InCombatLockdown)~=false or not npcHealth.rootRead(parent))
++        if independentClear then
++            -- Core invoked this callback only for its accepted exact native
++            -- nonprotected stock-clear observer. If the ancestor's read
++            -- permission has ended, do NOT inspect its identity fields:
++            -- the old OOC identity and current
++            -- ordinary attached cleared stock suffice ONLY to restore
++            -- previously owned ordinary leaf alpha, never acquire a mask.
++            local ok,unit=cursorMember(stock,"unit")
++            local read,method=cursorMember(stock,"OnUnitCleared")
++            if not combatKnown() or not cursorEditable(stock) or parent~=receipt.plate
++                or not ok or unit~=nil or not read or method~=receipt.method then return end
++        elseif not npcHealth.exact(parent,stock,nil,receipt.method) then return end
++        local newClear=not receipt.cleared
++        if newClear then receipt.cleared=true;receipt.epoch=receipt.epoch+1 end
++        -- Ordinary healthy pool clears do no extra surface audit. Only
++        -- this stock's previously exhausted hook receipts may reserve a
++        -- bounded retry, and only if exact named membership still holds.
++        local failed=not independentClear and newClear and npcHealth.failedProofs[stock]
++        if failed then
++            npcHealth.failedProofs[stock]=nil
++            if type(AT.NQTReserveStockHealthProof)=="function" then
++                for region,old in pairs(failed)do
++                    if npcHealth.hooks[region]==old and not old.accepted and old.stock==stock and old.clear==receipt
++                        and old.ownerEpoch==receipt.epoch-1 and old.attempts>=4 and not old.rearmTicket
++                        and npcHealth.parts(parent,stock,function(part)return part==region end,true)==region then
++                        local ticket=AT.NQTReserveStockHealthProof(region,stock,receipt.method)
++                        if plain(ticket) and type(ticket)=="table" then
++                            old.rearmTicket,old.rearmEpoch=ticket,receipt.epoch
++                        end
++                    end
++                end
++            end
++        end
+         for region,row in pairs(npcHealth.leases)do
+             if row.stock==stock and row.plate==parent and row.clear==receipt
+-                and npcHealth.parts(parent,stock,function(part)return part==region end,true)==region then
++                and npcHealth.parts(parent,stock,function(part)return part==region end,true,nil,true)==region then
+                 npcHealth.release(region,row,true)
+             end
+         end
+-        if npcHealth.restoreCaption then npcHealth.restoreCaption(stock,parent,receipt) end
+-        if npcHealth.retirePlate then npcHealth.retirePlate(parent,receipt) end
++        if not independentClear then
++            if npcHealth.restoreCaption then npcHealth.restoreCaption(stock,parent,receipt) end
++            if npcHealth.retirePlate then npcHealth.retirePlate(parent,receipt) end
++        end
+     end)
+     if type(method)~="function" then return end
+     receipt.method=method;npcHealth.clears[stock]=receipt;return receipt
+ end
+-function npcHealth.hook(region,stock)
++function npcHealth.hook(region,stock,plate,token,guid,clear)
++    if clear.protectedRoot and safe(InCombatLockdown)~=false then return end
+     local known,method=cursorMember(region,"SetAlpha")
+     local provider=hooksecurefunc
+     if not known or type(method)~="function" or not plain(provider) or type(provider)~="function"
+@@ -2030,9 +2102,17 @@
+     local now=safe(GetTime)
+     local timeKnown=type(now)=="number" and now==now and now>=0 and now<math.huge
+     local same=old and not old.accepted and old.provider==provider and old.current==method
+-    if same and (old.attempts>=4 or not timeKnown or old.at and old.start and now>=old.start and now<old.at) then return end
++    -- A new ordinary assigned native owner after that exact observed
++    -- pool clear may consume the one reserved prior-hook proof credit.
++    local rearm=same and old.stock==stock and old.clear==clear and old.rearmTicket
++        and old.rearmEpoch<=clear.epoch and old.ownerEpoch<clear.epoch
++        and npcHealth.npc(token,plate,guid) and npcHealth.exact(plate,stock,token,clear.method)
++        and npcHealth.parts(plate,stock,function(part)return part==region end,true)==region
++    if same and not rearm and (old.attempts>=4 or not timeKnown or old.at and old.start and now>=old.start and now<old.at) then return end
+     local attempts=same and old.attempts+1 or 1
+-    local receipt={provider=provider,current=method,attempts=attempts,start=timeKnown and now or nil,at=timeKnown and now+2^(attempts-1) or nil}
++    local ticket=rearm and old.rearmTicket or nil
++    local receipt={provider=provider,current=method,attempts=attempts,start=timeKnown and now or nil,at=timeKnown and now+2^(attempts-1) or nil,
++        stock=stock,clear=clear,ownerEpoch=clear.epoch}
+     npcHealth.hooks[region]=receipt
+     local function observer(self,value)
+         if self~=region or npcHealth.hooks[region]~=receipt or not receipt.accepted then return end
+@@ -2047,9 +2127,18 @@
+         else npcHealth.release(region,row) end
+     end
+     local installed
++    if clear.protectedRoot and safe(InCombatLockdown)~=false then return end
+     if type(AT.NQTObserveStockAlpha)=="function" then
+-        installed=AT.NQTObserveStockAlpha(region,stock,"vendor-health",observer)
+-        if type(installed)=="function" then receipt.current=installed;receipt.accepted=true;return receipt end
++        installed=AT.NQTObserveStockAlpha(region,stock,"vendor-health",observer,ticket)
++        if type(installed)=="function" then
++            local failed=npcHealth.failedProofs[stock]
++            if failed then failed[region]=nil;if not next(failed) then npcHealth.failedProofs[stock]=nil end end
++            receipt.current=installed;receipt.accepted=true;return receipt
++        elseif receipt.attempts>=4 then
++            local failed=npcHealth.failedProofs[stock]
++            if not failed then failed=setmetatable({},{__mode="k"});npcHealth.failedProofs[stock]=failed end
++            failed[region]=receipt
++        end
+     else
+         local ok,result=pcall(provider,region,"SetAlpha",observer)
+         local readable
+@@ -2074,7 +2163,7 @@
+         if old then npcHealth.release(region,old) end
+         return
+     end
+-    local witness=npcHealth.hook(region,stock)
++    local witness=npcHealth.hook(region,stock,plate,token,guid,clear)
+     -- The shared observer proves itself by invoking the native setter.
+     -- Its callbacks may synchronously recycle this plate. Stop visiting
+     -- siblings before assigning a zero to the replacement owner.
+@@ -2106,11 +2195,12 @@
+ end
+ function npcHealth.scan(plate,token,guid,seen)
+     if type(AT.NQTObserveStockClear)~="function" then return false end -- standalone legacy path
+-    local stock=field(plate,"UnitFrame")
+     local base,driver=NamePlateBaseMixin,NamePlateDriverFrame
+-    local current=type(base)=="table" and plain(base) and type(driver)=="table" and plain(driver)
+-        and field(plate,"driverFrame")==driver and type(field(base,"GetUnit"))=="function"
+-        and field(plate,"unitFrameTemplate")=="NamePlateUnitFrameTemplate" and type(stock)=="table"
++    if not plain(base) or type(base)~="table" or not plain(driver) or type(driver)~="table" then return false end
++    if not npcHealth.rootRead(plate) then return true end
++    local stock=npcHealth.read(plate,"UnitFrame")
++    local current=npcHealth.read(plate,"driverFrame")==driver and type(npcHealth.read(base,"GetUnit"))=="function"
++        and npcHealth.read(plate,"unitFrameTemplate")=="NamePlateUnitFrameTemplate" and type(stock)=="table"
+     if not current then return false end
+     -- Exact stock path does not fall back to unowned generic health masks
+     -- if its native ownership or shared observer cannot be verified.
+@@ -2332,7 +2422,7 @@
+ -- Restore only the old NPC's own exact stock name sibling receipt here;
+ -- normal text/GUID reads can already be cold, but no new unit is bound.
+ function npcHealth.restoreCaption(stock,plate,receipt)
+-    local label=field(stock,"name")
++    local label=npcHealth.read(stock,"name")
+     if type(label)~="table" or safe(label.GetParent,label)~=stock
+         or safe(label.GetObjectType,label)~="FontString" or not combatKnown() or not cursorEditable(label,true) then return end
+     local owner=nameLease[label]
+@@ -2665,7 +2755,7 @@
+         return region and safe(region.IsForbidden,region)~=true and safe(region.IsProtected,region)~=true
+             and type(region.SetAlpha)=="function"
+             and (not region.CanBeAccessedInContext or safe(region.CanBeAccessedInContext,region)==true)
+-            and type(safe(region.GetAlpha,region))=="number"
++            and type((safe(region.GetAlpha,region)))=="number"
+     end
+     local unmanaged
+     local function consider(frame,root)
+@@ -2858,12 +2948,18 @@
+     -- Native health-only styling does not depend on caption construction,
+     -- vendor discovery or the vendor icon setting when Friendly Names
+     -- remains selected. Continue to reject unknown native ownership.
+-    local exactHealthByToken={}
++    local exactHealthByToken,rootReadableByToken={},{}
+     if compactActive() or npcHealth.active() then
++        local nativeScan=type(AT.NQTObserveStockClear)=="function" and plain(NamePlateDriverFrame)
++            and type(NamePlateDriverFrame)=="table"
+         for token,e in pairs(nameEntries) do
+-            local guid=safe(UnitGUID,token)
+-            if npcHealth.npc(token,e.plate,guid) then e.guid=guid end
+-            exactHealthByToken[token]=npcHealth.scan(e.plate,token,guid,healthSeen)
++            local allowed=not nativeScan or npcHealth.rootRead(e.plate)
++            rootReadableByToken[token]=allowed==true
++            if allowed then
++                local guid=safe(UnitGUID,token)
++                if npcHealth.npc(token,e.plate,guid) then e.guid=guid end
++                exactHealthByToken[token]=npcHealth.scan(e.plate,token,guid,healthSeen)
++            else exactHealthByToken[token]=true end
          end
      end
-     if qid==6504 or seaLion then
-diff --git a/NQT/QuestItems.lua b/NQT/QuestItems.lua
---- a/NQT/QuestItems.lua
-+++ b/NQT/QuestItems.lua
-@@ -849,7 +849,12 @@
-     end
- end
- function AT.RefreshRankQuestItemsLifecycle()
--    if not observer then return end
-+    if not observer then
-+        -- The HUD may have been disabled at login. Re-enabling it must also
-+        -- create its observer, not leave a draft native click receiver idle.
-+        if rankEnabled() then AT.InitRankQuestItems() end
-+        return
-+    end
-     syncItemActivity()
-     refreshMerchantActivity()
-     if rankEnabled() then
-@@ -867,7 +872,9 @@
- 
- function AT.InitRankQuestItems()
-     if observer or not CreateFrame or not rankEnabled() then return end
--    observer=CreateFrame("Frame")
-+    local frame=call(CreateFrame,"Frame")
-+    if not readable(frame,"table") or observed(frame,"IsForbidden")~=false then return end
-+    observer=frame
-     observerHandler=function(_,event)
-         if event~="PLAYER_REGEN_ENABLED" or not cleanupOnRegen or locked() then return end
-         if rankEnabled() then
-diff --git a/NQT/QuestStartAlert.lua b/NQT/QuestStartAlert.lua
---- a/NQT/QuestStartAlert.lua
-+++ b/NQT/QuestStartAlert.lua
-@@ -3,6 +3,7 @@
- local pending, offers, seen, accepted = {}, {}, {}, {}
- local counts, button, observer, active, scheduled
- local eventMode
-+local alertAccepted,alertRetry={},{}
- local alertEvents={"BAG_UPDATE_DELAYED","QUEST_ACCEPTED","QUEST_LOG_UPDATE","QUEST_DETAIL",
-     "PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","UI_SCALE_CHANGED"}
- local SIZE = 38
-@@ -280,6 +281,13 @@
-     local ratio=scale/UIParent:GetEffectiveScale()
-     return x*ratio,y*ratio+9
- end
-+local function sameOwnPoint(frame,x,y)
-+    if type(frame.GetPoint)~="function" then return false end
-+    local ok,a,b,c,d,e=pcall(frame.GetPoint,frame,1)
-+    return ok and readable(a,"string") and a=="BOTTOM" and (not issecretvalue or not issecretvalue(b)) and rawequal(b,UIParent)
-+        and readable(c,"string") and c=="BOTTOMLEFT" and readable(d,"number") and readable(e,"number")
-+        and math.abs(d-x)<.01 and math.abs(e-y)<.01
-+end
- local function position()
-     local w,h=UIParent:GetWidth(),UIParent:GetHeight()
-     local ok,x,y=pcall(playerPlatePoint)
-@@ -287,6 +295,7 @@
-         x,y=w/2,h*.62
-     end
-     x,y=math.max(SIZE/2,math.min(w-SIZE/2,x)),math.max(0,math.min(h-SIZE,y))
-+    if sameOwnPoint(button,x,y) then return end
-     button:ClearAllPoints()
-     button:SetPoint("BOTTOM",UIParent,"BOTTOMLEFT",x,y)
- end
-@@ -313,10 +322,20 @@
- local refresh
- local function scheduleRetry()
-     local work,owner=pending,AT.char
--    if scheduled and scheduled.work==work or not C_Timer then return end
-+    if not C_Timer then return end
-+    local now=call(GetTime)
-+    local clock=readable(now,"number") and now==now and now>=0 and now<math.huge
-+    if scheduled and scheduled.work==work then
-+        if not clock then return end
-+        if not scheduled.at then scheduled.at=now;return end
-+        if now>=scheduled.at and now-scheduled.at<1.1 then return end
-+        -- A silently lost accepted timer cannot block a later real item.
-+        -- The former callback checks its ticket and becomes inert.
-+        scheduled=nil
-+    end
-     local function arm(fn,needsCancel)
-         if type(fn)~="function" then return false end
--        local ticket,arming={work=work},true
-+        local ticket,arming={work=work,at=clock and now or nil},true
-         scheduled=ticket
-         local ok,result=pcall(fn,.5,function()
-             if scheduled~=ticket then return end
-@@ -379,13 +398,26 @@
- local function updateAlertEvents()
-     if not observer then return end
-     local mode=enabled() and "active" or locked() and "settle" or "off"
--    if eventMode==mode then return end
-     eventMode=mode
-     for _,event in ipairs(alertEvents) do
--        if mode=="active" or mode=="settle" and event=="PLAYER_REGEN_ENABLED" then
--            observer:RegisterEvent(event)
-+        local desired=mode=="active" or mode=="settle" and event=="PLAYER_REGEN_ENABLED" or false
-+        local getter=observer.IsEventRegistered
-+        local actual
-+        if type(getter)=="function" then actual=call(getter,observer,event) end
-+        if actual==desired or getter==nil and (alertAccepted[event]==true)==desired then
-+            alertAccepted[event]=desired or nil;alertRetry[event]=nil
-         else
--            observer:UnregisterEvent(event)
-+            local now=call(GetTime)
-+            local clock=readable(now,"number") and now==now and now>=0 and now<math.huge
-+            local retry=alertRetry[event]
-+            if not retry or retry.want~=desired or clock and (not retry.at or now>=retry.at) then
-+                local fn=desired and observer.RegisterEvent or observer.UnregisterEvent
-+                local ok,result=pcall(fn,observer,event)
-+                if type(getter)=="function" then actual=call(getter,observer,event) end
-+                if actual==desired or getter==nil and ok and (not issecretvalue or not issecretvalue(result)) and result~=false then
-+                    alertAccepted[event]=desired or nil;alertRetry[event]=nil
-+                else alertRetry[event]={want=desired,at=clock and now+.5 or nil} end
+     if compactActive() then
+@@ -2873,6 +2969,7 @@
+             and (safe(get,"UnitNameFriendlySpecialNPCName")=="0" or safe(get,"UnitNameInteractiveNPC")=="0")
+         for token,e in pairs(nameEntries) do
+             e.fastCompact=nil
++            if rootReadableByToken[token] then
+             local attack=safe(UnitCanAttack,"player",token)
+             local reaction=attack==nil and safe(UnitReaction,token,"player")
+             local friendly=attack==false or attack==0 or type(reaction)=="number" and reaction>=5
+@@ -2983,6 +3080,7 @@
+                     syncNPCRaidMarker(raidRow,token,e.plate,duplicates,raidCaption)
+                 elseif raidRow then syncNPCRaidMarker(raidRow,token,e.plate) end
+             end
 +            end
          end
      end
+     npcHealth.finish(healthSeen)
+@@ -3424,7 +3522,7 @@
+     local combat=safe(InCombatLockdown)
+     for token,entry in pairs(overlays) do
+         local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
+-        local visible=plate and safe(npcHealth.read(plate,"IsForbidden"),plate)==false
++        local visible=plate and npcHealth.rootContextAllowed(plate)
+             and npcHealth.optional(plate,"IsVisible",true)
+             and safe(UnitExists,token)~=false
+         local binding=visible and stockBindingState(plate,token)
+@@ -3476,6 +3574,19 @@
+     if not active() then return end
+     reconcileVendorOverlays(true)
  end
-@@ -521,9 +553,11 @@
-         if not enabled() then
-             -- Leave the secure button alone in combat. On exit, clear
-             -- it once and remove this last event subscription too.
--            if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestStartItemAlert() end
-+            if event=="PLAYER_REGEN_ENABLED" then AT.RefreshQuestStartItemAlert()
-+            else updateAlertEvents() end
-             return
++-- The public native API returns a table, not a dense-array contract.
++-- Blizzard's own driver enumerates it with pairs. Bound one explicit
++-- refresh/diagnostic snapshot and stop on an inaccessible iterator key.
++local function eachPublicNameplate(list,visit)
++    if not plain(list) or type(list)~="table" then return end
++    local cursor
++    for _=1,1024 do
++        local ok,key,plate=pcall(next,list,cursor)
++        if not ok or not plain(key) or key==nil then return end
++        cursor=key
++        if plain(plate) and type(plate)=="table" then visit(plate) end
++    end
++end
+ function AT.RefreshVendorIcons()
+     cameraRecoveries={}
+     rearmClickSetup()
+@@ -3500,8 +3611,8 @@
+     local unmatched,seen,pendingNative={},{},{}
+     local list=safe(C_NamePlate.GetNamePlates)
+     if type(list)~="table" then return end
+-    for _,plate in ipairs(list) do
+-        if plain(plate) and plate and safe(npcHealth.read(plate,"IsForbidden"),plate)==false then
++    eachPublicNameplate(list,function(plate)
++        if safe(npcHealth.read(plate,"IsForbidden"),plate)==false then
+             -- The stock plate GetUnit method exposes the live token even
+             -- when legacy Lua fields are omitted or retained by a recycled
+             -- frame. Validate each candidate independently so a stale
+@@ -3533,7 +3644,7 @@
+                 else pendingNative[plate]=true end
+             end
          end
-+        updateAlertEvents()
-         if event=="QUEST_ACCEPTED" then
-             local quest=positive(reloaded) and reloaded or initial
-             if positive(quest) then accepted[quest]=true end
+-    end
++    end)
+     if next(unmatched) then
+         -- One bounded recovery during refresh (login, zone or options),
+         -- not a per-frame scan, CVar change, or name matching fallback.
+@@ -3905,9 +4016,9 @@
+         SlashCmdList.NQTVENDORS=function()
+             local count,withIcon=0,0
+             for _,entry in pairs(overlays) do if #entry.roles>0 then withIcon=withIcon+1 end end
+-            for _,p in ipairs(safe(C_NamePlate.GetNamePlates) or {}) do
+-                if safe(p.IsForbidden,p)==false then count=count+1 end
+-            end
++            eachPublicNameplate(safe(C_NamePlate.GetNamePlates),function(p)
++                if safe(npcHealth.read(p,"IsForbidden"),p)==false then count=count+1 end
++            end)
+             local cvar=safe(C_CVar and C_CVar.GetCVar or GetCVar,"nameplateShowFriendlyNpcs") or "not exposed"
+             local message=("Vendor Icons %s: %d visible NPC icons, %d available nameplate anchors (friendly NPCs: %s)."):format(active() and "on" or "off",withIcon,count,tostring(cvar))
+             if AT.Say then AT.Say(message) else print(message) end
