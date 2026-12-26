@@ -19,7 +19,6 @@ local recoveryAt, recoveryCount, recoveryWindow, reseedElapsed = 0,0,0,0
 local DEFAULT_SIZE,DEFAULT_OFFSET=112,-48
 local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
 local inWorld=true
-local taxiPaused,taxiChecked,taxiProvider,taxiElapsed=false,nil,nil,0
 local visibleUnits = {}
 local uniqueCoverageUnknown=false
 local censusWork,completeCensus
@@ -961,7 +960,6 @@ local function advanceCensus(limit)
     return changed
 end
 local function seedVisibleObjects()
-    if taxiPaused then return end
     if not hasGatheringInterest() then invalidateCensus();return end
     interestActive=true
     if censusWork then return end -- never replace an unfinished generation
@@ -1430,36 +1428,6 @@ local function hide()
     end
     activePlate,activeUnit,activeStyle,activeMode,activeResolution=nil,nil,nil,nil,nil
 end
--- Only a positive ordinary UnitOnTaxi player receipt proves a forced
--- transit where gathering cannot be performed. Free flight, mounting,
--- ordinary movement, and unknown/restricted taxi values do not qualify.
--- Reuse the existing watcher; do not touch tracking or its CVar lease.
-local function taxiGate(force)
-    local provider=UnitOnTaxi
-    if not ordinary(provider) or type(provider)~="function" then provider=nil end
-    local t=read(GetTime)
-    local timed=type(t)=="number" and t==t and t>=0 and t<math.huge
-    if not force and rawequal(provider,taxiProvider) and timed and taxiChecked
-        and t>=taxiChecked and t-taxiChecked<.25 then return taxiPaused end
-    taxiChecked=timed and t or nil
-    taxiProvider=provider;taxiElapsed=0
-    local flying=read(provider,"player")==true
-    if flying==taxiPaused then return taxiPaused end
-    taxiPaused=flying
-    if flying then
-        -- Drop this journey's obsolete native references once. Landing
-        -- earns a fresh current census, never a remembered en-route node.
-        visibleUnits={};duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false
-        objectConflicts,conflictCount,conflictOverflow={},0,false
-        pendingUnits,pendingCount,pendingElapsed={},0,0
-        invalidateCensus();interestActive=false;hide()
-    else
-        -- Existing native evaluation and CVar readiness paths resume
-        -- promptly. No new timer, polling loop, or lease operation.
-        professionDirty=true;elapsed=.12;cvarElapsed=.5;reseedElapsed=0
-    end
-    return taxiPaused
-end
 -- Preserve native visibility and never force a hidden/zero-alpha plate.
 -- A visible native object may be dim; the addon owns its marker opacity.
 local function visibleAlpha(p)
@@ -1588,9 +1556,7 @@ local function show(unit,p,blocked,forceScreen)
         or method(m,"IsVisible")~=true or method(m.art[key],"IsVisible")~=true then failed();return end
 end
 local function evaluate()
-    if not enabled() or not inWorld then hide();return end
-    if taxiGate(false) then return end
-    if sessionPaused or lueurLoaded() or isGamepad() then hide();return end
+    if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then hide();return end
     local combat=read(InCombatLockdown)
     if type(combat)~="boolean" or not started and not combat then hide();return end
     if not hasGatheringInterest() then
@@ -1616,22 +1582,13 @@ local function evaluate()
     if activePlate then activeResolution=resolution end
 end
 local function tick(_,dt)
-    if not enabled() or not inWorld then
-        if censusWork then invalidateCensus() end
-        hide();if not enabled() then watch:SetScript("OnUpdate",nil) end
-        return
-    end
-    taxiElapsed=taxiElapsed+dt
-    if taxiElapsed>=.25 or taxiProvider==nil and taxiChecked==nil then
-        if taxiGate(false) then return end
-    elseif taxiPaused then return end
     local beforeCensus,advanced=censusGeneration,false
     elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt;reseedElapsed=reseedElapsed+dt
     pendingElapsed=pendingElapsed+dt
     if professionElapsed>=.5 then professionDirty=true end
-    if lueurLoaded() or isGamepad() then
+    if not enabled() or not inWorld or lueurLoaded() or isGamepad() then
         if censusWork then invalidateCensus() end
-        hide()
+        hide(); if not enabled() then watch:SetScript("OnUpdate",nil) end
         return
     end
     if cvarElapsed>=.50 then
@@ -1722,7 +1679,6 @@ function AT.RefreshGatherer(reset)
         initialRetry=false;retryDormant,retryHadUnready,retryBaseline=false,false,nil
         pendingUnits,pendingCount,pendingElapsed={},0,0
         interestActive=false;invalidateCensus()
-        taxiPaused,taxiChecked,taxiProvider,taxiElapsed=false,nil,nil,0
         watch:SetScript("OnUpdate",nil);restore();return
     end
     if lueurLoaded() then
@@ -1731,7 +1687,6 @@ function AT.RefreshGatherer(reset)
         return
     end
     watch:SetScript("OnUpdate",tick)
-    if taxiGate(true) then return end
     if sessionPaused and nativeAvailable() then sessionPaused=false end
     local rearmed=retryReadiness()
     if not sessionPaused then
@@ -1747,18 +1702,6 @@ function AT.InitGatherer()
         -- The soft-interact event carries restricted GUIDs: ignore them.
         if event=="CVAR_UPDATE" then
             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
-            return
-        elseif event=="PLAYER_CONTROL_LOST" or event=="PLAYER_CONTROL_GAINED" then
-            if enabled() and inWorld then
-                local was=taxiPaused
-                if not taxiGate(true) and was then AT.RefreshGatherer() end
-            end
-            return
-        elseif event~="PLAYER_LOGOUT" and event~="PLAYER_LEAVING_WORLD" and event~="PLAYER_ENTERING_WORLD"
-            and enabled() and inWorld and taxiGate(false) then
-            -- Event bursts along the flight path must not keep classifying
-            -- rapidly recycled nameplates or accumulating pending tokens.
-            if event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then professionDirty=true end
             return
         elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
             if not enabled() or not hasGatheringInterest() then
@@ -1797,13 +1740,13 @@ function AT.InitGatherer()
             if enabled() then evaluate() else hide() end
             return
         elseif event=="PLAYER_LOGOUT" then invalidateCensus();hide();restore();return
-        elseif event=="PLAYER_LEAVING_WORLD" then if not taxiPaused then retryReadiness() end;taxiPaused,taxiChecked,taxiProvider,taxiElapsed=false,nil,nil,0;inWorld=false;visibleUnits={};duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false;objectConflicts,conflictCount,conflictOverflow={},0,false;invalidateCensus();interestActive=false;pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
+        elseif event=="PLAYER_LEAVING_WORLD" then retryReadiness();inWorld=false;visibleUnits={};duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false;objectConflicts,conflictCount,conflictOverflow={},0,false;invalidateCensus();interestActive=false;pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
         elseif event=="PLAYER_REGEN_DISABLED" then hide();evaluate();return
         elseif event=="PLAYER_ENTERING_WORLD" then inWorld=true;cursorIDAttempts,cursorIDRetryAt=0,0;AT.RefreshGatherer();if enabled() and started then seedVisibleObjects();evaluate() end;return
         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_INTERFACE_STYLE_CHANGED" then AT.RefreshGatherer();return
         end
         if enabled() and not sessionPaused then evaluate() else hide() end
     end)
-    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","PLAYER_CONTROL_LOST","PLAYER_CONTROL_GAINED","INPUT_INTERFACE_STYLE_CHANGED","CVAR_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED"}) do pcall(watch.RegisterEvent,watch,event) end
+    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","INPUT_INTERFACE_STYLE_CHANGED","CVAR_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED"}) do pcall(watch.RegisterEvent,watch,event) end
     AT.RefreshGatherer()
 end

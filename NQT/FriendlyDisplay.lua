@@ -635,8 +635,39 @@ local function exactStockClear(plate,stock,u,receipt)
     local readable,childUnit=ordinaryField(stock,"unit")
     return ok and plain(unit) and unit==u and readable and childUnit==u
 end
+-- Exact stock health visual: native name is a separate sibling, not
+-- a child of the health bar. No anonymous/foreign art is inferred.
+local function stockBarOnly(plate,stock)
+    local ok,group=ordinaryField(stock,"HealthBarsContainer")
+    if not ok or type(group)~="table" then return end
+    local known,bar=ordinaryField(group,"healthBar")
+    local nameOK,name=ordinaryField(stock,"name")
+    if not known or type(bar)~="table" or not nameOK or type(name)~="table"
+        or safe(group.GetParent,group)~=stock or safe(bar.GetParent,bar)~=group
+        or safe(name.GetParent,name)~=stock or not regionWritable(plate,group)
+        or not regionWritable(plate,bar) then return end
+    return bar
+end
+local function barOnlyWanted(plate,u,guid,region)
+    local d=AT.db
+    if not (d and friendOn() and outdoor() and d.friendlyNames==true
+        and d.friendlyNameSize~=0 and d.friendlyBars~=true and combatKnown()
+        and type(guid)=="string" and guid~="" and available(plate)
+        and safe(nameplate.GetNamePlateForUnit,u)==plate and safe(UnitGUID,u)==guid
+        and safe(UnitIsUnit,u,"player")==false and safe(UnitCanAttack,"player",u)==false
+        and friendly(u) and not otherFaction(u) and stockBindingState(plate,u)==true) then return end
+    local ok,stock=ordinaryField(plate,"UnitFrame")
+    if not ok or type(stock)~="table" or not regionWritable(plate,stock) then return end
+    local receipt=stockClearHooks[stock]
+    if not exactStockClear(plate,stock,u,receipt) and not exactStockClear(plate,stock,u,nil) then return end
+    local bar=stockBarOnly(plate,stock)
+    if bar and (not region or bar==region) then return bar end
+end
 local function nativeStockArtwork(stock,region)
     if stock==region then return true end
+    local parentOK,plate=ordinaryField(stock,"GetParent")
+    local p=parentOK and safe(plate,stock)
+    if p and stockBarOnly(p,stock)==region then return true end
     local ok,parent=ordinaryField(region,"GetParent")
     if not ok or safe(parent,region)~=stock then return false end
     for _,k in ipairs(nativeStockNameFields)do
@@ -652,13 +683,19 @@ local function releaseClearedStock(stock,receipt)
     if not exactStockClear(plate,stock,nil,receipt) then return end
     local f=pools[plate]
     local u=f and f.owner
-    if not token(u) or visual[u]~=f or f.plate~=plate or type(f.guid)~="string" or f.guid=="" then return end
+    local direct=stockBarOnly(plate,stock)
+    local directLease=direct and mask[direct]
+    if not token(u) or visual[u]~=f or f.plate~=plate or type(f.guid)~="string" or f.guid=="" then
+        if not directLease or not directLease.barOnly or directLease.plate~=plate then return end
+        u=directLease.u
+    end
     local owner=maskedByUnit[u]
     if not owner then return end
     local function release(region)
         if not region or not nativeStockArtwork(stock,region) then return end
         local s=mask[region]
-        if not s or s.u~=u or s.plate~=plate or s.guid~=f.guid or s.nativeStock~=stock
+        if not s or s.u~=u or s.plate~=plate or s.nativeStock~=stock
+            or (not s.barOnly and (not f or s.guid~=f.guid))
             or not regionWritable(plate,region) then return end
         local a=safe(region.GetAlpha,region)
         if not finite(a) then return end
@@ -669,6 +706,7 @@ local function releaseClearedStock(stock,receipt)
         mask[region]=nil;owner[region]=nil
     end
     release(stock)
+    release(direct)
     for _,k in ipairs(nativeStockNameFields)do
         local ok,region=ordinaryField(stock,k)
         if ok and plain(region) and type(region)=="table" then release(region) end
@@ -749,6 +787,12 @@ end
 local function keepFriendlyMasked(self,alpha)
     local s=mask[self]
     if not s or applying==self or not plain(alpha) or not finite(alpha) or alpha<=0 then return end
+    if s.barOnly then
+        if barOnlyWanted(s.plate,s.u,s.guid,self) then
+            s.alpha=alpha;writeAlpha(self,0)
+        elseif plain(alpha) and finite(alpha) then unmask(self) end
+        return
+    end
     local f=visual[s.u]
     -- A stock alpha setter can run many times per frame. Use
     -- the exact overlay ownership already classified at events.
@@ -814,7 +858,7 @@ local function observerPaint(region)
     end
     return true
 end
-local function hideArt(region,plate,u)
+local function hideArt(region,plate,u,barGuid)
     if not plain(region) or type(region)~="table" or region==plate
         or not regionWritable(plate,region) or type(region.SetAlpha)~="function"
         or stockBindingState(plate,u)~=true then return end
@@ -838,7 +882,8 @@ local function hideArt(region,plate,u)
     if old and (old.u~=u or old.plate~=plate) then unmask(region);old=nil end
     local a=safe(region.GetAlpha,region)
     if not finite(a) then return end
-    local row=old or {u=u,alpha=a,plate=plate,guid=visual[u] and visual[u].guid}
+    local row=old or {u=u,alpha=a,plate=plate,guid=barGuid or visual[u] and visual[u].guid}
+    if barGuid then row.barOnly=true end
     if old and a==0 then
         if rememberNativeStock(plate,u,region,row)~=false and ensureFriendlyHook(region,u,row.guid) then observerPaint(region) end
         return
@@ -861,7 +906,7 @@ end
 local function forgetPublicPaint(f)
     f.publicHealth,f.publicHealthBar,f.publicHealthStock,f.publicHealthEpoch=nil,nil,nil,nil
 end
-local function clear(u)
+local function clear(u,retireBar)
     healthReturn[u]=nil
     current[u]=nil
     local f=visual[u]
@@ -876,8 +921,12 @@ local function clear(u)
     end
     local owned=maskedByUnit[u]
     if owned then
-        maskedByUnit[u]=nil
-        for region in pairs(owned) do unmask(region) end
+        for region in pairs(owned) do
+            local lease=mask[region]
+            if retireBar or not lease or not lease.barOnly
+                or not barOnlyWanted(lease.plate,u,lease.guid,region) then unmask(region) end
+        end
+        if not next(owned) then maskedByUnit[u]=nil end
     end
 end
 local function fontSize(v,enemy)
@@ -1291,7 +1340,7 @@ local function healthStillOwned(u,lease)
         and pools[p]==lease.frame and stockHealthFrame(u,p)==lease.stock
         and not mask[lease.stock] and safe(lease.stock.GetAlpha,lease.stock)==lease.alpha and healthReturn[u]==lease
 end
-local function update(u,recovery,lostHealth,returnHealth)
+local function updateOverlay(u,recovery,lostHealth,returnHealth)
     if not combatKnown() then clear(u);return end
     local plate=safe(nameplate.GetNamePlateForUnit,u)
     if returnHealth and (plate~=returnHealth.base or not healthStillOwned(u,returnHealth)) then return end
@@ -1431,6 +1480,31 @@ local function update(u,recovery,lostHealth,returnHealth)
     if bars then rememberPublicPaint(f,u,plate,guid,public) end
     if style=="enemy" then maskEnemyName(plate,u) end
     return style
+end
+local function syncBarOnly(u)
+    local plate=safe(nameplate.GetNamePlateForUnit,u)
+    local guid=safe(UnitGUID,u)
+    local bar=barOnlyWanted(plate,u,guid)
+    local owned=maskedByUnit[u]
+    if owned then
+        for region in pairs(owned) do
+            local lease=mask[region]
+            if lease and lease.barOnly and (region~=bar or lease.guid~=guid) then unmask(region) end
+        end
+    end
+    if bar then
+        hideArt(bar,plate,u,guid)
+        local lease,witness=mask[bar],hooks[bar]
+        if lease and lease.barOnly and (not witness or not witness.accepted or not witness.observed
+            or safe(bar.GetAlpha,bar)~=0) then unmask(bar) end
+    end
+end
+local function update(u,recovery,lostHealth,returnHealth)
+    local style,lost=updateOverlay(u,recovery,lostHealth,returnHealth)
+    -- A requested names-only health lease is independent of class/name
+    -- overlay construction, and of parent-alpha inheritance.
+    syncBarOnly(u)
+    return style,lost
 end
 local function updateHealth(u)
     local f=visual[u]
@@ -1613,6 +1687,9 @@ function AT.RefreshFriendlyDisplay()
     syncEnemyNames()
     syncRange(show and outside)
     local d=AT.db
+    for region,lease in pairs(mask) do
+        if lease.barOnly and not barOnlyWanted(lease.plate,lease.u,lease.guid,region) then unmask(region) end
+    end
     local pending=hasNativeLease()
     setEvent("PLAYER_ENTERING_WORLD",any)
     setEvent("PLAYER_REGEN_ENABLED",any or pending or restoreWork.first~=nil)
@@ -1824,6 +1901,7 @@ maintain=function()
             elseif style=="enemy" then syncEnemyBadge(f,style,source,u);maskEnemyName(p,u)
             elseif not auditFriendlyMask(f,p,u,false) then clear(u);enqueue(u,true,true) end
         end
+        syncBarOnly(u)
         if node==stop then break end
     end
     scheduleDiscovery()
@@ -2006,11 +2084,11 @@ function AT.InitFriendlyDisplay()
         learnTokenBound(u)
         if e=="NAME_PLATE_UNIT_REMOVED" then
             newHealthBinding(u)
-            forgetRetry(u);forgetWaiting(u);discard(u);clear(u);work();return
+            forgetRetry(u);forgetWaiting(u);discard(u);clear(u,true);work();return
         end
         if e=="NAME_PLATE_UNIT_ADDED" then
             newHealthBinding(u)
-            forgetRetry(u);forgetWaiting(u);discard(u);clear(u)
+            forgetRetry(u);forgetWaiting(u);discard(u);clear(u,true)
             local p=safe(nameplate.GetNamePlateForUnit,u)
             local prior=modifiable(p) and pools[p]
             if prior and prior.owner and prior.owner~=u then
