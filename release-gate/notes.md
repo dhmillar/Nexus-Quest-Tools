@@ -1,5 +1,7 @@
-## Nexus Quest Tools 1.5.2392
+## Nexus Quest Tools 1.5.2393
 
-- Added Attack Speed to the Weapons statistics section, using current native main-hand and dual-wield attack intervals; last readable matching form and weapon information is marked.
-- Corrected the remaining detached level badges on names-only friendly players and unlisted other-player pets without re-enabling health bars or changing configured own pets.
-- Restored party quest completion announcements on verified completion transitions, including temporary native chat restrictions, while preserving user settings, native permissions and duplicate prevention.
+- Expanded the leveling guide: quest chains, class-quest ritual steps, current-level XP estimates, dungeon eligibility, and unknown travel time handling.
+- Added generalized summon-item quest tracking for 61 verified quest records and 70 item relationships, including loot, provided items, multi-item rituals and group encounters. Native quest completion remains separate.
+- Improved routing performance and path retention with fewer repeated allocations and draws.
+- Expanded quest, character, dungeon, flight, service, inventory and HUD improvements; preserved the latest direct fixes.
+- Added the Druid Smart Debuff poison notification/secure user-initiated cleansing controls, keeping native restrictions and no automated actions.
