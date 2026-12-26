@@ -1,180 +1,187 @@
+--- a/NQT/DungeonFinderTools.lua
++++ b/NQT/DungeonFinderTools.lua
+@@ -387,7 +387,72 @@
+     for i=1,#activities do if field(freshIDs,i)~=activities[i] then return end end
+     return leader,leader,true
+ end
+-local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeonZone)
++-- Native 71619 LfgSearchResultPlayerInfo.name/areaName are nullable.
++-- A current indexed sole member or explicit leader record identifies the
++-- row without inventing a name/zone from class, activity or world data.
++local function observedMemberField(record,key)
++    if not public(record) or type(record)~="table" then return nil,false end
++    local ok,value=pcall(function()return record[key]end)
++    if ok and public(value) then return value,true end
++    return nil,false
++end
++local function displayMember(record,name)
++    local actual,known=observedMemberField(record,"name")
++    local leader,leaderKnown=observedMemberField(record,"isLeader")
++    local leaver,leaverKnown=observedMemberField(record,"isLeaver")
++    return known and (actual==nil or clean(actual,100)==name)
++        and leaderKnown and leader==true and leaverKnown and leaver==false
++end
++local function displayArea(record)
++    local value,known=observedMemberField(record,"areaName")
++    if not known then return nil,false end
++    if value==nil or value=="" then return nil,true end
++    local area=clean(value,180)
++    return area,area~=nil
++end
++local function missingSoloArea(id,result,member,name)
++    -- Only an ordinary absent area on the exactly current native sole
++    -- player warrants one direct leader read. Do not substitute against
++    -- a denied, opaque, mismatching, or no-longer-current listing.
++    local version,build=call(GetBuildInfo)
++    local api,chat=C_LFGList,C_ChatInfo
++    if version~="1.60.1" or tonumber(build)~=71619 or not public(api) or type(api)~="table"
++        or not public(chat) or type(chat)~="table" then return end
++    local get,check,fresh=api.GetSearchResultLeaderInfo,chat.InChatMessagingLockdown,api.GetSearchResultInfo
++    local function readable()
++        return type(get)=="function" and public(get) and type(check)=="function" and public(check)
++            and type(fresh)=="function" and public(fresh) and C_LFGList==api and C_ChatInfo==chat
++            and api.GetSearchResultLeaderInfo==get and api.GetSearchResultInfo==fresh
++            and chat.InChatMessagingLockdown==check and call(check)==false
++    end
++    if not readable() or not displayMember(member,name)
++        or field(result,"searchResultID")~=id or clean(field(result,"leaderName"),100)~=name
++        or field(result,"numMembers")~=1 or field(result,"hasSelf")~=false
++        or field(result,"isDelisted")~=false or field(result,"censored")~=false then return end
++    local guid=clean(field(result,"partyGUID"),128)
++    local ids=field(result,"activityIDs")
++    if not guid or type(ids)~="table" or #ids<1 or #ids>96 then return end
++    local activities={}
++    for i=1,#ids do
++        local activity=field(ids,i)
++        if type(activity)~="number" or activity<=0 or activity%1~=0 then return end
++        activities[i]=activity
++    end
++    local leader=call(get,id)
++    if not readable() or not displayMember(leader,name)
++        or clean(field(leader,"name"),100)~=name then return end
++    local area=displayArea(leader)
++    if not area then return end
++    local latest=call(fresh,id)
++    local latestIDs=field(latest,"activityIDs")
++    if not readable() or field(latest,"searchResultID")~=id or field(latest,"partyGUID")~=guid
++        or field(latest,"leaderName")~=name or field(latest,"numMembers")~=1 or field(latest,"hasSelf")~=false
++        or field(latest,"isDelisted")~=false or field(latest,"censored")~=false
++        or type(latestIDs)~="table" or #latestIDs~=#activities then return end
++    for i=1,#activities do if field(latestIDs,i)~=activities[i] then return end end
++    return area
++end
++local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeonZone,displayFields)
+     local result=call(C_LFGList.GetSearchResultInfo,id)
+     local count=field(result,"numMembers")
+     if type(count)~="number" or count<1 or (count~=1 and not includeGroups)
+@@ -426,6 +491,21 @@
+     if not (choices.TANK or choices.HEALER or choices.DAMAGER) and type(assigned)=="string" and choices[assigned]~=nil then choices[assigned]=true end
+     dungeons=dungeons or activityList(result,cache,category,raid,observeDungeonZone)
+     if #dungeons==0 then return end
++    -- Leave filter choices and zone admission identical. The row's visible
++    -- role/location belong only to this native member or verified leader.
++    local location,displayRoles
++    if displayFields and name and not locked() and displayMember(member,name) then
++        displayRoles=choices
++        local readable
++        location,readable=displayArea(member)
++        if readable and not location then
++            if leader~=member and displayMember(leader,name) and clean(field(leader,"name"),100)==name then
++                location=displayArea(leader)
++            elseif displayFields and count==1 and not zone and leader==nil then
++                location=missingSoloArea(id,result,member,name)
++            end
++        end
++    end
+     local lvl,age=field(member,"level"),field(result,"age")
+     -- Display remains read-only when an optional listing packet is cold.
+     -- Explicit contact needs the exact native result and party identity,
+@@ -437,7 +517,8 @@
+     return {id=id,name=name or listingTitle or "",title=listingTitle,category=category or 2,solo=count==1,recoveredOnly=recoveredOnly,contactGUID=contactGUID,
+         class=clean(field(member,"classFilename"),24) or "UNKNOWN",
+         level=type(lvl)=="number" and lvl>=1 and lvl<=1000 and lvl or nil,
+-        age=type(age)=="number" and age>=0 and age or math.huge, roles=choices,dungeons=dungeons},result
++        age=type(age)=="number" and age>=0 and age or math.huge, roles=choices,
++        displayRoles=displayRoles,location=location,dungeons=dungeons},result
+ end
+ local function classChoices(selectedRole,rows)
+     local out,seen={"ALL"},{}
+@@ -505,7 +586,7 @@
+         local id=field(ids,i)
+         if type(id)=="number" and id>0 and not seen[id] then
+             seen[id]=true
+-            local row=candidate(id,cache,zone,raid or onlyZone,category,raid)
++            local row=candidate(id,cache,zone,raid or onlyZone,category,raid,nil,true)
+             if row then packet.all[#packet.all+1]=row end
+         end
+     end
+@@ -740,6 +821,7 @@
+         and observed(row,"IsShown")==true and observed(row,"IsVisible")==true
+         and observed(row,"IsEnabled")==true
+         and listingText(row.caption)==receipt.caption and listingText(row.activity)==receipt.activity
++        and listingText(row.roleIcons)==receipt.roleIcons and listingText(row.location)==receipt.location
+ end
+ local function clearListingSelection(f)
+     f.selected,f.selectedIdentity=nil,nil
+@@ -845,11 +927,16 @@
+         b:SetSize(502,25)
+         local back=b:CreateTexture(nil,"BACKGROUND");back:SetAllPoints();back:SetColorTexture(.13,.11,.15,.68)
+         local hover=b:CreateTexture(nil,"HIGHLIGHT");hover:SetAllPoints();hover:SetColorTexture(.49,.34,.20,.38)
++        local icons=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
++        icons:SetPoint("LEFT",b,"LEFT",8,0);icons:SetWidth(46);icons:SetJustifyH("LEFT");icons:SetWordWrap(false)
+         local name=b:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+-        name:SetPoint("LEFT",b,"LEFT",8,0);name:SetWidth(246);name:SetJustifyH("LEFT");name:SetWordWrap(false)
++        name:SetPoint("LEFT",b,"LEFT",60,6);name:SetWidth(194);name:SetJustifyH("LEFT");name:SetWordWrap(false)
++        local location=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
++        location:SetPoint("LEFT",b,"LEFT",60,-7);location:SetWidth(194);location:SetJustifyH("LEFT");location:SetWordWrap(false)
++        location:SetTextColor(.64,.73,.76)
+         local activity=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+         activity:SetPoint("LEFT",b,"LEFT",262,0);activity:SetWidth(232);activity:SetJustifyH("LEFT");activity:SetWordWrap(false)
+-        b.caption,b.activity=name,activity
++        b.caption,b.activity,b.roleIcons,b.location=name,activity,icons,location
+         b:SetScript("OnClick",function(self)
+             local entry=self.entry
+             if entry and active() then
+@@ -1010,6 +1097,9 @@
+     end
+     if not selected then f.selected,f.selectedIdentity=nil,nil end
+     local selectedPaintFailed=false
++    -- A cached, previously public label must not survive a newly locked
++    -- result provider. Other existing filters/contact rules stay unchanged.
++    local displayReadable=not locked()
+     for i,b in ipairs(f.rows) do
+         local entry=rows[i+f.offset-1]
+         b.entry,b.nqtListingReceipt=nil,nil
+@@ -1018,10 +1108,19 @@
+             local c=RAID_CLASS_COLORS and RAID_CLASS_COLORS[entry.class]
+             local first=entry.dungeons[1]
+             local activity=first and (first.name..(#entry.dungeons>1 and ("  +"..(#entry.dungeons-1)) or "")) or ""
++            local icons={}
++            for _,spec in ipairs(roleTotals) do
++                if displayReadable and entry.displayRoles and entry.displayRoles[spec[1]] then
++                    icons[#icons+1]="|A:"..spec[3]..":14:14|a"
++                end
++            end
++            local roleIcons=table.concat(icons)
++            local location=displayReadable and entry.location and ((entry.solo and "At: " or "Leader at: ")..entry.location) or "Location unavailable"
+             if listingWritable(b,f) and drawListingText(b.caption,name)
+                 and accepted(method(b.caption,"SetTextColor"),b.caption,c and c.r or .94,c and c.g or .88,c and c.b or .81)
+-                and drawListingText(b.activity,activity) and listingEnabled(b,true) and listingShown(b,true) then
+-                b.nqtListingReceipt={entry=entry,caption=name,activity=activity}
++                and drawListingText(b.activity,activity) and drawListingText(b.roleIcons,roleIcons)
++                and drawListingText(b.location,location) and listingEnabled(b,true) and listingShown(b,true) then
++                b.nqtListingReceipt={entry=entry,caption=name,activity=activity,roleIcons=roleIcons,location=location}
+                 b.entry=entry
+             else
+                 retireListingRow(b,f)
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2397
-+## Version: 1.5.2398
+-## Version: 1.5.2398
++## Version: 1.5.2399
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -4187,6 +4187,61 @@
- -- explicitly validated walking geometry. This is not a provider or route
- -- fallback: no old pixels survive a changed map, floor, pin, quest or
- -- projection. Ordinary live progress continues through the normal walk.
-+-- A short marker cache gap is not a new target if native quest ownership,
-+-- current progress and the existing signed path are independently proved.
-+-- Snapshot only ordinary native rows; no inferred or frozen progress.
-+function watchedSwitch.ink.objectiveRows(log,q,prior)
-+    if not ordinary(log) or type(log)~="table" then return end
-+    local reader,readyReader,completeReader=log.GetQuestObjectives,log.ReadyForTurnIn,log.IsComplete
-+    if not (ordinary(reader) and type(reader)=="function" and ordinary(readyReader)
-+        and type(readyReader)=="function" and ordinary(completeReader) and type(completeReader)=="function") then return end
-+    local ready,complete=call(readyReader,q),call(completeReader,q)
-+    if not (ordinary(ready) and ordinary(complete) and ready==false and complete==false) then return end
-+    local ok,rows=pcall(reader,q)
-+    if not ok or not ordinary(rows) or type(rows)~="table" or #rows<1 or #rows>32
-+        or prior and #prior~=#rows then return end
-+    local snapshot=not prior and {} or nil
-+    local unfinished=false
-+    for i=1,#rows do
-+        local row=rows[i]
-+        if not ordinary(row) or type(row)~="table" then return end
-+        local kind,text,done,got,need,objectiveType=row.type,row.text,row.finished,row.numFulfilled,row.numRequired,row.objectiveType
-+        if not ordinary(kind) or type(kind)~="string" or not ordinary(text) or type(text)~="string"
-+            or not ordinary(done) or type(done)~="boolean" or not finite(got) or not finite(need)
-+            or got<0 or need<1 or got>need or not ordinary(objectiveType)
-+            or objectiveType~=nil and not finite(objectiveType) then return end
-+        if not done then unfinished=true end
-+        if prior then
-+            local r=prior[i]
-+            if kind~=r[1] or text~=r[2] or done~=r[3] or got~=r[4] or need~=r[5] or objectiveType~=r[6] then return end
-+        else snapshot[i]={kind,text,done,got,need,objectiveType} end
-+    end
-+    if unfinished then return prior or snapshot end
-+end
-+
-+function watchedSwitch.ink.markerCurrent(t,goal,permitGap)
-+    if not (t and t.log and ordinary(t.next) and type(t.next)=="function" and ordinary(t.scoped) and type(t.scoped)=="function"
-+        and ordinary(goal) and type(goal)=="table") then return end
-+    local a,G,X,Y=pcall(t.next,t.quest)
-+    local b,U,V=pcall(t.scoped,t.quest,goal.map)
-+    if not a or not b or not (ordinary(G) and ordinary(X) and ordinary(Y) and ordinary(U) and ordinary(V)) then return end
-+    if finite(G) and finite(X) and finite(Y) and finite(U) and finite(V)
-+        and U==X and V==Y then
-+        if G==goal.map and X==goal.x and Y==goal.y then return "current" end
-+    end
-+    -- Positive different general coordinates revoke the old marker;
-+    -- mismatching/absent scoped proof never authorizes the new path.
-+    if finite(G) and G>0 and frac(X,Y)
-+        and (G~=goal.map or X~=goal.x or Y~=goal.y) then return "changed",G,X,Y end
-+    if not permitGap or G~=nil or X~=nil or Y~=nil or U~=nil or V~=nil then return end
-+    local receipt=t.markerReceipt
-+    local now=call(GetTime)
-+    if not (receipt and finite(now) and now>=receipt.at and now-receipt.at<=1.25
-+        and t.log.GetQuestObjectives==receipt.reader and t.log.ReadyForTurnIn==receipt.ready
-+        and t.log.IsComplete==receipt.complete) then return end
-+    if call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows then return "gap" end
-+end
-+
- function watchedSwitch.ink.capture(p,d)
-     local m=C_Map
-     if not (p and d and d.path and d.minimapProjection and m and d.origin and d.rawPlayerChart==d.origin.map
-@@ -4213,6 +4268,20 @@
-         next=C_QuestLog and C_QuestLog.GetNextWaypoint,scoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,
-         held=C_QuestLog and C_QuestLog.IsOnQuest,complete=AT.IsCompletedNativeQuestObjectivePoint,
-         x=x,y=y,z=z,world=w}
-+    local t=p.atomicInk
-+    if selectionSource=="selected" and d.path.current71542Graph==true and not d.path.caveLayered
-+        and not scopeWaypoint then
-+        if d.markerGap then
-+            t.markerReceipt=d.markerGap
-+        elseif watchedSwitch.ink.markerCurrent(t,d.selected,false)=="current" then
-+            local rows=call(watchedSwitch.ink.objectiveRows,t.log,d.quest)
-+            local at=call(GetTime)
-+            if rows and finite(at) then
-+                t.markerReceipt={at=at,rows=rows,reader=t.log.GetQuestObjectives,
-+                    ready=t.log.ReadyForTurnIn,complete=t.log.IsComplete}
-+            end
-+        end
-+    end
- end
- 
- function watchedSwitch.ink.current(p,d,stationary,blankPosition)
-@@ -4259,10 +4328,8 @@
-         if not (t.source=="selected" or t.source=="watched" or t.source=="hud" or t.source=="nearby" or t.source=="order")
-             or call(t.held,q)~=true or call(AT.IsQuestTurnInNavigation,q)==true
-             or call(AT.HasPriorityWaypoint)~=false or call(t.complete,q,goal.map,goal.x,goal.y)~=false then return false end
--        local G,X,Y=call(t.next,q)
--        local U,V=call(t.scoped,q,goal.map)
--        if not (finite(G) and finite(X) and finite(Y) and finite(U) and finite(V))
--            or G~=goal.map or X~=goal.x or Y~=goal.y or U~=X or V~=Y then return false end
-+        local marker=watchedSwitch.ink.markerCurrent(t,goal,d.markerGap~=nil and t.markerReceipt==d.markerGap)
-+        if marker~="current" and marker~="gap" then return false end
-     end
-     local bodyOK,x,y,z,w=pcall(t.body,"player")
-     local function vectorXY(value)
-@@ -4330,6 +4397,15 @@
-             end
-         end
-         return false
-+    end
-+    local receipt=t.markerReceipt
-+    if receipt and not d.markerGap and t.source=="selected" then
-+        local now=call(GetTime)
-+        if finite(now) and now>=receipt.at+.20 and t.log.GetQuestObjectives==receipt.reader
-+            and t.log.ReadyForTurnIn==receipt.ready and t.log.IsComplete==receipt.complete
-+            and call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows then
-+            receipt.at=now
-+        end
-     end
-     return true
- end
-@@ -5132,7 +5208,24 @@
-             pinOwner,pinEpoch,pinPoint=owner,epoch,owner.placement
-         end
-     end
-+    local replacementMap,replacementX,replacementY
-+    if oldPaint==painted and oldPaint and oldPaint.minimapData and oldPaint.minimapData.markerGap
-+        and selectionSource=="selected" and oldPaint.atomicInk and oldPaint.snapshot.quest==quest then
-+        local marker,M,X,Y=watchedSwitch.ink.markerCurrent(oldPaint.atomicInk,oldPaint.snapshot.selected,true)
-+        if marker=="changed" and painted==oldPaint then
-+            replacementMap,replacementX,replacementY=M,X,Y
-+            local oldPath=oldPaint.snapshot.path
-+            painted,currentPath,arrival,lastWalkAt,lastWalkMap,metadata=nil,nil,nil,nil,nil,nil
-+            hide()
-+            call(AT.ReplanQuestWalking,oldPath)
-+            oldPaint=nil
-+        end
-+    end
-     local ok,d,reason,gapMap,pausedChart,observedTaxi,observedSeat=pcall(data,quest,diagnostic)
-+    if ok and d and replacementMap and d.path and (not d.selected or d.selected.map~=replacementMap
-+        or d.selected.x~=replacementX or d.selected.y~=replacementY) then
-+        d.path,d.selected,d.reason=nil,nil,"planning"
-+    end
-     if ok and d and watchedSwitch.routeChartConflict(d) then d,reason=nil,"position_conflict" end
-     if not ok or not d then
-         watchedSwitch.bearingFailure=nil
-@@ -5282,11 +5375,17 @@
-     -- projector. Never hold a frozen past-player line, and never retain
-     -- an old path after authority/terrain/position changes.
-     local atomic=watchedSwitch.ink
--    if not d.path and (d.reason=="planning" or d.reason=="loading") and oldPaint then
-+    if not d.path and (d.reason=="planning" or d.reason=="loading" or d.reason=="objective_missing") and oldPaint then
-         d.atomicPending=true
--        if atomic.current(oldPaint,d,false) then
-+        local ink=oldPaint.atomicInk
-+        if (d.reason=="loading" or d.reason=="objective_missing") and selectionSource=="selected" and ink and ink.markerReceipt
-+            and oldPaint.snapshot.path==currentPath and currentPath.current71542Graph==true and not currentPath.caveLayered
-+            and atomic.markerCurrent(ink,oldPaint.snapshot.selected,true)=="gap" then
-+            d.markerGap=ink.markerReceipt
-+        end
-+        if (d.reason~="objective_missing" or d.markerGap) and atomic.current(oldPaint,d,false) then
-             d.path,d.selected=oldPaint.snapshot.path,oldPaint.snapshot.selected
--        else d.atomicPending=nil end
-+        else d.atomicPending,d.markerGap=nil,nil end
-     end
-     -- No verified route means no geometry.
-     if not d.path then
-@@ -5455,7 +5554,7 @@
-         end
-         local plan=atomic.plan
-         local repeatDry=d.path==oldPaint.snapshot.path and d.path.current71542Graph==true
--            and not d.path.caveLayered and not d.atomicPending
-+            and not d.path.caveLayered and (not d.atomicPending or d.markerGap~=nil)
-         local ok,committed=pcall(atomic.commit,count,valid,repeatDry)
-         if not ok or not committed then
-             local retry=not atomic.retiring and valid()

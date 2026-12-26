@@ -1,7 +1,7 @@
-# Nexus Quest Tools 1.5.2398 — Route display stability
+# Nexus Quest Tools 1.5.2399 — Group Finder listing details
 
-- Preserve an already verified walking route when the same selected quest briefly returns no ordinary objective-marker coordinates, while checking current quest progress, map, floor, projection, and valid signed geometry.
-- Keep the route visible on the minimap and world map while trimming the travelled section behind the player from the existing verified path.
-- Retire the previous route as soon as its target, ownership, progress, terrain or other authority changes. Replan only for a real change; no straight-line substitute or stale marker fallback for denied/unknown inputs.
+- Display each player's advertised tank, damage, or healer role with the corresponding native role icon, including multiple roles when provided.
+- Display the player's reported current location below their name, separate from the listed dungeon or raid destination. Unknown or unavailable locations remain explicitly unavailable, never guessed.
+- Preserve existing role/class/In Zone filters, native listing actions, and exact listing ownership when selecting a recycled row.
 
-Offline regression testing includes stationary and moving marker-gap sequences, both actual route rendering modules, expiry and authoritative invalidation. Actual in-game behavior remains for the player to verify.
+Offline checks cover dungeon and raid listings, ordinary and unavailable native records, row recycling and existing player filters. Actual in-game behavior remains for the player to verify.
