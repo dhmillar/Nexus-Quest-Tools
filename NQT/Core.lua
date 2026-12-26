@@ -258,6 +258,30 @@ function AT.NQTStockAlphaRestoreMethod(region)
     if method and (method==receipt.original or receipt.accepted and method==receipt.current) then return method,true end
     return nil,true
 end
+-- A secure post-hook can outlive an inconclusive first alpha readback.
+-- Re-prove that exact installation only. Never install a second hook on it.
+local function proveHealthObserver(region,stock,receipt,callback)
+    local method=receipt.current
+    receipt.proving=true
+    receipt.observed=false
+    local get=startupRead(function()return region.GetAlpha end)
+    local value=startupRead(get,region)
+    local valid=false
+    if type(value)=="number" and value>=0 and value<=1 and nativeStockAlpha[region]==receipt
+        and nativeAlphaSurface(region,stock)==method then
+        local ok,result=pcall(method,region,value)
+        valid=ok and ordinary(result) and result~=false and receipt.observed
+            and startupRead(get,region)==value and nativeStockAlpha[region]==receipt
+            and nativeAlphaSurface(region,stock)==method
+    end
+    receipt.proving=nil
+    if valid then
+        receipt.pendingHealth=nil
+        receipt.callbacks["vendor-health"]=callback
+        receipt.accepted=true
+        return method
+    end
+end
 function AT.NQTObserveStockAlpha(region,stock,owner,callback)
     if owner~="friendly" and owner~="pet-own" and owner~="pet-named"
         and owner~="vendor-health" and owner~="vendor-name" or type(callback)~="function" then return end
@@ -265,7 +289,23 @@ function AT.NQTObserveStockAlpha(region,stock,owner,callback)
     if not method then return end
     local prior=nativeStockAlpha[region]
     if prior then
-        if prior.stock~=stock then return end
+        if prior.stock~=stock or prior.proving then return end
+        if prior.pendingHealth and prior.current~=method and prior.original==method then
+            -- A positively restored exact native setter is not our
+            -- installed wrapper. Retire only its pending proof, preserving
+            -- the original attempt count/backoff and native reset path.
+            prior.pendingHealth=nil
+        end
+        if prior.pendingHealth then
+            if owner~="vendor-health" or prior.current~=method or not ordinary(hooksecurefunc)
+                or prior.provider~=hooksecurefunc or prior.attempts>=4 then return end
+            local now=startupRead(GetTime)
+            if type(now)~="number" or not (now>=0 and now<math.huge)
+                or prior.retryAt and now>=prior.started and now<prior.retryAt then return end
+            prior.attempts=prior.attempts+1
+            prior.started,prior.retryAt=now,now+2^(prior.attempts-1)
+            return proveHealthObserver(region,stock,prior,callback)
+        end
         if prior.accepted and prior.current==method then prior.callbacks[owner]=callback;return method end
         if prior.original~=method then return end -- foreign/replaced wrapper, including ambiguous failed install
         if prior.accepted then nativeStockAlpha[region]=nil;prior=nil end
@@ -282,6 +322,10 @@ function AT.NQTObserveStockAlpha(region,stock,owner,callback)
         started=timeKnown and now or nil,retryAt=timeKnown and now+2^(attempts-1) or nil,callbacks={}}
     nativeStockAlpha[region]=receipt
     local ok,result=pcall(provider,region,"SetAlpha",function(self,value)
+        if receipt.proving then
+            if ordinary(self) and self==region and nativeStockAlpha[region]==receipt then receipt.observed=true end
+            return
+        end
         if not ordinary(self) or self~=region or nativeStockAlpha[region]~=receipt or not receipt.accepted
             or AT.NQTStockAlphaMethod(region,stock)~=receipt.current then return end
         receipt.observed=true
@@ -294,6 +338,10 @@ function AT.NQTObserveStockAlpha(region,stock,owner,callback)
     if readable and type(installed)=="function" then receipt.current=installed end
     if not ok or not ordinary(result) or result~=nil and result~=true or not readable or type(installed)~="function"
         or type(issecurevariable)=="function" and startupRead(issecurevariable,region,"SetAlpha")~=true then return end
+    if owner=="vendor-health" and installed~=method then
+        receipt.pendingHealth=true
+        return proveHealthObserver(region,stock,receipt,callback)
+    end
     -- Unlike pool ClearUnit (which must never be invoked by an addon),
     -- the exact ordinary alpha observer can be proved with a harmless
     -- same-value native write before any visual lease is authorized.

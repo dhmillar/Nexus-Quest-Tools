@@ -197,7 +197,7 @@ local nameEntries,compactLabels,freeLabels,mutedStock={},{},{},{}
 -- Exact current native NPC health/level leases are independent of the
 -- compact caption's font, text geometry and optional vendor classification.
 local npcHealth={leases=setmetatable({},{__mode="k"}),hooks=setmetatable({},{__mode="k"}),
-    clears=setmetatable({},{__mode="k"})}
+    clears=setmetatable({},{__mode="k"}),admissions={}}
 function npcHealth.active()
     return AT.db and AT.db.enabled~=false
         and (active() or AT.db.friendlyNames==true) and safe(IsInInstance)==false
@@ -209,8 +209,8 @@ local clickDraft,clickAttempts,clickRetryAt=nil,0,nil
 local function rearmClickSetup() clickAttempts,clickRetryAt=0,nil end
 local syncClickButtons
 local registered={}
-local vendorEvents={"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_ENTERING_WORLD",
-    "MERCHANT_SHOW","PLAYER_REGEN_DISABLED","RAID_TARGET_UPDATE","PLAYER_TARGET_CHANGED",
+local vendorEvents={"NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED","PLAYER_ENTERING_WORLD",
+    "MERCHANT_SHOW","PLAYER_REGEN_DISABLED","RAID_TARGET_UPDATE","PLAYER_TARGET_CHANGED","UNIT_FACTION",
     "QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_TURNED_IN","QUEST_REMOVED","ZONE_CHANGED_NEW_AREA"}
 local vendorEventRetry={}
 local function vendorEventState(event)
@@ -451,15 +451,17 @@ local function syncVendorEvents()
     if not eventFrame then return end
     local want=active()
     local health=npcHealth.active()
-    local healthEvents={NAME_PLATE_UNIT_ADDED=true,NAME_PLATE_UNIT_REMOVED=true,
-        PLAYER_REGEN_DISABLED=true,PLAYER_TARGET_CHANGED=true,ZONE_CHANGED_NEW_AREA=true}
+    local healthEvents={NAME_PLATE_UNIT_ADDED=true,NAME_PLATE_UNIT_REMOVED=true,NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED=true,
+        PLAYER_REGEN_DISABLED=true,PLAYER_TARGET_CHANGED=true,ZONE_CHANGED_NEW_AREA=true,UNIT_FACTION=true}
     local d=AT.db
     local pending=next(npcHealth.leases)~=nil or d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease or d.duplicateInteractIconLease or d.duplicateFriendIconLease)
     local cursorWanted=d and d.enabled~=false and questCursorBuild() or next(questCursorReceipts)~=nil
     local shared={NAME_PLATE_UNIT_ADDED=true,NAME_PLATE_UNIT_REMOVED=true,QUEST_LOG_UPDATE=true,
         QUEST_ACCEPTED=true,QUEST_TURNED_IN=true,QUEST_REMOVED=true,PLAYER_TARGET_CHANGED=true}
     for _,event in ipairs(vendorEvents) do
-        if event~="PLAYER_ENTERING_WORLD" then
+        if event=="NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED" then
+            setVendorEvent(event,health)
+        elseif event~="PLAYER_ENTERING_WORLD" then
             setVendorEvent(event,want or health and healthEvents[event] or cursorWanted and shared[event] or event=="NAME_PLATE_UNIT_REMOVED" and (pendingInteraction~=nil or pendingFriend~=nil))
         end
     end
@@ -523,7 +525,7 @@ local function refreshInteraction(value,key)
     local guid=safe(UnitGUID,soft)
     if type(guid)~="string" or not guid:match("^Creature%-") and not (friend and guid:match("^Player%-")) or not (C_Timer and type(C_Timer.After)=="function") then return end
     local plate=safe(C_NamePlate.GetNamePlateForUnit,soft,false)
-    if not plate or safe(plate.IsForbidden,plate)~=false then return end
+    if not plate or safe(npcHealth.read(plate,"IsForbidden"),plate)~=false then return end
     local frame=field(plate,"UnitFrame")
     local target=field(frame,"SoftTargetFrame")
     local icon=field(target,"Icon")
@@ -722,6 +724,7 @@ end
 
 local function clear(token)
     epochs[token]=(epochs[token] or 0)+1
+    npcHealth.admissions[token]=nil
     nameEntries[token]=nil
     if npcHealth.releaseToken then npcHealth.releaseToken(token) end
     local old=overlays[token]
@@ -1423,7 +1426,7 @@ local function currentQuestCursor(soft,restoring)
         end
         if not plate then return end
     end
-    if not mixin or not cursorEditable(plate) or safe(plate.IsVisible,plate)~=true then return end
+    if not mixin or not cursorEditable(plate) or safe(npcHealth.read(plate,"IsVisible"),plate)~=true then return end
     local unit,repaint=cursorNativeUnit(plate,driver,baseMixin)
     if not tokenOK(unit) or witnessed and witnessed~=unit or safe(UnitGUID,unit)~=guid
         or safe(UnitIsUnit,unit,soft)~=true
@@ -1810,6 +1813,12 @@ function npcHealth.read(object,key)
     local ok,value=cursorMember(object,key)
     if ok then return value end
 end
+-- A previously admitted plate can lose readable members while pooled.
+-- Preserve ordinary absent optional methods, never a refused lookup or call.
+function npcHealth.optional(region,key,expected)
+    local known,method=cursorMember(region,key)
+    return known and (method==nil or safe(method,region)==expected)
+end
 function npcHealth.alpha(region)
     local value=safe(npcHealth.read(region,"GetAlpha"),region)
     if type(value)=="number" and value==value and value>=0 and value<=1 then return value end
@@ -1846,7 +1855,19 @@ function npcHealth.exact(plate,stock,unit,expected)
     local ok,value=pcall(get,plate)
     if ok and plain(value) and value==unit then return original,method end
 end
-function npcHealth.parts(plate,stock,visit)
+-- Exact named native health art (71619 NamePlates.xml and
+-- NamePlateHealthBarMixin). Ordinary parent-following art is already
+-- suppressed by its container; only independently visible pieces
+-- need their own lease. Membership remains valid when inheritance
+-- changes, so a prior lease can still be restored.
+npcHealth.barArt={"barTexture","bgTexture","selectedBorder"}
+npcHealth.extraBarArt={"deselectedOverlay","Text","LeftText","RightText","myHealPrediction","otherHealPrediction",
+    "totalAbsorb","totalAbsorbOverlay","myHealAbsorb","myHealAbsorbLeftShadow",
+    "myHealAbsorbRightShadow","overAbsorbGlow","overHealAbsorbGlow"}
+npcHealth.extraAudit=setmetatable({},{__mode="k"})
+npcHealth.diffArt={"playerLevelDiffText","playerLevelDiffIcon","highLevelTexture"}
+npcHealth.classicArt={"LevelText","HighLevelTexture"}
+function npcHealth.parts(plate,stock,visit,membershipOnly,extended)
     -- Exact pinned native XML: stock name is a distinct sibling of the
     -- HealthBarsContainer and PlayerLevelDiffFrame. Never mute the plate,
     -- stock name, raid/quest/soft cursor or arbitrary foreign child here.
@@ -1855,10 +1876,17 @@ function npcHealth.parts(plate,stock,visit)
     local function attached(part,parent)
         return type(part)=="table" and part~=name and safe(npcHealth.read(part,"GetParent"),part)==parent
     end
-    local function texture(part,parent,ignoreOnly)
-        if attached(part,parent) and safe(npcHealth.read(part,"GetObjectType"),part)=="Texture"
-            and (not ignoreOnly or safe(npcHealth.read(part,"IsIgnoringParentAlpha"),part)==true)
-            and cursorEditable(part,true) and visit(part) then return part end
+    local function art(part,parent,independentOnly,expectedKind,extra)
+        -- Membership callers only compare a known leased region. Do not
+        -- inspect every unrelated leaf's methods during restore/recycle.
+        if membershipOnly and not visit(part) then return end
+        if not attached(part,parent) or not cursorEditable(part,true) then return end
+        -- Ordinary parent-following pieces need no type check, observer,
+        -- alpha read or own write during the fast repeated style audit.
+        if independentOnly and not membershipOnly
+            and safe(npcHealth.read(part,"IsIgnoringParentAlpha"),part)~=true then return end
+        if safe(npcHealth.read(part,"GetObjectType"),part)~=expectedKind then return end
+        if membershipOnly or visit(part,independentOnly,extra) then return part end
     end
     local group=npcHealth.read(stock,"HealthBarsContainer")
     if attached(group,stock) then
@@ -1869,14 +1897,21 @@ function npcHealth.parts(plate,stock,visit)
         local bar=npcHealth.read(group,"healthBar")
         if attached(bar,group) then
             if cursorEditable(bar) and visit(bar) then return bar end
-            local found=texture(npcHealth.read(stock,"selectionHighlight"),bar,false)
+            local found=art(npcHealth.read(stock,"selectionHighlight"),bar,false,"Texture")
             if found then return found end
             -- Pinned native XML exposes these exact health-art textures.
             -- Independently suppress only an explicitly ignore-parent-alpha
             -- piece; ordinary parent-following art needs no additional lease.
-            for _,key in ipairs({"barTexture","bgTexture","selectedBorder"})do
-                found=texture(npcHealth.read(bar,key),bar,true)
+            for _,key in ipairs(npcHealth.barArt)do
+                found=art(npcHealth.read(bar,key),bar,true,"Texture")
                 if found then return found end
+            end
+            if membershipOnly or extended then
+                for _,key in ipairs(npcHealth.extraBarArt)do
+                    local kind=(key=="Text" or key=="LeftText" or key=="RightText") and "FontString" or "Texture"
+                    found=art(npcHealth.read(bar,key),bar,true,kind,true)
+                    if found then return found end
+                end
             end
         end
     end
@@ -1886,16 +1921,23 @@ function npcHealth.parts(plate,stock,visit)
         local level=npcHealth.read(stock,key)
         if attached(level,stock) then
             if cursorEditable(level) and visit(level) then return level end
-            local children=key=="LevelFrame" and {"LevelText","HighLevelTexture"}
-                or {"playerLevelDiffText","playerLevelDiffIcon","highLevelTexture"}
+            local children=key=="LevelFrame" and npcHealth.classicArt or npcHealth.diffArt
             for _,childKey in ipairs(children)do
                 local child=npcHealth.read(level,childKey)
                 if attached(child,level) and cursorEditable(child,true) and visit(child) then return child end
             end
+            if key=="PlayerLevelDiffFrame" and (membershipOnly or extended) then
+                -- The level badge has a separate target/focus outline.
+                -- Mask it only with positive independent art evidence.
+                local found=art(npcHealth.read(level,"selectedBorder"),level,true,"Texture",true)
+                if found then return found end
+            end
         end
     end
 end
-function npcHealth.npc(token,plate,guid)
+-- Identity-only admission is used to schedule a checked observation
+-- when the camera transition precedes native visibility. It never writes.
+function npcHealth.identity(token,plate,guid)
     return npcHealth.active() and combatKnown()
         and type(guid)=="string" and guid:match("^Creature%-")~=nil
         and safe(UnitGUID,token)==guid and safe(UnitExists,token)==true
@@ -1903,7 +1945,9 @@ function npcHealth.npc(token,plate,guid)
         and safe(UnitCanAttack,"player",token)==false and safe(UnitIsFriend,"player",token)==true
         and safe(UnitIsDeadOrGhost,token)==false and safe(UnitIsDead,token)==false
         and safe(C_NamePlate.GetNamePlateForUnit,token,false)==plate and stockBindingState(plate,token)==true
-        and safe(plate.IsVisible,plate)==true
+end
+function npcHealth.npc(token,plate,guid)
+    return npcHealth.identity(token,plate,guid) and safe(npcHealth.read(plate,"IsVisible"),plate)==true
 end
 function npcHealth.same(row,region)
     local plate,known=cursorPlate(row.token)
@@ -1915,7 +1959,7 @@ function npcHealth.same(row,region)
         local read,stock=cursorMember(plate,"UnitFrame")
         if binding==false or read and stock~=nil and stock~=row.stock then return false end
         if binding==true and read and stock==row.stock
-            and npcHealth.parts(plate,row.stock,function(part)return part==region end)==region then return true end
+            and npcHealth.parts(plate,row.stock,function(part)return part==region end,true)==region then return true end
     end
 end
 function npcHealth.setAlpha(region,value)
@@ -1965,7 +2009,7 @@ function npcHealth.clearReceipt(plate,stock,token,guid)
         if not npcHealth.exact(parent,stock,nil,receipt.method) then return end
         for region,row in pairs(npcHealth.leases)do
             if row.stock==stock and row.plate==parent and row.clear==receipt
-                and npcHealth.parts(parent,stock,function(part)return part==region end)==region then
+                and npcHealth.parts(parent,stock,function(part)return part==region end,true)==region then
                 npcHealth.release(region,row,true)
             end
         end
@@ -2017,7 +2061,7 @@ function npcHealth.hook(region,stock)
         end
     end
 end
-function npcHealth.hold(region,plate,stock,token,guid,clear)
+function npcHealth.hold(region,plate,stock,token,guid,clear,independentOnly,extra)
     if mutedStock[region] then return end -- let existing legacy lease retire first
     local old=npcHealth.leases[region]
     if old and (old.guid~=guid or old.plate~=plate or old.stock~=stock or old.token~=token) then
@@ -2037,12 +2081,21 @@ function npcHealth.hold(region,plate,stock,token,guid,clear)
     if (not old or a~=0 or not witness or not witness.observed)
         and (npcHealth.clears[stock]~=clear or not npcHealth.npc(token,plate,guid)
             or not npcHealth.exact(plate,stock,token,clear.method)) then return true end
+    -- The observer's same-alpha self-test may reparent/replace a
+    -- particular stock leaf without changing the NPC or the UnitFrame.
+    -- The exact named part must still be current before zero is written.
+    if (not old or a~=0 or not witness or not witness.observed)
+        and (npcHealth.parts(plate,stock,function(part)return part==region end,true)~=region
+            or independentOnly and safe(npcHealth.read(region,"IsIgnoringParentAlpha"),region)~=true) then
+        if old then npcHealth.release(region,old) end
+        return
+    end
     if not witness then
         if old then npcHealth.release(region,old) end
         return
     end
     local row=old or {plate=plate,stock=stock,token=token,guid=guid,alpha=a}
-    row.clear=clear;row.releasing,row.retryAt,row.retryStart,row.retryDelay=nil,nil,nil,nil
+    row.clear=clear;row.extra=extra==true;row.releasing,row.retryAt,row.retryStart,row.retryDelay=nil,nil,nil,nil
     if old and a~=0 then row.alpha=a end
     npcHealth.leases[region]=row
     if a~=0 or not witness.observed then
@@ -2064,14 +2117,32 @@ function npcHealth.scan(plate,token,guid,seen)
     if not npcHealth.npc(token,plate,guid) then return true end
     local clear=npcHealth.clearReceipt(plate,stock,token,guid)
     if clear then
-        npcHealth.parts(plate,stock,function(region)
-            seen[region]=true;return npcHealth.hold(region,plate,stock,token,guid,clear)
-        end)
+        local now=safe(GetTime)
+        local known=type(now)=="number" and now==now and now>=0 and now<math.huge
+        local audit=npcHealth.extraAudit[stock]
+        local extended=not audit or audit.clear~=clear or audit.plate~=plate or audit.token~=token or audit.guid~=guid
+            or known and (not audit.at or now<audit.at or now>=audit.nextAt)
+        if extended then
+            local offset=(tonumber(token:match("%d+$")) or 0)%8
+            npcHealth.extraAudit[stock]={clear=clear,plate=plate,token=token,guid=guid,
+                at=known and now or nil,nextAt=known and now+.85+offset*.1 or nil}
+        else
+            -- Keep only validated supplemental leases on this exact
+            -- stock owner between metadata audits. Ordinary core bar/
+            -- badge paths still run at their existing cadence.
+            seen[stock]=clear
+        end
+        npcHealth.parts(plate,stock,function(region,independentOnly,extra)
+            seen[region]=true;return npcHealth.hold(region,plate,stock,token,guid,clear,independentOnly,extra)
+        end,false,extended)
     end
     return true
 end
 function npcHealth.finish(seen)
-    for region,row in pairs(npcHealth.leases)do if not seen[region] then npcHealth.release(region,row) end end
+    for region,row in pairs(npcHealth.leases)do
+        local deferred=row.extra and not row.releasing and seen[row.stock]==row.clear and row.clear.token==row.token and row.clear.guid==row.guid
+        if not seen[region] and not deferred then npcHealth.release(region,row) end
+    end
 end
 function npcHealth.releaseToken(token)
     for region,row in pairs(npcHealth.leases)do
@@ -2086,7 +2157,8 @@ function npcHealth.stable()
         if row.releasing then
             if type(now)~="number" or not row.retryAt or now<row.retryStart or now>=row.retryAt then return false end
         elseif not entry or entry.plate~=row.plate or entry.guid~=row.guid
-            or not witness or not witness.accepted or not witness.observed or npcHealth.alpha(region)~=0 then return false end
+            or not witness or not witness.accepted or not witness.observed
+            or not row.extra and npcHealth.alpha(region)~=0 then return false end
     end
     return true
 end
@@ -2806,8 +2878,8 @@ local function syncCompactNames()
             local friendly=attack==false or attack==0 or type(reaction)=="number" and reaction>=5
                 or attack==nil and safe(UnitIsFriend,"player",token)==true
             local stock=field(e.plate,"UnitFrame")
-            local editable=not combat or friendly and safe(e.plate.IsProtected,e.plate)~=true
-                and (not stock or safe(stock.IsProtected,stock)~=true)
+            local editable=not combat or friendly and npcHealth.optional(e.plate,"IsProtected",false)
+                and (not stock or npcHealth.optional(stock,"IsProtected",false))
             local nativeDriver=NamePlateDriverFrame
             local exactCurrent=type(nativeDriver)=="table" and plain(nativeDriver)
                 and field(e.plate,"driverFrame")==nativeDriver and field(e.plate,"unitFrameTemplate")=="NamePlateUnitFrameTemplate"
@@ -2818,7 +2890,7 @@ local function syncCompactNames()
             local npc,guid
             if editable and safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate
                 and stockBindingState(e.plate,token)==true
-                and safe(e.plate.IsForbidden,e.plate)==false and safe(e.plate.IsVisible,e.plate)~=false then
+                and safe(npcHealth.read(e.plate,"IsForbidden"),e.plate)==false and npcHealth.optional(e.plate,"IsVisible",true) then
                 npc,guid=isNPC(token,true)
             end
             if npc and (type(e.guid)~="string" or type(guid)=="string") then
@@ -2979,15 +3051,15 @@ local function fastCompactNames()
         local state=e.fastCompact
         if not state or state.size~=size or safe(C_NamePlate.GetNamePlateForUnit,token,false)~=e.plate
             or stockBindingState(e.plate,token)~=true
-            or safe(e.plate.IsForbidden,e.plate)~=false
-            or type(e.plate.IsVisible)=="function" and safe(e.plate.IsVisible,e.plate)~=true
-            or type(e.plate.IsProtected)=="function" and safe(e.plate.IsProtected,e.plate)~=false then return false end
+            or safe(npcHealth.read(e.plate,"IsForbidden"),e.plate)~=false
+            or not npcHealth.optional(e.plate,"IsVisible",true)
+            or not npcHealth.optional(e.plate,"IsProtected",false) then return false end
         for _,key in ipairs(compactRefFields)do
             local ok,ref=pcall(function()return e.plate[key]end)
             if not ok or not plain(ref) or ref~=state.refs[key] then return false end
         end
         local stock=state.refs.UnitFrame
-        if stock and type(stock.IsProtected)=="function" and safe(stock.IsProtected,stock)~=false then return false end
+        if stock and not npcHealth.optional(stock,"IsProtected",false) then return false end
         local npc,guid=isNPC(token,true)
         if not npc or guid~=state.guid then return false end
         local attack=safe(UnitCanAttack,"player",token)
@@ -3091,7 +3163,7 @@ end
 local function update(token)
     if not (active() or npcHealth.active()) or not tokenOK(token) then return false end
     local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
-    if not plate or safe(plate.IsForbidden,plate)~=false or plate.IsVisible and safe(plate.IsVisible,plate)~=true
+    if not plate or safe(npcHealth.read(plate,"IsForbidden"),plate)~=false or not npcHealth.optional(plate,"IsVisible",true)
         or stockBindingState(plate,token)~=true then return false end
     -- Evict a previous pool owner before classification, even when the
     -- replacement is not a vendor. Also invalidate that owner's retries.
@@ -3152,6 +3224,51 @@ local function observeMerchant()
         if creatureID(safe(UnitGUID,token))==id then update(token) end
     end
 end
+-- A native plate may remain assigned behind the camera after the ADD
+-- retries expire. The stock unit frame receives this documented per-unit
+-- camera transition without a new ADD. Observe only that exact ordinary
+-- friendly NPC, never a census or a protected/opaque surface.
+local cameraRecoveries={}
+function npcHealth.camera(token,behind)
+    if not tokenOK(token) or not plain(behind) then return end
+    if behind==true then cameraRecoveries[token]=nil;return end
+    if behind~=false or not npcHealth.active() then return end
+    local plate,known=cursorPlate(token)
+    local driver=NamePlateDriverFrame
+    local function currentNative()
+        local currentDriver=NamePlateDriverFrame
+        return plain(driver) and type(driver)=="table" and plain(currentDriver) and driver==currentDriver
+            and cursorEditable(plate) and npcHealth.read(plate,"driverFrame")==driver
+            and npcHealth.read(plate,"unitFrameTemplate")=="NamePlateUnitFrameTemplate"
+    end
+    if not known or not plate or not currentNative() then return end
+    local stock=npcHealth.read(plate,"UnitFrame")
+    local guid=safe(UnitGUID,token)
+    if not cursorEditable(stock) or safe(npcHealth.read(stock,"GetParent"),stock)~=plate
+        or not npcHealth.identity(token,plate,guid) then return end
+    local function already()
+        local row=nameEntries[token]
+        return row and row.plate==plate and row.guid==guid
+    end
+    if already() then return end
+    local visible=safe(npcHealth.read(plate,"IsVisible"),plate)
+    if visible==true then cameraRecoveries[token]=nil;update(token);return end
+    if visible~=false or cameraRecoveries[token] then return end
+    local receipt={epoch=epochs[token],db=AT.db,char=AT.char}
+    cameraRecoveries[token]=receipt
+    -- Synchronous native event delivery can precede the visible layout.
+    -- One delayed observation, still tied to this exact owner and receipt.
+    if not nativeAfter(.15,function()
+        if cameraRecoveries[token]~=receipt then return end
+        cameraRecoveries[token]=nil
+        if epochs[token]~=receipt.epoch or AT.db~=receipt.db or AT.char~=receipt.char or already()
+            or npcHealth.read(plate,"UnitFrame")~=stock or not currentNative()
+            or not cursorEditable(stock) or safe(npcHealth.read(stock,"GetParent"),stock)~=plate
+            or not npcHealth.identity(token,plate,guid)
+            or safe(npcHealth.read(plate,"IsVisible"),plate)~=true then return end
+        update(token)
+    end) then cameraRecoveries[token]=nil end
+end
 -- Queue only an observation of a positively identified friendly NPC
 -- while its native pool binding is still ordinary and incomplete. The
 -- exact owner/surface gates below update() still authorize every write.
@@ -3183,6 +3300,71 @@ function npcHealth.pending(token)
     end
     return stockBindingState(p,token)~=true
 end
+-- Native unit-added is the bounded observation authority, not authority
+-- to write. A cold public map or identity may outlast the initial two
+-- retries even when the native driver has already attached the child.
+function npcHealth.admissionReceipt(token)
+    local now=safe(GetTime)
+    if type(now)~="number" or now~=now or now<0 or now>=math.huge then return end
+    local p,known=cursorPlate(token)
+    local g=safe(UnitGUID,token)
+    return {db=AT.db,owner=AT.char,plate=known and p or nil,started=now,expires=now+12,
+        guid=type(g)=="string" and g~="" and g or nil}
+end
+function npcHealth.admissionExpired(receipt,now)
+    return AT.db~=receipt.db or AT.char~=receipt.owner or not npcHealth.active()
+        or type(now)=="number" and (now<receipt.started or now>=receipt.expires)
+end
+function npcHealth.pruneAdmissions()
+    if not next(npcHealth.admissions) then return end
+    local now=safe(GetTime)
+    for token,row in pairs(npcHealth.admissions)do
+        if epochs[token]~=row.generation or npcHealth.admissionExpired(row,now) then npcHealth.admissions[token]=nil end
+    end
+end
+function npcHealth.admissionState(token,receipt)
+    if npcHealth.admissionExpired(receipt,safe(GetTime)) then return end
+    local guid=safe(UnitGUID,token)
+    if type(guid)=="string" and guid~="" then
+        if not guid:match("^Creature%-") or receipt.guid and receipt.guid~=guid then return end
+        receipt.guid=guid
+    end
+    if safe(UnitIsPlayer,token)==true or safe(UnitPlayerControlled,token)==true
+        or safe(UnitCanAttack,"player",token)==true or safe(UnitIsDeadOrGhost,token)==true
+        or safe(UnitIsDead,token)==true then return end
+    local p,known=cursorPlate(token)
+    if not known or not p then return "waiting" end
+    if receipt.plate and receipt.plate~=p then return end
+    receipt.plate=p
+    if safe(npcHealth.read(p,"IsForbidden"),p)==true or safe(npcHealth.read(p,"IsProtected"),p)==true then return end
+    if not cursorEditable(p) then return "waiting" end
+    local driverOK,driver=cursorMember(p,"driverFrame")
+    local templateOK,template=cursorMember(p,"unitFrameTemplate")
+    if not driverOK or not templateOK then return "waiting" end
+    local currentDriver=NamePlateDriverFrame
+    if not plain(currentDriver) or type(currentDriver)~="table" then return "waiting" end
+    if driver~=currentDriver or template~="NamePlateUnitFrameTemplate" then return end
+    local getOK,get=cursorMember(p,"GetUnit")
+    local originalOK,original=cursorMember(NamePlateBaseMixin,"GetUnit")
+    if not getOK or not originalOK or type(original)~="function" then return "waiting" end
+    if get~=nil and get~=original then return end
+    if get then
+        local ok,u=pcall(get,p)
+        if not ok or not plain(u) then return "waiting" end
+        if u~=nil and u~=token then return end
+    end
+    local childOK,child=cursorMember(p,"UnitFrame")
+    if not childOK then return "waiting" end
+    if child~=nil then
+        if not cursorEditable(child) then return "waiting" end
+        if safe(npcHealth.read(child,"GetParent"),child)~=p then return end
+        local unitOK,u=cursorMember(child,"unit")
+        if not unitOK then return "waiting" end
+        if u~=nil and u~=token then return end
+    end
+    if npcHealth.npc(token,p,guid) then return "ready" end
+    return "waiting"
+end
 local function added(token)
     if not tokenOK(token) then return end
     clear(token)
@@ -3199,30 +3381,39 @@ local function added(token)
     end
     local generation=epochs[token]
     update(token)
-    if C_Timer and C_Timer.After then
-        nativeAfter(.35,function()
-            if epochs[token]~=generation or not (active() or npcHealth.active()) then return end
-            if not update(token) and overlays[token] then clear(token);return end
-            nativeAfter(1,function()
-                if epochs[token]~=generation or not (active() or npcHealth.active()) then return end
-                update(token)
-                -- A visible pooled native NPC can be acquired after both
-                -- ordinary retries. Two bounded, generation-owned checks
-                -- recover that cold binding without polling the census.
-                if npcHealth.active() and not nameEntries[token] and npcHealth.pending(token) then
-                    nativeAfter(1.5,function()
-                        if epochs[token]~=generation or not npcHealth.active() then return end
-                        update(token)
-                        if not nameEntries[token] and npcHealth.pending(token) then
-                            nativeAfter(3,function()
-                                if epochs[token]==generation and npcHealth.active() then update(token) end
-                            end)
-                        end
-                    end)
-                end
-            end)
-        end)
+    local admission=npcHealth.active() and not nameEntries[token] and npcHealth.admissionReceipt(token)
+    local function retireAdmission()
+        if npcHealth.admissions[token]==admission then npcHealth.admissions[token]=nil end
     end
+    if admission then admission.generation=generation;npcHealth.admissions[token]=admission end
+    if C_Timer and C_Timer.After then
+        if not nativeAfter(.35,function()
+            if epochs[token]~=generation or not (active() or npcHealth.active())
+                or admission and (AT.db~=admission.db or AT.char~=admission.owner) then retireAdmission();return end
+            if not update(token) and overlays[token] then clear(token);return end
+            if nameEntries[token] then retireAdmission() end
+            if not nativeAfter(1,function()
+                if epochs[token]~=generation or not (active() or npcHealth.active())
+                or admission and (AT.db~=admission.db or AT.char~=admission.owner) then retireAdmission();return end
+                update(token)
+                -- A bounded late observation belongs to the original
+                -- token generation, frame/GUID and settings owner. It never
+                -- invokes update() from a cold, opaque or contradictory owner.
+                if not admission or nameEntries[token] then retireAdmission();return end
+                local function current()
+                    return epochs[token]==generation and npcHealth.admissions[token]==admission and not nameEntries[token]
+                        and npcHealth.admissionState(token,admission)
+                end
+                local function retry(stage)
+                    local status=current()
+                    if status=="ready" then update(token);retireAdmission();return end
+                    if status~="waiting" or stage>3 then retireAdmission();return end
+                    if not nativeAfter(stage==1 and 1.5 or 3,function()retry(stage+1)end) then retireAdmission() end
+                end
+                retry(1)
+            end) then retireAdmission() end
+        end) then retireAdmission() end
+    else retireAdmission() end
 end
 -- Vendor art is parented to UIParent, not the recycled native plate.
 -- An old token/plate may outlive a missed removal event, so revalidate
@@ -3233,8 +3424,8 @@ local function reconcileVendorOverlays(force)
     local combat=safe(InCombatLockdown)
     for token,entry in pairs(overlays) do
         local plate=safe(C_NamePlate and C_NamePlate.GetNamePlateForUnit,token)
-        local visible=plate and safe(plate.IsForbidden,plate)==false
-            and (not plate.IsVisible or safe(plate.IsVisible,plate)==true)
+        local visible=plate and safe(npcHealth.read(plate,"IsForbidden"),plate)==false
+            and npcHealth.optional(plate,"IsVisible",true)
             and safe(UnitExists,token)~=false
         local binding=visible and stockBindingState(plate,token)
         local guid=visible and binding==true and safe(UnitGUID,token)
@@ -3286,11 +3477,18 @@ function AT.RefreshVendorIconSizes()
     reconcileVendorOverlays(true)
 end
 function AT.RefreshVendorIcons()
+    cameraRecoveries={}
     rearmClickSetup()
     watchStockQuestCursor()
     syncAvailability()
     if queueQuestCursor then queueQuestCursor() end
-    for token in pairs(epochs) do clear(token) end
+    npcHealth.extraAudit=setmetatable({},{__mode="k"})
+    npcHealth.pruneAdmissions()
+    for token in pairs(epochs) do
+        local pending=npcHealth.admissions[token]
+        if not pending or pending.generation~=epochs[token] or not npcHealth.active()
+            or pending.db~=AT.db or pending.owner~=AT.char or nameEntries[token] or overlays[token] then clear(token) end
+    end
     syncVendorEvents()
     if not (active() or npcHealth.active()) or not C_NamePlate then
         syncCompactNames()
@@ -3303,7 +3501,7 @@ function AT.RefreshVendorIcons()
     local list=safe(C_NamePlate.GetNamePlates)
     if type(list)~="table" then return end
     for _,plate in ipairs(list) do
-        if plain(plate) and plate and safe(plate.IsForbidden,plate)==false then
+        if plain(plate) and plate and safe(npcHealth.read(plate,"IsForbidden"),plate)==false then
             -- The stock plate GetUnit method exposes the live token even
             -- when legacy Lua fields are omitted or retained by a recycled
             -- frame. Validate each candidate independently so a stale
@@ -3383,7 +3581,7 @@ local function clickUnit(entry,token)
     if not entry or entry.token~=token or not entry.guid or not active()
         or safe(C_NamePlate.GetNamePlateForUnit,token)~=entry.plate
         or stockBindingState(entry.plate,token)~=true
-        or safe(entry.plate.IsForbidden,entry.plate)~=false then return end
+        or safe(npcHealth.read(entry.plate,"IsForbidden"),entry.plate)~=false then return end
     local npc,guid=isNPC(token)
     return npc and guid==entry.guid and token or nil
 end
@@ -3603,9 +3801,15 @@ function AT.InitVendorIcons()
         elapsed=0
         reconcileVendorOverlays(false)
     end
-    eventFrame:SetScript("OnEvent",function(_,event,token)
-        if event=="NAME_PLATE_UNIT_ADDED" then added(token);observeAddedQuestCursor(token)
+    eventFrame:SetScript("OnEvent",function(_,event,token,behind)
+        if event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_REGEN_ENABLED" or event=="ZONE_CHANGED_NEW_AREA" then npcHealth.pruneAdmissions() end
+        if event=="NAME_PLATE_UNIT_ADDED" then
+            if tokenOK(token) then cameraRecoveries[token]=nil end
+            added(token);observeAddedQuestCursor(token)
+        elseif event=="NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED" then
+            npcHealth.camera(token,behind)
         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then
+            cameraRecoveries[token]=nil
             if pendingInteraction and pendingInteraction.unit==token then cancelInteraction(pendingInteraction);syncVendorEvents() end
             if pendingFriend and pendingFriend.unit==token then cancelInteraction(pendingFriend);syncVendorEvents() end
             for icon,r in pairs(questCursorReceipts) do if r.unit==token then questCursorReceipts[icon]=nil end end
@@ -3632,6 +3836,16 @@ function AT.InitVendorIcons()
                     end
                 end
             end
+        elseif event=="UNIT_FACTION" and tokenOK(token) then
+            -- The native unit-frame changes faction in place, not via a
+            -- new nameplate-added event. Only reconcile the exact exposed
+            -- affected unit. Hostile/unknown events never grant a lease.
+            local p,known=cursorPlate(token)
+            local guid=safe(UnitGUID,token)
+            if known and p and npcHealth.npc(token,p,guid) then
+                if not nameEntries[token] then update(token) end
+                syncCompactNames();syncVendorPoll()
+            elseif nameEntries[token] then syncCompactNames();syncVendorPoll() end
         elseif event=="MERCHANT_SHOW" then observeMerchant()
         elseif event=="PLAYER_REGEN_ENABLED" then
             questCursorGeneration=questCursorGeneration+1
@@ -3665,7 +3879,7 @@ function AT.InitVendorIcons()
             if not checked then state="Vendor Icons is off"
             elseif not compactActive() then state="disabled here"
             elseif not plate then state="no nameplate for the current target"
-            elseif safe(plate.IsForbidden,plate)~=false then state="target nameplate is restricted"
+            elseif safe(npcHealth.read(plate,"IsForbidden"),plate)~=false then state="target nameplate is restricted"
             elseif targetName=="" then state="target name is unreadable"
             else
                 local e={plate=plate,labelName=targetName}

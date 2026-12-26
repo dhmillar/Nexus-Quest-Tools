@@ -166,11 +166,24 @@ local function enemyArea()
     local inside,kind=call(IsInInstance)
     return inside==false or (inside==true and (kind=="pvp" or kind=="arena"))
 end
+-- A native frame's member lookup can be refused before its method is
+-- invoked. Keep the protected lookup separate from the protected call so
+-- a withheld method cannot abort the census or authorize another frame.
+-- A shared accessor avoids allocating a closure per plate/poll.
+local function readMember(object,key) return object[key] end
+local function framePredicate(object,key,expected,allowAbsent)
+    local ok,method=pcall(readMember,object,key)
+    if not ok or not plain(method) then return false end
+    if method==nil then return allowAbsent==true end
+    return type(method)=="function" and safe(method,object)==expected
+end
 local function modifiable(plate)
-    return plain(plate) and type(plate)=="table" and safe(plate.IsForbidden,plate)==false
+    return plain(plate) and type(plate)=="table"
+        and framePredicate(plate,"IsForbidden",false,false)
+        and framePredicate(plate,"CanBeAccessedInContext",true,true)
 end
 local function available(plate)
-    return modifiable(plate) and (not plate.IsVisible or safe(plate.IsVisible,plate)==true)
+    return modifiable(plate) and framePredicate(plate,"IsVisible",true,true)
 end
 -- Current stock native plate identity must agree with Blizzard's exact
 -- driver/template and authoritative NamePlateBaseMixin.GetUnit. Legacy
@@ -479,10 +492,10 @@ end
 local applying
 local function regionWritable(plate,region)
     return modifiable(plate) and plain(region) and type(region)=="table"
-        and (not region.IsForbidden or safe(region.IsForbidden,region)==false)
-        and (not region.IsProtected or safe(region.IsProtected,region)==false)
-        and (not region.CanBeAccessedInContext or safe(region.CanBeAccessedInContext,region)==true)
-        and (not plate.CanBeAccessedInContext or safe(plate.CanBeAccessedInContext,plate)==true)
+        and framePredicate(region,"IsForbidden",false,true)
+        and framePredicate(region,"IsProtected",false,true)
+        and framePredicate(region,"CanBeAccessedInContext",true,true)
+        and framePredicate(plate,"CanBeAccessedInContext",true,true)
 end
 local friendlyPrimaryFields={"UnitFrame","unitFramePlater","unitFrame","healthBar","HealthBar"}
 local function stockFriendlyWritable(plate)
@@ -516,7 +529,7 @@ end
 local restoreDirectFields={"UnitFrame","unitFramePlater","unitFrame","ActorNameSpecial","ActorTitleSpecial","unitName","healthBar","HealthBar","nameText","castBar"}
 local function restoreAttachment(region,plate)
     if not plain(region) or not plain(plate)
-        or plate.CanBeAccessedInContext and safe(plate.CanBeAccessedInContext,plate)~=true then return end
+        or not framePredicate(plate,"CanBeAccessedInContext",true,true) then return end
     for _,k in ipairs(restoreDirectFields)do
         local ok,part=pcall(function()return plate[k]end)
         if ok and plain(part) and part==region then return true end
