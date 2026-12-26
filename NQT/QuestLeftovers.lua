@@ -13,6 +13,7 @@ local function call(fn,...)
 end
 local pending, active, completeLog, scanned={}, {}, false, false
 local scanOwner
+local purposes
 local badgeObserverCurrent
 local visibleButtons, layoutHooks=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k"})
 local badgeLayout=setmetatable({},{__mode="k"})
@@ -149,7 +150,8 @@ function AT.GetLeftoverQuestBagHint(bag,slot)
         or not isa(bag,"number") or bag<0 or bag>(NUM_BAG_SLOTS or 4) or bag%1~=0 or not id(slot) then return end
     local item=call(C_Container.GetContainerItemID,bag,slot)
     if not id(item) or active[item] or item==3898
-        or AT.ForeverProtectedQuestItems and AT.ForeverProtectedQuestItems[item] then return end
+        or AT.ForeverProtectedQuestItems and AT.ForeverProtectedQuestItems[item]
+        or purposes and purposes[item] and purposes[item].functional then return end
     if not inactiveBagQuestInfo(bag,slot) then return end
     local ledger=AT.char.leftoverQuestTurnins
     local quest=isa(ledger,"table") and ledger[item]
@@ -212,23 +214,106 @@ local verifiedQuestRefs={
 }
 local bagQuestLinks
 local questItemBackdrops=setmetatable({},{__mode="k"})
-local function showQuestItemBackdrop(tip)
-    local texture=questItemBackdrops[tip]
-    if not texture and type(tip.CreateTexture)=="function" and type(tip.HookScript)=="function" then
-        local function hide()
-            if texture then texture:Hide() end
-        end
-        local clears=pcall(tip.HookScript,tip,"OnTooltipCleared",hide)
-        local closes=pcall(tip.HookScript,tip,"OnHide",hide)
-        if clears and closes then
-            texture=tip:CreateTexture(nil,"BACKGROUND",nil,-7)
-            texture:SetPoint("TOPLEFT",tip,"TOPLEFT",3,-3)
-            texture:SetPoint("BOTTOMRIGHT",tip,"BOTTOMRIGHT",-3,3)
-            texture:SetColorTexture(.035,.027,.022,.98)
-            questItemBackdrops[tip]=texture
-        end
+local function backdropWrite(fn,...)
+    if not isa(fn,"function") then return false end
+    local ok,result=pcall(fn,...)
+    return ok and clean(result) and (result==nil or result==true)
+end
+local function backdropShown(texture)
+    local shown=call(texture.IsShown,texture)
+    if isa(shown,"boolean") then return shown end
+end
+local function hideQuestItemBackdrop(state)
+    local texture=state.texture
+    -- An unreadable own visibility is not treated as a positive receipt.
+    if texture and backdropShown(texture)~=false then backdropWrite(texture.Hide,texture) end
+end
+local function backdropClock()
+    local now=call(GetTime)
+    if isa(now,"number") and now>=0 and now<math.huge then return now end
+end
+-- Install each native lifecycle listener separately. A refused second
+-- listener must not accumulate the already accepted first one every hover.
+local function backdropListener(tip,state,event)
+    local receipt=state[event]
+    if receipt and receipt.accepted then return true end
+    local provider=tip.HookScript
+    if not isa(provider,"function") then return false end
+    if not receipt or not rawequal(receipt.provider,provider) then
+        receipt={provider=provider,attempts=0};state[event]=receipt
     end
-    if texture then texture:Show() end
+    -- A rejected native call can have partially installed its callback.
+    -- Bound retries on the same provider and ignore unaccepted callbacks.
+    if receipt.attempts>=3 then return false end
+    receipt.attempts=receipt.attempts+1
+    local ticket={};receipt.ticket=ticket
+    local accepted=backdropWrite(provider,tip,event,function()
+        if state[event]==receipt and receipt.accepted and receipt.ticket==ticket then
+            pcall(hideQuestItemBackdrop,state)
+        end
+    end)
+    receipt.accepted=accepted
+    return accepted
+end
+local function showQuestItemBackdrop(tip)
+    local state=questItemBackdrops[tip]
+    if not state then state={};questItemBackdrops[tip]=state end
+    if not backdropListener(tip,state,"OnTooltipCleared")
+        or not backdropListener(tip,state,"OnHide") then return end
+    if not state.texture then
+        local provider=tip.CreateTexture
+        if not isa(provider,"function") then return end
+        if not rawequal(state.allocator,provider) then state.allocator=provider;state.allocations=0 end
+        if state.allocations>=3 then return end
+        state.allocations=state.allocations+1
+        local texture=call(provider,tip,nil,"BACKGROUND",nil,-7)
+        if not clean(texture) or not texture then return end
+        -- Retain the exact owned region before any fallible layout call.
+        state.texture=texture
+    end
+    local texture=state.texture
+    if not state.ready then
+        local now=backdropClock()
+        if state.retryBlocked and not now or state.retryAt and (not now
+            or now>=state.retryStart and now<state.retryAt) then return end
+        hideQuestItemBackdrop(state)
+        if backdropShown(texture)==false and backdropWrite(texture.ClearAllPoints,texture)
+            and backdropWrite(texture.SetPoint,texture,"TOPLEFT",tip,"TOPLEFT",3,-3)
+            and backdropWrite(texture.SetPoint,texture,"BOTTOMRIGHT",tip,"BOTTOMRIGHT",-3,3)
+            and backdropWrite(texture.SetColorTexture,texture,.035,.027,.022,.98) then
+            -- Native Texture anchoring exposes exact ordinary geometry.
+            -- Legacy mocks/regions may omit both read methods, but an
+            -- explicitly refused, partial or opaque read is not success.
+            local point,count=texture.GetPoint,texture.GetNumPoints
+            if clean(point) and clean(count) then
+                if point==nil and count==nil then state.ready=true
+                elseif isa(point,"function") and isa(count,"function") then
+                    local n=call(count,texture)
+                    if isa(n,"number") and n==2 then
+                        local ready=true
+                        for i,edge in ipairs({"TOPLEFT","BOTTOMRIGHT"}) do
+                            local a,parent,b,x,y=call(point,texture,i)
+                            local offset=i==1 and 3 or -3
+                            ready=ready and clean(a) and clean(parent) and clean(b) and clean(x) and clean(y)
+                                and a==edge and parent==tip and b==edge and x==offset and y==-offset
+                        end
+                        state.ready=ready
+                    end
+                end
+            end
+        end
+        if not state.ready then
+            state.retryDelay=math.min(2,(state.retryDelay or .1)*2)
+            state.retryBlocked=not now
+            state.retryStart=now
+            state.retryAt=now and now+state.retryDelay
+            return
+        end
+        state.retryAt,state.retryStart,state.retryDelay,state.retryBlocked=nil,nil,nil,nil
+    end
+    local shown=backdropShown(texture)
+    if shown==false then backdropWrite(texture.Show,texture)
+    elseif shown==nil then hideQuestItemBackdrop(state) end
 end
 
 -- Positive purpose records only. No record asserts that an item has no
@@ -241,7 +326,7 @@ end
 -- https://www.wowhead.com/forever/quest=78143/secrets-of-the-dreamers
 -- https://www.wowhead.com/forever/item=270312/translated-tale-of-ilalai
 -- https://www.wowhead.com/forever/item=272124/translated-tale-of-ilalai
-local purposes={
+purposes={
     [11107]={qid=3845,role=2,text="Contains the items needed for It's a Secret to Everybody."},
     [209846]={qid=78143,role=3,text="Library book turned in for Secrets of the Dreamers."},
     [9241]={qid=2770,text="Used at the altar atop Jintha'Alor to make the Mallet of Zul'Farrak.",functional=true,mallet=true},
@@ -327,6 +412,91 @@ local function loreCanBeReplaced(bag,slot,item,purpose,info,rows,origins,direct)
     return count==total and sameBagItem(bag,slot,item) and field(current,"isQuestItem")==false
         and field(current,"isActive")==false and isa(current,"table") and clean(current.questID) and not id(current.questID)
 end
+-- Current exact source-item association, not proof that the item starts or
+-- is consumed by a quest. Intersection with shipped role-2 origins only.
+-- Efficient Games Forever quests.enUS.json 1.60.1.71619, CC BY 4.0:
+-- SHA256 9dd84094ea7ad4b9d9e1ab779e3b4811ce177de8e8ce80f1652b0bf6a928df9b.
+-- 1164 exact numeric links; 145 absent/changed legacy links are excluded.
+-- Compact positive pair string avoids duplicating the full origin tables.
+local currentSourcePairs=[=[
+|735:71|745:54|748:59|889:68|916:74|921:78|938:79|939:80|957:61|962:84|1083:94|1083:248|1208:106|1252:107|1283:118|1284:119|
+|1294:121|1325:131|1327:132|1327:135|1353:141|1358:138|1361:139|1362:140|1407:143|1408:144|1410:146|1451:159|1453:149|1518:154|1596:157|1637:160|
+|1637:251|1656:252|1922:164|1956:178|1971:184|1987:622|2113:223|2161:230|2161:262|2161:265|2161:453|2187:233|2188:234|2223:123|2252:198|2548:310|
+|2563:161|2563:199|2609:274|2610:280|2619:282|2619:420|2625:286|2628:291|2637:298|2637:301|2639:306|2696:320|2712:322|2713:531|2720:329|2722:332|
+|2724:333|2760:334|2794:337|2795:346|2806:353|2832:36|2874:373|2885:383|2944:293|2999:400|3016:366|3017:405|3035:407|3081:411|3085:413|3117:417|
+|3165:430|3234:439|3234:440|3234:441|3237:444|3238:445|3250:446|3317:460|3318:461|3339:465|3347:469|3353:478|3353:481|3425:491|3460:492|3468:493|
+|3495:499|3497:502|3498:508|3506:513|3508:515|3518:525|3521:511|3521:514|3554:521|3660:542|3668:522|3701:550|3706:551|3710:553|3717:560|3718:510|
+|3721:563|3898:578|3912:592|3922:607|3985:620|3985:8552|4028:623|4085:210|4429:632|4432:637|4441:647|4453:641|4467:645|4468:646|4472:656|4491:666|
+|4502:669|4526:674|4528:702|4529:695|4533:697|4613:708|4614:635|4622:725|4635:723|4635:724|4640:717|4640:793|4647:737|4648:727|4648:728|4649:735|
+|4650:736|4654:741|4654:942|4783:763|4823:772|4834:751|4846:777|4850:781|4854:770|4883:830|4883:831|4903:832|4926:819|4995:842|5021:849|5027:853|
+|5054:902|5059:868|5060:2282|5068:877|5072:906|5080:890|5080:892|5088:894|5103:885|5138:897|5179:927|5185:921|5186:928|5188:935|5189:930|5190:931|
+|5217:941|5219:940|5272:950|5338:957|5352:968|5354:967|5387:993|5388:1046|5391:997|5411:754|5415:758|5416:760|5456:1016|5460:1020|5462:1029|5462:1030|
+|5462:1045|5463:1024|5505:1023|5534:129|5539:1052|5547:1028|5588:1067|5594:1060|5619:929|5623:934|5628:1065|5638:1086|5717:1091|5731:1077|5732:1074|5733:1092|
+|5738:1079|5738:1080|5799:1111|5800:1112|5802:1114|5804:1117|5806:1119|5806:1120|5807:1122|5826:1118|5827:1106|5838:1136|5846:1145|5849:1179|5850:1146|5852:1183|
+|5862:1188|5865:1189|5868:1196|5868:1197|5877:1148|5917:1219|5917:1220|5917:1238|5918:1239|5918:1240|5919:1251|5919:1253|5919:1276|5919:1319|5919:1321|5942:1262|
+|5946:1242|5947:1245|5948:1241|5950:1252|5960:1243|5998:1338|6016:1358|6064:2279|6064:2280|6064:2946|6064:2966|6064:2967|6086:1388|6089:1391|6091:1395|6145:264|
+|6167:1420|6172:1423|6178:1425|6196:1392|6245:1457|6253:1467|6284:1471|6286:1474|6287:1469|6436:1435|6462:1492|6479:1465|6488:3065|6624:1511|6624:1515|6625:1512|
+|6626:1513|6635:1517|6635:1520|6635:92467|6635:94374|6653:1524|6653:1526|6653:94465|6653:94467|6653:97243|6654:1527|6654:94468|6656:1518|6656:1521|6656:94375|6658:829|
+|6812:1692|6842:1701|6843:1702|6866:1779|6866:1781|6913:1739|6926:1700|6926:1703|6926:1704|6928:1689|6929:1712|6996:1654|6999:1795|7006:1805|7207:1861|7209:1858|
+|7231:1898|7269:1944|7294:1978|7297:55|7297:325|7442:2078|7464:1504|7516:1948|7586:2118|7587:1838|7626:1656|7627:2159|7628:8|7629:2161|7646:2160|7666:2198|
+|7667:2200|7668:2201|7668:2339|7674:2205|7715:2239|7735:2241|7766:1535|7767:1534|7768:1536|7811:63|7811:94502|7813:96|7813:94505|7870:2203|7870:2501|7886:2318|
+|7886:2338|7887:2340|8046:2359|8051:2458|8070:2439|8070:2440|8149:2561|8155:2520|8523:238|8523:243|8527:864|8528:2661|8584:992|8594:32|8603:2606|8623:351|
+|8663:2757|8663:2759|8685:81|8686:2760|8687:392|8687:393|8704:485|8705:2766|8724:2782|9235:2853|9243:2868|9245:2874|9248:2871|9250:2876|9263:2879|9266:2903|
+|9283:2926|9306:2942|9321:2933|9323:2937|9326:2945|9328:2944|9329:2941|9331:2943|9362:2947|9362:2948|9362:2949|9364:2962|9368:2972|9370:2978|9371:3002|9436:2938|
+|9462:2976|9466:2987|9468:2990|9507:3022|9542:3100|9543:3106|9544:3112|9545:3116|9547:3091|9548:3103|9550:3109|9551:3118|9552:3093|9553:3087|9555:3102|9557:3119|
+|9558:3113|9559:3096|9560:3088|9562:3084|9565:3092|9566:3108|9568:3089|9569:3097|9570:3101|9571:3104|9573:3114|9574:3098|9576:3105|9577:3115|9578:3099|9580:3120|
+|9581:3094|9606:3126|9618:3123|9620:3125|9621:3127|9628:3122|9978:3161|10005:3181|10005:3182|10022:3201|10283:1359|10327:881|10414:3301|10439:3364|10440:3365|10441:3366|
+|10441:6981|10443:3368|10445:3449|10454:3373|10465:3528|10466:3446|10539:3541|10540:3542|10541:3561|10589:3374|10597:91531|10610:3511|10621:3513|10642:3522|10649:3369|10649:3370|
+|10678:3562|10679:3564|10680:3563|10681:3565|10682:3523|10695:3568|10699:3520|10738:3621|10757:3628|10789:3629|10789:3630|10789:3632|10789:3633|10789:3634|10789:3635|10789:3637|
+|10789:4181|10792:3638|10793:3640|10834:3602|11020:3785|11020:3786|11020:3791|11079:3825|11102:3841|11103:3782|11107:3845|11116:3884|11125:3905|11132:3883|11133:3908|11136:3912|
+|11136:3913|11142:3921|11146:3923|11162:3914|11231:4024|11267:4062|11286:4122|11319:4146|11368:4186|11412:4201|11446:4264|11462:4127|11463:4281|11466:4267|11471:3843|11473:4299|
+|11522:3961|11522:3962|11568:4292|11617:4005|11668:939|11682:4441|11818:4451|11833:4507|11843:4510|11843:4511|11844:4508|11844:4509|11886:4542|11912:4512|11955:4513|12060:4581|
+|12242:4723|12242:4728|12242:4730|12242:4733|12262:4729|12284:4726|12286:4734|12287:4735|12288:4642|12289:4722|12289:4727|12289:4732|12292:4725|12292:4731|12301:2969|12339:4743|
+|12346:4763|12350:4762|12368:4771|12437:4765|12438:4808|12445:4810|12472:974|12558:4882|12558:4883|12565:4506|12566:4505|12627:4971|12635:2383|12646:4963|12652:4983|12663:4987|
+|12710:5047|12721:5050|12721:5051|12724:5022|12724:5049|12730:4867|12770:5002|12771:5083|12780:5089|12807:5096|12813:5085|12815:5097|12815:5098|12842:5123|12842:5128|12848:5127|
+|12891:5245|12906:5165|12907:5158|12922:5157|12923:5160|12928:5163|12942:5151|13140:5202|13156:5206|13186:5216|13186:5229|13187:5219|13187:5231|13188:5222|13188:5233|13189:5225|
+|13189:5235|13190:5230|13191:5220|13191:5232|13192:5223|13192:5234|13193:5226|13193:5236|13202:5210|13250:5262|13289:5282|13347:5248|13347:5252|13347:5253|13507:5361|13523:5384|
+|13536:5321|13543:5383|13562:5385|13585:5462|13585:5463|13624:5464|13624:5465|13752:5466|13892:5561|13920:5582|14338:4812|14381:5724|14523:5381|14542:5762|14546:5763|14547:5581|
+|14628:5514|14628:5538|14644:5801|14644:5802|14649:5843|14650:5844|14651:5847|14872:5861|14872:5862|15042:5901|15042:5903|15044:5902|15044:5904|15044:6389|15208:6001|15209:5721|
+|15314:5941|15454:6022|15710:6002|15722:4492|15736:6041|15766:6027|15788:6028|15788:6029|15790:6030|15826:6124|15826:6129|15842:6127|15844:6122|15848:6134|15876:6146|15885:31|
+|15885:5061|15908:6085|15911:6064|15913:6084|15914:6061|15916:6088|15917:6062|15919:6083|15920:6082|15921:6063|15922:6101|15923:6102|15998:6181|15998:6281|16114:5441|16115:6261|
+|16115:6285|16189:5881|16208:6381|16209:6321|16210:6324|16262:6341|16262:6342|16263:6343|16282:6361|16282:6362|16283:6363|16283:6364|16303:23|16304:24|16305:2|16306:6365|
+|16306:6384|16307:6385|16307:6386|16310:6387|16310:6391|16311:6388|16311:6392|16408:824|16408:1918|16603:6481|16662:6501|16782:909|16782:6922|16783:6543|16785:6568|16787:6570|
+|16790:6564|16888:6601|16972:6621|16974:5247|16991:6622|16991:6624|17008:6522|17117:6661|17118:6662|17125:6681|17346:6844|17355:1124|17626:7001|17693:7029|17693:7041|17760:7066|
+|17781:7067|18152:7383|18356:7498|18357:7499|18358:7500|18359:7501|18360:7502|18361:7503|18362:7504|18363:7505|18364:7506|18401:7507|18422:7490|18423:7495|18489:7509|18513:7508|
+|18539:5526|18597:172|18601:7583|18626:7603|18628:7604|18688:7629|18703:7632|18706:7810|18706:7908|18746:7668|18746:8258|18746:97169|18752:7640|18752:97176|18753:7643|18753:7648|
+|18753:97180|18753:97182|18769:7649|18770:7650|18792:7644|18804:7647|18818:7631|18819:7639|18904:7003|18950:7704|18972:7738|19003:7781|19016:7785|19016:85442|19020:7732|19036:7843|
+|19338:7926|19802:8183|19850:8149|19851:8150|20310:1480|20401:8285|20461:8308|20463:8314|20464:8315|20467:8313|20604:8373|20605:8322|20644:8446|20741:8470|20742:8471|21144:8481|
+|21220:8791|21221:8801|21315:8746|21315:8762|21315:79492|21315:79495|21533:8859|21534:8857|21535:8858|21545:8860|21545:8861|21920:8898|21921:8897|21925:8899|21926:8900|21946:8924|
+|21983:8948|21984:8970|21985:8922|21986:9015|21986:9018|21986:84189|22047:8952|22047:8953|22047:8955|22047:8956|22047:8957|22047:8959|22047:9016|22047:9017|22047:9019|22047:9020|
+|22047:9021|22047:9022|22047:9030|22047:84179|22047:84180|22047:84181|22047:84182|22047:84183|22047:84185|22047:84187|22047:84188|22047:84190|22047:84191|22047:84192|22047:84193|22047:84194|
+|22047:97413|22047:97449|22048:8994|22049:8966|22049:8989|22050:8967|22050:8990|22051:8968|22051:8991|22052:8969|22056:8995|22115:8929|22115:8930|22115:8977|22115:8978|22139:8946|
+|22264:8901|22265:8902|22382:8923|22432:9051|22520:9120|22595:9154|22723:9247|22727:9250|22932:9295|22944:9302|22945:9299|22948:9304|22949:9292|22950:9310|23180:9325|23181:9326|
+|23182:9330|23183:9331|23250:9364|190186:65603|190187:65604|206159:76156|206176:76160|206344:76240|209693:78916|209748:78089|209748:78090|209748:78092|209800:78093|209836:78088|210713:95885|211272:78830|
+|211452:78917|211814:79090|212792:79442|212792:96016|212982:79365|213565:93176|215441:79939|216610:79945|217350:80324|217351:80325|217609:80453|217737:80454|219929:81766|220170:81790|220216:81919|221363:82083|
+|221519:82135|226698:84211|227285:84212|227687:84318|227911:84377|228680:84555|228692:84550|228693:84549|235472:86927|235509:86812|235510:86813|235518:86814|238449:88812|238501:89013|238501:91608|239609:89470|
+|246683:91568|246770:91538|246770:91547|246778:91548|247238:91685|247826:91740|247857:91741|247862:91746|247963:91770|247970:91772|248975:92959|250725:92009|251522:92415|251522:95161|251780:92446|251941:92479|
+|251942:92480|251961:92459|251961:97287|253152:92579|253152:92701|253247:86585|253666:92683|254545:92742|254552:92751|254553:92752|254553:92753|254584:92840|255155:92910|255403:92894|255941:93041|256057:93045|
+|257685:93226|257685:93227|257685:94873|257808:93197|257809:93269|258661:93062|259229:93546|259268:93547|260237:93606|260518:93678|263029:93830|263491:93948|263930:93971|263931:95147|263973:93976|264163:94013|
+|265065:94480|265066:94481|265476:94490|265732:94497|265747:94499|265750:95418|265750:95420|265772:94500|265782:94491|265810:94737|265837:94891|265837:94894|266158:94792|266161:94843|266253:94863|266254:94864|
+|266426:94884|266428:94892|266428:94893|266891:94929|267079:90647|267079:92169|267079:92833|267137:94973|267138:94980|267178:94618|267244:94999|267256:94887|267263:94928|267272:94978|267298:94979|268035:94997|
+|268036:94998|268359:95126|268421:95148|268505:95165|268516:95181|268518:97289|268521:95163|268540:95195|268579:95189|268582:79366|268646:94907|268647:95267|268705:95278|268805:95472|268810:95327|268816:95330|
+|268824:95293|269000:95198|269718:95495|269944:93747|269990:95642|269997:95615|269998:95611|270301:93521|270339:95798|270340:95786|270436:95803|270896:95816|270896:95819|270901:95809|271639:95955|271770:95925|
+|271777:95983|271777:96103|271779:95986|271779:96105|271822:95957|271879:96003|271882:96018|271992:96060|272126:96082|272313:93161|272925:92612|272977:94479|272977:96796|273015:96241|273296:96435|273323:95316|
+|273659:96294|273798:94832|273799:96077|273801:96302|273845:96131|273845:96321|273852:92644|273857:96303|274077:96337|274162:96301|274268:96391|274373:95273|274411:92591|274411:92592|274414:95379|274483:79358|
+|274483:79361|274725:96529|274795:92101|274795:92102|274795:93510|274795:93551|274795:93567|274795:96550|274795:96561|274981:95066|275019:96628|275019:96659|275022:96652|275521:95204|275646:96676|275706:96784|
+|275706:96785|275722:96876|275723:96877|275730:96603|275903:92020|275957:96971|275991:96979|275994:95315|275998:96991|276064:96998|276064:96999|276065:95144|276066:95059|276066:95062|276067:93443|276067:94841|
+|276067:94895|276067:94930|276068:95219|276099:97001|276099:97007|276101:95988|276145:97010|276614:97177|276782:84213|276785:97185|277119:97220|277154:96265|277158:97234|277198:97222|277329:97257|277505:97263|
+|277507:92458|277507:96984|277556:97270|277557:99233|277558:99234|277566:97275|277915:86574|277973:86611|277973:86612|277974:97332|278051:86614|278194:97536|278398:86613|278543:92872|278836:97883|279020:97891|
+|279045:97914|279274:98027|279275:98028|279291:98046|279331:98065|279378:98067|279380:86667|279386:98059|279390:98071|279394:98094|279395:98095|279469:92434|279481:98156|279589:98189|279595:98190|279924:98209|
+|279935:91775|279937:86784|279996:98216|280042:98223|280099:98240|280390:87451|280392:98300|280394:98310|280403:98313|280430:98323|280438:97288|281030:98423|281139:98435|281142:96138|281143:96137|281145:79363|
+|281147:79362|281229:96084|281240:98459|281243:98461|281327:97292|281330:98471|281371:98477|282065:98545|282338:98574|282346:98575|282380:98576|282400:98581|282416:92481|282418:92484|282419:92532|282420:92485|
+|282421:92482|282422:92483|282423:98601|283389:79677|284660:98830|286069:99073|286104:99101|286176:99134|286355:99158|287958:98823|287959:98824|287992:95599|
+]=]
+local function currentSourceAssociation(item,qid)
+    return id(item) and id(qid)
+        and currentSourcePairs:find("|"..item..":"..qid.."|",1,true)~=nil
+end
 local function recommendation(bag,slot)
     if not C_Container or not C_QuestLog then return end
     local item=call(C_Container.GetContainerItemID,bag,slot)
@@ -344,27 +514,39 @@ local function recommendation(bag,slot)
     if linkedItem and linkedItem~=item then return end
     -- Only copy/augment tooltip evidence. The gesture/mark classifiers are
     -- intentionally left untouched, including reward-only link behavior.
-    local links={}
+    local links,sourceOnly={},{}
     for qid in pairs(refs or {}) do if id(qid) then links[qid]=true end end
     if id(oldQuest) then links[oldQuest]=true end
     if purpose then links[purpose.qid]=true end
     local starter=field(info,"questID")
     if id(starter) and (questItem or isa(field(info,"isActive"),"boolean")) then links[starter]=true end
+    local origins=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
+    -- Some native source/tool items are not flagged as quest-class items.
+    -- Import only exact current positive associations for display; never
+    -- expand reward-only items or change native bag gesture eligibility.
+    if isa(origins,"table") then
+        for qid,role in pairs(origins) do
+            if clean(role) and role==2 and not links[qid] and currentSourceAssociation(item,qid) then
+                links[qid]=true;sourceOnly[qid]=true
+            end
+        end
+    end
     if not (questItem or sameClass or purpose or next(links)) then return end
     local direct=AT.GetForeverObjectiveQuests and AT.GetForeverObjectiveQuests(item)
-    local origins=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
-    local rows,active,unfinished,unknown={ },false,false,false
+    local rows,active,unfinished,unknown,associatedHeld={ },false,false,false,false
     for qid in pairs(links) do
         local role=origins and origins[qid]
         if purpose and qid==purpose.qid and purpose.role then role=purpose.role end
         local required=direct and direct[qid]==true or role==3
         local label,state=questStatus(qid)
-        if state=="active" and (required or role==2 or selectedRef(selected,qid) and role~=1 or
+        if state=="active" and (required or role==2 and not sourceOnly[qid] or selectedRef(selected,qid) and role~=1 or
                 field(info,"isActive")==true and starter==qid) then
             active=true
+        elseif state=="active" and sourceOnly[qid] then associatedHeld=true
         elseif state=="future" and role~=1 then unfinished=true
         elseif state=="unknown" then unknown=true end
-        local relation=required and "Required for " or role==1 and "Reward from " or role==2 and "Provided by "
+        local relation=required and "Required for " or sourceOnly[qid] and "Quest item for "
+            or role==1 and "Reward from " or role==2 and "Provided by "
             or id(starter) and starter==qid and field(info,"isActive")==false and "Starts " or "Quest: "
         rows[#rows+1]={qid=qid,state=state,text=relation..tooltipTitle(qid,item).." (#"..qid.."): "..label}
     end
@@ -383,6 +565,8 @@ local function recommendation(bag,slot)
         state,reason="Yep!","Keep: remains useful even after the quest is turned in."
     elseif finishedMallet then
         reason="You already carry the finished mallet; keep this precursor only if you want a spare."
+    elseif associatedHeld then
+        reason="Keep while the linked quest is in your log; its remaining use is not known."
     elseif unfinished then
         reason="Keep for a possible future quest or if you plan to accept it again."
     elseif hasUse then

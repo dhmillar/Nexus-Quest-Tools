@@ -15,6 +15,7 @@ local function raidMarkerIcon(id)
     end
     return ""
 end
+local poisonPreviewButton
 local function controlY(y) return -73+math.floor(y*1.18) end
 
 -- Scale the lettering, not the layout or mouse targets.
@@ -83,6 +84,7 @@ local function refreshPanel()
         local key=AT.GetSmartBuffWarlockStone and AT.GetSmartBuffWarlockStone() or "off"
         warlockStoneButton:SetText("Weapon stone: "..(stoneNames[key] or "Off"))
     end
+    if poisonPreviewButton then poisonPreviewButton:SetText(AT.IsSmartDebuffPreview and AT.IsSmartDebuffPreview() and "Done Moving" or "Preview / Move") end
     if buffScaleText and AT.GetSmartBuffAppearance then
         buffScaleText:SetText(('%d%%'):format(math.floor(AT.GetSmartBuffAppearance()*100+.5)))
     end
@@ -617,7 +619,7 @@ local function buildPanel()
                 refreshPanel()
                 return
             end
-            if key == "smartBuffDruidMark" or key == "smartBuffDruidThorns" or key == "smartBuffDruidPartyThorns" then
+            if key == "smartBuffDruidMark" or key == "smartBuffDruidThorns" or key == "smartBuffDruidPartyThorns" or key == "smartBuffDruidDebuff" then
                 if AT.RefreshSmartBuff then AT.RefreshSmartBuff() end
                 refreshPanel()
                 return
@@ -692,7 +694,7 @@ local function buildPanel()
         "Choose Druid buffs and configure Smart Shift.",
     }
     local classPages,classTabs={},{}
-    local classContentHeights={480,515,255,255,550}
+    local classContentHeights={480,515,255,255,610}
     local function showClassPage(which)
         pageHeights[6](classContentHeights[which])
         for i,page in ipairs(classPages) do
@@ -880,7 +882,7 @@ local function buildPanel()
             choose(nextStone[AT.GetSmartBuffWarlockStone()] or "off")
         end
     end,false,"Choose Spellstone, Firestone, or Off for all your Warlocks. Smart Buff reminds you when the selected weapon enhancement is missing. It never uses a stone automatically.")
-    card(druid,-43,202,"Druid Smart Buff")
+    card(druid,-43,258,"Druid Smart Buff")
     makeText(druid,"GameFontHighlightSmall",-2,"Choose which buffs to track and cast.")
     option(druid,"smartBuffDruidMark","Mark of the Wild",-31,
         "Track and cast Mark of the Wild. Gift of the Wild also covers this buff.",19)
@@ -888,25 +890,31 @@ local function buildPanel()
         "Track and cast Thorns independently of Mark of the Wild. By default, Thorns reminders and casts are only for you.",291,106)
     option(druid,"smartBuffDruidPartyThorns","Party Thorns",-31,
         "Requires Thorns. Include nearby party members (your own subgroup in a raid) in Thorns reminders and Smart Buff. Uncheck to remind and cast Thorns only on yourself.",403,155)
-    makeText(druid,"GameFontHighlightSmall",-65,"One missing buff per press, out of combat. You first; Party Thorns is optional.")
-    setupButton(druid,"Place Smart Buff macro",172,19,-90,placeSmartBuff)
-    setupButton(druid,"Smart Buff settings",145,205,-90,function()showClassPage(1)end,false,
+    option(druid,"smartBuffDruidDebuff","Smart Debuff (Poison)",-65,
+        "Show the poison alert and prioritize a learned poison cleanse on yourself or an eligible party/raid member. Click the alert or press Smart Buff once, out of combat. Dim when no safe action is available.",19,250)
+    setupButton(druid,"- Size",65,291,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end)
+    setupButton(druid,"+ Size",65,361,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end)
+    poisonPreviewButton=setupButton(druid,"Preview / Move",120,431,-63,function()if AT.SetSmartDebuffPreview then AT.SetSmartDebuffPreview(not AT.IsSmartDebuffPreview());refreshPanel() end end,false,
+        "Drag the poison alert while moving, then click Done Moving. Leave combat to move or resize.")
+    makeText(druid,"GameFontHighlightSmall",-94,"One action per press, out of combat. Poison cleanse takes priority." )
+    setupButton(druid,"Place Smart Buff macro",172,19,-119,placeSmartBuff)
+    setupButton(druid,"Smart Buff settings",145,205,-119,function()showClassPage(1)end,false,
         "Open the shared Smart Buff options to turn on reminders and the macro.")
-    makeText(druid,"GameFontHighlightSmall",-124,"Requires Smart Buff reminders to be enabled on the Smart Buff tab.")
+    makeText(druid,"GameFontHighlightSmall",-153,"Buff reminders are optional when Smart Debuff is enabled.")
 
-    card(druid,-255,212,"Druid Smart Shift")
-    makeText(druid,"GameFontHighlightSmall",-183,"Choose your preferred combat and travel exit form.")
-    option(druid,"smartShiftBear","Bear priority",-208,
+    card(druid,-311,212,"Druid Smart Shift")
+    makeText(druid,"GameFontHighlightSmall",-239,"Choose your preferred combat and travel exit form.")
+    option(druid,"smartShiftBear","Bear priority",-264,
         "Prefer Bear (Dire Bear when learned). Falls back to Cat until learned.",19)
-    option(druid,"smartShiftCat","Cat priority",-208,
+    option(druid,"smartShiftCat","Cat priority",-264,
         "Prefer Cat. Falls back to Bear until learned.",291)
-    setupButton(druid,"Place Smart Shift macro",180,19,-244,function()
+    setupButton(druid,"Place Smart Shift macro",180,19,-300,function()
         if not AT.PickupSmartShiftMacro then return end
         local ok,why=AT.PickupSmartShiftMacro()
         if not ok and why and AT.Say then AT.Say(why) end
     end,false,"Drag the native Smart Shift macro to your action bar. Its tooltip/icon follows the next eligible cast.")
-    makeText(druid,"GameFontHighlightSmall",-277,"Water: Aquatic ↔ preferred. Combat: Bear ↔ Cat.")
-    makeText(druid,"GameFontHighlightSmall",-298,"Out of combat: Travel; press again to return to your preferred form.")
+    makeText(druid,"GameFontHighlightSmall",-333,"Water: Aquatic ↔ preferred. Combat: Bear ↔ Cat.")
+    makeText(druid,"GameFontHighlightSmall",-354,"Out of combat: Travel; press again to return to your preferred form.")
 
     option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
     option(nameplates, "friendlyNames", "Friendly Names", -109,

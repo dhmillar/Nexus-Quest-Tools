@@ -788,6 +788,64 @@ local function build()
             end
         end
     end
+    -- Exact current Tirion Fordring chapter: independent current Forever
+    -- Stratholme guide and the quest pages establish paid requirements.
+    -- All three first quests are AND; the same-titled #5846/#5848 stages
+    -- are distinct deliveries. Search display only, never an offer gate,
+    -- route, estimated duration or new prospective XP source.
+    do
+        local version,rawBuild
+        if type(GetBuildInfo)=="function" then
+            local ok,a,b=pcall(GetBuildInfo)
+            if ok and plain(a) and plain(b) then version,rawBuild=a,b end
+        end
+        if version=="1.60.1" and (rawBuild==71619 or rawBuild=="71619") then
+            local signed={
+                [5542]={{52,56,139,0,"ffffffffffffffff",5,1.0,0,"Demon Dogs"},{{1,8596,20},{1,8597,5},{1,8598,5}}},
+                [5543]={{52,56,139,0,"ffffffffffffffff",5,1.0,0,"Blood Tinged Skies"},{{1,8600,30}}},
+                [5544]={{52,56,139,0,"ffffffffffffffff",5,1.0,0,"Carrion Grubbage"},{{2,13853,15}}},
+                [5742]={{52,56,139,0,"ffffffffffffffff",1,1.0,0,"Redemption"},{}},
+                [5781]={{52,57,139,0,"ffffffffffffffff",5,1.0,0,"Of Forgotten Memories"},{{2,14613,1}}},
+                [5845]={{52,58,139,0,"ffffffffffffffff",5,1.0,0,"Of Lost Honor"},{{2,14625,1}}},
+                [5846]={{52,58,139,0,"ffffffffffffffff",5,1.0,0,"Of Love and Family"},{}},
+                [5848]={{52,60,2017,81,"ffffffffffffffff",5,2.1,0,"Of Love and Family"},{{2,14679,1}}},
+                [5861]={{52,60,28,0,"ffffffffffffffff",4,1.0,0,"Find Myranda"},{{2,14872,1}}},
+                [5862]={{52,60,28,1,"ffffffffffffffff",5,1.0,0,"Scarlet Subterfuge"},{{2,14872,1}}},
+            }
+            local requires={
+                [5742]={5542,5543,5544},
+                [5781]={5742},
+                [5845]={5781},
+                [5846]={5845},
+                [5848]={5846},
+                [5861]={5848},
+                [5862]={5861},
+            }
+            local function exact(q)
+                local w,row,d=signed[q],byID[q],base[q]
+                if not (w and row and row.source=="catalog" and row.title==w[1][9]
+                    and d and row.level==w[1][2]) then return false end
+                for i=1,9 do if field(d,i)~=w[1][i] then return false end end
+                local work=field(d,10)
+                if type(work)~="table" or #work~=#w[2] then return false end
+                for i,o in ipairs(w[2]) do
+                    local v=field(work,i)
+                    if field(v,1)~=o[1] or field(v,2)~=o[2] or field(v,3)~=o[3] then return false end
+                end
+                return true
+            end
+            for to,parents in pairs(requires) do
+                local admit=exact(to)
+                for _,from in ipairs(parents) do admit=admit and exact(from) end
+                if admit then
+                    for _,from in ipairs(parents) do
+                        prerequisite(from,to,"hard_all")
+                        observedPaid[from..":"..to]=true
+                    end
+                end
+            end
+        end
+    end
     -- Verified Forever AND dependencies for two current Search branches.
     -- Require each exact catalog identity; archived rows do not qualify.
     do
@@ -1026,9 +1084,32 @@ local currentFactionRows={
 }
 local function currentFactionIdentity(row)
     if not row or row.source~="catalog" or not factionBranchScope() then return end
+    local base=field(AT.ForeverLevelGuideQuests,row.id)
+    local high=call(AT.GetLevelGuideHighQuestIdentity,row.id,base,71619)
+    if high and high[1]>0 and row.title==field(base,9) and row.level==field(base,2) then return high[1],field(base,5) end
+    local mid=call(AT.GetLevelGuideMidQuestIdentity,row.id,base,71619)
+    if mid and row.title==field(base,9) and row.level==field(base,2) then return mid[1],field(base,5) end
+    local dwarf=call(AT.GetLevelGuideDwarfQuestIdentity,row.id,base,71619)
+    if dwarf and row.title==field(base,9) and row.level==field(base,2) then return 1,field(base,5) end
+    local reagent=call(AT.GetLevelGuideReagentQuestIdentity,row.id,base,71619)
+    if reagent and row.title==field(base,9) and row.level==field(base,2) then return reagent[1],field(base,5) end
+    local hammertoe=call(AT.GetLevelGuideHammertoeChainIdentity,row.id,base,71619)
+    if hammertoe and row.title==field(base,9) and row.level==field(base,2) then return 1,"ffffffffffffffff" end
+    local tier=call(AT.GetLevelGuideTierSetQuestIdentity,row.id,base)
+    if tier and row.title==tier[7] and row.level==tier[3] then return tier[9],tier[6] end
+    if (row.id==720 or row.id==739) and row.title==field(base,9) and row.level==field(base,2) then
+        if call(AT.GetLevelGuideAdditionalExactCensusSide,row.id,base)==1 then return 1,"ffffffffffffffff" end
+    end
+    if (row.id==1220 or row.id==1239) and row.title==field(base,9) and row.level==35 then
+        local exact=call(AT.GetLevelGuideAdditionalExactCensusSide,row.id,base)
+        if exact==1 or exact==2 then return exact,"ffffffffffffffff" end
+    end
+    if row.id==2338 and row.title=="Translating the Journal" and row.level==42
+        and call(AT.GetLevelGuideAdditionalExactCensusSide,row.id,base)==2 then
+        return 2,"ffffffffffffffff"
+    end
     local witness=currentFactionRows[row.id]
     if not witness or row.title~=witness[1] then return end
-    local base=field(AT.ForeverLevelGuideQuests,row.id)
     local mask=witness[2]==1 and "55155555b1354c4d" or "aa2aaaaa4e0ab3b2"
     if base and (field(base,9)~=row.title or field(base,5)~=mask) then return end
     return witness[2],mask
@@ -1311,6 +1392,12 @@ end
 local function allows(q,side,baseOnly)
     local d=(AT.ForeverLevelGuideQuests or {})[q]
     local mask=caption(field(d,5))
+    local tier=call(AT.GetLevelGuideTierSetQuestIdentity,q,d)
+    if tier then
+        local playerSide=side=="Alliance" and 1 or side=="Horde" and 2 or side
+        if playerSide~=1 and playerSide~=2 then return nil end
+        if playerSide~=tier[9] then return false end
+    end
     local exactSide,exactMask
     if not baseOnly then exactSide,exactMask=currentFactionIdentity(build().byID[q]) end
     if exactSide then
@@ -1551,6 +1638,80 @@ function AT.MatchLevelGuideRecordedObject(q,title,giver,side)
         and objectLabelKey(field(giver,"name"))==w[6] then return w[1] end
 end
 local function recordedObjectStart(q,row,side,owner,items,extra,authored)
+    -- Current 71619 Badlands and Shady Rest object contacts. The two
+    -- faction variants sharing a physical object retain their exact side;
+    -- both observed Alliance hoofprint objects are checked as one site.
+    if q==720 or q==739 or q==1251 or q==1252 or q==1253 or q==1268 or q==1284 then
+        local specs={
+            [720]={1,1418,35,{{1418,.5309,.3382,0,2868,"Crumpled Map",1}}},
+            [739]={1,1418,42,{{1418,.5095,.6234,0,2875,"Battered Dwarven Skeleton",1}}},
+            [1251]={2,1445,35,{{1445,.2964,.485,0,20992,"Black Shield",1}}},
+            [1252]={1,1445,40,{{1445,.2979,.4817,0,21042,"Theramore Guard Badge",1}}},
+            [1253]={1,1445,35,{{1445,.2964,.485,0,20992,"Black Shield",1}}},
+            [1268]={2,1445,35,{{1445,.2971,.4753,0,21016,"Hoofprints",1}}},
+            [1284]={1,1445,35,{{1445,.2971,.4768,0,21015,"Hoofprints",1},{1445,.2966,.4767,0,21016,"Hoofprints",1}}},
+        }
+        local spec=specs[q]
+        local ok,version,build=pcall(GetBuildInfo)
+        if not ok or not plain(version) or not plain(build) or version~="1.60.1"
+            or (build~=71619 and build~="71619") or spec[1]~=side or not owner or type(AT.char)~="table" then return end
+        local base=field(AT.ForeverLevelGuideQuests,q)
+        if field(row,"title")~=field(base,9) or field(row,"level")~=spec[3] then return end
+        if q==720 or q==739 then
+            if call(AT.GetLevelGuideAdditionalExactCensusSide,q,base)~=1 then return end
+        else
+            local rule=call(AT.GetLevelGuideDustwallowForecast,q,base,71619)
+            if not rule or rule[12]~=side then return end
+        end
+        local info=call(C_Map and C_Map.GetMapInfo,spec[2])
+        local area=caption(field(info,"name"))
+        if not area or field(info,"mapID")~=spec[2] or field(info,"mapType")~=3 then return end
+        local seen={}
+        for _,set in ipairs({items,extra,authored}) do
+            for _,v in ipairs(set) do
+                local match
+                for i,expected in ipairs(spec[4]) do
+                    local same=true
+                    for k=1,7 do if field(v,k)~=expected[k] then same=false;break end end
+                    if same then match=i;break end
+                end
+                if not match then return end
+                seen[match]=true
+            end
+        end
+        for i in ipairs(spec[4]) do if not seen[i] then return end end
+        -- Two current samples for #1284 are at the same hoofprint site.
+        -- Render one representative recorded point; retain both typed
+        -- contacts above. This does not grant pin or offer authority.
+        local v=spec[4][#spec[4]]
+        return {quest=q,map=v[1],x=v[2],y=v[3],name=v[6],area=area,object=v[5],owner=owner,character=AT.char,side=side}
+    end
+    -- Same current recorded object, Loose Dirt #20985. Its location is
+    -- a passive preview, never an offer available now or a route pin.
+    -- 1219 current native offer was recorded at this site; the two Horde
+    -- quests reuse their existing typed contacts and current role evidence.
+    if q==1219 or q==1238 or q==1239 then
+        local ok,version,build=pcall(GetBuildInfo)
+        if not ok or not plain(version) or not plain(build) then return end
+        local base=field(AT.ForeverLevelGuideQuests,q)
+        local rule=call(AT.GetLevelGuideDustwallowForecast,q,base,71619)
+        if version~="1.60.1" or (build~=71619 and build~="71619") or not rule or rule[12]~=side
+            or not owner or type(AT.char)~="table" or field(row,"title")~=field(base,9)
+            or field(row,"level")~=35 then return end
+        local info=call(C_Map and C_Map.GetMapInfo,1445)
+        local area=caption(field(info,"name"))
+        if not area or field(info,"mapID")~=1445 or field(info,"mapType")~=3 then return end
+        local found
+        for _,set in ipairs({items,extra,authored}) do
+            for _,v in ipairs(set) do
+                if field(v,1)~=1445 or field(v,2)~=0.5543 or field(v,3)~=0.2607 or field(v,4)~=0
+                    or field(v,5)~=20985 or field(v,6)~="Loose Dirt" or field(v,7)~=1 then return end
+                found=true
+            end
+        end
+        if found then return {quest=q,map=1445,x=0.5543,y=0.2607,name="Loose Dirt",area=area,object=20985,owner=owner,character=AT.char,side=side} end
+        return
+    end
     local w=reviewedObjectStarts[q]
     if not (w and owner and type(AT.char)=="table" and (w[5]==0 or w[5]==side)
         and objectLabelKey(field(row,"title"))==w[7]) then return end
@@ -1940,15 +2101,33 @@ local currentRecordedOffers={
 -- all listed quest identities also exist in current native QuestV2.
 -- Approximate interaction positions, not spawn coordinates or proof of current availability.
 local currentRecordedOffers71619={
+    [84203]={"Saving the Best for Last",230317,"Mokvar",2,1454,3506,3805,1,58,60,1637,"aa2aaaaa4e0ab3b2",0,81,2,1.0,true},
+    -- Current 71619 NPC interaction previews only. Separate from native offer witnesses.
+    [3636]={"Bring the Light",1284,"Archbishop Benedictus",1,1453,5024,4557,0,39,42,722,"ffffffffffffffff",0,81,6,2.375,true},
+    [298]={"Excavation Progress Report",1344,"Prospector Ironband",1,1432,6579,6553,0,10,15,38,"ffffffffffffffff",0,0,2,1.0,true},
+    [704]={"Agmond's Fate",1344,"Prospector Ironband",1,1432,6579,6553,0,30,38,1517,"ffffffffffffffff",0,81,5,1.75,true},
+    [738]={"Find Agmond",1344,"Prospector Ironband",1,1432,6579,6553,0,30,38,3,"ffffffffffffffff",0,0,3,1.0,true},
+    [2398]={"The Lost Dwarves",1356,"Prospector Stormpike",1,1455,7449,1159,0,35,40,1517,"ffffffffffffffff",0,81,1,1.75,true},
+    [17]={"Uldaman Reagent Run",1470,"Ghak Healtouch",1,1432,3707,4925,0,38,42,1517,"ffffffffffffffff",0,81,5,1.75,true},
+    [2500]={"Badlands Reagent Run",1470,"Ghak Healtouch",1,1432,3707,4925,0,36,39,38,"ffffffffffffffff",0,0,5,1.0,true},
+    [706]={"Fiery Blaze Enchantments",2860,"Sigrun Ironhew",1,1418,5376,4346,0,40,45,3,"ffffffffffffffff",0,1,5,1.0,true},
+    [718]={"Mirages",2860,"Sigrun Ironhew",1,1418,5376,4346,0,35,38,3,"ffffffffffffffff",0,0,4,1.0,true},
+    [733]={"Scrounging",2860,"Sigrun Ironhew",1,1418,5376,4346,0,35,40,3,"ffffffffffffffff",0,0,5,1.0,true},
+    [722]={"Amulet of Secrets",2909,"Hammertoe Grez",1,1418,3794,1072,0,35,40,1517,"ffffffffffffffff",0,81,5,1.75,true},
+    [719]={"A Dwarf and His Tools",2910,"Prospector Ryedol",1,1418,5342,4353,0,35,35,3,"ffffffffffffffff",0,0,5,1.0,true},
+    [721]={"A Sign of Hope",2910,"Prospector Ryedol",1,1418,5342,4353,0,35,35,1517,"ffffffffffffffff",0,81,5,1.75,true},
+    [2861]={"Tabetha's Task",5497,"Jennea Cannon",1,1453,4963,8612,0,40,46,1176,"ffffffffffffffff",0,81,1,1.0,true},
+    [2338]={"Translating the Journal",6868,"Jarkal Mossmeld",2,1418,258,4614,0,37,42,1517,"ffffffffffffffff",0,81,1,1.0,true},
+    [97617]={"Safety Checks",269577,"Dorgaron",1,1418,5454,1280,0,35,40,3,"55155555b1354c4d",0,0,5,1.0,true},
     [1053]={"In the Name of the Light",3980,"Raleigh the Devout",1,1424,5144,5845,0,34,40,796,"ffffffffffffffff",0,81,7,3.25},
     [1204]={"Mudrock Soup and Bugs",4794,"Morgan Stern",1,1445,6634,4544,1,33,38,15,"ffffffffffffffff",0,0,5,1.0},
-    [1220]={"Captain Vimes",4947,"Theramore Lieutenant",1,1445,6505,4707,1,30,35,15,"ffffffffffffffff",5917,0,5,1.0},
+    [1220]={"Captain Vimes",4947,"Theramore Lieutenant",1,1445,6505,4707,1,30,35,15,"ffffffffffffffff",0,0,5,1.0,true},
     [1258]={"... and Bugs",4794,"Morgan Stern",1,1445,6634,4544,1,33,40,15,"ffffffffffffffff",0,0,5,1.0},
     [1259]={"Lieutenant Paval Reethe",4944,"Captain Garran Vimes",1,1445,6821,4857,1,30,40,15,"ffffffffffffffff",0,0,1,1.0},
     [1285]={"Daelin's Men",4948,"Adjutant Tesoran",1,1445,6804,4816,1,30,38,15,"ffffffffffffffff",0,0,1,1.0},
     [1286]={"The Deserters",4944,"Captain Garran Vimes",1,1445,6821,4857,1,30,38,15,"ffffffffffffffff",0,0,5,1.0},
     [1287]={"The Deserters",5089,"Balos Jacken",1,1445,3612,5429,1,30,38,15,"ffffffffffffffff",0,0,5,1.0},
-    [1319]={"The Black Shield",4944,"Captain Garran Vimes",1,1445,6821,4857,1,30,35,15,"ffffffffffffffff",5919,0,1,1.0},
+    [1319]={"The Black Shield",4944,"Captain Garran Vimes",1,1445,6821,4857,1,30,35,15,"ffffffffffffffff",0,0,1,1.0,true},
     [1320]={"The Black Shield",4941,"Caz Twosprocket",1,1445,6476,5038,1,30,35,15,"ffffffffffffffff",0,0,3,1.0},
     [7070]={"Shadowshard Fragments",4967,"Archmage Tervosh",1,1445,6639,4928,1,39,42,2100,"ffffffffffffffff",0,81,5,1.95},
     [96126]={"An Ogre's Captive",259057,"Dunston Willis",1,2548,6872,1254,0,38,44,16591,"55155555b1354c4d",0,0,5,1.0},
@@ -1963,7 +2142,7 @@ local function currentRecordedContact(q,opposing,nativeOnly)
     local epoch=b==71542 or b=="71542"
     epoch=epoch and 71542 or (b==71619 or b=="71619") and 71619 or nil
     local r=epoch==71542 and currentRecordedOffers[q] or epoch==71619 and currentRecordedOffers71619[q]
-    if not r or nativeOnly and r[13]>0 then return end
+    if not r or nativeOnly and (r[13]>0 or r[17]==true) then return end
     local f=call(UnitFactionGroup,"player")
     local side=f=="Alliance" and 1 or f=="Horde" and 2
     local owner,character=player(),AT.char
@@ -2004,7 +2183,12 @@ local function currentRecordedContact(q,opposing,nativeOnly)
         for _,v in ipairs(src or {}) do
             -- Existing direct NPC evidence may corroborate an item-contact
             -- preview, never conflict with the actor or current observed area.
-            if not ((item or nativeOnly and epoch==71619) and type(v)=="table" and plain(v[7]) and (v[7]==nil or v[7]==0)
+            local tabethaOpposite=epoch==71619 and q==2861 and r[17]==true and r[4]==1
+                and type(v)=="table" and plain(v[7]) and (v[7]==nil or v[7]==0)
+                and field(v,4)==2 and ((field(v,1)==1454 and field(v,5)==5885 and field(v,6)=="Deino")
+                    or (field(v,1)==1458 and field(v,5)==4568 and field(v,6)=="Anastasia Hartwell"))
+                and coords(field(v,2),field(v,3))
+            if not tabethaOpposite and not ((item or nativeOnly and epoch==71619 or epoch==71619 and r[17]==true) and type(v)=="table" and plain(v[7]) and (v[7]==nil or v[7]==0)
                 and field(v,1)==map and field(v,4)==r[4] and field(v,5)==r[2] and field(v,6)==r[3]
                 and coords(field(v,2),field(v,3))
                 and math.abs(v[2]-x)+math.abs(v[3]-y)<=.004) then return end
@@ -2012,7 +2196,7 @@ local function currentRecordedContact(q,opposing,nativeOnly)
     end
     if player()~=owner or not rawequal(AT.char,character) or call(UnitFactionGroup,"player")~=f then return end
     return {quest=q,title=r[1],actor=r[2],name=r[3],map=map,x=x,y=y,area=area,item=item,
-        owner=owner,character=character,side=r[4],currentRecordedOffer=true,sourceBuild=epoch}
+        owner=owner,character=character,side=r[4],currentRecordedOffer=true,sourceBuild=epoch,previewOnly=r[17]==true or nil}
 end
 function AT.GetCurrentQuestSearchOfferPreview(q)
     return currentRecordedContact(q,false,false)
@@ -2121,7 +2305,7 @@ end
 -- is returned as a route. No Quest Search catalog build on the planner path.
 function AT.HasCurrent71619OfferContact(q)
     local r=id(q) and currentRecordedOffers71619[q]
-    return r and r[13]==0 or false
+    return r and r[13]==0 and r[17]~=true or false
 end
 function AT.MatchCurrentNativeOfferContact(q,map,x,y,side,opposing,actor,requiredBuild,packetCheck)
     if not (id(q) and id(map) and coords(x,y) and x>0 and x<1 and y>0 and y<1
@@ -2251,9 +2435,20 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
         and not (other or invalid or field(AT.LevelGuideWorldStartAreas,q)) then
         data.objectPreview=recordedObjectStart(q,row,side,data.owner,items,extra,authored)
     end
+    if q==2861 and includeObject==true and data.reason=="faction" and camp==nil then
+        -- A current Alliance contact was observed independently of the
+        -- old Horde trainers. Show a passive map preview only, never turn
+        -- a recorded contact into a native offer or an automatic pin.
+        local npc=AT.GetCurrentQuestSearchOfferPreview(q)
+        if npc and npc.previewOnly==true and npc.side==side and npc.actor==5497 then
+            data.reason="missing";data.npcOfferPreview=npc
+        end
+    end
     if (includeObject==true or includeRecordedContact==true) and data.reason=="missing" and camp==nil then
-        data.recordedMissingContact=recordedMissingSearchContact(q,row,side,data.owner,db,noCurrentOffer)
-        if includeObject==true and not data.recordedMissingContact then
+        if not data.npcOfferPreview then
+            data.recordedMissingContact=recordedMissingSearchContact(q,row,side,data.owner,db,noCurrentOffer)
+        end
+        if includeObject==true and not data.recordedMissingContact and not data.npcOfferPreview then
             previewDungeonOffer(q,row,data)
             if not data.npcOfferPreview then
                 local contact=AT.GetCurrentQuestSearchOfferPreview(q)

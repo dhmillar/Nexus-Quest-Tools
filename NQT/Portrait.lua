@@ -4,7 +4,7 @@ local buttonGroups = {
     "MultiBarRightButton", "MultiBarLeftButton", "MultiBar5Button",
     "MultiBar6Button", "MultiBar7Button",
 }
-local portraits, scheduled = {}, nil
+local portraits, scheduled, slotScan = {}, nil, nil
 local watcher,observerHandler,observing,syncLifecycle
 local fireCat = "Interface\\AddOns\\NQT\\MinimapAT.tga"
 local questionMark = "interface\\icons\\inv_misc_questionmark"
@@ -139,13 +139,28 @@ local function matchingTarget(name)
         and read(UnitIsDeadOrGhost,"target")==false
 end
 
-local function slotHasOurMacro(button)
-    if not accessible(button) then return false end
-    local slot = field(button,"action")
-    if not ordinary(slot) or type(slot) ~= "number" or slot < 1 or slot%1~=0 then return false end
+local function actionOwnership(slot)
+    if not ordinary(slot) or type(slot)~="number" or slot<1 or slot%1~=0 then return false,false end
     local ok,actionType,id=pcall(GetActionInfo,slot)
-    return ok and ordinary(actionType) and ordinary(id) and actionType=="macro" and type(id)=="number"
-        and read(AT.IsOwnTargetMacro,id)==true
+    if not ok or not ordinary(actionType) or not ordinary(id) then return false,false end
+    if actionType=="macro" then
+        if type(id)~="number" or id<=0 or id%1~=0 then return false,false end
+        local own=read(AT.IsOwnTargetMacro,id)
+        return own==true,type(own)=="boolean",actionType,id
+    end
+    -- Nil/nil is a normal empty action receipt during a full scan, not
+    -- positive proof that an individual slot-change notification is foreign.
+    local known=actionType==nil and id==nil or (actionType=="spell" or actionType=="item"
+        or actionType=="flyout" or actionType=="companion" or actionType=="equipmentset"
+        or actionType=="summonpet" or actionType=="mount" or actionType=="petaction")
+        and type(id)=="number" and id>0 and id%1==0
+    return false,known,actionType,id
+end
+local function slotHasOurMacro(button)
+    if not accessible(button) then return false,false end
+    local slot=field(button,"action")
+    local own,known=actionOwnership(slot)
+    return own,known,slot
 end
 
 local function hideAll()
@@ -159,7 +174,58 @@ local function enabled()
     return AT.db and AT.db.enabled~=false
 end
 
+local function targetReceipt()
+    local exists=read(UnitExists,"target")
+    if exists==false then return false end
+    if exists==true then
+        local guid=read(UnitGUID,"target")
+        if type(guid)=="string" and guid~="" then return guid end
+    end
+end
+local function targetReady(name,target)
+    if target==false then return true,false end
+    if type(target)~="string" then return false end
+    local nativeName=read(UnitName,"target")
+    if type(nativeName)~="string" or nativeName=="" then return false end
+    if nativeName~=name then return true,false end
+    if SetPortraitTexture and matchingTarget(name)==true then return true,true end
+    return false
+end
+local function sameScanContext(scan)
+    if not scan or scan.db~=AT.db or scan.char~=AT.char
+        or scan.action~=GetActionInfo or scan.isOwn~=AT.IsOwnTargetMacro
+        or scan.getName~=AT.GetTargetName or scan.live~=SetPortraitTexture
+        or scan.display~=SetPortraitTextureFromCreatureDisplayID
+        or scan.displayID~=AT.GetQuestMobDisplayID or scan.exists~=UnitExists or scan.guid~=UnitGUID
+        or read(AT.GetTargetName)~=scan.name or targetReceipt()~=scan.target then return false end
+    local ready,live=targetReady(scan.name,scan.target)
+    if not ready or live~=scan.liveTarget then return false end
+    if not live and read(AT.GetQuestMobDisplayID,scan.name)~=scan.displayValue then return false end
+    return true
+end
+local function unrelatedSlot(slot)
+    if scheduled or not slotScan or not sameScanContext(slotScan) then return false end
+    local own,known,actionType,id=actionOwnership(slot)
+    if own or not known or not (actionType=="spell" or actionType=="item" or actionType=="macro")
+        or type(id)~="number" or id<1 or id%1~=0 then return false end
+    for button,portrait in pairs(portraits) do
+        local current=field(button,"action")
+        if not accessible(button) or not ordinary(current) or type(current)~="number"
+            or current~=portrait.slot or current==slot or not nativeParent(portrait.texture,button)
+            or type(portrait.slotKey)~="string" or not ordinary(_G[portrait.slotKey])
+            or _G[portrait.slotKey]~=button or call(portrait.texture,"GetAlpha")~=portrait.slotAlpha then return false end
+        local stillOwned,receipt=slotHasOurMacro(button)
+        if not receipt or stillOwned~=(portrait.slotAlpha==1) then return false end
+        if portrait.slotAlpha==1 then
+            local icon=field(button,"icon") or field(button,"Icon")
+            if icon~=portrait.icon or not buttonWritable(button) or not anchored(portrait.texture,button,icon)
+                or not portrait.slotArt or textureWitness(portrait.texture)~=portrait.slotArt then return false end
+        end
+    end
+    return true
+end
 function AT.RefreshPortrait()
+    slotScan=nil
     if syncLifecycle then syncLifecycle() end
     if not enabled() then hideAll();return end
     if not unlocked() then return end
@@ -167,15 +233,26 @@ function AT.RefreshPortrait()
     local name = read(AT.GetTargetName)
     if type(name)~="string" then name=nil end
     local takePortrait = SetPortraitTexture and matchingTarget(name)
+    local target=targetReceipt()
+    local ready,live=targetReady(name,target)
+    local painted=false
+    local scan=type(name)=="string" and name~="" and ready and live==(takePortrait==true) and
+        {db=AT.db,char=AT.char,action=GetActionInfo,isOwn=AT.IsOwnTargetMacro,getName=AT.GetTargetName,
+            live=SetPortraitTexture,display=SetPortraitTextureFromCreatureDisplayID,displayID=AT.GetQuestMobDisplayID,
+            exists=UnitExists,guid=UnitGUID,name=name,target=target,liveTarget=takePortrait==true} or nil
     local displayID = name and SetPortraitTextureFromCreatureDisplayID and AT.GetQuestMobDisplayID
         and read(AT.GetQuestMobDisplayID,name)
     if not ordinary(displayID) or type(displayID)~="number" or displayID<=0 or displayID%1~=0 then displayID=nil end
+    if scan then scan.displayValue=displayID end
     for _, prefix in ipairs(buttonGroups) do
         for index = 1, 12 do
-            local button = _G[prefix .. index]
+            local key=prefix..index
+            local button = _G[key]
             if ordinary(button) and button then
                 local portrait = portraits[button]
-                if slotHasOurMacro(button) then
+                local own,known,slot=slotHasOurMacro(button)
+                if not known then scan=nil end
+                if own then
                     local icon=field(button,"icon") or field(button,"Icon")
                     if not nativeParent(icon,button) then icon=nil end
                     local fallback = icon and needsFireCat(button, icon)
@@ -222,18 +299,28 @@ function AT.RefreshPortrait()
                         local same=slotHasOurMacro(button) and (field(button,"icon") or field(button,"Icon"))==icon
                             and anchored(portrait.texture,button,icon) and buttonWritable(button)
                         local visible=same and (portrait.name~=nil or portrait.fireCat and fallbackReady(portrait.texture))
-                        ownAlpha(portrait.texture,visible and 1 or 0)
-                    elseif portrait then ownAlpha(portrait.texture,0) end
+                        local shown=ownAlpha(portrait.texture,visible and 1 or 0)
+                        local art=visible and shown and textureWitness(portrait.texture)
+                        if visible and shown and art and field(button,"action")==slot and _G[key]==button then
+                            portrait.slot,portrait.slotKey,portrait.slotAlpha,portrait.slotArt=slot,key,1,art
+                            painted=true
+                        else scan=nil end
+                    elseif portrait then
+                        ownAlpha(portrait.texture,0);scan=nil
+                    else scan=nil end
                 elseif portrait then
                     if portrait.name or portrait.fireCat then
                         portrait.name,portrait.fireCat = nil,false
                         clearTexture(portrait)
                     end
-                    ownAlpha(portrait.texture,0)
+                    if ownAlpha(portrait.texture,0) and field(button,"action")==slot and _G[key]==button then
+                        portrait.slot,portrait.slotKey,portrait.slotAlpha,portrait.slotArt=slot,key,0,nil
+                    else scan=nil end
                 end
-            end
+            elseif not ordinary(button) then scan=nil end
         end
     end
+    if painted and sameScanContext(scan) then slotScan=scan end
 end
 
 local function cancelPending()
@@ -242,6 +329,7 @@ local function cancelPending()
     if job and job.timer then write(field(job.timer,"Cancel"),job.timer) end
 end
 local function queue()
+    slotScan=nil
     if not enabled() or not unlocked() then return end
     local now=read(GetTime)
     if type(now)~="number" or now~=now or now<0 or now>=math.huge then now=nil end
@@ -320,11 +408,12 @@ function AT.InitPortrait()
     observerHandler=function(_,event,unit)
         if not enabled() then AT.RefreshPortrait();return end
         if event=="PLAYER_REGEN_DISABLED" or not unlocked() then
-            if barChanges[event] then hideAll() end
+            if barChanges[event] then slotScan=nil;hideAll() end
             return
         end
         if (event=="UNIT_PORTRAIT_UPDATE" or event=="UNIT_MODEL_CHANGED")
             and (not ordinary(unit) or (unit and unit~="target")) then return end
+        if event=="ACTIONBAR_SLOT_CHANGED" and unrelatedSlot(unit) then return end
         queue()
     end
     syncLifecycle()

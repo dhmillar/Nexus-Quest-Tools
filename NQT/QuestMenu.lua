@@ -186,9 +186,14 @@ local function redraw(row, data)
             data.badge:SetPoint("TOPRIGHT", label, "TOPLEFT", -4, 0)
             data.badge:SetTextColor(0.3, 0.95, 0.82)
         end
-        if data.last ~= index then data.badge:SetText(tostring(index)) end
-        data.badge:Show()
-    elseif data.badge then
+        local text=invoke(data.badge,"GetText")
+        if data.last~=index or (type(text)=="string" or type(text)=="number") and tostring(text)~=tostring(index) then
+            data.badge:SetText(tostring(index))
+        end
+        -- Only our own badge; no periodic native visibility writes on
+        -- an already displayed exact region, but repair readable drift.
+        if invoke(data.badge,"IsShown")~=true then data.badge:Show() end
+    elseif data.badge and invoke(data.badge,"IsShown")~=false then
         data.badge:Hide()
     end
     data.last = index
@@ -995,10 +1000,11 @@ end
 -- Passive map annotations for the exact held Trial of the Lake.
 -- This is NQT-owned artwork, never a stock POI, native pin, or click target.
 do
-    local canvas,frame,markers,lastPaint
+    local canvas,frame,markers,lastPaint,activeChart
+    local charts={[1411]=true,[1412]=true,[1413]=true,[1417]=true,[1421]=true,[1424]=true,[1426]=true,[1432]=true,[1433]=true,[1436]=true,[1437]=true,[1439]=true,[1440]=true,[1450]=true,[1453]=true,[1454]=true,[1458]=true,[2521]=true}
     function AT.HideTrialLakeMapMarkers()
-        lastPaint=nil
-        if frame then pcall(frame.Hide,frame) end
+        lastPaint,activeChart=nil,nil
+        if frame and invoke(frame,"IsShown")~=false then pcall(frame.Hide,frame) end
     end
     local function pointRead(fn,...)
         if type(fn)~="function" then return end
@@ -1007,8 +1013,9 @@ do
     end
     function AT.RefreshTrialLakeMapMarkers()
         local map=WorldMapFrame
+        local chart=invoke(map,"GetMapID")
         if not questMenusEnabled() or not map or invoke(map,"IsShown")~=true
-            or invoke(map,"GetMapID")~=1450 or type(AT.GetTrialLakeMapMarkers)~="function"
+            or not charts[chart] or type(AT.GetClassRiteMapMarkers)~="function"
             or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then AT.HideTrialLakeMapMarkers();return end
         -- Never project world-zone coordinates onto a continent/stitched
         -- or provider-specific surface whose chart does not match.
@@ -1018,7 +1025,7 @@ do
         end
         local mapWiseUI=readFrame(readFrame(MapWiseAPI,"UI"),"frame")
         if mapWiseUI and invoke(mapWiseUI,"IsVisible")==true then AT.HideTrialLakeMapMarkers();return end
-        local points=AT.GetTrialLakeMapMarkers(28,1450) or AT.GetTrialLakeMapMarkers(29,1450)
+        local points=AT.GetClassRiteMapMarkers(chart)
         if type(points)~="table" or #points==0 then AT.HideTrialLakeMapMarkers();return end
         local host=invoke(map,"GetCanvas")
         local w,h=invoke(host,"GetWidth"),invoke(host,"GetHeight")
@@ -1039,7 +1046,7 @@ do
                     elapsed=elapsed+(type(dt)=="number" and dt or 0)
                     if elapsed<.05 then return end;elapsed=0
                     local live=WorldMapFrame
-                    if live~=map or invoke(live,"GetMapID")~=1450 or invoke(live,"GetCanvas")~=host
+                    if live~=map or invoke(live,"GetMapID")~=activeChart or invoke(live,"GetCanvas")~=host
                         or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then
                         lastPaint=nil;self:Hide()
                     end
@@ -1051,7 +1058,7 @@ do
             canvas,frame,markers=host,f,{}
             lastPaint=nil
         end
-        local signature={tostring(w),tostring(h)}
+        local signature={tostring(chart),tostring(w),tostring(h)}
         for _,p in ipairs(points)do signature[#signature+1]=p.kind..":"..p.x..":"..p.y..":"..p.label end
         signature=table.concat(signature,"|")
         if lastPaint==signature and invoke(frame,"IsShown")==true then return end
@@ -1076,21 +1083,35 @@ do
             for i=#points+1,#markers do markers[i].frame:Hide() end
             frame:Show()
         end)
-        if ok then lastPaint=signature else AT.HideTrialLakeMapMarkers() end
+        if ok then lastPaint,activeChart=signature,chart else AT.HideTrialLakeMapMarkers() end
     end
 end
 
-local menuTicker,menuWasEnabled
+local menuTicker,menuTicket,menuWasEnabled
+local function stopMenuTicker()
+    local old=menuTicker
+    -- Retire ownership before asking the native timer to cancel. A
+    -- refused/late cancellation cannot let an obsolete callback scan.
+    menuTicker,menuTicket=nil,nil
+    local cancel=readFrame(old,"Cancel")
+    if type(cancel)=="function" then pcall(cancel,old) end
+end
+local function periodicMenuVisible()
+    if invoke(WorldMapFrame,"IsShown")==true then return true end
+    local scroll=QuestScrollFrame or readFrame(readFrame(QuestMapFrame,"QuestsFrame"),"ScrollFrame")
+    if invoke(scroll,"IsVisible")==true then return true end
+    -- Current Forever's secret-aura stock tracker never participates in
+    -- our direct badge/click scan. Its visible/alpha-hidden state is not
+    -- a reason to enumerate the separate closed quest map/log at 0.4s.
+    return not secretTrackerBuild() and invoke(ObjectiveTrackerFrame,"IsShown")==true
+end
 function AT.RefreshQuestOrderBadges()
     local enabled=questMenusEnabled()
     pcall(AT.RefreshTrialLakeMapMarkers)
     if not enabled then
         nativeLogClick=nil
         clearStitchedChoice()
-        if menuTicker then
-            if menuTicker.Cancel then menuTicker:Cancel() end
-            menuTicker=nil
-        end
+        if menuTicker or menuTicket then stopMenuTicker() end
         if menuWasEnabled then
             menuWasEnabled=false
             for poi,data in pairs(poiVisuals) do pcall(hideCircle,poi,data.owner) end
@@ -1123,14 +1144,24 @@ end
 function AT.RefreshQuestMenuLifecycle()
     if not questMenusEnabled() then AT.RefreshQuestOrderBadges(); return end
     AT.RefreshQuestOrderBadges()
-    if menuTicker or not (C_Timer and C_Timer.NewTicker) then return end
-    menuTicker=C_Timer.NewTicker(0.4,function()
+    if menuTicker or menuTicket or not (C_Timer and type(C_Timer.NewTicker)=="function") then return end
+    local ticket={visible=periodicMenuVisible()}
+    menuTicket=ticket
+    local ok,timer=pcall(C_Timer.NewTicker,.4,function()
+        if menuTicket~=ticket or not ticket.accepted then return end
         if not questMenusEnabled() then AT.RefreshQuestOrderBadges();return end
-        local trackerVisible=invoke(ObjectiveTrackerFrame,"IsShown")
-        local mapVisible=invoke(WorldMapFrame,"IsShown")
-        if trackerVisible==false and mapVisible==false then return end
+        local visible=periodicMenuVisible()
+        if not visible then
+            if ticket.visible then pcall(AT.HideTrialLakeMapMarkers) end
+            ticket.visible=false
+            return
+        end
+        ticket.visible=true
         AT.RefreshQuestOrderBadges()
     end)
+    if ok and readable(timer) and timer and type(readFrame(timer,"Cancel"))=="function" then
+        ticket.accepted=true;menuTicker=timer
+    else stopMenuTicker() end
 end
 local initialized
 function AT.InitQuestMenus()
@@ -1580,9 +1611,12 @@ function AT.OpenRankQuestMenu(owner,id,controls)
         root:CreateButton(controls.locked and "Unlock Nexus Quest" or "Lock Nexus Quest",live(controls.toggleLock))
         if not excluded then
             root:CreateButton("Untrack Quest",live(function()
-                if combat() or AT.IsQuestExcluded(id) then return end
+                if menuCall(InCombatLockdown)~=false or AT.IsQuestExcluded(id) then return end
                 if AT.GetQuestHUDManualFocus and AT.GetQuestHUDManualFocus()==id then AT.ToggleQuestHUDManualFocus(id) end
-                menuCall(q.RemoveQuestWatch,id)
+                -- The explicit click still excludes from NQT; a native
+                -- watch removal must pass the same current restrictions
+                -- and provider identity checks as automatic tracking.
+                menuCall(AT.RemoveNativeQuestWatchFromHUD,id,q)
                 if AT.SetQuestExcluded then AT.SetQuestExcluded(id,true) else AT.ToggleQuestExcluded(id) end
                 controls.refresh()
             end))

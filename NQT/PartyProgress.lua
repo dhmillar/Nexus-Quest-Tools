@@ -202,6 +202,8 @@ local remote,outbound,departed={},{},{}
 local nativeDone,waitingForNativeReset={},{}
 local sentFor,queuedRefresh,queuedBagScan,queuedCompleteScan,refreshDirty
 local syncFrame,syncControls,syncRunning,nativeSetting
+local syncAccepted,syncRetry,lastSyncCheck={},{},nil
+local syncSubscriptions
 local syncControlEvents={"GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD"}
 local syncWorkEvents={"CHAT_MSG_ADDON","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED",
     "QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_REMOVED","QUEST_ACCEPTED"}
@@ -226,10 +228,21 @@ local function senderKey(name,realm)
     return name:gsub("%s",""):lower()
 end
 
+local function scanTicket(delay)
+    local now=call(GetTime)
+    return {delay=delay,expires=number(now) and now+delay+.6 or nil}
+end
+local function ticketAlive(ticket)
+    if not ticket then return false end
+    local now=call(GetTime)
+    if not number(now) then return true end
+    if not ticket.expires then ticket.expires=now+ticket.delay+.6;return true end
+    return now<ticket.expires
+end
 local function refreshAfterMessage()
     refreshDirty=true
-    if queuedRefresh then return end
-    local ticket={}
+    if ticketAlive(queuedRefresh) then return end
+    local ticket=scanTicket(0)
     queuedRefresh=ticket
     local function refresh()
         if queuedRefresh~=ticket then return end
@@ -419,9 +432,17 @@ local function onSyncEvent(_,event,a,b,c,d)
         AT.RefreshQuestPartySync(true)
         return
     end
-    if not syncRunning then return end
+    if not syncRunning then if syncSubscriptions then syncSubscriptions(false) end;return end
     if not activeSync() then AT.RefreshQuestPartySync();return end
-    if refreshDirty and not queuedRefresh then refreshAfterMessage() end
+    if syncSubscriptions then syncSubscriptions(false) end
+    if refreshDirty and not ticketAlive(queuedRefresh) then refreshAfterMessage() end
+    -- Recover a silently lost accepted bag/ready callback on the next
+    -- ordinary native event. Its old closure can no longer publish.
+    local lost=(queuedBagScan and not ticketAlive(queuedBagScan))
+        or (queuedCompleteScan and not ticketAlive(queuedCompleteScan))
+    if queuedBagScan and not ticketAlive(queuedBagScan) then queuedBagScan=nil end
+    if queuedCompleteScan and not ticketAlive(queuedCompleteScan) then queuedCompleteScan=nil end
+    if lost then scanLocal() end
     if event=="CHAT_MSG_ADDON" then
         if eq(a,PREFIX) then receive(b,c,d) end
     elseif event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then
@@ -433,24 +454,24 @@ local function onSyncEvent(_,event,a,b,c,d)
         -- This event can be a quest dialog; only announce after the quest log confirms ready.
         scanLocal()
         if not queuedCompleteScan and C_Timer and C_Timer.After then
-            local ticket={}
+            local ticket=scanTicket(.2)
             queuedCompleteScan=ticket
             if not armAfter(.2,function()
                 if queuedCompleteScan~=ticket then return end
                 queuedCompleteScan=nil
                 if activeSync() then scanLocal() end
-            end) and queuedCompleteScan==ticket then queuedCompleteScan=nil end
+            end) and queuedCompleteScan==ticket then local now=call(GetTime);ticket.expires=number(now) and now+.2 or nil end
         end
     elseif event=="BAG_UPDATE_DELAYED" and C_Timer and C_Timer.After then
         -- Allow the quest log to catch up with the changed bag contents.
         if not queuedBagScan then
-            local ticket={}
+            local ticket=scanTicket(.2)
             queuedBagScan=ticket
             if not armAfter(.2,function()
                 if queuedBagScan~=ticket then return end
                 queuedBagScan=nil
                 if activeSync() then scanLocal() end
-            end) and queuedBagScan==ticket then queuedBagScan=nil end
+            end) and queuedBagScan==ticket then local now=call(GetTime);ticket.expires=number(now) and now+.2 or nil end
         end
     else
         scanLocal(event=="QUEST_WATCH_UPDATE" and a or nil)
@@ -461,8 +482,35 @@ end
 -- subscriptions. Preserve native tooltip sampling even without addon chat.
 local function syncEvents(events,enable)
     local apply=enable and syncFrame.RegisterEvent or syncFrame.UnregisterEvent
+    local getter=syncFrame.IsEventRegistered
     if type(apply)~="function" then return end
-    for _,event in ipairs(events) do pcall(apply,syncFrame,event) end
+    for _,event in ipairs(events) do
+        local current
+        if type(getter)=="function" then current=call(getter,syncFrame,event) end
+        if eq(current,enable) or getter==nil and (syncAccepted[event]==true)==enable then
+            syncAccepted[event]=enable or nil;syncRetry[event]=nil
+        else
+            local now=call(GetTime)
+            local retry=syncRetry[event]
+            if not retry or retry.want~=enable or number(now) and (not retry.at or now>=retry.at) then
+                local ok,result=pcall(apply,syncFrame,event)
+                if type(getter)=="function" then current=call(getter,syncFrame,event) end
+                if eq(current,enable) or getter==nil and ok and ordinary(result) and result~=false then
+                    syncAccepted[event]=enable or nil;syncRetry[event]=nil
+                else syncRetry[event]={want=enable,at=number(now) and now+.5 or nil} end
+            end
+        end
+    end
+end
+syncSubscriptions=function(force)
+    if not syncFrame then return end
+    local now=call(GetTime)
+    if not force and number(now) and number(lastSyncCheck) and now-lastSyncCheck>=0 and now-lastSyncCheck<.5 then return end
+    lastSyncCheck=number(now) and now or nil
+    -- Reconcile actual own event state only on ordinary callbacks. No
+    -- extra permanent ticker or additional chat message is introduced.
+    syncEvents(syncControlEvents,syncControls==true)
+    syncEvents(syncWorkEvents,syncRunning==true)
 end
 
 function AT.RefreshQuestPartySync(rosterEvent)
@@ -473,14 +521,10 @@ function AT.RefreshQuestPartySync(rosterEvent)
         nativeSetting=controls
         return
     end
-    if controls~=syncControls then
-        syncControls=controls
-        syncEvents(syncControlEvents,controls)
-    end
+    if controls~=syncControls then syncControls=controls end
     local running=controls and activeSync() or false
     if running~=syncRunning then
         syncRunning=running
-        syncEvents(syncWorkEvents,running)
         if not running then
             queuedRefresh,queuedBagScan,queuedCompleteScan,refreshDirty=nil,nil,nil,nil
             AT.ClearRankQuestPartyProgress()
@@ -488,6 +532,7 @@ function AT.RefreshQuestPartySync(rosterEvent)
             rosterEvent=true
         end
     end
+    syncSubscriptions(true)
     if running and rosterEvent then rosterChanged();scanLocal() end
 end
 

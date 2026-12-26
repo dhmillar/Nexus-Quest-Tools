@@ -15,6 +15,7 @@ end
 local shownKey, selectedFloor, sourceMode, pages, nativeID, renderedMap
 local elapsed, leaving = 0, false
 local journalDots, journalArmed, journalElapsed = nil, false, 0
+local journalDotOwner,journalDotPending,journalDotBind
 local journalPins, panelPins = {}, {}
 local journalLocation, journalGameMap, preferGame
 local panelRoom, journalRoom, panelAtlas
@@ -522,6 +523,70 @@ local function updateRoom(old,holder,map,name,hasExact,atlas)
     return old,label
 end
 
+-- These helpers operate only on NQT-created visual regions. Ordinary
+-- native readback must match before a stationary anchor/show can be reused.
+local dotVisual={}
+function dotVisual.write(region,key,...)
+    local fn=ordinary(region) and region and safe(function() return region[key] end)
+    if not ordinary(fn) or type(fn)~="function" then return false end
+    local ok,value=pcall(fn,region,...)
+    return ok and ordinary(value) and value~=false
+end
+function dotVisual.flag(fn,want,...)
+    local value=safe(fn,...)
+    return usable(value,"boolean") and value==want
+end
+function dotVisual.sameParent(region,parent)
+    local value=safe(region.GetParent,region)
+    return ordinary(value) and value~=nil and value==parent
+end
+function dotVisual.accessible(region)
+    if not ordinary(region) or not region then return false end
+    if type(region.IsForbidden)=="function" and not dotVisual.flag(region.IsForbidden,false,region) then return false end
+    if type(region.IsProtected)=="function" and not dotVisual.flag(region.IsProtected,false,region) then return false end
+    if type(region.CanBeAccessedInContext)=="function" and not dotVisual.flag(region.CanBeAccessedInContext,true,region) then return false end
+    return true
+end
+function dotVisual.canAnchor(region)
+    return dotVisual.accessible(region)
+        and (type(region.IsAnchoringRestricted)~="function" or dotVisual.flag(region.IsAnchoringRestricted,false,region))
+        and (type(region.CanChangeProtectedState)~="function" or dotVisual.flag(region.CanChangeProtectedState,true,region))
+end
+function dotVisual.shown(region,want)
+    if not dotVisual.accessible(region) then return false end
+    local getter=region.IsShown
+    if not ordinary(getter) then return false end
+    if type(getter)=="function" and dotVisual.flag(getter,want,region) then return true end
+    return dotVisual.write(region,want and "Show" or "Hide")
+        and (type(getter)~="function" or dotVisual.flag(getter,want,region))
+end
+function dotVisual.anchor(region,p,other,q,x,y)
+    local n,point=region.GetNumPoints,region.GetPoint
+    if not ordinary(n) or not ordinary(point) then return nil,true end
+    if type(n)~="function" and type(point)~="function" then return nil,false end
+    if type(n)~="function" or type(point)~="function" then return nil,true end
+    local count=safe(n,region)
+    if not num(count) then return nil,true end
+    if count~=1 then return false,true end
+    local ok,a,b,c,d,e=pcall(point,region,1)
+    if not ok or not ordinary(a) or not ordinary(b) or not ordinary(c) or not num(d) or not num(e) then return nil,true end
+    return a==p and b==other and c==q and d==x and e==y,true
+end
+function dotVisual.place(dot,parent,holder,x,y)
+    if not dotVisual.accessible(dot) or type(dot.GetParent)=="function" and not dotVisual.sameParent(dot,parent) then return false end
+    if not num(x) or not num(y) then dotVisual.shown(dot,false);return false end
+    local same,observed=dotVisual.anchor(dot,"CENTER",holder,"TOPLEFT",x,y)
+    if observed and same==nil then dotVisual.shown(dot,false);return false end
+    if not same then
+        if not dotVisual.canAnchor(dot) then dotVisual.shown(dot,false);return false end
+        if not dotVisual.write(dot,"ClearAllPoints") or not dotVisual.write(dot,"SetPoint","CENTER",holder,"TOPLEFT",x,y) then
+            dotVisual.shown(dot,false);return false
+        end
+        same,observed=dotVisual.anchor(dot,"CENTER",holder,"TOPLEFT",x,y)
+        if observed and same~=true then dotVisual.shown(dot,false);return false end
+    end
+    return dotVisual.shown(dot,true)
+end
 local function refreshDots()
     if not panel or not panel:IsShown() then return end
     local db=AT.db
@@ -543,10 +608,8 @@ local function refreshDots()
         if x then
             total=total+1
             if i==1 then selfExact=true end
-            icon:ClearAllPoints()
-            icon:SetPoint("CENTER",panel.art,"TOPLEFT",x*panel.art:GetWidth(),-y*panel.art:GetHeight())
-            icon:Show()
-        else icon:Hide() end
+            dotVisual.place(icon,panel.art,panel.art,x*panel.art:GetWidth(),-y*panel.art:GetHeight())
+        else dotVisual.shown(icon,false) end
     end
     local nativeActive=showNativePins(panelPins,panel.art,renderedMap,missing)
     local name,id=instance()
@@ -764,8 +827,8 @@ local function hideJournalDots()
     setLocation(journalLocation,nil)
     if journalGameMap then journalGameMap:Hide() end
     if journalDots then
-        journalDots:Hide()
-        for _,dot in ipairs(journalDots.dots) do dot:Hide() end
+        dotVisual.shown(journalDots,false)
+        for _,dot in ipairs(journalDots.dots or {}) do dotVisual.shown(dot,false) end
     end
 end
 
@@ -863,25 +926,105 @@ local function stockJournalHolder(frame,name,id)
     return holder
 end
 
+-- Do not make an uncollectable frame for every Journal art-holder
+-- replacement. Rebind this one private ordinary frame only with positive
+-- old/new ownership, outside combat, and verify the current anchor.
+function dotVisual.holder(holder)
+    return ordinary(holder) and holder and type(holder.IsForbidden)=="function"
+        and dotVisual.flag(holder.IsForbidden,false,holder) and type(holder.IsProtected)=="function"
+        and dotVisual.flag(holder.IsProtected,false,holder) and dotVisual.accessible(holder)
+end
+function dotVisual.allPoints(frame,holder)
+    local count=safe(frame.GetNumPoints,frame)
+    if not num(count) or count~=2 or type(frame.GetPoint)~="function" then return false end
+    local top,bottom
+    for i=1,2 do
+        local ok,a,b,c,x,y=pcall(frame.GetPoint,frame,i)
+        if not ok or not ordinary(a) or not ordinary(b) or not ordinary(c)
+            or not num(x) or not num(y) or x~=0 or y~=0 or b~=holder or a~=c
+            or (a~="TOPLEFT" and a~="BOTTOMRIGHT") then return false end
+        if a=="TOPLEFT" then if top then return false end;top=true
+        else if bottom then return false end;bottom=true end
+    end
+    return true
+end
+function dotVisual.bindJournal(holder)
+    if not dotVisual.holder(holder) then return false end
+    if not journalDots then
+        local created=safe(CreateFrame,"Frame",nil,holder)
+        if not ordinary(created) or not created then return false end
+        journalDots=created;journalDotOwner=holder;journalDots.dots={}
+        dotVisual.shown(journalDots,false)
+    end
+    if not dotVisual.accessible(journalDots) or type(journalDots.GetParent)~="function" then return false end
+    local parent=safe(journalDots.GetParent,journalDots)
+    if not ordinary(parent) or not parent then return false end
+    if parent~=journalDotOwner then
+        if parent~=journalDotPending then return false end
+        journalDotOwner=parent;journalDotPending=nil
+    end
+    local aligned=parent==holder and dotVisual.allPoints(journalDots,holder)
+    if not aligned then
+        -- An ordinary already-owned initial parent is safe to anchor;
+        -- changing a native parent requires an explicit unlocked receipt.
+        if parent~=holder and (not dotVisual.flag(InCombatLockdown,false) or not dotVisual.holder(parent)) then return false end
+        if not dotVisual.shown(journalDots,false) or not dotVisual.canAnchor(journalDots)
+            or not dotVisual.canAnchor(holder) then return false end
+        local method=journalDots.SetParent
+        local anchor=journalDots.SetAllPoints
+        if not ordinary(method) or not ordinary(anchor) or type(method)~="function" or type(anchor)~="function" then return false end
+        local attempt=journalDotBind
+        if not attempt or attempt.holder~=holder or attempt.method~=method or attempt.anchor~=anchor then
+            attempt={holder=holder,method=method,anchor=anchor,tries=0};journalDotBind=attempt
+        end
+        if attempt.tries>=3 then return false end
+        attempt.tries=attempt.tries+1
+        if parent~=holder then
+            journalDotPending=holder
+            local accepted=dotVisual.write(journalDots,"SetParent",holder)
+            local actual=safe(journalDots.GetParent,journalDots)
+            if not ordinary(actual) or actual~=holder then return false end
+            journalDotOwner=holder;journalDotPending=nil
+            if not accepted then return false end
+        end
+        if not dotVisual.write(journalDots,"ClearAllPoints")
+            or not dotVisual.write(journalDots,"SetAllPoints",holder)
+            or not dotVisual.allPoints(journalDots,holder) then return false end
+    end
+    journalDotBind=nil
+    if not journalDots.inputReady then
+        if not dotVisual.write(journalDots,"EnableMouse",false)
+            or not dotVisual.write(journalDots,"EnableMouseWheel",false)
+            or type(journalDots.IsMouseEnabled)=="function" and not dotVisual.flag(journalDots.IsMouseEnabled,false,journalDots)
+            or type(journalDots.IsMouseWheelEnabled)=="function" and not dotVisual.flag(journalDots.IsMouseWheelEnabled,false,journalDots) then return false end
+        journalDots.inputReady=true
+    end
+    if not journalDots.dotsReady then
+        for i=1,5 do
+            local dot=journalDots.dots[i]
+            if not dot then
+                dot=safe(journalDots.CreateTexture,journalDots,nil,"OVERLAY")
+                if not ordinary(dot) or not dot then return false end
+                journalDots.dots[i]=dot
+            end
+            if not dotVisual.accessible(dot) or type(dot.GetParent)=="function" and not dotVisual.sameParent(dot,journalDots) then return false end
+            if not dotVisual.write(dot,"SetTexture","Interface\\Buttons\\WHITE8X8")
+                or not dotVisual.write(dot,"SetSize",i==1 and 11 or 8,i==1 and 11 or 8)
+                or not dotVisual.write(dot,"SetVertexColor",i==1 and .25 or .28,i==1 and 1 or .67,i==1 and .53 or 1)
+                or not dotVisual.shown(dot,false) then return false end
+        end
+        journalDots.dotsReady=true
+    end
+    return true
+end
 local function refreshJournalDots(frame,name,id,kind,map,holder,w,h)
     if map and nativePolicy(map)==false then
         hideJournalDots();return "WoW's map settings hide position icons on this floor."
     end
     if not map then hideJournalDots();return "Live positions aren't available for this Dungeon Journal floor." end
-    if not journalDots or journalDots:GetParent()~=holder then
-        hideJournalDots()
-        journalDots=CreateFrame("Frame",nil,holder)
-        journalDots:SetAllPoints(holder)
-        journalDots:EnableMouse(false)
-        journalDots:EnableMouseWheel(false)
-        journalDots.dots={}
-        for i=1,5 do
-            local dot=journalDots:CreateTexture(nil,"OVERLAY")
-            dot:SetTexture("Interface\\Buttons\\WHITE8X8")
-            dot:SetSize(i==1 and 11 or 8,i==1 and 11 or 8)
-            if i==1 then dot:SetVertexColor(.25,1,.53) else dot:SetVertexColor(.28,.67,1) end
-            dot:Hide();journalDots.dots[i]=dot
-        end
+    if not journalDots or not dotVisual.sameParent(journalDots,holder) then hideJournalDots() end
+    if not dotVisual.bindJournal(holder) then
+        hideJournalDots();return "Live positions aren't available for this Dungeon Journal floor."
     end
     local available,total,missing=0,0,{}
     for i,dot in ipairs(journalDots.dots) do
@@ -896,12 +1039,10 @@ local function refreshJournalDots(frame,name,id,kind,map,holder,w,h)
         end
         if x then
             total=total+1
-            dot:ClearAllPoints()
-            dot:SetPoint("CENTER",holder,"TOPLEFT",x*w,-y*h)
-            dot:Show()
-        else dot:Hide() end
+            dotVisual.place(dot,journalDots,holder,x*w,-y*h)
+        else dotVisual.shown(dot,false) end
     end
-    journalDots:SetShown(total>0)
+    dotVisual.shown(journalDots,total>0)
     if showNativePins(journalPins,holder,map,missing) then
         return "Using WoW's native position layer on this floor. It only draws markers the game makes available."
     end
@@ -1620,7 +1761,10 @@ function AT.RefreshDungeonPosition()
     if mapsEnabled() then attach() end
     if refreshDungeonWatch then refreshDungeonWatch() end
     if refreshBossWatch then refreshBossWatch() end
-    if not panel then return end
+    if not panel then
+        if not mapsEnabled() or not instance() then hideJournalDots() end
+        return
+    end
     if not mapsEnabled() or not instance() then
         journalOpenPending=nil
         if AT.db and (AT.db.enabled==false or AT.db.dungeonPositionEnabled==false) then releaseExplicitMap() end
@@ -1857,6 +2001,7 @@ function AT.InitDungeonPosition()
     end)
     watcher:SetScript("OnEvent",function(_,event,addon,second)
         if event=="PLAYER_REGEN_ENABLED" then
+            journalDotBind=nil
             local open=mapsEnabled() and instance() and watchedMap and watchedMap:IsShown() and not explicitMap
             if not open or AT.db.dungeonMapMinimap==false then updateMinimapLayer(false) end
             refreshDungeonWatch()
@@ -1864,6 +2009,7 @@ function AT.InitDungeonPosition()
         end
         if event=="ADDON_LOADED" and addon~="Blizzard_WorldMap" and addon~="ForeverDungeonJournal" then return end
         if not mapsEnabled() then return end
+        if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_MAP_CHANGED" or event=="ADDON_LOADED" then journalDotBind=nil end
         stockSignal(event,addon,second)
         attach()
         updateJournalDots()

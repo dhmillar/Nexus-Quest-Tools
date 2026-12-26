@@ -128,6 +128,18 @@ function runtime.readNativeWatch(id)
     if not ok or not ordinary(value) or value~=nil and not isType(value,"number") then return false end
     return true,value~=nil
 end
+-- Explicit HUD menu untrack shares the same native restriction/identity
+-- authority as automatic watches. Never queue an unowned stock removal:
+-- by the time restrictions clear a different user watch may exist.
+function AT.RemoveNativeQuestWatchFromHUD(id,provider)
+    if not (validID(id) and ordinary(provider) and provider==Q and provider==C_QuestLog) then return false end
+    local known,present=runtime.readNativeWatch(id)
+    if not known then return false end
+    if not present then return true end
+    if not runtime.nativeWatchWrite(false,"RemoveQuestWatch",id) then return false end
+    known,present=runtime.readNativeWatch(id)
+    return known and not present or false
+end
 function runtime.readNativeSuper()
     local method=field(S,"GetSuperTrackedQuestID")
     if not isType(S,"table") or not ordinary(C_SuperTrack) or S~=C_SuperTrack or not isType(method,"function") then return false end
@@ -4209,9 +4221,199 @@ do
     end
 end
 
+-- The Sea Lion trial's native item objective is the COMBINED pendant.
+-- Two different, same-named lockboxes contain distinct intermediate items.
+-- Each reported underwater site is a passive search hint; no swim path,
+-- current live object, stock pin, or exact dry walking endpoint is asserted.
+-- Horde #30: current 71619 native quest; Alliance #272: previously captured
+-- native identity, current QuestV2 ID and independent Forever quest records.
+-- The latter requires the character's actual current held native item row.
+-- Four object/drop reports: Forever Guide objects 177794, 177844, 177792,
+-- 177790. Coordinates are observed/rounded or current reported sightings.
+do
+    local records={
+        [30]={faction="Horde",mask="00000002000000a0",races={[6]=true,[8]=true,[96]=true},native=380090,
+            agility={1413,.5668,.0831,177794,"The Barrens"},endurance={1421,.2959,.2929,177844,"Silverpine Forest"}},
+        [272]={faction="Alliance",mask="0000000100000008",races={[4]=true,[95]=true},native=380044,
+            agility={1439,.490,.110,177792,"Darkshore"},endurance={1436,.180,.330,177790,"Westfall"}},
+    }
+    local function nativeRow(id)
+        local index=call(Q.GetLogIndexForQuestID,id) or call(Q.GetQuestLogIndexByID,id)
+        if not validID(index) then return end
+        local info=call(Q.GetInfo,index)
+        if field(info,"questID")==id and field(info,"isHeader")==false
+            and field(info,"isHidden")==false and field(info,"level")==16
+            and field(info,"title")=="Trial of the Sea Lion" then return info end
+    end
+    local function exactItemRow(o,r)
+        if not isType(o,"table") or field(o,"type")~="item" then return end
+        local need,got,finished=field(o,"numRequired"),field(o,"numFulfilled"),field(o,"finished")
+        if need~=1 or (got~=0 and got~=1) or finished~=(got==1) then return end
+        local known=false
+        for _,keys in ipairs({
+            {r.native,"objectiveID","objectiveId"},
+            {15885,"itemID","itemId","objectID","objectId"},
+            {false,"npcID","npcId","creatureID","monsterID","gameObjectID","areaTriggerID","spellID"},
+        }) do
+            for i=2,#keys do
+                local ok,v=pcall(function()return o[keys[i]]end)
+                if not ok or not ordinary(v) then return end
+                if v~=nil then
+                    if keys[1]==false or v~=keys[1] then return end
+                    known=true
+                end
+            end
+        end
+        local ok,text=pcall(function()return o.text end)
+        if not ok or not ordinary(text) or text~=nil and not isType(text,"string") then return end
+        if text and text~="" then
+            if #text>160 then return end
+            local a,b,caption=text:match("^%s*(%d+)%s*/%s*(%d+)%s+(.+)%s*$")
+            if not a then caption,a,b=text:match("^%s*(.-)%s*:%s*(%d+)%s*/%s*(%d+)%s*$") end
+            if a then
+                if tonumber(a)~=got or tonumber(b)~=need then return end
+            else caption=text end
+            caption=caption and caption:match("^%s*(.-)%s*$")
+            if not caption or caption:lower()~="pendant of the sea lion" then return end
+            known=true
+        end
+        if known then return true,finished end
+    end
+    local function count(id)
+        local n=call(C_Item and C_Item.GetItemCount or GetItemCount,id,false,false,false,false)
+        if finite(n) and n>=0 and n%1==0 then return n>0 end
+    end
+    local function onKnownChart(chart,r)
+        if chart==nil or chart==0 or chart==1450 or chart==r.agility[1] or chart==r.endurance[1] then return true end
+        -- Native class-quest map can be a continent rather than a zone.
+        if chart~=1414 and chart~=1415 then return false end
+        for _,m in ipairs({1450,r.agility[1],r.endurance[1]})do
+            if field(call(M.GetMapInfo,m),"parentMapID")==chart then return true end
+        end
+        return false
+    end
+    local function missingHalf(out,v,item,short)
+        out[#out+1]={map=v[1],x=v[2],y=v[3],kind="search",item=item,object=v[4],
+            label="Search underwater: "..short.." half (reported lockbox)"}
+    end
+    function AT.ReadSeaLionObjectivePhase(id)
+        local r=records[id]
+        if not r or Q~=C_QuestLog or M~=C_Map or AT.IsQuestExcluded(id) then return end
+        local version,build=call(GetBuildInfo)
+        local _,_,class=call(UnitClass,"player")
+        local _,_,race=call(UnitRace,"player")
+        if version~="1.60.1" or tostring(build)~="71619" or class~=11 or not r.races[race]
+            or call(UnitFactionGroup,"player")~=r.faction or call(IsInInstance)~=false
+            or call(Q.IsOnQuest,id)~=true or call(Q.IsQuestFlaggedCompleted,id)~=false
+            or call(Q.IsFailed,id)~=false or call(Q.IsQuestDisabledForSession,id)~=false then return end
+        local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[id]
+        local obj=field(d,10)
+        local target=field(obj,1)
+        local title=call(Q.GetTitleForQuestID,id)
+        if title==nil and nativeRow(id) then title="Trial of the Sea Lion" end
+        if field(d,1)~=16 or field(d,2)~=16 or field(d,3)~=0 or field(d,4)~=0
+            or field(d,5)~=r.mask or field(d,6)~=4 or field(d,7)~=1 or field(d,8)~=0
+            or field(d,9)~="Trial of the Sea Lion" or not isType(obj,"table") or #obj~=1
+            or not isType(target,"table") or #target~=3 or field(target,1)~=2 or field(target,2)~=15885 or field(target,3)~=1
+            or title~="Trial of the Sea Lion" or call(AT.QuestCatalogRaceAllows,r.mask,race,r.faction=="Alliance" and 1 or 2)~=true
+            or not onKnownChart(call(Q.GetQuestUiMapID,id,false),r) then return end
+        local ready=call(Q.ReadyForTurnIn,id)
+        if ready~=true and ready~=1 and ready~=false and ready~=0 then return end
+        local isReady=ready==true or ready==1
+        local live=call(Q.GetQuestObjectives,id)
+        local known,finished
+        if isType(live,"table") and #live==1 then known,finished=exactItemRow(field(live,1),r) end
+        -- The actual current ready flag plus a coherent native held log
+        -- row can survive a missing objective vector, but not contradict
+        -- a readable different/incomplete item objective.
+        if not known then
+            if not (isReady and (live==nil or isType(live,"table") and next(live)==nil) and nativeRow(id)) then return end
+        elseif isReady and not finished then return end
+        local state={quest=id,phase="search",markers={},agilityZone=r.agility[5],enduranceZone=r.endurance[5]}
+        if not isReady then
+            local assembled,agility,endurance=count(15885),count(15883),count(15882)
+            if assembled==nil or agility==nil or endurance==nil then return end
+            state.assembled,state.agility,state.endurance=assembled,agility,endurance
+            if assembled then state.phase="turn-in"
+            elseif finished then state.phase="pending";return state
+            elseif agility and endurance then state.phase="shrine"
+            else
+                if not agility then missingHalf(state.markers,r.agility,15883,"Agility") end
+                if not endurance then missingHalf(state.markers,r.endurance,15882,"Endurance") end
+            end
+        else state.phase="turn-in";state.nativeReady=true end
+        if state.phase=="shrine" then
+            -- Preserve Horde's shipped, prior native observed cast/credit
+            -- location when its exact typed row is still intact. Alliance
+            -- has the corroborated fixed shrine chart reference.
+            local x,y=.360,.414
+            local db=AT.NQTDB
+            local row=db and db.TargetedItemApproaches and db.TargetedItemApproaches[id]
+            local target=field(row,1)
+            local sites=field(target,4)
+            local p=field(sites,1)
+            if id==30 and field(target,1)=="item" and field(target,2)==15885 and field(target,3)==1
+                and field(target,5)==15883 and field(target,6)==380090 and field(target,8)==15882
+                and isType(sites,"table") and #sites==1 and field(p,1)==1450
+                and field(p,2)==.3614 and field(p,3)==.4114 then x,y=.3614,.4114 end
+            state.markers[1]={map=1450,x=x,y=y,kind="shrine",label="Combine both halves at Shrine of Remulos"}
+        elseif state.phase=="turn-in" then
+            state.markers[1]={map=1450,x=.562,y=.306,kind="turn-in",label="Dendrite Starblaze · joined pendant"}
+        end
+        return state
+    end
+    function AT.GetSeaLionMapMarkers(id,map)
+        if zoneID(map)~=map then return end
+        local state=AT.ReadSeaLionObjectivePhase(id)
+        local out={}
+        for _,v in ipairs(state and state.markers or {})do
+            if v.map==map then out[#out+1]=v end
+        end
+        if #out>0 then return out end
+    end
+    function AT.GetSeaLionRouteAreas(id,map)
+        -- Only the fixed shrine-use action may supply a current local
+        -- walking candidate. Underwater object areas remain map-only;
+        -- the ordinary native route and recipient owner are not replaced.
+        if id~=272 or map~=1450 or call(M and M.GetBestMapForUnit,"player")~=1450 then return end
+        -- Horde already has the shipped exact native item-use route row;
+        -- leave its established matcher in control, not this fallback.
+        local state=AT.ReadSeaLionObjectivePhase(id)
+        local p=state and state.phase=="shrine" and state.markers[1]
+        if p then return {{p.map,p.x,p.y}} end
+    end
+    function AT.SeaLionRouteLegend(id,map,text)
+        if not isType(text,"string") then return text end
+        local points=AT.GetSeaLionMapMarkers(id,map)
+        local p=points and points[1]
+        if p and p.kind=="search" then return text.."  |  UNDERWATER SEARCH AREA; SWIM NOT ROUTED" end
+        if p and p.kind=="shrine" then return text.."  |  COMBINE BOTH HALVES AT SHRINE" end
+        return text
+    end
+end
+
+-- One passive current chart may contain more than one valid class-quest
+-- area. Keep distinct actual held identities and never auto-switch maps.
+function AT.GetClassRiteMapMarkers(map)
+    local out={}
+    local rites=call(AT.GetCurrentClassRiteMapMarkers,map)
+    for _,p in ipairs(rites or {})do out[#out+1]=p end
+    for _,id in ipairs({28,29,30,272})do
+        local rows
+        if id==28 or id==29 then rows=AT.GetTrialLakeMapMarkers(id,map)
+        else rows=AT.GetSeaLionMapMarkers(id,map) end
+        for _,p in ipairs(rows or {})do p.quest=id;out[#out+1]=p end
+    end
+    if #out>0 then return out end
+end
+
 function AT.GetObservedQuestObjectiveSpots(id,map,allowOffZone,includeMatchedObjectives,strictIdentity,liveSnapshot,routeProgress,dunemaulProof,pointWitness)
     if (id==28 or id==29) and not strictIdentity and not includeMatchedObjectives then
         local areas=AT.GetTrialLakeRouteAreas(id,map)
+        if areas then return areas end
+    end
+    if (id==30 or id==272) and not strictIdentity and not includeMatchedObjectives then
+        local areas=AT.GetSeaLionRouteAreas(id,map)
         if areas then return areas end
     end
     local db=AT.NQTDB

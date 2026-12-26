@@ -1434,10 +1434,19 @@ function filterUI.rows(rows,cat)
 end
 -- Only already available local rows are searched. Preserve actual result
 -- objects and explicit user-click waypoint ownership, never fabricate NPCs.
-function filterUI.nearby(lists)
+function filterUI.findRows(lists,role,group,memo)
+    if not memo then return findServices(lists,role,group) end
+    local byGroup=memo[role]
+    if not byGroup then byGroup={};memo[role]=byGroup end
+    local normalized=clean(group)
+    local rows=byGroup[normalized]
+    if not rows then rows=findServices(lists,role,group);byGroup[normalized]=rows end
+    return rows
+end
+function filterUI.nearby(lists,memo)
     local out,seen={},{}
     for _,cat in ipairs(categories) do
-        for _,r in ipairs(findServices(lists,cat[1],cat[4])) do
+        for _,r in ipairs(filterUI.findRows(lists,cat[1],cat[4],memo)) do
             if filterUI.rowMatches(r,cat) then
                 local key=table.concat({r.id or clean(r.name),r.map,r.x,r.y},":")
                 if not seen[key] then seen[key]=true;out[#out+1]=r end
@@ -1905,7 +1914,12 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
     local source=results or {}
     local category=selected and byRole[selected]
     local combined=not searching and filterUI.text~="" and not selected
-    local display=combined and filterUI.nearby(lists) or filterUI.rows(source,category)
+    -- A filtered repaint groups the same immutable current list twice:
+    -- first for matching NPCs, then for matching menu categories. Dedup
+    -- once per exact role/group for this render only (never across poses,
+    -- public queries, a later event, or user edits).
+    local filterMemo=combined and {} or nil
+    local display=combined and filterUI.nearby(lists,filterMemo) or filterUI.rows(source,category)
     local showingResults=(selected~=nil or combined) and #display>0
     -- Keep the chosen category's pane open when an in-flight sample drops.
     local showingPane=showingResults or searching and selected~=nil and searchInTransit
@@ -1975,7 +1989,7 @@ render=function(repeatSearch,newSearch,zoneChanged,nearbyTick)
         local match=filterUI.text=="" or filterUI.matches(filterUI.categoryText(cat))
         if not match and searching and cat[1]==selected and #display>0 then match=true end
         if not match and not searching then
-            for _,r in ipairs(findServices(lists,cat[1],cat[4])) do
+            for _,r in ipairs(filterUI.findRows(lists,cat[1],cat[4],filterMemo)) do
                 if filterUI.rowMatches(r,cat) then match=true;break end
             end
         end

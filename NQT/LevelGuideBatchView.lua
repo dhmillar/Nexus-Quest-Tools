@@ -1752,6 +1752,7 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
     -- A skipped comparison (disabled nearby preference, unavailable level,
     -- or level cap) must not leave the previous detour available to Auto.
     if snapshot then
+        snapshot.levelingRankHorizon=nil
         snapshot.levelingSameChartCompare=nil
         snapshot.levelingNextLevelRank=nil
         snapshot.levelingSlotRank=nil
@@ -1824,7 +1825,11 @@ function AT.RankJourneyLevelingZones(areas,level,preferNearby,snapshot,slots)
                 local coverage=t.count>0 and t.known/t.count or 0
                 local bonus=.42*coverage*t.xp/(t.xp+4*xpAnchor)
                 local rate=AT.LevelingArrivalRateForRank and AT.LevelingArrivalRateForRank(t) or t.xpHour
+                -- Use the same remaining-level coverage as Best Zones even
+                -- without map transforms. An unknown trip still has no rate.
                 if t.arrivalStatus and not t.arrivalRate then rate=nil end
+                if rate and t.rankScore then rate=t.rankScore end
+                if preferNearby and rate then snapshot.levelingRankHorizon=t.nextLevelGap or false end
                 if rate and rate>0 then bonus=bonus+.28*rate/(rate+2*xpAnchor) end
                 candidate.rank=candidate.rank+bonus
                 if candidate.withoutLocal then candidate.withoutLocal=candidate.withoutLocal+bonus end
@@ -3677,6 +3682,14 @@ local function forecastOutdoorCityWork71619(q,d,p,build,side,quest)
     return r[2]
 end
 local forecastPaid71619={
+    -- Exact same-faction aquatic form prerequisites. Current 71619 raw
+    -- and current QuestV2/archived identity, independently current paid turn-ins.
+    [28]={1450,2,{28,16,16,0,0,"0000000200000020","Trial of the Lake"},{27,16,16,0,0,"0000000200000020","A Lesson to Learn"},{{},{}},{{16,16,0,0,"0000000200000020",4,1.0,0,"Trial of the Lake"},{16,16,0,0,"0000000200000020",1,1.0,0,"A Lesson to Learn"}}}, -- https://questing.wiki/wow-forever/quests/28/
+    [29]={1450,1,{29,16,16,0,0,"0000000100000008","Trial of the Lake"},{26,16,16,0,0,"0000000100000008","A Lesson to Learn"},{{},{}},{{16,16,0,0,"0000000100000008",4,1.0,0,"Trial of the Lake"},{16,16,0,0,"0000000100000008",1,1.0,0,"A Lesson to Learn"}}}, -- https://questing.wiki/wow-forever/quests/29/
+    [30]={{1450,1413,1421},2,{30,16,16,0,0,"00000002000000a0","Trial of the Sea Lion"},{28,16,16,0,0,"0000000200000020","Trial of the Lake"},{{{2,15885,1}},{}},{{16,16,0,0,"00000002000000a0",4,1.0,0,"Trial of the Sea Lion"},{16,16,0,0,"0000000200000020",4,1.0,0,"Trial of the Lake"}}}, -- https://questing.wiki/wow-forever/quests/30/
+    [31]={{1450,1456},2,{31,16,16,0,0,"00000002000000a0","Aquatic Form"},{30,16,16,0,0,"00000002000000a0","Trial of the Sea Lion"},{{{2,15885,1}},{{2,15885,1}}},{{16,16,0,0,"00000002000000a0",5,1.0,0,"Aquatic Form"},{16,16,0,0,"00000002000000a0",4,1.0,0,"Trial of the Sea Lion"}}}, -- https://questing.wiki/wow-forever/quests/31/
+    [272]={{1450,1439,1436},1,{272,16,16,0,0,"0000000100000008","Trial of the Sea Lion"},{29,16,16,0,0,"0000000100000008","Trial of the Lake"},{{{2,15885,1}},{}},{{16,16,0,0,"0000000100000008",4,1.0,0,"Trial of the Sea Lion"},{16,16,0,0,"0000000100000008",4,1.0,0,"Trial of the Lake"}}}, -- https://questing.wiki/wow-forever/quests/272/
+    [5061]={{1450,1457},1,{5061,16,16,0,0,"0000000100000008","Aquatic Form"},{272,16,16,0,0,"0000000100000008","Trial of the Sea Lion"},{{{2,15885,1}},{{2,15885,1}}},{{16,16,0,0,"0000000100000008",5,1.0,0,"Aquatic Form"},{16,16,0,0,"0000000100000008",4,1.0,0,"Trial of the Sea Lion"}}}, -- https://questing.wiki/wow-forever/quests/5061/
     -- Exact current 71619 raw chain plus individual hard paid turn-in receipts for cross-region referrals.
     [366]={1420,0,{366,5,8,85,0,"ffffffffffffffff","Return the Book"},{357,5,8,1497,0,"ffffffffffffffff","The Lich's Identity"},{{{2,3016,1}},{{2,2833,1}}},{{5,8,85,0,"ffffffffffffffff",3,1,0,"Return the Book"},{5,8,1497,0,"ffffffffffffffff",4,1,0,"The Lich's Identity"}}}, -- https://warcrafthub.com/forever/quest/366-return-the-book
     [4809]={1452,0,{4809,50,54,618,0,"ffffffffffffffff","Chillwind Horns"},{4808,50,54,46,0,"ffffffffffffffff","Felnok Steelspring"},{{{2,12444,8}},{{2,12438,1}}},{{50,54,618,0,"ffffffffffffffff",5,1,0,"Chillwind Horns"},{50,54,46,0,"ffffffffffffffff",3,1,0,"Felnok Steelspring"}}}, -- https://warcrafthub.com/forever/quest/4809-chillwind-horns
@@ -3893,12 +3906,39 @@ for child,edge in pairs(forecastPaid71619) do
     if edge[5] then strictCurrentForecastChildren[edge[4][1]]=child end
 end
 local function strictCurrentForecastPaidParent(qid,build,side)
+    if build==71619 then
+        for _,edge in ipairs(read(AT.GetLevelGuideHighQuestEdges) or {}) do
+            if edge.from==qid and edge.optionSide==side then return true end
+        end
+    end
+    if build==71619 and side==1 then
+        for _,edge in ipairs(read(AT.GetLevelGuideMidQuestEdges) or {}) do
+            if edge.from==qid then return true end
+        end
+    end
+    if build==71619 and side==1 then
+        for _,edge in ipairs(read(AT.GetLevelGuideDwarfQuestEdges) or {}) do
+            if edge.from==qid then return true end
+        end
+    end
+    if build==71619 then
+        for _,edge in ipairs(read(AT.GetLevelGuideReagentQuestEdges) or {}) do
+            if edge.from==qid and edge.optionSide==side then return true end
+        end
+    end
+    if side==1 and build==71619 then
+        local data=AT.ForeverLevelGuideQuests or {}
+        local stage=read(AT.GetLevelGuideHammertoeChainIdentity,qid,data[qid],build)
+        if stage and id(stage[2]) and read(AT.GetLevelGuideHammertoeChainPrior,stage[2],data[stage[2]],build)==qid then return true end
+    end
     -- These current exact edges require a real native paid receipt.
     -- Do not let a stale aggregate history satisfy the parent's payout.
     local childID=build==71619 and strictCurrentForecastChildren[qid]
     local edge=childID and forecastPaid71619[childID]
     if not edge or side~=edge[2] and not (edge[2]==0 and (side==1 or side==2)) then return false end
     local child=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[childID]
+    if read(AT.GetLevelGuideAquaticTrialForecast,childID,child,build,side)
+        and read(AT.ReadLevelGuideClassIdentity)~=11 then return false end
     return forecastPaidPrior71619(childID,child,{kind="zone",map=type(edge[1])=="table" and edge[1][1] or edge[1]},build,side)==qid
 end
 
@@ -3910,6 +3950,21 @@ function AT.GetLevelGuideCurrentForecastPaidParents(build,side)
     if build==71619 and (side==1 or side==2) then
         for parent in pairs(strictCurrentForecastChildren) do
             if strictCurrentForecastPaidParent(parent,build,side) then out[parent]=true end
+        end
+        if side==1 then
+            for _,edge in ipairs(read(AT.GetLevelGuideHammertoeChainEdges) or {}) do out[edge.from]=true end
+        end
+        for _,edge in ipairs(read(AT.GetLevelGuideReagentQuestEdges) or {}) do
+            if edge.optionSide==side then out[edge.from]=true end
+        end
+        for _,edge in ipairs(read(AT.GetLevelGuideHighQuestEdges) or {}) do
+            if edge.optionSide==side then out[edge.from]=true end
+        end
+        if side==1 then
+            for _,edge in ipairs(read(AT.GetLevelGuideMidQuestEdges) or {}) do out[edge.from]=true end
+        end
+        if side==1 then
+            for _,edge in ipairs(read(AT.GetLevelGuideDwarfQuestEdges) or {}) do out[edge.from]=true end
         end
     end
     return out
@@ -5352,7 +5407,91 @@ do
         return AT.HasLevelGuideCurrentItemReadyContradiction(record,quest,data,build,side)
             or AT.HasLevelGuideCurrentTypedReadyContradiction(record,quest,data,build,side)
     end
+    -- Current aquatic-form trials involve a moving underwater search,
+    -- two different distant lockboxes, and a return to a capital. Their
+    -- native item counter is the final proof, NOT generic collection work.
+    -- A timed deadline is not a completion-time estimate. Only an exact
+    -- native ready recipient in the current chart can use the existing
+    -- standard payout-only model; never invent a complete travel duration.
+    local function aquaticNativeField(t,k)
+        if not ordinary(t) or type(t)~="table" then return end
+        local ok,v=pcall(function()return t[k]end)
+        if ok and ordinary(v) then return v end
+    end
+    local function aquaticLocalPayout(record,quest,data,rule)
+        if not (record.held and quest and quest.held==true and quest.confirmed==true
+            and quest.status=="Turn in" and quest.journeyLiveIncomplete~=true
+            and read(IsInInstance)==false and read(C_Map and C_Map.GetBestMapForUnit,"player")==rule.recipientMap
+            and read(UnitFactionGroup,"player")==((rule.side==1) and "Alliance" or "Horde")
+            and read(AT.ReadLevelGuideClassIdentity)==11
+            and read(AT.QuestCatalogRaceAllows,data[5],read(AT.ReadLevelGuideRaceIdentity),rule.side)==true
+            and (quest.journeyTurnInMap==nil or quest.journeyTurnInMap==rule.recipientMap)) then return end
+        local qid=rule.quest
+        local Q=C_QuestLog
+        if not Q or read(Q.IsOnQuest,qid)~=true or read(Q.IsQuestFlaggedCompleted,qid)~=false
+            or read(Q.IsQuestDisabledForSession,qid)~=false or read(Q.IsFailed,qid)~=false then return end
+        local ready=read(Q.ReadyForTurnIn,qid)
+        if ready~=true and ready~=1 then return end
+        local index=read(Q.GetLogIndexForQuestID,qid) or read(Q.GetQuestLogIndexByID,qid)
+        if not id(index) then return end
+        local info=read(Q.GetInfo,index)
+        if aquaticNativeField(info,"questID")~=qid or aquaticNativeField(info,"title")~=data[9]
+            or aquaticNativeField(info,"level")~=16 or aquaticNativeField(info,"isHeader")~=false
+            or aquaticNativeField(info,"isHidden")~=false then return end
+        if rule.stage=="lake" then
+            local points=read(AT.GetTrialLakeMapMarkers,qid,1450)
+            local point=aquaticNativeField(points,1)
+            if aquaticNativeField(point,"kind")~="turn-in" or aquaticNativeField(point,"map")~=1450 then return end
+        elseif rule.stage=="sea" then
+            local phase=read(AT.ReadSeaLionObjectivePhase,qid)
+            if aquaticNativeField(phase,"quest")~=qid or aquaticNativeField(phase,"phase")~="turn-in"
+                or aquaticNativeField(phase,"nativeReady")~=true then return end
+        else
+            local f=Q.GetQuestObjectives
+            if type(f)~="function" then return end
+            local ok,live=pcall(f,qid)
+            if not ok or not ordinary(live) then return end
+            if rule.stage=="intro" then
+                if live~=nil and (type(live)~="table" or next(live)~=nil) then return end
+            elseif rule.stage=="return" then
+                if type(live)~="table" or #live~=1 then return end
+                local row=aquaticNativeField(live,1)
+                if aquaticNativeField(row,"type")~="item" or aquaticNativeField(row,"numRequired")~=1
+                    or aquaticNativeField(row,"numFulfilled")~=1 or aquaticNativeField(row,"finished")~=true then return end
+                local credit=qid==31 and 380128 or 382343
+                local known=false
+                for _,keys in ipairs({{credit,"objectiveID","objectiveId"},{15885,"itemID","itemId","objectID","objectId"}})do
+                    for i=2,#keys do
+                        local good,v=pcall(function()return row[keys[i]]end)
+                        if not good or not ordinary(v) or v~=nil and v~=keys[1] then return end
+                        if v~=nil then known=true end
+                    end
+                end
+                local textOK,text=pcall(function()return row.text end)
+                if not textOK or not ordinary(text) then return end
+                if text~=nil then
+                    if type(text)~="string" or #text>160 then return end
+                    local a,b,label=text:match("^%s*(%d+)%s*/%s*(%d+)%s+(.+)%s*$")
+                    if not a then label,a,b=text:match("^%s*(.-)%s*:%s*(%d+)%s*/%s*(%d+)%s*$") end
+                    if a and (tonumber(a)~=1 or tonumber(b)~=1) then return end
+                    label=(label or text):match("^%s*(.-)%s*$")
+                    if not label or label:lower()~="pendant of the sea lion" then return end
+                    known=true
+                end
+                local count=read(C_Item and C_Item.GetItemCount or GetItemCount,15885,false,false,false,false)
+                if not known or not quantity(count) or count<1 then return end
+            else return end
+        end
+        -- Existing payout-only 2-minute model, not the trial or transfer.
+        return 2,"model"
+    end
     function AT.EstimateTop10QuestMinutes(record,quest,data,dungeon,playerLevel,build,side,materialCounts,allocatedPouches,allocatedShared)
+        if record.id==2338 and record.held and quest and quest.held==true and quest.status=="In log"
+            and read(AT.GetHeldJournalTranslationExteriorPhase)==1418 then
+            -- An unfinished supplied journal has no documented recovery
+            -- duration. Keep the quest visible without inventing farm time.
+            return nil,"unknown"
+        end
         if read(AT.GetLevelGuideCampingRankIdentity,record.id,data,build)
             or read(AT.GetLevelGuideCampingIntroIdentity,record.id,data,build) then
             -- Training referrals do not establish a measured complete
@@ -5369,6 +5508,11 @@ do
                 or t.url=="https://www.wowhead.com/forever/quest="..record.id)
             and type(t.minutes)=="number" and t.minutes>0 and t.minutes<1440 and not record.held then
             return t.minutes,"Wowhead"
+        end
+        local aquatic=read(AT.GetLevelGuideAquaticTrialForecast,record.id,data,build,side)
+        if aquatic then
+            local minutes,quality=aquaticLocalPayout(record,quest,data,aquatic)
+            return minutes,quality or "unknown"
         end
         local neutral=read(AT.GetLevelGuideNeutralStoryForecast,record.id,data,build)
         if neutral and (neutral.noOutdoorReady==true or neutral.readyUntimed==true) then return nil,"unknown" end
@@ -5998,10 +6142,13 @@ do
     -- plan horizon. If current native map position and recorded contacts
     -- allow a direct approach estimate, include it over that same horizon.
     -- Raw quest XP, time and rate remain unchanged; never invent transfers.
+    function AT.ReadLevelingRankHorizon(expectedLevel)
+        local c=read(AT.ReadCurrentLevelingXPContext,expectedLevel)
+        return c and quantity(c.xp) and quantity(c.maximum) and c.maximum>c.xp and c.maximum-c.xp or false
+    end
     function AT.RefreshLevelingZoneRankingScores(stats,expectedLevel,snapshot)
         if type(stats)~="table" then return end
-        local c=read(AT.ReadCurrentLevelingXPContext,expectedLevel)
-        local gap=c and quantity(c.xp) and quantity(c.maximum) and c.maximum>c.xp and c.maximum-c.xp
+        local gap=AT.ReadLevelingRankHorizon(expectedLevel) or nil
         if AT.RefreshLevelingZoneArrivalEstimates then AT.RefreshLevelingZoneArrivalEstimates(stats,snapshot,gap) end
         for _,z in pairs(stats) do
             local o=z.optimal
@@ -6012,6 +6159,11 @@ do
                 o.rankScore=rate and o.nextLevelCoverage and rate*o.nextLevelCoverage or nil
             end
         end
+    end
+    local function forecastCoins()
+        local coins=read(GetMoney)
+        if ordinary(coins) and type(coins)=="number" and coins>=0
+            and coins<=9007199254740991 and coins%1==0 then return coins end
     end
     function AT.ReadLevelGuideForecastFactionReaction(id)
         local f=read(C_Reputation and C_Reputation.GetFactionDataByID,id)
@@ -6116,6 +6268,8 @@ do
         if build~=71542 and build~=71619 then return result end
         local byName,byMap,records,witnesses,forecastNodes={},{},{},{},{}
         local resourceReactions,purse={},nil
+        snapshot.levelingForecastReactions=resourceReactions
+        snapshot.levelingForecastCoins=nil
         local function resourceReaction(id)
             local reaction=resourceReactions[id]
             if reaction==nil then
@@ -6131,9 +6285,9 @@ do
         local function readForecastPurse()
             snapshot.levelingForecastMoneyRelevant=true
             if not purseRead then
-                purseRead=true;local coins=read(GetMoney)
-                if ordinary(coins) and type(coins)=="number" and coins>=0
-                    and coins<=9007199254740991 and coins%1==0 then purse=coins end
+                purseRead=true
+                snapshot.levelingForecastCoins=forecastCoins()
+                purse=snapshot.levelingForecastCoins
             end
             return purse
         end
@@ -7087,6 +7241,8 @@ do
                 local instance=not referral and #dungeonNames>0 and (byName[dungeonNames[1]] or true) or nil
                 local minutes,timing,activeWorkTransfer,itemReadyContradiction=AT.EstimateTop10QuestMinutes(r,q,exactData,not necklaceCity and not royalCity and not referral and #dungeonNames>0,rewardLevel,build,
                     snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2,forecastMaterialCounts,pouchAlloc[qid],sharedAlloc[qid])
+                local aquaticTiming=read(AT.GetLevelGuideAquaticTrialForecast,qid,exactData,build,
+                    snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2)
                 if yetiRepeat then
                     if currentRepeat then minutes,timing=2,"model" else minutes,timing=nil,"unknown" end
                 end
@@ -7256,6 +7412,28 @@ do
                         snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2)
                 end
                 if itemReadyContradiction then minutes,timing=nil,"unknown" end
+                -- Current #4765 and #4983 are supplied deliveries, not a
+                -- second dungeon clear. #4121 is a cross-chart multi-wave
+                -- escort, not an ordinary single-item task. No measured
+                -- duration is available; retain XP, but do not invent a
+                -- transfer/escort time or claim a zero-cost payout.
+                if (qid==4765 or qid==4983 or qid==4121)
+                    and read(AT.GetLevelGuideHighQuestIdentity,qid,exactData,build)
+                    and timing~="Wowhead" then
+                    local recipientMap=qid==4765 and 1453 or 1418
+                    local readyHere=q and q.held and q.confirmed and q.status=="Turn in"
+                        and snapshot.currentMap==recipientMap and snapshot.rawPlayerMap==recipientMap
+                    if not readyHere then minutes,timing=nil,"unknown" end
+                end
+                -- #717 uses three runestones and the seal before two drakes.
+                -- The supplied sign is not a new farm step; its old starter
+                -- detour cannot be counted as a duration. Preserve feasible XP,
+                -- but let the existing complete-time contract withhold XP/hour
+                -- until this exact work has a documented duration or is ready.
+                if qid==717 and snapshot.levelingOfferIdentity.faction=="Alliance" and read(AT.GetLevelGuideMidQuestIdentity,qid,exactData,build)
+                    and timing~="Wowhead" and not (q and q.held and q.confirmed and q.status=="Turn in") then
+                    minutes,timing=nil,"unknown"
+                end
                 local signedChainReceipt=r.allianceFieldBridgeReceipt==true and fieldBridgeChart
                     or r.zinMalorReceipt==true and read(AT.GetLevelGuideZinMalorForecast,qid,exactData,build)
                     or r.allianceStoryReceipt==true and read(AT.GetLevelGuideAllianceStoryForecast,qid,exactData,build)
@@ -7352,6 +7530,12 @@ do
                         resourceCovered=false -- uncertain travel cannot inflate the solo XP rate
                     end
                 end
+                if aquaticTiming and (not minutes or aquaticTiming.stage=="return") then
+                    -- Keep eligible catalog/held XP, but do not add an
+                    -- unmeasured search/transfer or a capital payout to a
+                    -- zone's optimal XP/hour or prospective paid closure.
+                    resourceCovered=false
+                end
                 local distinctStage=distinctForecastStage71619(qid,exactData,build,
                     snapshot.levelingOfferIdentity.faction=="Alliance" and 1 or 2)
                 local displaySource
@@ -7384,6 +7568,8 @@ do
                             or fieldBridgeChart~=nil and fieldBridgeChart~=false) or false,
                     distinctStage=distinctStage,
                     resourceCovered=resourceCovered,fee=fee,
+                    untimedAquatic=not not (aquaticTiming and not minutes and
+                        (openFit and openFit.bucket=="now" or prerequisiteFit and prerequisiteFit.bucket=="now")),
                     amount=amount,quality=quality,minutes=minutes,timing=timing,activeWorkTransfer=activeWorkTransfer,
                     fit=fit,openFit=openFit,prerequisiteFit=prerequisiteFit,locked=not not locked,
                     dungeon=not referral and #dungeonNames>0,handinMap=handinMap,
@@ -7482,6 +7668,66 @@ do
                     and not paid(parent) then node.locked=true end
             end
         end
+        if build==71619 and side==1 then
+            for _,edge in ipairs(read(AT.GetLevelGuideHammertoeChainEdges) or {}) do
+                local node=forecastNodes[edge.to]
+                if node then
+                    local w=node.witness
+                    local held=w and w.held and w.confirmed and (w.status=="In log" or w.status=="Turn in")
+                    local offered=node.record.offered and node.fit and node.fit.confirmed
+                    if held or offered then node.locked=false
+                    elseif not (node.record.held or node.record.offered) and not paid(edge.from) then node.locked=true end
+                end
+            end
+        end
+        if build==71619 then
+            for _,edge in ipairs(read(AT.GetLevelGuideReagentQuestEdges) or {}) do
+                local node=edge.targetSide==side and forecastNodes[edge.to]
+                if node then
+                    local w=node.witness
+                    local held=w and w.held and w.confirmed and (w.status=="In log" or w.status=="Turn in")
+                    local offered=node.record.offered and node.fit and node.fit.confirmed
+                    if held or offered then node.locked=false
+                    elseif not (node.record.held or node.record.offered) and not paid(edge.from) then node.locked=true end
+                end
+            end
+        end
+        if build==71619 and side==1 then
+            for _,edge in ipairs(read(AT.GetLevelGuideDwarfQuestEdges) or {}) do
+                local node=forecastNodes[edge.to]
+                if node then
+                    local w=node.witness
+                    local held=w and w.held and w.confirmed and (w.status=="In log" or w.status=="Turn in")
+                    local offered=node.record.offered and node.fit and node.fit.confirmed
+                    if held or offered then node.locked=false
+                    elseif not (node.record.held or node.record.offered) and not paid(edge.from) then node.locked=true end
+                end
+            end
+        end
+        if build==71619 and side==1 then
+            for _,edge in ipairs(read(AT.GetLevelGuideMidQuestEdges) or {}) do
+                local node=forecastNodes[edge.to]
+                if node then
+                    local w=node.witness
+                    local held=w and w.held and w.confirmed and (w.status=="In log" or w.status=="Turn in")
+                    local offered=node.record.offered and node.fit and node.fit.confirmed
+                    if held or offered then node.locked=false
+                    elseif not (node.record.held or node.record.offered) and not paid(edge.from) then node.locked=true end
+                end
+            end
+        end
+        if build==71619 then
+            for _,edge in ipairs(read(AT.GetLevelGuideHighQuestEdges) or {}) do
+                local node=edge.targetSide==side and forecastNodes[edge.to]
+                if node then
+                    local w=node.witness
+                    local held=w and w.held and w.confirmed and (w.status=="In log" or w.status=="Turn in")
+                    local offered=node.record.offered and node.fit and node.fit.confirmed
+                    if held or offered then node.locked=false
+                    elseif not (node.record.held or node.record.offered) and not paid(edge.from) then node.locked=true end
+                end
+            end
+        end
         local function requirements(n)
             local groups={}
             local function all(list)
@@ -7493,6 +7739,18 @@ do
                 if type(list)=="table" and #list>0 then groups[#groups+1]=list end
             end
             local qid=n.id
+            if side==1 then
+                local prior=read(AT.GetLevelGuideHammertoeChainPrior,qid,n.data,build)
+                if id(prior) then all({prior}) end
+            end
+            local reagentPrior=read(AT.GetLevelGuideReagentQuestPrior,qid,n.data,build,side)
+            if id(reagentPrior) then all({reagentPrior}) end
+            local dwarfPrior=read(AT.GetLevelGuideDwarfQuestPrior,qid,n.data,build,side)
+            if id(dwarfPrior) then all({dwarfPrior}) end
+            local midPrior=read(AT.GetLevelGuideMidQuestPrior,qid,n.data,build,side)
+            if id(midPrior) then all({midPrior}) end
+            local highPrior=read(AT.GetLevelGuideHighQuestPrior,qid,n.data,build,side)
+            if id(highPrior) then all({highPrior}) end
             local distinct=n.distinctStage
             if distinct and distinct[4][1]==qid then all({distinct[3][1]}) end
             all(db.RecordedStartPrerequisites and db.RecordedStartPrerequisites[qid])
@@ -7937,10 +8195,15 @@ do
                     modeledTaxi=n.timing=="model" and AT.GetLevelingFlightTrainingTaxiMinutes(n.record,n.data,build,side) or nil,
                     oreRequirement=oreRequirement or nil,oreRemaining=oreRemaining,
                     conditional=not not e.conditional,locked=n.locked,held=not not n.record.held,
+                    travelTimeUnknown=n.untimedAquatic or nil,
                     sourceName=safeTitle((n.forecastSource or n.place).name),sourceMap=(n.forecastSource or n.place).map,
                     sourceIsStart=n.forecastSourceIsStart==true,exteriorPrep=n.exteriorPrep,
                     dungeon=e.dungeonNames and table.concat(e.dungeonNames," / ") or nil}
                 add(now and z.optimal or z.deferred,n.amount,n.quality,n.minutes,n.timing,e.conditional)
+                if not now and n.untimedAquatic then
+                    z.untimedTravel=z.untimedTravel or group()
+                    add(z.untimedTravel,n.amount,n.quality,nil,"unknown",e.conditional)
+                end
                 if now then
                     current[n.id]=true
                     if n.locked or n.distinctStage and n.distinctStage[4][1]==n.id
@@ -8051,12 +8314,22 @@ do
     function AT.InvalidateLevelingZoneOpportunityStats(s)
         if s==opportunitySnapshot then opportunitySnapshot,opportunityTotals=nil,nil end
     end
+    -- Recheck only the inputs consulted by this census. A cached false
+    -- means unreadable and must also notice recovery before a full scan.
+    local function forecastResourcesChanged(s)
+        if s.levelingForecastMoneyRelevant and s.levelingForecastCoins~=forecastCoins() then return true end
+        if not s.levelingForecastReactions then return false end -- unsupported build
+        for faction,prior in pairs(s.levelingForecastReactions) do
+            if AT.ReadLevelGuideForecastFactionReaction(faction)~=prior then return true end
+        end
+        return false
+    end
     function AT.GetLevelingZoneOpportunityStats(s)
         local t=s and s.levelingOfferIdentity
         local who=characterKey()
         if not AT.IsLevelingTop10SnapshotEligible(s) then return {} end
         if opportunitySnapshot==s and opportunityOwner==AT.char and opportunityGUID==who and opportunityLevel==s.level
-            and not AT.CheckLevelingForecastMaterialChange(s) and not AT.CheckLevelingForecastCentaurChange(s) then
+            and not AT.CheckLevelingForecastMaterialChange(s) and not forecastResourcesChanged(s) then
             AT.RefreshLevelingZoneRankingScores(opportunityTotals,s.level,s)
             return opportunityTotals
         end
@@ -19300,8 +19573,12 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
             and areaPicker.suggestedDashboard.RefreshXPProjection then
             local d=areaPicker.suggestedDashboard
             if self.areaMode=="leveling" and not affordability and self.levelingOverviewMode~="steps" and w.result then
-                local target=AT.GetOptimalLevelingZone(w.result)
-                if target and d.area and target.id~=d.area.id then return self:Update() end
+                local target,totals=AT.GetOptimalLevelingZone(w.result)
+                -- A refreshed budget can still pick the same zone. Its old
+                -- XP, minutes and projected level must move together.
+                if d.area and (not target or target.id~=d.area.id or d.zoneTotals~=totals[target.id]) then
+                    return self:Update()
+                end
             end
             d:RefreshXPProjection()
         end
@@ -20170,7 +20447,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local t,o=z.total,z.optimal
                 known=t.known>0
                 self.total:SetText((known and rewardNumber(t.xp) or "Unknown").."  TOTAL XP")
-                self.summary:SetText(("%d now · %d later · %d total"):format(o.count,z.deferred.count,t.count))
+                local untimed=z.untimedTravel
+                self.summary:SetText(untimed and untimed.count>0 and
+                    ("%d timed · %d time unknown · %d total"):format(o.count,untimed.count,t.count)
+                    or ("%d now · %d later · %d total"):format(o.count,z.deferred.count,t.count))
                 parts={o.xp,0,z.deferred.xp}
                 denom=math.max(1,t.xp)
             end
@@ -20190,6 +20470,9 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     z.optimal.xpHour and (rewardNumber(z.optimal.xpHour).." XP/hr") or "Rate unavailable")
                     ..((z.optimal.prerequisiteCount or 0)>0 and (" · "..z.optimal.prerequisiteCount.." extra prerequisites") or "")
                     ..(z.total.unknown>0 and (" · "..z.total.unknown.." unknown rewards") or "")
+                if z.untimedTravel and z.untimedTravel.count>0 then
+                    caption=caption.." · "..rewardNumber(z.untimedTravel.xp).." XP with unknown search/travel time"
+                end
             end
             self.note:SetText(caption)
             self.note:SetWordWrap(true)
@@ -20410,6 +20693,10 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     GameTooltip:AddLine(("Optimal now: %d quests · %s · %s"):format(o.count,top10XP(o),
                         o.xpHour and rewardNumber(o.xpHour).." XP/hr" or "Rate unknown"),.53,.93,.68,true)
                     GameTooltip:AddLine("Current solo-fit, including reachable chains · "..top10Duration(o),.53,.93,.68,true)
+                    if z.untimedTravel and z.untimedTravel.count>0 then
+                        GameTooltip:AddLine(("%d quests · %s with unknown search/travel time; not included in XP/hr."):format(
+                            z.untimedTravel.count,top10XP(z.untimedTravel)),.92,.77,.56,true)
+                    end
                     if o.arrivalStatus=="here" then
                         GameTooltip:AddLine("Already in this zone; no inter-zone approach added.",.53,.93,.68,true)
                     elseif o.arrivalStatus=="approach" then
@@ -20558,6 +20845,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                     or o.arrivalStatus=="transfer" and "Transfer time?"
                     or o.arrivalStatus=="unknown" and "Approach time?"
                     or (o.arrivalRate or o.xpHour) and (rewardNumber(o.arrivalRate or o.xpHour).." XP/hr")
+                    or o.count==0 and z.untimedTravel and z.untimedTravel.count>0 and "Travel time unknown"
                     or o.count==0 and "No current fit" or o.unknown>0 and (o.unknown.." XP unknown") or "Rate unknown")
                 self.live:SetText(("Now · %d"):format(o.count))
                 self.catalog:SetText(("All levels · %d"):format(t.count))
@@ -23169,11 +23457,25 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
     function frame:RefreshNextLevelForecast(slotOnly,preparedOnly,fromXP)
         local s=w.result
         if not (self:GetLevelingColdScope() and s and prospectCensus==s and prospectAreas
-            and not w:HasQueuedGuideCensus() and (fromXP~="search_return" and not preparedOnly
+            and not w:HasQueuedGuideCensus()) then return end
+        local changed=false
+        if not slotOnly and not preparedOnly and s.levelingRankHorizon~=nil then
+            changed=AT.ReadLevelingRankHorizon(s.level)~=s.levelingRankHorizon
+        end
+        local special=fromXP~="search_return" and not preparedOnly
                 and AT.LevelingSlotRankChanged(s) or not slotOnly
-                and AT.HasLevelingNextLevelRankChange(s,preparedOnly,fromXP))) then return end
+                and AT.HasLevelingNextLevelRankChange(s,preparedOnly,fromXP)
+        if not (special or changed) then return end
+        local prior=not special and prospectRank
         local slots=questlogSlots(C_QuestLog,s)
         prospectRank=AT.RankJourneyLevelingZones(prospectAreas,s.level,true,s,slots)
+        -- Reuse the displayed plan when only the XP gap changed and the
+        -- ordered Top 10 are identical. Existing special overrides refresh.
+        if prior and #prior==#prospectRank then
+            local stable=true
+            for i=1,#prior do if prior[i]~=prospectRank[i] then stable=false;break end end
+            if stable then return end
+        end
         if self.activityCache then self.activityCache.outdoors=nil end
         return true
     end
@@ -25593,6 +25895,7 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
                 local source=r.sourceMap~=selected.map and r.sourceName and ( (r.sourceIsStart and " · Starts in: " or " · Catalog region: ")..r.sourceName) or ""
                 output[#output+1]={id=r.id,name=r.name,action="forecast_reward",actionable=false,
                     recordedDetail=(r.held and "In quest log" or r.locked and "Quest chain" or r.now and "Current-level quest" or "Deferred quest")
+                        ..(r.travelTimeUnknown and " · Search/travel time unknown" or "")
                         ..(r.dungeon and (" · "..r.dungeon) or "")..source,
                     forecastXP=r.xp,forecastNow=r.now,forecastMinutes=r.minutes}
                 seen[r.id]=true

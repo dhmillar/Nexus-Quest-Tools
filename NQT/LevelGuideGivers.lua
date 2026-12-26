@@ -15,6 +15,12 @@ AT.LevelGuideWorldStartAreas={
 -- https://www.wowhead.com/forever/quest=96084/somethings-in-the-water
 -- https://foreverquestlog.com/quests/96084/
 AT.LevelGuideQuestGivers={
+ -- Current published Alliance aquatic-form contacts. Quest-specific catalog source only;
+ -- actor location and role do not assert a live offer, native pin, or route.
+ [26]={{1457,0.354,0.084,1,4217,"Mathrengyl Bearwalker"}}, -- https://questing.wiki/wow-forever/quests/26/
+ [29]={{1450,0.5616,0.3067,0,11802,"Dendrite Starblaze"}}, -- https://questing.wiki/wow-forever/quests/29/
+ [272]={{1450,0.3651,0.4026,0,11799,"Tajarri"}}, -- https://questing.wiki/wow-forever/quests/272/
+ [5061]={{1450,0.5616,0.3067,0,11802,"Dendrite Starblaze"}}, -- https://questing.wiki/wow-forever/quests/5061/
  -- Current quest-specific published Odd Child actor/map from two source records, not a native observation.
  [92109]={{1436,.428,.728,1,249713,"Odd Child"}},
  [92110]={{1436,.428,.728,1,249713,"Odd Child"}},
@@ -2026,68 +2032,69 @@ AT.LevelGuideQuestGivers={
 -- Outfox/Ve'han Hyjal NPC introductions give their quest tools. A client
 -- startItemId alone does not mean using that item accepts the quest.
 AT.LevelGuideItemStarts={
+ [95213]={268548,{},1}, -- Empty Powder Keg, item-start; no precise source position recorded.
  -- Typed Forever item records and observed acquisition. Named areas only; no route points.
  [94926]={266889,{},1},
  [92070]={249698,{}},
  [2882]={9254,{{0,0,0,0,4,11438,"three map fragments from Pirate's Footlockers","Lost Rigger Cove, Tanaris"}}}, -- Forever client item starter and observed source
  [2]={16305,{{1440,0.7549,0.6746,0.0461,1,12676,"Sharptalon"}}},
- [8]={7628,{}},
+ -- #8: NPC-supplied objective item 7628; not an item starter.
  [23]={16303,{{1440,0.4185,0.6773,0.036,1,12678,"Ursangous"}}},
  [24]={16304,{{1440,0.6008,0.5286,0.0379,1,12677,"Shadumbra"}}},
- [31]={15885,{}},
- [32]={8594,{}},
- [36]={2832,{}},
- [54]={745,{}},
+ -- #31: Pendant of the Sea Lion is supplied by the NPC, not an item starter.
+ -- #32: NPC-supplied objective item 8594; not an item starter.
+ -- #36: NPC-supplied objective item 2832; not an item starter.
+ -- #54: NPC-supplied objective item 745; not an item starter.
  [55]={7297,{}},
  [59]={748,{}},
- [61]={957,{}},
+ -- #61: NPC-supplied objective item 957; not an item starter.
  [63]={7811,{}},
  [68]={889,{}},
  [71]={735,{}},
  [74]={916,{}},
- [78]={921,{}},
- [79]={938,{}},
- [80]={939,{}},
+ -- #78: NPC-supplied objective item 921; not an item starter.
+ -- #79: NPC-supplied objective item 938; not an item starter.
+ -- #80: NPC-supplied objective item 939; not an item starter.
  [81]={8685,{}},
- [84]={962,{}},
+ -- #84: NPC-supplied objective item 962; not an item starter.
  [94]={1083,{}},
- [96]={7813,{}},
- [106]={1208,{}},
- [107]={1252,{}},
+ -- #96: NPC-supplied objective item 7813; not an item starter.
+ -- #106: NPC-supplied objective item 1208; not an item starter.
+ -- #107: NPC-supplied objective item 1252; not an item starter.
  [113]={8594,{}},
  [114]={1257,{}},
- [118]={1283,{}},
- [119]={1284,{}},
+ -- #118: NPC-supplied objective item 1283; not an item starter.
+ -- #119: NPC-supplied objective item 1284; not an item starter.
  [120]={1293,{}},
- [121]={1294,{}},
- [129]={5534,{}},
- [131]={1325,{}},
- [132]={1327,{}},
- [135]={1327,{}},
+ -- #121: NPC-supplied objective item 1294; not an item starter.
+ -- #129: NPC-supplied objective item 5534; not an item starter.
+ -- #131: NPC-supplied objective item 1325; not an item starter.
+ -- #132: NPC-supplied objective item 1327; not an item starter.
+ -- #135: NPC-supplied objective item 1327; not an item starter.
  [138]={1358,{}},
  [139]={1361,{}},
  [140]={1362,{}},
- [141]={1353,{}},
- [143]={1407,{}},
- [144]={1408,{}},
+ -- #141: NPC-supplied objective item 1353; not an item starter.
+ -- #143: NPC-supplied objective item 1407; not an item starter.
+ -- #144: NPC-supplied objective item 1408; not an item starter.
  [145]={1409,{}},
- [146]={1410,{}},
- [149]={1453,{}},
- [154]={1518,{}},
- [157]={1596,{}},
- [159]={1451,{}},
- [160]={1637,{}},
- [161]={2563,{}},
+ -- #146: NPC-supplied objective item 1410; not an item starter.
+ -- #149: NPC-supplied objective item 1453; not an item starter.
+ -- #154: NPC-supplied objective item 1518; not an item starter.
+ -- #157: NPC-supplied objective item 1596; not an item starter.
+ -- #159: NPC-supplied objective item 1451; not an item starter.
+ -- #160: NPC-supplied objective item 1637; not an item starter.
+ -- #161: NPC-supplied objective item 2563; not an item starter.
  [162]={8594,{}},
- [164]={1922,{}},
+ -- #164: NPC-supplied objective item 1922; not an item starter.
  [172]={18597,{}},
  -- Exact loot and representative areas: https://guide.wow4ever.se/en/items/1962 ; https://guide.wow4ever.se/en/npc/434 ; https://guide.wow4ever.se/en/npc/579
  [178]={1962,{{1433,.680,.550,.035,1,434,"Rabid Shadowhide Gnoll","Near Stonewatch Keep",1},{1433,.750,.540,.035,1,579,"Shadowhide Assassin","Redridge Mountains",1}}}, -- Forever 71139 client StartQuestID; https://www.wowhead.com/forever/item=1962
- [198]={2252,{}},
+ -- #198: NPC-supplied objective item 2252; not an item starter.
  [199]={2563,{}},
- [210]={4085,{}},
+ -- #210: NPC-supplied objective item 4085; not an item starter.
  [220]={7810,{}},
- [223]={2113,{}},
+ -- #223: NPC-supplied objective item 2113; not an item starter.
  [230]={2161,{}},
  [231]={2162,{}},
  [232]={8525,{}},
@@ -2097,22 +2104,22 @@ AT.LevelGuideItemStarts={
  [240]={2250,{}},
  [243]={8523,{}},
  [248]={1083,{}},
- [251]={1637,{}},
- [252]={1656,{}},
- [262]={2161,{}},
- [264]={6145,{}},
- [265]={2161,{}},
+ -- #251: NPC-supplied objective item 1637; not an item starter.
+ -- #252: NPC-supplied objective item 1656; not an item starter.
+ -- #262: NPC-supplied objective item 2161; not an item starter.
+ -- #264: NPC-supplied objective item 6145; not an item starter.
+ -- #265: NPC-supplied objective item 2161; not an item starter.
  [266]={2161,{}},
  [268]={2560,{}},
  [269]={2560,{}},
  [274]={2609,{}},
- [280]={2610,{}},
+ -- #280: supplied objective item 2610, not an item quest starter.
  [282]={2619,{}},
  [286]={2625,{}},
  [291]={2628,{}},
  [292]={2944,{}},
  [293]={2944,{}},
- [298]={2637,{}},
+ -- #298: supplied objective item 2637; explicit current NPC offer, not an item starter.
  [301]={2637,{}},
  [306]={2639,{}},
  [310]={2548,{}},
@@ -2129,46 +2136,46 @@ AT.LevelGuideItemStarts={
  [337]={2794,{{1431,0.397,0.7548,0.036,1,891,"Splinter Fist Fire Weaver"}}},
  [346]={2795,{}},
  [351]={8623,{{1446,0.6339,0.3078,0.0987,1,5618,"Wastewander Bandit"},{1446,0.7457,0.4645,0.036,1,7858,"Southsea Swashbuckler"},{0,0,0,0,1,5649,"Sandfury Blood Drinker"}}},
- [353]={2806,{}},
- [366]={3016,{}},
+ -- #353: NPC-supplied objective item 2806; not an item starter.
+ -- #366: NPC-supplied objective item 3016; not an item starter.
  [373]={2874,{{0,0,0,0,1,639,"Edwin VanCleef"}}},
- [383]={2885,{{1420,0.3612,0.6846,0.036,1,1667,"Meven Korgal"}}},
- [392]={8687,{}},
- [393]={8687,{}},
+ -- #383: NPC-supplied objective item 2885; not an item starter.
+ -- #392: NPC-supplied objective item 8687; not an item starter.
+ -- #393: NPC-supplied objective item 8687; not an item starter.
  [396]={2956,{}},
  [400]={2999,{}},
- [405]={3017,{}},
- [407]={3035,{}},
- [411]={3081,{}},
- [413]={3085,{}},
+ -- #405: NPC-supplied objective item 3017; not an item starter.
+ -- #407: NPC-supplied objective item 3035; not an item starter.
+ -- #411: NPC-supplied objective item 3081; not an item starter.
+ -- #413: supplied objective item 3085, not an item quest starter.
  [414]={3086,{}},
- [417]={3117,{}},
+ -- #417: supplied objective item 3117, not an item quest starter.
  [420]={2619,{}},
- [430]={3165,{}},
+ -- #430: NPC-supplied objective item 3165; not an item starter.
  [439]={3234,{}},
- [440]={3234,{}},
- [441]={3234,{}},
- [444]={3237,{}},
- [445]={3238,{}},
- [446]={3250,{}},
+ -- #440: NPC-supplied objective item 3234; not an item starter.
+ -- #441: NPC-supplied objective item 3234; not an item starter.
+ -- #444: NPC-supplied objective item 3237; not an item starter.
+ -- #445: NPC-supplied objective item 3238; not an item starter.
+ -- #446: NPC-supplied objective item 3250; not an item starter.
  [449]={3252,{}},
- [453]={2161,{}},
+ -- #453: NPC-supplied objective item 2161; not an item starter.
  [460]={3317,{}},
  [461]={3318,{}},
  [465]={3339,{}},
  [469]={3347,{}},
  [478]={3353,{}},
- [481]={3353,{}},
+ -- #481: NPC-supplied objective item 3353; not an item starter.
  [485]={8704,{{1425,0.3192,0.5773,0.1354,1,2924,"Silvermane Wolf"}}},
  [491]={3425,{}},
- [492]={3460,{}},
- [493]={3468,{}},
- [499]={3495,{}},
- [502]={3497,{}},
+ -- #492: NPC-supplied objective item 3460; not an item starter.
+ -- #493: NPC-supplied objective item 3468; not an item starter.
+ -- #499: NPC-supplied objective item 3495; not an item starter.
+ -- #502: NPC-supplied objective item 3497; not an item starter.
  [508]={3498,{}},
  [510]={3718,{}},
  [511]={3521,{}},
- [513]={3506,{}},
+ -- #513: NPC-supplied objective item 3506; not an item starter.
  [514]={3521,{}},
  [515]={3508,{}},
  [521]={3554,{}},
@@ -2180,12 +2187,12 @@ AT.LevelGuideItemStarts={
  [550]={3701,{}},
  [551]={3706,{{0,0,0,0,2,1765,"Worn Wooden Chest","Dandred's Fold"}}},
  [553]={3710,{}},
- [560]={3717,{}},
- [563]={3721,{}},
+ -- #560: NPC-supplied objective item 3717; not an item starter.
+ -- #563: NPC-supplied objective item 3721; not an item starter.
  [578]={3898,{}},
  [592]={3912,{}},
  [602]={3960,{}},
- [607]={3922,{}},
+ -- #607: NPC-supplied objective item 3922; not an item starter.
  [611]={4027,{}},
  [620]={3985,{{1434,0.2358,0.7207,0.036,1,1493,"Mok'rash"}}},
  [622]={1987,{}},
@@ -2202,39 +2209,39 @@ AT.LevelGuideItemStarts={
  [668]={4493,{}},
  [669]={4502,{}},
  [670]={4494,{}},
- [674]={4526,{}},
+ -- #674: NPC-supplied objective item 4526; not an item starter.
  [683]={4514,{}},
- [695]={4529,{}},
- [697]={4533,{}},
- [702]={4528,{}},
+ -- #695: supplied objective item 4529, not an item quest starter.
+ -- #697: supplied objective item 4533, not an item quest starter.
+ -- #702: NPC-supplied objective item 4528; not an item starter.
  [708]={4613,{}},
- [717]={4640,{{1418,0.5837,0.6702,0.0363,1,2944,"Boss Tho'grun"}}},
- [723]={4635,{}},
- [724]={4635,{}},
- [725]={4622,{}},
+ -- #717: Sign of the Earth #4640 is supplied by Garek. Prior recorded ogre sighting 1418,0.5837,0.6702,0.0363,NPC2944 belongs to #732 objective work, not a #717 starter.
+ -- #723: supplied courier objective 4635, not an item starter; exact current quest role.
+ -- #724: supplied courier objective 4635, not an item starter; exact current quest role.
+ -- #725: supplied courier objective 4622, not an item starter; exact current quest role.
  [727]={4648,{}},
- [728]={4648,{}},
+ -- #728: NPC-supplied objective item 4648; not an item starter.
  [735]={4649,{}},
  [736]={4650,{}},
- [737]={4647,{}},
+ -- #737: NPC-supplied objective item 4647; not an item starter.
  [741]={4654,{}},
  [751]={4834,{}},
  [754]={5411,{}},
  [758]={5415,{}},
  [760]={5416,{}},
- [763]={4783,{}},
+ -- #763: NPC-supplied objective item 4783; not an item starter.
  [770]={4854,{{1412,0.3993,0.2318,0.036,1,3056,"Ghost Howl"}}},
- [772]={4823,{}},
- [777]={4846,{}},
+ -- #772: NPC-supplied objective item 4823; not an item starter.
+ -- #777: NPC-supplied objective item 4846; not an item starter.
  [781]={4851,{{1412,.598,.822,.035,2,3076,"Dirt-stained Map","Brambleblade Ravine"}}}, -- Forever 71139 client StartQuestID; https://www.wowhead.com/forever/item=4851
  [793]={4640,{{1418,0.5837,0.6702,0.0363,1,2944,"Boss Tho'grun"}}},
  [819]={4926,{{1413,0.5568,0.273,0.036,2,3238,"Chen's Empty Keg"},{1413,0.4383,0.1221,0.036,2,3238,"Chen's Empty Keg"},{1413,0.4496,0.6223,0.036,2,3238,"Chen's Empty Keg"}}},
  [824]={16408,{{1440,0.4752,0.699,0.036,1,12759,"Tideress"}}},
- [829]={6658,{}},
- [831]={4883,{}},
+ -- #829: NPC-supplied objective item 6658; not an item starter.
+ -- #831: NPC-supplied objective item 4883; not an item starter.
  [832]={4903,{{1411,0.5177,0.1004,0.036,1,3204,"Gazz'uz"}}},
  [840]={4992,{}},
- [842]={4995,{}},
+ -- #842: NPC-supplied objective item 4995; not an item starter.
  [849]={5021,{}},
  [853]={5027,{}},
  [864]={8527,{}},
@@ -2244,8 +2251,8 @@ AT.LevelGuideItemStarts={
  [883]={5099,{{1413,0.4651,0.5208,0.036,1,3474,"Lakota'mani"}}},
  [884]={5102,{{1413,0.4685,0.6055,0.0426,1,3473,"Owatanka"}}},
  [885]={5103,{{1413,0.4553,0.7829,0.0482,1,3472,"Washte Pawne"}}},
- [890]={5080,{}},
- [892]={5080,{}},
+ -- #890: NPC-supplied objective item 5080; not an item starter.
+ -- #892: NPC-supplied objective item 5080; not an item starter.
  [894]={5088,{}},
  [897]={5138,{}},
  [902]={5054,{}},
@@ -2260,7 +2267,7 @@ AT.LevelGuideItemStarts={
  [931]={5190,{}},
  [933]={5621,{}},
  [934]={5623,{}},
- [935]={5188,{}},
+ -- #935: NPC-supplied objective item 5188; not an item starter.
  [939]={11668,{}},
  [940]={5219,{}},
  [941]={5217,{}},
@@ -2274,7 +2281,7 @@ AT.LevelGuideItemStarts={
  [974]={12472,{}},
  [992]={8584,{}},
  [993]={5387,{}},
- [997]={5391,{}},
+ -- #997: NPC-supplied objective item 5391; not an item starter.
  [1016]={5456,{}},
  [1020]={5460,{}},
  [1023]={5505,{}},
@@ -2298,10 +2305,10 @@ AT.LevelGuideItemStarts={
  [1092]={5733,{}},
  [1094]={5735,{}},
  [1100]={5791,{}}, -- item-start witness; quest-supplied objective retains 5790
- [1106]={5827,{}},
- [1111]={5799,{}},
- [1112]={5800,{}},
- [1114]={5802,{}},
+ -- #1106: NPC-supplied objective item 5827; not an item starter.
+ -- #1111: NPC-supplied objective item 5799; not an item starter.
+ -- #1112: NPC-supplied objective item 5800; not an item starter.
+ -- #1114: NPC-supplied objective item 5802; not an item starter.
  [1117]={5804,{}},
  [1118]={5826,{}},
  [1119]={5806,{}},
@@ -2309,42 +2316,42 @@ AT.LevelGuideItemStarts={
  [1121]={5806,{}},
  [1122]={5807,{}},
  [1136]={5838,{}},
- [1145]={5846,{}},
- [1146]={5850,{}},
+ -- #1145: NPC-supplied objective item 5846; not an item starter.
+ -- #1146: NPC-supplied objective item 5850; not an item starter.
  [1148]={5877,{{1441,0.7082,0.8473,0.036,1,4130,"Silithid Searcher"},{1441,0.6935,0.8555,0.0547,1,4133,"Silithid Hive Drone"}}},
  [1179]={5849,{}},
- [1183]={5852,{}},
- [1188]={5862,{}},
- [1189]={5865,{}},
+ -- #1183: NPC-supplied objective item 5852; not an item starter.
+ -- #1188: NPC-supplied objective item 5862; not an item starter.
+ -- #1189: NPC-supplied objective item 5865; not an item starter.
  [1194]={5866,{}},
- [1196]={5868,{}},
+ -- #1196: NPC-supplied objective item 5868; not an item starter.
  [1197]={5868,{}},
- [1219]={5917,{}},
- [1220]={5917,{}},
- [1238]={5917,{}},
- [1239]={5918,{}},
- [1240]={5918,{}},
+ -- #1219: supplied item 5917, not a quest-start item; existing Loose Dirt object contact.
+ -- #1220: supplied objective item 5917; explicit current NPC offer, not an item starter.
+ -- #1238: supplied item 5917, not a quest-start item; existing Loose Dirt object contact.
+ -- #1239: supplied item 5918, not a quest-start item; existing Loose Dirt object contact.
+ -- #1240: NPC-supplied objective item 5918; not an item starter.
  [1241]={5948,{}},
  [1242]={5946,{}},
  [1243]={5960,{}},
  [1245]={5947,{}},
- [1251]={5919,{}},
- [1252]={5950,{}},
- [1253]={5919,{}},
+ -- #1251: supplied objective item 5919; source-confirmed object starter, not an item starter.
+ -- #1252: supplied objective item 5950; source-confirmed object starter, not an item starter.
+ -- #1253: supplied objective item 5919; source-confirmed object starter, not an item starter.
  [1262]={5942,{}},
  [1269]={5950,{}},
  [1276]={5919,{}},
  [1288]={6075,{}},
- [1319]={5919,{}},
- [1321]={5919,{}},
- [1338]={5998,{}},
- [1358]={6016,{}},
- [1359]={10283,{}},
+ -- #1319: supplied objective item 5919; explicit current NPC offer, not an item starter.
+ -- #1321: NPC-supplied objective item 5919; not an item starter.
+ -- #1338: NPC-supplied objective item 5998; not an item starter.
+ -- #1358: NPC-supplied objective item 6016; not an item starter.
+ -- #1359: NPC-supplied objective item 10283; not an item starter.
  [1388]={6086,{}},
  [1391]={6089,{}},
  [1392]={6196,{{1435,0.5394,0.3653,0.036,1,5477,"Noboru the Cudgel"}}},
  [1395]={6091,{}},
- [1420]={6167,{}},
+ -- #1420: NPC-supplied objective item 6167; not an item starter.
  [1423]={6172,{}},
  [1425]={6178,{}},
  [1429]={6193,{}},
@@ -2374,7 +2381,7 @@ AT.LevelGuideItemStarts={
  [1535]={7766,{}},
  [1536]={7768,{}},
  [1654]={6996,{}},
- [1656]={7626,{}},
+ -- #1656: NPC-supplied objective item 7626; not an item starter.
  [1657]={20387,{}},
  [1665]={6781,{}},
  [1689]={6928,{}},
@@ -2403,11 +2410,11 @@ AT.LevelGuideItemStarts={
  [2118]={7586,{}},
  [2159]={7627,{}},
  [2160]={7646,{}},
- [2161]={7629,{}},
+ -- #2161: NPC-supplied objective item 7629; not an item starter.
  [2198]={7666,{{1418,0.4177,0.1404,0.0673,1,4844,"Shadowforge Surveyor"},{1418,0.3855,0.1617,0.0592,1,4845,"Shadowforge Ruffian"},{1418,0.3388,0.165,0.0537,1,4856,"Stonevault Cave Hunter"},{1418,0.4106,0.1232,0.0812,1,4846,"Shadowforge Digger"},{1418,0.3276,0.1474,0.036,1,4851,"Stonevault Rockchewer"},{0,0,0,0,1,4852,"Stonevault Oracle"}}},
  [2200]={7667,{}},
  [2201]={7668,{}},
- [2203]={7870,{}},
+ -- #2203: supplied Thaumaturgy Vessel Lockbox, not a quest starter.
  [2205]={7674,{}},
  [2239]={7715,{}},
  [2241]={7735,{}},
@@ -2415,34 +2422,34 @@ AT.LevelGuideItemStarts={
  [2280]={6064,{}},
  [2282]={5060,{}},
  [2318]={7886,{}},
- [2338]={7886,{}},
+ -- #2338: supplied objective item 7886; explicit current NPC offer, not an item starter.
  [2339]={7668,{}},
  [2340]={7887,{}},
  [2359]={8046,{}},
- [2383]={12635,{}},
+ -- #2383: NPC-supplied objective item 12635; not an item starter.
  [2439]={8070,{}},
- [2440]={8070,{}},
+ -- #2440: NPC-supplied objective item 8070; not an item starter.
  [2458]={8051,{}},
  [2479]={8087,{}},
- [2501]={7870,{}},
+ -- #2501: supplied Thaumaturgy Vessel Lockbox, not a quest starter.
  [2520]={8155,{}},
  [2561]={8149,{}},
- [2606]={8603,{}},
- [2661]={8528,{}},
+ -- #2606: NPC-supplied objective item 8603; not an item starter.
+ -- #2661: NPC-supplied objective item 8528; not an item starter.
  [2757]={8663,{}},
  [2759]={8663,{}},
- [2760]={8686,{}},
+ -- #2760: NPC-supplied objective item 8686; not an item starter.
  [2766]={8705,{{1444,0.7215,0.5642,0.036,1,5255,"Woodpaw Reaver"}}},
  [2782]={8724,{}},
  [2853]={9235,{}},
  [2860]={9236,{}},
  [2868]={9243,{{0,0,0,0,1,5649,"Sandfury Blood Drinker"}}},
  [2871]={9248,{}},
- [2874]={9245,{}},
+ -- #2874: NPC-supplied objective item 9245; not an item starter.
  [2876]={9250,{}},
  [2879]={9263,{}},
  [2903]={9266,{}},
- [2926]={9283,{}},
+ -- #2926: supplied objective item 9283, not an item quest starter.
  [2932]={15002,{}},
  [2933]={9321,{}},
  [2937]={9323,{}},
@@ -2454,15 +2461,15 @@ AT.LevelGuideItemStarts={
  [2945]={9326,{{0,0,0,0,1,6212,"Dark Iron Agent"}}},
  [2946]={6064,{}},
  [2947]={9362,{}},
- [2948]={9362,{}},
+ -- #2948: supplied objective item 9362, not an item quest starter.
  [2949]={9362,{}},
  [2950]={9362,{}},
- [2962]={9364,{}},
+ -- #2962: supplied objective item 9364, not an item quest starter.
  [2966]={6064,{}},
  [2967]={6064,{}},
  [2969]={12301,{}},
  [2972]={9368,{}},
- [2976]={9462,{}},
+ -- #2976: NPC-supplied objective item 9462; not an item starter.
  [2977]={6064,{}},
  [2978]={9370,{{1444,0.7797,0.3269,0.0612,2,143980,"Gordunni Scroll"}}},
  [2987]={9466,{}},
@@ -2472,7 +2479,7 @@ AT.LevelGuideItemStarts={
  [3065]={6488,{}},
  [3082]={9564,{}},
  [3083]={9554,{}},
- [3084]={9562,{}},
+ -- #3084: NPC-supplied objective item 9562; not an item starter.
  [3085]={9561,{}},
  [3086]={9575,{}},
  [3087]={9553,{}},
@@ -2480,19 +2487,19 @@ AT.LevelGuideItemStarts={
  [3089]={9568,{}},
  [3090]={9579,{}},
  [3091]={9547,{}},
- [3092]={9565,{}},
- [3093]={9552,{}},
+ -- #3092: NPC-supplied objective item 9565; not an item starter.
+ -- #3093: NPC-supplied objective item 9552; not an item starter.
  [3094]={9581,{}},
  [3095]={9546,{}},
  [3096]={9559,{}},
- [3097]={9569,{}},
- [3098]={9574,{}},
+ -- #3097: NPC-supplied objective item 9569; not an item starter.
+ -- #3098: NPC-supplied objective item 9574; not an item starter.
  [3099]={9578,{}},
  [3100]={9542,{}},
  [3101]={9570,{}},
  [3102]={9555,{}},
- [3103]={9548,{}},
- [3104]={9571,{}},
+ -- #3103: NPC-supplied objective item 9548; not an item starter.
+ -- #3104: NPC-supplied objective item 9571; not an item starter.
  [3105]={9576,{}},
  [3106]={9543,{}},
  [3107]={9563,{}},
@@ -2509,7 +2516,7 @@ AT.LevelGuideItemStarts={
  [3119]={9557,{}},
  [3120]={9580,{}},
  [3121]={9629,{}},
- [3122]={9628,{}},
+ -- #3122: NPC-supplied objective item 9628; not an item starter.
  [3123]={9618,{}},
  [3124]={9619,{}},
  [3125]={9620,{}},
@@ -2519,16 +2526,16 @@ AT.LevelGuideItemStarts={
  [3181]={10005,{}},
  [3182]={10005,{}},
  [3201]={10022,{}},
- [3301]={10414,{}},
+ -- #3301: NPC-supplied objective item 10414; not an item starter.
  [3364]={10439,{}},
  [3365]={10440,{}},
  [3366]={10441,{{0,0,0,0,1,3654,"Mutanus the Devourer"}}},
  [3368]={10443,{}},
- [3369]={10649,{}},
+ -- #3369: NPC-supplied objective item 10649; not an item starter.
  [3370]={10649,{}},
  [3373]={10454,{{0,0,0,0,1,5709,"Shade of Eranikus"}}},
  [3374]={10589,{}},
- [3446]={10466,{}},
+ -- #3446: NPC-supplied objective item 10466; not an item starter.
  [3449]={10445,{}},
  [3461]={10445,{}},
  [3463]={10515,{}},
@@ -2565,7 +2572,7 @@ AT.LevelGuideItemStarts={
  [3640]={10793,{}},
  [3642]={10794,{}},
  [3781]={11103,{}},
- [3782]={11103,{}},
+ -- #3782: NPC-supplied objective item 11103; not an item starter.
  [3785]={11020,{}},
  [3786]={11020,{}},
  [3791]={11020,{}},
@@ -2575,19 +2582,19 @@ AT.LevelGuideItemStarts={
  [3845]={11107,{}},
  [3883]={11132,{}},
  [3884]={11116,{{1449,0.6443,0.3793,0.0727,1,6511,"Bloodpetal Thresher"}}},
- [3905]={11125,{}},
- [3908]={11133,{}},
+ -- #3905: NPC-supplied objective item 11125; not an item starter.
+ -- #3908: NPC-supplied objective item 11133; not an item starter.
  [3912]={11136,{}},
  [3913]={11136,{}},
  [3914]={11162,{}},
- [3921]={11142,{}},
+ -- #3921: NPC-supplied objective item 11142; not an item starter.
  [3923]={11146,{}},
  [3961]={11522,{}},
  [3962]={11522,{}},
  [4005]={11617,{}},
  [4024]={11231,{}},
  [4062]={11267,{}},
- [4122]={11286,{}},
+ -- #4122: supplied objective item 11286, not an item quest starter.
  [4127]={11462,{}},
  [4129]={11462,{}},
  [4135]={11463,{}},
@@ -2606,7 +2613,7 @@ AT.LevelGuideItemStarts={
  [4441]={11682,{}},
  [4451]={11818,{}},
  [4491]={11804,{}},
- [4492]={15722,{}},
+ -- #4492: NPC-supplied objective item 15722; not an item starter.
  [4505]={12566,{}},
  [4506]={12565,{}},
  [4507]={11833,{}},
@@ -2616,8 +2623,8 @@ AT.LevelGuideItemStarts={
  [4511]={11843,{}},
  [4512]={11912,{}},
  [4513]={11955,{}},
- [4542]={11886,{}},
- [4581]={12060,{}},
+ -- #4542: NPC-supplied objective item 11886; not an item starter.
+ -- #4581: NPC-supplied objective item 12060; not an item starter.
  [4642]={12288,{}},
  [4722]={12289,{{1439,0.3183,0.4623,0.036,2,176189,"Skeletal Sea Turtle"}}},
  [4723]={12242,{}},
@@ -2635,7 +2642,7 @@ AT.LevelGuideItemStarts={
  [4743]={12339,{}},
  [4762]={12350,{}},
  [4763]={12346,{}},
- [4765]={12437,{}},
+ -- #4765: supplied objective item 12437, not an item quest starter.
  [4771]={12368,{}},
  [4808]={12438,{}},
  [4810]={12445,{}},
@@ -2647,7 +2654,7 @@ AT.LevelGuideItemStarts={
  [4963]={12646,{}},
  [4971]={12627,{}},
  [4976]={12642,{}},
- [4983]={12652,{}},
+ -- #4983: supplied objective item 12652, not an item quest starter.
  [4986]={12663,{}},
  [4987]={12663,{}},
  [5002]={12770,{}},
@@ -2658,7 +2665,7 @@ AT.LevelGuideItemStarts={
  [5049]={12724,{}},
  [5050]={12721,{}},
  [5051]={12721,{}},
- [5061]={15885,{}},
+ -- #5061: Pendant of the Sea Lion is supplied by the NPC, not an item starter.
  [5083]={12771,{{1452,0.3242,0.3622,0.036,1,7442,"Winterfall Pathfinder"}}},
  [5085]={12813,{}},
  [5088]={12785,{}},
@@ -2671,7 +2678,7 @@ AT.LevelGuideItemStarts={
  [5128]={12842,{}},
  [5151]={12942,{}},
  [5157]={12922,{}},
- [5158]={12907,{}},
+ -- #5158: NPC-supplied objective item 12907; not an item starter.
  [5159]={12906,{}},
  [5160]={12923,{}},
  [5163]={12928,{}},
@@ -2725,7 +2732,7 @@ AT.LevelGuideItemStarts={
  [5724]={14381,{}},
  [5727]={14544,{{1411,0.5292,0.0941,0.036,1,3197,"Burning Blade Fanatic"},{1411,0.53,0.1017,0.036,1,3198,"Burning Blade Apprentice"}}},
  [5762]={14542,{}},
- [5763]={14546,{}},
+ -- #5763: NPC-supplied objective item 14546; not an item starter.
  [5801]={14644,{}},
  [5802]={14644,{}},
  [5805]={14646,{}},
@@ -2734,9 +2741,9 @@ AT.LevelGuideItemStarts={
  [5843]={14649,{}},
  [5844]={14650,{}},
  [5847]={14651,{}},
- [5861]={14872,{}},
- [5862]={14872,{}},
- [5881]={16189,{}},
+ -- #5861: supplied Tirion's Gift #14872 is the carried quest objective, not an item starter.
+ -- #5862: supplied Tirion's Gift #14872 is the carried quest objective, not an item starter.
+ -- #5881: NPC-supplied objective item 16189; not an item starter.
  [5901]={15042,{}},
  [5902]={15044,{}},
  [5903]={15042,{}},
@@ -2748,8 +2755,8 @@ AT.LevelGuideItemStarts={
  [6022]={15454,{}},
  [6027]={15766,{}},
  [6028]={15788,{}},
- [6029]={15788,{}},
- [6030]={15790,{}},
+ -- #6029: NPC-supplied objective item 15788; not an item starter.
+ -- #6030: NPC-supplied objective item 15790; not an item starter.
  [6041]={15736,{}},
  [6061]={15914,{}},
  [6062]={15917,{}},
@@ -2769,14 +2776,14 @@ AT.LevelGuideItemStarts={
  [6129]={15826,{}},
  [6134]={15848,{}},
  [6146]={15876,{}},
- [6181]={15998,{}},
- [6261]={16115,{}},
- [6281]={15998,{}},
- [6285]={16115,{}},
- [6321]={16209,{}},
+ -- #6181: NPC-supplied objective item 15998; not an item starter.
+ -- #6261: NPC-supplied objective item 16115; not an item starter.
+ -- #6281: NPC-supplied objective item 15998; not an item starter.
+ -- #6285: NPC-supplied objective item 16115; not an item starter.
+ -- #6321: NPC-supplied objective item 16209; not an item starter.
  [6322]={16210,{}},
  [6323]={16209,{}},
- [6324]={16210,{}},
+ -- #6324: NPC-supplied objective item 16210; not an item starter.
  [6341]={16262,{}},
  [6342]={16262,{}},
  [6343]={16263,{}},
@@ -2784,11 +2791,11 @@ AT.LevelGuideItemStarts={
  [6362]={16282,{}},
  [6363]={16283,{}},
  [6364]={16283,{}},
- [6365]={16306,{}},
+ -- #6365: NPC-supplied objective item 16306; not an item starter.
  [6381]={16208,{}},
- [6384]={16306,{}},
- [6385]={16307,{}},
- [6386]={16307,{}},
+ -- #6384: NPC-supplied objective item 16306; not an item starter.
+ -- #6385: NPC-supplied objective item 16307; not an item starter.
+ -- #6386: NPC-supplied objective item 16307; not an item starter.
  [6387]={16310,{}},
  [6388]={16311,{}},
  [6389]={15044,{}},
@@ -2853,7 +2860,7 @@ AT.LevelGuideItemStarts={
  [7668]={18746,{}},
  [7704]={18950,{}},
  [7725]={18904,{}},
- [7732]={19020,{}},
+ -- #7732: NPC-supplied objective item 19020; not an item starter.
  [7738]={18972,{{1444,0.529,0.3162,0.036,1,5299,"Ferocious Rage Scar"}}},
  [7781]={19003,{}},
  [7783]={19002,{}},
@@ -3054,7 +3061,7 @@ AT.LevelGuideItemStarts={
  [91775]={279935,{}},
  [91921]={248930,{}},
  [92009]={250725,{}},
- [92020]={275903,{}},
+ -- #92020: NPC-supplied objective item 275903; not an item starter.
  [92101]={274795,{}},
  [92102]={274795,{}},
  [92415]={251522,{}},
@@ -3073,15 +3080,15 @@ AT.LevelGuideItemStarts={
  [92484]={282418,{}},
  [92485]={282420,{}},
  [92532]={282419,{}},
- [92579]={253152,{}},
+ -- #92579: NPC-supplied objective item 253152; not an item starter.
  [92591]={274411,{}},
  [92592]={274411,{}},
- [92644]={273852,{}},
+ -- #92644: NPC-supplied objective item 273852; not an item starter.
  [92683]={253666,{}},
  [92701]={253152,{}},
  [92742]={254545,{}},
- [92751]={254552,{}},
- [92752]={254553,{}},
+ -- #92751: NPC-supplied objective item 254552; not an item starter.
+ -- #92752: NPC-supplied objective item 254553; not an item starter.
  [92753]={254553,{}},
  [92840]={254584,{}},
  [92872]={278543,{}},
@@ -3096,10 +3103,10 @@ AT.LevelGuideItemStarts={
  [93173]={257215,{}},
  [93176]={213565,{}},
  [93196]={257517,{}},
- [93197]={257808,{}},
+ -- #93197: NPC-supplied objective item 257808; not an item starter.
  [93226]={257685,{}},
  [93227]={257685,{}},
- [93269]={257809,{}},
+ -- #93269: NPC-supplied objective item 257809; not an item starter.
  [93443]={276067,{}},
  [93510]={274795,{}},
  [93521]={270301,{}},
@@ -3113,7 +3120,7 @@ AT.LevelGuideItemStarts={
  [93830]={263029,{}},
  [93948]={263491,{}},
  [93971]={263930,{{2548,0.57,0.67,0.044,1,257079,"Cavalry Scout Alturin"},{2548,0.58,0.75,0.044,1,257079,"Cavalry Scout Alturin"}}},
- [93976]={263973,{}},
+ -- #93976: NPC-supplied objective item 263973; not an item starter.
  [94013]={264163,{}},
  [94374]={6635,{}},
  [94375]={6656,{}},
@@ -3131,9 +3138,9 @@ AT.LevelGuideItemStarts={
  [94501]={7810,{}},
  [94502]={7811,{}},
  [94505]={7813,{}},
- [94618]={267178,{}},
+ -- #94618: NPC-supplied objective item 267178; not an item starter.
  [94737]={265810,{}},
- [94792]={266158,{}},
+ -- #94792: NPC-supplied objective item 266158; not an item starter.
  [94832]={273798,{}},
  [94841]={276067,{}},
  [94843]={266161,{}},
@@ -3146,7 +3153,7 @@ AT.LevelGuideItemStarts={
  [94892]={266428,{}},
  [94895]={276067,{}},
  [94907]={268646,{}},
- [94928]={267263,{}},
+ -- #94928: NPC-supplied objective item 267263; not an item starter.
  [94929]={266891,{}},
  [94930]={276067,{}},
  [94973]={267137,{{0,0,0,0,1,259256,"Tunk","Krol'dok Stronghold, blacksmith area"}}},
@@ -3154,11 +3161,11 @@ AT.LevelGuideItemStarts={
  [94979]={267298,{}},
  [94980]={267138,{{0,0,0,0,1,259256,"Tunk","Krol'dok Stronghold, blacksmith area"}}},
  [94997]={268035,{}},
- [94999]={267244,{}},
+ -- #94999: NPC-supplied objective item 267244; not an item starter.
  [95062]={276066,{}},
  [95066]={274981,{}},
  [95111]={268192,{}},
- [95126]={268359,{}},
+ -- #95126: NPC-supplied objective item 268359; not an item starter.
  [95147]={263931,{}},
  [95148]={268421,{}},
  [95161]={251522,{}},
@@ -3173,17 +3180,17 @@ AT.LevelGuideItemStarts={
  [95267]={268647,{}},
  [95273]={274373,{}},
  [95278]={268705,{}},
- [95293]={268824,{}},
+ -- #95293: NPC-supplied objective item 268824; not an item starter.
  [95315]={275994,{}},
  [95316]={273323,{}},
  [95327]={268810,{{1434,0.434,0.2038,0.036,1,260429,"Venture Co. Agent"}}},
- [95330]={268816,{}},
+ -- #95330: NPC-supplied objective item 268816; not an item starter.
  [95379]={274414,{}},
  -- Exact ItemSparse starter; Polestar observed source and Forever Scout sighting areas.
  [95385]={217161,{{1434,0.29,0.82,0.05,1,1564,"Bloodsail Warlock"},{1434,0.30,0.89,0.044,1,1564,"Bloodsail Warlock"},{1434,0.24,0.56,0.048,1,1564,"Bloodsail Warlock"},{1434,0.33,0.76,0.045,1,1564,"Bloodsail Warlock"}}},
  [95418]={265750,{{2548,0.4505,0.5092,0.036,1,256899,"Chogg'Zac"}}},
  [95420]={265750,{{2548,0.4505,0.5092,0.036,1,256899,"Chogg'Zac"}}},
- [95495]={269718,{}},
+ -- #95495: NPC-supplied objective item 269718; not an item starter.
  -- Strahnbrad camp only, not sightings of the same NPC elsewhere in Alterac.
  [95534]={213421,{{1416,0.61,0.44,0.052,1,2319,"Syndicate Wizard"}}},
  [95599]={287992,{}},
@@ -3192,7 +3199,7 @@ AT.LevelGuideItemStarts={
  [95642]={269990,{}},
  [95786]={270340,{}},
  [95798]={270339,{}},
- [95803]={270436,{}},
+ -- #95803: NPC-supplied objective item 270436; not an item starter.
  [95805]={277199,{}},
  [95809]={270901,{}},
  [95816]={270888,{{1433,.085,.728,.025,3,256389,"Tamelyn Aldridge","Three Corners",1}}}, -- Forever 71139 client StartQuestID; https://www.wowhead.com/forever/item=270888
@@ -3203,7 +3210,7 @@ AT.LevelGuideItemStarts={
  [95885]={210713,{}},
  [95925]={271770,{}},
  [95955]={271639,{}},
- [95983]={271777,{}},
+ -- #95983: NPC-supplied objective item 271777; not an item starter.
  [95986]={271779,{}},
  [95988]={276101,{}},
  [96003]={271879,{}},
@@ -3212,7 +3219,7 @@ AT.LevelGuideItemStarts={
  [96060]={271992,{}},
  [96077]={273799,{}},
  [96084]={281229,{}},
- [96103]={271777,{}},
+ -- #96103: NPC-supplied objective item 271777; not an item starter.
  [96105]={271779,{}},
  [96135]={268582,{}},
  [96137]={281143,{{1431,0.1144,0.4549,0.0789,1,272260,"Lost Stalker"}}},
@@ -3232,18 +3239,18 @@ AT.LevelGuideItemStarts={
  [96628]={275019,{}},
  [96630]={275022,{}},
  [96652]={275022,{}},
- [96659]={275019,{}},
+ -- #96659: NPC-supplied objective item 275019; not an item starter.
  [96676]={275646,{}},
  [96784]={275706,{}},
  [96785]={275706,{}},
- [96796]={272977,{}},
+ -- #96796: NPC-supplied objective item 272977; not an item starter.
  [96876]={275722,{{1411,0.494,0.5674,0.036,1,266851,"Ukorsbane"}}},
  [96877]={275723,{{1411,0.4312,0.2428,0.036,1,266852,"Halikor"}}},
  [96979]={275991,{}},
  [96984]={277507,{}},
- [96991]={275998,{}},
+ -- #96991: NPC-supplied objective item 275998; not an item starter.
  [96998]={276064,{}},
- [96999]={276064,{}},
+ -- #96999: NPC-supplied objective item 276064; not an item starter.
  [97001]={276099,{}},
  [97006]={276099,{}},
  [97007]={276099,{}},
@@ -3255,7 +3262,7 @@ AT.LevelGuideItemStarts={
  [97182]={18753,{}},
  [97183]={18792,{}},
  [97185]={276785,{}},
- [97220]={277119,{}},
+ -- #97220: NPC-supplied objective item 277119; not an item starter.
  [97222]={277198,{}},
  [97234]={277158,{}},
  [97243]={6653,{}},
@@ -3263,12 +3270,12 @@ AT.LevelGuideItemStarts={
  [97257]={277329,{}},
  [97263]={277505,{}},
  [97270]={277556,{}},
- [97275]={277566,{}},
+ -- #97275: NPC-supplied objective item 277566; not an item starter.
  [97287]={251961,{{0,0,0,0,1,246020,"Shade of the Archmage"}}},
  [97288]={280438,{{0,0,0,0,1,250660,"The Baron"}}},
- [97289]={268518,{}},
+ -- #97289: NPC-supplied objective item 268518; not an item starter.
  [97292]={281327,{}},
- [97332]={277974,{}},
+ -- #97332: NPC-supplied objective item 277974; not an item starter.
  [97413]={22047,{}},
  [97449]={22047,{}},
  [97536]={278194,{}},
@@ -3278,43 +3285,43 @@ AT.LevelGuideItemStarts={
  [97926]={279048,{}},
  [98027]={279274,{}},
  [98028]={279275,{}},
- [98046]={279291,{}},
+ -- #98046: NPC-supplied objective item 279291; not an item starter.
  [98059]={279386,{}},
- [98065]={279331,{}},
+ -- #98065: NPC-supplied objective item 279331; not an item starter.
  [98067]={279378,{}},
  [98071]={279390,{}},
- [98094]={279394,{}},
+ -- #98094: NPC-supplied objective item 279394; not an item starter.
  [98095]={279395,{}},
  [98156]={279481,{}},
  [98189]={279589,{}},
  [98190]={279595,{}},
  [98191]={279598,{}},
- [98209]={279924,{}},
+ -- #98209: NPC-supplied objective item 279924; not an item starter.
  [98216]={279996,{}},
  [98223]={280042,{}},
  [98240]={280099,{}},
  [98300]={280392,{}},
  [98310]={280394,{}},
  [98313]={280403,{}},
- [98323]={280430,{}},
+ -- #98323: supplied objective item 280430, not an item quest starter.
  [98423]={281030,{{0,0,0,0,2,nil,"vault tablet","Hall of Thanes, Reliquary of Kings",1}}}, -- https://www.wowhead.com/forever/quest=98423/the-treaty-of-understanding ; Forever 71139 StartQuestID
  [98435]={281139,{}},
  [98459]={281240,{}},
  [98461]={281243,{}},
  [98471]={281330,{}},
  [98477]={281371,{}},
- [98545]={282065,{}},
+ -- #98545: NPC-supplied objective item 282065; not an item starter.
  [98574]={282338,{}},
  [98575]={282346,{}},
  [98576]={282380,{}},
  [98581]={282400,{}},
- [98601]={282423,{}},
- [98823]={287958,{}},
+ -- #98601: NPC-supplied objective item 282423; not an item starter.
+ -- #98823: NPC-supplied objective item 287958; not an item starter.
  [98824]={287959,{}},
  [98830]={284660,{}},
  [99073]={286069,{}},
  [99081]={286104,{}},
- [99101]={286104,{}},
+ -- #99101: NPC-supplied objective item 286104; not an item starter.
  [99134]={286176,{}},
  [99158]={286355,{}},
  [99233]={277557,{}},
@@ -3392,6 +3399,14 @@ AT.LevelGuideNPCServices={
 }
 -- Quest offer locations recorded by the client, including interactable object starts.
 AT.LevelGuideMoreOffers={
+ -- Exact current 71619 object interaction samples. Historical contacts
+ -- retained where independently corroborated. These are recorded starts.
+ [720]={{1418,0.5309,0.3382,0,2868,"Crumpled Map",1}},
+ [739]={{1418,0.5095,0.6234,0,2875,"Battered Dwarven Skeleton",1}},
+ [1252]={{1445,0.2979,0.4817,0,21042,"Theramore Guard Badge",1}},
+ [1253]={{1445,0.2964,0.485,0,20992,"Black Shield",1}},
+ [1284]={{1445,0.2971,0.4768,0,21015,"Hoofprints",1},{1445,0.2966,0.4767,0,21016,"Hoofprints",1}},
+
  [5]={{1431,0.1817,0.5652,1,288,"Jitters",0}},
  [6]={{1429,0.4814,0.4306,1,823,"Deputy Willem",0}},
  [7]={{1429,0.4886,0.4169,1,197,"Marshal McBride",0}},
@@ -4111,6 +4126,8 @@ AT.LevelGuideMoreOffers={
  [1206]={{1445,0.5544,0.2638,0,4792,"\"Swamp Eye\" Jarl",0}},
  [1218]={{1445,0.5544,0.2638,0,4792,"\"Swamp Eye\" Jarl",0}},
  [1221]={{1413,0.6236,0.3764,0,3446,"Mebok Mizzyrix",0}},
+ -- Current 71619 observed #1219 offer from Loose Dirt #20985, existing typed ClassicStarts contact corroborated.
+ [1219]={{1445,0.5543,0.2607,0,20985,"Loose Dirt",1}},
  [1238]={{1445,0.5543,0.2607,0,20985,"Loose Dirt",1}},
  [1239]={{1445,0.5543,0.2607,0,20985,"Loose Dirt",1}},
  [1240]={{1445,0.3526,0.3076,2,4791,"Nazeer Bloodpike",0}},
@@ -5506,4 +5523,4 @@ AT.LevelGuideHistoricalStartLeads={
 -- The legacy recorded #909 uses the same item/name and cannot supply that proof.
 -- The native Horde moulding requires its own #94973 slot metadata.
 -- Native Bijou reports are distinct identity-checked starters.
-AT.LiveOnlyItemStarterWitnesses={[2874]=373,[255155]=92910,[247834]=91741,[5791]=1100,[275985]=97267,[16782]=6922,[267137]=94973,[12652]=4983,[12770]=5002,[17008]=6522,[10682]=3523,[10441]=6981,[274077]=96337,[14381]=5724,[16408]=1918,[9250]=2876,[4926]=819,[10621]=3513,[5099]=883,[5102]=884,[5103]=885,[5138]=897,[16305]=2,[16303]=23,[16304]=24,[5877]=1148,[12564]=4881,[11463]=4281,[9370]=2978,[18969]=7735,[18972]=7738,[8623]=351,[8704]=485,[8705]=2766} -- Current Forever native item starters: Befouled Water Globe #1918, Ship Schedule #2876 require exact current slot quest identity.
+AT.LiveOnlyItemStarterWitnesses={[2874]=373,[255155]=92910,[247834]=91741,[5791]=1100,[275985]=97267,[16782]=6922,[267137]=94973,[12770]=5002,[17008]=6522,[10682]=3523,[10441]=6981,[274077]=96337,[14381]=5724,[16408]=1918,[9250]=2876,[4926]=819,[10621]=3513,[5099]=883,[5102]=884,[5103]=885,[5138]=897,[16305]=2,[16303]=23,[16304]=24,[5877]=1148,[12564]=4881,[11463]=4281,[9370]=2978,[18969]=7735,[18972]=7738,[8623]=351,[8704]=485,[8705]=2766} -- Current Forever native item starters: Befouled Water Globe #1918, Ship Schedule #2876 require exact current slot quest identity.

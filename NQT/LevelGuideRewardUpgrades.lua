@@ -52,9 +52,9 @@ local COMMON={str=1,agi=1,int=1,sta=.55,spi=.4,armor=.02}
 local profiles={
     strength={str=1,agi=.45,sta=.55,ap=.5,crit=.8,hit=1.0,haste=.6,armor=.02,expertise=.8},
     agility={agi=1,str=.35,sta=.55,ap=.5,crit=.8,hit=1.0,haste=.6,armor=.02,expertise=.8},
-    ranged={agi=1,sta=.55,int=.35,ap=.4,rap=.5,crit=.8,hit=1.0,haste=.6,armor=.02},
-    caster={int=1,sta=.55,spi=.35,spellDmg=1.1,spellCrit=.8,spellHit=1.0,haste=.6,mp5=.65,armor=.02},
-    healer={int=1,sta=.55,spi=.8,healing=1.1,spellCrit=.5,haste=.6,mp5=1,armor=.02},
+    ranged={agi=1,sta=.55,int=.35,ap=.4,rap=.5,rangedCrit=.8,rangedHit=1.0,rangedHaste=.6,armor=.02},
+    caster={int=1,sta=.55,spi=.35,spellDmg=1.1,spellCrit=.8,spellHit=1.0,spellHaste=.6,mp5=.65,armor=.02},
+    healer={int=1,sta=.55,spi=.8,healing=1.1,spellCrit=.5,spellHaste=.6,mp5=1,armor=.02},
     tankStr={str=.65,agi=.7,sta=1,armor=.055,defense=1,block=.85,blockValue=.6,dodge=.9,parry=.9,ap=.25,hit=.65,expertise=.7},
     tankAgi={agi=1,str=.45,sta=1,armor=.055,defense=.9,dodge=1,ap=.25,hit=.6,expertise=.7},
     tankHybrid={str=.5,agi=.55,sta=1,int=.45,spellDmg=.6,armor=.055,defense=1,block=.85,blockValue=.6,dodge=.9,parry=.8,hit=.6,spellHit=.6},
@@ -174,11 +174,15 @@ local statNames={
     sp={"ITEM_MOD_SPELL_POWER_SHORT","ITEM_MOD_SPELL_POWER"},
     spellDmg={"ITEM_MOD_SPELL_DAMAGE_DONE_SHORT","ITEM_MOD_SPELL_DAMAGE_DONE"},
     healing={"ITEM_MOD_HEALING_DONE_SHORT","ITEM_MOD_HEALING_DONE"},
-    crit={"ITEM_MOD_CRIT_RATING_SHORT","ITEM_MOD_CRIT_MELEE_RATING_SHORT","ITEM_MOD_CRIT_RANGED_RATING_SHORT"},
-    hit={"ITEM_MOD_HIT_RATING_SHORT","ITEM_MOD_HIT_MELEE_RATING_SHORT","ITEM_MOD_HIT_RANGED_RATING_SHORT"},
+    crit={"ITEM_MOD_CRIT_RATING_SHORT","ITEM_MOD_CRIT_MELEE_RATING_SHORT"},
+    rangedCrit={"ITEM_MOD_CRIT_RATING_SHORT","ITEM_MOD_CRIT_RANGED_RATING_SHORT"},
+    hit={"ITEM_MOD_HIT_RATING_SHORT","ITEM_MOD_HIT_MELEE_RATING_SHORT"},
+    rangedHit={"ITEM_MOD_HIT_RATING_SHORT","ITEM_MOD_HIT_RANGED_RATING_SHORT"},
     spellCrit={"ITEM_MOD_CRIT_SPELL_RATING_SHORT","ITEM_MOD_SPELL_CRIT_RATING_SHORT","ITEM_MOD_CRIT_RATING_SHORT"},
     spellHit={"ITEM_MOD_HIT_SPELL_RATING_SHORT","ITEM_MOD_SPELL_HIT_RATING_SHORT","ITEM_MOD_HIT_RATING_SHORT"},
-    haste={"ITEM_MOD_HASTE_RATING_SHORT","ITEM_MOD_HASTE_MELEE_RATING_SHORT","ITEM_MOD_HASTE_RANGED_RATING_SHORT","ITEM_MOD_HASTE_SPELL_RATING_SHORT"},
+    haste={"ITEM_MOD_HASTE_RATING_SHORT","ITEM_MOD_HASTE_MELEE_RATING_SHORT"},
+    rangedHaste={"ITEM_MOD_HASTE_RATING_SHORT","ITEM_MOD_HASTE_RANGED_RATING_SHORT"},
+    spellHaste={"ITEM_MOD_HASTE_RATING_SHORT","ITEM_MOD_HASTE_SPELL_RATING_SHORT"},
     mp5={"ITEM_MOD_MANA_REGENERATION_SHORT","ITEM_MOD_MANA_REGENERATION"},
     defense={"ITEM_MOD_DEFENSE_SKILL_RATING_SHORT","ITEM_MOD_DEFENSE_SKILL_RATING"},
     dodge={"ITEM_MOD_DODGE_RATING_SHORT","ITEM_MOD_DODGE_RATING"},
@@ -187,7 +191,10 @@ local statNames={
     blockValue={"ITEM_MOD_BLOCK_VALUE_SHORT","ITEM_MOD_BLOCK_VALUE"},
     expertise={"ITEM_MOD_EXPERTISE_RATING_SHORT","ITEM_MOD_EXPERTISE_RATING"},
 }
-local statLabels={str="Str",agi="Agi",int="Int",sta="Sta",spi="Spi",armor="Armor",ap="AP",rap="RAP",sp="Spell power",
+-- Universal ratings apply to each role. School-specific ratings
+-- are aliases only inside their own profile, never across roles.
+local statLabels={rangedCrit="Crit",rangedHit="Hit",rangedHaste="Haste",spellHaste="Haste",
+    str="Str",agi="Agi",int="Int",sta="Sta",spi="Spi",armor="Armor",ap="AP",rap="RAP",sp="Spell power",
     spellDmg="Spell damage",healing="Healing",crit="Crit",hit="Hit",spellCrit="Spell crit",spellHit="Spell hit",
     haste="Haste",mp5="Mana regen",defense="Defense",dodge="Dodge",parry="Parry",block="Block",
     blockValue="Block value",expertise="Expertise"}
@@ -412,9 +419,63 @@ local function coverage()
         itemEventIDs={},itemEventUnknown=false,
         status="Read-only possible stat upgrades"}
 end
+-- A separately signed current reward row for an ordinary native-held-only
+-- quest. Do not promote the supplemental catalog into zone eligibility.
+-- Consumers receive only the exact currently held reward record.
+function AT.GetCurrentHeldLevelGuideRewardRecord(qid)
+    if not id(qid) or not currentBuild() or field(AT.ForeverLevelGuideQuests,qid) then return end
+    local r=field(AT.ForeverCurrentHeldLevelGuideRewards71619,qid)
+    local d=read(AT.GetCurrentHeldLevelGuideQuestDetail,qid)
+    local signature=field(r,12)
+    if not (r and d and d==field(AT.ForeverCurrentHeldQuestDetails71619,qid)
+        and r[1]==71619 and d[9]==r[2] and d[1]==r[3] and d[2]==r[4]
+        and d[3]==r[5] and d[4]==r[6] and d[5]==r[7] and d[8]==r[8]
+        and signature and d[6]==signature[1] and d[7]==signature[2]
+        and type(d[10])=="table" and type(signature[3])=="table"
+        and #d[10]==#signature[3]) then return end
+    for i,o in ipairs(signature[3]) do
+        local a=field(d[10],i)
+        if not (a and a[1]==o[1] and a[2]==o[2] and a[3]==o[3]) then return end
+    end
+    local owner,guid,log=AT.char,read(UnitGUID,"player"),C_QuestLog
+    local _,_,race=read(UnitRace,"player")
+    local _,_,class=read(UnitClass,"player")
+    local faction,level=read(UnitFactionGroup,"player"),read(UnitLevel,"player")
+    local side=faction=="Alliance" and 1 or faction=="Horde" and 2
+    local index=read(log and log.GetLogIndexForQuestID,qid)
+    local row=id(index) and read(log.GetInfo,index)
+    if not (type(owner)=="table" and caption(guid) and guid:match("^Player%-%d+%-%x+$") and side and id(race) and classNames[class]
+        and id(level) and level>=d[1]
+        and read(AT.QuestCatalogRaceAllows,d[5],race,side)==true
+        and (d[8]==0 or math.floor(d[8]/2^(class-1))%2==1)
+        and (r[13]==0 or r[13]==class or type(r[13])=="table" and (r[13][1]==class or r[13][2]==class))
+        and (r[14]==nil or r[14]==0 or r[14]==side)
+        and field(row,"questID")==qid and field(row,"title")==d[9] and field(row,"level")==d[2]
+        and read(log.IsFailed,qid)==false and read(log.IsQuestDisabledForSession,qid)==false
+        and read(log.IsQuestFlaggedCompleted,qid)==false
+        and read(AT.GetCurrentHeldLevelGuideQuestDetail,qid)==d
+        and owner==AT.char and guid==read(UnitGUID,"player") and log==C_QuestLog
+        and faction==read(UnitFactionGroup,"player") and level==read(UnitLevel,"player")
+        and side and currentBuild()) then return end
+    local _,_,nowRace=read(UnitRace,"player")
+    local _,_,nowClass=read(UnitClass,"player")
+    local finalIndex=read(log.GetLogIndexForQuestID,qid)
+    local finalRow=id(finalIndex) and read(log.GetInfo,finalIndex)
+    if not (index==finalIndex and field(finalRow,"questID")==qid
+        and field(finalRow,"title")==d[9] and field(finalRow,"level")==d[2]
+        and field(finalRow,"isHeader")==false and field(finalRow,"isHidden")==false
+        and field(finalRow,"isTask")==false and nowRace==race and nowClass==class
+        and read(log.IsOnQuest,qid)==true and read(log.IsFailed,qid)==false
+        and read(log.IsQuestDisabledForSession,qid)==false
+        and read(log.IsQuestFlaggedCompleted,qid)==false and owner==AT.char and log==C_QuestLog
+        and guid==read(UnitGUID,"player") and faction==read(UnitFactionGroup,"player")
+        and level==read(UnitLevel,"player") and currentBuild()) then return end
+    return r,d
+end
 local function sourceFor(q)
     local r=AT.ForeverLevelGuideEquipmentRewards and AT.ForeverLevelGuideEquipmentRewards[q.id]
     local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[q.id]
+    if not d and q.held==true then r,d=AT.GetCurrentHeldLevelGuideRewardRecord(q.id) end
     if not (r and d and r[2]==q.name and r[3]==q.min and r[4]==q.level and d[9]==r[2]
         and d[1]==r[3] and d[2]==r[4] and d[3]==r[5] and d[4]==r[6] and d[5]==r[7]
         and d[8]==r[8] and (r[1]==71619 or r[1]==71542 or r[1]==71139)) then return end
@@ -555,7 +616,15 @@ local function finalize(rows,cover,p,limit)
     for _,row in ipairs(rows) do
         local a,i=call(GetInventoryItemID,"player",row.slotID)
         local b,link=call(GetInventoryItemLink,"player",row.slotID)
-        if not (a and b and i==row.oldItemID and link==row.oldItemLink) then
+        -- A late inventory texture can be the first sign of an occupied
+        -- slot before its ID/link arrive. Require the same three empty
+        -- witnesses as gearSnapshot before advertising an empty slot.
+        local empty=true
+        if row.oldItemID==nil then
+            local ok,texture=call(GetInventoryItemTexture,"player",row.slotID)
+            empty=ok and texture==nil
+        end
+        if not (empty and a and b and i==row.oldItemID and link==row.oldItemLink) then
             cover.status="Equipment changed; refresh reward advice";return {},cover
         end
     end
@@ -584,6 +653,16 @@ local function evaluateCatalog(s,zoneMap,onlyID,limit)
     if not snapshotMatches(s,p) then c.status="Waiting for current character's quest history";return {},c end
     if zoneMap and not id(zoneMap) then c.status="Zone identity unavailable";return {},c end
     local records=zoneQuestIDs(s,zoneMap,onlyID)
+    if onlyID and not zoneMap and #records==0 and plain(s.completed[onlyID])
+        and s.completed[onlyID]~=true
+        and not field(s.hiddenQuestIDs,onlyID) and not field(s.pendingAccepted,onlyID)
+        and not field(s.retiredPending,onlyID) then
+        local r,d=AT.GetCurrentHeldLevelGuideRewardRecord(onlyID)
+        if r and d then
+            records[1]={id=onlyID,name=d[9],min=d[1],level=d[2],held=true,offered=false,
+                stage="Quest in log",dungeon=false}
+        end
+    end
     local rows,ctx={}, {remaining=MAXITEMREQUESTS}
     local equipped,byID=gearSnapshot()
     requestEquippedData(equipped,ctx,c)

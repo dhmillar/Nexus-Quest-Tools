@@ -5018,6 +5018,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             if not turnIn and (quest==28 or quest==29) then
                 text=call(AT.TrialLakeRouteLegend,quest,id,text) or text
             end
+            if not turnIn and (quest==30 or quest==272) then
+                text=call(AT.SeaLionRouteLegend,quest,id,text) or text
+            end
             if turnIn then
                 local _,_,_,provenance=call(AT.GetQuestRouteDisplayPoint,quest)
                 if provenance=="recorded NPC location" then text=text.."  |  RECORDED NPC" end

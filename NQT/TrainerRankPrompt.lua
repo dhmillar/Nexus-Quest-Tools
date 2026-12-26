@@ -178,8 +178,13 @@ local function pose()
         return owner,group,tree or 0,page
     end
 end
+local function cursorLeaseCurrent()
+    local ok,registered=call(frame and frame.IsEventRegistered,frame,"CURSOR_CHANGED")
+    return ok and registered==true
+end
 local function unchanged(a)
     if not observerLeaseCurrent or not observerLeaseCurrent() then return false end
+    if applying and not cursorLeaseCurrent() then return false end
     local who,group,tree,page=pose()
     return who==a.owner and group==a.group and tree==a.tree and page==a.page and a.generation==generation
 end
@@ -191,12 +196,30 @@ local function trainerIdentity()
     if nonempty(npc) and npc:match("^Creature%-") then return npc,kind end
 end
 
-local function spellDetails(id)
-    if not integer(id,1,2147483647) then return end
+local function matchingBookRow(d,id,line)
+    return field(d,"actionID")==id and field(d,"spellID")==id and field(d,"itemType")==spellItem
+        and field(d,"isPassive")==false and field(d,"isOffSpec")==false and field(d,"skillLineIndex")==line
+        and integer(line,1,32)
+end
+local function captionMatches(d,caption)
+    local observed=field(d,"subName")
+    return type(observed)=="string" and (observed==caption or observed=="")
+end
+local function spellDetails(id,d)
+    if not integer(id,1,2147483647) or not matchingBookRow(d,id,field(d,"skillLineIndex")) then return end
     local data=value(spell.GetSpellInfo,id)
     local name,icon=field(data,"name"),field(data,"iconID")
-    local caption=value(spell.GetSpellSubtext,id)
+    local got,caption=call(spell.GetSpellSubtext,id)
+    local bookCaption=field(d,"subName")
+    -- In the exact supported native contract an ordinary empty subtext
+    -- can mean spell text is still loading, in either public accessor.
+    -- One ordinary nonempty rank caption suffices for the same exact
+    -- known spell; absent, restricted or conflicting text is not empty.
+    if not got or type(caption)~="string" or type(bookCaption)~="string" then return end
+    if caption=="" then caption=bookCaption
+    elseif bookCaption~="" and bookCaption~=caption then return end
     if field(data,"spellID")~=id or not nonempty(name) or not integer(icon,1,2147483647)
+        or field(d,"name")~=name or field(d,"iconID")~=icon
         or not nonempty(caption) or value(spell.IsSpellPassive,id)~=false then return end
     -- Rank API is optional for class spells (the native contract also covers recipes).
     -- Only an exact native subtext with one ordinal and equal affixes can supply that ordinal.
@@ -216,8 +239,7 @@ local function exactBook(id)
     if not got or bank~=playerBank or not integer(slot,1,4096) then return end
     local d=value(book.GetSpellBookItemInfo,slot,playerBank)
     local line=field(d,"skillLineIndex")
-    if field(d,"actionID")==id and field(d,"spellID")==id and field(d,"itemType")==spellItem
-        and field(d,"isPassive")==false and field(d,"isOffSpec")==false and integer(line,1,32) then
+    if matchingBookRow(d,id,line) then
         return d,slot,line
     end
 end
@@ -277,11 +299,11 @@ local function readLine(line,names)
             if kind==futureItem and integer(id,1,2147483647) and known==false and not family.future[id] then
                 family.future[id]=true
             else
-                local old=spellDetails(id)
-                local _,proof,which=exactBook(id)
+                local verified,proof,which=exactBook(id)
+                local old=verified and spellDetails(id,verified)
                 local low=proof and value(book.IsSpellBookItemLowRank,proof,playerBank)
                 if not old or old.name~=rowName or kind~=spellItem or proof~=slot or which~=line
-                    or field(d,"iconID")~=old.icon or field(d,"subName")~=old.caption
+                    or not matchingBookRow(d,id,line) or field(d,"iconID")~=old.icon or not captionMatches(d,old.caption)
                     or (low~=true and low~=false) or family.ranks[old.rank] or family.byID[id]
                     or (family.native and (family.native.icon~=old.icon or family.native.prefix~=old.prefix
                         or family.native.suffix~=old.suffix))
@@ -334,9 +356,8 @@ local function currentSlot(row)
 end
 local function bookRank(rank,line,low)
     local d,slot,actual=exactBook(rank.id)
-    if not d or actual~=line or field(d,"name")~=rank.name or field(d,"iconID")~=rank.icon
-        or field(d,"subName")~=rank.caption or value(book.IsSpellBookItemLowRank,slot,playerBank)~=low then return end
-    if sameRank(rank,spellDetails(rank.id)) then return slot end
+    if not d or actual~=line or value(book.IsSpellBookItemLowRank,slot,playerBank)~=low then return end
+    if sameRank(rank,spellDetails(rank.id,d)) then return slot end
 end
 
 local function snapshot(npc,kind)
@@ -351,13 +372,9 @@ local function snapshot(npc,kind)
         if id then
             local r=details[id]
             if r==nil then
-                r=spellDetails(id)
-                if r then
-                    local d,_,line=exactBook(id)
-                    if d and field(d,"name")==r.name and field(d,"subName")==r.caption and field(d,"iconID")==r.icon then
-                        r.line=line
-                    else r=nil end
-                end
+                local d,_,line=exactBook(id)
+                r=d and spellDetails(id,d)
+                if r then r.line=line end
                 details[id]=r or false
             end
             if r then
@@ -504,6 +521,17 @@ local function apply(dialog,a)
         say("Clear your cursor first, then click Yes again. No spell ranks were replaced.")
         return true
     end
+    -- Do not consume an otherwise valid offer if the native cursor observer
+    -- has not been armed. A second affirmative click may retry a declined
+    -- registration; a timer or event never initiates the bar transaction.
+    if valid then
+        local armed=accepted(frame.RegisterEvent,frame,"CURSOR_CHANGED") and cursorLeaseCurrent()
+        if not armed then
+            call(frame.UnregisterEvent,frame,"CURSOR_CHANGED")
+            say("The game could not observe cursor changes. No spell ranks were replaced. Click Yes to retry.")
+            return true
+        end
+    end
     prompt,promptDialog=nil,nil
     if not valid then
         if not visit then watch(false) end
@@ -511,6 +539,7 @@ local function apply(dialog,a)
         return
     end
     if cursor()~="empty" then
+        call(frame.UnregisterEvent,frame,"CURSOR_CHANGED")
         watch(false)
         say("Clear your cursor first. No spell ranks were replaced.")
         return
@@ -520,7 +549,6 @@ local function apply(dialog,a)
     a.written={}
     applying=a
     cursorSerial=0
-    frame:RegisterEvent("CURSOR_CHANGED")
     readDestinations(a) -- Re-check the same approved choices; never expand them from a newer book.
     for _,row in ipairs(a.rows) do
         if not unchanged(a) or cursor()~="empty" then break end
@@ -570,9 +598,9 @@ local function apply(dialog,a)
             end
         end
     end
-    frame:UnregisterEvent("CURSOR_CHANGED")
     a.written=nil
     applying=nil
+    call(frame.UnregisterEvent,frame,"CURSOR_CHANGED")
     watch(false)
     local status=("Updated %d of %d action-bar slots."):format(replaced-restored,#a.rows)
     if restored>0 then
@@ -884,6 +912,7 @@ watch=function(start)
         return observerLeaseCurrent()
     end
     isWatching,leaseLost=false,false
+    if cursorLeaseCurrent() then call(frame.UnregisterEvent,frame,"CURSOR_CHANGED") end
     for _,event in ipairs(activeEvents) do
         local ok,registered=call(frame.IsEventRegistered,frame,event)
         if not ok or registered~=false then call(frame.UnregisterEvent,frame,event) end

@@ -7,6 +7,7 @@ local eventFrame, scheduled, merchantScheduled, recoveryListening
 local customCore,merchantHost,merchantHooks
 local merchantWatched=setmetatable({},{__mode="k"})
 local running=false
+local eventAccepted,eventRetry={},{}
 local bgrFrames=setmetatable({}, {__mode="k"})
 local merchantEntries=setmetatable({}, {__mode="k"})
 local merchantClosed=false
@@ -473,20 +474,40 @@ end
 local events={"ADDON_LOADED","BAG_OPEN","BAG_UPDATE_DELAYED","PLAYER_REGEN_ENABLED",
     "PLAYER_ENTERING_WORLD","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","PLAYER_LEVEL_UP",
     "MERCHANT_SHOW","MERCHANT_CLOSED","MERCHANT_UPDATE"}
-local function syncLifecycle(want)
-    if not eventFrame or running==want then return end
-    running=want
-    cancelRefresh()
-    cancelMerchantRefresh()
-    for _,event in ipairs(events) do
-        call(want and eventFrame.RegisterEvent or eventFrame.UnregisterEvent,eventFrame,event)
+local recoveryEvents={PLAYER_REGEN_ENABLED=true,BAG_UPDATE_DELAYED=true,PLAYER_ENTERING_WORLD=true}
+local function syncLifecycle(want,recovery)
+    if not eventFrame then return end
+    if running~=want then
+        running=want
+        cancelRefresh()
+        cancelMerchantRefresh()
+        if want then
+            -- Same hyperlink can gain a new effective level while we were off.
+            generation=generation+1
+            merchantClosed=false
+        else merchantHost=nil end
     end
-    recoveryListening=nil
-    if want then
-        -- Same hyperlink can gain a new effective level while we were off.
-        generation=generation+1
-        merchantClosed=false
-    else merchantHost=nil end
+    recoveryListening=not want and recovery==true or nil
+    local known,getter=member(eventFrame,"IsEventRegistered")
+    if not known then return end
+    for _,event in ipairs(events) do
+        local desired=want or recoveryListening==true and recoveryEvents[event]==true or false
+        local actual
+        if type(getter)=="function" then actual=call(getter,eventFrame,event) end
+        if actual==desired or getter==nil and (eventAccepted[event]==true)==desired then
+            eventAccepted[event]=desired or nil;eventRetry[event]=nil
+        else
+            local now=requestClock()
+            local retry=eventRetry[event]
+            if not retry or retry.want~=desired or now and (not retry.at or now>=retry.at) then
+                local ok=accepted(desired and eventFrame.RegisterEvent or eventFrame.UnregisterEvent,eventFrame,event)
+                if type(getter)=="function" then actual=call(getter,eventFrame,event) end
+                if actual==desired or getter==nil and ok then
+                    eventAccepted[event]=desired or nil;eventRetry[event]=nil
+                else eventRetry[event]={want=desired,at=now and now+.5 or nil} end
+            end
+        end
+    end
 end
 local function refreshMerchantHost()
     local host=_G.MerchantFrame
@@ -499,7 +520,6 @@ local function refreshMerchantHost()
 end
 function AT.RefreshBagItemLevels()
     local want=enabled() and true or false
-    syncLifecycle(want)
     if not want then
         pending, requested = {}, {}
         for _, entry in pairs(buttons) do clear(entry) end
@@ -507,13 +527,10 @@ function AT.RefreshBagItemLevels()
         local pendingClear=false
         for _,entry in pairs(buttons)do if entry.pendingClear then pendingClear=true;break end end
         if not pendingClear then for _,entry in pairs(merchantEntries)do if entry.pendingClear then pendingClear=true;break end end end
-        if pendingClear and not recoveryListening then
-            recoveryListening=accepted(eventFrame and eventFrame.RegisterEvent,eventFrame,"PLAYER_REGEN_ENABLED") or nil
-        elseif not pendingClear and recoveryListening then
-            if accepted(eventFrame and eventFrame.UnregisterEvent,eventFrame,"PLAYER_REGEN_ENABLED") then recoveryListening=nil end
-        end
+        syncLifecycle(false,pendingClear)
         return
     end
+    syncLifecycle(true,false)
     cancelRefresh()
     requestPass=requestPass+1
     pending = {}
@@ -541,9 +558,11 @@ function AT.InitBagItemLevels()
     eventFrame = CreateFrame("Frame")
     eventFrame:SetScript("OnEvent", function(_, event, itemID, success)
         if not enabled() then
-            if recoveryListening and event=="PLAYER_REGEN_ENABLED" then AT.RefreshBagItemLevels() end
+            if running or recoveryListening and recoveryEvents[event] then AT.RefreshBagItemLevels()
+            else syncLifecycle(false,recoveryListening) end
             return
         end
+        syncLifecycle(true,false)
         if event=="MERCHANT_CLOSED" then merchantClosed=true;cancelMerchantRefresh();clearMerchant();return end
         if event=="MERCHANT_SHOW" then merchantClosed=false end
         if event=="MERCHANT_SHOW" or event=="MERCHANT_UPDATE" then

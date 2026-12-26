@@ -1885,8 +1885,16 @@ local function lineFor(i,style,alpha)
     style=style or (scopeWaypoint and 3 or scopeTurnIn and 2 or 1)
     local ink=watchedSwitch.ink
     if ink.plan then
-        local spec={atomicInk=true,style=style,alpha=alpha}
-        ink.plan[i]=spec
+        local spec=ink.plan[i]
+        if not spec then
+            spec={atomicInk=true}
+            ink.plan[i]=spec
+        end
+        -- No old endpoint, optional glow or style is an input to a
+        -- subsequent projection, including partial and shorter paints.
+        spec.style,spec.alpha,spec.batch=style,alpha,ink.plan.batch
+        spec.x,spec.y,spec.u,spec.v=nil,nil,nil,nil
+        spec.gx,spec.gy,spec.gu,spec.gv=nil,nil,nil,nil
         return spec
     end
     local line=lines[i]
@@ -1929,21 +1937,29 @@ end
 function watchedSwitch.ink.begin()
     local ink=watchedSwitch.ink
     if ink.host~=frame or ink.ownerPool~=lines then
-        ink.spare={};ink.host=frame;ink.ownerPool=lines
+        ink.spare={};ink.host=frame;ink.ownerPool=lines;ink.idlePlan=nil
     end
-    ink.plan={};ink.staged={};ink.retiring=nil
+    -- Only recycle committed numeric drafts, never aborted or
+    -- in-flight plans. An immediate retry owns the original plan.
+    local plan=ink.idlePlan or {}
+    plan.batch=(plan.batch or 0)+1
+    ink.plan,ink.idlePlan,ink.staged,ink.retiring=plan,nil,{},nil
 end
-function watchedSwitch.ink.commit(count,valid)
+function watchedSwitch.ink.commit(count,valid,repeatDry)
     local ink=watchedSwitch.ink
     local plan=ink.plan
     if not plan then return true end
     if not finite(count) or count<=0 or count>minimapScanBudget*2+2 then ink.abort();return false end
-    local nextLines,retained,free={}, {},ink.spare or {}
+    -- Delay replacement bookkeeping until a slot really differs.
+    -- An exact repeat still requires current source, owner and host.
+    local nextLines,retained,free=nil,nil,ink.spare or {}
+    if count~=lines.used or count~=#lines then nextLines,retained={},{} end
     -- Only spare strokes may be re-anchored. Inactive slots in the
     -- old active pool are reclaimed after a successful commit.
     for i=1,count do
         local spec,old=plan[i],lines[i]
-        if not spec or not finite(spec.x) or not finite(spec.y) or not finite(spec.u) or not finite(spec.v) then
+        if not spec or spec.batch~=plan.batch or not finite(spec.x) or not finite(spec.y)
+            or not finite(spec.u) or not finite(spec.v) then
             ink.abort();return false
         end
         local lit=spec.style<=4 and not spec.alpha and spec.gx~=false
@@ -1953,8 +1969,12 @@ function watchedSwitch.ink.commit(count,valid)
             and old.nqtX==spec.x and old.nqtY==spec.y and old.nqtEndX==spec.u and old.nqtEndY==spec.v
             and glow.nqtShown==(lit and true or false)
             and (not lit or glow.nqtX==gx and glow.nqtY==gy and glow.nqtEndX==gu and glow.nqtEndY==gv) then
-            nextLines[i]=old;retained[old]=true
+            if nextLines then nextLines[i]=old;retained[old]=true end
         else
+            if not nextLines then
+                nextLines,retained={},{}
+                for j=1,i-1 do nextLines[j]=lines[j];retained[lines[j]]=true end
+            end
             local r=table.remove(free) or createStroke()
             ink.staged[#ink.staged+1]=r
             styleStroke(r,spec.style,spec.alpha)
@@ -1965,8 +1985,19 @@ function watchedSwitch.ink.commit(count,valid)
     -- A Show failure cannot retire the previous frame. Do this before
     -- hiding any obsolete stroke, even if the frame is already shown.
     if type(valid)~="function" or call(valid)~=true then return false end
+    -- No replacement was staged. The fresh full validation above
+    -- already proved this very same dry path and shown host after
+    -- projection. Avoid a no-op Show and its post-mutation work.
+    if repeatDry and not nextLines and ink.plan==plan and not ink.retiring then
+        ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
+        return true
+    end
     frame:Show()
     if call(valid)~=true then return false end
+    if not nextLines then
+        ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
+        return true
+    end
     for i=1,lines.used or 0 do
         local r=lines[i]
         if not retained[r] then
@@ -1985,7 +2016,7 @@ function watchedSwitch.ink.commit(count,valid)
     for i=(lines.used or 0)+1,#lines do free[#free+1]=lines[i] end
     nextLines.used=count
     lines=nextLines;ink.ownerPool=lines;ink.spare=free
-    ink.plan,ink.staged=nil,nil
+    ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
     return true
 end
 
@@ -2113,19 +2144,31 @@ end
 local function clip(ax, ay, bx, by, yardRadius, yLimit)
     if yLimit then
         local low,high=0,1
-        local function slab(a,b,r)
+        -- Use scalar intervals instead of allocating a closure and
+        -- captured limits for every rectangular edge and outer glow.
+        for axis=1,2 do
+            local a,b,r=ax,bx,yardRadius
+            if axis==2 then a,b,r=ay,by,yLimit end
             local delta=b-a
-            if math.abs(delta)<.000001 then return math.abs(a)<=r end
-            local x,y=(-r-a)/delta,(r-a)/delta
-            low,high=math.max(low,math.min(x,y)),math.min(high,math.max(x,y))
-            return low<high
+            if math.abs(delta)<.000001 then
+                if math.abs(a)>r then return end
+            else
+                local x,y=(-r-a)/delta,(r-a)/delta
+                low,high=math.max(low,math.min(x,y)),math.min(high,math.max(x,y))
+                if low>=high then return end
+            end
         end
-        if not slab(ax,bx,yardRadius) or not slab(ay,by,yLimit) then return end
         return ax+(bx-ax)*low,ay+(by-ay)*low,ax+(bx-ax)*high,ay+(by-ay)*high
     end
     local dx, dy = bx-ax, by-ay
     local aa = dx*dx + dy*dy
     if aa <= .01 then return end
+    -- A disk is convex. Preserve the original parametric endpoints
+    -- for interior segments; leave even near-rim cases to the solver.
+    local inner=yardRadius*yardRadius-.000001
+    if ax*ax+ay*ay<inner and bx*bx+by*by<inner then
+        return ax,ay,ax+dx,ay+dy
+    end
     local bb = 2*(ax*dx + ay*dy)
     local cc = ax*ax + ay*ay - yardRadius*yardRadius
     local disc = bb*bb - 4*aa*cc
@@ -5366,7 +5409,9 @@ local function draw(diagnostic)
             return call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)==true
         end
         local plan=atomic.plan
-        local ok,committed=pcall(atomic.commit,count,valid)
+        local repeatDry=d.path==oldPaint.snapshot.path and d.path.current71542Graph==true
+            and not d.path.caveLayered and not d.atomicPending
+        local ok,committed=pcall(atomic.commit,count,valid,repeatDry)
         if not ok or not committed then
             local retry=not atomic.retiring and valid()
             retry=atomic.abort() and retry

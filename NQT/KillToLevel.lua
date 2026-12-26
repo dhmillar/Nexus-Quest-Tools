@@ -130,10 +130,10 @@ local function playerContext()
     if not known then return end
     size=num(size)
     local raid,raidKnown=read(IsInRaid)
-    if size and size>0 and not raidKnown then return end
+    if size and size>0 and (not raidKnown or type(raid)~="boolean") then return end
     local amount,restKnown=read(GetXPExhaustion)
     local rest=restKnown and (amount==nil or num(amount)~=nil) and ((num(amount) or 0)>0 and "rested" or "normal") or "unknown"
-    if not level or level<=0 or not size or size<0 or rest=="unknown" then return end
+    if not level or level<=0 or not size or size<0 or rest=="unknown" or amount and amount<0 then return end
     return tostring(level)..":"..tostring(size)..":"..(raid==true and "raid" or (size>0 and "party" or "solo"))..":"..rest,rest,size,raid==true
 end
 local function ensureContext()
@@ -167,6 +167,7 @@ local function readTarget()
     local classification=str(read(UnitClassification,"target")) or "unknown"
     local dead,deathKnown=read(UnitIsDeadOrGhost,"target")
     if not deathKnown then dead,deathKnown=read(UnitIsDead,"target") end
+    if not deathKnown or type(dead)~="boolean" then return end
     local attack=read(UnitCanAttack,"player","target")
     local same=target and target.serial==serial and target.name==name and target.level==level and (not target.guid or not guid or target.guid==guid)
     if classification=="unknown" and same and dead==true then classification=target.classification or classification end
@@ -273,6 +274,7 @@ local function accept(name,xp,rested,group,atEpoch,atSerial,lineVerified)
     -- Bound duplicate tracking to the lifetime of possible receipts.
     for key,at in pairs(claimed) do if not recent(at,4,t) then claimed[key]=nil end end
     remember(receipt.key,xp,t)
+    samples[receipt.key].rested=rested
     if not directWitness then samples[receipt.key].estimated=true end
     lastEstimate={key=receipt.key,name=receipt.name}
     return true
@@ -382,8 +384,9 @@ local function modeledXP(live,remaining)
 end
 
 local widget,grip
-local render
-local events=CreateFrame("Frame")
+local render,eventHandler,registerMissing,registrationDue
+local registrationPending=false
+local events
 local listening=false
 local wantedEvents={"PLAYER_ENTERING_WORLD","PLAYER_TARGET_CHANGED","PLAYER_XP_UPDATE","PLAYER_LEVEL_UP","PLAYER_MAX_LEVEL_UPDATE",
     "CHAT_MSG_COMBAT_XP_GAIN","UNIT_HEALTH","UNIT_FLAGS","UNIT_FACTION","GROUP_ROSTER_UPDATE","ZONE_CHANGED_NEW_AREA","UPDATE_EXHAUSTION"}
@@ -421,6 +424,33 @@ local function writeUI(fn,...)
 end
 local function hideWidget()
     if widget then writeUI(widget.Hide,widget) end
+end
+local watcherProven,watcherCreateAt=false,nil
+local function watcherCurrent()
+    return events~=nil and eventHandler~=nil and read(events.GetScript,events,"OnEvent")==eventHandler
+end
+local function ensureWatcher()
+    if not events then
+        local t=clockNow()
+        if recent(watcherCreateAt,.5,t) then return false end
+        watcherCreateAt=t
+        local f=read(CreateFrame,"Frame")
+        if not plain(f) or type(f)~="table" and type(f)~="userdata" then return false end
+        events=f
+    end
+    local current,known=read(events.GetScript,events,"OnEvent")
+    if known and eventHandler and current==eventHandler then watcherProven=true;return true end
+    if watcherProven then
+        -- A missing native callback may have dropped target/death/context
+        -- boundaries. Never pair a later named award to that old history.
+        watcherProven=false;context=nil;clearObservations()
+    end
+    if not known or not eventHandler then return false end
+    -- Never replace a foreign or unreadable script. This is only the
+    -- ordinary NQT watcher's own missing event callback.
+    if current~=nil then return false end
+    watcherProven=writeUI(events.SetScript,events,"OnEvent",eventHandler) and watcherCurrent()
+    return watcherProven
 end
 local function fontSize(fs,size)
     local ok,font=pcall(fs.GetFont,fs)
@@ -568,16 +598,21 @@ local function setWidgetValues(count,xp)
     if read(widget.subtitle.IsShown,widget.subtitle)~=xpOK then
         writeUI(xpOK and widget.subtitle.Show or widget.subtitle.Hide,widget.subtitle)
     end
-    widget.textPending=not (countOK and xpOK)
-    if not countOK and read(widget.count.IsShown,widget.count)~=false
-        or not xpOK and read(widget.subtitle.IsShown,widget.subtitle)~=false then return false end
+    local countShown=read(widget.count.IsShown,widget.count)
+    local xpShown=read(widget.subtitle.IsShown,widget.subtitle)
+    local countVisible=countOK and countShown==true
+    local xpVisible=xpOK and xpShown==true
+    -- Text readback does not certify that a recovered label is visible.
+    -- A refused Show must remain eligible for bounded recovery.
+    widget.textPending=not (countVisible and xpVisible)
+    if not countOK and countShown~=false or not xpOK and xpShown~=false then return false end
     if not countOK then count=read(widget.count.GetText,widget.count) or "— kills" end
     if not xpOK then xp=read(widget.subtitle.GetText,widget.subtitle) or "— XP/kill" end
     widget.countValue,widget.xpValue=count,xp
     local circle=AT.GetKillToLevelShape()=="circle"
     if changed or widget.layoutValid~=true or widget.shape~=circle or not shapeMatches(widget.plate,circle)
         or widget.layoutSize~=num(read(widget.GetWidth,widget)) then reflow() end
-    return widget.layoutDrawable==true and (countOK or xpOK)
+    return widget.layoutDrawable==true and (countVisible or xpVisible)
 end
 local function object(v)
     return plain(v) and (type(v)=="table" or type(v)=="userdata")
@@ -658,17 +693,24 @@ local function makeWidget()
     f.constructed=true
     return true
 end
-local expiryTimer,expiryAt,expiryToken,expiryFallback
+local expiryTimer,expiryAt,expiryToken,expiryFallback,expiryRetired
 local recoveryToken,recoveryCount,recoveryAt
 local function cancelRecovery()
     recoveryToken,recoveryCount,recoveryAt=nil,nil,nil
 end
 local function recoverDisplay()
+    local t=clockNow()
+    -- A lost accepted callback cannot reserve this retry slot forever.
+    -- A fresh native event or explicit refresh may retire an overdue
+    -- token; there is still only one bounded four-attempt budget.
+    if recoveryToken and t and recoveryToken.at
+        and (t<recoveryToken.at or t>recoveryToken.due+.5) then recoveryToken=nil end
     if recoveryToken or (recoveryCount or 0)>=4 or not C_Timer or type(C_Timer.After)~="function" then return end
     recoveryCount=(recoveryCount or 0)+1
-    local token={};recoveryToken=token
+    local delay=.6*recoveryCount
+    local token={at=t,due=t and t+delay};recoveryToken=token
     local armed,premature
-    local ok,result=pcall(C_Timer.After,.6*recoveryCount,function()
+    local ok,result=pcall(C_Timer.After,delay,function()
         if not armed then premature=true;return end
         if recoveryToken~=token then return end
         recoveryToken=nil
@@ -677,16 +719,65 @@ local function recoverDisplay()
     armed=ok and plain(result) and result~=false and not premature
     if not armed then recoveryToken=nil end
 end
+-- The fallback is an owned ordinary OnUpdate receipt, not a guessed
+-- successful setter. Never overwrite a foreign/opaque script or assume
+-- a silent/refused native call installed or removed our callback.
+local function retireExpiryScript()
+    local receipt=expiryRetired
+    if not receipt then return end
+    if receipt.frame~=events then expiryRetired=nil;return end
+    local t=clockNow()
+    if receipt.retireChecked and (not t or recent(receipt.retireAt,.5,t)) then return end
+    receipt.retireChecked,receipt.retireAt=true,t
+    local current,known=read(events.GetScript,events,"OnUpdate")
+    if not known or expiryRetired~=receipt or events~=receipt.frame then return end
+    if current~=receipt.fn then expiryRetired=nil;return end
+    writeUI(events.SetScript,events,"OnUpdate",nil)
+    local after,readback=read(events.GetScript,events,"OnUpdate")
+    if expiryRetired==receipt and readback and after~=receipt.fn then expiryRetired=nil end
+end
 local function cancelExpiry()
     local timer=expiryTimer
     expiryTimer,expiryAt,expiryToken=nil,nil,nil
-    if expiryFallback then events:SetScript("OnUpdate",nil);expiryFallback=nil end
+    if expiryFallback then
+        -- If a previous owned callback is still awaiting retirement, a
+        -- different pending callback was never installed over it.
+        if not expiryRetired then expiryRetired=expiryFallback end
+        expiryFallback=nil
+    end
+    retireExpiryScript()
     if timer then pcall(function() if timer.Cancel then timer:Cancel() end end) end
+end
+local function reconcileExpiryScript(receipt)
+    if expiryFallback~=receipt or expiryToken~=receipt.token or events~=receipt.frame then return end
+    retireExpiryScript()
+    if expiryFallback~=receipt or expiryToken~=receipt.token or events~=receipt.frame then return end
+    local t=clockNow()
+    if receipt.checked and (not t or recent(receipt.checkedAt,.5,t)) then return end
+    receipt.checked,receipt.checkedAt=true,t
+    local current,known=read(events.GetScript,events,"OnUpdate")
+    if expiryFallback~=receipt or expiryToken~=receipt.token or events~=receipt.frame then return end
+    receipt.proven=known and current==receipt.fn
+    if receipt.proven or not known or current~=nil or expiryRetired then return end
+    writeUI(events.SetScript,events,"OnUpdate",receipt.fn)
+    local after,readback=read(events.GetScript,events,"OnUpdate")
+    if expiryFallback~=receipt or expiryToken~=receipt.token or events~=receipt.frame then
+        receipt.proven=false
+        -- Native setters may synchronously cause a new paint. Keep an
+        -- exact obsolete callback for later safe retirement, never clear
+        -- the replacement from this older call.
+        if readback and after==receipt.fn and events==receipt.frame then expiryRetired=receipt end
+        return
+    end
+    receipt.proven=readback and after==receipt.fn
 end
 local function scheduleExpiry(row)
     local expires=row and num(row.at) and row.at+1200
     if not expires then cancelExpiry();return end
-    if (expiryTimer or expiryFallback) and expiryAt==expires then return end
+    if expiryAt==expires then
+        if expiryTimer then return end
+        if expiryFallback then reconcileExpiryScript(expiryFallback);return end
+    end
     cancelExpiry()
     -- One owned expiry mechanism, with a bounded once-per-second frame
     -- check only while a sample is visible if the optional timer is unusable.
@@ -697,20 +788,26 @@ local function scheduleExpiry(row)
     local function fallback()
         if expiryToken~=token then return end
         expiryTimer=nil
-        expiryFallback=true
+        if not events then expiryAt,expiryToken=nil,nil;return end
+        local receipt={frame=events,token=token}
+        expiryFallback=receipt
         local elapsed=0
-        events:SetScript("OnUpdate",function(_,dt)
-            if expiryToken~=token then return end
+        receipt.fn=function(_,dt)
+            if expiryToken~=token or expiryFallback~=receipt or not receipt.proven or events~=receipt.frame then return end
             elapsed=elapsed+(num(dt) or 0)
             if elapsed<1 then return end
             elapsed=0
-            if not enabled() then cancelExpiry();return end
             local t=now()
-            if t<row.at or t>expires then
+            if not enabled() or t<row.at or t>expires then
+                -- A late or foreign-dispatched callback is not proof of
+                -- current ownership. Preserve foreign layout/scripts.
+                local current,known=read(events.GetScript,events,"OnUpdate")
+                if not known or current~=receipt.fn then receipt.proven=false;return end
                 cancelExpiry()
-                render()
+                if enabled() then render() end
             end
-        end)
+        end
+        reconcileExpiryScript(receipt)
     end
     if C_Timer and type(C_Timer.NewTimer)=="function" then
         local ok,timer=pcall(C_Timer.NewTimer,max(.05,min(1200.1,expires-now()+.05)),function()
@@ -734,8 +831,54 @@ local function scheduleExpiry(row)
     end
     fallback()
 end
-render=function()
+-- The selection event can precede ordinary unit data. Retry only
+-- incomplete, publicly readable inputs for a living hostile selection.
+-- No timers for healthy paints, absent targets or restricted values.
+local selectionRetry
+local function coldSelection()
+    if read(UnitExists,"target")~=true or read(UnitIsPlayer,"target")~=false
+        or read(UnitCanAttack,"player","target")~=true or read(UnitIsDeadOrGhost,"target")~=false
+        or read(UnitPlayerControlled,"target")~=false or read(UnitIsTapDenied,"target")~=false
+        or read(IsPlayerAtEffectiveMaxLevel)==true then return false end
+    local level,lk=read(UnitLevel,"target")
+    local name,nk=read(UnitName,"target")
+    local kind,ck=read(UnitClassification,"target")
+    local current,xk=read(UnitXP,"player")
+    local cap,mk=read(UnitXPMax,"player")
+    local player,pk=read(UnitLevel,"player")
+    return lk and nk and ck and xk and mk and pk and
+        (level==nil or level==0 or name==nil or name=="" or kind==nil
+        or current==nil or cap==nil or cap==0 or player==nil or player==0)
+end
+local function retrySelection(attempt)
+    if attempt>2 or not C_Timer or type(C_Timer.After)~="function" then return end
+    local t=clockNow()
+    if not t then return end
+    if selectionRetry then
+        -- A fresh, ordinary refresh can retire an accepted but never
+        -- delivered selection callback after its evidence window closes.
+        -- Healthy receipts still coalesce and late old callbacks are inert.
+        if attempt~=1 or selectionRetry.serial==serial and selectionRetry.epoch==epoch
+            and recent(selectionRetry.at,1.5,t) then return end
+        selectionRetry=nil
+    end
+    local token={serial=serial,epoch=epoch,at=t}
+    selectionRetry=token
+    local armed,premature
+    local ok,result=pcall(C_Timer.After,attempt==1 and .15 or .45,function()
+        if not armed then premature=true;return end
+        if selectionRetry~=token then return end
+        selectionRetry=nil
+        if enabled() and watcherCurrent() and token.serial==serial and token.epoch==epoch
+            and recent(token.at,1.5,clockNow()) then render(attempt+1) end
+    end)
+    armed=ok and plain(result) and result~=false and not premature
+    if not armed and selectionRetry==token then selectionRetry=nil end
+end
+render=function(attempt)
     if not enabled() then cancelExpiry();cancelRecovery();hideWidget();return end
+    local watching=ensureWatcher()
+    if registrationDue and registrationDue() and registerMissing then registerMissing(false) end
     local t=clockNow()
     if not widget or not widget.constructed then
         if recent(recoveryAt,.5,t) then recoverDisplay();return end
@@ -744,7 +887,12 @@ render=function()
         if not ok or not ready then hideWidget();recoverDisplay();return end
     end
     local xp,maximum=xpState()
-    local live=observe()
+    -- A readable right-now target can still provide the existing level
+    -- estimate while the script is missing; never record a named-kill
+    -- witness across that unobserved native event window.
+    local live
+    if watching then live=observe()
+    elseif ensureContext() then live=readTarget() end
     local absent=read(UnitExists,"target")==false
     local last=absent and playerContext()~=nil and lastEstimate
     local t=clockNow()
@@ -752,7 +900,7 @@ render=function()
     local shown=live or last
     widget.sampleTarget=live and live.name or shown and ("Last: "..shown.name) or nil
     local killText,xpText="— kills","— XP/kill"
-    local activeRow
+    local activeRow,resolved
     if not xp or not maximum then
         widget.sampleMessage="XP unavailable or max level."
     else
@@ -762,13 +910,33 @@ render=function()
             activeRow=row
             local sum=0;for _,n in ipairs(row)do sum=sum+n end
             local average=sum/#row
+            local pool,readable
+            if row.rested then pool,readable=read(GetXPExhaustion) end
             local count=average>0 and ceil(remaining/average) or nil
             if count then killText=(count>99999 and "99k+" or tostring(count))..(count==1 and " kill" or " kills") end
             xpText=compact(average).." XP/kill"
             widget.sampleMessage=(row.estimated and "Estimated from the recently observed target and named kill XP. " or
                 "Average of recent matched kill XP. ")..compact(remaining).." XP remaining. Bonuses can change the estimate."
+            -- A rested sample is an observed total, not a permanent
+            -- per-kill rate. Never infer its unreported base by halving it.
+            -- Use the existing depletion model only for a current target.
+            if row.rested and (not readable or not num(pool) or pool<=0) then
+                killText="— kills"
+                widget.sampleMessage="Recent kill average. Current rested XP unavailable."
+            elseif pool and pool>0 and pool<max(remaining,average) then
+                local award,estimate,detail=modeledXP(live,remaining)
+                if award and award>0 and estimate then
+                    killText="Est. "..(estimate>99999 and "99k+" or tostring(estimate))..(estimate==1 and " kill" or " kills")
+                    xpText=compact(award).." XP/kill"
+                    widget.sampleMessage="Rested XP is limited. Recent average: "..compact(average).." XP. "..detail
+                else
+                    killText="— kills"
+                    widget.sampleMessage="Recent rested average only. Select a readable target for a depletion estimate."
+                end
+            end
         elseif live then
             local award,count,message=modeledXP(live,remaining)
+            resolved=award~=nil
             if award==0 then
                 killText="No XP"
                 xpText="0 XP/kill"
@@ -784,19 +952,25 @@ render=function()
             widget.sampleMessage="Select an XP-awarding enemy."
         end
     end
+    if activeRow or resolved then
+        selectionRetry=nil
+    elseif attempt and watching and not absent and coldSelection() then
+        retrySelection(attempt)
+    end
     local ok,displayReady=pcall(setWidgetValues,killText,xpText)
     scheduleExpiry(activeRow)
     if ok and displayReady then
         if read(widget.IsShown,widget)~=true then writeUI(widget.Show,widget) end
-        if read(widget.IsShown,widget)==true and widget.layoutValid and not widget.textPending then cancelRecovery()
+        if read(widget.IsShown,widget)==true and widget.layoutValid and not widget.textPending
+            and watching and not registrationPending then cancelRecovery()
         else recoverDisplay() end
     else hideWidget();recoverDisplay() end
 end
 -- Event registrations belong to this ordinary NQT watcher. A successful
 -- void setter is not evidence that the native subscription exists.
 -- Recover through existing native events/refreshes only, never a new poll.
-local registrationPending=false
 local function eventState(event)
+    if not events then return nil,true end
     local getter=events.IsEventRegistered
     if not plain(getter) then return nil,true end
     if type(getter)~="function" then return nil,false end
@@ -815,13 +989,16 @@ local function retryDue(e,t,force)
     local previous=registrationRetry[e]
     return force or previous==nil or t and (type(previous)~="number" or t<previous or t-previous>=.5)
 end
-local function registerMissing(force)
+registerMissing=function(force)
+    if not events then registrationPending=true;return end
     local t=clockNow()
     registrationPending=false
+    local lost=false
     for _,e in ipairs(wantedEvents)do
         local current,hasReadback=eventState(e)
         if current==true then registered[e]=true;registrationRetry[e]=nil
         elseif hasReadback or registered[e]~=true then
+            if registered[e]==true then lost=true end
             registered[e]="pending"
             if retryDue(e,t,force) then
                 if eventWrite(events.RegisterEvent,e,true) then registered[e]=true;registrationRetry[e]=nil
@@ -830,8 +1007,10 @@ local function registerMissing(force)
         end
         if registered[e]~=true then registrationPending=true end
     end
+    if lost then context=nil;clearObservations() end
 end
 local function unregisterPending(force)
+    if not events then registered,registrationRetry={},{};registrationPending=false;return end
     local t=clockNow()
     for _,e in ipairs(wantedEvents)do
         if force or registered[e] and retryDue(e,t,false) then
@@ -846,7 +1025,7 @@ local function unregisterPending(force)
     end
     registrationPending=false
 end
-local function registrationDue()
+registrationDue=function()
     if not registrationPending then return false end
     local t=clockNow()
     for _,e in ipairs(wantedEvents)do
@@ -865,7 +1044,7 @@ function AT.RefreshKillToLevel()
         end
     elseif on then registerMissing(true)
     elseif next(registered) then unregisterPending(false) end
-    if on then render() else cancelExpiry();cancelRecovery();hideWidget() end
+    if on then render(1) else selectionRetry=nil;cancelExpiry();cancelRecovery();hideWidget() end
 end
 -- Keep only finitely many unmatched *native* named XP lines for the
 -- existing one-second settle window. Fresh real target/death observations
@@ -897,14 +1076,16 @@ local function queueXP(name,xp,rested,group,lineVerified)
         local armed,premature
         local ok,result=pcall(C_Timer.After,delay,function()
             if armed==nil then premature=true;return end
-            if not armed or not p.active or not enabled() or p.epoch~=epoch or not recent(p.at,1.1,clockNow()) then return end
+            if not armed or not p.active or not enabled() or p.epoch~=epoch or not recent(p.at,1.1,clockNow())
+                or not watcherCurrent() then return end
             observe()
             if settlePending() then render() end
         end)
         armed=ok and plain(result) and result~=false and not premature
     end
 end
-events:SetScript("OnEvent",function(_,event,payload,...)
+eventHandler=function(_,event,payload,...)
+    if not watcherCurrent() then return end
     if not enabled() then AT.RefreshKillToLevel();return end
     -- A real player XP event can disclose a lost target subscription
     -- when the target event itself cannot reach the watcher.
@@ -950,5 +1131,8 @@ events:SetScript("OnEvent",function(_,event,payload,...)
             if not accepted and not terminal then queueXP(name,xp,rested,group,lineVerified) end
         end
     end
-    render()
-end)
+    local selected=event=="PLAYER_TARGET_CHANGED" or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEVEL_UP"
+    if selected then selectionRetry=nil end
+    render(selected and 1 or nil)
+end
+ensureWatcher()

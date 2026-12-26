@@ -688,7 +688,7 @@ local function sendReady(row)
     return true,"Ready-check whisper submitted."
 end
 -- Group Finder's stock Search, category selection, results provider,
--- native buttons, layouts and scripts are intentionally left untouched.
+-- native buttons, layouts and search scripts are intentionally left untouched.
 -- This independent panel only reads successful results and does not
 -- click a stock row or trigger a search, even from a hardware event.
 local repaint
@@ -1095,17 +1095,187 @@ local function observe(force)
     end
 end
 local enableHint="Select Enable LFG Filters in NQT Settings under General."
+local wakeWatch
 function AT.OpenDungeonFinderTools()
     if not enabled() then AT.Say(enableHint);return end
     if not panel then panel=makePanel() end
     panel.dismissed,panel.manual=nil,true
-    showOwn(panel);observe(true)
+    showOwn(panel);if wakeWatch then wakeWatch() end;observe(true)
 end
 local clock,dirty=0,false
 local watchEvents={"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
-    "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD"}
+    "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD","ADDON_LOADED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED"}
 local watchPending,watchRetryAt=false,nil
-local watchScripts
+local watchScripts,stopWatch
+local parentHooks=setmetatable({},{__mode="k"})
+local parked,parkAttempt
+local auditCursor=0
+local function retirePark()
+    local old=parked;parked=nil
+    if old then
+        local cancel=method(old.handle,"Cancel")
+        if type(cancel)=="function" then accepted(cancel,old.handle) end
+    end
+end
+wakeWatch=function()
+    retirePark()
+    dirty=true
+    if watch then showOwn(watch) end
+end
+local function nativeParent()
+    local parent=LFGParentFrame
+    if not public(parent) or not parent or observed(parent,"IsForbidden")~=false
+        or observed(parent,"IsProtected")~=false or call(InCombatLockdown)~=false then return end
+    local contextOK,context=pcall(function()return parent.CanBeAccessedInContext end)
+    if not contextOK or not public(context) or context~=nil
+        and (type(context)~="function" or call(context,parent)~=true) then return end
+    local provider=method(parent,"HookScript")
+    if type(provider)~="function" or type(issecurevariable)=="function"
+        and call(issecurevariable,parent,"HookScript")~=true then return end
+    return parent,provider
+end
+local function observeParentHooks()
+    local parent,provider=nativeParent()
+    if not parent then return end
+    local record=parentHooks[parent]
+    if not record or record.provider~=provider then
+        record={provider=provider};parentHooks[parent]=record
+    end
+    for _,event in ipairs({"OnShow","OnHide"}) do
+        local old=record[event]
+        if not old or not old.accepted then
+            local now=call(GetTime)
+            local waiting=old and (old.attempts>=3 or not finite(now) or not old.retryAt or now<old.retryAt)
+            if not waiting then
+                local attempts=old and old.attempts+1 or 1
+                local ticket={attempts=attempts,retryAt=finite(now) and now+2^(attempts-1) or nil}
+                record[event]=ticket
+                local ok,result=pcall(provider,parent,event,function(self)
+                    if not public(self) or not public(LFGParentFrame) or self~=LFGParentFrame
+                        or parentHooks[self]~=record or record[event]~=ticket
+                        or not ticket.accepted or not enabled() then return end
+                    local current,currentProvider=nativeParent()
+                    if current~=self or currentProvider~=record.provider then return end
+                    local actual=observed(self,"IsShown")
+                    if actual~=(event=="OnShow") then return end
+                    ticket.observed=true
+                    wakeWatch()
+                end)
+                ticket.accepted=ok and public(result) and (result==nil or result==true)
+            end
+        end
+    end
+    -- A void HookScript receipt does not prove a silent/foreign provider
+    -- delivered its hook. Keep the old watch until BOTH exact lifecycle
+    -- notifications have actually been observed.
+    if record.OnShow and record.OnShow.accepted and record.OnShow.observed
+        and record.OnHide and record.OnHide.accepted and record.OnHide.observed then
+        return parent,record
+    end
+end
+local function closedParent()
+    local parent,record=observeParentHooks()
+    if not parent or watchPending or not public(LFGParentFrame) or LFGParentFrame~=parent or observed(parent,"IsShown")~=false
+        or panel and (panel.manual or panel.wasNative or shown(panel)) then return end
+    return parent,record
+end
+local updateWatchVisibility
+local function ensurePark(parent,record)
+    local provider=C_Timer and C_Timer.NewTicker
+    if not public(provider) or type(provider)~="function" then return end
+    local now=call(GetTime)
+    local old=parked
+    if old and old.parent==parent and old.record==record and old.db==AT.db and old.owner==AT.char
+        and old.provider==provider and (old.observed or not finite(now) or not old.start or now-old.start<7) then return old end
+    if old then retirePark() end
+    local prior=parkAttempt
+    local same=prior and prior.parent==parent and prior.record==record and prior.provider==provider
+        and prior.db==AT.db and prior.owner==AT.char
+    if same and (prior.attempts>=3 or not finite(now) or not prior.retryAt or now<prior.retryAt) then return end
+    local attempts=same and prior.attempts+1 or 1
+    local ticket={parent=parent,record=record,provider=provider,db=AT.db,owner=AT.char,start=now,
+        attempts=attempts,retryAt=finite(now) and now+2^attempts or nil}
+    parkAttempt=ticket
+    local arming,premature=true,false
+    local ok,handle=pcall(provider,2,function()
+        if arming then premature=true;return end
+        if parked~=ticket then return end
+        if not enabled() then if stopWatch then stopWatch() else retirePark() end;return end
+        if ticket.db~=AT.db or ticket.owner~=AT.char or not public(LFGParentFrame)
+            or LFGParentFrame~=ticket.parent then wakeWatch();return end
+        local current,currentRecord=closedParent()
+        if current~=ticket.parent or currentRecord~=ticket.record then wakeWatch();return end
+        -- Slow bounded recovery even if a later native replacement or
+        -- visibility transition omitted its expected post-hook. Also
+        -- audit one actual event receipt each time, without a full scan.
+        auditCursor=auditCursor%#watchEvents+1
+        if observed(watch,"GetScript","OnEvent")~=watchScripts.OnEvent
+            or observed(watch,"GetScript","OnUpdate")~=watchScripts.OnUpdate
+            or observed(watch,"IsEventRegistered",watchEvents[auditCursor])~=true then
+            watchPending=true;wakeWatch();return
+        end
+        ticket.observed=true;parkAttempt=nil
+        if not ticket.parked then
+            -- The exact slow callback already proved the current ordinary
+            -- native parent. Only the first park (or a refused own hide)
+            -- needs another boundary read; steady idle ticks never
+            -- re-enter the entire visible/parking lifecycle.
+            local exact,hookProvider=nativeParent()
+            if exact==current and hookProvider==currentRecord.provider
+                and observed(current,"IsShown")==false and hideOwn(watch) then
+                ticket.parked=true;ticket.hideAttempts=nil;clock=0
+            else
+                ticket.hideAttempts=(ticket.hideAttempts or 0)+1
+                if ticket.hideAttempts>=3 then
+                    parkAttempt={parent=ticket.parent,record=ticket.record,provider=ticket.provider,
+                        db=ticket.db,owner=ticket.owner,attempts=3}
+                    retirePark()
+                end
+            end
+        end
+    end)
+    arming=false
+    local cancel=ok and public(handle) and method(handle,"Cancel")
+    if type(cancel)~="function" then return end
+    if premature then accepted(cancel,handle);return end
+    ticket.handle=handle;parked=ticket
+    return ticket
+end
+updateWatchVisibility=function()
+    if not ownFrame(watch) then return end
+    local provider=C_Timer and C_Timer.NewTicker
+    -- While an ordinary slow recovery provider is unavailable or an
+    -- accepted timer is still unobserved, the original active watcher
+    -- already supplies all necessary visibility/native discovery. Do
+    -- not double its ordinary visibility probes on the failed path.
+    if not public(provider) or type(provider)~="function" then
+        retirePark();parkAttempt=nil;showOwn(watch);return
+    end
+    local now=call(GetTime)
+    local function sameScope(ticket)
+        return ticket and public(LFGParentFrame) and ticket.parent==LFGParentFrame
+            and ticket.provider==provider and ticket.db==AT.db and ticket.owner==AT.char
+    end
+    local current=parked
+    if sameScope(current) and not current.parked
+        and (current.observed or not finite(now) or not finite(current.start) or now-current.start<7) then
+        showOwn(watch);return
+    end
+    local attempt=parkAttempt
+    if not current and sameScope(attempt)
+        and (attempt.attempts>=3 or not finite(now) or not attempt.retryAt or now<attempt.retryAt) then
+        showOwn(watch);return
+    end
+    local parent,record=closedParent()
+    local ticket=parent and ensurePark(parent,record)
+    if ticket and ticket.parked and parked==ticket and sameScope(ticket) then
+        local exact,hookProvider=nativeParent()
+        if exact==parent and hookProvider==record.provider and observed(parent,"IsShown")==false
+            and hideOwn(watch) then clock=0;return end
+        ticket.parked=false
+    elseif not parent then retirePark();parkAttempt=nil end
+    showOwn(watch)
+end
 local function syncWatch()
     if not ownFrame(watch) then return end
     watchPending=false
@@ -1126,13 +1296,14 @@ local function syncWatch()
     end
     local now=call(GetTime)
     watchRetryAt=watchPending and finite(now) and now+.5 or nil
-    showOwn(watch)
+    updateWatchVisibility()
 end
 local function retryWatch()
     local now=watchPending and call(GetTime)
     if watchPending and finite(now) and (not watchRetryAt or now>=watchRetryAt) then syncWatch() end
 end
-local function stopWatch()
+stopWatch=function()
+    retirePark();parkAttempt=nil
     if not ownFrame(watch) then return end
     hideOwn(watch)
     local pending=false
@@ -1168,18 +1339,20 @@ function AT.RefreshDungeonFinderTools()
         watch:Hide()
         local onEvent=function()
             if not enabled() then stopWatch();return end
-            if not shown(watch) then showOwn(watch) end
             retryWatch()
             dirty=true
             if panel then panel.evidence,panel.cache,panel.cacheKey=nil,nil,nil end
+            updateWatchVisibility()
         end
         local onUpdate=function(_,dt)
-            if not enabled() then return end
+            if not enabled() then stopWatch();return end
+            if not finite(dt) or dt<0 then return end
             clock=clock+dt
             if clock>=.25 then
                 clock=0
                 retryWatch()
                 observe(dirty);dirty=false
+                updateWatchVisibility()
             end
         end
         watchScripts={OnEvent=onEvent,OnUpdate=onUpdate}
@@ -1192,6 +1365,7 @@ function AT.RefreshDungeonFinderTools()
     end
     clock,dirty=0,false
     observe(true)
+    updateWatchVisibility()
 end
 function AT.InitDungeonFinderTools()
     if initialized then return end

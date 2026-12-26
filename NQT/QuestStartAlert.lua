@@ -590,6 +590,14 @@ do
     }
     local CLAM_SIZE=60
     local clam,observer,shown,lootOpen,pendingClam,createClam
+    local clamEventsAccepted,clamEventsRetry={},{}
+    local clamEvents={"BAG_UPDATE_DELAYED","ITEM_LOCK_CHANGED","PLAYER_REGEN_ENABLED",
+        "PLAYER_ENTERING_WORLD","UI_SCALE_CHANGED","CURSOR_CHANGED","LOOT_OPENED","LOOT_CLOSED",
+        "MERCHANT_SHOW","MERCHANT_CLOSED","BANKFRAME_OPENED","BANKFRAME_CLOSED",
+        "GUILDBANKFRAME_OPENED","GUILDBANKFRAME_CLOSED","TRADE_SHOW","TRADE_CLOSED",
+        "MAIL_SHOW","MAIL_CLOSED","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED"}
+    local clamCleanup={PLAYER_REGEN_ENABLED=true,PLAYER_ENTERING_WORLD=true,BAG_UPDATE_DELAYED=true}
+    local cleanupPending=false
     local clamDriverRetry={}
     local function active() return AT.db and AT.db.enabled==true end
     local function safeCombat() return call(InCombatLockdown)==false end
@@ -609,10 +617,18 @@ do
         local total,first,usable,matching=0
         for bag=0,bagCount() do
             local n=call(slots,bag)
-            for slot=1,positive(n) and math.min(100,n) or 0 do
-                local info=call(reader,bag,slot)
+            if not readable(n,"number") or n~=n or n<0 or n>100 or n%1~=0 then return end
+            for slot=1,n do
+                local ok,info=pcall(reader,bag,slot)
+                if not ok or issecretvalue and issecretvalue(info) then return end
+                if info==nil and type(bags.HasContainerItem)=="function" then
+                    local occupied=call(bags.HasContainerItem,bag,slot)
+                    if occupied~=false then return end
+                elseif info~=nil and not readable(info,"table") then return end
                 local id=field(info,"itemID")
                 local count=field(info,"stackCount")
+                if info~=nil and not positive(id) then return end
+                if positive(id) and clamArt[id] and not positive(count) then return end
                 if positive(id) and clamArt[id] and positive(count) then
                     total=total+count
                     local row={id=id,bag=bag,slot=slot,icon=field(info,"iconFileID"),link=field(info,"hyperlink")}
@@ -653,11 +669,50 @@ do
         clam:SetAttribute("type1",nil)
         clam:SetAttribute("item1",nil)
     end
+    local function clamRetired()
+        if not clam then return true end
+        if call(clam.IsShown,clam)~=false or type(clam.GetAttribute)~="function" then return false end
+        local ok,a=pcall(clam.GetAttribute,clam,"type1")
+        local ok2,b=pcall(clam.GetAttribute,clam,"item1")
+        return ok and ok2 and (not issecretvalue or not issecretvalue(a) and not issecretvalue(b))
+            and a==nil and b==nil
+    end
     local function hideClam()
-        clearAction()
-        clam:Hide()
         shown=nil
+        if not safeCombat() then cleanupPending=not clamRetired();return end
+        if not clamRetired() then
+            pcall(clearAction)
+            if call(clam.IsShown,clam)~=false then pcall(clam.Hide,clam) end
+        end
+        cleanupPending=not clamRetired()
         if GameTooltip and call(GameTooltip.IsOwned,GameTooltip,clam) then GameTooltip:Hide() end
+    end
+    local function syncClamEvents()
+        if not observer then return end
+        local wanted=active()
+        cleanupPending=not wanted and clam~=nil and not clamRetired()
+        for _,event in ipairs(clamEvents) do
+            local desired=wanted or cleanupPending and clamCleanup[event]==true
+                or lootOpen==true and (event=="LOOT_CLOSED" or event=="PLAYER_ENTERING_WORLD") or false
+            local getter=observer.IsEventRegistered
+            local actual
+            if type(getter)=="function" then actual=call(getter,observer,event) end
+            if actual==desired or getter==nil and (clamEventsAccepted[event]==true)==desired then
+                clamEventsAccepted[event]=desired or nil;clamEventsRetry[event]=nil
+            else
+                local now=call(GetTime)
+                local clock=readable(now,"number") and now==now and now>=0 and now<math.huge
+                local retry=clamEventsRetry[event]
+                if not retry or retry.want~=desired or clock and (not retry.at or now>=retry.at) then
+                    local fn=desired and observer.RegisterEvent or observer.UnregisterEvent
+                    local ok,result=pcall(fn,observer,event)
+                    if type(getter)=="function" then actual=call(getter,observer,event) end
+                    if actual==desired or getter==nil and ok and (not issecretvalue or not issecretvalue(result)) and result~=false then
+                        clamEventsAccepted[event]=desired or nil;clamEventsRetry[event]=nil
+                    else clamEventsRetry[event]={want=desired,at=clock and now+.5 or nil} end
+                end
+            end
+        end
     end
     local function positionClam()
         if not clam or not safeCombat() then return end
@@ -676,6 +731,7 @@ do
         end
         x,y=math.max(CLAM_SIZE/2,math.min(w-CLAM_SIZE/2,x)),
             math.max(0,math.min(h-CLAM_SIZE,y))
+        if sameOwnPoint(clam,x,y) then return end
         clam:ClearAllPoints()
         clam:SetPoint("BOTTOM",UIParent,"BOTTOMLEFT",x,y)
     end
@@ -716,8 +772,15 @@ do
         clam:Show()
     end
     function AT.RefreshClamButton()
-        if observer and not clam then createClam() end
-        if clam then refreshClam() end
+        if observer and not clam and active() and safeCombat() then
+            local total,row=snapshotClams()
+            if positive(total) and row then createClam() end
+        end
+        if clam then
+            if active() then refreshClam()
+            else hideClam() end
+        end
+        syncClamEvents()
     end
     createClam=function()
         if clam or not active() or not safeCombat() or type(RegisterStateDriver)~="function" then return end
@@ -796,18 +859,13 @@ do
         observer:SetScript("OnEvent",function(_,event)
             if event=="LOOT_OPENED" then lootOpen=true
             elseif event=="LOOT_CLOSED" or event=="PLAYER_ENTERING_WORLD" then lootOpen=false end
-            if not safeCombat() then return end
-            createClam()
-            refreshClam()
+            if not active() then AT.RefreshClamButton();return end
+            if event=="UI_SCALE_CHANGED" then
+                if shown then positionClam() end
+                syncClamEvents();return
+            end
+            AT.RefreshClamButton()
         end)
-        for _,event in ipairs({"BAG_UPDATE_DELAYED","ITEM_LOCK_CHANGED","PLAYER_REGEN_ENABLED",
-            "PLAYER_ENTERING_WORLD","UI_SCALE_CHANGED","CURSOR_CHANGED","LOOT_OPENED","LOOT_CLOSED",
-            "MERCHANT_SHOW","MERCHANT_CLOSED","BANKFRAME_OPENED","BANKFRAME_CLOSED",
-            "GUILDBANKFRAME_OPENED","GUILDBANKFRAME_CLOSED","TRADE_SHOW","TRADE_CLOSED",
-            "MAIL_SHOW","MAIL_CLOSED","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED"}) do
-            pcall(observer.RegisterEvent,observer,event)
-        end
-        createClam()
-        refreshClam()
+        AT.RefreshClamButton()
     end
 end

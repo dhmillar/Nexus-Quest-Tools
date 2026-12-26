@@ -122,13 +122,36 @@ local function tileCell(D,k,c)
 end
 local function indices(D,x,y) return floor((x/TILE-D.tx)*N),floor((y/TILE-D.ty)*N) end
 local function pos(D,i,j,r) return (D.tx+(i+r.ox)/N)*TILE,(D.ty+(j+r.oy)/N)*TILE end
+-- The factory returns new read/edge closures on ordinary samples.
+-- Sign their immutable source tables, not those ephemeral closures.
+local function terrainSources(D)
+    local atlas=AT.NQTDB
+    local worlds=atlas and atlas.Current71542Worlds
+    return AT.GetCaveWorldReaders,atlas,worlds and worlds[D.world],atlas and atlas.FactionSettlementHazards
+end
 local baseCache,baseRing,baseRingPos={}, {},0
+local baseFactory,baseAtlas,baseWorlds
+local function baseEpoch(D)
+    local factory,atlas,world=terrainSources(D)
+    if factory~=baseFactory or atlas~=baseAtlas or not baseWorlds then
+        baseCache,baseRing,baseRingPos={}, {},0
+        baseFactory,baseAtlas,baseWorlds=factory,atlas,{}
+    end
+    local previous=baseWorlds[D.world]
+    if previous and previous.value~=world then
+        baseCache,baseRing,baseRingPos={}, {},0
+    end
+    if not previous or previous.value~=world then baseWorlds[D.world]={value=world} end
+end
 local function rows(D,i,j)
     if i<0 or j<0 or i>=D.nx*N or j>=D.ny*N then return end
     local c=(i%N)*N+j%N
     local k=floor(i/N)*D.ny+floor(j/N)+1
     local t=tileCell(D,k,c)
     if t then return t end
+    -- A base-cell receipt may not survive a genuinely replaced reader
+    -- or source table. Stable fresh closures still reuse cached cells.
+    baseEpoch(D)
     local key=D.world*100000000+k*5000+c
     local old=baseCache[key]
     if old then return old.rows end
@@ -542,13 +565,78 @@ local floorBindings={
     -- Same exact attributed current quest and AreaTrigger exports.
     [1265]={map=1445,trigger={id=1667,objective=385516,world=1,cave=false,
         x=-3464.7099609375,y=-4120.9301757812,z=17.0986995697,radius=9}},
+    -- Gol'dir (#503): current 71619 two-objective Horde quest, item
+    -- 3704/380595 and unphased world-0 AreaTrigger 178/385481. The
+    -- native event XY cell has three stacked surfaces; its upper
+    -- represented stand is outside the existing radius-minus-one
+    -- margin, but the unique adjacent signed dry stand is inside.
+    -- The stored center is an actual terrain node, not a guessed path.
+    -- Current exact quest/trigger exports as above; faction and the
+    -- inn's upper-floor location also documented by the Forever record:
+    -- https://www.wowhead.com/forever/quest=503/goldir
+    -- https://questing.wiki/wow-forever/quests/503/
+    [503]={map=1416,trigger={id=178,objective=385481,world=0,cave=false,
+        x=683.77099609375,y=-912.14398193359,z=174.5,radius=5,
+        completedItem={id=3704,objective=380595},side="Horde",
+        anchor={i=2096,j=823,layer=0,z=172,x=684.7636815920396,y=-914.6144278606964}}},
+    -- The Algaz Gauntlet (#455): the exact current native final event
+    -- is an unphased world-0 AreaTrigger sphere 175/385480. The marker
+    -- cell has two dry floors Z44 and Z60. Only the former matches the
+    -- documented event's exact Z46.0143 within the existing 3-yard
+    -- explicit-height selection rule. Both kill objectives must be
+    -- positively completed; their other native markers are unchanged.
+    -- Exact current quest and AreaTrigger exports above; Alliance:
+    -- https://questing.wiki/wow-forever/quests/455/
+    [455]={map=1437,trigger={id=175,objective=385480,world=0,cave=false,
+        x=-4086.3601074219,y=-2610.9499511719,z=46.01430130005,radius=20,
+        completedKills={{id=2103,objective=380271,count=8},{id=2102,objective=380272,count=6}},
+        side="Alliance",heightTolerance=3}},
+    -- Seal of Ascension (#4743): exact 71619 native singleton item
+    -- 12324/objective 383672, source Emberstrife NPC 10321. Current
+    -- player-recorded NPC observation and objective gain are separate
+    -- coordinate receipts inside Emberstrife's Den. The source terrain
+    -- has a unique cave layer below coincident mountain surfaces.
+    -- These are NOT generated destinations, spawn or drop claims.
+    -- Data from Efficient Games (https://efficient.games), CC BY 4.0:
+    -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/creatures.json
+    -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/objectives.json
+    -- https://www.wowhead.com/forever/quest=4743/seal-of-ascension
+    -- https://www.wowhead.com/forever/quest=6570/emberstrife
+    [4743]={map=1445,points={{.5693,.8733},{.5714,.8698}},items={[12324]=true},
+        currentSingle={12324,383672},currentOnly=true,nativeSingleton=true},
+    -- Exact 71619 Uldaman exterior excavation cave receipts. Current
+    -- pinned object details and loot windows identify each chest and
+    -- its item; independent objective gain records agree at native XY.
+    -- These are observed loot-window positions, not inferred spawns.
+    -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/loot.json
+    -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/object_details.enUS.json
+    [709]={map=1418,points={{.3925,.1855}},items={[4631]=true},currentSingle={4631,380371},currentOnly=true,strictSingleton=true,
+        stockSingleton={side="Both",title="Solution to Doom",itemName="Tablet of Ryun'eh"}},
+    [1360]={map=1418,points={{.3556,.2344}},items={[8027]=true},currentSingle={8027,381404},currentOnly=true,strictSingleton=true,
+        stockSingleton={side="Alliance",title="Reclaimed Treasures",itemName="Krom Stoutarm's Treasure"}},
+    -- Jarl Needs Eyes (#1206): the exact current quest-bound Darkmist
+    -- Lurker 4377 and Silkspinner 4379 loot windows for item 5884,
+    -- objective gain and NPC observations agree at 32.94,22.66.
+    -- Darkmist Lurkers are found in Darkmist Cavern. This precise cell
+    -- has Z54 and Z59 surface layers and exactly one dry Z39 cave layer.
+    -- Outside spider locations and unrelated marker positions retain
+    -- ordinary policy. This source is not a new destination or a drop
+    -- rate estimate. Data from Efficient Games (CC BY 4.0):
+    -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/loot.json
+    -- https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/objectives.json
+    -- https://warcraft.wiki.gg/wiki/Darkmist_Lurker
+    [1206]={map=1445,points={{.3294,.2266}},items={[5884]=true},currentSingle={5884,381381},currentOnly=true,
+        stockSingleton={side="Both",title="Jarl Needs Eyes",itemName="Unpopped Darkmist Eye"},
+        countedSingleton={count=40,world=1,anchor={i=1252,j=799,layer=1,z=39}}},
     -- Current Forever observations locate Goldtooth inside Fargodeep Mine;
     -- the current source has two surfaces at this location, only one cave.
     -- Exact 71619 quest packets: Goldtooth item 981/objective
     -- 380146 and Supervisor Fizsprocket item 4819/objective 380482.
     -- Their existing coordinate receipts are unchanged.
-    [87]={map=1429,points={{.4171,.7803}},items={[981]=true},currentSingle={981,380146}},
-    [765]={map=1412,points={{.6033,.5009},{.6061,.4983},{.6066,.4986},{.608,.4974},{.6082,.4969},{.6097,.4951}},items={[4819]=true},currentSingle={4819,380482}},
+    [87]={map=1429,points={{.4171,.7803}},items={[981]=true},currentSingle={981,380146},
+        stockSingleton={side="Alliance",title="Goldtooth",itemName="Bernice's Necklace"}},
+    [765]={map=1412,points={{.6033,.5009},{.6061,.4983},{.6066,.4986},{.608,.4974},{.6082,.4969},{.6097,.4951}},items={[4819]=true},currentSingle={4819,380482},
+        stockSingleton={side="Horde",title="Supervisor Fizsprocket",itemName="Fizsprocket's Clipboard"}},
     -- All three referenced pages are inside the Venture Co. Mine. This
     -- area witness selects a unique cave floor only, never the lowest floor.
     -- Legacy broad mine receipt is retained for 71542 only. The exact
@@ -562,7 +650,9 @@ local floorBindings={
     [98424]={map=1412,area={.578,.470,.635,.545},items={[281035]=true,[281036]=true,[281037]=true},objectives={[673494]=true,[673496]=true,[673497]=true},
         currentBoxes={{281035,477614,.5855,.4725,.5865,.4735},
             {281036,477615,.6165,.4725,.6175,.4735},
-            {281037,477616,.5895,.4635,.5905,.4645}}},
+            {281037,477616,.5895,.4635,.5905,.4645}},
+        stockMulti={title="Fizsprocket's Notes",races={[2]="Horde",[5]="Horde",[6]="Horde",[8]="Horde",[96]="Horde"},
+            names={"Shredder Operation Instructions","Barrens Operations Best Practices",'One "Gerenzo", of Stonetalon'}}},
     -- Current 71619 native quest rows identify the three distinct relic
     -- objectives. Public in-game observations locate their containers
     -- inside Stormrage Barrow Den. Boxes only identify the matching
@@ -572,9 +662,15 @@ local floorBindings={
     -- https://foreverquestlog.com/objects/672821/
     -- https://foreverquestlog.com/objects/673094/
     -- https://warcrafthub.com/forever/quest/98404-the-great-windborne-cat-spirit
-    [98342]={map=1450,relics={{280502,477441,.7235,.6575,.7245,.6615},{280679,477497,.7515,.6715,.7535,.6735},{280680,477498,.7435,.6535,.7445,.6545}}},
-    [98396]={map=1450,relics={{280502,477548,.7235,.6575,.7245,.6615},{280679,477549,.7515,.6715,.7535,.6735},{280680,477550,.7435,.6535,.7445,.6545}}},
-    [98404]={map=1450,relics={{280502,477555,.7235,.6575,.7245,.6615},{280679,477556,.7515,.6715,.7535,.6735},{280680,477557,.7435,.6535,.7445,.6545}}}
+    [98342]={map=1450,relics={{280502,477441,.7235,.6575,.7245,.6615},{280679,477497,.7515,.6715,.7535,.6735},{280680,477498,.7435,.6535,.7445,.6545}},
+        stockMulti={title="The Great Cat Spirit",class="DRUID",races={[6]="Horde"},
+            names={"Relic of the Fang","Relic of the Claw","Relic of the Silent Shadow"}}},
+    [98396]={map=1450,relics={{280502,477548,.7235,.6575,.7245,.6615},{280679,477549,.7515,.6715,.7535,.6735},{280680,477550,.7435,.6535,.7445,.6545}},
+        stockMulti={title="The Great Cat Spirit",class="DRUID",races={[4]="Alliance"},
+            names={"Relic of the Fang","Relic of the Claw","Relic of the Silent Shadow"}}},
+    [98404]={map=1450,relics={{280502,477555,.7235,.6575,.7245,.6615},{280679,477556,.7515,.6715,.7535,.6735},{280680,477557,.7435,.6535,.7445,.6545}},
+        stockMulti={title="The Great Windborne Cat Spirit",class="DRUID",races={[95]="Alliance",[96]="Horde"},
+            names={"Relic of the Fang","Relic of the Claw","Relic of the Silent Shadow"}}}
 }
 local function exactReceiptPoint(r,p)
     if not r or p.map~=r.map then return false end
@@ -612,6 +708,36 @@ local function floorReceiptPoint(r,p)
     local q=inverse(w,x,y,r.map)
     if q then q.evidence=p.evidence;return q end
 end
+-- The mixed Algaz quest can also have ordinary kill markers inside
+-- the event sphere. Only the positively completed, exact kill rows
+-- grant the special event-floor scope. All other phases remain under
+-- the pre-existing native walking policy.
+local function completedEventKills(t,list)
+    if not t or not t.completedKills or not clean(list) or type(list)~="table" then return false end
+    local expected=#t.completedKills+1
+    if #list~=expected then return false end
+    for k in pairs(list) do
+        if not clean(k) or type(k)~="number" or k%1~=0 or k<1 or k>expected then return false end
+    end
+    local side=call(UnitFactionGroup,"player")
+    if not clean(side) or side~=t.side then return false end
+    for index,identity in ipairs(t.completedKills) do
+        local prior=list[index]
+        if not clean(prior) or type(prior)~="table" then return false end
+        local done,kind,have,need=rawget(prior,"finished"),rawget(prior,"type"),
+            rawget(prior,"numFulfilled"),rawget(prior,"numRequired")
+        if not (clean(done) and clean(kind) and clean(have) and clean(need)
+            and done==true and kind=="monster" and have==identity.count and need==identity.count) then return false end
+        for _,field in ipairs({"objectiveID","objectiveId","objectiveType","typeID","typeId",
+            "creatureID","creatureId","monsterID","monsterId","objectID","objectId"}) do
+            local v=rawget(prior,field)
+            local value=(field=="objectiveID" or field=="objectiveId") and identity.objective
+                or (field=="objectiveType" or field=="typeID" or field=="typeId") and 0 or identity.id
+            if not clean(v) or v~=nil and v~=value then return false end
+        end
+    end
+    return true
+end
 local function currentCaveObjectiveScope(quest,source,p)
     local r=floorBindings[quest]
     if not r or not (r.currentBoxes or r.relics or r.currentSingle or r.trigger) then return false end
@@ -624,14 +750,120 @@ local function currentCaveObjectiveScope(quest,source,p)
     -- marker box. A raw, signed interior marker also needs its exact
     -- native parent/receipt; a generic "cave" chart name cannot authorize
     -- the wrong parent, a completed objective, or an unrelated item.
+    if r.trigger and (r.trigger.completedItem or r.trigger.completedKills) then
+        -- Mixed quests also have legitimate native item or kill
+        -- objectives. Scope the special event-floor rule only to the
+        -- actual signed event sphere; their other native markers keep
+        -- the normal route policy while the event is incomplete.
+        local q=floorReceiptPoint(r,p)
+        local t=r.trigger
+        if not q then return false end
+        if t.completedKills and not completedEventKills(t,call(C_QuestLog and C_QuestLog.GetQuestObjectives,quest)) then return false end
+        local w,x,y=project(q)
+        return w==t.world and (x-t.x)^2+(y-t.y)^2<=t.radius^2
+    end
+    if r.currentOnly then
+        -- A new exact singleton floor receipt authorizes only its own
+        -- native observed points, even on a signed interior chart.
+        -- Unrelated native targets retain the ordinary route policy.
+        local q=floorReceiptPoint(r,p)
+        return q and exactReceiptPoint(r,q) or false
+    end
     if r.trigger or strictInteriorReceipt(p) then return true end
     if r.currentBoxes or r.relics then return p.map==r.map end
     return exactReceiptPoint(r,p)
 end
+-- These two starter quests have no class-specific requirement in
+-- their exact current packets. Still require ordinary positive class
+-- identity and reject any contradictory native class-catalog result.
+-- The optional-ID fallback additionally needs exact English title,
+-- current held log identity and the documented faction. Explicit-ID
+-- routes retain the existing behavior and locale support.
+local function starterStockCaption(witness,item)
+    local text=rawget(item,"text")
+    if not clean(text) or type(text)~="string" then return false end
+    text=text:match("^%s*(.-)%s*$")
+    -- Stock captions can place their ordinary count before or after the
+    -- exact English item name. Do not accept substring matches or a
+    -- different item merely because the count is also one.
+    local name=witness.itemName
+    return text==name or text==("0/1 "..name) or text==(name..": 0/1")
+        or text==(name.." (0/1)") or text==(name.." 0/1")
+end
+local function starterStockIdentity(r,quest,Q)
+    local witness=r.stockSingleton
+    if not witness or not Q then return false end
+    local locale=call(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return false end
+    if call(UnitFactionGroup,"player")~=witness.side or call(Q.GetTitleForQuestID,quest)~=witness.title then return false end
+    local index=call(Q.GetLogIndexForQuestID,quest)
+    local info=finite(index) and index>0 and call(Q.GetInfo,index)
+    if not clean(info) or type(info)~="table" then return false end
+    local logID=rawget(info,"questID")
+    if not finite(logID) or logID~=quest then return false end
+    local title,header,finished=rawget(info,"title"),rawget(info,"isHeader"),rawget(info,"isComplete")
+    if not clean(title) or not clean(header) or not clean(finished)
+        or title~=nil and title~=witness.title or header==true or finished==true or finished==1 or finished==-1
+        or call(Q.IsFailed,quest)==true or call(Q.IsQuestDisabledForSession,quest)==true then return false end
+    local _,class,id=call(UnitClass,"player")
+    if type(class)~="string" or class=="" or not finite(id) or id<=0 or id%1~=0 then return false end
+    if C_CreatureInfo and type(C_CreatureInfo.GetClassInfo)=="function" then
+        local row=call(C_CreatureInfo.GetClassInfo,id)
+        if not clean(row) or type(row)~="table" or not clean(rawget(row,"classFile"))
+            or not finite(rawget(row,"classID")) or row.classFile~=class or row.classID~=id then return false end
+    elseif type(GetClassInfo)=="function" then
+        local _,token,number=call(GetClassInfo,id)
+        if token~=class or number~=id then return false end
+    else return false end
+    return true
+end
+-- Current three-item quest packets independently identify each native
+-- storage slot, item caption, objective ID and existing marker box.
+-- Only the exact selected stock row can authorize its own unique floor.
+local function multiStockIdentity(r,quest,Q,bindings,match,list)
+    local witness=r.stockMulti
+    if not witness or not clean(list) or #list~=3 then return false end
+    for k in pairs(list) do if not clean(k) or type(k)~="number" or k%1~=0 or k<1 or k>3 then return false end end
+    local _,raceToken,race=call(UnitRace,"player")
+    local side=finite(race) and witness.races[race]
+    if not side or type(raceToken)~="string" or raceToken=="" then return false end
+    local raceInfo=call(C_CreatureInfo and C_CreatureInfo.GetRaceInfo,race)
+    if not clean(raceInfo) or type(raceInfo)~="table" or not clean(rawget(raceInfo,"clientFileString"))
+        or not finite(rawget(raceInfo,"raceID")) or raceInfo.clientFileString~=raceToken or raceInfo.raceID~=race then return false end
+    if not starterStockIdentity({stockSingleton={side=side,title=witness.title}},quest,Q) then return false end
+    local _,class=call(UnitClass,"player")
+    if witness.class and class~=witness.class then return false end
+    local matched=false
+    for i,item in ipairs(list) do
+        local expected=bindings[i]
+        if not expected or not clean(item) or type(item)~="table" then return false end
+        local finished,kind,have,need=rawget(item,"finished"),rawget(item,"type"),rawget(item,"numFulfilled"),rawget(item,"numRequired")
+        if not (clean(finished) and clean(kind) and clean(have) and clean(need)
+            and type(finished)=="boolean" and kind=="item" and need==1 and have==(finished and 1 or 0)) then return false end
+        local name=witness.names[i]
+        local caption=rawget(item,"text")
+        if not clean(caption) or type(caption)~="string" then return false end
+        caption=caption:match("^%s*(.-)%s*$")
+        local count=finished and "1/1" or "0/1"
+        if caption~=name and caption~=count.." "..name and caption~=name..": "..count
+            and caption~=name.." ("..count..")" and caption~=name.." "..count then return false end
+        for _,field in ipairs({"objectiveID","objectiveId","objectiveType","typeID","typeId","itemID","itemId","objectID","objectId"}) do
+            local v=rawget(item,field)
+            local value=(field=="objectiveID" or field=="objectiveId") and expected[2]
+                or (field=="objectiveType" or field=="typeID" or field=="typeId") and 1 or expected[1]
+            if not clean(v) or v~=nil and v~=value then return false end
+        end
+        if expected==match then
+            if finished then return false end
+            matched=true
+        end
+    end
+    return matched
+end
 local function boundCave(quest,source,p)
     local r=floorBindings[quest]
     if not r or source=="turn-in" or source=="nearby-turn-in" or source=="guide" or source=="waypoint" or call(AT.IsQuestTurnInNavigation,quest)==true then return false end
-    if r.trigger then
+    if r.trigger or r.currentOnly then
         local version,build=call(GetBuildInfo)
         if version~="1.60.1" or tonumber(build)~=71619 then return false end
     end
@@ -644,19 +876,41 @@ local function boundCave(quest,source,p)
     local Q=C_QuestLog
     if call(Q and Q.IsOnQuest,quest)~=true then return false end
     local list=call(Q.GetQuestObjectives,quest)
-    if type(list)~="table" or #list==0 then return false end
+    if not clean(list) or type(list)~="table" or #list==0 then return false end
     if r.trigger then
         local t=r.trigger
         if not clean(p.evidence) or (p.evidence~="native-objective" and p.evidence~="native-child-objective"
             and p.evidence~="native-interior-objective" and p.evidence~="native-parent-objective") then return false end
         local w,x,y=project(p)
         if w~=t.world or (x-t.x)^2+(y-t.y)^2>t.radius^2 then return false end
-        -- The exact current quest contains one event only. Stock IDs and
-        -- objectiveType are optional, but if present must agree. Never
-        -- infer the event from another objective, a credit or catalog pin.
-        if #list~=1 then return false end
-        for k in pairs(list) do if not clean(k) or k~=1 then return false end end
-        local item=list[1]
+        -- The exact singleton or source-documented mixed layout is
+        -- required. Stock IDs and objectiveType are optional, but if
+        -- present must agree. Never infer the event from another
+        -- objective, a credit or catalog pin.
+        local expected=t.completedItem and 2 or t.completedKills and (#t.completedKills+1) or 1
+        if #list~=expected then return false end
+        for k in pairs(list) do
+            if not clean(k) or type(k)~="number" or k%1~=0 or k<1 or k>expected then return false end
+        end
+        if t.completedItem then
+            local side=call(UnitFactionGroup,"player")
+            if not clean(side) or side~=t.side then return false end
+            local prior=list[1]
+            if not clean(prior) or type(prior)~="table" then return false end
+            local done,kind,have,need=rawget(prior,"finished"),rawget(prior,"type"),
+                rawget(prior,"numFulfilled"),rawget(prior,"numRequired")
+            if not (clean(done) and clean(kind) and clean(have) and clean(need)
+                and done==true and kind=="item" and have==1 and need==1) then return false end
+            for _,field in ipairs({"objectiveID","objectiveId","objectiveType","typeID","typeId",
+                "itemID","itemId","objectID","objectId"}) do
+                local v=rawget(prior,field)
+                local value=(field=="objectiveID" or field=="objectiveId") and t.completedItem.objective
+                    or (field=="objectiveType" or field=="typeID" or field=="typeId") and 1 or t.completedItem.id
+                if not clean(v) or v~=nil and v~=value then return false end
+            end
+        end
+        if t.completedKills and not completedEventKills(t,list) then return false end
+        local item=list[expected]
         if not clean(item) or type(item)~="table" then return false end
         local finished,kind,have,need=rawget(item,"finished"),rawget(item,"type"),
             rawget(item,"numFulfilled"),rawget(item,"numRequired")
@@ -700,6 +954,94 @@ local function boundCave(quest,source,p)
             end
         end
         if not match then return false end
+        -- Preserve original explicit-ID support. Only when the receipt's
+        -- own ordered native row omits both standard IDs do we require
+        -- the complete exact three-row stock identity.
+        if bindings and r.stockMulti then
+            for i,a in ipairs(bindings) do
+                if a==match then
+                    local item=rawget(list,i)
+                    if clean(item) and type(item)=="table" then
+                        local id,oid=rawget(item,"itemID"),rawget(item,"objectiveID")
+                        if clean(id) and clean(oid) and id==nil and oid==nil then
+                            return multiStockIdentity(r,quest,Q,bindings,match,list)
+                        end
+                    end
+                end
+            end
+        end
+        -- A repeated collection objective is not a one-item starter.
+        -- This exact 40-eye singleton accepts partial native progress,
+        -- only the observed source point, and exact held stock identity.
+        if single and r.countedSingleton then
+            if #list~=1 then return false end
+            for k in pairs(list) do if not clean(k) or k~=1 then return false end end
+            local item=list[1]
+            if not clean(item) or type(item)~="table" then return false end
+            local side=call(UnitFactionGroup,"player")
+            if side~="Alliance" and side~="Horde" then return false end
+            local witness=r.stockSingleton
+            if not starterStockIdentity({stockSingleton={side=side,title=witness.title}},quest,Q) then return false end
+            local done,kind,have,need,text=rawget(item,"finished"),rawget(item,"type"),
+                rawget(item,"numFulfilled"),rawget(item,"numRequired"),rawget(item,"text")
+            if not clean(done) or not clean(kind) or done~=false or kind~="item" or not finite(have) or have%1~=0 or have<0
+                or not finite(need) or need~=r.countedSingleton.count or have>=need
+                or not clean(text) or type(text)~="string" then return false end
+            text=text:match("^%s*(.-)%s*$")
+            local name,count=witness.itemName,tostring(have).."/"..tostring(need)
+            if text~=name and text~=count.." "..name and text~=name..": "..count
+                and text~=name.." ("..count..")" and text~=name.." "..count then return false end
+            for _,field in ipairs({"objectiveID","objectiveId","objectiveType","typeID","typeId",
+                "itemID","itemId","objectID","objectId"}) do
+                local value=(field=="objectiveID" or field=="objectiveId") and match[2]
+                    or (field=="objectiveType" or field=="typeID" or field=="typeId") and 1 or match[1]
+                local v=rawget(item,field)
+                if not clean(v) or v~=nil and v~=value then return false end
+            end
+            return true
+        end
+        local stockShape
+        -- New source receipts require exact ordinary held identity for
+        -- both explicit-ID and stock singleton observations. Never let
+        -- a contradictory title, side or caption sign the lower floor.
+        if single and r.strictSingleton then
+            if not clean(list) or #list~=1 or not clean(list[1]) or type(list[1])~="table" then return false end
+            local identity=r
+            if r.stockSingleton.side=="Both" then
+                local side=call(UnitFactionGroup,"player")
+                if side~="Alliance" and side~="Horde" then return false end
+                identity={stockSingleton={side=side,title=r.stockSingleton.title}}
+            end
+            if not starterStockIdentity(identity,quest,Q) or not starterStockCaption(r.stockSingleton,list[1]) then return false end
+            stockShape=true
+        elseif single and r.stockSingleton and clean(list) and #list==1 and clean(list[1]) and type(list[1])=="table" then
+            local a,b=rawget(list[1],"itemID"),rawget(list[1],"objectiveID")
+            stockShape=clean(a) and clean(b) and a==nil and b==nil
+            if stockShape and (not starterStockIdentity(r,quest,Q)
+                or not starterStockCaption(r.stockSingleton,list[1])) then return false end
+        end
+        if single and (r.nativeSingleton or stockShape) then
+            -- Native QuestObjectiveInfo may omit both ID fields. Only
+            -- this exact current, source-identified singleton quest,
+            -- actual observed marker and complete native shape can
+            -- authorize the floor when those optional IDs are absent.
+            if not clean(list) or #list~=1 then return false end
+            for k in pairs(list) do if not clean(k) or k~=1 then return false end end
+            local item=list[1]
+            if not clean(item) or type(item)~="table" then return false end
+            local done,kind,have,need=rawget(item,"finished"),rawget(item,"type"),
+                rawget(item,"numFulfilled"),rawget(item,"numRequired")
+            if not (clean(done) and clean(kind) and clean(have) and clean(need)
+                and done==false and kind=="item" and have==0 and need==1) then return false end
+            for _,field in ipairs({"objectiveID","objectiveId","objectiveType","typeID","typeId",
+                "itemID","itemId","objectID","objectId"}) do
+                local v=rawget(item,field)
+                local value=(field=="objectiveID" or field=="objectiveId") and match[2]
+                    or (field=="objectiveType" or field=="typeID" or field=="typeId") and 1 or match[1]
+                if not clean(v) or v~=nil and v~=value then return false end
+            end
+            return true
+        end
         -- Bind each target to its OWN unfinished objective. A different
         -- pending relic cannot authorize the previous completed marker.
         local pending,seen=false,false
@@ -735,11 +1077,23 @@ local active,done,failed,approachReceipt,approachProspect
 local function retireActiveGeneric()
     if active and active.generic then active.cancelled=true;active=nil end
 end
+local function stampTerrain(ctx)
+    ctx.terrainFactory,ctx.terrainAtlas,ctx.terrainBase,ctx.terrainHazards=terrainSources(ctx.D)
+    ctx.terrainTiles,ctx.terrainIndex=ctx.D.tiles,ctx.D.index
+end
+local function terrainCurrent(ctx)
+    local factory,atlas,base,hazards=terrainSources(ctx.D)
+    return ctx.terrainFactory==factory and ctx.terrainAtlas==atlas and ctx.terrainBase==base
+        and ctx.terrainHazards==hazards and AT.NQTCaveWorlds and AT.NQTCaveWorlds[ctx.world]==ctx.D
+        and ctx.terrainTiles==ctx.D.tiles and ctx.terrainIndex==ctx.D.index
+end
 local function same(a,b) return a and b and a.D==b.D and a.quest==b.quest and a.source==b.source and a.side==b.side and a.world==b.world and a.map==b.map and a.key==b.key and a.character==b.character and a.settings==b.settings
-    and a.guid==b.guid and a.maps==b.maps and a.log==b.log and a.stock==b.stock and a.nav==b.nav end
+    and a.guid==b.guid and a.maps==b.maps and a.log==b.log and a.stock==b.stock and a.nav==b.nav
+    and a.terrainFactory==b.terrainFactory and a.terrainAtlas==b.terrainAtlas and a.terrainBase==b.terrainBase
+    and a.terrainHazards==b.terrainHazards and a.terrainTiles==b.terrainTiles and a.terrainIndex==b.terrainIndex end
 local function owns(ctx)
     local q,s=call(AT.GetWalkingNavigationID)
-    return not ctx.cancelled and q==ctx.quest and s==ctx.source and worldOK() and AT.char==ctx.character and AT.db==ctx.settings
+    return not ctx.cancelled and terrainCurrent(ctx) and q==ctx.quest and s==ctx.source and worldOK() and AT.char==ctx.character and AT.db==ctx.settings
         and type(ctx.guid)=="string" and ctx.guid~="" and ctx.guid==call(UnitGUID,"player") and ctx.maps==C_Map and ctx.log==C_QuestLog and ctx.stock==C_SuperTrack
         and ctx.nav==AT.GetWalkingNavigationID and call(UnitFactionGroup,"player")==ctx.side
         and call(IsInInstance)==false and call(AT.GetWalkingTravelSuspension)==nil
@@ -747,7 +1101,15 @@ end
 local function targetCurrent(ctx)
     if not owns(ctx) then return false end
     if ctx.transitKey then return call(AT.IsIntegratedTransitGoalCurrent,ctx.quest,ctx.source,ctx.selected,ctx.transitKey,ctx.transitJob)==true end
-    if currentCaveObjectiveScope(ctx.quest,ctx.source,ctx.selected)
+    -- A previously published mixed event-floor route must remain
+    -- signed by that phase even when the current kill scope disappears.
+    -- Otherwise an old renderer could mistake ordinary kill routing
+    -- authority for permission to retain the old event floor.
+    if ctx.eventKillScope then
+        local trigger=floorBindings[ctx.quest] and floorBindings[ctx.quest].trigger
+        if not completedEventKills(trigger,call(C_QuestLog and C_QuestLog.GetQuestObjectives,ctx.quest)) then return false end
+    end
+    if (ctx.eventKillBound or ctx.nativeItemBound or currentCaveObjectiveScope(ctx.quest,ctx.source,ctx.selected))
         and not boundCave(ctx.quest,ctx.source,ctx.selected) then return false end
     if ctx.generic then
         local _,transit=call(AT.GetIntegratedTransitGoal,ctx.quest,ctx.source)
@@ -934,7 +1296,12 @@ local function solve(ctx)
     local function reconstruct(a)
         local target=goalIDs[a.id]
         if ctx.generic then ctx.genericStand=target.point;ctx.approach=true
-        else ctx.selected=target.point;ctx.approach=target.approach end
+        else
+            ctx.selected=target.point;ctx.approach=target.approach
+            ctx.eventKillBound=target.eventKillBound
+            ctx.eventKillScope=target.eventKillBound
+            ctx.nativeItemBound=target.nativeItemBound
+        end
         local reverse={};local k=a.id
         while k do reverse[#reverse+1]=nodes[k];k=parent[k] end
         local r={};local layered=false
@@ -1564,9 +1931,36 @@ local function resolveRouteGoal(D,quest,source,p,map,transit)
         local w,x,y=project(p)
         if not bound or w~=trigger.world or D.world~=trigger.world then return nil,true,true end
         local i,j=indices(D,x,y)
+        local sourceAnchor=trigger.anchor
+        if sourceAnchor then
+            -- This exception is only the signed exact Gol'dir source
+            -- stand. Recheck the whole small sphere, including adjacent
+            -- cells; a second eligible stand or changed physical node is
+            -- a conflict rather than a reason to choose another floor.
+            local ti,tj=indices(D,trigger.x,trigger.y)
+            if abs(i-ti)>1 or abs(j-tj)>1 then return nil,true,true end
+            local found
+            for I=ti-1,ti+1 do for J=tj-1,tj+1 do
+                for _,r in ipairs(rows(D,I,J) or {}) do
+                    if not r.blocked then
+                        local candidate=node(D,I,J,r.layer)
+                        if candidate and (candidate.x-trigger.x)^2+(candidate.y-trigger.y)^2+(candidate.z-trigger.z)^2
+                            <=(trigger.radius-1)^2 then
+                            if found then return nil,true,true end
+                            found=candidate
+                        end
+                    end
+                end
+            end end
+            if not found or found.i~=sourceAnchor.i or found.j~=sourceAnchor.j or found.layer~=sourceAnchor.layer
+                or found.z~=sourceAnchor.z or (found.r.cave==true)~=trigger.cave
+                or abs(found.x-sourceAnchor.x)>.000001 or abs(found.y-sourceAnchor.y)>.000001 then return nil,true,true end
+            return found,trigger.cave,true
+        end
         local found
         for _,r in ipairs(rows(D,i,j) or {}) do
-            if not r.blocked and (r.cave==true)==trigger.cave then
+            if not r.blocked and (r.cave==true)==trigger.cave
+                and (not trigger.heightTolerance or abs(r.z-trigger.z)<=trigger.heightTolerance) then
                 local candidate=node(D,i,j,r.layer)
                 if candidate and (candidate.x-trigger.x)^2+(candidate.y-trigger.y)^2+(candidate.z-trigger.z)^2
                     <=(trigger.radius-1)^2 then
@@ -1579,6 +1973,12 @@ local function resolveRouteGoal(D,quest,source,p,map,transit)
         return found,trigger.cave,true
     end
     local g,c=goal(D,p,bound,transit and finite(p.z) and p.z or nil)
+    local counted=not transit and floorBindings[quest] and floorBindings[quest].countedSingleton
+    if counted and currentCaveObjectiveScope(quest,source,p) then
+        local a=counted.anchor
+        if not bound or not g or D.world~=counted.world or not g.r.cave
+            or g.i~=a.i or g.j~=a.j or g.layer~=a.layer or g.z~=a.z then return nil,true,true end
+    end
     return g,c,bound
 end
 -- Fallback is allowed only after the normal exact-route owner reports
@@ -1958,6 +2358,11 @@ function AT.GetCaveQuestWalkingData(quest,source)
         local transitMatch=transit and old.transitKey==transitKey and old.transitJob==transitJob
         local current=transitMatch or not transit and not old.transitKey and snapshot and old.snapshot
             and snapshot.requestID==old.snapshot.requestID and targetCurrent(old)
+        -- The unchanged native-request branch has already performed
+        -- the full owner/target receipt check immediately above. No
+        -- native call or yield occurs between that proof and the floor
+        -- check. Recovered snapshots and transit still need their check.
+        local checked=current and not transitMatch
         if not current and not transit and not old.transitKey then
             if sameNativeMarker(old,snapshot) then
                 -- A positively restored exact native marker may reuse
@@ -1983,7 +2388,10 @@ function AT.GetCaveQuestWalkingData(quest,source)
                 end
             end
         end
-        if current and targetCurrent(old) then
+        if current and not checked then current=targetCurrent(old) end
+        -- A refused owner receipt must not merely skip floor validation
+        -- and then reuse a suffix if a later native read succeeds.
+        if current then
             local last=old.nodes and old.nodes[#old.nodes]
             local live
             if old.generic and bodyConcordant(w,x,y,map,raw) and not transit then
@@ -2030,6 +2438,7 @@ function AT.GetCaveQuestWalkingData(quest,source)
     if #targets>64 then retireActiveGeneric();return inside and true or nil,origin,nil,nil,"budget",raw end
     if not start then retireActiveGeneric();return inside and true or nil,origin,nil,nil,"position" end
     local goals,keys={},{}
+    local eventKillScope
     local cave,ambiguous=false,false
     local first
     local function add(list,approach)
@@ -2041,7 +2450,14 @@ function AT.GetCaveQuestWalkingData(quest,source)
                 cave=cave or c or bound
                 ambiguous=ambiguous or (not g and (c or bound))
                 if g and dist(start,g)<=(transit and 10000 or 2500) then
-                    goals[#goals+1]={node=g,point=p,approach=approach or p.approach}
+                    local t=floorBindings[quest] and floorBindings[quest].trigger
+                    local eventKillBound=not transit and t and t.completedKills
+                        and currentCaveObjectiveScope(quest,source,p)==true or nil
+                    if eventKillBound then eventKillScope=true end
+                    local item=floorBindings[quest]
+                    local nativeItemBound=not transit and item and (item.currentOnly or item.stockSingleton or item.stockMulti) and bound
+                        and currentCaveObjectiveScope(quest,source,p)==true or nil
+                    goals[#goals+1]={node=g,point=p,approach=approach or p.approach,eventKillBound=eventKillBound,nativeItemBound=nativeItemBound}
                     keys[#keys+1]=p.map..":"..p.x..":"..p.y..":"..g.id
                 end
             end
@@ -2070,6 +2486,7 @@ function AT.GetCaveQuestWalkingData(quest,source)
             pinOwner=pinOwner,pinEpoch=pinEpoch,
             nativeRead=C_QuestLog and C_QuestLog.GetNextWaypoint,nativeScoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,
             waypointRead=C_Map and C_Map.GetUserWaypoint,hasPin=C_Map and C_Map.HasUserWaypoint}
+        stampTerrain(genericCtx)
         approachProspect.context=genericCtx
         if same(done,genericCtx) then
             local path=targetCurrent(done) and suffix(done,start,x,y,z)
@@ -2106,10 +2523,11 @@ function AT.GetCaveQuestWalkingData(quest,source)
     table.sort(keys)
     local goalKey=table.concat(keys,"|")
     local key=(snapshot and tostring(snapshot.requestID) or transitKey and tostring(transitKey)..":"..tostring(transitJob) or "")..goalKey
-    local ctx={D=D,world=w,side=side,map=map,raw=raw,quest=quest,source=source,start=start,goals=goals,selected=goals[1].point,key=key,goalKey=goalKey,snapshot=snapshot,transitKey=transitKey,transitJob=transitJob,character=AT.char,settings=AT.db,pinOwner=pinOwner,pinEpoch=pinEpoch,
+    local ctx={D=D,world=w,side=side,map=map,raw=raw,quest=quest,source=source,start=start,goals=goals,selected=goals[1].point,key=key,goalKey=goalKey,snapshot=snapshot,eventKillScope=eventKillScope,eventKillBound=goals[1].eventKillBound,nativeItemBound=goals[1].nativeItemBound,transitKey=transitKey,transitJob=transitJob,character=AT.char,settings=AT.db,pinOwner=pinOwner,pinEpoch=pinEpoch,
         guid=guid,maps=C_Map,log=C_QuestLog,stock=C_SuperTrack,nav=AT.GetWalkingNavigationID,
         nativeRead=C_QuestLog and C_QuestLog.GetNextWaypoint,nativeScoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,
         waypointRead=C_Map and C_Map.GetUserWaypoint,hasPin=C_Map and C_Map.HasUserWaypoint}
+    stampTerrain(ctx)
     if same(done,ctx) then
         local path=targetCurrent(done) and suffix(done,start,x,y,z)
         if path then

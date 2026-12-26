@@ -110,7 +110,7 @@ local function iconSize()
     local size=AT.db and AT.db.corpseLootIconSize
     return num(size) and math.max(24,math.min(64,math.floor(size+.5))) or 42
 end
-local barParts
+local barParts,nativeLootArt
 local restores,restoreList,restoreIndex={}, {}, 1
 local function forgetRestore(part)
     local receipt=restores[part]
@@ -162,7 +162,8 @@ local function restoreNativePart(receipt)
             local reaction=call(UnitReaction,"player",receipt.u)
             local mob=row.hostile or call(UnitCanAttack,"player",receipt.u)==true
                 or loot==true or num(reaction) and reaction>=1 and reaction<=4
-            if mob and (receipt.kind=="alpha" or loot==true and get(part,"IsVisible")==true) then return false end
+            if mob and (receipt.kind=="alpha" or loot==true and get(part,"IsVisible")==true
+                and nativeLootArt and nativeLootArt(part)) then return false end
         end
     end
     if receipt.kind=="alpha" then
@@ -608,31 +609,37 @@ local function textureState(icon)
     if asset then return "asset",asset end
     return "blank"
 end
+-- Native cursor selection can prefer quest punctuation over loot even
+-- for a positively lootable corpse. Never copy that art into an NQT
+-- overlay or enlarge a native quest glyph simply because loot is allowed.
+nativeLootArt=function(icon)
+    local state,asset=textureState(icon)
+    if state=="unknown" then return false end
+    local known,getter=clearField(icon,"GetAtlas")
+    if not known or getter~=nil and type(getter)~="function" then return false end
+    if getter then
+        local ok,value=pcall(getter,icon)
+        if not ok or not plain(value) then return false end
+        if type(value)=="string" and value~="" then
+            local cue=value:lower():match("^cursor_crosshair_(.-)_%d+$") or value:lower():match("^cursor_crosshair_(.+)$")
+            return cue=="lootall" or cue=="pickup"
+        elseif value~=nil and value~="" then return false end
+    end
+    return state=="asset" and (asset=="interface/cursor/lootall" or asset=="interface/cursor/pickup")
+end
 local function setMarkerTexture(w,r)
     local state=textureState(w.icon)
     if state=="legacy" then
-        -- Older ordinary/mock texture surfaces without either getter
-        -- retain the explicit native cursor/fallback setter behavior.
-        if call(SetUnitCursorTexture,w.icon,r.u,nil,nil,true)==true or markerWrite(w.icon,"SetTexture",bagArt) then
-            w.artState="legacy";return true
-        end
+        if markerWrite(w.icon,"SetTexture",bagArt) then w.artState="legacy";return true end
         return false
     end
     if state=="unknown" then return false end
-    -- The same pooled texture can still contain previous cursor artwork.
-    -- Clear and confirm blank before the current unit's native probe.
-    if not markerWrite(w.icon,"SetTexture",nil) or textureState(w.icon)~="blank" then return false end
-    local accepted=call(SetUnitCursorTexture,w.icon,r.u,nil,nil,true)==true
+    -- The exact positive native loot eligibility has already been proven
+    -- by update(). The addon-owned replacement is always the standard bag.
+    if not markerWrite(w.icon,"SetTexture",nil) or textureState(w.icon)~="blank"
+        or not markerWrite(w.icon,"SetTexture",bagArt) then return false end
     local actual,asset=textureState(w.icon)
-    if not accepted or actual~="asset" then
-        -- A refused, no-op or partially accepted cursor is not an art
-        -- receipt. The verified public loot eligibility still authorizes
-        -- the standard game bag; require its actual positive path.
-        if not markerWrite(w.icon,"SetTexture",nil) or textureState(w.icon)~="blank"
-            or not markerWrite(w.icon,"SetTexture",bagArt) then return false end
-        actual,asset=textureState(w.icon)
-        if actual~="asset" or asset~=texturePath(bagArt) then return false end
-    end
+    if actual~="asset" or asset~=texturePath(bagArt) then return false end
     w.artState,w.art=actual,asset
     return true
 end
@@ -688,6 +695,10 @@ local function marker(p,r,stock,loot)
     if not loot then hideOverlay(r);undoNative(r);return end
     local size=iconSize()
     if nativeVisible then
+        -- Preserve any native quest, service, hostile or unreadable art
+        -- at its native size. Only a positively identified loot cursor
+        -- can replace our own bag and receive the enlargement lease.
+        if not nativeLootArt(native) then hideOverlay(r);undoNative(r);return end
         -- The shown native loot/interact cursor already occupies this
         -- corpse's marker. Enlarge it instead of drawing a second icon.
         hideOverlay(r)

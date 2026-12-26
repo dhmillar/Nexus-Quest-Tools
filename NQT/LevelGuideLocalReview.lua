@@ -68,9 +68,30 @@ local function nodeState(n)
     if s=="not_completed" then return "Upcoming / not completed",colors.muted end
     return "Progress unknown",colors.muted
 end
-local function rewardRef(n)
+-- The local review may contain a confirmed native-held-only quest that
+-- is intentionally absent from the prospective reward catalog. The selected
+-- row and fresh current indexed native identity must both agree. Do not
+-- convert a chain preview/locked follow-up into an eligible reward source.
+local function heldRewardRef(q,s)
+    if not (matches(s) and q and id(q.id) and text(q.name) and id(q.level)
+        and q.held==true and q.confirmed==true
+        and (q.status=="In log" or q.status=="Turn in")
+        and not (q.journeyFailed or q.journeyUnavailable)
+        and not get(s.hiddenQuestIDs,q.id) and not get(s.pendingAccepted,q.id)
+        and not get(s.retiredPending,q.id) and type(s.completed)=="table"
+        and plain(s.completed) and plain(s.completed[q.id]) and s.completed[q.id]~=true) then return end
+    local r,d=safe(AT.GetCurrentHeldLevelGuideRewardRecord,q.id)
+    if not (r and d and d[9]==q.name and d[2]==q.level and r[2]==q.name
+        and r[4]==q.level and (q.min==nil or q.min==d[1])) then return end
+    return r,d
+end
+local function rewardRef(n,s,q)
     local d=id(n.id) and get(AT.ForeverLevelGuideQuests,n.id)
     local r=id(n.id) and get(AT.ForeverLevelGuideEquipmentRewards,n.id)
+    if not d and q and n.id==q.id and n.title==q.name and (n.level==nil or n.level==q.level) then
+        local hr,hd=heldRewardRef(q,s)
+        if hr and hd then return hr,hd,q.id end
+    end
     if not (d and r and d[9]==n.title and d[2]==n.level and r[2]==n.title
         and r[3]==d[1] and r[4]==d[2] and r[5]==d[3] and r[6]==d[4] and r[7]==d[5] and r[8]==d[8]
         and (r[1]==71619 or r[1]==71542 or r[1]==71139)) then return end
@@ -352,6 +373,15 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
         f:SetScript("OnEnter",function(self)
             if not (self.reward and p:IsVisible() and self:IsVisible() and matches(p.snapshot) and GameTooltip) then return end
             local r=self.reward
+            if r.heldQuestID then
+                local q=p.byID and p.byID[p.selected]
+                local hr=q and q.id==r.heldQuestID and heldRewardRef(q,p.snapshot)
+                if not hr then
+                    closeTooltip(self)
+                    if not paintingRewards then p:PaintDetail() end
+                    return
+                end
+            end
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
             if r.link and GameTooltip.SetHyperlink then
                 GameTooltip:SetHyperlink(r.link)
@@ -364,7 +394,7 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
         f:SetScript("OnLeave",closeTooltip);f:SetScript("OnHide",closeTooltip)
         return f
     end
-    local function rewards(items,choice,budget)
+    local function rewards(items,choice,budget,heldQuestID)
         local entries={}
         for _,r in ipairs(items or {}) do if id(r[1]) and id(r[2]) then entries[#entries+1]=r end end
         if #entries==0 then return 0 end
@@ -376,8 +406,8 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
             local f=p.rewardSlots[p.rewardIndex] or rewardSlot();p.rewardSlots[p.rewardIndex]=f
             local name,icon,link,quality=itemInfo(r[1],budget)
             local previous=f.reward
-            if previous and previous.id~=r[1] then closeTooltip(f) end
-            f.reward={id=r[1],link=link,name=name}
+            if previous and (previous.id~=r[1] or previous.heldQuestID~=heldQuestID) then closeTooltip(f) end
+            f.reward={id=r[1],link=link,name=name,heldQuestID=heldQuestID}
             local col=(i-1)%cols;local row=math.floor((i-1)/cols)
             box(f,p.detailContent,col*(width+gap),p.detailY+row*46,width,42)
             box(f.icon,f,3,3,36,36);f.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
@@ -504,12 +534,12 @@ function AT.CreateLevelGuideLocalReview(parent,theme)
             line("02  QUEST REWARDS",colors.gold,true)
             local xp,xpLabel=rewardXP(n,s,q)
             line(xp~=nil and (xpLabel..": "..xp.." XP") or "XP reward unavailable",xp~=nil and colors.ink or colors.muted)
-            local r,d=rewardRef(n)
+            local r,d,heldQuestID=rewardRef(n,s,q)
             if r then
                 line(r[1]==71619 and "Quest item rewards" or ("Earlier item reward list ("..r[1]..") · may differ"),colors.muted)
                 if r[11] then line("Reward list is partial.",colors.muted) end
                 local budget={n=8}
-                local count=rewards(r[9],false,budget)+rewards(r[10],true,budget)
+                local count=rewards(r[9],false,budget,heldQuestID)+rewards(r[10],true,budget,heldQuestID)
                 if count==0 then line(r[11] and "Item reward list incomplete." or "No item rewards listed.",colors.muted) end
             else line("Item rewards unavailable.",colors.muted) end
             line(" ",colors.muted)

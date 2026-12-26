@@ -830,7 +830,10 @@ function Share.value(fn,...)
     if ordinary(result) then return result end
 end
 
-function Share.roster()
+-- Read members once per synchronous HUD paint. A reentrant roster
+-- event invalidates that snapshot. Share actions always read live data.
+Share.rosterRevision=0
+function Share.roster(keysOnly)
     local members={}
     if Share.value(IsInGroup)~=true or Share.value(IsInRaid)==true then return members end
     local n=Share.value(GetNumSubgroupMembers)
@@ -840,7 +843,7 @@ function Share.roster()
         local name=Share.value(GetUnitName,unit,true)
         if not is(name,"string") then name=Share.value(UnitName,unit) end
         if is(guid,"string") and is(name,"string") and name~="" then
-            members[#members+1]={unit=unit,guid=guid,name=name}
+            members[#members+1]=keysOnly and guid or {unit=unit,guid=guid,name=name}
         end
     end
     return members
@@ -1071,7 +1074,29 @@ local function refreshHighlights(inspectProgress)
             if not model.rows[qid] or model.rows[qid].complete then observedObjectives[qid]=nil end
         end
     end
-    local areas=call(AT.SampleQuestAreas,ids,previous) or {}
+    -- Taxi transit cannot provide a ground objective/turn-in proximity
+    -- receipt. Keep ordinary quest progress and navigation labels live,
+    -- but stop repeatedly projecting the entire held quest set beneath
+    -- a confirmed passenger. Do not treat an unknown taxi read as travel.
+    local taxi=call(UnitOnTaxi,"player")==true
+    local sample=AT.SampleQuestAreas
+    local pause=lifecycle.taxiAreaPause
+    local areas
+    if taxi then
+        if not pause or pause.owner~=AT.char or pause.db~=AT.db or pause.provider~=sample then
+            -- This visual proximity cache belongs to the HUD alone.
+            -- An empty sample retires the previous exact inside points
+            -- once, rather than keeping a stale preflight ground receipt.
+            local reset=call(sample,{}, {})
+            lifecycle.taxiAreaPause={owner=AT.char,db=AT.db,provider=sample,reset=is(reset,"table")}
+        end
+        areas={}
+    else
+        lifecycle.taxiAreaPause=nil
+        if pause and not pause.reset and pause.owner==AT.char and pause.db==AT.db
+            and pause.provider==sample then call(sample,{}, {}) end
+        areas=call(sample,ids,previous) or {}
+    end
     local changed=false
     for qid in pairs(ids) do
         local row=model.rows[qid]
@@ -1082,7 +1107,14 @@ local function refreshHighlights(inspectProgress)
         if not row or row.partyOnly or call(AT.IsQuestExcluded,qid)==true then
             area,watch=nil,nil
         elseif row.complete then
-            area,watch=area=="near" and "near" or nil,nil
+            area,watch=not taxi and area=="near" and "near" or nil,nil
+        elseif taxi then
+            -- Never carry a preflight nearby/inside/missed cue forward.
+            -- Native objective progress can still arrive from the party;
+            -- keep its ordinary same-zone receipt independently.
+            area=nil
+            if progress[qid] then watch=zone or true end
+            if watch and watch~=(zone or true) then watch=nil end
         elseif area=="inside" or area=="near" then
             if progress[qid] then watch=zone or true end
         elseif area=="outside" then
@@ -1099,7 +1131,12 @@ local function refreshHighlights(inspectProgress)
             if progress[qid] then watch=zone or true end
             if watch and watch~=(zone or true) then watch=nil end
         end
-        if area or watch then highlights[qid]={area=area,progress=watch,zone=zone,missed=missed}
+        if area or watch then
+            -- Ordinary identical visual state already owns this row.
+            -- Reuse it rather than allocating a replacement every poll.
+            if not old or old.area~=area or old.progress~=watch or old.zone~=zone or old.missed~=missed then
+                highlights[qid]={area=area,progress=watch,zone=zone,missed=missed}
+            end
         else highlights[qid]=nil end
         if area~=(old and old.area) or watch~=(old and old.progress) then changed=true end
     end
@@ -1361,7 +1398,10 @@ local function pushRefresh()
     local function run()
         if refreshPending~=token then return end
         refreshPending,initialPaintPending,lifecycle.timer=nil,nil,nil
-        if lifecycle.wants() then AT.RefreshQuestHUD() end
+        if lifecycle.wants() then
+            if token.verifyShare and token.verifyOwner==AT.char and token.verifyDB==AT.db then call(Share.refresh) end
+            AT.RefreshQuestHUD()
+        end
     end
     local new,after=C_Timer and C_Timer.NewTimer,C_Timer and C_Timer.After
     if not is(new,"function") and not is(after,"function") then run();return end
@@ -2133,6 +2173,104 @@ local function objectiveDropItem(qid,objective,label)
     return observedDropItem(qid,wanted) or call(AT.GetKnownQuestDropItem,qid,wanted)
 end
 AT.ResolveRankQuestObjectiveItem=objectiveDropItem
+-- Summon prerequisites are informational bag state, not native quest credit.
+-- Read only exact active quests and ordinary values. A consumed/missing item
+-- never proves a successful summon, and a group may activate shared events.
+lifecycle.summonObjectiveKeys={"objectiveID","objectiveId","itemID","itemId","objectID","objectId","monsterID","monsterId"}
+function lifecycle.summonObjectiveMatch(o,record,entity,kind,required,caption)
+    if not is(o,"table") or field(o,"type")~=kind then return end
+    local hasIdentity=false
+    for _,k in ipairs(lifecycle.summonObjectiveKeys) do
+        local v=o[k]
+        local applies=k=="objectiveID" or k=="objectiveId" or kind=="item" and (k=="itemID" or k=="itemId")
+            or kind=="monster" and (k=="monsterID" or k=="monsterId") or k=="objectID" or k=="objectId"
+        if applies then
+            local want=entity
+            if k=="objectiveID" or k=="objectiveId" then want=record end
+            if not ordinary(v) or v~=nil and want~=nil and v~=want then return end
+            if v~=nil and want~=nil then hasIdentity=true end
+        end
+    end
+    local need=field(o,"numRequired")
+    if need~=required then return end
+    if not hasIdentity then
+        local locale=call(GetLocale)
+        local name=kind=="item" and call(C_Item and C_Item.GetItemNameByID,entity) or nil
+        if not is(name,"string") or name=="" then
+            if not is(locale,"string") or locale~="enUS" and locale~="enGB" then return end
+            name=caption
+        end
+        local label=dropName(field(o,"text"))
+        if not is(label,"string") or not is(name,"string") then return end
+        label=label:lower()
+        name=name:lower()
+        if label~=name and (kind~="monster" or label~=name.." slain" and label~=name.." defeated" and label~=name.." killed" and label~="slay "..name and label~="slain "..name and label~="defeat "..name) then return end
+    end
+    local n,done=field(o,"numFulfilled"),field(o,"finished")
+    if not is(n,"number") or n<0 or n%1~=0 or n>need or not is(done,"boolean")
+        or done~=(n>=need) then return end
+    return true,done
+end
+
+function lifecycle.summonFindObjective(list,record,entity,kind,required,caption)
+    local found,done
+    for _,o in ipairs(list) do
+        local match,complete=lifecycle.summonObjectiveMatch(o,record,entity,kind,required,caption)
+        if match then
+            if found then return nil,nil,true end -- conflicting/duplicate native rows
+            found,done=true,complete
+        end
+    end
+    return found,done
+end
+
+function AT.GetRankQuestSummonItemLines(qid,list)
+    local step=id(qid) and AT.ForeverSummonItemSteps and AT.ForeverSummonItemSteps[qid]
+    if not step or not Q or not is(list,"table") then return end
+    local active=call(Q.IsOnQuest,qid)
+    if not is(active,"boolean") or not active then return end
+    local idx=call(Q.GetLogIndexForQuestID,qid)
+    local info=id(idx) and call(Q.GetInfo,idx)
+    if not is(info,"table") or field(info,"questID")~=qid or not lifecycle.supplementalToolStillActive(qid,info) then return end
+    local pending=false
+    for _,target in ipairs(step.targets) do
+        local found,done=lifecycle.summonFindObjective(list,unpack(target))
+        if not found then return end
+        if not done then pending=true end
+    end
+    if not pending then return end
+    local reader=C_Item and C_Item.GetItemCount or GetItemCount
+    if type(reader)~="function" then return end
+    local rows,allHeld={},true
+    for _,item in ipairs(step.items) do
+        local itemID,name,required,nativeRecord=unpack(item)
+        local count=call(reader,itemID,false,false,false,false)
+        if not is(count,"number") or count<0 or count>=math.huge or count%1~=0 then return end
+        local liveName=call(C_Item and C_Item.GetItemNameByID,itemID)
+        if is(liveName,"string") and liveName~="" then name=liveName end
+        local native,_,ambiguous=lifecycle.summonFindObjective(list,nativeRecord,itemID,"item",required,name)
+        if ambiguous or nativeRecord and not native then return end
+        if required>0 and count<required then
+            allHeld=false
+            local source=step.sources and step.sources[itemID]
+            if source then rows[#rows+1]="If not already used: "..source end
+        end
+        if required==0 then
+            rows[#rows+1]=("%s %d in bags · encounter item"):format(name,count)
+        elseif not native then
+            rows[#rows+1]=("%s %d/%d in bags · %s"):format(name,math.min(count,required),required,step.group and "group summon item" or "summon item")
+        end
+    end
+    if allHeld then
+        rows[#rows+1]="Summon: Listed items ready to use. "..step.action
+    elseif step.group then
+        rows[#rows+1]="Summon: A group member may activate the encounter. "..step.action
+    else
+        rows[#rows+1]="Summon: "..step.action.." If already used, finish the encounter; otherwise reacquire the missing items."
+    end
+    return rows
+end
+
 local function fmtDrop(value) return ("%d%%"):format(math.ceil(value-1e-10)) end
 
 local function observedRecord(item)
@@ -6019,7 +6157,7 @@ function lifecycle.readyQuestLogNote(row)
     return note
 end
 
-local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyState,landmarkHint)
+local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyState,landmarkHint,paintRoster,rosterRevision)
     local ready=row.complete and not row.partyOnly
     local list=not ready and not row.partyOnly and call(Q.GetQuestObjectives,row.id)
     local toolMerge=not ready and not row.partyOnly and lifecycle.rankVerifiedToolMerge[row.id]
@@ -6272,7 +6410,11 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     local missing,missingGUIDs,offered={}, {}, {}
     if showParty and not row.partyOnly and Share.value(Q.IsPushableQuest,row.id)==true then
         local uncertain
-        missing,uncertain,offered=Share.missing(row.id,Share.roster())
+        if not paintRoster or rosterRevision~=Share.rosterRevision then
+            rosterRevision=Share.rosterRevision
+            paintRoster=Share.roster()
+        end
+        missing,uncertain,offered=Share.missing(row.id,paintRoster)
         for _,member in ipairs(missing) do missingGUIDs[member.guid]=true end
         for _,member in ipairs(offered) do missingGUIDs[member.guid]=true end
     end
@@ -6616,6 +6758,11 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     if paintedCriterion and is(criteriaNote,"string") then add(criteriaNote,0,.56,.86,.83) end
     lifecycle.hideOpenedReceipts(b,lootLinks+1)
     if not ready and not row.partyOnly then
+        if not row.failed then
+            for _,line in ipairs(call(AT.GetRankQuestSummonItemLines,row.id,list) or {}) do
+                add(line,0,.56,.86,.83)
+            end
+        end
         local checklist=call(AT.GetRankQuestDungeonChecklist,row.id,list)
         if is(checklist,"string") then add(checklist,0,.56,.86,.83) end
         local missionStep=call(AT.GetRankQuestIncursionMissionStep,row.id,list)
@@ -6718,7 +6865,7 @@ local function renderObjectives(b,row,width,theme,hasItem,hasDetail,assemblyStat
     resetObjectiveMobButtons(b.objectiveMobIcons,iconsUsed+1)
     resetObjectiveMobButtons(b.objectiveMobHits,hitsUsed+1)
     local minimum=hasItem and 66 or (hasDetail and 49 or 30+offset)
-    return math.max(height+3,minimum)
+    return math.max(height+3,minimum),paintRoster,rosterRevision
 end
 
 local difficultyColors={
@@ -7973,6 +8120,7 @@ local function arrange(freshZoneLog)
     end
     drawTree("progress","In Progress",progress)
     drawTree("completed","Completed",completed)
+    local paintRoster,rosterRevision
     local feeView={maximum=0}
     lifecycle.feeView=feeView
     lifecycle.nativeReadyRewardPainted=nil
@@ -8162,7 +8310,10 @@ local function arrange(freshZoneLog)
                 lifecycle.hideOpenedReceipts(b)
                 for _,objective in ipairs(b.objectives) do objective:Hide();objective:SetText("") end
                 rowHeight=link and 66 or (detail and 49 or 30+offset)
-            else rowHeight=renderObjectives(b,q,width,a,link~=nil,detail~=nil,assemblyState,landmarkHint) end
+            else
+                rowHeight,paintRoster,rosterRevision=renderObjectives(b,q,width,a,link~=nil,detail~=nil,
+                    assemblyState,landmarkHint,paintRoster,rosterRevision)
+            end
             if #items>0 then rowHeight=math.max(rowHeight,64+(#items-1)*33) end
             b:SetSize(width,rowHeight)
             yOffset=yOffset+rowHeight+3
@@ -8247,6 +8398,10 @@ end
 -- (Gethe wow-ui-source 2b3f09328bec9bc7ccc08aa3a15090d0307d86ac).
 -- Only inspect explicit, ordinary module presence; never call GetContentsHeight,
 -- Update, Hide, Show or any aura/layout API on the shared parent/scenario.
+-- Keep property reads protected by call without allocating closures
+-- for every tracker module on every native presentation event.
+function lifecycle.stockProperty(frame,key) return frame[key] end
+function lifecycle.stockObject(v) return ordinary(v) and (type(v)=="table" or type(v)=="userdata") end
 function lifecycle.stockReadable(frame)
     if not ordinary(frame) or type(frame)~="table" and type(frame)~="userdata" then return false end
     local denied=call(frame.IsForbidden,frame)
@@ -8266,19 +8421,18 @@ function lifecycle.stockWindow()
     return true
 end
 function lifecycle.stockParentState(module,container)
-    local function object(v)return ordinary(v) and (type(v)=="table" or type(v)=="userdata") end
-    if not object(module) or not object(container) or not lifecycle.stockReadable(module) then return "cold" end
+    if not lifecycle.stockObject(module) or not lifecycle.stockObject(container) or not lifecycle.stockReadable(module) then return "cold" end
     local parent=call(module.GetParent,module)
-    local bound=call(function()return module.parentContainer end)
+    local bound=call(lifecycle.stockProperty,module,"parentContainer")
     -- The exact current native SetContainer updates both witnesses.
-    if object(parent) and parent~=container or object(bound) and bound~=container then return "foreign" end
-    if not object(parent) or not object(bound) or parent~=container or bound~=container then return "cold" end
+    if lifecycle.stockObject(parent) and parent~=container or lifecycle.stockObject(bound) and bound~=container then return "foreign" end
+    if not lifecycle.stockObject(parent) or not lifecycle.stockObject(bound) or parent~=container or bound~=container then return "cold" end
     return "current"
 end
 function lifecycle.stockMembership(container,questFrame)
     local ownership=lifecycle.stockParentState(questFrame,container)
     if ownership~="current" then return ownership end
-    local modules=call(function()return container.modules end)
+    local modules=call(lifecycle.stockProperty,container,"modules")
     if not is(modules,"table") then return "cold" end
     local seen,count,maxIndex,questCount={},0,0,0
     for key,module in pairs(modules) do
@@ -8295,7 +8449,7 @@ local function stockQuestOnlyHeader(container,questFrame,modules,count)
     local version,build=call(GetBuildInfo)
     if not (is(version,"string") and version=="1.60.1" and (is(build,"string") or is(build,"number"))
         and tonumber(build)==71619 and call(InCombatLockdown)==false) then return end
-    local header=call(function()return container.Header end)
+    local header=call(lifecycle.stockProperty,container,"Header")
     if not lifecycle.stockReadable(header) then return end
     local parent=call(header.GetParent,header)
     if not (ordinary(parent) and parent==container
@@ -8310,7 +8464,7 @@ local function stockQuestOnlyHeader(container,questFrame,modules,count)
             local shown=call(module.IsShown,module)
             -- Native ObjectiveTrackerModuleMixin:HasContents simply returns
             -- this ordinary field. Never invoke foreign native layout.
-            local has=call(function()return module.hasContents end)
+            local has=call(lifecycle.stockProperty,module,"hasContents")
             if not (is(shown,"boolean") and shown==false and is(has,"boolean") and has==false) then
                 return header,false
             end
@@ -8481,7 +8635,7 @@ function lifecycle.stockPass(questFrame,container,secretTracker,canChangeVisibil
         local header,questOnly=stockQuestOnlyHeader(container,questFrame,modules,count)
         local previous=lifecycle.stockObjectiveHeader
         if previous and previous~=header and lifecycle.stockReadable(previous) then
-            local rawHeader=call(function()return container.Header end)
+            local rawHeader=call(lifecycle.stockProperty,container,"Header")
             local parent=call(previous.GetParent,previous)
             if ordinary(rawHeader) and rawHeader and rawHeader~=previous
                 or ordinary(parent) and parent and parent~=container then
@@ -8657,7 +8811,14 @@ function lifecycle.sync()
             if accepted==nil then premature=true;return end
             if accepted and lifecycle.tickerTicket==ticket then
                 ticket.at=lifecycle.timerClock()
+                local owner,profile,hadModel=AT.char,AT.db,model~=nil
                 lifecycle.poll()
+                -- Only a real delivered existing HUD tick with a live
+                -- paint model can back a deferred Share Verify refresh.
+                if hadModel and owner==AT.char and profile==AT.db and lifecycle.wants()
+                    and not AT.db.questHUDCollapsed and lifecycle.tickerTicket==ticket then
+                    ticket.shareOwner,ticket.shareDB,ticket.shareAt=owner,profile,lifecycle.timerClock()
+                else ticket.shareOwner,ticket.shareDB,ticket.shareAt=nil,nil,nil end
             end
         end)
         local cancel=ok and ordinary(result) and call(function()return result and result.Cancel end)
@@ -8667,8 +8828,16 @@ function lifecycle.sync()
 end
 
 function AT.RefreshQuestHUD()
+    -- A manual repaint/collapse may park the recovery ticker before a
+    -- pending native timer actually runs. Settle only the matching receipt.
+    local verify=refreshPending
+    if verify and verify.verifyShare then
+        verify.verifyShare=nil
+        if lifecycle.wants() and verify.verifyOwner==AT.char and verify.verifyDB==AT.db then call(Share.refresh) end
+    end
     if AT.RefreshRankQuestItemsLifecycle then AT.RefreshRankQuestItemsLifecycle() end
     if not lifecycle.wants() or AT.db.questHUDCollapsed or AT.db.rankQuestDropRates==false then lifecycle.stopOpenedReceipts() end
+    if not lifecycle.wants() then lifecycle.taxiAreaPause=nil end
     if not lifecycle.wants() or AT.db.questHUDCollapsed then
         lifecycle.stopRankCombatArea()
         lifecycle.priorityRoster=nil
@@ -9327,16 +9496,35 @@ function AT.InitQuestHUD()
         if event=="CHAT_MSG_SYSTEM" or event=="UI_ERROR_MESSAGE" then
             Share.feedback(event=="CHAT_MSG_SYSTEM" and first or second);return
         end
+        local changedGroup
         if event=="GROUP_ROSTER_UPDATE" then
-            local key=Share.key(Share.roster())
+            Share.rosterRevision=Share.rosterRevision+1
+            local keys=Share.roster(true)
+            table.sort(keys)
+            local key=table.concat(keys,"|")
             if key~=Share.groupKey then
+                changedGroup=true
                 Share.groupKey=key;Share.pending={};Share.rejected={};Share.feedbackFor=nil
                 stopSharing("Sharing stopped because the party changed")
             end
         elseif event=="PLAYER_REGEN_DISABLED" or event=="PLAYER_ENTERING_WORLD" then
             Share.feedbackFor=nil;stopSharing("Sharing stopped because combat started or the instance changed")
         end
-        if event=="GROUP_ROSTER_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" then Share.refresh() end
+        if (event=="GROUP_ROSTER_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED") and Share.window and Share.window:IsShown() then
+            -- Update immediately on membership change. Otherwise fold
+            -- repeats into the existing HUD refresh, never a new timer.
+            local ticket,now=lifecycle.tickerTicket,lifecycle.timerClock()
+            local recovering=AT.char and lifecycle.wants() and not AT.db.questHUDCollapsed
+                and lifecycle.ticker and ticket and ticket.shareOwner==AT.char and ticket.shareDB==AT.db
+                and now and ticket.shareAt and now>=ticket.shareAt and now-ticket.shareAt<=2.8
+            if not changedGroup and recovering and refreshPending and not lifecycle.timerExpired(refreshPending) then
+                refreshPending.verifyShare=true
+                refreshPending.verifyOwner,refreshPending.verifyDB=AT.char,AT.db
+            else
+                if refreshPending then refreshPending.verifyShare=nil end
+                Share.refresh()
+            end
+        end
         if not AT.char then return end
         if event=="QUEST_TURNED_IN" and id(first) then call(AT.InvalidateZoneQuestProgress,first,true)
         elseif event=="PLAYER_ENTERING_WORLD" then call(AT.InvalidateZoneQuestProgress) end

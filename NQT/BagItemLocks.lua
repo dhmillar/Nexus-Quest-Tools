@@ -6,6 +6,7 @@ local armed,unsupported=setmetatable({},{__mode="k"}),setmetatable({},{__mode="k
 local driver, queued, syncBagWatcher
 local drafts=setmetatable({},{__mode="k"})
 local observedMode,ownershipEpoch=0,0
+local retirePending,watchAccepted,watchRetry=false,{},{}
 local lockTexture="Interface\\AddOns\\NQT\\ItemLockRed.tga"
 local observedFrames=setmetatable({},{__mode="k"})
 local observedCore=setmetatable({},{__mode="k"})
@@ -289,7 +290,7 @@ local function eachVisible(fn)
 end
 local function hideShield(shield)
     if GameTooltip and safe(GameTooltip.IsOwned,GameTooltip,shield)==true then GameTooltip:Hide() end
-    ownHide(shield)
+    return ownHide(shield)
 end
 local function linkGesture(mode)
     return mode>=2 and AT.CanOpenBagQuestLink
@@ -321,13 +322,23 @@ local function refreshButton(button,locking,linking,modified,db)
 end
 function AT.RefreshBagItemLocks()
     local mode=captureMode()
-    if syncBagWatcher then syncBagWatcher(mode) end
     local locking=mode%2==1
     local linking=linkGesture(mode)
     if not locking and not linking then
-        for _,row in pairs(armed) do hideShield(row.block);hideShield(row.toggle) end
+        local pending=false
+        for _,row in pairs(armed) do
+            local block=hideShield(row.block)
+            local toggle=hideShield(row.toggle)
+            if not block or not toggle then pending=true end
+        end
+        retirePending=pending
+        -- Preserve ordinary cleanup events until both owned native shields
+        -- are actually hidden. Never force protected state during combat.
+        if syncBagWatcher then syncBagWatcher(mode) end
         return
     end
+    retirePending=false
+    if syncBagWatcher then syncBagWatcher(mode) end
     local modified=locking and ctrl()
     local db=locking and locks() or {}
     if not modified and not linking and not next(db) and not next(armed) then return end
@@ -423,24 +434,46 @@ local function hookBags()
 end
 local watcherEvents={"BAG_OPEN","BAG_CLOSED","BAG_UPDATE","BAG_UPDATE_DELAYED",
     "MODIFIER_STATE_CHANGED","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","ADDON_LOADED"}
+local retirementEvents={PLAYER_REGEN_ENABLED=true,BAG_UPDATE_DELAYED=true,PLAYER_ENTERING_WORLD=true}
 syncBagWatcher=function(mode)
-    if not driver or observedMode==mode then return end
+    if not driver then return end
     local was=observedMode
-    observedMode=mode
-    ownershipEpoch=ownershipEpoch+1
-    cancelSoon()
-    if was==0 or mode==0 then
-        for _,event in ipairs(watcherEvents) do
-            safe(mode>0 and driver.RegisterEvent or driver.UnregisterEvent,driver,event)
+    if was~=mode then
+        observedMode=mode
+        ownershipEpoch=ownershipEpoch+1
+        cancelSoon()
+        if was==0 and mode>0 then hookBags() end
+    end
+    local getter=field(driver,"IsEventRegistered")
+    for _,event in ipairs(watcherEvents) do
+        local want=mode>0 or retirePending and retirementEvents[event]==true or false
+        local actual
+        if type(getter)=="function" then actual=safe(getter,driver,event) end
+        if actual==want or getter==nil and (watchAccepted[event]==true)==want then
+            watchAccepted[event]=want or nil;watchRetry[event]=nil
+        else
+            local now=safe(GetTime)
+            if type(now)~="number" or now<0 or now>=math.huge or now~=now then now=nil end
+            local retry=watchRetry[event]
+            if not retry or retry.want~=want or now and (not retry.at or now>=retry.at) then
+                local ok=accepted(field(driver,want and "RegisterEvent" or "UnregisterEvent"),driver,event)
+                if type(getter)=="function" then actual=safe(getter,driver,event) end
+                if actual==want or getter==nil and ok then
+                    watchAccepted[event]=want or nil;watchRetry[event]=nil
+                else watchRetry[event]={want=want,at=now and now+.5 or nil} end
+            end
         end
-        if mode>0 then hookBags() end
     end
 end
 function AT.InitBagItemLocks()
     if driver or not CreateFrame then return end
     driver=CreateFrame("Frame")
     driver:SetScript("OnEvent",function(_,event,key)
-        if captureMode()==0 then return end
+        if captureMode()==0 then
+            if observedMode>0 or retirePending and retirementEvents[event] then AT.RefreshBagItemLocks()
+            else syncBagWatcher(0) end
+            return
+        end
         if event=="MODIFIER_STATE_CHANGED" then
             if not clean(key) or type(key)~="string" or not (key:find("CTRL",1,true) or key:find("ALT",1,true) or key:find("SHIFT",1,true)) then return end
         elseif event~="BAG_UPDATE" and event~="BAG_UPDATE_DELAYED" and event~="BAG_CLOSED" then

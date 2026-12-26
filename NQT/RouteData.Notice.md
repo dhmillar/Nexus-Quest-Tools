@@ -564,3 +564,282 @@ attributed codec source directory; neither Python script runs in-game:
 Load this small data module after `NQTDBZephrasTransit71542.lua` and before
 runtime readers; do not replace the strict graph or add a second topology.
 The original source and derived mask retain GPL-3.0-or-later attribution.
+
+## Gol'dir event-floor approach (71619 only)
+
+Current Forever quest 503 has exact two-objective records: item 3704
+(objective 380595) and AreaTrigger 178 (objective 385481), both count 1.
+Data from [Efficient Games](https://efficient.games), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), filtered exact
+IDs from [current 71619 quest export pinned d342e7ac](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/quests.enUS.json)
+(SHA-256 `9dd84094ea7ad4b9d9e1ab779e3b4811ce177de8e8ce80f1652b0bf6a928df9b`).
+The [71619 AreaTrigger CSV](https://wago.tools/db2/AreaTrigger/csv?build=1.60.1.71619)
+(SHA-256 `c42305d819d250a0003159458f458c17f0720ae1561194fdc1283d7e530f8a8e`)
+records a world-0 unphased sphere of radius 5 at
+(683.77099609375, -912.14398193359, 174.5). The
+[71619 UiMapAssignment CSV](https://wago.tools/db2/UiMapAssignment/csv?build=1.60.1.71619)
+(SHA-256 `79267e8be8034e47daab14350411b3acc0b1f64e86efc9d821a217497254ca0a`)
+records outdoor chart 1416 (assignment 46726). The current
+[Forever quest entry](https://questing.wiki/wow-forever/quests/503/)
+corroborates Horde eligibility and the Alterac Mountains task; historical
+comments on [Wowhead's Forever quest entry](https://www.wowhead.com/forever/quest=503/goldir)
+corroborate the inn's upper floor, not current terrain geometry.
+
+The exact shipped current mainland layer graph's marker cell (2095,823)
+has three coincident surfaces at z172, z158 and z165. Only one represented
+nonblocked source stand in the surrounding 3-by-3 cells is within the
+existing radius-minus-one safety margin: layer 0 at (2096,823),
+(684.7636815920396, -914.6144278606964, z172), separation 3.652 yards.
+The marker-cell upper stand is 4.101 yards from the trigger. This exception
+is bound to that exact source stand, not a broader range or arbitrary
+nearby floor. Runtime revalidates the entire small sphere, true native
+quest owner and exact selected event after the key objective is complete,
+Horde faction and current build; wrong, incomplete or opaque objectives,
+different owners and unrelated marker locations cannot authorize it.
+The special floor scope applies only inside this event sphere, so the
+separate key objective and other native markers outside the sphere keep
+their existing ordinary routing behavior.
+
+No geometry or crossing edge is added. The source solver still requires
+reciprocal edges and current faction policy. Its 111.500-yard offline
+demonstration has 13 nodes including four existing source-advisory edges;
+these are not independently verified live walking edges. No trigger credit,
+NPC interaction, guaranteed walkability, or live-client test is inferred.
+
+## Dun Algaz event-floor route (71619 only)
+
+Current Forever quest 455 records three exact objectives: kill 8 creature
+2103 (objective 380271), kill 6 creature 2102 (objective 380272), and
+AreaTrigger 175 (objective 385480, count 1). Data from
+[Efficient Games](https://efficient.games), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), filtered IDs
+from the same pinned 71619 quest export (SHA-256
+`9dd84094ea7ad4b9d9e1ab779e3b4811ce177de8e8ce80f1652b0bf6a928df9b`).
+The same exact [AreaTrigger CSV](https://wago.tools/db2/AreaTrigger/csv?build=1.60.1.71619)
+records an unphased world-0 sphere of radius 20 centered at
+(-4086.3601074219, -2610.9499511719, 46.01430130005). The exact chart
+assignment is Wetlands 1437; Loch Modan 1432 is used for the independent
+cross-chart source approach. The [Forever quest entry](https://questing.wiki/wow-forever/quests/455/)
+corroborates the Alliance quest and traversal objective.
+
+The existing exact mainland source marker cell (1496,609) has two
+represented exterior surfaces, Z44 and Z60. Both are physically within
+the event sphere, but only Z44 lies within the existing explicit-source
+height tolerance of 3 yards from the trigger center. The other surface
+is nearly 14 yards above the trigger. This named event binding applies
+the existing source-height rule and radius-minus-one physical sphere
+margin; it does not alter any general graph threshold. If the current
+native marker reaches a cell with two eligible source surfaces, the
+binding refuses to choose one. No graph node or connection is added.
+
+Only the true native held Alliance quest with both exact kill rows
+positively complete and its unfinished native event marker inside the
+signed sphere can authorize the binding. Kill markers elsewhere or
+inside the sphere before kill completion retain the previous ordinary
+routing behavior. The original quest marker, owner and native credit are
+not changed. Exact source demo from Wetlands node (1496,597,layer0)
+walks 98.450 yards to (1496,609,layer0,z44), all 12 edges signed reciprocal
+and nonadvisory. A separate exact terrain source approach from Loch Modan
+node (1421,595,layer0) is 1,260.174 yards across 143 nodes, 81 cave nodes,
+57 existing source-advisory edges. An offline mock native chart change
+through the overlapping source chart bounds preserves all 143 trims of
+the same path. Neither a live chart boundary, all walking edges, nor
+server event credit is claimed from this offline demonstration.
+
+## Emberstrife's Den native item objective (71619 only)
+
+Exact current Forever quest 4743 (Seal of Ascension) contains one item
+objective, item 12324 / objective 383672, required count 1. The current
+quest record names Emberstrife in Dustwallow Marsh, and current quest
+6570 explicitly identifies Emberstrife's Den. The separate
+[Forever quest entry](https://questing.wiki/wow-forever/quests/4743/)
+corroborates availability to both factions.
+
+Data from [Efficient Games](https://efficient.games), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), filtered
+factual IDs and coordinate observations from the pinned 71619 exports
+at commit `d342e7acbd9e20495b244eaaf2feb331f4a72f53`:
+[quests.enUS.json](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/quests.enUS.json)
+(SHA-256 `9dd84094ea7ad4b9d9e1ab779e3b4811ce177de8e8ce80f1652b0bf6a928df9b`);
+[creatures.json](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/creatures.json)
+(SHA-256 `fad4d6c9b24d68b4833362592c1dd6b004ffdcee0ea1c65df80670a8b089a62f`);
+[objectives.json](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/objectives.json)
+(SHA-256 `862d4c0dc17cfdfff8202d3c545a3b46ba804ed538f49618104f2b38509c43de`).
+The creature export records one observation/death of NPC 10321
+at native chart 1445 (.5693,.8733), world (-5089.7,-3964).
+The objective export records one item-gain position at
+(.5714,.8698), world (-5077.7,-3974.7). Neither observation is
+a measured spawn point, loot-table drop rate, or Z coordinate.
+
+The unchanged exact 71619 UiMapAssignment export maps chart 1445
+to mainland world 1. Current terrain at the actor marker cell
+(968,641) has a unique cave surface Z40 and coincident mountain
+surfaces Z212 and Z216. The rounding-adjacent (968,640) cell has
+one cave surface Z40 and mountain surface Z236. The gain marker
+cell (970,639) has one cave surface Z38 and mountain surfaces
+Z224, Z226 and Z233. The actual selected native marker must match one
+of those two documented coordinate receipts under the existing
+rounded-coordinate tolerance and the current exact held singleton
+quest objective. The binding does not generate a destination or select
+a cave floor where multiple eligible floors exist. Optional native
+objective/item IDs may be absent only when the exact current singleton
+native shape independently matches, and any supplied contradictory
+ID, wrong phase, build, owner or faction change revokes this path.
+
+The exact source graph supplies the existing walking geometry.
+Offline demos from exterior source node (984,661,layer0) give a
+353.011-yard route to actor marker cell (968,641,layer0,z40) for
+both factions, and a 330.408-yard route to the gain-marker cell
+(970,639,layer0,z38). These source chains contain 17 and 15 existing
+advisory edges respectively. The renderer retains their existing
+advisory styling; those edges are not independently verified live
+walkability. No NPC interaction, item use, loot, credit, or live
+game-client result is claimed.
+
+### Exact held starter-cave item objective identity (71619)
+
+The existing Goldtooth (#87, Alliance) and Supervisor Fizsprocket
+(#765, Horde) coordinate receipts and terrain topology are unchanged.
+The pinned Efficient Games current-build quest export cited above
+contains singleton item objectives 380146/item 981 and 380482/item
+4819 respectively, quantity one, and the matching quest titles. The
+item names and faction context are corroborated by the public Forever
+[Goldtooth](https://www.wowhead.com/forever/quest=87/goldtooth),
+[Bernice's Necklace](https://www.wowhead.com/forever/item=981/bernices-necklace),
+[Supervisor Fizsprocket](https://www.wowhead.com/forever/quest=765/supervisor-fizsprocket),
+and [Fizsprocket's Clipboard](https://guide.wow4ever.se/en/items/4819)
+entries. No current item-table export or additional coordinates are
+claimed here.
+
+The native generated QuestLogDocumentation.lua interface defines the
+QuestObjectiveInfo structure with mandatory text, type, finished,
+numFulfilled and numRequired, and optional objectiveType: it does not
+require an itemID or objectiveID. CreatureInfoDocumentation.lua
+identifies the native class token and class ID. For those two exact
+current quests only, a stock row missing both ID fields can match the
+already supported cave receipt when the ordinary English native item
+caption, zero-of-one incomplete objective, held quest identity, faction,
+class token and class ID are consistent. Conflicting supplied IDs or
+opaque evidence, additional objectives or completed credit do not
+qualify. Earlier explicit-ID route support remains unchanged. This
+changes identity evidence only, not layer selection, terrain, or route
+rendering; ambiguous cave floors remain unknown.
+
+### Ordered native three-item cave objectives (71619)
+
+The existing three Venture Co. Mine objective boxes (#98424) and
+Stormrage Barrow Den relic boxes (#98342, #98396, #98404) are unchanged.
+The pinned current quest export cited above supplies exactly three
+ordered storage slots (0, 1, 2), one item per slot. Fizsprocket's Notes
+requires items 281035/281036/281037, objectives 477614/477615/477616.
+The three Cat Spirit variants require items 280502/280679/280680 with
+objective IDs 477441/477497/477498, 477548/477549/477550, and
+477555/477556/477557 respectively.
+
+The exact English captions are corroborated by the public Forever
+[Shredder Operation Instructions](https://www.foreverdb.app/en/forever/items/281035/shredder-operation-instructions),
+[Barrens Operations Best Practices](https://questing.wiki/wow-forever/items/281036/),
+[One "Gerenzo", of Stonetalon](https://wow-forever.gg/db/quests/98424-fizsprocket-s-notes/),
+[Relic of the Fang](https://www.wowhead.com/forever/item=280502/relic-of-the-fang),
+[Relic of the Claw](https://wow-forever.gg/db/items/280679-relic-of-the-claw/),
+and [Relic of the Silent Shadow](https://foreverquestlog.com/items/280680/)
+entries. The three-item current packet is authoritative over the
+prelaunch four-item quest listing. The Notes packet's Horde race mask
+and the Cat Spirit variants' race masks/category 263 are corroborated
+by the public [Druid class quest list](https://db.icy-veins.com/wow-forever/quests/categories/druid/),
+[Forever class quest entries](https://foreverquestlog.com/items/280680/),
+and [Blizzard's faction/race information](https://news.blizzard.com/en-us/article/24302071/wow-forever-meet-the-new-skyborne).
+The native Skyborne race identifiers (95/96, corresponding to mask
+bits 32/33) are consistent with existing shipped Forever race mapping
+and [Forever client race-record analysis](https://daybreakforever.com/discoveries/world).
+
+When the selected native receipt's own row omits both ordinary ID
+fields, the complete ordered three-row snapshot must match the exact
+captions, item type, zero/one credit, quantity, any supplied optional
+IDs, held title, race/faction, and applicable Druid class identity.
+Completed non-target rows are accepted only with consistent one-of-one
+credit; a completed target row cannot use another row's unfinished
+credit. No extra, duplicate, reordered or contradictory stock rows
+qualify. Already supported explicit-ID behavior remains unchanged.
+Native race and class identity are cross-checked with their ordinary
+catalogue data, and only the existing uniquely resolved cave floor
+can be authorized. The patch adds no destinations, map points,
+terrain links, movement or interaction automation.
+
+### Badlands Uldaman excavation chest objectives (71619)
+
+Two additional source-backed native objective floor receipts cover
+Solution to Doom (#709, both factions) and Reclaimed Treasures (#1360,
+Alliance). The pinned current quest export identifies respectively
+one Tablet of Ryun'eh (item 4631, objective 380371) and one Krom
+Stoutarm's Treasure (item 8027, objective 381404). The ordinary held
+quest title and current English item caption must match even when
+native optional item/objective IDs are supplied. The public Forever
+[Solution to Doom](https://www.wowhead.com/forever/quest=709/solution-to-doom)
+and [Reclaimed Treasures](https://warcrafthub.com/forever/quest/1360-reclaimed-treasures)
+entries independently identify the exterior excavation chests, with
+the latter in the North Common Hall (not the separate Horde quest).
+
+Data from [Efficient Games](https://efficient.games), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), factual
+object/item IDs and coordinate observations filtered from pinned
+71619 commit `d342e7acbd9e20495b244eaaf2feb331f4a72f53`:
+[object_details.enUS.json](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/object_details.enUS.json)
+(Git blob `321e27123c27b09b89f22372566491ada5ed00b0`) directly
+identifies Ancient Chest 126260 containing item 4631 and Krom
+Stoutarm's Chest 124389 containing item 8027.
+[loot.json](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/loot.json)
+(Git blob `83d57d507e6ab3914f6bb3ea10280468f94337c8`) separately
+records one matching loot window for each object, at native Badlands
+chart 1418 (.3925,.1855), world (-6197.2,-3055.4) and
+(.3556,.2344), world (-6278.3,-2963.8) respectively. The exact
+71619 objectives.json item gain records cited above independently
+agree at those coordinates. These are observed loot-window and
+item-gain positions, not exact static spawn measurements or a
+drop-rate claim. The current native marker must itself match the
+corresponding observed receipt within existing coordinate tolerance.
+
+The unchanged exact source graph resolves current receipt cell
+(1231,554) to one cave surface Z214 and coincident surface Z408;
+cell (1221,565) resolves to one cave surface Z224 and surface Z412.
+Adjacent unrelated cells containing two cave floors remain ambiguous.
+The binding requires exact current native objective evidence,
+ordinary held quest and English caption, correct faction and class
+identity, one incomplete item objective (0/1), and no contradictory
+supplied IDs. It does not select the higher terrain, generate a
+destination, extend the terrain graph or permit automatic movement.
+
+
+### Darkmist Cavern — Jarl Needs Eyes
+
+Data from [Efficient Games](https://efficient.games), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), filtered
+factual quest/item IDs, quest-bound loot and coordinate observations
+from pinned Forever build 71619 commit
+`d342e7acbd9e20495b244eaaf2feb331f4a72f53`:
+[quests.enUS.json](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/quests.enUS.json),
+[loot.json](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/loot.json)
+(Git blob `83d57d507e6ab3914f6bb3ea10280468f94337c8`),
+[creatures.json](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/creatures.json)
+and [objectives.json](https://github.com/JIVESCORP/eg-link-output-wowf/blob/d342e7acbd9e20495b244eaaf2feb331f4a72f53/data/wowf/1.60.1.71619/objectives.json).
+Quest 1206 has one 40-eye collection objective (item 5884,
+objective 381381). Current loot windows from Darkmist Lurker 4377
+and Silkspinner 4379 and the current objective-gain position agree
+at Dustwallow Marsh chart 1445 (.3294,.2266), world 1
+(-2826.5,-2704.2). The [Darkmist Lurker reference](https://warcraft.wiki.gg/wiki/Darkmist_Lurker)
+locates this creature in Darkmist Cavern; its Classic/Forever
+location is independent of the exact current coordinate observation.
+The existing dry layered terrain graph at the projected marker cell
+(1252,799) includes surface elevations 54 and 59 yards and a unique
+cave elevation 39 yards. The specific qualifying cave node is
+(1252,799,layer 1,Z39); other cave/surface cells are not inferred.
+Two independent actual connected nonadvisory paths from nearby
+surface positions reach this node via existing terrain edges,
+with no generated link. The binding is restricted to the exact
+current native observed marker, ordinary held quest/title and
+English item caption, positive ordinary class and either faction,
+and the unfinished singleton item count 0–39/40 with no contradictory
+supplied IDs. It preserves the ordinary policy at the other exterior
+loot locations and all unrelated catalog/marker coordinates. It
+does not claim these observations are exhaustive spawn locations,
+predict drop rates, create a new destination, or permit movement.

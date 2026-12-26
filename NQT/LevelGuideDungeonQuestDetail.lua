@@ -260,9 +260,11 @@ function AT.GetDungeonDossierProgressBadge(q,phase,captionText,place,result)
     return "Progress unknown"
 end
 local function displayProgress(node,scoped,status)
+    -- The chain may be redrawn while a different step has focus.
+    -- A stale Quest Search snapshot cannot overrule the dossier check.
+    if status=="Current phase not verified" then return "In log · Quest progress unavailable" end
     if get(scoped,"held")==true then
         if status=="Ready to turn in" then return "Held · Ready to turn in"
-        elseif status=="Current phase not verified" then return "In log · Quest progress unavailable"
         elseif status=="Failed" or status=="Quest failed" then return "Held · Failed"
         elseif status=="In log · unavailable" or status=="Unavailable" then return "Held · Unavailable" end
         return "Held · In progress"
@@ -675,8 +677,13 @@ local function selectedRootPhaseUnknown(q,result,who)
     local complete=call(Q.IsComplete,quest)
     local indexed=get(row,"isComplete")
     local ready=native==true or native==1 or complete==true or complete==1 or indexed==true or indexed==1
-    return get(q,"status")=="Turn in" and not ready and (native==false or native==0)
-        or get(q,"status")=="In log" and ready
+    -- A missing answer is not evidence that the previously observed
+    -- turn-in is still actionable. Keep the existing positive witnesses
+    -- and the separately verified partial-objective overrides above.
+    if get(q,"status")=="Turn in" then return not ready end
+    local incomplete=native==false or native==0 or complete==false or complete==0
+        or indexed==false or indexed==0
+    return ready or not incomplete
 end
 
 function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,review,earnedPage)
@@ -817,7 +824,10 @@ function AT.GetLevelGuideDungeonQuestDossier(cache,q,place,result,live,focus,rev
             if #candidates>0 and #candidates<=12 then earned={page=page,candidates=candidates,amounts={}} end
         end
     end
-    local xp=rootPhaseUnknown and "XP not rechecked" or AT.GetDungeonDossierXP(node,cache,earned)
+    -- A linked held step can lose its current phase independently of
+    -- the selected root. Do not attach cached XP to an unverified step.
+    local xp=(rootPhaseUnknown or phase and phase.phase=="unknown") and "XP not rechecked"
+        or AT.GetDungeonDossierXP(node,cache,earned)
     local chainEarned=earned and earned.amounts
     if chainEarned then
         for k,amount in pairs(chainEarned) do chainEarned[k]=showXP(amount).." XP earned" end

@@ -2756,6 +2756,36 @@ function AT.GetRankQuestSeaLionAssembly(qid,list)
     if not pos(qid) or (qid~=30 and qid~=272) or not english()
         or not public(list,"table") or #list~=1 then return end
     local build,version=cohortClientBuild()
+    local currentOK,currentVersion,currentRaw=pcall(GetBuildInfo)
+    local currentBuild=currentOK and (public(currentRaw,"string") or public(currentRaw,"number")) and tonumber(currentRaw)
+    if currentBuild==71619 and public(currentVersion,"string") and currentVersion=="1.60.1" then
+        -- Current live phase is shared with the passive map, including the
+        -- two distinct source-backed half areas and exact native held row.
+        local state=value(AT.ReadSeaLionObjectivePhase,qid)
+        if not public(state,"table") then return end
+        local phase=state.phase
+        if phase=="turn-in" then return {hint="Pendant assembled. Bring it to Dendrite Starblaze in Nighthaven, Moonglade."} end
+        if phase=="pending" then return {hint="Check that the assembled Pendant of the Sea Lion is in your bags."} end
+        if phase=="search" then
+            if not state.agility and not state.endurance then
+                return {hint="Find the Agility half in "..state.agilityZone.." and the Endurance half in "..state.enduranceZone..". Search underwater."}
+            elseif not state.agility then
+                return {hint="Find the Agility half underwater in "..state.agilityZone.."."}
+            elseif not state.endurance then
+                return {hint="Find the Endurance half underwater in "..state.enduranceZone.."."}
+            end
+            return
+        end
+        if phase~="shrine" then return end
+        local result={hint="Both halves are in your bags. Combine them at the Shrine of Remulos in Moonglade."}
+        if value(C_Map and C_Map.GetBestMapForUnit,"player")~=1450 then return result end
+        local getSpell=C_Item and C_Item.GetItemSpell or GetItemSpell
+        if type(getSpell)~="function" then return result end
+        local ok,_,spell=pcall(getSpell,15883)
+        if ok and pos(spell) and spell==19720 then result.tiles={15883}
+        elseif ok and public(spell,"nil") then result.requests={15883} end
+        return result
+    end
     if not public(version,"string") or version~="1.60.1"
         or (build~=71139 and build~=71309 and build~=71346) then return end
     local faction= qid==30 and "Horde" or "Alliance"
@@ -7012,9 +7042,249 @@ local function admitRiteRows(qid,p,list,catalog)
     end
     if n==#shape then return shown end
 end
+-- Exact 71619 current Efficient Games quest identities/objective vectors.
+-- The earlier 71346 text and manual-rite shapes are reused only when the
+-- raw current quest matches every native criterion and catalog field.
+-- No entries are inferred for absent current captures. Read-only hints.
+local currentClassRites71619={
+    [28]={{16,16,0,0,"0000000200000020",4,1.0,0,"Trial of the Lake"},{}},
+    [29]={{16,16,0,0,"0000000100000008",4,1.0,0,"Trial of the Lake"},{}},
+    [63]={{20,23,0,0,"aa2aaaaa4e0ab3b2",4,1.0,0,"Call of Water"},{{2,7812,1},{2,7811,1}}},
+    [1471]={{10,10,0,0,"ffffffffffffffff",4,1.0,0,"The Binding"},{{3,0,1},{2,6284,1}}},
+    [1474]={{20,20,0,0,"ffffffffffffffff",5,1.0,0,"The Binding"},{{3,0,1},{2,6286,1}}},
+    [1513]={{20,20,0,0,"ffffffffffffffff",4,1.0,0,"The Binding"},{{3,0,1},{2,6626,1}}},
+    [1517]={{4,4,0,0,"ffffffffffffffff",4,1.0,0,"Call of Earth"},{}},
+    [1520]={{4,4,0,0,"ffffffffffffffff",3,1.0,0,"Call of Earth"},{}},
+    [1525]={{10,12,0,0,"aa2aaaaa4e0ab3b2",5,1.0,0,"Call of Fire"},{{2,5026,1},{2,6652,1}}},
+    [1526]={{10,13,0,0,"aa2aaaaa4e0ab3b2",6,1.0,0,"Call of Fire"},{{2,6653,1},{2,6655,1}}},
+    [1534]={{20,23,0,0,"aa2aaaaa4e0ab3b2",4,1.0,0,"Call of Water"},{{2,7770,1}}},
+    [1535]={{20,22,0,0,"aa2aaaaa4e0ab3b2",3,1.0,0,"Call of Water"},{{2,7769,1}}},
+    [1536]={{20,22,0,0,"aa2aaaaa4e0ab3b2",4,1.0,0,"Call of Water"},{{2,7771,1}}},
+    [1739]={{20,20,0,0,"ffffffffffffffff",4,1.0,0,"The Binding"},{{3,0,1},{2,6913,1}}},
+    [1795]={{30,30,0,0,"ffffffffffffffff",5,1.0,0,"The Binding"},{{3,0,1},{2,6999,1}}},
+    [65603]={{20,20,0,0,"ffffffffffffffff",4,1.0,0,"The Binding"},{{3,0,1},{2,190186,1}}},
+    [94374]={{4,4,0,0,"ffffffffffffffff",4,1.0,0,"Call of Earth"},{}},
+    [94466]={{10,14,0,0,"ffffffffffffffff",5,1.0,0,"Call of Fire"},{{2,5026,1},{2,6652,1}}},
+    [94467]={{10,14,0,0,"55155555b1354c4d",6,1.0,0,"Call of Fire"},{{2,6653,1},{2,6655,1}}},
+    [94494]={{20,20,0,0,"55155555b1354c4d",3,1.0,0,"Call of Water"},{}},
+    [94495]={{20,22,0,0,"55155555b1354c4d",2,1.0,0,"Call of Water"},{}},
+    [94499]={{20,22,0,0,"55155555b1354c4d",4,1.0,0,"Call of Water"},{{2,265748,1}}},
+    [94500]={{20,23,0,0,"55155555b1354c4d",4,1.0,0,"Call of Water"},{{2,265773,1}}},
+    [94502]={{20,23,0,0,"55155555b1354c4d",4,1.0,0,"Call of Water"},{{2,7812,1},{2,7811,1}}},
+    [96243]={{4,4,0,0,"55155555b1354c4d",3,1.0,0,"Call of Earth"},{}},
+    [97245]={{10,10,0,0,"0000000200000000",5,1.0,0,"Call of Fire"},{{2,277269,1}}},
+    [98517]={{10,10,0,0,"0000000200000000",3,1.0,0,"Call of Fire"},{}},
+}
+-- Exact 71139 captures for current QuestV2 IDs absent from the sampled
+-- 71619 raw list. Current Forever quest facts independently corroborate
+-- identities. These rows still require the exact current live held
+-- native objective shape and actor class/faction; no new offer authority.
+local retainedClassRites71619={
+    [65597]={{20,20,0,0,"ffffffffffffffff",5,1.0,0,"The Binding"},{{3,0,1},{2,190181,1}}},
+    [94449]={{10,10,0,0,"55155555b1354c4d",3,1.0,0,"Call of Fire"},{}},
+    [94789]={{30,30,0,0,"55155555b1354c4d",5,1.0,0,"Call of Air"},{}},
+}
+local function currentClassRiteState(qid,allowReady)
+    local p=classRites[qid]
+    local proof=currentClassRites71619[qid] or retainedClassRites71619[qid]
+    if not p or not proof or not english() or value(AT.IsQuestExcluded,qid)==true then return end
+    local ok,v,b=pcall(GetBuildInfo)
+    if not ok or not public(v,"string") or v~="1.60.1"
+        or not (public(b,"number") or public(b,"string")) or tonumber(b)~=71619 then return end
+    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
+    if not public(d,"table") then return end
+    for i=1,9 do if d[i]~=proof[1][i] then return end end
+    if not public(d[10],"table") or #d[10]~=#proof[2] then return end
+    for i,r in ipairs(proof[2])do
+        local row=d[10][i]
+        if not public(row,"table") or #row~=3 then return end
+        for j=1,3 do if row[j]~=r[j] then return end end
+    end
+    local Q=C_QuestLog
+    if not Q or value(Q.IsOnQuest,qid)~=true or value(Q.GetTitleForQuestID,qid)~=p[1] then return end
+    local ready=value(Q.ReadyForTurnIn,qid)
+    local readyNow=ready==true or ready==1
+    local open=ready==false or ready==0
+    local mapReady=allowReady and (p[6]=="empty" or qid==63 or qid==94502)
+    if not open and not (mapReady and readyNow) then return end
+    if mapReady then
+        local complete=value(Q.IsComplete,qid)
+        if readyNow and complete~=true and complete~=1
+            or open and complete~=false and complete~=0 then return end
+    end
+    for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"})do
+        local state=value(Q[key],qid)
+        if state~=false and state~=0 then return end
+    end
+    local indexed=value(Q.GetLogIndexForQuestID,qid)
+    local info=pos(indexed) and value(Q.GetInfo,indexed)
+    if not public(info,"table") or not public(info.questID,"number") or info.questID~=qid
+        or not public(info.title,"string") or info.title~=p[1]
+        or not public(info.level,"number") or info.level~=d[2]
+        or not public(info.isHeader,"boolean") or info.isHeader~=false
+        or not public(info.isHidden,"boolean") or info.isHidden~=false
+        or not (public(info.isComplete,"nil") or public(info.isComplete,"boolean") or public(info.isComplete,"number"))
+        or not readyNow and (info.isComplete==true or info.isComplete==1) then return end
+    if readyNow and info.isComplete~=true and info.isComplete~=1 then return end
+    local side=value(UnitFactionGroup,"player")
+    side=side=="Alliance" and 1 or side=="Horde" and 2
+    if not side or p[5]~=0 and p[5]~=side or type(UnitClass)~="function" or type(UnitRace)~="function" then return end
+    local c,_,_,class=pcall(UnitClass,"player")
+    local r,_,_,race=pcall(UnitRace,"player")
+    if not c or not pos(class) or class~=p[4] or not r or not pos(race)
+        or (race>64 and race~=95 and race~=96)
+        or value(AT.QuestCatalogRaceAllows,p[3],race,side)~=true then return end
+    local list=value(Q.GetQuestObjectives,qid)
+    if not public(list,"table") then return end
+    local done=admitRiteRows(qid,p,list,d[10])
+    if done then
+        if readyNow and p[6]=="brazier" then
+            for i=1,#p[8] do if done[i]~=true then return end end
+        end
+        return p,done
+    end
+end
+
+-- The current map pass can consume this read-only, already native-held
+-- state without using an old caption or a catalog offer as authority.
+function AT.GetCurrentClassRiteState(qid)
+    local p,done=currentClassRiteState(qid)
+    if p then return {quest=qid,mode=p[6],phaseIndex=p[7],done=done} end
+end
+
+-- Passive current Forever class-ritual sites. Only exact live-held signed
+-- identities are admitted; no route geometry or spawn/offer authority.
+local riteMapSites71619={
+    [1417]={
+        {94789,{{0.598,0.276,"turn-in","Veyric Thunderhame · Northern ridge","contact"}}},
+    },
+    [1411]={
+        {1517,{{0.44,0.762,"shrine","Spirit Rock · Earth Sapta ritual area","empty"}}},
+        {1525,{{0.526,0.264,"search","Burning Blade cave area · Reagent Pouch","missing2"}}},
+        {1526,{{0.387,0.583,"search","Fire shrine summit · Manifestation area","missing2"},{0.39,0.582,"shrine","Brazier of Dormant Flame · Light torch","done2-missing1"}}},
+    },
+    [1412]={
+        {1520,{{0.518,0.802,"shrine","Kodo Rock · Earth Sapta ritual area","empty"}}},
+    },
+    [1413]={
+        {1525,{{0.544,0.246,"search","Razormane spellcaster area · Fire Tar","missing1"}}},
+        {1535,{{0.442,0.7689,"shrine","Pond below Brine’s hut · Fill brown waterskin","missing1"}}},
+        {1795,{{0.626,0.352,"shrine","Greater Summoning Circle · Wait for Strahad","missing1"}}},
+    },
+    [1421]={
+        {63,{{0.383,0.446,"search","Everfount ritual area · Defeat manifestation","missing1"},{0.383,0.446,"shrine","Brazier of Everfount · Offer bracers and water","done1"}}},
+    },
+    [1424]={
+        {1536,{{0.622,0.208,"shrine","Tarren Mill well · Fill red waterskin","missing1"}}},
+    },
+    [1426]={
+        {94449,{{0.876,0.437,"search","Bruegs Kindleborn cave · Reported contact area","contact"},{0.864,0.473,"search","Mountain path toward Bruegs · Reported approach","contact"}}},
+        {94374,{{0.248,0.618,"shrine","Spirit Stone · Earth Sapta ritual area","empty"}}},
+        {96243,{{0.287,0.661,"turn-in","Teo Hammerstorm · Anvilmar","contact"}}},
+    },
+    [1432]={
+        {94466,{{0.366,0.251,"search","Northern kobold cave area · Fire Tar","missing1"},{0.279,0.815,"search","Stonesplinter Seer area · Reagent Pouch","missing2"}}},
+        {94467,{{0.32,0.644,"search","Fire shrine peak · Manifestation area","missing2"},{0.318,0.645,"shrine","Brazier of Dormant Flame · Light torch","done2-missing1"}}},
+        {94494,{{0.418,0.19,"turn-in","Norric Lochthane · Burrow hut","contact"}}},
+    },
+    [1433]={
+        {94499,{{0.749,0.63,"search","Stonewatch Falls · Reported water collection area","missing1"},{0.68,0.61,"search","Stonewatch Falls · Reported water collection area","missing1"}}},
+    },
+    [1436]={
+        {94502,{{0.456,0.599,"search","Stendel’s Pond ritual area · Defeat manifestation","missing1"},{0.456,0.599,"shrine","Forgotten Shrine · Offer bracers and water","done1"}}},
+    },
+    [1437]={
+        {94495,{{0.656,0.764,"turn-in","Hervdana Saegrund · Cave beneath falls","contact"}}},
+    },
+    [1440]={
+        {1534,{{0.336,0.675,"shrine","Ruins of Stardust Fountain · Fill blue waterskin","missing1"}}},
+        {94500,{{0.349,0.476,"search","Astranaar · Reported lake water collection area","missing1"}}},
+    },
+    [1453]={
+        {1739,{{0.391,0.844,"shrine","Slaughtered Lamb crypt · Summoning circle","missing1"}}},
+        {65603,{{0.391,0.844,"shrine","Slaughtered Lamb crypt · Summoning circle","missing1"}}},
+    },
+    [1454]={
+        {1513,{{0.494,0.5,"shrine","Summoning circle inside Neeru’s tent · Succubus","missing1"}}},
+    },
+    [1458]={
+        {65597,{{0.866,0.271,"shrine","Summoning circle below Carendin · Incubus","missing1"}}},
+        {1471,{{0.866,0.271,"shrine","Summoning circle below Carendin · Voidwalker","missing1"}}},
+        {1474,{{0.866,0.271,"shrine","Summoning circle below Carendin · Succubus","missing1"}}},
+    },
+    [2521]={
+        {97245,{{0.424,0.688,"shrine","Kuramaa’s Stump · Summoning site","missing1"}}},
+        {98517,{{0.5831,0.7851,"turn-in","Sessaria Skystride · Shaman mentor","contact"},{0.435,0.449,"turn-in","Aarnor Galestrike · Shaman mentor","contact"}}},
+    },
+}
+function AT.GetCurrentClassRiteMapMarkers(map)
+    local entries=riteMapSites71619[map]
+    if not entries then return end
+    local inside=value(IsInInstance)
+    if inside~=false then return end
+    local charts=C_Map and value(C_Map.GetMapInfo,map)
+    local types=Enum and Enum.UIMapType
+    if not public(charts,"table") or not public(charts.mapID,"number") or charts.mapID~=map
+        or not public(charts.mapType,"number") then return end
+    -- The three exact stock capital charts may also expose legacy map type
+    -- 2. Never give that exception to continents, stitched or other charts.
+    local city=map==1453 or map==1454 or map==1458
+    if charts.mapType~=(types and types.Zone or 3) and not (city and charts.mapType==2) then return end
+    local out={}
+    for _,entry in ipairs(entries)do
+        local id,points=entry[1],entry[2]
+        -- Only the held identity on this chart is evaluated. Capable native
+-- contacts and water braziers may be ready without yielding a route.
+        local p,done=currentClassRiteState(id,true)
+        if p then
+            for _,v in ipairs(points)do
+                local phase=v[5]
+                if phase=="contact" or phase=="empty" or phase=="missing1" and done[1]==false
+                    or phase=="missing2" and done[2]==false
+                    or phase=="done1" and done[1]==true
+                    or phase=="done2-missing1" and done[2]==true and done[1]==false then
+                    out[#out+1]={quest=id,map=map,x=v[1],y=v[2],kind=v[3],label=v[4]}
+                end
+            end
+        end
+    end
+    if #out>0 then return out end
+end
+
+local function riteHint(qid,p,done,current)
+    local mode,first,second=p[6],p[9][1],p[9][2]
+    if mode=="empty" then
+        if current and qid==94789 then return "Find Veyric Thunderhame (called Thundervein in the quest log) on the northern ridge of Arathi Highlands." end
+        return first
+    end
+    if mode=="lake" then
+        if current and type(AT.GetTrialLakeMapMarkers)=="function" then
+            local markers=value(AT.GetTrialLakeMapMarkers,qid,1450)
+            local marker=public(markers,"table") and markers[1]
+            if not public(marker,"table") then return end
+            if marker.kind=="search" then return "Search the depths of Lake Elune’ara for the moving Bauble Container." end
+            if marker.kind=="shrine" then return second end
+            return
+        end
+        local count=C_Item and C_Item.GetItemCount or GetItemCount
+        local carried=value(count,15877,false,false,false,false)
+        return pos(carried) and second or first
+    end
+    if mode=="brazier" then return done[p[7]] and second or first end
+    if mode=="materials" then
+        if not done[1] and not done[2] then return first,second end
+        if not done[1] then return first end
+        if not done[2] then return second end
+        return
+    end
+    if not done[1] then return first end
+end
+
 function AT.GetRankQuestNativeClassRite(qid,list)
     local p=pos(qid) and classRites[qid]
     if not p or not english() or not public(list,"table") then return end
+    local current,doneCurrent=currentClassRiteState(qid)
+    if current then return riteHint(qid,current,doneCurrent,true) end
     local build,version=cohortClientBuild()
     if build~=71346 or not public(version,"string") or version~="1.60.1" then return end
     local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
@@ -7047,21 +7317,7 @@ function AT.GetRankQuestNativeClassRite(qid,list)
     local yes,_,_,race=pcall(UnitRace,"player")
     if not yes or not pos(race) or (race>64 and race~=95 and race~=96)
         or value(AT.QuestCatalogRaceAllows,p[3],race,side)~=true then return end
-    local mode,first,second=p[6],p[9][1],p[9][2]
-    if mode=="empty" then return first end
-    if mode=="lake" then
-        local count=C_Item and C_Item.GetItemCount or GetItemCount
-        local carried=value(count,15877,false,false,false,false)
-        return pos(carried) and second or first
-    end
-    if mode=="brazier" then return done[p[7]] and second or first end
-    if mode=="materials" then
-        if not done[1] and not done[2] then return first,second end
-        if not done[1] then return first end
-        if not done[2] then return second end
-        return
-    end
-    if not done[1] then return first end
+    return riteHint(qid,p,done,false)
 end
 
 end

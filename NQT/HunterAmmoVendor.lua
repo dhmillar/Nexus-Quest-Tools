@@ -3,7 +3,9 @@ local frame, prompt, offer, accepted
 local ensurePrompt, confirm, driverReady, driverRetryAt
 local elapsed, seenItem, ignored, stock = 0, nil, {}, {}
 local periodic, nextMerchantScan = 1, nil
-local stockListening=false
+local listenerState,listenerRetry={},{}
+local stockListening,watching,scriptRetry=false,false,nil
+local refresh,syncDriver
 local stockEvents={"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED",
     "BAG_UPDATE_DELAYED","PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","MERCHANT_SHOW","MERCHANT_UPDATE","MERCHANT_CLOSED"}
 local anchorElapsed, anchorX, anchorY = 0, nil, nil
@@ -37,19 +39,39 @@ local function explicitOptOut()
         (plain(db.enabled) and db.enabled==false
             or plain(db.hunterAmmoVendorEnabled) and db.hunterAmmoVendorEnabled==false)
 end
-local function listenStock(wanted)
-    if stockListening==wanted then return end
-    stockListening=wanted
-    local method
-    if wanted then method=frame.RegisterEvent else method=frame.UnregisterEvent end
-    for _,event in ipairs(stockEvents) do call(method,frame,event) end
+local function nativeWrite(fn,...)
+    if type(fn)~="function" then return false end
+    local ok,result=pcall(fn,...)
+    return ok and plain(result) and result~=false
 end
-local function sleepWhenSettled()
-    -- Keep the existing native cleanup path for a prior protected prompt.
-    -- Unknown visibility or a still-armed user click is not clean shutdown.
-    if not explicitOptOut() then return end
-    local settled=not offer and not accepted and (not prompt or call(prompt.IsShown,prompt)==false)
-    listenStock(not settled)
+local function retryAt(prior,want)
+    local now=call(GetTime)
+    if prior and prior.want==want and (not number(now,0,1e12) or prior.at and now<prior.at) then return false end
+    return true,number(now,0,1e12) and now+.5 or nil
+end
+local function syncEvent(event,want)
+    local getter=frame.IsEventRegistered
+    local actual
+    if type(getter)=="function" then actual=call(getter,frame,event) end
+    if type(actual)=="boolean" and actual==want
+        or getter==nil and (listenerState[event]==true)==want then
+        listenerState[event]=want or nil;listenerRetry[event]=nil;return
+    end
+    local can,when=retryAt(listenerRetry[event],want)
+    if not can then return end
+    local accepted=nativeWrite(want and frame.RegisterEvent or frame.UnregisterEvent,frame,event)
+    if type(getter)=="function" then actual=call(getter,frame,event) end
+    if actual==want or getter==nil and accepted then
+        listenerState[event]=want or nil;listenerRetry[event]=nil
+    else listenerRetry[event]={want=want,at=when} end
+end
+local function listenStock(wanted)
+    stockListening=wanted
+    for _,event in ipairs(stockEvents) do syncEvent(event,wanted) end
+end
+local function inactiveKnown()
+    local _,class=call(UnitClass,"player")
+    return explicitOptOut() or type(class)=="string" and class~="" and class~="HUNTER"
 end
 local function lowAmmo()
     if not enabled() then
@@ -268,7 +290,7 @@ local function actionFor(row)
 end
 local function hide()
     offer=nil
-    if prompt and call(InCombatLockdown)==false then prompt:Hide() end
+    if prompt and call(InCombatLockdown)==false and call(prompt.IsShown,prompt)~=false then nativeWrite(prompt.Hide,prompt) end
 end
 -- Position the secure dialog in UIParent space, never on the protected
 -- nameplate itself. When the personal plate is absent, stay above screen center.
@@ -295,7 +317,7 @@ local function position()
     prompt:ClearAllPoints()
     prompt:SetPoint("BOTTOM",UIParent,"BOTTOMLEFT",x,y)
 end
-local function refresh()
+refresh=function()
     local ammo,settled=lowAmmo()
     if not ammo then
         -- Missing inventory metadata is not a refill or a new ammo type.
@@ -305,7 +327,7 @@ local function refresh()
         return
     end
     if seenItem~=ammo.itemID then ignored,seenItem={},ammo.itemID end
-    if not canAct() or not ensurePrompt() then hide();return end
+    if not canAct() then hide();return end
     -- Opening another gameplay panel shouldn't make a new yes/no obstruct it.
     if MerchantFrame and call(MerchantFrame.IsShown,MerchantFrame)==true then hide();return end
     local rows,visited,unmeasured,positionUnverified=candidates(ammo,true)
@@ -324,7 +346,7 @@ local function refresh()
             if offer and current.key==offer.key then chosen=current;break end
         end
     end
-    if not chosen or not prompt then hide();return end
+    if not chosen or not ensurePrompt() then hide();return end
     offer=chosen
     prompt.icon:SetTexture(ammo.icon or 134400)
     prompt.title:SetText("Low ammunition")
@@ -344,23 +366,52 @@ local function refresh()
     prompt:Show()
 end
 
+local function tick(_,dt)
+    if not enabled() then
+        elapsed=elapsed+dt
+        if elapsed>=.5 then elapsed=0;refresh();syncDriver() end
+        return
+    end
+    elapsed=elapsed+dt
+    if elapsed>=periodic then
+        elapsed=0;refresh();syncDriver()
+    end
+    if offer then
+        anchorElapsed=anchorElapsed+dt
+        if anchorElapsed>=.1 then anchorElapsed=0;position() end
+    end
+end
+syncDriver=function()
+    if not frame then return end
+    local active=enabled()==true
+    local settled=not offer and not accepted and (not prompt or call(prompt.IsShown,prompt)==false)
+    listenStock(not inactiveKnown() or not settled)
+    syncEvent("NAME_PLATE_UNIT_ADDED",active)
+    local expected=active and tick or nil
+    local getter=frame.GetScript
+    local function scriptRead()
+        if type(getter)~="function" then return false end
+        local ok,value=pcall(getter,frame,"OnUpdate")
+        if ok and plain(value) and (type(value)=="function" or value==nil) then return true,value end
+        return false
+    end
+    local readable,actual=scriptRead()
+    if readable and actual==expected or getter==nil and watching==active then
+        watching=active;scriptRetry=nil;return
+    end
+    local can,when=retryAt(scriptRetry,active)
+    if not can then return end
+    local accepted=nativeWrite(frame.SetScript,frame,"OnUpdate",expected)
+    readable,actual=scriptRead()
+    if accepted and (readable and actual==expected or getter==nil) then
+        if watching~=active then elapsed,anchorElapsed=0,0 end
+        watching=active;scriptRetry=nil
+    else scriptRetry={want=active,at=when} end
+end
 function AT.RefreshHunterAmmoVendor()
     if not frame then return end
-    if not explicitOptOut() then listenStock(true) end
-    local active=enabled()
-    frame:SetScript("OnUpdate",active and function(_,dt)
-        elapsed=elapsed+dt
-        if elapsed>=periodic then elapsed=0;refresh() end
-        if offer then
-            anchorElapsed=anchorElapsed+dt
-            if anchorElapsed>=.1 then anchorElapsed=0;position() end
-        end
-    end or nil)
-    if active then call(frame.RegisterEvent,frame,"NAME_PLATE_UNIT_ADDED")
-    else call(frame.UnregisterEvent,frame,"NAME_PLATE_UNIT_ADDED") end
-    elapsed,anchorElapsed=0,0
     refresh()
-    sleepWhenSettled()
+    syncDriver()
 end
 local function setupNative(fn,...)
     if call(InCombatLockdown)~=false or type(fn)~="function" then return false end
@@ -459,7 +510,7 @@ function AT.InitHunterAmmoVendor()
     -- Only the ordinary event observer may be allocated while combat state
     -- is locked or unreadable. A later real event can create the prompt.
     frame:SetScript("OnEvent",function(_,event,unit)
-        if not stockListening and explicitOptOut() then return end
+        if not stockListening and inactiveKnown() then syncDriver();return end
         if event=="UNIT_INVENTORY_CHANGED" and unit~="player" then return end
         if event=="NAME_PLATE_UNIT_ADDED" then
             if offer then position() end
@@ -470,6 +521,7 @@ function AT.InitHunterAmmoVendor()
             if namedAmmo(title) or bow or gun then
                 if elapsed>=.3 and lowAmmo() then elapsed=0;refresh() end
             end
+            if next(listenerRetry) or scriptRetry then syncDriver() end
             return
         end
         if event=="MERCHANT_SHOW" or event=="MERCHANT_UPDATE" then
@@ -479,14 +531,14 @@ function AT.InitHunterAmmoVendor()
                 observeMerchant()
             end
             hide()
+            if next(listenerRetry) or scriptRetry then syncDriver() end
         elseif event=="PLAYER_ENTERING_WORLD" then
             AT.RefreshHunterAmmoVendor()
         else
             refresh()
-            if event=="PLAYER_REGEN_ENABLED" then sleepWhenSettled() end
+            syncDriver()
         end
     end)
-    if call(InCombatLockdown)==false then ensurePrompt() end
     AT.RefreshHunterAmmoVendor()
 end
 

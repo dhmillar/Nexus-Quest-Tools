@@ -222,7 +222,10 @@ end
 -- Tooltip-only context: never recolor or hook Blizzard's protected nameplate,
 -- install a click, select a unit, activate a macro or alter the objective.
 do
-    local active,frame,hooked,indexedMap
+    local active,frame,hooked,indexedMap,activeDB
+    local function currentOwner()
+        return active and activeDB==AT.db and AT.db.enabled==true and AT.db.questHUDEnabled==true
+    end
     local byNPC,lootByNPC,lootReceiptByNPC={},{},{}
     local contactsByNPC,listedByNPC={},{}
     local indexedLootMode,lastGroupMode,lastReceiptPreference
@@ -480,7 +483,7 @@ do
         return entry and entry.lines
     end
     local function tooltip(t)
-        if not active or not watchedTooltip and not next(byNPC) and not next(lootByNPC)
+        if not currentOwner() or not watchedTooltip and not next(byNPC) and not next(lootByNPC)
             and not next(contactsByNPC) and not next(listedByNPC) then return end
         local _,unit=read(t.GetUnit,t)
         unit=plain(unit)
@@ -611,6 +614,17 @@ do
         local retry=arrivalRetry
         if not settling or not retry or retry.generation~=zoneGeneration then return false end
         local now=clockValue()
+        -- Accepted callbacks may never run. An ordinary later event can
+        -- recover after the original deadline without adding a poller.
+        if not currentOwner() or retry.owner~=activeDB then return false end
+        if retry.watchdog then
+            if not now then return false end
+            if not retry.due or retry.stamp and now<retry.stamp then
+                retry.stamp,retry.due=now,now+.65
+                return false
+            end
+            if now<retry.due then return false end
+        end
         if now and retry.lastProbe and now-retry.lastProbe<.05 then return false end
         retry.lastProbe=now
         local sampled=playerMap()
@@ -618,16 +632,30 @@ do
         return settleChart(retry.generation,sampled,now and retry.due and now>=retry.due,retry.before)
     end
     local function schedule()
+        if not currentOwner() then return end
         if settling then recoverArrival();return end
-        if queued then return end
+        if queued then
+            local now=clockValue()
+            if not now then return end
+            if not queued.stamp then queued.stamp=now;return end
+            if now>=queued.stamp and now-queued.stamp<.25 then return end
+            -- A deferred event that never arrived must not own every
+            -- subsequent quest-log notification for the entire chart.
+            queued=nil
+            rebuild()
+            return
+        end
         if C_Timer and type(C_Timer.After)=="function" then
-            local ticket={generation=zoneGeneration}
+            local ticket={generation=zoneGeneration,stamp=clockValue(),owner=activeDB}
             queued=ticket
             if not armAfter(0,function()
                 if queued~=ticket then return end
                 queued=nil
-                if active and not settling and ticket.generation==zoneGeneration then rebuild() end
-            end) and queued==ticket then queued=nil end
+                if currentOwner() and ticket.owner==activeDB and not settling and ticket.generation==zoneGeneration then rebuild() end
+            end) and queued==ticket then
+                queued=nil
+                if currentOwner() and ticket.owner==activeDB and not settling and ticket.generation==zoneGeneration then rebuild() end
+            end
         else rebuild() end
     end
     local function zoneChanged()
@@ -639,14 +667,19 @@ do
         -- returns it during the zone event. Re-read at bounded arrival points.
         byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,listedByNPC,indexedLootMode={},{},{},{},{},nil
         refreshVisibleTooltip()
-        armAfter(.15,function()settleChart(generation,playerMap(),false,before)end)
-        if not armAfter(.65,function()settleChart(generation,playerMap(),true,before)end) then
-            -- The final native receipt failed. An ordinary later event may
-            -- recover a positively matching chart or the same bounded time
-            -- window; never synchronously restore the departed chart.
-            local now=clockValue()
-            arrivalRetry={generation=generation,before=before,due=now and now+.65}
+        local owner=activeDB
+        local function arrived(final)
+            if currentOwner() and owner==activeDB and settling and generation==zoneGeneration then
+                settleChart(generation,playerMap(),final,before)
+            end
         end
+        armAfter(.15,function()arrived(false)end)
+        local finalAccepted=armAfter(.65,function()arrived(true)end)
+        -- A successful timer submission is not a callback receipt. Retain
+        -- the same ordinary recovery window, without probing before it expires
+        -- on the accepted path. No extra native timers are created.
+        local now=clockValue()
+        arrivalRetry={generation=generation,before=before,owner=owner,stamp=now,due=now and now+.65,watchdog=finalAccepted}
     end
     local function playerChartChanged(departed,arriving)
         if not chartID(arriving) or not readable(departed) or type(departed)~="number"
@@ -671,6 +704,7 @@ do
         end
     end
     local function events(_,event,unit,arriving)
+        if not currentOwner() then return end
         if event=="PLAYER_MAP_CHANGED" then
             playerChartChanged(unit,arriving)
         elseif event=="NAME_PLATE_UNIT_ADDED" then
@@ -703,15 +737,15 @@ do
     end
     function AT.RefreshWorldQuestMobs()
         local wanted=AT.db and AT.db.enabled==true and AT.db.questHUDEnabled==true
-        if not wanted then
+        if not wanted or active and activeDB~=AT.db then
             if active then
-                active=false;zoneGeneration=zoneGeneration+1;queued=nil;arrivalRetry=nil;settling=false;pendingChart=nil;lastChart,lastChartTime=nil,nil
+                active=false;activeDB=nil;zoneGeneration=zoneGeneration+1;queued=nil;arrivalRetry=nil;settling=false;pendingChart=nil;lastChart,lastChartTime=nil,nil
                 frame:UnregisterAllEvents()
                 byNPC,lootByNPC,lootReceiptByNPC,contactsByNPC,listedByNPC,indexedMap,indexedLootMode,lastGroupMode,lastReceiptPreference={},{},{},{},{},nil,nil,nil,nil
                 refreshVisibleTooltip()
                 watchedTooltip=nil
             end
-            return
+            if not wanted then return end
         end
         if active then
             local preference=receiptPreference()
@@ -736,7 +770,7 @@ do
                 hooked=pcall(GameTooltip.HookScript,GameTooltip,"OnTooltipSetUnit",tooltip)
             end
         end
-        active=true
+        active=true;activeDB=AT.db
         for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_LOG_UPDATE","UNIT_QUEST_LOG_CHANGED",
                 "NAME_PLATE_UNIT_ADDED","GROUP_ROSTER_UPDATE"}) do
             pcall(frame.RegisterEvent,frame,event)

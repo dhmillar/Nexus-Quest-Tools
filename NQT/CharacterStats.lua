@@ -424,6 +424,14 @@ local function layerText()
 end
 local function materialize(raw,identifier,id,readOnlyCombat,key)
     local name=text(field(raw,"labelText"))
+    if readOnlyCombat and not name then
+        if identifier and labels[identifier] and identifier~="POWER" and identifier~="WEAPON_SKILL" then
+            name=fallbackLabel(identifier,id)
+        elseif key and key:sub(1,#resistancePrefix)==resistancePrefix then
+            local token=resistanceClasses[key:sub(#resistancePrefix+1)]
+            name=token and text(_G[token])
+        end
+    end
     -- On combat events the stock element's text may lag a direct current
     -- stat read. Use the independently ordinary exact live numeric contract
     -- where available; otherwise accept only ordinary stock display text.
@@ -596,7 +604,7 @@ local function readNative(pane,readOnlyCombat,prior,schema)
                 if not label or value==nil then
                     local last=prior and prior[key]
                     label=label or (last and last.label) or (identifier and fallbackLabel(identifier,id)) or text(field(raw,"labelText"))
-                    if not label then return end -- never invent a native schema label
+                    if not label and not readOnlyCombat then return end
                     value=last and (last.value.." *") or "—"
                     stale=true
                     detail=last and "Last readable value in the current form before combat; not a live measurement."
@@ -604,16 +612,19 @@ local function readNative(pane,readOnlyCombat,prior,schema)
                     more,nativeNumber=nil,nil
                 end
             end
-            local threshold=explicitHit[identifier]
-            if identifier=="HITCHANCE" then
-                if genericHit==nil then genericHit=genericHitTarget() or false end
-                threshold=genericHit
+            -- One unlabeled atlas cannot invalidate unrelated public rows.
+            if label then
+                local threshold=explicitHit[identifier]
+                if identifier=="HITCHANCE" then
+                    if genericHit==nil then genericHit=genericHitTarget() or false end
+                    threshold=genericHit
+                end
+                local reached=not stale and hitCaption(value,threshold,nativeNumber) or nil
+                activeGroup=activeGroup or group(text(_G.STAT_CATEGORY_GENERAL) or "General")
+                local row=speed or {key=key,label=label,value=value,hitReached=reached,
+                    hitHelp=identifier=="HITCHANCE" or explicitHit[identifier]~=nil,detail=detail,more=more,available=true,stale=stale}
+                activeGroup.rows[#activeGroup.rows+1]=row;index[key]=row;found=found+1
             end
-            local reached=not stale and hitCaption(value,threshold,nativeNumber) or nil
-            activeGroup=activeGroup or group(text(_G.STAT_CATEGORY_GENERAL) or "General")
-            local row=speed or {key=key,label=label,value=value,hitReached=reached,
-                hitHelp=identifier=="HITCHANCE" or explicitHit[identifier]~=nil,detail=detail,more=more,available=true,stale=stale}
-            activeGroup.rows[#activeGroup.rows+1]=row;index[key]=row;found=found+1
         else
             return
         end
@@ -890,8 +901,18 @@ end
 local function statContext()
     local _,class=call(UnitClass,"player")
     if not text(class) then return end
-    local form=number(call(GetShapeshiftFormID))
-    if not form then form=number(call(GetShapeshiftForm)) end
+    -- A stance-bar index and a form ID are distinct namespaces.
+    -- Only an ordinary missing ID permits using the index as context.
+    local form
+    if type(GetShapeshiftFormID)=="function" then
+        local ok,id=pcall(GetShapeshiftFormID)
+        if not ok or not plain(id) or id~=nil and not number(id) then return end
+        if id~=nil then form="id:"..id end
+    end
+    if not form then
+        local slot=number(call(GetShapeshiftForm))
+        if slot then form="slot:"..slot end
+    end
     local _,power=call(UnitPowerType,"player")
     if not form or not text(power) then return end
     -- A readable nil from the native specialization function means no
@@ -2114,7 +2135,7 @@ end
 local function create(pane,area)
     local below=area=="below"
     local p=CreateFrame("Frame",below and "NQTCharacterStatsDropPanel" or "NQTCharacterStatsPanel",pane)
-    if combatState()==true and (call(p.IsProtected,p)~=false or call(p.IsForbidden,p)==true) then return end
+    if combatState()==true and not panelAllowed(p) then return end
     p.area,p.offset=area,0
     p:Hide()
     p:SetFrameLevel(pane:GetFrameLevel()+12)
@@ -2501,18 +2522,34 @@ local function readonlyCombatPane()
     local ch,pane=stockPane()
     local paper=_G.PaperDollFrame
     local o,g=owner()
-    if not (supportedCombatSkillProjection() and isEnabled() and o and ch==UI.character and pane==UI.stock
-        and paper==UI.paper and visible(ch) and visible(paper) and visible(pane)
+    if not (supportedCombatSkillProjection() and isEnabled() and o
+        and visible(ch) and visible(paper) and visible(pane)
         and call(pane.GetUnit,pane)=="player" and field(ch,"activeSubframe")=="PaperDollFrame"
         and call(ch.IsRightPaneCollapsed,ch)~=true and call(InputUtil and InputUtil.IsGamepadUIEnabled)~=true) then return end
     local sidebar=paper.currentSideBar
     if not plain(sidebar) or (sidebar~=nil and sidebar~=pane) then return end
+    -- The character UI can first load while combat is already active.
+    -- Its exact current public player pane is an ordinary read-only
+    -- identity receipt, independent of an installed native post-hook.
+    -- Retain only a truly cold identity; never reuse a panel on a
+    -- replacement native parent, and install hooks only after combat.
+    local cold=not UI.character and not UI.stock and not UI.paper and not UI.panel
+    if cold or UI.nativeRepairWaiting then
+        if call(ch.IsForbidden,ch)~=false or call(pane.IsForbidden,pane)~=false
+            or call(paper.IsForbidden,paper)~=false or call(ch.IsRightPaneCollapsed,ch)~=false
+            or call(InputUtil and InputUtil.IsGamepadUIEnabled)~=false then return end
+    end
+    if cold then
+        UI.character,UI.stock,UI.paper=ch,pane,paper
+        UI.nativeRepairWaiting=true
+    end
+    if ch~=UI.character or pane~=UI.stock or paper~=UI.paper then return end
     return o,g,pane
 end
 local function repaintCombatReadonly()
     local p=UI.panel
     local o,g=readonlyCombatPane()
-    if not (p and UI.groups and o==UI.owner and g==UI.guid and call(p.IsProtected,p)==false and call(p.IsForbidden,p)~=true) then return false end
+    if not (p and UI.groups and o==UI.owner and g==UI.guid and panelAllowed(p)) then return false end
     local w,h=panelBounds(p)
     if not (w and h and w>=158 and h>=177) or not setPanelBounds(p,w,h,false,false) then return false end
     local scale=settingScale("characterStatsTextScale",100,160)
@@ -2667,7 +2704,7 @@ local function showCombatReadonly()
     if not groups and type(schema)=="table" then groups,index,live=readNative({elementData=schema},true,prior) end
     if not groups then return false end
     if not UI.panel then pcall(create,pane,"side") end
-    if not (UI.panel and call(UI.panel.IsProtected,UI.panel)==false and call(UI.panel.IsForbidden,UI.panel)~=true) then return false end
+    if not (UI.panel and panelAllowed(UI.panel)) then return false end
     UI.groups,UI.index,UI.live,UI.raw=groups,index,live,field(pane,"elementData")
     UI.edit,UI.combatFrozen,UI.combatReadonly=false,true,true
     UI.flowPlan=nil;UI.panel.layout=nil;UI.drag=nil
@@ -2836,7 +2873,7 @@ end
 local function attach()
     local character,pane=stockPane()
     if not pane or UI.stock and UI.stock~=pane then return end
-    if combatState()~=false then return UI.stock==pane end
+    if combatState()~=false then return UI.stock==pane and not UI.nativeRepairWaiting end
     if type(hooksecurefunc)~="function" then return end
     -- Native post-update is authoritative. A visible snapshot already
     -- refreshes the same readable history, so do not schedule a parallel
@@ -2950,11 +2987,19 @@ local statEvents={
     UNIT_RESISTANCES=true,UNIT_ATTACK_SPEED=true,UNIT_SPELL_HASTE=true,UNIT_DISPLAYPOWER=true,
 }
 local function queueStatRepaint()
-    if not visible(UI.character) then return end
+    local observed=UI.character
+    local coldPane
+    if not observed and combatState()==true then observed,coldPane=stockPane() end
+    if not visible(observed) then return end
     local o,g=owner()
     queueStatWork("statRepaintPending","statRepaintFallbackAt",.12,function()
         local a,b=owner()
-        if o==a and g==b and isEnabled() and visible(UI.character) then
+        local same=UI.character==observed
+        if coldPane and not UI.character and combatState()==true then
+            local ch,pane=stockPane()
+            same=ch==observed and pane==coldPane
+        end
+        if o and o==a and g==b and same and isEnabled() and visible(observed) then
             refresh(true)
             if combatState()==false and needsWarmStats() then warmStats(false) end
         end
@@ -2975,6 +3020,7 @@ event=function(_,ev,name,ok)
     if ev=="ADDON_LOADED" and name~="Blizzard_UIPanels_Game" then return end
     if ev=="PLAYER_REGEN_DISABLED" then UI.combatEvent=true;UI.warmPending,UI.statRepaintPending,UI.statRepaintFallbackAt=nil,nil,nil;refresh();return end
     if ev=="PLAYER_REGEN_ENABLED" then
+        UI.coldCombatPending,UI.coldCombatFallbackAt=nil,nil
         UI.combatEvent=nil
         UI.statRepaintPending,UI.statRepaintFallbackAt=nil,nil
         setStatEvent("ADDON_LOADED",not attach())
@@ -3010,10 +3056,37 @@ event=function(_,ev,name,ok)
         return
     end
     if ev=="PLAYER_ENTERING_WORLD" or ev=="ADDON_LOADED" then
+        UI.coldCombatPending,UI.coldCombatFallbackAt=nil,nil
         UI.statRepaintPending,UI.statRepaintFallbackAt=nil,nil
         warmStats(true)
     end
     AT.RefreshCharacterStats()
+    if ev=="ADDON_LOADED" and combatState()==true and (not UI.panel or UI.nativeRepairWaiting) then
+        -- The load notification can precede native show/data population.
+        -- One owned next-frame observation, no polling or native refresh.
+        local ch,pane=stockPane()
+        local o,g=owner()
+        if ch and pane and o then
+            -- The first receipt may contain only a prefix of the native
+            -- categories. One follow-up also covers a populated side panel.
+            local paper=_G.PaperDollFrame
+            local rows=UI.raw
+            local count=type(rows)=="table" and #rows or 0
+            local prior=UI.groups
+            queueStatWork("coldCombatPending","coldCombatFallbackAt",.12,function()
+                local a,b=owner()
+                local currentCh,currentPane=stockPane()
+                if isEnabled() and combatState()==true and a==o and b==g
+                    and currentCh==ch and currentPane==pane and _G.PaperDollFrame==paper
+                    and UI.groups==prior then
+                    if not prior or not readonlyCombatPane() then refresh(true);return end
+                    local data=field(pane,"elementData")
+                    if not UI.panel or data~=rows or type(data)=="table" and #data~=count
+                        or needsWarmStats() then refresh(true) end
+                end
+            end)
+        end
+    end
 end
 
 function AT.RefreshCharacterStats()
@@ -3036,6 +3109,7 @@ function AT.RefreshCharacterStats()
         end
         UI.owner,UI.guid,UI.edit,UI.stockMode,UI.combatEvent=nil,nil,false,false,nil
         UI.statHistory,UI.warmPending,UI.statRepaintPending,UI.warmFallbackAt,UI.statRepaintFallbackAt=nil,nil,nil,nil,nil
+        UI.coldCombatPending,UI.coldCombatFallbackAt=nil,nil
         resetScroll();release()
         return
     end

@@ -449,7 +449,7 @@ local function draw(t)
             (type(after)~="number" or math.abs(after-value)>1e-6) then unavailableDisplay();return end
         status.barValue=value
     end
-    local whole=math.max(0,math.ceil(seconds))
+    local whole=math.max(0,hasCountdown and math.ceil(seconds) or math.floor(seconds))
     if not (setText(widgets.time,textTime(whole)) and setText(widgets.unit,unit) and setText(widgets.note,note)) then
         unavailableDisplay();return
     end
@@ -584,7 +584,6 @@ tick=function(_, elapsed)
     if not t or not enabled() then endTrip(); return end
     local taxiReader=UnitOnTaxi
     local taxi = safe(taxiReader,"player")
-    local initialPaint
     if not trip and pending and (pending.requestClock and pending.requestClock~=source or pending.requestTaxi and pending.requestTaxi~=taxiReader) then
         -- The selected route remains a historical request, but its age
         -- and any departure timestamp now belong to another clock.
@@ -664,7 +663,6 @@ tick=function(_, elapsed)
         local lostAt = trip.lostAt
         if lostAt and (lostAt < trip.at or lostAt > t or currentBuild and trip.lostClock~=source) then lostAt = nil end
         trip.since = lostAt or t
-        initialPaint = lostAt
         trip.confirmed = true
         trip.taxiReader,trip.clockReader,trip.lastClock=taxiReader,source,t
         -- Current native board receipt can still supply a nominal ETA when
@@ -715,7 +713,6 @@ tick=function(_, elapsed)
         if taxi~=true then endTrip();return end
         trip={since=t,partial=true,resumed=true,unidentified=true,cancelled=true,clockInvalid=true,
             dismissed=dismissed,taxiReader=taxiReader,clockReader=source,lastClock=t}
-        initialPaint=nil
     end
     -- Compare age only after retiring a changed clock domain. An
     -- unrelated native epoch must not look like a 90-minute flight.
@@ -757,7 +754,9 @@ tick=function(_, elapsed)
             and (earlyAttemptFn~=TaxiRequestEarlyLanding or not earlyAttemptAt or t-earlyAttemptAt>=3) then
             getEarlyHook(t)
         end
-        draw(initialPaint or t)
+        -- The first drawable frame may follow a stall. since already
+        -- holds the departure witness; sample the display at frame time.
+        draw(t)
     elseif taxi == false then
         trip.speedReceipt=nil
         if not trip.absent then trip.absent = t end
@@ -1268,7 +1267,17 @@ local function take(slot)
         return waitForRide(t)
     end
     local lost=boardingAt or (safe(taxiReader,"player")==true and t or nil)
-    pending = { at=boardingAt or t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
+    -- Preserve the earlier positive observation across a native close,
+    -- never across a board refresh, player change or clock replacement.
+    if not boardingAt and lost and currentBuild and map.closed and map.booking
+        and unidentifiedAt and map.boardingWitness==unidentifiedAt
+        and unidentifiedReader==source and unidentifiedTaxi==taxiReader
+        and unidentifiedAt>=map.at and t>=unidentifiedAt then
+        -- A long gap is ambiguous. Keep the estimate but do not learn
+        -- the shorter interval from the return of the booking call.
+        lost=t-unidentifiedAt<=.25 and unidentifiedAt or nil
+    end
+    pending = { at=lost or t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
         side=side, profiles=profiles, chain=chain, pooled=dst.pooled, legEstimate=dst.legEstimate,
         requestClock=source,requestTaxi=taxiReader,lostAt=lost,lostClock=lost and source or nil,closing=closing,booking=map.booking }
     current, dormant, resumeProbe = nil, nil, nil
@@ -1637,6 +1646,11 @@ flightEvent=function(_, event)
             -- A post-hook from the same native boarding call wins if it
             -- identifies the route before the first scheduled frame.
             unidentifiedAt,unidentifiedReader,unidentifiedTaxi=t,source,taxiReader
+            -- A positive control loss can run inside TakeTaxiNode, before
+            -- its secure post-hook. Bind it only to this exact board.
+            if currentBuild and current and current.booking and sameBookingOwner(current.booking) then
+                current.boardingWitness=t
+            end
             dormant,resumeProbe=nil,nil
             armTicks(true)
         end
@@ -1657,9 +1671,16 @@ flightEvent=function(_, event)
         -- The departure hook can be absent during a loading transition.
         -- A zone name alone proves nothing. Only a current native ride
         -- can resume elapsed display, with no inherited route or duration.
-        if not trip and not pending and not unidentifiedAt and not resumeProbe and onTaxi()==true then
-            dormant=nil
-            resumePartial(true)
+        if not trip and not pending and not unidentifiedAt and not resumeProbe then
+            if currentBuild and build=="71619" and not dormant then
+                -- A loading transition can precede readable taxi state.
+                -- Reuse the startup probe: false stays idle, an unreadable
+                -- state gets at most six seconds, and only true can paint.
+                resumePartial(true)
+            elseif onTaxi()==true then
+                dormant=nil
+                resumePartial(true)
+            end
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
         if crossing then

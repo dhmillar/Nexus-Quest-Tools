@@ -648,8 +648,22 @@ local function preserveCombatRetry()
     lease.canceled=lease.canceled or {}
     lease.canceled[request.guid]=row
 end
+-- UNIT_NAME_UPDATE also fires for newly visible creatures. Only discard
+-- positively identified ordinary non-player aliases, never a direct group
+-- token or an unreadable/recycled/possibly relevant player name update.
+local function unrelatedCreatureName(unit)
+    if not plain(unit) or type(unit)~="string" then return false end
+    if not (unit:match("^nameplate[1-9]%d*$") or unit=="target" or unit=="mouseover"
+        or unit=="focus" or unit=="pet" or unit=="targettarget" or unit=="focustarget"
+        or unit=="mouseovertarget" or unit=="pettarget") then return false end
+    if safe(UnitIsPlayer,unit)~=false then return false end
+    local guid=safe(UnitGUID,unit)
+    return type(guid)=="string" and (guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-%d+%-%x+$")~=nil
+        or guid:match("^Pet%-%d+%-%d+%-%d+%-%d+%-%d+%-%x+$")~=nil or guid:match("^Vehicle%-%d+%-%d+%-%d+%-%d+%-%d+%-%x+$")~=nil)
+end
 local function event(_,e,guid)
     if not active then return end
+    if e=="UNIT_NAME_UPDATE" and unrelatedCreatureName(guid) then return end
     if e=="DISPLAY_SIZE_CHANGED" or e=="UI_SCALE_CHANGED" then
         if window then finishResize();fitWindow();layoutWindow();paint(true) end
         return

@@ -55,10 +55,11 @@ local function macroInfo(id)
         or name==nil and body~=nil then return nil,nil,nil,false end
     return name,texture,body,true
 end
-local function cursorIs(want)
+local function cursorIs(want,macroID)
     if type(GetCursorInfo)~="function" then return false end
-    local ok,value=pcall(GetCursorInfo)
+    local ok,value,index=pcall(GetCursorInfo)
     return ok and not private(value) and value==want
+        and (macroID==nil or not private(index) and type(index)=="number" and index==macroID)
 end
 -- Reject any native timer that refuses or calls prematurely; a late
 -- callback from a rejected attempt never acquires macro/sound ownership.
@@ -270,12 +271,19 @@ function AT.PickupTargetMacro()
     if not cursorIs(nil) then return false,"Clear your cursor before picking up the macro." end
     local ok, err, id = AT.EnsureTargetMacro()
     if not ok then return false, err end
+    local name,_,body,known=macroInfo(id)
+    if not (known and name and ownedBody(body) and body==ownedBossBody) then
+        return false,"WoW's target macro is temporarily unavailable."
+    end
     if not unlocked() or not cursorIs(nil) then return false,"Clear your cursor and leave combat before picking up the macro." end
     local picked,result = pcall(PickupMacro, id)
-    if not picked or private(result) or result==false or not cursorIs("macro") then
-        return false, "Open /macro and drag the Auto Track character macro to your bar."
+    if picked and not private(result) and result~=false and cursorIs("macro",id) then
+        local actualName,_,actualBody,readable=macroInfo(id)
+        if readable and actualName==name and actualBody==body then return true end
     end
-    return true
+    -- CURSOR_CHANGED is synchronous. Do not report success for another
+    -- macro, or change/clear whatever the player now holds.
+    return false, "Check your cursor. If needed, open /macro and drag the Auto Track character macro to your bar."
 end
 
 -- An independent native macro avoids modifier/keybind collisions and the name macro's byte budget.
