@@ -4155,6 +4155,72 @@ function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld,readyWi
         and nativePinPlacementRevision==epoch and (readyWitness==nil or safe(readyWitness)==true)
 end
 
+-- Retain only a currently published ordinary local dry path when both
+-- stock XY and its exact native objective marker briefly return clean nil.
+-- The renderer must retain unrenewed prior-positive receipts for both;
+-- this read-only check never authorizes a new solve or movement.
+function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof)
+    local saved,epoch,generation=lastPublished,nativePinPlacementRevision,warmNativeGeneration
+    local maps,log=C_Map,C_QuestLog
+    local owner,settings=AT.char,AT.db
+    local retained=AT.GetRetainedDryWalkAPI
+    if not (saved and saved.path==path and saved.quest==quest and quest>0
+        and saved.map==from.map and saved.road==false and not saved.turnIn
+        and not saved.remoteChart and not saved.nativeOwner and not saved.openOwner
+        and path.current71542Graph==true and not path.caveLayered and saved.api and saved.nav==path.navVersion
+        and (saved.faction==1 or saved.faction==2)
+        and goodPlace(goal) and goal.map==from.map and exactDryRetryGoal(saved.target,goal)
+        and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
+            or path.nearbyApproach or path.genericApproach or path.gromgolApproach or path.freewindApproach
+            or path.continentProjectionCarrier or path.verifiedDryFeeder)
+        and clean(maps) and type(maps)=="table" and clean(log) and type(log)=="table"
+        and clean(retained) and type(retained)=="function" and type(proof)=="function") then return false end
+    local nav,held,ready,complete=AT.GetWalkingNavigationID,log.IsOnQuest,log.ReadyForTurnIn,log.IsComplete
+    local priority,turn,current=AT.HasPriorityWaypoint,AT.IsQuestTurnInNavigation,AT.IsCompletedNativeQuestObjectivePoint
+    local best,position,has=maps.GetBestMapForUnit,maps.GetPlayerMapPosition,maps.HasUserWaypoint
+    local nextMarker,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
+    local function readable(f)return clean(f) and type(f)=="function" end
+    if not (readable(nav) and readable(held) and readable(ready) and readable(complete)
+        and readable(priority) and readable(turn) and readable(current) and readable(best)
+        and readable(position) and readable(has) and readable(nextMarker) and readable(scoped)) then return false end
+    local function flag(fn,expected,...)
+        local value=safe(fn,...)
+        return clean(value) and value==expected
+    end
+    local function exactOwner()
+        local q,source=safe(nav)
+        local chart=safe(best,"player")
+        if not finite(q) or q~=quest or not clean(source) or source~=saved.source
+            or (source~="selected" and source~="nearby" and source~="hud" and source~="order" and source~="watched")
+            or not flag(held,true,quest) or not flag(ready,false,quest) or not flag(complete,false,quest)
+            or not flag(priority,false) or not flag(turn,false,quest) or not flag(current,false,quest,goal.map,goal.x,goal.y)
+            or not flag(has,false) or not finite(chart) or chart~=from.map then return false end
+        local a,pos=pcall(position,from.map,"player")
+        local b,M,X,Y=pcall(nextMarker,quest)
+        local c,U,V=pcall(scoped,quest,goal.map)
+        return a and b and c and clean(pos) and pos==nil and clean(M) and clean(X) and clean(Y)
+            and clean(U) and clean(V) and M==nil and X==nil and Y==nil and U==nil and V==nil
+            and rawequal(C_Map,maps) and rawequal(C_QuestLog,log)
+            and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetPlayerMapPosition,position)
+            and rawequal(maps.HasUserWaypoint,has) and rawequal(log.GetNextWaypoint,nextMarker)
+            and rawequal(log.GetNextWaypointForMap,scoped) and rawequal(log.IsOnQuest,held)
+            and rawequal(log.ReadyForTurnIn,ready) and rawequal(log.IsComplete,complete)
+            and rawequal(AT.GetWalkingNavigationID,nav) and rawequal(AT.HasPriorityWaypoint,priority)
+            and rawequal(AT.IsQuestTurnInNavigation,turn) and rawequal(AT.IsCompletedNativeQuestObjectivePoint,current)
+            and lastPublished==saved and nativePinPlacementRevision==epoch and warmNativeGeneration==generation
+            and rawequal(AT.char,owner) and rawequal(AT.db,settings)
+    end
+    if not exactOwner() or safe(proof)~=true then return false end
+    local api=safe(retained,from)
+    if not clean(api) or not rawequal(api,saved.api) then return false end
+    local version=safe(api.NavVersion)
+    if not (clean(version) and version==saved.nav and walkingFaction(api)==saved.faction
+        and rawequal(AT.GetRetainedDryWalkAPI,retained) and safe(proof)==true and exactOwner()) then return false end
+    return true,function()
+        return rawequal(AT.GetRetainedDryWalkAPI,retained) and safe(proof)==true and exactOwner()
+    end
+end
+
 -- Minimap-only replacement receipt. A rejected solver publication is
 -- not a new navigation owner. The renderer still has to prove the exact
 -- native objective, current chart/floor and the old signed corridor.

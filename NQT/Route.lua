@@ -4352,7 +4352,13 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition)
             local ready,complete=call(t.xyReady,q),call(t.xyComplete,q)
             if not (ordinary(ready) and ready==false and ordinary(complete) and complete==false) then return false end
         end
-        local marker=watchedSwitch.ink.markerCurrent(t,goal,d.markerGap~=nil and t.markerReceipt==d.markerGap)
+        local permitDual=d.blankXY~=nil and t.markerReceipt~=nil and not scopeWaypoint
+        local marker=watchedSwitch.ink.markerCurrent(t,goal,d.markerGap~=nil and t.markerReceipt==d.markerGap or permitDual)
+        if marker=="gap" and permitDual then
+            d.markerGap=t.markerReceipt
+            d.dualGap=true
+            d.atomicPending=true
+        end
         if marker~="current" and marker~="gap" then return false end
     end
     local bodyOK,x,y,z,w=pcall(t.body,"player")
@@ -4393,11 +4399,29 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition)
             and call(AT.IsCavePathCurrent,nextPath)==true or false
     end
     if call(IsIndoors)~=false or path.current71542Graph~=true then return false end
-    local published=call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)==true
+    local published=not d.dualGap and call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)==true
     local replacement=not published and not scopeWaypoint and not d.blankXY and not d.markerGap
         and (d.atomicPending or d.path and d.path~=path)
         and type(t.replacementInk)=="function" and call(t.replacementInk,d.origin,goal)==true
-    if not published and not replacement then return false end
+    local dual,dualOwner
+    if not published and not replacement and d.dualGap==true and cleanBlank
+        and d.blankXY==t.xyAt and retainedXY and not scopeWaypoint
+        and d.markerGap~=nil and d.markerGap==t.markerReceipt then
+        dual,dualOwner=call(AT.CheckRetainedDualGapInk,path,t.quest,d.origin,goal,function()
+            -- Both prior-positive deadlines are fixed. A restored or
+            -- changed native reader requires normal reconciliation.
+            local at=call(GetTime)
+            local receipt=t.markerReceipt
+            return finite(at) and finite(t.xyAt) and at>=t.xyAt and at-t.xyAt<=1.25
+                and receipt==d.markerGap and finite(receipt.at) and at>=receipt.at and at-receipt.at<=1.25
+                and rawequal(t.log.GetQuestObjectives,receipt.reader)
+                and rawequal(t.log.ReadyForTurnIn,receipt.ready)
+                and rawequal(t.log.IsComplete,receipt.complete)
+                and call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows
+        end)
+        dual=ordinary(dual) and dual==true and ordinary(dualOwner) and type(dualOwner)=="function"
+    end
+    if not published and not replacement and not dual then return false end
     if replacement then
         local receipt=t.markerReceipt
         if not (receipt and t.log.GetQuestObjectives==receipt.reader and t.log.ReadyForTurnIn==receipt.ready
@@ -4432,7 +4456,32 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition)
                 local len=dx*dx+dy*dy
                 local f=len>0 and math.max(0,math.min(1,((x-X)*dx+(y-Y)*dy)/len)) or 0
                 if (x-X-dx*f)^2+(y-Y-dy*f)^2<=3.5^2 then
-                    if not replacement then return true end
+                    if not replacement and not dual then return true end
+                    if dual then
+                        local ok2,x2,y2,z2,w2=pcall(t.body,"player")
+                        local q2,s2=call(t.nav)
+                        local at=call(GetTime)
+                        local receipt=t.markerReceipt
+                        local chart,has=call(t.best,"player"),call(t.has)
+                        local valid=ok2 and finite(x2) and finite(y2) and finite(z2) and finite(w2)
+                            and x2==x and y2==y and z2==z and w2==w
+                            and finite(q2) and q2==q and ordinary(s2) and s2==source
+                            and finite(at) and at>=t.xyAt and at-t.xyAt<=1.25
+                            and receipt==d.markerGap and call(watchedSwitch.ink.markerCurrent,t,goal,true)=="gap"
+                            and finite(chart) and chart==p.map and ordinary(has) and has==false
+                            and AT.char==t.character and AT.db==t.settings and C_Map==t.maps and C_QuestLog==t.log
+                        if not valid or call(dualOwner)~=true then return false end
+                        -- Owner proof calls native rows. A callback may
+                        -- change the physical pose or projection afterward.
+                        local body3,X3,Y3,Z3,W3=pcall(t.body,"player")
+                        local q3,s3=call(t.nav)
+                        return body3 and finite(X3) and finite(Y3) and finite(Z3) and finite(W3)
+                            and X3==x and Y3==y and Z3==z and W3==w
+                            and finite(q3) and q3==q and ordinary(s3) and s3==source
+                            and routeFaction()==t.side and AT.char==t.character and AT.db==t.settings
+                            and C_Map==t.maps and C_QuestLog==t.log and AT.NQTDB==t.atlas
+                            and AT.GetCaveWorldReaders==t.reader and t.atlas.Current71542Worlds[w]==t.terrain
+                    end
                     -- Native calls during corridor projection may change
                     -- the owner or origin. Recheck the complete same receipt.
                     local q2,s2=call(t.nav)
@@ -4471,7 +4520,7 @@ end
 -- successfully returns nil AND the same current native body exactly
 -- round-trips to its ordinary signed floor. The normal new-plan API
 -- cannot use this origin. Carry the last positive XY's original deadline.
-function watchedSwitch.ink.blankData(p,quest)
+function watchedSwitch.ink.blankData(p,quest,deferDualProof)
     local t=p and p.atomicInk
     local old=p and p.snapshot
     local path=old and old.path
@@ -4502,6 +4551,14 @@ function watchedSwitch.ink.blankData(p,quest)
     local d={quest=quest,path=path,selected=old.selected,origin={map=m,x=u,y=f},w=width,h=height,
         cosine=math.cos(facing),sine=math.sin(facing),rotating=rotating,minimapProjection=true,
         rawPlayerChart=m,blankXY=t.xyAt,blankXYReady=t.xyReady,blankXYComplete=t.xyComplete}
+    -- The full painter already requires atomic.current before drawing.
+    -- For the second recovery attempt only, defer that expensive exact
+    -- provider receipt to the atomic admission rather than repeat it.
+    if deferDualProof and painted==p and currentPath==path
+        and watchedSwitch.ink.markerCurrent(t,old.selected,true)=="gap" then
+        d.markerGap=t.markerReceipt;d.dualGap=true;d.atomicPending=true
+        return d
+    end
     if watchedSwitch.ink.current(p,d,false,true) and painted==p and currentPath==path then return d end
 end
 
@@ -5490,7 +5547,20 @@ local function draw(diagnostic)
         end
         if (d.reason~="objective_missing" or d.markerGap) and atomic.current(oldPaint,d,false) then
             d.path,d.selected=oldPaint.snapshot.path,oldPaint.snapshot.selected
-        else d.atomicPending,d.markerGap=nil,nil end
+        else
+            d.atomicPending,d.markerGap=nil,nil
+            -- The ordinary marker-only admission is tried first. A
+            -- layered provider may report loading with a valid origin
+            -- but no path when both native marker and XY are clean nil.
+            -- Re-trim only this old exact ordinary published path.
+            if (d.reason=="loading" or d.reason=="objective_missing") and painted==oldPaint
+                and oldPaint.atomicInk and oldPaint.atomicInk.markerReceipt then
+                if oldPaint.minimapData and oldPaint.minimapData.dualGap
+                    and atomic.holdBlank(oldPaint,quest) then return end
+                local recovered=atomic.blankData(oldPaint,quest,true)
+                if recovered and recovered.dualGap then d=recovered;d.atomicPending=true end
+            end
+        end
     end
     -- No verified route means no geometry.
     if not d.path then
@@ -5520,7 +5590,7 @@ local function draw(diagnostic)
         return
     end
     watchedSwitch.bearingFailure=nil
-    if d.path.current71542Graph and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true
+    if d.path.current71542Graph and not d.dualGap and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true
         and not (d.replacementInk and atomic.current(oldPaint,d,false)) then
         -- Keep the solve across a transient chart gap, never its pixels.
         painted,currentPath,routeStatus,arrival=nil,nil,"position",nil
@@ -5544,6 +5614,13 @@ local function draw(diagnostic)
         or oldPaint.minimapData and oldPaint.minimapData.origin
             and oldPaint.minimapData.origin.x==d.origin.x and oldPaint.minimapData.origin.y==d.origin.y)
     local retain=correction and minimapScale and atomic.current(oldPaint,d,false)
+    -- A recovered dual-gap route may never reach ordinary drawing
+    -- without an independently validated atomic visual transaction.
+    if d.dualGap and not retain then
+        painted,currentPath,mapRoute,travelDetail=nil,nil,nil,nil
+        routeStatus=steadyStatus("position",d.origin.map)
+        hide();return
+    end
     if retain then atomic.begin()
     elseif correction and frame and call(frame.IsShown,frame)==true and oldPaint.snapshot.path~=d.path then
         local oldPath,oldGoal=oldPaint.snapshot.path,oldPaint.snapshot.selected
@@ -5665,7 +5742,7 @@ local function draw(diagnostic)
         local function valid()
             if not atomic.current(oldPaint,d,false) then return false end
             if d.path.caveLayered then return call(AT.IsCavePathCurrent,d.path)==true end
-            return d.replacementInk~=nil or call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)==true
+            return d.replacementInk~=nil or d.dualGap==true or call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)==true
         end
         local plan=atomic.plan
         local repeatDry=d.path==oldPaint.snapshot.path and d.path.current71542Graph==true
