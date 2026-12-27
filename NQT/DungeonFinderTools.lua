@@ -336,8 +336,10 @@ end
 -- Current native solo results may have a normally absent indexed packet
 -- while the typed direct leader record is available. Recover display evidence
 -- only after an exact public listing identity and fresh native confirmation.
--- A recovered-only row cannot initiate a ready-check whisper.
-local function currentRaidSoloMember(id,result,zone)
+-- A recovered-only row is display evidence, not contact/invite authority.
+-- The typed solo APIs apply to both Dungeon and Raid Browse results.
+local observedMemberField,displayMember,displayArea,missingSoloArea
+local function currentSoloMember(id,result,zone)
     local api=C_LFGList
     local chat=C_ChatInfo
     local check=chat and chat.InChatMessagingLockdown
@@ -356,9 +358,16 @@ local function currentRaidSoloMember(id,result,zone)
         -- Preserve ordinary indexed evidence. Do not attempt an alternate
         -- source for opaque, errored, or contradictory packets.
         if type(m)~="table" then return end
-        if zone and not clean(field(m,"areaName"),180) then
-            local contact=startingReadable and readable() and call(direct,id)
-            if field(contact,"isLeader")==true and readable() then return m,contact end
+        if zone and startingReadable and readable() then
+            -- A normally absent indexed area alone warrants an exact
+            -- verified direct leader read. Secret/refused or contradictory
+            -- fields do not authorize any fallback or zone admission.
+            local area,known=displayArea(m)
+            local name=clean(field(result,"leaderName"),100)
+            if name and known and not area and displayMember(m,name) then
+                local recovered,contact=missingSoloArea(id,result,m,name)
+                if recovered and contact and readable() then return m,contact end
+            end
         end
         return m
     end
@@ -385,32 +394,34 @@ local function currentRaidSoloMember(id,result,zone)
         or field(fresh,"isDelisted")~=false or field(fresh,"censored")~=false
         or type(freshIDs)~="table" or #freshIDs~=#activities then return end
     for i=1,#activities do if field(freshIDs,i)~=activities[i] then return end end
+    if not readable() or field(leader,"isLeader")~=true or field(leader,"isLeaver")~=false
+        or clean(field(leader,"name"),100)~=name then return end
     return leader,leader,true
 end
 -- Native 71619 LfgSearchResultPlayerInfo.name/areaName are nullable.
 -- A current indexed sole member or explicit leader record identifies the
 -- row without inventing a name/zone from class, activity or world data.
-local function observedMemberField(record,key)
+observedMemberField=function(record,key)
     if not public(record) or type(record)~="table" then return nil,false end
     local ok,value=pcall(function()return record[key]end)
     if ok and public(value) then return value,true end
     return nil,false
 end
-local function displayMember(record,name)
+displayMember=function(record,name)
     local actual,known=observedMemberField(record,"name")
     local leader,leaderKnown=observedMemberField(record,"isLeader")
     local leaver,leaverKnown=observedMemberField(record,"isLeaver")
     return known and (actual==nil or clean(actual,100)==name)
         and leaderKnown and leader==true and leaverKnown and leaver==false
 end
-local function displayArea(record)
+displayArea=function(record)
     local value,known=observedMemberField(record,"areaName")
     if not known then return nil,false end
     if value==nil or value=="" then return nil,true end
     local area=clean(value,180)
     return area,area~=nil
 end
-local function missingSoloArea(id,result,member,name)
+missingSoloArea=function(id,result,member,name)
     -- Only an ordinary absent area on the exactly current native sole
     -- player warrants one direct leader read. Do not substitute against
     -- a denied, opaque, mismatching, or no-longer-current listing.
@@ -450,7 +461,10 @@ local function missingSoloArea(id,result,member,name)
         or field(latest,"isDelisted")~=false or field(latest,"censored")~=false
         or type(latestIDs)~="table" or #latestIDs~=#activities then return end
     for i=1,#activities do if field(latestIDs,i)~=activities[i] then return end end
-    return area
+    -- The direct packet is still the same ordinary leader/area after
+    -- the native result refresh. A stale/mutated record is not location.
+    if not displayMember(leader,name) or clean(field(leader,"name"),100)~=name or displayArea(leader)~=area then return end
+    return area,leader
 end
 local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeonZone,displayFields)
     local result=call(C_LFGList.GetSearchResultInfo,id)
@@ -460,22 +474,33 @@ local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeo
         or field(result,"isDelisted")~=false or field(result,"censored")==true then return nil,result end
     local dungeons=raid and activityList(result,cache,category,true) or nil
     if raid and #dungeons==0 then return end
+    -- One current-build receipt per existing result census, not one
+    -- extra GetBuildInfo per Dungeon listing. Unknown build is not legacy.
+    if count==1 and cache.soloBuild==nil then
+        local version,build=call(GetBuildInfo)
+        local n=tonumber(build)
+        cache.soloBuild=version=="1.60.1" and finite(n) and n>0 and n%1==0 and n or false
+    end
+    local currentSolo=count==1 and cache.soloBuild==71619
+    local legacySolo=count==1 and type(cache.soloBuild)=="number" and cache.soloBuild<71619
     local leader
     if raid and count>1 then leader=raidGroupLeader(id,result,count,cache)
-    elseif count>1 or zone and not raid then leader=call(C_LFGList.GetSearchResultLeaderInfo,id) end
+    elseif count>1 or legacySolo and zone and not raid then leader=call(C_LFGList.GetSearchResultLeaderInfo,id) end
     local member,recoveredOnly
     if count==1 then
-        local version,build
-        if raid then version,build=call(GetBuildInfo) end
-        if version=="1.60.1" and tonumber(build)==71619 then
-            member,leader,recoveredOnly=currentRaidSoloMember(id,result,zone)
+        if currentSolo then
+            member,leader,recoveredOnly=currentSoloMember(id,result,zone)
             if not member then recoveredOnly=true end
         else
-            member=call(C_LFGList.GetSearchResultPlayerInfo,id,1) or (not raid and leader)
-            if raid and zone and not clean(field(member,"areaName"),180) then
-                local contact=call(C_LFGList.GetSearchResultLeaderInfo,id)
-                if field(contact,"isLeader")==true then leader=contact end
-            end
+            local ok,indexed=pcall(C_LFGList.GetSearchResultPlayerInfo,id,1)
+            if ok and public(indexed) then
+                member=indexed
+                if indexed==nil and legacySolo and not raid then member=leader;recoveredOnly=leader~=nil end
+                if legacySolo and raid and zone and not clean(field(member,"areaName"),180) then
+                    local contact=call(C_LFGList.GetSearchResultLeaderInfo,id)
+                    if field(contact,"isLeader")==true then leader=contact end
+                end
+            else leader=nil;recoveredOnly=true end
         end
     else member=leader end
     if field(member,"isLeaver")==true then return end
@@ -483,6 +508,13 @@ local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeo
     local listingTitle=raid and clean(field(result,"name"),100)
     if not name and (not raid or count==1) then return end
     local area=listingArea(id,leader,member)
+    if zone and currentSolo then
+        if not displayMember(member,name) then return end
+        local primary,known=displayArea(member)
+        if not known then return end
+        area=primary
+        if not area and displayMember(leader,name) and clean(field(leader,"name"),100)==name then area=displayArea(leader) end
+    end
     if zone and not areaMatches(zone,area) then return end
     local advertised=field(member,"lfgRoles")
     local choices={TANK=field(advertised,"tank")==true,HEALER=field(advertised,"healer")==true,DAMAGER=field(advertised,"dps")==true}

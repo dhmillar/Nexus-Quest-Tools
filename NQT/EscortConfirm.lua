@@ -66,7 +66,14 @@ function AT.GetGroupEscortReason(id,objectiveText)
         local ok,v=pcall(function()return tag.tagID end)
         if ok and ordinary(v) and v==84 then return "escort" end
     end
-    if escortText(objectiveText) then return "escort" end
+    local signedPlaceholder=false
+    if id==95056 and ordinary(objectiveText) and type(objectiveText)=="string"
+        and objectiveText=="Escort NAME to safety." then
+        local ok,version,build=pcall(GetBuildInfo)
+        signedPlaceholder=ok and ordinary(version) and version=="1.60.1" and ordinary(build)
+            and (type(build)=="string" or type(build)=="number") and tonumber(build)==71619
+    end
+    if not signedPlaceholder and escortText(objectiveText) then return "escort" end
     -- A localized, blank or temporarily unreadable live objective must not
     -- lose a source-verified escort identity on its exact signed build.
     local witnesses=AT.EscortOfferObjectiveWitness
@@ -103,20 +110,40 @@ end
 -- Passive offer notice is independent of native Accept script ownership.
 -- It is advisory only: never accepts/declines, and does not touch the native
 -- party confirmation, protected controls, or another addon's handler.
+local function captureOffer()
+    if not ordinary(QuestFrame) or not QuestFrame or not ordinary(QuestFrameDetailPanel) or not QuestFrameDetailPanel
+        or not ordinary(QuestFrameAcceptButton) or not QuestFrameAcceptButton or not ordinary(AT.db) or not AT.db
+        or not ordinary(AT.char) or not ordinary(C_QuestLog) or not C_QuestLog then return end
+    if not ordinary(GetQuestID) or not ordinary(GetTitleText) or not ordinary(GetObjectiveText)
+        or not ordinary(QuestGetAutoAccept) or not ordinary(C_QuestLog.IsOnQuest) then return end
+    return {serial=offerSerial,quest=QuestFrame,detail=QuestFrameDetailPanel,accept=QuestFrameAcceptButton,db=AT.db,char=AT.char,
+        getID=GetQuestID,getTitle=GetTitleText,getObjective=GetObjectiveText,getAuto=QuestGetAutoAccept,questLog=C_QuestLog,held=C_QuestLog.IsOnQuest}
+end
+local function sameOffer(r)
+    return r and r.serial==offerSerial and ordinary(QuestFrame) and ordinary(QuestFrameDetailPanel)
+        and ordinary(QuestFrameAcceptButton) and ordinary(AT.db) and ordinary(AT.char) and ordinary(C_QuestLog)
+        and rawequal(QuestFrame,r.quest) and rawequal(QuestFrameDetailPanel,r.detail) and rawequal(QuestFrameAcceptButton,r.accept)
+        and rawequal(AT.db,r.db) and rawequal(AT.char,r.char) and rawequal(C_QuestLog,r.questLog)
+        and ordinary(GetQuestID) and ordinary(GetTitleText) and ordinary(GetObjectiveText)
+        and ordinary(QuestGetAutoAccept) and ordinary(C_QuestLog.IsOnQuest)
+        and rawequal(GetQuestID,r.getID) and rawequal(GetTitleText,r.getTitle) and rawequal(GetObjectiveText,r.getObjective)
+        and rawequal(QuestGetAutoAccept,r.getAuto) and rawequal(C_QuestLog.IsOnQuest,r.held)
+end
 local function sameWarningReceipt(receipt)
     return receipt and guardedEscortId==receipt and receipt.serial==offerSerial
         and ordinary(QuestFrame) and ordinary(QuestFrameDetailPanel)
-        and rawequal(QuestFrame,receipt.quest) and rawequal(QuestFrameDetailPanel,receipt.detail)
+        and sameOffer(receipt.owner)
 end
 local function passiveOfferWarning(expected,receipt)
     if not enabled() or detail()~=true then return end
+    local owner=captureOffer()
     local id=read(GetQuestID)
-    if not qid(id) or id~=expected then return end
+    if not qid(id) or id~=expected or not sameOffer(owner) then return end
     if passiveWarnedId==id then return true end
     if not manualOffer(id) then return end
     local reason=AT.GetGroupEscortReason(id,read(GetObjectiveText))
     local group=grouped()
-    if receipt and (group~=false or not sameWarningReceipt(receipt)) then return end
+    if not sameOffer(owner) or receipt and (group~=false or not sameWarningReceipt(receipt)) then return end
     -- Solo warnings are restricted to positively identified escorts. A
     -- party-event flag alone does not identify an escort.
     if reason~="escort" and not (reason=="group-event" and group==true) then return end
@@ -128,22 +155,21 @@ local function passiveOfferWarning(expected,receipt)
         and type(StaticPopup_Show)=="function" then
         guardedEscortId=reason=="escort" and ordinary(QuestFrame) and QuestFrame
             and ordinary(QuestFrameDetailPanel) and QuestFrameDetailPanel
-            and {id=id,serial=offerSerial,quest=QuestFrame,detail=QuestFrameDetailPanel,retries=0} or nil
+            and {id=id,serial=offerSerial,quest=QuestFrame,detail=QuestFrameDetailPanel,retries=0,owner=captureOffer()} or nil
         return true
-    end
-    if not receipt then
-        guardedEscortId=nil
-        passiveWarnedId=id
     end
     local title=read(GetTitleText)
     if type(title)~="string" or title=="" then title="Quest #"..id end
     title=title:gsub("[%c]"," "):sub(1,200)
+    if not sameOffer(owner) or not manualOffer(id) or not sameOffer(owner) then return end
     if receipt then
         if not enabled() or grouped()~=false or not manualOffer(id)
             or not sameWarningReceipt(receipt) then return end
         guardedEscortId=nil
         passiveWarnedId=id
     end
+    guardedEscortId=nil
+    passiveWarnedId=id
     local text=(reason=="escort" and "Escort quest: " or "Group event quest: ")..title
         .. (group==true and ". Make sure your group is ready before accepting." or ". Be ready before accepting.")
     say(text)
@@ -153,8 +179,34 @@ end
 local function checkOfferWarning()
     offerSerial=offerSerial+1
     local serial=offerSerial
-    local id=read(GetQuestID)
-    if not qid(id) then return end
+    local r=captureOffer()
+    local ok,id=pcall(GetQuestID)
+    if not ok or not ordinary(id) then return end
+    if not qid(id) then
+        -- Only a visible manual offer with ordinary empty ID can be re-read.
+        -- No guessing ID from prose, hidden dialog, denied value or timer.
+        if id~=nil and id~=0 or not sameOffer(r) or detail()~=true or read(QuestGetAutoAccept)~=false then return end
+        local title,objective=read(GetTitleText),read(GetObjectiveText)
+        local now=read(GetTime)
+        if type(title)~="string" or title=="" or type(objective)~="string" or objective==""
+            or type(now)~="number" or now~=now or now<0 or now>=math.huge or not sameOffer(r)
+            or not C_Timer or type(C_Timer.After)~="function" then return end
+        local arming,armed=true,false
+        local success,result=pcall(C_Timer.After,.10,function()
+            if arming or not armed then return end
+            armed=false
+            local clock=read(GetTime)
+            if type(clock)~="number" or clock~=clock or clock<now or clock-now>1 or not enabled() or not sameOffer(r)
+                or detail()~=true or read(GetTitleText)~=title or read(GetObjectiveText)~=objective
+                or not sameOffer(r) then return end
+            local current=read(GetQuestID)
+            if not qid(current) or not manualOffer(current) or not sameOffer(r) then return end
+            passiveOfferWarning(current)
+        end)
+        arming=false
+        armed=success and ordinary(result) and result~=false
+        return
+    end
     if passiveOfferWarning(id) then return end
     -- Detail visibility and ordinary native manual-offer data can settle
     -- later than the first frame. Bounded read-only retry; a newer offer
@@ -163,7 +215,7 @@ local function checkOfferWarning()
         local attempt=0
         local delays={0,.10,.25}
         local function retry()
-            if serial~=offerSerial or not enabled() then return end
+            if serial~=offerSerial or not enabled() or not sameOffer(r) then return end
             local current=read(GetQuestID)
             if qid(current) and current~=id then return end
             if qid(current) and passiveOfferWarning(id) then return end
@@ -185,7 +237,8 @@ local function valid(data)
     return data and data==pending and enabled() and grouped()==true and read(InCombatLockdown)==false
         and rawequal(data.button,button) and rawequal(button,QuestFrameAcceptButton)
         and rawequal(data.callback,original) and StaticPopupDialogs and rawequal(StaticPopupDialogs[KEY],ownedDialog)
-        and manualOffer(data.id) and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
+        and sameOffer(data.owner) and manualOffer(data.id) and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
+        and sameOffer(data.owner) and pending==data
 end
 local function installDialog()
     if not StaticPopupDialogs or not StaticPopup_Show then return false end
@@ -243,13 +296,15 @@ local function guardedClick(self,mouse,...)
         say("Cannot confirm this group quest right now. Leave combat or open the quest offer again.")
         return
     end
-    if pending and pending.id==id then return end
+    if pending and pending.id==id and sameOffer(pending.owner) then return end
     clear()
     local title=read(GetTitleText)
     if type(title)~="string" or title=="" then title="Quest #"..id end
     title=title:gsub("[%c]"," "):sub(1,200)
     local label=reason=="escort" and "Escort quest" or reason=="group-event" and "Group event quest" or "Uncataloged group quest"
-    pending={id=id,mouse=mouse,button=button,callback=original}
+    local owner=captureOffer()
+    if not sameOffer(owner) or not manualOffer(id) or not sameOffer(owner) then return end
+    pending={id=id,mouse=mouse,button=button,callback=original,owner=owner}
     local shown=read(StaticPopup_Show,KEY,label..": "..title,nil,pending)
     if not shown then pending=nil;say("Confirmation window was unavailable. Click Accept again after closing other dialogs.") end
 end

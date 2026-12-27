@@ -213,6 +213,7 @@ local PREFIX="NQTQuestState1"
 local remote,outbound,departed={},{},{}
 local nativeDone,waitingForNativeReset={},{}
 local sharedScope
+local localWatchState,localWatchDirty
 local sentFor,queuedRefresh,queuedBagScan,queuedCompleteScan,refreshDirty
 local refreshQuestIDs,refreshDelay={},0
 local syncFrame,syncControls,syncRunning,nativeSetting,syncCanChat
@@ -220,7 +221,7 @@ local syncAccepted,syncRetry,lastSyncCheck={},{},nil
 local syncSubscriptions
 local syncControlEvents={"GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD"}
 local syncNativeEvents={"UNIT_QUEST_LOG_CHANGED"}
-local syncWorkEvents={"CHAT_MSG_ADDON","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED",
+local syncWorkEvents={"CHAT_MSG_ADDON","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","QUEST_WATCH_LIST_CHANGED","BAG_UPDATE_DELAYED",
     "QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_REMOVED","QUEST_ACCEPTED"}
 local function questID(v) return number(v) and v>0 and v<=99999999 and v%1==0 end
 
@@ -412,13 +413,14 @@ local function receive(payload,channel,sender)
     refreshAfterMessage({[qid]=true})
 end
 
-local function announce(qid,state,progress)
+local function announce(qid,state,progress,valid)
     local channel=groupChannel()
     if not channel or not questID(qid) then return end
     local payload=state..":"..qid..(progress and (":"..progress) or "")
     if #payload>220 or outbound[qid]==payload then return end
     local send=field(C_ChatInfo,"SendAddonMessage")
     if type(send)~="function" or groupChannel()~=channel or not outgoingOpen() then return end
+    if valid and (call(valid)~=true or groupChannel()~=channel or not outgoingOpen() or field(C_ChatInfo,"SendAddonMessage")~=send) then return end
     local result=call(send,PREFIX,payload,channel)
     local success=Enum and Enum.SendAddonMessageResult and Enum.SendAddonMessageResult.Success
     if eq(result,true) or eq(result,0) or (success~=nil and eq(result,success)) then outbound[qid]=payload end
@@ -444,7 +446,9 @@ end
 local function rosterChanged()
     local seen,keys={},{}
     local roster=partyRoster()
+    local previousScope=sharedScope
     sharedRosterScope(roster,groupChannel())
+    if sharedScope~=previousScope then localWatchState=nil;localWatchDirty={};queuedBagScan=nil end
     for _,member in ipairs(roster) do
         if member.connected then seen[member.guid]=true;keys[#keys+1]=member.guid end
     end
@@ -466,35 +470,119 @@ local function rosterChanged()
     end
 end
 
-local function scanLocal(specificQuest)
+-- Additional native watched rows must belong to the exact current party.
+local function localScopeCurrent(scope,channel)
+    if (channel~="PARTY" and channel~="INSTANCE_CHAT") or not scope or scope~=sharedScope or not ordinary(AT.char) or not ordinary(AT.db)
+        or not rawequal(AT.char,scope.owner) or not rawequal(AT.db,scope.profile) or groupChannel()~=channel then return false end
+    local count=call(GetNumSubgroupMembers)
+    if not number(count) or count<1 or count>4 or count%1~=0 then return false end
+    local roster=partyRoster()
+    if #roster~=count then return false end
+    local keys,seen={},{}
+    for _,m in ipairs(roster) do
+        if seen[m.guid] or not (m.connected or m.offline) then return false end
+        seen[m.guid]=true
+        if m.connected then keys[#keys+1]=m.guid end
+    end
+    table.sort(keys)
+    return scope==sharedScope and groupChannel()==channel and scope.signature==channel.."|"..table.concat(keys,"|")
+        and ordinary(AT.char) and ordinary(AT.db) and rawequal(AT.char,scope.owner) and rawequal(AT.db,scope.profile)
+end
+local function scanLocal(specificQuest,requiredScope,requiredChannel)
     if not syncCanChat then return end
     local q=C_QuestLog
-    if not q then return end
-    local function check(qid)
-        if questID(qid) and not departed[qid] then
-            local ready=call(AT.IsQuestReadyForTurnIn or q.ReadyForTurnIn,qid)
+    if not is(q,"table") then return end
+    if requiredScope and (not localScopeCurrent(requiredScope,requiredChannel) or not outgoingOpen()) then return end
+    local scope,channel=sharedScope,groupChannel()
+    local watchCount,watchSlot,watchType,heldRead=field(q,"GetNumQuestWatches"),field(q,"GetQuestIDForQuestWatchIndex"),field(q,"GetQuestWatchType"),field(q,"IsOnQuest")
+    local readyRead,objectiveRead=AT.IsQuestReadyForTurnIn or field(q,"ReadyForTurnIn"),field(q,"GetQuestObjectives")
+    local function sourceCurrent()
+        return ordinary(C_QuestLog) and rawequal(q,C_QuestLog) and scope==sharedScope and channel==groupChannel()
+            and rawequal(readyRead,AT.IsQuestReadyForTurnIn or field(q,"ReadyForTurnIn")) and rawequal(objectiveRead,field(q,"GetQuestObjectives"))
+            and ordinary(AT.char) and ordinary(AT.db) and scope and rawequal(AT.char,scope.owner) and rawequal(AT.db,scope.profile)
+    end
+    local function watchCurrent(qid)
+        if not sourceCurrent() or type(watchType)~="function" or type(heldRead)~="function"
+            or not rawequal(watchType,field(q,"GetQuestWatchType")) or not rawequal(heldRead,field(q,"IsOnQuest")) then return false end
+        local kind=call(watchType,qid)
+        return number(kind) and kind%1==0 and eq(call(heldRead,qid),true) and sourceCurrent()
+    end
+    local function check(qid,watchOnly,requireExact)
+        if questID(qid) and not departed[qid] and (not watchOnly or watchCurrent(qid)) then
+            local function valid()
+                return sourceCurrent() and (not watchOnly or watchCurrent(qid)) and localScopeCurrent(scope,channel)
+            end
+            if requireExact and not sourceCurrent() then return end
+            local gate=(watchOnly or requireExact) and valid or nil
+            local ready=call(readyRead,qid)
             if eq(ready,true) or eq(ready,1) then
-                announce(qid,"D")
+                announce(qid,"D",nil,gate)
             else
-                local objectives=call(q.GetQuestObjectives,qid)
+                local objectives=call(objectiveRead,qid)
                 local progress=encodeProgress(objectives)
                 if progress and (progress:sub(2,2)=="1" or progress:sub(1,2)=="00") then
-                    announce(qid,"P",progress)
+                    announce(qid,"P",progress,gate)
                 elseif outbound[qid]=="D:"..qid and is(objectives,"table") then
-                    -- A previously complete objective can regress even without numeric progress.
                     for _,entry in ipairs(objectives) do
-                        if eq(field(entry,"finished"),false) then announce(qid,"O");break end
+                        if eq(field(entry,"finished"),false) then announce(qid,"O",nil,gate);break end
                     end
                 end
             end
         end
     end
-    if questID(specificQuest) then check(specificQuest);return end
+    if questID(specificQuest) then
+        -- Existing ordinary specific-watch route; never infer a hidden hold.
+        local version,build=call(GetBuildInfo)
+        if eq(version,"1.60.1") and (eq(build,"71619") or eq(build,71619)) and type(watchType)=="function" then
+            if localScopeCurrent(scope,channel) and outgoingOpen() then check(specificQuest,true,true) end
+        else check(specificQuest,false,requiredScope~=nil) end
+        return
+    end
     local count=call(q.GetNumQuestLogEntries)
     if not number(count) then return end
+    local seen={}
     for i=1,math.min(count,1000) do
         local info=call(q.GetInfo,i)
-        if not eq(field(info,"isHeader"),true) then check(field(info,"questID")) end
+        local id=field(info,"questID")
+        if not eq(field(info,"isHeader"),true) and questID(id) and not seen[id] then
+            seen[id]=true;check(id,false,requiredScope~=nil)
+        end
+    end
+    -- Stock visible log rows omit collapsed headers. Discover the bounded
+    -- current watched identities on existing activation/roster/watch events
+    -- and recheck only unseen current watched/held IDs on ordinary scans.
+    local state=localWatchState
+    if not state or state.scope~=scope or state.q~=q or state.count~=watchCount or state.slot~=watchSlot
+        or state.watch~=watchType or state.held~=heldRead then localWatchState=nil;localWatchDirty={};state=nil end
+    if state and not localWatchDirty then
+        local unseen=false
+        for _,id in ipairs(state.ids) do if not seen[id] then unseen=true;break end end
+        if not unseen then return end
+    end
+    local version,build=call(GetBuildInfo)
+    if not (eq(version,"1.60.1") and (eq(build,"71619") or eq(build,71619)))
+        or not localScopeCurrent(scope,channel) or not outgoingOpen()
+        or type(watchCount)~="function" or type(watchSlot)~="function" or type(watchType)~="function" or type(heldRead)~="function" then return end
+    local function providers()
+        return sourceCurrent() and rawequal(watchCount,field(q,"GetNumQuestWatches")) and rawequal(watchSlot,field(q,"GetQuestIDForQuestWatchIndex"))
+            and rawequal(watchType,field(q,"GetQuestWatchType")) and rawequal(heldRead,field(q,"IsOnQuest"))
+    end
+    if localWatchDirty then
+        local ticket=localWatchDirty
+        local n=call(watchCount)
+        if not (number(n) and n%1==0 and n<=64 and providers() and localWatchDirty==ticket) then return end
+        local ids,visited={},{}
+        for i=1,n do
+            local id=call(watchSlot,i)
+            if not questID(id) or not providers() or localWatchDirty~=ticket then return end
+            if not visited[id] then visited[id]=true;ids[#ids+1]=id end
+        end
+        if call(watchCount)~=n or not providers() or not localScopeCurrent(scope,channel) or localWatchDirty~=ticket then return end
+        state={scope=scope,q=q,count=watchCount,slot=watchSlot,watch=watchType,held=heldRead,ids=ids}
+        localWatchState=state;localWatchDirty=nil
+    end
+    if state and state==localWatchState and providers() then
+        for _,id in ipairs(state.ids) do if not seen[id] then check(id,true,true) end end
     end
 end
 
@@ -541,8 +629,23 @@ local function nativePeerChanged(unit)
     refreshAfterMessage(involved,.2)
 end
 
+local function queueLocalBagOrPlayerScan()
+    if queuedBagScan then return end -- existing bag/player coalescing lease
+    local scope,channel=sharedScope,groupChannel()
+    if not syncCanChat or not localScopeCurrent(scope,channel) or not outgoingOpen() then return end
+    if not C_Timer or type(C_Timer.After)~="function" then scanLocal(nil,scope,channel);return end
+    local ticket=scanTicket(.2);ticket.scope,ticket.channel=scope,channel
+    queuedBagScan=ticket
+    if not armAfter(.2,function()
+        if queuedBagScan~=ticket then return end
+        queuedBagScan=nil
+        if activeSync() then scanLocal(nil,scope,channel) end
+    end) and queuedBagScan==ticket then local now=call(GetTime);ticket.expires=number(now) and now+.2 or nil end
+end
+
 local function onSyncEvent(_,event,a,b,c,d)
     if event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" then
+        if event=="PLAYER_ENTERING_WORLD" then localWatchDirty={} end
         AT.RefreshQuestPartySync(true)
         return
     end
@@ -552,13 +655,14 @@ local function onSyncEvent(_,event,a,b,c,d)
     if refreshDirty and not ticketAlive(queuedRefresh) then refreshAfterMessage() end
     -- Recover a silently lost accepted bag/ready callback on the next
     -- ordinary native event. Its old closure can no longer publish.
-    local lost=(queuedBagScan and not ticketAlive(queuedBagScan))
-        or (queuedCompleteScan and not ticketAlive(queuedCompleteScan))
-    if queuedBagScan and not ticketAlive(queuedBagScan) then queuedBagScan=nil end
-    if queuedCompleteScan and not ticketAlive(queuedCompleteScan) then queuedCompleteScan=nil end
-    if lost then scanLocal() end
+    local bag=queuedBagScan
+    local lostBag=bag and not ticketAlive(bag)
+    local lostComplete=queuedCompleteScan and not ticketAlive(queuedCompleteScan)
+    if lostBag then queuedBagScan=nil end
+    if lostComplete then queuedCompleteScan=nil;scanLocal()
+    elseif lostBag then scanLocal(nil,bag.scope,bag.channel) end
     if event=="UNIT_QUEST_LOG_CHANGED" then
-        nativePeerChanged(a)
+        if eq(a,"player") then queueLocalBagOrPlayerScan() else nativePeerChanged(a) end
     elseif event=="CHAT_MSG_ADDON" then
         if syncCanChat and eq(a,PREFIX) then receive(b,c,d) end
     elseif event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then
@@ -578,18 +682,11 @@ local function onSyncEvent(_,event,a,b,c,d)
                 if activeSync() then scanLocal() end
             end) and queuedCompleteScan==ticket then local now=call(GetTime);ticket.expires=number(now) and now+.2 or nil end
         end
-    elseif event=="BAG_UPDATE_DELAYED" and C_Timer and C_Timer.After then
-        -- Allow the quest log to catch up with the changed bag contents.
-        if not queuedBagScan then
-            local ticket=scanTicket(.2)
-            queuedBagScan=ticket
-            if not armAfter(.2,function()
-                if queuedBagScan~=ticket then return end
-                queuedBagScan=nil
-                if activeSync() then scanLocal() end
-            end) and queuedBagScan==ticket then local now=call(GetTime);ticket.expires=number(now) and now+.2 or nil end
-        end
+    elseif event=="BAG_UPDATE_DELAYED" or event=="QUEST_WATCH_LIST_CHANGED" then
+        if event=="QUEST_WATCH_LIST_CHANGED" then localWatchDirty={} end
+        queueLocalBagOrPlayerScan()
     else
+        if event=="QUEST_WATCH_UPDATE" then localWatchDirty={} end
         scanLocal(event=="QUEST_WATCH_UPDATE" and a or nil)
     end
 end
@@ -683,7 +780,7 @@ end
 function AT.ClearRankQuestPartyProgress()
     clear(cache);clear(pending);clear(remote);clear(outbound);clear(departed)
     clear(nativeDone);clear(waitingForNativeReset)
-    sentFor=nil;sharedScope=nil
+    sentFor=nil;sharedScope=nil;localWatchState,localWatchDirty=nil,nil
     queuedRefresh,refreshDirty=nil,nil;refreshQuestIDs,refreshDelay={},0
 end
 

@@ -3682,6 +3682,8 @@ local function forecastOutdoorCityWork71619(q,d,p,build,side,quest)
     return r[2]
 end
 local forecastPaid71619={
+    -- Current Horde Hillsbrad paid-to-offered witness, exact raw 71619 vectors.
+    [98095]={1424,2,{98095,19,25,267,0,"aa2aaaaa4e0ab3b2","Valuable Vantages"},{98094,19,25,267,0,"aa2aaaaa4e0ab3b2","Scout Support"},{{{1,270575,1},{1,270574,1},{1,270573,1}},{{2,279394,1}}},{{19,25,267,0,"aa2aaaaa4e0ab3b2",5,1,0,"Valuable Vantages"},{19,25,267,0,"aa2aaaaa4e0ab3b2",3,1,0,"Scout Support"}}},
     -- Current 71619 exact paid-to-offered singleton traces, already
     -- independently corroborated for Search (QuestieDB v1.1.14 originals:
     -- relation traces a4c5425485d2e716fe09756d78240f946d9a45a6, authored

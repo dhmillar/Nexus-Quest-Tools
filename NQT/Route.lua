@@ -2097,6 +2097,61 @@ local function styleStroke(line,style,alpha)
     end
 end
 
+-- Fast minimap growth can follow an atomic shrink. Both paint
+-- consumers share the same hidden, exact overlay-owned spare pairs.
+-- Native shown/protected/parent readback must certify both pieces.
+function watchedSwitch.ink.readHidden(region,host)
+    local forbidden,access=region.IsForbidden,region.CanBeAccessedInContext
+    if not ordinary(forbidden) or not ordinary(access) then return false end
+    if forbidden~=nil then
+        if type(forbidden)~="function" then return false end
+        local value=forbidden(region)
+        if not ordinary(value) or value~=false then return false end
+    end
+    if access~=nil then
+        if type(access)~="function" then return false end
+        local value=access(region)
+        if not ordinary(value) or value~=true then return false end
+    end
+    local protected=region:IsProtected()
+    if not ordinary(protected) or protected~=false then return false end
+    local shown=region:IsShown()
+    if not ordinary(shown) or shown~=false then return false end
+    local parent=region:GetParent()
+    return ordinary(parent) and rawequal(parent,host)
+end
+function watchedSwitch.ink.takeSpare()
+    local ink=watchedSwitch.ink
+    local spare,pool,host,path=ink.spare,lines,frame,currentPath
+    local plan,staged=ink.plan,ink.staged
+    if ink.retiring or ink.host~=host or ink.ownerPool~=pool or type(spare)~="table" then return end
+    -- A denied or unexpectedly shown pair is no longer a reusable
+    -- native receipt. Quarantine without any mutation, and inspect only
+    -- a bounded number per requested slot, never spin on the same line.
+    for _=1,4 do
+        local slot=#spare
+        if slot==0 then return end
+        local r=spare[slot]
+        local g=r and r.autoTrackGlow
+        local function hidden(region)
+            local ok,value=pcall(ink.readHidden,region,host)
+            return ok and ordinary(value) and value==true
+        end
+        local accepted=r and g and r.nqtShown==false and g.nqtShown==false and hidden(r) and hidden(g)
+        -- A native read may be nested inside a new refresh. Do not
+        -- consume or mutate an old pool once its exact owner changes.
+        if frame~=host or lines~=pool or currentPath~=path or ink.spare~=spare
+            or ink.ownerPool~=pool or ink.host~=host or ink.plan~=plan or ink.staged~=staged or ink.retiring
+            or #spare~=slot or spare[slot]~=r or r and r.autoTrackGlow~=g then error("route spare ownership changed") end
+        table.remove(spare,slot)
+        if accepted then return r end
+        if r then
+            if not ink.quarantine then ink.quarantine=setmetatable({},{__mode="k"}) end
+            ink.quarantine[r]=true
+        end
+    end
+end
+
 local function lineFor(i,style,alpha)
     style=style or (scopeWaypoint and 3 or scopeTurnIn and 2 or 1)
     local ink=watchedSwitch.ink
@@ -2114,7 +2169,7 @@ local function lineFor(i,style,alpha)
         return spec
     end
     local line=lines[i]
-    if not line then line=createStroke();lines[i]=line end
+    if not line then line=ink.takeSpare() or createStroke();lines[i]=line end
     if i>(lines.used or 0) then lines.used=i end
     styleStroke(line,style,alpha)
     return line
@@ -2192,7 +2247,7 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
                 nextLines,retained={},{}
                 for j=1,i-1 do nextLines[j]=lines[j];retained[lines[j]]=true end
             end
-            local r=table.remove(free) or createStroke()
+            local r=ink.takeSpare() or createStroke()
             ink.staged[#ink.staged+1]=r
             styleStroke(r,spec.style,spec.alpha)
             place(r,spec.x,spec.y,spec.u,spec.v,spec.gx,spec.gy,spec.gu,spec.gv)
@@ -2351,12 +2406,15 @@ local function minimapBounds(w,h,yards)
     if not finite(w) or not finite(h) or math.min(w,h)<42 or not finite(yards) or yards<=0 then return end
     local radius=math.min(w,h)*.5
     local scale=radius/yards
-    local shape=call(GetMinimapShape)
+    local provider=GetMinimapShape
+    local defaultRound=ordinary(provider) and provider==nil
+    local shape
+    if ordinary(provider) then shape=call(provider) end
     local mask=ordinary(shape) and type(shape)=="string" and masks[shape]
     if mask or ordinary(shape) and shape=="SQUARE" then
         return scale,(w*.5-1)/scale,(h*.5-1)/scale,mask or nil
     end
-    return scale,(radius-1)/scale
+    return scale,(radius-1)/scale,nil,nil,defaultRound
 end
 
 local function clip(ax, ay, bx, by, yardRadius, yLimit)
@@ -4334,8 +4392,9 @@ end
 local function minimapProjectionMatches(p)
     if not (p and p.minimapAt and padOpenWake.miniReady()) then return false end
     local w,h=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
-    local scale,xLimit,yLimit,mask=minimapBounds(w,h,viewYards())
+    local scale,xLimit,yLimit,mask,defaultRound=minimapBounds(w,h,viewYards())
     return scale~=nil and scale==p.minimapScale and xLimit==p.xLimit and yLimit==p.yLimit and mask==p.minimapMask
+        and (defaultRound==true)==(p.defaultRound==true)
 end
 
 local function heldMinimapProjectionMatches(p,strict)
@@ -5023,7 +5082,16 @@ function watchedSwitch.ink.frozenProjection(p)
     local a,w=read(Minimap.GetWidth,Minimap)
     local b,h=read(Minimap.GetHeight,Minimap)
     local c,yards=read(C_Minimap and C_Minimap.GetViewRadius)
-    local g,shape=read(GetMinimapShape)
+    local provider=GetMinimapShape
+    if not ordinary(provider) then return watchedSwitch.diag.reject("frozen-shape-provider") end
+    local defaultRound=provider==nil
+    if defaultRound~=(p.defaultRound==true) then return watchedSwitch.diag.reject("frozen-shape-provider") end
+    local g,shape
+    if defaultRound then
+        if not (finite(w) and finite(h) and math.min(w,h)>=42 and finite(yards) and yards>0
+            and not p.yLimit and not p.minimapMask) then return watchedSwitch.diag.reject("frozen-default-round") end
+        g,shape=true,"ROUND"
+    else g,shape=read(provider) end
     if not (a and b and c and g) then return watchedSwitch.diag.reject("frozen-size-values") end
     if w~=nil and not finite(w) or h~=nil and not finite(h) or yards~=nil and (not finite(yards) or yards<=0)
         or shape~=nil and type(shape)~="string" then return watchedSwitch.diag.reject("frozen-square-bounds") end
@@ -6303,10 +6371,10 @@ local function draw(diagnostic)
     end
     taskArrivalAt=nil
     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
-    local minimapScale,xLimit,yLimit,minimapMask
+    local minimapScale,xLimit,yLimit,minimapMask,defaultRound
     if d.minimapProjection and watchedSwitch.miniReady() then
         local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
-        minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
+        minimapScale,xLimit,yLimit,minimapMask,defaultRound=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
     end
     -- During a replacement calculation a still-current prior
     -- provider path can be re-trimmed through the normal walking
@@ -6500,10 +6568,10 @@ local function draw(diagnostic)
         and heldMinimapProjectionMatches(painted) then
         pixelRotation,pixelCosine,pixelSine=painted.minimapRotating,painted.minimapCosine,painted.minimapSine
         minimapAt=painted.minimapAt
-        minimapScale,xLimit,yLimit,minimapMask=painted.minimapScale,painted.xLimit,painted.yLimit,painted.minimapMask
+        minimapScale,xLimit,yLimit,minimapMask,defaultRound=painted.minimapScale,painted.xLimit,painted.yLimit,painted.minimapMask,painted.defaultRound
     end
     painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt,faction=routeFaction(),
-        minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapMask=minimapMask,minimapData=count and d or nil,
+        minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapMask=minimapMask,defaultRound=minimapAt and defaultRound==true or nil,minimapData=count and d or nil,
         coldGround=d.coldGround,minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
         bodyX=d.bodyPainted and d.bodyX or nil,bodyY=d.bodyPainted and d.bodyY or nil,
         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering,
@@ -7028,7 +7096,15 @@ end
 function padOpenWake.exactDryGapProjection(p)
     if not p or not padOpenWake.miniReady() or call(frame and frame.IsShown,frame)~=true then return false end
     local w,h=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
-    local yards,shape=viewYards(true),call(GetMinimapShape)
+    local yards,provider=viewYards(true),GetMinimapShape
+    if not ordinary(provider) then return false end
+    local defaultRound=provider==nil
+    if defaultRound~=(p.defaultRound==true) then return false end
+    local shape
+    if defaultRound then
+        if p.yLimit or p.minimapMask then return false end
+        shape="ROUND"
+    else shape=call(provider) end
     if not (finite(w) and finite(h) and math.min(w,h)>=42 and finite(yards) and yards>0
         and ordinary(shape) and type(shape)=="string" and (shape=="ROUND" or shape=="SQUARE" or masks[shape])) then return false end
     local radius=math.min(w,h)*.5
@@ -7118,6 +7194,7 @@ function padOpenWake.quietDryMarkerNotice(p,map,x,y)
         and X==t.x and Y==t.y and Z==t.z and W==t.world
         and ordinary(AT.GetWalkingTravelSuspension) and rawequal(AT.GetWalkingTravelSuspension,travel)
         and ordinary(UnitGUID) and rawequal(UnitGUID,t.guidRead)
+        and (p.defaultRound~=true or ordinary(GetMinimapShape) and GetMinimapShape==nil)
         and painted==p and currentPath==path and p.minimapData==d and d.markerGap==receipt
         and t.markerReceipt==receipt and p.atomicInk==t and scopeQuest==t.quest and selectionSource==t.source
         and not eventPending and not refreshing
@@ -7349,7 +7426,7 @@ local function fastMinimap()
     if not bodyChanged and not p.shortVisible and px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
     if not padOpenWake.miniReady() then return false end
-    local scale,xLimit,yLimit,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
+    local scale,xLimit,yLimit,mask,defaultRound=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
     if not scale then return false end
     local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,
         recoveredOrigin=recovered==true or coldGround==true,caveStaging=cached.caveStaging}
@@ -7442,7 +7519,7 @@ local function fastMinimap()
     p.minimapSegment,p.minimapFraction=segment,pct
     clearLines(count+1)
     watchedSwitch.diag.show(count,d.path,"trim",map,p.snapshot.selected,now)
-    p.minimapAt,p.minimapScale,p.xLimit,p.yLimit,p.minimapMask=now,scale,xLimit,yLimit,mask
+    p.minimapAt,p.minimapScale,p.xLimit,p.yLimit,p.minimapMask,p.defaultRound=now,scale,xLimit,yLimit,mask,defaultRound==true or nil
     p.minimapOrigin,p.minimapCosine,p.minimapSine,p.minimapRotating=d.origin,cosine,sine,rotating
     if p.turn then
         if d.minimapRecovering or p.bodyX or recovered or coldGround or best>4^2 then p.turn=nil end

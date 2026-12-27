@@ -326,12 +326,61 @@ local function snapshot(check)
     for item in pairs(blocked)do starters[item],deferred[item]=nil,nil end
     return totals,starters,blocked,deferred
 end
+local function starterMember(key)
+    if not button then return nil,false end
+    local ok,v=pcall(function()return button[key]end)
+    if not ok or issecretvalue and issecretvalue(v) then return nil,false end
+    return v,true
+end
+local function starterReadable(key,want)
+    local method,known=starterMember(key)
+    return known and type(method)=="function" and call(method,button)==want
+end
+local function starterWritable()
+    return button and not locked() and starterReadable("GetParent",UIParent)
+        and starterReadable("IsForbidden",false) and starterReadable("CanChangeProtectedState",true)
+end
+local function starterWrite(key,...)
+    if not starterWritable() or key=="SetAttribute" and not starterReadable("CanChangeAttribute",true) then return false end
+    local method,known=starterMember(key)
+    if not known or type(method)~="function" then return false end
+    local ok,result=pcall(method,button,...)
+    return ok and (not issecretvalue or not issecretvalue(result)) and result~=false
+end
+local function starterAttribute(key,wanted)
+    local getter,known=starterMember("GetAttribute")
+    if not known or type(getter)~="function" then return false end
+    local ok,actual=pcall(getter,button,key)
+    if not ok or issecretvalue and issecretvalue(actual) then return false end
+    return actual==wanted,true
+end
+local function starterSetAttribute(key,value)
+    local same,known=starterAttribute(key,value)
+    if same then return true end
+    if not known or not starterWrite("SetAttribute",key,value) then return false end
+    return starterAttribute(key,value)
+end
+local function starterShown(wanted)
+    return starterReadable("IsShown",wanted)
+end
+local function starterEnabled()
+    local getter,known=starterMember("IsEnabled")
+    if not known or type(getter)~="function" then return false end
+    local value=call(getter,button)
+    return value==true or value==false and starterWrite("Enable") and call(getter,button)==true
+end
+local function starterAction(entry)
+    return entry and starterAttribute("type1","item")
+        and starterAttribute("item1","item:"..entry.item) and starterShown(true)
+end
 local function hide()
     active=nil
-    button:SetAttribute("type1",nil)
-    button:SetAttribute("item1",nil)
-    button:Hide()
+    local t=starterSetAttribute("type1",nil)
+    local i=starterSetAttribute("item1",nil)
+    local h=starterShown(false) or starterWrite("Hide") and starterShown(false)
+    if not (t and i and h) then starterWrite("Disable") end
     if GameTooltip and call(GameTooltip.IsOwned,GameTooltip,button) then GameTooltip:Hide() end
+    return t and i and h
 end
 local function playerPlatePoint()
     local p=C_NamePlate and call(C_NamePlate.GetNamePlateForUnit,"player")
@@ -359,27 +408,70 @@ local function position()
     button:ClearAllPoints()
     button:SetPoint("BOTTOM",UIParent,"BOTTOMLEFT",x,y)
 end
+local refresh
+local bindingRetry
+local function starterRetry(entry,accepted)
+    if not accepted or not C_Timer or type(C_Timer.After)~="function" then return end
+    local r=bindingRetry
+    if not r or r.item~=entry.item or r.quest~=entry.quest or r.owner~=AT.char or r.db~=AT.db or r.queue~=offers
+        or r.attempts~=1 or r.armed then return end
+    local arming,premature=true,false
+    local ok,result=pcall(C_Timer.After,.5,function()
+        if arming then premature=true;return end
+        if bindingRetry~=r or not r.armed then return end
+        r.armed=nil
+        local now=call(GetTime)
+        if not readable(now,"number") or now~=now or now<0 or now>=math.huge
+            or not r.at or now<r.at or now-r.at>2 then return end
+        if not locked() and enabled() and countsOwner==r.owner and countsDB==r.db
+            and AT.char==r.owner and AT.db==r.db and offers==r.queue
+            and offers[1] and offers[1].item==r.item and offers[1].quest==r.quest
+            and expected[r.item]==r.quest then refresh() end
+    end)
+    arming=false
+    if not premature and ok and (not issecretvalue or not issecretvalue(result)) and result~=false then r.armed=true end
+end
 local function render(starters)
     if locked() then return end
     while #offers>0 do
         local offer=offers[1]
         local entry=starters[offer.item]
         if entry and entry.quest==offer.quest and expected[offer.item]==offer.quest then
-            if not active or active.item~=entry.item or not button:IsShown() then
-                button.icon:SetTexture(entry.texture or (C_Item and call(C_Item.GetItemIconByID,entry.item)) or 134400)
-                button:SetAttribute("type1","item")
-                button:SetAttribute("item1","item:"..entry.item)
-                position()
-                button:Show()
+            if not active or active.item~=entry.item or not starterAction(entry) then
+                if not starterWritable() or not starterReadable("CanChangeAttribute",true) then return end
+                if active or not starterShown(false) or not starterAttribute("type1",nil) or not starterAttribute("item1",nil) then
+                    if not hide() then return end
+                end
+                local now=call(GetTime)
+                if not readable(now,"number") or now~=now or now<0 or now>=math.huge then return end
+                local r=bindingRetry
+                if not r or r.item~=entry.item or r.quest~=entry.quest or r.owner~=AT.char or r.db~=AT.db or r.queue~=offers then
+                    r={item=entry.item,quest=entry.quest,owner=AT.char,db=AT.db,queue=offers,attempts=0,at=now}
+                    bindingRetry=r
+                end
+                if r.attempts>=2 or now<r.at or now-r.at>2 or r.attempts==1 and now-r.at<.5 then return end
+                r.attempts=r.attempts+1
+                local itemOK,itemAccepted=starterSetAttribute("item1","item:"..entry.item)
+                local typeOK,typeAccepted
+                if itemOK then typeOK,typeAccepted=starterSetAttribute("type1","item") end
+                if not itemOK or not typeOK then
+                    if hide() then starterRetry(entry,not itemOK and itemAccepted or not typeOK and typeAccepted) end
+                    return
+                end
+                local texture=entry.texture or (C_Item and call(C_Item.GetItemIconByID,entry.item)) or 134400
+                local painted,result=pcall(button.icon.SetTexture,button.icon,texture)
+                if not painted or issecretvalue and issecretvalue(result) or result==false or not pcall(position)
+                    or not starterEnabled() or not starterWrite("Show") or not starterAction(entry) then hide();return end
+                bindingRetry=nil
             end
             active=entry
             return
         end
         table.remove(offers,1)
     end
-    if active or button:IsShown() then hide() end
+    bindingRetry=nil
+    if active or starterShown(true) then hide() end
 end
-local refresh
 local function scheduleRetry()
     local work,owner=pending,AT.char
     if not C_Timer then return end
@@ -420,6 +512,7 @@ refresh=function(reset,wakeItem,realBag,questWake)
         if countsOwner~=AT.char then seen,accepted={},{} end
         removedAccepted={}
         countsOwner,countsDB=AT.char,AT.db
+        bindingRetry=nil
         counts,pending,offers,acquired,metadataWoken,expected,waitingStatus=enabled() and snapshot() or nil,{},{},{},{},{},{}
         if not enabled() then seen={} end
         if not locked() then hide() end
@@ -442,7 +535,7 @@ refresh=function(reset,wakeItem,realBag,questWake)
             for item in pairs(queued)do
                 if expected[item] and not acquired[item] then acquired[item]=now+60;pending[item]=now+4 end
             end
-            if active or button:IsShown() then hide() end
+            if active or starterShown(true) then hide() end
         end
         if next(pending) then scheduleRetry() end
         return
@@ -599,7 +692,7 @@ function AT.InitQuestStartItemAlert()
     local queueWitness={[11446]=4264,[5791]=1100}
     local rejected
     local function sameRecovery(r)
-        return r and enabled() and active==nil and not button:IsShown()
+        return r and enabled() and active==nil and starterShown(false)
             and AT.db==r.db and AT.char==r.character and offers==r.queue
             and offers[1]==r.head and offers[2]==r.next
     end
@@ -614,6 +707,7 @@ function AT.InitQuestStartItemAlert()
         local offer=active
         if not offer then hide(); return end
         if key=="RightButton" then
+            bindingRetry=nil
             expected[offer.item],acquired[offer.item],pending[offer.item],metadataWoken[offer.item],waitingStatus[offer.item]=nil,nil,nil,nil,nil
             table.remove(offers,1)
             hide()
@@ -621,7 +715,8 @@ function AT.InitQuestStartItemAlert()
         end
         local _,starters=snapshot(function(item) return item==offer.item end)
         local entry=starters[offer.item]
-        if not enabled() or countsOwner~=AT.char or countsDB~=AT.db or expected[offer.item]~=offer.quest
+        if key~="LeftButton" or not starterAction(offer) or not starterWritable()
+            or not enabled() or countsOwner~=AT.char or countsDB~=AT.db or expected[offer.item]~=offer.quest
             or not entry or entry.quest~=offer.quest then
             local head,nextOffer=offers[1],offers[2]
             if key=="LeftButton" and enabled() and readable(AT.char,"table")
@@ -708,7 +803,7 @@ function AT.InitQuestStartItemAlert()
             if positive(quest) then accepted[quest],removedAccepted[quest]=true,nil end
         end
         if event=="UI_SCALE_CHANGED" then
-            if active and button:IsShown() and not locked() then position() end
+            if active and starterShown(true) and starterWritable() then pcall(position) end
             return
         end
         local questWake
