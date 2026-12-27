@@ -1,13 +1,6 @@
-# Nexus Quest Tools routine update
-- Level Guide and Quest Search: extensive faction, class, prerequisite, paid-chain, quest-starter vs supplied-item and world-object corrections; correct active/ready handling and passive map previews. Updated zone forecasts and summaries without artificially crediting unverified quests. Major reviewed chains include Linken, A-Me, Winterfall, Silver Heart, Torch of Retribution, Argent Dawn, Samophlange and Captain Sander.
-- Routing: reduce duplicate stationary minimap notices and avoid unnecessary repaint work while maintaining the existing signed route and authority; corrected native event-terminal crossing for The Affray. Preserve Freewind lift route and exact pin clearing.
-- Flight timer: recover ordinary boarding event order and bounded observer gaps, retaining positively identified routes and genuine elapsed evidence. No invented flight durations.
-- Skills: settle newly learned rank families even if spellbook rows arrive late; prompt with only already proven action-bar upgrades and require player click.
-- Bags: streamline confirmed complete stock bag iteration for item levels, item locks, quest leftovers and writ completion; retained fallback for incomplete or alternate containers, bounded stale requests.
-- Quest starter popup: recover legitimate new item acquisition after quest abandonment without replaying already accepted/paid quests.
-- Escort warning: recover current open offer when group roster changes or temporarily incomplete native info arrives.
-- XP widgets: recover temporary unreadable XP and overdue accepted callbacks within existing bounded work.
-- Nearby Services: reuse the positively observed map dimensions only within the current ordinary query to avoid redundant native calls.
-- Dungeon position: recover exact Journal lifecycle event registration.
-- Enemy plate ownership remains with WoW and other addons; retain no NQT enemy styling.
-- Gatherer: shared owned-artwork rendering lifecycle accepts only documented successful exact texture loads, including ordinary nullable readbacks. All three preview shapes and eligible herb HUD markers recover; no new polling or incorrect profession highlighting.
+# Nexus Quest Tools 1.5.2413
+
+- Unified minimap route continuity across native map pins, selected quests, tracker/HUD quests, ordered navigation, sole watched quests and automatic nearby focus. Brief ordinary missing map, position, marker or rank measurements no longer erase an existing positively validated same-owner walking route.
+- Keep and trim the current route behind the player during these bounded windows without starting a new solve, rewriting navigation ownership or cutting the line before replacement. Genuine destination cancellation, incompatible chart/elevation/ownership or provider change, access refusal and receipt expiration still retire the old route.
+- Preserve current world/minimap projection, Freewind lift handoff, Affray path, existing route confirmation and explicit map pin behavior. No guessed straight lines.
+- Correct duplicate friendly quest icons from known stock crosshair artwork and the independently identified Plater soft-interaction texture when the same ordinary current NPC and native quest status establish the duplication. Retain the regular quest mark, vendor art, other legitimate interaction cues, enemy nameplates and Plater configuration. No new scan or global nameplate setting.
