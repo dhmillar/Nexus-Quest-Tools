@@ -1,876 +1,1002 @@
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -57,6 +57,7 @@
- local status
- local widgets = {}
- local current, pending, trip, dormant, unidentifiedAt, resumeProbe
-+local statusColdBooking,statusBookingRevision=nil,0
- local unidentifiedReader,unidentifiedTaxi
- local lastHook, earlyHook, hookedMap
- local getEarlyHook, earlyAttemptFn, earlyAttemptAt
-@@ -945,6 +946,9 @@
-     coldBoard=c
- end
- local function snapshot(opening,expected)
-+    -- Any unrelated board read retires the separate booking-only status
-+    -- receipt. Only its own native status handler may preserve it.
-+    statusColdBooking=nil
-     local priorCold=not opening and not expected and coldBoard
-     coldBoard=nil
-     -- An incomplete refresh cannot prove a slot belongs to the old board.
-@@ -1263,6 +1267,30 @@
-         and rawequal(proof.routeCount,GetNumRoutes) and rawequal(proof.nodeSlot,TaxiGetNodeSlot)
- end
- 
-+-- A synchronous native status event can temporarily empty the same
-+-- board before a secure booking callback. The receipt is never a board
-+-- or a route by itself: it needs every selected native route slot again.
-+local function statusBookingCurrent(r,t,closed,atClose)
-+    local b=r and r.board
-+    local proof=b and b.booking
-+    if not (currentBuild and proof and r.generation==pinGeneration and r.revision==statusBookingRevision
-+        and type(t)=="number" and type(r.at)=="number" and t>=r.at and t-r.at<=1.5
-+        and type(b.at)=="number" and t>=b.at and t-b.at<=120
-+        and (closed and boardOpen==false and type(r.closed)=="number"
-+            and t>=r.closed and t-r.closed<=1.5 or not closed and boardOpen==true and not r.closed)
-+        and sameBookingOwner(proof)) then return false end
-+    local now,reader=clock()
-+    if not now or reader~=proof.clockReader or now<t or now-r.at>1.5 then return false end
-+    local native,ok=ordinaryRead(proof.fallbackReader)
-+    local chart,seen=ordinaryRead(proof.mapReader,proof.flightFrame)
-+    if proof.mapReader==nil and proof.chartSource=="native" then chart,seen=nil,true end
-+    if not (ok and seen) or native~=nil and (not id(native) or native~=proof.map)
-+        or chart~=nil and (not id(chart) or chart~=proof.map) then return false end
-+    return (closed or atClose or native==proof.map or chart==proof.map)
-+        and r.generation==pinGeneration and r.revision==statusBookingRevision and sameBookingOwner(proof)
-+        and (closed and boardOpen==false or not closed and boardOpen==true)
-+end
-+
- -- A failed or opaque native read is not a readable disappearing
- -- board. Keep availability separate from the value (including nil).
- -- A player may examine a stock taxi board for more than six seconds.
-@@ -1270,7 +1298,7 @@
- -- conflicts and denied/opaque reads invalidate even a recent receipt.
- -- Only a fully repeated native itinerary can corroborate a longer-open
- -- board when its ordinary ID list disappears during the booking.
--local function repeatOpenItinerary(prior,proof,slot,dst,t,long)
-+local function repeatOpenItinerary(prior,proof,slot,dst,t,long,status)
-     local byID,sequence,n={},{},0
-     for index,row in pairs(prior.slots) do byID[row.id]=index end
-     for raw in dst.chain:gmatch("%d+") do
-@@ -1312,10 +1340,11 @@
-     end
-     local now,source=clock()
-     return (not long or complete) and now and source==proof.clockReader and now>=t
--        and now-prior.at<=120 and boardOpen==true and sameBookingOwner(proof)
--        and bookedChart(proof)==proof.map
--end
--local function posthookBooking(prior,map,slot,t)
-+        and now-prior.at<=120 and sameBookingOwner(proof)
-+        and (status and statusBookingCurrent(status,now,status.closed~=nil)
-+            or not status and boardOpen==true and bookedChart(proof)==proof.map)
-+end
-+local function posthookBooking(prior,map,slot,t,status)
-     local proof=prior and prior.booking
-     local dst=prior and prior.slots[slot]
-     if not (currentBuild and proof and dst and dst.reachable
-@@ -1337,7 +1366,7 @@
-         or masterType=="REACHABLE" or masterType=="DISTANT"
-         or type(destinationName)=="string" and destinationName~="" and destinationName~=dst.name
-         or destinationType=="CURRENT" or destinationType=="DISTANT" then return end
--    if not repeatOpenItinerary(prior,proof,slot,dst,t,t-prior.at>6) then return end
-+    if not repeatOpenItinerary(prior,proof,slot,dst,t,status~=nil or t-prior.at>6,status) then return end
-     local chart=bookedChart(proof)
-     local checked=clock()
-     if not (chart==map and boardOpen==true and sameBookingOwner(proof) and checked and checked>=t) then return end
-@@ -1352,6 +1381,8 @@
- end
- 
- local function take(slot)
-+    local status=statusColdBooking
-+    statusColdBooking=nil
-     if not enabled() then return end
-     if trip and id(slot) and separateBoard(true) then return end
-     if trip then return end
-@@ -1374,8 +1405,10 @@
-     -- Prefer a still-open taxi read. The stock call may have closed the map before
-     -- this secure post-hook; the most recent verified open/close snapshot then wins.
-     local prior,phase,boardMap,boardMaster,boardMasterSlot,boardMasterName
-+    local statusUsed
-     if boardOpen~=false and (not current or not current.closed) then
-         prior=current
-+        if not prior and statusBookingCurrent(status,t,false) then prior=status.board;statusUsed=status end
-         local _
-         _,phase,boardMap,boardMaster,boardMasterSlot,boardMasterName=snapshot()
-     end
-@@ -1384,9 +1417,22 @@
-     if not map and phase=="cold"
-         and (not boardMaster or prior and prior.booking and prior.origin==boardMaster
-             and prior.booking.masterSlot==boardMasterSlot and prior.originName==boardMasterName) then
--        local kind=safe(posthookBooking,prior,boardMap,slot,t)
-+        local kind=safe(posthookBooking,prior,boardMap,slot,t,statusUsed)
-         if kind=="confirmed" then map,boardingAt=prior,unidentifiedAt
-         elseif kind=="closing" then map,closing=prior,{at=t,proof=prior.booking,chart=boardMap} end
-+    end
-+    if not map and statusBookingCurrent(status,t,true) then
-+        local old=status.board
-+        local proof=old.booking
-+        local dst=old.slots[slot]
-+        if dst and dst.reachable and dst.id~=old.origin and type(dst.chain)=="string"
-+            and repeatOpenItinerary(old,proof,slot,dst,t,true,status) then
-+            old.closed=status.closed
-+            map,statusUsed=old,status
-+            if onTaxi()==true and type(unidentifiedAt)=="number" and unidentifiedAt>=old.at
-+                and t>=unidentifiedAt and t-unidentifiedAt<=.25
-+                and unidentifiedReader==source and unidentifiedTaxi==UnitOnTaxi then boardingAt=unidentifiedAt end
-+        end
-     end
-     if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return waitForRide(t) end
-     if currentBuild and map.booking and not sameBookingOwner(map.booking) then return waitForRide(t) end
-@@ -1402,7 +1448,7 @@
-         current,dormant,unidentifiedAt,unidentifiedReader,unidentifiedTaxi=nil,nil,nil,nil,nil
-         return waitForRide(t)
-     end
--    local lost=boardingAt or (safe(taxiReader,"player")==true and t or nil)
-+    local lost=boardingAt or (not statusUsed and safe(taxiReader,"player")==true and t or nil)
-     -- Preserve the earlier positive observation across a native close,
-     -- never across a board refresh, player change or clock replacement.
-     if not boardingAt and lost and currentBuild and map.closed and map.booking
-@@ -1412,6 +1458,10 @@
-         -- A long gap is ambiguous. Keep the estimate but do not learn
-         -- the shorter interval from the return of the booking call.
-         lost=t-unidentifiedAt<=.25 and unidentifiedAt or nil
-+    end
-+    if statusUsed then
-+        local checked=clock()
-+        if not statusBookingCurrent(statusUsed,checked,statusUsed.closed~=nil) then return waitForRide(t) end
-     end
-     pending = { at=lost or t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
-         side=side, profiles=profiles, chain=chain, pooled=dst.pooled, compatible=dst.compatible, legEstimate=dst.legEstimate,
-@@ -1477,12 +1527,15 @@
-     local receipt=lastGlobalBooking
-     lastGlobalBooking=nil
-     if receipt and receipt.slot==slot and receipt.reader==reader and t>=receipt.at and t-receipt.at<=.25 then return end
-+    local r=statusColdBooking
-     local b=current
-+    if not b and statusBookingCurrent(r,t,boardOpen==false) then b=r.board end
-     local dst=b and b.slots and b.slots[slot]
-     if not (b and b.booking and sameBookingOwner(b.booking) and dst and dst.ordinary and dst.reachable
-         and dst.id==node and dst.name==name and type(b.at)=="number" and t>=b.at
-         and ((boardOpen==true and not b.closed)
--            or (boardOpen==false and b.closed and t>=b.closed and t-b.closed<=1.5))) then return end
-+            or (boardOpen==false and b.closed and t>=b.closed and t-b.closed<=1.5)
-+            or r and b==r.board and statusBookingCurrent(r,t,boardOpen==false))) then return end
-     take(slot)
- end
- -- MapCanvas 71619 dispatches pin:OnClick on the actual pooled pin, and
-@@ -1582,7 +1635,9 @@
-             local token = {}
-             local ok = acceptedHook(host, "SetMapID", function()
-                 if mapHookToken==token and hookedMap==host and FlightMapFrame==host
--                    and host.SetMapID==mapHookMethod and enabled() and boardOpen then snapshot() end
-+                    and host.SetMapID==mapHookMethod and enabled() and boardOpen then
-+                    statusBookingRevision=statusBookingRevision+1;snapshot()
-+                end
-             end)
-             if ok then hookedMap,mapHookMethod,mapHookToken=host,host.SetMapID,token;hookAttempts.map=nil
-             else hookFailed(attempt,host.SetMapID) end
-@@ -1689,6 +1744,8 @@
-     if event == "ADDON_LOADED" then
-         getHooks()
-     elseif event == "TAXIMAP_OPENED" then
-+        statusBookingRevision=statusBookingRevision+1
-+        statusColdBooking=nil
-         getHooks(boardOpen~=true)
-         if currentBuild and trip then
-             local ground = onTaxi()
-@@ -1714,7 +1771,24 @@
-                     getHooks()
-                 end
-             end
--            snapshot()
-+            local previous=current
-+            local r=statusColdBooking
-+            local generation=pinGeneration
-+            statusBookingRevision=statusBookingRevision+1
-+            local revision=statusBookingRevision
-+            local _,phase,map,master,masterSlot,masterName=snapshot()
-+            local t=clock()
-+            if currentBuild and not current and phase=="cold" and t
-+                and generation==pinGeneration and revision==statusBookingRevision then
-+                if previous and previous.booking then
-+                    r={board=previous,at=t,generation=generation,revision=revision}
-+                elseif r and r.generation==generation and r.revision==revision-1 then r.revision=revision
-+                else r=nil end
-+                local b=r and r.board
-+                if b and b.booking and map==b.booking.map
-+                    and (not master or master==b.origin and masterSlot==b.booking.masterSlot and masterName==b.originName)
-+                    and statusBookingCurrent(r,t,false) then statusColdBooking=r end
+diff --git a/NQT/DungeonFinderTools.lua b/NQT/DungeonFinderTools.lua
+--- a/NQT/DungeonFinderTools.lua
++++ b/NQT/DungeonFinderTools.lua
+@@ -336,8 +336,10 @@
+ -- Current native solo results may have a normally absent indexed packet
+ -- while the typed direct leader record is available. Recover display evidence
+ -- only after an exact public listing identity and fresh native confirmation.
+--- A recovered-only row cannot initiate a ready-check whisper.
+-local function currentRaidSoloMember(id,result,zone)
++-- A recovered-only row is display evidence, not contact/invite authority.
++-- The typed solo APIs apply to both Dungeon and Raid Browse results.
++local observedMemberField,displayMember,displayArea,missingSoloArea
++local function currentSoloMember(id,result,zone)
+     local api=C_LFGList
+     local chat=C_ChatInfo
+     local check=chat and chat.InChatMessagingLockdown
+@@ -356,9 +358,16 @@
+         -- Preserve ordinary indexed evidence. Do not attempt an alternate
+         -- source for opaque, errored, or contradictory packets.
+         if type(m)~="table" then return end
+-        if zone and not clean(field(m,"areaName"),180) then
+-            local contact=startingReadable and readable() and call(direct,id)
+-            if field(contact,"isLeader")==true and readable() then return m,contact end
++        if zone and startingReadable and readable() then
++            -- A normally absent indexed area alone warrants an exact
++            -- verified direct leader read. Secret/refused or contradictory
++            -- fields do not authorize any fallback or zone admission.
++            local area,known=displayArea(m)
++            local name=clean(field(result,"leaderName"),100)
++            if name and known and not area and displayMember(m,name) then
++                local recovered,contact=missingSoloArea(id,result,m,name)
++                if recovered and contact and readable() then return m,contact end
 +            end
-             if hookFlightPins then hookFlightPins(current) end
          end
-     elseif event == "TAXIMAP_CLOSED" then
-@@ -1730,6 +1804,12 @@
-             end
+         return m
+     end
+@@ -385,32 +394,34 @@
+         or field(fresh,"isDelisted")~=false or field(fresh,"censored")~=false
+         or type(freshIDs)~="table" or #freshIDs~=#activities then return end
+     for i=1,#activities do if field(freshIDs,i)~=activities[i] then return end end
++    if not readable() or field(leader,"isLeader")~=true or field(leader,"isLeaver")~=false
++        or clean(field(leader,"name"),100)~=name then return end
+     return leader,leader,true
+ end
+ -- Native 71619 LfgSearchResultPlayerInfo.name/areaName are nullable.
+ -- A current indexed sole member or explicit leader record identifies the
+ -- row without inventing a name/zone from class, activity or world data.
+-local function observedMemberField(record,key)
++observedMemberField=function(record,key)
+     if not public(record) or type(record)~="table" then return nil,false end
+     local ok,value=pcall(function()return record[key]end)
+     if ok and public(value) then return value,true end
+     return nil,false
+ end
+-local function displayMember(record,name)
++displayMember=function(record,name)
+     local actual,known=observedMemberField(record,"name")
+     local leader,leaderKnown=observedMemberField(record,"isLeader")
+     local leaver,leaverKnown=observedMemberField(record,"isLeaver")
+     return known and (actual==nil or clean(actual,100)==name)
+         and leaderKnown and leader==true and leaverKnown and leaver==false
+ end
+-local function displayArea(record)
++displayArea=function(record)
+     local value,known=observedMemberField(record,"areaName")
+     if not known then return nil,false end
+     if value==nil or value=="" then return nil,true end
+     local area=clean(value,180)
+     return area,area~=nil
+ end
+-local function missingSoloArea(id,result,member,name)
++missingSoloArea=function(id,result,member,name)
+     -- Only an ordinary absent area on the exactly current native sole
+     -- player warrants one direct leader read. Do not substitute against
+     -- a denied, opaque, mismatching, or no-longer-current listing.
+@@ -450,7 +461,10 @@
+         or field(latest,"isDelisted")~=false or field(latest,"censored")~=false
+         or type(latestIDs)~="table" or #latestIDs~=#activities then return end
+     for i=1,#activities do if field(latestIDs,i)~=activities[i] then return end end
+-    return area
++    -- The direct packet is still the same ordinary leader/area after
++    -- the native result refresh. A stale/mutated record is not location.
++    if not displayMember(leader,name) or clean(field(leader,"name"),100)~=name or displayArea(leader)~=area then return end
++    return area,leader
+ end
+ local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeonZone,displayFields)
+     local result=call(C_LFGList.GetSearchResultInfo,id)
+@@ -460,22 +474,33 @@
+         or field(result,"isDelisted")~=false or field(result,"censored")==true then return nil,result end
+     local dungeons=raid and activityList(result,cache,category,true) or nil
+     if raid and #dungeons==0 then return end
++    -- One current-build receipt per existing result census, not one
++    -- extra GetBuildInfo per Dungeon listing. Unknown build is not legacy.
++    if count==1 and cache.soloBuild==nil then
++        local version,build=call(GetBuildInfo)
++        local n=tonumber(build)
++        cache.soloBuild=version=="1.60.1" and finite(n) and n>0 and n%1==0 and n or false
++    end
++    local currentSolo=count==1 and cache.soloBuild==71619
++    local legacySolo=count==1 and type(cache.soloBuild)=="number" and cache.soloBuild<71619
+     local leader
+     if raid and count>1 then leader=raidGroupLeader(id,result,count,cache)
+-    elseif count>1 or zone and not raid then leader=call(C_LFGList.GetSearchResultLeaderInfo,id) end
++    elseif count>1 or legacySolo and zone and not raid then leader=call(C_LFGList.GetSearchResultLeaderInfo,id) end
+     local member,recoveredOnly
+     if count==1 then
+-        local version,build
+-        if raid then version,build=call(GetBuildInfo) end
+-        if version=="1.60.1" and tonumber(build)==71619 then
+-            member,leader,recoveredOnly=currentRaidSoloMember(id,result,zone)
++        if currentSolo then
++            member,leader,recoveredOnly=currentSoloMember(id,result,zone)
+             if not member then recoveredOnly=true end
+         else
+-            member=call(C_LFGList.GetSearchResultPlayerInfo,id,1) or (not raid and leader)
+-            if raid and zone and not clean(field(member,"areaName"),180) then
+-                local contact=call(C_LFGList.GetSearchResultLeaderInfo,id)
+-                if field(contact,"isLeader")==true then leader=contact end
+-            end
++            local ok,indexed=pcall(C_LFGList.GetSearchResultPlayerInfo,id,1)
++            if ok and public(indexed) then
++                member=indexed
++                if indexed==nil and legacySolo and not raid then member=leader;recoveredOnly=leader~=nil end
++                if legacySolo and raid and zone and not clean(field(member,"areaName"),180) then
++                    local contact=call(C_LFGList.GetSearchResultLeaderInfo,id)
++                    if field(contact,"isLeader")==true then leader=contact end
++                end
++            else leader=nil;recoveredOnly=true end
          end
-         local wasOpen=boardOpen==true
-+        local r=statusColdBooking
-+        local statusAt=clock()
-+        if not (wasOpen and statusBookingCurrent(r,statusAt,false,true)) then r=nil end
-+        statusBookingRevision=statusBookingRevision+1
-+        if r then r.closed,r.revision=statusAt,statusBookingRevision end
-+        statusColdBooking=r
-         boardOpen,coldBoard=false,nil;pinArmTicket=nil
-         if current and not current.closed then
-             local closed = clock()
-@@ -1937,6 +2017,8 @@
-     if changed then observerTicket,observerTries=nil,nil end
-     repairObservers(want,ready)
-     if not want then
-+        statusColdBooking=nil
-+        statusBookingRevision=statusBookingRevision+1
-         if changed or trip or pending or dormant or resumeProbe or unidentifiedAt then
-             current, boardOpen, crossing, coldBoard = nil, nil, nil, nil
-             endTrip()
+     else member=leader end
+     if field(member,"isLeaver")==true then return end
+@@ -483,6 +508,13 @@
+     local listingTitle=raid and clean(field(result,"name"),100)
+     if not name and (not raid or count==1) then return end
+     local area=listingArea(id,leader,member)
++    if zone and currentSolo then
++        if not displayMember(member,name) then return end
++        local primary,known=displayArea(member)
++        if not known then return end
++        area=primary
++        if not area and displayMember(leader,name) and clean(field(leader,"name"),100)==name then area=displayArea(leader) end
++    end
+     if zone and not areaMatches(zone,area) then return end
+     local advertised=field(member,"lfgRoles")
+     local choices={TANK=field(advertised,"tank")==true,HEALER=field(advertised,"healer")==true,DAMAGER=field(advertised,"dps")==true}
+diff --git a/NQT/EscortConfirm.lua b/NQT/EscortConfirm.lua
+--- a/NQT/EscortConfirm.lua
++++ b/NQT/EscortConfirm.lua
+@@ -66,7 +66,14 @@
+         local ok,v=pcall(function()return tag.tagID end)
+         if ok and ordinary(v) and v==84 then return "escort" end
+     end
+-    if escortText(objectiveText) then return "escort" end
++    local signedPlaceholder=false
++    if id==95056 and ordinary(objectiveText) and type(objectiveText)=="string"
++        and objectiveText=="Escort NAME to safety." then
++        local ok,version,build=pcall(GetBuildInfo)
++        signedPlaceholder=ok and ordinary(version) and version=="1.60.1" and ordinary(build)
++            and (type(build)=="string" or type(build)=="number") and tonumber(build)==71619
++    end
++    if not signedPlaceholder and escortText(objectiveText) then return "escort" end
+     -- A localized, blank or temporarily unreadable live objective must not
+     -- lose a source-verified escort identity on its exact signed build.
+     local witnesses=AT.EscortOfferObjectiveWitness
+@@ -103,20 +110,40 @@
+ -- Passive offer notice is independent of native Accept script ownership.
+ -- It is advisory only: never accepts/declines, and does not touch the native
+ -- party confirmation, protected controls, or another addon's handler.
++local function captureOffer()
++    if not ordinary(QuestFrame) or not QuestFrame or not ordinary(QuestFrameDetailPanel) or not QuestFrameDetailPanel
++        or not ordinary(QuestFrameAcceptButton) or not QuestFrameAcceptButton or not ordinary(AT.db) or not AT.db
++        or not ordinary(AT.char) or not ordinary(C_QuestLog) or not C_QuestLog then return end
++    if not ordinary(GetQuestID) or not ordinary(GetTitleText) or not ordinary(GetObjectiveText)
++        or not ordinary(QuestGetAutoAccept) or not ordinary(C_QuestLog.IsOnQuest) then return end
++    return {serial=offerSerial,quest=QuestFrame,detail=QuestFrameDetailPanel,accept=QuestFrameAcceptButton,db=AT.db,char=AT.char,
++        getID=GetQuestID,getTitle=GetTitleText,getObjective=GetObjectiveText,getAuto=QuestGetAutoAccept,questLog=C_QuestLog,held=C_QuestLog.IsOnQuest}
++end
++local function sameOffer(r)
++    return r and r.serial==offerSerial and ordinary(QuestFrame) and ordinary(QuestFrameDetailPanel)
++        and ordinary(QuestFrameAcceptButton) and ordinary(AT.db) and ordinary(AT.char) and ordinary(C_QuestLog)
++        and rawequal(QuestFrame,r.quest) and rawequal(QuestFrameDetailPanel,r.detail) and rawequal(QuestFrameAcceptButton,r.accept)
++        and rawequal(AT.db,r.db) and rawequal(AT.char,r.char) and rawequal(C_QuestLog,r.questLog)
++        and ordinary(GetQuestID) and ordinary(GetTitleText) and ordinary(GetObjectiveText)
++        and ordinary(QuestGetAutoAccept) and ordinary(C_QuestLog.IsOnQuest)
++        and rawequal(GetQuestID,r.getID) and rawequal(GetTitleText,r.getTitle) and rawequal(GetObjectiveText,r.getObjective)
++        and rawequal(QuestGetAutoAccept,r.getAuto) and rawequal(C_QuestLog.IsOnQuest,r.held)
++end
+ local function sameWarningReceipt(receipt)
+     return receipt and guardedEscortId==receipt and receipt.serial==offerSerial
+         and ordinary(QuestFrame) and ordinary(QuestFrameDetailPanel)
+-        and rawequal(QuestFrame,receipt.quest) and rawequal(QuestFrameDetailPanel,receipt.detail)
++        and sameOffer(receipt.owner)
+ end
+ local function passiveOfferWarning(expected,receipt)
+     if not enabled() or detail()~=true then return end
++    local owner=captureOffer()
+     local id=read(GetQuestID)
+-    if not qid(id) or id~=expected then return end
++    if not qid(id) or id~=expected or not sameOffer(owner) then return end
+     if passiveWarnedId==id then return true end
+     if not manualOffer(id) then return end
+     local reason=AT.GetGroupEscortReason(id,read(GetObjectiveText))
+     local group=grouped()
+-    if receipt and (group~=false or not sameWarningReceipt(receipt)) then return end
++    if not sameOffer(owner) or receipt and (group~=false or not sameWarningReceipt(receipt)) then return end
+     -- Solo warnings are restricted to positively identified escorts. A
+     -- party-event flag alone does not identify an escort.
+     if reason~="escort" and not (reason=="group-event" and group==true) then return end
+@@ -128,22 +155,21 @@
+         and type(StaticPopup_Show)=="function" then
+         guardedEscortId=reason=="escort" and ordinary(QuestFrame) and QuestFrame
+             and ordinary(QuestFrameDetailPanel) and QuestFrameDetailPanel
+-            and {id=id,serial=offerSerial,quest=QuestFrame,detail=QuestFrameDetailPanel,retries=0} or nil
++            and {id=id,serial=offerSerial,quest=QuestFrame,detail=QuestFrameDetailPanel,retries=0,owner=captureOffer()} or nil
+         return true
+-    end
+-    if not receipt then
+-        guardedEscortId=nil
+-        passiveWarnedId=id
+     end
+     local title=read(GetTitleText)
+     if type(title)~="string" or title=="" then title="Quest #"..id end
+     title=title:gsub("[%c]"," "):sub(1,200)
++    if not sameOffer(owner) or not manualOffer(id) or not sameOffer(owner) then return end
+     if receipt then
+         if not enabled() or grouped()~=false or not manualOffer(id)
+             or not sameWarningReceipt(receipt) then return end
+         guardedEscortId=nil
+         passiveWarnedId=id
+     end
++    guardedEscortId=nil
++    passiveWarnedId=id
+     local text=(reason=="escort" and "Escort quest: " or "Group event quest: ")..title
+         .. (group==true and ". Make sure your group is ready before accepting." or ". Be ready before accepting.")
+     say(text)
+@@ -153,8 +179,34 @@
+ local function checkOfferWarning()
+     offerSerial=offerSerial+1
+     local serial=offerSerial
+-    local id=read(GetQuestID)
+-    if not qid(id) then return end
++    local r=captureOffer()
++    local ok,id=pcall(GetQuestID)
++    if not ok or not ordinary(id) then return end
++    if not qid(id) then
++        -- Only a visible manual offer with ordinary empty ID can be re-read.
++        -- No guessing ID from prose, hidden dialog, denied value or timer.
++        if id~=nil and id~=0 or not sameOffer(r) or detail()~=true or read(QuestGetAutoAccept)~=false then return end
++        local title,objective=read(GetTitleText),read(GetObjectiveText)
++        local now=read(GetTime)
++        if type(title)~="string" or title=="" or type(objective)~="string" or objective==""
++            or type(now)~="number" or now~=now or now<0 or now>=math.huge or not sameOffer(r)
++            or not C_Timer or type(C_Timer.After)~="function" then return end
++        local arming,armed=true,false
++        local success,result=pcall(C_Timer.After,.10,function()
++            if arming or not armed then return end
++            armed=false
++            local clock=read(GetTime)
++            if type(clock)~="number" or clock~=clock or clock<now or clock-now>1 or not enabled() or not sameOffer(r)
++                or detail()~=true or read(GetTitleText)~=title or read(GetObjectiveText)~=objective
++                or not sameOffer(r) then return end
++            local current=read(GetQuestID)
++            if not qid(current) or not manualOffer(current) or not sameOffer(r) then return end
++            passiveOfferWarning(current)
++        end)
++        arming=false
++        armed=success and ordinary(result) and result~=false
++        return
++    end
+     if passiveOfferWarning(id) then return end
+     -- Detail visibility and ordinary native manual-offer data can settle
+     -- later than the first frame. Bounded read-only retry; a newer offer
+@@ -163,7 +215,7 @@
+         local attempt=0
+         local delays={0,.10,.25}
+         local function retry()
+-            if serial~=offerSerial or not enabled() then return end
++            if serial~=offerSerial or not enabled() or not sameOffer(r) then return end
+             local current=read(GetQuestID)
+             if qid(current) and current~=id then return end
+             if qid(current) and passiveOfferWarning(id) then return end
+@@ -185,7 +237,8 @@
+     return data and data==pending and enabled() and grouped()==true and read(InCombatLockdown)==false
+         and rawequal(data.button,button) and rawequal(button,QuestFrameAcceptButton)
+         and rawequal(data.callback,original) and StaticPopupDialogs and rawequal(StaticPopupDialogs[KEY],ownedDialog)
+-        and manualOffer(data.id) and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
++        and sameOffer(data.owner) and manualOffer(data.id) and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
++        and sameOffer(data.owner) and pending==data
+ end
+ local function installDialog()
+     if not StaticPopupDialogs or not StaticPopup_Show then return false end
+@@ -243,13 +296,15 @@
+         say("Cannot confirm this group quest right now. Leave combat or open the quest offer again.")
+         return
+     end
+-    if pending and pending.id==id then return end
++    if pending and pending.id==id and sameOffer(pending.owner) then return end
+     clear()
+     local title=read(GetTitleText)
+     if type(title)~="string" or title=="" then title="Quest #"..id end
+     title=title:gsub("[%c]"," "):sub(1,200)
+     local label=reason=="escort" and "Escort quest" or reason=="group-event" and "Group event quest" or "Uncataloged group quest"
+-    pending={id=id,mouse=mouse,button=button,callback=original}
++    local owner=captureOffer()
++    if not sameOffer(owner) or not manualOffer(id) or not sameOffer(owner) then return end
++    pending={id=id,mouse=mouse,button=button,callback=original,owner=owner}
+     local shown=read(StaticPopup_Show,KEY,label..": "..title,nil,pending)
+     if not shown then pending=nil;say("Confirmation window was unavailable. Click Accept again after closing other dialogs.") end
+ end
+diff --git a/NQT/LevelGuideBatchView.lua b/NQT/LevelGuideBatchView.lua
 --- a/NQT/LevelGuideBatchView.lua
 +++ b/NQT/LevelGuideBatchView.lua
-@@ -3682,6 +3682,45 @@
+@@ -3682,6 +3682,8 @@
      return r[2]
  end
  local forecastPaid71619={
-+    -- Current 71619 exact paid-to-offered singleton traces, already
-+    -- independently corroborated for Search (QuestieDB v1.1.14 originals:
-+    -- relation traces a4c5425485d2e716fe09756d78240f946d9a45a6, authored
-+    -- quest prerequisites 1963b936de486a0dfb76094c7b26ada89f31894c).
-+    -- Current native Efficient Games CC BY 4.0 quest vectors and exact
-+    -- QuestV2 identities corroborate each selected single parent. No raw
-+    -- nextQuestId-only promotion or new reward, travel or pickup authority.
-+    [92009]={2482,0,{92009,54,56,616,0,"ffffffffffffffff","Crate Expectations"},{92008,54,56,616,0,"ffffffffffffffff","Premiere Parts"},{{{2,250725,1}},{}},{{54,56,616,0,"ffffffffffffffff",5,1,0,"Crate Expectations"},{54,56,616,0,"ffffffffffffffff",3,1,0,"Premiere Parts"}}},
-+    [92011]={2482,0,{92011,54,58,616,0,"ffffffffffffffff","Rubble Rummage"},{92009,54,56,616,0,"ffffffffffffffff","Crate Expectations"},{{{2,250775,5},{2,269244,5},{2,269246,5}},{{2,250725,1}}},{{54,58,616,0,"ffffffffffffffff",5,1,0,"Rubble Rummage"},{54,56,616,0,"ffffffffffffffff",5,1,0,"Crate Expectations"}}},
-+    [92328]={2482,0,{92328,54,56,616,0,"ffffffffffffffff","Siegecraft"},{92011,54,58,616,0,"ffffffffffffffff","Rubble Rummage"},{{{1,251340,1},{1,267917,1}},{{2,250775,5},{2,269244,5},{2,269246,5}}},{{54,56,616,0,"ffffffffffffffff",2,1,0,"Siegecraft"},{54,58,616,0,"ffffffffffffffff",5,1,0,"Rubble Rummage"}}},
-+    [92329]={2482,0,{92329,54,60,616,1,"ffffffffffffffff","Drum Up Trouble"},{92328,54,56,616,0,"ffffffffffffffff","Siegecraft"},{{{1,251488,1}},{{1,251340,1},{1,267917,1}}},{{54,60,616,1,"ffffffffffffffff",6,1,0,"Drum Up Trouble"},{54,56,616,0,"ffffffffffffffff",2,1,0,"Siegecraft"}}},
-+    [93831]={2482,0,{93831,54,57,616,0,"ffffffffffffffff","Sweetpaw Jam"},{92111,54,57,616,0,"ffffffffffffffff","Of Friend and Fur"},{{{2,262818,30}},{}},{{54,57,616,0,"ffffffffffffffff",4,1,0,"Sweetpaw Jam"},{54,57,616,0,"ffffffffffffffff",1,1,0,"Of Friend and Fur"}}},
-+    [92500]={2482,0,{92500,54,58,616,0,"ffffffffffffffff","A Bit of the Sky"},{92171,54,58,616,0,"ffffffffffffffff","Taking to New Heights"},{{{2,272974,1}},{}},{{54,58,616,0,"ffffffffffffffff",1,1,0,"A Bit of the Sky"},{54,58,616,0,"ffffffffffffffff",1,1,0,"Taking to New Heights"}}},
-+    [93269]={2482,0,{93269,56,58,616,0,"ffffffffffffffff","Top of the Post"},{93406,56,56,616,0,"ffffffffffffffff","Unfrozen Deliveries"},{{{2,257809,1}},{{2,258323,4}}},{{56,58,616,0,"ffffffffffffffff",1,1,0,"Top of the Post"},{56,56,616,0,"ffffffffffffffff",4,1,0,"Unfrozen Deliveries"}}},
-+    [96796]={2482,0,{96796,54,56,616,0,"ffffffffffffffff","Woods Workshop"},{94479,54,56,616,0,"ffffffffffffffff","One Person's Trash"},{{{2,272977,1}},{{2,272977,1}}},{{54,56,616,0,"ffffffffffffffff",1,1,0,"Woods Workshop"},{54,56,616,0,"ffffffffffffffff",1,1,0,"One Person's Trash"}}},
-+    [96931]={2482,0,{96931,54,58,616,0,"ffffffffffffffff","Heading Up the Mountain"},{96930,54,58,616,0,"ffffffffffffffff","The Capricious Corvid"},{{},{}},{{54,58,616,0,"ffffffffffffffff",1,1,0,"Heading Up the Mountain"},{54,58,616,0,"ffffffffffffffff",1,1,0,"The Capricious Corvid"}}},
-+    [92317]={2482,0,{92317,54,58,616,0,"ffffffffffffffff","Stolen Life"},{96939,54,58,616,0,"ffffffffffffffff","The Balance of Life and Death"},{{{2,272973,1}},{}},{{54,58,616,0,"ffffffffffffffff",4,1,0,"Stolen Life"},{54,58,616,0,"ffffffffffffffff",1,1,0,"The Balance of Life and Death"}}},
-+    [96999]={2482,2,{96999,54,58,616,0,"aa2aaaaa4e0ab3b2","Wrap Return"},{96998,54,58,616,0,"aa2aaaaa4e0ab3b2","Tribal Colors"},{{{2,276064,1}},{{2,276064,1}}},{{54,58,616,0,"aa2aaaaa4e0ab3b2",5,1,0,"Wrap Return"},{54,58,616,0,"aa2aaaaa4e0ab3b2",1,1,0,"Tribal Colors"}}},
-+    [97010]={2482,0,{97010,56,59,616,0,"ffffffffffffffff","Blind Vengeance"},{97009,56,59,616,0,"ffffffffffffffff","Maerion's Misery"},{{{1,267462,1}},{{2,276100,12}}},{{56,59,616,0,"ffffffffffffffff",3,1,0,"Blind Vengeance"},{56,59,616,0,"ffffffffffffffff",5,1,0,"Maerion's Misery"}}},
-+    [95472]={2548,0,{95472,36,40,16591,0,"ffffffffffffffff","Consolation Prize"},{95321,36,40,16591,0,"ffffffffffffffff","Tazzik's Dues"},{{{2,268805,1}},{{1,260857,1}}},{{36,40,16591,0,"ffffffffffffffff",4,1,0,"Consolation Prize"},{36,40,16591,0,"ffffffffffffffff",5,1,0,"Tazzik's Dues"}}},
-+    [95293]={2548,0,{95293,38,42,16591,0,"ffffffffffffffff","Smuggler's Special"},{95288,38,43,16591,0,"ffffffffffffffff","Smuggler's Paradise"},{{{2,268824,1}},{{2,268796,8}}},{{38,42,16591,0,"ffffffffffffffff",3,1,0,"Smuggler's Special"},{38,43,16591,0,"ffffffffffffffff",5,1,0,"Smuggler's Paradise"}}},
-+    [94617]={2548,1,{94617,36,38,16591,0,"55155555b1354c4d","Coyote Huntin'"},{94615,36,38,16591,0,"55155555b1354c4d","Foal Play"},{{{2,265738,1}},{{2,267223,1}}},{{36,38,16591,0,"55155555b1354c4d",5,1,0,"Coyote Huntin'"},{36,38,16591,0,"55155555b1354c4d",3,1,0,"Foal Play"}}},
-+    [95984]={2548,1,{95984,36,39,16591,0,"55155555b1354c4d","Song of the Strider"},{95983,36,38,16591,0,"55155555b1354c4d","A Feast for Buzzards"},{{{2,271778,1}},{{2,271777,1}}},{{36,39,16591,0,"55155555b1354c4d",5,1,0,"Song of the Strider"},{36,38,16591,0,"55155555b1354c4d",2,1,0,"A Feast for Buzzards"}}},
-+    [96108]={2548,2,{96108,36,40,16591,0,"aa2aaaaa4e0ab3b2","Poison Tips"},{96107,36,40,16591,0,"aa2aaaaa4e0ab3b2","Feathers for Fletching"},{{{2,271776,4}},{{2,271793,6}}},{{36,40,16591,0,"aa2aaaaa4e0ab3b2",4,1,0,"Poison Tips"},{36,40,16591,0,"aa2aaaaa4e0ab3b2",5,1,0,"Feathers for Fletching"}}},
-+    [96109]={2548,2,{96109,36,40,16591,0,"aa2aaaaa4e0ab3b2","A Hunter's Quiver"},{96108,36,40,16591,0,"aa2aaaaa4e0ab3b2","Poison Tips"},{{{2,266888,6}},{{2,271776,4}}},{{36,40,16591,0,"aa2aaaaa4e0ab3b2",5,1,0,"A Hunter's Quiver"},{36,40,16591,0,"aa2aaaaa4e0ab3b2",4,1,0,"Poison Tips"}}},
-+    [96105]={2548,2,{96105,36,41,16591,1,"aa2aaaaa4e0ab3b2","King of the Wild Plains"},{96104,36,39,16591,0,"aa2aaaaa4e0ab3b2","Song of the Strider"},{{{2,281052,1},{2,271779,1}},{{2,271778,1}}},{{36,41,16591,1,"aa2aaaaa4e0ab3b2",5,1,0,"King of the Wild Plains"},{36,39,16591,0,"aa2aaaaa4e0ab3b2",5,1,0,"Song of the Strider"}}},
-+    [96896]={1420,2,{96896,10,12,85,0,"aa2aaaaa4e0ab3b2","A Righteous Cause"},{96899,10,12,85,0,"aa2aaaaa4e0ab3b2","Bandarion Keep"},{{},{}},{{10,12,85,0,"aa2aaaaa4e0ab3b2",1,1,0,"A Righteous Cause"},{10,12,85,0,"aa2aaaaa4e0ab3b2",3,1,0,"Bandarion Keep"}}},
-+    [98545]={1420,2,{98545,10,12,85,0,"aa2aaaaa4e0ab3b2","Leonid's Letter"},{96896,10,12,85,0,"aa2aaaaa4e0ab3b2","A Righteous Cause"},{{{2,282065,1}},{}},{{10,12,85,0,"aa2aaaaa4e0ab3b2",1,1,0,"Leonid's Letter"},{10,12,85,0,"aa2aaaaa4e0ab3b2",1,1,0,"A Righteous Cause"}}},
-+    -- Good Luck Charm crosses faction-specific city deliveries. Current
-+    -- 71619 capture confirms the Horde parent, full child and both
-+    -- objective vectors. The Alliance parent is not in that raw capture;
-+    -- preserve its existing forecast rather than apply the wrong edge.
-+    -- https://questing.wiki/wow-forever/quests/5050/
-+    -- https://questing.wiki/wow-forever/quests/5049/
-+    [5050]={1422,2,{5050,50,52,28,0,"ffffffffffffffff","Good Luck Charm"},
-+        {5049,50,52,1497,0,"ffffffffffffffff","The Jeremiah Blues"},
-+        {{{2,12721,1}},{{2,12724,1}}},
-+        {{50,52,28,0,"ffffffffffffffff",3,1,0,"Good Luck Charm"},
-+        {50,52,1497,0,"ffffffffffffffff",5,1,0,"The Jeremiah Blues"}},partialFaction=true},
-     -- Exact same-faction aquatic form prerequisites. Current 71619 raw
-     -- and current QuestV2/archived identity, independently current paid turn-ins.
-     [28]={1450,2,{28,16,16,0,0,"0000000200000020","Trial of the Lake"},{27,16,16,0,0,"0000000200000020","A Lesson to Learn"},{{},{}},{{16,16,0,0,"0000000200000020",4,1.0,0,"Trial of the Lake"},{16,16,0,0,"0000000200000020",1,1.0,0,"A Lesson to Learn"}}}, -- https://questing.wiki/wow-forever/quests/28/
-@@ -3872,6 +3911,9 @@
-     end
-     local e=build==71619 and forecastPaid71619[q]
-     if not e then return end
-+    -- A recorded dependency can cover only one proven faction branch.
-+    -- It is not a faction exclusion for the shared child.
-+    if e.partialFaction and (side==1 or side==2) and side~=e[2] then return end
-     if not (d and place and place.kind=="zone" and (side==e[2] or e[2]==0 and (side==1 or side==2))) then return false end
-     local mapOK=place.map==e[1]
-     if type(e[1])=="table" then
++    -- Current Horde Hillsbrad paid-to-offered witness, exact raw 71619 vectors.
++    [98095]={1424,2,{98095,19,25,267,0,"aa2aaaaa4e0ab3b2","Valuable Vantages"},{98094,19,25,267,0,"aa2aaaaa4e0ab3b2","Scout Support"},{{{1,270575,1},{1,270574,1},{1,270573,1}},{{2,279394,1}}},{{19,25,267,0,"aa2aaaaa4e0ab3b2",5,1,0,"Valuable Vantages"},{19,25,267,0,"aa2aaaaa4e0ab3b2",3,1,0,"Scout Support"}}},
+     -- Current 71619 exact paid-to-offered singleton traces, already
+     -- independently corroborated for Search (QuestieDB v1.1.14 originals:
+     -- relation traces a4c5425485d2e716fe09756d78240f946d9a45a6, authored
+diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2416
-+## Version: 1.5.2417
+-## Version: 1.5.2417
++## Version: 1.5.2418
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
 --- a/NQT/PartyProgress.lua
 +++ b/NQT/PartyProgress.lua
-@@ -1451,8 +1451,9 @@
-         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
-         announceCompletion(qid,state,clip(label,138).." (complete)")
+@@ -213,6 +213,7 @@
+ local remote,outbound,departed={},{},{}
+ local nativeDone,waitingForNativeReset={},{}
+ local sharedScope
++local localWatchState,localWatchDirty
+ local sentFor,queuedRefresh,queuedBagScan,queuedCompleteScan,refreshDirty
+ local refreshQuestIDs,refreshDelay={},0
+ local syncFrame,syncControls,syncRunning,nativeSetting,syncCanChat
+@@ -220,7 +221,7 @@
+ local syncSubscriptions
+ local syncControlEvents={"GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD"}
+ local syncNativeEvents={"UNIT_QUEST_LOG_CHANGED"}
+-local syncWorkEvents={"CHAT_MSG_ADDON","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED",
++local syncWorkEvents={"CHAT_MSG_ADDON","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","QUEST_WATCH_LIST_CHANGED","BAG_UPDATE_DELAYED",
+     "QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_REMOVED","QUEST_ACCEPTED"}
+ local function questID(v) return number(v) and v>0 and v<=99999999 and v%1==0 end
+ 
+@@ -412,13 +413,14 @@
+     refreshAfterMessage({[qid]=true})
+ end
+ 
+-local function announce(qid,state,progress)
++local function announce(qid,state,progress,valid)
+     local channel=groupChannel()
+     if not channel or not questID(qid) then return end
+     local payload=state..":"..qid..(progress and (":"..progress) or "")
+     if #payload>220 or outbound[qid]==payload then return end
+     local send=field(C_ChatInfo,"SendAddonMessage")
+     if type(send)~="function" or groupChannel()~=channel or not outgoingOpen() then return end
++    if valid and (call(valid)~=true or groupChannel()~=channel or not outgoingOpen() or field(C_ChatInfo,"SendAddonMessage")~=send) then return end
+     local result=call(send,PREFIX,payload,channel)
+     local success=Enum and Enum.SendAddonMessageResult and Enum.SendAddonMessageResult.Success
+     if eq(result,true) or eq(result,0) or (success~=nil and eq(result,success)) then outbound[qid]=payload end
+@@ -444,7 +446,9 @@
+ local function rosterChanged()
+     local seen,keys={},{}
+     local roster=partyRoster()
++    local previousScope=sharedScope
+     sharedRosterScope(roster,groupChannel())
++    if sharedScope~=previousScope then localWatchState=nil;localWatchDirty={};queuedBagScan=nil end
+     for _,member in ipairs(roster) do
+         if member.connected then seen[member.guid]=true;keys[#keys+1]=member.guid end
      end
--    local function retryObjective(qid,state,index,previous,label)
-+    local function retryObjective(qid,state,index,previous,label,early)
-         if previous.retryUsed or not label or state.completed or accepting[qid] or unknownPause then return end
-+        if early~=nil and previous.earlyWakeCount==early then return end
-         local ticket=objectiveRetries[qid]
-         local now=call(GetTime)
-         if not number(now) or type(rosterKey)~="string" then return end
-@@ -1464,7 +1465,8 @@
-             objectiveRetries[qid]=ticket
-         elseif ticket.state~=state then return end
-         previous.retryUsed=true
--        ticket.slots[index]={row=previous,label=label}
-+        if early~=nil then previous.earlyWakeCount=early end
-+        ticket.slots[index]={row=previous,label=label,early=early~=nil}
-         if ticket.attempt~=0 then return end
-         local function current()
-             local time=call(GetTime)
-@@ -1482,6 +1484,22 @@
-             local ready=observedReady(qid,current)
-             if not current() then finish();return end
+@@ -466,35 +470,119 @@
+     end
+ end
+ 
+-local function scanLocal(specificQuest)
++-- Additional native watched rows must belong to the exact current party.
++local function localScopeCurrent(scope,channel)
++    if (channel~="PARTY" and channel~="INSTANCE_CHAT") or not scope or scope~=sharedScope or not ordinary(AT.char) or not ordinary(AT.db)
++        or not rawequal(AT.char,scope.owner) or not rawequal(AT.db,scope.profile) or groupChannel()~=channel then return false end
++    local count=call(GetNumSubgroupMembers)
++    if not number(count) or count<1 or count>4 or count%1~=0 then return false end
++    local roster=partyRoster()
++    if #roster~=count then return false end
++    local keys,seen={},{}
++    for _,m in ipairs(roster) do
++        if seen[m.guid] or not (m.connected or m.offline) then return false end
++        seen[m.guid]=true
++        if m.connected then keys[#keys+1]=m.guid end
++    end
++    table.sort(keys)
++    return scope==sharedScope and groupChannel()==channel and scope.signature==channel.."|"..table.concat(keys,"|")
++        and ordinary(AT.char) and ordinary(AT.db) and rawequal(AT.char,scope.owner) and rawequal(AT.db,scope.profile)
++end
++local function scanLocal(specificQuest,requiredScope,requiredChannel)
+     if not syncCanChat then return end
+     local q=C_QuestLog
+-    if not q then return end
+-    local function check(qid)
+-        if questID(qid) and not departed[qid] then
+-            local ready=call(AT.IsQuestReadyForTurnIn or q.ReadyForTurnIn,qid)
++    if not is(q,"table") then return end
++    if requiredScope and (not localScopeCurrent(requiredScope,requiredChannel) or not outgoingOpen()) then return end
++    local scope,channel=sharedScope,groupChannel()
++    local watchCount,watchSlot,watchType,heldRead=field(q,"GetNumQuestWatches"),field(q,"GetQuestIDForQuestWatchIndex"),field(q,"GetQuestWatchType"),field(q,"IsOnQuest")
++    local readyRead,objectiveRead=AT.IsQuestReadyForTurnIn or field(q,"ReadyForTurnIn"),field(q,"GetQuestObjectives")
++    local function sourceCurrent()
++        return ordinary(C_QuestLog) and rawequal(q,C_QuestLog) and scope==sharedScope and channel==groupChannel()
++            and rawequal(readyRead,AT.IsQuestReadyForTurnIn or field(q,"ReadyForTurnIn")) and rawequal(objectiveRead,field(q,"GetQuestObjectives"))
++            and ordinary(AT.char) and ordinary(AT.db) and scope and rawequal(AT.char,scope.owner) and rawequal(AT.db,scope.profile)
++    end
++    local function watchCurrent(qid)
++        if not sourceCurrent() or type(watchType)~="function" or type(heldRead)~="function"
++            or not rawequal(watchType,field(q,"GetQuestWatchType")) or not rawequal(heldRead,field(q,"IsOnQuest")) then return false end
++        local kind=call(watchType,qid)
++        return number(kind) and kind%1==0 and eq(call(heldRead,qid),true) and sourceCurrent()
++    end
++    local function check(qid,watchOnly,requireExact)
++        if questID(qid) and not departed[qid] and (not watchOnly or watchCurrent(qid)) then
++            local function valid()
++                return sourceCurrent() and (not watchOnly or watchCurrent(qid)) and localScopeCurrent(scope,channel)
++            end
++            if requireExact and not sourceCurrent() then return end
++            local gate=(watchOnly or requireExact) and valid or nil
++            local ready=call(readyRead,qid)
              if eq(ready,true) or eq(ready,1) then
-+                local fullWitness
-+                for _,slot in pairs(ticket.slots) do if not slot.early then fullWitness=true;break end end
-+                if not fullWitness then
-+                    local list=call(Q.GetQuestObjectives,qid)
-+                    if not current() then finish();return end
-+                    local matched=false
-+                    for i,slot in pairs(ticket.slots) do
-+                        local row=field(list,i)
-+                        local count=field(row,"numFulfilled")
-+                        if state.rows[i]==slot.row and slot.row.completed==false and objectiveLabel(row)==slot.label
-+                            and field(row,"type")==slot.row.kind and field(row,"numRequired")==slot.row.total
-+                            and field(row,"finished")==true and number(count) and count%1==0
-+                            and count>=slot.row.total then matched=true;break end
-+                    end
-+                    if not matched or not current() then finish();return end
-+                end
-                 local newComplete=state.readyKnown==false
-                 state.completed,state.readyKnown=true,true
-                 finish()
-@@ -1505,7 +1523,7 @@
-                         previous.completed=true
-                         objectiveCompleteMessage(qid,state,previous.kind,previous.total,slot.label)
-                         ticket.slots[i]=nil
--                    elseif number(count) and count%1==0 and count>=previous.total then
-+                    elseif number(count) and count%1==0 and (count>=previous.total or slot.early and count>=0) then
-                         local ok,raw=pcall(function()return row.finished end)
-                         if ok and ordinary(raw) and (raw==false or raw==nil) then pending=true
-                         else ticket.slots[i]=nil end
-@@ -1536,7 +1554,7 @@
-     local function publishWatch(qid,state,guard)
-         if guard() and not prior[qid] and not departed[qid] and not accepting[qid] and eq(call(Q.IsOnQuest,qid),true) and guard() and not prior[qid] and not departed[qid] and not accepting[qid] then prior[qid]=state end
+-                announce(qid,"D")
++                announce(qid,"D",nil,gate)
+             else
+-                local objectives=call(q.GetQuestObjectives,qid)
++                local objectives=call(objectiveRead,qid)
+                 local progress=encodeProgress(objectives)
+                 if progress and (progress:sub(2,2)=="1" or progress:sub(1,2)=="00") then
+-                    announce(qid,"P",progress)
++                    announce(qid,"P",progress,gate)
+                 elseif outbound[qid]=="D:"..qid and is(objectives,"table") then
+-                    -- A previously complete objective can regress even without numeric progress.
+                     for _,entry in ipairs(objectives) do
+-                        if eq(field(entry,"finished"),false) then announce(qid,"O");break end
++                        if eq(field(entry,"finished"),false) then announce(qid,"O",nil,gate);break end
+                     end
+                 end
+             end
+         end
      end
--    local function observe(qid,allow,title,requireHeld,guard)
-+    local function observe(qid,allow,title,requireHeld,guard,scopeWake)
-         if not partyChat() then pause();return false end
-         if not id(qid) or departed[qid] or guard and (prior[qid] or accepting[qid]) then return end
-         local quiet=accepting[qid]
-@@ -1626,6 +1644,11 @@
-         if not inertCurrent(state) then reset();return false end
-         if not is(list,"table") then if guard then publishWatch(qid,state,guard) end;return end
-         local rows=state.rows
-+        local earlyRows,changed
-+        if scopeWake and allow and eq(held,true) and not accepting[qid] and not state.inertProof
-+            and type(rosterKey)=="string" and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat() then
-+            earlyRows={}
-+        end
-         for i=1,math.min(#list,32) do
-             local row=list[i]
-             local kind,total,count=field(row,"type"),field(row,"numRequired"),field(row,"numFulfilled")
-@@ -1639,6 +1662,12 @@
-                 elseif finished==true and count>=total then complete=true end
-                 local previous=rows[i]
-                 local label=objectiveLabel(row)
-+                if earlyRows then
-+                    if previous and previous.kind==kind and previous.total==total and label and previous.label==label
-+                        and previous.completed==false and complete==false and previous.observedCount==count
-+                        and count<total then earlyRows[i]={row=previous,label=label,count=count}
-+                    elseif previous and (previous.observedCount~=count or complete~=previous.completed) then changed=true end
-+                end
-                 local ticket=objectiveRetries[qid]
-                 local slot=ticket and ticket.slots[i]
-                 local staleRetry=previous and previous.retryUsed and previous.label and label~=previous.label
-@@ -1649,7 +1678,7 @@
-                 end
-                 if not previous or previous.kind~=kind or previous.total~=total or staleRetry
-                     or not label or previous.label~=label then
--                    rows[i]={kind=kind,total=total,completed=complete,label=label}
-+                    rows[i]={kind=kind,total=total,completed=complete,label=label,observedCount=count}
-                 elseif previous.completed==nil then
-                     previous.completed=complete;previous.label=label or previous.label
-                 elseif complete==true and previous.completed==false then
-@@ -1669,6 +1698,16 @@
-                         previous.label=label
-                         if complete==false then previous.inert=nil end
-                     end
-+                end
-+                if rows[i] then rows[i].observedCount=count end
-+            end
-+        end
-+        if earlyRows and changed then state.metadataWoken=nil end
-+        if earlyRows and not changed and not state.completed and prior[qid]==state
-+            and rosterIdentity()==rosterKey and partyChat() then
-+            for i,slot in pairs(earlyRows) do
-+                if rows[i]==slot.row and slot.row.completed==false and slot.row.earlyWakeCount~=slot.count then
-+                    retryObjective(qid,state,i,slot.row,slot.label,slot.count)
-                 end
-             end
-         end
-@@ -1775,6 +1814,9 @@
-         -- Only the player's own ordinary event may wake visible local chat.
-         if event=="UNIT_QUEST_LOG_CHANGED" and not eq(a,"player") then return end
-         if event=="QUEST_LOG_CRITERIA_UPDATE" and not id(a) then return end
-+        if event=="QUEST_DATA_LOAD_RESULT" and (not id(a) or not eq(b,true)
-+            or not active or not prior[a] or departed[a] or accepting[a] or prior[a].completed or prior[a].metadataWoken
-+            or type(rosterKey)~="string" or not partyChat() or not sameProof(sessionProof) or rosterIdentity()~=rosterKey) then return end
-         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
-         if type(partyChat())~="function" then
-             if event=="PLAYER_ENTERING_WORLD" then reset();return end
-@@ -1974,9 +2016,22 @@
-                     end
-                 else accepting[qid]=nil end
-             end
-+        elseif event=="QUEST_DATA_LOAD_RESULT" then
-+            -- Data publication is not completion credit. Re-read only the
-+            -- exact already-observed held quest, never unrelated objectives.
-+            local owner=prior[a]
-+            if owner and not accepting[a] and not departed[a] and not owner.completed
-+                and not owner.metadataWoken and rosterIdentity()==rosterKey and partyChat()
-+                and eq(call(Q.IsOnQuest,a),true) and partyChat() and sameProof(sessionProof)
-+                and rosterIdentity()==rosterKey and prior[a]==owner and not accepting[a] and not departed[a] then
-+                owner.metadataWoken=true
-+                observe(a,true,nil,true)
-+                sendNext()
-+            end
-+            return
-         elseif (event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_LOG_CRITERIA_UPDATE")
-             and id(a) and eq(call(Q.IsOnQuest,a),true) then
--            observe(a,true)
-+            observe(a,true,nil,true,nil,event~="QUEST_AUTOCOMPLETE")
-             sendNext()
-         end
-         if scanPending then
-@@ -2032,7 +2087,7 @@
-         local f=CreateFrame("Frame")
-         for _,event in ipairs({"PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE",
-             "UNIT_QUEST_LOG_CHANGED","QUEST_LOG_CRITERIA_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","QUEST_COMPLETE","QUEST_AUTOCOMPLETE","BAG_UPDATE_DELAYED",
--            "PLAYER_REGEN_ENABLED","ADDON_RESTRICTION_STATE_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_WATCH_LIST_CHANGED"}) do
-+            "PLAYER_REGEN_ENABLED","ADDON_RESTRICTION_STATE_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_WATCH_LIST_CHANGED","QUEST_DATA_LOAD_RESULT"}) do
-             pcall(f.RegisterEvent,f,event)
-         end
-         f:SetScript("OnEvent",onEvent)
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -1774,7 +1774,10 @@
-         elseif is(receipt.quests,"table") then
-             for q in pairs(receipt.quests) do
-                 local active=checkNative and call(Q and Q.IsOnQuest,q)
--                if q==qid or checkNative and is(active,"boolean") and active==false then receipt.quests[q]=nil end
-+                if q==qid or checkNative and is(active,"boolean") and active==false then
-+                    receipt.quests[q]=nil
-+                    if receipt.verifiedOwners then receipt.verifiedOwners[q]=nil end
-+                end
-             end
-             if not next(receipt.quests) then lifecycle.removeItemDataReceipt(item) end
-         end
-@@ -1817,12 +1820,152 @@
-     local cached=call(C_Item and C_Item.IsItemDataCachedByID,item)
-     return is(cached,"boolean") and cached
- end
-+-- A cached item does not necessarily have its on-use spell hydrated.
-+-- Only source-backed exact on-use roles may distinguish an ordinary missing spell from
-+-- a generic cached collection item; never use the signed spell itself as
-+-- permission to create a secure item button.
-+function lifecycle.readVerifiedItemSpell(item)
-+    local fn
-+    if not ordinary(C_Item) then return false end
-+    if C_Item~=nil then
-+        if not is(C_Item,"table") then return false end
-+        local ok,native=pcall(function() return C_Item.GetItemSpell end)
-+        if not ok or not ordinary(native) then return false end
-+        fn=native
+-    if questID(specificQuest) then check(specificQuest);return end
++    if questID(specificQuest) then
++        -- Existing ordinary specific-watch route; never infer a hidden hold.
++        local version,build=call(GetBuildInfo)
++        if eq(version,"1.60.1") and (eq(build,"71619") or eq(build,71619)) and type(watchType)=="function" then
++            if localScopeCurrent(scope,channel) and outgoingOpen() then check(specificQuest,true,true) end
++        else check(specificQuest,false,requiredScope~=nil) end
++        return
 +    end
-+    -- Existing ordinary legacy provider only when the modern member is
-+    -- genuinely absent, not when it throws or withholds a result.
-+    if fn==nil then fn=GetItemSpell end
-+    if not is(fn,"function") then return false end
-+    local ok,name,spell=pcall(fn,item)
-+    if not ok or not ordinary(name) or not ordinary(spell)
-+        or name~=nil and not is(name,"string") or spell~=nil and not id(spell) then return false end
-+    return true,spell
-+end
-+function lifecycle.signedSummonIdentity(qid,info,role)
-+    if not role or not is(info,"table") or field(info,"questID")~=qid then return false end
+     local count=call(q.GetNumQuestLogEntries)
+     if not number(count) then return end
++    local seen={}
+     for i=1,math.min(count,1000) do
+         local info=call(q.GetInfo,i)
+-        if not eq(field(info,"isHeader"),true) then check(field(info,"questID")) end
++        local id=field(info,"questID")
++        if not eq(field(info,"isHeader"),true) and questID(id) and not seen[id] then
++            seen[id]=true;check(id,false,requiredScope~=nil)
++        end
++    end
++    -- Stock visible log rows omit collapsed headers. Discover the bounded
++    -- current watched identities on existing activation/roster/watch events
++    -- and recheck only unseen current watched/held IDs on ordinary scans.
++    local state=localWatchState
++    if not state or state.scope~=scope or state.q~=q or state.count~=watchCount or state.slot~=watchSlot
++        or state.watch~=watchType or state.held~=heldRead then localWatchState=nil;localWatchDirty={};state=nil end
++    if state and not localWatchDirty then
++        local unseen=false
++        for _,id in ipairs(state.ids) do if not seen[id] then unseen=true;break end end
++        if not unseen then return end
++    end
 +    local version,build=call(GetBuildInfo)
-+    local locale=call(GetLocale)
-+    return is(version,"string") and version=="1.60.1" and (is(build,"number") or is(build,"string"))
-+        and tonumber(build)==71619 and is(locale,"string") and (locale=="enUS" or locale=="enGB")
-+        and field(info,"title")==role.title
-+end
-+function lifecycle.signedSummonBagItem(qid,item)
-+    local role=AT.ForeverSummonVerifiedUses and AT.ForeverSummonVerifiedUses[qid]
-+    if not role then return false end
-+    for _,record in ipairs(role.items) do
-+        if record[1]==item then
-+            local ix=call(Q.GetLogIndexForQuestID,qid)
-+            local info=id(ix) and call(Q.GetInfo,ix)
-+            return lifecycle.signedSummonIdentity(qid,info,role)
++    if not (eq(version,"1.60.1") and (eq(build,"71619") or eq(build,71619)))
++        or not localScopeCurrent(scope,channel) or not outgoingOpen()
++        or type(watchCount)~="function" or type(watchSlot)~="function" or type(watchType)~="function" or type(heldRead)~="function" then return end
++    local function providers()
++        return sourceCurrent() and rawequal(watchCount,field(q,"GetNumQuestWatches")) and rawequal(watchSlot,field(q,"GetQuestIDForQuestWatchIndex"))
++            and rawequal(watchType,field(q,"GetQuestWatchType")) and rawequal(heldRead,field(q,"IsOnQuest"))
++    end
++    if localWatchDirty then
++        local ticket=localWatchDirty
++        local n=call(watchCount)
++        if not (number(n) and n%1==0 and n<=64 and providers() and localWatchDirty==ticket) then return end
++        local ids,visited={},{}
++        for i=1,n do
++            local id=call(watchSlot,i)
++            if not questID(id) or not providers() or localWatchDirty~=ticket then return end
++            if not visited[id] then visited[id]=true;ids[#ids+1]=id end
 +        end
++        if call(watchCount)~=n or not providers() or not localScopeCurrent(scope,channel) or localWatchDirty~=ticket then return end
++        state={scope=scope,q=q,count=watchCount,slot=watchSlot,watch=watchType,held=heldRead,ids=ids}
++        localWatchState=state;localWatchDirty=nil
 +    end
-+    return false
-+end
-+function lifecycle.summonUsePending(qid,info,role)
-+    if not lifecycle.signedSummonIdentity(qid,info,role) then return end
-+    local read=lifecycle.summonStageRead
-+    local ra,active=read(Q.IsOnQuest,qid)
-+    local rc,complete=read(Q.IsComplete,qid)
-+    local rr,ready=read(Q.ReadyForTurnIn,qid)
-+    local rf,failed=read(Q.IsFailed,qid)
-+    local rd,disabled=read(Q.IsQuestDisabledForSession,qid)
-+    if not ra or active~=true or not rc or complete~=false
-+        or not rr or (ready~=nil and ready~=false) or not rf or failed~=false or not rd or disabled~=false
-+        or not lifecycle.supplementalToolStillActive(qid,info) then return end
-+    if AT.ForeverSummonItemSteps and AT.ForeverSummonItemSteps[qid] then
-+        return call(AT.GetRankQuestSummonItemLines,qid,call(Q.GetQuestObjectives,qid))
-+    elseif AT.ForeverSummonStageSteps and AT.ForeverSummonStageSteps[qid]
-+        and AT.ForeverSummonStageSteps[qid].mode=="event" then
-+        return call(AT.GetRankQuestSummonStageLines,qid,false)
-+    end
-+end
-+function lifecycle.knownItemUseRelation(qid,item,expectedSpell)
-+    local matched
-+    for _,pack in ipairs({AT.ForeverObservedQuestUses or {},AT.ForeverProvidedQuestUses or {},
-+        AT.ForeverInstructedQuestUses or {},AT.NQTDB and AT.NQTDB.QuestUses or {}}) do
-+        for _,record in ipairs(pack[qid] or {}) do
-+            if record[1]==item and id(record[2]) then
-+                if expectedSpell and record[2]~=expectedSpell then return false end
-+                matched=true
-+            end
-+        end
-+    end
-+    return matched==true
-+end
-+function lifecycle.knownItemUseIdentity(qid,item,info)
-+    if not lifecycle.knownItemUseRelation(qid,item) then return false end
-+    local version,build=call(GetBuildInfo)
-+    if not is(version,"string") or version~="1.60.1"
-+        or not (is(build,"number") or is(build,"string")) or tonumber(build)~=71619 then return false end
-+    if not info then
-+        local ix=call(Q.GetLogIndexForQuestID,qid)
-+        info=id(ix) and call(Q.GetInfo,ix)
-+    end
-+    return is(info,"table") and field(info,"questID")==qid and is(field(info,"title"),"string") and info.title~=""
-+end
-+function lifecycle.currentVerifiedItemUse(qid,item,expectedSpell)
-+    if not id(qid) or not id(item) or not id(expectedSpell) or not Q
-+        or not lifecycle.knownItemUseRelation(qid,item,expectedSpell) then return false end
-+    local read=lifecycle.summonStageRead
-+    local ix,index=read(Q.GetLogIndexForQuestID,qid)
-+    if not ix or not id(index) then return false end
-+    local ri,info=read(Q.GetInfo,index)
-+    if not ri or not is(info,"table") or not lifecycle.knownItemUseIdentity(qid,item,info) then return false end
-+    if not ordinary(info.isHeader) or info.isHeader~=nil and info.isHeader~=false
-+        or not ordinary(info.questLogIndex) or info.questLogIndex~=nil and info.questLogIndex~=index then return false end
-+    local ra,active=read(Q.IsOnQuest,qid)
-+    local rc,complete=read(Q.IsComplete,qid)
-+    local rr,ready=read(Q.ReadyForTurnIn,qid)
-+    local rf,failed=read(Q.IsFailed,qid)
-+    local rd,disabled=read(Q.IsQuestDisabledForSession,qid)
-+    if not ra or active~=true or not rc or complete~=false or not rr or ready~=nil and ready~=false
-+        or not rf or failed~=false or not rd or disabled~=false
-+        or not lifecycle.supplementalToolStillActive(qid,info) then return false end
-+    return true
-+end
-+function lifecycle.verifiedItemMetadataRelevant(item,receipt)
-+    if not receipt.verifiedExpected or receipt.generic then return true end
-+    local readable,actual=lifecycle.readVerifiedItemSpell(item)
-+    if not readable or actual~=nil and actual~=receipt.verifiedExpected then return false end
-+    local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
-+    if not id(count) then return false end
-+    for qid,owner in pairs(receipt.verifiedOwners or {}) do
-+        if count>=owner.required then
-+            if owner.kind=="summon" then
-+                local ix=call(Q and Q.GetLogIndexForQuestID,qid)
-+                local info=id(ix) and call(Q.GetInfo,ix)
-+                local role=AT.ForeverSummonVerifiedUses and AT.ForeverSummonVerifiedUses[qid]
-+                local pending=lifecycle.summonUsePending(qid,info,role)
-+                if is(pending,"table") and #pending>0 then return true end
-+            elseif owner.kind=="known" and lifecycle.currentVerifiedItemUse(qid,item,receipt.verifiedExpected) then
-+                return true
-+            end
-+        end
-+    end
-+    return false
-+end
-+function lifecycle.settleVerifiedItemMetadata(item,expectedSpell)
-+    local receipt=pendingItemData and pendingItemData[item]
-+    if receipt and receipt.verifiedExpected==expectedSpell then lifecycle.removeItemDataReceipt(item) end
-+end
-+function lifecycle.retireVerifiedItemMetadataOwner(item,qid)
-+    local receipt=pendingItemData and pendingItemData[item]
-+    if not receipt or not receipt.verifiedOwners or not receipt.verifiedOwners[qid] then return end
-+    receipt.verifiedOwners[qid]=nil
-+    if not receipt.generic and receipt.quests then receipt.quests[qid]=nil end
-+    if not next(receipt.verifiedOwners) then
-+        if receipt.generic then receipt.verifiedExpected=nil;receipt.verifiedOwners=nil
-+        else lifecycle.removeItemDataReceipt(item) end
-+    end
-+end
- function lifecycle.armQuestItemDataRecovery(item,receipt)
-     local newTimer,after=C_Timer and C_Timer.NewTimer,C_Timer and C_Timer.After
-     if not is(newTimer,"function") and not is(after,"function") then return end
-     local now=lifecycle.timerClock()
-     if not now or not receipt.at or receipt.attempts>=3 or not lifecycle.wants()
--        or AT.db.questHUDCollapsed or rankQuestItemDataReady(item) then return end
-+        or AT.db.questHUDCollapsed
-+        or not receipt.verifiedExpected and rankQuestItemDataReady(item) then return end
-     local deadline=receipt.at+.5*2^(receipt.attempts-1)
-     local old=lifecycle.itemDataRecovery
-     local same=old and old.work==pendingItemData and old.owner==AT.char and old.db==AT.db
-@@ -1841,7 +1984,7 @@
-         for id,r in pairs(ticket.items) do
-             -- The cache may have filled without ITEM_DATA_LOAD_RESULT.
-             -- Rebuild the stale bag index once even when no request is needed.
--            if pendingItemData[id]==r and r.attempts<3 then
-+            if pendingItemData[id]==r and r.attempts<3 and lifecycle.verifiedItemMetadataRelevant(id,r) then
-                 questBagActions=nil
-                 pushRefresh()
-                 return
-@@ -1854,32 +1997,67 @@
-     if accepted then ticket.handle=handle
-     elseif lifecycle.itemDataRecovery==ticket then lifecycle.itemDataRecovery=nil end
- end
--local function requestRankQuestItemData(item,qid)
-+local function requestRankQuestItemData(item,qid,expectedSpell,required,kind)
-     if not id(item) then return end
-     lifecycle.noteMetadataItem(item,true)
--    if not (C_Item and C_Item.RequestLoadItemDataByID) then return end
--    if rankQuestItemDataReady(item) then
--        lifecycle.removeItemDataReceipt(item)
-+    local request
-+    if expectedSpell then
-+        if not is(C_Item,"table") then return end
-+        local ok,fn=pcall(function() return C_Item.RequestLoadItemDataByID end)
-+        if not ok or not is(fn,"function") then return end
-+        request=fn
-+    else
-+        request=C_Item and C_Item.RequestLoadItemDataByID
-+        if not request then return end
-+    end
-+    local prior=pendingItemData and pendingItemData[item]
-+    if prior and (prior.owner~=AT.char or prior.db~=AT.db) then prior=nil end
-+    if expectedSpell then
-+        local readable,actual=lifecycle.readVerifiedItemSpell(item)
-+        if not readable then return end
-+        if actual~=nil then
-+            if actual==expectedSpell then lifecycle.removeItemDataReceipt(item) end
-+            return actual
-+        end
-+        if prior and prior.verifiedExpected and prior.verifiedExpected~=expectedSpell then return end
-+    elseif rankQuestItemDataReady(item) then
-+        -- A generic bag scan must not retire an exact on-use retry just
-+        -- because native item details are cached but its spell is not.
-+        if not (prior and prior.verifiedExpected) then lifecycle.removeItemDataReceipt(item) end
-         local _,spell=call(C_Item.GetItemSpell or GetItemSpell,item)
-         return id(spell) and spell or nil
++    if state and state==localWatchState and providers() then
++        for _,id in ipairs(state.ids) do if not seen[id] then check(id,true,true) end end
      end
-     pendingItemData=pendingItemData or {}
--    local prior=pendingItemData[item]
--    if prior and (prior.owner~=AT.char or prior.db~=AT.db) then prior=nil end
-     local now=lifecycle.timerClock()
-     if prior then
-         if id(qid) then prior.quests=prior.quests or {};prior.quests[qid]=true end
-+        if expectedSpell then
-+            prior.verifiedExpected=expectedSpell
-+            prior.verifiedOwners=prior.verifiedOwners or {};prior.verifiedOwners[qid]={required=required,kind=kind}
-+        else prior.generic=true end
-         if prior.attempts>=3 or not now then return end
-         if not prior.at then prior.at=now end
-         if now>=prior.at and now-prior.at<.5*2^(prior.attempts-1) then lifecycle.armQuestItemDataRecovery(item,prior);return end
-     end
-     -- Publish the receipt before the native call; synchronous item events
-     -- must not create another request, even when the call throws or is opaque.
--    local receipt={attempts=prior and prior.attempts+1 or 1,at=now,owner=AT.char,db=AT.db,quests=prior and prior.quests or {}}
-+    local receipt={attempts=prior and prior.attempts+1 or 1,at=now,owner=AT.char,db=AT.db,quests=prior and prior.quests or {},
-+        verifiedExpected=expectedSpell or prior and prior.verifiedExpected,
-+        verifiedOwners=prior and prior.verifiedOwners or {},generic=not expectedSpell or prior and prior.generic}
-     if id(qid) then receipt.quests[qid]=true end
-+    if expectedSpell then receipt.verifiedOwners[qid]={required=required,kind=kind} end
-     pendingItemData[item]=receipt
--    call(C_Item.RequestLoadItemDataByID,item)
--    local _,spell=call(C_Item.GetItemSpell or GetItemSpell,item)
-+    call(request,item)
-+    local spell
-+    if expectedSpell then
-+        local readable,actual=lifecycle.readVerifiedItemSpell(item)
-+        if not readable then return end
-+        spell=actual
-+        if spell==expectedSpell then lifecycle.removeItemDataReceipt(item) end
-+    else
-+        local _,actual=call(C_Item.GetItemSpell or GetItemSpell,item)
-+        spell=actual
-+    end
-     if id(spell) then return spell end
-     if pendingItemData and pendingItemData[item]==receipt then lifecycle.armQuestItemDataRecovery(item,receipt) end
  end
-@@ -1907,7 +2085,11 @@
-                 local quest=field(info,"questID")
-                 if id(quest) and field(info,"isQuestItem")==true and field(info,"isActive")==true then
-                     local item=call(bags.GetContainerItemID,bag,slot)
--                    if id(item) then
-+                    -- Exact signed summon items use their own pending
-+                    -- objective + expected native spell authority. A
-+                    -- generic active bag linkage cannot bypass it.
-+                    if id(item) and not lifecycle.signedSummonBagItem(quest,item)
-+                        and not lifecycle.knownItemUseIdentity(quest,item) then
-                         local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
-                         if not id(spell) then spell=requestRankQuestItemData(item,quest) end
-                         if questBagActions~=snapshot then lifecycle.bagActionScan=nil;return end
-@@ -2062,15 +2244,33 @@
-     local seaLion=qid==30 or qid==272
-     local assemblyFirst=qid==6504 and 16645 or seaLion and 15882
-     local assemblyLast=qid==6504 and 16656 or seaLion and 15883
-+    local summonUse=AT.ForeverSummonVerifiedUses and AT.ForeverSummonVerifiedUses[qid]
-+    local signedSummonItems
-+    if lifecycle.signedSummonIdentity(qid,info,summonUse) then
-+        signedSummonItems={}
-+        for _,record in ipairs(summonUse.items) do signedSummonItems[record[1]]=true end
-+    end
-     local function addVerifiedUses(pack)
-         for _,record in ipairs(pack and pack[qid] or {}) do
-             local item,expectedSpell=unpack(record)
--            if item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
-+            if not (signedSummonItems and signedSummonItems[item]) and item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
-                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
-                 if id(count) then
--                    local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
--                    if not id(spell) then spell=requestRankQuestItemData(item,qid) end
--                    if id(spell) and spell==expectedSpell then add("item:"..item,nil,count) end
-+                    local readable,spell=lifecycle.readVerifiedItemSpell(item)
-+                    if readable and spell==nil then
-+                        local bagCount=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
-+                        if id(bagCount) and lifecycle.currentVerifiedItemUse(qid,item,expectedSpell) then
-+                            spell=requestRankQuestItemData(item,qid,expectedSpell,1,"known")
-+                        else
-+                            spell=requestRankQuestItemData(item,qid)
-+                        end
-+                    end
-+                    if id(spell) and spell==expectedSpell then
-+                        lifecycle.settleVerifiedItemMetadata(item,expectedSpell)
-+                        add("item:"..item,nil,count)
-+                    end
-+                elseif is(count,"number") and count==0 then
-+                    lifecycle.retireVerifiedItemMetadataOwner(item,qid)
-                 end
-             end
+ 
+@@ -541,8 +629,23 @@
+     refreshAfterMessage(involved,.2)
+ end
+ 
++local function queueLocalBagOrPlayerScan()
++    if queuedBagScan then return end -- existing bag/player coalescing lease
++    local scope,channel=sharedScope,groupChannel()
++    if not syncCanChat or not localScopeCurrent(scope,channel) or not outgoingOpen() then return end
++    if not C_Timer or type(C_Timer.After)~="function" then scanLocal(nil,scope,channel);return end
++    local ticket=scanTicket(.2);ticket.scope,ticket.channel=scope,channel
++    queuedBagScan=ticket
++    if not armAfter(.2,function()
++        if queuedBagScan~=ticket then return end
++        queuedBagScan=nil
++        if activeSync() then scanLocal(nil,scope,channel) end
++    end) and queuedBagScan==ticket then local now=call(GetTime);ticket.expires=number(now) and now+.2 or nil end
++end
++
+ local function onSyncEvent(_,event,a,b,c,d)
+     if event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" then
++        if event=="PLAYER_ENTERING_WORLD" then localWatchDirty={} end
+         AT.RefreshQuestPartySync(true)
+         return
+     end
+@@ -552,13 +655,14 @@
+     if refreshDirty and not ticketAlive(queuedRefresh) then refreshAfterMessage() end
+     -- Recover a silently lost accepted bag/ready callback on the next
+     -- ordinary native event. Its old closure can no longer publish.
+-    local lost=(queuedBagScan and not ticketAlive(queuedBagScan))
+-        or (queuedCompleteScan and not ticketAlive(queuedCompleteScan))
+-    if queuedBagScan and not ticketAlive(queuedBagScan) then queuedBagScan=nil end
+-    if queuedCompleteScan and not ticketAlive(queuedCompleteScan) then queuedCompleteScan=nil end
+-    if lost then scanLocal() end
++    local bag=queuedBagScan
++    local lostBag=bag and not ticketAlive(bag)
++    local lostComplete=queuedCompleteScan and not ticketAlive(queuedCompleteScan)
++    if lostBag then queuedBagScan=nil end
++    if lostComplete then queuedCompleteScan=nil;scanLocal()
++    elseif lostBag then scanLocal(nil,bag.scope,bag.channel) end
+     if event=="UNIT_QUEST_LOG_CHANGED" then
+-        nativePeerChanged(a)
++        if eq(a,"player") then queueLocalBagOrPlayerScan() else nativePeerChanged(a) end
+     elseif event=="CHAT_MSG_ADDON" then
+         if syncCanChat and eq(a,PREFIX) then receive(b,c,d) end
+     elseif event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then
+@@ -578,18 +682,11 @@
+                 if activeSync() then scanLocal() end
+             end) and queuedCompleteScan==ticket then local now=call(GetTime);ticket.expires=number(now) and now+.2 or nil end
          end
-@@ -2083,38 +2283,26 @@
-     -- spells for explicit summon actions, not inferred from collection
-     -- backlinks. Keep native special slots and other existing tiles in
-     -- control. Pending objective/stage proof is re-read on user pre-click.
--    local summonUse=AT.ForeverSummonVerifiedUses and AT.ForeverSummonVerifiedUses[qid]
--    if summonUse and info then
--        local version,build=call(GetBuildInfo)
--        local locale=call(GetLocale)
--        local read=lifecycle.summonStageRead
--        local ra,active=read(Q.IsOnQuest,qid)
--        local rc,complete=read(Q.IsComplete,qid)
--        local rr,ready=read(Q.ReadyForTurnIn,qid)
--        local rf,failed=read(Q.IsFailed,qid)
--        local rd,disabled=read(Q.IsQuestDisabledForSession,qid)
--        if version=="1.60.1" and tostring(build)=="71619" and (locale=="enUS" or locale=="enGB")
--            and field(info,"title")==summonUse.title and ra and active==true and rc and complete==false
--            and rr and (ready==nil or ready==false) and rf and failed==false and rd and disabled==false then
--            local pending
--            if AT.ForeverSummonItemSteps and AT.ForeverSummonItemSteps[qid] then
--                pending=call(AT.GetRankQuestSummonItemLines,qid,call(Q.GetQuestObjectives,qid))
--            elseif AT.ForeverSummonStageSteps and AT.ForeverSummonStageSteps[qid]
--                and AT.ForeverSummonStageSteps[qid].mode=="event" then
--                pending=call(AT.GetRankQuestSummonStageLines,qid,false)
--            end
--            if is(pending,"table") and #pending>0 then
--                for _,record in ipairs(summonUse.items)do
--                    local item,expectedSpell,required=unpack(record)
--                    if item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool
--                        and not (chainSuppression and chainSuppression[item]) and not seen[item]
--                        and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
--                        local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
--                        if id(count) and count<math.huge and count>=required then
--                            local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
--                            if not id(spell) then spell=requestRankQuestItemData(item,qid) end
--                            if spell==expectedSpell then add("item:"..item,nil,count) end
-+    if signedSummonItems then
-+        local pending=lifecycle.summonUsePending(qid,info,summonUse)
-+        if is(pending,"table") and #pending>0 then
-+            for _,record in ipairs(summonUse.items)do
-+                local item,expectedSpell,required=unpack(record)
-+                if item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool
-+                    and not (chainSuppression and chainSuppression[item]) and not seen[item]
-+                    and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
-+                    local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
-+                    if id(count) and count>=required then
-+                        local readable,spell=lifecycle.readVerifiedItemSpell(item)
-+                        if readable and spell==nil then spell=requestRankQuestItemData(item,qid,expectedSpell,required,"summon") end
-+                        if readable and spell==expectedSpell then
-+                            lifecycle.settleVerifiedItemMetadata(item,expectedSpell)
-+                            add("item:"..item,nil,count)
-                         end
-+                    elseif is(count,"number") and count>=0 and count<required and count%1==0 then
-+                        -- Reacquiring an ordinarily observed missing item
-+                        -- gets a fresh bounded metadata budget.
-+                        lifecycle.retireVerifiedItemMetadataOwner(item,qid)
-                     end
-                 end
-             end
-@@ -2143,7 +2331,8 @@
-         for item in pairs(held) do ids[#ids+1]=item end
-         table.sort(ids)
-         for _,item in ipairs(ids) do
--            if item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
-+            if not (signedSummonItems and signedSummonItems[item]) and not lifecycle.knownItemUseIdentity(qid,item,info)
-+                and item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
-                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
-                 if id(count) then add(held[item],nil,count) end
-             end
---- a/NQT/QuestItems.lua
-+++ b/NQT/QuestItems.lua
-@@ -97,6 +97,31 @@
+-    elseif event=="BAG_UPDATE_DELAYED" and C_Timer and C_Timer.After then
+-        -- Allow the quest log to catch up with the changed bag contents.
+-        if not queuedBagScan then
+-            local ticket=scanTicket(.2)
+-            queuedBagScan=ticket
+-            if not armAfter(.2,function()
+-                if queuedBagScan~=ticket then return end
+-                queuedBagScan=nil
+-                if activeSync() then scanLocal() end
+-            end) and queuedBagScan==ticket then local now=call(GetTime);ticket.expires=number(now) and now+.2 or nil end
+-        end
++    elseif event=="BAG_UPDATE_DELAYED" or event=="QUEST_WATCH_LIST_CHANGED" then
++        if event=="QUEST_WATCH_LIST_CHANGED" then localWatchDirty={} end
++        queueLocalBagOrPlayerScan()
+     else
++        if event=="QUEST_WATCH_UPDATE" then localWatchDirty={} end
+         scanLocal(event=="QUEST_WATCH_UPDATE" and a or nil)
+     end
  end
- local function disabled(button)
-     return observed(button,"IsEnabled")==false or nativeWrite(button,"Disable") and observed(button,"IsEnabled")==false
+@@ -683,7 +780,7 @@
+ function AT.ClearRankQuestPartyProgress()
+     clear(cache);clear(pending);clear(remote);clear(outbound);clear(departed)
+     clear(nativeDone);clear(waitingForNativeReset)
+-    sentFor=nil;sharedScope=nil
++    sentFor=nil;sharedScope=nil;localWatchState,localWatchDirty=nil,nil
+     queuedRefresh,refreshDirty=nil,nil;refreshQuestIDs,refreshDelay={},0
+ end
+ 
+diff --git a/NQT/QuestStartAlert.lua b/NQT/QuestStartAlert.lua
+--- a/NQT/QuestStartAlert.lua
++++ b/NQT/QuestStartAlert.lua
+@@ -326,12 +326,61 @@
+     for item in pairs(blocked)do starters[item],deferred[item]=nil,nil end
+     return totals,starters,blocked,deferred
+ end
++local function starterMember(key)
++    if not button then return nil,false end
++    local ok,v=pcall(function()return button[key]end)
++    if not ok or issecretvalue and issecretvalue(v) then return nil,false end
++    return v,true
 +end
-+-- A named quest action must have ordinary native click input, not just
-+-- general mouse input. Recover only an explicit false on our own writable
-+-- receiver; unreadable/refused native state remains disarmed.
-+local function ensureNamedReceiverClick(button,binding)
-+    if observed(button,"IsMouseEnabled")~=true then return false end
-+    local clicking=observed(button,"IsMouseClickEnabled")
-+    if clicking==true then button.nqtNamedClickAttempt=nil;return true end
-+    if not binding.kind or clicking~=false then return false end
-+    local attempt=button.nqtNamedClickAttempt
-+    if not attempt or attempt.tile~=binding.tile or attempt.qid~=binding.qid or attempt.owner~=binding.owner
-+        or attempt.settings~=binding.settings or attempt.token~=binding.token or attempt.kind~=binding.kind then
-+        attempt={tile=binding.tile,qid=binding.qid,owner=binding.owner,settings=binding.settings,
-+            token=binding.token,kind=binding.kind,count=0}
-+        button.nqtNamedClickAttempt=attempt
-+    end
-+    local now=call(GetTime)
-+    if attempt.blocked or attempt.count>=2 or attempt.count>0
-+        and (not finite(now) or not finite(attempt.at) or now<attempt.at or now-attempt.at<1) then return false end
-+    attempt.count,attempt.at=attempt.count+1,finite(now) and now or nil
-+    if not nativeWrite(button,"SetMouseClickEnabled",true) then attempt.blocked=true;return false end
-+    local mouse,click=observed(button,"IsMouseEnabled"),observed(button,"IsMouseClickEnabled")
-+    if mouse==true and click==true then button.nqtNamedClickAttempt=nil;return true end
-+    if mouse~=true or click~=false then attempt.blocked=true end
-+    return false
++local function starterReadable(key,want)
++    local method,known=starterMember(key)
++    return known and type(method)=="function" and call(method,button)==want
++end
++local function starterWritable()
++    return button and not locked() and starterReadable("GetParent",UIParent)
++        and starterReadable("IsForbidden",false) and starterReadable("CanChangeProtectedState",true)
++end
++local function starterWrite(key,...)
++    if not starterWritable() or key=="SetAttribute" and not starterReadable("CanChangeAttribute",true) then return false end
++    local method,known=starterMember(key)
++    if not known or type(method)~="function" then return false end
++    local ok,result=pcall(method,button,...)
++    return ok and (not issecretvalue or not issecretvalue(result)) and result~=false
++end
++local function starterAttribute(key,wanted)
++    local getter,known=starterMember("GetAttribute")
++    if not known or type(getter)~="function" then return false end
++    local ok,actual=pcall(getter,button,key)
++    if not ok or issecretvalue and issecretvalue(actual) then return false end
++    return actual==wanted,true
++end
++local function starterSetAttribute(key,value)
++    local same,known=starterAttribute(key,value)
++    if same then return true end
++    if not known or not starterWrite("SetAttribute",key,value) then return false end
++    return starterAttribute(key,value)
++end
++local function starterShown(wanted)
++    return starterReadable("IsShown",wanted)
++end
++local function starterEnabled()
++    local getter,known=starterMember("IsEnabled")
++    if not known or type(getter)~="function" then return false end
++    local value=call(getter,button)
++    return value==true or value==false and starterWrite("Enable") and call(getter,button)==true
++end
++local function starterAction(entry)
++    return entry and starterAttribute("type1","item")
++        and starterAttribute("item1","item:"..entry.item) and starterShown(true)
++end
+ local function hide()
+     active=nil
+-    button:SetAttribute("type1",nil)
+-    button:SetAttribute("item1",nil)
+-    button:Hide()
++    local t=starterSetAttribute("type1",nil)
++    local i=starterSetAttribute("item1",nil)
++    local h=starterShown(false) or starterWrite("Hide") and starterShown(false)
++    if not (t and i and h) then starterWrite("Disable") end
+     if GameTooltip and call(GameTooltip.IsOwned,GameTooltip,button) then GameTooltip:Hide() end
++    return t and i and h
  end
- local function clear(button)
-     local old=button.bound
-@@ -519,6 +544,7 @@
-                             if setAttribute(btn,attr,b.token)
-                                 and (b.kind=="target" or setAttribute(btn,"type1",b.kind or "item"))
-                                 and nativeWrite(btn,"EnableMouse",true) and nativeWrite(btn,"Enable") and observed(btn,"IsEnabled")==true
-+                                and (not b.kind or ensureNamedReceiverClick(btn,b))
-                                 and observed(btn,"IsMouseEnabled")==true and observed(btn,"IsMouseClickEnabled")==true
-                                 and geometry(btn,l,y,w,h) and call(validate,b)==true
-                                 and nativeWrite(btn,"Show") and observed(btn,"IsShown")==true
+ local function playerPlatePoint()
+     local p=C_NamePlate and call(C_NamePlate.GetNamePlateForUnit,"player")
+@@ -359,27 +408,70 @@
+     button:ClearAllPoints()
+     button:SetPoint("BOTTOM",UIParent,"BOTTOMLEFT",x,y)
+ end
++local refresh
++local bindingRetry
++local function starterRetry(entry,accepted)
++    if not accepted or not C_Timer or type(C_Timer.After)~="function" then return end
++    local r=bindingRetry
++    if not r or r.item~=entry.item or r.quest~=entry.quest or r.owner~=AT.char or r.db~=AT.db or r.queue~=offers
++        or r.attempts~=1 or r.armed then return end
++    local arming,premature=true,false
++    local ok,result=pcall(C_Timer.After,.5,function()
++        if arming then premature=true;return end
++        if bindingRetry~=r or not r.armed then return end
++        r.armed=nil
++        local now=call(GetTime)
++        if not readable(now,"number") or now~=now or now<0 or now>=math.huge
++            or not r.at or now<r.at or now-r.at>2 then return end
++        if not locked() and enabled() and countsOwner==r.owner and countsDB==r.db
++            and AT.char==r.owner and AT.db==r.db and offers==r.queue
++            and offers[1] and offers[1].item==r.item and offers[1].quest==r.quest
++            and expected[r.item]==r.quest then refresh() end
++    end)
++    arming=false
++    if not premature and ok and (not issecretvalue or not issecretvalue(result)) and result~=false then r.armed=true end
++end
+ local function render(starters)
+     if locked() then return end
+     while #offers>0 do
+         local offer=offers[1]
+         local entry=starters[offer.item]
+         if entry and entry.quest==offer.quest and expected[offer.item]==offer.quest then
+-            if not active or active.item~=entry.item or not button:IsShown() then
+-                button.icon:SetTexture(entry.texture or (C_Item and call(C_Item.GetItemIconByID,entry.item)) or 134400)
+-                button:SetAttribute("type1","item")
+-                button:SetAttribute("item1","item:"..entry.item)
+-                position()
+-                button:Show()
++            if not active or active.item~=entry.item or not starterAction(entry) then
++                if not starterWritable() or not starterReadable("CanChangeAttribute",true) then return end
++                if active or not starterShown(false) or not starterAttribute("type1",nil) or not starterAttribute("item1",nil) then
++                    if not hide() then return end
++                end
++                local now=call(GetTime)
++                if not readable(now,"number") or now~=now or now<0 or now>=math.huge then return end
++                local r=bindingRetry
++                if not r or r.item~=entry.item or r.quest~=entry.quest or r.owner~=AT.char or r.db~=AT.db or r.queue~=offers then
++                    r={item=entry.item,quest=entry.quest,owner=AT.char,db=AT.db,queue=offers,attempts=0,at=now}
++                    bindingRetry=r
++                end
++                if r.attempts>=2 or now<r.at or now-r.at>2 or r.attempts==1 and now-r.at<.5 then return end
++                r.attempts=r.attempts+1
++                local itemOK,itemAccepted=starterSetAttribute("item1","item:"..entry.item)
++                local typeOK,typeAccepted
++                if itemOK then typeOK,typeAccepted=starterSetAttribute("type1","item") end
++                if not itemOK or not typeOK then
++                    if hide() then starterRetry(entry,not itemOK and itemAccepted or not typeOK and typeAccepted) end
++                    return
++                end
++                local texture=entry.texture or (C_Item and call(C_Item.GetItemIconByID,entry.item)) or 134400
++                local painted,result=pcall(button.icon.SetTexture,button.icon,texture)
++                if not painted or issecretvalue and issecretvalue(result) or result==false or not pcall(position)
++                    or not starterEnabled() or not starterWrite("Show") or not starterAction(entry) then hide();return end
++                bindingRetry=nil
+             end
+             active=entry
+             return
+         end
+         table.remove(offers,1)
+     end
+-    if active or button:IsShown() then hide() end
+-end
+-local refresh
++    bindingRetry=nil
++    if active or starterShown(true) then hide() end
++end
+ local function scheduleRetry()
+     local work,owner=pending,AT.char
+     if not C_Timer then return end
+@@ -420,6 +512,7 @@
+         if countsOwner~=AT.char then seen,accepted={},{} end
+         removedAccepted={}
+         countsOwner,countsDB=AT.char,AT.db
++        bindingRetry=nil
+         counts,pending,offers,acquired,metadataWoken,expected,waitingStatus=enabled() and snapshot() or nil,{},{},{},{},{},{}
+         if not enabled() then seen={} end
+         if not locked() then hide() end
+@@ -442,7 +535,7 @@
+             for item in pairs(queued)do
+                 if expected[item] and not acquired[item] then acquired[item]=now+60;pending[item]=now+4 end
+             end
+-            if active or button:IsShown() then hide() end
++            if active or starterShown(true) then hide() end
+         end
+         if next(pending) then scheduleRetry() end
+         return
+@@ -599,7 +692,7 @@
+     local queueWitness={[11446]=4264,[5791]=1100}
+     local rejected
+     local function sameRecovery(r)
+-        return r and enabled() and active==nil and not button:IsShown()
++        return r and enabled() and active==nil and starterShown(false)
+             and AT.db==r.db and AT.char==r.character and offers==r.queue
+             and offers[1]==r.head and offers[2]==r.next
+     end
+@@ -614,6 +707,7 @@
+         local offer=active
+         if not offer then hide(); return end
+         if key=="RightButton" then
++            bindingRetry=nil
+             expected[offer.item],acquired[offer.item],pending[offer.item],metadataWoken[offer.item],waitingStatus[offer.item]=nil,nil,nil,nil,nil
+             table.remove(offers,1)
+             hide()
+@@ -621,7 +715,8 @@
+         end
+         local _,starters=snapshot(function(item) return item==offer.item end)
+         local entry=starters[offer.item]
+-        if not enabled() or countsOwner~=AT.char or countsDB~=AT.db or expected[offer.item]~=offer.quest
++        if key~="LeftButton" or not starterAction(offer) or not starterWritable()
++            or not enabled() or countsOwner~=AT.char or countsDB~=AT.db or expected[offer.item]~=offer.quest
+             or not entry or entry.quest~=offer.quest then
+             local head,nextOffer=offers[1],offers[2]
+             if key=="LeftButton" and enabled() and readable(AT.char,"table")
+@@ -708,7 +803,7 @@
+             if positive(quest) then accepted[quest],removedAccepted[quest]=true,nil end
+         end
+         if event=="UI_SCALE_CHANGED" then
+-            if active and button:IsShown() and not locked() then position() end
++            if active and starterShown(true) and starterWritable() then pcall(position) end
+             return
+         end
+         local questWake
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -4614,6 +4614,10 @@
+ -- objective navigation pin, or walkable destination. No rates inferred.
+ do
+     local records={
++        -- Exact current 71619 objective-gain locations corroborated by matching quest loot windows.
++        -- Historical credit only; no spawn, guarantee, or item-use/route destination.
++        [1206]={"Jarl Needs Eyes",1,"ffffffffffffffff",0,{{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2926.7,-2802.5,0.3481,0.2552,"credit","Unpopped Darkmist Eye"},{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2881.7,-2782.2,0.3442,0.2424,"credit","Unpopped Darkmist Eye"},{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2862,-2774.2,0.3427,0.2368,"credit","Unpopped Darkmist Eye"},{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2854.4,-2766.7,0.3413,0.2346,"credit","Unpopped Darkmist Eye"},{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2853.2,-2813.6,0.3502,0.2343,"credit","Unpopped Darkmist Eye"},{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2852.3,-2778.5,0.3435,0.234,"credit","Unpopped Darkmist Eye"},{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2847.2,-2777.7,0.3434,0.2325,"credit","Unpopped Darkmist Eye"},{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2842.1,-2787.6,0.3453,0.2311,"credit","Unpopped Darkmist Eye"},{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2827.3,-2712,0.3309,0.2269,"credit","Unpopped Darkmist Eye"},{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2826.5,-2704.2,0.3294,0.2266,"credit","Unpopped Darkmist Eye"},{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2817.3,-2766.9,0.3413,0.224,"credit","Unpopped Darkmist Eye"},{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2814.7,-2780.9,0.344,0.2233,"credit","Unpopped Darkmist Eye"},{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2794.9,-2795.7,0.3468,0.2176,"credit","Unpopped Darkmist Eye"},{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2791.4,-2773.9,0.3426,0.2166,"credit","Unpopped Darkmist Eye"},{5884,381381,40,"Unpopped Darkmist Eye",1445,1,-2750,-2805,0.3486,0.2047,"credit","Unpopped Darkmist Eye"}}},
++        [78830]={"Terror of the Desert Skies",1,"ffffffffffffffff",0,{{211293,445004,1,"Crimson Trophy Quill",1418,0,-7016.1,-2639.6,0.2253,0.6793,"credit","Crimson Trophy Quill"}}},
+         [739]={"Murdaloc",2,"ffffffffffffffff",0,{{2945,381262,1,"Murdaloc",1418,0,-7011.9,-3412.8,0.5361,0.6768,"credit","Murdaloc"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7062.1,-3336.5,0.5054,0.707,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7046.2,-3279.5,0.4825,0.6975,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7045.3,-3365.1,0.517,0.6969,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7041,-3293.3,0.4881,0.6944,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7035.8,-3364.8,0.5169,0.6912,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7027.9,-3353,0.5121,0.6864,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7012.3,-3344.9,0.5088,0.677,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7007,-3375.8,0.5212,0.6738,"credit","Stonevault Bonesnapper"},{2893,381263,12,"Stonevault Bonesnapper",1418,0,-7006.3,-3358.8,0.5144,0.6734,"credit","Stonevault Bonesnapper"}},"monster"},
+         [718]={"Mirages",1,"ffffffffffffffff",0,{{4629,380494,1,"Supply Crate",1418,0,-6250.2,-3733.7,0.6651,0.2174}}},
+         [732]={"Tremors of the Earth",1,"ffffffffffffffff",0,{{4640,380417,1,"Sign of the Earth",1418,0,-6776.6,-3287.6,0.4858,0.5349}}},
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -2097,6 +2097,61 @@
+     end
+ end
+ 
++-- Fast minimap growth can follow an atomic shrink. Both paint
++-- consumers share the same hidden, exact overlay-owned spare pairs.
++-- Native shown/protected/parent readback must certify both pieces.
++function watchedSwitch.ink.readHidden(region,host)
++    local forbidden,access=region.IsForbidden,region.CanBeAccessedInContext
++    if not ordinary(forbidden) or not ordinary(access) then return false end
++    if forbidden~=nil then
++        if type(forbidden)~="function" then return false end
++        local value=forbidden(region)
++        if not ordinary(value) or value~=false then return false end
++    end
++    if access~=nil then
++        if type(access)~="function" then return false end
++        local value=access(region)
++        if not ordinary(value) or value~=true then return false end
++    end
++    local protected=region:IsProtected()
++    if not ordinary(protected) or protected~=false then return false end
++    local shown=region:IsShown()
++    if not ordinary(shown) or shown~=false then return false end
++    local parent=region:GetParent()
++    return ordinary(parent) and rawequal(parent,host)
++end
++function watchedSwitch.ink.takeSpare()
++    local ink=watchedSwitch.ink
++    local spare,pool,host,path=ink.spare,lines,frame,currentPath
++    local plan,staged=ink.plan,ink.staged
++    if ink.retiring or ink.host~=host or ink.ownerPool~=pool or type(spare)~="table" then return end
++    -- A denied or unexpectedly shown pair is no longer a reusable
++    -- native receipt. Quarantine without any mutation, and inspect only
++    -- a bounded number per requested slot, never spin on the same line.
++    for _=1,4 do
++        local slot=#spare
++        if slot==0 then return end
++        local r=spare[slot]
++        local g=r and r.autoTrackGlow
++        local function hidden(region)
++            local ok,value=pcall(ink.readHidden,region,host)
++            return ok and ordinary(value) and value==true
++        end
++        local accepted=r and g and r.nqtShown==false and g.nqtShown==false and hidden(r) and hidden(g)
++        -- A native read may be nested inside a new refresh. Do not
++        -- consume or mutate an old pool once its exact owner changes.
++        if frame~=host or lines~=pool or currentPath~=path or ink.spare~=spare
++            or ink.ownerPool~=pool or ink.host~=host or ink.plan~=plan or ink.staged~=staged or ink.retiring
++            or #spare~=slot or spare[slot]~=r or r and r.autoTrackGlow~=g then error("route spare ownership changed") end
++        table.remove(spare,slot)
++        if accepted then return r end
++        if r then
++            if not ink.quarantine then ink.quarantine=setmetatable({},{__mode="k"}) end
++            ink.quarantine[r]=true
++        end
++    end
++end
++
+ local function lineFor(i,style,alpha)
+     style=style or (scopeWaypoint and 3 or scopeTurnIn and 2 or 1)
+     local ink=watchedSwitch.ink
+@@ -2114,7 +2169,7 @@
+         return spec
+     end
+     local line=lines[i]
+-    if not line then line=createStroke();lines[i]=line end
++    if not line then line=ink.takeSpare() or createStroke();lines[i]=line end
+     if i>(lines.used or 0) then lines.used=i end
+     styleStroke(line,style,alpha)
+     return line
+@@ -2192,7 +2247,7 @@
+                 nextLines,retained={},{}
+                 for j=1,i-1 do nextLines[j]=lines[j];retained[lines[j]]=true end
+             end
+-            local r=table.remove(free) or createStroke()
++            local r=ink.takeSpare() or createStroke()
+             ink.staged[#ink.staged+1]=r
+             styleStroke(r,spec.style,spec.alpha)
+             place(r,spec.x,spec.y,spec.u,spec.v,spec.gx,spec.gy,spec.gu,spec.gv)
+@@ -2351,12 +2406,15 @@
+     if not finite(w) or not finite(h) or math.min(w,h)<42 or not finite(yards) or yards<=0 then return end
+     local radius=math.min(w,h)*.5
+     local scale=radius/yards
+-    local shape=call(GetMinimapShape)
++    local provider=GetMinimapShape
++    local defaultRound=ordinary(provider) and provider==nil
++    local shape
++    if ordinary(provider) then shape=call(provider) end
+     local mask=ordinary(shape) and type(shape)=="string" and masks[shape]
+     if mask or ordinary(shape) and shape=="SQUARE" then
+         return scale,(w*.5-1)/scale,(h*.5-1)/scale,mask or nil
+     end
+-    return scale,(radius-1)/scale
++    return scale,(radius-1)/scale,nil,nil,defaultRound
+ end
+ 
+ local function clip(ax, ay, bx, by, yardRadius, yLimit)
+@@ -4334,8 +4392,9 @@
+ local function minimapProjectionMatches(p)
+     if not (p and p.minimapAt and padOpenWake.miniReady()) then return false end
+     local w,h=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
+-    local scale,xLimit,yLimit,mask=minimapBounds(w,h,viewYards())
++    local scale,xLimit,yLimit,mask,defaultRound=minimapBounds(w,h,viewYards())
+     return scale~=nil and scale==p.minimapScale and xLimit==p.xLimit and yLimit==p.yLimit and mask==p.minimapMask
++        and (defaultRound==true)==(p.defaultRound==true)
+ end
+ 
+ local function heldMinimapProjectionMatches(p,strict)
+@@ -5023,7 +5082,16 @@
+     local a,w=read(Minimap.GetWidth,Minimap)
+     local b,h=read(Minimap.GetHeight,Minimap)
+     local c,yards=read(C_Minimap and C_Minimap.GetViewRadius)
+-    local g,shape=read(GetMinimapShape)
++    local provider=GetMinimapShape
++    if not ordinary(provider) then return watchedSwitch.diag.reject("frozen-shape-provider") end
++    local defaultRound=provider==nil
++    if defaultRound~=(p.defaultRound==true) then return watchedSwitch.diag.reject("frozen-shape-provider") end
++    local g,shape
++    if defaultRound then
++        if not (finite(w) and finite(h) and math.min(w,h)>=42 and finite(yards) and yards>0
++            and not p.yLimit and not p.minimapMask) then return watchedSwitch.diag.reject("frozen-default-round") end
++        g,shape=true,"ROUND"
++    else g,shape=read(provider) end
+     if not (a and b and c and g) then return watchedSwitch.diag.reject("frozen-size-values") end
+     if w~=nil and not finite(w) or h~=nil and not finite(h) or yards~=nil and (not finite(yards) or yards<=0)
+         or shape~=nil and type(shape)~="string" then return watchedSwitch.diag.reject("frozen-square-bounds") end
+@@ -6303,10 +6371,10 @@
+     end
+     taskArrivalAt=nil
+     if arrival and (arrival.quest~=d.quest or arrival.map~=d.origin.map) then arrival=nil end
+-    local minimapScale,xLimit,yLimit,minimapMask
++    local minimapScale,xLimit,yLimit,minimapMask,defaultRound
+     if d.minimapProjection and watchedSwitch.miniReady() then
+         local width,height=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
+-        minimapScale,xLimit,yLimit,minimapMask=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
++        minimapScale,xLimit,yLimit,minimapMask,defaultRound=minimapBounds(width,height,viewYards(d.path and d.path.sw71542))
+     end
+     -- During a replacement calculation a still-current prior
+     -- provider path can be re-trimmed through the normal walking
+@@ -6500,10 +6568,10 @@
+         and heldMinimapProjectionMatches(painted) then
+         pixelRotation,pixelCosine,pixelSine=painted.minimapRotating,painted.minimapCosine,painted.minimapSine
+         minimapAt=painted.minimapAt
+-        minimapScale,xLimit,yLimit,minimapMask=painted.minimapScale,painted.xLimit,painted.yLimit,painted.minimapMask
++        minimapScale,xLimit,yLimit,minimapMask,defaultRound=painted.minimapScale,painted.xLimit,painted.yLimit,painted.minimapMask,painted.defaultRound
+     end
+     painted={snapshot=mapRoute,detail=travelDetail,status=routeStatus,map=d.origin.map,at=now,minimapAt=minimapAt,faction=routeFaction(),
+-        minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapMask=minimapMask,minimapData=count and d or nil,
++        minimapScale=minimapScale,xLimit=xLimit,yLimit=yLimit,minimapMask=minimapMask,defaultRound=minimapAt and defaultRound==true or nil,minimapData=count and d or nil,
+         coldGround=d.coldGround,minimapRotating=pixelRotation,minimapCosine=pixelCosine,minimapSine=pixelSine,
+         bodyX=d.bodyPainted and d.bodyX or nil,bodyY=d.bodyPainted and d.bodyY or nil,
+         minimapSegment=d.minimapSegment,minimapFraction=d.minimapFraction,minimapRecovering=d.minimapRecovering,
+@@ -7028,7 +7096,15 @@
+ function padOpenWake.exactDryGapProjection(p)
+     if not p or not padOpenWake.miniReady() or call(frame and frame.IsShown,frame)~=true then return false end
+     local w,h=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
+-    local yards,shape=viewYards(true),call(GetMinimapShape)
++    local yards,provider=viewYards(true),GetMinimapShape
++    if not ordinary(provider) then return false end
++    local defaultRound=provider==nil
++    if defaultRound~=(p.defaultRound==true) then return false end
++    local shape
++    if defaultRound then
++        if p.yLimit or p.minimapMask then return false end
++        shape="ROUND"
++    else shape=call(provider) end
+     if not (finite(w) and finite(h) and math.min(w,h)>=42 and finite(yards) and yards>0
+         and ordinary(shape) and type(shape)=="string" and (shape=="ROUND" or shape=="SQUARE" or masks[shape])) then return false end
+     local radius=math.min(w,h)*.5
+@@ -7118,6 +7194,7 @@
+         and X==t.x and Y==t.y and Z==t.z and W==t.world
+         and ordinary(AT.GetWalkingTravelSuspension) and rawequal(AT.GetWalkingTravelSuspension,travel)
+         and ordinary(UnitGUID) and rawequal(UnitGUID,t.guidRead)
++        and (p.defaultRound~=true or ordinary(GetMinimapShape) and GetMinimapShape==nil)
+         and painted==p and currentPath==path and p.minimapData==d and d.markerGap==receipt
+         and t.markerReceipt==receipt and p.atomicInk==t and scopeQuest==t.quest and selectionSource==t.source
+         and not eventPending and not refreshing
+@@ -7349,7 +7426,7 @@
+     if not bodyChanged and not p.shortVisible and px*px+py*py<.04 and math.abs(cosine-(p.minimapCosine or cached.cosine))<.008
+         and math.abs(sine-(p.minimapSine or cached.sine))<.008 and rotating==p.minimapRotating and minimapProjectionMatches(p) then return true end
+     if not padOpenWake.miniReady() then return false end
+-    local scale,xLimit,yLimit,mask=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
++    local scale,xLimit,yLimit,mask,defaultRound=minimapBounds(call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap),viewYards())
+     if not scale then return false end
+     local d={origin={map=map,x=x,y=y},path=cached.path,w=cached.w,h=cached.h,cosine=cosine,sine=sine,
+         recoveredOrigin=recovered==true or coldGround==true,caveStaging=cached.caveStaging}
+@@ -7442,7 +7519,7 @@
+     p.minimapSegment,p.minimapFraction=segment,pct
+     clearLines(count+1)
+     watchedSwitch.diag.show(count,d.path,"trim",map,p.snapshot.selected,now)
+-    p.minimapAt,p.minimapScale,p.xLimit,p.yLimit,p.minimapMask=now,scale,xLimit,yLimit,mask
++    p.minimapAt,p.minimapScale,p.xLimit,p.yLimit,p.minimapMask,p.defaultRound=now,scale,xLimit,yLimit,mask,defaultRound==true or nil
+     p.minimapOrigin,p.minimapCosine,p.minimapSine,p.minimapRotating=d.origin,cosine,sine,rotating
+     if p.turn then
+         if d.minimapRecovering or p.bodyX or recovered or coldGround or best>4^2 then p.turn=nil end

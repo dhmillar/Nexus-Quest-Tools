@@ -1,9 +1,11 @@
-# Nexus Quest Tools 1.5.2417
+## Nexus Quest Tools 1.5.2418 (Forever)
 
-- Flight Path: capture the eligible native itinerary even when flight status arrives before route selection information. Show departure, destination and estimated remaining time when the supported recorded route is identified; do not invent a flight duration.
-- Level Guide and Top 10: account for additional quest prerequisites in Mount Hyjal, Riverglades and Tirisfal, as well as the Horde prerequisite chain. Follow-up quests no longer inflate current leveling estimates before the appropriate parent quest is complete. Deferred quests remain available for planning.
-- Quest HUD: recover delayed inventory item-use information for known summon and encounter quest items. Show the clickable quest item when the player actually acquires the item and native item information becomes available.
-- Party quest objectives: recheck the affected current quest when native objective progress or quest data arrives late. Preserve the single final quest-completion announcement and protected chat restrictions.
-- Quest-log actions: recover the existing clickable target/mark/ping receiver when its native mouse-click flag has not been enabled, where supported. The player must still click; no automated targeting or marking.
+- Minimap routing: keep the last valid route when the game temporarily cannot provide its current minimap position or shape, including the stock round minimap. Keep route ownership and destination checks; clear a genuinely invalid route. Avoid rebuilding the same route on repeated identical tracking notices and reuse only verified hidden, owned line pairs to reduce allocation churn.
+- Group Finder: recover display-only leader role and location when the indexed result is temporarily unavailable. Invitation and join actions still require a valid native result and an explicit player click.
+- Party quest tracking: retain positively verified watched quests under collapsed journal sections and coalesce player-quest updates so shared progress can advance.
+- Quest-start item alerts: verify the current item action and visibility before showing the native click target; retry one ordinary delayed binding and retire stale offers. The configured icon size is unchanged.
+- Escort warning: recheck an ordinary delayed quest ID for the same visible manual quest offer; discard stale replacement confirmations. Acceptance remains a player action.
+- Level Guide: correct the Horde Scout Support / Valuable Vantages prerequisite forecast, preserving eligible-now XP and time estimates.
+- Objective maps: add source-backed historical objective observations for Jarl Needs Eyes and Terror of Desert Skies. These are observations, not guaranteed item drops or spawn locations.
 
-Offline regression testing required before release. Actual live behavior still requires the player's confirmation.
+Verified offline against the Forever build 71619 source and native API models. Actual in-game behavior requires player verification. No enemy nameplate changes or automated gameplay.
