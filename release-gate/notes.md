@@ -1,4 +1,4 @@
-## Minimap continuity during brief native data gaps
-- Keep the already verified minimap route drawn through brief simultaneous missing marker and player map-coordinate samples when the current route owner, chart, faction, ordinary physical position, and native walking evidence independently remain valid.
-- Continue trimming along the verified route as the player moves; do not create a new path or add polling. The old positive receipt cannot renew itself from absent data.
-- Retire the retained visual when the old receipt expires or current authority changes, including cancellation, a different target, chart/floor, or unavailable native evidence. Existing route replacement and explicit pin-clear behavior remain intact.
+## Friendly-only nameplate integration
+- Remove NQT enemy-nameplate artwork and styling, including enemy names/threat, hostile or attackable-neutral service/cursor overlays, corpse nameplate icons and the next-target nameplate hint. Remove their settings and module loading.
+- Remove shared nameplate-distance and cursor CVar writes that could change enemy display. Keep the game's own enemy nameplate settings and independent nameplate addons in control.
+- Retain friendly NPC/service/quest artwork and existing configured pet handling when native friendly ownership is positively established. NQT's prior friendly-owned mask may be released only to its original ordinary value on verified disposition transitions. Read-only quest, target, tooltip and routing information and user-triggered macros remain separate.
