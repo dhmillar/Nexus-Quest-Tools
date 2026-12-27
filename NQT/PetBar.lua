@@ -15,6 +15,7 @@ local ownHealthRefresh={}
 local namedBars,namedCache={},setmetatable({},{__mode="k"})
 local namedMasks,namedHooks,namedWriting={},setmetatable({},{__mode="k"})
 local filteredBars,updateFiltered,dropFiltered={},nil,nil
+local pendingNativePetAdd={}
 local settingMode,leasePending,writing
 local petRetryAt,recoveryListening,pendingPetApply
 local modernPetCVar="nameplateShowFriendlyPlayerPets"
@@ -1866,6 +1867,66 @@ local function auraAlias(unit,token)
     end
     return safe(UnitIsUnit,unit,token)==true
 end
+-- NAME_PLATE_UNIT_ADDED is also listened to by the native driver,
+-- which acquires and binds UnitFrame inside its event handler. Our
+-- own-only filter has no census ticker. If we see the exact friendly
+-- other pet before that ordinary binding exists, recheck once afterward.
+-- Unknown/refused identity and denied roots never authorize a write.
+local function deferNativePetAdd(token,plate)
+    local rootOK,protectedRoot=petRootRead(plate)
+    if not ordinary(token) or type(token)~="string" or not token:match("^nameplate%d+$")
+        or pendingNativePetAdd[token] or not outdoor() or safe(InCombatLockdown)~=false
+        or not AT.db or AT.db.enabled==false or AT.db.petBarEnabled~=true or next(namesWanted)
+        or not rootOK or not sameNativePlate(token,plate) or ownsUnit(token)
+        or read(UnitExists,token,"boolean")~=true or safe(UnitIsPlayer,token)~=false
+        or safe(UnitIsFriend,"player",token)~=true or safe(UnitCanAttack,"player",token)~=false then return end
+    local guid=read(UnitGUID,token,"string")
+    if not guid or guid=="" or not otherPetIdentity(token,guid,safe(UnitIsOtherPlayersPet,token)) then return end
+    local known,get=nativeMember(plate,"GetUnit")
+    if not known or type(get)~="function" then return end
+    local ok,current=pcall(get,plate)
+    local stockKnown,stock=nativeMember(plate,"UnitFrame")
+    if not ok or not ordinary(current) or current~=nil and current~=token
+        or not stockKnown then return end
+    if stock~=nil then
+        -- Plater-v664 prepares its stock fallback's anchor after .1s
+        -- when the custom actor is hidden. An exact ordinary pre-anchor
+        -- can receive a single event receipt; the callback still needs
+        -- the original full hiddenPlaterStock proof before masking.
+        local versionOK,version=nativeMember(Plater,"versionString")
+        local addonOK,loaded=nativeMember(C_AddOns,"IsAddOnLoaded")
+        local customOK,custom=nativeMember(plate,"unitFramePlater")
+        local actorOK,actor=nativeMember(plate,"unitFrame")
+        local ownerOK,owner=nativeMember(custom,"PlateFrame")
+        local screenOK,screen=nativeMember(custom,"PlaterOnScreen")
+        local anchorOK,anchor=nativeMember(plate,"PlaterAnchorFrame")
+        if not protectedRoot or current~=token or not versionOK or version~="Plater-v664-Forever" or not addonOK
+            or safe(loaded,"Plater")~=true or not customOK or not actorOK or not rawequal(actor,custom)
+            or not plateAccessible(custom) or not ownerOK or not rawequal(owner,plate)
+            or not screenOK or screen~=false or safe(custom.IsShown,custom)~=false
+            or not anchorOK or not plateAccessible(anchor) or safe(anchor.GetParent,anchor)~=plate
+            or not plateAccessible(stock) or safe(stock.GetParent,stock)~=plate
+            or hiddenPlaterStock(plate,custom,stock,token) then return end
+    end
+    local after=C_Timer and C_Timer.After
+    if not ordinary(after) or type(after)~="function" then return end
+    local db,api,owner=AT.db,C_NamePlate,AT.char
+    local lookup,guidReader,nameReader,attackReader,friendReader=api.GetNamePlateForUnit,UnitGUID,UnitName,UnitCanAttack,UnitIsFriend
+    local ticket={}
+    pendingNativePetAdd[token]=ticket
+    local queued,result=pcall(after,.2,function()
+        if pendingNativePetAdd[token]~=ticket then return end
+        pendingNativePetAdd[token]=nil
+        if AT.db~=db or AT.char~=owner or db.enabled==false or db.petBarEnabled~=true
+            or not ordinary(db.petBarFriendlyNames) or next((nameList(db.petBarFriendlyNames))) or C_NamePlate~=api
+            or api.GetNamePlateForUnit~=lookup or UnitGUID~=guidReader or UnitName~=nameReader
+            or UnitCanAttack~=attackReader or UnitIsFriend~=friendReader or not outdoor() or safe(InCombatLockdown)~=false
+            or read(UnitGUID,token,"string")~=guid or not petRootRead(plate)
+            or not sameNativePlate(token,plate) or plateToken(plate)~=token then return end
+        updateFiltered(token,plate)
+    end)
+    if not queued or not ordinary(result) or result==false then pendingNativePetAdd[token]=nil end
+end
 local function petEvent(_,event,unit)
     if writing then return end
     if event=="UNIT_AURA" then
@@ -1919,7 +1980,10 @@ local function petEvent(_,event,unit)
         if not ownsUnit(unit) then
             if AT.db.petBarEnabled==true and C_NamePlate and not next(namesWanted) then
                 local candidate=safe(C_NamePlate.GetNamePlateForUnit,unit,false)
-                if candidate and petRootRead(candidate) then updateFiltered(unit,candidate) end
+                if candidate and petRootRead(candidate) then
+                    updateFiltered(unit,candidate)
+                    deferNativePetAdd(unit,candidate)
+                end
             end
             return
         end
@@ -1930,6 +1994,7 @@ local function petEvent(_,event,unit)
             C_Timer.After(0,function() recheck=nil;AT.RefreshPetBar() end)
         end
     elseif event=="NAME_PLATE_UNIT_REMOVED" then
+        if ordinary(unit) and type(unit)=="string" then pendingNativePetAdd[unit]=nil end
         if not next(namesWanted) then
             for plate,e in pairs(filteredBars)do if e.token==unit then dropFiltered(plate,true) end end
         end
@@ -1944,6 +2009,7 @@ local function petEvent(_,event,unit)
     elseif event=="UNIT_PET_EXPERIENCE" then
         refreshPetXP()
     elseif event=="PLAYER_ENTERING_WORLD" or event=="UNIT_PET" and unit=="player" then
+        pendingNativePetAdd={}
         tokenHint,removedPlate,cvarRetried=nil,nil,nil
         detach()
         restoreAllArt()
@@ -1987,6 +2053,7 @@ function AT.RefreshPetBar(reason)
     restorePendingNamedArts()
     if not deferNamed then syncNamed(named) end
     if enabled and isOutdoor and not named and reason~=ownHealthRefresh then filterExistingPlates() end
+    if not enabled or not isOutdoor or named then pendingNativePetAdd={} end
     if not ownWanted then restoreAllArt() end
     if not enabled and not named then
         bootstrapGeneration=(bootstrapGeneration or 0)+1
