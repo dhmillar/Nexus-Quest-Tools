@@ -4,151 +4,200 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2405
-+## Version: 1.5.2406
+-## Version: 1.5.2406
++## Version: 1.5.2407
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -4270,6 +4270,7 @@
-         held=C_QuestLog and C_QuestLog.IsOnQuest,complete=AT.IsCompletedNativeQuestObjectivePoint,
-         x=x,y=y,z=z,world=w}
-     local t=p.atomicInk
-+    t.replacementInk=d.replacementInk or call(AT.CaptureDryReplacementInk,d.path,d.quest,d.origin)
-     if (selectionSource=="selected" or selectionSource=="nearby" or selectionSource=="hud" or selectionSource=="order" or selectionSource=="watched") and d.path.current71542Graph==true and not d.path.caveLayered
-         and not scopeWaypoint then
-         t.xyReady,t.xyComplete=t.log and t.log.ReadyForTurnIn,t.log and t.log.IsComplete
-@@ -4391,8 +4392,18 @@
-             and rawequal(path.caveContext,nextPath.caveContext)
-             and call(AT.IsCavePathCurrent,nextPath)==true or false
-     end
--    if call(IsIndoors)~=false or path.current71542Graph~=true
--        or call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)~=true then return false end
-+    if call(IsIndoors)~=false or path.current71542Graph~=true then return false end
-+    local published=call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)==true
-+    local replacement=not published and not scopeWaypoint and not d.blankXY and not d.markerGap
-+        and (d.atomicPending or d.path and d.path~=path)
-+        and type(t.replacementInk)=="function" and call(t.replacementInk,d.origin,goal)==true
-+    if not published and not replacement then return false end
-+    if replacement then
-+        local receipt=t.markerReceipt
-+        if not (receipt and t.log.GetQuestObjectives==receipt.reader and t.log.ReadyForTurnIn==receipt.ready
-+            and t.log.IsComplete==receipt.complete and call(AT.IsQuestTurnInNavigation,q)==false
-+            and call(watchedSwitch.ink.objectiveRows,t.log,q,receipt.rows)==receipt.rows) then return false end
-+    end
-     local D=t.atlas and t.atlas.Current71542Worlds and t.atlas.Current71542Worlds[w]
-     if not D or D.navigationBuild~=71542 or D.cells~=67 then return false end
-     local read=call(t.reader,w)
-@@ -4400,7 +4411,7 @@
-     local step=(1600/3)/D.cells
-     local mask,h=call(read,math.floor(x/step-D.tx*D.cells),math.floor(y/step-D.ty*D.cells))
-     if not (finite(mask) and mask>0 and finite(h) and math.abs(z-h)<=4) then return false end
--    if d.atomicPending or d.blankXY then
-+    if d.atomicPending or d.blankXY or replacement then
-         -- During a replacement solve only a fresh physical pose on the
-         -- old signed source chain can authorize retaining it. No off-route
-         -- connector, projected gap or distant line may be held.
-@@ -4420,7 +4431,25 @@
-                 local dx,dy=A-X,B-Y
-                 local len=dx*dx+dy*dy
-                 local f=len>0 and math.max(0,math.min(1,((x-X)*dx+(y-Y)*dy)/len)) or 0
--                if (x-X-dx*f)^2+(y-Y-dy*f)^2<=3.5^2 then return true end
-+                if (x-X-dx*f)^2+(y-Y-dy*f)^2<=3.5^2 then
-+                    if not replacement then return true end
-+                    -- Native calls during corridor projection may change
-+                    -- the owner or origin. Recheck the complete same receipt.
-+                    local q2,s2=call(t.nav)
-+                    local ok2,x2,y2,z2,w2=pcall(t.body,"player")
-+                    local valid=finite(q2) and q2==q and ordinary(s2) and s2==source
-+                        and ok2 and finite(x2) and finite(y2) and finite(z2) and finite(w2)
-+                        and x2==x and y2==y and z2==z and w2==w
-+                        and call(t.best,"player")==p.map and call(t.has)==false
-+                        and call(t.held,q)==true and call(AT.IsQuestTurnInNavigation,q)==false
-+                        and call(watchedSwitch.ink.markerCurrent,t,goal,false)=="current"
-+                        and call(watchedSwitch.ink.objectiveRows,t.log,q,t.markerReceipt.rows)==t.markerReceipt.rows
-+                        and call(t.replacementInk,d.origin,goal)==true
-+                    if valid and d.atomicPending and (not d.path or d.path==path) then
-+                        d.replacementInk=t.replacementInk
-+                    end
-+                    return valid
-+                end
-             end
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -1047,6 +1047,11 @@
+     local watchDirty,watchReading
+     local unknownPause,sessionProof
+     local objectiveRetries={}
++    local sendFailureNoted
++    -- Native objective labels in the held quest log include both countable
++    -- item/kill rows and interaction, exploration and criteria rows.
++    local objectiveKinds={item=true,monster=true,event=true,talkTo=true,criteriaTree=true,
++        object=true,area=true,progressbar=true,interact=true,npc=true,talk=true,escort=true}
+     local function id(v) return number(v) and v>0 and v%1==0 end
+     -- Native stock chat explicitly redirects a user PARTY message to
+     -- INSTANCE_CHAT when the home group is absent and instance group
+@@ -1135,7 +1140,8 @@
+     local function objectiveLabel(row)
+         local label=cleanChatText(field(row,"text"))
+         if label then
+-            label=label:gsub("%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*$",""):gsub("[%s:]+$","")
++            label=label:gsub("^%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*[:%-]?%s*","")
++                :gsub("%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*$",""):gsub("[%s:]+$","")
          end
-         return false
-@@ -5491,7 +5520,8 @@
-         return
+         return label and label~="" and label or nil
      end
-     watchedSwitch.bearingFailure=nil
--    if d.path.current71542Graph and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true then
-+    if d.path.current71542Graph and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true
-+        and not (d.replacementInk and atomic.current(oldPaint,d,false)) then
-         -- Keep the solve across a transient chart gap, never its pixels.
-         painted,currentPath,routeStatus,arrival=nil,nil,"position",nil
-         hide()
-@@ -5635,7 +5665,7 @@
-         local function valid()
-             if not atomic.current(oldPaint,d,false) then return false end
-             if d.path.caveLayered then return call(AT.IsCavePathCurrent,d.path)==true end
--            return call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)==true
-+            return d.replacementInk~=nil or call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)==true
-         end
-         local plan=atomic.plan
-         local repeatDry=d.path==oldPaint.snapshot.path and d.path.current71542Graph==true
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -4155,6 +4155,46 @@
-         and nativePinPlacementRevision==epoch and (readyWitness==nil or safe(readyWitness)==true)
- end
- 
-+-- Minimap-only replacement receipt. A rejected solver publication is
-+-- not a new navigation owner. The renderer still has to prove the exact
-+-- native objective, current chart/floor and the old signed corridor.
-+function AT.CaptureDryReplacementInk(path,quest,from)
-+    local old=lastPublished
-+    if not (old and old.path==path and old.quest==quest and quest>0
-+        and old.map==from.map and old.road==false and not old.turnIn
-+        and not old.remoteChart and not old.nativeOwner and not old.openOwner
-+        and path.current71542Graph==true and old.target and old.target.map==from.map
-+        and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
-+            or path.nearbyApproach or path.genericApproach or path.gromgolApproach or path.freewindApproach
-+            or path.continentProjectionCarrier or path.verifiedDryFeeder)) then return end
-+    local generation,epoch=warmNativeGeneration,nativePinPlacementRevision
-+    local owner,settings=AT.char,AT.db
-+    local goal={map=old.target.map,x=old.target.x,y=old.target.y}
-+    local points=path.waypoints
-+    return function(origin,goalNow)
-+        local job,cache=state,candidateCache
-+        local published=lastPublished
-+        local function contains(list)
-+            for _,p in ipairs(list or {}) do if exactDryRetryGoal(p,goal) then return true end end
+@@ -1350,7 +1356,13 @@
+         if queue[1]~=entry or not message then return end
+         if not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
+         table.remove(queue,1)
+-        call(send,message,channel)
++        -- The stock visible-chat API is void. A normal nil return is not a
++        -- delivery receipt; an explicit refusal or error is never retried.
++        local ok,result=pcall(send,message,channel)
++        if (not ok or eq(result,false)) and not sendFailureNoted then
++            sendFailureNoted=true
++            call(AT.Say,"WoW did not confirm a quest announcement request. It was not resent.")
 +        end
-+        if not (old.visualReplan and job and cache and job.quest==quest and job.source==old.source
-+            and job.from.map==old.map and origin.map==old.map and job.api==old.api and job.nav==old.nav
-+            and job.road==false and not job.turnIn and not job.retry
-+            and job.faction==old.faction and cache.quest==quest and not cache.turnIn
-+            and (contains(cache.points) or contains(cache.backups)) and exactDryRetryGoal(goalNow,goal)
-+            and rawequal(path.waypoints,points) and rawequal(AT.char,owner) and rawequal(AT.db,settings)
-+            and warmNativeGeneration==generation and nativePinPlacementRevision==epoch
-+            and (not published and job.cancel or published and published.path==job.path
-+                and published.source==old.source and exactDryRetryGoal(published.target,goal))) then return false end
-+        local api=safe(AT.GetBundledWalkingAPI,origin,false)
-+        if not clean(api) or not rawequal(api,old.api) then return false end
-+        local nav=safe(api.NavVersion)
-+        return clean(nav) and nav==old.nav and walkingFaction(api)==old.faction
-+            and state==job and candidateCache==cache and lastPublished==published
-+            and warmNativeGeneration==generation and nativePinPlacementRevision==epoch
-+    end
-+end
-+
- function AT.ReplanQuestWalking(path)
-     if path and path.sw71542 then AT.StopSW71542();return end
-     if path and path.explicit71427 and explicit71427.held and explicit71427.held.path==path then
-@@ -4164,6 +4204,7 @@
-     -- Drop rejected published geometry, not a useful replacement already
-     -- being calculated for the same navigation job.
-     if not lastPublished or lastPublished.path~=path then return end
-+    lastPublished.visualReplan=true
-     lastPublished,lastRouteProgress=nil,nil
-     if state and state.path==path then clear() end
- end
+         -- Space out simultaneous completions; never resend an attempted message.
+         local ticket=announcementTicket(1)
+         sendPending=ticket
+@@ -1435,8 +1447,8 @@
+     end
+     local function objectiveCompleteMessage(qid,state,kind,total,label)
+         if #queue>=12 then return end
+-        label=label or (kind=="item" and "Collection" or "Kills")
+-        label=clip(label,120)..": "..total.."/"..total
++        if not label then return end
++        label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
+         announceCompletion(qid,state,clip(label,138).." (complete)")
+     end
+     local function retryObjective(qid,state,index,previous,label)
+@@ -1618,7 +1630,8 @@
+             local row=list[i]
+             local kind,total,count=field(row,"type"),field(row,"numRequired"),field(row,"numFulfilled")
+             local finished=field(row,"finished")
+-            if (kind=="item" or kind=="monster") and id(total) and number(count) and count%1==0 then
++            if objectiveKinds[kind] and number(total) and total%1==0 and number(count) and count%1==0
++                and (total>0 or total==0 and count==0 and kind~="item" and kind~="monster") then
+                 -- A full counter can precede native credit. An unavailable
+                 -- completion flag is not evidence that this step just changed.
+                 local complete
+@@ -1635,7 +1648,7 @@
+                     if previous then previous.retryUsed=nil end
+                 end
+                 if not previous or previous.kind~=kind or previous.total~=total or staleRetry
+-                    or previous.inert and (not label or label~=previous.label) then
++                    or not label or previous.label~=label then
+                     rows[i]={kind=kind,total=total,completed=complete,label=label}
+                 elseif previous.completed==nil then
+                     previous.completed=complete;previous.label=label or previous.label
+@@ -1644,7 +1657,7 @@
+                     if allow and not state.completed then objectiveCompleteMessage(qid,state,kind,total,label) end
+                 elseif previous.completed==false then
+                     if count<total then previous.retryUsed=nil end
+-                    if allow and count>=total and label and previous.label==label then
++                    if allow and total>0 and count>=total and label and previous.label==label then
+                         -- A full ordinary counter is only a bounded wake,
+                         -- never the native completion credit itself.
+                         local readOK,value=pcall(function()return row.finished end)
+@@ -1758,6 +1771,10 @@
+         end
+     end
+     local function onEvent(_,event,a,b)
++        -- Synchronous native unit updates include other party members.
++        -- Only the player's own ordinary event may wake visible local chat.
++        if event=="UNIT_QUEST_LOG_CHANGED" and not eq(a,"player") then return end
++        if event=="QUEST_LOG_CRITERIA_UPDATE" and not id(a) then return end
+         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
+         if type(partyChat())~="function" then
+             if event=="PLAYER_ENTERING_WORLD" then reset();return end
+@@ -1812,6 +1829,7 @@
+             if type(live)~="string" or live~=rosterKey then reset()
+             else paused=nil end
+         end
++        if event=="QUEST_LOG_CRITERIA_UPDATE" and not eq(call(Q.IsOnQuest,a),true) then return end
+         if not active or event=="PLAYER_ENTERING_WORLD" then
+             AT.RefreshRankQuestAnnouncements()
+             if event~="QUEST_ACCEPTED" then return end
+@@ -1895,18 +1913,20 @@
+             if id(a) and not departed[a] then retireQuest(a);departed[a]="removed" end
+             return
+         end
+-        if event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED" then
++        if event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" or event=="QUEST_LOG_CRITERIA_UPDATE"
++            or event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED" then
+             local now=call(GetTime)
+             if number(now) then
+                 for qid,ticket in pairs(accepting) do
+-                    if event~="QUEST_WATCH_UPDATE" and event~="QUEST_AUTOCOMPLETE" or id(a) and a==qid then ticket.progress=true end
++                    if event~="QUEST_WATCH_UPDATE" and event~="QUEST_AUTOCOMPLETE" and event~="QUEST_LOG_CRITERIA_UPDATE"
++                        or id(a) and a==qid then ticket.progress=true end
+                     -- A native log publication can be the only ordinary
+                     -- incomplete witness before the next ready event.
+                     -- A cold event needs only the ordinary held predicate.
+                     -- Bound progress reads to two positive publications per
+                     -- acceptance; never miss the ordinary held wake after a
+                     -- burst of cold events. No broad immediate scan or timer.
+-                    if event=="QUEST_LOG_UPDATE" and not ticket.quietOnly
++                    if (event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED") and not ticket.quietOnly
+                         and ticket.held~=true and (ticket.earlyReads or 0)<2
+                         and not (prior[qid] and prior[qid].completed)
+                         and type(ticket.roster)=="string" and ticket.roster==rosterKey then
+@@ -1954,12 +1974,27 @@
+                     end
+                 else accepting[qid]=nil end
+             end
+-        elseif (event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE") and id(a) and eq(call(Q.IsOnQuest,a),true) then
++        elseif (event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_LOG_CRITERIA_UPDATE")
++            and id(a) and eq(call(Q.IsOnQuest,a),true) then
+             observe(a,true)
+             sendNext()
+         end
+-        if scanPending then return end
+-        if not (C_Timer and C_Timer.After) then activeQuestScan(true);return end
++        if scanPending then
++            -- An exact criteria-only wake must not authorize unrelated
++            -- progress. A normal own log update can promote it to the
++            -- existing full-log transaction; other criteria coalesce.
++            if scanPending.criteria then
++                if event~="QUEST_LOG_CRITERIA_UPDATE" then scanPending.criteria=nil
++                elseif not scanPending.criteria[a] and scanPending.criteriaCount<32 then
++                    scanPending.criteria[a]=true;scanPending.criteriaCount=scanPending.criteriaCount+1
++                end
++            end
++            return
++        end
++        if not (C_Timer and C_Timer.After) then
++            if event~="QUEST_LOG_CRITERIA_UPDATE" then activeQuestScan(true) end
++            return
++        end
+         local now=call(GetTime)
+         if scanFallbackAt then
+             if not number(now) then return end
+@@ -1967,13 +2002,21 @@
+             if now>=scanFallbackAt and now-scanFallbackAt<.2 then return end
+         end
+         local ticket=announcementTicket(.2)
++        if event=="QUEST_LOG_CRITERIA_UPDATE" then ticket.criteria={[a]=true};ticket.criteriaCount=1 end
++        local function scan()
++            if not ticket.criteria then activeQuestScan(true);return end
++            for qid in pairs(ticket.criteria) do
++                if observe(qid,true,nil,true)==false then return end
++            end
++            sendNext()
++        end
+         scanPending=ticket
+         if not armAfter(.2,function()
+             if scanPending~=ticket then return end
+             scanPending=nil
+             if type(partyChat())=="function" then
+                 if rosterIdentity()~=rosterKey then reset();return end
+-                activeQuestScan(true)
++                scan()
+             else pause() end
+         end) and scanPending==ticket then
+             scanPending=nil
+@@ -1981,14 +2024,14 @@
+             -- real event. Bound immediate fallback/native retries to
+             -- the same .2s scan cadence under a burst of real updates.
+             scanFallbackAt=number(now) and now or true
+-            activeQuestScan(true)
++            scan()
+         else scanFallbackAt=nil end
+     end
+     function AT.InitRankQuestAnnouncements()
+         if not Q or type(Q.GetQuestObjectives)~="function" then return end
+         local f=CreateFrame("Frame")
+         for _,event in ipairs({"PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE",
+-            "QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","QUEST_COMPLETE","QUEST_AUTOCOMPLETE","BAG_UPDATE_DELAYED",
++            "UNIT_QUEST_LOG_CHANGED","QUEST_LOG_CRITERIA_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","QUEST_COMPLETE","QUEST_AUTOCOMPLETE","BAG_UPDATE_DELAYED",
+             "PLAYER_REGEN_ENABLED","ADDON_RESTRICTION_STATE_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_WATCH_LIST_CHANGED"}) do
+             pcall(f.RegisterEvent,f,event)
+         end

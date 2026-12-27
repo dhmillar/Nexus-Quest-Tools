@@ -1,4 +1,3 @@
-## Minimap route continuity
-- Preserve the last visibly drawn valid minimap route during an explicit same-owner asynchronous walking-route recalculation. Draw and show the confirmed replacement before retiring the old route; avoid the empty frame that caused flashing.
-- Retain the existing safe route trim behind the player, without adding a straight-line shortcut or new route-solving interval.
-- Clear genuinely revoked routes when the owner, target, quest phase, chart, floor, or other native authority changes; do not keep stale routes. Ordinary movement, pin clearing, and other existing route behavior remain governed by the native checks.
+## Party quest objective completion announcements
+- Listen for the player's own native quest-log change and exact quest criteria update so a confirmed item, kill, or other verified native objective transition can trigger the existing party announcement even if the general quest log event is delayed.
+- Preserve normal party and instance party channel selection, ordinary current roster checks, secure chat restrictions, final whole-quest coalescing, and protection against duplicate messages. A denied send is not mistaken for confirmed delivery or automatically resent.
