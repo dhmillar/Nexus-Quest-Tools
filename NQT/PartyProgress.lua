@@ -1047,6 +1047,11 @@ do
     local watchDirty,watchReading
     local unknownPause,sessionProof
     local objectiveRetries={}
+    local sendFailureNoted
+    -- Native objective labels in the held quest log include both countable
+    -- item/kill rows and interaction, exploration and criteria rows.
+    local objectiveKinds={item=true,monster=true,event=true,talkTo=true,criteriaTree=true,
+        object=true,area=true,progressbar=true,interact=true,npc=true,talk=true,escort=true}
     local function id(v) return number(v) and v>0 and v%1==0 end
     -- Native stock chat explicitly redirects a user PARTY message to
     -- INSTANCE_CHAT when the home group is absent and instance group
@@ -1135,7 +1140,8 @@ do
     local function objectiveLabel(row)
         local label=cleanChatText(field(row,"text"))
         if label then
-            label=label:gsub("%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*$",""):gsub("[%s:]+$","")
+            label=label:gsub("^%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*[:%-]?%s*","")
+                :gsub("%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*$",""):gsub("[%s:]+$","")
         end
         return label and label~="" and label or nil
     end
@@ -1350,7 +1356,13 @@ do
         if queue[1]~=entry or not message then return end
         if not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
         table.remove(queue,1)
-        call(send,message,channel)
+        -- The stock visible-chat API is void. A normal nil return is not a
+        -- delivery receipt; an explicit refusal or error is never retried.
+        local ok,result=pcall(send,message,channel)
+        if (not ok or eq(result,false)) and not sendFailureNoted then
+            sendFailureNoted=true
+            call(AT.Say,"WoW did not confirm a quest announcement request. It was not resent.")
+        end
         -- Space out simultaneous completions; never resend an attempted message.
         local ticket=announcementTicket(1)
         sendPending=ticket
@@ -1435,8 +1447,8 @@ do
     end
     local function objectiveCompleteMessage(qid,state,kind,total,label)
         if #queue>=12 then return end
-        label=label or (kind=="item" and "Collection" or "Kills")
-        label=clip(label,120)..": "..total.."/"..total
+        if not label then return end
+        label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
         announceCompletion(qid,state,clip(label,138).." (complete)")
     end
     local function retryObjective(qid,state,index,previous,label)
@@ -1618,7 +1630,8 @@ do
             local row=list[i]
             local kind,total,count=field(row,"type"),field(row,"numRequired"),field(row,"numFulfilled")
             local finished=field(row,"finished")
-            if (kind=="item" or kind=="monster") and id(total) and number(count) and count%1==0 then
+            if objectiveKinds[kind] and number(total) and total%1==0 and number(count) and count%1==0
+                and (total>0 or total==0 and count==0 and kind~="item" and kind~="monster") then
                 -- A full counter can precede native credit. An unavailable
                 -- completion flag is not evidence that this step just changed.
                 local complete
@@ -1635,7 +1648,7 @@ do
                     if previous then previous.retryUsed=nil end
                 end
                 if not previous or previous.kind~=kind or previous.total~=total or staleRetry
-                    or previous.inert and (not label or label~=previous.label) then
+                    or not label or previous.label~=label then
                     rows[i]={kind=kind,total=total,completed=complete,label=label}
                 elseif previous.completed==nil then
                     previous.completed=complete;previous.label=label or previous.label
@@ -1644,7 +1657,7 @@ do
                     if allow and not state.completed then objectiveCompleteMessage(qid,state,kind,total,label) end
                 elseif previous.completed==false then
                     if count<total then previous.retryUsed=nil end
-                    if allow and count>=total and label and previous.label==label then
+                    if allow and total>0 and count>=total and label and previous.label==label then
                         -- A full ordinary counter is only a bounded wake,
                         -- never the native completion credit itself.
                         local readOK,value=pcall(function()return row.finished end)
@@ -1758,6 +1771,10 @@ do
         end
     end
     local function onEvent(_,event,a,b)
+        -- Synchronous native unit updates include other party members.
+        -- Only the player's own ordinary event may wake visible local chat.
+        if event=="UNIT_QUEST_LOG_CHANGED" and not eq(a,"player") then return end
+        if event=="QUEST_LOG_CRITERIA_UPDATE" and not id(a) then return end
         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
         if type(partyChat())~="function" then
             if event=="PLAYER_ENTERING_WORLD" then reset();return end
@@ -1812,6 +1829,7 @@ do
             if type(live)~="string" or live~=rosterKey then reset()
             else paused=nil end
         end
+        if event=="QUEST_LOG_CRITERIA_UPDATE" and not eq(call(Q.IsOnQuest,a),true) then return end
         if not active or event=="PLAYER_ENTERING_WORLD" then
             AT.RefreshRankQuestAnnouncements()
             if event~="QUEST_ACCEPTED" then return end
@@ -1895,18 +1913,20 @@ do
             if id(a) and not departed[a] then retireQuest(a);departed[a]="removed" end
             return
         end
-        if event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED" then
+        if event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" or event=="QUEST_LOG_CRITERIA_UPDATE"
+            or event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED" then
             local now=call(GetTime)
             if number(now) then
                 for qid,ticket in pairs(accepting) do
-                    if event~="QUEST_WATCH_UPDATE" and event~="QUEST_AUTOCOMPLETE" or id(a) and a==qid then ticket.progress=true end
+                    if event~="QUEST_WATCH_UPDATE" and event~="QUEST_AUTOCOMPLETE" and event~="QUEST_LOG_CRITERIA_UPDATE"
+                        or id(a) and a==qid then ticket.progress=true end
                     -- A native log publication can be the only ordinary
                     -- incomplete witness before the next ready event.
                     -- A cold event needs only the ordinary held predicate.
                     -- Bound progress reads to two positive publications per
                     -- acceptance; never miss the ordinary held wake after a
                     -- burst of cold events. No broad immediate scan or timer.
-                    if event=="QUEST_LOG_UPDATE" and not ticket.quietOnly
+                    if (event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED") and not ticket.quietOnly
                         and ticket.held~=true and (ticket.earlyReads or 0)<2
                         and not (prior[qid] and prior[qid].completed)
                         and type(ticket.roster)=="string" and ticket.roster==rosterKey then
@@ -1954,12 +1974,27 @@ do
                     end
                 else accepting[qid]=nil end
             end
-        elseif (event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE") and id(a) and eq(call(Q.IsOnQuest,a),true) then
+        elseif (event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_LOG_CRITERIA_UPDATE")
+            and id(a) and eq(call(Q.IsOnQuest,a),true) then
             observe(a,true)
             sendNext()
         end
-        if scanPending then return end
-        if not (C_Timer and C_Timer.After) then activeQuestScan(true);return end
+        if scanPending then
+            -- An exact criteria-only wake must not authorize unrelated
+            -- progress. A normal own log update can promote it to the
+            -- existing full-log transaction; other criteria coalesce.
+            if scanPending.criteria then
+                if event~="QUEST_LOG_CRITERIA_UPDATE" then scanPending.criteria=nil
+                elseif not scanPending.criteria[a] and scanPending.criteriaCount<32 then
+                    scanPending.criteria[a]=true;scanPending.criteriaCount=scanPending.criteriaCount+1
+                end
+            end
+            return
+        end
+        if not (C_Timer and C_Timer.After) then
+            if event~="QUEST_LOG_CRITERIA_UPDATE" then activeQuestScan(true) end
+            return
+        end
         local now=call(GetTime)
         if scanFallbackAt then
             if not number(now) then return end
@@ -1967,13 +2002,21 @@ do
             if now>=scanFallbackAt and now-scanFallbackAt<.2 then return end
         end
         local ticket=announcementTicket(.2)
+        if event=="QUEST_LOG_CRITERIA_UPDATE" then ticket.criteria={[a]=true};ticket.criteriaCount=1 end
+        local function scan()
+            if not ticket.criteria then activeQuestScan(true);return end
+            for qid in pairs(ticket.criteria) do
+                if observe(qid,true,nil,true)==false then return end
+            end
+            sendNext()
+        end
         scanPending=ticket
         if not armAfter(.2,function()
             if scanPending~=ticket then return end
             scanPending=nil
             if type(partyChat())=="function" then
                 if rosterIdentity()~=rosterKey then reset();return end
-                activeQuestScan(true)
+                scan()
             else pause() end
         end) and scanPending==ticket then
             scanPending=nil
@@ -1981,14 +2024,14 @@ do
             -- real event. Bound immediate fallback/native retries to
             -- the same .2s scan cadence under a burst of real updates.
             scanFallbackAt=number(now) and now or true
-            activeQuestScan(true)
+            scan()
         else scanFallbackAt=nil end
     end
     function AT.InitRankQuestAnnouncements()
         if not Q or type(Q.GetQuestObjectives)~="function" then return end
         local f=CreateFrame("Frame")
         for _,event in ipairs({"PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE",
-            "QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","QUEST_COMPLETE","QUEST_AUTOCOMPLETE","BAG_UPDATE_DELAYED",
+            "UNIT_QUEST_LOG_CHANGED","QUEST_LOG_CRITERIA_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","QUEST_COMPLETE","QUEST_AUTOCOMPLETE","BAG_UPDATE_DELAYED",
             "PLAYER_REGEN_ENABLED","ADDON_RESTRICTION_STATE_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_WATCH_LIST_CHANGED"}) do
             pcall(f.RegisterEvent,f,event)
         end
