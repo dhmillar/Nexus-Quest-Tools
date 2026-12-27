@@ -263,13 +263,10 @@ local function npcMacro(name,vendor,action)
     if targetOnlyActions[action] then
         return "/cleartarget\n/targetexact "..name.."\n/targetlasttarget [noexists]"..(action=="corpse" and "" or "[dead]")
     end
-    if vendor then
-        -- Neutral NPCs may be neither assistable nor attackable. Test
-        -- that the new target exists, is alive, and is not hostile.
-        local condition="[@target,exists,noharm,nodead]"
-        return "/cleartarget\n/targetexact "..name.."\n/tm "..condition.." !3\n/ping "..condition.." Assist\n/targetlasttarget [noexists][harm]"
-    end
-    return "/cleartarget".."\n/targetexact "..name.."\n/tm [@target,exists,nodead] !3\n/ping [@target,exists,nodead] 4\n/targetlasttarget [noexists]"
+    -- Vendors, dialogue NPCs and ready hand-in recipients use the same
+    -- native friendly action. Neutral NPCs need not be assistable either.
+    local condition="[@target,exists,noharm,nodead]"
+    return "/cleartarget\n/targetexact "..name.."\n/tm "..condition.." !3\n/ping "..condition.." Assist\n/targetlasttarget [noexists][harm]"
 end
 AT.GetRankQuestNPCMacro=npcMacro
 
@@ -313,6 +310,8 @@ end
 local function validate(b)
     if not b or not b.row or b.row.partyOnly or b.row.qid~=b.qid then return false end
     if b.kind then
+        if not rankEnabled() or AT.db.questHUDCollapsed or suspended
+            or not rawequal(AT.char,b.owner) or not rawequal(AT.db,b.settings) then return false end
         if b.vendorItem then
             return currentVendorBinding(b) and npcMacro(b.name,true)==b.token
         end
@@ -339,9 +338,35 @@ local function validate(b)
             return npcMacro(name,true,action)==b.token
         end
         if b.row.turnInLabel~=b.tile or b.row.turnInName~=b.name
-            or not C_QuestLog or call(C_QuestLog.IsOnQuest,b.qid)~=true then return false end
-        local _,_,_,name,npcOnly=call(AT.GetReadyQuestTurnInPoint,b.qid)
-        return npcOnly==true and npcMacro(name)==b.token
+            or not C_QuestLog then return false end
+        local held=call(C_QuestLog.IsOnQuest,b.qid)
+        local ready=call(AT.IsQuestReadyForTurnIn,b.qid)
+        if not readable(held,"boolean") or held~=true or not readable(ready,"boolean") or ready~=true then return false end
+        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession"}) do
+            local reader=C_QuestLog[key]
+            if reader~=nil then
+                local ok,state=pcall(reader,b.qid)
+                if not ok or not (readable(state,"boolean") and state==false or finite(state) and state==0) then return false end
+            end
+        end
+        -- Match the HUD's ordinary named hand-in, including its verified
+        -- no-coordinate area fallback (e.g. moving or summoned NPCs).
+        -- Never turn a contradictory point or an unknown read into a fallback.
+        if type(AT.GetReadyQuestTurnInPoint)~="function" then return false end
+        local ok,map,x,y,name,npcOnly=pcall(AT.GetReadyQuestTurnInPoint,b.qid,nil,nil,true)
+        if not ok then return false end
+        if readable(map,"nil") and readable(x,"nil") and readable(y,"nil")
+            and (readable(name,"nil") or readable(name,"string") and name=="")
+            and (readable(npcOnly,"nil") or readable(npcOnly,"boolean") and not npcOnly) then
+            if type(AT.GetReadyQuestTurnInArea)~="function" then return false end
+            local area
+            ok,area,name,npcOnly=pcall(AT.GetReadyQuestTurnInArea,b.qid)
+            if not ok or not readable(area,"string") or area=="" then return false end
+        elseif not (finite(map) and map>0 and map%1==0 and finite(x) and x>=0 and x<=1 and finite(y) and y>=0 and y<=1) then
+            return false
+        end
+        return readable(npcOnly,"boolean") and npcOnly==true and readable(name,"string")
+            and name==b.name and npcMacro(name)==b.token
     end
     return b.tile.link==b.link and itemToken(call(verify,b.qid,b.index,b.token))==b.token
 end
@@ -538,7 +563,7 @@ function AT.SetRankQuestItemTargets(rows,scroll,callback)
                         local token=identity or npcMacro(tile.mobName,true,tile.objectiveAction)
                         if token then
                             targets[#targets+1]={row=row,tile=tile,token=token,kind=identity and "target" or "macro",
-                                name=tile.mobName,qid=row.qid,vendorItem=tile.vendorItem,vendorProof=tile.vendorProof,
+                                name=tile.mobName,qid=row.qid,owner=AT.char,settings=AT.db,vendorItem=tile.vendorItem,vendorProof=tile.vendorProof,
                                 npcObjective=tile.npcObjective,npcID=tile.npcID,objectiveAction=tile.objectiveAction}
                         end
                     end
@@ -548,7 +573,8 @@ function AT.SetRankQuestItemTargets(rows,scroll,callback)
         end
         if not row.partyOnly and row.qid and row.turnInLabel then
             local token=npcMacro(row.turnInName)
-            if token then targets[#targets+1]={row=row,tile=row.turnInLabel,token=token,kind="macro",name=row.turnInName,qid=row.qid} end
+            if token then targets[#targets+1]={row=row,tile=row.turnInLabel,token=token,kind="macro",name=row.turnInName,qid=row.qid,
+                owner=AT.char,settings=AT.db} end
         end
     end
     AT.SyncRankQuestItemButtons()
