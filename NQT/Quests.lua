@@ -2749,7 +2749,26 @@ function AT.CaptureRetainedQuestInkOwner(id,source,map)
         return AT.db==db and AT.char==char and Q==log and M==maps and S==stock and call(held,id)==true
             and call(ready,id)==false and call(complete,id)==false
     end
-    if current() then return current end
+    if not current() then return end
+    -- The nearby rank can deliberately withdraw its public navigation ID
+    -- during an ordinary unmeasured census. Its exact private held owner
+    -- survives only while this same measured rank and native scope remain
+    -- current. Separate receipt is renderer-only; never emit a navigation ID.
+    if source=="nearby" then
+        local function unmeasured()
+            local gap=runtime.autoUnmeasured
+            local now=call(GetTime)
+            if not (gap and gap.receipt==rank and finite(gap.at) and finite(now) and now>=gap.at
+                and current()) then return false end
+            local ok,q,kind=pcall(nav)
+            local chart,raw=pcall(best,"player")
+            return ok and ordinary(q) and ordinary(kind) and q==nil and kind==nil
+                and chart and ordinary(raw) and raw==map and runtime.autoUnmeasured==gap
+                and runtime.autoRank==rank and focus==id and current()
+        end
+        return current,unmeasured
+    end
+    return current
 end
 
 -- Navigation follows the first eligible order entry even if Blizzard's quest

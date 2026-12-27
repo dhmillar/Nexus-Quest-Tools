@@ -1364,6 +1364,23 @@ local function resolve()
         local u,p,k,b
         if directBinding(SOFT,direct) then u,p,k,b=candidate(SOFT,direct,false) end
         if u then return u,p,k,b end
+        -- The active direct gathering object can have an ordinary zero
+        -- nameplate alpha without losing its native identity/geometry.
+        -- Never use that narrower proof for hover or uniqueness search.
+        local zero,guid,api,get,token=markerRender.zeroFocus(SOFT)
+        if zero then
+            local kind,blocked=classify(SOFT)
+            local current,sameGUID,sameAPI,sameGet,sameToken=markerRender.zeroFocus(SOFT,zero)
+            if current==zero and sameGUID==guid and sameAPI==api and sameGet==get and sameToken==token
+                and (kind=="herb" or kind=="ore") and eligibleKind(kind) then
+                local receipt=combatMarker and combatMarker.zeroReceipt
+                if not (receipt and receipt.plate==zero and receipt.guid==guid and receipt.api==api
+                    and receipt.get==get and receipt.token==token) then
+                    receipt={plate=zero,guid=guid,api=api,get=get,token=token}
+                end
+                return SOFT,zero,kind,blocked,"zero-focus",receipt
+            end
+        end
         local before=coldDirectReceipt(SOFT,direct)
         if before then
             local positive
@@ -1993,7 +2010,7 @@ local function hide()
             combatMarker.needsClear=not ok or type(remaining)=="number" and remaining>0
                 or remaining==nil and type(point)=="string" or nil
         end
-        combatMarker.screenX,combatMarker.screenY=nil,nil
+        combatMarker.screenX,combatMarker.screenY,combatMarker.zeroReceipt=nil,nil,nil
     end
     if marker and ownVisualWritable(marker)
         and (activeMode=="world" or activeMode=="relative" or method(marker,"IsShown")==true) then
@@ -2009,11 +2026,62 @@ local function visibleAlpha(p,contextKnown)
     local alpha=method(p,"GetEffectiveAlpha")
     return method(p,"IsVisible")==true and type(alpha)=="number" and alpha>0 and alpha<=1
 end
-local function screenPoint(p)
+-- A zero-alpha host is not proof of visible native pixels. Admit only
+-- the current exposed, in-range ordinary native soft-interact object, not
+-- hidden frames, other units, guessed locations or a census candidate.
+-- The independent screen graphic never alters native opacity/visibility.
+function markerRender.zeroRoot(p)
+    return p and method(p,"IsForbidden")==false and plateAccess(p,true)
+        and method(p,"IsProtected")==false and method(p,"IsAnchoringSecret")==false
+        and method(p,"IsAnchoringRestricted")==false and method(p,"IsShown")==true
+        and method(p,"IsVisible")==true and method(p,"GetEffectiveAlpha")==0
+end
+function markerRender.zeroFocus(unit,expected)
+    if unit~=SOFT or read(InCombatLockdown)~=false
+        or read(UnitIsGameObject,unit)~=true or read(UnitIsInInteractRange,unit)~=true then return end
+    local api=C_NamePlate
+    local get=skillField(api,"GetNamePlateForUnit")
+    if type(get)~="function" then return end
+    local p=read(get,unit,false)
+    if not p or expected and p~=expected or not markerRender.zeroRoot(p) then return end
+    local token,fallback=nativeToken(p,true)
+    local guid=read(UnitGUID,unit)
+    if fallback or type(token)~="string" or not token:match("^nameplate%d+$")
+        or not objectID(guid) or read(get,token,false)~=p or read(UnitIsGameObject,token)~=true
+        or read(UnitGUID,token)~=guid or read(UnitIsUnit,token,unit)~=true then return end
+    if not ordinary(C_NamePlate) or not rawequal(C_NamePlate,api)
+        or not rawequal(skillField(api,"GetNamePlateForUnit"),get)
+        or read(get,unit,false)~=p or read(UnitGUID,unit)~=guid
+        or read(UnitIsInInteractRange,unit)~=true or not markerRender.zeroRoot(p) then return end
+    return p,guid,api,get,token
+end
+-- Geometry follows the existing screen-frame cadence, but the expensive
+-- full token/GUID roundtrip is only at the existing .12s evaluation. A
+-- retained receipt still needs an exact current direct native owner.
+function markerRender.zeroCurrent(receipt)
+    local p=receipt.plate
+    if read(InCombatLockdown)~=false or not markerRender.zeroRoot(p)
+        or not ordinary(C_NamePlate) or not rawequal(C_NamePlate,receipt.api)
+        or not rawequal(skillField(receipt.api,"GetNamePlateForUnit"),receipt.get)
+        or read(receipt.get,SOFT,false)~=p or read(UnitGUID,SOFT)~=receipt.guid
+        or read(UnitIsGameObject,SOFT)~=true or read(UnitIsInInteractRange,SOFT)~=true then return false end
+    if not markerRender.zeroRoot(p) then return false end
+    local token,fallback=nativeToken(p,true)
+    return not fallback and token==receipt.token and markerRender.zeroRoot(p)
+        and ordinary(C_NamePlate) and rawequal(C_NamePlate,receipt.api)
+        and rawequal(skillField(receipt.api,"GetNamePlateForUnit"),receipt.get)
+end
+function markerRender.currentPlate(unit,p,zero)
+    if zero then return unit==SOFT and zero.plate==p and markerRender.zeroCurrent(zero) end
+    return plateFor(unit)==p
+end
+local function screenPoint(p,zero)
     -- Render an addon-owned, noninteractive overlay in combat. Read only
     -- ordinary screen coordinates of the positively visible native plate;
     -- do not anchor to/reparent or move any protected native frame.
-    if not visibleAlpha(p) then return nil end
+    if zero then
+        if zero.plate~=p or not markerRender.zeroRoot(p) then return nil end
+    elseif not visibleAlpha(p) then return nil end
     local known,secretGetter=pcall(function()return p.IsAnchoringSecret end)
     if not known or not ordinary(secretGetter)
         or secretGetter~=nil and (type(secretGetter)~="function" or read(secretGetter,p)~=false) then return nil end
@@ -2026,6 +2094,7 @@ local function screenPoint(p)
     if type(ps)~="number" or type(us)~="number" or ps<=0 or us<=0 or type(w)~="number" or type(h)~="number" then return nil end
     x,y=x*ps/us,y*ps/us
     if x~=x or y~=y or x<0 or y<0 or x>w or y>h then return nil end
+    if zero and not markerRender.zeroCurrent(zero) then return nil end
     return x,y
 end
 -- A current native object can expose a legal relative anchor before
@@ -2115,9 +2184,9 @@ local function prepareMarker(m,screen)
     m.rootReady=true
     return true
 end
-local function combatPosition(m,p,key,size,offset,t)
+local function combatPosition(m,p,key,size,offset,t,zero)
     if method(m,"GetParent")~=UIParent then return false end
-    local x,y=screenPoint(p)
+    local x,y=screenPoint(p,zero)
     if not x then return false end
     y=y+offset+(key=="arrow" and arrowY(size,t) or 0)
     -- The screen-root marker does not need reanchoring while an ordinary
@@ -2128,6 +2197,7 @@ local function combatPosition(m,p,key,size,offset,t)
     if not anchor(m,"CENTER",UIParent,"BOTTOMLEFT",x,y) then
         m.screenX,m.screenY=nil,nil;return false
     end
+    if zero and not markerRender.zeroCurrent(zero) then m.screenX,m.screenY=nil,nil;return false end
     m.screenX,m.screenY=x,y
     return true
 end
@@ -2211,7 +2281,8 @@ end
 local function repairLayer(parent,slot,deep,t)
     return repairVisual(parent,slot,parent[slot],parent,0,0,deep,slot~="glow" and 1 or nil,nil,true,t)
 end
-local function show(unit,p,blocked,forceScreen,modernFallback)
+local function show(unit,p,blocked,forceScreen,modernFallback,zeroReceipt)
+    local zeroFocus=zeroReceipt and true or nil
     local key=AT.GetGathererStyle()
     local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
     local combat=read(InCombatLockdown)
@@ -2235,7 +2306,7 @@ local function show(unit,p,blocked,forceScreen,modernFallback)
     if modern then
         local identity,readable=identityValue(UnitGUID,unit)
         if not readable or identity~=nil and identity~="" and not objectID(identity)
-            or read(UnitIsGameObject,unit)~=true or plateFor(unit)~=p then
+            or read(UnitIsGameObject,unit)~=true or not markerRender.currentPlate(unit,p,zeroReceipt) then
             markerRender.renderStage("none","native-identity-unproved");hide();return
         end
         guid=identity
@@ -2251,7 +2322,7 @@ local function show(unit,p,blocked,forceScreen,modernFallback)
     local retry=markerRender.retry[mode]
     local t=clock()
     if modern and retry and retry.plate==p and retry.unit==unit and retry.key==key
-        and retry.size==size and retry.offset==offset and retry.guid==guid
+        and retry.size==size and retry.offset==offset and retry.guid==guid and retry.zeroFocus==zeroFocus
         and t and t>=retry.at and t-retry.at<retry.delay then
         markerRender.renderStage(mode,retry.reason)
         if not screen then
@@ -2263,14 +2334,15 @@ local function show(unit,p,blocked,forceScreen,modernFallback)
         return
     end
     markerRender.renderStage(mode,"root-pending")
-    if screen and not screenPoint(p) then markerRender.renderStage(mode,"screen-coordinate-unavailable");hide();return end
+    if screen and (not zeroReceipt or not combatMarker or activePlate~=p or combatMarker.zeroReceipt~=zeroReceipt)
+        and not screenPoint(p,zeroReceipt) then markerRender.renderStage(mode,"screen-coordinate-unavailable");hide();return end
     local function failed(reason,m)
         markerRender.renderStage(mode,reason)
         if modern and t then
             local n=retry and retry.plate==p and retry.unit==unit and retry.key==key
-                and retry.size==size and retry.offset==offset and retry.guid==guid and retry.reason==reason and retry.tries or 0
+                and retry.size==size and retry.offset==offset and retry.guid==guid and retry.zeroFocus==zeroFocus and retry.reason==reason and retry.tries or 0
             n=math.min(n+1,4)
-            markerRender.retry[mode]={plate=p,unit=unit,key=key,size=size,offset=offset,guid=guid,reason=reason,tries=n,at=t,delay=math.min(.4*2^(n-1),2)}
+            markerRender.retry[mode]={plate=p,unit=unit,key=key,size=size,offset=offset,guid=guid,zeroFocus=zeroFocus,reason=reason,tries=n,at=t,delay=math.min(.4*2^(n-1),2)}
         end
         if m and ownVisualWritable(m) then ownedWrite(m,"Hide") end
         hide()
@@ -2308,7 +2380,7 @@ local function show(unit,p,blocked,forceScreen,modernFallback)
     end
     if relative and not markerRender.relativeRootWritable(m) then failed("relative-root-unavailable",m);return end
     local changed=activePlate~=p or activeUnit~=unit or activeStyle~=key or activeMode~=mode
-        or m.markerSize~=size or m.markerOffset~=offset or modern and m.renderGUID~=guid
+        or m.markerSize~=size or m.markerOffset~=offset or m.zeroFocus~=zeroFocus or zeroReceipt and m.zeroReceipt~=zeroReceipt or modern and m.renderGUID~=guid
     if changed then
         local reason="root-layout-refused"
         local ok=pcall(function()
@@ -2335,7 +2407,7 @@ local function show(unit,p,blocked,forceScreen,modernFallback)
                 -- The native frame may have recycled during art creation.
                 -- Recheck the same ordinary actual object before attachment.
                 local current,readable=identityValue(UnitGUID,unit)
-                if not readable or current~=guid or read(UnitIsGameObject,unit)~=true or plateFor(unit)~=p then
+                if not readable or current~=guid or read(UnitIsGameObject,unit)~=true or not markerRender.currentPlate(unit,p,zeroReceipt) then
                     reason="native-identity-changed";error("Marker identity changed")
                 end
                 m.renderGUID=guid
@@ -2348,7 +2420,7 @@ local function show(unit,p,blocked,forceScreen,modernFallback)
                 local yes,why=markerRender.relativePosition(m,p,key,size,offset)
                 if not yes then reason=why;error("Relative marker attachment refused") end
             end
-            m.markerSize,m.markerOffset=size,offset
+            m.markerSize,m.markerOffset,m.zeroFocus,m.zeroReceipt=size,offset,zeroFocus,zeroReceipt
         end)
         if not ok then failed(reason,m);return end
         activePlate,activeUnit,activeStyle,activeMode=p,unit,key,mode
@@ -2372,7 +2444,7 @@ local function show(unit,p,blocked,forceScreen,modernFallback)
     end
     if screen then
         local t=read(GetTime)
-        if not combatPosition(m,p,key,size,offset,type(t)=="number" and t or nil) then visualFailed("screen-anchor-unavailable",m);return end
+        if not combatPosition(m,p,key,size,offset,type(t)=="number" and t or nil,zeroReceipt) then visualFailed("screen-anchor-unavailable",m);return end
     elseif relative then
         local yes,why=markerRender.relativePosition(m,p,key,size,offset,t)
         if not yes then failed(why,m);return end
@@ -2384,11 +2456,13 @@ local function show(unit,p,blocked,forceScreen,modernFallback)
         else opaque=false end
         m.ownOpaque=opaque
     end
+    if zeroReceipt and not markerRender.zeroCurrent(zeroReceipt) then failed("native-identity-changed",m);return end
     local inRange=read(UnitIsInInteractRange,unit)
     local opacity=blocked and .70 or inRange==false and .95 or 1
     if alphaReceipt(m,opacity)~=true and not ownedWrite(m,"SetAlpha",opacity)
         or method(m,"IsShown")~=true and not ownedWrite(m,"Show") or method(m,"IsShown")~=true
         or method(m,"IsVisible")~=true or method(m.art[key],"IsVisible")~=true then failed("marker-visibility-unavailable",m);return end
+    if zeroReceipt and not markerRender.zeroCurrent(zeroReceipt) then failed("native-identity-changed",m);return end
     markerRender.retry[mode]=nil
     if screen then m.modernRender=modern==true end
     markerRender.renderStage(mode,"visible")
@@ -2418,10 +2492,11 @@ local function evaluate()
     end
     if not interestActive then interestActive=true;seedVisibleObjects() end
     reconcilePending(false)
-    local u,p,k,blocked,resolution=resolve()
+    local u,p,k,blocked,resolution,zeroReceipt=resolve()
     if not u or not k then markerStage="no-eligible-native-object";if next(markerRender.retry) then markerRender.retry={} end;hide();return end
     markerStage="eligible-object-render-pending"
-    show(u,p,blocked)
+    local zero=resolution=="zero-focus"
+    show(u,p,blocked,zero,zero,zeroReceipt)
     if activePlate then activeResolution=resolution;markerStage="marker-visible" end
 end
 local function tick(_,dt)
@@ -2476,7 +2551,7 @@ local function tick(_,dt)
         if type(currentCombat)~="boolean" or currentCombat~=(activeMode=="combat") then hide();return end
         if screen then
             local t=read(GetTime)
-            if not combatPosition(m,activePlate,activeStyle,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),type(t)=="number" and t or nil) then hide();return end
+            if not combatPosition(m,activePlate,activeStyle,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),type(t)=="number" and t or nil,m.zeroReceipt) then hide();return end
         elseif activeMode=="relative" then
             if not markerRender.relativeRootWritable(m) or not markerRender.nativeRelativePermit(activePlate) then
                 markerRender.renderStage("relative","native-visibility-retired");hide();return

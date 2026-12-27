@@ -2151,7 +2151,8 @@ end
 -- The native marker can be temporarily unavailable while the *existing*
 -- signed layered chain is still positively owned and situated. This
 -- receipt cannot authorize a new solve or any other floor/destination.
-function markerGap.rows(log,q,prior)
+markerGap.ownerIdentityFields={"objectiveId","itemID","itemId","npcID","npcId","creatureID","creatureId","monsterID","objectID","objectId","gameObjectID","gameObjectId","id","ID"}
+function markerGap.rows(log,q,prior,multi)
     if not (clean(log) and type(log)=="table") then return end
     local read,ready,complete=rawget(log,"GetQuestObjectives"),rawget(log,"ReadyForTurnIn"),rawget(log,"IsComplete")
     if not (clean(read) and type(read)=="function" and clean(ready) and type(ready)=="function"
@@ -2180,8 +2181,18 @@ function markerGap.rows(log,q,prior)
             if typ~=p[1] or text~=p[2] or finished~=p[3] or have~=p[4] or need~=p[5]
                 or objective~=p[6] or kind~=p[7] then return end
         else out[i]={typ,text,finished,have,need,objective,kind} end
+        if multi then
+            -- Exact native row identity, including the source entity keys
+            -- used to associate a previously positive multi-objective marker.
+            local p=prior and prior[i] or out[i]
+            for k,name in ipairs(markerGap.ownerIdentityFields)do
+                local v=rawget(row,name)
+                if not clean(v) or v~=nil and not finite(v) then return end
+                if prior then if p[7+k]~=v then return end else p[7+k]=v end
+            end
+        end
     end
-    if unfinished==1 then return prior or out end
+    if unfinished==1 or multi and unfinished>0 then return prior or out,unfinished end
 end
 function markerGap.native(ctx,blank,either)
     local p=exactNative(ctx)
@@ -3262,6 +3273,174 @@ function AT.CapturePersistentCaveDisplayInk(path,quest,source,goal)
             and AT.char==ctx.character and AT.db==ctx.settings
             and targetCurrentOnly() and call(IsIndoors)==wanted
     end,fixedPin,muter
+end
+
+-- A measured Nearby owner can temporarily withdraw its public ID when
+-- native proximity cannot be measured. Keep only the existing signed
+-- layered ink, independently of planner publication, until the exact
+-- ordinary rank/quest/target/body proof returns or truly changes.
+function AT.CaptureLayeredNearbyOwnerGapInk(path,quest,source,goal,owner,unmeasured)
+    local ctx=path and path.caveContext
+    local g=path and path.caveGeometry
+    local pose=path and path.caveProgress
+    if not (source=="nearby" and type(owner)=="function" and type(unmeasured)=="function"
+        and ctx and g and pose and done==ctx and not active and not ctx.cancelled
+        and ctx.cached==path and ctx.quest==quest and ctx.source==source
+        and ctx.snapshot and ctx.snapshot.phase=="objective" and ctx.snapshot.chart==ctx.raw
+        and ctx.snapshot.map==ctx.map and ctx.raw==ctx.map and pointOK(goal) and goal.map==ctx.map
+        and ctx.selected and ctx.selected.map==goal.map and ctx.selected.x==goal.x and ctx.selected.y==goal.y
+        and not (ctx.ordinary or ctx.generic or ctx.transitKey or ctx.approach or ctx.eventTerminal or ctx.eventKillScope
+            or path.thirdChartLayered or path.genericApproach or path.caveApproach or path.transitLeg or path.zephrasSourcePath)
+        and finite(pose.x) and finite(pose.y) and finite(pose.z) and pose.z~=0
+        and finite(g.index) and ctx.pathIndex and ctx.nodes and #ctx.nodes>=2
+        and call(owner)==true and call(AT.IsCavePathCurrent,path)==true) then return end
+    local version,build=call(GetBuildInfo)
+    if version~="1.60.1" or build~="71619" and build~=71619 then return end
+    local log,maps=ctx.log,ctx.maps
+    local map,u,v=goal.map,goal.x,goal.y
+    local general,scoped,held=ctx.nativeRead,ctx.nativeScoped,ctx.questHeldReader
+    -- The selected signed endpoint was actually the same native marker
+    -- at publication. A broader DB-only approximation gives no receipt.
+    local function marker()
+        local ok,m,x,y=pcall(general,quest)
+        local read,a,b=pcall(scoped,quest,map)
+        if not (ok and read and clean(m) and clean(x) and clean(y) and clean(a) and clean(b)) then return end
+        if m==map and x==u and y==v and a==u and b==v then return "current" end
+        if m==nil and x==nil and y==nil and a==nil and b==nil then return "empty" end
+    end
+    if type(general)~="function" or type(scoped)~="function" or marker()~="current" then return end
+    local rowsReceipt,unfinished=markerGap.rows(log,quest,nil,true)
+    if not rowsReceipt then return end
+    local readRows,ready,complete=log.GetQuestObjectives,log.ReadyForTurnIn,log.IsComplete
+    local observed=AT.GetObservedQuestObjectiveSpots
+    local db=AT.NQTDB
+    local sourceRows=db and {db.ObjectiveSpots,db.ObjectPickupApproaches,db.TargetedItemApproaches,db.ExactDuplicateApproaches,db.ExactObjectiveRouteFaction}
+    local function sourcesCurrent()
+        return AT.GetObservedQuestObjectiveSpots==observed and AT.NQTDB==db and db
+            and db.ObjectiveSpots==sourceRows[1] and db.ObjectPickupApproaches==sourceRows[2]
+            and db.TargetedItemApproaches==sourceRows[3] and db.ExactDuplicateApproaches==sourceRows[4]
+            and db.ExactObjectiveRouteFaction==sourceRows[5]
+    end
+    local associated=false
+    if unfinished>1 and type(observed)=="function" and sourceRows then
+        -- A clean blank multi-objective marker may only retain a prior
+        -- native point when exact current typed objective evidence binds
+        -- it to a single unfinished slot, with no competing nearby slot.
+        local W,X,Y=project(goal)
+        local _,_,bySlot=call(observed,quest,map,false,true,true,call(readRows,quest))
+        local match,conflict,nearby
+        if W==ctx.world and finite(X) and finite(Y) and clean(bySlot) and type(bySlot)=="table" and sourcesCurrent() then
+            for i,points in pairs(bySlot)do
+                if not finite(i) or i<1 or i>#rowsReceipt or not clean(points) or type(points)~="table" then conflict=true;break end
+                for _,p in ipairs(points)do
+                    if not clean(p) or type(p)~="table" then conflict=true;break end
+                    local w,x,y=project({map=rawget(p,1),x=rawget(p,2),y=rawget(p,3)})
+                    if w==W and finite(x) and finite(y) then
+                        local d=(x-X)^2+(y-Y)^2
+                        if d<=.25^2 and rowsReceipt[i][3]==false then
+                            if match and match~=i then conflict=true end
+                            match=i
+                        end
+                        if d<=8^2 and rowsReceipt[i][3]==false then
+                            if nearby and nearby~=i then conflict=true end
+                            nearby=i
+                        end
+                    end
+                end
+            end
+        end
+        associated=match~=nil and nearby==match and not conflict
+        if markerGap.rows(log,quest,rowsReceipt,true)~=rowsReceipt or marker()~="current" then return end
+    end
+    local points,costs,yards,nodes,index=path.waypoints,path.cumulativeYards,path.yards,ctx.nodes,ctx.pathIndex
+    local last=nodes[#nodes]
+    local native=AT.GetWalkingNavigationID
+    local mapsInfo,hit=maps.GetMapInfo,maps.GetMapInfoAtPosition
+    local prior={x=pose.x,y=pose.y,z=pose.z,index=pose.index,fraction=pose.fraction,at=call(GetTime)}
+    local private={D=ctx.D,nodes=nodes,pathIndex=index,progress=prior}
+    local cachedIndex=g.index
+    local function sameRows()
+        return log.GetQuestObjectives==readRows and log.ReadyForTurnIn==ready and log.IsComplete==complete
+            and markerGap.rows(log,quest,rowsReceipt,true)==rowsReceipt
+    end
+    local function current()
+        local V,B=call(GetBuildInfo)
+        if not (V==version and B==build and done==ctx and not active and not ctx.cancelled
+            and ctx.cached==path and ctx.cachedGeometry==g and ctx.nodes==nodes and ctx.pathIndex==index
+            and path.waypoints==points and path.cumulativeYards==costs and path.yards==yards
+            and path.caveContext==ctx and path.caveGeometry==g and terrainCurrent(ctx) and sameProjectionProvider(g)
+            and ctx.character==AT.char and ctx.settings==AT.db and C_Map==maps and C_QuestLog==log and C_SuperTrack==ctx.stock
+            and AT.GetWalkingNavigationID==native and UnitPosition==ctx.bodyReader and AT.GetIntegratedTransitGoal==ctx.transitReader
+            and maps.GetBestMapForUnit==ctx.chartReader and maps.GetPlayerMapPosition==ctx.positionReader
+            and maps.GetMapInfo==mapsInfo and maps.GetMapInfoAtPosition==hit
+            and log.GetNextWaypoint==general and log.GetNextWaypointForMap==scoped and log.IsOnQuest==held
+            and call(held,quest)==true and call(UnitGUID,"player")==ctx.guid and call(UnitFactionGroup,"player")==ctx.side
+            and call(AT.IsQuestTurnInNavigation,quest)==false and call(AT.IsCompletedNativeQuestObjectivePoint,quest,map,u,v)==false
+            and call(unmeasured)==true and sameRows()) then return false end
+        local m=marker()
+        if m~="current" and not (m=="empty" and (unfinished==1 or associated and sourcesCurrent())) then return false end
+        if ctx.transitReader then
+            local ok,a,b=pcall(ctx.transitReader,quest,source)
+            if not ok or not clean(a) or not clean(b) or b~=nil and b~=false then return false end
+        end
+        local q=node(ctx.D,last.i,last.j,last.layer)
+        return q and q.id==last.id and q.x==last.x and q.y==last.y and q.z==last.z
+            and not q.r.blocked and terrainCurrent(ctx) and call(unmeasured)==true
+    end
+    return function(commit,expectedIndex,expectedFraction)
+        if not current() then return end
+        local D,x,y,z,w,side,raw,chart,origin=sample()
+        if not (D==ctx.D and finite(x) and finite(y) and finite(z) and z~=0 and w==ctx.world and side==ctx.side
+            and raw==map and chart==map and pointOK(origin) and origin.map==map) then return end
+        -- Reject refused/opaque scoped XY even though sample() can retain
+        -- an ordinary body-derived chart point. A positive stock echo
+        -- must independently agree with the same physical body.
+        local ok,stock=pcall(ctx.positionReader,map,"player")
+        if not ok or not clean(stock) then return end
+        if stock then
+            local a,b=call(stock.GetXY,stock)
+            local W,X,Y=project({map=map,x=a,y=b})
+            if W~=w or not finite(X) or not finite(Y) or (X-x)^2+(Y-y)^2>1 then return end
+        end
+        local parent=w==0 and 1415 or 1414
+        local m=call(mapsInfo,map);local parentPoint=inverse(w,x,y,parent)
+        local parentHit=parentPoint and call(hit,parent,parentPoint.x,parentPoint.y)
+        local function chartMatches(row)
+            if not clean(row) or type(row)~="table" then return false end
+            local id,kind,p=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+            return finite(id) and id==map and finite(kind) and kind==3 and finite(p) and p==parent
+        end
+        if not chartMatches(m) or not chartMatches(parentHit) then return end
+        local previous=private.progress
+        local now=call(GetTime)
+        if not finite(now) or not finite(previous.at) or now<previous.at
+            or (x-previous.x)^2+(y-previous.y)^2>20^2 then return end
+        local start=snap(D,x,y,z,nil)
+        if not start then
+            -- A diagonal inter-cell sample can still fit the existing
+            -- reciprocal edge, but never choose among plausible floors.
+            local i,j=indices(D,x,y)
+            local possible=0
+            for _,r in ipairs(rows(D,i,j)or {})do
+                local X,Y=pos(D,i,j,r)
+                if (X-x)^2+(Y-y)^2<=6^2 and abs(r.z-z)<=3 then possible=possible+1 end
+            end
+            if possible>0 then return end
+        end
+        local p=progress(private,start,x,y,z)
+        if not p or p.index<cachedIndex or p.index>=#nodes then return end
+        local r=p.index-cachedIndex+1
+        if r<1 or r>=#points or not finite(p.fraction) or p.fraction<0 or p.fraction>1 then return end
+        if not current() then return end
+        local X,Y,Z,W=call(ctx.bodyReader,"player")
+        if X~=x or Y~=y or Z~=z or W~=w or call(ctx.chartReader,"player")~=map
+            or done~=ctx or ctx.cached~=path or not terrainCurrent(ctx) then return end
+        if commit then
+            if r~=expectedIndex or p.fraction~=expectedFraction then return end
+            private.progress=p
+        end
+        return origin,r,p.fraction
+    end
 end
 
 -- Multi-destination static ground cost provider for the transit planner.
