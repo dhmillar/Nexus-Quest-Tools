@@ -1563,7 +1563,7 @@ do
         elseif ticket.state~=state then return end
         previous.retryUsed=true
         if early~=nil then previous.earlyWakeCount=early end
-        ticket.slots[index]={row=previous,label=label,early=early~=nil}
+        ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early}
         if ticket.attempt~=0 then return end
         local function current()
             local time=call(GetTime)
@@ -1620,7 +1620,7 @@ do
                         previous.completed=true
                         objectiveCompleteMessage(qid,state,previous.kind,previous.total,slot.label)
                         ticket.slots[i]=nil
-                    elseif number(count) and count%1==0 and (count>=previous.total or slot.early and count>=0) then
+                    elseif number(count) and count%1==0 and (count>=previous.total or slot.early and number(slot.earlyCount) and count>=slot.earlyCount) then
                         local ok,raw=pcall(function()return row.finished end)
                         if ok and ordinary(raw) and (raw==false or raw==nil) then pending=true
                         else ticket.slots[i]=nil end
@@ -1761,15 +1761,21 @@ do
                 local label=objectiveLabel(row)
                 if earlyRows then
                     if previous and previous.kind==kind and previous.total==total and label and previous.label==label
-                        and previous.completed==false and complete==false and previous.observedCount==count
-                        and count<total then earlyRows[i]={row=previous,label=label,count=count}
-                    elseif previous and (previous.observedCount~=count or complete~=previous.completed) then changed=true end
+                        and previous.completed==false and complete==false and number(previous.observedCount)
+                        and count>=previous.observedCount and count>=0 and count<total then
+                        -- A scoped native objective wake may publish a partial
+                        -- count first, including when another row completes.
+                        -- Retain only this exact monotonic ordinary row.
+                        earlyRows[i]={row=previous,label=label,count=count,advanced=count>previous.observedCount}
+                    end
+                    if previous and (previous.observedCount~=count or complete~=previous.completed) then changed=true end
                 end
                 local ticket=objectiveRetries[qid]
                 local slot=ticket and ticket.slots[i]
                 local staleRetry=previous and previous.retryUsed and previous.label and label~=previous.label
                 if slot and (not label or label~=slot.label or previous~=slot.row
-                    or previous.kind~=kind or previous.total~=total) then
+                    or previous.kind~=kind or previous.total~=total
+                    or slot.early and number(slot.earlyCount) and count<slot.earlyCount) then
                     staleRetry=true;ticket.slots[i]=nil
                     if previous then previous.retryUsed=nil end
                 end
@@ -1800,10 +1806,10 @@ do
             end
         end
         if earlyRows and changed then state.metadataWoken=nil end
-        if earlyRows and not changed and not state.completed and prior[qid]==state
-            and rosterIdentity()==rosterKey and partyChat() then
+        if earlyRows and not state.completed and prior[qid]==state
+            and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat() then
             for i,slot in pairs(earlyRows) do
-                if rows[i]==slot.row and slot.row.completed==false and slot.row.earlyWakeCount~=slot.count then
+                if (not changed or slot.advanced) and rows[i]==slot.row and slot.row.completed==false and slot.row.earlyWakeCount~=slot.count then
                     retryObjective(qid,state,i,slot.row,slot.label,slot.count)
                 end
             end

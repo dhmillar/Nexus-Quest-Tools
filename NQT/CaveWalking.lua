@@ -3066,7 +3066,26 @@ function AT.CapturePersistentCaveDisplayInk(path,quest,source,goal)
     local pinEpoch=AT.GetSignedOverviewPinEpoch
     local hasPin=ctx and ctx.hasPin
     local rawPin=ctx and ctx.waypointRead
-    if not (ctx and g and pose and (pin and native and native.evidence=="native-pin"
+    local fixed,muter,fixedPin
+    local fixedProvider=AT.CaptureFixedLiftApproachInk
+    if pin and ctx and ctx.transitKey and ctx.pinOwner and finite(ctx.pinEpoch)
+        and ctx.map==ctx.raw and ctx.maps==C_Map
+        and C_Map.GetUserWaypoint==rawPin and C_Map.HasUserWaypoint==hasPin and call(hasPin)==true
+        and path.transitLeg==true and not ctx.generic then
+        local raw=call(rawPin)
+        if clean(raw) and type(raw)=="table" and finite(raw.uiMapID) and clean(raw.position) and raw.position then
+            local u,v=call(raw.position.GetXY,raw.position)
+            if finite(u) and finite(v) then
+                local p={map=raw.uiMapID,x=u,y=v}
+                if pointOK(p) then
+                    fixedPin=p
+                    fixed,muter=call(fixedProvider,ctx.transitKey,ctx.transitJob,goal,fixedPin)
+                end
+            end
+        end
+        if type(fixed)~="function" or type(muter)~="function" or call(IsIndoors)~=false then fixed,muter,fixedPin=nil,nil,nil end
+    end
+    if not (ctx and g and pose and (fixed or pin and native and native.evidence=="native-pin"
         and ctx.snapshot.phase=="pin" and ctx.snapshot.chart==ctx.raw and ctx.snapshot.map==ctx.map
         and ctx.map==ctx.raw and ctx.pinOwner and finite(ctx.pinEpoch)
         and not (ctx.ordinary or ctx.generic or ctx.transitKey or ctx.approach or ctx.eventKillScope)
@@ -3074,11 +3093,13 @@ function AT.CapturePersistentCaveDisplayInk(path,quest,source,goal)
         and ctx.cached==path and ctx.quest==quest and ctx.source==source
         and pointOK(goal) and goal.map==ctx.map and ctx.selected
         and goal.x==ctx.selected.x and goal.y==ctx.selected.y
-        and not (path.thirdChartLayered or path.genericApproach or path.transitLeg
-            or path.caveApproach or path.zephrasSourcePath or ctx.eventTerminal)
+        and not (path.thirdChartLayered or path.genericApproach or not fixed and (path.transitLeg or path.caveApproach)
+            or path.zephrasSourcePath or ctx.eventTerminal)
         and finite(pose.x) and finite(pose.y) and finite(pose.z) and pose.z~=0
         and call(AT.IsCavePathCurrent,path)==true) then return end
     local map,u,v=goal.map,goal.x,goal.y
+    local standZ=fixed and goal.z or nil
+    if fixed and (not finite(standZ) or ctx.selected.z~=standZ) then return end
     local points,costs,yards=path.waypoints,path.cumulativeYards,path.yards
     local x,y,z=pose.x,pose.y,pose.z
     local nodes=ctx.nodes
@@ -3143,18 +3164,22 @@ function AT.CapturePersistentCaveDisplayInk(path,quest,source,goal)
     local provider=AT.CapturePersistentCaveDisplayInk
     local function targetCurrentOnly()
         if pin then
+            if fixed and AT.CaptureFixedLiftApproachInk~=fixedProvider then return false end
+            local targetMap,targetX,targetY=map,u,v
+            if fixed then targetMap,targetX,targetY=fixedPin.map,fixedPin.x,fixedPin.y end
             if not (AT.GetSignedOverviewPinEpoch==pinEpoch and C_Map.HasUserWaypoint==hasPin
                 and C_Map.GetUserWaypoint==rawPin and call(hasPin)==true) then return false end
             local owner,epoch=call(pinEpoch)
             local ok,raw=pcall(rawPin)
             if not (clean(owner) and rawequal(owner,ctx.pinOwner) and finite(epoch) and epoch==ctx.pinEpoch
-                and ok and clean(raw) and type(raw)=="table" and finite(raw.uiMapID) and raw.uiMapID==map
+                and ok and clean(raw) and type(raw)=="table" and finite(raw.uiMapID) and raw.uiMapID==targetMap
                 and clean(raw.position) and raw.position) then return false end
             local a,b=call(raw.position.GetXY,raw.position)
             local currentOwner,currentEpoch=call(pinEpoch)
-            return finite(a) and finite(b) and a==u and b==v
+            return finite(a) and finite(b) and a==targetX and b==targetY
                 and clean(currentOwner) and rawequal(currentOwner,owner) and finite(currentEpoch)
                 and currentEpoch==epoch and call(hasPin)==true
+                and (not fixed or AT.CaptureFixedLiftApproachInk==fixedProvider and call(fixed)==true)
         end
         return rawequal(rawget(ctx.log,"GetQuestObjectives"),ctx.questObjectiveReader)
             and rawequal(rawget(ctx.log,"ReadyForTurnIn"),r.ready)
@@ -3168,6 +3193,7 @@ function AT.CapturePersistentCaveDisplayInk(path,quest,source,goal)
         if not (candidate==path and id==quest and kind==source
             and pointOK(target) and target.map==map and target.x==u and target.y==v
             and ctx.selected and ctx.selected.map==map and ctx.selected.x==u and ctx.selected.y==v
+            and (not fixed or target.z==standZ and ctx.selected.z==standZ)
             and path.caveContext==ctx and path.caveGeometry==g and rawequal(path.waypoints,points)
             and rawequal(path.cumulativeYards,costs) and path.yards==yards
             and path.caveProgress==pose and pose.x==x and pose.y==y and pose.z==z
@@ -3182,7 +3208,7 @@ function AT.CapturePersistentCaveDisplayInk(path,quest,source,goal)
             and rawequal(rawget(ctx.maps,"GetBestMapForUnit"),ctx.chartReader)
             and rawequal(rawget(ctx.maps,"GetPlayerMapPosition"),ctx.positionReader)
             and targetCurrentOnly()) then return false end
-        if ctx.transitReader then
+        if ctx.transitReader and not fixed then
             local ok,a,b=pcall(ctx.transitReader,quest,source)
             if not ok or not clean(a) or not clean(b) or b~=nil and b~=false then return false end
         end
@@ -3193,7 +3219,21 @@ function AT.CapturePersistentCaveDisplayInk(path,quest,source,goal)
             or X~=nil and not finite(X) or Y~=nil and not finite(Y) or Z~=nil and not finite(Z)
             or W~=nil and (not finite(W) or W~=ctx.world) then return false end
         local wanted=call(IsIndoors)
-        if not entranceMatches(wanted,X,Y) then return false end
+        if fixed and wanted~=false or not entranceMatches(wanted,X,Y) then return false end
+        if fixed then
+            -- A readable displacement during unknown elevation is new
+            -- physical evidence, unlike a clean missing old pose. Do not
+            -- keep the previous departure ink across that uncertainty.
+            if finite(X) and finite(Y) and (X-x)^2+(Y-y)^2>.10^2 then return false end
+            local ok,stock=pcall(ctx.positionReader,ctx.map,"player")
+            if not ok or not clean(stock) then return false end
+            if stock~=nil then
+                local U,V=call(stock.GetXY,stock)
+                if not finite(U) or not finite(V) then return false end
+                local W,A,B=project({map=ctx.map,x=U,y=V})
+                if W~=ctx.world or not finite(A) or not finite(B) or (A-x)^2+(B-y)^2>1 then return false end
+            end
+        end
         -- Existing pixels are not a claim about an unreadable current
         -- layer. A new positive physical pose must match the old signed
         -- pose before freezing; otherwise only a fresh route can draw.
@@ -3203,7 +3243,7 @@ function AT.CapturePersistentCaveDisplayInk(path,quest,source,goal)
         return terrainCurrent(ctx) and sameProjectionProvider(g)
             and AT.char==ctx.character and AT.db==ctx.settings
             and targetCurrentOnly() and call(IsIndoors)==wanted
-    end
+    end,fixedPin,muter
 end
 
 -- Multi-destination static ground cost provider for the transit planner.

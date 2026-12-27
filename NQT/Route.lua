@@ -1823,8 +1823,11 @@ local function data(quest,diagnostic)
             if not finite(w) or not finite(h) or w<=0 or h<=0 then return nil,"position" end
             local rotating=rotateEnabled()
             local projection=ordinary(rotating) and type(rotating)=="boolean"
-            local heading=rotating and call(GetPlayerFacing) or 0
-            if not finite(heading) then heading=0;projection=false end
+            local heading=0
+            if projection and rotating then
+                heading=call(GetPlayerFacing)
+                if not finite(heading) then heading=0;projection=false end
+            end
             return {quest=quest,origin=origin,w=w,h=h,cosine=math.cos(heading),sine=math.sin(heading),
                 path=path,selected=selected,reason=reason,minimapProjection=projection,rotating=rotating,rawPlayerChart=raw}
         elseif handled then return nil,reason or "position" end
@@ -4537,6 +4540,14 @@ function watchedSwitch.ink.capture(p,d)
         x=x,y=y,z=z,world=w}
     local t=p.atomicInk
     t.chartHit=m.GetMapInfoAtPosition
+    t.facing=GetPlayerFacing
+    t.rotationGetter=C_CVar and C_CVar.GetCVarBool or GetCVarBool
+    t.rotationIgnored=C_Minimap and C_Minimap.IsRotateMinimapIgnored
+    t.headingShape=GetMinimapShape
+    if d.rotating==true and ordinary(t.headingShape) then t.headingShapeValue=t.headingShape==nil and "ROUND" or call(t.headingShape) end
+    t.headingWidth=Minimap.GetWidth
+    t.headingHeight=Minimap.GetHeight
+    t.headingRadius=C_Minimap and C_Minimap.GetViewRadius
     t.provider=AT.GetBundledWalkingAPI
     t.chartProvider=AT.GetRetainedDryChartInkAPI
     t.xyProvider=AT.GetRetainedDryWalkAPI
@@ -4556,7 +4567,7 @@ function watchedSwitch.ink.capture(p,d)
         t.detourLayer=AT.GetNQTCaveLayerConnectivityReader
     end
     if d.path.caveLayered==true then
-        t.caveDisplayLease=call(AT.CapturePersistentCaveDisplayInk,d.path,d.quest,selectionSource,d.selected)
+        t.caveDisplayLease,t.fixedLiftPin,t.fixedLiftMute=call(AT.CapturePersistentCaveDisplayInk,d.path,d.quest,selectionSource,d.selected)
     end
     if (scopeWaypoint and selectionSource=="waypoint" or not scopeWaypoint
         and (selectionSource=="selected" or selectionSource=="nearby" or selectionSource=="hud" or selectionSource=="order" or selectionSource=="watched"))
@@ -5128,7 +5139,7 @@ function watchedSwitch.ink.frozenProjection(p)
     return true
 end
 
-function watchedSwitch.ink.freezeLast(p,quest,checkOnly)
+function watchedSwitch.ink.freezeLast(p,quest,checkOnly,headingCurrent)
     local function vectorXY(value)
         if ordinary(value) and value then return call(value.GetXY,value) end
     end
@@ -5168,9 +5179,10 @@ function watchedSwitch.ink.freezeLast(p,quest,checkOnly)
     if scopeWaypoint then
         local pin,owner,chart=call(t.rawPin)
         local _,epoch=call(AT.GetSignedOverviewPinEpoch)
+        local target=t.fixedLiftPin or goal
         watchedSwitch.diag.targetNative("pin-unproved",pin,epoch,t.epoch)
         if not (ordinary(pin) and type(pin)=="table" and finite(pin.map) and frac(pin.x,pin.y)
-            and pin.map==goal.map and pin.x==goal.x and pin.y==goal.y
+            and pin.map==target.map and pin.x==target.x and pin.y==target.y
             and ordinary(owner) and owner==nil and finite(epoch) and epoch==t.epoch and call(t.has)==true) then return watchedSwitch.diag.reject("freeze-pin-owner-target") end
     else
         if call(t.has)~=false or call(AT.HasPriorityWaypoint)~=false or call(t.held,q)~=true
@@ -5239,15 +5251,89 @@ function watchedSwitch.ink.freezeLast(p,quest,checkOnly)
         end
         end
     elseif finite(z) and z~=0 and math.abs(z-t.z)>4 then return watchedSwitch.diag.reject("freeze-positive-height-change") end
+    if headingCurrent and headingCurrent()~=true then return false end
     local current,chart=pcall(t.best,"player")
     local q2,s2=watchedSwitch.ink.ownerNow(t,ownerData)
     if not (current and ordinary(chart) and (chart==nil or chart==p.map)
         and finite(q2) and q2==q and ordinary(s2) and s2==source
         and painted==p and p.atomicInk==t and currentPath==path and watchedSwitch.ink.frozenProjection(p)
         and displayCurrent()) then return watchedSwitch.diag.reject("freeze-late-owner-projection") end
+    if headingCurrent and (headingCurrent(true)~=true or painted~=p or p.atomicInk~=t or currentPath~=path) then return false end
     if not checkOnly then
+        if t.fixedLiftPin and (type(t.fixedLiftMute)~="function" or call(t.fixedLiftMute)~=true
+            or painted~=p or currentPath~=path or not displayCurrent()) then return false end
         watchedSwitch.frozenInk=true
         mapRoute,travelDetail,routeStatus=snap,nil,p.status
+    end
+    return true
+end
+
+-- A successful ordinary nil from GetPlayerFacing is a documented native
+-- read outage. Freeze existing pixels only at their positively unchanged
+-- physical pose; do not invent an angle, move the line, or expose ETA.
+function watchedSwitch.ink.holdHeading(p,quest)
+    local t=p and p.atomicInk
+    if not (t and not t.fixedLiftPin and p.minimapRotating==true and painted==p and finite(quest)
+        and ordinary(Minimap) and Minimap and rawequal(Minimap,t.host)
+        and rawequal(GetPlayerFacing,t.facing) and ordinary(t.facing) and type(t.facing)=="function"
+        and rawequal(C_CVar and C_CVar.GetCVarBool or GetCVarBool,t.rotationGetter)
+        and rawequal(C_Minimap and C_Minimap.IsRotateMinimapIgnored,t.rotationIgnored)
+        and rawequal(AT.GetBundledWalkingAPI,t.provider)
+        and rawequal(GetMinimapShape,t.headingShape)
+        and rawequal(Minimap.GetWidth,t.headingWidth) and rawequal(Minimap.GetHeight,t.headingHeight)
+        and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)) then return false end
+    local function positive(identityOnly)
+        local function identities()
+            return painted==p and p.atomicInk==t and p.minimapRotating==true
+                and rawequal(C_Map,t.maps) and rawequal(UnitPosition,t.body)
+                and ordinary(t.body) and type(t.body)=="function"
+                and ordinary(t.best) and type(t.best)=="function"
+                and ordinary(t.position) and type(t.position)=="function"
+                and rawequal(C_Map.GetBestMapForUnit,t.best) and rawequal(C_Map.GetPlayerMapPosition,t.position)
+                and ordinary(Minimap) and Minimap and rawequal(Minimap,t.host) and ordinary(GetMinimapShape) and ordinary(t.headingShape)
+                and rawequal(t.facing,GetPlayerFacing) and rawequal(GetMinimapShape,t.headingShape)
+                and rawequal(Minimap.GetWidth,t.headingWidth) and rawequal(Minimap.GetHeight,t.headingHeight)
+                and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)
+                and rawequal(C_CVar and C_CVar.GetCVarBool or GetCVarBool,t.rotationGetter)
+                and rawequal(C_Minimap and C_Minimap.IsRotateMinimapIgnored,t.rotationIgnored)
+                and rawequal(AT.GetBundledWalkingAPI,t.provider)
+        end
+        if not identities() then return false end
+        if identityOnly then return true end
+        local ok,h=pcall(t.facing)
+        if not ok or not ordinary(h) or h~=nil or not identities() then return false end
+        local w_=call(t.headingWidth,Minimap)
+        if not identities() then return false end
+        local h_=call(t.headingHeight,Minimap)
+        if not identities() then return false end
+        local rad=call(t.headingRadius)
+        if not identities() then return false end
+        local shape=t.headingShape==nil and "ROUND" or call(t.headingShape)
+        if not identities() or not (finite(w_) and finite(h_) and finite(rad) and rad>0 and ordinary(shape) and type(shape)=="string" and ordinary(t.headingShapeValue) and shape==t.headingShapeValue) then return false end
+        local rotating,uncertain=rotateEnabled()
+        if uncertain or rotating~=true or not identities() or call(t.best,"player")~=p.map or not identities() then return false end
+        local body,x,y,z,w=pcall(t.body,"player")
+        if not (body and finite(x) and finite(y) and finite(z) and finite(w)
+            and x==t.x and y==t.y and z==t.z and w==t.world) or not identities() then return false end
+        local got,stock=pcall(t.position,p.map,"player")
+        if not identities() then return false end
+        local u,v
+        if got and ordinary(stock) and stock then u,v=call(stock.GetXY,stock) end
+        local o=p.minimapOrigin or p.minimapData and p.minimapData.origin
+        return o and frac(u,v) and u==o.x and v==o.y and identities()
+            and rawequal(t.facing,GetPlayerFacing) and rawequal(GetMinimapShape,t.headingShape)
+            and rawequal(Minimap.GetWidth,t.headingWidth) and rawequal(Minimap.GetHeight,t.headingHeight)
+            and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)
+            and rawequal(C_CVar and C_CVar.GetCVarBool or GetCVarBool,t.rotationGetter)
+            and rawequal(C_Minimap and C_Minimap.IsRotateMinimapIgnored,t.rotationIgnored)
+    end
+    if not positive() or not watchedSwitch.ink.freezeLast(p,quest,false,positive) then return false end
+    local first=not p.headingFrozen
+    p.headingFrozen=true
+    if first then
+        p.turn,p.turnBasis=nil,nil
+        clearTurnCue()
+        if painted==p and p.atomicInk==t and meter then call(meter.Hide,meter) end
     end
     return true
 end
@@ -6184,6 +6270,7 @@ local function draw(diagnostic)
             pinOwner,pinEpoch,pinPoint=owner,epoch,owner.placement
         end
     end
+    if oldPaint and painted==oldPaint and watchedSwitch.ink.holdHeading(oldPaint,quest) then return end
     local replacementMap,replacementX,replacementY
     if oldPaint==painted and oldPaint and oldPaint.minimapData and oldPaint.minimapData.markerGap
         and (selectionSource=="selected" or selectionSource=="nearby" or selectionSource=="hud" or selectionSource=="order" or selectionSource=="watched") and oldPaint.atomicInk
@@ -6444,6 +6531,21 @@ local function draw(diagnostic)
         return
     end
     watchedSwitch.bearingFailure=nil
+    -- A first generic approximation is not a complete same-chart lift
+    -- route. Admit the exact guarded native pin comparison before showing
+    -- that approximation, so the first visible ink is the certified dry
+    -- approach. An already painted route keeps its ordinary lifecycle.
+    if not oldPaint and not painted and waypoint and quest==-1 and selectionSource=="waypoint"
+        and d.path.genericApproach==true and d.path.caveLayered==true
+        and call(AT.IsCavePathCurrent,d.path)==true then
+        local _,wait=call(AT.WakeVerifiedSameChartLift,quest,selectionSource,routeStatus,true,nil)
+        if ordinary(wait) and wait==true and not painted then
+            currentPath,mapRoute,travelDetail=nil,nil,nil
+            routeStatus="planning"
+            if frame and call(frame.IsShown,frame)==true then hide("fixed-lift-first-approach-pending","native transfer comparison") end
+            return
+        end
+    end
     if d.path.current71542Graph and not d.dualGap and not d.blankChart and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true
         and not ((d.replacementInk or d.displayOnly) and atomic.current(oldPaint,d,false)) then
         -- Keep the solve across a transient chart gap, never its pixels.
@@ -7402,7 +7504,16 @@ local function fastMinimap()
         and not routeFloorCurrent(cached.path,{map=map,x=x,y=y}) then return false end
     local rotating=rotateEnabled()
     if not ordinary(rotating) or type(rotating)~="boolean" then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not paintedX and not p.shortVisible and heldMinimapProjectionMatches(p) end
-    local heading=rotating and call(GetPlayerFacing) or (not rotating and 0)
+    local heading=0
+    if rotating then
+        local ok,value=pcall(GetPlayerFacing)
+        if ok and ordinary(value) then
+            heading=value
+            if value==nil and p.atomicInk and rawequal(p.atomicInk.facing,GetPlayerFacing) then
+                return watchedSwitch.ink.holdHeading(p,nav)
+            end
+        else heading=nil end
+    end
     if not finite(heading) then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not paintedX and not p.shortVisible and heldMinimapProjectionMatches(p) end
     local cosine,sine=math.cos(heading),math.sin(heading)
     local prev=p.minimapOrigin or cached.origin
@@ -7592,15 +7703,21 @@ local function pulseRoute()
     -- redraw. A still-forbidden method cannot force a fast-loop census.
     local repaintWorld=chartChanged and not padOpenWake.chartHookChanged(WorldMapFrame)
     local selectionPrepared=eventPending and watchedSwitch.beforeSelectedPoll and watchedSwitch.beforeSelectedPoll()
-    if not selectionPrepared and not repaintWorld then
+    local headingFrozen=painted and painted.headingFrozen
+    if not selectionPrepared and not repaintWorld and headingFrozen
+        and watchedSwitch.ink.holdHeading(painted,statusQuest) then return end
+    if not selectionPrepared and not repaintWorld and not headingFrozen then
         local ok,cached=pcall(fastMinimap)
         if ok and cached then pcall(padOpenWake.meterCoexistence);return end
     end
     local priorStatus,priorPath,priorQuest=routeStatus,currentPath,statusQuest
+    local fixedDisplay=watchedSwitch.frozenInk and painted and painted.atomicInk and painted.atomicInk.fixedLiftPin
     refresh(true)
     if scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint" then
         local remain=mapRoute and mapRoute.path and mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil
-        if call(AT.PollVerifiedSameChartLift,statusQuest,selectionSource,routeStatus,remain)~=true
+        if fixedDisplay and not watchedSwitch.frozenInk and finite(remain) and routeStatus=="routed" then
+            call(AT.UpdateIntegratedTransit,statusQuest,selectionSource,remain,routeStatus,remain)
+        elseif call(AT.PollVerifiedSameChartLift,statusQuest,selectionSource,routeStatus,remain)~=true
             and (routeStatus~=priorStatus or currentPath~=priorPath or statusQuest~=priorQuest) then
             call(AT.WakeVerifiedSameChartLift,statusQuest,selectionSource,routeStatus,
                 mapRoute and mapRoute.path and mapRoute.path.genericApproach==true,remain)
@@ -8805,14 +8922,21 @@ function AT.RefreshQuestRoute(key,diagnostic)
     if wantRoute() then
         local hadTarget=statusQuest~=nil
         refresh(nil,diagnostic)
-        if call(AT.DeferGenericApproachTransit,statusQuest,selectionSource)==true then
-            if not (scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
-                and call(AT.WakeVerifiedSameChartLift,statusQuest,selectionSource,routeStatus,true,
-                    mapRoute and mapRoute.path and mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil)==true) then
-                call(AT.CancelIntegratedTransit)
+        local fixed=scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
+            and mapRoute and mapRoute.path and mapRoute.path.genericApproach==true
+            and call(AT.WakeVerifiedSameChartLift,statusQuest,selectionSource,routeStatus,true,
+                mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil)==true
+        local frozenLift=watchedSwitch.frozenInk and painted and painted.atomicInk and painted.atomicInk.fixedLiftPin
+        if not fixed and not frozenLift then
+            if call(AT.DeferGenericApproachTransit,statusQuest,selectionSource)==true then
+                if not (scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
+                    and call(AT.WakeVerifiedSameChartLift,statusQuest,selectionSource,routeStatus,true,
+                        mapRoute and mapRoute.path and mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil)==true) then
+                    call(AT.CancelIntegratedTransit)
+                end
+            else
+                call(AT.UpdateIntegratedTransit,statusQuest,selectionSource,mapRoute and mapRoute.path and mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil,routeStatus,travelDetail and travelDetail.remain)
             end
-        else
-            call(AT.UpdateIntegratedTransit,statusQuest,selectionSource,mapRoute and mapRoute.path and mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil,routeStatus,travelDetail and travelDetail.remain)
         end
         if routePolling and routeTimer and hadTarget~=(statusQuest~=nil) then
             padOpenWake.cancelRouteTimer();queuePoll()

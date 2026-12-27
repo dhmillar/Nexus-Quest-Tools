@@ -1233,6 +1233,7 @@ local function forgetNamedArt(region,state)
     namedMasks[region]=nil;state.entry.art[region]=nil
 end
 local function writeNamedAlpha(region,state,value)
+    if state.entry.admission and state.entry.admission(state.guid)~=true then return false end
     if not plateAccessible(state.plate) then return false end
     namedWriting=region
     local accepted=artWrite(region,state.guard,value)
@@ -1257,12 +1258,14 @@ local function releaseNamedArt(region,state,removal)
     state.retryAt=retryAfter();return false
 end
 local function releaseNamedArts(entry,removal)
+    if entry.admission and entry.admission(entry.guid)~=true then return end
     for region,state in pairs(entry.art) do releaseNamedArt(region,state,removal) end
 end
 local function restorePendingNamedArts()
     for region,state in pairs(namedMasks)do if state.restore then releaseNamedArt(region,state) end end
 end
 local function hideNamedArt(entry,region)
+    if entry.admission and entry.admission(entry.guid)~=true then return false end
     local guard=namedGuard(region,entry.plate)
     local rootOK,protectedRoot=petRootRead(entry.plate)
     if not rootOK or not guard or not artWritable(region,guard)
@@ -1270,6 +1273,7 @@ local function hideNamedArt(entry,region)
             or not artFlag(region,"IsProtected",false,region~=guard)) then return false end
     local s=namedMasks[region]
     if s and s.entry~=entry then
+        if entry.admission then return false end -- no other receipt cleanup from faction admission
         releaseNamedArt(region,s);s=namedMasks[region]
         if s then return false end
     end
@@ -1281,6 +1285,7 @@ local function hideNamedArt(entry,region)
     end
     local inherited=masked[region]
     if inherited then
+        if entry.admission then return false end
         if inherited.token~=entry.token or inherited.guid~=entry.guid or inherited.plate~=entry.plate then return false end
         if alpha==0 and artOwner(region,inherited)==true then
             s={entry=entry,plate=entry.plate,token=entry.token,guid=entry.guid,guard=guard,alpha=inherited.alpha}
@@ -1292,9 +1297,11 @@ local function hideNamedArt(entry,region)
     end
     if alpha~=0 then
         local pending={entry=entry,plate=entry.plate,token=entry.token,guid=entry.guid,guard=guard,alpha=alpha}
+        if entry.admission and entry.admission(entry.guid)~=true then return false end
         if rememberStockClear and type(AT.NQTObserveStockClear)=="function"
             and rememberStockClear(region,pending)==false then return false end
         if pending.clearReceipt and pending.clearReceipt.stock and type(AT.NQTObserveStockAlpha)=="function" then
+            if entry.admission and entry.admission(entry.guid)~=true then return false end
             local method=AT.NQTObserveStockAlpha(region,pending.clearReceipt.stock,"pet-named",namedHooks[region] or function()end)
             if type(method)~="function" then return false end
         end
@@ -1308,11 +1315,13 @@ local function hideNamedArt(entry,region)
             if current[entry.plate]~=entry or guid~=entry.guid or not outdoor()
                 or not AT.db or AT.db.enabled==false
                 or namedOwner(region,pending)~=true or not clearReceiptCurrent(pending)
+                or entry.admission and entry.admission(entry.guid)~=true
                 or rememberStockClear(region,pending)~=true then return false end
         end
         if not writeNamedAlpha(region,pending,0) then return false end
         s=pending;entry.art[region],namedMasks[region]=s,s
     end
+    if s and entry.admission and entry.admission(entry.guid)~=true then return false end
     if s and rememberStockClear and rememberStockClear(region,s)==false
         and type(AT.NQTObserveStockClear)=="function" then
         releaseNamedArt(region,s);return false
@@ -1604,8 +1613,11 @@ dropFiltered=function(plate,removal)
     end
     releaseNamedArts(entry,removal)
 end
-updateFiltered=function(token,plate)
+updateFiltered=function(token,plate,admission)
+    local active=filteredBars[plate]
+    if active and active.admission then return end
     local name,guid=matchUnlisted(token,plate)
+    if admission and (not name or filteredBars[plate] or admission(guid)~=true) then return end
     if not name then dropFiltered(plate);return end
     local e=filteredBars[plate]
     if not e or e.token~=token or e.guid~=guid then
@@ -1613,7 +1625,19 @@ updateFiltered=function(token,plate)
         e={filtered=true,token=token,guid=guid,plate=plate,art={}}
         filteredBars[plate]=e
     end
+    -- The native faction-event receipt covers only this synchronous
+    -- admission. Ordinary refresh and later owner callbacks are unchanged.
+    e.admission=admission
     replaceNamedArt(e)
+    if admission then
+        e.admission=nil
+        if filteredBars[plate]==e and not next(e.art) then filteredBars[plate]=nil end
+        -- Do not start a new Core level-only observer transaction from
+        -- this event. A pre-masked stock with independent level art can
+        -- still use the original ordinary refresh/regen path.
+        return
+    end
+    e.admission=nil
     -- The named-only filter can have a positive unlisted pet even when
     -- the player's own pet does not exist. Its protected native root
     -- remains read-only; use the existing exact level-only Core boundary.
@@ -2015,6 +2039,60 @@ local function petEvent(_,event,unit)
         restoreAllArt()
         AT.RefreshPetBar()
         scheduleBootstrap()
+    elseif event=="UNIT_FACTION" then
+        -- A positively friendly other pet may become eligible without
+        -- a new ADD or name event. This wake only admits a new exact
+        -- ordinary own-only filter; never retire or repaint a hostile
+        -- plate, an existing lease, a named exception or a cold owner.
+        local db,character,api=AT.db,AT.char,C_NamePlate
+        if not ordinary(unit) or type(unit)~="string" or not unit:match("^nameplate%d+$")
+            or not db or db.enabled==false or db.petBarEnabled~=true or next(namesWanted)
+            or not ordinary(db.petBarFriendlyNames) or next((nameList(db.petBarFriendlyNames)))
+            or not outdoor() or safe(InCombatLockdown)~=false or not ordinary(api) or type(api)~="table"
+            or safe(UnitIsFriend,"player",unit)~=true or safe(UnitCanAttack,"player",unit)~=false
+            or safe(UnitIsPlayer,unit)~=false or ownsUnit(unit) then return end
+        local guid,other=read(UnitGUID,unit,"string"),safe(UnitIsOtherPlayersPet,unit)
+        if not guid or not (guid:match("^Pet%-%d+%-%d+%-%d+%-%d+%-%d+%-%x+$")
+            or guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-%d+%-%x+$"))
+            or not (other==true or other==false and guid:match("^Creature%-")
+            and otherPetIdentity(unit,guid,other)) then return end
+        local known,lookup=nativeMember(api,"GetNamePlateForUnit")
+        if not known or type(lookup)~="function" then return end
+        local plate=safe(lookup,unit,false)
+        if not plate or filteredBars[plate] or not petRootRead(plate) then return end
+        local stockOK,stock=nativeMember(plate,"UnitFrame")
+        local customOK,custom=nativeMember(plate,"unitFramePlater")
+        if not stockOK or not customOK or type(stock)~="table" then return end
+        local function stockCurrent()
+            local readable,protectedRoot=petRootRead(plate)
+            if not readable then return false end
+            local hasStock,currentStock=nativeMember(plate,"UnitFrame")
+            local hasCustom,currentCustom=nativeMember(plate,"unitFramePlater")
+            return hasStock and hasCustom and rawequal(currentStock,stock) and rawequal(currentCustom,custom)
+                and plateAccessible(stock) and artFlag(stock,"IsProtected",false,false)
+                and safe(stock.GetParent,stock)==plate
+                and (custom==nil or protectedRoot and hiddenPlaterStock(plate,custom,stock,unit))
+        end
+        if not stockCurrent() then return end
+        local function admit(current)
+            return current==guid and AT.db==db and AT.char==character
+                and db.enabled~=false and db.petBarEnabled==true
+                and ordinary(C_NamePlate) and rawequal(C_NamePlate,api)
+                and rawequal(select(2,nativeMember(api,"GetNamePlateForUnit")),lookup)
+                and not next(namesWanted)
+                and ordinary(db.petBarFriendlyNames) and not next((nameList(db.petBarFriendlyNames)))
+                and safe(InCombatLockdown)==false and safe(UnitIsOtherPlayersPet,unit)==other
+                and otherPetIdentity(unit,guid,other) and read(UnitGUID,unit,"string")==guid
+                and safe(UnitIsFriend,"player",unit)==true and safe(UnitCanAttack,"player",unit)==false
+                and not ownsUnit(unit) and sameNativePlate(unit,plate) and plateToken(plate)==unit
+                and stockCurrent()
+                and safe(UnitIsFriend,"player",unit)==true and safe(UnitCanAttack,"player",unit)==false
+        end
+        local name,current=matchUnlisted(unit,plate)
+        if name and not filteredBars[plate] and admit(current) then
+            updateFiltered(unit,plate,admit)
+        end
+        return
     elseif event=="UNIT_NAME_UPDATE" and ordinary(unit) and type(unit)=="string" and unit~="pet" then
         -- The native ADD can precede its ordinary name/GUID receipt.
         -- A later native nameplate-name event is a bounded identity wake,
@@ -2086,6 +2164,7 @@ function AT.RefreshPetBar(reason)
         events:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
         events:RegisterUnitEvent("UNIT_PET","player")
         events:RegisterEvent("UNIT_NAME_UPDATE")
+        pcall(events.RegisterEvent,events,"UNIT_FACTION")
         events:RegisterUnitEvent("UNIT_HEALTH","pet")
         events:RegisterUnitEvent("UNIT_MAXHEALTH","pet")
         listening=true

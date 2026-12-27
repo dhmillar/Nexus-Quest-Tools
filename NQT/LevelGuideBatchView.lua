@@ -3682,6 +3682,26 @@ local function forecastOutdoorCityWork71619(q,d,p,build,side,quest)
     return r[2]
 end
 local forecastPaid71619={
+    -- Current 71619 exact Azshara Alliance branch payout receipts.
+    -- Both separate Eldarath/Ravencrest parents must be paid before
+    -- the Serpent follow-up; independent QuestieDB v1.1.14 traces
+    -- a4c54254 and authored preQuestGroup 1963b936 explicitly agree.
+    -- Exact raw objective vectors include Ravencrest's three criteria
+    -- (normalized by the existing catalog; no new source/location).
+    [88809]={1447,1,{88809,45,52,16,0,"55155555b1354c4d","Preserving Eldarath"},{88807,45,48,16,0,"55155555b1354c4d","Slay the Spitelash"},{{{2,280608,12},{2,280610,1}},{{1,6190,8},{1,6193,8}}},{{45,52,16,0,"55155555b1354c4d",5,1.0,0,"Preserving Eldarath"},{45,48,16,0,"55155555b1354c4d",5,1.0,0,"Slay the Spitelash"}}},
+    [88812]={1447,1,{88812,47,55,16,0,"55155555b1354c4d","Reclaiming Ravencrest"},{88807,45,48,16,0,"55155555b1354c4d","Slay the Spitelash"},{{{1,7885,5},{1,7886,5},{3,0,1},{3,0,1},{3,0,1}},{{1,6190,8},{1,6193,8}}},{{47,55,16,0,"55155555b1354c4d",5,1.0,0,"Reclaiming Ravencrest"},{45,48,16,0,"55155555b1354c4d",5,1.0,0,"Slay the Spitelash"}}},
+    [88821]={1447,1,{88821,47,51,16,0,"55155555b1354c4d","Making Contact"},{88807,45,48,16,0,"55155555b1354c4d","Slay the Spitelash"},{{},{{1,6190,8},{1,6193,8}}},{{47,51,16,0,"55155555b1354c4d",1,1.0,0,"Making Contact"},{45,48,16,0,"55155555b1354c4d",5,1.0,0,"Slay the Spitelash"}}},
+    [88813]={1447,1,{88813,47,55,16,0,"55155555b1354c4d","The Head of the Serpent"},{88809,45,52,16,0,"55155555b1354c4d","Preserving Eldarath"},{{{2,238057,1}},{{2,280608,12},{2,280610,1}}},{{47,55,16,0,"55155555b1354c4d",5,1.0,0,"The Head of the Serpent"},{45,52,16,0,"55155555b1354c4d",5,1.0,0,"Preserving Eldarath"}},all={parents={88809,88812},other={1447,1,{88813,47,55,16,0,"55155555b1354c4d","The Head of the Serpent"},{88812,47,55,16,0,"55155555b1354c4d","Reclaiming Ravencrest"},{{{2,238057,1}},{{1,7885,5},{1,7886,5},{3,0,1},{3,0,1},{3,0,1}}},{{47,55,16,0,"55155555b1354c4d",5,1.0,0,"The Head of the Serpent"},{47,55,16,0,"55155555b1354c4d",5,1.0,0,"Reclaiming Ravencrest"}}}}},
+    -- Current 71619 exact Hyjal branch identities and raw-vector receipts.
+    -- Independent QuestieDB v1.1.14 paid-to-offered traces a4c54254 and
+    -- authored singleton prerequisites 1963b936 corroborate each edge.
+    -- A parent can unlock several different quests; no sibling exclusion.
+    [96939]={2482,0,{96939,54,58,616,0,"ffffffffffffffff","The Balance of Life and Death"},{96931,54,58,616,0,"ffffffffffffffff","Heading Up the Mountain"},{{},{}},{{54,58,616,0,"ffffffffffffffff",1,1.0,0,"The Balance of Life and Death"},{54,58,616,0,"ffffffffffffffff",1,1.0,0,"Heading Up the Mountain"}}},
+    [96964]={2482,0,{96964,54,59,616,0,"ffffffffffffffff","A Clever Creature"},{96931,54,58,616,0,"ffffffffffffffff","Heading Up the Mountain"},{{},{}},{{54,59,616,0,"ffffffffffffffff",1,1.0,0,"A Clever Creature"},{54,58,616,0,"ffffffffffffffff",1,1.0,0,"Heading Up the Mountain"}}},
+    [96978]={2482,0,{96978,54,57,616,0,"ffffffffffffffff","Violent Venison"},{96931,54,58,616,0,"ffffffffffffffff","Heading Up the Mountain"},{{},{}},{{54,57,616,0,"ffffffffffffffff",1,1.0,0,"Violent Venison"},{54,58,616,0,"ffffffffffffffff",1,1.0,0,"Heading Up the Mountain"}}},
+    [95378]={2482,0,{95378,54,58,616,0,"ffffffffffffffff","The Hydra's Head"},{95319,54,57,616,0,"ffffffffffffffff","Crystalline Collection"},{{{2,273291,1},{2,273292,1},{2,273290,1}},{{2,274412,8},{2,268990,1}}},{{54,58,616,0,"ffffffffffffffff",5,1.0,0,"The Hydra's Head"},{54,57,616,0,"ffffffffffffffff",5,1.0,0,"Crystalline Collection"}}},
+    [95379]={2482,0,{95379,54,58,616,0,"ffffffffffffffff","A Revenge So Sweet"},{95319,54,57,616,0,"ffffffffffffffff","Crystalline Collection"},{{{1,260440,1}},{{2,274412,8},{2,268990,1}}},{{54,58,616,0,"ffffffffffffffff",5,1.0,0,"A Revenge So Sweet"},{54,57,616,0,"ffffffffffffffff",5,1.0,0,"Crystalline Collection"}}},
+    [96435]={2482,0,{96435,54,58,616,0,"ffffffffffffffff","A Fitting End"},{95378,54,58,616,0,"ffffffffffffffff","The Hydra's Head"},{{{1,266513,1}},{{2,273291,1},{2,273292,1},{2,273290,1}}},{{54,58,616,0,"ffffffffffffffff",1,1.0,0,"A Fitting End"},{54,58,616,0,"ffffffffffffffff",5,1.0,0,"The Hydra's Head"}}},
     -- Current Horde Hillsbrad paid-to-offered witness, exact raw 71619 vectors.
     [98095]={1424,2,{98095,19,25,267,0,"aa2aaaaa4e0ab3b2","Valuable Vantages"},{98094,19,25,267,0,"aa2aaaaa4e0ab3b2","Scout Support"},{{{1,270575,1},{1,270574,1},{1,270573,1}},{{2,279394,1}}},{{19,25,267,0,"aa2aaaaa4e0ab3b2",5,1,0,"Valuable Vantages"},{19,25,267,0,"aa2aaaaa4e0ab3b2",3,1,0,"Scout Support"}}},
     -- Current 71619 exact paid-to-offered singleton traces, already
@@ -3891,31 +3911,7 @@ local forecastPaid71619={
     [230]={1431,1,{230,20,25,10,0,"ffffffffffffffff","Sven's Camp"},{95,20,25,10,0,"ffffffffffffffff","Sven's Revenge"}},
     [262]={1431,1,{262,20,25,10,0,"ffffffffffffffff","The Shadowy Figure"},{230,20,25,10,0,"ffffffffffffffff","Sven's Camp"}},
 }
-local function forecastPaidPrior71619(q,d,place,build,side)
-    -- Stepping Stones has two explicit paid faction alternatives, not
-    -- the older one-sided GuideChainPredecessors receipt. Both parents
-    -- and the child match the 71619 capture, including distinct masks.
-    -- https://questing.wiki/wow-forever/quests/79192/ (Requirements).
-    -- Forecast only; no live pickup or route authority.
-    if build==71619 and q==79192 then
-        if not (d and place and place.kind=="zone" and place.map==1413 and (side==1 or side==2)) then return false end
-        local base=AT.ForeverLevelGuideQuests or {}
-        for _,sig in ipairs({
-            {79192,14,24,17,0,"ffffffffffffffff","Stepping Stones"},
-            {79008,14,22,40,0,"55155555b1354c4d","... and that note you found"},
-            {79007,14,22,17,0,"aa2aaaaa4e0ab3b2","... and that note you found"}
-        }) do
-            local r=base[sig[1]]
-            if not (r and r[1]==sig[2] and r[2]==sig[3] and r[3]==sig[4] and r[4]==sig[5]
-                and r[5]==sig[6] and r[9]==sig[7]) then return false end
-        end
-        return side==1 and 79008 or 79007
-    end
-    local e=build==71619 and forecastPaid71619[q]
-    if not e then return end
-    -- A recorded dependency can cover only one proven faction branch.
-    -- It is not a faction exclusion for the shared child.
-    if e.partialFaction and (side==1 or side==2) and side~=e[2] then return end
+local function forecastPaidEdgeMatch71619(e,d,place,side)
     if not (d and place and place.kind=="zone" and (side==e[2] or e[2]==0 and (side==1 or side==2))) then return false end
     local mapOK=place.map==e[1]
     if type(e[1])=="table" then
@@ -3943,11 +3939,58 @@ local function forecastPaidPrior71619(q,d,place,build,side)
     end
     return e[4][1]
 end
+local function forecastPaidPrior71619(q,d,place,build,side)
+    -- Stepping Stones has two explicit paid faction alternatives, not
+    -- the older one-sided GuideChainPredecessors receipt. Both parents
+    -- and the child match the 71619 capture, including distinct masks.
+    -- https://questing.wiki/wow-forever/quests/79192/ (Requirements).
+    -- Forecast only; no live pickup or route authority.
+    if build==71619 and q==79192 then
+        if not (d and place and place.kind=="zone" and place.map==1413 and (side==1 or side==2)) then return false end
+        local base=AT.ForeverLevelGuideQuests or {}
+        for _,sig in ipairs({
+            {79192,14,24,17,0,"ffffffffffffffff","Stepping Stones"},
+            {79008,14,22,40,0,"55155555b1354c4d","... and that note you found"},
+            {79007,14,22,17,0,"aa2aaaaa4e0ab3b2","... and that note you found"}
+        }) do
+            local r=base[sig[1]]
+            if not (r and r[1]==sig[2] and r[2]==sig[3] and r[3]==sig[4] and r[4]==sig[5]
+                and r[5]==sig[6] and r[9]==sig[7]) then return false end
+        end
+        return side==1 and 79008 or 79007
+    end
+    local e=build==71619 and forecastPaid71619[q]
+    if not e then return end
+    -- A recorded dependency can cover only one proven faction branch.
+    -- It is not a faction exclusion for the shared child.
+    if e.partialFaction and (side==1 or side==2) and side~=e[2] then return end
+    local parent=forecastPaidEdgeMatch71619(e,d,place,side)
+    if not parent then return false end
+    if e.all then
+        -- Explicit conjunction only, never infer OR from raw next pointers.
+        if parent~=e.all.parents[1] or forecastPaidEdgeMatch71619(e.all.other,d,place,side)~=e.all.parents[2] then return false end
+        return e.all.parents
+    end
+    return parent
+end
 -- Only current raw-vector-signed exact hard edges enter this index.
 -- No generic catalog chronology or unsourced nextQuestId becomes paid.
 local strictCurrentForecastChildren={}
 for child,edge in pairs(forecastPaid71619) do
-    if edge[5] then strictCurrentForecastChildren[edge[4][1]]=child end
+    if edge[5] then
+        for _,parent in ipairs(edge.all and edge.all.parents or {edge[4][1]}) do
+            local children=strictCurrentForecastChildren[parent]
+            if not children then children={};strictCurrentForecastChildren[parent]=children end
+            children[#children+1]=child
+        end
+    end
+end
+local function forecastPaidIncludes71619(prior,parent)
+    if prior==parent then return true end
+    if type(prior)=="table" then
+        for _,v in ipairs(prior) do if v==parent then return true end end
+    end
+    return false
 end
 local function strictCurrentForecastPaidParent(qid,build,side)
     if build==71619 then
@@ -3977,13 +4020,19 @@ local function strictCurrentForecastPaidParent(qid,build,side)
     end
     -- These current exact edges require a real native paid receipt.
     -- Do not let a stale aggregate history satisfy the parent's payout.
-    local childID=build==71619 and strictCurrentForecastChildren[qid]
-    local edge=childID and forecastPaid71619[childID]
-    if not edge or side~=edge[2] and not (edge[2]==0 and (side==1 or side==2)) then return false end
-    local child=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[childID]
-    if read(AT.GetLevelGuideAquaticTrialForecast,childID,child,build,side)
-        and read(AT.ReadLevelGuideClassIdentity)~=11 then return false end
-    return forecastPaidPrior71619(childID,child,{kind="zone",map=type(edge[1])=="table" and edge[1][1] or edge[1]},build,side)==qid
+    local children=build==71619 and strictCurrentForecastChildren[qid]
+    if not children then return false end
+    for _,childID in ipairs(children) do
+        local edge=forecastPaid71619[childID]
+        if edge and (side==edge[2] or edge[2]==0 and (side==1 or side==2)) then
+            local child=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[childID]
+            if not (read(AT.GetLevelGuideAquaticTrialForecast,childID,child,build,side)
+                and read(AT.ReadLevelGuideClassIdentity)~=11)
+                and forecastPaidIncludes71619(forecastPaidPrior71619(childID,child,
+                    {kind="zone",map=type(edge[1])=="table" and edge[1][1] or edge[1]},build,side),qid) then return true end
+        end
+    end
+    return false
 end
 
 -- A signed cross-area parent may not have an ordinary outdoor forecast row
@@ -7942,11 +7991,13 @@ do
         -- and a complete feasible chain. A real held/offer row stays
         -- authoritative. This flag is passive and cannot change pickups.
         if build==71619 then
-            for parent,childID in pairs(strictCurrentForecastChildren) do
-                local node=forecastNodes[childID]
-                if node and not (node.record.held or node.record.offered)
-                    and forecastPaidPrior71619(childID,node.data,node.place,build,side)==parent
-                    and not paid(parent) then node.locked=true end
+            for parent,children in pairs(strictCurrentForecastChildren) do
+                for _,childID in ipairs(children) do
+                    local node=forecastNodes[childID]
+                    if node and not (node.record.held or node.record.offered)
+                        and forecastPaidIncludes71619(forecastPaidPrior71619(childID,node.data,node.place,build,side),parent)
+                        and not paid(parent) then node.locked=true end
+                end
             end
         end
         if build==71619 and side==1 then
@@ -8329,7 +8380,8 @@ do
             end
             local observedPrior=forecastPaidPrior71619(qid,n.data,n.place,build,side)
             if observedPrior==false then return nil end
-            if id(observedPrior) then all({observedPrior}) end
+            if type(observedPrior)=="table" then all(observedPrior)
+            elseif id(observedPrior) then all({observedPrior}) end
             if #groups==0 and n.locked then
                 -- The same recorded sequence used by the census is a
                 -- prospective dependency only. Ambiguous branch options

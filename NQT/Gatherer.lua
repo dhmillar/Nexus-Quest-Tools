@@ -360,9 +360,25 @@ local function lueurLoaded()
     local f=C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
     return read(f,"Lueur")==true
 end
-local function isGamepad()
-    local gamepad=Enum and Enum.InputDeviceInterfaceType and Enum.InputDeviceInterfaceType.Gamepad
-    return gamepad~=nil and read(C_InputInterfaceStyle and C_InputInterfaceStyle.GetCurrentStyle)==gamepad
+-- Forever 71619 exposes two ordinary input styles, Mkb=0 and
+-- Gamepad=1. An absent/denied/opaque style grants no native CVar write
+-- authority. It is not itself evidence that an existing marker is invalid.
+local function hasInputStyle(want)
+    local enum,provider=Enum,C_InputInterfaceStyle
+    local styles=skillField(enum,"InputDeviceInterfaceType")
+    local gamepad=skillField(styles,"Gamepad")
+    local get=skillField(provider,"GetCurrentStyle")
+    if gamepad~=1 or type(get)~="function" then return false end
+    local style=read(get)
+    if want==gamepad then return style==gamepad end
+    local mkb=skillField(styles,"Mkb")
+    if mkb~=0 then return false end
+    if not ordinary(Enum) or not ordinary(C_InputInterfaceStyle)
+        or not rawequal(Enum,enum) or not rawequal(C_InputInterfaceStyle,provider)
+        or not rawequal(skillField(enum,"InputDeviceInterfaceType"),styles)
+        or skillField(styles,"Mkb")~=mkb or skillField(styles,"Gamepad")~=gamepad
+        or not rawequal(skillField(provider,"GetCurrentStyle"),get) then return end
+    return want==mkb and style==mkb
 end
 local function cget(k)
     local v=read(C_CVar and C_CVar.GetCVar or GetCVar,k)
@@ -374,16 +390,21 @@ end
 local function cset(k,v)
     if not outOfCombat() or type(v)~="string" then return false end
     local native
-    if not ordinary(C_CVar) then return false,false end
-    if C_CVar~=nil then
-        if type(C_CVar)~="table" then return false,false end
-        local ok,value=pcall(function()return C_CVar.SetCVar end)
+    local provider=C_CVar
+    if not ordinary(provider) then return false,false end
+    if provider~=nil then
+        if type(provider)~="table" then return false,false end
+        local ok,value=pcall(function()return provider.SetCVar end)
         if not ok or not ordinary(value) or value~=nil and type(value)~="function" then return false,false end
         native=value
     end
     local current=type(native)=="function"
     local f=current and native or SetCVar
-    if not ordinary(f) or type(f)~="function" then return false,false end
+    if not ordinary(f) or type(f)~="function" or not hasInputStyle(0) or not outOfCombat()
+        or not ordinary(C_CVar) or not rawequal(C_CVar,provider) then return false,false end
+    local nowSetter
+    if current then nowSetter=skillField(provider,"SetCVar") else nowSetter=SetCVar end
+    if not ordinary(nowSetter) or not rawequal(nowSetter,f) then return false,false end
     changing=true
     local ok,result=pcall(f,k,v)
     changing=false
@@ -444,7 +465,7 @@ local function cvarClamp(spec,actual)
 end
 local function restore()
     if not AT.db or type(AT.db.gathererCVarRestore)~="table" then started=false;observingNative=false;return true end
-    if not outOfCombat() or lueurLoaded() or isGamepad() then return false end
+    if not outOfCombat() or lueurLoaded() or not hasInputStyle(0) then return false end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
     local ledger=AT.db.gathererCVarRestore
     for _,spec in ipairs(cvars) do
@@ -468,7 +489,7 @@ local function nativeAvailable()
 end
 local function apply()
     if started then return true end
-    if not enabled() or not inWorld or not outOfCombat() or lueurLoaded() or isGamepad() then return false end
+    if not enabled() or not inWorld or not outOfCombat() or lueurLoaded() or hasInputStyle(1) then return false end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
     if not nativeAvailable() then
         sessionPaused=true
@@ -639,7 +660,7 @@ local function retryReadiness()
     return true
 end
 local function recoverNative()
-    if not outOfCombat() or changing or lueurLoaded() or isGamepad() then return end
+    if not outOfCombat() or changing or lueurLoaded() or not hasInputStyle(0) then return end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
     observeNativeChoices()
     if not initialRetry or activePlate then return end
@@ -2376,7 +2397,7 @@ local function evaluate()
     markerStage="inactive"
     markerRender.lane,markerRender.stage="none","not-attempted"
     markerRender.world,markerRender.relative,markerRender.screen="not-attempted","not-attempted","not-attempted"
-    if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then hide();return end
+    if not enabled() or not inWorld or sessionPaused or lueurLoaded() or hasInputStyle(1) then hide();return end
     local combat=read(InCombatLockdown)
     if type(combat)~="boolean" or not started and not combat then hide();return end
     if not hasGatheringInterest() then
@@ -2408,7 +2429,7 @@ local function tick(_,dt)
     elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt;reseedElapsed=reseedElapsed+dt
     pendingElapsed=pendingElapsed+dt
     if professionElapsed>=.5 then professionDirty=true end
-    if not enabled() or not inWorld or lueurLoaded() or isGamepad() then
+    if not enabled() or not inWorld or lueurLoaded() or hasInputStyle(1) then
         if censusWork then invalidateCensus() end
         hide(); if not enabled() then syncUpdate(false,false) end
         return
@@ -2598,7 +2619,7 @@ local function gathererDiagnostic()
     if not enabled() then stage="disabled"
     elseif lueurLoaded() then stage="paused-Lueur-loaded"
     elseif not inWorld then stage="outside-world"
-    elseif isGamepad() then stage="paused-gamepad"
+    elseif hasInputStyle(1) then stage="paused-gamepad"
     elseif sessionPaused then stage="waiting-native-provider"
     elseif not started then stage="waiting-Interact-settings"
     elseif not activePlate and stage=="marker-visible" then stage="marker-retired" end
@@ -2706,10 +2727,10 @@ function AT.InitGatherer()
                 seedVisibleObjects();evaluate()
             end
             return
-        elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_INTERFACE_STYLE_CHANGED" then AT.RefreshGatherer();return
+        elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_DEVICE_INTERFACE_TRANSITION" then AT.RefreshGatherer();return
         end
         if enabled() and not sessionPaused then evaluate() else hide() end
     end)
-    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","INPUT_INTERFACE_STYLE_CHANGED","CVAR_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED"}) do pcall(watch.RegisterEvent,watch,event) end
+    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","INPUT_DEVICE_INTERFACE_TRANSITION","CVAR_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED"}) do pcall(watch.RegisterEvent,watch,event) end
     AT.RefreshGatherer()
 end

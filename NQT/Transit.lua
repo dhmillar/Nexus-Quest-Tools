@@ -4039,7 +4039,7 @@ local function completePopup(s)
     s.popup,s.popupStamp=nil,nil
 end
 local function clearPopup(s)
-    if s then s.suspendedVisual=nil end
+    if s then s.suspendedVisual,s.displayInkOnly,s.displayInkConfirmed=nil,nil,nil end
     if s and (s.popup or s.popupPublished) then
         s.popup=nil;s.popupStamp=nil;s.popupPublished=nil
         safe(AT.UpdateTransitPopup,nil,s.jobID)
@@ -4280,7 +4280,7 @@ local function publicLeg(e)
 end
 local function publish(s,position,remainingWalkYards)
     if not sameOwner(s) then stop(s,"stale",false);return end
-    s.suspendedVisual=nil
+    s.suspendedVisual,s.displayInkOnly,s.displayInkConfirmed=nil,nil,nil
     local leg=s.result and s.result.legs[s.legIndex]
     if not leg then clearPopup(s);return end
     local later=leg
@@ -5476,13 +5476,59 @@ function AT.RequestTransitJourney(request,callback)
 end
 function AT.GetActiveTransitPopup()
     local s=active
-    if s and not s.suspendedVisual and sameOwner(s) then return s.popup end
+    if s and not s.suspendedVisual and not s.displayInkOnly and sameOwner(s) then return s.popup end
 end
 function AT.IsTransitPopupOwned()
     local s=active
     -- Private pause still suppresses legacy ferry/flight advisories.
     -- It supplies no active popup, position, or actionable control.
-    return s and s.suspendedVisual==true and sameActor(s) or AT.GetActiveTransitPopup()~=nil
+    return s and (s.suspendedVisual==true or s.displayInkOnly==true) and sameActor(s) or AT.GetActiveTransitPopup()~=nil
+end
+-- Display-only receipt for an already committed unarmed current
+-- same-chart fixed-lift walk. This grants no route, motion, boarding or
+-- arrival authority. An ordinary observation gap may withdraw its old
+-- estimates without destroying the exact owned dry walking job.
+function AT.CaptureFixedLiftApproachInk(routeKey,jobID,stand,pin)
+    local s=active
+    local r=s and s.result
+    local legs=r and r.legs
+    local walk=legs and legs[1]
+    local lift=legs and legs[2]
+    if not (s and s.routeKey==routeKey and s.jobID==jobID and r and r.fixedTransferVicinity==true
+        and r.liftVicinity==true and r.sameChartLift==true and r.approachOnly==true
+        and s.legIndex==1 and not s.armed and not s.suspendedVisual and walk and walk.kind=="walk"
+        and lift and lift.kind=="lift" and samePoint(walk.to,stand)
+        and samePoint(lift.from,stand) and samePoint(lift.walkStand,stand)
+        and samePoint(s.request.goal,pin) and type(s.fixedTransferSourceCurrent)=="function"
+        and sameOwner(s)) then return end
+    local goal,board,land=copyPoint(pin),copyPoint(stand),copyPoint(lift.arrivalStand)
+    local key,source=lift.edgeKey,s.fixedTransferSourceCurrent
+    local hidePopup=AT.SuspendTransitPopup
+    if not ordinary(hidePopup) or type(hidePopup)~="function" then return end
+    local function identity()
+        return active==s and s.result==r and r.legs==legs and legs[1]==walk and legs[2]==lift
+            and s.routeKey==routeKey and s.jobID==jobID and s.legIndex==1 and not s.armed
+            and not s.suspendedVisual and r.fixedTransferVicinity==true and r.sameChartLift==true
+            and r.liftVicinity==true and r.approachOnly==true
+            and walk.kind=="walk" and lift.kind=="lift" and lift.edgeKey==key
+            and samePoint(s.request.goal,goal) and samePoint(walk.to,board)
+            and samePoint(lift.from,board) and samePoint(lift.walkStand,board)
+            and samePoint(lift.to,land) and samePoint(lift.arrivalStand,land)
+            and s.fixedTransferSourceCurrent==source and AT.SuspendTransitPopup==hidePopup
+    end
+    local function current() return identity() and sameOwner(s) and identity() end
+    if not current() then return end
+    local function mute()
+        if not current() then return false end
+        if s.displayInkOnly then return s.displayInkConfirmed==true end
+        s.displayInkOnly=true
+        s.popupStamp=nil
+        local hidden=not s.popup or safe(hidePopup,routeKey,jobID,s.popup.legKey)==true
+        if not current() then return false end
+        s.displayInkConfirmed=hidden==true
+        return s.displayInkConfirmed
+    end
+    return current,mute
 end
 function AT.GetTransitWalkingGoal(routeKey,jobID)
     local s=active

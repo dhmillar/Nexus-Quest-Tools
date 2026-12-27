@@ -448,7 +448,10 @@ function AT.WakeVerifiedSameChartLift(id,source,status,generic,remaining)
     if existing and existing.sameChartLiftWake then
         if activeOwner(existing,false) and ownerEpoch==epoch then
             AT.UpdateIntegratedTransit(id,source,remaining,status,nil)
-            return true
+            -- The second receipt controls first-ink admission only. A
+            -- completed negative still belongs to this coordinator, but
+            -- may no longer defer a safe ordinary approximation.
+            return true,active==existing and (not existing.evaluated or existing.recommended==true)
         end
         return false
     end
@@ -482,7 +485,8 @@ function AT.WakeVerifiedSameChartLift(id,source,status,generic,remaining)
     if not current() then return false end
     AT.UpdateIntegratedTransit(id,source,remaining,status,nil,
         {epoch=epoch,owner=owner,origin=p,goal=goal,key=key,current=current})
-    return active~=nil and active.sameChartLiftWake==true and active.id==id and active.source==source or false
+    local accepted=active~=nil and active.sameChartLiftWake==true and active.id==id and active.source==source
+    return accepted or false,accepted and (not active.evaluated or active.recommended==true) or false
 end
 -- Same-chart manual lifts do not necessarily emit a map-change event.
 -- Reuse an existing full route pulse to observe the exact verified
