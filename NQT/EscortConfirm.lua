@@ -33,6 +33,19 @@ local function grouped()
     if group==true then return true end
     local raid=read(IsInRaid)
     if raid==true then return true end
+    local home,instance=LE_PARTY_CATEGORY_HOME,LE_PARTY_CATEGORY_INSTANCE
+    local function category(v)
+        return ordinary(v) and type(v)=="number" and v>=0 and v%1==0
+    end
+    if category(home) and category(instance) and home~=instance then
+        -- The explicit home and instance channels can still resolve a
+        -- genuine group when the default/active category has not settled.
+        local hg,hr=read(IsInGroup,home),read(IsInRaid,home)
+        local ig,ir=read(IsInGroup,instance),read(IsInRaid,instance)
+        if hg==true or hr==true or ig==true or ir==true then return true end
+        if group==false and raid==false and hg==false and hr==false and ig==false and ir==false then return false end
+        return
+    end
     if group==false and raid==false then return false end
 end
 local function qid(v)
@@ -104,8 +117,24 @@ local function manualOffer(id)
     return true
 end
 local function safeButton(b)
-    return b and method(b,"IsForbidden")==false and method(b,"IsProtected")==false
-        and type(b.GetScript)=="function" and type(b.SetScript)=="function"
+    if not ordinary(b) or not b or method(b,"IsForbidden")~=false or method(b,"IsProtected")~=false then return false end
+    local ok,get,set,can=pcall(function()return b.GetScript,b.SetScript,b.CanChangeProtectedState end)
+    if not ok or not ordinary(get) or not ordinary(set) or not ordinary(can)
+        or type(get)~="function" or type(set)~="function" then return false end
+    if can~=nil and (type(can)~="function" or read(can,b)~=true) then return false end
+    return true
+end
+local function stockScript(b)
+    if not safeButton(b) then return nil,false end
+    local ok,current=pcall(function()return b:GetScript("OnClick")end)
+    if not ok or not ordinary(current) then return nil,false end
+    return current,true
+end
+local function lateStock()
+    if read(InCombatLockdown)~=false then return false end
+    local current,readable=stockScript(QuestFrameAcceptButton)
+    return readable and (current==nil or (ordinary(QuestDetailAcceptButton_OnClick)
+        and type(QuestDetailAcceptButton_OnClick)=="function" and current==QuestDetailAcceptButton_OnClick))
 end
 -- Passive offer notice is independent of native Accept script ownership.
 -- It is advisory only: never accepts/declines, and does not touch the native
@@ -183,9 +212,13 @@ local function checkOfferWarning()
     local ok,id=pcall(GetQuestID)
     if not ok or not ordinary(id) then return end
     if not qid(id) then
-        -- Only a visible manual offer with ordinary empty ID can be re-read.
-        -- No guessing ID from prose, hidden dialog, denied value or timer.
-        if id~=nil and id~=0 or not sameOffer(r) or detail()~=true or read(QuestGetAutoAccept)~=false then return end
+        -- An ordinary empty ID at QUEST_DETAIL may precede native OnShow.
+        -- For a positively grouped offer allow its same ordinary hidden
+        -- panel one bounded read, requiring exact visible title/objective
+        -- and positive current manual identity before any advisory.
+        local shown=detail()
+        if id~=nil and id~=0 or not sameOffer(r) or (shown~=true and not (shown==false and grouped()==true))
+            or read(QuestGetAutoAccept)~=false then return end
         local title,objective=read(GetTitleText),read(GetObjectiveText)
         local now=read(GetTime)
         if type(title)~="string" or title=="" or type(objective)~="string" or objective==""
@@ -201,16 +234,19 @@ local function checkOfferWarning()
                 or not sameOffer(r) then return end
             local current=read(GetQuestID)
             if not qid(current) or not manualOffer(current) or not sameOffer(r) then return end
-            passiveOfferWarning(current)
+            if grouped()==true and lateStock() and sameOffer(r) then AT.RefreshEscortConfirm() end
+            if sameOffer(r) then passiveOfferWarning(current) end
         end)
         arming=false
         armed=success and ordinary(result) and result~=false
         return
     end
-    if passiveOfferWarning(id) then return end
+    if passiveOfferWarning(id) and not (grouped()==true and lateStock() and sameOffer(r)) then return end
     -- Detail visibility and ordinary native manual-offer data can settle
-    -- later than the first frame. Bounded read-only retry; a newer offer
-    -- or close/accept event cancels all remaining work.
+    -- later than the first frame. Bounded read-only reconciliation of the
+    -- same exact offer; if the ordinary stock handler appears meanwhile,
+    -- use the existing narrow guarded installer. Never forward a click.
+    -- A newer offer or close/accept event cancels all remaining work.
     if C_Timer and type(C_Timer.After)=="function" then
         local attempt=0
         local delays={0,.10,.25}
@@ -218,7 +254,9 @@ local function checkOfferWarning()
             if serial~=offerSerial or not enabled() or not sameOffer(r) then return end
             local current=read(GetQuestID)
             if qid(current) and current~=id then return end
-            if qid(current) and passiveOfferWarning(id) then return end
+            if qid(current) and grouped()==true and manualOffer(id) and sameOffer(r) and lateStock() then AT.RefreshEscortConfirm() end
+            if not sameOffer(r) then return end
+            if qid(current) and passiveOfferWarning(id) and not (grouped()==true and lateStock()) then return end
             attempt=attempt+1
             if delays[attempt] then pcall(C_Timer.After,delays[attempt],retry) end
         end
@@ -323,11 +361,11 @@ function AT.RefreshEscortConfirm()
     if read(InCombatLockdown)~=false then return end
     local b=QuestFrameAcceptButton
     if not safeButton(b) then return end
-    local current=method(b,"GetScript","OnClick")
-    if current==wrapper then return end
+    local current,readable=stockScript(b)
+    if not readable or current==nil or current==wrapper then return end
     -- Do not replace a handler installed by another addon, or taint a
     -- protected button. Native stock function is the only owned entry point.
-    if current~=QuestDetailAcceptButton_OnClick or type(current)~="function" then
+    if not ordinary(QuestDetailAcceptButton_OnClick) or current~=QuestDetailAcceptButton_OnClick or type(current)~="function" then
         if not notified then notified=true;say("Escort confirmation cannot guard a modified quest Accept button. Disable conflicting quest auto-accept addons.") end
         return
     end

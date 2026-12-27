@@ -363,10 +363,21 @@ local function outOfCombat() return read(InCombatLockdown)==false end
 local function enabled()
     return AT.db and AT.db.enabled~=false and AT.db.gathererEnabled==true
 end
-local function lueurLoaded()
-    local f=C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
-    return read(f,"Lueur")==true
+-- Current C_AddOns.IsAddOnLoaded returns ordinary loaded-or-loading
+-- first. Unknown or refused is not authority to acquire/restore CVars.
+local function lueurState()
+    local api=C_AddOns
+    if not ordinary(api) then return nil end
+    local f
+    if api~=nil then f=skillField(api,"IsAddOnLoaded") else f=IsAddOnLoaded end
+    if not ordinary(f) or type(f)~="function" then return nil end
+    local v=read(f,"Lueur")
+    if not ordinary(C_AddOns) or not rawequal(C_AddOns,api) then return nil end
+    local now;if api~=nil then now=skillField(api,"IsAddOnLoaded") else now=IsAddOnLoaded end
+    if not ordinary(now) or not rawequal(now,f) then return nil end
+    if type(v)=="boolean" then return v end
 end
+local function lueurConflict()return lueurState()~=false end
 -- Forever 71619 exposes two ordinary input styles, Mkb=0 and
 -- Gamepad=1. An absent/denied/opaque style grants no native CVar write
 -- authority. It is not itself evidence that an existing marker is invalid.
@@ -413,6 +424,9 @@ local function cset(k,v,gate)
     if current then nowSetter=skillField(provider,"SetCVar") else nowSetter=SetCVar end
     if not ordinary(nowSetter) or not rawequal(nowSetter,f) then return false,false end
     if gate and not gate() then return false,false end
+    if lueurConflict() or not ordinary(C_CVar) or not rawequal(C_CVar,provider) or not outOfCombat() then return false,false end
+    if current then nowSetter=skillField(provider,"SetCVar") else nowSetter=SetCVar end
+    if not ordinary(nowSetter) or not rawequal(nowSetter,f) then return false,false end
     changing=true
     local ok,result=pcall(f,k,v)
     changing=false
@@ -577,13 +591,15 @@ local function cvarClamp(spec,actual)
 end
 local function restore()
     if not AT.db or type(AT.db.gathererCVarRestore)~="table" then started=false;observingNative=false;return true end
-    if not outOfCombat() or lueurLoaded() or not hasInputStyle(0) then return false end
+    if not outOfCombat() or lueurConflict() or not hasInputStyle(0) then return false end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
     local ledger=AT.db.gathererCVarRestore
     for _,spec in ipairs(cvars) do
+        if lueurConflict() then return false end
         local k=spec[1]; local row=ledger[k]
         if type(row)=="table" and type(row.original)=="string" and type(row.applied)=="string" then
             local curr=cget(k)
+            if lueurConflict() then return false end
             if nativePreference(spec) or not (sameValue(row.applied,spec[2]) or not spec.retired and cvarClamp(spec,row.applied)) then ledger[k]=nil
             elseif curr and not sameValue(curr,row.applied) then
                 -- An original-value reversion is indistinguishable from a
@@ -601,7 +617,7 @@ local function nativeAvailable()
 end
 local function apply()
     if started then return true end
-    if not enabled() or not inWorld or not outOfCombat() or lueurLoaded() or hasInputStyle(1) then return false end
+    if not enabled() or not inWorld or not outOfCombat() or lueurConflict() or hasInputStyle(1) then return false end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return false end
     if not nativeAvailable() then
         sessionPaused=true
@@ -611,6 +627,7 @@ local function apply()
     sessionPaused=false;pausedNotice=false
     cvarNotes={}
     local restored=restore()
+    if lueurConflict() then return false end
     local ledger=AT.db.gathererCVarRestore
     if not restored then
         local essentialPending=false
@@ -636,6 +653,7 @@ local function apply()
     local plan={}
     retryBaseline=retryBaseline or {}
     for _,spec in ipairs(cvars) do
+        if lueurConflict() then return false end
         local k=spec[1]
         if spec.retired then
             if not cvarNotes[k] then cvarNote(spec,"not-managed",cget(k),true) end
@@ -643,6 +661,7 @@ local function apply()
             cvarNote(spec,"native-choice",cget(k),true)
         elseif not cvars.skipped(spec) then
             local current=cget(k)
+            if lueurConflict() then return false end
             if k=="SoftTargetInteract" and sameValue(current,"0") then
                 preservePreference(spec,current)
             elseif not current then
@@ -664,11 +683,13 @@ local function apply()
     end
     AT.db.gathererCVarRestore=type(ledger)=="table" and ledger or {}
     for _,row in ipairs(plan) do
+        if lueurConflict() then return false end
         local spec,original=row[1],row[2]
         local k,desired=spec[1],spec[2]
         -- A setter can synchronously deliver another addon's CVar change.
         -- Re-read the actual ordinary baseline before acquiring this key.
         local current=cget(k)
+        if lueurConflict() then return false end
         local applied,accepted,actual
         if nativePreference(spec) then
             cvarNote(spec,"native-choice",current,true)
@@ -682,6 +703,7 @@ local function apply()
             if current then preservePreference(spec,current);applied=true
             else cvarNote(spec,spec.optional and "optional-changed" or "essential-changed",current,spec.optional) end
         end
+        local externalConflict=lueurConflict()
         if accepted and (applied or cvarClamp(spec,actual)) and not nativePreference(spec) then
             -- Exact accepted ordinary readback is the lease, including
             -- a lower engine-bounded numeric range. A native no-op never
@@ -690,6 +712,7 @@ local function apply()
                 AT.db.gathererCVarRestore[k]={original=original,applied=actual}
             end
             cvarNote(spec,applied and "owned" or "native-clamped",actual,not applied and sameValue(original,actual))
+        elseif externalConflict then return false
         elseif not applied then
             if actual and not sameValue(actual,original) and not cvarDesired(spec,actual) then
                 preservePreference(spec,actual)
@@ -706,6 +729,7 @@ local function apply()
             -- The optional key was not acquired. Keep successfully owned
             -- essentials, rather than sweeping away the object provider.
         end
+        if externalConflict then return false end
     end
     started=true;observingNative=false;initialRetry=false
     for _,spec in ipairs(cvars)do if nativePreference(spec) then observingNative=true;break end end
@@ -716,7 +740,7 @@ end
 -- Detect it both on the ordinary native event and on the existing
 -- bounded readback, including the observation-only state.
 local function observeNativeChoices(eventName)
-    if not AT.db or changing then return end
+    if not AT.db or changing or lueurConflict() then return end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
     local key=ordinary(eventName) and type(eventName)=="string" and string.lower(eventName) or nil
     if eventName~=nil and not key then return end
@@ -773,7 +797,7 @@ local function retryReadiness()
     return true
 end
 local function recoverNative()
-    if not outOfCombat() or changing or lueurLoaded() or not hasInputStyle(0) then return end
+    if not outOfCombat() or changing or lueurConflict() or not hasInputStyle(0) then return end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
     observeNativeChoices()
     if not initialRetry or activePlate then return end
@@ -1531,7 +1555,7 @@ end
 -- Direct target lifecycle: one reusable owned child, only on the ordinary
 -- game-object nameplate that the native client currently exposes. This is
 -- Lueur's direct target/Attach/Release model, with explicit safe receipts.
-local world={units={},count=0,serial=0,stage="idle",direct=false}
+local world={units={},count=0,serial=0,focusEpoch=0,unitEpoch=0,stage="idle",direct=false}
 local function host(p)
     if not ownedObject(p) or method(p,"IsForbidden")~=false or not plateAccess(p,true)
         or method(p,"IsProtected")~=false or method(p,"IsAnchoringSecret")~=false
@@ -1554,6 +1578,19 @@ local function fingerprint(u)
     if not ok or not ordinaryBit or is~=true or g~=nil and not objectID(g) then return nil,false end
     local name,nameOK=identityValue(UnitName,u)
     if not nameOK or name~=nil and type(name)~="string" then return nil,false end
+    return g,true,name
+end
+-- Native SoftTargetExists can report an ordinary unit receipt before
+-- the soft alias's object bit becomes true. Only a different, positively
+-- native nameplate object token with the same ordinary GameObject GUID
+-- and positive native alias match may render that current object.
+local function coldAliasFingerprint(u)
+    local bit,bitOK=identityValue(UnitIsGameObject,u)
+    if not bitOK or bit~=true and bit~=false and bit~=nil then return nil,false end
+    if bit~=true and read(UnitExists,u)~=true then return nil,false end
+    local g,gOK=identityValue(UnitGUID,u)
+    local name,nameOK=identityValue(UnitName,u)
+    if not gOK or not objectID(g) or not nameOK or name~=nil and type(name)~="string" then return nil,false end
     return g,true,name
 end
 local function nativeTokenOf(p)
@@ -1593,9 +1630,10 @@ local function nativeCenter(p,screen)
     return true,x,y
 end
 local function matchingGUID(x,y) return x and y and x==y end
-local function sameObjectAlias(a,b,g,tg)
+local function sameObjectAlias(a,b,g,tg,cold)
     if type(UnitIsUnit)~="function" then return false end
     local ok,v=pcall(UnitIsUnit,a,b)
+    if cold then return ok and ordinary(v) and v==true and matchingGUID(g,tg) end
     return ok and ordinary(v) and type(v)=="boolean" and (v==true or matchingGUID(g,tg))
 end
 local function exactToken(api,get,p,alias,g,token)
@@ -1612,33 +1650,34 @@ local function exactToken(api,get,p,alias,g,token)
     return true
 end
 local function current(r,full)
-    if read(InCombatLockdown)~=r.combat or not enabled() or not inWorld or lueurLoaded() or hasInputStyle(1)
+    if read(InCombatLockdown)~=r.combat or not enabled() or not inWorld or hasInputStyle(1)
         or r.serial~=world.serial then return false end
     local yes,a=host(r.plate)
     if not yes or a==0 and (r.combat or not r.direct or r.alias~=SOFT or read(UnitIsInInteractRange,r.alias)~=true) then return false end
-    local g,ok,name=fingerprint(r.alias)
+    local g,ok,name=(r.coldAlias and coldAliasFingerprint or fingerprint)(r.alias)
     if not ok or g~=r.guid or name~=r.name then return false end
     local p,ordinaryLookup=inquiry(r.api,r.get,r.direct and r.alias or r.unit)
     if not ordinaryLookup or p~=r.plate then return false end
     if not r.direct then
+        if world.unitsOverflow or r.unitEpoch~=world.unitEpoch then return false end
         local aliasPlate,aliasOK=inquiry(r.api,r.get,r.alias)
         if not aliasOK or aliasPlate~=nil and aliasPlate~=r.plate then return false end
         local tg,tok=fingerprint(r.unit)
         if not tok or tg~=r.tokenGUID then return false end
-        if not sameObjectAlias(r.alias,r.unit,g,tg) then return false end
+        if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias) then return false end
     end
     if full then
         local tok,tokenOK=nativeTokenOf(r.plate)
         if not tokenOK or tok~=r.nativeToken or not exactToken(r.api,r.get,r.plate,r.alias,g,tok)
             or not nativeCenter(r.plate,r.combat or r.screen) or not host(r.plate) then return false end
-        local post,postOK,postName=fingerprint(r.alias)
+        local post,postOK,postName=(r.coldAlias and coldAliasFingerprint or fingerprint)(r.alias)
         local mapped,mappedOK=inquiry(r.api,r.get,r.direct and r.alias or r.unit)
         if not postOK or post~=r.guid or postName~=r.name or not mappedOK or mapped~=r.plate then return false end
     end
     return r.serial==world.serial and ordinary(C_NamePlate) and rawequal(C_NamePlate,r.api)
         and rawequal(skillField(r.api,"GetNamePlateForUnit"),r.get)
 end
-local function newReceipt(api,get,alias,u,p,g,name,direct,tg)
+local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias)
     local retired=world.retired
     if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then return end
     local combat=read(InCombatLockdown);if type(combat)~="boolean" then return end
@@ -1646,42 +1685,57 @@ local function newReceipt(api,get,alias,u,p,g,name,direct,tg)
     if not yes or a==0 and (combat or not direct or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
     local token,tokenOK=nativeTokenOf(p)
     if not tokenOK or not exactToken(api,get,p,alias,g,token) or not nativeCenter(p,combat) then return end
-    local r={api=api,get=get,alias=alias,unit=u,plate=p,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat}
+    local r={api=api,get=get,alias=alias,unit=u,plate=p,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias}
     if current(r,true) then return r end
 end
 local function resolve()
     local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
     if type(get)~="function" then return nil,"native-provider-unavailable" end
-    local alias=SOFT
+    local alias=SOFT;local coldAlias=false
     local object,ok=identityValue(UnitIsGameObject,alias)
     if not ok then return nil,"native-focus-unreadable" end
     if object~=true then
-        if (object==nil or object==false) and read(UnitExists,alias)==false
+        local exists=(object==nil or object==false) and read(UnitExists,alias)
+        if exists==true then coldAlias=true
+        elseif exists==false and (object==nil or object==false)
             and read(UnitIsGameObject,"mouseover")==true and read(UnitIsInInteractRange,"mouseover")==true then alias="mouseover"
         else return nil,"no-native-object" end
     end
-    local g,gOK,name=fingerprint(alias)
+    local g,gOK,name=(coldAlias and coldAliasFingerprint or fingerprint)(alias)
     if not gOK then return nil,"native-object-identity-unreadable" end
     local p,pOK=inquiry(api,get,alias)
     if not pOK then return nil,"native-host-unreadable" end
     if p then
+        if coldAlias then return nil,"native-alias-object-pending" end
         local retired=world.retired
         if retired and retired.plate==p and (retired.guid==nil or g==retired.guid) then return nil,"native-host-retired" end
         local r=newReceipt(api,get,alias,alias,p,g,name,true)
-        if r then if alias==SOFT then world.direct=true end;return r end
+        if r then if alias==SOFT then world.direct={guid=g,focusEpoch=world.focusEpoch,direct=true} end;return r end
         return nil,"native-host-unavailable"
     end
     -- Lueur's event-token fallback, but only for the positively same soft
     -- object, never the first unrelated visible gathering object. No full
     -- GetNamePlates census or hidden object coordinates.
-    if alias~=SOFT or world.direct then return nil,"native-host-pending" end
+    -- A positive direct host is a receipt for that native focus, not
+    -- for the entire login. A later actual focus event with a different
+    -- ordinary positive GameObject GUID may use the same exact fresh
+    -- event-token proof as startup. Same/unknown focus stays conservative.
+    local prior=world.direct
+    if alias~=SOFT or world.unitsOverflow then return nil,"native-host-pending" end
+    if prior then
+        if prior.direct then
+            if world.focusEpoch<=prior.focusEpoch or not g or g==prior.guid then return nil,"native-host-pending" end
+        elseif prior.guid and prior.guid~=g and (world.focusEpoch<=prior.focusEpoch or not g) then
+            return nil,"native-host-pending"
+        end
+    end
     local found
     for u in pairs(world.units)do
         local tg,tok=fingerprint(u)
-        if tok and sameObjectAlias(alias,u,g,tg) and (not g or not tg or g==tg) then
+        if tok and sameObjectAlias(alias,u,g,tg,coldAlias) and (not g or not tg or g==tg) then
             local mapped,positive=inquiry(api,get,u)
             if positive and mapped then
-                local r=newReceipt(api,get,alias,u,mapped,g,name,false,tg)
+                local r=newReceipt(api,get,alias,u,mapped,g,name,false,tg,coldAlias)
                 if r then
                     if found and found.plate~=r.plate then return nil,"native-host-ambiguous" end
                     found=r
@@ -1689,6 +1743,7 @@ local function resolve()
             end
         end
     end
+    if found then world.direct={guid=g,focusEpoch=world.focusEpoch,direct=false} end
     return found,found and nil or "native-host-pending"
 end
 local combatMarker
@@ -1822,10 +1877,11 @@ local function present(r,k)
     world.stage="marker-visible"
 end
 local function evaluate()
-    if not enabled() or not inWorld or sessionPaused or lueurLoaded() or hasInputStyle(1)
+    local external=lueurConflict()
+    if not enabled() or not inWorld or sessionPaused and not external or hasInputStyle(1)
         then hide();world.stage="paused";return end
     local combat=read(InCombatLockdown)
-    if type(combat)~="boolean" or not combat and not started then hide();world.stage="paused";return end
+    if type(combat)~="boolean" or not combat and not started and not external then hide();world.stage="paused";return end
     if not hasGatheringInterest() then hide();world.stage="no-enabled-category";return end
     local r,why=world.receipt
     if not r or not current(r,true) then r,why=resolve() end
@@ -1843,23 +1899,26 @@ local function evaluate()
     present(r,k)
 end
 local function tick(_,dt)
-    if not enabled() or not inWorld or lueurLoaded() or hasInputStyle(1) then
+    if not enabled() or not inWorld or hasInputStyle(1) then
         hide();if not enabled() then syncUpdate(false,false) end;return
     end
     elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt
     if professionElapsed>=.5 then professionDirty=true end
     if cvarElapsed>=.5 then
-        cvarElapsed=0;retryReadiness()
-        if sessionPaused and nativeAvailable() then sessionPaused=false end
-        if not started then if outOfCombat() then apply() end else recoverNative() end
-        if cvars.objectOpted() or cvars.objectAttempted then cvars.objectFeed() end
+        cvarElapsed=0
+        if not lueurConflict() then
+            retryReadiness()
+            if sessionPaused and nativeAvailable() then sessionPaused=false end
+            if not started then if outOfCombat() then apply() end else recoverNative() end
+            if cvars.objectOpted() or cvars.objectAttempted then cvars.objectFeed() end
+        end
     end
     if elapsed>=.12 then elapsed=0;evaluate() end
     if world.receipt and world.activeRoot then
         local r,m=world.receipt,world.activeRoot
         local parent=(r.combat or r.screen) and UIParent or r.plate
         local valid
-        if r.combat or r.screen then valid=current(r,false)
+        if r.combat or r.screen or r.coldAlias then valid=current(r,false)
         else
             local yes,a=host(r.plate)
             valid=yes and (a>0 or r.direct and r.alias==SOFT and read(UnitIsInInteractRange,r.alias)==true)
@@ -1909,7 +1968,7 @@ syncUpdate=function(wanted,force)
             if not armed then premature=true;return end
             if updateState.token~=token then return end
             updateState.token=nil
-            if enabled() and inWorld and not lueurLoaded() then syncUpdate(true,false) end
+            if enabled() and inWorld then syncUpdate(true,false) end
         end)
         armed=scheduled and ordinary(result) and result~=false and not premature
         if not armed then updateState.token=nil end
@@ -1963,13 +2022,13 @@ function AT.RefreshGatherer(reset)
         cursorIDAttempts,cursorIDRetryAt=0,0;probeRetryAt=nil
     end
     hide()
-    if not enabled() then world.units={};world.count=0;world.direct=false;world.retired=nil;syncUpdate(false,reset==true);restore();return end
-    if lueurLoaded() then
-        syncUpdate(false,reset==true)
-        if reset then notify("Gatherer is paused while Lueur is loaded. Disable Lueur in AddOns and restart WoW to prevent duplicate markers.") end
-        return
-    end
+    if not enabled() then world.units={};world.count=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil;syncUpdate(false,reset==true);restore();return end
     syncUpdate(true,reset==true)
+    if lueurConflict() then
+        -- Use only the native host already exposed. No foreign effect
+        -- inspection, icon masking, setting ownership or native CVar write.
+        evaluate();return
+    end
     if sessionPaused and nativeAvailable() then sessionPaused=false end
     retryReadiness()
     if not sessionPaused then
@@ -1980,8 +2039,7 @@ function AT.RefreshGatherer(reset)
 end
 local function gathererDiagnostic()
     local key=AT.GetGathererStyle()
-    local mode=not enabled() and "disabled" or lueurLoaded() and "paused-Lueur-loaded"
-        or not inWorld and "outside-world" or world.stage
+    local mode=not enabled() and "disabled" or not inWorld and "outside-world" or world.stage
     local preview=livePreview and livePreview.art and livePreview.art[key]
     local m=world.activeRoot or marker
     local art=m and m.art and m.art[key]
@@ -1992,6 +2050,7 @@ local function gathererDiagnostic()
         key,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),showState(preview),mode,showState(art),
         learnedGathering.herbEvidence or "unchecked",learnedGathering.oreEvidence or "unchecked",
         cget("SoftTargetInteract") or "unreadable",cget("SoftTargetIconGameObject") or "unreadable",cvars.objectOpted() and "on" or "off")
+    if lueurConflict() then msg=msg.." (Lueur loaded/unknown; existing native feed only)" end
     if AT.Say then AT.Say(msg) elseif print then print(msg) end
 end
 function AT.InitGatherer()
@@ -2005,28 +2064,45 @@ function AT.InitGatherer()
             return
         elseif event=="PLAYER_LOGOUT" then clearUpdateRetry();hide();restore();return
         elseif event=="PLAYER_LEAVING_WORLD" then
-            world.serial=world.serial+1;world.units={};world.count=0;world.direct=false;world.retired=nil
+            world.serial=world.serial+1;world.units={};world.count=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
             inWorld=false;clearUpdateRetry();hide();return
         elseif event=="PLAYER_ENTERING_WORLD" then
-            inWorld=true;world.serial=world.serial+1;world.units={};world.count=0;world.direct=false;world.retired=nil
+            inWorld=true;world.serial=world.serial+1;world.units={};world.count=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
             AT.RefreshGatherer();return
         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_DEVICE_INTERFACE_TRANSITION" then AT.RefreshGatherer();return
         elseif event=="PLAYER_REGEN_DISABLED" then world.serial=world.serial+1;hide();evaluate();return
         elseif event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then professionDirty=true
         elseif event=="PLAYER_SOFT_INTERACT_CHANGED" then
             -- No payload GUID use; native current object/host is re-read.
-            world.serial=world.serial+1;hide()
+            world.focusEpoch=world.focusEpoch+1;world.serial=world.serial+1;hide()
         elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
-            if read(UnitIsGameObject,unit)==true then
+            local object,objectOK=identityValue(UnitIsGameObject,unit)
+            if objectOK and object==true then
                 local retired=world.retired
                 if retired and retired.token==unit then
                     local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
                     if type(get)=="function" and read(get,unit,false)==retired.plate then world.retired=nil end
                 end
-                if world.count<128 and not world.units[unit] then world.units[unit]=true;world.count=world.count+1 end
-            else return end
+                world.unitEpoch=world.unitEpoch+1
+                if not world.units[unit] then
+                    if world.count<128 then world.units[unit]=true;world.count=world.count+1
+                    else world.unitsOverflow=true end
+                end
+            else
+                -- A tracked native fallback token can be pooled into a
+                -- non-object before the soft alias catches up. Retire
+                -- only our exact old own-art receipt on that event; no
+                -- native mutation and no guessed new identity.
+                if world.units[unit] then world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1 end
+                local r=world.receipt
+                if r and (r.unit==unit or r.nativeToken==unit) then
+                    if objectOK and object==false then world.retired={plate=r.plate,token=unit,guid=r.guid} end
+                    world.serial=world.serial+1;hide()
+                end
+                return
+            end
         elseif event=="NAME_PLATE_UNIT_REMOVED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
-            if world.units[unit] then world.units[unit]=nil;world.count=world.count-1 end
+            if world.units[unit] then world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1 end
             local r=world.receipt
             if r then
                 local exact=r.unit==unit or r.nativeToken==unit
@@ -2041,7 +2117,7 @@ function AT.InitGatherer()
             end
             return
         elseif event=="UPDATE_MOUSEOVER_UNIT" then
-            if updateReceipt(true) or not enabled() or not inWorld or sessionPaused or lueurLoaded() or hasInputStyle(1)
+            if updateReceipt(true) or not enabled() or not inWorld or sessionPaused and not lueurConflict() or hasInputStyle(1)
                 or not hasGatheringInterest() or read(UnitIsGameObject,"mouseover")~=true
                 or read(UnitIsInInteractRange,"mouseover")~=true then return end
             local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
@@ -2049,7 +2125,7 @@ function AT.InitGatherer()
             local p,ok=inquiry(api,get,"mouseover");local g,gOK,name=fingerprint("mouseover")
             if not ok or not p or not gOK or not newReceipt(api,get,"mouseover","mouseover",p,g,name,true) then return end
         end
-        if enabled() and inWorld and not lueurLoaded() then
+        if enabled() and inWorld then
             local armed=syncUpdate(true,false)
             if event~="UPDATE_MOUSEOVER_UNIT" or armed then evaluate() end
         else hide() end

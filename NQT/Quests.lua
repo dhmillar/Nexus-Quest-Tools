@@ -2457,6 +2457,20 @@ local function run(early)
             runtime.autoAlternate,runtime.autoFallback=nil,nil
             local rank={quest=best,area=autoFocusArea,ready=bestTurnIn~=nil,
                 measured=finite(bestDist),owner=AT.char,settings=db}
+            -- A fresh numeric census is not a new native route owner.
+            -- Preserve only the renderer-only lineage through consecutive
+            -- positively measured unfinished censuses of the exact same
+            -- nearby focus. The renderer separately proves goal, body,
+            -- floor, provider and all current native owner identities.
+            if rank.measured and not rank.ready then
+                if rankOwner and sameFocus and runtime.autoRank==rankReceipt
+                    and rankReceipt.measured and not rankReceipt.ready
+                    and rankReceipt.quest==rank.quest and rankReceipt.area==rank.area
+                    and rankReceipt.owner==rank.owner and rankReceipt.settings==rank.settings then
+                    rank.inkLineage=rankReceipt.inkLineage
+                end
+                rank.inkLineage=rank.inkLineage or {}
+            end
             rank.chart=runtime.captureRankChart(rank,ctx,zoneRow,zoneReader)
             runtime.autoRank=rank
         end
@@ -2699,6 +2713,7 @@ function AT.CaptureRetainedQuestInkOwner(id,source,map)
     if source~="nearby" and source~="watched" then return end
     local db,char,log,maps,stock=AT.db,AT.char,Q,M,S
     local rank=source=="nearby" and runtime.autoRank or nil
+    local lineage=rank and rank.inkLineage
     local guid,side=call(UnitGUID,"player"),call(UnitFactionGroup,"player")
     local active,kind=call(AT.GetQuestNavigationID)
     if not (validID(id) and validID(map) and active==id and kind==source
@@ -2731,7 +2746,7 @@ function AT.CaptureRetainedQuestInkOwner(id,source,map)
     if source=="watched" then
         if auto~=false or isTracked or stockID~=nil and stockID~=0 or n~=1 or watches[1]~=id or not finite(watchType) then return end
     else
-        if auto~=true or not rank or rank.quest~=id or rank.area~=map or not rank.measured or rank.ready
+        if auto~=true or not rank or type(lineage)~="table" or rank.quest~=id or rank.area~=map or not rank.measured or rank.ready
             or rank.owner~=char or rank.settings~=db or oldFocus~=id or oldArea~=map then return end
     end
     local function current()
@@ -2759,13 +2774,16 @@ function AT.CaptureRetainedQuestInkOwner(id,source,map)
         if not (got and ordinary(currentID) and currentID==stockID and call(tracking)==isTracked
             and known and ordinary(wt) and wt==watchType and call(count)==n) then return false end
         for i=1,n do if call(index,i)~=watches[i] then return false end end
+        local live=runtime.autoRank
         if source=="nearby" then
-            if not (runtime.autoRank==rank and focus==id and autoFocusArea==map and not focusTurnIn
-                and ownedWatch==oldWatch and ownedSuper==oldSuper and rank.quest==id and rank.area==map
-                and rank.owner==char and rank.settings==db and rank.measured and not rank.ready) then return false end
+            if not (live and rawequal(live.inkLineage,lineage) and focus==id and autoFocusArea==map and not focusTurnIn
+                and ownedWatch==oldWatch and ownedSuper==oldSuper and live.quest==id and live.area==map
+                and live.owner==char and live.settings==db and live.measured and not live.ready) then return false end
         elseif focus~=oldFocus or autoFocusArea~=oldArea or ownedWatch~=oldWatch or ownedSuper~=oldSuper then return false end
         return AT.db==db and AT.char==char and Q==log and M==maps and S==stock and call(held,id)==true
             and call(ready,id)==false and call(complete,id)==false
+            and (source~="nearby" or runtime.autoRank==live and focus==id and autoFocusArea==map
+                and ownedWatch==oldWatch and ownedSuper==oldSuper and not focusTurnIn)
     end
     if not current() then return end
     -- The nearby rank can deliberately withdraw its public navigation ID
@@ -2774,16 +2792,17 @@ function AT.CaptureRetainedQuestInkOwner(id,source,map)
     -- current. Separate receipt is renderer-only; never emit a navigation ID.
     if source=="nearby" then
         local function unmeasured()
+            local live=runtime.autoRank
             local gap=runtime.autoUnmeasured
             local now=call(GetTime)
-            if not (gap and gap.receipt==rank and finite(gap.at) and finite(now) and now>=gap.at
-                and current()) then return false end
+            if not (live and rawequal(live.inkLineage,lineage) and gap and gap.receipt==live
+                and finite(gap.at) and finite(now) and now>=gap.at and current()) then return false end
             local ok,q,kind=pcall(nav)
             local chart,raw=pcall(best,"player")
             return ok and ordinary(q) and ordinary(kind) and q==nil and kind==nil
                 and chart and ordinary(raw) and (raw==map or raw==nil and gap.chart==true)
                 and runtime.autoUnmeasured==gap
-                and runtime.autoRank==rank and focus==id and current()
+                and runtime.autoRank==live and focus==id and current() and runtime.autoRank==live
         end
         return current,unmeasured
     end

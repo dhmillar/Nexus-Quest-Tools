@@ -1116,7 +1116,7 @@ local function buildPanel()
     shellText(gather,"Adjust vertical position if needed.",300,controlY(-426),12,{.72,.68,.56})
     makeText(gather,"GameFontHighlightSmall",-466,"One native Interact target at a time, within about 15 yards.")
     makeText(gather,"GameFontDisableSmall",-487,"Does not gather automatically or draw over NPCs.")
-    makeText(gather,"GameFontDisableSmall",-508,"Disable Lueur before enabling Gatherer to avoid duplicate markers.")
+    makeText(gather,"GameFontDisableSmall",-508,"If Lueur is loaded, Gatherer uses the existing feed; both effects may appear.")
     makeText(finder,"GameFontHighlightSmall",-2,"Turn LFG filters on or off in General.")
     setupButton(finder,"Open Dungeon Finder Filters",226,22,-39,function()
         if AT.OpenDungeonFinderTools then AT.OpenDungeonFinderTools() end

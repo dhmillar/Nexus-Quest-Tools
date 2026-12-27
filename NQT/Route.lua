@@ -4966,7 +4966,10 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
             receipt.at=now
         end
     end
-    return providerCurrent()
+    local valid=providerCurrent()
+    if valid and d.headingProbe and published and not (chartGap or blankPosition or d.atomicPending or d.markerGap or ownerGap)
+        and finite(x) and finite(y) and finite(z) and finite(w) then return true,x,y,z,w end
+    return valid
 end
 
 -- Retain only the existing published ordinary dry route when stock XY
@@ -5405,7 +5408,7 @@ function watchedSwitch.ink.tryCommitted(quest)
     return false
 end
 
-function watchedSwitch.ink.freezeLast(p,quest,checkOnly,headingCurrent)
+function watchedSwitch.ink.freezeLast(p,quest,checkOnly,headingCurrent,headingPose)
     local function vectorXY(value)
         if ordinary(value) and value then return call(value.GetXY,value) end
     end
@@ -5415,9 +5418,12 @@ function watchedSwitch.ink.freezeLast(p,quest,checkOnly,headingCurrent)
     local goal=snap and snap.selected
     local data=p and p.minimapData
     local cave=path and path.caveLayered==true
+    local headingOrigin=headingPose and headingCurrent and headingPose.origin
+    if headingPose and not (headingCurrent and p.latestHeadingPose==headingPose and headingPose.receipt==t
+        and headingPose.path==path and headingOrigin==p.minimapOrigin and not cave) then return false end
     local function displayCurrent()
         if cave then return call(t.caveDisplayLease,path,quest,t.source,goal)==true end
-        return call(t.displayLease,path,quest,data.origin,goal)~=nil
+        return call(t.displayLease,path,quest,headingOrigin or data.origin,goal)~=nil
     end
     if not (t and data and snap and snap.quest==quest and t.quest==quest and scopeQuest==quest
         and t.source==selectionSource and p.status=="routed" and path==currentPath
@@ -5510,7 +5516,8 @@ function watchedSwitch.ink.freezeLast(p,quest,checkOnly,headingCurrent)
         -- If the current full pose has a usable local projection and is
         -- actually elsewhere, old pixels need a real new projection, not
         -- freezing at the prior player position.
-        if x~=t.x or y~=t.y or z~=t.z then
+        local prior=headingPose or t
+        if x~=prior.x or y~=prior.y or z~=prior.z then
             local mapped,chart,point=pcall(t.inverse,w,call(t.vector,x,y),p.map)
             if not mapped or not ordinary(chart) or not ordinary(point) then return watchedSwitch.diag.reject("freeze-current-projection-read") end
             if chart~=nil or point~=nil then return watchedSwitch.diag.reject("freeze-current-projection-available") end
@@ -5529,7 +5536,7 @@ function watchedSwitch.ink.freezeLast(p,quest,checkOnly,headingCurrent)
         if t.fixedLiftPin and (type(t.fixedLiftMute)~="function" or call(t.fixedLiftMute)~=true
             or painted~=p or currentPath~=path or not displayCurrent()) then return false end
         watchedSwitch.frozenInk=true
-        mapRoute,travelDetail,routeStatus=snap,nil,p.status
+        mapRoute,travelDetail,routeStatus=not headingPose and snap or nil,nil,p.status
     end
     return true
 end
@@ -5537,6 +5544,22 @@ end
 -- A successful ordinary nil from GetPlayerFacing is a documented native
 -- read outage. Freeze existing pixels only at their positively unchanged
 -- physical pose; do not invent an angle, move the line, or expose ETA.
+function watchedSwitch.ink.revokeLatestHeading(p)
+    if not (p and p.latestHeadingPose and painted==p) then return false end
+    local rotating=rotateEnabled()
+    if ordinary(rotating) and rotating==false then return false end
+    local ok,angle=pcall(GetPlayerFacing)
+    if ordinary(rotating) and rotating==true and ok and ordinary(angle) and finite(angle) then return false end
+    -- Current native angle cannot produce a new geometry, and the exact
+    -- last-render pose/owner/projection receipt was rejected. Do not let
+    -- the older generic 1.25s projection hold resurrect these pixels.
+    local goal=p.snapshot and p.snapshot.selected
+    if ordinary(goal) and type(goal)=="table" and finite(goal.map) and frac(goal.x,goal.y) and p.atomicInk then watchedSwitch.latestHeadingRevoked={quest=p.snapshot.quest,source=p.atomicInk.source,map=goal.map,x=goal.x,y=goal.y} end
+    p.latestHeadingPose,p.headingFrozen,p.minimapAt=nil,nil,nil
+    mapRoute,travelDetail=nil,nil
+    hide("latest-heading-receipt-revoked","current pose or projection incompatible")
+    return false
+end
 function watchedSwitch.ink.holdHeading(p,quest)
     local t=p and p.atomicInk
     if not (t and not t.fixedLiftPin and p.minimapRotating==true and painted==p and finite(quest)
@@ -5547,7 +5570,12 @@ function watchedSwitch.ink.holdHeading(p,quest)
         and rawequal(AT.GetBundledWalkingAPI,t.provider)
         and rawequal(GetMinimapShape,t.headingShape)
         and rawequal(Minimap.GetWidth,t.headingWidth) and rawequal(Minimap.GetHeight,t.headingHeight)
-        and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)) then return false end
+        and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)) then return watchedSwitch.ink.revokeLatestHeading(p) end
+    local latest=p.latestHeadingPose
+    if latest and not (latest.receipt==t and latest.path==p.snapshot.path and latest.origin==p.minimapOrigin
+        and latest.world==t.world and finite(latest.x) and finite(latest.y) and finite(latest.z)
+        and ordinary(latest.provider) and ordinary(AT.CheckPublishedDryWalk) and latest.provider==AT.CheckPublishedDryWalk) then latest=nil end
+    local pose=latest or t
     local function positive(identityOnly)
         local function identities()
             return painted==p and p.atomicInk==t and p.minimapRotating==true
@@ -5563,9 +5591,17 @@ function watchedSwitch.ink.holdHeading(p,quest)
                 and rawequal(C_CVar and C_CVar.GetCVarBool or GetCVarBool,t.rotationGetter)
                 and rawequal(C_Minimap and C_Minimap.IsRotateMinimapIgnored,t.rotationIgnored)
                 and rawequal(AT.GetBundledWalkingAPI,t.provider)
+                and (not latest or p.latestHeadingPose==latest and latest.receipt==t and latest.path==p.snapshot.path
+                    and latest.origin==p.minimapOrigin and ordinary(AT.CheckPublishedDryWalk) and latest.provider==AT.CheckPublishedDryWalk)
         end
         if not identities() then return false end
-        if identityOnly then return true end
+        if identityOnly then
+            if not latest then return true end
+            local chart=call(t.best,"player")
+            local ok,x,y,z,w=pcall(t.body,"player")
+            return finite(chart) and chart==p.map and ok and finite(x) and finite(y) and finite(z) and finite(w)
+                and x==pose.x and y==pose.y and z==pose.z and w==pose.world and identities()
+        end
         local ok,h=pcall(t.facing)
         if not ok or not ordinary(h) or h~=nil or not identities() then return false end
         local w_=call(t.headingWidth,Minimap)
@@ -5580,7 +5616,7 @@ function watchedSwitch.ink.holdHeading(p,quest)
         if uncertain or rotating~=true or not identities() or call(t.best,"player")~=p.map or not identities() then return false end
         local body,x,y,z,w=pcall(t.body,"player")
         if not (body and finite(x) and finite(y) and finite(z) and finite(w)
-            and x==t.x and y==t.y and z==t.z and w==t.world) or not identities() then return false end
+            and x==pose.x and y==pose.y and z==pose.z and w==pose.world) or not identities() then return false end
         local got,stock=pcall(t.position,p.map,"player")
         if not identities() then return false end
         local u,v
@@ -5593,7 +5629,9 @@ function watchedSwitch.ink.holdHeading(p,quest)
             and rawequal(C_CVar and C_CVar.GetCVarBool or GetCVarBool,t.rotationGetter)
             and rawequal(C_Minimap and C_Minimap.IsRotateMinimapIgnored,t.rotationIgnored)
     end
-    if not positive() or not watchedSwitch.ink.freezeLast(p,quest,false,positive) then return false end
+    if not positive() or not watchedSwitch.ink.freezeLast(p,quest,false,positive,latest) then
+        return watchedSwitch.ink.revokeLatestHeading(p)
+    end
     local first=not p.headingFrozen
     p.headingFrozen=true
     if first then
@@ -7337,9 +7375,26 @@ function padOpenWake.refreshBody(periodic,diagnostic)
         if ordinary(err) and type(err)=="string" then drawFailure=err:sub(1,140) end
         routeStatus,mapRoute="position",nil; watchedSwitch.cityApproach=nil; hide("draw-exception","native or source failure")
     end
+    local headingBlocked
+    local revoked=watchedSwitch.latestHeadingRevoked
+    if revoked then
+        local goal=mapRoute and mapRoute.selected
+        local rotating=rotateEnabled()
+        local ok,angle=pcall(GetPlayerFacing)
+        if scopeQuest~=revoked.quest or selectionSource~=revoked.source
+            or ordinary(goal) and type(goal)=="table" and finite(goal.map) and frac(goal.x,goal.y) and (goal.map~=revoked.map or goal.x~=revoked.x or goal.y~=revoked.y)
+            or ordinary(rotating) and (rotating==false or rotating==true and ok and ordinary(angle) and finite(angle)) then
+            watchedSwitch.latestHeadingRevoked=nil
+        else
+            -- Never republish the old same-goal distance/world trim
+            -- while the last-render angle receipt is revoked.
+            mapRoute,travelDetail=nil,nil
+            headingBlocked=true
+        end
+    end
     local distanceOK,yards,estimated,direct,nearUnverified,blockedUnverified,serviceDirection=
         pcall(distanceStatus,err,blockedOwner,blockedEpoch,blockedPin)
-    if not distanceOK then yards=nil end
+    if not distanceOK or headingBlocked then yards=nil end
     local mute=routeStatus=="routed" and selectionSource=="selected" and statusQuest==5863
         and not (scopeTurnIn or scopeGuide or scopeWaypoint) and mapRoute
         and call(AT.IsDunemaulDisplayMuted,mapRoute.path)==true or false
@@ -7747,9 +7802,13 @@ function padOpenWake.pacedDryCurrent(p,map,x,y,raw,notice)
     if not ((notice and padOpenWake.exactPacedInk(p) or not notice and padOpenWake.canPaceDry(p))
         and finite(map) and raw==map and map==p.map
         and frac(x,y) and not (x==0 and y==0)) then return false end
-    return watchedSwitch.ink.current(p,{quest=p.snapshot.quest,origin={map=map,x=x,y=y},
-        rawPlayerChart=raw,minimapProjection=true,selected=p.snapshot.selected,path=p.snapshot.path},false)
-        and painted==p and currentPath==p.snapshot.path
+    local read=AT.CheckPublishedDryWalk
+    local valid,bx,by,bz,bw=watchedSwitch.ink.current(p,{quest=p.snapshot.quest,origin={map=map,x=x,y=y},
+        rawPlayerChart=raw,minimapProjection=true,selected=p.snapshot.selected,path=p.snapshot.path,headingProbe=not notice},false)
+    if valid and painted==p and currentPath==p.snapshot.path then
+        return true,bx,by,bz,bw,read
+    end
+    return false
 end
 local function routeDelay()
     -- Lightweight positive taxi-state/landing check; the full walking
@@ -7828,6 +7887,85 @@ function shortCorner.automaticBody(d,p,segment,pct,x,y,verify,scale,xLimit,yLimi
     d.origin=origin
     if shown then d.bodyPainted=true end
     return shown
+end
+
+function watchedSwitch.ink.acceptHeadingPose(p,d,x,y,z,w,read)
+    local t=p and p.atomicInk
+    local path=p and p.snapshot and p.snapshot.path
+    if not (t and path and d and p.minimapOrigin==d.origin and d.path==path and currentPath==path
+        and painted==p and d.rotating==true and p.minimapRotating==true and d.rawPlayerChart==p.map
+        and path.current71542Graph==true and not path.caveLayered and type(t.displayLease)=="function"
+        and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and w==t.world
+        and ordinary(read) and type(read)=="function" and ordinary(AT.CheckPublishedDryWalk) and rawequal(read,AT.CheckPublishedDryWalk)
+        and not (scopeGuide or scopeTurnIn or p.bodyX or p.cornerX or p.shortVisible or p.coldGround
+            or p.minimapRecovering or d.recoveredOrigin or d.bodyX or d.caveStaging)) then return end
+    local function identities(noFaction)
+        return painted==p and p.atomicInk==t and currentPath==path and p.minimapOrigin==d.origin
+            and frame==t.frame and ordinary(Minimap) and Minimap==t.host and ordinary(C_Map) and C_Map==t.maps and AT.NQTDB==t.atlas
+            and ordinary(C_QuestLog) and C_QuestLog==t.log and ordinary(C_SuperTrack) and C_SuperTrack==t.stock
+            and ordinary(UnitPosition) and UnitPosition==t.body
+            and ordinary(AT.GetWalkingNavigationID) and AT.GetWalkingNavigationID==t.nav
+            and ordinary(AT.GetCaveWorldReaders) and AT.GetCaveWorldReaders==t.reader
+            and ordinary(AT.GetBundledWalkingAPI) and AT.GetBundledWalkingAPI==t.provider
+            and ordinary(AT.CheckPublishedDryWalk) and AT.CheckPublishedDryWalk==read
+            and ordinary(t.maps.GetBestMapForUnit) and t.maps.GetBestMapForUnit==t.best
+            and ordinary(t.maps.GetPlayerMapPosition) and t.maps.GetPlayerMapPosition==t.position
+            and scopeQuest==t.quest and selectionSource==t.source and (noFaction or routeFaction()==t.side)
+            and AT.char==t.character and AT.db==t.settings
+    end
+    if not identities() then return end
+    local current=call(read,path,t.quest,d.origin)
+    if not ordinary(current) or current~=true or not identities() then return end
+    local q,source=call(t.nav)
+    if not finite(q) or q~=t.quest or not ordinary(source) or source~=t.source or not identities() then return end
+    local goal=p.snapshot.selected
+    if not (ordinary(goal) and type(goal)=="table" and finite(goal.map) and frac(goal.x,goal.y)) then return end
+    if scopeWaypoint then
+        local epochRead=AT.GetSignedOverviewPinEpoch
+        if not (ordinary(epochRead) and type(epochRead)=="function" and ordinary(AT.GetSelectedUserWaypoint)
+            and AT.GetSelectedUserWaypoint==t.rawPin and ordinary(t.maps.HasUserWaypoint) and t.maps.HasUserWaypoint==t.has) then return end
+        local pin,owner=call(t.rawPin)
+        local _,epoch=call(epochRead)
+        local has=call(t.has)
+        if not (ordinary(pin) and type(pin)=="table" and finite(pin.map) and frac(pin.x,pin.y)
+            and pin.map==goal.map and pin.x==goal.x and pin.y==goal.y and ordinary(owner) and owner==nil
+            and finite(epoch) and epoch==t.epoch and ordinary(has) and has==true and ordinary(AT.GetSignedOverviewPinEpoch) and AT.GetSignedOverviewPinEpoch==epochRead) then return end
+    else
+        local receipt=t.markerReceipt
+        if not (receipt and ordinary(t.log.GetNextWaypoint) and t.log.GetNextWaypoint==t.next
+            and ordinary(t.log.GetNextWaypointForMap) and t.log.GetNextWaypointForMap==t.scoped
+            and ordinary(t.log.GetQuestObjectives) and t.log.GetQuestObjectives==receipt.reader
+            and ordinary(t.log.ReadyForTurnIn) and t.log.ReadyForTurnIn==receipt.ready
+            and ordinary(t.log.IsComplete) and t.log.IsComplete==receipt.complete
+            and ordinary(t.log.IsOnQuest) and t.log.IsOnQuest==t.held) then return end
+        local held,ready,complete=call(t.held,q),call(receipt.ready,q),call(receipt.complete,q)
+        local pin=call(t.has)
+        if not (ordinary(held) and held==true and ordinary(ready) and ready==false and ordinary(complete) and complete==false
+            and ordinary(pin) and pin==false and call(watchedSwitch.ink.markerCurrent,t,goal,false)=="current"
+            and call(watchedSwitch.ink.objectiveRows,t.log,q,receipt.rows)==receipt.rows) then return end
+    end
+    if not identities() then return end
+    local chart=call(t.best,"player")
+    local ok,stock=pcall(t.position,p.map,"player")
+    local u,v
+    if ok and ordinary(stock) and stock then u,v=call(stock.GetXY,stock) end
+    if not finite(chart) or chart~=p.map or not (frac(u,v) and u==d.origin.x and v==d.origin.y) or not identities() then return end
+    local body,a,b,c,e=pcall(t.body,"player")
+    if not (body and finite(a) and finite(b) and finite(c) and finite(e)
+        and a==x and b==y and c==z and e==w and identities()) then return end
+    local rot=rotateEnabled()
+    if not ordinary(rot) or rot~=true then return end
+    local facing=call(t.facing)
+    if not finite(facing) or math.abs(math.cos(facing)-d.cosine)>.000001
+        or math.abs(math.sin(facing)-d.sine)>.000001 or not heldMinimapProjectionMatches(p) or not identities() then return end
+    -- Final body sample is after every native callback above. Never
+    -- reuse the earlier exact sample if the accepted painter moved.
+    local q2,s2=call(t.nav)
+    if not (finite(q2) and q2==q and ordinary(s2) and s2==source and identities()) then return end
+    local current,A,B,C,W=pcall(t.body,"player")
+    if not (current and finite(A) and finite(B) and finite(C) and finite(W)
+        and A==x and B==y and C==z and W==w and identities(true)) then return end
+    p.latestHeadingPose={receipt=t,path=path,origin=d.origin,x=x,y=y,z=z,world=w,provider=read}
 end
 
 local function fastMinimap()
@@ -7912,9 +8050,12 @@ local function fastMinimap()
     -- The longer interval is not a relaxation of the original owner,
     -- target, native inverse or signed floor proof. A fresh exact receipt
     -- is required on every extended trim, otherwise reconcile now.
+    local headingX,headingY,headingZ,headingWorld,headingRead
     if paced or p.pacedReady==nil and padOpenWake.canPaceDry(p) then
-        local proven=not (recovered or coldGround or frac(bodyX,bodyY))
-            and padOpenWake.pacedDryCurrent(p,map,x,y,rawMap)
+        local proven
+        if not (recovered or coldGround or frac(bodyX,bodyY)) then
+            proven,headingX,headingY,headingZ,headingWorld,headingRead=padOpenWake.pacedDryCurrent(p,map,x,y,rawMap)
+        end
         p.pacedReady=proven==true
         -- Admission failure must not select the new faster full-refresh
         -- loop. Only an already admitted path needs immediate full
@@ -7941,7 +8082,11 @@ local function fastMinimap()
             end
         else heading=nil end
     end
-    if not finite(heading) then clearTurnCue();p.turn,p.turnBasis=nil,nil;return not paintedX and not p.shortVisible and heldMinimapProjectionMatches(p) end
+    if not finite(heading) then
+        clearTurnCue();p.turn,p.turnBasis=nil,nil
+        if p.latestHeadingPose then return watchedSwitch.ink.revokeLatestHeading(p) end
+        return not paintedX and not p.shortVisible and heldMinimapProjectionMatches(p)
+    end
     local cosine,sine=math.cos(heading),math.sin(heading)
     local prev=p.minimapOrigin or cached.origin
     local px,py=(x-prev.x)*cached.w,(y-prev.y)*cached.h
@@ -8059,6 +8204,10 @@ local function fastMinimap()
     watchedSwitch.diag.show(count,d.path,"trim",map,p.snapshot.selected,now)
     p.minimapAt,p.minimapScale,p.xLimit,p.yLimit,p.minimapMask,p.defaultRound=now,scale,xLimit,yLimit,mask,defaultRound==true or nil
     p.minimapOrigin,p.minimapCosine,p.minimapSine,p.minimapRotating=d.origin,cosine,sine,rotating
+    p.latestHeadingPose=nil
+    if finite(headingX) and rotating then
+        watchedSwitch.ink.acceptHeadingPose(p,d,headingX,headingY,headingZ,headingWorld,headingRead)
+    end
     if p.turn then
         if d.minimapRecovering or p.bodyX or recovered or coldGround or best>4^2 then p.turn=nil end
         showTurnCue(p.turn,segment,pct,true)
