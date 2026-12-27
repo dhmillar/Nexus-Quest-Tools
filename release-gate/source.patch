@@ -1,747 +1,98 @@
---- a/NQT/CaveWalking.lua
-+++ b/NQT/CaveWalking.lua
-@@ -2071,7 +2071,7 @@
- end
- function markerGap.scope(ctx,structuralOnly)
-     local v,b=call(GetBuildInfo)
--    return ctx and done==ctx and not ctx.cancelled and (ctx.source=="selected" or ctx.source=="nearby")
-+    return ctx and done==ctx and not ctx.cancelled and (ctx.source=="selected" or ctx.source=="nearby" or ctx.source=="hud" or ctx.source=="order" or ctx.source=="watched")
-         and not active and v=="1.60.1" and (b=="71619" or b==71619)
-         and not (ctx.ordinary or ctx.generic or ctx.transitKey or ctx.approach or ctx.eventKillScope)
-         and ctx.map==ctx.raw and ctx.snapshot and ctx.snapshot.map==ctx.map and ctx.snapshot.chart==ctx.raw
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
 @@ -3,7 +3,7 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2402
-+## Version: 1.5.2403
+-## Version: 1.5.2403
++## Version: 1.5.2404
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -130,11 +130,16 @@
+--- a/NQT/QuestItems.lua
++++ b/NQT/QuestItems.lua
+@@ -263,13 +263,10 @@
+     if targetOnlyActions[action] then
+         return "/cleartarget\n/targetexact "..name.."\n/targetlasttarget [noexists]"..(action=="corpse" and "" or "[dead]")
      end
-     -- Use the same mode as the stock hover and ignore the local row by GUID.
-     local myGUID=call(UnitGUID,"player")
--    local data=call(C_TooltipInfo.GetQuestPartyProgress,qid,false,false)
-+    local tooltip=C_TooltipInfo
-+    local reader=field(tooltip,"GetQuestPartyProgress")
-+    local data=call(reader,qid,false,false)
-+    local stableProvider=ordinary(C_TooltipInfo) and rawequal(tooltip,C_TooltipInfo)
-+        and type(reader)=="function" and rawequal(reader,field(tooltip,"GetQuestPartyProgress"))
-     local lines=field(data,"lines")
-     local parsed,active={},nil
-     if not is(lines,"table") then return parsed end
-     local sameQuest=true -- response already scoped to this quest ID
-+    local exactQuest=true
-     local omission=checkOmission and #lines>0 and #lines<=160 and is(myGUID,"string") and myGUID~=""
-     local exactActor,liveCount
-     for i=1,math.min(#lines,160) do
-@@ -164,6 +169,7 @@
-             if kind==types.QuestTitle then
-                 local namedID=field(line,"id")
-                 sameQuest=namedID==nil or namedID==qid
-+                exactQuest=ordinary(line.id) and sameQuest
-                 active=nil
-             elseif kind==types.QuestPlayer then
-                 local guid=field(line,"guid")
-@@ -176,7 +182,13 @@
-                     if name then member=byName[name] end
-                 end
-                 if sameQuest and member then
--                    active=parsed[member.guid] or {counts={},hasUnknown=false}
-+                    local previous=parsed[member.guid]
-+                    active=previous or {counts={},hasUnknown=false}
-+                    -- Name-only, opaque or duplicate actor rows are still
-+                    -- display context, never exact objective identity.
-+                    active.exactActor=not previous and stableProvider and exactQuest
-+                        and is(guid,"string") and guid==member.guid or false
-+                    active.nativeTooltip,active.nativeReader=tooltip,reader
-                     parsed[member.guid]=active
-                 end
-             elseif sameQuest and kind==types.QuestObjective and active then
-@@ -200,11 +212,14 @@
- local PREFIX="NQTQuestState1"
- local remote,outbound,departed={},{},{}
- local nativeDone,waitingForNativeReset={},{}
-+local sharedScope
- local sentFor,queuedRefresh,queuedBagScan,queuedCompleteScan,refreshDirty
--local syncFrame,syncControls,syncRunning,nativeSetting
-+local refreshQuestIDs,refreshDelay={},0
-+local syncFrame,syncControls,syncRunning,nativeSetting,syncCanChat
- local syncAccepted,syncRetry,lastSyncCheck={},{},nil
- local syncSubscriptions
- local syncControlEvents={"GROUP_ROSTER_UPDATE","PLAYER_ENTERING_WORLD"}
-+local syncNativeEvents={"UNIT_QUEST_LOG_CHANGED"}
- local syncWorkEvents={"CHAT_MSG_ADDON","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED",
-     "QUEST_COMPLETE","QUEST_TURNED_IN","QUEST_REMOVED","QUEST_ACCEPTED"}
- local function questID(v) return number(v) and v>0 and v<=99999999 and v%1==0 end
-@@ -219,6 +234,24 @@
-     return "PARTY"
- end
- 
-+-- A packet belongs to the exact current ordinary party audience and
-+-- profile. Never carry a positive progress receipt into another group.
-+local function sharedRosterScope(roster,channel)
-+    local keys={}
-+    for _,m in ipairs(roster) do if m.connected then keys[#keys+1]=m.guid end end
-+    table.sort(keys)
-+    local signature=(channel or "?").."|"..table.concat(keys,"|")
-+    local owner,profile=AT.char,AT.db
-+    local valid=ordinary(owner) and ordinary(profile)
-+    if not valid or not sharedScope or sharedScope.signature~=signature
-+        or not rawequal(owner,sharedScope.owner) or not rawequal(profile,sharedScope.profile) then
-+        remote,nativeDone,waitingForNativeReset,cache,pending={},{},{},{},{}
-+        queuedRefresh,refreshDirty=nil,nil;refreshQuestIDs,refreshDelay={},0
-+        sharedScope=valid and {signature=signature,owner=owner,profile=profile} or nil
-+    end
-+    return channel and valid and signature or nil
-+end
-+
- local function senderKey(name,realm)
-     if not is(name,"string") or name=="" then return end
-     if not name:find("-",1,true) then
-@@ -239,18 +272,29 @@
-     if not ticket.expires then ticket.expires=now+ticket.delay+.6;return true end
-     return now<ticket.expires
- end
--local function refreshAfterMessage()
-+local function refreshAfterMessage(quests,delay)
-     refreshDirty=true
--    if ticketAlive(queuedRefresh) then return end
--    local ticket=scanTicket(0)
-+    if quests then
-+        local n=0;for _ in pairs(refreshQuestIDs) do n=n+1 end
-+        for qid in pairs(quests) do
-+            if questID(qid) and not refreshQuestIDs[qid] and n<128 then refreshQuestIDs[qid]=true;n=n+1 end
-+        end
-+    end
-+    refreshDelay=math.max(refreshDelay,delay or 0)
-+    if ticketAlive(queuedRefresh) and queuedRefresh.delay>=refreshDelay then return end
-+    local ticket=scanTicket(refreshDelay)
-     queuedRefresh=ticket
-     local function refresh()
-         if queuedRefresh~=ticket then return end
--        queuedRefresh,refreshDirty=nil,nil
-+        local involved=refreshQuestIDs
-+        queuedRefresh,refreshDirty=nil,nil;refreshQuestIDs,refreshDelay={},0
-+        -- A HUD read between the synchronous native event and the
-+        -- deferred publication must not keep the previous native row.
-+        for qid in pairs(involved) do cache[qid]=nil end
-         if AT.IsQuestPartyProgressActive() and AT.RefreshQuestHUD then AT.RefreshQuestHUD() end
-     end
-     if C_Timer and type(C_Timer.After)=="function" then
--        if not armAfter(0,refresh) and queuedRefresh==ticket then queuedRefresh=nil end
-+        if not armAfter(ticket.delay,refresh) and queuedRefresh==ticket then queuedRefresh=nil end
-     else refresh() end
- end
- 
-@@ -304,21 +348,45 @@
-     if not state or not questID(qid) then return end
-     local incoming=senderKey(sender)
-     if not incoming then return end
-+    local roster=partyRoster()
-+    if not sharedRosterScope(roster,ownChannel) then return end
-+    local receiptScope=sharedScope
-     local match
--    for _,member in ipairs(partyRoster()) do
-+    for _,member in ipairs(roster) do
-         local name,realm=call(UnitFullName,member.unit)
--        if not member.offline and senderKey(is(name,"string") and name or member.name,realm)==incoming then
-+        local exactName=is(name,"string") and name
-+        if not exactName and UnitFullName==nil and is(member.name,"string") and member.name:find("-",1,true) then exactName=member.name end
-+        if member.connected and exactName and ordinary(realm)
-+            and (realm==nil or is(realm,"string")) and senderKey(exactName,realm)==incoming then
-             if match then return end
-             match=member
-         end
-     end
--    if not match then return end
-+    if not match or groupChannel()~=ownChannel or not eq(call(UnitGUID,match.unit),match.guid)
-+        or not eq(call(UnitIsConnected,match.unit),true) or not receiptScope or receiptScope~=sharedScope
-+        or not ordinary(AT.char) or not ordinary(AT.db) or not rawequal(AT.char,receiptScope.owner)
-+        or not rawequal(AT.db,receiptScope.profile) then return end
-     local guid=match.guid
-     local states=remote[guid]
-     local previous=states and states[qid]
-     if is(state,"table") then
--        if is(previous,"table") and previous.wire==payload then return end
--        state.wire=payload
-+        local clock=GetTime
-+        local now=call(clock)
-+        if not number(now) or not ordinary(GetTime) or not rawequal(clock,GetTime) then return end
-+        if is(previous,"table") and previous.wire==payload
-+            and number(previous.at) and now>=previous.at and now-previous.at<=LAST_KNOWN_SECONDS then
-+            local same=#previous.counts==#state.counts
-+            for i,o in ipairs(state.counts) do
-+                local old=previous.counts[i]
-+                if not old or old.index~=o.index or old.total~=o.total or old.current~=o.current then same=false;break end
-+            end
-+            if same then return end
-+        end
-+        state.wire=payload;state.at=now;state.channel=ownChannel
-+        state.owner,state.profile,state.clock=AT.char,AT.db,clock
-+        state.groupReader,state.guidReader,state.connectionReader=IsInGroup,UnitGUID,UnitIsConnected
-+        -- The first native observation is a baseline, not permission to
-+        -- override this newer peer message with a possibly old tooltip.
-     end
-     local seenDone=nativeDone[guid]
-     if state=="O" or is(state,"table") then
-@@ -341,7 +409,7 @@
-     end
-     if pending[qid] then pending[qid][guid]=nil end
-     cache[qid]=nil
--    refreshAfterMessage()
-+    refreshAfterMessage({[qid]=true})
- end
- 
- local function announce(qid,state,progress)
-@@ -375,8 +443,10 @@
- 
- local function rosterChanged()
-     local seen,keys={},{}
--    for _,member in ipairs(partyRoster()) do
--        if not member.offline then seen[member.guid]=true;keys[#keys+1]=member.guid end
-+    local roster=partyRoster()
-+    sharedRosterScope(roster,groupChannel())
-+    for _,member in ipairs(roster) do
-+        if member.connected then seen[member.guid]=true;keys[#keys+1]=member.guid end
-     end
-     for _,store in ipairs({remote,nativeDone,waitingForNativeReset}) do
-         for guid in pairs(store) do if not seen[guid] then store[guid]=nil end end
-@@ -397,6 +467,7 @@
- end
- 
- local function scanLocal(specificQuest)
-+    if not syncCanChat then return end
-     local q=C_QuestLog
-     if not q then return end
-     local function check(qid)
-@@ -427,6 +498,49 @@
-     end
- end
- 
-+-- Native 71619 UNIT_QUEST_LOG_CHANGED is a synchronous unit-token event,
-+-- including ordinary party members, independent of addon-message delivery.
-+-- Invalidate only existing involved quest receipts, not the whole log.
-+local function nativePeerChanged(unit)
-+    if not is(unit,"string") or not unit:match("^party[1-4]$") then return end
-+    local channel=groupChannel()
-+    if not channel then return end
-+    local roster=partyRoster()
-+    local scope=sharedScope
-+    local guid=call(UnitGUID,unit)
-+    if not is(guid,"string") or guid=="" or not eq(call(UnitIsConnected,unit),true) then return end
-+    local member
-+    for _,m in ipairs(roster) do
-+        if m.unit==unit and m.guid==guid and m.connected then
-+            if member then return end
-+            member=m
-+        end
-+    end
-+    if not member or not eq(call(UnitGUID,unit),guid) or not eq(call(UnitIsConnected,unit),true)
-+        or groupChannel()~=channel or sharedScope~=scope then return end
-+    if not sharedRosterScope(roster,channel) then return end
-+    local involved={}
-+    local shared=remote[guid]
-+    for qid in pairs(shared or {}) do if questID(qid) then involved[qid]=true end end
-+    for qid,entries in pairs(pending) do if questID(qid) and entries[guid] then involved[qid]=true end end
-+    for qid,entry in pairs(cache) do
-+        if questID(qid) and entry.value then
-+            for _,m in ipairs(entry.value.members or {}) do
-+                if m.guid==guid and (m.counts or m.lastCounts or m.status=="Objectives complete"
-+                    or eq(call(C_QuestLog and C_QuestLog.IsOnQuest,qid),true)) then
-+                    involved[qid]=true;break
-+                end
-+            end
-+        end
-+    end
-+    if not next(involved) or not eq(call(UnitGUID,unit),guid)
-+        or not eq(call(UnitIsConnected,unit),true) or groupChannel()~=channel then return end
-+    for qid in pairs(involved) do cache[qid]=nil end
-+    -- One bounded peer-only delay lets native tooltip credit settle.
-+    -- Existing addon packets retain their immediate coalesced path.
-+    refreshAfterMessage(involved,.2)
-+end
-+
- local function onSyncEvent(_,event,a,b,c,d)
-     if event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" then
-         AT.RefreshQuestPartySync(true)
-@@ -443,8 +557,10 @@
-     if queuedBagScan and not ticketAlive(queuedBagScan) then queuedBagScan=nil end
-     if queuedCompleteScan and not ticketAlive(queuedCompleteScan) then queuedCompleteScan=nil end
-     if lost then scanLocal() end
--    if event=="CHAT_MSG_ADDON" then
--        if eq(a,PREFIX) then receive(b,c,d) end
-+    if event=="UNIT_QUEST_LOG_CHANGED" then
-+        nativePeerChanged(a)
-+    elseif event=="CHAT_MSG_ADDON" then
-+        if syncCanChat and eq(a,PREFIX) then receive(b,c,d) end
-     elseif event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then
-         if questID(a) then departed[a]=true;announce(a,"L") end
-     elseif event=="QUEST_ACCEPTED" then
-@@ -510,7 +626,8 @@
-     -- Reconcile actual own event state only on ordinary callbacks. No
-     -- extra permanent ticker or additional chat message is introduced.
-     syncEvents(syncControlEvents,syncControls==true)
--    syncEvents(syncWorkEvents,syncRunning==true)
-+    syncEvents(syncNativeEvents,syncRunning==true)
-+    syncEvents(syncWorkEvents,syncRunning==true and syncCanChat==true)
- end
- 
- function AT.RefreshQuestPartySync(rosterEvent)
-@@ -527,6 +644,7 @@
-         syncRunning=running
-         if not running then
-             queuedRefresh,queuedBagScan,queuedCompleteScan,refreshDirty=nil,nil,nil,nil
-+            refreshQuestIDs,refreshDelay={},0
-             AT.ClearRankQuestPartyProgress()
-         else
-             rosterEvent=true
-@@ -537,15 +655,22 @@
- end
- 
- function AT.InitQuestPartySync()
--    if syncFrame or not is(C_ChatInfo,"table") or type(C_ChatInfo.SendAddonMessage)~="function" then return end
--    -- Native current RegisterAddonMessagePrefix returns an enum:
--    -- Success=0, DuplicatePrefix=1, InvalidPrefix=2, MaxPrefixes=3.
--    -- Retain the legacy bool true contract, and require independent exact
--    -- prefix registration evidence for the existing duplicate receipt.
--    local result=call(C_ChatInfo.RegisterAddonMessagePrefix,PREFIX)
--    local accepted=eq(result,true) or eq(result,0)
--        or (eq(result,1) and eq(call(C_ChatInfo.IsAddonMessagePrefixRegistered,PREFIX),true))
--    if not accepted then return end
-+    if syncFrame or type(CreateFrame)~="function" then return end
-+    local nativeReader=field(C_TooltipInfo,"GetQuestPartyProgress")
-+    local native=type(nativeReader)=="function"
-+    local accepted=false
-+    if is(C_ChatInfo,"table") and type(C_ChatInfo.SendAddonMessage)=="function" then
-+        -- Native current RegisterAddonMessagePrefix returns an enum:
-+        -- Success=0, DuplicatePrefix=1, InvalidPrefix=2, MaxPrefixes=3.
-+        -- Keep legacy bool true and exact duplicate registration proof.
-+        local result=call(C_ChatInfo.RegisterAddonMessagePrefix,PREFIX)
-+        accepted=eq(result,true) or eq(result,0)
-+            or (eq(result,1) and eq(call(C_ChatInfo.IsAddonMessagePrefixRegistered,PREFIX),true))
-+    end
-+    -- The native party tooltip and native peer-change event do not need
-+    -- addon chat. A refused/missing prefix never opens the send path.
-+    if not accepted and not native then return end
-+    syncCanChat=accepted
-     syncFrame=CreateFrame("Frame")
-     syncControls,syncRunning=false,false
-     syncFrame:SetScript("OnEvent",onSyncEvent)
-@@ -558,32 +683,142 @@
- function AT.ClearRankQuestPartyProgress()
-     clear(cache);clear(pending);clear(remote);clear(outbound);clear(departed)
-     clear(nativeDone);clear(waitingForNativeReset)
--    sentFor=nil
-+    sentFor=nil;sharedScope=nil
-+    queuedRefresh,refreshDirty=nil,nil;refreshQuestIDs,refreshDelay={},0
-+end
-+
-+-- Match only a unique ordinary local objective label, kind and total
-+-- against a current exact-GUID native tooltip row. An ordinal alone
-+-- cannot identify a mob: tooltip rows can omit uncounted objectives.
-+local function objectiveIdentity(line)
-+    local current,total,desc=objective(line)
-+    if not number(current) or not number(total) or current%1~=0 or total%1~=0 or total<=0
-+        or not is(desc,"string") then return end
-+    desc=desc:gsub("^%s*%d+%s*/%s*%d+[%s:]+","")
-+        :gsub("[%s:]+%d+%s*/%s*%d+%s*$","")
-+        :gsub("%s*%(%d+%s*/%s*%d+%)%s*$",""):match("^%s*(.-)%s*$")
-+    if not desc or desc=="" or desc:match("^%d+%s*/%s*%d+$") then return end
-+    return desc,total,current
-+end
-+
-+local function exactObjective(localObjectives,index,total)
-+    local entry=field(localObjectives,index)
-+    local label,required=objectiveIdentity(entry)
-+    local kind=field(entry,"type")
-+    if not label or required~=total or (kind~="item" and kind~="monster" and kind~="kill") then return end
-+    for i=1,math.min(#localObjectives,12) do
-+        if i~=index then
-+            local other,t=objectiveIdentity(field(localObjectives,i))
-+            if other==label and t==required then return end
-+        end
-+    end
-+    return label,kind
-+end
-+
-+local function receiptObjective(shared,localObjectives,o)
-+    local label,kind=exactObjective(localObjectives,o.index,o.total)
-+    if not label then return end
-+    shared.objectiveIDs=shared.objectiveIDs or {}
-+    local old=shared.objectiveIDs[o.index]
-+    if old then
-+        if old.invalid or old.label~=label or old.kind~=kind or old.total~=o.total then old.invalid=true;return end
-+    else shared.objectiveIDs[o.index]={label=label,kind=kind,total=o.total} end
-+    return label,kind
-+end
-+local function reconcileNativeCounts(shared,native,localObjectives,localSource,localReader)
-+    if not native or not native.exactActor or not is(localObjectives,"table") or #localObjectives>12 then return end
-+    local tooltip=C_TooltipInfo
-+    local reader=field(tooltip,"GetQuestPartyProgress")
-+    local quests=C_QuestLog
-+    local objectives=field(quests,"GetQuestObjectives")
-+    if type(reader)~="function" or type(objectives)~="function"
-+        or not rawequal(native.nativeTooltip,tooltip) or not rawequal(native.nativeReader,reader)
-+        or not rawequal(localSource,quests) or not rawequal(localReader,objectives) then return end
-+    if not shared.nativeProof or shared.nativeTooltip~=tooltip or shared.nativeReader~=reader
-+        or shared.nativeQuests~=quests or shared.nativeObjectives~=objectives then
-+        shared.nativeProof={}
-+        shared.nativeTooltip,shared.nativeReader,shared.nativeQuests,shared.nativeObjectives=tooltip,reader,quests,objectives
-+    end
-+    for _,o in ipairs(shared.counts) do
-+        local label,kind=receiptObjective(shared,localObjectives,o)
-+        if label then
-+            local count,matches
-+            matches=0
-+            for _,row in ipairs(native.counts) do
-+                local desc,total,current=objectiveIdentity({text=row.desc,numFulfilled=row.current,numRequired=row.total})
-+                if desc==label and total==o.total then matches=matches+1;count=current end
-+            end
-+            if matches==1 and number(count) then
-+                local previous=shared.nativeProof[o.index]
-+                if previous and previous.label==label and previous.kind==kind and previous.total==o.total
-+                    and previous.current~=count then
-+                    -- A changed exact native witness observed after this
-+                    -- packet is current evidence, including real loot loss.
-+                    o.current=count
-+                end
-+                shared.nativeProof[o.index]={label=label,kind=kind,total=o.total,current=count}
-+            end
-+        end
-+    end
- end
- 
- function AT.GetQuestPartySnapshot(qid,force)
-     if not number(qid) or qid<=0 then return end
-     local roster=partyRoster()
-     if #roster==0 then AT.ClearRankQuestPartyProgress(); return end
-+    local channel=groupChannel()
-+    sharedRosterScope(roster,channel)
-+    local scope=sharedScope
-     local keys,checkOmission={}
-     for i,m in ipairs(roster) do
--        keys[i]=m.guid..(m.offline and "-" or "+")
-+        keys[i]=m.guid..(m.connected and "+" or m.offline and "-" or "?")
-         if m.connected and nativeDone[m.guid] and nativeDone[m.guid][qid]
-             and not (remote[m.guid] and remote[m.guid][qid]) then checkOmission=true end
-     end
-     local membership=table.concat(keys,"|")
-     local now=call(GetTime)
-     local oldCache=cache[qid]
--    if not force and number(now) and oldCache and oldCache.membership==membership and now-oldCache.time<.55 then return oldCache.value end
-+    if not force and number(now) and oldCache and oldCache.membership==membership
-+        and now>=oldCache.time and now-oldCache.time<.55
-+        and (not oldCache.expires or now<=oldCache.expires) and ordinary(GetTime)
-+        and rawequal(oldCache.clock,GetTime) and ordinary(IsInGroup) and rawequal(oldCache.groupReader,IsInGroup)
-+        and ordinary(UnitGUID) and rawequal(oldCache.guidReader,UnitGUID)
-+        and ordinary(UnitIsConnected) and rawequal(oldCache.connectionReader,UnitIsConnected) then return oldCache.value end
-     local reported,currentOmission=parse(qid,roster,checkOmission)
-+    if scope~=sharedScope or not scope or not ordinary(AT.char) or not ordinary(AT.db)
-+        or not rawequal(AT.char,scope.owner) or not rawequal(AT.db,scope.profile)
-+        or groupChannel()~=channel then return end
-     local remembered=pending[qid] or {}
-     local nextPending={}
-     local snapshot={members=roster}
--    local localObjectives
-+    local localObjectives,localSource,localReader,expires
-     for _,member in ipairs(roster) do
-+        if member.connected and (not eq(call(UnitGUID,member.unit),member.guid)
-+            or not eq(call(UnitIsConnected,member.unit),true)) then member.connected=false end
-         local shared=remote[member.guid] and remote[member.guid][qid]
-         local liveCounts=is(shared,"table")
-+        if liveCounts and (not member.connected or not number(now) or not number(shared.at)
-+            or now<shared.at or now-shared.at>LAST_KNOWN_SECONDS or shared.channel~=channel
-+            or not ordinary(GetTime) or not rawequal(shared.clock,GetTime)
-+            or not ordinary(IsInGroup) or not rawequal(shared.groupReader,IsInGroup)
-+            or not ordinary(UnitGUID) or not rawequal(shared.guidReader,UnitGUID)
-+            or not ordinary(UnitIsConnected) or not rawequal(shared.connectionReader,UnitIsConnected)
-+            or not ordinary(AT.char) or not ordinary(AT.db)
-+            or not rawequal(shared.owner,AT.char) or not rawequal(shared.profile,AT.db)) then
-+            remote[member.guid][qid]=nil;shared=nil;liveCounts=false
-+            remembered[member.guid]=nil
-+        end
-+        if liveCounts then expires=math.min(expires or math.huge,shared.at+LAST_KNOWN_SECONDS) end
-         local native=reported[member.guid]
-+        -- A visible, ordinary current exact peer with no quest and no
-+        -- native actor report explicitly invalidates its old positive P.
-+        if liveCounts and member.connected and not native and eq(call(UnitIsVisible,member.unit),true)
-+            and eq(call(UnitGUID,member.unit),member.guid)
-+            and eq(call(C_QuestLog and C_QuestLog.IsUnitOnQuest,member.unit,qid),false)
-+            and eq(call(UnitGUID,member.unit),member.guid) and eq(call(UnitIsConnected,member.unit),true) then
-+            remote[member.guid][qid]=nil;shared=nil;liveCounts=false
-+            remembered[member.guid]=nil
-+        end
-         local seenDone=nativeDone[member.guid]
-         local blocked=waitingForNativeReset[member.guid]
-         if blocked and blocked[qid] and native and native.needs and not native.ready then blocked[qid]=nil end
-@@ -597,8 +832,8 @@
-             seenDone[qid]=nil
-         end
-         local data=liveCounts and shared or (mayUseNative and native or nil)
--        if member.offline then
--            member.status="Offline"
-+        if not member.connected then
-+            member.status=member.offline and "Offline" or "Progress unavailable"
-         elseif not liveCounts and shared then
-             snapshot.hasSharedResolution=true
-             member.status=shared=="D" and "Objectives complete" or "No longer on this quest"
-@@ -621,7 +856,15 @@
-             if liveCounts then
-                 snapshot.hasSharedResolution=true -- render fresh rows, not the stock tooltip
-                 if localObjectives==nil then
--                    localObjectives=(C_QuestLog and call(C_QuestLog.GetQuestObjectives,qid)) or false
-+                    localSource=C_QuestLog;localReader=field(localSource,"GetQuestObjectives")
-+                    localObjectives=call(localReader,qid) or false
-+                    if not ordinary(C_QuestLog) or not rawequal(localSource,C_QuestLog)
-+                        or not rawequal(localReader,field(localSource,"GetQuestObjectives")) then localObjectives=false end
-+                end
-+                if mayUseNative and eq(call(UnitGUID,member.unit),member.guid)
-+                    and eq(call(UnitIsConnected,member.unit),true) and sharedScope==scope
-+                    and groupChannel()==channel then
-+                    reconcileNativeCounts(data,native,localObjectives,localSource,localReader)
-                 end
-                 local counts,countedFull={},true
-                 for i,o in ipairs(data.counts) do
-@@ -634,7 +877,10 @@
-                             :gsub("[%s:]+%d+%s*/%s*%d+%s*$","")
-                         if desc=="" or desc:match("^%d+%s*/%s*%d+$") then desc=nil end
-                     end
--                    counts[i]={current=o.current,total=o.total,
-+                    local label,kind
-+                    if is(localObjectives,"table") and #localObjectives<=12 then label,kind=receiptObjective(shared,localObjectives,o) end
-+                    counts[i]={index=o.index,current=o.current,total=o.total,
-+                        kind=kind,objectiveLabel=label,
-                         desc=total==o.total and desc or "Objective "..o.index}
-                 end
-                 data={counts=counts,hasUnknown=data.hasUnknown}
-@@ -648,8 +894,12 @@
-             end
-             member.counts=data.counts
-             member.countsPartial=data.hasUnknown
--            if number(now) then nextPending[member.guid]={counts=data.counts,partial=data.hasUnknown,at=now} end
--            snapshot.verifiedPending=true
-+            if number(now) then nextPending[member.guid]={counts=data.counts,partial=data.hasUnknown,at=liveCounts and shared.at or now} end
-+            member.verifiedPending=true
-+            member.objectiveEvidence=liveCounts and "peer" or native and native.exactActor and "native" or nil
-+            if member.objectiveEvidence=="native" then
-+                member.objectiveTooltip,member.objectiveReader=native.nativeTooltip,native.nativeReader
-+            end
-         elseif data and #data.counts>0 and not data.hasUnknown then
-             if liveCounts then snapshot.hasSharedResolution=true end
-             member.counts=data.counts
-@@ -669,11 +919,112 @@
-                 member.status="Progress unavailable"
-             end
-         end
+-    if vendor then
+-        -- Neutral NPCs may be neither assistable nor attackable. Test
+-        -- that the new target exists, is alive, and is not hostile.
+-        local condition="[@target,exists,noharm,nodead]"
+-        return "/cleartarget\n/targetexact "..name.."\n/tm "..condition.." !3\n/ping "..condition.." Assist\n/targetlasttarget [noexists][harm]"
 -    end
-+        if member.verifiedPending then
-+            if eq(call(UnitGUID,member.unit),member.guid) and eq(call(UnitIsConnected,member.unit),true) then
-+                snapshot.verifiedPending=true
-+            else
-+                member.counts,member.countsPartial,member.countedFullPending,member.verifiedPending=nil,nil,nil,nil
-+                member.objectiveEvidence,member.objectiveTooltip,member.objectiveReader=nil,nil,nil
-+                member.status="Progress unavailable";nextPending[member.guid]=nil
-+                if remote[member.guid] then remote[member.guid][qid]=nil end
+-    return "/cleartarget".."\n/targetexact "..name.."\n/tm [@target,exists,nodead] !3\n/ping [@target,exists,nodead] 4\n/targetlasttarget [noexists]"
++    -- Vendors, dialogue NPCs and ready hand-in recipients use the same
++    -- native friendly action. Neutral NPCs need not be assistable either.
++    local condition="[@target,exists,noharm,nodead]"
++    return "/cleartarget\n/targetexact "..name.."\n/tm "..condition.." !3\n/ping "..condition.." Assist\n/targetlasttarget [noexists][harm]"
+ end
+ AT.GetRankQuestNPCMacro=npcMacro
+ 
+@@ -313,6 +310,8 @@
+ local function validate(b)
+     if not b or not b.row or b.row.partyOnly or b.row.qid~=b.qid then return false end
+     if b.kind then
++        if not rankEnabled() or AT.db.questHUDCollapsed or suspended
++            or not rawequal(AT.char,b.owner) or not rawequal(AT.db,b.settings) then return false end
+         if b.vendorItem then
+             return currentVendorBinding(b) and npcMacro(b.name,true)==b.token
+         end
+@@ -339,9 +338,35 @@
+             return npcMacro(name,true,action)==b.token
+         end
+         if b.row.turnInLabel~=b.tile or b.row.turnInName~=b.name
+-            or not C_QuestLog or call(C_QuestLog.IsOnQuest,b.qid)~=true then return false end
+-        local _,_,_,name,npcOnly=call(AT.GetReadyQuestTurnInPoint,b.qid)
+-        return npcOnly==true and npcMacro(name)==b.token
++            or not C_QuestLog then return false end
++        local held=call(C_QuestLog.IsOnQuest,b.qid)
++        local ready=call(AT.IsQuestReadyForTurnIn,b.qid)
++        if not readable(held,"boolean") or held~=true or not readable(ready,"boolean") or ready~=true then return false end
++        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession"}) do
++            local reader=C_QuestLog[key]
++            if reader~=nil then
++                local ok,state=pcall(reader,b.qid)
++                if not ok or not (readable(state,"boolean") and state==false or finite(state) and state==0) then return false end
 +            end
 +        end
-+    end
-+    if scope~=sharedScope or not scope or groupChannel()~=channel
-+        or not ordinary(AT.char) or not ordinary(AT.db) or not rawequal(AT.char,scope.owner)
-+        or not rawequal(AT.db,scope.profile) then return end
-     pending[qid]=next(nextPending) and nextPending or nil
-     snapshot.pending=snapshot.verifiedPending or snapshot.lastPending or false
--    if number(now) then cache[qid]={time=now,membership=membership,value=snapshot} end
-+    if number(now) then cache[qid]={time=now,membership=membership,value=snapshot,expires=expires,clock=GetTime,
-+        groupReader=IsInGroup,guidReader=UnitGUID,connectionReader=UnitIsConnected} end
-     return snapshot
-+end
-+
-+-- Optional read-only consumer: one query per held quest/update, never
-+-- per nameplate scan. Only positive exact objective rows are returned.
-+-- Absence means no verified positive need, not evidence of completion.
-+function AT.GetQuestPartyObjectiveNeeds(qid)
-+    if not questID(qid) then return end
-+    local channel=groupChannel()
-+    local snapshot=AT.GetQuestPartySnapshot(qid)
-+    local scope=sharedScope
-+    if not snapshot or not scope then return end
-+    local quests=C_QuestLog
-+    local reader=field(quests,"GetQuestObjectives")
-+    local localObjectives=call(reader,qid)
-+    if not is(localObjectives,"table") or #localObjectives>12 or not ordinary(C_QuestLog)
-+        or not rawequal(quests,C_QuestLog) or not rawequal(reader,field(quests,"GetQuestObjectives"))
-+        or scope~=sharedScope or not ordinary(AT.char) or not ordinary(AT.db)
-+        or not rawequal(AT.char,scope.owner) or not rawequal(AT.db,scope.profile)
-+        or not AT.IsQuestPartyProgressActive() then return end
-+    local found={}
-+    local function currentPeer(unit,guid)
-+        if not eq(call(UnitGUID,unit),guid) or not eq(call(UnitIsConnected,unit),true) then return false end
-+        if eq(call(UnitIsVisible,unit),true) and eq(call(quests and quests.IsUnitOnQuest,unit,qid),false) then
-+            -- Contradictory visible ordinary membership is not positive
-+            -- mob evidence even if an older native tooltip still lists it.
++        -- Match the HUD's ordinary named hand-in, including its verified
++        -- no-coordinate area fallback (e.g. moving or summoned NPCs).
++        -- Never turn a contradictory point or an unknown read into a fallback.
++        if type(AT.GetReadyQuestTurnInPoint)~="function" then return false end
++        local ok,map,x,y,name,npcOnly=pcall(AT.GetReadyQuestTurnInPoint,b.qid,nil,nil,true)
++        if not ok then return false end
++        if readable(map,"nil") and readable(x,"nil") and readable(y,"nil")
++            and (readable(name,"nil") or readable(name,"string") and name=="")
++            and (readable(npcOnly,"nil") or readable(npcOnly,"boolean") and not npcOnly) then
++            if type(AT.GetReadyQuestTurnInArea)~="function" then return false end
++            local area
++            ok,area,name,npcOnly=pcall(AT.GetReadyQuestTurnInArea,b.qid)
++            if not ok or not readable(area,"string") or area=="" then return false end
++        elseif not (finite(map) and map>0 and map%1==0 and finite(x) and x>=0 and x<=1 and finite(y) and y>=0 and y<=1) then
 +            return false
 +        end
-+        return eq(call(UnitGUID,unit),guid) and eq(call(UnitIsConnected,unit),true)
-+    end
-+    local function nativeID(o,keys)
-+        if not is(o,"table") then return end
-+        local id
-+        for _,key in ipairs(keys) do
-+            local v=o[key]
-+            if not ordinary(v) then return end
-+            if v~=nil then
-+                if not number(v) or v<=0 or v%1~=0 or id and id~=v then return end
-+                id=v
-+            end
-+        end
-+        return id
-+    end
-+    local function publish(member,index,label,kind,current,total)
-+        if not number(current) or not number(total) or current%1~=0 or total%1~=0 or current>=total
-+            or not label or not kind then return end
-+        local o=field(localObjectives,index)
-+        found[#found+1]={index=index,label=label,kind=kind,current=current,total=total,guid=member.guid,unit=member.unit,
-+            objectiveID=nativeID(o,{"objectiveID","objectiveId"}),
-+            itemID=kind=="item" and nativeID(o,{"itemID","itemId"}) or nil,
-+            npcID=kind~="item" and nativeID(o,{"npcID","creatureID","monsterID"}) or nil}
-+    end
-+    for _,member in ipairs(snapshot.members or {}) do
-+        if member.verifiedPending and member.objectiveEvidence and currentPeer(member.unit,member.guid) then
-+            if member.objectiveEvidence=="peer" then
-+                for _,row in ipairs(member.counts or {}) do
-+                    local label,kind=exactObjective(localObjectives,row.index,row.total)
-+                    if label==row.objectiveLabel and kind==row.kind then
-+                        publish(member,row.index,label,kind,row.current,row.total)
-+                    end
-+                end
-+            elseif member.objectiveEvidence=="native" and ordinary(C_TooltipInfo)
-+                and rawequal(member.objectiveTooltip,C_TooltipInfo)
-+                and rawequal(member.objectiveReader,field(C_TooltipInfo,"GetQuestPartyProgress")) then
-+                for index,o in ipairs(localObjectives) do
-+                    local _,total=objectiveIdentity(o)
-+                    local label,kind=exactObjective(localObjectives,index,total)
-+                    if label then
-+                        local matches,current=0,nil
-+                        for _,row in ipairs(member.counts or {}) do
-+                            local desc,required,count=objectiveIdentity({text=row.desc,numFulfilled=row.current,numRequired=row.total})
-+                            if desc==label and required==total then matches=matches+1;current=count end
-+                        end
-+                        if matches==1 then publish(member,index,label,kind,current,total) end
-+                    end
-+                end
-+            end
-+        end
-+    end
-+    if scope~=sharedScope or not ordinary(AT.char) or not ordinary(AT.db)
-+        or not rawequal(AT.char,scope.owner) or not rawequal(AT.db,scope.profile) or not AT.IsQuestPartyProgressActive() or groupChannel()~=channel
-+        or not ordinary(C_QuestLog) or not rawequal(quests,C_QuestLog) or not rawequal(reader,field(quests,"GetQuestObjectives")) then return end
-+    for i=#found,1,-1 do
-+        local row=found[i]
-+        if not currentPeer(row.unit,row.guid) then table.remove(found,i)
-+        else row.unit=nil end
-+    end
-+    return #found>0 and found or nil
++        return readable(npcOnly,"boolean") and npcOnly==true and readable(name,"string")
++            and name==b.name and npcMacro(name)==b.token
+     end
+     return b.tile.link==b.link and itemToken(call(verify,b.qid,b.index,b.token))==b.token
  end
- 
- function AT.TrimRankQuestPartyProgress(held)
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -4270,7 +4270,7 @@
-         held=C_QuestLog and C_QuestLog.IsOnQuest,complete=AT.IsCompletedNativeQuestObjectivePoint,
-         x=x,y=y,z=z,world=w}
-     local t=p.atomicInk
--    if (selectionSource=="selected" or selectionSource=="nearby") and d.path.current71542Graph==true and not d.path.caveLayered
-+    if (selectionSource=="selected" or selectionSource=="nearby" or selectionSource=="hud" or selectionSource=="order" or selectionSource=="watched") and d.path.current71542Graph==true and not d.path.caveLayered
-         and not scopeWaypoint then
-         t.xyReady,t.xyComplete=t.log and t.log.ReadyForTurnIn,t.log and t.log.IsComplete
-         if d.blankXY then
-@@ -4285,7 +4285,7 @@
-             end
+@@ -538,7 +563,7 @@
+                         local token=identity or npcMacro(tile.mobName,true,tile.objectiveAction)
+                         if token then
+                             targets[#targets+1]={row=row,tile=tile,token=token,kind=identity and "target" or "macro",
+-                                name=tile.mobName,qid=row.qid,vendorItem=tile.vendorItem,vendorProof=tile.vendorProof,
++                                name=tile.mobName,qid=row.qid,owner=AT.char,settings=AT.db,vendorItem=tile.vendorItem,vendorProof=tile.vendorProof,
+                                 npcObjective=tile.npcObjective,npcID=tile.npcID,objectiveAction=tile.objectiveAction}
+                         end
+                     end
+@@ -548,7 +573,8 @@
+         end
+         if not row.partyOnly and row.qid and row.turnInLabel then
+             local token=npcMacro(row.turnInName)
+-            if token then targets[#targets+1]={row=row,tile=row.turnInLabel,token=token,kind="macro",name=row.turnInName,qid=row.qid} end
++            if token then targets[#targets+1]={row=row,tile=row.turnInLabel,token=token,kind="macro",name=row.turnInName,qid=row.qid,
++                owner=AT.char,settings=AT.db} end
          end
      end
--    if (selectionSource=="selected" or selectionSource=="nearby") and d.path.current71542Graph==true and not d.path.caveLayered
-+    if (selectionSource=="selected" or selectionSource=="nearby" or selectionSource=="hud" or selectionSource=="order" or selectionSource=="watched") and d.path.current71542Graph==true and not d.path.caveLayered
-         and not scopeWaypoint then
-         if d.markerGap then
-             t.markerReceipt=d.markerGap
-@@ -4344,7 +4344,7 @@
-         if not (t.source=="selected" or t.source=="watched" or t.source=="hud" or t.source=="nearby" or t.source=="order")
-             or call(t.held,q)~=true or call(AT.IsQuestTurnInNavigation,q)==true
-             or call(AT.HasPriorityWaypoint)~=false or call(t.complete,q,goal.map,goal.x,goal.y)~=false then return false end
--        if (blankPosition or d.blankXY) and (t.source=="selected" or t.source=="nearby") then
-+        if (blankPosition or d.blankXY) and (t.source=="selected" or t.source=="nearby" or t.source=="hud" or t.source=="order" or t.source=="watched") then
-             if not (ordinary(t.xyReady) and type(t.xyReady)=="function" and ordinary(t.xyComplete)
-                 and type(t.xyComplete)=="function" and rawequal(t.log.ReadyForTurnIn,t.xyReady)
-                 and rawequal(t.log.IsComplete,t.xyComplete)) then return false end
-@@ -4425,9 +4425,9 @@
-         end
-         return false
-     end
--    if not blankPosition and (t.source=="selected" or t.source=="nearby") and finite(now) then t.xyAt=now end
-+    if not blankPosition and (t.source=="selected" or t.source=="nearby" or t.source=="hud" or t.source=="order" or t.source=="watched") and finite(now) then t.xyAt=now end
-     local receipt=t.markerReceipt
--    if receipt and not d.markerGap and (t.source=="selected" or t.source=="nearby") then
-+    if receipt and not d.markerGap and (t.source=="selected" or t.source=="nearby" or t.source=="hud" or t.source=="order" or t.source=="watched") then
-         local now=call(GetTime)
-         if finite(now) and now>=receipt.at+.20 and t.log.GetQuestObjectives==receipt.reader
-             and t.log.ReadyForTurnIn==receipt.ready and t.log.IsComplete==receipt.complete
-@@ -4447,7 +4447,7 @@
-     local old=p and p.snapshot
-     local path=old and old.path
-     local now=call(GetTime)
--    if not (t and path and old.quest==quest and path==currentPath and (t.source=="selected" or t.source=="nearby")
-+    if not (t and path and old.quest==quest and path==currentPath and (t.source=="selected" or t.source=="nearby" or t.source=="hud" or t.source=="order" or t.source=="watched")
-         and selectionSource==t.source and p.status=="routed" and path.current71542Graph==true
-         and not (path.caveLayered or p.bodyX or p.cornerX or p.shortVisible or p.minimapRecovering
-             or scopeWaypoint or scopeGuide or scopeTurnIn or exteriorWake or p.coldGround)
-@@ -4483,7 +4483,7 @@
-     local d=p and p.minimapData
-     local now=call(GetTime)
-     local positiveAt=p and p.at
--    if p and p.atomicInk and (p.atomicInk.source=="selected" or p.atomicInk.source=="nearby") then positiveAt=p.atomicInk.xyAt end
-+    if p and p.atomicInk and (p.atomicInk.source=="selected" or p.atomicInk.source=="nearby" or p.atomicInk.source=="hud" or p.atomicInk.source=="order" or p.atomicInk.source=="watched") then positiveAt=p.atomicInk.xyAt end
-     if not (p and d and p.snapshot and p.snapshot.path==currentPath
-         and p.snapshot.quest==quest and p.status=="routed" and p.atomicInk
-         and p.snapshot.path.current71542Graph==true and not p.snapshot.path.caveLayered
-@@ -5278,7 +5278,7 @@
-     end
-     local replacementMap,replacementX,replacementY
-     if oldPaint==painted and oldPaint and oldPaint.minimapData and oldPaint.minimapData.markerGap
--        and (selectionSource=="selected" or selectionSource=="nearby") and oldPaint.atomicInk
-+        and (selectionSource=="selected" or selectionSource=="nearby" or selectionSource=="hud" or selectionSource=="order" or selectionSource=="watched") and oldPaint.atomicInk
-         and oldPaint.atomicInk.source==selectionSource and oldPaint.snapshot.quest==quest then
-         local marker,M,X,Y=watchedSwitch.ink.markerCurrent(oldPaint.atomicInk,oldPaint.snapshot.selected,true)
-         if marker=="changed" and painted==oldPaint then
-@@ -5296,7 +5296,7 @@
-         d.path,d.selected,d.reason=nil,nil,"planning"
-     end
-     if ok and not d and (reason==nil or reason=="position") and painted==oldPaint
--        and oldPaint and oldPaint.atomicInk and (oldPaint.atomicInk.source=="selected" or oldPaint.atomicInk.source=="nearby")
-+        and oldPaint and oldPaint.atomicInk and (oldPaint.atomicInk.source=="selected" or oldPaint.atomicInk.source=="nearby" or oldPaint.atomicInk.source=="hud" or oldPaint.atomicInk.source=="order" or oldPaint.atomicInk.source=="watched")
-         and not (scopeGuide or scopeTurnIn or exteriorWake) then
-         if watchedSwitch.ink.holdBlank(oldPaint,quest) then return end
-         local recovered=watchedSwitch.ink.blankData(oldPaint,quest)
-@@ -5454,7 +5454,7 @@
-     if not d.path and (d.reason=="planning" or d.reason=="loading" or d.reason=="objective_missing") and oldPaint then
-         d.atomicPending=true
-         local ink=oldPaint.atomicInk
--        if (d.reason=="loading" or d.reason=="objective_missing") and (selectionSource=="selected" or selectionSource=="nearby") and ink and ink.source==selectionSource and ink.markerReceipt
-+        if (d.reason=="loading" or d.reason=="objective_missing") and (selectionSource=="selected" or selectionSource=="nearby" or selectionSource=="hud" or selectionSource=="order" or selectionSource=="watched") and ink and ink.source==selectionSource and ink.markerReceipt
-             and oldPaint.snapshot.path==currentPath and currentPath.current71542Graph==true and not currentPath.caveLayered
-             and atomic.markerCurrent(ink,oldPaint.snapshot.selected,true)=="gap" then
-             d.markerGap=ink.markerReceipt
-@@ -6070,7 +6070,7 @@
-     local pose=path and path.caveProgress
-     if not (t and d and path and path.caveLayered==true and ctx and ctx.markerGapActive==true
-         and not (scopeWaypoint or scopeGuide or scopeTurnIn or path.genericApproach or path.transitLeg or path.thirdChartLayered)
--        and (t.source=="selected" or t.source=="nearby") and selectionSource==t.source and ctx.source==t.source and statusQuest==ctx.quest
-+        and (t.source=="selected" or t.source=="nearby" or t.source=="hud" or t.source=="order" or t.source=="watched") and selectionSource==t.source and ctx.source==t.source and statusQuest==ctx.quest
-         and d.origin and finite(map) and map==p.map and map==d.rawPlayerChart and map==ctx.raw
-         and frac(x,y) and d.origin.x==x and d.origin.y==y
-         and pose and finite(pose.x) and finite(pose.y) and finite(pose.z) and pose.z~=0
+     AT.SyncRankQuestItemButtons()
