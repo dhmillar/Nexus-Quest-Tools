@@ -1,562 +1,461 @@
 diff --git a/NQT/CaveWalking.lua b/NQT/CaveWalking.lua
 --- a/NQT/CaveWalking.lua
 +++ b/NQT/CaveWalking.lua
-@@ -2957,6 +2957,24 @@
-         nativeRead=C_QuestLog and C_QuestLog.GetNextWaypoint,nativeScoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,
-         waypointRead=C_Map and C_Map.GetUserWaypoint,hasPin=C_Map and C_Map.HasUserWaypoint}
-     stampTerrain(ctx)
-+    if transit and quest==-1 and source=="waypoint" and transitKey and not active and not done
-+        and #goals==1 and type(AT.TakeFixedLiftPreparedDryPath)=="function" then
-+        local take=AT.TakeFixedLiftPreparedDryPath
-+        local prepared=call(take,transitKey,transitJob,ctx.selected)
-+        local nodes=type(prepared)=="function" and call(prepared,ctx)
-+        if nodes and type(nodes)=="table" and #nodes>0 and not active and not done
-+            and AT.TakeFixedLiftPreparedDryPath==take and owns(ctx) and targetCurrent(ctx)
-+            and not active and not done then
-+            ctx.nodes=nodes;ctx.approach=goals[1].approach;ctx.ordinary=false
-+            done=ctx;failed=nil
-+            local path=suffix(done,start,x,y,z)
-+            if path and done==ctx and targetCurrent(ctx) and done==ctx then
-+                approachReceipt=nil
-+                return true,origin,path,ctx.selected,nil,raw
+@@ -2151,7 +2151,8 @@
+ -- The native marker can be temporarily unavailable while the *existing*
+ -- signed layered chain is still positively owned and situated. This
+ -- receipt cannot authorize a new solve or any other floor/destination.
+-function markerGap.rows(log,q,prior)
++markerGap.ownerIdentityFields={"objectiveId","itemID","itemId","npcID","npcId","creatureID","creatureId","monsterID","objectID","objectId","gameObjectID","gameObjectId","id","ID"}
++function markerGap.rows(log,q,prior,multi)
+     if not (clean(log) and type(log)=="table") then return end
+     local read,ready,complete=rawget(log,"GetQuestObjectives"),rawget(log,"ReadyForTurnIn"),rawget(log,"IsComplete")
+     if not (clean(read) and type(read)=="function" and clean(ready) and type(ready)=="function"
+@@ -2180,8 +2181,18 @@
+             if typ~=p[1] or text~=p[2] or finished~=p[3] or have~=p[4] or need~=p[5]
+                 or objective~=p[6] or kind~=p[7] then return end
+         else out[i]={typ,text,finished,have,need,objective,kind} end
+-    end
+-    if unfinished==1 then return prior or out end
++        if multi then
++            -- Exact native row identity, including the source entity keys
++            -- used to associate a previously positive multi-objective marker.
++            local p=prior and prior[i] or out[i]
++            for k,name in ipairs(markerGap.ownerIdentityFields)do
++                local v=rawget(row,name)
++                if not clean(v) or v~=nil and not finite(v) then return end
++                if prior then if p[7+k]~=v then return end else p[7+k]=v end
 +            end
-+            if done==ctx then done=nil end
 +        end
 +    end
-     if same(done,ctx) then
-         local path=targetCurrent(done) and suffix(done,start,x,y,z)
-         if path then
-@@ -3266,7 +3284,7 @@
-     if not q or abs(q.x-p.x)>.00001 or abs(q.y-p.y)>.00001 or foreignCostChart(p.map) then return end
-     return {point={map=p.map,x=p.x,y=p.y},world=w,x=x,y=y}
++    if unfinished==1 or multi and unfinished>0 then return prior or out,unfinished end
  end
--local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reverse,preferred)
-+local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reverse,preferred,preparePath,strictPath)
-     if not worldOK() or not pointOK(from) or type(targets)~="table"
-         or type(callback)~="function" or not (C_Timer and C_Timer.After) then return end
-     local maps=C_Map
-@@ -3336,6 +3354,18 @@
-         start=snap(D,X,Y,Z,side..":"..tostring(AT.char)..":"..M)
-     end
-     if not start or not policy(start.x,start.y,start.x,start.y) then callback({});return end
-+    local preparation=preparePath==true and not reverse and not preferred and w==1
-+        and #targets<=8 and live==D and origin and origin.map==from.map
-+        and finite(X) and finite(Y) and finite(Z) and Z~=0 and W==w
-+        and abs(origin.x-from.x)<1e-7 and abs(origin.y-from.y)<1e-7
-+        and call(maps.GetBestMapForUnit,"player")==from.map and bodyConcordant(w,X,Y,from.map,from.map)
-+        and not start.r.cave and not start.r.blocked
-+    local parents,parentCount,preparedTargets=preparation and {},0,preparation and {} or nil
-+    local prepFactory,prepAtlas,prepBase,prepHazards,prepTiles,prepIndex
-+    if preparation then
-+        prepFactory,prepAtlas,prepBase,prepHazards=terrainSources(D)
-+        prepTiles,prepIndex=D.tiles,D.index
+ function markerGap.native(ctx,blank,either)
+     local p=exactNative(ctx)
+@@ -3264,6 +3275,174 @@
+     end,fixedPin,muter
+ end
+ 
++-- A measured Nearby owner can temporarily withdraw its public ID when
++-- native proximity cannot be measured. Keep only the existing signed
++-- layered ink, independently of planner publication, until the exact
++-- ordinary rank/quest/target/body proof returns or truly changes.
++function AT.CaptureLayeredNearbyOwnerGapInk(path,quest,source,goal,owner,unmeasured)
++    local ctx=path and path.caveContext
++    local g=path and path.caveGeometry
++    local pose=path and path.caveProgress
++    if not (source=="nearby" and type(owner)=="function" and type(unmeasured)=="function"
++        and ctx and g and pose and done==ctx and not active and not ctx.cancelled
++        and ctx.cached==path and ctx.quest==quest and ctx.source==source
++        and ctx.snapshot and ctx.snapshot.phase=="objective" and ctx.snapshot.chart==ctx.raw
++        and ctx.snapshot.map==ctx.map and ctx.raw==ctx.map and pointOK(goal) and goal.map==ctx.map
++        and ctx.selected and ctx.selected.map==goal.map and ctx.selected.x==goal.x and ctx.selected.y==goal.y
++        and not (ctx.ordinary or ctx.generic or ctx.transitKey or ctx.approach or ctx.eventTerminal or ctx.eventKillScope
++            or path.thirdChartLayered or path.genericApproach or path.caveApproach or path.transitLeg or path.zephrasSourcePath)
++        and finite(pose.x) and finite(pose.y) and finite(pose.z) and pose.z~=0
++        and finite(g.index) and ctx.pathIndex and ctx.nodes and #ctx.nodes>=2
++        and call(owner)==true and call(AT.IsCavePathCurrent,path)==true) then return end
++    local version,build=call(GetBuildInfo)
++    if version~="1.60.1" or build~="71619" and build~=71619 then return end
++    local log,maps=ctx.log,ctx.maps
++    local map,u,v=goal.map,goal.x,goal.y
++    local general,scoped,held=ctx.nativeRead,ctx.nativeScoped,ctx.questHeldReader
++    -- The selected signed endpoint was actually the same native marker
++    -- at publication. A broader DB-only approximation gives no receipt.
++    local function marker()
++        local ok,m,x,y=pcall(general,quest)
++        local read,a,b=pcall(scoped,quest,map)
++        if not (ok and read and clean(m) and clean(x) and clean(y) and clean(a) and clean(b)) then return end
++        if m==map and x==u and y==v and a==u and b==v then return "current" end
++        if m==nil and x==nil and y==nil and a==nil and b==nil then return "empty" end
 +    end
-     local pending,result,remaining={}, {},0
-     local endpoints={}
-     local receipt=connectivityReceipt(D,start)
-@@ -3349,6 +3379,71 @@
-         end
-         return true
-     end
-+    local prepareCurrent,choosePrepared
-+    if preparation then
-+    prepareCurrent=function()
-+        if not current() or not preparation or not providersCurrent(admittedProviders)
-+            or not AT.NQTCaveWorlds or AT.NQTCaveWorlds[w]~=D or D.tiles~=prepTiles or D.index~=prepIndex then return false end
-+        local f,a,b,h=terrainSources(D)
-+        return f==prepFactory and a==prepAtlas and b==prepBase and h==prepHazards
++    if type(general)~="function" or type(scoped)~="function" or marker()~="current" then return end
++    local rowsReceipt,unfinished=markerGap.rows(log,quest,nil,true)
++    if not rowsReceipt then return end
++    local readRows,ready,complete=log.GetQuestObjectives,log.ReadyForTurnIn,log.IsComplete
++    local observed=AT.GetObservedQuestObjectiveSpots
++    local db=AT.NQTDB
++    local sourceRows=db and {db.ObjectiveSpots,db.ObjectPickupApproaches,db.TargetedItemApproaches,db.ExactDuplicateApproaches,db.ExactObjectiveRouteFaction}
++    local function sourcesCurrent()
++        return AT.GetObservedQuestObjectiveSpots==observed and AT.NQTDB==db and db
++            and db.ObjectiveSpots==sourceRows[1] and db.ObjectPickupApproaches==sourceRows[2]
++            and db.TargetedItemApproaches==sourceRows[3] and db.ExactDuplicateApproaches==sourceRows[4]
++            and db.ExactObjectiveRouteFaction==sourceRows[5]
 +    end
-+    local function materialize(chain)
-+        if not prepareCurrent() or #chain<1 or #chain>512 then return end
-+        local liveBase,livePolicy=call(prepFactory,w)
-+        if type(liveBase)~="function" or type(livePolicy)~="function" then return end
-+        D.baseReader,D.edgePolicy=liveBase,livePolicy
-+        local nodes={}
-+        for i,k in ipairs(chain) do
-+            local l=k%64;local cell=floor(k/64);local j=cell%(D.ny*N);local x=floor(cell/(D.ny*N))
-+            local n=node(D,x,j,l)
-+            if not n or n.id~=k or n.r.blocked or n.r.cave then return end
-+            local a=nodes[i-1]
-+            if a then
-+                local direction
-+                for q=1,8 do if n.i-a.i==dx[q] and n.j-a.j==dy[q] then direction=q;break end end
-+                if not direction then return end
-+                local f,uncertain=edge(a.r,direction,n.layer)
-+                local b,back=edge(n.r,opp[direction],a.layer)
-+                -- Numeric cost evidence alone does not authorize a path.
-+                -- Require the same exact reciprocal non-advisory dry edge
-+                -- and current directional faction policy as the solver.
-+                if not f or not b or uncertain or back or not livePolicy(a.x,a.y,n.x,n.y) then return end
-+            end
-+            nodes[i]={id=n.id,i=n.i,j=n.j,layer=n.layer,x=n.x,y=n.y,z=n.z,r=n.r,advisoryFromPrevious=false}
-+        end
-+        if prepareCurrent() then return nodes end
-+    end
-+    choosePrepared=function(index)
-+        local history=parents;parents=nil
-+        local endID=preparedTargets and preparedTargets[index];preparedTargets=nil
-+        if not history or not finite(endID) or not finite(result[index]) or not endpointCurrent(endpoints[index])
-+            or not receiptCurrent(D,receipt) or not prepareCurrent() then return end
-+        local reversed,seen={},{}
-+        local k=endID
-+        while k and #reversed<512 and not seen[k] do
-+            reversed[#reversed+1]=k;seen[k]=true
-+            if k==start.id then break end
-+            k=history[k]
-+        end
-+        if reversed[#reversed]~=start.id then return end
-+        local chain={};for i=#reversed,1,-1 do chain[#chain+1]=reversed[i] end
-+        -- Check the selected chain now and again on actual transit
-+        -- publication; only IDs, not all speculative candidate geometry,
-+        -- survive between those two exact current native receipts.
-+        if not materialize(chain) then return end
-+        local initialID,finalID=start.id,endID
-+        local used=false
-+        return function(ctx)
-+            if used then return end;used=true
-+            if not (ctx and ctx.quest==-1 and ctx.source=="waypoint" and ctx.transitKey
-+                and ctx.D==D and ctx.world==w and ctx.raw==from.map and ctx.map==from.map
-+                and ctx.start and ctx.start.id==initialID and #ctx.goals==1 and ctx.goals[1].node.id==finalID
-+                and owns(ctx) and targetCurrent(ctx) and prepareCurrent()) then return end
-+            local nodes=materialize(chain)
-+            if nodes and owns(ctx) and targetCurrent(ctx) and prepareCurrent() then return nodes end
-+        end
-+    end
-+    end
-     local function deliver()
-         if not current() then return end
-         -- The source-world search is independent of native projection.
-@@ -3363,7 +3458,9 @@
-         -- independently proven targets in this same query.
-         for i in pairs(result) do if not endpointCurrent(endpoints[i]) then result[i]=nil end end
-         if current() then
--            if providersCurrent(provedProviders) then callback(result) else callback({}) end
-+            if providersCurrent(provedProviders) then
-+                if parents and prepareCurrent() then callback(result,choosePrepared) else callback(result) end
-+            else callback({}) end
-         end
-     end
-     local lx,ly,lz,hx,hy,hz
-@@ -3376,7 +3473,7 @@
-         elseif W==w then
-             local n=sourceGoal(p,endpoint)
-             if n and policy(n.x,n.y,n.x,n.y) then
--                if n.id==start.id then result[i]=0
-+                if n.id==start.id then result[i]=0;if preparedTargets then preparedTargets[i]=start.id end
-                 elseif separated(receipt,n) then result[i]=false
-                 else
-                     local g=pending[n.id]
-@@ -3437,7 +3534,7 @@
-                 visits=visits+1
-                 local g=pending[a.id]
-                 if g then
--                    for _,i in ipairs(g.indices) do result[i]=e.g end
-+                    for _,i in ipairs(g.indices) do result[i]=e.g;if preparedTargets then preparedTargets[i]=a.id end end
-                     pending[a.id]=nil;remaining=remaining-1
-                     if preferred then preferredFound=true end
-                 end
-@@ -3445,6 +3542,10 @@
-                 local function step(d,l)
-                     local b=node(D,a.i+dx[d],a.j+dy[d],l)
-                     if not b or not edge(b.r,opp[d],a.layer) then return end
-+                    if preparation and strictPath==true then
-+                        local f,u=edge(a.r,d,l);local g,v=edge(b.r,opp[d],a.layer)
-+                        if not f or not g or u or v or a.r.cave or b.r.cave or a.r.blocked or b.r.blocked then return end
-+                    end
-                     -- Arrival queries start at the exact native destination
-                     -- and traverse reciprocal graph edges backwards. Test
-                     -- the *forward* stand-to-destination faction policy
-@@ -3454,6 +3555,11 @@
-                     local cost=e.g+dist(a,b)
-                     if not best[b.id] or cost<best[b.id] then
-                         best[b.id]=cost
-+                        if parents then
-+                            if parents[b.id]==nil then parentCount=parentCount+1 end
-+                            if parentCount>8192 then parents,preparedTargets=nil,nil
-+                            else parents[b.id]=a.id end
++    local associated=false
++    if unfinished>1 and type(observed)=="function" and sourceRows then
++        -- A clean blank multi-objective marker may only retain a prior
++        -- native point when exact current typed objective evidence binds
++        -- it to a single unfinished slot, with no competing nearby slot.
++        local W,X,Y=project(goal)
++        local _,_,bySlot=call(observed,quest,map,false,true,true,call(readRows,quest))
++        local match,conflict,nearby
++        if W==ctx.world and finite(X) and finite(Y) and clean(bySlot) and type(bySlot)=="table" and sourcesCurrent() then
++            for i,points in pairs(bySlot)do
++                if not finite(i) or i<1 or i>#rowsReceipt or not clean(points) or type(points)~="table" then conflict=true;break end
++                for _,p in ipairs(points)do
++                    if not clean(p) or type(p)~="table" then conflict=true;break end
++                    local w,x,y=project({map=rawget(p,1),x=rawget(p,2),y=rawget(p,3)})
++                    if w==W and finite(x) and finite(y) then
++                        local d=(x-X)^2+(y-Y)^2
++                        if d<=.25^2 and rowsReceipt[i][3]==false then
++                            if match and match~=i then conflict=true end
++                            match=i
 +                        end
-                         push(heap,{node=b,g=cost,f=cost+lower(b)})
-                     end
-                 end
-@@ -3470,8 +3576,8 @@
-     C_Timer.After(0,tick)
-     return function()cancelled=true end
- end
--function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
--    return requestTransitGroundCosts(from,targets,callback,stillCurrent,false,false)
-+function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent,preparePath,strictPath)
-+    return requestTransitGroundCosts(from,targets,callback,stillCurrent,false,false,preparePath,strictPath)
- end
- -- One ranked reverse query proves the actual *forward* path cost from
- -- each possible local arrival stand to the unchanged native destination.
++                        if d<=8^2 and rowsReceipt[i][3]==false then
++                            if nearby and nearby~=i then conflict=true end
++                            nearby=i
++                        end
++                    end
++                end
++            end
++        end
++        associated=match~=nil and nearby==match and not conflict
++        if markerGap.rows(log,quest,rowsReceipt,true)~=rowsReceipt or marker()~="current" then return end
++    end
++    local points,costs,yards,nodes,index=path.waypoints,path.cumulativeYards,path.yards,ctx.nodes,ctx.pathIndex
++    local last=nodes[#nodes]
++    local native=AT.GetWalkingNavigationID
++    local mapsInfo,hit=maps.GetMapInfo,maps.GetMapInfoAtPosition
++    local prior={x=pose.x,y=pose.y,z=pose.z,index=pose.index,fraction=pose.fraction,at=call(GetTime)}
++    local private={D=ctx.D,nodes=nodes,pathIndex=index,progress=prior}
++    local cachedIndex=g.index
++    local function sameRows()
++        return log.GetQuestObjectives==readRows and log.ReadyForTurnIn==ready and log.IsComplete==complete
++            and markerGap.rows(log,quest,rowsReceipt,true)==rowsReceipt
++    end
++    local function current()
++        local V,B=call(GetBuildInfo)
++        if not (V==version and B==build and done==ctx and not active and not ctx.cancelled
++            and ctx.cached==path and ctx.cachedGeometry==g and ctx.nodes==nodes and ctx.pathIndex==index
++            and path.waypoints==points and path.cumulativeYards==costs and path.yards==yards
++            and path.caveContext==ctx and path.caveGeometry==g and terrainCurrent(ctx) and sameProjectionProvider(g)
++            and ctx.character==AT.char and ctx.settings==AT.db and C_Map==maps and C_QuestLog==log and C_SuperTrack==ctx.stock
++            and AT.GetWalkingNavigationID==native and UnitPosition==ctx.bodyReader and AT.GetIntegratedTransitGoal==ctx.transitReader
++            and maps.GetBestMapForUnit==ctx.chartReader and maps.GetPlayerMapPosition==ctx.positionReader
++            and maps.GetMapInfo==mapsInfo and maps.GetMapInfoAtPosition==hit
++            and log.GetNextWaypoint==general and log.GetNextWaypointForMap==scoped and log.IsOnQuest==held
++            and call(held,quest)==true and call(UnitGUID,"player")==ctx.guid and call(UnitFactionGroup,"player")==ctx.side
++            and call(AT.IsQuestTurnInNavigation,quest)==false and call(AT.IsCompletedNativeQuestObjectivePoint,quest,map,u,v)==false
++            and call(unmeasured)==true and sameRows()) then return false end
++        local m=marker()
++        if m~="current" and not (m=="empty" and (unfinished==1 or associated and sourcesCurrent())) then return false end
++        if ctx.transitReader then
++            local ok,a,b=pcall(ctx.transitReader,quest,source)
++            if not ok or not clean(a) or not clean(b) or b~=nil and b~=false then return false end
++        end
++        local q=node(ctx.D,last.i,last.j,last.layer)
++        return q and q.id==last.id and q.x==last.x and q.y==last.y and q.z==last.z
++            and not q.r.blocked and terrainCurrent(ctx) and call(unmeasured)==true
++    end
++    return function(commit,expectedIndex,expectedFraction)
++        if not current() then return end
++        local D,x,y,z,w,side,raw,chart,origin=sample()
++        if not (D==ctx.D and finite(x) and finite(y) and finite(z) and z~=0 and w==ctx.world and side==ctx.side
++            and raw==map and chart==map and pointOK(origin) and origin.map==map) then return end
++        -- Reject refused/opaque scoped XY even though sample() can retain
++        -- an ordinary body-derived chart point. A positive stock echo
++        -- must independently agree with the same physical body.
++        local ok,stock=pcall(ctx.positionReader,map,"player")
++        if not ok or not clean(stock) then return end
++        if stock then
++            local a,b=call(stock.GetXY,stock)
++            local W,X,Y=project({map=map,x=a,y=b})
++            if W~=w or not finite(X) or not finite(Y) or (X-x)^2+(Y-y)^2>1 then return end
++        end
++        local parent=w==0 and 1415 or 1414
++        local m=call(mapsInfo,map);local parentPoint=inverse(w,x,y,parent)
++        local parentHit=parentPoint and call(hit,parent,parentPoint.x,parentPoint.y)
++        local function chartMatches(row)
++            if not clean(row) or type(row)~="table" then return false end
++            local id,kind,p=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
++            return finite(id) and id==map and finite(kind) and kind==3 and finite(p) and p==parent
++        end
++        if not chartMatches(m) or not chartMatches(parentHit) then return end
++        local previous=private.progress
++        local now=call(GetTime)
++        if not finite(now) or not finite(previous.at) or now<previous.at
++            or (x-previous.x)^2+(y-previous.y)^2>20^2 then return end
++        local start=snap(D,x,y,z,nil)
++        if not start then
++            -- A diagonal inter-cell sample can still fit the existing
++            -- reciprocal edge, but never choose among plausible floors.
++            local i,j=indices(D,x,y)
++            local possible=0
++            for _,r in ipairs(rows(D,i,j)or {})do
++                local X,Y=pos(D,i,j,r)
++                if (X-x)^2+(Y-y)^2<=6^2 and abs(r.z-z)<=3 then possible=possible+1 end
++            end
++            if possible>0 then return end
++        end
++        local p=progress(private,start,x,y,z)
++        if not p or p.index<cachedIndex or p.index>=#nodes then return end
++        local r=p.index-cachedIndex+1
++        if r<1 or r>=#points or not finite(p.fraction) or p.fraction<0 or p.fraction>1 then return end
++        if not current() then return end
++        local X,Y,Z,W=call(ctx.bodyReader,"player")
++        if X~=x or Y~=y or Z~=z or W~=w or call(ctx.chartReader,"player")~=map
++            or done~=ctx or ctx.cached~=path or not terrainCurrent(ctx) then return end
++        if commit then
++            if r~=expectedIndex or p.fraction~=expectedFraction then return end
++            private.progress=p
++        end
++        return origin,r,p.fraction
++    end
++end
++
+ -- Multi-destination static ground cost provider for the transit planner.
+ -- It reads the exact same graph, but never promotes a hypothetical hub into
+ -- live player position, never publishes geometry and never writes a waypoint.
 diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
 --- a/NQT/Gatherer.lua
 +++ b/NQT/Gatherer.lua
-@@ -2655,7 +2655,20 @@
-         if event=="PLAYER_SOFT_INTERACT_CHANGED" and enabled() and inWorld and not lueurLoaded() then
-             syncUpdate(true,false)
-         end
--        if event=="CVAR_UPDATE" then
-+        if event=="UPDATE_MOUSEOVER_UNIT" then
-+            -- Native mouseover changes can be the only focus event after
-+            -- the owned update script was lost. Healthy watchers already
-+            -- sample hover; do not add per-hover native object scans.
-+            if enabled() and inWorld and not updateReceipt(true)
-+                and not sessionPaused and not lueurLoaded() and not hasInputStyle(1)
-+                and read(UnitIsGameObject,"mouseover")==true and read(UnitIsInInteractRange,"mouseover")==true
-+                and hasGatheringInterest() then
-+                local p=plateFor("mouseover")
-+                if p and method(p,"IsProtected")==false and plateAccess(p,true)
-+                    and directBinding("mouseover",p) and syncUpdate(true,false) then evaluate() end
-+            end
-+            return
-+        elseif event=="CVAR_UPDATE" then
-             if not changing and inWorld then observeNativeChoices(unit) end
-             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
-             return
-@@ -2731,6 +2744,6 @@
-         end
-         if enabled() and not sessionPaused then evaluate() else hide() end
-     end)
--    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","INPUT_DEVICE_INTERFACE_TRANSITION","CVAR_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED"}) do pcall(watch.RegisterEvent,watch,event) end
-+    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","UPDATE_MOUSEOVER_UNIT","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","INPUT_DEVICE_INTERFACE_TRANSITION","CVAR_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED"}) do pcall(watch.RegisterEvent,watch,event) end
-     AT.RefreshGatherer()
- end
-diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
---- a/NQT/LevelGuide.lua
-+++ b/NQT/LevelGuide.lua
-@@ -6850,11 +6850,12 @@
- -- Forever clients can expose both the modern ID list and the older
- -- quest-ID keyed completion table. Positive history from either wins
- -- over a stale negative result from a per-quest API.
--local function completedQuestIDs(exactNativeParent,introIDs,introPaid)
-+local function completedQuestIDs(exactNativeParent,introIDs,introPaid,wantDisplayNative)
-     local lookup={}
-     local native=safe(Q and Q.GetAllCompletedQuestIDs)
-     local exactNativePaid
-     local nativeComplete=type(native)=="table"
-+    local nativeDisplay=wantDisplayNative and {} or nil
-     if nativeComplete then
-         local count,last,keyed=0,0,false
-         for k,v in pairs(native) do
-@@ -6864,11 +6865,12 @@
-                 count=count+1
-                 if k>last then last=k end
-                 lookup[v]=true
-+                if nativeDisplay then nativeDisplay[v]=true end
-                 if v==exactNativeParent then exactNativePaid=true end
-                 if introIDs and introIDs[v] then introPaid[v]=true end
-             elseif index and plain(v) and type(v)=="boolean" then
-                 keyed=true
--                if v then lookup[k]=true end
-+                if v then lookup[k]=true;if nativeDisplay then nativeDisplay[k]=true end end
-             else nativeComplete=false end
-         end
-         -- Keep positives from broken packets. Only a dense ID list or
-@@ -6892,7 +6894,7 @@
-     if type(returned)=="table" and returned~=legacy and addLegacy(returned) then legacyComplete=true end
-     -- Individual validated positives survive a partial or unreadable result.
-     -- Unless at least one whole packet was readable, omissions stay unknown.
--    return lookup,nativeComplete or legacyComplete,exactNativePaid
-+    return lookup,nativeComplete or legacyComplete,exactNativePaid,nativeComplete and nativeDisplay or nil
- end
- local completionOwner,completionGUID,completionWitnesses
- local newGossipOffer
-@@ -9249,6 +9251,106 @@
-     if value==nil then return nil,true end
-     return nil,false
- end
-+-- Historical completion remains authoritative for XP, ranks and prerequisites.
-+-- This witness only permits a currently held ordinary outdoor log row to be
-+-- inspected. Native QuestInfo (71619) does not contain isComplete/isFailed.
-+function AT.CaptureLevelGuideHeldHistorySources()
-+    if not plain(Q) or type(Q)~="table" or Q~=C_QuestLog or not plain(M) or type(M)~="table" or M~=C_Map then return end
-+    local providers={count=Q.GetNumQuestLogEntries,index=Q.GetLogIndexForQuestID,info=Q.GetInfo,held=Q.IsOnQuest,
-+        repeatable=Q.IsRepeatableQuest,replay=Q.IsQuestReplayable,failed=Q.IsFailed,
-+        disabled=Q.IsQuestDisabledForSession,ready=Q.ReadyForTurnIn,map=M.GetBestMapForUnit,
-+        guid=UnitGUID,faction=UnitFactionGroup,race=UnitRace,class=UnitClass,level=UnitLevel,build=GetBuildInfo,
-+        inInstance=IsInInstance}
-+    for _,f in pairs(providers) do if not plain(f) or type(f)~="function" then return end end
-+    if not (providers.count and providers.index and providers.info and providers.held and providers.repeatable and providers.replay
-+        and providers.failed and providers.disabled and providers.ready and providers.map and providers.guid
-+        and providers.faction and providers.race and providers.class and providers.level and providers.build and providers.inInstance) then return end
-+    return providers
-+end
-+function AT.ReadLevelGuideHeldHistoryDisplay(q,d,witness,owner,guid,faction,race,class,level,chart,settings,providers)
-+    if not (plain(owner) and type(owner)=="table" and plain(settings) and type(settings)=="table"
-+        and plain(witness) and type(witness)=="table" and plain(d) and type(d)=="table"
-+        and validName(guid) and guid:match("^Player%-%d+%-%x+$")
-+        and (faction=="Alliance" or faction=="Horde") and positive(race) and positive(class)
-+        and positive(chart) and chart%1==0 and positive(level) and level%1==0
-+        and witness.title==d[9] and witness.level==d[2] and positive(witness.index) and witness.index<=512
-+        and positive(witness.count) and witness.count<=512 and witness.index<=witness.count
-+        and plain(Q) and type(Q)=="table" and Q==C_QuestLog
-+        and plain(M) and type(M)=="table" and M==C_Map) then return end
-+    if not plain(providers) or type(providers)~="table" then return end
-+    local function ordinaryField(t,k)
-+        if not plain(t) or type(t)~="table" then return false end
-+        local ok,v=pcall(function()return t[k]end)
-+        if not ok or not plain(v) then return false end
-+        return true,v
-+    end
-+    local function noPayment()
-+        local okay,ledger=ordinaryField(owner,"levelGuideTurnIns")
-+        if not okay then return false end
-+        if ledger~=nil then
-+            local valid,value=ordinaryField(ledger,q)
-+            if not valid or value~=nil and value~=false then return false end
-+        end
-+        local known,earned=ordinaryField(owner,"levelGuideSearchEarned")
-+        if not known then return false end
-+        if earned~=nil then
-+            local valid,book=ordinaryField(earned,"byQuest")
-+            if not valid then return false end
-+            local knownEntry,entry=ordinaryField(book,q)
-+            if not knownEntry or entry~=nil then return false end
-+        end
-+        return true
-+    end
-+    local function current()
-+        return plain(AT.char) and plain(AT.db) and rawequal(AT.char,owner) and rawequal(AT.db,settings)
-+            and plain(C_QuestLog) and rawequal(C_QuestLog,Q) and plain(C_Map) and rawequal(C_Map,M)
-+            and plain(Q.GetNumQuestLogEntries) and rawequal(Q.GetNumQuestLogEntries,providers.count)
-+            and plain(Q.GetLogIndexForQuestID) and rawequal(Q.GetLogIndexForQuestID,providers.index)
-+            and plain(Q.GetInfo) and rawequal(Q.GetInfo,providers.info)
-+            and plain(Q.IsOnQuest) and rawequal(Q.IsOnQuest,providers.held)
-+            and plain(Q.IsRepeatableQuest) and rawequal(Q.IsRepeatableQuest,providers.repeatable)
-+            and plain(Q.IsQuestReplayable) and rawequal(Q.IsQuestReplayable,providers.replay)
-+            and plain(Q.IsFailed) and rawequal(Q.IsFailed,providers.failed)
-+            and plain(Q.IsQuestDisabledForSession) and rawequal(Q.IsQuestDisabledForSession,providers.disabled)
-+            and plain(Q.ReadyForTurnIn) and rawequal(Q.ReadyForTurnIn,providers.ready)
-+            and plain(M.GetBestMapForUnit) and rawequal(M.GetBestMapForUnit,providers.map)
-+            and plain(UnitGUID) and rawequal(UnitGUID,providers.guid)
-+            and plain(UnitFactionGroup) and rawequal(UnitFactionGroup,providers.faction)
-+            and plain(UnitRace) and rawequal(UnitRace,providers.race)
-+            and plain(UnitClass) and rawequal(UnitClass,providers.class)
-+            and plain(UnitLevel) and rawequal(UnitLevel,providers.level)
-+            and plain(GetBuildInfo) and rawequal(GetBuildInfo,providers.build)
-+            and plain(IsInInstance) and rawequal(IsInInstance,providers.inInstance)
-+    end
-+    local function identity()
-+        local version,build=safe(providers.build)
-+        local _,_,nativeRace=safe(providers.race,"player")
-+        local _,_,nativeClass=safe(providers.class,"player")
-+        return current() and version=="1.60.1" and (build==71619 or build=="71619")
-+            and safe(providers.guid,"player")==guid and safe(providers.faction,"player")==faction
-+            and nativeRace==race and nativeClass==class and safe(providers.level,"player")==level
-+            and safe(providers.map,"player")==chart and safe(providers.inInstance)==false
-+            and noPayment() and current()
-+    end
-+    local function exactHeld()
-+        if not identity() or safe(providers.count)~=witness.count or not current()
-+            or safe(providers.index,q)~=witness.index or not current() then return false end
-+        local row=safe(providers.info,witness.index)
-+        for key,wanted in pairs({questID=q,questLogIndex=witness.index,title=witness.title,level=witness.level,
-+            isHeader=false,isHidden=false,isTask=false}) do
-+            local known,value=ordinaryField(row,key)
-+            if not known or value~=wanted or not current() then return false end
-+        end
-+        return safe(providers.held,q)==true and current()
-+            and safe(providers.repeatable,q)==false and current() and safe(providers.replay,q)==false and current()
-+            and safe(providers.failed,q)==false and current() and safe(providers.disabled,q)==false and current()
-+            and identity()
-+    end
-+    if not exactHeld() then return end
-+    local ready=safe(providers.ready,q)
-+    if not exactHeld() then return end
-+    return true,ready==true
-+end
- local WATER_POUCH_REPEAT=1878
- -- Exact Pix Xizzix weekly IDs, not a blanket exception for repeatables.
- local pixDungeonWeekly={[96075]=true,[96076]=true,[96087]=true,[96088]=true}
-@@ -10708,7 +10810,7 @@
-     local faction=safe(UnitFactionGroup,"player")
-     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
-     local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
--    local fieldPoints={}
-+    local fieldPoints={historyDisplaySettings=AT.db}
-     -- An arrival can supply a valid level before the faction or player ID.
-     -- Remember only the known fields, never a substitute offer identity.
-     if not playerLevel and type(pickupOwner)=="table"
-@@ -10820,7 +10922,8 @@
-             and field(field(documentedChains,step[1]),2)==nil then fieldPoints.objectStep=step end
-     end
-     local completed,historyLoaded
--    completed,historyLoaded,fieldPoints.objectParentPaid=completedQuestIDs(field(fieldPoints.objectStep,2))
-+    completed,historyLoaded,fieldPoints.objectParentPaid,fieldPoints.historyDisplayNative=completedQuestIDs(
-+        field(fieldPoints.objectStep,2),nil,nil,fieldPoints.currentContactBuild71619)
-     if not fieldPoints.objectParentPaid then fieldPoints.objectStep=nil end
-     fieldPoints.hasBulkReceipt=next(completed)~=nil or nil
-     local observedStarts,gossipOffers,blockedStarts={},{},{}
-@@ -11508,7 +11611,12 @@
-             end
-         end
-     end
-+    if fieldPoints.currentContactBuild71619 and historyLoaded then
-+        fieldPoints.historyDisplaySources=AT.CaptureLevelGuideHeldHistorySources()
-+    end
-     local maxEntries=safe(Q and Q.GetNumQuestLogEntries)
-+    fieldPoints.historyDisplayLogComplete=fieldPoints.historyDisplaySources~=nil and positive(maxEntries)
-+        and maxEntries%1==0 and maxEntries<=512
-     if not number(maxEntries) then maxEntries=safe(_G.GetNumQuestLogEntries) end
-     local accepted=characterAcceptances()
-     local hiddenQuestIDs={}
-@@ -11517,6 +11625,12 @@
-     if positive(maxEntries) then
-         for i=1,min(512,maxEntries) do
-             local v=safe(Q and Q.GetInfo,i);local q=field(v,"questID")
-+            if fieldPoints.historyDisplayLogComplete then
-+                local header=field(v,"isHeader")
-+                if type(header)~="boolean" or header==false and not (positive(q) and q%1==0) then
-+                    fieldPoints.historyDisplayLogComplete=false
+@@ -1364,6 +1364,23 @@
+         local u,p,k,b
+         if directBinding(SOFT,direct) then u,p,k,b=candidate(SOFT,direct,false) end
+         if u then return u,p,k,b end
++        -- The active direct gathering object can have an ordinary zero
++        -- nameplate alpha without losing its native identity/geometry.
++        -- Never use that narrower proof for hover or uniqueness search.
++        local zero,guid,api,get,token=markerRender.zeroFocus(SOFT)
++        if zero then
++            local kind,blocked=classify(SOFT)
++            local current,sameGUID,sameAPI,sameGet,sameToken=markerRender.zeroFocus(SOFT,zero)
++            if current==zero and sameGUID==guid and sameAPI==api and sameGet==get and sameToken==token
++                and (kind=="herb" or kind=="ore") and eligibleKind(kind) then
++                local receipt=combatMarker and combatMarker.zeroReceipt
++                if not (receipt and receipt.plate==zero and receipt.guid==guid and receipt.api==api
++                    and receipt.get==get and receipt.token==token) then
++                    receipt={plate=zero,guid=guid,api=api,get=get,token=token}
 +                end
++                return SOFT,zero,kind,blocked,"zero-focus",receipt
 +            end
-             if v==nil and type(Q and Q.GetInfo)=="function" then fieldPoints.dungeonBrowseLogHole=true end
-             if positive(q) and AT.levelGuideBrowseRepeat.accepted[q] then
-                 local repeatRows=fieldPoints.currentDungeonRepeatRows or {}
-@@ -11548,7 +11662,7 @@
-                 if header==false and hidden==false and field(v,"isTask")==false
-                     and validName(title) and questLevel and q==floor(q) then
-                     fieldPoints.heldRewardIdentity=fieldPoints.heldRewardIdentity or {}
--                    fieldPoints.heldRewardIdentity[q]={title=title,level=questLevel}
-+                    fieldPoints.heldRewardIdentity[q]={title=title,level=questLevel,index=i,count=maxEntries}
++        end
+         local before=coldDirectReceipt(SOFT,direct)
+         if before then
+             local positive
+@@ -1993,7 +2010,7 @@
+             combatMarker.needsClear=not ok or type(remaining)=="number" and remaining>0
+                 or remaining==nil and type(point)=="string" or nil
+         end
+-        combatMarker.screenX,combatMarker.screenY=nil,nil
++        combatMarker.screenX,combatMarker.screenY,combatMarker.zeroReceipt=nil,nil,nil
+     end
+     if marker and ownVisualWritable(marker)
+         and (activeMode=="world" or activeMode=="relative" or method(marker,"IsShown")==true) then
+@@ -2009,11 +2026,62 @@
+     local alpha=method(p,"GetEffectiveAlpha")
+     return method(p,"IsVisible")==true and type(alpha)=="number" and alpha>0 and alpha<=1
+ end
+-local function screenPoint(p)
++-- A zero-alpha host is not proof of visible native pixels. Admit only
++-- the current exposed, in-range ordinary native soft-interact object, not
++-- hidden frames, other units, guessed locations or a census candidate.
++-- The independent screen graphic never alters native opacity/visibility.
++function markerRender.zeroRoot(p)
++    return p and method(p,"IsForbidden")==false and plateAccess(p,true)
++        and method(p,"IsProtected")==false and method(p,"IsAnchoringSecret")==false
++        and method(p,"IsAnchoringRestricted")==false and method(p,"IsShown")==true
++        and method(p,"IsVisible")==true and method(p,"GetEffectiveAlpha")==0
++end
++function markerRender.zeroFocus(unit,expected)
++    if unit~=SOFT or read(InCombatLockdown)~=false
++        or read(UnitIsGameObject,unit)~=true or read(UnitIsInInteractRange,unit)~=true then return end
++    local api=C_NamePlate
++    local get=skillField(api,"GetNamePlateForUnit")
++    if type(get)~="function" then return end
++    local p=read(get,unit,false)
++    if not p or expected and p~=expected or not markerRender.zeroRoot(p) then return end
++    local token,fallback=nativeToken(p,true)
++    local guid=read(UnitGUID,unit)
++    if fallback or type(token)~="string" or not token:match("^nameplate%d+$")
++        or not objectID(guid) or read(get,token,false)~=p or read(UnitIsGameObject,token)~=true
++        or read(UnitGUID,token)~=guid or read(UnitIsUnit,token,unit)~=true then return end
++    if not ordinary(C_NamePlate) or not rawequal(C_NamePlate,api)
++        or not rawequal(skillField(api,"GetNamePlateForUnit"),get)
++        or read(get,unit,false)~=p or read(UnitGUID,unit)~=guid
++        or read(UnitIsInInteractRange,unit)~=true or not markerRender.zeroRoot(p) then return end
++    return p,guid,api,get,token
++end
++-- Geometry follows the existing screen-frame cadence, but the expensive
++-- full token/GUID roundtrip is only at the existing .12s evaluation. A
++-- retained receipt still needs an exact current direct native owner.
++function markerRender.zeroCurrent(receipt)
++    local p=receipt.plate
++    if read(InCombatLockdown)~=false or not markerRender.zeroRoot(p)
++        or not ordinary(C_NamePlate) or not rawequal(C_NamePlate,receipt.api)
++        or not rawequal(skillField(receipt.api,"GetNamePlateForUnit"),receipt.get)
++        or read(receipt.get,SOFT,false)~=p or read(UnitGUID,SOFT)~=receipt.guid
++        or read(UnitIsGameObject,SOFT)~=true or read(UnitIsInInteractRange,SOFT)~=true then return false end
++    if not markerRender.zeroRoot(p) then return false end
++    local token,fallback=nativeToken(p,true)
++    return not fallback and token==receipt.token and markerRender.zeroRoot(p)
++        and ordinary(C_NamePlate) and rawequal(C_NamePlate,receipt.api)
++        and rawequal(skillField(receipt.api,"GetNamePlateForUnit"),receipt.get)
++end
++function markerRender.currentPlate(unit,p,zero)
++    if zero then return unit==SOFT and zero.plate==p and markerRender.zeroCurrent(zero) end
++    return plateFor(unit)==p
++end
++local function screenPoint(p,zero)
+     -- Render an addon-owned, noninteractive overlay in combat. Read only
+     -- ordinary screen coordinates of the positively visible native plate;
+     -- do not anchor to/reparent or move any protected native frame.
+-    if not visibleAlpha(p) then return nil end
++    if zero then
++        if zero.plate~=p or not markerRender.zeroRoot(p) then return nil end
++    elseif not visibleAlpha(p) then return nil end
+     local known,secretGetter=pcall(function()return p.IsAnchoringSecret end)
+     if not known or not ordinary(secretGetter)
+         or secretGetter~=nil and (type(secretGetter)~="function" or read(secretGetter,p)~=false) then return nil end
+@@ -2026,6 +2094,7 @@
+     if type(ps)~="number" or type(us)~="number" or ps<=0 or us<=0 or type(w)~="number" or type(h)~="number" then return nil end
+     x,y=x*ps/us,y*ps/us
+     if x~=x or y~=y or x<0 or y<0 or x>w or y>h then return nil end
++    if zero and not markerRender.zeroCurrent(zero) then return nil end
+     return x,y
+ end
+ -- A current native object can expose a legal relative anchor before
+@@ -2115,9 +2184,9 @@
+     m.rootReady=true
+     return true
+ end
+-local function combatPosition(m,p,key,size,offset,t)
++local function combatPosition(m,p,key,size,offset,t,zero)
+     if method(m,"GetParent")~=UIParent then return false end
+-    local x,y=screenPoint(p)
++    local x,y=screenPoint(p,zero)
+     if not x then return false end
+     y=y+offset+(key=="arrow" and arrowY(size,t) or 0)
+     -- The screen-root marker does not need reanchoring while an ordinary
+@@ -2128,6 +2197,7 @@
+     if not anchor(m,"CENTER",UIParent,"BOTTOMLEFT",x,y) then
+         m.screenX,m.screenY=nil,nil;return false
+     end
++    if zero and not markerRender.zeroCurrent(zero) then m.screenX,m.screenY=nil,nil;return false end
+     m.screenX,m.screenY=x,y
+     return true
+ end
+@@ -2211,7 +2281,8 @@
+ local function repairLayer(parent,slot,deep,t)
+     return repairVisual(parent,slot,parent[slot],parent,0,0,deep,slot~="glow" and 1 or nil,nil,true,t)
+ end
+-local function show(unit,p,blocked,forceScreen,modernFallback)
++local function show(unit,p,blocked,forceScreen,modernFallback,zeroReceipt)
++    local zeroFocus=zeroReceipt and true or nil
+     local key=AT.GetGathererStyle()
+     local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
+     local combat=read(InCombatLockdown)
+@@ -2235,7 +2306,7 @@
+     if modern then
+         local identity,readable=identityValue(UnitGUID,unit)
+         if not readable or identity~=nil and identity~="" and not objectID(identity)
+-            or read(UnitIsGameObject,unit)~=true or plateFor(unit)~=p then
++            or read(UnitIsGameObject,unit)~=true or not markerRender.currentPlate(unit,p,zeroReceipt) then
+             markerRender.renderStage("none","native-identity-unproved");hide();return
+         end
+         guid=identity
+@@ -2251,7 +2322,7 @@
+     local retry=markerRender.retry[mode]
+     local t=clock()
+     if modern and retry and retry.plate==p and retry.unit==unit and retry.key==key
+-        and retry.size==size and retry.offset==offset and retry.guid==guid
++        and retry.size==size and retry.offset==offset and retry.guid==guid and retry.zeroFocus==zeroFocus
+         and t and t>=retry.at and t-retry.at<retry.delay then
+         markerRender.renderStage(mode,retry.reason)
+         if not screen then
+@@ -2263,14 +2334,15 @@
+         return
+     end
+     markerRender.renderStage(mode,"root-pending")
+-    if screen and not screenPoint(p) then markerRender.renderStage(mode,"screen-coordinate-unavailable");hide();return end
++    if screen and (not zeroReceipt or not combatMarker or activePlate~=p or combatMarker.zeroReceipt~=zeroReceipt)
++        and not screenPoint(p,zeroReceipt) then markerRender.renderStage(mode,"screen-coordinate-unavailable");hide();return end
+     local function failed(reason,m)
+         markerRender.renderStage(mode,reason)
+         if modern and t then
+             local n=retry and retry.plate==p and retry.unit==unit and retry.key==key
+-                and retry.size==size and retry.offset==offset and retry.guid==guid and retry.reason==reason and retry.tries or 0
++                and retry.size==size and retry.offset==offset and retry.guid==guid and retry.zeroFocus==zeroFocus and retry.reason==reason and retry.tries or 0
+             n=math.min(n+1,4)
+-            markerRender.retry[mode]={plate=p,unit=unit,key=key,size=size,offset=offset,guid=guid,reason=reason,tries=n,at=t,delay=math.min(.4*2^(n-1),2)}
++            markerRender.retry[mode]={plate=p,unit=unit,key=key,size=size,offset=offset,guid=guid,zeroFocus=zeroFocus,reason=reason,tries=n,at=t,delay=math.min(.4*2^(n-1),2)}
+         end
+         if m and ownVisualWritable(m) then ownedWrite(m,"Hide") end
+         hide()
+@@ -2308,7 +2380,7 @@
+     end
+     if relative and not markerRender.relativeRootWritable(m) then failed("relative-root-unavailable",m);return end
+     local changed=activePlate~=p or activeUnit~=unit or activeStyle~=key or activeMode~=mode
+-        or m.markerSize~=size or m.markerOffset~=offset or modern and m.renderGUID~=guid
++        or m.markerSize~=size or m.markerOffset~=offset or m.zeroFocus~=zeroFocus or zeroReceipt and m.zeroReceipt~=zeroReceipt or modern and m.renderGUID~=guid
+     if changed then
+         local reason="root-layout-refused"
+         local ok=pcall(function()
+@@ -2335,7 +2407,7 @@
+                 -- The native frame may have recycled during art creation.
+                 -- Recheck the same ordinary actual object before attachment.
+                 local current,readable=identityValue(UnitGUID,unit)
+-                if not readable or current~=guid or read(UnitIsGameObject,unit)~=true or plateFor(unit)~=p then
++                if not readable or current~=guid or read(UnitIsGameObject,unit)~=true or not markerRender.currentPlate(unit,p,zeroReceipt) then
+                     reason="native-identity-changed";error("Marker identity changed")
                  end
-                 if q==2991 and fieldPoints.nekrumExteriorProgress and hidden==false and header==false
-                     and field(v,"isTask")==false and title=="Nekrum's Medallion" then
-@@ -13823,6 +13937,20 @@
-                     and pickupOwner==AT.char and validName(pickupGUID)
-                     and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
-                     and level==reported
-+                fieldPoints.ordinaryHeldHistoryConflict,fieldPoints.ordinaryHeldHistoryReady=nil,nil
-+                if not fieldPoints.signedHeldHistoryConflict and isDone==true and h~=nil and not repeatHeld and d~=nil
-+                    and not AT.RequiresLevelGuideSignedRankIdentity(q,d,71619)
-+                    and p.kind=="zone" and fieldPoints.currentContactBuild71619 and fieldPoints.historyDisplayLogComplete
-+                    and historyLoaded and completed[q]==true and field(fieldPoints.historyDisplayNative,q)==true
-+                    and listedQuestIDs[q]==true and canConsider and plausible and level==reported
-+                    and not (hiddenQuestIDs[q] or retired[q] or pending[q] or field(fieldPoints.duplicateListedQuestIDs,q))
-+                    and AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,factionRule,p,true,
-+                        fieldPoints.shendarIntroProof,fieldPoints.shendarStarterProof) then
-+                    fieldPoints.ordinaryHeldHistoryConflict,fieldPoints.ordinaryHeldHistoryReady=AT.ReadLevelGuideHeldHistoryDisplay(
-+                        q,d,field(fieldPoints.heldRewardIdentity,q),pickupOwner,pickupGUID,faction,race,class,level,
-+                        rawCurrent,fieldPoints.historyDisplaySettings,fieldPoints.historyDisplaySources)
-+                end
-+                fieldPoints.heldHistoryConflict=fieldPoints.signedHeldHistoryConflict or fieldPoints.ordinaryHeldHistoryConflict
-                 -- A previously paid rare repeat can have a new unused
-                 -- native starter slot. Keep historical payment unchanged
-                 -- and expose only this current item offer, never XP or
-@@ -13839,7 +13967,7 @@
-                     and safe(Q and Q.IsQuestDisabledForSession,q)==false
-                     and safe(AT.RecheckLevelGuideCarriedStarter,q,carried)==true
-                 if fieldPoints.yetiRepeatBag then liveOffer,canOffer=true,true end
--                if not fieldPoints.forecastOnlyArea and (isDone~=true or repeatHeld or fieldPoints.signedHeldHistoryConflict or fieldPoints.yetiRepeatBag)
-+                if not fieldPoints.forecastOnlyArea and (isDone~=true or repeatHeld or fieldPoints.heldHistoryConflict or fieldPoints.yetiRepeatBag)
-                     and (h or liveOffer or recordedGiver or carriedLead or locked) then
-                     local failed=h~=nil and safe(Q and Q.IsFailed,q)
-                     if q==2991 and fieldPoints.nekrumExteriorProgress then
-@@ -13859,7 +13987,10 @@
-                     end
-                     local status=h and (not failed and (dialogReady or phaseReady) and "Turn in" or "In log")
-                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
--                    if fieldPoints.signedHeldHistoryConflict then
-+                    if fieldPoints.ordinaryHeldHistoryConflict then
-+                        status=fieldPoints.ordinaryHeldHistoryReady and "Turn in" or "In log"
-+                        dialogReady=false;liveIncomplete=true
-+                    elseif fieldPoints.signedHeldHistoryConflict then
-                         local phase,phaseOkay=AT.ReadLevelGuideRepeatPhase(Q and Q.ReadyForTurnIn,q)
-                         local failure,failedOkay=AT.ReadLevelGuideRepeatPhase(Q and Q.IsFailed,q)
-                         status=phaseOkay and phase==true and failedOkay and failure~=true and not failed
-@@ -13893,13 +14024,13 @@
-                         and validName(namedPoint.catalogActor) and positive(namedPoint.catalogEntity))
-                         or q==WATER_POUCH_REPEAT or zeroXPRepeat or fieldPoints.replacementNoXP or (d and d[7]==0)
-                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
--                        workEstimateAuthorized=h~=nil and listedQuestIDs[q]==true and not fieldPoints.signedHeldHistoryConflict
-+                        workEstimateAuthorized=h~=nil and listedQuestIDs[q]==true and not fieldPoints.heldHistoryConflict
-                             and not (hiddenQuestIDs[q] or retired[q] or failed
-                             or field(fieldPoints.duplicateListedQuestIDs,q)) and not (pending[q] or blockedStarts[q]),
-                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
-                         dialogueXP=not h and liveOffer and q==openRewardID and currentArea and rawCurrent
-                             and live[q] and live[q][currentArea.id] and openRewardXP or nil,
--                        queryReward=not fieldPoints.chenRepeatHeld and not fieldPoints.yetiRepeatRule and not fieldPoints.signedHeldHistoryConflict
-+                        queryReward=not fieldPoints.chenRepeatHeld and not fieldPoints.yetiRepeatRule and not fieldPoints.heldHistoryConflict
-                             and not unlistedBag and level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
-                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
-                     if fieldPoints.replacementNoXP then
-@@ -14032,7 +14163,7 @@
-                             if g.tier==0 and status=="Turn in" then score.waitingForCloth=g.pair.label end
-                         end
-                     end
--                    score.levelingHistoryConflict=fieldPoints.signedHeldHistoryConflict or nil
-+                    score.levelingHistoryConflict=fieldPoints.heldHistoryConflict or nil
-                     score.journeyUnavailable=h~=nil and (failed or not eligible or score.levelingHistoryConflict) or nil
-                     if repID then
-                         if level==reported and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$") then
-@@ -16765,7 +16896,7 @@
- -- A ready row gets a map button only for a verified chart, never for
- -- its earlier objective/giver chart. Redraw uses the captured census.
- function AT.GetLevelGuideJourneyReadyPreviewMap(q,snapshot)
--    if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in" then return end
-+    if type(q)~="table" or q.levelingHistoryConflict or not positive(q.id) or not q.held or q.status~="Turn in" then return end
-     if validName(q.journeyDialogActor) and positive(q.journeyTurnInMap) then return q.journeyTurnInMap end
-     if AT.IsLevelGuideClueQuest(q.id) then return (AT.GetLevelGuideReadyHandoff(q,snapshot and snapshot.currentMap or q.journeyMap)) end
-     local chart=readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
-@@ -16774,7 +16905,7 @@
-     return chart
- end
- function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot,placeKind)
--    if type(q)~="table" or not positive(q.id) or not q.confirmed then return end
-+    if type(q)~="table" or q.levelingHistoryConflict or not positive(q.id) or not q.confirmed then return end
-     if status=="pick_up" then
-         if q.status=="Pick up" and not q.held and not q.journeyCarriedStartItem and positive(offerMap) then return offerMap end
-     elseif q.held and status=="turn_in" then
-@@ -17192,7 +17323,7 @@
-     return status,dialogMap,dialogActor
- end
- function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
--    if type(q)~="table" or not positive(q.id) or characterAcceptances()[q.id]==false then return false end
-+    if type(q)~="table" or q.levelingHistoryConflict or not positive(q.id) or characterAcceptances()[q.id]==false then return false end
-     if safe(Q and Q.IsQuestDisabledForSession,q.id)==true then return false end
-     local expectedPhase=(expectedChart or requirePhase) and status
-     if not q.held and (q.journeyCarriedStartItem or characterAcceptances()[q.id] or logIdentity(q.id)) then return false end
-@@ -24738,6 +24869,7 @@
- function AT.GetLevelGuideActionText(q,point,snapshot,selectedDetails)
-     if type(q)~="table" or not positive(q.id) then return end
-     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
-+    if q.levelingHistoryConflict then return "In quest log; already recorded as completed. Check the quest log." end
-     if q.journeyUnavailable then return "Quest unavailable in this session." end
-     if q.levelingReputationHint and not q.held then return q.levelingReputationHint end
-     if q.levelingPayoutHint then return q.levelingPayoutHint end
-@@ -29440,6 +29572,13 @@
-         map,viewMap=bfdEntrance.mapID,bfdEntrance.mapID
-         w.mapButton.entranceOnly=true
-     else bfdEntrance=nil end
-+    if selectedQuest and selectedQuest.levelingHistoryConflict then
-+        -- Keep the general area artwork only. A read-only history conflict
-+        -- supplies no objective marker or native View Map action.
-+        map=chosen and (chosen.artMap or chosen.map)
-+        viewMap,dest,pinKey=nil,nil,nil
-+        recipientProof=nil
-+    end
-     w.mapButton:SetShown(positive(viewMap) and not (selectedQuest and selectedQuest.journeyFailed))
-     w.mapButton.map=viewMap
-     w.mapButton.dungeonPickupProof=pickupProof or nil
-@@ -29806,7 +29945,8 @@
-                 AT.CancelDungeonBrowseTrackPress(w)
+                 m.renderGUID=guid
+@@ -2348,7 +2420,7 @@
+                 local yes,why=markerRender.relativePosition(m,p,key,size,offset)
+                 if not yes then reason=why;error("Relative marker attachment refused") end
              end
-             row.waypoint:SetShown(canTrack and true or false)
--            if q.levelingReputationHint then row.detail:SetText(q.levelingReputationHint)
-+            if q.levelingHistoryConflict then row.detail:SetText(AT.GetLevelGuideActionText(q))
-+            elseif q.levelingReputationHint then row.detail:SetText(q.levelingReputationHint)
-             elseif q.levelingCentaurPayout then row.detail:SetText(q.levelingPayoutHint)
-             elseif q.levelingStandingGoal then row.detail:SetText(q.levelingStandingGoal)
-             elseif q.waitingForSpace then -- Keep the capacity warning visible; the detail panel shows the giver.
-@@ -32460,6 +32600,7 @@
-         w.badges[i]=tile
+-            m.markerSize,m.markerOffset=size,offset
++            m.markerSize,m.markerOffset,m.zeroFocus,m.zeroReceipt=size,offset,zeroFocus,zeroReceipt
+         end)
+         if not ok then failed(reason,m);return end
+         activePlate,activeUnit,activeStyle,activeMode=p,unit,key,mode
+@@ -2372,7 +2444,7 @@
      end
-     w.mapButton=button(w.art,"View map",72,21,0,0,function(self)
-+        if self.quest and self.quest.levelingHistoryConflict then return end
-         if w.mode=="dungeons" and w.lordaeronReadyConflict and w.lordaeronReadyConflict==w.selectedQuest then return end
-         local proof=self.recipientProof
-         if proof then
+     if screen then
+         local t=read(GetTime)
+-        if not combatPosition(m,p,key,size,offset,type(t)=="number" and t or nil) then visualFailed("screen-anchor-unavailable",m);return end
++        if not combatPosition(m,p,key,size,offset,type(t)=="number" and t or nil,zeroReceipt) then visualFailed("screen-anchor-unavailable",m);return end
+     elseif relative then
+         local yes,why=markerRender.relativePosition(m,p,key,size,offset,t)
+         if not yes then failed(why,m);return end
+@@ -2384,11 +2456,13 @@
+         else opaque=false end
+         m.ownOpaque=opaque
+     end
++    if zeroReceipt and not markerRender.zeroCurrent(zeroReceipt) then failed("native-identity-changed",m);return end
+     local inRange=read(UnitIsInInteractRange,unit)
+     local opacity=blocked and .70 or inRange==false and .95 or 1
+     if alphaReceipt(m,opacity)~=true and not ownedWrite(m,"SetAlpha",opacity)
+         or method(m,"IsShown")~=true and not ownedWrite(m,"Show") or method(m,"IsShown")~=true
+         or method(m,"IsVisible")~=true or method(m.art[key],"IsVisible")~=true then failed("marker-visibility-unavailable",m);return end
++    if zeroReceipt and not markerRender.zeroCurrent(zeroReceipt) then failed("native-identity-changed",m);return end
+     markerRender.retry[mode]=nil
+     if screen then m.modernRender=modern==true end
+     markerRender.renderStage(mode,"visible")
+@@ -2418,10 +2492,11 @@
+     end
+     if not interestActive then interestActive=true;seedVisibleObjects() end
+     reconcilePending(false)
+-    local u,p,k,blocked,resolution=resolve()
++    local u,p,k,blocked,resolution,zeroReceipt=resolve()
+     if not u or not k then markerStage="no-eligible-native-object";if next(markerRender.retry) then markerRender.retry={} end;hide();return end
+     markerStage="eligible-object-render-pending"
+-    show(u,p,blocked)
++    local zero=resolution=="zero-focus"
++    show(u,p,blocked,zero,zero,zeroReceipt)
+     if activePlate then activeResolution=resolution;markerStage="marker-visible" end
+ end
+ local function tick(_,dt)
+@@ -2476,7 +2551,7 @@
+         if type(currentCombat)~="boolean" or currentCombat~=(activeMode=="combat") then hide();return end
+         if screen then
+             local t=read(GetTime)
+-            if not combatPosition(m,activePlate,activeStyle,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),type(t)=="number" and t or nil) then hide();return end
++            if not combatPosition(m,activePlate,activeStyle,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),type(t)=="number" and t or nil,m.zeroReceipt) then hide();return end
+         elseif activeMode=="relative" then
+             if not markerRender.relativeRootWritable(m) or not markerRender.nativeRelativePermit(activePlate) then
+                 markerRender.renderStage("relative","native-visibility-retired");hide();return
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -564,2518 +463,156 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2419
-+## Version: 1.5.2420
+-## Version: 1.5.2420
++## Version: 1.5.2421
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -214,6 +214,16 @@
- local nativeDone,waitingForNativeReset={},{}
- local sharedScope
- local localWatchState,localWatchDirty
-+-- Only an already published, exact ordinary visible held row may later
-+-- contribute from a collapsed, unwatched log. The FIFO is session/party/
-+-- provider-owned and never enumerates unknown or historical quest IDs.
-+local localPublishedHeld
-+local function forgetPublishedHeld(qid)
-+    local state=localPublishedHeld
-+    if not state or not state.ids[qid] then return end
-+    state.ids[qid]=nil
-+    for i,id in ipairs(state.order) do if id==qid then table.remove(state.order,i);break end end
-+end
- local sentFor,queuedRefresh,queuedBagScan,queuedCompleteScan,refreshDirty
- local refreshQuestIDs,refreshDelay={},0
- local syncFrame,syncControls,syncRunning,nativeSetting,syncCanChat
-@@ -247,6 +257,7 @@
-     if not valid or not sharedScope or sharedScope.signature~=signature
-         or not rawequal(owner,sharedScope.owner) or not rawequal(profile,sharedScope.profile) then
-         remote,nativeDone,waitingForNativeReset,cache,pending={},{},{},{},{}
-+        localPublishedHeld=nil
-         queuedRefresh,refreshDirty=nil,nil;refreshQuestIDs,refreshDelay={},0
-         sharedScope=valid and {signature=signature,owner=owner,profile=profile} or nil
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -2749,7 +2749,26 @@
+         return AT.db==db and AT.char==char and Q==log and M==maps and S==stock and call(held,id)==true
+             and call(ready,id)==false and call(complete,id)==false
      end
-@@ -423,7 +434,7 @@
-     if valid and (call(valid)~=true or groupChannel()~=channel or not outgoingOpen() or field(C_ChatInfo,"SendAddonMessage")~=send) then return end
-     local result=call(send,PREFIX,payload,channel)
-     local success=Enum and Enum.SendAddonMessageResult and Enum.SendAddonMessageResult.Success
--    if eq(result,true) or eq(result,0) or (success~=nil and eq(result,success)) then outbound[qid]=payload end
-+    if eq(result,true) or eq(result,0) or (success~=nil and eq(result,success)) then outbound[qid]=payload;return true end
+-    if current() then return current end
++    if not current() then return end
++    -- The nearby rank can deliberately withdraw its public navigation ID
++    -- during an ordinary unmeasured census. Its exact private held owner
++    -- survives only while this same measured rank and native scope remain
++    -- current. Separate receipt is renderer-only; never emit a navigation ID.
++    if source=="nearby" then
++        local function unmeasured()
++            local gap=runtime.autoUnmeasured
++            local now=call(GetTime)
++            if not (gap and gap.receipt==rank and finite(gap.at) and finite(now) and now>=gap.at
++                and current()) then return false end
++            local ok,q,kind=pcall(nav)
++            local chart,raw=pcall(best,"player")
++            return ok and ordinary(q) and ordinary(kind) and q==nil and kind==nil
++                and chart and ordinary(raw) and raw==map and runtime.autoUnmeasured==gap
++                and runtime.autoRank==rank and focus==id and current()
++        end
++        return current,unmeasured
++    end
++    return current
  end
  
- local function encodeProgress(objectives)
-@@ -491,8 +502,11 @@
- local function scanLocal(specificQuest,requiredScope,requiredChannel)
-     if not syncCanChat then return end
-     local q=C_QuestLog
--    if not is(q,"table") then return end
--    if requiredScope and (not localScopeCurrent(requiredScope,requiredChannel) or not outgoingOpen()) then return end
-+    if not is(q,"table") then localPublishedHeld=nil;return end
-+    if requiredScope and (not localScopeCurrent(requiredScope,requiredChannel) or not outgoingOpen()) then
-+        if localPublishedHeld and localPublishedHeld.scope==requiredScope then localPublishedHeld=nil end
-+        return
-+    end
-     local scope,channel=sharedScope,groupChannel()
-     local watchCount,watchSlot,watchType,heldRead=field(q,"GetNumQuestWatches"),field(q,"GetQuestIDForQuestWatchIndex"),field(q,"GetQuestWatchType"),field(q,"IsOnQuest")
-     local readyRead,objectiveRead=AT.IsQuestReadyForTurnIn or field(q,"ReadyForTurnIn"),field(q,"GetQuestObjectives")
-@@ -507,21 +521,99 @@
-         local kind=call(watchType,qid)
-         return number(kind) and kind%1==0 and eq(call(heldRead,qid),true) and sourceCurrent()
-     end
--    local function check(qid,watchOnly,requireExact)
-+    local version,build=call(GetBuildInfo)
-+    local currentBuild=eq(version,"1.60.1") and (eq(build,"71619") or eq(build,71619))
-+    local logCount,logInfo,logIndex,titleRead=field(q,"GetNumQuestLogEntries"),field(q,"GetInfo"),field(q,"GetLogIndexForQuestID"),field(q,"GetTitleForQuestID")
-+    local function publishedOwnerCurrent(state)
-+        local v,b=call(GetBuildInfo)
-+        return state and currentBuild and eq(v,"1.60.1") and (eq(b,"71619") or eq(b,71619)) and sourceCurrent()
-+            and is(AT.char,"table") and is(AT.db,"table") and state.scope==scope and state.channel==channel
-+            and state.q==q and state.held==heldRead and state.watch==watchType and state.ready==readyRead and state.objectives==objectiveRead
-+            and state.count==logCount and state.info==logInfo and state.index==logIndex and state.title==titleRead
-+            and type(heldRead)=="function" and type(watchType)=="function" and type(logCount)=="function" and type(logInfo)=="function"
-+            and type(logIndex)=="function" and type(titleRead)=="function" and type(readyRead)=="function" and type(objectiveRead)=="function"
-+            and rawequal(heldRead,field(q,"IsOnQuest")) and rawequal(watchType,field(q,"GetQuestWatchType"))
-+            and rawequal(logCount,field(q,"GetNumQuestLogEntries")) and rawequal(logInfo,field(q,"GetInfo"))
-+            and rawequal(logIndex,field(q,"GetLogIndexForQuestID")) and rawequal(titleRead,field(q,"GetTitleForQuestID"))
-+            and is(state.guid,"string") and state.guid:match("^Player%-%d+%-%x+$") and ordinary(UnitGUID) and rawequal(state.guidRead,UnitGUID)
-+            and eq(call(UnitGUID,"player"),state.guid) and localScopeCurrent(scope,channel) and outgoingOpen()
-+            and sourceCurrent() and eq(call(UnitGUID,"player"),state.guid)
-+    end
-+    if localPublishedHeld and not publishedOwnerCurrent(localPublishedHeld) then localPublishedHeld=nil end
-+    local function visibleIdentity(info,qid,index)
-+        local title=field(info,"title")
-+        return eq(field(info,"questID"),qid) and eq(field(info,"questLogIndex"),index)
-+            and eq(field(info,"isHeader"),false) and eq(field(info,"isHidden"),false) and eq(field(info,"isTask"),false)
-+            and is(title,"string") and title~="" and title or nil
-+    end
-+    local function rememberVisible(qid,info,index,published)
-+        if not currentBuild or not published and not (localPublishedHeld and localPublishedHeld.ids[qid]) then return end
-+        local title=visibleIdentity(info,qid,index)
-+        if not title then forgetPublishedHeld(qid);return end
-+        local state=localPublishedHeld
-+        if not state then
-+            state={scope=scope,channel=channel,q=q,held=heldRead,watch=watchType,ready=readyRead,objectives=objectiveRead,
-+                count=logCount,info=logInfo,index=logIndex,title=titleRead,guidRead=UnitGUID,guid=call(UnitGUID,"player"),ids={},order={}}
-+        end
-+        if not publishedOwnerCurrent(state) or not eq(call(heldRead,qid),true)
-+            or published and (not eq(call(logIndex,qid),index) or not eq(visibleIdentity(call(logInfo,index),qid,index),title)
-+                or not eq(call(titleRead,qid),title)) or not publishedOwnerCurrent(state) then
-+            forgetPublishedHeld(qid);return
-+        end
-+        if state==localPublishedHeld and state.ids[qid] and state.ids[qid]~=title then forgetPublishedHeld(qid);return end
-+        if not state.ids[qid] then
-+            if not published then return end
-+            if #state.order>=64 then state.ids[table.remove(state.order,1)]=nil end
-+            state.ids[qid]=title;state.order[#state.order+1]=qid
-+        end
-+        localPublishedHeld=state
-+    end
-+    local function publishedCurrent(qid)
-+        local state=localPublishedHeld
-+        local title=state and state.ids[qid]
-+        if not title then return false end
-+        if departed[qid] or not publishedOwnerCurrent(state) or not eq(call(titleRead,qid),title) then forgetPublishedHeld(qid);return false end
-+        -- The watched branch owns current watched rows. Only an ordinary
-+        -- successful nil from the documented nullable watch getter proves
-+        -- that this exact already-published held row is now unwatched.
-+        local ok,kind=pcall(watchType,qid)
-+        if not ok or not ordinary(kind) then forgetPublishedHeld(qid);return false end
-+        if state~=localPublishedHeld or not eq(call(heldRead,qid),true) or not publishedOwnerCurrent(state) then
-+            forgetPublishedHeld(qid);return false
-+        end
-+        if kind~=nil then
-+            if not number(kind) or kind%1~=0 then forgetPublishedHeld(qid) end
-+            return false
-+        end
-+        return true
-+    end
-+    local function check(qid,watchOnly,requireExact,publishedOnly)
-         if questID(qid) and not departed[qid] and (not watchOnly or watchCurrent(qid)) then
-             local function valid()
--                return sourceCurrent() and (not watchOnly or watchCurrent(qid)) and localScopeCurrent(scope,channel)
-+                return sourceCurrent() and (not watchOnly or watchCurrent(qid)) and (not publishedOnly or publishedCurrent(qid)) and localScopeCurrent(scope,channel)
-             end
-             if requireExact and not sourceCurrent() then return end
--            local gate=(watchOnly or requireExact) and valid or nil
-+            local gate=(watchOnly or requireExact or publishedOnly) and valid or nil
-             local ready=call(readyRead,qid)
-+            if publishedOnly and not (eq(ready,true) or eq(ready,false)) then forgetPublishedHeld(qid);return end
-             if eq(ready,true) or eq(ready,1) then
--                announce(qid,"D",nil,gate)
-+                return announce(qid,"D",nil,gate)
-             else
-                 local objectives=call(objectiveRead,qid)
-+                if publishedOnly then
-+                    -- This continuation adds no authority for unknown or
-+                    -- partially opaque objective rows. Leave the existing
-+                    -- visible/watched protocol unchanged.
-+                    if not is(objectives,"table") or #objectives<1 or #objectives>12 then forgetPublishedHeld(qid);return end
-+                    for _,entry in ipairs(objectives) do
-+                        local n,total=field(entry,"numFulfilled"),field(entry,"numRequired")
-+                        if not number(n) or not number(total) or n%1~=0 or total%1~=0 or total<1 or total>100000 or n>total
-+                            or not is(field(entry,"finished"),"boolean") then forgetPublishedHeld(qid);return end
-+                    end
-+                end
-                 local progress=encodeProgress(objectives)
-                 if progress and (progress:sub(2,2)=="1" or progress:sub(1,2)=="00") then
--                    announce(qid,"P",progress,gate)
-+                    return announce(qid,"P",progress,gate)
-                 elseif outbound[qid]=="D:"..qid and is(objectives,"table") then
-                     for _,entry in ipairs(objectives) do
-                         if eq(field(entry,"finished"),false) then announce(qid,"O",nil,gate);break end
-@@ -530,22 +622,56 @@
-             end
-         end
-     end
-+    local function checkPublished(qid)
-+        if localPublishedHeld and localPublishedHeld.ids[qid] and publishedCurrent(qid) then
-+            check(qid,false,true,true)
-+            -- Even a duplicate/no-op read must not retain a provider or
-+            -- owner receipt that changed during native objective sampling.
-+            if localPublishedHeld and localPublishedHeld.ids[qid] then publishedCurrent(qid) end
-+        end
-+    end
-     if questID(specificQuest) then
-         -- Existing ordinary specific-watch route; never infer a hidden hold.
-         local version,build=call(GetBuildInfo)
-         if eq(version,"1.60.1") and (eq(build,"71619") or eq(build,71619)) and type(watchType)=="function" then
--            if localScopeCurrent(scope,channel) and outgoingOpen() then check(specificQuest,true,true) end
-+            if localScopeCurrent(scope,channel) and outgoingOpen() then
-+                check(specificQuest,true,true);checkPublished(specificQuest)
-+            end
-         else check(specificQuest,false,requiredScope~=nil) end
-         return
-     end
-     local count=call(q.GetNumQuestLogEntries)
--    if not number(count) then return end
-+    if not number(count) then localPublishedHeld=nil;return end
-     local seen={}
-+    local visibleReceipts,duplicate
-+    local censusOrdinary=count%1==0 and count<=1000
-     for i=1,math.min(count,1000) do
-         local info=call(q.GetInfo,i)
--        local id=field(info,"questID")
--        if not eq(field(info,"isHeader"),true) and questID(id) and not seen[id] then
--            seen[id]=true;check(id,false,requiredScope~=nil)
-+        local id,header=field(info,"questID"),field(info,"isHeader")
-+        if not is(info,"table") or not is(header,"boolean") or header==false and not questID(id) then censusOrdinary=false end
-+        if not eq(header,true) and questID(id) then
-+            if not seen[id] then
-+                seen[id]=true
-+                local published=check(id,false,requiredScope~=nil)
-+                if currentBuild and (published==true or localPublishedHeld and localPublishedHeld.ids[id]) then
-+                    visibleReceipts=visibleReceipts or {};visibleReceipts[#visibleReceipts+1]={id=id,info=info,index=i,published=published==true}
-+                end
-+            else
-+                duplicate=duplicate or {};duplicate[id]=true;forgetPublishedHeld(id)
-+            end
-+        end
-+    end
-+    if not censusOrdinary then localPublishedHeld=nil
-+    else
-+        for _,row in ipairs(visibleReceipts or {}) do
-+            if not (duplicate and duplicate[row.id]) then rememberVisible(row.id,row.info,row.index,row.published) end
-+        end
-+        -- Only previously published exact visible held identities can take
-+        -- this bounded branch. No second log census, expansion, or timer.
-+        local published=localPublishedHeld
-+        if published then
-+            local ids={};for _,id in ipairs(published.order) do if not seen[id] then ids[#ids+1]=id end end
-+            for _,id in ipairs(ids) do if published==localPublishedHeld then checkPublished(id) end end
-         end
-     end
-     -- Stock visible log rows omit collapsed headers. Discover the bounded
-@@ -632,7 +758,7 @@
- local function queueLocalBagOrPlayerScan()
-     if queuedBagScan then return end -- existing bag/player coalescing lease
-     local scope,channel=sharedScope,groupChannel()
--    if not syncCanChat or not localScopeCurrent(scope,channel) or not outgoingOpen() then return end
-+    if not syncCanChat or not localScopeCurrent(scope,channel) or not outgoingOpen() then localPublishedHeld=nil;return end
-     if not C_Timer or type(C_Timer.After)~="function" then scanLocal(nil,scope,channel);return end
-     local ticket=scanTicket(.2);ticket.scope,ticket.channel=scope,channel
-     queuedBagScan=ticket
-@@ -645,7 +771,7 @@
- 
- local function onSyncEvent(_,event,a,b,c,d)
-     if event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" then
--        if event=="PLAYER_ENTERING_WORLD" then localWatchDirty={} end
-+        if event=="PLAYER_ENTERING_WORLD" then localWatchDirty={};localPublishedHeld=nil end
-         AT.RefreshQuestPartySync(true)
-         return
-     end
-@@ -666,10 +792,10 @@
-     elseif event=="CHAT_MSG_ADDON" then
-         if syncCanChat and eq(a,PREFIX) then receive(b,c,d) end
-     elseif event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then
--        if questID(a) then departed[a]=true;announce(a,"L") end
-+        if questID(a) then forgetPublishedHeld(a);departed[a]=true;announce(a,"L") end
-     elseif event=="QUEST_ACCEPTED" then
-         local qid=questID(b) and b or a
--        if questID(qid) then departed[qid]=nil;announce(qid,"O") end
-+        if questID(qid) then forgetPublishedHeld(qid);departed[qid]=nil;announce(qid,"O") end
-     elseif event=="QUEST_COMPLETE" then
-         -- This event can be a quest dialog; only announce after the quest log confirms ready.
-         scanLocal()
-@@ -780,7 +906,7 @@
- function AT.ClearRankQuestPartyProgress()
-     clear(cache);clear(pending);clear(remote);clear(outbound);clear(departed)
-     clear(nativeDone);clear(waitingForNativeReset)
--    sentFor=nil;sharedScope=nil;localWatchState,localWatchDirty=nil,nil
-+    sentFor=nil;sharedScope=nil;localWatchState,localWatchDirty=nil,nil;localPublishedHeld=nil
-     queuedRefresh,refreshDirty=nil,nil;refreshQuestIDs,refreshDelay={},0
- end
- 
-@@ -1145,6 +1271,13 @@
-     local unknownPause,sessionProof
-     local objectiveRetries={}
-     local sendFailureNoted
-+    -- Ephemeral local counters only. Never keep a quest ID/name, actor,
-+    -- payload, SavedVariables, or additional native query for diagnostics.
-+    local diagnostic={event="none",flow="inactive",objectives=0,whole=0,attempts=0,lastCall="none",lastChannel="none"}
-+    local diagnosticEvents={PLAYER_ENTERING_WORLD=true,GROUP_ROSTER_UPDATE=true,QUEST_LOG_UPDATE=true,QUEST_WATCH_UPDATE=true,
-+        UNIT_QUEST_LOG_CHANGED=true,QUEST_LOG_CRITERIA_UPDATE=true,QUEST_ACCEPTED=true,QUEST_REMOVED=true,QUEST_TURNED_IN=true,
-+        QUEST_COMPLETE=true,QUEST_AUTOCOMPLETE=true,BAG_UPDATE_DELAYED=true,PLAYER_REGEN_ENABLED=true,
-+        ADDON_RESTRICTION_STATE_CHANGED=true,ZONE_CHANGED_NEW_AREA=true,QUEST_WATCH_LIST_CHANGED=true,QUEST_DATA_LOAD_RESULT=true}
-     -- Native objective labels in the held quest log include both countable
-     -- item/kill rows and interaction, exploration and criteria rows.
-     local objectiveKinds={item=true,monster=true,event=true,talkTo=true,criteriaTree=true,
-@@ -1296,6 +1429,7 @@
-         return true
-     end
-     local function reset()
-+        diagnostic.flow="reset"
-         clearObjectiveRetries()
-         unknownPause,sessionProof=nil,nil
-         prior,departed,queue,accepting,removedProof={},{},{},{},{}
-@@ -1308,6 +1442,7 @@
-     -- can survive a temporary restriction with the exact same party.
-     -- Do not read quest progress or originate messages while paused.
-     local function pause()
-+        diagnostic.flow="paused"
-         local live=rosterIdentity()
-         if not partySession() or not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
-         clearObjectiveRetries()
-@@ -1453,9 +1588,13 @@
-         if queue[1]~=entry or not message then return end
-         if not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
-         table.remove(queue,1)
-+        diagnostic.attempts=diagnostic.attempts+1;diagnostic.lastChannel=channel;diagnostic.flow="native call attempted"
-         -- The stock visible-chat API is void. A normal nil return is not a
-         -- delivery receipt; an explicit refusal or error is never retried.
-         local ok,result=pcall(send,message,channel)
-+        if not ok or eq(result,false) then diagnostic.lastCall="refused/error (not resent)"
-+        elseif ordinary(result) then diagnostic.lastCall="returned (delivery unconfirmed)"
-+        else diagnostic.lastCall="unreadable return (delivery unconfirmed)" end
-         if (not ok or eq(result,false)) and not sendFailureNoted then
-             sendFailureNoted=true
-             call(AT.Say,"WoW did not confirm a quest announcement request. It was not resent.")
-@@ -1519,10 +1658,13 @@
-         if n<32 and number(now) then
-             proof.at=now
-             queue[#queue+1]={qid=qid,whole=true,paid=proof}
-+            diagnostic.whole=diagnostic.whole+1;diagnostic.flow="queued"
-         end
-     end
-     local function announceCompletion(qid,state,detail,whole)
-         queue[#queue+1]={qid=qid,whole=whole,message=completionMessage(qid,state,detail)}
-+        if whole then diagnostic.whole=diagnostic.whole+1 else diagnostic.objectives=diagnostic.objectives+1 end
-+        diagnostic.flow="queued"
-     end
-     -- The shared HUD helper intentionally returns false for unknown
-     -- readiness. Announcements need a positively ordinary old false,
-@@ -1548,9 +1690,39 @@
-         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
-         announceCompletion(qid,state,clip(label,138).." (complete)")
-     end
--    local function retryObjective(qid,state,index,previous,label,early)
--        if previous.retryUsed or not label or state.completed or accepting[qid] or unknownPause then return end
--        if early~=nil and previous.earlyWakeCount==early then return end
-+    -- Native Ready can settle after the last visible objective is already
-+    -- finished. A whole-quest wake needs every ordinary current objective
-+    -- and the same earlier observed row identity, not full counts alone.
-+    local function finishedQuestWitness(state,list)
-+        if state.readyKnown~=false or state.completed or not is(list,"table") or #list<1 or #list>32 then return end
-+        local witness={}
-+        for key in pairs(list) do if not id(key) or key>#list then return end end
-+        for i=1,#list do
-+            local row=field(list,i)
-+            local old=state.rows[i]
-+            local label,kind,total,count=objectiveLabel(row),field(row,"type"),field(row,"numRequired"),field(row,"numFulfilled")
-+            if not old or old.completed~=true or not label or not objectiveKinds[kind]
-+                or old.label~=label or old.kind~=kind or old.total~=total or not number(total) or total%1~=0
-+                or not number(count) or count%1~=0 or count<total or field(row,"finished")~=true
-+                or total==0 and (kind=="item" or kind=="monster" or count~=0) then return end
-+            witness[i]=old
-+        end
-+        return witness
-+    end
-+    local function sameFinishedQuest(state,witness,list)
-+        local live=finishedQuestWitness(state,list)
-+        if not live or #live~=#witness then return false end
-+        for i,row in ipairs(live) do if row~=witness[i] then return false end end
-+        return true
-+    end
-+    local function retryObjective(qid,state,index,previous,label,early,wholeRows)
-+        if state.completed or accepting[qid] or unknownPause then return end
-+        if wholeRows then
-+            if state.finalReadyTried then return end
-+        else
-+            if not previous or previous.retryUsed or not label then return end
-+            if early~=nil and previous.earlyWakeCount==early then return end
-+        end
-         local ticket=objectiveRetries[qid]
-         local now=call(GetTime)
-         if not number(now) or type(rosterKey)~="string" then return end
-@@ -1561,9 +1733,13 @@
-             ticket={state=state,roster=rosterKey,settings=sessionSettings,char=sessionChar,proof=proof,at=now,attempt=0,slots={}}
-             objectiveRetries[qid]=ticket
-         elseif ticket.state~=state then return end
--        previous.retryUsed=true
--        if early~=nil then previous.earlyWakeCount=early end
--        ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early}
-+        if wholeRows then
-+            state.finalReadyTried=true;ticket.wholeRows=wholeRows
-+        else
-+            previous.retryUsed=true
-+            if early~=nil then previous.earlyWakeCount=early end
-+            ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early}
-+        end
-         if ticket.attempt~=0 then return end
-         local function current()
-             local time=call(GetTime)
-@@ -1582,6 +1758,12 @@
-             if not current() then finish();return end
-             if eq(ready,true) or eq(ready,1) then
-                 local fullWitness
-+                if ticket.wholeRows then
-+                    local list=call(Q.GetQuestObjectives,qid)
-+                    if not current() then finish();return end
-+                    fullWitness=sameFinishedQuest(state,ticket.wholeRows,list)
-+                    if not fullWitness then ticket.wholeRows=nil end
-+                end
-                 for _,slot in pairs(ticket.slots) do if not slot.early then fullWitness=true;break end end
-                 if not fullWitness then
-                     local list=call(Q.GetQuestObjectives,qid)
-@@ -1606,7 +1788,7 @@
-             local list=call(Q.GetQuestObjectives,qid)
-             if not current() then finish();return end
-             if not is(list,"table") then finish();return end
--            local pending=false
-+            local pending,transition=false,false
-             for i=1,32 do
-                 local slot=ticket.slots[i]
-                 if slot then
-@@ -1617,7 +1799,7 @@
-                     and field(row,"type")==previous.kind and field(row,"numRequired")==previous.total then
-                     local count,finished=field(row,"numFulfilled"),field(row,"finished")
-                     if number(count) and count%1==0 and count>=previous.total and finished==true then
--                        previous.completed=true
-+                        previous.completed=true;transition=true
-                         objectiveCompleteMessage(qid,state,previous.kind,previous.total,slot.label)
-                         ticket.slots[i]=nil
-                     elseif number(count) and count%1==0 and (count>=previous.total or slot.early and number(slot.earlyCount) and count>=slot.earlyCount) then
-@@ -1627,6 +1809,14 @@
-                     else ticket.slots[i]=nil end
-                 else ticket.slots[i]=nil end
-                 end
-+            end
-+            if not current() then finish();return end
-+            if ticket.wholeRows then
-+                if eq(ready,false) and sameFinishedQuest(state,ticket.wholeRows,list) then pending=true
-+                else ticket.wholeRows=nil end
-+            elseif transition and eq(ready,false) and not state.finalReadyTried and ticket.attempt<2 then
-+                local witness=finishedQuestWitness(state,list)
-+                if witness then state.finalReadyTried=true;ticket.wholeRows=witness;pending=true end
-             end
-             if current() then sendNext() end
-             if pending and ticket.attempt<2 and current() then
-@@ -1741,7 +1931,7 @@
-         if not inertCurrent(state) then reset();return false end
-         if not is(list,"table") then if guard then publishWatch(qid,state,guard) end;return end
-         local rows=state.rows
--        local earlyRows,changed
-+        local earlyRows,changed,finalTransition
-         if scopeWake and allow and eq(held,true) and not accepting[qid] and not state.inertProof
-             and type(rosterKey)=="string" and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat() then
-             earlyRows={}
-@@ -1786,7 +1976,10 @@
-                     previous.completed=complete;previous.label=label or previous.label
-                 elseif complete==true and previous.completed==false then
-                     previous.completed=true;previous.inert=nil
--                    if allow and not state.completed then objectiveCompleteMessage(qid,state,kind,total,label) end
-+                    if allow and not state.completed then
-+                        finalTransition=true
-+                        objectiveCompleteMessage(qid,state,kind,total,label)
-+                    end
-                 elseif previous.completed==false then
-                     if count<total then previous.retryUsed=nil end
-                     if allow and total>0 and count>=total and label and previous.label==label then
-@@ -1813,6 +2006,15 @@
-                     retryObjective(qid,state,i,slot.row,slot.label,slot.count)
-                 end
-             end
-+        end
-+        -- Reuse the same bounded per-quest native objective confirmation
-+        -- lane for a real last-objective transition. Initial/quiet/unknown
-+        -- data, unfinished rows and unchanged scans never arm this wake.
-+        if finalTransition and incomplete and eq(held,true) and not accepting[qid] and not state.inertProof
-+            and prior[qid]==state and not state.finalReadyTried and type(rosterKey)=="string"
-+            and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat() then
-+            local witness=finishedQuestWitness(state,list)
-+            if witness then retryObjective(qid,state,nil,nil,nil,nil,witness) end
-         end
-         if state.inertProof then
-             local pending=false
-@@ -1909,8 +2111,9 @@
-         reset()
-         if type(partyChat())=="function" then
-             active=true;sessionSettings,sessionChar=AT.db,AT.char;rosterKey=rosterIdentity();sessionProof=proofSource()
-+            diagnostic.flow="baseline"
-             activeQuestScan(false)
--        end
-+        else diagnostic.flow="inactive" end
-     end
-     local function onEvent(_,event,a,b)
-         -- Synchronous native unit updates include other party members.
-@@ -1920,6 +2123,7 @@
-         if event=="QUEST_DATA_LOAD_RESULT" and (not id(a) or not eq(b,true)
-             or not active or not prior[a] or departed[a] or accepting[a] or prior[a].completed or prior[a].metadataWoken
-             or type(rosterKey)~="string" or not partyChat() or not sameProof(sessionProof) or rosterIdentity()~=rosterKey) then return end
-+        if is(event,"string") and diagnosticEvents[event] then diagnostic.event=event;diagnostic.flow="event observed" end
-         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
-         if type(partyChat())~="function" then
-             if event=="PLAYER_ENTERING_WORLD" then reset();return end
-@@ -2185,7 +2389,41 @@
-             scan()
-         else scanFallbackAt=nil end
-     end
-+    -- This diagnostic is local and opt-in; only the explicit slash command
-+    -- reads current ordinary gates. It never samples quest progress, sends
-+    -- a chat message, schedules a timer, or displays character/quest data.
-+    local function announceDiagnostic()
-+        local function gate(name)
-+            local v=call(field(C_ChatInfo,name))
-+            if eq(v,false) then return "open" elseif eq(v,true) then return "restricted" end
-+            return "unknown"
-+        end
-+        local realm=gate("AreOutgoingAddonChatMessagesRestricted")
-+        local lock=gate("InChatMessagingLockdown")
-+        local settings=field(AT.db,"rankQuestPartyAnnouncements")
-+        local master=field(AT.db,"enabled")
-+        local grouped,raided=call(IsInGroup),call(IsInRaid)
-+        local channel=eq(grouped,true) and eq(raided,false) and announcementChannel() or nil
-+        local reason
-+        if eq(master,false) or eq(settings,false) then reason="setting off"
-+        elseif not eq(settings,true) or not is(master,"boolean") then reason="setting unknown"
-+        elseif realm~="open" then reason="realm "..realm
-+        elseif lock~="open" then reason="lockdown "..lock
-+        elseif not eq(grouped,true) or not eq(raided,false) then reason="ordinary party unavailable"
-+        elseif not is(Q,"table") or not rawequal(C_QuestLog,Q) or not is(field(Q,"GetQuestObjectives"),"function") then reason="quest API unavailable"
-+        elseif not is(channel,"string") then reason="party channel unknown"
-+        elseif not is((rosterIdentity()),"string") then reason="party identity unknown"
-+        elseif not partySession() then reason="native chat unavailable"
-+        else reason="open" end
-+        local line=("Quest announcements: setting=%s; channel=%s; realm=%s; lockdown=%s; gate=%s; last event=%s; flow=%s; session queued obj=%d/whole=%d; pending=%d; native calls=%d; last call=%s [%s].")
-+            :format(eq(settings,true) and "on" or eq(settings,false) and "off" or "unknown",channel or "unknown",realm,lock,reason,
-+                diagnostic.event,diagnostic.flow,diagnostic.objectives,diagnostic.whole,#queue,diagnostic.attempts,diagnostic.lastCall,diagnostic.lastChannel)
-+        call(AT.Say,line)
-+    end
-     function AT.InitRankQuestAnnouncements()
-+        if is(SlashCmdList,"table") and eq(SlashCmdList.NQTANNOUNCEDIAG,nil) and eq(_G.SLASH_NQTANNOUNCEDIAG1,nil) then
-+            SLASH_NQTANNOUNCEDIAG1="/nqtannouncediag";SlashCmdList.NQTANNOUNCEDIAG=announceDiagnostic
-+        end
-         if not Q or type(Q.GetQuestObjectives)~="function" then return end
-         local f=CreateFrame("Frame")
-         for _,event in ipairs({"PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE",
-diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -4068,9 +4068,1245 @@
-  [99198]="4338:479601:60:71139",
- }
- 
-+-- Exact 71619 item/record/count intersections of existing historical sources,
-+-- never new rates. Efficient Games CC BY 4.0, commit d342e7acbd9e20495b244eaaf2feb331f4a72f53,
-+-- data/wowf/1.60.1.71619/quests.enUS.json, SHA256 9dd84094ea7ad4b9d9e1ab779e3b4811ce177de8e8ce80f1652b0bf6a928df9b.
-+lifecycle.historicalLootProof71619={
-+ [6]="182:380121:1",
-+ [11]="782:380027:8",
-+ [16]="159:380012:1",
-+ [17]="8047:380140:12",
-+ [18]="752:381191:12",
-+ [19]="1260:379944:1",
-+ [20]="3014:380091:10",
-+ [22]="723:380107:8",
-+ [33]="750:380016:8",
-+ [34]="3631:379967:1",
-+ [38]="729:380058:3,730:380059:3,731:380060:3,732:380061:3",
-+ [46]="780:381283:8",
-+ [47]="773:380018:10",
-+ [48]="737:380050:1",
-+ [49]="738:380013:1,739:380014:1,740:380015:1",
-+ [50]="6037:379949:1",
-+ [53]="743:380080:1",
-+ [60]="772:380129:8",
-+ [63]="7812:381514:1",
-+ [64]="841:379995:1",
-+ [77]="8684:380096:10",
-+ [82]="8587:379952:5",
-+ [83]="1019:379953:6",
-+ [86]="769:380127:4",
-+ [87]="981:380146:1",
-+ [88]="1006:380912:1",
-+ [89]="1013:380093:5,2856:380092:5",
-+ [90]="1015:379981:10",
-+ [92]="1080:380897:5,1081:380898:5,2296:380896:5",
-+ [93]="2251:380143:6",
-+ [98]="3629:380114:1",
-+ [99]="3218:380029:6",
-+ [101]="1129:381501:10,1130:381502:5,2378:381503:10",
-+ [102]="725:380088:8",
-+ [103]="814:379975:5",
-+ [104]="3636:381303:1",
-+ [105]="17114:380083:1",
-+ [115]="1261:380123:3",
-+ [117]="1274:380131:5",
-+ [122]="1221:379997:6",
-+ [125]="1309:380007:1",
-+ [126]="3614:379990:1",
-+ [127]="1467:380037:10",
-+ [133]="884:380112:7",
-+ [134]="1349:380144:1",
-+ [142]="1381:380019:1",
-+ [150]="1468:380125:8",
-+ [151]="1528:381110:8",
-+ [153]="829:380111:15",
-+ [156]="1598:380959:8",
-+ [166]="3637:379991:1",
-+ [167]="1875:381014:1",
-+ [168]="1894:380036:4",
-+ [169]="3633:380104:1",
-+ [174]="4371:381296:1",
-+ [176]="1931:380006:1",
-+ [177]="1946:380105:1",
-+ [179]="750:380100:8",
-+ [188]="3879:380309:1",
-+ [189]="1519:380124:15",
-+ [193]="3876:380078:1",
-+ [197]="3877:379992:1",
-+ [202]="3615:380026:1",
-+ [204]="2633:381028:7,2634:381029:1",
-+ [205]="2466:380106:4",
-+ [206]="3616:380259:1",
-+ [207]="2005:379938:1,2006:379939:1,2007:379940:1,2008:379941:1",
-+ [208]="3880:379965:1",
-+ [209]="1524:380022:18",
-+ [211]="17114:380042:1",
-+ [212]="2476:380174:1",
-+ [213]="4106:379996:8",
-+ [214]="915:380017:10",
-+ [218]="2004:381341:1",
-+ [228]="3514:380038:1",
-+ [249]="3617:380994:1",
-+ [253]="2382:381043:1",
-+ [256]="2561:380056:1",
-+ [267]="2536:381216:8",
-+ [271]="2713:380326:1",
-+ [277]="2611:380211:9",
-+ [278]="2606:380101:1,2607:380102:1,2939:380103:1",
-+ [279]="3618:380138:1",
-+ [289]="3619:379937:1",
-+ [290]="2629:380011:1",
-+ [296]="3638:380034:1",
-+ [297]="2636:380382:8",
-+ [299]="2658:380084:1,2659:380085:1,2660:380086:1,2661:380087:1",
-+ [304]="3639:380264:1",
-+ [307]="2640:379974:4",
-+ [312]="2667:380188:1",
-+ [313]="2671:380285:8",
-+ [314]="3627:380248:1",
-+ [315]="2676:381240:6",
-+ [317]="769:380195:4,6952:380196:2",
-+ [335]="2779:380170:1,2784:380171:1",
-+ [339]="2725:381181:1,2728:381182:1,2730:381183:1,2732:381184:1",
-+ [340]="2734:380337:1,2735:380338:1,2738:380339:1,2740:380340:1",
-+ [341]="2742:380068:1,2744:380069:1,2745:380070:1,2748:380071:1",
-+ [342]="2749:380378:1,2750:380379:1,2751:380380:1",
-+ [347]="2798:380279:5",
-+ [348]="2797:380249:1",
-+ [354]="2828:381473:1,2829:381472:1,2830:381474:1",
-+ [357]="2833:380173:1",
-+ [358]="2834:380275:8",
-+ [367]="2858:380346:5",
-+ [368]="2859:381005:5",
-+ [369]="2872:380181:4",
-+ [374]="2875:380172:10",
-+ [376]="3264:380345:6,3265:380344:6",
-+ [377]="3628:380320:1",
-+ [378]="3640:380362:1",
-+ [379]="8483:380197:5",
-+ [381]="3266:380334:12",
-+ [384]="2886:380295:6",
-+ [385]="2924:380167:5,2925:380168:6",
-+ [386]="3630:380166:1",
-+ [388]="2909:381266:10",
-+ [391]="2926:380208:1",
-+ [398]="3635:380308:1",
-+ [399]="2998:381061:1",
-+ [404]="2855:380276:7",
-+ [408]="3082:380400:1",
-+ [412]="3083:380190:8,3084:380191:8",
-+ [416]="3110:380385:12",
-+ [417]="3183:381553:1",
-+ [418]="3172:380291:3,3173:380292:3,3174:380293:3",
-+ [422]="3155:380186:1",
-+ [423]="3156:380183:6,3157:380184:3",
-+ [424]="3634:380536:1",
-+ [426]="3162:380288:5,3163:380289:3",
-+ [429]="3164:380369:3",
-+ [443]="3236:380437:8",
-+ [450]="3255:380241:1",
-+ [451]="3256:380355:6,3257:380356:6,3258:380357:1",
-+ [459]="3297:380235:8",
-+ [464]="3337:381179:8",
-+ [466]="3340:380413:6",
-+ [470]="3349:380636:1",
-+ [471]="3348:380205:6",
-+ [474]="3625:381180:1",
-+ [479]="3354:380306:8",
-+ [480]="3515:380347:1",
-+ [484]="3397:380162:6",
-+ [488]="3409:380604:3,3411:380605:3,3412:380606:3",
-+ [489]="3418:381249:3",
-+ [496]="3476:380599:10,3477:380600:1",
-+ [500]="2843:380187:9",
-+ [501]="3496:380622:10",
-+ [503]="3704:380595:1",
-+ [509]="3502:380571:6",
-+ [512]="3505:380694:7",
-+ [515]="3509:380394:5,3510:380395:5",
-+ [517]="3517:380438:1",
-+ [519]="3550:380508:1,3551:380509:1,3552:380510:1",
-+ [520]="3553:380887:1,3554:380888:1",
-+ [526]="2702:380631:5",
-+ [529]="3564:380628:1",
-+ [530]="3613:381401:1",
-+ [532]="3657:380564:1",
-+ [533]="3601:380662:1",
-+ [535]="3703:380721:1",
-+ [540]="3658:381243:5,3659:381244:1",
-+ [543]="3684:380245:1",
-+ [544]="3688:380532:1,3689:380530:1,3690:380531:1,3691:380529:1",
-+ [546]="3692:380516:30",
-+ [547]="3693:380526:1",
-+ [552]="3708:380523:1",
-+ [555]="3712:380611:10",
-+ [556]="3714:380597:10",
-+ [557]="3715:380565:4",
-+ [559]="3716:381400:10",
-+ [565]="2997:380658:1,3720:380661:10",
-+ [566]="3626:380819:1",
-+ [571]="3862:381284:1",
-+ [572]="3863:380458:10",
-+ [575]="4053:380490:2",
-+ [576]="3897:380540:1",
-+ [577]="4104:381085:5",
-+ [580]="3900:380447:12",
-+ [582]="1532:380609:20",
-+ [586]="3909:380750:1",
-+ [587]="3910:381086:15",
-+ [591]="3616:380502:1",
-+ [596]="3915:381597:25",
-+ [598]="3916:380290:25",
-+ [600]="3917:381268:10",
-+ [601]="3923:380412:6",
-+ [604]="3920:381236:1,3921:381237:1",
-+ [605]="3918:380217:10",
-+ [609]="3924:380313:1,3925:380314:1,3926:380315:1",
-+ [613]="3930:381333:1",
-+ [617]="4029:381126:10",
-+ [618]="3935:380471:1",
-+ [621]="4016:381248:12",
-+ [627]="4278:380457:4",
-+ [628]="4105:381231:1",
-+ [630]="4103:380491:1",
-+ [639]="4440:380403:1",
-+ [640]="4450:380869:11",
-+ [642]="4435:380567:12",
-+ [643]="4458:380418:1",
-+ [651]="4483:380408:1,4484:380409:1,4485:380410:1",
-+ [652]="4469:380489:1",
-+ [656]="4473:380463:1",
-+ [658]="4482:380625:1",
-+ [666]="4492:380638:10",
-+ [671]="4495:380623:10",
-+ [672]="4512:381087:10",
-+ [680]="4551:380493:1",
-+ [682]="4506:380868:15",
-+ [684]="4515:380607:1",
-+ [685]="4516:380222:1,4517:380223:1",
-+ [689]="4521:380593:5",
-+ [691]="4503:381169:10,4522:381170:4,5040:381171:1",
-+ [692]="4518:380663:1,4519:380664:1,4520:380665:1",
-+ [693]="4525:380470:1",
-+ [694]="4527:380488:1",
-+ [696]="4530:380991:1,4531:380992:1,4532:380993:1",
-+ [698]="6169:381158:8",
-+ [701]="4513:380541:12",
-+ [703]="3404:380517:4",
-+ [704]="4610:380370:4",
-+ [705]="4611:380219:9",
-+ [706]="4612:381130:1",
-+ [709]="4631:380371:1",
-+ [710]="4626:381324:10",
-+ [711]="4627:380542:3",
-+ [712]="4628:380204:5",
-+ [713]="3829:381264:1",
-+ [714]="4389:380485:1",
-+ [715]="929:380859:1",
-+ [717]="4615:380449:1,4645:380450:1",
-+ [718]="4629:380494:1",
-+ [719]="4616:380654:1",
-+ [722]="4635:380435:1",
-+ [732]="4640:380417:1",
-+ [733]="4630:381428:7",
-+ [735]="4641:380842:1,4644:380843:1,4646:380841:1",
-+ [736]="4641:380652:1,4644:380653:1,4646:380651:1",
-+ [743]="4751:380733:8",
-+ [744]="4752:380827:6,4753:380828:6",
-+ [747]="4739:381199:7,4740:381200:7",
-+ [748]="4758:380973:6,4759:380974:4",
-+ [750]="4742:380809:10",
-+ [753]="4755:381223:1",
-+ [756]="4801:380907:6,4802:380908:6",
-+ [757]="4770:381444:12",
-+ [759]="4803:380796:8",
-+ [761]="4769:381115:8",
-+ [762]="4621:380975:1",
-+ [765]="4819:380482:1",
-+ [766]="4804:381163:1,4805:381164:1,4806:381165:1,4807:381166:1",
-+ [768]="2318:380719:12",
-+ [769]="2318:380753:4",
-+ [771]="4808:380780:2,4809:380781:2",
-+ [776]="4841:381149:1",
-+ [780]="4848:380629:8,4849:380630:8",
-+ [782]="4640:380706:1",
-+ [789]="4862:380649:10",
-+ [790]="4905:380806:1",
-+ [791]="4870:381150:8",
-+ [793]="4615:380736:1,4645:380737:1",
-+ [794]="4859:381383:1",
-+ [806]="4869:380972:1",
-+ [808]="4864:380961:1",
-+ [815]="4890:381247:3",
-+ [816]="4891:380707:1",
-+ [817]="4892:381213:4",
-+ [818]="4887:380770:4,4888:380771:8",
-+ [821]="4893:381056:5,4894:381057:5,4895:381058:1",
-+ [822]="4896:380857:1,4897:380856:1,4898:380855:5",
-+ [825]="4863:380544:3",
-+ [826]="4866:380784:1",
-+ [827]="4871:380845:6",
-+ [834]="4918:380769:5",
-+ [843]="5006:380800:1",
-+ [844]="5087:380805:7",
-+ [845]="5086:380610:4",
-+ [848]="5012:380742:4",
-+ [850]="5022:381010:1",
-+ [851]="5023:380795:1",
-+ [852]="5025:380808:1",
-+ [855]="5030:381045:15",
-+ [857]="5038:380768:1",
-+ [858]="5050:380702:1",
-+ [861]="5203:380970:4",
-+ [865]="5055:380724:5",
-+ [867]="5064:380967:8",
-+ [868]="5058:380744:12",
-+ [869]="5062:381221:12",
-+ [872]="5063:380878:1",
-+ [873]="5104:381312:1",
-+ [875]="5065:380657:6",
-+ [879]="5072:380697:1,5073:380696:1,5074:380695:1",
-+ [880]="5098:380787:8",
-+ [881]="5100:380925:1",
-+ [882]="5101:380478:1",
-+ [888]="5076:380480:1,5077:380481:1",
-+ [891]="5078:380867:10",
-+ [893]="5092:380699:1,5093:380698:1,5094:380700:1",
-+ [895]="5084:380511:1",
-+ [896]="5097:380720:1",
-+ [899]="5085:380760:60",
-+ [901]="5089:380854:1",
-+ [903]="5096:381269:7",
-+ [907]="5143:381220:3",
-+ [908]="16762:380459:1",
-+ [913]="5164:380786:1",
-+ [914]="9738:381454:1,9739:381455:1,9740:381456:1,9741:381457:1",
-+ [916]="5166:380861:10",
-+ [917]="5167:381429:1",
-+ [918]="5168:380858:8",
-+ [919]="5169:380774:12",
-+ [923]="5170:380940:5",
-+ [932]="5221:381302:1",
-+ [937]="5204:381159:6",
-+ [939]="11674:380933:5",
-+ [943]="5233:381313:1,5234:381314:1",
-+ [947]="5271:381214:5",
-+ [951]="5273:380492:6",
-+ [955]="5336:380446:8",
-+ [956]="5338:380434:1",
-+ [958]="5360:380884:7",
-+ [959]="5334:380999:1",
-+ [962]="5339:380704:10",
-+ [963]="5382:380826:1",
-+ [964]="14619:381054:15",
-+ [969]="12334:380928:10",
-+ [970]="5366:381151:1",
-+ [971]="5359:380712:1",
-+ [973]="5533:381095:1",
-+ [977]="12367:381049:2",
-+ [978]="12383:380964:10",
-+ [983]="5385:381048:6",
-+ [1001]="5412:381212:3",
-+ [1002]="5413:381218:6",
-+ [1003]="5414:380986:4",
-+ [1007]="5424:381030:1",
-+ [1008]="5490:381111:20",
-+ [1009]="5445:381255:1",
-+ [1010]="5437:381031:5",
-+ [1011]="5440:380648:1",
-+ [1013]="6283:381306:1",
-+ [1014]="5442:380886:1",
-+ [1017]="5537:381292:1",
-+ [1023]="5463:381301:1",
-+ [1026]="5464:381094:1",
-+ [1031]="5461:381112:1",
-+ [1033]="5493:381309:1",
-+ [1034]="5494:380889:5",
-+ [1035]="5508:381097:1",
-+ [1050]="5536:381122:1",
-+ [1051]="5538:381217:1",
-+ [1054]="5544:381009:1",
-+ [1058]="5582:380918:5,5583:380921:1,5584:380919:5,5585:380920:30",
-+ [1066]="5620:381198:5",
-+ [1069]="5570:381044:15",
-+ [1073]="2455:380690:4",
-+ [1076]="5669:380885:1",
-+ [1078]="5675:380811:8",
-+ [1079]="5718:381211:1",
-+ [1080]="5717:380924:1",
-+ [1083]="5659:381069:8",
-+ [1084]="5664:381547:1",
-+ [1088]="5686:381559:1",
-+ [1089]="5689:380726:1,5690:380727:1,5691:380728:1",
-+ [1093]="5734:381544:1",
-+ [1096]="5736:381090:1",
-+ [1101]="5792:381549:1",
-+ [1102]="5793:380703:1",
-+ [1104]="5794:380810:6",
-+ [1105]="5795:381254:9",
-+ [1107]="5796:381008:10",
-+ [1108]="5797:380881:10",
-+ [1109]="5801:380926:1",
-+ [1110]="5798:381053:30",
-+ [1113]="5805:381015:20",
-+ [1116]="5803:380829:10",
-+ [1126]="17346:381204:1",
-+ [1131]="5837:381432:1",
-+ [1134]="5808:380968:12",
-+ [1135]="5809:381042:10",
-+ [1136]="5811:380977:1",
-+ [1138]="12237:381320:6",
-+ [1139]="5824:381059:1",
-+ [1142]="5825:381123:1",
-+ [1143]="5383:381007:1",
-+ [1148]="5853:381507:3,5854:381506:5,5855:381505:1",
-+ [1150]="5843:381430:1",
-+ [1151]="5844:381108:1",
-+ [1154]="5860:380939:1",
-+ [1160]="5861:381518:1",
-+ [1164]="5830:380950:1,5831:380952:1,5832:380951:1",
-+ [1169]="5840:381120:15,5841:381121:15",
-+ [1176]="5848:381378:10",
-+ [1177]="5847:381000:12",
-+ [1187]="5862:381500:1",
-+ [1193]="3829:381119:1,15994:381118:1",
-+ [1197]="5869:381104:1",
-+ [1199]="5879:381279:10",
-+ [1200]="5881:380963:1",
-+ [1202]="5882:381626:1",
-+ [1204]="5883:381478:8",
-+ [1205]="5945:381287:1",
-+ [1206]="5884:381381:40",
-+ [1221]="5876:381458:6,5880:381459:1,5897:381460:1,6684:381461:1",
-+ [1244]="5947:381188:1",
-+ [1258]="5938:381305:12",
-+ [1261]="5942:381490:1",
-+ [1275]="5952:381491:8",
-+ [1318]="18336:381702:1",
-+ [1322]="5959:381386:6",
-+ [1360]="8027:381404:1",
-+ [1364]="6065:381242:1",
-+ [1365]="6066:381399:1",
-+ [1366]="6067:381234:15",
-+ [1369]="6083:381561:3",
-+ [1370]="6069:381628:6",
-+ [1383]="6080:381462:5,6081:381463:1,6082:381464:1",
-+ [1384]="6079:381347:10",
-+ [1387]="6067:381331:15",
-+ [1389]="6071:381365:6",
-+ [1398]="6146:381805:8",
-+ [1419]="6166:381583:30",
-+ [1421]="6170:381722:1",
-+ [1424]="6175:381541:10",
-+ [1439]="6767:381508:1",
-+ [1445]="6181:381339:20",
-+ [1446]="6212:381343:1",
-+ [1452]="6257:381434:3,6258:381435:3,6259:381436:3",
-+ [1456]="6245:381688:1",
-+ [1458]="6246:381797:10,6247:381798:10",
-+ [1459]="6248:381610:7,6249:381611:3",
-+ [1466]="6250:381756:10,6251:381757:10,6252:381758:10",
-+ [1470]="6281:381825:3",
-+ [1473]="6285:381612:1",
-+ [1476]="6312:381371:1,6313:381372:1",
-+ [1481]="6441:381379:1",
-+ [1482]="6442:381545:1",
-+ [1485]="6487:381426:6",
-+ [1486]="6443:381767:20",
-+ [1491]="6464:381552:6",
-+ [1501]="6535:381642:1",
-+ [1503]="6534:381346:1",
-+ [1516]="6640:381393:2",
-+ [1519]="6634:381551:2",
-+ [1525]="5026:381744:1,6652:381745:1",
-+ [1526]="6655:381494:1",
-+ [1598]="6785:381001:1",
-+ [1599]="6753:380366:3",
-+ [1644]="2589:380427:10",
-+ [1648]="2589:380538:10",
-+ [1654]="6895:380824:1,6994:380822:1",
-+ [1678]="6799:381619:1",
-+ [1681]="6800:381652:1",
-+ [1683]="6805:381774:1",
-+ [1686]="6808:381603:8,6809:381604:1",
-+ [1688]="6810:381573:1",
-+ [1701]="6838:381613:50,6839:381614:12,6840:381615:1,6841:381616:1",
-+ [1705]="6844:381683:20,6845:381684:1",
-+ [1707]="8483:381697:5",
-+ [1708]="6848:381617:20",
-+ [1712]="3357:381705:8,3901:381706:30",
-+ [1713]="6894:381796:1",
-+ [1740]="6914:381678:3,6915:381679:1",
-+ [1784]="6847:381623:1",
-+ [1799]="7291:381418:1",
-+ [1802]="6931:381694:1,6997:381695:1",
-+ [1805]="6930:381470:3",
-+ [1821]="7566:380227:1,7567:380224:1,7568:380225:1,7569:380226:1",
-+ [1824]="7119:381725:5",
-+ [1838]="6841:381701:1,7126:381698:15,7127:381699:10",
-+ [1842]="7128:382046:7",
-+ [1844]="6840:381860:1",
-+ [1880]="7226:381924:1",
-+ [1882]="7227:381946:1",
-+ [1899]="7294:381919:1",
-+ [1920]="7247:381961:1,7292:381960:3,7308:381962:1",
-+ [1921]="2589:381769:10,7249:381770:6",
-+ [1938]="7266:381636:1",
-+ [1940]="7267:381916:8",
-+ [1945]="7270:382067:12",
-+ [1948]="1529:381681:1,7272:381682:1",
-+ [1954]="7291:381779:1",
-+ [1956]="8053:381599:1",
-+ [1960]="7247:382048:1,7292:382047:3,7308:382049:1",
-+ [1961]="2589:381746:10,7293:381747:6",
-+ [1963]="7209:381925:1",
-+ [1998]="7306:381990:1",
-+ [2098]="7498:381893:1,7499:381894:1,7500:381895:1",
-+ [2178]="5469:382002:5",
-+ [2199]="2842:381620:5",
-+ [2201]="7669:381790:1,7670:381791:1,7671:381792:1",
-+ [2202]="8047:381608:12",
-+ [2204]="7672:381621:1",
-+ [2206]="7675:381726:1",
-+ [2258]="7846:381831:10,7847:381830:5,7848:381832:5",
-+ [2282]="7871:381847:1",
-+ [2339]="7669:382022:1,7670:382023:1,7671:382024:1,7672:382025:1",
-+ [2342]="8026:381865:1",
-+ [2359]="7908:381889:1,7923:381890:1",
-+ [2381]="7968:381826:1",
-+ [2418]="8009:382055:8,8052:382056:8",
-+ [2438]="8048:381976:1",
-+ [2478]="8073:381944:1,8074:381942:1",
-+ [2499]="8136:381921:1",
-+ [2500]="7846:381646:10,7847:381645:5,7848:381647:5",
-+ [2518]="8344:382027:1",
-+ [2541]="8363:381586:1",
-+ [2581]="8391:380474:3,8392:380475:2,8393:380476:1",
-+ [2582]="8391:380601:3,8392:380602:2,8393:380603:1",
-+ [2583]="8392:380801:3,8393:380802:2,8394:380803:1",
-+ [2584]="8392:380730:3,8393:380731:2,8394:380732:1",
-+ [2585]="8392:381018:1,8393:381016:3,8396:381017:2",
-+ [2586]="8392:380230:1,8393:380228:3,8396:380229:2",
-+ [2601]="8394:380349:10,8396:380350:2",
-+ [2603]="8391:380556:2,8396:380555:10",
-+ [2605]="8428:380348:1",
-+ [2609]="4371:380267:1,8431:380268:1",
-+ [2623]="8463:382026:1",
-+ [2641]="8526:381954:1",
-+ [2741]="8564:381060:1",
-+ [2746]="4306:381799:3,8683:381800:2",
-+ [2762]="6037:381878:5",
-+ [2763]="3864:381625:4",
-+ [2768]="8548:381618:1",
-+ [2770]="8707:381708:1",
-+ [2781]="8723:381930:1",
-+ [2821]="8973:382163:10",
-+ [2822]="8973:382119:10",
-+ [2841]="9153:381898:1,9299:381899:1",
-+ [2845]="9189:381979:1",
-+ [2846]="9234:381891:1",
-+ [2847]="4304:381922:10",
-+ [2848]="8153:382251:1",
-+ [2849]="8153:382040:1",
-+ [2850]="8153:381952:1",
-+ [2851]="8153:382174:2",
-+ [2854]="4304:381936:10",
-+ [2855]="8153:382064:1",
-+ [2856]="8153:381872:1",
-+ [2857]="8153:382316:1",
-+ [2858]="8153:382395:2",
-+ [2859]="8153:381935:2",
-+ [2862]="9237:382057:10",
-+ [2865]="9238:382371:5",
-+ [2870]="9248:382206:1",
-+ [2873]="9244:382285:1",
-+ [2875]="9246:382295:1",
-+ [2880]="9259:382218:5",
-+ [2882]="9275:382210:1",
-+ [2922]="9277:381932:1",
-+ [2924]="9278:382215:12",
-+ [2928]="9309:381923:24",
-+ [2934]="9322:382089:1",
-+ [2937]="9324:382148:1",
-+ [2948]="1206:382320:1,2842:382319:1",
-+ [2951]="9308:382105:1",
-+ [2953]="9308:382106:1",
-+ [2974]="9460:382225:20",
-+ [2979]="9371:382226:1",
-+ [2987]="9463:382175:12",
-+ [2991]="9471:382166:1",
-+ [3042]="9523:382123:20",
-+ [3062]="9528:381981:1",
-+ [3128]="9589:382281:6,9590:382280:2,9591:382282:20,9592:382283:40",
-+ [3161]="8443:382197:30",
-+ [3281]="5061:382340:1",
-+ [3341]="10420:382762:1",
-+ [3372]="10442:382354:1",
-+ [3375]="1708:382843:1,3827:382841:1,3857:382842:1",
-+ [3376]="10459:382566:1",
-+ [3378]="10458:382304:1",
-+ [3385]="10467:379973:1",
-+ [3443]="10551:382664:8",
-+ [3444]="10556:382202:1",
-+ [3449]="10563:382494:1,10564:382495:1,10565:382496:1,10566:382497:1",
-+ [3452]="10552:382134:1",
-+ [3501]="10593:382478:1",
-+ [3510]="10598:382538:1,10599:382537:1,10600:382539:1",
-+ [3517]="10538:382150:1,10539:382151:1,10540:382152:1,10541:382153:1",
-+ [3521]="10639:382368:7,10640:382370:1,10641:382369:4",
-+ [3524]="12242:382392:1",
-+ [3527]="10660:382458:1,10661:382459:1",
-+ [3566]="10446:382447:1,10447:382446:1",
-+ [3601]="10715:382704:1,10717:382703:1,10718:382706:1,10722:382705:1",
-+ [3627]="10753:382790:1,10754:382791:1,10755:382789:1",
-+ [3628]="10759:382859:1",
-+ [3661]="10819:382331:15",
-+ [3741]="10958:380364:1",
-+ [3761]="11018:380578:20",
-+ [3764]="11018:380640:20",
-+ [3783]="12366:380368:10",
-+ [3802]="10999:382146:1",
-+ [3822]="11058:381499:1",
-+ [3824]="11080:381593:1",
-+ [3881]="11112:382970:1,11113:382969:1",
-+ [3882]="11114:382923:8",
-+ [3902]="11127:383276:6",
-+ [3907]="11126:383197:1",
-+ [3922]="11143:383051:15",
-+ [4021]="11227:383087:1",
-+ [4022]="10575:382108:1",
-+ [4023]="10575:382220:1",
-+ [4061]="11266:383275:10",
-+ [4063]="11268:383356:1,11269:383357:10",
-+ [4083]="3577:381039:20,6037:381040:10,7910:381038:2",
-+ [4084]="11172:380772:11,11173:380773:1",
-+ [4101]="11503:380779:15",
-+ [4102]="11503:381325:15",
-+ [4123]="11309:383232:1",
-+ [4126]="11312:382774:1",
-+ [4134]="11312:383315:1",
-+ [4136]="11313:383507:1",
-+ [4143]="11318:383241:5",
-+ [4144]="11315:383382:3",
-+ [4146]="11318:383374:5",
-+ [4148]="11315:383195:1",
-+ [4161]="5465:382372:7",
-+ [4201]="8846:383264:4,11405:383265:10",
-+ [4244]="10561:383640:1",
-+ [4282]="11464:383461:1,11465:383462:1",
-+ [4283]="11467:383607:50",
-+ [4284]="11185:383624:7,11186:383622:7,11188:383623:7",
-+ [4286]="11468:383610:20",
-+ [4289]="11478:383253:2,11479:383254:2,11480:383255:2",
-+ [4290]="11504:383350:1",
-+ [4292]="11510:383244:1",
-+ [4297]="11472:383236:5",
-+ [4300]="11477:383392:8",
-+ [4301]="11476:383316:1",
-+ [4381]="11185:383632:10,11188:383631:10",
-+ [4402]="11583:383296:10",
-+ [4449]="4306:382716:15",
-+ [4450]="11723:382103:1,11724:382102:1,11725:382101:20,11727:382100:1",
-+ [4496]="11018:382787:5,11837:382786:1",
-+ [4502]="11829:382587:9",
-+ [4503]="11830:382683:8,11831:382684:8",
-+ [4504]="11834:383126:12",
-+ [4507]="11835:383159:1",
-+ [4601]="9308:383242:1",
-+ [4602]="9308:383212:1",
-+ [4603]="9308:383213:1",
-+ [4604]="9308:382960:1",
-+ [4642]="12291:383413:1",
-+ [4681]="12289:382968:1",
-+ [4726]="12283:383361:8",
-+ [4742]="12219:383552:1,12335:383550:1,12336:383549:1,12337:383551:1",
-+ [4743]="12324:383672:1",
-+ [4764]="12352:380376:1",
-+ [4767]="12356:383544:10",
-+ [4768]="12358:383437:1",
-+ [4781]="3577:383602:1",
-+ [4783]="6989:383270:10,6990:383271:1",
-+ [4784]="6991:383370:2",
-+ [4787]="12402:383439:1",
-+ [4788]="12740:383297:1,12741:383298:1",
-+ [4809]="12444:382761:8",
-+ [4821]="12467:383567:1",
-+ [4862]="12530:383218:15",
-+ [4864]="12524:382893:1,12525:382892:1",
-+ [4867]="12712:383366:1",
-+ [4903]="12562:383259:1",
-+ [4970]="12622:382336:5,12623:382337:5",
-+ [4972]="12638:382585:5",
-+ [4973]="12638:382577:5",
-+ [4974]="12630:382162:1",
-+ [4982]="12345:382588:1",
-+ [5001]="12345:382556:1",
-+ [5052]="5075:382750:1",
-+ [5060]="12739:382763:1",
-+ [5065]="12411:382707:1,12412:382708:1",
-+ [5086]="12822:382929:3",
-+ [5087]="12829:382962:1",
-+ [5122]="12845:382878:1",
-+ [5124]="7078:382418:2,7910:382419:4,12812:382416:1",
-+ [5127]="12806:382241:1",
-+ [5141]="8165:382224:10",
-+ [5144]="7075:382114:2,7077:382112:2,7079:382113:2,7081:382115:2",
-+ [5145]="8165:381607:10",
-+ [5147]="12884:382278:1",
-+ [5150]="11315:382208:15",
-+ [5151]="12946:382530:1",
-+ [5154]="12900:381750:1",
-+ [5166]="12607:382743:10,12735:382745:10,12871:382742:1,12938:382744:10",
-+ [5167]="12607:382615:10,12753:382617:5,12871:382614:1,12938:382616:10",
-+ [5168]="12954:382657:1,12955:382658:1",
-+ [5181]="12956:382822:1,12957:382823:1",
-+ [5212]="13174:382779:20",
-+ [5214]="13172:382378:1",
-+ [5216]="13194:382376:1",
-+ [5219]="13195:382610:1",
-+ [5222]="13197:382767:1",
-+ [5225]="13196:382633:1",
-+ [5229]="13194:382624:1",
-+ [5231]="13195:382686:1",
-+ [5233]="13197:382579:1",
-+ [5235]="13196:382490:1",
-+ [5242]="13207:383209:1",
-+ [5245]="12896:383388:1,12897:383389:1,12898:383390:1,12899:383391:1",
-+ [5246]="13313:383038:1",
-+ [5263]="13251:383277:1",
-+ [5305]="13351:382216:1",
-+ [5306]="13352:381929:1",
-+ [5307]="13350:381879:1",
-+ [5341]="13448:381669:1,13450:381670:1,13451:381671:1,13471:381668:1",
-+ [5342]="13469:381380:1",
-+ [5343]="13448:383341:1,13450:383342:1,13451:383343:1,13471:383340:1",
-+ [5344]="13470:381662:1",
-+ [5381]="13542:383299:1",
-+ [5421]="13545:383267:5",
-+ [5461]="13585:381650:1",
-+ [5466]="13626:381440:1",
-+ [5481]="12737:381582:3",
-+ [5482]="13702:381387:10",
-+ [5501]="13703:381376:10",
-+ [5515]="13725:381594:1",
-+ [5518]="14048:381690:4,18240:381693:1",
-+ [5525]="18250:381654:1",
-+ [5527]="22201:382973:1",
-+ [5534]="13815:382908:1",
-+ [5537]="14619:382734:15",
-+ [5541]="13850:382659:1",
-+ [5544]="13853:383219:15",
-+ [5545]="13872:383405:8",
-+ [5725]="14395:383842:1,14396:383843:1",
-+ [5726]="14544:383869:1",
-+ [5741]="15750:382814:1",
-+ [5761]="14540:383681:1",
-+ [5781]="14613:383705:1",
-+ [5803]="14610:383701:1",
-+ [5804]="14610:383483:1",
-+ [5845]="14625:383615:1",
-+ [5848]="14679:383488:1",
-+ [5893]="17542:383214:10",
-+ [5901]="15043:382895:100",
-+ [5903]="15043:383057:100",
-+ [6021]="15785:381567:1",
-+ [6024]="15767:381674:1",
-+ [6027]="15803:383451:1",
-+ [6031]="14047:383749:30",
-+ [6128]="15852:383679:5",
-+ [6133]="15847:381853:1",
-+ [6134]="15849:382287:8",
-+ [6135]="15850:383449:1",
-+ [6142]="15924:381907:10",
-+ [6145]="15868:383700:1",
-+ [6161]="15878:383684:1,15881:383685:1",
-+ [6162]="15879:383463:1",
-+ [6163]="15880:383861:1",
-+ [6164]="15884:383596:1",
-+ [6185]="16001:383589:1,16002:383590:1,16003:383588:1",
-+ [6284]="16192:383862:1",
-+ [6301]="16205:383687:10",
-+ [6393]="16312:382697:10",
-+ [6394]="16332:383764:1",
-+ [6441]="5481:382543:16",
-+ [6442]="5490:382963:20",
-+ [6462]="16602:383609:8",
-+ [6502]="16663:383849:1",
-+ [6521]="17009:383467:1",
-+ [6561]="5881:383222:1",
-+ [6563]="16784:382201:20",
-+ [6569]="16786:382488:20",
-+ [6571]="16743:382576:1,16744:382575:1,16745:382574:1",
-+ [6582]="16869:382560:1",
-+ [6583]="16870:382353:1",
-+ [6584]="16871:382437:1",
-+ [6585]="16872:383082:1",
-+ [6602]="16663:382571:1",
-+ [6621]="16976:382592:1",
-+ [6921]="16762:383873:1",
-+ [6962]="1179:382776:1",
-+ [6985]="17522:382891:10",
-+ [7003]="18956:383268:15",
-+ [7025]="1179:383930:1",
-+ [7028]="17684:383740:25",
-+ [7044]="17702:383744:1,17703:383743:1",
-+ [7068]="17756:384055:10",
-+ [7070]="17756:384275:10",
-+ [7161]="17850:384045:1",
-+ [7162]="17849:384178:1",
-+ [7201]="11129:383799:10",
-+ [7223]="17422:384130:20",
-+ [7224]="17422:384035:20",
-+ [7321]="3712:383779:10",
-+ [7441]="18261:383750:1",
-+ [7463]="18299:381297:1",
-+ [7483]="12938:382196:2,18332:382193:1,18335:382194:1",
-+ [7484]="12753:383042:2,18333:383039:1,18335:383040:1",
-+ [7485]="12735:383694:1,18334:383691:1,18335:383692:1",
-+ [7488]="18426:383521:1",
-+ [7489]="18426:383539:1",
-+ [7563]="18590:383446:30",
-+ [7581]="18603:383713:15",
-+ [7582]="18604:383561:5",
-+ [7583]="18605:384114:1",
-+ [7602]="18622:383557:1,18623:383558:1,18624:383556:1",
-+ [7603]="18625:383611:1",
-+ [7604]="17203:380498:1",
-+ [7624]="18719:383531:1",
-+ [7627]="11370:383721:25",
-+ [7628]="15416:384097:35",
-+ [7642]="8836:383924:10,13180:383923:5,14047:383925:40",
-+ [7646]="12800:383729:1,18335:383730:1",
-+ [7647]="18792:383858:1",
-+ [7667]="12800:384040:1,18335:384041:1",
-+ [7701]="18946:383910:1",
-+ [7703]="18336:383662:1",
-+ [7721]="18958:384151:10",
-+ [7722]="18922:383951:1",
-+ [7726]="18958:383813:6",
-+ [7728]="18959:384090:1,18960:384091:1",
-+ [7730]="18961:383939:20",
-+ [7731]="18962:383975:1",
-+ [7733]="18947:384072:10",
-+ [7734]="18947:384157:10",
-+ [7791]="2592:384071:60",
-+ [7792]="2592:383879:60",
-+ [7793]="4306:381168:60",
-+ [7794]="4338:384137:60",
-+ [7795]="14047:381659:60",
-+ [7798]="4306:382946:60",
-+ [7799]="4338:383109:60",
-+ [7800]="14047:384203:60",
-+ [7802]="2592:383806:60",
-+ [7803]="4306:383510:60",
-+ [7804]="4338:380879:60",
-+ [7805]="14047:380807:60",
-+ [7807]="2592:384039:60",
-+ [7808]="4306:384241:60",
-+ [7809]="4338:383916:60",
-+ [7811]="14047:384676:60",
-+ [7813]="2592:383981:60",
-+ [7814]="4306:383867:60",
-+ [7816]="19023:384271:1",
-+ [7817]="4338:384325:60",
-+ [7818]="14047:384316:60",
-+ [7820]="2592:384262:60",
-+ [7821]="4306:384226:60",
-+ [7822]="4338:383956:60",
-+ [7823]="14047:384147:60",
-+ [7826]="2592:384422:60",
-+ [7827]="4306:384098:60",
-+ [7830]="19025:384075:1",
-+ [7831]="4338:384281:60",
-+ [7833]="2592:384081:60",
-+ [7834]="4306:384036:60",
-+ [7835]="4338:384082:60",
-+ [7836]="14047:383915:60",
-+ [7839]="19033:384324:1",
-+ [7840]="19034:384159:1",
-+ [7842]="4589:383969:10",
-+ [7846]="19064:384010:1",
-+ [7849]="19069:383844:1,19070:383845:1",
-+ [7850]="19071:383874:10",
-+ [8153]="20017:383636:2",
-+ [8231]="20087:382167:6",
-+ [8232]="20019:382147:1",
-+ [8234]="19775:382373:1",
-+ [8236]="20022:382805:1",
-+ [8249]="16885:381719:5",
-+ [8251]="20028:384526:10",
-+ [8252]="20029:384714:6",
-+ [8253]="20085:384062:1",
-+ [8255]="20027:384154:4",
-+ [8257]="20025:384022:1",
-+ [8258]="18880:384008:1",
-+ [8277]="20373:382581:8,20376:382582:8",
-+ [8278]="20374:382563:3,20375:382562:3,20377:382564:3",
-+ [8279]="20394:382074:1,20395:382075:1,20396:382076:1",
-+ [8282]="20379:382709:1",
-+ [8283]="20385:383043:1",
-+ [8284]="20378:382959:8",
-+ [8315]="20465:383959:1",
-+ [8318]="20404:381817:10",
-+ [8321]="20466:381427:1",
-+ [8323]="20404:381880:10",
-+ [8332]="20513:382007:3",
-+ [8365]="20519:383948:20",
-+ [8410]="7067:384287:1,7068:384286:1,7069:384285:1,7070:384288:1",
-+ [8411]="7067:382619:1,7068:382620:1,7069:382618:1,7070:382621:1",
-+ [8412]="20610:380549:8,20611:380550:8",
-+ [8413]="20606:380512:2,20607:380513:2,20608:380514:2",
-+ [8420]="14256:380464:1",
-+ [8421]="20613:380553:10,20614:380554:4",
-+ [8422]="20606:382853:2,20607:382854:2,20608:382855:2",
-+ [8425]="20606:382831:2,20607:382832:2,20608:382833:2",
-+ [8481]="21145:381713:1",
-+ [8509]="8836:382217:20",
-+ [8511]="2318:383699:10",
-+ [8513]="2319:383447:10",
-+ [8528]="6887:382271:20",
-+ [8551]="3932:384811:1",
-+ [8554]="3935:384310:1",
-+ [8579]="21229:382520:1",
-+ [8580]="4625:382558:20",
-+ [8582]="8831:383769:20",
-+ [8590]="4304:384027:10",
-+ [8613]="6887:384355:20",
-+ [8746]="21211:384765:1",
-+ [8762]="21211:381590:1",
-+ [8869]="13351:385106:1",
-+ [8905]="16714:381496:1,21928:381495:15",
-+ [8906]="16681:381468:1,21928:381467:15",
-+ [8907]="16683:382184:1,21928:382183:15",
-+ [8908]="16722:382297:1,21928:382296:15",
-+ [8909]="16697:382801:1,21928:382800:15",
-+ [8910]="16710:381914:1,21928:381913:15",
-+ [8911]="16703:382313:1,21928:382312:15",
-+ [8912]="16735:382309:1,21928:382308:15",
-+ [8913]="16714:382426:1,22381:382425:15",
-+ [8914]="16681:382678:1,22381:382677:15",
-+ [8916]="16697:382493:1,22381:382492:15",
-+ [8918]="16671:382663:1,22381:382662:15",
-+ [8919]="16703:383332:1,22381:383331:15",
-+ [8920]="16735:383395:1,22381:383394:15",
-+ [8921]="22338:383379:25",
-+ [8924]="21935:383824:12,21936:383823:12,21937:383822:12",
-+ [8925]="21938:383880:1",
-+ [8926]="16716:383863:1,16717:383864:1",
-+ [8927]="16716:383706:1,16717:383707:1",
-+ [8931]="16680:384194:1",
-+ [8933]="16723:383688:1",
-+ [8934]="16696:383653:1",
-+ [8935]="16713:384172:1",
-+ [8936]="16702:383770:1,16705:383771:1",
-+ [8937]="16736:384455:1",
-+ [8938]="16680:384144:1",
-+ [8939]="16684:384329:1,16685:384328:1",
-+ [8941]="16713:384244:1",
-+ [8942]="16673:384085:1",
-+ [8943]="16702:384116:1,16705:384117:1",
-+ [8944]="16736:384762:1",
-+ [8949]="21982:381816:25",
-+ [8950]="20520:382012:4,22224:382011:1",
-+ [8961]="21987:384642:1,21988:384643:1",
-+ [8962]="22226:380875:1",
-+ [8963]="22227:384985:1",
-+ [8964]="22228:384930:1",
-+ [8965]="22229:385116:1",
-+ [8966]="21984:384920:1",
-+ [8967]="21984:384699:1",
-+ [8968]="21984:384406:1",
-+ [8969]="21984:385060:1",
-+ [8970]="22094:384689:20",
-+ [8985]="22227:384594:1",
-+ [8986]="22226:384314:1",
-+ [8988]="22229:379969:1",
-+ [8994]="22138:385078:40",
-+ [9015]="22047:381117:1",
-+ [9023]="22216:383937:1,22217:383938:1",
-+ [9052]="22434:384449:8,22435:384448:8",
-+ [9053]="22444:384888:1",
-+ [9121]="12363:382514:5,12811:382516:1",
-+ [9122]="12363:382872:2",
-+ [9124]="22525:382871:30",
-+ [9128]="22527:382589:30",
-+ [9131]="22528:383528:30",
-+ [9136]="22529:383564:30",
-+ [9153]="22484:383273:10",
-+ [9260]="22892:384499:3",
-+ [9261]="22892:384063:3",
-+ [9262]="22892:384356:3",
-+ [9263]="22892:384593:3",
-+ [9264]="22892:384908:3",
-+ [9265]="22892:384411:3",
-+ [9362]="23250:384925:1",
-+ [78823]="211269:477006:1",
-+ [79095]="208185:445449:1",
-+ [79096]="210177:445450:1",
-+ [79360]="274463:472435:1",
-+ [82656]="8153:450168:1",
-+ [82657]="8153:450171:1",
-+ [86576]="277936:475779:15",
-+ [86577]="277958:475820:8,277959:475821:10",
-+ [87288]="280087:477074:6",
-+ [90865]="273322:472683:8",
-+ [91743]="247839:463359:8",
-+ [91751]="247877:463372:7",
-+ [91755]="247892:463378:12",
-+ [91775]="248001:463426:6",
-+ [91920]="730:463689:3",
-+ [92017]="274287:463947:5",
-+ [92110]="730:464216:3",
-+ [92421]="268580:473553:25",
-+ [92458]="251961:464809:1",
-+ [92473]="251918:464786:6",
-+ [92551]="252760:465048:10",
-+ [92553]="5469:465052:8,6889:465053:3",
-+ [92609]="253341:465205:9",
-+ [92684]="253597:465409:7",
-+ [92685]="253596:465408:7",
-+ [92706]="253710:465433:1",
-+ [92741]="254378:465531:8",
-+ [92744]="254548:465710:7",
-+ [92811]="254432:465571:5",
-+ [92812]="254432:465574:5",
-+ [92909]="255010:465795:5",
-+ [92960]="271220:471580:6",
-+ [93224]="254432:466320:5",
-+ [93225]="254432:466323:5",
-+ [93317]="257941:466417:6",
-+ [93319]="257945:466421:10",
-+ [93406]="258323:466500:4",
-+ [93736]="262357:467317:10",
-+ [93788]="263972:467479:10",
-+ [93827]="263028:467538:16",
-+ [94213]="3385:468134:1",
-+ [94262]="3827:468236:1",
-+ [94486]="265140:468817:20",
-+ [94487]="265141:468818:10",
-+ [94535]="265358:468853:40",
-+ [94680]="265745:469086:3",
-+ [94734]="265806:469096:12",
-+ [94829]="266148:476247:5",
-+ [94842]="266157:469226:4,267266:469578:8",
-+ [94858]="266252:469540:1",
-+ [94881]="266425:469295:25",
-+ [94925]="266888:469337:8",
-+ [94961]="267073:469455:20",
-+ [94975]="267091:469490:15",
-+ [95065]="6530:474594:3",
-+ [95121]="268344:469859:12,268345:469860:6",
-+ [95162]="769:470094:10",
-+ [95212]="267414:470156:6",
-+ [95214]="267415:470162:16",
-+ [95216]="275443:474185:1",
-+ [95261]="268632:470197:15",
-+ [95288]="268796:470232:8",
-+ [95317]="274396:473176:12",
-+ [95494]="269715:470742:6",
-+ [95773]="270305:471244:10",
-+ [95774]="277277:475545:4",
-+ [95788]="270343:471385:5",
-+ [95789]="270333:471326:10",
-+ [95818]="3821:471444:5,4234:471443:15",
-+ [95821]="3821:471458:5,4234:471456:30",
-+ [95913]="271432:471660:3",
-+ [95984]="271778:471752:1",
-+ [96063]="272004:471899:8",
-+ [96081]="4338:472118:20",
-+ [96104]="271778:472307:1",
-+ [96107]="271793:472319:6",
-+ [96108]="271776:472324:4",
-+ [96109]="266888:472325:6",
-+ [96260]="273181:472632:3",
-+ [96264]="274463:473215:1",
-+ [96875]="275720:474490:5",
-+ [96898]="275851:474508:12",
-+ [96984]="251961:474656:1",
-+ [96988]="275997:474659:6",
-+ [97003]="276070:474697:1",
-+ [97005]="276070:474706:1",
-+ [97009]="276100:474726:12",
-+ [97282]="277665:475722:5",
-+ [97291]="281300:475748:1",
-+ [97539]="278225:476080:12",
-+ [97558]="278242:476113:8,278243:476114:6,278244:476115:3",
-+ [98072]="279385:476845:8",
-+ [98245]="280103:477104:10",
-+ [98298]="280375:477305:6",
-+ [98407]="280911:477582:5",
-+ [99050]="159:479312:1",
-+ [99051]="286008:479287:9",
-+ [99130]="286215:479454:6",
-+ [99152]="286259:479469:6",
-+ [99191]="2592:479591:60",
-+ [99192]="4306:479592:60",
-+ [99193]="4338:479594:60",
-+ [99196]="2592:479599:60",
-+ [99197]="4306:479600:60",
-+ [99198]="4338:479601:60",
-+}
-+
-+
-+-- Display-only historical evidence. This does not extend the creature
-+-- source, click, tooltip/target, or route eligibility of any old build.
-+function lifecycle.historicalLootIdentity71619(qid,item,o)
-+    if not id(qid) or not id(item) or not Q or Q~=C_QuestLog
-+        or not is(o,"table") or not AT.db or AT.db.rankQuestDropRates==false then return end
-+    local owner,settings=AT.char,AT.db
-+    local readers={}
-+    for _,key in ipairs({"GetTitleForQuestID","IsOnQuest","IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted",
-+        "ReadyForTurnIn","GetLogIndexForQuestID","GetInfo","GetQuestObjectives"}) do
-+        readers[key]=Q[key]
-+    end
-+    local buildReader,groupReader=GetBuildInfo,IsInGroup
-+    local packed=lifecycle.historicalLootProof71619[qid]
-+    if not packed then return end
-+    local record,need
-+    for i,r,n in packed:gmatch("(%d+):(%d+):(%d+)") do
-+        if tonumber(i)==item then record,need=tonumber(r),tonumber(n);break end
-+    end
-+    if not record then return end
-+    local version,raw=call(buildReader)
-+    if not is(version,"string") or version~="1.60.1" or not (is(raw,"number") or is(raw,"string")) or tonumber(raw)~=71619 then return end
-+    local group=call(groupReader)
-+    if not is(group,"boolean") then return end
-+
-+    local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
-+    local title=d and d[9]
-+    local nativeTitle=call(readers.GetTitleForQuestID,qid)
-+    if not is(title,"string") or not is(nativeTitle,"string") or nativeTitle~=title then return end
-+    local function statuses()
-+        local held=call(readers.IsOnQuest,qid)
-+        if not is(held,"boolean") or not held then return end
-+        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","ReadyForTurnIn"}) do
-+            local state=call(readers[key],qid)
-+            if not is(state,"boolean") or state then return end
-+        end
-+        return true
-+    end
-+    if not statuses() then return end
-+    local indexRead,index=pcall(readers.GetLogIndexForQuestID,qid)
-+    if not indexRead or not ordinary(index) or index~=nil and not id(index) then return end
-+    -- A collapsed header can leave the native log index legitimately nil.
-+    -- Positive held state, title and a unique current objective below are
-+    -- still required. An unreadable or contradictory row is not a fallback.
-+    if index then
-+        local info=call(readers.GetInfo,index)
-+        if field(info,"questID")~=qid or field(info,"title")~=title then return end
-+        for _,key in ipairs({"isHeader","isTask","isBounty","isAutoComplete"}) do
-+            local v=info[key]
-+            if not ordinary(v) or v~=nil and v~=false then return end
-+        end
-+    end
-+
-+    local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
-+    local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
-+    if containers and containers[qid] and containers[qid][item]
-+        or origin and origin[qid]==2 or call(AT.GetQuestCaptureCombatSources,qid,item) then return end
-+    local locale=call(GetLocale)
-+    local english=is(locale,"string") and (locale=="enUS" or locale=="enGB")
-+    local itemReader=C_Item and C_Item.GetItemNameByID
-+    local itemNames={}
-+    local function knownName(i)
-+        if itemNames[i]~=nil then return itemNames[i] or nil end
-+        local ok,name=pcall(itemReader,i)
-+        if not ok or not ordinary(name) or name~=nil and not is(name,"string") then itemNames[i]=false;return end
-+        if not name or name=="" then
-+            name=english and ((AT.ForeverQuestItemNames and AT.ForeverQuestItemNames[i])
-+                or (AT.NQTDB and AT.NQTDB.CurrentColdQuestItemNames and AT.NQTDB.CurrentColdQuestItemNames[i]))
-+        end
-+        itemNames[i]=dropName(name) or false
-+        return itemNames[i] or nil
-+    end
-+    local function match(row)
-+        if not is(row,"table") or field(row,"type")~="item" or field(row,"finished")~=false then return end
-+        local label=field(row,"text")
-+        if not is(label,"string") or #label>240 then return end
-+        local caption=dropName(label)
-+        if not caption or caption=="" then return end
-+        local cap,r,n,have=lifecycle.vendorObjectiveProof(qid,row,item,caption)
-+        if not cap or r and r~=record or n~=need then return end
-+        -- The documented current client often omits optional IDs. A
-+        -- matching item name, native hyperlink or attested objective
-+        -- caption may prove identity; a count alone never does.
-+        local exact=r==record
-+        for _,key in ipairs(lifecycle.overflowItemIDs) do
-+            if field(row,key)==item then exact=true end
-+        end
-+        for linked in label:gmatch("|Hitem:(%d+)") do if tonumber(linked)==item then exact=true end end
-+        if not exact then
-+            local explicit=english and coldCollectionCaptions[qid] and coldCollectionCaptions[qid][caption]
-+            if explicit and explicit[1]==record and explicit[2]==item and explicit[3]==need then exact=true end
-+            if not exact and knownName(item)==caption then
-+                -- A same-display-name sibling cannot borrow this evidence.
-+                -- The exact catalog lists its identity even if the native
-+                -- optional item IDs are absent or that sibling is fulfilled.
-+                for _,other in ipairs(d[10] or {}) do
-+                    if other[1]==2 and other[2]~=item then
-+                        local otherName=knownName(other[2])
-+                        if not otherName or otherName==caption then return end
-+                    end
-+                end
-+                exact=true
-+            end
-+        end
-+        if exact then return cap,have end
-+    end
-+    local caption,have=match(o)
-+    if not caption then return end
-+    local list=call(readers.GetQuestObjectives,qid)
-+    if not is(list,"table") or #list>32 then return end
-+    local matches=0
-+    for _,live in ipairs(list) do
-+        if not is(live,"table") or not ordinary(live.type) or not ordinary(live.finished) then return end
-+        local c,h=match(live)
-+        if c then
-+            if c~=caption or h~=have then return end
-+            matches=matches+1
-+        end
-+    end
-+    local function sameProviders()
-+        if Q~=C_QuestLog or AT.char~=owner or AT.db~=settings
-+            or settings.rankQuestDropRates==false or GetBuildInfo~=buildReader or IsInGroup~=groupReader
-+            or (C_Item and C_Item.GetItemNameByID)~=itemReader then return end
-+        for key,fn in pairs(readers) do if Q[key]~=fn then return end end
-+        return true
-+    end
-+    local function current()
-+        if not sameProviders() then return end
-+        local currentGroup=call(groupReader)
-+        if not is(currentGroup,"boolean") or currentGroup~=group or not statuses() then return end
-+        return sameProviders()
-+    end
-+    if matches~=1 or not current() then return end
-+    return {record=record,count=need,mode=group and 1 or 0,valid=current}
-+end
-+
-+function lifecycle.historicalOpenedLoot71619(qid,item,current)
-+    local best
-+    for _,pack in ipairs({AT.ForeverPublishedLootEvidence or {},AT.ForeverHistoryLootEvidence or {},
-+        AT.ForeverCurrentOpenedLootEvidence or {}}) do
-+        local q=pack[qid]
-+        local e=q and q[item]
-+        if e and e.record==current.record and e.count==current.count then
-+            for _,r in ipairs(e[current.mode] or {}) do
-+                if id(r[1]) and id(r[2]) and id(r[3]) and id(r[4]) and id(r[5])
-+                    and r[5]<=71619 and (r[6]==0 or r[6]==1) and
-+                    (not best or r[6]>best[6] or r[6]==best[6] and
-+                    (r[5]>best[5] or r[5]==best[5] and (r[3]>best[3] or r[3]==best[3] and r[1]<best[1]))) then
-+                    best=r
-+                end
-+            end
-+        end
-+    end
-+    return best
-+end
-+
- -- Keep these checks in the visible fallback only. The legacy numerical
- -- helper remains unchanged for callers that consume its percentage strings.
--function AT.DescribeRankQuestFallbackEvidence(qid,item,o,old,rows,kind,basis,source)
-+function lifecycle.describeRankQuestFallbackEvidence(qid,item,o,old,rows,kind,basis,source,current)
-     local observed=AT.RankQuestFallbackLootProof[qid]
-     if not observed or not is(o,"table") or field(o,"type")~="item" or field(o,"finished")~=false then return end
-     local wantRecord,wantCount,firstBuild
-@@ -4080,12 +5316,19 @@
-             break
-         end
-     end
--    if not wantRecord or call(Q and Q.IsOnQuest,qid)~=true
--        or call(Q and Q.IsFailed,qid)==true or call(Q and Q.IsQuestDisabledForSession,qid)==true
--        or call(Q and Q.IsQuestFlaggedCompleted,qid)==true or call(Q and Q.ReadyForTurnIn,qid)==true then return end
--    local version,raw=call(GetBuildInfo)
--    local build=(is(raw,"string") or is(raw,"number")) and tonumber(raw)
--    if not is(version,"string") or version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346) or build<firstBuild then return end
-+    if not wantRecord then return end
-+    local build
-+    if current then
-+        if current.record~=wantRecord or current.count~=wantCount then return end
-+        build=71619
-+    else
-+        if call(Q and Q.IsOnQuest,qid)~=true
-+            or call(Q and Q.IsFailed,qid)==true or call(Q and Q.IsQuestDisabledForSession,qid)==true
-+            or call(Q and Q.IsQuestFlaggedCompleted,qid)==true or call(Q and Q.ReadyForTurnIn,qid)==true then return end
-+        local version,raw=call(GetBuildInfo)
-+        build=(is(raw,"string") or is(raw,"number")) and tonumber(raw)
-+        if not is(version,"string") or version~="1.60.1" or (build~=71139 and build~=71309 and build~=71346) or build<firstBuild then return end
-+    end
-     local fields={"objectiveID","objectiveId","itemID","itemId","objectID","objectId","numRequired"}
-     for i,k in ipairs(fields) do
-         local expected=i<=2 and wantRecord or i<=6 and item or wantCount
-@@ -4102,9 +5345,13 @@
-         end
-     end
-     if needed~=wantCount then return end
--    local grouped=call(IsInGroup)
--    if not is(grouped,"boolean") then return end
--    local party=grouped and 1 or 0
-+    local party
-+    if current then party=current.mode
-+    else
-+        local grouped=call(IsInGroup)
-+        if not is(grouped,"boolean") then return end
-+        party=grouped and 1 or 0
-+    end
-     local function selectSample(input,mode,schema,onlyComparison)
-         local best
-         for _,r in ipairs(input or {}) do
-@@ -4166,11 +5413,30 @@
-     end
- end
- 
-+function AT.DescribeRankQuestFallbackEvidence(qid,item,o,old,rows,kind,basis,source)
-+    return lifecycle.describeRankQuestFallbackEvidence(qid,item,o,old,rows,kind,basis,source)
-+end
-+
- -- Rendering entry point shared with the published sample regression gate.
- -- Previous fallback remains compatible; only the additional exact NPC/mode
- -- observations are shown as samples with their original denominators.
- function AT.GetRankQuestLootAnnotation(qid,item,o)
-     if not id(item) or not AT.db or AT.db.rankQuestDropRates==false then return "" end
-+    local version,build=call(GetBuildInfo)
-+    if not is(version,"string") or not (is(build,"number") or is(build,"string")) then return "" end
-+    if version=="1.60.1" and tonumber(build)==71619 then
-+        local current=lifecycle.historicalLootIdentity71619(qid,item,o)
-+        if not current then return "" end
-+        local known=lifecycle.historicalOpenedLoot71619(qid,item,current)
-+        local old,rows,kind,basis,source=objectiveDropSuffix(qid,item)
-+        local line=known and (known[5]==71542 or known[6]==1 or not kind)
-+            and openedLootText(known,current.mode,true)
-+        if not line and old~="" then
-+            line=lifecycle.describeRankQuestFallbackEvidence(qid,item,o,old,rows,kind,basis,source,current)
-+        end
-+        if not line and known then line=openedLootText(known,current.mode,true) end
-+        return line and current.valid() and ("  |cffb8c5d2Historical · "..line.."|r") or ""
-+    end
-     local known,mode,rejected=AT.GetRankQuestOpenedLootSample(qid,item,o)
-     if rejected then return "" end
-     local old,rows,kind,basis,source=objectiveDropSuffix(qid,item)
-@@ -8550,14 +9816,14 @@
-         or (selectedDungeon==ALL_DUNGEONS and "all-dungeons")
-     local visual={}
-     local viewKey=groupScope or (selected and tostring(selected.key)) or "current"
-+    local closed=AT.char and AT.char.rankQuestClosedBranches
-+    local function addBranch(g,stateKey,depth)
-+        local isClosed=(itemSearchQuestID and itemSearchCollapsed and itemSearchCollapsed[stateKey]==true)
-+            or (not itemSearchQuestID and is(closed,"table") and closed[stateKey]==true)
-+        visual[#visual+1]={group=g,stateKey=stateKey,closed=isClosed,indent=depth}
-+        return not isClosed
-+    end
-     local function drawTree(key,name,rows)
--        local closed=AT.char and AT.char.rankQuestClosedBranches
--        local function addBranch(g,stateKey,depth)
--            local isClosed=(itemSearchQuestID and itemSearchCollapsed and itemSearchCollapsed[stateKey]==true)
--                or (not itemSearchQuestID and is(closed,"table") and closed[stateKey]==true)
--            visual[#visual+1]={group=g,stateKey=stateKey,closed=isClosed,indent=depth}
--            return not isClosed
--        end
-         -- Empty sections are omitted so an all-ready log needs no extra
-         -- disclosure or blank header before the turn-ins.
-         if #rows==0 or not addBranch({name=name,entries=rows},"status:"..viewKey..":"..key,0) then return end
-@@ -8616,10 +9882,11 @@
-         for _,entry in ipairs(orderRows) do visual[#visual+1]=entry end
-     end
-     if #classRows>0 then
--        -- A fixed, non-collapsible header: class quests cannot accidentally
--        -- disappear by collapsing either geographic/status tree.
--        visual[#visual+1]={group={name="Class Quests",entries=classRows},indent=0}
--        for _,entry in ipairs(classRows) do visual[#visual+1]={row=entry.row,kind=entry.kind,indent=6} end
-+        -- Class quests stay outside geographic/status filters and own a
-+        -- single independent disclosure state across regular log views.
-+        if addBranch({name="Class Quests",entries=classRows},"class:always",0) then
-+            for _,entry in ipairs(classRows) do visual[#visual+1]={row=entry.row,kind=entry.kind,indent=6} end
-+        end
-     end
-     drawTree("progress","In Progress",progress)
-     drawTree("completed","Completed",completed)
+ -- Navigation follows the first eligible order entry even if Blizzard's quest
 diff --git a/NQT/Route.lua b/NQT/Route.lua
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -5474,6 +5474,135 @@
-     return true
- end
- 
-+function AT.CaptureGenericNativePinInkForLift(id,source)
-+    local p=painted
-+    local snap=p and p.snapshot
-+    local path=snap and snap.path
-+    local ctx=path and path.caveContext
-+    local goal=snap and snap.selected
-+    if not (id==-1 and source=="waypoint" and scopeQuest==id and scopeWaypoint
-+        and selectionSource==source and p and p.status=="routed" and snap.quest==id
-+        and path==currentPath and path.caveLayered==true and path.genericApproach==true
-+        and ctx and ctx.pinOwner and finite(ctx.pinEpoch) and worldRetreadPoint(goal)
-+        and frame and (lines.used or 0)>0 and call(frame.IsShown,frame)==true) then return end
-+    local host,art,maps=Minimap,frame,C_Map
-+    local epochRead,targetRead,pathRead=AT.GetSignedOverviewPinEpoch,AT.GetSelectedUserWaypoint,AT.IsCavePathCurrent
-+    local nativeOwner,revision=ctx.pinOwner,ctx.pinEpoch
-+    local map,u,v=goal.map,goal.x,goal.y
-+    local function current()
-+        local live=painted
-+        if not (scopeQuest==id and scopeWaypoint and selectionSource==source
-+            and live and live.snapshot and live.snapshot.path==path and currentPath==path
-+            and Minimap==host and frame==art and C_Map==maps
-+            and AT.GetSignedOverviewPinEpoch==epochRead and AT.GetSelectedUserWaypoint==targetRead
-+            and AT.IsCavePathCurrent==pathRead and AT.char==ctx.character and AT.db==ctx.settings
-+            and call(art.IsShown,art)==true and (lines.used or 0)>0 and heldMinimapProjectionMatches(live,true)) then return false end
-+        local owner,epoch=call(epochRead)
-+        local target,open=call(targetRead)
-+        return ordinary(owner) and rawequal(owner,nativeOwner) and finite(epoch) and epoch==revision
-+            and ordinary(open) and open==nil and worldRetreadPoint(target) and target.map==map
-+            and target.x==u and target.y==v and call(ctx.hasPin)==true
-+            and call(pathRead,path)==true and painted==live and currentPath==path
-+            and frame==art and Minimap==host and C_Map==maps and AT.GetSignedOverviewPinEpoch==epochRead
-+    end
-+    if current() then return current end
-+end
-+
-+-- An authoritative current same-chart lift can replace an earlier
-+-- ordinary generic approximation without replacing the native pin.
-+-- The approximation is not a validated replacement route anymore;
-+-- keep its already drawn pixels only inside this one synchronous atomic
-+-- draw. A failed proof or paint must retire it, never freeze it.
-+function watchedSwitch.ink.fixedLiftReplacement(p,d,quest,pinOwner,pinEpoch,pinPoint,scale,xlim,ylim,mask,defaultRound)
-+    local old=p and p.snapshot
-+    local a=old and old.path
-+    local b=d and d.path
-+    local ac,bc=a and a.caveContext,b and b.caveContext
-+    local prior=p and p.minimapData
-+    local oldOrigin=prior and prior.origin
-+    local from=d and d.origin
-+    local stand=d and d.selected
-+    local pin=pinPoint and {map=pinPoint.map,x=pinPoint.x,y=pinPoint.y}
-+    local function point(a,b)
-+        return worldRetreadPoint(a) and worldRetreadPoint(b) and a.map==b.map and a.x==b.x and a.y==b.y
-+    end
-+    if not (p and painted==p and currentPath==a and old and old.quest==-1 and quest==-1
-+        and scopeWaypoint and selectionSource=="waypoint" and scopeQuest==-1
-+        and a and a.caveLayered==true and a.genericApproach==true and a.transitLeg~=true
-+        and b and b.caveLayered==true and b.transitLeg==true and not b.genericApproach
-+        and ac and bc and ac~=bc and ac.generic==true and not ac.transitKey and bc.transitKey~=nil
-+        and ac.pinOwner and rawequal(ac.pinOwner,pinOwner) and rawequal(bc.pinOwner,pinOwner)
-+        and finite(pinEpoch) and ac.pinEpoch==pinEpoch and bc.pinEpoch==pinEpoch
-+        and pin and point(old.selected,pin) and point(ac.original,pin) and point(ac.selected,pin)
-+        and stand and finite(stand.z) and point(bc.selected,stand) and bc.selected.z==stand.z
-+        and ac.snapshot and ac.snapshot.phase=="pin" and ac.snapshot.chart==ac.map
-+        and ac.snapshot.candidates and #ac.snapshot.candidates==1
-+        and ac.snapshot.candidates[1].evidence=="native-pin" and point(ac.snapshot.candidates[1],pin)
-+        and oldOrigin and from and point(oldOrigin,from) and p.map==from.map and pin.map==from.map and stand.map==from.map
-+        and prior.rawPlayerChart==from.map and d.rawPlayerChart==from.map
-+        and ac.raw==from.map and bc.raw==from.map and ac.map==from.map and bc.map==from.map
-+        and ac.world==bc.world and ac.side==bc.side and ac.guid==bc.guid and ac.D==bc.D
-+        and ac.character==bc.character and ac.settings==bc.settings
-+        and ac.chartReader==bc.chartReader and ac.positionReader==bc.positionReader and ac.bodyReader==bc.bodyReader
-+        and ac.waypointRead==bc.waypointRead and ac.hasPin==bc.hasPin
-+        and ac.terrainFactory==bc.terrainFactory and ac.terrainAtlas==bc.terrainAtlas
-+        and ac.terrainBase==bc.terrainBase and ac.terrainHazards==bc.terrainHazards
-+        and ac.terrainTiles==bc.terrainTiles and ac.terrainIndex==bc.terrainIndex
-+        and a.caveProgress and b.caveProgress and finite(a.caveProgress.x) and finite(a.caveProgress.y) and finite(a.caveProgress.z)
-+        and a.caveProgress.x==b.caveProgress.x and a.caveProgress.y==b.caveProgress.y and a.caveProgress.z==b.caveProgress.z
-+        and d.minimapProjection and p.minimapAt and p.minimapScale==scale and p.xLimit==xlim and p.yLimit==ylim
-+        and p.minimapMask==mask and (p.defaultRound==true)==(defaultRound==true)
-+        and p.minimapRotating==d.rotating and p.minimapCosine==d.cosine and p.minimapSine==d.sine
-+        and frame and (lines.used or 0)>0 and watchedSwitch.miniReady() and call(frame.IsShown,frame)==true) then return end
-+    local m,host,art,pool=C_Map,Minimap,frame,lines
-+    local epochRead=AT.GetSignedOverviewPinEpoch
-+    local nativeRead=AT.GetSelectedUserWaypoint
-+    local caveRead=AT.IsCavePathCurrent
-+    local coreRead=AT.CaptureFixedLiftApproachInk
-+    local snapshotRead=ac.snapshot.current
-+    local core=call(coreRead,bc.transitKey,bc.transitJob,stand,pin)
-+    if not ordinary(core) or type(core)~="function" or not ordinary(snapshotRead) or type(snapshotRead)~="function" then return end
-+    local function identity()
-+        return frame==art and lines==pool and Minimap==host and C_Map==m
-+            and AT.GetSignedOverviewPinEpoch==epochRead and AT.GetSelectedUserWaypoint==nativeRead
-+            and AT.IsCavePathCurrent==caveRead and AT.CaptureFixedLiftApproachInk==coreRead
-+            and ac.snapshot.current==snapshotRead and AT.char==ac.character and AT.db==ac.settings
-+            and ordinary(m) and m and m.GetUserWaypoint==ac.waypointRead and m.HasUserWaypoint==ac.hasPin
-+            and m.GetBestMapForUnit==ac.chartReader and m.GetPlayerMapPosition==ac.positionReader and UnitPosition==ac.bodyReader
-+            and scopeWaypoint and scopeQuest==-1 and selectionSource=="waypoint"
-+            and (painted==p and currentPath==a or painted and painted.snapshot and painted.snapshot.path==b and currentPath==b)
-+    end
-+    local function current()
-+        if not identity() or not watchedSwitch.miniReady() or call(art.IsShown,art)~=true then return false end
-+        local owner,epoch=call(epochRead)
-+        local target,third=call(nativeRead)
-+        local id,source=call(AT.GetWalkingNavigationID)
-+        if not (ordinary(owner) and rawequal(owner,pinOwner) and finite(epoch) and epoch==pinEpoch
-+            and point(target,pin) and ordinary(third) and third==nil and call(ac.hasPin)==true
-+            and finite(id) and id==-1 and ordinary(source) and source=="waypoint"
-+            and call(snapshotRead)==true and call(core)==true and call(caveRead,b)==true and identity()) then return false end
-+        local ok,x,y,z,w=pcall(ac.bodyReader,"player")
-+        if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and w==ac.world
-+            and x==b.caveProgress.x and y==b.caveProgress.y and z==b.caveProgress.z
-+            and call(ac.chartReader,"player")==from.map and identity()) then return false end
-+        local rotating,uncertain=rotateEnabled()
-+        if uncertain or not ordinary(rotating) or type(rotating)~="boolean" or rotating~=d.rotating then return false end
-+        local heading=rotating and call(GetPlayerFacing) or (not rotating and 0)
-+        local ss,xx,yy,mm,rr=minimapBounds(call(host.GetWidth,host),call(host.GetHeight,host),viewYards(false))
-+        return finite(heading) and math.cos(heading)==d.cosine and math.sin(heading)==d.sine
-+            and ss==scale and xx==xlim and yy==ylim and mm==mask and (rr==true)==(defaultRound==true)
-+            and call(core)==true and call(caveRead,b)==true and identity()
-+            and call(function()
-+                local owner2,epoch2=call(epochRead)
-+                local target2,open2=call(nativeRead)
-+                return ordinary(owner2) and rawequal(owner2,pinOwner) and finite(epoch2) and epoch2==pinEpoch
-+                    and point(target2,pin) and ordinary(open2) and open2==nil
-+                    and call(ac.hasPin)==true and identity()
-+            end)==true
-+    end
-+    if current() then return current end
-+end
-+
- local function holdPainted(quest,from)
-     -- A double-blank projection was proven only for its exact active
-     -- sample. Losing that proof is not permission to show stale pixels.
-@@ -6572,6 +6701,10 @@
-     local retain=correction and minimapScale and atomic.current(oldPaint,d,false)
-     local detour=not retain and correction and minimapScale and atomic.detourCurrent(oldPaint,d,quest)
-     if detour then retain=true end
-+    local fixedLift=not retain and correction and minimapScale
-+        and oldPaint.snapshot.path and oldPaint.snapshot.path.genericApproach==true and d.path.transitLeg==true
-+        and atomic.fixedLiftReplacement(oldPaint,d,quest,pinOwner,pinEpoch,pinPoint,minimapScale,xLimit,yLimit,minimapMask,defaultRound)
-+    if fixedLift then retain=true end
-     -- A recovered dual-gap route may never reach ordinary drawing
-     -- without an independently validated atomic visual transaction.
-     if (d.dualGap or d.blankChart or d.ownerGap) and not retain then
-@@ -6706,6 +6839,7 @@
+@@ -4554,7 +4554,7 @@
+     t.ownerLease=d.ownerLease
+     t.ownerAt=d.ownerAt
+     if not d.blankChart and not d.ownerGap and d.rawPlayerChart==p.map and (t.source=="nearby" or t.source=="watched") then
+-        t.ownerLease=call(AT.CaptureRetainedQuestInkOwner,t.quest,t.source,p.map)
++        t.ownerLease,t.nearbyUnmeasuredLease=call(AT.CaptureRetainedQuestInkOwner,t.quest,t.source,p.map)
+         if t.ownerLease and finite(p.at) then t.ownerAt=p.at end
      end
-     if atomic.plan then
-         local function valid()
-+            if fixedLift then return call(fixedLift)==true end
-             if detour then
-                 if not atomic.detourCurrent(oldPaint,d,quest) then return false end
-                 if d.path.caveLayered then return call(AT.IsCavePathCurrent,d.path)==true end
-diff --git a/NQT/Transit.lua b/NQT/Transit.lua
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -4041,7 +4041,7 @@
- local function clearPopup(s)
-     if s then s.suspendedVisual,s.displayInkOnly,s.displayInkConfirmed=nil,nil,nil end
-     if s and (s.popup or s.popupPublished) then
--        s.popup=nil;s.popupStamp=nil;s.popupPublished=nil
-+        s.popup=nil;s.popupStamp=nil;s.popupPublished=nil;s.unprovedPopup=nil
-         safe(AT.UpdateTransitPopup,nil,s.jobID)
+     local chart=call(t.best,"player")
+@@ -4568,6 +4568,12 @@
      end
- end
-@@ -4317,7 +4317,7 @@
-         if s.result.departureOnly then payload.etaSeconds=nil end
-     end
-     local stamp=stage..":"..later.edgeKey..":"..tostring(d and math.floor(d/5) or -1)..":"..tostring(eta and math.floor(eta) or -1)
--    s.popup=payload
-+    s.popup=payload;s.unprovedPopup=nil
-     if s.popupStamp~=stamp then
-         s.popupStamp=stamp
-         safe(AT.HidePinnedFerryCard)
-@@ -5131,28 +5131,33 @@
-         end
-     end
-     if #options==0 then done();return end
--    local function costs(provider,from,targets,callback)
-+    local prepareRead=s.request.prepareFixedLiftDry
-+    local prepare=sameChart and kind=="lift" and s.nativeGround and type(prepareRead)=="function" and safe(prepareRead)==true
-+    local function costs(provider,from,targets,callback,preparePath,strictPath)
-         local replied=false
--        local function reply(rows)
-+        local function reply(rows,prepared)
-             if replied then return end
-             replied=true;s.cancelWalk=nil
-             if not sameOwner(s) then stop(s,"stale",false);return end
-             schedule(function()
--                if current() then callback(rows or {}) else unavailable() end
-+                if current() then callback(rows or {},prepared) else unavailable() end
-             end)
-         end
--        local ok,cancel=pcall(provider,copyPoint(from),targets,reply,function()return sameOwner(s)end)
-+        local ok,cancel
-+        local guard=function()return sameOwner(s)end
-+        if preparePath then ok,cancel=pcall(provider,copyPoint(from),targets,reply,guard,true,strictPath==true)
-+        else ok,cancel=pcall(provider,copyPoint(from),targets,reply,guard) end
-         if not ok then reply({})
-         elseif not replied then
-             if type(cancel)=="function" then s.cancelWalk=cancel else reply({}) end
-         end
-     end
--    costs(s.walkCost,origin,boards,function(rows)
-+    costs(s.walkCost,origin,boards,function(rows,prepared)
-         local proven,arrival={},{}
-         for i,v in ipairs(options) do
-             local cost=field(rows,i)
-             if num(cost) and cost>=0 and cost<=2000 then
--                v.yards=cost;proven[#proven+1]=v;arrival[#arrival+1]=v.b
-+                v.yards=cost;if prepare then v.preparedIndex=i end;proven[#proven+1]=v;arrival[#arrival+1]=v.b
-             end
-         end
-         if #proven==0 then done();return end
-@@ -5171,13 +5176,17 @@
-             if not live then unavailable();return end
-             if not chosen or not sameDry(actualOrigin,dry(origin,sameChart))
-                 or not sameDry(actualGoal,dry(goalPoint,sameChart)) then done();return end
-+            local function finalize(yards,witness,provedLive)
-+            local live=provedLive or current()
-+            if not live then unavailable();return end
-             local a,b,key=pair(chosen.row)
--            -- Captured data record, exact source identity and native typed
--            -- dry coordinates must still match immediately at publication.
-+            -- Preserve the original numeric stand/direction selection.
-+            -- A privately prepared strict alternate can change only the
-+            -- exact source-certified walk length to that same stand.
-             local present=false
-             for i=1,#pairs do if field(pairs,i)==chosen.row then present=true;break end end
-             if not present or key~=chosen.key or not sameDry(a,chosen.a) or not sameDry(b,chosen.b) then done();return end
--            local yards=chosen.yards
-+            if type(witness)=="function" then s.fixedDryPrepared=witness end
-             s.fixedTransferSourceCurrent=function()
-                 return publicTransferSourceCurrent(src) and sameChartSourcesCurrent() and AT.GetTransitTaxiDryStand==resolve
-                     and AT.RequestTransitGroundCosts==s.walkCost and AT.RequestTransitArrivalCosts==reverse
-@@ -5193,8 +5202,27 @@
-                 groundSeconds=false,sameWorldDisconnected=true}
-             s.legIndex=1;s.phase="boarding";s.delivered=true
-             publish(s,live);safe(s.callback,s.result)
+     if d.path.caveLayered==true then
+         t.caveDisplayLease,t.fixedLiftPin,t.fixedLiftMute=call(AT.CapturePersistentCaveDisplayInk,d.path,d.quest,selectionSource,d.selected)
++        if t.source=="nearby" and type(t.nearbyUnmeasuredLease)=="function" and ordinary(t.headingShape) then
++            t.nearbyShape=t.headingShape==nil and "ROUND" or call(t.headingShape)
++            if ordinary(t.nearbyShape) and type(t.nearbyShape)=="string" then
++                t.layeredNearbyGap=call(AT.CaptureLayeredNearbyOwnerGapInk,d.path,d.quest,t.source,d.selected,t.ownerLease,t.nearbyUnmeasuredLease)
 +            end
-+            if not prepare then finalize(chosen.yards,nil,live);return end
-+            local canPrepare=safe(prepareRead)==true
-+            local witness=canPrepare and type(prepared)=="function" and safe(prepared,chosen.preparedIndex)
-+            if not current() then unavailable();return end
-+            if type(witness)=="function" then finalize(chosen.yards,witness);return end
-+            if not canPrepare then finalize(chosen.yards);return end
-+            -- The faster numeric chain may include an advisory edge.
-+            -- Verify one bounded strict alternate to the SAME selected
-+            -- stand before promotion, instead of running a second visible
-+            -- route job after retirement. If it cannot be proven, retain
-+            -- the original ordinary authority/invalidation lifecycle.
-+            costs(s.walkCost,live,{chosen.a},function(strictRows,choose)
-+                local yards=field(strictRows,1)
-+                local path=num(yards) and yards>=0 and yards<=2000 and safe(prepareRead)==true
-+                    and type(choose)=="function" and safe(choose,1)
-+                if not current() then unavailable();return end
-+                if type(path)=="function" then finalize(yards,path) else finalize(chosen.yards) end
-+            end,true,true)
-         end)
--    end)
-+    end,prepare)
- end
- 
- local function finish(s,g,best,parents,unknown,ground)
-@@ -5435,6 +5463,7 @@
-     local r={origin=copyPoint(request.origin),goal=copyPoint(request.goal),isCurrent=request.isCurrent,
-         onReplan=request.onReplan,onSkip=request.onSkip,onFocus=request.onFocus,
-         onPendingRetired=request.onPendingRetired,
-+        prepareFixedLiftDry=type(request.prepareFixedLiftDry)=="function" and request.prepareFixedLiftDry or nil,
-         adjacentTransfer=request.adjacentTransfer==true and type(request.isCurrent)=="function"
-             and actualAdjacentOrigin(request.origin)}
-     if not admitting(admission) then return rejectAdmission(admission) end
-@@ -5473,6 +5502,30 @@
-     else buildGraph(s,function(g) solve(s,g) end) end
-     if lastJob~=s.jobID then return nil,"stale" end
-     return function() if active==s then stop(s,"cancelled",false) end end
-+end
-+-- A read-only leg observation may reject the current fixed-lift owner
-+-- before the coordinator can run its ordinary journey update. Withdraw
-+-- only this exact old UI receipt; preserve the private planner/leg state.
-+function AT.SuspendUnprovedSameChartLiftPopup(routeKey,jobID)
-+    local s=active
-+    local r=s and s.result
-+    local p=s and s.popup
-+    if not (s and s.routeKey==routeKey and s.jobID==jobID and r and r.fixedTransferVicinity==true
-+        and r.sameChartLift==true and r.liftVicinity==true and r.approachOnly==true
-+        and s.legIndex==1 and not s.armed and p and p.kind=="lift" and p.stage=="approach"
-+        and p.routeKey==routeKey and p.jobID==jobID and not s.suspendedVisual and not s.displayInkOnly) then return false end
-+    if s.unprovedPopup==p then return false end
-+    if sameOwner(s) or active~=s or s.cancelled or s.result~=r or s.popup~=p
-+        or s.legIndex~=1 or s.armed or s.suspendedVisual or s.displayInkOnly
-+        or s.unprovedPopup==p then return false end
-+    local hide=AT.SuspendTransitPopup
-+    if not ordinary(hide) or type(hide)~="function" then return false end
-+    s.unprovedPopup=p
-+    local hidden=safe(hide,routeKey,jobID,p.legKey)
-+    -- A later ordinary current publish can restore this exact payload.
-+    -- A nested newer owner or publication wins instead of the old stamp.
-+    if active==s and s.result==r and s.popup==p then s.popupStamp=nil end
-+    return ordinary(hidden) and hidden==true or false
- end
- function AT.GetActiveTransitPopup()
-     local s=active
-@@ -5530,6 +5583,22 @@
-     end
-     return current,mute
- end
-+-- Only the currently committed, unarmed same-chart signed lift may
-+-- consume its own already verified private outbound source chain once.
-+function AT.TakeFixedLiftPreparedDryPath(routeKey,jobID,stand)
-+    local s=active
-+    local r=s and s.result
-+    local legs=r and r.legs
-+    local walk=legs and legs[1]
-+    local witness=s and s.fixedDryPrepared
-+    if not (s and s.routeKey==routeKey and s.jobID==jobID and r and r.sameChartLift==true
-+        and r.fixedTransferVicinity==true and r.liftVicinity==true and r.approachOnly==true
-+        and s.legIndex==1 and not s.armed and not s.suspendedVisual and walk and walk.kind=="walk"
-+        and samePoint(walk.to,stand) and type(witness)=="function"
-+        and sameOwner(s) and active==s and s.fixedDryPrepared==witness and s.result==r) then return end
-+    s.fixedDryPrepared=nil
-+    return witness
-+end
- function AT.GetTransitWalkingGoal(routeKey,jobID)
-     local s=active
-     if not s or not sameOwner(s) or s.routeKey~=routeKey or s.jobID~=jobID or not s.result
-diff --git a/NQT/TransitIntegration.lua b/NQT/TransitIntegration.lua
---- a/NQT/TransitIntegration.lua
-+++ b/NQT/TransitIntegration.lua
-@@ -142,6 +142,13 @@
-     if ownerEpoch~=nextEpoch then return end
-     return nextEpoch
- end
-+local function liftReadinessCandidate(s,id,source)
-+    local arrival=AT.RequestTransitArrivalCosts
-+    return s and s==active and s.id==id and s.source==source and id==-1 and source=="waypoint"
-+        and s.evaluated==true and not s.recommended and not s.arrived and not s.sameChartLiftWake
-+        and s.missingArrivalAtRequest==true and clean(arrival) and type(arrival)=="function"
-+        and s.readinessObservedProvider==nil and arrival or nil
-+end
- function AT.GetIntegratedTransitGoal(id,source)
-     local s=active
-     if not s or id~=s.id or source~=s.source or not s.recommended or not activeOwner(s,false) then return end
-@@ -363,7 +370,12 @@
-             epoch=retire(epoch);if not epoch then return end;s=nil
-         end
-     end
--    if s then return end
-+    if s then
-+        if liftReadinessCandidate(s,id,source) and type(AT.WakeVerifiedSameChartLift)=="function" then
-+            call(AT.WakeVerifiedSameChartLift,id,source,status,false,walkYards)
 +        end
-+        return
-+    end
-     if call(UnitOnTaxi,"player")==true or call(IsSwimming)==true or call(IsFlying)==true or call(UnitInVehicle,"player")==true then return end
-     if ownerEpoch~=epoch then return end
-     local fixed=source=="waypoint" and id==-1 and fixedWake and fixedWake.epoch==epoch
-@@ -384,6 +396,9 @@
-     local key=table.concat({tostring(id),source,which,tostring(goal.map),tostring(goal.x),tostring(goal.y),tostring(pinKey or "")},":")
-     s=owner;s.origin=p;s.goal=goal;s.guard=guard;s.pinKey=pinKey;s.key=key;s.job=sequence;s.authority=authority;s.discovery=discovery
-     s.sameChartLiftWake=fixed==true or nil
-+    local arrival=AT.RequestTransitArrivalCosts
-+    s.missingArrivalAtRequest=id==-1 and source=="waypoint" and p.map==goal.map
-+        and clean(arrival) and arrival==nil or nil
-     active=s;ownerEpoch=ownerEpoch+1
-     local function current() return activeOwner(s,true) end
-     local function skip() if active==s then retire(ownerEpoch) end end
-@@ -407,6 +422,7 @@
      end
-     local request={routeKey=key,jobID=sequence,origin=p,goal=goal,isCurrent=current,
-         onSkip=skip,onReplan=replan,onPendingRetired=pendingRetired,
-+        prepareFixedLiftDry=fixed and fixedWake.prepare or nil,
-         -- Broader nearby chart matching requires the exact current native
-         -- objective or guarded native/OpenMap pin, not a recorded fallback
-         -- or an unverified hypothetical destination.
-@@ -455,36 +471,64 @@
-         end
-         return false
+     if (scopeWaypoint and selectionSource=="waypoint" or not scopeWaypoint
+         and (selectionSource=="selected" or selectionSource=="nearby" or selectionSource=="hud" or selectionSource=="order" or selectionSource=="watched"))
+@@ -5049,6 +5055,7 @@
+     local t=p and p.atomicInk
+     if not (p and t and t.quest==quest and t.source=="nearby" and p.map==map and scopeQuest==quest
+         and selectionSource=="nearby" and call(t.ownerLease)==true) then return false end
++    if t.layeredNearbyGap and watchedSwitch.ink.layeredOwnerGap(p,quest,true) then return true end
+     local d=watchedSwitch.ink.blankChartData(p,quest,true)
+     return d~=nil and watchedSwitch.ink.current(p,d,false,false) and painted==p
+         and p.atomicInk==t and currentPath==p.snapshot.path
+@@ -5136,6 +5143,75 @@
+         if finite(heading) and (math.abs(math.cos(heading)-p.minimapCosine)>=.008
+             or math.abs(math.sin(heading)-p.minimapSine)>=.008) then return watchedSwitch.diag.reject("frozenProjection-13") end
      end
--    -- No duplicate request over an already current evaluated or pending
--    -- journey. The normal coordinator owns its remaining lifecycle.
--    if existing then return false end
-+    -- Only an actual prior ordinary-missing arrival provider becoming
-+    -- positive can retire an evaluated negative. A pending, recommended,
-+    -- arrived, ordinary computed negative or same-provider retry cannot.
-+    local recoveredArrival=liftReadinessCandidate(existing,id,source)
-+    if existing and not recoveredArrival then return false end
-     local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
-     if not finite(map) or call(AT.HasPublicSameChartLiftMap,map)~=true then return false end
-     local owner=scope(id,source,"pin")
-     local nav,kind=call(AT.GetWalkingNavigationID)
-     local p=position()
-     local goal,guard,key,authority=resolve(id,source,"pin")
--    if ownerEpoch~=epoch or active~=nil or not owner or nav~=id or kind~=source
-+    if ownerEpoch~=epoch or active~=existing or not owner or nav~=id or kind~=source
-         or not p or not goal or p.map~=map or goal.map~=map or authority~="pin" or type(guard)~="function" then return false end
-+    if recoveredArrival then
-+        if not (activeOwner(existing,true) and active==existing and ownerEpoch==epoch
-+            and sameScope(existing,owner) and same(existing.origin,p) and same(existing.goal,goal)
-+            and existing.pinKey==key and call(guard)==true
-+            and AT.RequestTransitArrivalCosts==recoveredArrival
-+            and call(AT.IsFixedTransitSourceReady,"lift")==true
-+            and active==existing and ownerEpoch==epoch and AT.RequestTransitArrivalCosts==recoveredArrival) then return false end
-+        -- This one genuine provider-ready observation cannot be retried
-+        -- simply because the same verified component comparison is negative.
-+        existing.readinessObservedProvider=recoveredArrival
-+    end
-     local probe=lastLiftProbe
-     local now=call(GetTime)
--    if probe and probe.epoch==epoch and sameScope(probe.owner,owner)
-+    if not recoveredArrival and probe and probe.epoch==epoch and sameScope(probe.owner,owner)
-         and same(probe.origin,p) and same(probe.goal,goal) and probe.key==key
-         and finite(now) and now>=probe.at and now-probe.at<1.25 then return false end
-     if finite(now) then lastLiftProbe={epoch=epoch,owner=owner,origin=p,goal=goal,key=key,at=now} end
-     local reader=AT.HasVerifiedSameChartPublicLift
-     if type(reader)~="function" or call(reader,p,goal)~=true then return false end
-+    if recoveredArrival then
-+        local q,k=call(AT.GetWalkingNavigationID)
-+        local live=position()
-+        if not (ownerEpoch==epoch and active==existing and existing.readinessObservedProvider==recoveredArrival
-+            and AT.RequestTransitArrivalCosts==recoveredArrival and q==id and k==source
-+            and scope(id,source,"pin",owner)~=nil and same(live,p) and call(guard)==true
-+            and AT.HasVerifiedSameChartPublicLift==reader and call(AT.IsFixedTransitSourceReady,"lift")==true
-+            and ownerEpoch==epoch and active==existing and AT.RequestTransitArrivalCosts==recoveredArrival) then return false end
-+        local retired=retire(epoch)
-+        if not retired or active~=nil or AT.RequestTransitArrivalCosts~=recoveredArrival then return false end
-+        epoch=retired
-+    end
-     local function current()
-         local q,s=call(AT.GetWalkingNavigationID)
-         local live=position()
-         return ownerEpoch==epoch and active==nil and q==id and s==source
-             and scope(id,source,"pin",owner)~=nil and same(live,p) and call(guard)==true
-             and AT.HasVerifiedSameChartPublicLift==reader and call(AT.IsFixedTransitSourceReady,"lift")==true
-+            and (not recoveredArrival or AT.RequestTransitArrivalCosts==recoveredArrival)
-             and ownerEpoch==epoch and active==nil
-     end
-     if not current() then return false end
-+    local prepare=generic==true and call(AT.CaptureGenericNativePinInkForLift,id,source)
-+    if type(prepare)=="function" and not current() then return false end
-     AT.UpdateIntegratedTransit(id,source,remaining,status,nil,
--        {epoch=epoch,owner=owner,origin=p,goal=goal,key=key,current=current})
-+        {epoch=epoch,owner=owner,origin=p,goal=goal,key=key,current=current,prepare=type(prepare)=="function" and prepare or nil})
-     local accepted=active~=nil and active.sameChartLiftWake==true and active.id==id and active.source==source
-     return accepted or false,accepted and (not active.evaluated or active.recommended==true) or false
- end
-@@ -494,6 +538,10 @@
- -- no new timer, path solve, or general transit census.
- function AT.PollVerifiedSameChartLift(id,source,status,remaining)
-     local s=active
-+    if liftReadinessCandidate(s,id,source) then
-+        local generic=type(call(AT.CaptureGenericNativePinInkForLift,id,source))=="function"
-+        return AT.WakeVerifiedSameChartLift(id,source,status,generic,remaining)
-+    end
-     if not s or not s.recommended or not s.fixedSameChartLift or s.fixedTransferKind~="lift"
-         or id~=-1 or source~="waypoint" or s.id~=id or s.source~=source then return false end
-     local near=finite(remaining) and remaining>=0 and remaining<=6
-@@ -504,7 +552,12 @@
-     local epoch=ownerEpoch
-     if not activeOwner(s,false,true) or ownerEpoch~=epoch or active~=s then return false end
-     local leg=call(AT.GetTransitLegState,s.key,s.job)
--    if not leg or (leg.kind~="lift" and leg.kind~="walk") or ownerEpoch~=epoch or active~=s then return false end
-+    if ownerEpoch~=epoch or active~=s then return false end
-+    if not leg then
-+        call(AT.SuspendUnprovedSameChartLiftPopup,s.key,s.job)
-+        return false
-+    end
-+    if leg.kind~="lift" and leg.kind~="walk" then return false end
-     s.liftObservedAt=now
-     AT.UpdateIntegratedTransit(id,source,remaining,status,nil)
-     return true
-diff --git a/NQT/VendorIcons.lua b/NQT/VendorIcons.lua
---- a/NQT/VendorIcons.lua
-+++ b/NQT/VendorIcons.lua
-@@ -2705,6 +2705,10 @@
-     row.text:ClearAllPoints()
-     captionHeight[row.text]=nil
-     row.colorSource,row.restoreOwner,row.restorePending,row.restoreAt,row.heightRetry=nil,nil,nil,nil,nil
-+    -- Retain only the prior owned RGBA in a pooled row, not the native
-+    -- identity/frame receipt.  A new owner must be proved independently.
-+    local color=row.greenReceipt
-+    if color then row.greenReceipt={r=color.r,g=color.g,b=color.b,a=color.a} end
-     freeLabels[#freeLabels+1]=row
-     compactLabels[label]=nil
- end
-@@ -2933,6 +2937,75 @@
-     local textParent,readText=captionMember(row.text,"GetParent")
-     return readText and (textParent==nil or type(textParent)=="function" and safe(textParent,row.text)==row.frame)
- end
-+-- The ordinary independent FontString created by NQT owns its color.
-+-- Never set the color of a native/Plater label.  Record the old owned
-+-- RGBA so an uncertain or recycled same-slot caption cannot inherit green.
-+function npcHealth.ownedCaptionColor(row)
-+    if not captionOwned(row) or not compactWritable(row.frame) or not compactWritable(row.text)
-+        or safe(row.frame.GetParent,row.frame)~=UIParent or safe(row.text.GetParent,row.text)~=row.frame then return end
-+    local getter,read=captionMember(row.text,"GetTextColor")
-+    if not read or type(getter)~="function" then return end
-+    local ok,r,g,b,a=pcall(getter,row.text)
-+    local function component(v)return plain(v) and type(v)=="number" and v>=0 and v<=1 end
-+    if ok and component(r) and component(g) and component(b) and component(a) then return r,g,b,a end
-+end
-+function npcHealth.writeCaptionColor(row,r,g,b,a)
-+    local x,y,z,w=npcHealth.ownedCaptionColor(row)
-+    if x==nil then return false end
-+    if math.abs(x-r)<.001 and math.abs(y-g)<.001 and math.abs(z-b)<.001 and math.abs(w-a)<.001 then return true end
-+    if not captionWrite(row.text,"SetTextColor",r,g,b,a) then return false end
-+    x,y,z,w=npcHealth.ownedCaptionColor(row)
-+    return x~=nil and math.abs(x-r)<.001 and math.abs(y-g)<.001 and math.abs(z-b)<.001 and math.abs(w-a)<.001
-+end
-+function npcHealth.returnCaptionColor(row)
-+    local prior=row.greenReceipt
-+    if not prior then return true end
-+    if not npcHealth.writeCaptionColor(row,prior.r,prior.g,prior.b,prior.a) then return false end
-+    if row.greenReceipt~=prior then return false end
-+    row.greenReceipt=nil
 +    return true
 +end
-+function npcHealth.tintCaption(label,row,proofs)
-+    local owner=row.restoreOwner
-+    local function current()
-+        local e=owner and nameEntries[owner.token]
-+        return e and e.plate==owner.plate and e.lastName==label and e.guid==owner.guid
-+            and compactLabels[label]==row and row.restoreOwner==owner and nameLease[label]==owner
-+            and not owner.releasing and safe(row.frame.IsShown,row.frame)==true
++
++-- An ordinary empty automatic rank is not an instruction to cancel its
++-- still positively held, same native layered objective. Trim the last
++-- serialized signed suffix only; no planner or world-route publication.
++function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly)
++    local t=p and p.atomicInk
++    local snap=p and p.snapshot
++    local path=snap and snap.path
++    local ink=watchedSwitch.ink
++    local function scope()
++        return painted==p and p.atomicInk==t and snap==p.snapshot and currentPath==path
++            and selectionSource=="nearby" and scopeQuest==quest and not(scopeWaypoint or scopeGuide or scopeTurnIn)
++            and AT.char==t.character and AT.db==t.settings and AT.db.enabled~=false and AT.db.showQuestRoute~=false
++            and frame==t.frame and Minimap==t.host and C_Map==t.maps and C_QuestLog==t.log and C_SuperTrack==t.stock
++            and AT.GetWalkingNavigationID==t.nav and AT.GetCaveWorldReaders==t.reader and AT.NQTDB==t.atlas
++            and routeFaction()==t.side and call(t.ownerLease)==true and call(t.nearbyUnmeasuredLease)==true
++            and ordinary(GetMinimapShape) and rawequal(GetMinimapShape,t.headingShape)
++            and (GetMinimapShape==nil and t.nearbyShape=="ROUND" or call(GetMinimapShape)==t.nearbyShape)
++            and rawequal(GetPlayerFacing,t.facing) and rawequal(Minimap.GetWidth,t.headingWidth)
++            and rawequal(Minimap.GetHeight,t.headingHeight) and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)
++            and rawequal(C_CVar and C_CVar.GetCVarBool or GetCVarBool,t.rotationGetter)
++            and rawequal(C_Minimap and C_Minimap.IsRotateMinimapIgnored,t.rotationIgnored)
++            and watchedSwitch.ink.frozenProjection(p) and heldMinimapProjectionMatches(p,true)
 +    end
-+    -- Reuse the positive identity receipt already sampled by the normal
-+    -- health pass; never schedule a new scan or tint a title. Before a
-+    -- changed owned color, reprove the exact current friendly Creature.
-+    local prior=row.greenReceipt
-+    if not current() then return end
-+    if proofs[owner.token]~=owner.guid then
-+        if prior and not npcHealth.returnCaptionColor(row) and current() then row.frame:Hide() end
-+        return
++    if not (t and snap and path and path.caveLayered==true and t.quest==quest and t.source=="nearby"
++        and snap.quest==quest and p.status=="routed" and type(t.layeredNearbyGap)=="function"
++        and not (p.bodyX or p.cornerX or p.shortVisible or p.coldGround or exteriorWake)
++        and scope()) then return false end
++    local origin,seg,fraction=call(t.layeredNearbyGap,false)
++    if not (origin and origin.map==p.map and frac(origin.x,origin.y) and finite(seg) and finite(fraction)
++        and scope()) then return false end
++    if checkOnly then return true end
++    local function current(commit)
++        if not scope() then return false end
++        local a,b,c=call(t.layeredNearbyGap,commit,seg,fraction)
++        return a and a.map==origin.map and a.x==origin.x and a.y==origin.y and b==seg and c==fraction
++            and painted==p and currentPath==path
 +    end
-+    local r,g,b,a=npcHealth.ownedCaptionColor(row)
-+    if r==nil then return end
-+    if math.abs(r-.20)<.001 and math.abs(g-1)<.001 and math.abs(b-.25)<.001 then return end
-+    if prior and prior.owner==owner and prior.refused then return end
-+    if not npcHealth.npc(owner.token,owner.plate,owner.guid) or not current() then return end
-+    local receipt=prior or {r=r,g=g,b=b,a=a,owner=owner,label=label,token=owner.token,plate=owner.plate,guid=owner.guid,caption=row.caption}
-+    row.greenReceipt=receipt
-+    local painted=npcHealth.writeCaptionColor(row,.20,1,.25,a)
-+    -- A native event can re-enter while the independently owned setter
-+    -- runs.  Never restore or hide a different/reused caption, and never
-+    -- write native stock to recover our color.
-+    if not current() or row.greenReceipt~=receipt then return end
-+    local stillFriendly=npcHealth.npc(owner.token,owner.plate,owner.guid)
-+    if not current() or row.greenReceipt~=receipt then return end
-+    if not painted or not stillFriendly then
-+        local restored=npcHealth.returnCaptionColor(row)
-+        if current() then
-+            if not restored or not stillFriendly then row.frame:Hide()
-+            elseif not painted then
-+                receipt.refused=true;row.greenReceipt=receipt
-+            end
++    local last=p.layeredOwnerGapState
++    if not (last and last.x==origin.x and last.y==origin.y and last.seg==seg and last.fraction==fraction) then
++        local rotating=rotateEnabled()
++        if not ordinary(rotating) or type(rotating)~="boolean" or rotating~=p.minimapRotating then return false end
++        local facing=rotating and call(GetPlayerFacing) or 0
++        if not finite(facing) then return false end
++        local w,h=routeMapSize(p.map)
++        if not(finite(w) and w>0 and finite(h) and h>0 and current()) then return false end
++        local d={quest=quest,path=path,selected=snap.selected,origin=origin,w=w,h=h,
++            cosine=math.cos(facing),sine=math.sin(facing),rotating=rotating,minimapProjection=true,rawPlayerChart=p.map}
++        ink.begin()
++        local ok,count=pcall(paintMinimap,d,p.minimapScale,p.xLimit,p.yLimit,seg,fraction,p.minimapMask)
++        local done,committed
++        if ok and (not finite(count) or count<=0) then ink.abort();return false end
++        if ok then done,committed=pcall(ink.commit,count,current) end
++        if not done or not committed then
++            -- A refused replacement does not invalidate the previous
++            -- signed suffix. Keep it only with a fresh exact current
++            -- proof and successful rollback; retry on the normal pulse.
++            if ink.retiring or not ink.abort() or not current() then return false end
++        else
++            if not current(true) then return false end
++            p.layeredOwnerGapState={x=origin.x,y=origin.y,seg=seg,fraction=fraction}
 +        end
-+    end
-+end
- local function captionVisible(row)
-     for _,region in ipairs({row.frame,row.text})do
-         local visible,read=captionMember(region,"IsVisible")
-@@ -3083,11 +3156,24 @@
-         end
-         row.caption=caption
-     end
--    if row.colorSource~=label and type(label.GetTextColor)=="function" then
--        local color,r,g,b=pcall(label.GetTextColor,label)
--        if color and plain(r) and plain(g) and plain(b) and type(r)=="number" and type(g)=="number" and type(b)=="number" then
--            row.text:SetTextColor(r,g,b)
--            row.colorSource=label
-+    local green=row.greenReceipt
-+    local sameGreen=green and green.label==label and green.token==token and green.plate==plate
-+        and green.guid==guid and green.caption==caption
-+    if row.colorSource~=label and not sameGreen then
-+        -- A reused own caption must first return its previous pre-green
-+        -- color, even if the new native label has no readable color.
-+        -- This does not inspect or set the old/native label.
-+        if row.greenReceipt and not npcHealth.returnCaptionColor(row) then
-+            row.frame:Hide()
-+            if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
-+            return
-+        end
-+        if type(label.GetTextColor)=="function" then
-+            local color,r,g,b=pcall(label.GetTextColor,label)
-+            if color and plain(r) and plain(g) and plain(b) and type(r)=="number" and type(g)=="number" and type(b)=="number" then
-+                row.text:SetTextColor(r,g,b)
-+                row.colorSource=label
-+            end
-         end
-     end
-     if not captionShown(row) then
-@@ -3396,7 +3482,7 @@
-     -- Native health-only styling does not depend on caption construction,
-     -- vendor discovery or the vendor icon setting when Friendly Names
-     -- remains selected. Continue to reject unknown native ownership.
--    local exactHealthByToken,rootReadableByToken={},{}
-+    local exactHealthByToken,rootReadableByToken,friendlyColorProofs={},{},{}
-     if compactActive() or npcHealth.active() then
-         local nativeScan=type(AT.NQTObserveStockClear)=="function" and plain(NamePlateDriverFrame)
-             and type(NamePlateDriverFrame)=="table"
-@@ -3405,7 +3491,7 @@
-             rootReadableByToken[token]=allowed==true
-             if allowed then
-                 local guid=safe(UnitGUID,token)
--                if npcHealth.npc(token,e.plate,guid) then e.guid=guid end
-+                if npcHealth.npc(token,e.plate,guid) then e.guid=guid;friendlyColorProofs[token]=guid end
-                 exactHealthByToken[token]=npcHealth.scan(e.plate,token,guid,healthSeen)
-             else exactHealthByToken[token]=true end
-         end
-@@ -3571,6 +3657,13 @@
-         if not duplicates[label] or seen[label] then releaseDuplicate(label) end
-     end
-     for label in pairs(duplicates) do if not seen[label] and not compactLabels[label] then muteDuplicate(label) end end
-+    -- Once all existing stock work is complete, color only the live
-+    -- independently drawn main NPC name. Titles/fallback/third-party
-+    -- regions and native alpha/anchor leases remain unchanged.
-+    for label in pairs(seen)do
-+        local row=compactLabels[label]
-+        if row then npcHealth.tintCaption(label,row,friendlyColorProofs) end
-+    end
++    elseif not current(true) then return false end
++    p.turn,p.turnBasis=nil,nil
++    clearTurnCue()
++    watchedSwitch.frozenInk=true
++    mapRoute,travelDetail,routeStatus=nil,nil,p.status
+     return true
  end
  
- -- Stable compact captions already have their native metadata and exact
+@@ -6341,6 +6417,7 @@
+     if navOK and quest==nil and origin==nil and oldPaint and oldPaint.atomicInk
+         and (oldSource=="nearby" or oldSource=="watched")
+         and oldPaint.atomicInk.quest==old and oldPaint.atomicInk.source==oldSource and call(oldPaint.atomicInk.ownerLease)==true then
++        if oldSource=="nearby" and watchedSwitch.ink.layeredOwnerGap(oldPaint,old) then return end
+         if watchedSwitch.ink.holdBlankChart(oldPaint,old) then return end
+         retainedData=watchedSwitch.ink.blankChartData(oldPaint,old,true)
+         if retainedData then quest,origin=old,oldSource
