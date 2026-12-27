@@ -186,7 +186,7 @@ local function suspend(s,reason)
     end
     return active==s
 end
-function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
+function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards,fixedWake)
     local epoch=ownerEpoch
     if not id or not source or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false or AT.db.showQuestFlightAdvice==false
         or not AT.RequestTransitJourney then retire(epoch,true);return end
@@ -366,7 +366,12 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
     if s then return end
     if call(UnitOnTaxi,"player")==true or call(IsSwimming)==true or call(IsFlying)==true or call(UnitInVehicle,"player")==true then return end
     if ownerEpoch~=epoch then return end
-    if finite(now) and finite(lastCheck) and now>=lastCheck and now-lastCheck<.8 then return end
+    local fixed=source=="waypoint" and id==-1 and fixedWake and fixedWake.epoch==epoch
+        and sameScope(fixedWake.owner,owner) and same(fixedWake.origin,p) and same(fixedWake.goal,goal)
+        and fixedWake.key==pinKey and authority=="pin" and type(guard)=="function"
+        and call(guard)==true and type(fixedWake.current)=="function" and call(fixedWake.current)==true
+    if ownerEpoch~=epoch then return end
+    if not fixed and finite(now) and finite(lastCheck) and now>=lastCheck and now-lastCheck<.8 then return end
     local w,x,y=project(p);local W,X,Y=project(goal)
     if ownerEpoch~=epoch then return end
     lastCheck=now
@@ -374,10 +379,11 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
     local distance=w==W and math.sqrt((x-X)^2+(y-Y)^2) or math.huge
     -- Nearby routine quest routes should not spin a continent-scale search
     -- for a flight option that costs more time than a short walk.
-    if distance<1200 and not (status=="unreachable" or status=="offmesh" or status=="provider_missing" or status=="budget" or finite(walkYards) and walkYards>=1200) then return end
+    if distance<1200 and not fixed and not (status=="unreachable" or status=="offmesh" or status=="provider_missing" or status=="budget" or finite(walkYards) and walkYards>=1200) then return end
     sequence=sequence+1
     local key=table.concat({tostring(id),source,which,tostring(goal.map),tostring(goal.x),tostring(goal.y),tostring(pinKey or "")},":")
     s=owner;s.origin=p;s.goal=goal;s.guard=guard;s.pinKey=pinKey;s.key=key;s.job=sequence;s.authority=authority;s.discovery=discovery
+    s.sameChartLiftWake=fixed==true or nil
     active=s;ownerEpoch=ownerEpoch+1
     local function current() return activeOwner(s,true) end
     local function skip() if active==s then retire(ownerEpoch) end end
@@ -427,5 +433,76 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
     end
     if type(cancel)=="function" then s.cancel=cancel
     else s.evaluated=true;s.refused=refused end
+end
+-- A solver may publish its terminal local result on a route poll
+-- after the original pin event. Wake only this exact positively proven
+-- opposite-component public lift, not arbitrary nearby cave failures.
+local lastLiftProbe
+function AT.WakeVerifiedSameChartLift(id,source,status,generic,remaining)
+    if id~=-1 or source~="waypoint" or not AT.db or AT.db.enabled==false
+        or AT.db.showQuestRoute==false or AT.db.showQuestFlightAdvice==false then return false end
+    if not (generic or status=="unreachable" or status=="offmesh" or status=="floor_unknown"
+        or status=="cave_approach" or status=="objective_approach" or status=="provider_missing") then return false end
+    local epoch=ownerEpoch
+    local existing=active
+    if existing and existing.sameChartLiftWake then
+        if activeOwner(existing,false) and ownerEpoch==epoch then
+            AT.UpdateIntegratedTransit(id,source,remaining,status,nil)
+            return true
+        end
+        return false
+    end
+    -- No duplicate request over an already current evaluated or pending
+    -- journey. The normal coordinator owns its remaining lifecycle.
+    if existing then return false end
+    local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
+    if not finite(map) or call(AT.HasPublicSameChartLiftMap,map)~=true then return false end
+    local owner=scope(id,source,"pin")
+    local nav,kind=call(AT.GetWalkingNavigationID)
+    local p=position()
+    local goal,guard,key,authority=resolve(id,source,"pin")
+    if ownerEpoch~=epoch or active~=nil or not owner or nav~=id or kind~=source
+        or not p or not goal or p.map~=map or goal.map~=map or authority~="pin" or type(guard)~="function" then return false end
+    local probe=lastLiftProbe
+    local now=call(GetTime)
+    if probe and probe.epoch==epoch and sameScope(probe.owner,owner)
+        and same(probe.origin,p) and same(probe.goal,goal) and probe.key==key
+        and finite(now) and now>=probe.at and now-probe.at<1.25 then return false end
+    if finite(now) then lastLiftProbe={epoch=epoch,owner=owner,origin=p,goal=goal,key=key,at=now} end
+    local reader=AT.HasVerifiedSameChartPublicLift
+    if type(reader)~="function" or call(reader,p,goal)~=true then return false end
+    local function current()
+        local q,s=call(AT.GetWalkingNavigationID)
+        local live=position()
+        return ownerEpoch==epoch and active==nil and q==id and s==source
+            and scope(id,source,"pin",owner)~=nil and same(live,p) and call(guard)==true
+            and AT.HasVerifiedSameChartPublicLift==reader and call(AT.IsFixedTransitSourceReady,"lift")==true
+            and ownerEpoch==epoch and active==nil
+    end
+    if not current() then return false end
+    AT.UpdateIntegratedTransit(id,source,remaining,status,nil,
+        {epoch=epoch,owner=owner,origin=p,goal=goal,key=key,current=current})
+    return active~=nil and active.sameChartLiftWake==true and active.id==id and active.source==source or false
+end
+-- Same-chart manual lifts do not necessarily emit a map-change event.
+-- Reuse an existing full route pulse to observe the exact verified
+-- active native-pin transfer only at its boarding/near-end stage;
+-- no new timer, path solve, or general transit census.
+function AT.PollVerifiedSameChartLift(id,source,status,remaining)
+    local s=active
+    if not s or not s.recommended or not s.fixedSameChartLift or s.fixedTransferKind~="lift"
+        or id~=-1 or source~="waypoint" or s.id~=id or s.source~=source then return false end
+    local near=finite(remaining) and remaining>=0 and remaining<=6
+    if not near and status~="cave_approach" and status~="lift_staging" and status~="transit_boarding"
+        and status~="position" and status~="position_conflict" then return false end
+    local now=call(GetTime)
+    if not finite(now) or s.liftObservedAt and now>=s.liftObservedAt and now-s.liftObservedAt<.5 then return false end
+    local epoch=ownerEpoch
+    if not activeOwner(s,false,true) or ownerEpoch~=epoch or active~=s then return false end
+    local leg=call(AT.GetTransitLegState,s.key,s.job)
+    if not leg or (leg.kind~="lift" and leg.kind~="walk") or ownerEpoch~=epoch or active~=s then return false end
+    s.liftObservedAt=now
+    AT.UpdateIntegratedTransit(id,source,remaining,status,nil)
+    return true
 end
 function AT.CancelIntegratedTransit() retire(ownerEpoch,true) end

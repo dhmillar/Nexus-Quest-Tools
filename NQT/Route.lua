@@ -6590,7 +6590,16 @@ local function pulseRoute()
         local ok,cached=pcall(fastMinimap)
         if ok and cached then pcall(padOpenWake.meterCoexistence);return end
     end
+    local priorStatus,priorPath,priorQuest=routeStatus,currentPath,statusQuest
     refresh(true)
+    if scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint" then
+        local remain=mapRoute and mapRoute.path and mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil
+        if call(AT.PollVerifiedSameChartLift,statusQuest,selectionSource,routeStatus,remain)~=true
+            and (routeStatus~=priorStatus or currentPath~=priorPath or statusQuest~=priorQuest) then
+            call(AT.WakeVerifiedSameChartLift,statusQuest,selectionSource,routeStatus,
+                mapRoute and mapRoute.path and mapRoute.path.genericApproach==true,remain)
+        end
+    end
     -- A cold chart can settle on a poll without an event-driven refresh.
     -- Subscribe the recovered objective before its next native change.
     if swNotice.boarding and not scopeWaypoint and (not swNotice.active or
@@ -7791,7 +7800,11 @@ function AT.RefreshQuestRoute(key,diagnostic)
         local hadTarget=statusQuest~=nil
         refresh(nil,diagnostic)
         if call(AT.DeferGenericApproachTransit,statusQuest,selectionSource)==true then
-            call(AT.CancelIntegratedTransit)
+            if not (scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
+                and call(AT.WakeVerifiedSameChartLift,statusQuest,selectionSource,routeStatus,true,
+                    mapRoute and mapRoute.path and mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil)==true) then
+                call(AT.CancelIntegratedTransit)
+            end
         else
             call(AT.UpdateIntegratedTransit,statusQuest,selectionSource,mapRoute and mapRoute.path and mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil,routeStatus,travelDetail and travelDetail.remain)
         end

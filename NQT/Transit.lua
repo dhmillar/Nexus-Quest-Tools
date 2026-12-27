@@ -4916,6 +4916,68 @@ function AT.IsFixedTransitSourceReady(kind)
     end
     return false
 end
+-- Cheap chart/source screen for the native manual-pin coordinator.
+-- Only exact current public same-chart lift source data is eligible.
+function AT.HasPublicSameChartLiftMap(map)
+    if not positiveID(map) then return false end
+    local side=safe(UnitFactionGroup,"player")
+    if not ordinary(side) then return false end
+    for _,src in ipairs(publicTransferSources) do
+        if src.kind=="lift" and src.side==side and publicTransferSourceCurrent(src) then
+            for _,row in ipairs(src.entries) do
+                if field(row,"sameChart")==true and field(field(row,"lower"),"map")==map
+                    and field(field(row,"upper"),"map")==map then return true end
+            end
+        end
+    end
+    return false
+end
+-- Admission for a *comparison* only. The ordinary publicTransferVicinity
+-- planner still must independently solve both actual dry walk legs and
+-- check exact current manual boarding and far-side observations.
+function AT.HasVerifiedSameChartPublicLift(origin,goalPoint)
+    if not checkedPoint(origin) or not checkedPoint(goalPoint) or origin.map~=goalPoint.map
+        or not num(origin.z) or origin.z==0 or not AT.HasPublicSameChartLiftMap(origin.map)
+        or not AT.IsFixedTransitSourceReady("lift") then return false end
+    local side=safe(UnitFactionGroup,"player")
+    local resolver,pose=AT.GetTransitTaxiDryStand,AT.IsFixedTransferDryPose
+    if not ordinary(side) or type(resolver)~="function" or type(pose)~="function" or safe(pose,origin)~=true then return false end
+    local function dry(p)
+        local q=safe(resolver,p,true)
+        if checkedPoint(q) and num(q.z) and num(q.layer) and positiveID(field(q,"component")) then return q end
+    end
+    local from,to=dry(origin),dry(goalPoint)
+    if not from or not to or from.map~=origin.map or to.map~=goalPoint.map
+        or from.component==to.component or math.abs(origin.z-from.z)>3 then return false end
+    local function exactStand(raw)
+        local m,x,y,z,layer=field(raw,"map"),field(raw,"wx"),field(raw,"wy"),field(raw,"z"),field(raw,"layer")
+        local p=roundPoint(m,1,x,y,field(raw,"name"),z)
+        local q=p and dry(p)
+        if not (q and q.map==m and q.z==z and q.layer==layer and q.component==field(raw,"component")) then return end
+        local W,X,Y=pointWorld(q)
+        if W==1 and num(X) and num(Y) and (X-x)^2+(Y-y)^2<=1 then return q end
+    end
+    for _,src in ipairs(publicTransferSources) do
+        if src.kind=="lift" and src.side==side and publicTransferSourceCurrent(src) then
+            for _,row in ipairs(src.entries) do
+                local low,high=field(row,"lower"),field(row,"upper")
+                if field(row,"sameChart")==true and field(low,"map")==origin.map and field(high,"map")==goalPoint.map then
+                    local a,b=field(low,"component"),field(high,"component")
+                    if positiveID(a) and positiveID(b) and a~=b
+                        and (from.component==a and to.component==b or from.component==b and to.component==a) then
+                        local lower,upper=exactStand(low),exactStand(high)
+                        if lower and upper then
+                            return publicTransferSourceCurrent(src) and AT.GetTransitTaxiDryStand==resolver
+                                and AT.IsFixedTransferDryPose==pose and safe(pose,origin)==true
+                                and safe(UnitFactionGroup,"player")==side and AT.IsFixedTransitSourceReady("lift")
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
 local function publicTransferVicinity(s,g,done)
     local src
     for _,source in ipairs(publicTransferSources) do
