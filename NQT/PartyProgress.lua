@@ -214,6 +214,16 @@ local remote,outbound,departed={},{},{}
 local nativeDone,waitingForNativeReset={},{}
 local sharedScope
 local localWatchState,localWatchDirty
+-- Only an already published, exact ordinary visible held row may later
+-- contribute from a collapsed, unwatched log. The FIFO is session/party/
+-- provider-owned and never enumerates unknown or historical quest IDs.
+local localPublishedHeld
+local function forgetPublishedHeld(qid)
+    local state=localPublishedHeld
+    if not state or not state.ids[qid] then return end
+    state.ids[qid]=nil
+    for i,id in ipairs(state.order) do if id==qid then table.remove(state.order,i);break end end
+end
 local sentFor,queuedRefresh,queuedBagScan,queuedCompleteScan,refreshDirty
 local refreshQuestIDs,refreshDelay={},0
 local syncFrame,syncControls,syncRunning,nativeSetting,syncCanChat
@@ -247,6 +257,7 @@ local function sharedRosterScope(roster,channel)
     if not valid or not sharedScope or sharedScope.signature~=signature
         or not rawequal(owner,sharedScope.owner) or not rawequal(profile,sharedScope.profile) then
         remote,nativeDone,waitingForNativeReset,cache,pending={},{},{},{},{}
+        localPublishedHeld=nil
         queuedRefresh,refreshDirty=nil,nil;refreshQuestIDs,refreshDelay={},0
         sharedScope=valid and {signature=signature,owner=owner,profile=profile} or nil
     end
@@ -423,7 +434,7 @@ local function announce(qid,state,progress,valid)
     if valid and (call(valid)~=true or groupChannel()~=channel or not outgoingOpen() or field(C_ChatInfo,"SendAddonMessage")~=send) then return end
     local result=call(send,PREFIX,payload,channel)
     local success=Enum and Enum.SendAddonMessageResult and Enum.SendAddonMessageResult.Success
-    if eq(result,true) or eq(result,0) or (success~=nil and eq(result,success)) then outbound[qid]=payload end
+    if eq(result,true) or eq(result,0) or (success~=nil and eq(result,success)) then outbound[qid]=payload;return true end
 end
 
 local function encodeProgress(objectives)
@@ -491,8 +502,11 @@ end
 local function scanLocal(specificQuest,requiredScope,requiredChannel)
     if not syncCanChat then return end
     local q=C_QuestLog
-    if not is(q,"table") then return end
-    if requiredScope and (not localScopeCurrent(requiredScope,requiredChannel) or not outgoingOpen()) then return end
+    if not is(q,"table") then localPublishedHeld=nil;return end
+    if requiredScope and (not localScopeCurrent(requiredScope,requiredChannel) or not outgoingOpen()) then
+        if localPublishedHeld and localPublishedHeld.scope==requiredScope then localPublishedHeld=nil end
+        return
+    end
     local scope,channel=sharedScope,groupChannel()
     local watchCount,watchSlot,watchType,heldRead=field(q,"GetNumQuestWatches"),field(q,"GetQuestIDForQuestWatchIndex"),field(q,"GetQuestWatchType"),field(q,"IsOnQuest")
     local readyRead,objectiveRead=AT.IsQuestReadyForTurnIn or field(q,"ReadyForTurnIn"),field(q,"GetQuestObjectives")
@@ -507,21 +521,99 @@ local function scanLocal(specificQuest,requiredScope,requiredChannel)
         local kind=call(watchType,qid)
         return number(kind) and kind%1==0 and eq(call(heldRead,qid),true) and sourceCurrent()
     end
-    local function check(qid,watchOnly,requireExact)
+    local version,build=call(GetBuildInfo)
+    local currentBuild=eq(version,"1.60.1") and (eq(build,"71619") or eq(build,71619))
+    local logCount,logInfo,logIndex,titleRead=field(q,"GetNumQuestLogEntries"),field(q,"GetInfo"),field(q,"GetLogIndexForQuestID"),field(q,"GetTitleForQuestID")
+    local function publishedOwnerCurrent(state)
+        local v,b=call(GetBuildInfo)
+        return state and currentBuild and eq(v,"1.60.1") and (eq(b,"71619") or eq(b,71619)) and sourceCurrent()
+            and is(AT.char,"table") and is(AT.db,"table") and state.scope==scope and state.channel==channel
+            and state.q==q and state.held==heldRead and state.watch==watchType and state.ready==readyRead and state.objectives==objectiveRead
+            and state.count==logCount and state.info==logInfo and state.index==logIndex and state.title==titleRead
+            and type(heldRead)=="function" and type(watchType)=="function" and type(logCount)=="function" and type(logInfo)=="function"
+            and type(logIndex)=="function" and type(titleRead)=="function" and type(readyRead)=="function" and type(objectiveRead)=="function"
+            and rawequal(heldRead,field(q,"IsOnQuest")) and rawequal(watchType,field(q,"GetQuestWatchType"))
+            and rawequal(logCount,field(q,"GetNumQuestLogEntries")) and rawequal(logInfo,field(q,"GetInfo"))
+            and rawequal(logIndex,field(q,"GetLogIndexForQuestID")) and rawequal(titleRead,field(q,"GetTitleForQuestID"))
+            and is(state.guid,"string") and state.guid:match("^Player%-%d+%-%x+$") and ordinary(UnitGUID) and rawequal(state.guidRead,UnitGUID)
+            and eq(call(UnitGUID,"player"),state.guid) and localScopeCurrent(scope,channel) and outgoingOpen()
+            and sourceCurrent() and eq(call(UnitGUID,"player"),state.guid)
+    end
+    if localPublishedHeld and not publishedOwnerCurrent(localPublishedHeld) then localPublishedHeld=nil end
+    local function visibleIdentity(info,qid,index)
+        local title=field(info,"title")
+        return eq(field(info,"questID"),qid) and eq(field(info,"questLogIndex"),index)
+            and eq(field(info,"isHeader"),false) and eq(field(info,"isHidden"),false) and eq(field(info,"isTask"),false)
+            and is(title,"string") and title~="" and title or nil
+    end
+    local function rememberVisible(qid,info,index,published)
+        if not currentBuild or not published and not (localPublishedHeld and localPublishedHeld.ids[qid]) then return end
+        local title=visibleIdentity(info,qid,index)
+        if not title then forgetPublishedHeld(qid);return end
+        local state=localPublishedHeld
+        if not state then
+            state={scope=scope,channel=channel,q=q,held=heldRead,watch=watchType,ready=readyRead,objectives=objectiveRead,
+                count=logCount,info=logInfo,index=logIndex,title=titleRead,guidRead=UnitGUID,guid=call(UnitGUID,"player"),ids={},order={}}
+        end
+        if not publishedOwnerCurrent(state) or not eq(call(heldRead,qid),true)
+            or published and (not eq(call(logIndex,qid),index) or not eq(visibleIdentity(call(logInfo,index),qid,index),title)
+                or not eq(call(titleRead,qid),title)) or not publishedOwnerCurrent(state) then
+            forgetPublishedHeld(qid);return
+        end
+        if state==localPublishedHeld and state.ids[qid] and state.ids[qid]~=title then forgetPublishedHeld(qid);return end
+        if not state.ids[qid] then
+            if not published then return end
+            if #state.order>=64 then state.ids[table.remove(state.order,1)]=nil end
+            state.ids[qid]=title;state.order[#state.order+1]=qid
+        end
+        localPublishedHeld=state
+    end
+    local function publishedCurrent(qid)
+        local state=localPublishedHeld
+        local title=state and state.ids[qid]
+        if not title then return false end
+        if departed[qid] or not publishedOwnerCurrent(state) or not eq(call(titleRead,qid),title) then forgetPublishedHeld(qid);return false end
+        -- The watched branch owns current watched rows. Only an ordinary
+        -- successful nil from the documented nullable watch getter proves
+        -- that this exact already-published held row is now unwatched.
+        local ok,kind=pcall(watchType,qid)
+        if not ok or not ordinary(kind) then forgetPublishedHeld(qid);return false end
+        if state~=localPublishedHeld or not eq(call(heldRead,qid),true) or not publishedOwnerCurrent(state) then
+            forgetPublishedHeld(qid);return false
+        end
+        if kind~=nil then
+            if not number(kind) or kind%1~=0 then forgetPublishedHeld(qid) end
+            return false
+        end
+        return true
+    end
+    local function check(qid,watchOnly,requireExact,publishedOnly)
         if questID(qid) and not departed[qid] and (not watchOnly or watchCurrent(qid)) then
             local function valid()
-                return sourceCurrent() and (not watchOnly or watchCurrent(qid)) and localScopeCurrent(scope,channel)
+                return sourceCurrent() and (not watchOnly or watchCurrent(qid)) and (not publishedOnly or publishedCurrent(qid)) and localScopeCurrent(scope,channel)
             end
             if requireExact and not sourceCurrent() then return end
-            local gate=(watchOnly or requireExact) and valid or nil
+            local gate=(watchOnly or requireExact or publishedOnly) and valid or nil
             local ready=call(readyRead,qid)
+            if publishedOnly and not (eq(ready,true) or eq(ready,false)) then forgetPublishedHeld(qid);return end
             if eq(ready,true) or eq(ready,1) then
-                announce(qid,"D",nil,gate)
+                return announce(qid,"D",nil,gate)
             else
                 local objectives=call(objectiveRead,qid)
+                if publishedOnly then
+                    -- This continuation adds no authority for unknown or
+                    -- partially opaque objective rows. Leave the existing
+                    -- visible/watched protocol unchanged.
+                    if not is(objectives,"table") or #objectives<1 or #objectives>12 then forgetPublishedHeld(qid);return end
+                    for _,entry in ipairs(objectives) do
+                        local n,total=field(entry,"numFulfilled"),field(entry,"numRequired")
+                        if not number(n) or not number(total) or n%1~=0 or total%1~=0 or total<1 or total>100000 or n>total
+                            or not is(field(entry,"finished"),"boolean") then forgetPublishedHeld(qid);return end
+                    end
+                end
                 local progress=encodeProgress(objectives)
                 if progress and (progress:sub(2,2)=="1" or progress:sub(1,2)=="00") then
-                    announce(qid,"P",progress,gate)
+                    return announce(qid,"P",progress,gate)
                 elseif outbound[qid]=="D:"..qid and is(objectives,"table") then
                     for _,entry in ipairs(objectives) do
                         if eq(field(entry,"finished"),false) then announce(qid,"O",nil,gate);break end
@@ -530,22 +622,56 @@ local function scanLocal(specificQuest,requiredScope,requiredChannel)
             end
         end
     end
+    local function checkPublished(qid)
+        if localPublishedHeld and localPublishedHeld.ids[qid] and publishedCurrent(qid) then
+            check(qid,false,true,true)
+            -- Even a duplicate/no-op read must not retain a provider or
+            -- owner receipt that changed during native objective sampling.
+            if localPublishedHeld and localPublishedHeld.ids[qid] then publishedCurrent(qid) end
+        end
+    end
     if questID(specificQuest) then
         -- Existing ordinary specific-watch route; never infer a hidden hold.
         local version,build=call(GetBuildInfo)
         if eq(version,"1.60.1") and (eq(build,"71619") or eq(build,71619)) and type(watchType)=="function" then
-            if localScopeCurrent(scope,channel) and outgoingOpen() then check(specificQuest,true,true) end
+            if localScopeCurrent(scope,channel) and outgoingOpen() then
+                check(specificQuest,true,true);checkPublished(specificQuest)
+            end
         else check(specificQuest,false,requiredScope~=nil) end
         return
     end
     local count=call(q.GetNumQuestLogEntries)
-    if not number(count) then return end
+    if not number(count) then localPublishedHeld=nil;return end
     local seen={}
+    local visibleReceipts,duplicate
+    local censusOrdinary=count%1==0 and count<=1000
     for i=1,math.min(count,1000) do
         local info=call(q.GetInfo,i)
-        local id=field(info,"questID")
-        if not eq(field(info,"isHeader"),true) and questID(id) and not seen[id] then
-            seen[id]=true;check(id,false,requiredScope~=nil)
+        local id,header=field(info,"questID"),field(info,"isHeader")
+        if not is(info,"table") or not is(header,"boolean") or header==false and not questID(id) then censusOrdinary=false end
+        if not eq(header,true) and questID(id) then
+            if not seen[id] then
+                seen[id]=true
+                local published=check(id,false,requiredScope~=nil)
+                if currentBuild and (published==true or localPublishedHeld and localPublishedHeld.ids[id]) then
+                    visibleReceipts=visibleReceipts or {};visibleReceipts[#visibleReceipts+1]={id=id,info=info,index=i,published=published==true}
+                end
+            else
+                duplicate=duplicate or {};duplicate[id]=true;forgetPublishedHeld(id)
+            end
+        end
+    end
+    if not censusOrdinary then localPublishedHeld=nil
+    else
+        for _,row in ipairs(visibleReceipts or {}) do
+            if not (duplicate and duplicate[row.id]) then rememberVisible(row.id,row.info,row.index,row.published) end
+        end
+        -- Only previously published exact visible held identities can take
+        -- this bounded branch. No second log census, expansion, or timer.
+        local published=localPublishedHeld
+        if published then
+            local ids={};for _,id in ipairs(published.order) do if not seen[id] then ids[#ids+1]=id end end
+            for _,id in ipairs(ids) do if published==localPublishedHeld then checkPublished(id) end end
         end
     end
     -- Stock visible log rows omit collapsed headers. Discover the bounded
@@ -632,7 +758,7 @@ end
 local function queueLocalBagOrPlayerScan()
     if queuedBagScan then return end -- existing bag/player coalescing lease
     local scope,channel=sharedScope,groupChannel()
-    if not syncCanChat or not localScopeCurrent(scope,channel) or not outgoingOpen() then return end
+    if not syncCanChat or not localScopeCurrent(scope,channel) or not outgoingOpen() then localPublishedHeld=nil;return end
     if not C_Timer or type(C_Timer.After)~="function" then scanLocal(nil,scope,channel);return end
     local ticket=scanTicket(.2);ticket.scope,ticket.channel=scope,channel
     queuedBagScan=ticket
@@ -645,7 +771,7 @@ end
 
 local function onSyncEvent(_,event,a,b,c,d)
     if event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" then
-        if event=="PLAYER_ENTERING_WORLD" then localWatchDirty={} end
+        if event=="PLAYER_ENTERING_WORLD" then localWatchDirty={};localPublishedHeld=nil end
         AT.RefreshQuestPartySync(true)
         return
     end
@@ -666,10 +792,10 @@ local function onSyncEvent(_,event,a,b,c,d)
     elseif event=="CHAT_MSG_ADDON" then
         if syncCanChat and eq(a,PREFIX) then receive(b,c,d) end
     elseif event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then
-        if questID(a) then departed[a]=true;announce(a,"L") end
+        if questID(a) then forgetPublishedHeld(a);departed[a]=true;announce(a,"L") end
     elseif event=="QUEST_ACCEPTED" then
         local qid=questID(b) and b or a
-        if questID(qid) then departed[qid]=nil;announce(qid,"O") end
+        if questID(qid) then forgetPublishedHeld(qid);departed[qid]=nil;announce(qid,"O") end
     elseif event=="QUEST_COMPLETE" then
         -- This event can be a quest dialog; only announce after the quest log confirms ready.
         scanLocal()
@@ -780,7 +906,7 @@ end
 function AT.ClearRankQuestPartyProgress()
     clear(cache);clear(pending);clear(remote);clear(outbound);clear(departed)
     clear(nativeDone);clear(waitingForNativeReset)
-    sentFor=nil;sharedScope=nil;localWatchState,localWatchDirty=nil,nil
+    sentFor=nil;sharedScope=nil;localWatchState,localWatchDirty=nil,nil;localPublishedHeld=nil
     queuedRefresh,refreshDirty=nil,nil;refreshQuestIDs,refreshDelay={},0
 end
 
@@ -1145,6 +1271,13 @@ do
     local unknownPause,sessionProof
     local objectiveRetries={}
     local sendFailureNoted
+    -- Ephemeral local counters only. Never keep a quest ID/name, actor,
+    -- payload, SavedVariables, or additional native query for diagnostics.
+    local diagnostic={event="none",flow="inactive",objectives=0,whole=0,attempts=0,lastCall="none",lastChannel="none"}
+    local diagnosticEvents={PLAYER_ENTERING_WORLD=true,GROUP_ROSTER_UPDATE=true,QUEST_LOG_UPDATE=true,QUEST_WATCH_UPDATE=true,
+        UNIT_QUEST_LOG_CHANGED=true,QUEST_LOG_CRITERIA_UPDATE=true,QUEST_ACCEPTED=true,QUEST_REMOVED=true,QUEST_TURNED_IN=true,
+        QUEST_COMPLETE=true,QUEST_AUTOCOMPLETE=true,BAG_UPDATE_DELAYED=true,PLAYER_REGEN_ENABLED=true,
+        ADDON_RESTRICTION_STATE_CHANGED=true,ZONE_CHANGED_NEW_AREA=true,QUEST_WATCH_LIST_CHANGED=true,QUEST_DATA_LOAD_RESULT=true}
     -- Native objective labels in the held quest log include both countable
     -- item/kill rows and interaction, exploration and criteria rows.
     local objectiveKinds={item=true,monster=true,event=true,talkTo=true,criteriaTree=true,
@@ -1296,6 +1429,7 @@ do
         return true
     end
     local function reset()
+        diagnostic.flow="reset"
         clearObjectiveRetries()
         unknownPause,sessionProof=nil,nil
         prior,departed,queue,accepting,removedProof={},{},{},{},{}
@@ -1308,6 +1442,7 @@ do
     -- can survive a temporary restriction with the exact same party.
     -- Do not read quest progress or originate messages while paused.
     local function pause()
+        diagnostic.flow="paused"
         local live=rosterIdentity()
         if not partySession() or not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
         clearObjectiveRetries()
@@ -1453,9 +1588,13 @@ do
         if queue[1]~=entry or not message then return end
         if not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
         table.remove(queue,1)
+        diagnostic.attempts=diagnostic.attempts+1;diagnostic.lastChannel=channel;diagnostic.flow="native call attempted"
         -- The stock visible-chat API is void. A normal nil return is not a
         -- delivery receipt; an explicit refusal or error is never retried.
         local ok,result=pcall(send,message,channel)
+        if not ok or eq(result,false) then diagnostic.lastCall="refused/error (not resent)"
+        elseif ordinary(result) then diagnostic.lastCall="returned (delivery unconfirmed)"
+        else diagnostic.lastCall="unreadable return (delivery unconfirmed)" end
         if (not ok or eq(result,false)) and not sendFailureNoted then
             sendFailureNoted=true
             call(AT.Say,"WoW did not confirm a quest announcement request. It was not resent.")
@@ -1519,10 +1658,13 @@ do
         if n<32 and number(now) then
             proof.at=now
             queue[#queue+1]={qid=qid,whole=true,paid=proof}
+            diagnostic.whole=diagnostic.whole+1;diagnostic.flow="queued"
         end
     end
     local function announceCompletion(qid,state,detail,whole)
         queue[#queue+1]={qid=qid,whole=whole,message=completionMessage(qid,state,detail)}
+        if whole then diagnostic.whole=diagnostic.whole+1 else diagnostic.objectives=diagnostic.objectives+1 end
+        diagnostic.flow="queued"
     end
     -- The shared HUD helper intentionally returns false for unknown
     -- readiness. Announcements need a positively ordinary old false,
@@ -1548,9 +1690,39 @@ do
         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
         announceCompletion(qid,state,clip(label,138).." (complete)")
     end
-    local function retryObjective(qid,state,index,previous,label,early)
-        if previous.retryUsed or not label or state.completed or accepting[qid] or unknownPause then return end
-        if early~=nil and previous.earlyWakeCount==early then return end
+    -- Native Ready can settle after the last visible objective is already
+    -- finished. A whole-quest wake needs every ordinary current objective
+    -- and the same earlier observed row identity, not full counts alone.
+    local function finishedQuestWitness(state,list)
+        if state.readyKnown~=false or state.completed or not is(list,"table") or #list<1 or #list>32 then return end
+        local witness={}
+        for key in pairs(list) do if not id(key) or key>#list then return end end
+        for i=1,#list do
+            local row=field(list,i)
+            local old=state.rows[i]
+            local label,kind,total,count=objectiveLabel(row),field(row,"type"),field(row,"numRequired"),field(row,"numFulfilled")
+            if not old or old.completed~=true or not label or not objectiveKinds[kind]
+                or old.label~=label or old.kind~=kind or old.total~=total or not number(total) or total%1~=0
+                or not number(count) or count%1~=0 or count<total or field(row,"finished")~=true
+                or total==0 and (kind=="item" or kind=="monster" or count~=0) then return end
+            witness[i]=old
+        end
+        return witness
+    end
+    local function sameFinishedQuest(state,witness,list)
+        local live=finishedQuestWitness(state,list)
+        if not live or #live~=#witness then return false end
+        for i,row in ipairs(live) do if row~=witness[i] then return false end end
+        return true
+    end
+    local function retryObjective(qid,state,index,previous,label,early,wholeRows)
+        if state.completed or accepting[qid] or unknownPause then return end
+        if wholeRows then
+            if state.finalReadyTried then return end
+        else
+            if not previous or previous.retryUsed or not label then return end
+            if early~=nil and previous.earlyWakeCount==early then return end
+        end
         local ticket=objectiveRetries[qid]
         local now=call(GetTime)
         if not number(now) or type(rosterKey)~="string" then return end
@@ -1561,9 +1733,13 @@ do
             ticket={state=state,roster=rosterKey,settings=sessionSettings,char=sessionChar,proof=proof,at=now,attempt=0,slots={}}
             objectiveRetries[qid]=ticket
         elseif ticket.state~=state then return end
-        previous.retryUsed=true
-        if early~=nil then previous.earlyWakeCount=early end
-        ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early}
+        if wholeRows then
+            state.finalReadyTried=true;ticket.wholeRows=wholeRows
+        else
+            previous.retryUsed=true
+            if early~=nil then previous.earlyWakeCount=early end
+            ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early}
+        end
         if ticket.attempt~=0 then return end
         local function current()
             local time=call(GetTime)
@@ -1582,6 +1758,12 @@ do
             if not current() then finish();return end
             if eq(ready,true) or eq(ready,1) then
                 local fullWitness
+                if ticket.wholeRows then
+                    local list=call(Q.GetQuestObjectives,qid)
+                    if not current() then finish();return end
+                    fullWitness=sameFinishedQuest(state,ticket.wholeRows,list)
+                    if not fullWitness then ticket.wholeRows=nil end
+                end
                 for _,slot in pairs(ticket.slots) do if not slot.early then fullWitness=true;break end end
                 if not fullWitness then
                     local list=call(Q.GetQuestObjectives,qid)
@@ -1606,7 +1788,7 @@ do
             local list=call(Q.GetQuestObjectives,qid)
             if not current() then finish();return end
             if not is(list,"table") then finish();return end
-            local pending=false
+            local pending,transition=false,false
             for i=1,32 do
                 local slot=ticket.slots[i]
                 if slot then
@@ -1617,7 +1799,7 @@ do
                     and field(row,"type")==previous.kind and field(row,"numRequired")==previous.total then
                     local count,finished=field(row,"numFulfilled"),field(row,"finished")
                     if number(count) and count%1==0 and count>=previous.total and finished==true then
-                        previous.completed=true
+                        previous.completed=true;transition=true
                         objectiveCompleteMessage(qid,state,previous.kind,previous.total,slot.label)
                         ticket.slots[i]=nil
                     elseif number(count) and count%1==0 and (count>=previous.total or slot.early and number(slot.earlyCount) and count>=slot.earlyCount) then
@@ -1627,6 +1809,14 @@ do
                     else ticket.slots[i]=nil end
                 else ticket.slots[i]=nil end
                 end
+            end
+            if not current() then finish();return end
+            if ticket.wholeRows then
+                if eq(ready,false) and sameFinishedQuest(state,ticket.wholeRows,list) then pending=true
+                else ticket.wholeRows=nil end
+            elseif transition and eq(ready,false) and not state.finalReadyTried and ticket.attempt<2 then
+                local witness=finishedQuestWitness(state,list)
+                if witness then state.finalReadyTried=true;ticket.wholeRows=witness;pending=true end
             end
             if current() then sendNext() end
             if pending and ticket.attempt<2 and current() then
@@ -1741,7 +1931,7 @@ do
         if not inertCurrent(state) then reset();return false end
         if not is(list,"table") then if guard then publishWatch(qid,state,guard) end;return end
         local rows=state.rows
-        local earlyRows,changed
+        local earlyRows,changed,finalTransition
         if scopeWake and allow and eq(held,true) and not accepting[qid] and not state.inertProof
             and type(rosterKey)=="string" and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat() then
             earlyRows={}
@@ -1786,7 +1976,10 @@ do
                     previous.completed=complete;previous.label=label or previous.label
                 elseif complete==true and previous.completed==false then
                     previous.completed=true;previous.inert=nil
-                    if allow and not state.completed then objectiveCompleteMessage(qid,state,kind,total,label) end
+                    if allow and not state.completed then
+                        finalTransition=true
+                        objectiveCompleteMessage(qid,state,kind,total,label)
+                    end
                 elseif previous.completed==false then
                     if count<total then previous.retryUsed=nil end
                     if allow and total>0 and count>=total and label and previous.label==label then
@@ -1813,6 +2006,15 @@ do
                     retryObjective(qid,state,i,slot.row,slot.label,slot.count)
                 end
             end
+        end
+        -- Reuse the same bounded per-quest native objective confirmation
+        -- lane for a real last-objective transition. Initial/quiet/unknown
+        -- data, unfinished rows and unchanged scans never arm this wake.
+        if finalTransition and incomplete and eq(held,true) and not accepting[qid] and not state.inertProof
+            and prior[qid]==state and not state.finalReadyTried and type(rosterKey)=="string"
+            and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat() then
+            local witness=finishedQuestWitness(state,list)
+            if witness then retryObjective(qid,state,nil,nil,nil,nil,witness) end
         end
         if state.inertProof then
             local pending=false
@@ -1909,8 +2111,9 @@ do
         reset()
         if type(partyChat())=="function" then
             active=true;sessionSettings,sessionChar=AT.db,AT.char;rosterKey=rosterIdentity();sessionProof=proofSource()
+            diagnostic.flow="baseline"
             activeQuestScan(false)
-        end
+        else diagnostic.flow="inactive" end
     end
     local function onEvent(_,event,a,b)
         -- Synchronous native unit updates include other party members.
@@ -1920,6 +2123,7 @@ do
         if event=="QUEST_DATA_LOAD_RESULT" and (not id(a) or not eq(b,true)
             or not active or not prior[a] or departed[a] or accepting[a] or prior[a].completed or prior[a].metadataWoken
             or type(rosterKey)~="string" or not partyChat() or not sameProof(sessionProof) or rosterIdentity()~=rosterKey) then return end
+        if is(event,"string") and diagnosticEvents[event] then diagnostic.event=event;diagnostic.flow="event observed" end
         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
         if type(partyChat())~="function" then
             if event=="PLAYER_ENTERING_WORLD" then reset();return end
@@ -2185,7 +2389,41 @@ do
             scan()
         else scanFallbackAt=nil end
     end
+    -- This diagnostic is local and opt-in; only the explicit slash command
+    -- reads current ordinary gates. It never samples quest progress, sends
+    -- a chat message, schedules a timer, or displays character/quest data.
+    local function announceDiagnostic()
+        local function gate(name)
+            local v=call(field(C_ChatInfo,name))
+            if eq(v,false) then return "open" elseif eq(v,true) then return "restricted" end
+            return "unknown"
+        end
+        local realm=gate("AreOutgoingAddonChatMessagesRestricted")
+        local lock=gate("InChatMessagingLockdown")
+        local settings=field(AT.db,"rankQuestPartyAnnouncements")
+        local master=field(AT.db,"enabled")
+        local grouped,raided=call(IsInGroup),call(IsInRaid)
+        local channel=eq(grouped,true) and eq(raided,false) and announcementChannel() or nil
+        local reason
+        if eq(master,false) or eq(settings,false) then reason="setting off"
+        elseif not eq(settings,true) or not is(master,"boolean") then reason="setting unknown"
+        elseif realm~="open" then reason="realm "..realm
+        elseif lock~="open" then reason="lockdown "..lock
+        elseif not eq(grouped,true) or not eq(raided,false) then reason="ordinary party unavailable"
+        elseif not is(Q,"table") or not rawequal(C_QuestLog,Q) or not is(field(Q,"GetQuestObjectives"),"function") then reason="quest API unavailable"
+        elseif not is(channel,"string") then reason="party channel unknown"
+        elseif not is((rosterIdentity()),"string") then reason="party identity unknown"
+        elseif not partySession() then reason="native chat unavailable"
+        else reason="open" end
+        local line=("Quest announcements: setting=%s; channel=%s; realm=%s; lockdown=%s; gate=%s; last event=%s; flow=%s; session queued obj=%d/whole=%d; pending=%d; native calls=%d; last call=%s [%s].")
+            :format(eq(settings,true) and "on" or eq(settings,false) and "off" or "unknown",channel or "unknown",realm,lock,reason,
+                diagnostic.event,diagnostic.flow,diagnostic.objectives,diagnostic.whole,#queue,diagnostic.attempts,diagnostic.lastCall,diagnostic.lastChannel)
+        call(AT.Say,line)
+    end
     function AT.InitRankQuestAnnouncements()
+        if is(SlashCmdList,"table") and eq(SlashCmdList.NQTANNOUNCEDIAG,nil) and eq(_G.SLASH_NQTANNOUNCEDIAG1,nil) then
+            SLASH_NQTANNOUNCEDIAG1="/nqtannouncediag";SlashCmdList.NQTANNOUNCEDIAG=announceDiagnostic
+        end
         if not Q or type(Q.GetQuestObjectives)~="function" then return end
         local f=CreateFrame("Frame")
         for _,event in ipairs({"PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE",

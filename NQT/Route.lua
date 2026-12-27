@@ -5474,6 +5474,135 @@ function watchedSwitch.ink.holdDetour(p,d,quest)
     return true
 end
 
+function AT.CaptureGenericNativePinInkForLift(id,source)
+    local p=painted
+    local snap=p and p.snapshot
+    local path=snap and snap.path
+    local ctx=path and path.caveContext
+    local goal=snap and snap.selected
+    if not (id==-1 and source=="waypoint" and scopeQuest==id and scopeWaypoint
+        and selectionSource==source and p and p.status=="routed" and snap.quest==id
+        and path==currentPath and path.caveLayered==true and path.genericApproach==true
+        and ctx and ctx.pinOwner and finite(ctx.pinEpoch) and worldRetreadPoint(goal)
+        and frame and (lines.used or 0)>0 and call(frame.IsShown,frame)==true) then return end
+    local host,art,maps=Minimap,frame,C_Map
+    local epochRead,targetRead,pathRead=AT.GetSignedOverviewPinEpoch,AT.GetSelectedUserWaypoint,AT.IsCavePathCurrent
+    local nativeOwner,revision=ctx.pinOwner,ctx.pinEpoch
+    local map,u,v=goal.map,goal.x,goal.y
+    local function current()
+        local live=painted
+        if not (scopeQuest==id and scopeWaypoint and selectionSource==source
+            and live and live.snapshot and live.snapshot.path==path and currentPath==path
+            and Minimap==host and frame==art and C_Map==maps
+            and AT.GetSignedOverviewPinEpoch==epochRead and AT.GetSelectedUserWaypoint==targetRead
+            and AT.IsCavePathCurrent==pathRead and AT.char==ctx.character and AT.db==ctx.settings
+            and call(art.IsShown,art)==true and (lines.used or 0)>0 and heldMinimapProjectionMatches(live,true)) then return false end
+        local owner,epoch=call(epochRead)
+        local target,open=call(targetRead)
+        return ordinary(owner) and rawequal(owner,nativeOwner) and finite(epoch) and epoch==revision
+            and ordinary(open) and open==nil and worldRetreadPoint(target) and target.map==map
+            and target.x==u and target.y==v and call(ctx.hasPin)==true
+            and call(pathRead,path)==true and painted==live and currentPath==path
+            and frame==art and Minimap==host and C_Map==maps and AT.GetSignedOverviewPinEpoch==epochRead
+    end
+    if current() then return current end
+end
+
+-- An authoritative current same-chart lift can replace an earlier
+-- ordinary generic approximation without replacing the native pin.
+-- The approximation is not a validated replacement route anymore;
+-- keep its already drawn pixels only inside this one synchronous atomic
+-- draw. A failed proof or paint must retire it, never freeze it.
+function watchedSwitch.ink.fixedLiftReplacement(p,d,quest,pinOwner,pinEpoch,pinPoint,scale,xlim,ylim,mask,defaultRound)
+    local old=p and p.snapshot
+    local a=old and old.path
+    local b=d and d.path
+    local ac,bc=a and a.caveContext,b and b.caveContext
+    local prior=p and p.minimapData
+    local oldOrigin=prior and prior.origin
+    local from=d and d.origin
+    local stand=d and d.selected
+    local pin=pinPoint and {map=pinPoint.map,x=pinPoint.x,y=pinPoint.y}
+    local function point(a,b)
+        return worldRetreadPoint(a) and worldRetreadPoint(b) and a.map==b.map and a.x==b.x and a.y==b.y
+    end
+    if not (p and painted==p and currentPath==a and old and old.quest==-1 and quest==-1
+        and scopeWaypoint and selectionSource=="waypoint" and scopeQuest==-1
+        and a and a.caveLayered==true and a.genericApproach==true and a.transitLeg~=true
+        and b and b.caveLayered==true and b.transitLeg==true and not b.genericApproach
+        and ac and bc and ac~=bc and ac.generic==true and not ac.transitKey and bc.transitKey~=nil
+        and ac.pinOwner and rawequal(ac.pinOwner,pinOwner) and rawequal(bc.pinOwner,pinOwner)
+        and finite(pinEpoch) and ac.pinEpoch==pinEpoch and bc.pinEpoch==pinEpoch
+        and pin and point(old.selected,pin) and point(ac.original,pin) and point(ac.selected,pin)
+        and stand and finite(stand.z) and point(bc.selected,stand) and bc.selected.z==stand.z
+        and ac.snapshot and ac.snapshot.phase=="pin" and ac.snapshot.chart==ac.map
+        and ac.snapshot.candidates and #ac.snapshot.candidates==1
+        and ac.snapshot.candidates[1].evidence=="native-pin" and point(ac.snapshot.candidates[1],pin)
+        and oldOrigin and from and point(oldOrigin,from) and p.map==from.map and pin.map==from.map and stand.map==from.map
+        and prior.rawPlayerChart==from.map and d.rawPlayerChart==from.map
+        and ac.raw==from.map and bc.raw==from.map and ac.map==from.map and bc.map==from.map
+        and ac.world==bc.world and ac.side==bc.side and ac.guid==bc.guid and ac.D==bc.D
+        and ac.character==bc.character and ac.settings==bc.settings
+        and ac.chartReader==bc.chartReader and ac.positionReader==bc.positionReader and ac.bodyReader==bc.bodyReader
+        and ac.waypointRead==bc.waypointRead and ac.hasPin==bc.hasPin
+        and ac.terrainFactory==bc.terrainFactory and ac.terrainAtlas==bc.terrainAtlas
+        and ac.terrainBase==bc.terrainBase and ac.terrainHazards==bc.terrainHazards
+        and ac.terrainTiles==bc.terrainTiles and ac.terrainIndex==bc.terrainIndex
+        and a.caveProgress and b.caveProgress and finite(a.caveProgress.x) and finite(a.caveProgress.y) and finite(a.caveProgress.z)
+        and a.caveProgress.x==b.caveProgress.x and a.caveProgress.y==b.caveProgress.y and a.caveProgress.z==b.caveProgress.z
+        and d.minimapProjection and p.minimapAt and p.minimapScale==scale and p.xLimit==xlim and p.yLimit==ylim
+        and p.minimapMask==mask and (p.defaultRound==true)==(defaultRound==true)
+        and p.minimapRotating==d.rotating and p.minimapCosine==d.cosine and p.minimapSine==d.sine
+        and frame and (lines.used or 0)>0 and watchedSwitch.miniReady() and call(frame.IsShown,frame)==true) then return end
+    local m,host,art,pool=C_Map,Minimap,frame,lines
+    local epochRead=AT.GetSignedOverviewPinEpoch
+    local nativeRead=AT.GetSelectedUserWaypoint
+    local caveRead=AT.IsCavePathCurrent
+    local coreRead=AT.CaptureFixedLiftApproachInk
+    local snapshotRead=ac.snapshot.current
+    local core=call(coreRead,bc.transitKey,bc.transitJob,stand,pin)
+    if not ordinary(core) or type(core)~="function" or not ordinary(snapshotRead) or type(snapshotRead)~="function" then return end
+    local function identity()
+        return frame==art and lines==pool and Minimap==host and C_Map==m
+            and AT.GetSignedOverviewPinEpoch==epochRead and AT.GetSelectedUserWaypoint==nativeRead
+            and AT.IsCavePathCurrent==caveRead and AT.CaptureFixedLiftApproachInk==coreRead
+            and ac.snapshot.current==snapshotRead and AT.char==ac.character and AT.db==ac.settings
+            and ordinary(m) and m and m.GetUserWaypoint==ac.waypointRead and m.HasUserWaypoint==ac.hasPin
+            and m.GetBestMapForUnit==ac.chartReader and m.GetPlayerMapPosition==ac.positionReader and UnitPosition==ac.bodyReader
+            and scopeWaypoint and scopeQuest==-1 and selectionSource=="waypoint"
+            and (painted==p and currentPath==a or painted and painted.snapshot and painted.snapshot.path==b and currentPath==b)
+    end
+    local function current()
+        if not identity() or not watchedSwitch.miniReady() or call(art.IsShown,art)~=true then return false end
+        local owner,epoch=call(epochRead)
+        local target,third=call(nativeRead)
+        local id,source=call(AT.GetWalkingNavigationID)
+        if not (ordinary(owner) and rawequal(owner,pinOwner) and finite(epoch) and epoch==pinEpoch
+            and point(target,pin) and ordinary(third) and third==nil and call(ac.hasPin)==true
+            and finite(id) and id==-1 and ordinary(source) and source=="waypoint"
+            and call(snapshotRead)==true and call(core)==true and call(caveRead,b)==true and identity()) then return false end
+        local ok,x,y,z,w=pcall(ac.bodyReader,"player")
+        if not (ok and finite(x) and finite(y) and finite(z) and finite(w) and w==ac.world
+            and x==b.caveProgress.x and y==b.caveProgress.y and z==b.caveProgress.z
+            and call(ac.chartReader,"player")==from.map and identity()) then return false end
+        local rotating,uncertain=rotateEnabled()
+        if uncertain or not ordinary(rotating) or type(rotating)~="boolean" or rotating~=d.rotating then return false end
+        local heading=rotating and call(GetPlayerFacing) or (not rotating and 0)
+        local ss,xx,yy,mm,rr=minimapBounds(call(host.GetWidth,host),call(host.GetHeight,host),viewYards(false))
+        return finite(heading) and math.cos(heading)==d.cosine and math.sin(heading)==d.sine
+            and ss==scale and xx==xlim and yy==ylim and mm==mask and (rr==true)==(defaultRound==true)
+            and call(core)==true and call(caveRead,b)==true and identity()
+            and call(function()
+                local owner2,epoch2=call(epochRead)
+                local target2,open2=call(nativeRead)
+                return ordinary(owner2) and rawequal(owner2,pinOwner) and finite(epoch2) and epoch2==pinEpoch
+                    and point(target2,pin) and ordinary(open2) and open2==nil
+                    and call(ac.hasPin)==true and identity()
+            end)==true
+    end
+    if current() then return current end
+end
+
 local function holdPainted(quest,from)
     -- A double-blank projection was proven only for its exact active
     -- sample. Losing that proof is not permission to show stale pixels.
@@ -6572,6 +6701,10 @@ local function draw(diagnostic)
     local retain=correction and minimapScale and atomic.current(oldPaint,d,false)
     local detour=not retain and correction and minimapScale and atomic.detourCurrent(oldPaint,d,quest)
     if detour then retain=true end
+    local fixedLift=not retain and correction and minimapScale
+        and oldPaint.snapshot.path and oldPaint.snapshot.path.genericApproach==true and d.path.transitLeg==true
+        and atomic.fixedLiftReplacement(oldPaint,d,quest,pinOwner,pinEpoch,pinPoint,minimapScale,xLimit,yLimit,minimapMask,defaultRound)
+    if fixedLift then retain=true end
     -- A recovered dual-gap route may never reach ordinary drawing
     -- without an independently validated atomic visual transaction.
     if (d.dualGap or d.blankChart or d.ownerGap) and not retain then
@@ -6706,6 +6839,7 @@ local function draw(diagnostic)
     end
     if atomic.plan then
         local function valid()
+            if fixedLift then return call(fixedLift)==true end
             if detour then
                 if not atomic.detourCurrent(oldPaint,d,quest) then return false end
                 if d.path.caveLayered then return call(AT.IsCavePathCurrent,d.path)==true end

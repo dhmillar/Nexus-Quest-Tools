@@ -2957,6 +2957,24 @@ function AT.GetCaveQuestWalkingData(quest,source)
         nativeRead=C_QuestLog and C_QuestLog.GetNextWaypoint,nativeScoped=C_QuestLog and C_QuestLog.GetNextWaypointForMap,
         waypointRead=C_Map and C_Map.GetUserWaypoint,hasPin=C_Map and C_Map.HasUserWaypoint}
     stampTerrain(ctx)
+    if transit and quest==-1 and source=="waypoint" and transitKey and not active and not done
+        and #goals==1 and type(AT.TakeFixedLiftPreparedDryPath)=="function" then
+        local take=AT.TakeFixedLiftPreparedDryPath
+        local prepared=call(take,transitKey,transitJob,ctx.selected)
+        local nodes=type(prepared)=="function" and call(prepared,ctx)
+        if nodes and type(nodes)=="table" and #nodes>0 and not active and not done
+            and AT.TakeFixedLiftPreparedDryPath==take and owns(ctx) and targetCurrent(ctx)
+            and not active and not done then
+            ctx.nodes=nodes;ctx.approach=goals[1].approach;ctx.ordinary=false
+            done=ctx;failed=nil
+            local path=suffix(done,start,x,y,z)
+            if path and done==ctx and targetCurrent(ctx) and done==ctx then
+                approachReceipt=nil
+                return true,origin,path,ctx.selected,nil,raw
+            end
+            if done==ctx then done=nil end
+        end
+    end
     if same(done,ctx) then
         local path=targetCurrent(done) and suffix(done,start,x,y,z)
         if path then
@@ -3266,7 +3284,7 @@ local function costEndpoint(p,w,x,y)
     if not q or abs(q.x-p.x)>.00001 or abs(q.y-p.y)>.00001 or foreignCostChart(p.map) then return end
     return {point={map=p.map,x=p.x,y=p.y},world=w,x=x,y=y}
 end
-local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reverse,preferred)
+local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reverse,preferred,preparePath,strictPath)
     if not worldOK() or not pointOK(from) or type(targets)~="table"
         or type(callback)~="function" or not (C_Timer and C_Timer.After) then return end
     local maps=C_Map
@@ -3336,6 +3354,18 @@ local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reve
         start=snap(D,X,Y,Z,side..":"..tostring(AT.char)..":"..M)
     end
     if not start or not policy(start.x,start.y,start.x,start.y) then callback({});return end
+    local preparation=preparePath==true and not reverse and not preferred and w==1
+        and #targets<=8 and live==D and origin and origin.map==from.map
+        and finite(X) and finite(Y) and finite(Z) and Z~=0 and W==w
+        and abs(origin.x-from.x)<1e-7 and abs(origin.y-from.y)<1e-7
+        and call(maps.GetBestMapForUnit,"player")==from.map and bodyConcordant(w,X,Y,from.map,from.map)
+        and not start.r.cave and not start.r.blocked
+    local parents,parentCount,preparedTargets=preparation and {},0,preparation and {} or nil
+    local prepFactory,prepAtlas,prepBase,prepHazards,prepTiles,prepIndex
+    if preparation then
+        prepFactory,prepAtlas,prepBase,prepHazards=terrainSources(D)
+        prepTiles,prepIndex=D.tiles,D.index
+    end
     local pending,result,remaining={}, {},0
     local endpoints={}
     local receipt=connectivityReceipt(D,start)
@@ -3348,6 +3378,71 @@ local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reve
             if i~=I or j~=J then return false end
         end
         return true
+    end
+    local prepareCurrent,choosePrepared
+    if preparation then
+    prepareCurrent=function()
+        if not current() or not preparation or not providersCurrent(admittedProviders)
+            or not AT.NQTCaveWorlds or AT.NQTCaveWorlds[w]~=D or D.tiles~=prepTiles or D.index~=prepIndex then return false end
+        local f,a,b,h=terrainSources(D)
+        return f==prepFactory and a==prepAtlas and b==prepBase and h==prepHazards
+    end
+    local function materialize(chain)
+        if not prepareCurrent() or #chain<1 or #chain>512 then return end
+        local liveBase,livePolicy=call(prepFactory,w)
+        if type(liveBase)~="function" or type(livePolicy)~="function" then return end
+        D.baseReader,D.edgePolicy=liveBase,livePolicy
+        local nodes={}
+        for i,k in ipairs(chain) do
+            local l=k%64;local cell=floor(k/64);local j=cell%(D.ny*N);local x=floor(cell/(D.ny*N))
+            local n=node(D,x,j,l)
+            if not n or n.id~=k or n.r.blocked or n.r.cave then return end
+            local a=nodes[i-1]
+            if a then
+                local direction
+                for q=1,8 do if n.i-a.i==dx[q] and n.j-a.j==dy[q] then direction=q;break end end
+                if not direction then return end
+                local f,uncertain=edge(a.r,direction,n.layer)
+                local b,back=edge(n.r,opp[direction],a.layer)
+                -- Numeric cost evidence alone does not authorize a path.
+                -- Require the same exact reciprocal non-advisory dry edge
+                -- and current directional faction policy as the solver.
+                if not f or not b or uncertain or back or not livePolicy(a.x,a.y,n.x,n.y) then return end
+            end
+            nodes[i]={id=n.id,i=n.i,j=n.j,layer=n.layer,x=n.x,y=n.y,z=n.z,r=n.r,advisoryFromPrevious=false}
+        end
+        if prepareCurrent() then return nodes end
+    end
+    choosePrepared=function(index)
+        local history=parents;parents=nil
+        local endID=preparedTargets and preparedTargets[index];preparedTargets=nil
+        if not history or not finite(endID) or not finite(result[index]) or not endpointCurrent(endpoints[index])
+            or not receiptCurrent(D,receipt) or not prepareCurrent() then return end
+        local reversed,seen={},{}
+        local k=endID
+        while k and #reversed<512 and not seen[k] do
+            reversed[#reversed+1]=k;seen[k]=true
+            if k==start.id then break end
+            k=history[k]
+        end
+        if reversed[#reversed]~=start.id then return end
+        local chain={};for i=#reversed,1,-1 do chain[#chain+1]=reversed[i] end
+        -- Check the selected chain now and again on actual transit
+        -- publication; only IDs, not all speculative candidate geometry,
+        -- survive between those two exact current native receipts.
+        if not materialize(chain) then return end
+        local initialID,finalID=start.id,endID
+        local used=false
+        return function(ctx)
+            if used then return end;used=true
+            if not (ctx and ctx.quest==-1 and ctx.source=="waypoint" and ctx.transitKey
+                and ctx.D==D and ctx.world==w and ctx.raw==from.map and ctx.map==from.map
+                and ctx.start and ctx.start.id==initialID and #ctx.goals==1 and ctx.goals[1].node.id==finalID
+                and owns(ctx) and targetCurrent(ctx) and prepareCurrent()) then return end
+            local nodes=materialize(chain)
+            if nodes and owns(ctx) and targetCurrent(ctx) and prepareCurrent() then return nodes end
+        end
+    end
     end
     local function deliver()
         if not current() then return end
@@ -3363,7 +3458,9 @@ local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reve
         -- independently proven targets in this same query.
         for i in pairs(result) do if not endpointCurrent(endpoints[i]) then result[i]=nil end end
         if current() then
-            if providersCurrent(provedProviders) then callback(result) else callback({}) end
+            if providersCurrent(provedProviders) then
+                if parents and prepareCurrent() then callback(result,choosePrepared) else callback(result) end
+            else callback({}) end
         end
     end
     local lx,ly,lz,hx,hy,hz
@@ -3376,7 +3473,7 @@ local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reve
         elseif W==w then
             local n=sourceGoal(p,endpoint)
             if n and policy(n.x,n.y,n.x,n.y) then
-                if n.id==start.id then result[i]=0
+                if n.id==start.id then result[i]=0;if preparedTargets then preparedTargets[i]=start.id end
                 elseif separated(receipt,n) then result[i]=false
                 else
                     local g=pending[n.id]
@@ -3437,7 +3534,7 @@ local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reve
                 visits=visits+1
                 local g=pending[a.id]
                 if g then
-                    for _,i in ipairs(g.indices) do result[i]=e.g end
+                    for _,i in ipairs(g.indices) do result[i]=e.g;if preparedTargets then preparedTargets[i]=a.id end end
                     pending[a.id]=nil;remaining=remaining-1
                     if preferred then preferredFound=true end
                 end
@@ -3445,6 +3542,10 @@ local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reve
                 local function step(d,l)
                     local b=node(D,a.i+dx[d],a.j+dy[d],l)
                     if not b or not edge(b.r,opp[d],a.layer) then return end
+                    if preparation and strictPath==true then
+                        local f,u=edge(a.r,d,l);local g,v=edge(b.r,opp[d],a.layer)
+                        if not f or not g or u or v or a.r.cave or b.r.cave or a.r.blocked or b.r.blocked then return end
+                    end
                     -- Arrival queries start at the exact native destination
                     -- and traverse reciprocal graph edges backwards. Test
                     -- the *forward* stand-to-destination faction policy
@@ -3454,6 +3555,11 @@ local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reve
                     local cost=e.g+dist(a,b)
                     if not best[b.id] or cost<best[b.id] then
                         best[b.id]=cost
+                        if parents then
+                            if parents[b.id]==nil then parentCount=parentCount+1 end
+                            if parentCount>8192 then parents,preparedTargets=nil,nil
+                            else parents[b.id]=a.id end
+                        end
                         push(heap,{node=b,g=cost,f=cost+lower(b)})
                     end
                 end
@@ -3470,8 +3576,8 @@ local function requestTransitGroundCosts(from,targets,callback,stillCurrent,reve
     C_Timer.After(0,tick)
     return function()cancelled=true end
 end
-function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent)
-    return requestTransitGroundCosts(from,targets,callback,stillCurrent,false,false)
+function AT.RequestTransitGroundCosts(from,targets,callback,stillCurrent,preparePath,strictPath)
+    return requestTransitGroundCosts(from,targets,callback,stillCurrent,false,false,preparePath,strictPath)
 end
 -- One ranked reverse query proves the actual *forward* path cost from
 -- each possible local arrival stand to the unchanged native destination.

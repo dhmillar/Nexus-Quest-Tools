@@ -2705,6 +2705,10 @@ local function retireCompact(label,row)
     row.text:ClearAllPoints()
     captionHeight[row.text]=nil
     row.colorSource,row.restoreOwner,row.restorePending,row.restoreAt,row.heightRetry=nil,nil,nil,nil,nil
+    -- Retain only the prior owned RGBA in a pooled row, not the native
+    -- identity/frame receipt.  A new owner must be proved independently.
+    local color=row.greenReceipt
+    if color then row.greenReceipt={r=color.r,g=color.g,b=color.b,a=color.a} end
     freeLabels[#freeLabels+1]=row
     compactLabels[label]=nil
 end
@@ -2933,6 +2937,75 @@ local function captionOwned(row)
     local textParent,readText=captionMember(row.text,"GetParent")
     return readText and (textParent==nil or type(textParent)=="function" and safe(textParent,row.text)==row.frame)
 end
+-- The ordinary independent FontString created by NQT owns its color.
+-- Never set the color of a native/Plater label.  Record the old owned
+-- RGBA so an uncertain or recycled same-slot caption cannot inherit green.
+function npcHealth.ownedCaptionColor(row)
+    if not captionOwned(row) or not compactWritable(row.frame) or not compactWritable(row.text)
+        or safe(row.frame.GetParent,row.frame)~=UIParent or safe(row.text.GetParent,row.text)~=row.frame then return end
+    local getter,read=captionMember(row.text,"GetTextColor")
+    if not read or type(getter)~="function" then return end
+    local ok,r,g,b,a=pcall(getter,row.text)
+    local function component(v)return plain(v) and type(v)=="number" and v>=0 and v<=1 end
+    if ok and component(r) and component(g) and component(b) and component(a) then return r,g,b,a end
+end
+function npcHealth.writeCaptionColor(row,r,g,b,a)
+    local x,y,z,w=npcHealth.ownedCaptionColor(row)
+    if x==nil then return false end
+    if math.abs(x-r)<.001 and math.abs(y-g)<.001 and math.abs(z-b)<.001 and math.abs(w-a)<.001 then return true end
+    if not captionWrite(row.text,"SetTextColor",r,g,b,a) then return false end
+    x,y,z,w=npcHealth.ownedCaptionColor(row)
+    return x~=nil and math.abs(x-r)<.001 and math.abs(y-g)<.001 and math.abs(z-b)<.001 and math.abs(w-a)<.001
+end
+function npcHealth.returnCaptionColor(row)
+    local prior=row.greenReceipt
+    if not prior then return true end
+    if not npcHealth.writeCaptionColor(row,prior.r,prior.g,prior.b,prior.a) then return false end
+    if row.greenReceipt~=prior then return false end
+    row.greenReceipt=nil
+    return true
+end
+function npcHealth.tintCaption(label,row,proofs)
+    local owner=row.restoreOwner
+    local function current()
+        local e=owner and nameEntries[owner.token]
+        return e and e.plate==owner.plate and e.lastName==label and e.guid==owner.guid
+            and compactLabels[label]==row and row.restoreOwner==owner and nameLease[label]==owner
+            and not owner.releasing and safe(row.frame.IsShown,row.frame)==true
+    end
+    -- Reuse the positive identity receipt already sampled by the normal
+    -- health pass; never schedule a new scan or tint a title. Before a
+    -- changed owned color, reprove the exact current friendly Creature.
+    local prior=row.greenReceipt
+    if not current() then return end
+    if proofs[owner.token]~=owner.guid then
+        if prior and not npcHealth.returnCaptionColor(row) and current() then row.frame:Hide() end
+        return
+    end
+    local r,g,b,a=npcHealth.ownedCaptionColor(row)
+    if r==nil then return end
+    if math.abs(r-.20)<.001 and math.abs(g-1)<.001 and math.abs(b-.25)<.001 then return end
+    if prior and prior.owner==owner and prior.refused then return end
+    if not npcHealth.npc(owner.token,owner.plate,owner.guid) or not current() then return end
+    local receipt=prior or {r=r,g=g,b=b,a=a,owner=owner,label=label,token=owner.token,plate=owner.plate,guid=owner.guid,caption=row.caption}
+    row.greenReceipt=receipt
+    local painted=npcHealth.writeCaptionColor(row,.20,1,.25,a)
+    -- A native event can re-enter while the independently owned setter
+    -- runs.  Never restore or hide a different/reused caption, and never
+    -- write native stock to recover our color.
+    if not current() or row.greenReceipt~=receipt then return end
+    local stillFriendly=npcHealth.npc(owner.token,owner.plate,owner.guid)
+    if not current() or row.greenReceipt~=receipt then return end
+    if not painted or not stillFriendly then
+        local restored=npcHealth.returnCaptionColor(row)
+        if current() then
+            if not restored or not stillFriendly then row.frame:Hide()
+            elseif not painted then
+                receipt.refused=true;row.greenReceipt=receipt
+            end
+        end
+    end
+end
 local function captionVisible(row)
     for _,region in ipairs({row.frame,row.text})do
         local visible,read=captionMember(region,"IsVisible")
@@ -3083,11 +3156,24 @@ local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,gu
         end
         row.caption=caption
     end
-    if row.colorSource~=label and type(label.GetTextColor)=="function" then
-        local color,r,g,b=pcall(label.GetTextColor,label)
-        if color and plain(r) and plain(g) and plain(b) and type(r)=="number" and type(g)=="number" and type(b)=="number" then
-            row.text:SetTextColor(r,g,b)
-            row.colorSource=label
+    local green=row.greenReceipt
+    local sameGreen=green and green.label==label and green.token==token and green.plate==plate
+        and green.guid==guid and green.caption==caption
+    if row.colorSource~=label and not sameGreen then
+        -- A reused own caption must first return its previous pre-green
+        -- color, even if the new native label has no readable color.
+        -- This does not inspect or set the old/native label.
+        if row.greenReceipt and not npcHealth.returnCaptionColor(row) then
+            row.frame:Hide()
+            if not compactLabels[label] then row.text:ClearAllPoints();freeLabels[#freeLabels+1]=row end
+            return
+        end
+        if type(label.GetTextColor)=="function" then
+            local color,r,g,b=pcall(label.GetTextColor,label)
+            if color and plain(r) and plain(g) and plain(b) and type(r)=="number" and type(g)=="number" and type(b)=="number" then
+                row.text:SetTextColor(r,g,b)
+                row.colorSource=label
+            end
         end
     end
     if not captionShown(row) then
@@ -3396,7 +3482,7 @@ local function syncCompactNames()
     -- Native health-only styling does not depend on caption construction,
     -- vendor discovery or the vendor icon setting when Friendly Names
     -- remains selected. Continue to reject unknown native ownership.
-    local exactHealthByToken,rootReadableByToken={},{}
+    local exactHealthByToken,rootReadableByToken,friendlyColorProofs={},{},{}
     if compactActive() or npcHealth.active() then
         local nativeScan=type(AT.NQTObserveStockClear)=="function" and plain(NamePlateDriverFrame)
             and type(NamePlateDriverFrame)=="table"
@@ -3405,7 +3491,7 @@ local function syncCompactNames()
             rootReadableByToken[token]=allowed==true
             if allowed then
                 local guid=safe(UnitGUID,token)
-                if npcHealth.npc(token,e.plate,guid) then e.guid=guid end
+                if npcHealth.npc(token,e.plate,guid) then e.guid=guid;friendlyColorProofs[token]=guid end
                 exactHealthByToken[token]=npcHealth.scan(e.plate,token,guid,healthSeen)
             else exactHealthByToken[token]=true end
         end
@@ -3571,6 +3657,13 @@ local function syncCompactNames()
         if not duplicates[label] or seen[label] then releaseDuplicate(label) end
     end
     for label in pairs(duplicates) do if not seen[label] and not compactLabels[label] then muteDuplicate(label) end end
+    -- Once all existing stock work is complete, color only the live
+    -- independently drawn main NPC name. Titles/fallback/third-party
+    -- regions and native alpha/anchor leases remain unchanged.
+    for label in pairs(seen)do
+        local row=compactLabels[label]
+        if row then npcHealth.tintCaption(label,row,friendlyColorProofs) end
+    end
 end
 
 -- Stable compact captions already have their native metadata and exact

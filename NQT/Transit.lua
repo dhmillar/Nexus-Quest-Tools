@@ -4041,7 +4041,7 @@ end
 local function clearPopup(s)
     if s then s.suspendedVisual,s.displayInkOnly,s.displayInkConfirmed=nil,nil,nil end
     if s and (s.popup or s.popupPublished) then
-        s.popup=nil;s.popupStamp=nil;s.popupPublished=nil
+        s.popup=nil;s.popupStamp=nil;s.popupPublished=nil;s.unprovedPopup=nil
         safe(AT.UpdateTransitPopup,nil,s.jobID)
     end
 end
@@ -4317,7 +4317,7 @@ local function publish(s,position,remainingWalkYards)
         if s.result.departureOnly then payload.etaSeconds=nil end
     end
     local stamp=stage..":"..later.edgeKey..":"..tostring(d and math.floor(d/5) or -1)..":"..tostring(eta and math.floor(eta) or -1)
-    s.popup=payload
+    s.popup=payload;s.unprovedPopup=nil
     if s.popupStamp~=stamp then
         s.popupStamp=stamp
         safe(AT.HidePinnedFerryCard)
@@ -5131,28 +5131,33 @@ local function publicTransferVicinity(s,g,done)
         end
     end
     if #options==0 then done();return end
-    local function costs(provider,from,targets,callback)
+    local prepareRead=s.request.prepareFixedLiftDry
+    local prepare=sameChart and kind=="lift" and s.nativeGround and type(prepareRead)=="function" and safe(prepareRead)==true
+    local function costs(provider,from,targets,callback,preparePath,strictPath)
         local replied=false
-        local function reply(rows)
+        local function reply(rows,prepared)
             if replied then return end
             replied=true;s.cancelWalk=nil
             if not sameOwner(s) then stop(s,"stale",false);return end
             schedule(function()
-                if current() then callback(rows or {}) else unavailable() end
+                if current() then callback(rows or {},prepared) else unavailable() end
             end)
         end
-        local ok,cancel=pcall(provider,copyPoint(from),targets,reply,function()return sameOwner(s)end)
+        local ok,cancel
+        local guard=function()return sameOwner(s)end
+        if preparePath then ok,cancel=pcall(provider,copyPoint(from),targets,reply,guard,true,strictPath==true)
+        else ok,cancel=pcall(provider,copyPoint(from),targets,reply,guard) end
         if not ok then reply({})
         elseif not replied then
             if type(cancel)=="function" then s.cancelWalk=cancel else reply({}) end
         end
     end
-    costs(s.walkCost,origin,boards,function(rows)
+    costs(s.walkCost,origin,boards,function(rows,prepared)
         local proven,arrival={},{}
         for i,v in ipairs(options) do
             local cost=field(rows,i)
             if num(cost) and cost>=0 and cost<=2000 then
-                v.yards=cost;proven[#proven+1]=v;arrival[#arrival+1]=v.b
+                v.yards=cost;if prepare then v.preparedIndex=i end;proven[#proven+1]=v;arrival[#arrival+1]=v.b
             end
         end
         if #proven==0 then done();return end
@@ -5171,13 +5176,17 @@ local function publicTransferVicinity(s,g,done)
             if not live then unavailable();return end
             if not chosen or not sameDry(actualOrigin,dry(origin,sameChart))
                 or not sameDry(actualGoal,dry(goalPoint,sameChart)) then done();return end
+            local function finalize(yards,witness,provedLive)
+            local live=provedLive or current()
+            if not live then unavailable();return end
             local a,b,key=pair(chosen.row)
-            -- Captured data record, exact source identity and native typed
-            -- dry coordinates must still match immediately at publication.
+            -- Preserve the original numeric stand/direction selection.
+            -- A privately prepared strict alternate can change only the
+            -- exact source-certified walk length to that same stand.
             local present=false
             for i=1,#pairs do if field(pairs,i)==chosen.row then present=true;break end end
             if not present or key~=chosen.key or not sameDry(a,chosen.a) or not sameDry(b,chosen.b) then done();return end
-            local yards=chosen.yards
+            if type(witness)=="function" then s.fixedDryPrepared=witness end
             s.fixedTransferSourceCurrent=function()
                 return publicTransferSourceCurrent(src) and sameChartSourcesCurrent() and AT.GetTransitTaxiDryStand==resolve
                     and AT.RequestTransitGroundCosts==s.walkCost and AT.RequestTransitArrivalCosts==reverse
@@ -5193,8 +5202,27 @@ local function publicTransferVicinity(s,g,done)
                 groundSeconds=false,sameWorldDisconnected=true}
             s.legIndex=1;s.phase="boarding";s.delivered=true
             publish(s,live);safe(s.callback,s.result)
+            end
+            if not prepare then finalize(chosen.yards,nil,live);return end
+            local canPrepare=safe(prepareRead)==true
+            local witness=canPrepare and type(prepared)=="function" and safe(prepared,chosen.preparedIndex)
+            if not current() then unavailable();return end
+            if type(witness)=="function" then finalize(chosen.yards,witness);return end
+            if not canPrepare then finalize(chosen.yards);return end
+            -- The faster numeric chain may include an advisory edge.
+            -- Verify one bounded strict alternate to the SAME selected
+            -- stand before promotion, instead of running a second visible
+            -- route job after retirement. If it cannot be proven, retain
+            -- the original ordinary authority/invalidation lifecycle.
+            costs(s.walkCost,live,{chosen.a},function(strictRows,choose)
+                local yards=field(strictRows,1)
+                local path=num(yards) and yards>=0 and yards<=2000 and safe(prepareRead)==true
+                    and type(choose)=="function" and safe(choose,1)
+                if not current() then unavailable();return end
+                if type(path)=="function" then finalize(yards,path) else finalize(chosen.yards) end
+            end,true,true)
         end)
-    end)
+    end,prepare)
 end
 
 local function finish(s,g,best,parents,unknown,ground)
@@ -5435,6 +5463,7 @@ function AT.RequestTransitJourney(request,callback)
     local r={origin=copyPoint(request.origin),goal=copyPoint(request.goal),isCurrent=request.isCurrent,
         onReplan=request.onReplan,onSkip=request.onSkip,onFocus=request.onFocus,
         onPendingRetired=request.onPendingRetired,
+        prepareFixedLiftDry=type(request.prepareFixedLiftDry)=="function" and request.prepareFixedLiftDry or nil,
         adjacentTransfer=request.adjacentTransfer==true and type(request.isCurrent)=="function"
             and actualAdjacentOrigin(request.origin)}
     if not admitting(admission) then return rejectAdmission(admission) end
@@ -5473,6 +5502,30 @@ function AT.RequestTransitJourney(request,callback)
     else buildGraph(s,function(g) solve(s,g) end) end
     if lastJob~=s.jobID then return nil,"stale" end
     return function() if active==s then stop(s,"cancelled",false) end end
+end
+-- A read-only leg observation may reject the current fixed-lift owner
+-- before the coordinator can run its ordinary journey update. Withdraw
+-- only this exact old UI receipt; preserve the private planner/leg state.
+function AT.SuspendUnprovedSameChartLiftPopup(routeKey,jobID)
+    local s=active
+    local r=s and s.result
+    local p=s and s.popup
+    if not (s and s.routeKey==routeKey and s.jobID==jobID and r and r.fixedTransferVicinity==true
+        and r.sameChartLift==true and r.liftVicinity==true and r.approachOnly==true
+        and s.legIndex==1 and not s.armed and p and p.kind=="lift" and p.stage=="approach"
+        and p.routeKey==routeKey and p.jobID==jobID and not s.suspendedVisual and not s.displayInkOnly) then return false end
+    if s.unprovedPopup==p then return false end
+    if sameOwner(s) or active~=s or s.cancelled or s.result~=r or s.popup~=p
+        or s.legIndex~=1 or s.armed or s.suspendedVisual or s.displayInkOnly
+        or s.unprovedPopup==p then return false end
+    local hide=AT.SuspendTransitPopup
+    if not ordinary(hide) or type(hide)~="function" then return false end
+    s.unprovedPopup=p
+    local hidden=safe(hide,routeKey,jobID,p.legKey)
+    -- A later ordinary current publish can restore this exact payload.
+    -- A nested newer owner or publication wins instead of the old stamp.
+    if active==s and s.result==r and s.popup==p then s.popupStamp=nil end
+    return ordinary(hidden) and hidden==true or false
 end
 function AT.GetActiveTransitPopup()
     local s=active
@@ -5529,6 +5582,22 @@ function AT.CaptureFixedLiftApproachInk(routeKey,jobID,stand,pin)
         return s.displayInkConfirmed
     end
     return current,mute
+end
+-- Only the currently committed, unarmed same-chart signed lift may
+-- consume its own already verified private outbound source chain once.
+function AT.TakeFixedLiftPreparedDryPath(routeKey,jobID,stand)
+    local s=active
+    local r=s and s.result
+    local legs=r and r.legs
+    local walk=legs and legs[1]
+    local witness=s and s.fixedDryPrepared
+    if not (s and s.routeKey==routeKey and s.jobID==jobID and r and r.sameChartLift==true
+        and r.fixedTransferVicinity==true and r.liftVicinity==true and r.approachOnly==true
+        and s.legIndex==1 and not s.armed and not s.suspendedVisual and walk and walk.kind=="walk"
+        and samePoint(walk.to,stand) and type(witness)=="function"
+        and sameOwner(s) and active==s and s.fixedDryPrepared==witness and s.result==r) then return end
+    s.fixedDryPrepared=nil
+    return witness
 end
 function AT.GetTransitWalkingGoal(routeKey,jobID)
     local s=active

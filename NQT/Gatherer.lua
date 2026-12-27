@@ -2655,7 +2655,20 @@ function AT.InitGatherer()
         if event=="PLAYER_SOFT_INTERACT_CHANGED" and enabled() and inWorld and not lueurLoaded() then
             syncUpdate(true,false)
         end
-        if event=="CVAR_UPDATE" then
+        if event=="UPDATE_MOUSEOVER_UNIT" then
+            -- Native mouseover changes can be the only focus event after
+            -- the owned update script was lost. Healthy watchers already
+            -- sample hover; do not add per-hover native object scans.
+            if enabled() and inWorld and not updateReceipt(true)
+                and not sessionPaused and not lueurLoaded() and not hasInputStyle(1)
+                and read(UnitIsGameObject,"mouseover")==true and read(UnitIsInInteractRange,"mouseover")==true
+                and hasGatheringInterest() then
+                local p=plateFor("mouseover")
+                if p and method(p,"IsProtected")==false and plateAccess(p,true)
+                    and directBinding("mouseover",p) and syncUpdate(true,false) then evaluate() end
+            end
+            return
+        elseif event=="CVAR_UPDATE" then
             if not changing and inWorld then observeNativeChoices(unit) end
             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
             return
@@ -2731,6 +2744,6 @@ function AT.InitGatherer()
         end
         if enabled() and not sessionPaused then evaluate() else hide() end
     end)
-    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","INPUT_DEVICE_INTERFACE_TRANSITION","CVAR_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED"}) do pcall(watch.RegisterEvent,watch,event) end
+    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","UPDATE_MOUSEOVER_UNIT","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","INPUT_DEVICE_INTERFACE_TRANSITION","CVAR_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED"}) do pcall(watch.RegisterEvent,watch,event) end
     AT.RefreshGatherer()
 end

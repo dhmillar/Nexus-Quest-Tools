@@ -142,6 +142,13 @@ local function retire(epoch,clearWitness)
     if ownerEpoch~=nextEpoch then return end
     return nextEpoch
 end
+local function liftReadinessCandidate(s,id,source)
+    local arrival=AT.RequestTransitArrivalCosts
+    return s and s==active and s.id==id and s.source==source and id==-1 and source=="waypoint"
+        and s.evaluated==true and not s.recommended and not s.arrived and not s.sameChartLiftWake
+        and s.missingArrivalAtRequest==true and clean(arrival) and type(arrival)=="function"
+        and s.readinessObservedProvider==nil and arrival or nil
+end
 function AT.GetIntegratedTransitGoal(id,source)
     local s=active
     if not s or id~=s.id or source~=s.source or not s.recommended or not activeOwner(s,false) then return end
@@ -363,7 +370,12 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards,fixedWa
             epoch=retire(epoch);if not epoch then return end;s=nil
         end
     end
-    if s then return end
+    if s then
+        if liftReadinessCandidate(s,id,source) and type(AT.WakeVerifiedSameChartLift)=="function" then
+            call(AT.WakeVerifiedSameChartLift,id,source,status,false,walkYards)
+        end
+        return
+    end
     if call(UnitOnTaxi,"player")==true or call(IsSwimming)==true or call(IsFlying)==true or call(UnitInVehicle,"player")==true then return end
     if ownerEpoch~=epoch then return end
     local fixed=source=="waypoint" and id==-1 and fixedWake and fixedWake.epoch==epoch
@@ -384,6 +396,9 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards,fixedWa
     local key=table.concat({tostring(id),source,which,tostring(goal.map),tostring(goal.x),tostring(goal.y),tostring(pinKey or "")},":")
     s=owner;s.origin=p;s.goal=goal;s.guard=guard;s.pinKey=pinKey;s.key=key;s.job=sequence;s.authority=authority;s.discovery=discovery
     s.sameChartLiftWake=fixed==true or nil
+    local arrival=AT.RequestTransitArrivalCosts
+    s.missingArrivalAtRequest=id==-1 and source=="waypoint" and p.map==goal.map
+        and clean(arrival) and arrival==nil or nil
     active=s;ownerEpoch=ownerEpoch+1
     local function current() return activeOwner(s,true) end
     local function skip() if active==s then retire(ownerEpoch) end end
@@ -407,6 +422,7 @@ function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards,fixedWa
     end
     local request={routeKey=key,jobID=sequence,origin=p,goal=goal,isCurrent=current,
         onSkip=skip,onReplan=replan,onPendingRetired=pendingRetired,
+        prepareFixedLiftDry=fixed and fixedWake.prepare or nil,
         -- Broader nearby chart matching requires the exact current native
         -- objective or guarded native/OpenMap pin, not a recorded fallback
         -- or an unverified hypothetical destination.
@@ -455,36 +471,64 @@ function AT.WakeVerifiedSameChartLift(id,source,status,generic,remaining)
         end
         return false
     end
-    -- No duplicate request over an already current evaluated or pending
-    -- journey. The normal coordinator owns its remaining lifecycle.
-    if existing then return false end
+    -- Only an actual prior ordinary-missing arrival provider becoming
+    -- positive can retire an evaluated negative. A pending, recommended,
+    -- arrived, ordinary computed negative or same-provider retry cannot.
+    local recoveredArrival=liftReadinessCandidate(existing,id,source)
+    if existing and not recoveredArrival then return false end
     local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
     if not finite(map) or call(AT.HasPublicSameChartLiftMap,map)~=true then return false end
     local owner=scope(id,source,"pin")
     local nav,kind=call(AT.GetWalkingNavigationID)
     local p=position()
     local goal,guard,key,authority=resolve(id,source,"pin")
-    if ownerEpoch~=epoch or active~=nil or not owner or nav~=id or kind~=source
+    if ownerEpoch~=epoch or active~=existing or not owner or nav~=id or kind~=source
         or not p or not goal or p.map~=map or goal.map~=map or authority~="pin" or type(guard)~="function" then return false end
+    if recoveredArrival then
+        if not (activeOwner(existing,true) and active==existing and ownerEpoch==epoch
+            and sameScope(existing,owner) and same(existing.origin,p) and same(existing.goal,goal)
+            and existing.pinKey==key and call(guard)==true
+            and AT.RequestTransitArrivalCosts==recoveredArrival
+            and call(AT.IsFixedTransitSourceReady,"lift")==true
+            and active==existing and ownerEpoch==epoch and AT.RequestTransitArrivalCosts==recoveredArrival) then return false end
+        -- This one genuine provider-ready observation cannot be retried
+        -- simply because the same verified component comparison is negative.
+        existing.readinessObservedProvider=recoveredArrival
+    end
     local probe=lastLiftProbe
     local now=call(GetTime)
-    if probe and probe.epoch==epoch and sameScope(probe.owner,owner)
+    if not recoveredArrival and probe and probe.epoch==epoch and sameScope(probe.owner,owner)
         and same(probe.origin,p) and same(probe.goal,goal) and probe.key==key
         and finite(now) and now>=probe.at and now-probe.at<1.25 then return false end
     if finite(now) then lastLiftProbe={epoch=epoch,owner=owner,origin=p,goal=goal,key=key,at=now} end
     local reader=AT.HasVerifiedSameChartPublicLift
     if type(reader)~="function" or call(reader,p,goal)~=true then return false end
+    if recoveredArrival then
+        local q,k=call(AT.GetWalkingNavigationID)
+        local live=position()
+        if not (ownerEpoch==epoch and active==existing and existing.readinessObservedProvider==recoveredArrival
+            and AT.RequestTransitArrivalCosts==recoveredArrival and q==id and k==source
+            and scope(id,source,"pin",owner)~=nil and same(live,p) and call(guard)==true
+            and AT.HasVerifiedSameChartPublicLift==reader and call(AT.IsFixedTransitSourceReady,"lift")==true
+            and ownerEpoch==epoch and active==existing and AT.RequestTransitArrivalCosts==recoveredArrival) then return false end
+        local retired=retire(epoch)
+        if not retired or active~=nil or AT.RequestTransitArrivalCosts~=recoveredArrival then return false end
+        epoch=retired
+    end
     local function current()
         local q,s=call(AT.GetWalkingNavigationID)
         local live=position()
         return ownerEpoch==epoch and active==nil and q==id and s==source
             and scope(id,source,"pin",owner)~=nil and same(live,p) and call(guard)==true
             and AT.HasVerifiedSameChartPublicLift==reader and call(AT.IsFixedTransitSourceReady,"lift")==true
+            and (not recoveredArrival or AT.RequestTransitArrivalCosts==recoveredArrival)
             and ownerEpoch==epoch and active==nil
     end
     if not current() then return false end
+    local prepare=generic==true and call(AT.CaptureGenericNativePinInkForLift,id,source)
+    if type(prepare)=="function" and not current() then return false end
     AT.UpdateIntegratedTransit(id,source,remaining,status,nil,
-        {epoch=epoch,owner=owner,origin=p,goal=goal,key=key,current=current})
+        {epoch=epoch,owner=owner,origin=p,goal=goal,key=key,current=current,prepare=type(prepare)=="function" and prepare or nil})
     local accepted=active~=nil and active.sameChartLiftWake==true and active.id==id and active.source==source
     return accepted or false,accepted and (not active.evaluated or active.recommended==true) or false
 end
@@ -494,6 +538,10 @@ end
 -- no new timer, path solve, or general transit census.
 function AT.PollVerifiedSameChartLift(id,source,status,remaining)
     local s=active
+    if liftReadinessCandidate(s,id,source) then
+        local generic=type(call(AT.CaptureGenericNativePinInkForLift,id,source))=="function"
+        return AT.WakeVerifiedSameChartLift(id,source,status,generic,remaining)
+    end
     if not s or not s.recommended or not s.fixedSameChartLift or s.fixedTransferKind~="lift"
         or id~=-1 or source~="waypoint" or s.id~=id or s.source~=source then return false end
     local near=finite(remaining) and remaining>=0 and remaining<=6
@@ -504,7 +552,12 @@ function AT.PollVerifiedSameChartLift(id,source,status,remaining)
     local epoch=ownerEpoch
     if not activeOwner(s,false,true) or ownerEpoch~=epoch or active~=s then return false end
     local leg=call(AT.GetTransitLegState,s.key,s.job)
-    if not leg or (leg.kind~="lift" and leg.kind~="walk") or ownerEpoch~=epoch or active~=s then return false end
+    if ownerEpoch~=epoch or active~=s then return false end
+    if not leg then
+        call(AT.SuspendUnprovedSameChartLiftPopup,s.key,s.job)
+        return false
+    end
+    if leg.kind~="lift" and leg.kind~="walk" then return false end
     s.liftObservedAt=now
     AT.UpdateIntegratedTransit(id,source,remaining,status,nil)
     return true

@@ -6850,11 +6850,12 @@ local zoneCompletionOwner,zoneCompletionGUID
 -- Forever clients can expose both the modern ID list and the older
 -- quest-ID keyed completion table. Positive history from either wins
 -- over a stale negative result from a per-quest API.
-local function completedQuestIDs(exactNativeParent,introIDs,introPaid)
+local function completedQuestIDs(exactNativeParent,introIDs,introPaid,wantDisplayNative)
     local lookup={}
     local native=safe(Q and Q.GetAllCompletedQuestIDs)
     local exactNativePaid
     local nativeComplete=type(native)=="table"
+    local nativeDisplay=wantDisplayNative and {} or nil
     if nativeComplete then
         local count,last,keyed=0,0,false
         for k,v in pairs(native) do
@@ -6864,11 +6865,12 @@ local function completedQuestIDs(exactNativeParent,introIDs,introPaid)
                 count=count+1
                 if k>last then last=k end
                 lookup[v]=true
+                if nativeDisplay then nativeDisplay[v]=true end
                 if v==exactNativeParent then exactNativePaid=true end
                 if introIDs and introIDs[v] then introPaid[v]=true end
             elseif index and plain(v) and type(v)=="boolean" then
                 keyed=true
-                if v then lookup[k]=true end
+                if v then lookup[k]=true;if nativeDisplay then nativeDisplay[k]=true end end
             else nativeComplete=false end
         end
         -- Keep positives from broken packets. Only a dense ID list or
@@ -6892,7 +6894,7 @@ local function completedQuestIDs(exactNativeParent,introIDs,introPaid)
     if type(returned)=="table" and returned~=legacy and addLegacy(returned) then legacyComplete=true end
     -- Individual validated positives survive a partial or unreadable result.
     -- Unless at least one whole packet was readable, omissions stay unknown.
-    return lookup,nativeComplete or legacyComplete,exactNativePaid
+    return lookup,nativeComplete or legacyComplete,exactNativePaid,nativeComplete and nativeDisplay or nil
 end
 local completionOwner,completionGUID,completionWitnesses
 local newGossipOffer
@@ -9249,6 +9251,106 @@ function AT.ReadLevelGuideRepeatPhase(f,q)
     if value==nil then return nil,true end
     return nil,false
 end
+-- Historical completion remains authoritative for XP, ranks and prerequisites.
+-- This witness only permits a currently held ordinary outdoor log row to be
+-- inspected. Native QuestInfo (71619) does not contain isComplete/isFailed.
+function AT.CaptureLevelGuideHeldHistorySources()
+    if not plain(Q) or type(Q)~="table" or Q~=C_QuestLog or not plain(M) or type(M)~="table" or M~=C_Map then return end
+    local providers={count=Q.GetNumQuestLogEntries,index=Q.GetLogIndexForQuestID,info=Q.GetInfo,held=Q.IsOnQuest,
+        repeatable=Q.IsRepeatableQuest,replay=Q.IsQuestReplayable,failed=Q.IsFailed,
+        disabled=Q.IsQuestDisabledForSession,ready=Q.ReadyForTurnIn,map=M.GetBestMapForUnit,
+        guid=UnitGUID,faction=UnitFactionGroup,race=UnitRace,class=UnitClass,level=UnitLevel,build=GetBuildInfo,
+        inInstance=IsInInstance}
+    for _,f in pairs(providers) do if not plain(f) or type(f)~="function" then return end end
+    if not (providers.count and providers.index and providers.info and providers.held and providers.repeatable and providers.replay
+        and providers.failed and providers.disabled and providers.ready and providers.map and providers.guid
+        and providers.faction and providers.race and providers.class and providers.level and providers.build and providers.inInstance) then return end
+    return providers
+end
+function AT.ReadLevelGuideHeldHistoryDisplay(q,d,witness,owner,guid,faction,race,class,level,chart,settings,providers)
+    if not (plain(owner) and type(owner)=="table" and plain(settings) and type(settings)=="table"
+        and plain(witness) and type(witness)=="table" and plain(d) and type(d)=="table"
+        and validName(guid) and guid:match("^Player%-%d+%-%x+$")
+        and (faction=="Alliance" or faction=="Horde") and positive(race) and positive(class)
+        and positive(chart) and chart%1==0 and positive(level) and level%1==0
+        and witness.title==d[9] and witness.level==d[2] and positive(witness.index) and witness.index<=512
+        and positive(witness.count) and witness.count<=512 and witness.index<=witness.count
+        and plain(Q) and type(Q)=="table" and Q==C_QuestLog
+        and plain(M) and type(M)=="table" and M==C_Map) then return end
+    if not plain(providers) or type(providers)~="table" then return end
+    local function ordinaryField(t,k)
+        if not plain(t) or type(t)~="table" then return false end
+        local ok,v=pcall(function()return t[k]end)
+        if not ok or not plain(v) then return false end
+        return true,v
+    end
+    local function noPayment()
+        local okay,ledger=ordinaryField(owner,"levelGuideTurnIns")
+        if not okay then return false end
+        if ledger~=nil then
+            local valid,value=ordinaryField(ledger,q)
+            if not valid or value~=nil and value~=false then return false end
+        end
+        local known,earned=ordinaryField(owner,"levelGuideSearchEarned")
+        if not known then return false end
+        if earned~=nil then
+            local valid,book=ordinaryField(earned,"byQuest")
+            if not valid then return false end
+            local knownEntry,entry=ordinaryField(book,q)
+            if not knownEntry or entry~=nil then return false end
+        end
+        return true
+    end
+    local function current()
+        return plain(AT.char) and plain(AT.db) and rawequal(AT.char,owner) and rawequal(AT.db,settings)
+            and plain(C_QuestLog) and rawequal(C_QuestLog,Q) and plain(C_Map) and rawequal(C_Map,M)
+            and plain(Q.GetNumQuestLogEntries) and rawequal(Q.GetNumQuestLogEntries,providers.count)
+            and plain(Q.GetLogIndexForQuestID) and rawequal(Q.GetLogIndexForQuestID,providers.index)
+            and plain(Q.GetInfo) and rawequal(Q.GetInfo,providers.info)
+            and plain(Q.IsOnQuest) and rawequal(Q.IsOnQuest,providers.held)
+            and plain(Q.IsRepeatableQuest) and rawequal(Q.IsRepeatableQuest,providers.repeatable)
+            and plain(Q.IsQuestReplayable) and rawequal(Q.IsQuestReplayable,providers.replay)
+            and plain(Q.IsFailed) and rawequal(Q.IsFailed,providers.failed)
+            and plain(Q.IsQuestDisabledForSession) and rawequal(Q.IsQuestDisabledForSession,providers.disabled)
+            and plain(Q.ReadyForTurnIn) and rawequal(Q.ReadyForTurnIn,providers.ready)
+            and plain(M.GetBestMapForUnit) and rawequal(M.GetBestMapForUnit,providers.map)
+            and plain(UnitGUID) and rawequal(UnitGUID,providers.guid)
+            and plain(UnitFactionGroup) and rawequal(UnitFactionGroup,providers.faction)
+            and plain(UnitRace) and rawequal(UnitRace,providers.race)
+            and plain(UnitClass) and rawequal(UnitClass,providers.class)
+            and plain(UnitLevel) and rawequal(UnitLevel,providers.level)
+            and plain(GetBuildInfo) and rawequal(GetBuildInfo,providers.build)
+            and plain(IsInInstance) and rawequal(IsInInstance,providers.inInstance)
+    end
+    local function identity()
+        local version,build=safe(providers.build)
+        local _,_,nativeRace=safe(providers.race,"player")
+        local _,_,nativeClass=safe(providers.class,"player")
+        return current() and version=="1.60.1" and (build==71619 or build=="71619")
+            and safe(providers.guid,"player")==guid and safe(providers.faction,"player")==faction
+            and nativeRace==race and nativeClass==class and safe(providers.level,"player")==level
+            and safe(providers.map,"player")==chart and safe(providers.inInstance)==false
+            and noPayment() and current()
+    end
+    local function exactHeld()
+        if not identity() or safe(providers.count)~=witness.count or not current()
+            or safe(providers.index,q)~=witness.index or not current() then return false end
+        local row=safe(providers.info,witness.index)
+        for key,wanted in pairs({questID=q,questLogIndex=witness.index,title=witness.title,level=witness.level,
+            isHeader=false,isHidden=false,isTask=false}) do
+            local known,value=ordinaryField(row,key)
+            if not known or value~=wanted or not current() then return false end
+        end
+        return safe(providers.held,q)==true and current()
+            and safe(providers.repeatable,q)==false and current() and safe(providers.replay,q)==false and current()
+            and safe(providers.failed,q)==false and current() and safe(providers.disabled,q)==false and current()
+            and identity()
+    end
+    if not exactHeld() then return end
+    local ready=safe(providers.ready,q)
+    if not exactHeld() then return end
+    return true,ready==true
+end
 local WATER_POUCH_REPEAT=1878
 -- Exact Pix Xizzix weekly IDs, not a blanket exception for repeatables.
 local pixDungeonWeekly={[96075]=true,[96076]=true,[96087]=true,[96088]=true}
@@ -10708,7 +10810,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local faction=safe(UnitFactionGroup,"player")
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2 or -1
     local pickupOwner,pickupGUID=AT.char,side>0 and level==reported and safe(UnitGUID,"player")
-    local fieldPoints={}
+    local fieldPoints={historyDisplaySettings=AT.db}
     -- An arrival can supply a valid level before the faction or player ID.
     -- Remember only the known fields, never a substitute offer identity.
     if not playerLevel and type(pickupOwner)=="table"
@@ -10820,7 +10922,8 @@ function AT.BuildLevelGuide(playerLevel,size)
             and field(field(documentedChains,step[1]),2)==nil then fieldPoints.objectStep=step end
     end
     local completed,historyLoaded
-    completed,historyLoaded,fieldPoints.objectParentPaid=completedQuestIDs(field(fieldPoints.objectStep,2))
+    completed,historyLoaded,fieldPoints.objectParentPaid,fieldPoints.historyDisplayNative=completedQuestIDs(
+        field(fieldPoints.objectStep,2),nil,nil,fieldPoints.currentContactBuild71619)
     if not fieldPoints.objectParentPaid then fieldPoints.objectStep=nil end
     fieldPoints.hasBulkReceipt=next(completed)~=nil or nil
     local observedStarts,gossipOffers,blockedStarts={},{},{}
@@ -11508,7 +11611,12 @@ function AT.BuildLevelGuide(playerLevel,size)
             end
         end
     end
+    if fieldPoints.currentContactBuild71619 and historyLoaded then
+        fieldPoints.historyDisplaySources=AT.CaptureLevelGuideHeldHistorySources()
+    end
     local maxEntries=safe(Q and Q.GetNumQuestLogEntries)
+    fieldPoints.historyDisplayLogComplete=fieldPoints.historyDisplaySources~=nil and positive(maxEntries)
+        and maxEntries%1==0 and maxEntries<=512
     if not number(maxEntries) then maxEntries=safe(_G.GetNumQuestLogEntries) end
     local accepted=characterAcceptances()
     local hiddenQuestIDs={}
@@ -11517,6 +11625,12 @@ function AT.BuildLevelGuide(playerLevel,size)
     if positive(maxEntries) then
         for i=1,min(512,maxEntries) do
             local v=safe(Q and Q.GetInfo,i);local q=field(v,"questID")
+            if fieldPoints.historyDisplayLogComplete then
+                local header=field(v,"isHeader")
+                if type(header)~="boolean" or header==false and not (positive(q) and q%1==0) then
+                    fieldPoints.historyDisplayLogComplete=false
+                end
+            end
             if v==nil and type(Q and Q.GetInfo)=="function" then fieldPoints.dungeonBrowseLogHole=true end
             if positive(q) and AT.levelGuideBrowseRepeat.accepted[q] then
                 local repeatRows=fieldPoints.currentDungeonRepeatRows or {}
@@ -11548,7 +11662,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                 if header==false and hidden==false and field(v,"isTask")==false
                     and validName(title) and questLevel and q==floor(q) then
                     fieldPoints.heldRewardIdentity=fieldPoints.heldRewardIdentity or {}
-                    fieldPoints.heldRewardIdentity[q]={title=title,level=questLevel}
+                    fieldPoints.heldRewardIdentity[q]={title=title,level=questLevel,index=i,count=maxEntries}
                 end
                 if q==2991 and fieldPoints.nekrumExteriorProgress and hidden==false and header==false
                     and field(v,"isTask")==false and title=="Nekrum's Medallion" then
@@ -13823,6 +13937,20 @@ function AT.BuildLevelGuide(playerLevel,size)
                     and pickupOwner==AT.char and validName(pickupGUID)
                     and pickupGUID==safe(UnitGUID,"player") and faction==safe(UnitFactionGroup,"player")
                     and level==reported
+                fieldPoints.ordinaryHeldHistoryConflict,fieldPoints.ordinaryHeldHistoryReady=nil,nil
+                if not fieldPoints.signedHeldHistoryConflict and isDone==true and h~=nil and not repeatHeld and d~=nil
+                    and not AT.RequiresLevelGuideSignedRankIdentity(q,d,71619)
+                    and p.kind=="zone" and fieldPoints.currentContactBuild71619 and fieldPoints.historyDisplayLogComplete
+                    and historyLoaded and completed[q]==true and field(fieldPoints.historyDisplayNative,q)==true
+                    and listedQuestIDs[q]==true and canConsider and plausible and level==reported
+                    and not (hiddenQuestIDs[q] or retired[q] or pending[q] or field(fieldPoints.duplicateListedQuestIDs,q))
+                    and AT.IsLevelingTop10EligibleIdentity(q,d,side,race,class,level,minLevel,factionRule,p,true,
+                        fieldPoints.shendarIntroProof,fieldPoints.shendarStarterProof) then
+                    fieldPoints.ordinaryHeldHistoryConflict,fieldPoints.ordinaryHeldHistoryReady=AT.ReadLevelGuideHeldHistoryDisplay(
+                        q,d,field(fieldPoints.heldRewardIdentity,q),pickupOwner,pickupGUID,faction,race,class,level,
+                        rawCurrent,fieldPoints.historyDisplaySettings,fieldPoints.historyDisplaySources)
+                end
+                fieldPoints.heldHistoryConflict=fieldPoints.signedHeldHistoryConflict or fieldPoints.ordinaryHeldHistoryConflict
                 -- A previously paid rare repeat can have a new unused
                 -- native starter slot. Keep historical payment unchanged
                 -- and expose only this current item offer, never XP or
@@ -13839,7 +13967,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                     and safe(Q and Q.IsQuestDisabledForSession,q)==false
                     and safe(AT.RecheckLevelGuideCarriedStarter,q,carried)==true
                 if fieldPoints.yetiRepeatBag then liveOffer,canOffer=true,true end
-                if not fieldPoints.forecastOnlyArea and (isDone~=true or repeatHeld or fieldPoints.signedHeldHistoryConflict or fieldPoints.yetiRepeatBag)
+                if not fieldPoints.forecastOnlyArea and (isDone~=true or repeatHeld or fieldPoints.heldHistoryConflict or fieldPoints.yetiRepeatBag)
                     and (h or liveOffer or recordedGiver or carriedLead or locked) then
                     local failed=h~=nil and safe(Q and Q.IsFailed,q)
                     if q==2991 and fieldPoints.nekrumExteriorProgress then
@@ -13859,7 +13987,10 @@ function AT.BuildLevelGuide(playerLevel,size)
                     end
                     local status=h and (not failed and (dialogReady or phaseReady) and "Turn in" or "In log")
                         or (liveOffer and "Pick up" or locked and "Locked follow-up" or "Recorded start")
-                    if fieldPoints.signedHeldHistoryConflict then
+                    if fieldPoints.ordinaryHeldHistoryConflict then
+                        status=fieldPoints.ordinaryHeldHistoryReady and "Turn in" or "In log"
+                        dialogReady=false;liveIncomplete=true
+                    elseif fieldPoints.signedHeldHistoryConflict then
                         local phase,phaseOkay=AT.ReadLevelGuideRepeatPhase(Q and Q.ReadyForTurnIn,q)
                         local failure,failedOkay=AT.ReadLevelGuideRepeatPhase(Q and Q.IsFailed,q)
                         status=phaseOkay and phase==true and failedOkay and failure~=true and not failed
@@ -13893,13 +14024,13 @@ function AT.BuildLevelGuide(playerLevel,size)
                         and validName(namedPoint.catalogActor) and positive(namedPoint.catalogEntity))
                         or q==WATER_POUCH_REPEAT or zeroXPRepeat or fieldPoints.replacementNoXP or (d and d[7]==0)
                     local score=AT.ScoreLevelGuideQuest(q,d,level,size,{held=h~=nil,status=status,level=qLevel,
-                        workEstimateAuthorized=h~=nil and listedQuestIDs[q]==true and not fieldPoints.signedHeldHistoryConflict
+                        workEstimateAuthorized=h~=nil and listedQuestIDs[q]==true and not fieldPoints.heldHistoryConflict
                             and not (hiddenQuestIDs[q] or retired[q] or failed
                             or field(fieldPoints.duplicateListedQuestIDs,q)) and not (pending[q] or blockedStarts[q]),
                         shopMap=(h or liveOffer) and p.kind=="zone" and p.map or nil,shopSide=side,
                         dialogueXP=not h and liveOffer and q==openRewardID and currentArea and rawCurrent
                             and live[q] and live[q][currentArea.id] and openRewardXP or nil,
-                        queryReward=not fieldPoints.chenRepeatHeld and not fieldPoints.yetiRepeatRule and not fieldPoints.signedHeldHistoryConflict
+                        queryReward=not fieldPoints.chenRepeatHeld and not fieldPoints.yetiRepeatRule and not fieldPoints.heldHistoryConflict
                             and not unlistedBag and level<60 and not failed and not xpTooLow and (h~=nil or level>=minLevel)})
                     score.id=q;score.name=qname;score.status=status;score.min=minLevel
                     if fieldPoints.replacementNoXP then
@@ -14032,7 +14163,7 @@ function AT.BuildLevelGuide(playerLevel,size)
                             if g.tier==0 and status=="Turn in" then score.waitingForCloth=g.pair.label end
                         end
                     end
-                    score.levelingHistoryConflict=fieldPoints.signedHeldHistoryConflict or nil
+                    score.levelingHistoryConflict=fieldPoints.heldHistoryConflict or nil
                     score.journeyUnavailable=h~=nil and (failed or not eligible or score.levelingHistoryConflict) or nil
                     if repID then
                         if level==reported and type(pickupGUID)=="string" and pickupGUID:match("^Player%-%d+%-%x+$") then
@@ -16765,7 +16896,7 @@ end
 -- A ready row gets a map button only for a verified chart, never for
 -- its earlier objective/giver chart. Redraw uses the captured census.
 function AT.GetLevelGuideJourneyReadyPreviewMap(q,snapshot)
-    if type(q)~="table" or not positive(q.id) or not q.held or q.status~="Turn in" then return end
+    if type(q)~="table" or q.levelingHistoryConflict or not positive(q.id) or not q.held or q.status~="Turn in" then return end
     if validName(q.journeyDialogActor) and positive(q.journeyTurnInMap) then return q.journeyTurnInMap end
     if AT.IsLevelGuideClueQuest(q.id) then return (AT.GetLevelGuideReadyHandoff(q,snapshot and snapshot.currentMap or q.journeyMap)) end
     local chart=readyJourneyReference(q.id,snapshot and snapshot.currentMap or q.journeyMap,
@@ -16774,7 +16905,7 @@ function AT.GetLevelGuideJourneyReadyPreviewMap(q,snapshot)
     return chart
 end
 function AT.GetLevelGuideRankedStepMap(q,status,offerMap,snapshot,placeKind)
-    if type(q)~="table" or not positive(q.id) or not q.confirmed then return end
+    if type(q)~="table" or q.levelingHistoryConflict or not positive(q.id) or not q.confirmed then return end
     if status=="pick_up" then
         if q.status=="Pick up" and not q.held and not q.journeyCarriedStartItem and positive(offerMap) then return offerMap end
     elseif q.held and status=="turn_in" then
@@ -17192,7 +17323,7 @@ local function heldGuideLivePhase(quest,status)
     return status,dialogMap,dialogActor
 end
 function AT.ViewLevelGuideJourneyStep(q,status,expectedChart,requirePhase)
-    if type(q)~="table" or not positive(q.id) or characterAcceptances()[q.id]==false then return false end
+    if type(q)~="table" or q.levelingHistoryConflict or not positive(q.id) or characterAcceptances()[q.id]==false then return false end
     if safe(Q and Q.IsQuestDisabledForSession,q.id)==true then return false end
     local expectedPhase=(expectedChart or requirePhase) and status
     if not q.held and (q.journeyCarriedStartItem or characterAcceptances()[q.id] or logIdentity(q.id)) then return false end
@@ -24738,6 +24869,7 @@ end
 function AT.GetLevelGuideActionText(q,point,snapshot,selectedDetails)
     if type(q)~="table" or not positive(q.id) then return end
     if q.journeyFailed then return "Quest failed. Check the quest log to retry." end
+    if q.levelingHistoryConflict then return "In quest log; already recorded as completed. Check the quest log." end
     if q.journeyUnavailable then return "Quest unavailable in this session." end
     if q.levelingReputationHint and not q.held then return q.levelingReputationHint end
     if q.levelingPayoutHint then return q.levelingPayoutHint end
@@ -29440,6 +29572,13 @@ render=function(reopenArt,searchMapPayout,exactQuest)
         map,viewMap=bfdEntrance.mapID,bfdEntrance.mapID
         w.mapButton.entranceOnly=true
     else bfdEntrance=nil end
+    if selectedQuest and selectedQuest.levelingHistoryConflict then
+        -- Keep the general area artwork only. A read-only history conflict
+        -- supplies no objective marker or native View Map action.
+        map=chosen and (chosen.artMap or chosen.map)
+        viewMap,dest,pinKey=nil,nil,nil
+        recipientProof=nil
+    end
     w.mapButton:SetShown(positive(viewMap) and not (selectedQuest and selectedQuest.journeyFailed))
     w.mapButton.map=viewMap
     w.mapButton.dungeonPickupProof=pickupProof or nil
@@ -29806,7 +29945,8 @@ render=function(reopenArt,searchMapPayout,exactQuest)
                 AT.CancelDungeonBrowseTrackPress(w)
             end
             row.waypoint:SetShown(canTrack and true or false)
-            if q.levelingReputationHint then row.detail:SetText(q.levelingReputationHint)
+            if q.levelingHistoryConflict then row.detail:SetText(AT.GetLevelGuideActionText(q))
+            elseif q.levelingReputationHint then row.detail:SetText(q.levelingReputationHint)
             elseif q.levelingCentaurPayout then row.detail:SetText(q.levelingPayoutHint)
             elseif q.levelingStandingGoal then row.detail:SetText(q.levelingStandingGoal)
             elseif q.waitingForSpace then -- Keep the capacity warning visible; the detail panel shows the giver.
@@ -32460,6 +32600,7 @@ local function buildWindow()
         w.badges[i]=tile
     end
     w.mapButton=button(w.art,"View map",72,21,0,0,function(self)
+        if self.quest and self.quest.levelingHistoryConflict then return end
         if w.mode=="dungeons" and w.lordaeronReadyConflict and w.lordaeronReadyConflict==w.selectedQuest then return end
         local proof=self.recipientProof
         if proof then
