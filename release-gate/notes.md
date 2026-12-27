@@ -1,4 +1,13 @@
-# Nexus Quest Tools 1.5.2411
-- Recheck positively identified friendly unlisted pets after the native health artwork finishes loading. Own pets and explicitly configured names remain visible.
-- Recover the ordinary stock artwork when Plater's hidden actor finishes attaching to the stock anchor after the first native event.
-- Coalesce duplicate events into a bounded, event-triggered one-shot retry. Reconfirm current ownership before changing artwork, leave hostile units and enemy nameplates untouched, and decline inaccessible or visible alternate renderer artwork rather than forcing it.
+# Nexus Quest Tools routine update
+- Level Guide and Quest Search: extensive faction, class, prerequisite, paid-chain, quest-starter vs supplied-item and world-object corrections; correct active/ready handling and passive map previews. Updated zone forecasts and summaries without artificially crediting unverified quests. Major reviewed chains include Linken, A-Me, Winterfall, Silver Heart, Torch of Retribution, Argent Dawn, Samophlange and Captain Sander.
+- Routing: reduce duplicate stationary minimap notices and avoid unnecessary repaint work while maintaining the existing signed route and authority; corrected native event-terminal crossing for The Affray. Preserve Freewind lift route and exact pin clearing.
+- Flight timer: recover ordinary boarding event order and bounded observer gaps, retaining positively identified routes and genuine elapsed evidence. No invented flight durations.
+- Skills: settle newly learned rank families even if spellbook rows arrive late; prompt with only already proven action-bar upgrades and require player click.
+- Bags: streamline confirmed complete stock bag iteration for item levels, item locks, quest leftovers and writ completion; retained fallback for incomplete or alternate containers, bounded stale requests.
+- Quest starter popup: recover legitimate new item acquisition after quest abandonment without replaying already accepted/paid quests.
+- Escort warning: recover current open offer when group roster changes or temporarily incomplete native info arrives.
+- XP widgets: recover temporary unreadable XP and overdue accepted callbacks within existing bounded work.
+- Nearby Services: reuse the positively observed map dimensions only within the current ordinary query to avoid redundant native calls.
+- Dungeon position: recover exact Journal lifecycle event registration.
+- Enemy plate ownership remains with WoW and other addons; retain no NQT enemy styling.
+- Gatherer: shared owned-artwork rendering lifecycle accepts only documented successful exact texture loads, including ordinary nullable readbacks. All three preview shapes and eligible herb HUD markers recover; no new polling or incorrect profession highlighting.
