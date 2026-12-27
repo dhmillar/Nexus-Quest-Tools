@@ -14,7 +14,7 @@ local eventMode
 local alertAccepted,alertRetry={},{}
 local alertEvents={"BAG_UPDATE_DELAYED","QUEST_ACCEPTED","QUEST_LOG_UPDATE","QUEST_DETAIL",
     "PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","UI_SCALE_CHANGED","ITEM_DATA_LOAD_RESULT","GET_ITEM_INFO_RECEIVED","QUEST_REMOVED","QUEST_TURNED_IN"}
-local SIZE = 38
+local SIZE = 76
 
 local function readable(v, kind)
     return (not issecretvalue or not issecretvalue(v)) and type(v) == kind
@@ -883,6 +883,8 @@ do
         end
         -- Preserve the existing quest-starting item alert when both are present.
         if button and call(button.IsShown,button)==true then
+            -- Use the same clamped center as the larger starter popup.
+            x=math.max(SIZE/2,math.min(w-SIZE/2,x))
             x=x+CLAM_SIZE/2+SIZE/2+6
             if x>w-CLAM_SIZE/2 then x=x-CLAM_SIZE-SIZE-12 end
         end

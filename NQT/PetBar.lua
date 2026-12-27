@@ -229,6 +229,23 @@ local function positiveOtherPet(guid,other)
     local ownGuid=read(UnitGUID,"pet","string")
     return type(guid)=="string" and guid~="" and ownGuid and ownGuid~="" and ownGuid~=guid
 end
+-- A documented player minion also covers guardians/totems that use a
+-- Creature GUID and are not exposed through UnitIsOtherPlayersPet.
+-- Only positive ordinary native minion/control and a negative exact
+-- player owner/controller receipt qualify; do not infer from names,
+-- creature kind, reaction or the absence of an active player pet.
+local function otherPetIdentity(unit,guid,other)
+    if other==true or type(guid)=="string" and guid:match("^Pet%-") then
+        return positiveOtherPet(guid,other)
+    end
+    return other==false and type(guid)=="string"
+        and guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-%d+%-%x+$")~=nil
+        and read(UnitExists,unit,"boolean")==true and safe(UnitIsPlayer,unit)==false
+        and safe(UnitIsFriend,"player",unit)==true and safe(UnitCanAttack,"player",unit)==false
+        and safe(UnitIsMinion,unit)==true and safe(UnitPlayerControlled,unit)==true
+        and safe(UnitIsOwnerOrControllerOfUnit,"player",unit)==false
+        and read(UnitGUID,unit,"string")==guid
+end
 local function nativeMember(frame,key)
     if not ordinary(frame) or type(frame)~="table" then return false end
     local ok,v=pcall(function()return frame[key]end)
@@ -482,7 +499,7 @@ local function otherLevelWanted(frame,state)
         or not outdoor() or read(UnitExists,"pet","boolean")~=true or ownsUnit(state.token)
         or not usable(state.plate) or safe(UnitIsFriend,"player",state.token)~=true
         or read(UnitGUID,state.token,"string")~=state.guid
-        or not positiveOtherPet(state.guid,safe(UnitIsOtherPlayersPet,state.token))
+        or not otherPetIdentity(state.token,state.guid,safe(UnitIsOtherPlayersPet,state.token))
         or artOwner(frame,state)~=true or not artWritable(frame,state.guard)
         or not state.clearReceipt or not clearReceiptCurrent(state) then return false end
     local stock=state.clearReceipt.stock
@@ -586,8 +603,7 @@ local function hideStockArt(plate,token)
     if not own then
         local guid=read(UnitGUID,token,"string")
         local other=safe(UnitIsOtherPlayersPet,token)
-        if not ((guid and guid:match("^Pet%-")) or other==true)
-            or safe(UnitIsFriend,"player",token)~=true or not positiveOtherPet(guid,other) then return end
+        if safe(UnitIsFriend,"player",token)~=true or not otherPetIdentity(token,guid,other) then return end
         if type(AT.NQTMaskProtectedLevelBadge)=="function" and protectedOtherLevelWanted
             and protectedOtherLevelWanted(token,plate,guid) then
             if safe(InCombatLockdown)==true then protectedOtherLevelDeferred=true
@@ -1078,7 +1094,7 @@ protectedOtherLevelWanted=function(token,plate,guid)
         or ownsUnit(token)
         or read(UnitExists,token,"boolean")~=true or safe(UnitIsPlayer,token)~=false
         or safe(UnitIsFriend,"player",token)~=true or safe(UnitCanAttack,"player",token)~=false
-        or read(UnitGUID,token,"string")~=guid or not positiveOtherPet(guid,safe(UnitIsOtherPlayersPet,token))
+        or read(UnitGUID,token,"string")~=guid or not otherPetIdentity(token,guid,safe(UnitIsOtherPlayersPet,token))
         or not rawequal(safe(C_NamePlate.GetNamePlateForUnit,token,false),plate) then return false end
     if next(namesWanted) then
         local key=nameKey(read(UnitName,token,"string"))
@@ -1122,8 +1138,7 @@ local function otherPet(token,plate)
     end
     local guid=read(UnitGUID,token,"string")
     local other=safe(UnitIsOtherPlayersPet,token)
-    if not (other==true or guid and guid:match("^Pet%-"))
-        or not positiveOtherPet(guid,other) then return end
+    if not otherPetIdentity(token,guid,other) then return end
     if safe(C_NamePlate.GetNamePlateForUnit,token)~=plate then return end
     local name=read(UnitName,token,"string")
     local key=nameKey(name)
@@ -1501,6 +1516,32 @@ rememberStockClear=function(region,state)
     state.clearReceipt=receipt;receipt.owned[region]=state
     return true
 end
+-- Plater v664 keeps its own frame allocated when that actor module
+-- is disabled, but hides it and attaches a visible anchor to the exact
+-- Blizzard HealthBarsContainer.healthBar. This is a stock renderer,
+-- not permission to touch Plater's hidden custom actor or native root.
+local function hiddenPlaterStock(p,custom,stock,unit)
+    local function same(parent,key,value)
+        local known,v=nativeMember(parent,key);return known and rawequal(v,value)
+    end
+    local known,version=nativeMember(Plater,"versionString")
+    local addonKnown,loaded=nativeMember(C_AddOns,"IsAddOnLoaded")
+    if not known or version~="Plater-v664-Forever" or not addonKnown or safe(loaded,"Plater")~=true
+        or type(custom)~="table" or not plateAccessible(custom)
+        or not same(p,"unitFrame",custom) or not same(custom,"PlateFrame",p)
+        or not same(custom,"PlaterOnScreen",false) or safe(custom.IsShown,custom)~=false
+        or not same(stock,"unit",unit) or safe(stock.GetParent,stock)~=p then return false end
+    local groupKnown,group=nativeMember(stock,"HealthBarsContainer")
+    local barKnown,bar=nativeMember(group,"healthBar")
+    local anchorKnown,anchor=nativeMember(p,"PlaterAnchorFrame")
+    return groupKnown and barKnown and anchorKnown
+        and type(group)=="table" and type(bar)=="table" and type(anchor)=="table"
+        and plateAccessible(group) and plateAccessible(bar) and plateAccessible(anchor)
+        and safe(group.GetParent,group)==stock and safe(bar.GetParent,bar)==group
+        and same(stock,"healthBar",bar) and safe(bar.IsVisible,bar)==true
+        and artFlag(bar,"IsProtected",false,false)
+        and safe(anchor.IsVisible,anchor)==true and safe(anchor.GetParent,anchor)==bar
+end
 local function replaceNamedArt(entry)
     if not outdoor() then releaseNamedArts(entry);return true end
     local p=entry.plate
@@ -1509,8 +1550,14 @@ local function replaceNamedArt(entry)
     local stockOK,stock=nativeMember(p,"UnitFrame")
     local customOK,custom=nativeMember(p,"unitFramePlater")
     if not stockOK or not customOK then return false end
-    if protectedRoot and (type(stock)~="table" or not artFlag(stock,"IsProtected",false,false)
-        or type(AT.NQTObserveStockClear)~="function" or custom~=nil) then return false end
+    if protectedRoot then
+        if type(stock)~="table" or not artFlag(stock,"IsProtected",false,false)
+            or type(AT.NQTObserveStockClear)~="function" then return false end
+        if custom~=nil then
+            if not entry.filtered or not hiddenPlaterStock(p,custom,stock,entry.token) then return false end
+            custom=nil -- positively hidden Plater actor remains untouched
+        end
+    end
     if issecretvalue and issecretvalue(custom) then custom=nil end
     if not ordinary(stock) or stock~=nil and stock~=custom and not hideNamedArt(entry,stock) then releaseNamedArts(entry);return false end
     if type(stock)=="table" and stock~=custom and safe(stock.GetParent,stock)==p then
@@ -1726,13 +1773,37 @@ local function scanNamed()
     restorePendingNamedArts()
     local list=safe(C_NamePlate and C_NamePlate.GetNamePlates)
     local seen={}
+    local function recheckTracked()
+        namedWatchScope=nil
+        -- An unavailable census is not evidence of a removed plate.
+        -- Recheck only existing receipts by their exact current native
+        -- token, never enumerate arbitrary unknown providers.
+        for plate,e in pairs(namedBars) do
+            local name,guid=matchNamed(e.token,plate)
+            if not name or guid~=e.guid then dropNamed(plate) end
+        end
+        for plate,e in pairs(filteredBars) do
+            local name,guid=matchUnlisted(e.token,plate)
+            if not name or guid~=e.guid then dropFiltered(plate) end
+        end
+    end
+    if not ordinary(list) or type(list)~="table" then recheckTracked();return end
     if type(list)=="table" then
-        for _,plate in ipairs(list)do
-            if petRootRead(plate) and usable(plate) then
+        -- Native nameplate census is a generic table, not necessarily
+        -- a dense array. Retire an absent lease only after a complete,
+        -- ordinary bounded census; never drop masks on a refused read.
+        local key,complete
+        for _=1,2048 do
+            local ok,nextKey,plate=pcall(next,list,key)
+            if not ok or not ordinary(nextKey) then recheckTracked();return end
+            if nextKey==nil then complete=true;break end
+            key=nextKey
+            if ordinary(plate) and not seen[plate] and petRootRead(plate) and usable(plate) then
                 local token=plateToken(plate)
                 if token then seen[plate]=true;updateNamed(token,plate) end
             end
         end
+        if not complete then recheckTracked();return end
     end
     for plate in pairs(namedBars)do if not seen[plate] then dropNamed(plate)end end
     for plate in pairs(filteredBars)do if not seen[plate] then dropFiltered(plate)end end

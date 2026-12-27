@@ -1304,17 +1304,32 @@ function poison.visualProperty(f,key,obj,reader,writer,want)
     row.failed=not row.ready;row.at=call(GetTime)
     return row.ready
 end
-poison.iconAtlas="RaidFrame-Icon-DebuffPoison"
+-- Cure Poison's native original spell icon, not the generic raid poison
+-- marker or the selected (possibly Abolish Poison) cleansing spell.
 poison.glowAtlas="ui-debuff-border-poison-noicon"
+function poison.cureIconAsset()
+    local api=C_Spell
+    if not ordinary(api) or type(api)~="table" then return end
+    local texture=poison.field(api,"GetSpellTexture")
+    local _,original=call(texture,8946)
+    if not ordinary(C_Spell) or C_Spell~=api or poison.field(api,"GetSpellTexture")~=texture then return end
+    if poison.number(original) and original>0 and original%1==0 then return original end
+    local getInfo=poison.field(api,"GetSpellInfo")
+    local info=call(getInfo,8946)
+    if not ordinary(C_Spell) or C_Spell~=api or poison.field(api,"GetSpellInfo")~=getInfo
+        or not ordinary(info) or type(info)~="table" or poison.field(info,"spellID")~=8946 then return end
+    original=poison.field(info,"originalIconID")
+    if poison.number(original) and original>0 and original%1==0 then return original end
+end
 function poison.artReceipt(f,slot)
     local obj=f[slot]
     if not poison.ownsVisual(f,obj) then return nil end
     local atlas,known,absent=poison.visualRead(obj,"GetAtlas")
-    if known and atlas==(slot=="icon" and poison.iconAtlas or poison.glowAtlas) then return true end
+    if slot=="glow" and known and atlas==poison.glowAtlas then return true end
     if not known and not absent then return nil end
     local texture,readable=poison.visualRead(obj,"GetTexture")
     if not readable then return nil end
-    return slot=="icon" and (absent or atlas==nil or atlas=="") and f.iconFallback~=nil and texture==f.iconFallback or false
+    return slot=="icon" and (absent or atlas==nil or atlas=="") and f.iconAsset~=nil and texture==f.iconAsset or false
 end
 function poison.ensureArt(f,slot)
     local obj=f[slot]
@@ -1322,17 +1337,17 @@ function poison.ensureArt(f,slot)
     if receipt~=false then return receipt==true end
     local row=poison.visualLease(f,"asset-"..slot,obj,slot)
     if not poison.visualDue(row) then return false end
-    local atlas=slot=="icon" and poison.iconAtlas or poison.glowAtlas
-    poison.visualWrite(f,obj,"SetAtlas",atlas,false)
-    receipt=poison.artReceipt(f,slot)
-    if receipt==false and slot=="icon" then
-        local asset=call(poison.field(C_Spell,"GetSpellTexture"),8946) or call(poison.field(C_Spell,"GetSpellTexture"),2893)
-        if type(asset)=="string" and asset~="" or type(asset)=="number" and asset>0 and asset<math.huge then
+    if slot=="icon" then
+        local asset=f.iconAsset or poison.cureIconAsset()
+        if asset then
             local wrote=poison.visualWrite(f,obj,"SetTexture",asset)
             local actual,known=poison.visualRead(obj,"GetTexture")
-            if wrote and known and actual==asset then f.iconFallback=asset end
+            if wrote and known and actual==asset then f.iconAsset=asset end
             receipt=poison.artReceipt(f,slot)
         end
+    else
+        poison.visualWrite(f,obj,"SetAtlas",poison.glowAtlas,false)
+        receipt=poison.artReceipt(f,slot)
     end
     row.ready=receipt==true;row.failed=not row.ready;row.at=call(GetTime)
     return row.ready
@@ -1589,7 +1604,7 @@ function poison.draw(notice,entry,armed)
         else status="Poison • cleanse unavailable" end
     elseif call(InCombatLockdown)~=false then status="Available out of combat"
     elseif not poison.ownerPresent() or not poison.context() then status="Awaiting safe state"
-    else status="No eligible poison" end
+    else status="" end
     poison.visualProperty(f,"statusText",f.status,"GetText","SetText",status)
     local mouse=poison.preview==true or not armed
     if call(f.IsMouseEnabled,f)~=mouse then poison.visualWrite(f,f,"EnableMouse",mouse) end
