@@ -1,11 +1,10 @@
-## Nexus Quest Tools 1.5.2418 (Forever)
+## Nexus Quest Tools 1.5.2419 (Forever)
 
-- Minimap routing: keep the last valid route when the game temporarily cannot provide its current minimap position or shape, including the stock round minimap. Keep route ownership and destination checks; clear a genuinely invalid route. Avoid rebuilding the same route on repeated identical tracking notices and reuse only verified hidden, owned line pairs to reduce allocation churn.
-- Group Finder: recover display-only leader role and location when the indexed result is temporarily unavailable. Invitation and join actions still require a valid native result and an explicit player click.
-- Party quest tracking: retain positively verified watched quests under collapsed journal sections and coalesce player-quest updates so shared progress can advance.
-- Quest-start item alerts: verify the current item action and visibility before showing the native click target; retry one ordinary delayed binding and retire stale offers. The configured icon size is unchanged.
-- Escort warning: recheck an ordinary delayed quest ID for the same visible manual quest offer; discard stale replacement confirmations. Acceptance remains a player action.
-- Level Guide: correct the Horde Scout Support / Valuable Vantages prerequisite forecast, preserving eligible-now XP and time estimates.
-- Objective maps: add source-backed historical objective observations for Jarl Needs Eyes and Terror of Desert Skies. These are observations, not guaranteed item drops or spawn locations.
+- Routing: recognize a verified current-build same-chart Freewind lift when a native pin initially receives a canyon-only walking estimate. Preserve the valid signed dry approach through a temporary ordinary position gap; trim it on confirmed movement, hide stale ETA during the gap, and resume the verified approach with no unnecessary route requests. Genuine pin, destination, floor, provider, or ride transitions still invalidate old geometry. No invented lift-car path or ride duration.
+- Rotating minimap: preserve the last verified stationary route display through an ordinary temporary missing heading, without treating it as north or repeatedly rebuilding the route. The last screen angle can be stale; confirmed movement with unavailable heading or a real route-authority change invalidates the old projection. No invented ETA.
+- Gatherer: restore only NQT-owned native interaction settings on the documented keyboard/gamepad transition. Preserve manual Interact and icon preferences and do not write when input style is unreadable.
+- Friendly pet nameplates: respond to the documented faction transition for positively identified, friendly, other-player pets and guardians using an accessible stock bar. Preserve own and configured named pets, leave hostile nameplates untouched, and defer unsupported protected level-only cases to the existing lifecycle.
+- Party quest announcements: retry a bounded, individually verified partially advanced objective after its native quest event when the completion flag arrives later; only announce confirmed full/finished milestones. Preserve party and instance chat scope, duplicate guards, and shared progress.
+- Level Guide: correct signed prerequisites across two Hyjal branches and the Alliance Azshara two-parent chain. Retain genuinely held, Ready, confirmed pickup and eligible prerequisite planning states without inflating XP forecasts.
 
-Verified offline against the Forever build 71619 source and native API models. Actual in-game behavior requires player verification. No enemy nameplate changes or automated gameplay.
+Offline verification used the exact Forever build 71619 source and native API models. Actual in-game behavior remains unconfirmed; older incompatible or failing historical fixtures are recorded separately. No enemy nameplate changes or automated gameplay.
