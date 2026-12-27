@@ -387,7 +387,7 @@ end
 local function sameValue(a,b)
     return a==b or a~=nil and b~=nil and tonumber(a)~=nil and tonumber(a)==tonumber(b)
 end
-local function cset(k,v)
+local function cset(k,v,gate)
     if not outOfCombat() or type(v)~="string" then return false end
     local native
     local provider=C_CVar
@@ -405,6 +405,7 @@ local function cset(k,v)
     local nowSetter
     if current then nowSetter=skillField(provider,"SetCVar") else nowSetter=SetCVar end
     if not ordinary(nowSetter) or not rawequal(nowSetter,f) then return false,false end
+    if gate and not gate() then return false,false end
     changing=true
     local ok,result=pcall(f,k,v)
     changing=false
@@ -458,6 +459,110 @@ end
 function cvars.skipped(spec)
     local note=cvarNotes[spec[1]]
     return spec.retired or nativePreference(spec) or note and note.skip
+end
+-- Optional native object-host feed. The client creates exposed game-object
+-- plates when its own GameObject icon setting is enabled. Leave the native
+-- artwork alone; this is an explicit, reversible user option, not a hidden
+-- native visual override. NPC interaction icon/nameplate keys stay retired.
+cvars.objectFeedSpec=cvars[6]
+function cvars.objectOpted()
+    return AT.db and (AT.db.gathererObjectFeed==nil or AT.db.gathererObjectFeed==true)
+end
+function cvars.objectFeed()
+    local spec=cvars.objectFeedSpec
+    local k=spec[1]
+    local ledger=AT.db and AT.db.gathererCVarRestore
+    local row=type(ledger)=="table" and ledger[k]
+    if not cvars.objectOpted() and not row then return end
+    if changing or not outOfCombat() or not hasInputStyle(0) then return end
+    local addons=C_AddOns
+    if not ordinary(addons) or type(addons)~="table" then return end
+    local loaded=skillField(addons,"IsAddOnLoaded")
+    if type(loaded)~="function" or read(loaded,"Lueur")~=false then return end
+    local provider=C_CVar
+    if not ordinary(provider) or type(provider)~="table" then return end
+    local getter=skillField(provider,"GetCVar")
+    if type(getter)~="function" then return end
+    if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
+    local wanted=cvars.objectOpted() and enabled() and inWorld and started
+        and cget("SoftTargetInteract")=="3"
+    if not wanted then
+        if type(row)=="table" and row.original=="0" and row.applied=="1" then
+            local current=cget(k)
+            if current=="0" then ledger[k]=nil
+            elseif current=="1" and not cvars.objectRestoreAttempted then
+                cvars.objectRestoreAttempted=true
+                if ordinary(C_CVar) and rawequal(C_CVar,provider)
+                    and rawequal(skillField(provider,"GetCVar"),getter)
+                    and ordinary(C_AddOns) and rawequal(C_AddOns,addons)
+                    and rawequal(skillField(addons,"IsAddOnLoaded"),loaded)
+                    and read(loaded,"Lueur")==false and AT.db.gathererCVarRestore==ledger
+                    and ledger[k]==row and cset(k,"0",function()
+                        return read(getter,k)=="1" and read(loaded,"Lueur")==false
+                            and hasInputStyle(0) and outOfCombat() and ordinary(C_CVar)
+                            and rawequal(C_CVar,provider) and ordinary(C_AddOns) and rawequal(C_AddOns,addons)
+                            and AT.db.gathererCVarRestore==ledger and ledger[k]==row
+                            and not nativePreference(spec)
+                    end) then ledger[k]=nil end
+            end
+            if not ledger[k] then
+                cvars.objectAttempted=false;cvars.objectRestoreAttempted=false
+                cvarNote(spec,"not-managed",cget(k),true)
+            end
+        end
+        return
+    end
+    local profile=AT.db
+    local current=cget(k)
+    -- First migration is the new explicit object-feed preference. Retire
+    -- only this key's pre-feature legacy opt-out, once a real supported
+    -- ordinary feed is available. Every subsequent manual off remains
+    -- persistent; a disabled Gatherer or active/unknown Lueur never
+    -- consumes this migration or writes native CVars.
+    if profile.gathererObjectFeed==nil and (current=="0" or current=="1")
+        and AT.db==profile and enabled() and inWorld and started
+        and ordinary(C_CVar) and rawequal(C_CVar,provider)
+        and ordinary(C_AddOns) and rawequal(C_AddOns,addons) then
+        profile.gathererObjectFeed=true
+        local choices=profile.gathererNativePreferences
+        if type(choices)=="table" then choices[k]=nil end
+        cvarNotes[k]=nil
+    end
+    if nativePreference(spec) then return end
+    if current=="1" then
+        if not row then AT.db.gathererObjectFeedSawNative=true end
+        cvarNote(spec,row and "owned" or "native-ready",current)
+        return
+    end
+    if current~="0" then return end
+    local note=cvarNotes[k]
+    if row or AT.db.gathererObjectFeedSawNative==true or note and (note.state=="native-ready" or note.state=="owned") then
+        preservePreference(spec,current);return
+    end
+    if cvars.objectAttempted then return end
+    cvars.objectAttempted=true
+    -- Exactly one explicit-attempt ordinary current baseline; no steady
+    -- setter retries, and never override a later user/native preference.
+    if cget(k)~="0" or cget("SoftTargetInteract")~="3"
+        or AT.db~=profile or not cvars.objectOpted() or not enabled()
+        or not ordinary(C_CVar) or not rawequal(C_CVar,provider)
+        or not rawequal(skillField(provider,"GetCVar"),getter)
+        or not ordinary(C_AddOns) or not rawequal(C_AddOns,addons)
+        or not rawequal(skillField(addons,"IsAddOnLoaded"),loaded)
+        or read(loaded,"Lueur")~=false then return end
+    local applied,accepted,actual=cset(k,"1",function()
+        return read(getter,k)=="0" and read(getter,"SoftTargetInteract")=="3"
+            and read(loaded,"Lueur")==false and hasInputStyle(0) and outOfCombat()
+            and AT.db==profile and cvars.objectOpted() and enabled() and inWorld
+            and ordinary(C_CVar) and rawequal(C_CVar,provider)
+            and ordinary(C_AddOns) and rawequal(C_AddOns,addons)
+            and not nativePreference(spec)
+    end)
+    if applied and accepted and actual=="1" then
+        profile.gathererCVarRestore=type(profile.gathererCVarRestore)=="table" and profile.gathererCVarRestore or {}
+        profile.gathererCVarRestore[k]={original="0",applied="1"}
+        cvarNote(spec,"owned",actual)
+    end
 end
 local function cvarClamp(spec,actual)
     local n=tonumber(actual)
@@ -614,15 +719,16 @@ local function observeNativeChoices(eventName)
         local k=spec[1];local event=key==string.lower(k)
         local row=type(ledger)=="table" and ledger[k]
         local note=cvarNotes[k]
-        if event or not key and (row or note and not spec.retired and not nativePreference(spec)) then
+        local retired=spec.retired and not (spec==cvars.objectFeedSpec and cvars.objectOpted() and note and (note.state=="owned" or note.state=="native-ready"))
+        if event or not key and (row or note and not retired and not nativePreference(spec)) then
             local current=cget(k)
             if current then
                 if type(row)=="table" and type(row.applied)=="string" and not sameValue(current,row.applied)
-                    or not row and not spec.retired and not nativePreference(spec)
+                    or not row and not retired and not nativePreference(spec)
                         and (event and not cvarDesired(spec,current)
                             or note and note.value~=nil and not sameValue(current,note.value) and not cvarDesired(spec,current)) then
                     preservePreference(spec,current);changed=true
-                elseif spec.retired then
+                elseif retired then
                     if not row then cvarNote(spec,"not-managed",current,true) end
                 elseif nativePreference(spec) then cvarNote(spec,"native-choice",current,true) end
             end
@@ -2519,6 +2625,7 @@ local function tick(_,dt)
         if not started then
             if outOfCombat() and apply() then seedVisibleObjects() end
         else recoverNative() end
+        if cvars.objectOpted() or cvars.objectAttempted then cvars.objectFeed() end
     end
     if sessionPaused then if censusWork then invalidateCensus() end;hide();return end
     if censusWork and censusGeneration==beforeCensus then
@@ -2644,8 +2751,27 @@ end
 function AT.RefreshGathererAppearance()
     updateLivePreview();if watch then evaluate() end
 end
+function AT.GetGathererObjectFeed()return cvars.objectOpted()==true end
+function AT.SetGathererObjectFeed(value)
+    if not AT.db or type(value)~="boolean" then return end
+    if (cvars.objectOpted()==true)==value then return end
+    AT.db.gathererObjectFeed=value
+    AT.db.gathererObjectFeedSawNative=nil
+    cvars.objectAttempted=false;cvars.objectRestoreAttempted=false
+    if value then
+        local choices=AT.db.gathererNativePreferences
+        if type(choices)=="table" then choices[cvars.objectFeedSpec[1]]=nil end
+        cvarNotes[cvars.objectFeedSpec[1]]=nil
+    else
+        cvars.objectAttempted=true -- permit pending ordinary restore on existing wake
+    end
+    AT.RefreshGatherer()
+end
 function AT.RefreshGatherer(reset)
     if not watch or not AT.db then return end
+    -- Existing explicit refresh/native lifecycle can retry rollback once.
+    cvars.objectRestoreAttempted=false
+    if not enabled() then cvars.objectAttempted=false end
     professionDirty=true
     if reset then
         markerRender.retry={}
@@ -2673,6 +2799,7 @@ function AT.RefreshGatherer(reset)
     local rearmed=retryReadiness()
     if not sessionPaused then
         local wasStarted=started;apply();if started and (not wasStarted or reset) then seedVisibleObjects() end
+        if cvars.objectOpted() or cvars.objectAttempted then cvars.objectFeed() end
         evaluate()
         if rearmed and initialRetry and not activePlate then recoverNative();evaluate() end
     end
@@ -2719,6 +2846,7 @@ local function gathererDiagnostic()
         learnedGathering.herbEvidence or "unchecked",learnedGathering.oreEvidence or "unchecked",
         markerRender.lane,markerRender.stage,markerRender.world,markerRender.relative,markerRender.screen,
         table.concat(states," "),observingNative and " (following native settings)" or "")
+    if cvars.objectOpted() then msg=msg.." (native object feed: opted in; stock icon retained)" end
     if AT.Say then AT.Say(msg) elseif print then print(msg) end
 end
 function AT.InitGatherer()
