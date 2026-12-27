@@ -1,11 +1,19 @@
-## Nexus Quest Tools 1.5.2425 (Forever)
+# Nexus Quest Tools 1.5.2426 (Forever)
 
-- **Gatherer rebuild:** Replace the previous object-discovery and world-marker lifecycle with a direct native object-target/event driven implementation inspired by Lueur 2.3.0's documented source mechanism. Resolve the client-exposed soft-interact object and its own nameplate, wait for an eligible host to arrive, and attach the addon-owned artwork without writing the game's native artwork or enemy/NPC nameplates.
-- **Object eligibility:** Recognize an ordinary missing GUID or unit token only when the native object and its exposed host are positively established and independently rechecked. Explicit conflict, denied, secret, restricted, recycled or removed object identities retire the marker. The addon remains visual-only, with no automated interaction or hidden world-coordinate access.
-- **Existing controls retained:** Preview, arrow/circle/triangle styles, colors, size, vertical position, profession checks, quest and loot options, and the authorized reversible native object feed remain available. The native object icon may remain visible; NPC and enemy settings are unchanged.
-- **Testing:** The exact previous release's marker failure and independently observable Lueur source behavior were reproduced offline. The replacement has been tested against the actual packaged addon code, not the live game. In-game behavior needs confirmation.
+## Minimap route continuity
+- Keep the current, positively validated navigation owner across ordinary nearby-quest ranking refreshes when the quest, area, objective role, and native watch authority are still the same. A new ranking table no longer invalidates the old route by itself.
+- Keep the most recently drawn, same-pose route during a temporary ordinary-nil facing reading after movement in rotating minimap mode, without presenting stale distance or ETA.
+- Continue to trim progress along retained geometry; do not restart or cancel a planner job solely because an unchanged owner was recounted. True owner, credit, floor, chart, provider, pin, access, and incompatible body changes still retire the old path.
 
-- **Minimap route continuity:** Following the review of Shortest Path Forever’s route lifecycle, retain the last independently verified physical route separately from new path calculations. The shared marker classifier distinguishes an ordinary missing companion reader from a genuine contradiction; independently confirmed recorded objectives can also retain their previously signed route. The same current-position/chart/owner proof now supports retained ordinary dry paths as well as layered paths. The renderer trims only traversed sections and keeps valid committed geometry during ordinary data gaps, without publishing stale navigation ownership, distance or ETA.
-- **Replacement and safety:** Explicit destination, floor, chart, provider, credit, abandonment and pin changes still invalidate incompatible routes. Candidate drawing must pass its current authority and projection checks before old compatible ink is retired. No speculative straight-line fallback, hidden native data, or automation of gameplay.
+## Gatherer world markers
+- Track each distinct positively identified native gathering-object focus, rather than allowing an earlier target to disqualify later targets.
+- Use a currently exposed native object token when the soft-interact alias is still settling: the exact game-object GUID, positive native token and native identity match must agree. Preserve the selected graphic, size and offset, and keep the existing preview.
+- When Lueur is loaded, NQT can display its own enabled marker on an already exposed native object instead of silently pausing. Do not write or restore native CVar ownership while Lueur is loaded or its status is unavailable. Both enabled effects may be visible; NQT does not disable or modify external addon visuals.
+- Preserve manual feed/stock-icon preferences, including mid-acquisition and mid-restore transitions; inaccessible, secret, contradictory or recycled native hosts remain ineligible.
 
-The routing changes were validated offline on two separate real source-backed quest locations, ordinary dry and layered gaps, all six ownership modes and historical controls. Actual minimap behavior remains for in-game confirmation; the separate optimized atomic fast-draw prototype is not included in this release.
+## Escort confirmation
+- Recognize both ordinary home and instance group/raid membership, even when the default active category has not settled.
+- For the same native manual quest offer, retry the existing stock Accept-button guard during bounded late initialization. Keep the group-only default and explicit user Yes/No, leave the native party popup and stock non-escort behavior unchanged, and never replace an unavailable, protected, or foreign handler.
+
+## Verification and scope
+Reproduced the recurring loss in the previously shipped source using actual addon Lua and source-backed route inputs. Exact archive tests are offline, using native-shaped fixtures; they are not confirmation of behavior in the live WoW client. No gameplay automation or changes to enemy nameplates.
