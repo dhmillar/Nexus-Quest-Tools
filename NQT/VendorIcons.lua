@@ -271,6 +271,7 @@ local friendCursorScope={}
 -- cursor switched off. Keep the quest-only reconciliation independent
 -- from vendor overlays and from the existing CVar leases.
 local questCursorReceipts={}
+local platerQuestReceipt
 local queueQuestCursor
 local questCursorHook,questCursorAttempt
 local questCursorHooks=setmetatable({},{__mode="kv"})
@@ -463,7 +464,7 @@ local function syncVendorEvents()
         PLAYER_REGEN_DISABLED=true,PLAYER_TARGET_CHANGED=true,ZONE_CHANGED_NEW_AREA=true,UNIT_FACTION=true}
     local d=AT.db
     local pending=next(npcHealth.leases)~=nil or d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateFriendIconLease)
-    local cursorWanted=d and d.enabled~=false and questCursorBuild() or next(questCursorReceipts)~=nil
+    local cursorWanted=d and d.enabled~=false and questCursorBuild() or next(questCursorReceipts)~=nil or platerQuestReceipt~=nil
     local shared={NAME_PLATE_UNIT_ADDED=true,NAME_PLATE_UNIT_REMOVED=true,QUEST_LOG_UPDATE=true,
         QUEST_ACCEPTED=true,QUEST_TURNED_IN=true,QUEST_REMOVED=true,PLAYER_TARGET_CHANGED=true}
     for _,event in ipairs(vendorEvents) do
@@ -1014,11 +1015,55 @@ local function statusArt(v)
     return prefix=="quest" or prefix=="campaignquest" or prefix=="legendaryquest" or prefix=="importantquest"
         or prefix=="wrapperquest" or prefix=="repeatablequest" or prefix=="recurringquest"
 end
+-- Exact verified file IDs (wowdev verified listfile release
+-- 202612270038, SHA256 47e51884393631ce03a2ed4a019ab5ccc9ef17bce3bce962f24d0835926e75cb).
+-- These are the existing six cursor kinds and their native crosshairs;
+-- a nullable reverse lookup may be supplemented only by a current
+-- positive forward native path-to-the-same-ID receipt.
+local stockQuestPaths={
+    [131030]="interface/cursor/quest.blp",
+    [131031]="interface/cursor/questrepeatable.blp",
+    [131032]="interface/cursor/questturnin.blp",
+    [131057]="interface/cursor/unablequest.blp",
+    [131058]="interface/cursor/unablequestrepeatable.blp",
+    [131059]="interface/cursor/unablequestturnin.blp",
+    [4675649]="interface/cursor/crosshair/quest.blp",
+    [4675651]="interface/cursor/crosshair/questrepeatable.blp",
+    [4675652]="interface/cursor/crosshair/questturnin.blp",
+    [4675701]="interface/cursor/crosshair/unablequest.blp",
+    [4675703]="interface/cursor/crosshair/unablequestrepeatable.blp",
+    [4675704]="interface/cursor/crosshair/unablequestturnin.blp",
+}
+local function resolvedQuestPath(id)
+    if not plain(id) or type(id)~="number" then return end
+    if not plain(C_Texture) or C_Texture~=nil and type(C_Texture)~="table" then return end
+    local known,reverse=pcall(function()return C_Texture and C_Texture.GetFilenameFromFileDataID end)
+    if not known or not plain(reverse) or reverse~=nil and type(reverse)~="function" then return end
+    if reverse then
+        local ok,value=pcall(reverse,id)
+        if not ok or not plain(value) then return end
+        if type(value)=="string" and value~="" then
+            local placeholder=value:lower():match("^filedata%s+id%s+(%d+)$")
+            if not placeholder or tonumber(placeholder)~=id then return value end
+        elseif value~=nil and value~="" then return end
+    end
+    local path=stockQuestPaths[id]
+    local forward=GetFileIDFromPath
+    if not path or not plain(forward) or type(forward)~="function" then return end
+    local nativePath=path:gsub("/","\\")
+    local ok,value=pcall(forward,nativePath)
+    if not ok or not plain(value) then return end
+    if value==id then return path end
+    if value~=nil and value~=0 then return end
+    local stem=path:gsub("%.blp$",""):gsub("/","\\")
+    local got,other=pcall(forward,stem)
+    if got and plain(other) and other==id then return path end
+end
 -- Optional finer distinction for already-recognized art. A native
 -- available ! and an active/ready ? are different kinds; don't suppress
 -- one merely because the other is visible or returned by the probe.
 local function statusKind(v)
-    if type(v)=="number" then v=safe(C_Texture and C_Texture.GetFilenameFromFileDataID,v) end
+    if type(v)=="number" then return end
     if type(v)~="string" then return end
     local k=v:lower():gsub("\\","/"):match("([^/]+)$")
     if not k then return end
@@ -1048,14 +1093,20 @@ local function artReadable(region)
     return contextOK and (context==nil or safe(context,region)==true)
 end
 local function nativeQuestArtSource(v,kind)
-    if type(v)=="number" then v=safe(C_Texture and C_Texture.GetFilenameFromFileDataID,v) end
     if type(v)~="string" or not kind then return false end
     local path=v:lower():gsub("\\","/")
     -- Recognize only a stock cursor/GossipFrame path or ordinary native
     -- atlas for the newly expanded lanes, never an addon filename that
     -- happens to end in QuestTurnIn.
     if path:find("/",1,true) then
-        return path:match("^interface/cursor/[^/]+$")~=nil or path:match("^interface/gossipframe/[^/]+$")~=nil
+        if path:match("^interface/cursor/[^/]+$") or path:match("^interface/gossipframe/[^/]+$") then return true end
+        local crosshair=path:match("^interface/cursor/crosshair/([^/]+)$")
+        if crosshair then
+            crosshair=crosshair:gsub("%.blp$","")
+            return crosshair=="quest" or crosshair=="questrepeatable" or crosshair=="questturnin"
+                or crosshair=="unablequest" or crosshair=="unablequestrepeatable" or crosshair=="unablequestturnin"
+        end
+        return false
     end
     return path:match("^quest%-")~=nil or path:match("^cursor_crosshair_")~=nil
 end
@@ -1071,8 +1122,10 @@ local function readArt(icon,strict)
             if not ok or not plain(v) then return false end
             if statusArt(v) then
                 if type(v)=="string" and v:lower():gsub("\\","/"):match("^interface/addons/") then return false end
-                local kind=statusKind(v)
-                if strict and not nativeQuestArtSource(v,kind) then return false end
+                local semantic=v
+                if type(v)=="number" then semantic=resolvedQuestPath(v) end
+                local kind=statusKind(semantic)
+                if strict and not nativeQuestArtSource(semantic,kind) then return false end
                 return true,kind
             end
         end
@@ -1138,8 +1191,8 @@ local function shownQuestArt(icon,strict)
     end
     return readArt(icon,strict)
 end
-local function liveQuestMarker(plate,excludedCursor,expectedKind,strict)
-    local conflict=false
+local function liveQuestMarker(plate,excludedCursor,expectedKind,strict,allKinds)
+    local conflict,matched=false,false
     local function visible(icon)
         if not plain(icon) or rawequal(icon,excludedCursor) then return false end
         local shown,kind=shownQuestArt(icon,strict)
@@ -1151,17 +1204,30 @@ local function liveQuestMarker(plate,excludedCursor,expectedKind,strict)
         for _,key in ipairs({"QuestIcon","questIcon","QuestMarker","questMarker","QuestIndicator","questIndicator",
             "QuestMark","questMark","QuestStatusIcon","questStatusIcon"}) do
             local icon=field(owner,key)
-            if visible(icon) then return true end
+            if visible(icon) then
+                if not allKinds then return true end
+                matched=true
+            end
             if plain(icon) and type(icon)=="table" and not rawequal(icon,excludedCursor) then
-                if visible(field(icon,"Icon")) or visible(field(icon,"Texture")) then return true end
+                if visible(field(icon,"Icon")) then
+                    if not allKinds then return true end
+                    matched=true
+                end
+                if visible(field(icon,"Texture")) then
+                    if not allKinds then return true end
+                    matched=true
+                end
             end
         end
         -- Native SoftTargetFrame.Icon is an exposed status cursor, not the
         -- engine-rendered main mark. Read it for vendor placement only.
         local target=field(owner,"SoftTargetFrame")
-        if not excludedCursor and target and visible(field(target,"Icon")) then return true end
+        if not excludedCursor and target and visible(field(target,"Icon")) then
+            if not allKinds then return true end
+            matched=true
+        end
     end
-    return false,conflict
+    return matched,conflict
 end
 local questProbe
 local function resetQuestProbe()
@@ -1531,6 +1597,186 @@ local function observeAddedQuestCursor(unit)
         end
     end
 end
+-- Plater-v664-Forever separately constructs a direct child Texture at
+-- Plater.lua:3598-3600, 3847-3848, and repaints it on ordinary ADD/soft
+-- target events (8103-8150). Its own softInteractIcon can remain visible
+-- independently of the custom healthbar. Never change Plater profile,
+-- invoke its renderer, hook it, or touch enemy/unknown nameplates.
+local function currentPlaterQuestCursor()
+    if not questCursorBuild() or safe(InCombatLockdown)~=false
+        or safe(field(InputUtil,"IsGamepadUIEnabled"))~=false then return end
+    local soft="softinteract"
+    local function friendly(unit)
+        return safe(UnitExists,unit)==true and safe(UnitIsFriend,"player",unit)==true
+            and safe(UnitCanAttack,"player",unit)==false and safe(UnitIsUnit,unit,"softenemy")==false
+            and safe(UnitIsPlayer,unit)==false and safe(UnitPlayerControlled,unit)==false
+            and safe(UnitIsGameObject,unit)==false and safe(UnitIsDead,unit)==false
+            and safe(UnitIsDeadOrGhost,unit)==false
+    end
+    local provider=Plater
+    local function exact(obj,key,value)
+        local known,actual=cursorMember(obj,key)
+        return known and rawequal(actual,value)
+    end
+    local known,loaded=cursorMember(C_AddOns,"IsAddOnLoaded")
+    local updateKnown,update=cursorMember(provider,"UpdateSoftInteractTarget")
+    if not known or safe(loaded,"Plater")~=true
+        or not exact(provider,"versionString","Plater-v664-Forever")
+        or not updateKnown or type(update)~="function" then return end
+    local guid=safe(UnitGUID,soft)
+    if type(guid)~="string" or not guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-%d+%-[%x]+$")
+        or not friendly(soft) then return end
+    local plate,readable=cursorPlate(soft)
+    if not readable then return end
+    local driver,base=NamePlateDriverFrame,NamePlateBaseMixin
+    local witness
+    if not plate then
+        local w=stockQuestWitness[soft]
+        if w and w.guid==guid and w.owner==AT.char and w.db==AT.db and w.driver==driver and w.base==base
+            and safe(UnitGUID,w.unit)==guid and safe(UnitIsUnit,w.unit,soft)==true then
+            local p,ok=cursorPlate(w.unit)
+            if ok and rawequal(p,w.plate) then plate,witness=p,w.unit end
+        end
+        if not plate then
+            for _,alias in ipairs({"target","mouseover"}) do
+                if safe(UnitGUID,alias)==guid and safe(UnitIsUnit,alias,soft)==true then
+                    local p,ok=cursorPlate(alias)
+                    if ok and p then plate=p;break end
+                end
+            end
+        end
+    end
+    if not plate or not npcHealth.rootRead(plate)
+        or safe(npcHealth.read(plate,"CanBeAccessedInContext"),plate)~=true
+        or safe(npcHealth.read(plate,"IsVisible"),plate)~=true then return end
+    local unit=cursorNativeUnit(plate,driver,base)
+    if not tokenOK(unit) or witness and unit~=witness or not friendly(unit)
+        or safe(UnitGUID,unit)~=guid or safe(UnitIsUnit,unit,soft)~=true
+        or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return end
+    local function editable(obj,texture)
+        return cursorEditable(obj,texture) and safe(npcHealth.read(obj,"CanBeAccessedInContext"),obj)==true
+    end
+    local actorKnown,actor=cursorMember(plate,"unitFramePlater")
+    if not actorKnown or not editable(actor) or not exact(plate,"unitFrame",actor)
+        or not exact(plate,"Plater",true) or not exact(actor,"Plater",true)
+        or not exact(actor,"PlateFrame",plate) or not exact(actor,"namePlateUnitToken",unit)
+        or not exact(actor,"namePlateUnitGUID",guid) or not exact(plate,"namePlateUnitGUID",guid)
+        or not exact(plate,"isSoftInteract",true) or not exact(actor,"isSoftInteract",true) then return end
+    local containerKnown,container=cursorMember(actor,"softInteractIconFrame")
+    local iconKnown,icon=cursorMember(actor,"softInteractIcon")
+    if not containerKnown or not editable(container) or not iconKnown or not editable(icon,true)
+        or safe(npcHealth.read(container,"GetParent"),container)~=plate
+        or safe(npcHealth.read(icon,"GetParent"),icon)~=plate
+        or safe(npcHealth.read(icon,"GetObjectType"),icon)~="Texture"
+        or safe(npcHealth.read(container,"GetObjectType"),container)~="Frame"
+        or safe(npcHealth.read(container,"IsShown"),container)~=true
+        or safe(npcHealth.read(container,"IsVisible"),container)~=true then return end
+    local plateName=safe(npcHealth.read(plate,"GetName"),plate)
+    local actorName=safe(npcHealth.read(actor,"GetName"),actor)
+    local frameName=safe(npcHealth.read(container,"GetName"),container)
+    local iconName=safe(npcHealth.read(icon,"GetName"),icon)
+    if type(plateName)~="string" or not plateName:match("^NamePlate%d+$")
+        or actorName~=plateName.."PlaterUnitFrame" or frameName~=actorName.."softInteractIconFrame"
+        or iconName~=frameName.."Icon" then return end
+    return {soft=soft,unit=unit,guid=guid,plate=plate,actor=actor,container=container,icon=icon,
+        provider=provider,update=update,driver=driver,db=AT.db,owner=AT.char}
+end
+local function samePlaterQuestCursor(a,b)
+    return a and b and a.unit==b.unit and a.guid==b.guid and a.plate==b.plate and a.actor==b.actor
+        and a.container==b.container and a.icon==b.icon and a.provider==b.provider
+        and a.update==b.update and a.driver==b.driver and a.db==b.db and a.owner==b.owner
+end
+-- Unlike the older native cursor path, inspect every ordinary exposed
+-- art source of the foreign texture; one matching field may not excuse
+-- a conflicting, secret or refused second field. No path/name inference.
+local function platerQuestArt(icon)
+    if not artReadable(icon) then return end
+    local kind,signature
+    for _,key in ipairs({"GetAtlas","GetTexture","GetTextureFileID","GetTextureFilePath"}) do
+        local known,fn=artMember(icon,key)
+        if not known or fn~=nil and type(fn)~="function" then return end
+        if fn then
+            local ok,value=pcall(fn,icon)
+            if not ok or not plain(value) then return end
+            if value~=nil and value~="" and value~=0 then
+                local semantic=value
+                if type(value)=="number" then semantic=resolvedQuestPath(value) end
+                local cue=statusArt(value) and statusKind(semantic)
+                if not cue or not nativeQuestArtSource(semantic,cue) or kind and kind~=cue then return end
+                kind=cue
+                local exact=key..":"..tostring(value)..":"..semantic:lower():gsub("\\","/")
+                signature=signature and signature.."|"..exact or exact
+            end
+        end
+    end
+    return kind,signature
+end
+local function platerQuestProved(r,kind,signature)
+    local _,conflict=liveQuestMarker(r.plate,r.icon,kind,true,true)
+    if conflict then return false end
+    -- The engine world glyph need not have a Lua region. Require the
+    -- current ordinary native same-kind quest status, independently of
+    -- Plater's visible duplicate. Never infer from quest database/name.
+    local native,nativeKind=nativeQuestCursor({token=r.unit,guid=r.guid,plate=r.plate,strict=true})
+    if native~=true or nativeKind~=kind then return false end
+    local fresh=currentPlaterQuestCursor()
+    if not samePlaterQuestCursor(r,fresh) then return false end
+    local current,currentSignature=platerQuestArt(r.icon)
+    return current==kind and currentSignature==signature
+end
+local function syncPlaterQuestCursor(enabled,allowSettle)
+    if not enabled and not platerQuestReceipt then return false end
+    local r=currentPlaterQuestCursor()
+    local prior=platerQuestReceipt
+    if prior then
+        if not samePlaterQuestCursor(prior,r) then
+            -- No restoration on a recycled/hostile/unknown owner. A
+            -- genuine Plater soft-target repaint owns the new icon.
+            if prior.db~=AT.db or prior.owner~=AT.char or prior.provider~=Plater
+                or safe(UnitGUID,prior.unit)~=prior.guid or safe(UnitGUID,"softinteract")~=prior.guid
+                or safe(UnitIsFriend,"player",prior.unit)~=true or safe(UnitCanAttack,"player",prior.unit)~=false
+                or r then platerQuestReceipt=nil
+            else
+                local mapped,known=cursorPlate(prior.unit)
+                if not known or mapped~=prior.plate then platerQuestReceipt=nil end
+            end
+        else
+            local shown=safe(npcHealth.read(r.icon,"IsShown"),r.icon)
+            if shown==true then platerQuestReceipt=nil -- Plater repainted
+            elseif shown==false and not enabled then
+                local kind,signature=platerQuestArt(r.icon)
+                -- Explicit addon disable restores precisely our earlier
+                -- shown icon only if it is still the same current owner,
+                -- same stock art, current quest and shown parent.
+                if kind==prior.kind and signature==prior.signature and platerQuestProved(r,kind,signature)
+                    and safe(issecurevariable,r.icon,"Show")==true then
+                    local show=npcHealth.read(r.icon,"Show")
+                    if not samePlaterQuestCursor(r,currentPlaterQuestCursor()) then return false end
+                    local ok,accepted=pcall(show,r.icon)
+                    if ok and plain(accepted) and accepted~=false
+                        and safe(npcHealth.read(r.icon,"IsShown"),r.icon)==true then platerQuestReceipt=nil end
+                end
+            end
+        end
+    end
+    if not enabled or not r or safe(npcHealth.read(r.icon,"IsShown"),r.icon)~=true then return false end
+    local drawn,drawKind,transparent=shownQuestArt(r.icon,true)
+    local kind,signature=platerQuestArt(r.icon)
+    if not kind or not signature or drawn and kind~=drawKind then return false end
+    if not drawn then return allowSettle and transparent==true end
+    if not platerQuestProved(r,kind,signature) or safe(issecurevariable,r.icon,"Hide")~=true then return false end
+    local shown,currentKind=shownQuestArt(r.icon,true)
+    if not shown or currentKind~=kind then return false end
+    local hide=npcHealth.read(r.icon,"Hide")
+    if not samePlaterQuestCursor(r,currentPlaterQuestCursor()) then return false end
+    local ok,accepted=pcall(hide,r.icon)
+    if ok and plain(accepted) and accepted~=false
+        and safe(npcHealth.read(r.icon,"IsShown"),r.icon)==false then
+        r.kind,r.signature=kind,signature
+        platerQuestReceipt=r
+    end
+    return false
+end
 local function syncQuestCursors(allowSettle)
     local settling=false
     -- Keep same-identity restoration receipts during a temporary unsafe
@@ -1597,6 +1843,7 @@ local function syncQuestCursors(allowSettle)
             end
         end
     end
+    if syncPlaterQuestCursor(enabled,allowSettle) then settling=true end
     syncVendorEvents()
     return settling
 end
@@ -1620,7 +1867,7 @@ local function deferQuestCursor(delay)
 end
 queueQuestCursor=function(settle)
     watchStockQuestCursor()
-    if not questCursorBuild() and not next(questCursorReceipts)
+    if not questCursorBuild() and not next(questCursorReceipts) and not platerQuestReceipt
         or not (C_Timer and type(C_Timer.After)=="function") then return end
     -- The stock event handler owns painting. Reconcile only after its
     -- current callback and one coalesced optional settle, never recurse or scan.
@@ -4119,11 +4366,12 @@ function AT.InitVendorIcons()
             cameraRecoveries[token]=nil
             if pendingFriend and pendingFriend.unit==token then cancelInteraction(pendingFriend);syncVendorEvents() end
             for icon,r in pairs(questCursorReceipts) do if r.unit==token then questCursorReceipts[icon]=nil end end
+            if platerQuestReceipt and platerQuestReceipt.unit==token then platerQuestReceipt=nil end
             for soft,r in pairs(stockQuestWitness) do if r.unit==token then stockQuestWitness[soft]=nil end end
             clear(token)
         elseif event=="PLAYER_ENTERING_WORLD" then
             questCursorGeneration=questCursorGeneration+1
-            cancelInteraction();questMarkers=nil;stockQuestWitness={};AT.RefreshVendorIcons()
+            cancelInteraction();questMarkers=nil;stockQuestWitness={};platerQuestReceipt=nil;AT.RefreshVendorIcons()
         elseif event=="CVAR_UPDATE" then
             -- Some nameplate addons load their interaction preference
             -- after NQT. Reconcile it once per world entry, not a CVar war.

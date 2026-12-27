@@ -15084,6 +15084,96 @@ function AT.GetRetainedDryWalkAPI(origin)
     if D and D.navigationBuild==71542 and (D.world==0 or D.world==1)
         and transform(D,origin,true,true,true) then return api end
 end
+-- Rendering-only authority for an already committed ordinary dry path
+-- during a clean nil best-map observation. A scoped position alone is
+-- insufficient: the current physical body must independently resolve
+-- through the native continent projection and exact zone hit.
+function AT.GetRetainedDryChartInkAPI(origin,xyGap)
+    local version,build=call(GetBuildInfo)
+    local function ordinary(v)return not issecretvalue or not issecretvalue(v) end
+    if not ordinary(version) or not ordinary(build) or version~="1.60.1" or (build~="71619" and build~=71619) then return end
+    local D=eligible(origin)
+    if not (D and D.navigationBuild==71542 and (D.world==0 or D.world==1) and D.cells==67) then return end
+    local maps,atlas=C_Map,AT.NQTDB
+    local best,position,info,hit=maps.GetBestMapForUnit,maps.GetPlayerMapPosition,maps.GetMapInfo,maps.GetMapInfoAtPosition
+    local forward,inverse,vector=maps.GetWorldPosFromMapPos,maps.GetMapPosFromWorldPos,CreateVector2D
+    local body,ground,side=UnitPosition,AT.IsRecoveredWaypointOriginGround,playerSide()
+    local function fn(f)return ordinary(f) and type(f)=="function" end
+    if not (fn(best) and fn(position) and fn(info) and fn(hit) and fn(forward) and fn(inverse)
+        and fn(vector) and fn(body) and fn(ground) and (side==1 or side==2)) then return end
+    local parent=D.world==0 and 1415 or 1414
+    local zone,continent=Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3,Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2
+    local function typed(row,id,kind,up)
+        if not ordinary(row) or type(row)~="table" then return false end
+        local a,b,c=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
+        return finite(a) and a==id and finite(b) and b==kind and finite(c) and c==up
+    end
+    local function xy(v)
+        if ordinary(v) and v then return call(v.GetXY,v) end
+    end
+    local function blank()
+        local ok,value=pcall(best,"player")
+        return ok and ordinary(value) and value==nil
+    end
+    local function scoped()
+        local ok,value=pcall(position,origin.map,"player")
+        local a,b
+        if xyGap==true then return ok and ordinary(value) and value==nil end
+        if ok and ordinary(value) then a,b=xy(value) end
+        return finite(a) and finite(b) and (a~=0 or b~=0) and abs(a-origin.x)<=.000001 and abs(b-origin.y)<=.000001
+    end
+    local function readers()
+        return rawequal(C_Map,maps) and rawequal(AT.NQTDB,atlas)
+            and atlas.Current71542Worlds and rawequal(atlas.Current71542Worlds[D.world],D)
+            and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetPlayerMapPosition,position)
+            and rawequal(maps.GetMapInfo,info) and rawequal(maps.GetMapInfoAtPosition,hit)
+            and rawequal(maps.GetWorldPosFromMapPos,forward) and rawequal(maps.GetMapPosFromWorldPos,inverse)
+            and rawequal(CreateVector2D,vector) and rawequal(UnitPosition,body) and rawequal(AT.IsRecoveredWaypointOriginGround,ground)
+            and playerSide()==side and currentOnFoot()
+    end
+    if not blank() or not scoped() or not typed(call(info,origin.map),origin.map,zone,parent)
+        or not typed(call(info,parent),parent,continent,947) or not currentZone(origin.map,D.world) then return end
+    local X,Y,Z,W=call(body,"player")
+    local dead,falling=call(UnitIsDeadOrGhost,"player"),call(IsFalling)
+    if not (finite(X) and finite(Y) and finite(Z) and Z~=0 and finite(W) and W==D.world
+        and ordinary(dead) and dead==false and ordinary(falling) and falling==false) then return end
+    local world,v=call(forward,origin.map,call(vector,origin.x,origin.y))
+    local a,b=xy(v)
+    if not (finite(world) and world==W and finite(a) and finite(b) and (a-X)^2+(b-Y)^2<=.02^2) then return end
+    local map,pos=call(inverse,W,call(vector,X,Y),origin.map)
+    local u,t=xy(pos)
+    if not (finite(map) and map==origin.map and finite(u) and finite(t)
+        and abs(u-origin.x)<=.000001 and abs(t-origin.y)<=.000001) then return end
+    local nativeParent,pv=call(inverse,W,call(vector,X,Y),parent)
+    local U,V=xy(pv)
+    if not (finite(nativeParent) and nativeParent==parent and finite(U) and finite(V)
+        and U>=0 and U<=1 and V>=0 and V<=1 and (U~=0 or V~=0)) then return end
+    local WW,P=call(forward,parent,pv)
+    local PX,PY=xy(P)
+    if not (finite(WW) and WW==W and finite(PX) and finite(PY) and (PX-X)^2+(PY-Y)^2<=.10^2
+        and typed(call(hit,parent,U,V),origin.map,zone,parent)) then return end
+    local i,j=floor(X/TILE*D.cells-D.tx*D.cells),floor(Y/TILE*D.cells-D.ty*D.cells)
+    local mask,h,layered,narrow=bits(D,i,j)
+    if not (finite(mask) and mask>0 and finite(h) and not layered and not narrow
+        and abs(Z-h)<=4 and call(ground,origin,W,X,Y,Z)==true) then return end
+    local x,y,z,w=call(body,"player")
+    if finite(x) and finite(y) and finite(z) and finite(w) and x==X and y==Y and z==Z and w==W
+        and blank() and scoped() and readers() then
+        -- The ordinary NavVersion consults the absent raw best map.
+        -- Only this retained read can name its independently proven
+        -- exact same signed world graph; never change planner admission.
+        return api,D.world==0 and "NQTDB-world0-71542-strict-1" or "NQTDB-world1-71542-strict-1",function()
+            -- The first zone hit is not a durable receipt after later native
+            -- route projection. Re-read that exact parent point without
+            -- repeating coordinate conversions, then verify the same pose.
+            if not readers() or not blank() or not typed(call(hit,parent,U,V),origin.map,zone,parent) then return false end
+            local x2,y2,z2,w2=call(body,"player")
+            return finite(x2) and finite(y2) and finite(z2) and finite(w2)
+                and x2==X and y2==Y and z2==Z and w2==W and blank() and readers()
+        end
+    end
+end
+
 -- Read-only proof for retrying an unchanged manual pin after an independently
 -- observed change of ordinary ground within the same chart. This authorizes
 -- only another normal solve, never a link between the two regions.

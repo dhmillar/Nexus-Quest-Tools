@@ -2255,6 +2255,13 @@ local function run(early)
     -- no cached quest, route target or historical position is introduced.
     if not early and validID(focus) and call(Q.IsOnQuest,focus)==true then ids[focus]=true end
     local rankReceipt=runtime.autoRank
+    if not early and chartGap and not currentZone and rankReceipt and rankReceipt.quest==focus
+        and call(AT.CanHoldCurrentMinimapQuestInk,focus,rankReceipt.area)==true then
+        -- Existing same-owner renderer proof can defer this unmeasured
+        -- census without choosing another quest or writing a native watch.
+        -- No new geometry or ordinary navigation ID is supplied.
+        return true
+    end
     if not early and chartGap and not currentZone and runtime.holdRankChartGap(rankReceipt) then
         -- Watch ownership stays private; GetQuestNavigationID already
         -- withholds the route while this unmeasured receipt is present.
@@ -2661,6 +2668,84 @@ function runtime.remoteManualWatchGoal(id,ctx)
             and m==map and u==x and v==y and i==x and j==y
     end
     return current() and {map=map,x=x,y=y,current=current} or nil
+end
+
+-- Renderer-only receipt for ordinary quest ownership whose navigation
+-- lookup depends on a live chart. Never return a navigation ID, choose a
+-- quest, or authorize route planning while native chart data is absent.
+function AT.CaptureRetainedQuestInkOwner(id,source,map)
+    if source~="nearby" and source~="watched" then return end
+    local db,char,log,maps,stock=AT.db,AT.char,Q,M,S
+    local rank=source=="nearby" and runtime.autoRank or nil
+    local guid,side=call(UnitGUID,"player"),call(UnitFactionGroup,"player")
+    local active,kind=call(AT.GetQuestNavigationID)
+    if not (validID(id) and validID(map) and active==id and kind==source
+        and type(db)=="table" and type(char)=="table" and log==C_QuestLog and maps==C_Map and stock==C_SuperTrack
+        and db.enabled==true and db.showQuestRoute~=false and type(guid)=="string" and guid~=""
+        and (side=="Alliance" or side=="Horde") and call(maps.GetBestMapForUnit,"player")==map) then return end
+    local auto=db.autoFocus
+    local best,tracked,tracking=maps.GetBestMapForUnit,stock.GetSuperTrackedQuestID,stock.IsSuperTrackingQuest
+    local has,guide=maps.HasUserWaypoint,AT.GetLevelGuideRoutePoint
+    local count,index,watch=log.GetNumQuestWatches,log.GetQuestIDForQuestWatchIndex,log.GetQuestWatchType
+    local held,ready,complete,failed,disabled=log.IsOnQuest,log.ReadyForTurnIn,log.IsComplete,log.IsFailed,log.IsQuestDisabledForSession
+    local nav=AT.GetQuestNavigationID
+    local oldFocus,oldArea,oldWatch,oldSuper=focus,autoFocusArea,ownedWatch,ownedSuper
+    local version,build=call(GetBuildInfo)
+    local function readable(f)return isType(f,"function") end
+    if not (readable(best) and readable(has) and ordinary(guide) and (guide==nil or readable(guide))
+        and readable(tracked) and readable(tracking) and readable(count) and readable(index)
+        and readable(watch) and readable(held) and readable(ready) and readable(complete) and readable(failed)
+        and readable(disabled) and readable(nav) and version=="1.60.1" and (build=="71619" or build==71619)) then return end
+    local a,stockID=pcall(tracked)
+    local isTracked=call(tracking)
+    local n=call(count)
+    local b,watchType=pcall(watch,id)
+    if not (a and ordinary(stockID) and (stockID==nil or stockID==0 or stockID==id)
+        and ordinary(isTracked) and type(isTracked)=="boolean" and (not isTracked or stockID==id)
+        and finite(n) and n>=0 and n<=50 and n%1==0
+        and b and ordinary(watchType) and (watchType==nil or finite(watchType))) then return end
+    local watches={}
+    for i=1,n do local q=call(index,i);if not validID(q) then return end;watches[i]=q end
+    if source=="watched" then
+        if auto~=false or isTracked or stockID~=nil and stockID~=0 or n~=1 or watches[1]~=id or not finite(watchType) then return end
+    else
+        if auto~=true or not rank or rank.quest~=id or rank.area~=map or not rank.measured or rank.ready
+            or rank.owner~=char or rank.settings~=db or oldFocus~=id or oldArea~=map then return end
+    end
+    local function current()
+        local V,B=call(GetBuildInfo)
+        if V~=version or B~=build or not (db==AT.db and char==AT.char and db.enabled==true and db.showQuestRoute~=false
+            and db.autoFocus==auto and Q==log and M==maps and S==stock and Q==C_QuestLog and M==C_Map and S==C_SuperTrack
+            and AT.GetQuestNavigationID==nav and best==maps.GetBestMapForUnit and tracked==stock.GetSuperTrackedQuestID
+            and tracking==stock.IsSuperTrackingQuest and count==log.GetNumQuestWatches and index==log.GetQuestIDForQuestWatchIndex
+            and watch==log.GetQuestWatchType and held==log.IsOnQuest and ready==log.ReadyForTurnIn and complete==log.IsComplete
+            and failed==log.IsFailed and disabled==log.IsQuestDisabledForSession
+            and call(UnitGUID,"player")==guid and call(UnitFactionGroup,"player")==side
+            and not manualHUDQuest and not retiringManual and not focusFromOrder and not runtime.autoFallback
+            and maps.HasUserWaypoint==has and call(has)==false and AT.GetLevelGuideRoutePoint==guide
+            and call(AT.HasPriorityWaypoint)==false
+            and not AT.IsQuestExcluded(id) and not runtime.questRouteBlocked(id)
+            and call(held,id)==true and call(ready,id)==false and call(complete,id)==false
+            and call(failed,id)==false and call(disabled,id)==false) then return false end
+        if guide then local ok,activeGuide=pcall(guide);if not ok or not ordinary(activeGuide) or activeGuide~=nil then return false end end
+        local order=char.trackingOrder
+        if not ordinary(order) or order~=nil and (type(order)~="table" or next(order)~=nil) then return false end
+        local read,raw=pcall(best,"player")
+        if not read or not ordinary(raw) or raw~=nil and raw~=map then return false end
+        local got,currentID=pcall(tracked)
+        local known,wt=pcall(watch,id)
+        if not (got and ordinary(currentID) and currentID==stockID and call(tracking)==isTracked
+            and known and ordinary(wt) and wt==watchType and call(count)==n) then return false end
+        for i=1,n do if call(index,i)~=watches[i] then return false end end
+        if source=="nearby" then
+            if not (runtime.autoRank==rank and focus==id and autoFocusArea==map and not focusTurnIn
+                and ownedWatch==oldWatch and ownedSuper==oldSuper and rank.quest==id and rank.area==map
+                and rank.owner==char and rank.settings==db and rank.measured and not rank.ready) then return false end
+        elseif focus~=oldFocus or autoFocusArea~=oldArea or ownedWatch~=oldWatch or ownedSuper~=oldSuper then return false end
+        return AT.db==db and AT.char==char and Q==log and M==maps and S==stock and call(held,id)==true
+            and call(ready,id)==false and call(complete,id)==false
+    end
+    if current() then return current end
 end
 
 -- Navigation follows the first eligible order entry even if Blizzard's quest
