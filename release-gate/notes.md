@@ -1,7 +1,7 @@
-## Nexus Quest Tools 1.5.2422 (Forever)
+## Nexus Quest Tools 1.5.2423 (Forever)
 
-- **Druid Smart Buff and Smart Debuff:** Separate buff selection, the Smart Buff macro and its click target from poison-cleansing reminders. Enabling Smart Debuff no longer replaces a missing Mark or Thorns with a poison action in Smart Buff. Existing owned Smart Buff macros migrate back to a buff-only or idle body when they are safely editable.
-- **Poison reminder:** Show the movable and resizable Cure Poison spell icon with the eligible poisoned ally's name. The dedicated icon is clickable only for the exact current confirmed cleansing spell and party/raid recipient. Hide it when there is no eligible poison (except explicit positioning preview). An obsolete action is retired rather than retargeting that click to a different recipient.
-- **Combat and restrictions:** Preserve Blizzard's supported secure action and restriction guards. Actions always require a physical click; protected combat lockdown can suspend dynamic targeting and the alert until ordinary revalidation is permitted. No automated cleanses or protected-client workarounds.
+- **Gatherer:** When Gatherer is enabled, request the native gathering-object feed needed to expose the current native object's nameplate. This is the same underlying public game setting used to obtain object hosts by Lueur. The new setting is enabled by default while Gatherer is active, and can be independently unchecked from Settings > Gatherer.
+- Restore the prior object-feed preference when Gatherer is disabled. Honor subsequent manual changes and explicit opt-out, without changing NPC or enemy nameplate/icon settings. Native gathering-object artwork may remain visible; no native nameplate art is hidden or modified. If Lueur is loaded, preserve the existing conflict pause rather than fighting over the native feed.
+- Use only ordinary, positively identified, accessible, current game-object identity and legal native geometry for the graphic. A missing or blocked native host is not fabricated, and no automatic gameplay or protected-client workaround is introduced.
 
-All changes are verified offline with exact native-shaped API fixtures; live in-game confirmation remains necessary.
+Offline tests reproduce the missing native object host when the feed is off, and the Gatherer marker when the feed is safely enabled. Actual in-game confirmation is required.
