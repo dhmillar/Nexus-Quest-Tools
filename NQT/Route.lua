@@ -4270,6 +4270,7 @@ function watchedSwitch.ink.capture(p,d)
         held=C_QuestLog and C_QuestLog.IsOnQuest,complete=AT.IsCompletedNativeQuestObjectivePoint,
         x=x,y=y,z=z,world=w}
     local t=p.atomicInk
+    t.replacementInk=d.replacementInk or call(AT.CaptureDryReplacementInk,d.path,d.quest,d.origin)
     if (selectionSource=="selected" or selectionSource=="nearby" or selectionSource=="hud" or selectionSource=="order" or selectionSource=="watched") and d.path.current71542Graph==true and not d.path.caveLayered
         and not scopeWaypoint then
         t.xyReady,t.xyComplete=t.log and t.log.ReadyForTurnIn,t.log and t.log.IsComplete
@@ -4391,8 +4392,18 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition)
             and rawequal(path.caveContext,nextPath.caveContext)
             and call(AT.IsCavePathCurrent,nextPath)==true or false
     end
-    if call(IsIndoors)~=false or path.current71542Graph~=true
-        or call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)~=true then return false end
+    if call(IsIndoors)~=false or path.current71542Graph~=true then return false end
+    local published=call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)==true
+    local replacement=not published and not scopeWaypoint and not d.blankXY and not d.markerGap
+        and (d.atomicPending or d.path and d.path~=path)
+        and type(t.replacementInk)=="function" and call(t.replacementInk,d.origin,goal)==true
+    if not published and not replacement then return false end
+    if replacement then
+        local receipt=t.markerReceipt
+        if not (receipt and t.log.GetQuestObjectives==receipt.reader and t.log.ReadyForTurnIn==receipt.ready
+            and t.log.IsComplete==receipt.complete and call(AT.IsQuestTurnInNavigation,q)==false
+            and call(watchedSwitch.ink.objectiveRows,t.log,q,receipt.rows)==receipt.rows) then return false end
+    end
     local D=t.atlas and t.atlas.Current71542Worlds and t.atlas.Current71542Worlds[w]
     if not D or D.navigationBuild~=71542 or D.cells~=67 then return false end
     local read=call(t.reader,w)
@@ -4400,7 +4411,7 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition)
     local step=(1600/3)/D.cells
     local mask,h=call(read,math.floor(x/step-D.tx*D.cells),math.floor(y/step-D.ty*D.cells))
     if not (finite(mask) and mask>0 and finite(h) and math.abs(z-h)<=4) then return false end
-    if d.atomicPending or d.blankXY then
+    if d.atomicPending or d.blankXY or replacement then
         -- During a replacement solve only a fresh physical pose on the
         -- old signed source chain can authorize retaining it. No off-route
         -- connector, projected gap or distant line may be held.
@@ -4420,7 +4431,25 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition)
                 local dx,dy=A-X,B-Y
                 local len=dx*dx+dy*dy
                 local f=len>0 and math.max(0,math.min(1,((x-X)*dx+(y-Y)*dy)/len)) or 0
-                if (x-X-dx*f)^2+(y-Y-dy*f)^2<=3.5^2 then return true end
+                if (x-X-dx*f)^2+(y-Y-dy*f)^2<=3.5^2 then
+                    if not replacement then return true end
+                    -- Native calls during corridor projection may change
+                    -- the owner or origin. Recheck the complete same receipt.
+                    local q2,s2=call(t.nav)
+                    local ok2,x2,y2,z2,w2=pcall(t.body,"player")
+                    local valid=finite(q2) and q2==q and ordinary(s2) and s2==source
+                        and ok2 and finite(x2) and finite(y2) and finite(z2) and finite(w2)
+                        and x2==x and y2==y and z2==z and w2==w
+                        and call(t.best,"player")==p.map and call(t.has)==false
+                        and call(t.held,q)==true and call(AT.IsQuestTurnInNavigation,q)==false
+                        and call(watchedSwitch.ink.markerCurrent,t,goal,false)=="current"
+                        and call(watchedSwitch.ink.objectiveRows,t.log,q,t.markerReceipt.rows)==t.markerReceipt.rows
+                        and call(t.replacementInk,d.origin,goal)==true
+                    if valid and d.atomicPending and (not d.path or d.path==path) then
+                        d.replacementInk=t.replacementInk
+                    end
+                    return valid
+                end
             end
         end
         return false
@@ -5491,7 +5520,8 @@ local function draw(diagnostic)
         return
     end
     watchedSwitch.bearingFailure=nil
-    if d.path.current71542Graph and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true then
+    if d.path.current71542Graph and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true
+        and not (d.replacementInk and atomic.current(oldPaint,d,false)) then
         -- Keep the solve across a transient chart gap, never its pixels.
         painted,currentPath,routeStatus,arrival=nil,nil,"position",nil
         hide()
@@ -5635,7 +5665,7 @@ local function draw(diagnostic)
         local function valid()
             if not atomic.current(oldPaint,d,false) then return false end
             if d.path.caveLayered then return call(AT.IsCavePathCurrent,d.path)==true end
-            return call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)==true
+            return d.replacementInk~=nil or call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)==true
         end
         local plan=atomic.plan
         local repeatDry=d.path==oldPaint.snapshot.path and d.path.current71542Graph==true

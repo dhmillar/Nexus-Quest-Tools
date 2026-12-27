@@ -4155,6 +4155,46 @@ function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld,readyWi
         and nativePinPlacementRevision==epoch and (readyWitness==nil or safe(readyWitness)==true)
 end
 
+-- Minimap-only replacement receipt. A rejected solver publication is
+-- not a new navigation owner. The renderer still has to prove the exact
+-- native objective, current chart/floor and the old signed corridor.
+function AT.CaptureDryReplacementInk(path,quest,from)
+    local old=lastPublished
+    if not (old and old.path==path and old.quest==quest and quest>0
+        and old.map==from.map and old.road==false and not old.turnIn
+        and not old.remoteChart and not old.nativeOwner and not old.openOwner
+        and path.current71542Graph==true and old.target and old.target.map==from.map
+        and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
+            or path.nearbyApproach or path.genericApproach or path.gromgolApproach or path.freewindApproach
+            or path.continentProjectionCarrier or path.verifiedDryFeeder)) then return end
+    local generation,epoch=warmNativeGeneration,nativePinPlacementRevision
+    local owner,settings=AT.char,AT.db
+    local goal={map=old.target.map,x=old.target.x,y=old.target.y}
+    local points=path.waypoints
+    return function(origin,goalNow)
+        local job,cache=state,candidateCache
+        local published=lastPublished
+        local function contains(list)
+            for _,p in ipairs(list or {}) do if exactDryRetryGoal(p,goal) then return true end end
+        end
+        if not (old.visualReplan and job and cache and job.quest==quest and job.source==old.source
+            and job.from.map==old.map and origin.map==old.map and job.api==old.api and job.nav==old.nav
+            and job.road==false and not job.turnIn and not job.retry
+            and job.faction==old.faction and cache.quest==quest and not cache.turnIn
+            and (contains(cache.points) or contains(cache.backups)) and exactDryRetryGoal(goalNow,goal)
+            and rawequal(path.waypoints,points) and rawequal(AT.char,owner) and rawequal(AT.db,settings)
+            and warmNativeGeneration==generation and nativePinPlacementRevision==epoch
+            and (not published and job.cancel or published and published.path==job.path
+                and published.source==old.source and exactDryRetryGoal(published.target,goal))) then return false end
+        local api=safe(AT.GetBundledWalkingAPI,origin,false)
+        if not clean(api) or not rawequal(api,old.api) then return false end
+        local nav=safe(api.NavVersion)
+        return clean(nav) and nav==old.nav and walkingFaction(api)==old.faction
+            and state==job and candidateCache==cache and lastPublished==published
+            and warmNativeGeneration==generation and nativePinPlacementRevision==epoch
+    end
+end
+
 function AT.ReplanQuestWalking(path)
     if path and path.sw71542 then AT.StopSW71542();return end
     if path and path.explicit71427 and explicit71427.held and explicit71427.held.path==path then
@@ -4164,6 +4204,7 @@ function AT.ReplanQuestWalking(path)
     -- Drop rejected published geometry, not a useful replacement already
     -- being calculated for the same navigation job.
     if not lastPublished or lastPublished.path~=path then return end
+    lastPublished.visualReplan=true
     lastPublished,lastRouteProgress=nil,nil
     if state and state.path==path then clear() end
 end
