@@ -11,6 +11,11 @@ local anchorIs,anchor
 local livePreview, combatMarker, activeMode, activeResolution
 local samplePreviews={}
 local markerStage="idle"
+local markerRender={lane="none",stage="not-attempted",world="not-attempted",relative="not-attempted",screen="not-attempted",retry={},anchorKeys={"IsAnchoringSecret","IsProtected","IsAnchoringRestricted"}}
+function markerRender.renderStage(lane,stage)
+    markerRender.lane,markerRender.stage=lane,stage
+    markerRender[lane=="combat" and "screen" or lane]=stage
+end
 local learnedGathering={}
 local professionDirty=true
 local professionElapsed=0
@@ -386,21 +391,57 @@ local function cset(k,v)
     -- boolean. A legacy global setter can legitimately be void. Readback
     -- alone is not authority to own an explicitly rejected change.
     local accepted=ok and ordinary(result) and (current and result==true or not current and result~=false)
-    return accepted and sameValue(cget(k),v),accepted
+    local actual=accepted and cget(k) or nil
+    return accepted and sameValue(actual,v),accepted,actual
 end
 -- CVar changes are opt-in and transactional. Restore only a value this
 -- session owns and that has not since been changed by the game/player/addon.
 -- A saved ledger permits repair after a crash without forcing stale values.
 local cvars = {
     {"SoftTargetInteract","3"},
-    {"SoftTargetInteractRange","15"},
-    {"SoftTargetInteractArc","2"},
-    {"SoftTargetInteractOnlyInRange","0"},
-    {"SoftTargetInteractRangeIsHard","0"},
-    {"SoftTargetIconGameObject","1"},
-    {"SoftTargetNameplateInteract","1"},
-    {"nameplateGameObjectMaxDistance","60",true},
+    {"SoftTargetInteractRange","15",optional=true,clamp=true},
+    {"SoftTargetInteractArc","2",optional=true,clamp=true},
+    {"SoftTargetInteractOnlyInRange","0",optional=true},
+    {"SoftTargetInteractRangeIsHard","0",optional=true},
+    -- Native icon visibility is the player's choice. Restore an exact old
+    -- owned receipt, but never acquire this setting again.
+    {"SoftTargetIconGameObject","1",retired=true,optional=true},
+    -- This setting controls NPC interaction nameplates, not game objects.
+    -- Retain its old exact restoration receipt only; never acquire it.
+    {"SoftTargetNameplateInteract","1",retired=true,optional=true},
+    {"nameplateGameObjectMaxDistance","60",true,optional=true,clamp=true},
 }
+local cvarNotes={}
+local function cvarNote(spec,state,value,skip)
+    cvarNotes[spec[1]]={state=state,value=value,skip=skip==true}
+end
+local function cvarDesired(spec,value,row)
+    return row and sameValue(value,row.applied)
+        or spec[3] and (tonumber(value) or -1)>=tonumber(spec[2])
+        or sameValue(value,spec[2])
+end
+local function nativePreference(spec)
+    local choices=AT.db and AT.db.gathererNativePreferences
+    return type(choices)=="table" and ordinary(choices) and choices[spec[1]]==true
+end
+local function preservePreference(spec,current)
+    if not AT.db or type(current)~="string" or not ordinary(current) then return end
+    if type(AT.db.gathererNativePreferences)~="table" or not ordinary(AT.db.gathererNativePreferences) then
+        AT.db.gathererNativePreferences={}
+    end
+    AT.db.gathererNativePreferences[spec[1]]=true
+    local ledger=AT.db.gathererCVarRestore
+    if type(ledger)=="table" then ledger[spec[1]]=nil end
+    cvarNote(spec,"native-choice",current,true)
+end
+function cvars.skipped(spec)
+    local note=cvarNotes[spec[1]]
+    return spec.retired or nativePreference(spec) or note and note.skip
+end
+local function cvarClamp(spec,actual)
+    local n=tonumber(actual)
+    return spec.clamp and n and n>0 and n<math.huge and n<=tonumber(spec[2])
+end
 local function restore()
     if not AT.db or type(AT.db.gathererCVarRestore)~="table" then started=false;observingNative=false;return true end
     if not outOfCombat() or lueurLoaded() or isGamepad() then return false end
@@ -410,8 +451,12 @@ local function restore()
         local k=spec[1]; local row=ledger[k]
         if type(row)=="table" and type(row.original)=="string" and type(row.applied)=="string" then
             local curr=cget(k)
-            if curr and not sameValue(curr,row.applied) then ledger[k]=nil
-            elseif curr and cset(k,row.original) then ledger[k]=nil end
+            if nativePreference(spec) or not (sameValue(row.applied,spec[2]) or not spec.retired and cvarClamp(spec,row.applied)) then ledger[k]=nil
+            elseif curr and not sameValue(curr,row.applied) then
+                -- An original-value reversion is indistinguishable from a
+                -- deliberate user toggle. Never reacquire that key.
+                preservePreference(spec,curr)
+            elseif curr and (sameValue(curr,row.original) or cset(k,row.original)) then ledger[k]=nil end
         else ledger[k]=nil end
     end
     if next(ledger)==nil then AT.db.gathererCVarRestore=nil;started=false;observingNative=false;return true end
@@ -431,106 +476,141 @@ local function apply()
         return false
     end
     sessionPaused=false;pausedNotice=false
-    if not restore() then
-        -- An unresolved owned rollback must not make an already exposed
-        -- native gathering marker disappear or retry writes every tick.
-        -- Keep the exact ledger and follow existing native visibility; the
-        -- bounded initialization retry can run only without a valid marker.
-        started=true;observingNative=true;initialRetry=true;pendingRestore=true
-        if not restorePendingNotice then
-            restorePendingNotice=true
-            notify("Gatherer is using native object markers while a previous Interact setting settles.")
+    cvarNotes={}
+    local restored=restore()
+    local ledger=AT.db.gathererCVarRestore
+    if not restored then
+        local essentialPending=false
+        for _,spec in ipairs(cvars)do
+            if type(ledger)=="table" and ledger[spec[1]] then
+                cvarNote(spec,spec.retired and "old-lease-pending" or "restore-pending",nil,true)
+                if not spec.optional then essentialPending=true end
+            end
         end
-        return true
+        if essentialPending then
+            -- Do not overwrite an unresolved owned essential rollback.
+            started=true;observingNative=true;initialRetry=true;pendingRestore=true
+            if not restorePendingNotice then
+                restorePendingNotice=true
+                notify("Gatherer is using native object markers while a previous Interact setting settles.")
+            end
+            return true
+        end
+        -- Independent nonessential restore receipts stay intact; they
+        -- cannot prevent acquiring ordinary object settings.
     end
     restorePendingNotice=false;pendingRestore=false
     local plan={}
-    -- Keep the exact pre-attempt observations through a temporarily
-    -- rejected initialization, even if transactional rollback cleared its
-    -- ledger. A later provider recovery must not overwrite a third value.
     retryBaseline=retryBaseline or {}
     for _,spec in ipairs(cvars) do
-        local current=cget(spec[1])
-        if not current then
-            started=true;observingNative=true;initialRetry=true
-            notify("Gatherer is using available native object markers while Interact settings load.");return true
-        end
-        if retryBaseline[spec[1]]==nil then retryBaseline[spec[1]]=current end
-        if not sameValue(current,spec[2]) and (not spec[3] or (tonumber(current) or 0)<tonumber(spec[2])) then
-            plan[#plan+1]={spec[1],current,spec[2]}
+        local k=spec[1]
+        if spec.retired then
+            if not cvarNotes[k] then cvarNote(spec,"not-managed",cget(k),true) end
+        elseif nativePreference(spec) then
+            cvarNote(spec,"native-choice",cget(k),true)
+        elseif not cvars.skipped(spec) then
+            local current=cget(k)
+            if k=="SoftTargetInteract" and sameValue(current,"0") then
+                preservePreference(spec,current)
+            elseif not current then
+                cvarNote(spec,spec.optional and "optional-unavailable" or "essential-unavailable",nil,spec.optional)
+                if not spec.optional then
+                    started=true;observingNative=true;initialRetry=true
+                    notify("Gatherer is using available native object markers while Interact settings load.");return true
+                end
+            else
+                if retryBaseline[k]~=nil and not sameValue(current,retryBaseline[k])
+                    and not cvarDesired(spec,current) then preservePreference(spec,current)
+                else
+                    if retryBaseline[k]==nil then retryBaseline[k]=current end
+                    if not cvarDesired(spec,current) then plan[#plan+1]={spec,current}
+                    else cvarNote(spec,"native-ready",current) end
+                end
+            end
         end
     end
-    AT.db.gathererCVarRestore={}
+    AT.db.gathererCVarRestore=type(ledger)=="table" and ledger or {}
     for _,row in ipairs(plan) do
-        AT.db.gathererCVarRestore[row[1]]={original=row[2],applied=row[3]}
-        local applied,accepted=cset(row[1],row[3])
-        if not applied then
-            -- A readback that changed without accepted native ownership
-            -- may be another addon's/user's value; never roll it back.
-            if not accepted then AT.db.gathererCVarRestore[row[1]]=nil end
-            restore();started=true;observingNative=true;initialRetry=true
-            notify("Gatherer is using available native object markers; WoW did not accept a setting.");return true
+        local spec,original=row[1],row[2]
+        local k,desired=spec[1],spec[2]
+        -- A setter can synchronously deliver another addon's CVar change.
+        -- Re-read the actual ordinary baseline before acquiring this key.
+        local current=cget(k)
+        local applied,accepted,actual
+        if nativePreference(spec) then
+            cvarNote(spec,"native-choice",current,true)
+            applied=true
+        elseif sameValue(current,original) then
+            applied,accepted,actual=cset(k,desired)
+        elseif cvarDesired(spec,current) then
+            cvarNote(spec,"native-ready",current)
+            applied=true -- another owner already supplied the value; no lease
+        else
+            if current then preservePreference(spec,current);applied=true
+            else cvarNote(spec,spec.optional and "optional-changed" or "essential-changed",current,spec.optional) end
+        end
+        if accepted and (applied or cvarClamp(spec,actual)) and not nativePreference(spec) then
+            -- Exact accepted ordinary readback is the lease, including
+            -- a lower engine-bounded numeric range. A native no-op never
+            -- earns ownership of the user's pre-existing value.
+            if not sameValue(original,actual) then
+                AT.db.gathererCVarRestore[k]={original=original,applied=actual}
+            end
+            cvarNote(spec,applied and "owned" or "native-clamped",actual,not applied and sameValue(original,actual))
+        elseif not applied then
+            if actual and not sameValue(actual,original) and not cvarDesired(spec,actual) then
+                preservePreference(spec,actual)
+            end
+            if not cvarNotes[k] then
+                cvarNote(spec,spec.optional and "optional-refused" or "essential-refused",actual,spec.optional)
+            end
+            if not spec.optional then
+                -- Preserve the prior transactional rollback for essential
+                -- failures; never claim an explicitly refused write.
+                restore();started=true;observingNative=true;initialRetry=true
+                notify("Gatherer is using available native object markers; WoW did not accept an essential setting.");return true
+            end
+            -- The optional key was not acquired. Keep successfully owned
+            -- essentials, rather than sweeping away the object provider.
         end
     end
     started=true;observingNative=false;initialRetry=false
+    for _,spec in ipairs(cvars)do if nativePreference(spec) then observingNative=true;break end end
     retryDormant,retryHadUnready,retryBaseline=false,false,nil
     return true
 end
--- Distinguish a temporary unreadable setting from a proven reset. A
--- player/addon choosing any new value must be respected. Only reapply
--- a value previously owned by this opt-in feature that returned to the
--- recorded pre-enable value, with a small recovery budget per window.
-local function settingDrift()
-    if not started then return "ready" end
-    local ledger=AT.db and AT.db.gathererCVarRestore
-    local resets={}
+-- The user's changed native value can equal our original value.
+-- Detect it both on the ordinary native event and on the existing
+-- bounded readback, including the observation-only state.
+local function observeNativeChoices(eventName)
+    if not AT.db or changing then return end
+    if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
+    local key=ordinary(eventName) and type(eventName)=="string" and string.lower(eventName) or nil
+    if eventName~=nil and not key then return end
+    local changed=false
+    local ledger=AT.db.gathererCVarRestore
     for _,spec in ipairs(cvars) do
-        local k=spec[1];local v=cget(k)
-        if v==nil then return "unreadable" end
-        local matches=spec[3] and (tonumber(v) or -1)>=tonumber(spec[2]) or sameValue(v,spec[2])
-        if not matches then
-            local row=type(ledger)=="table" and ledger[k]
-            if type(row)~="table" or type(row.original)~="string" or type(row.applied)~="string"
-                or not sameValue(v,row.original) or not sameValue(row.applied,spec[2]) then return "external" end
-            resets[#resets+1]={k, row.original, row.applied}
+        local k=spec[1];local event=key==string.lower(k)
+        local row=type(ledger)=="table" and ledger[k]
+        local note=cvarNotes[k]
+        if event or not key and (row or note and not spec.retired and not nativePreference(spec)) then
+            local current=cget(k)
+            if current then
+                if type(row)=="table" and type(row.applied)=="string" and not sameValue(current,row.applied)
+                    or not row and not spec.retired and not nativePreference(spec)
+                        and (event and not cvarDesired(spec,current)
+                            or note and note.value~=nil and not sameValue(current,note.value) and not cvarDesired(spec,current)) then
+                    preservePreference(spec,current);changed=true
+                elseif spec.retired then
+                    if not row then cvarNote(spec,"not-managed",current,true) end
+                elseif nativePreference(spec) then cvarNote(spec,"native-choice",current,true) end
+            end
         end
     end
-    return #resets>0 and "reset" or "ready",resets
-end
-local function relinquishChangedSettings(retryReceipt)
-    observingNative=true;initialRetry=false
-    -- A rejected write is not ownership. A separate exact baseline may
-    -- authorize one bounded, fresh initialization only after the native
-    -- provider actually becomes unavailable and returns. Never retry an
-    -- external third value or a rejected write just because time passed.
-    retryDormant,retryHadUnready,retryBaseline=type(retryReceipt)=="table",false,retryReceipt
-    local ledger=AT.db and AT.db.gathererCVarRestore
-    if type(ledger)=="table" then
-        for _,spec in ipairs(cvars)do
-            local k=spec[1];local row=ledger[k];local curr=cget(k)
-            if type(row)=="table" and curr and not sameValue(curr,row.applied) then ledger[k]=nil end
-        end
+    if changed then
+        observingNative=true
+        notify("Gatherer is following the game's native Interact settings without overriding your choice.")
     end
-    if retryDormant then
-        notify("Gatherer is following native Interact settings while the unavailable provider settles.")
-    else
-        notify("Gatherer is now following the game's native Interact settings without overriding the changed setting.")
-    end
-end
-local function resetRetryBaseline()
-    local ledger=AT.db and AT.db.gathererCVarRestore
-    if type(ledger)~="table" then return end
-    local baseline={}
-    for _,spec in ipairs(cvars) do
-        local k=spec[1];local curr=cget(k);local row=ledger[k]
-        if curr==nil then return end
-        local desired=spec[3] and (tonumber(curr) or -1)>=tonumber(spec[2]) or sameValue(curr,spec[2])
-        if type(row)=="table" and type(row.original)=="string" and type(row.applied)=="string"
-            and sameValue(row.applied,spec[2]) and (desired or sameValue(curr,row.original)) then baseline[k]=row.original
-        elseif desired then baseline[k]=curr
-        else return end -- a third value or unowned mismatch is not our reset
-    end
-    return baseline
 end
 local function recoveryPermit()
     local t=read(GetTime)
@@ -561,64 +641,28 @@ end
 local function recoverNative()
     if not outOfCombat() or changing or lueurLoaded() or isGamepad() then return end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
-    if initialRetry then
-        -- Retry initialization only when the native settings are all readable
-        -- and the visual path is unavailable. A failed try is not an endless
-        -- CVar fight; retain ordinary observation instead.
-        if activePlate then return end
-        if pendingRestore then
-            local ledger=AT.db and AT.db.gathererCVarRestore
-            -- A third value while the old rollback is pending is an
-            -- external decision, not a reset of our original setting.
-            for _,spec in ipairs(cvars) do
-                local k=spec[1];local row=type(ledger)=="table" and ledger[k];local curr=cget(k)
-                if type(row)=="table" and curr and not sameValue(curr,row.applied) and not sameValue(curr,row.original) then
-                    pendingRestore=false;relinquishChangedSettings();return
+    observeNativeChoices()
+    if not initialRetry or activePlate then return end
+    -- Only bounded initialization of still-unowned, unoverridden settings.
+    -- The provider can settle, but a changed known preference never retries.
+    for _,spec in ipairs(cvars)do
+        if not cvars.skipped(spec) then
+            local k=spec[1];local current=cget(k)
+            if current==nil then
+                if not spec.optional then return end
+            else
+                local original=retryBaseline and retryBaseline[k]
+                if original and not sameValue(current,original) and not cvarDesired(spec,current) then
+                    preservePreference(spec,current)
                 end
             end
         end
-        for _,spec in ipairs(cvars)do
-            local k=spec[1];local curr=cget(k)
-            if curr==nil then return end
-            local original=retryBaseline and retryBaseline[k]
-            local desired=spec[3] and (tonumber(curr) or -1)>=tonumber(spec[2]) or sameValue(curr,spec[2])
-            if original and not desired and not sameValue(curr,original) then
-                pendingRestore=false;relinquishChangedSettings();return
-            end
-        end
-        local allowed=recoveryPermit()
-        if allowed==false then initialRetry=false;retryDormant=true;return end
-        if not allowed then return end
-        started=false;initialRetry=false
-        apply()
-        return
     end
-    if observingNative then return end
-    local status,resets=settingDrift()
-    if status=="unreadable" or status=="ready" then return end
-    if status=="external" then relinquishChangedSettings();return end
     local allowed=recoveryPermit()
-    if allowed==false then return end
+    if allowed==false then initialRetry=false;retryDormant=true;return end
     if not allowed then return end
-    for _,row in ipairs(resets) do
-        -- Recheck exact original immediately before each allowed write.
-        local ledger=AT.db and AT.db.gathererCVarRestore
-        if not sameValue(cget(row[1]),row[2]) then
-            -- A proven reset already ended the old value's ownership.
-            -- Do not reclaim a changed value that arrived before our write.
-            if type(ledger)=="table" then ledger[row[1]]=nil end
-            relinquishChangedSettings();return
-        end
-        local applied,accepted=cset(row[1],row[3])
-        if not applied then
-            local retryReceipt
-            if not accepted and sameValue(cget(row[1]),row[2]) then
-                retryReceipt=resetRetryBaseline()
-            end
-            if not accepted and type(ledger)=="table" then ledger[row[1]]=nil end
-            relinquishChangedSettings(retryReceipt);return
-        end
-    end
+    started=false;initialRetry=false
+    apply()
 end
 local function refreshCursorIDs(unclassifiedNumeric)
     -- Native file-ID metadata can settle after the initial three passes.
@@ -1913,7 +1957,7 @@ anchor=function(obj,point,relative,relativePoint,x,y)
         and anchorIs(obj,point,relative,relativePoint,x,y)~=false
 end
 local function hide()
-    if combatMarker then
+    if combatMarker and ownVisualWritable(combatMarker) then
         -- A previously used screen root may outlive combat and many idle
         -- evaluations. Retire the actual owned shown/anchored surface,
         -- not the already-hidden same pooled frame on every rendered tick.
@@ -1930,7 +1974,8 @@ local function hide()
         end
         combatMarker.screenX,combatMarker.screenY=nil,nil
     end
-    if marker and (activeMode=="world" or method(marker,"IsShown")==true) then
+    if marker and ownVisualWritable(marker)
+        and (activeMode=="world" or activeMode=="relative" or method(marker,"IsShown")==true) then
         pcall(marker.Hide,marker)
         if outOfCombat() then pcall(marker.ClearAllPoints,marker) end
     end
@@ -1948,6 +1993,9 @@ local function screenPoint(p)
     -- ordinary screen coordinates of the positively visible native plate;
     -- do not anchor to/reparent or move any protected native frame.
     if not visibleAlpha(p) then return nil end
+    local known,secretGetter=pcall(function()return p.IsAnchoringSecret end)
+    if not known or not ordinary(secretGetter)
+        or secretGetter~=nil and (type(secretGetter)~="function" or read(secretGetter,p)~=false) then return nil end
     local lookup,getter=pcall(function()return p.GetCenter end)
     if not lookup or not ordinary(getter) or type(getter)~="function" then return nil end
     local ok,x,y=pcall(getter,p)
@@ -1959,15 +2007,86 @@ local function screenPoint(p)
     if x~=x or y~=y or x<0 or y<0 or x>w or y>h then return nil end
     return x,y
 end
+-- A current native object can expose a legal relative anchor before
+-- GetCenter has a layout result. Only explicit ordinary nonprotected,
+-- nonsecret and unrestricted anchor APIs admit that independent path.
+-- No native frame is reparented or mutated by our relative renderer.
+function markerRender.nativeAnchorMode(p)
+    if not visibleAlpha(p) then return "none","native-not-visible" end
+    local missing,screenOnly=false,false
+    for _,k in ipairs(markerRender.anchorKeys) do
+        local ok,fn=pcall(function()return p[k]end)
+        if not ok or not ordinary(fn) or fn~=nil and type(fn)~="function" then
+            if k=="IsAnchoringSecret" then return "none","native-anchor-unavailable" end
+            screenOnly=true
+        elseif fn==nil then missing=true
+        else
+            local got,value=pcall(fn,p)
+            if not got or not ordinary(value) or value~=false then
+                if k=="IsAnchoringSecret" then return "none","native-anchor-secret" end
+                screenOnly=true
+            end
+        end
+    end
+    if screenOnly then return "screen","native-anchor-restricted" end
+    if missing then return "world","legacy-anchor-api" end
+    local ok,fn=pcall(function()return p.GetCenter end)
+    if not ok or not ordinary(fn) or type(fn)~="function" then return "screen","native-center-unavailable" end
+    local got,x,y=pcall(fn,p)
+    if not got or not ordinary(x) or not ordinary(y) then return "screen","native-center-restricted" end
+    if x==nil and y==nil then return "relative","native-layout-pending" end
+    if type(x)=="number" and type(y)=="number" and x==x and y==y and math.abs(x)<math.huge and math.abs(y)<math.huge then
+        return "relative","native-center-ordinary"
+    end
+    return "screen","native-center-unavailable"
+end
+function markerRender.nativeRelativePermit(p)
+    if not visibleAlpha(p) then return false end
+    return method(p,"IsProtected")==false and method(p,"IsAnchoringRestricted")==false
+        and method(p,"IsAnchoringSecret")==false
+end
+function markerRender.relativeRootWritable(m)
+    return ownVisualWritable(m) and method(m,"GetParent")==UIParent
+        and method(m,"IsProtected")==false and method(m,"IsAnchoringRestricted")==false
+        and method(m,"IsAnchoringSecret")==false
+end
+function markerRender.relativePosition(m,p,key,size,offset,t)
+    if not markerRender.relativeRootWritable(m) then return false,"relative-root-unavailable" end
+    if not markerRender.nativeRelativePermit(p) then return false,"native-anchor-restricted" end
+    local y=offset+(key=="arrow" and arrowY(size,t) or 0)
+    if anchorIs(m,"CENTER",p,"CENTER",0,y)~=true then
+        if not anchor(m,"CENTER",p,"CENTER",0,y) then return false,"relative-anchor-refused" end
+    end
+    if not markerRender.relativeRootWritable(m) or anchorIs(m,"CENTER",p,"CENTER",0,y)~=true then return false,"relative-anchor-unproved" end
+    -- Native own layout must actually resolve; never claim a rendered
+    -- marker from a merely accepted but unresolved attachment receipt.
+    local ok,fn=pcall(function()return m.GetCenter end)
+    if not ok or not ordinary(fn) or type(fn)~="function" then return false,"relative-layout-unavailable" end
+    local got,x,y=pcall(fn,m)
+    if not got or not ordinary(x) or not ordinary(y) then return false,"relative-layout-restricted" end
+    if type(x)~="number" or type(y)~="number" or x~=x or y~=y or math.abs(x)>=math.huge or math.abs(y)>=math.huge then
+        return false,"relative-layout-pending"
+    end
+    local ms,us=method(m,"GetEffectiveScale"),method(UIParent,"GetEffectiveScale")
+    local w,h=method(UIParent,"GetWidth"),method(UIParent,"GetHeight")
+    if type(ms)~="number" or type(us)~="number" or ms<=0 or us<=0 or ms>=math.huge or us>=math.huge
+        or type(w)~="number" or type(h)~="number" or w<=0 or h<=0 then return false,"relative-layout-unavailable" end
+    x,y=x*ms/us,y*ms/us
+    -- A user-selected offset may partially clip the marker, but do not
+    -- report a completely offscreen layout as a visible marker.
+    if x~=x or y~=y or x< -size or y< -size or x>w+size or y>h+size then return false,"relative-layout-offscreen" end
+    return true
+end
 local function newMarker()
     -- Allocate only; retain a valid hidden draft before the first layout
     -- write so an ordinary refusal cannot leak a new root every retry.
     local m=ownFrame(UIParent)
-    if m then m.art={} end
+    if not m or not ownVisualWritable(m) or method(m,"GetParent")~=UIParent then return end
+    m.art={}
     return m
 end
 local function prepareMarker(m,screen)
-    if not ownedObject(m) then return false end
+    if not ownedObject(m) or not ownVisualWritable(m) then return false end
     if m.rootReady then return true end
     if not ownedWrite(m,"Hide") or not ownedWrite(m,"SetSize",100,100)
         or not ownedWrite(m,"EnableMouse",false) then ownedWrite(m,"Hide");return false end
@@ -2071,87 +2190,176 @@ end
 local function repairLayer(parent,slot,deep,t)
     return repairVisual(parent,slot,parent[slot],parent,0,0,deep,slot~="glow" and 1 or nil,nil,true,t)
 end
-local function show(unit,p,blocked,forceScreen)
+local function show(unit,p,blocked,forceScreen,modernFallback)
     local key=AT.GetGathererStyle()
     local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
     local combat=read(InCombatLockdown)
-    if type(combat)~="boolean" then hide();return end
-    -- If the previous native frame was recycled/restricted, the ordinary
-    -- native center can still support the same addon-owned screen overlay
-    -- used in combat. Never retry parenting to a restricted native frame.
-    local screen=combat or forceScreen==true or activeMode=="screen" and activePlate==p
-    local mode=combat and "combat" or screen and "screen" or "world"
+    if type(combat)~="boolean" then markerRender.renderStage("none","combat-state-unavailable");hide();return end
+    local mode= combat and "combat" or (forceScreen==true or activeMode=="screen" and activePlate==p) and "screen"
+    local modern=modernFallback==true or mode=="screen" and combatMarker and combatMarker.modernRender==true
+    if not mode then
+        local permitted,reason=markerRender.nativeAnchorMode(p)
+        mode=permitted
+        modern=mode~="world"
+        if mode=="none" then markerRender.renderStage("none",reason);hide();return end
+        -- A restricted native frame is never reparented or relatively
+        -- anchored. Only the original positive ordinary screen point is usable.
+        if mode=="screen" then markerRender.relative=reason end
+    end
+    if mode=="combat" then
+        local ok,member=pcall(function()return p.IsAnchoringSecret end)
+        modern=ok and ordinary(member) and type(member)=="function" or false
+    end
+    local guid
+    if modern then
+        local identity,readable=identityValue(UnitGUID,unit)
+        if not readable or identity~=nil and identity~="" and not objectID(identity)
+            or read(UnitIsGameObject,unit)~=true or plateFor(unit)~=p then
+            markerRender.renderStage("none","native-identity-unproved");hide();return
+        end
+        guid=identity
+        if mode=="relative" and not objectID(guid) then
+            -- The existing native direct object and its ordinary screen
+            -- coordinates may still be usable; no new relative association
+            -- without the exact ordinary object identity.
+            markerRender.relative="relative-identity-unproved";mode="screen"
+        end
+    end
+    local screen=mode=="combat" or mode=="screen"
+    local relative=mode=="relative"
+    local retry=markerRender.retry[mode]
+    local t=clock()
+    if modern and retry and retry.plate==p and retry.unit==unit and retry.key==key
+        and retry.size==size and retry.offset==offset and retry.guid==guid
+        and t and t>=retry.at and t-retry.at<retry.delay then
+        markerRender.renderStage(mode,retry.reason)
+        if not screen then
+            if not marker or method(marker,"IsVisible")==false then
+                if screenPoint(p) then show(unit,p,blocked,true,true)
+                else markerRender.screen="screen-coordinate-unavailable" end
+            else markerRender.screen="previous-marker-visibility-unproved" end
+        end
+        return
+    end
+    markerRender.renderStage(mode,"root-pending")
+    if screen and not screenPoint(p) then markerRender.renderStage(mode,"screen-coordinate-unavailable");hide();return end
+    local function failed(reason,m)
+        markerRender.renderStage(mode,reason)
+        if modern and t then
+            local n=retry and retry.plate==p and retry.unit==unit and retry.key==key
+                and retry.size==size and retry.offset==offset and retry.guid==guid and retry.reason==reason and retry.tries or 0
+            n=math.min(n+1,4)
+            markerRender.retry[mode]={plate=p,unit=unit,key=key,size=size,offset=offset,guid=guid,reason=reason,tries=n,at=t,delay=math.min(.4*2^(n-1),2)}
+        end
+        if m and ownVisualWritable(m) then ownedWrite(m,"Hide") end
+        hide()
+        if not screen then
+            if reason=="native-identity-changed" then markerRender.screen="identity-unproved";return end
+            if not m or method(m,"IsVisible")==false then
+                if screenPoint(p) then show(unit,p,blocked,true,modern)
+                else markerRender.screen="screen-coordinate-unavailable" end
+            else markerRender.screen="previous-marker-visibility-unproved" end
+        end
+    end
+    local function visualFailed(reason,m)
+        if mode=="world" and not modern then markerRender.renderStage(mode,reason);hide()
+        else failed(reason,m) end
+    end
     if screen then
-        if not screenPoint(p) then hide();return end
         if not combatMarker then
-            local ok,f=pcall(newMarker);if not ok or not f then hide();return end
+            local ok,f=pcall(newMarker)
+            if not ok or not f then failed("root-create-unavailable");return end
             combatMarker=f
         end
     elseif not marker then
-        local ok,f=pcall(newMarker);if not ok or not f then hide();return end
+        local ok,f=pcall(newMarker)
+        if not ok or not f then failed("root-create-unavailable");return end
         marker=f
     end
     if activeMode~=mode then hide() end
     local m=screen and combatMarker or marker
-    if not prepareMarker(m,screen) then hide();return end
-    local function failed()
-        pcall(m.Hide,m);hide()
-        -- Positive ordinary screen center is the sole fallback. No
-        -- protected reparent, force-show or guessed coordinate.
-        if not screen and method(m,"IsVisible")~=true and screenPoint(p) then show(unit,p,blocked,true) end
+    if not prepareMarker(m,screen or relative) then failed("root-prepare-unavailable",m);return end
+    if relative and method(m,"GetParent")~=UIParent then
+        -- Only a still ordinary writable old own draft can be moved back.
+        local parent=method(m,"GetParent")
+        if not parent or parent~=m.nativeWorldParent or not ownVisualWritable(m) or not ownedWrite(m,"SetParent",UIParent)
+            or method(m,"GetParent")~=UIParent then failed("root-parent-unavailable",m);return end
     end
-    local changed=activePlate~=p or activeUnit~=unit or activeStyle~=key or activeMode~=mode or m.markerSize~=size or m.markerOffset~=offset
+    if relative and not markerRender.relativeRootWritable(m) then failed("relative-root-unavailable",m);return end
+    local changed=activePlate~=p or activeUnit~=unit or activeStyle~=key or activeMode~=mode
+        or m.markerSize~=size or m.markerOffset~=offset or modern and m.renderGUID~=guid
     if changed then
+        local reason="root-layout-refused"
         local ok=pcall(function()
             if not ownedWrite(m,"Hide") or not ownedWrite(m,"ClearAllPoints")
                 or not ownedWrite(m,"SetSize",size,size) then error("Marker layout refused") end
             m.screenX,m.screenY=nil,nil
-            if not screen then
+            if not screen and not relative then
+                reason="world-attachment-refused"
                 if not ownedWrite(m,"SetParent",p) or method(m,"GetParent")~=p
                     or not anchor(m,"CENTER",p,"CENTER",0,offset+(key=="arrow" and arrowY(size) or 0)) then
                     error("Marker attachment refused")
                 end
+                m.nativeWorldParent=p
                 local level=method(p,"GetFrameLevel")
                 if type(level)=="number" and not ownedWrite(m,"SetFrameLevel",level+1) then error("Marker level refused") end
             end
+            -- Current explicit relative/screen modes build the complete
+            -- drawable art while still independently owned under UIParent.
+            reason="art-create-unavailable"
             local f=displayArt(m,key,size/100);if not f then error("Marker art unavailable") end
+            reason="art-anchor-refused"
             if not anchor(f,"CENTER",m,"CENTER",0,0) then error("Marker art attachment refused") end
+            if modern then
+                -- The native frame may have recycled during art creation.
+                -- Recheck the same ordinary actual object before attachment.
+                local current,readable=identityValue(UnitGUID,unit)
+                if not readable or current~=guid or read(UnitIsGameObject,unit)~=true or plateFor(unit)~=p then
+                    reason="native-identity-changed";error("Marker identity changed")
+                end
+                m.renderGUID=guid
+            end
+            if relative then
+                if method(m,"IsIgnoringParentAlpha")==true and not ownedWrite(m,"SetIgnoreParentAlpha",false) then
+                    reason="relative-alpha-refused";error("Relative marker alpha refused")
+                end
+                m.ownOpaque=false
+                local yes,why=markerRender.relativePosition(m,p,key,size,offset)
+                if not yes then reason=why;error("Relative marker attachment refused") end
+            end
             m.markerSize,m.markerOffset=size,offset
         end)
-        if not ok then failed();return end
+        if not ok then failed(reason,m);return end
         activePlate,activeUnit,activeStyle,activeMode=p,unit,key,mode
     elseif not artReady(m.art[key],key) or method(m.art[key],"IsShown")~=true then
-        -- Existing ordinary evaluation (at most once per .12s) repairs a
-        -- silently lost own atlas in the same native draft. A failed
-        -- repair cannot leave a blank cached marker marked active.
         local ok,f=pcall(displayArt,m,key,size/100)
-        if not ok or not f or not anchor(f,"CENTER",m,"CENTER",0,0) then failed();return end
+        if not ok or not f or not anchor(f,"CENTER",m,"CENTER",0,0) then failed("art-repair-unavailable",m);return end
     end
     local art=m.art[key]
     local t=clock()
     local deep=changed or not m.visualAuditDone or t and (not m.visualAuditAt or t<m.visualAuditAt or t-m.visualAuditAt>=.5) or false
     if deep then m.visualAuditDone=true;m.visualAuditAt=t end
-    if not repairVisual(m,"artFrame",art,m,0,0,deep,1,size/100,false,t) then hide();return end
-    if not screen and key~="arrow" and not repairVisual(m,"root",m,p,0,offset,deep,nil,nil,false,t) then hide();return end
+    if not repairVisual(m,"artFrame",art,m,0,0,deep,1,size/100,false,t) then visualFailed("art-layout-unavailable",m);return end
+    if not screen and not relative and key~="arrow" and not repairVisual(m,"root",m,p,0,offset,deep,nil,nil,false,t) then visualFailed("world-layout-unavailable",m);return end
     if art.renderer=="native-lines" then
-        if not repairVisual(art,"lineCore",art.lineCore,art,0,0,deep,1,nil,true,t) then hide();return end
+        if not repairVisual(art,"lineCore",art.lineCore,art,0,0,deep,1,nil,true,t) then visualFailed("native-line-core-unavailable",m);return end
         art.glowUnavailable=art.lineGlowUnavailable or not repairVisual(art,"lineGlow",art.lineGlow,art,0,0,deep,nil,nil,true,t)
     else
-        if not repairLayer(art,"core",deep,t) then hide();return end
-        -- A temporarily unavailable cosmetic layer must not veto the core.
+        if not repairLayer(art,"core",deep,t) then visualFailed("atlas-core-unavailable",m);return end
         art.glowUnavailable=not repairLayer(art,"glow",deep,t)
         repairLayer(art,"highlight",deep,t)
     end
     if screen then
         local t=read(GetTime)
-        if not combatPosition(m,p,key,size,offset,type(t)=="number" and t or nil) then hide();return end
+        if not combatPosition(m,p,key,size,offset,type(t)=="number" and t or nil) then visualFailed("screen-anchor-unavailable",m);return end
+    elseif relative then
+        local yes,why=markerRender.relativePosition(m,p,key,size,offset,t)
+        if not yes then failed(why,m);return end
     else
         local opaque=visibleAlpha(p)
         if m.SetIgnoreParentAlpha then
-            -- Current native art exposes an ordinary exact readback.
-            -- Older/restricted getters retain the existing write path.
             if method(m,"IsIgnoringParentAlpha")~=opaque
-                and not ownedWrite(m,"SetIgnoreParentAlpha",opaque) then failed();return end
+                and not ownedWrite(m,"SetIgnoreParentAlpha",opaque) then failed("marker-alpha-refused",m);return end
         else opaque=false end
         m.ownOpaque=opaque
     end
@@ -2159,10 +2367,15 @@ local function show(unit,p,blocked,forceScreen)
     local opacity=blocked and .70 or inRange==false and .95 or 1
     if alphaReceipt(m,opacity)~=true and not ownedWrite(m,"SetAlpha",opacity)
         or method(m,"IsShown")~=true and not ownedWrite(m,"Show") or method(m,"IsShown")~=true
-        or method(m,"IsVisible")~=true or method(m.art[key],"IsVisible")~=true then failed();return end
+        or method(m,"IsVisible")~=true or method(m.art[key],"IsVisible")~=true then failed("marker-visibility-unavailable",m);return end
+    markerRender.retry[mode]=nil
+    if screen then m.modernRender=modern==true end
+    markerRender.renderStage(mode,"visible")
 end
 local function evaluate()
     markerStage="inactive"
+    markerRender.lane,markerRender.stage="none","not-attempted"
+    markerRender.world,markerRender.relative,markerRender.screen="not-attempted","not-attempted","not-attempted"
     if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then hide();return end
     local combat=read(InCombatLockdown)
     if type(combat)~="boolean" or not started and not combat then hide();return end
@@ -2185,7 +2398,7 @@ local function evaluate()
     if not interestActive then interestActive=true;seedVisibleObjects() end
     reconcilePending(false)
     local u,p,k,blocked,resolution=resolve()
-    if not u or not k then markerStage="no-eligible-native-object";hide();return end
+    if not u or not k then markerStage="no-eligible-native-object";if next(markerRender.retry) then markerRender.retry={} end;hide();return end
     markerStage="eligible-object-render-pending"
     show(u,p,blocked)
     if activePlate then activeResolution=resolution;markerStage="marker-visible" end
@@ -2243,6 +2456,15 @@ local function tick(_,dt)
         if screen then
             local t=read(GetTime)
             if not combatPosition(m,activePlate,activeStyle,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),type(t)=="number" and t or nil) then hide();return end
+        elseif activeMode=="relative" then
+            if not markerRender.relativeRootWritable(m) or not markerRender.nativeRelativePermit(activePlate) then
+                markerRender.renderStage("relative","native-visibility-retired");hide();return
+            end
+            if activeStyle=="arrow" then
+                local now=clock()
+                local yes,why=markerRender.relativePosition(m,activePlate,activeStyle,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),now)
+                if not yes then markerRender.renderStage("relative",why);hide();return end
+            end
         elseif method(m,"GetParent")~=activePlate then hide();return
         elseif method(activePlate,"IsForbidden")~=false or not plateAccess(activePlate) then hide();return
         elseif m.ownOpaque and not visibleAlpha(activePlate,true) then hide();return
@@ -2330,6 +2552,7 @@ function AT.RefreshGatherer(reset)
     if not watch or not AT.db then return end
     professionDirty=true
     if reset then
+        markerRender.retry={}
         invalidateCensus()
         sessionPaused=false;pausedNotice=false;initialRetry=false;restorePendingNotice=false;pendingRestore=false
         recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
@@ -2379,9 +2602,27 @@ local function gathererDiagnostic()
     elseif sessionPaused then stage="waiting-native-provider"
     elseif not started then stage="waiting-Interact-settings"
     elseif not activePlate and stage=="marker-visible" then stage="marker-retired" end
-    local msg=("NQT Gatherer %s %dpx offset %d; preview=%s; HUD=%s (%s); professions: herb=%s, ore=%s"):format(key,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),
-        ownArtDiagnostic(livePreview,key),stage,ownArtDiagnostic((activeMode=="combat" or activeMode=="screen") and combatMarker or marker or combatMarker,key),
-        learnedGathering.herbEvidence or "unchecked",learnedGathering.oreEvidence or "unchecked")
+    local lane=activeMode or markerRender.lane
+    local attempted
+    if lane=="combat" or lane=="screen" then attempted=combatMarker
+    elseif lane=="relative" or lane=="world" then attempted=marker end
+    local states={}
+    local aliases={SoftTargetInteract="Interact",SoftTargetIconGameObject="ObjectIcon",SoftTargetInteractRange="Range",
+        SoftTargetInteractArc="Arc",SoftTargetInteractOnlyInRange="OnlyInRange",SoftTargetInteractRangeIsHard="HardRange",
+        SoftTargetNameplateInteract="NPC",nameplateGameObjectMaxDistance="ObjectDistance"}
+    for _,spec in ipairs(cvars)do
+        local note=cvarNotes[spec[1]]
+        -- Report the actual current ordinary value, not the last sample
+        -- from a silently changed native setting. Read-only; no lease
+        -- admission or restore performed by the diagnostic command.
+        local value=cget(spec[1])
+        states[#states+1]=aliases[spec[1]].."="..(value or "unreadable").."/"..(note and note.state or (spec.retired and "not-managed" or "unchecked"))
+    end
+    local msg=("NQT Gatherer %s %dpx offset %d; preview=%s; HUD=%s (%s); professions: herb=%s, ore=%s; render=%s/%s; world=%s relative=%s screen=%s; CVars: %s%s"):format(key,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),
+        ownArtDiagnostic(livePreview,key),stage,ownArtDiagnostic(attempted,key),
+        learnedGathering.herbEvidence or "unchecked",learnedGathering.oreEvidence or "unchecked",
+        markerRender.lane,markerRender.stage,markerRender.world,markerRender.relative,markerRender.screen,
+        table.concat(states," "),observingNative and " (following native settings)" or "")
     if AT.Say then AT.Say(msg) elseif print then print(msg) end
 end
 function AT.InitGatherer()
@@ -2394,6 +2635,7 @@ function AT.InitGatherer()
             syncUpdate(true,false)
         end
         if event=="CVAR_UPDATE" then
+            if not changing and inWorld then observeNativeChoices(unit) end
             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
             return
         elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
@@ -2447,7 +2689,7 @@ function AT.InitGatherer()
             else hide() end
             return
         elseif event=="PLAYER_LOGOUT" then clearUpdateRetry();invalidateCensus();hide();restore();return
-        elseif event=="PLAYER_LEAVING_WORLD" then clearUpdateRetry();retryReadiness();inWorld=false;replaceVisible({});duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false;objectConflicts,conflictCount,conflictOverflow={},0,false;invalidateCensus();interestActive=false;pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
+        elseif event=="PLAYER_LEAVING_WORLD" then markerRender.retry={};clearUpdateRetry();retryReadiness();inWorld=false;replaceVisible({});duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false;objectConflicts,conflictCount,conflictOverflow={},0,false;invalidateCensus();interestActive=false;pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
         elseif event=="PLAYER_REGEN_DISABLED" then hide();evaluate();return
         elseif event=="PLAYER_ENTERING_WORLD" then
             inWorld=true;cursorIDAttempts,cursorIDRetryAt=0,0

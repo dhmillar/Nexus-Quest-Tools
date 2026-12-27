@@ -3853,6 +3853,13 @@ clear=function()
     return routeJobID
 end
 
+-- Cached Lua-only diagnostic, no native queries, solve or provider calls.
+function AT.GetRouteDiagnosticWalkingState()
+    local phase=lastPublished and lastPublished.path and (state and not state.path and "published+pending" or "published")
+        or state and state.path and "solved" or state and "pending" or "none"
+    return routeJobID,phase,lastPublished and lastPublished.quest or state and state.quest
+end
+
 function AT.CancelQuestWalking()
     if AT.CancelGenericQuestApproach then AT.CancelGenericQuestApproach() end
     AT.pendingDirectDryObjectiveWake=nil

@@ -1146,6 +1146,14 @@ local function stampTerrain(ctx)
     ctx.questTurnReader,ctx.questCompletedReader=AT.IsQuestTurnInNavigation,AT.IsCompletedNativeQuestObjectivePoint
     ctx.transitReader=AT.GetIntegratedTransitGoal
 end
+-- Cached provider phase only. Never inspect native body, layer or owner
+-- as a side effect of a route diagnostic.
+function AT.GetRouteDiagnosticCaveState()
+    local ctx=done or active or failed
+    return done and (active and "published+pending" or done.cached and "published" or "solved") or active and "pending" or failed and "failed" or "none",
+        ctx and ctx.quest,ctx and ctx.markerGapActive==true
+end
+
 local function terrainCurrent(ctx)
     local factory,atlas,base,hazards=terrainSources(ctx.D)
     return ctx.terrainFactory==factory and ctx.terrainAtlas==atlas and ctx.terrainBase==base
