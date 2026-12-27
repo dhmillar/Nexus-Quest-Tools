@@ -1,3 +1,4 @@
-## Friendly NPC quest-log actions
-- Restore the existing user-clicked friendly NPC target action for a positively identified ready-to-turn-in quest when only a known recipient area is available, as well as the ordinary point case. The same secure receiver still requires a current eligible quest and ordinary native evidence; no guessed locations or automatic target changes.
-- Use the existing friendly Assist ping and guarded marker syntax on permitted living friendly targets, without changing friendly/NPC nameplate settings or Plater. Exact-ID-only actions still require an ordinary matching native token.
+## Pet nameplates, quest starters and poison reminder
+- Extend the existing unlisted-pet visual concealment to positively identified other-player guardians and summons, including warlock pets, and preserve validated concealment across incomplete ordinary nameplate listings. Handle the verified stock-health-bar path when a hidden alternate renderer is present. Own/configured pet behavior, native names, settings, and feature availability remain governed by the existing rules.
+- Double the looted quest-starter pop-up from 38 to 76 pixels, retaining its native click and dismissal behavior. Preserve the gap with the nearby clam pop-up at screen edges.
+- Remove the idle “No eligible poison” status line and use the native original Cure Poison spell icon. Active poisoned-member names, glow, secure click behavior, and the selected cleansing spell remain unchanged.
