@@ -8,6 +8,7 @@ local acquired,metadataWoken,expected={},{},{}
 -- eligibility bits. Preserve the exact acquired item/quest/title for one
 -- real quest-log status wake inside its existing finite acquisition receipt.
 local waitingStatus={}
+local removedAccepted={} -- exact prior acceptance, deferred native removal settlement
 local countsOwner,countsDB
 local counts, button, observer, active, scheduled
 local eventMode
@@ -211,11 +212,22 @@ local function nativeEligibility(q)
     if on==false and paid==false and disabled==false then return true,false end
     return false,true,on~=false and "IsOnQuest" or paid~=false and "IsQuestFlaggedCompleted" or "IsQuestDisabledForSession" -- unknown, never bind
 end
-local function alertNativeOffer(info,q)
+local function alertNativeOffer(info,q,item)
     -- Native ContainerFrame's quest-bang uses questID + inactive,
     -- not isQuestItem=true (the latter may be false for starters).
     if not (positive(q) and field(info,"questID")==q and field(info,"isActive")==false
-        and readable(field(info,"isQuestItem"),"boolean") and not accepted[q]) then return end
+        and readable(field(info,"isQuestItem"),"boolean")) then return end
+    if accepted[q] then
+        -- QUEST_REMOVED can precede ordinary unheld/unpaid data. Only a
+        -- genuinely new carried acquisition and this exact current native
+        -- inactive offer may retire the earlier acceptance suppression.
+        if not removedAccepted[q] or countsOwner~=AT.char or countsDB~=AT.db
+            or not counts or seen[item] or counts[item] and not acquired[item] then return end
+        if call(quests.IsOnQuest,q)~=false or call(quests.IsQuestFlaggedCompleted,q)~=false
+            or call(quests.IsQuestDisabledForSession,q)~=false then return end
+        accepted[q],removedAccepted[q]=nil,nil
+        return q
+    end
     local eligible,unknown,missing=nativeEligibility(q)
     if eligible then return q end
     if unknown then return nil,nil,q,missing end
@@ -237,18 +249,18 @@ local function questFor(bag,slot,item)
     if prior and (positive(quest) and quest~=prior or field(info,"isActive")==true) then return nil,true end
     local phases=nativePhases[item]
     if phases then
-        if positive(quest) and phases[quest] then return alertNativeOffer(info,quest) end
+        if positive(quest) and phases[quest] then return alertNativeOffer(info,quest,item) end
         return
     end
     local required=AT.LiveOnlyItemStarterWitnesses and AT.LiveOnlyItemStarterWitnesses[item]
     if required then
-        if quest==required then return alertNativeOffer(info,quest) end
+        if quest==required then return alertNativeOffer(info,quest,item) end
         return
     end
     -- The supplied journal is an objective item, not a second starter.
     if item==5790 and quest==1100 then return end
     if field(info,"isActive")==true then return end
-    if positive(quest) then return alertNativeOffer(info,quest) end
+    if positive(quest) then return alertNativeOffer(info,quest,item) end
     -- An acquisition captured from an ordinary native bang may only
     -- settle through the same current native bang, not a cold fallback.
     if waitingStatus[item] then return end
@@ -406,6 +418,7 @@ refresh=function(reset,wakeItem,realBag,questWake)
     if not button then return end
     if reset or not counts or not enabled() or countsOwner~=AT.char or countsDB~=AT.db then
         if countsOwner~=AT.char then seen,accepted={},{} end
+        removedAccepted={}
         countsOwner,countsDB=AT.char,AT.db
         counts,pending,offers,acquired,metadataWoken,expected,waitingStatus=enabled() and snapshot() or nil,{},{},{},{},{},{}
         if not enabled() then seen={} end
@@ -546,7 +559,7 @@ function AT.RefreshQuestStartItemAlert()
     if not observer and enabled() and AT.InitQuestStartItemAlert then AT.InitQuestStartItemAlert() end
     if not enabled() then
         if not observer then finishStarterBootstrap() end
-        accepted,scheduled={},nil
+        accepted,scheduled,removedAccepted={},nil,{}
     end
     updateAlertEvents()
     refresh()
@@ -679,14 +692,20 @@ function AT.InitQuestStartItemAlert()
             pending[initial]=math.max(pending[initial] or 0,now+2)
         end
         updateAlertEvents()
-        if event=="QUEST_REMOVED" and positive(initial)
-            and call(quests.IsOnQuest,initial)==false and call(quests.IsQuestFlaggedCompleted,initial)==false then
-            accepted[initial]=nil
+        if event=="QUEST_REMOVED" and positive(initial) then
+            if countsOwner==AT.char and countsDB==AT.db then
+                local held,paid=call(quests.IsOnQuest,initial),call(quests.IsQuestFlaggedCompleted,initial)
+                if held==false and paid==false then
+                    accepted[initial],removedAccepted[initial]=nil,nil
+                elseif accepted[initial] and readable(reloaded,"boolean") and reloaded==false and paid~=true and readable(AT.char,"table") and readable(AT.db,"table") then
+                    removedAccepted[initial]=true
+                else removedAccepted[initial]=nil end
+            end
         elseif event=="QUEST_TURNED_IN" and positive(initial) then
-            accepted[initial]=true
+            accepted[initial],removedAccepted[initial]=true,nil
         elseif event=="QUEST_ACCEPTED" then
             local quest=positive(reloaded) and reloaded or initial
-            if positive(quest) then accepted[quest]=true end
+            if positive(quest) then accepted[quest],removedAccepted[quest]=true,nil end
         end
         if event=="UI_SCALE_CHANGED" then
             if active and button:IsShown() and not locked() then position() end

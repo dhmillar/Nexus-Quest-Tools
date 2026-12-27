@@ -586,6 +586,12 @@ local function endTrip()
     syncUpdate(false)
 end
 
+local function ordinaryRead(fn,...)
+    if type(fn)~="function" then return nil,false end
+    local ok,v=pcall(fn,...)
+    if not ok or type(issecretvalue)=="function" and issecretvalue(v) then return nil,false end
+    return v,true
+end
 tick=function(_, elapsed)
     -- A refused removal can leave the native callback installed. It may
     -- repair only its own script, without repeatedly ending/hiding rides
@@ -717,9 +723,33 @@ tick=function(_, elapsed)
         if not trip.cancelled then trip.duration, trip.community, trip.observedETA, trip.timingKind = lookup(trip) end
         pending = nil
     end
-    if trip.booking and (safe(UnitGUID,"player")~=trip.booking.guid or faction()~=trip.booking.side
-        or not rawequal(trip.booking.character,NQT.char) or not rawequal(trip.booking.settings,NQT.db)) then
-        endTrip();return
+    if trip.booking then
+        local proof=trip.booking
+        local guid,readGuid=ordinaryRead(UnitGUID,"player")
+        local side,readSide=ordinaryRead(UnitFactionGroup,"player")
+        if not readGuid or not readSide or not rawequal(proof.character,NQT.char)
+            or not rawequal(proof.settings,NQT.db) or guid~=nil and guid~=proof.guid
+            or side~=nil and side~=proof.side then endTrip();return end
+        if guid==nil or side==nil or trip.ownerGap then
+            -- Only bridge an ordinary nil on a previously confirmed, still
+            -- positive ride. Never show or record through uncertain ownership.
+            if not currentBuild or build~="71619" or not trip.confirmed or not trip.ownerAt
+                or guid==nil and side==nil or taxi~=true or trip.absent or trip.arrivalUnknown
+                or trip.gainedAt or trip.dismissed or trip.early or trip.cancelled
+                or UnitGUID~=trip.guidReader or UnitFactionGroup~=trip.sideReader
+                or taxiReader~=trip.taxiReader or source~=trip.clockReader
+                or t<trip.ownerAt or t-trip.ownerAt>1 or (trip.ownerGap or 0)>=7 then endTrip();return end
+            trip.key,trip.speedReceipt=nil,nil
+            if guid==nil or side==nil then
+                trip.ownerGap=(trip.ownerGap or 0)+1
+                unavailableDisplay()
+                return
+            end
+            trip.ownerGap=nil
+        end
+        if taxi==true and currentBuild and build=="71619" then
+            trip.ownerAt,trip.guidReader,trip.sideReader=t,UnitGUID,UnitFactionGroup
+        end
     end
     if type(trip.since) ~= "number" then endTrip(); return end
     -- The elapsed clock and taxi-reader receipt are per actual ride.
@@ -1235,12 +1265,6 @@ end
 
 -- A failed or opaque native read is not a readable disappearing
 -- board. Keep availability separate from the value (including nil).
-local function ordinaryRead(fn,...)
-    if type(fn)~="function" then return nil,false end
-    local ok,v=pcall(fn,...)
-    if not ok or type(issecretvalue)=="function" and issecretvalue(v) then return nil,false end
-    return v,true
-end
 -- A player may examine a stock taxi board for more than six seconds.
 -- Old missing/opaque data is never renewed. Explicit ordinary route
 -- conflicts and denied/opaque reads invalidate even a recent receipt.
@@ -1771,6 +1795,14 @@ flightEvent=function(_, event)
             waitForRide(t)
             return
         end
+        if dormant and resumeProbe and rawequal(resumeProbe.nativeDormant,dormant)
+            and resumeProbe.zoneBooking and safe(sameBookingOwner,resumeProbe.zoneBooking)~=true then
+            -- A zone-first probe is only elapsed evidence once the old
+            -- exact board owner has changed. Never promote its endpoints.
+            dormant=nil
+            resumeProbe.nativeDormant,resumeProbe.zoneBooking=nil,nil
+            return
+        end
         -- Use the same event window whether the last frame has already
         -- put the request to sleep or has not run yet.
         if pending and t-pending.at>6 and not pending.lostAt then
@@ -1823,11 +1855,28 @@ flightEvent=function(_, event)
         -- A zone name alone proves nothing. Only a current native ride
         -- can resume elapsed display, with no inherited route or duration.
         if not trip and not pending and not unidentifiedAt and not resumeProbe then
-            if currentBuild and build=="71619" and not dormant then
-                -- A loading transition can precede readable taxi state.
-                -- Reuse the startup probe: false stays idle, an unreadable
-                -- state gets at most six seconds, and only true can paint.
+            if currentBuild and build=="71619" then
+                -- A zone notification can reach us just before the native
+                -- positive control-loss event on the same boarding call.
+                -- Reuse the already bounded dormant departure receipt only
+                -- for the exact currently ordinary board and owner.
+                local request=dormant
+                if request and onTaxi()==true then
+                    local proof=request.booking
+                    if request.cancelled or not proof or type(proof.guid)~="string"
+                        or not proof.guid:match("^Player%-%d+%-%x+$")
+                        or type(NQT.char)~="table" or type(NQT.db)~="table"
+                        or safe(sameBookingOwner,proof)~=true then dormant=nil end
+                end
+                -- False stays idle and unreadable without a request uses
+                -- the existing startup probe; only native true can paint.
                 resumePartial(true)
+                if request and resumeProbe and rawequal(resumeProbe.nativeDormant,request) then
+                    resumeProbe.zoneBooking=request.booking
+                    -- Without the positive control witness keep the same
+                    -- ordinary elapsed-only zone note as before.
+                    resumeProbe.unknown=nil
+                end
             elseif onTaxi()==true then
                 dormant=nil
                 resumePartial(true)
@@ -1853,11 +1902,22 @@ local events = {"ADDON_LOADED","TAXIMAP_OPENED","TAXIMAP_CLOSED",
 local observerTicket,observerTries
 local function repairObservers(wanted,ready)
     if not wanted or ready then observerTicket,observerTries=nil,nil;return end
-    if observerTicket or (observerTries or 0)>=3 or not (C_Timer and type(C_Timer.After)=="function") then return end
+    if (observerTries or 0)>=3 or not (C_Timer and type(C_Timer.After)=="function") then return end
+    local now,reader=clock()
+    -- A submitted asynchronous retry may never call back. Only an existing
+    -- ordinary refresh can retire its exact overdue receipt, preserving the
+    -- original finite three-attempt budget and never adding a poller.
+    if observerTicket and now then
+        local old=observerTicket
+        if not old.at or old.reader~=reader or now<old.at then
+            old.at,old.reader=now,reader
+        elseif now-old.at>=old.delay+.5 then observerTicket=nil end
+    end
+    if observerTicket then return end
     observerTries=(observerTries or 0)+1
-    local token={};observerTicket=token
+    local token={at=now,reader=reader,delay=.55*observerTries};observerTicket=token
     local armed,premature
-    local ok=writeUI(C_Timer.After,.55*observerTries,function()
+    local ok=writeUI(C_Timer.After,token.delay,function()
         if armed==nil then premature=true;return end
         if not armed or observerTicket~=token then return end
         observerTicket=nil

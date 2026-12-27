@@ -605,6 +605,22 @@ local floorBindings={
         x=-4086.3601074219,y=-2610.9499511719,z=46.01430130005,radius=20,
         completedKills={{id=2103,objective=380271,count=8},{id=2102,objective=380272,count=6}},
         side="Alliance",heightTolerance=3}},
+    -- The Affray (#1719), current 71619 Warrior / both factions:
+    -- exact final event 385495 / unphased AreaTrigger 522, radius 4.
+    -- The native marker cell's ordinary dry node is outside the event
+    -- sphere, but its signed reciprocal diagonal to the next dry node
+    -- passes well inside. Publish that existing edge only in the exact
+    -- still-unfinished event phase; never infer quest credit.
+    -- Current attributed quest/AreaTrigger exports above; class/side:
+    -- https://questing.wiki/wow-forever/quests/1719/
+    -- captured class page SHA-256 9759943b2dbd2ca10fe137b7fd1982445250a19107b80b1b529bcd2d244a9777.
+    [1719]={map=1413,trigger={id=522,objective=385495,world=1,cave=false,
+        x=-1679.3000488281,y=-4328.9599609375,z=2.58591008186,radius=4,
+        completedKills={{id=6238,objective=381588,count=1}},side="Both",
+        terminalEdge={class="WARRIOR",classID=1,direction=8,
+            a={i=1397,j=595,layer=0,z=4,x=-1675.6218905472642,y=-4326.36815920398},
+            b={i=1396,j=594,layer=0,z=4,x=-1683.5820895522395,y=-4334.328358208956}}}},
+
     -- Seal of Ascension (#4743): exact 71619 native singleton item
     -- 12324/objective 383672, source Emberstrife NPC 10321. Current
     -- player-recorded NPC observation and objective gain are separate
@@ -734,7 +750,13 @@ local function completedEventKills(t,list)
         if not clean(k) or type(k)~="number" or k%1~=0 or k<1 or k>expected then return false end
     end
     local side=call(UnitFactionGroup,"player")
-    if not clean(side) or side~=t.side then return false end
+    if not clean(side) or (side~=t.side and not (t.terminalEdge and t.side=="Both"
+        and (side=="Alliance" or side=="Horde"))) then return false end
+    if t.terminalEdge then
+        local _,class,classID=call(UnitClass,"player")
+        if not clean(class) or class~=t.terminalEdge.class or not finite(classID)
+            or classID~=t.terminalEdge.classID then return false end
+    end
     for index,identity in ipairs(t.completedKills) do
         local prior=list[index]
         if not clean(prior) or type(prior)~="table" then return false end
@@ -774,6 +796,13 @@ local function currentCaveObjectiveScope(quest,source,p)
         if not q then return false end
         if t.completedKills and not completedEventKills(t,call(C_QuestLog and C_QuestLog.GetQuestObjectives,quest)) then return false end
         local w,x,y=project(q)
+        if t.terminalEdge then
+            -- The terminal crossing belongs to this exact native zone
+            -- marker, not a different objective somewhere in its area.
+            return p.map==r.map and p.evidence=="native-objective"
+                and call(C_Map and C_Map.GetBestMapForUnit,"player")==r.map
+                and w==t.world and (x-t.x)^2+(y-t.y)^2<=.05^2
+        end
         return w==t.world and (x-t.x)^2+(y-t.y)^2<=t.radius^2
     end
     if r.currentOnly then
@@ -897,6 +926,19 @@ local function boundCave(quest,source,p)
             and p.evidence~="native-interior-objective" and p.evidence~="native-parent-objective") then return false end
         local w,x,y=project(p)
         if w~=t.world or (x-t.x)^2+(y-t.y)^2>t.radius^2 then return false end
+        if t.terminalEdge then
+            if p.map~=r.map or p.evidence~="native-objective" or (x-t.x)^2+(y-t.y)^2>.05^2
+                or call(C_Map and C_Map.GetBestMapForUnit,"player")~=r.map
+                or call(Q.ReadyForTurnIn,quest)~=false or call(Q.IsComplete,quest)~=false
+                or call(Q.IsFailed,quest)~=false or call(Q.IsQuestDisabledForSession,quest)~=false
+                or call(AT.IsQuestTurnInNavigation,quest)~=false
+                or call(AT.IsCompletedNativeQuestObjectivePoint,quest,p.map,p.x,p.y)~=false
+                or (source~="selected" and source~="nearby" and source~="hud" and source~="order" and source~="watched") then return false end
+            local id,kind=call(AT.GetWalkingNavigationID)
+            local map,u,v=call(Q.GetNextWaypoint,quest)
+            local U,V=call(Q.GetNextWaypointForMap,quest,r.map)
+            if id~=quest or kind~=source or map~=r.map or u~=p.x or v~=p.y or U~=p.x or V~=p.y then return false end
+        end
         -- The exact singleton or source-documented mixed layout is
         -- required. Stock IDs and objectiveType are optional, but if
         -- present must agree. Never infer the event from another
@@ -1121,8 +1163,60 @@ local function owns(ctx)
         and ctx.nav==AT.GetWalkingNavigationID and call(UnitFactionGroup,"player")==ctx.side
         and call(IsInInstance)==false and call(AT.GetWalkingTravelSuspension)==nil
 end
+-- Prove the exact two existing signed dry vertices and their reciprocal
+-- non-advisory source edge. The edge itself, not either endpoint or an
+-- interpolated new target, physically intersects the authored event.
+local function terminalEventEdge(D,quest,source,p)
+    local r=floorBindings[quest]
+    local t=r and r.trigger
+    local e=t and t.terminalEdge
+    if not e or not D or D.world~=t.world or not currentCaveObjectiveScope(quest,source,p)
+        or not boundCave(quest,source,p) then return end
+    local base,policy=D.baseReader,D.edgePolicy
+    local function exact(spec)
+        local all=rows(D,spec.i,spec.j)
+        if not all or #all~=1 then return end
+        local n=node(D,spec.i,spec.j,spec.layer)
+        local mask,h=call(base,spec.i,spec.j)
+        if n and not n.r.cave and not n.r.blocked and not n.r.overlay
+            and finite(mask) and mask>0 and finite(h) and h==spec.z
+            and n.z==spec.z and abs(n.x-spec.x)<.000001 and abs(n.y-spec.y)<.000001 then return n,mask end
+    end
+    local a,am=exact(e.a);local b,bm=exact(e.b)
+    local d=e.direction;local reverse=opp[d]
+    if not a or not b or b.i-a.i~=dx[d] or b.j-a.j~=dy[d]
+        or not has(am,d) or not has(bm,reverse) then return end
+    local f,advisory=edge(a.r,d,b.layer)
+    local g,back=edge(b.r,reverse,a.layer)
+    if not f or not g or advisory or back
+        or call(policy,a.x,a.y,b.x,b.y)~=true
+        or call(policy,b.x,b.y,a.x,a.y)~=true then return end
+    local X,Y,Z=b.x-a.x,b.y-a.y,b.z-a.z
+    local length=X*X+Y*Y+Z*Z
+    if length<=0 then return end
+    local fraction=((t.x-a.x)*X+(t.y-a.y)*Y+(t.z-a.z)*Z)/length
+    if fraction<=0 or fraction>=1 then return end
+    if (a.x+fraction*X-t.x)^2+(a.y+fraction*Y-t.y)^2+(a.z+fraction*Z-t.z)^2>(t.radius-1)^2 then return end
+    if not boundCave(quest,source,p) or not rawequal(D.baseReader,base) or not rawequal(D.edgePolicy,policy) then return end
+    return a,b
+end
+local function terminalEventChain(ctx,a,b)
+    local t=ctx and ctx.eventTerminal
+    local path=ctx and ctx.nodes
+    if not (t and path and #path>=2 and a and b and a.id==t.a and b.id==t.b) then return false end
+    local first,last=path[#path-1],path[#path]
+    if not t.appended then first,last=last,first end
+    return first.id==a.id and last.id==b.id and first.x==a.x and first.y==a.y and first.z==a.z
+        and last.x==b.x and last.y==b.y and last.z==b.z
+end
+local function terminalEventCurrent(ctx)
+    if not ctx or ctx.cancelled or active~=ctx and done~=ctx then return false end
+    local a,b=terminalEventEdge(ctx.D,ctx.quest,ctx.source,ctx.selected)
+    return not ctx.cancelled and (active==ctx or done==ctx)
+        and terminalEventChain(ctx,a,b)
+end
 local function targetCurrent(ctx)
-    if not owns(ctx) then return false end
+    if not owns(ctx) or ctx.eventTerminal and ctx.nodes and not terminalEventCurrent(ctx) then return false end
     if ctx.transitKey then return call(AT.IsIntegratedTransitGoalCurrent,ctx.quest,ctx.source,ctx.selected,ctx.transitKey,ctx.transitJob)==true end
     -- A previously published mixed event-floor route must remain
     -- signed by that phase even when the current kill scope disappears.
@@ -1132,7 +1226,9 @@ local function targetCurrent(ctx)
         local trigger=floorBindings[ctx.quest] and floorBindings[ctx.quest].trigger
         if not completedEventKills(trigger,call(C_QuestLog and C_QuestLog.GetQuestObjectives,ctx.quest)) then return false end
     end
-    if (ctx.eventKillBound or ctx.nativeItemBound or currentCaveObjectiveScope(ctx.quest,ctx.source,ctx.selected))
+    local trigger=floorBindings[ctx.quest] and floorBindings[ctx.quest].trigger
+    if not (trigger and trigger.terminalEdge and not ctx.eventTerminal)
+        and (ctx.eventKillBound or ctx.nativeItemBound or currentCaveObjectiveScope(ctx.quest,ctx.source,ctx.selected))
         and not boundCave(ctx.quest,ctx.source,ctx.selected) then return false end
     if ctx.generic then
         local _,transit=call(AT.GetIntegratedTransitGoal,ctx.quest,ctx.source)
@@ -1338,6 +1434,19 @@ local function solve(ctx)
                     for d=1,8 do if next.i-v.i==dx[d] and next.j-v.j==dy[d] and (not m or not has(m,d)) then layered=true end end
                 end
             end
+        end
+        if target.eventTerminal then
+            local b=target.eventTerminal
+            local a=r[#r]
+            if not a or a.id~=target.node.id then return nil,"position" end
+            local prev=r[#r-1]
+            local appended=not prev or prev.id~=b.id
+            if appended then
+                for _,v in ipairs(r) do if v.id==b.id then return nil,"position" end end
+                r[#r+1]={id=b.id,i=b.i,j=b.j,layer=b.layer,x=b.x,y=b.y,z=b.z,r=b.r,advisoryFromPrevious=false}
+            end
+            ctx.eventTerminal={a=a.id,b=b.id,appended=appended}
+            layered=true
         end
         return r,layered
     end
@@ -1626,11 +1735,17 @@ local function schedule(ctx)
             if active~=ctx or ctx.cancelled then return end
             if ok and path and current then
                 ctx.nodes=path
+                if ctx.eventTerminal and not terminalEventCurrent(ctx) then
+                    if active==ctx then active=nil;ctx.cancelled=true end
+                    return
+                end
+                if active~=ctx or ctx.cancelled then return end
                 -- A ground-level event can still have additional floors
                 -- at its exact native endpoint. Keep the physical source
                 -- chain rather than passing it back to a 2-D planner.
                 local trigger=floorBindings[ctx.quest] and floorBindings[ctx.quest].trigger
-                local scoped=trigger and currentCaveObjectiveScope(ctx.quest,ctx.source,ctx.selected)
+                local scoped=trigger and (not trigger.terminalEdge or ctx.eventTerminal)
+                    and currentCaveObjectiveScope(ctx.quest,ctx.source,ctx.selected)
                 if active~=ctx or ctx.cancelled then return end
                 ctx.ordinary=not layers and not ctx.transitKey and not ctx.generic and not scoped
                 active=nil;done=ctx;failed=nil
@@ -1942,11 +2057,22 @@ end
 -- before reusing the route. A native marker can retain the same XY
 -- across a credited item, child chart or explicit lower-floor change.
 local function resolveRouteGoal(D,quest,source,p,map,transit)
-    local bound=boundCave(quest,source,p)
+    local sourceTrigger=floorBindings[quest] and floorBindings[quest].trigger
+    local trigger=not transit and sourceTrigger
+    local terminal=sourceTrigger and sourceTrigger.terminalEdge
+    if terminal and not transit then
+        local a,b=terminalEventEdge(D,quest,source,p)
+        if a then return a,false,true,b end
+        -- This is an additional ordinary dry crossing, not a general
+        -- floor binding. Without the exact source receipt, use only the
+        -- previously supported ordinary native goal logic. Never append
+        -- an edge, or infer event phase/credit from this fallback.
+    end
+    local bound=not terminal and boundCave(quest,source,p) or false
     -- A completed or unrelated page cannot authorize even a unique
     -- cave deck at the stale marker. Hold rather than route to it.
-    if not transit and currentCaveObjectiveScope(quest,source,p) and not bound then return nil,true,true end
-    if not bound and p.map~=map then
+    if not terminal and not transit and currentCaveObjectiveScope(quest,source,p) and not bound then return nil,true,true end
+    if not terminal and not bound and p.map~=map then
         local W,X,Y=project(p);local q=W==D.world and inverse(W,X,Y,map)
         if q then bound=boundCave(quest,source,q) end
     end
@@ -1955,8 +2081,7 @@ local function resolveRouteGoal(D,quest,source,p,map,transit)
         local n=nativeInfo.name:lower()
         if n:find("mine",1,true) or n:find("cave",1,true) or n:find("cavern",1,true) or n:find("hive",1,true) then bound=true end
     end
-    local trigger=not transit and floorBindings[quest] and floorBindings[quest].trigger
-    if trigger and currentCaveObjectiveScope(quest,source,p) then
+    if trigger and not terminal and currentCaveObjectiveScope(quest,source,p) then
         -- A matching XY marker is not proof of the physical event floor.
         -- Select a unique represented dry stand of the signed surface
         -- class in that same native marker cell and 3-D sphere. Do not
@@ -2145,8 +2270,9 @@ local function genericTarget(snapshot,D,quest,source,start,map,raw,x,y)
     local startRows=rows(D,start.i,start.j)
     if not startRows or #startRows~=1 or startRows[1].blocked then return end
     local p=snapshot.candidates[1]
+    local trigger=floorBindings[quest] and floorBindings[quest].trigger
     if not pointOK(p) or p.map~=map or p.nativeChart~=nil or p.approach==true
-        or boundCave(quest,source,p) then return end
+        or not (trigger and trigger.terminalEdge) and boundCave(quest,source,p) then return end
     if snapshot.phase=="pin" then
         if p.evidence~="native-pin" and p.evidence~="openmap-pin" then return end
     elseif snapshot.phase=="objective" then
@@ -2676,13 +2802,21 @@ function AT.GetCaveQuestWalkingData(quest,source)
         -- and then reuse a suffix if a later native read succeeds.
         if current then
             local last=old.nodes and old.nodes[#old.nodes]
-            local live
+            local live,tail
             if old.generic and bodyConcordant(w,x,y,map,raw) and not transit then
                 live=goal(D,old.genericStand,false,old.genericStand.z,true)
                 if live and (live.r.cave or #rows(D,live.i,live.j)~=1) then live=nil end
-            elseif not old.generic then live=resolveRouteGoal(D,quest,source,old.selected,map,transit) end
-            local exactFloor=last and live and live.id==last.id and live.x==last.x and live.y==last.y
-                and live.z==last.z and D.edgePolicy(live.x,live.y,live.x,live.y)
+            elseif not old.generic then
+                local cave,bound
+                live,cave,bound,tail=resolveRouteGoal(D,quest,source,old.selected,map,transit)
+            end
+            local exactFloor
+            if tail or old.eventTerminal then
+                exactFloor=terminalEventChain(old,live,tail)
+            else
+                exactFloor=last and live and live.id==last.id and live.x==last.x and live.y==last.y
+                    and live.z==last.z and D.edgePolicy(live.x,live.y,live.x,live.y)
+            end
             if not exactFloor then current=false;done=nil end
         end
         if current and targetCurrent(old) then
@@ -2730,19 +2864,20 @@ function AT.GetCaveQuestWalkingData(quest,source)
             if i>64 then break end
             if pointOK(p) then
                 first=first or p
-                local g,c,bound=resolveRouteGoal(D,quest,source,p,map,transit)
+                local g,c,bound,terminal=resolveRouteGoal(D,quest,source,p,map,transit)
                 cave=cave or c or bound
                 ambiguous=ambiguous or (not g and (c or bound))
                 if g and dist(start,g)<=(transit and 10000 or 2500) then
                     local t=floorBindings[quest] and floorBindings[quest].trigger
                     local eventKillBound=not transit and t and t.completedKills
+                        and (not t.terminalEdge or terminal)
                         and currentCaveObjectiveScope(quest,source,p)==true or nil
                     if eventKillBound then eventKillScope=true end
                     local item=floorBindings[quest]
                     local nativeItemBound=not transit and item and (item.currentOnly or item.stockSingleton or item.stockMulti) and bound
                         and currentCaveObjectiveScope(quest,source,p)==true or nil
-                    goals[#goals+1]={node=g,point=p,approach=approach or p.approach,eventKillBound=eventKillBound,nativeItemBound=nativeItemBound}
-                    keys[#keys+1]=p.map..":"..p.x..":"..p.y..":"..g.id
+                    goals[#goals+1]={node=g,point=p,approach=approach or p.approach,eventKillBound=eventKillBound,nativeItemBound=nativeItemBound,eventTerminal=terminal}
+                    keys[#keys+1]=p.map..":"..p.x..":"..p.y..":"..g.id..(terminal and ":edge:"..terminal.id or "")
                 end
             end
         end
@@ -2892,6 +3027,8 @@ function AT.IsCavePathCurrent(path)
             if not live or live.index~=pose.index then return false end
         end
         if not targetCurrent(ctx) or not sameProjectionProvider(path.caveGeometry) then return false end
+        if ctx.eventTerminal and (done~=ctx or ctx.cached~=path or not owns(ctx)
+            or done~=ctx or ctx.cached~=path) then return false end
         if ctx.markerGapActive then
             local X,Y,Z,W=call(ctx.bodyReader,"player")
             if not (finite(X) and finite(Y) and finite(Z) and finite(pose.z) and W==ctx.world

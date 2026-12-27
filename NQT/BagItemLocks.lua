@@ -253,6 +253,51 @@ function AT.VisitBaganatorBagButtons(visit)
     end)
 end
 
+-- Current stock bags allocate all live item buttons in Items and their
+-- native iterator returns indices 1..GetBagSize(). Only that exact
+-- ordinary complete receipt can omit the old named-global fallback.
+local function stockItemsReceipt(frame)
+    if not clean(frame) or type(frame)~="table" or not access(frame)
+        or observed(frame,"CanBeAccessedInContext")~=true or type(issecurevariable)~="function" then return end
+    local ok,receipt=pcall(function()
+        local base=_G.BaseContainerFrameMixin
+        if not clean(base) or type(base)~="table" then return end
+        local provider=base.EnumerateValidItems
+        local name=safe(frame.GetName,frame)
+        if not clean(provider) or type(provider)~="function" or not clean(frame.EnumerateValidItems)
+            or frame.EnumerateValidItems~=provider or type(name)~="string"
+            or name~="ContainerFrameCombinedBags" and not name:match("^ContainerFrame%d+$")
+            or not clean(_G[name]) or _G[name]~=frame or safe(issecurevariable,base,"EnumerateValidItems")~=true
+            or safe(issecurevariable,frame,"EnumerateValidItems")~=true then return end
+        local items,sizeGetter=frame.Items,frame.GetBagSize
+        if not clean(items) or type(items)~="table" or not clean(sizeGetter) or type(sizeGetter)~="function" then return end
+        local count=safe(sizeGetter,frame)
+        if not integer(count,160) or count==0 then return end
+        return {base=base,provider=provider,name=name,items=items,sizeGetter=sizeGetter,count=count}
+    end)
+    if ok then return receipt end
+end
+local function stockItemsComplete(frame,receipt,visited,count,valid)
+    if not receipt or not valid or count~=receipt.count or not access(frame)
+        or observed(frame,"CanBeAccessedInContext")~=true then return false end
+    local ok,complete=pcall(function()
+        if not clean(frame.Items) or frame.Items~=receipt.items or not clean(frame.GetBagSize) or frame.GetBagSize~=receipt.sizeGetter
+            or safe(receipt.sizeGetter,frame)~=count or not clean(frame.EnumerateValidItems) or frame.EnumerateValidItems~=receipt.provider
+            or not clean(_G.BaseContainerFrameMixin) or _G.BaseContainerFrameMixin~=receipt.base
+            or not clean(receipt.base.EnumerateValidItems) or receipt.base.EnumerateValidItems~=receipt.provider
+            or safe(frame.GetName,frame)~=receipt.name or not clean(_G[receipt.name]) or _G[receipt.name]~=frame
+            or safe(issecurevariable,receipt.base,"EnumerateValidItems")~=true or safe(issecurevariable,frame,"EnumerateValidItems")~=true then return false end
+        -- A native repaint can recycle a button during the visitor. Every
+        -- current visible member must have been visited. Unknown visibility
+        -- is not a completed receipt; retain the ordinary fallback.
+        for i=1,count do
+            local button=receipt.items[i]
+            if not clean(button) or type(button)~="table" or not visited[button] and safe(button.IsVisible,button)~=false then return false end
+        end
+        return true
+    end)
+    return ok and complete==true
+end
 local function eachVisible(fn)
     local visited={}
     local function visit(button)
@@ -262,11 +307,32 @@ local function eachVisible(fn)
     end
     local function scan(frame)
         if not frame or safe(frame.IsVisible,frame)~=true then return end
+        local receipt=stockItemsReceipt(frame)
         if type(frame.EnumerateValidItems)=="function" then
-            -- Standard separate/combined containers have a bounded iterator.
-            pcall(function()for _,button in frame:EnumerateValidItems() do visit(button) end end)
+            -- Keep the one existing native enumeration, even if the stock
+            -- proof is partial/foreign. Never repeat it for a failed proof.
+            local count,valid=0,receipt~=nil
+            local ok=pcall(function()
+                local iterate,state,key=frame:EnumerateValidItems()
+                if receipt and (not clean(iterate) or type(iterate)~="function" or not clean(state) or state~=frame
+                    or not clean(key) or key~=0) then valid=false end
+                for index,button in iterate,state,key do
+                    if receipt then
+                        count=count+1
+                        if valid and (not clean(index) or index~=count or not clean(button) or type(button)~="table") then valid=false end
+                    end
+                    visit(button)
+                end
+            end)
+            if ok and stockItemsComplete(frame,receipt,visited,count,valid) then return end
         end
-        local name=safe(frame.GetName,frame)
+        -- If the stock root's ordinary access revoked during enumeration,
+        -- avoid rereading it. Its previously witnessed current global name
+        -- can still support the existing legacy button fallback.
+        local name
+        if receipt and (not access(frame) or observed(frame,"CanBeAccessedInContext")~=true) then
+            if clean(_G[receipt.name]) and _G[receipt.name]==frame then name=receipt.name end
+        else name=safe(frame.GetName,frame) end
         if type(name)=="string" then for i=1,160 do visit(_G[name.."Item"..i]) end end
     end
     scan(_G.ContainerFrameCombinedBags)

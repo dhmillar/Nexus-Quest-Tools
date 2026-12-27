@@ -499,11 +499,26 @@ local function snapshot(npc,kind)
     return a
 end
 
-local function readDestinations(a)
+local function readDestinations(a,settling)
+    local waiting=false
     for line,l in pairs(a.lines) do
         local before=l.before
         l.destinations=nil
         local after=before and readLine(line,l.names)
+        -- Learned IDs can precede their spellbook rows, even across skill lines.
+        -- Only wait for a previously observed future rank of a family on the bar.
+        local learned=settling and a.observedLearned and a.observedLearned[line]
+        if learned and before and not waiting then
+            for name,prior in pairs(before.families) do
+                local fresh=after and after.families[name]
+                if prior.top and not prior.bad then
+                    for id in pairs(prior.future) do
+                        if learned[id] and not (fresh and fresh.byID[id]) then waiting=true;break end
+                    end
+                end
+                if waiting then break end
+            end
+        end
         if after and after.name==before.name and after.icon==before.icon then
             l.destinations={}
             for name in pairs(l.names) do
@@ -521,9 +536,10 @@ local function readDestinations(a)
             end
         end
     end
+    return waiting
 end
 local function changes(a)
-    readDestinations(a)
+    local waiting=readDestinations(a,not a.shown and not a.browseUsed)
     local rows,names,count={},{},0
     for _,row in ipairs(a.rows) do
         local l=a.lines[row.old.line]
@@ -536,7 +552,7 @@ local function changes(a)
             if not names[next.id] then names[next.id]=true;count=count+1 end
         end
     end
-    return rows,count
+    return rows,count,waiting
 end
 
 local function cursor()
@@ -763,7 +779,7 @@ offer=function(a,checkedNow)
         if not scheduleSettle(a) then cancel() end
         return
     end
-    local rows,count=changes(a)
+    local rows,count,waiting=changes(a)
     if not unchanged(a) then pending=nil;watch(false);return end
     if #rows==0 then
         if now<untilTime then
@@ -771,6 +787,9 @@ offer=function(a,checkedNow)
         else pending=nil;watch(false) end
         return
     end
+    -- Leave time for native timer jitter. An unresolved family cannot
+    -- hold otherwise proven slots past the original settlement window.
+    if waiting and now+2*SETTLE_SECONDS<untilTime and scheduleSettle(a) then return end
     a.rows,a.shown=rows,now
     pending=nil
     clearSettleTimers()

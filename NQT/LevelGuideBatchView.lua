@@ -3908,7 +3908,7 @@ end
 local function strictCurrentForecastPaidParent(qid,build,side)
     if build==71619 then
         for _,edge in ipairs(read(AT.GetLevelGuideHighQuestEdges) or {}) do
-            if edge.from==qid and edge.optionSide==side then return true end
+            if edge.from==qid and (edge.optionSide==side or edge.optionSide==0 and (side==1 or side==2)) then return true end
         end
     end
     if build==71619 then
@@ -3958,7 +3958,7 @@ function AT.GetLevelGuideCurrentForecastPaidParents(build,side)
             if edge.optionSide==side then out[edge.from]=true end
         end
         for _,edge in ipairs(read(AT.GetLevelGuideHighQuestEdges) or {}) do
-            if edge.optionSide==side then out[edge.from]=true end
+            if edge.optionSide==side or edge.optionSide==0 then out[edge.from]=true end
         end
         for _,edge in ipairs(read(AT.GetLevelGuideMidQuestEdges) or {}) do
             if edge.optionSide==side then out[edge.from]=true end
@@ -5508,6 +5508,216 @@ do
                 or t.url=="https://www.wowhead.com/forever/quest="..record.id)
             and type(t.minutes)=="number" and t.minutes>0 and t.minutes<1440 and not record.held then
             return t.minutes,"Wowhead"
+        end
+        -- These two exact Linken quests require acquisition/ritual work
+        -- across distant zones. The single-item local estimate is not a
+        -- complete trip duration. Keep XP and feasibility; only a verified
+        -- currently local, ready payout retains the existing hand-in model.
+        -- https://warcrafthub.com/forever/quest/3909-the-videre-elixir
+        -- https://questing.wiki/wow-forever/quests/3909/
+        -- https://warcrafthub.com/forever/quest/4005-aquementas
+        -- https://questing.wiki/wow-forever/quests/4005/
+        if (record.id==3909 or record.id==4005) and (side==1 or side==2)
+            and read(AT.GetLevelGuideHighQuestIdentity,record.id,data,build)
+            and record.name==data[9] and record.level==data[2] then
+            local recipient,item=record.id==3909 and 1452 or 1449,record.id==3909 and 11243 or 11522
+            local Q=C_QuestLog
+            local owner,guid=AT.char,characterKey()
+            local function sameOwner()
+                if not (ordinary(owner) and type(owner)=="table" and guid and owner==AT.char) then return false end
+                local faction=read(UnitFactionGroup,"player")
+                local instance=read(IsInInstance)
+                local map=read(C_Map and C_Map.GetBestMapForUnit,"player")
+                local currentGUID=characterKey()
+                -- Native readers may invalidate the captured owner. Check
+                -- the lease after the final native read, not before it.
+                return owner==AT.char and currentGUID==guid
+                    and faction==((side==1) and "Alliance" or "Horde")
+                    and instance==false and map==recipient
+            end
+            if not (record.held and ordinary(quest) and type(quest)=="table"
+                and aquaticNativeField(quest,"held")==true and aquaticNativeField(quest,"confirmed")==true
+                and aquaticNativeField(quest,"status")=="Turn in"
+                and ordinary(quest.journeyLiveIncomplete) and quest.journeyLiveIncomplete~=true) then return nil,"unknown" end
+            if not (ordinary(quest.journeyUnavailable) and ordinary(quest.journeyFailed)
+                and not quest.journeyUnavailable and not quest.journeyFailed
+                and aquaticNativeField(quest,"journeyNativeMap")==recipient
+                and ordinary(quest.journeyTurnInMap)
+                and (quest.journeyTurnInMap==nil or quest.journeyTurnInMap==recipient)
+                and sameOwner() and Q and read(Q.IsOnQuest,record.id)==true
+                and read(Q.IsQuestFlaggedCompleted,record.id)==false
+                and read(Q.IsQuestDisabledForSession,record.id)==false
+                and read(Q.IsFailed,record.id)==false and read(Q.ReadyForTurnIn,record.id)==true) then return nil,"unknown" end
+            local index=read(Q.GetLogIndexForQuestID,record.id) or read(Q.GetQuestLogIndexByID,record.id)
+            local info=id(index) and read(Q.GetInfo,index)
+            local f=aquaticNativeField
+            if not (f(info,"questID")==record.id and f(info,"title")==record.name and f(info,"level")==record.level
+                and f(info,"isHeader")==false and f(info,"isHidden")==false and f(info,"isTask")==false
+                and (f(info,"isComplete")==true or f(info,"isComplete")==1)) then return nil,"unknown" end
+            local objectives=read(Q.GetQuestObjectives,record.id)
+            local goal=ordinary(objectives) and type(objectives)=="table" and #objectives==1 and objectives[1]
+            local fulfilled=f(goal,"numFulfilled")
+            if not (f(goal,"type")=="item" and f(goal,"itemID")==item and f(goal,"numRequired")==1
+                and f(goal,"finished")==true and quantity(fulfilled) and fulfilled>=1 and sameOwner()) then return nil,"unknown" end
+            local count=read(C_Item and C_Item.GetItemCount,item,false,false,false,false)
+            if not sameOwner() then return nil,"unknown" end
+            if not quantity(count) or count<1 then
+                if materialCounts then materialCounts[item]=quantity(count) and count or false end
+                return nil,"unknown"
+            end
+            if not (read(Q.IsOnQuest,record.id)==true and read(Q.IsQuestFlaggedCompleted,record.id)==false
+                and read(Q.IsQuestDisabledForSession,record.id)==false and read(Q.IsFailed,record.id)==false
+                and read(Q.ReadyForTurnIn,record.id)==true and sameOwner()) then return nil,"unknown" end
+            if materialCounts then materialCounts[item]=count end
+            -- Continue to the established payout-only path; this is not
+            -- an estimate for the earlier travel or acquisition work.
+        end
+        -- Guardians of the Altar is a multi-part torch escort and a
+        -- subsequent report, not an empty-objective three-minute task.
+        -- Current 71619 exact identity; no documented current full duration.
+        -- https://warcrafthub.com/forever/quest/4901-guardians-of-the-altar
+        -- Keep feasible XP; the existing ready hand-in model remains only
+        -- for a positively established ordinary currently held payout.
+        if record.id==4901 and side==1 and read(AT.GetLevelGuideHighQuestIdentity,record.id,data,build)
+            and record.name==data[9] and record.level==data[2] then
+            local log=C_QuestLog
+            if not (record.held and quest and quest.held==true and quest.confirmed==true
+                and quest.status=="Turn in" and quest.journeyLiveIncomplete~=true
+                and read(log and log.IsOnQuest,record.id)==true
+                and read(log and log.ReadyForTurnIn,record.id)==true
+                and read(log and log.IsFailed,record.id)==false) then return nil,"unknown" end
+        end
+        -- A-Me's separate escort crosses Un'Goro from Fungal Rock
+        -- to Karna; empty typed objective vector is not a short handoff.
+        -- https://warcrafthub.com/forever/quest/4245-chasing-a-me-01
+        -- https://questing.wiki/wow-forever/quests/4245/
+        -- No documented full duration; preserve XP and actual ready
+        -- payout-only model, not an invented escort time.
+        if record.id==4245 and (side==1 or side==2) and read(AT.GetLevelGuideHighQuestIdentity,record.id,data,build)
+            and record.name==data[9] and record.level==data[2] then
+            local log=C_QuestLog
+            if not (record.held and quest and quest.held==true and quest.confirmed==true
+                and quest.status=="Turn in" and quest.journeyLiveIncomplete~=true
+                and read(log and log.IsOnQuest,record.id)==true
+                and read(log and log.ReadyForTurnIn,record.id)==true
+                and read(log and log.IsFailed,record.id)==false) then return nil,"unknown" end
+        end
+        -- These exact repair orders consume traded/crafted or remote
+        -- dropped materials. Their acquisition time is not the generic
+        -- local item workload; no profession access is implied.
+        -- https://warcrafthub.com/forever/quest/4244-chasing-a-me-01
+        -- https://warcrafthub.com/forever/quest/91564-itching-for-a-fixing
+        do
+            local function workFor(qid,data)
+                local work
+                if qid==4244 and (side==1 or side==2) and read(AT.GetLevelGuideHighQuestIdentity,4244,data,build) then
+                    work={{10561,1}}
+                elseif qid==91564 and side==1 and build==71619 and ordinary(data) and type(data)=="table" then
+                    local version,reported=read(GetBuildInfo)
+                    local signature={54,57,616,0,"55155555b1354c4d",3,1,0,"Itching for a Fixing"}
+                    local exact=version=="1.60.1" and (reported==71619 or reported=="71619")
+                    for i=1,9 do if not ordinary(data[i]) or data[i]~=signature[i] then exact=false;break end end
+                    local goals=data[10]
+                    if exact and ordinary(goals) and type(goals)=="table" and #goals==2 then
+                        local expected={{2,10561,2},{2,11590,1}}
+                        for i,o in ipairs(expected) do
+                            local v=goals[i]
+                            if not ordinary(v) or type(v)~="table" or #v~=3 then exact=false;break end
+                            for j=1,3 do if not ordinary(v[j]) or v[j]~=o[j] then exact=false;break end end
+                        end
+                        if exact then work={{10561,2},{11590,1}} end
+                    end
+                end
+                return work
+            end
+            local work=workFor(record.id,data)
+            if work and record.name==data[9] and record.level==data[2] then
+                local log=C_QuestLog
+                if not (record.held and quest and quest.held==true and quest.confirmed==true
+                    and quest.status=="Turn in" and quest.journeyLiveIncomplete~=true
+                    and not (quest.journeyUnavailable or quest.journeyFailed)
+                    and read(log and log.IsOnQuest,record.id)==true
+                    and read(log and log.ReadyForTurnIn,record.id)==true
+                    and read(log and log.IsFailed,record.id)==false) then return nil,"unknown" end
+                -- The two exact current orders both consume Mithril
+                -- Casings. A positive simultaneous individual ready state
+                -- does not prove enough carried stock for both payouts.
+                -- No inventory allocation or scan, only the other exact
+                -- current quest row and ordinary typed native objectives.
+                local competing,claimOwner,claimGUID=0,nil,nil
+                if side==1 then
+                    claimOwner,claimGUID=AT.char,characterKey()
+                    if not (ordinary(claimOwner) and type(claimOwner)=="table" and claimGUID
+                        and read(UnitFactionGroup,"player")=="Alliance") then return nil,"unknown" end
+                    local other=record.id==4244 and 91564 or 4244
+                    local otherData=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[other]
+                    local need=workFor(other,otherData)
+                    local owner,guid=claimOwner,claimGUID
+                    if need
+                        and read(log.IsOnQuest,other)==true and read(log.ReadyForTurnIn,other)==true
+                        and read(log.IsFailed,other)==false and read(log.IsQuestFlaggedCompleted,other)==false then
+                        local index=read(log.GetLogIndexForQuestID,other) or read(log.GetQuestLogIndexByID,other)
+                        local row=id(index) and read(log.GetInfo,index)
+                        local function eq(t,k,v)
+                            return ordinary(t) and type(t)=="table" and ordinary(t[k]) and t[k]==v
+                        end
+                        if eq(row,"questID",other) and eq(row,"title",otherData[9]) and eq(row,"level",otherData[2])
+                            and eq(row,"isHeader",false) and eq(row,"isHidden",false) and eq(row,"isTask",false)
+                            and (eq(row,"isComplete",true) or eq(row,"isComplete",1)) then
+                            local goals=read(log.GetQuestObjectives,other)
+                            if ordinary(goals) and type(goals)=="table" and #goals==#need then
+                                local matched,valid={},true
+                                for _,g in ipairs(goals) do
+                                    local found
+                                    for _,req in ipairs(need) do
+                                        if eq(g,"type","item") and eq(g,"itemID",req[1]) and eq(g,"numRequired",req[2])
+                                            and eq(g,"finished",true) and quantity(g.numFulfilled) and g.numFulfilled>=req[2]
+                                            and not matched[req[1]] then found=req;break end
+                                    end
+                                    if not found then valid=false;break end
+                                    matched[found[1]]=true
+                                end
+                                if valid and owner==AT.char and guid==characterKey()
+                                    and read(UnitFactionGroup,"player")=="Alliance"
+                                    and read(log.IsOnQuest,other)==true and read(log.ReadyForTurnIn,other)==true
+                                    and read(log.IsFailed,other)==false and read(log.IsQuestFlaggedCompleted,other)==false then
+                                    -- A competing native claim also needs its
+                                    -- nonshared kit in ordinary carried stock.
+                                    -- A contradicted repair-kit requirement is
+                                    -- not a positive casing-consumption claim.
+                                    local sufficient=true
+                                    for _,req in ipairs(need) do
+                                        if req[1]~=10561 then
+                                            local count=read(C_Item and C_Item.GetItemCount,req[1],false,false,false,false)
+                                            if owner~=AT.char or guid~=characterKey()
+                                                or read(UnitFactionGroup,"player")~="Alliance" then return nil,"unknown" end
+                                            if materialCounts then materialCounts[req[1]]=quantity(count) and count or false end
+                                            if not quantity(count) or count<req[2] then sufficient=false end
+                                        end
+                                    end
+                                    if sufficient then
+                                        for _,req in ipairs(need) do if req[1]==10561 then competing=req[2] end end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                local function sameClaimOwner()
+                    return side~=1 or claimOwner==AT.char and claimGUID==characterKey()
+                        and read(UnitFactionGroup,"player")=="Alliance"
+                end
+                if not sameClaimOwner() then return nil,"unknown" end
+                for _,o in ipairs(work) do
+                    local count=read(C_Item and C_Item.GetItemCount,o[1],false,false,false,false)
+                    if not sameClaimOwner() then return nil,"unknown" end
+                    if materialCounts then materialCounts[o[1]]=quantity(count) and count or false end
+                    local needed=o[2]+(o[1]==10561 and competing or 0)
+                    if not quantity(count) or count<needed then return nil,"unknown" end
+                end
+                -- The established payout-only model below remains, not
+                -- a new claim of an actual NPC location or route.
+            end
         end
         local aquatic=read(AT.GetLevelGuideAquaticTrialForecast,record.id,data,build,side)
         if aquatic then
@@ -7171,7 +7381,19 @@ do
                     local horde=read(AT.GetLevelGuideHordeAttunementForecast,qid,exactData,build)
                     local handoff=read(AT.GetLevelGuideHordeFieldHandoffForecast,qid,exactData,build)
                     local chart=componentChart or handoff and handoff[9] or horde and horde[11] or fieldChain and fieldChain[8] or training and training[8] or althalaxx and althalaxx[5] or myzrael and myzrael[8] or krusk and krusk[6] or exactData and read(AT.GetLevelGuideDreadmaulForecast,qid,exactData,build)
-                        or exactData and read(AT.GetLevelGuideNewZoneWorkChart,qid,exactData,build)
+                        or exactData and (qid~=4084 or not (q and q.held)
+                            -- Held Silver Heart retains the native chart.
+                            -- Only an ordinary confirmed current Felwood
+                            -- journey may correct its misleading category.
+                            or ordinary(q) and ordinary(q.held) and q.held==true
+                                and ordinary(q.confirmed) and q.confirmed==true
+                                and ordinary(q.status) and (q.status=="In log" or q.status=="Turn in")
+                                and ordinary(q.journeyUnavailable) and ordinary(q.journeyFailed)
+                                and not (q.journeyUnavailable or q.journeyFailed)
+                                and ordinary(q.journeyNativeMap) and q.journeyNativeMap==1448
+                                and ordinary(q.journeyTurnInMap)
+                                and (q.journeyTurnInMap==nil or q.journeyTurnInMap==1448))
+                            and read(AT.GetLevelGuideNewZoneWorkChart,qid,exactData,build)
                     if chart and byMap[chart] and not (q and q.held and q.status=="Turn in"
                         and id(q.journeyTurnInMap) and q.journeyTurnInMap~=chart) then addTarget(chart)
                     else addTarget(p.map) end
@@ -7733,7 +7955,7 @@ do
         end
         if build==71619 then
             for _,edge in ipairs(read(AT.GetLevelGuideHighQuestEdges) or {}) do
-                local node=edge.targetSide==side and forecastNodes[edge.to]
+                local node=(edge.targetSide==side or edge.targetSide==0 and (side==1 or side==2)) and forecastNodes[edge.to]
                 if node then
                     local w=node.witness
                     local held=w and w.held and w.confirmed and (w.status=="In log" or w.status=="Turn in")

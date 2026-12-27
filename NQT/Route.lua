@@ -4301,7 +4301,7 @@ function watchedSwitch.ink.capture(p,d)
     end
 end
 
-function watchedSwitch.ink.current(p,d,stationary,blankPosition)
+function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
     local t=p and p.atomicInk
     local old=p and p.snapshot
     local path=old and old.path
@@ -4359,7 +4359,7 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition)
             d.dualGap=true
             d.atomicPending=true
         end
-        if marker~="current" and marker~="gap" then return false end
+        if marker~="current" and marker~="gap" or duplicateGap and marker~="gap" then return false end
     end
     local bodyOK,x,y,z,w=pcall(t.body,"player")
     local function vectorXY(value)
@@ -4386,6 +4386,7 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition)
         local origin=p.minimapOrigin or p.minimapData and p.minimapData.origin
         if not origin or origin.map~=d.origin.map or origin.x~=d.origin.x or origin.y~=d.origin.y
             or (x-t.x)^2+(y-t.y)^2>.03^2 or math.abs(z-t.z)>.12
+            or duplicateGap and (x~=t.x or y~=t.y or z~=t.z)
             or not heldMinimapProjectionMatches(p,true) then return false end
     end
     if path.caveLayered then
@@ -6212,6 +6213,121 @@ function padOpenWake.quietCaveMarkerNotice(p,map,x,y)
         and ordinary(C_Map) and rawequal(C_Map,t.maps)
         and AT.char==t.character and AT.db==t.settings
         and ordinary(AT.IsCavePathCurrent) and rawequal(AT.IsCavePathCurrent,t.caveReader)
+end
+-- The duplicate notice path never assumes a zoom radius, minimap mask,
+-- heading or visible frame. Existing ordinary painter tolerances remain
+-- unchanged; only the optional event shortcut needs exact equality.
+function padOpenWake.exactDryGapProjection(p)
+    if not p or not padOpenWake.miniReady() or call(frame and frame.IsShown,frame)~=true then return false end
+    local w,h=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
+    local yards,shape=viewYards(true),call(GetMinimapShape)
+    if not (finite(w) and finite(h) and math.min(w,h)>=42 and finite(yards) and yards>0
+        and ordinary(shape) and type(shape)=="string" and (shape=="ROUND" or shape=="SQUARE" or masks[shape])) then return false end
+    local radius=math.min(w,h)*.5
+    local scale=radius/yards
+    local mask=masks[shape]
+    local a,b
+    if mask or shape=="SQUARE" then a,b=(w*.5-1)/scale,(h*.5-1)/scale
+    else a=(radius-1)/scale end
+    if not (scale==p.minimapScale and a==p.xLimit and b==p.yLimit and mask==p.minimapMask) then return false end
+    local rotating=rotateEnabled()
+    if not ordinary(rotating) or type(rotating)~="boolean" or rotating~=p.minimapRotating then return false end
+    if not rotating then return true end
+    local heading=call(GetPlayerFacing)
+    return finite(heading) and finite(p.minimapCosine) and finite(p.minimapSine)
+        and math.cos(heading)==p.minimapCosine and math.sin(heading)==p.minimapSine
+end
+-- Coalesce only an already-accepted ordinary native marker gap at the
+-- exact painted stationary pose, with current independent signed floor
+-- and projection proof. A restored or changed marker takes reconciliation.
+function padOpenWake.quietDryMarkerNotice(p,map,x,y)
+    local d=p and p.minimapData
+    local t=p and p.atomicInk
+    local snap=p and p.snapshot
+    local path=snap and snap.path
+    local receipt=t and t.markerReceipt
+    if not (d and t and path and path==currentPath and path.current71542Graph==true and not path.caveLayered
+        and receipt and d.markerGap==receipt and d.atomicPending==true
+        and not (scopeWaypoint or scopeGuide or scopeTurnIn or d.blankXY or d.coldGround or d.recoveredOrigin)
+        and d.origin and finite(map) and p.map==map and d.origin.map==map and d.rawPlayerChart==map
+        and frac(x,y) and x==d.origin.x and y==d.origin.y
+        and t.source==selectionSource and t.quest==statusQuest and snap.quest==t.quest) then return false end
+    local host=WorldMapFrame
+    if not ordinary(host) then return false end
+    if host then
+        local method=call(function()return host.IsVisible end)
+        if not ordinary(method) or type(method)~="function" then return false end
+        local visible=call(method,host)
+        if not ordinary(visible) or visible~=false then return false end
+    end
+    local pathReader=AT.CheckPublishedDryWalk
+    if not ordinary(pathReader) or type(pathReader)~="function"
+        or not watchedSwitch.ink.current(p,d,true,false,true) then return false end
+    -- Recheck the current exact target, owner and physical pose after
+    -- native floor/projection work. Never renew the inherited receipt.
+    if watchedSwitch.ink.markerCurrent(t,snap.selected,true)~="gap" then return false end
+    -- Native objective rows may reenter the map or change the selected
+    -- marker while returning an unchanged row. The final repaint decision
+    -- requires ordinary current projection, readiness and both blank
+    -- native marker tuples AFTER that row proof, with no receipt renewal.
+    if not ordinary(WorldMapFrame) or not rawequal(WorldMapFrame,host)
+        or not padOpenWake.pacedThirdPartyClosed() or not padOpenWake.exactDryGapProjection(p) then return false end
+    if host then
+        local method=call(function()return host.IsVisible end)
+        if not ordinary(method) or type(method)~="function" then return false end
+        local visible=call(method,host)
+        if not ordinary(visible) or visible~=false then return false end
+    end
+    if not ordinary(t.log.ReadyForTurnIn) or not rawequal(t.log.ReadyForTurnIn,receipt.ready)
+        or not ordinary(t.log.IsComplete) or not rawequal(t.log.IsComplete,receipt.complete) then return false end
+    local ready,complete=call(receipt.ready,t.quest),call(receipt.complete,t.quest)
+    if not (ordinary(ready) and ordinary(complete) and ready==false and complete==false) then return false end
+    local a,G,X1,Y1=pcall(t.next,t.quest)
+    local b,U,V=pcall(t.scoped,t.quest,snap.selected.map)
+    if not (a and b and ordinary(G) and ordinary(X1) and ordinary(Y1) and ordinary(U) and ordinary(V)
+        and G==nil and X1==nil and Y1==nil and U==nil and V==nil) then return false end
+    -- Travel/zone/character can also change inside a native row callback.
+    -- Require a fresh ordinary walking state and native chart/XY for this
+    -- exact old signed pose; dual missing marker/position never qualifies.
+    local travel=AT.GetWalkingTravelSuspension
+    if not ordinary(travel) or type(travel)~="function" then return false end
+    local travelOK,suspended=pcall(travel)
+    if not travelOK or not ordinary(suspended) or suspended~=nil or routeFaction()~=t.side
+        or call(IsInInstance)~=false or call(IsIndoors)~=false or call(IsSwimming)~=false
+        or call(IsFlying)~=false or call(IsFalling)~=false or call(UnitOnTaxi,"player")~=false
+        or call(UnitInVehicle,"player")~=false or call(UnitIsDeadOrGhost,"player")~=false
+        or call(AT.HasPriorityWaypoint)~=false then return false end
+    local guid,chart=call(t.guidRead,"player"),call(t.best,"player")
+    if not (ordinary(guid) and type(guid)=="string" and guid==t.guid and finite(chart) and chart==map) then return false end
+    local posOK,pos=pcall(t.position,map,"player")
+    if not posOK or not ordinary(pos) or pos==nil then return false end
+    local u,v=call(call(function()return pos.GetXY end),pos)
+    if not (frac(u,v) and u==d.origin.x and v==d.origin.y) then return false end
+    local q,source=call(t.nav)
+    local body,X,Y,Z,W=pcall(t.body,"player")
+    return finite(q) and q==t.quest and ordinary(source) and source==t.source
+        and body and finite(X) and finite(Y) and finite(Z) and finite(W)
+        and X==t.x and Y==t.y and Z==t.z and W==t.world
+        and ordinary(AT.GetWalkingTravelSuspension) and rawequal(AT.GetWalkingTravelSuspension,travel)
+        and ordinary(UnitGUID) and rawequal(UnitGUID,t.guidRead)
+        and painted==p and currentPath==path and p.minimapData==d and d.markerGap==receipt
+        and t.markerReceipt==receipt and p.atomicInk==t and scopeQuest==t.quest and selectionSource==t.source
+        and not eventPending and not refreshing
+        and rawequal(AT.char,t.character) and rawequal(AT.db,t.settings)
+        and AT.db.enabled~=false and AT.db.showQuestRoute~=false
+        and ordinary(C_Map) and rawequal(C_Map,t.maps) and ordinary(C_QuestLog) and rawequal(C_QuestLog,t.log)
+        and ordinary(t.maps.GetBestMapForUnit) and rawequal(t.maps.GetBestMapForUnit,t.best)
+        and ordinary(t.maps.GetPlayerMapPosition) and rawequal(t.maps.GetPlayerMapPosition,t.position)
+        and ordinary(t.maps.GetWorldPosFromMapPos) and rawequal(t.maps.GetWorldPosFromMapPos,t.forward)
+        and ordinary(t.maps.GetMapPosFromWorldPos) and rawequal(t.maps.GetMapPosFromWorldPos,t.inverse)
+        and ordinary(t.log.GetNextWaypoint) and rawequal(t.log.GetNextWaypoint,t.next)
+        and ordinary(t.log.GetNextWaypointForMap) and rawequal(t.log.GetNextWaypointForMap,t.scoped)
+        and ordinary(t.log.ReadyForTurnIn) and rawequal(t.log.ReadyForTurnIn,receipt.ready)
+        and ordinary(t.log.IsComplete) and rawequal(t.log.IsComplete,receipt.complete)
+        and ordinary(UnitPosition) and rawequal(UnitPosition,t.body) and ordinary(AT.GetWalkingNavigationID) and rawequal(AT.GetWalkingNavigationID,t.nav)
+        and ordinary(AT.CheckPublishedDryWalk) and rawequal(AT.CheckPublishedDryWalk,pathReader)
+        and ordinary(AT.GetCaveWorldReaders) and rawequal(AT.GetCaveWorldReaders,t.reader)
+        and rawequal(AT.NQTDB,t.atlas) and rawequal(frame,t.frame) and rawequal(Minimap,t.host)
 end
 function padOpenWake.pacedDryCurrent(p,map,x,y,raw,notice)
     if not ((notice and padOpenWake.exactPacedInk(p) or not notice and padOpenWake.canPaceDry(p))
@@ -8082,6 +8198,8 @@ function AT.InitQuestRoute()
             if ordinary(pos) and pos then
                 local x,y=call(call(function()return pos.GetXY end),pos)
                 if event=="SUPER_TRACKING_CHANGED" and padOpenWake.quietCaveMarkerNotice(p,map,x,y) then return true end
+                if event=="SUPER_TRACKING_CHANGED" and p.minimapData and p.minimapData.markerGap
+                    and padOpenWake.quietDryMarkerNotice(p,map,x,y) then return true end
                 if padOpenWake.pacedDryCurrent(p,map,x,y,map,true) then
                     if padOpenWake.canPaceDry(p) then p.pacedReady=true end
                     return true

@@ -8,6 +8,8 @@ local customCore,merchantHost,merchantHooks
 local merchantWatched=setmetatable({},{__mode="k"})
 local running=false
 local eventAccepted,eventRetry={},{}
+local lastAuditAt,lastAuditClock,lastAuditGetter
+local requestTrimAt,requestTrimClock
 local bgrFrames=setmetatable({}, {__mode="k"})
 local merchantEntries=setmetatable({}, {__mode="k"})
 local merchantClosed=false
@@ -138,25 +140,48 @@ local function render(button,entry)
     entry.pendingClear=nil
 end
 local function requestClock()
-    local t=call(GetTime)
-    if is(t,"number") and t==t and t>=0 and t<math.huge then return t end
+    local reader=GetTime
+    local t=call(reader)
+    if is(t,"number") and t==t and t>=0 and t<math.huge then
+        local current=GetTime
+        return t,is(reader,"function") and plain(current) and rawequal(reader,current) and reader or nil
+    end
 end
-local function failRequest(itemID,previous,t)
-    requested[itemID]={accepted=false,at=t,pass=requestPass,
+-- A historical cold request is only a retry receipt, not permanent item
+-- history. Its longest throttle is ten seconds. On an actual completed
+-- bag/vendor paint, discard only no-longer-pending records whose exact
+-- ordinary native clock has positively passed that window. A bounded
+-- five-second opportunistic cadence adds no independent timer or scan.
+local function trimInactiveRequests()
+    if not next(requested) then requestTrimAt,requestTrimClock=nil,nil;return end
+    local t,reader=requestClock()
+    if not t or not reader then return end
+    if requestTrimClock==reader and requestTrimAt and t>=requestTrimAt and t-requestTrimAt<5 then return end
+    requestTrimAt,requestTrimClock=t,reader
+    for item,receipt in pairs(requested) do
+        if not pending[item] and not merchantPending[item] and receipt.clock==reader
+            and is(receipt.at,"number") and t>=receipt.at and t-receipt.at>=10 then
+            requested[item]=nil
+        end
+    end
+end
+local function failRequest(itemID,previous,t,reader)
+    requested[itemID]={accepted=false,at=t,clock=reader,pass=requestPass,
         failures=math.min(4,(previous and previous.failures or 0)+1)}
 end
 local function waitForData(itemID,forMerchant)
     if not is(itemID,"number") or itemID<=0 or itemID>2147483647 or itemID%1~=0 then return end
     local waiting=forMerchant and merchantPending or pending
     waiting[itemID]=true
-    local t,previous=requestClock(),requested[itemID]
+    local t,reader=requestClock()
+    local previous=requested[itemID]
     if previous then
         -- A native accepted request is shared by all item widgets. Retry
         -- only on a later real refresh after an explicit rejection or a
         -- sufficiently old still-unfilled receipt, never in an event loop.
         if previous.accepted then
             if t==nil then return end
-            if previous.at==nil then previous.at=t;return end
+            if previous.at==nil then previous.at=t;previous.clock=reader;return end
             if t>=previous.at and t-previous.at<10 then return end
         else
             local delay=math.min(4,.5*2^math.max(0,previous.failures-1))
@@ -169,8 +194,8 @@ local function waitForData(itemID,forMerchant)
     local ok,result=false,nil
     if type(request)=="function" then ok,result=pcall(request,itemID) end
     if ok and (not issecretvalue or not issecretvalue(result)) and result~=false then
-        requested[itemID]={accepted=true,at=t,pass=requestPass,failures=previous and previous.failures or 0}
-    else failRequest(itemID,previous,t) end
+        requested[itemID]={accepted=true,at=t,clock=reader,pass=requestPass,failures=previous and previous.failures or 0}
+    else failRequest(itemID,previous,t,reader) end
 end
 local function paint(button)
     if not plain(button) or type(button)~="table" then return end
@@ -254,21 +279,81 @@ local function visit(button)
         end
     end
     paint(button)
+    return true
+end
+-- Current stock bags allocate every live button in Items and the exact
+-- BaseContainerFrameMixin iterator yields indices 1..GetBagSize(). Only
+-- this positive ordinary current receipt can omit legacy global probes.
+local function stockItemsReceipt(frame)
+    local base=_G.BaseContainerFrameMixin
+    if not is(base,"table") or type(issecurevariable)~="function" then return end
+    local ok,receipt=pcall(function()
+        local provider=base.EnumerateValidItems
+        if not is(provider,"function") or not plain(frame.EnumerateValidItems) or frame.EnumerateValidItems~=provider
+            or call(frame.IsForbidden,frame)~=false or call(frame.CanBeAccessedInContext,frame)~=true then return end
+        local name=call(frame.GetName,frame)
+        if not is(name,"string") or name~="ContainerFrameCombinedBags" and not name:match("^ContainerFrame%d+$")
+            or not plain(_G[name]) or _G[name]~=frame or call(issecurevariable,base,"EnumerateValidItems")~=true
+            or call(issecurevariable,frame,"EnumerateValidItems")~=true then return end
+        local items,sizeGetter=frame.Items,frame.GetBagSize
+        if not is(items,"table") or not is(sizeGetter,"function") then return end
+        local count=call(sizeGetter,frame)
+        if not is(count,"number") or count<=0 or count>=160 or count%1~=0 then return end
+        return {base=base,provider=provider,name=name,items=items,sizeGetter=sizeGetter,count=count,seen={}}
+    end)
+    if ok then return receipt end
+end
+local function stockItemsComplete(frame,receipt,count,valid,finished)
+    if not receipt or not valid or not finished or count~=receipt.count
+        or call(frame.IsForbidden,frame)~=false or call(frame.CanBeAccessedInContext,frame)~=true then return false end
+    local ok,complete=pcall(function()
+        if not plain(frame.Items) or frame.Items~=receipt.items or not plain(frame.GetBagSize) or frame.GetBagSize~=receipt.sizeGetter
+            or call(receipt.sizeGetter,frame)~=count or not plain(frame.EnumerateValidItems) or frame.EnumerateValidItems~=receipt.provider
+            or not plain(_G.BaseContainerFrameMixin) or _G.BaseContainerFrameMixin~=receipt.base
+            or not plain(receipt.base.EnumerateValidItems) or receipt.base.EnumerateValidItems~=receipt.provider
+            or call(frame.GetName,frame)~=receipt.name or not plain(_G[receipt.name]) or _G[receipt.name]~=frame
+            or call(issecurevariable,receipt.base,"EnumerateValidItems")~=true or call(issecurevariable,frame,"EnumerateValidItems")~=true then return false end
+        -- A native cache read can synchronously recycle a row. Do not
+        -- suppress the legacy fallback unless all current members were
+        -- actually witnessed in this single ordinary native iteration.
+        for i=1,count do
+            local button=receipt.items[i]
+            if not is(button,"table") or not receipt.seen[button] then return false end
+        end
+        return true
+    end)
+    return ok and complete==true
 end
 local function refreshFrame(frame)
     if not frameAvailable(frame) or call(frame.IsVisible,frame)~=true then return end
+    local receipt=stockItemsReceipt(frame)
     if type(frame.EnumerateValidItems)=="function" then
         local ok,iter,state,key=pcall(frame.EnumerateValidItems,frame)
         if ok and is(iter,"function") and plain(state) and plain(key) then
+            local count,proof,finished=0,receipt~=nil and state==frame and key==0,false
+            -- One existing native iteration only. Partial/opaque/foreign
+            -- receipts still use the existing named legacy fallback.
             for _=1,160 do
                 local valid,nextKey,button=pcall(iter,state,key)
-                if not valid or not plain(nextKey) or nextKey==nil then break end
-                if plain(button) then visit(button) end
+                if not valid or not plain(nextKey) then break end
+                if nextKey==nil then finished=plain(button) and button==nil;break end
+                local visited
+                if plain(button) then visited=visit(button) end
+                if receipt then
+                    count=count+1
+                    if proof and nextKey==count and is(button,"table") and visited==true then receipt.seen[button]=true else proof=false end
+                end
                 key=nextKey
             end
+            if stockItemsComplete(frame,receipt,count,proof,finished) then return end
         end
     end
-    local name = call(frame.GetName, frame)
+    local name
+    if receipt and (call(frame.IsForbidden,frame)~=false or call(frame.CanBeAccessedInContext,frame)~=true) then
+        -- Retain the earlier exact named surface for fallback without a
+        -- fresh denied root-name access after native cache reentry.
+        if plain(_G[receipt.name]) and _G[receipt.name]==frame then name=receipt.name end
+    else name=call(frame.GetName,frame) end
     if is(name, "string") then
         for i = 1, 160 do
             local b = _G[name .. "Item" .. i]
@@ -449,7 +534,7 @@ local function merchantLayoutChanged()
     if merchantScheduled and merchantScheduled.host~=host then cancelMerchantRefresh() end
     if scheduled or merchantScheduled then return end
     deferRefresh(true,host,function()
-        if running and enabled() and _G.MerchantFrame==host then requestPass=requestPass+1;paintMerchant() end
+        if running and enabled() and _G.MerchantFrame==host then requestPass=requestPass+1;paintMerchant();trimInactiveRequests() end
     end)
 end
 local function hookMerchant(frame)
@@ -475,9 +560,11 @@ local events={"ADDON_LOADED","BAG_OPEN","BAG_UPDATE_DELAYED","PLAYER_REGEN_ENABL
     "PLAYER_ENTERING_WORLD","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","PLAYER_LEVEL_UP",
     "MERCHANT_SHOW","MERCHANT_CLOSED","MERCHANT_UPDATE"}
 local recoveryEvents={PLAYER_REGEN_ENABLED=true,BAG_UPDATE_DELAYED=true,PLAYER_ENTERING_WORLD=true}
-local function syncLifecycle(want,recovery)
+local function syncLifecycle(want,recovery,irrelevantMetadata)
     if not eventFrame then return end
-    if running~=want then
+    local changed=running~=want
+    if changed then
+        lastAuditAt,lastAuditClock,lastAuditGetter=nil,nil,nil
         running=want
         cancelRefresh()
         cancelMerchantRefresh()
@@ -490,6 +577,16 @@ local function syncLifecycle(want,recovery)
     recoveryListening=not want and recovery==true or nil
     local known,getter=member(eventFrame,"IsEventRegistered")
     if not known then return end
+    -- Global item-cache broadcasts often concern no visible bag or vendor
+    -- item. Keep native registration drift recoverable on these actual
+    -- callbacks, but audit at most twice per second with the same ordinary
+    -- clock/getter. Real bag, vendor, settings and matching item events
+    -- still reconcile immediately; unknown time/provider fails closed.
+    local clockReader=GetTime
+    local now=requestClock()
+    if irrelevantMetadata and want and not changed and now and lastAuditAt
+        and plain(clockReader) and rawequal(clockReader,lastAuditClock)
+        and rawequal(getter,lastAuditGetter) and now>=lastAuditAt and now-lastAuditAt<.5 then return end
     for _,event in ipairs(events) do
         local desired=want or recoveryListening==true and recoveryEvents[event]==true or false
         local actual
@@ -508,6 +605,9 @@ local function syncLifecycle(want,recovery)
             end
         end
     end
+    if now and plain(clockReader) and plain(GetTime) and rawequal(clockReader,GetTime) then
+        lastAuditAt,lastAuditClock,lastAuditGetter=now,clockReader,getter
+    else lastAuditAt,lastAuditClock,lastAuditGetter=nil,nil,nil end
 end
 local function refreshMerchantHost()
     local host=_G.MerchantFrame
@@ -522,6 +622,7 @@ function AT.RefreshBagItemLevels()
     local want=enabled() and true or false
     if not want then
         pending, requested = {}, {}
+        requestTrimAt,requestTrimClock=nil,nil
         for _, entry in pairs(buttons) do clear(entry) end
         clearMerchant()
         local pendingClear=false
@@ -552,6 +653,7 @@ function AT.RefreshBagItemLevels()
     refreshMerchantHost()
     cancelMerchantRefresh()
     paintMerchant()
+    trimInactiveRequests()
 end
 function AT.InitBagItemLevels()
     if eventFrame then return end
@@ -562,7 +664,9 @@ function AT.InitBagItemLevels()
             else syncLifecycle(false,recoveryListening) end
             return
         end
-        syncLifecycle(true,false)
+        local metadata=event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT"
+        local relevant=metadata and is(itemID,"number") and (pending[itemID] or merchantPending[itemID])
+        syncLifecycle(true,false,metadata and not relevant)
         if event=="MERCHANT_CLOSED" then merchantClosed=true;cancelMerchantRefresh();clearMerchant();return end
         if event=="MERCHANT_SHOW" then merchantClosed=false end
         if event=="MERCHANT_SHOW" or event=="MERCHANT_UPDATE" then
@@ -586,6 +690,7 @@ function AT.InitBagItemLevels()
         elseif event == "PLAYER_LEVEL_UP" or event == "PLAYER_ENTERING_WORLD" then
             generation = generation + 1
             requested = {}
+            requestTrimAt,requestTrimClock=nil,nil
         end
         refreshSoon()
     end)

@@ -1082,8 +1082,69 @@ local currentFactionRows={
     [100362]={"Special Deliveries",1},
     [100363]={"Special Deliveries",2},
 }
-local function currentFactionIdentity(row)
+-- These signed current quest records are ordinary world-object pickups,
+-- not item starters. Keep quest side independent of the object's unknown
+-- actor faction, and keep all three map points strictly passive/approximate.
+-- https://warcrafthub.com/forever/quest/439-rot-hide-clues
+-- https://questing.wiki/wow-forever/quests/439/
+-- https://warcrafthub.com/forever/quest/478-maps-and-runes
+-- https://questing.wiki/wow-forever/quests/478/
+-- https://warcrafthub.com/forever/quest/902-samophlange
+-- https://questing.wiki/wow-forever/quests/902/
+-- https://warcrafthub.com/forever/quest/199-a-dark-threat-looms
+-- https://questing.wiki/wow-forever/quests/199/
+-- https://warcrafthub.com/forever/quest/230-svens-camp
+-- https://questing.wiki/wow-forever/quests/230/
+local lowQuestObjectRows={
+    [199]={1,2563,{16,18,38,0,"ffffffffffffffff",5,1,0,"A Dark Threat Looms"},
+        {1432,.5619,.1323,0,257,"Suspicious Barrel",1},"Loch Modan",1415},
+    [230]={1,2161,{20,25,10,0,"ffffffffffffffff",3,1,0,"Sven's Camp"},
+        {1431,.4993,.7763,0,59,"Mound of loose dirt",1},"Duskwood",1415},
+    [439]={2,3234,{10,16,130,0,"ffffffffffffffff",2,1,0,"Rot Hide Clues"},
+        {1421,.5836,.3498,0,1593,"Corpse Laden Boat",1},"Silverpine Forest",1415},
+    [478]={2,3353,{10,14,130,0,"ffffffffffffffff",4,1,0,"Maps and Runes"},
+        {1421,.4992,.603,0,1627,"Dalaran Crate",1},"Silverpine Forest",1415},
+    [902]={0,5054,{10,16,17,0,"ffffffffffffffff",5,1,0,"Samophlange"},
+        {1413,.5236,.1166,0,4141,"Control Console",1},"The Barrens",1414},
+}
+local function lowQuestObjectIdentity(q,row)
+    local sign=lowQuestObjectRows[q]
+    if not sign or not row or row.source~="catalog" or row.title~=sign[3][9]
+        or row.level~=sign[3][2] or call(GetLocale)~="enUS"
+        or not plain(GetBuildInfo) or type(GetBuildInfo)~="function" then return end
+    local ok,version,reported=pcall(GetBuildInfo)
+    if not (ok and plain(version) and plain(reported) and version=="1.60.1"
+        and (reported==71619 or reported=="71619")) then return end
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    for i,value in ipairs(sign[3]) do if field(d,i)~=value then return end end
+    local work=field(d,10)
+    local goal=field(work,1)
+    if type(work)~="table" or #work~=1 or type(goal)~="table" or #goal~=3
+        or field(goal,1)~=2 or field(goal,2)~=sign[2] or field(goal,3)~=1 then return end
+    local item=field(AT.LevelGuideItemStarts,q)
+    local locations=field(item,2)
+    if field(item,1)~=sign[2] or type(locations)~="table" or next(locations)~=nil
+        or field(field(AT.ForeverQuestItemOrigins,sign[2]),q)~=2 then return end
+    local db=AT.NQTDB
+    local function absent(t,k)
+        return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
+    end
+    if not (absent(item,3) and absent(field(db,"ItemStarterWitnesses"),q)
+        and absent(AT.LiveOnlyItemStarterWitnesses,sign[2])
+        and absent(AT.LevelGuideWorldStartAreas,q) and absent(field(db,"QuestSearchTradeCampEvidence"),q)
+        and absent(AT.LevelGuideQuestGivers,q) and absent(field(db,"Starts"),q)
+        and absent(field(db,"ClassicStarts"),q) and absent(AT.ForeverObservedOfferContacts,q)
+        and absent(AT.ForeverSourceLinkedQuestStarters,q)) then return end
+    local recorded=field(AT.LevelGuideMoreOffers,q)
+    local v=field(recorded,1)
+    if type(recorded)~="table" or #recorded~=1 or type(v)~="table" or #v~=#sign[4] then return end
+    for i,value in ipairs(sign[4]) do if field(v,i)~=value then return end end
+    return sign
+end
+local function currentFactionIdentity(row,includeLowObject)
     if not row or row.source~="catalog" or not factionBranchScope() then return end
+    local exactObject=includeLowObject==true and lowQuestObjectIdentity(row.id,row)
+    if exactObject and (exactObject[1]==1 or exactObject[1]==2) then return exactObject[1],"ffffffffffffffff" end
     local base=field(AT.ForeverLevelGuideQuests,row.id)
     local high=call(AT.GetLevelGuideHighQuestIdentity,row.id,base,71619)
     if high and high[1]>0 and row.title==field(base,9) and row.level==field(base,2) then return high[1],field(base,5) end
@@ -1116,7 +1177,7 @@ local function currentFactionIdentity(row)
 end
 local function rowCopy(x)
     local identity=searchAttunementFaction[x.id]
-    local currentSide=currentFactionIdentity(x)
+    local currentSide=currentFactionIdentity(x,true)
     return {id=x.id,title=x.title,zoneKey=x.zoneKey,zoneLabel=x.zoneLabel,level=x.level,source=x.source,observedBuild=x.observedBuild,
         recordedAlternateArea=x.searchRecordedAreaLabel,
         factionLabel=identity and identity[1]==x.title and identity[2] or currentSide==1 and "Alliance" or currentSide==2 and "Horde" or nil, variantLabel=x.source=="catalog" and AT.GetQuestCatalogVariantLabel(x.id,x.title) or nil}
@@ -1389,7 +1450,7 @@ local function raceID()
     local ok,_,_,race=pcall(UnitRace,"player")
     return ok and id(race) and race or nil
 end
-local function allows(q,side,baseOnly)
+local function allows(q,side,baseOnly,searchObjectOnly)
     local d=(AT.ForeverLevelGuideQuests or {})[q]
     local mask=caption(field(d,5))
     local tier=call(AT.GetLevelGuideTierSetQuestIdentity,q,d)
@@ -1399,7 +1460,7 @@ local function allows(q,side,baseOnly)
         if playerSide~=tier[9] then return false end
     end
     local exactSide,exactMask
-    if not baseOnly then exactSide,exactMask=currentFactionIdentity(build().byID[q]) end
+    if not baseOnly then exactSide,exactMask=currentFactionIdentity(build().byID[q],searchObjectOnly) end
     if exactSide then
         local playerSide=side=="Alliance" and 1 or side=="Horde" and 2 or side
         if playerSide~=1 and playerSide~=2 then return nil end
@@ -2247,6 +2308,15 @@ local currentUnknownFactionOffers71619={
     [5264]={"Lord Maxwell Tyrosus",11039,"Duke Nicholas Zverenhoff",1423,7155,4997,0,55,60,139,"ffffffffffffffff",1,5,1.0,{},0},
     [5265]={"The Argent Hold",11034,"Lord Maxwell Tyrosus",1423,7186,4847,0,55,60,139,"ffffffffffffffff",1,7,1.0,{},0},
     [5211]={"Defenders of Darrowshire",11063,"Carlin Redpath",1423,7170,5014,0,50,55,139,"ffffffffffffffff",0,5,1.0,{{3,0,15}},0},
+    -- Exact 71619 contact observation; the existing Argent Dawn standing
+    -- and choice restrictions remain independent of this map preview.
+    -- https://questnavigator.io/quests/5513-mantles-of-the-dawn
+    [5513]={"Mantles of the Dawn",11536,"Quartermaster Miranda Breechlock",1423,7170,5020,0,55,60,139,"ffffffffffffffff",0,5,1.0,{{2,12844,10}},0},
+    -- Exact final Brooch handoff only, never the same-title reagent or
+    -- gemstone stages. Requires a freshly verified native held identity.
+    -- https://www.wowhead.com/forever/quest=97252/secret-of-the-barrow-deeps
+    -- https://warcrafthub.com/forever/quest/97252-secret-of-the-barrow-deeps
+    [97252]={"Secret of the Barrow Deeps",268606,"Thera Duskwhisper",1452,5293,4045,1,60,60,618,"ffffffffffffffff",0,5,1.0,{},0},
     [1222]={"Stinky's Escape",4880,"\"Stinky\" Ignatz",1445,4686,1765,1,30,37,15,"55155555b1354c4d",0,5,1.0},
 }
 function AT.GetCurrentQuestSearchPassiveOffer(q,object)
@@ -2264,6 +2334,25 @@ function AT.GetCurrentQuestSearchPassiveOffer(q,object)
     local side=faction=="Alliance" and 1 or faction=="Horde" and 2
     local row=build().byID[q]
     local d=object==true and field(AT.ForeverCurrentHeldQuestDetails,q) or field(AT.ForeverLevelGuideQuests,q)
+    local heldFinal=q==97252 and epoch==71619 and object~=true
+    local function currentFinal()
+        local native=C_QuestLog
+        local d=call(AT.GetCurrentHeldLevelGuideQuestDetail,q)
+        local i=call(native and native.GetLogIndexForQuestID,q)
+        local log=id(i) and i<=128 and call(native and native.GetInfo,i)
+        if not (d and d==field(AT.ForeverCurrentHeldQuestDetails71619,q)
+            and type(AT.ForeverLevelGuideQuests)=="table" and plain(AT.ForeverLevelGuideQuests)
+            and plain(AT.ForeverLevelGuideQuests[q]) and AT.ForeverLevelGuideQuests[q]==nil
+            and field(log,"questID")==q and field(log,"title")==w[1] and field(log,"level")==w[9]
+            and field(log,"isHeader")==false and field(log,"isHidden")==false and field(log,"isTask")==false
+            and call(native and native.IsOnQuest,q)==true
+            and call(native and native.IsQuestFlaggedCompleted,q)==false
+            and call(native and native.IsQuestDisabledForSession,q)==false
+            and call(native and native.IsFailed,q)==false
+            and native==C_QuestLog and player()==owner and rawequal(AT.char,character)) then return end
+        return d
+    end
+    if heldFinal then d=currentFinal();if not d then return end end
     if not (owner and type(character)=="table" and side
         and field(row,"source")=="catalog" and field(row,"title")==w[1] and field(row,"level")==w[9]
         and field(d,9)==w[1] and field(d,1)==w[8] and field(d,2)==w[9]
@@ -2300,6 +2389,7 @@ function AT.GetCurrentQuestSearchPassiveOffer(q,object)
         and (kind==3 or kind==2 and map>=1453 and map<=1458)
         and coords(x,y) and x>0 and x<1 and y>0 and y<1
         and player()==owner and rawequal(AT.char,character) and call(UnitFactionGroup,"player")==faction) then return end
+    if heldFinal and currentFinal()~=d then return end
     -- side identifies the viewing character, NOT the actor's faction.
     return {quest=q,title=w[1],actor=w[2],name=w[3],map=map,x=x,y=y,area=name,side=side,owner=owner,character=character,
         recordedPassiveOffer=true,unknownActorFaction=true,knownQuestFaction=epoch==71619 and w[15]~=nil or nil,object=object==true and w[2] or nil}
@@ -2675,6 +2765,259 @@ local function suppliedScarletDeliveryContact(q,row,data,side,db,item,preview)
     return true
 end
 
+-- Words of the High Chief receives its log from Donova, unlike the
+-- actual item-start Final Piece. The current raw associated item field
+-- alone cannot distinguish the two. No contact position or offer is added.
+-- https://warcrafthub.com/forever/quest/5128-words-of-the-high-chief
+-- https://questing.wiki/wow-forever/quests/5128/
+local function suppliedWinterfallLog(q,row,data,db,item)
+    if q~=5128 or not (data.owner and plain(AT.char) and type(AT.char)=="table"
+        and call(GetLocale)=="enUS" and field(row,"title")=="Words of the High Chief"
+        and field(row,"level")==59) then return end
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    if call(AT.GetLevelGuideHighQuestPrior,q,d,71619)~=5123 then return end
+    local sources=field(item,2)
+    if field(item,1)~=12842 or type(sources)~="table" or next(sources)~=nil
+        or field(field(AT.ForeverQuestItemOrigins,12842),q)~=2 then return end
+    local function absent(t,k)
+        return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
+    end
+    if not (absent(item,3) and absent(field(db,"ItemStarterWitnesses"),q)
+        and absent(AT.LiveOnlyItemStarterWitnesses,12842)
+        and absent(AT.LevelGuideWorldStartAreas,q) and absent(field(db,"QuestSearchTradeCampEvidence"),q)
+        and absent(AT.LevelGuideQuestGivers,q) and absent(AT.LevelGuideMoreOffers,q)
+        and absent(field(db,"Starts"),q) and absent(field(db,"ClassicStarts"),q)
+        and absent(AT.ForeverObservedOfferContacts,q) and absent(AT.ForeverSourceLinkedQuestStarters,q))
+        then return end
+    data.reason="providedWinterfallLog"
+    return true
+end
+
+-- The submerged world object starts #3845 and supplies the inventory
+-- pack. The similarly named #3844 ends at that object; it is not this
+-- pickup. Reuse only the existing recorded object tuple as an approximate
+-- preview, never a native offer, user pin or route destination.
+-- https://warcrafthub.com/forever/quest/3845-its-a-secret-to-everybody
+-- https://questing.wiki/wow-forever/quests/3845/
+-- https://questing.wiki/wow-forever/quests/providers/
+local function suppliedLinkenPackObject(q,row,data,side,db,item,preview)
+    if q~=3845 then return end
+    local owner,guid=AT.char,data.owner
+    if not (guid and plain(owner) and type(owner)=="table" and (side==1 or side==2)
+        and call(GetLocale)=="enUS" and field(row,"title")=="It's a Secret to Everybody"
+        and field(row,"level")==52 and plain(GetBuildInfo) and type(GetBuildInfo)=="function") then return end
+    local ok,version,reported=pcall(GetBuildInfo)
+    if not (ok and plain(version) and plain(reported) and version=="1.60.1"
+        and (reported==71619 or reported=="71619")) then return end
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    local signature={47,52,490,0,"ffffffffffffffff",5,1,0,"It's a Secret to Everybody"}
+    for i=1,9 do if field(d,i)~=signature[i] then return end end
+    local work=field(d,10)
+    local goals={{2,11104,1},{2,11105,1},{2,11106,1}}
+    if type(work)~="table" or #work~=#goals then return end
+    for i,o in ipairs(goals) do
+        local v=field(work,i)
+        if type(v)~="table" or #v~=3 then return end
+        for j=1,3 do if field(v,j)~=o[j] then return end end
+    end
+    local locations=field(item,2)
+    if field(item,1)~=11107 or type(locations)~="table" or next(locations)~=nil
+        or field(field(AT.ForeverQuestItemOrigins,11107),q)~=2 then return end
+    local function absent(t,k)
+        return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
+    end
+    if not (absent(item,3) and absent(field(db,"ItemStarterWitnesses"),q)
+        and absent(AT.LiveOnlyItemStarterWitnesses,11107)
+        and absent(AT.LevelGuideWorldStartAreas,q) and absent(field(db,"QuestSearchTradeCampEvidence"),q)
+        and absent(AT.LevelGuideQuestGivers,q)
+        and absent(field(db,"Starts"),q) and absent(field(db,"ClassicStarts"),q)
+        and absent(AT.ForeverObservedOfferContacts,q) and absent(AT.ForeverSourceLinkedQuestStarters,q)) then return end
+    local recorded=field(AT.LevelGuideMoreOffers,q)
+    if type(recorded)~="table" or #recorded~=1 then return end
+    local v=field(recorded,1)
+    local expected={1449,.6306,.6918,0,161504,"A Small Pack",1}
+    if type(v)~="table" or #v~=#expected then return end
+    for i,value in ipairs(expected) do if field(v,i)~=value then return end end
+    local candidate
+    if preview==true then
+        local info=call(C_Map and C_Map.GetMapInfo,v[1])
+        local area=caption(field(info,"name"))
+        if area=="Un'Goro Crater" and field(info,"mapID")==v[1]
+            and field(info,"parentMapID")==1414 and field(info,"mapType")==3 then
+            candidate={quest=q,map=v[1],x=v[2],y=v[3],name=v[6],area=area,object=v[5],
+                owner=guid,character=owner,side=side,suppliedContact=true,
+                recordedAuthoredContact=true,knownQuestFaction=true}
+        end
+    end
+    local faction=call(UnitFactionGroup,"player")
+    local current=player()
+    if owner~=AT.char or guid~=current or faction~=((side==1) and "Alliance" or "Horde") then return end
+    data.reason="providedLinkenPackObject"
+    data.objectPreview=candidate
+    return true
+end
+
+-- The two recorded Sander clue pickups are ordinary world objects that
+-- supply their respective clues. Their shared quest title is not authority
+-- for any other stage; #136 is a real item starter and #140 is not covered.
+-- https://warcrafthub.com/forever/quest/138-captain-sanders-hidden-treasure
+-- https://warcrafthub.com/forever/quest/139-captain-sanders-hidden-treasure
+-- https://questing.wiki/wow-forever/quests/138/
+-- https://questing.wiki/wow-forever/quests/139/
+local function suppliedSanderClueObject(q,row,data,side,db,item,preview)
+    local itemID,expected
+    if q==138 then itemID,expected=1358,{1436,.2596,.4782,0,35,"Captain's Footlocker",1}
+    elseif q==139 then itemID,expected=1361,{1436,.4051,.477,0,36,"Broken Barrel",1}
+    else return end
+    local owner,guid=AT.char,data.owner
+    if not (guid and plain(owner) and type(owner)=="table" and (side==1 or side==2)
+        and call(GetLocale)=="enUS" and field(row,"title")=="Captain Sander's Hidden Treasure"
+        and field(row,"level")==16 and plain(GetBuildInfo) and type(GetBuildInfo)=="function") then return end
+    local ok,version,reported=pcall(GetBuildInfo)
+    if not (ok and plain(version) and plain(reported) and version=="1.60.1"
+        and (reported==71619 or reported=="71619")) then return end
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    local signature={10,16,40,0,"ffffffffffffffff",3,1,0,"Captain Sander's Hidden Treasure"}
+    for i=1,9 do if field(d,i)~=signature[i] then return end end
+    local work=field(d,10)
+    if type(work)~="table" or next(work)~=nil then return end
+    local locations=field(item,2)
+    if field(item,1)~=itemID or type(locations)~="table" or next(locations)~=nil
+        or field(field(AT.ForeverQuestItemOrigins,itemID),q)~=2 then return end
+    local function absent(t,k)
+        return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
+    end
+    if not (absent(item,3) and absent(field(db,"ItemStarterWitnesses"),q)
+        and absent(AT.LiveOnlyItemStarterWitnesses,itemID)
+        and absent(AT.LevelGuideWorldStartAreas,q) and absent(field(db,"QuestSearchTradeCampEvidence"),q)
+        and absent(AT.LevelGuideQuestGivers,q)
+        and absent(field(db,"Starts"),q) and absent(field(db,"ClassicStarts"),q)
+        and absent(AT.ForeverObservedOfferContacts,q) and absent(AT.ForeverSourceLinkedQuestStarters,q)) then return end
+    local recorded=field(AT.LevelGuideMoreOffers,q)
+    if type(recorded)~="table" or #recorded~=1 then return end
+    local v=field(recorded,1)
+    if type(v)~="table" or #v~=#expected then return end
+    for i,value in ipairs(expected) do if field(v,i)~=value then return end end
+    local candidate
+    if preview==true then
+        local info=call(C_Map and C_Map.GetMapInfo,v[1])
+        local area=caption(field(info,"name"))
+        if area=="Westfall" and field(info,"mapID")==v[1]
+            and field(info,"parentMapID")==1415 and field(info,"mapType")==3 then
+            candidate={quest=q,map=v[1],x=v[2],y=v[3],name=v[6],area=area,object=v[5],
+                owner=guid,character=owner,side=side,suppliedContact=true,
+                recordedAuthoredContact=true,knownQuestFaction=true}
+        end
+    end
+    local faction=call(UnitFactionGroup,"player")
+    local current=player()
+    if owner~=AT.char or guid~=current or faction~=((side==1) and "Alliance" or "Horde") then return end
+    data.reason="providedSanderClueObject"
+    data.objectPreview=candidate
+    return true
+end
+
+local function suppliedLowQuestObject(q,row,data,side,preview)
+    local owner,guid=AT.char,data.owner
+    local sign=lowQuestObjectIdentity(q,row)
+    if not (sign and guid and plain(owner) and type(owner)=="table" and (side==1 or side==2)
+        and (sign[1]==0 or side==sign[1])) then return end
+    local v=sign[4]
+    local candidate
+    if preview==true then
+        local info=call(C_Map and C_Map.GetMapInfo,v[1])
+        local area=caption(field(info,"name"))
+        if area==sign[5] and field(info,"mapID")==v[1]
+            and field(info,"parentMapID")==sign[6] and field(info,"mapType")==3 then
+            candidate={quest=q,map=v[1],x=v[2],y=v[3],name=v[6],area=area,object=v[5],
+                owner=guid,character=owner,side=side,suppliedContact=true,
+                recordedAuthoredContact=true,knownQuestFaction=true}
+        end
+    end
+    if lowQuestObjectIdentity(q,row)~=sign then return end
+    local faction=call(UnitFactionGroup,"player")
+    local current=player()
+    if not plain(AT.char) or not rawequal(owner,AT.char) or guid~=current
+        or faction~=((side==1) and "Alliance" or "Horde") then return end
+    data.reason="providedLowQuestObject"
+    data.objectPreview=candidate
+    return true
+end
+
+-- The raw associated-item rows for these two Linken stages describe
+-- supplies received from the ordinary quest giver, not items that begin
+-- quests. Exact source identity and no competing starter/contact witness.
+-- https://warcrafthub.com/forever/quest/4005-aquementas
+-- https://questing.wiki/wow-forever/quests/4005/
+-- https://warcrafthub.com/forever/quest/3961-linkens-adventure
+-- https://questing.wiki/wow-forever/quests/3961/
+local function suppliedLinkenStage(q,row,data,side,db,item)
+    local title,itemID,prior,reason
+    local level,signature,goals=54
+    if q==4005 then title,itemID,prior,reason="Aquementas",11617,4084,"providedLinkenSupplies"
+    elseif q==3961 then title,itemID,prior,reason="Linken's Adventure",11522,4005,"providedLinkenTotem"
+    -- These four roles are identity-only evidence. They do not create a
+    -- paid prerequisite, NPC offer or world-object marker.
+    -- https://warcrafthub.com/forever/quest/3912-meet-at-the-grave
+    -- https://questing.wiki/wow-forever/quests/3912/
+    -- https://warcrafthub.com/forever/quest/3913-a-grave-situation
+    -- https://questing.wiki/wow-forever/quests/3913/
+    -- https://warcrafthub.com/forever/quest/3914-linkens-sword
+    -- https://questing.wiki/wow-forever/quests/3914/
+    -- https://warcrafthub.com/forever/quest/3962-its-dangerous-to-go-alone
+    -- https://questing.wiki/wow-forever/quests/3962/
+    elseif q==3912 then
+        title,itemID,level,reason="Meet at the Grave",11136,52,"providedLinkenDonovaSword"
+        signature,goals={47,52,490,0,"ffffffffffffffff",5,1,0,title},{{1,271897,1}}
+    elseif q==3913 then
+        title,itemID,level,reason="A Grave Situation",11136,52,"providedLinkenGaeriyanSword"
+        signature,goals={47,52,490,0,"ffffffffffffffff",3,1,0,title},{{2,11136,1}}
+    elseif q==3914 then
+        title,itemID,level,reason="Linken's Sword",11162,52,"providedLinkenGravestone"
+        signature,goals={47,52,490,0,"ffffffffffffffff",5,1,0,title},{{2,11162,1}}
+    elseif q==3962 then
+        title,itemID,level,reason="It's Dangerous to Go Alone",11522,56,"providedLinkenFinalTotem"
+        signature,goals={47,56,490,1,"ffffffffffffffff",6,1,0,title},{{1,9376,1},{2,11179,1},{2,11522,1}}
+    else return end
+    local owner,guid=AT.char,data.owner
+    if not (guid and plain(owner) and type(owner)=="table" and (side==1 or side==2)
+        and call(GetLocale)=="enUS" and field(row,"title")==title and field(row,"level")==level) then return end
+    local d=field(AT.ForeverLevelGuideQuests,q)
+    if prior then
+        if call(AT.GetLevelGuideHighQuestPrior,q,d,71619,side)~=prior then return end
+    else
+        if not plain(GetBuildInfo) or type(GetBuildInfo)~="function" then return end
+        local ok,version,reported=pcall(GetBuildInfo)
+        if not (ok and plain(version) and plain(reported) and version=="1.60.1"
+            and (reported==71619 or reported=="71619")) then return end
+        for i=1,9 do if field(d,i)~=signature[i] then return end end
+        local work=field(d,10)
+        if type(work)~="table" or #work~=#goals then return end
+        for i,o in ipairs(goals) do
+            local v=field(work,i)
+            if type(v)~="table" or #v~=3 then return end
+            for j=1,3 do if field(v,j)~=o[j] then return end end
+        end
+    end
+    local sources=field(item,2)
+    if field(item,1)~=itemID or type(sources)~="table" or next(sources)~=nil
+        or field(field(AT.ForeverQuestItemOrigins,itemID),q)~=2 then return end
+    local function absent(t,k)
+        return plain(t) and type(t)=="table" and plain(t[k]) and t[k]==nil
+    end
+    if not (absent(item,3) and absent(field(db,"ItemStarterWitnesses"),q)
+        and absent(AT.LiveOnlyItemStarterWitnesses,itemID)
+        and absent(AT.LevelGuideWorldStartAreas,q) and absent(field(db,"QuestSearchTradeCampEvidence"),q)
+        and absent(AT.LevelGuideQuestGivers,q) and absent(AT.LevelGuideMoreOffers,q)
+        and absent(field(db,"Starts"),q) and absent(field(db,"ClassicStarts"),q)
+        and absent(AT.ForeverObservedOfferContacts,q) and absent(AT.ForeverSourceLinkedQuestStarters,q)) then return end
+    local faction=call(UnitFactionGroup,"player")
+    local current=player()
+    if owner~=AT.char or guid~=current or faction~=((side==1) and "Alliance" or "Horde") then return end
+    data.reason=reason
+    return true
+end
+
 function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContact,capturedWitness)
     local row=id(q) and build().byID[q]
     if not row then return end
@@ -2688,9 +3031,13 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
     local db=AT.NQTDB or {}
     local camp=field(db.QuestSearchTradeCampEvidence,q)
     local campSide=field(camp,1)
-    local compatible=allows(q,side)
+    local compatible=allows(q,side,nil,true)
     if compatible~=true or campSide and campSide~=side then
-        data.reason=(compatible==false or campSide and campSide~=side) and "restricted" or "character";return data
+        local exactObject=compatible==false and lowQuestObjectIdentity(q,row)
+        data.reason=exactObject and exactObject[1]==1 and side==2 and "restrictedAllianceFaction"
+            or exactObject and exactObject[1]==2 and side==1 and "restrictedFaction"
+            or (compatible==false or campSide and campSide~=side) and "restricted" or "character"
+        return data
     end
 
     local item=field(AT.LevelGuideItemStarts,q)
@@ -2699,6 +3046,11 @@ function AT.GetLevelGuideQuestSearchGivers(q,includeObject,includeRecordedContac
     if suppliedCurrentNPCContact(q,row,data,side,db,item,includeObject) then return data end
     if suppliedRecordedNPCContact(q,row,data,side,db,item,includeObject) then return data end
     if suppliedScarletDeliveryContact(q,row,data,side,db,item,includeObject) then return data end
+    if suppliedWinterfallLog(q,row,data,db,item) then return data end
+    if suppliedLinkenPackObject(q,row,data,side,db,item,includeObject) then return data end
+    if suppliedSanderClueObject(q,row,data,side,db,item,includeObject) then return data end
+    if suppliedLowQuestObject(q,row,data,side,includeObject) then return data end
+    if suppliedLinkenStage(q,row,data,side,db,item) then return data end
     if isSuppliedShoreObject(q,row,data,side,db,item) then
         data.reason="object"
         return data -- No map pin, coordinates, or current-offer authority.

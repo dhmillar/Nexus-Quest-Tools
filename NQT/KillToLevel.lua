@@ -299,7 +299,10 @@ local function accept(name,xp,rested,group,atEpoch,atSerial,lineVerified)
 end
 local function xpState()
     if read(IsPlayerAtEffectiveMaxLevel)==true then return end
-    local xp,maximum=num(read(UnitXP,"player")),num(read(UnitXPMax,"player"))
+    local xp,xok=read(UnitXP,"player")
+    local maximum,mok=read(UnitXPMax,"player")
+    if xok and mok and (xp==nil or maximum==nil or maximum==0) then return nil,nil,true end
+    xp,maximum=num(xp),num(maximum)
     if not xp or not maximum or maximum<=0 or xp<0 or xp>maximum then return end
     return xp,maximum
 end
@@ -879,7 +882,7 @@ end
 -- incomplete, publicly readable inputs for a living hostile selection.
 -- No timers for healthy paints, absent targets or restricted values.
 local selectionRetry
-local function coldSelection()
+local function coldSelection(coldXP)
     if read(UnitExists,"target")~=true or read(UnitIsPlayer,"target")~=false
         or read(UnitCanAttack,"player","target")~=true or read(UnitIsDeadOrGhost,"target")~=false
         or read(UnitPlayerControlled,"target")~=false or read(UnitIsTapDenied,"target")~=false
@@ -887,6 +890,9 @@ local function coldSelection()
     local level,lk=read(UnitLevel,"target")
     local name,nk=read(UnitName,"target")
     local kind,ck=read(UnitClassification,"target")
+    -- The first XP read can recover before this same render finishes.
+    -- Retain its cold signal so the blank text still gets repainted.
+    if coldXP then return lk and nk and ck end
     local current,xk=read(UnitXP,"player")
     local cap,mk=read(UnitXPMax,"player")
     local player,pk=read(UnitLevel,"player")
@@ -919,7 +925,7 @@ local function retrySelection(attempt)
     armed=ok and plain(result) and result~=false and not premature
     if not armed and selectionRetry==token then selectionRetry=nil end
 end
-render=function(attempt)
+render=function(attempt,xpBoundary)
     if not enabled() then cancelExpiry();cancelRecovery();hideWidget();return end
     local watching=ensureWatcher()
     if registrationDue and registrationDue() and registerMissing then registerMissing(false) end
@@ -930,7 +936,7 @@ render=function(attempt)
         local ok,ready=pcall(makeWidget)
         if not ok or not ready then hideWidget();recoverDisplay();return end
     end
-    local xp,maximum=xpState()
+    local xp,maximum,coldXP=xpState()
     -- A readable right-now target can still provide the existing level
     -- estimate while the script is missing; never record a named-kill
     -- witness across that unobserved native event window.
@@ -1008,8 +1014,8 @@ render=function(attempt)
     end
     if activeRow or resolved then
         selectionRetry=nil
-    elseif attempt and watching and not absent and coldSelection() then
-        retrySelection(attempt)
+    elseif (attempt or xpBoundary and coldXP) and watching and not absent and coldSelection(xpBoundary and coldXP) then
+        retrySelection(attempt or 1)
     end
     local ok,displayReady=pcall(setWidgetValues,killText,xpText)
     scheduleExpiry(activeRow)
@@ -1230,6 +1236,10 @@ eventHandler=function(_,event,payload,...)
     -- A native level publication or exit from combat can be the first
     -- frame with ordinary unit metadata after selection; reuse the
     -- existing bounded selection retry only when inputs are still cold.
-    render((selected or event=="PLAYER_REGEN_ENABLED" or event=="UNIT_LEVEL") and 1 or nil)
+    -- XP and zone events can precede an ordinary readable XP pair.
+    -- Reuse only the existing bounded selection retry, never a cached XP value.
+    local xpBoundary=ownXP or event=="PLAYER_MAX_LEVEL_UPDATE" or event=="ZONE_CHANGED_NEW_AREA"
+        or event=="UPDATE_EXHAUSTION"
+    render((selected or event=="PLAYER_REGEN_ENABLED" or event=="UNIT_LEVEL") and 1 or nil,xpBoundary)
 end
 ensureWatcher()

@@ -328,6 +328,10 @@ local merchantRows=setmetatable({},{__mode="k"})
 local function rememberMerchant(source,row)
     if source.map==1453 and source.merchantSample then merchantRows[row]=source end
 end
+local function appendQueryRow(target,kind,row)
+    local rows=target[kind] or {};target[kind]=rows
+    rows[#rows+1]=row
+end
 local function queryServices(observeMap,bindChart)
     local bestMap,capital,_,_,px,py,instance,map,missing,directZone=player(observeMap,bindChart)
     if not finite(map) or instance or not capital and not px then
@@ -341,7 +345,24 @@ local function queryServices(observeMap,bindChart)
         and query.px==px and query.py==py and query.faction==faction
         and (not finite(now) or not finite(query.at) or now-query.at<15) then return query.lists,false,direct,now end
     local here,wx,wy=world(map,px,py)
-    local width,height=call(C_Map and C_Map.GetMapWorldSize,map)
+    -- All points in one query share the same static native map axes.
+    -- Cache only an ordinary positive pair for this exact map/provider;
+    -- a cold/refused value remains eligible for the next existing read.
+    -- Never retain geometry across player poses or provider replacement.
+    local sizes={}
+    local function mapSize(m)
+        local api=C_Map
+        local provider=plain(api) and type(api)=="table" and api.GetMapWorldSize
+        local row=sizes[m]
+        if row and plain(provider) and provider==row.provider and api==row.api then return row.w,row.h end
+        local w,h=call(provider,m)
+        if finite(w) and w>0 and finite(h) and h>0 and plain(provider) and type(provider)=="function"
+            and plain(C_Map) and C_Map==api and plain(api.GetMapWorldSize) and api.GetMapWorldSize==provider then
+            sizes[m]={api=api,provider=provider,w=w,h=h}
+        end
+        return w,h
+    end
+    local width,height=mapSize(map)
     local data=dataset()
     local lists,places={},{}
     local parentOrigins={}
@@ -364,7 +385,7 @@ local function queryServices(observeMap,bindChart)
         if r.map==map then x0,y0,w,h=px,py,width,height
         elseif parentOrigins[r.map] then
             x0,y0=unpack(parentOrigins[r.map])
-            w,h=call(C_Map and C_Map.GetMapWorldSize,r.map)
+            w,h=mapSize(r.map)
         end
         if x0 and finite(w) and w>0 and finite(h) and h>0 then
             d=math.sqrt(((x0-r.x)*w)^2+((y0-r.y)*h)^2)
@@ -382,12 +403,8 @@ local function queryServices(observeMap,bindChart)
         local result={map=r.map,id=r.id,x=r.x,y=r.y,name=r.name,role=r.role,group=r.group,distance=d,rank=rank or math.huge,repairBuild=r.repairBuild,merchantBuild=r.merchantBuild}
         rememberMerchant(r,result)
         carryTrainerType(r,result,faction)
-        local function collect(kind)
-            local rows=lists[kind] or {};lists[kind]=rows
-            rows[#rows+1]=result
-        end
-        if capital or localRoles[r.role] or d and d<=localServiceRadius then collect(r.role) end
-        if r.role~="vendor" and (r.shop or aliases[r.role]=="vendor") then collect("vendor") end
+        if capital or localRoles[r.role] or d and d<=localServiceRadius then appendQueryRow(lists,r.role,result) end
+        if r.role~="vendor" and (r.shop or aliases[r.role]=="vendor") then appendQueryRow(lists,"vendor",result) end
     end
     -- Skip unrelated maps before testing hundreds of normalized rows.
     for m,rows in pairs(data.byMap) do
@@ -421,7 +438,7 @@ local function queryServices(observeMap,bindChart)
     local references={}
     local function addReferences(m,x,y)
         if not x then return end
-        local mw,mh=call(C_Map and C_Map.GetMapWorldSize,m)
+        local mw,mh=mapSize(m)
         local axis=finite(mw) and mw>0 and finite(mh) and mh>0
         local currentWorld,ox,oy=world(m,x,y)
         for _,r in ipairs(data.references[m] or {}) do
@@ -435,12 +452,8 @@ local function queryServices(observeMap,bindChart)
                     if capital or d and d<=localServiceRadius then
                         local row={map=m,id=r.id,name=r.name,role=r.role,group=r.group,x=r.x,y=r.y,
                             distance=d,rank=d or math.huge,classicReference=true}
-                        local function collect(kind)
-                            local rows=references[kind] or {}; references[kind]=rows
-                            rows[#rows+1]=row
-                        end
-                        collect(r.role)
-                        if r.role~="vendor" and aliases[r.role]=="vendor" then collect("vendor") end
+                        appendQueryRow(references,r.role,row)
+                        if r.role~="vendor" and aliases[r.role]=="vendor" then appendQueryRow(references,"vendor",row) end
                     end
                 end
             end

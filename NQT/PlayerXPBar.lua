@@ -133,10 +133,22 @@ local function scheduleDraftRecovery(bar,layer,native,db)
     if not r or r.bar~=bar or r.layer~=layer or r.native~=native or r.db~=db or r.character~=AT.char then
         r={bar=bar,layer=layer,native=native,db=db,character=AT.char,tries=0};draftRecovery=r
     end
-    if r.token or r.tries>=4 or not (C_Timer and type(C_Timer.After)=="function") then return end
-    local token={};r.token=token;r.tries=r.tries+1
+    -- An accepted callback may never run. Only an existing ordinary
+    -- refresh may retire that exact overdue receipt, within the original
+    -- four-attempt bound. Unknown clocks never authorize an early retry.
+    if r.tries>=4 or not (C_Timer and type(C_Timer.After)=="function") then return end
+    local now=clock()
+    if r.token and now then
+        if not r.token.started then r.token.started=now
+        elseif now<r.token.started or now-r.token.started>=r.token.delay+.5 then
+            r.token=nil
+        end
+    end
+    if r.token then return end
+    r.tries=r.tries+1
+    local token={started=now,delay=.6*r.tries};r.token=token
     local armed,premature
-    local ok,result=pcall(C_Timer.After,.6*r.tries,function()
+    local ok,result=pcall(C_Timer.After,token.delay,function()
         if armed==nil then premature=true;return end
         if not armed or draftRecovery~=r or r.token~=token then return end
         r.token=nil

@@ -5,7 +5,7 @@ local _,AT=...
 local KEY="NQT_GROUP_ESCORT_CONFIRM"
 local frame,button,original,wrapper,pending,ownedDialog
 local notified=false
-local offerSerial,passiveWarnedId=0,nil
+local offerSerial,passiveWarnedId,guardedEscortId=0,nil,nil
 local function ordinary(v)
     if type(issecretvalue)~="function" then return true end
     local ok,s=pcall(issecretvalue,v)
@@ -103,14 +103,20 @@ end
 -- Passive offer notice is independent of native Accept script ownership.
 -- It is advisory only: never accepts/declines, and does not touch the native
 -- party confirmation, protected controls, or another addon's handler.
-local function passiveOfferWarning()
+local function sameWarningReceipt(receipt)
+    return receipt and guardedEscortId==receipt and receipt.serial==offerSerial
+        and ordinary(QuestFrame) and ordinary(QuestFrameDetailPanel)
+        and rawequal(QuestFrame,receipt.quest) and rawequal(QuestFrameDetailPanel,receipt.detail)
+end
+local function passiveOfferWarning(expected,receipt)
     if not enabled() or detail()~=true then return end
     local id=read(GetQuestID)
-    if not qid(id) then return end
+    if not qid(id) or id~=expected then return end
     if passiveWarnedId==id then return true end
     if not manualOffer(id) then return end
     local reason=AT.GetGroupEscortReason(id,read(GetObjectiveText))
     local group=grouped()
+    if receipt and (group~=false or not sameWarningReceipt(receipt)) then return end
     -- Solo warnings are restricted to positively identified escorts. A
     -- party-event flag alone does not identify an escort.
     if reason~="escort" and not (reason=="group-event" and group==true) then return end
@@ -119,11 +125,25 @@ local function passiveOfferWarning()
     if group==true and read(InCombatLockdown)==false and rawequal(button,QuestFrameAcceptButton)
         and safeButton(button) and method(button,"GetScript","OnClick")==wrapper
         and StaticPopupDialogs and ownedDialog and rawequal(StaticPopupDialogs[KEY],ownedDialog)
-        and type(StaticPopup_Show)=="function" then return true end
-    passiveWarnedId=id
+        and type(StaticPopup_Show)=="function" then
+        guardedEscortId=reason=="escort" and ordinary(QuestFrame) and QuestFrame
+            and ordinary(QuestFrameDetailPanel) and QuestFrameDetailPanel
+            and {id=id,serial=offerSerial,quest=QuestFrame,detail=QuestFrameDetailPanel,retries=0} or nil
+        return true
+    end
+    if not receipt then
+        guardedEscortId=nil
+        passiveWarnedId=id
+    end
     local title=read(GetTitleText)
     if type(title)~="string" or title=="" then title="Quest #"..id end
     title=title:gsub("[%c]"," "):sub(1,200)
+    if receipt then
+        if not enabled() or grouped()~=false or not manualOffer(id)
+            or not sameWarningReceipt(receipt) then return end
+        guardedEscortId=nil
+        passiveWarnedId=id
+    end
     local text=(reason=="escort" and "Escort quest: " or "Group event quest: ")..title
         .. (group==true and ". Make sure your group is ready before accepting." or ". Be ready before accepting.")
     say(text)
@@ -135,7 +155,7 @@ local function checkOfferWarning()
     local serial=offerSerial
     local id=read(GetQuestID)
     if not qid(id) then return end
-    if passiveOfferWarning() then return end
+    if passiveOfferWarning(id) then return end
     -- Detail visibility and ordinary native manual-offer data can settle
     -- later than the first frame. Bounded read-only retry; a newer offer
     -- or close/accept event cancels all remaining work.
@@ -146,7 +166,7 @@ local function checkOfferWarning()
             if serial~=offerSerial or not enabled() then return end
             local current=read(GetQuestID)
             if qid(current) and current~=id then return end
-            if qid(current) and passiveOfferWarning() then return end
+            if qid(current) and passiveOfferWarning(id) then return end
             attempt=attempt+1
             if delays[attempt] then pcall(C_Timer.After,delays[attempt],retry) end
         end
@@ -237,6 +257,7 @@ wrapper=guardedClick
 function AT.RefreshEscortConfirm()
     if not frame then return end
     if not enabled() then
+        guardedEscortId=nil
         clear()
         if button and read(InCombatLockdown)==false and safeButton(button)
             and method(button,"GetScript","OnClick")==wrapper then
@@ -272,7 +293,43 @@ function AT.InitEscortConfirm()
     frame=CreateFrame("Frame")
     frame:SetScript("OnEvent",function(_,event)
         if event=="PLAYER_REGEN_ENABLED" then AT.RefreshEscortConfirm();return end
-        if event=="GROUP_ROSTER_UPDATE" then clear();return end
+        if event=="GROUP_ROSTER_UPDATE" then
+            clear()
+            -- The grouped dialog was the only warning. If the player
+            -- leaves the party with that offer open, the next click is solo.
+            local receipt=guardedEscortId
+            if receipt and grouped()==false then
+                -- Unknown detail/ID/held data can accompany a roster update.
+                -- Keep only this exact open offer for at most two further
+                -- ordinary roster events; never replay on a new offer.
+                if not enabled() or not sameWarningReceipt(receipt) then
+                    guardedEscortId=nil
+                    return
+                end
+                local shown=detail()
+                local id=read(GetQuestID)
+                if shown==false or (qid(id) and id~=receipt.id) then
+                    if guardedEscortId==receipt then guardedEscortId=nil end
+                    return
+                end
+                if shown==true and id==receipt.id then
+                    local auto=read(QuestGetAutoAccept)
+                    local held=read(C_QuestLog and C_QuestLog.IsOnQuest,receipt.id)
+                    if auto==true or held==true then
+                        if guardedEscortId==receipt then guardedEscortId=nil end
+                        return
+                    end
+                    if auto==false and held==false and sameWarningReceipt(receipt)
+                        and passiveOfferWarning(receipt.id,receipt) then return end
+                end
+                if guardedEscortId==receipt then
+                    receipt.retries=receipt.retries+1
+                    if receipt.retries>=3 then guardedEscortId=nil end
+                end
+            end
+            return
+        end
+        guardedEscortId=nil
         if event=="QUEST_DETAIL" then
             clear();AT.RefreshEscortConfirm();checkOfferWarning();return
         end

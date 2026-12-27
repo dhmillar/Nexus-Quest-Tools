@@ -1156,6 +1156,18 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local giverWhy={
         internal="Internal entry; no playable giver.", character="Character information unavailable.",
         restricted="Not for your race or class.", item="Starts from an item, not an NPC.",
+        providedWinterfallLog="Donova Snowden supplies the log on acceptance.",
+        providedLinkenSupplies="Eridan Bluewind supplies the bag on acceptance.",
+        providedLinkenTotem="J.D. Collie supplies the Silver Totem on acceptance.",
+        providedLinkenDonovaSword="Donova Snowden provides the tempered sword for this quest.",
+        providedLinkenGaeriyanSword="Gaeriyan provides the tempered sword for this quest.",
+        providedLinkenGravestone="Starts at the Conspicuous Gravestone; it supplies the sword.",
+        providedLinkenFinalTotem="Linken provides the Silver Totem for this quest.",
+        providedLinkenPackObject="Starts at the submerged A Small Pack object; the bag is supplied.",
+        providedSanderClueObject="Starts at a world object; the treasure clue is supplied.",
+        providedLowQuestObject="Starts at a world object; the quest item is supplied.",
+        restrictedFaction="Horde quest.",
+        restrictedAllianceFaction="Alliance quest.",
         object="Starts at a world object, not an NPC.", faction="No quest giver available for your faction.",
         chart="Quest map location unavailable.", missing="NPC location unavailable.",
         currentMapUnconfirmed="Pickup unconfirmed on this map.",
@@ -2560,7 +2572,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and scene.faction==c.scene.faction and scene.level==c.scene.level and scene.rawMapID==c.scene.rawMapID
             and (build==71542 or scene.race==c.race and scene.class==c.class)
     end
-    function pane:RefreshResults()
+    function pane:RefreshResults(expectedID)
         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
         local q=trim(search:GetText() or "")
         local resume=keyboardRepaint
@@ -2580,6 +2592,19 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             data=tab(invoke(AT.QueryLevelGuideQuestSearch,q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true,
                 function()return currentFilterScene(self)~=nil end))
             if data then self.cachedResults={q=q,zone=self.zone,offset=self.resultOffset,limit=self.resultCap,data=data} end
+        end
+        -- A context-menu reveal has a second, current UI receipt. Reject an
+        -- inconsistent packet before painting any other quest under its #ID.
+        if expectedID and data then
+            local hits=tab(data.rows)
+            local hit=hits and tab(hits[1])
+            local total=data.total
+            if not (payload(total,"number") and hits
+                and (total==1 and #hits==1 and idOf(data.exactMatchID)==expectedID
+                    and hit and idOf(hit.id)==expectedID
+                    or total==0 and #hits==0 and payload(data.exactMatchID,"nil"))) then
+                self.cachedResults=nil;data=nil
+            end
         end
         if not data then err="Quest list loading." end
         local validTotal=data and data.total
@@ -2868,10 +2893,22 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self.paidFilterStats,self.shownRewardFilter,self.mapFilterReopen=nil,nil,nil
         self.rebinding=true;search:SetText("#"..id);self.rebinding=nil
         self:ShowLeftTab("search",true)
-        self:RefreshResults()
+        self:RefreshResults(id)
         local data=self.cachedResults and self.cachedResults.data
         local result=rows[1] and rows[1].quest
-        if not (data and data.total==1 and data.exactMatchID==id and result and result.id==id) then return end
+        if not (data and payload(data.total,"number") and data.total==1
+            and idOf(data.exactMatchID)==id and result and result.id==id) then
+            -- The visible filter already changed, so an old chain/map is
+            -- no longer a truthful selection. Use the normal empty tree
+            -- renderer; a later fresh result can be selected explicitly.
+            self.selected,self.selectedRow,self.chainXPCache=nil,nil,nil
+            self.treeOffset,self.expandedBranches,self.fullChain,self.showEarlier=0,{},false,false
+            self.expandedRequirementChoices=nil
+            self.giverConfirm,self.giverCombatPin,self.foreignNativeDisplay=nil,nil,nil
+            self:RefreshTree(true)
+            self:PaintGiver()
+            return
+        end
         self:Select(result,false)
         if not self.tree or self.selected~=id then return end
         self.fullChain=(self.tree.edgeCount or 0)>0

@@ -1968,18 +1968,59 @@ function AT.InitDungeonPosition()
     local registered, hookedPanels={},setmetatable({},{__mode="k"})
     local positionEvents={"ZONE_CHANGED_INDOORS","ZONE_CHANGED","PLAYER_MAP_CHANGED","GROUP_ROSTER_UPDATE",
         "ENCOUNTER_START","PLAYER_DEAD","PLAYER_ALIVE","PLAYER_UNGHOST"}
-    local function hookJournal()
+    local function journalHookPanel()
         local frame=_G.ForeverDungeonJournalFrame
-        local ui=frame and frame.dungeonMapPanel
-        if not ordinary(ui) or not ui or type(ui.HookScript)~="function" or hookedPanels[ui] then return end
-        if safe(ui.IsForbidden,ui)==true then return end
-        hookedPanels[ui]=true
-        pcall(ui.HookScript,ui,"OnShow",function()
-            if mapsEnabled() then updateJournalDots();refreshDungeonWatch() end
-        end)
-        pcall(ui.HookScript,ui,"OnHide",function()
-            if mapsEnabled() then updateJournalDots();refreshDungeonWatch() end
-        end)
+        if not ordinary(frame) or not frame then return end
+        local ui=safe(function()return frame.dungeonMapPanel end)
+        if ordinary(ui) and (type(ui)=="table" or type(ui)=="userdata") then return ui end
+    end
+    local function journalHookFlag(ui,key,wanted)
+        local fn=safe(function()return ui[key]end)
+        if not usable(fn,"function") then return false end
+        local value=safe(fn,ui)
+        return usable(value,"boolean") and value==wanted
+    end
+    local function journalHookAccessible(ui)
+        return journalHookFlag(ui,"IsForbidden",false)
+            and journalHookFlag(ui,"CanBeAccessedInContext",true)
+            and journalHookFlag(ui,"IsProtected",false)
+    end
+    local function journalHookUnlocked()
+        local value=safe(InCombatLockdown)
+        return usable(value,"boolean") and value==false
+    end
+    local function hookJournal()
+        local ui=journalHookPanel()
+        if not ui or not journalHookAccessible(ui) or not journalHookUnlocked() then return end
+        local hook=safe(function()return ui.HookScript end)
+        if not usable(hook,"function") then return end
+        local entry=hookedPanels[ui]
+        if not entry then entry={tries={}};hookedPanels[ui]=entry end
+        for _,event in ipairs({"OnShow","OnHide"}) do
+            -- A partial, refused or opaque registration does not own either
+            -- event. Retry only that event on existing ordinary lifecycle
+            -- notifications, at most four submissions per physical panel.
+            if not entry[event] and (entry.tries[event] or 0)<4
+                and journalHookPanel()==ui and journalHookAccessible(ui)
+                and journalHookUnlocked() then
+                local currentHook=safe(function()return ui.HookScript end)
+                if not usable(currentHook,"function") or not rawequal(currentHook,hook) then return end
+                entry.tries[event]=(entry.tries[event] or 0)+1
+                local token={accepted=false}
+                entry[event]=token
+                local ok,value=pcall(hook,ui,event,function(self)
+                    -- A rejected submission may have installed an inert
+                    -- side-effect callback. Only the exact accepted receipt
+                    -- for the current ordinary Journal panel can wake us.
+                    if not token.accepted or entry[event]~=token or not ordinary(self)
+                        or hookedPanels[self]~=entry or journalHookPanel()~=self
+                        or not journalHookAccessible(self) then return end
+                    if mapsEnabled() then updateJournalDots();refreshDungeonWatch() end
+                end)
+                if ok and ordinary(value) and (value==nil or value==true) then token.accepted=true
+                elseif entry[event]==token then entry[event]=nil end
+            end
+        end
     end
     refreshDungeonWatch=function()
         local enabled=mapsEnabled()

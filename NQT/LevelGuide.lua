@@ -3913,6 +3913,98 @@ end
 do
 (function()
     local stages={
+        -- Exact Alliance stages: current 71619 q4863.next=4864, and
+        -- independent explicit paid prerequisite for the wagon follow-up.
+        -- https://questing.wiki/wow-forever/quests/4864/
+        -- https://www.60.tools/quests/4863-enraged-wildkin
+        -- https://www.60.tools/quests/4864-enraged-wildkin
+        -- Exact current 71619 introductory stage faction only; do not
+        -- invent a paid predecessor from another same-title quest.
+        -- https://www.wowhead.com/forever/quest=4861/enraged-wildkin
+        -- https://foreverquestlog.com/quests/4861/
+        [4861]={1,0,0,{53,59,618,0,"ffffffffffffffff",3,1,0,"Enraged Wildkin"},{}},
+        [4863]={1,0,0,{53,59,618,0,"ffffffffffffffff",3,1,0,"Enraged Wildkin"},{}},
+        [4864]={1,4863,0,{53,59,618,0,"ffffffffffffffff",5,1,0,"Enraged Wildkin"},{{2,12525,1},{2,12524,1}}},
+        -- Exact current 71619 faction identities, not new prerequisites.
+        -- https://www.wowhead.com/forever/quest=4882/guarding-secrets
+        -- https://warcrafthub.com/forever/quest/4882-guarding-secrets
+        [4882]={2,0,0,{52,59,618,0,"ffffffffffffffff",3,1,0,"Guarding Secrets"},{{2,12558,1}}},
+        -- https://warcrafthub.com/forever/quest/4901-guardians-of-the-altar
+        -- https://questing.wiki/wow-forever/quests/4901/
+        [4901]={1,0,0,{52,59,618,0,"ffffffffffffffff",4,1,0,"Guardians of the Altar"},{}},
+        -- https://www.wowhead.com/forever/quest=6185/the-eastern-plagues
+        -- https://warcrafthub.com/forever/quest/6185-the-eastern-plagues
+        [6185]={1,0,0,{56,60,139,1,"ffffffffffffffff",6,1,0,"The Eastern Plagues"},{{2,16003,1},{2,16001,1},{2,16002,1},{3,0,1}}},
+        -- First Hunting exchanges have exact opposed faction identities;
+        -- unlike the profession salves, they need no profession gate.
+        -- No inferred paid prerequisite or future repeatable payout.
+        -- https://warcrafthub.com/forever/quest/5882-salve-via-hunting
+        -- https://warcrafthub.com/forever/quest/5887-salve-via-hunting
+        -- https://questing.wiki/wow-forever/quests/5882/
+        -- https://questing.wiki/wow-forever/quests/5887/
+        [5882]={1,0,0,{48,55,361,0,"ffffffffffffffff",4,1,0,"Salve via Hunting"},{{2,11515,6}}},
+        [5887]={2,0,0,{48,55,361,0,"ffffffffffffffff",4,1,0,"Salve via Hunting"},{{2,11515,6}}},
+        -- Exact Horde elite Call to Arms quests in Revantusk; no paid edge.
+        -- https://www.wowhead.com/forever/quest=7861/wanted-vile-priestess-hexx-and-her-minions
+        -- https://www.wowhead.com/forever/quest=7862/job-opening-guard-captain-of-revantusk-village
+        -- https://warcrafthub.com/forever/object/179913-call-to-arms
+        [7861]={2,0,0,{46,51,47,1,"ffffffffffffffff",6,1,0,"WANTED: Vile Priestess Hexx and Her Minions"},{{1,7995,1},{1,2648,20}}},
+        [7862]={2,0,0,{46,51,47,1,"ffffffffffffffff",6,1,0,"Job Opening: Guard Captain of Revantusk Village"},{{1,2643,20},{1,2645,20},{1,2646,20},{1,2647,20}}},
+        -- Both-faction exact Winterfall branch. The log starts 5123,
+        -- but is supplied on accepting 5128; neither is the 5121 branch.
+        -- https://warcrafthub.com/forever/quest/5123-the-final-piece
+        -- https://questing.wiki/wow-forever/quests/5123/
+        -- https://warcrafthub.com/forever/quest/5128-words-of-the-high-chief
+        -- https://questing.wiki/wow-forever/quests/5128/
+        [5087]={0,0,0,{52,57,618,0,"ffffffffffffffff",5,1,0,"Winterfall Runners"},{{2,12829,1}}},
+        [5123]={0,5087,0,{52,59,618,0,"ffffffffffffffff",3,1,0,"The Final Piece"},{{2,12842,1}}},
+        [5128]={0,5123,0,{52,59,618,0,"ffffffffffffffff",5,1,0,"Words of the High Chief"},{{2,12842,1}}},
+        -- Both-faction current Torch stages with explicit paid order.
+        -- Missing current #3442/#3463 are not given synthetic strict edges.
+        -- https://warcrafthub.com/forever/quest/3452-the-flames-casing
+        -- https://questing.wiki/wow-forever/quests/3453/
+        -- https://warcrafthub.com/forever/quest/3454-the-torch-of-retribution
+        -- https://questing.wiki/wow-forever/quests/3462/
+        [3443]={0,0,0,{40,48,51,0,"ffffffffffffffff",5,1,0,"Forging the Shaft"},{{2,10551,8}}},
+        [3452]={0,3443,0,{40,50,51,1,"ffffffffffffffff",5,1,0,"The Flame's Casing"},{{2,10552,1}}},
+        [3453]={0,3452,0,{40,50,51,0,"ffffffffffffffff",1,1,0,"The Torch of Retribution"},{}},
+        [3454]={0,3453,0,{40,50,51,0,"ffffffffffffffff",5,1,0,"The Torch of Retribution"},{}},
+        [3462]={0,3454,0,{40,50,51,0,"ffffffffffffffff",1,1,0,"Squire Maltrake"},{}},
+        -- Both-faction A-Me repair then separate escort; exact paid
+        -- chain, not a shared item/title or inferred next-only link.
+        -- https://warcrafthub.com/forever/quest/4244-chasing-a-me-01
+        -- https://questing.wiki/wow-forever/quests/4244/
+        -- https://warcrafthub.com/forever/quest/4245-chasing-a-me-01
+        -- https://questing.wiki/wow-forever/quests/4245/
+        [4243]={0,0,0,{48,53,490,0,"ffffffffffffffff",3,1,0,"Chasing A-Me 01"},{}},
+        [4244]={0,4243,0,{48,53,490,0,"ffffffffffffffff",4,1,0,"Chasing A-Me 01"},{{2,10561,1}}},
+        [4245]={0,4244,0,{48,53,490,0,"ffffffffffffffff",6,1,0,"Chasing A-Me 01"},{}},
+        -- Linken's final totem stages: exact current identities and the
+        -- explicit paid Aquementas prerequisite; no inferred earlier edges.
+        -- https://warcrafthub.com/forever/quest/3961-linkens-adventure
+        -- https://questing.wiki/wow-forever/quests/3961/
+        -- Two earlier exact paid handoffs in the same story. The
+        -- similarly named three ramp stages are distinguished by ID.
+        -- https://warcrafthub.com/forever/quest/3909-the-videre-elixir
+        -- https://questing.wiki/wow-forever/quests/3909/
+        -- https://warcrafthub.com/forever/quest/3941-a-gnomes-assistance
+        -- https://questing.wiki/wow-forever/quests/3941/
+        [3908]={0,0,0,{47,52,490,0,"ffffffffffffffff",5,1,0,"It's a Secret to Everybody"},{{2,11133,1}}},
+        [3909]={0,3908,0,{47,52,357,0,"ffffffffffffffff",5,1,0,"The Videre Elixir"},{{2,11243,1}}},
+        [3914]={0,0,0,{47,52,490,0,"ffffffffffffffff",5,1,0,"Linken's Sword"},{{2,11162,1}}},
+        [3941]={0,3914,0,{47,52,490,0,"ffffffffffffffff",2,1,0,"A Gnome's Assistance"},{}},
+        -- Exact paid Silver Heart predecessor. This makes ordinary
+        -- native active/ready evidence authoritative for the signed stage.
+        -- https://warcrafthub.com/forever/quest/4084-silver-heart
+        -- https://questing.wiki/wow-forever/quests/4084/
+        [3942]={0,0,0,{47,54,490,0,"ffffffffffffffff",5,1,0,"Linken's Memory"},{}},
+        [4084]={0,3942,0,{47,54,490,0,"ffffffffffffffff",5,1,0,"Silver Heart"},{{2,11172,11},{2,11173,1}}},
+        -- Silver Heart is the exact paid prerequisite for Aquementas.
+        -- Native confirmed active work must not be treated as still locked.
+        -- https://warcrafthub.com/forever/quest/4005-aquementas
+        -- https://questing.wiki/wow-forever/quests/4005/
+        [4005]={0,4084,0,{47,54,490,0,"ffffffffffffffff",5,1,0,"Aquementas"},{{2,11522,1}}},
+        [3961]={0,4005,0,{47,54,490,0,"ffffffffffffffff",3,1,0,"Linken's Adventure"},{{2,11522,1}}},
         [4283]={1,0,0,{50,56,46,0,"ffffffffffffffff",5,1,0,"FIFTY! YEP!"},{{2,11467,50}}},
         [4286]={1,0,0,{50,56,1584,81,"ffffffffffffffff",5,1.8,0,"The Good Stuff"},{{2,11468,20}}},
         [4701]={1,0,0,{55,59,1583,81,"ffffffffffffffff",5,1.95,0,"Put Her Down"},{{1,10220,1}}},
@@ -3951,7 +4043,7 @@ do
     end
     function AT.GetLevelGuideHighQuestPrior(q,d,build,side)
         local r=AT.GetLevelGuideHighQuestIdentity(q,d,build)
-        if not r or r[2]==0 or side and side~=r[1] then return end
+        if not r or r[2]==0 or r[1]>0 and side and side~=r[1] or r[1]==0 and side~=nil and side~=0 and side~=1 and side~=2 then return end
         local data=AT.ForeverLevelGuideQuests or {}
         local prior=AT.GetLevelGuideHighQuestIdentity(r[2],data[r[2]],build)
         if prior and prior[1]==r[1] then return r[2] end
@@ -4369,6 +4461,12 @@ do
         [95383]={36,40,16591,0,"ffffffffffffffff","Shipping and Handling",1446,260405}, -- older catalog, corroborated https://questing.wiki/wow-forever/quests/95383/
     }
     function AT.GetLevelGuideNewZoneWorkChart(q,d,build)
+        -- Silver Heart uses Un'Goro's category but begins, gathers and
+        -- returns entirely in Felwood. This is passive work-map evidence,
+        -- not a new contact, marker, pickup or route.
+        -- https://warcrafthub.com/forever/quest/4084-silver-heart
+        -- https://questing.wiki/wow-forever/quests/series/3942/
+        if q==4084 and AT.GetLevelGuideHighQuestIdentity(q,d,build) then return 1448 end
         local r=build==71619 and remoteCatalogWork71619[q]
         if not (r and d and d[1]==r[1] and d[2]==r[2] and d[3]==r[3] and d[4]==r[4] and d[5]==r[5] and d[9]==r[6]) then return end
         for _,set in ipairs({AT.LevelGuideQuestGivers or {},AT.LevelGuideMoreOffers or {}}) do
@@ -11857,6 +11955,21 @@ function AT.BuildLevelGuide(playerLevel,size)
             if fieldPoints.objectStep and q==fieldPoints.objectStep[1] then fieldPoints.objectNativeHeld=nativeStartHeld end
         end
         local gossipOffer=not (h or blockedStarts[q]) and gossipOffers[q]
+        -- The exact A-Me acceptor belongs to Un'Goro. A wrong chart
+        -- sighting must not relocate either unheld forecast before the
+        -- later paid-prior/visible dialog test. Held native locations
+        -- remain independent; no new map point is manufactured.
+        if not h and (q==4244 or q==4245) and fieldPoints.currentContactBuild71619
+            and AT.GetLevelGuideHighQuestIdentity(q,d,71619) then
+            local expected=zones[1449]
+            if liveStart then
+                liveStart=expected and liveStart[expected.id]==expected and {[expected.id]=expected} or nil
+            end
+            if gossipOffer and (rawCurrent~=1449 or gossipOffer.entity~=9623 or gossipOffer.name~="A-Me 01"
+                or not AT.HasLevelGuideSignedRankOfferIdentity(q,d,gossipOffer,fieldPoints,Q)) then
+                gossipOffer=nil
+            end
+        end
         -- Zero or otherwise invalid live levels can appear while quest
         -- data is loading. Keep the best valid difficulty for gray/XP checks.
         local nativeRow=nativeHeld[q]
@@ -12813,6 +12926,48 @@ function AT.BuildLevelGuide(playerLevel,size)
                     if mid then expectedSide=mid[1];prior=AT.GetLevelGuideMidQuestPrior(q,d,71619) end
                     local high=fieldPoints.currentContactBuild71619 and AT.GetLevelGuideHighQuestIdentity(q,d,71619)
                     if high and high[1]>0 then expectedSide=high[1];prior=AT.GetLevelGuideHighQuestPrior(q,d,71619) end
+                    if high and high[1]==0 and high[2]>0 and (side==1 or side==2) then
+                        expectedSide=side;prior=AT.GetLevelGuideHighQuestPrior(q,d,71619,side)
+                    end
+                    -- The exact wagon stage may override the signed paid
+                    -- parent only through the ordinary visible native object
+                    -- dialog. A hidden/duplicate list or wrong object cannot
+                    -- establish the chain step; no recorded route is added.
+                    -- https://www.60.tools/objects/175586-jarons-wagon
+                    if q==4864 and high and prior and not h and liveOffer then
+                        local unit=field(fieldPoints.signedGossipSeen,q)~=nil and "npc" or "questnpc"
+                        local guid=safe(UnitGUID,unit)
+                        local verified=type(guid)=="string" and #guid<=128
+                            and tonumber(guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$"))==175586
+                            and gossipOffer and gossipOffer.name=="Jaron's Wagon"
+                            and side==1 and positive(race) and AT.QuestCatalogRaceAllows(d[5],race,side)==true
+                            and currentArea and currentArea.kind=="zone" and currentArea.map==1452 and rawCurrent==1452
+                            and pickupOwner==AT.char and type(pickupGUID)=="string"
+                            and pickupGUID:match("^Player%-%d+%-%x+$") and pickupGUID==safe(UnitGUID,"player")
+                            and faction==safe(UnitFactionGroup,"player") and level==safe(UnitLevel,"player")
+                            and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
+                            and AT.HasLevelGuideSignedRankOfferIdentity(q,d,gossipOffer,fieldPoints,Q)
+                        if verified then pendingChain,strictReady=false,true
+                        else canOffer,liveOffer=false,false end
+                    end
+                    -- A-Me's repair and separate escort share a title and
+                    -- actor. Only a positively current unique native dialog
+                    -- may supersede either signed paid parent; no new map
+                    -- contact, route or offer authority from catalog data.
+                    if (q==4244 or q==4245) and high and prior and not h and liveOffer then
+                        local verified=(side==1 or side==2) and positive(race) and positive(class)
+                            and AT.QuestCatalogRaceAllows(d[5],race,side)==true
+                            and currentArea and currentArea.kind=="zone"
+                            and currentArea.map==1449 and rawCurrent==1449
+                            and pickupOwner==AT.char and type(pickupGUID)=="string"
+                            and pickupGUID:match("^Player%-%d+%-%x+$") and pickupGUID==safe(UnitGUID,"player")
+                            and faction==safe(UnitFactionGroup,"player") and level==safe(UnitLevel,"player")
+                            and rawCurrent==safe(M and M.GetBestMapForUnit,"player")
+                            and gossipOffer and gossipOffer.entity==9623 and gossipOffer.name=="A-Me 01"
+                            and AT.HasLevelGuideSignedRankOfferIdentity(q,d,gossipOffer,fieldPoints,Q)
+                        if verified then pendingChain,strictReady=false,true
+                        else canOffer,liveOffer=false,false end
+                    end
                     -- This exact current delivery's strict paid gate may be
                     -- superseded only by a readable present native offer,
                     -- not a hidden gossip list, stale map marker or wrong actor.

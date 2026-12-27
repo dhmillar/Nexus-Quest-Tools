@@ -1397,6 +1397,12 @@ local function setGlow(frame,v,t)
     row.failed=not (wrote and alphaReceipt(region,v)~=false)
     row.at=t
 end
+-- A native bool success on our own exact asset can be authoritative
+-- even when both documented nullable getters return ordinary blank.
+-- Keep only a fresh successful clear/assign receipt on the same texture
+-- and exact native setter/getters. Foreign/opaque readbacks always win.
+local atlasReceipts=setmetatable({},{__mode="k"})
+local ownVisualWritable
 local function atlasTexture(t,key)
     if not ordinary(t) or not t then return false end
     local expected=assets[key]:lower():gsub("\\","/")
@@ -1404,16 +1410,20 @@ local function atlasTexture(t,key)
     -- bundled stems uniquely identify their own TGA, not arbitrary art.
     local stem=expected:gsub("%.tga$","")
     local matched=false
-    -- Current SimpleTextureBase paths are ordinary nullable values. A
-    -- positive exact path, not a successful setter alone, is a drawable
-    -- asset receipt. Read only our own allocated textures.
+    local blankCount=0
+    local primary,pathGetter
+    -- Current SimpleTextureBase paths are nullable. An exact path is
+    -- preferred; only the explicit same-owned native receipt below can
+    -- supplement two ordinary blank paths. Foreign art never qualifies.
     for _,k in ipairs({"GetTexture","GetTextureFilePath"})do
         local ok,getter=pcall(function()return t[k]end)
         if not ok or not ordinary(getter) then return false end
         if getter~=nil then
             if type(getter)~="function" then return false end
+            if k=="GetTexture" then primary=getter else pathGetter=getter end
             local got,value=pcall(getter,t)
             if not got or not ordinary(value) then return false end
+            if value==nil or value=="" or value==0 then blankCount=blankCount+1 end
             if type(value)=="number" and value~=0 then
                 if value~=value or value<=0 or value>=math.huge or value%1~=0 then return false end
                 local id=value
@@ -1440,7 +1450,23 @@ local function atlasTexture(t,key)
             elseif value~=nil and value~="" and value~=0 then return false end
         end
     end
-    return matched
+    if matched then return true end
+    if blankCount~=2 then return false end
+    -- A native positive file ID is not an ordinary blank receipt, even
+    -- when its two path accessors return nil. Never ignore contradiction.
+    local idOK,idGetter=pcall(function()return t.GetTextureFileID end)
+    if not idOK or not ordinary(idGetter) or idGetter~=nil and type(idGetter)~="function" then return false end
+    if idGetter then
+        local got,id=pcall(idGetter,t)
+        if not got or not ordinary(id) or id~=nil and id~=0 then return false end
+    end
+    local setterOK,setter=pcall(function()return t.SetTexture end)
+    if not setterOK or not ordinary(setter) or type(setter)~="function" then return false end
+    local receipt=atlasReceipts[t]
+    if receipt and ownVisualWritable(t) and method(t,"GetParent")==receipt.parent
+        and receipt.key==key and receipt.setter==setter and receipt.primary==primary
+        and receipt.path==pathGetter and receipt.id==idGetter then return true,true end
+    return false,true,primary,pathGetter,idGetter
 end
 local function tile(frame,key,slot,layer,u1,u2,v1,v2,blend)
     -- Cache the native draft even if a subsequent texture write refuses.
@@ -1455,12 +1481,34 @@ local function tile(frame,key,slot,layer,u1,u2,v1,v2,blend)
     end
     local ok,setter=pcall(function()return t.SetTexture end)
     if not ok or not ordinary(setter) or type(setter)~="function" then error("Atlas setter unavailable") end
+    atlasReceipts[t]=nil
     local wrote,result=pcall(setter,t,assets[key])
     -- Current SetTexture returns a native bool. An older void setter is
     -- compatible only with exact ordinary texture readback; explicit
     -- false, opaque or contradictory assignment never becomes ready.
-    if not wrote or not ordinary(result) or result~=nil and result~=true or not atlasTexture(t,key)
-        or not ownedWrite(t,"SetTexCoord",u1,u2,v1,v2)
+    if not wrote or not ordinary(result) or result~=nil and result~=true then error("Atlas layer rejected") end
+    local exact,blank=atlasTexture(t,key)
+    if not exact and blank and result==true and ownVisualWritable(t)
+        and frame[slot]==t and method(t,"GetParent")==frame then
+        -- No legacy void success, refused read or mismatched path enters
+        -- this branch. Clear the same owned texture, verify ordinary blank,
+        -- then require a fresh explicit native true for this exact asset.
+        local cleared,clearOK=pcall(setter,t,nil)
+        local clearExact,clearBlank=atlasTexture(t,key)
+        if not cleared or not ordinary(clearOK) or clearOK~=true or clearExact or not clearBlank
+            or not ownVisualWritable(t) or frame[slot]~=t or method(t,"GetParent")~=frame then error("Atlas clear rejected") end
+        local fresh,methodNow=pcall(function()return t.SetTexture end)
+        if not fresh or not ordinary(methodNow) or methodNow~=setter then error("Atlas setter changed") end
+        local assigned,assignOK=pcall(setter,t,assets[key])
+        if not assigned or not ordinary(assignOK) or assignOK~=true or not ownVisualWritable(t)
+            or frame[slot]~=t or method(t,"GetParent")~=frame then error("Atlas layer rejected") end
+        local accepted,stillBlank,primary,pathGetter,idGetter=atlasTexture(t,key)
+        if not accepted and stillBlank then
+            atlasReceipts[t]={key=key,parent=frame,setter=setter,primary=primary,path=pathGetter,id=idGetter}
+        end
+        exact=atlasTexture(t,key)
+    end
+    if not exact or not ownedWrite(t,"SetTexCoord",u1,u2,v1,v2)
         or not ownedWrite(t,"SetSize",132,132) or not ownedWrite(t,"ClearAllPoints")
         or not ownedWrite(t,"SetPoint","CENTER",frame,"CENTER",0,0)
         or not ownedWrite(t,"SetBlendMode",blend) then error("Atlas layer rejected") end
@@ -1544,7 +1592,7 @@ function AT.CreateGathererPreview(owner,key)
     ownedWrite(f,"Hide")
     return nil
 end
-local function ownVisualWritable(region)
+ownVisualWritable=function(region)
     if method(region,"IsForbidden")~=false then return false end
     local got,protected=pcall(function()return region.IsProtected end)
     if not got or not ordinary(protected) or protected~=nil and read(protected,region)~=false then return false end

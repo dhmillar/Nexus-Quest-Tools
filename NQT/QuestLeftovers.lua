@@ -968,19 +968,91 @@ local function paint(button)
     end
     if not ownWrite(mark.Show,mark) then hideMark(mark) end
 end
+-- Current stock bags allocate every live button in Items and the exact
+-- BaseContainerFrameMixin iterator yields indices 1..GetBagSize(). Only
+-- this positive ordinary current receipt can omit legacy global probes.
+local function stockItemsReceipt(frame)
+    local base=_G.BaseContainerFrameMixin
+    if not isa(base,"table") or type(issecurevariable)~="function" then return end
+    local ok,receipt=pcall(function()
+        local provider=base.EnumerateValidItems
+        if not isa(provider,"function") or not clean(frame.EnumerateValidItems) or frame.EnumerateValidItems~=provider
+            or call(frame.IsForbidden,frame)~=false or call(frame.CanBeAccessedInContext,frame)~=true then return end
+        local name=call(frame.GetName,frame)
+        if not isa(name,"string") or name~="ContainerFrameCombinedBags" and not name:match("^ContainerFrame%d+$")
+            or not clean(_G[name]) or _G[name]~=frame or call(issecurevariable,base,"EnumerateValidItems")~=true
+            or call(issecurevariable,frame,"EnumerateValidItems")~=true then return end
+        local items,sizeGetter=frame.Items,frame.GetBagSize
+        if not isa(items,"table") or not isa(sizeGetter,"function") then return end
+        local count=call(sizeGetter,frame)
+        if not isa(count,"number") or count<=0 or count>=160 or count%1~=0 then return end
+        return {base=base,provider=provider,name=name,items=items,sizeGetter=sizeGetter,count=count,seen={}}
+    end)
+    if ok then return receipt end
+end
+local function stockItemsComplete(frame,receipt,count,valid,finished)
+    if not receipt or not valid or not finished or count~=receipt.count
+        or call(frame.IsForbidden,frame)~=false or call(frame.CanBeAccessedInContext,frame)~=true then return false end
+    local ok,complete=pcall(function()
+        if not clean(frame.Items) or frame.Items~=receipt.items or not clean(frame.GetBagSize) or frame.GetBagSize~=receipt.sizeGetter
+            or call(receipt.sizeGetter,frame)~=count or not clean(frame.EnumerateValidItems) or frame.EnumerateValidItems~=receipt.provider
+            or not clean(_G.BaseContainerFrameMixin) or _G.BaseContainerFrameMixin~=receipt.base
+            or not clean(receipt.base.EnumerateValidItems) or receipt.base.EnumerateValidItems~=receipt.provider
+            or call(frame.GetName,frame)~=receipt.name or not clean(_G[receipt.name]) or _G[receipt.name]~=frame
+            or call(issecurevariable,receipt.base,"EnumerateValidItems")~=true or call(issecurevariable,frame,"EnumerateValidItems")~=true then return false end
+        -- A native cache read can synchronously recycle a row. Do not
+        -- suppress the legacy fallback unless all current members were
+        -- actually witnessed in this single ordinary native iteration.
+        for i=1,count do
+            local button=receipt.items[i]
+            if not isa(button,"table") or not receipt.seen[button] then return false end
+        end
+        return true
+    end)
+    return ok and complete==true
+end
 local function refreshButtons()
     visibleButtons=setmetatable({},{__mode="k"})
     if enabled() then
         local function visit(button)
-            if not button or visibleButtons[button] or not positivelyVisible(button) then return end
+            if not clean(button) or not button then return end
+            if visibleButtons[button] then return true end
+            if not positivelyVisible(button) then return end
             visibleButtons[button]=true;paint(button)
+            return true
         end
         local function each(frame)
             if not frame or not positivelyVisible(frame) then return end
-            if type(frame.EnumerateValidItems)=="function" then
+            local receipt=stockItemsReceipt(frame)
+            if receipt then
+                local ok,iter,state,key=pcall(receipt.provider,frame)
+                if ok and isa(iter,"function") and clean(state) and clean(key) then
+                    local count,proof,finished=0,state==frame and key==0,false
+                    for _=1,160 do
+                        local valid,nextKey,button=pcall(iter,state,key)
+                        if not valid or not clean(nextKey) then break end
+                        if nextKey==nil then finished=clean(button) and button==nil;break end
+                        local visited
+                        if clean(button) then
+                            local safe,result=pcall(visit,button)
+                            if not safe then break end
+                            visited=result
+                        end
+                        count=count+1
+                        if proof and nextKey==count and isa(button,"table") and visited==true then receipt.seen[button]=true else proof=false end
+                        key=nextKey
+                    end
+                    if stockItemsComplete(frame,receipt,count,proof,finished) then return end
+                end
+            elseif type(frame.EnumerateValidItems)=="function" then
+                -- Legacy or adapter-specific iterators retain their current
+                -- ordinary scan and fallback; no foreign completeness guess.
                 pcall(function() for _,item in frame:EnumerateValidItems() do visit(item) end end)
             end
-            local name=call(frame.GetName,frame)
+            local name
+            if receipt and (call(frame.IsForbidden,frame)~=false or call(frame.CanBeAccessedInContext,frame)~=true) then
+                if clean(_G[receipt.name]) and _G[receipt.name]==frame then name=receipt.name end
+            else name=call(frame.GetName,frame) end
             if isa(name,"string") then for i=1,160 do
                 local item=_G[name.."Item"..i]
                 if item then visit(item) end

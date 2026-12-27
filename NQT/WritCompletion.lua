@@ -163,8 +163,9 @@ local function invalidateBags()
 end
 
 local function visitBag(button)
-    if not button or type(button.GetBagID)~="function" or type(button.GetID)~="function"
-        or call(button.IsVisible,button)~=true or bagOwners[button] then return end
+    if not ordinary(button) or not button or type(button.GetBagID)~="function" or type(button.GetID)~="function"
+        or call(button.IsVisible,button)~=true then return end
+    if bagOwners[button] then return true end
     bagOwners[button]=true
     if not hooked[button] and unlocked() then
         hooked[button]=true
@@ -177,8 +178,53 @@ local function visitBag(button)
         end
     end
     paintBag(button)
+    return true
 end
 
+local function stockType(v,kind)return ordinary(v) and type(v)==kind end
+-- Current stock bags allocate every live button in Items and the exact
+-- BaseContainerFrameMixin iterator yields indices 1..GetBagSize(). Only
+-- this positive ordinary current receipt can omit legacy global probes.
+local function stockItemsReceipt(frame)
+    local base=_G.BaseContainerFrameMixin
+    if not stockType(base,"table") or type(issecurevariable)~="function" then return end
+    local ok,receipt=pcall(function()
+        local provider=base.EnumerateValidItems
+        if not stockType(provider,"function") or not ordinary(frame.EnumerateValidItems) or frame.EnumerateValidItems~=provider
+            or call(frame.IsForbidden,frame)~=false or call(frame.CanBeAccessedInContext,frame)~=true then return end
+        local name=call(frame.GetName,frame)
+        if not stockType(name,"string") or name~="ContainerFrameCombinedBags" and not name:match("^ContainerFrame%d+$")
+            or not ordinary(_G[name]) or _G[name]~=frame or call(issecurevariable,base,"EnumerateValidItems")~=true
+            or call(issecurevariable,frame,"EnumerateValidItems")~=true then return end
+        local items,sizeGetter=frame.Items,frame.GetBagSize
+        if not stockType(items,"table") or not stockType(sizeGetter,"function") then return end
+        local count=call(sizeGetter,frame)
+        if not stockType(count,"number") or count<=0 or count>=160 or count%1~=0 then return end
+        return {base=base,provider=provider,name=name,items=items,sizeGetter=sizeGetter,count=count,seen={}}
+    end)
+    if ok then return receipt end
+end
+local function stockItemsComplete(frame,receipt,count,valid,finished)
+    if not receipt or not valid or not finished or count~=receipt.count
+        or call(frame.IsForbidden,frame)~=false or call(frame.CanBeAccessedInContext,frame)~=true then return false end
+    local ok,complete=pcall(function()
+        if not ordinary(frame.Items) or frame.Items~=receipt.items or not ordinary(frame.GetBagSize) or frame.GetBagSize~=receipt.sizeGetter
+            or call(receipt.sizeGetter,frame)~=count or not ordinary(frame.EnumerateValidItems) or frame.EnumerateValidItems~=receipt.provider
+            or not ordinary(_G.BaseContainerFrameMixin) or _G.BaseContainerFrameMixin~=receipt.base
+            or not ordinary(receipt.base.EnumerateValidItems) or receipt.base.EnumerateValidItems~=receipt.provider
+            or call(frame.GetName,frame)~=receipt.name or not ordinary(_G[receipt.name]) or _G[receipt.name]~=frame
+            or call(issecurevariable,receipt.base,"EnumerateValidItems")~=true or call(issecurevariable,frame,"EnumerateValidItems")~=true then return false end
+        -- A native cache read can synchronously recycle a row. Do not
+        -- suppress the legacy fallback unless all current members were
+        -- actually witnessed in this single ordinary native iteration.
+        for i=1,count do
+            local button=receipt.items[i]
+            if not stockType(button,"table") or not receipt.seen[button] then return false end
+        end
+        return true
+    end)
+    return ok and complete==true
+end
 local function visitBagFrame(frame)
     if not frame then return end
     if not hooked[frame] and unlocked() then
@@ -190,12 +236,36 @@ local function visitBagFrame(frame)
         end
     end
     if call(frame.IsVisible,frame)~=true then return end
-    if type(frame.EnumerateValidItems)=="function" then
+    local receipt=stockItemsReceipt(frame)
+    if receipt then
+        local ok,iter,state,key=pcall(receipt.provider,frame)
+        if ok and stockType(iter,"function") and ordinary(state) and ordinary(key) then
+            local count,proof,finished=0,state==frame and key==0,false
+            for _=1,160 do
+                local valid,nextKey,button=pcall(iter,state,key)
+                if not valid or not ordinary(nextKey) then break end
+                if nextKey==nil then finished=ordinary(button) and button==nil;break end
+                local visited
+                if ordinary(button) then
+                    local safe,result=pcall(visitBag,button)
+                    if not safe then break end
+                    visited=result
+                end
+                count=count+1
+                if proof and nextKey==count and stockType(button,"table") and visited==true then receipt.seen[button]=true else proof=false end
+                key=nextKey
+            end
+            if stockItemsComplete(frame,receipt,count,proof,finished) then return end
+        end
+    elseif type(frame.EnumerateValidItems)=="function" then
         -- A temporarily unreadable native container can invalidate only its
         -- own rows. Let other positively readable bags finish the same sweep.
         pcall(function() for _,button in frame:EnumerateValidItems() do visitBag(button) end end)
     end
-    local name=call(frame.GetName,frame)
+    local name
+    if receipt and (call(frame.IsForbidden,frame)~=false or call(frame.CanBeAccessedInContext,frame)~=true) then
+        if ordinary(_G[receipt.name]) and _G[receipt.name]==frame then name=receipt.name end
+    else name=call(frame.GetName,frame) end
     if type(name)=="string" then
         for i=1,160 do
             local b=_G[name.."Item"..i]
