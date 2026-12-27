@@ -11,6 +11,12 @@ function AT.SetFlightMasterIcon(texture, flight)
     if texture.SetVertexColor then texture:SetVertexColor(.55,1,.48) end
     return true
 end
+function AT.NormalizeFriendlyNPCNameHeight(value)
+    if type(value)~="number" or issecretvalue and issecretvalue(value)
+        or value~=value or value==math.huge or value==-math.huge then return 0 end
+    return math.max(-60,math.min(60,math.floor(value+.5)))
+end
+
 local defaults = {
     enabled = true,
     characterGearILVL = false,
@@ -50,6 +56,7 @@ local defaults = {
     townServicesDock = false,
     vendorIconSize = 34,
     friendlyNPCNameSize = 10,
+    friendlyNPCNameHeight = 0,
     friendlyNames = false,
     friendlyBars = false,
     friendlyNameSize = 16,
@@ -688,6 +695,7 @@ local function setupSettings()
     for k, v in pairs(defaults) do
         if type(AT.db[k]) ~= type(v) then AT.db[k] = v end
     end
+    AT.db.friendlyNPCNameHeight=AT.NormalizeFriendlyNPCNameHeight(AT.db.friendlyNPCNameHeight)
     settingsReady,settingsStarting=true,false
     return true
 end

@@ -4,11 +4,13 @@ local _, AT = ...
 -- protected minimap tooltips, derives world coordinates, or interacts.
 local SOFT = "softinteract"
 local watch, marker, probe, activePlate, activeUnit, activeStyle
-local probeReady,probeRetryAt
+local probeReady,probeRetryAt,probeResetMode,probeColorFailedAt
+local ownVisualWritable
 local syncUpdate
 local anchorIs,anchor
 local livePreview, combatMarker, activeMode, activeResolution
 local samplePreviews={}
+local markerStage="idle"
 local learnedGathering={}
 local professionDirty=true
 local professionElapsed=0
@@ -615,7 +617,7 @@ local function prepareCursor()
     -- transient layout refusal, but never cache an opaque constructor
     -- result as the permanent cursor probe.
     if not ordinary(probe) or type(probe)~="table" and type(probe)~="userdata" then
-        probe,probeReady=nil,nil
+        probe,probeReady,probeResetMode,probeColorFailedAt=nil,nil,nil,nil
         local ok,texture=pcall(UIParent.CreateTexture,UIParent,nil,"BACKGROUND")
         if not ok or not ordinary(texture) or type(texture)~="table" and type(texture)~="userdata" then return false end
         probe=texture
@@ -711,15 +713,7 @@ local function catalogKind(unit,preferID)
     if preferID then return nil end
     if n then return catalogNames[n] end
 end
-local function resetProbe()
-    -- Native current SetTexture documents a success boolean and nullable
-    -- texture asset. On scratch-owned art, independently prove its empty
-    -- ordinary state as well: an accepted no-op or legacy void return
-    -- cannot let a previous unit's cursor survive this boundary.
-    local ok,setter=pcall(function()return probe.SetTexture end)
-    if not ok or not ordinary(setter) or type(setter)~="function" then return false end
-    local cleared,result=pcall(setter,probe,nil)
-    if not cleared or not ordinary(result) or result~=nil and result~=true and result~=1 then return false end
+local function probeBlank()
     for _,key in ipairs({"GetTexture","GetAtlas"})do
         local got,getter=pcall(function()return probe[key]end)
         if not got or not ordinary(getter) then return false end
@@ -733,6 +727,43 @@ local function resetProbe()
     end
     return true
 end
+local function colorResetProbe()
+    -- Only our exact hidden UIParent scratch region, positively ordinary
+    -- writable. A transparent native color may clear an unavailable nil
+    -- asset setter; independent getters must then prove no old cursor or
+    -- atlas remains. Refused/opaque/stale reads do not classify anything.
+    local now=read(GetTime)
+    if type(now)~="number" or now~=now or now<0 or now>=math.huge then now=nil end
+    if probeColorFailedAt and (not now or probeColorFailedAt==math.huge
+        or now>=probeColorFailedAt and now-probeColorFailedAt<.25) then return false end
+    local function failed() probeColorFailedAt=now or math.huge;return false end
+    if not ownVisualWritable or not ownVisualWritable(probe) or method(probe,"GetParent")~=UIParent
+        or method(probe,"IsShown")~=false then return failed() end
+    local ok,setter=pcall(function()return probe.SetColorTexture end)
+    if not ok or not ordinary(setter) or type(setter)~="function" then return failed() end
+    local done,result=pcall(setter,probe,0,0,0,0)
+    if not done or not ordinary(result) or result~=nil and result~=true then return failed() end
+    if not ownVisualWritable(probe) or method(probe,"GetParent")~=UIParent
+        or method(probe,"IsShown")~=false or not probeBlank() then return failed() end
+    probeColorFailedAt=nil
+    probeResetMode="transparent"
+    return true
+end
+local function resetProbe()
+    if probeResetMode=="transparent" then return colorResetProbe() end
+    -- Preserve the ordinary native clear path. Only an explicit false on
+    -- our own scratch can select an independent positive transparent blank
+    -- proof; secret/throws, accepted-but-stale values or unreadable getters
+    -- never enter the alternative path.
+    local ok,setter=pcall(function()return probe.SetTexture end)
+    if not ok or not ordinary(setter) or type(setter)~="function" then return false end
+    local cleared,result=pcall(setter,probe,nil)
+    if not cleared or not ordinary(result) then return false end
+    if result==false then return colorResetProbe() end
+    if result~=nil and result~=true and result~=1 then return false end
+    return probeBlank()
+end
+
 local function classify(unit)
     if read(UnitIsGameObject,unit)~=true then return nil end
     if not prepareCursor() or type(SetUnitCursorTexture)~="function" then return nil end
@@ -764,7 +795,7 @@ local function classify(unit)
             -- Two contradictory ordinary category receipts are not
             -- permission to draw for the wrong learned profession.
             if contradiction or exact and exact~=kind then return nil end
-            return kind,blocked
+            return kind,blocked,true
         end
     end
     -- No stale probe texture read after false; no fallback on a secret
@@ -870,6 +901,38 @@ local function directBinding(alias,p)
     if fallback then return known and flag==true and xi~=nil and yi~=nil and x==y
         and read(UnitIsUnit,token,alias)==true end
     return known and (flag==true or flag==false or flag==nil)
+end
+-- A public soft-interact nameplate may be visible before its public
+-- GetUnit() returns the nameplate token. Only that exact successful
+-- ordinary nil is accepted, never a withheld/error/missing getter or a
+-- different token. The positive direct object/identity and actual freshly
+-- classified native gather cursor are both independently re-proved.
+local function coldDirectReceipt(alias,p)
+    if alias~=SOFT or not p or method(p,"IsForbidden")~=false or not plateAccess(p) then return end
+    local provider=C_NamePlate
+    if not ordinary(provider) or type(provider)~="table" then return end
+    local ok,lookup=pcall(function()return provider.GetNamePlateForUnit end)
+    local known,getter=pcall(function()return p.GetUnit end)
+    if not ok or not ordinary(lookup) or type(lookup)~="function"
+        or not known or not ordinary(getter) or type(getter)~="function" then return end
+    local returned,token=pcall(getter,p)
+    if not returned or not ordinary(token) or token~=nil then return end
+    local guid,readable=identityValue(UnitGUID,alias)
+    local flag,flagOK=identityValue(UnitIsGameObject,alias)
+    if not readable or not objectID(guid) or not flagOK or flag~=true
+        or duplicateOverflow or duplicateGUIDs[guid] then return end
+    if plateFor(alias)~=p then return end
+    local current=C_NamePlate
+    if not ordinary(current) or not rawequal(current,provider) then return end
+    local stable,lookupNow=pcall(function()return current.GetNamePlateForUnit end)
+    if not stable or not ordinary(lookupNow) or not rawequal(lookupNow,lookup) then return end
+    local final,tokenNow=pcall(getter,p)
+    if not final or not ordinary(tokenNow) or tokenNow~=nil then return end
+    return {plate=p,provider=provider,lookup=lookup,getter=getter,guid=guid}
+end
+local function sameColdDirect(a,b)
+    return a and b and a.plate==b.plate and a.provider==b.provider and a.lookup==b.lookup
+        and a.getter==b.getter and a.guid==b.guid
 end
 local function invalidateCensus()
     censusWork,completeCensus=nil,nil
@@ -1181,8 +1244,8 @@ end
 local function candidate(u,p,requireReach,confirmedObject)
     if not p or not confirmedObject and read(UnitIsGameObject,u)~=true then return nil end
     if requireReach and read(UnitIsInInteractRange,u)~=true then return nil end
-    local k,b=classify(u)
-    if k and eligibleKind(k) then return u,p,k,b end
+    local k,b,positiveGatherCursor=classify(u)
+    if k and eligibleKind(k) then return u,p,k,b,positiveGatherCursor end
 end
 local function resolve()
     if type(UnitIsGameObject)~="function" then return nil end
@@ -1198,6 +1261,13 @@ local function resolve()
         local u,p,k,b
         if directBinding(SOFT,direct) then u,p,k,b=candidate(SOFT,direct,false) end
         if u then return u,p,k,b end
+        local before=coldDirectReceipt(SOFT,direct)
+        if before then
+            local positive
+            u,p,k,b,positive=candidate(SOFT,direct,false)
+            if u and positive==true and (k=="herb" or k=="ore")
+                and sameColdDirect(before,coldDirectReceipt(SOFT,direct)) then return u,p,k,b,"cold-direct" end
+        end
         -- Resolve the same live object via another accessible nameplate token
         -- if the direct softinteract cursor/plate is not ready.
         for token in pairs(visibleUnits)do
@@ -1365,8 +1435,10 @@ local function tint(frame,slot,r,g,b,t)
     row.failed=not row.ready;row.at=t
     return row.ready
 end
+local paintLines,lineArtReady,prepareLines
 local function paint(frame,key)
     if not ownedObject(frame) then return false end
+    if frame.renderer=="native-lines" then return paintLines(frame,key) end
     local r,g,b=AT.GetGathererColor(key)
     local t=clock()
     -- A cosmetic tint refusal must not invalidate the drawable atlas.
@@ -1399,10 +1471,9 @@ local function setGlow(frame,v,t)
 end
 -- A native bool success on our own exact asset can be authoritative
 -- even when both documented nullable getters return ordinary blank.
--- Keep only a fresh successful clear/assign receipt on the same texture
+-- Keep only a fresh successful exact assignment receipt on the same texture
 -- and exact native setter/getters. Foreign/opaque readbacks always win.
 local atlasReceipts=setmetatable({},{__mode="k"})
-local ownVisualWritable
 local function atlasTexture(t,key)
     if not ordinary(t) or not t then return false end
     local expected=assets[key]:lower():gsub("\\","/")
@@ -1481,31 +1552,24 @@ local function tile(frame,key,slot,layer,u1,u2,v1,v2,blend)
     end
     local ok,setter=pcall(function()return t.SetTexture end)
     if not ok or not ordinary(setter) or type(setter)~="function" then error("Atlas setter unavailable") end
+    if not ownVisualWritable(t) or method(t,"GetParent")~=frame then error("Atlas owner unavailable") end
     atlasReceipts[t]=nil
     local wrote,result=pcall(setter,t,assets[key])
     -- Current SetTexture returns a native bool. An older void setter is
     -- compatible only with exact ordinary texture readback; explicit
     -- false, opaque or contradictory assignment never becomes ready.
     if not wrote or not ordinary(result) or result~=nil and result~=true then error("Atlas layer rejected") end
-    local exact,blank=atlasTexture(t,key)
+    local exact,blank,primary,pathGetter,idGetter=atlasTexture(t,key)
     if not exact and blank and result==true and ownVisualWritable(t)
         and frame[slot]==t and method(t,"GetParent")==frame then
-        -- No legacy void success, refused read or mismatched path enters
-        -- this branch. Clear the same owned texture, verify ordinary blank,
-        -- then require a fresh explicit native true for this exact asset.
-        local cleared,clearOK=pcall(setter,t,nil)
-        local clearExact,clearBlank=atlasTexture(t,key)
-        if not cleared or not ordinary(clearOK) or clearOK~=true or clearExact or not clearBlank
-            or not ownVisualWritable(t) or frame[slot]~=t or method(t,"GetParent")~=frame then error("Atlas clear rejected") end
+        -- The fresh explicit native true already assigned our exact file
+        -- to this ordinary owned region. Both nullable path getters and
+        -- any file-ID getter independently proved ordinary blank, not a
+        -- conflicting file. Do not make visibility depend on an unrelated
+        -- SetTexture(nil) operation that need not be supported by the client.
         local fresh,methodNow=pcall(function()return t.SetTexture end)
         if not fresh or not ordinary(methodNow) or methodNow~=setter then error("Atlas setter changed") end
-        local assigned,assignOK=pcall(setter,t,assets[key])
-        if not assigned or not ordinary(assignOK) or assignOK~=true or not ownVisualWritable(t)
-            or frame[slot]~=t or method(t,"GetParent")~=frame then error("Atlas layer rejected") end
-        local accepted,stillBlank,primary,pathGetter,idGetter=atlasTexture(t,key)
-        if not accepted and stillBlank then
-            atlasReceipts[t]={key=key,parent=frame,setter=setter,primary=primary,path=pathGetter,id=idGetter}
-        end
+        atlasReceipts[t]={key=key,parent=frame,setter=setter,primary=primary,path=pathGetter,id=idGetter}
         exact=atlasTexture(t,key)
     end
     if not exact or not ownedWrite(t,"SetTexCoord",u1,u2,v1,v2)
@@ -1515,6 +1579,7 @@ local function tile(frame,key,slot,layer,u1,u2,v1,v2,blend)
     return t
 end
 local function artReady(frame,key)
+    if ownedObject(frame) and frame.renderer=="native-lines" then return lineArtReady(frame,key) end
     return ownedObject(frame) and frame.atlasReady==true and atlasTexture(frame.glow,key)
         and atlasTexture(frame.core,key) and atlasTexture(frame.highlight,key)
 end
@@ -1522,20 +1587,25 @@ local function prepareArt(frame,key)
     if artReady(frame,key) then return true end
     if not ownedObject(frame) then return false end
     frame.atlasReady=nil
+    frame.atlasFailure="layout"
     if not ownedWrite(frame,"Hide") or not ownedWrite(frame,"SetSize",100,100)
         or not ownedWrite(frame,"EnableMouse",false) then return false end
     local ok=pcall(function()
         -- Each exact layer is retained in the same draft on a failed
         -- attempt; its last accepted texture does not imply fresh success.
+        frame.atlasFailure="glow"
         frame.glow=tile(frame,key,"glow","BACKGROUND",0,.5,0,.5,"ADD")
+        frame.atlasFailure="core"
         frame.core=tile(frame,key,"core","ARTWORK",.5,1,0,.5,"BLEND")
+        frame.atlasFailure="highlight"
         frame.highlight=tile(frame,key,"highlight","OVERLAY",0,.5,.5,1,"BLEND")
         setGlow(frame,.88,clock())
         paint(frame,key)
     end)
     if not ok then return false end
     frame.atlasReady=true
-    if not artReady(frame,key) then frame.atlasReady=nil;return false end
+    if not artReady(frame,key) then frame.atlasReady=nil;frame.atlasFailure="identity";return false end
+    frame.atlasFailure=nil;frame.renderer="atlas"
     return true
 end
 local function pulseGlow(frame,t)
@@ -1560,21 +1630,153 @@ function AT.GetGathererStyle()
 end
 -- Both in-world art and preview are created at exactly the same nominal
 -- geometry; scaling changes size without reallocating textures.
+-- Native, file-independent fallback. The game exposes CreateLine and
+-- SetColorTexture for addon-owned UI (also used by NQT's route renderer).
+-- Draw one smooth closed outline and two translucent, wider strokes. All
+-- geometry is pooled by its owner and style; only the single glow group's
+-- opacity animates. No native object lookup or interaction happens here.
+local lineVertices={
+    arrow={{-8,38},{8,38},{8,2},{25,2},{0,-30},{-25,2},{-8,2},{-8,38}},
+    triangle={{0,43},{-43,-33},{43,-33},{0,43}},
+    circle={},
+}
+for i=0,48 do
+    local a=i*math.pi/24
+    lineVertices.circle[#lineVertices.circle+1]={43*math.cos(a),43*math.sin(a)}
+end
+local function lineCapable(owner)
+    if not ownedObject(owner) or not ownVisualWritable(owner) then return false end
+    local ok,fn=pcall(function()return owner.CreateLine end)
+    return ok and ordinary(fn) and type(fn)=="function"
+end
+local function lineGroup(frame,slot)
+    local f=frame[slot]
+    if not ownedObject(f) then f=ownFrame(frame);frame[slot]=f end
+    if not ownedObject(f) or not ownVisualWritable(f) or method(f,"GetParent")~=frame then return end
+    if not ownedWrite(f,"SetSize",100,100) or not ownedWrite(f,"EnableMouse",false)
+        or not anchor(f,"CENTER",frame,"CENTER",0,0) or not ownedWrite(f,"Show")
+        or method(f,"IsShown")~=true then return end
+    return f
+end
+local function lineEndpoint(line,key,group,v)
+    local ok,getter=pcall(function()return line[key]end)
+    if not ok or not ordinary(getter) then return false end
+    if getter==nil then return true end -- older ordinary adapter
+    if type(getter)~="function" then return false end
+    local received,point,parent,x,y=pcall(getter,line)
+    return received and ordinary(point) and ordinary(parent) and point=="CENTER"
+        and rawequal(parent,group) and close(x,v[1]) and close(y,v[2])
+end
+local function lineStroke(group,pool,index,layer,a,b,width)
+    local line=pool[index]
+    if not ownedObject(line) then line=ownCreate(group,"CreateLine",nil,layer);pool[index]=line end
+    if not ownedObject(line) or not ownVisualWritable(line) or method(line,"GetParent")~=group then return end
+    if not ownedWrite(line,"SetStartPoint","CENTER",group,a[1],a[2])
+        or not ownedWrite(line,"SetEndPoint","CENTER",group,b[1],b[2])
+        or not ownedWrite(line,"SetThickness",width)
+        or not lineEndpoint(line,"GetStartPoint",group,a) or not lineEndpoint(line,"GetEndPoint",group,b)
+        or not ownedWrite(line,"Show") or method(line,"IsShown")~=true then return end
+    local ok,getter=pcall(function()return line.GetThickness end)
+    if not ok or not ordinary(getter) or getter~=nil and (type(getter)~="function" or not close(read(getter,line),width)) then return end
+    return line
+end
+local function lineColor(lines,r,g,b,a)
+    local success=true
+    for _,line in ipairs(lines) do
+        if not ownVisualWritable(line) or not ownedWrite(line,"SetColorTexture",r,g,b,a) then success=false end
+    end
+    return success
+end
+paintLines=function(frame,key)
+    if not ownedObject(frame) or frame.renderer~="native-lines" then return false end
+    local r,g,b=AT.GetGathererColor(key)
+    local prior=frame.lineColor
+    if prior and prior[1]==r and prior[2]==g and prior[3]==b and not frame.tintPending then return true end
+    local t=clock()
+    if frame.lineTintRetry and not retryDue(frame.lineTintRetry,t) then return false end
+    local core=lineColor(frame.lineStrokes or {},r,g,b,1)
+    local wide=lineColor(frame.lineWide or {},r,g,b,.16)
+    local soft=lineColor(frame.lineSoft or {},r,g,b,.30)
+    frame.lineColor={r,g,b};frame.tintKey=key
+    frame.tintPending=not (core and (frame.lineGlowUnavailable or wide and soft))
+    frame.lineTintRetry=frame.tintPending and {failed=true,at=t} or nil
+    return core
+end
+lineArtReady=function(frame,key)
+    return ownedObject(frame) and frame.lineReady==true and frame.lineKey==key
+        and ownedObject(frame.lineCore) and method(frame.lineCore,"GetParent")==frame
+        and method(frame.lineCore,"IsShown")==true
+end
+prepareLines=function(frame,key)
+    if lineArtReady(frame,key) then return true end
+    if not lineCapable(frame) then return false end
+    local t=clock()
+    if frame.lineRetry and not retryDue(frame.lineRetry,t) then return false end
+    frame.lineRetry={failed=true,at=t}
+    frame.lineReady=nil;frame.renderer="native-lines";frame.lineKey=key;frame.lineFailure="layout"
+    if not ownedWrite(frame,"Hide") or not ownedWrite(frame,"SetSize",100,100)
+        or not ownedWrite(frame,"EnableMouse",false) then return false end
+    local glow=lineGroup(frame,"lineGlow")
+    local core=lineGroup(frame,"lineCore")
+    if not core then return false end
+    frame.glow=glow
+    if glow then
+        local level=method(glow,"GetFrameLevel")
+        if type(level)=="number" then ownedWrite(core,"SetFrameLevel",level+1) end
+    end
+    frame.lineStrokes=frame.lineStrokes or {}
+    frame.lineWide=frame.lineWide or {}
+    frame.lineSoft=frame.lineSoft or {}
+    local points=lineVertices[key]
+    local completeGlow=glow~=nil
+    frame.lineFailure="core"
+    for i=1,#points-1 do
+        if not lineStroke(core,frame.lineStrokes,i,"OVERLAY",points[i],points[i+1],3) then return false end
+        if glow then
+            if not lineStroke(glow,frame.lineWide,i,"BACKGROUND",points[i],points[i+1],15)
+                or not lineStroke(glow,frame.lineSoft,i,"ARTWORK",points[i],points[i+1],8) then completeGlow=false end
+        end
+    end
+    frame.lineGlowUnavailable=not completeGlow
+    if glow and not completeGlow then ownedWrite(glow,"Hide") end
+    frame.lineColor=nil;frame.lineTintRetry=nil
+    if not paintLines(frame,key) then return false end
+    if completeGlow then setGlow(frame,.88,clock()) end
+    frame.lineReady=true;frame.lineFailure=nil;frame.lineRetry=nil
+    return lineArtReady(frame,key)
+end
+-- The failed custom layer stays hidden in its own draft. Never coerce a
+-- denied texture, reparent a native object, or create replacement art on
+-- every refresh. A legal native-line renderer is a separate pooled surface.
+local function selectArt(owner,pool,key)
+    local f=pool[key]
+    if not ownedObject(f) then f=ownFrame(owner);pool[key]=f end
+    if not f then return end
+    if f.renderer=="native-lines" then if prepareLines(f,key) then return f end;return end
+    if prepareArt(f,key) then return f end
+    if not lineCapable(owner) or not ownVisualWritable(f) or method(f,"GetParent")~=owner
+        or not ownedWrite(f,"Hide") or method(f,"IsShown")~=false then return end
+    owner.failedAtlas=owner.failedAtlas or {}
+    owner.failedAtlas[key]=f
+    local fallback=ownFrame(owner)
+    if not fallback then return end
+    fallback.renderer="native-lines";pool[key]=fallback
+    if prepareLines(fallback,key) then return fallback end
+    if ownVisualWritable(fallback) then ownedWrite(fallback,"Hide") end
+end
 local sampleDrafts=setmetatable({},{__mode="k"})
 local function makeArt(owner,key)
     if not ownedObject(owner) then return nil end
     local drafts=sampleDrafts[owner]
     if not drafts then drafts={};sampleDrafts[owner]=drafts end
-    local f=drafts[key]
-    if not ownedObject(f) then f=ownFrame(owner);drafts[key]=f end
-    if not f or not prepareArt(f,key) or not ownedWrite(f,"Show") then ownedWrite(f,"Hide");return nil end
+    local f=selectArt(owner,drafts,key)
+    if not f or not ownedWrite(f,"Show") then ownedWrite(f,"Hide");return nil end
     return f
 end
 local function displayArt(owner,key,scale)
     owner.art=owner.art or {}
-    if not ownedObject(owner.art[key]) then owner.art[key]=ownFrame(owner) end
-    local f=owner.art[key]
-    if not f or not prepareArt(f,key) then return nil end
+    local f=selectArt(owner,owner.art,key)
+    if not f then return nil end
     for k,v in pairs(owner.art) do
         local wanted=k==key
         if not ownedWrite(v,"SetShown",wanted) or method(v,"IsShown")~=wanted then return nil end
@@ -1893,10 +2095,15 @@ local function show(unit,p,blocked,forceScreen)
     if deep then m.visualAuditDone=true;m.visualAuditAt=t end
     if not repairVisual(m,"artFrame",art,m,0,0,deep,1,size/100,false,t) then hide();return end
     if not screen and key~="arrow" and not repairVisual(m,"root",m,p,0,offset,deep,nil,nil,false,t) then hide();return end
-    if not repairLayer(art,"core",deep,t) then hide();return end
-    -- A temporarily unavailable cosmetic layer must not veto the core.
-    art.glowUnavailable=not repairLayer(art,"glow",deep,t)
-    repairLayer(art,"highlight",deep,t)
+    if art.renderer=="native-lines" then
+        if not repairVisual(art,"lineCore",art.lineCore,art,0,0,deep,1,nil,true,t) then hide();return end
+        art.glowUnavailable=art.lineGlowUnavailable or not repairVisual(art,"lineGlow",art.lineGlow,art,0,0,deep,nil,nil,true,t)
+    else
+        if not repairLayer(art,"core",deep,t) then hide();return end
+        -- A temporarily unavailable cosmetic layer must not veto the core.
+        art.glowUnavailable=not repairLayer(art,"glow",deep,t)
+        repairLayer(art,"highlight",deep,t)
+    end
     if screen then
         local t=read(GetTime)
         if not combatPosition(m,p,key,size,offset,type(t)=="number" and t or nil) then hide();return end
@@ -1917,10 +2124,12 @@ local function show(unit,p,blocked,forceScreen)
         or method(m,"IsVisible")~=true or method(m.art[key],"IsVisible")~=true then failed();return end
 end
 local function evaluate()
+    markerStage="inactive"
     if not enabled() or not inWorld or sessionPaused or lueurLoaded() or isGamepad() then hide();return end
     local combat=read(InCombatLockdown)
     if type(combat)~="boolean" or not started and not combat then hide();return end
     if not hasGatheringInterest() then
+        markerStage="no-enabled-category"
         -- No possible marker category. Keep the opt-in native settings
         -- lease unchanged, but do not probe cursors or walk visible NPCs
         -- until the player learns a profession or enables another category.
@@ -1938,9 +2147,10 @@ local function evaluate()
     if not interestActive then interestActive=true;seedVisibleObjects() end
     reconcilePending(false)
     local u,p,k,blocked,resolution=resolve()
-    if not u or not k then hide();return end
+    if not u or not k then markerStage="no-eligible-native-object";hide();return end
+    markerStage="eligible-object-render-pending"
     show(u,p,blocked)
-    if activePlate then activeResolution=resolution end
+    if activePlate then activeResolution=resolution;markerStage="marker-visible" end
 end
 local function tick(_,dt)
     local beforeCensus,advanced=censusGeneration,false
@@ -2110,8 +2320,24 @@ function AT.RefreshGatherer(reset)
         if rearmed and initialRetry and not activePlate then recoverNative();evaluate() end
     end
 end
+local function ownArtDiagnostic(owner,key)
+    if not ownedObject(owner) then return "not-created" end
+    local f=owner.art and owner.art[key]
+    if not ownedObject(f) then return "not-created" end
+    local function state(v) if not ordinary(v)then return "unreadable" elseif v==true then return "yes" elseif v==false then return "no" else return "unknown" end end
+    local old=owner.failedAtlas and owner.failedAtlas[key]
+    local stage=ownedObject(old) and old.atlasFailure or f.atlasFailure or f.lineFailure or "ready"
+    return (f.renderer or "unready").."/"..stage.." shown="..state(method(f,"IsShown")).." visible="..state(method(f,"IsVisible"))
+end
+local function gathererDiagnostic()
+    local key=AT.GetGathererStyle()
+    local msg=("NQT Gatherer %s %dpx offset %d; preview=%s; HUD=%s (%s)"):format(key,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),
+        ownArtDiagnostic(livePreview,key),markerStage,ownArtDiagnostic((activeMode=="combat" or activeMode=="screen") and combatMarker or marker or combatMarker,key))
+    if AT.Say then AT.Say(msg) elseif print then print(msg) end
+end
 function AT.InitGatherer()
     if watch then return end
+    if type(SlashCmdList)=="table" then SLASH_NQTGATHERDIAG1="/nqtgatherdiag";SlashCmdList.NQTGATHERDIAG=gathererDiagnostic end
     watch=CreateFrame("Frame")
     watch:SetScript("OnEvent",function(_,event,unit)
         -- The soft-interact event carries restricted GUIDs: ignore them.

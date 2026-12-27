@@ -906,7 +906,7 @@ local function buildPanel()
         "Use class-colored friendly player names. In dungeons and raids, use WoW’s native options when supported; the custom name size only applies outdoors.")
     option(nameplates, "friendlyBars", "Friendly Bars", -155,
         "Use a slim, class-colored health bar above friendly player characters. Enable Friendly Names as well to show both.")
-    local function sizeSlider(key,caption,y,minimum,maximum,step,fallback,suffix,help,refresh,x,width,page,card)
+    local function sizeSlider(key,caption,y,minimum,maximum,step,fallback,suffix,help,refresh,x,width,page,card,normalize)
         page=page or nameplates
         x,width=x or 300,width or 220
         -- The Character cards are child frames: their backdrops render above regions owned by the page.
@@ -932,11 +932,11 @@ local function buildPanel()
         slider:SetMinMaxValues(minimum,maximum);slider:SetValueStep(step)
         if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
         local function formatValue(v) value:SetText(caption..": "..math.floor(v+.5)..suffix) end
-        local start=math.min(maximum,math.max(minimum,tonumber(AT.db[key]) or fallback))
+        local start=normalize and normalize(AT.db[key]) or math.min(maximum,math.max(minimum,tonumber(AT.db[key]) or fallback))
         slider:SetValue(start);formatValue(start)
         AT.AttachSettingsTooltip(slider, caption, help)
         slider:SetScript("OnValueChanged",function(_,v)
-            v=math.floor(v+.5)
+            v=normalize and normalize(v) or math.floor(v+.5)
             formatValue(v)
             if AT.db[key]==v then return end
             AT.db[key]=v
@@ -999,6 +999,9 @@ local function buildPanel()
     sizeSlider("vendorIconSize","Vendor icon",-10,16,64,1,34," px","Change the size of the service icons above vendors and trainers.",AT.RefreshVendorIconSizes,300,220)
     sizeSlider("friendlyNPCNameSize","NPC Name Scale",-59,7,24,1,10," pt",
         "Set the fixed size of friendly NPC names and subtitles.",AT.RefreshCompactNPCNames,300,220)
+    sizeSlider("friendlyNPCNameHeight","NPC Name Height",-59,-60,60,1,0," px",
+        "Move NQT-rendered friendly NPC names and subtitles (Vendor Icons enabled). Negative lowers, positive raises, and 0 restores the original position. Unsupported native captions, quest and service icons stay in place.",
+        AT.RefreshFriendlyNPCNameHeight,19,220,nameplates,nil,AT.NormalizeFriendlyNPCNameHeight)
     sizeSlider("friendlyNameSize","Name size",-107,0,26,1,16," pt","Set the size of friendly player names. Set it to 0 to hide the names without turning off Friendly Names or Friendly Bars.")
     sizeSlider("friendlyBarWidth","Bar width",-153,32,160,1,64," px","Change how wide friendly player health bars are.")
     sizeSlider("friendlyBarHeight","Bar height",-194,4,26,1,9," px","Change the thickness of friendly player health bars.")

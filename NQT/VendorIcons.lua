@@ -194,6 +194,9 @@ local function compactActive()
 end
 local overlays,epochs={},{}
 local nameEntries,compactLabels,freeLabels,mutedStock={},{},{},{}
+-- Only NQT-owned captions are shifted. Service and raid artwork anchored
+-- to them compensates this exact ordinary offset, not native geometry.
+local captionHeight=setmetatable({},{__mode="k"})
 -- Exact current native NPC health/level leases are independent of the
 -- compact caption's font, text geometry and optional vendor classification.
 local npcHealth={leases=setmetatable({},{__mode="k"}),hooks=setmetatable({},{__mode="k"}),
@@ -963,6 +966,9 @@ end
 local function number(v,low,high,default)
     if not plain(v) or type(v)~="number" or v~=v or v==math.huge or v==-math.huge then return default end
     return math.max(low,math.min(high,math.floor(v+.5)))
+end
+local function npcNameHeight()
+    return number(AT.db and AT.db.friendlyNPCNameHeight,-60,60,0)
 end
 local questMarkers
 -- Asset names from Blizzard's current cursor/quest art paths (community
@@ -2697,7 +2703,8 @@ local function retireCompact(label,row)
     row.frame:Hide()
     if row.marker then row.marker:Hide() end
     row.text:ClearAllPoints()
-    row.colorSource,row.restoreOwner,row.restorePending,row.restoreAt=nil,nil,nil,nil
+    captionHeight[row.text]=nil
+    row.colorSource,row.restoreOwner,row.restorePending,row.restoreAt,row.heightRetry=nil,nil,nil,nil,nil
     freeLabels[#freeLabels+1]=row
     compactLabels[label]=nil
 end
@@ -2891,6 +2898,16 @@ local function captionPoint(region,edge,relative,relativeEdge,x,y)
         and captionWrite(region,"SetPoint",edge,relative,relativeEdge,x,y)
         and captionPointMatches(region,edge,relative,relativeEdge,x,y)
 end
+-- If an owned caption rejects only a new height, retain its prior
+-- drawable position and retry at the existing bounded metadata cadence.
+-- A different setting or ordinary anchor change is immediately eligible.
+local function mayTryCaptionHeight(row,wanted)
+    local retry=row.heightRetry
+    if not retry or retry.wanted~=wanted then return true end
+    local now=safe(GetTime)
+    return type(now)=="number" and now==now and now>=0 and now<math.huge
+        and (type(retry.at)~="number" or now<retry.at or now-retry.at>=.5)
+end
 local function captionFont(region,path,points,flags)
     local setter,write=captionMember(region,"SetFont")
     local getter,read=captionMember(region,"GetFont")
@@ -2960,7 +2977,8 @@ function npcHealth.protectedCaptionParts(plate,stock,token,guid)
     end
     return label,bar
 end
-local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,guid,protectedRoot)
+local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,guid,protectedRoot,height)
+    height=height or 0
     if not UIParent or not label or not (above or anchor or underBar or x and y) or not compactWritable(label)
         or type(label.SetAlpha)~="function" then return end
     local caption=safe(label.GetText,label)
@@ -3012,29 +3030,43 @@ local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,gu
             if row.text.SetJustifyH then row.text:SetJustifyH("CENTER") end
         end
         if row.marker then row.marker:Hide() end
-        row.x,row.y,row.above,row.anchor,row.underBar=nil,nil,nil,nil,nil
+        row.x,row.y,row.above,row.anchor,row.underBar,row.height=nil,nil,nil,nil,nil,nil
+        row.heightRetry=nil
     end
-    if row.x~=x or row.y~=y or row.above~=above or row.anchor~=anchor or row.underBar~=underBar then
-        local anchored
-        if above then
-            anchored=captionPoint(row.text,"TOP",above,"BOTTOM",0,-3)
-        elseif underBar then
-            -- The lower edge of the hidden bar is closer to the NPC's
-            -- head. Text extends down from it and stays clear of ! and ?.
-            anchored=captionPoint(row.text,"TOP",underBar,"BOTTOM",0,-5)
-        elseif anchor then
-            anchored=captionPoint(row.text,"CENTER",anchor,"CENTER",0,0)
-        else
-            anchored=captionPoint(row.text,"CENTER",UIParent,"BOTTOMLEFT",x,y)
+    local requestedHeight=height
+    local sameBase=row.x==x and row.y==y and row.above==above and row.anchor==anchor and row.underBar==underBar
+    if sameBase and row.height~=nil and row.height~=height and not mayTryCaptionHeight(row,height) then height=row.height end
+    if not sameBase or row.height~=height then
+        local function place(offset)
+            if above then return captionPoint(row.text,"TOP",above,"BOTTOM",0,-3) end
+            if underBar then
+                -- The lower edge of the hidden bar is closer to the NPC's
+                -- head. Text extends down from it and stays clear of ! and ?.
+                return captionPoint(row.text,"TOP",underBar,"BOTTOM",0,-5+offset)
+            end
+            if anchor then return captionPoint(row.text,"CENTER",anchor,"CENTER",0,offset) end
+            return captionPoint(row.text,"CENTER",UIParent,"BOTTOMLEFT",x,y+offset)
+        end
+        local anchored=place(height)
+        -- Height-only refusal is not permission to jump to the legacy
+        -- different native anchor (which would move other owned markers).
+        -- Restore exactly the previously accepted own geometry instead.
+        if not anchored and sameBase and row.height~=nil and row.height~=height
+            and compactLabels[label]==row and captionOwned(row) and place(row.height) then
+            row.heightRetry={wanted=requestedHeight,at=safe(GetTime)}
+            height=row.height;anchored=true
         end
         if not anchored then
-            row.x,row.y,row.above,row.anchor,row.underBar=nil,nil,nil,nil,nil
+            row.x,row.y,row.above,row.anchor,row.underBar,row.height=nil,nil,nil,nil,nil,nil
+            row.heightRetry=nil;captionHeight[row.text]=nil
             row.frame:Hide()
             if not compactLabels[label] then freeLabels[#freeLabels+1]=row end
             return
         end
-        row.x,row.y,row.above,row.anchor,row.underBar=x,y,above,anchor,underBar
+        row.x,row.y,row.above,row.anchor,row.underBar,row.height=x,y,above,anchor,underBar,height
+        captionHeight[row.text]=height
     end
+    if height==requestedHeight then row.heightRetry=nil end
     if row.points~=points or row.path~=path or row.flags~=flags then
         if not captionFont(row.text,path,points,flags) then
             row.frame:Hide();row.points,row.path,row.flags=nil,nil,nil
@@ -3075,7 +3107,7 @@ local function drawCompact(label,points,x,y,above,anchor,underBar,token,plate,gu
             or type(point)~="function" or type(count)~="function" or safe(count,row.text)~=1
             or not visible or type(alpha)~="number" or alpha<=0 or alpha>1
             or safe(npcHealth.read(row.text,"GetText"),row.text)~=caption
-            or not captionPointMatches(row.text,"TOP",bar,"BOTTOM",0,-5) then
+            or not captionPointMatches(row.text,"TOP",bar,"BOTTOM",0,-5+height) then
             row.frame:Hide();if not compactLabels[label] then freeLabels[#freeLabels+1]=row end;return
         end
         local owner={token=token,plate=plate,guid=guid,wanted=clean(caption),protectedRoot=true,stock=stock,clear=clear.method,clearReceipt=clear}
@@ -3208,14 +3240,15 @@ local function syncNPCRaidMarker(row,token,plate,seen,caption)
     -- Anchor to the visible name's top center, not a Blizzard frame
     -- whose side offset/anchor permissions change in the close layout.
     local anchor=caption or plate
-    if row.markerAnchor~=anchor or row.markerPlate~=plate then
+    local height=captionHeight[anchor] or 0
+    if row.markerAnchor~=anchor or row.markerPlate~=plate or row.markerHeight~=height then
         row.marker:ClearAllPoints()
-        local ok,result=pcall(row.marker.SetPoint,row.marker,"BOTTOM",anchor,"TOP",0,4)
+        local ok,result=pcall(row.marker.SetPoint,row.marker,"BOTTOM",anchor,"TOP",0,4-height)
         if not ok or result==false then
-            row.markerAnchor,row.markerPlate=nil,nil
+            row.markerAnchor,row.markerPlate,row.markerHeight=nil,nil,nil
             return clearMarker()
         end
-        row.markerAnchor,row.markerPlate=anchor,plate
+        row.markerAnchor,row.markerPlate,row.markerHeight=anchor,plate,height
     end
     local size=44
     if size~=row.markerSize then row.marker:SetSize(size,size);row.markerSize=size end
@@ -3276,13 +3309,19 @@ function npcHealth.retirePlate(plate,receipt)
     local entry=nameEntries[receipt.token]
     if not entry or entry.plate~=plate or entry.guid~=receipt.guid then return end
     local fallback=captionFallback[plate]
-    if fallback then fallback.frame:Hide() end
+    if fallback then
+        fallback.frame:Hide()
+        if fallback.heightRetry or fallback.height and fallback.height~=0 then
+            fallback.heightRetry,fallback.height=nil,nil;captionHeight[fallback.text]=nil
+        end
+    end
     local own=independentRaid[plate]
     if own and own.marker then own.marker:Hide() end
     -- Only NQT-owned vendor/caption art and retries, no native frame write.
     clear(receipt.token)
 end
-local function drawFallbackCaption(plate,caption,size,bar)
+local function drawFallbackCaption(plate,caption,size,bar,height)
+    height=height or 0
     if not UIParent or caption=="" then return end
     local item=captionFallback[plate]
     if not item then
@@ -3295,12 +3334,27 @@ local function drawFallbackCaption(plate,caption,size,bar)
         captionFallback[plate]=item
     end
     local anchor=bar or plate
-    if item.anchor~=anchor then
-        if not captionPoint(item.text,"TOP",anchor,"BOTTOM",0,bar and -5 or 1) then
-            item.anchor=nil;item.frame:Hide();return
+    local requestedHeight=height
+    local sameBase=item.anchor==anchor and item.caption==caption
+    if sameBase and item.height~=nil and item.height~=height and not mayTryCaptionHeight(item,height) then height=item.height end
+    if item.anchor~=anchor or item.height~=height then
+        local function place(offset)
+            return captionPoint(item.text,"TOP",anchor,"BOTTOM",0,(bar and -5 or 1)+offset)
         end
-        item.anchor=anchor
+        local anchored=place(height)
+        if not anchored and sameBase and item.height~=nil and item.height~=height
+            and captionOwned(item) and place(item.height) then
+            item.heightRetry={wanted=requestedHeight,at=safe(GetTime)}
+            height=item.height;anchored=true
+        end
+        if not anchored then
+            item.anchor,item.height,item.heightRetry=nil,nil,nil
+            captionHeight[item.text]=nil;item.frame:Hide();return
+        end
+        item.anchor,item.height=anchor,height
+        captionHeight[item.text]=height
     end
+    if height==requestedHeight then item.heightRetry=nil end
     if item.size~=size then
         if not captionFont(item.text,STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF",size,"OUTLINE") then
             item.size=nil;item.frame:Hide();return
@@ -3358,6 +3412,7 @@ local function syncCompactNames()
     end
     if compactActive() then
         local size=number(AT.db.friendlyNPCNameSize,7,24,10)
+        local height=npcNameHeight()
         local get=C_CVar and C_CVar.GetCVar or GetCVar
         local backupCaptions=replaceWorldCaptions()
             and (safe(get,"UnitNameFriendlySpecialNPCName")=="0" or safe(get,"UnitNameInteractiveNPC")=="0")
@@ -3385,12 +3440,12 @@ local function syncCompactNames()
                 local currentGUID=safe(UnitGUID,token)
                 local label,bar=npcHealth.protectedCaptionParts(e.plate,stock,token,currentGUID)
                 if label and bar then
-                    local drawn=drawCompact(label,size,nil,nil,nil,nil,bar,token,e.plate,currentGUID,true)
+                    local drawn=drawCompact(label,size,nil,nil,nil,nil,bar,token,e.plate,currentGUID,true,height)
                     if drawn then
                         e.lastName=label;e.guid=currentGUID
                         seen[label],ownedNames[label]=true,true
                         local refs=compactRefs(e.plate)
-                        if refs then e.fastCompact={guid=currentGUID,name=label,friendly=true,size=size,refs=refs,protectedRoot=true} end
+                        if refs then e.fastCompact={guid=currentGUID,name=label,friendly=true,size=size,height=compactLabels[label].height or 0,heightSetting=height,refs=refs,protectedRoot=true} end
                     end
                 end
             elseif editable and safe(C_NamePlate.GetNamePlateForUnit,token)==e.plate
@@ -3408,6 +3463,7 @@ local function syncCompactNames()
                 if type(guid)=="string" then e.guid=guid end
                 local candidates={}
                 local exactHealth=friendly and exactHealthByToken[token]
+                local shifted=height~=0 and npcHealth.npc(token,e.plate,guid) and height or 0
                 local bar=friendly and stockHealthRegions(e.plate) or nil
                 local raidRow,raidCaption
                 local name=stockNameRegion(e,candidates,true)
@@ -3427,9 +3483,9 @@ local function syncCompactNames()
                     local anchor=not bar and not x and name or nil
                     -- A previously muted alternate can become Plater's active label.
                     if mutedStock[name] then releaseDuplicate(name) end
-                    local drawn=drawCompact(name,size,x,y,nil,anchor,bar,token,e.plate,guid)
+                    local drawn=drawCompact(name,size,x,y,nil,anchor,bar,token,e.plate,guid,nil,shifted)
                     if not drawn and bar then
-                        drawn=drawCompact(name,size,nil,nil,nil,name,nil,token,e.plate,guid)
+                        drawn=drawCompact(name,size,nil,nil,nil,name,nil,token,e.plate,guid,nil,shifted)
                     end
                     if drawn then
                         seen[name],ownedNames[name]=true,true
@@ -3451,7 +3507,7 @@ local function syncCompactNames()
                         -- updates screen-root movement every old cadence.
                         local refs=compactRefs(e.plate)
                         if type(guid)=="string" and refs then
-                            e.fastCompact={guid=guid,name=name,title=drawnTitle,friendly=friendly,size=size,refs=refs}
+                            e.fastCompact={guid=guid,name=name,title=drawnTitle,friendly=friendly,size=size,height=compactLabels[name].height or 0,heightSetting=height,refs=refs}
                         end
                         -- Suppress only NPC health artwork, never the plate
                         -- itself (which also owns quest marks and interaction).
@@ -3473,7 +3529,7 @@ local function syncCompactNames()
                                 and safe(raw.IsVisible,raw)~=false and safe(raw.GetAlpha,raw)~=0
                                 and clean(safe(raw.GetText,raw))~=clean(actual) then canFallback=false end
                         end
-                        if canFallback and actual==e.labelName then raidCaption=drawFallbackCaption(e.plate,actual,size,bar) end
+                        if canFallback and actual==e.labelName then raidCaption=drawFallbackCaption(e.plate,actual,size,bar,shifted) end
                         if raidCaption then
                             captionSeen[e.plate]=true
                             -- The fallback caption owns the same friendly NPC artwork.
@@ -3492,7 +3548,14 @@ local function syncCompactNames()
         end
     end
     npcHealth.finish(healthSeen)
-    for plate,row in pairs(captionFallback) do if not captionSeen[plate] then row.frame:Hide() end end
+    for plate,row in pairs(captionFallback) do
+        if not captionSeen[plate] then
+            row.frame:Hide()
+            if row.heightRetry or row.height and row.height~=0 then
+                row.heightRetry,row.height=nil,nil;captionHeight[row.text]=nil
+            end
+        end
+    end
     for plate,row in pairs(independentRaid) do
         if not raidSeen[plate] and row.marker then row.marker:Hide() end
     end
@@ -3521,6 +3584,7 @@ local function fastCompactNames()
         or now<lastCompactAudit or now-lastCompactAudit>=.18
         or not compactActive() or safe(InCombatLockdown)~=false or not npcHealth.stable() then return false end
     local size=number(AT.db.friendlyNPCNameSize,7,24,10)
+    local height=npcNameHeight()
     local seen={}
     for _,row in pairs(captionFallback)do
         if safe(row.frame.IsShown,row.frame)==true then return false end
@@ -3544,7 +3608,7 @@ local function fastCompactNames()
             local x,y=screenCenter(label)
             if not x then return false end
             if row.x~=x or row.y~=y then
-                if not captionPoint(row.text,"CENTER",UIParent,"BOTTOMLEFT",x,y) then
+                if not captionPoint(row.text,"CENTER",UIParent,"BOTTOMLEFT",x,y+(row.height or 0)) then
                     row.x,row.y=nil,nil;return false
                 end
                 row.x,row.y=x,y
@@ -3555,7 +3619,7 @@ local function fastCompactNames()
     end
     for token,e in pairs(nameEntries)do
         local state=e.fastCompact
-        if not state or state.size~=size
+        if not state or state.size~=size or state.heightSetting~=height
             or state.protectedRoot and not npcHealth.rootRead(e.plate)
             or safe(C_NamePlate.GetNamePlateForUnit,token,false)~=e.plate
             or stockBindingState(e.plate,token)~=true
@@ -3579,7 +3643,8 @@ local function fastCompactNames()
         local reaction=attack==nil and safe(UnitReaction,token,"player")
         local friendly=attack==false or attack==0 or type(reaction)=="number" and reaction>=5
             or attack==nil and safe(UnitIsFriend,"player",token)==true
-        if (not not friendly)~=(not not state.friendly) then return false end
+        if (not not friendly)~=(not not state.friendly) or state.height~=0
+            and (attack~=false or safe(UnitIsFriend,"player",token)~=true) then return false end
         if type(GetRaidTargetIndex)=="function" then
             local ok,index=pcall(GetRaidTargetIndex,token)
             if not ok or not plain(index) or index~=nil and index~=0 then return false end
@@ -3624,7 +3689,8 @@ local function paint(entry,beside,label,marked)
     local flightSize=math.floor(size*1.14+.5)
     local span=size
     for i=1,n do if roles[i]=="flight" then span=flightSize;break end end
-    entry.beside,entry.nameRegion,entry.marked=beside,label,marked
+    local height=captionHeight[label] or 0
+    entry.beside,entry.nameRegion,entry.marked,entry.nameHeight=beside,label,marked,height
     -- Some stock nameplates draw their name in the client, with no Lua
     -- region. Move only our icons aside with a conservative width estimate.
     local inset=math.max(30,#entry.labelName*5)
@@ -3645,11 +3711,11 @@ local function paint(entry,beside,label,marked)
                 placed=pointAccepted(c.border,"RIGHT",f,"CENTER",x,-18)
             elseif marked then
                 local x=-6-(n-i)*(span+6)
-                placed=label and pointAccepted(c.border,"RIGHT",label,"LEFT",x,0)
+                placed=label and pointAccepted(c.border,"RIGHT",label,"LEFT",x,-height)
                 if not placed then placed=pointAccepted(c.border,"RIGHT",f,"CENTER",x-inset,-28) end
             else
                 local x=(i-(n+1)/2)*(span+6)
-                placed=label and pointAccepted(c.border,"BOTTOM",label,"TOP",x,4)
+                placed=label and pointAccepted(c.border,"BOTTOM",label,"TOP",x,4-height)
                 if not placed then placed=pointAccepted(c.border,"BOTTOM",f,"TOP",x,4) end
             end
             if not c.anchored then c.anchored=pointAccepted(c.icon,"CENTER",c.border) end
@@ -3976,7 +4042,7 @@ local function reconcileVendorOverlays(force)
             if anchored then
                 local beside=questMarkerState(entry)
                 local label,marked=vendorNameAnchor(entry)
-                if force or recovered or entry.paintPending or beside~=entry.beside or label~=entry.nameRegion or marked~=entry.marked then
+                if force or recovered or entry.paintPending or beside~=entry.beside or label~=entry.nameRegion or marked~=entry.marked or entry.nameHeight~=(captionHeight[label] or 0) then
                     paint(entry,beside,label,marked)
                 end
             end
@@ -3991,6 +4057,10 @@ end
 function AT.RefreshVendorIconSizes()
     if not active() then return end
     reconcileVendorOverlays(true)
+end
+function AT.RefreshFriendlyNPCNameHeight()
+    syncCompactNames()
+    if active() then reconcileVendorOverlays(true) end
 end
 -- The public native API returns a table, not a dense-array contract.
 -- Blizzard's own driver enumerates it with pairs. Bound one explicit
