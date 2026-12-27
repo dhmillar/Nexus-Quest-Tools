@@ -3279,14 +3279,16 @@ end
 -- native proximity cannot be measured. Keep only the existing signed
 -- layered ink, independently of planner publication, until the exact
 -- ordinary rank/quest/target/body proof returns or truly changes.
-function AT.CaptureLayeredNearbyOwnerGapInk(path,quest,source,goal,owner,unmeasured)
+function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCurrent)
     local ctx=path and path.caveContext
     local g=path and path.caveGeometry
     local pose=path and path.caveProgress
-    if not (source=="nearby" and type(owner)=="function" and type(unmeasured)=="function"
+    local pin=source=="waypoint" and quest==-1
+    if not ((pin or source=="selected" or source=="nearby" or source=="watched" or source=="hud" or source=="order")
+        and type(owner)=="function" and type(ownerCurrent)=="function"
         and ctx and g and pose and done==ctx and not active and not ctx.cancelled
         and ctx.cached==path and ctx.quest==quest and ctx.source==source
-        and ctx.snapshot and ctx.snapshot.phase=="objective" and ctx.snapshot.chart==ctx.raw
+        and ctx.snapshot and ctx.snapshot.phase==(pin and "pin" or "objective") and ctx.snapshot.chart==ctx.raw
         and ctx.snapshot.map==ctx.map and ctx.raw==ctx.map and pointOK(goal) and goal.map==ctx.map
         and ctx.selected and ctx.selected.map==goal.map and ctx.selected.x==goal.x and ctx.selected.y==goal.y
         and not (ctx.ordinary or ctx.generic or ctx.transitKey or ctx.approach or ctx.eventTerminal or ctx.eventKillScope
@@ -3299,17 +3301,36 @@ function AT.CaptureLayeredNearbyOwnerGapInk(path,quest,source,goal,owner,unmeasu
     local log,maps=ctx.log,ctx.maps
     local map,u,v=goal.map,goal.x,goal.y
     local general,scoped,held=ctx.nativeRead,ctx.nativeScoped,ctx.questHeldReader
+    local pinEpoch,hasPin,rawPin=AT.GetSignedOverviewPinEpoch,ctx.hasPin,ctx.waypointRead
+    local pinNative=pin and exactNative(ctx)
+    if pin and not (pinNative and pinNative.evidence=="native-pin" and pinNative.map==map and pinNative.x==u and pinNative.y==v
+        and ctx.pinOwner and finite(ctx.pinEpoch) and type(pinEpoch)=="function" and type(hasPin)=="function" and type(rawPin)=="function") then return end
     -- The selected signed endpoint was actually the same native marker
     -- at publication. A broader DB-only approximation gives no receipt.
     local function marker()
+        if pin then
+            if AT.GetSignedOverviewPinEpoch~=pinEpoch or maps.HasUserWaypoint~=hasPin or maps.GetUserWaypoint~=rawPin
+                or call(hasPin)~=true then return end
+            local owner,epoch=call(pinEpoch)
+            local ok,p=pcall(rawPin)
+            if not (clean(owner) and rawequal(owner,ctx.pinOwner) and finite(epoch) and epoch==ctx.pinEpoch
+                and ok and clean(p) and type(p)=="table" and finite(p.uiMapID) and p.uiMapID==map
+                and clean(p.position) and p.position) then return end
+            local x,y=call(p.position.GetXY,p.position)
+            local owner2,epoch2=call(pinEpoch)
+            if finite(x) and finite(y) and x==u and y==v and clean(owner2) and rawequal(owner2,owner)
+                and finite(epoch2) and epoch2==epoch and call(hasPin)==true then return "current" end
+            return
+        end
         local ok,m,x,y=pcall(general,quest)
         local read,a,b=pcall(scoped,quest,map)
         if not (ok and read and clean(m) and clean(x) and clean(y) and clean(a) and clean(b)) then return end
         if m==map and x==u and y==v and a==u and b==v then return "current" end
         if m==nil and x==nil and y==nil and a==nil and b==nil then return "empty" end
     end
-    if type(general)~="function" or type(scoped)~="function" or marker()~="current" then return end
-    local rowsReceipt,unfinished=markerGap.rows(log,quest,nil,true)
+    if not pin and (type(general)~="function" or type(scoped)~="function") or marker()~="current" then return end
+    local rowsReceipt,unfinished
+    if pin then rowsReceipt,unfinished={},0 else rowsReceipt,unfinished=markerGap.rows(log,quest,nil,true) end
     if not rowsReceipt then return end
     local readRows,ready,complete=log.GetQuestObjectives,log.ReadyForTurnIn,log.IsComplete
     local observed=AT.GetObservedQuestObjectiveSpots
@@ -3355,28 +3376,30 @@ function AT.CaptureLayeredNearbyOwnerGapInk(path,quest,source,goal,owner,unmeasu
     local points,costs,yards,nodes,index=path.waypoints,path.cumulativeYards,path.yards,ctx.nodes,ctx.pathIndex
     local last=nodes[#nodes]
     local native=AT.GetWalkingNavigationID
+    local terrain=ctx.D
     local mapsInfo,hit=maps.GetMapInfo,maps.GetMapInfoAtPosition
     local prior={x=pose.x,y=pose.y,z=pose.z,index=pose.index,fraction=pose.fraction,at=call(GetTime)}
     local private={D=ctx.D,nodes=nodes,pathIndex=index,progress=prior}
     local cachedIndex=g.index
     local function sameRows()
-        return log.GetQuestObjectives==readRows and log.ReadyForTurnIn==ready and log.IsComplete==complete
+        return pin or log.GetQuestObjectives==readRows and log.ReadyForTurnIn==ready and log.IsComplete==complete
             and markerGap.rows(log,quest,rowsReceipt,true)==rowsReceipt
     end
     local function current()
         local V,B=call(GetBuildInfo)
-        if not (V==version and B==build and done==ctx and not active and not ctx.cancelled
-            and ctx.cached==path and ctx.cachedGeometry==g and ctx.nodes==nodes and ctx.pathIndex==index
+        if not (V==version and B==build and ctx.D==terrain
+            and ctx.nodes==nodes and ctx.pathIndex==index
             and path.waypoints==points and path.cumulativeYards==costs and path.yards==yards
             and path.caveContext==ctx and path.caveGeometry==g and terrainCurrent(ctx) and sameProjectionProvider(g)
             and ctx.character==AT.char and ctx.settings==AT.db and C_Map==maps and C_QuestLog==log and C_SuperTrack==ctx.stock
             and AT.GetWalkingNavigationID==native and UnitPosition==ctx.bodyReader and AT.GetIntegratedTransitGoal==ctx.transitReader
             and maps.GetBestMapForUnit==ctx.chartReader and maps.GetPlayerMapPosition==ctx.positionReader
             and maps.GetMapInfo==mapsInfo and maps.GetMapInfoAtPosition==hit
-            and log.GetNextWaypoint==general and log.GetNextWaypointForMap==scoped and log.IsOnQuest==held
-            and call(held,quest)==true and call(UnitGUID,"player")==ctx.guid and call(UnitFactionGroup,"player")==ctx.side
-            and call(AT.IsQuestTurnInNavigation,quest)==false and call(AT.IsCompletedNativeQuestObjectivePoint,quest,map,u,v)==false
-            and call(unmeasured)==true and sameRows()) then return false end
+            and call(UnitGUID,"player")==ctx.guid and call(UnitFactionGroup,"player")==ctx.side
+            and (pin or log.GetNextWaypoint==general and log.GetNextWaypointForMap==scoped and log.IsOnQuest==held
+                and call(held,quest)==true and call(AT.IsQuestTurnInNavigation,quest)==false
+                and call(AT.IsCompletedNativeQuestObjectivePoint,quest,map,u,v)==false)
+            and call(ownerCurrent)==true and sameRows()) then return false end
         local m=marker()
         if m~="current" and not (m=="empty" and (unfinished==1 or associated and sourcesCurrent())) then return false end
         if ctx.transitReader then
@@ -3385,18 +3408,36 @@ function AT.CaptureLayeredNearbyOwnerGapInk(path,quest,source,goal,owner,unmeasu
         end
         local q=node(ctx.D,last.i,last.j,last.layer)
         return q and q.id==last.id and q.x==last.x and q.y==last.y and q.z==last.z
-            and not q.r.blocked and terrainCurrent(ctx) and call(unmeasured)==true
+            and not q.r.blocked and terrainCurrent(ctx) and call(ownerCurrent)==true
     end
     return function(commit,expectedIndex,expectedFraction)
         if not current() then return end
-        local D,x,y,z,w,side,raw,chart,origin=sample()
+        local D,x,y,z,w,side,raw,chart,origin,gap=sample()
+        local chartMissing=false
+        if not D and gap then
+            -- The ordinary clean native chart gap does not authorize a
+            -- planner chart. Reconstruct only the presentation position
+            -- on this exact previously committed signed route, using a
+            -- positive native body, same original provider identity, and
+            -- the independent native parent-zone hit checked below.
+            if not (gap.maps==maps and gap.best==ctx.chartReader and gap.body==ctx.bodyReader
+                and gap.position==ctx.positionReader and finite(gap.x) and finite(gap.y)
+                and finite(gap.z) and gap.z~=0 and gap.world==ctx.world) then return end
+            side=call(UnitFactionGroup,"player")
+            if side~=ctx.side then return end
+            D,x,y,z,w=terrain,gap.x,gap.y,gap.z,gap.world
+            D.baseReader,D.edgePolicy=call(AT.GetCaveWorldReaders,w)
+            if type(D.baseReader)~="function" or type(D.edgePolicy)~="function" then return end
+            origin=inverse(w,x,y,map)
+            chart,chartMissing=map,true
+        end
         if not (D==ctx.D and finite(x) and finite(y) and finite(z) and z~=0 and w==ctx.world and side==ctx.side
-            and raw==map and chart==map and pointOK(origin) and origin.map==map) then return end
+            and (raw==map or chartMissing and raw==nil) and chart==map and pointOK(origin) and origin.map==map) then return end
         -- Reject refused/opaque scoped XY even though sample() can retain
         -- an ordinary body-derived chart point. A positive stock echo
         -- must independently agree with the same physical body.
         local ok,stock=pcall(ctx.positionReader,map,"player")
-        if not ok or not clean(stock) then return end
+        if not ok or not clean(stock) or chartMissing and stock==nil then return end
         if stock then
             local a,b=call(stock.GetXY,stock)
             local W,X,Y=project({map=map,x=a,y=b})
@@ -3433,14 +3474,32 @@ function AT.CaptureLayeredNearbyOwnerGapInk(path,quest,source,goal,owner,unmeasu
         if r<1 or r>=#points or not finite(p.fraction) or p.fraction<0 or p.fraction>1 then return end
         if not current() then return end
         local X,Y,Z,W=call(ctx.bodyReader,"player")
-        if X~=x or Y~=y or Z~=z or W~=w or call(ctx.chartReader,"player")~=map
-            or done~=ctx or ctx.cached~=path or not terrainCurrent(ctx) then return end
+        local chartOK,rawNow=pcall(ctx.chartReader,"player")
+        if X~=x or Y~=y or Z~=z or W~=w or not chartOK or not clean(rawNow) or rawNow~=raw
+            or ctx.D~=terrain or ctx.nodes~=nodes or not terrainCurrent(ctx) then return end
+        if chartMissing then
+            if not chartMatches(call(mapsInfo,map))
+                or not chartMatches(call(hit,parent,parentPoint.x,parentPoint.y))
+                or call(ownerCurrent)~=true then return end
+            -- Native parent hit and owner callbacks can re-enter client
+            -- state. Do not stage any ink from a pose that was current
+            -- only before those final positive chart reads.
+            local read,raw2=pcall(ctx.chartReader,"player")
+            local A,B,C,W2=call(ctx.bodyReader,"player")
+            if not read or not clean(raw2) or raw2~=raw or A~=x or B~=y or C~=z or W2~=w
+                or ctx.D~=terrain or ctx.nodes~=nodes or not terrainCurrent(ctx) then return end
+        end
         if commit then
             if r~=expectedIndex or p.fraction~=expectedFraction then return end
             private.progress=p
         end
         return origin,r,p.fraction
     end
+end
+
+function AT.CaptureLayeredNearbyOwnerGapInk(path,quest,source,goal,owner,unmeasured)
+    if source~="nearby" then return end
+    return AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,unmeasured)
 end
 
 -- Multi-destination static ground cost provider for the transit planner.

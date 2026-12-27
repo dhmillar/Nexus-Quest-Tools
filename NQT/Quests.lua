@@ -2763,7 +2763,8 @@ function AT.CaptureRetainedQuestInkOwner(id,source,map)
             local ok,q,kind=pcall(nav)
             local chart,raw=pcall(best,"player")
             return ok and ordinary(q) and ordinary(kind) and q==nil and kind==nil
-                and chart and ordinary(raw) and raw==map and runtime.autoUnmeasured==gap
+                and chart and ordinary(raw) and (raw==map or raw==nil and gap.chart==true)
+                and runtime.autoUnmeasured==gap
                 and runtime.autoRank==rank and focus==id and current()
         end
         return current,unmeasured

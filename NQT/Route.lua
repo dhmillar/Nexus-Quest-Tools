@@ -579,6 +579,7 @@ local function manualMapMetrics(map,u,v)
 end
 
 local function hide(reason,authority)
+    watchedSwitch.ink.committed=nil
     watchedSwitch.diag.drop(reason or "unclassified-hide",authority)
     watchedSwitch.ink.pixelPath,watchedSwitch.ink.pixelFrame,watchedSwitch.ink.chartRoundoff=nil,nil,nil
     local ink=watchedSwitch.ink
@@ -2335,6 +2336,7 @@ function AT.GetRouteProjectionWorld(map,cache)
 end
 
 local function projectedPoint(d, i)
+    local projected=d.committedProjectionCache or projected
     local cached = projected[i]
     if cached then return cached.x, cached.y end
     local pt = d.path.waypoints[i]
@@ -4568,11 +4570,36 @@ function watchedSwitch.ink.capture(p,d)
     end
     if d.path.caveLayered==true then
         t.caveDisplayLease,t.fixedLiftPin,t.fixedLiftMute=call(AT.CapturePersistentCaveDisplayInk,d.path,d.quest,selectionSource,d.selected)
-        if t.source=="nearby" and type(t.nearbyUnmeasuredLease)=="function" and ordinary(t.headingShape) then
-            t.nearbyShape=t.headingShape==nil and "ROUND" or call(t.headingShape)
-            if ordinary(t.nearbyShape) and type(t.nearbyShape)=="string" then
-                t.layeredNearbyGap=call(AT.CaptureLayeredNearbyOwnerGapInk,d.path,d.quest,t.source,d.selected,t.ownerLease,t.nearbyUnmeasuredLease)
+        if (t.source=="waypoint" or t.source=="nearby" or t.source=="selected" or t.source=="hud" or t.source=="order" or t.source=="watched") and ordinary(t.headingShape) then
+            local pin=scopeWaypoint and t.source=="waypoint" and t.quest==-1
+            local function owner()
+                if not (AT.char==t.character and AT.db==t.settings and AT.GetWalkingNavigationID==t.nav
+                    and scopeQuest==t.quest and selectionSource==t.source and not (scopeGuide or scopeTurnIn)
+                    and C_Map==t.maps and C_QuestLog==t.log and C_SuperTrack==t.stock
+                    and (pin and scopeWaypoint and call(t.has)==true or not pin and not scopeWaypoint
+                        and call(t.has)==false and call(AT.HasPriorityWaypoint)==false
+                        and call(t.held,t.quest)==true and call(AT.IsQuestTurnInNavigation,t.quest)==false)) then return false end
+                local ok,q,kind=pcall(t.nav)
+                if not ok or not ordinary(q) or not ordinary(kind) then return false end
+                if q==t.quest and kind==t.source then
+                    -- A normal measured census may replace its rank object
+                    -- without replacing the actual same quest. Bind the
+                    -- current private owner on that positive public read;
+                    -- never earn a new receipt from an empty owner.
+                    if t.source=="nearby" and call(t.ownerLease)~=true then
+                        local lease,gap=call(AT.CaptureRetainedQuestInkOwner,t.quest,t.source,p.map)
+                        if type(lease)=="function" and type(gap)=="function" and call(lease)==true then
+                            t.ownerLease,t.nearbyUnmeasuredLease=lease,gap
+                        end
+                    end
+                    return true
+                end
+                return t.source=="nearby" and q==nil and kind==nil
+                    and call(t.ownerLease)==true and call(t.nearbyUnmeasuredLease)==true or false
             end
+            t.layeredOwnerCurrent=owner
+            t.layeredNearbyGap=call(AT.CaptureCommittedLayeredRouteInk,d.path,d.quest,t.source,d.selected,owner,owner)
+            if t.layeredNearbyGap then t.committedProjectionCache={} end
         end
     end
     if (scopeWaypoint and selectionSource=="waypoint" or not scopeWaypoint
@@ -5051,7 +5078,7 @@ end
 -- privately ranked owner during a short, independently proved raw chart
 -- gap. It never paints, changes rank, or authorizes a walking solve.
 function AT.CanHoldCurrentMinimapQuestInk(quest,map)
-    local p=painted
+    local p=painted or watchedSwitch.ink.committed
     local t=p and p.atomicInk
     if not (p and t and t.quest==quest and t.source=="nearby" and p.map==map and scopeQuest==quest
         and selectionSource=="nearby" and call(t.ownerLease)==true) then return false end
@@ -5155,46 +5182,71 @@ function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly)
     local path=snap and snap.path
     local ink=watchedSwitch.ink
     local function scope()
-        return painted==p and p.atomicInk==t and snap==p.snapshot and currentPath==path
-            and selectionSource=="nearby" and scopeQuest==quest and not(scopeWaypoint or scopeGuide or scopeTurnIn)
+        return ink.committed==p and p.atomicInk==t and snap==p.snapshot
+            and selectionSource==t.source and scopeQuest==quest and not(scopeGuide or scopeTurnIn)
+            and (scopeWaypoint and t.source=="waypoint" or not scopeWaypoint and t.source~="waypoint")
             and AT.char==t.character and AT.db==t.settings and AT.db.enabled~=false and AT.db.showQuestRoute~=false
             and frame==t.frame and Minimap==t.host and C_Map==t.maps and C_QuestLog==t.log and C_SuperTrack==t.stock
             and AT.GetWalkingNavigationID==t.nav and AT.GetCaveWorldReaders==t.reader and AT.NQTDB==t.atlas
-            and routeFaction()==t.side and call(t.ownerLease)==true and call(t.nearbyUnmeasuredLease)==true
+            and routeFaction()==t.side and call(t.layeredOwnerCurrent)==true
             and ordinary(GetMinimapShape) and rawequal(GetMinimapShape,t.headingShape)
-            and (GetMinimapShape==nil and t.nearbyShape=="ROUND" or call(GetMinimapShape)==t.nearbyShape)
             and rawequal(GetPlayerFacing,t.facing) and rawequal(Minimap.GetWidth,t.headingWidth)
             and rawequal(Minimap.GetHeight,t.headingHeight) and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)
             and rawequal(C_CVar and C_CVar.GetCVarBool or GetCVarBool,t.rotationGetter)
             and rawequal(C_Minimap and C_Minimap.IsRotateMinimapIgnored,t.rotationIgnored)
-            and watchedSwitch.ink.frozenProjection(p) and heldMinimapProjectionMatches(p,true)
+            and watchedSwitch.miniReady() and call(frame.IsShown,frame)==true
     end
-    if not (t and snap and path and path.caveLayered==true and t.quest==quest and t.source=="nearby"
+    if not (t and snap and path and path.caveLayered==true and t.quest==quest
         and snap.quest==quest and p.status=="routed" and type(t.layeredNearbyGap)=="function"
         and not (p.bodyX or p.cornerX or p.shortVisible or p.coldGround or exteriorWake)
         and scope()) then return false end
+    -- Camera is an independent current presentation input. A genuine
+    -- same-host rotation/zoom/size change does not invalidate a signed
+    -- terrain path: project the old remaining geometry into a complete
+    -- fresh camera receipt before atomically replacing its pixels.
+    local function camera()
+        local w,h=call(t.headingWidth,t.host),call(t.headingHeight,t.host)
+        local yards=call(t.headingRadius)
+        local shape=GetMinimapShape==nil and "ROUND" or call(GetMinimapShape)
+        local rotating,uncertain=rotateEnabled()
+        if not (finite(w) and finite(h) and math.min(w,h)>=42 and finite(yards) and yards>0
+            and ordinary(shape) and type(shape)=="string" and (shape=="ROUND" or shape=="SQUARE" or masks[shape])
+            and ordinary(rotating) and type(rotating)=="boolean" and not uncertain) then return end
+        local facing=0
+        if rotating then facing=call(t.facing) end
+        if not finite(facing) then return end
+        local radius=math.min(w,h)*.5
+        local scale=radius/yards
+        local mask=masks[shape]
+        local xlim,ylim=(radius-1)/scale,nil
+        if mask or shape=="SQUARE" then xlim,ylim=(w*.5-1)/scale,(h*.5-1)/scale end
+        return w,h,yards,shape,rotating,facing,scale,xlim,ylim,mask
+    end
+    local W,H,R,shape,rotating,facing,scale,xlim,ylim,mask=camera()
+    local function cameraCurrent()
+        local a,b,c,d,e,f=camera()
+        return a==W and b==H and c==R and d==shape and e==rotating and f==facing
+    end
     local origin,seg,fraction=call(t.layeredNearbyGap,false)
-    if not (origin and origin.map==p.map and frac(origin.x,origin.y) and finite(seg) and finite(fraction)
-        and scope()) then return false end
+    if not (finite(W) and origin and origin.map==p.map and frac(origin.x,origin.y) and finite(seg) and finite(fraction)
+        and scope() and cameraCurrent()) then return false end
     if checkOnly then return true end
     local function current(commit)
         if not scope() then return false end
         local a,b,c=call(t.layeredNearbyGap,commit,seg,fraction)
         return a and a.map==origin.map and a.x==origin.x and a.y==origin.y and b==seg and c==fraction
-            and painted==p and currentPath==path
+            and ink.committed==p and cameraCurrent()
     end
     local last=p.layeredOwnerGapState
-    if not (last and last.x==origin.x and last.y==origin.y and last.seg==seg and last.fraction==fraction) then
-        local rotating=rotateEnabled()
-        if not ordinary(rotating) or type(rotating)~="boolean" or rotating~=p.minimapRotating then return false end
-        local facing=rotating and call(GetPlayerFacing) or 0
-        if not finite(facing) then return false end
+    if not (last and last.x==origin.x and last.y==origin.y and last.seg==seg and last.fraction==fraction
+        and last.W==W and last.H==H and last.R==R and last.shape==shape
+        and last.rotating==rotating and last.facing==facing) then
         local w,h=routeMapSize(p.map)
         if not(finite(w) and w>0 and finite(h) and h>0 and current()) then return false end
         local d={quest=quest,path=path,selected=snap.selected,origin=origin,w=w,h=h,
-            cosine=math.cos(facing),sine=math.sin(facing),rotating=rotating,minimapProjection=true,rawPlayerChart=p.map}
+            cosine=math.cos(facing),sine=math.sin(facing),rotating=rotating,minimapProjection=true,rawPlayerChart=p.map,committedProjectionCache=t.committedProjectionCache}
         ink.begin()
-        local ok,count=pcall(paintMinimap,d,p.minimapScale,p.xLimit,p.yLimit,seg,fraction,p.minimapMask)
+        local ok,count=pcall(paintMinimap,d,scale,xlim,ylim,seg,fraction,mask)
         local done,committed
         if ok and (not finite(count) or count<=0) then ink.abort();return false end
         if ok then done,committed=pcall(ink.commit,count,current) end
@@ -5205,7 +5257,10 @@ function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly)
             if ink.retiring or not ink.abort() or not current() then return false end
         else
             if not current(true) then return false end
-            p.layeredOwnerGapState={x=origin.x,y=origin.y,seg=seg,fraction=fraction}
+            p.layeredOwnerGapState={x=origin.x,y=origin.y,seg=seg,fraction=fraction,W=W,H=H,R=R,shape=shape,rotating=rotating,facing=facing}
+            p.minimapScale,p.xLimit,p.yLimit,p.minimapMask,p.defaultRound=scale,xlim,ylim,mask,GetMinimapShape==nil or nil
+            p.minimapRotating,p.minimapCosine,p.minimapSine=rotating,math.cos(facing),math.sin(facing)
+            p.minimapAt=call(GetTime)
         end
     elseif not current(true) then return false end
     p.turn,p.turnBasis=nil,nil
@@ -5213,6 +5268,47 @@ function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly)
     watchedSwitch.frozenInk=true
     mapRoute,travelDetail,routeStatus=nil,nil,p.status
     return true
+end
+
+-- A physical paint receipt is separate from the solver's latest
+-- published path and world snapshot. Call only from ordinary replacement
+-- failure exits, not explicit cancellation/contradiction/arrival.
+function watchedSwitch.ink.committedReplacement(d,scale,xlimit,ylimit,mask,defaultRound)
+    local ink=watchedSwitch.ink
+    local p=ink.committed
+    local q=d.quest
+    local goal=p and p.snapshot and p.snapshot.selected
+    if not (p and goal and d.path.caveLayered and d.selected and d.selected.map==goal.map
+        and d.selected.x==goal.x and d.selected.y==goal.y and p.map==d.origin.map
+        and p.atomicInk and p.atomicInk.source==selectionSource
+        and ink.layeredOwnerGap(p,q,true) and call(AT.IsCavePathCurrent,d.path)==true) then return end
+    local function valid()
+        local w,h=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
+        local s,x,y,m,round=minimapBounds(w,h,viewYards(d.path and d.path.sw71542))
+        local rotating=rotateEnabled()
+        local facing=0
+        if rotating then facing=call(GetPlayerFacing) end
+        return ink.committed==p and s==scale and x==xlimit and y==ylimit and m==mask
+            and (round==true)==(defaultRound==true) and ordinary(rotating) and rotating==d.rotating and finite(facing)
+            and math.abs(math.cos(facing)-d.cosine)<.000001 and math.abs(math.sin(facing)-d.sine)<.000001
+            and ink.layeredOwnerGap(p,q,true) and call(AT.IsCavePathCurrent,d.path)==true
+    end
+    if valid() then return valid end
+end
+
+function watchedSwitch.ink.recordCommitted(p)
+    local ink=watchedSwitch.ink
+    if p and p.atomicInk and p.atomicInk.layeredNearbyGap and frame and call(frame.IsShown,frame)==true
+        and (lines.used or 0)>0 then ink.committed=p else ink.committed=nil end
+end
+
+function watchedSwitch.ink.tryCommittedLayered(quest)
+    local ink=watchedSwitch.ink
+    local p=ink.committed
+    if ink.retiring or not p or not (p.atomicInk and p.atomicInk.layeredNearbyGap)
+        or scopeQuest~=quest or statusQuest~=quest then return false end
+    if ink.plan and not ink.abort() then return false end
+    return ink.layeredOwnerGap(p,quest)==true
 end
 
 function watchedSwitch.ink.freezeLast(p,quest,checkOnly,headingCurrent)
@@ -6414,10 +6510,18 @@ local function draw(diagnostic)
     if not navOK then quest,origin=nil,nil end
     local old,oldSource,oldPaint,oldPose=scopeQuest,selectionSource,painted,newFocusPose
     local retainedData
+    if navOK and quest==nil and origin==nil and oldSource=="nearby" and watchedSwitch.ink.committed then
+        local p=watchedSwitch.ink.committed
+        local t=p.atomicInk
+        if t and t.quest==old and t.source==oldSource and C_Map==t.maps and t.best==t.maps.GetBestMapForUnit then
+            local ok,raw=pcall(t.best,"player")
+            if ok and ordinary(raw) and raw==nil then call(AT.GetAutomaticChartGapRouteOwner) end
+        end
+        if watchedSwitch.ink.layeredOwnerGap(p,old) then return end
+    end
     if navOK and quest==nil and origin==nil and oldPaint and oldPaint.atomicInk
         and (oldSource=="nearby" or oldSource=="watched")
         and oldPaint.atomicInk.quest==old and oldPaint.atomicInk.source==oldSource and call(oldPaint.atomicInk.ownerLease)==true then
-        if oldSource=="nearby" and watchedSwitch.ink.layeredOwnerGap(oldPaint,old) then return end
         if watchedSwitch.ink.holdBlankChart(oldPaint,old) then return end
         retainedData=watchedSwitch.ink.blankChartData(oldPaint,old,true)
         if retainedData then quest,origin=old,oldSource
@@ -6633,6 +6737,8 @@ local function draw(diagnostic)
             -- retires the solve through its actual scope event.
         end
         painted=nil
+        if ok and (routeStatus=="position" or routeStatus=="projection" or routeStatus=="replan")
+            and watchedSwitch.ink.tryCommittedLayered(quest) then return end
         hide("provider-no-data","unproved"); return
     end
     positionLost,indoorAuto,delayedSelectedTaxi=nil,nil,nil
@@ -6721,6 +6827,9 @@ local function draw(diagnostic)
             and not metaFor(quest).map then routeStatus="turnin_missing" end
         routeStatus=steadyStatus(routeStatus,d.origin.map)
         painted=nil
+        if (routeStatus=="planning" or routeStatus=="loading" or routeStatus=="objective_missing" or routeStatus=="replan"
+            or routeStatus=="unreachable" or routeStatus=="offmesh" or routeStatus=="budget" or routeStatus=="provider_missing")
+            and atomic.tryCommittedLayered(quest) then return end
         hide("provider-no-path","unproved")
         watchedSwitch.paintCityApproach(d)
         -- Only verified approach geometry may be drawn without a full
@@ -6790,6 +6899,14 @@ local function draw(diagnostic)
         routeStatus=steadyStatus("position",d.origin.map)
         hide("gap-atomic-reproof-failed","unproved");return
     end
+    -- A new, positively current signed same-goal result may be drawn into
+    -- the spare pool even when its previous planner publication was
+    -- withdrawn. The committed old receipt is independently revalidated.
+    local committedReplacement
+    if not retain and minimapScale then
+        committedReplacement=atomic.committedReplacement(d,minimapScale,xLimit,yLimit,minimapMask,defaultRound)
+        if committedReplacement then retain=true end
+    end
     if retain then atomic.begin()
     elseif correction and frame and call(frame.IsShown,frame)==true and oldPaint.snapshot.path~=d.path then
         local oldPath,oldGoal=oldPaint.snapshot.path,oldPaint.snapshot.selected
@@ -6831,6 +6948,7 @@ local function draw(diagnostic)
         if oldPaint and atomic.holdDetour(oldPaint,d,quest) then return end
         painted=nil
         routeStatus=steadyStatus(routeWait,d.origin.map)
+        if atomic.tryCommittedLayered(quest) then return end
         hide("walk-projection-wait","unproved");return
     end
     if routeWait=="cave_end" then
@@ -6867,6 +6985,7 @@ local function draw(diagnostic)
         if oldPaint and atomic.holdDetour(oldPaint,d,quest) then return end
         painted=nil
         routeStatus=steadyStatus("replan",d.origin.map)
+        if atomic.tryCommittedLayered(quest) then return end
         hide("no-route-snapshot-after-walk","unproved"); return
     end
     routeStatus=steadyStatus(d.path.roadAware and "road" or "routed",d.origin.map)
@@ -6911,11 +7030,12 @@ local function draw(diagnostic)
         atomic.abort()
         -- World-map progress continues; retain the last minimap geometry
         -- only briefly when rotation data, not the whole path, drops out.
-        if not minimapAt then hide("no-minimap-projection","unproved") end
+        if not minimapAt and not atomic.tryCommittedLayered(quest) then hide("no-minimap-projection","unproved") end
         return
     end
     if atomic.plan then
         local function valid()
+            if committedReplacement then return call(committedReplacement)==true end
             if fixedLift then return call(fixedLift)==true end
             if detour then
                 if not atomic.detourCurrent(oldPaint,d,quest) then return false end
@@ -6927,7 +7047,7 @@ local function draw(diagnostic)
             return d.replacementInk~=nil or d.displayOnly==true or d.dualGap==true or d.blankChart~=nil or d.ownerGap~=nil or call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)==true
         end
         local plan=atomic.plan
-        local repeatDry=d.path==oldPaint.snapshot.path and d.path.current71542Graph==true
+        local repeatDry=oldPaint and d.path==oldPaint.snapshot.path and d.path.current71542Graph==true
             and not d.path.caveLayered and (not d.atomicPending or d.markerGap~=nil or d.blankXY~=nil or d.blankChart~=nil or d.ownerGap~=nil)
         local ok,committed=pcall(atomic.commit,count,valid,repeatDry)
         if not ok or not committed then
@@ -6953,6 +7073,7 @@ local function draw(diagnostic)
                 -- owner check. Retire display state, not the private solve.
                 painted,mapRoute,travelDetail=nil,nil,nil
                 routeStatus=steadyStatus("position",d.origin.map)
+                if atomic.tryCommittedLayered(quest) then return end
                 hide("atomic-commit-and-recovery-failed","unproved")
                 return
             end
@@ -6962,6 +7083,7 @@ local function draw(diagnostic)
         if not atomic.chartRoundoff or call(frame.IsShown,frame)~=true then frame:Show() end
     end
     atomic.capture(painted,d)
+    atomic.recordCommitted(painted)
     watchedSwitch.diag.show(count,d.path,"full",d.origin.map,d.selected,now)
 end
 
