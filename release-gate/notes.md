@@ -1,8 +1,9 @@
-# Nexus Quest Tools 1.5.2416
+# Nexus Quest Tools 1.5.2417
 
-- Minimap routing: retain the previously drawn route during an ordinary same-destination handoff from the previous path to compatible verified replacement geometry. Moving off the old corridor no longer removes the old minimap ink solely because the next solver result is pending. Do not display stale route distance as current when the body is no longer on the old path; explicit destination cancellation and positive incompatible route context still retire the old route.
-- Add `/nqtroutediag`, a bounded read-only diagnostic of the previous accepted and missing minimap drawing, current known destination/owner and invalidation or pending state. It provides local status when the line is missing without repeatedly querying or printing native data.
-- Gatherer: build the addon-owned marker artwork in a permitted own-frame context before associating it with the positively current visible native gathering object. Only supported ordinary visible/anchoring evidence can place the world marker. Do not infer hidden object positions or bypass denied layout. Preserve the setting preview and improve diagnostic detail for the attempted renderer lane.
-- Respect the player's native soft-interact icon preference, including an initial or later disabled state. Never reacquire the native icon or NPC interaction-nameplate setting; release only an exactly still-owned prior lease. Supported existing native gathering-object exposure can still display NQT's marker when the stock indicator is off. Where native object exposure is unavailable, report that honestly.
+- Flight Path: capture the eligible native itinerary even when flight status arrives before route selection information. Show departure, destination and estimated remaining time when the supported recorded route is identified; do not invent a flight duration.
+- Level Guide and Top 10: account for additional quest prerequisites in Mount Hyjal, Riverglades and Tirisfal, as well as the Horde prerequisite chain. Follow-up quests no longer inflate current leveling estimates before the appropriate parent quest is complete. Deferred quests remain available for planning.
+- Quest HUD: recover delayed inventory item-use information for known summon and encounter quest items. Show the clickable quest item when the player actually acquires the item and native item information becomes available.
+- Party quest objectives: recheck the affected current quest when native objective progress or quest data arrives late. Preserve the single final quest-completion announcement and protected chat restrictions.
+- Quest-log actions: recover the existing clickable target/mark/ping receiver when its native mouse-click flag has not been enabled, where supported. The player must still click; no automated targeting or marking.
 
-Offline behavior and retained regression testing required before publication. Actual live world-marker and minimap route behavior remains to be confirmed by the user.
+Offline regression testing required before release. Actual live behavior still requires the player's confirmation.
