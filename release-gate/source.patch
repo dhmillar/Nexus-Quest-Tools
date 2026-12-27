@@ -4,200 +4,244 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2406
-+## Version: 1.5.2407
+-## Version: 1.5.2407
++## Version: 1.5.2408
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -1047,6 +1047,11 @@
-     local watchDirty,watchReading
-     local unknownPause,sessionProof
-     local objectiveRetries={}
-+    local sendFailureNoted
-+    -- Native objective labels in the held quest log include both countable
-+    -- item/kill rows and interaction, exploration and criteria rows.
-+    local objectiveKinds={item=true,monster=true,event=true,talkTo=true,criteriaTree=true,
-+        object=true,area=true,progressbar=true,interact=true,npc=true,talk=true,escort=true}
-     local function id(v) return number(v) and v>0 and v%1==0 end
-     -- Native stock chat explicitly redirects a user PARTY message to
-     -- INSTANCE_CHAT when the home group is absent and instance group
-@@ -1135,7 +1140,8 @@
-     local function objectiveLabel(row)
-         local label=cleanChatText(field(row,"text"))
-         if label then
--            label=label:gsub("%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*$",""):gsub("[%s:]+$","")
-+            label=label:gsub("^%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*[:%-]?%s*","")
-+                :gsub("%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*$",""):gsub("[%s:]+$","")
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -4352,7 +4352,13 @@
+             local ready,complete=call(t.xyReady,q),call(t.xyComplete,q)
+             if not (ordinary(ready) and ready==false and ordinary(complete) and complete==false) then return false end
          end
-         return label and label~="" and label or nil
-     end
-@@ -1350,7 +1356,13 @@
-         if queue[1]~=entry or not message then return end
-         if not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
-         table.remove(queue,1)
--        call(send,message,channel)
-+        -- The stock visible-chat API is void. A normal nil return is not a
-+        -- delivery receipt; an explicit refusal or error is never retried.
-+        local ok,result=pcall(send,message,channel)
-+        if (not ok or eq(result,false)) and not sendFailureNoted then
-+            sendFailureNoted=true
-+            call(AT.Say,"WoW did not confirm a quest announcement request. It was not resent.")
+-        local marker=watchedSwitch.ink.markerCurrent(t,goal,d.markerGap~=nil and t.markerReceipt==d.markerGap)
++        local permitDual=d.blankXY~=nil and t.markerReceipt~=nil and not scopeWaypoint
++        local marker=watchedSwitch.ink.markerCurrent(t,goal,d.markerGap~=nil and t.markerReceipt==d.markerGap or permitDual)
++        if marker=="gap" and permitDual then
++            d.markerGap=t.markerReceipt
++            d.dualGap=true
++            d.atomicPending=true
 +        end
-         -- Space out simultaneous completions; never resend an attempted message.
-         local ticket=announcementTicket(1)
-         sendPending=ticket
-@@ -1435,8 +1447,8 @@
+         if marker~="current" and marker~="gap" then return false end
      end
-     local function objectiveCompleteMessage(qid,state,kind,total,label)
-         if #queue>=12 then return end
--        label=label or (kind=="item" and "Collection" or "Kills")
--        label=clip(label,120)..": "..total.."/"..total
-+        if not label then return end
-+        label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
-         announceCompletion(qid,state,clip(label,138).." (complete)")
+     local bodyOK,x,y,z,w=pcall(t.body,"player")
+@@ -4393,11 +4399,29 @@
+             and call(AT.IsCavePathCurrent,nextPath)==true or false
      end
-     local function retryObjective(qid,state,index,previous,label)
-@@ -1618,7 +1630,8 @@
-             local row=list[i]
-             local kind,total,count=field(row,"type"),field(row,"numRequired"),field(row,"numFulfilled")
-             local finished=field(row,"finished")
--            if (kind=="item" or kind=="monster") and id(total) and number(count) and count%1==0 then
-+            if objectiveKinds[kind] and number(total) and total%1==0 and number(count) and count%1==0
-+                and (total>0 or total==0 and count==0 and kind~="item" and kind~="monster") then
-                 -- A full counter can precede native credit. An unavailable
-                 -- completion flag is not evidence that this step just changed.
-                 local complete
-@@ -1635,7 +1648,7 @@
-                     if previous then previous.retryUsed=nil end
-                 end
-                 if not previous or previous.kind~=kind or previous.total~=total or staleRetry
--                    or previous.inert and (not label or label~=previous.label) then
-+                    or not label or previous.label~=label then
-                     rows[i]={kind=kind,total=total,completed=complete,label=label}
-                 elseif previous.completed==nil then
-                     previous.completed=complete;previous.label=label or previous.label
-@@ -1644,7 +1657,7 @@
-                     if allow and not state.completed then objectiveCompleteMessage(qid,state,kind,total,label) end
-                 elseif previous.completed==false then
-                     if count<total then previous.retryUsed=nil end
--                    if allow and count>=total and label and previous.label==label then
-+                    if allow and total>0 and count>=total and label and previous.label==label then
-                         -- A full ordinary counter is only a bounded wake,
-                         -- never the native completion credit itself.
-                         local readOK,value=pcall(function()return row.finished end)
-@@ -1758,6 +1771,10 @@
+     if call(IsIndoors)~=false or path.current71542Graph~=true then return false end
+-    local published=call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)==true
++    local published=not d.dualGap and call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)==true
+     local replacement=not published and not scopeWaypoint and not d.blankXY and not d.markerGap
+         and (d.atomicPending or d.path and d.path~=path)
+         and type(t.replacementInk)=="function" and call(t.replacementInk,d.origin,goal)==true
+-    if not published and not replacement then return false end
++    local dual,dualOwner
++    if not published and not replacement and d.dualGap==true and cleanBlank
++        and d.blankXY==t.xyAt and retainedXY and not scopeWaypoint
++        and d.markerGap~=nil and d.markerGap==t.markerReceipt then
++        dual,dualOwner=call(AT.CheckRetainedDualGapInk,path,t.quest,d.origin,goal,function()
++            -- Both prior-positive deadlines are fixed. A restored or
++            -- changed native reader requires normal reconciliation.
++            local at=call(GetTime)
++            local receipt=t.markerReceipt
++            return finite(at) and finite(t.xyAt) and at>=t.xyAt and at-t.xyAt<=1.25
++                and receipt==d.markerGap and finite(receipt.at) and at>=receipt.at and at-receipt.at<=1.25
++                and rawequal(t.log.GetQuestObjectives,receipt.reader)
++                and rawequal(t.log.ReadyForTurnIn,receipt.ready)
++                and rawequal(t.log.IsComplete,receipt.complete)
++                and call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows
++        end)
++        dual=ordinary(dual) and dual==true and ordinary(dualOwner) and type(dualOwner)=="function"
++    end
++    if not published and not replacement and not dual then return false end
+     if replacement then
+         local receipt=t.markerReceipt
+         if not (receipt and t.log.GetQuestObjectives==receipt.reader and t.log.ReadyForTurnIn==receipt.ready
+@@ -4432,7 +4456,32 @@
+                 local len=dx*dx+dy*dy
+                 local f=len>0 and math.max(0,math.min(1,((x-X)*dx+(y-Y)*dy)/len)) or 0
+                 if (x-X-dx*f)^2+(y-Y-dy*f)^2<=3.5^2 then
+-                    if not replacement then return true end
++                    if not replacement and not dual then return true end
++                    if dual then
++                        local ok2,x2,y2,z2,w2=pcall(t.body,"player")
++                        local q2,s2=call(t.nav)
++                        local at=call(GetTime)
++                        local receipt=t.markerReceipt
++                        local chart,has=call(t.best,"player"),call(t.has)
++                        local valid=ok2 and finite(x2) and finite(y2) and finite(z2) and finite(w2)
++                            and x2==x and y2==y and z2==z and w2==w
++                            and finite(q2) and q2==q and ordinary(s2) and s2==source
++                            and finite(at) and at>=t.xyAt and at-t.xyAt<=1.25
++                            and receipt==d.markerGap and call(watchedSwitch.ink.markerCurrent,t,goal,true)=="gap"
++                            and finite(chart) and chart==p.map and ordinary(has) and has==false
++                            and AT.char==t.character and AT.db==t.settings and C_Map==t.maps and C_QuestLog==t.log
++                        if not valid or call(dualOwner)~=true then return false end
++                        -- Owner proof calls native rows. A callback may
++                        -- change the physical pose or projection afterward.
++                        local body3,X3,Y3,Z3,W3=pcall(t.body,"player")
++                        local q3,s3=call(t.nav)
++                        return body3 and finite(X3) and finite(Y3) and finite(Z3) and finite(W3)
++                            and X3==x and Y3==y and Z3==z and W3==w
++                            and finite(q3) and q3==q and ordinary(s3) and s3==source
++                            and routeFaction()==t.side and AT.char==t.character and AT.db==t.settings
++                            and C_Map==t.maps and C_QuestLog==t.log and AT.NQTDB==t.atlas
++                            and AT.GetCaveWorldReaders==t.reader and t.atlas.Current71542Worlds[w]==t.terrain
++                    end
+                     -- Native calls during corridor projection may change
+                     -- the owner or origin. Recheck the complete same receipt.
+                     local q2,s2=call(t.nav)
+@@ -4471,7 +4520,7 @@
+ -- successfully returns nil AND the same current native body exactly
+ -- round-trips to its ordinary signed floor. The normal new-plan API
+ -- cannot use this origin. Carry the last positive XY's original deadline.
+-function watchedSwitch.ink.blankData(p,quest)
++function watchedSwitch.ink.blankData(p,quest,deferDualProof)
+     local t=p and p.atomicInk
+     local old=p and p.snapshot
+     local path=old and old.path
+@@ -4502,6 +4551,14 @@
+     local d={quest=quest,path=path,selected=old.selected,origin={map=m,x=u,y=f},w=width,h=height,
+         cosine=math.cos(facing),sine=math.sin(facing),rotating=rotating,minimapProjection=true,
+         rawPlayerChart=m,blankXY=t.xyAt,blankXYReady=t.xyReady,blankXYComplete=t.xyComplete}
++    -- The full painter already requires atomic.current before drawing.
++    -- For the second recovery attempt only, defer that expensive exact
++    -- provider receipt to the atomic admission rather than repeat it.
++    if deferDualProof and painted==p and currentPath==path
++        and watchedSwitch.ink.markerCurrent(t,old.selected,true)=="gap" then
++        d.markerGap=t.markerReceipt;d.dualGap=true;d.atomicPending=true
++        return d
++    end
+     if watchedSwitch.ink.current(p,d,false,true) and painted==p and currentPath==path then return d end
+ end
+ 
+@@ -5490,7 +5547,20 @@
          end
-     end
-     local function onEvent(_,event,a,b)
-+        -- Synchronous native unit updates include other party members.
-+        -- Only the player's own ordinary event may wake visible local chat.
-+        if event=="UNIT_QUEST_LOG_CHANGED" and not eq(a,"player") then return end
-+        if event=="QUEST_LOG_CRITERIA_UPDATE" and not id(a) then return end
-         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
-         if type(partyChat())~="function" then
-             if event=="PLAYER_ENTERING_WORLD" then reset();return end
-@@ -1812,6 +1829,7 @@
-             if type(live)~="string" or live~=rosterKey then reset()
-             else paused=nil end
-         end
-+        if event=="QUEST_LOG_CRITERIA_UPDATE" and not eq(call(Q.IsOnQuest,a),true) then return end
-         if not active or event=="PLAYER_ENTERING_WORLD" then
-             AT.RefreshRankQuestAnnouncements()
-             if event~="QUEST_ACCEPTED" then return end
-@@ -1895,18 +1913,20 @@
-             if id(a) and not departed[a] then retireQuest(a);departed[a]="removed" end
-             return
-         end
--        if event=="QUEST_LOG_UPDATE" or event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED" then
-+        if event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" or event=="QUEST_LOG_CRITERIA_UPDATE"
-+            or event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_COMPLETE" or event=="BAG_UPDATE_DELAYED" then
-             local now=call(GetTime)
-             if number(now) then
-                 for qid,ticket in pairs(accepting) do
--                    if event~="QUEST_WATCH_UPDATE" and event~="QUEST_AUTOCOMPLETE" or id(a) and a==qid then ticket.progress=true end
-+                    if event~="QUEST_WATCH_UPDATE" and event~="QUEST_AUTOCOMPLETE" and event~="QUEST_LOG_CRITERIA_UPDATE"
-+                        or id(a) and a==qid then ticket.progress=true end
-                     -- A native log publication can be the only ordinary
-                     -- incomplete witness before the next ready event.
-                     -- A cold event needs only the ordinary held predicate.
-                     -- Bound progress reads to two positive publications per
-                     -- acceptance; never miss the ordinary held wake after a
-                     -- burst of cold events. No broad immediate scan or timer.
--                    if event=="QUEST_LOG_UPDATE" and not ticket.quietOnly
-+                    if (event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED") and not ticket.quietOnly
-                         and ticket.held~=true and (ticket.earlyReads or 0)<2
-                         and not (prior[qid] and prior[qid].completed)
-                         and type(ticket.roster)=="string" and ticket.roster==rosterKey then
-@@ -1954,12 +1974,27 @@
-                     end
-                 else accepting[qid]=nil end
-             end
--        elseif (event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE") and id(a) and eq(call(Q.IsOnQuest,a),true) then
-+        elseif (event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_LOG_CRITERIA_UPDATE")
-+            and id(a) and eq(call(Q.IsOnQuest,a),true) then
-             observe(a,true)
-             sendNext()
-         end
--        if scanPending then return end
--        if not (C_Timer and C_Timer.After) then activeQuestScan(true);return end
-+        if scanPending then
-+            -- An exact criteria-only wake must not authorize unrelated
-+            -- progress. A normal own log update can promote it to the
-+            -- existing full-log transaction; other criteria coalesce.
-+            if scanPending.criteria then
-+                if event~="QUEST_LOG_CRITERIA_UPDATE" then scanPending.criteria=nil
-+                elseif not scanPending.criteria[a] and scanPending.criteriaCount<32 then
-+                    scanPending.criteria[a]=true;scanPending.criteriaCount=scanPending.criteriaCount+1
-+                end
+         if (d.reason~="objective_missing" or d.markerGap) and atomic.current(oldPaint,d,false) then
+             d.path,d.selected=oldPaint.snapshot.path,oldPaint.snapshot.selected
+-        else d.atomicPending,d.markerGap=nil,nil end
++        else
++            d.atomicPending,d.markerGap=nil,nil
++            -- The ordinary marker-only admission is tried first. A
++            -- layered provider may report loading with a valid origin
++            -- but no path when both native marker and XY are clean nil.
++            -- Re-trim only this old exact ordinary published path.
++            if (d.reason=="loading" or d.reason=="objective_missing") and painted==oldPaint
++                and oldPaint.atomicInk and oldPaint.atomicInk.markerReceipt then
++                if oldPaint.minimapData and oldPaint.minimapData.dualGap
++                    and atomic.holdBlank(oldPaint,quest) then return end
++                local recovered=atomic.blankData(oldPaint,quest,true)
++                if recovered and recovered.dualGap then d=recovered;d.atomicPending=true end
 +            end
-+            return
 +        end
-+        if not (C_Timer and C_Timer.After) then
-+            if event~="QUEST_LOG_CRITERIA_UPDATE" then activeQuestScan(true) end
-+            return
-+        end
-         local now=call(GetTime)
-         if scanFallbackAt then
-             if not number(now) then return end
-@@ -1967,13 +2002,21 @@
-             if now>=scanFallbackAt and now-scanFallbackAt<.2 then return end
-         end
-         local ticket=announcementTicket(.2)
-+        if event=="QUEST_LOG_CRITERIA_UPDATE" then ticket.criteria={[a]=true};ticket.criteriaCount=1 end
-+        local function scan()
-+            if not ticket.criteria then activeQuestScan(true);return end
-+            for qid in pairs(ticket.criteria) do
-+                if observe(qid,true,nil,true)==false then return end
-+            end
-+            sendNext()
-+        end
-         scanPending=ticket
-         if not armAfter(.2,function()
-             if scanPending~=ticket then return end
-             scanPending=nil
-             if type(partyChat())=="function" then
-                 if rosterIdentity()~=rosterKey then reset();return end
--                activeQuestScan(true)
-+                scan()
-             else pause() end
-         end) and scanPending==ticket then
-             scanPending=nil
-@@ -1981,14 +2024,14 @@
-             -- real event. Bound immediate fallback/native retries to
-             -- the same .2s scan cadence under a burst of real updates.
-             scanFallbackAt=number(now) and now or true
--            activeQuestScan(true)
-+            scan()
-         else scanFallbackAt=nil end
      end
-     function AT.InitRankQuestAnnouncements()
-         if not Q or type(Q.GetQuestObjectives)~="function" then return end
-         local f=CreateFrame("Frame")
-         for _,event in ipairs({"PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE",
--            "QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","QUEST_COMPLETE","QUEST_AUTOCOMPLETE","BAG_UPDATE_DELAYED",
-+            "UNIT_QUEST_LOG_CHANGED","QUEST_LOG_CRITERIA_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","QUEST_COMPLETE","QUEST_AUTOCOMPLETE","BAG_UPDATE_DELAYED",
-             "PLAYER_REGEN_ENABLED","ADDON_RESTRICTION_STATE_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_WATCH_LIST_CHANGED"}) do
-             pcall(f.RegisterEvent,f,event)
+     -- No verified route means no geometry.
+     if not d.path then
+@@ -5520,7 +5590,7 @@
+         return
+     end
+     watchedSwitch.bearingFailure=nil
+-    if d.path.current71542Graph and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true
++    if d.path.current71542Graph and not d.dualGap and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true
+         and not (d.replacementInk and atomic.current(oldPaint,d,false)) then
+         -- Keep the solve across a transient chart gap, never its pixels.
+         painted,currentPath,routeStatus,arrival=nil,nil,"position",nil
+@@ -5544,6 +5614,13 @@
+         or oldPaint.minimapData and oldPaint.minimapData.origin
+             and oldPaint.minimapData.origin.x==d.origin.x and oldPaint.minimapData.origin.y==d.origin.y)
+     local retain=correction and minimapScale and atomic.current(oldPaint,d,false)
++    -- A recovered dual-gap route may never reach ordinary drawing
++    -- without an independently validated atomic visual transaction.
++    if d.dualGap and not retain then
++        painted,currentPath,mapRoute,travelDetail=nil,nil,nil,nil
++        routeStatus=steadyStatus("position",d.origin.map)
++        hide();return
++    end
+     if retain then atomic.begin()
+     elseif correction and frame and call(frame.IsShown,frame)==true and oldPaint.snapshot.path~=d.path then
+         local oldPath,oldGoal=oldPaint.snapshot.path,oldPaint.snapshot.selected
+@@ -5665,7 +5742,7 @@
+         local function valid()
+             if not atomic.current(oldPaint,d,false) then return false end
+             if d.path.caveLayered then return call(AT.IsCavePathCurrent,d.path)==true end
+-            return d.replacementInk~=nil or call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)==true
++            return d.replacementInk~=nil or d.dualGap==true or call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)==true
          end
+         local plan=atomic.plan
+         local repeatDry=d.path==oldPaint.snapshot.path and d.path.current71542Graph==true
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -4153,6 +4153,72 @@
+     local nav=safe(api.NavVersion)
+     return clean(nav) and nav==saved.nav and walkingFaction(api)==saved.faction and lastPublished==saved
+         and nativePinPlacementRevision==epoch and (readyWitness==nil or safe(readyWitness)==true)
++end
++
++-- Retain only a currently published ordinary local dry path when both
++-- stock XY and its exact native objective marker briefly return clean nil.
++-- The renderer must retain unrenewed prior-positive receipts for both;
++-- this read-only check never authorizes a new solve or movement.
++function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof)
++    local saved,epoch,generation=lastPublished,nativePinPlacementRevision,warmNativeGeneration
++    local maps,log=C_Map,C_QuestLog
++    local owner,settings=AT.char,AT.db
++    local retained=AT.GetRetainedDryWalkAPI
++    if not (saved and saved.path==path and saved.quest==quest and quest>0
++        and saved.map==from.map and saved.road==false and not saved.turnIn
++        and not saved.remoteChart and not saved.nativeOwner and not saved.openOwner
++        and path.current71542Graph==true and not path.caveLayered and saved.api and saved.nav==path.navVersion
++        and (saved.faction==1 or saved.faction==2)
++        and goodPlace(goal) and goal.map==from.map and exactDryRetryGoal(saved.target,goal)
++        and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
++            or path.nearbyApproach or path.genericApproach or path.gromgolApproach or path.freewindApproach
++            or path.continentProjectionCarrier or path.verifiedDryFeeder)
++        and clean(maps) and type(maps)=="table" and clean(log) and type(log)=="table"
++        and clean(retained) and type(retained)=="function" and type(proof)=="function") then return false end
++    local nav,held,ready,complete=AT.GetWalkingNavigationID,log.IsOnQuest,log.ReadyForTurnIn,log.IsComplete
++    local priority,turn,current=AT.HasPriorityWaypoint,AT.IsQuestTurnInNavigation,AT.IsCompletedNativeQuestObjectivePoint
++    local best,position,has=maps.GetBestMapForUnit,maps.GetPlayerMapPosition,maps.HasUserWaypoint
++    local nextMarker,scoped=log.GetNextWaypoint,log.GetNextWaypointForMap
++    local function readable(f)return clean(f) and type(f)=="function" end
++    if not (readable(nav) and readable(held) and readable(ready) and readable(complete)
++        and readable(priority) and readable(turn) and readable(current) and readable(best)
++        and readable(position) and readable(has) and readable(nextMarker) and readable(scoped)) then return false end
++    local function flag(fn,expected,...)
++        local value=safe(fn,...)
++        return clean(value) and value==expected
++    end
++    local function exactOwner()
++        local q,source=safe(nav)
++        local chart=safe(best,"player")
++        if not finite(q) or q~=quest or not clean(source) or source~=saved.source
++            or (source~="selected" and source~="nearby" and source~="hud" and source~="order" and source~="watched")
++            or not flag(held,true,quest) or not flag(ready,false,quest) or not flag(complete,false,quest)
++            or not flag(priority,false) or not flag(turn,false,quest) or not flag(current,false,quest,goal.map,goal.x,goal.y)
++            or not flag(has,false) or not finite(chart) or chart~=from.map then return false end
++        local a,pos=pcall(position,from.map,"player")
++        local b,M,X,Y=pcall(nextMarker,quest)
++        local c,U,V=pcall(scoped,quest,goal.map)
++        return a and b and c and clean(pos) and pos==nil and clean(M) and clean(X) and clean(Y)
++            and clean(U) and clean(V) and M==nil and X==nil and Y==nil and U==nil and V==nil
++            and rawequal(C_Map,maps) and rawequal(C_QuestLog,log)
++            and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetPlayerMapPosition,position)
++            and rawequal(maps.HasUserWaypoint,has) and rawequal(log.GetNextWaypoint,nextMarker)
++            and rawequal(log.GetNextWaypointForMap,scoped) and rawequal(log.IsOnQuest,held)
++            and rawequal(log.ReadyForTurnIn,ready) and rawequal(log.IsComplete,complete)
++            and rawequal(AT.GetWalkingNavigationID,nav) and rawequal(AT.HasPriorityWaypoint,priority)
++            and rawequal(AT.IsQuestTurnInNavigation,turn) and rawequal(AT.IsCompletedNativeQuestObjectivePoint,current)
++            and lastPublished==saved and nativePinPlacementRevision==epoch and warmNativeGeneration==generation
++            and rawequal(AT.char,owner) and rawequal(AT.db,settings)
++    end
++    if not exactOwner() or safe(proof)~=true then return false end
++    local api=safe(retained,from)
++    if not clean(api) or not rawequal(api,saved.api) then return false end
++    local version=safe(api.NavVersion)
++    if not (clean(version) and version==saved.nav and walkingFaction(api)==saved.faction
++        and rawequal(AT.GetRetainedDryWalkAPI,retained) and safe(proof)==true and exactOwner()) then return false end
++    return true,function()
++        return rawequal(AT.GetRetainedDryWalkAPI,retained) and safe(proof)==true and exactOwner()
++    end
+ end
+ 
+ -- Minimap-only replacement receipt. A rejected solver publication is
