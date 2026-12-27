@@ -17,7 +17,7 @@ local professionElapsed=0
 -- SkillLine IDs from Forever 71619: native Herbalism/Mining headers and
 -- their actual expansion skill rows. Positive player rank proves learning;
 -- the existence of a row or native tracking icon alone does not.
-local gatheringLines={herb={182,2944},ore={186,2946}}
+local gatheringLines={herb={182,2944,2383,8387},ore={186,2946,2580,8388}}
 local observingNative=false
 local initialRetry, pausedNotice, restorePendingNotice, pendingRestore=false,false,false,false
 local recoveryAt, recoveryCount, recoveryWindow, reseedElapsed = 0,0,0,0
@@ -286,17 +286,55 @@ local function skillField(row,key)
     if ok and ordinary(v) then return v end
 end
 local function learnedLine(id)
-    local row=read(C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID,id)
+    -- Distinguish an ordinary missing skill row from an explicit,
+    -- incomplete/contradictory or withheld result. Only the first can
+    -- independently be recovered from positively known tracking spells.
+    if not ordinary(C_SkillInfo) then return false,"blocked" end
+    if C_SkillInfo==nil then return false,"absent" end
+    if type(C_SkillInfo)~="table" then return false,"blocked" end
+    local ok,fn=pcall(function()return C_SkillInfo.GetSkillLineInfoByID end)
+    if not ok or not ordinary(fn) then return false,"blocked" end
+    if fn==nil then return false,"absent" end
+    if type(fn)~="function" then return false,"blocked" end
+    local got,row=pcall(fn,id)
+    if not got or not ordinary(row) then return false,"blocked" end
+    if row==nil then return false,"absent" end
     local rank,cap=skillField(row,"rank"),skillField(row,"maxRank")
-    return skillField(row,"skillID")==id and skillField(row,"isHeader")==false
+    local learned=skillField(row,"skillID")==id and skillField(row,"isHeader")==false
         and type(rank)=="number" and rank>=1 and rank<=1000 and rank%1==0
         and type(cap)=="number" and cap>=rank and cap<=1000 and cap%1==0
+    return learned,learned and "skill" or "blocked"
+end
+local function knownGatheringSpell(ids)
+    -- These four current tracking spells belong to the relevant
+    -- profession (Find Herbs/Find Minerals, ranks 1 and 2).
+    -- Use only the explicit player spellbook, never auras, pet spells,
+    -- castability, names, or ambiguous legacy knowledge.
+    local book=C_SpellBook
+    if not ordinary(book) or type(book)~="table" then return false,"unknown" end
+    local got,fn,bank=pcall(function()return book.IsSpellKnown,Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player end)
+    if not got or not ordinary(fn) or type(fn)~="function" or not ordinary(bank) or type(bank)~="number" or bank<0 or bank%1~=0 then return false,"unknown" end
+    for i=3,4 do
+        local ok,known=pcall(fn,ids[i],bank)
+        if not ok or not ordinary(known) or type(known)~="boolean" then return false,"blocked" end
+        if known then return true,"tracking-spell" end
+    end
+    return false,"unknown"
 end
 local function refreshProfessions()
     for kind,ids in pairs(gatheringLines) do
-        -- A parent and child can both be present and differ in rank. Either
-        -- exact, readable positive native skill row proves the profession.
-        learnedGathering[kind]=learnedLine(ids[1]) or learnedLine(ids[2])
+        -- Either exact positive native skill row remains authoritative.
+        -- The tracking-spell fallback applies only when BOTH native
+        -- rows are ordinarily absent, not a declined or negative row.
+        local yes,evidence=learnedLine(ids[1])
+        if not yes then
+            local child,childEvidence=learnedLine(ids[2])
+            if child then yes,evidence=true,childEvidence
+            elseif evidence=="absent" and childEvidence=="absent" then yes,evidence=knownGatheringSpell(ids)
+            else evidence="blocked" end
+        end
+        learnedGathering[kind]=yes
+        learnedGathering[kind.."Evidence"]=evidence
     end
     professionDirty=false;professionElapsed=0
 end
@@ -2331,8 +2369,19 @@ local function ownArtDiagnostic(owner,key)
 end
 local function gathererDiagnostic()
     local key=AT.GetGathererStyle()
-    local msg=("NQT Gatherer %s %dpx offset %d; preview=%s; HUD=%s (%s)"):format(key,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),
-        ownArtDiagnostic(livePreview,key),markerStage,ownArtDiagnostic((activeMode=="combat" or activeMode=="screen") and combatMarker or marker or combatMarker,key))
+    -- Public addon-loaded state only; never inspect another addon's
+    -- private configuration or try to override the existing interop gate.
+    local stage=markerStage
+    if not enabled() then stage="disabled"
+    elseif lueurLoaded() then stage="paused-Lueur-loaded"
+    elseif not inWorld then stage="outside-world"
+    elseif isGamepad() then stage="paused-gamepad"
+    elseif sessionPaused then stage="waiting-native-provider"
+    elseif not started then stage="waiting-Interact-settings"
+    elseif not activePlate and stage=="marker-visible" then stage="marker-retired" end
+    local msg=("NQT Gatherer %s %dpx offset %d; preview=%s; HUD=%s (%s); professions: herb=%s, ore=%s"):format(key,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),
+        ownArtDiagnostic(livePreview,key),stage,ownArtDiagnostic((activeMode=="combat" or activeMode=="screen") and combatMarker or marker or combatMarker,key),
+        learnedGathering.herbEvidence or "unchecked",learnedGathering.oreEvidence or "unchecked")
     if AT.Say then AT.Say(msg) elseif print then print(msg) end
 end
 function AT.InitGatherer()

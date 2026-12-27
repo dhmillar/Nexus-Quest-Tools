@@ -1,6 +1,6 @@
 local _, AT = ...
 -- Forever's VanillaStyle finder owns the search and the listing lifecycle.
--- Read only its available results; no independent queue, invites, or background chat.
+-- Read its available results; explicit user-click actions only, no independent queue or background invites/chat.
 local roles={{"ALL","All roles"},{"TANK","Tank"},{"HEALER","Healer"},{"DAMAGER","DPS"}}
 local roleTotals={
     {"TANK","Tanks","groupfinder-icon-role-large-tank"},
@@ -514,7 +514,16 @@ local function candidate(id,cache,zone,includeGroups,category,raid,observeDungeo
         and field(result,"censored")==false and clean(field(result,"leaderName"),100)==name
         and field(member,"isLeader")==true and field(member,"isLeaver")==false
         and clean(field(result,"partyGUID"),128) or nil
-    return {id=id,name=name or listingTitle or "",title=listingTitle,category=category or 2,solo=count==1,recoveredOnly=recoveredOnly,contactGUID=contactGUID,
+    local listingGUID=field(result,"searchResultID")==id and field(result,"censored")==false
+        and clean(field(result,"partyGUID"),128) or nil
+    local inviteGUID
+    if contactGUID and type(member)=="table" and public(member) then
+        local ok,memberName=pcall(function()return member.name end)
+        -- Native member name is nullable; the exact solo result's leaderName
+        -- remains authoritative. A secret/refused or contradictory name is not.
+        if ok and public(memberName) and (memberName==nil or clean(memberName,100)==name) then inviteGUID=contactGUID end
+    end
+    return {id=id,name=name or listingTitle or "",title=listingTitle,category=category or 2,solo=count==1,recoveredOnly=recoveredOnly,contactGUID=contactGUID,listingGUID=listingGUID,inviteGUID=inviteGUID,
         class=clean(field(member,"classFilename"),24) or "UNKNOWN",
         level=type(lvl)=="number" and lvl>=1 and lvl<=1000 and lvl or nil,
         age=type(age)=="number" and age>=0 and age or math.huge, roles=choices,
@@ -808,9 +817,15 @@ local function listingShown(row,want)
     return observed(row,"IsShown")==want or
         (accepted(method(row,"SetShown"),row,want) and observed(row,"IsShown")==want)
 end
+local function selectionArt(row,want)
+    local art=row.selectionArt
+    if observed(art,"GetParent")~=row or observed(art,"IsForbidden")~=false then return false end
+    return listingShown(art,want)
+end
 local function retireListingRow(row,parent)
     row.entry,row.nqtListingReceipt=nil,nil
     if listingWritable(row,parent) then
+        selectionArt(row,false)
         listingEnabled(row,false)
         listingShown(row,false)
     end
@@ -822,13 +837,94 @@ local function listingReady(row,parent)
         and observed(row,"IsEnabled")==true
         and listingText(row.caption)==receipt.caption and listingText(row.activity)==receipt.activity
         and listingText(row.roleIcons)==receipt.roleIcons and listingText(row.location)==receipt.location
+        and observed(row.selectionArt,"IsShown")==receipt.selected
 end
 local function clearListingSelection(f)
     f.selected,f.selectedIdentity=nil,nil
-    if f.ready then
-        f.ready.entry=nil
-        if listingWritable(f.ready,f) then listingEnabled(f.ready,false) end
+    for _,action in ipairs({f.ready,f.invite}) do
+        action.entry=nil
+        if listingWritable(action,f) then listingEnabled(action,false) end
     end
+    for _,row in ipairs(f.rows) do
+        if listingWritable(row,f) then
+            if selectionArt(row,false) and row.nqtListingReceipt then row.nqtListingReceipt.selected=false end
+        end
+    end
+end
+-- Match the stock 71619 Browse invite policy: only a solo listing and a
+-- player who is solo, leader or assistant. The native API owns eligibility
+-- and any required confirmation; a denied/unknown gate never sends.
+local function invitePermission()
+    if call(InCombatLockdown)~=false or locked() then return false end
+    local grouped=call(IsInGroup)
+    return grouped==false or grouped==true and
+        (call(UnitIsGroupLeader,"player")==true or call(UnitIsGroupAssistant,"player")==true)
+end
+local function selectedIdentity(entry,identity)
+    return identity and entry and entry.id==identity.id and entry.name==identity.name
+        and entry.category==identity.category and entry.solo==identity.solo
+        and entry.listingGUID~=nil and entry.listingGUID==identity.listingGUID
+end
+local function inviteSelected(f)
+    local row,identity=f.invite.entry,f.selectedIdentity
+    local function selected()
+        if not active() or not listingWritable(f.invite,f) or observed(f.invite,"IsEnabled")~=true
+            or observed(f.invite,"IsVisible")~=true or f.invite.entry~=row or f.selectedIdentity~=identity
+            or f.selected~=row.id or not selectedIdentity(row,identity) then return false end
+        -- Off-page selection retains the same explicit native identity.
+        for _,visible in ipairs(f.rows) do
+            if visible.entry==row and not listingReady(visible,f) then return false end
+        end
+        return true
+    end
+    if not row or not row.solo or not row.inviteGUID or not selected() or not invitePermission() then return false,"Invite unavailable." end
+    local browse,category,raid=knownBrowse()
+    local api,party=C_LFGList,C_PartyInfo
+    local invite=party and party.InviteUnit
+    if not browse or category~=row.category or nativeSearchState(browse)~="readable"
+        or not supported() or not public(invite) or type(invite)~="function" then return false,"Invite unavailable." end
+    local get,member,filtered=api.GetSearchResultInfo,api.GetSearchResultPlayerInfo,api.GetFilteredSearchResults
+    local function current()
+        local live,cat,isRaid=knownBrowse()
+        return live==browse and cat==category and isRaid==raid and nativeSearchState(browse)=="readable"
+            and C_LFGList==api and api.GetSearchResultInfo==get and api.GetSearchResultPlayerInfo==member
+            and api.GetFilteredSearchResults==filtered and C_PartyInfo==party and party.InviteUnit==invite
+            and invitePermission() and selected()
+    end
+    local function listed()
+        local _,ids=call(filtered)
+        if type(ids)=="table" then for i=1,#ids do if field(ids,i)==row.id then return true end end end
+        return false
+    end
+    if not current() or not listed() then return false,"Listing left the current results." end
+    local cache={}
+    local fresh,result=candidate(row.id,cache,inZone and currentZone() or nil,false,category,raid)
+    if not fresh or not fresh.solo or fresh.inviteGUID~=row.inviteGUID or not selectedIdentity(fresh,identity)
+        or (role~="ALL" and not fresh.roles[role]) or (class~="ALL" and fresh.class~=class) then return false,"Listing changed. Refresh the results." end
+    local q=query:lower():match("^%s*(.-)%s*$")
+    local hit=q=="" or fresh.name:lower():find(q,1,true) or fresh.title and fresh.title:lower():find(q,1,true)
+        or className(fresh.class):lower():find(q,1,true)
+    if not hit then for _,a in ipairs(fresh.dungeons) do if a.name:lower():find(q,1,true) then hit=true;break end end end
+    if not hit or not current() or not listed() then return false,"Listing changed. Refresh the results." end
+    local latest=call(get,row.id)
+    local priorIDs,latestIDs=field(result,"activityIDs"),field(latest,"activityIDs")
+    if field(latest,"searchResultID")~=row.id or field(latest,"partyGUID")~=row.inviteGUID
+        or field(latest,"leaderName")~=row.name or field(latest,"numMembers")~=1
+        or field(latest,"hasSelf")~=false or field(latest,"isDelisted")~=false or field(latest,"censored")~=false
+        or type(priorIDs)~="table" or type(latestIDs)~="table" or #priorIDs<1 or #priorIDs>96 or #latestIDs~=#priorIDs then
+        return false,"Listing changed. Refresh the results."
+    end
+    for i=1,#priorIDs do
+        local id=field(priorIDs,i)
+        if type(id)~="number" or id<=0 or id%1~=0 or field(latestIDs,i)~=id then return false,"Listing changed. Refresh the results." end
+    end
+    if not current() then return false,"Invite unavailable." end
+    -- The only invite action is this explicit button click. No retry or
+    -- acceptance automation; an ordinary nil is the documented native return.
+    local ok,receipt=pcall(invite,row.name)
+    if not ok or not public(receipt) then return false,"Invite status unavailable." end
+    if receipt==false then return false,"WoW did not accept the invite." end
+    return true,"Invite requested through WoW."
 end
 local function menu(button,options,getter,setter)
     button:SetupMenu(function(_,root)
@@ -926,6 +1022,8 @@ local function makePanel()
         b:SetPoint("TOPLEFT",f,"TOPLEFT",14,-133-(i-1)*27)
         b:SetSize(502,25)
         local back=b:CreateTexture(nil,"BACKGROUND");back:SetAllPoints();back:SetColorTexture(.13,.11,.15,.68)
+        local selected=b:CreateTexture(nil,"ARTWORK");selected:SetAllPoints(b);selected:SetColorTexture(.35,.44,.65,.70);selected:Hide()
+        b.selectionArt=selected
         local hover=b:CreateTexture(nil,"HIGHLIGHT");hover:SetAllPoints();hover:SetColorTexture(.49,.34,.20,.38)
         local icons=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
         icons:SetPoint("LEFT",b,"LEFT",8,0);icons:SetWidth(46);icons:SetJustifyH("LEFT");icons:SetWordWrap(false)
@@ -950,7 +1048,7 @@ local function makePanel()
                 else
                     f.selected=entry.id
                     f.selectedIdentity={id=entry.id,name=entry.name,category=entry.category,solo=entry.solo,
-                        contactGUID=entry.contactGUID,destination=entry.destination and entry.destination.id}
+                        listingGUID=entry.listingGUID}
                 end
                 repaint(false)
             end
@@ -973,6 +1071,10 @@ local function makePanel()
             end
         end
         local _,reason=sendReady(row)
+        f.footer:SetText(reason)
+    end)
+    f.invite=button("Invite",84,320,-362,function()
+        local _,reason=inviteSelected(f)
         f.footer:SetText(reason)
     end)
     f.footer=label("GameFontDisableSmall",17,-391)
@@ -1091,9 +1193,7 @@ repaint=function(force)
     local selected
     local identity=f.selectedIdentity
     for _,entry in ipairs(rows) do
-        if identity and entry.id==f.selected and entry.id==identity.id and entry.name==identity.name
-            and entry.category==identity.category and entry.solo==identity.solo and entry.contactGUID==identity.contactGUID
-            and (entry.destination and entry.destination.id)==identity.destination then selected=entry;break end
+        if entry.id==f.selected and selectedIdentity(entry,identity) then selected=entry;break end
     end
     if not selected then f.selected,f.selectedIdentity=nil,nil end
     local selectedPaintFailed=false
@@ -1104,7 +1204,7 @@ repaint=function(force)
         local entry=rows[i+f.offset-1]
         b.entry,b.nqtListingReceipt=nil,nil
         if entry then
-            local name=(entry==selected and "> " or "")..(entry.title and entry.title~="" and entry.title or entry.name)
+            local name=entry.title and entry.title~="" and entry.title or entry.name
             local c=RAID_CLASS_COLORS and RAID_CLASS_COLORS[entry.class]
             local first=entry.dungeons[1]
             local activity=first and (first.name..(#entry.dungeons>1 and ("  +"..(#entry.dungeons-1)) or "")) or ""
@@ -1119,8 +1219,8 @@ repaint=function(force)
             if listingWritable(b,f) and drawListingText(b.caption,name)
                 and accepted(method(b.caption,"SetTextColor"),b.caption,c and c.r or .94,c and c.g or .88,c and c.b or .81)
                 and drawListingText(b.activity,activity) and drawListingText(b.roleIcons,roleIcons)
-                and drawListingText(b.location,location) and listingEnabled(b,true) and listingShown(b,true) then
-                b.nqtListingReceipt={entry=entry,caption=name,activity=activity,roleIcons=roleIcons,location=location}
+                and drawListingText(b.location,location) and selectionArt(b,entry==selected) and listingEnabled(b,true) and listingShown(b,true) then
+                b.nqtListingReceipt={entry=entry,caption=name,activity=activity,roleIcons=roleIcons,location=location,selected=entry==selected}
                 b.entry=entry
             else
                 retireListingRow(b,f)
@@ -1138,7 +1238,11 @@ repaint=function(force)
     if listingWritable(f.ready,f) then
         if not listingEnabled(f.ready,f.ready.entry~=nil) then f.ready.entry=nil end
     else f.ready.entry=nil end
-    f.footer:SetText("Use WoW’s result list for the native listing actions.")
+    f.invite.entry=selected and selected.solo and selected.inviteGUID and invitePermission() and selected or nil
+    if listingWritable(f.invite,f) then
+        if not listingEnabled(f.invite,f.invite.entry~=nil) then f.invite.entry=nil end
+    else f.invite.entry=nil end
+    f.footer:SetText("Select a player to invite or ask to join.")
 end
 
 local function observe(force)
@@ -1151,8 +1255,8 @@ local function observe(force)
             if lostBrowse then
                 panel.raidLeaderHints=nil
                 panel.offset,panel.selected,panel.selectedIdentity,panel.cache,panel.cacheKey,panel.evidence,panel.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
-                panel.ready.entry=nil;panel.ready:SetEnabled(false)
-                for _,row in ipairs(panel.rows) do row.entry=nil;row:Hide() end
+                clearListingSelection(panel)
+                for _,row in ipairs(panel.rows) do retireListingRow(row,panel) end
             end
             if not panel.manual then hideOwn(panel);stopDrag(panel) elseif force or lostBrowse then repaint(true) end
         end
@@ -1203,7 +1307,7 @@ function AT.OpenDungeonFinderTools()
 end
 local clock,dirty=0,false
 local watchEvents={"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
-    "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD","ADDON_LOADED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED"}
+    "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD","ADDON_LOADED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","GROUP_ROSTER_UPDATE"}
 local watchPending,watchRetryAt=false,nil
 local watchScripts,stopWatch
 local parentHooks=setmetatable({},{__mode="k"})
@@ -1423,7 +1527,7 @@ function AT.RefreshDungeonFinderTools()
             -- Retain choices only. A listing ID can be reused by a new search.
             f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
             f.manual,f.wasNative,f.observedCategory,f.dismissed,f.nativeState,f.categoryState,f.hadSupported=nil,nil,nil,nil,nil,nil,nil
-            f.ready.entry=nil;f.ready:SetEnabled(false)
+            clearListingSelection(f)
             for _,row in ipairs(f.rows) do retireListingRow(row,f) end
             for _,button in ipairs({f.role,f.class}) do
                 button.session={}

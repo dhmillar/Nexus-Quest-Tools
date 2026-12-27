@@ -4155,12 +4155,62 @@ function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld,readyWi
         and nativePinPlacementRevision==epoch and (readyWitness==nil or safe(readyWitness)==true)
 end
 
+-- Immutable renderer-only receipt for a positively published local dry
+-- path. Solver generations and subsequent request results are not display
+-- ownership. This closure is never used to plan, advance or commit a path.
+function AT.CapturePersistentDryDisplayInk(path,quest,from,goal)
+    local saved=lastPublished
+    local waypoint=quest==WAYPOINT_ID
+    if not (saved and saved.path==path and saved.quest==quest and (waypoint or quest>0)
+        and goodPlace(from) and goodPlace(goal) and saved.map==from.map and goal.map==from.map
+        and exactDryRetryGoal(saved.target,goal) and saved.road==false and not saved.turnIn
+        and not saved.remoteChart and not saved.openOwner
+        and (waypoint and saved.source=="waypoint" and not saved.nativeProjection
+            and saved.nativeRawChart==goal.map and rawequal(saved.nativeOwner,nativeRoutingOwner)
+            or not waypoint and not saved.nativeOwner)
+        and path.current71542Graph==true and not path.caveLayered and saved.api and saved.nav==path.navVersion
+        and (saved.faction==1 or saved.faction==2)
+        and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
+            or path.nearbyApproach or path.genericApproach or path.gromgolApproach or path.freewindApproach
+            or path.continentProjectionCarrier or path.verifiedDryFeeder)) then return end
+    local owner,settings,epoch=AT.char,AT.db,nativePinPlacementRevision
+    goal={map=goal.map,x=goal.x,y=goal.y}
+    local points,costs,yards=path.waypoints,path.cumulativeYards,path.yards
+    local provider,chartProvider,xyProvider=AT.GetBundledWalkingAPI,AT.GetRetainedDryChartInkAPI,AT.GetRetainedDryWalkAPI
+    local maps,atlas=C_Map,AT.NQTDB
+    return function(candidate,id,pose,target)
+        if not (candidate==path and id==quest and goodPlace(pose) and pose.map==saved.map
+            and goodPlace(target) and exactDryRetryGoal(target,goal)
+            and rawequal(points,path.waypoints) and rawequal(costs,path.cumulativeYards) and yards==path.yards
+            and path.navVersion==saved.nav and rawequal(AT.char,owner) and rawequal(AT.db,settings)
+            and settings and settings.enabled~=false and settings.showQuestRoute~=false
+            and nativePinPlacementRevision==epoch and rawequal(C_Map,maps) and rawequal(AT.NQTDB,atlas)
+            and rawequal(AT.GetBundledWalkingAPI,provider) and rawequal(AT.GetRetainedDryChartInkAPI,chartProvider)
+            and rawequal(AT.GetRetainedDryWalkAPI,xyProvider) and walkingFaction(saved.api)==saved.faction) then return end
+        if waypoint and (not rawequal(saved.nativeOwner,nativeRoutingOwner)
+            or safe(maps.HasUserWaypoint)~=true or not exactDryRetryGoal(rawNativeWaypoint(),goal)) then return end
+        return saved
+    end
+end
+local function displayPublication(path,quest,from,goal,lease)
+    local saved=lastPublished
+    if saved and saved.path==path then return saved end
+    return safe(lease,path,quest,from,goal)
+end
+function AT.CheckPersistentDryDisplayInk(path,quest,from,goal,lease)
+    local saved=safe(lease,path,quest,from,goal)
+    if not saved then return false end
+    local api=safe(AT.GetBundledWalkingAPI,from,false)
+    local nav=clean(api) and rawequal(api,saved.api) and safe(api.NavVersion)
+    return clean(nav) and nav==saved.nav and safe(lease,path,quest,from,goal)==saved
+end
+
 -- Retain only a currently published ordinary local dry path when both
 -- stock XY and its exact native objective marker briefly return clean nil.
 -- The renderer must retain unrenewed prior-positive receipts for both;
 -- this read-only check never authorizes a new solve or movement.
-function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof,ownerLease)
-    local saved,epoch,generation=lastPublished,nativePinPlacementRevision,warmNativeGeneration
+function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof,ownerLease,displayLease)
+    local saved,epoch,generation=displayPublication(path,quest,from,goal,displayLease),nativePinPlacementRevision,warmNativeGeneration
     local maps,log=C_Map,C_QuestLog
     local owner,settings=AT.char,AT.db
     local retained=AT.GetRetainedDryWalkAPI
@@ -4210,7 +4260,7 @@ function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof,ownerLease)
             and rawequal(log.ReadyForTurnIn,ready) and rawequal(log.IsComplete,complete)
             and rawequal(AT.GetWalkingNavigationID,nav) and rawequal(AT.HasPriorityWaypoint,priority)
             and rawequal(AT.IsQuestTurnInNavigation,turn) and rawequal(AT.IsCompletedNativeQuestObjectivePoint,current)
-            and lastPublished==saved and nativePinPlacementRevision==epoch and warmNativeGeneration==generation
+            and (lastPublished==saved or safe(displayLease,path,quest,from,goal)==saved) and nativePinPlacementRevision==epoch and warmNativeGeneration==generation
             and rawequal(AT.char,owner) and rawequal(AT.db,settings)
     end
     if not exactOwner() or safe(proof)~=true then return false end
@@ -4227,8 +4277,8 @@ end
 -- The same strict local ownership, now for a clean nil best-map sample
 -- with current positive scoped XY and marker and an independent native
 -- parent-zone proof supplied by the retained-only provider.
-function AT.CheckRetainedDryChartInk(path,quest,from,goal,proof,ownerLease,xyGap,markerGap)
-    local saved,epoch,generation=lastPublished,nativePinPlacementRevision,warmNativeGeneration
+function AT.CheckRetainedDryChartInk(path,quest,from,goal,proof,ownerLease,xyGap,markerGap,displayLease)
+    local saved,epoch,generation=displayPublication(path,quest,from,goal,displayLease),nativePinPlacementRevision,warmNativeGeneration
     local maps,log=C_Map,C_QuestLog
     local owner,settings=AT.char,AT.db
     local retained=AT.GetRetainedDryChartInkAPI
@@ -4278,7 +4328,7 @@ function AT.CheckRetainedDryChartInk(path,quest,from,goal,proof,ownerLease,xyGap
                 and markerGap~=true and rawequal(C_Map,maps) and rawequal(maps.GetBestMapForUnit,best)
                 and rawequal(maps.GetPlayerMapPosition,position) and rawequal(maps.HasUserWaypoint,has)
                 and rawequal(maps.GetUserWaypoint,get) and rawequal(AT.GetWalkingNavigationID,nav)
-                and lastPublished==saved and nativePinPlacementRevision==epoch and warmNativeGeneration==generation
+                and (lastPublished==saved or safe(displayLease,path,quest,from,goal)==saved) and nativePinPlacementRevision==epoch and warmNativeGeneration==generation
                 and rawequal(saved.nativeOwner,nativeRoutingOwner) and rawequal(AT.char,owner) and rawequal(AT.db,settings)
         end
         if not finite(q) or q~=quest or not clean(source) or source~=saved.source
@@ -4305,7 +4355,7 @@ function AT.CheckRetainedDryChartInk(path,quest,from,goal,proof,ownerLease,xyGap
             and rawequal(log.ReadyForTurnIn,ready) and rawequal(log.IsComplete,complete)
             and rawequal(AT.GetWalkingNavigationID,nav) and rawequal(AT.HasPriorityWaypoint,priority)
             and rawequal(AT.IsQuestTurnInNavigation,turn) and rawequal(AT.IsCompletedNativeQuestObjectivePoint,current)
-            and lastPublished==saved and nativePinPlacementRevision==epoch and warmNativeGeneration==generation
+            and (lastPublished==saved or safe(displayLease,path,quest,from,goal)==saved) and nativePinPlacementRevision==epoch and warmNativeGeneration==generation
             and rawequal(AT.char,owner) and rawequal(AT.db,settings)
     end
     if not exactOwner() or safe(proof)~=true then return false end

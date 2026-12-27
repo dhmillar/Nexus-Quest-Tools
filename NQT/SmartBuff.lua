@@ -334,11 +334,11 @@ local function auraSnapshot(unit,capture,guard)
     if not api and type(UnitBuff)~="function" then return end
     for i=1,80 do
         local name,id
-        if guard and not guard() or not auraAllowed("ShouldUnitAuraIndexBeSecret",unit,i,"HELPFUL")
-            or guard and not guard() then return end
+        if guard and not guard(unit,i) or not auraAllowed("ShouldUnitAuraIndexBeSecret",unit,i,"HELPFUL")
+            or guard and not guard(unit,i) then return end
         if api then
             local ok,a=pcall(api,unit,i,"HELPFUL")
-            if guard and not guard() or not ok or not ordinary(a) then return end
+            if guard and not guard(unit,i) or not ok or not ordinary(a) then return end
             if a==nil then return {ids=ids,names=names,unknownNames=unknownNames,records=records} end
             if type(a)~="table" then return end
             name,id=safe(a.name),safe(a.spellId)
@@ -523,6 +523,85 @@ function poison.buffFallbackProof(prior)
     end
     return proof
 end
+-- A positive map-only restriction can bar poison inspection while the
+-- native helpful-aura predicates still explicitly permit ordinary buffs.
+-- This proof is not a poison context and never reads harmful auras.
+function poison.mapBuffProof(prior)
+    local proof=prior or {}
+    local function same(k,v)
+        if not ordinary(v) then return false end
+        if prior then return rawequal(proof[k],v) end
+        proof[k]=v;return true
+    end
+    if not poison.ownerPresent() or not same("owner",AT.char) or not same("profile",AT.db)
+        or type(InCombatLockdown)~="function" or not same("combat",InCombatLockdown)
+        or call(InCombatLockdown)~=false then return end
+    local secrets,auras,restricted=C_Secrets,C_UnitAuras,C_RestrictedActions
+    local state,types=poison.field(Enum,"AddOnRestrictionState"),poison.field(Enum,"AddOnRestrictionType")
+    local inactive,active=poison.field(state,"Inactive"),poison.field(state,"Active")
+    local has=poison.field(secrets,"HasSecretRestrictions")
+    local global=poison.field(secrets,"ShouldAurasBeSecret")
+    local index=poison.field(secrets,"ShouldUnitAuraIndexBeSecret")
+    local reader=poison.field(auras,"GetAuraDataByIndex")
+    local get=poison.field(restricted,"GetAddOnRestrictionState")
+    if type(has)~="function" or type(global)~="function" or type(index)~="function"
+        or type(reader)~="function" or type(get)~="function" or type(inactive)~="number"
+        or type(active)~="number" or active==inactive
+        or not same("secrets",secrets) or not same("auras",auras) or not same("restricted",restricted)
+        or not same("enum",Enum) or not same("state",state) or not same("types",types)
+        or not same("has",has) or not same("global",global) or not same("index",index)
+        or not same("reader",reader) or not same("get",get)
+        or not same("inactive",inactive) or not same("active",active) then return end
+    -- Recipient/roster and helpful eligibility providers must remain the
+    -- same across the guarded helpful snapshot and its publication.
+    for _,key in ipairs({"CanCompareUnitTokens","ShouldUnitComparisonBeSecret","ShouldUnitIdentityBeSecret"}) do
+        local fn=poison.field(secrets,key)
+        if type(fn)~="function" or not same(key,fn) then return end
+    end
+    for _,key in ipairs({"UnitGUID","UnitFullName","UnitName","GetUnitName","UnitIsUnit","UnitInParty","UnitInRaid",
+        "UnitExists","UnitIsPlayer","UnitIsConnected","UnitIsDeadOrGhost","UnitCanAssist",
+        "IsInRaid","GetNumGroupMembers","GetNumSubgroupMembers","GetRaidRosterInfo"}) do
+        local ok,fn=pcall(function()return _G[key]end)
+        if not ok or not ordinary(fn) or not same(key,fn) then return end
+    end
+    local restrictedAuras=call(has)
+    if restrictedAuras~=true and restrictedAuras~=false or not same("hasState",restrictedAuras)
+        or call(global)~=false then return end
+    for _,key in ipairs({"Combat","Encounter","ChallengeMode","PvPMatch","Map"}) do
+        local kind=poison.field(types,key)
+        if type(kind)~="number" or not same(key,kind) or call(get,kind)~=(key=="Map" and active or inactive) then return end
+    end
+    if AT.char~=proof.owner or AT.db~=proof.profile or call(InCombatLockdown)~=false
+        or not ordinary(C_Secrets) or C_Secrets~=secrets or not ordinary(C_UnitAuras) or C_UnitAuras~=auras
+        or not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted
+        or not ordinary(Enum) or Enum~=proof.enum or poison.field(Enum,"AddOnRestrictionState")~=state
+        or poison.field(Enum,"AddOnRestrictionType")~=types or poison.field(state,"Inactive")~=inactive
+        or poison.field(state,"Active")~=active or poison.field(secrets,"HasSecretRestrictions")~=has
+        or poison.field(secrets,"ShouldAurasBeSecret")~=global or poison.field(secrets,"ShouldUnitAuraIndexBeSecret")~=index
+        or poison.field(auras,"GetAuraDataByIndex")~=reader or poison.field(restricted,"GetAddOnRestrictionState")~=get
+        or call(has)~=restrictedAuras or call(global)~=false then return end
+    for _,key in ipairs({"Combat","Encounter","ChallengeMode","PvPMatch","Map"}) do
+        if poison.field(types,key)~=proof[key] or call(get,proof[key])~=(key=="Map" and active or inactive) then return end
+    end
+    if AT.char~=proof.owner or AT.db~=proof.profile or call(InCombatLockdown)~=false
+        or not ordinary(C_Secrets) or C_Secrets~=secrets or not ordinary(C_UnitAuras) or C_UnitAuras~=auras
+        or not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted then return end
+    return proof
+end
+function poison.mapBuffGuard(proof)
+    local recipients={}
+    return function(unit,index)
+        if not poison.mapBuffProof(proof) then return false end
+        if not unit then return true end
+        local who=poison.recipient(unit)
+        if not who or recipients[unit] and not poison.same(who,recipients[unit]) then return false end
+        recipients[unit]=who
+        if index and call(proof.index,unit,index,"HELPFUL")~=false then return false end
+        return poison.same(who,poison.recipient(unit))
+            and (not index or call(proof.index,unit,index,"HELPFUL")==false)
+            and poison.mapBuffProof(proof)~=nil
+    end
+end
 function poison.number(v)
     return type(v)=="number" and v==v and v>=0 and v<math.huge
 end
@@ -697,7 +776,7 @@ local function warlockStoneReminder()
         if known(id) then return {name="Create "..stone.label,who="Conjure the stone, then apply it.",icon=stone.icon} end
     end
 end
-local function makePlan(class,sharedSnapshots,guard)
+local function makePlan(class,sharedSnapshots,guard,mapGuard)
     if guard and not guard() or not plans[class] then return {} end
     if class=="ROGUE" then
         local main,_,_,_,off=call(GetWeaponEnchantInfo)
@@ -709,19 +788,19 @@ local function makePlan(class,sharedSnapshots,guard)
     end
     local druid=class=="DRUID"
     local strictThorns=druid and AT.db and AT.db.smartBuffDruidThorns==true and AT.db.smartBuffDruidPartyThorns==true
-    local list,spells,units,snapshots={}, {}, recipients(strictThorns),sharedSnapshots or {}
+    local list,spells,units,snapshots={}, {}, recipients(strictThorns or mapGuard~=nil),sharedSnapshots or {}
     local function get(key)
         if spells[key]==nil then spells[key]=spellFor(key) or false end
         return spells[key] or nil
     end
     local function check(key,r,receipt)
         local unit=r.unit
-        if guard and not guard() or key=="thorns" and not receipt then return end
+        if guard and not guard(unit) or key=="thorns" and not receipt then return end
         local spell=get(key)
         if not spell or spell.mode=="self" and unit~="player" or spell.mode=="group" and not r.subgroup
             or spell.totem and call(GetTotemInfo,spell.totem)==true or not inRange(spell,unit,druid) then return end
         if snapshots[unit]==nil then snapshots[unit]=auraSnapshot(unit,class=="HUNTER" and unit=="player",guard) or false end
-        if (not guard or guard()) and hasAura(snapshots[unit],spell,druid)==false then
+        if (not guard or guard(unit)) and hasAura(snapshots[unit],spell,druid)==false then
             local name,realm,guid
             if key=="thorns" then
                 local current=thornsReceipt(r)
@@ -732,9 +811,10 @@ local function makePlan(class,sharedSnapshots,guard)
             local identity=nameKey(name,realm)
             local castUnit=(spell.mode=="unit" and unit or "player")
             if key~="thorns" and castUnit~="player" then guid=call(UnitGUID,unit) end
+            if mapGuard and not mapGuard(unit) then return end
             list[#list+1]={id=spell.id,name=spell.name,icon=spell.icon,unit=castUnit,
                 identity=identity,recipientName=name,recipientRealm=realm,recipientGUID=guid,
-                who=spell.mode=="group" and "Nearby party" or name or "You"}
+                who=spell.mode=="group" and "Nearby party" or name or "You",mapBuffGuard=mapGuard}
             return true
         end
     end
@@ -767,7 +847,7 @@ local function makePlan(class,sharedSnapshots,guard)
         if mark or thorns then
             for _,r in ipairs(units) do
                 local trackThorns=thorns and (r.unit=="player" or partyThorns and r.subgroup)
-                if (mark or trackThorns) and eligible(r.unit) then
+                if (mark or trackThorns) and (not mapGuard or mapGuard(r.unit)) and eligible(r.unit) then
                     -- Finish the player's own selected buffs before moving to group members.
                     -- Party Thorns never expands to other raid subgroups, and a
                     -- disabled option removes their reminders and manual cast targets.
@@ -906,6 +986,7 @@ local function secureMouse(frame,enabled)
 end
 local function entryCurrent(entry)
     if entry and entry.poison then return poison.confirm(entry) end
+    if entry and entry.mapBuffGuard and not entry.mapBuffGuard(entry.unit) then return false end
     if not entry or type(entry.unit)~="string" or type(entry.id)~="number" or type(entry.name)~="string" or entry.name=="" then return false end
     if entry.unit=="player" then return call(UnitIsDeadOrGhost,"player")==false end
     if type(entry.recipientName)~="string" or entry.recipientName=="" or call(UnitExists,entry.unit)~=true or call(UnitCanAssist,"player",entry.unit)~=true
@@ -1816,15 +1897,26 @@ function AT.RefreshSmartBuff()
     local action,notice
     if debuff and not fighting then action,notice=poison.plan() end
     local normalContext=enabled and not action and (not debuff or poison.context())
-    local normalGuard
+    local normalGuard,mapGuard
     if enabled and not action and debuff and not normalContext and not fighting then
         local proof=poison.buffFallbackProof()
         if proof then
             normalGuard=function()return poison.buffFallbackProof(proof)~=nil end
             normalContext=true
+        else
+            local mapProof=poison.mapBuffProof()
+            if mapProof then
+                mapGuard=poison.mapBuffGuard(mapProof)
+                normalGuard=mapGuard
+                normalContext=true
+            end
         end
     end
-    local plan=enabled and not action and normalContext and makePlan(class,snapshots,normalGuard) or nil
+    local plan=enabled and not action and normalContext and makePlan(class,snapshots,normalGuard,mapGuard) or nil
+    if mapGuard and plan and plan[1] then
+        local planned=plan[1]
+        normalGuard=function()return mapGuard(planned.unit) end
+    end
     if normalGuard and not normalGuard() then plan=nil end
     local melee=enabled and class=="HUNTER" and hunterMeleeReminder(snapshots)
     if melee then plan={melee} end

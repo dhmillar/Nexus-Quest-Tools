@@ -2175,7 +2175,7 @@ function markerGap.rows(log,q,prior)
     end
     if unfinished==1 then return prior or out end
 end
-function markerGap.native(ctx,blank)
+function markerGap.native(ctx,blank,either)
     local p=exactNative(ctx)
     local Q=C_QuestLog
     if not (p and ctx.selected and p.evidence=="native-objective" and p.map==ctx.map
@@ -2191,7 +2191,9 @@ function markerGap.native(ctx,blank)
     local ok,m,x,y=pcall(ctx.nativeRead,ctx.quest)
     local scoped,u,v=pcall(ctx.nativeScoped,ctx.quest,p.map)
     if not (ok and scoped and clean(m) and clean(x) and clean(y) and clean(u) and clean(v)) then return false end
-    if blank then return m==nil and x==nil and y==nil and u==nil and v==nil end
+    if blank or either and m==nil and x==nil and y==nil and u==nil and v==nil then
+        return m==nil and x==nil and y==nil and u==nil and v==nil
+    end
     return m==p.map and x==p.x and y==p.y and u==p.x and v==p.y
 end
 function markerGap.scope(ctx,structuralOnly)
@@ -2232,7 +2234,7 @@ function markerGap.current(ctx)
         and rawequal(rawget(ctx.maps,"GetMapPosFromWorldPos"),r.inverse)
         and rawequal(rawget(ctx.maps,"GetMapInfo"),r.info) and CreateVector2D==r.vector) then return false end
     local now=call(GetTime)
-    if not finite(now) or now<r.at or now-r.at>1.25 or not markerGap.native(ctx,true)
+    if not finite(now) or now<r.at or not markerGap.native(ctx,true)
         or call(markerGap.rows,ctx.log,ctx.quest,r.rows)~=r.rows then return false end
     if ctx.transitReader then
         local ok,a,b=pcall(ctx.transitReader,ctx.quest,ctx.source)
@@ -3041,6 +3043,159 @@ function AT.IsCavePathCurrent(path)
     local start=snap(D,x,y,z,scope)
     if ctx.generic and (done~=ctx or not bodyConcordant(w,x,y,map,raw) or not start or start.r.cave) then return false end
     return start and start.id==path.firstNode and targetCurrent(ctx) or false
+end
+
+-- Immutable display-only receipt captured solely after the ordinary native
+-- objective chain and exact current physical layer have been validated.
+-- This can outlive solver retirement; it cannot publish or advance a path.
+function AT.CapturePersistentCaveDisplayInk(path,quest,source,goal)
+    local ctx=path and path.caveContext
+    local r=ctx and ctx.markerReceipt
+    local g=path and path.caveGeometry
+    local pose=path and path.caveProgress
+    local pin=source=="waypoint" and quest==-1
+    local native=ctx and exactNative(ctx)
+    local pinEpoch=AT.GetSignedOverviewPinEpoch
+    local hasPin=ctx and ctx.hasPin
+    local rawPin=ctx and ctx.waypointRead
+    if not (ctx and g and pose and (pin and native and native.evidence=="native-pin"
+        and ctx.snapshot.phase=="pin" and ctx.snapshot.chart==ctx.raw and ctx.snapshot.map==ctx.map
+        and ctx.map==ctx.raw and ctx.pinOwner and finite(ctx.pinEpoch)
+        and not (ctx.ordinary or ctx.generic or ctx.transitKey or ctx.approach or ctx.eventKillScope)
+        or not pin and r and markerGap.scope(ctx,true))
+        and ctx.cached==path and ctx.quest==quest and ctx.source==source
+        and pointOK(goal) and goal.map==ctx.map and ctx.selected
+        and goal.x==ctx.selected.x and goal.y==ctx.selected.y
+        and not (path.thirdChartLayered or path.genericApproach or path.transitLeg
+            or path.caveApproach or path.zephrasSourcePath or ctx.eventTerminal)
+        and finite(pose.x) and finite(pose.y) and finite(pose.z) and pose.z~=0
+        and call(AT.IsCavePathCurrent,path)==true) then return end
+    local map,u,v=goal.map,goal.x,goal.y
+    local points,costs,yards=path.waypoints,path.cumulativeYards,path.yards
+    local x,y,z=pose.x,pose.y,pose.z
+    local nodes=ctx.nodes
+    local indoor=call(IsIndoors)
+    local indoorIndex
+    -- The indoor flag may legitimately change while following this
+    -- already signed chain across its entrance. During a missing body
+    -- sample, native XY can witness only a compatible old chain location,
+    -- never a new floor or route. Index old source cells once, lazily.
+    local function entranceMatches(wanted,bodyX,bodyY)
+        if type(wanted)~="boolean" or rawequal(nodes,ctx.nodes)~=true then return false end
+        if wanted==indoor then return true end
+        local ok,vec=pcall(ctx.positionReader,ctx.map,"player")
+        if not ok or not clean(vec) or not vec then return false end
+        local U,V=call(vec.GetXY,vec)
+        local p={map=ctx.map,x=U,y=V}
+        local W,X,Y=project(p)
+        if W~=ctx.world or not finite(X) or not finite(Y)
+            or finite(bodyX) and finite(bodyY) and (bodyX-X)^2+(bodyY-Y)^2>1 then return false end
+        local back=inverse(W,X,Y,ctx.map)
+        if not back or abs(back.x-U)>.000001 or abs(back.y-V)>.000001 then return false end
+        if not indoorIndex then
+            local index={}
+            for k=math.max(1,pose.index-1),#nodes do
+                local n=nodes[k]
+                local key=n.i..":"..n.j
+                local list=index[key] or {};index[key]=list;list[#list+1]=k
+            end
+            indoorIndex=index
+        end
+        local i,j=indices(ctx.D,X,Y)
+        local function matchesNode(n)
+            return n and n.r and (n.r.cave==true)==wanted
+                and (X-n.x)^2+(Y-n.y)^2<=1.25^2
+        end
+        local function matchesEdge(a,b)
+            if not (a and b and a.r and b.r and ((a.r.cave==true)==wanted or (b.r.cave==true)==wanted)) then return false end
+            local d
+            for k=1,8 do if b.i-a.i==dx[k] and b.j-a.j==dy[k] then d=k;break end end
+            if not d then return false end
+            local forward,advisory=edge(a.r,d,b.layer)
+            local reverse,backward=edge(b.r,opp[d],a.layer)
+            if not forward or not reverse or advisory or backward then return false end
+            local A,B=b.x-a.x,b.y-a.y
+            local l=A*A+B*B
+            if l<=0 then return false end
+            local f=(A*(X-a.x)+B*(Y-a.y))/l
+            return f>=0 and f<=1 and (X-a.x-A*f)^2+(Y-a.y-B*f)^2<=1.25^2
+        end
+        for di=-1,1 do for dj=-1,1 do
+            local list=indoorIndex[(i+di)..":"..(j+dj)]
+            if list then for _,k in ipairs(list)do
+                if matchesNode(nodes[k]) or matchesEdge(nodes[k],nodes[k+1])
+                    or k>1 and matchesEdge(nodes[k-1],nodes[k]) then return true end
+            end end
+        end end
+        return false
+    end
+    local version,build=call(GetBuildInfo)
+    local nav=AT.GetWalkingNavigationID
+    local current=AT.IsCavePathCurrent
+    local provider=AT.CapturePersistentCaveDisplayInk
+    local function targetCurrentOnly()
+        if pin then
+            if not (AT.GetSignedOverviewPinEpoch==pinEpoch and C_Map.HasUserWaypoint==hasPin
+                and C_Map.GetUserWaypoint==rawPin and call(hasPin)==true) then return false end
+            local owner,epoch=call(pinEpoch)
+            local ok,raw=pcall(rawPin)
+            if not (clean(owner) and rawequal(owner,ctx.pinOwner) and finite(epoch) and epoch==ctx.pinEpoch
+                and ok and clean(raw) and type(raw)=="table" and finite(raw.uiMapID) and raw.uiMapID==map
+                and clean(raw.position) and raw.position) then return false end
+            local a,b=call(raw.position.GetXY,raw.position)
+            local currentOwner,currentEpoch=call(pinEpoch)
+            return finite(a) and finite(b) and a==u and b==v
+                and clean(currentOwner) and rawequal(currentOwner,owner) and finite(currentEpoch)
+                and currentEpoch==epoch and call(hasPin)==true
+        end
+        return rawequal(rawget(ctx.log,"GetQuestObjectives"),ctx.questObjectiveReader)
+            and rawequal(rawget(ctx.log,"ReadyForTurnIn"),r.ready)
+            and rawequal(rawget(ctx.log,"IsComplete"),r.complete)
+            and call(markerGap.rows,ctx.log,quest,r.rows)==r.rows
+            and markerGap.native(ctx,false,true)
+    end
+    if type(indoor)~="boolean" or version~="1.60.1" or build~="71619" and build~=71619 then return end
+    if not targetCurrentOnly() then return end
+    return function(candidate,id,kind,target)
+        if not (candidate==path and id==quest and kind==source
+            and pointOK(target) and target.map==map and target.x==u and target.y==v
+            and ctx.selected and ctx.selected.map==map and ctx.selected.x==u and ctx.selected.y==v
+            and path.caveContext==ctx and path.caveGeometry==g and rawequal(path.waypoints,points)
+            and rawequal(path.cumulativeYards,costs) and path.yards==yards
+            and path.caveProgress==pose and pose.x==x and pose.y==y and pose.z==z
+            and path.navVersion=="NQT-current-layer-71542" and terrainCurrent(ctx)
+            and sameProjectionProvider(g) and worldOK() and AT.char==ctx.character and AT.db==ctx.settings
+            and AT.GetWalkingNavigationID==nav and AT.IsCavePathCurrent==current
+            and AT.CapturePersistentCaveDisplayInk==provider
+            and ctx.maps==C_Map and ctx.log==C_QuestLog and ctx.stock==C_SuperTrack
+            and call(UnitGUID,"player")==ctx.guid and call(UnitFactionGroup,"player")==ctx.side
+            and call(IsInInstance)==false and call(AT.GetWalkingTravelSuspension)==nil
+            and UnitPosition==ctx.bodyReader and AT.GetIntegratedTransitGoal==ctx.transitReader
+            and rawequal(rawget(ctx.maps,"GetBestMapForUnit"),ctx.chartReader)
+            and rawequal(rawget(ctx.maps,"GetPlayerMapPosition"),ctx.positionReader)
+            and targetCurrentOnly()) then return false end
+        if ctx.transitReader then
+            local ok,a,b=pcall(ctx.transitReader,quest,source)
+            if not ok or not clean(a) or not clean(b) or b~=nil and b~=false then return false end
+        end
+        local ok,raw=pcall(ctx.chartReader,"player")
+        if not ok or not clean(raw) or raw~=nil and raw~=map then return false end
+        local body,X,Y,Z,W=pcall(ctx.bodyReader,"player")
+        if not body or not clean(X) or not clean(Y) or not clean(Z) or not clean(W)
+            or X~=nil and not finite(X) or Y~=nil and not finite(Y) or Z~=nil and not finite(Z)
+            or W~=nil and (not finite(W) or W~=ctx.world) then return false end
+        local wanted=call(IsIndoors)
+        if not entranceMatches(wanted,X,Y) then return false end
+        -- Existing pixels are not a claim about an unreadable current
+        -- layer. A new positive physical pose must match the old signed
+        -- pose before freezing; otherwise only a fresh route can draw.
+        if finite(Z) and Z~=0 and abs(Z-z)>.10 then return false end
+        if finite(X) and finite(Y) and finite(Z) and Z~=0 and finite(W)
+            and ((X-x)^2+(Y-y)^2+(Z-z)^2>.10^2) then return false end
+        return terrainCurrent(ctx) and sameProjectionProvider(g)
+            and AT.char==ctx.character and AT.db==ctx.settings
+            and targetCurrentOnly() and call(IsIndoors)==wanted
+    end
 end
 
 -- Multi-destination static ground cost provider for the transit planner.

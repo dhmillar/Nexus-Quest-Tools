@@ -2380,7 +2380,11 @@ local function run(early)
             if not gap or gap.receipt~=rankReceipt then
                 gap={receipt=rankReceipt,at=now};runtime.autoUnmeasured=gap
             end
-            if now>=gap.at and now-gap.at<=1.75 then
+            if now>=gap.at and (now-gap.at<=1.75
+                or call(AT.CanHoldCurrentMinimapQuestInk,rankFocus,currentZone)==true) then
+                -- Preserve only the current privately owned display lease.
+                -- No rank distance is invented and navigation remains nil;
+                -- a new measured/changed owner uses ordinary arbitration.
                 return true
             end
         end
