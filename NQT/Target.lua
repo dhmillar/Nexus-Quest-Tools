@@ -982,7 +982,6 @@ function AT.InitTarget()
             return
         end
         if command == "a" then
-            if enabled() and unlocked() and AT.ShowNextMobHint then pcall(AT.ShowNextMobHint, AT.GetTargetName()) end
             return
         end
         if command == "s" then
@@ -1003,7 +1002,6 @@ function AT.InitTarget()
         captureVersion = captureVersion + 1
         local version = captureVersion
         if combat then rememberAfterCombat(captured, corpse); return end
-        if not corpse and AT.ShowNextMobHint then pcall(AT.ShowNextMobHint, captured) end
         pendingEnemy = nil
         if matchesSaved(captured) then return end
         local function save()

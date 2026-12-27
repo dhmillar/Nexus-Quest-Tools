@@ -265,8 +265,7 @@ local function syncVendorPoll(running)
         vendorPollRetry={want=want,start=type(now)=="number" and now or nil,at=type(now)=="number" and now+.5 or nil}
     end
 end
-local duplicateKeys={SoftTargetLowPriorityIcons="duplicateQuestIconLease",SoftTargetIconInteract="duplicateInteractIconLease"}
-local pendingInteraction,pendingFriend
+local pendingFriend
 local friendCursorScope={}
 -- The friendly soft cursor can also draw quest art with the interact
 -- cursor switched off. Keep the quest-only reconciliation independent
@@ -359,12 +358,6 @@ local function cursorNativeUnit(plate,driver,base)
     local rawKnown,raw=cursorMember(plate,"unitToken")
     if childKnown and token(unit) and rawKnown and (raw==nil or raw==unit) then return unit,false end
 end
-local function neutralQuestCursorUnit(unit)
-    return safe(UnitExists,unit)==true and safe(UnitIsPlayer,unit)==false
-        and safe(UnitPlayerControlled,unit)==false and safe(UnitCanAttack,"player",unit)==true
-        and safe(UnitReaction,unit,"player")==4 and safe(UnitIsDeadOrGhost,unit)==false
-        and safe(UnitIsDead,unit)==false
-end
 local function questCursorBuild()
     local ok,v,b=pcall(GetBuildInfo or function() end)
     return ok and plain(v) and plain(b) and v=="1.60.1" and tonumber(b)==71619
@@ -428,13 +421,13 @@ local function watchStockQuestCursor()
         local base=NamePlateBaseMixin
         local unit=cursorNativeUnit(plate,driver,base)
         if not unit then return end
-        -- Match stock's enemy-first branch, but observe only an exact
-        -- neutral creature for its quest-specific secondary cursor.
-        local enemyMatch=enemy==true and safe(UnitIsUnit,unit,"softenemy")==true
-        local matchEnemy=enemyMatch and neutralQuestCursorUnit(unit)
-        local matchFriend=not enemyMatch and friend==true and safe(UnitIsUnit,unit,"softfriend")==true
-        local matchInteract=not enemyMatch and interact==true and safe(UnitIsUnit,unit,"softinteract")==true
-        if not matchEnemy and not matchFriend and not matchInteract then return end
+        -- Never observe a hostile/unknown unit's cursor. Native enemy
+        -- priority also wins over coincident ordinary alias readings.
+        if safe(UnitCanAttack,"player",unit)~=false
+            or enemy==true and safe(UnitIsUnit,unit,"softenemy")~=false then return end
+        local matchFriend=friend==true and safe(UnitIsFriend,"player",unit)==true and safe(UnitIsUnit,unit,"softfriend")==true
+        local matchInteract=interact==true and safe(UnitIsUnit,unit,"softinteract")==true
+        if not matchFriend and not matchInteract then return end
         local mapped,readable=cursorPlate(unit)
         if not readable or not rawequal(mapped,plate) then return end
         local guid=safe(UnitGUID,unit)
@@ -450,10 +443,9 @@ local function watchStockQuestCursor()
                 owner=AT.char,db=AT.db}
             return true
         end
-        local e=observe("softenemy",matchEnemy)
         local f=observe("softfriend",matchFriend)
         local i=observe("softinteract",matchInteract)
-        if e or f or i then queueQuestCursor() end
+        if f or i then queueQuestCursor() end
     end)
     local current=driver[method]
     if ok and plain(result) and (result==nil or result==true)
@@ -470,7 +462,7 @@ local function syncVendorEvents()
     local healthEvents={NAME_PLATE_UNIT_ADDED=true,NAME_PLATE_UNIT_REMOVED=true,NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED=true,
         PLAYER_REGEN_DISABLED=true,PLAYER_TARGET_CHANGED=true,ZONE_CHANGED_NEW_AREA=true,UNIT_FACTION=true}
     local d=AT.db
-    local pending=next(npcHealth.leases)~=nil or d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateQuestIconLease or d.duplicateInteractIconLease or d.duplicateFriendIconLease)
+    local pending=next(npcHealth.leases)~=nil or d and (d.vendorWorldCaptionLease or d.vendorNameplateLease or d.duplicateFriendIconLease)
     local cursorWanted=d and d.enabled~=false and questCursorBuild() or next(questCursorReceipts)~=nil
     local shared={NAME_PLATE_UNIT_ADDED=true,NAME_PLATE_UNIT_REMOVED=true,QUEST_LOG_UPDATE=true,
         QUEST_ACCEPTED=true,QUEST_TURNED_IN=true,QUEST_REMOVED=true,PLAYER_TARGET_CHANGED=true}
@@ -478,10 +470,10 @@ local function syncVendorEvents()
         if event=="NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED" then
             setVendorEvent(event,health)
         elseif event~="PLAYER_ENTERING_WORLD" then
-            setVendorEvent(event,want or health and healthEvents[event] or cursorWanted and shared[event] or event=="NAME_PLATE_UNIT_REMOVED" and (pendingInteraction~=nil or pendingFriend~=nil))
+            setVendorEvent(event,want or health and healthEvents[event] or cursorWanted and shared[event] or event=="NAME_PLATE_UNIT_REMOVED" and pendingFriend~=nil)
         end
     end
-    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","PLAYER_SOFT_FRIEND_CHANGED","PLAYER_SOFT_ENEMY_CHANGED"}) do
+    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","PLAYER_SOFT_FRIEND_CHANGED"}) do
         setVendorEvent(event,cursorWanted)
     end
     -- A loot-based turn-in can change native status while the same soft
@@ -494,30 +486,23 @@ local function syncVendorEvents()
     -- when no vendor overlay is present.
     local get=C_CVar and C_CVar.GetCVar or GetCVar
     local duplicateSupported=false
-    if d and d.enabled~=false then
-        for key in pairs(duplicateKeys) do
-            local value=safe(get,key)
-            if plain(value) and (value=="0" or value=="1") then duplicateSupported=true end
-        end
-    end
     if d and (d.enabled~=false or d.duplicateFriendIconLease==true) then
         local value=safe(get,"SoftTargetIconFriend")
         if value=="0" or value=="1" then duplicateSupported=true end
     end
     -- Both cursor reads can be cold at login with vendor overlays off.
     -- Keep the world-entry retry independent of the first read.
-    setVendorEvent("PLAYER_ENTERING_WORLD",want or pending or cursorWanted or (pendingInteraction~=nil or pendingFriend~=nil) or d and d.enabled~=false)
-    setVendorEvent("PLAYER_REGEN_ENABLED",want or health or pending or (pendingInteraction~=nil or pendingFriend~=nil) or duplicateSupported or cursorWanted or clickInUse>0)
-    setVendorEvent("CVAR_UPDATE",duplicateSupported or (pendingInteraction~=nil or pendingFriend~=nil) or cursorWanted)
+    setVendorEvent("PLAYER_ENTERING_WORLD",want or pending or cursorWanted or pendingFriend~=nil or d and d.enabled~=false)
+    setVendorEvent("PLAYER_REGEN_ENABLED",want or health or pending or pendingFriend~=nil or duplicateSupported or cursorWanted or clickInUse>0)
+    setVendorEvent("CVAR_UPDATE",duplicateSupported or pendingFriend~=nil or cursorWanted)
 end
 local cvarKeys={"nameplateShowFriendlyNpcs","nameplateShowFriends"}
 -- These are the game-world friendly/interactive captions, separate from
 -- the Lua nameplate font strings. Do not change the all-NPC, hostile,
 -- quest-circle or player name switches.
-local worldCaptionKeys={"UnitNameFriendlySpecialNPCName","UnitNameInteractiveNPC"}
+local worldCaptionKeys={"UnitNameFriendlySpecialNPCName"}
 local worldOwned={}
 local ownedKeys,applying={},false
-local duplicateEventSpent={}
 local function replaceWorldCaptions()
     local get=C_CVar and C_CVar.GetCVar or GetCVar
     return compactActive() and AT.db.vendorIconsExpandNPCs==true
@@ -528,18 +513,17 @@ end
 -- Ask the stock driver to re-evaluate that one NPC after the cache settles.
 -- Leave friend/enemy selection and the actual texture entirely to Blizzard.
 local function cancelInteraction(receipt)
-    if not receipt or pendingInteraction==receipt then pendingInteraction=nil end
     if not receipt or pendingFriend==receipt then pendingFriend=nil end
 end
 local function refreshInteraction(value,key)
-    key=key or "SoftTargetIconInteract"
-    local friend=key=="SoftTargetIconFriend"
-    local soft=friend and "softfriend" or "softinteract"
-    if friend then pendingFriend=nil else pendingInteraction=nil end
-    local function pending() if friend then return pendingFriend else return pendingInteraction end end
+    if key~="SoftTargetIconFriend" then return end
+    local friend,soft=true,"softfriend"
+    pendingFriend=nil
+    local function pending() return pendingFriend end
     if friend and safe(field(InputUtil,"IsGamepadUIEnabled"))~=false then return end
+    if safe(UnitCanAttack,"player",soft)~=false or safe(UnitIsFriend,"player",soft)~=true then return end
     local guid=safe(UnitGUID,soft)
-    if type(guid)~="string" or not guid:match("^Creature%-") and not (friend and guid:match("^Player%-")) or not (C_Timer and type(C_Timer.After)=="function") then return end
+    if type(guid)~="string" or not guid:match("^Creature%-") and not guid:match("^Player%-") or not (C_Timer and type(C_Timer.After)=="function") then return end
     local plate=safe(C_NamePlate.GetNamePlateForUnit,soft,false)
     if not plate or safe(npcHealth.read(plate,"IsForbidden"),plate)~=false then return end
     local frame=field(plate,"UnitFrame")
@@ -551,7 +535,7 @@ local function refreshInteraction(value,key)
         and unit:match("^nameplate%d+$") and safe(UnitGUID,unit)==guid
         and safe(UnitIsUnit,unit,soft)==true and safe(C_NamePlate.GetNamePlateForUnit,unit,false)==plate) then return end
     local receipt={value=value,unit=unit,db=AT.db,owner=AT.char,attempts=0}
-    if friend then pendingFriend=receipt else pendingInteraction=receipt end
+    pendingFriend=receipt
     -- One exact pending native repaint is not another setting change.
     -- Carry it through a short cache-settle delay or the next regen.
     setVendorEvent("NAME_PLATE_UNIT_REMOVED",true)
@@ -581,7 +565,9 @@ local function refreshInteraction(value,key)
             or plate.GetUnit~=baseMixin.GetUnit or field(plate,"UnitFrame")~=frame
             or not editable(frame) or safe(frame.GetParent,frame)~=plate then return finish() end
         if safe(plate.GetUnit,plate)~=unit or safe(UnitGUID,unit)~=guid
-            or safe(UnitIsUnit,unit,soft)~=true or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return finish() end
+            or safe(UnitIsUnit,unit,soft)~=true or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate
+            or safe(UnitCanAttack,"player",unit)~=false or safe(UnitIsFriend,"player",unit)~=true
+            or safe(UnitIsUnit,unit,"softenemy")~=false then return finish() end
         if friend and not cursorEditable(icon,true) or field(frame,"SoftTargetFrame")~=target or not editable(target) or safe(target.GetParent,target)~=frame
             or field(target,"Icon")~=icon or safe(icon.GetParent,icon)~=target or safe(icon.GetObjectType,icon)~="Texture"
             or safe(issecurevariable,frame,"SoftTargetFrame")~=true or safe(issecurevariable,target,"Icon")~=true then return finish() end
@@ -634,26 +620,6 @@ local function syncAvailability()
     local want=active() and db.vendorIconsExpandNPCs==true and safe(IsInInstance)~=true
     local lease=type(db.vendorNameplateLease)=="table" and db.vendorNameplateLease or {}
     applying=true
-    -- The native nameplate soft-interaction cursor can independently draw a
-    -- second quest glyph. Lease only those two cursor options; preserve the
-    -- normal world quest effects, interaction binding and friend/enemy icons.
-    local suppressDuplicates=db.enabled~=false
-    for key,field in pairs(duplicateKeys) do
-        local value=safe(get,key)
-        if plain(value) and suppressDuplicates and value=="1" then
-            if apply(key,"0") then
-                db[field]=true
-                if key=="SoftTargetIconInteract" then safe(refreshInteraction,"0") end
-            end
-        elseif plain(value) and not suppressDuplicates and db[field]==true then
-            if value=="0" then
-                if apply(key,"1") then
-                    db[field]=nil
-                    if key=="SoftTargetIconInteract" then safe(refreshInteraction,"1") end
-                end
-            elseif value=="1" then db[field]=nil end
-        end
-    end
     -- Normal native soft-friend cursor preference, distinct from the
     -- engine quest effects and the nameplate allocation used by Gatherer.
     -- Own only an actual 1->0 setting change in explicitly enabled
@@ -796,22 +762,17 @@ local function stockBindingState(plate,token)
     if not tokenOK(unit) then return nil,true end
     return unit==token,true,unit
 end
-local function isNPC(token,allowNeutral)
+local function isNPC(token)
     local function yes(v)return v==true or v==1 end
     local attack=safe(UnitCanAttack,"player",token)
     local reaction=safe(UnitReaction,token,"player")
-    local neutral=allowNeutral and reaction==4
-    if not yes(safe(UnitExists,token)) or yes(safe(UnitIsPlayer,token))
-        or yes(safe(UnitIsDeadOrGhost,token)) or yes(safe(UnitIsDead,token))
-        or yes(attack) and not neutral or yes(safe(UnitPlayerControlled,token)) then return false end
+    if attack~=false and attack~=0 or not yes(safe(UnitExists,token))
+        or safe(UnitIsPlayer,token)~=false or safe(UnitPlayerControlled,token)~=false
+        or yes(safe(UnitIsDeadOrGhost,token)) or yes(safe(UnitIsDead,token)) then return false end
+    if type(reaction)=="number" and reaction<4 then return false end
+    if safe(UnitIsFriend,"player",token)~=true and not (type(reaction)=="number" and reaction>=4) then return false end
     local g=safe(UnitGUID,token)
-    local friendly=attack==false or yes(safe(UnitIsFriend,"player",token))
-        or type(reaction)=="number" and reaction>=4
-    if not friendly then return false end
-    if type(g)=="string" then return g:match("^Creature%-") or g:match("^Vehicle%-"),g end
-    if neutral and yes(attack) then return false end
-    return safe(UnitIsPlayer,token)==false and safe(UnitPlayerControlled,token)==false
-        and type(reaction)=="number" and reaction>=4
+    return type(g)=="string" and (g:match("^Creature%-") or g:match("^Vehicle%-")),g
 end
 local function displayedTitle(frame,name)
     if not plain(frame) or not frame then return "" end
@@ -1409,9 +1370,8 @@ local function questMarkerState(entry)
     return vendorRegionQuestMarker(entry.plate)
 end
 -- Native Forever 71619 NamePlateDriverMixin.UpdateSoftTargetIconInternal:
--- enemy, friendly, then interaction cursor are separate native branches.
--- Only exact neutral quest NPC art is considered in the enemy branch;
--- generic/hostile enemy art, player cursors and world markers stay native.
+-- Enemy cursor branch remains entirely native; only positively nonhostile
+-- friendly/interaction statuses can enter the exact duplicate path.
 local function currentQuestCursor(soft,restoring)
     if not questCursorBuild() or safe(InCombatLockdown)~=false
         or safe(InputUtil and InputUtil.IsGamepadUIEnabled)==true then return end
@@ -1452,24 +1412,19 @@ local function currentQuestCursor(soft,restoring)
     if not tokenOK(unit) or witnessed and witnessed~=unit or safe(UnitGUID,unit)~=guid
         or safe(UnitIsUnit,unit,soft)~=true
         or safe(C_NamePlate.GetNamePlateForUnit,unit,false)~=plate then return end
-    local neutral=soft=="softenemy"
-    -- The two expanded cases require ordinary non-gamepad input, not
-    -- a missing/secret accessibility preference.
-    if (neutral or attached or not repaint or protectedRoot) and safe(field(InputUtil,"IsGamepadUIEnabled"))~=false then return end
-    if not restoring then
-        if object then
-            if safe(UnitIsGameObject,unit)~=true or safe(UnitIsPlayer,unit)==true
-                or safe(UnitPlayerControlled,unit)==true or safe(UnitCanAttack,"player",unit)==true then return end
-        elseif neutral then
-            if not neutralQuestCursorUnit(unit) then return end
-        elseif (attached or not repaint or protectedRoot) and (safe(UnitIsDead,unit)~=false or safe(UnitIsDeadOrGhost,unit)~=false)
-            or not isNPC(unit) or safe(UnitIsPlayer,unit)~=false or safe(UnitPlayerControlled,unit)~=false
-            or safe(UnitCanAttack,"player",unit)~=false then return end
-    end
+    if soft~="softfriend" and soft~="softinteract" or safe(UnitCanAttack,"player",unit)~=false
+        or safe(UnitIsUnit,unit,"softenemy")~=false then return end
+    -- Even restoration cannot invoke the native enemy cursor branch.
+    if (attached or not repaint or protectedRoot) and safe(field(InputUtil,"IsGamepadUIEnabled"))~=false then return end
+    if object then
+        if safe(UnitIsGameObject,unit)~=true or safe(UnitIsPlayer,unit)==true
+            or safe(UnitPlayerControlled,unit)==true then return end
+    elseif (attached or not repaint or protectedRoot) and (safe(UnitIsDead,unit)~=false or safe(UnitIsDeadOrGhost,unit)~=false)
+        or not isNPC(unit) then return end
     local frame=field(plate,"UnitFrame")
     if not cursorEditable(frame) or safe(frame.GetParent,frame)~=plate then return end
     if attached and (frame~=attached or field(plate,"unitToken")~=unit) then return end
-    if neutral or attached then
+    if attached then
         local known,childUnit=cursorMember(frame,"unit")
         local rawKnown,rawUnit=cursorMember(plate,"unitToken")
         if not known or childUnit~=unit or not rawKnown or rawUnit~=nil and rawUnit~=unit then return end
@@ -1493,7 +1448,7 @@ local function currentQuestCursor(soft,restoring)
         if not stockCursorMethod(driver,mixin,method) then return end
     end
     return {soft=soft,unit=unit,plate=plate,icon=icon,guid=guid,driver=driver,owner=AT.char,db=AT.db,
-        repaint=repaint,strict=neutral or attached~=nil or not repaint or protectedRoot}
+        repaint=repaint,strict=attached~=nil or not repaint or protectedRoot}
 end
 local function sameQuestCursor(r,fresh)
     return fresh and fresh.unit==r.unit and fresh.guid==r.guid and fresh.plate==r.plate
@@ -1557,7 +1512,7 @@ local function observeAddedQuestCursor(unit)
     local object=not creature and guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-%d+%-[%x]+$")
         and safe(UnitIsGameObject,unit)==true
     if not creature and not object then return end
-    for _,soft in ipairs({"softenemy","softfriend","softinteract"}) do
+    for _,soft in ipairs({"softfriend","softinteract"}) do
         if (creature or soft=="softinteract" and safe(UnitIsGameObject,soft)==true)
             and safe(UnitGUID,soft)==guid and safe(UnitIsUnit,unit,soft)==true then
             local alias,known=cursorPlate(soft)
@@ -1582,7 +1537,7 @@ local function syncQuestCursors(allowSettle)
     -- input state; never write to gamepad or combat-controlled surfaces.
     if safe(InCombatLockdown)~=false or safe(InputUtil and InputUtil.IsGamepadUIEnabled)==true then return end
     local current={}
-    for _,soft in ipairs({"softenemy","softfriend","softinteract"}) do
+    for _,soft in ipairs({"softfriend","softinteract"}) do
         local r=currentQuestCursor(soft)
         if r then current[r.icon]=r end
     end
@@ -2328,6 +2283,7 @@ local function hideOwnCaption(label)
 end
 local function nameOwnerStillMatches(label,owner)
     return combatKnown() and owner and not owner.releasing and compactActive()
+        and isNPC(owner.token)
         and (not owner.protectedRoot or safe(InCombatLockdown)==false and npcHealth.rootRead(owner.plate)
             and npcHealth.captionChild(label,owner.stock,"FontString")
             and npcHealth.read(owner.stock,"name")==label
@@ -3744,7 +3700,10 @@ local function reconcileVendorOverlays(force)
         local name=visible and binding==true and not oldNamed and not named and textOnly(safe(UnitName,token)) or ""
         local replaced=visible and (binding==false or plate~=entry.plate or named and guid~=entry.guid
             or name~="" and entry.labelName~="" and clean(name)~=clean(entry.labelName))
-        if replaced then
+        if visible and binding==true and not isNPC(token) then
+            entry.frame:Hide()
+            if combat==false then pending[#pending+1]={token,entry,false} end
+        elseif replaced then
             entry.frame:Hide()
             -- Defer mutation until after the overlay iteration. The same
             -- normal event path can classify a fresh visible service, or
@@ -3829,7 +3788,7 @@ function AT.RefreshVendorIcons()
     -- per-frame scan; ordinary resolved aliases need no per-token reads.
     local coldQuestAliases={}
     if questCursorBuild() and safe(InCombatLockdown)==false then
-        for _,soft in ipairs({"softenemy","softfriend","softinteract"}) do
+        for _,soft in ipairs({"softfriend","softinteract"}) do
             local guid=safe(UnitGUID,soft)
             if type(guid)=="string" and (guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-%d+%-[%x]+$")
                 or soft=="softinteract" and guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-%d+%-[%x]+$")
@@ -4158,30 +4117,21 @@ function AT.InitVendorIcons()
             npcHealth.camera(token,behind)
         elseif event=="NAME_PLATE_UNIT_REMOVED" and tokenOK(token) then
             cameraRecoveries[token]=nil
-            if pendingInteraction and pendingInteraction.unit==token then cancelInteraction(pendingInteraction);syncVendorEvents() end
             if pendingFriend and pendingFriend.unit==token then cancelInteraction(pendingFriend);syncVendorEvents() end
             for icon,r in pairs(questCursorReceipts) do if r.unit==token then questCursorReceipts[icon]=nil end end
             for soft,r in pairs(stockQuestWitness) do if r.unit==token then stockQuestWitness[soft]=nil end end
             clear(token)
         elseif event=="PLAYER_ENTERING_WORLD" then
             questCursorGeneration=questCursorGeneration+1
-            cancelInteraction();duplicateEventSpent={};questMarkers=nil;stockQuestWitness={};AT.RefreshVendorIcons()
+            cancelInteraction();questMarkers=nil;stockQuestWitness={};AT.RefreshVendorIcons()
         elseif event=="CVAR_UPDATE" then
             -- Some nameplate addons load their interaction preference
             -- after NQT. Reconcile it once per world entry, not a CVar war.
             if not applying and plain(token) and type(token)=="string" then
                 local get=C_CVar and C_CVar.GetCVar or GetCVar
-                if pendingInteraction and token:lower()=="softtargeticoninteract"
-                    and safe(get,"SoftTargetIconInteract")~=pendingInteraction.value then cancelInteraction(pendingInteraction);syncVendorEvents() end
                 if token:lower()=="softtargeticonfriend" then
                     if pendingFriend and safe(get,"SoftTargetIconFriend")~=pendingFriend.value then cancelInteraction(pendingFriend) end
                     syncAvailability();syncVendorEvents()
-                end
-                for key in pairs(duplicateKeys) do
-                    if token:lower()==key:lower() and not duplicateEventSpent[key]
-                        and safe(get,key)=="1" and safe(InCombatLockdown)~=true then
-                        duplicateEventSpent[key]=true;syncAvailability()
-                    end
                 end
             end
         elseif event=="UNIT_FACTION" and tokenOK(token) then
@@ -4199,15 +4149,13 @@ function AT.InitVendorIcons()
             questCursorGeneration=questCursorGeneration+1
             rearmClickSetup()
             syncAvailability()
-            local pending=pendingInteraction
-            if pending and pending.paused then safe(pending.repaint) end
-            pending=pendingFriend
+            local pending=pendingFriend
             if pending and pending.paused then safe(pending.repaint) end
             syncCompactNames()
             if not active() and clickInUse>0 then syncClickButtons() end
             syncVendorEvents();syncVendorPoll()
         elseif event=="PLAYER_REGEN_DISABLED" or event=="RAID_TARGET_UPDATE" or event=="PLAYER_TARGET_CHANGED" then syncCompactNames();syncVendorPoll()
-        elseif event=="PLAYER_SOFT_INTERACT_CHANGED" or event=="PLAYER_SOFT_FRIEND_CHANGED" or event=="PLAYER_SOFT_ENEMY_CHANGED" then
+        elseif event=="PLAYER_SOFT_INTERACT_CHANGED" or event=="PLAYER_SOFT_FRIEND_CHANGED" then
             -- The stock callback paints only the cursor.
         else questMarkers=nil end
         if queueQuestCursor then

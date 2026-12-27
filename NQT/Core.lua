@@ -39,7 +39,6 @@ local defaults = {
     quietTarget = false,
     pressSkull = true,
     pingWithMarker = false,
-    nextMobHint = true,
     reacquireEachPress = false,
     showQuestRoute = true,
     showQuestFlightAdvice = true,
@@ -52,10 +51,6 @@ local defaults = {
     vendorIconSize = 34,
     friendlyNPCNameSize = 10,
     friendlyNames = false,
-    enemyPlayerNames = false,
-    enemyThreatPercent = false,
-    corpseLootPlates = true,
-    corpseLootIconSize = 42,
     friendlyBars = false,
     friendlyNameSize = 16,
     friendlyBarWidth = 64,
@@ -68,7 +63,6 @@ local defaults = {
     hunterAmmoVendorThreshold = 400,
     petBarEnabled = false,
     petBarFriendlyNames = "",
-    petBarExtendedRange = false,
     petBarShowPercent = true,
     hunterPetXP = false,
     petBarWidth = 74,
@@ -730,8 +724,6 @@ local function startModules()
     safeInit("Vendor Icons", AT.InitVendorIcons)
     safeInit("Town Services", AT.RefreshTownServicesWindow)
     safeInit("Friendly nameplates", AT.InitFriendlyDisplay)
-    safeInit("Enemy threat percentage", AT.RefreshEnemyThreatPercent)
-    safeInit("Corpse loot plates", AT.RefreshCorpseLootPlates)
     safeInit("Smart Buff", AT.InitSmartBuff)
     safeInit("Druid Smart Shift", AT.InitSmartShift)
     safeInit("Gatherer", AT.InitGatherer)

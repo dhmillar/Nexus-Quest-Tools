@@ -15,8 +15,8 @@ local ownHealthRefresh={}
 local namedBars,namedCache={},setmetatable({},{__mode="k"})
 local namedMasks,namedHooks,namedWriting={},setmetatable({},{__mode="k"})
 local filteredBars,updateFiltered,dropFiltered={},nil,nil
-local settingMode,leasePending,writing,rangeMode,rangePending
-local petRetryAt,rangeRetryAt,recoveryListening,pendingPetApply
+local settingMode,leasePending,writing
+local petRetryAt,recoveryListening,pendingPetApply
 local modernPetCVar="nameplateShowFriendlyPlayerPets"
 local legacyPetCVar="nameplateShowFriendlyPets"
 local function read(fn,unit,kind)
@@ -169,49 +169,6 @@ local function syncPetCVar(wanted)
             db.petBarNameplateLease=key
             if not applied then beginPetSettlement(key) end
         end
-    end
-end
--- There is no pet-only distance knob. Lease the normal maximum only
--- with express opt-in, never reclaim an external change or own a clamp
--- without an accepted native write and exact ordinary observed value.
-local function syncNamedRange(wanted)
-    local d=AT.db
-    if not d or writing then return end
-    local lease=d.petBarRangeLease
-    if type(lease)~="table" then lease=nil end
-    local prior=lease and tonumber(lease.prior)
-    local applied=lease and tonumber(lease.applied)
-    local validLease=prior and applied and prior>0 and applied>prior and applied<=45
-    if isCombat() then rangePending=wanted or validLease or nil;return end
-    if not wanted and waitReceipt(rangeRetryAt) then return end
-    rangeRetryAt,rangePending=nil,nil
-    local key="nameplateMaxDistance"
-    local value=tonumber((getPetCVar(key)))
-    if not value or not finite(value) or value<=0 then
-        if not wanted then rangeMode=false end
-        if validLease or wanted then rangePending=true end
-        return
-    end
-    local owned=validLease and value==applied
-    if not wanted then
-        rangeMode=false
-        if owned then
-            setPetCVar(key,tostring(prior))
-            local after=tonumber((getPetCVar(key)))
-            if after and finite(after) and after>0 and after~=applied then d.petBarRangeLease=nil
-            else rangePending=true;rangeRetryAt=retryAfter() end
-        else d.petBarRangeLease=nil end
-        return
-    end
-    if rangeMode then return end
-    rangeMode=true
-    if owned then return end
-    d.petBarRangeLease=nil
-    if value>=45 then return end
-    local _,accepted=setPetCVar(key,"45")
-    local final=tonumber((getPetCVar(key)))
-    if accepted and final and finite(final) and final>value and final<=45 then
-        d.petBarRangeLease={prior=value,applied=final}
     end
 end
 local function ownsUnit(unit)
@@ -498,7 +455,7 @@ local function otherLevelWanted(frame,state)
     if not state.otherLevel or not d or d.enabled==false or d.petBarEnabled~=true
         or not outdoor() or read(UnitExists,"pet","boolean")~=true or ownsUnit(state.token)
         or not usable(state.plate) or safe(UnitIsFriend,"player",state.token)~=true
-        or read(UnitGUID,state.token,"string")~=state.guid
+        or safe(UnitCanAttack,"player",state.token)~=false or read(UnitGUID,state.token,"string")~=state.guid
         or not otherPetIdentity(state.token,state.guid,safe(UnitIsOtherPlayersPet,state.token))
         or artOwner(frame,state)~=true or not artWritable(frame,state.guard)
         or not state.clearReceipt or not clearReceiptCurrent(state) then return false end
@@ -506,6 +463,7 @@ local function otherLevelWanted(frame,state)
     return stock and not namedMasks[stock] and safe(stock.GetAlpha,stock)==0
 end
 local function maskArt(frame,plate,token,petLabel,own,otherLevel)
+    if safe(UnitCanAttack,"player",token)~=false then return false end
     if not plateAccessible(plate) or not ordinary(frame) or type(frame)~="table" or frame==plate then return false end
     local guard=frame
     if petLabel then guard=safe(frame.GetParent,frame) end
@@ -546,7 +504,7 @@ local function maskArt(frame,plate,token,petLabel,own,otherLevel)
                 or not clearReceiptCurrent(pending) or rememberStockClear(frame,pending)~=true then return false end
         end
         if otherLevel and not otherLevelWanted(frame,pending) then return false end
-        if not artWrite(frame,guard,0) then return false end
+        if safe(UnitCanAttack,"player",token)~=false or not artWrite(frame,guard,0) then return false end
         masked[frame]=pending
         if rememberStockClear and type(AT.NQTObserveStockClear)~="function" then rememberStockClear(frame,pending) end
     end
@@ -565,7 +523,7 @@ local function maskArt(frame,plate,token,petLabel,own,otherLevel)
             end
             if stockHooks[self]~=onAlpha or not state or state.restore or not state.own or state.plate~=anchoredPlate or not ownHealthReady
                 or not AT.db or AT.db.enabled==false or AT.db.petBarEnabled~=true
-                or not outdoor() or not usable(state.plate) or safe(bar and bar.IsShown,bar)~=true
+                or not outdoor() or not usable(state.plate) or safe(UnitCanAttack,"player",state.token)~=false or safe(bar and bar.IsShown,bar)~=true
                 or not ordinary(value) or type(value)~="number" or value<=0 or not finite(value)
                 or artOwner(self,state)~=true or not artWritable(self,state.guard) then return end
             if not clearReceiptCurrent(state) then
@@ -600,6 +558,7 @@ local function hideStockArt(plate,token)
     if frame and namedMasks[frame] then return false end
     if frame and masked[frame] and masked[frame].token~=token then restoreArt(frame) end
     local own=ownsUnit(token)
+    if safe(UnitCanAttack,"player",token)~=false then return end
     if not own then
         local guid=read(UnitGUID,token,"string")
         local other=safe(UnitIsOtherPlayersPet,token)
@@ -681,9 +640,9 @@ confirmedToken=function(plate)
     if not plate then return end
     local token,observed=plateToken(plate)
     if not observed then return end
-    if token then return ownsUnit(token) and token or nil end
-    if ownsUnit(tokenHint) and sameNativePlate(tokenHint,plate) then return tokenHint end
-    if outdoor() and sameNativePlate("pet",plate) then return "pet" end
+    if token then return ownsUnit(token) and safe(UnitCanAttack,"player",token)==false and token or nil end
+    if ownsUnit(tokenHint) and safe(UnitCanAttack,"player",tokenHint)==false and sameNativePlate(tokenHint,plate) then return tokenHint end
+    if outdoor() and safe(UnitCanAttack,"player","pet")==false and sameNativePlate("pet",plate) then return "pet" end
 end
 local function clearPetMiss()
     missAt,missAPI,missProvider=nil,nil,nil
@@ -722,7 +681,7 @@ local function petPlate()
         count=count+1;if count>2048 then return end
         if usable(candidate) then
             local token,observed,native=plateToken(candidate)
-            if observed and token and ownsUnit(token) then
+            if observed and token and ownsUnit(token) and safe(UnitCanAttack,"player",token)==false then
                 local reverse=sameNativePlate(token,candidate)
                 -- Current GetUnit always owes exact reverse proof. Genuine
                 -- legacy field-only list entries retain their prior visible
@@ -1131,7 +1090,7 @@ local function otherPet(token,plate)
     if not petRootRead(plate) or not usable(plate) or plateToken(plate)~=token or ownsUnit(token)
         or safe(UnitIsFriend,"player",token)~=true then return end
     local player,attack=safe(UnitIsPlayer,token),safe(UnitCanAttack,"player",token)
-    if player==true or attack==true then return end
+    if player~=false or attack~=false then return end
     if type(AT.NQTObserveStockClear)=="function" then
         local known,template=nativeMember(plate,"unitFrameTemplate")
         if not known or template=="NamePlateUnitFrameTemplate" and (player~=false or attack~=false) then return end
@@ -1761,7 +1720,6 @@ local function namedWatchCurrent(scope)
         and public(db.petBarWidth) and db.petBarWidth==scope.width
         and public(db.petBarHeight) and db.petBarHeight==scope.height
         and public(db.petBarShowPercent) and db.petBarShowPercent==scope.percent
-        and public(db.petBarExtendedRange) and db.petBarExtendedRange==scope.extended
 end
 local function clearNamed(keepFiltered)
     namedWatchScope=nil
@@ -1856,10 +1814,10 @@ local function syncNamed(wanted)
             and type(api.GetNamePlates)=="function" and type(api.GetNamePlateForUnit)=="function"
             and public(db.petBarFriendlyNames) and type(db.petBarFriendlyNames)=="string"
             and public(db.petBarWidth) and public(db.petBarHeight)
-            and public(db.petBarShowPercent) and public(db.petBarExtendedRange) then
+            and public(db.petBarShowPercent) then
             namedWatchScope={api=api,list=api.GetNamePlates,byUnit=api.GetNamePlateForUnit,
                 guid=UnitGUID,name=UnitName,unit=UnitIsUnit,db=db,owner=owner,names=db.petBarFriendlyNames,
-                width=db.petBarWidth,height=db.petBarHeight,percent=db.petBarShowPercent,extended=db.petBarExtendedRange}
+                width=db.petBarWidth,height=db.petBarHeight,percent=db.petBarShowPercent}
         end
     end
 end
@@ -1930,8 +1888,8 @@ local function petEvent(_,event,unit)
         if type(unit)=="string" and (not issecretvalue or not issecretvalue(unit)) then
             local key=unit:lower()
             local category=key==modernPetCVar:lower() or key==legacyPetCVar:lower()
-            if leasePending and category or rangePending and key=="nameplatemaxdistance" then
-                if category then petRetryAt=nil else rangeRetryAt=nil end
+            if leasePending and category then
+                petRetryAt=nil
                 AT.RefreshPetBar();return
             end
             if not cvarRetried and (key==modernPetCVar:lower() or key==legacyPetCVar:lower()) and getPetCVar(unit)=="0" then
@@ -1944,14 +1902,13 @@ local function petEvent(_,event,unit)
     elseif event=="PLAYER_LOGOUT" then
         bootstrapGeneration=nil
         syncPetCVar(false)
-        syncNamedRange(false)
         syncNamed(false)
         for plate in pairs(filteredBars)do dropFiltered(plate) end
         restoreAllArt()
         return
     elseif event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_REGEN_DISABLED" then
         if event=="PLAYER_REGEN_ENABLED" then
-            petRetryAt,rangeRetryAt=nil,nil
+            petRetryAt=nil
             for _,state in pairs(masked)do if state.restore then state.retryAt=nil end end
             for _,state in pairs(namedMasks)do if state.restore then state.retryAt=nil end end
         end
@@ -2022,7 +1979,6 @@ function AT.RefreshPetBar(reason)
     -- native settings. Explicit opt-out can still release accepted leases.
     if zoneKnown or not enabled and not named then
         syncPetCVar(ownWanted or named and isOutdoor)
-        syncNamedRange(named and isOutdoor and AT.db.petBarExtendedRange==true)
     end
     local scope=reason==ownHealthRefresh and ownWanted and knownOutdoor and named and ownHealthReady
         and anchoredPlate and not namedBars[anchoredPlate] and public(anchoredToken)
@@ -2037,7 +1993,7 @@ function AT.RefreshPetBar(reason)
         if listening then events:UnregisterAllEvents();listening=nil;recoveryListening=nil end
         -- Disabled widgets perform no periodic work. Keep only native
         -- lifecycle notices needed to retire an exact accepted lease.
-        if leasePending or rangePending or hasPendingOwnArt() then
+        if leasePending or hasPendingOwnArt() then
             if not recoveryListening then
                 for _,e in ipairs({"CVAR_UPDATE","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD"})do pcall(events.RegisterEvent,events,e)end
                 recoveryListening=true

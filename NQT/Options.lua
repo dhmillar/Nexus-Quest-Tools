@@ -139,8 +139,6 @@ local function updateState()
     if AT.RefreshFlightTimer then AT.RefreshFlightTimer(true) end
     if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
     if AT.RefreshCharacterStats then AT.RefreshCharacterStats() end
-    if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
-    if AT.RefreshCorpseLootPlates then AT.RefreshCorpseLootPlates() end
     if AT.RefreshSmartTargetButton then AT.RefreshSmartTargetButton() end
     if AT.RefreshSmartTargetBarKeys then AT.RefreshSmartTargetBarKeys() end
     if AT.RefreshQuests then AT.RefreshQuests() end
@@ -540,7 +538,7 @@ local function buildPanel()
     local names={"General","Character","Auto Macro","Nexus Quest","Dungeons","Classes","Nameplates","Bags","Dungeon Finder","Gatherer"}
     local subtitles={"Core behavior and navigation.","Equipment details and your character stats.","Targeting, pings, and action-bar shortcuts.",
         "Quest tracking, drops, and party progress.","Instance maps, the live minimap, and boss markers.",
-        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor, player, and corpse nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
+        "Buff reminders, Hunter Deadzone, and the Pet Bar.","Vendor and friendly player nameplates.","Item locks and gear item levels.","Find solo players in WoW Forever\'s Group Finder.","Choose nearby gathering-object markers."}
     local pages,tabs,containers,pageLayouts,pageHeights={},{},{},{},{}
     local contentHeights={520,480,390,405,340,515,545,220,235,720}
     local function showPage(which)
@@ -609,7 +607,6 @@ local function buildPanel()
                 refreshPanel(); return
             end
             if key=="rankQuestLocked" then refreshPanel();return end
-            if key=="nextMobHint" and not checked and AT.CancelNextMobHint then AT.CancelNextMobHint() end
             if key == "characterGearILVL" or key == "characterShowEnchants" then
                 if AT.RefreshCharacterGear then AT.RefreshCharacterGear() end
                 refreshPanel()
@@ -631,16 +628,6 @@ local function buildPanel()
             end
             if key == "flightTimerEnabled" then
                 AT.RefreshFlightTimer(true)
-                refreshPanel()
-                return
-            end
-            if key == "corpseLootPlates" then
-                if AT.RefreshCorpseLootPlates then AT.RefreshCorpseLootPlates() end
-                refreshPanel()
-                return
-            end
-            if key == "enemyThreatPercent" then
-                if AT.RefreshEnemyThreatPercent then AT.RefreshEnemyThreatPercent() end
                 refreshPanel()
                 return
             end
@@ -786,8 +773,6 @@ local function buildPanel()
     end
     petSlider("petBarWidth","Width",258,32,160,74,"Change how wide your pet and named friendly pet health bars are.")
     petSlider("petBarHeight","Height",416,4,24,8,"Change the thickness of your pet and named friendly pet health bars.")
-    option(smartBuff,"petBarExtendedRange","Extended range",-184,
-        "Requests up to 45 yards from WoW when the friendly pet list is in use outdoors. This uses WoW's general nameplate range. The game can still hide nameplates sooner.",341)
     local petCount=shellText(smartBuff,"Friendly pets (0)",20,controlY(-263)-3,12,{.85,.77,.65})
     local petNames=CreateFrame("EditBox",nil,smartBuff,"InputBoxTemplate")
     AT.ScaleSettingsInput(petNames)
@@ -1018,16 +1003,8 @@ local function buildPanel()
     sizeSlider("friendlyBarWidth","Bar width",-153,32,160,1,64," px","Change how wide friendly player health bars are.")
     sizeSlider("friendlyBarHeight","Bar height",-194,4,26,1,9," px","Change the thickness of friendly player health bars.")
     makeText(nameplates,"GameFontDisableSmall",-234,"Custom friendly styling applies outdoors. Dungeons and raids use native settings when supported.")
-    option(nameplates, "enemyPlayerNames", "Enemy Player Names", -276,
-        "Show nearby opposing-faction or hostile player names, including other-faction players who are not flagged for PvP. Uses the normal WoW enemy player name if NQT cannot style the nameplate. Class colors and faction badges require an editable player nameplate. Enemy mobs are unchanged.")
-    option(nameplates, "enemyThreatPercent", "Enemy Threat %", -276,
-        "Show your threat percentage left of enemy creature health bars, including while you hold aggro. The label stays blank if WoW does not supply a percentage.",300,220)
-    option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-308,
-        "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. NQT replaces the game’s tracked and interactive NPC captions while this is enabled. Leave it off to preserve WoW’s stock caption settings. Friendly nameplates must also be enabled in WoW.")
-    option(nameplates,"corpseLootPlates","Corpse Loot Icons",-353,
-        "Hide dead creature health bars and enlarge the loot icon when WoW confirms you can loot that corpse. Living units and native raid markers remain unchanged.")
-    sizeSlider("corpseLootIconSize","Loot icon size",-351,24,64,1,42," px",
-        "Change the size of the lootable corpse icon.",AT.RefreshCorpseLootPlates,300,220)
+    option(nameplates,"vendorIconsExpandNPCs","Expand vendor icon coverage",-276,
+        "Let NQT enable WoW's friendly NPC nameplates to show additional vendor icons. NQT replaces the game’s friendly special NPC captions while this is enabled. Leave it off to preserve WoW’s stock caption settings. Friendly nameplates must also be enabled in WoW.")
     option(general,"playerILVLEnabled","Player ILVL",-3,
         "Show equipped item levels for your party or raid in a popup and on player character or nameplate tooltips. WoW must allow inspecting the player. Off by default.",310,212)
     option(general,"playerILVLFloating","Show floating ILVL button",-36,
@@ -1190,8 +1167,6 @@ local function buildPanel()
     shellText(macro,"Raid marking",312,controlY(-2)-3,15)
     option(macro,"quietTarget","Mute target macro sounds",-25,
         "Suppress the game's error sounds while the Auto Track target macro runs.",14,268)
-    option(macro,"nextMobHint","Highlight next visible untagged mob",-57,
-        "Highlight a visible enemy matching your saved target that has not been tagged by another player.",14,268)
     option(macro,"pressSkull","Raid marker on Smart Target press",-25,
         "Apply your selected raid marker to a valid target when you press Smart Target and WoW permits it.",307,268)
     option(macro,"pingWithMarker","Ping when placing marker",-57,
@@ -1520,7 +1495,6 @@ function AT.InitOptions()
         local command,rest=(arg or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
         if command=="guide" then openLevelGuide();return end
         if command=="perf" and AT.PerfCommand then AT.PerfCommand(rest);return end
-        if command=="threatcheck" and AT.DiagnoseEnemyThreatPercent then AT.DiagnoseEnemyThreatPercent(rest);return end
         if type(arg)=="string" and arg:match("^%s*minimap%s*$") then
             AT.Say(AT.CheckDungeonMinimapRender and AT.CheckDungeonMinimapRender() or "Dungeon minimap check is not loaded.")
             return

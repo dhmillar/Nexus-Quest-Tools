@@ -6,12 +6,12 @@ local released,restoreWork=setmetatable({},{__mode="k"}),{}
 local hooks=setmetatable({},{__mode="k"})
 local hookGeneration=0
 local pools=setmetatable({},{__mode="k"})
-local eventFrame,writing,leasing,rangeActive,enemyNameActive
+local eventFrame,writing,leasing
 local publicPaintEpoch=0
 local pump,maintain,pumpOn,timerPending
 local discoveryEnabled,discoveryPending
 local jobs,priority,healthWork,active={},{},{},{}
-local retries,retryFirst,retryLast={},{},{friend={},enemy={}}
+local retries,retryFirst,retryLast={},{},{friend={}}
 local census,censusSerial,refreshStyle,rosterPending
 local healthReturn, healthTried={},{}
 local armingHealth
@@ -94,9 +94,9 @@ local function ticketExpired(ticket)
 end
 local function scheduleMaintenance()
     if ticketExpired(timerPending) then timerPending=nil end
-    if timerPending or not (active.first or retryFirst.first or retryLast.friend.first or retryLast.enemy.first or waitingWork.first or restoreWork.first)
+    if timerPending or not (active.first or retryFirst.first or retryLast.friend.first or waitingWork.first or restoreWork.first)
         or not (C_Timer and type(C_Timer.After)=="function") then return end
-    local delay=(active.first or retryFirst.first or retryLast.friend.first or retryLast.enemy.first or waitingWork.first) and .15 or .5
+    local delay=(active.first or retryFirst.first or retryLast.friend.first or waitingWork.first) and .15 or .5
     local now=nativeReceipt(GetTime)
     local ticket={started=type(now)=="number" and now or nil,deadline=type(now)=="number" and now+delay+1 or nil}
     local arming=true
@@ -130,10 +130,9 @@ local function setEvent(event, enabled)
         events[event]=enabled or nil;eventRetry[event]=nil
     else eventRetry[event]={enabled=enabled,at=type(now)=="number" and now+.5 or nil} end
 end
-local enemyNameKey="UnitNameEnemyPlayerName"
 local friendlyPlayerKey="nameplateShowFriendlyPlayers"
 local neutralPlateActive,neutralPlateLast
-local key,rangeKey="nameplateShowFriends","nameplatePlayerMaxDistance"
+local key="nameplateShowFriends"
 local function plain(v) return not issecretvalue or not issecretvalue(v) end
 local function call(fn,...)
     if type(fn)~="function" then return end
@@ -154,18 +153,10 @@ local function friendOn()
     local d=AT.db
     return d and d.enabled~=false and (d.friendlyNames==true or d.friendlyBars==true)
 end
-local function enemyOn()
-    local d=AT.db
-    return d and d.enabled~=false and d.enemyPlayerNames==true
-end
 local function token(unit)
     return plain(unit) and type(unit)=="string" and unit:match("^nameplate%d+$")~=nil
 end
 local function outdoor() return safe(IsInInstance)==false end
-local function enemyArea()
-    local inside,kind=call(IsInInstance)
-    return inside==false or (inside==true and (kind=="pvp" or kind=="arena"))
-end
 -- A native frame's member lookup can be refused before its method is
 -- invoked. Keep the protected lookup separate from the protected call so
 -- a withheld method cannot abort the census or authorize another frame.
@@ -227,8 +218,8 @@ local function stockBindingState(plate,u)
 end
 local function friendly(u)
     return token(u) and safe(UnitExists,u)==true and safe(UnitIsPlayer,u)==true
-        and safe(UnitIsUnit,u,"player")~=true and safe(UnitIsFriend,"player",u)==true
-        and safe(UnitCanAttack,"player",u)~=true
+        and safe(UnitIsUnit,u,"player")==false and safe(UnitIsFriend,"player",u)==true
+        and safe(UnitCanAttack,"player",u)==false
 end
 local function eligiblePlayer(u)
     return safe(UnitExists,u)==true and safe(UnitIsPlayer,u)==true and safe(UnitIsUnit,u,"player")~=true
@@ -252,31 +243,9 @@ local function otherFaction(u)
     local mine,theirs=faction("player"),faction(u)
     return mine~=nil and theirs~=nil and mine~=theirs
 end
-local function enemyPlayer(u)
-    if not eligiblePlayer(u) or safe(UnitInParty,u)==true or safe(UnitInRaid,u) then return false end
-    if otherFaction(u) then return true end
-    return safe(UnitIsFriend,"player",u)~=true
-        and (safe(UnitCanAttack,"player",u)==true or safe(UnitIsEnemy,"player",u)==true)
-end
-local function enemySource(u,plate)
-    if enemyPlayer(u) then return u end
-    if not available(plate) then return end
-    -- A yellow-name plate can have incomplete data on its nameplate token.
-    -- Only use an alternate public token if WoW maps it to this exact plate.
-    local plateIsPlayer=safe(UnitIsPlayer,u)
-    if plateIsPlayer==false and safe(UnitExists,u)==true then return end
-    for _,candidate in ipairs({"target","mouseover"}) do
-        if (safe(nameplate.GetNamePlateForUnit,candidate)==plate or safe(UnitIsUnit,u,candidate)==true)
-            and enemyPlayer(candidate) then return candidate end
-    end
-end
 local function mode(u,plate)
     if not token(u) or stockBindingState(plate,u)~=true then return end
-    if enemyOn() and enemyArea() then
-        local source=enemySource(u,plate)
-        if source then return "enemy",source end
-    end
-    if friendOn() and outdoor() and friendly(u) then return "friend",u end
+    if friendOn() and outdoor() and friendly(u) and not otherFaction(u) then return "friend",u end
 end
 local function setting(name)
     return safe(C_CVar and C_CVar.GetCVar or GetCVar,name or key)
@@ -314,37 +283,7 @@ local function readCVarState(cvar,valid)
 end
 local function hasNativeLease()
     local d=AT.db
-    return d and (d.friendlyRangeLease or d.friendlyDisplayLease or d.friendlyDungeonLease
-        or d.enemyNeutralPlateLease or d.enemyNativeNameLease)
-end
-local function syncRange(active)
-    if writing or safe(InCombatLockdown)~=false then return end
-    local d=AT.db
-    if not d then return end
-    local present=setting(rangeKey)
-    local v=tonumber(present)
-    if not readCVarState(rangeKey,finite(v) and v>0) then return end
-    local lease=d.friendlyRangeLease
-    if type(lease)~="table" then lease=nil end
-    local original=lease and tonumber(lease.prior)
-    local applied=lease and tonumber(lease.applied)
-    if not active then
-        rangeActive=false
-        if original and original>0 and original<45 and applied and v==applied and applied>original then
-            if setFriendlyCVar(rangeKey,tostring(original)) and tonumber((setting(rangeKey)))==original then d.friendlyRangeLease=nil end
-        else d.friendlyRangeLease=nil end
-        return
-    end
-    if rangeActive then return end
-    rangeActive=true
-    if lease and v==applied then return end
-    if lease then d.friendlyRangeLease=nil end
-    -- This is the public player-only distance setting. Do not change the
-    -- general cap, bypass the client limit, or manufacture off-range anchors.
-    if not v or v<=0 or v>=45 then return end
-    if not setFriendlyCVar(rangeKey,"45") then rangeActive=false;return end
-    local final=tonumber((setting(rangeKey)))
-    if final and final>v and final<=45 then d.friendlyRangeLease={prior=v,applied=final} end
+    return d and (d.friendlyDisplayLease or d.friendlyDungeonLease or d.friendlyPlayerAllocationLease)
 end
 local function syncVisibility(active)
     if writing or safe(InCombatLockdown)~=false then return end
@@ -435,28 +374,6 @@ local function syncDungeonNative(only)
     if not active then yieldedDungeonKeys={} end
     d.friendlyDungeonLease=next(lease) and lease or nil
 end
-local function syncEnemyNames()
-    if writing or safe(InCombatLockdown)~=false then return end
-    local d=AT.db
-    if not d then return end
-    local active=enemyOn()
-    local currentValue=setting(enemyNameKey)
-    if not readCVarState(enemyNameKey,currentValue=="0" or currentValue=="1") then return end
-    if active then
-        if enemyNameActive then return end
-        enemyNameActive=true
-        if currentValue~="0" then return end
-        if setFriendlyCVar(enemyNameKey,"1") and setting(enemyNameKey)=="1" then d.enemyNativeNameLease=true
-        else enemyNameActive=false end
-    else
-        enemyNameActive=false
-        if not d.enemyNativeNameLease then return end
-        if currentValue=="1" then
-            if not setFriendlyCVar(enemyNameKey,"0") or setting(enemyNameKey)~="0" then return end
-        end
-        if currentValue~=nil then d.enemyNativeNameLease=nil end
-    end
-end
 -- The native Names checkbox and this player-only Nameplates checkbox
 -- are separate. Request physical player plates for the explicit NQT
 -- feature, without touching Friendly NPCs, Always Show, or world names.
@@ -465,13 +382,18 @@ local function syncOutdoorPlayerPlates(active,selected)
     if writing then return end
     local d=AT.db
     if not d then return end
+    -- Migrate only the old friendly-player-allocation receipt key.
+    -- No enemy name or shared-distance setting is restored.
+    if d.enemyNeutralPlateLease==true and d.friendlyPlayerAllocationLease==nil then
+        d.friendlyPlayerAllocationLease=true;d.enemyNeutralPlateLease=nil
+    end
     local old=setting(friendlyPlayerKey)
-    local owned=d.enemyNeutralPlateLease==true
+    local owned=d.friendlyPlayerAllocationLease==true
     if old=="0" then
         -- The user or another addon changed the native checkbox. Yield
         -- even if it started on and we never owned the initial value.
         if active and (owned or neutralPlateLast=="1") then d.friendlyPlayerAllocationYield=true end
-        if owned then d.enemyNeutralPlateLease=nil;owned=false end
+        if owned then d.friendlyPlayerAllocationLease=nil;owned=false end
     end
     if not selected then d.friendlyPlayerAllocationYield=nil end
     if not active then neutralPlateActive,neutralPlateLast=false,nil end
@@ -485,7 +407,7 @@ local function syncOutdoorPlayerPlates(active,selected)
     elseif owned and old=="1" then target="0" end
     if not target then return end
     if setFriendlyCVar(friendlyPlayerKey,target) and setting(friendlyPlayerKey)==target then
-        d.enemyNeutralPlateLease=(target=="1") or nil
+        d.friendlyPlayerAllocationLease=(target=="1") or nil
         if active then neutralPlateLast=target end
     elseif active then neutralPlateActive=false end
 end
@@ -1099,7 +1021,7 @@ local function clear(u,retireBar)
         if f.owner==u then
             forgetPublicPaint(f)
             f.layout,f.nextMaskAudit,f.maskReady=nil,nil,nil
-            hideOwned(f);hideOwned(f.horde);f.owner,f.guid,f.classToken=nil,nil,nil
+            hideOwned(f);f.owner,f.guid,f.classToken=nil,nil,nil
             if f.active then detach(active,f.active);f.active=nil end
         end
         visual[u]=nil
@@ -1114,9 +1036,9 @@ local function clear(u,retireBar)
         if not next(owned) then maskedByUnit[u]=nil end
     end
 end
-local function fontSize(v,enemy)
-    if not finite(v) or (enemy and v==0) then return 16 end
-    return math.min(26,math.max(enemy and 10 or 1,math.floor(v+.5)))
+local function fontSize(v)
+    if not finite(v) then return 16 end
+    return math.min(26,math.max(1,math.floor(v+.5)))
 end
 local function dimension(v,min,max,default)
     if not finite(v) then return default end
@@ -1374,15 +1296,7 @@ local function attach(plate,wantedBars)
         if not ownWrite(f.name,"SetJustifyH","CENTER") then hideOwned(f);return end
         f.nameReady=true
     end
-    if not f.horde then f.horde=newOwned(f,"CreateTexture",nil,"OVERLAY") end
-    if not f.horde then hideOwned(f);return end
-    if not f.badgeReady then
-        if not (ownWrite(f.horde,"SetTexture","Interface\\TargetingFrame\\UI-PVP-Horde")
-            and ownWrite(f.horde,"ClearAllPoints") and ownWrite(f.horde,"SetPoint","RIGHT",f.name,"LEFT",-3,0)
-            and hideOwned(f.horde)) then hideOwned(f);return end
-        f.badgeReady=true
-    end
-    if not ownParent(f.backdrop,bar) or not ownParent(f.name,f) or not ownParent(f.horde,f) then hideOwned(f);return end
+    if not ownParent(f.backdrop,bar) or not ownParent(f.name,f) then hideOwned(f);return end
     return f
 end
 currentDrawable=function(f)
@@ -1437,44 +1351,6 @@ local function auditFriendlyMask(f,plate,u,force)
         f.nextMaskAudit=finite(now) and now+2.5 or nil
     end
     return f.maskReady==true
-end
-local function maskEnemyName(plate,u)
-    local stock,custom=plate.UnitFrame,plate.unitFramePlater
-    if plain(stock) and type(stock)=="table" then
-        hideArt(stock.name,plate,u);hideArt(stock.Name,plate,u);hideArt(stock.nameText,plate,u)
-    end
-    if plain(custom) and type(custom)=="table" then
-        hideArt(custom.unitName,plate,u);hideArt(custom.nameText,plate,u)
-        hideArt(custom.ActorNameSpecial,plate,u);hideArt(custom.ActorTitleSpecial,plate,u)
-    end
-    hideArt(plate.ActorNameSpecial,plate,u)
-    hideArt(plate.ActorTitleSpecial,plate,u)
-    hideArt(plate.unitName,plate,u)
-    hideArt(plate.nameText,plate,u)
-end
-local function syncEnemyBadge(f,style,source,u)
-    if style~="enemy" then hideOwned(f.horde);return end
-    local side,mine=faction(source),faction("player")
-    if not side and source~=u then side=faction(u) end
-    if not side then
-        local plate=safe(nameplate.GetNamePlateForUnit,u)
-        for _,alias in ipairs({"target","mouseover"}) do
-            if eligiblePlayer(alias) and (safe(nameplate.GetNamePlateForUnit,alias)==plate or safe(UnitIsUnit,u,alias)==true) then
-                side=faction(alias)
-                if side then break end
-            end
-        end
-    end
-    local show=side~=nil and mine~=nil and side~=mine
-    if show then
-        local size=math.max(18,fontSize(AT.db.friendlyNameSize,true)+4)
-        if side~=f.badgeSide then
-            f.horde:SetTexture(side=="Horde" and "Interface\\TargetingFrame\\UI-PVP-Horde" or "Interface\\TargetingFrame\\UI-PVP-Alliance")
-            f.badgeSide=side
-        end
-        if size~=f.badgeSize then f.horde:SetSize(size,size);f.badgeSize=size end
-    end
-    f.horde:SetShown(show)
 end
 local function readClass(u)
     if type(UnitClass)~="function" then return end
@@ -1598,7 +1474,7 @@ local function updateOverlay(u,recovery,lostHealth,returnHealth)
     if type(c)~="table" or not finite(c.r) or not finite(c.g) or not finite(c.b) then
         if returnHealth then return end
         if recovery then forgetRetry(u);return end
-        if style~="enemy" then
+        do
             local f=visual[u]
             -- Leave native art intact; only a proven unchanged friendly
             -- binding may borrow the two ordinary finite retry slots.
@@ -1608,12 +1484,11 @@ local function updateOverlay(u,recovery,lostHealth,returnHealth)
             clear(u)
             return nil,lost
         end
-        c={r=1,g=.79,b=.19}
     end
     local d=AT.db
     local wantedBars=style=="friend" and d.friendlyBars==true
     local hideName=style=="friend" and d.friendlyNames==true and d.friendlyNameSize==0
-    local n=(style=="enemy" or d.friendlyNames==true and not hideName) and (nameText(source) or (source~=u and nameText(u)))
+    local n=(d.friendlyNames==true and not hideName) and (nameText(source) or (source~=u and nameText(u)))
     if style=="friend" and source==u and d.friendlyNames==true and not hideName
         and (type(n)~="string" or not n:find("%S")) and nativeOnly.publicNameEmpty(u) then
         n=nativeOnly.aliases(u,plate,guid,function(candidate)
@@ -1658,7 +1533,7 @@ local function updateOverlay(u,recovery,lostHealth,returnHealth)
     f.classToken=style=="friend" and klass or nil
     local l=fresh and {} or f.layout
     local font=STANDARD_TEXT_FONT or "Fonts\\ARIALN.TTF"
-    local size=fontSize(d.friendlyNameSize,style=="enemy")
+    local size=fontSize(d.friendlyNameSize)
     local colorChanged=l.r~=c.r or l.g~=c.g or l.b~=c.b
     if names then
         if not l.names or l.font~=font or l.size~=size then
@@ -1686,7 +1561,6 @@ local function updateOverlay(u,recovery,lostHealth,returnHealth)
         end
         if not fillMatches(f) then clear(u);return end
     end
-    if style=="enemy" or fresh then syncEnemyBadge(f,style,source,u) end
     if fresh or l.names~=names then
         if not ownShown(f.name,names) then clear(u);return end
     end
@@ -1714,7 +1588,6 @@ local function updateOverlay(u,recovery,lostHealth,returnHealth)
     l.names,l.bars,l.font,l.size,l.text=names,bars==true,font,size,n
     l.r,l.g,l.b,l.w,l.h=c.r,c.g,c.b,w,h;f.layout=l
     if bars then rememberPublicPaint(f,u,plate,guid,public) end
-    if style=="enemy" then maskEnemyName(plate,u) end
     return style
 end
 local function protectedFriendlyLevelWanted(u,plate,guid)
@@ -1926,11 +1799,10 @@ local function rememberWaiting(u,knownGuid)
     scheduleMaintenance()
 end
 local function retryMode(u,style)
-    local enemy=enemyOn() and enemyArea()
-    local friend=friendOn() and outdoor()
-    if style=="friend" or not enemy and not friend then return end
-    if not style and safe(UnitExists,u)==true and safe(UnitIsPlayer,u)==false then return end
-    return (not style and friend) and "friend" or enemy and "enemy"
+    if style=="friend" or not (friendOn() and outdoor()) then return end
+    if safe(UnitExists,u)==true and safe(UnitIsPlayer,u)==false
+        or safe(UnitCanAttack,"player",u)==true then return end
+    return "friend"
 end
 local function retryUnit(u,style,recovery)
     if retries[u] then return end
@@ -1943,9 +1815,9 @@ local function retryUnit(u,style,recovery)
     local now=safe(GetTime)
     if not finite(now) then return end
     -- A plate can be valid before unit class/name/visibility is ready.
-    -- Retry finitely even with enemy styling off; native name/faction
+    -- Retry finitely for friendly players; native name/faction
     -- events remain another path to becoming ready.
-    local row={u=u,first=now+.2,last=now+(mode=="friend" and 1.1 or .65),
+    local row={u=u,first=now+.2,last=now+1.1,
         queue=retryFirst,kind=mode,classRecovery=recovery}
     retries[u]=row;append(retryFirst,row);scheduleMaintenance()
 end
@@ -1991,15 +1863,13 @@ function AT.RefreshFriendlyDisplay()
     local friendlyHere=outside and friendOn()
     discoveryEnabled=friendlyHere
     scheduleDiscovery()
-    local show=friendlyHere or (enemyOn() and enemyArea())
-    local any=friendOn() or enemyOn()
+    local show=friendlyHere
+    local any=friendOn()
     syncVisibility(friendlyHere)
     -- End the outdoor lease before entering dungeon-native settings.
     if not outside then syncOutdoorPlayerPlates(false,any) end
     syncDungeonNative()
     if outside then syncOutdoorPlayerPlates(any,any) end
-    syncEnemyNames()
-    syncRange(show and outside)
     local d=AT.db
     for region,lease in pairs(mask) do
         if lease.barOnly and not barOnlyWanted(lease.plate,lease.u,lease.guid,region) then unmask(region) end
@@ -2019,14 +1889,12 @@ function AT.RefreshFriendlyDisplay()
     setEvent("UNIT_FACTION",show)
     setEvent("UNIT_HEALTH",friendlyHere and d.friendlyBars==true)
     setEvent("UNIT_MAXHEALTH",friendlyHere and d.friendlyBars==true)
-    local enemyHere=enemyOn() and enemyArea()
-    setEvent("PLAYER_FLAGS_CHANGED",enemyHere)
     setEvent("PLAYER_TARGET_CHANGED",show)
     setEvent("UPDATE_MOUSEOVER_UNIT",show)
     if not show then
         census,rosterPending=nil,nil
         priority,healthWork,jobs={},{},{}
-        retryFirst,retryLast,retries={},{friend={},enemy={}},{}
+        retryFirst,retryLast,retries={},{friend={}},{}
         waiting,waitingWork={},{}
         for u in pairs(current) do clear(u) end
         for region in pairs(mask) do unmask(region) end
@@ -2039,12 +1907,10 @@ function AT.RefreshFriendlyDisplay()
     -- mode that's intentionally disabled immediately; style the next
     -- visible state on the same bounded queue as native add events.
     if not friendlyHere then waiting,waitingWork={},{} end
-    if not friendlyHere or not enemyHere then
-        for u,style in pairs(current) do
-            if style=="friend" and not friendlyHere or style=="enemy" and not enemyHere then clear(u) end
-        end
+    if not friendlyHere then
+        for u in pairs(current) do clear(u) end
     end
-    local style=table.concat({friendlyHere and "f" or "-",enemyHere and "e" or "-",
+    local style=table.concat({friendlyHere and "f" or "-",
         d.friendlyNames==true and "n" or "-", d.friendlyBars==true and "b" or "-",
         tostring(d.friendlyNameSize),tostring(d.friendlyBarWidth),tostring(d.friendlyBarHeight)},"/")
     if not census or style~=refreshStyle then beginCensus() end
@@ -2161,10 +2027,10 @@ maintain=function()
         -- Two FIFO deadline waves; no timer closure per crowded token.
         local function enabled(row)
             if row.classRecovery and refreshStyle~=row.classRecovery.mode then return false end
-            return row.kind=="friend" and friendOn() and outdoor() or row.kind=="enemy" and enemyOn() and enemyArea()
+            return row.kind=="friend" and friendOn() and outdoor()
         end
         -- FIFO first wave (.2 s); later waves have separate deadlines
-        -- so a delayed friendly can't hold a due hostile refresh behind it.
+        -- existing friendly liveness waves remain bounded.
         for _=1,24 do
             local row=retryFirst.first
             if not row or row.first>now then break end
@@ -2215,7 +2081,6 @@ maintain=function()
                 elseif waitingGuid then rememberWaiting(u,waitingGuid) end
             elseif not currentDrawable(f) then
                 clear(u);enqueue(u,true,true)
-            elseif style=="enemy" then syncEnemyBadge(f,style,source,u);maskEnemyName(p,u)
             elseif not auditFriendlyMask(f,p,u,false) then clear(u);enqueue(u,true,true) end
         end
         syncBarOnly(u,true)
@@ -2276,7 +2141,7 @@ pump=function()
 end
 local function wakePlate(u,p)
     if not token(u) or not p or not modifiable(p) then return end
-    if not (friendOn() and outdoor() or enemyOn() and enemyArea()) then return end
+    if not (friendOn() and outdoor()) then return end
     if stockBindingState(p,u)~=true then clear(u);enqueue(u,true,true);return end
     local f=visual[u]
     local guid=f and safe(UnitGUID,u)
@@ -2312,7 +2177,7 @@ attachStockWitness=function(reset)
     local ok,result=pcall(provider,f,"OnNamePlateAdded",function(_,u)
         if stockWitness~=witness or witness.arm~=arm or not witness.accepted or NamePlateDriverFrame~=f or not token(u) then return end
         learnTokenBound(u);newHealthBinding(u)
-        if not friendOn() and not enemyOn() and not active.first and not pumpOn and not timerPending then return end
+        if not friendOn() and not active.first and not pumpOn and not timerPending then return end
         wakePlate(u,safe(nameplate.GetNamePlateForUnit,u))
     end)
     if acceptsHook(ok,result) then witness.arm=arm;witness.accepted=true;stockHooked=true end
@@ -2393,7 +2258,7 @@ function AT.InitFriendlyDisplay()
             if writing or not plain(u) or type(u)~="string" then return end
             local inside=safe(IsInInstance)
             if inside~=true and inside~=false then return end
-            local any=friendOn() or enemyOn()
+            local any=friendOn()
             local name=u:lower()
             local d=AT.db
             if name==friendlyPlayerKey:lower() and inside==false and any then
@@ -2402,10 +2267,6 @@ function AT.InitFriendlyDisplay()
             elseif safe(InCombatLockdown)==false then
                 if name==key:lower() and (cvarCold[key] and any or d and d.friendlyDisplayLease and not (inside==false and friendOn())) then
                     syncVisibility(inside==false and friendOn())
-                elseif name==rangeKey:lower() and (cvarCold[rangeKey] and any or d and d.friendlyRangeLease and not any) then
-                    syncRange(inside==false and (friendOn() or enemyOn() and enemyArea()))
-                elseif name==enemyNameKey:lower() and (cvarCold[enemyNameKey] and any or d and d.enemyNativeNameLease and not enemyOn()) then
-                    syncEnemyNames()
                 else
                     for _,cvar in ipairs(dungeonPlayerCVars) do
                         local outdoorNamesOnly=inside==false and friendOn() and d.friendlyNames==true
@@ -2416,7 +2277,7 @@ function AT.InitFriendlyDisplay()
                         end
                     end
                 end
-                if name==friendlyPlayerKey:lower() and d and d.enemyNeutralPlateLease and not any then
+                if name==friendlyPlayerKey:lower() and d and d.friendlyPlayerAllocationLease and not any then
                     syncOutdoorPlayerPlates(false,false)
                 end
             end
@@ -2453,14 +2314,12 @@ function AT.InitFriendlyDisplay()
         end
         if e=="PLAYER_TARGET_CHANGED" or e=="UPDATE_MOUSEOVER_UNIT" then
             local proxy=e=="PLAYER_TARGET_CHANGED" and "target" or "mouseover"
-            local enemy=enemyOn() and enemyArea() and enemyPlayer(proxy)
             local friend=friendOn() and outdoor() and eligiblePlayer(proxy)
-                and safe(UnitIsFriend,"player",proxy)==true and safe(UnitCanAttack,"player",proxy)~=true
-            if not enemy and not friend then return end
+                and safe(UnitIsFriend,"player",proxy)==true and safe(UnitCanAttack,"player",proxy)==false
+            if not friend then return end
             local p=safe(nameplate.GetNamePlateForUnit,proxy)
             local unit=plateToken(p)
-            if enemy and unit then enqueue(unit,true,true)
-            elseif friend and unit then wakePlate(unit,p)
+            if unit then wakePlate(unit,p)
             elseif modifiable(p) then discoverUnbound(p) end
             return
         end
@@ -2491,7 +2350,7 @@ function AT.InitFriendlyDisplay()
                     jobs[u].healthReturn=healthReturn[u]
                 end
             end
-        elseif current[u] or e=="UNIT_NAME_UPDATE" or e=="UNIT_FACTION" or e=="PLAYER_FLAGS_CHANGED" then
+        elseif current[u] or e=="UNIT_NAME_UPDATE" or e=="UNIT_FACTION" then
             if current[u] or not (safe(UnitExists,u)==true and safe(UnitIsPlayer,u)==false) then enqueue(u,true,not current[u]) end
         end
     end)
@@ -2535,19 +2394,8 @@ function AT.InitFriendlyDisplay()
                 or "native friendly nameplate not styled"
             print(("NQT Friendly %s: %s. WoW player plates %s, overhead player names %s, player distance %s."):format(
                 proxy,state,setting(friendlyPlayerKey) or "?",setting("UnitNameFriendlyPlayerName") or "?",
-                setting(rangeKey) or "?"))
+                setting("nameplatePlayerMaxDistance") or "?"))
             nativeOnly.diagnostic(p,u,f)
-        end
-        SLASH_NQTENEMY1="/nqtenemy"
-        SlashCmdList.NQTENEMY=function()
-            local plate=safe(nameplate.GetNamePlateForUnit,"target")
-            local shown=available(plate) and pools[plate]
-            local function yes(v) return v and "yes" or "no" end
-            print(("NQT Enemy Names: %s; WoW player names: %s; enemy plates: %s; friendly player plates: %s; custom area: %s; player/opposing faction/name/editable plate/drawn: %s/%s/%s/%s/%s."):format(
-                enemyOn() and "on" or "off",setting(enemyNameKey) or "?",
-                setting("nameplateShowEnemies") or "?",setting(friendlyPlayerKey) or "?",yes(enemyArea()),yes(eligiblePlayer("target")),
-                yes(otherFaction("target")),yes(nameText("target")),yes(available(plate)),
-                yes(shown and shown.owner and current[shown.owner]=="enemy")))
         end
     end
     AT.RefreshFriendlyDisplay()
