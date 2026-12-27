@@ -1,4 +1,6 @@
-## Friendly-only nameplate integration
-- Remove NQT enemy-nameplate artwork and styling, including enemy names/threat, hostile or attackable-neutral service/cursor overlays, corpse nameplate icons and the next-target nameplate hint. Remove their settings and module loading.
-- Remove shared nameplate-distance and cursor CVar writes that could change enemy display. Keep the game's own enemy nameplate settings and independent nameplate addons in control.
-- Retain friendly NPC/service/quest artwork and existing configured pet handling when native friendly ownership is positively established. NQT's prior friendly-owned mask may be released only to its original ordinary value on verified disposition transitions. Read-only quest, target, tooltip and routing information and user-triggered macros remain separate.
+# Nexus Quest Tools 1.5.2410
+
+- Fixed verified walking-route gaps between the Freewind Post mesa and canyon in Thousand Needles in both directions.
+- Retains the original manual waypoint; walk to the verified lift approach, board manually, and continue only once the opposite level is positively observed.
+- Same-chart lift arrival continues without requiring a map-change event. Unknown altitude does not advance the route. Clearing or replacing the pin cancels obsolete work.
+- Preserves existing same-floor paths and enemy-nameplate removal. No new straight-line fallback or invented travel time.
