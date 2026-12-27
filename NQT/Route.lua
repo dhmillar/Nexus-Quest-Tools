@@ -4270,7 +4270,7 @@ function watchedSwitch.ink.capture(p,d)
         held=C_QuestLog and C_QuestLog.IsOnQuest,complete=AT.IsCompletedNativeQuestObjectivePoint,
         x=x,y=y,z=z,world=w}
     local t=p.atomicInk
-    if (selectionSource=="selected" or selectionSource=="nearby") and d.path.current71542Graph==true and not d.path.caveLayered
+    if (selectionSource=="selected" or selectionSource=="nearby" or selectionSource=="hud" or selectionSource=="order" or selectionSource=="watched") and d.path.current71542Graph==true and not d.path.caveLayered
         and not scopeWaypoint then
         t.xyReady,t.xyComplete=t.log and t.log.ReadyForTurnIn,t.log and t.log.IsComplete
         if d.blankXY then
@@ -4285,7 +4285,7 @@ function watchedSwitch.ink.capture(p,d)
             end
         end
     end
-    if (selectionSource=="selected" or selectionSource=="nearby") and d.path.current71542Graph==true and not d.path.caveLayered
+    if (selectionSource=="selected" or selectionSource=="nearby" or selectionSource=="hud" or selectionSource=="order" or selectionSource=="watched") and d.path.current71542Graph==true and not d.path.caveLayered
         and not scopeWaypoint then
         if d.markerGap then
             t.markerReceipt=d.markerGap
@@ -4344,7 +4344,7 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition)
         if not (t.source=="selected" or t.source=="watched" or t.source=="hud" or t.source=="nearby" or t.source=="order")
             or call(t.held,q)~=true or call(AT.IsQuestTurnInNavigation,q)==true
             or call(AT.HasPriorityWaypoint)~=false or call(t.complete,q,goal.map,goal.x,goal.y)~=false then return false end
-        if (blankPosition or d.blankXY) and (t.source=="selected" or t.source=="nearby") then
+        if (blankPosition or d.blankXY) and (t.source=="selected" or t.source=="nearby" or t.source=="hud" or t.source=="order" or t.source=="watched") then
             if not (ordinary(t.xyReady) and type(t.xyReady)=="function" and ordinary(t.xyComplete)
                 and type(t.xyComplete)=="function" and rawequal(t.log.ReadyForTurnIn,t.xyReady)
                 and rawequal(t.log.IsComplete,t.xyComplete)) then return false end
@@ -4425,9 +4425,9 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition)
         end
         return false
     end
-    if not blankPosition and (t.source=="selected" or t.source=="nearby") and finite(now) then t.xyAt=now end
+    if not blankPosition and (t.source=="selected" or t.source=="nearby" or t.source=="hud" or t.source=="order" or t.source=="watched") and finite(now) then t.xyAt=now end
     local receipt=t.markerReceipt
-    if receipt and not d.markerGap and (t.source=="selected" or t.source=="nearby") then
+    if receipt and not d.markerGap and (t.source=="selected" or t.source=="nearby" or t.source=="hud" or t.source=="order" or t.source=="watched") then
         local now=call(GetTime)
         if finite(now) and now>=receipt.at+.20 and t.log.GetQuestObjectives==receipt.reader
             and t.log.ReadyForTurnIn==receipt.ready and t.log.IsComplete==receipt.complete
@@ -4447,7 +4447,7 @@ function watchedSwitch.ink.blankData(p,quest)
     local old=p and p.snapshot
     local path=old and old.path
     local now=call(GetTime)
-    if not (t and path and old.quest==quest and path==currentPath and (t.source=="selected" or t.source=="nearby")
+    if not (t and path and old.quest==quest and path==currentPath and (t.source=="selected" or t.source=="nearby" or t.source=="hud" or t.source=="order" or t.source=="watched")
         and selectionSource==t.source and p.status=="routed" and path.current71542Graph==true
         and not (path.caveLayered or p.bodyX or p.cornerX or p.shortVisible or p.minimapRecovering
             or scopeWaypoint or scopeGuide or scopeTurnIn or exteriorWake or p.coldGround)
@@ -4483,7 +4483,7 @@ function watchedSwitch.ink.holdBlank(p,quest)
     local d=p and p.minimapData
     local now=call(GetTime)
     local positiveAt=p and p.at
-    if p and p.atomicInk and (p.atomicInk.source=="selected" or p.atomicInk.source=="nearby") then positiveAt=p.atomicInk.xyAt end
+    if p and p.atomicInk and (p.atomicInk.source=="selected" or p.atomicInk.source=="nearby" or p.atomicInk.source=="hud" or p.atomicInk.source=="order" or p.atomicInk.source=="watched") then positiveAt=p.atomicInk.xyAt end
     if not (p and d and p.snapshot and p.snapshot.path==currentPath
         and p.snapshot.quest==quest and p.status=="routed" and p.atomicInk
         and p.snapshot.path.current71542Graph==true and not p.snapshot.path.caveLayered
@@ -5278,7 +5278,7 @@ local function draw(diagnostic)
     end
     local replacementMap,replacementX,replacementY
     if oldPaint==painted and oldPaint and oldPaint.minimapData and oldPaint.minimapData.markerGap
-        and (selectionSource=="selected" or selectionSource=="nearby") and oldPaint.atomicInk
+        and (selectionSource=="selected" or selectionSource=="nearby" or selectionSource=="hud" or selectionSource=="order" or selectionSource=="watched") and oldPaint.atomicInk
         and oldPaint.atomicInk.source==selectionSource and oldPaint.snapshot.quest==quest then
         local marker,M,X,Y=watchedSwitch.ink.markerCurrent(oldPaint.atomicInk,oldPaint.snapshot.selected,true)
         if marker=="changed" and painted==oldPaint then
@@ -5296,7 +5296,7 @@ local function draw(diagnostic)
         d.path,d.selected,d.reason=nil,nil,"planning"
     end
     if ok and not d and (reason==nil or reason=="position") and painted==oldPaint
-        and oldPaint and oldPaint.atomicInk and (oldPaint.atomicInk.source=="selected" or oldPaint.atomicInk.source=="nearby")
+        and oldPaint and oldPaint.atomicInk and (oldPaint.atomicInk.source=="selected" or oldPaint.atomicInk.source=="nearby" or oldPaint.atomicInk.source=="hud" or oldPaint.atomicInk.source=="order" or oldPaint.atomicInk.source=="watched")
         and not (scopeGuide or scopeTurnIn or exteriorWake) then
         if watchedSwitch.ink.holdBlank(oldPaint,quest) then return end
         local recovered=watchedSwitch.ink.blankData(oldPaint,quest)
@@ -5454,7 +5454,7 @@ local function draw(diagnostic)
     if not d.path and (d.reason=="planning" or d.reason=="loading" or d.reason=="objective_missing") and oldPaint then
         d.atomicPending=true
         local ink=oldPaint.atomicInk
-        if (d.reason=="loading" or d.reason=="objective_missing") and (selectionSource=="selected" or selectionSource=="nearby") and ink and ink.source==selectionSource and ink.markerReceipt
+        if (d.reason=="loading" or d.reason=="objective_missing") and (selectionSource=="selected" or selectionSource=="nearby" or selectionSource=="hud" or selectionSource=="order" or selectionSource=="watched") and ink and ink.source==selectionSource and ink.markerReceipt
             and oldPaint.snapshot.path==currentPath and currentPath.current71542Graph==true and not currentPath.caveLayered
             and atomic.markerCurrent(ink,oldPaint.snapshot.selected,true)=="gap" then
             d.markerGap=ink.markerReceipt
@@ -6070,7 +6070,7 @@ function padOpenWake.quietCaveMarkerNotice(p,map,x,y)
     local pose=path and path.caveProgress
     if not (t and d and path and path.caveLayered==true and ctx and ctx.markerGapActive==true
         and not (scopeWaypoint or scopeGuide or scopeTurnIn or path.genericApproach or path.transitLeg or path.thirdChartLayered)
-        and (t.source=="selected" or t.source=="nearby") and selectionSource==t.source and ctx.source==t.source and statusQuest==ctx.quest
+        and (t.source=="selected" or t.source=="nearby" or t.source=="hud" or t.source=="order" or t.source=="watched") and selectionSource==t.source and ctx.source==t.source and statusQuest==ctx.quest
         and d.origin and finite(map) and map==p.map and map==d.rawPlayerChart and map==ctx.raw
         and frac(x,y) and d.origin.x==x and d.origin.y==y
         and pose and finite(pose.x) and finite(pose.y) and finite(pose.z) and pose.z~=0

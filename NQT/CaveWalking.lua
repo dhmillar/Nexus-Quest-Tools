@@ -2071,7 +2071,7 @@ function markerGap.native(ctx,blank)
 end
 function markerGap.scope(ctx,structuralOnly)
     local v,b=call(GetBuildInfo)
-    return ctx and done==ctx and not ctx.cancelled and (ctx.source=="selected" or ctx.source=="nearby")
+    return ctx and done==ctx and not ctx.cancelled and (ctx.source=="selected" or ctx.source=="nearby" or ctx.source=="hud" or ctx.source=="order" or ctx.source=="watched")
         and not active and v=="1.60.1" and (b=="71619" or b==71619)
         and not (ctx.ordinary or ctx.generic or ctx.transitKey or ctx.approach or ctx.eventKillScope)
         and ctx.map==ctx.raw and ctx.snapshot and ctx.snapshot.map==ctx.map and ctx.snapshot.chart==ctx.raw
