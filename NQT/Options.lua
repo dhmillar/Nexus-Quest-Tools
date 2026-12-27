@@ -876,16 +876,16 @@ local function buildPanel()
     option(druid,"smartBuffDruidPartyThorns","Party Thorns",-31,
         "Requires Thorns. Include nearby party members (your own subgroup in a raid) in Thorns reminders and Smart Buff. Uncheck to remind and cast Thorns only on yourself.",403,155)
     option(druid,"smartBuffDruidDebuff","Smart Debuff (Poison)",-65,
-        "Show the poison alert and prioritize a learned poison cleanse on yourself or an eligible party/raid member. Click the alert or press Smart Buff once, out of combat. Dim when no safe action is available.",19,250)
+        "Show a separate Cure Poison icon only when a learned cleanse is available for yourself or an eligible party/raid member. Click the icon once, out of combat.",19,250)
     setupButton(druid,"- Size",65,291,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end)
     setupButton(druid,"+ Size",65,361,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end)
     poisonPreviewButton=setupButton(druid,"Preview / Move",120,431,-63,function()if AT.SetSmartDebuffPreview then AT.SetSmartDebuffPreview(not AT.IsSmartDebuffPreview());refreshPanel() end end,false,
         "Drag the poison alert while moving, then click Done Moving. Leave combat to move or resize.")
-    makeText(druid,"GameFontHighlightSmall",-94,"One action per press, out of combat. Poison cleanse takes priority." )
+    makeText(druid,"GameFontHighlightSmall",-94,"Click the separate poison icon to cleanse, out of combat." )
     setupButton(druid,"Place Smart Buff macro",172,19,-119,placeSmartBuff)
     setupButton(druid,"Smart Buff settings",145,205,-119,function()showClassPage(1)end,false,
         "Open the shared Smart Buff options to turn on reminders and the macro.")
-    makeText(druid,"GameFontHighlightSmall",-153,"Buff reminders are optional when Smart Debuff is enabled.")
+    makeText(druid,"GameFontHighlightSmall",-153,"Smart Debuff is independent of Smart Buff reminders.")
 
     card(druid,-311,212,"Druid Smart Shift")
     makeText(druid,"GameFontHighlightSmall",-239,"Choose your preferred combat and travel exit form.")

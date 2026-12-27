@@ -37,6 +37,9 @@ local choiceLabels={kings="Blessing of Kings",might="Blessing of Might",wisdom="
 local overlay,preview,watcher,queued,nextAction,syncedBody,clicker,clickerDraft
 local createOverlay,overlayDraft,watcherHandler,watcherRestore
 local poison={}
+local publication={}
+local helpfulPolicy={}
+local refreshBuffOnly
 local function ordinary(v)
     return not issecretvalue or not issecretvalue(v)
 end
@@ -429,7 +432,7 @@ function poison.field(t,k)
         if ok then return safe(v) end
     end
 end
-function poison.restrictionsClear()
+local function restrictionsClear()
     local restricted=C_RestrictedActions
     local get=poison.field(restricted,"GetAddOnRestrictionState")
     local inactive=poison.field(poison.field(Enum,"AddOnRestrictionState"),"Inactive")
@@ -443,90 +446,16 @@ function poison.restrictionsClear()
         and poison.field(restricted,"GetAddOnRestrictionState")==get
 end
 function poison.context()
-    if call(InCombatLockdown)~=false or not poison.restrictionsClear() then return false end
+    if call(InCombatLockdown)~=false or not restrictionsClear() then return false end
     local p=C_Secrets
     local has=call(poison.field(p,"HasSecretRestrictions"))
     return (has==false or has==true and call(poison.field(p,"ShouldAurasBeSecret"))==false)
-        and ordinary(C_Secrets) and p==C_Secrets and poison.restrictionsClear()
+        and ordinary(C_Secrets) and p==C_Secrets and restrictionsClear()
         and call(InCombatLockdown)==false
 end
--- A missing poison-only restriction facility is not a missing helpful
--- aura. Preserve ordinary buff planning only with independent native
--- authority and exact unchanged providers; active/opaque/refused states
--- are never treated as clean or as proof that a unit has no poison.
-function poison.buffFallbackProof(prior)
-    local proof=prior or {}
-    local function same(k,v)
-        if not ordinary(v) then return false end
-        if prior then return rawequal(proof[k],v) end
-        proof[k]=v;return true
-    end
-    local function member(t,k)
-        if not ordinary(t) or type(t)~="table" then return false end
-        local ok,v=pcall(function()return t[k]end)
-        if ok and ordinary(v) then return true,v end
-        return false
-    end
-    if not poison.ownerPresent() or not same("owner",AT.char) or not same("profile",AT.db)
-        or not same("combat",InCombatLockdown) or call(InCombatLockdown)~=false then return end
-    local secrets=C_Secrets
-    local present,authority=member(secrets,"HasSecretRestrictions")
-    if not present or type(authority)~="function" or not same("secrets",secrets) or not same("authority",authority)
-        or call(authority)~=false then return end
-    local auras=C_UnitAuras
-    local readable,reader=member(auras,"GetAuraDataByIndex")
-    if not readable or type(reader)~="function" or not same("auras",auras) or not same("reader",reader) then return end
-    local restricted=C_RestrictedActions
-    if not same("restricted",restricted) then return end
-    local missing=false
-    if restricted==nil then missing=true
-    else
-        local known,get=member(restricted,"GetAddOnRestrictionState")
-        if not known or not same("get",get) then return end
-        if get==nil then missing=true
-        elseif type(get)=="function" then
-            local knownState,state=member(Enum,"AddOnRestrictionState")
-            local knownTypes,types=member(Enum,"AddOnRestrictionType")
-            local knownInactive,inactive=member(state,"Inactive")
-            if not knownState or not knownTypes or not knownInactive or type(inactive)~="number"
-                or not same("enum",Enum) or not same("state",state) or not same("types",types)
-                or not same("inactive",inactive) then return end
-            for _,key in ipairs({"Combat","Encounter","ChallengeMode","PvPMatch","Map"}) do
-                local knownKind,kind=member(types,key)
-                if not knownKind or not same(key,kind) then return end
-                if kind==nil then missing=true
-                elseif type(kind)~="number" or call(get,kind)~=inactive then return end
-            end
-            if not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted
-                or poison.field(restricted,"GetAddOnRestrictionState")~=get
-                or not ordinary(Enum) or Enum~=proof.enum or poison.field(Enum,"AddOnRestrictionState")~=state
-                or poison.field(Enum,"AddOnRestrictionType")~=types
-                or poison.field(state,"Inactive")~=inactive then return end
-            for _,key in ipairs({"Combat","Encounter","ChallengeMode","PvPMatch","Map"}) do
-                local knownKind,kind=member(types,key)
-                if not knownKind or not rawequal(proof[key],kind) then return end
-            end
-        else return end
-    end
-    if not missing or not poison.ownerPresent() or AT.char~=proof.owner or AT.db~=proof.profile
-        or not ordinary(C_Secrets) or C_Secrets~=secrets or poison.field(secrets,"HasSecretRestrictions")~=authority
-        or not ordinary(C_UnitAuras) or C_UnitAuras~=auras or poison.field(auras,"GetAuraDataByIndex")~=reader
-        or not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted
-        or call(authority)~=false or call(InCombatLockdown)~=false then return end
-    if not same("combat",InCombatLockdown) or not ordinary(C_Secrets) or C_Secrets~=secrets
-        or poison.field(secrets,"HasSecretRestrictions")~=authority
-        or not ordinary(C_UnitAuras) or C_UnitAuras~=auras or poison.field(auras,"GetAuraDataByIndex")~=reader
-        or not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted then return end
-    if restricted then
-        local known,get=member(restricted,"GetAddOnRestrictionState")
-        if not known or not rawequal(proof.get,get) then return end
-    end
-    return proof
-end
--- A positive map-only restriction can bar poison inspection while the
--- native helpful-aura predicates still explicitly permit ordinary buffs.
--- This proof is not a poison context and never reads harmful auras.
-function poison.mapBuffProof(prior)
+-- Preserve the exact helpful-aura map-only proof irrespective of either
+-- reminder setting. This guard never reads harmful auras.
+function helpfulPolicy.mapProof(prior)
     local proof=prior or {}
     local function same(k,v)
         if not ordinary(v) then return false end
@@ -588,10 +517,10 @@ function poison.mapBuffProof(prior)
         or not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted then return end
     return proof
 end
-function poison.mapBuffGuard(proof)
+function helpfulPolicy.mapGuard(proof)
     local recipients={}
     return function(unit,index)
-        if not poison.mapBuffProof(proof) then return false end
+        if not helpfulPolicy.mapProof(proof) then return false end
         if not unit then return true end
         local who=poison.recipient(unit)
         if not who or recipients[unit] and not poison.same(who,recipients[unit]) then return false end
@@ -599,7 +528,7 @@ function poison.mapBuffGuard(proof)
         if index and call(proof.index,unit,index,"HELPFUL")~=false then return false end
         return poison.same(who,poison.recipient(unit))
             and (not index or call(proof.index,unit,index,"HELPFUL")==false)
-            and poison.mapBuffProof(proof)~=nil
+            and helpfulPolicy.mapProof(proof)~=nil
     end
 end
 function poison.number(v)
@@ -1035,12 +964,12 @@ local function secureGeometryMatches(frame,x,y,w,h)
     local width,height=call(frame.GetSize,frame)
     return near(width,w) and near(height,h)
 end
-local function updateReminderClick(entry)
+local function updateReminderClick(clicker,entry,debuff)
     if not clicker or call(InCombatLockdown)~=false then return end
     if not frameGetterMatches(clicker,"GetParent",UIParent,false)
         or not attributeMatches(clicker,"state-nqtbuffcombat","free") then clearReminderClick(clicker);return end
-    local visual=entry and entry.poison and poison.frame or overlay
-    if preview or poison.preview or not entryCurrent(entry) or not visual or not visual:IsShown()
+    local visual=debuff and poison.frame or overlay
+    if (debuff and poison.preview or not debuff and preview) or (entry and (entry.poison==true)~=debuff) or not entryCurrent(entry) or not visual or not visual:IsShown()
         or entry.poison and (not poison.iconReady(visual) or not poison.labelReady(visual,entry)) then
         clearReminderClick(clicker)
         return
@@ -1077,11 +1006,13 @@ local function updateReminderClick(entry)
         or ((changed or moving or not mouseMatches(clicker,true)) and not secureMouse(clicker,true)) then clearReminderClick(clicker);return end
     clicker.bound=entry
 end
-local function createReminderClicker(visual)
+local function createReminderClicker(visual,debuff)
     if type(RegisterStateDriver)~="function" or call(InCombatLockdown)~=false then return end
-    local b=clickerDraft or call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
+    local draft
+    if debuff then draft=poison.clickerDraft else draft=clickerDraft end
+    local b=draft or call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
     if not b then return end
-    clickerDraft=b -- Reuse an unarmed hidden draft if native setup was refused.
+    if debuff then poison.clickerDraft=b else clickerDraft=b end -- Reuse an unarmed hidden draft if setup was refused.
     if not frameGetterMatches(b,"GetParent",UIParent,false) or not clearReminderClick(b) or not secureCall(b.SetFrameStrata,b,"HIGH")
         or not secureCall(b.SetFrameLevel,b,visual:GetFrameLevel()+3)
         or not secureCall(b.RegisterForClicks,b,"LeftButtonUp","RightButtonUp")
@@ -1100,19 +1031,22 @@ local function createReminderClicker(visual)
     if not secureCall(b.SetScript,b,"PreClick",function(self,button)
         if button~="LeftButton" or call(InCombatLockdown)~=false then return end
         local before=self.bound
-        if not entryCurrent(before) or before.poison
-            and (not poison.iconReady(poison.frame) or not poison.labelReady(poison.frame,before)) then
-            clearReminderClick(self)
-            if before and before.poison then
-                -- Retire the stale macro and alert now, not on the next ticker.
-                -- A new target must require a new physical click.
-                AT.RefreshSmartBuff()
-                clearReminderClick(self)
-                poison.draw(poison.lastNotice,nextAction,false)
+        if debuff then
+            -- This click is only for the exact visible, confirmed recipient.
+            -- Never republish a different target during the same mouse press.
+            if not before or not before.poison or not poison.confirm(before)
+                or not poison.iconReady(poison.frame) or not poison.labelReady(poison.frame,before)
+                or not attributeMatches(self,"state-nqtbuffcombat","free")
+                or not attributeMatches(self,"type1","spell")
+                or not attributeMatches(self,"spell1",before.name)
+                or not attributeMatches(self,"unit1",before.unit)
+                or call(self.IsShown,self)~=true or not mouseMatches(self,true) or self.bound~=before then
+                clearReminderClick(self);poison.interruptAlert()
             end
             return
         end
-        AT.RefreshSmartBuff()
+        if not entryCurrent(before) or before.poison then clearReminderClick(self);return end
+        refreshBuffOnly()
         local after=self.bound
         -- A current physical click is for the displayed action, not a
         -- newly occupied party slot or different queued spell.
@@ -1122,7 +1056,7 @@ local function createReminderClicker(visual)
     end) then return end
     if not secureCall(b.SetScript,b,"PostClick",function(self,button)
         local entry=self.bound
-        if button=="RightButton" and entry and AT.IsSmartBuffPaladin() and call(InCombatLockdown)==false then
+        if not debuff and button=="RightButton" and entry and AT.IsSmartBuffPaladin() and call(InCombatLockdown)==false then
             local name,realm=currentName(entry.unit)
             local identity,shown=nameKey(name,realm)
             -- Do not assign to a different character if the raid slot changed.
@@ -1150,7 +1084,7 @@ local function createReminderClicker(visual)
     if not secureCall(b.SetScript,b,"OnLeave",function(self)
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end) then return end
-    clickerDraft=nil
+    if debuff then poison.clickerDraft=nil else clickerDraft=nil end
     return b
 end
 local idleMacro="# No buff to cast"
@@ -1289,11 +1223,11 @@ local function hunterMeleeReminder(snapshots)
 end
 local function body(entry,class,enabled,snapshots)
     if enabled and class=="HUNTER" then return hunterMacro(snapshots) end
-    if not entry or not entry.unit or entry.poison and not poison.confirm(entry) then return idleMacro end
+    if not entry or not entry.unit or entry.poison then return idleMacro end
     return "#showtooltip\n/cast [@"..entry.unit..",help,nodead,nocombat] "..entry.name
 end
--- The alert is a separate movable ordinary frame. The existing combat-
--- gated secure clicker moves to this frame only for a current cleanse.
+-- The movable poison alert has its own combat-gated secure clicker.
+-- The Smart Buff macro and its reminder never carry a cleanse.
 function AT.GetSmartDebuffSize()
     local n=AT.db and safe(AT.db.smartDebuffSize)
     return type(n)=="number" and n==n and math.max(32,math.min(112,n)) or 56
@@ -1616,7 +1550,7 @@ function poison.create()
     f:SetScript("OnEnter",function(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Smart Debuff (Poison)")
-        GameTooltip:AddLine("Click an active alert or press Smart Buff to cleanse out of combat.",1,1,1,true)
+        GameTooltip:AddLine("Click this alert to cleanse out of combat.",1,1,1,true)
         GameTooltip:Show()
     end)
     f:SetScript("OnLeave",function(self)if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
@@ -1625,8 +1559,8 @@ function poison.create()
     return f
 end
 function poison.prepare(notice)
-    if not poison.enabled() then
-        poison.preview=nil
+    if not poison.enabled() or not poison.ownerPresent() or not notice and not poison.preview then
+        if not poison.enabled() or not poison.ownerPresent() then poison.preview=nil end
         if poison.frame and poison.ownsVisual(poison.frame,poison.frame) then
             local f=poison.frame
             poison.ensureLabel(f,"")
@@ -1668,6 +1602,7 @@ function poison.prepare(notice)
     return f
 end
 function poison.draw(notice,entry,armed)
+    notice=armed and notice or nil
     poison.lastNotice=notice
     local glowing=notice~=nil
     local f=poison.prepare(notice)
@@ -1676,16 +1611,7 @@ function poison.draw(notice,entry,armed)
         f.glowing=glowing
         if glowing then f:SetBackdropBorderColor(.32,1,.25,1) else f:SetBackdropBorderColor(.25,.30,.25,.9) end
     end
-    local status
-    if poison.preview then status="Drag, then Done Moving"
-    elseif notice then
-        if armed then status="Click to cleanse"
-        elseif entry and entry.poison and syncedBody=="#showtooltip\n/cast [@"..entry.unit..",help,nodead,nocombat] "..entry.name then
-            status="Poison • use Smart Buff"
-        else status="Poison • cleanse unavailable" end
-    elseif call(InCombatLockdown)~=false then status="Available out of combat"
-    elseif not poison.ownerPresent() or not poison.context() then status="Awaiting safe state"
-    else status="" end
+    local status=poison.preview and "Drag, then Done Moving" or armed and "Click to cleanse" or ""
     poison.visualProperty(f,"statusText",f.status,"GetText","SetText",status)
     local mouse=poison.preview==true or not armed
     if call(f.IsMouseEnabled,f)~=mouse then poison.visualWrite(f,f,"EnableMouse",mouse) end
@@ -1700,8 +1626,9 @@ function poison.interruptAlert()
     local f=poison.frame
     if not f or not poison.ownsVisual(f,f) then return end
     f.glowing=nil
-    if not poison.ensureLabel(f,"") then poison.visualWrite(f,f,"SetShown",false) end
-    poison.visualProperty(f,"statusText",f.status,"GetText","SetText","Awaiting safe state")
+    poison.ensureLabel(f,"")
+    poison.visualProperty(f,"statusText",f.status,"GetText","SetText","")
+    poison.visualWrite(f,f,"EnableMouse",false);poison.visualWrite(f,f,"SetShown",false)
     poison.paintOpacity(f,false,false)
     f:SetBackdropBorderColor(.25,.30,.25,.9)
 end
@@ -1785,7 +1712,7 @@ local function refreshBuffWatch(reminders,hunter,restore,debuff)
         reminderTicker=ticket
         local ok,handle=pcall(C_Timer.NewTicker,2,function()
             if reminderTicker==ticket and ticket.handle then
-                if (poison.owner or poison.profile or poison.orphaned) and not poison.ownerPresent() then AT.RefreshSmartBuff()
+                if (publication.owner or publication.profile or publication.orphaned or poison.owner) and not poison.ownerPresent() then AT.RefreshSmartBuff()
                 elseif ordinary(AT.db) and type(AT.db)=="table" and AT.db.enabled~=false
                     and (AT.db.smartBuffEnabled==true or poison.enabled()) then AT.RefreshSmartBuff() end
             end
@@ -1807,112 +1734,60 @@ end
 -- Native macro writes can synchronously dispatch a refresh. Coalesce
 -- those requests until the edit/readback finishes; a nested attempt must
 -- never rely on the pre-edit cache or enter another native edit recursively.
-function poison.retireMacro()
+local function retireBuffAction()
     local owner,profile=AT.char,AT.db
     syncedBody=nil;nextAction=nil
-    poison.macroWriting=true;poison.macroPending=nil
+    publication.busy=true;publication.pending=nil
     local ok,synced=pcall(function()
         if call(InCombatLockdown)~=false then return false end
         if clicker then clearReminderClick(clicker) end
         if call(InCombatLockdown)~=false or type(AT.SyncSmartBuffAction)~="function" then return false end
         return AT.SyncSmartBuffAction(idleMacro,false)
     end)
-    poison.macroWriting=nil;poison.macroPending=nil
+    publication.busy=nil;publication.pending=nil
     if ok and synced and owner==AT.char and profile==AT.db then syncedBody=idleMacro end
     if not poison.ownerPresent() then
-        -- Preview positioning needs the missing settings owner. Retire
-        -- only ordinary pixels here; do not save a drag under another
-        -- character or profile.
-        preview=nil;poison.preview=nil;poison.orphaned=true
-        poison.orphanLocked=call(InCombatLockdown)~=false
+        preview=nil;publication.orphaned=true
+        publication.orphanLocked=call(InCombatLockdown)~=false
         local now=call(GetTime)
-        poison.orphanRetryAt=poison.number(now) and now+2 or nil
+        publication.orphanRetryAt=poison.number(now) and now+2 or nil
         if overlay and overlay.isMoving then overlay:StopMovingOrSizing();overlay.isMoving=nil end
-        if poison.frame and poison.frame.moving then poison.frame:StopMovingOrSizing();poison.frame.moving=nil end
     end
-    draw(nil);poison.draw(nil,nil,false)
+    draw(nil)
 end
-function poison.reconcilePublication()
-    -- A nested refresh cannot publish or disarm without its owner.
-    -- Retire the in-flight action instead of accepting an early return.
-    if poison.ownerPresent() and not poison.macroReconciling and call(InCombatLockdown)==false then
-        poison.macroReconciling=true
-        local ok=pcall(AT.RefreshSmartBuff)
-        poison.macroReconciling=nil
-        if not ok then poison.retireMacro() end
-    else poison.retireMacro() end
-end
-function poison.publishBody(action,enabled,debuff,class,snapshots,guard)
-    if guard and not guard() then
-        if clicker then clearReminderClick(clicker) end
-        nextAction=nil;draw(nil);return idleMacro,false
-    end
-    local visual=action and poison.frame or overlay
-    if visual and (not action or poison.iconReady(visual) and poison.labelReady(visual,action)) and (enabled or debuff) and nextAction and nextAction.unit and nextAction.id and not preview and not poison.preview and not clicker then
-        clicker=createReminderClicker(visual)
-    end
-    updateReminderClick(nextAction)
-    local command=body(nextAction,class,AT.db.enabled~=false,snapshots)
-    if guard and not guard() then
-        if clicker then clearReminderClick(clicker) end
-        nextAction=nil;draw(nil);return idleMacro,false
-    end
-    if action and command==idleMacro then
-        if clicker then clearReminderClick(clicker) end
-        nextAction=nil
-        return command,true
-    end
-    return command,false
-end
-function AT.RefreshSmartBuff()
-    if poison.macroWriting then poison.macroPending=true;return end
+local function refreshBuffAction()
     if not poison.ownerPresent() then
-        -- A previously owned Smart Debuff action must not outlive loss
-        -- of its character or settings, even without a nested edit.
-        -- Failed/locked native cleanup remains retryable, never bypassed.
-        if poison.owner or poison.profile or poison.orphaned then
+        if publication.owner or publication.profile or publication.orphaned then
             local unlocked=call(InCombatLockdown)==false
             local now=call(GetTime)
-            local retry=unlocked and syncedBody~=idleMacro and (poison.orphanLocked
-                or poison.number(now) and (not poison.orphanRetryAt or now>=poison.orphanRetryAt))
-            if not poison.orphaned or retry then poison.retireMacro() end
+            local retry=unlocked and syncedBody~=idleMacro and (publication.orphanLocked
+                or poison.number(now) and (not publication.orphanRetryAt or now>=publication.orphanRetryAt))
+            if not publication.orphaned or retry then retireBuffAction() end
         end
         return
     end
-    if poison.orphaned then
-        poison.orphaned=nil;poison.orphanLocked=nil;poison.orphanRetryAt=nil;syncedBody=nil
+    local owner,profile=AT.char,AT.db
+    if publication.orphaned or publication.owner~=owner or publication.profile~=profile then
+        publication.orphaned=nil;publication.orphanLocked=nil;publication.orphanRetryAt=nil;syncedBody=nil
+        publication.owner,publication.profile=owner,profile
     end
     local enabled=AT.db.enabled~=false and AT.db.smartBuffEnabled==true
     local class=shortClass()
-    local debuff=poison.enabled()
-    local owner,profile=AT.char,AT.db
-    if debuff and (poison.owner~=owner or poison.profile~=profile) then
-        poison.owner,poison.profile=owner,profile;syncedBody=nil;poison.preview=nil
-        if poison.frame and not poison.frame.moving then poison.position(poison.frame);poison.frame.size=nil end
-    end
     local hunter=AT.db.enabled~=false and class=="HUNTER"
     local fighting=call(InCombatLockdown)~=false
-    refreshBuffWatch(enabled or debuff,hunter,fighting and (syncedBody~=nil or clicker~=nil),debuff)
+    refreshBuffWatch(enabled or poison.enabled(),hunter,fighting and (syncedBody~=nil or clicker~=nil or poison.clicker~=nil),poison.enabled())
     local snapshots={}
-    local action,notice
-    if debuff and not fighting then action,notice=poison.plan() end
-    local normalContext=enabled and not action and (not debuff or poison.context())
+    -- Helpful planning is identical whether the separate poison alert is on or off.
     local normalGuard,mapGuard
-    if enabled and not action and debuff and not normalContext and not fighting then
-        local proof=poison.buffFallbackProof()
+    local normalContext=enabled
+    if enabled and class=="DRUID"
+        and call(poison.field(C_Secrets,"HasSecretRestrictions"))~=false and not restrictionsClear() then
+        local proof=helpfulPolicy.mapProof()
         if proof then
-            normalGuard=function()return poison.buffFallbackProof(proof)~=nil end
-            normalContext=true
-        else
-            local mapProof=poison.mapBuffProof()
-            if mapProof then
-                mapGuard=poison.mapBuffGuard(mapProof)
-                normalGuard=mapGuard
-                normalContext=true
-            end
-        end
+            mapGuard=helpfulPolicy.mapGuard(proof);normalGuard=mapGuard
+        else normalContext=false end
     end
-    local plan=enabled and not action and normalContext and makePlan(class,snapshots,normalGuard,mapGuard) or nil
+    local plan=normalContext and makePlan(class,snapshots,normalGuard,mapGuard) or nil
     if mapGuard and plan and plan[1] then
         local planned=plan[1]
         normalGuard=function()return mapGuard(planned.unit) end
@@ -1920,73 +1795,89 @@ function AT.RefreshSmartBuff()
     if normalGuard and not normalGuard() then plan=nil end
     local melee=enabled and class=="HUNTER" and hunterMeleeReminder(snapshots)
     if melee then plan={melee} end
-    nextAction=action or plan and plan[1]
+    nextAction=plan and plan[1]
     if not overlay and (preview or plan and plan[1]) and createOverlay then
         local ok,created=pcall(createOverlay)
         if ok and ordinary(created) and created then overlay=created end
     end
     draw(plan)
-    if fighting then poison.draw(notice,action,false);return end
-    poison.prepare(notice)
-    local command,invalid
-    -- Keep the transaction guard until an ordinary replacement of the
-    -- previously owned poison macro has actually been acknowledged.
-    local guarded=debuff or action or poison.macroReconciling or poison.owner~=nil or poison.profile~=nil
-    if guarded then
-        -- Secure attribute publication also dispatches synchronous native
-        -- callbacks. Reconcile their latest state before writing any macro.
-        poison.macroWriting=true;poison.macroPending=nil
-        local ok
-        ok,command,invalid=pcall(poison.publishBody,action,enabled,debuff,class,snapshots,normalGuard)
-        local pending=poison.macroPending
-        poison.macroWriting=nil;poison.macroPending=nil
-        if not ok then poison.retireMacro();return end
-        if pending then poison.reconcilePublication();return end
-    else command,invalid=poison.publishBody(action,enabled,debuff,class,snapshots,normalGuard) end
-    if invalid then notice=nil end
+    if fighting then return end
+    if owner~=AT.char or profile~=AT.db then return retireBuffAction() end
+    if overlay and enabled and nextAction and nextAction.unit and nextAction.id and not preview and not clicker then
+        clicker=createReminderClicker(overlay,false)
+    end
+    updateReminderClick(clicker,nextAction,false)
+    if publication.pending then return end
+    if normalGuard and not normalGuard() then
+        if clicker then clearReminderClick(clicker) end
+        nextAction=nil;draw(nil)
+    end
+    local command=body(nextAction,class,AT.db.enabled~=false,snapshots)
     if AT.SyncSmartBuffAction and syncedBody~=command then
-        if guarded then
-            -- A native edit invalidates our old body receipt immediately.
-            -- During edit and the post-edit target receipt, nested refreshes
-            -- record demand only. They cannot read auras or write macros.
-            syncedBody=nil;poison.macroWriting=true;poison.macroPending=nil
-            local ok,synced=pcall(AT.SyncSmartBuffAction,command,false)
-            local checked,current=true,true
-            if action and command~=idleMacro then checked,current=pcall(poison.confirm,action)
-            elseif normalGuard and command~=idleMacro then checked,current=pcall(normalGuard) end
-            local pending=poison.macroPending
-            poison.macroWriting=nil;poison.macroPending=nil
-            if ok and synced and owner==AT.char and profile==AT.db then syncedBody=command end
-            if pending then
-                -- One replacement pass per edit. A callback that changes
-                -- the plan again while replacing it retires to idle.
-                poison.reconcilePublication()
-                return
-            end
-            if not checked or not current or owner~=AT.char or profile~=AT.db then
-                poison.retireMacro()
-                return
-            end
-        elseif AT.SyncSmartBuffAction(command,false) then syncedBody=command end
+        syncedBody=nil
+        if AT.SyncSmartBuffAction(command,false) and owner==AT.char and profile==AT.db then syncedBody=command end
+        if owner~=AT.char or profile~=AT.db or normalGuard and command~=idleMacro and not normalGuard() then retireBuffAction() end
     end
-    if debuff and (owner~=AT.char or profile~=AT.db) then
-        syncedBody=nil;notice=nil;nextAction=nil;action=nil
-        if clicker and call(InCombatLockdown)==false then clearReminderClick(clicker) end
+end
+local function retireDebuff()
+    poison.interruptAlert()
+    if poison.clicker and call(InCombatLockdown)==false then clearReminderClick(poison.clicker) end
+end
+local function refreshDebuffAction()
+    if not poison.ownerPresent() or not poison.enabled() then
+        poison.preview=nil;poison.owner=nil;poison.profile=nil
+        if poison.frame and poison.frame.moving then poison.frame:StopMovingOrSizing();poison.frame.moving=nil end
+        retireDebuff();return
     end
-    poison.draw(notice,action,action~=nil and clicker and clicker.bound==action and not poison.preview)
-    -- Once the feature is disabled and the ordinary replacement has a
-    -- confirmed body receipt, it no longer owns later Smart Buff cleanup.
-    if not debuff and syncedBody==command and not (clicker and clicker.bound and clicker.bound.poison) then
-        poison.owner=nil;poison.profile=nil
+    local owner,profile=AT.char,AT.db
+    if poison.owner~=owner or poison.profile~=profile then
+        poison.owner,poison.profile=owner,profile;poison.preview=nil
+        if poison.frame and poison.frame.moving then poison.frame:StopMovingOrSizing();poison.frame.moving=nil end
+        if poison.frame and call(InCombatLockdown)==false then poison.position(poison.frame);poison.frame.size=nil end
+        retireDebuff()
     end
+    if call(InCombatLockdown)~=false then retireDebuff();return end
+    local action,notice=poison.plan()
+    if owner~=AT.char or profile~=AT.db or not poison.enabled() then retireDebuff();return end
+    local visual=poison.prepare(action and notice)
+    if action and visual and not poison.preview and poison.iconReady(visual) and poison.labelReady(visual,action) and not poison.clicker then
+        poison.clicker=createReminderClicker(visual,true)
+    end
+    updateReminderClick(poison.clicker,action,true)
+    local armed=action~=nil and poison.clicker and poison.clicker.bound==action and not poison.preview
+        and owner==AT.char and profile==AT.db and poison.confirm(action)
+    poison.draw(notice,action,armed)
+    if not poison.preview and (not armed or not poison.iconReady(visual) or not poison.labelReady(visual,action)) then retireDebuff() end
+end
+refreshBuffOnly=function()
+    -- Native secure or macro writes may synchronously dispatch refresh events.
+    -- Coalesce at most one retry. Poison callbacks cannot change the buff body.
+    if publication.busy then publication.pending=true;return end
+    publication.busy=true;publication.pending=nil
+    local ok=pcall(refreshBuffAction)
+    if ok and publication.pending then publication.pending=nil;ok=pcall(refreshBuffAction) end
+    local pending=publication.pending
+    publication.busy=nil;publication.pending=nil
+    if not ok or pending then retireBuffAction() end
+end
+function AT.RefreshSmartBuff()
+    refreshBuffOnly()
+    if publication.busy then return end
+    if poison.refreshing then poison.pending=true;return end
+    poison.refreshing=true;poison.pending=nil
+    local ready=pcall(refreshDebuffAction)
+    if ready and poison.pending then poison.pending=nil;ready=pcall(refreshDebuffAction) end
+    local again=poison.pending
+    poison.refreshing=nil;poison.pending=nil
+    if not ready or again then retireDebuff() end
 end
 function AT.PickupSmartBuffMacro()
     if call(InCombatLockdown)~=false then return false,"Leave combat before setting up Smart Buff." end
     if not AT.db or AT.db.enabled==false then return false,"Enable NQT first." end
-    if shortClass()~="HUNTER" and AT.db.smartBuffEnabled~=true and not poison.enabled() then return false,"Enable Smart Buff in Classes first." end
+    if shortClass()~="HUNTER" and AT.db.smartBuffEnabled~=true then return false,"Enable Smart Buff in Classes first." end
     if shortClass()=="ROGUE" then return false,"Rogue poison reminders do not apply or choose poisons for you." end
     if not plans[shortClass()] then return false,"No supported buff spells for this class." end
-    AT.RefreshSmartBuff()
+    refreshBuffOnly()
     if AT.SyncSmartBuffAction then return AT.SyncSmartBuffAction(body(nextAction,shortClass(),true),true) end
     return false,"WoW's macro editor is unavailable."
 end
@@ -2131,7 +2022,7 @@ function AT.InitSmartBuff()
     watcher=CreateFrame("Frame")
     watcherHandler=function(_,event,unit,_,spellID)
         if not poison.ownerPresent() then
-            if poison.owner or poison.profile or poison.orphaned then AT.RefreshSmartBuff() end
+            if publication.owner or publication.profile or publication.orphaned or poison.owner then AT.RefreshSmartBuff() end
             return
         end
         local debuff=poison.enabled()
@@ -2155,7 +2046,7 @@ function AT.InitSmartBuff()
         if debuff then
             if event=="UNIT_POWER_UPDATE" and unit~="player" then return end
             if event=="ADDON_RESTRICTION_STATE_CHANGED" then poison.interruptAlert() end
-            if event=="PLAYER_REGEN_DISABLED" or event=="UNIT_CONNECTION" or event=="UNIT_AURA" and (nextAction and nextAction.poison and nextAction.unit==unit or poison.lastNotice and poison.lastNotice.unit==unit) then
+            if event=="PLAYER_REGEN_DISABLED" or event=="UNIT_CONNECTION" or event=="UNIT_AURA" and (poison.clicker and poison.clicker.bound and poison.clicker.bound.unit==unit or poison.lastNotice and poison.lastNotice.unit==unit) then
                 AT.RefreshSmartBuff();return
             end
         end
