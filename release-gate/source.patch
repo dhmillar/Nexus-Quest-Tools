@@ -4,225 +4,121 @@
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2409
-+## Version: 1.5.2410
+-## Version: 1.5.2410
++## Version: 1.5.2411
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -6590,7 +6590,16 @@
-         local ok,cached=pcall(fastMinimap)
-         if ok and cached then pcall(padOpenWake.meterCoexistence);return end
+--- a/NQT/PetBar.lua
++++ b/NQT/PetBar.lua
+@@ -15,6 +15,7 @@
+ local namedBars,namedCache={},setmetatable({},{__mode="k"})
+ local namedMasks,namedHooks,namedWriting={},setmetatable({},{__mode="k"})
+ local filteredBars,updateFiltered,dropFiltered={},nil,nil
++local pendingNativePetAdd={}
+ local settingMode,leasePending,writing
+ local petRetryAt,recoveryListening,pendingPetApply
+ local modernPetCVar="nameplateShowFriendlyPlayerPets"
+@@ -1866,6 +1867,66 @@
      end
-+    local priorStatus,priorPath,priorQuest=routeStatus,currentPath,statusQuest
-     refresh(true)
-+    if scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint" then
-+        local remain=mapRoute and mapRoute.path and mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil
-+        if call(AT.PollVerifiedSameChartLift,statusQuest,selectionSource,routeStatus,remain)~=true
-+            and (routeStatus~=priorStatus or currentPath~=priorPath or statusQuest~=priorQuest) then
-+            call(AT.WakeVerifiedSameChartLift,statusQuest,selectionSource,routeStatus,
-+                mapRoute and mapRoute.path and mapRoute.path.genericApproach==true,remain)
-+        end
-+    end
-     -- A cold chart can settle on a poll without an event-driven refresh.
-     -- Subscribe the recovered objective before its next native change.
-     if swNotice.boarding and not scopeWaypoint and (not swNotice.active or
-@@ -7791,7 +7800,11 @@
-         local hadTarget=statusQuest~=nil
-         refresh(nil,diagnostic)
-         if call(AT.DeferGenericApproachTransit,statusQuest,selectionSource)==true then
--            call(AT.CancelIntegratedTransit)
-+            if not (scopeWaypoint and statusQuest==-1 and selectionSource=="waypoint"
-+                and call(AT.WakeVerifiedSameChartLift,statusQuest,selectionSource,routeStatus,true,
-+                    mapRoute and mapRoute.path and mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil)==true) then
-+                call(AT.CancelIntegratedTransit)
-+            end
-         else
-             call(AT.UpdateIntegratedTransit,statusQuest,selectionSource,mapRoute and mapRoute.path and mapRoute.path.transitLeg and travelDetail and travelDetail.remain or nil,routeStatus,travelDetail and travelDetail.remain)
-         end
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -4916,6 +4916,68 @@
-     end
-     return false
+     return safe(UnitIsUnit,unit,token)==true
  end
-+-- Cheap chart/source screen for the native manual-pin coordinator.
-+-- Only exact current public same-chart lift source data is eligible.
-+function AT.HasPublicSameChartLiftMap(map)
-+    if not positiveID(map) then return false end
-+    local side=safe(UnitFactionGroup,"player")
-+    if not ordinary(side) then return false end
-+    for _,src in ipairs(publicTransferSources) do
-+        if src.kind=="lift" and src.side==side and publicTransferSourceCurrent(src) then
-+            for _,row in ipairs(src.entries) do
-+                if field(row,"sameChart")==true and field(field(row,"lower"),"map")==map
-+                    and field(field(row,"upper"),"map")==map then return true end
-+            end
-+        end
++-- NAME_PLATE_UNIT_ADDED is also listened to by the native driver,
++-- which acquires and binds UnitFrame inside its event handler. Our
++-- own-only filter has no census ticker. If we see the exact friendly
++-- other pet before that ordinary binding exists, recheck once afterward.
++-- Unknown/refused identity and denied roots never authorize a write.
++local function deferNativePetAdd(token,plate)
++    local rootOK,protectedRoot=petRootRead(plate)
++    if not ordinary(token) or type(token)~="string" or not token:match("^nameplate%d+$")
++        or pendingNativePetAdd[token] or not outdoor() or safe(InCombatLockdown)~=false
++        or not AT.db or AT.db.enabled==false or AT.db.petBarEnabled~=true or next(namesWanted)
++        or not rootOK or not sameNativePlate(token,plate) or ownsUnit(token)
++        or read(UnitExists,token,"boolean")~=true or safe(UnitIsPlayer,token)~=false
++        or safe(UnitIsFriend,"player",token)~=true or safe(UnitCanAttack,"player",token)~=false then return end
++    local guid=read(UnitGUID,token,"string")
++    if not guid or guid=="" or not otherPetIdentity(token,guid,safe(UnitIsOtherPlayersPet,token)) then return end
++    local known,get=nativeMember(plate,"GetUnit")
++    if not known or type(get)~="function" then return end
++    local ok,current=pcall(get,plate)
++    local stockKnown,stock=nativeMember(plate,"UnitFrame")
++    if not ok or not ordinary(current) or current~=nil and current~=token
++        or not stockKnown then return end
++    if stock~=nil then
++        -- Plater-v664 prepares its stock fallback's anchor after .1s
++        -- when the custom actor is hidden. An exact ordinary pre-anchor
++        -- can receive a single event receipt; the callback still needs
++        -- the original full hiddenPlaterStock proof before masking.
++        local versionOK,version=nativeMember(Plater,"versionString")
++        local addonOK,loaded=nativeMember(C_AddOns,"IsAddOnLoaded")
++        local customOK,custom=nativeMember(plate,"unitFramePlater")
++        local actorOK,actor=nativeMember(plate,"unitFrame")
++        local ownerOK,owner=nativeMember(custom,"PlateFrame")
++        local screenOK,screen=nativeMember(custom,"PlaterOnScreen")
++        local anchorOK,anchor=nativeMember(plate,"PlaterAnchorFrame")
++        if not protectedRoot or current~=token or not versionOK or version~="Plater-v664-Forever" or not addonOK
++            or safe(loaded,"Plater")~=true or not customOK or not actorOK or not rawequal(actor,custom)
++            or not plateAccessible(custom) or not ownerOK or not rawequal(owner,plate)
++            or not screenOK or screen~=false or safe(custom.IsShown,custom)~=false
++            or not anchorOK or not plateAccessible(anchor) or safe(anchor.GetParent,anchor)~=plate
++            or not plateAccessible(stock) or safe(stock.GetParent,stock)~=plate
++            or hiddenPlaterStock(plate,custom,stock,token) then return end
 +    end
-+    return false
++    local after=C_Timer and C_Timer.After
++    if not ordinary(after) or type(after)~="function" then return end
++    local db,api,owner=AT.db,C_NamePlate,AT.char
++    local lookup,guidReader,nameReader,attackReader,friendReader=api.GetNamePlateForUnit,UnitGUID,UnitName,UnitCanAttack,UnitIsFriend
++    local ticket={}
++    pendingNativePetAdd[token]=ticket
++    local queued,result=pcall(after,.2,function()
++        if pendingNativePetAdd[token]~=ticket then return end
++        pendingNativePetAdd[token]=nil
++        if AT.db~=db or AT.char~=owner or db.enabled==false or db.petBarEnabled~=true
++            or not ordinary(db.petBarFriendlyNames) or next((nameList(db.petBarFriendlyNames))) or C_NamePlate~=api
++            or api.GetNamePlateForUnit~=lookup or UnitGUID~=guidReader or UnitName~=nameReader
++            or UnitCanAttack~=attackReader or UnitIsFriend~=friendReader or not outdoor() or safe(InCombatLockdown)~=false
++            or read(UnitGUID,token,"string")~=guid or not petRootRead(plate)
++            or not sameNativePlate(token,plate) or plateToken(plate)~=token then return end
++        updateFiltered(token,plate)
++    end)
++    if not queued or not ordinary(result) or result==false then pendingNativePetAdd[token]=nil end
 +end
-+-- Admission for a *comparison* only. The ordinary publicTransferVicinity
-+-- planner still must independently solve both actual dry walk legs and
-+-- check exact current manual boarding and far-side observations.
-+function AT.HasVerifiedSameChartPublicLift(origin,goalPoint)
-+    if not checkedPoint(origin) or not checkedPoint(goalPoint) or origin.map~=goalPoint.map
-+        or not num(origin.z) or origin.z==0 or not AT.HasPublicSameChartLiftMap(origin.map)
-+        or not AT.IsFixedTransitSourceReady("lift") then return false end
-+    local side=safe(UnitFactionGroup,"player")
-+    local resolver,pose=AT.GetTransitTaxiDryStand,AT.IsFixedTransferDryPose
-+    if not ordinary(side) or type(resolver)~="function" or type(pose)~="function" or safe(pose,origin)~=true then return false end
-+    local function dry(p)
-+        local q=safe(resolver,p,true)
-+        if checkedPoint(q) and num(q.z) and num(q.layer) and positiveID(field(q,"component")) then return q end
-+    end
-+    local from,to=dry(origin),dry(goalPoint)
-+    if not from or not to or from.map~=origin.map or to.map~=goalPoint.map
-+        or from.component==to.component or math.abs(origin.z-from.z)>3 then return false end
-+    local function exactStand(raw)
-+        local m,x,y,z,layer=field(raw,"map"),field(raw,"wx"),field(raw,"wy"),field(raw,"z"),field(raw,"layer")
-+        local p=roundPoint(m,1,x,y,field(raw,"name"),z)
-+        local q=p and dry(p)
-+        if not (q and q.map==m and q.z==z and q.layer==layer and q.component==field(raw,"component")) then return end
-+        local W,X,Y=pointWorld(q)
-+        if W==1 and num(X) and num(Y) and (X-x)^2+(Y-y)^2<=1 then return q end
-+    end
-+    for _,src in ipairs(publicTransferSources) do
-+        if src.kind=="lift" and src.side==side and publicTransferSourceCurrent(src) then
-+            for _,row in ipairs(src.entries) do
-+                local low,high=field(row,"lower"),field(row,"upper")
-+                if field(row,"sameChart")==true and field(low,"map")==origin.map and field(high,"map")==goalPoint.map then
-+                    local a,b=field(low,"component"),field(high,"component")
-+                    if positiveID(a) and positiveID(b) and a~=b
-+                        and (from.component==a and to.component==b or from.component==b and to.component==a) then
-+                        local lower,upper=exactStand(low),exactStand(high)
-+                        if lower and upper then
-+                            return publicTransferSourceCurrent(src) and AT.GetTransitTaxiDryStand==resolver
-+                                and AT.IsFixedTransferDryPose==pose and safe(pose,origin)==true
-+                                and safe(UnitFactionGroup,"player")==side and AT.IsFixedTransitSourceReady("lift")
-+                        end
-+                    end
+ local function petEvent(_,event,unit)
+     if writing then return end
+     if event=="UNIT_AURA" then
+@@ -1919,7 +1980,10 @@
+         if not ownsUnit(unit) then
+             if AT.db.petBarEnabled==true and C_NamePlate and not next(namesWanted) then
+                 local candidate=safe(C_NamePlate.GetNamePlateForUnit,unit,false)
+-                if candidate and petRootRead(candidate) then updateFiltered(unit,candidate) end
++                if candidate and petRootRead(candidate) then
++                    updateFiltered(unit,candidate)
++                    deferNativePetAdd(unit,candidate)
 +                end
-+            end
-+        end
-+    end
-+    return false
-+end
- local function publicTransferVicinity(s,g,done)
-     local src
-     for _,source in ipairs(publicTransferSources) do
---- a/NQT/TransitIntegration.lua
-+++ b/NQT/TransitIntegration.lua
-@@ -186,7 +186,7 @@
-     end
-     return active==s
- end
--function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards)
-+function AT.UpdateIntegratedTransit(id,source,remaining,status,walkYards,fixedWake)
-     local epoch=ownerEpoch
-     if not id or not source or not AT.db or AT.db.enabled==false or AT.db.showQuestRoute==false or AT.db.showQuestFlightAdvice==false
-         or not AT.RequestTransitJourney then retire(epoch,true);return end
-@@ -366,7 +366,12 @@
-     if s then return end
-     if call(UnitOnTaxi,"player")==true or call(IsSwimming)==true or call(IsFlying)==true or call(UnitInVehicle,"player")==true then return end
-     if ownerEpoch~=epoch then return end
--    if finite(now) and finite(lastCheck) and now>=lastCheck and now-lastCheck<.8 then return end
-+    local fixed=source=="waypoint" and id==-1 and fixedWake and fixedWake.epoch==epoch
-+        and sameScope(fixedWake.owner,owner) and same(fixedWake.origin,p) and same(fixedWake.goal,goal)
-+        and fixedWake.key==pinKey and authority=="pin" and type(guard)=="function"
-+        and call(guard)==true and type(fixedWake.current)=="function" and call(fixedWake.current)==true
-+    if ownerEpoch~=epoch then return end
-+    if not fixed and finite(now) and finite(lastCheck) and now>=lastCheck and now-lastCheck<.8 then return end
-     local w,x,y=project(p);local W,X,Y=project(goal)
-     if ownerEpoch~=epoch then return end
-     lastCheck=now
-@@ -374,10 +379,11 @@
-     local distance=w==W and math.sqrt((x-X)^2+(y-Y)^2) or math.huge
-     -- Nearby routine quest routes should not spin a continent-scale search
-     -- for a flight option that costs more time than a short walk.
--    if distance<1200 and not (status=="unreachable" or status=="offmesh" or status=="provider_missing" or status=="budget" or finite(walkYards) and walkYards>=1200) then return end
-+    if distance<1200 and not fixed and not (status=="unreachable" or status=="offmesh" or status=="provider_missing" or status=="budget" or finite(walkYards) and walkYards>=1200) then return end
-     sequence=sequence+1
-     local key=table.concat({tostring(id),source,which,tostring(goal.map),tostring(goal.x),tostring(goal.y),tostring(pinKey or "")},":")
-     s=owner;s.origin=p;s.goal=goal;s.guard=guard;s.pinKey=pinKey;s.key=key;s.job=sequence;s.authority=authority;s.discovery=discovery
-+    s.sameChartLiftWake=fixed==true or nil
-     active=s;ownerEpoch=ownerEpoch+1
-     local function current() return activeOwner(s,true) end
-     local function skip() if active==s then retire(ownerEpoch) end end
-@@ -428,4 +434,75 @@
-     if type(cancel)=="function" then s.cancel=cancel
-     else s.evaluated=true;s.refused=refused end
- end
-+-- A solver may publish its terminal local result on a route poll
-+-- after the original pin event. Wake only this exact positively proven
-+-- opposite-component public lift, not arbitrary nearby cave failures.
-+local lastLiftProbe
-+function AT.WakeVerifiedSameChartLift(id,source,status,generic,remaining)
-+    if id~=-1 or source~="waypoint" or not AT.db or AT.db.enabled==false
-+        or AT.db.showQuestRoute==false or AT.db.showQuestFlightAdvice==false then return false end
-+    if not (generic or status=="unreachable" or status=="offmesh" or status=="floor_unknown"
-+        or status=="cave_approach" or status=="objective_approach" or status=="provider_missing") then return false end
-+    local epoch=ownerEpoch
-+    local existing=active
-+    if existing and existing.sameChartLiftWake then
-+        if activeOwner(existing,false) and ownerEpoch==epoch then
-+            AT.UpdateIntegratedTransit(id,source,remaining,status,nil)
-+            return true
-+        end
-+        return false
-+    end
-+    -- No duplicate request over an already current evaluated or pending
-+    -- journey. The normal coordinator owns its remaining lifecycle.
-+    if existing then return false end
-+    local map=call(C_Map and C_Map.GetBestMapForUnit,"player")
-+    if not finite(map) or call(AT.HasPublicSameChartLiftMap,map)~=true then return false end
-+    local owner=scope(id,source,"pin")
-+    local nav,kind=call(AT.GetWalkingNavigationID)
-+    local p=position()
-+    local goal,guard,key,authority=resolve(id,source,"pin")
-+    if ownerEpoch~=epoch or active~=nil or not owner or nav~=id or kind~=source
-+        or not p or not goal or p.map~=map or goal.map~=map or authority~="pin" or type(guard)~="function" then return false end
-+    local probe=lastLiftProbe
-+    local now=call(GetTime)
-+    if probe and probe.epoch==epoch and sameScope(probe.owner,owner)
-+        and same(probe.origin,p) and same(probe.goal,goal) and probe.key==key
-+        and finite(now) and now>=probe.at and now-probe.at<1.25 then return false end
-+    if finite(now) then lastLiftProbe={epoch=epoch,owner=owner,origin=p,goal=goal,key=key,at=now} end
-+    local reader=AT.HasVerifiedSameChartPublicLift
-+    if type(reader)~="function" or call(reader,p,goal)~=true then return false end
-+    local function current()
-+        local q,s=call(AT.GetWalkingNavigationID)
-+        local live=position()
-+        return ownerEpoch==epoch and active==nil and q==id and s==source
-+            and scope(id,source,"pin",owner)~=nil and same(live,p) and call(guard)==true
-+            and AT.HasVerifiedSameChartPublicLift==reader and call(AT.IsFixedTransitSourceReady,"lift")==true
-+            and ownerEpoch==epoch and active==nil
-+    end
-+    if not current() then return false end
-+    AT.UpdateIntegratedTransit(id,source,remaining,status,nil,
-+        {epoch=epoch,owner=owner,origin=p,goal=goal,key=key,current=current})
-+    return active~=nil and active.sameChartLiftWake==true and active.id==id and active.source==source or false
-+end
-+-- Same-chart manual lifts do not necessarily emit a map-change event.
-+-- Reuse an existing full route pulse to observe the exact verified
-+-- active native-pin transfer only at its boarding/near-end stage;
-+-- no new timer, path solve, or general transit census.
-+function AT.PollVerifiedSameChartLift(id,source,status,remaining)
-+    local s=active
-+    if not s or not s.recommended or not s.fixedSameChartLift or s.fixedTransferKind~="lift"
-+        or id~=-1 or source~="waypoint" or s.id~=id or s.source~=source then return false end
-+    local near=finite(remaining) and remaining>=0 and remaining<=6
-+    if not near and status~="cave_approach" and status~="lift_staging" and status~="transit_boarding"
-+        and status~="position" and status~="position_conflict" then return false end
-+    local now=call(GetTime)
-+    if not finite(now) or s.liftObservedAt and now>=s.liftObservedAt and now-s.liftObservedAt<.5 then return false end
-+    local epoch=ownerEpoch
-+    if not activeOwner(s,false,true) or ownerEpoch~=epoch or active~=s then return false end
-+    local leg=call(AT.GetTransitLegState,s.key,s.job)
-+    if not leg or (leg.kind~="lift" and leg.kind~="walk") or ownerEpoch~=epoch or active~=s then return false end
-+    s.liftObservedAt=now
-+    AT.UpdateIntegratedTransit(id,source,remaining,status,nil)
-+    return true
-+end
- function AT.CancelIntegratedTransit() retire(ownerEpoch,true) end
+             end
+             return
+         end
+@@ -1930,6 +1994,7 @@
+             C_Timer.After(0,function() recheck=nil;AT.RefreshPetBar() end)
+         end
+     elseif event=="NAME_PLATE_UNIT_REMOVED" then
++        if ordinary(unit) and type(unit)=="string" then pendingNativePetAdd[unit]=nil end
+         if not next(namesWanted) then
+             for plate,e in pairs(filteredBars)do if e.token==unit then dropFiltered(plate,true) end end
+         end
+@@ -1944,6 +2009,7 @@
+     elseif event=="UNIT_PET_EXPERIENCE" then
+         refreshPetXP()
+     elseif event=="PLAYER_ENTERING_WORLD" or event=="UNIT_PET" and unit=="player" then
++        pendingNativePetAdd={}
+         tokenHint,removedPlate,cvarRetried=nil,nil,nil
+         detach()
+         restoreAllArt()
+@@ -1987,6 +2053,7 @@
+     restorePendingNamedArts()
+     if not deferNamed then syncNamed(named) end
+     if enabled and isOutdoor and not named and reason~=ownHealthRefresh then filterExistingPlates() end
++    if not enabled or not isOutdoor or named then pendingNativePetAdd={} end
+     if not ownWanted then restoreAllArt() end
+     if not enabled and not named then
+         bootstrapGeneration=(bootstrapGeneration or 0)+1
