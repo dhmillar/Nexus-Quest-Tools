@@ -1,206 +1,179 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -387,7 +387,7 @@
- local function sameValue(a,b)
-     return a==b or a~=nil and b~=nil and tonumber(a)~=nil and tonumber(a)==tonumber(b)
- end
--local function cset(k,v)
-+local function cset(k,v,gate)
-     if not outOfCombat() or type(v)~="string" then return false end
-     local native
-     local provider=C_CVar
-@@ -405,6 +405,7 @@
-     local nowSetter
-     if current then nowSetter=skillField(provider,"SetCVar") else nowSetter=SetCVar end
-     if not ordinary(nowSetter) or not rawequal(nowSetter,f) then return false,false end
-+    if gate and not gate() then return false,false end
-     changing=true
-     local ok,result=pcall(f,k,v)
-     changing=false
-@@ -458,6 +459,110 @@
- function cvars.skipped(spec)
-     local note=cvarNotes[spec[1]]
-     return spec.retired or nativePreference(spec) or note and note.skip
-+end
-+-- Optional native object-host feed. The client creates exposed game-object
-+-- plates when its own GameObject icon setting is enabled. Leave the native
-+-- artwork alone; this is an explicit, reversible user option, not a hidden
-+-- native visual override. NPC interaction icon/nameplate keys stay retired.
-+cvars.objectFeedSpec=cvars[6]
-+function cvars.objectOpted()
-+    return AT.db and (AT.db.gathererObjectFeed==nil or AT.db.gathererObjectFeed==true)
-+end
-+function cvars.objectFeed()
-+    local spec=cvars.objectFeedSpec
-+    local k=spec[1]
-+    local ledger=AT.db and AT.db.gathererCVarRestore
-+    local row=type(ledger)=="table" and ledger[k]
-+    if not cvars.objectOpted() and not row then return end
-+    if changing or not outOfCombat() or not hasInputStyle(0) then return end
-+    local addons=C_AddOns
-+    if not ordinary(addons) or type(addons)~="table" then return end
-+    local loaded=skillField(addons,"IsAddOnLoaded")
-+    if type(loaded)~="function" or read(loaded,"Lueur")~=false then return end
-+    local provider=C_CVar
-+    if not ordinary(provider) or type(provider)~="table" then return end
-+    local getter=skillField(provider,"GetCVar")
-+    if type(getter)~="function" then return end
-+    if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
-+    local wanted=cvars.objectOpted() and enabled() and inWorld and started
-+        and cget("SoftTargetInteract")=="3"
-+    if not wanted then
-+        if type(row)=="table" and row.original=="0" and row.applied=="1" then
-+            local current=cget(k)
-+            if current=="0" then ledger[k]=nil
-+            elseif current=="1" and not cvars.objectRestoreAttempted then
-+                cvars.objectRestoreAttempted=true
-+                if ordinary(C_CVar) and rawequal(C_CVar,provider)
-+                    and rawequal(skillField(provider,"GetCVar"),getter)
-+                    and ordinary(C_AddOns) and rawequal(C_AddOns,addons)
-+                    and rawequal(skillField(addons,"IsAddOnLoaded"),loaded)
-+                    and read(loaded,"Lueur")==false and AT.db.gathererCVarRestore==ledger
-+                    and ledger[k]==row and cset(k,"0",function()
-+                        return read(getter,k)=="1" and read(loaded,"Lueur")==false
-+                            and hasInputStyle(0) and outOfCombat() and ordinary(C_CVar)
-+                            and rawequal(C_CVar,provider) and ordinary(C_AddOns) and rawequal(C_AddOns,addons)
-+                            and AT.db.gathererCVarRestore==ledger and ledger[k]==row
-+                            and not nativePreference(spec)
-+                    end) then ledger[k]=nil end
-+            end
-+            if not ledger[k] then
-+                cvars.objectAttempted=false;cvars.objectRestoreAttempted=false
-+                cvarNote(spec,"not-managed",cget(k),true)
-+            end
+diff --git a/NQT/CaveWalking.lua b/NQT/CaveWalking.lua
+--- a/NQT/CaveWalking.lua
++++ b/NQT/CaveWalking.lua
+@@ -3279,14 +3279,16 @@
+ -- native proximity cannot be measured. Keep only the existing signed
+ -- layered ink, independently of planner publication, until the exact
+ -- ordinary rank/quest/target/body proof returns or truly changes.
+-function AT.CaptureLayeredNearbyOwnerGapInk(path,quest,source,goal,owner,unmeasured)
++function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCurrent)
+     local ctx=path and path.caveContext
+     local g=path and path.caveGeometry
+     local pose=path and path.caveProgress
+-    if not (source=="nearby" and type(owner)=="function" and type(unmeasured)=="function"
++    local pin=source=="waypoint" and quest==-1
++    if not ((pin or source=="selected" or source=="nearby" or source=="watched" or source=="hud" or source=="order")
++        and type(owner)=="function" and type(ownerCurrent)=="function"
+         and ctx and g and pose and done==ctx and not active and not ctx.cancelled
+         and ctx.cached==path and ctx.quest==quest and ctx.source==source
+-        and ctx.snapshot and ctx.snapshot.phase=="objective" and ctx.snapshot.chart==ctx.raw
++        and ctx.snapshot and ctx.snapshot.phase==(pin and "pin" or "objective") and ctx.snapshot.chart==ctx.raw
+         and ctx.snapshot.map==ctx.map and ctx.raw==ctx.map and pointOK(goal) and goal.map==ctx.map
+         and ctx.selected and ctx.selected.map==goal.map and ctx.selected.x==goal.x and ctx.selected.y==goal.y
+         and not (ctx.ordinary or ctx.generic or ctx.transitKey or ctx.approach or ctx.eventTerminal or ctx.eventKillScope
+@@ -3299,17 +3301,36 @@
+     local log,maps=ctx.log,ctx.maps
+     local map,u,v=goal.map,goal.x,goal.y
+     local general,scoped,held=ctx.nativeRead,ctx.nativeScoped,ctx.questHeldReader
++    local pinEpoch,hasPin,rawPin=AT.GetSignedOverviewPinEpoch,ctx.hasPin,ctx.waypointRead
++    local pinNative=pin and exactNative(ctx)
++    if pin and not (pinNative and pinNative.evidence=="native-pin" and pinNative.map==map and pinNative.x==u and pinNative.y==v
++        and ctx.pinOwner and finite(ctx.pinEpoch) and type(pinEpoch)=="function" and type(hasPin)=="function" and type(rawPin)=="function") then return end
+     -- The selected signed endpoint was actually the same native marker
+     -- at publication. A broader DB-only approximation gives no receipt.
+     local function marker()
++        if pin then
++            if AT.GetSignedOverviewPinEpoch~=pinEpoch or maps.HasUserWaypoint~=hasPin or maps.GetUserWaypoint~=rawPin
++                or call(hasPin)~=true then return end
++            local owner,epoch=call(pinEpoch)
++            local ok,p=pcall(rawPin)
++            if not (clean(owner) and rawequal(owner,ctx.pinOwner) and finite(epoch) and epoch==ctx.pinEpoch
++                and ok and clean(p) and type(p)=="table" and finite(p.uiMapID) and p.uiMapID==map
++                and clean(p.position) and p.position) then return end
++            local x,y=call(p.position.GetXY,p.position)
++            local owner2,epoch2=call(pinEpoch)
++            if finite(x) and finite(y) and x==u and y==v and clean(owner2) and rawequal(owner2,owner)
++                and finite(epoch2) and epoch2==epoch and call(hasPin)==true then return "current" end
++            return
 +        end
-+        return
-+    end
-+    local profile=AT.db
-+    local current=cget(k)
-+    -- First migration is the new explicit object-feed preference. Retire
-+    -- only this key's pre-feature legacy opt-out, once a real supported
-+    -- ordinary feed is available. Every subsequent manual off remains
-+    -- persistent; a disabled Gatherer or active/unknown Lueur never
-+    -- consumes this migration or writes native CVars.
-+    if profile.gathererObjectFeed==nil and (current=="0" or current=="1")
-+        and AT.db==profile and enabled() and inWorld and started
-+        and ordinary(C_CVar) and rawequal(C_CVar,provider)
-+        and ordinary(C_AddOns) and rawequal(C_AddOns,addons) then
-+        profile.gathererObjectFeed=true
-+        local choices=profile.gathererNativePreferences
-+        if type(choices)=="table" then choices[k]=nil end
-+        cvarNotes[k]=nil
-+    end
-+    if nativePreference(spec) then return end
-+    if current=="1" then
-+        if not row then AT.db.gathererObjectFeedSawNative=true end
-+        cvarNote(spec,row and "owned" or "native-ready",current)
-+        return
-+    end
-+    if current~="0" then return end
-+    local note=cvarNotes[k]
-+    if row or AT.db.gathererObjectFeedSawNative==true or note and (note.state=="native-ready" or note.state=="owned") then
-+        preservePreference(spec,current);return
-+    end
-+    if cvars.objectAttempted then return end
-+    cvars.objectAttempted=true
-+    -- Exactly one explicit-attempt ordinary current baseline; no steady
-+    -- setter retries, and never override a later user/native preference.
-+    if cget(k)~="0" or cget("SoftTargetInteract")~="3"
-+        or AT.db~=profile or not cvars.objectOpted() or not enabled()
-+        or not ordinary(C_CVar) or not rawequal(C_CVar,provider)
-+        or not rawequal(skillField(provider,"GetCVar"),getter)
-+        or not ordinary(C_AddOns) or not rawequal(C_AddOns,addons)
-+        or not rawequal(skillField(addons,"IsAddOnLoaded"),loaded)
-+        or read(loaded,"Lueur")~=false then return end
-+    local applied,accepted,actual=cset(k,"1",function()
-+        return read(getter,k)=="0" and read(getter,"SoftTargetInteract")=="3"
-+            and read(loaded,"Lueur")==false and hasInputStyle(0) and outOfCombat()
-+            and AT.db==profile and cvars.objectOpted() and enabled() and inWorld
-+            and ordinary(C_CVar) and rawequal(C_CVar,provider)
-+            and ordinary(C_AddOns) and rawequal(C_AddOns,addons)
-+            and not nativePreference(spec)
-+    end)
-+    if applied and accepted and actual=="1" then
-+        profile.gathererCVarRestore=type(profile.gathererCVarRestore)=="table" and profile.gathererCVarRestore or {}
-+        profile.gathererCVarRestore[k]={original="0",applied="1"}
-+        cvarNote(spec,"owned",actual)
-+    end
- end
- local function cvarClamp(spec,actual)
-     local n=tonumber(actual)
-@@ -614,15 +719,16 @@
-         local k=spec[1];local event=key==string.lower(k)
-         local row=type(ledger)=="table" and ledger[k]
-         local note=cvarNotes[k]
--        if event or not key and (row or note and not spec.retired and not nativePreference(spec)) then
-+        local retired=spec.retired and not (spec==cvars.objectFeedSpec and cvars.objectOpted() and note and (note.state=="owned" or note.state=="native-ready"))
-+        if event or not key and (row or note and not retired and not nativePreference(spec)) then
-             local current=cget(k)
-             if current then
-                 if type(row)=="table" and type(row.applied)=="string" and not sameValue(current,row.applied)
--                    or not row and not spec.retired and not nativePreference(spec)
-+                    or not row and not retired and not nativePreference(spec)
-                         and (event and not cvarDesired(spec,current)
-                             or note and note.value~=nil and not sameValue(current,note.value) and not cvarDesired(spec,current)) then
-                     preservePreference(spec,current);changed=true
--                elseif spec.retired then
-+                elseif retired then
-                     if not row then cvarNote(spec,"not-managed",current,true) end
-                 elseif nativePreference(spec) then cvarNote(spec,"native-choice",current,true) end
-             end
-@@ -2519,6 +2625,7 @@
-         if not started then
-             if outOfCombat() and apply() then seedVisibleObjects() end
-         else recoverNative() end
-+        if cvars.objectOpted() or cvars.objectAttempted then cvars.objectFeed() end
+         local ok,m,x,y=pcall(general,quest)
+         local read,a,b=pcall(scoped,quest,map)
+         if not (ok and read and clean(m) and clean(x) and clean(y) and clean(a) and clean(b)) then return end
+         if m==map and x==u and y==v and a==u and b==v then return "current" end
+         if m==nil and x==nil and y==nil and a==nil and b==nil then return "empty" end
      end
-     if sessionPaused then if censusWork then invalidateCensus() end;hide();return end
-     if censusWork and censusGeneration==beforeCensus then
-@@ -2644,8 +2751,27 @@
- function AT.RefreshGathererAppearance()
-     updateLivePreview();if watch then evaluate() end
- end
-+function AT.GetGathererObjectFeed()return cvars.objectOpted()==true end
-+function AT.SetGathererObjectFeed(value)
-+    if not AT.db or type(value)~="boolean" then return end
-+    if (cvars.objectOpted()==true)==value then return end
-+    AT.db.gathererObjectFeed=value
-+    AT.db.gathererObjectFeedSawNative=nil
-+    cvars.objectAttempted=false;cvars.objectRestoreAttempted=false
-+    if value then
-+        local choices=AT.db.gathererNativePreferences
-+        if type(choices)=="table" then choices[cvars.objectFeedSpec[1]]=nil end
-+        cvarNotes[cvars.objectFeedSpec[1]]=nil
-+    else
-+        cvars.objectAttempted=true -- permit pending ordinary restore on existing wake
-+    end
-+    AT.RefreshGatherer()
+-    if type(general)~="function" or type(scoped)~="function" or marker()~="current" then return end
+-    local rowsReceipt,unfinished=markerGap.rows(log,quest,nil,true)
++    if not pin and (type(general)~="function" or type(scoped)~="function") or marker()~="current" then return end
++    local rowsReceipt,unfinished
++    if pin then rowsReceipt,unfinished={},0 else rowsReceipt,unfinished=markerGap.rows(log,quest,nil,true) end
+     if not rowsReceipt then return end
+     local readRows,ready,complete=log.GetQuestObjectives,log.ReadyForTurnIn,log.IsComplete
+     local observed=AT.GetObservedQuestObjectiveSpots
+@@ -3355,28 +3376,30 @@
+     local points,costs,yards,nodes,index=path.waypoints,path.cumulativeYards,path.yards,ctx.nodes,ctx.pathIndex
+     local last=nodes[#nodes]
+     local native=AT.GetWalkingNavigationID
++    local terrain=ctx.D
+     local mapsInfo,hit=maps.GetMapInfo,maps.GetMapInfoAtPosition
+     local prior={x=pose.x,y=pose.y,z=pose.z,index=pose.index,fraction=pose.fraction,at=call(GetTime)}
+     local private={D=ctx.D,nodes=nodes,pathIndex=index,progress=prior}
+     local cachedIndex=g.index
+     local function sameRows()
+-        return log.GetQuestObjectives==readRows and log.ReadyForTurnIn==ready and log.IsComplete==complete
++        return pin or log.GetQuestObjectives==readRows and log.ReadyForTurnIn==ready and log.IsComplete==complete
+             and markerGap.rows(log,quest,rowsReceipt,true)==rowsReceipt
+     end
+     local function current()
+         local V,B=call(GetBuildInfo)
+-        if not (V==version and B==build and done==ctx and not active and not ctx.cancelled
+-            and ctx.cached==path and ctx.cachedGeometry==g and ctx.nodes==nodes and ctx.pathIndex==index
++        if not (V==version and B==build and ctx.D==terrain
++            and ctx.nodes==nodes and ctx.pathIndex==index
+             and path.waypoints==points and path.cumulativeYards==costs and path.yards==yards
+             and path.caveContext==ctx and path.caveGeometry==g and terrainCurrent(ctx) and sameProjectionProvider(g)
+             and ctx.character==AT.char and ctx.settings==AT.db and C_Map==maps and C_QuestLog==log and C_SuperTrack==ctx.stock
+             and AT.GetWalkingNavigationID==native and UnitPosition==ctx.bodyReader and AT.GetIntegratedTransitGoal==ctx.transitReader
+             and maps.GetBestMapForUnit==ctx.chartReader and maps.GetPlayerMapPosition==ctx.positionReader
+             and maps.GetMapInfo==mapsInfo and maps.GetMapInfoAtPosition==hit
+-            and log.GetNextWaypoint==general and log.GetNextWaypointForMap==scoped and log.IsOnQuest==held
+-            and call(held,quest)==true and call(UnitGUID,"player")==ctx.guid and call(UnitFactionGroup,"player")==ctx.side
+-            and call(AT.IsQuestTurnInNavigation,quest)==false and call(AT.IsCompletedNativeQuestObjectivePoint,quest,map,u,v)==false
+-            and call(unmeasured)==true and sameRows()) then return false end
++            and call(UnitGUID,"player")==ctx.guid and call(UnitFactionGroup,"player")==ctx.side
++            and (pin or log.GetNextWaypoint==general and log.GetNextWaypointForMap==scoped and log.IsOnQuest==held
++                and call(held,quest)==true and call(AT.IsQuestTurnInNavigation,quest)==false
++                and call(AT.IsCompletedNativeQuestObjectivePoint,quest,map,u,v)==false)
++            and call(ownerCurrent)==true and sameRows()) then return false end
+         local m=marker()
+         if m~="current" and not (m=="empty" and (unfinished==1 or associated and sourcesCurrent())) then return false end
+         if ctx.transitReader then
+@@ -3385,18 +3408,36 @@
+         end
+         local q=node(ctx.D,last.i,last.j,last.layer)
+         return q and q.id==last.id and q.x==last.x and q.y==last.y and q.z==last.z
+-            and not q.r.blocked and terrainCurrent(ctx) and call(unmeasured)==true
++            and not q.r.blocked and terrainCurrent(ctx) and call(ownerCurrent)==true
+     end
+     return function(commit,expectedIndex,expectedFraction)
+         if not current() then return end
+-        local D,x,y,z,w,side,raw,chart,origin=sample()
++        local D,x,y,z,w,side,raw,chart,origin,gap=sample()
++        local chartMissing=false
++        if not D and gap then
++            -- The ordinary clean native chart gap does not authorize a
++            -- planner chart. Reconstruct only the presentation position
++            -- on this exact previously committed signed route, using a
++            -- positive native body, same original provider identity, and
++            -- the independent native parent-zone hit checked below.
++            if not (gap.maps==maps and gap.best==ctx.chartReader and gap.body==ctx.bodyReader
++                and gap.position==ctx.positionReader and finite(gap.x) and finite(gap.y)
++                and finite(gap.z) and gap.z~=0 and gap.world==ctx.world) then return end
++            side=call(UnitFactionGroup,"player")
++            if side~=ctx.side then return end
++            D,x,y,z,w=terrain,gap.x,gap.y,gap.z,gap.world
++            D.baseReader,D.edgePolicy=call(AT.GetCaveWorldReaders,w)
++            if type(D.baseReader)~="function" or type(D.edgePolicy)~="function" then return end
++            origin=inverse(w,x,y,map)
++            chart,chartMissing=map,true
++        end
+         if not (D==ctx.D and finite(x) and finite(y) and finite(z) and z~=0 and w==ctx.world and side==ctx.side
+-            and raw==map and chart==map and pointOK(origin) and origin.map==map) then return end
++            and (raw==map or chartMissing and raw==nil) and chart==map and pointOK(origin) and origin.map==map) then return end
+         -- Reject refused/opaque scoped XY even though sample() can retain
+         -- an ordinary body-derived chart point. A positive stock echo
+         -- must independently agree with the same physical body.
+         local ok,stock=pcall(ctx.positionReader,map,"player")
+-        if not ok or not clean(stock) then return end
++        if not ok or not clean(stock) or chartMissing and stock==nil then return end
+         if stock then
+             local a,b=call(stock.GetXY,stock)
+             local W,X,Y=project({map=map,x=a,y=b})
+@@ -3433,14 +3474,32 @@
+         if r<1 or r>=#points or not finite(p.fraction) or p.fraction<0 or p.fraction>1 then return end
+         if not current() then return end
+         local X,Y,Z,W=call(ctx.bodyReader,"player")
+-        if X~=x or Y~=y or Z~=z or W~=w or call(ctx.chartReader,"player")~=map
+-            or done~=ctx or ctx.cached~=path or not terrainCurrent(ctx) then return end
++        local chartOK,rawNow=pcall(ctx.chartReader,"player")
++        if X~=x or Y~=y or Z~=z or W~=w or not chartOK or not clean(rawNow) or rawNow~=raw
++            or ctx.D~=terrain or ctx.nodes~=nodes or not terrainCurrent(ctx) then return end
++        if chartMissing then
++            if not chartMatches(call(mapsInfo,map))
++                or not chartMatches(call(hit,parent,parentPoint.x,parentPoint.y))
++                or call(ownerCurrent)~=true then return end
++            -- Native parent hit and owner callbacks can re-enter client
++            -- state. Do not stage any ink from a pose that was current
++            -- only before those final positive chart reads.
++            local read,raw2=pcall(ctx.chartReader,"player")
++            local A,B,C,W2=call(ctx.bodyReader,"player")
++            if not read or not clean(raw2) or raw2~=raw or A~=x or B~=y or C~=z or W2~=w
++                or ctx.D~=terrain or ctx.nodes~=nodes or not terrainCurrent(ctx) then return end
++        end
+         if commit then
+             if r~=expectedIndex or p.fraction~=expectedFraction then return end
+             private.progress=p
+         end
+         return origin,r,p.fraction
+     end
 +end
- function AT.RefreshGatherer(reset)
-     if not watch or not AT.db then return end
-+    -- Existing explicit refresh/native lifecycle can retry rollback once.
-+    cvars.objectRestoreAttempted=false
-+    if not enabled() then cvars.objectAttempted=false end
-     professionDirty=true
-     if reset then
-         markerRender.retry={}
-@@ -2673,6 +2799,7 @@
-     local rearmed=retryReadiness()
-     if not sessionPaused then
-         local wasStarted=started;apply();if started and (not wasStarted or reset) then seedVisibleObjects() end
-+        if cvars.objectOpted() or cvars.objectAttempted then cvars.objectFeed() end
-         evaluate()
-         if rearmed and initialRetry and not activePlate then recoverNative();evaluate() end
-     end
-@@ -2719,6 +2846,7 @@
-         learnedGathering.herbEvidence or "unchecked",learnedGathering.oreEvidence or "unchecked",
-         markerRender.lane,markerRender.stage,markerRender.world,markerRender.relative,markerRender.screen,
-         table.concat(states," "),observingNative and " (following native settings)" or "")
-+    if cvars.objectOpted() then msg=msg.." (native object feed: opted in; stock icon retained)" end
-     if AT.Say then AT.Say(msg) elseif print then print(msg) end
++
++function AT.CaptureLayeredNearbyOwnerGapInk(path,quest,source,goal,owner,unmeasured)
++    if source~="nearby" then return end
++    return AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,unmeasured)
  end
- function AT.InitGatherer()
+ 
+ -- Multi-destination static ground cost provider for the transit planner.
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -208,45 +181,348 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2422
-+## Version: 1.5.2423
+-## Version: 1.5.2423
++## Version: 1.5.2424
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Options.lua b/NQT/Options.lua
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -44,7 +44,8 @@
-     if not panel or not panel:IsShown() then return end
-     if (minimapHiddenByUs or minimapLayoutDirty) and updateMinimap then updateMinimap(nil,minimapHiddenByUs and "recovery" or "layout") end
-     for key, check in pairs(checks) do
--        check:SetChecked(AT.db[key])
-+        if key=="gathererObjectFeed" and AT.GetGathererObjectFeed then check:SetChecked(AT.GetGathererObjectFeed())
-+        else check:SetChecked(AT.db[key]) end
-         local subDungeon = key == "dungeonMapMinimap" or key == "dungeonPositionAutoOpen" or key == "dungeonPositionShowSelf" or key == "dungeonPositionShowParty"
-         check:SetEnabled(key == "enabled" or AT.db.enabled and (not subDungeon or AT.db.dungeonPositionEnabled == true)
-             and (key ~= "bossMarkPing" or AT.db.bossAutoMark == true))
-@@ -595,6 +596,10 @@
-                 refreshPanel()
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -2763,7 +2763,8 @@
+             local ok,q,kind=pcall(nav)
+             local chart,raw=pcall(best,"player")
+             return ok and ordinary(q) and ordinary(kind) and q==nil and kind==nil
+-                and chart and ordinary(raw) and raw==map and runtime.autoUnmeasured==gap
++                and chart and ordinary(raw) and (raw==map or raw==nil and gap.chart==true)
++                and runtime.autoUnmeasured==gap
+                 and runtime.autoRank==rank and focus==id and current()
+         end
+         return current,unmeasured
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -579,6 +579,7 @@
+ end
+ 
+ local function hide(reason,authority)
++    watchedSwitch.ink.committed=nil
+     watchedSwitch.diag.drop(reason or "unclassified-hide",authority)
+     watchedSwitch.ink.pixelPath,watchedSwitch.ink.pixelFrame,watchedSwitch.ink.chartRoundoff=nil,nil,nil
+     local ink=watchedSwitch.ink
+@@ -2335,6 +2336,7 @@
+ end
+ 
+ local function projectedPoint(d, i)
++    local projected=d.committedProjectionCache or projected
+     local cached = projected[i]
+     if cached then return cached.x, cached.y end
+     local pt = d.path.waypoints[i]
+@@ -4568,11 +4570,36 @@
+     end
+     if d.path.caveLayered==true then
+         t.caveDisplayLease,t.fixedLiftPin,t.fixedLiftMute=call(AT.CapturePersistentCaveDisplayInk,d.path,d.quest,selectionSource,d.selected)
+-        if t.source=="nearby" and type(t.nearbyUnmeasuredLease)=="function" and ordinary(t.headingShape) then
+-            t.nearbyShape=t.headingShape==nil and "ROUND" or call(t.headingShape)
+-            if ordinary(t.nearbyShape) and type(t.nearbyShape)=="string" then
+-                t.layeredNearbyGap=call(AT.CaptureLayeredNearbyOwnerGapInk,d.path,d.quest,t.source,d.selected,t.ownerLease,t.nearbyUnmeasuredLease)
++        if (t.source=="waypoint" or t.source=="nearby" or t.source=="selected" or t.source=="hud" or t.source=="order" or t.source=="watched") and ordinary(t.headingShape) then
++            local pin=scopeWaypoint and t.source=="waypoint" and t.quest==-1
++            local function owner()
++                if not (AT.char==t.character and AT.db==t.settings and AT.GetWalkingNavigationID==t.nav
++                    and scopeQuest==t.quest and selectionSource==t.source and not (scopeGuide or scopeTurnIn)
++                    and C_Map==t.maps and C_QuestLog==t.log and C_SuperTrack==t.stock
++                    and (pin and scopeWaypoint and call(t.has)==true or not pin and not scopeWaypoint
++                        and call(t.has)==false and call(AT.HasPriorityWaypoint)==false
++                        and call(t.held,t.quest)==true and call(AT.IsQuestTurnInNavigation,t.quest)==false)) then return false end
++                local ok,q,kind=pcall(t.nav)
++                if not ok or not ordinary(q) or not ordinary(kind) then return false end
++                if q==t.quest and kind==t.source then
++                    -- A normal measured census may replace its rank object
++                    -- without replacing the actual same quest. Bind the
++                    -- current private owner on that positive public read;
++                    -- never earn a new receipt from an empty owner.
++                    if t.source=="nearby" and call(t.ownerLease)~=true then
++                        local lease,gap=call(AT.CaptureRetainedQuestInkOwner,t.quest,t.source,p.map)
++                        if type(lease)=="function" and type(gap)=="function" and call(lease)==true then
++                            t.ownerLease,t.nearbyUnmeasuredLease=lease,gap
++                        end
++                    end
++                    return true
++                end
++                return t.source=="nearby" and q==nil and kind==nil
++                    and call(t.ownerLease)==true and call(t.nearbyUnmeasuredLease)==true or false
+             end
++            t.layeredOwnerCurrent=owner
++            t.layeredNearbyGap=call(AT.CaptureCommittedLayeredRouteInk,d.path,d.quest,t.source,d.selected,owner,owner)
++            if t.layeredNearbyGap then t.committedProjectionCache={} end
+         end
+     end
+     if (scopeWaypoint and selectionSource=="waypoint" or not scopeWaypoint
+@@ -5051,7 +5078,7 @@
+ -- privately ranked owner during a short, independently proved raw chart
+ -- gap. It never paints, changes rank, or authorizes a walking solve.
+ function AT.CanHoldCurrentMinimapQuestInk(quest,map)
+-    local p=painted
++    local p=painted or watchedSwitch.ink.committed
+     local t=p and p.atomicInk
+     if not (p and t and t.quest==quest and t.source=="nearby" and p.map==map and scopeQuest==quest
+         and selectionSource=="nearby" and call(t.ownerLease)==true) then return false end
+@@ -5155,46 +5182,71 @@
+     local path=snap and snap.path
+     local ink=watchedSwitch.ink
+     local function scope()
+-        return painted==p and p.atomicInk==t and snap==p.snapshot and currentPath==path
+-            and selectionSource=="nearby" and scopeQuest==quest and not(scopeWaypoint or scopeGuide or scopeTurnIn)
++        return ink.committed==p and p.atomicInk==t and snap==p.snapshot
++            and selectionSource==t.source and scopeQuest==quest and not(scopeGuide or scopeTurnIn)
++            and (scopeWaypoint and t.source=="waypoint" or not scopeWaypoint and t.source~="waypoint")
+             and AT.char==t.character and AT.db==t.settings and AT.db.enabled~=false and AT.db.showQuestRoute~=false
+             and frame==t.frame and Minimap==t.host and C_Map==t.maps and C_QuestLog==t.log and C_SuperTrack==t.stock
+             and AT.GetWalkingNavigationID==t.nav and AT.GetCaveWorldReaders==t.reader and AT.NQTDB==t.atlas
+-            and routeFaction()==t.side and call(t.ownerLease)==true and call(t.nearbyUnmeasuredLease)==true
++            and routeFaction()==t.side and call(t.layeredOwnerCurrent)==true
+             and ordinary(GetMinimapShape) and rawequal(GetMinimapShape,t.headingShape)
+-            and (GetMinimapShape==nil and t.nearbyShape=="ROUND" or call(GetMinimapShape)==t.nearbyShape)
+             and rawequal(GetPlayerFacing,t.facing) and rawequal(Minimap.GetWidth,t.headingWidth)
+             and rawequal(Minimap.GetHeight,t.headingHeight) and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)
+             and rawequal(C_CVar and C_CVar.GetCVarBool or GetCVarBool,t.rotationGetter)
+             and rawequal(C_Minimap and C_Minimap.IsRotateMinimapIgnored,t.rotationIgnored)
+-            and watchedSwitch.ink.frozenProjection(p) and heldMinimapProjectionMatches(p,true)
+-    end
+-    if not (t and snap and path and path.caveLayered==true and t.quest==quest and t.source=="nearby"
++            and watchedSwitch.miniReady() and call(frame.IsShown,frame)==true
++    end
++    if not (t and snap and path and path.caveLayered==true and t.quest==quest
+         and snap.quest==quest and p.status=="routed" and type(t.layeredNearbyGap)=="function"
+         and not (p.bodyX or p.cornerX or p.shortVisible or p.coldGround or exteriorWake)
+         and scope()) then return false end
++    -- Camera is an independent current presentation input. A genuine
++    -- same-host rotation/zoom/size change does not invalidate a signed
++    -- terrain path: project the old remaining geometry into a complete
++    -- fresh camera receipt before atomically replacing its pixels.
++    local function camera()
++        local w,h=call(t.headingWidth,t.host),call(t.headingHeight,t.host)
++        local yards=call(t.headingRadius)
++        local shape=GetMinimapShape==nil and "ROUND" or call(GetMinimapShape)
++        local rotating,uncertain=rotateEnabled()
++        if not (finite(w) and finite(h) and math.min(w,h)>=42 and finite(yards) and yards>0
++            and ordinary(shape) and type(shape)=="string" and (shape=="ROUND" or shape=="SQUARE" or masks[shape])
++            and ordinary(rotating) and type(rotating)=="boolean" and not uncertain) then return end
++        local facing=0
++        if rotating then facing=call(t.facing) end
++        if not finite(facing) then return end
++        local radius=math.min(w,h)*.5
++        local scale=radius/yards
++        local mask=masks[shape]
++        local xlim,ylim=(radius-1)/scale,nil
++        if mask or shape=="SQUARE" then xlim,ylim=(w*.5-1)/scale,(h*.5-1)/scale end
++        return w,h,yards,shape,rotating,facing,scale,xlim,ylim,mask
++    end
++    local W,H,R,shape,rotating,facing,scale,xlim,ylim,mask=camera()
++    local function cameraCurrent()
++        local a,b,c,d,e,f=camera()
++        return a==W and b==H and c==R and d==shape and e==rotating and f==facing
++    end
+     local origin,seg,fraction=call(t.layeredNearbyGap,false)
+-    if not (origin and origin.map==p.map and frac(origin.x,origin.y) and finite(seg) and finite(fraction)
+-        and scope()) then return false end
++    if not (finite(W) and origin and origin.map==p.map and frac(origin.x,origin.y) and finite(seg) and finite(fraction)
++        and scope() and cameraCurrent()) then return false end
+     if checkOnly then return true end
+     local function current(commit)
+         if not scope() then return false end
+         local a,b,c=call(t.layeredNearbyGap,commit,seg,fraction)
+         return a and a.map==origin.map and a.x==origin.x and a.y==origin.y and b==seg and c==fraction
+-            and painted==p and currentPath==path
++            and ink.committed==p and cameraCurrent()
+     end
+     local last=p.layeredOwnerGapState
+-    if not (last and last.x==origin.x and last.y==origin.y and last.seg==seg and last.fraction==fraction) then
+-        local rotating=rotateEnabled()
+-        if not ordinary(rotating) or type(rotating)~="boolean" or rotating~=p.minimapRotating then return false end
+-        local facing=rotating and call(GetPlayerFacing) or 0
+-        if not finite(facing) then return false end
++    if not (last and last.x==origin.x and last.y==origin.y and last.seg==seg and last.fraction==fraction
++        and last.W==W and last.H==H and last.R==R and last.shape==shape
++        and last.rotating==rotating and last.facing==facing) then
+         local w,h=routeMapSize(p.map)
+         if not(finite(w) and w>0 and finite(h) and h>0 and current()) then return false end
+         local d={quest=quest,path=path,selected=snap.selected,origin=origin,w=w,h=h,
+-            cosine=math.cos(facing),sine=math.sin(facing),rotating=rotating,minimapProjection=true,rawPlayerChart=p.map}
++            cosine=math.cos(facing),sine=math.sin(facing),rotating=rotating,minimapProjection=true,rawPlayerChart=p.map,committedProjectionCache=t.committedProjectionCache}
+         ink.begin()
+-        local ok,count=pcall(paintMinimap,d,p.minimapScale,p.xLimit,p.yLimit,seg,fraction,p.minimapMask)
++        local ok,count=pcall(paintMinimap,d,scale,xlim,ylim,seg,fraction,mask)
+         local done,committed
+         if ok and (not finite(count) or count<=0) then ink.abort();return false end
+         if ok then done,committed=pcall(ink.commit,count,current) end
+@@ -5205,7 +5257,10 @@
+             if ink.retiring or not ink.abort() or not current() then return false end
+         else
+             if not current(true) then return false end
+-            p.layeredOwnerGapState={x=origin.x,y=origin.y,seg=seg,fraction=fraction}
++            p.layeredOwnerGapState={x=origin.x,y=origin.y,seg=seg,fraction=fraction,W=W,H=H,R=R,shape=shape,rotating=rotating,facing=facing}
++            p.minimapScale,p.xLimit,p.yLimit,p.minimapMask,p.defaultRound=scale,xlim,ylim,mask,GetMinimapShape==nil or nil
++            p.minimapRotating,p.minimapCosine,p.minimapSine=rotating,math.cos(facing),math.sin(facing)
++            p.minimapAt=call(GetTime)
+         end
+     elseif not current(true) then return false end
+     p.turn,p.turnBasis=nil,nil
+@@ -5213,6 +5268,47 @@
+     watchedSwitch.frozenInk=true
+     mapRoute,travelDetail,routeStatus=nil,nil,p.status
+     return true
++end
++
++-- A physical paint receipt is separate from the solver's latest
++-- published path and world snapshot. Call only from ordinary replacement
++-- failure exits, not explicit cancellation/contradiction/arrival.
++function watchedSwitch.ink.committedReplacement(d,scale,xlimit,ylimit,mask,defaultRound)
++    local ink=watchedSwitch.ink
++    local p=ink.committed
++    local q=d.quest
++    local goal=p and p.snapshot and p.snapshot.selected
++    if not (p and goal and d.path.caveLayered and d.selected and d.selected.map==goal.map
++        and d.selected.x==goal.x and d.selected.y==goal.y and p.map==d.origin.map
++        and p.atomicInk and p.atomicInk.source==selectionSource
++        and ink.layeredOwnerGap(p,q,true) and call(AT.IsCavePathCurrent,d.path)==true) then return end
++    local function valid()
++        local w,h=call(Minimap.GetWidth,Minimap),call(Minimap.GetHeight,Minimap)
++        local s,x,y,m,round=minimapBounds(w,h,viewYards(d.path and d.path.sw71542))
++        local rotating=rotateEnabled()
++        local facing=0
++        if rotating then facing=call(GetPlayerFacing) end
++        return ink.committed==p and s==scale and x==xlimit and y==ylimit and m==mask
++            and (round==true)==(defaultRound==true) and ordinary(rotating) and rotating==d.rotating and finite(facing)
++            and math.abs(math.cos(facing)-d.cosine)<.000001 and math.abs(math.sin(facing)-d.sine)<.000001
++            and ink.layeredOwnerGap(p,q,true) and call(AT.IsCavePathCurrent,d.path)==true
++    end
++    if valid() then return valid end
++end
++
++function watchedSwitch.ink.recordCommitted(p)
++    local ink=watchedSwitch.ink
++    if p and p.atomicInk and p.atomicInk.layeredNearbyGap and frame and call(frame.IsShown,frame)==true
++        and (lines.used or 0)>0 then ink.committed=p else ink.committed=nil end
++end
++
++function watchedSwitch.ink.tryCommittedLayered(quest)
++    local ink=watchedSwitch.ink
++    local p=ink.committed
++    if ink.retiring or not p or not (p.atomicInk and p.atomicInk.layeredNearbyGap)
++        or scopeQuest~=quest or statusQuest~=quest then return false end
++    if ink.plan and not ink.abort() then return false end
++    return ink.layeredOwnerGap(p,quest)==true
+ end
+ 
+ function watchedSwitch.ink.freezeLast(p,quest,checkOnly,headingCurrent)
+@@ -6414,10 +6510,18 @@
+     if not navOK then quest,origin=nil,nil end
+     local old,oldSource,oldPaint,oldPose=scopeQuest,selectionSource,painted,newFocusPose
+     local retainedData
++    if navOK and quest==nil and origin==nil and oldSource=="nearby" and watchedSwitch.ink.committed then
++        local p=watchedSwitch.ink.committed
++        local t=p.atomicInk
++        if t and t.quest==old and t.source==oldSource and C_Map==t.maps and t.best==t.maps.GetBestMapForUnit then
++            local ok,raw=pcall(t.best,"player")
++            if ok and ordinary(raw) and raw==nil then call(AT.GetAutomaticChartGapRouteOwner) end
++        end
++        if watchedSwitch.ink.layeredOwnerGap(p,old) then return end
++    end
+     if navOK and quest==nil and origin==nil and oldPaint and oldPaint.atomicInk
+         and (oldSource=="nearby" or oldSource=="watched")
+         and oldPaint.atomicInk.quest==old and oldPaint.atomicInk.source==oldSource and call(oldPaint.atomicInk.ownerLease)==true then
+-        if oldSource=="nearby" and watchedSwitch.ink.layeredOwnerGap(oldPaint,old) then return end
+         if watchedSwitch.ink.holdBlankChart(oldPaint,old) then return end
+         retainedData=watchedSwitch.ink.blankChartData(oldPaint,old,true)
+         if retainedData then quest,origin=old,oldSource
+@@ -6633,6 +6737,8 @@
+             -- retires the solve through its actual scope event.
+         end
+         painted=nil
++        if ok and (routeStatus=="position" or routeStatus=="projection" or routeStatus=="replan")
++            and watchedSwitch.ink.tryCommittedLayered(quest) then return end
+         hide("provider-no-data","unproved"); return
+     end
+     positionLost,indoorAuto,delayedSelectedTaxi=nil,nil,nil
+@@ -6721,6 +6827,9 @@
+             and not metaFor(quest).map then routeStatus="turnin_missing" end
+         routeStatus=steadyStatus(routeStatus,d.origin.map)
+         painted=nil
++        if (routeStatus=="planning" or routeStatus=="loading" or routeStatus=="objective_missing" or routeStatus=="replan"
++            or routeStatus=="unreachable" or routeStatus=="offmesh" or routeStatus=="budget" or routeStatus=="provider_missing")
++            and atomic.tryCommittedLayered(quest) then return end
+         hide("provider-no-path","unproved")
+         watchedSwitch.paintCityApproach(d)
+         -- Only verified approach geometry may be drawn without a full
+@@ -6790,6 +6899,14 @@
+         routeStatus=steadyStatus("position",d.origin.map)
+         hide("gap-atomic-reproof-failed","unproved");return
+     end
++    -- A new, positively current signed same-goal result may be drawn into
++    -- the spare pool even when its previous planner publication was
++    -- withdrawn. The committed old receipt is independently revalidated.
++    local committedReplacement
++    if not retain and minimapScale then
++        committedReplacement=atomic.committedReplacement(d,minimapScale,xLimit,yLimit,minimapMask,defaultRound)
++        if committedReplacement then retain=true end
++    end
+     if retain then atomic.begin()
+     elseif correction and frame and call(frame.IsShown,frame)==true and oldPaint.snapshot.path~=d.path then
+         local oldPath,oldGoal=oldPaint.snapshot.path,oldPaint.snapshot.selected
+@@ -6831,6 +6948,7 @@
+         if oldPaint and atomic.holdDetour(oldPaint,d,quest) then return end
+         painted=nil
+         routeStatus=steadyStatus(routeWait,d.origin.map)
++        if atomic.tryCommittedLayered(quest) then return end
+         hide("walk-projection-wait","unproved");return
+     end
+     if routeWait=="cave_end" then
+@@ -6867,6 +6985,7 @@
+         if oldPaint and atomic.holdDetour(oldPaint,d,quest) then return end
+         painted=nil
+         routeStatus=steadyStatus("replan",d.origin.map)
++        if atomic.tryCommittedLayered(quest) then return end
+         hide("no-route-snapshot-after-walk","unproved"); return
+     end
+     routeStatus=steadyStatus(d.path.roadAware and "road" or "routed",d.origin.map)
+@@ -6911,11 +7030,12 @@
+         atomic.abort()
+         -- World-map progress continues; retain the last minimap geometry
+         -- only briefly when rotation data, not the whole path, drops out.
+-        if not minimapAt then hide("no-minimap-projection","unproved") end
++        if not minimapAt and not atomic.tryCommittedLayered(quest) then hide("no-minimap-projection","unproved") end
+         return
+     end
+     if atomic.plan then
+         local function valid()
++            if committedReplacement then return call(committedReplacement)==true end
+             if fixedLift then return call(fixedLift)==true end
+             if detour then
+                 if not atomic.detourCurrent(oldPaint,d,quest) then return false end
+@@ -6927,7 +7047,7 @@
+             return d.replacementInk~=nil or d.displayOnly==true or d.dualGap==true or d.blankChart~=nil or d.ownerGap~=nil or call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)==true
+         end
+         local plan=atomic.plan
+-        local repeatDry=d.path==oldPaint.snapshot.path and d.path.current71542Graph==true
++        local repeatDry=oldPaint and d.path==oldPaint.snapshot.path and d.path.current71542Graph==true
+             and not d.path.caveLayered and (not d.atomicPending or d.markerGap~=nil or d.blankXY~=nil or d.blankChart~=nil or d.ownerGap~=nil)
+         local ok,committed=pcall(atomic.commit,count,valid,repeatDry)
+         if not ok or not committed then
+@@ -6953,6 +7073,7 @@
+                 -- owner check. Retire display state, not the private solve.
+                 painted,mapRoute,travelDetail=nil,nil,nil
+                 routeStatus=steadyStatus("position",d.origin.map)
++                if atomic.tryCommittedLayered(quest) then return end
+                 hide("atomic-commit-and-recovery-failed","unproved")
                  return
              end
-+            if key=="gathererObjectFeed" then
-+                if AT.SetGathererObjectFeed then AT.SetGathererObjectFeed(self:GetChecked() and true or false) end
-+                refreshPanel();return
-+            end
-             local was=AT.db[key]
-             local checked=self:GetChecked() and true or false
-             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
-@@ -1105,8 +1110,10 @@
-         "Only game objects confirmed by the native active quest relationship.",291,267)
-     option(gather,"gathererLootables","Also highlight lootable objects",-299,
-         "Only world objects with an explicit native loot cursor.",291,267)
--    shellText(gather,"Align the marker with the node",300,controlY(-342),13,{.89,.78,.56})
--    shellText(gather,"Adjust vertical position if needed.",300,controlY(-364),12,{.72,.68,.56})
-+    option(gather,"gathererObjectFeed","Enable native object marker feed",-335,
-+        "Required when WoW does not expose gathering-object plates. On by default while Gatherer is enabled; enables only the native game-object icon. The stock icon may remain visible. Restores your previous value when turned off.",291,267)
-+    shellText(gather,"Align the marker with the node",300,controlY(-404),13,{.89,.78,.56})
-+    shellText(gather,"Adjust vertical position if needed.",300,controlY(-426),12,{.72,.68,.56})
-     makeText(gather,"GameFontHighlightSmall",-466,"One native Interact target at a time, within about 15 yards.")
-     makeText(gather,"GameFontDisableSmall",-487,"Does not gather automatically or draw over NPCs.")
-     makeText(gather,"GameFontDisableSmall",-508,"Disable Lueur before enabling Gatherer to avoid duplicate markers.")
+@@ -6962,6 +7083,7 @@
+         if not atomic.chartRoundoff or call(frame.IsShown,frame)~=true then frame:Show() end
+     end
+     atomic.capture(painted,d)
++    atomic.recordCommitted(painted)
+     watchedSwitch.diag.show(count,d.path,"full",d.origin.map,d.selected,now)
+ end
+ 
