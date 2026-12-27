@@ -2677,6 +2677,24 @@ end
 -- Renderer-only receipt for ordinary quest ownership whose navigation
 -- lookup depends on a live chart. Never return a navigation ID, choose a
 -- quest, or authorize route planning while native chart data is absent.
+-- Shared read-only native objective tuple classification for committed
+-- minimap receipts. A clean absent companion is not a target contradiction.
+-- Neither a malformed tuple nor conflicting positive readers is authority.
+function AT.ClassifyRouteObjectiveMarker(map,u,v,ok,m,x,y,read,a,b)
+    if not (ok and read and ordinary(m) and ordinary(x) and ordinary(y) and ordinary(a) and ordinary(b)) then return end
+    local generalEmpty=m==nil and x==nil and y==nil
+    local scopedEmpty=a==nil and b==nil
+    if generalEmpty and scopedEmpty then return "empty" end
+    local generalOK=not generalEmpty and validID(m) and xyValid(x,y)
+    local scopedOK=not scopedEmpty and xyValid(a,b)
+    if not (generalEmpty or generalOK) or not (scopedEmpty or scopedOK) then return end
+    if generalOK and scopedOK and (m~=map or x~=a or y~=b) then return "conflict" end
+    local g,X,Y
+    if generalOK then g,X,Y=m,x,y else g,X,Y=map,a,b end
+    if g==map and X==u and Y==v then return "current" end
+    return "changed",g,X,Y
+end
+
 function AT.CaptureRetainedQuestInkOwner(id,source,map)
     if source~="nearby" and source~="watched" then return end
     local db,char,log,maps,stock=AT.db,AT.char,Q,M,S

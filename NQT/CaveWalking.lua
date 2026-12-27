@@ -3284,6 +3284,7 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
     local g=path and path.caveGeometry
     local pose=path and path.caveProgress
     local pin=source=="waypoint" and quest==-1
+    local recorded=ctx and ctx.selected and ctx.selected.evidence=="recorded-objective"
     if not ((pin or source=="selected" or source=="nearby" or source=="watched" or source=="hud" or source=="order")
         and type(owner)=="function" and type(ownerCurrent)=="function"
         and ctx and g and pose and done==ctx and not active and not ctx.cancelled
@@ -3307,6 +3308,14 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
         and ctx.pinOwner and finite(ctx.pinEpoch) and type(pinEpoch)=="function" and type(hasPin)=="function" and type(rawPin)=="function") then return end
     -- The selected signed endpoint was actually the same native marker
     -- at publication. A broader DB-only approximation gives no receipt.
+    local classify=AT.ClassifyRouteObjectiveMarker
+    local function stockMarker()
+        if AT.ClassifyRouteObjectiveMarker~=classify or type(classify)~="function" then return end
+        local ok,m,x,y=pcall(general,quest)
+        local read,a,b=pcall(scoped,quest,map)
+        return call(classify,map,u,v,ok,m,x,y,read,a,b)
+    end
+    if not pin and (type(general)~="function" or type(scoped)~="function") then return end
     local function marker()
         if pin then
             if AT.GetSignedOverviewPinEpoch~=pinEpoch or maps.HasUserWaypoint~=hasPin or maps.GetUserWaypoint~=rawPin
@@ -3322,13 +3331,11 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
                 and finite(epoch2) and epoch2==epoch and call(hasPin)==true then return "current" end
             return
         end
-        local ok,m,x,y=pcall(general,quest)
-        local read,a,b=pcall(scoped,quest,map)
-        if not (ok and read and clean(m) and clean(x) and clean(y) and clean(a) and clean(b)) then return end
-        if m==map and x==u and y==v and a==u and b==v then return "current" end
-        if m==nil and x==nil and y==nil and a==nil and b==nil then return "empty" end
+        local kind=stockMarker()
+        if kind=="current" or kind=="empty" then return kind end
     end
-    if not pin and (type(general)~="function" or type(scoped)~="function") or marker()~="current" then return end
+    local witnessed=marker()
+    if not witnessed or not recorded and witnessed~="current" then return end
     local rowsReceipt,unfinished
     if pin then rowsReceipt,unfinished={},0 else rowsReceipt,unfinished=markerGap.rows(log,quest,nil,true) end
     if not rowsReceipt then return end
@@ -3343,7 +3350,7 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
             and db.ExactObjectiveRouteFaction==sourceRows[5]
     end
     local associated=false
-    if unfinished>1 and type(observed)=="function" and sourceRows then
+    if (recorded or unfinished>1) and type(observed)=="function" and sourceRows then
         -- A clean blank multi-objective marker may only retain a prior
         -- native point when exact current typed objective evidence binds
         -- it to a single unfinished slot, with no competing nearby slot.
@@ -3371,8 +3378,13 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
             end
         end
         associated=match~=nil and nearby==match and not conflict
-        if markerGap.rows(log,quest,rowsReceipt,true)~=rowsReceipt or marker()~="current" then return end
+        if markerGap.rows(log,quest,rowsReceipt,true)~=rowsReceipt or marker()~=witnessed then return end
     end
+    -- A recorded objective requires independent current typed association
+    -- even when its only unfinished row has no native waypoint at all.
+    -- Native rows and exact source provider are never inferred from the
+    -- solver's selected coordinate alone.
+    if recorded and (not associated or not sourcesCurrent()) then return end
     local points,costs,yards,nodes,index=path.waypoints,path.cumulativeYards,path.yards,ctx.nodes,ctx.pathIndex
     local last=nodes[#nodes]
     local native=AT.GetWalkingNavigationID
@@ -3401,7 +3413,9 @@ function AT.CaptureCommittedLayeredRouteInk(path,quest,source,goal,owner,ownerCu
                 and call(AT.IsCompletedNativeQuestObjectivePoint,quest,map,u,v)==false)
             and call(ownerCurrent)==true and sameRows()) then return false end
         local m=marker()
-        if m~="current" and not (m=="empty" and (unfinished==1 or associated and sourcesCurrent())) then return false end
+        if recorded and (not associated or not sourcesCurrent()) then return false end
+        if m~="current" and not (m=="empty"
+            and (recorded or unfinished==1 or associated and sourcesCurrent())) then return false end
         if ctx.transitReader then
             local ok,a,b=pcall(ctx.transitReader,quest,source)
             if not ok or not clean(a) or not clean(b) or b~=nil and b~=false then return false end

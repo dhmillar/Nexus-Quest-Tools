@@ -4308,6 +4308,7 @@ function AT.CheckRetainedDryChartInk(path,quest,from,goal,proof,ownerLease,xyGap
     local priority,turn,current=AT.HasPriorityWaypoint,AT.IsQuestTurnInNavigation,AT.IsCompletedNativeQuestObjectivePoint
     local best,position,has=maps.GetBestMapForUnit,maps.GetPlayerMapPosition,maps.HasUserWaypoint
     local nextMarker,scoped,get=log.GetNextWaypoint,log.GetNextWaypointForMap,maps.GetUserWaypoint
+    local classify=AT.ClassifyRouteObjectiveMarker
     local function readable(f)return clean(f) and type(f)=="function" end
     if not (readable(nav) and readable(held) and readable(ready) and readable(complete)
         and readable(priority) and readable(turn) and readable(current) and readable(best)
@@ -4348,13 +4349,11 @@ function AT.CheckRetainedDryChartInk(path,quest,from,goal,proof,ownerLease,xyGap
         local c,U,V=pcall(scoped,quest,goal.map)
         local px,py
         if a and clean(pos) and pos then px,py=safe(function()return pos:GetXY()end) end
+        local marker=AT.ClassifyRouteObjectiveMarker==classify and safe(classify,goal.map,goal.x,goal.y,b,M,X,Y,c,U,V)
         return a and b and c
             and (xyGap==true and clean(pos) and pos==nil
                 or xyGap~=true and finite(px) and finite(py) and px==from.x and py==from.y)
-            and (markerGap==true and clean(M) and clean(X) and clean(Y) and clean(U) and clean(V)
-                    and M==nil and X==nil and Y==nil and U==nil and V==nil
-                or markerGap~=true and finite(M) and M==goal.map and finite(X) and X==goal.x and finite(Y) and Y==goal.y
-                    and finite(U) and U==X and finite(V) and V==Y)
+            and (markerGap==true and marker=="empty" or markerGap~=true and marker=="current")
             and rawequal(C_Map,maps) and rawequal(C_QuestLog,log)
             and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetPlayerMapPosition,position)
             and rawequal(maps.HasUserWaypoint,has) and rawequal(log.GetNextWaypoint,nextMarker)

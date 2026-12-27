@@ -1,4 +1,26 @@
 local _, AT = ...
+-- Native target-event/attachment lifecycle adapted from Lueur 2.3.0
+-- (Armytille / Lueur contributors, MIT; CurseForge project 1732324,
+-- https://www.curseforge.com/wow/addons/lueur/files/10632347).
+-- Lueur source copyright (c) 2026 its authors/contributors.
+-- MIT License:
+-- Permission is hereby granted, free of charge, to any person obtaining a copy
+-- of this software and associated documentation files (the "Software"), to deal
+-- in the Software without restriction, including without limitation the rights
+-- to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-- copies of the Software, and to permit persons to whom the Software is
+-- furnished to do so, subject to the following conditions:
+-- The above copyright notice and this permission notice shall be included in
+-- all copies or substantial portions of the Software.
+-- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+-- IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+-- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+-- AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+-- LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+-- OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+-- THE SOFTWARE.
+-- NQT uses its own artwork, profession checks, exact native object receipts and
+-- user-selected object-feed lease. No native stock artwork is hidden or changed.
 -- Visual-only gathering assistance. Uses only the ordinary values of the
 -- native soft-interaction target and its accessible nameplate. Never scans
 -- protected minimap tooltips, derives world coordinates, or interacts.
@@ -8,14 +30,9 @@ local probeReady,probeRetryAt,probeResetMode,probeColorFailedAt
 local ownVisualWritable
 local syncUpdate
 local anchorIs,anchor
-local livePreview, combatMarker, activeMode, activeResolution
+local livePreview
 local samplePreviews={}
 local markerStage="idle"
-local markerRender={lane="none",stage="not-attempted",world="not-attempted",relative="not-attempted",screen="not-attempted",retry={},anchorKeys={"IsAnchoringSecret","IsProtected","IsAnchoringRestricted"}}
-function markerRender.renderStage(lane,stage)
-    markerRender.lane,markerRender.stage=lane,stage
-    markerRender[lane=="combat" and "screen" or lane]=stage
-end
 local learnedGathering={}
 local professionDirty=true
 local professionElapsed=0
@@ -25,20 +42,10 @@ local professionElapsed=0
 local gatheringLines={herb={182,2944,2383,8387},ore={186,2946,2580,8388}}
 local observingNative=false
 local initialRetry, pausedNotice, restorePendingNotice, pendingRestore=false,false,false,false
-local recoveryAt, recoveryCount, recoveryWindow, reseedElapsed = 0,0,0,0
+local recoveryAt, recoveryCount, recoveryWindow = 0,0,0
 local DEFAULT_SIZE,DEFAULT_OFFSET=112,-48
 local sessionPaused, changing, started, elapsed, cvarElapsed = false, false, false, 0, 0
 local inWorld=true
-local visibleUnits,visibleCount,pruneCursor = {},0,nil
-local MAX_VISIBLE_WITNESSES=2048 -- same bounded native census limit
-local capSweepAt,capSweepAttempted
-local uniqueCoverageUnknown=false
-local censusWork,completeCensus
-local censusGeneration=0
-local duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false
-local objectConflicts,conflictCount,conflictOverflow={},0,false
-local interestActive=false
-local pendingUnits,pendingCount,pendingElapsed,pendingSerial={},0,0,0
 local retryDormant,retryHadUnready,retryBaseline=false,false,nil
 local styles = {arrow=true,circle=true,triangle=true}
 -- Gathering-object classification facts only. No terrain, node positions, artwork
@@ -882,22 +889,6 @@ local function objectID(guid)
     local id=guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[%x]+$")
     return id and tonumber(id) or nil
 end
-local function nativeNonObjectGUID(guid)
-    if type(guid)~="string" then return false end
-    local kind=guid:match("^([%a]+)%-")
-    return kind=="Player" or kind=="Creature" or kind=="Pet" or kind=="Vehicle"
-end
-local function clearObjectConflict(unit)
-    if objectConflicts[unit] then objectConflicts[unit]=nil;conflictCount=conflictCount-1 end
-end
-local function noteObjectConflict(unit,guid)
-    if not objectID(guid) then return end
-    if not objectConflicts[unit] then
-        if conflictCount>=2048 then conflictOverflow=true;return end
-        conflictCount=conflictCount+1
-    end
-    objectConflicts[unit]=guid
-end
 local function normalizedName(n)
     if not ordinary(n) or type(n)~="string" then return nil end
     n=n:lower():match("^%s*(.-)%s*$")
@@ -1021,569 +1012,6 @@ local function plateAccess(p,explicit)
     local ok,access=pcall(function()return p.CanBeAccessedInContext end)
     return ok and ordinary(access) and (access==nil and not explicit or read(access,p)==true)
 end
-local function plateFor(unit)
-    local p=read(C_NamePlate and C_NamePlate.GetNamePlateForUnit,unit,false)
-    if not p or method(p,"IsForbidden")~=false then return nil end
-    -- The world attachment needs the same access receipt as the screen
-    -- overlay. An explicit denial cannot authorize either rendering path.
-    if not plateAccess(p) then return nil end
-    if method(p,"IsShown")~=true then return nil end
-    if method(p,"IsVisible")~=true then return nil end
-    local alpha=method(p,"GetEffectiveAlpha")
-    if type(alpha)~="number" or not (alpha>0 and alpha<=1) then return nil end
-    return p
-end
--- Native NamePlateBaseMixin:GetUnit is literally its unitToken.
--- Only an ordinary absent public method (not its refused/opaque result)
--- may use the exact current stock GameObject binding as a read-only
--- fallback. Unknown or inconsistent native fields never prove a node.
-local function nativeToken(p,contextKnown)
-    if not contextKnown and (method(p,"IsForbidden")~=false or not plateAccess(p)) then return end
-    local ok,getter=pcall(function()return p.GetUnit end)
-    if not ok or not ordinary(getter) then return end
-    if type(getter)=="function" then return read(getter,p) end
-    if getter~=nil or not plateAccess(p,true) or read(InCombatLockdown)~=false then return end
-    local protected=method(p,"IsProtected")
-    if protected~=false and protected~=true then return end
-    local function field(obj,key)
-        if not ordinary(obj) or type(obj)~="table" then return nil,false end
-        local got,v=pcall(function()return obj[key]end)
-        if got and ordinary(v) then return v,true end
-        return nil,false
-    end
-    local driver,base=NamePlateDriverFrame,NamePlateBaseMixin
-    if not ordinary(driver) or type(driver)~="table" or not ordinary(base) or type(base)~="table" then return end
-    local native,nativeOK=field(base,"GetUnit")
-    local owner,ownerOK=field(p,"driverFrame")
-    local template,templateOK=field(p,"unitFrameTemplate")
-    local stock,stockOK=field(p,"UnitFrame")
-    local raw,rawOK=field(p,"unitToken")
-    if not nativeOK or type(native)~="function" or not ownerOK or owner~=driver
-        or not templateOK or template~="NamePlateUnitFrameTemplate" or not stockOK
-        or not rawOK or type(raw)~="string" or not raw:match("^nameplate%d+$")
-        or method(stock,"IsForbidden")~=false or not plateAccess(stock,true)
-        or method(stock,"IsProtected")~=false or method(stock,"GetParent")~=p then return end
-    local child,childOK=field(stock,"unit")
-    if not childOK or child~=raw or method(p,"IsVisible")~=true
-        or read(C_NamePlate and C_NamePlate.GetNamePlateForUnit,raw,false)~=p
-        or read(UnitIsGameObject,raw)~=true or not objectID(read(UnitGUID,raw)) then return end
-    if type(issecurevariable)=="function" and (read(issecurevariable,p,"UnitFrame")~=true
-        or read(issecurevariable,p,"unitToken")~=true or read(issecurevariable,stock,"unit")~=true) then return end
-    return raw,true
-end
-local function sameNativeObject(a,b)
-    -- A positive native alias comparison must not override ordinary
-    -- different object GUIDs or a restricted identity receipt.
-    local x,xOK=identityValue(UnitGUID,a);local y,yOK=identityValue(UnitGUID,b)
-    if not xOK or not yOK then return false end
-    local xi,yi=objectID(x),objectID(y)
-    if x~=nil and x~="" and not xi or y~=nil and y~="" and not yi
-        or xi and yi and x~=y then return false end
-    if type(UnitIsUnit)=="function" then
-        local ok,match=pcall(UnitIsUnit,a,b)
-        if not ok or not ordinary(match) then return false end
-        if match==true then return true end
-    end
-    return xi~=nil and yi~=nil and x==y and not duplicateOverflow and not duplicateGUIDs[x]
-end
-local function directBinding(alias,p)
-    if not p then return false end
-    local token,fallback=nativeToken(p,true)
-    if type(token)~="string" or not token:match("^nameplate%d+$") then return false end
-    -- The direct public soft/mouseover lookup itself exposes this exact
-    -- visible native frame, including before its ordinary ADD token
-    -- mapping/identity fields settle. A current native token lookup may
-    -- legitimately return nil in that window. Never accept a different
-    -- concrete frame, restricted/error result, or contradictory GUID.
-    local provider=C_NamePlate and C_NamePlate.GetNamePlateForUnit
-    if type(provider)~="function" or not ordinary(provider) then return false end
-    local ok,mapped=pcall(provider,token,false)
-    if not ok or not ordinary(mapped) or mapped~=nil and mapped~=p or fallback and mapped~=p then return false end
-    local x,xOK=identityValue(UnitGUID,token);local y,yOK=identityValue(UnitGUID,alias)
-    if not xOK or not yOK then return false end
-    local xi,yi=objectID(x),objectID(y)
-    if x~=nil and x~="" and not xi or y~=nil and y~="" and not yi
-        or xi and yi and x~=y then return false end
-    -- A genuine current direct alias can predate the token's object bit,
-    -- but cannot override an opaque/rejected flag. No uniqueness inferred.
-    local flag,known=identityValue(UnitIsGameObject,token)
-    if fallback then return known and flag==true and xi~=nil and yi~=nil and x==y
-        and read(UnitIsUnit,token,alias)==true end
-    return known and (flag==true or flag==false or flag==nil)
-end
--- A public soft-interact nameplate may be visible before its public
--- GetUnit() returns the nameplate token. Only that exact successful
--- ordinary nil is accepted, never a withheld/error/missing getter or a
--- different token. The positive direct object/identity and actual freshly
--- classified native gather cursor are both independently re-proved.
-local function coldDirectReceipt(alias,p)
-    if alias~=SOFT or not p or method(p,"IsForbidden")~=false or not plateAccess(p) then return end
-    local provider=C_NamePlate
-    if not ordinary(provider) or type(provider)~="table" then return end
-    local ok,lookup=pcall(function()return provider.GetNamePlateForUnit end)
-    local known,getter=pcall(function()return p.GetUnit end)
-    if not ok or not ordinary(lookup) or type(lookup)~="function"
-        or not known or not ordinary(getter) or type(getter)~="function" then return end
-    local returned,token=pcall(getter,p)
-    if not returned or not ordinary(token) or token~=nil then return end
-    local guid,readable=identityValue(UnitGUID,alias)
-    local flag,flagOK=identityValue(UnitIsGameObject,alias)
-    if not readable or not objectID(guid) or not flagOK or flag~=true
-        or duplicateOverflow or duplicateGUIDs[guid] then return end
-    if plateFor(alias)~=p then return end
-    local current=C_NamePlate
-    if not ordinary(current) or not rawequal(current,provider) then return end
-    local stable,lookupNow=pcall(function()return current.GetNamePlateForUnit end)
-    if not stable or not ordinary(lookupNow) or not rawequal(lookupNow,lookup) then return end
-    local final,tokenNow=pcall(getter,p)
-    if not final or not ordinary(tokenNow) or tokenNow~=nil then return end
-    return {plate=p,provider=provider,lookup=lookup,getter=getter,guid=guid}
-end
-local function sameColdDirect(a,b)
-    return a and b and a.plate==b.plate and a.provider==b.provider and a.lookup==b.lookup
-        and a.getter==b.getter and a.guid==b.guid
-end
-local function invalidateCensus()
-    censusWork,completeCensus=nil,nil
-    uniqueCoverageUnknown=true
-end
-local function withdrawPrior(work)
-    if work then work.keep=false end
-    completeCensus=nil
-    local changed=not uniqueCoverageUnknown
-    uniqueCoverageUnknown=true
-    return changed
-end
-local function dropVisible(unit)
-    local old=visibleUnits[unit]
-    if old~=nil then
-        visibleUnits[unit]=nil
-        visibleCount=visibleCount-1
-        if pruneCursor==unit then pruneCursor=nil end
-    end
-    return old
-end
-local function trimStale(limit)
-    -- No forced scan or hidden units: these are only existing exact
-    -- event/census token receipts. A missing REMOVE is not permission
-    -- to forget a live/unknown unit. Require ordinary native absence.
-    local activeToken=activePlate and nativeToken(activePlate)
-    if activePlate and type(activeToken)~="string" then return 0 end
-    local removed=0
-    for _=1,limit do
-        local ok,unit=pcall(next,visibleUnits,pruneCursor)
-        if not ok or unit==nil then pruneCursor=nil;break end
-        pruneCursor=unit
-        local exists=UnitExists
-        if unit~=activeUnit and unit~=activeToken and ordinary(exists)
-            and read(exists,unit)==false then
-            -- An ordinary false existence bit may precede native plate
-            -- retirement. Corroborate actual nil native frame mapping;
-            -- refused/secret/late positive bindings are not stale.
-            local api=C_NamePlate
-            local provider=ordinary(api) and type(api)=="table" and api.GetNamePlateForUnit
-            if ordinary(provider) and type(provider)=="function" then
-                local known,plate=pcall(provider,unit,false)
-                if known and ordinary(plate) and plate==nil and UnitExists==exists
-                    and C_NamePlate==api and api.GetNamePlateForUnit==provider then
-                    dropVisible(unit);removed=removed+1
-                end
-            end
-        end
-    end
-    if removed>0 then withdrawPrior(censusWork) end
-    return removed
-end
-local function rememberVisible(unit,plate,allowPrune)
-    if visibleUnits[unit]==nil then
-        if visibleCount>=MAX_VISIBLE_WITNESSES and allowPrune then
-            local now=read(GetTime)
-            local clock=type(now)=="number" and now==now and now>=0 and now<math.huge
-            -- A burst at the cap cannot repeat a 32-token probe per ADD,
-            -- including when every existing identity is still live/opaque.
-            if not capSweepAttempted or clock and (not capSweepAt or now<capSweepAt or now-capSweepAt>=.25) then
-                capSweepAttempted=true;capSweepAt=clock and now or nil
-                trimStale(32)
-            end
-        end
-        if visibleCount>=MAX_VISIBLE_WITNESSES then
-            -- Incomplete or unavailable native census must not retain
-            -- unbounded strong plate references. Don't infer uniqueness
-            -- when an extra event witness cannot be retained. A complete
-            -- bounded census may still replace this side cache outright.
-            withdrawPrior(censusWork)
-            return false
-        end
-        visibleCount=visibleCount+1
-    end
-    visibleUnits[unit]=plate
-    return true
-end
-local function replaceVisible(fresh)
-    visibleUnits,visibleCount,pruneCursor=fresh,0,nil
-    capSweepAttempted,capSweepAt=false,nil
-    for _ in pairs(fresh) do visibleCount=visibleCount+1 end
-end
-local function censusAgeOK(snapshot,now)
-    return snapshot and type(snapshot.at)=="number" and snapshot.at==snapshot.at
-        and type(now)=="number" and now==now and now>=snapshot.at and now-snapshot.at<=1.6
-end
-local function keepPrior(work)
-    if not work or not work.keep then return false end
-    local now=read(GetTime)
-    local guid,known=identityValue(UnitGUID,work.unit)
-    return type(now)=="number" and now==now and now<=work.retainUntil and censusAgeOK(work.prior,now)
-        and activeResolution=="unique" and activeUnit==work.unit and activePlate==work.plate
-        and known and objectID(guid)~=nil and guid==work.guid
-        and plateFor(work.unit)==work.plate and nativeToken(work.plate,true)==work.unit
-end
-local function advanceCensus(limit)
-    local work=censusWork
-    if not work then return end
-    if C_NamePlate~=work.provider or not C_NamePlate
-        or C_NamePlate.GetNamePlates~=work.getList or C_NamePlate.GetNamePlateForUnit~=work.getPlate then
-        invalidateCensus();return true
-    end
-    local lengthOK,length=pcall(function()return #work.plates end)
-    if not lengthOK or length~=work.arrayCount then invalidateCensus();return true end
-    local changed=false
-    if work.keep and not keepPrior(work) then changed=withdrawPrior(work) end
-    local function uncertain()
-        work.uncertain=true
-        if withdrawPrior(work) then changed=true end
-    end
-    local function different()
-        if work.keep and withdrawPrior(work) then changed=true end
-    end
-    local function finish()
-        if censusWork~=work then return changed end
-        censusWork=nil
-        if not work.uncertain then
-            -- The native API returns an ordinary Lua list snapshot; check
-            -- only raw references (not native unit APIs) before accepting
-            -- it, so an unexpected in-place replacement cannot commit a
-            -- generation whose earlier slice no longer matches.
-            local count=0
-            for key,plate in pairs(work.plates)do
-                count=count+1
-                if count>2048 or not ordinary(key) or not ordinary(plate)
-                    or work.raw[key]~=plate then work.uncertain=true;break end
-            end
-            if count~=work.count then work.uncertain=true end
-            if not work.uncertain and work.staged then
-                -- An ordinary multi-frame census may straddle a silent
-                -- change of the native list. Re-read the native snapshot
-                -- once at commit and compare raw frame membership/count,
-                -- not a second native token or unit scan.
-                local current=read(work.getList,false)
-                if type(current)~="table" then work.uncertain=true
-                else
-                    local count,seen=0,{}
-                    for _,p in pairs(current)do
-                        count=count+1
-                        if count>2048 or not ordinary(p) or not work.members[p] then work.uncertain=true;break end
-                        seen[p]=(seen[p] or 0)+1
-                        if seen[p]>work.members[p] then work.uncertain=true;break end
-                    end
-                    if count~=work.count then work.uncertain=true end
-                end
-            end
-        end
-        if work.uncertain then
-            -- Retain actual ADD/soft aliases even when the complete
-            -- uniqueness proof was refused by the native client.
-            trimStale(64)
-            for u,p in pairs(work.fresh)do rememberVisible(u,p,false) end
-            withdrawPrior(work)
-        else
-            replaceVisible(work.fresh);duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false
-            objectConflicts,conflictCount,conflictOverflow={},0,false
-            completeCensus={seen=work.seen,guids=work.guids,arrayCount=work.arrayCount,at=read(GetTime)}
-            uniqueCoverageUnknown=false
-        end
-        return true
-    end
-    for _=1,limit do
-        local ok,key,p=pcall(next,work.plates,work.key)
-        if not ok or not ordinary(key) then uncertain();return finish() end
-        if key==nil then return finish() end
-        work.key=key
-        work.count=work.count+1
-        -- Native list only, spread over bounded frames. This defensive
-        -- total cap refuses an anomalous list rather than growing forever.
-        if work.count>2048 then uncertain();return finish() end
-        if ordinary(p) and (type(p)=="table" or type(p)=="userdata") then
-            work.raw[key]=p;work.members[p]=(work.members[p] or 0)+1
-            local forbidden=method(p,"IsForbidden")
-            local accessible=forbidden==false and plateAccess(p)
-            local shown
-            if accessible then shown=method(p,"IsShown") end
-            local witness=false
-            if forbidden==nil or forbidden==false and (not accessible or shown==nil) then uncertain()
-            elseif accessible and shown==true then
-                local visible=method(p,"IsVisible")
-                if visible~=false then
-                    local u=nativeToken(p,true)
-                    if type(u)=="string" and u:match("^nameplate%d+$") then
-                        witness=u
-                        local isObject,known=identityValue(UnitIsGameObject,u)
-                        if isObject==true then
-                            clearObjectConflict(u)
-                            local exact=read(work.getPlate,u,false)
-                            local guid,readable=identityValue(UnitGUID,u)
-                            local alpha=method(p,"GetEffectiveAlpha")
-                            if exact==p and alpha==0 then
-                                -- An ordinary native zero-alpha frame is
-                                -- positively not currently visible, not an
-                                -- uncertain additional gathering marker.
-                                if work.keep and work.prior.guids[u]~=nil then different() end
-                            elseif visible==true and exact==p and readable and type(alpha)=="number" and alpha>0 and alpha<=1 then
-                                local object=objectID(guid)
-                                if guid~=nil and guid~="" and not object then uncertain()
-                                else
-                                    if object then
-                                        local prior=work.guidOwners[guid]
-                                        if prior and prior~=u then
-                                            if not duplicateGUIDs[guid] then
-                                                if duplicateCount<2048 then duplicateGUIDs[guid]=true;duplicateCount=duplicateCount+1
-                                                else duplicateOverflow=true end
-                                            end
-                                            uncertain()
-                                        else work.guidOwners[guid]=u end
-                                    end
-                                    work.fresh[u],work.guids[u]=p,object and guid or false
-                                    -- New/changed token classification invalidates
-                                    -- the previous completed proof immediately.
-                                    if work.keep and (not object or work.prior.guids[u]~=guid) then different() end
-                                    if not rememberVisible(u,p,false) then changed=true end -- exact focus alias evidence
-                                end
-                            else uncertain() end
-                        elseif not known or isObject==nil or objectConflicts[u] or conflictOverflow or pendingUnits[u] then
-                            -- A cold contradictory ordinary false bit on
-                            -- an actual ADD with a GameObject GUID remains
-                            -- uncertain across later complete censuses.
-                            local guid,readable=identityValue(UnitGUID,u)
-                            if readable and nativeNonObjectGUID(guid) then clearObjectConflict(u)
-                            else
-                                if readable then noteObjectConflict(u,guid) end
-                                uncertain()
-                            end
-                        end
-                        if work.keep and isObject~=true and work.prior.guids[u]~=nil then different() end
-                    else uncertain() end
-                end
-            end
-            if work.keep and work.prior.seen[p]~=witness then different() end
-            if work.seen[p]~=nil and work.seen[p]~=witness then uncertain() end
-            work.seen[p]=witness
-        else uncertain() end
-    end
-    local ok,key=pcall(next,work.plates,work.key)
-    if not ok or not ordinary(key) then uncertain();return finish() end
-    if key==nil then return finish() end
-    work.staged=true
-    return changed
-end
-local function seedVisibleObjects()
-    if not hasGatheringInterest() then invalidateCensus();return end
-    interestActive=true
-    if censusWork then return end -- never replace an unfinished generation
-    censusGeneration=censusGeneration+1
-    local prior=not uniqueCoverageUnknown and completeCensus
-    if not C_NamePlate or type(C_NamePlate.GetNamePlates)~="function" then invalidateCensus();trimStale(64);return end
-    local plates=read(C_NamePlate.GetNamePlates,false)
-    if type(plates)~="table" then invalidateCensus();trimStale(64);return end
-    local ok,arrayCount=pcall(function()return #plates end)
-    if not ok or type(arrayCount)~="number" then invalidateCensus();trimStale(64);return end
-    local now=read(GetTime)
-    local guid=prior and activeUnit and prior.guids[activeUnit]
-    -- Never infer a new unique marker from an incomplete slice. Only the
-    -- exact already-complete visible marker may persist during a bounded
-    -- stable refresh (at most .5s beyond the ordinary one-second cadence);
-    -- any new/unknown/recycled evidence or focus change withdraws it.
-    local keep=prior and prior.arrayCount==arrayCount and activeResolution=="unique"
-        and activePlate and activeUnit and objectID(guid)~=nil and type(now)=="number" and now==now
-    local work={plates=plates,arrayCount=arrayCount,count=0,seen={},fresh={},guids={},guidOwners={},raw={},members={},prior=prior,
-        provider=C_NamePlate,getList=C_NamePlate.GetNamePlates,getPlate=C_NamePlate.GetNamePlateForUnit,
-        keep=keep,unit=activeUnit,plate=activePlate,guid=guid,retainUntil=keep and now+.5 or nil}
-    censusWork=work
-    if not keep or not keepPrior(work) then withdrawPrior(work) end
-    -- Preserve the existing immediate small native census (up to 200
-    -- ordinary array entries). Larger crowds use strictly 64 per frame.
-    advanceCensus(arrayCount>0 and arrayCount<=200 and 200 or 64)
-end
-local function removePending(unit)
-    if pendingUnits[unit] then pendingUnits[unit]=nil;pendingCount=pendingCount-1 end
-end
-local function ordinaryNonObject(unit)
-    local guid,ok=identityValue(UnitGUID,unit)
-    return ok and nativeNonObjectGUID(guid)
-end
-local function queuePending(unit)
-    -- Only actual native ADD event tokens. An initially absent object bit
-    -- can settle on the next frames; never scan arbitrary unit IDs.
-    if pendingUnits[unit] then return end
-    if pendingCount>=48 then
-        local oldest,index
-        for token,row in pairs(pendingUnits)do
-            if not index or row.serial<index then oldest,index=token,row.serial end
-        end
-        if oldest then removePending(oldest) end
-    end
-    pendingSerial=pendingSerial+1
-    pendingUnits[unit]={left=8,serial=pendingSerial};pendingCount=pendingCount+1
-end
-local function reconcilePending(force)
-    -- At most 48 event tokens, every quarter second for two seconds; no
-    -- indefinite polling and no broader native enumeration.
-    if pendingCount==0 or not force and pendingElapsed<.25 then return end
-    pendingElapsed=0
-    for token,row in pairs(pendingUnits)do
-        if read(UnitIsGameObject,token)==true then
-            clearObjectConflict(token);invalidateCensus()
-            rememberVisible(token,plateFor(token) or true,true)
-            removePending(token)
-        elseif ordinaryNonObject(token) then clearObjectConflict(token);removePending(token)
-        else
-            row.left=row.left-1
-            if row.left<=0 then removePending(token) end
-        end
-    end
-end
-local function candidate(u,p,requireReach,confirmedObject)
-    if not p or not confirmedObject and read(UnitIsGameObject,u)~=true then return nil end
-    if requireReach and read(UnitIsInInteractRange,u)~=true then return nil end
-    local k,b,positiveGatherCursor=classify(u)
-    if k and eligibleKind(k) then return u,p,k,b,positiveGatherCursor end
-end
-local function resolve()
-    if type(UnitIsGameObject)~="function" then return nil end
-    local soft,readable=identityValue(UnitIsGameObject,SOFT)
-    -- A native no-unit result can be ordinary nil rather than false. Only
-    -- normalize it when UnitExists affirmatively confirms absence; secret
-    -- or failed queries are never permission to use a different object.
-    if not readable then return nil end
-    if soft==nil and read(UnitExists,SOFT)==false then soft=false end
-    if type(soft)~="boolean" then return nil end
-    if soft then
-        local direct=plateFor(SOFT)
-        local u,p,k,b
-        if directBinding(SOFT,direct) then u,p,k,b=candidate(SOFT,direct,false) end
-        if u then return u,p,k,b end
-        -- The active direct gathering object can have an ordinary zero
-        -- nameplate alpha without losing its native identity/geometry.
-        -- Never use that narrower proof for hover or uniqueness search.
-        local zero,guid,api,get,token=markerRender.zeroFocus(SOFT)
-        if zero then
-            local kind,blocked=classify(SOFT)
-            local current,sameGUID,sameAPI,sameGet,sameToken=markerRender.zeroFocus(SOFT,zero)
-            if current==zero and sameGUID==guid and sameAPI==api and sameGet==get and sameToken==token
-                and (kind=="herb" or kind=="ore") and eligibleKind(kind) then
-                local receipt=combatMarker and combatMarker.zeroReceipt
-                if not (receipt and receipt.plate==zero and receipt.guid==guid and receipt.api==api
-                    and receipt.get==get and receipt.token==token) then
-                    receipt={plate=zero,guid=guid,api=api,get=get,token=token}
-                end
-                return SOFT,zero,kind,blocked,"zero-focus",receipt
-            end
-        end
-        local before=coldDirectReceipt(SOFT,direct)
-        if before then
-            local positive
-            u,p,k,b,positive=candidate(SOFT,direct,false)
-            if u and positive==true and (k=="herb" or k=="ore")
-                and sameColdDirect(before,coldDirectReceipt(SOFT,direct)) then return u,p,k,b,"cold-direct" end
-        end
-        -- Resolve the same live object via another accessible nameplate token
-        -- if the direct softinteract cursor/plate is not ready.
-        for token in pairs(visibleUnits)do
-            if read(UnitIsGameObject,token)==true and sameNativeObject(token,SOFT) then
-                local exposed=plateFor(token)
-                local bound,fallback
-                if exposed then bound,fallback=nativeToken(exposed,true) end
-                if bound==token and (not fallback or read(UnitIsUnit,token,SOFT)==true) then
-                    u,p,k,b=candidate(token,exposed,false)
-                    if u then return u,p,k,b end
-                end
-            end
-        end
-    end
-    -- Hover fallback is still an actual, visible world-object nameplate.
-    if read(UnitIsGameObject,"mouseover")==true and read(UnitIsInInteractRange,"mouseover")==true then
-        local direct=plateFor("mouseover")
-        local u,p,k,b
-        if directBinding("mouseover",direct) then u,p,k,b=candidate("mouseover",direct,true) end
-        if u then return u,p,k,b end
-        for token in pairs(visibleUnits)do
-            if read(UnitIsGameObject,token)==true and sameNativeObject(token,"mouseover") then
-                local exposed=plateFor(token)
-                local bound,fallback
-                if exposed then bound,fallback=nativeToken(exposed,true) end
-                if bound==token and (not fallback or read(UnitIsUnit,token,"mouseover")==true) then
-                    u,p,k,b=candidate(token,exposed,true)
-                    if u then return u,p,k,b end
-                end
-            end
-        end
-    end
-    -- Underwater and other contexts can omit a soft target. Only select an
-    -- already exposed visible native game object's plate if exactly one
-    -- known gathering object is in native interaction range. No guessed
-    -- distance, no hidden objects, and no choosing between multiple nodes.
-    if censusWork and censusWork.keep and not keepPrior(censusWork) then withdrawPrior(censusWork) end
-    if not soft and not uniqueCoverageUnknown and read(UnitExists,SOFT)==false
-        and not censusAgeOK(completeCensus,read(GetTime)) then
-        -- A long-held direct native focus can suspend background scans.
-        -- Releasing that focus never revives an aged inferred marker.
-        if censusWork then withdrawPrior(censusWork)
-        else invalidateCensus();seedVisibleObjects() end
-    end
-    if not soft and not uniqueCoverageUnknown and read(UnitExists,SOFT)==false then
-        local u,p,k,b,count
-        count=0
-        for token,witness in pairs(visibleUnits)do
-            local plate=plateFor(token)
-            local proof=completeCensus and completeCensus.guids[token]
-            local confirmedObject=false
-            if proof~=nil then
-                if not plate then invalidateCensus();return nil end
-                local guid,known=identityValue(UnitGUID,token)
-                if not known or type(proof)=="string" and guid~=proof then invalidateCensus();return nil end
-                local bit,readable=identityValue(UnitIsGameObject,token)
-                if not readable or bit~=true then
-                    -- An already-proved visible object cannot disappear
-                    -- from uniqueness merely because its current object
-                    -- bit is cold while the same actual GUID persists.
-                    if known then noteObjectConflict(token,guid) end
-                    invalidateCensus();return nil
-                end
-                confirmedObject=true
-            end
-            if plate then
-                -- The token can be recycled between a complete census and
-                -- the next visual evaluation. A late ADD with an initially
-                -- absent plate may settle, but a different concrete frame
-                -- or a mismatched/unreadable native GetUnit is not proof.
-                if nativeToken(plate,true)~=token or witness~=true and witness~=plate then
-                    invalidateCensus();return nil
-                end
-                if witness==true then visibleUnits[token]=plate end
-            end
-            local a,q,c,d=candidate(token,plate,true,confirmedObject)
-            if a and (c=="herb" or c=="ore") then
-                count=count+1
-                if count>1 then return nil end
-                u,p,k,b=a,q,c,d
-            end
-        end
-        if count==1 then return u,p,k,b,"unique" end
-    end
-end
--- Original art: vector-like line textures replaced with original 512px
--- RGBA shape tiles in three power-of-two TGA atlases. Three texture regions
--- per marker, rather than up to 128 line primitives, retain smooth edges at
--- every supported size. Geometry uses the same nominal marker coordinate
--- system; the extra 16px per edge is transparent space for the optical bloom.
 local assets={
     arrow="Interface\\AddOns\\NQT\\GathererArrowHD.tga",
     circle="Interface\\AddOns\\NQT\\GathererCircleHD.tga",
@@ -2100,595 +1528,352 @@ anchor=function(obj,point,relative,relativePoint,x,y)
         and ownedWrite(obj,"SetPoint",point,relative,relativePoint,x,y)
         and anchorIs(obj,point,relative,relativePoint,x,y)~=false
 end
-local function hide()
-    if combatMarker and ownVisualWritable(combatMarker) then
-        -- A previously used screen root may outlive combat and many idle
-        -- evaluations. Retire the actual owned shown/anchored surface,
-        -- not the already-hidden same pooled frame on every rendered tick.
-        if method(combatMarker,"IsShown")~=false then pcall(combatMarker.Hide,combatMarker) end
-        local count=method(combatMarker,"GetNumPoints")
-        local hasPoint=type(count)=="number" and count>0
-            or count==nil and type(method(combatMarker,"GetPoint"))=="string"
-        if combatMarker.screenX~=nil or combatMarker.screenY~=nil or combatMarker.needsClear or hasPoint then
-            local ok=ownedWrite(combatMarker,"ClearAllPoints")
-            local remaining=method(combatMarker,"GetNumPoints")
-            local point=method(combatMarker,"GetPoint")
-            combatMarker.needsClear=not ok or type(remaining)=="number" and remaining>0
-                or remaining==nil and type(point)=="string" or nil
-        end
-        combatMarker.screenX,combatMarker.screenY,combatMarker.zeroReceipt=nil,nil,nil
-    end
-    if marker and ownVisualWritable(marker)
-        and (activeMode=="world" or activeMode=="relative" or method(marker,"IsShown")==true) then
-        pcall(marker.Hide,marker)
-        if outOfCombat() then pcall(marker.ClearAllPoints,marker) end
-    end
-    activePlate,activeUnit,activeStyle,activeMode,activeResolution=nil,nil,nil,nil,nil
+-- Direct target lifecycle: one reusable owned child, only on the ordinary
+-- game-object nameplate that the native client currently exposes. This is
+-- Lueur's direct target/Attach/Release model, with explicit safe receipts.
+local world={units={},count=0,serial=0,stage="idle",direct=false}
+local function host(p)
+    if not ownedObject(p) or method(p,"IsForbidden")~=false or not plateAccess(p,true)
+        or method(p,"IsProtected")~=false or method(p,"IsAnchoringSecret")~=false
+        or method(p,"IsAnchoringRestricted")~=false or method(p,"IsShown")~=true
+        or method(p,"IsVisible")~=true then return false end
+    local a=method(p,"GetEffectiveAlpha")
+    return type(a)=="number" and a>=0 and a<=1,a
 end
--- Preserve native visibility and never force a hidden/zero-alpha plate.
--- A visible native object may be dim; the addon owns its marker opacity.
-local function visibleAlpha(p,contextKnown)
-    if not contextKnown and (method(p,"IsForbidden")~=false or not plateAccess(p)) then return false end
-    local alpha=method(p,"GetEffectiveAlpha")
-    return method(p,"IsVisible")==true and type(alpha)=="number" and alpha>0 and alpha<=1
-end
--- A zero-alpha host is not proof of visible native pixels. Admit only
--- the current exposed, in-range ordinary native soft-interact object, not
--- hidden frames, other units, guessed locations or a census candidate.
--- The independent screen graphic never alters native opacity/visibility.
-function markerRender.zeroRoot(p)
-    return p and method(p,"IsForbidden")==false and plateAccess(p,true)
-        and method(p,"IsProtected")==false and method(p,"IsAnchoringSecret")==false
-        and method(p,"IsAnchoringRestricted")==false and method(p,"IsShown")==true
-        and method(p,"IsVisible")==true and method(p,"GetEffectiveAlpha")==0
-end
-function markerRender.zeroFocus(unit,expected)
-    if unit~=SOFT or read(InCombatLockdown)~=false
-        or read(UnitIsGameObject,unit)~=true or read(UnitIsInInteractRange,unit)~=true then return end
-    local api=C_NamePlate
-    local get=skillField(api,"GetNamePlateForUnit")
-    if type(get)~="function" then return end
-    local p=read(get,unit,false)
-    if not p or expected and p~=expected or not markerRender.zeroRoot(p) then return end
-    local token,fallback=nativeToken(p,true)
-    local guid=read(UnitGUID,unit)
-    if fallback or type(token)~="string" or not token:match("^nameplate%d+$")
-        or not objectID(guid) or read(get,token,false)~=p or read(UnitIsGameObject,token)~=true
-        or read(UnitGUID,token)~=guid or read(UnitIsUnit,token,unit)~=true then return end
+local function inquiry(api,get,u)
+    local ok,p=pcall(get,u,false)
+    if not ok or not ordinary(p) or p~=nil and not ownedObject(p) then return nil,false end
     if not ordinary(C_NamePlate) or not rawequal(C_NamePlate,api)
-        or not rawequal(skillField(api,"GetNamePlateForUnit"),get)
-        or read(get,unit,false)~=p or read(UnitGUID,unit)~=guid
-        or read(UnitIsInInteractRange,unit)~=true or not markerRender.zeroRoot(p) then return end
-    return p,guid,api,get,token
+        or not rawequal(skillField(api,"GetNamePlateForUnit"),get) then return nil,false end
+    return p,true
 end
--- Geometry follows the existing screen-frame cadence, but the expensive
--- full token/GUID roundtrip is only at the existing .12s evaluation. A
--- retained receipt still needs an exact current direct native owner.
-function markerRender.zeroCurrent(receipt)
-    local p=receipt.plate
-    if read(InCombatLockdown)~=false or not markerRender.zeroRoot(p)
-        or not ordinary(C_NamePlate) or not rawequal(C_NamePlate,receipt.api)
-        or not rawequal(skillField(receipt.api,"GetNamePlateForUnit"),receipt.get)
-        or read(receipt.get,SOFT,false)~=p or read(UnitGUID,SOFT)~=receipt.guid
-        or read(UnitIsGameObject,SOFT)~=true or read(UnitIsInInteractRange,SOFT)~=true then return false end
-    if not markerRender.zeroRoot(p) then return false end
-    local token,fallback=nativeToken(p,true)
-    return not fallback and token==receipt.token and markerRender.zeroRoot(p)
-        and ordinary(C_NamePlate) and rawequal(C_NamePlate,receipt.api)
-        and rawequal(skillField(receipt.api,"GetNamePlateForUnit"),receipt.get)
+local function fingerprint(u)
+    if type(UnitGUID)~="function" or type(UnitIsGameObject)~="function" then return nil,false end
+    local g,ok=identityValue(UnitGUID,u)
+    local is,ordinaryBit=identityValue(UnitIsGameObject,u)
+    if not ok or not ordinaryBit or is~=true or g~=nil and not objectID(g) then return nil,false end
+    local name,nameOK=identityValue(UnitName,u)
+    if not nameOK or name~=nil and type(name)~="string" then return nil,false end
+    return g,true,name
 end
-function markerRender.currentPlate(unit,p,zero)
-    if zero then return unit==SOFT and zero.plate==p and markerRender.zeroCurrent(zero) end
-    return plateFor(unit)==p
+local function nativeTokenOf(p)
+    local ok,get=pcall(function()return p.GetUnit end)
+    if not ok or not ordinary(get) or get~=nil and type(get)~="function" then return nil,false end
+    if get==nil then return nil,true end -- direct public lookup is sufficient
+    local got,u=pcall(get,p)
+    if not got or not ordinary(u) or u~=nil and (type(u)~="string" or not u:match("^nameplate%d+$")) then return nil,false end
+    return u,true
 end
-local function screenPoint(p,zero)
-    -- Render an addon-owned, noninteractive overlay in combat. Read only
-    -- ordinary screen coordinates of the positively visible native plate;
-    -- do not anchor to/reparent or move any protected native frame.
-    if zero then
-        if zero.plate~=p or not markerRender.zeroRoot(p) then return nil end
-    elseif not visibleAlpha(p) then return nil end
-    local known,secretGetter=pcall(function()return p.IsAnchoringSecret end)
-    if not known or not ordinary(secretGetter)
-        or secretGetter~=nil and (type(secretGetter)~="function" or read(secretGetter,p)~=false) then return nil end
-    local lookup,getter=pcall(function()return p.GetCenter end)
-    if not lookup or not ordinary(getter) or type(getter)~="function" then return nil end
-    local ok,x,y=pcall(getter,p)
-    if not ok or not ordinary(x) or not ordinary(y) or type(x)~="number" or type(y)~="number" then return nil end
-    local ps,us=method(p,"GetEffectiveScale"),method(UIParent,"GetEffectiveScale")
-    local w,h=method(UIParent,"GetWidth"),method(UIParent,"GetHeight")
-    if type(ps)~="number" or type(us)~="number" or ps<=0 or us<=0 or type(w)~="number" or type(h)~="number" then return nil end
+-- Native relative anchoring does not require screen coordinates (Lueur
+-- Attach). Inspect an optional ordinary center only to reject a concrete
+-- offscreen host or explicitly withheld geometry; never invent a location.
+local function nativeCenter(p,screen)
+    local got,fn=pcall(function()return p.GetCenter end)
+    if not got or not ordinary(fn) or fn~=nil and type(fn)~="function" then return false end
+    if fn==nil then return not screen end
+    local ok,x,y=pcall(fn,p)
+    if not ok or not ordinary(x) or not ordinary(y) then return false end
+    if x==nil and y==nil then return not screen end
+    if type(x)~="number" or type(y)~="number" or x~=x or y~=y then return false end
+    local function metric(o,k)
+        local got,fn=pcall(function()return o[k]end)
+        if not got or not ordinary(fn) or fn~=nil and type(fn)~="function" then return nil,false end
+        if not fn then return nil,true end
+        local ok,v=pcall(fn,o)
+        if not ok or not ordinary(v) then return nil,false end
+        return v,true
+    end
+    local ps,a=metric(p,"GetEffectiveScale");local us,b=metric(UIParent,"GetEffectiveScale")
+    local w,c=metric(UIParent,"GetWidth");local h,d=metric(UIParent,"GetHeight")
+    if not a or not b or not c or not d then return false end
+    if type(ps)~="number" or type(us)~="number" or ps<=0 or us<=0
+        or type(w)~="number" or type(h)~="number" then return not screen end
     x,y=x*ps/us,y*ps/us
-    if x~=x or y~=y or x<0 or y<0 or x>w or y>h then return nil end
-    if zero and not markerRender.zeroCurrent(zero) then return nil end
-    return x,y
+    if x<0 or y<0 or x>w or y>h then return false end
+    return true,x,y
 end
--- A current native object can expose a legal relative anchor before
--- GetCenter has a layout result. Only explicit ordinary nonprotected,
--- nonsecret and unrestricted anchor APIs admit that independent path.
--- No native frame is reparented or mutated by our relative renderer.
-function markerRender.nativeAnchorMode(p)
-    if not visibleAlpha(p) then return "none","native-not-visible" end
-    local missing,screenOnly=false,false
-    for _,k in ipairs(markerRender.anchorKeys) do
-        local ok,fn=pcall(function()return p[k]end)
-        if not ok or not ordinary(fn) or fn~=nil and type(fn)~="function" then
-            if k=="IsAnchoringSecret" then return "none","native-anchor-unavailable" end
-            screenOnly=true
-        elseif fn==nil then missing=true
-        else
-            local got,value=pcall(fn,p)
-            if not got or not ordinary(value) or value~=false then
-                if k=="IsAnchoringSecret" then return "none","native-anchor-secret" end
-                screenOnly=true
+local function matchingGUID(x,y) return x and y and x==y end
+local function sameObjectAlias(a,b,g,tg)
+    if type(UnitIsUnit)~="function" then return false end
+    local ok,v=pcall(UnitIsUnit,a,b)
+    return ok and ordinary(v) and type(v)=="boolean" and (v==true or matchingGUID(g,tg))
+end
+local function exactToken(api,get,p,alias,g,token)
+    if not token then return true end
+    local mapped,ok=inquiry(api,get,token)
+    if not ok or mapped~=nil and mapped~=p then return false end
+    local tg,tok=identityValue(UnitGUID,token)
+    local object,objectOK=identityValue(UnitIsGameObject,token)
+    if not tok or not objectOK or tg~=nil and not objectID(tg)
+        or g and tg and g~=tg or object==false then return false end
+    -- Exact direct native alias may settle before its token bit/lookup.
+    -- Contradictory concrete identity is never accepted.
+    if object~=nil and type(object)~="boolean" then return false end
+    return true
+end
+local function current(r,full)
+    if read(InCombatLockdown)~=r.combat or not enabled() or not inWorld or lueurLoaded() or hasInputStyle(1)
+        or r.serial~=world.serial then return false end
+    local yes,a=host(r.plate)
+    if not yes or a==0 and (r.combat or not r.direct or r.alias~=SOFT or read(UnitIsInInteractRange,r.alias)~=true) then return false end
+    local g,ok,name=fingerprint(r.alias)
+    if not ok or g~=r.guid or name~=r.name then return false end
+    local p,ordinaryLookup=inquiry(r.api,r.get,r.direct and r.alias or r.unit)
+    if not ordinaryLookup or p~=r.plate then return false end
+    if not r.direct then
+        local aliasPlate,aliasOK=inquiry(r.api,r.get,r.alias)
+        if not aliasOK or aliasPlate~=nil and aliasPlate~=r.plate then return false end
+        local tg,tok=fingerprint(r.unit)
+        if not tok or tg~=r.tokenGUID then return false end
+        if not sameObjectAlias(r.alias,r.unit,g,tg) then return false end
+    end
+    if full then
+        local tok,tokenOK=nativeTokenOf(r.plate)
+        if not tokenOK or tok~=r.nativeToken or not exactToken(r.api,r.get,r.plate,r.alias,g,tok)
+            or not nativeCenter(r.plate,r.combat or r.screen) or not host(r.plate) then return false end
+        local post,postOK,postName=fingerprint(r.alias)
+        local mapped,mappedOK=inquiry(r.api,r.get,r.direct and r.alias or r.unit)
+        if not postOK or post~=r.guid or postName~=r.name or not mappedOK or mapped~=r.plate then return false end
+    end
+    return r.serial==world.serial and ordinary(C_NamePlate) and rawequal(C_NamePlate,r.api)
+        and rawequal(skillField(r.api,"GetNamePlateForUnit"),r.get)
+end
+local function newReceipt(api,get,alias,u,p,g,name,direct,tg)
+    local retired=world.retired
+    if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then return end
+    local combat=read(InCombatLockdown);if type(combat)~="boolean" then return end
+    local yes,a=host(p)
+    if not yes or a==0 and (combat or not direct or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
+    local token,tokenOK=nativeTokenOf(p)
+    if not tokenOK or not exactToken(api,get,p,alias,g,token) or not nativeCenter(p,combat) then return end
+    local r={api=api,get=get,alias=alias,unit=u,plate=p,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat}
+    if current(r,true) then return r end
+end
+local function resolve()
+    local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
+    if type(get)~="function" then return nil,"native-provider-unavailable" end
+    local alias=SOFT
+    local object,ok=identityValue(UnitIsGameObject,alias)
+    if not ok then return nil,"native-focus-unreadable" end
+    if object~=true then
+        if (object==nil or object==false) and read(UnitExists,alias)==false
+            and read(UnitIsGameObject,"mouseover")==true and read(UnitIsInInteractRange,"mouseover")==true then alias="mouseover"
+        else return nil,"no-native-object" end
+    end
+    local g,gOK,name=fingerprint(alias)
+    if not gOK then return nil,"native-object-identity-unreadable" end
+    local p,pOK=inquiry(api,get,alias)
+    if not pOK then return nil,"native-host-unreadable" end
+    if p then
+        local retired=world.retired
+        if retired and retired.plate==p and (retired.guid==nil or g==retired.guid) then return nil,"native-host-retired" end
+        local r=newReceipt(api,get,alias,alias,p,g,name,true)
+        if r then if alias==SOFT then world.direct=true end;return r end
+        return nil,"native-host-unavailable"
+    end
+    -- Lueur's event-token fallback, but only for the positively same soft
+    -- object, never the first unrelated visible gathering object. No full
+    -- GetNamePlates census or hidden object coordinates.
+    if alias~=SOFT or world.direct then return nil,"native-host-pending" end
+    local found
+    for u in pairs(world.units)do
+        local tg,tok=fingerprint(u)
+        if tok and sameObjectAlias(alias,u,g,tg) and (not g or not tg or g==tg) then
+            local mapped,positive=inquiry(api,get,u)
+            if positive and mapped then
+                local r=newReceipt(api,get,alias,u,mapped,g,name,false,tg)
+                if r then
+                    if found and found.plate~=r.plate then return nil,"native-host-ambiguous" end
+                    found=r
+                end
             end
         end
     end
-    if screenOnly then return "screen","native-anchor-restricted" end
-    if missing then return "world","legacy-anchor-api" end
-    local ok,fn=pcall(function()return p.GetCenter end)
-    if not ok or not ordinary(fn) or type(fn)~="function" then return "screen","native-center-unavailable" end
-    local got,x,y=pcall(fn,p)
-    if not got or not ordinary(x) or not ordinary(y) then return "screen","native-center-restricted" end
-    if x==nil and y==nil then return "relative","native-layout-pending" end
-    if type(x)=="number" and type(y)=="number" and x==x and y==y and math.abs(x)<math.huge and math.abs(y)<math.huge then
-        return "relative","native-center-ordinary"
+    return found,found and nil or "native-host-pending"
+end
+local combatMarker
+local function hide()
+    world.receipt=nil;world.activeRoot=nil
+    activePlate,activeUnit,activeStyle=nil,nil,nil
+    for _,m in pairs({world=marker,screen=combatMarker})do
+        if ownVisualWritable(m) then
+            if method(m,"IsShown")~=false then ownedWrite(m,"Hide") end
+            if m==marker and method(m,"IsShown")==false and outOfCombat() and method(m,"GetParent")~=UIParent then
+                ownedWrite(m,"ClearAllPoints");ownedWrite(m,"SetParent",UIParent)
+            end
+        end
     end
-    return "screen","native-center-unavailable"
 end
-function markerRender.nativeRelativePermit(p)
-    if not visibleAlpha(p) then return false end
-    return method(p,"IsProtected")==false and method(p,"IsAnchoringRestricted")==false
-        and method(p,"IsAnchoringSecret")==false
+-- Distinguish ordinary explicit own refusal from withheld, secret, or
+-- errored operations. Only the first can authorize an independent
+-- screen renderer on an independently re-proved native object.
+local function ownAttempt(m,k,...)
+    if not ownVisualWritable(m) then return false,false end
+    local ok,fn=pcall(function()return m[k]end)
+    if not ok or not ordinary(fn) or type(fn)~="function" then return false,false end
+    local got,v=pcall(fn,m,...)
+    if not got or not ordinary(v) then return false,false end
+    return v~=false,v==false
 end
-function markerRender.relativeRootWritable(m)
-    return ownVisualWritable(m) and method(m,"GetParent")==UIParent
-        and method(m,"IsProtected")==false and method(m,"IsAnchoringRestricted")==false
-        and method(m,"IsAnchoringSecret")==false
-end
-function markerRender.relativePosition(m,p,key,size,offset,t)
-    if not markerRender.relativeRootWritable(m) then return false,"relative-root-unavailable" end
-    if not markerRender.nativeRelativePermit(p) then return false,"native-anchor-restricted" end
-    local y=offset+(key=="arrow" and arrowY(size,t) or 0)
-    if anchorIs(m,"CENTER",p,"CENTER",0,y)~=true then
-        if not anchor(m,"CENTER",p,"CENTER",0,y) then return false,"relative-anchor-refused" end
+local function prepareWorld(screen)
+    local m;if screen then m=combatMarker else m=marker end
+    if not m then
+        m=ownFrame(UIParent)
+        if not m then return end
+        m.art={}
+        if screen then combatMarker=m else marker=m end
     end
-    if not markerRender.relativeRootWritable(m) or anchorIs(m,"CENTER",p,"CENTER",0,y)~=true then return false,"relative-anchor-unproved" end
-    -- Native own layout must actually resolve; never claim a rendered
-    -- marker from a merely accepted but unresolved attachment receipt.
-    local ok,fn=pcall(function()return m.GetCenter end)
-    if not ok or not ordinary(fn) or type(fn)~="function" then return false,"relative-layout-unavailable" end
-    local got,x,y=pcall(fn,m)
-    if not got or not ordinary(x) or not ordinary(y) then return false,"relative-layout-restricted" end
-    if type(x)~="number" or type(y)~="number" or x~=x or y~=y or math.abs(x)>=math.huge or math.abs(y)>=math.huge then
-        return false,"relative-layout-pending"
-    end
-    local ms,us=method(m,"GetEffectiveScale"),method(UIParent,"GetEffectiveScale")
-    local w,h=method(UIParent,"GetWidth"),method(UIParent,"GetHeight")
-    if type(ms)~="number" or type(us)~="number" or ms<=0 or us<=0 or ms>=math.huge or us>=math.huge
-        or type(w)~="number" or type(h)~="number" or w<=0 or h<=0 then return false,"relative-layout-unavailable" end
-    x,y=x*ms/us,y*ms/us
-    -- A user-selected offset may partially clip the marker, but do not
-    -- report a completely offscreen layout as a visible marker.
-    if x~=x or y~=y or x< -size or y< -size or x>w+size or y>h+size then return false,"relative-layout-offscreen" end
-    return true
-end
-local function newMarker()
-    -- Allocate only; retain a valid hidden draft before the first layout
-    -- write so an ordinary refusal cannot leak a new root every retry.
-    local m=ownFrame(UIParent)
-    if not m or not ownVisualWritable(m) or method(m,"GetParent")~=UIParent then return end
-    m.art={}
+    if not ownVisualWritable(m) then return end
+    if m.ready then return m end
+    local ok,refused=ownAttempt(m,"Hide")
+    if not ok then return nil,refused end
+    if method(m,"IsShown")~=false then return end
+    ok,refused=ownAttempt(m,"SetSize",100,100)
+    if not ok then return nil,refused end
+    ok,refused=ownAttempt(m,"EnableMouse",false)
+    if not ok then return nil,refused end
+    if screen then ownedWrite(m,"SetFrameStrata","MEDIUM") end
+    m.ready=true
     return m
 end
-local function prepareMarker(m,screen)
-    if not ownedObject(m) or not ownVisualWritable(m) then return false end
-    if m.rootReady then return true end
-    if not ownedWrite(m,"Hide") or not ownedWrite(m,"SetSize",100,100)
-        or not ownedWrite(m,"EnableMouse",false) then ownedWrite(m,"Hide");return false end
-    if screen and m.SetFrameStrata and not ownedWrite(m,"SetFrameStrata","MEDIUM") then return false end
-    m.rootReady=true
-    return true
+local function position(r,m,key,size,offset)
+    local y=offset+(key=="arrow" and arrowY(size,clock()) or 0)
+    local point,parent,relative,x="CENTER",r.plate,"CENTER",0
+    if r.combat or r.screen then
+        local ok,sx,sy=nativeCenter(r.plate,true)
+        if not ok then return false end
+        parent,relative,x,y=UIParent,"BOTTOMLEFT",sx,sy+y
+    end
+    if anchorIs(m,point,parent,relative,x,y)==true then return true end
+    if not current(r,false) then return false end
+    local ok,refused=ownAttempt(m,"ClearAllPoints")
+    if not ok then return false,refused end
+    ok,refused=ownAttempt(m,"SetPoint",point,parent,relative,x,y)
+    if not ok then return false,refused end
+    return anchorIs(m,point,parent,relative,x,y)==true
 end
-local function combatPosition(m,p,key,size,offset,t,zero)
-    if method(m,"GetParent")~=UIParent then return false end
-    local x,y=screenPoint(p,zero)
-    if not x then return false end
-    y=y+offset+(key=="arrow" and arrowY(size,t) or 0)
-    -- The screen-root marker does not need reanchoring while an ordinary
-    -- native node is stationary. Keep the accepted anchor only for the
-    -- exact same coordinates, with native GetPoint verification when exposed.
-    if m.screenX==x and m.screenY==y
-        and anchorIs(m,"CENTER",UIParent,"BOTTOMLEFT",x,y)~=false then return true end
-    if not anchor(m,"CENTER",UIParent,"BOTTOMLEFT",x,y) then
-        m.screenX,m.screenY=nil,nil;return false
+local function coreVisible(m,key,repair)
+    local art=m and m.art and m.art[key]
+    local core=art and (art.renderer=="native-lines" and art.lineCore or art.core)
+    if not ownVisualWritable(art) or not ownVisualWritable(core) then return false end
+    for _,region in ipairs({art,core})do
+        local shown,alpha=method(region,"IsShown"),method(region,"GetAlpha")
+        if shown==false and repair then ownedWrite(region,"Show") end
+        if alpha==0 and repair then ownedWrite(region,"SetAlpha",1) end
+        local ownAlpha=method(region,"GetAlpha")
+        if method(region,"IsVisible")~=true or type(ownAlpha)~="number" or ownAlpha<=0 then return false end
     end
-    if zero and not markerRender.zeroCurrent(zero) then m.screenX,m.screenY=nil,nil;return false end
-    m.screenX,m.screenY=x,y
-    return true
-end
--- A correct atlas and visible frame can still draw nothing when an owned
--- layer keeps an ordinary stale nonzero anchor, zero opacity or wrong
--- scale. Distinguish a positive mismatch from an unreadable receipt.
--- Only our known marker/art regions are repaired. Deep checks reuse the
--- existing evaluation at a slower cadence and never scan native plates.
-local function knownVisualAnchor(region,count,relative,x,y)
-    if type(count)~="number" or count<0 or count%1~=0 then return nil end
-    if count~=1 then return false end
-    local ok,fn=pcall(function()return region.GetPoint end)
-    if not ok or not ordinary(fn) or type(fn)~="function" then return nil end
-    local got,p,r,rp,dx,dy=pcall(fn,region,1)
-    if not got or not ordinary(p) or not ordinary(r) or not ordinary(rp)
-        or not ordinary(dx) or not ordinary(dy) or type(p)~="string" or type(rp)~="string"
-        or type(dx)~="number" or type(dy)~="number" or dx~=dx or dy~=dy then return nil end
-    return p=="CENTER" and r==relative and rp=="CENTER" and math.abs(dx-x)<.001 and math.abs(dy-y)<.001
-end
-
-local function ordinaryVisualValue(region,key)
-    local v=method(region,key)
-    if type(v)=="number" and v==v and v>=0 and v<math.huge then return v end
-end
-local function repairVisual(parent,slot,region,relative,x,y,deep,opacity,scale,visibility,t)
-    if not ownedObject(region) then return false end
-    local row=parent.layerRetry and parent.layerRetry[slot]
-    if row and (row.region~=region or row.relative~=relative or row.x~=x or row.y~=y
-        or row.opacity~=opacity or row.scaleWanted~=scale) then parent.layerRetry[slot]=nil;row=nil end
-    if row and row.denied then
-        if not ownVisualWritable(region) then return false end
-        row.denied=nil;deep=row.deep or deep
-    end
-    if row and row.deep and not deep then
-        if not retryDue(row,t) then return false end
-        deep=true -- still-pending positive fault earns a bounded recheck
-    end
-    local hidden=visibility and method(region,"IsShown")==false
-    local count=method(region,"GetNumPoints")
-    local anchorState=deep and knownVisualAnchor(region,count,relative,x,y)
-    local detached=count==0 or deep and anchorState==false
-    local alpha=deep and opacity and ordinaryVisualValue(region,"GetAlpha")
-    local oldScale=deep and scale and ordinaryVisualValue(region,"GetScale")
-    local faded=deep and opacity and type(alpha)=="number" and alpha<=1 and not close(alpha,opacity)
-    local scaled=deep and scale and type(oldScale)=="number" and not close(oldScale,scale)
-    -- A formerly proved fault is not positively repaired when the next
-    -- getter becomes opaque. Do not write that unreadable property again.
-    if row and row.deep and (row.anchor and anchorState==nil or row.alpha and type(alpha)~="number"
-        or row.scale and type(oldScale)~="number") then return false end
-    if not hidden and not detached and not faded and not scaled then
-        if row then parent.layerRetry[slot]=nil end
-        return true
-    end
-    if row and not retryDue(row,t) then return false end
-    parent.layerRetry=parent.layerRetry or {}
-    row=row or {region=region,relative=relative,x=x,y=y,opacity=opacity,scaleWanted=scale}
-    if not ownVisualWritable(region) then
-        -- Denied access did not attempt a write. Preserve only a known
-        -- deep fault and recover on the next legal existing evaluation,
-        -- not after a fictitious failed-setter cooldown.
-        if deep and (detached or faded or scaled) then
-            row.failed,row.at,row.deep,row.denied=true,nil,true,true
-            row.anchor,row.alpha,row.scale=detached or nil,faded or nil,scaled or nil
-            parent.layerRetry[slot]=row
-        end
-        return false
-    end
-    local ok=(not detached or anchor(region,"CENTER",relative,"CENTER",x,y)
-            and (not deep or count==0 or knownVisualAnchor(region,method(region,"GetNumPoints"),relative,x,y)==true))
-        and (not hidden or ownedWrite(region,"Show") and method(region,"IsShown")==true)
-        and (not faded or ownedWrite(region,"SetAlpha",opacity) and alphaReceipt(region,opacity)==true)
-        and (not scaled or ownedWrite(region,"SetScale",scale) and close(method(region,"GetScale"),scale))
-    if ok then parent.layerRetry[slot]=nil
-    else
-        row.failed,row.at,row.deep=true,t,deep==true or nil
-        row.anchor,row.alpha,row.scale=detached or nil,faded or nil,scaled or nil
-        parent.layerRetry[slot]=row
-    end
-    return ok
-end
-local function repairLayer(parent,slot,deep,t)
-    return repairVisual(parent,slot,parent[slot],parent,0,0,deep,slot~="glow" and 1 or nil,nil,true,t)
-end
-local function show(unit,p,blocked,forceScreen,modernFallback,zeroReceipt)
-    local zeroFocus=zeroReceipt and true or nil
-    local key=AT.GetGathererStyle()
-    local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
-    local combat=read(InCombatLockdown)
-    if type(combat)~="boolean" then markerRender.renderStage("none","combat-state-unavailable");hide();return end
-    local mode= combat and "combat" or (forceScreen==true or activeMode=="screen" and activePlate==p) and "screen"
-    local modern=modernFallback==true or mode=="screen" and combatMarker and combatMarker.modernRender==true
-    if not mode then
-        local permitted,reason=markerRender.nativeAnchorMode(p)
-        mode=permitted
-        modern=mode~="world"
-        if mode=="none" then markerRender.renderStage("none",reason);hide();return end
-        -- A restricted native frame is never reparented or relatively
-        -- anchored. Only the original positive ordinary screen point is usable.
-        if mode=="screen" then markerRender.relative=reason end
-    end
-    if mode=="combat" then
-        local ok,member=pcall(function()return p.IsAnchoringSecret end)
-        modern=ok and ordinary(member) and type(member)=="function" or false
-    end
-    local guid
-    if modern then
-        local identity,readable=identityValue(UnitGUID,unit)
-        if not readable or identity~=nil and identity~="" and not objectID(identity)
-            or read(UnitIsGameObject,unit)~=true or not markerRender.currentPlate(unit,p,zeroReceipt) then
-            markerRender.renderStage("none","native-identity-unproved");hide();return
-        end
-        guid=identity
-        if mode=="relative" and not objectID(guid) then
-            -- The existing native direct object and its ordinary screen
-            -- coordinates may still be usable; no new relative association
-            -- without the exact ordinary object identity.
-            markerRender.relative="relative-identity-unproved";mode="screen"
-        end
-    end
-    local screen=mode=="combat" or mode=="screen"
-    local relative=mode=="relative"
-    local retry=markerRender.retry[mode]
-    local t=clock()
-    if modern and retry and retry.plate==p and retry.unit==unit and retry.key==key
-        and retry.size==size and retry.offset==offset and retry.guid==guid and retry.zeroFocus==zeroFocus
-        and t and t>=retry.at and t-retry.at<retry.delay then
-        markerRender.renderStage(mode,retry.reason)
-        if not screen then
-            if not marker or method(marker,"IsVisible")==false then
-                if screenPoint(p) then show(unit,p,blocked,true,true)
-                else markerRender.screen="screen-coordinate-unavailable" end
-            else markerRender.screen="previous-marker-visibility-unproved" end
-        end
-        return
-    end
-    markerRender.renderStage(mode,"root-pending")
-    if screen and (not zeroReceipt or not combatMarker or activePlate~=p or combatMarker.zeroReceipt~=zeroReceipt)
-        and not screenPoint(p,zeroReceipt) then markerRender.renderStage(mode,"screen-coordinate-unavailable");hide();return end
-    local function failed(reason,m)
-        markerRender.renderStage(mode,reason)
-        if modern and t then
-            local n=retry and retry.plate==p and retry.unit==unit and retry.key==key
-                and retry.size==size and retry.offset==offset and retry.guid==guid and retry.zeroFocus==zeroFocus and retry.reason==reason and retry.tries or 0
-            n=math.min(n+1,4)
-            markerRender.retry[mode]={plate=p,unit=unit,key=key,size=size,offset=offset,guid=guid,zeroFocus=zeroFocus,reason=reason,tries=n,at=t,delay=math.min(.4*2^(n-1),2)}
-        end
-        if m and ownVisualWritable(m) then ownedWrite(m,"Hide") end
-        hide()
-        if not screen then
-            if reason=="native-identity-changed" then markerRender.screen="identity-unproved";return end
-            if not m or method(m,"IsVisible")==false then
-                if screenPoint(p) then show(unit,p,blocked,true,modern)
-                else markerRender.screen="screen-coordinate-unavailable" end
-            else markerRender.screen="previous-marker-visibility-unproved" end
-        end
-    end
-    local function visualFailed(reason,m)
-        if mode=="world" and not modern then markerRender.renderStage(mode,reason);hide()
-        else failed(reason,m) end
-    end
-    if screen then
-        if not combatMarker then
-            local ok,f=pcall(newMarker)
-            if not ok or not f then failed("root-create-unavailable");return end
-            combatMarker=f
-        end
-    elseif not marker then
-        local ok,f=pcall(newMarker)
-        if not ok or not f then failed("root-create-unavailable");return end
-        marker=f
-    end
-    if activeMode~=mode then hide() end
-    local m=screen and combatMarker or marker
-    if not prepareMarker(m,screen or relative) then failed("root-prepare-unavailable",m);return end
-    if relative and method(m,"GetParent")~=UIParent then
-        -- Only a still ordinary writable old own draft can be moved back.
-        local parent=method(m,"GetParent")
-        if not parent or parent~=m.nativeWorldParent or not ownVisualWritable(m) or not ownedWrite(m,"SetParent",UIParent)
-            or method(m,"GetParent")~=UIParent then failed("root-parent-unavailable",m);return end
-    end
-    if relative and not markerRender.relativeRootWritable(m) then failed("relative-root-unavailable",m);return end
-    local changed=activePlate~=p or activeUnit~=unit or activeStyle~=key or activeMode~=mode
-        or m.markerSize~=size or m.markerOffset~=offset or m.zeroFocus~=zeroFocus or zeroReceipt and m.zeroReceipt~=zeroReceipt or modern and m.renderGUID~=guid
-    if changed then
-        local reason="root-layout-refused"
-        local ok=pcall(function()
-            if not ownedWrite(m,"Hide") or not ownedWrite(m,"ClearAllPoints")
-                or not ownedWrite(m,"SetSize",size,size) then error("Marker layout refused") end
-            m.screenX,m.screenY=nil,nil
-            if not screen and not relative then
-                reason="world-attachment-refused"
-                if not ownedWrite(m,"SetParent",p) or method(m,"GetParent")~=p
-                    or not anchor(m,"CENTER",p,"CENTER",0,offset+(key=="arrow" and arrowY(size) or 0)) then
-                    error("Marker attachment refused")
-                end
-                m.nativeWorldParent=p
-                local level=method(p,"GetFrameLevel")
-                if type(level)=="number" and not ownedWrite(m,"SetFrameLevel",level+1) then error("Marker level refused") end
-            end
-            -- Current explicit relative/screen modes build the complete
-            -- drawable art while still independently owned under UIParent.
-            reason="art-create-unavailable"
-            local f=displayArt(m,key,size/100);if not f then error("Marker art unavailable") end
-            reason="art-anchor-refused"
-            if not anchor(f,"CENTER",m,"CENTER",0,0) then error("Marker art attachment refused") end
-            if modern then
-                -- The native frame may have recycled during art creation.
-                -- Recheck the same ordinary actual object before attachment.
-                local current,readable=identityValue(UnitGUID,unit)
-                if not readable or current~=guid or read(UnitIsGameObject,unit)~=true or not markerRender.currentPlate(unit,p,zeroReceipt) then
-                    reason="native-identity-changed";error("Marker identity changed")
-                end
-                m.renderGUID=guid
-            end
-            if relative then
-                if method(m,"IsIgnoringParentAlpha")==true and not ownedWrite(m,"SetIgnoreParentAlpha",false) then
-                    reason="relative-alpha-refused";error("Relative marker alpha refused")
-                end
-                m.ownOpaque=false
-                local yes,why=markerRender.relativePosition(m,p,key,size,offset)
-                if not yes then reason=why;error("Relative marker attachment refused") end
-            end
-            m.markerSize,m.markerOffset,m.zeroFocus,m.zeroReceipt=size,offset,zeroFocus,zeroReceipt
-        end)
-        if not ok then failed(reason,m);return end
-        activePlate,activeUnit,activeStyle,activeMode=p,unit,key,mode
-    elseif not artReady(m.art[key],key) or method(m.art[key],"IsShown")~=true then
-        local ok,f=pcall(displayArt,m,key,size/100)
-        if not ok or not f or not anchor(f,"CENTER",m,"CENTER",0,0) then failed("art-repair-unavailable",m);return end
-    end
-    local art=m.art[key]
-    local t=clock()
-    local deep=changed or not m.visualAuditDone or t and (not m.visualAuditAt or t<m.visualAuditAt or t-m.visualAuditAt>=.5) or false
-    if deep then m.visualAuditDone=true;m.visualAuditAt=t end
-    if not repairVisual(m,"artFrame",art,m,0,0,deep,1,size/100,false,t) then visualFailed("art-layout-unavailable",m);return end
-    if not screen and not relative and key~="arrow" and not repairVisual(m,"root",m,p,0,offset,deep,nil,nil,false,t) then visualFailed("world-layout-unavailable",m);return end
+    -- Native Texture (SimpleRegionAPI) documents local GetAlpha rather
+    -- than Frame:GetEffectiveAlpha. Its exact owned parent is our art
+    -- Frame; that Frame supplies the actual positive inherited opacity.
+    local effective=method(art,"GetEffectiveAlpha")
+    if method(core,"GetParent")~=art or type(effective)~="number" or effective<=0 then return false end
     if art.renderer=="native-lines" then
-        if not repairVisual(art,"lineCore",art.lineCore,art,0,0,deep,1,nil,true,t) then visualFailed("native-line-core-unavailable",m);return end
-        art.glowUnavailable=art.lineGlowUnavailable or not repairVisual(art,"lineGlow",art.lineGlow,art,0,0,deep,nil,nil,true,t)
-    else
-        if not repairLayer(art,"core",deep,t) then visualFailed("atlas-core-unavailable",m);return end
-        art.glowUnavailable=not repairLayer(art,"glow",deep,t)
-        repairLayer(art,"highlight",deep,t)
+        local lineAlpha=method(core,"GetEffectiveAlpha")
+        if type(lineAlpha)~="number" or lineAlpha<=0 then return false end
     end
-    if screen then
-        local t=read(GetTime)
-        if not combatPosition(m,p,key,size,offset,type(t)=="number" and t or nil,zeroReceipt) then visualFailed("screen-anchor-unavailable",m);return end
-    elseif relative then
-        local yes,why=markerRender.relativePosition(m,p,key,size,offset,t)
-        if not yes then failed(why,m);return end
-    else
-        local opaque=visibleAlpha(p)
-        if m.SetIgnoreParentAlpha then
-            if method(m,"IsIgnoringParentAlpha")~=opaque
-                and not ownedWrite(m,"SetIgnoreParentAlpha",opaque) then failed("marker-alpha-refused",m);return end
-        else opaque=false end
-        m.ownOpaque=opaque
+    return true
+end
+local function present(r,k)
+    local key,size,offset=AT.GetGathererStyle(),AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
+    local screen=r.combat or r.screen
+    local function failed(reason,ordinaryRefused)
+        hide();world.stage=reason
+        -- An own-child refusal is NOT a native host permission. Fall back
+        -- once to the existing own-screen path only if the same native
+        -- host remains ordinary, unprotected, visible and screen-readable.
+        if ordinaryRefused and not screen and current(r,true) and nativeCenter(r.plate,true)
+            and (not marker or ownVisualWritable(marker) and method(marker,"IsShown")==false) then
+            r.screen=true;present(r,k)
+        end
     end
-    if zeroReceipt and not markerRender.zeroCurrent(zeroReceipt) then failed("native-identity-changed",m);return end
-    local inRange=read(UnitIsInInteractRange,unit)
-    local opacity=blocked and .70 or inRange==false and .95 or 1
-    if alphaReceipt(m,opacity)~=true and not ownedWrite(m,"SetAlpha",opacity)
-        or method(m,"IsShown")~=true and not ownedWrite(m,"Show") or method(m,"IsShown")~=true
-        or method(m,"IsVisible")~=true or method(m.art[key],"IsVisible")~=true then failed("marker-visibility-unavailable",m);return end
-    if zeroReceipt and not markerRender.zeroCurrent(zeroReceipt) then failed("native-identity-changed",m);return end
-    markerRender.retry[mode]=nil
-    if screen then m.modernRender=modern==true end
-    markerRender.renderStage(mode,"visible")
+    local m,refused=prepareWorld(screen)
+    if not m then failed("owned-marker-unavailable",refused);return end
+    local parent=screen and UIParent or r.plate
+    local same=world.activeRoot==m and activePlate==r.plate and activeUnit==r.unit and activeStyle==key
+        and world.receipt and world.receipt.guid==r.guid and m.size==size and m.offset==offset
+    if not same then
+        hide()
+        if method(m,"IsShown")~=false or method(m,"GetParent")~=UIParent then failed("owned-marker-retire-pending");return end
+        local art=displayArt(m,key,size/100)
+        if not art or not anchor(art,"CENTER",m,"CENTER",0,0) or not current(r,true) then failed("owned-art-pending");return end
+        if not screen then
+            local ok,refused=ownAttempt(m,"SetParent",r.plate)
+            if not ok then failed("owned-marker-attach-refused",refused);return end
+            if method(m,"GetParent")~=r.plate then failed("owned-marker-attachment-unproved");return end
+            ok,refused=ownAttempt(m,"SetIgnoreParentAlpha",true)
+            if not ok then failed("owned-marker-alpha-refused",refused);return end
+            if method(m,"IsIgnoringParentAlpha")~=true then failed("owned-marker-alpha-unproved");return end
+            local level=method(r.plate,"GetFrameLevel")
+            if type(level)=="number" and level>=0 then ownedWrite(m,"SetFrameLevel",math.max(0,level-1)) end
+        end
+        local positioned,refused=position(r,m,key,size,offset)
+        if not positioned then failed("owned-marker-position-refused",refused);return end
+        if not ownedWrite(m,"SetAlpha",1) or method(m,"GetAlpha")~=1 then failed("owned-marker-opacity-unproved");return end
+    elseif not artReady(m.art[key],key) or method(m.art[key],"IsShown")~=true then
+        failed("owned-art-pending");return
+    end
+    if not current(r,not same) or method(m,"GetParent")~=parent or method(m,"IsShown")~=true and not ownedWrite(m,"Show")
+        or method(m,"IsVisible")~=true or not coreVisible(m,key,true) or not current(r,false) then
+        failed("owned-marker-not-visible");return
+    end
+    world.receipt=r;world.activeRoot=m;activePlate,activeUnit,activeStyle=r.plate,r.unit,key
+    m.size,m.offset=size,offset
+    world.stage="marker-visible"
 end
 local function evaluate()
-    markerStage="inactive"
-    markerRender.lane,markerRender.stage="none","not-attempted"
-    markerRender.world,markerRender.relative,markerRender.screen="not-attempted","not-attempted","not-attempted"
-    if not enabled() or not inWorld or sessionPaused or lueurLoaded() or hasInputStyle(1) then hide();return end
+    if not enabled() or not inWorld or sessionPaused or lueurLoaded() or hasInputStyle(1)
+        then hide();world.stage="paused";return end
     local combat=read(InCombatLockdown)
-    if type(combat)~="boolean" or not started and not combat then hide();return end
-    if not hasGatheringInterest() then
-        markerStage="no-enabled-category"
-        -- No possible marker category. Keep the opt-in native settings
-        -- lease unchanged, but do not probe cursors or walk visible NPCs
-        -- until the player learns a profession or enables another category.
-        if interestActive then
-            invalidateCensus()
-            -- Keep exact event-token receipts for a later soft alias when
-            -- the nameplate enumeration API is temporarily unavailable.
-            -- Skipped ADD events invalidate only the uniqueness fallback.
-            interestActive=false
-            pendingUnits,pendingCount,pendingElapsed={},0,0
-        end
-        if activePlate then hide() end
-        return
+    if type(combat)~="boolean" or not combat and not started then hide();world.stage="paused";return end
+    if not hasGatheringInterest() then hide();world.stage="no-enabled-category";return end
+    local r,why=world.receipt
+    if not r or not current(r,true) then r,why=resolve() end
+    if not r then hide();world.stage=why;return end
+    local k=classify(r.unit)
+    if not k or not eligibleKind(k) then hide();world.stage="not-eligible-category";return end
+    if not current(r,false) then hide();world.stage="native-owner-changed";return end
+    local m=world.activeRoot
+    if world.receipt==r and m and activeStyle==AT.GetGathererStyle()
+        and m.size==AT.GetGathererMarkerSize() and m.offset==AT.GetGathererMarkerOffset()
+        and method(m,"GetParent")== ((r.combat or r.screen) and UIParent or r.plate)
+        and method(m,"IsVisible")==true and artReady(m.art[activeStyle],activeStyle) and coreVisible(m,activeStyle,true) then
+        world.stage="marker-visible";return
     end
-    if not interestActive then interestActive=true;seedVisibleObjects() end
-    reconcilePending(false)
-    local u,p,k,blocked,resolution,zeroReceipt=resolve()
-    if not u or not k then markerStage="no-eligible-native-object";if next(markerRender.retry) then markerRender.retry={} end;hide();return end
-    markerStage="eligible-object-render-pending"
-    local zero=resolution=="zero-focus"
-    show(u,p,blocked,zero,zero,zeroReceipt)
-    if activePlate then activeResolution=resolution;markerStage="marker-visible" end
+    present(r,k)
 end
 local function tick(_,dt)
-    local beforeCensus,advanced=censusGeneration,false
-    elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt;reseedElapsed=reseedElapsed+dt
-    pendingElapsed=pendingElapsed+dt
-    if professionElapsed>=.5 then professionDirty=true end
     if not enabled() or not inWorld or lueurLoaded() or hasInputStyle(1) then
-        if censusWork then invalidateCensus() end
-        hide(); if not enabled() then syncUpdate(false,false) end
-        return
+        hide();if not enabled() then syncUpdate(false,false) end;return
     end
-    if cvarElapsed>=.50 then
-        cvarElapsed=0
-        retryReadiness()
-        if sessionPaused then
-            if not nativeAvailable() then hide();return end
-            sessionPaused=false
-        end
-        if not started then
-            if outOfCombat() and apply() then seedVisibleObjects() end
-        else recoverNative() end
+    elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt
+    if professionElapsed>=.5 then professionDirty=true end
+    if cvarElapsed>=.5 then
+        cvarElapsed=0;retryReadiness()
+        if sessionPaused and nativeAvailable() then sessionPaused=false end
+        if not started then if outOfCombat() then apply() end else recoverNative() end
         if cvars.objectOpted() or cvars.objectAttempted then cvars.objectFeed() end
     end
-    if sessionPaused then if censusWork then invalidateCensus() end;hide();return end
-    if censusWork and censusGeneration==beforeCensus then
-        advanced=true
-        if not hasGatheringInterest() then invalidateCensus();hide()
-        elseif advanceCensus(64) then evaluate() end
-    end
     if elapsed>=.12 then elapsed=0;evaluate() end
-    -- No radar, no protected minimap or hidden node coordinates. Recover a
-    -- missing marker from the currently exposed native nameplate list only,
-    -- at most once per second while no valid marker is active, or when
-    -- the marker depends on there being exactly one visible native object.
-    -- A late second plate may invalidate uniqueness without an add event.
-    if reseedElapsed>=1 and not censusWork and not advanced and censusGeneration==beforeCensus then
-        reseedElapsed=0
-        if hasGatheringInterest() and (not activePlate or activeResolution=="unique") then
-            local soft,readable=identityValue(UnitIsGameObject,SOFT)
-            if readable and (type(soft)=="boolean" or soft==nil and read(UnitExists,SOFT)==false) then seedVisibleObjects();evaluate() end
-        elseif visibleCount>200 then
-            -- Direct focus can legitimately suspend full visible scans.
-            -- Only an unusually large retained object receipt map needs
-            -- a bounded stale sweep on this existing one-second wake.
-            trimStale(64)
+    if world.receipt and world.activeRoot then
+        local r,m=world.receipt,world.activeRoot
+        local parent=(r.combat or r.screen) and UIParent or r.plate
+        local valid
+        if r.combat or r.screen then valid=current(r,false)
+        else
+            local yes,a=host(r.plate)
+            valid=yes and (a>0 or r.direct and r.alias==SOFT and read(UnitIsInInteractRange,r.alias)==true)
+                and r.serial==world.serial and ordinary(C_NamePlate) and rawequal(C_NamePlate,r.api)
+                and rawequal(skillField(r.api,"GetNamePlateForUnit"),r.get)
+                and read(UnitIsGameObject,r.alias)==true
         end
-    end
-    local screen=activeMode=="combat" or activeMode=="screen"
-    local m=screen and combatMarker or marker
-    if activePlate and m then
-        local currentCombat=read(InCombatLockdown)
-        if type(currentCombat)~="boolean" or currentCombat~=(activeMode=="combat") then hide();return end
-        if screen then
-            local t=read(GetTime)
-            if not combatPosition(m,activePlate,activeStyle,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),type(t)=="number" and t or nil,m.zeroReceipt) then hide();return end
-        elseif activeMode=="relative" then
-            if not markerRender.relativeRootWritable(m) or not markerRender.nativeRelativePermit(activePlate) then
-                markerRender.renderStage("relative","native-visibility-retired");hide();return
-            end
-            if activeStyle=="arrow" then
-                local now=clock()
-                local yes,why=markerRender.relativePosition(m,activePlate,activeStyle,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),now)
-                if not yes then markerRender.renderStage("relative",why);hide();return end
-            end
-        elseif method(m,"GetParent")~=activePlate then hide();return
-        elseif method(activePlate,"IsForbidden")~=false or not plateAccess(activePlate) then hide();return
-        elseif m.ownOpaque and not visibleAlpha(activePlate,true) then hide();return
-        elseif activeStyle=="arrow" then
-            local t=read(GetTime)
-            if type(t)=="number" then
-                local y=AT.GetGathererMarkerOffset()+arrowY(AT.GetGathererMarkerSize(),t)
-                if method(m,"GetParent")~=activePlate or anchorIs(m,"CENTER",activePlate,"CENTER",0,y)~=true
-                    and not anchor(m,"CENTER",activePlate,"CENTER",0,y) then hide();return end
-            end
+        if not valid or method(m,"GetParent")~=parent then hide();world.stage="native-owner-changed";return end
+        if r.combat or r.screen or activeStyle=="arrow" then
+            if not position(r,m,activeStyle,m.size,m.offset) then hide();return end
         end
-        -- Every shape gets a soft glow pulse using one texture-alpha write.
-        -- Core opacity remains constant and ring/triangle positions remain fixed.
-        -- Optional cosmetic failures must never hide verified core geometry.
-        pcall(pulseGlow,m.art[activeStyle],read(GetTime))
+        pcall(pulseGlow,m.art[activeStyle],clock())
     end
 end
--- Native script receipts on our own watcher. A silently refused
--- registration must not strand the only periodic marker/recovery path.
--- Retry only on existing lifecycle/focus events or a bounded one-shot
--- settlement sequence; steady-state operation performs no new polling.
 local updateState={tries=0}
 local function updateReceipt(wanted)
     local ok,fn=pcall(function()return watch.GetScript end)
@@ -2742,7 +1927,7 @@ function AT.SetGathererColor(key,r,g,b)
     AT.db.gathererColors=type(AT.db.gathererColors)=="table" and AT.db.gathererColors or {}
     AT.db.gathererColors[key]={r,g,b}
     if samplePreviews[key] then paint(samplePreviews[key],key) end
-    for _,m in pairs({world=marker,combat=combatMarker,preview=livePreview})do
+    for _,m in pairs({world=marker,screen=combatMarker,preview=livePreview})do
         if m.art and m.art[key] then paint(m.art[key],key) end
     end
     updateLivePreview()
@@ -2769,26 +1954,16 @@ function AT.SetGathererObjectFeed(value)
 end
 function AT.RefreshGatherer(reset)
     if not watch or not AT.db then return end
-    -- Existing explicit refresh/native lifecycle can retry rollback once.
-    cvars.objectRestoreAttempted=false
+    professionDirty=true;cvars.objectRestoreAttempted=false
     if not enabled() then cvars.objectAttempted=false end
-    professionDirty=true
     if reset then
-        markerRender.retry={}
-        invalidateCensus()
         sessionPaused=false;pausedNotice=false;initialRetry=false;restorePendingNotice=false;pendingRestore=false
-        recoveryCount,recoveryAt,recoveryWindow,reseedElapsed=0,0,0,0
+        recoveryCount,recoveryAt,recoveryWindow=0,0,0
         retryDormant,retryHadUnready,retryBaseline=false,false,nil
-        cursorIDAttempts,cursorIDRetryAt=0,0
-        probeRetryAt=nil
+        cursorIDAttempts,cursorIDRetryAt=0,0;probeRetryAt=nil
     end
     hide()
-    if not enabled() then
-        initialRetry=false;retryDormant,retryHadUnready,retryBaseline=false,false,nil
-        pendingUnits,pendingCount,pendingElapsed={},0,0
-        interestActive=false;invalidateCensus()
-        syncUpdate(false,reset==true);restore();return
-    end
+    if not enabled() then world.units={};world.count=0;world.direct=false;world.retired=nil;syncUpdate(false,reset==true);restore();return end
     if lueurLoaded() then
         syncUpdate(false,reset==true)
         if reset then notify("Gatherer is paused while Lueur is loaded. Disable Lueur in AddOns and restart WoW to prevent duplicate markers.") end
@@ -2796,57 +1971,27 @@ function AT.RefreshGatherer(reset)
     end
     syncUpdate(true,reset==true)
     if sessionPaused and nativeAvailable() then sessionPaused=false end
-    local rearmed=retryReadiness()
+    retryReadiness()
     if not sessionPaused then
-        local wasStarted=started;apply();if started and (not wasStarted or reset) then seedVisibleObjects() end
+        apply()
         if cvars.objectOpted() or cvars.objectAttempted then cvars.objectFeed() end
         evaluate()
-        if rearmed and initialRetry and not activePlate then recoverNative();evaluate() end
     end
-end
-local function ownArtDiagnostic(owner,key)
-    if not ownedObject(owner) then return "not-created" end
-    local f=owner.art and owner.art[key]
-    if not ownedObject(f) then return "not-created" end
-    local function state(v) if not ordinary(v)then return "unreadable" elseif v==true then return "yes" elseif v==false then return "no" else return "unknown" end end
-    local old=owner.failedAtlas and owner.failedAtlas[key]
-    local stage=ownedObject(old) and old.atlasFailure or f.atlasFailure or f.lineFailure or "ready"
-    return (f.renderer or "unready").."/"..stage.." shown="..state(method(f,"IsShown")).." visible="..state(method(f,"IsVisible"))
 end
 local function gathererDiagnostic()
     local key=AT.GetGathererStyle()
-    -- Public addon-loaded state only; never inspect another addon's
-    -- private configuration or try to override the existing interop gate.
-    local stage=markerStage
-    if not enabled() then stage="disabled"
-    elseif lueurLoaded() then stage="paused-Lueur-loaded"
-    elseif not inWorld then stage="outside-world"
-    elseif hasInputStyle(1) then stage="paused-gamepad"
-    elseif sessionPaused then stage="waiting-native-provider"
-    elseif not started then stage="waiting-Interact-settings"
-    elseif not activePlate and stage=="marker-visible" then stage="marker-retired" end
-    local lane=activeMode or markerRender.lane
-    local attempted
-    if lane=="combat" or lane=="screen" then attempted=combatMarker
-    elseif lane=="relative" or lane=="world" then attempted=marker end
-    local states={}
-    local aliases={SoftTargetInteract="Interact",SoftTargetIconGameObject="ObjectIcon",SoftTargetInteractRange="Range",
-        SoftTargetInteractArc="Arc",SoftTargetInteractOnlyInRange="OnlyInRange",SoftTargetInteractRangeIsHard="HardRange",
-        SoftTargetNameplateInteract="NPC",nameplateGameObjectMaxDistance="ObjectDistance"}
-    for _,spec in ipairs(cvars)do
-        local note=cvarNotes[spec[1]]
-        -- Report the actual current ordinary value, not the last sample
-        -- from a silently changed native setting. Read-only; no lease
-        -- admission or restore performed by the diagnostic command.
-        local value=cget(spec[1])
-        states[#states+1]=aliases[spec[1]].."="..(value or "unreadable").."/"..(note and note.state or (spec.retired and "not-managed" or "unchecked"))
+    local mode=not enabled() and "disabled" or lueurLoaded() and "paused-Lueur-loaded"
+        or not inWorld and "outside-world" or world.stage
+    local preview=livePreview and livePreview.art and livePreview.art[key]
+    local m=world.activeRoot or marker
+    local art=m and m.art and m.art[key]
+    local function showState(f)
+        return f and (method(f,"IsVisible")==true and "visible" or "not-visible") or "not-created"
     end
-    local msg=("NQT Gatherer %s %dpx offset %d; preview=%s; HUD=%s (%s); professions: herb=%s, ore=%s; render=%s/%s; world=%s relative=%s screen=%s; CVars: %s%s"):format(key,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),
-        ownArtDiagnostic(livePreview,key),stage,ownArtDiagnostic(attempted,key),
+    local msg=("NQT Gatherer %s %dpx offset %d; preview=%s; HUD=%s (%s); herb=%s ore=%s; Interact=%s ObjectIcon=%s; object feed=%s"):format(
+        key,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),showState(preview),mode,showState(art),
         learnedGathering.herbEvidence or "unchecked",learnedGathering.oreEvidence or "unchecked",
-        markerRender.lane,markerRender.stage,markerRender.world,markerRender.relative,markerRender.screen,
-        table.concat(states," "),observingNative and " (following native settings)" or "")
-    if cvars.objectOpted() then msg=msg.." (native object feed: opted in; stock icon retained)" end
+        cget("SoftTargetInteract") or "unreadable",cget("SoftTargetIconGameObject") or "unreadable",cvars.objectOpted() and "on" or "off")
     if AT.Say then AT.Say(msg) elseif print then print(msg) end
 end
 function AT.InitGatherer()
@@ -2854,99 +1999,63 @@ function AT.InitGatherer()
     if type(SlashCmdList)=="table" then SLASH_NQTGATHERDIAG1="/nqtgatherdiag";SlashCmdList.NQTGATHERDIAG=gathererDiagnostic end
     watch=CreateFrame("Frame")
     watch:SetScript("OnEvent",function(_,event,unit)
-        -- The soft-interact event carries restricted GUIDs: ignore them.
-        if event=="PLAYER_SOFT_INTERACT_CHANGED" and enabled() and inWorld and not lueurLoaded() then
-            syncUpdate(true,false)
-        end
-        if event=="UPDATE_MOUSEOVER_UNIT" then
-            -- Native mouseover changes can be the only focus event after
-            -- the owned update script was lost. Healthy watchers already
-            -- sample hover; do not add per-hover native object scans.
-            if enabled() and inWorld and not updateReceipt(true)
-                and not sessionPaused and not lueurLoaded() and not hasInputStyle(1)
-                and read(UnitIsGameObject,"mouseover")==true and read(UnitIsInInteractRange,"mouseover")==true
-                and hasGatheringInterest() then
-                local p=plateFor("mouseover")
-                if p and method(p,"IsProtected")==false and plateAccess(p,true)
-                    and directBinding("mouseover",p) and syncUpdate(true,false) then evaluate() end
-            end
-            return
-        elseif event=="CVAR_UPDATE" then
+        if event=="CVAR_UPDATE" then
             if not changing and inWorld then observeNativeChoices(unit) end
             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
             return
-        elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
-            if not enabled() or not hasGatheringInterest() then
-                invalidateCensus();return
-            end
-            local isObject,objectReadable=identityValue(UnitIsGameObject,unit)
-            if isObject==true then
-                -- A real native object add can be the first observable
-                -- wake after a temporarily missing watcher or map source.
-                -- Reuse the owned script receipt/retry, not a new poll.
-                if inWorld and not lueurLoaded() then syncUpdate(true,false) end
-                clearObjectConflict(unit);invalidateCensus()
-                removePending(unit);rememberVisible(unit,plateFor(unit) or true,true)
-            else
-                local guid,readable=identityValue(UnitGUID,unit)
-                local nonObject=readable and nativeNonObjectGUID(guid)
-                -- The exact ordinary GUID, not a cold false object flag,
-                -- distinguishes harmless crowded player/creature ADD
-                -- traffic from potentially newly exposed gathering art.
-                local hadObject=visibleUnits[unit]~=nil or objectConflicts[unit]~=nil or pendingUnits[unit]~=nil
-                local activeToken=activePlate and (activeUnit==unit or nativeToken(activePlate)==unit)
-                if visibleUnits[unit] or not nonObject or activeToken or hadObject then invalidateCensus() end
-                if nonObject then
-                    clearObjectConflict(unit);removePending(unit);dropVisible(unit)
-                    -- Ordinary creature/player adds which have no prior
-                    -- object or active marker receipt cannot change this
-                    -- gathering identity. Let the existing 0.12s tick or
-                    -- actual soft target event handle normal evaluation.
-                    if objectReadable and isObject==false and not hadObject and not activeToken then return end
-                else
-                    if readable then noteObjectConflict(unit,guid) end
-                    queuePending(unit)
-                end
-            end
-        elseif event=="NAME_PLATE_UNIT_REMOVED" and ordinary(unit) and type(unit)=="string" then
-            local old=dropVisible(unit);removePending(unit)
-            local conflict=objectConflicts[unit];clearObjectConflict(unit)
-            if old or conflict or unit==activeUnit then invalidateCensus() end
-            -- The direct soft-interact marker may predate its ADD token.
-            -- A matching native removal (or loss of the exact positive
-            -- active plate) clears it immediately even without a cache row.
-            if activePlate and (unit==activeUnit or old==activePlate
-                or nativeToken(activePlate)==unit or plateFor(activeUnit)~=activePlate) then hide() end
-            return
-        elseif event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then
-            professionDirty=true
-            if enabled() then
-                if inWorld and not lueurLoaded() and hasGatheringInterest() then syncUpdate(true,false) end
-                evaluate()
-            else hide() end
-            return
-        elseif event=="PLAYER_LOGOUT" then clearUpdateRetry();invalidateCensus();hide();restore();return
-        elseif event=="PLAYER_LEAVING_WORLD" then markerRender.retry={};clearUpdateRetry();retryReadiness();inWorld=false;replaceVisible({});duplicateGUIDs,duplicateCount,duplicateOverflow={},0,false;objectConflicts,conflictCount,conflictOverflow={},0,false;invalidateCensus();interestActive=false;pendingUnits,pendingCount,pendingElapsed={},0,0;learnedGathering={};professionDirty=true;hide();return
-        elseif event=="PLAYER_REGEN_DISABLED" then hide();evaluate();return
+        elseif event=="PLAYER_LOGOUT" then clearUpdateRetry();hide();restore();return
+        elseif event=="PLAYER_LEAVING_WORLD" then
+            world.serial=world.serial+1;world.units={};world.count=0;world.direct=false;world.retired=nil
+            inWorld=false;clearUpdateRetry();hide();return
         elseif event=="PLAYER_ENTERING_WORLD" then
-            inWorld=true;cursorIDAttempts,cursorIDRetryAt=0,0
-            -- RefreshGatherer already starts the native census for newly
-            -- active interest. Retire any prior world receipt first, so
-            -- a repeat entrance also gets fresh evidence exactly once.
-            invalidateCensus();interestActive=false
-            AT.RefreshGatherer()
-            -- Retain the old immediate recovery attempt if the first
-            -- native census could not complete or start. A completed
-            -- small census or pending bounded large census needs no
-            -- duplicate enumeration/marker repaint on this event.
-            if enabled() and started and not sessionPaused and interestActive and not censusWork and not completeCensus then
-                seedVisibleObjects();evaluate()
+            inWorld=true;world.serial=world.serial+1;world.units={};world.count=0;world.direct=false;world.retired=nil
+            AT.RefreshGatherer();return
+        elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_DEVICE_INTERFACE_TRANSITION" then AT.RefreshGatherer();return
+        elseif event=="PLAYER_REGEN_DISABLED" then world.serial=world.serial+1;hide();evaluate();return
+        elseif event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then professionDirty=true
+        elseif event=="PLAYER_SOFT_INTERACT_CHANGED" then
+            -- No payload GUID use; native current object/host is re-read.
+            world.serial=world.serial+1;hide()
+        elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
+            if read(UnitIsGameObject,unit)==true then
+                local retired=world.retired
+                if retired and retired.token==unit then
+                    local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
+                    if type(get)=="function" and read(get,unit,false)==retired.plate then world.retired=nil end
+                end
+                if world.count<128 and not world.units[unit] then world.units[unit]=true;world.count=world.count+1 end
+            else return end
+        elseif event=="NAME_PLATE_UNIT_REMOVED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
+            if world.units[unit] then world.units[unit]=nil;world.count=world.count-1 end
+            local r=world.receipt
+            if r then
+                local exact=r.unit==unit or r.nativeToken==unit
+                if not exact and r.nativeToken==nil then
+                    local removed,ok=inquiry(r.api,r.get,unit)
+                    exact=ok and removed==r.plate
+                end
+                if exact then
+                    world.retired={plate=r.plate,token=unit,guid=r.guid}
+                    world.serial=world.serial+1;hide();return
+                elseif not current(r,false) then world.serial=world.serial+1;hide();return end
             end
             return
-        elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_DEVICE_INTERFACE_TRANSITION" then AT.RefreshGatherer();return
+        elseif event=="UPDATE_MOUSEOVER_UNIT" then
+            if updateReceipt(true) or not enabled() or not inWorld or sessionPaused or lueurLoaded() or hasInputStyle(1)
+                or not hasGatheringInterest() or read(UnitIsGameObject,"mouseover")~=true
+                or read(UnitIsInInteractRange,"mouseover")~=true then return end
+            local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
+            if type(get)~="function" then return end
+            local p,ok=inquiry(api,get,"mouseover");local g,gOK,name=fingerprint("mouseover")
+            if not ok or not p or not gOK or not newReceipt(api,get,"mouseover","mouseover",p,g,name,true) then return end
         end
-        if enabled() and not sessionPaused then evaluate() else hide() end
+        if enabled() and inWorld and not lueurLoaded() then
+            local armed=syncUpdate(true,false)
+            if event~="UPDATE_MOUSEOVER_UNIT" or armed then evaluate() end
+        else hide() end
     end)
-    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","UPDATE_MOUSEOVER_UNIT","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","INPUT_DEVICE_INTERFACE_TRANSITION","CVAR_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED"}) do pcall(watch.RegisterEvent,watch,event) end
+    for _,event in ipairs({"PLAYER_SOFT_INTERACT_CHANGED","UPDATE_MOUSEOVER_UNIT","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","INPUT_DEVICE_INTERFACE_TRANSITION","CVAR_UPDATE","SKILL_LINES_CHANGED","SPELLS_CHANGED"})do
+        pcall(watch.RegisterEvent,watch,event)
+    end
     AT.RefreshGatherer()
 end
