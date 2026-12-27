@@ -57,6 +57,7 @@ local frame = CreateFrame("Frame")
 local status
 local widgets = {}
 local current, pending, trip, dormant, unidentifiedAt, resumeProbe
+local statusColdBooking,statusBookingRevision=nil,0
 local unidentifiedReader,unidentifiedTaxi
 local lastHook, earlyHook, hookedMap
 local getEarlyHook, earlyAttemptFn, earlyAttemptAt
@@ -945,6 +946,9 @@ local function retainColdOpening(c,map,origin,slot,name)
     coldBoard=c
 end
 local function snapshot(opening,expected)
+    -- Any unrelated board read retires the separate booking-only status
+    -- receipt. Only its own native status handler may preserve it.
+    statusColdBooking=nil
     local priorCold=not opening and not expected and coldBoard
     coldBoard=nil
     -- An incomplete refresh cannot prove a slot belongs to the old board.
@@ -1263,6 +1267,30 @@ sameBookingOwner=function(proof)
         and rawequal(proof.routeCount,GetNumRoutes) and rawequal(proof.nodeSlot,TaxiGetNodeSlot)
 end
 
+-- A synchronous native status event can temporarily empty the same
+-- board before a secure booking callback. The receipt is never a board
+-- or a route by itself: it needs every selected native route slot again.
+local function statusBookingCurrent(r,t,closed,atClose)
+    local b=r and r.board
+    local proof=b and b.booking
+    if not (currentBuild and proof and r.generation==pinGeneration and r.revision==statusBookingRevision
+        and type(t)=="number" and type(r.at)=="number" and t>=r.at and t-r.at<=1.5
+        and type(b.at)=="number" and t>=b.at and t-b.at<=120
+        and (closed and boardOpen==false and type(r.closed)=="number"
+            and t>=r.closed and t-r.closed<=1.5 or not closed and boardOpen==true and not r.closed)
+        and sameBookingOwner(proof)) then return false end
+    local now,reader=clock()
+    if not now or reader~=proof.clockReader or now<t or now-r.at>1.5 then return false end
+    local native,ok=ordinaryRead(proof.fallbackReader)
+    local chart,seen=ordinaryRead(proof.mapReader,proof.flightFrame)
+    if proof.mapReader==nil and proof.chartSource=="native" then chart,seen=nil,true end
+    if not (ok and seen) or native~=nil and (not id(native) or native~=proof.map)
+        or chart~=nil and (not id(chart) or chart~=proof.map) then return false end
+    return (closed or atClose or native==proof.map or chart==proof.map)
+        and r.generation==pinGeneration and r.revision==statusBookingRevision and sameBookingOwner(proof)
+        and (closed and boardOpen==false or not closed and boardOpen==true)
+end
+
 -- A failed or opaque native read is not a readable disappearing
 -- board. Keep availability separate from the value (including nil).
 -- A player may examine a stock taxi board for more than six seconds.
@@ -1270,7 +1298,7 @@ end
 -- conflicts and denied/opaque reads invalidate even a recent receipt.
 -- Only a fully repeated native itinerary can corroborate a longer-open
 -- board when its ordinary ID list disappears during the booking.
-local function repeatOpenItinerary(prior,proof,slot,dst,t,long)
+local function repeatOpenItinerary(prior,proof,slot,dst,t,long,status)
     local byID,sequence,n={},{},0
     for index,row in pairs(prior.slots) do byID[row.id]=index end
     for raw in dst.chain:gmatch("%d+") do
@@ -1312,10 +1340,11 @@ local function repeatOpenItinerary(prior,proof,slot,dst,t,long)
     end
     local now,source=clock()
     return (not long or complete) and now and source==proof.clockReader and now>=t
-        and now-prior.at<=120 and boardOpen==true and sameBookingOwner(proof)
-        and bookedChart(proof)==proof.map
+        and now-prior.at<=120 and sameBookingOwner(proof)
+        and (status and statusBookingCurrent(status,now,status.closed~=nil)
+            or not status and boardOpen==true and bookedChart(proof)==proof.map)
 end
-local function posthookBooking(prior,map,slot,t)
+local function posthookBooking(prior,map,slot,t,status)
     local proof=prior and prior.booking
     local dst=prior and prior.slots[slot]
     if not (currentBuild and proof and dst and dst.reachable
@@ -1337,7 +1366,7 @@ local function posthookBooking(prior,map,slot,t)
         or masterType=="REACHABLE" or masterType=="DISTANT"
         or type(destinationName)=="string" and destinationName~="" and destinationName~=dst.name
         or destinationType=="CURRENT" or destinationType=="DISTANT" then return end
-    if not repeatOpenItinerary(prior,proof,slot,dst,t,t-prior.at>6) then return end
+    if not repeatOpenItinerary(prior,proof,slot,dst,t,status~=nil or t-prior.at>6,status) then return end
     local chart=bookedChart(proof)
     local checked=clock()
     if not (chart==map and boardOpen==true and sameBookingOwner(proof) and checked and checked>=t) then return end
@@ -1352,6 +1381,8 @@ local function posthookBooking(prior,map,slot,t)
 end
 
 local function take(slot)
+    local status=statusColdBooking
+    statusColdBooking=nil
     if not enabled() then return end
     if trip and id(slot) and separateBoard(true) then return end
     if trip then return end
@@ -1374,8 +1405,10 @@ local function take(slot)
     -- Prefer a still-open taxi read. The stock call may have closed the map before
     -- this secure post-hook; the most recent verified open/close snapshot then wins.
     local prior,phase,boardMap,boardMaster,boardMasterSlot,boardMasterName
+    local statusUsed
     if boardOpen~=false and (not current or not current.closed) then
         prior=current
+        if not prior and statusBookingCurrent(status,t,false) then prior=status.board;statusUsed=status end
         local _
         _,phase,boardMap,boardMaster,boardMasterSlot,boardMasterName=snapshot()
     end
@@ -1384,9 +1417,22 @@ local function take(slot)
     if not map and phase=="cold"
         and (not boardMaster or prior and prior.booking and prior.origin==boardMaster
             and prior.booking.masterSlot==boardMasterSlot and prior.originName==boardMasterName) then
-        local kind=safe(posthookBooking,prior,boardMap,slot,t)
+        local kind=safe(posthookBooking,prior,boardMap,slot,t,statusUsed)
         if kind=="confirmed" then map,boardingAt=prior,unidentifiedAt
         elseif kind=="closing" then map,closing=prior,{at=t,proof=prior.booking,chart=boardMap} end
+    end
+    if not map and statusBookingCurrent(status,t,true) then
+        local old=status.board
+        local proof=old.booking
+        local dst=old.slots[slot]
+        if dst and dst.reachable and dst.id~=old.origin and type(dst.chain)=="string"
+            and repeatOpenItinerary(old,proof,slot,dst,t,true,status) then
+            old.closed=status.closed
+            map,statusUsed=old,status
+            if onTaxi()==true and type(unidentifiedAt)=="number" and unidentifiedAt>=old.at
+                and t>=unidentifiedAt and t-unidentifiedAt<=.25
+                and unidentifiedReader==source and unidentifiedTaxi==UnitOnTaxi then boardingAt=unidentifiedAt end
+        end
     end
     if not map or not map.at or t < map.at or (map.closed and (t < map.closed or t - map.closed > 1.5)) then return waitForRide(t) end
     if currentBuild and map.booking and not sameBookingOwner(map.booking) then return waitForRide(t) end
@@ -1402,7 +1448,7 @@ local function take(slot)
         current,dormant,unidentifiedAt,unidentifiedReader,unidentifiedTaxi=nil,nil,nil,nil,nil
         return waitForRide(t)
     end
-    local lost=boardingAt or (safe(taxiReader,"player")==true and t or nil)
+    local lost=boardingAt or (not statusUsed and safe(taxiReader,"player")==true and t or nil)
     -- Preserve the earlier positive observation across a native close,
     -- never across a board refresh, player change or clock replacement.
     if not boardingAt and lost and currentBuild and map.closed and map.booking
@@ -1412,6 +1458,10 @@ local function take(slot)
         -- A long gap is ambiguous. Keep the estimate but do not learn
         -- the shorter interval from the return of the booking call.
         lost=t-unidentifiedAt<=.25 and unidentifiedAt or nil
+    end
+    if statusUsed then
+        local checked=clock()
+        if not statusBookingCurrent(statusUsed,checked,statusUsed.closed~=nil) then return waitForRide(t) end
     end
     pending = { at=lost or t, from=map.origin, fromName=map.originName, to=dst.id, toName=dst.name,
         side=side, profiles=profiles, chain=chain, pooled=dst.pooled, compatible=dst.compatible, legEstimate=dst.legEstimate,
@@ -1477,12 +1527,15 @@ local function pinBooking(pin,button)
     local receipt=lastGlobalBooking
     lastGlobalBooking=nil
     if receipt and receipt.slot==slot and receipt.reader==reader and t>=receipt.at and t-receipt.at<=.25 then return end
+    local r=statusColdBooking
     local b=current
+    if not b and statusBookingCurrent(r,t,boardOpen==false) then b=r.board end
     local dst=b and b.slots and b.slots[slot]
     if not (b and b.booking and sameBookingOwner(b.booking) and dst and dst.ordinary and dst.reachable
         and dst.id==node and dst.name==name and type(b.at)=="number" and t>=b.at
         and ((boardOpen==true and not b.closed)
-            or (boardOpen==false and b.closed and t>=b.closed and t-b.closed<=1.5))) then return end
+            or (boardOpen==false and b.closed and t>=b.closed and t-b.closed<=1.5)
+            or r and b==r.board and statusBookingCurrent(r,t,boardOpen==false))) then return end
     take(slot)
 end
 -- MapCanvas 71619 dispatches pin:OnClick on the actual pooled pin, and
@@ -1582,7 +1635,9 @@ local function getHooks(freshBoard)
             local token = {}
             local ok = acceptedHook(host, "SetMapID", function()
                 if mapHookToken==token and hookedMap==host and FlightMapFrame==host
-                    and host.SetMapID==mapHookMethod and enabled() and boardOpen then snapshot() end
+                    and host.SetMapID==mapHookMethod and enabled() and boardOpen then
+                    statusBookingRevision=statusBookingRevision+1;snapshot()
+                end
             end)
             if ok then hookedMap,mapHookMethod,mapHookToken=host,host.SetMapID,token;hookAttempts.map=nil
             else hookFailed(attempt,host.SetMapID) end
@@ -1689,6 +1744,8 @@ flightEvent=function(_, event)
     if event == "ADDON_LOADED" then
         getHooks()
     elseif event == "TAXIMAP_OPENED" then
+        statusBookingRevision=statusBookingRevision+1
+        statusColdBooking=nil
         getHooks(boardOpen~=true)
         if currentBuild and trip then
             local ground = onTaxi()
@@ -1714,7 +1771,24 @@ flightEvent=function(_, event)
                     getHooks()
                 end
             end
-            snapshot()
+            local previous=current
+            local r=statusColdBooking
+            local generation=pinGeneration
+            statusBookingRevision=statusBookingRevision+1
+            local revision=statusBookingRevision
+            local _,phase,map,master,masterSlot,masterName=snapshot()
+            local t=clock()
+            if currentBuild and not current and phase=="cold" and t
+                and generation==pinGeneration and revision==statusBookingRevision then
+                if previous and previous.booking then
+                    r={board=previous,at=t,generation=generation,revision=revision}
+                elseif r and r.generation==generation and r.revision==revision-1 then r.revision=revision
+                else r=nil end
+                local b=r and r.board
+                if b and b.booking and map==b.booking.map
+                    and (not master or master==b.origin and masterSlot==b.booking.masterSlot and masterName==b.originName)
+                    and statusBookingCurrent(r,t,false) then statusColdBooking=r end
+            end
             if hookFlightPins then hookFlightPins(current) end
         end
     elseif event == "TAXIMAP_CLOSED" then
@@ -1730,6 +1804,12 @@ flightEvent=function(_, event)
             end
         end
         local wasOpen=boardOpen==true
+        local r=statusColdBooking
+        local statusAt=clock()
+        if not (wasOpen and statusBookingCurrent(r,statusAt,false,true)) then r=nil end
+        statusBookingRevision=statusBookingRevision+1
+        if r then r.closed,r.revision=statusAt,statusBookingRevision end
+        statusColdBooking=r
         boardOpen,coldBoard=false,nil;pinArmTicket=nil
         if current and not current.closed then
             local closed = clock()
@@ -1937,6 +2017,8 @@ function NQT.RefreshFlightTimer(resumed)
     if changed then observerTicket,observerTries=nil,nil end
     repairObservers(want,ready)
     if not want then
+        statusColdBooking=nil
+        statusBookingRevision=statusBookingRevision+1
         if changed or trip or pending or dormant or resumeProbe or unidentifiedAt then
             current, boardOpen, crossing, coldBoard = nil, nil, nil, nil
             endTrip()

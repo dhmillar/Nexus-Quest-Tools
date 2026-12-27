@@ -1451,8 +1451,9 @@ do
         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
         announceCompletion(qid,state,clip(label,138).." (complete)")
     end
-    local function retryObjective(qid,state,index,previous,label)
+    local function retryObjective(qid,state,index,previous,label,early)
         if previous.retryUsed or not label or state.completed or accepting[qid] or unknownPause then return end
+        if early~=nil and previous.earlyWakeCount==early then return end
         local ticket=objectiveRetries[qid]
         local now=call(GetTime)
         if not number(now) or type(rosterKey)~="string" then return end
@@ -1464,7 +1465,8 @@ do
             objectiveRetries[qid]=ticket
         elseif ticket.state~=state then return end
         previous.retryUsed=true
-        ticket.slots[index]={row=previous,label=label}
+        if early~=nil then previous.earlyWakeCount=early end
+        ticket.slots[index]={row=previous,label=label,early=early~=nil}
         if ticket.attempt~=0 then return end
         local function current()
             local time=call(GetTime)
@@ -1482,6 +1484,22 @@ do
             local ready=observedReady(qid,current)
             if not current() then finish();return end
             if eq(ready,true) or eq(ready,1) then
+                local fullWitness
+                for _,slot in pairs(ticket.slots) do if not slot.early then fullWitness=true;break end end
+                if not fullWitness then
+                    local list=call(Q.GetQuestObjectives,qid)
+                    if not current() then finish();return end
+                    local matched=false
+                    for i,slot in pairs(ticket.slots) do
+                        local row=field(list,i)
+                        local count=field(row,"numFulfilled")
+                        if state.rows[i]==slot.row and slot.row.completed==false and objectiveLabel(row)==slot.label
+                            and field(row,"type")==slot.row.kind and field(row,"numRequired")==slot.row.total
+                            and field(row,"finished")==true and number(count) and count%1==0
+                            and count>=slot.row.total then matched=true;break end
+                    end
+                    if not matched or not current() then finish();return end
+                end
                 local newComplete=state.readyKnown==false
                 state.completed,state.readyKnown=true,true
                 finish()
@@ -1505,7 +1523,7 @@ do
                         previous.completed=true
                         objectiveCompleteMessage(qid,state,previous.kind,previous.total,slot.label)
                         ticket.slots[i]=nil
-                    elseif number(count) and count%1==0 and count>=previous.total then
+                    elseif number(count) and count%1==0 and (count>=previous.total or slot.early and count>=0) then
                         local ok,raw=pcall(function()return row.finished end)
                         if ok and ordinary(raw) and (raw==false or raw==nil) then pending=true
                         else ticket.slots[i]=nil end
@@ -1536,7 +1554,7 @@ do
     local function publishWatch(qid,state,guard)
         if guard() and not prior[qid] and not departed[qid] and not accepting[qid] and eq(call(Q.IsOnQuest,qid),true) and guard() and not prior[qid] and not departed[qid] and not accepting[qid] then prior[qid]=state end
     end
-    local function observe(qid,allow,title,requireHeld,guard)
+    local function observe(qid,allow,title,requireHeld,guard,scopeWake)
         if not partyChat() then pause();return false end
         if not id(qid) or departed[qid] or guard and (prior[qid] or accepting[qid]) then return end
         local quiet=accepting[qid]
@@ -1626,6 +1644,11 @@ do
         if not inertCurrent(state) then reset();return false end
         if not is(list,"table") then if guard then publishWatch(qid,state,guard) end;return end
         local rows=state.rows
+        local earlyRows,changed
+        if scopeWake and allow and eq(held,true) and not accepting[qid] and not state.inertProof
+            and type(rosterKey)=="string" and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat() then
+            earlyRows={}
+        end
         for i=1,math.min(#list,32) do
             local row=list[i]
             local kind,total,count=field(row,"type"),field(row,"numRequired"),field(row,"numFulfilled")
@@ -1639,6 +1662,12 @@ do
                 elseif finished==true and count>=total then complete=true end
                 local previous=rows[i]
                 local label=objectiveLabel(row)
+                if earlyRows then
+                    if previous and previous.kind==kind and previous.total==total and label and previous.label==label
+                        and previous.completed==false and complete==false and previous.observedCount==count
+                        and count<total then earlyRows[i]={row=previous,label=label,count=count}
+                    elseif previous and (previous.observedCount~=count or complete~=previous.completed) then changed=true end
+                end
                 local ticket=objectiveRetries[qid]
                 local slot=ticket and ticket.slots[i]
                 local staleRetry=previous and previous.retryUsed and previous.label and label~=previous.label
@@ -1649,7 +1678,7 @@ do
                 end
                 if not previous or previous.kind~=kind or previous.total~=total or staleRetry
                     or not label or previous.label~=label then
-                    rows[i]={kind=kind,total=total,completed=complete,label=label}
+                    rows[i]={kind=kind,total=total,completed=complete,label=label,observedCount=count}
                 elseif previous.completed==nil then
                     previous.completed=complete;previous.label=label or previous.label
                 elseif complete==true and previous.completed==false then
@@ -1669,6 +1698,16 @@ do
                         previous.label=label
                         if complete==false then previous.inert=nil end
                     end
+                end
+                if rows[i] then rows[i].observedCount=count end
+            end
+        end
+        if earlyRows and changed then state.metadataWoken=nil end
+        if earlyRows and not changed and not state.completed and prior[qid]==state
+            and rosterIdentity()==rosterKey and partyChat() then
+            for i,slot in pairs(earlyRows) do
+                if rows[i]==slot.row and slot.row.completed==false and slot.row.earlyWakeCount~=slot.count then
+                    retryObjective(qid,state,i,slot.row,slot.label,slot.count)
                 end
             end
         end
@@ -1775,6 +1814,9 @@ do
         -- Only the player's own ordinary event may wake visible local chat.
         if event=="UNIT_QUEST_LOG_CHANGED" and not eq(a,"player") then return end
         if event=="QUEST_LOG_CRITERIA_UPDATE" and not id(a) then return end
+        if event=="QUEST_DATA_LOAD_RESULT" and (not id(a) or not eq(b,true)
+            or not active or not prior[a] or departed[a] or accepting[a] or prior[a].completed or prior[a].metadataWoken
+            or type(rosterKey)~="string" or not partyChat() or not sameProof(sessionProof) or rosterIdentity()~=rosterKey) then return end
         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
         if type(partyChat())~="function" then
             if event=="PLAYER_ENTERING_WORLD" then reset();return end
@@ -1974,9 +2016,22 @@ do
                     end
                 else accepting[qid]=nil end
             end
+        elseif event=="QUEST_DATA_LOAD_RESULT" then
+            -- Data publication is not completion credit. Re-read only the
+            -- exact already-observed held quest, never unrelated objectives.
+            local owner=prior[a]
+            if owner and not accepting[a] and not departed[a] and not owner.completed
+                and not owner.metadataWoken and rosterIdentity()==rosterKey and partyChat()
+                and eq(call(Q.IsOnQuest,a),true) and partyChat() and sameProof(sessionProof)
+                and rosterIdentity()==rosterKey and prior[a]==owner and not accepting[a] and not departed[a] then
+                owner.metadataWoken=true
+                observe(a,true,nil,true)
+                sendNext()
+            end
+            return
         elseif (event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_LOG_CRITERIA_UPDATE")
             and id(a) and eq(call(Q.IsOnQuest,a),true) then
-            observe(a,true)
+            observe(a,true,nil,true,nil,event~="QUEST_AUTOCOMPLETE")
             sendNext()
         end
         if scanPending then
@@ -2032,7 +2087,7 @@ do
         local f=CreateFrame("Frame")
         for _,event in ipairs({"PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE",
             "UNIT_QUEST_LOG_CHANGED","QUEST_LOG_CRITERIA_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","QUEST_COMPLETE","QUEST_AUTOCOMPLETE","BAG_UPDATE_DELAYED",
-            "PLAYER_REGEN_ENABLED","ADDON_RESTRICTION_STATE_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_WATCH_LIST_CHANGED"}) do
+            "PLAYER_REGEN_ENABLED","ADDON_RESTRICTION_STATE_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_WATCH_LIST_CHANGED","QUEST_DATA_LOAD_RESULT"}) do
             pcall(f.RegisterEvent,f,event)
         end
         f:SetScript("OnEvent",onEvent)

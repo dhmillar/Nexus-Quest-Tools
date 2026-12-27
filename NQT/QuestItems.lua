@@ -98,6 +98,31 @@ end
 local function disabled(button)
     return observed(button,"IsEnabled")==false or nativeWrite(button,"Disable") and observed(button,"IsEnabled")==false
 end
+-- A named quest action must have ordinary native click input, not just
+-- general mouse input. Recover only an explicit false on our own writable
+-- receiver; unreadable/refused native state remains disarmed.
+local function ensureNamedReceiverClick(button,binding)
+    if observed(button,"IsMouseEnabled")~=true then return false end
+    local clicking=observed(button,"IsMouseClickEnabled")
+    if clicking==true then button.nqtNamedClickAttempt=nil;return true end
+    if not binding.kind or clicking~=false then return false end
+    local attempt=button.nqtNamedClickAttempt
+    if not attempt or attempt.tile~=binding.tile or attempt.qid~=binding.qid or attempt.owner~=binding.owner
+        or attempt.settings~=binding.settings or attempt.token~=binding.token or attempt.kind~=binding.kind then
+        attempt={tile=binding.tile,qid=binding.qid,owner=binding.owner,settings=binding.settings,
+            token=binding.token,kind=binding.kind,count=0}
+        button.nqtNamedClickAttempt=attempt
+    end
+    local now=call(GetTime)
+    if attempt.blocked or attempt.count>=2 or attempt.count>0
+        and (not finite(now) or not finite(attempt.at) or now<attempt.at or now-attempt.at<1) then return false end
+    attempt.count,attempt.at=attempt.count+1,finite(now) and now or nil
+    if not nativeWrite(button,"SetMouseClickEnabled",true) then attempt.blocked=true;return false end
+    local mouse,click=observed(button,"IsMouseEnabled"),observed(button,"IsMouseClickEnabled")
+    if mouse==true and click==true then button.nqtNamedClickAttempt=nil;return true end
+    if mouse~=true or click~=false then attempt.blocked=true end
+    return false
+end
 local function clear(button)
     local old=button.bound
     if old and not old.kind or attributeMatches(button,"type1","item") then button.nqtPriorItem=true end
@@ -519,6 +544,7 @@ function AT.SyncRankQuestItemButtons()
                             if setAttribute(btn,attr,b.token)
                                 and (b.kind=="target" or setAttribute(btn,"type1",b.kind or "item"))
                                 and nativeWrite(btn,"EnableMouse",true) and nativeWrite(btn,"Enable") and observed(btn,"IsEnabled")==true
+                                and (not b.kind or ensureNamedReceiverClick(btn,b))
                                 and observed(btn,"IsMouseEnabled")==true and observed(btn,"IsMouseClickEnabled")==true
                                 and geometry(btn,l,y,w,h) and call(validate,b)==true
                                 and nativeWrite(btn,"Show") and observed(btn,"IsShown")==true

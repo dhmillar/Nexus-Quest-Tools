@@ -1774,7 +1774,10 @@ function lifecycle.pruneItemDataReceipts(qid,checkNative)
         elseif is(receipt.quests,"table") then
             for q in pairs(receipt.quests) do
                 local active=checkNative and call(Q and Q.IsOnQuest,q)
-                if q==qid or checkNative and is(active,"boolean") and active==false then receipt.quests[q]=nil end
+                if q==qid or checkNative and is(active,"boolean") and active==false then
+                    receipt.quests[q]=nil
+                    if receipt.verifiedOwners then receipt.verifiedOwners[q]=nil end
+                end
             end
             if not next(receipt.quests) then lifecycle.removeItemDataReceipt(item) end
         end
@@ -1817,12 +1820,152 @@ local function rankQuestItemDataReady(item)
     local cached=call(C_Item and C_Item.IsItemDataCachedByID,item)
     return is(cached,"boolean") and cached
 end
+-- A cached item does not necessarily have its on-use spell hydrated.
+-- Only source-backed exact on-use roles may distinguish an ordinary missing spell from
+-- a generic cached collection item; never use the signed spell itself as
+-- permission to create a secure item button.
+function lifecycle.readVerifiedItemSpell(item)
+    local fn
+    if not ordinary(C_Item) then return false end
+    if C_Item~=nil then
+        if not is(C_Item,"table") then return false end
+        local ok,native=pcall(function() return C_Item.GetItemSpell end)
+        if not ok or not ordinary(native) then return false end
+        fn=native
+    end
+    -- Existing ordinary legacy provider only when the modern member is
+    -- genuinely absent, not when it throws or withholds a result.
+    if fn==nil then fn=GetItemSpell end
+    if not is(fn,"function") then return false end
+    local ok,name,spell=pcall(fn,item)
+    if not ok or not ordinary(name) or not ordinary(spell)
+        or name~=nil and not is(name,"string") or spell~=nil and not id(spell) then return false end
+    return true,spell
+end
+function lifecycle.signedSummonIdentity(qid,info,role)
+    if not role or not is(info,"table") or field(info,"questID")~=qid then return false end
+    local version,build=call(GetBuildInfo)
+    local locale=call(GetLocale)
+    return is(version,"string") and version=="1.60.1" and (is(build,"number") or is(build,"string"))
+        and tonumber(build)==71619 and is(locale,"string") and (locale=="enUS" or locale=="enGB")
+        and field(info,"title")==role.title
+end
+function lifecycle.signedSummonBagItem(qid,item)
+    local role=AT.ForeverSummonVerifiedUses and AT.ForeverSummonVerifiedUses[qid]
+    if not role then return false end
+    for _,record in ipairs(role.items) do
+        if record[1]==item then
+            local ix=call(Q.GetLogIndexForQuestID,qid)
+            local info=id(ix) and call(Q.GetInfo,ix)
+            return lifecycle.signedSummonIdentity(qid,info,role)
+        end
+    end
+    return false
+end
+function lifecycle.summonUsePending(qid,info,role)
+    if not lifecycle.signedSummonIdentity(qid,info,role) then return end
+    local read=lifecycle.summonStageRead
+    local ra,active=read(Q.IsOnQuest,qid)
+    local rc,complete=read(Q.IsComplete,qid)
+    local rr,ready=read(Q.ReadyForTurnIn,qid)
+    local rf,failed=read(Q.IsFailed,qid)
+    local rd,disabled=read(Q.IsQuestDisabledForSession,qid)
+    if not ra or active~=true or not rc or complete~=false
+        or not rr or (ready~=nil and ready~=false) or not rf or failed~=false or not rd or disabled~=false
+        or not lifecycle.supplementalToolStillActive(qid,info) then return end
+    if AT.ForeverSummonItemSteps and AT.ForeverSummonItemSteps[qid] then
+        return call(AT.GetRankQuestSummonItemLines,qid,call(Q.GetQuestObjectives,qid))
+    elseif AT.ForeverSummonStageSteps and AT.ForeverSummonStageSteps[qid]
+        and AT.ForeverSummonStageSteps[qid].mode=="event" then
+        return call(AT.GetRankQuestSummonStageLines,qid,false)
+    end
+end
+function lifecycle.knownItemUseRelation(qid,item,expectedSpell)
+    local matched
+    for _,pack in ipairs({AT.ForeverObservedQuestUses or {},AT.ForeverProvidedQuestUses or {},
+        AT.ForeverInstructedQuestUses or {},AT.NQTDB and AT.NQTDB.QuestUses or {}}) do
+        for _,record in ipairs(pack[qid] or {}) do
+            if record[1]==item and id(record[2]) then
+                if expectedSpell and record[2]~=expectedSpell then return false end
+                matched=true
+            end
+        end
+    end
+    return matched==true
+end
+function lifecycle.knownItemUseIdentity(qid,item,info)
+    if not lifecycle.knownItemUseRelation(qid,item) then return false end
+    local version,build=call(GetBuildInfo)
+    if not is(version,"string") or version~="1.60.1"
+        or not (is(build,"number") or is(build,"string")) or tonumber(build)~=71619 then return false end
+    if not info then
+        local ix=call(Q.GetLogIndexForQuestID,qid)
+        info=id(ix) and call(Q.GetInfo,ix)
+    end
+    return is(info,"table") and field(info,"questID")==qid and is(field(info,"title"),"string") and info.title~=""
+end
+function lifecycle.currentVerifiedItemUse(qid,item,expectedSpell)
+    if not id(qid) or not id(item) or not id(expectedSpell) or not Q
+        or not lifecycle.knownItemUseRelation(qid,item,expectedSpell) then return false end
+    local read=lifecycle.summonStageRead
+    local ix,index=read(Q.GetLogIndexForQuestID,qid)
+    if not ix or not id(index) then return false end
+    local ri,info=read(Q.GetInfo,index)
+    if not ri or not is(info,"table") or not lifecycle.knownItemUseIdentity(qid,item,info) then return false end
+    if not ordinary(info.isHeader) or info.isHeader~=nil and info.isHeader~=false
+        or not ordinary(info.questLogIndex) or info.questLogIndex~=nil and info.questLogIndex~=index then return false end
+    local ra,active=read(Q.IsOnQuest,qid)
+    local rc,complete=read(Q.IsComplete,qid)
+    local rr,ready=read(Q.ReadyForTurnIn,qid)
+    local rf,failed=read(Q.IsFailed,qid)
+    local rd,disabled=read(Q.IsQuestDisabledForSession,qid)
+    if not ra or active~=true or not rc or complete~=false or not rr or ready~=nil and ready~=false
+        or not rf or failed~=false or not rd or disabled~=false
+        or not lifecycle.supplementalToolStillActive(qid,info) then return false end
+    return true
+end
+function lifecycle.verifiedItemMetadataRelevant(item,receipt)
+    if not receipt.verifiedExpected or receipt.generic then return true end
+    local readable,actual=lifecycle.readVerifiedItemSpell(item)
+    if not readable or actual~=nil and actual~=receipt.verifiedExpected then return false end
+    local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
+    if not id(count) then return false end
+    for qid,owner in pairs(receipt.verifiedOwners or {}) do
+        if count>=owner.required then
+            if owner.kind=="summon" then
+                local ix=call(Q and Q.GetLogIndexForQuestID,qid)
+                local info=id(ix) and call(Q.GetInfo,ix)
+                local role=AT.ForeverSummonVerifiedUses and AT.ForeverSummonVerifiedUses[qid]
+                local pending=lifecycle.summonUsePending(qid,info,role)
+                if is(pending,"table") and #pending>0 then return true end
+            elseif owner.kind=="known" and lifecycle.currentVerifiedItemUse(qid,item,receipt.verifiedExpected) then
+                return true
+            end
+        end
+    end
+    return false
+end
+function lifecycle.settleVerifiedItemMetadata(item,expectedSpell)
+    local receipt=pendingItemData and pendingItemData[item]
+    if receipt and receipt.verifiedExpected==expectedSpell then lifecycle.removeItemDataReceipt(item) end
+end
+function lifecycle.retireVerifiedItemMetadataOwner(item,qid)
+    local receipt=pendingItemData and pendingItemData[item]
+    if not receipt or not receipt.verifiedOwners or not receipt.verifiedOwners[qid] then return end
+    receipt.verifiedOwners[qid]=nil
+    if not receipt.generic and receipt.quests then receipt.quests[qid]=nil end
+    if not next(receipt.verifiedOwners) then
+        if receipt.generic then receipt.verifiedExpected=nil;receipt.verifiedOwners=nil
+        else lifecycle.removeItemDataReceipt(item) end
+    end
+end
 function lifecycle.armQuestItemDataRecovery(item,receipt)
     local newTimer,after=C_Timer and C_Timer.NewTimer,C_Timer and C_Timer.After
     if not is(newTimer,"function") and not is(after,"function") then return end
     local now=lifecycle.timerClock()
     if not now or not receipt.at or receipt.attempts>=3 or not lifecycle.wants()
-        or AT.db.questHUDCollapsed or rankQuestItemDataReady(item) then return end
+        or AT.db.questHUDCollapsed
+        or not receipt.verifiedExpected and rankQuestItemDataReady(item) then return end
     local deadline=receipt.at+.5*2^(receipt.attempts-1)
     local old=lifecycle.itemDataRecovery
     local same=old and old.work==pendingItemData and old.owner==AT.char and old.db==AT.db
@@ -1841,7 +1984,7 @@ function lifecycle.armQuestItemDataRecovery(item,receipt)
         for id,r in pairs(ticket.items) do
             -- The cache may have filled without ITEM_DATA_LOAD_RESULT.
             -- Rebuild the stale bag index once even when no request is needed.
-            if pendingItemData[id]==r and r.attempts<3 then
+            if pendingItemData[id]==r and r.attempts<3 and lifecycle.verifiedItemMetadataRelevant(id,r) then
                 questBagActions=nil
                 pushRefresh()
                 return
@@ -1854,32 +1997,67 @@ function lifecycle.armQuestItemDataRecovery(item,receipt)
     if accepted then ticket.handle=handle
     elseif lifecycle.itemDataRecovery==ticket then lifecycle.itemDataRecovery=nil end
 end
-local function requestRankQuestItemData(item,qid)
+local function requestRankQuestItemData(item,qid,expectedSpell,required,kind)
     if not id(item) then return end
     lifecycle.noteMetadataItem(item,true)
-    if not (C_Item and C_Item.RequestLoadItemDataByID) then return end
-    if rankQuestItemDataReady(item) then
-        lifecycle.removeItemDataReceipt(item)
+    local request
+    if expectedSpell then
+        if not is(C_Item,"table") then return end
+        local ok,fn=pcall(function() return C_Item.RequestLoadItemDataByID end)
+        if not ok or not is(fn,"function") then return end
+        request=fn
+    else
+        request=C_Item and C_Item.RequestLoadItemDataByID
+        if not request then return end
+    end
+    local prior=pendingItemData and pendingItemData[item]
+    if prior and (prior.owner~=AT.char or prior.db~=AT.db) then prior=nil end
+    if expectedSpell then
+        local readable,actual=lifecycle.readVerifiedItemSpell(item)
+        if not readable then return end
+        if actual~=nil then
+            if actual==expectedSpell then lifecycle.removeItemDataReceipt(item) end
+            return actual
+        end
+        if prior and prior.verifiedExpected and prior.verifiedExpected~=expectedSpell then return end
+    elseif rankQuestItemDataReady(item) then
+        -- A generic bag scan must not retire an exact on-use retry just
+        -- because native item details are cached but its spell is not.
+        if not (prior and prior.verifiedExpected) then lifecycle.removeItemDataReceipt(item) end
         local _,spell=call(C_Item.GetItemSpell or GetItemSpell,item)
         return id(spell) and spell or nil
     end
     pendingItemData=pendingItemData or {}
-    local prior=pendingItemData[item]
-    if prior and (prior.owner~=AT.char or prior.db~=AT.db) then prior=nil end
     local now=lifecycle.timerClock()
     if prior then
         if id(qid) then prior.quests=prior.quests or {};prior.quests[qid]=true end
+        if expectedSpell then
+            prior.verifiedExpected=expectedSpell
+            prior.verifiedOwners=prior.verifiedOwners or {};prior.verifiedOwners[qid]={required=required,kind=kind}
+        else prior.generic=true end
         if prior.attempts>=3 or not now then return end
         if not prior.at then prior.at=now end
         if now>=prior.at and now-prior.at<.5*2^(prior.attempts-1) then lifecycle.armQuestItemDataRecovery(item,prior);return end
     end
     -- Publish the receipt before the native call; synchronous item events
     -- must not create another request, even when the call throws or is opaque.
-    local receipt={attempts=prior and prior.attempts+1 or 1,at=now,owner=AT.char,db=AT.db,quests=prior and prior.quests or {}}
+    local receipt={attempts=prior and prior.attempts+1 or 1,at=now,owner=AT.char,db=AT.db,quests=prior and prior.quests or {},
+        verifiedExpected=expectedSpell or prior and prior.verifiedExpected,
+        verifiedOwners=prior and prior.verifiedOwners or {},generic=not expectedSpell or prior and prior.generic}
     if id(qid) then receipt.quests[qid]=true end
+    if expectedSpell then receipt.verifiedOwners[qid]={required=required,kind=kind} end
     pendingItemData[item]=receipt
-    call(C_Item.RequestLoadItemDataByID,item)
-    local _,spell=call(C_Item.GetItemSpell or GetItemSpell,item)
+    call(request,item)
+    local spell
+    if expectedSpell then
+        local readable,actual=lifecycle.readVerifiedItemSpell(item)
+        if not readable then return end
+        spell=actual
+        if spell==expectedSpell then lifecycle.removeItemDataReceipt(item) end
+    else
+        local _,actual=call(C_Item.GetItemSpell or GetItemSpell,item)
+        spell=actual
+    end
     if id(spell) then return spell end
     if pendingItemData and pendingItemData[item]==receipt then lifecycle.armQuestItemDataRecovery(item,receipt) end
 end
@@ -1907,7 +2085,11 @@ local function liveQuestBagActions()
                 local quest=field(info,"questID")
                 if id(quest) and field(info,"isQuestItem")==true and field(info,"isActive")==true then
                     local item=call(bags.GetContainerItemID,bag,slot)
-                    if id(item) then
+                    -- Exact signed summon items use their own pending
+                    -- objective + expected native spell authority. A
+                    -- generic active bag linkage cannot bypass it.
+                    if id(item) and not lifecycle.signedSummonBagItem(quest,item)
+                        and not lifecycle.knownItemUseIdentity(quest,item) then
                         local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
                         if not id(spell) then spell=requestRankQuestItemData(item,quest) end
                         if questBagActions~=snapshot then lifecycle.bagActionScan=nil;return end
@@ -2062,15 +2244,33 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
     local seaLion=qid==30 or qid==272
     local assemblyFirst=qid==6504 and 16645 or seaLion and 15882
     local assemblyLast=qid==6504 and 16656 or seaLion and 15883
+    local summonUse=AT.ForeverSummonVerifiedUses and AT.ForeverSummonVerifiedUses[qid]
+    local signedSummonItems
+    if lifecycle.signedSummonIdentity(qid,info,summonUse) then
+        signedSummonItems={}
+        for _,record in ipairs(summonUse.items) do signedSummonItems[record[1]]=true end
+    end
     local function addVerifiedUses(pack)
         for _,record in ipairs(pack and pack[qid] or {}) do
             local item,expectedSpell=unpack(record)
-            if item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+            if not (signedSummonItems and signedSummonItems[item]) and item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
                 if id(count) then
-                    local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
-                    if not id(spell) then spell=requestRankQuestItemData(item,qid) end
-                    if id(spell) and spell==expectedSpell then add("item:"..item,nil,count) end
+                    local readable,spell=lifecycle.readVerifiedItemSpell(item)
+                    if readable and spell==nil then
+                        local bagCount=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
+                        if id(bagCount) and lifecycle.currentVerifiedItemUse(qid,item,expectedSpell) then
+                            spell=requestRankQuestItemData(item,qid,expectedSpell,1,"known")
+                        else
+                            spell=requestRankQuestItemData(item,qid)
+                        end
+                    end
+                    if id(spell) and spell==expectedSpell then
+                        lifecycle.settleVerifiedItemMetadata(item,expectedSpell)
+                        add("item:"..item,nil,count)
+                    end
+                elseif is(count,"number") and count==0 then
+                    lifecycle.retireVerifiedItemMetadataOwner(item,qid)
                 end
             end
         end
@@ -2083,38 +2283,26 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
     -- spells for explicit summon actions, not inferred from collection
     -- backlinks. Keep native special slots and other existing tiles in
     -- control. Pending objective/stage proof is re-read on user pre-click.
-    local summonUse=AT.ForeverSummonVerifiedUses and AT.ForeverSummonVerifiedUses[qid]
-    if summonUse and info then
-        local version,build=call(GetBuildInfo)
-        local locale=call(GetLocale)
-        local read=lifecycle.summonStageRead
-        local ra,active=read(Q.IsOnQuest,qid)
-        local rc,complete=read(Q.IsComplete,qid)
-        local rr,ready=read(Q.ReadyForTurnIn,qid)
-        local rf,failed=read(Q.IsFailed,qid)
-        local rd,disabled=read(Q.IsQuestDisabledForSession,qid)
-        if version=="1.60.1" and tostring(build)=="71619" and (locale=="enUS" or locale=="enGB")
-            and field(info,"title")==summonUse.title and ra and active==true and rc and complete==false
-            and rr and (ready==nil or ready==false) and rf and failed==false and rd and disabled==false then
-            local pending
-            if AT.ForeverSummonItemSteps and AT.ForeverSummonItemSteps[qid] then
-                pending=call(AT.GetRankQuestSummonItemLines,qid,call(Q.GetQuestObjectives,qid))
-            elseif AT.ForeverSummonStageSteps and AT.ForeverSummonStageSteps[qid]
-                and AT.ForeverSummonStageSteps[qid].mode=="event" then
-                pending=call(AT.GetRankQuestSummonStageLines,qid,false)
-            end
-            if is(pending,"table") and #pending>0 then
-                for _,record in ipairs(summonUse.items)do
-                    local item,expectedSpell,required=unpack(record)
-                    if item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool
-                        and not (chainSuppression and chainSuppression[item]) and not seen[item]
-                        and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
-                        local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
-                        if id(count) and count<math.huge and count>=required then
-                            local _,spell=call(C_Item and C_Item.GetItemSpell or GetItemSpell,item)
-                            if not id(spell) then spell=requestRankQuestItemData(item,qid) end
-                            if spell==expectedSpell then add("item:"..item,nil,count) end
+    if signedSummonItems then
+        local pending=lifecycle.summonUsePending(qid,info,summonUse)
+        if is(pending,"table") and #pending>0 then
+            for _,record in ipairs(summonUse.items)do
+                local item,expectedSpell,required=unpack(record)
+                if item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool
+                    and not (chainSuppression and chainSuppression[item]) and not seen[item]
+                    and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+                    local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false,false,false)
+                    if id(count) and count>=required then
+                        local readable,spell=lifecycle.readVerifiedItemSpell(item)
+                        if readable and spell==nil then spell=requestRankQuestItemData(item,qid,expectedSpell,required,"summon") end
+                        if readable and spell==expectedSpell then
+                            lifecycle.settleVerifiedItemMetadata(item,expectedSpell)
+                            add("item:"..item,nil,count)
                         end
+                    elseif is(count,"number") and count>=0 and count<required and count%1==0 then
+                        -- Reacquiring an ordinarily observed missing item
+                        -- gets a fresh bounded metadata budget.
+                        lifecycle.retireVerifiedItemMetadataOwner(item,qid)
                     end
                 end
             end
@@ -2143,7 +2331,8 @@ local function questItemList(qid,index,assemblyState,landmarkSuppression)
         for item in pairs(held) do ids[#ids+1]=item end
         table.sort(ids)
         for _,item in ipairs(ids) do
-            if item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
+            if not (signedSummonItems and signedSummonItems[item]) and not lifecycle.knownItemUseIdentity(qid,item,info)
+                and item~=carryOnlyTool and item~=landmarkSuppression and item~=retiredTool and item~=finishedTool and not (chainSuppression and chainSuppression[item]) and not seen[item] and not (assemblyFirst and item>=assemblyFirst and item<=assemblyLast) then
                 local count=call(C_Item and C_Item.GetItemCount or GetItemCount,item,false,false)
                 if id(count) then add(held[item],nil,count) end
             end

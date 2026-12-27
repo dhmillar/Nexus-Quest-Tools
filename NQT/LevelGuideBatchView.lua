@@ -3682,6 +3682,45 @@ local function forecastOutdoorCityWork71619(q,d,p,build,side,quest)
     return r[2]
 end
 local forecastPaid71619={
+    -- Current 71619 exact paid-to-offered singleton traces, already
+    -- independently corroborated for Search (QuestieDB v1.1.14 originals:
+    -- relation traces a4c5425485d2e716fe09756d78240f946d9a45a6, authored
+    -- quest prerequisites 1963b936de486a0dfb76094c7b26ada89f31894c).
+    -- Current native Efficient Games CC BY 4.0 quest vectors and exact
+    -- QuestV2 identities corroborate each selected single parent. No raw
+    -- nextQuestId-only promotion or new reward, travel or pickup authority.
+    [92009]={2482,0,{92009,54,56,616,0,"ffffffffffffffff","Crate Expectations"},{92008,54,56,616,0,"ffffffffffffffff","Premiere Parts"},{{{2,250725,1}},{}},{{54,56,616,0,"ffffffffffffffff",5,1,0,"Crate Expectations"},{54,56,616,0,"ffffffffffffffff",3,1,0,"Premiere Parts"}}},
+    [92011]={2482,0,{92011,54,58,616,0,"ffffffffffffffff","Rubble Rummage"},{92009,54,56,616,0,"ffffffffffffffff","Crate Expectations"},{{{2,250775,5},{2,269244,5},{2,269246,5}},{{2,250725,1}}},{{54,58,616,0,"ffffffffffffffff",5,1,0,"Rubble Rummage"},{54,56,616,0,"ffffffffffffffff",5,1,0,"Crate Expectations"}}},
+    [92328]={2482,0,{92328,54,56,616,0,"ffffffffffffffff","Siegecraft"},{92011,54,58,616,0,"ffffffffffffffff","Rubble Rummage"},{{{1,251340,1},{1,267917,1}},{{2,250775,5},{2,269244,5},{2,269246,5}}},{{54,56,616,0,"ffffffffffffffff",2,1,0,"Siegecraft"},{54,58,616,0,"ffffffffffffffff",5,1,0,"Rubble Rummage"}}},
+    [92329]={2482,0,{92329,54,60,616,1,"ffffffffffffffff","Drum Up Trouble"},{92328,54,56,616,0,"ffffffffffffffff","Siegecraft"},{{{1,251488,1}},{{1,251340,1},{1,267917,1}}},{{54,60,616,1,"ffffffffffffffff",6,1,0,"Drum Up Trouble"},{54,56,616,0,"ffffffffffffffff",2,1,0,"Siegecraft"}}},
+    [93831]={2482,0,{93831,54,57,616,0,"ffffffffffffffff","Sweetpaw Jam"},{92111,54,57,616,0,"ffffffffffffffff","Of Friend and Fur"},{{{2,262818,30}},{}},{{54,57,616,0,"ffffffffffffffff",4,1,0,"Sweetpaw Jam"},{54,57,616,0,"ffffffffffffffff",1,1,0,"Of Friend and Fur"}}},
+    [92500]={2482,0,{92500,54,58,616,0,"ffffffffffffffff","A Bit of the Sky"},{92171,54,58,616,0,"ffffffffffffffff","Taking to New Heights"},{{{2,272974,1}},{}},{{54,58,616,0,"ffffffffffffffff",1,1,0,"A Bit of the Sky"},{54,58,616,0,"ffffffffffffffff",1,1,0,"Taking to New Heights"}}},
+    [93269]={2482,0,{93269,56,58,616,0,"ffffffffffffffff","Top of the Post"},{93406,56,56,616,0,"ffffffffffffffff","Unfrozen Deliveries"},{{{2,257809,1}},{{2,258323,4}}},{{56,58,616,0,"ffffffffffffffff",1,1,0,"Top of the Post"},{56,56,616,0,"ffffffffffffffff",4,1,0,"Unfrozen Deliveries"}}},
+    [96796]={2482,0,{96796,54,56,616,0,"ffffffffffffffff","Woods Workshop"},{94479,54,56,616,0,"ffffffffffffffff","One Person's Trash"},{{{2,272977,1}},{{2,272977,1}}},{{54,56,616,0,"ffffffffffffffff",1,1,0,"Woods Workshop"},{54,56,616,0,"ffffffffffffffff",1,1,0,"One Person's Trash"}}},
+    [96931]={2482,0,{96931,54,58,616,0,"ffffffffffffffff","Heading Up the Mountain"},{96930,54,58,616,0,"ffffffffffffffff","The Capricious Corvid"},{{},{}},{{54,58,616,0,"ffffffffffffffff",1,1,0,"Heading Up the Mountain"},{54,58,616,0,"ffffffffffffffff",1,1,0,"The Capricious Corvid"}}},
+    [92317]={2482,0,{92317,54,58,616,0,"ffffffffffffffff","Stolen Life"},{96939,54,58,616,0,"ffffffffffffffff","The Balance of Life and Death"},{{{2,272973,1}},{}},{{54,58,616,0,"ffffffffffffffff",4,1,0,"Stolen Life"},{54,58,616,0,"ffffffffffffffff",1,1,0,"The Balance of Life and Death"}}},
+    [96999]={2482,2,{96999,54,58,616,0,"aa2aaaaa4e0ab3b2","Wrap Return"},{96998,54,58,616,0,"aa2aaaaa4e0ab3b2","Tribal Colors"},{{{2,276064,1}},{{2,276064,1}}},{{54,58,616,0,"aa2aaaaa4e0ab3b2",5,1,0,"Wrap Return"},{54,58,616,0,"aa2aaaaa4e0ab3b2",1,1,0,"Tribal Colors"}}},
+    [97010]={2482,0,{97010,56,59,616,0,"ffffffffffffffff","Blind Vengeance"},{97009,56,59,616,0,"ffffffffffffffff","Maerion's Misery"},{{{1,267462,1}},{{2,276100,12}}},{{56,59,616,0,"ffffffffffffffff",3,1,0,"Blind Vengeance"},{56,59,616,0,"ffffffffffffffff",5,1,0,"Maerion's Misery"}}},
+    [95472]={2548,0,{95472,36,40,16591,0,"ffffffffffffffff","Consolation Prize"},{95321,36,40,16591,0,"ffffffffffffffff","Tazzik's Dues"},{{{2,268805,1}},{{1,260857,1}}},{{36,40,16591,0,"ffffffffffffffff",4,1,0,"Consolation Prize"},{36,40,16591,0,"ffffffffffffffff",5,1,0,"Tazzik's Dues"}}},
+    [95293]={2548,0,{95293,38,42,16591,0,"ffffffffffffffff","Smuggler's Special"},{95288,38,43,16591,0,"ffffffffffffffff","Smuggler's Paradise"},{{{2,268824,1}},{{2,268796,8}}},{{38,42,16591,0,"ffffffffffffffff",3,1,0,"Smuggler's Special"},{38,43,16591,0,"ffffffffffffffff",5,1,0,"Smuggler's Paradise"}}},
+    [94617]={2548,1,{94617,36,38,16591,0,"55155555b1354c4d","Coyote Huntin'"},{94615,36,38,16591,0,"55155555b1354c4d","Foal Play"},{{{2,265738,1}},{{2,267223,1}}},{{36,38,16591,0,"55155555b1354c4d",5,1,0,"Coyote Huntin'"},{36,38,16591,0,"55155555b1354c4d",3,1,0,"Foal Play"}}},
+    [95984]={2548,1,{95984,36,39,16591,0,"55155555b1354c4d","Song of the Strider"},{95983,36,38,16591,0,"55155555b1354c4d","A Feast for Buzzards"},{{{2,271778,1}},{{2,271777,1}}},{{36,39,16591,0,"55155555b1354c4d",5,1,0,"Song of the Strider"},{36,38,16591,0,"55155555b1354c4d",2,1,0,"A Feast for Buzzards"}}},
+    [96108]={2548,2,{96108,36,40,16591,0,"aa2aaaaa4e0ab3b2","Poison Tips"},{96107,36,40,16591,0,"aa2aaaaa4e0ab3b2","Feathers for Fletching"},{{{2,271776,4}},{{2,271793,6}}},{{36,40,16591,0,"aa2aaaaa4e0ab3b2",4,1,0,"Poison Tips"},{36,40,16591,0,"aa2aaaaa4e0ab3b2",5,1,0,"Feathers for Fletching"}}},
+    [96109]={2548,2,{96109,36,40,16591,0,"aa2aaaaa4e0ab3b2","A Hunter's Quiver"},{96108,36,40,16591,0,"aa2aaaaa4e0ab3b2","Poison Tips"},{{{2,266888,6}},{{2,271776,4}}},{{36,40,16591,0,"aa2aaaaa4e0ab3b2",5,1,0,"A Hunter's Quiver"},{36,40,16591,0,"aa2aaaaa4e0ab3b2",4,1,0,"Poison Tips"}}},
+    [96105]={2548,2,{96105,36,41,16591,1,"aa2aaaaa4e0ab3b2","King of the Wild Plains"},{96104,36,39,16591,0,"aa2aaaaa4e0ab3b2","Song of the Strider"},{{{2,281052,1},{2,271779,1}},{{2,271778,1}}},{{36,41,16591,1,"aa2aaaaa4e0ab3b2",5,1,0,"King of the Wild Plains"},{36,39,16591,0,"aa2aaaaa4e0ab3b2",5,1,0,"Song of the Strider"}}},
+    [96896]={1420,2,{96896,10,12,85,0,"aa2aaaaa4e0ab3b2","A Righteous Cause"},{96899,10,12,85,0,"aa2aaaaa4e0ab3b2","Bandarion Keep"},{{},{}},{{10,12,85,0,"aa2aaaaa4e0ab3b2",1,1,0,"A Righteous Cause"},{10,12,85,0,"aa2aaaaa4e0ab3b2",3,1,0,"Bandarion Keep"}}},
+    [98545]={1420,2,{98545,10,12,85,0,"aa2aaaaa4e0ab3b2","Leonid's Letter"},{96896,10,12,85,0,"aa2aaaaa4e0ab3b2","A Righteous Cause"},{{{2,282065,1}},{}},{{10,12,85,0,"aa2aaaaa4e0ab3b2",1,1,0,"Leonid's Letter"},{10,12,85,0,"aa2aaaaa4e0ab3b2",1,1,0,"A Righteous Cause"}}},
+    -- Good Luck Charm crosses faction-specific city deliveries. Current
+    -- 71619 capture confirms the Horde parent, full child and both
+    -- objective vectors. The Alliance parent is not in that raw capture;
+    -- preserve its existing forecast rather than apply the wrong edge.
+    -- https://questing.wiki/wow-forever/quests/5050/
+    -- https://questing.wiki/wow-forever/quests/5049/
+    [5050]={1422,2,{5050,50,52,28,0,"ffffffffffffffff","Good Luck Charm"},
+        {5049,50,52,1497,0,"ffffffffffffffff","The Jeremiah Blues"},
+        {{{2,12721,1}},{{2,12724,1}}},
+        {{50,52,28,0,"ffffffffffffffff",3,1,0,"Good Luck Charm"},
+        {50,52,1497,0,"ffffffffffffffff",5,1,0,"The Jeremiah Blues"}},partialFaction=true},
     -- Exact same-faction aquatic form prerequisites. Current 71619 raw
     -- and current QuestV2/archived identity, independently current paid turn-ins.
     [28]={1450,2,{28,16,16,0,0,"0000000200000020","Trial of the Lake"},{27,16,16,0,0,"0000000200000020","A Lesson to Learn"},{{},{}},{{16,16,0,0,"0000000200000020",4,1.0,0,"Trial of the Lake"},{16,16,0,0,"0000000200000020",1,1.0,0,"A Lesson to Learn"}}}, -- https://questing.wiki/wow-forever/quests/28/
@@ -3872,6 +3911,9 @@ local function forecastPaidPrior71619(q,d,place,build,side)
     end
     local e=build==71619 and forecastPaid71619[q]
     if not e then return end
+    -- A recorded dependency can cover only one proven faction branch.
+    -- It is not a faction exclusion for the shared child.
+    if e.partialFaction and (side==1 or side==2) and side~=e[2] then return end
     if not (d and place and place.kind=="zone" and (side==e[2] or e[2]==0 and (side==1 or side==2))) then return false end
     local mapOK=place.map==e[1]
     if type(e[1])=="table" then
