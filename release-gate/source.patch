@@ -1,461 +1,3 @@
-diff --git a/NQT/CaveWalking.lua b/NQT/CaveWalking.lua
---- a/NQT/CaveWalking.lua
-+++ b/NQT/CaveWalking.lua
-@@ -2151,7 +2151,8 @@
- -- The native marker can be temporarily unavailable while the *existing*
- -- signed layered chain is still positively owned and situated. This
- -- receipt cannot authorize a new solve or any other floor/destination.
--function markerGap.rows(log,q,prior)
-+markerGap.ownerIdentityFields={"objectiveId","itemID","itemId","npcID","npcId","creatureID","creatureId","monsterID","objectID","objectId","gameObjectID","gameObjectId","id","ID"}
-+function markerGap.rows(log,q,prior,multi)
-     if not (clean(log) and type(log)=="table") then return end
-     local read,ready,complete=rawget(log,"GetQuestObjectives"),rawget(log,"ReadyForTurnIn"),rawget(log,"IsComplete")
-     if not (clean(read) and type(read)=="function" and clean(ready) and type(ready)=="function"
-@@ -2180,8 +2181,18 @@
-             if typ~=p[1] or text~=p[2] or finished~=p[3] or have~=p[4] or need~=p[5]
-                 or objective~=p[6] or kind~=p[7] then return end
-         else out[i]={typ,text,finished,have,need,objective,kind} end
--    end
--    if unfinished==1 then return prior or out end
-+        if multi then
-+            -- Exact native row identity, including the source entity keys
-+            -- used to associate a previously positive multi-objective marker.
-+            local p=prior and prior[i] or out[i]
-+            for k,name in ipairs(markerGap.ownerIdentityFields)do
-+                local v=rawget(row,name)
-+                if not clean(v) or v~=nil and not finite(v) then return end
-+                if prior then if p[7+k]~=v then return end else p[7+k]=v end
-+            end
-+        end
-+    end
-+    if unfinished==1 or multi and unfinished>0 then return prior or out,unfinished end
- end
- function markerGap.native(ctx,blank,either)
-     local p=exactNative(ctx)
-@@ -3264,6 +3275,174 @@
-     end,fixedPin,muter
- end
- 
-+-- A measured Nearby owner can temporarily withdraw its public ID when
-+-- native proximity cannot be measured. Keep only the existing signed
-+-- layered ink, independently of planner publication, until the exact
-+-- ordinary rank/quest/target/body proof returns or truly changes.
-+function AT.CaptureLayeredNearbyOwnerGapInk(path,quest,source,goal,owner,unmeasured)
-+    local ctx=path and path.caveContext
-+    local g=path and path.caveGeometry
-+    local pose=path and path.caveProgress
-+    if not (source=="nearby" and type(owner)=="function" and type(unmeasured)=="function"
-+        and ctx and g and pose and done==ctx and not active and not ctx.cancelled
-+        and ctx.cached==path and ctx.quest==quest and ctx.source==source
-+        and ctx.snapshot and ctx.snapshot.phase=="objective" and ctx.snapshot.chart==ctx.raw
-+        and ctx.snapshot.map==ctx.map and ctx.raw==ctx.map and pointOK(goal) and goal.map==ctx.map
-+        and ctx.selected and ctx.selected.map==goal.map and ctx.selected.x==goal.x and ctx.selected.y==goal.y
-+        and not (ctx.ordinary or ctx.generic or ctx.transitKey or ctx.approach or ctx.eventTerminal or ctx.eventKillScope
-+            or path.thirdChartLayered or path.genericApproach or path.caveApproach or path.transitLeg or path.zephrasSourcePath)
-+        and finite(pose.x) and finite(pose.y) and finite(pose.z) and pose.z~=0
-+        and finite(g.index) and ctx.pathIndex and ctx.nodes and #ctx.nodes>=2
-+        and call(owner)==true and call(AT.IsCavePathCurrent,path)==true) then return end
-+    local version,build=call(GetBuildInfo)
-+    if version~="1.60.1" or build~="71619" and build~=71619 then return end
-+    local log,maps=ctx.log,ctx.maps
-+    local map,u,v=goal.map,goal.x,goal.y
-+    local general,scoped,held=ctx.nativeRead,ctx.nativeScoped,ctx.questHeldReader
-+    -- The selected signed endpoint was actually the same native marker
-+    -- at publication. A broader DB-only approximation gives no receipt.
-+    local function marker()
-+        local ok,m,x,y=pcall(general,quest)
-+        local read,a,b=pcall(scoped,quest,map)
-+        if not (ok and read and clean(m) and clean(x) and clean(y) and clean(a) and clean(b)) then return end
-+        if m==map and x==u and y==v and a==u and b==v then return "current" end
-+        if m==nil and x==nil and y==nil and a==nil and b==nil then return "empty" end
-+    end
-+    if type(general)~="function" or type(scoped)~="function" or marker()~="current" then return end
-+    local rowsReceipt,unfinished=markerGap.rows(log,quest,nil,true)
-+    if not rowsReceipt then return end
-+    local readRows,ready,complete=log.GetQuestObjectives,log.ReadyForTurnIn,log.IsComplete
-+    local observed=AT.GetObservedQuestObjectiveSpots
-+    local db=AT.NQTDB
-+    local sourceRows=db and {db.ObjectiveSpots,db.ObjectPickupApproaches,db.TargetedItemApproaches,db.ExactDuplicateApproaches,db.ExactObjectiveRouteFaction}
-+    local function sourcesCurrent()
-+        return AT.GetObservedQuestObjectiveSpots==observed and AT.NQTDB==db and db
-+            and db.ObjectiveSpots==sourceRows[1] and db.ObjectPickupApproaches==sourceRows[2]
-+            and db.TargetedItemApproaches==sourceRows[3] and db.ExactDuplicateApproaches==sourceRows[4]
-+            and db.ExactObjectiveRouteFaction==sourceRows[5]
-+    end
-+    local associated=false
-+    if unfinished>1 and type(observed)=="function" and sourceRows then
-+        -- A clean blank multi-objective marker may only retain a prior
-+        -- native point when exact current typed objective evidence binds
-+        -- it to a single unfinished slot, with no competing nearby slot.
-+        local W,X,Y=project(goal)
-+        local _,_,bySlot=call(observed,quest,map,false,true,true,call(readRows,quest))
-+        local match,conflict,nearby
-+        if W==ctx.world and finite(X) and finite(Y) and clean(bySlot) and type(bySlot)=="table" and sourcesCurrent() then
-+            for i,points in pairs(bySlot)do
-+                if not finite(i) or i<1 or i>#rowsReceipt or not clean(points) or type(points)~="table" then conflict=true;break end
-+                for _,p in ipairs(points)do
-+                    if not clean(p) or type(p)~="table" then conflict=true;break end
-+                    local w,x,y=project({map=rawget(p,1),x=rawget(p,2),y=rawget(p,3)})
-+                    if w==W and finite(x) and finite(y) then
-+                        local d=(x-X)^2+(y-Y)^2
-+                        if d<=.25^2 and rowsReceipt[i][3]==false then
-+                            if match and match~=i then conflict=true end
-+                            match=i
-+                        end
-+                        if d<=8^2 and rowsReceipt[i][3]==false then
-+                            if nearby and nearby~=i then conflict=true end
-+                            nearby=i
-+                        end
-+                    end
-+                end
-+            end
-+        end
-+        associated=match~=nil and nearby==match and not conflict
-+        if markerGap.rows(log,quest,rowsReceipt,true)~=rowsReceipt or marker()~="current" then return end
-+    end
-+    local points,costs,yards,nodes,index=path.waypoints,path.cumulativeYards,path.yards,ctx.nodes,ctx.pathIndex
-+    local last=nodes[#nodes]
-+    local native=AT.GetWalkingNavigationID
-+    local mapsInfo,hit=maps.GetMapInfo,maps.GetMapInfoAtPosition
-+    local prior={x=pose.x,y=pose.y,z=pose.z,index=pose.index,fraction=pose.fraction,at=call(GetTime)}
-+    local private={D=ctx.D,nodes=nodes,pathIndex=index,progress=prior}
-+    local cachedIndex=g.index
-+    local function sameRows()
-+        return log.GetQuestObjectives==readRows and log.ReadyForTurnIn==ready and log.IsComplete==complete
-+            and markerGap.rows(log,quest,rowsReceipt,true)==rowsReceipt
-+    end
-+    local function current()
-+        local V,B=call(GetBuildInfo)
-+        if not (V==version and B==build and done==ctx and not active and not ctx.cancelled
-+            and ctx.cached==path and ctx.cachedGeometry==g and ctx.nodes==nodes and ctx.pathIndex==index
-+            and path.waypoints==points and path.cumulativeYards==costs and path.yards==yards
-+            and path.caveContext==ctx and path.caveGeometry==g and terrainCurrent(ctx) and sameProjectionProvider(g)
-+            and ctx.character==AT.char and ctx.settings==AT.db and C_Map==maps and C_QuestLog==log and C_SuperTrack==ctx.stock
-+            and AT.GetWalkingNavigationID==native and UnitPosition==ctx.bodyReader and AT.GetIntegratedTransitGoal==ctx.transitReader
-+            and maps.GetBestMapForUnit==ctx.chartReader and maps.GetPlayerMapPosition==ctx.positionReader
-+            and maps.GetMapInfo==mapsInfo and maps.GetMapInfoAtPosition==hit
-+            and log.GetNextWaypoint==general and log.GetNextWaypointForMap==scoped and log.IsOnQuest==held
-+            and call(held,quest)==true and call(UnitGUID,"player")==ctx.guid and call(UnitFactionGroup,"player")==ctx.side
-+            and call(AT.IsQuestTurnInNavigation,quest)==false and call(AT.IsCompletedNativeQuestObjectivePoint,quest,map,u,v)==false
-+            and call(unmeasured)==true and sameRows()) then return false end
-+        local m=marker()
-+        if m~="current" and not (m=="empty" and (unfinished==1 or associated and sourcesCurrent())) then return false end
-+        if ctx.transitReader then
-+            local ok,a,b=pcall(ctx.transitReader,quest,source)
-+            if not ok or not clean(a) or not clean(b) or b~=nil and b~=false then return false end
-+        end
-+        local q=node(ctx.D,last.i,last.j,last.layer)
-+        return q and q.id==last.id and q.x==last.x and q.y==last.y and q.z==last.z
-+            and not q.r.blocked and terrainCurrent(ctx) and call(unmeasured)==true
-+    end
-+    return function(commit,expectedIndex,expectedFraction)
-+        if not current() then return end
-+        local D,x,y,z,w,side,raw,chart,origin=sample()
-+        if not (D==ctx.D and finite(x) and finite(y) and finite(z) and z~=0 and w==ctx.world and side==ctx.side
-+            and raw==map and chart==map and pointOK(origin) and origin.map==map) then return end
-+        -- Reject refused/opaque scoped XY even though sample() can retain
-+        -- an ordinary body-derived chart point. A positive stock echo
-+        -- must independently agree with the same physical body.
-+        local ok,stock=pcall(ctx.positionReader,map,"player")
-+        if not ok or not clean(stock) then return end
-+        if stock then
-+            local a,b=call(stock.GetXY,stock)
-+            local W,X,Y=project({map=map,x=a,y=b})
-+            if W~=w or not finite(X) or not finite(Y) or (X-x)^2+(Y-y)^2>1 then return end
-+        end
-+        local parent=w==0 and 1415 or 1414
-+        local m=call(mapsInfo,map);local parentPoint=inverse(w,x,y,parent)
-+        local parentHit=parentPoint and call(hit,parent,parentPoint.x,parentPoint.y)
-+        local function chartMatches(row)
-+            if not clean(row) or type(row)~="table" then return false end
-+            local id,kind,p=rawget(row,"mapID"),rawget(row,"mapType"),rawget(row,"parentMapID")
-+            return finite(id) and id==map and finite(kind) and kind==3 and finite(p) and p==parent
-+        end
-+        if not chartMatches(m) or not chartMatches(parentHit) then return end
-+        local previous=private.progress
-+        local now=call(GetTime)
-+        if not finite(now) or not finite(previous.at) or now<previous.at
-+            or (x-previous.x)^2+(y-previous.y)^2>20^2 then return end
-+        local start=snap(D,x,y,z,nil)
-+        if not start then
-+            -- A diagonal inter-cell sample can still fit the existing
-+            -- reciprocal edge, but never choose among plausible floors.
-+            local i,j=indices(D,x,y)
-+            local possible=0
-+            for _,r in ipairs(rows(D,i,j)or {})do
-+                local X,Y=pos(D,i,j,r)
-+                if (X-x)^2+(Y-y)^2<=6^2 and abs(r.z-z)<=3 then possible=possible+1 end
-+            end
-+            if possible>0 then return end
-+        end
-+        local p=progress(private,start,x,y,z)
-+        if not p or p.index<cachedIndex or p.index>=#nodes then return end
-+        local r=p.index-cachedIndex+1
-+        if r<1 or r>=#points or not finite(p.fraction) or p.fraction<0 or p.fraction>1 then return end
-+        if not current() then return end
-+        local X,Y,Z,W=call(ctx.bodyReader,"player")
-+        if X~=x or Y~=y or Z~=z or W~=w or call(ctx.chartReader,"player")~=map
-+            or done~=ctx or ctx.cached~=path or not terrainCurrent(ctx) then return end
-+        if commit then
-+            if r~=expectedIndex or p.fraction~=expectedFraction then return end
-+            private.progress=p
-+        end
-+        return origin,r,p.fraction
-+    end
-+end
-+
- -- Multi-destination static ground cost provider for the transit planner.
- -- It reads the exact same graph, but never promotes a hypothetical hub into
- -- live player position, never publishes geometry and never writes a waypoint.
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1364,6 +1364,23 @@
-         local u,p,k,b
-         if directBinding(SOFT,direct) then u,p,k,b=candidate(SOFT,direct,false) end
-         if u then return u,p,k,b end
-+        -- The active direct gathering object can have an ordinary zero
-+        -- nameplate alpha without losing its native identity/geometry.
-+        -- Never use that narrower proof for hover or uniqueness search.
-+        local zero,guid,api,get,token=markerRender.zeroFocus(SOFT)
-+        if zero then
-+            local kind,blocked=classify(SOFT)
-+            local current,sameGUID,sameAPI,sameGet,sameToken=markerRender.zeroFocus(SOFT,zero)
-+            if current==zero and sameGUID==guid and sameAPI==api and sameGet==get and sameToken==token
-+                and (kind=="herb" or kind=="ore") and eligibleKind(kind) then
-+                local receipt=combatMarker and combatMarker.zeroReceipt
-+                if not (receipt and receipt.plate==zero and receipt.guid==guid and receipt.api==api
-+                    and receipt.get==get and receipt.token==token) then
-+                    receipt={plate=zero,guid=guid,api=api,get=get,token=token}
-+                end
-+                return SOFT,zero,kind,blocked,"zero-focus",receipt
-+            end
-+        end
-         local before=coldDirectReceipt(SOFT,direct)
-         if before then
-             local positive
-@@ -1993,7 +2010,7 @@
-             combatMarker.needsClear=not ok or type(remaining)=="number" and remaining>0
-                 or remaining==nil and type(point)=="string" or nil
-         end
--        combatMarker.screenX,combatMarker.screenY=nil,nil
-+        combatMarker.screenX,combatMarker.screenY,combatMarker.zeroReceipt=nil,nil,nil
-     end
-     if marker and ownVisualWritable(marker)
-         and (activeMode=="world" or activeMode=="relative" or method(marker,"IsShown")==true) then
-@@ -2009,11 +2026,62 @@
-     local alpha=method(p,"GetEffectiveAlpha")
-     return method(p,"IsVisible")==true and type(alpha)=="number" and alpha>0 and alpha<=1
- end
--local function screenPoint(p)
-+-- A zero-alpha host is not proof of visible native pixels. Admit only
-+-- the current exposed, in-range ordinary native soft-interact object, not
-+-- hidden frames, other units, guessed locations or a census candidate.
-+-- The independent screen graphic never alters native opacity/visibility.
-+function markerRender.zeroRoot(p)
-+    return p and method(p,"IsForbidden")==false and plateAccess(p,true)
-+        and method(p,"IsProtected")==false and method(p,"IsAnchoringSecret")==false
-+        and method(p,"IsAnchoringRestricted")==false and method(p,"IsShown")==true
-+        and method(p,"IsVisible")==true and method(p,"GetEffectiveAlpha")==0
-+end
-+function markerRender.zeroFocus(unit,expected)
-+    if unit~=SOFT or read(InCombatLockdown)~=false
-+        or read(UnitIsGameObject,unit)~=true or read(UnitIsInInteractRange,unit)~=true then return end
-+    local api=C_NamePlate
-+    local get=skillField(api,"GetNamePlateForUnit")
-+    if type(get)~="function" then return end
-+    local p=read(get,unit,false)
-+    if not p or expected and p~=expected or not markerRender.zeroRoot(p) then return end
-+    local token,fallback=nativeToken(p,true)
-+    local guid=read(UnitGUID,unit)
-+    if fallback or type(token)~="string" or not token:match("^nameplate%d+$")
-+        or not objectID(guid) or read(get,token,false)~=p or read(UnitIsGameObject,token)~=true
-+        or read(UnitGUID,token)~=guid or read(UnitIsUnit,token,unit)~=true then return end
-+    if not ordinary(C_NamePlate) or not rawequal(C_NamePlate,api)
-+        or not rawequal(skillField(api,"GetNamePlateForUnit"),get)
-+        or read(get,unit,false)~=p or read(UnitGUID,unit)~=guid
-+        or read(UnitIsInInteractRange,unit)~=true or not markerRender.zeroRoot(p) then return end
-+    return p,guid,api,get,token
-+end
-+-- Geometry follows the existing screen-frame cadence, but the expensive
-+-- full token/GUID roundtrip is only at the existing .12s evaluation. A
-+-- retained receipt still needs an exact current direct native owner.
-+function markerRender.zeroCurrent(receipt)
-+    local p=receipt.plate
-+    if read(InCombatLockdown)~=false or not markerRender.zeroRoot(p)
-+        or not ordinary(C_NamePlate) or not rawequal(C_NamePlate,receipt.api)
-+        or not rawequal(skillField(receipt.api,"GetNamePlateForUnit"),receipt.get)
-+        or read(receipt.get,SOFT,false)~=p or read(UnitGUID,SOFT)~=receipt.guid
-+        or read(UnitIsGameObject,SOFT)~=true or read(UnitIsInInteractRange,SOFT)~=true then return false end
-+    if not markerRender.zeroRoot(p) then return false end
-+    local token,fallback=nativeToken(p,true)
-+    return not fallback and token==receipt.token and markerRender.zeroRoot(p)
-+        and ordinary(C_NamePlate) and rawequal(C_NamePlate,receipt.api)
-+        and rawequal(skillField(receipt.api,"GetNamePlateForUnit"),receipt.get)
-+end
-+function markerRender.currentPlate(unit,p,zero)
-+    if zero then return unit==SOFT and zero.plate==p and markerRender.zeroCurrent(zero) end
-+    return plateFor(unit)==p
-+end
-+local function screenPoint(p,zero)
-     -- Render an addon-owned, noninteractive overlay in combat. Read only
-     -- ordinary screen coordinates of the positively visible native plate;
-     -- do not anchor to/reparent or move any protected native frame.
--    if not visibleAlpha(p) then return nil end
-+    if zero then
-+        if zero.plate~=p or not markerRender.zeroRoot(p) then return nil end
-+    elseif not visibleAlpha(p) then return nil end
-     local known,secretGetter=pcall(function()return p.IsAnchoringSecret end)
-     if not known or not ordinary(secretGetter)
-         or secretGetter~=nil and (type(secretGetter)~="function" or read(secretGetter,p)~=false) then return nil end
-@@ -2026,6 +2094,7 @@
-     if type(ps)~="number" or type(us)~="number" or ps<=0 or us<=0 or type(w)~="number" or type(h)~="number" then return nil end
-     x,y=x*ps/us,y*ps/us
-     if x~=x or y~=y or x<0 or y<0 or x>w or y>h then return nil end
-+    if zero and not markerRender.zeroCurrent(zero) then return nil end
-     return x,y
- end
- -- A current native object can expose a legal relative anchor before
-@@ -2115,9 +2184,9 @@
-     m.rootReady=true
-     return true
- end
--local function combatPosition(m,p,key,size,offset,t)
-+local function combatPosition(m,p,key,size,offset,t,zero)
-     if method(m,"GetParent")~=UIParent then return false end
--    local x,y=screenPoint(p)
-+    local x,y=screenPoint(p,zero)
-     if not x then return false end
-     y=y+offset+(key=="arrow" and arrowY(size,t) or 0)
-     -- The screen-root marker does not need reanchoring while an ordinary
-@@ -2128,6 +2197,7 @@
-     if not anchor(m,"CENTER",UIParent,"BOTTOMLEFT",x,y) then
-         m.screenX,m.screenY=nil,nil;return false
-     end
-+    if zero and not markerRender.zeroCurrent(zero) then m.screenX,m.screenY=nil,nil;return false end
-     m.screenX,m.screenY=x,y
-     return true
- end
-@@ -2211,7 +2281,8 @@
- local function repairLayer(parent,slot,deep,t)
-     return repairVisual(parent,slot,parent[slot],parent,0,0,deep,slot~="glow" and 1 or nil,nil,true,t)
- end
--local function show(unit,p,blocked,forceScreen,modernFallback)
-+local function show(unit,p,blocked,forceScreen,modernFallback,zeroReceipt)
-+    local zeroFocus=zeroReceipt and true or nil
-     local key=AT.GetGathererStyle()
-     local size,offset=AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset()
-     local combat=read(InCombatLockdown)
-@@ -2235,7 +2306,7 @@
-     if modern then
-         local identity,readable=identityValue(UnitGUID,unit)
-         if not readable or identity~=nil and identity~="" and not objectID(identity)
--            or read(UnitIsGameObject,unit)~=true or plateFor(unit)~=p then
-+            or read(UnitIsGameObject,unit)~=true or not markerRender.currentPlate(unit,p,zeroReceipt) then
-             markerRender.renderStage("none","native-identity-unproved");hide();return
-         end
-         guid=identity
-@@ -2251,7 +2322,7 @@
-     local retry=markerRender.retry[mode]
-     local t=clock()
-     if modern and retry and retry.plate==p and retry.unit==unit and retry.key==key
--        and retry.size==size and retry.offset==offset and retry.guid==guid
-+        and retry.size==size and retry.offset==offset and retry.guid==guid and retry.zeroFocus==zeroFocus
-         and t and t>=retry.at and t-retry.at<retry.delay then
-         markerRender.renderStage(mode,retry.reason)
-         if not screen then
-@@ -2263,14 +2334,15 @@
-         return
-     end
-     markerRender.renderStage(mode,"root-pending")
--    if screen and not screenPoint(p) then markerRender.renderStage(mode,"screen-coordinate-unavailable");hide();return end
-+    if screen and (not zeroReceipt or not combatMarker or activePlate~=p or combatMarker.zeroReceipt~=zeroReceipt)
-+        and not screenPoint(p,zeroReceipt) then markerRender.renderStage(mode,"screen-coordinate-unavailable");hide();return end
-     local function failed(reason,m)
-         markerRender.renderStage(mode,reason)
-         if modern and t then
-             local n=retry and retry.plate==p and retry.unit==unit and retry.key==key
--                and retry.size==size and retry.offset==offset and retry.guid==guid and retry.reason==reason and retry.tries or 0
-+                and retry.size==size and retry.offset==offset and retry.guid==guid and retry.zeroFocus==zeroFocus and retry.reason==reason and retry.tries or 0
-             n=math.min(n+1,4)
--            markerRender.retry[mode]={plate=p,unit=unit,key=key,size=size,offset=offset,guid=guid,reason=reason,tries=n,at=t,delay=math.min(.4*2^(n-1),2)}
-+            markerRender.retry[mode]={plate=p,unit=unit,key=key,size=size,offset=offset,guid=guid,zeroFocus=zeroFocus,reason=reason,tries=n,at=t,delay=math.min(.4*2^(n-1),2)}
-         end
-         if m and ownVisualWritable(m) then ownedWrite(m,"Hide") end
-         hide()
-@@ -2308,7 +2380,7 @@
-     end
-     if relative and not markerRender.relativeRootWritable(m) then failed("relative-root-unavailable",m);return end
-     local changed=activePlate~=p or activeUnit~=unit or activeStyle~=key or activeMode~=mode
--        or m.markerSize~=size or m.markerOffset~=offset or modern and m.renderGUID~=guid
-+        or m.markerSize~=size or m.markerOffset~=offset or m.zeroFocus~=zeroFocus or zeroReceipt and m.zeroReceipt~=zeroReceipt or modern and m.renderGUID~=guid
-     if changed then
-         local reason="root-layout-refused"
-         local ok=pcall(function()
-@@ -2335,7 +2407,7 @@
-                 -- The native frame may have recycled during art creation.
-                 -- Recheck the same ordinary actual object before attachment.
-                 local current,readable=identityValue(UnitGUID,unit)
--                if not readable or current~=guid or read(UnitIsGameObject,unit)~=true or plateFor(unit)~=p then
-+                if not readable or current~=guid or read(UnitIsGameObject,unit)~=true or not markerRender.currentPlate(unit,p,zeroReceipt) then
-                     reason="native-identity-changed";error("Marker identity changed")
-                 end
-                 m.renderGUID=guid
-@@ -2348,7 +2420,7 @@
-                 local yes,why=markerRender.relativePosition(m,p,key,size,offset)
-                 if not yes then reason=why;error("Relative marker attachment refused") end
-             end
--            m.markerSize,m.markerOffset=size,offset
-+            m.markerSize,m.markerOffset,m.zeroFocus,m.zeroReceipt=size,offset,zeroFocus,zeroReceipt
-         end)
-         if not ok then failed(reason,m);return end
-         activePlate,activeUnit,activeStyle,activeMode=p,unit,key,mode
-@@ -2372,7 +2444,7 @@
-     end
-     if screen then
-         local t=read(GetTime)
--        if not combatPosition(m,p,key,size,offset,type(t)=="number" and t or nil) then visualFailed("screen-anchor-unavailable",m);return end
-+        if not combatPosition(m,p,key,size,offset,type(t)=="number" and t or nil,zeroReceipt) then visualFailed("screen-anchor-unavailable",m);return end
-     elseif relative then
-         local yes,why=markerRender.relativePosition(m,p,key,size,offset,t)
-         if not yes then failed(why,m);return end
-@@ -2384,11 +2456,13 @@
-         else opaque=false end
-         m.ownOpaque=opaque
-     end
-+    if zeroReceipt and not markerRender.zeroCurrent(zeroReceipt) then failed("native-identity-changed",m);return end
-     local inRange=read(UnitIsInInteractRange,unit)
-     local opacity=blocked and .70 or inRange==false and .95 or 1
-     if alphaReceipt(m,opacity)~=true and not ownedWrite(m,"SetAlpha",opacity)
-         or method(m,"IsShown")~=true and not ownedWrite(m,"Show") or method(m,"IsShown")~=true
-         or method(m,"IsVisible")~=true or method(m.art[key],"IsVisible")~=true then failed("marker-visibility-unavailable",m);return end
-+    if zeroReceipt and not markerRender.zeroCurrent(zeroReceipt) then failed("native-identity-changed",m);return end
-     markerRender.retry[mode]=nil
-     if screen then m.modernRender=modern==true end
-     markerRender.renderStage(mode,"visible")
-@@ -2418,10 +2492,11 @@
-     end
-     if not interestActive then interestActive=true;seedVisibleObjects() end
-     reconcilePending(false)
--    local u,p,k,blocked,resolution=resolve()
-+    local u,p,k,blocked,resolution,zeroReceipt=resolve()
-     if not u or not k then markerStage="no-eligible-native-object";if next(markerRender.retry) then markerRender.retry={} end;hide();return end
-     markerStage="eligible-object-render-pending"
--    show(u,p,blocked)
-+    local zero=resolution=="zero-focus"
-+    show(u,p,blocked,zero,zero,zeroReceipt)
-     if activePlate then activeResolution=resolution;markerStage="marker-visible" end
- end
- local function tick(_,dt)
-@@ -2476,7 +2551,7 @@
-         if type(currentCombat)~="boolean" or currentCombat~=(activeMode=="combat") then hide();return end
-         if screen then
-             local t=read(GetTime)
--            if not combatPosition(m,activePlate,activeStyle,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),type(t)=="number" and t or nil) then hide();return end
-+            if not combatPosition(m,activePlate,activeStyle,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),type(t)=="number" and t or nil,m.zeroReceipt) then hide();return end
-         elseif activeMode=="relative" then
-             if not markerRender.relativeRootWritable(m) or not markerRender.nativeRelativePermit(activePlate) then
-                 markerRender.renderStage("relative","native-visibility-retired");hide();return
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -463,156 +5,641 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2420
-+## Version: 1.5.2421
+-## Version: 1.5.2421
++## Version: 1.5.2422
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -2749,7 +2749,26 @@
-         return AT.db==db and AT.char==char and Q==log and M==maps and S==stock and call(held,id)==true
-             and call(ready,id)==false and call(complete,id)==false
-     end
--    if current() then return current end
-+    if not current() then return end
-+    -- The nearby rank can deliberately withdraw its public navigation ID
-+    -- during an ordinary unmeasured census. Its exact private held owner
-+    -- survives only while this same measured rank and native scope remain
-+    -- current. Separate receipt is renderer-only; never emit a navigation ID.
-+    if source=="nearby" then
-+        local function unmeasured()
-+            local gap=runtime.autoUnmeasured
-+            local now=call(GetTime)
-+            if not (gap and gap.receipt==rank and finite(gap.at) and finite(now) and now>=gap.at
-+                and current()) then return false end
-+            local ok,q,kind=pcall(nav)
-+            local chart,raw=pcall(best,"player")
-+            return ok and ordinary(q) and ordinary(kind) and q==nil and kind==nil
-+                and chart and ordinary(raw) and raw==map and runtime.autoUnmeasured==gap
-+                and runtime.autoRank==rank and focus==id and current()
-+        end
-+        return current,unmeasured
-+    end
-+    return current
- end
+diff --git a/NQT/Options.lua b/NQT/Options.lua
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -876,16 +876,16 @@
+     option(druid,"smartBuffDruidPartyThorns","Party Thorns",-31,
+         "Requires Thorns. Include nearby party members (your own subgroup in a raid) in Thorns reminders and Smart Buff. Uncheck to remind and cast Thorns only on yourself.",403,155)
+     option(druid,"smartBuffDruidDebuff","Smart Debuff (Poison)",-65,
+-        "Show the poison alert and prioritize a learned poison cleanse on yourself or an eligible party/raid member. Click the alert or press Smart Buff once, out of combat. Dim when no safe action is available.",19,250)
++        "Show a separate Cure Poison icon only when a learned cleanse is available for yourself or an eligible party/raid member. Click the icon once, out of combat.",19,250)
+     setupButton(druid,"- Size",65,291,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end)
+     setupButton(druid,"+ Size",65,361,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end)
+     poisonPreviewButton=setupButton(druid,"Preview / Move",120,431,-63,function()if AT.SetSmartDebuffPreview then AT.SetSmartDebuffPreview(not AT.IsSmartDebuffPreview());refreshPanel() end end,false,
+         "Drag the poison alert while moving, then click Done Moving. Leave combat to move or resize.")
+-    makeText(druid,"GameFontHighlightSmall",-94,"One action per press, out of combat. Poison cleanse takes priority." )
++    makeText(druid,"GameFontHighlightSmall",-94,"Click the separate poison icon to cleanse, out of combat." )
+     setupButton(druid,"Place Smart Buff macro",172,19,-119,placeSmartBuff)
+     setupButton(druid,"Smart Buff settings",145,205,-119,function()showClassPage(1)end,false,
+         "Open the shared Smart Buff options to turn on reminders and the macro.")
+-    makeText(druid,"GameFontHighlightSmall",-153,"Buff reminders are optional when Smart Debuff is enabled.")
++    makeText(druid,"GameFontHighlightSmall",-153,"Smart Debuff is independent of Smart Buff reminders.")
  
- -- Navigation follows the first eligible order entry even if Blizzard's quest
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -4554,7 +4554,7 @@
-     t.ownerLease=d.ownerLease
-     t.ownerAt=d.ownerAt
-     if not d.blankChart and not d.ownerGap and d.rawPlayerChart==p.map and (t.source=="nearby" or t.source=="watched") then
--        t.ownerLease=call(AT.CaptureRetainedQuestInkOwner,t.quest,t.source,p.map)
-+        t.ownerLease,t.nearbyUnmeasuredLease=call(AT.CaptureRetainedQuestInkOwner,t.quest,t.source,p.map)
-         if t.ownerLease and finite(p.at) then t.ownerAt=p.at end
+     card(druid,-311,212,"Druid Smart Shift")
+     makeText(druid,"GameFontHighlightSmall",-239,"Choose your preferred combat and travel exit form.")
+diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
+--- a/NQT/SmartBuff.lua
++++ b/NQT/SmartBuff.lua
+@@ -37,6 +37,9 @@
+ local overlay,preview,watcher,queued,nextAction,syncedBody,clicker,clickerDraft
+ local createOverlay,overlayDraft,watcherHandler,watcherRestore
+ local poison={}
++local publication={}
++local helpfulPolicy={}
++local refreshBuffOnly
+ local function ordinary(v)
+     return not issecretvalue or not issecretvalue(v)
+ end
+@@ -429,7 +432,7 @@
+         if ok then return safe(v) end
      end
-     local chart=call(t.best,"player")
-@@ -4568,6 +4568,12 @@
+ end
+-function poison.restrictionsClear()
++local function restrictionsClear()
+     local restricted=C_RestrictedActions
+     local get=poison.field(restricted,"GetAddOnRestrictionState")
+     local inactive=poison.field(poison.field(Enum,"AddOnRestrictionState"),"Inactive")
+@@ -443,90 +446,16 @@
+         and poison.field(restricted,"GetAddOnRestrictionState")==get
+ end
+ function poison.context()
+-    if call(InCombatLockdown)~=false or not poison.restrictionsClear() then return false end
++    if call(InCombatLockdown)~=false or not restrictionsClear() then return false end
+     local p=C_Secrets
+     local has=call(poison.field(p,"HasSecretRestrictions"))
+     return (has==false or has==true and call(poison.field(p,"ShouldAurasBeSecret"))==false)
+-        and ordinary(C_Secrets) and p==C_Secrets and poison.restrictionsClear()
++        and ordinary(C_Secrets) and p==C_Secrets and restrictionsClear()
+         and call(InCombatLockdown)==false
+ end
+--- A missing poison-only restriction facility is not a missing helpful
+--- aura. Preserve ordinary buff planning only with independent native
+--- authority and exact unchanged providers; active/opaque/refused states
+--- are never treated as clean or as proof that a unit has no poison.
+-function poison.buffFallbackProof(prior)
+-    local proof=prior or {}
+-    local function same(k,v)
+-        if not ordinary(v) then return false end
+-        if prior then return rawequal(proof[k],v) end
+-        proof[k]=v;return true
+-    end
+-    local function member(t,k)
+-        if not ordinary(t) or type(t)~="table" then return false end
+-        local ok,v=pcall(function()return t[k]end)
+-        if ok and ordinary(v) then return true,v end
+-        return false
+-    end
+-    if not poison.ownerPresent() or not same("owner",AT.char) or not same("profile",AT.db)
+-        or not same("combat",InCombatLockdown) or call(InCombatLockdown)~=false then return end
+-    local secrets=C_Secrets
+-    local present,authority=member(secrets,"HasSecretRestrictions")
+-    if not present or type(authority)~="function" or not same("secrets",secrets) or not same("authority",authority)
+-        or call(authority)~=false then return end
+-    local auras=C_UnitAuras
+-    local readable,reader=member(auras,"GetAuraDataByIndex")
+-    if not readable or type(reader)~="function" or not same("auras",auras) or not same("reader",reader) then return end
+-    local restricted=C_RestrictedActions
+-    if not same("restricted",restricted) then return end
+-    local missing=false
+-    if restricted==nil then missing=true
+-    else
+-        local known,get=member(restricted,"GetAddOnRestrictionState")
+-        if not known or not same("get",get) then return end
+-        if get==nil then missing=true
+-        elseif type(get)=="function" then
+-            local knownState,state=member(Enum,"AddOnRestrictionState")
+-            local knownTypes,types=member(Enum,"AddOnRestrictionType")
+-            local knownInactive,inactive=member(state,"Inactive")
+-            if not knownState or not knownTypes or not knownInactive or type(inactive)~="number"
+-                or not same("enum",Enum) or not same("state",state) or not same("types",types)
+-                or not same("inactive",inactive) then return end
+-            for _,key in ipairs({"Combat","Encounter","ChallengeMode","PvPMatch","Map"}) do
+-                local knownKind,kind=member(types,key)
+-                if not knownKind or not same(key,kind) then return end
+-                if kind==nil then missing=true
+-                elseif type(kind)~="number" or call(get,kind)~=inactive then return end
+-            end
+-            if not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted
+-                or poison.field(restricted,"GetAddOnRestrictionState")~=get
+-                or not ordinary(Enum) or Enum~=proof.enum or poison.field(Enum,"AddOnRestrictionState")~=state
+-                or poison.field(Enum,"AddOnRestrictionType")~=types
+-                or poison.field(state,"Inactive")~=inactive then return end
+-            for _,key in ipairs({"Combat","Encounter","ChallengeMode","PvPMatch","Map"}) do
+-                local knownKind,kind=member(types,key)
+-                if not knownKind or not rawequal(proof[key],kind) then return end
+-            end
+-        else return end
+-    end
+-    if not missing or not poison.ownerPresent() or AT.char~=proof.owner or AT.db~=proof.profile
+-        or not ordinary(C_Secrets) or C_Secrets~=secrets or poison.field(secrets,"HasSecretRestrictions")~=authority
+-        or not ordinary(C_UnitAuras) or C_UnitAuras~=auras or poison.field(auras,"GetAuraDataByIndex")~=reader
+-        or not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted
+-        or call(authority)~=false or call(InCombatLockdown)~=false then return end
+-    if not same("combat",InCombatLockdown) or not ordinary(C_Secrets) or C_Secrets~=secrets
+-        or poison.field(secrets,"HasSecretRestrictions")~=authority
+-        or not ordinary(C_UnitAuras) or C_UnitAuras~=auras or poison.field(auras,"GetAuraDataByIndex")~=reader
+-        or not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted then return end
+-    if restricted then
+-        local known,get=member(restricted,"GetAddOnRestrictionState")
+-        if not known or not rawequal(proof.get,get) then return end
+-    end
+-    return proof
+-end
+--- A positive map-only restriction can bar poison inspection while the
+--- native helpful-aura predicates still explicitly permit ordinary buffs.
+--- This proof is not a poison context and never reads harmful auras.
+-function poison.mapBuffProof(prior)
++-- Preserve the exact helpful-aura map-only proof irrespective of either
++-- reminder setting. This guard never reads harmful auras.
++function helpfulPolicy.mapProof(prior)
+     local proof=prior or {}
+     local function same(k,v)
+         if not ordinary(v) then return false end
+@@ -588,10 +517,10 @@
+         or not ordinary(C_RestrictedActions) or C_RestrictedActions~=restricted then return end
+     return proof
+ end
+-function poison.mapBuffGuard(proof)
++function helpfulPolicy.mapGuard(proof)
+     local recipients={}
+     return function(unit,index)
+-        if not poison.mapBuffProof(proof) then return false end
++        if not helpfulPolicy.mapProof(proof) then return false end
+         if not unit then return true end
+         local who=poison.recipient(unit)
+         if not who or recipients[unit] and not poison.same(who,recipients[unit]) then return false end
+@@ -599,7 +528,7 @@
+         if index and call(proof.index,unit,index,"HELPFUL")~=false then return false end
+         return poison.same(who,poison.recipient(unit))
+             and (not index or call(proof.index,unit,index,"HELPFUL")==false)
+-            and poison.mapBuffProof(proof)~=nil
++            and helpfulPolicy.mapProof(proof)~=nil
      end
-     if d.path.caveLayered==true then
-         t.caveDisplayLease,t.fixedLiftPin,t.fixedLiftMute=call(AT.CapturePersistentCaveDisplayInk,d.path,d.quest,selectionSource,d.selected)
-+        if t.source=="nearby" and type(t.nearbyUnmeasuredLease)=="function" and ordinary(t.headingShape) then
-+            t.nearbyShape=t.headingShape==nil and "ROUND" or call(t.headingShape)
-+            if ordinary(t.nearbyShape) and type(t.nearbyShape)=="string" then
-+                t.layeredNearbyGap=call(AT.CaptureLayeredNearbyOwnerGapInk,d.path,d.quest,t.source,d.selected,t.ownerLease,t.nearbyUnmeasuredLease)
-+            end
-+        end
+ end
+ function poison.number(v)
+@@ -1035,12 +964,12 @@
+     local width,height=call(frame.GetSize,frame)
+     return near(width,w) and near(height,h)
+ end
+-local function updateReminderClick(entry)
++local function updateReminderClick(clicker,entry,debuff)
+     if not clicker or call(InCombatLockdown)~=false then return end
+     if not frameGetterMatches(clicker,"GetParent",UIParent,false)
+         or not attributeMatches(clicker,"state-nqtbuffcombat","free") then clearReminderClick(clicker);return end
+-    local visual=entry and entry.poison and poison.frame or overlay
+-    if preview or poison.preview or not entryCurrent(entry) or not visual or not visual:IsShown()
++    local visual=debuff and poison.frame or overlay
++    if (debuff and poison.preview or not debuff and preview) or (entry and (entry.poison==true)~=debuff) or not entryCurrent(entry) or not visual or not visual:IsShown()
+         or entry.poison and (not poison.iconReady(visual) or not poison.labelReady(visual,entry)) then
+         clearReminderClick(clicker)
+         return
+@@ -1077,11 +1006,13 @@
+         or ((changed or moving or not mouseMatches(clicker,true)) and not secureMouse(clicker,true)) then clearReminderClick(clicker);return end
+     clicker.bound=entry
+ end
+-local function createReminderClicker(visual)
++local function createReminderClicker(visual,debuff)
+     if type(RegisterStateDriver)~="function" or call(InCombatLockdown)~=false then return end
+-    local b=clickerDraft or call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
++    local draft
++    if debuff then draft=poison.clickerDraft else draft=clickerDraft end
++    local b=draft or call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,SecureHandlerStateTemplate")
+     if not b then return end
+-    clickerDraft=b -- Reuse an unarmed hidden draft if native setup was refused.
++    if debuff then poison.clickerDraft=b else clickerDraft=b end -- Reuse an unarmed hidden draft if setup was refused.
+     if not frameGetterMatches(b,"GetParent",UIParent,false) or not clearReminderClick(b) or not secureCall(b.SetFrameStrata,b,"HIGH")
+         or not secureCall(b.SetFrameLevel,b,visual:GetFrameLevel()+3)
+         or not secureCall(b.RegisterForClicks,b,"LeftButtonUp","RightButtonUp")
+@@ -1100,19 +1031,22 @@
+     if not secureCall(b.SetScript,b,"PreClick",function(self,button)
+         if button~="LeftButton" or call(InCombatLockdown)~=false then return end
+         local before=self.bound
+-        if not entryCurrent(before) or before.poison
+-            and (not poison.iconReady(poison.frame) or not poison.labelReady(poison.frame,before)) then
+-            clearReminderClick(self)
+-            if before and before.poison then
+-                -- Retire the stale macro and alert now, not on the next ticker.
+-                -- A new target must require a new physical click.
+-                AT.RefreshSmartBuff()
+-                clearReminderClick(self)
+-                poison.draw(poison.lastNotice,nextAction,false)
++        if debuff then
++            -- This click is only for the exact visible, confirmed recipient.
++            -- Never republish a different target during the same mouse press.
++            if not before or not before.poison or not poison.confirm(before)
++                or not poison.iconReady(poison.frame) or not poison.labelReady(poison.frame,before)
++                or not attributeMatches(self,"state-nqtbuffcombat","free")
++                or not attributeMatches(self,"type1","spell")
++                or not attributeMatches(self,"spell1",before.name)
++                or not attributeMatches(self,"unit1",before.unit)
++                or call(self.IsShown,self)~=true or not mouseMatches(self,true) or self.bound~=before then
++                clearReminderClick(self);poison.interruptAlert()
+             end
+             return
+         end
+-        AT.RefreshSmartBuff()
++        if not entryCurrent(before) or before.poison then clearReminderClick(self);return end
++        refreshBuffOnly()
+         local after=self.bound
+         -- A current physical click is for the displayed action, not a
+         -- newly occupied party slot or different queued spell.
+@@ -1122,7 +1056,7 @@
+     end) then return end
+     if not secureCall(b.SetScript,b,"PostClick",function(self,button)
+         local entry=self.bound
+-        if button=="RightButton" and entry and AT.IsSmartBuffPaladin() and call(InCombatLockdown)==false then
++        if not debuff and button=="RightButton" and entry and AT.IsSmartBuffPaladin() and call(InCombatLockdown)==false then
+             local name,realm=currentName(entry.unit)
+             local identity,shown=nameKey(name,realm)
+             -- Do not assign to a different character if the raid slot changed.
+@@ -1150,7 +1084,7 @@
+     if not secureCall(b.SetScript,b,"OnLeave",function(self)
+         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+     end) then return end
+-    clickerDraft=nil
++    if debuff then poison.clickerDraft=nil else clickerDraft=nil end
+     return b
+ end
+ local idleMacro="# No buff to cast"
+@@ -1289,11 +1223,11 @@
+ end
+ local function body(entry,class,enabled,snapshots)
+     if enabled and class=="HUNTER" then return hunterMacro(snapshots) end
+-    if not entry or not entry.unit or entry.poison and not poison.confirm(entry) then return idleMacro end
++    if not entry or not entry.unit or entry.poison then return idleMacro end
+     return "#showtooltip\n/cast [@"..entry.unit..",help,nodead,nocombat] "..entry.name
+ end
+--- The alert is a separate movable ordinary frame. The existing combat-
+--- gated secure clicker moves to this frame only for a current cleanse.
++-- The movable poison alert has its own combat-gated secure clicker.
++-- The Smart Buff macro and its reminder never carry a cleanse.
+ function AT.GetSmartDebuffSize()
+     local n=AT.db and safe(AT.db.smartDebuffSize)
+     return type(n)=="number" and n==n and math.max(32,math.min(112,n)) or 56
+@@ -1616,7 +1550,7 @@
+     f:SetScript("OnEnter",function(self)
+         if not GameTooltip then return end
+         GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Smart Debuff (Poison)")
+-        GameTooltip:AddLine("Click an active alert or press Smart Buff to cleanse out of combat.",1,1,1,true)
++        GameTooltip:AddLine("Click this alert to cleanse out of combat.",1,1,1,true)
+         GameTooltip:Show()
+     end)
+     f:SetScript("OnLeave",function(self)if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+@@ -1625,8 +1559,8 @@
+     return f
+ end
+ function poison.prepare(notice)
+-    if not poison.enabled() then
+-        poison.preview=nil
++    if not poison.enabled() or not poison.ownerPresent() or not notice and not poison.preview then
++        if not poison.enabled() or not poison.ownerPresent() then poison.preview=nil end
+         if poison.frame and poison.ownsVisual(poison.frame,poison.frame) then
+             local f=poison.frame
+             poison.ensureLabel(f,"")
+@@ -1668,6 +1602,7 @@
+     return f
+ end
+ function poison.draw(notice,entry,armed)
++    notice=armed and notice or nil
+     poison.lastNotice=notice
+     local glowing=notice~=nil
+     local f=poison.prepare(notice)
+@@ -1676,16 +1611,7 @@
+         f.glowing=glowing
+         if glowing then f:SetBackdropBorderColor(.32,1,.25,1) else f:SetBackdropBorderColor(.25,.30,.25,.9) end
      end
-     if (scopeWaypoint and selectionSource=="waypoint" or not scopeWaypoint
-         and (selectionSource=="selected" or selectionSource=="nearby" or selectionSource=="hud" or selectionSource=="order" or selectionSource=="watched"))
-@@ -5049,6 +5055,7 @@
-     local t=p and p.atomicInk
-     if not (p and t and t.quest==quest and t.source=="nearby" and p.map==map and scopeQuest==quest
-         and selectionSource=="nearby" and call(t.ownerLease)==true) then return false end
-+    if t.layeredNearbyGap and watchedSwitch.ink.layeredOwnerGap(p,quest,true) then return true end
-     local d=watchedSwitch.ink.blankChartData(p,quest,true)
-     return d~=nil and watchedSwitch.ink.current(p,d,false,false) and painted==p
-         and p.atomicInk==t and currentPath==p.snapshot.path
-@@ -5136,6 +5143,75 @@
-         if finite(heading) and (math.abs(math.cos(heading)-p.minimapCosine)>=.008
-             or math.abs(math.sin(heading)-p.minimapSine)>=.008) then return watchedSwitch.diag.reject("frozenProjection-13") end
-     end
-+    return true
+-    local status
+-    if poison.preview then status="Drag, then Done Moving"
+-    elseif notice then
+-        if armed then status="Click to cleanse"
+-        elseif entry and entry.poison and syncedBody=="#showtooltip\n/cast [@"..entry.unit..",help,nodead,nocombat] "..entry.name then
+-            status="Poison • use Smart Buff"
+-        else status="Poison • cleanse unavailable" end
+-    elseif call(InCombatLockdown)~=false then status="Available out of combat"
+-    elseif not poison.ownerPresent() or not poison.context() then status="Awaiting safe state"
+-    else status="" end
++    local status=poison.preview and "Drag, then Done Moving" or armed and "Click to cleanse" or ""
+     poison.visualProperty(f,"statusText",f.status,"GetText","SetText",status)
+     local mouse=poison.preview==true or not armed
+     if call(f.IsMouseEnabled,f)~=mouse then poison.visualWrite(f,f,"EnableMouse",mouse) end
+@@ -1700,8 +1626,9 @@
+     local f=poison.frame
+     if not f or not poison.ownsVisual(f,f) then return end
+     f.glowing=nil
+-    if not poison.ensureLabel(f,"") then poison.visualWrite(f,f,"SetShown",false) end
+-    poison.visualProperty(f,"statusText",f.status,"GetText","SetText","Awaiting safe state")
++    poison.ensureLabel(f,"")
++    poison.visualProperty(f,"statusText",f.status,"GetText","SetText","")
++    poison.visualWrite(f,f,"EnableMouse",false);poison.visualWrite(f,f,"SetShown",false)
+     poison.paintOpacity(f,false,false)
+     f:SetBackdropBorderColor(.25,.30,.25,.9)
+ end
+@@ -1785,7 +1712,7 @@
+         reminderTicker=ticket
+         local ok,handle=pcall(C_Timer.NewTicker,2,function()
+             if reminderTicker==ticket and ticket.handle then
+-                if (poison.owner or poison.profile or poison.orphaned) and not poison.ownerPresent() then AT.RefreshSmartBuff()
++                if (publication.owner or publication.profile or publication.orphaned or poison.owner) and not poison.ownerPresent() then AT.RefreshSmartBuff()
+                 elseif ordinary(AT.db) and type(AT.db)=="table" and AT.db.enabled~=false
+                     and (AT.db.smartBuffEnabled==true or poison.enabled()) then AT.RefreshSmartBuff() end
+             end
+@@ -1807,112 +1734,60 @@
+ -- Native macro writes can synchronously dispatch a refresh. Coalesce
+ -- those requests until the edit/readback finishes; a nested attempt must
+ -- never rely on the pre-edit cache or enter another native edit recursively.
+-function poison.retireMacro()
++local function retireBuffAction()
+     local owner,profile=AT.char,AT.db
+     syncedBody=nil;nextAction=nil
+-    poison.macroWriting=true;poison.macroPending=nil
++    publication.busy=true;publication.pending=nil
+     local ok,synced=pcall(function()
+         if call(InCombatLockdown)~=false then return false end
+         if clicker then clearReminderClick(clicker) end
+         if call(InCombatLockdown)~=false or type(AT.SyncSmartBuffAction)~="function" then return false end
+         return AT.SyncSmartBuffAction(idleMacro,false)
+     end)
+-    poison.macroWriting=nil;poison.macroPending=nil
++    publication.busy=nil;publication.pending=nil
+     if ok and synced and owner==AT.char and profile==AT.db then syncedBody=idleMacro end
+     if not poison.ownerPresent() then
+-        -- Preview positioning needs the missing settings owner. Retire
+-        -- only ordinary pixels here; do not save a drag under another
+-        -- character or profile.
+-        preview=nil;poison.preview=nil;poison.orphaned=true
+-        poison.orphanLocked=call(InCombatLockdown)~=false
++        preview=nil;publication.orphaned=true
++        publication.orphanLocked=call(InCombatLockdown)~=false
+         local now=call(GetTime)
+-        poison.orphanRetryAt=poison.number(now) and now+2 or nil
++        publication.orphanRetryAt=poison.number(now) and now+2 or nil
+         if overlay and overlay.isMoving then overlay:StopMovingOrSizing();overlay.isMoving=nil end
+-        if poison.frame and poison.frame.moving then poison.frame:StopMovingOrSizing();poison.frame.moving=nil end
+-    end
+-    draw(nil);poison.draw(nil,nil,false)
+-end
+-function poison.reconcilePublication()
+-    -- A nested refresh cannot publish or disarm without its owner.
+-    -- Retire the in-flight action instead of accepting an early return.
+-    if poison.ownerPresent() and not poison.macroReconciling and call(InCombatLockdown)==false then
+-        poison.macroReconciling=true
+-        local ok=pcall(AT.RefreshSmartBuff)
+-        poison.macroReconciling=nil
+-        if not ok then poison.retireMacro() end
+-    else poison.retireMacro() end
+-end
+-function poison.publishBody(action,enabled,debuff,class,snapshots,guard)
+-    if guard and not guard() then
+-        if clicker then clearReminderClick(clicker) end
+-        nextAction=nil;draw(nil);return idleMacro,false
+-    end
+-    local visual=action and poison.frame or overlay
+-    if visual and (not action or poison.iconReady(visual) and poison.labelReady(visual,action)) and (enabled or debuff) and nextAction and nextAction.unit and nextAction.id and not preview and not poison.preview and not clicker then
+-        clicker=createReminderClicker(visual)
+-    end
+-    updateReminderClick(nextAction)
+-    local command=body(nextAction,class,AT.db.enabled~=false,snapshots)
+-    if guard and not guard() then
+-        if clicker then clearReminderClick(clicker) end
+-        nextAction=nil;draw(nil);return idleMacro,false
+-    end
+-    if action and command==idleMacro then
+-        if clicker then clearReminderClick(clicker) end
+-        nextAction=nil
+-        return command,true
+-    end
+-    return command,false
+-end
+-function AT.RefreshSmartBuff()
+-    if poison.macroWriting then poison.macroPending=true;return end
++    end
++    draw(nil)
 +end
-+
-+-- An ordinary empty automatic rank is not an instruction to cancel its
-+-- still positively held, same native layered objective. Trim the last
-+-- serialized signed suffix only; no planner or world-route publication.
-+function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly)
-+    local t=p and p.atomicInk
-+    local snap=p and p.snapshot
-+    local path=snap and snap.path
-+    local ink=watchedSwitch.ink
-+    local function scope()
-+        return painted==p and p.atomicInk==t and snap==p.snapshot and currentPath==path
-+            and selectionSource=="nearby" and scopeQuest==quest and not(scopeWaypoint or scopeGuide or scopeTurnIn)
-+            and AT.char==t.character and AT.db==t.settings and AT.db.enabled~=false and AT.db.showQuestRoute~=false
-+            and frame==t.frame and Minimap==t.host and C_Map==t.maps and C_QuestLog==t.log and C_SuperTrack==t.stock
-+            and AT.GetWalkingNavigationID==t.nav and AT.GetCaveWorldReaders==t.reader and AT.NQTDB==t.atlas
-+            and routeFaction()==t.side and call(t.ownerLease)==true and call(t.nearbyUnmeasuredLease)==true
-+            and ordinary(GetMinimapShape) and rawequal(GetMinimapShape,t.headingShape)
-+            and (GetMinimapShape==nil and t.nearbyShape=="ROUND" or call(GetMinimapShape)==t.nearbyShape)
-+            and rawequal(GetPlayerFacing,t.facing) and rawequal(Minimap.GetWidth,t.headingWidth)
-+            and rawequal(Minimap.GetHeight,t.headingHeight) and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)
-+            and rawequal(C_CVar and C_CVar.GetCVarBool or GetCVarBool,t.rotationGetter)
-+            and rawequal(C_Minimap and C_Minimap.IsRotateMinimapIgnored,t.rotationIgnored)
-+            and watchedSwitch.ink.frozenProjection(p) and heldMinimapProjectionMatches(p,true)
++local function refreshBuffAction()
+     if not poison.ownerPresent() then
+-        -- A previously owned Smart Debuff action must not outlive loss
+-        -- of its character or settings, even without a nested edit.
+-        -- Failed/locked native cleanup remains retryable, never bypassed.
+-        if poison.owner or poison.profile or poison.orphaned then
++        if publication.owner or publication.profile or publication.orphaned then
+             local unlocked=call(InCombatLockdown)==false
+             local now=call(GetTime)
+-            local retry=unlocked and syncedBody~=idleMacro and (poison.orphanLocked
+-                or poison.number(now) and (not poison.orphanRetryAt or now>=poison.orphanRetryAt))
+-            if not poison.orphaned or retry then poison.retireMacro() end
++            local retry=unlocked and syncedBody~=idleMacro and (publication.orphanLocked
++                or poison.number(now) and (not publication.orphanRetryAt or now>=publication.orphanRetryAt))
++            if not publication.orphaned or retry then retireBuffAction() end
+         end
+         return
+     end
+-    if poison.orphaned then
+-        poison.orphaned=nil;poison.orphanLocked=nil;poison.orphanRetryAt=nil;syncedBody=nil
++    local owner,profile=AT.char,AT.db
++    if publication.orphaned or publication.owner~=owner or publication.profile~=profile then
++        publication.orphaned=nil;publication.orphanLocked=nil;publication.orphanRetryAt=nil;syncedBody=nil
++        publication.owner,publication.profile=owner,profile
+     end
+     local enabled=AT.db.enabled~=false and AT.db.smartBuffEnabled==true
+     local class=shortClass()
+-    local debuff=poison.enabled()
+-    local owner,profile=AT.char,AT.db
+-    if debuff and (poison.owner~=owner or poison.profile~=profile) then
+-        poison.owner,poison.profile=owner,profile;syncedBody=nil;poison.preview=nil
+-        if poison.frame and not poison.frame.moving then poison.position(poison.frame);poison.frame.size=nil end
+-    end
+     local hunter=AT.db.enabled~=false and class=="HUNTER"
+     local fighting=call(InCombatLockdown)~=false
+-    refreshBuffWatch(enabled or debuff,hunter,fighting and (syncedBody~=nil or clicker~=nil),debuff)
++    refreshBuffWatch(enabled or poison.enabled(),hunter,fighting and (syncedBody~=nil or clicker~=nil or poison.clicker~=nil),poison.enabled())
+     local snapshots={}
+-    local action,notice
+-    if debuff and not fighting then action,notice=poison.plan() end
+-    local normalContext=enabled and not action and (not debuff or poison.context())
++    -- Helpful planning is identical whether the separate poison alert is on or off.
+     local normalGuard,mapGuard
+-    if enabled and not action and debuff and not normalContext and not fighting then
+-        local proof=poison.buffFallbackProof()
++    local normalContext=enabled
++    if enabled and class=="DRUID"
++        and call(poison.field(C_Secrets,"HasSecretRestrictions"))~=false and not restrictionsClear() then
++        local proof=helpfulPolicy.mapProof()
+         if proof then
+-            normalGuard=function()return poison.buffFallbackProof(proof)~=nil end
+-            normalContext=true
+-        else
+-            local mapProof=poison.mapBuffProof()
+-            if mapProof then
+-                mapGuard=poison.mapBuffGuard(mapProof)
+-                normalGuard=mapGuard
+-                normalContext=true
+-            end
+-        end
+-    end
+-    local plan=enabled and not action and normalContext and makePlan(class,snapshots,normalGuard,mapGuard) or nil
++            mapGuard=helpfulPolicy.mapGuard(proof);normalGuard=mapGuard
++        else normalContext=false end
 +    end
-+    if not (t and snap and path and path.caveLayered==true and t.quest==quest and t.source=="nearby"
-+        and snap.quest==quest and p.status=="routed" and type(t.layeredNearbyGap)=="function"
-+        and not (p.bodyX or p.cornerX or p.shortVisible or p.coldGround or exteriorWake)
-+        and scope()) then return false end
-+    local origin,seg,fraction=call(t.layeredNearbyGap,false)
-+    if not (origin and origin.map==p.map and frac(origin.x,origin.y) and finite(seg) and finite(fraction)
-+        and scope()) then return false end
-+    if checkOnly then return true end
-+    local function current(commit)
-+        if not scope() then return false end
-+        local a,b,c=call(t.layeredNearbyGap,commit,seg,fraction)
-+        return a and a.map==origin.map and a.x==origin.x and a.y==origin.y and b==seg and c==fraction
-+            and painted==p and currentPath==path
++    local plan=normalContext and makePlan(class,snapshots,normalGuard,mapGuard) or nil
+     if mapGuard and plan and plan[1] then
+         local planned=plan[1]
+         normalGuard=function()return mapGuard(planned.unit) end
+@@ -1920,73 +1795,89 @@
+     if normalGuard and not normalGuard() then plan=nil end
+     local melee=enabled and class=="HUNTER" and hunterMeleeReminder(snapshots)
+     if melee then plan={melee} end
+-    nextAction=action or plan and plan[1]
++    nextAction=plan and plan[1]
+     if not overlay and (preview or plan and plan[1]) and createOverlay then
+         local ok,created=pcall(createOverlay)
+         if ok and ordinary(created) and created then overlay=created end
+     end
+     draw(plan)
+-    if fighting then poison.draw(notice,action,false);return end
+-    poison.prepare(notice)
+-    local command,invalid
+-    -- Keep the transaction guard until an ordinary replacement of the
+-    -- previously owned poison macro has actually been acknowledged.
+-    local guarded=debuff or action or poison.macroReconciling or poison.owner~=nil or poison.profile~=nil
+-    if guarded then
+-        -- Secure attribute publication also dispatches synchronous native
+-        -- callbacks. Reconcile their latest state before writing any macro.
+-        poison.macroWriting=true;poison.macroPending=nil
+-        local ok
+-        ok,command,invalid=pcall(poison.publishBody,action,enabled,debuff,class,snapshots,normalGuard)
+-        local pending=poison.macroPending
+-        poison.macroWriting=nil;poison.macroPending=nil
+-        if not ok then poison.retireMacro();return end
+-        if pending then poison.reconcilePublication();return end
+-    else command,invalid=poison.publishBody(action,enabled,debuff,class,snapshots,normalGuard) end
+-    if invalid then notice=nil end
++    if fighting then return end
++    if owner~=AT.char or profile~=AT.db then return retireBuffAction() end
++    if overlay and enabled and nextAction and nextAction.unit and nextAction.id and not preview and not clicker then
++        clicker=createReminderClicker(overlay,false)
 +    end
-+    local last=p.layeredOwnerGapState
-+    if not (last and last.x==origin.x and last.y==origin.y and last.seg==seg and last.fraction==fraction) then
-+        local rotating=rotateEnabled()
-+        if not ordinary(rotating) or type(rotating)~="boolean" or rotating~=p.minimapRotating then return false end
-+        local facing=rotating and call(GetPlayerFacing) or 0
-+        if not finite(facing) then return false end
-+        local w,h=routeMapSize(p.map)
-+        if not(finite(w) and w>0 and finite(h) and h>0 and current()) then return false end
-+        local d={quest=quest,path=path,selected=snap.selected,origin=origin,w=w,h=h,
-+            cosine=math.cos(facing),sine=math.sin(facing),rotating=rotating,minimapProjection=true,rawPlayerChart=p.map}
-+        ink.begin()
-+        local ok,count=pcall(paintMinimap,d,p.minimapScale,p.xLimit,p.yLimit,seg,fraction,p.minimapMask)
-+        local done,committed
-+        if ok and (not finite(count) or count<=0) then ink.abort();return false end
-+        if ok then done,committed=pcall(ink.commit,count,current) end
-+        if not done or not committed then
-+            -- A refused replacement does not invalidate the previous
-+            -- signed suffix. Keep it only with a fresh exact current
-+            -- proof and successful rollback; retry on the normal pulse.
-+            if ink.retiring or not ink.abort() or not current() then return false end
-+        else
-+            if not current(true) then return false end
-+            p.layeredOwnerGapState={x=origin.x,y=origin.y,seg=seg,fraction=fraction}
-+        end
-+    elseif not current(true) then return false end
-+    p.turn,p.turnBasis=nil,nil
-+    clearTurnCue()
-+    watchedSwitch.frozenInk=true
-+    mapRoute,travelDetail,routeStatus=nil,nil,p.status
-     return true
++    updateReminderClick(clicker,nextAction,false)
++    if publication.pending then return end
++    if normalGuard and not normalGuard() then
++        if clicker then clearReminderClick(clicker) end
++        nextAction=nil;draw(nil)
++    end
++    local command=body(nextAction,class,AT.db.enabled~=false,snapshots)
+     if AT.SyncSmartBuffAction and syncedBody~=command then
+-        if guarded then
+-            -- A native edit invalidates our old body receipt immediately.
+-            -- During edit and the post-edit target receipt, nested refreshes
+-            -- record demand only. They cannot read auras or write macros.
+-            syncedBody=nil;poison.macroWriting=true;poison.macroPending=nil
+-            local ok,synced=pcall(AT.SyncSmartBuffAction,command,false)
+-            local checked,current=true,true
+-            if action and command~=idleMacro then checked,current=pcall(poison.confirm,action)
+-            elseif normalGuard and command~=idleMacro then checked,current=pcall(normalGuard) end
+-            local pending=poison.macroPending
+-            poison.macroWriting=nil;poison.macroPending=nil
+-            if ok and synced and owner==AT.char and profile==AT.db then syncedBody=command end
+-            if pending then
+-                -- One replacement pass per edit. A callback that changes
+-                -- the plan again while replacing it retires to idle.
+-                poison.reconcilePublication()
+-                return
+-            end
+-            if not checked or not current or owner~=AT.char or profile~=AT.db then
+-                poison.retireMacro()
+-                return
+-            end
+-        elseif AT.SyncSmartBuffAction(command,false) then syncedBody=command end
+-    end
+-    if debuff and (owner~=AT.char or profile~=AT.db) then
+-        syncedBody=nil;notice=nil;nextAction=nil;action=nil
+-        if clicker and call(InCombatLockdown)==false then clearReminderClick(clicker) end
+-    end
+-    poison.draw(notice,action,action~=nil and clicker and clicker.bound==action and not poison.preview)
+-    -- Once the feature is disabled and the ordinary replacement has a
+-    -- confirmed body receipt, it no longer owns later Smart Buff cleanup.
+-    if not debuff and syncedBody==command and not (clicker and clicker.bound and clicker.bound.poison) then
+-        poison.owner=nil;poison.profile=nil
+-    end
++        syncedBody=nil
++        if AT.SyncSmartBuffAction(command,false) and owner==AT.char and profile==AT.db then syncedBody=command end
++        if owner~=AT.char or profile~=AT.db or normalGuard and command~=idleMacro and not normalGuard() then retireBuffAction() end
++    end
++end
++local function retireDebuff()
++    poison.interruptAlert()
++    if poison.clicker and call(InCombatLockdown)==false then clearReminderClick(poison.clicker) end
++end
++local function refreshDebuffAction()
++    if not poison.ownerPresent() or not poison.enabled() then
++        poison.preview=nil;poison.owner=nil;poison.profile=nil
++        if poison.frame and poison.frame.moving then poison.frame:StopMovingOrSizing();poison.frame.moving=nil end
++        retireDebuff();return
++    end
++    local owner,profile=AT.char,AT.db
++    if poison.owner~=owner or poison.profile~=profile then
++        poison.owner,poison.profile=owner,profile;poison.preview=nil
++        if poison.frame and poison.frame.moving then poison.frame:StopMovingOrSizing();poison.frame.moving=nil end
++        if poison.frame and call(InCombatLockdown)==false then poison.position(poison.frame);poison.frame.size=nil end
++        retireDebuff()
++    end
++    if call(InCombatLockdown)~=false then retireDebuff();return end
++    local action,notice=poison.plan()
++    if owner~=AT.char or profile~=AT.db or not poison.enabled() then retireDebuff();return end
++    local visual=poison.prepare(action and notice)
++    if action and visual and not poison.preview and poison.iconReady(visual) and poison.labelReady(visual,action) and not poison.clicker then
++        poison.clicker=createReminderClicker(visual,true)
++    end
++    updateReminderClick(poison.clicker,action,true)
++    local armed=action~=nil and poison.clicker and poison.clicker.bound==action and not poison.preview
++        and owner==AT.char and profile==AT.db and poison.confirm(action)
++    poison.draw(notice,action,armed)
++    if not poison.preview and (not armed or not poison.iconReady(visual) or not poison.labelReady(visual,action)) then retireDebuff() end
++end
++refreshBuffOnly=function()
++    -- Native secure or macro writes may synchronously dispatch refresh events.
++    -- Coalesce at most one retry. Poison callbacks cannot change the buff body.
++    if publication.busy then publication.pending=true;return end
++    publication.busy=true;publication.pending=nil
++    local ok=pcall(refreshBuffAction)
++    if ok and publication.pending then publication.pending=nil;ok=pcall(refreshBuffAction) end
++    local pending=publication.pending
++    publication.busy=nil;publication.pending=nil
++    if not ok or pending then retireBuffAction() end
++end
++function AT.RefreshSmartBuff()
++    refreshBuffOnly()
++    if publication.busy then return end
++    if poison.refreshing then poison.pending=true;return end
++    poison.refreshing=true;poison.pending=nil
++    local ready=pcall(refreshDebuffAction)
++    if ready and poison.pending then poison.pending=nil;ready=pcall(refreshDebuffAction) end
++    local again=poison.pending
++    poison.refreshing=nil;poison.pending=nil
++    if not ready or again then retireDebuff() end
  end
- 
-@@ -6341,6 +6417,7 @@
-     if navOK and quest==nil and origin==nil and oldPaint and oldPaint.atomicInk
-         and (oldSource=="nearby" or oldSource=="watched")
-         and oldPaint.atomicInk.quest==old and oldPaint.atomicInk.source==oldSource and call(oldPaint.atomicInk.ownerLease)==true then
-+        if oldSource=="nearby" and watchedSwitch.ink.layeredOwnerGap(oldPaint,old) then return end
-         if watchedSwitch.ink.holdBlankChart(oldPaint,old) then return end
-         retainedData=watchedSwitch.ink.blankChartData(oldPaint,old,true)
-         if retainedData then quest,origin=old,oldSource
+ function AT.PickupSmartBuffMacro()
+     if call(InCombatLockdown)~=false then return false,"Leave combat before setting up Smart Buff." end
+     if not AT.db or AT.db.enabled==false then return false,"Enable NQT first." end
+-    if shortClass()~="HUNTER" and AT.db.smartBuffEnabled~=true and not poison.enabled() then return false,"Enable Smart Buff in Classes first." end
++    if shortClass()~="HUNTER" and AT.db.smartBuffEnabled~=true then return false,"Enable Smart Buff in Classes first." end
+     if shortClass()=="ROGUE" then return false,"Rogue poison reminders do not apply or choose poisons for you." end
+     if not plans[shortClass()] then return false,"No supported buff spells for this class." end
+-    AT.RefreshSmartBuff()
++    refreshBuffOnly()
+     if AT.SyncSmartBuffAction then return AT.SyncSmartBuffAction(body(nextAction,shortClass(),true),true) end
+     return false,"WoW's macro editor is unavailable."
+ end
+@@ -2131,7 +2022,7 @@
+     watcher=CreateFrame("Frame")
+     watcherHandler=function(_,event,unit,_,spellID)
+         if not poison.ownerPresent() then
+-            if poison.owner or poison.profile or poison.orphaned then AT.RefreshSmartBuff() end
++            if publication.owner or publication.profile or publication.orphaned or poison.owner then AT.RefreshSmartBuff() end
+             return
+         end
+         local debuff=poison.enabled()
+@@ -2155,7 +2046,7 @@
+         if debuff then
+             if event=="UNIT_POWER_UPDATE" and unit~="player" then return end
+             if event=="ADDON_RESTRICTION_STATE_CHANGED" then poison.interruptAlert() end
+-            if event=="PLAYER_REGEN_DISABLED" or event=="UNIT_CONNECTION" or event=="UNIT_AURA" and (nextAction and nextAction.poison and nextAction.unit==unit or poison.lastNotice and poison.lastNotice.unit==unit) then
++            if event=="PLAYER_REGEN_DISABLED" or event=="UNIT_CONNECTION" or event=="UNIT_AURA" and (poison.clicker and poison.clicker.bound and poison.clicker.bound.unit==unit or poison.lastNotice and poison.lastNotice.unit==unit) then
+                 AT.RefreshSmartBuff();return
+             end
+         end
