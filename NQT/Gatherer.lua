@@ -300,7 +300,7 @@ end
 local function learnedLine(id)
     -- Distinguish an ordinary missing skill row from an explicit,
     -- incomplete/contradictory or withheld result. Only the first can
-    -- independently be recovered from positively known tracking spells.
+    -- independently be recovered from tracking spells or the primary book.
     if not ordinary(C_SkillInfo) then return false,"blocked" end
     if C_SkillInfo==nil then return false,"absent" end
     if type(C_SkillInfo)~="table" then return false,"blocked" end
@@ -323,9 +323,12 @@ local function knownGatheringSpell(ids)
     -- Use only the explicit player spellbook, never auras, pet spells,
     -- castability, names, or ambiguous legacy knowledge.
     local book=C_SpellBook
-    if not ordinary(book) or type(book)~="table" then return false,"unknown" end
+    if not ordinary(book) or book~=nil and type(book)~="table" then return false,"blocked" end
+    if book==nil then return false,"unknown" end
     local got,fn,bank=pcall(function()return book.IsSpellKnown,Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player end)
-    if not got or not ordinary(fn) or type(fn)~="function" or not ordinary(bank) or type(bank)~="number" or bank<0 or bank%1~=0 then return false,"unknown" end
+    if not got or not ordinary(fn) or not ordinary(bank) then return false,"blocked" end
+    if fn==nil or bank==nil then return false,"unknown" end
+    if type(fn)~="function" or type(bank)~="number" or bank<0 or bank%1~=0 then return false,"blocked" end
     for i=3,4 do
         local ok,known=pcall(fn,ids[i],bank)
         if not ok or not ordinary(known) or type(known)~="boolean" then return false,"blocked" end
@@ -333,16 +336,46 @@ local function knownGatheringSpell(ids)
     end
     return false,"unknown"
 end
+-- Forever's profession book exposes two primary indices. An index or
+-- localized title alone says nothing about the learned skill. Read both
+-- slots once per fallback refresh and confirm the mapping is still current.
+local function primaryLine(info,index)
+    if index==nil then return end
+    local ok,_,_,rank,cap,_,_,line=pcall(info,index)
+    if not ok or not ordinary(line) or not ordinary(rank) or not ordinary(cap) then return end
+    if type(line)=="number" and type(rank)=="number" and rank>=1 and rank<=1000 and rank%1==0
+        and type(cap)=="number" and cap>=rank and cap<=1000 and cap%1==0 then return line end
+end
+local function primaryLines()
+    local list,info=GetProfessions,GetProfessionInfo
+    if not ordinary(list) or type(list)~="function" or not ordinary(info) or type(info)~="function" then return end
+    local ok,a,b=pcall(list)
+    if not ok or not ordinary(a) or not ordinary(b) or rawequal(a,b)
+        or a~=nil and (type(a)~="number" or a<=0 or a%1~=0)
+        or b~=nil and (type(b)~="number" or b<=0 or b%1~=0) then return end
+    local first,second=primaryLine(info,a),primaryLine(info,b)
+    if not first and not second then return end
+    local current,x,y=pcall(list)
+    if current and ordinary(x) and ordinary(y) and a==x and b==y
+        and ordinary(GetProfessions) and rawequal(list,GetProfessions)
+        and ordinary(GetProfessionInfo) and rawequal(info,GetProfessionInfo) then return first,second end
+end
 local function refreshProfessions()
+    local checked,first,second
     for kind,ids in pairs(gatheringLines) do
         -- Either exact positive native skill row remains authoritative.
-        -- The tracking-spell fallback applies only when BOTH native
+        -- The independent fallbacks apply only when BOTH native
         -- rows are ordinarily absent, not a declined or negative row.
         local yes,evidence=learnedLine(ids[1])
         if not yes then
             local child,childEvidence=learnedLine(ids[2])
             if child then yes,evidence=true,childEvidence
-            elseif evidence=="absent" and childEvidence=="absent" then yes,evidence=knownGatheringSpell(ids)
+            elseif evidence=="absent" and childEvidence=="absent" then
+                yes,evidence=knownGatheringSpell(ids)
+                if not yes and evidence=="unknown" then
+                    if not checked then first,second=primaryLines();checked=true end
+                    if first==ids[1] or second==ids[1] then yes,evidence=true,"profession-book" end
+                end
             else evidence="blocked" end
         end
         learnedGathering[kind]=yes
