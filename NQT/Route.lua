@@ -2260,6 +2260,34 @@ function watchedSwitch.ink.bankCurrent()
     local ink=watchedSwitch.ink
     return frame==ink.host and lines==ink.ownerPool and ink.plan~=nil and not ink.retiring
 end
+-- A replacement job can publish fresh tables for the exact same dry walk.
+-- Compare the ordered geometry once, only after the ordinary retained-owner
+-- admission. This is a stroke reuse hint, never path or distance authority.
+function watchedSwitch.ink.continuation(p,d)
+    local ink=watchedSwitch.ink
+    local old=p and p.snapshot
+    local a,b=old and old.path,d.path
+    if not (a and b and a~=b and p==ink.committed and a==ink.livePath
+        and p.atomicInk and p.atomicInk.source==selectionSource and old.quest==d.quest
+        and old.selected and d.selected and old.selected.map==d.selected.map
+        and old.selected.x==d.selected.x and old.selected.y==d.selected.y
+        and p.map==d.origin.map and p.map==d.selected.map
+        and a.current71542Graph and b.current71542Graph and not (a.caveLayered or b.caveLayered)
+        and a.roadAware==false and b.roadAware==false and a.navVersion==b.navVersion
+        and not (d.atomicPending or d.displayOnly or d.blankXY or d.blankChart or d.markerGap)
+        and type(p.atomicInk.displayLease)=="function"
+        and ink.bankCurrent() and ink.plan.routePath==b) then return end
+    local prior,nextPoints=a.waypoints,b.waypoints
+    if not (prior and nextPoints and #nextPoints>=2 and #nextPoints<=512) then return end
+    local skipped=#prior-#nextPoints
+    if skipped<0 or skipped>(p.minimapSegment or old.segment or 1) then return end
+    for i=1,#nextPoints do
+        local x,y=prior[i+skipped],nextPoints[i]
+        if not x or not y or x.map~=p.map or y.map~=x.map or not frac(x.x,x.y)
+            or x.x~=y.x or x.y~=y.y then return end
+    end
+    return a,skipped
+end
 function watchedSwitch.ink.begin(path)
     local ink=watchedSwitch.ink
     if ink.host~=frame or ink.ownerPool~=lines then
@@ -2270,7 +2298,7 @@ function watchedSwitch.ink.begin(path)
     -- in-flight plans. An immediate retry owns the original plan.
     local plan=ink.idlePlan or {}
     plan.batch=(plan.batch or 0)+1
-    plan.routePath=path
+    plan.routePath,plan.previous=path,nil
     -- While the minimap itself is hidden the exact local bank can still
     -- track motion. Do not swap every segment merely because the ancestor
     -- hides it. Nil/denied visibility is never a hidden-host receipt.
@@ -2396,7 +2424,7 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
     if not plan then return true end
     plan.refused=nil
     if not finite(count) or count<=0 or count>minimapScanBudget*2+2 then ink.abort();return false end
-    local flexible=plan.routePath and ink.livePath==plan.routePath and (ink.visibleHost or ink.hiddenParent)
+    local flexible=plan.routePath and (ink.livePath==plan.routePath or plan.previous and ink.livePath==plan.previous) and (ink.visibleHost or ink.hiddenParent)
         and not ink.sliding and ink.bankCurrent()
     local motion=false
     -- Delay replacement bookkeeping until a slot really differs.
@@ -3716,6 +3744,15 @@ local function walk(d, scale, xLimit, yLimit, mask)
     if d.path ~= currentPath then
         local sameGeometry=currentPath and d.path.caveLayered and currentPath.caveLayered
             and currentPath.waypoints==d.path.waypoints
+        if d.continues and finite(cursor) and d.continues==currentPath and currentProjectionMap==d.origin.map then
+            -- Keep the cursor on the same physical edge. Reproject from
+            -- the newly approved vertices; no cross-job pixel cache.
+            cursor=math.max(1,cursor-d.skipped)
+            if trimSegment and trimSegment>d.skipped then trimSegment=trimSegment-d.skipped
+            else trimSegment,trimFraction=nil,nil end
+            projected,measure,projectionWaitAt,worldRetread={},nil,nil,nil
+            sameGeometry=true
+        end
         currentPath=d.path
         if not sameGeometry then cursor,currentProjectionMap=1,nil;worldRetread=nil;trimSegment,trimFraction=nil,nil end
     end
@@ -4747,6 +4784,7 @@ function watchedSwitch.ink.capture(p,d)
     t.headingWidth=Minimap.GetWidth
     t.headingHeight=Minimap.GetHeight
     t.headingRadius=C_Minimap and C_Minimap.GetViewRadius
+    t.pinMatch=AT.DoesPublishedWaypointMatch
     t.provider=AT.GetBundledWalkingAPI
     t.chartProvider=AT.GetRetainedDryChartInkAPI
     t.xyProvider=AT.GetRetainedDryWalkAPI
@@ -4861,6 +4899,24 @@ function watchedSwitch.ink.ownerNow(t,d)
     if not ok or not ordinary(q) or not ordinary(source) then return nil,nil,false end
     if q==nil and source==nil and watchedSwitch.ink.ownerLeaseCurrent(t,d) then return t.quest,t.source,true end
     return q,source,false
+end
+-- The same blank-UV proof used by a published native walk, now bound
+-- to the last display receipt while the solver has no publication.
+-- Never substitute an API after an exception or positive disagreement.
+function watchedSwitch.ink.pinUV(t,path,d,goal)
+    if not (t and t.source=="waypoint" and d.quest==-1 and d.atomicPending
+        and t.xyProvider and t.xyProvider==AT.GetRetainedDryWalkAPI and t.provider==AT.GetBundledWalkingAPI
+        and t.pinMatch==AT.DoesPublishedWaypointMatch and type(t.displayLease)=="function") then return false end
+    local saved=call(t.displayLease,path,-1,d.origin,goal)
+    if not saved then return false end
+    local ok,normal=pcall(t.provider,d.origin,false)
+    if not ok or not ordinary(normal) or normal~=nil then return false end
+    local api=call(t.xyProvider,d.origin)
+    if not ordinary(api) or not api or not rawequal(api,saved.api) then return false end
+    local version=call(api.NavVersion)
+    local read,xy=pcall(t.position,d.origin.map,"player")
+    return ordinary(version) and version==saved.nav and read and ordinary(xy) and xy==nil
+        and call(t.displayLease,path,-1,d.origin,goal)==saved
 end
 function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
     local t=p and p.atomicInk
@@ -5037,7 +5093,9 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
         end,d.ownerGap and function()return watchedSwitch.ink.ownerLeaseCurrent(t,d)end or nil,d.blankXY~=nil,d.markerGap~=nil,t.displayLease)
         chartInk=ordinary(chartInk) and chartInk==true and ordinary(chartOwner) and type(chartOwner)=="function"
     end
-    local displayOnly=not published and not chartGap and not d.blankXY and not dual and not chartInk
+    local pinUV=scopeWaypoint and not published and not chartGap and retainedXY and cleanBlank
+        and watchedSwitch.ink.pinUV(t,path,d,goal)
+    local displayOnly=pinUV or not published and not chartGap and not d.blankXY and not dual and not chartInk
         and type(t.displayLease)=="function" and call(AT.CheckPersistentDryDisplayInk,path,t.quest,d.origin,goal,t.displayLease)==true
     if not published and not replacement and not dual and not chartInk and not displayOnly then return watchedSwitch.diag.reject("atomic-publication-receipt") end
     if replacement then
@@ -5095,7 +5153,10 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
                             if not (receipt and (marker=="current" or d.markerGap==receipt and marker=="gap")
                                 and call(watchedSwitch.ink.objectiveRows,t.log,q,receipt.rows)==receipt.rows) then return watchedSwitch.diag.reject("atomic-display-marker-rows") end
                         end
-                        if call(AT.CheckPersistentDryDisplayInk,path,q,d.origin,goal,t.displayLease)~=true then return watchedSwitch.diag.reject("atomic-display-receipt") end
+                        if pinUV and not watchedSwitch.ink.pinUV(t,path,d,goal)
+                            or not pinUV and call(AT.CheckPersistentDryDisplayInk,path,q,d.origin,goal,t.displayLease)~=true then
+                            return watchedSwitch.diag.reject("atomic-display-receipt")
+                        end
                         local body2,a,b,c,e=pcall(t.body,"player")
                         local q3,s3=watchedSwitch.ink.ownerNow(t,d)
                         if not (body2 and finite(a) and finite(b) and finite(c) and finite(e) and a==x and b==y and c==z and e==w
@@ -5103,7 +5164,12 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
                             and scopeQuest==q and selectionSource==source and AT.char==t.character and AT.db==t.settings
                             and C_Map==t.maps and AT.NQTDB==t.atlas and AT.GetCaveWorldReaders==t.reader
                             and t.atlas.Current71542Worlds[w]==t.terrain) then return watchedSwitch.diag.reject("atomic-display-late-body") end
-                        d.displayLease=t.displayLease;d.displayOnly=true
+                        -- This proof belongs to the old pixels only. Do not
+                        -- stamp a newly published path with the old lease or
+                        -- exempt it from its own final provider validation.
+                        if not d.path or d.path==path then
+                            d.displayLease=t.displayLease;d.displayOnly=true
+                        end
                         return true
                     end
                     if ownerGap and not replacement and not dual then
@@ -5681,6 +5747,7 @@ function AT.IsCommittedWalkPaintCurrent(path)
     local ink=watchedSwitch.ink
     local p=ink.committed
     if not (p and p.snapshot.path==path and p.atomicInk and not ink.retiring and not ink.plan) then return false end
+    if p.atomicInk.source=="waypoint" and not rawequal(p.atomicInk.pinMatch,AT.DoesPublishedWaypointMatch) then return false end
     local ok,q,kind=pcall(p.atomicInk.nav)
     if not ok or not ordinary(q) or not ordinary(kind) then return false end
     return ink.dryCommittedPaint(p,p.snapshot.quest,true,q==nil and kind==nil)==true
@@ -7242,6 +7309,9 @@ local function draw(diagnostic)
     -- A provider can repeat the accepted path for several polls after its native
     -- objective disappears. That is display authority only, never a fresh target.
     if d.path and atomic.nativeGap(d,quest) then return end
+    if scopeWaypoint and d.path and (d.blankChart or d.blankXY) and oldPaint and oldPaint==atomic.committed
+        and d.path==oldPaint.snapshot.path and call(AT.DoesPublishedWaypointMatch,d.path,nil,d.origin.map)==false
+        and atomic.dryCommittedPaint(oldPaint,quest,false,false) then return end
     if not d.path and (d.reason=="planning" or d.reason=="loading" or d.reason=="objective_missing"
         or d.reason=="unreachable" or d.reason=="offmesh" or d.reason=="budget" or d.reason=="provider_missing" or d.reason=="replan") and oldPaint then
         d.atomicPending=true
@@ -7252,6 +7322,11 @@ local function draw(diagnostic)
             d.markerGap=ink.markerReceipt
         end
         if (d.reason~="objective_missing" or d.markerGap) and atomic.current(oldPaint,d,false) then
+            -- The solver has no publication. Reproject the already certified
+            -- display under its own lease without issuing travel metrics or
+            -- overwriting the last committed snapshot with a pending job.
+            if d.displayOnly and oldPaint==atomic.committed
+                and atomic.dryCommittedPaint(oldPaint,quest,false,false) then return end
             d.path,d.selected=oldPaint.snapshot.path,oldPaint.snapshot.selected
             if ink and ink.displayLease then d.displayLease=ink.displayLease end
         else
@@ -7370,7 +7445,13 @@ local function draw(diagnostic)
         committedReplacement=atomic.committedReplacement(d,minimapScale,xLimit,yLimit,minimapMask,defaultRound)
         if committedReplacement then retain=true end
     end
-    if retain then atomic.begin(d.path)
+    if retain then
+        atomic.begin(d.path)
+        if not (fixedLift or detour) and oldPaint and oldPaint.snapshot.path~=d.path then
+            local previous,skipped=atomic.continuation(oldPaint,d)
+            atomic.plan.previous=previous
+            d.continues,d.skipped=previous,skipped
+        end
     elseif correction and frame and call(frame.IsShown,frame)==true and oldPaint.snapshot.path~=d.path then
         local oldPath,oldGoal=oldPaint.snapshot.path,oldPaint.snapshot.selected
         -- Retire a replaced owner or known stale provider immediately.
@@ -7565,6 +7646,7 @@ local function draw(diagnostic)
         clearLines(count+1)
         if not atomic.chartRoundoff or call(frame.IsShown,frame)~=true then frame:Show() end
     end
+    if d.continues and mapRoute and mapRoute.path==d.path then mapRoute.previousInkPath=d.continues end
     atomic.capture(painted,d)
     atomic.recordCommitted(painted)
     watchedSwitch.diag.show(count,d.path,"full",d.origin.map,d.selected,now)

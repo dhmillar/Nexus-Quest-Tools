@@ -609,6 +609,20 @@ end
 -- Only sample during a dry-graph handoff, never on an unchanged
 -- contour or an ordinary leading trim. The walking owner remains
 -- responsible for certifying the path and segment.
+-- A cooperative replan can release Walking's publication one render
+-- before the replacement exists. Only the retained local native-pin bank
+-- may bridge that interval. Never use this to bless a new goal or path.
+function stockChartInk.pinMatch(snapshot,owner,raw)
+    local path=snapshot.path
+    local match=call(AT.DoesPublishedWaypointMatch,path,owner,raw)
+    if match==nil and type(snapshot.metricWitness)=="function" and path.current71542Graph then return false end
+    if match~=false or type(snapshot.metricWitness)~="function" or owner~=nil or not finite(raw) or path.current71542Graph~=true
+        or path.caveLayered or not lines or lines.revoked or lines.walkPath~=path
+        or lines.canvasHost~=canvas or not snapshot.selected or snapshot.selected.map~=raw then return match end
+    return call(AT.IsCommittedWalkPaintCurrent,path)==true and lines and not lines.revoked
+        and lines.walkPath==path or false
+end
+
 function stockChartInk.guardBody(path)
     if not path.current71542Graph or lines.guard then return end
     local x,y,z,w=call(UnitPosition,"player")
@@ -734,7 +748,7 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
             stockChartInk.guardBody(path)
             -- The accepted world path is stationary. Defer movement of
             -- its leading point until all chart and owner checks pass.
-            if i==1 and lines.walkPath==path and lines.canvasHost==canvas and lines.chartW==w and lines.chartH==h
+            if i==1 and (lines.walkPath==path or lines.continues==path) and lines.canvasHost==canvas and lines.chartW==w and lines.chartH==h
                 and region.nqtStyle==style and region.nqtScale==artScale and region.nqtEndX==c and region.nqtEndY==d
                 and (a~=c or b~=d) and lines.visibleHost and not lines.sliding
                 and stockChartInk.movable(region,overlay) and stockChartInk.movable(region.autoTrackGlow,overlay) then
@@ -4472,7 +4486,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         -- same resolved destination before reusing its geometry.
         local selected=snapshot.selected
         local current,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
-        local match=layered and call(AT.IsCavePathCurrent,snapshot.path) or call(AT.DoesPublishedWaypointMatch,snapshot.path,openOwner,rawChart)
+        local match=layered and call(AT.IsCavePathCurrent,snapshot.path) or stockChartInk.pinMatch(snapshot,openOwner,rawChart)
         if pad and match==true and clean(current) and type(current)=="table"
             and call(AT.IsActiveTownServiceWaypoint,current)==true then
             pad.town=call(captureControllerTownWalk,pad,snapshot.path,current,rawChart,openOwner)
@@ -4720,6 +4734,11 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     end
     stockChartInk.anchorCaption(w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
     local used,x,y,text=0
+    -- Only the immediately preceding verified bank can be remapped.
+    -- Reproject normally and require the same canvas and exact end vertex.
+    lines.continues=walk and snapshot.previousInkPath and snapshot.previousInkPath==lines.walkPath
+        and lines.chart==id and lines.mapHost==map and lines.canvasHost==canvas
+        and lines.chartW==w and lines.chartH==h and snapshot.path or nil
     lines.visibleHost=call(overlay.IsVisible,overlay)==true
     lines.revoked,lines.revealed,lines.guard=nil,nil,nil
     lines.leading=nil
@@ -5479,7 +5498,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             if waypoint then
                 local current,owner,raw=call(AT.GetSelectedUserWaypoint)
                 if not (directStockPin and owner==nil and sameTravelPoint(current,snapshot.selected)
-                    and raw==directStockPin.map and call(AT.DoesPublishedWaypointMatch,snapshot.path,owner,raw)==true) then
+                    and raw==directStockPin.map and stockChartInk.pinMatch(snapshot,owner,raw)==true) then
                     suspendWorldProjection("world-map waypoint changed")
                     return
                 end
@@ -5557,7 +5576,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             if not (clean(o) and o==nil and finite(raw) and raw==directStockPin.map
                 and sameTravelPoint(p,snapshot.selected)
                 and (layered and call(AT.IsCavePathCurrent,snapshot.path)==true
-                    or not layered and call(AT.DoesPublishedWaypointMatch,snapshot.path,o,raw)==true)) then
+                    or not layered and stockChartInk.pinMatch(snapshot,o,raw)==true)) then
                 suspendWorldProjection("waypoint changed during stroke handoff")
                 return
             end
@@ -5580,7 +5599,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         local glow,x,y=r.autoTrackGlow,lines.leadX,lines.leadY
         local function current()
             return lines==pool and not pool.revoked and pool.leading==r and pool[1]==r
-                and pool.canvasHost==canvas and pool.walkPath==snapshot.path
+                and pool.canvasHost==canvas and (pool.walkPath==snapshot.path or pool.continues==snapshot.path)
         end
         if current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
             pool.sliding=true
