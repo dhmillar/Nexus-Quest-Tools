@@ -4104,7 +4104,8 @@ function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld,readyWi
     if not (saved and saved.path==path and path.current71542Graph==true and saved.quest==quest
         and saved.map==from.map and saved.road==false and saved.api and saved.nav==path.navVersion
         and (saved.faction==1 or saved.faction==2)) then return false end
-    local api=safe(AT.GetBundledWalkingAPI,from,false)
+    local positionMaps=C_Map
+    local api,_,missingReader=safe(AT.GetBundledWalkingAPI,from,false,nil,nil,nil,nil,true)
     if clean(api) and api==nil and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
         or path.nearbyApproach or path.genericApproach or path.gromgolApproach or path.freewindApproach
         or path.continentProjectionCarrier or path.verifiedDryFeeder) then
@@ -4136,8 +4137,19 @@ function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld,readyWi
                 and m==target.map and x==target.x and y==target.y and u==x and v==y
         end
         if ownerCurrent() then
-            api=safe(AT.GetRetainedDryWalkAPI,from)
-            if not ownerCurrent() then api=nil end
+            local retained=AT.GetRetainedDryWalkAPI
+            local receipt
+            api,receipt=safe(retained,from)
+            if not ownerCurrent() then api=nil
+            elseif clean(receipt) and receipt=="position-restored" and clean(api) and api==nil
+                and clean(missingReader) and type(missingReader)=="function"
+                and clean(positionMaps) and positionMaps and rawequal(positionMaps,C_Map)
+                and rawequal(missingReader,positionMaps.GetPlayerMapPosition)
+                and not remoteGoal and not readyWitness and not saved.remoteChart
+                and rawequal(retained,AT.GetRetainedDryWalkAPI) and walkingFaction(saved.api)==saved.faction
+                and lastPublished==saved and nativePinPlacementRevision==epoch then
+                return false,receipt
+            end
         end
     end
     if not clean(api) or not rawequal(api,saved.api) then return false end

@@ -1868,6 +1868,16 @@ do
     end
     -- Ready and objective credit can arrive in the same scan. Include
     -- every proven last-row transition, folding Ready into the last notice.
+    local function finalMessage(qid,state,last,lastIndex)
+        local detail="Quest complete!"
+        if last then
+            local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
+            detail=clip(last.label..amount,125).." - "..detail
+        end
+        local entry=announceCompletion(qid,state,detail,true)
+        entry.index,entry.credit=lastIndex,last
+        return entry
+    end
     local function announceFinal(qid,state,held)
         local ok,rows
         if eq(held,true) and next(state.rows) then ok,rows=pcall(Q.GetQuestObjectives,qid) end
@@ -1884,13 +1894,7 @@ do
                 end
             end
         end
-        local detail="Quest complete!"
-        if last then
-            local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
-            detail=clip(last.label..amount,125).." - "..detail
-        end
-        local entry=announceCompletion(qid,state,detail,true)
-        entry.index,entry.credit=lastIndex,last
+        local entry=finalMessage(qid,state,last,lastIndex)
         if ok and ordinary(rows) and rows==nil and not state.inertProof and not accepting[qid]
             and type(rosterKey)=="string" and sessionProof and (sendPending or queue[1]~=entry or sendBlocked) then
             local at=call(GetTime)
@@ -2293,7 +2297,10 @@ do
                 if receipts and complete==false and count>=0 and count<=total and label and not state.completed then
                     receipts[i]=rows[i]
                 end
-                if rows[i] then rows[i].observedCount=count end
+                if rows[i] then
+                    rows[i].observedCount=count
+                    rows[i].heldSample=eq(held,true) and complete~=nil
+                end
             end
         end
         if earlyRows and changed then state.metadataWoken=nil end
@@ -2421,6 +2428,61 @@ do
     -- baseline, but let the original pacing timer finish exact unsent
     -- objective credits if the new held log confirms them independently.
     local transfer
+    -- A short same-party loading transition can supersede an untracked
+    -- log wake before its scan runs. Reconcile only exact held row changes
+    -- against the new silent baseline. Never carry a timer or an old send.
+    local function pendingLogEntry(ticket)
+        local old,key,proof,quiet=prior,rosterKey,sessionProof,accepting
+        local settings,character=sessionSettings,sessionChar
+        local at=call(GetTime)
+        local function eligible()
+            return active and type(key)=="string" and rosterKey==key and sameProof(proof)
+                and partyChat() and rosterIdentity()==key and partyChat()
+                and rawequal(settings,AT.db) and rawequal(character,AT.char) and transfer==ticket
+        end
+        transfer=ticket
+        local keep=number(at) and number(ticket.started) and at>=ticket.started
+            and at-ticket.started<=ticket.delay and eligible() and scanPending==ticket
+        AT.RefreshRankQuestAnnouncements()
+        if not keep or not eligible() then return end
+        local fresh,entries,earned=prior,queue,{}
+        for q,state in pairs(fresh) do
+            local before=old[q]
+            if before and not quiet[q] and not before.inertProof and not before.completed
+                and before.readyKnown==false and next(before.rows) and not accepting[q] and not departed[q] then
+                local list
+                if state.completed then
+                    if not eligible() or fresh~=prior or entries~=queue then return end
+                    if eq(call(Q.IsOnQuest,q),true) and partyChat() and transfer==ticket then
+                        list=call(Q.GetQuestObjectives,q)
+                    end
+                end
+                local last
+                for i=1,32 do
+                    local a,r=before.rows[i],state.rows[i]
+                    if a and a.heldSample and a.completed==false and a.label and not a.inert
+                        and ((state.completed and finalCredit(a,field(list,i))) or
+                        (not state.completed and r and r.heldSample and r.completed and r.kind==a.kind
+                            and r.total==a.total and r.label==a.label)) then
+                        last={qid=q,state=state,row=r or a,index=i}
+                        earned[#earned+1]=last
+                    end
+                end
+                if last then
+                    if not eligible() or not eq(call(Q.IsOnQuest,q),true) then return end
+                    last.whole=state.completed
+                end
+            end
+        end
+        if not earned[1] or not eligible() or fresh~=prior or entries~=queue then return end
+        for _,item in ipairs(earned) do
+            if transfer~=ticket or fresh~=prior or entries~=queue then return end
+            local r=item.row
+            if item.whole then finalMessage(item.qid,item.state,r,item.index)
+            else objectiveCompleteMessage(item.qid,item.state,r.kind,r.total,r.label,item.index) end
+        end
+        if transfer==ticket and fresh==prior and entries==queue then sendNext() end
+    end
     local function enterWorld()
         local resume={}
         transfer=resume
@@ -2543,6 +2605,12 @@ do
             else resumed,paused=paused,nil end
         end
         if event=="QUEST_LOG_CRITERIA_UPDATE" and not eq(call(Q.IsOnQuest,a),true) then return end
+        if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false)
+            and scanPending and scanPending.logWake and not resumed and not queue[1] and not sendPending and not sendBlocked then
+            pendingLogEntry(scanPending)
+            transfer=nil
+            return
+        end
         if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false) and queue[1] and sendPending then
             enterWorld()
             transfer=nil
@@ -2734,7 +2802,9 @@ do
             observe(a,true,nil,true,nil,event~="QUEST_AUTOCOMPLETE")
             sendNext()
         end
+        local logWake=event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" or event=="BAG_UPDATE_DELAYED"
         if scanPending then
+            if logWake then scanPending.logWake=true end
             -- An exact criteria-only wake must not authorize unrelated
             -- progress. A normal own log update can promote it to the
             -- existing full-log transaction; other criteria coalesce.
@@ -2757,6 +2827,7 @@ do
             if now>=scanFallbackAt and now-scanFallbackAt<.2 then return end
         end
         local ticket=announcementTicket(.2)
+        ticket.logWake=logWake
         if event=="QUEST_LOG_CRITERIA_UPDATE" then ticket.criteria={[a]=true};ticket.criteriaCount=1 end
         local function scan()
             if not ticket.criteria then activeQuestScan(true);return end

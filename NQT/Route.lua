@@ -7438,9 +7438,10 @@ local function draw(diagnostic)
         published,publicationReason=call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)
     end
     if (not ordinary(published) or published~=true) and not ((d.replacementInk or d.displayOnly) and atomic.current(oldPaint,d,false)) then
-        -- A nil best map during the final version read is not permission
-        -- to publish. Revalidate only the exact committed path for display.
-        if ordinary(publicationReason) and publicationReason=="chart-gap" and oldPaint and oldPaint==atomic.committed
+        -- A missing chart or an exact pose returning mid-check cannot
+        -- publish a solve. Revalidate only the committed path for display.
+        if ordinary(publicationReason) and (publicationReason=="chart-gap" or publicationReason=="position-restored")
+            and oldPaint and oldPaint==atomic.committed
             and oldPaint.snapshot and oldPaint.snapshot.path==d.path and currentPath==d.path
             and oldPaint.atomicInk then
             local t=oldPaint.atomicInk

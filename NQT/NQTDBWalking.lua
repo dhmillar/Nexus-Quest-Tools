@@ -547,7 +547,7 @@ local function q1Origin(D,p,check,measuredOnly)
  end
 end
 
-local function transform(D,point,checkHeight,asOrigin,retainedBlank)
+local function transform(D,point,checkHeight,asOrigin,retainedBlank,checkPosition)
     local world,x,y=project(point)
     if not D or world~=D.world then return end
     local X,Y=floor(x/TILE*D.cells-D.tx*D.cells),floor(y/TILE*D.cells-D.ty*D.cells)
@@ -595,11 +595,16 @@ local function transform(D,point,checkHeight,asOrigin,retainedBlank)
             if finite(pz) and pz~=0 and abs(pz-z)>4 then return end
             local bodyDifference=finite(px) and finite(py) and (px~=0 or py~=0)
                 and (px-x)^2+(py-y)^2>.20^2
-            local pos,blankOK
-            if retainedBlank then
-                local ok,raw=pcall(maps.GetPlayerMapPosition,point.map,"player")
+            local pos,blankOK,blankReader
+            if retainedBlank or checkPosition then
+                blankReader=maps.GetPlayerMapPosition
+                local ok,raw=pcall(blankReader,point.map,"player")
                 local readable=ok and (not issecretvalue or not issecretvalue(raw))
                 blankOK=readable and raw==nil
+                if checkPosition and blankOK and rawMap==liveMap and point.map==liveMap
+                    and rawequal(maps,C_Map) and rawequal(blankReader,maps.GetPlayerMapPosition) then
+                    return nil,nil,nil,nil,nil,blankReader
+                end
                 if readable then pos=raw end
             else pos=call(maps.GetPlayerMapPosition,point.map,"player") end
             local u,v
@@ -681,13 +686,26 @@ local function transform(D,point,checkHeight,asOrigin,retainedBlank)
                 local ok,raw=pcall(reader,point.map,"player")
                 local chart=call(maps.GetBestMapForUnit,"player")
                 if ok and (not issecretvalue or not (issecretvalue(raw) or issecretvalue(falling) or issecretvalue(dead)))
-                    and raw==nil and falling==false and dead==false and finite(chart) and chart==point.map
+                    and rawequal(reader,blankReader) and falling==false and dead==false and finite(chart) and chart==point.map
                     and call(AT.IsRecoveredWaypointOriginGround,point,world,px,py,pz)==true
                     and rawequal(maps,C_Map) and rawequal(reader,maps.GetPlayerMapPosition)
                     and currentOnFoot() then
+                    -- The map can settle between the two blank checks.
+                    -- Report exact recovery only for display revalidation,
+                    -- never as a successful transform or new route proof.
+                    if raw~=nil then
+                        local gx,gy=call(function()return raw:GetXY()end)
+                        if not (finite(gx) and finite(gy) and gx==point.x and gy==point.y) then return end
+                    end
                     local a,b,c,d=call(UnitPosition,"player")
                     nativeMatch=finite(a) and finite(b) and finite(c) and finite(d)
                         and a==px and b==py and c==pz and d==pw
+                    if raw~=nil then
+                        if nativeMatch and rawequal(maps,C_Map) and rawequal(reader,maps.GetPlayerMapPosition) then
+                            return nil,nil,nil,nil,nil,"position-restored"
+                        end
+                        return
+                    end
                 end
             end
             if not nativeMatch then return end
@@ -15068,7 +15086,7 @@ function AT.SolveExplicit71427Waypoint(from,to,x,y,z,world,faction,active,callba
     end
 end
 
-function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefix)
+function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefix,checkPosition)
     local D,unverified=eligible(origin,diagnostic)
     if unverified then return nil,unverified end
     if origin and origin.surveyedNarrowOrigin then
@@ -15077,7 +15095,11 @@ function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefi
     end
     -- Layered targets remain invalid. An exact measured origin may use
     -- its dedicated connector only while the current floor is proved.
-    if D and transform(D,origin,not snapshot,true) then return api end
+    if D then
+        local x,_,_,_,_,receipt=transform(D,origin,not snapshot,true,nil,checkPosition)
+        if x then return api end
+        if checkPosition and type(receipt)=="function" then return nil,nil,receipt end
+    end
     if D and D.navigationBuild==71542 then return end
     if D and goal and (surveyedLeg(origin,goal,true,pinTarget,nil,nil,nil,origin and origin.map==1444 and prefix==true) or thorkCanonicalApproach(origin,goal,true,pinTarget)) then return api end
     if D and snapshot then
@@ -15092,8 +15114,11 @@ function AT.GetRetainedDryWalkAPI(origin)
     if (issecretvalue and (issecretvalue(version) or issecretvalue(build)))
         or version~="1.60.1" or (build~="71619" and build~=71619) then return end
     local D=eligible(origin)
-    if D and D.navigationBuild==71542 and (D.world==0 or D.world==1)
-        and transform(D,origin,true,true,true) then return api end
+    if D and D.navigationBuild==71542 and (D.world==0 or D.world==1) then
+        local x,_,_,_,_,receipt=transform(D,origin,true,true,true)
+        if x then return api end
+        if receipt=="position-restored" then return nil,receipt end
+    end
 end
 -- Rendering-only authority for an already committed ordinary dry path
 -- during a clean nil best-map observation. A scoped position alone is
