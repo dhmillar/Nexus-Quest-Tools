@@ -4984,6 +4984,13 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
     end
     local function currentChart()
         if t.micro then
+            -- Returning from the outdoor child to the actual graph zone
+            -- does not change this local path. Require a live zone sample
+            -- and the same verified ancestry before checking body and goal.
+            if d.rawPlayerChart==p.map then
+                return not (chartGap or d.blankXY or d.markerGap or d.ownerGap)
+                    and call(AT.GetOutdoorMicroRouteParent,t.micro)==p.map and call(t.best,"player")==p.map
+            end
             return d.rawPlayerChart==t.micro and not (chartGap or d.blankXY or d.markerGap or d.ownerGap)
                 and watchedSwitch.ink.outdoorChild(d)
         end

@@ -2427,9 +2427,22 @@ function AT.InitGatherer()
                 elseif retired and retired.guid and enabled() and inWorld then
                     local epoch=world.unitEpoch
                     local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
-                    if type(get)=="function" and inquiry(api,get,unit)==retired.plate
-                        and pendingObject(unit)==retired.guid and world.retired==retired and world.unitEpoch==epoch then
-                        retired.rebound,retired.api,retired.reader=unit,api,get
+                    if type(get)=="function" and inquiry(api,get,unit)==retired.plate then
+                        local hint=pendingObject(unit)
+                        -- The returning token's GUID may still be ordinary nil.
+                        -- A positive, comparable alias on this same plate can
+                        -- identify the ADD. newReceipt still requires both live
+                        -- GUIDs to match before it releases the removal guard.
+                        local matched=hint==retired.guid
+                        if hint=="" and type(canaccessvalue)=="function" and read(canaccessvalue,unit)==true
+                            and host(retired.plate) and pendingReadable(unit) and pendingObject(SOFT)==retired.guid
+                            and read(UnitIsGameObject,SOFT)==true and inquiry(api,get,SOFT)==retired.plate
+                            and read(UnitIsUnit,SOFT,unit)==true and world.retired==retired and world.unitEpoch==epoch then
+                            matched=true
+                        end
+                        if matched and world.retired==retired and world.unitEpoch==epoch then
+                            retired.rebound,retired.api,retired.reader=unit,api,get
+                        end
                     end
                 end
                 world.unitEpoch=world.unitEpoch+1
