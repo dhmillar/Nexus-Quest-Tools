@@ -1,9 +1,9 @@
 ## Routing
-- Retain an already validated route when the player position temporarily disappears and returns exactly during the final terrain check. Recheck only the previously committed compatible path, ownership, ground and native reader.
-- Keep invalid, changed, restricted or unknown geometry withdrawn rather than publish or guess a route. No distance from an unproved position.
+- Avoid an unnecessary world-map route withdrawal when the native pin momentarily returns no coordinates during a painting validation.
+- Only a freshly confirmed matching native pin may retain its already validated route. A changed, removed, restricted or persistently unavailable pin still withdraws the line. No guessed coordinates or additional minimap changes.
 
 ## Quest objective announcements
-- Preserve confirmed objective transitions when a short same-party loading transition interrupts a pending general quest-log scan, before any chat entry or send timer exists.
-- Require exact previous and current held objective evidence, stable audience, readable supported API state and existing pacing. Existing invalidation, duplicate suppression and restrictions remain in force.
+- Allow one bounded final confirmation when a witnessed held objective progresses from partial counting to its exact required count after using an early follow-up.
+- Announce only when the native completion flag is positively confirmed. Preserve existing audience, throttling, duplicate and restricted-state checks.
 
-Offline tests only; actual game rendering and chat delivery have not been verified.
+Offline testing only. Actual in-game route rendering and chat delivery remain unverified.

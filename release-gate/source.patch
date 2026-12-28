@@ -5,296 +5,130 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2463
-+## Version: 1.5.2464
+-## Version: 1.5.2464
++## Version: 1.5.2465
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -547,7 +547,7 @@
-  end
- end
- 
--local function transform(D,point,checkHeight,asOrigin,retainedBlank)
-+local function transform(D,point,checkHeight,asOrigin,retainedBlank,checkPosition)
-     local world,x,y=project(point)
-     if not D or world~=D.world then return end
-     local X,Y=floor(x/TILE*D.cells-D.tx*D.cells),floor(y/TILE*D.cells-D.ty*D.cells)
-@@ -595,11 +595,16 @@
-             if finite(pz) and pz~=0 and abs(pz-z)>4 then return end
-             local bodyDifference=finite(px) and finite(py) and (px~=0 or py~=0)
-                 and (px-x)^2+(py-y)^2>.20^2
--            local pos,blankOK
--            if retainedBlank then
--                local ok,raw=pcall(maps.GetPlayerMapPosition,point.map,"player")
-+            local pos,blankOK,blankReader
-+            if retainedBlank or checkPosition then
-+                blankReader=maps.GetPlayerMapPosition
-+                local ok,raw=pcall(blankReader,point.map,"player")
-                 local readable=ok and (not issecretvalue or not issecretvalue(raw))
-                 blankOK=readable and raw==nil
-+                if checkPosition and blankOK and rawMap==liveMap and point.map==liveMap
-+                    and rawequal(maps,C_Map) and rawequal(blankReader,maps.GetPlayerMapPosition) then
-+                    return nil,nil,nil,nil,nil,blankReader
-+                end
-                 if readable then pos=raw end
-             else pos=call(maps.GetPlayerMapPosition,point.map,"player") end
-             local u,v
-@@ -681,13 +686,26 @@
-                 local ok,raw=pcall(reader,point.map,"player")
-                 local chart=call(maps.GetBestMapForUnit,"player")
-                 if ok and (not issecretvalue or not (issecretvalue(raw) or issecretvalue(falling) or issecretvalue(dead)))
--                    and raw==nil and falling==false and dead==false and finite(chart) and chart==point.map
-+                    and rawequal(reader,blankReader) and falling==false and dead==false and finite(chart) and chart==point.map
-                     and call(AT.IsRecoveredWaypointOriginGround,point,world,px,py,pz)==true
-                     and rawequal(maps,C_Map) and rawequal(reader,maps.GetPlayerMapPosition)
-                     and currentOnFoot() then
-+                    -- The map can settle between the two blank checks.
-+                    -- Report exact recovery only for display revalidation,
-+                    -- never as a successful transform or new route proof.
-+                    if raw~=nil then
-+                        local gx,gy=call(function()return raw:GetXY()end)
-+                        if not (finite(gx) and finite(gy) and gx==point.x and gy==point.y) then return end
-+                    end
-                     local a,b,c,d=call(UnitPosition,"player")
-                     nativeMatch=finite(a) and finite(b) and finite(c) and finite(d)
-                         and a==px and b==py and c==pz and d==pw
-+                    if raw~=nil then
-+                        if nativeMatch and rawequal(maps,C_Map) and rawequal(reader,maps.GetPlayerMapPosition) then
-+                            return nil,nil,nil,nil,nil,"position-restored"
-+                        end
-+                        return
-+                    end
-                 end
-             end
-             if not nativeMatch then return end
-@@ -15068,7 +15086,7 @@
-     end
- end
- 
--function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefix)
-+function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefix,checkPosition)
-     local D,unverified=eligible(origin,diagnostic)
-     if unverified then return nil,unverified end
-     if origin and origin.surveyedNarrowOrigin then
-@@ -15077,7 +15095,11 @@
-     end
-     -- Layered targets remain invalid. An exact measured origin may use
-     -- its dedicated connector only while the current floor is proved.
--    if D and transform(D,origin,not snapshot,true) then return api end
-+    if D then
-+        local x,_,_,_,_,receipt=transform(D,origin,not snapshot,true,nil,checkPosition)
-+        if x then return api end
-+        if checkPosition and type(receipt)=="function" then return nil,nil,receipt end
-+    end
-     if D and D.navigationBuild==71542 then return end
-     if D and goal and (surveyedLeg(origin,goal,true,pinTarget,nil,nil,nil,origin and origin.map==1444 and prefix==true) or thorkCanonicalApproach(origin,goal,true,pinTarget)) then return api end
-     if D and snapshot then
-@@ -15092,8 +15114,11 @@
-     if (issecretvalue and (issecretvalue(version) or issecretvalue(build)))
-         or version~="1.60.1" or (build~="71619" and build~=71619) then return end
-     local D=eligible(origin)
--    if D and D.navigationBuild==71542 and (D.world==0 or D.world==1)
--        and transform(D,origin,true,true,true) then return api end
-+    if D and D.navigationBuild==71542 and (D.world==0 or D.world==1) then
-+        local x,_,_,_,_,receipt=transform(D,origin,true,true,true)
-+        if x then return api end
-+        if receipt=="position-restored" then return nil,receipt end
-+    end
- end
- -- Rendering-only authority for an already committed ordinary dry path
- -- during a clean nil best-map observation. A scoped position alone is
 diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
 --- a/NQT/PartyProgress.lua
 +++ b/NQT/PartyProgress.lua
-@@ -1868,6 +1868,16 @@
-     end
-     -- Ready and objective credit can arrive in the same scan. Include
-     -- every proven last-row transition, folding Ready into the last notice.
-+    local function finalMessage(qid,state,last,lastIndex)
-+        local detail="Quest complete!"
-+        if last then
-+            local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
-+            detail=clip(last.label..amount,125).." - "..detail
-+        end
-+        local entry=announceCompletion(qid,state,detail,true)
-+        entry.index,entry.credit=lastIndex,last
-+        return entry
-+    end
-     local function announceFinal(qid,state,held)
-         local ok,rows
-         if eq(held,true) and next(state.rows) then ok,rows=pcall(Q.GetQuestObjectives,qid) end
-@@ -1884,13 +1894,7 @@
-                 end
-             end
+@@ -1949,7 +1949,9 @@
+         else
+             previous.retryUsed=true
+             if early~=nil then previous.earlyWakeCount=early end
+-            local late=early==nil and ticket.attempt==2 and not ticket.slots[index]
++            local priorSlot=ticket.slots[index]
++            local late=early==nil and ticket.attempt==2 and (not priorSlot
++                or priorSlot.early and priorSlot.row==previous and priorSlot.label==label)
+             ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early,late=late}
          end
--        local detail="Quest complete!"
--        if last then
--            local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
--            detail=clip(last.label..amount,125).." - "..detail
--        end
--        local entry=announceCompletion(qid,state,detail,true)
--        entry.index,entry.credit=lastIndex,last
-+        local entry=finalMessage(qid,state,last,lastIndex)
-         if ok and ordinary(rows) and rows==nil and not state.inertProof and not accepting[qid]
-             and type(rosterKey)=="string" and sessionProof and (sendPending or queue[1]~=entry or sendBlocked) then
-             local at=call(GetTime)
-@@ -2293,7 +2297,10 @@
-                 if receipts and complete==false and count>=0 and count<=total and label and not state.completed then
-                     receipts[i]=rows[i]
-                 end
--                if rows[i] then rows[i].observedCount=count end
-+                if rows[i] then
-+                    rows[i].observedCount=count
-+                    rows[i].heldSample=eq(held,true) and complete~=nil
-+                end
-             end
-         end
-         if earlyRows and changed then state.metadataWoken=nil end
-@@ -2421,6 +2428,61 @@
-     -- baseline, but let the original pacing timer finish exact unsent
-     -- objective credits if the new held log confirms them independently.
-     local transfer
-+    -- A short same-party loading transition can supersede an untracked
-+    -- log wake before its scan runs. Reconcile only exact held row changes
-+    -- against the new silent baseline. Never carry a timer or an old send.
-+    local function pendingLogEntry(ticket)
-+        local old,key,proof,quiet=prior,rosterKey,sessionProof,accepting
-+        local settings,character=sessionSettings,sessionChar
-+        local at=call(GetTime)
-+        local function eligible()
-+            return active and type(key)=="string" and rosterKey==key and sameProof(proof)
-+                and partyChat() and rosterIdentity()==key and partyChat()
-+                and rawequal(settings,AT.db) and rawequal(character,AT.char) and transfer==ticket
-+        end
-+        transfer=ticket
-+        local keep=number(at) and number(ticket.started) and at>=ticket.started
-+            and at-ticket.started<=ticket.delay and eligible() and scanPending==ticket
-+        AT.RefreshRankQuestAnnouncements()
-+        if not keep or not eligible() then return end
-+        local fresh,entries,earned=prior,queue,{}
-+        for q,state in pairs(fresh) do
-+            local before=old[q]
-+            if before and not quiet[q] and not before.inertProof and not before.completed
-+                and before.readyKnown==false and next(before.rows) and not accepting[q] and not departed[q] then
-+                local list
-+                if state.completed then
-+                    if not eligible() or fresh~=prior or entries~=queue then return end
-+                    if eq(call(Q.IsOnQuest,q),true) and partyChat() and transfer==ticket then
-+                        list=call(Q.GetQuestObjectives,q)
-+                    end
-+                end
-+                local last
-+                for i=1,32 do
-+                    local a,r=before.rows[i],state.rows[i]
-+                    if a and a.heldSample and a.completed==false and a.label and not a.inert
-+                        and ((state.completed and finalCredit(a,field(list,i))) or
-+                        (not state.completed and r and r.heldSample and r.completed and r.kind==a.kind
-+                            and r.total==a.total and r.label==a.label)) then
-+                        last={qid=q,state=state,row=r or a,index=i}
-+                        earned[#earned+1]=last
-+                    end
-+                end
-+                if last then
-+                    if not eligible() or not eq(call(Q.IsOnQuest,q),true) then return end
-+                    last.whole=state.completed
-+                end
-+            end
-+        end
-+        if not earned[1] or not eligible() or fresh~=prior or entries~=queue then return end
-+        for _,item in ipairs(earned) do
-+            if transfer~=ticket or fresh~=prior or entries~=queue then return end
-+            local r=item.row
-+            if item.whole then finalMessage(item.qid,item.state,r,item.index)
-+            else objectiveCompleteMessage(item.qid,item.state,r.kind,r.total,r.label,item.index) end
-+        end
-+        if transfer==ticket and fresh==prior and entries==queue then sendNext() end
-+    end
-     local function enterWorld()
-         local resume={}
-         transfer=resume
-@@ -2543,6 +2605,12 @@
-             else resumed,paused=paused,nil end
-         end
-         if event=="QUEST_LOG_CRITERIA_UPDATE" and not eq(call(Q.IsOnQuest,a),true) then return end
-+        if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false)
-+            and scanPending and scanPending.logWake and not resumed and not queue[1] and not sendPending and not sendBlocked then
-+            pendingLogEntry(scanPending)
-+            transfer=nil
-+            return
-+        end
-         if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false) and queue[1] and sendPending then
-             enterWorld()
-             transfer=nil
-@@ -2734,7 +2802,9 @@
-             observe(a,true,nil,true,nil,event~="QUEST_AUTOCOMPLETE")
-             sendNext()
-         end
-+        local logWake=event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" or event=="BAG_UPDATE_DELAYED"
-         if scanPending then
-+            if logWake then scanPending.logWake=true end
-             -- An exact criteria-only wake must not authorize unrelated
-             -- progress. A normal own log update can promote it to the
-             -- existing full-log transaction; other criteria coalesce.
-@@ -2757,6 +2827,7 @@
-             if now>=scanFallbackAt and now-scanFallbackAt<.2 then return end
-         end
-         local ticket=announcementTicket(.2)
-+        ticket.logWake=logWake
-         if event=="QUEST_LOG_CRITERIA_UPDATE" then ticket.criteria={[a]=true};ticket.criteriaCount=1 end
-         local function scan()
-             if not ticket.criteria then activeQuestScan(true);return end
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -7438,9 +7438,10 @@
-         published,publicationReason=call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)
-     end
-     if (not ordinary(published) or published~=true) and not ((d.replacementInk or d.displayOnly) and atomic.current(oldPaint,d,false)) then
--        -- A nil best map during the final version read is not permission
--        -- to publish. Revalidate only the exact committed path for display.
--        if ordinary(publicationReason) and publicationReason=="chart-gap" and oldPaint and oldPaint==atomic.committed
-+        -- A missing chart or an exact pose returning mid-check cannot
-+        -- publish a solve. Revalidate only the committed path for display.
-+        if ordinary(publicationReason) and (publicationReason=="chart-gap" or publicationReason=="position-restored")
-+            and oldPaint and oldPaint==atomic.committed
-             and oldPaint.snapshot and oldPaint.snapshot.path==d.path and currentPath==d.path
-             and oldPaint.atomicInk then
-             local t=oldPaint.atomicInk
+         if ticket.attempt~=0 then return end
+@@ -2286,6 +2288,18 @@
+                         -- never the native completion credit itself.
+                         local readOK,value=pcall(function()return row.finished end)
+                         if readOK and ordinary(value) and (value==false or value==nil) then
++                            -- A partial counter can spend its confirmation before
++                            -- this same row reaches the total. Only that positive
++                            -- advance earns a full-counter check. The observed
++                            -- count below prevents repeat wakes at the total.
++                            if (scopeWake or not requireHeld) and value==false and count==total
++                                and eq(held,true) and previous.heldSample
++                                and number(previous.observedCount) and previous.observedCount>=0
++                                and previous.observedCount<total and previous.earlyWakeCount==previous.observedCount
++                                and not state.inertProof and not quiet and prior[qid]==state
++                                and sameProof(sessionProof) then
++                                previous.retryUsed=nil
++                            end
+                             retryObjective(qid,state,i,previous,label)
+                         end
+                     end
 diff --git a/NQT/Walking.lua b/NQT/Walking.lua
 --- a/NQT/Walking.lua
 +++ b/NQT/Walking.lua
-@@ -4104,7 +4104,8 @@
-     if not (saved and saved.path==path and path.current71542Graph==true and saved.quest==quest
-         and saved.map==from.map and saved.road==false and saved.api and saved.nav==path.navVersion
-         and (saved.faction==1 or saved.faction==2)) then return false end
--    local api=safe(AT.GetBundledWalkingAPI,from,false)
-+    local positionMaps=C_Map
-+    local api,_,missingReader=safe(AT.GetBundledWalkingAPI,from,false,nil,nil,nil,nil,true)
-     if clean(api) and api==nil and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
-         or path.nearbyApproach or path.genericApproach or path.gromgolApproach or path.freewindApproach
-         or path.continentProjectionCarrier or path.verifiedDryFeeder) then
-@@ -4136,8 +4137,19 @@
-                 and m==target.map and x==target.x and y==target.y and u==x and v==y
-         end
-         if ownerCurrent() then
--            api=safe(AT.GetRetainedDryWalkAPI,from)
--            if not ownerCurrent() then api=nil end
-+            local retained=AT.GetRetainedDryWalkAPI
-+            local receipt
-+            api,receipt=safe(retained,from)
-+            if not ownerCurrent() then api=nil
-+            elseif clean(receipt) and receipt=="position-restored" and clean(api) and api==nil
-+                and clean(missingReader) and type(missingReader)=="function"
-+                and clean(positionMaps) and positionMaps and rawequal(positionMaps,C_Map)
-+                and rawequal(missingReader,positionMaps.GetPlayerMapPosition)
-+                and not remoteGoal and not readyWitness and not saved.remoteChart
-+                and rawequal(retained,AT.GetRetainedDryWalkAPI) and walkingFaction(saved.api)==saved.faction
-+                and lastPublished==saved and nativePinPlacementRevision==epoch then
-+                return false,receipt
-+            end
-         end
+@@ -412,9 +412,9 @@
+     return sharedPin.check(current,true)==true
+ end
+ 
+-local function nativeForRouting(proveEmpty)
++local function nativeForRouting(proveEmpty,paintPoint)
+     local expectedMaps,expectedGet,expectedHas
+-    if proveEmpty then
++    if proveEmpty or paintPoint then
+         expectedMaps=C_Map
+         if clean(expectedMaps) and expectedMaps then
+             expectedGet,expectedHas=expectedMaps.GetUserWaypoint,expectedMaps.HasUserWaypoint
+@@ -428,6 +428,8 @@
+     if placement then nativePlacementReading=placement end
+     local event=nativeEventGuard
+     local beforeEpoch=nativePinPlacementRevision
++    local paintOwner=paintPoint and nativeRoutingOwner
++    local paintDB=paintPoint and AT.db
+     local eventMaps,eventGet,eventHas,eventGuid
+     if event then
+         eventMaps=C_Map
+@@ -435,6 +437,31 @@
+         eventGuid=UnitGUID
      end
-     if not clean(api) or not rawequal(api,saved.api) then return false end
+     local pin,chart,getterFault,definiteNil=rawNativeWaypoint()
++    -- Only the world painter revalidating an already selected native point
++    -- may confirm a single ordinary empty read. Never supply cached coordinates.
++    if paintOwner and definiteNil and not getterFault and not event and not placement and not reading
++        and not nativePendingOwner and not explicit71427.held and not nativeBudgetOwner
++        and clean(expectedHas) and type(expectedHas)=="function" and clean(expectedGet) and type(expectedGet)=="function"
++        and rawequal(paintOwner.maps,expectedMaps) and rawequal(paintOwner.get,expectedGet)
++        and rawequal(paintOwner.has,expectedHas) and rawequal(paintOwner.owner,AT.char) then
++        local function stable()
++            return beforeEpoch==nativePinPlacementRevision and not nativeEventGuard and not nativePlacementPending
++                and rawequal(nativeRoutingOwner,paintOwner) and rawequal(paintOwner.owner,AT.char)
++                and rawequal(AT.db,paintDB) and paintDB and paintDB.enabled~=false and paintDB.showQuestRoute~=false
++                and rawequal(C_Map,expectedMaps) and rawequal(expectedMaps.GetUserWaypoint,expectedGet)
++                and rawequal(expectedMaps.HasUserWaypoint,expectedHas)
++        end
++        local function placed()
++            if not stable() then return false end
++            local value=safe(expectedHas)
++            return clean(value) and value==true and stable()
++        end
++        if not placed() then return nil,nil,true,true end
++        local fresh=rawNativeWaypoint()
++        if not fresh or fresh.map~=paintPoint.map or fresh.x~=paintPoint.x or fresh.y~=paintPoint.y
++            or not placed() then return nil,nil,true,true end
++        pin,definiteNil=fresh,nil
++    end
+     local explicit=explicit71427.held
+     if explicit and not explicit.exact(pin) then explicit71427.stop() end
+     local maps=C_Map
+@@ -1092,8 +1119,9 @@
+     return child
+ end
+ 
+-function AT.GetSelectedUserWaypoint(zeppelinArrival)
+-    local pin,chart,present,held=nativeForRouting()
++function AT.GetSelectedUserWaypoint(zeppelinArrival,paintPoint)
++    if not (clean(paintPoint) and type(paintPoint)=="table" and goodPlace(paintPoint)) then paintPoint=nil end
++    local pin,chart,present,held=nativeForRouting(nil,paintPoint)
+     if held then return end
+     -- Placement owns priority even while its coordinates cannot be read.
+     -- Do not substitute an older service or OpenMap target for a new pin.
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -4535,7 +4535,7 @@
+         -- move between the walking update and world painting; require the
+         -- same resolved destination before reusing its geometry.
+         local selected=snapshot.selected
+-        local current,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
++        local current,openOwner,rawChart=call(AT.GetSelectedUserWaypoint,nil,not pad and not layered and selected or nil)
+         local match=layered and call(AT.IsCavePathCurrent,snapshot.path) or stockChartInk.pinMatch(snapshot,openOwner,rawChart)
+         if pad and match==true and clean(current) and type(current)=="table"
+             and call(AT.IsActiveTownServiceWaypoint,current)==true then
+@@ -5637,7 +5637,7 @@
+     end
+     if walk and (lines.revealed or lines.leading or lines.zoomPending) then
+         if directStockPin then
+-            local p,o,raw=call(AT.GetSelectedUserWaypoint)
++            local p,o,raw=call(AT.GetSelectedUserWaypoint,nil,not layered and directStockPin or nil)
+             if not (clean(o) and o==nil and finite(raw) and raw==directStockPin.map
+                 and sameTravelPoint(p,snapshot.selected)
+                 and (layered and call(AT.IsCavePathCurrent,snapshot.path)==true
