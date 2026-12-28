@@ -1,3 +1,55 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1826,11 +1826,15 @@
+     end
+     if not current(r,true) then return end
+     if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then
+-        -- REMOVED stays authoritative unless a fresh ADD for this token
+-        -- matured after the event. Require current, independent evidence.
+-        local t=retired.token
++        -- REMOVED stays authoritative until a fresh ADD matures.
++        -- The same object may return on the same physical host under
++        -- a new token. Only a post-removal ADD for that exact host and
++        -- GUID may replace the old token, with full live proof below.
++        local rebound=token and token==retired.rebound and retired.guid==g
++            and world.units[token]==true and rawequal(retired.reader,get) and rawequal(retired.api,api)
++        local t=rebound and token or retired.token
+         local hint=world.units[t]
+-        if not g or alias~=SOFT or not (hint=="" or hint==g) or world.unitsOverflow
++        if not g or alias~=SOFT or not (rebound or hint=="" or hint==g) or world.unitsOverflow
+             or (token or r.eventToken or not direct and u)~=t or not pendingReadable(t)
+             or read(UnitIsGameObject,t)~=true or read(UnitGUID,t)~=g
+             or read(UnitIsUnit,SOFT,t)~=true or inquiry(api,get,t)~=p
+@@ -2301,11 +2305,19 @@
+             world.focusEpoch=world.focusEpoch+1;world.serial=world.serial+1;hide()
+         elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
+             local object,objectOK=identityValue(UnitIsGameObject,unit)
++            local retired=world.retired
++            if retired and retired.rebound==unit then retired.rebound=nil end
+             if objectOK and object==true then
+-                local retired=world.retired
+                 if retired and retired.token==unit then
+                     local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
+                     if type(get)=="function" and read(get,unit,false)==retired.plate then world.retired=nil end
++                elseif retired and retired.guid and enabled() and inWorld then
++                    local epoch=world.unitEpoch
++                    local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
++                    if type(get)=="function" and inquiry(api,get,unit)==retired.plate
++                        and pendingObject(unit)==retired.guid and world.retired==retired and world.unitEpoch==epoch then
++                        retired.rebound,retired.api,retired.reader=unit,api,get
++                    end
+                 end
+                 world.unitEpoch=world.unitEpoch+1
+                 if not world.units[unit] then
+@@ -2341,6 +2353,7 @@
+                 return
+             end
+         elseif event=="NAME_PLATE_UNIT_REMOVED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
++            if world.retired and world.retired.rebound==unit then world.retired.rebound=nil end
+             forgetUnit(unit)
+             local r=world.receipt
+             if r then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,80 +57,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2452
-+## Version: 1.5.2453
+-## Version: 1.5.2453
++## Version: 1.5.2454
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -1903,18 +1903,33 @@
-             if not eq(held,true) or not current() then finish();return end
-             local ready=observedReady(qid,current)
-             if not current() then finish();return end
-+            -- GetQuestObjectives may return nothing during publication.
-+            -- Keep the existing second check only for an ordinary missing
-+            -- result. Never grant credit, restart a spent ticket or retry
-+            -- through a denied reader, a changed audience or stale owner.
-+            local function readRows()
-+                local ok,list=pcall(ticket.proof.objectives,qid)
-+                if ok and ordinary(list) and current() then
-+                    if type(list)=="table" then return list end
-+                    if list==nil and ticket.attempt<2 then
-+                        ticket.attempt=ticket.attempt+1
-+                        if armAfter(.65,settle) then return end
-+                    end
-+                end
-+                finish()
-+            end
-             if eq(ready,true) or eq(ready,1) then
-                 local fullWitness
-                 if ticket.wholeRows then
--                    local list=call(Q.GetQuestObjectives,qid)
--                    if not current() then finish();return end
-+                    local list=readRows()
-+                    if not list then return end
-                     fullWitness=sameFinishedQuest(state,ticket.wholeRows,list)
-                     if not fullWitness then ticket.wholeRows=nil end
-                 end
-                 for _,slot in pairs(ticket.slots) do if not slot.early then fullWitness=true;break end end
-                 if not fullWitness then
--                    local list=call(Q.GetQuestObjectives,qid)
--                    if not current() then finish();return end
-+                    local list=readRows()
-+                    if not list then return end
-                     local matched=false
-                     for i,slot in pairs(ticket.slots) do
-                         local row=field(list,i)
-@@ -1932,9 +1947,8 @@
-                 if newComplete then announceFinal(qid,state,true);sendNext() end
-                 return
-             end
--            local list=call(Q.GetQuestObjectives,qid)
--            if not current() then finish();return end
--            if not is(list,"table") then finish();return end
-+            local list=readRows()
-+            if not list then return end
-             local pending,transition=false,false
-             for i=1,32 do
-                 local slot=ticket.slots[i]
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -7477,6 +7477,15 @@
-         end
-     elseif correction and frame and call(frame.IsShown,frame)==true and oldPaint.snapshot.path~=d.path then
-         local oldPath,oldGoal=oldPaint.snapshot.path,oldPaint.snapshot.selected
-+        -- A replacement can publish between the solver and the next usable
-+        -- minimap sample. Reprove the committed display BEFORE hide revokes
-+        -- its lease. This does not adopt the new path or publish a distance.
-+        if not minimapScale and oldPaint==atomic.committed and oldSource==origin
-+            and oldPaint.map==d.origin.map and oldGoal and d.selected
-+            and oldGoal.map==d.selected.map and oldGoal.x==d.selected.x and oldGoal.y==d.selected.y
-+            and oldPath and oldPath.current71542Graph and not oldPath.caveLayered
-+            and d.path.current71542Graph and not d.path.caveLayered
-+            and atomic.tryCommitted(quest) then return end
-         -- Retire a replaced owner or known stale provider immediately.
-         -- A layered suffix from the same source chain that cannot use the
-         -- narrow atomic proof keeps the existing normal redraw behavior.
