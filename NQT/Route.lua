@@ -5392,7 +5392,19 @@ end
 -- privately ranked owner during a short, independently proved raw chart
 -- gap. It never paints, changes rank, or authorizes a walking solve.
 function AT.CanHoldCurrentMinimapQuestInk(quest,map)
-    local p=painted or watchedSwitch.ink.committed
+    local committed=watchedSwitch.ink.committed
+    local p=painted or committed
+    -- A camera gap can publish a same-path world sample without a
+    -- minimap receipt. Do not let it mask the still-visible bank during
+    -- a subsequent chart gap. Only the full committed proof may defer
+    -- the census here, never a different path or a superseded owner.
+    if p and committed and p~=committed and not p.atomicInk and p.status=="routed"
+        and p.snapshot and p.snapshot.quest==quest and p.snapshot.path==currentPath
+        and committed.snapshot and committed.snapshot.path==currentPath
+        and committed.map==map and committed.atomicInk and committed.atomicInk.source=="nearby"
+        and committed.atomicInk.quest==quest and scopeQuest==quest and selectionSource=="nearby" then
+        return watchedSwitch.ink.dryCommittedPaint(committed,quest,true,true)==true
+    end
     local t=p and p.atomicInk
     if not (p and t and t.quest==quest and t.source=="nearby" and p.map==map and scopeQuest==quest
         and selectionSource=="nearby" and call(t.ownerLease)==true) then return false end

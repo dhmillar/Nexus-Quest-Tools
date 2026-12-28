@@ -1313,7 +1313,7 @@ do
     local active,scanPending,sendPending,rosterKey,sendBlocked,scanFallbackAt,paused
     local watchDirty,watchReading
     local unknownPause,sessionProof
-    local objectiveRetries={}
+    local objectiveRetries,lateRetries={},{}
     local sendFailureNoted
     -- Ephemeral local counters only. Never keep a quest ID/name, actor,
     -- payload, SavedVariables, or additional native query for diagnostics.
@@ -1455,16 +1455,21 @@ do
     local function acceptedCurrent(ticket)
         return ticket and ticket.held==true and acceptanceReadersCurrent(ticket)
     end
-    local function clearObjectiveRetry(qid)
-        local ticket=objectiveRetries[qid]
+    local function clearRetryLane(lane,qid)
+        local ticket=lane[qid]
         if not ticket then return end
-        objectiveRetries[qid]=nil
+        lane[qid]=nil
         for _,slot in pairs(ticket.slots) do
             if not slot.row.completed then slot.row.retryUsed=nil end
         end
     end
+    local function clearObjectiveRetry(qid)
+        clearRetryLane(objectiveRetries,qid)
+        clearRetryLane(lateRetries,qid)
+    end
     local function clearObjectiveRetries()
         for qid in pairs(objectiveRetries) do clearObjectiveRetry(qid) end
+        for qid in pairs(lateRetries) do clearObjectiveRetry(qid) end
     end
     local function proofSource()
         local send,channel,category=partySession()
@@ -1940,18 +1945,20 @@ do
         else
             previous.retryUsed=true
             if early~=nil then previous.earlyWakeCount=early end
-            ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early}
+            local late=early==nil and ticket.attempt==2 and not ticket.slots[index]
+            ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early,late=late}
         end
         if ticket.attempt~=0 then return end
+        local lane=objectiveRetries
         local function current()
             local time=call(GetTime)
-            return objectiveRetries[qid]==ticket and active and not paused and not unknownPause
+            return lane[qid]==ticket and active and not paused and not unknownPause
                 and prior[qid]==state and not departed[qid] and not accepting[qid] and not state.completed
                 and rawequal(ticket.settings,AT.db) and rawequal(ticket.char,AT.char)
                 and type(rosterKey)=="string" and ticket.roster==rosterKey and number(time) and time>=ticket.at and time-ticket.at<=2
                 and partyChat()~=nil and sameProof(ticket.proof) and rosterIdentity()==ticket.roster and partyChat()~=nil
         end
-        local function finish() if objectiveRetries[qid]==ticket then objectiveRetries[qid]=nil end end
+        local function finish() if lane[qid]==ticket then lane[qid]=nil end end
         local function settle()
             if not current() then finish();return end
             local held=call(Q.IsOnQuest,qid)
@@ -2004,7 +2011,7 @@ do
             end
             local list=readRows()
             if not list then return end
-            local pending,transition=false,false
+            local pending,transition,late=false,false,nil
             for i=1,32 do
                 local slot=ticket.slots[i]
                 if slot then
@@ -2020,7 +2027,14 @@ do
                         ticket.slots[i]=nil
                     elseif number(count) and count%1==0 and (count>=previous.total or slot.early and number(slot.earlyCount) and count>=slot.earlyCount) then
                         local ok,raw=pcall(function()return row.finished end)
-                        if ok and ordinary(raw) and (raw==false or raw==nil) then pending=true
+                        if ok and ordinary(raw) and (raw==false or raw==nil) then
+                            pending=true
+                            -- A different full counter may have joined just before
+                            -- the last check. Give only that new row its second
+                            -- confirmation, within the original two-second lease.
+                            if slot.late and ticket.attempt==2 and raw==false then
+                                late=late or {};late[i]=slot
+                            end
                         else ticket.slots[i]=nil end
                     else ticket.slots[i]=nil end
                 else ticket.slots[i]=nil end
@@ -2035,7 +2049,16 @@ do
                 if witness then state.finalReadyTried=true;ticket.wholeRows=witness;pending=true end
             end
             if current() then sendNext() end
-            if pending and ticket.attempt<2 and current() then
+            if late and ticket.attempt==2 and current() and not lateRetries[qid] then
+                -- Free the regular lane for new objectives during this one
+                -- last check. Neither ticket can retire the other.
+                local n=0;for _ in pairs(lateRetries) do n=n+1 end
+                if n>=16 then finish();return end
+                finish()
+                lane=lateRetries;lane[qid]=ticket
+                ticket.slots,ticket.wholeRows,ticket.attempt=late,nil,3
+                if armAfter(.65,settle) then return end
+            elseif pending and ticket.attempt<2 and current() then
                 ticket.attempt=ticket.attempt+1
                 if armAfter(.65,settle) then return end
             end
@@ -2511,6 +2534,9 @@ do
         if number(retryNow) then
             for qid,ticket in pairs(objectiveRetries) do
                 if retryNow<ticket.at or retryNow-ticket.at>2 then objectiveRetries[qid]=nil end
+            end
+            for qid,ticket in pairs(lateRetries) do
+                if retryNow<ticket.at or retryNow-ticket.at>2 then lateRetries[qid]=nil end
             end
         end
         -- An accepted .2s baseline timer may never arrive. Keep the
