@@ -88,10 +88,10 @@ local function taxiCompatibility(active)
 end
 
 local color = {
-    panel={0.061,0.056,0.049,0.98}, tile={0.102,0.086,0.062,0.93},
-    edge={0.40,0.30,0.19,1}, gold={1.00,0.79,0.44,1},
-    ink={0.96,0.93,0.85,1}, muted={0.77,0.71,0.62,1},
-    track={0.150,0.126,0.093,1}, bar={0.86,0.59,0.27,1},
+    panel={.075,.052,.034,.97}, tile={0.102,0.086,0.062,0.93},
+    edge={.68,.48,.22,1}, gold={1,.82,.07,1},
+    ink={1,.98,.92,1}, muted={0.77,0.71,0.62,1},
+    track={0.150,0.126,0.093,1}, bar={.95,.72,.13,1},
 }
 -- Only cache presentation writes with an ordinary accepted native receipt.
 local function writeUI(fn,...)
@@ -203,7 +203,7 @@ local function label(key,parent,font,size,shade)
     local t=ownRegion(key,parent.CreateFontString,parent,nil,"OVERLAY",font)
     if not t then return end
     local face=type(t.GetFont)=="function" and safe(t.GetFont,t) or STANDARD_TEXT_FONT
-    if type(face)=="string" and type(t.SetFont)=="function" and not writeUI(t.SetFont,t,face,size) then return end
+    if type(face)=="string" and type(t.SetFont)=="function" and not writeUI(t.SetFont,t,face,size,"OUTLINE") then return end
     if not (writeUI(t.SetTextColor,t,unpack(shade)) and writeUI(t.SetJustifyH,t,"LEFT")
         and writeUI(t.SetJustifyV,t,"TOP") and writeUI(t.SetWordWrap,t,false)) then return end
     return t
@@ -246,35 +246,24 @@ local function construct()
         or safe(status.IsShown,status)~=false then return false end
     if not (writeUI(status.ClearAllPoints,status) and writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",0,-108)
         and writeUI(status.SetFrameStrata,status,"HIGH") and writeUI(status.RegisterForClicks,status,"RightButtonUp")) then return false end
+    if status.SetClampedToScreen then writeUI(status.SetClampedToScreen,status,true) end
     local pass=safe(InCombatLockdown)==false and type(status.SetPassThroughButtons)=="function"
         and writeUI(status.SetPassThroughButtons,status,"LeftButton","MiddleButton","Button4","Button5")
     status.passReady=pass and true or nil
-    local bg=rect("bg",status,"BACKGROUND",color.panel)
-    if not bg or not writeUI(bg.SetAllPoints,bg) then return false end
-    if not (rect("top",status,"BORDER",color.bar)
-        and rect("bottom",status,"BORDER",color.edge)
-        and rect("right",status,"BORDER",color.edge)
-        and rect("left",status,"BORDER",color.edge)
-        and rect("readout",status,"BORDER",color.tile)) then return false end
-    if not (label("header",status,"GameFontHighlightSmall",12,color.gold)
-        and setText(widgets.header,"FLIGHT PATH")
-        and label("fromTag",status,"GameFontHighlightSmall",10,color.muted)
-        and setText(widgets.fromTag,"FROM")
-        and label("toTag",status,"GameFontHighlightSmall",10,color.gold)
-        and setText(widgets.toTag,"TO")
-        and label("from",status,"GameFontHighlight",13,color.muted)
-        and label("to",status,"GameFontHighlight",14,color.ink)) then return false end
-    for _,t in ipairs({widgets.from,widgets.to}) do
-        if not writeUI(t.SetWordWrap,t,true)
-            or (t.SetNonSpaceWrap and not writeUI(t.SetNonSpaceWrap,t,true)) then return false end
-    end
-    if not (label("time",status,"GameFontNormalHuge",31,color.gold)
-        and writeUI(widgets.time.SetJustifyH,widgets.time,"CENTER")
-        and label("unit",status,"GameFontHighlightSmall",10,color.muted)
-        and writeUI(widgets.unit.SetJustifyH,widgets.unit,"CENTER")
-        and label("note",status,"GameFontHighlightSmall",11,color.muted)
-        and rect("track",status,"ARTWORK",color.track)) then return false end
+    if not rect("readout",status,"BORDER",{.035,.018,.007,1}) then return false end
+    local feather=ownRegion("feather",status.CreateTexture,status,nil,"ARTWORK")
     local bar=ownRegion("bar",CreateFrame,"StatusBar",nil,status)
+    if not (feather and writeUI(feather.SetTexture,feather,"Interface\\Icons\\INV_Feather_02") and bar
+        and label("header",status,"GameFontNormal",15,color.gold)
+        and label("to",status,"GameFontHighlight",14,color.ink)
+        and label("time",bar,"GameFontHighlightSmall",11,{1,1,1,1})
+        and rect("track",status,"ARTWORK",color.track)) then return false end
+    for _,t in ipairs({widgets.header,widgets.to,widgets.time}) do
+        if not writeUI(t.SetJustifyH,t,"CENTER") or not writeUI(t.SetJustifyV,t,"MIDDLE") then return false end
+        if t~=widgets.time and (not writeUI(t.SetWordWrap,t,true)
+            or t.SetNonSpaceWrap and not writeUI(t.SetNonSpaceWrap,t,true)) then return false end
+    end
+
     if not bar or not (writeUI(bar.SetStatusBarTexture,bar,"Interface\\TargetingFrame\\UI-StatusBar")
         and writeUI(bar.SetStatusBarColor,bar,unpack(color.bar))
         and writeUI(bar.SetMinMaxValues,bar,0,1)
@@ -289,9 +278,10 @@ local function construct()
     if not writeUI(status.SetScript,status,"OnEnter",function(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
-        GameTooltip:SetText("Flight timer")
-        GameTooltip:AddLine(widgets.from:GetText() or "",.84,.80,.72,true)
-        local destination=widgets.to:GetText() or ""
+        GameTooltip:SetText(status.unit or "Flight timer")
+        if status.note then GameTooltip:AddLine(status.note,1,.81,.42,true) end
+        GameTooltip:AddLine(status.departure or "",.84,.80,.72,true)
+        local destination=status.destination or ""
         if trip and trip.early and trip.toName then destination="Originally booked: "..destination end
         GameTooltip:AddLine(destination,.96,.93,.85,true)
         local sample=trip and trip.observedETA
@@ -330,54 +320,58 @@ local function fitRoute(t,name,width)
     end
     return math.max(17,math.ceil(h)+1)
 end
-local function layout()
+local function anchor(width,height)
+    local ok,x,y=readUI(NQT.GetTravelHeaderAnchor,width,height)
+    if not ok or type(x)~="number" or type(y)~="number" then x,y=nil,nil end
+    if status.slotX==x and status.slotY==y and status.placed then return true end
+    if not writeUI(status.ClearAllPoints,status) then return false end
+    if x and y then
+        if not writeUI(status.SetPoint,status,"TOPLEFT",UIParent,"TOPLEFT",x,y) then return false end
+    elseif not writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",0,-136) then return false end
+    status.slotX,status.slotY,status.placed=x,y,true
+    return true
+end
+local function layout(t,unit,note,countdown)
+    local reanchor=false
     local viewport=safe(UIParent and UIParent.GetWidth,UIParent)
-    local width=type(viewport)=="number" and viewport>0 and math.max(132,math.min(432,math.floor(viewport)-24)) or 432
+    local width=type(viewport)=="number" and viewport>0 and math.max(132,math.min(340,math.floor(viewport)-24)) or 340
     local rawFrom,rawTo,early=trip.fromName,trip.toName,trip.early==true
-    if status.layoutWidth==width and status.rawFrom==rawFrom and status.rawTo==rawTo and status.earlyRequest==early then return true end
+    if trip.titleChecked~=true or not status.titleAt or t<status.titleAt or t-status.titleAt>=1 then
+        trip.titleChecked,status.titleAt=true,t
+        reanchor=true
+        status.questTitle=safe(NQT.GetTransitDisplayTitle) or "Flight Path"
+    end
+    local heading=status.questTitle
+    if status.layoutWidth==width and status.rawFrom==rawFrom and status.rawTo==rawTo and status.earlyRequest==early
+        and status.title==heading and status.unit==unit and status.note==note and status.countdown==countdown then
+        return not reanchor or anchor(width,status.layoutHeight)
+    end
     local from=rawFrom and rawFrom:gsub("|","||") or "Departure unavailable"
     local to=rawTo and rawTo:gsub("|","||") or "Destination unavailable"
-    if not setText(widgets.toTag,early and trip.toName and "ORIG." or "TO") then return false end
-    local compact=width<294
-    local edge=12
-    local timeW=96
-    local routeW=width-2*edge-(compact and 0 or timeW+10)
-    local routeX=edge+44
-    local fromH=fitRoute(widgets.from,from,routeW-44)
-    local toH=fitRoute(widgets.to,to,routeW-44)
-    if not fromH or not toH then return false end
-    local y=34
-    if not at(widgets.header,status,edge,10,width-edge*2,16) then return false end
-    if not at(widgets.fromTag,status,edge,y+1,39,16) then return false end
-    if not at(widgets.from,status,routeX,y,routeW-44,fromH) then return false end
-    y=y+fromH+7
-    if not at(widgets.toTag,status,edge,y+1,39,16) then return false end
-    if not at(widgets.to,status,routeX,y,routeW-44,toH) then return false end
-    local textBottom=y+toH+5
-    local timeX=compact and math.floor((width-timeW)/2) or width-edge-timeW
-    local timeY=compact and textBottom or 26
-    if not at(widgets.readout,status,timeX,timeY,timeW,62) then return false end
-    -- Larger clock always has its own hit-free column. In a narrow window it
-    -- moves to a row below the route, so a wrap never steals timer space.
-    if not at(widgets.time,status,timeX+2,timeY+4,timeW-4,37) then return false end
-    if not at(widgets.unit,status,timeX+1,timeY+43,timeW-2,15) then return false end
-    local footer=math.max(textBottom,timeY+69)
-    local wrapNote=early and width<210
-    if wrapNote~=(status.earlyWrap==true) then
-        if not writeUI(widgets.note.SetWordWrap,widgets.note,wrapNote) then return false end
-    end
-    local noteHeight=wrapNote and 30 or 15
-    local height=footer+noteHeight+14
-    if not at(widgets.note,status,edge,footer,width-edge*2,noteHeight) then return false end
-    if not at(widgets.track,status,edge,footer+noteHeight+2,width-edge*2,4) then return false end
-    if not at(widgets.bar,status,edge,footer+noteHeight+2,width-edge*2,4) then return false end
-    if not at(widgets.left,status,0,1,1,height-2) then return false end
-    if not at(widgets.right,status,width-1,1,1,height-2) then return false end
-    if not at(widgets.top,status,0,0,width,2) then return false end
-    if not at(widgets.bottom,status,0,height-1,width,1) then return false end
-    if not sizeUI(status,width,height) then return false end
+    local caption=early and "Landing early" or rawTo and "Flying to "..to or "In flight"
+    local inner=width-20
+    local th=fitRoute(widgets.header,heading,inner)
+    local dh=fitRoute(widgets.to,caption,inner)
+    if not th or not dh then return false end
+    local y=27
+    if not at(widgets.feather,status,(width-24)/2,1,24,24)
+        or not at(widgets.header,status,10,y,inner,th) then return false end
+    y=y+th+3
+    local w=math.min(126,inner)
+    local x=(width-w)/2
+    if not at(widgets.readout,status,x-1,y-1,w+2,12)
+        or not at(widgets.track,status,x,y,w,10)
+        or not at(widgets.bar,status,x,y,w,10)
+        or not at(widgets.time,widgets.bar,0,-3,w,16)
+        or not writeUI(widgets.bar.SetStatusBarColor,widgets.bar,unpack(countdown and color.bar or color.track)) then return false end
+    y=y+13
+    if not at(widgets.to,status,10,y,inner,dh) then return false end
+    local height=y+dh+1
+    if not sizeUI(status,width,height) or not anchor(width,height) then return false end
+    status.layoutHeight=height
     status.layoutWidth,status.rawFrom,status.rawTo,status.earlyRequest=width,rawFrom,rawTo,early
-    status.earlyWrap=wrapNote
+    status.title,status.unit,status.note,status.countdown=heading,unit,note,countdown
+    status.departure,status.destination=from,to
     return true
 end
 local function unavailableDisplay()
@@ -390,7 +384,6 @@ end
 local function draw(t)
     if not trip or trip.dismissed then return end
     if not construct() then unavailableDisplay();return end
-    if not layout() then unavailableDisplay();return end
     if status.passReady~=true and safe(InCombatLockdown)==false and type(status.SetPassThroughButtons)=="function" then
         local last=status.passAttempt
         if type(last)~="number" or t<last or t-last>=1 then
@@ -408,7 +401,7 @@ local function draw(t)
         note="Early landing requested"
     elseif hasCountdown then
         seconds=trip.duration-elapsed
-        value=elapsed/trip.duration
+        value=1-elapsed/trip.duration
         unit=(trip.observedETA or trip.community or trip.departureObserved==false or trip.speedVerifiedLate) and "EST. TIME LEFT" or "TIME LEFT"
         if trip.timingKind=="compatible" then
             note=trip.departureObserved==false and "Prior build; departure estimated"
@@ -445,6 +438,7 @@ local function draw(t)
     else
         note="Duration unavailable"
     end
+    if not layout(t,unit,note,not not hasCountdown) then unavailableDisplay();return end
     local bar=widgets.bar
     local ok,observed=readUI(bar.GetValue,bar)
     if not ok or (observed~=nil and type(observed)~="number") then unavailableDisplay();return end
@@ -457,7 +451,9 @@ local function draw(t)
         status.barValue=value
     end
     local whole=math.max(0,hasCountdown and math.ceil(seconds) or math.floor(seconds))
-    if not (setText(widgets.time,textTime(whole)) and setText(widgets.unit,unit) and setText(widgets.note,note)) then
+    local prefix=hasCountdown and (unit=="EST. TIME LEFT" and "~" or "")
+        or (unit=="SINCE LOAD" and "Since load " or unit=="SINCE RELOAD" and "Since reload " or "Elapsed ")
+    if not setText(widgets.time,prefix..textTime(whole)) then
         unavailableDisplay();return
     end
     if safe(status.IsShown,status)~=true then

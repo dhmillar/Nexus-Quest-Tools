@@ -2856,13 +2856,9 @@ function AT.OnPinnedTravelNativeWaypointChanged()
 end
 local function createPinCard()
     local card=CreateFrame("Button",nil,UIParent,"BackdropTemplate")
-    card:SetSize(400,76)
+    card:SetSize(340,98)
     card:SetPoint("TOP",UIParent,"TOP",0,-136)
     card:SetFrameStrata("MEDIUM")
-    card:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",
-        edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
-    card:SetBackdropColor(.035,.065,.095,.94)
-    card:SetBackdropBorderColor(.21,.49,.65,.95)
     card:RegisterForClicks("RightButtonUp")
     card:SetScript("OnClick",function(_,button)
         if button=="RightButton" then
@@ -2901,13 +2897,53 @@ local function createPinCard()
         end
     end)
     local title=card:CreateFontString(nil,"ARTWORK","GameFontNormal")
-    title:SetPoint("TOPLEFT",12,-9);title:SetTextColor(.59,.86,1)
+    title:SetPoint("TOP",0,-28);title:SetWidth(316);title:SetJustifyH("CENTER");title:SetTextColor(1,.82,.07)
+    local glyph=CreateFrame("Frame",nil,card)
+    glyph:SetSize(24,24);glyph:SetPoint("TOP",0,-1);glyph:EnableMouse(false)
+    card.transportGlyph=glyph
     local text=card:CreateFontString(nil,"ARTWORK","GameFontHighlightSmall")
-    text:SetPoint("TOPLEFT",12,-27);text:SetPoint("TOPRIGHT",-12,-27);text:SetJustifyH("LEFT")
+    text:SetPoint("TOPLEFT",12,-48);text:SetPoint("TOPRIGHT",-12,-48);text:SetJustifyH("CENTER")
+    if text.SetNonSpaceWrap then text:SetNonSpaceWrap(true) end
     local hint=card:CreateFontString(nil,"ARTWORK","GameFontDisableSmall")
-    hint:SetPoint("BOTTOMRIGHT",-11,8);hint:SetText("Right-click to dismiss")
+    hint:SetPoint("BOTTOM",0,5);hint:SetText("Right-click to dismiss")
+    for _,v in ipairs({title,text,hint}) do
+        local face,size=v:GetFont()
+        if type(face)=="string" and num(size) then v:SetFont(face,size,"OUTLINE") end
+    end
     card:Hide()
     pinCard,pinCardText,pinCardTitle=card,text,title
+end
+function transferCard.position()
+    local x,y=safe(AT.GetTravelHeaderAnchor,340,safe(pinCard.GetHeight,pinCard))
+    if not num(x) or not num(y) then x,y=nil,nil end
+    if pinCard.headerX==x and pinCard.headerY==y then return end
+    pinCard:ClearAllPoints()
+    if x then pinCard:SetPoint("TOPLEFT",UIParent,"TOPLEFT",x,y)
+    else pinCard:SetPoint("TOP",UIParent,"TOP",0,-136) end
+    pinCard.headerX,pinCard.headerY=x,y
+end
+function transferCard.heading(heading,q)
+    local host=pinCard.transportGlyph
+    local kind=heading:find("Ferry") and "boat" or heading:find("Zeppelin") and "zeppelin"
+        or heading:find("Skycutter") and "skycutter" or heading:find("Lift") and "lift" or "flight"
+    if host.kindKey~=kind then
+        if host.activeGlyph then host.activeGlyph:Hide() end
+        host[kind]=host[kind] or safe(AT.CreateTransitGlyph,host,kind)
+        host.activeGlyph,host.kindKey=host[kind],kind
+        if host.activeGlyph then host.activeGlyph:Show() end
+    end
+    if q and safe(AT.GetWalkingNavigationID)==q then
+        local name=safe(AT.GetTransitDisplayTitle)
+        if ordinary(name) and type(name)=="string" and name~="" then heading=name end
+    end
+    if pinCardTitleText~=heading then
+        pinCardTitleText=heading;pinCardTitle:SetText(heading)
+        local h=safe(pinCardTitle.GetStringHeight,pinCardTitle)
+        pinCard.offset=32+(num(h) and h>0 and h<=1024 and math.max(16,math.ceil(h)) or 16)
+        pinCardText:ClearAllPoints()
+        pinCardText:SetPoint("TOPLEFT",12,-pinCard.offset);pinCardText:SetPoint("TOPRIGHT",-12,-pinCard.offset)
+        pinCardInstruction=nil
+    end
 end
 local function acceptPinCardGoal(goal)
     if not checkedPoint(goal) then return false end
@@ -3244,13 +3280,14 @@ local function questVoyageCard(status,q)
     end
     questVoyage={proof=proof,q=q,character=character,settings=settings,side=side,from=from,goal=goal}
     local heading="Next step: Ferry"
-    if pinCardTitleText~=heading then pinCardTitleText=heading;pinCardTitle:SetText(heading) end
+    transferCard.heading(heading,q)
     local text=advice.instruction..". Walking to the dock is not verified."
     if pinCardInstruction~=text then
         pinCardInstruction=text;pinCardText:SetText(text)
         local height=safe(pinCardText.GetStringHeight,pinCardText)
-        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
+        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(98,math.ceil(height)+(pinCard.offset or 48)+26)) end
     end
+    transferCard.position()
     if not pinCardVisible then pinCard:Show();pinCardVisible=true end
     return true
 end
@@ -3281,13 +3318,14 @@ function AT.ShowClosedReadyQuestFlightCard(status,q)
     end
     shownReadyFlight=receipt
     local heading="Flight option"
-    if pinCardTitleText~=heading then pinCardTitleText=heading;pinCardTitle:SetText(heading) end
+    transferCard.heading(heading,q)
     local text="Optional flight: ask the flight master at Everlook whether Gadgetzan is available."
     if pinCardInstruction~=text then
         pinCardInstruction=text;pinCardText:SetText(text)
         local height=safe(pinCardText.GetStringHeight,pinCardText)
-        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
+        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(98,math.ceil(height)+(pinCard.offset or 48)+26)) end
     end
+    transferCard.position()
     if not pinCardVisible then pinCard:Show();pinCardVisible=true end
     return true
 end
@@ -3391,14 +3429,12 @@ function AT.UpdatePinnedFerryCard(status,quest,idle,draw)
         createPinCard()
     end
     local heading=(mode=="lift_board" or mode=="lift_approach") and "Next step: Lift" or mode=="lift_option" and "Lift option" or mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="skycutter_option" and "Skycutter option" or mode=="zeppelin_option" and "Zeppelin option" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
-    if pinCardTitleText~=heading then
-        pinCardTitleText=heading;pinCardTitle:SetText(heading)
-    end
+    transferCard.heading(heading)
     if pinCardInstruction~=instruction then
         pinCardInstruction=instruction
         pinCardText:SetText(pinCardInstruction)
         local height=safe(pinCardText.GetStringHeight,pinCardText)
-        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
+        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(98,math.ceil(height)+(pinCard.offset or 48)+26)) end
     end
     transferCard.offered=not nextLeg and choice
         and transferCard.remember(choice.origin,choice.goal,choice.value) or nil
@@ -3406,6 +3442,7 @@ function AT.UpdatePinnedFerryCard(status,quest,idle,draw)
     pinCardStockLegend=nil
     pinCardVehicleProof=captureVehicleCard(status,mode,stockNative)
     if pinCardVehicleProof and not pinCardVehicleProof.openOwner then pinCardStockLegend=stockLegend end
+    transferCard.position()
     if not pinCardVisible then pinCard:Show();pinCardVisible=true end
 end
 

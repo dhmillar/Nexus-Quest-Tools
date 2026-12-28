@@ -881,7 +881,7 @@ local function buildPanel()
     option(druid,"smartBuffDruidPartyThorns","Party Thorns",-31,
         "Requires Thorns. Include nearby party members (your own subgroup in a raid) in Thorns reminders and Smart Buff. Uncheck to remind and cast Thorns only on yourself.",403,155)
     option(druid,"smartBuffDruidDebuff","Smart Debuff (Poison)",-65,
-        "Show a separate Cure Poison icon only when a learned cleanse is available for yourself or an eligible party/raid member. Click the icon once, out of combat.",19,250)
+            "Click a confirmed poison alert out of combat. In combat, target an ally, hold Alt and click Cleanse target. This manual button works even when Blizzard hides poisons. Set up before combat.",19,250)
     setupButton(druid,"- Size",65,291,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end)
     setupButton(druid,"+ Size",65,361,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end)
     poisonPreviewButton=setupButton(druid,"Preview / Move",120,431,-63,function()if AT.SetSmartDebuffPreview then AT.SetSmartDebuffPreview(not AT.IsSmartDebuffPreview());refreshPanel() end end,false,

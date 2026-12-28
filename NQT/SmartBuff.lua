@@ -63,7 +63,7 @@ local function auraAllowed(predicate,...)
         -- can use the pre-secret fallback when C_Secrets is absent.
         return version=="1.60.1" and type(n)=="number" and n>0 and n%1==0 and n<71542
     end
-    if call(secrets.HasSecretRestrictions)==false then return true end
+    if call(secrets.HasSecretRestrictions)==false and call(InCombatLockdown)==false then return true end
     if call(secrets.ShouldAurasBeSecret)~=false then return false end
     return call(secrets[predicate],...)==false
 end
@@ -432,7 +432,7 @@ function poison.field(t,k)
         if ok then return safe(v) end
     end
 end
-local function restrictionsClear(allowMap)
+local function restrictionsClear(allowMap,readCombat)
     local restricted=C_RestrictedActions
     local get=poison.field(restricted,"GetAddOnRestrictionState")
     local inactive=poison.field(poison.field(Enum,"AddOnRestrictionState"),"Inactive")
@@ -445,28 +445,28 @@ local function restrictionsClear(allowMap)
         local value=call(get,kind)
         if value~=inactive then
             local active=poison.field(poison.field(Enum,"AddOnRestrictionState"),"Active")
-            if not allowMap or key~="Map" or type(active)~="number" or value~=active then return false end
-            map=true
+            if not ((allowMap and key=="Map") or (readCombat and key=="Combat")) or type(active)~="number" or value~=active then return false end
+            if key=="Map" then map=true end
         end
     end
     return ordinary(C_RestrictedActions) and restricted==C_RestrictedActions
         and poison.field(restricted,"GetAddOnRestrictionState")==get,map
 end
-function poison.context()
-    if call(InCombatLockdown)~=false then return false end
-    local clear,map=restrictionsClear(true)
+function poison.context(readCombat)
+    if call(InCombatLockdown)~=(readCombat==true) then return false end
+    local clear,map=restrictionsClear(true,readCombat)
     if not clear then return false end
     local p=C_Secrets
     local has=call(poison.field(p,"HasSecretRestrictions"))
     -- Map alone never authorizes a read. Require explicit aura and cooldown
     -- permissions, plus the per-index and per-spell checks at point of use.
-    if map and (has~=true or type(poison.field(p,"ShouldUnitAuraIndexBeSecret"))~="function"
+    if not readCombat and map and (has~=true or type(poison.field(p,"ShouldUnitAuraIndexBeSecret"))~="function"
         or type(poison.field(p,"ShouldSpellCooldownBeSecret"))~="function"
         or call(poison.field(p,"ShouldCooldownsBeSecret"))~=false) then return false end
-    if has~=false and (has~=true or call(poison.field(p,"ShouldAurasBeSecret"))~=false) then return false end
-    local valid,current=restrictionsClear(true)
+    if (has~=true and has~=false) or ((readCombat or has) and call(poison.field(p,"ShouldAurasBeSecret"))~=false) then return false end
+    local valid,current=restrictionsClear(true,readCombat)
     return valid and current==map and ordinary(C_Secrets) and p==C_Secrets
-        and call(InCombatLockdown)==false
+        and call(InCombatLockdown)==(readCombat==true)
 end
 -- Preserve the exact helpful-aura map-only proof irrespective of either
 -- reminder setting. This guard never reads harmful auras.
@@ -549,8 +549,8 @@ end
 function poison.number(v)
     return type(v)=="number" and v==v and v>=0 and v<math.huge
 end
-function poison.recipient(unit)
-    if call(InCombatLockdown)~=false or call(UnitExists,unit)~=true or call(UnitIsPlayer,unit)~=true
+function poison.recipient(unit,readCombat)
+    if call(InCombatLockdown)~=(readCombat==true) or call(UnitExists,unit)~=true or call(UnitIsPlayer,unit)~=true
         or call(UnitIsConnected,unit)~=true or call(UnitIsDeadOrGhost,unit)~=false
         or call(UnitCanAssist,"player",unit)~=true then return end
     local raid=call(IsInRaid)
@@ -560,7 +560,7 @@ function poison.recipient(unit)
         local capability=call(poison.field(secrets,"HasSecretRestrictions"))
         if capability~=false and capability~=true then return end
         if call(poison.field(secrets,"CanCompareUnitTokens"),unit,"player")~=true
-            or capability==true and call(poison.field(secrets,"ShouldUnitComparisonBeSecret"),unit,"player")~=false
+            or (readCombat or capability==true) and call(poison.field(secrets,"ShouldUnitComparisonBeSecret"),unit,"player")~=false
             or not ordinary(C_Secrets) or secrets~=C_Secrets or call(UnitIsUnit,unit,"player")~=false then return end
         local i=tonumber(unit:match("^raid(%d+)$"))
         if raid==true and i then
@@ -574,7 +574,7 @@ function poison.recipient(unit)
     end
     local p=C_Secrets
     local has=call(poison.field(p,"HasSecretRestrictions"))
-    if has~=false and (has~=true or call(poison.field(p,"ShouldUnitIdentityBeSecret"),unit)~=false) then return end
+    if (has~=true and has~=false) or ((readCombat or has) and call(poison.field(p,"ShouldUnitIdentityBeSecret"),unit)~=false) then return end
     local guid=call(UnitGUID,unit)
     local name,realm=currentName(unit)
     if type(guid)~="string" or not guid:match("^Player%-") or type(name)~="string" or not nameKey(name,realm) then return end
@@ -583,7 +583,7 @@ end
 function poison.same(a,b)
     return a and b and a.unit==b.unit and a.guid==b.guid and a.name==b.name and a.realm==b.realm and a.raid==b.raid
 end
-function poison.aura(unit,dispellable)
+function poison.aura(unit,dispellable,readCombat)
     -- Pinned Blizzard AuraUtil's RAID filter is the current player's
     -- dispellable harmful subset, not merely the type of a debuff.
     local filter=dispellable and "HARMFUL|RAID" or "HARMFUL"
@@ -593,14 +593,14 @@ function poison.aura(unit,dispellable)
     for i=1,80 do
         local secret=C_Secrets
         local has=call(poison.field(secret,"HasSecretRestrictions"))
-        if has~=false and (has~=true or call(poison.field(secret,"ShouldAurasBeSecret"))~=false
+        if (has~=true and has~=false) or ((readCombat or has) and call(poison.field(secret,"ShouldAurasBeSecret"))~=false
             or call(poison.field(secret,"ShouldUnitAuraIndexBeSecret"),unit,i,filter)~=false) then return end
-        if not ordinary(C_Secrets) or secret~=C_Secrets or not poison.context() or not ordinary(C_UnitAuras) or C_UnitAuras~=p
+        if not ordinary(C_Secrets) or secret~=C_Secrets or not poison.context(readCombat) or not ordinary(C_UnitAuras) or C_UnitAuras~=p
             or poison.field(p,"GetAuraDataByIndex")~=get then return end
         local ok,a=pcall(get,unit,i,filter)
         if not ok or not ordinary(a) or a==nil or type(a)~="table"
             or not ordinary(C_UnitAuras) or C_UnitAuras~=p or poison.field(p,"GetAuraDataByIndex")~=get
-            or not ordinary(C_Secrets) or C_Secrets~=secret or not poison.context() then return end
+            or not ordinary(C_Secrets) or C_Secrets~=secret or not poison.context(readCombat) then return end
         local dispel=poison.field(a,"dispelName")
         if dispel=="Poison" and poison.field(a,"isHarmful")==true then
             local instance,id=poison.field(a,"auraInstanceID"),poison.field(a,"spellId")
@@ -1565,7 +1565,7 @@ function poison.create()
     f:SetScript("OnEnter",function(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Smart Debuff (Poison)")
-        GameTooltip:AddLine("Click this alert to cleanse out of combat.",1,1,1,true)
+        GameTooltip:AddLine("Out of combat, click the alert. In combat, target a friendly unit and hold Alt to show the manual cleanse button.",1,1,1,true)
         GameTooltip:Show()
     end)
     f:SetScript("OnLeave",function(self)if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
@@ -1621,8 +1621,8 @@ function poison.prepare(notice,entry)
     poison.visualProperty(f,"frameShown",f,"IsShown","SetShown",safeSurface)
     return f
 end
-function poison.draw(notice,entry,armed)
-    notice=armed and notice or nil
+function poison.draw(notice,entry,armed,hint)
+    notice=(hint or armed) and notice or nil
     poison.lastNotice=notice
     local glowing=notice~=nil
     local f=poison.prepare(notice,entry)
@@ -1631,9 +1631,9 @@ function poison.draw(notice,entry,armed)
         f.glowing=glowing
         if glowing then f:SetBackdropBorderColor(.32,1,.25,1) else f:SetBackdropBorderColor(.25,.30,.25,.9) end
     end
-    local status=poison.preview and "Drag, then Done Moving" or armed and "Click to cleanse" or ""
+    local status=poison.preview and "Drag, then Done Moving" or hint or armed and "Click to cleanse" or ""
     poison.visualProperty(f,"statusText",f.status,"GetText","SetText",status)
-    local mouse=poison.preview==true or not armed
+    local mouse=poison.preview==true or not (armed or hint)
     if call(f.IsMouseEnabled,f)~=mouse then poison.visualWrite(f,f,"EnableMouse",mouse) end
 end
 
@@ -1843,7 +1843,93 @@ local function retireDebuff()
     poison.interruptAlert()
     if poison.clicker and call(InCombatLockdown)==false then clearReminderClick(poison.clicker) end
 end
+-- Never bind a combat click to the alert recipient. The secure driver uses
+-- only a player-held modifier and their own current friendly target.
+function poison.manualTarget()
+    if call(InCombatLockdown)~=false then return end
+    local b=poison.manual
+    local spell=poison.ownerPresent() and poison.enabled() and poison.spell()
+    local x,y=0,-160
+    local p=spell and safe(AT.db.smartDebuffPosition)
+    if type(p)=="table" and type(safe(p.x))=="number" and type(safe(p.y))=="number"
+        and math.abs(p.x)<10000 and math.abs(p.y)<10000 then x,y=p.x,p.y end
+    if spell then y=y-AT.GetSmartDebuffSize()/2-17 end
+    if b and poison.manualReady and spell and poison.manualReady==spell.name
+        and poison.manualX==x and poison.manualY==y then return end
+    if not spell and not poison.driver and not poison.manualReady then return end
+    poison.manualReady=nil
+    if not b and spell and type(RegisterStateDriver)=="function" then
+        b=call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,BackdropTemplate")
+        poison.manual=b
+    end
+    if not b or not frameGetterMatches(b,"IsForbidden",false,false)
+        or not frameGetterMatches(b,"GetParent",UIParent,false) then return end
+    if not secureAttribute(b,"alt-type-cleanse",nil) or not secureCall(b.Hide,b) then return end
+    if poison.driver then
+        if not secureCall(RegisterStateDriver,b,"visibility","hide") then return end
+        poison.driver=nil
+    end
+    if not spell then return end
+    if not secureCall(b.SetSize,b,138,24) or not secureCall(b.ClearAllPoints,b)
+        or not secureCall(b.SetPoint,b,"CENTER",UIParent,"CENTER",x,y)
+        or not secureCall(b.SetClampedToScreen,b,true) or not secureCall(b.SetFrameStrata,b,"HIGH")
+        or not secureCall(b.SetBackdrop,b,{bgFile="Interface/Buttons/WHITE8X8"})
+        or not secureCall(b.SetBackdropColor,b,.06,.13,.07,.96) then return end
+    if not poison.manualLabel then poison.manualLabel=call(b.CreateFontString,b,nil,"OVERLAY","GameFontNormal") end
+    local label=poison.manualLabel
+    if not label or call(InCombatLockdown)~=false or not frameGetterMatches(label,"IsForbidden",false,false)
+        or not frameGetterMatches(label,"GetParent",b,false) then return end
+    label:SetPoint("CENTER",b,"CENTER",0,0)
+    if call(InCombatLockdown)~=false then return end
+    label:SetText("Cleanse target")
+    if call(label.GetText,label)~="Cleanse target" or not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
+        or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit","target")
+        or not secureAttribute(b,"alt-helpbutton1","cleanse")
+        or not secureAttribute(b,"alt-spell-cleanse",spell.name)
+        or not secureMouse(b,true) or not poison.enabled() or not poison.ownerPresent()
+        or not secureAttribute(b,"alt-type-cleanse","spell") then return end
+    poison.driver=true
+    if not secureCall(RegisterStateDriver,b,"visibility","[combat,mod:alt,@target,help,nodead] show; hide") then
+        secureAttribute(b,"alt-type-cleanse",nil);return
+    end
+    poison.manualReady,poison.manualX,poison.manualY=spell.name,x,y
+end
+
+-- Public information only. This cannot authorize a cast, determine range,
+-- claim cooldown readiness or change any secure frame.
+function poison.combatWarning(owner,profile)
+    poison.preview=nil
+    if not poison.context(true) then retireDebuff();return end
+    local spell=poison.spell()
+    if not spell then retireDebuff();return end
+    local raid=call(IsInRaid)
+    local n=raid==true and call(GetNumGroupMembers) or raid==false and call(GetNumSubgroupMembers)
+    if not validThornsIndex(n,raid and 40 or 4) then n=0 end
+    local provider=C_UnitAuras
+    local get=poison.field(provider,"GetAuraDataByIndex")
+    local secrets=C_Secrets
+    for i=0,n do
+        local unit=i==0 and "player" or (raid and "raid" or "party")..i
+        local who=poison.recipient(unit,true)
+        if who and poison.aura(unit,true,true) and poison.same(who,poison.recipient(unit,true))
+            and poison.context(true) and ordinary(C_UnitAuras) and C_UnitAuras==provider
+            and poison.field(provider,"GetAuraDataByIndex")==get and ordinary(C_Secrets) and C_Secrets==secrets
+            and owner==AT.char and profile==AT.db and poison.enabled() then
+            local hint=poison.manualReady==spell.name and "Target ally + hold Alt" or "Cleanse manually"
+            poison.draw(who,spell,false,hint)
+            if not poison.context(true) or not ordinary(C_Secrets) or secrets~=C_Secrets
+                or not ordinary(C_UnitAuras) or provider~=C_UnitAuras or poison.field(provider,"GetAuraDataByIndex")~=get
+                or not poison.same(who,poison.recipient(unit,true))
+                or owner~=AT.char or profile~=AT.db or not poison.enabled()
+                or not poison.iconReady(poison.frame) or not poison.labelReady(poison.frame,{who=who.name}) then retireDebuff() end
+            return
+        end
+    end
+    retireDebuff()
+end
+
 local function refreshDebuffAction()
+    if call(InCombatLockdown)==false then pcall(poison.manualTarget) end
     if not poison.ownerPresent() or not poison.enabled() then
         poison.preview=nil;poison.owner=nil;poison.profile=nil
         if poison.frame and poison.frame.moving then poison.frame:StopMovingOrSizing();poison.frame.moving=nil end
@@ -1856,6 +1942,7 @@ local function refreshDebuffAction()
         if poison.frame and call(InCombatLockdown)==false then poison.position(poison.frame);poison.frame.size=nil end
         retireDebuff()
     end
+    if call(InCombatLockdown)==true then return poison.combatWarning(owner,profile) end
     if call(InCombatLockdown)~=false then retireDebuff();return end
     local action,notice=poison.plan()
     if owner~=AT.char or profile~=AT.db or not poison.enabled() then retireDebuff();return end
@@ -1897,7 +1984,7 @@ end
 local function missedPoisonAura(now)
     -- Only repair refused first-alert timers. Do not rescan the buff plan
     -- or rewrite its macro for a burst of rejected native callbacks.
-    if not now or call(InCombatLockdown)~=false then return end
+    if not now then return end
     local last=poison.lastMissed
     if last and now>=last and now-last<.3 then return end
     poison.lastMissed=now
@@ -2073,9 +2160,10 @@ function AT.InitSmartBuff()
                 end
             end
         end
-        if event=="UNIT_AURA" and (type(unit)~="string" or not (unit=="player" or unit:match("^party%d+$") or unit:match("^raid%d+$"))) then return end
+        if event=="UNIT_AURA" and (not ordinary(unit) or type(unit)~="string" or not (unit=="player" or unit:match("^party%d+$") or unit:match("^raid%d+$"))) then return end
         if event=="PLAYER_REGEN_ENABLED" or event=="GROUP_ROSTER_UPDATE" then AT.RefreshSmartBuff();return end
         if debuff then
+    if call(InCombatLockdown)==true and (event=="UNIT_POWER_UPDATE" or event=="SPELL_UPDATE_COOLDOWN" or event=="SPELL_UPDATE_USABLE") then return end
             if event=="UNIT_POWER_UPDATE" and unit~="player" then return end
             if event=="ADDON_RESTRICTION_STATE_CHANGED" then poison.interruptAlert() end
             if event=="PLAYER_REGEN_DISABLED" or event=="UNIT_CONNECTION" or event=="UNIT_AURA" and (poison.clicker and poison.clicker.bound and poison.clicker.bound.unit==unit or poison.lastNotice and poison.lastNotice.unit==unit) then

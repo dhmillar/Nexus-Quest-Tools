@@ -7,13 +7,13 @@ local highWater,clearedJob=-1,nil
 local hiddenLegs,completedLegs={},{}
 local routeKey,mode,notice,dragging,painted
 local shownIntent=false
-local width=398
+local width=340
 local C={
-    panel={.030,.045,.060,.96},edge={.22,.30,.38,.98},header={.052,.077,.101,.98},
-    tile={.059,.082,.108,.94},line={.18,.24,.30,1},
-    ink={.94,.95,.96,1},muted={.63,.72,.79,1},quiet={.48,.59,.67,1},
-    gold={.99,.80,.43,1},disabled={.41,.47,.52,1},
-    focus={.13,.35,.48,1},focusHot={.18,.45,.59,1},skip={.16,.20,.24,1},skipHot={.24,.28,.33,1},
+    panel={.075,.052,.034,.97},edge={.68,.48,.22,1},header={.102,.071,.042,.98},
+    tile={.16,.11,.067,.96},line={.45,.32,.16,1},
+    ink={1,.98,.92,1},muted={.89,.80,.63,1},quiet={.79,.69,.52,1},
+    gold={1,.82,.07,1},disabled={.55,.49,.40,1},
+    focus={.34,.22,.09,1},focusHot={.50,.33,.15,1},skip={.19,.14,.09,1},skipHot={.32,.22,.12,1},
 }
 local K={
     flight={badge="FLIGHT PATH",action="Take flight path to ",accent={.41,.78,1,1},
@@ -63,6 +63,30 @@ end
 local function title(v)
     return ordinary(v) and type(v)=="string" and #v>0 and #v<=180 and not v:find("[%c|]")
 end
+-- The route key starts with the navigation ID and source in TransitIntegration.
+-- Never attach an unrelated log title to a waypoint or an obsolete job.
+function AT.GetTransitDisplayTitle(route)
+    local ok,id,source=pcall(AT.GetWalkingNavigationID)
+    if not ok or not ordinary(id) or not ordinary(source) then return end
+    if id==nil and source==nil and not route and safe(UnitOnTaxi,"player")==true and C_Map and C_SuperTrack
+        and safe(C_Map.HasUserWaypoint)==false and safe(C_SuperTrack.IsSuperTrackingQuest)==true then
+        id,source=safe(C_SuperTrack.GetSuperTrackedQuestID),"selected"
+    end
+    if not integer(id,1,10000000) or not key(source) or source=="waypoint" then return end
+    if route then
+        local prefix=tostring(id)..":"..source..":"
+        if not key(route) or route:sub(1,#prefix)~=prefix then return end
+    end
+    local log=C_QuestLog
+    if not ordinary(log) or type(log)~="table" or safe(log.IsOnQuest,id)~=true then return end
+    local name=safe(log.GetTitleForQuestID,id)
+    if not title(name) then
+        local index=safe(log.GetLogIndexForQuestID,id)
+        local row=integer(index,1,10000) and safe(log.GetInfo,index)
+        if field(row,"questID")==id then name=field(row,"title") end
+    end
+    if title(name) then return name end
+end
 local function enabled()
     return type(AT.db)=="table" and AT.db.enabled~=false and AT.db.showQuestRoute~=false
         and AT.db.showQuestFlightAdvice~=false and type(AT.char)=="table"
@@ -95,9 +119,9 @@ local function decode(p)
     return d
 end
 local function activeLeg()
-    return current and (current.stage=="approach" or current.stage=="boarding")
+    return current and (current.stage=="approach" or current.stage=="boarding" or current.riding)
         and enabled() and rawequal(owner,AT.char) and rawequal(settings,AT.db)
-        and not completedLegs[current.legKey]
+        and (current.riding or not completedLegs[current.legKey])
 end
 local function exact(p)
     return activeLeg() and rawequal(current,p) and not hiddenLegs[p.legKey]
@@ -118,7 +142,7 @@ end
 local function label(parent,sz,shade,font,wrap)
     local t=parent:CreateFontString(nil,"OVERLAY",font or "GameFontHighlight")
     local face=safe(t.GetFont,t)
-    if type(face)=="string" and t.SetFont then t:SetFont(face,sz) end
+    if type(face)=="string" and t.SetFont then t:SetFont(face,sz,"OUTLINE") end
     t:SetTextColor(unpack(shade));t:SetJustifyH("LEFT");t:SetJustifyV("TOP")
     t:SetWordWrap(wrap==true)
     if wrap and t.SetNonSpaceWrap then t:SetNonSpaceWrap(true) end
@@ -127,7 +151,7 @@ end
 local function measured(t,w,min)
     t:SetWidth(w);t:SetHeight(0)
     local h=safe(t.GetStringHeight,t)
-    if not num(h) or h<0 or h>220 then return min end
+    if not num(h) or h<=0 or h>1024 then return min*math.max(1,math.ceil(#t:GetText()*8/w)) end
     return math.max(min,math.ceil(h)+2)
 end
 local function hideTip(self)
@@ -168,10 +192,14 @@ local function available(b,yes)
 end
 local function icon(parent,spec)
     local f=CreateFrame("Frame",nil,parent);f:SetAllPoints();f:EnableMouse(false)
-    if f.CreateLine then
+    if spec==K.flight or spec==K.portal then
+        local texture=f:CreateTexture(nil,"ARTWORK")
+        texture:SetAllPoints()
+        texture:SetTexture(spec==K.flight and "Interface\\Icons\\INV_Feather_02" or "Interface\\Icons\\Spell_Arcane_PortalStormWind")
+    elseif f.CreateLine then
         for _,p in ipairs(spec.lines) do
             local line=f:CreateLine(nil,"OVERLAY")
-            line:SetStartPoint("CENTER",f,p[1],p[2]);line:SetEndPoint("CENTER",f,p[3],p[4])
+            line:SetStartPoint("CENTER",f,p[1]*.6,p[2]*.6);line:SetEndPoint("CENTER",f,p[3]*.6,p[4]*.6)
             line:SetThickness(2);line:SetColorTexture(unpack(spec.accent))
         end
     else
@@ -180,6 +208,9 @@ local function icon(parent,spec)
         t:SetText(spec.badge=="BOAT" and "B" or spec.badge=="ZEPPELIN" and "Z" or "F")
     end
     return f
+end
+function AT.CreateTransitGlyph(parent,kind)
+    if parent and K[kind] then return icon(parent,K[kind]) end
 end
 local function distanceText(v)
     if not v then return "Unavailable" end
@@ -206,28 +237,41 @@ local function clampPos(x,y)
     return math.max(0,math.min(math.max(0,w-width),x)),
         math.min(0,math.max(math.min(0,-h+(num(ph) and ph or 250)),y))
 end
-local function position(restore)
-    local w=parentBounds()
-    local x,y=(w-width)/2,-136
-    if restore then
-        local p=field(AT.char,"transitPopupPosition")
-        local a,b=field(p,"x"),field(p,"y")
-        if num(a) and num(b) then x,y=a,b end
+-- Center over the ordinary, visible NQT tracker without linking frame
+-- hierarchies. Saved drag coordinates always win. Both use UIParent units.
+function AT.GetTravelHeaderAnchor(w,h)
+    if not num(w) or not num(h) or w<=0 or h<=0 then return end
+    local p=field(AT.char,"transitPopupPosition")
+    local a,b=field(p,"x"),field(p,"y")
+    local pw,ph=parentBounds()
+    if num(a) and num(b) then
+        return math.max(0,math.min(math.max(0,pw-w),a)),math.min(0,math.max(math.min(0,-ph+h),b))
     end
-    x,y=clampPos(x,y)
+    local ok,cx,top,span=pcall(AT.GetQuestHUDTravelBounds)
+    if not ok or not num(cx) or not num(top) or not num(span) or span<=0 or top<=0 then return end
+    local x,y=cx-w*.5,top-ph+h+4
+    if x>=0 and x+w<=pw and y<=0 and y>=-ph+h then return x,y end
+end
+local function position()
+    if dragging then return end
+    local w=parentBounds()
+    local x,y=AT.GetTravelHeaderAnchor(width,safe(popup.GetHeight,popup))
+    if not x then x,y=clampPos((w-width)/2,-136) end
+    if ui.x==x and ui.y==y then return end
     popup:ClearAllPoints();popup:SetPoint("TOPLEFT",UIParent,"TOPLEFT",x,y)
+    ui.x,ui.y=x,y
 end
 local function savePosition()
     local l,t=safe(popup.GetLeft,popup),safe(popup.GetTop,popup)
     local pl,pt=safe(UIParent.GetLeft,UIParent),safe(UIParent.GetTop,UIParent)
     if not (num(l) and num(t) and num(pl) and num(pt) and rawequal(owner,AT.char)) then return end
     local x,y=clampPos(l-pl,t-pt)
-    AT.char.transitPopupPosition={x=x,y=y}
+    AT.char.transitPopupPosition={x=x,y=y};ui.x,ui.y=x,y
     popup:ClearAllPoints();popup:SetPoint("TOPLEFT",UIParent,"TOPLEFT",x,y)
 end
 local function updateControls()
     if not ui then return end
-    local yes=shownIntent and activeLeg() and not hiddenLegs[current.legKey] and outOfCombat()
+    local yes=shownIntent and activeLeg() and not current.riding and not hiddenLegs[current.legKey] and outOfCombat()
         and not onTaxi()
     available(ui.focus,not not (yes and type(AT.FocusTransitBoardingPoint)=="function"))
     available(ui.skip,not not (yes and type(AT.SkipTransitForRoute)=="function"))
@@ -259,7 +303,7 @@ end
 local render
 local function action(which)
     local p=current
-    if not p or not exact(p) or not shownIntent or mode=="minimized" or not outOfCombat() or onTaxi() then return end
+    if not p or p.riding or not exact(p) or not shownIntent or mode=="minimized" or not outOfCombat() or onTaxi() then return end
     local accepted
     if which=="focus" then
         accepted=safe(AT.FocusTransitBoardingPoint,p.routeKey,p.jobID,p.legKey,p.board.map,p.board.x,p.board.y)
@@ -280,14 +324,7 @@ local function construct()
     f:SetSize(width,260);f:SetFrameStrata("MEDIUM");f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(false)
     f:SetAlpha(0);f:Hide()
     popup=f;ui={}
-    local bg=rect(f,"BACKGROUND",C.panel);bg:SetAllPoints()
-    local top=rect(f,"BORDER",C.edge);top:SetHeight(1);top:SetPoint("TOPLEFT");top:SetPoint("TOPRIGHT")
-    local bottom=rect(f,"BORDER",C.edge);bottom:SetHeight(1);bottom:SetPoint("BOTTOMLEFT");bottom:SetPoint("BOTTOMRIGHT")
-    local left=rect(f,"BORDER",C.edge);left:SetWidth(1);left:SetPoint("TOPLEFT");left:SetPoint("BOTTOMLEFT")
-    local right=rect(f,"BORDER",C.edge);right:SetWidth(1);right:SetPoint("TOPRIGHT");right:SetPoint("BOTTOMRIGHT")
     ui.head=CreateFrame("Frame",nil,f);ui.head:SetHeight(32);ui.head:SetPoint("TOPLEFT",1,-1);ui.head:SetPoint("TOPRIGHT",-1,-1)
-    local hb=rect(ui.head,"BACKGROUND",C.header);hb:SetAllPoints()
-    ui.accent=rect(ui.head,"ARTWORK",C.gold);ui.accent:SetHeight(2);ui.accent:SetPoint("TOPLEFT");ui.accent:SetPoint("TOPRIGHT")
     ui.heading=label(ui.head,12,C.muted,"GameFontNormalSmall")
     ui.heading:SetPoint("LEFT",12,0);ui.heading:SetJustifyV("MIDDLE")
     ui.drag=CreateFrame("Button",nil,ui.head);ui.drag:SetPoint("TOPLEFT");ui.drag:SetPoint("BOTTOMRIGHT",-70,0)
@@ -311,38 +348,32 @@ local function construct()
     ui.close:SetSize(28,22);ui.close:SetPoint("TOPRIGHT",-4,-5)
     ui.body=CreateFrame("Frame",nil,f);ui.body:EnableMouse(false)
     ui.body:SetPoint("TOPLEFT",1,-33);ui.body:SetPoint("BOTTOMRIGHT",-1,1)
-    ui.iconTile=CreateFrame("Frame",nil,ui.body);ui.iconTile:SetSize(48,48);ui.iconTile:SetPoint("TOPLEFT",12,-10)
-    local ibg=rect(ui.iconTile,"BACKGROUND",C.tile);ibg:SetAllPoints()
+    ui.iconTile=CreateFrame("Frame",nil,ui.head);ui.iconTile:SetSize(24,24);ui.iconTile:SetPoint("TOP",0,-2)
+    ui.iconTile:EnableMouse(false)
     ui.icons={}
     for k,spec in pairs(K)do ui.icons[k]=icon(ui.iconTile,spec);ui.icons[k]:Hide() end
-    ui.badge=CreateFrame("Frame",nil,ui.body);ui.badge:SetSize(106,20);ui.badge:SetPoint("TOPLEFT",70,-10)
-    ui.badgeFill=rect(ui.badge,"BACKGROUND",C.tile);ui.badgeFill:SetAllPoints()
-    ui.badgeText=label(ui.badge,11,C.ink,"GameFontNormalSmall")
-    ui.badgeText:SetPoint("CENTER");ui.badgeText:SetJustifyH("CENTER")
-    ui.action=label(ui.body,18,C.ink,"GameFontNormalLarge",true)
-    ui.detailBg=rect(ui.body,"BACKGROUND",C.tile)
-    ui.boardTag=label(ui.body,10,C.quiet,"GameFontNormalSmall");ui.boardTag:SetText("BOARDING HUB")
-    ui.landTag=label(ui.body,10,C.quiet,"GameFontNormalSmall");ui.landTag:SetText("DESTINATION HUB")
-    ui.boardName=label(ui.body,14,C.ink,"GameFontHighlight",true)
-    ui.landName=label(ui.body,14,C.ink,"GameFontHighlight",true)
-    ui.rule=rect(ui.body,"BORDER",C.line)
-    ui.distanceTag=label(ui.body,10,C.quiet,"GameFontNormalSmall");ui.distanceTag:SetText("TO BOARDING POINT")
-    ui.etaTag=label(ui.body,10,C.quiet,"GameFontNormalSmall");ui.etaTag:SetText("ETA TO BOARD")
-    ui.distance=label(ui.body,20,C.ink,"GameFontNormalLarge")
-    ui.eta=label(ui.body,20,C.ink,"GameFontNormalLarge")
+    ui.title=label(ui.body,15,C.gold,"GameFontNormal",true)
+    ui.action=label(ui.body,14,C.ink,"GameFontHighlight",true)
+    ui.detail=label(ui.body,12,C.muted,"GameFontHighlightSmall",true)
+    for _,t in ipairs({ui.title,ui.action,ui.detail}) do t:SetJustifyH("CENTER") end
     ui.focus=button(ui.body,"Focus map",C.focus,C.focusHot,function()action("focus")end,
         "Show the current boarding point without replacing the final destination.")
     ui.skip=button(ui.body,"Skip transit (walk instead)",C.skip,C.skipHot,function()action("skip")end,
         "Ask the routing engine for a walking-only route to the same destination.")
     ui.note=label(ui.body,11,C.gold,"GameFontHighlightSmall",true)
-    ui.note:SetText("")
-    position(true)
+    ui.note:SetJustifyH("CENTER");ui.note:SetText("")
+    position()
     return true
 end
 render=function()
     local p=current
-    if not p or not activeLeg() or hiddenLegs[p.legKey] or onTaxi() then fade(false);return end
+    if not p or not activeLeg() or hiddenLegs[p.legKey] or onTaxi() then fade(false,true);return end
     if not construct() then return end
+    if p.riding then
+        local live=safe(AT.GetActiveTransitPopup)
+        if field(live,"jobID")~=p.jobID or field(live,"routeKey")~=p.routeKey or field(live,"legKey")~=p.legKey
+            or field(live,"stage")~="aboard" or field(live,"kind")~=p.kind then fade(false,true);return end
+    end
     local spec=K[p.kind]
     local status=notice or (not outOfCombat() and (p.connectionOnly and "Flight connection. Controls available after combat."
         or p.approachOnly and "Final boarding path not mapped. Controls available after combat." or "Map and walking controls available after combat.")
@@ -352,62 +383,59 @@ render=function()
         or p.approachOnly and "Final boarding and arrival paths are not mapped. Board manually." or "")
     -- Route refreshes may update distance/ETA frequently. Avoid relayout,
     -- font measurement, frame creation and point writes for stable content.
-    if painted and painted.kind==p.kind and painted.faction==p.faction and painted.mode==mode
-        and painted.board==p.board.name and painted.land==p.land.name and painted.status==status and painted.approachOnly==p.approachOnly and painted.connectionOnly==p.connectionOnly and painted.stage==p.stage then
-        if mode~="minimized" then
-            setText(ui.distance,distanceText(p.distanceYards));setText(ui.eta,etaText(p.etaSeconds))
-        end
-        fade(true);return
-    end
-    painted={kind=p.kind,faction=p.faction,mode=mode,board=p.board.name,land=p.land.name,status=status,approachOnly=p.approachOnly,connectionOnly=p.connectionOnly,stage=p.stage}
-    local accent=p.faction=="Alliance" and {.38,.65,1,1} or p.faction=="Horde" and {.96,.38,.34,1} or spec.accent
-    ui.accent:SetColorTexture(unpack(accent))
+    local riding=p.riding
+    local heading=AT.GetTransitDisplayTitle(p.routeKey) or spec.badge
+    local detail=""
+    if not riding then
+        local info=p.stage=="approach" and p.land.name or "From "..p.board.name
+        if p.distanceYards then info=info.."  ·  "..distanceText(p.distanceYards) end
+        if p.etaSeconds then info=info.."  ·  "..etaText(p.etaSeconds)..(p.approachOnly and " to approach" or " to board") end
+        detail=info
+    else status="" end
+    if painted and painted.kind==p.kind and painted.mode==mode and painted.title==heading
+        and painted.detail==detail and painted.board==p.board.name and painted.land==p.land.name
+        and painted.status==status and painted.approachOnly==p.approachOnly
+        and painted.connectionOnly==p.connectionOnly and painted.stage==p.stage then position();fade(true);return end
+    painted={kind=p.kind,mode=mode,title=heading,detail=detail,board=p.board.name,land=p.land.name,
+        status=status,approachOnly=p.approachOnly,connectionOnly=p.connectionOnly,stage=p.stage}
+    ui.iconTile:SetShown(mode~="minimized")
     if mode=="minimized" then
-        setText(ui.heading,spec.badge..(p.connectionOnly and "  ·  CONNECTION" or p.approachOnly and "  ·  APPROACH ONLY" or "  ·  NEXT LEG"))
-        setText(ui.min.caption,"+");ui.body:Hide();popup:SetHeight(34)
-        fade(true);return
+        setText(ui.heading,spec.badge..(riding and "  ·  IN TRANSIT" or p.connectionOnly and "  ·  CONNECTION" or p.approachOnly and "  ·  APPROACH ONLY" or "  ·  NEXT LEG"))
+        setText(ui.min.caption,"+");ui.body:Hide();popup:SetHeight(34);position();fade(true);return
     end
-    ui.body:Show();setText(ui.heading,"NQT  /  NEXT TRANSIT");setText(ui.min.caption,"-")
+    ui.body:Show();setText(ui.heading,"");setText(ui.min.caption,"-")
     ui.skip.tipTitle=p.connectionOnly and "Skip flight (walk instead)" or "Skip transit (walk instead)"
     ui.skip.tipText=p.connectionOnly and "Walk to the next transport connection instead of taking this flight."
         or "Ask the routing engine for a walking-only route to the same destination."
     setText(ui.skip.caption,ui.skip.tipTitle)
     for k,v in pairs(ui.icons)do v:SetShown(k==p.kind) end
-    ui.badgeFill:SetColorTexture(spec.accent[1]*.21,spec.accent[2]*.21,spec.accent[3]*.21,1)
-    ui.badgeText:SetTextColor(unpack(spec.accent));setText(ui.badgeText,spec.badge)
-    local inner=width-26
-    local actionWidth=inner-59
-    setText(ui.action,p.connectionOnly and (p.stage=="boarding" and "Take flight to "..p.land.name or "Walk to "..p.board.name)
-        or p.kind=="portal" and p.approachOnly and (p.stage=="boarding" and "Enter portal manually toward "..p.land.name or "Walk to "..p.board.name)
-        or p.kind=="lift" and p.approachOnly and (p.stage=="boarding" and "Wait for the lift, then ride toward "..p.land.name or "Walk to "..p.board.name)
-        or p.approachOnly and (p.stage=="boarding" and "Board manually toward "..p.land.name or "Walk to "..p.board.name) or spec.action..p.land.name)
-    setText(ui.boardTag,p.approachOnly and not p.connectionOnly and "BOARDING APPROACH" or "BOARDING HUB")
-    setText(ui.landTag,(p.kind=="lift" or p.kind=="portal") and p.approachOnly and "ARRIVAL VICINITY" or p.approachOnly and "ARRIVAL HUB" or "DESTINATION HUB")
-    setText(ui.distanceTag,p.approachOnly and not p.connectionOnly and "TO APPROACH" or "TO BOARDING POINT")
-    setText(ui.etaTag,p.approachOnly and not p.connectionOnly and "ETA TO APPROACH" or "ETA TO BOARD")
-    local ah=measured(ui.action,actionWidth,22)
-    place(ui.action,ui.body,70,34,actionWidth,ah)
-    local dy=math.max(65,34+ah+10)
-    local col=math.floor((inner-27)/2)
-    setText(ui.boardName,p.board.name);setText(ui.landName,p.land.name)
-    local nh=math.max(measured(ui.boardName,col,19),measured(ui.landName,col,19))
-    local detailH=25+nh+10
-    place(ui.detailBg,ui.body,12,dy,inner,detailH)
-    place(ui.boardTag,ui.body,22,dy+7,col,13);place(ui.landTag,ui.body,22+col+13,dy+7,col,13)
-    place(ui.boardName,ui.body,22,dy+23,col,nh);place(ui.landName,ui.body,22+col+13,dy+23,col,nh)
-    local my=dy+detailH+12
-    place(ui.distanceTag,ui.body,14,my,col,13);place(ui.etaTag,ui.body,14+col+17,my,col,13)
-    setText(ui.distance,distanceText(p.distanceYards));setText(ui.eta,etaText(p.etaSeconds))
-    place(ui.distance,ui.body,14,my+15,col,26);place(ui.eta,ui.body,14+col+17,my+15,col,26)
-    local by=my+49
-    place(ui.rule,ui.body,12,by-5,inner,1)
-    place(ui.focus,ui.body,12,by,126,32);place(ui.skip,ui.body,144,by,inner-132,32)
-    setText(ui.note,status)
-    local h=by+44
-    if status~="" then
-        local sh=measured(ui.note,inner,14);place(ui.note,ui.body,12,by+37,inner,sh);ui.note:Show();h=by+44+sh
-    else ui.note:Hide() end
-    popup:SetHeight(34+h)
+    local caption
+    if riding then
+        caption=(p.kind=="boat" and "Sailing to " or "Traveling to ")..p.land.name
+    elseif p.stage=="approach" then
+        caption="Walk to "..p.board.name
+        detail=spec.badge.."  ·  To "..detail
+    elseif p.kind=="lift" then caption="Wait for the lift toward "..p.land.name
+    elseif p.kind=="portal" then caption="Enter portal toward "..p.land.name
+    else caption=spec.action..p.land.name end
+    local inner,y=width-26,0
+    local function row(t,text,h)
+        t:SetShown(text~="")
+        setText(t,text)
+        if text=="" then return end
+        local size=measured(t,inner,h)
+        place(t,ui.body,12,y,inner,size);y=y+size+3
+    end
+    row(ui.title,heading,18)
+    row(ui.action,caption,17)
+    row(ui.detail,detail,15)
+    ui.focus:SetShown(not riding);ui.skip:SetShown(not riding)
+    if not riding then
+        place(ui.focus,ui.body,12,y+2,106,25);place(ui.skip,ui.body,124,y+2,inner-112,25)
+        y=y+32
+    end
+    row(ui.note,status,14)
+    popup:SetHeight(34+y);position()
     fade(true)
 end
 local function resetOwner()
@@ -415,7 +443,7 @@ local function resetOwner()
     current=nil;owner=AT.char;settings=AT.db;highWater=-1;clearedJob=nil
     hiddenLegs,completedLegs={},{};routeKey,mode,notice,painted=nil,nil,nil,nil
     if dragging and popup then dragging=nil;safe(popup.StopMovingOrSizing,popup) end
-    fade(false,true);if popup and type(AT.char)=="table" then position(true) end
+    fade(false,true);if popup and type(AT.char)=="table" then position() end
 end
 local function retireDisabled()
     if current then clearedJob=highWater end
@@ -440,7 +468,7 @@ local function installWatch()
         if zoning or awaitingVerifiedUpdate then return end
         if not enabled() then retireDisabled();return end
         if activeLeg() and current.kind=="flight" and onTaxi() then
-            completedLegs[current.legKey]=true;current.stage="aboard";mode=nil;notice=nil;fade(false);return
+            completedLegs[current.legKey]=true;current.stage="aboard";mode=nil;notice=nil;fade(false,true);return
         end
         render();updateControls()
     end)
@@ -472,6 +500,15 @@ function AT.UpdateTransitPopup(payload,jobID)
     end
     local p=decode(payload)
     if not p or p.jobID<highWater or clearedJob and p.jobID<=clearedJob then return false end
+    if p.stage=="aboard" and (p.kind=="boat" or p.kind=="zeppelin" or p.kind=="skycutter") and not p.approachOnly then
+        -- Only the planner may confirm boarding. Never turn approach ETA into a sailing time.
+        local live=safe(AT.GetActiveTransitPopup)
+        if rawequal(live,payload) then
+            p.board,p.land=point(field(payload,"board")),point(field(payload,"land"))
+            p.riding=p.board and p.land and true or nil
+        end
+    end
+
     -- Equal job IDs cannot switch destination ownership, regress an
     -- approach/boarding phase, or publish a new active transit leg before
     -- the prior one was boarded/completed. A replan with a new job can
@@ -500,8 +537,9 @@ function AT.UpdateTransitPopup(payload,jobID)
     highWater=p.jobID
     current=p;suspendedJob=nil
     if not zoning then awaitingVerifiedUpdate=false end
-    if p.stage=="aboard" or p.stage=="complete" or p.kind=="flight" and onTaxi() then
-        completedLegs[p.legKey]=true;mode=nil;notice=nil;fade(false)
+    if p.riding then completedLegs[p.legKey]=true;notice=nil end
+    if p.stage=="complete" or p.stage=="aboard" and not p.riding or p.kind=="flight" and onTaxi() then
+        completedLegs[p.legKey]=true;mode=nil;notice=nil;fade(false,true)
     elseif not zoning and not awaitingVerifiedUpdate then render() else fade(false,true) end
     return true
 end

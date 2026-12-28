@@ -10820,6 +10820,26 @@ lifecycle.poll=function()
             end
     end
 
+-- Offer only the visible tracker footprint in UIParent units. Travel UI
+-- never attaches to the tracker or receives a reference to its children.
+function AT.GetQuestHUDTravelBounds()
+    if not hud or not lifecycle.wants() or not UIParent then return end
+    local function permits(fn,wanted)
+        if not is(fn,"function") then return false end
+        local value=call(fn,hud)
+        return is(value,"boolean") and value==wanted
+    end
+    if hud.IsForbidden and not permits(hud.IsForbidden,false) then return end
+    if hud.CanBeAccessedInContext and not permits(hud.CanBeAccessedInContext,true) then return end
+    if not permits(hud.IsProtected,false) or not permits(hud.IsVisible,true) then return end
+    local scale,root=call(hud.GetEffectiveScale,hud),call(UIParent.GetEffectiveScale,UIParent)
+    local x,y,w=call(hud.GetRight,hud),call(hud.GetTop,hud),call(hud.GetWidth,hud)
+    if not (is(x,"number") and is(y,"number") and is(w,"number") and w>0
+        and is(scale,"number") and is(root,"number") and scale>0 and root>0) then return end
+    local ratio=scale/root
+    return (x-w*.5)*ratio,y*ratio,w*ratio
+end
+
 function AT.InitQuestHUD()
     if hud or not lifecycle.wants() or not CreateFrame or not UIParent then return end
     AT.NormalizeQuestHUDTheme(AT.db)
