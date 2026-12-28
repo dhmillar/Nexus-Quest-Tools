@@ -10782,10 +10782,34 @@ function AT.LevelingPrematureStrictStart(owner,guid,faction,map,q)
     return matches(owner,guid,faction,map) and pending.ids[q]==true
 end
 end
-function AT.BuildLevelGuide(playerLevel,size)
-    local function knownLevel(v)
-        if positive(v) and v==floor(v) then return v end
+-- Yield only at explicit boundaries in pure Lua loops. Native callbacks
+-- and protected calls are complete before the next checkpoint.
+function AT.RunLevelGuideSlices(current,work,finish,failed)
+    if not (C_Timer and C_Timer.After and coroutine and coroutine.create and debugprofilestop) then return false end
+    local deadline,steps
+    local function checkpoint(force)
+        steps=steps+1
+        if force or steps>=384 or steps%8==0 and debugprofilestop()>=deadline then coroutine.yield() end
     end
+    local thread=coroutine.create(function() return work(checkpoint) end)
+    local function advance()
+        if not current() then return end
+        deadline,steps=debugprofilestop()+4,0
+        local ok,value=coroutine.resume(thread)
+        if not ok then failed(value);return end
+        if coroutine.status(thread)=="dead" then
+            if current() then finish(value) end
+        else C_Timer.After(0,advance) end
+    end
+    C_Timer.After(0,advance)
+    return true
+end
+
+function AT.LevelGuideKnownLevel(v)
+    if positive(v) and v==floor(v) then return v end
+end
+function AT.BuildLevelGuide(playerLevel,size,checkpoint)
+    if type(checkpoint)~="function" then checkpoint=nil end
     local reported=AT.GetLiveLevelGuideLevel()
     local level=positive(playerLevel) and playerLevel<=60 and playerLevel%1==0 and playerLevel or reported
     size=positive(size) and max(1,min(5,floor(size))) or 1
@@ -11605,6 +11629,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local rows=safe(AT.GetLevelGuideQuestLog)
     if type(rows)=="table" then
         for q,r in pairs(rows) do
+            if checkpoint then checkpoint() end
             if not r.partyOnly and safe(Q and Q.IsOnQuest,q)~=false then
                 held[q]=r;candidates[q]=true
                 if r.complete==true then ready[q]=true end
@@ -11658,7 +11683,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             local hidden=listed and field(v,"isHidden")
             local header=listed and hidden~=true and field(v,"isHeader")
             if listed and hidden~=true and header~=true then
-                local title,questLevel=field(v,"title"),knownLevel(field(v,"level"))
+                local title,questLevel=field(v,"title"),AT.LevelGuideKnownLevel(field(v,"level"))
                 if header==false and hidden==false and field(v,"isTask")==false
                     and validName(title) and questLevel and q==floor(q) then
                     fieldPoints.heldRewardIdentity=fieldPoints.heldRewardIdentity or {}
@@ -11746,6 +11771,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             for _,r in ipairs(documentedChains[q] or {}) do relevantCompletion[r]=true end
         end
         for q in pairs(relevantCompletion) do
+            if checkpoint then checkpoint() end
             if held[q] then priorComplete[q]=nil
             elseif completed[q]==true and nonrepeatable(q) then priorComplete[q]=true
             elseif gossipOffers[q] and priorComplete[q] and (gossipOffers[q].direct or not nonrepeatable(q)) then
@@ -12012,6 +12038,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     local dungeonCensus={exterior={}}
     for q in pairs(hiddenQuestIDs) do candidates[q]=nil end
     for q in pairs(candidates) do
+        if checkpoint then checkpoint() end
         local d,h=data[q],held[q]
         fieldPoints.forecastOnlyArea=nil
         if d and not h and not retired[q] and not hiddenQuestIDs[q] and level==reported
@@ -12023,7 +12050,7 @@ function AT.BuildLevelGuide(playerLevel,size)
             elseif owns==true and not blocked(q) then
                 -- A native positive is enough to show this exact dungeon
                 -- quest as held, not enough to invent its route or contact.
-                h={title=field(native,"title"),level=knownLevel(field(native,"level"))}
+                h={title=field(native,"title"),level=AT.LevelGuideKnownLevel(field(native,"level"))}
                 held[q]=h
                 if finished==true then ready[q]=true end
                 if native and not listedQuestIDs[q] then
@@ -12087,11 +12114,11 @@ function AT.BuildLevelGuide(playerLevel,size)
         -- Zero or otherwise invalid live levels can appear while quest
         -- data is loading. Keep the best valid difficulty for gray/XP checks.
         local nativeRow=nativeHeld[q]
-        local qLevel=nativeRow and nativeRow.level or knownLevel(h and h.level) or knownLevel(gossipOffer and gossipOffer.level)
+        local qLevel=nativeRow and nativeRow.level or AT.LevelGuideKnownLevel(h and h.level) or AT.LevelGuideKnownLevel(gossipOffer and gossipOffer.level)
         if not qLevel and (h or liveStart or unlistedBag) then
-            qLevel=knownLevel(safe(Q and Q.GetQuestDifficultyLevel,q))
+            qLevel=AT.LevelGuideKnownLevel(safe(Q and Q.GetQuestDifficultyLevel,q))
         end
-        qLevel=qLevel or knownLevel(d and d[2])
+        qLevel=qLevel or AT.LevelGuideKnownLevel(d and d[2])
         local minLevel=d and d[1] or 0
         -- An over-cap source value is not a playable level requirement.
         -- Exclude prospective offers; a positively held native quest
@@ -14632,6 +14659,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         return a.id<b.id
     end
     for _,p in ipairs(places) do
+        if checkpoint then checkpoint() end
         local unique,variants={},{}
         local priority={["Turn in"]=4,["In log"]=3,["Pick up"]=2,["Recorded start"]=1}
         for _,q in ipairs(p.quests) do
@@ -14660,6 +14688,7 @@ function AT.BuildLevelGuide(playerLevel,size)
     -- establish a reward for a different quest.
     local exactSum,relativeSum,sampled=0,0,{}
     for _,p in ipairs(places) do
+        if checkpoint then checkpoint() end
         for _,q in ipairs(p.quests) do
             if q.confirmed and not q.levelingReputationDelay and (q.fits or q.availableHere) and positive(q.exactXP) and q.potential>0 and not sampled[q.id] then
                 exactSum=exactSum+q.exactXP;relativeSum=relativeSum+q.potential;sampled[q.id]=true
@@ -14672,6 +14701,7 @@ function AT.BuildLevelGuide(playerLevel,size)
         or freeSlots==nil and type(AT.GetLevelGuideFreeSlots)=="function" and "unknown" or nil
     local readyTurnInsHere,readyTurnInsElsewhere,levelingLocalHeldPhases,levelingHeldStanding={},{},{},{}
     for _,p in ipairs(places) do
+        if checkpoint then checkpoint() end
         p.count,p.leads,p.xpPotential,p.score,p.available=0,0,0,0,0
         p.exactXP,p.xpKnown,p.progressCount=0,0,0
         p.catalogCount,p.heldCount=0,0
@@ -15289,7 +15319,7 @@ local function questSearchClassExcludes(id,e)
     local side=field(AT.GetLevelGuideCampaignRule(id,data),6)
     return (not faction or faction=="Both" or faction==e.faction) and (not positive(side) or side==e.side)
 end
-local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw)
+local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw,checkpoint)
     local result={reportedXP=0,estimatedXP=0,referenceXP=0,reportedCount=0,estimatedCount=0,referenceCount=0,
         unknownCount=0,completedCount=0,excludedCount=0,alternativeCount=0,totalCount=0}
     result.unavailable=not valid or nil
@@ -15309,6 +15339,7 @@ local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw)
     local scopeAlternatives,seen={groups={},byQuest={}},{ }
     markQuestSearchAlternatives(scopeAlternatives,edges)
     for _,row in ipairs(type(rows)=="table" and plain(rows) and rows or {}) do
+        if checkpoint then checkpoint() end
         local id=questSearchXPId(field(row,"id")) or questSearchXPId(row)
         if id and not seen[id] then
             seen[id]=true
@@ -15371,13 +15402,13 @@ local function summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw)
     return result
 end
 
-function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e,filterStats)
+function AT.SummarizeLevelGuideQuestSearchXP(rows,edges,e,filterStats,checkpoint)
     local owner,guid,faction,level,build,raceToken,race=questSearchXPPlayer()
     local valid=field(e,"valid")==true and owner~=nil and owner==e.owner and guid==e.guid and faction==e.faction
         and level==e.level and build==e.build and (build~=71542 and build~=71619 or raceToken==e.raceToken and race==e.currentRace)
         and (build~=71619 or AT.ReadLevelGuideClassIdentity()==e.class)
     local raw=valid and (filterStats or positive(e.raw)) and safe(M and M.GetBestMapForUnit,"player")
-    return summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw),raw
+    return summarizeQuestSearchXP(rows,edges,e,filterStats,valid,raw,checkpoint),raw
 end
 
 function AT.ReuseLevelGuideQuestSearchLevelXP(rows,edges,e,treeProgress,result,raw)
@@ -30146,12 +30177,13 @@ function AT.RestoreSettledDungeonChain(w,before)
     end
 end
 end
-local function update(searchGiverPOI,reopenArt,searchMapPayout,exactQuest)
+local function update(searchGiverPOI,reopenArt,searchMapPayout,exactQuest,prepared)
     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
     AT.LevelGuidePartyPreference(guide)
     local previous=guide.result
     guide.dungeonDossierInputEpoch=(guide.dungeonDossierInputEpoch or 0)+1
-    guide.result=AT.BuildLevelGuide(nil,guide.size)
+    if guide.openCensus then guide.openCensus=nil;guide.censusCover:Hide() end
+    guide.result=prepared or AT.BuildLevelGuide(nil,guide.size)
     if AT.WatchLevelingLevelAdvance then AT.WatchLevelingLevelAdvance(guide,previous) end
     if guide.partyAuto then
         guide.result.levelingNearbyParty,guide.result.levelingCatalogSolo,guide.result.levelingCatalogGroupUnreadable=
@@ -30165,8 +30197,62 @@ local function update(searchGiverPOI,reopenArt,searchMapPayout,exactQuest)
     end
     return revealed
 end
+    function AT.BeginGuideCensus(w,reopenArt,onReady)
+        if not (C_Timer and C_Timer.After and coroutine and coroutine.create and debugprofilestop) then return false end
+        AT.LevelGuidePartyPreference(w)
+        local ticket={onReady=onReady,owner=AT.char,guid=safe(UnitGUID,"player"),settings=AT.db,size=w.size,
+            level=AT.GetLiveLevelGuideLevel(),map=safe(M and M.GetBestMapForUnit,"player"),
+            faction=safe(UnitFactionGroup,"player"),previous=w.result}
+        w.openCensus=ticket
+        local cover=w.censusCover
+        if not cover then
+            cover=CreateFrame("Frame",nil,w.guidePage)
+            w.censusCover=cover
+            cover:SetPoint("TOPLEFT",w.guidePage,"TOPLEFT",12,-90)
+            cover:SetPoint("BOTTOMRIGHT",w.guidePage,"BOTTOMRIGHT",-12,9)
+            cover:SetFrameLevel(w.guidePage:GetFrameLevel()+60)
+            cover:EnableMouse(true)
+            fill(cover,"BACKGROUND",{.06,.053,.042,1}):SetAllPoints()
+            cover.note=label(cover,"GameFontNormal","",palette.ink)
+            cover.note:SetPoint("CENTER")
+        end
+        cover.note:SetText("Preparing quest and zone rankings...")
+        cover:Show()
+        local function current()
+            if w.openCensus~=ticket then return false end
+            if not w:IsShown() or AT.db and AT.db.enabled==false or w.result~=ticket.previous then
+                w.openCensus=nil;cover:Hide();return false
+            end
+            if ticket.owner~=AT.char or ticket.settings~=AT.db or ticket.guid~=safe(UnitGUID,"player")
+                or ticket.level~=AT.GetLiveLevelGuideLevel() or ticket.map~=safe(M and M.GetBestMapForUnit,"player")
+                or ticket.faction~=safe(UnitFactionGroup,"player") or w.size~=ticket.size or ticket.dirty then
+                AT.BeginGuideCensus(w,nil,onReady)
+                return false
+            end
+            return true
+        end
+        return AT.RunLevelGuideSlices(current,function(checkpoint)
+            local result=AT.BuildLevelGuide(nil,ticket.size,checkpoint)
+            checkpoint(true)
+            if w.batchView and (onReady or w.batchView:IsShown()) and AT.GetLevelingZoneOpportunityStats then
+                AT.GetLevelingZoneOpportunityStats(result,checkpoint)
+                checkpoint(true)
+            end
+            return result
+        end,function(result)
+            w.openCensus=nil;cover:Hide()
+            if onReady then onReady(result) else update(nil,reopenArt,nil,nil,result) end
+        end,function(reason)
+            w.openCensus=nil;cover.note:SetText("Guide data unavailable. Reopen to retry.")
+            error(reason)
+        end)
+    end
 local function queueRefresh(force,navigationOnly,reopenArt)
     if not guide or not guide:IsShown() or AT.db and AT.db.enabled==false then return end
+    if guide.openCensus then
+        if not navigationOnly then guide.openCensus.dirty=true end
+        return
+    end
     if force or not (C_Timer and C_Timer.After) then
         local full=not navigationOnly or refreshQueued and refreshQueued.full
         refreshQueued=nil
@@ -30192,7 +30278,10 @@ local function queueRefresh(force,navigationOnly,reopenArt)
     C_Timer.After(.23,function()
         if refreshQueued~=ticket then return end
         refreshQueued=nil
-        if ticket.full or not guide.result then update(ticket.searchGiverPOI,nil,ticket.searchMapPayout) else render() end
+        if ticket.full or not guide.result then
+            if not ticket.searchGiverPOI and not ticket.searchMapPayout and AT.BeginGuideCensus(guide) then return end
+            update(ticket.searchGiverPOI,nil,ticket.searchMapPayout)
+        else render() end
     end)
 end
 refreshGuideNavigation=function() queueRefresh(false,true) end
@@ -32098,7 +32187,7 @@ local function buildWindow()
             and result.currentMap==proof.map
     end
     function w:HasQueuedGuideCensus()
-        return refreshQueued and refreshQueued.full or false
+        return self.openCensus~=nil or refreshQueued and refreshQueued.full or false
     end
     function w:HasVisibleDungeonCollectionChange()
         if self.mode~="dungeons" or not self.renderedPlaceID or not self.result or not self:IsShown()
@@ -32193,9 +32282,9 @@ local function buildWindow()
         end
         return false,receipt
     end
-    function w:RefreshJourneyEvidence(expectedLevel,expectedOwner,acceptResult)
+    function w:RefreshJourneyEvidence(expectedLevel,expectedOwner,acceptResult,prepared)
         AT.LevelGuidePartyPreference(self)
-        local result=safe(AT.BuildLevelGuide,nil,self.size)
+        local result=prepared or safe(AT.BuildLevelGuide,nil,self.size)
         if type(result)~="table" then return false end
         if expectedOwner then
             local actual=result.levelingOfferIdentity
@@ -32227,10 +32316,15 @@ local function buildWindow()
     if AT.CreateLevelGuideBatchView then
         w.batchView=AT.CreateLevelGuideBatchView(w,page,{fill=fill,label=label,button=button,wheel=guideWheel,journeyChart=createJourneyChart})
         if w.batchView then
-            local function openLeveling(guideMode)
+            local function openLeveling(guideMode,prepared)
+                if prepared and not w:RefreshJourneyEvidence(nil,nil,nil,prepared) then return end
+                if not prepared and w.openCensus then
+                    if AT.BeginGuideCensus(w,nil,function(result) openLeveling(guideMode,result) end) then return end
+                end
                 w.localQuestReview=nil
                 local leavingSearch=w.questSearchPanel and w.questSearchPanel:IsVisible()
-                local resumingPayout=leavingSearch and w.deferredSearchPayout
+                local savedPayout,savedAuto=w.deferredSearchPayout,w.searchPayoutFromAuto
+                local resumingPayout=leavingSearch and savedPayout
                 local searchResume=leavingSearch and w.result
                 local stamp=searchResume and searchResume.levelingOfferIdentity
                 if not stamp or stamp~=w.searchPayoutFromAuto then searchResume=nil end
@@ -32239,7 +32333,7 @@ local function buildWindow()
                 -- notification is queued. Use only a valid native level.
                 -- An already-queued quest/gossip event may unlock the next
                 -- step even when there was no previous step to revalidate.
-                if (w:HasQueuedGuideCensus()
+                if not prepared and (w:HasQueuedGuideCensus()
                     or w:HasGuideLevelChanged() or w:HasJourneyLocationChanged()
                     or w.HasJourneyDisplayedPhaseChanged and w:HasJourneyDisplayedPhaseChanged()
                     or w.HasJourneyNewHeldEvidence and w:HasJourneyNewHeldEvidence()
@@ -32250,7 +32344,13 @@ local function buildWindow()
                     or w.result and w.result.levelingStrictStarts and AT.HasSettledLevelingChain(w,w.result,safe(M and M.GetBestMapForUnit,"player"))
                     or w.HasFreshLevelingRewardInput and w:HasFreshLevelingRewardInput()
                     or w.HasFreshLevelingHeldInput and w:HasFreshLevelingHeldInput())
-                    and not w:RefreshJourneyEvidence() then return end
+                    then
+                    if AT.BeginGuideCensus(w,nil,function(result) openLeveling(guideMode,result) end) then
+                        w.deferredSearchPayout,w.searchPayoutFromAuto=savedPayout,savedAuto
+                        return
+                    end
+                    if not w:RefreshJourneyEvidence() then return end
+                end
                 if w.batchView.ReviewRemoteStarts and not w.batchView:ReviewRemoteStarts() then return end
                 rememberCurrentBrowseTab()
                 if w.partyMenu then w.partyMenu:Hide() end
@@ -32294,12 +32394,11 @@ local function buildWindow()
                     if w.partyMenu then w.partyMenu:Hide() end
                     if w.scaleMenu then w.scaleMenu:Hide() end
                     w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
-                    if w.batchView:ShowTopZones() then
-                        render()
-                    else
-                        -- Preserve the active view; never show an old ranking as refreshed.
-                        w.headerSub:SetText("Top 10 could not refresh. Click Top 10 Zones to retry.")
+                    local function rank(result)
+                        if w.batchView:ShowTopZones(result) then render()
+                        else w.headerSub:SetText("Top 10 could not refresh. Click Top 10 Zones to retry.") end
                     end
+                    if not AT.BeginGuideCensus(w,nil,rank) then rank() end
                 end)
                 w.sectionNav:Attach(w.rankTab,"rank","Top 10 Zones","Compare areas",4)
             end
@@ -32328,6 +32427,7 @@ local function buildWindow()
             w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
             if w.layout and (not exactQuest or not w.questSearchPanel:IsVisible()) then w.layout() end
             if refresh then return end
+            if w.openCensus and not exactQuest and AT.BeginGuideCensus(w) then return end
             return render(nil,nil,exactQuest)
         end
         w.searchTab=button(w.sectionNav,"Quest Search",105,21,0,0,function() w:ShowQuestSearchView() end)
@@ -33583,6 +33683,8 @@ local function buildWindow()
         refreshLayout()
     end
     w:SetScript("OnHide",function()
+        w.openCensus=nil
+        if w.censusCover then w.censusCover:Hide() end
         local press=w.dungeonLocationPress
         if press then
             if press.released then w.dungeonLocationPress=nil else press.valid=false end
@@ -33613,6 +33715,9 @@ local function buildWindow()
         finishResize();menu:Hide();scaleMenu:Hide();optionsPanel:Hide();w.nativeMapOpenPending,w.nativeMapStrataLease=nil,nil;w:SetFrameStrata("FULLSCREEN_DIALOG");w.search:ClearFocus();w.low:ClearFocus();w.high:ClearFocus()
     end)
     w:SetScript("OnEvent",function(_,event,qid,second)
+        if w.openCensus and (event=="QUEST_LOG_UPDATE" or event=="QUEST_ACCEPTED" or event=="QUEST_TURNED_IN"
+            or event=="QUEST_REMOVED" or event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD"
+            or event=="ZONE_CHANGED_NEW_AREA" or event=="PLAYER_LEVEL_UP") then w.openCensus.dirty=true end
         if event=="USER_WAYPOINT_UPDATED" then pickupReceipt.updates=pickupReceipt.updates+1 end
         if AT.db and AT.db.enabled==false then return end
         -- Only these three player events are consumed here. Non-player
@@ -34250,7 +34355,8 @@ function AT.ToggleLevelGuide()
                 else w.batchView.areaPicker:Hide();w.batchView:Show() end
             end
         end
-        queueRefresh(true,nil,reopenArt)
+        refreshQueued=nil
+        if not AT.BeginGuideCensus(w,reopenArt) then queueRefresh(true,nil,reopenArt) end
         local view=w.batchView
         local follow=view and view.areaPicker and view.areaPicker.expeditionFollow
         if follow then follow:ResumeFromWindow() end

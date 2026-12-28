@@ -3992,23 +3992,23 @@ local function forecastPaidIncludes71619(prior,parent)
     end
     return false
 end
-local function strictCurrentForecastPaidParent(qid,build,side)
-    if build==71619 then
+local function strictCurrentForecastPaidParent(qid,build,side,skipLists)
+    if not skipLists and build==71619 then
         for _,edge in ipairs(read(AT.GetLevelGuideHighQuestEdges) or {}) do
             if edge.from==qid and (edge.optionSide==side or edge.optionSide==0 and (side==1 or side==2)) then return true end
         end
     end
-    if build==71619 then
+    if not skipLists and build==71619 then
         for _,edge in ipairs(read(AT.GetLevelGuideMidQuestEdges) or {}) do
             if edge.from==qid and edge.optionSide==side then return true end
         end
     end
-    if build==71619 and side==1 then
+    if not skipLists and build==71619 and side==1 then
         for _,edge in ipairs(read(AT.GetLevelGuideDwarfQuestEdges) or {}) do
             if edge.from==qid then return true end
         end
     end
-    if build==71619 then
+    if not skipLists and build==71619 then
         for _,edge in ipairs(read(AT.GetLevelGuideReagentQuestEdges) or {}) do
             if edge.from==qid and edge.optionSide==side then return true end
         end
@@ -4042,7 +4042,9 @@ function AT.GetLevelGuideCurrentForecastPaidParents(build,side)
     local out={}
     if build==71619 and (side==1 or side==2) then
         for parent in pairs(strictCurrentForecastChildren) do
-            if strictCurrentForecastPaidParent(parent,build,side) then out[parent]=true end
+            -- These four signed lists are unioned below. Rebuilding every
+            -- list for every parent gives the same set at quadratic cost.
+            if strictCurrentForecastPaidParent(parent,build,side,true) then out[parent]=true end
         end
         if side==1 then
             for _,edge in ipairs(read(AT.GetLevelGuideHammertoeChainEdges) or {}) do out[edge.from]=true end
@@ -6561,7 +6563,7 @@ do
             and read(Q and Q.GetQuestUiMapID,r.id,false)==map
             and read(Q and Q.IsOnQuest,r.id)==true and AT.IsLevelingTop10SnapshotEligible(snapshot) then return map end
     end
-    function AT.GetLevelingTop10ZoneTotals(snapshot,scope)
+    function AT.GetLevelingTop10ZoneTotals(snapshot,scope,checkpoint)
         local result={}
         if not AT.IsLevelingTop10SnapshotEligible(snapshot) then return result end
         local level=snapshot.level
@@ -7101,6 +7103,7 @@ do
         for qid in pairs(records) do ids[#ids+1]=qid end
         table.sort(ids)
         for _,qid in ipairs(ids) do
+            if checkpoint then checkpoint() end
             local entry=records[qid]
             local r,p=entry.record,entry.place
             local q=not r.futureOnly and matchingWitness(qid,r) or nil
@@ -8470,6 +8473,7 @@ do
             laterVisiting[qid]=nil;laterMemo[qid]=closure;return closure
         end
         for _,z in pairs(result) do
+            if checkpoint then checkpoint() end
             local current,dependencies={},{}
             local candidates={}
             local function closureFee(closure,paidWork)
@@ -8581,6 +8585,7 @@ do
         -- Finish every current rank before using its settled dependency
         -- memos for independent future-only estimates.
         for _,z in pairs(result) do
+            if checkpoint then checkpoint() end
             -- All remaining quest levels include known prerequisites of
             -- deferred chains as well. Their own in-zone time is already
             -- in the census; distinct outside stages add time only once.
@@ -8657,7 +8662,7 @@ do
         end
         return false
     end
-    function AT.GetLevelingZoneOpportunityStats(s)
+    function AT.GetLevelingZoneOpportunityStats(s,checkpoint)
         local t=s and s.levelingOfferIdentity
         local who=characterKey()
         if not AT.IsLevelingTop10SnapshotEligible(s) then return {} end
@@ -8667,7 +8672,7 @@ do
             return opportunityTotals
         end
         local scope=read(AT.LevelGuideCurrentRewardScope,AT.char,who,t.faction,s.level)
-        local totals=AT.GetLevelingTop10ZoneTotals(s,scope)
+        local totals=AT.GetLevelingTop10ZoneTotals(s,scope,checkpoint)
         opportunitySnapshot,opportunityOwner,opportunityGUID,opportunityLevel,opportunityTotals=s,AT.char,who,s.level,totals
         return totals
     end
@@ -18760,12 +18765,14 @@ function AT.CreateLevelGuideBatchView(w,canvas,theme)
         if self.areaPicker.expeditionFollow then self.areaPicker.expeditionFollow:Clear() end
         self.areaMode=nil;self.areaPicker:Hide();self:Show();self:Update()
     end
-    function frame:ShowTopZones()
+    function frame:ShowTopZones(prepared)
         local previous=self.areaMode=="leveling" and self:GetLevelingPassiveUnlockTabScope()
         -- Do not open a ranking from a previous level or character after a
         -- failed fresh read. Keep the current surface intact until retry.
         local priorOrder=self:CaptureDirectRankOrder()
-        if not refreshEvidence() then return false end
+        if prepared then
+            if not w:RefreshJourneyEvidence(nil,nil,nil,prepared) then return false end
+        elseif not refreshEvidence() then return false end
         self:ForgetOrdinaryTop10Return()
         self.directRankOrder,self.directRankOrderSeed=nil,priorOrder
         if self.areaPicker.planBoard then self.areaPicker.planBoard:Close() end

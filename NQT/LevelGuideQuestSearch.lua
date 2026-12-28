@@ -934,6 +934,92 @@ local function branchState(row)
     return "Connected branch"
 end
 
+-- Only the selected quest owns these rows. The Guide provider preserves
+-- recorded instructions for unheld steps and typed credits for held ones.
+local function objectivePanel(pane,right,sheet,font,label)
+    local panel=sheet(right,{.089,.078,.055,1})
+    local title=font(panel,"Objectives",gold,"GameFontNormal")
+    local tag=font(panel,"",muted)
+    tag:SetJustifyH("RIGHT")
+    local view=CreateFrame("ScrollFrame",nil,panel)
+    local child=CreateFrame("Frame",nil,view)
+    local body=label(child,"GameFontHighlightSmall","",ink)
+    body:SetPoint("TOPLEFT",child,"TOPLEFT",0,0)
+    body:SetJustifyV("TOP");body:SetWordWrap(true)
+    if body.SetNonSpaceWrap then body:SetNonSpaceWrap(true) end
+    child:SetSize(1,1);view:SetScrollChild(child)
+    local bar=CreateFrame("Slider",nil,panel)
+    bar:SetOrientation("VERTICAL");bar:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+    local thumb=bar:GetThumbTexture()
+    if thumb then thumb:SetSize(15,19) end
+    bar:SetValueStep(1)
+    local limit,offset,height,width=0,0,1,1
+    local function scroll(y)
+        offset=max(0,min(limit,y))
+        view:SetVerticalScroll(offset)
+    end
+    bar:SetScript("OnValueChanged",function(_,value) scroll(limit-value) end)
+    view:EnableMouseWheel(true)
+    view:SetScript("OnMouseWheel",function(_,delta)
+        bar:SetValue(max(0,min(limit,limit-offset+delta*32)))
+    end)
+    local function fit()
+        body:SetWidth(width)
+        local content=max(height,math.ceil(body:GetStringHeight())+4)
+        child:SetSize(width,content)
+        local y=offset
+        limit=content-height
+        bar:SetMinMaxValues(0,max(1,limit))
+        scroll(y);bar:SetValue(limit-offset);bar:SetShown(limit>0)
+    end
+    function panel:Layout(w,y,h)
+        width,height=w-35,h-31
+        place(self,right,0,y,w,h);place(self.rule,self,0,0,w,1)
+        place(title,self,11,5,103,18);place(tag,self,116,5,w-128,18)
+        place(view,self,11,26,width,height)
+        place(bar,self,w-18,28,10,height-4)
+        fit()
+    end
+    function panel:Refresh()
+        local q=idOf(pane.selected)
+        if not (q and pane.selectedRow and pane.selectedRow.id==q and pane.treeQuest==q) then q=nil end
+        local tree=pane.tree
+        if self.painted and self.tree==tree and self.quest==q and self.source==AT.GetLevelGuideObjectiveRows then return end
+        self.painted=true
+        self.tree,self.quest,self.source=tree,q,AT.GetLevelGuideObjectiveRows
+        offset=0
+        local lines={}
+        if q then
+            local rows,live=invoke(self.source,q)
+            if self.tree~=tree or pane.tree~=tree or pane.selected~=q then return end
+            local held=tab(C_QuestLog) and invoke(C_QuestLog.IsOnQuest,q)
+            local current=payload(live,"boolean") and live and payload(held,"boolean") and held
+            if tab(rows) and (current or payload(live,"boolean") and not live) then
+                for _,row in ipairs(rows) do
+                    local text=tab(row) and s(row.text)
+                    if text and text:find("%S") then
+                        if not current then text=text:gsub(": 0/(%d+)$"," x%1") end
+                        local done=current and payload(row.done,"boolean") and row.done
+                        lines[#lines+1]=(done and "|cff88d78a[+] " or "|cffe4bb67- |r")..text..(done and "|r" or "")
+                    end
+                end
+            end
+            if #lines==0 then
+                local locale=invoke(GetLocale)
+                local catalog=tab(AT.LevelGuideObjectiveSummaries)
+                local summary=payload(locale,"string") and (locale=="enUS" or locale=="enGB") and catalog and s(catalog[q])
+                if summary and summary:find("%S") then lines[1]=summary end
+            end
+        end
+        if self.tree~=tree or pane.tree~=tree or self.quest~=q or q and pane.selected~=q then return end
+        tag:SetText(q and ("#"..q) or "")
+        body:SetText(#lines>0 and table.concat(lines,"\n") or q and "Objective details unavailable." or "Select a quest in the chain.")
+        fit()
+    end
+    panel.body,panel.view,panel.bar=body,view,bar
+    return panel
+end
+
 function AT.CreateLevelGuideQuestSearch(host,theme)
     local label,fill,button=theme.label,theme.fill,theme.button
     local pane=CreateFrame("Frame",nil,host)
@@ -977,6 +1063,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     local tabs=sheet(pane,{.074,.070,.058,1})
     left:EnableMouse(true)
     pane.results,pane.chain,pane.searchBar=left,right,bar
+    pane.objectives=objectivePanel(pane,right,sheet,font,label)
     pane.leftTabs,pane.leftMode,pane.mapCamera=tabs,"search",{zoom=1,x=.5,y=.5}
     pane.expandedBranches={}
     pane.fullChain=false
@@ -1865,6 +1952,11 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             recordedGiverNote:SetText("Quest availability varies.")
         else
             local instruction=heldManualSearchNote(self)
+            if instruction and self.objectives.quest==self.selected
+                and s(self.objectives.body:GetText(),""):find(instruction,1,true) then
+                recordedGiverNote:Hide()
+                return
+            end
             if instruction then
                 if self.selected==96919 then
                     recordedGiverNote:SetText("Quest objective:\n"..instruction)
@@ -2295,6 +2387,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             self.giverViewRevision=(self.giverViewRevision or 0)+1
         end
         self.leftMode=mode
+        if mode~="search" then self.filterJob=nil end
         local searching=mode=="search"
         left:SetShown(searching)
         self.resultsOpen=searching
@@ -2508,6 +2601,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
     end
     function pane:StepResults(dir)
         if pane.leftMode~="search" or not pane:IsShown() or zoneMenu:IsShown() then return end
+        if self.filterJob or not payload(self.resultTotal,"number") then return end
         local n=self.resultOffset+dir*self.resultCap
         if n<0 then n=0 elseif n>=self.resultTotal then return end
         self.resultOffset=n;self:RefreshResults()
@@ -2517,13 +2611,16 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         self.treeOffset=max(0,min(max(0,self.treeCount-self.treeCap),self.treeOffset+dir*(lines or self.treeCap)))
         self:PaintTree()
     end
-    function pane:ReadXPTotals(rows,edges,snapshot,filterStats)
+    function pane:ReadXPTotals(rows,edges,snapshot,filterStats,checkpoint)
         if type(rows)~="table" or not snapshot then return end
         if self.xpSnapshot~=snapshot or self.xpGuideSource~=self.guideXPSource then
             self.xpSnapshot,self.xpGuideSource=snapshot,self.guideXPSource
             self.xpEvidence=tab(invoke(AT.PrepareLevelGuideQuestSearchXP,self.guideXPSource,snapshot))
         end
-        local data,raw=invoke(AT.SummarizeLevelGuideQuestSearchXP,rows,edges,self.xpEvidence,filterStats)
+        local data,raw
+        if checkpoint and AT.SummarizeLevelGuideQuestSearchXP then
+            data,raw=AT.SummarizeLevelGuideQuestSearchXP(rows,edges,self.xpEvidence,filterStats,checkpoint)
+        else data,raw=invoke(AT.SummarizeLevelGuideQuestSearchXP,rows,edges,self.xpEvidence,filterStats) end
         data=tab(data)
         local e=self.xpEvidence
         if data and not data.unavailable and e and e.valid then
@@ -2572,9 +2669,45 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             and scene.faction==c.scene.faction and scene.level==c.scene.level and scene.rawMapID==c.scene.rawMapID
             and (build==71542 or scene.race==c.race and scene.class==c.class)
     end
-    function pane:RefreshResults(expectedID)
+    function pane:RefreshResults(expectedID,checkpoint,currentTicket)
         if self.leftMode~="search" or not self.leftW or not (pane:IsShown() and absolute(pane)) then return end
         local q=trim(search:GetText() or "")
+        if not checkpoint then
+            self.filterJob=nil
+            local cached=self.cachedResults
+            local narrow=cached and cached.q==q and cached.zone==self.zone and cached.data.total<=64
+            if not expectedID and not narrow and not q:match("^#?%d+$") and AT.RunLevelGuideSlices then
+                local owner,guid,revision,source=self.owner,self.character,self.progressRevision,self.guideXPSource
+                local zone,offset,cap=self.zone,self.resultOffset,self.resultCap
+                local ticket={}
+                self.filterJob=ticket
+                local function current()
+                    return self.filterJob==ticket and absolute(self) and self.leftMode=="search"
+                        and self.owner==owner and owner==AT.char and self.character==guid
+                        and s(invoke(UnitGUID,"player"))==guid and self.progressRevision==revision
+                        and source==self.guideXPSource and zone==self.zone and cap==self.resultCap
+                        and offset==self.resultOffset and q==trim(search:GetText() or "")
+                end
+                if guid and current() and AT.RunLevelGuideSlices(current,function(step)
+                    self:RefreshResults(nil,step,current)
+                end,function() if self.filterJob==ticket then self.filterJob=nil end end,function(reason)
+                    if self.filterJob==ticket then
+                        self.filterJob=nil;resultEmpty:SetText("Quest list unavailable.");resultEmpty:Show()
+                    end
+                    error(reason)
+                end) then
+                    -- No count or actionable result belongs to the next generation yet.
+                    self.resultTotal=nil
+                    clearKeyboardResult()
+                    for _,row in ipairs(rows) do row.quest=nil;row:Hide() end
+                    self:PaintFilterStats()
+                    resultsNav:SetText("");available(previous,false);available(nextPage,false)
+                    resultEmpty:SetText("Preparing quest list...");resultEmpty:Show()
+                    return
+                end
+                self.filterJob=nil
+            end
+        end
         local resume=keyboardRepaint
         if not (keyboardRow and keyboardQuest and keyboardRow.quest==keyboardQuest
             and keyboardReceiptScope(resume,q) and keyboardIndex==resume.index
@@ -2582,15 +2715,19 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         clearKeyboardResult()
         -- Keep a cancellable exact UI receipt, never an old result row.
         keyboardRepaint=resume
-        local data,err
+        local data
         if not self.resultProgress then
             self.resultProgress=tab(invoke(AT.GetLevelGuideQuestSearchSnapshot,nil,nil,nil,nil,true))
         end
         if self.cachedResults and self.cachedResults.q==q and self.cachedResults.zone==self.zone
             and self.cachedResults.offset==self.resultOffset and self.cachedResults.limit==self.resultCap then data=self.cachedResults.data
         elseif type(AT.QueryLevelGuideQuestSearch)=="function" then
-            data=tab(invoke(AT.QueryLevelGuideQuestSearch,q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true,
-                function()return currentFilterScene(self)~=nil end))
+            local function visible()return currentFilterScene(self)~=nil end
+            if checkpoint then
+                data=tab(AT.QueryLevelGuideQuestSearch(q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true,visible,checkpoint))
+            else
+                data=tab(invoke(AT.QueryLevelGuideQuestSearch,q,self.zone,self.resultOffset,self.resultCap,self.resultProgress,true,visible))
+            end
             if data then self.cachedResults={q=q,zone=self.zone,offset=self.resultOffset,limit=self.resultCap,data=data} end
         end
         -- A context-menu reveal has a second, current UI receipt. Reject an
@@ -2606,10 +2743,17 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
                 self.cachedResults=nil;data=nil
             end
         end
-        if not data then err="Quest list loading." end
         local validTotal=data and data.total
-        self.resultTotal=payload(validTotal,"number") and validTotal>=0 and validTotal<2147483648 and floor(validTotal)==validTotal and validTotal or 0
-        if data and self.resultTotal>0 and self.resultOffset>=self.resultTotal then
+        if not payload(validTotal,"number") or validTotal<0 or validTotal>=2147483648 or floor(validTotal)~=validTotal then
+            self.cachedResults,self.resultTotal=nil,nil
+            for _,row in ipairs(rows) do row.quest=nil;row:Hide() end
+            self:PaintFilterStats()
+            resultsNav:SetText("");available(previous,false);available(nextPage,false)
+            resultEmpty:SetText("Quest list unavailable.");resultEmpty:Show()
+            return
+        end
+        local stagedTotal=validTotal
+        if data and stagedTotal>0 and self.resultOffset>=stagedTotal then
             self.resultOffset=0;self.cachedResults=nil;self:RefreshResults();return
         end
         local picks={}
@@ -2642,10 +2786,10 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         else self.zoneLabel=nil end
         zoneButton.caption:SetText(self.zoneLabel or "All zones")
         local completed=data and data.completedCount
-        if not payload(completed,"number") or completed<0 or completed>self.resultTotal then completed=0 end
+        if not payload(completed,"number") or completed<0 or completed>stagedTotal then completed=0 end
         local progress=self.resultProgress
         local lateCandidates
-        if data and data.completionComplete==true and self.resultTotal<=64 and progress
+        if data and data.completionComplete==true and stagedTotal<=64 and progress
             and progress.historyAvailable==true and progress.logComplete==true then
             for i=1,min(8,#picks) do
                 local row=picks[i]
@@ -2658,7 +2802,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         local filterStats=data and (data.paidCandidates or lateCandidates or captureHistory)
             and {candidates=data.paidCandidates,lateCandidates=lateCandidates,captureHistory=not not captureHistory}
         local xp,raw
-        if data then xp,raw=self:ReadXPTotals(data.matchedXPRows or data.matchedIDs,data.matchedEdges,self.resultProgress,filterStats) end
+        if data then xp,raw=self:ReadXPTotals(data.matchedXPRows or data.matchedIDs,data.matchedEdges,self.resultProgress,filterStats,checkpoint) end
         local levelReward=self.levelReward
         if levelReward and xp and not xp.unavailable then
             self:RepaintSettledChainReward(levelReward,self.xpEvidence,raw)
@@ -2668,11 +2812,16 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
             local cache=self.earnedFilter
             if not cache or cache.query~=q or cache.zone~=self.zone or cache.snapshot~=self.resultProgress then
                 cache={query=q,zone=self.zone,snapshot=self.resultProgress,
-                    value=invoke(AT.SummarizeLevelGuideQuestSearchEarned,data.matchedIDs,self.resultProgress)}
+                    value=checkpoint and AT.SummarizeLevelGuideQuestSearchEarned
+                        and AT.SummarizeLevelGuideQuestSearchEarned(data.matchedIDs,self.resultProgress,nil,nil,checkpoint)
+                        or invoke(AT.SummarizeLevelGuideQuestSearchEarned,data.matchedIDs,self.resultProgress)}
                 self.earnedFilter=cache
             end
             earned=cache.value
         end
+        -- Publish the count with its rows only after the last yielding scan.
+        if currentTicket and not currentTicket() then return end
+        self.resultTotal=stagedTotal
         local complete=data and data.completionComplete==true
         self:PaintFilterStats(data and self.resultTotal,completed,complete,earned,xp)
         if filterStats and filterStats.rows and (next(filterStats.rows) or filterStats.lateRows and next(filterStats.lateRows))
@@ -2685,7 +2834,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         else self.paidFilterStats=nil end
         if data and idOf(data.catalogCount) then subtitle:SetText(("Search %s quests, prerequisites and starting locations."):format(data.catalogCount))
         else subtitle:SetText("Find quests, prerequisites and starting locations.") end
-        resultEmpty:SetText(err or "No quests found. Try another name, ID, or zone.")
+        resultEmpty:SetText("No quests found. Try another name, ID, or zone.")
         resultEmpty:SetShown(#picks==0)
         local indexed,visibleIndex
         -- The same typed native log sample already supplies exact ID and
@@ -3160,6 +3309,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
     end
     function pane:PaintTree(treeOnly)
+        self.objectives:Refresh()
         local tree,detail,view=self.tree,self.selectedRow,self.chainView
         if not tree or not self.rightW or not view then return end
         self:HideSearchChainPaidTip()
@@ -4019,7 +4169,10 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         textAt(self.resultEarned,self.catalogStats,statsX,4,amountW,17)
         textAt(self.resultXP,self.catalogStats,statsX+amountW+6,4,pw-statsX-amountW-16,17)
         textAt(resultEmpty,left,10,53,listW-19,55)
-        local footer=innerH-30
+        local objectiveH=min(174,max(68,floor(innerH*.245)),innerH-235)
+        local chainH=innerH-objectiveH
+        self.objectives:Layout(rightW,chainH,objectiveH)
+        local footer=chainH-30
         local listFooter=listH-30
         place(previous,left,9,listFooter,43,22);place(nextPage,left,listW-52,listFooter,43,22)
         textAt(resultsNav,left,56,listFooter+3,listW-112,16)
@@ -4037,12 +4190,12 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         place(self.earlierStepsToggle,right,buttonBase+126,131,min(144,rightW-148),24)
         self.earlierStepsToggle.caption:SetWidth(min(138,rightW-154))
         self:FitChainNavigation(self.fullChain and self.tree and self.tree.logQuests~=nil or false)
-        textAt(chainEmpty,right,11,161,rightW-22,54)
+        textAt(chainEmpty,right,11,161,rightW-22,min(54,footer-161))
         place(chainPrev,right,11,footer,43,22);place(chainNext,right,rightW-54,footer,43,22)
         textAt(chainStatus,right,58,footer+3,rightW-116,16)
         place(treeScroll,right,rightW-18,140,10,max(18,footer-143))
         self.resultCap=max(1,min(32,floor((listH-79)/43)))
-        self.treeCap=max(1,min(30,floor((innerH-188)/47)))
+        self.treeCap=max(1,min(30,floor((chainH-188)/47)))
         local zW,zH=min(350,listW-18),min(innerH-69,340)
         self.zoneW=zW
         place(zoneMenu,pane,listW-zW-9,sheetTop+60,zW,zH)
@@ -4058,7 +4211,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if self:IsShown() then
             local progress=self.resultProgress
             local defer=resultsAfterLayout==true and self.leftMode=="search" and oldCap~=self.resultCap
-                and self.resultTotal>64 and progress and progress.historyAvailable==true and progress.logComplete==true
+                and not self.filterJob and payload(self.resultTotal,"number") and self.resultTotal>64 and progress and progress.historyAvailable==true and progress.logComplete==true
                 and not (self.paidFilterStats or self.levelReward) and self.owner==AT.char
                 and progress.owner==self.owner and progress.guid==self.character
                 and self.character==invoke(UnitGUID,"player")
@@ -4172,7 +4325,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         if self.leftMode=="search" then
             -- A small deliberate filter or its selected row can also gain
             -- an exact hold. Do not poll every unheld catalog row.
-            local small=self.resultOffset==0 and self.resultTotal>0 and self.resultTotal<=8 and trim(search:GetText() or "")~=""
+            local small=not self.filterJob and payload(self.resultTotal,"number") and self.resultOffset==0 and self.resultTotal>0 and self.resultTotal<=8 and trim(search:GetText() or "")~=""
             for _,f in ipairs(rows) do
                 if absolute(f) and f.quest then add(f.quest,self.resultProgress,small or f.quest.id==self.selected) end
             end
@@ -4216,6 +4369,7 @@ function AT.CreateLevelGuideQuestSearch(host,theme)
         end
     end)
     pane:SetScript("OnHide",function()
+        pane.filterJob=nil
         pane.phaseProbeElapsed,pane.phaseProbeCursor,pane.phaseProbeSelection,pane.rejectedPhaseReceipt=nil,nil,nil,nil
         pane:HideSearchChainPaidTip()
         hoveredRecordRow=nil

@@ -572,7 +572,7 @@ local function currentSearchDungeonCategory(q,record,name,area,level)
     return scope,w[1]
 end
 local cache
-local function build()
+local function build(checkpoint)
     if cache then return cache end
     local base=AT.ForeverLevelGuideQuests or {}
     local supplemental,nextFor,older=AT.QuestSearchObservedQuests or {},AT.QuestSearchObservedNext or {},AT.QuestSearchOlder or {}
@@ -589,6 +589,7 @@ local function build()
         group.hits[#group.hits+1]=row
     end
     for q in pairs(ids) do
+        if checkpoint then checkpoint() end
         local live,old=supplemental[q],base[q]
         local name=caption(field(live,1)) or caption(field(old,9))
         if name then
@@ -696,6 +697,7 @@ local function build()
     end
     local directory={}
     for _,group in ipairs(zones) do
+        if checkpoint then checkpoint() end
         table.sort(group.hits,titleOrder);group.count=#group.hits;group.primaryCount=0
         for _,row in ipairs(group.hits) do
             if row.zoneKey==group.key then
@@ -1183,8 +1185,8 @@ local function rowCopy(x)
         factionLabel=identity and identity[1]==x.title and identity[2] or currentSide==1 and "Alliance" or currentSide==2 and "Horde" or nil, variantLabel=x.source=="catalog" and AT.GetQuestCatalogVariantLabel(x.id,x.title) or nil}
 end
 local searchSnapshotValid,searchListProgress,searchEarnedLedger
-function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP,checkVisible)
-    local c=build()
+function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantXP,checkVisible,checkpoint)
+    local c=build(checkpoint)
     if not plain(query) or type(query)~="string" then query="" end
     local input=query:sub(1,160):gsub("^%s+",""):gsub("%s+$","")
     local literal=tonumber(input:match("^#?(%d+)$"))
@@ -1242,7 +1244,7 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
         if matched then for _,row in ipairs(bucket) do matched[#matched+1]=row.id end end
         for j=offset+1,math.min(total,offset+limit) do found[#found+1]=rowCopy(bucket[j]) end
     else
-        for _,q in ipairs(zoneKey and bucket or c.ordered) do check(q) end
+        for _,q in ipairs(zoneKey and bucket or c.ordered) do if checkpoint then checkpoint() end;check(q) end
         if total==0 and normalized~="" then
             -- Keep all ordinary exact/prefix/substring/term results and
             -- their order. A failed name lookup gets one exact alternate
@@ -1271,6 +1273,7 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
         relevantEdges={}
         local included={}
         for _,id in ipairs(matched) do
+            if checkpoint then checkpoint() end
             -- Reuse the exact outbound alternatives in the same graph
             -- insertion order. Do not traverse unrelated incoming edges or
             -- allocate an empty adjacency list for every catalog-only row.
@@ -1386,6 +1389,7 @@ function AT.QueryLevelGuideQuestSearch(query,zoneKey,offset,limit,snapshot,wantX
             r.completed=paid and not r.currentPaidRepeat
         end
         for index,id in ipairs(matched) do
+            if checkpoint then checkpoint() end
             local row=c.byID[id]
             local state=searchListProgress(id,snapshot,not evidenceAvailable and primaryTotal<=64 and (not zoneKey or row.zoneKey==zoneKey))
             if state=="completed" and not (repeatScope and field(repeatScope,id)==true and currentPaidRepeat(id)) then
@@ -3452,7 +3456,7 @@ do
         local xp=book and field(book.byQuest,q)
         return true,actual(xp) and xp or nil
     end
-    function AT.SummarizeLevelGuideQuestSearchEarned(rows,snapshot,visibleDungeonEarned,searchChainPaid)
+    function AT.SummarizeLevelGuideQuestSearchEarned(rows,snapshot,visibleDungeonEarned,searchChainPaid,checkpoint)
         if type(rows)~="table" or not plain(rows) or not searchSnapshotValid(snapshot) then return end
         local result={xp=0,recorded=0,completed=0,partial=false,total=0}
         local book=searchEarnedLedger(snapshot.owner,snapshot.guid)
@@ -3461,6 +3465,7 @@ do
         local indexed=build().byID
         local seen={}
         for _,row in ipairs(rows) do
+            if checkpoint then checkpoint() end
             local q=field(row,"id") or row
             local entry=id(q) and indexed[q]
             if entry and entry.source~="internal" and not seen[q] then
