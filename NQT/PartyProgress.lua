@@ -1312,7 +1312,7 @@ do
     local sessionSettings,sessionChar,sendBlockedArm
     local active,scanPending,sendPending,rosterKey,sendBlocked,scanFallbackAt,paused
     local watchDirty,watchReading
-    local unknownPause,sessionProof
+    local unknownPause,sessionProof,coldAudience
     local objectiveRetries,lateRetries={},{}
     local sendFailureNoted
     -- Ephemeral local counters only. Never keep a quest ID/name, actor,
@@ -1498,7 +1498,7 @@ do
     local function reset()
         diagnostic.flow="reset"
         clearObjectiveRetries()
-        unknownPause,sessionProof=nil,nil
+        unknownPause,sessionProof,coldAudience=nil,nil,nil
         prior,departed,queue,accepting,removedProof={},{},{},{},{}
         sessionSettings,sessionChar,sendBlockedArm=nil,nil,nil
         active,scanPending,sendPending,rosterKey,sendBlocked,scanFallbackAt,paused=nil,nil,nil,nil,nil,nil,nil
@@ -2492,12 +2492,40 @@ do
         end
         sendNext()
     end
+    -- A roster event may arrive before the party tokens have GUIDs. Do
+    -- not read quest data for that audience or consume its first objective
+    -- event to establish a baseline if membership becomes readable first.
+    local function beginAudience(live)
+        active=true;sessionSettings,sessionChar=AT.db,AT.char;rosterKey=live;sessionProof=proofSource()
+        diagnostic.flow="baseline"
+        activeQuestScan(false)
+    end
+    local function settleAudience(ticket)
+        if not ticket or ticket~=coldAudience or active or not rawequal(ticket.db,AT.db)
+            or not rawequal(ticket.owner,AT.char) or not partyChat() then return end
+        local current=rosterIdentity()
+        if type(current)~="string" or current~=rosterIdentity() or ticket~=coldAudience or active then return end
+        coldAudience=nil
+        beginAudience(current)
+    end
+    local function waitForAudience()
+        local delayed=sendPending or sendBlocked
+        reset()
+        if delayed then
+            local now=call(GetTime)
+            sendBlocked=number(now) and now+1 or true
+        end
+        local ticket={db=AT.db,owner=AT.char}
+        coldAudience=ticket
+        -- One layout-settle opportunity. Further discovery is event driven.
+        armAfter(.2,function() settleAudience(ticket) end)
+    end
     function AT.RefreshRankQuestAnnouncements()
         reset()
         if type(partyChat())=="function" then
-            active=true;sessionSettings,sessionChar=AT.db,AT.char;rosterKey=rosterIdentity();sessionProof=proofSource()
-            diagnostic.flow="baseline"
-            activeQuestScan(false)
+            local live=rosterIdentity()
+            if live==nil then waitForAudience();return end
+            beginAudience(live)
         else diagnostic.flow="inactive" end
     end
     -- An ordinary loading screen is not a login. Keep the silent new
@@ -2602,6 +2630,13 @@ do
         end
     end
     local function onEvent(_,event,a,b)
+        if event=="PARTY_MEMBER_ENABLE" or event=="UNIT_CONNECTION" or event=="UNIT_NAME_UPDATE" then
+            if coldAudience and (event~="UNIT_CONNECTION" or eq(b,true))
+                and type(issecretvalue)=="function" and not issecretvalue(a) and type(a)=="string" and (a=="player" or a:match("^party[1-4]$")) then
+                settleAudience(coldAudience)
+            end
+            return
+        end
         transfer=nil
         -- Synchronous native unit updates include other party members.
         -- Only the player's own ordinary event may wake visible local chat.
@@ -2713,8 +2748,13 @@ do
             return
         end
         if not active or event=="PLAYER_ENTERING_WORLD" then
-            AT.RefreshRankQuestAnnouncements()
-            if event~="QUEST_ACCEPTED" then return end
+            if coldAudience and event~="PLAYER_ENTERING_WORLD"
+                and rawequal(coldAudience.db,AT.db) and rawequal(coldAudience.owner,AT.char) then
+                settleAudience(coldAudience)
+            else
+                AT.RefreshRankQuestAnnouncements()
+            end
+            if not active or event~="QUEST_ACCEPTED" then return end
         end
         if announcementExpired(scanPending) then scanPending=nil end
         if announcementExpired(sendPending) then sendPending=nil end
@@ -2772,6 +2812,7 @@ do
                 if queue[1] then sendNext() end
                 return
             end
+            if live==nil then waitForAudience();return end
             clearObjectiveRetries()
             queue,removedProof={},{} -- do not replay pending chat to a changed or unknown roster
             -- The previous party's incomplete/milestone evidence cannot
@@ -3001,6 +3042,7 @@ do
         if not Q or type(Q.GetQuestObjectives)~="function" then return end
         local f=CreateFrame("Frame")
         for _,event in ipairs({"PLAYER_ENTERING_WORLD","GROUP_ROSTER_UPDATE","QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE",
+            "PARTY_MEMBER_ENABLE","UNIT_CONNECTION","UNIT_NAME_UPDATE",
             "UNIT_QUEST_LOG_CHANGED","QUEST_LOG_CRITERIA_UPDATE","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN","QUEST_COMPLETE","QUEST_AUTOCOMPLETE","BAG_UPDATE_DELAYED",
             "PLAYER_REGEN_ENABLED","ADDON_RESTRICTION_STATE_CHANGED","ZONE_CHANGED_NEW_AREA","QUEST_WATCH_LIST_CHANGED","QUEST_DATA_LOAD_RESULT"}) do
             pcall(f.RegisterEvent,f,event)
