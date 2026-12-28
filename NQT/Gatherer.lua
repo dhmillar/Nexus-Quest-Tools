@@ -1694,7 +1694,7 @@ local function current(r,full)
     if screenOnly then
         local unit=r.nativeToken or r.eventToken or not r.direct and r.unit
         if r.eventToken and (world.unitsOverflow or r.unitEpoch~=world.unitEpoch or not world.units[r.eventToken]) then return false end
-        if r.alias~=SOFT or not unit or not r.guid or not r.screen or r.coldAlias
+        if r.alias~=SOFT or not unit or not r.guid or not r.screen or (r.coldAlias and r.direct)
             or not r.direct and r.unit~=unit or not pendingReadable(unit)
             or read(UnitIsGameObject,unit)~=true or read(UnitGUID,unit)~=r.guid
             or read(UnitIsUnit,SOFT,unit)~=true or inquiry(r.api,r.get,unit)~=r.plate then return false end
@@ -1707,7 +1707,8 @@ local function current(r,full)
         if world.unitsOverflow or r.unitEpoch~=world.unitEpoch then return false end
         local aliasPlate,aliasOK=inquiry(r.api,r.get,r.alias)
         if not aliasOK or aliasPlate~=nil and aliasPlate~=r.plate then return false end
-        if r.addHint and not pendingReadable(r.unit) then return false end
+        if (r.addHint or r.coldAlias) and not pendingReadable(r.unit) then return false end
+        if r.coldAlias and r.nativeToken and r.nativeToken~=r.unit then return false end
         local tg,tok=fingerprint(r.unit)
         if not tok or tg~=r.tokenGUID then return false end
         if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias or r.addHint) then return false end
@@ -1777,8 +1778,7 @@ local function resolve()
     if not gOK then return nil,"native-object-identity-unreadable" end
     local p,pOK=inquiry(api,get,alias)
     if not pOK then return nil,"native-host-unreadable" end
-    if p then
-        if coldAlias then return nil,"native-alias-object-pending" end
+    if p and not coldAlias then
         local r=newReceipt(api,get,alias,alias,p,g,name,true)
         if r then if alias==SOFT then world.direct={guid=g,focusEpoch=world.focusEpoch,direct=true} end;return r end
         return nil,"native-host-unavailable"
@@ -1792,7 +1792,7 @@ local function resolve()
     -- event-token proof as startup. Same/unknown focus stays conservative.
     local prior=world.direct
     if alias~=SOFT or world.unitsOverflow then return nil,"native-host-pending" end
-    if prior then
+    if prior and not (p and coldAlias and prior.guid==g) then
         if prior.direct then
             if world.focusEpoch<=prior.focusEpoch or not g or g==prior.guid then return nil,"native-host-pending" end
         elseif prior.guid and prior.guid~=g and (world.focusEpoch<=prior.focusEpoch or not g) then
@@ -1807,9 +1807,13 @@ local function resolve()
             tg,tok=fingerprint(u)
         end
         if tok and (not pending or tg==g)
+            and (not coldAlias or pendingReadable(u))
             and sameObjectAlias(alias,u,g,tg,coldAlias or pending) and (not g or not tg or g==tg) then
             local mapped,positive=inquiry(api,get,u)
-            if positive and mapped then
+            -- A direct host can precede the alias object bit. Classify
+            -- only a current ADD token with independent object evidence.
+            -- The direct plate, if exposed, must agree with that token.
+            if positive and mapped and (not p or mapped==p) then
                 local r=newReceipt(api,get,alias,u,mapped,g,name,false,tg,coldAlias,pending)
                 if r then
                     if found and found.plate~=r.plate then return nil,"native-host-ambiguous" end
@@ -1818,7 +1822,7 @@ local function resolve()
             end
         end
     end
-    if found then world.direct={guid=g,focusEpoch=world.focusEpoch,direct=false} end
+    if found and not p then world.direct={guid=g,focusEpoch=world.focusEpoch,direct=false} end
     return found,found and nil or "native-host-pending"
 end
 local combatMarker

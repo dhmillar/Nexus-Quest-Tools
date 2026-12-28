@@ -234,6 +234,37 @@ local function hideEndedDisplay(owner)
         end) and own.hideRetry==receipt then own.hideRetry=nil end
     end
 end
+-- Independent character placement in UIParent units, relative to top center.
+-- The ground transport panel keeps its own drag position and tracker anchor.
+local function metric(v) return type(v)=="number" and v==v and math.abs(v)<100000 end
+local function anchor(width,height)
+    if status.dragOwner then return true end
+    local pos=type(NQT.char)=="table" and NQT.char.flightTimerPosition
+    local x,y=0,-32
+    if type(pos)=="table" and metric(pos.x) and metric(pos.y) then x,y=pos.x,pos.y end
+    local w,h=safe(UIParent.GetWidth,UIParent),safe(UIParent.GetHeight,UIParent)
+    if metric(w) and w>=width then x=math.max((width-w)/2,math.min((w-width)/2,x)) end
+    if metric(h) and h>=height then y=math.max(height-h,math.min(0,y)) end
+    if status.slotX==x and status.slotY==y and status.placed then return true end
+    if not writeUI(status.ClearAllPoints,status)
+        or not writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",x,y) then return false end
+    status.slotX,status.slotY,status.placed=x,y,true
+    return true
+end
+local function stopDrag(self,save)
+    local owner=self.dragOwner
+    if not owner then return end
+    self.dragOwner,self.placed=nil,nil
+    local stopped=writeUI(self.StopMovingOrSizing,self)
+    if stopped and save and owner==NQT.char and trip and not trip.dismissed and safe(self.IsShown,self)==true then
+        local x,top=safe(self.GetCenter,self),safe(self.GetTop,self)
+        local cx,edge=safe(UIParent.GetCenter,UIParent),safe(UIParent.GetTop,UIParent)
+        if metric(x) and metric(top) and metric(cx) and metric(edge) and owner==NQT.char then
+            owner.flightTimerPosition={x=x-cx,y=top-edge}
+        end
+    end
+    if save and self.layoutWidth then anchor(self.layoutWidth,self.layoutHeight) end
+end
 local function construct()
     if constructReady then return true end
     if not status then
@@ -244,11 +275,11 @@ local function construct()
     -- Never expose a draft hitbox or its partial labels.
     if not writeUI(status.EnableMouse,status,false) or not writeUI(status.Hide,status)
         or safe(status.IsShown,status)~=false then return false end
-    if not (writeUI(status.ClearAllPoints,status) and writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",0,-108)
+    if not (writeUI(status.ClearAllPoints,status) and writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",0,-32)
         and writeUI(status.SetFrameStrata,status,"HIGH") and writeUI(status.RegisterForClicks,status,"RightButtonUp")) then return false end
     if status.SetClampedToScreen then writeUI(status.SetClampedToScreen,status,true) end
     local pass=safe(InCombatLockdown)==false and type(status.SetPassThroughButtons)=="function"
-        and writeUI(status.SetPassThroughButtons,status,"LeftButton","MiddleButton","Button4","Button5")
+        and writeUI(status.SetPassThroughButtons,status,"MiddleButton","Button4","Button5")
     status.passReady=pass and true or nil
     if not rect("readout",status,"BORDER",{.035,.018,.007,1}) then return false end
     local feather=ownRegion("feather",status.CreateTexture,status,nil,"ARTWORK")
@@ -268,8 +299,23 @@ local function construct()
         and writeUI(bar.SetStatusBarColor,bar,unpack(color.bar))
         and writeUI(bar.SetMinMaxValues,bar,0,1)
         and writeUI(bar.EnableMouse,bar,false)) then return false end
+    if writeUI(status.SetMovable,status,true) and writeUI(status.RegisterForDrag,status,"LeftButton")
+        and writeUI(status.SetScript,status,"OnDragStop",function(self)stopDrag(self,true)end) then
+        writeUI(status.SetScript,status,"OnDragStart",function(self,button)
+            if button~="LeftButton" or safe(IsControlKeyDown)~=true or not trip or trip.dismissed
+                or self.dragOwner or type(NQT.char)~="table" or safe(self.IsShown,self)~=true then return end
+            self.dragOwner=NQT.char
+            if not writeUI(self.StartMoving,self) then self.dragOwner=nil end
+        end)
+    end
     if not writeUI(status.SetScript,status,"OnClick",function(self,button)
         if button~="RightButton" or safe(self.IsShown,self)~=true or not trip then return end
+        if safe(IsControlKeyDown)==true and type(NQT.char)=="table" and self.layoutWidth then
+            stopDrag(self,false)
+            NQT.char.flightTimerPosition=nil
+            anchor(self.layoutWidth,self.layoutHeight)
+            return
+        end
         trip.dismissed=true
         hideTooltip(self)
         hideEndedDisplay(trip)
@@ -302,11 +348,12 @@ local function construct()
                 GameTooltip:AddLine("Normal speed shown; your speed perk could not be read.",.82,.76,.68,true)
             end
         end
+        GameTooltip:AddLine("Ctrl + left-drag to move. Ctrl + right-click to reset.",.77,.71,.62,true)
         GameTooltip:AddLine("Right-click to dismiss for this flight.",.77,.71,.62,true)
         GameTooltip:Show()
     end) then return false end
     if not (writeUI(status.SetScript,status,"OnLeave",hideTooltip)
-        and writeUI(status.SetScript,status,"OnHide",hideTooltip)
+        and writeUI(status.SetScript,status,"OnHide",function(self)stopDrag(self,false);hideTooltip(self)end)
         and safe(status.IsShown,status)==false
         and writeUI(status.EnableMouse,status,not not pass)) then return false end
     constructReady=true
@@ -319,17 +366,6 @@ local function fitRoute(t,name,width)
         h=math.max(1,math.ceil(#name*8/width))*17
     end
     return math.max(17,math.ceil(h)+1)
-end
-local function anchor(width,height)
-    local ok,x,y=readUI(NQT.GetTravelHeaderAnchor,width,height)
-    if not ok or type(x)~="number" or type(y)~="number" then x,y=nil,nil end
-    if status.slotX==x and status.slotY==y and status.placed then return true end
-    if not writeUI(status.ClearAllPoints,status) then return false end
-    if x and y then
-        if not writeUI(status.SetPoint,status,"TOPLEFT",UIParent,"TOPLEFT",x,y) then return false end
-    elseif not writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",0,-136) then return false end
-    status.slotX,status.slotY,status.placed=x,y,true
-    return true
 end
 local function layout(t,unit,note,countdown)
     local reanchor=false
@@ -388,7 +424,7 @@ local function draw(t)
         local last=status.passAttempt
         if type(last)~="number" or t<last or t-last>=1 then
             status.passAttempt=t
-            if writeUI(status.SetPassThroughButtons,status,"LeftButton","MiddleButton","Button4","Button5")
+            if writeUI(status.SetPassThroughButtons,status,"MiddleButton","Button4","Button5")
                 and writeUI(status.EnableMouse,status,true) then status.passReady=true end
         end
     end
@@ -872,6 +908,9 @@ local function exactObservedChain(slots, originSlot, lastSlot, legs, legRows)
         local to,toOK=slot(leg,false)
         if not fromOK or not toOK or not bind(leg,from) or not bind(leg+1,to) then return end
     end
+    for i=2,legs do
+        if not order[i] then return nil,nil,order end
+    end
     local chain,seen={},{}
     local total=legRows and 0
     for i=1,legs+1 do
@@ -941,15 +980,16 @@ local function retainColdOpening(c,map,origin,slot,name)
     if origin and not c.master then c.master,c.masterSlot,c.masterName=origin,slot,name end
     coldBoard=c
 end
+local recoverSlots
 local function snapshot(opening,expected)
+    local retry=expected and expected.retry
     -- Any unrelated board read retires the separate booking-only status
     -- receipt. Only its own native status handler may preserve it.
-    statusColdBooking=nil
     local priorCold=not opening and not expected and coldBoard
-    coldBoard=nil
+    if not retry then statusColdBooking,coldBoard=nil,nil end
     -- An incomplete refresh cannot prove a slot belongs to the old board.
     -- A real TAXIMAP_CLOSED receipt is handled separately by take().
-    current = nil
+    if not retry then current=nil end
     local map,chartSource,getMap=boardChart(opening)
     if not id(map) or type(C_TaxiMap) ~= "table" then return end
     if expected and expected.map~=map then return end
@@ -1037,16 +1077,18 @@ local function snapshot(opening,expected)
     local legRows = not duplicateNode and safe(GetBuildInfo)=="1.60.1"
         and NQT.ForeverTaxiLegEstimates and NQT.ForeverTaxiLegEstimates[build]
     if not (legRows and legRows[origin]) then legRows = nil end
+    local incomplete
     for slot, dst in pairs(slots) do
-        if (not expected or slot==expected.slot) and dst.id ~= origin
+        if (not expected or slot==expected.slot or retry and retry[slot]) and dst.id ~= origin
             and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
-            local n = safe(GetNumRoutes, slot)
+            local n,readable=ordinaryRead(GetNumRoutes,slot)
+            local partial
             if id(n) and n <= 32 then
                 if currentBuild then
                     -- A partial slot sequence cannot key a previous ride,
                     -- legacy estimate, new sample or same-build duration.
                     if not duplicateNode then
-                        dst.observedChain, dst.legEstimate = exactObservedChain(slots, originSlot, slot, n, legRows)
+                        dst.observedChain, dst.legEstimate, partial = exactObservedChain(slots, originSlot, slot, n, legRows)
                         dst.chain = dst.observedChain
                         local pooled = pooledRows and pooledRows[dst.id]
                         if pooled and dst.chain==pooled.chain then dst.pooled=pooled end
@@ -1088,6 +1130,11 @@ local function snapshot(opening,expected)
                     end
                 end
             end
+            if build=="71619" and currentBuild and not duplicateNode and readable
+                and dst.ordinary and dst.state==1 and (n==0 or n==nil or partial) then
+                incomplete=incomplete or {}
+                incomplete[slot]=partial or true
+            end
             dst.reachable = true
         end
     end
@@ -1102,8 +1149,10 @@ local function snapshot(opening,expected)
                 routeCount=GetNumRoutes,nodeSlot=TaxiGetNodeSlot,masterSlot=originSlot,guid=safe(UnitGUID,"player")}
         end
     end
+    observed.incomplete=incomplete
     if expected then return observed end
     current=observed
+    if incomplete and observed.booking then recoverSlots(observed) end
     if opening and hookFlightPins then hookFlightPins(observed) end
 end
 
@@ -1261,6 +1310,73 @@ sameBookingOwner=function(proof)
         and rawequal(proof.reader,C_TaxiMap and C_TaxiMap.GetAllTaxiNodes) and rawequal(proof.nodeType,TaxiNodeGetType)
         and rawequal(proof.nodeName,TaxiNodeName) and rawequal(proof.nodeCount,NumTaxiNodes)
         and rawequal(proof.routeCount,GetNumRoutes) and rawequal(proof.nodeSlot,TaxiGetNodeSlot)
+end
+
+-- Node identity may precede the selected route data. Retry only ordinary
+-- missing counts/interior slots on the still-open board. A second snapshot
+-- is read-only and may promote only a complete, unchanged directed chain.
+recoverSlots=function(board)
+    local b,revision=board.booking,statusBookingRevision
+    local function valid()
+        local t,reader=clock()
+        return board.incomplete and t and board.at and t>=board.at and t-board.at<=1.5
+            and reader==b.clockReader and sameBookingOwner(b) and bookedChart(b)==b.map
+            and onTaxi()==false and enabled() and listening and not (pending or trip or dormant)
+            and boardOpen and current==board and revision==statusBookingRevision
+    end
+    local function retry()
+        if not board.incomplete or board~=current or not boardOpen then return end
+        if not valid() then board.incomplete=nil;return end
+        local request=board.incomplete
+        local fresh=snapshot(false,{map=b.map,retry=request})
+        local proof=fresh and fresh.booking
+        if not proof or not valid() or request~=board.incomplete or proof.guid~=b.guid or proof.side~=b.side
+            or proof.chartSource~=b.chartSource then board.incomplete=nil;return end
+        -- A positively different board also invalidates the cached names.
+        -- Never discard a successor installed by a synchronous native event.
+        local function changed()
+            board.incomplete=nil
+            if current==board then current=nil end
+        end
+        if proof.nativeCount~=b.nativeCount or proof.masterSlot~=b.masterSlot then return changed() end
+        local index={}
+        for slot,row in pairs(fresh.slots) do
+            local old=board.slots[slot]
+            if not old or old.id~=row.id or old.name~=row.name or old.state~=row.state
+                or not old.ordinary or not row.ordinary or index[row.id] then return changed() end
+            index[row.id]=slot
+        end
+        for slot in pairs(board.slots) do if not fresh.slots[slot] then return changed() end end
+        for slot,partial in pairs(request) do
+            local dst=fresh.slots[slot]
+            if dst.chain then
+                local agree=true
+                if partial~=true then
+                    local n=0
+                    for node in dst.chain:gmatch("%d+") do
+                        n=n+1
+                        if partial[n] and partial[n]~=index[tonumber(node)] then agree=false end
+                    end
+                    if partial[n]~=slot then agree=false end
+                end
+                if agree then board.slots[slot]=dst end
+                request[slot]=nil
+            else
+                local nextProof=fresh.incomplete and fresh.incomplete[slot]
+                if partial==true then request[slot]=nextProof
+                elseif type(nextProof)~="table" then request[slot]=nil
+                else
+                    for index,value in pairs(partial) do
+                        if nextProof[index]~=value then nextProof=nil;break end
+                    end
+                    request[slot]=nextProof
+                end
+            end
+        end
+        if not next(request) then board.incomplete=nil end
+    end
+    local after=C_Timer and C_Timer.After
+    if type(after)=="function" then safe(after,.10,retry);safe(after,.80,retry) end
 end
 
 -- A synchronous native status event can temporarily empty the same

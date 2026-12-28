@@ -881,12 +881,12 @@ local function buildPanel()
     option(druid,"smartBuffDruidPartyThorns","Party Thorns",-31,
         "Requires Thorns. Include nearby party members (your own subgroup in a raid) in Thorns reminders and Smart Buff. Uncheck to remind and cast Thorns only on yourself.",403,155)
     option(druid,"smartBuffDruidDebuff","Smart Debuff (Poison)",-65,
-            "Click a confirmed poison alert out of combat. In combat, target an ally, hold Alt and click Cleanse target. This manual button works even when Blizzard hides poisons. Set up before combat.",19,250)
+            "Click a confirmed poison alert out of combat. In combat, click the spell icon to cleanse your friendly target. The name is a warning only. Hidden poisons show no name. Set up before combat.",19,250)
     setupButton(druid,"- Size",65,291,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end)
     setupButton(druid,"+ Size",65,361,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end)
     poisonPreviewButton=setupButton(druid,"Preview / Move",120,431,-63,function()if AT.SetSmartDebuffPreview then AT.SetSmartDebuffPreview(not AT.IsSmartDebuffPreview());refreshPanel() end end,false,
         "Drag the poison alert while moving, then click Done Moving. Leave combat to move or resize.")
-    makeText(druid,"GameFontHighlightSmall",-94,"Click the separate poison icon to cleanse, out of combat." )
+    makeText(druid,"GameFontHighlightSmall",-94,"In combat the icon cleanses your friendly target." )
     setupButton(druid,"Place Smart Buff macro",172,19,-119,placeSmartBuff)
     setupButton(druid,"Smart Buff settings",145,205,-119,function()showClassPage(1)end,false,
         "Open the shared Smart Buff options to turn on reminders and the macro.")
