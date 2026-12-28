@@ -1,232 +1,391 @@
-diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -88,10 +88,10 @@
+diff --git a/NQT/DungeonFinderTools.lua b/NQT/DungeonFinderTools.lua
+--- a/NQT/DungeonFinderTools.lua
++++ b/NQT/DungeonFinderTools.lua
+@@ -872,6 +872,7 @@
+         and observed(row.selectionArt,"IsShown")==receipt.selected
  end
- 
- local color = {
--    panel={0.061,0.056,0.049,0.98}, tile={0.102,0.086,0.062,0.93},
--    edge={0.40,0.30,0.19,1}, gold={1.00,0.79,0.44,1},
--    ink={0.96,0.93,0.85,1}, muted={0.77,0.71,0.62,1},
--    track={0.150,0.126,0.093,1}, bar={0.86,0.59,0.27,1},
-+    panel={.075,.052,.034,.97}, tile={0.102,0.086,0.062,0.93},
-+    edge={.68,.48,.22,1}, gold={1,.82,.07,1},
-+    ink={1,.98,.92,1}, muted={0.77,0.71,0.62,1},
-+    track={0.150,0.126,0.093,1}, bar={.95,.72,.13,1},
- }
- -- Only cache presentation writes with an ordinary accepted native receipt.
- local function writeUI(fn,...)
-@@ -203,7 +203,7 @@
-     local t=ownRegion(key,parent.CreateFontString,parent,nil,"OVERLAY",font)
-     if not t then return end
-     local face=type(t.GetFont)=="function" and safe(t.GetFont,t) or STANDARD_TEXT_FONT
--    if type(face)=="string" and type(t.SetFont)=="function" and not writeUI(t.SetFont,t,face,size) then return end
-+    if type(face)=="string" and type(t.SetFont)=="function" and not writeUI(t.SetFont,t,face,size,"OUTLINE") then return end
-     if not (writeUI(t.SetTextColor,t,unpack(shade)) and writeUI(t.SetJustifyH,t,"LEFT")
-         and writeUI(t.SetJustifyV,t,"TOP") and writeUI(t.SetWordWrap,t,false)) then return end
-     return t
-@@ -246,35 +246,24 @@
-         or safe(status.IsShown,status)~=false then return false end
-     if not (writeUI(status.ClearAllPoints,status) and writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",0,-108)
-         and writeUI(status.SetFrameStrata,status,"HIGH") and writeUI(status.RegisterForClicks,status,"RightButtonUp")) then return false end
-+    if status.SetClampedToScreen then writeUI(status.SetClampedToScreen,status,true) end
-     local pass=safe(InCombatLockdown)==false and type(status.SetPassThroughButtons)=="function"
-         and writeUI(status.SetPassThroughButtons,status,"LeftButton","MiddleButton","Button4","Button5")
-     status.passReady=pass and true or nil
--    local bg=rect("bg",status,"BACKGROUND",color.panel)
--    if not bg or not writeUI(bg.SetAllPoints,bg) then return false end
--    if not (rect("top",status,"BORDER",color.bar)
--        and rect("bottom",status,"BORDER",color.edge)
--        and rect("right",status,"BORDER",color.edge)
--        and rect("left",status,"BORDER",color.edge)
--        and rect("readout",status,"BORDER",color.tile)) then return false end
--    if not (label("header",status,"GameFontHighlightSmall",12,color.gold)
--        and setText(widgets.header,"FLIGHT PATH")
--        and label("fromTag",status,"GameFontHighlightSmall",10,color.muted)
--        and setText(widgets.fromTag,"FROM")
--        and label("toTag",status,"GameFontHighlightSmall",10,color.gold)
--        and setText(widgets.toTag,"TO")
--        and label("from",status,"GameFontHighlight",13,color.muted)
--        and label("to",status,"GameFontHighlight",14,color.ink)) then return false end
--    for _,t in ipairs({widgets.from,widgets.to}) do
--        if not writeUI(t.SetWordWrap,t,true)
--            or (t.SetNonSpaceWrap and not writeUI(t.SetNonSpaceWrap,t,true)) then return false end
--    end
--    if not (label("time",status,"GameFontNormalHuge",31,color.gold)
--        and writeUI(widgets.time.SetJustifyH,widgets.time,"CENTER")
--        and label("unit",status,"GameFontHighlightSmall",10,color.muted)
--        and writeUI(widgets.unit.SetJustifyH,widgets.unit,"CENTER")
--        and label("note",status,"GameFontHighlightSmall",11,color.muted)
-+    if not rect("readout",status,"BORDER",{.035,.018,.007,1}) then return false end
-+    local feather=ownRegion("feather",status.CreateTexture,status,nil,"ARTWORK")
-+    local bar=ownRegion("bar",CreateFrame,"StatusBar",nil,status)
-+    if not (feather and writeUI(feather.SetTexture,feather,"Interface\\Icons\\INV_Feather_02") and bar
-+        and label("header",status,"GameFontNormal",15,color.gold)
-+        and label("to",status,"GameFontHighlight",14,color.ink)
-+        and label("time",bar,"GameFontHighlightSmall",11,{1,1,1,1})
-         and rect("track",status,"ARTWORK",color.track)) then return false end
--    local bar=ownRegion("bar",CreateFrame,"StatusBar",nil,status)
-+    for _,t in ipairs({widgets.header,widgets.to,widgets.time}) do
-+        if not writeUI(t.SetJustifyH,t,"CENTER") or not writeUI(t.SetJustifyV,t,"MIDDLE") then return false end
-+        if t~=widgets.time and (not writeUI(t.SetWordWrap,t,true)
-+            or t.SetNonSpaceWrap and not writeUI(t.SetNonSpaceWrap,t,true)) then return false end
+ local function clearListingSelection(f)
++    f.filteredIdentity=nil
+     f.selected,f.selectedIdentity=nil,nil
+     for _,action in ipairs({f.ready,f.invite}) do
+         action.entry=nil
+@@ -903,7 +904,7 @@
+         if not active() or not listingWritable(f.invite,f) or observed(f.invite,"IsEnabled")~=true
+             or observed(f.invite,"IsVisible")~=true or f.invite.entry~=row or f.selectedIdentity~=identity
+             or f.selected~=row.id or not selectedIdentity(row,identity) then return false end
+-        -- Off-page selection retains the same explicit native identity.
++        -- Off-screen selection retains the same explicit native identity.
+         for _,visible in ipairs(f.rows) do
+             if visible.entry==row and not listingReady(visible,f) then return false end
+         end
+@@ -970,9 +971,44 @@
+         end
+     end)
+ end
++-- The viewport is bounded. Its row buttons are rebound to exact listing
++-- receipts, never used as identities. Scroll only through the filtered data.
++local panelWidth,rowPitch=684,44
++local function larger(region)
++    local font,height,flags=region:GetFont()
++    if public(font) and public(height) and public(flags) and type(font)=="string" and finite(height) and height>0 then
++        region:SetFont(font,height*1.20,flags or "")
 +    end
-+
-     if not bar or not (writeUI(bar.SetStatusBarTexture,bar,"Interface\\TargetingFrame\\UI-StatusBar")
-         and writeUI(bar.SetStatusBarColor,bar,unpack(color.bar))
-         and writeUI(bar.SetMinMaxValues,bar,0,1)
-@@ -289,9 +278,10 @@
-     if not writeUI(status.SetScript,status,"OnEnter",function(self)
-         if not GameTooltip then return end
-         GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
--        GameTooltip:SetText("Flight timer")
--        GameTooltip:AddLine(widgets.from:GetText() or "",.84,.80,.72,true)
--        local destination=widgets.to:GetText() or ""
-+        GameTooltip:SetText(status.unit or "Flight timer")
-+        if status.note then GameTooltip:AddLine(status.note,1,.81,.42,true) end
-+        GameTooltip:AddLine(status.departure or "",.84,.80,.72,true)
-+        local destination=status.destination or ""
-         if trip and trip.early and trip.toName then destination="Originally booked: "..destination end
-         GameTooltip:AddLine(destination,.96,.93,.85,true)
-         local sample=trip and trip.observedETA
-@@ -330,54 +320,58 @@
-     end
-     return math.max(17,math.ceil(h)+1)
- end
--local function layout()
-+local function anchor(width,height)
-+    local ok,x,y=readUI(NQT.GetTravelHeaderAnchor,width,height)
-+    if not ok or type(x)~="number" or type(y)~="number" then x,y=nil,nil end
-+    if status.slotX==x and status.slotY==y and status.placed then return true end
-+    if not writeUI(status.ClearAllPoints,status) then return false end
-+    if x and y then
-+        if not writeUI(status.SetPoint,status,"TOPLEFT",UIParent,"TOPLEFT",x,y) then return false end
-+    elseif not writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",0,-136) then return false end
-+    status.slotX,status.slotY,status.placed=x,y,true
-+    return true
 +end
-+local function layout(t,unit,note,countdown)
-+    local reanchor=false
-     local viewport=safe(UIParent and UIParent.GetWidth,UIParent)
--    local width=type(viewport)=="number" and viewport>0 and math.max(132,math.min(432,math.floor(viewport)-24)) or 432
-+    local width=type(viewport)=="number" and viewport>0 and math.max(132,math.min(340,math.floor(viewport)-24)) or 340
-     local rawFrom,rawTo,early=trip.fromName,trip.toName,trip.early==true
--    if status.layoutWidth==width and status.rawFrom==rawFrom and status.rawTo==rawTo and status.earlyRequest==early then return true end
-+    if trip.titleChecked~=true or not status.titleAt or t<status.titleAt or t-status.titleAt>=1 then
-+        trip.titleChecked,status.titleAt=true,t
-+        reanchor=true
-+        status.questTitle=safe(NQT.GetTransitDisplayTitle) or "Flight Path"
++local function classSymbol(key)
++    local t=field(CLASS_ICON_TCOORDS,key)
++    if t==nil then
++        for _,token in ipairs(classes) do
++            if token==key then return "|A:classicon-"..token:lower()..":28:28|a " end
++        end
++        return ""
 +    end
-+    local heading=status.questTitle
-+    if status.layoutWidth==width and status.rawFrom==rawFrom and status.rawTo==rawTo and status.earlyRequest==early
-+        and status.title==heading and status.unit==unit and status.note==note and status.countdown==countdown then
-+        return not reanchor or anchor(width,status.layoutHeight)
++    local a,b,c,d=field(t,1),field(t,2),field(t,3),field(t,4)
++    if finite(a) and finite(b) and finite(c) and finite(d) and a>=0 and a<b and b<=1 and c>=0 and c<d and d<=1 then
++        return ("|TInterface\\GLUES\\CHARACTERCREATE\\UI-CharacterCreate-Classes:28:28:0:0:256:256:%d:%d:%d:%d|t "):format(
++            math.floor(a*256),math.floor(b*256),math.floor(c*256),math.floor(d*256))
 +    end
-     local from=rawFrom and rawFrom:gsub("|","||") or "Departure unavailable"
-     local to=rawTo and rawTo:gsub("|","||") or "Destination unavailable"
--    if not setText(widgets.toTag,early and trip.toName and "ORIG." or "TO") then return false end
--    local compact=width<294
--    local edge=12
--    local timeW=96
--    local routeW=width-2*edge-(compact and 0 or timeW+10)
--    local routeX=edge+44
--    local fromH=fitRoute(widgets.from,from,routeW-44)
--    local toH=fitRoute(widgets.to,to,routeW-44)
--    if not fromH or not toH then return false end
--    local y=34
--    if not at(widgets.header,status,edge,10,width-edge*2,16) then return false end
--    if not at(widgets.fromTag,status,edge,y+1,39,16) then return false end
--    if not at(widgets.from,status,routeX,y,routeW-44,fromH) then return false end
--    y=y+fromH+7
--    if not at(widgets.toTag,status,edge,y+1,39,16) then return false end
--    if not at(widgets.to,status,routeX,y,routeW-44,toH) then return false end
--    local textBottom=y+toH+5
--    local timeX=compact and math.floor((width-timeW)/2) or width-edge-timeW
--    local timeY=compact and textBottom or 26
--    if not at(widgets.readout,status,timeX,timeY,timeW,62) then return false end
--    -- Larger clock always has its own hit-free column. In a narrow window it
--    -- moves to a row below the route, so a wrap never steals timer space.
--    if not at(widgets.time,status,timeX+2,timeY+4,timeW-4,37) then return false end
--    if not at(widgets.unit,status,timeX+1,timeY+43,timeW-2,15) then return false end
--    local footer=math.max(textBottom,timeY+69)
--    local wrapNote=early and width<210
--    if wrapNote~=(status.earlyWrap==true) then
--        if not writeUI(widgets.note.SetWordWrap,widgets.note,wrapNote) then return false end
++    return ""
++end
+ local function makePanel()
+     local f=CreateFrame("Frame",nil,UIParent,"BackdropTemplate")
+-    f:SetSize(530,410);f:SetPoint("CENTER",UIParent,"CENTER",310,0)
++    local h=call(UIParent.GetHeight,UIParent)
++    local count=finite(h) and math.max(4,math.min(10,math.floor((h-244)/rowPitch))) or 9
++    local barY=160+count*rowPitch
++    f:SetSize(panelWidth,barY+68);f:SetPoint("CENTER",UIParent,"CENTER",310,0)
++    f.fit=function()
++        local w,h=call(UIParent.GetWidth,UIParent),call(UIParent.GetHeight,UIParent)
++        if finite(w) and finite(h) and w>16 and h>16 and writable(f) then
++            local scale=math.min(1,(w-16)/panelWidth,(h-16)/(barY+68))
++            if f.uiScale~=scale and ownWrite(f,"SetScale",scale) then f.uiScale=scale end
++        end
++    end
++    f.fit()
+     f:SetFrameStrata("DIALOG")
+     f:SetClampedToScreen(true);f:SetMovable(true);f:EnableMouse(true);f:EnableMouseWheel(true)
+     f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
+@@ -981,17 +1017,19 @@
+     local function label(font,x,y)
+         local l=f:CreateFontString(nil,"OVERLAY",font)
+         l:SetPoint("TOPLEFT",f,"TOPLEFT",x,y)
+-        l:SetJustifyH("LEFT");return l
++        l:SetJustifyH("LEFT");larger(l);return l
+     end
+     local function button(name,width,x,y,fn)
+         local b=CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
+-        b:SetSize(width,22);b:SetPoint("TOPLEFT",f,"TOPLEFT",x,y);b:SetText(name)
++        b:SetSize(width,32);b:SetPoint("TOPLEFT",f,"TOPLEFT",x,y);b:SetText(name)
++        local text=call(b.GetFontString,b)
++        if text then larger(text);text:SetWordWrap(false) end
+         b:SetScript("OnClick",function() if active() then fn() end end)
+         return b
+     end
+     local title=label("GameFontNormalLarge",16,-15);title:SetText("NQT  /  Group Finder Filters")
+     local drag=CreateFrame("Frame",nil,f)
+-    drag:SetPoint("TOPLEFT",f,"TOPLEFT",0,0);drag:SetSize(479,37);drag:EnableMouse(true);drag:RegisterForDrag("LeftButton")
++    drag:SetPoint("TOPLEFT",f,"TOPLEFT",0,0);drag:SetSize(630,39);drag:EnableMouse(true);drag:RegisterForDrag("LeftButton")
+     drag:SetScript("OnDragStart",function()
+         if active() and not f.nqtDragging and ownWrite(f,"StartMoving") then f.nqtDragging=true end
+     end)
+@@ -999,13 +1037,13 @@
+     local close=CreateFrame("Button",nil,f,"UIPanelCloseButton")
+     close:SetPoint("TOPRIGHT",f,"TOPRIGHT",-4,-4)
+     close:SetScript("OnClick",function() if not active() then return end;f.dismissed=true;f.manual=nil;hideOwn(f) end)
+-    f.subtitle=label("GameFontHighlightSmall",16,-41)
+-    f.subtitle:SetWidth(490);f.subtitle:SetWordWrap(false)
++    f.subtitle=label("GameFontHighlightSmall",16,-44)
++    f.subtitle:SetWidth(650);f.subtitle:SetWordWrap(false)
+     local function pick(x,w)
+         local b=CreateFrame("DropdownButton",nil,f,"WowStyle1DropdownTemplate")
+-        b:SetPoint("TOPLEFT",f,"TOPLEFT",x,-65);b:SetWidth(w);return b
 -    end
--    local noteHeight=wrapNote and 30 or 15
--    local height=footer+noteHeight+14
--    if not at(widgets.note,status,edge,footer,width-edge*2,noteHeight) then return false end
--    if not at(widgets.track,status,edge,footer+noteHeight+2,width-edge*2,4) then return false end
--    if not at(widgets.bar,status,edge,footer+noteHeight+2,width-edge*2,4) then return false end
--    if not at(widgets.left,status,0,1,1,height-2) then return false end
--    if not at(widgets.right,status,width-1,1,1,height-2) then return false end
--    if not at(widgets.top,status,0,0,width,2) then return false end
--    if not at(widgets.bottom,status,0,height-1,width,1) then return false end
--    if not sizeUI(status,width,height) then return false end
-+    local caption=early and "Landing early" or rawTo and "Flying to "..to or "In flight"
-+    local inner=width-20
-+    local th=fitRoute(widgets.header,heading,inner)
-+    local dh=fitRoute(widgets.to,caption,inner)
-+    if not th or not dh then return false end
-+    local y=27
-+    if not at(widgets.feather,status,(width-24)/2,1,24,24)
-+        or not at(widgets.header,status,10,y,inner,th) then return false end
-+    y=y+th+3
-+    local w=math.min(126,inner)
-+    local x=(width-w)/2
-+    if not at(widgets.readout,status,x-1,y-1,w+2,12)
-+        or not at(widgets.track,status,x,y,w,10)
-+        or not at(widgets.bar,status,x,y,w,10)
-+        or not at(widgets.time,widgets.bar,0,-3,w,16)
-+        or not writeUI(widgets.bar.SetStatusBarColor,widgets.bar,unpack(countdown and color.bar or color.track)) then return false end
-+    y=y+13
-+    if not at(widgets.to,status,10,y,inner,dh) then return false end
-+    local height=y+dh+1
-+    if not sizeUI(status,width,height) or not anchor(width,height) then return false end
-+    status.layoutHeight=height
-     status.layoutWidth,status.rawFrom,status.rawTo,status.earlyRequest=width,rawFrom,rawTo,early
--    status.earlyWrap=wrapNote
-+    status.title,status.unit,status.note,status.countdown=heading,unit,note,countdown
-+    status.departure,status.destination=from,to
-     return true
+-    f.role=pick(15,112);f.class=pick(135,133)
++        b:SetScale(1.2);b:SetPoint("TOPLEFT",f,"TOPLEFT",x/1.2,-66/1.2);b:SetWidth(w/1.2);return b
++    end
++    f.role=pick(15,148);f.class=pick(171,182)
+     menu(f.role,function()return roles end,function()return role end,function(k)if role~=k then f.classChoiceRole=nil end;role=k;f.offset=1 end)
+     menu(f.class,function()
+         local options={}
+@@ -1013,7 +1051,7 @@
+         return options
+     end,function()return class end,function(k)class=k;f.classChoiceRole=k~="ALL" and role or nil;f.offset=1 end)
+     f.search=CreateFrame("EditBox",nil,f,"SearchBoxTemplate")
+-    f.search:SetSize(240,20);f.search:SetPoint("TOPLEFT",f,"TOPLEFT",274,-67)
++    f.search:SetSize(304,26);f.search:SetPoint("TOPLEFT",f,"TOPLEFT",364,-69);larger(f.search)
+     f.search:SetAutoFocus(false);f.search:SetMaxLetters(80)
+     f.search:HookScript("OnTextChanged",function(self)
+         if not active() then return end
+@@ -1025,9 +1063,9 @@
+     end)
+     f.search:HookScript("OnEnterPressed",function(self)self:ClearFocus()end)
+     local zone=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
+-    zone:SetSize(20,20);zone:SetPoint("TOPLEFT",f,"TOPLEFT",15,-102)
+-    zone:SetHitRectInsets(0,-50,0,0);zone:SetChecked(inZone)
+-    local scope=label("GameFontHighlightSmall",37,-107);scope:SetText("In Zone")
++    zone:SetSize(26,26);zone:SetPoint("TOPLEFT",f,"TOPLEFT",15,-110)
++    zone:SetHitRectInsets(0,-64,0,0);zone:SetChecked(inZone)
++    local scope=label("GameFontHighlightSmall",44,-116);scope:SetText("In Zone")
+     f.zone=zone
+     zone:SetScript("OnClick",function(self)
+         if not active() then return end
+@@ -1037,35 +1075,53 @@
+     end)
+     for i,spec in ipairs(roleTotals) do
+         local key,labelText=spec[1],spec[2]
+-        local b=button(labelText,114,117+(i-1)*120,-101,function()
++        local b=button(labelText,176,122+(i-1)*185,-107,function()
+             f.classChoiceRole=nil;role=role==key and "ALL" or key;f.offset=1;repaint(false)
+         end)
+-        f.buttons[key]={button=b,label=labelText}
+-    end
+-    local function shift(delta)
+-        if not active() then return end
+-        f.offset=math.max(1,f.offset+delta);repaint(false)
+-    end
+-    f:SetScript("OnMouseWheel",function(_,delta)
+-        if public(delta) and type(delta)=="number" and delta==delta and delta~=0 and math.abs(delta)<math.huge then shift(delta>0 and -1 or 1) end
+-    end)
+-    for i=1,8 do
++        f.buttons[key]={button=b,label="|A:"..spec[3]..":24:24|a  "..labelText}
++    end
++    local slider=CreateFrame("Slider",nil,f)
++    f.slider=slider
++    slider:SetPoint("TOPRIGHT",f,"TOPRIGHT",-14,-151)
++    slider:SetSize(16,count*rowPitch-2);slider:SetOrientation("VERTICAL")
++    slider:EnableMouse(true);slider:SetValueStep(1);slider:SetObeyStepOnDrag(true)
++    local track=slider:CreateTexture(nil,"BACKGROUND")
++    track:SetAllPoints(slider);track:SetColorTexture(.16,.13,.12,1)
++    local thumb=slider:CreateTexture(nil,"OVERLAY")
++    thumb:SetSize(14,36);thumb:SetColorTexture(.84,.63,.29,1)
++    slider:SetThumbTexture(thumb)
++    local function scroll(offset)
++        if f.syncing or not active() or not f.maxOffset then return end
++        local nextRow=math.max(1,math.min(f.maxOffset,offset))
++        if nextRow==f.offset then return end
++        f.offset=nextRow;f.scrollAnchor=nil;repaint(false)
++    end
++    slider:SetScript("OnValueChanged",function(_,value)
++        if public(value) and finite(value) then scroll(math.floor(value+.5)) end
++    end)
++    local function wheel(_,delta)
++        if public(delta) and finite(delta) and delta~=0 then scroll(f.offset+(delta>0 and -1 or 1)) end
++    end
++    f:SetScript("OnMouseWheel",wheel)
++    slider:EnableMouseWheel(true);slider:SetScript("OnMouseWheel",wheel)
++    for i=1,count do
+         local b=CreateFrame("Button",nil,f)
+-        b:SetPoint("TOPLEFT",f,"TOPLEFT",14,-133-(i-1)*27)
+-        b:SetSize(502,25)
++        b:SetPoint("TOPLEFT",f,"TOPLEFT",14,-151-(i-1)*rowPitch)
++        b:SetSize(632,rowPitch-2);b:EnableMouseWheel(true);b:SetScript("OnMouseWheel",wheel)
+         local back=b:CreateTexture(nil,"BACKGROUND");back:SetAllPoints();back:SetColorTexture(.13,.11,.15,.68)
+         local selected=b:CreateTexture(nil,"ARTWORK");selected:SetAllPoints(b);selected:SetColorTexture(.35,.44,.65,.70);selected:Hide()
+         b.selectionArt=selected
+         local hover=b:CreateTexture(nil,"HIGHLIGHT");hover:SetAllPoints();hover:SetColorTexture(.49,.34,.20,.38)
+         local icons=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+-        icons:SetPoint("LEFT",b,"LEFT",8,0);icons:SetWidth(46);icons:SetJustifyH("LEFT");icons:SetWordWrap(false)
++        icons:SetPoint("LEFT",b,"LEFT",8,0);icons:SetWidth(128);icons:SetJustifyH("LEFT");icons:SetWordWrap(false)
+         local name=b:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+-        name:SetPoint("LEFT",b,"LEFT",60,6);name:SetWidth(194);name:SetJustifyH("LEFT");name:SetWordWrap(false)
++        name:SetPoint("LEFT",b,"LEFT",142,9);name:SetWidth(226);name:SetJustifyH("LEFT");name:SetWordWrap(false)
+         local location=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+-        location:SetPoint("LEFT",b,"LEFT",60,-7);location:SetWidth(194);location:SetJustifyH("LEFT");location:SetWordWrap(false)
++        location:SetPoint("LEFT",b,"LEFT",142,-9);location:SetWidth(226);location:SetJustifyH("LEFT");location:SetWordWrap(false)
+         location:SetTextColor(.64,.73,.76)
+         local activity=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+-        activity:SetPoint("LEFT",b,"LEFT",262,0);activity:SetWidth(232);activity:SetJustifyH("LEFT");activity:SetWordWrap(false)
++        activity:SetPoint("LEFT",b,"LEFT",380,0);activity:SetWidth(244);activity:SetJustifyH("LEFT");activity:SetWordWrap(false)
++        larger(name);larger(location);larger(activity)
+         b.caption,b.activity,b.roleIcons,b.location=name,activity,icons,location
+         b:SetScript("OnClick",function(self)
+             local entry=self.entry
+@@ -1087,14 +1143,13 @@
+         end)
+         f.rows[i]=b
+     end
+-    f.empty=label("GameFontDisable",19,-144)
+-    f.page=label("GameFontHighlightSmall",94,-370)
+-    button("<",28,16,-362,function()shift(-8)end)
+-    button(">",28,49,-362,function()shift(8)end)
+-    f.ready=button("Ask to join",104,410,-362,function()
++    f.empty=label("GameFontDisable",19,-164)
++    f.summary=label("GameFontHighlightSmall",17,-barY-9)
++    f.summary:SetWidth(380);f.summary:SetWordWrap(false)
++    f.ready=button("Ask to join",146,522,-barY,function()
+         local row=f.ready.entry
+         -- A presently visible selected row must still show its data. An
+-        -- ordinary off-page selection retains the existing explicit identity.
++        -- ordinary off-screen selection retains the existing explicit identity.
+         if row then
+             for _,visibleRow in ipairs(f.rows) do
+                 if visibleRow.entry==row and not listingReady(visibleRow,f) then
+@@ -1105,12 +1160,12 @@
+         local _,reason=sendReady(row)
+         f.footer:SetText(reason)
+     end)
+-    f.invite=button("Invite",84,320,-362,function()
++    f.invite=button("Invite",110,404,-barY,function()
+         local _,reason=inviteSelected(f)
+         f.footer:SetText(reason)
+     end)
+-    f.footer=label("GameFontDisableSmall",17,-391)
+-    f.footer:SetWidth(490);f.footer:SetWordWrap(false)
++    f.footer=label("GameFontDisableSmall",17,-barY-42)
++    f.footer:SetWidth(650);f.footer:SetWordWrap(false)
+     f:SetScript("OnHide",function()
+         f.raidLeaderHints=nil
+         stopDrag(f)
+@@ -1126,14 +1181,16 @@
+     local left,right,top=call(parent.GetLeft,parent),call(parent.GetRight,parent),call(parent.GetTop,parent)
+     if not finite(w) or not finite(left) or not finite(right) or not finite(top)
+         or w<=0 or left>right or not writable(f) then return end
+-    if (w-right)<550 and left<550 then return end
++    local scale=f.uiScale or 1
++    local width=panelWidth*scale
++    if (w-right)<width+20 and left<width+20 then return end
+     if observed(f,"GetNumPoints")~=1 then return end
+     local ok,a,relative,relativePoint,x,y=pcall(method(f,"GetPoint"),f,1)
+     if not ok or not public(a) or not public(relative) or not public(relativePoint) or not public(x) or not public(y)
+         or a~="CENTER" or relative~=UIParent or relativePoint~="CENTER" or not finite(x) or not finite(y) then return end
+     if not ownWrite(f,"ClearAllPoints") or observed(f,"GetNumPoints")~=0 then return end
+-    local px=(w-right)>=550 and right+12 or left-542
+-    ownWrite(f,"SetPoint","TOPLEFT",UIParent,"BOTTOMLEFT",px,top)
++    local px=(w-right)>=width+20 and right+12 or left-width-12
++    ownWrite(f,"SetPoint","TOPLEFT",UIParent,"BOTTOMLEFT",px/scale,top/scale)
+     -- If the native setter left our own frame genuinely unanchored, restore
+     -- the exact default point. Do not overwrite an unexpected current point.
+     if observed(f,"GetNumPoints")==0 then ownWrite(f,"SetPoint",a,relative,relativePoint,x,y) end
+@@ -1142,6 +1199,7 @@
+ repaint=function(force)
+     if not panel or not shown(panel) or not enabled() then return end
+     local f=panel
++    f.fit()
+     local browse,cat,raid,categoryState=knownBrowse()
+     local state=nativeSearchState(browse)
+     local searching,failed=state=="pending",state=="failed"
+@@ -1218,16 +1276,56 @@
+         or cat and "Dungeons  /  Filter WoW’s current Browse results." or "Use the stock Group Finder to choose a category and search."
+     f.subtitle:SetText(subtitle)
+     for k,x in pairs(f.buttons) do
+-        x.button:SetText((role==k and "* " or "")..x.label..": "..(totals and totals[k] or "--"))
++        x.button:SetText(x.label..(role==k and " *" or "")..": "..(totals and totals[k] or "--"))
+     end
+     rows=rows or {}
+-    f.offset=math.min(f.offset,math.max(1,#rows-#f.rows+1))
+-    local selected
+-    local identity=f.selectedIdentity
+-    for _,entry in ipairs(rows) do
+-        if entry.id==f.selected and selectedIdentity(entry,identity) then selected=entry;break end
+-    end
+-    if not selected then f.selected,f.selectedIdentity=nil,nil end
++    local selected,top,selectedIndex
++    local identity=f.selectedIdentity or f.filteredIdentity
++    local anchor=f.scrollAnchor
++    local waiting=searching and browse and cat and not locked()
++    local restore=anchor and anchor.key==key
++    if identity or (restore and anchor.entry) then
++        for index,entry in ipairs(rows) do
++            if identity and selectedIdentity(entry,identity) then selected,selectedIndex=entry,index end
++            if restore and selectedIdentity(entry,anchor.entry) then top=index end
++        end
++    end
++    f.filteredIdentity=nil
++    if selected then
++        f.selected,f.selectedIdentity=selected.id,identity
++        if anchor and anchor.key~=key then
++            f.offset=math.max(1,selectedIndex-1)
++        end
++    else
++        -- A filtered-out row has no actionable selection. Only remember it
++        -- while the exact native party still exists in this category.
++        if identity and waiting then
++            f.filteredIdentity=identity
++        elseif identity and not mode and f.evidence and not locked() then
++            for _,entry in ipairs(f.evidence.data.all) do
++                if selectedIdentity(entry,identity) then f.filteredIdentity=identity;break end
++            end
++        end
++        f.selected,f.selectedIdentity=nil,nil
++    end
++    f.maxOffset=math.max(1,#rows-#f.rows+1)
++    if restore and selectedIndex and anchor.selectedSlot and anchor.selected==selected.id then
++        top=math.max(1,selectedIndex-anchor.selectedSlot+1)
++    end
++    f.offset=math.min(top or f.offset,f.maxOffset)
++    local slot=selectedIndex and selectedIndex-f.offset+1
++    if not waiting then
++        f.scrollAnchor={key=key,entry=rows[f.offset],selected=f.selected,
++            selectedSlot=slot and slot>=1 and slot<=#f.rows and slot or nil}
++    end
++    f.syncing=true
++    if f.sliderMax~=f.maxOffset then
++        f.sliderMax=f.maxOffset
++        f.slider:SetMinMaxValues(1,math.max(2,f.maxOffset))
++        f.slider:SetShown(f.maxOffset>1)
++    end
++    if call(f.slider.GetValue,f.slider)~=f.offset then f.slider:SetValue(f.offset) end
++    f.syncing=nil
+     local selectedPaintFailed=false
+     -- A cached, previously public label must not survive a newly locked
+     -- result provider. Other existing filters/contact rules stay unchanged.
+@@ -1243,10 +1341,10 @@
+             local icons={}
+             for _,spec in ipairs(roleTotals) do
+                 if displayReadable and entry.displayRoles and entry.displayRoles[spec[1]] then
+-                    icons[#icons+1]="|A:"..spec[3]..":14:14|a"
++                    icons[#icons+1]="|A:"..spec[3]..":28:28|a"
+                 end
+             end
+-            local roleIcons=table.concat(icons)
++            local roleIcons=(displayReadable and entry.displayRoles and classSymbol(entry.class) or "")..table.concat(icons)
+             local location=displayReadable and entry.location and ((entry.solo and "At: " or "Leader at: ")..entry.location) or "Location unavailable"
+             if listingWritable(b,f) and drawListingText(b.caption,name)
+                 and accepted(method(b.caption,"SetTextColor"),b.caption,c and c.r or .94,c and c.g or .88,c and c.b or .81)
+@@ -1264,8 +1362,9 @@
+     local msg=mode or (why and "No readable search results yet.")
+         or (zoneUnavailable and "Your current zone is unavailable.")
+         or (cat and #rows==0 and (raid and "No raid listings match these filters." or "No dungeon listings match these filters."))
+-    f.empty:SetText(msg or "");f.empty:SetShown(msg~=nil)
+-    f.page:SetText(#rows==0 and "" or ("%d–%d of %d"):format(f.offset,math.min(#rows,f.offset+#f.rows-1),#rows))
++    f.empty:SetText(msg or "");f.empty:SetShown(type(msg)=="string")
++    f.summary:SetText(("%d listing%s"):format(#rows,#rows==1 and "" or "s")..
++        (selected and displayReadable and ("   /   Selected: "..selected.name) or ""))
+     f.ready.entry=selected and selected.solo and not selected.recoveredOnly and selected.contactGUID and selected.destination and selected or nil
+     if listingWritable(f.ready,f) then
+         if not listingEnabled(f.ready,f.ready.entry~=nil) then f.ready.entry=nil end
+@@ -1286,6 +1385,7 @@
+             panel.wasNative,panel.dismissed,panel.observedCategory,panel.categoryState,panel.hadSupported=nil,nil,nil,nil,nil
+             if lostBrowse then
+                 panel.raidLeaderHints=nil
++                panel.scrollAnchor,panel.filteredIdentity=nil,nil
+                 panel.offset,panel.selected,panel.selectedIdentity,panel.cache,panel.cacheKey,panel.evidence,panel.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
+                 clearListingSelection(panel)
+                 for _,row in ipairs(panel.rows) do retireListingRow(row,panel) end
+@@ -1307,6 +1407,7 @@
+     f.nativeState=state
+     if changed then
+         f.raidLeaderHints=nil
++        f.scrollAnchor,f.filteredIdentity=nil,nil
+         f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
+     end
+     f.wasNative,f.observedCategory,f.categoryState=browse,category,categoryState
+@@ -1339,7 +1440,7 @@
  end
- local function unavailableDisplay()
-@@ -390,7 +384,6 @@
- local function draw(t)
-     if not trip or trip.dismissed then return end
-     if not construct() then unavailableDisplay();return end
--    if not layout() then unavailableDisplay();return end
-     if status.passReady~=true and safe(InCombatLockdown)==false and type(status.SetPassThroughButtons)=="function" then
-         local last=status.passAttempt
-         if type(last)~="number" or t<last or t-last>=1 then
-@@ -408,7 +401,7 @@
-         note="Early landing requested"
-     elseif hasCountdown then
-         seconds=trip.duration-elapsed
--        value=elapsed/trip.duration
-+        value=1-elapsed/trip.duration
-         unit=(trip.observedETA or trip.community or trip.departureObserved==false or trip.speedVerifiedLate) and "EST. TIME LEFT" or "TIME LEFT"
-         if trip.timingKind=="compatible" then
-             note=trip.departureObserved==false and "Prior build; departure estimated"
-@@ -445,6 +438,7 @@
-     else
-         note="Duration unavailable"
-     end
-+    if not layout(t,unit,note,not not hasCountdown) then unavailableDisplay();return end
-     local bar=widgets.bar
-     local ok,observed=readUI(bar.GetValue,bar)
-     if not ok or (observed~=nil and type(observed)~="number") then unavailableDisplay();return end
-@@ -457,7 +451,9 @@
-         status.barValue=value
-     end
-     local whole=math.max(0,hasCountdown and math.ceil(seconds) or math.floor(seconds))
--    if not (setText(widgets.time,textTime(whole)) and setText(widgets.unit,unit) and setText(widgets.note,note)) then
-+    local prefix=hasCountdown and (unit=="EST. TIME LEFT" and "~" or "")
-+        or (unit=="SINCE LOAD" and "Since load " or unit=="SINCE RELOAD" and "Since reload " or "Elapsed ")
-+    if not setText(widgets.time,prefix..textTime(whole)) then
-         unavailableDisplay();return
-     end
-     if safe(status.IsShown,status)~=true then
+ local clock,dirty=0,false
+ local watchEvents={"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
+-    "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD","ADDON_LOADED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","GROUP_ROSTER_UPDATE"}
++    "DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD","ADDON_LOADED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","GROUP_ROSTER_UPDATE"}
+ local watchPending,watchRetryAt=false,nil
+ local watchScripts,stopWatch
+ local parentHooks=setmetatable({},{__mode="k"})
+@@ -1557,6 +1658,7 @@
+         if f and not f.paused then
+             f.paused=true
+             -- Retain choices only. A listing ID can be reused by a new search.
++            f.scrollAnchor,f.filteredIdentity=nil,nil
+             f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
+             f.manual,f.wasNative,f.observedCategory,f.dismissed,f.nativeState,f.categoryState,f.hadSupported=nil,nil,nil,nil,nil,nil,nil
+             clearListingSelection(f)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -234,852 +393,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2429
-+## Version: 1.5.2430
+-## Version: 1.5.2430
++## Version: 1.5.2431
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Options.lua b/NQT/Options.lua
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -881,7 +881,7 @@
-     option(druid,"smartBuffDruidPartyThorns","Party Thorns",-31,
-         "Requires Thorns. Include nearby party members (your own subgroup in a raid) in Thorns reminders and Smart Buff. Uncheck to remind and cast Thorns only on yourself.",403,155)
-     option(druid,"smartBuffDruidDebuff","Smart Debuff (Poison)",-65,
--        "Show a separate Cure Poison icon only when a learned cleanse is available for yourself or an eligible party/raid member. Click the icon once, out of combat.",19,250)
-+            "Click a confirmed poison alert out of combat. In combat, target an ally, hold Alt and click Cleanse target. This manual button works even when Blizzard hides poisons. Set up before combat.",19,250)
-     setupButton(druid,"- Size",65,291,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end)
-     setupButton(druid,"+ Size",65,361,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end)
-     poisonPreviewButton=setupButton(druid,"Preview / Move",120,431,-63,function()if AT.SetSmartDebuffPreview then AT.SetSmartDebuffPreview(not AT.IsSmartDebuffPreview());refreshPanel() end end,false,
-diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -10820,6 +10820,26 @@
-             end
-     end
- 
-+-- Offer only the visible tracker footprint in UIParent units. Travel UI
-+-- never attaches to the tracker or receives a reference to its children.
-+function AT.GetQuestHUDTravelBounds()
-+    if not hud or not lifecycle.wants() or not UIParent then return end
-+    local function permits(fn,wanted)
-+        if not is(fn,"function") then return false end
-+        local value=call(fn,hud)
-+        return is(value,"boolean") and value==wanted
-+    end
-+    if hud.IsForbidden and not permits(hud.IsForbidden,false) then return end
-+    if hud.CanBeAccessedInContext and not permits(hud.CanBeAccessedInContext,true) then return end
-+    if not permits(hud.IsProtected,false) or not permits(hud.IsVisible,true) then return end
-+    local scale,root=call(hud.GetEffectiveScale,hud),call(UIParent.GetEffectiveScale,UIParent)
-+    local x,y,w=call(hud.GetRight,hud),call(hud.GetTop,hud),call(hud.GetWidth,hud)
-+    if not (is(x,"number") and is(y,"number") and is(w,"number") and w>0
-+        and is(scale,"number") and is(root,"number") and scale>0 and root>0) then return end
-+    local ratio=scale/root
-+    return (x-w*.5)*ratio,y*ratio,w*ratio
-+end
-+
- function AT.InitQuestHUD()
-     if hud or not lifecycle.wants() or not CreateFrame or not UIParent then return end
-     AT.NormalizeQuestHUDTheme(AT.db)
-diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
---- a/NQT/SmartBuff.lua
-+++ b/NQT/SmartBuff.lua
-@@ -63,7 +63,7 @@
-         -- can use the pre-secret fallback when C_Secrets is absent.
-         return version=="1.60.1" and type(n)=="number" and n>0 and n%1==0 and n<71542
-     end
--    if call(secrets.HasSecretRestrictions)==false then return true end
-+    if call(secrets.HasSecretRestrictions)==false and call(InCombatLockdown)==false then return true end
-     if call(secrets.ShouldAurasBeSecret)~=false then return false end
-     return call(secrets[predicate],...)==false
- end
-@@ -432,7 +432,7 @@
-         if ok then return safe(v) end
-     end
- end
--local function restrictionsClear(allowMap)
-+local function restrictionsClear(allowMap,readCombat)
-     local restricted=C_RestrictedActions
-     local get=poison.field(restricted,"GetAddOnRestrictionState")
-     local inactive=poison.field(poison.field(Enum,"AddOnRestrictionState"),"Inactive")
-@@ -445,28 +445,28 @@
-         local value=call(get,kind)
-         if value~=inactive then
-             local active=poison.field(poison.field(Enum,"AddOnRestrictionState"),"Active")
--            if not allowMap or key~="Map" or type(active)~="number" or value~=active then return false end
--            map=true
-+            if not ((allowMap and key=="Map") or (readCombat and key=="Combat")) or type(active)~="number" or value~=active then return false end
-+            if key=="Map" then map=true end
-         end
-     end
-     return ordinary(C_RestrictedActions) and restricted==C_RestrictedActions
-         and poison.field(restricted,"GetAddOnRestrictionState")==get,map
- end
--function poison.context()
--    if call(InCombatLockdown)~=false then return false end
--    local clear,map=restrictionsClear(true)
-+function poison.context(readCombat)
-+    if call(InCombatLockdown)~=(readCombat==true) then return false end
-+    local clear,map=restrictionsClear(true,readCombat)
-     if not clear then return false end
-     local p=C_Secrets
-     local has=call(poison.field(p,"HasSecretRestrictions"))
-     -- Map alone never authorizes a read. Require explicit aura and cooldown
-     -- permissions, plus the per-index and per-spell checks at point of use.
--    if map and (has~=true or type(poison.field(p,"ShouldUnitAuraIndexBeSecret"))~="function"
-+    if not readCombat and map and (has~=true or type(poison.field(p,"ShouldUnitAuraIndexBeSecret"))~="function"
-         or type(poison.field(p,"ShouldSpellCooldownBeSecret"))~="function"
-         or call(poison.field(p,"ShouldCooldownsBeSecret"))~=false) then return false end
--    if has~=false and (has~=true or call(poison.field(p,"ShouldAurasBeSecret"))~=false) then return false end
--    local valid,current=restrictionsClear(true)
-+    if (has~=true and has~=false) or ((readCombat or has) and call(poison.field(p,"ShouldAurasBeSecret"))~=false) then return false end
-+    local valid,current=restrictionsClear(true,readCombat)
-     return valid and current==map and ordinary(C_Secrets) and p==C_Secrets
--        and call(InCombatLockdown)==false
-+        and call(InCombatLockdown)==(readCombat==true)
- end
- -- Preserve the exact helpful-aura map-only proof irrespective of either
- -- reminder setting. This guard never reads harmful auras.
-@@ -549,8 +549,8 @@
- function poison.number(v)
-     return type(v)=="number" and v==v and v>=0 and v<math.huge
- end
--function poison.recipient(unit)
--    if call(InCombatLockdown)~=false or call(UnitExists,unit)~=true or call(UnitIsPlayer,unit)~=true
-+function poison.recipient(unit,readCombat)
-+    if call(InCombatLockdown)~=(readCombat==true) or call(UnitExists,unit)~=true or call(UnitIsPlayer,unit)~=true
-         or call(UnitIsConnected,unit)~=true or call(UnitIsDeadOrGhost,unit)~=false
-         or call(UnitCanAssist,"player",unit)~=true then return end
-     local raid=call(IsInRaid)
-@@ -560,7 +560,7 @@
-         local capability=call(poison.field(secrets,"HasSecretRestrictions"))
-         if capability~=false and capability~=true then return end
-         if call(poison.field(secrets,"CanCompareUnitTokens"),unit,"player")~=true
--            or capability==true and call(poison.field(secrets,"ShouldUnitComparisonBeSecret"),unit,"player")~=false
-+            or (readCombat or capability==true) and call(poison.field(secrets,"ShouldUnitComparisonBeSecret"),unit,"player")~=false
-             or not ordinary(C_Secrets) or secrets~=C_Secrets or call(UnitIsUnit,unit,"player")~=false then return end
-         local i=tonumber(unit:match("^raid(%d+)$"))
-         if raid==true and i then
-@@ -574,7 +574,7 @@
-     end
-     local p=C_Secrets
-     local has=call(poison.field(p,"HasSecretRestrictions"))
--    if has~=false and (has~=true or call(poison.field(p,"ShouldUnitIdentityBeSecret"),unit)~=false) then return end
-+    if (has~=true and has~=false) or ((readCombat or has) and call(poison.field(p,"ShouldUnitIdentityBeSecret"),unit)~=false) then return end
-     local guid=call(UnitGUID,unit)
-     local name,realm=currentName(unit)
-     if type(guid)~="string" or not guid:match("^Player%-") or type(name)~="string" or not nameKey(name,realm) then return end
-@@ -583,7 +583,7 @@
- function poison.same(a,b)
-     return a and b and a.unit==b.unit and a.guid==b.guid and a.name==b.name and a.realm==b.realm and a.raid==b.raid
- end
--function poison.aura(unit,dispellable)
-+function poison.aura(unit,dispellable,readCombat)
-     -- Pinned Blizzard AuraUtil's RAID filter is the current player's
-     -- dispellable harmful subset, not merely the type of a debuff.
-     local filter=dispellable and "HARMFUL|RAID" or "HARMFUL"
-@@ -593,14 +593,14 @@
-     for i=1,80 do
-         local secret=C_Secrets
-         local has=call(poison.field(secret,"HasSecretRestrictions"))
--        if has~=false and (has~=true or call(poison.field(secret,"ShouldAurasBeSecret"))~=false
-+        if (has~=true and has~=false) or ((readCombat or has) and call(poison.field(secret,"ShouldAurasBeSecret"))~=false
-             or call(poison.field(secret,"ShouldUnitAuraIndexBeSecret"),unit,i,filter)~=false) then return end
--        if not ordinary(C_Secrets) or secret~=C_Secrets or not poison.context() or not ordinary(C_UnitAuras) or C_UnitAuras~=p
-+        if not ordinary(C_Secrets) or secret~=C_Secrets or not poison.context(readCombat) or not ordinary(C_UnitAuras) or C_UnitAuras~=p
-             or poison.field(p,"GetAuraDataByIndex")~=get then return end
-         local ok,a=pcall(get,unit,i,filter)
-         if not ok or not ordinary(a) or a==nil or type(a)~="table"
-             or not ordinary(C_UnitAuras) or C_UnitAuras~=p or poison.field(p,"GetAuraDataByIndex")~=get
--            or not ordinary(C_Secrets) or C_Secrets~=secret or not poison.context() then return end
-+            or not ordinary(C_Secrets) or C_Secrets~=secret or not poison.context(readCombat) then return end
-         local dispel=poison.field(a,"dispelName")
-         if dispel=="Poison" and poison.field(a,"isHarmful")==true then
-             local instance,id=poison.field(a,"auraInstanceID"),poison.field(a,"spellId")
-@@ -1565,7 +1565,7 @@
-     f:SetScript("OnEnter",function(self)
-         if not GameTooltip then return end
-         GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Smart Debuff (Poison)")
--        GameTooltip:AddLine("Click this alert to cleanse out of combat.",1,1,1,true)
-+        GameTooltip:AddLine("Out of combat, click the alert. In combat, target a friendly unit and hold Alt to show the manual cleanse button.",1,1,1,true)
-         GameTooltip:Show()
-     end)
-     f:SetScript("OnLeave",function(self)if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
-@@ -1621,8 +1621,8 @@
-     poison.visualProperty(f,"frameShown",f,"IsShown","SetShown",safeSurface)
-     return f
- end
--function poison.draw(notice,entry,armed)
--    notice=armed and notice or nil
-+function poison.draw(notice,entry,armed,hint)
-+    notice=(hint or armed) and notice or nil
-     poison.lastNotice=notice
-     local glowing=notice~=nil
-     local f=poison.prepare(notice,entry)
-@@ -1631,9 +1631,9 @@
-         f.glowing=glowing
-         if glowing then f:SetBackdropBorderColor(.32,1,.25,1) else f:SetBackdropBorderColor(.25,.30,.25,.9) end
-     end
--    local status=poison.preview and "Drag, then Done Moving" or armed and "Click to cleanse" or ""
-+    local status=poison.preview and "Drag, then Done Moving" or hint or armed and "Click to cleanse" or ""
-     poison.visualProperty(f,"statusText",f.status,"GetText","SetText",status)
--    local mouse=poison.preview==true or not armed
-+    local mouse=poison.preview==true or not (armed or hint)
-     if call(f.IsMouseEnabled,f)~=mouse then poison.visualWrite(f,f,"EnableMouse",mouse) end
- end
- 
-@@ -1843,7 +1843,93 @@
-     poison.interruptAlert()
-     if poison.clicker and call(InCombatLockdown)==false then clearReminderClick(poison.clicker) end
- end
-+-- Never bind a combat click to the alert recipient. The secure driver uses
-+-- only a player-held modifier and their own current friendly target.
-+function poison.manualTarget()
-+    if call(InCombatLockdown)~=false then return end
-+    local b=poison.manual
-+    local spell=poison.ownerPresent() and poison.enabled() and poison.spell()
-+    local x,y=0,-160
-+    local p=spell and safe(AT.db.smartDebuffPosition)
-+    if type(p)=="table" and type(safe(p.x))=="number" and type(safe(p.y))=="number"
-+        and math.abs(p.x)<10000 and math.abs(p.y)<10000 then x,y=p.x,p.y end
-+    if spell then y=y-AT.GetSmartDebuffSize()/2-17 end
-+    if b and poison.manualReady and spell and poison.manualReady==spell.name
-+        and poison.manualX==x and poison.manualY==y then return end
-+    if not spell and not poison.driver and not poison.manualReady then return end
-+    poison.manualReady=nil
-+    if not b and spell and type(RegisterStateDriver)=="function" then
-+        b=call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,BackdropTemplate")
-+        poison.manual=b
-+    end
-+    if not b or not frameGetterMatches(b,"IsForbidden",false,false)
-+        or not frameGetterMatches(b,"GetParent",UIParent,false) then return end
-+    if not secureAttribute(b,"alt-type-cleanse",nil) or not secureCall(b.Hide,b) then return end
-+    if poison.driver then
-+        if not secureCall(RegisterStateDriver,b,"visibility","hide") then return end
-+        poison.driver=nil
-+    end
-+    if not spell then return end
-+    if not secureCall(b.SetSize,b,138,24) or not secureCall(b.ClearAllPoints,b)
-+        or not secureCall(b.SetPoint,b,"CENTER",UIParent,"CENTER",x,y)
-+        or not secureCall(b.SetClampedToScreen,b,true) or not secureCall(b.SetFrameStrata,b,"HIGH")
-+        or not secureCall(b.SetBackdrop,b,{bgFile="Interface/Buttons/WHITE8X8"})
-+        or not secureCall(b.SetBackdropColor,b,.06,.13,.07,.96) then return end
-+    if not poison.manualLabel then poison.manualLabel=call(b.CreateFontString,b,nil,"OVERLAY","GameFontNormal") end
-+    local label=poison.manualLabel
-+    if not label or call(InCombatLockdown)~=false or not frameGetterMatches(label,"IsForbidden",false,false)
-+        or not frameGetterMatches(label,"GetParent",b,false) then return end
-+    label:SetPoint("CENTER",b,"CENTER",0,0)
-+    if call(InCombatLockdown)~=false then return end
-+    label:SetText("Cleanse target")
-+    if call(label.GetText,label)~="Cleanse target" or not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
-+        or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit","target")
-+        or not secureAttribute(b,"alt-helpbutton1","cleanse")
-+        or not secureAttribute(b,"alt-spell-cleanse",spell.name)
-+        or not secureMouse(b,true) or not poison.enabled() or not poison.ownerPresent()
-+        or not secureAttribute(b,"alt-type-cleanse","spell") then return end
-+    poison.driver=true
-+    if not secureCall(RegisterStateDriver,b,"visibility","[combat,mod:alt,@target,help,nodead] show; hide") then
-+        secureAttribute(b,"alt-type-cleanse",nil);return
-+    end
-+    poison.manualReady,poison.manualX,poison.manualY=spell.name,x,y
-+end
-+
-+-- Public information only. This cannot authorize a cast, determine range,
-+-- claim cooldown readiness or change any secure frame.
-+function poison.combatWarning(owner,profile)
-+    poison.preview=nil
-+    if not poison.context(true) then retireDebuff();return end
-+    local spell=poison.spell()
-+    if not spell then retireDebuff();return end
-+    local raid=call(IsInRaid)
-+    local n=raid==true and call(GetNumGroupMembers) or raid==false and call(GetNumSubgroupMembers)
-+    if not validThornsIndex(n,raid and 40 or 4) then n=0 end
-+    local provider=C_UnitAuras
-+    local get=poison.field(provider,"GetAuraDataByIndex")
-+    local secrets=C_Secrets
-+    for i=0,n do
-+        local unit=i==0 and "player" or (raid and "raid" or "party")..i
-+        local who=poison.recipient(unit,true)
-+        if who and poison.aura(unit,true,true) and poison.same(who,poison.recipient(unit,true))
-+            and poison.context(true) and ordinary(C_UnitAuras) and C_UnitAuras==provider
-+            and poison.field(provider,"GetAuraDataByIndex")==get and ordinary(C_Secrets) and C_Secrets==secrets
-+            and owner==AT.char and profile==AT.db and poison.enabled() then
-+            local hint=poison.manualReady==spell.name and "Target ally + hold Alt" or "Cleanse manually"
-+            poison.draw(who,spell,false,hint)
-+            if not poison.context(true) or not ordinary(C_Secrets) or secrets~=C_Secrets
-+                or not ordinary(C_UnitAuras) or provider~=C_UnitAuras or poison.field(provider,"GetAuraDataByIndex")~=get
-+                or not poison.same(who,poison.recipient(unit,true))
-+                or owner~=AT.char or profile~=AT.db or not poison.enabled()
-+                or not poison.iconReady(poison.frame) or not poison.labelReady(poison.frame,{who=who.name}) then retireDebuff() end
-+            return
-+        end
-+    end
-+    retireDebuff()
-+end
-+
- local function refreshDebuffAction()
-+    if call(InCombatLockdown)==false then pcall(poison.manualTarget) end
-     if not poison.ownerPresent() or not poison.enabled() then
-         poison.preview=nil;poison.owner=nil;poison.profile=nil
-         if poison.frame and poison.frame.moving then poison.frame:StopMovingOrSizing();poison.frame.moving=nil end
-@@ -1856,6 +1942,7 @@
-         if poison.frame and call(InCombatLockdown)==false then poison.position(poison.frame);poison.frame.size=nil end
-         retireDebuff()
-     end
-+    if call(InCombatLockdown)==true then return poison.combatWarning(owner,profile) end
-     if call(InCombatLockdown)~=false then retireDebuff();return end
-     local action,notice=poison.plan()
-     if owner~=AT.char or profile~=AT.db or not poison.enabled() then retireDebuff();return end
-@@ -1897,7 +1984,7 @@
- local function missedPoisonAura(now)
-     -- Only repair refused first-alert timers. Do not rescan the buff plan
-     -- or rewrite its macro for a burst of rejected native callbacks.
--    if not now or call(InCombatLockdown)~=false then return end
-+    if not now then return end
-     local last=poison.lastMissed
-     if last and now>=last and now-last<.3 then return end
-     poison.lastMissed=now
-@@ -2073,9 +2160,10 @@
-                 end
-             end
-         end
--        if event=="UNIT_AURA" and (type(unit)~="string" or not (unit=="player" or unit:match("^party%d+$") or unit:match("^raid%d+$"))) then return end
-+        if event=="UNIT_AURA" and (not ordinary(unit) or type(unit)~="string" or not (unit=="player" or unit:match("^party%d+$") or unit:match("^raid%d+$"))) then return end
-         if event=="PLAYER_REGEN_ENABLED" or event=="GROUP_ROSTER_UPDATE" then AT.RefreshSmartBuff();return end
-         if debuff then
-+    if call(InCombatLockdown)==true and (event=="UNIT_POWER_UPDATE" or event=="SPELL_UPDATE_COOLDOWN" or event=="SPELL_UPDATE_USABLE") then return end
-             if event=="UNIT_POWER_UPDATE" and unit~="player" then return end
-             if event=="ADDON_RESTRICTION_STATE_CHANGED" then poison.interruptAlert() end
-             if event=="PLAYER_REGEN_DISABLED" or event=="UNIT_CONNECTION" or event=="UNIT_AURA" and (poison.clicker and poison.clicker.bound and poison.clicker.bound.unit==unit or poison.lastNotice and poison.lastNotice.unit==unit) then
-diff --git a/NQT/Transit.lua b/NQT/Transit.lua
---- a/NQT/Transit.lua
-+++ b/NQT/Transit.lua
-@@ -2856,13 +2856,9 @@
- end
- local function createPinCard()
-     local card=CreateFrame("Button",nil,UIParent,"BackdropTemplate")
--    card:SetSize(400,76)
-+    card:SetSize(340,98)
-     card:SetPoint("TOP",UIParent,"TOP",0,-136)
-     card:SetFrameStrata("MEDIUM")
--    card:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",
--        edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
--    card:SetBackdropColor(.035,.065,.095,.94)
--    card:SetBackdropBorderColor(.21,.49,.65,.95)
-     card:RegisterForClicks("RightButtonUp")
-     card:SetScript("OnClick",function(_,button)
-         if button=="RightButton" then
-@@ -2901,13 +2897,53 @@
-         end
-     end)
-     local title=card:CreateFontString(nil,"ARTWORK","GameFontNormal")
--    title:SetPoint("TOPLEFT",12,-9);title:SetTextColor(.59,.86,1)
-+    title:SetPoint("TOP",0,-28);title:SetWidth(316);title:SetJustifyH("CENTER");title:SetTextColor(1,.82,.07)
-+    local glyph=CreateFrame("Frame",nil,card)
-+    glyph:SetSize(24,24);glyph:SetPoint("TOP",0,-1);glyph:EnableMouse(false)
-+    card.transportGlyph=glyph
-     local text=card:CreateFontString(nil,"ARTWORK","GameFontHighlightSmall")
--    text:SetPoint("TOPLEFT",12,-27);text:SetPoint("TOPRIGHT",-12,-27);text:SetJustifyH("LEFT")
-+    text:SetPoint("TOPLEFT",12,-48);text:SetPoint("TOPRIGHT",-12,-48);text:SetJustifyH("CENTER")
-+    if text.SetNonSpaceWrap then text:SetNonSpaceWrap(true) end
-     local hint=card:CreateFontString(nil,"ARTWORK","GameFontDisableSmall")
--    hint:SetPoint("BOTTOMRIGHT",-11,8);hint:SetText("Right-click to dismiss")
-+    hint:SetPoint("BOTTOM",0,5);hint:SetText("Right-click to dismiss")
-+    for _,v in ipairs({title,text,hint}) do
-+        local face,size=v:GetFont()
-+        if type(face)=="string" and num(size) then v:SetFont(face,size,"OUTLINE") end
-+    end
-     card:Hide()
-     pinCard,pinCardText,pinCardTitle=card,text,title
-+end
-+function transferCard.position()
-+    local x,y=safe(AT.GetTravelHeaderAnchor,340,safe(pinCard.GetHeight,pinCard))
-+    if not num(x) or not num(y) then x,y=nil,nil end
-+    if pinCard.headerX==x and pinCard.headerY==y then return end
-+    pinCard:ClearAllPoints()
-+    if x then pinCard:SetPoint("TOPLEFT",UIParent,"TOPLEFT",x,y)
-+    else pinCard:SetPoint("TOP",UIParent,"TOP",0,-136) end
-+    pinCard.headerX,pinCard.headerY=x,y
-+end
-+function transferCard.heading(heading,q)
-+    local host=pinCard.transportGlyph
-+    local kind=heading:find("Ferry") and "boat" or heading:find("Zeppelin") and "zeppelin"
-+        or heading:find("Skycutter") and "skycutter" or heading:find("Lift") and "lift" or "flight"
-+    if host.kindKey~=kind then
-+        if host.activeGlyph then host.activeGlyph:Hide() end
-+        host[kind]=host[kind] or safe(AT.CreateTransitGlyph,host,kind)
-+        host.activeGlyph,host.kindKey=host[kind],kind
-+        if host.activeGlyph then host.activeGlyph:Show() end
-+    end
-+    if q and safe(AT.GetWalkingNavigationID)==q then
-+        local name=safe(AT.GetTransitDisplayTitle)
-+        if ordinary(name) and type(name)=="string" and name~="" then heading=name end
-+    end
-+    if pinCardTitleText~=heading then
-+        pinCardTitleText=heading;pinCardTitle:SetText(heading)
-+        local h=safe(pinCardTitle.GetStringHeight,pinCardTitle)
-+        pinCard.offset=32+(num(h) and h>0 and h<=1024 and math.max(16,math.ceil(h)) or 16)
-+        pinCardText:ClearAllPoints()
-+        pinCardText:SetPoint("TOPLEFT",12,-pinCard.offset);pinCardText:SetPoint("TOPRIGHT",-12,-pinCard.offset)
-+        pinCardInstruction=nil
-+    end
- end
- local function acceptPinCardGoal(goal)
-     if not checkedPoint(goal) then return false end
-@@ -3244,13 +3280,14 @@
-     end
-     questVoyage={proof=proof,q=q,character=character,settings=settings,side=side,from=from,goal=goal}
-     local heading="Next step: Ferry"
--    if pinCardTitleText~=heading then pinCardTitleText=heading;pinCardTitle:SetText(heading) end
-+    transferCard.heading(heading,q)
-     local text=advice.instruction..". Walking to the dock is not verified."
-     if pinCardInstruction~=text then
-         pinCardInstruction=text;pinCardText:SetText(text)
-         local height=safe(pinCardText.GetStringHeight,pinCardText)
--        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
--    end
-+        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(98,math.ceil(height)+(pinCard.offset or 48)+26)) end
-+    end
-+    transferCard.position()
-     if not pinCardVisible then pinCard:Show();pinCardVisible=true end
-     return true
- end
-@@ -3281,13 +3318,14 @@
-     end
-     shownReadyFlight=receipt
-     local heading="Flight option"
--    if pinCardTitleText~=heading then pinCardTitleText=heading;pinCardTitle:SetText(heading) end
-+    transferCard.heading(heading,q)
-     local text="Optional flight: ask the flight master at Everlook whether Gadgetzan is available."
-     if pinCardInstruction~=text then
-         pinCardInstruction=text;pinCardText:SetText(text)
-         local height=safe(pinCardText.GetStringHeight,pinCardText)
--        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
--    end
-+        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(98,math.ceil(height)+(pinCard.offset or 48)+26)) end
-+    end
-+    transferCard.position()
-     if not pinCardVisible then pinCard:Show();pinCardVisible=true end
-     return true
- end
-@@ -3391,14 +3429,12 @@
-         createPinCard()
-     end
-     local heading=(mode=="lift_board" or mode=="lift_approach") and "Next step: Lift" or mode=="lift_option" and "Lift option" or mode=="zeppelin" and "Next step: Zeppelin" or mode=="skycutter" and "Next step: Skycutter" or mode=="skycutter_option" and "Skycutter option" or mode=="zeppelin_option" and "Zeppelin option" or mode=="ferry_option" and "Ferry option" or isFerry and "Next step: Ferry" or "Flight option"
--    if pinCardTitleText~=heading then
--        pinCardTitleText=heading;pinCardTitle:SetText(heading)
--    end
-+    transferCard.heading(heading)
-     if pinCardInstruction~=instruction then
-         pinCardInstruction=instruction
-         pinCardText:SetText(pinCardInstruction)
-         local height=safe(pinCardText.GetStringHeight,pinCardText)
--        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(76,math.ceil(height)+51)) end
-+        if num(height) and height>0 and height<=350 then safe(pinCard.SetHeight,pinCard,math.max(98,math.ceil(height)+(pinCard.offset or 48)+26)) end
-     end
-     transferCard.offered=not nextLeg and choice
-         and transferCard.remember(choice.origin,choice.goal,choice.value) or nil
-@@ -3406,6 +3442,7 @@
-     pinCardStockLegend=nil
-     pinCardVehicleProof=captureVehicleCard(status,mode,stockNative)
-     if pinCardVehicleProof and not pinCardVehicleProof.openOwner then pinCardStockLegend=stockLegend end
-+    transferCard.position()
-     if not pinCardVisible then pinCard:Show();pinCardVisible=true end
- end
- 
-diff --git a/NQT/TransitPopup.lua b/NQT/TransitPopup.lua
---- a/NQT/TransitPopup.lua
-+++ b/NQT/TransitPopup.lua
-@@ -7,13 +7,13 @@
- local hiddenLegs,completedLegs={},{}
- local routeKey,mode,notice,dragging,painted
- local shownIntent=false
--local width=398
-+local width=340
- local C={
--    panel={.030,.045,.060,.96},edge={.22,.30,.38,.98},header={.052,.077,.101,.98},
--    tile={.059,.082,.108,.94},line={.18,.24,.30,1},
--    ink={.94,.95,.96,1},muted={.63,.72,.79,1},quiet={.48,.59,.67,1},
--    gold={.99,.80,.43,1},disabled={.41,.47,.52,1},
--    focus={.13,.35,.48,1},focusHot={.18,.45,.59,1},skip={.16,.20,.24,1},skipHot={.24,.28,.33,1},
-+    panel={.075,.052,.034,.97},edge={.68,.48,.22,1},header={.102,.071,.042,.98},
-+    tile={.16,.11,.067,.96},line={.45,.32,.16,1},
-+    ink={1,.98,.92,1},muted={.89,.80,.63,1},quiet={.79,.69,.52,1},
-+    gold={1,.82,.07,1},disabled={.55,.49,.40,1},
-+    focus={.34,.22,.09,1},focusHot={.50,.33,.15,1},skip={.19,.14,.09,1},skipHot={.32,.22,.12,1},
- }
- local K={
-     flight={badge="FLIGHT PATH",action="Take flight path to ",accent={.41,.78,1,1},
-@@ -63,6 +63,30 @@
- local function title(v)
-     return ordinary(v) and type(v)=="string" and #v>0 and #v<=180 and not v:find("[%c|]")
- end
-+-- The route key starts with the navigation ID and source in TransitIntegration.
-+-- Never attach an unrelated log title to a waypoint or an obsolete job.
-+function AT.GetTransitDisplayTitle(route)
-+    local ok,id,source=pcall(AT.GetWalkingNavigationID)
-+    if not ok or not ordinary(id) or not ordinary(source) then return end
-+    if id==nil and source==nil and not route and safe(UnitOnTaxi,"player")==true and C_Map and C_SuperTrack
-+        and safe(C_Map.HasUserWaypoint)==false and safe(C_SuperTrack.IsSuperTrackingQuest)==true then
-+        id,source=safe(C_SuperTrack.GetSuperTrackedQuestID),"selected"
-+    end
-+    if not integer(id,1,10000000) or not key(source) or source=="waypoint" then return end
-+    if route then
-+        local prefix=tostring(id)..":"..source..":"
-+        if not key(route) or route:sub(1,#prefix)~=prefix then return end
-+    end
-+    local log=C_QuestLog
-+    if not ordinary(log) or type(log)~="table" or safe(log.IsOnQuest,id)~=true then return end
-+    local name=safe(log.GetTitleForQuestID,id)
-+    if not title(name) then
-+        local index=safe(log.GetLogIndexForQuestID,id)
-+        local row=integer(index,1,10000) and safe(log.GetInfo,index)
-+        if field(row,"questID")==id then name=field(row,"title") end
-+    end
-+    if title(name) then return name end
-+end
- local function enabled()
-     return type(AT.db)=="table" and AT.db.enabled~=false and AT.db.showQuestRoute~=false
-         and AT.db.showQuestFlightAdvice~=false and type(AT.char)=="table"
-@@ -95,9 +119,9 @@
-     return d
- end
- local function activeLeg()
--    return current and (current.stage=="approach" or current.stage=="boarding")
-+    return current and (current.stage=="approach" or current.stage=="boarding" or current.riding)
-         and enabled() and rawequal(owner,AT.char) and rawequal(settings,AT.db)
--        and not completedLegs[current.legKey]
-+        and (current.riding or not completedLegs[current.legKey])
- end
- local function exact(p)
-     return activeLeg() and rawequal(current,p) and not hiddenLegs[p.legKey]
-@@ -118,7 +142,7 @@
- local function label(parent,sz,shade,font,wrap)
-     local t=parent:CreateFontString(nil,"OVERLAY",font or "GameFontHighlight")
-     local face=safe(t.GetFont,t)
--    if type(face)=="string" and t.SetFont then t:SetFont(face,sz) end
-+    if type(face)=="string" and t.SetFont then t:SetFont(face,sz,"OUTLINE") end
-     t:SetTextColor(unpack(shade));t:SetJustifyH("LEFT");t:SetJustifyV("TOP")
-     t:SetWordWrap(wrap==true)
-     if wrap and t.SetNonSpaceWrap then t:SetNonSpaceWrap(true) end
-@@ -127,7 +151,7 @@
- local function measured(t,w,min)
-     t:SetWidth(w);t:SetHeight(0)
-     local h=safe(t.GetStringHeight,t)
--    if not num(h) or h<0 or h>220 then return min end
-+    if not num(h) or h<=0 or h>1024 then return min*math.max(1,math.ceil(#t:GetText()*8/w)) end
-     return math.max(min,math.ceil(h)+2)
- end
- local function hideTip(self)
-@@ -168,10 +192,14 @@
- end
- local function icon(parent,spec)
-     local f=CreateFrame("Frame",nil,parent);f:SetAllPoints();f:EnableMouse(false)
--    if f.CreateLine then
-+    if spec==K.flight or spec==K.portal then
-+        local texture=f:CreateTexture(nil,"ARTWORK")
-+        texture:SetAllPoints()
-+        texture:SetTexture(spec==K.flight and "Interface\\Icons\\INV_Feather_02" or "Interface\\Icons\\Spell_Arcane_PortalStormWind")
-+    elseif f.CreateLine then
-         for _,p in ipairs(spec.lines) do
-             local line=f:CreateLine(nil,"OVERLAY")
--            line:SetStartPoint("CENTER",f,p[1],p[2]);line:SetEndPoint("CENTER",f,p[3],p[4])
-+            line:SetStartPoint("CENTER",f,p[1]*.6,p[2]*.6);line:SetEndPoint("CENTER",f,p[3]*.6,p[4]*.6)
-             line:SetThickness(2);line:SetColorTexture(unpack(spec.accent))
-         end
-     else
-@@ -181,6 +209,9 @@
-     end
-     return f
- end
-+function AT.CreateTransitGlyph(parent,kind)
-+    if parent and K[kind] then return icon(parent,K[kind]) end
-+end
- local function distanceText(v)
-     if not v then return "Unavailable" end
-     if v<1000 then return ("%d yd"):format(math.floor(v+.5)) end
-@@ -206,28 +237,41 @@
-     return math.max(0,math.min(math.max(0,w-width),x)),
-         math.min(0,math.max(math.min(0,-h+(num(ph) and ph or 250)),y))
- end
--local function position(restore)
-+-- Center over the ordinary, visible NQT tracker without linking frame
-+-- hierarchies. Saved drag coordinates always win. Both use UIParent units.
-+function AT.GetTravelHeaderAnchor(w,h)
-+    if not num(w) or not num(h) or w<=0 or h<=0 then return end
-+    local p=field(AT.char,"transitPopupPosition")
-+    local a,b=field(p,"x"),field(p,"y")
-+    local pw,ph=parentBounds()
-+    if num(a) and num(b) then
-+        return math.max(0,math.min(math.max(0,pw-w),a)),math.min(0,math.max(math.min(0,-ph+h),b))
-+    end
-+    local ok,cx,top,span=pcall(AT.GetQuestHUDTravelBounds)
-+    if not ok or not num(cx) or not num(top) or not num(span) or span<=0 or top<=0 then return end
-+    local x,y=cx-w*.5,top-ph+h+4
-+    if x>=0 and x+w<=pw and y<=0 and y>=-ph+h then return x,y end
-+end
-+local function position()
-+    if dragging then return end
-     local w=parentBounds()
--    local x,y=(w-width)/2,-136
--    if restore then
--        local p=field(AT.char,"transitPopupPosition")
--        local a,b=field(p,"x"),field(p,"y")
--        if num(a) and num(b) then x,y=a,b end
--    end
--    x,y=clampPos(x,y)
-+    local x,y=AT.GetTravelHeaderAnchor(width,safe(popup.GetHeight,popup))
-+    if not x then x,y=clampPos((w-width)/2,-136) end
-+    if ui.x==x and ui.y==y then return end
-     popup:ClearAllPoints();popup:SetPoint("TOPLEFT",UIParent,"TOPLEFT",x,y)
-+    ui.x,ui.y=x,y
- end
- local function savePosition()
-     local l,t=safe(popup.GetLeft,popup),safe(popup.GetTop,popup)
-     local pl,pt=safe(UIParent.GetLeft,UIParent),safe(UIParent.GetTop,UIParent)
-     if not (num(l) and num(t) and num(pl) and num(pt) and rawequal(owner,AT.char)) then return end
-     local x,y=clampPos(l-pl,t-pt)
--    AT.char.transitPopupPosition={x=x,y=y}
-+    AT.char.transitPopupPosition={x=x,y=y};ui.x,ui.y=x,y
-     popup:ClearAllPoints();popup:SetPoint("TOPLEFT",UIParent,"TOPLEFT",x,y)
- end
- local function updateControls()
-     if not ui then return end
--    local yes=shownIntent and activeLeg() and not hiddenLegs[current.legKey] and outOfCombat()
-+    local yes=shownIntent and activeLeg() and not current.riding and not hiddenLegs[current.legKey] and outOfCombat()
-         and not onTaxi()
-     available(ui.focus,not not (yes and type(AT.FocusTransitBoardingPoint)=="function"))
-     available(ui.skip,not not (yes and type(AT.SkipTransitForRoute)=="function"))
-@@ -259,7 +303,7 @@
- local render
- local function action(which)
-     local p=current
--    if not p or not exact(p) or not shownIntent or mode=="minimized" or not outOfCombat() or onTaxi() then return end
-+    if not p or p.riding or not exact(p) or not shownIntent or mode=="minimized" or not outOfCombat() or onTaxi() then return end
-     local accepted
-     if which=="focus" then
-         accepted=safe(AT.FocusTransitBoardingPoint,p.routeKey,p.jobID,p.legKey,p.board.map,p.board.x,p.board.y)
-@@ -280,14 +324,7 @@
-     f:SetSize(width,260);f:SetFrameStrata("MEDIUM");f:SetMovable(true);f:SetClampedToScreen(true);f:EnableMouse(false)
-     f:SetAlpha(0);f:Hide()
-     popup=f;ui={}
--    local bg=rect(f,"BACKGROUND",C.panel);bg:SetAllPoints()
--    local top=rect(f,"BORDER",C.edge);top:SetHeight(1);top:SetPoint("TOPLEFT");top:SetPoint("TOPRIGHT")
--    local bottom=rect(f,"BORDER",C.edge);bottom:SetHeight(1);bottom:SetPoint("BOTTOMLEFT");bottom:SetPoint("BOTTOMRIGHT")
--    local left=rect(f,"BORDER",C.edge);left:SetWidth(1);left:SetPoint("TOPLEFT");left:SetPoint("BOTTOMLEFT")
--    local right=rect(f,"BORDER",C.edge);right:SetWidth(1);right:SetPoint("TOPRIGHT");right:SetPoint("BOTTOMRIGHT")
-     ui.head=CreateFrame("Frame",nil,f);ui.head:SetHeight(32);ui.head:SetPoint("TOPLEFT",1,-1);ui.head:SetPoint("TOPRIGHT",-1,-1)
--    local hb=rect(ui.head,"BACKGROUND",C.header);hb:SetAllPoints()
--    ui.accent=rect(ui.head,"ARTWORK",C.gold);ui.accent:SetHeight(2);ui.accent:SetPoint("TOPLEFT");ui.accent:SetPoint("TOPRIGHT")
-     ui.heading=label(ui.head,12,C.muted,"GameFontNormalSmall")
-     ui.heading:SetPoint("LEFT",12,0);ui.heading:SetJustifyV("MIDDLE")
-     ui.drag=CreateFrame("Button",nil,ui.head);ui.drag:SetPoint("TOPLEFT");ui.drag:SetPoint("BOTTOMRIGHT",-70,0)
-@@ -311,38 +348,32 @@
-     ui.close:SetSize(28,22);ui.close:SetPoint("TOPRIGHT",-4,-5)
-     ui.body=CreateFrame("Frame",nil,f);ui.body:EnableMouse(false)
-     ui.body:SetPoint("TOPLEFT",1,-33);ui.body:SetPoint("BOTTOMRIGHT",-1,1)
--    ui.iconTile=CreateFrame("Frame",nil,ui.body);ui.iconTile:SetSize(48,48);ui.iconTile:SetPoint("TOPLEFT",12,-10)
--    local ibg=rect(ui.iconTile,"BACKGROUND",C.tile);ibg:SetAllPoints()
-+    ui.iconTile=CreateFrame("Frame",nil,ui.head);ui.iconTile:SetSize(24,24);ui.iconTile:SetPoint("TOP",0,-2)
-+    ui.iconTile:EnableMouse(false)
-     ui.icons={}
-     for k,spec in pairs(K)do ui.icons[k]=icon(ui.iconTile,spec);ui.icons[k]:Hide() end
--    ui.badge=CreateFrame("Frame",nil,ui.body);ui.badge:SetSize(106,20);ui.badge:SetPoint("TOPLEFT",70,-10)
--    ui.badgeFill=rect(ui.badge,"BACKGROUND",C.tile);ui.badgeFill:SetAllPoints()
--    ui.badgeText=label(ui.badge,11,C.ink,"GameFontNormalSmall")
--    ui.badgeText:SetPoint("CENTER");ui.badgeText:SetJustifyH("CENTER")
--    ui.action=label(ui.body,18,C.ink,"GameFontNormalLarge",true)
--    ui.detailBg=rect(ui.body,"BACKGROUND",C.tile)
--    ui.boardTag=label(ui.body,10,C.quiet,"GameFontNormalSmall");ui.boardTag:SetText("BOARDING HUB")
--    ui.landTag=label(ui.body,10,C.quiet,"GameFontNormalSmall");ui.landTag:SetText("DESTINATION HUB")
--    ui.boardName=label(ui.body,14,C.ink,"GameFontHighlight",true)
--    ui.landName=label(ui.body,14,C.ink,"GameFontHighlight",true)
--    ui.rule=rect(ui.body,"BORDER",C.line)
--    ui.distanceTag=label(ui.body,10,C.quiet,"GameFontNormalSmall");ui.distanceTag:SetText("TO BOARDING POINT")
--    ui.etaTag=label(ui.body,10,C.quiet,"GameFontNormalSmall");ui.etaTag:SetText("ETA TO BOARD")
--    ui.distance=label(ui.body,20,C.ink,"GameFontNormalLarge")
--    ui.eta=label(ui.body,20,C.ink,"GameFontNormalLarge")
-+    ui.title=label(ui.body,15,C.gold,"GameFontNormal",true)
-+    ui.action=label(ui.body,14,C.ink,"GameFontHighlight",true)
-+    ui.detail=label(ui.body,12,C.muted,"GameFontHighlightSmall",true)
-+    for _,t in ipairs({ui.title,ui.action,ui.detail}) do t:SetJustifyH("CENTER") end
-     ui.focus=button(ui.body,"Focus map",C.focus,C.focusHot,function()action("focus")end,
-         "Show the current boarding point without replacing the final destination.")
-     ui.skip=button(ui.body,"Skip transit (walk instead)",C.skip,C.skipHot,function()action("skip")end,
-         "Ask the routing engine for a walking-only route to the same destination.")
-     ui.note=label(ui.body,11,C.gold,"GameFontHighlightSmall",true)
--    ui.note:SetText("")
--    position(true)
-+    ui.note:SetJustifyH("CENTER");ui.note:SetText("")
-+    position()
-     return true
- end
- render=function()
-     local p=current
--    if not p or not activeLeg() or hiddenLegs[p.legKey] or onTaxi() then fade(false);return end
-+    if not p or not activeLeg() or hiddenLegs[p.legKey] or onTaxi() then fade(false,true);return end
-     if not construct() then return end
-+    if p.riding then
-+        local live=safe(AT.GetActiveTransitPopup)
-+        if field(live,"jobID")~=p.jobID or field(live,"routeKey")~=p.routeKey or field(live,"legKey")~=p.legKey
-+            or field(live,"stage")~="aboard" or field(live,"kind")~=p.kind then fade(false,true);return end
-+    end
-     local spec=K[p.kind]
-     local status=notice or (not outOfCombat() and (p.connectionOnly and "Flight connection. Controls available after combat."
-         or p.approachOnly and "Final boarding path not mapped. Controls available after combat." or "Map and walking controls available after combat.")
-@@ -352,62 +383,59 @@
-         or p.approachOnly and "Final boarding and arrival paths are not mapped. Board manually." or "")
-     -- Route refreshes may update distance/ETA frequently. Avoid relayout,
-     -- font measurement, frame creation and point writes for stable content.
--    if painted and painted.kind==p.kind and painted.faction==p.faction and painted.mode==mode
--        and painted.board==p.board.name and painted.land==p.land.name and painted.status==status and painted.approachOnly==p.approachOnly and painted.connectionOnly==p.connectionOnly and painted.stage==p.stage then
--        if mode~="minimized" then
--            setText(ui.distance,distanceText(p.distanceYards));setText(ui.eta,etaText(p.etaSeconds))
--        end
--        fade(true);return
--    end
--    painted={kind=p.kind,faction=p.faction,mode=mode,board=p.board.name,land=p.land.name,status=status,approachOnly=p.approachOnly,connectionOnly=p.connectionOnly,stage=p.stage}
--    local accent=p.faction=="Alliance" and {.38,.65,1,1} or p.faction=="Horde" and {.96,.38,.34,1} or spec.accent
--    ui.accent:SetColorTexture(unpack(accent))
-+    local riding=p.riding
-+    local heading=AT.GetTransitDisplayTitle(p.routeKey) or spec.badge
-+    local detail=""
-+    if not riding then
-+        local info=p.stage=="approach" and p.land.name or "From "..p.board.name
-+        if p.distanceYards then info=info.."  ·  "..distanceText(p.distanceYards) end
-+        if p.etaSeconds then info=info.."  ·  "..etaText(p.etaSeconds)..(p.approachOnly and " to approach" or " to board") end
-+        detail=info
-+    else status="" end
-+    if painted and painted.kind==p.kind and painted.mode==mode and painted.title==heading
-+        and painted.detail==detail and painted.board==p.board.name and painted.land==p.land.name
-+        and painted.status==status and painted.approachOnly==p.approachOnly
-+        and painted.connectionOnly==p.connectionOnly and painted.stage==p.stage then position();fade(true);return end
-+    painted={kind=p.kind,mode=mode,title=heading,detail=detail,board=p.board.name,land=p.land.name,
-+        status=status,approachOnly=p.approachOnly,connectionOnly=p.connectionOnly,stage=p.stage}
-+    ui.iconTile:SetShown(mode~="minimized")
-     if mode=="minimized" then
--        setText(ui.heading,spec.badge..(p.connectionOnly and "  ·  CONNECTION" or p.approachOnly and "  ·  APPROACH ONLY" or "  ·  NEXT LEG"))
--        setText(ui.min.caption,"+");ui.body:Hide();popup:SetHeight(34)
--        fade(true);return
--    end
--    ui.body:Show();setText(ui.heading,"NQT  /  NEXT TRANSIT");setText(ui.min.caption,"-")
-+        setText(ui.heading,spec.badge..(riding and "  ·  IN TRANSIT" or p.connectionOnly and "  ·  CONNECTION" or p.approachOnly and "  ·  APPROACH ONLY" or "  ·  NEXT LEG"))
-+        setText(ui.min.caption,"+");ui.body:Hide();popup:SetHeight(34);position();fade(true);return
-+    end
-+    ui.body:Show();setText(ui.heading,"");setText(ui.min.caption,"-")
-     ui.skip.tipTitle=p.connectionOnly and "Skip flight (walk instead)" or "Skip transit (walk instead)"
-     ui.skip.tipText=p.connectionOnly and "Walk to the next transport connection instead of taking this flight."
-         or "Ask the routing engine for a walking-only route to the same destination."
-     setText(ui.skip.caption,ui.skip.tipTitle)
-     for k,v in pairs(ui.icons)do v:SetShown(k==p.kind) end
--    ui.badgeFill:SetColorTexture(spec.accent[1]*.21,spec.accent[2]*.21,spec.accent[3]*.21,1)
--    ui.badgeText:SetTextColor(unpack(spec.accent));setText(ui.badgeText,spec.badge)
--    local inner=width-26
--    local actionWidth=inner-59
--    setText(ui.action,p.connectionOnly and (p.stage=="boarding" and "Take flight to "..p.land.name or "Walk to "..p.board.name)
--        or p.kind=="portal" and p.approachOnly and (p.stage=="boarding" and "Enter portal manually toward "..p.land.name or "Walk to "..p.board.name)
--        or p.kind=="lift" and p.approachOnly and (p.stage=="boarding" and "Wait for the lift, then ride toward "..p.land.name or "Walk to "..p.board.name)
--        or p.approachOnly and (p.stage=="boarding" and "Board manually toward "..p.land.name or "Walk to "..p.board.name) or spec.action..p.land.name)
--    setText(ui.boardTag,p.approachOnly and not p.connectionOnly and "BOARDING APPROACH" or "BOARDING HUB")
--    setText(ui.landTag,(p.kind=="lift" or p.kind=="portal") and p.approachOnly and "ARRIVAL VICINITY" or p.approachOnly and "ARRIVAL HUB" or "DESTINATION HUB")
--    setText(ui.distanceTag,p.approachOnly and not p.connectionOnly and "TO APPROACH" or "TO BOARDING POINT")
--    setText(ui.etaTag,p.approachOnly and not p.connectionOnly and "ETA TO APPROACH" or "ETA TO BOARD")
--    local ah=measured(ui.action,actionWidth,22)
--    place(ui.action,ui.body,70,34,actionWidth,ah)
--    local dy=math.max(65,34+ah+10)
--    local col=math.floor((inner-27)/2)
--    setText(ui.boardName,p.board.name);setText(ui.landName,p.land.name)
--    local nh=math.max(measured(ui.boardName,col,19),measured(ui.landName,col,19))
--    local detailH=25+nh+10
--    place(ui.detailBg,ui.body,12,dy,inner,detailH)
--    place(ui.boardTag,ui.body,22,dy+7,col,13);place(ui.landTag,ui.body,22+col+13,dy+7,col,13)
--    place(ui.boardName,ui.body,22,dy+23,col,nh);place(ui.landName,ui.body,22+col+13,dy+23,col,nh)
--    local my=dy+detailH+12
--    place(ui.distanceTag,ui.body,14,my,col,13);place(ui.etaTag,ui.body,14+col+17,my,col,13)
--    setText(ui.distance,distanceText(p.distanceYards));setText(ui.eta,etaText(p.etaSeconds))
--    place(ui.distance,ui.body,14,my+15,col,26);place(ui.eta,ui.body,14+col+17,my+15,col,26)
--    local by=my+49
--    place(ui.rule,ui.body,12,by-5,inner,1)
--    place(ui.focus,ui.body,12,by,126,32);place(ui.skip,ui.body,144,by,inner-132,32)
--    setText(ui.note,status)
--    local h=by+44
--    if status~="" then
--        local sh=measured(ui.note,inner,14);place(ui.note,ui.body,12,by+37,inner,sh);ui.note:Show();h=by+44+sh
--    else ui.note:Hide() end
--    popup:SetHeight(34+h)
-+    local caption
-+    if riding then
-+        caption=(p.kind=="boat" and "Sailing to " or "Traveling to ")..p.land.name
-+    elseif p.stage=="approach" then
-+        caption="Walk to "..p.board.name
-+        detail=spec.badge.."  ·  To "..detail
-+    elseif p.kind=="lift" then caption="Wait for the lift toward "..p.land.name
-+    elseif p.kind=="portal" then caption="Enter portal toward "..p.land.name
-+    else caption=spec.action..p.land.name end
-+    local inner,y=width-26,0
-+    local function row(t,text,h)
-+        t:SetShown(text~="")
-+        setText(t,text)
-+        if text=="" then return end
-+        local size=measured(t,inner,h)
-+        place(t,ui.body,12,y,inner,size);y=y+size+3
-+    end
-+    row(ui.title,heading,18)
-+    row(ui.action,caption,17)
-+    row(ui.detail,detail,15)
-+    ui.focus:SetShown(not riding);ui.skip:SetShown(not riding)
-+    if not riding then
-+        place(ui.focus,ui.body,12,y+2,106,25);place(ui.skip,ui.body,124,y+2,inner-112,25)
-+        y=y+32
-+    end
-+    row(ui.note,status,14)
-+    popup:SetHeight(34+y);position()
-     fade(true)
- end
- local function resetOwner()
-@@ -415,7 +443,7 @@
-     current=nil;owner=AT.char;settings=AT.db;highWater=-1;clearedJob=nil
-     hiddenLegs,completedLegs={},{};routeKey,mode,notice,painted=nil,nil,nil,nil
-     if dragging and popup then dragging=nil;safe(popup.StopMovingOrSizing,popup) end
--    fade(false,true);if popup and type(AT.char)=="table" then position(true) end
-+    fade(false,true);if popup and type(AT.char)=="table" then position() end
- end
- local function retireDisabled()
-     if current then clearedJob=highWater end
-@@ -440,7 +468,7 @@
-         if zoning or awaitingVerifiedUpdate then return end
-         if not enabled() then retireDisabled();return end
-         if activeLeg() and current.kind=="flight" and onTaxi() then
--            completedLegs[current.legKey]=true;current.stage="aboard";mode=nil;notice=nil;fade(false);return
-+            completedLegs[current.legKey]=true;current.stage="aboard";mode=nil;notice=nil;fade(false,true);return
-         end
-         render();updateControls()
-     end)
-@@ -472,6 +500,15 @@
-     end
-     local p=decode(payload)
-     if not p or p.jobID<highWater or clearedJob and p.jobID<=clearedJob then return false end
-+    if p.stage=="aboard" and (p.kind=="boat" or p.kind=="zeppelin" or p.kind=="skycutter") and not p.approachOnly then
-+        -- Only the planner may confirm boarding. Never turn approach ETA into a sailing time.
-+        local live=safe(AT.GetActiveTransitPopup)
-+        if rawequal(live,payload) then
-+            p.board,p.land=point(field(payload,"board")),point(field(payload,"land"))
-+            p.riding=p.board and p.land and true or nil
-+        end
-+    end
-+
-     -- Equal job IDs cannot switch destination ownership, regress an
-     -- approach/boarding phase, or publish a new active transit leg before
-     -- the prior one was boarded/completed. A replan with a new job can
-@@ -500,8 +537,9 @@
-     highWater=p.jobID
-     current=p;suspendedJob=nil
-     if not zoning then awaitingVerifiedUpdate=false end
--    if p.stage=="aboard" or p.stage=="complete" or p.kind=="flight" and onTaxi() then
--        completedLegs[p.legKey]=true;mode=nil;notice=nil;fade(false)
-+    if p.riding then completedLegs[p.legKey]=true;notice=nil end
-+    if p.stage=="complete" or p.stage=="aboard" and not p.riding or p.kind=="flight" and onTaxi() then
-+        completedLegs[p.legKey]=true;mode=nil;notice=nil;fade(false,true)
-     elseif not zoning and not awaitingVerifiedUpdate then render() else fade(false,true) end
-     return true
- end
