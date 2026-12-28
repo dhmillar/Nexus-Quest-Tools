@@ -1,3 +1,66 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1063,10 +1063,20 @@
+     -- A cursor is an artwork receipt, not a quest relationship. With
+     -- ordinary false, require a positively identified interactable object
+     -- and native active-quest evidence. Never infer loot from this path.
+-    if not hasCursor and not (AT.db.gathererQuestObjects==true
+-        and objectID(read(UnitGUID,unit)) and read(UnitIsInteractable,unit)==true) then return nil end
+-    if AT.db.gathererQuestObjects==true and read(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),unit)==true then return "quest",blocked end
++    if AT.db.gathererQuestObjects==true then
++        if not hasCursor then
++            local guid,ok=identityValue(UnitGUID,unit)
++            if not ok or not objectID(guid) then return nil end
++            local interactable,readable=identityValue(UnitIsInteractable,unit)
++            if not readable then return nil end
++            if interactable~=true then return nil,nil,nil,true end
++        end
++        local related,ok=identityValue(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),unit)
++        if related==true then return "quest",blocked end
++        if not hasCursor and not ok then return nil end
++    end
+     if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked end
++    return nil,nil,nil,not hasCursor
+ end
+ local function plateAccess(p,explicit)
+     if not ordinary(p) or type(p)~="table" and type(p)~="userdata" then return false end
+@@ -1768,7 +1778,7 @@
+     return has==false or has==true and read(skillField(secrets,"ShouldUnitIdentityBeSecret"),u)==false
+         and read(skillField(secrets,"ShouldUnitComparisonBeSecret"),SOFT,u)==false
+ end
+-local function current(r,full)
++local function current(r,full,requireDirect)
+     if read(InCombatLockdown)~=r.combat or not enabled() or not inWorld or hasInputStyle(1)
+         or r.serial~=world.serial then return false end
+     -- Mouseover is a fallback, not an independent focus lease. Its plate
+@@ -1806,7 +1816,7 @@
+     if not r.direct then
+         if world.unitsOverflow or r.unitEpoch~=world.unitEpoch then return false end
+         local aliasPlate,aliasOK=inquiry(r.api,r.get,r.alias)
+-        if not aliasOK or aliasPlate~=nil and aliasPlate~=r.plate then return false end
++        if not aliasOK or (requireDirect or aliasPlate~=nil) and aliasPlate~=r.plate then return false end
+         if (r.addHint or r.coldAlias) and not pendingReadable(r.unit) then return false end
+         if (r.coldAlias or r.addHint) and r.nativeToken and r.nativeToken~=r.unit then return false end
+         local tg,tok=fingerprint(r.unit)
+@@ -2114,7 +2124,16 @@
+     local r,why=world.receipt
+     if not r or not current(r,true) then r,why=resolve() end
+     if not r then hide();world.stage=why;return end
+-    local k=classify(r.unit)
++    local k,_blocked,_cursor,noCursor=classify(r.unit)
++    -- A swept ADD can outlive its cursor when the direct mapping warms.
++    -- Keep the existing anchor and require both mappings around the probe.
++    -- Only ordinary cursor absence qualifies, never a refused/opaque read.
++    if noCursor and not r.direct and not r.coldAlias and r.alias==SOFT
++        and r.guid and r.guid==r.tokenGUID and r.nativeToken==r.unit
++        and current(r,true,true) then
++        k=classify(SOFT)
++        if k and not current(r,true,true) then k=nil end
++    end
+     if not k or not eligibleKind(k) then hide();world.stage="not-eligible-category";return end
+     if not current(r,false) then hide();world.stage="native-owner-changed";return end
+     local m=world.activeRoot
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,135 +68,67 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2469
-+## Version: 1.5.2470
+-## Version: 1.5.2470
++## Version: 1.5.2471
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -122,8 +122,12 @@
- local function project(point)
-     if not point or not finite(point.map) or not finite(point.x) or not finite(point.y)
-         or not(CreateVector2D and C_Map) then return end
--    local world,v=call(C_Map.GetWorldPosFromMapPos,point.map,CreateVector2D(point.x,point.y))
--    if not finite(world) or not v or issecretvalue and issecretvalue(v) then return end
-+    local reader=C_Map.GetWorldPosFromMapPos
-+    if type(reader)~="function" then return end
-+    local ok,world,v=pcall(reader,point.map,CreateVector2D(point.x,point.y))
-+    if not ok or issecretvalue and (issecretvalue(world) or issecretvalue(v)) then return end
-+    if world==nil and v==nil then return nil,nil,nil,true end
-+    if not finite(world) or not v then return end
-     local x,y=call(v.GetXY,v)
-     if finite(x) and finite(y) then return world,x,y end
- end
-@@ -184,8 +188,26 @@
- local zephrasLead={}
- function AT.IsFactionWalkSegmentSafe(from,to,minimapLead)
-     if not(AT.NQTDB and AT.NQTDB.FactionSettlementHazards) then return true end
--    local w,x,y=project(from)
--    local v,X,Y=project(to)
-+    local maps=C_Map
-+    local reader=maps and maps.GetWorldPosFromMapPos
-+    local origin=from and rawequal(from,to) and not minimapLead
-+    local map,px,py=origin and from.map,origin and from.x,origin and from.y
-+    local w,x,y,firstGap=project(from)
-+    local v,X,Y,lastGap=project(to)
-+    -- The walking origin is a point check. If just one native projection
-+    -- returned nothing, require two matching positive reads of that same
-+    -- point before running the settlement test. Never extend a segment.
-+    if origin and (firstGap and v or lastGap and w) then
-+        local function sameOrigin()
-+            return maps and rawequal(maps,C_Map) and rawequal(reader,maps.GetWorldPosFromMapPos)
-+                and finite(map) and finite(px) and finite(py)
-+                and finite(from.map) and from.map==map and finite(from.x) and from.x==px
-+                and finite(from.y) and from.y==py
-+        end
-+        if not sameOrigin() then return false end
-+        if firstGap then w,x,y=project(from) else v,X,Y=project(to) end
-+        if not sameOrigin() or w~=v or x~=X or y~=Y or x==0 and y==0 then return false end
-+    end
-     if not w or w~=v then return false end
-     local h=factionHazards(w)
-     if h and intersects(h.rows,x,y,X,Y) then return false end
 diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
 --- a/NQT/PartyProgress.lua
 +++ b/NQT/PartyProgress.lua
-@@ -2091,7 +2091,7 @@
-     local function publishWatch(qid,state,guard)
-         if guard() and not prior[qid] and not departed[qid] and not accepting[qid] and eq(call(Q.IsOnQuest,qid),true) and guard() and not prior[qid] and not departed[qid] and not accepting[qid] then prior[qid]=state end
-     end
--    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume)
-+    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume,logProgress)
-         if not partyChat() then pause();return false end
-         if not id(qid) or departed[qid] or guard and (prior[qid] or accepting[qid]) then return end
-         local quiet=accepting[qid]
-@@ -2260,7 +2260,31 @@
-                     rows[i]={kind=kind,total=total,completed=complete,label=label,observedCount=count}
-                 elseif previous.completed==nil then
-                     previous.completed=complete;previous.label=label or previous.label
-+                elseif previous.quietAt and (scopeWake or logProgress or complete~=true) then
-+                    -- The silent acceptance scan saw credit before the native
-+                    -- progress wake. Consume its hint once. Only a fresh exact
-+                    -- held completion in the same short confirmation window
-+                    -- and audience can now announce that objective.
-+                    local at=previous.quietAt
-+                    previous.quietAt=nil
-+                    local now=call(GetTime)
-+                    if (scopeWake or logProgress) and allow and not quiet and not state.completed and incomplete and not state.inertProof
-+                        and complete==true and count==total and eq(held,true)
-+                        and number(now) and now>=at and now-at<=2 and type(rosterKey)=="string"
-+                        and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat()
-+                        and eq(call(Q.IsOnQuest,qid),true) and sameProof(sessionProof)
-+                        and rows[i]==previous and prior[qid]==state and not departed[qid] and not accepting[qid] then
-+                        finalTransition=true
-+                        objectiveCompleteMessage(qid,state,kind,total,label,i)
-+                    end
-                 elseif complete==true and previous.completed==false then
-+                    if not allow and quiet and not quiet.progress and not quiet.quietOnly
-+                        and receipts and receipts[i]==previous and previous.heldSample and incomplete
-+                        and total>0 and count==total and number(previous.observedCount)
-+                        and previous.observedCount>=0 and previous.observedCount<total and acceptedCurrent(quiet) then
-+                        local at=call(GetTime)
-+                        if number(at) then previous.quietAt=at end
-+                    end
-                     previous.completed=true;previous.inert=nil
-                     if (allow and not state.completed) or (rowWake and receipts and receipts[i]==previous
-                         and accepting[qid]==quiet and prior[qid]==state and not departed[qid]) then
-@@ -2405,7 +2429,7 @@
-         if watchReading==ticket then watchReading=nil end
-         if complete and current() then watchDirty=nil end
-     end
--    local function activeQuestScan(allow)
-+    local function activeQuestScan(allow,logProgress)
-         if not Q then return end
-         if not partyChat() then pause();return end
-         local count=call(Q.GetNumQuestLogEntries)
-@@ -2416,7 +2440,7 @@
-             local qid=field(row,"questID")
-             if field(row,"isHeader")==false and id(qid) then
-                 seen[qid]=true
--                if observe(qid,allow,cleanChatText(field(row,"title")))==false then return end
-+                if observe(qid,allow,cleanChatText(field(row,"title")),nil,nil,nil,nil,logProgress)==false then return end
+@@ -2693,29 +2693,35 @@
+                 accepting[qid]=nil
              end
          end
-         discoverWatched(seen)
-@@ -2429,7 +2453,7 @@
-                 if not partyChat() then pause();return end
-                 local held=call(Q.IsOnQuest,qid)
-                 if eq(held,true) then
--                    if observe(qid,allow)==false then return end
-+                    if observe(qid,allow,nil,nil,nil,nil,nil,logProgress)==false then return end
-                 elseif not departed[qid] then
-                     -- A full log publication may precede QUEST_REMOVED.
-                     -- Withdraw this quest's pending rows only on an explicit
-@@ -2855,7 +2879,7 @@
-         ticket.logWake=logWake
-         if event=="QUEST_LOG_CRITERIA_UPDATE" then ticket.criteria={[a]=true};ticket.criteriaCount=1 end
-         local function scan()
--            if not ticket.criteria then activeQuestScan(true);return end
-+            if not ticket.criteria then activeQuestScan(true,ticket.logWake);return end
-             for qid in pairs(ticket.criteria) do
-                 if observe(qid,true,nil,true)==false then return end
++        -- A scoped update for another quest can reopen chat before the
++        -- same-party roster event. Only revisit exact interrupted IDs;
++        -- the incoming scope still owns its own normal observation.
++        if type(resumed)=="table" and (event=="GROUP_ROSTER_UPDATE"
++            or event=="QUEST_LOG_CRITERIA_UPDATE" or event=="QUEST_DATA_LOAD_RESULT") then
++            local live=rosterIdentity()
++            if type(live)=="string" and live==rosterKey and resumed.proof==sessionProof then
++                local now=call(GetTime)
++                if number(now) and now>=resumed.at and now-resumed.at<=120 then
++                    for qid,state in pairs(resumed.ids) do
++                        if not active or paused or live~=rosterKey or not sameProof(resumed.proof)
++                            or rosterIdentity()~=live or not partyChat() then return end
++                        local function current()
++                            return active and not paused and live==rosterKey and resumed.proof==sessionProof
++                                and sameProof(resumed.proof) and rosterIdentity()==live and partyChat()
++                                and eq(call(Q.IsOnQuest,qid),true) and prior[qid]==state
++                                and not departed[qid] and not accepting[qid]
++                        end
++                        if (event=="GROUP_ROSTER_UPDATE" or not eq(qid,a))
++                            and prior[qid]==state and not state.completed and not departed[qid] and not accepting[qid]
++                            and observe(qid,true,nil,true,nil,nil,current)==false then return end
++                    end
++                end
++            end
++            if not active or paused or live~=rosterKey or not partyChat() or rosterIdentity()~=live then return end
++        end
+         if event=="GROUP_ROSTER_UPDATE" then
+             local live=rosterIdentity()
+             if type(live)=="string" and live==rosterKey then
+-                -- Regen can precede chat permission. A same-party roster
+-                -- update may be the first open event and normally skips
+-                -- the log. Consume the interrupted wakes exactly once.
+-                if type(resumed)=="table" and resumed.proof==sessionProof then
+-                    local now=call(GetTime)
+-                    if number(now) and now>=resumed.at and now-resumed.at<=120 then
+-                        for qid,state in pairs(resumed.ids) do
+-                            if not active or paused or live~=rosterKey or not sameProof(resumed.proof)
+-                                or rosterIdentity()~=live or not partyChat() then return end
+-                            local function current()
+-                                return active and not paused and live==rosterKey and resumed.proof==sessionProof
+-                                    and sameProof(resumed.proof) and rosterIdentity()==live and partyChat()
+-                                    and eq(call(Q.IsOnQuest,qid),true) and prior[qid]==state
+-                                    and not departed[qid] and not accepting[qid]
+-                            end
+-                            if prior[qid]==state and not state.completed and not departed[qid] and not accepting[qid]
+-                                and observe(qid,true,nil,true,nil,nil,current)==false then return end
+-                        end
+-                    end
+-                end
+                 if queue[1] then sendNext() end
+                 return
              end

@@ -1,9 +1,9 @@
-## Routing
-- Recheck once when an otherwise valid identical origin point has one ordinary absent coordinate projection. Require two matching positive reads with unchanged reader and coordinates before applying the settlement hazard test.
-- Genuine hostile settlement restrictions, explicit route removal, and incomplete or restricted data handling are preserved.
-
 ## Quest objective announcements
-- Preserve a short-lived acceptance-scan hint when a previously held exact incomplete objective becomes fully complete before its actual progress event.
-- Only a later native wake with fresh matching objective, held quest, unchanged party and permissions may announce it; no new timer, polling or inferred credit.
+- Recover previously interrupted exact quest updates when a different scoped quest event arrives first after chat permission is restored.
+- Existing current quest, audience, permission, session, timing, and one-attempt safeguards remain mandatory. No new polling or channel.
 
-Offline verification only; actual in-game route rendering and chat delivery remain unverified.
+## Gatherer
+- Preserve a valid marker when the object's cursor transfers from its current ADD token to its matching direct soft target. Require current host, token, GUID and positive category evidence before and after the probe.
+- Ordinary absence alone qualifies; unavailable or refused native identity/cursor data never authorizes a marker. No native feed changes.
+
+Offline validation only; actual in-game visibility and chat delivery are not yet verified.
