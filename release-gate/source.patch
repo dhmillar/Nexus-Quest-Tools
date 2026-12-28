@@ -1,29 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -2284,7 +2284,21 @@
-         cursorIDAttempts,cursorIDRetryAt=0,0;probeRetryAt=nil
-     end
-     hide()
--    if not enabled() then world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil;syncUpdate(false,reset==true);restore();return end
-+    if not enabled() then
-+        -- Toggling the option does not replay native ADD. Keep only bounded
-+        -- tokens from positive object events, never a host, GUID or permission.
-+        -- Reuse the world-entry proof on enable. REMOVED and LEAVING_WORLD
-+        -- still retire these hints while the update script is stopped.
-+        for token,hint in pairs(world.units) do
-+            if not world.unitsOverflow and (hint==true or hint==arrivalHint) then
-+                world.units[token]=arrivalHint
-+            else
-+                forgetUnit(token)
-+            end
-+        end
-+        world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
-+        syncUpdate(false,reset==true);restore();return
-+    end
-     syncUpdate(true,reset==true)
-     if lueurConflict() then
-         -- Use only the native host already exposed. No foreign effect
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -31,8 +5,102 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2465
-+## Version: 1.5.2466
+-## Version: 1.5.2466
++## Version: 1.5.2467
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -2236,7 +2236,8 @@
+                         -- A scoped native objective wake may publish a partial
+                         -- count first, including when another row completes.
+                         -- Retain only this exact monotonic ordinary row.
+-                        earlyRows[i]={row=previous,label=label,count=count,advanced=count>previous.observedCount}
++                        earlyRows[i]={row=previous,label=label,count=count,advanced=count>previous.observedCount,
++                            heldBefore=previous.heldSample}
+                     end
+                     if previous and (previous.observedCount~=count or complete~=previous.completed) then changed=true end
+                 end
+@@ -2321,7 +2322,12 @@
+         if earlyRows and not state.completed and prior[qid]==state
+             and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat() then
+             for i,slot in pairs(earlyRows) do
+-                if (not changed or slot.advanced) and rows[i]==slot.row and slot.row.completed==false and slot.row.earlyWakeCount~=slot.count then
++                -- A scoped quest wake can publish one finished row before a
++                -- sibling. Preserve the same bounded early check for that
++                -- already-held unfinished sibling. Only a fresh matching
++                -- full count and finished flag can grant objective credit.
++                if (not changed or slot.advanced or finalTransition and slot.heldBefore)
++                    and rows[i]==slot.row and slot.row.completed==false and slot.row.earlyWakeCount~=slot.count then
+                     retryObjective(qid,state,i,slot.row,slot.label,slot.count)
+                 end
+             end
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -4337,6 +4337,52 @@
+ -- A scroll-child resize can temporarily leave one dimension cold even
+ -- while its actual, scaled canvas rectangle is still fully available.
+ -- Never substitute the previous size, a guessed chart or a different host.
++-- GetRect may return no values during layout. Distinguish that case
++-- from a failed, partial or restricted read before confirming the pair.
++function stockChartInk.rectResult(ok,...)
++    if not ok then return end
++    if select("#",...)==0 then return nil,nil,nil,nil,true end
++    local x,y,w,h=...
++    if finite(x) and finite(y) and finite(w) and finite(h) and w>0 and h>0 then
++        return x,y,w,h,false
++    end
++end
++function stockChartInk.viewportPair(map,id,port,host,w,h,path,previous)
++    local pr,cr=port.GetRect,host.GetRect
++    if not (path and path.current71542Graph and lines.walkPath) then
++        local left,bottom,width,height=call(pr,port)
++        local x,y,_,size=call(cr,host)
++        return left,bottom,width,height,x,y,size
++    end
++    local l,b,pw,ph,pm=stockChartInk.rectResult(pcall(pr,port))
++    local cl,cb,cw,ch,cm=stockChartInk.rectResult(pcall(cr,host))
++    if pm==nil or cm==nil then return end
++    if pm or cm then
++        -- Only an existing compatible walking bank can request this second
++        -- sample. Never mix old scroll bounds with a new canvas or vice versa.
++        if not ((path==lines.walkPath or previous==lines.walkPath) and not lines.revoked
++            and map==lines.mapHost and id==lines.chart and host==lines.canvasHost
++            and measurable(map) and measurable(port) and measurable(host)
++            and permitsMeasurement(port,"IsAnchoringSecret",false)
++            and permitsMeasurement(host,"IsAnchoringSecret",false)
++            and rawequal(map.ScrollContainer,port) and call(map.GetCanvas,map)==host
++            and call(map.GetMapID,map)==id and call(map.IsVisible,map)==true
++            and call(port.IsVisible,port)==true and call(host.IsVisible,host)==true
++            and rawequal(pr,port.GetRect) and rawequal(cr,host.GetRect)) then return end
++        l,b,pw,ph=call(pr,port)
++        if not (finite(l) and finite(b) and finite(pw) and finite(ph) and pw>0 and ph>0
++            and measurable(host) and permitsMeasurement(host,"IsAnchoringSecret",false)
++            and rawequal(cr,host.GetRect)) then return end
++        cl,cb,cw,ch=call(cr,host)
++        if not (finite(cw) and cw==w and finite(ch) and ch==h
++            and measurable(map) and measurable(port) and measurable(host)
++            and rawequal(map.ScrollContainer,port) and call(map.GetCanvas,map)==host
++            and call(map.GetMapID,map)==id and canvas==host
++            and rawequal(pr,port.GetRect) and rawequal(cr,host.GetRect)) then return end
++    end
++    return l,b,pw,ph,cl,cb,ch
++end
++
+ function stockChartInk.dimensions(host,path,id,map,previous)
+     local a,w=pcall(host.GetWidth,host)
+     local b,h=pcall(host.GetHeight,host)
+@@ -4745,8 +4791,8 @@
+         end
+         local hasRectAPI=port and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
+         if hasRectAPI then
+-            local l,b,pw,ph=call(port.GetRect,port)
+-            local cl,cb,_,ch=call(canvas.GetRect,canvas)
++            local l,b,pw,ph,cl,cb,ch=stockChartInk.viewportPair(map,id,port,canvas,w,h,
++                walk and not ownCanvas and snapshot.path,walk and snapshot.previousInkPath)
+             local ps,cs=call(port.GetEffectiveScale,port),call(canvas.GetEffectiveScale,canvas)
+             if finite(l) and finite(b) and finite(pw) and finite(ph) and pw>0 and ph>0
+                 and finite(cl) and finite(cb) and finite(ch) and finite(ps) and ps>0 and finite(cs) and cs>0 then

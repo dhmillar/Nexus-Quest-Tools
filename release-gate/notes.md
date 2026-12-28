@@ -1,6 +1,9 @@
-## Gatherer
-- Preserve only bounded positive native object discovery hints during disabled settings refresh, so enabling Gatherer does not depend on a new nameplate-add event from the game.
-- Revalidate object identity, host, eligibility and all existing restrictions before showing any marker. Removed objects and world departures still discard the hint.
-- Keep disabled drawing off, preserve native feed preferences, and do not change Lueur coexistence or native frame artwork.
+## Routing
+- Recheck both current viewport rectangles once if an ordinary layout reading temporarily returns no values while a compatible world-map walking route is already drawn.
+- Retain only valid and freshly confirmed geometry. No cached or guessed bounds, and genuine invalidation, restricted or persistent missing data still withdraw the route.
 
-Offline testing only; actual in-game object exposure and marker visibility remain unverified.
+## Quest objective announcements
+- Preserve the bounded confirmation for a previously held unfinished objective when a different objective within the same quest finishes first.
+- Require the matching native full count and finished flag before announcing. Preserve audience, timing, duplicate suppression and permission checks.
+
+Offline tests only; in-game line rendering and chat delivery remain unverified.
