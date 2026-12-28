@@ -1615,6 +1615,7 @@ do
         end
         return text
     end
+    local pendingFinalDetail
     local function sendNext()
         if not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
         if announcementExpired(sendPending) then sendPending=nil end
@@ -1663,6 +1664,13 @@ do
             -- was blocked. Resolve title/marker only after permission.
             message=completionMessage(entry.qid,entry.paid,"Quest complete!")
             if queue[1]~=entry or not paidCurrent(entry.paid,120) then return end
+        end
+        if entry.coldFinal then
+            -- Consume once before any native read can reenter sendNext.
+            local ticket=entry.coldFinal
+            entry.coldFinal=nil
+            message=call(pendingFinalDetail,entry,ticket) or message
+            if queue[1]~=entry then return end
         end
         local finalSend,finalChannel=partyChat()
         if finalSend~=send or finalChannel~=channel then pause();return end
@@ -1754,9 +1762,11 @@ do
         end
     end
     local function announceCompletion(qid,state,detail,whole,example)
-        queue[#queue+1]={qid=qid,whole=whole,message=completionMessage(qid,state,detail),example=example}
+        local entry={qid=qid,whole=whole,message=completionMessage(qid,state,detail),example=example}
+        queue[#queue+1]=entry
         if whole then diagnostic.whole=diagnostic.whole+1 else diagnostic.objectives=diagnostic.objectives+1 end
         diagnostic.flow="queued"
+        return entry
     end
     -- The shared HUD helper intentionally returns false for unknown
     -- readiness. Announcements need a positively ordinary old false,
@@ -1810,21 +1820,59 @@ do
         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
         announceCompletion(qid,state,clip(label,138).." (complete)",nil,example)
     end
+    local function finalCredit(old,row)
+        local count=field(row,"numFulfilled")
+        return old and old.completed==false and old.label and not old.inert
+            and old.kind==field(row,"type") and old.total==field(row,"numRequired")
+            and number(count) and count%1==0 and count>=old.total
+            and field(row,"finished")==true and old.label==objectiveLabel(row)
+    end
+    -- Ready can precede its objective list. Only an already rate-limited
+    -- unsent Ready may gain detail. No timer, new message or resend.
+    pendingFinalDetail=function(entry,ticket)
+        local qid,state=entry.qid,ticket.state
+        local now=call(GetTime)
+        local function current()
+            return active and not paused and not unknownPause and not state.inertProof
+                and ticket.roster==rosterKey and partyChat() and active
+                and rawequal(sessionSettings,AT.db) and rawequal(sessionChar,AT.char)
+                and queue[1]==entry and prior[qid]==state and not departed[qid] and not accepting[qid]
+        end
+        if not number(now) or now<=ticket.at or now-ticket.at>30 or not current() or not sameProof(ticket.proof)
+            or not eq(call(Q.IsOnQuest,qid),true) or not current()
+            or observedReady(qid,current)~=true or not current() or not sameProof(ticket.proof)
+            or rosterIdentity()~=ticket.roster or not current() then return end
+        local rows=call(ticket.proof.objectives,qid)
+        if not is(rows,"table") or not current() then return end
+        local n,detail=0,""
+        for i=1,math.min(#rows,32) do
+            local old=state.rows[i]
+            if finalCredit(old,field(rows,i)) then
+                n=n+1
+                if #detail<125 then
+                    local amount=old.total>0 and (": "..old.total.."/"..old.total) or ""
+                    detail=detail..(n>1 and ", " or "")..old.label..amount
+                end
+            end
+        end
+        if n==0 or not current() or not eq(call(Q.IsOnQuest,qid),true) or not current()
+            or not sameProof(ticket.proof) or rosterIdentity()~=ticket.roster or not current() then return end
+        if n>1 then detail=n.." objectives complete - "..detail end
+        return completionMessage(qid,state,clip(detail,125).." - Quest complete!")
+    end
     -- Ready and objective credit can arrive in the same scan. Include
     -- every proven last-row transition, folding Ready into the last notice.
     local function announceFinal(qid,state,held)
-        local rows=eq(held,true) and next(state.rows) and call(Q.GetQuestObjectives,qid)
+        local ok,rows
+        if eq(held,true) and next(state.rows) then ok,rows=pcall(Q.GetQuestObjectives,qid) end
+        if not ok then rows=nil end
         if prior[qid]~=state or departed[qid] or not active then return end
         local last
         if is(rows,"table") and not state.inertProof and eq(call(Q.IsOnQuest,qid),true)
             and prior[qid]==state and not departed[qid] then
             for i=1,math.min(#rows,32) do
                 local old,row=state.rows[i],field(rows,i)
-                local count=field(row,"numFulfilled")
-                if old and old.completed==false and old.label and not old.inert
-                    and old.kind==field(row,"type") and old.total==field(row,"numRequired")
-                    and number(count) and count%1==0 and count>=old.total
-                    and field(row,"finished")==true and old.label==objectiveLabel(row) then
+                if finalCredit(old,row) then
                     if last then objectiveCompleteMessage(qid,state,last.kind,last.total,last.label) end
                     last=old
                 end
@@ -1835,7 +1883,12 @@ do
             local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
             detail=clip(last.label..amount,125).." - "..detail
         end
-        announceCompletion(qid,state,detail,true)
+        local entry=announceCompletion(qid,state,detail,true)
+        if ok and ordinary(rows) and rows==nil and not state.inertProof and not accepting[qid]
+            and type(rosterKey)=="string" and sessionProof and (sendPending or queue[1]~=entry or sendBlocked) then
+            local at=call(GetTime)
+            if number(at) then entry.coldFinal={state=state,at=at,proof=sessionProof,roster=rosterKey} end
+        end
     end
     -- Native Ready can settle after the last visible objective is already
     -- finished. A whole-quest wake needs every ordinary current objective

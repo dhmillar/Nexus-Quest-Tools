@@ -351,7 +351,7 @@ function stockChartInk.windowOwner(snapshot,quest,kind,zone,root)
     end
 end
 
-local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index)
+local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index,priorVertex)
     if controller then
         if chart and allowSibling then return projectController(controller,src,x,y,chart.recoverPending==true) end
         return
@@ -418,7 +418,7 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index)
         end
         if finite(destinationWorld) and world~=destinationWorld then return end
     end
-    local id,dstVec,a,b
+    local id,dstVec,a,b,continued
     local cold=chart and chart.coldForward
     if cold then
         local ok
@@ -438,6 +438,13 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index)
                 elseif not window then
                     a,b=stockChartInk.onRectangle(chart,src,x,y,dst,world,vec)
                 end
+            end
+            -- The inverse may return nothing during a same-chart replan.
+            -- Reuse only an identical suffix vertex, and only through the
+            -- strict live world round trip and anchor checks below.
+            if not a and id==nil and strictWake and chart.root==dst and type(priorVertex)=="table"
+                and not priorVertex[3] and fraction(priorVertex[1],priorVertex[2]) then
+                a,b,continued=priorVertex[1],priorVertex[2],true
             end
             if not a then return nil,nil,nil,true end
         end
@@ -495,7 +502,7 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index)
             or (ax-wx)^2+(ay-wy)^2>.10^2 then return end
         -- Retain two already verified mainland vertices as checks on
         -- the projection cache. These never supply a point for drawing.
-        if chart and chart.root and chart.dryOverview and index and id==dst then
+        if chart and chart.root and chart.dryOverview and index and (id==dst or continued) then
             local anchor=chart.lastDirect or {}
             anchor.src,anchor.x,anchor.y,anchor.u,anchor.v=src,x,y,a,b
             anchor.world,anchor.wx,anchor.wy=world,wx,wy
@@ -504,7 +511,7 @@ local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index)
             chart.directVector=chart.directVector or chart.vector
         end
     end
-    if chart and chart.root and id==nil and a then
+    if chart and chart.root and id==nil and a and not continued then
         chart.rectUsed=true
         if window then
             local slots=chart.rectSlots or {}
@@ -4970,6 +4977,17 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 end
             end
         end
+        -- Route supplies previousInkPath only after checking the owner,
+        -- goal and every remaining dry waypoint. Keep no old path chain.
+        local suffix,skip
+        if not changed and not changedSurface and not child and dryOverview and id==root
+            and lines.continues==path and lines.visibleHost and points and points.root==id
+            and not points.rectUsed and points.firstDirect and rawequal(points.directVector,CreateVector2D)
+            and projectedMap==id and projectedPath and projectedPath==snapshot.previousInkPath
+            and projectedPath~=path and projectedPath.waypoints then
+            skip=#projectedPath.waypoints-#path.waypoints
+            if skip>=0 then suffix=points end
+        end
         if child or path~=projectedPath or id~=projectedMap or changed or points and points.dryOverview~=dryOverview or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
@@ -5080,7 +5098,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 points.zoneBinding=stockChartInk.zoneBinding(quest,kind,snapshot.selected)
             end
             local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or dryOverview or chartInk~=nil or modeInk~=nil,
-                window,not early and i or nil)
+                window,not early and i or nil,not early and suffix and suffix[i+skip])
             if u then
                 local p={u,v,outside}
                 if not early then
