@@ -50,9 +50,6 @@ local function hideOwn(frame)
         ownWrite(frame,"Hide") and observed(frame,"IsShown")==false)
 end
 local function finite(value)return type(value)=="number" and value==value and value>-math.huge and value<math.huge end
-local function stopDrag(frame)
-    if frame.nqtDragging and ownWrite(frame,"StopMovingOrSizing") then frame.nqtDragging=nil end
-end
 local function field(t,k)
     if public(t) and type(t)=="table" then local v=t[k];if public(v) then return v end end
 end
@@ -814,15 +811,24 @@ end
 -- This independent panel only reads successful results and does not
 -- click a stock row or trigger a search, even from a hardware event.
 local repaint
+local function readableFinder(frame)
+    return public(frame) and frame and observed(frame,"IsForbidden")==false
+        and observed(frame,"CanBeAccessedInContext")==true and observed(frame,"IsProtected")==false
+end
+local function browseVisible()
+    local parent,browse=LFGParentFrame,LFGBrowseFrame
+    return readableFinder(parent) and readableFinder(browse) and observed(browse,"GetParent")==parent
+        and observed(parent,"IsVisible")==true and observed(browse,"IsVisible")==true
+end
 local function knownBrowse()
+    if not browseVisible() then return end
     local browse=LFGBrowseFrame
-    if not browse or not LFGParentFrame or call(LFGParentFrame.IsShown,LFGParentFrame)~=true
-        or call(browse.IsVisible,browse)~=true or call(browse.IsForbidden,browse)~=false then return end
     local cat,raid,state=browseCategory(browse)
     return browse,cat,raid,state
 end
 local function active()
-    return enabled() and panel and shown(panel)
+    return enabled() and panel and shown(panel) and browseVisible()
+        and panel.dockOwner==LFGParentFrame and panel.wasNative==LFGBrowseFrame
 end
 -- Own pooled listing rows must show the exact ordinary native labels
 -- before a click can select their current listing. The native contact
@@ -996,23 +1002,13 @@ local function classSymbol(key)
     return ""
 end
 local function makePanel()
-    local f=CreateFrame("Frame",nil,UIParent,"BackdropTemplate")
-    local h=call(UIParent.GetHeight,UIParent)
-    local count=finite(h) and math.max(4,math.min(10,math.floor((h-244)/rowPitch))) or 9
+    local f=CreateFrame("Frame",nil,UIParent,"BasicFrameTemplateWithInset")
+    f:Hide()
+    -- Seven rows align the shared header and footer with the 535-unit finder.
+    local count=7
     local barY=160+count*rowPitch
-    f:SetSize(panelWidth,barY+68);f:SetPoint("CENTER",UIParent,"CENTER",310,0)
-    f.fit=function()
-        local w,h=call(UIParent.GetWidth,UIParent),call(UIParent.GetHeight,UIParent)
-        if finite(w) and finite(h) and w>16 and h>16 and writable(f) then
-            local scale=math.min(1,(w-16)/panelWidth,(h-16)/(barY+68))
-            if f.uiScale~=scale and ownWrite(f,"SetScale",scale) then f.uiScale=scale end
-        end
-    end
-    f.fit()
-    f:SetFrameStrata("DIALOG")
-    f:SetClampedToScreen(true);f:SetMovable(true);f:EnableMouse(true);f:EnableMouseWheel(true)
-    f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
-    f:SetBackdropColor(.055,.048,.061,.98);f:SetBackdropBorderColor(.43,.32,.19,1)
+    f:SetSize(panelWidth,barY+67)
+    f:EnableMouse(true);f:EnableMouseWheel(true)
     f.offset=1;f.rows={};f.buttons={};f.allowed={"ALL"}
     local function label(font,x,y)
         local l=f:CreateFontString(nil,"OVERLAY",font)
@@ -1027,16 +1023,10 @@ local function makePanel()
         b:SetScript("OnClick",function() if active() then fn() end end)
         return b
     end
-    local title=label("GameFontNormalLarge",16,-15);title:SetText("NQT  /  Group Finder Filters")
-    local drag=CreateFrame("Frame",nil,f)
-    drag:SetPoint("TOPLEFT",f,"TOPLEFT",0,0);drag:SetSize(630,39);drag:EnableMouse(true);drag:RegisterForDrag("LeftButton")
-    drag:SetScript("OnDragStart",function()
-        if active() and not f.nqtDragging and ownWrite(f,"StartMoving") then f.nqtDragging=true end
-    end)
-    drag:SetScript("OnDragStop",function()stopDrag(f)end)
-    local close=CreateFrame("Button",nil,f,"UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT",f,"TOPRIGHT",-4,-4)
-    close:SetScript("OnClick",function() if not active() then return end;f.dismissed=true;f.manual=nil;hideOwn(f) end)
+    local title=f.TitleText
+    title:SetText("Group Finder Filters");larger(title)
+    local close=f.CloseButton
+    close:SetScript("OnClick",function() if not active() then return end;f.dismissed=true;hideOwn(f) end)
     f.subtitle=label("GameFontHighlightSmall",16,-44)
     f.subtitle:SetWidth(650);f.subtitle:SetWordWrap(false)
     local function pick(x,w)
@@ -1168,38 +1158,62 @@ local function makePanel()
     f.footer:SetWidth(650);f.footer:SetWordWrap(false)
     f:SetScript("OnHide",function()
         f.raidLeaderHints=nil
-        stopDrag(f)
         accepted(method(f.search,"ClearFocus"),f.search)
     end)
     f:Hide()
     return f
 end
 
-local function layoutNear(f,parent)
-    -- First-show placement only, based on read-only native geometry.
-    local w=call(UIParent.GetWidth,UIParent)
-    local left,right,top=call(parent.GetLeft,parent),call(parent.GetRight,parent),call(parent.GetTop,parent)
-    if not finite(w) or not finite(left) or not finite(right) or not finite(top)
-        or w<=0 or left>right or not writable(f) then return end
-    local scale=f.uiScale or 1
-    local width=panelWidth*scale
-    if (w-right)<width+20 and left<width+20 then return end
-    if observed(f,"GetNumPoints")~=1 then return end
-    local ok,a,relative,relativePoint,x,y=pcall(method(f,"GetPoint"),f,1)
-    if not ok or not public(a) or not public(relative) or not public(relativePoint) or not public(x) or not public(y)
-        or a~="CENTER" or relative~=UIParent or relativePoint~="CENTER" or not finite(x) or not finite(y) then return end
-    if not ownWrite(f,"ClearAllPoints") or observed(f,"GetNumPoints")~=0 then return end
-    local px=(w-right)>=width+20 and right+12 or left-width-12
-    ownWrite(f,"SetPoint","TOPLEFT",UIParent,"BOTTOMLEFT",px/scale,top/scale)
-    -- If the native setter left our own frame genuinely unanchored, restore
-    -- the exact default point. Do not overwrite an unexpected current point.
-    if observed(f,"GetNumPoints")==0 then ownWrite(f,"SetPoint",a,relative,relativePoint,x,y) end
+-- Only the NQT side owns a point. Native movement follows the relative
+-- anchor immediately. Scale and edge selection use the existing Browse watch.
+local function dock(f,parent)
+    if not public(parent) or not parent or not writable(f)
+        or observed(parent,"IsAnchoringRestricted")~=false or observed(parent,"IsAnchoringSecret")~=false then return end
+    local w,h=observed(UIParent,"GetWidth"),observed(UIParent,"GetHeight")
+    local us,ps=observed(UIParent,"GetEffectiveScale"),observed(parent,"GetEffectiveScale")
+    local left,right,top=observed(parent,"GetLeft"),observed(parent,"GetRight"),observed(parent,"GetTop")
+    local height=observed(parent,"GetHeight")
+    if not finite(w) or not finite(h) or not finite(us) or not finite(ps) or us<=0 or ps<=0
+        or not finite(left) or not finite(right) or left>=right or not finite(top)
+        or not finite(height) or height<=0 then return end
+    local ratio=ps/us
+    left,right,top=left*ratio,right*ratio,top*ratio
+    if left>=w or right<=0 or top<=8 or top>h+0.5 then return end
+    local room=w-right-8
+    local a,b="TOPLEFT","TOPRIGHT"
+    -- Mirror only when the right side is cramped and the other edge is wider.
+    if room<panelWidth*ratio*.65 and left-8>room then
+        room=left-8
+        a,b="TOPRIGHT","TOPLEFT"
+    end
+    local scale=math.min(ratio,height*ratio/535,room/panelWidth,(top-8)/535)
+    if not finite(scale) or scale<=0 then return end
+    local function attached()
+        if observed(f,"GetNumPoints")~=1 then return false end
+        local ok,p,owner,q,x,y=pcall(method(f,"GetPoint"),f,1)
+        return ok and public(p) and public(owner) and public(q) and public(x) and public(y)
+            and p==a and owner==parent and q==b and x==0 and y==0
+    end
+    local actual=observed(f,"GetScale")
+    if not attached() or not finite(actual) or math.abs(actual-scale)>.0001 then
+        if call(InCombatLockdown)~=false then return end
+        if not attached() then
+            if not hideOwn(f) then return end
+            if observed(f,"GetNumPoints")~=0 and not ownWrite(f,"ClearAllPoints") then return end
+            if observed(f,"GetNumPoints")~=0 or not ownWrite(f,"SetPoint",a,parent,b,0,0) or not attached() then return end
+        end
+        if not ownWrite(f,"SetScale",scale) then return end
+        actual=observed(f,"GetScale")
+        if not finite(actual) or math.abs(actual-scale)>.0001 then return end
+    end
+    if not public(LFGParentFrame) or parent~=LFGParentFrame or not browseVisible() then return end
+    f.dockOwner=parent
+    return true
 end
 
 repaint=function(force)
     if not panel or not shown(panel) or not enabled() then return end
     local f=panel
-    f.fit()
     local browse,cat,raid,categoryState=knownBrowse()
     local state=nativeSearchState(browse)
     local searching,failed=state=="pending",state=="failed"
@@ -1390,16 +1404,17 @@ local function observe(force)
                 clearListingSelection(panel)
                 for _,row in ipairs(panel.rows) do retireListingRow(row,panel) end
             end
-            if not panel.manual then hideOwn(panel);stopDrag(panel) elseif force or lostBrowse then repaint(true) end
+            hideOwn(panel);panel.dockOwner=nil
         end
         return
     end
     if not panel then
         if not category then return end
-        panel=makePanel();layoutNear(panel,LFGParentFrame)
+        panel=makePanel()
     end
     local f=panel
     local changed=f.observedCategory~=category or f.wasNative~=browse or f.categoryState~=categoryState
+        or f.dockOwner~=LFGParentFrame
     if f.wasNative~=browse or categoryState=="unsupported" then f.hadSupported=nil end
     if category then f.hadSupported=true end
     local state=nativeSearchState(browse)
@@ -1414,7 +1429,8 @@ local function observe(force)
     -- A known Browse session can briefly lose its category ID/name while
     -- Dungeons switches to Raids. Keep the filter shell and choices open,
     -- but never keep the old results or their actions during the gap.
-    if (category or categoryState=="loading" and f.hadSupported) and not f.dismissed or f.manual then
+    if (category or categoryState=="loading" and f.hadSupported) and not f.dismissed then
+        if not dock(f,LFGParentFrame) then hideOwn(f);f.dockOwner=nil;return end
         local wasShown=shown(f)
         if not wasShown then showOwn(f) end
         -- The existing three-second expiry used by repaint must also
@@ -1427,16 +1443,18 @@ local function observe(force)
             and (not e or e.api~=C_LFGList or type(e.at)~="number" or now<e.at or now-e.at>=3)
         if force or changed or stateChanged or not wasShown or expired then repaint(true) end
     else
-        if shown(f) then repaint(true);hideOwn(f);stopDrag(f) end
+        if shown(f) then repaint(true);hideOwn(f) end
     end
 end
 local enableHint="Select Enable LFG Filters in NQT Settings under General."
 local wakeWatch
 function AT.OpenDungeonFinderTools()
     if not enabled() then AT.Say(enableHint);return end
+    if not knownBrowse() then AT.Say("Open Browse in Group Finder to show filters.");return end
     if not panel then panel=makePanel() end
-    panel.dismissed,panel.manual=nil,true
-    showOwn(panel);if wakeWatch then wakeWatch() end;observe(true)
+    panel.dismissed=nil
+    if wakeWatch then wakeWatch() end
+    observe(true)
 end
 local clock,dirty=0,false
 local watchEvents={"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
@@ -1461,10 +1479,11 @@ end
 local function nativeParent()
     local parent=LFGParentFrame
     if not public(parent) or not parent or observed(parent,"IsForbidden")~=false
-        or observed(parent,"IsProtected")~=false or call(InCombatLockdown)~=false then return end
+        or call(InCombatLockdown)~=false then return end
     local contextOK,context=pcall(function()return parent.CanBeAccessedInContext end)
     if not contextOK or not public(context) or context~=nil
         and (type(context)~="function" or call(context,parent)~=true) then return end
+    if observed(parent,"IsProtected")~=false then return end
     local provider=method(parent,"HookScript")
     if type(provider)~="function" or type(issecurevariable)=="function"
         and call(issecurevariable,parent,"HookScript")~=true then return end
@@ -1494,6 +1513,7 @@ local function observeParentHooks()
                     if current~=self or currentProvider~=record.provider then return end
                     local actual=observed(self,"IsShown")
                     if actual~=(event=="OnShow") then return end
+                    if event=="OnHide" and panel and panel.dockOwner==self then hideOwn(panel) end
                     ticket.observed=true
                     wakeWatch()
                 end)
@@ -1512,7 +1532,7 @@ end
 local function closedParent()
     local parent,record=observeParentHooks()
     if not parent or watchPending or not public(LFGParentFrame) or LFGParentFrame~=parent or observed(parent,"IsShown")~=false
-        or panel and (panel.manual or panel.wasNative or shown(panel)) then return end
+        or panel and (panel.wasNative or shown(panel)) then return end
     return parent,record
 end
 local updateWatchVisibility
@@ -1654,13 +1674,13 @@ function AT.RefreshDungeonFinderTools()
         if watch then stopWatch() end
         clock,dirty,lastBrowseCategory=0,false,nil
         local f=panel
-        if f then hideOwn(f);stopDrag(f) end
+        if f then hideOwn(f) end
         if f and not f.paused then
             f.paused=true
             -- Retain choices only. A listing ID can be reused by a new search.
             f.scrollAnchor,f.filteredIdentity=nil,nil
             f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
-            f.manual,f.wasNative,f.observedCategory,f.dismissed,f.nativeState,f.categoryState,f.hadSupported=nil,nil,nil,nil,nil,nil,nil
+            f.wasNative,f.observedCategory,f.dismissed,f.nativeState,f.categoryState,f.hadSupported=nil,nil,nil,nil,nil,nil
             clearListingSelection(f)
             for _,row in ipairs(f.rows) do retireListingRow(row,f) end
             for _,button in ipairs({f.role,f.class}) do
