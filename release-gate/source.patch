@@ -1,3 +1,21 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1767,6 +1767,14 @@
+ local function current(r,full)
+     if read(InCombatLockdown)~=r.combat or not enabled() or not inWorld or hasInputStyle(1)
+         or r.serial~=world.serial then return false end
++    -- Mouseover is a fallback, not an independent focus lease. Its plate
++    -- may remain valid after softinteract settles on another object or
++    -- the hovered object leaves range. Recheck the admission conditions.
++    if r.alias=="mouseover" then
++        local object,ok=identityValue(UnitIsGameObject,SOFT)
++        if not ok or (object~=nil and object~=false) or read(UnitExists,SOFT)~=false
++            or read(UnitIsInInteractRange,r.alias)~=true then return false end
++    end
+     local yes,a,screenOnly=host(r.plate)
+     if not yes or screenOnly~=r.screenOnly or a==0 and (r.combat or not r.direct or r.alias~=SOFT or read(UnitIsInInteractRange,r.alias)~=true) then return false end
+     if screenOnly then
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,206 +23,72 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2454
-+## Version: 1.5.2455
+-## Version: 1.5.2455
++## Version: 1.5.2456
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
 --- a/NQT/PartyProgress.lua
 +++ b/NQT/PartyProgress.lua
-@@ -1615,6 +1615,7 @@
-         end
-         return text
-     end
-+    local pendingFinalDetail
-     local function sendNext()
-         if not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
-         if announcementExpired(sendPending) then sendPending=nil end
-@@ -1664,6 +1665,13 @@
-             message=completionMessage(entry.qid,entry.paid,"Quest complete!")
-             if queue[1]~=entry or not paidCurrent(entry.paid,120) then return end
-         end
-+        if entry.coldFinal then
-+            -- Consume once before any native read can reenter sendNext.
-+            local ticket=entry.coldFinal
-+            entry.coldFinal=nil
-+            message=call(pendingFinalDetail,entry,ticket) or message
-+            if queue[1]~=entry then return end
-+        end
-         local finalSend,finalChannel=partyChat()
-         if finalSend~=send or finalChannel~=channel then pause();return end
-         if rosterIdentity()~=rosterKey then reset();return end
-@@ -1754,9 +1762,11 @@
-         end
-     end
-     local function announceCompletion(qid,state,detail,whole,example)
--        queue[#queue+1]={qid=qid,whole=whole,message=completionMessage(qid,state,detail),example=example}
-+        local entry={qid=qid,whole=whole,message=completionMessage(qid,state,detail),example=example}
-+        queue[#queue+1]=entry
-         if whole then diagnostic.whole=diagnostic.whole+1 else diagnostic.objectives=diagnostic.objectives+1 end
-         diagnostic.flow="queued"
-+        return entry
-     end
-     -- The shared HUD helper intentionally returns false for unknown
-     -- readiness. Announcements need a positively ordinary old false,
-@@ -1810,21 +1820,59 @@
-         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
-         announceCompletion(qid,state,clip(label,138).." (complete)",nil,example)
-     end
-+    local function finalCredit(old,row)
-+        local count=field(row,"numFulfilled")
-+        return old and old.completed==false and old.label and not old.inert
-+            and old.kind==field(row,"type") and old.total==field(row,"numRequired")
-+            and number(count) and count%1==0 and count>=old.total
-+            and field(row,"finished")==true and old.label==objectiveLabel(row)
-+    end
-+    -- Ready can precede its objective list. Only an already rate-limited
-+    -- unsent Ready may gain detail. No timer, new message or resend.
-+    pendingFinalDetail=function(entry,ticket)
-+        local qid,state=entry.qid,ticket.state
-+        local now=call(GetTime)
-+        local function current()
-+            return active and not paused and not unknownPause and not state.inertProof
-+                and ticket.roster==rosterKey and partyChat() and active
-+                and rawequal(sessionSettings,AT.db) and rawequal(sessionChar,AT.char)
-+                and queue[1]==entry and prior[qid]==state and not departed[qid] and not accepting[qid]
-+        end
-+        if not number(now) or now<=ticket.at or now-ticket.at>30 or not current() or not sameProof(ticket.proof)
-+            or not eq(call(Q.IsOnQuest,qid),true) or not current()
-+            or observedReady(qid,current)~=true or not current() or not sameProof(ticket.proof)
-+            or rosterIdentity()~=ticket.roster or not current() then return end
-+        local rows=call(ticket.proof.objectives,qid)
-+        if not is(rows,"table") or not current() then return end
-+        local n,detail=0,""
-+        for i=1,math.min(#rows,32) do
-+            local old=state.rows[i]
-+            if finalCredit(old,field(rows,i)) then
-+                n=n+1
-+                if #detail<125 then
-+                    local amount=old.total>0 and (": "..old.total.."/"..old.total) or ""
-+                    detail=detail..(n>1 and ", " or "")..old.label..amount
+@@ -2144,11 +2144,28 @@
+         local rowOnly=complete and not newComplete and rowWake and quiet.heldRows
+         if state.completed and not rowOnly then if guard then publishWatch(qid,state,guard) end;return end
+         if guard and not guard() then return end
+-        local list=call(Q.GetQuestObjectives,qid)
++        local readOK,list=pcall(Q.GetQuestObjectives,qid)
+         if not partyChat() then pause();return false end
+         if guard and not guard() then return end
+         if not inertCurrent(state) then reset();return false end
+-        if not is(list,"table") then if guard then publishWatch(qid,state,guard) end;return end
++        if not readOK or not is(list,"table") then
++            if guard then publishWatch(qid,state,guard)
++            -- A scoped native wake can precede the entire objective list.
++            -- Use the existing bounded early check only for a witnessed
++            -- unfinished counter. A missing result never grants credit.
++            elseif readOK and ordinary(list) and list==nil and scopeWake and allow and eq(held,true)
++                and not quiet and not state.inertProof and type(rosterKey)=="string"
++                and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat()
++                and prior[qid]==state and not departed[qid] and not accepting[qid] then
++                for i,row in pairs(state.rows) do
++                    if row.completed==false and row.label and number(row.observedCount)
++                        and row.observedCount<row.total and row.earlyWakeCount~=row.observedCount then
++                        retryObjective(qid,state,i,row,row.label,row.observedCount)
++                    end
 +                end
 +            end
++            return
 +        end
-+        if n==0 or not current() or not eq(call(Q.IsOnQuest,qid),true) or not current()
-+            or not sameProof(ticket.proof) or rosterIdentity()~=ticket.roster or not current() then return end
-+        if n>1 then detail=n.." objectives complete - "..detail end
-+        return completionMessage(qid,state,clip(detail,125).." - Quest complete!")
-+    end
-     -- Ready and objective credit can arrive in the same scan. Include
-     -- every proven last-row transition, folding Ready into the last notice.
-     local function announceFinal(qid,state,held)
--        local rows=eq(held,true) and next(state.rows) and call(Q.GetQuestObjectives,qid)
-+        local ok,rows
-+        if eq(held,true) and next(state.rows) then ok,rows=pcall(Q.GetQuestObjectives,qid) end
-+        if not ok then rows=nil end
-         if prior[qid]~=state or departed[qid] or not active then return end
-         local last
-         if is(rows,"table") and not state.inertProof and eq(call(Q.IsOnQuest,qid),true)
-             and prior[qid]==state and not departed[qid] then
-             for i=1,math.min(#rows,32) do
-                 local old,row=state.rows[i],field(rows,i)
--                local count=field(row,"numFulfilled")
--                if old and old.completed==false and old.label and not old.inert
--                    and old.kind==field(row,"type") and old.total==field(row,"numRequired")
--                    and number(count) and count%1==0 and count>=old.total
--                    and field(row,"finished")==true and old.label==objectiveLabel(row) then
-+                if finalCredit(old,row) then
-                     if last then objectiveCompleteMessage(qid,state,last.kind,last.total,last.label) end
-                     last=old
-                 end
-@@ -1835,7 +1883,12 @@
-             local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
-             detail=clip(last.label..amount,125).." - "..detail
-         end
--        announceCompletion(qid,state,detail,true)
-+        local entry=announceCompletion(qid,state,detail,true)
-+        if ok and ordinary(rows) and rows==nil and not state.inertProof and not accepting[qid]
-+            and type(rosterKey)=="string" and sessionProof and (sendPending or queue[1]~=entry or sendBlocked) then
-+            local at=call(GetTime)
-+            if number(at) then entry.coldFinal={state=state,at=at,proof=sessionProof,roster=rosterKey} end
-+        end
-     end
-     -- Native Ready can settle after the last visible objective is already
-     -- finished. A whole-quest wake needs every ordinary current objective
+         -- Attach witnesses to this short-lived acceptance ticket only.
+         -- Neither a cold IsOnQuest nor a new log reader/party grants credit.
+         local receipts
 diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
 --- a/NQT/WorldRoute.lua
 +++ b/NQT/WorldRoute.lua
-@@ -351,7 +351,7 @@
-     end
- end
- 
--local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index)
-+local function project(src,x,y,dst,allowSibling,chart,strictWake,window,index,priorVertex)
-     if controller then
-         if chart and allowSibling then return projectController(controller,src,x,y,chart.recoverPending==true) end
-         return
-@@ -418,7 +418,7 @@
-         end
-         if finite(destinationWorld) and world~=destinationWorld then return end
-     end
--    local id,dstVec,a,b
-+    local id,dstVec,a,b,continued
-     local cold=chart and chart.coldForward
-     if cold then
-         local ok
-@@ -439,6 +439,13 @@
-                     a,b=stockChartInk.onRectangle(chart,src,x,y,dst,world,vec)
-                 end
-             end
-+            -- The inverse may return nothing during a same-chart replan.
-+            -- Reuse only an identical suffix vertex, and only through the
-+            -- strict live world round trip and anchor checks below.
-+            if not a and id==nil and strictWake and chart.root==dst and type(priorVertex)=="table"
-+                and not priorVertex[3] and fraction(priorVertex[1],priorVertex[2]) then
-+                a,b,continued=priorVertex[1],priorVertex[2],true
-+            end
-             if not a then return nil,nil,nil,true end
-         end
-     else id,dstVec=call(C_Map.GetMapPosFromWorldPos,world,vec,dst) end
-@@ -495,7 +502,7 @@
-             or (ax-wx)^2+(ay-wy)^2>.10^2 then return end
-         -- Retain two already verified mainland vertices as checks on
-         -- the projection cache. These never supply a point for drawing.
--        if chart and chart.root and chart.dryOverview and index and id==dst then
-+        if chart and chart.root and chart.dryOverview and index and (id==dst or continued) then
-             local anchor=chart.lastDirect or {}
-             anchor.src,anchor.x,anchor.y,anchor.u,anchor.v=src,x,y,a,b
-             anchor.world,anchor.wx,anchor.wy=world,wx,wy
-@@ -504,7 +511,7 @@
-             chart.directVector=chart.directVector or chart.vector
-         end
-     end
--    if chart and chart.root and id==nil and a then
-+    if chart and chart.root and id==nil and a and not continued then
-         chart.rectUsed=true
-         if window then
-             local slots=chart.rectSlots or {}
-@@ -4970,6 +4977,17 @@
-                 end
-             end
-         end
-+        -- Route supplies previousInkPath only after checking the owner,
-+        -- goal and every remaining dry waypoint. Keep no old path chain.
-+        local suffix,skip
-+        if not changed and not changedSurface and not child and dryOverview and id==root
-+            and lines.continues==path and lines.visibleHost and points and points.root==id
-+            and not points.rectUsed and points.firstDirect and rawequal(points.directVector,CreateVector2D)
-+            and projectedMap==id and projectedPath and projectedPath==snapshot.previousInkPath
-+            and projectedPath~=path and projectedPath.waypoints then
-+            skip=#projectedPath.waypoints-#path.waypoints
-+            if skip>=0 then suffix=points end
-+        end
-         if child or path~=projectedPath or id~=projectedMap or changed or points and points.dryOverview~=dryOverview or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
-             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
-                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
-@@ -5080,7 +5098,7 @@
-                 points.zoneBinding=stockChartInk.zoneBinding(quest,kind,snapshot.selected)
-             end
-             local u,v,outside,blank=project(pt.map,pt.x,pt.y,id,true,points,early or dryOverview or chartInk~=nil or modeInk~=nil,
--                window,not early and i or nil)
-+                window,not early and i or nil,not early and suffix and suffix[i+skip])
-             if u then
-                 local p={u,v,outside}
-                 if not early then
+@@ -4337,12 +4337,15 @@
+ -- A scroll-child resize can temporarily leave one dimension cold even
+ -- while its actual, scaled canvas rectangle is still fully available.
+ -- Never substitute the previous size, a guessed chart or a different host.
+-function stockChartInk.dimensions(host,path,id,map)
++function stockChartInk.dimensions(host,path,id,map,previous)
+     local a,w=pcall(host.GetWidth,host)
+     local b,h=pcall(host.GetHeight,host)
+     if not (a and b and clean(w) and clean(h)) then return end
+     if finite(w) and w>0 and finite(h) and h>0 then return w,h end
+-    if not (path and path.current71542Graph and path==lines.walkPath and host==canvas
++    -- A same-owner replan can replace the path between layout passes.
++    -- Accept only a live matching rectangle against the last painted bank.
++    if not (path and path.current71542Graph and (path==lines.walkPath
++        or previous and previous==lines.walkPath and lines.artID~=nil and displayedArt(map)==lines.artID) and host==canvas
+         and host==lines.canvasHost and id==lines.chart and map==lines.mapHost
+         and (w==nil or finite(w) and w>=0) and (h==nil or finite(h) and h>=0)
+         and permitsMeasurement(host,"IsAnchoringSecret",false) and call(host.IsVisible,host)==true
+@@ -4683,7 +4686,7 @@
+     local parent=pad and pad.host or m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
+     local sizeHost=m and m.canvas or parent
+     if not measurable(parent) or not measurable(sizeHost) then suspendWorldProjection("world-map canvas unavailable");return end
+-    local w,h=stockChartInk.dimensions(sizeHost,walk and not (pad or m or ownCanvas) and snapshot.path,id,map)
++    local w,h=stockChartInk.dimensions(sizeHost,walk and not (pad or m or ownCanvas) and snapshot.path,id,map,walk and not nextStitch and snapshot.previousInkPath)
+     if not finite(w) or not finite(h) or w<1 or h<1 then suspendWorldProjection("world-map dimensions unavailable");return end
+     local changedSurface=parent~=canvas
+     if not setup(parent) then AT.HideWorldQuestRoute();return end
