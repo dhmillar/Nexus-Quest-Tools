@@ -1,127 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1658,9 +1658,13 @@
- -- A nameplate ADD can precede the native object bit. Keep only an
- -- ordinary unresolved token or an exact GameObject identity. Never keep
- -- a creature/player, or treat this event as evidence that a node exists.
-+-- ADD and REMOVED delimit the native plate binding. ENTERING_WORLD
-+-- does not promise to replay an ADD received during loading. Carry only
-+-- its bounded token, never an old plate, classification or permission.
-+local arrivalHint={}
- local function forgetUnit(unit)
-     if not world.units[unit] then return end
--    if world.units[unit]~=true then world.waiting=world.waiting-1 end
-+    if type(world.units[unit])=="string" then world.waiting=world.waiting-1 end
-     world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1
- end
- local function pendingObject(u)
-@@ -1708,7 +1712,7 @@
-         local aliasPlate,aliasOK=inquiry(r.api,r.get,r.alias)
-         if not aliasOK or aliasPlate~=nil and aliasPlate~=r.plate then return false end
-         if (r.addHint or r.coldAlias) and not pendingReadable(r.unit) then return false end
--        if r.coldAlias and r.nativeToken and r.nativeToken~=r.unit then return false end
-+        if (r.coldAlias or r.addHint) and r.nativeToken and r.nativeToken~=r.unit then return false end
-         local tg,tok=fingerprint(r.unit)
-         if not tok or tg~=r.tokenGUID then return false end
-         if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias or r.addHint) then return false end
-@@ -1739,7 +1743,7 @@
-     if screenOnly and direct and not token and alias==SOFT and g and not world.unitsOverflow then
-         local epoch=world.unitEpoch
-         for candidate,hint in pairs(world.units) do
--            if (hint==true or hint=="" or hint==g) and inquiry(api,get,candidate)==p then
-+            if (hint==true or hint==arrivalHint or hint=="" or hint==g) and inquiry(api,get,candidate)==p then
-                 if r.eventToken then return end
-                 r.eventToken=candidate
-             end
-@@ -1801,7 +1805,7 @@
-     end
-     local found
-     for u,hint in pairs(world.units)do
--        local pending=type(hint)=="string" and hint or nil
-+        local pending=hint==arrivalHint and "" or type(hint)=="string" and hint or nil
-         local tg,tok
-         if not pending or g and (pending=="" or pending==g) and read(UnitIsGameObject,u)==true and pendingReadable(u) then
-             tg,tok=fingerprint(u)
-@@ -2083,8 +2087,35 @@
-         or type(AT.db.gathererCVarRestore)=="table" and AT.db.gathererCVarRestore[spec[1]])
-         and cget(spec[1])=="0"
- end
-+-- The preference controls only our lease. Neither an opt-in nor an
-+-- external provider proves that the native object feed is actually on.
-+function AT.GetGathererFeedChoice()
-+    return cvars.objectOpted()==true and not cvars.feedBlocked()
-+end
-+function AT.GetGathererFeedStatus()
-+    if not enabled() or not inWorld then return "Gatherer inactive",false end
-+    local provider=C_CVar
-+    if not ordinary(provider) or type(provider)~="table" then return "Native feed unverified",false end
-+    local loaded=skillField(provider,"AreCVarsLoaded")
-+    local getter=skillField(provider,"GetCVar")
-+    if type(getter)~="function" or read(loaded)~=true then return "Native feed unverified",false end
-+    local interact=read(getter,"SoftTargetInteract")
-+    local icon=read(getter,"SoftTargetIconGameObject")
-+    if not ordinary(C_CVar) or provider~=C_CVar or getter~=skillField(provider,"GetCVar") then return "Native feed unverified",false end
-+    local external=lueurState()
-+    if interact==nil or icon==nil then return "Native feed unverified",false end
-+    if interact=="0" or interact==0 then return "Enable Interact in WoW",false end
-+    if interact~=3 and interact~="3" then return "Check WoW Interact mode",false end
-+    if icon==0 or icon=="0" then
-+        if external==nil then return "Feed off - owner unknown",false end
-+        return external and "Feed off - check Lueur" or "Native object feed off",false
-+    end
-+    if icon~=1 and icon~="1" then return "Native feed unverified",false end
-+    return external~=false and "Feed on - existing plates only" or "Native object feed on",true
-+end
- function AT.GetGathererObjectFeed()
--    return cvars.objectOpted()==true and not cvars.feedBlocked()
-+    local _,ready=AT.GetGathererFeedStatus()
-+    return cvars.objectOpted()==true and ready
- end
- function AT.SetGathererObjectFeed(value)
-     if not AT.db or type(value)~="boolean" then return end
-@@ -2153,7 +2184,7 @@
-     local msg=("NQT Gatherer %s %dpx offset %d; preview=%s; HUD=%s (%s); herb=%s ore=%s; Interact=%s ObjectIcon=%s; object feed=%s"):format(
-         key,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),showState(preview),mode,showState(art),
-         learnedGathering.herbEvidence or "unchecked",learnedGathering.oreEvidence or "unchecked",
--        cget("SoftTargetInteract") or "unreadable",cget("SoftTargetIconGameObject") or "unreadable",AT.GetGathererObjectFeed() and "on" or cvars.objectOpted() and "blocked" or "off")
-+        cget("SoftTargetInteract") or "unreadable",cget("SoftTargetIconGameObject") or "unreadable",(AT.GetGathererFeedStatus()))
-     if lueurConflict() then msg=msg.." (Lueur loaded/unknown; existing native feed only)" end
-     if AT.Say then AT.Say(msg) elseif print then print(msg) end
- end
-@@ -2165,13 +2196,23 @@
-         if event=="CVAR_UPDATE" then
-             if not changing and inWorld then observeNativeChoices(unit) end
-             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
-+            if not changing and AT.RefreshGathererFeedStatus and ordinary(unit) and type(unit)=="string" then
-+                local key=unit:lower()
-+                if key=="softtargetinteract" or key=="softtargeticongameobject" then AT.RefreshGathererFeedStatus() end
-+            end
-             return
-         elseif event=="PLAYER_LOGOUT" then clearUpdateRetry();hide();restore();return
-         elseif event=="PLAYER_LEAVING_WORLD" then
-             world.serial=world.serial+1;world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
-             inWorld=false;clearUpdateRetry();hide();return
-         elseif event=="PLAYER_ENTERING_WORLD" then
--            inWorld=true;world.serial=world.serial+1;world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
-+            inWorld=true;world.serial=world.serial+1;world.unitEpoch=world.unitEpoch+1;world.direct=false
-+            -- LEAVING_WORLD already dropped the previous world. Revalidate
-+            -- current ADDs as cold hints (exact GUID + positive UnitIsUnit,
-+            -- restricted-token checks and fresh public mapping in resolve).
-+            for token,hint in pairs(world.units) do
-+                if hint==true then world.units[token]=arrivalHint end
-+            end
-             AT.RefreshGatherer();return
-         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_DEVICE_INTERFACE_TRANSITION" then AT.RefreshGatherer();return
-         elseif event=="PLAYER_REGEN_DISABLED" then world.serial=world.serial+1;hide();evaluate();return
-@@ -2191,6 +2232,7 @@
-                 if not world.units[unit] then
-                     if world.count-world.waiting<128 then world.units[unit]=true;world.count=world.count+1
-                     else world.unitsOverflow=true end
-+                elseif world.units[unit]==arrivalHint then world.units[unit]=true
-                 elseif world.units[unit]~=true then
-                     if world.count-world.waiting>=128 then world.unitsOverflow=true
-                     else world.waiting=world.waiting-1;world.units[unit]=true end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -129,48 +5,151 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2447
-+## Version: 1.5.2448
+-## Version: 1.5.2448
++## Version: 1.5.2449
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Options.lua b/NQT/Options.lua
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -5,6 +5,12 @@
- local playerILVLOpen
- local ammoPreviewButton
- local gatherStyleButtons={}
-+local gatherFeedStatus
-+function AT.RefreshGathererFeedStatus()
-+    if gatherFeedStatus and gatherFeedStatus:IsVisible() and AT.GetGathererFeedStatus then
-+        gatherFeedStatus:SetText((AT.GetGathererFeedStatus()))
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -1951,6 +1951,7 @@
+         -- The first accepted already-ready state remains silent. Once
+         -- an ordinary incomplete baseline exists, a real subsequent
+         -- objective/ready event is not suppressed by the quiet window.
++        local rowWake=allow and quiet and state and not state.completed and not quiet.quietOnly
+         allow=allow and (not accepting[qid] or state and state.readyKnown==false and acceptedCurrent(accepting[qid]))
+         local ready=observedReady(qid,guard)
+         if not partyChat() then pause();return false end
+@@ -2012,13 +2013,28 @@
+             end
+         end
+         if allow and newComplete then announceFinal(qid,state,held) end
+-        if state.completed then if guard then publishWatch(qid,state,guard) end;return end
++        -- Quest-wide readiness and native objective credit are independent.
++        -- A first Ready cannot authorize a whole-quest notice, but the same
++        -- event can finish a previously witnessed held objective.
++        local rowOnly=complete and not newComplete and rowWake and quiet.heldRows
++        if state.completed and not rowOnly then if guard then publishWatch(qid,state,guard) end;return end
+         if guard and not guard() then return end
+         local list=call(Q.GetQuestObjectives,qid)
+         if not partyChat() then pause();return false end
+         if guard and not guard() then return end
+         if not inertCurrent(state) then reset();return false end
+         if not is(list,"table") then if guard then publishWatch(qid,state,guard) end;return end
++        -- Attach witnesses to this short-lived acceptance ticket only.
++        -- Neither a cold IsOnQuest nor a new log reader/party grants credit.
++        local receipts
++        if quiet and quiet.rowProof and eq(held,true) and type(quiet.roster)=="string"
++            and quiet.roster==rosterKey and sameProof(quiet.rowProof)
++            and rosterIdentity()==quiet.roster and partyChat() and eq(call(Q.IsOnQuest,qid),true)
++            and sameProof(quiet.rowProof) and accepting[qid]==quiet and not departed[qid]
++            and prior[qid]==state and quiet.roster==rosterKey then
++            quiet.heldRows=quiet.heldRows or {}
++            receipts=quiet.heldRows
++        end
+         local rows=state.rows
+         local earlyRows,changed,finalTransition
+         if scopeWake and allow and eq(held,true) and not accepting[qid] and not state.inertProof
+@@ -2065,7 +2081,8 @@
+                     previous.completed=complete;previous.label=label or previous.label
+                 elseif complete==true and previous.completed==false then
+                     previous.completed=true;previous.inert=nil
+-                    if allow and not state.completed then
++                    if (allow and not state.completed) or (rowWake and receipts and receipts[i]==previous
++                        and accepting[qid]==quiet and prior[qid]==state and not departed[qid]) then
+                         finalTransition=true
+                         objectiveCompleteMessage(qid,state,kind,total,label)
+                     end
+@@ -2093,6 +2110,9 @@
+                         previous.label=label
+                         if complete==false then previous.inert=nil end
+                     end
++                end
++                if receipts and complete==false and count>=0 and count<=total and label and not state.completed then
++                    receipts[i]=rows[i]
+                 end
+                 if rows[i] then rows[i].observedCount=count end
+             end
+@@ -2403,6 +2423,7 @@
+                 -- after acceptance. Establish this quest's baseline silently.
+                 local ticket=announcementTicket(.2)
+                 ticket.roster=rosterKey
++                ticket.rowProof=sessionProof
+                 ticket.log,ticket.ready,ticket.complete=Q,Q.ReadyForTurnIn,Q.IsComplete
+                 ticket.index,ticket.info,ticket.heldRead=Q.GetLogIndexForQuestID,Q.GetInfo,Q.IsOnQuest
+                 ticket.held=is(ticket.heldRead,"function") and eq(call(ticket.heldRead,qid),true)
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -2137,7 +2137,7 @@
+ -- Fast minimap growth can follow an atomic shrink. Both paint
+ -- consumers share the same hidden, exact overlay-owned spare pairs.
+ -- Native shown/protected/parent readback must certify both pieces.
+-function watchedSwitch.ink.readHidden(region,host)
++function watchedSwitch.ink.readHidden(region,host,allowShown)
+     local forbidden,access=region.IsForbidden,region.CanBeAccessedInContext
+     if not ordinary(forbidden) or not ordinary(access) then return false end
+     if forbidden~=nil then
+@@ -2153,7 +2153,7 @@
+     local protected=region:IsProtected()
+     if not ordinary(protected) or protected~=false then return false end
+     local shown=region:IsShown()
+-    if not ordinary(shown) or shown~=false then return false end
++    if not ordinary(shown) or shown~=false and not (allowShown and shown==true) then return false end
+     local parent=region:GetParent()
+     return ordinary(parent) and rawequal(parent,host)
+ end
+@@ -2337,9 +2337,17 @@
+ end
+ function watchedSwitch.ink.canMove(a,r,g,lit)
+     local ink=watchedSwitch.ink
+-    if not (r and r.nqtShown and r.nqtStyle==a.style and r.nqtAlpha==a.alpha and g.nqtShown==lit
++    if not (r and r.nqtShown and r.nqtStyle==a.style and r.nqtAlpha==a.alpha
+         and (a.x~=a.u or a.y~=a.v) and (a.x~=r.nqtEndX or a.y~=r.nqtEndY)
+-        and ink.movable(r,frame) and (not lit or ink.movable(g,frame))) then return false end
++        and ink.movable(r,frame) and (not g.nqtShown or ink.movable(g,frame))) then return false end
++    -- A wider halo clips sooner at the rim. Its transition alone must
++    -- not replace a usable body. Check the hidden leaf before relighting.
++    a.toggle=g.nqtShown~=lit
++    if a.toggle and lit then
++        local ok,hidden=pcall(ink.readHidden,g,frame)
++        if not ok or not hidden then return false end
 +    end
-+end
- local killShapeButtons={}
- local gatherColorSwatches={}
- local stoneNames={off="Off",spellstone="Spellstone",firestone="Firestone"}
-@@ -44,7 +50,9 @@
-     if not panel or not panel:IsShown() then return end
-     if (minimapHiddenByUs or minimapLayoutDirty) and updateMinimap then updateMinimap(nil,minimapHiddenByUs and "recovery" or "layout") end
-     for key, check in pairs(checks) do
--        if key=="gathererObjectFeed" and AT.GetGathererObjectFeed then check:SetChecked(AT.GetGathererObjectFeed())
-+        if key=="gathererObjectFeed" and AT.GetGathererFeedChoice then
-+            check:SetChecked(AT.GetGathererFeedChoice())
-+            AT.RefreshGathererFeedStatus()
-         else check:SetChecked(AT.db[key]) end
-         local subDungeon = key == "dungeonMapMinimap" or key == "dungeonPositionAutoOpen" or key == "dungeonPositionShowSelf" or key == "dungeonPositionShowParty"
-         check:SetEnabled(key == "enabled" or AT.db.enabled and (not subDungeon or AT.db.dungeonPositionEnabled == true)
-@@ -1127,8 +1135,10 @@
-         "Only game objects confirmed by the native active quest relationship.",291,267)
-     option(gather,"gathererLootables","Also highlight lootable objects",-299,
-         "Only world objects with an explicit native loot cursor.",291,267)
--    option(gather,"gathererObjectFeed","Enable native object marker feed",-335,
--        "Required when WoW does not expose gathering-object plates. On by default while Gatherer is enabled; enables only the native game-object icon. The stock icon may remain visible. Restores your previous value when turned off.",291,267)
-+    option(gather,"gathererObjectFeed","Request native object feed",-335,
-+        "Requests the game-object icon while Gatherer is enabled. The stock icon may remain visible. When Lueur is loaded or its status is unknown, NQT only uses existing native plates. Check Interact in WoW and the feed in Lueur.",291,267)
-+    gatherFeedStatus=shellText(gather,"",300,controlY(-375),12,{.89,.78,.56})
-+    gather:HookScript("OnShow",AT.RefreshGathererFeedStatus)
-     shellText(gather,"Align the marker with the node",300,controlY(-404),13,{.89,.78,.56})
-     shellText(gather,"Adjust vertical position if needed.",300,controlY(-426),12,{.72,.68,.56})
-     makeText(gather,"GameFontHighlightSmall",-466,"One native Interact target at a time, within about 15 yards.")
++    a.wasLit=g.nqtShown
+     a.ox,a.oy,a.ou,a.ov=r.nqtX,r.nqtY,r.nqtEndX,r.nqtEndY
+     a.px,a.py,a.pu,a.pv=g.nqtX,g.nqtY,g.nqtEndX,g.nqtEndY
+     a.move=true
+@@ -2356,7 +2364,9 @@
+         if a.move then
+             moved=i
+             if not pcall(place,r,a.x,a.y,a.u,a.v,a.gx,a.gy,a.gu,a.gv)
+-                or ink.plan~=plan or not ink.bankCurrent() or not ink.movable(r,host)
++                or ink.plan~=plan or not ink.bankCurrent() or plan.refused==plan.batch
++                or a.toggle and a.wasLit and not ink.receipt(r.autoTrackGlow.IsShown,r.autoTrackGlow,false)
++                or not ink.movable(r,host)
+                 or r.autoTrackGlow.nqtShown and not ink.movable(r.autoTrackGlow,host) then break end
+         end
+         if i==count and call(valid)==true and ink.plan==plan and ink.bankCurrent()
+@@ -2373,7 +2383,20 @@
+                 r.nqtX,r.nqtEndX=nil,nil
+                 pcall(anchorStroke,r,a.ox,a.oy,a.ou,a.ov)
+                 local g=r.autoTrackGlow
+-                if ink.plan==plan and ink.bankCurrent() and g.nqtShown and ink.movable(g,host) then
++                if a.toggle and ink.plan==plan and ink.bankCurrent() then
++                    local ok,owned=pcall(ink.readHidden,g,host,true)
++                    if ok and owned and ink.plan==plan and ink.bankCurrent() then
++                        if a.wasLit then
++                            g.nqtX,g.nqtEndX=nil,nil
++                            if pcall(anchorStroke,g,a.px,a.py,a.pu,a.pv) and ink.plan==plan and ink.bankCurrent() then
++                                pcall(g.Show,g)
++                            end
++                        else
++                            pcall(g.Hide,g)
++                        end
++                        g.nqtShown=ink.receipt(g.IsShown,g,true)
++                    end
++                elseif ink.plan==plan and ink.bankCurrent() and g.nqtShown and ink.movable(g,host) then
+                     g.nqtX,g.nqtEndX=nil,nil
+                     pcall(anchorStroke,g,a.px,a.py,a.pu,a.pv)
+                 end
