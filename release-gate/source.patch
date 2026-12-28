@@ -1,84 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1692,7 +1692,8 @@
-     local yes,a,screenOnly=host(r.plate)
-     if not yes or screenOnly~=r.screenOnly or a==0 and (r.combat or not r.direct or r.alias~=SOFT or read(UnitIsInInteractRange,r.alias)~=true) then return false end
-     if screenOnly then
--        local unit=r.nativeToken or not r.direct and r.unit
-+        local unit=r.nativeToken or r.eventToken or not r.direct and r.unit
-+        if r.eventToken and (world.unitsOverflow or r.unitEpoch~=world.unitEpoch or not world.units[r.eventToken]) then return false end
-         if r.alias~=SOFT or not unit or not r.guid or not r.screen or r.coldAlias
-             or not r.direct and r.unit~=unit or not pendingReadable(unit)
-             or read(UnitIsGameObject,unit)~=true or read(UnitGUID,unit)~=r.guid
-@@ -1726,14 +1727,38 @@
- end
- local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias,addHint)
-     local retired=world.retired
--    if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then return end
-     local combat=read(InCombatLockdown);if type(combat)~="boolean" then return end
-     local yes,a,screenOnly=host(p)
-     if not yes or a==0 and (combat or not direct or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
-     local token,tokenOK=nativeTokenOf(p)
-     if not tokenOK or not exactToken(api,get,p,alias,g,token) or not nativeCenter(p,combat or screenOnly) then return end
-     local r={api=api,get=get,alias=alias,unit=u,plate=p,addHint=addHint,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias,screenOnly=screenOnly,screen=screenOnly}
--    if current(r,true) then return r end
-+    -- A public direct soft mapping can precede the plate mixin's GetUnit.
-+    -- Only join a single current ADD for that exact host. No plate mutation.
-+    if screenOnly and direct and not token and alias==SOFT and g and not world.unitsOverflow then
-+        local epoch=world.unitEpoch
-+        for candidate,hint in pairs(world.units) do
-+            if (hint==true or hint=="" or hint==g) and inquiry(api,get,candidate)==p then
-+                if r.eventToken then return end
-+                r.eventToken=candidate
-+            end
-+        end
-+        if epoch~=world.unitEpoch then return end
-+    end
-+    if not current(r,true) then return end
-+    if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then
-+        -- REMOVED stays authoritative unless a fresh ADD for this token
-+        -- matured after the event. Require current, independent evidence.
-+        local t=retired.token
-+        local hint=world.units[t]
-+        if not g or alias~=SOFT or not (hint=="" or hint==g) or world.unitsOverflow
-+            or (token or r.eventToken or not direct and u)~=t or not pendingReadable(t)
-+            or read(UnitIsGameObject,t)~=true or read(UnitGUID,t)~=g
-+            or read(UnitIsUnit,SOFT,t)~=true or inquiry(api,get,t)~=p
-+            or world.retired~=retired or r.unitEpoch~=world.unitEpoch or r.serial~=world.serial then return end
-+        world.retired=nil
-+    end
-+    return r
- end
- local function resolve()
-     local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
-@@ -1754,8 +1779,6 @@
-     if not pOK then return nil,"native-host-unreadable" end
-     if p then
-         if coldAlias then return nil,"native-alias-object-pending" end
--        local retired=world.retired
--        if retired and retired.plate==p and (retired.guid==nil or g==retired.guid) then return nil,"native-host-retired" end
-         local r=newReceipt(api,get,alias,alias,p,g,name,true)
-         if r then if alias==SOFT then world.direct={guid=g,focusEpoch=world.focusEpoch,direct=true} end;return r end
-         return nil,"native-host-unavailable"
-@@ -2175,7 +2198,7 @@
-                 -- native mutation and no guessed new identity.
-                 forgetUnit(unit)
-                 local r=world.receipt
--                if r and (r.unit==unit or r.nativeToken==unit) then
-+                if r and (r.unit==unit or r.nativeToken==unit or r.eventToken==unit) then
-                     if objectOK and object==false then world.retired={plate=r.plate,token=unit,guid=r.guid} end
-                     world.serial=world.serial+1;hide()
-                 elseif objectOK and object==false and world.waiting<16 then
-@@ -2191,7 +2214,7 @@
-             forgetUnit(unit)
-             local r=world.receipt
-             if r then
--                local exact=r.unit==unit or r.nativeToken==unit
-+                local exact=r.unit==unit or r.nativeToken==unit or r.eventToken==unit
-                 if not exact and r.nativeToken==nil then
-                     local removed,ok=inquiry(r.api,r.get,unit)
-                     exact=ok and removed==r.plate
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -86,8 +5,230 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2437
-+## Version: 1.5.2438
+-## Version: 1.5.2438
++## Version: 1.5.2439
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -2318,6 +2318,14 @@
+         ink.idleStage=ink.staged
+         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
+         return true
++    end
++    -- A successful Show is not proof of visible body art. Check staged
++    -- bodies after the last potentially reentrant validation, before retirement.
++    for i=1,#ink.staged do
++        local body=ink.staged[i]
++        local alpha=call(body.GetAlpha,body)
++        if not finite(alpha) or alpha<=0 or ink.plan~=plan or ink.retiring
++            or ink.visibleHost and call(body.IsVisible,body)~=true then return false end
+     end
+     for i=1,lines.used or 0 do
+         local r=lines[i]
+@@ -4786,6 +4794,10 @@
+             if not (ordinary(ready) and ready==false and ordinary(complete) and complete==false) then return watchedSwitch.diag.reject("atomic-objective-ready") end
+         end
+         local permitDual=d.blankXY~=nil and t.markerReceipt~=nil and not scopeWaypoint
++        if (blankPosition or d.blankXY) and t.markerReceipt
++            and call(watchedSwitch.ink.objectiveRows,t.log,q,t.markerReceipt.rows)~=t.markerReceipt.rows then
++            return watchedSwitch.diag.reject("atomic-xy-objectives-changed")
++        end
+         local marker=watchedSwitch.ink.markerCurrent(t,goal,d.markerGap~=nil and t.markerReceipt==d.markerGap or permitDual)
+         if marker=="gap" and permitDual then
+             d.markerGap=t.markerReceipt
+@@ -4839,21 +4851,22 @@
+         and (d.atomicPending or d.path and d.path~=path)
+         and type(t.replacementInk)=="function" and call(t.replacementInk,d.origin,goal)==true
+     local dual,dualOwner
+-    if not published and not replacement and d.dualGap==true and cleanBlank
+-        and d.blankXY==t.xyAt and retainedXY and not scopeWaypoint
+-        and d.markerGap~=nil and d.markerGap==t.markerReceipt then
++    local confirmedMarker=d.committedDry and not chartGap and cleanBlank and not d.markerGap
++        and t.markerReceipt and not scopeWaypoint and watchedSwitch.ink.markerCurrent(t,goal,false)=="current"
++    if not published and not replacement and cleanBlank and retainedXY and not scopeWaypoint
++        and (confirmedMarker or d.dualGap==true and d.markerGap~=nil and d.markerGap==t.markerReceipt) then
+         dual,dualOwner=call(AT.CheckRetainedDualGapInk,path,t.quest,d.origin,goal,function()
+             -- Both original prior-positive receipts are fixed. A restored or
+             -- changed native reader requires normal reconciliation.
+             local at=call(GetTime)
+             local receipt=t.markerReceipt
+             return finite(at) and finite(t.xyAt) and at>=t.xyAt
+-                and receipt==d.markerGap and finite(receipt.at) and at>=receipt.at
++                and (confirmedMarker or receipt==d.markerGap) and finite(receipt.at) and at>=receipt.at
+                 and rawequal(t.log.GetQuestObjectives,receipt.reader)
+                 and rawequal(t.log.ReadyForTurnIn,receipt.ready)
+                 and rawequal(t.log.IsComplete,receipt.complete)
+                 and call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows
+-        end,d.ownerGap and function()return watchedSwitch.ink.ownerLeaseCurrent(t,d)end or nil,t.displayLease)
++        end,d.ownerGap and function()return watchedSwitch.ink.ownerLeaseCurrent(t,d)end or nil,t.displayLease,confirmedMarker)
+         dual=ordinary(dual) and dual==true and ordinary(dualOwner) and type(dualOwner)=="function"
+     end
+     local chartInk,chartOwner
+@@ -4983,7 +4996,8 @@
+                             and x2==x and y2==y and z2==z and w2==w
+                             and finite(q2) and q2==q and ordinary(s2) and s2==source
+                             and finite(at) and at>=t.xyAt
+-                            and receipt==d.markerGap and call(watchedSwitch.ink.markerCurrent,t,goal,true)=="gap"
++                    and (confirmedMarker or receipt==d.markerGap)
++                    and call(watchedSwitch.ink.markerCurrent,t,goal,true)==(confirmedMarker and "current" or "gap")
+                             and finite(chart) and chart==p.map and ordinary(has) and has==false
+                             and AT.char==t.character and AT.db==t.settings and C_Map==t.maps and C_QuestLog==t.log
+                         if not valid or call(dualOwner)~=true then return watchedSwitch.diag.reject("atomic-marker-late") end
+@@ -5411,7 +5425,16 @@
+         and frame and call(frame.IsShown,frame)==true and (lines.used or 0)>0 then
+         if not t.committedProjectionCache then t.committedProjectionCache={} end
+         ink.committed=p
+-    else ink.committed=nil end
++    else
++        -- A transient UV gap may paint a verified same-path sample that
++        -- cannot itself issue a new lease. Never erase the previous lease
++        -- just because that sample succeeded. Reprove it against live data.
++        local prior=ink.committed
++        if not (prior and prior.snapshot.path==path and prior.snapshot.quest==p.snapshot.quest
++            and p.status=="routed" and call(AT.IsCommittedWalkPaintCurrent,path)==true) then
++            ink.committed=nil
++        end
++    end
+ end
+ 
+ function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
+@@ -5493,10 +5516,31 @@
+     -- A proved dry chart gap is display-only. Forward the committed trim
+     -- for this draw alone, without publishing a target or distance.
+     if WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
+-        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=geometryCurrent}
++        -- The map may paint after another movement sample. Validate the
++        -- committed chain against *current* body, chart and native marker,
++        -- without requiring the body to be frozen at the minimap sample.
++        local function worldCurrent()
++            if ink.committed~=p or p.atomicInk~=t or scopeQuest~=quest or selectionSource~=t.source then return false end
++            local ok,id,kind=pcall(t.nav)
++            if not ok or not ordinary(id) or not ordinary(kind) then return false end
++            local now=ink.blankChartData(p,quest,id==nil and kind==nil,true)
++            return now~=nil and ink.current(p,now,false) and ink.committed==p and p.atomicInk==t
++        end
++        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=worldCurrent}
+         return true,watchedSwitch.displayGap
+     end
+     return true
++end
++
++-- Narrow read-only witness for an ordinary movement sample during a
++-- world stroke handoff. No route creation, publication or owner change.
++function AT.IsCommittedWalkPaintCurrent(path)
++    local ink=watchedSwitch.ink
++    local p=ink.committed
++    if not (p and p.snapshot.path==path and p.atomicInk and not ink.retiring and not ink.plan) then return false end
++    local ok,q,kind=pcall(p.atomicInk.nav)
++    if not ok or not ordinary(q) or not ordinary(kind) then return false end
++    return ink.dryCommittedPaint(p,p.snapshot.quest,true,q==nil and kind==nil)==true
+ end
+ 
+ function watchedSwitch.ink.nativeGap(d,quest)
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -4212,11 +4212,11 @@
+     return clean(nav) and nav==saved.nav and safe(lease,path,quest,from,goal)==saved
+ end
+ 
+--- Retain only a currently published ordinary local dry path when both
+--- stock XY and its exact native objective marker briefly return clean nil.
++-- Retain the same local dry path when player UV is missing and the
++-- native marker is either cleanly missing or positively unchanged.
+ -- The renderer must retain unrenewed prior-positive receipts for both;
+ -- this read-only check never authorizes a new solve or movement.
+-function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof,ownerLease,displayLease)
++function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof,ownerLease,displayLease,confirmedMarker)
+     local saved,epoch,generation=displayPublication(path,quest,from,goal,displayLease),nativePinPlacementRevision,warmNativeGeneration
+     local maps,log=C_Map,C_QuestLog
+     local owner,settings=AT.char,AT.db
+@@ -4258,8 +4258,17 @@
+         local a,pos=pcall(position,from.map,"player")
+         local b,M,X,Y=pcall(nextMarker,quest)
+         local c,U,V=pcall(scoped,quest,goal.map)
+-        return a and b and c and clean(pos) and pos==nil and clean(M) and clean(X) and clean(Y)
+-            and clean(U) and clean(V) and M==nil and X==nil and Y==nil and U==nil and V==nil
++        local same
++        if confirmedMarker then
++            -- The body still resolves against the retained provider even when
++            -- player UV is cold and the native objective marker is current.
++            local marker=safe(AT.ClassifyRouteObjectiveMarker,goal.map,goal.x,goal.y,b,M,X,Y,c,U,V)
++            same=clean(marker) and marker=="current"
++        else
++            same=b and c and clean(M) and clean(X) and clean(Y) and clean(U) and clean(V)
++                and M==nil and X==nil and Y==nil and U==nil and V==nil
++        end
++        return a and clean(pos) and pos==nil and same
+             and rawequal(C_Map,maps) and rawequal(C_QuestLog,log)
+             and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetPlayerMapPosition,position)
+             and rawequal(maps.HasUserWaypoint,has) and rawequal(log.GetNextWaypoint,nextMarker)
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -614,10 +614,12 @@
+     local x,y,z,w=call(UnitPosition,"player")
+     lines.guard={x,y,z,w,UnitPosition,C_Map,AT.CheckPublishedDryWalk,AT.GetBundledWalkingAPI}
+ end
+-function stockChartInk.sameBody(g)
++function stockChartInk.sameBody(g,path)
+     local x,y,z,w=call(UnitPosition,"player")
+     return finite(x) and finite(y) and finite(z) and finite(w)
+-        and x==g[1] and y==g[2] and z==g[3] and w==g[4]
++        and finite(g[1]) and finite(g[2]) and finite(g[3]) and finite(g[4]) and w==g[4]
++        and (x==g[1] and y==g[2] and z==g[3] or (x~=g[1] or y~=g[2])
++            and (x-g[1])^2+(y-g[2])^2<=3.5^2 and call(AT.IsCommittedWalkPaintCurrent,path)==true)
+         and UnitPosition==g[5] and C_Map==g[6] and AT.CheckPublishedDryWalk==g[7]
+         and AT.GetBundledWalkingAPI==g[8]
+ end
+@@ -5215,16 +5217,28 @@
+             local r=lines[i]
+             if not r.nqtShown then
+                 r.nqtShown=true -- include both parts in error cleanup
+-                if not stockChartInk.reveal(r.autoTrackGlow) or not stockChartInk.reveal(r) then
++                local shown=stockChartInk.reveal(r.autoTrackGlow) and stockChartInk.reveal(r)
++                local alpha=shown and call(r.GetAlpha,r)
++                if not shown or not finite(alpha) or alpha<=0 then
+                     -- A refused reveal is not a commit. The prior first stroke is
+                     -- valid only on the same chart, scale, path and end vertex.
+                     local slot=i==1 and lines.trimSlot
+                     local previous=slot and lines[slot]
++                    local basis=stitch and points and points.stitchedBasis
++                    local sameView=not stitch and not lines.stitchedView
++                    if basis and basis==lines.stitchedView and basis.api==stitch
++                        and basis.project==stitch.CanvasFromWorldPos and finite(basis.zoom)
++                        and call(stitch.Showing)=="stitched" and call(stitch.IsStitched)==true then
++                        local u,v,z=call(stitch.GetView)
++                        sameView=finite(u) and finite(v) and finite(z) and u==basis.u and v==basis.v and z==basis.zoom
++                    end
++                    local priorAlpha=previous and call(previous.GetAlpha,previous)
+                     if not (previous and slot>used and previous.nqtShown and lines.walkPath==snapshot.path
+                         and previous.nqtEndX==r.nqtEndX and previous.nqtEndY==r.nqtEndY
+                         and lines.chart==id and lines.mapHost==map and lines.canvasHost==canvas
+                         and lines.artID==stockArt and lines.chartW==w and lines.chartH==h
+-                        and not (pad or stitch or m or ownCanvas or lines.revoked)
++                        and not (pad or m or ownCanvas or lines.revoked) and sameView
++                        and finite(priorAlpha) and priorAlpha>0
+                         and call(previous.IsVisible,previous)==true) then
+                         suspendWorldProjection("world stroke unavailable")
+                         return
+@@ -5479,7 +5493,7 @@
+                 return
+             end
+         end
+-        if lines.guard and not stockChartInk.sameBody(lines.guard) then
++        if lines.guard and not stockChartInk.sameBody(lines.guard,snapshot.path) then
+             suspendWorldProjection("walking position changed during stroke handoff")
+             return
+         end
+@@ -5493,6 +5507,7 @@
+     end
+     if lines.revoked then suspendWorldProjection("world route withdrawn during paint");return end
+     lines.walkPath=walk and snapshot.path or nil
++    lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
+     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
+     local mute=quest==5863 and kind=="selected" and walk and not (pad or m or stitch or ownCanvas)
+         and call(AT.IsDunemaulDisplayMuted,snapshot.path)==true or false
