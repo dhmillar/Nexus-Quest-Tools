@@ -1,4 +1,4 @@
-## 1.5.2477
-- Group Finder filters now dock beside the native Blizzard Browse window using its frame artwork instead of an independent popup. The panel follows movement and scaling; on cramped displays it mirrors left where necessary.
-- Preserved continuous scrolling, role/class symbols, full-row selection, location, filters and explicit native invitations.
-- Added lifecycle and layout checks for Browse closure, restricted frames, and narrow windows. Offline-tested on Forever 1.60.1 build 71619; actual client visual confirmation remains pending.
+## 1.5.2478
+- Restored the quiet quest-objective baseline after a party roster becomes readable following login, group changes or world transfer. This prevents the first subsequent completed objective from being silently consumed as initial state.
+- Kept the exact native party/instance chat audience and chat restrictions; no replay to an unverified or changed roster, no historical credit announcements, and no alternate retry after an unsupported send.
+- Verified against 71619 offline sender/event simulations and denial/duplicate/roster transitions. Actual in-game chat delivery remains unverified.
