@@ -4769,10 +4769,33 @@ function watchedSwitch.ink.markerCurrent(t,goal,permitGap)
     if call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows then watchedSwitch.diag.targetNative("ordinary-empty");return "gap" end
 end
 
+-- A town micro chart can stay active throughout a local dry replan.
+-- Require its own live coordinates to agree with the zone origin. The
+-- ordinary body, floor, marker and provider proofs still run in current.
+function watchedSwitch.ink.outdoorChild(d)
+    local raw,origin,m=d.rawPlayerChart,d.origin,C_Map
+    if not (finite(raw) and raw~=origin.map and frac(origin.x,origin.y)
+        and call(AT.GetOutdoorMicroRouteParent,raw)==origin.map
+        and call(m.GetBestMapForUnit,"player")==raw) then return false end
+    local pos=call(m.GetPlayerMapPosition,raw,"player")
+    if not ordinary(pos) or not pos then return false end
+    local u,v=call(pos.GetXY,pos)
+    if not frac(u,v) or u==0 and v==0 then return false end
+    local world,pt=call(m.GetWorldPosFromMapPos,raw,call(CreateVector2D,u,v))
+    if not finite(world) or not ordinary(pt) or not pt then return false end
+    local zone,uv=call(m.GetMapPosFromWorldPos,world,pt,origin.map)
+    if not finite(zone) or zone~=origin.map or not ordinary(uv) or not uv then return false end
+    local x,y=call(uv.GetXY,uv)
+    return frac(x,y) and math.abs(x-origin.x)<=1e-6 and math.abs(y-origin.y)<=1e-6
+        and C_Map==m and call(m.GetBestMapForUnit,"player")==raw
+end
+
 function watchedSwitch.ink.capture(p,d)
     local m=C_Map
     if not (p and d and d.path and d.minimapProjection and m and d.origin
-        and (d.rawPlayerChart==d.origin.map or d.blankChart and d.rawPlayerChart==nil)
+        and (d.rawPlayerChart==d.origin.map or d.blankChart and d.rawPlayerChart==nil
+            or d.path.current71542Graph==true and not d.path.caveLayered and d.selected
+                and d.selected.map==d.origin.map and watchedSwitch.ink.outdoorChild(d))
         and (d.path.current71542Graph==true or d.path.caveLayered==true)
         and not (d.metricWitness or d.coldGround or d.recoveredOrigin or d.bodyX or d.caveStaging
             or d.path.sw71542 or d.path.explicit71427 or d.path.signedAlternative or d.path.gromgolApproach
@@ -4799,6 +4822,7 @@ function watchedSwitch.ink.capture(p,d)
         x=x,y=y,z=z,world=w}
     local t=p.atomicInk
     t.chartHit=m.GetMapInfoAtPosition
+    t.micro=finite(d.rawPlayerChart) and d.rawPlayerChart~=p.map and d.rawPlayerChart or nil
     t.facing=GetPlayerFacing
     t.rotationGetter=C_CVar and C_CVar.GetCVarBool or GetCVarBool
     t.rotationIgnored=C_Minimap and C_Minimap.IsRotateMinimapIgnored
@@ -4959,6 +4983,10 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
         return true
     end
     local function currentChart()
+        if t.micro then
+            return d.rawPlayerChart==t.micro and not (chartGap or d.blankXY or d.markerGap or d.ownerGap)
+                and watchedSwitch.ink.outdoorChild(d)
+        end
         if not chartGap then return call(t.best,"player")==p.map end
         local ok,raw=pcall(t.best,"player")
         local at=call(GetTime)
@@ -4968,7 +4996,7 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
             and rawequal(t.maps.GetMapInfoAtPosition,t.chartHit)
     end
     if not (t and path and goal and d and d.origin and d.quest==t.quest
-        and (d.rawPlayerChart==p.map or chartGap and d.rawPlayerChart==nil)
+        and (d.rawPlayerChart==p.map or chartGap and d.rawPlayerChart==nil or t.micro and t.micro==d.rawPlayerChart)
         and d.origin.map==p.map and old.quest==t.quest and selectionSource==t.source
         and not (scopeGuide or scopeTurnIn or d.metricWitness or d.coldGround or d.recoveredOrigin or d.bodyX or d.caveStaging)
         and (ordinary(d.selected) and (d.selected==nil or type(d.selected)=="table"
@@ -5354,7 +5382,7 @@ function watchedSwitch.ink.blankChartData(p,quest,ownerOnly,committed)
         and C_Map==t.maps and UnitPosition==t.body and t.maps.GetBestMapForUnit==t.best
         and t.maps.GetPlayerMapPosition==t.position and t.maps.GetMapInfoAtPosition==t.chartHit) then return end
     local ok,raw=pcall(t.best,"player")
-    if not ok or not ordinary(raw) or raw~=nil and (not (ownerOnly or committed) or raw~=p.map) then return end
+    if not ok or not ordinary(raw) or raw~=nil and (not (ownerOnly or committed) or raw~=p.map and not (committed and t.micro==raw)) then return end
     local chartGap=raw==nil
     if chartGap and not (finite(t.chartAt) and now>=t.chartAt) then return end
     local readable,pos=pcall(t.position,p.map,"player")
@@ -7362,8 +7390,12 @@ local function draw(diagnostic)
             -- overwriting the last committed snapshot with a pending job.
             if d.displayOnly and oldPaint==atomic.committed
                 and atomic.dryCommittedPaint(oldPaint,quest,false,false) then return end
-            d.path,d.selected=oldPaint.snapshot.path,oldPaint.snapshot.selected
-            if ink and ink.displayLease then d.displayLease=ink.displayLease end
+            -- If the committed child proof failed, leave this unresolved.
+            -- Never promote display-only town ink to a measured route.
+            if not (ink and ink.micro and d.displayOnly) then
+                d.path,d.selected=oldPaint.snapshot.path,oldPaint.snapshot.selected
+                if ink and ink.displayLease then d.displayLease=ink.displayLease end
+            end
         else
             d.atomicPending,d.markerGap=nil,nil
             -- The ordinary marker-only admission is tried first. A

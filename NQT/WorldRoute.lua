@@ -4255,7 +4255,7 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
         if kind=="waypoint" then
             local target,owner,raw=call(AT.GetSelectedUserWaypoint)
             if not (owner==nil and (raw==targetMap or not remote and raw==id) and sameTravelPoint(target,goal)
-                and call(AT.DoesPublishedWaypointMatch,path,owner,raw)==true) then return false end
+                and stockChartInk.pinMatch(snapshot,owner,raw)==true) then return false end
         elseif guideWitness then
             local q,m,x,y=call(AT.GetLevelGuideRoutePoint)
             if q~=quest or m~=zone or x~=goal.x or y~=goal.y or call(guideWitness)~=true then return false end
@@ -4287,7 +4287,10 @@ function stockChartInk.outdoorChild(map,id,zone,snapshot,quest,kind)
         -- still projects only vertices belonging to the player's zone.
         return {project=onChild,current=current,host=host,localOnly=true}
     elseif AT.CheckPublishedDryWalk then
-        if call(AT.CheckPublishedDryWalk,path,quest,origin)~=true then return end
+        local published=call(AT.CheckPublishedDryWalk,path,quest,origin)
+        if not clean(published) or published~=true and not (published==false and type(snapshot.metricWitness)=="function"
+            and lines and not lines.revoked and lines.walkPath==path and lines.canvasHost==host
+            and call(snapshot.metricWitness)==true and call(AT.IsCommittedWalkPaintCurrent,path)==true) then return end
     else
         local api=call(AT.GetBundledWalkingAPI,origin,false)
         if not (api and path.navVersion and call(api.NavVersion)==path.navVersion) then return end

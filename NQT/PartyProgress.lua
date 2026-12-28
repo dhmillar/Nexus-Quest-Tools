@@ -1508,7 +1508,7 @@ do
     -- observed, ordinary baseline and already queued permitted messages
     -- can survive a temporary restriction with the exact same party.
     -- Do not read quest progress or originate messages while paused.
-    local function pause()
+    local function pause(logEvent)
         diagnostic.flow="paused"
         local live=rosterIdentity()
         if not partySession() or not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
@@ -1553,6 +1553,25 @@ do
         end
         if live~=rosterKey then reset();return end
         paused=paused or true
+        -- A player log notification has no quest ID. Preserve the same
+        -- bounded prior witnesses once if chat closes before its scan.
+        -- No quest API reads here. Resume validates each held ID again.
+        if (logEvent==true or scanPending and scanPending.playerLog)
+            and (paused==true or not paused.playerLog) and sameProof(sessionProof) then
+            local now=call(GetTime)
+            if number(now) and paused then
+                if paused==true then paused={at=now,proof=sessionProof,ids={},count=0} end
+                paused.playerLog=true
+                for qid,state in pairs(prior) do
+                    if paused.count>=32 then break end
+                    if not paused.ids[qid] and not state.completed and not state.inertProof
+                        and not accepting[qid] and not departed[qid] and next(state.rows or {}) then
+                        paused.ids[qid]=state
+                        paused.count=paused.count+1
+                    end
+                end
+            end
+        end
         scanPending,scanFallbackAt=nil,nil
         for qid,ticket in pairs(accepting) do
             local state=prior[qid]
@@ -2587,7 +2606,7 @@ do
         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
         if type(partyChat())~="function" then
             if event=="PLAYER_ENTERING_WORLD" then reset();return end
-            pause()
+            pause(event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED")
             if unknownPause then
                 if event=="GROUP_ROSTER_UPDATE" then reset();return end
                 local qid=event=="QUEST_ACCEPTED" and (id(b) and b or a) or a
@@ -2858,7 +2877,9 @@ do
             sendNext()
         end
         local logWake=event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" or event=="BAG_UPDATE_DELAYED"
+        local playerLog=event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED"
         if scanPending then
+            if playerLog then scanPending.playerLog=true end
             if logWake then scanPending.logWake=true end
             -- An exact criteria-only wake must not authorize unrelated
             -- progress. A normal own log update can promote it to the
@@ -2883,6 +2904,7 @@ do
         end
         local ticket=announcementTicket(.2)
         ticket.logWake=logWake
+        ticket.playerLog=playerLog
         if event=="QUEST_LOG_CRITERIA_UPDATE" then ticket.criteria={[a]=true};ticket.criteriaCount=1 end
         local function scan()
             if not ticket.criteria then activeQuestScan(true,ticket.logWake);return end
@@ -2898,7 +2920,7 @@ do
             if type(partyChat())=="function" then
                 if rosterIdentity()~=rosterKey then reset();return end
                 scan()
-            else pause() end
+            else pause(ticket.playerLog) end
         end) and scanPending==ticket then
             scanPending=nil
             -- Rejected/inline registration cannot strand the current
