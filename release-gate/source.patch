@@ -1,21 +1,35 @@
 diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
 --- a/NQT/Gatherer.lua
 +++ b/NQT/Gatherer.lua
-@@ -1060,8 +1060,12 @@
-     local known,contradiction=catalogKind(unit,kind=="quest" or kind=="loot")
-     if contradiction then return nil end
-     if known then return known,blocked==true end
--    if not hasCursor then return nil end
--    if AT.db.gathererQuestObjects==true and read(C_QuestLog and C_QuestLog.UnitIsRelatedToActiveQuest,unit)==true then return "quest",blocked end
-+    -- A cursor is an artwork receipt, not a quest relationship. With
-+    -- ordinary false, require a positively identified interactable object
-+    -- and native active-quest evidence. Never infer loot from this path.
-+    if not hasCursor and not (AT.db.gathererQuestObjects==true
-+        and objectID(read(UnitGUID,unit)) and read(UnitIsInteractable,unit)==true) then return nil end
-+    if AT.db.gathererQuestObjects==true and read(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),unit)==true then return "quest",blocked end
-     if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked end
- end
- local function plateAccess(p,explicit)
+@@ -1843,7 +1843,8 @@
+         -- a new token. Only a post-removal ADD for that exact host and
+         -- GUID may replace the old token, with full live proof below.
+         local rebound=token and token==retired.rebound and retired.guid==g
+-            and world.units[token]==true and rawequal(retired.reader,get) and rawequal(retired.api,api)
++            and (world.units[token]==true or world.units[token]==g)
++            and rawequal(retired.reader,get) and rawequal(retired.api,api)
+         local t=rebound and token or retired.token
+         local hint=world.units[t]
+         if not g or alias~=SOFT or not (rebound or hint=="" or hint==g) or world.unitsOverflow
+@@ -2360,6 +2361,18 @@
+                     if hint and epoch==world.unitEpoch and not world.units[unit] then
+                         world.units[unit]=hint;world.waiting=world.waiting+1;world.count=world.count+1
+                         world.unitEpoch=world.unitEpoch+1
++                        -- A returning plate can have its new token and exact
++                        -- GameObject GUID before its object bit becomes true.
++                        -- Bind only the ADD hint. newReceipt still requires
++                        -- a fresh object, alias, GUID, token and host match.
++                        if retired and retired==world.retired and retired.token~=unit and hint==retired.guid then
++                            local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
++                            local stamp=world.unitEpoch
++                            if type(get)=="function" and inquiry(api,get,unit)==retired.plate
++                                and world.retired==retired and world.unitEpoch==stamp then
++                                retired.rebound,retired.api,retired.reader=unit,api,get
++                            end
++                        end
+                     end
+                 end
+                 return
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -23,141 +37,71 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2456
-+## Version: 1.5.2457
+-## Version: 1.5.2457
++## Version: 1.5.2458
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -1786,7 +1786,7 @@
-         if eq(ready,false) or eq(ready,0) or eq(complete,false) or eq(complete,0)
-             or field(row,"questID")==qid and (eq(state,false) or eq(state,0)) then return false end
-     end
--    local function objectiveCompleteMessage(qid,state,kind,total,label)
-+    local function objectiveCompleteMessage(qid,state,kind,total,label,index)
-         if not label then return end
-         if #queue>=12 then
-             for i=#queue,1,-1 do
-@@ -1818,7 +1818,8 @@
-         end
-         local example=label
-         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
--        announceCompletion(qid,state,clip(label,138).." (complete)",nil,example)
-+        local entry=announceCompletion(qid,state,clip(label,138).." (complete)",nil,example)
-+        entry.index,entry.credit=index,state.rows[index]
-     end
-     local function finalCredit(old,row)
-         local count=field(row,"numFulfilled")
-@@ -1867,14 +1868,14 @@
-         if eq(held,true) and next(state.rows) then ok,rows=pcall(Q.GetQuestObjectives,qid) end
-         if not ok then rows=nil end
-         if prior[qid]~=state or departed[qid] or not active then return end
--        local last
-+        local last,lastIndex
-         if is(rows,"table") and not state.inertProof and eq(call(Q.IsOnQuest,qid),true)
-             and prior[qid]==state and not departed[qid] then
-             for i=1,math.min(#rows,32) do
-                 local old,row=state.rows[i],field(rows,i)
-                 if finalCredit(old,row) then
--                    if last then objectiveCompleteMessage(qid,state,last.kind,last.total,last.label) end
--                    last=old
-+                    if last then objectiveCompleteMessage(qid,state,last.kind,last.total,last.label,lastIndex) end
-+                    last,lastIndex=old,i
-                 end
-             end
-         end
-@@ -1884,6 +1885,7 @@
-             detail=clip(last.label..amount,125).." - "..detail
-         end
-         local entry=announceCompletion(qid,state,detail,true)
-+        entry.index,entry.credit=lastIndex,last
-         if ok and ordinary(rows) and rows==nil and not state.inertProof and not accepting[qid]
-             and type(rosterKey)=="string" and sessionProof and (sendPending or queue[1]~=entry or sendBlocked) then
-             local at=call(GetTime)
-@@ -2014,7 +2016,7 @@
-                     local count,finished=field(row,"numFulfilled"),field(row,"finished")
-                     if number(count) and count%1==0 and count>=previous.total and finished==true then
-                         previous.completed=true;transition=true
--                        objectiveCompleteMessage(qid,state,previous.kind,previous.total,slot.label)
-+                        objectiveCompleteMessage(qid,state,previous.kind,previous.total,slot.label,i)
-                         ticket.slots[i]=nil
-                     elseif number(count) and count%1==0 and (count>=previous.total or slot.early and number(slot.earlyCount) and count>=slot.earlyCount) then
-                         local ok,raw=pcall(function()return row.finished end)
-@@ -2226,7 +2228,7 @@
-                     if (allow and not state.completed) or (rowWake and receipts and receipts[i]==previous
-                         and accepting[qid]==quiet and prior[qid]==state and not departed[qid]) then
-                         finalTransition=true
--                        objectiveCompleteMessage(qid,state,kind,total,label)
-+                        objectiveCompleteMessage(qid,state,kind,total,label,i)
-                     end
-                 elseif previous.completed==false then
-                     if count<total then
-@@ -2380,7 +2382,54 @@
-             activeQuestScan(false)
-         else diagnostic.flow="inactive" end
-     end
-+    -- An ordinary loading screen is not a login. Keep the silent new
-+    -- baseline, but let the original pacing timer finish exact unsent
-+    -- objective credits if the new held log confirms them independently.
-+    local transfer
-+    local function enterWorld()
-+        local resume={}
-+        transfer=resume
-+        local pending,old,key,proof=sendPending,queue,rosterKey,sessionProof
-+        local settings,character=sessionSettings,sessionChar
-+        local at=call(GetTime)
-+        local keep=pending and old[1] and number(pending.started) and number(at)
-+            and at>=pending.started and at-pending.started<=pending.delay+.6
-+            and type(key)=="string" and sameProof(proof) and rosterIdentity()==key
-+            and partyChat() and queue==old and sendPending==pending
-+        AT.RefreshRankQuestAnnouncements()
-+        if transfer~=resume or not keep or not active or rosterKey~=key or not sameProof(proof)
-+            or not rawequal(settings,AT.db) or not rawequal(character,AT.char)
-+            or queue[1] or sendPending or not partyChat() then return end
-+        local fresh=queue
-+        for i=1,math.min(#old,12) do
-+            if transfer~=resume or fresh~=queue or sendPending or fresh[1] then return end
-+            local entry=old[i]
-+            local q,credit=entry.qid,entry.credit
-+            local state=prior[q]
-+            if credit and state and not departed[q] and not accepting[q]
-+                and (not entry.whole or state.completed) and eq(call(Q.IsOnQuest,q),true)
-+                and partyChat() and rosterIdentity()==key and sameProof(proof) then
-+                local row=state.rows[entry.index]
-+                local verified=row and row.completed and row.kind==credit.kind
-+                    and row.total==credit.total and row.label==credit.label
-+                if state.completed then
-+                    local current=field(call(Q.GetQuestObjectives,q),entry.index)
-+                    local count=field(current,"numFulfilled")
-+                    verified=field(current,"finished")==true and field(current,"type")==credit.kind
-+                        and field(current,"numRequired")==credit.total and objectiveLabel(current)==credit.label
-+                        and number(count) and count%1==0 and count>=credit.total
-+                end
-+                if verified and prior[q]==state then resume[#resume+1]=entry end
-+            end
-+        end
-+        if resume[1] and active and partyChat() and sameProof(proof) and rosterIdentity()==key
-+            and rawequal(settings,AT.db) and rawequal(character,AT.char) and rosterKey==key
-+            and transfer==resume and queue==fresh and not fresh[1] and not sendPending then
-+            queue,sendPending=resume,pending
-+        end
-+    end
-     local function onEvent(_,event,a,b)
-+        transfer=nil
-         -- Synchronous native unit updates include other party members.
-         -- Only the player's own ordinary event may wake visible local chat.
-         if event=="UNIT_QUEST_LOG_CHANGED" and not eq(a,"player") then return end
-@@ -2444,6 +2493,11 @@
-             else paused=nil end
-         end
-         if event=="QUEST_LOG_CRITERIA_UPDATE" and not eq(call(Q.IsOnQuest,a),true) then return end
-+        if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false) and queue[1] and sendPending then
-+            enterWorld()
-+            transfer=nil
-+            return
-+        end
-         if not active or event=="PLAYER_ENTERING_WORLD" then
-             AT.RefreshRankQuestAnnouncements()
-             if event~="QUEST_ACCEPTED" then return end
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -116,7 +116,7 @@
+ end
+ 
+ local nativeEventGuard,nativeClearedReceipt
+-local nativePinPlacementRevision=0
++local nativePinPlacementRevision,claimedPinRevision=0,0
+ function AT.GetNativeUserWaypoint()
+     local event=nativeEventGuard
+     local epoch=nativePinPlacementRevision
+@@ -4162,6 +4162,24 @@
+         and nativePinPlacementRevision==epoch and (readyWitness==nil or safe(readyWitness)==true)
+ end
+ 
++-- Pin events can coalesce before the walking reader takes ownership.
++-- A quest-only display may survive those revisions only when no event
++-- revoked an owner and both original readers now prove an empty pin.
++local function displayPlacementCurrent(epoch,waypoint,maps,has,get)
++    local revision=nativePinPlacementRevision
++    if revision==epoch then return true end
++    if waypoint or claimedPinRevision>epoch or nativeRoutingOwner or nativePendingOwner or nativeEventGuard
++        or not clean(has) or not clean(get) or type(has)~="function" or type(get)~="function"
++        or not rawequal(maps.HasUserWaypoint,has) or not rawequal(maps.GetUserWaypoint,get) then return false end
++    local ok,present=pcall(has)
++    if not ok or not clean(present) or present~=false or not rawequal(C_Map,maps)
++        or not rawequal(maps.GetUserWaypoint,get) then return false end
++    local read,pin=pcall(get)
++    return read and clean(pin) and pin==nil and revision==nativePinPlacementRevision
++        and not nativeRoutingOwner and not nativePendingOwner and not nativeEventGuard
++        and rawequal(C_Map,maps) and rawequal(maps.HasUserWaypoint,has) and rawequal(maps.GetUserWaypoint,get)
++end
++
+ -- Immutable renderer-only receipt for a positively published local dry
+ -- path. Solver generations and subsequent request results are not display
+ -- ownership. This closure is never used to plan, advance or commit a path.
+@@ -4181,6 +4199,8 @@
+             or path.nearbyApproach or path.genericApproach or path.gromgolApproach or path.freewindApproach
+             or path.continentProjectionCarrier or path.verifiedDryFeeder)) then return end
+     local owner,settings,epoch=AT.char,AT.db,nativePinPlacementRevision
++    if not clean(C_Map) or not C_Map then return end
++    local has,get=C_Map.HasUserWaypoint,C_Map.GetUserWaypoint
+     goal={map=goal.map,x=goal.x,y=goal.y}
+     local points,costs,yards=path.waypoints,path.cumulativeYards,path.yards
+     local provider,chartProvider,xyProvider=AT.GetBundledWalkingAPI,AT.GetRetainedDryChartInkAPI,AT.GetRetainedDryWalkAPI
+@@ -4191,7 +4211,7 @@
+             and rawequal(points,path.waypoints) and rawequal(costs,path.cumulativeYards) and yards==path.yards
+             and path.navVersion==saved.nav and rawequal(AT.char,owner) and rawequal(AT.db,settings)
+             and settings and settings.enabled~=false and settings.showQuestRoute~=false
+-            and nativePinPlacementRevision==epoch and rawequal(C_Map,maps) and rawequal(AT.NQTDB,atlas)
++            and rawequal(C_Map,maps) and displayPlacementCurrent(epoch,waypoint,maps,has,get) and rawequal(AT.NQTDB,atlas)
+             and rawequal(AT.GetBundledWalkingAPI,provider) and rawequal(AT.GetRetainedDryChartInkAPI,chartProvider)
+             and rawequal(AT.GetRetainedDryWalkAPI,xyProvider) and walkingFaction(saved.api)==saved.faction) then return end
+         if waypoint and (not rawequal(saved.nativeOwner,nativeRoutingOwner)
+@@ -6008,6 +6028,7 @@
+         or lastPublished and lastPublished.nativeOwner or state and state.nativeOwner or recent and cleared or nil
+     nativeClearedReceipt=nil
+     nativePinPlacementRevision=nativePinPlacementRevision+1
++    if hadNative or explicit~=true then claimedPinRevision=nativePinPlacementRevision end
+     local version,build=safe(GetBuildInfo)
+     local retire=hadNative~=nil and clean(version) and clean(build)
+         and version=="1.60.1" and (build=="71619" or build==71619)
