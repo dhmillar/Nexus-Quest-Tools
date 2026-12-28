@@ -1,9 +1,9 @@
-## Routing
-- Resolve native zone and continent metadata from one validated result. During an ordinary temporary gap, allow only the current committed same-zone route to seek a fresh positive proof rather than treating absence as a new graph.
-- Recheck the live displayed map's metadata once if the same compatible chart and host already have route lines. No stale or inferred map data.
+## Quest objective announcements
+- Keep the already-confirmed native objective list within the same synchronous Ready check to avoid discarding valid kill or loot details if a redundant second read is empty.
+- Each objective still requires matching positive native evidence, and party audience, duplicate and permission safeguards remain unchanged.
 
 ## Gatherer
-- Refuse the stale outgoing object alias during a positively identified ordinary native focus handoff, allowing fresh current target identity to be validated.
-- Require explicit native permission to compare both event GUIDs, plus matching current object and native unit-token evidence. No new object discovery, polling or feed changes.
+- Preserve the exact previous direct binding only to authenticate a later native removal event if the marker has already become hidden. Validate the new object token, identity, host, profession, range and permissions before displaying it.
+- No extrapolated placement, added object discovery, polling or native feed changes.
 
-Offline only; in-game graphics, movement and chat remain unverified.
+Offline validation only; actual in-game marker visibility and chat delivery remain unverified.
