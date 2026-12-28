@@ -1,3 +1,47 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1742,7 +1742,7 @@
+ local arrivalHint={}
+ local function forgetUnit(unit)
+     if not world.units[unit] then return end
+-    if type(world.units[unit])=="string" then world.waiting=world.waiting-1 end
++    if world.units[unit]=="" then world.waiting=world.waiting-1 end
+     world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1
+ end
+ local function pendingObject(u)
+@@ -2336,8 +2336,8 @@
+                 if not world.units[unit] then
+                     if world.count-world.waiting<128 then world.units[unit]=true;world.count=world.count+1
+                     else world.unitsOverflow=true end
+-                elseif world.units[unit]==arrivalHint then world.units[unit]=true
+-                elseif world.units[unit]~=true then
++                elseif world.units[unit]~="" then world.units[unit]=true
++                else
+                     if world.count-world.waiting>=128 then world.unitsOverflow=true
+                     else world.waiting=world.waiting-1;world.units[unit]=true end
+                 end
+@@ -2356,10 +2356,18 @@
+                 -- ADD can rebind an active token before its new object bit.
+                 -- Retire the prior graphic first. Keep this ADD as a pending
+                 -- hint only, subject to the same full fresh proof as cold ADD.
+-                if objectOK and object==false and world.waiting<16 and epoch==world.unitEpoch and not world.units[unit] then
++                if objectOK and object==false and epoch==world.unitEpoch and not world.units[unit] then
+                     local hint=pendingObject(unit)
++                    -- Reserve the 16 anonymous slots for unresolved GUIDs.
++                    -- An exact GameObject GUID uses the 128 object slots even
++                    -- while its bit is cold. Keep the hint (not true) so that
++                    -- matching the full GUID and live alias is still mandatory.
+                     if hint and epoch==world.unitEpoch and not world.units[unit] then
+-                        world.units[unit]=hint;world.waiting=world.waiting+1;world.count=world.count+1
++                        if hint=="" then
++                            if world.waiting>=16 then return end
++                            world.waiting=world.waiting+1
++                        elseif world.count-world.waiting>=128 then return end
++                        world.units[unit]=hint;world.count=world.count+1
+                         world.unitEpoch=world.unitEpoch+1
+                         -- A returning plate can have its new token and exact
+                         -- GameObject GUID before its object bit becomes true.
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,146 +49,110 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2458
-+## Version: 1.5.2459
+-## Version: 1.5.2459
++## Version: 1.5.2460
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
 --- a/NQT/PartyProgress.lua
 +++ b/NQT/PartyProgress.lua
-@@ -1313,7 +1313,7 @@
-     local active,scanPending,sendPending,rosterKey,sendBlocked,scanFallbackAt,paused
-     local watchDirty,watchReading
-     local unknownPause,sessionProof
--    local objectiveRetries={}
-+    local objectiveRetries,lateRetries={},{}
-     local sendFailureNoted
-     -- Ephemeral local counters only. Never keep a quest ID/name, actor,
-     -- payload, SavedVariables, or additional native query for diagnostics.
-@@ -1455,16 +1455,21 @@
-     local function acceptedCurrent(ticket)
-         return ticket and ticket.held==true and acceptanceReadersCurrent(ticket)
-     end
--    local function clearObjectiveRetry(qid)
--        local ticket=objectiveRetries[qid]
-+    local function clearRetryLane(lane,qid)
-+        local ticket=lane[qid]
-         if not ticket then return end
--        objectiveRetries[qid]=nil
-+        lane[qid]=nil
-         for _,slot in pairs(ticket.slots) do
-             if not slot.row.completed then slot.row.retryUsed=nil end
+@@ -1552,7 +1552,7 @@
+             return
          end
+         if live~=rosterKey then reset();return end
+-        paused=true
++        paused=paused or true
+         scanPending,scanFallbackAt=nil,nil
+         for qid,ticket in pairs(accepting) do
+             local state=prior[qid]
+@@ -2080,7 +2080,7 @@
+     local function publishWatch(qid,state,guard)
+         if guard() and not prior[qid] and not departed[qid] and not accepting[qid] and eq(call(Q.IsOnQuest,qid),true) and guard() and not prior[qid] and not departed[qid] and not accepting[qid] then prior[qid]=state end
      end
-+    local function clearObjectiveRetry(qid)
-+        clearRetryLane(objectiveRetries,qid)
-+        clearRetryLane(lateRetries,qid)
-+    end
-     local function clearObjectiveRetries()
-         for qid in pairs(objectiveRetries) do clearObjectiveRetry(qid) end
-+        for qid in pairs(lateRetries) do clearObjectiveRetry(qid) end
-     end
-     local function proofSource()
-         local send,channel,category=partySession()
-@@ -1940,18 +1945,20 @@
-         else
-             previous.retryUsed=true
-             if early~=nil then previous.earlyWakeCount=early end
--            ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early}
-+            local late=early==nil and ticket.attempt==2 and not ticket.slots[index]
-+            ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early,late=late}
-         end
-         if ticket.attempt~=0 then return end
-+        local lane=objectiveRetries
-         local function current()
-             local time=call(GetTime)
--            return objectiveRetries[qid]==ticket and active and not paused and not unknownPause
-+            return lane[qid]==ticket and active and not paused and not unknownPause
-                 and prior[qid]==state and not departed[qid] and not accepting[qid] and not state.completed
-                 and rawequal(ticket.settings,AT.db) and rawequal(ticket.char,AT.char)
-                 and type(rosterKey)=="string" and ticket.roster==rosterKey and number(time) and time>=ticket.at and time-ticket.at<=2
-                 and partyChat()~=nil and sameProof(ticket.proof) and rosterIdentity()==ticket.roster and partyChat()~=nil
-         end
--        local function finish() if objectiveRetries[qid]==ticket then objectiveRetries[qid]=nil end end
-+        local function finish() if lane[qid]==ticket then lane[qid]=nil end end
-         local function settle()
-             if not current() then finish();return end
-             local held=call(Q.IsOnQuest,qid)
-@@ -2004,7 +2011,7 @@
+-    local function observe(qid,allow,title,requireHeld,guard,scopeWake)
++    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume)
+         if not partyChat() then pause();return false end
+         if not id(qid) or departed[qid] or guard and (prior[qid] or accepting[qid]) then return end
+         local quiet=accepting[qid]
+@@ -2104,6 +2104,7 @@
+         local rowWake=allow and quiet and state and not state.completed and not quiet.quietOnly
+         allow=allow and (not accepting[qid] or state and state.readyKnown==false and acceptedCurrent(accepting[qid]))
+         local ready=observedReady(qid,guard)
++        if resume and not resume() then return end
+         if not partyChat() then pause();return false end
+         if guard and not guard() then return end
+         if not inertCurrent(state) then reset();return false end
+@@ -2170,6 +2171,7 @@
+         if state.completed and not rowOnly then if guard then publishWatch(qid,state,guard) end;return end
+         if guard and not guard() then return end
+         local readOK,list=pcall(Q.GetQuestObjectives,qid)
++        if resume and not resume() then return end
+         if not partyChat() then pause();return false end
+         if guard and not guard() then return end
+         if not inertCurrent(state) then reset();return false end
+@@ -2476,6 +2478,20 @@
+                 end
+                 return
              end
-             local list=readRows()
-             if not list then return end
--            local pending,transition=false,false
-+            local pending,transition,late=false,false,nil
-             for i=1,32 do
-                 local slot=ticket.slots[i]
-                 if slot then
-@@ -2020,7 +2027,14 @@
-                         ticket.slots[i]=nil
-                     elseif number(count) and count%1==0 and (count>=previous.total or slot.early and number(slot.earlyCount) and count>=slot.earlyCount) then
-                         local ok,raw=pcall(function()return row.finished end)
--                        if ok and ordinary(raw) and (raw==false or raw==nil) then pending=true
-+                        if ok and ordinary(raw) and (raw==false or raw==nil) then
-+                            pending=true
-+                            -- A different full counter may have joined just before
-+                            -- the last check. Give only that new row its second
-+                            -- confirmation, within the original two-second lease.
-+                            if slot.late and ticket.attempt==2 and raw==false then
-+                                late=late or {};late[i]=slot
-+                            end
-                         else ticket.slots[i]=nil end
-                     else ticket.slots[i]=nil end
-                 else ticket.slots[i]=nil end
-@@ -2035,7 +2049,16 @@
-                 if witness then state.finalReadyTried=true;ticket.wholeRows=witness;pending=true end
-             end
-             if current() then sendNext() end
--            if pending and ticket.attempt<2 and current() then
-+            if late and ticket.attempt==2 and current() and not lateRetries[qid] then
-+                -- Free the regular lane for new objectives during this one
-+                -- last check. Neither ticket can retire the other.
-+                local n=0;for _ in pairs(lateRetries) do n=n+1 end
-+                if n>=16 then finish();return end
-+                finish()
-+                lane=lateRetries;lane[qid]=ticket
-+                ticket.slots,ticket.wholeRows,ticket.attempt=late,nil,3
-+                if armAfter(.65,settle) then return end
-+            elseif pending and ticket.attempt<2 and current() then
-                 ticket.attempt=ticket.attempt+1
-                 if armAfter(.65,settle) then return end
-             end
-@@ -2512,6 +2535,9 @@
-             for qid,ticket in pairs(objectiveRetries) do
-                 if retryNow<ticket.at or retryNow-ticket.at>2 then objectiveRetries[qid]=nil end
-             end
-+            for qid,ticket in pairs(lateRetries) do
-+                if retryNow<ticket.at or retryNow-ticket.at>2 then lateRetries[qid]=nil end
++            -- Record only the ID and prior ordinary owner of a blocked
++            -- native wake. Never read quest progress during the pause.
++            if paused and (event=="QUEST_WATCH_UPDATE" or event=="QUEST_LOG_CRITERIA_UPDATE")
++                and id(a) and prior[a] and not prior[a].completed and not prior[a].inertProof
++                and not accepting[a] and not departed[a] and type(rosterKey)=="string"
++                and (paused==true or not paused.ids[a]) and sameProof(sessionProof) then
++                local now=call(GetTime)
++                if number(now) and paused then
++                    if paused==true then paused={at=now,proof=sessionProof,ids={},count=0} end
++                    if paused.count<32 and not paused.ids[a] then
++                        paused.ids[a]=prior[a];paused.count=paused.count+1
++                    end
++                end
 +            end
+             if event=="QUEST_WATCH_LIST_CHANGED" then watchDirty={} end
+             -- Acceptance/removal/paid identities can change while the
+             -- reader is paused. Retire their prior receipt, never read
+@@ -2503,6 +2519,7 @@
+             end
+             return
          end
-         -- An accepted .2s baseline timer may never arrive. Keep the
-         -- actual quiet acceptance window, then allow a later ordinary
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -5392,7 +5392,19 @@
- -- privately ranked owner during a short, independently proved raw chart
- -- gap. It never paints, changes rank, or authorizes a walking solve.
- function AT.CanHoldCurrentMinimapQuestInk(quest,map)
--    local p=painted or watchedSwitch.ink.committed
-+    local committed=watchedSwitch.ink.committed
-+    local p=painted or committed
-+    -- A camera gap can publish a same-path world sample without a
-+    -- minimap receipt. Do not let it mask the still-visible bank during
-+    -- a subsequent chart gap. Only the full committed proof may defer
-+    -- the census here, never a different path or a superseded owner.
-+    if p and committed and p~=committed and not p.atomicInk and p.status=="routed"
-+        and p.snapshot and p.snapshot.quest==quest and p.snapshot.path==currentPath
-+        and committed.snapshot and committed.snapshot.path==currentPath
-+        and committed.map==map and committed.atomicInk and committed.atomicInk.source=="nearby"
-+        and committed.atomicInk.quest==quest and scopeQuest==quest and selectionSource=="nearby" then
-+        return watchedSwitch.ink.dryCommittedPaint(committed,quest,true,true)==true
-+    end
-     local t=p and p.atomicInk
-     if not (p and t and t.quest==quest and t.source=="nearby" and p.map==map and scopeQuest==quest
-         and selectionSource=="nearby" and call(t.ownerLease)==true) then return false end
++        local resumed
+         if unknownPause then
+             local ticket=unknownPause
+             local now=call(GetTime)
+@@ -2513,7 +2530,7 @@
+         elseif paused then
+             local live=rosterIdentity()
+             if type(live)~="string" or live~=rosterKey then reset()
+-            else paused=nil end
++            else resumed,paused=paused,nil end
+         end
+         if event=="QUEST_LOG_CRITERIA_UPDATE" and not eq(call(Q.IsOnQuest,a),true) then return end
+         if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false) and queue[1] and sendPending then
+@@ -2552,6 +2569,26 @@
+         if event=="GROUP_ROSTER_UPDATE" then
+             local live=rosterIdentity()
+             if type(live)=="string" and live==rosterKey then
++                -- Regen can precede chat permission. A same-party roster
++                -- update may be the first open event and normally skips
++                -- the log. Consume the interrupted wakes exactly once.
++                if type(resumed)=="table" and resumed.proof==sessionProof then
++                    local now=call(GetTime)
++                    if number(now) and now>=resumed.at and now-resumed.at<=120 then
++                        for qid,state in pairs(resumed.ids) do
++                            if not active or paused or live~=rosterKey or not sameProof(resumed.proof)
++                                or rosterIdentity()~=live or not partyChat() then return end
++                            local function current()
++                                return active and not paused and live==rosterKey and resumed.proof==sessionProof
++                                    and sameProof(resumed.proof) and rosterIdentity()==live and partyChat()
++                                    and eq(call(Q.IsOnQuest,qid),true) and prior[qid]==state
++                                    and not departed[qid] and not accepting[qid]
++                            end
++                            if prior[qid]==state and not state.completed and not departed[qid] and not accepting[qid]
++                                and observe(qid,true,nil,true,nil,nil,current)==false then return end
++                        end
++                    end
++                end
+                 if queue[1] then sendNext() end
+                 return
+             end
