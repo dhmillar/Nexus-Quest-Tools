@@ -1341,6 +1341,16 @@ do
         end
         if not number(home) or not number(instance) or home==instance then return end
         local h,i=call(IsInGroup,home),call(IsInGroup,instance)
+        -- With a smaller home party inside a larger instance group, the
+        -- active party tokens cannot attest to the home audience. Require
+        -- exact per-GUID instance membership in rosterIdentity as well.
+        if eq(h,true) and eq(i,true) and eq(call(IsInRaid,home),false)
+            and eq(call(IsInRaid,instance),false) then
+            local n,a,b=call(GetNumSubgroupMembers),call(GetNumSubgroupMembers,home),call(GetNumSubgroupMembers,instance)
+            if id(n) and id(a) and id(b) and a<n and n==b and n<=4 then
+                return "INSTANCE_CHAT",instance,true
+            end
+        end
         if eq(h,true) and (eq(i,false) or eq(i,true)) and eq(call(IsInRaid,home),false) then return "PARTY",home,i==true end
         if eq(h,false) and eq(i,true) and eq(call(IsInRaid,instance),false) then return "INSTANCE_CHAT",instance end
     end
@@ -1414,6 +1424,14 @@ do
     local function objectiveLabel(row)
         local label=cleanChatText(field(row,"text"))
         if label then
+            -- Localized objectives can have a suffix after the live count.
+            -- Remove an interior ratio only when the native row agrees.
+            local n,total=field(row,"numFulfilled"),field(row,"numRequired")
+            if number(n) and number(total) and label:find("%D%d+%s*/%s*%d+%s+%S") then
+                label=label:gsub("(%d+)%s*/%s*(%d+)",function(a,b)
+                    if tonumber(a)==n and tonumber(b)==total then return " " end
+                end,1):gsub("%s+"," "):gsub("^ ",""):gsub(" $","")
+            end
             label=label:gsub("^%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*[:%-]?%s*","")
                 :gsub("%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*$",""):gsub("[%s:]+$","")
         end
@@ -1734,6 +1752,33 @@ do
         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
         announceCompletion(qid,state,clip(label,138).." (complete)")
     end
+    -- Ready and objective credit can arrive in the same scan. Include
+    -- every proven last-row transition, folding Ready into the last notice.
+    local function announceFinal(qid,state,held)
+        local rows=eq(held,true) and next(state.rows) and call(Q.GetQuestObjectives,qid)
+        if prior[qid]~=state or departed[qid] or not active then return end
+        local last
+        if is(rows,"table") and not state.inertProof and eq(call(Q.IsOnQuest,qid),true)
+            and prior[qid]==state and not departed[qid] then
+            for i=1,math.min(#rows,32) do
+                local old,row=state.rows[i],field(rows,i)
+                local count=field(row,"numFulfilled")
+                if old and old.completed==false and old.label and not old.inert
+                    and old.kind==field(row,"type") and old.total==field(row,"numRequired")
+                    and number(count) and count%1==0 and count>=old.total
+                    and field(row,"finished")==true and old.label==objectiveLabel(row) then
+                    if last then objectiveCompleteMessage(qid,state,last.kind,last.total,last.label) end
+                    last=old
+                end
+            end
+        end
+        local detail="Quest complete!"
+        if last then
+            local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
+            detail=clip(last.label..amount,125).." - "..detail
+        end
+        announceCompletion(qid,state,detail,true)
+    end
     -- Native Ready can settle after the last visible objective is already
     -- finished. A whole-quest wake needs every ordinary current objective
     -- and the same earlier observed row identity, not full counts alone.
@@ -1826,7 +1871,7 @@ do
                 local newComplete=state.readyKnown==false
                 state.completed,state.readyKnown=true,true
                 finish()
-                if newComplete then announceCompletion(qid,state,"Quest complete!",true);sendNext() end
+                if newComplete then announceFinal(qid,state,true);sendNext() end
                 return
             end
             local list=call(Q.GetQuestObjectives,qid)
@@ -1966,7 +2011,7 @@ do
                 quiet.baselineProof=proof
             end
         end
-        if allow and newComplete then announceCompletion(qid,state,"Quest complete!",true) end
+        if allow and newComplete then announceFinal(qid,state,held) end
         if state.completed then if guard then publishWatch(qid,state,guard) end;return end
         if guard and not guard() then return end
         local list=call(Q.GetQuestObjectives,qid)
@@ -2025,7 +2070,17 @@ do
                         objectiveCompleteMessage(qid,state,kind,total,label)
                     end
                 elseif previous.completed==false then
-                    if count<total then previous.retryUsed=nil end
+                    if count<total then
+                        previous.retryUsed=nil
+                        -- A full log update may be the only wake on an
+                        -- untracked quest. Only an actual advance on the
+                        -- same readable unfinished row earns a bounded retry.
+                        if not scopeWake and allow and complete==false and eq(held,true)
+                            and number(previous.observedCount) and count>previous.observedCount
+                            and not state.inertProof and prior[qid]==state and sameProof(sessionProof) then
+                            retryObjective(qid,state,i,previous,label,count)
+                        end
+                    end
                     if allow and total>0 and count>=total and label and previous.label==label then
                         -- A full ordinary counter is only a bounded wake,
                         -- never the native completion credit itself.
