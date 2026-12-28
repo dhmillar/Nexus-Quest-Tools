@@ -1,337 +1,27 @@
-diff --git a/NQT/FlightCountdown.lua b/NQT/FlightCountdown.lua
---- a/NQT/FlightCountdown.lua
-+++ b/NQT/FlightCountdown.lua
-@@ -234,6 +234,37 @@
-         end) and own.hideRetry==receipt then own.hideRetry=nil end
-     end
- end
-+-- Independent character placement in UIParent units, relative to top center.
-+-- The ground transport panel keeps its own drag position and tracker anchor.
-+local function metric(v) return type(v)=="number" and v==v and math.abs(v)<100000 end
-+local function anchor(width,height)
-+    if status.dragOwner then return true end
-+    local pos=type(NQT.char)=="table" and NQT.char.flightTimerPosition
-+    local x,y=0,-32
-+    if type(pos)=="table" and metric(pos.x) and metric(pos.y) then x,y=pos.x,pos.y end
-+    local w,h=safe(UIParent.GetWidth,UIParent),safe(UIParent.GetHeight,UIParent)
-+    if metric(w) and w>=width then x=math.max((width-w)/2,math.min((w-width)/2,x)) end
-+    if metric(h) and h>=height then y=math.max(height-h,math.min(0,y)) end
-+    if status.slotX==x and status.slotY==y and status.placed then return true end
-+    if not writeUI(status.ClearAllPoints,status)
-+        or not writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",x,y) then return false end
-+    status.slotX,status.slotY,status.placed=x,y,true
-+    return true
-+end
-+local function stopDrag(self,save)
-+    local owner=self.dragOwner
-+    if not owner then return end
-+    self.dragOwner,self.placed=nil,nil
-+    local stopped=writeUI(self.StopMovingOrSizing,self)
-+    if stopped and save and owner==NQT.char and trip and not trip.dismissed and safe(self.IsShown,self)==true then
-+        local x,top=safe(self.GetCenter,self),safe(self.GetTop,self)
-+        local cx,edge=safe(UIParent.GetCenter,UIParent),safe(UIParent.GetTop,UIParent)
-+        if metric(x) and metric(top) and metric(cx) and metric(edge) and owner==NQT.char then
-+            owner.flightTimerPosition={x=x-cx,y=top-edge}
-+        end
-+    end
-+    if save and self.layoutWidth then anchor(self.layoutWidth,self.layoutHeight) end
-+end
- local function construct()
-     if constructReady then return true end
-     if not status then
-@@ -244,11 +275,11 @@
-     -- Never expose a draft hitbox or its partial labels.
-     if not writeUI(status.EnableMouse,status,false) or not writeUI(status.Hide,status)
-         or safe(status.IsShown,status)~=false then return false end
--    if not (writeUI(status.ClearAllPoints,status) and writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",0,-108)
-+    if not (writeUI(status.ClearAllPoints,status) and writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",0,-32)
-         and writeUI(status.SetFrameStrata,status,"HIGH") and writeUI(status.RegisterForClicks,status,"RightButtonUp")) then return false end
-     if status.SetClampedToScreen then writeUI(status.SetClampedToScreen,status,true) end
-     local pass=safe(InCombatLockdown)==false and type(status.SetPassThroughButtons)=="function"
--        and writeUI(status.SetPassThroughButtons,status,"LeftButton","MiddleButton","Button4","Button5")
-+        and writeUI(status.SetPassThroughButtons,status,"MiddleButton","Button4","Button5")
-     status.passReady=pass and true or nil
-     if not rect("readout",status,"BORDER",{.035,.018,.007,1}) then return false end
-     local feather=ownRegion("feather",status.CreateTexture,status,nil,"ARTWORK")
-@@ -268,8 +299,23 @@
-         and writeUI(bar.SetStatusBarColor,bar,unpack(color.bar))
-         and writeUI(bar.SetMinMaxValues,bar,0,1)
-         and writeUI(bar.EnableMouse,bar,false)) then return false end
-+    if writeUI(status.SetMovable,status,true) and writeUI(status.RegisterForDrag,status,"LeftButton")
-+        and writeUI(status.SetScript,status,"OnDragStop",function(self)stopDrag(self,true)end) then
-+        writeUI(status.SetScript,status,"OnDragStart",function(self,button)
-+            if button~="LeftButton" or safe(IsControlKeyDown)~=true or not trip or trip.dismissed
-+                or self.dragOwner or type(NQT.char)~="table" or safe(self.IsShown,self)~=true then return end
-+            self.dragOwner=NQT.char
-+            if not writeUI(self.StartMoving,self) then self.dragOwner=nil end
-+        end)
-+    end
-     if not writeUI(status.SetScript,status,"OnClick",function(self,button)
-         if button~="RightButton" or safe(self.IsShown,self)~=true or not trip then return end
-+        if safe(IsControlKeyDown)==true and type(NQT.char)=="table" and self.layoutWidth then
-+            stopDrag(self,false)
-+            NQT.char.flightTimerPosition=nil
-+            anchor(self.layoutWidth,self.layoutHeight)
-+            return
-+        end
-         trip.dismissed=true
-         hideTooltip(self)
-         hideEndedDisplay(trip)
-@@ -302,11 +348,12 @@
-                 GameTooltip:AddLine("Normal speed shown; your speed perk could not be read.",.82,.76,.68,true)
-             end
-         end
-+        GameTooltip:AddLine("Ctrl + left-drag to move. Ctrl + right-click to reset.",.77,.71,.62,true)
-         GameTooltip:AddLine("Right-click to dismiss for this flight.",.77,.71,.62,true)
-         GameTooltip:Show()
-     end) then return false end
-     if not (writeUI(status.SetScript,status,"OnLeave",hideTooltip)
--        and writeUI(status.SetScript,status,"OnHide",hideTooltip)
-+        and writeUI(status.SetScript,status,"OnHide",function(self)stopDrag(self,false);hideTooltip(self)end)
-         and safe(status.IsShown,status)==false
-         and writeUI(status.EnableMouse,status,not not pass)) then return false end
-     constructReady=true
-@@ -319,17 +366,6 @@
-         h=math.max(1,math.ceil(#name*8/width))*17
-     end
-     return math.max(17,math.ceil(h)+1)
--end
--local function anchor(width,height)
--    local ok,x,y=readUI(NQT.GetTravelHeaderAnchor,width,height)
--    if not ok or type(x)~="number" or type(y)~="number" then x,y=nil,nil end
--    if status.slotX==x and status.slotY==y and status.placed then return true end
--    if not writeUI(status.ClearAllPoints,status) then return false end
--    if x and y then
--        if not writeUI(status.SetPoint,status,"TOPLEFT",UIParent,"TOPLEFT",x,y) then return false end
--    elseif not writeUI(status.SetPoint,status,"TOP",UIParent,"TOP",0,-136) then return false end
--    status.slotX,status.slotY,status.placed=x,y,true
--    return true
- end
- local function layout(t,unit,note,countdown)
-     local reanchor=false
-@@ -388,7 +424,7 @@
-         local last=status.passAttempt
-         if type(last)~="number" or t<last or t-last>=1 then
-             status.passAttempt=t
--            if writeUI(status.SetPassThroughButtons,status,"LeftButton","MiddleButton","Button4","Button5")
-+            if writeUI(status.SetPassThroughButtons,status,"MiddleButton","Button4","Button5")
-                 and writeUI(status.EnableMouse,status,true) then status.passReady=true end
-         end
-     end
-@@ -872,6 +908,9 @@
-         local to,toOK=slot(leg,false)
-         if not fromOK or not toOK or not bind(leg,from) or not bind(leg+1,to) then return end
-     end
-+    for i=2,legs do
-+        if not order[i] then return nil,nil,order end
-+    end
-     local chain,seen={},{}
-     local total=legRows and 0
-     for i=1,legs+1 do
-@@ -941,15 +980,16 @@
-     if origin and not c.master then c.master,c.masterSlot,c.masterName=origin,slot,name end
-     coldBoard=c
- end
-+local recoverSlots
- local function snapshot(opening,expected)
-+    local retry=expected and expected.retry
-     -- Any unrelated board read retires the separate booking-only status
-     -- receipt. Only its own native status handler may preserve it.
--    statusColdBooking=nil
-     local priorCold=not opening and not expected and coldBoard
--    coldBoard=nil
-+    if not retry then statusColdBooking,coldBoard=nil,nil end
-     -- An incomplete refresh cannot prove a slot belongs to the old board.
-     -- A real TAXIMAP_CLOSED receipt is handled separately by take().
--    current = nil
-+    if not retry then current=nil end
-     local map,chartSource,getMap=boardChart(opening)
-     if not id(map) or type(C_TaxiMap) ~= "table" then return end
-     if expected and expected.map~=map then return end
-@@ -1037,16 +1077,18 @@
-     local legRows = not duplicateNode and safe(GetBuildInfo)=="1.60.1"
-         and NQT.ForeverTaxiLegEstimates and NQT.ForeverTaxiLegEstimates[build]
-     if not (legRows and legRows[origin]) then legRows = nil end
-+    local incomplete
-     for slot, dst in pairs(slots) do
--        if (not expected or slot==expected.slot) and dst.id ~= origin
-+        if (not expected or slot==expected.slot or retry and retry[slot]) and dst.id ~= origin
-             and (dst.state == 1 or safe(TaxiNodeGetType, slot) == "REACHABLE") then
--            local n = safe(GetNumRoutes, slot)
-+            local n,readable=ordinaryRead(GetNumRoutes,slot)
-+            local partial
-             if id(n) and n <= 32 then
-                 if currentBuild then
-                     -- A partial slot sequence cannot key a previous ride,
-                     -- legacy estimate, new sample or same-build duration.
-                     if not duplicateNode then
--                        dst.observedChain, dst.legEstimate = exactObservedChain(slots, originSlot, slot, n, legRows)
-+                        dst.observedChain, dst.legEstimate, partial = exactObservedChain(slots, originSlot, slot, n, legRows)
-                         dst.chain = dst.observedChain
-                         local pooled = pooledRows and pooledRows[dst.id]
-                         if pooled and dst.chain==pooled.chain then dst.pooled=pooled end
-@@ -1088,6 +1130,11 @@
-                     end
-                 end
-             end
-+            if build=="71619" and currentBuild and not duplicateNode and readable
-+                and dst.ordinary and dst.state==1 and (n==0 or n==nil or partial) then
-+                incomplete=incomplete or {}
-+                incomplete[slot]=partial or true
-+            end
-             dst.reachable = true
-         end
-     end
-@@ -1102,8 +1149,10 @@
-                 routeCount=GetNumRoutes,nodeSlot=TaxiGetNodeSlot,masterSlot=originSlot,guid=safe(UnitGUID,"player")}
-         end
-     end
-+    observed.incomplete=incomplete
-     if expected then return observed end
-     current=observed
-+    if incomplete and observed.booking then recoverSlots(observed) end
-     if opening and hookFlightPins then hookFlightPins(observed) end
- end
- 
-@@ -1261,6 +1310,73 @@
-         and rawequal(proof.reader,C_TaxiMap and C_TaxiMap.GetAllTaxiNodes) and rawequal(proof.nodeType,TaxiNodeGetType)
-         and rawequal(proof.nodeName,TaxiNodeName) and rawequal(proof.nodeCount,NumTaxiNodes)
-         and rawequal(proof.routeCount,GetNumRoutes) and rawequal(proof.nodeSlot,TaxiGetNodeSlot)
-+end
-+
-+-- Node identity may precede the selected route data. Retry only ordinary
-+-- missing counts/interior slots on the still-open board. A second snapshot
-+-- is read-only and may promote only a complete, unchanged directed chain.
-+recoverSlots=function(board)
-+    local b,revision=board.booking,statusBookingRevision
-+    local function valid()
-+        local t,reader=clock()
-+        return board.incomplete and t and board.at and t>=board.at and t-board.at<=1.5
-+            and reader==b.clockReader and sameBookingOwner(b) and bookedChart(b)==b.map
-+            and onTaxi()==false and enabled() and listening and not (pending or trip or dormant)
-+            and boardOpen and current==board and revision==statusBookingRevision
-+    end
-+    local function retry()
-+        if not board.incomplete or board~=current or not boardOpen then return end
-+        if not valid() then board.incomplete=nil;return end
-+        local request=board.incomplete
-+        local fresh=snapshot(false,{map=b.map,retry=request})
-+        local proof=fresh and fresh.booking
-+        if not proof or not valid() or request~=board.incomplete or proof.guid~=b.guid or proof.side~=b.side
-+            or proof.chartSource~=b.chartSource then board.incomplete=nil;return end
-+        -- A positively different board also invalidates the cached names.
-+        -- Never discard a successor installed by a synchronous native event.
-+        local function changed()
-+            board.incomplete=nil
-+            if current==board then current=nil end
-+        end
-+        if proof.nativeCount~=b.nativeCount or proof.masterSlot~=b.masterSlot then return changed() end
-+        local index={}
-+        for slot,row in pairs(fresh.slots) do
-+            local old=board.slots[slot]
-+            if not old or old.id~=row.id or old.name~=row.name or old.state~=row.state
-+                or not old.ordinary or not row.ordinary or index[row.id] then return changed() end
-+            index[row.id]=slot
-+        end
-+        for slot in pairs(board.slots) do if not fresh.slots[slot] then return changed() end end
-+        for slot,partial in pairs(request) do
-+            local dst=fresh.slots[slot]
-+            if dst.chain then
-+                local agree=true
-+                if partial~=true then
-+                    local n=0
-+                    for node in dst.chain:gmatch("%d+") do
-+                        n=n+1
-+                        if partial[n] and partial[n]~=index[tonumber(node)] then agree=false end
-+                    end
-+                    if partial[n]~=slot then agree=false end
-+                end
-+                if agree then board.slots[slot]=dst end
-+                request[slot]=nil
-+            else
-+                local nextProof=fresh.incomplete and fresh.incomplete[slot]
-+                if partial==true then request[slot]=nextProof
-+                elseif type(nextProof)~="table" then request[slot]=nil
-+                else
-+                    for index,value in pairs(partial) do
-+                        if nextProof[index]~=value then nextProof=nil;break end
-+                    end
-+                    request[slot]=nextProof
-+                end
-+            end
-+        end
-+        if not next(request) then board.incomplete=nil end
-+    end
-+    local after=C_Timer and C_Timer.After
-+    if type(after)=="function" then safe(after,.10,retry);safe(after,.80,retry) end
- end
- 
- -- A synchronous native status event can temporarily empty the same
 diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
 --- a/NQT/Gatherer.lua
 +++ b/NQT/Gatherer.lua
-@@ -1694,7 +1694,7 @@
-     if screenOnly then
-         local unit=r.nativeToken or r.eventToken or not r.direct and r.unit
-         if r.eventToken and (world.unitsOverflow or r.unitEpoch~=world.unitEpoch or not world.units[r.eventToken]) then return false end
--        if r.alias~=SOFT or not unit or not r.guid or not r.screen or r.coldAlias
-+        if r.alias~=SOFT or not unit or not r.guid or not r.screen or (r.coldAlias and r.direct)
-             or not r.direct and r.unit~=unit or not pendingReadable(unit)
-             or read(UnitIsGameObject,unit)~=true or read(UnitGUID,unit)~=r.guid
-             or read(UnitIsUnit,SOFT,unit)~=true or inquiry(r.api,r.get,unit)~=r.plate then return false end
-@@ -1707,7 +1707,8 @@
-         if world.unitsOverflow or r.unitEpoch~=world.unitEpoch then return false end
-         local aliasPlate,aliasOK=inquiry(r.api,r.get,r.alias)
-         if not aliasOK or aliasPlate~=nil and aliasPlate~=r.plate then return false end
--        if r.addHint and not pendingReadable(r.unit) then return false end
-+        if (r.addHint or r.coldAlias) and not pendingReadable(r.unit) then return false end
-+        if r.coldAlias and r.nativeToken and r.nativeToken~=r.unit then return false end
-         local tg,tok=fingerprint(r.unit)
-         if not tok or tg~=r.tokenGUID then return false end
-         if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias or r.addHint) then return false end
-@@ -1777,8 +1778,7 @@
-     if not gOK then return nil,"native-object-identity-unreadable" end
-     local p,pOK=inquiry(api,get,alias)
-     if not pOK then return nil,"native-host-unreadable" end
--    if p then
--        if coldAlias then return nil,"native-alias-object-pending" end
-+    if p and not coldAlias then
-         local r=newReceipt(api,get,alias,alias,p,g,name,true)
-         if r then if alias==SOFT then world.direct={guid=g,focusEpoch=world.focusEpoch,direct=true} end;return r end
-         return nil,"native-host-unavailable"
-@@ -1792,7 +1792,7 @@
-     -- event-token proof as startup. Same/unknown focus stays conservative.
-     local prior=world.direct
-     if alias~=SOFT or world.unitsOverflow then return nil,"native-host-pending" end
--    if prior then
-+    if prior and not (p and coldAlias and prior.guid==g) then
-         if prior.direct then
-             if world.focusEpoch<=prior.focusEpoch or not g or g==prior.guid then return nil,"native-host-pending" end
-         elseif prior.guid and prior.guid~=g and (world.focusEpoch<=prior.focusEpoch or not g) then
-@@ -1807,9 +1807,13 @@
-             tg,tok=fingerprint(u)
-         end
-         if tok and (not pending or tg==g)
-+            and (not coldAlias or pendingReadable(u))
-             and sameObjectAlias(alias,u,g,tg,coldAlias or pending) and (not g or not tg or g==tg) then
-             local mapped,positive=inquiry(api,get,u)
--            if positive and mapped then
-+            -- A direct host can precede the alias object bit. Classify
-+            -- only a current ADD token with independent object evidence.
-+            -- The direct plate, if exposed, must agree with that token.
-+            if positive and mapped and (not p or mapped==p) then
-                 local r=newReceipt(api,get,alias,u,mapped,g,name,false,tg,coldAlias,pending)
-                 if r then
-                     if found and found.plate~=r.plate then return nil,"native-host-ambiguous" end
-@@ -1818,7 +1822,7 @@
-             end
-         end
-     end
--    if found then world.direct={guid=g,focusEpoch=world.focusEpoch,direct=false} end
-+    if found and not p then world.direct={guid=g,focusEpoch=world.focusEpoch,direct=false} end
-     return found,found and nil or "native-host-pending"
- end
- local combatMarker
+@@ -2201,13 +2201,18 @@
+                 -- only our exact old own-art receipt on that event; no
+                 -- native mutation and no guessed new identity.
+                 forgetUnit(unit)
++                local epoch=world.unitEpoch
+                 local r=world.receipt
+                 if r and (r.unit==unit or r.nativeToken==unit or r.eventToken==unit) then
+                     if objectOK and object==false then world.retired={plate=r.plate,token=unit,guid=r.guid} end
+                     world.serial=world.serial+1;hide()
+-                elseif objectOK and object==false and world.waiting<16 then
++                end
++                -- ADD can rebind an active token before its new object bit.
++                -- Retire the prior graphic first. Keep this ADD as a pending
++                -- hint only, subject to the same full fresh proof as cold ADD.
++                if objectOK and object==false and world.waiting<16 and epoch==world.unitEpoch and not world.units[unit] then
+                     local hint=pendingObject(unit)
+-                    if hint then
++                    if hint and epoch==world.unitEpoch and not world.units[unit] then
+                         world.units[unit]=hint;world.waiting=world.waiting+1;world.count=world.count+1
+                         world.unitEpoch=world.unitEpoch+1
+                     end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -339,131 +29,97 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2441
-+## Version: 1.5.2442
+-## Version: 1.5.2442
++## Version: 1.5.2443
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Options.lua b/NQT/Options.lua
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -881,12 +881,12 @@
-     option(druid,"smartBuffDruidPartyThorns","Party Thorns",-31,
-         "Requires Thorns. Include nearby party members (your own subgroup in a raid) in Thorns reminders and Smart Buff. Uncheck to remind and cast Thorns only on yourself.",403,155)
-     option(druid,"smartBuffDruidDebuff","Smart Debuff (Poison)",-65,
--            "Click a confirmed poison alert out of combat. In combat, target an ally, hold Alt and click Cleanse target. This manual button works even when Blizzard hides poisons. Set up before combat.",19,250)
-+            "Click a confirmed poison alert out of combat. In combat, click the spell icon to cleanse your friendly target. The name is a warning only. Hidden poisons show no name. Set up before combat.",19,250)
-     setupButton(druid,"- Size",65,291,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end)
-     setupButton(druid,"+ Size",65,361,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end)
-     poisonPreviewButton=setupButton(druid,"Preview / Move",120,431,-63,function()if AT.SetSmartDebuffPreview then AT.SetSmartDebuffPreview(not AT.IsSmartDebuffPreview());refreshPanel() end end,false,
-         "Drag the poison alert while moving, then click Done Moving. Leave combat to move or resize.")
--    makeText(druid,"GameFontHighlightSmall",-94,"Click the separate poison icon to cleanse, out of combat." )
-+    makeText(druid,"GameFontHighlightSmall",-94,"In combat the icon cleanses your friendly target." )
-     setupButton(druid,"Place Smart Buff macro",172,19,-119,placeSmartBuff)
-     setupButton(druid,"Smart Buff settings",145,205,-119,function()showClassPage(1)end,false,
-         "Open the shared Smart Buff options to turn on reminders and the macro.")
-diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
---- a/NQT/SmartBuff.lua
-+++ b/NQT/SmartBuff.lua
-@@ -1567,7 +1567,7 @@
-     f:SetScript("OnEnter",function(self)
-         if not GameTooltip then return end
-         GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Smart Debuff (Poison)")
--        GameTooltip:AddLine("Out of combat, click the alert. In combat, target a friendly unit and hold Alt to show the manual cleanse button.",1,1,1,true)
-+        GameTooltip:AddLine("Out of combat, click the alert. In combat, click the spell icon to cleanse your current living friendly target.",1,1,1,true)
-         GameTooltip:Show()
-     end)
-     f:SetScript("OnLeave",function(self)if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
-@@ -1846,7 +1846,7 @@
-     if poison.clicker and call(InCombatLockdown)==false then clearReminderClick(poison.clicker) end
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -2024,6 +2024,17 @@
+ local function samePixel(a,b)
+     return a==b or finite(a) and finite(b) and math.abs(a-b)<=1e-8
  end
- -- Never bind a combat click to the alert recipient. The secure driver uses
---- only a player-held modifier and their own current friendly target.
-+-- only a hardware click and the player's current living friendly target.
- function poison.manualTarget()
-     if call(InCombatLockdown)~=false then return end
-     local b=poison.manual
-@@ -1855,9 +1855,11 @@
-     local p=spell and safe(AT.db.smartDebuffPosition)
-     if type(p)=="table" and type(safe(p.x))=="number" and type(safe(p.y))=="number"
-         and math.abs(p.x)<10000 and math.abs(p.y)<10000 then x,y=p.x,p.y end
--    if spell then y=y-AT.GetSmartDebuffSize()/2-17 end
-+    local size=AT.GetSmartDebuffSize()
-+    local art=spell and (poison.cureIconAsset(spell.id) or spell.icon)
-+    if not poison.number(art) or art<=0 or art%1~=0 then spell=nil end
-     if b and poison.manualReady and spell and poison.manualReady==spell.name
--        and poison.manualX==x and poison.manualY==y then return end
-+        and poison.manualX==x and poison.manualY==y and poison.manualSize==size and poison.manualArt==art then return end
-     if not spell and not poison.driver and not poison.manualReady then return end
-     poison.manualReady=nil
-     if not b and spell and type(RegisterStateDriver)=="function" then
-@@ -1866,34 +1868,49 @@
++-- SimpleLine setters return nothing. Confirm changed body anchors before
++-- publishing the cache. Allow single-precision UI-unit roundoff only.
++function watchedSwitch.ink.endpoint(region,get,expected,host,x,y)
++    if not ordinary(get) then error("opaque line reader") end
++    if get==nil then return end -- legacy line adapters without readback
++    if type(get)~="function" then error("invalid line reader") end
++    local point,relative,u,v=get(region)
++    if not ordinary(point) or point~=expected or not ordinary(relative) or not rawequal(relative,host)
++        or not finite(u) or not finite(v) or math.abs(u-x)>1e-6*math.max(1,math.abs(x))
++        or math.abs(v-y)>1e-6*math.max(1,math.abs(y)) then error("line anchor not confirmed") end
++end
+ local function anchorStroke(region,x,y,u,v)
+     local ink=watchedSwitch.ink
+     local path=currentPath
+@@ -2035,15 +2046,19 @@
+         and region.nqtPixelEpoch==ink.pixelEpoch
+     if x~=region.nqtX or y~=region.nqtY then
+         if not same or not samePixel(x,region.nqtX) or not samePixel(y,region.nqtY) then
++            region.nqtX=nil -- a failed readback cannot validate the prior cached point
+             local result=region:SetStartPoint("CENTER",frame,x,y)
+             if not ordinary(result) or result==false then error("route start refused") end
++            if region.autoTrackGlow then ink.endpoint(region,region.GetStartPoint,"CENTER",frame,x,y) end
+             region.nqtX,region.nqtY=x,y
+         end
      end
-     if not b or not frameGetterMatches(b,"IsForbidden",false,false)
-         or not frameGetterMatches(b,"GetParent",UIParent,false) then return end
--    if not secureAttribute(b,"alt-type-cleanse",nil) or not secureCall(b.Hide,b) then return end
-+    if not secureCall(b.Hide,b) or not secureAttribute(b,"type-cleanse",nil)
-+        or not secureAttribute(b,"alt-type-cleanse",nil) then return end
-     if poison.driver then
-         if not secureCall(RegisterStateDriver,b,"visibility","hide") then return end
-         poison.driver=nil
+     if u~=region.nqtEndX or v~=region.nqtEndY then
+         if not same or not samePixel(u,region.nqtEndX) or not samePixel(v,region.nqtEndY) then
++            region.nqtEndX=nil
+             local result=region:SetEndPoint("CENTER",frame,u,v)
+             if not ordinary(result) or result==false then error("route end refused") end
++            if region.autoTrackGlow then ink.endpoint(region,region.GetEndPoint,"CENTER",frame,u,v) end
+             region.nqtEndX,region.nqtEndY=u,v
+         end
      end
-     if not spell then return end
--    if not secureCall(b.SetSize,b,138,24) or not secureCall(b.ClearAllPoints,b)
-+    if not secureCall(b.SetSize,b,size,size) or not secureCall(b.ClearAllPoints,b)
-         or not secureCall(b.SetPoint,b,"CENTER",UIParent,"CENTER",x,y)
--        or not secureCall(b.SetClampedToScreen,b,true) or not secureCall(b.SetFrameStrata,b,"HIGH")
-+        or not secureCall(b.SetClampedToScreen,b,true) or not secureCall(b.SetFrameStrata,b,"DIALOG")
-         or not secureCall(b.SetBackdrop,b,{bgFile="Interface/Buttons/WHITE8X8"})
-         or not secureCall(b.SetBackdropColor,b,.06,.13,.07,.96) then return end
--    if not poison.manualLabel then poison.manualLabel=call(b.CreateFontString,b,nil,"OVERLAY","GameFontNormal") end
-+    -- Secure icon stays at the preview position. The independent HIGH
-+    -- warning carries only the name and hint beside it. No aura-controlled
-+    -- action or combat-time change to the click frame.
-+    if not secureCall(b.SetNormalTexture,b,art) then return end
-+    local icon=call(b.GetNormalTexture,b)
-+    if not icon or not frameGetterMatches(icon,"IsForbidden",false,false)
-+        or not frameGetterMatches(icon,"GetParent",b,false)
-+        or call(icon.GetTexture,icon)~=art then return end
-+    if not poison.manualLabel and call(InCombatLockdown)==false then
-+        poison.manualLabel=call(b.CreateFontString,b,nil,"OVERLAY","GameFontNormal")
-+    end
-     local label=poison.manualLabel
-     if not label or call(InCombatLockdown)~=false or not frameGetterMatches(label,"IsForbidden",false,false)
-         or not frameGetterMatches(label,"GetParent",b,false) then return end
--    label:SetPoint("CENTER",b,"CENTER",0,0)
-+    label:SetPoint("BOTTOM",b,"TOP",0,3)
-     if call(InCombatLockdown)~=false then return end
--    label:SetText("Cleanse target")
--    if call(label.GetText,label)~="Cleanse target" or not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
-+    label:SetText("Friendly target")
-+    if call(label.GetText,label)~="Friendly target" or not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
-         or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit","target")
-+        or not secureAttribute(b,"helpbutton1","cleanse")
-+        or not secureAttribute(b,"spell-cleanse",spell.name)
-         or not secureAttribute(b,"alt-helpbutton1","cleanse")
-         or not secureAttribute(b,"alt-spell-cleanse",spell.name)
-         or not secureMouse(b,true) or not poison.enabled() or not poison.ownerPresent()
--        or not secureAttribute(b,"alt-type-cleanse","spell") then return end
-+        or not secureAttribute(b,"alt-type-cleanse","spell")
-+        or not secureAttribute(b,"type-cleanse","spell") then return end
-     poison.driver=true
--    if not secureCall(RegisterStateDriver,b,"visibility","[combat,mod:alt,@target,help,nodead] show; hide") then
--        secureAttribute(b,"alt-type-cleanse",nil);return
--    end
-+    if not secureCall(RegisterStateDriver,b,"visibility","[combat] show; hide") then
-+        secureAttribute(b,"type-cleanse",nil);secureAttribute(b,"alt-type-cleanse",nil);return
-+    end
-+    poison.manualSize,poison.manualArt=size,art
-     poison.manualReady,poison.manualX,poison.manualY=spell.name,x,y
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -644,6 +644,18 @@
+         end
+     end
  end
- 
-@@ -1920,7 +1937,7 @@
-             and poison.context(true) and ordinary(C_UnitAuras) and C_UnitAuras==provider
-             and poison.field(provider,"GetAuraDataByIndex")==get and ordinary(C_Secrets) and C_Secrets==secrets
-             and owner==AT.char and profile==AT.db and poison.enabled() then
--            local hint=poison.manualReady==spell.name and "Target ally + hold Alt" or "Cleanse manually"
-+            local hint=poison.manualReady==spell.name and "Target ally, then click" or "Cleanse manually"
-             poison.draw(who,spell,false,hint)
-             if not poison.context(true) or not ordinary(C_Secrets) or secrets~=C_Secrets
-                 or not ordinary(C_UnitAuras) or provider~=C_UnitAuras or poison.field(provider,"GetAuraDataByIndex")~=get
++-- SimpleLine setters return nothing. Confirm changed body anchors before
++-- publishing the cache. Allow single-precision UI-unit roundoff only.
++function stockChartInk.endpoint(region,key,expected,host,x,y)
++    local get=region[key]
++    if not clean(get) then error("opaque line reader") end
++    if get==nil then return end -- legacy line adapters without readback
++    if type(get)~="function" then error("invalid line reader") end
++    local point,relative,u,v=get(region)
++    if not clean(point) or point~=expected or not clean(relative) or not rawequal(relative,host)
++        or not finite(u) or not finite(v) or math.abs(u-x)>1e-6*math.max(1,math.abs(x))
++        or math.abs(v-y)>1e-6*math.max(1,math.abs(y)) then error("line anchor not confirmed") end
++end
+ function stockChartInk.movable(f,host)
+     if f.IsForbidden and call(f.IsForbidden,f)~=false then return false end
+     if f.CanBeAccessedInContext and call(f.CanBeAccessedInContext,f)~=true then return false end
+@@ -740,13 +752,17 @@
+     -- Existing lines usually retain all or most of their geometry. Avoid
+     -- resetting native anchor points every refresh just to redraw them.
+     if a~=region.nqtX or b~=region.nqtY then
++        region.nqtX=nil -- force a fresh write if a draft fails after native mutation
+         stockChartInk.write(glow,glow.SetStartPoint,"TOPLEFT",canvas,a,b)
+         stockChartInk.write(region,region.SetStartPoint,"TOPLEFT",canvas,a,b)
++        stockChartInk.endpoint(region,"GetStartPoint","TOPLEFT",canvas,a,b)
+         region.nqtX,region.nqtY=a,b
+     end
+     if c~=region.nqtEndX or d~=region.nqtEndY then
++        region.nqtEndX=nil
+         stockChartInk.write(glow,glow.SetEndPoint,"TOPLEFT",canvas,c,d)
+         stockChartInk.write(region,region.SetEndPoint,"TOPLEFT",canvas,c,d)
++        stockChartInk.endpoint(region,"GetEndPoint","TOPLEFT",canvas,c,d)
+         region.nqtEndX,region.nqtEndY=c,d
+     end
+     if not path and not region.nqtShown then
+@@ -5535,6 +5551,7 @@
+             pool.sliding=true
+             local ok=pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,x,y)
+             if ok and current() then ok=pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,x,y) end
++            if ok and current() then ok=pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",canvas,x,y) end
+             if ok and current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
+                 r.nqtX,r.nqtY=x,y
+             elseif current() then
