@@ -1,66 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1063,10 +1063,20 @@
-     -- A cursor is an artwork receipt, not a quest relationship. With
-     -- ordinary false, require a positively identified interactable object
-     -- and native active-quest evidence. Never infer loot from this path.
--    if not hasCursor and not (AT.db.gathererQuestObjects==true
--        and objectID(read(UnitGUID,unit)) and read(UnitIsInteractable,unit)==true) then return nil end
--    if AT.db.gathererQuestObjects==true and read(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),unit)==true then return "quest",blocked end
-+    if AT.db.gathererQuestObjects==true then
-+        if not hasCursor then
-+            local guid,ok=identityValue(UnitGUID,unit)
-+            if not ok or not objectID(guid) then return nil end
-+            local interactable,readable=identityValue(UnitIsInteractable,unit)
-+            if not readable then return nil end
-+            if interactable~=true then return nil,nil,nil,true end
-+        end
-+        local related,ok=identityValue(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),unit)
-+        if related==true then return "quest",blocked end
-+        if not hasCursor and not ok then return nil end
-+    end
-     if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked end
-+    return nil,nil,nil,not hasCursor
- end
- local function plateAccess(p,explicit)
-     if not ordinary(p) or type(p)~="table" and type(p)~="userdata" then return false end
-@@ -1768,7 +1778,7 @@
-     return has==false or has==true and read(skillField(secrets,"ShouldUnitIdentityBeSecret"),u)==false
-         and read(skillField(secrets,"ShouldUnitComparisonBeSecret"),SOFT,u)==false
- end
--local function current(r,full)
-+local function current(r,full,requireDirect)
-     if read(InCombatLockdown)~=r.combat or not enabled() or not inWorld or hasInputStyle(1)
-         or r.serial~=world.serial then return false end
-     -- Mouseover is a fallback, not an independent focus lease. Its plate
-@@ -1806,7 +1816,7 @@
-     if not r.direct then
-         if world.unitsOverflow or r.unitEpoch~=world.unitEpoch then return false end
-         local aliasPlate,aliasOK=inquiry(r.api,r.get,r.alias)
--        if not aliasOK or aliasPlate~=nil and aliasPlate~=r.plate then return false end
-+        if not aliasOK or (requireDirect or aliasPlate~=nil) and aliasPlate~=r.plate then return false end
-         if (r.addHint or r.coldAlias) and not pendingReadable(r.unit) then return false end
-         if (r.coldAlias or r.addHint) and r.nativeToken and r.nativeToken~=r.unit then return false end
-         local tg,tok=fingerprint(r.unit)
-@@ -2114,7 +2124,16 @@
-     local r,why=world.receipt
-     if not r or not current(r,true) then r,why=resolve() end
-     if not r then hide();world.stage=why;return end
--    local k=classify(r.unit)
-+    local k,_blocked,_cursor,noCursor=classify(r.unit)
-+    -- A swept ADD can outlive its cursor when the direct mapping warms.
-+    -- Keep the existing anchor and require both mappings around the probe.
-+    -- Only ordinary cursor absence qualifies, never a refused/opaque read.
-+    if noCursor and not r.direct and not r.coldAlias and r.alias==SOFT
-+        and r.guid and r.guid==r.tokenGUID and r.nativeToken==r.unit
-+        and current(r,true,true) then
-+        k=classify(SOFT)
-+        if k and not current(r,true,true) then k=nil end
-+    end
-     if not k or not eligibleKind(k) then hide();world.stage="not-eligible-category";return end
-     if not current(r,false) then hide();world.stage="native-owner-changed";return end
-     local m=world.activeRoot
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -68,67 +5,196 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2470
-+## Version: 1.5.2471
+-## Version: 1.5.2471
++## Version: 1.5.2472
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
 --- a/NQT/PartyProgress.lua
 +++ b/NQT/PartyProgress.lua
-@@ -2693,29 +2693,35 @@
-                 accepting[qid]=nil
-             end
+@@ -1508,7 +1508,7 @@
+     -- observed, ordinary baseline and already queued permitted messages
+     -- can survive a temporary restriction with the exact same party.
+     -- Do not read quest progress or originate messages while paused.
+-    local function pause()
++    local function pause(logEvent)
+         diagnostic.flow="paused"
+         local live=rosterIdentity()
+         if not partySession() or not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
+@@ -1553,6 +1553,25 @@
          end
-+        -- A scoped update for another quest can reopen chat before the
-+        -- same-party roster event. Only revisit exact interrupted IDs;
-+        -- the incoming scope still owns its own normal observation.
-+        if type(resumed)=="table" and (event=="GROUP_ROSTER_UPDATE"
-+            or event=="QUEST_LOG_CRITERIA_UPDATE" or event=="QUEST_DATA_LOAD_RESULT") then
-+            local live=rosterIdentity()
-+            if type(live)=="string" and live==rosterKey and resumed.proof==sessionProof then
-+                local now=call(GetTime)
-+                if number(now) and now>=resumed.at and now-resumed.at<=120 then
-+                    for qid,state in pairs(resumed.ids) do
-+                        if not active or paused or live~=rosterKey or not sameProof(resumed.proof)
-+                            or rosterIdentity()~=live or not partyChat() then return end
-+                        local function current()
-+                            return active and not paused and live==rosterKey and resumed.proof==sessionProof
-+                                and sameProof(resumed.proof) and rosterIdentity()==live and partyChat()
-+                                and eq(call(Q.IsOnQuest,qid),true) and prior[qid]==state
-+                                and not departed[qid] and not accepting[qid]
-+                        end
-+                        if (event=="GROUP_ROSTER_UPDATE" or not eq(qid,a))
-+                            and prior[qid]==state and not state.completed and not departed[qid] and not accepting[qid]
-+                            and observe(qid,true,nil,true,nil,nil,current)==false then return end
+         if live~=rosterKey then reset();return end
+         paused=paused or true
++        -- A player log notification has no quest ID. Preserve the same
++        -- bounded prior witnesses once if chat closes before its scan.
++        -- No quest API reads here. Resume validates each held ID again.
++        if (logEvent==true or scanPending and scanPending.playerLog)
++            and (paused==true or not paused.playerLog) and sameProof(sessionProof) then
++            local now=call(GetTime)
++            if number(now) and paused then
++                if paused==true then paused={at=now,proof=sessionProof,ids={},count=0} end
++                paused.playerLog=true
++                for qid,state in pairs(prior) do
++                    if paused.count>=32 then break end
++                    if not paused.ids[qid] and not state.completed and not state.inertProof
++                        and not accepting[qid] and not departed[qid] and next(state.rows or {}) then
++                        paused.ids[qid]=state
++                        paused.count=paused.count+1
 +                    end
 +                end
 +            end
-+            if not active or paused or live~=rosterKey or not partyChat() or rosterIdentity()~=live then return end
 +        end
-         if event=="GROUP_ROSTER_UPDATE" then
-             local live=rosterIdentity()
-             if type(live)=="string" and live==rosterKey then
--                -- Regen can precede chat permission. A same-party roster
--                -- update may be the first open event and normally skips
--                -- the log. Consume the interrupted wakes exactly once.
--                if type(resumed)=="table" and resumed.proof==sessionProof then
--                    local now=call(GetTime)
--                    if number(now) and now>=resumed.at and now-resumed.at<=120 then
--                        for qid,state in pairs(resumed.ids) do
--                            if not active or paused or live~=rosterKey or not sameProof(resumed.proof)
--                                or rosterIdentity()~=live or not partyChat() then return end
--                            local function current()
--                                return active and not paused and live==rosterKey and resumed.proof==sessionProof
--                                    and sameProof(resumed.proof) and rosterIdentity()==live and partyChat()
--                                    and eq(call(Q.IsOnQuest,qid),true) and prior[qid]==state
--                                    and not departed[qid] and not accepting[qid]
--                            end
--                            if prior[qid]==state and not state.completed and not departed[qid] and not accepting[qid]
--                                and observe(qid,true,nil,true,nil,nil,current)==false then return end
--                        end
--                    end
--                end
-                 if queue[1] then sendNext() end
-                 return
-             end
+         scanPending,scanFallbackAt=nil,nil
+         for qid,ticket in pairs(accepting) do
+             local state=prior[qid]
+@@ -2587,7 +2606,7 @@
+         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
+         if type(partyChat())~="function" then
+             if event=="PLAYER_ENTERING_WORLD" then reset();return end
+-            pause()
++            pause(event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED")
+             if unknownPause then
+                 if event=="GROUP_ROSTER_UPDATE" then reset();return end
+                 local qid=event=="QUEST_ACCEPTED" and (id(b) and b or a) or a
+@@ -2858,7 +2877,9 @@
+             sendNext()
+         end
+         local logWake=event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" or event=="BAG_UPDATE_DELAYED"
++        local playerLog=event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED"
+         if scanPending then
++            if playerLog then scanPending.playerLog=true end
+             if logWake then scanPending.logWake=true end
+             -- An exact criteria-only wake must not authorize unrelated
+             -- progress. A normal own log update can promote it to the
+@@ -2883,6 +2904,7 @@
+         end
+         local ticket=announcementTicket(.2)
+         ticket.logWake=logWake
++        ticket.playerLog=playerLog
+         if event=="QUEST_LOG_CRITERIA_UPDATE" then ticket.criteria={[a]=true};ticket.criteriaCount=1 end
+         local function scan()
+             if not ticket.criteria then activeQuestScan(true,ticket.logWake);return end
+@@ -2898,7 +2920,7 @@
+             if type(partyChat())=="function" then
+                 if rosterIdentity()~=rosterKey then reset();return end
+                 scan()
+-            else pause() end
++            else pause(ticket.playerLog) end
+         end) and scanPending==ticket then
+             scanPending=nil
+             -- Rejected/inline registration cannot strand the current
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -4769,10 +4769,33 @@
+     if call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows then watchedSwitch.diag.targetNative("ordinary-empty");return "gap" end
+ end
+ 
++-- A town micro chart can stay active throughout a local dry replan.
++-- Require its own live coordinates to agree with the zone origin. The
++-- ordinary body, floor, marker and provider proofs still run in current.
++function watchedSwitch.ink.outdoorChild(d)
++    local raw,origin,m=d.rawPlayerChart,d.origin,C_Map
++    if not (finite(raw) and raw~=origin.map and frac(origin.x,origin.y)
++        and call(AT.GetOutdoorMicroRouteParent,raw)==origin.map
++        and call(m.GetBestMapForUnit,"player")==raw) then return false end
++    local pos=call(m.GetPlayerMapPosition,raw,"player")
++    if not ordinary(pos) or not pos then return false end
++    local u,v=call(pos.GetXY,pos)
++    if not frac(u,v) or u==0 and v==0 then return false end
++    local world,pt=call(m.GetWorldPosFromMapPos,raw,call(CreateVector2D,u,v))
++    if not finite(world) or not ordinary(pt) or not pt then return false end
++    local zone,uv=call(m.GetMapPosFromWorldPos,world,pt,origin.map)
++    if not finite(zone) or zone~=origin.map or not ordinary(uv) or not uv then return false end
++    local x,y=call(uv.GetXY,uv)
++    return frac(x,y) and math.abs(x-origin.x)<=1e-6 and math.abs(y-origin.y)<=1e-6
++        and C_Map==m and call(m.GetBestMapForUnit,"player")==raw
++end
++
+ function watchedSwitch.ink.capture(p,d)
+     local m=C_Map
+     if not (p and d and d.path and d.minimapProjection and m and d.origin
+-        and (d.rawPlayerChart==d.origin.map or d.blankChart and d.rawPlayerChart==nil)
++        and (d.rawPlayerChart==d.origin.map or d.blankChart and d.rawPlayerChart==nil
++            or d.path.current71542Graph==true and not d.path.caveLayered and d.selected
++                and d.selected.map==d.origin.map and watchedSwitch.ink.outdoorChild(d))
+         and (d.path.current71542Graph==true or d.path.caveLayered==true)
+         and not (d.metricWitness or d.coldGround or d.recoveredOrigin or d.bodyX or d.caveStaging
+             or d.path.sw71542 or d.path.explicit71427 or d.path.signedAlternative or d.path.gromgolApproach
+@@ -4799,6 +4822,7 @@
+         x=x,y=y,z=z,world=w}
+     local t=p.atomicInk
+     t.chartHit=m.GetMapInfoAtPosition
++    t.micro=finite(d.rawPlayerChart) and d.rawPlayerChart~=p.map and d.rawPlayerChart or nil
+     t.facing=GetPlayerFacing
+     t.rotationGetter=C_CVar and C_CVar.GetCVarBool or GetCVarBool
+     t.rotationIgnored=C_Minimap and C_Minimap.IsRotateMinimapIgnored
+@@ -4959,6 +4983,10 @@
+         return true
+     end
+     local function currentChart()
++        if t.micro then
++            return d.rawPlayerChart==t.micro and not (chartGap or d.blankXY or d.markerGap or d.ownerGap)
++                and watchedSwitch.ink.outdoorChild(d)
++        end
+         if not chartGap then return call(t.best,"player")==p.map end
+         local ok,raw=pcall(t.best,"player")
+         local at=call(GetTime)
+@@ -4968,7 +4996,7 @@
+             and rawequal(t.maps.GetMapInfoAtPosition,t.chartHit)
+     end
+     if not (t and path and goal and d and d.origin and d.quest==t.quest
+-        and (d.rawPlayerChart==p.map or chartGap and d.rawPlayerChart==nil)
++        and (d.rawPlayerChart==p.map or chartGap and d.rawPlayerChart==nil or t.micro and t.micro==d.rawPlayerChart)
+         and d.origin.map==p.map and old.quest==t.quest and selectionSource==t.source
+         and not (scopeGuide or scopeTurnIn or d.metricWitness or d.coldGround or d.recoveredOrigin or d.bodyX or d.caveStaging)
+         and (ordinary(d.selected) and (d.selected==nil or type(d.selected)=="table"
+@@ -5354,7 +5382,7 @@
+         and C_Map==t.maps and UnitPosition==t.body and t.maps.GetBestMapForUnit==t.best
+         and t.maps.GetPlayerMapPosition==t.position and t.maps.GetMapInfoAtPosition==t.chartHit) then return end
+     local ok,raw=pcall(t.best,"player")
+-    if not ok or not ordinary(raw) or raw~=nil and (not (ownerOnly or committed) or raw~=p.map) then return end
++    if not ok or not ordinary(raw) or raw~=nil and (not (ownerOnly or committed) or raw~=p.map and not (committed and t.micro==raw)) then return end
+     local chartGap=raw==nil
+     if chartGap and not (finite(t.chartAt) and now>=t.chartAt) then return end
+     local readable,pos=pcall(t.position,p.map,"player")
+@@ -7362,8 +7390,12 @@
+             -- overwriting the last committed snapshot with a pending job.
+             if d.displayOnly and oldPaint==atomic.committed
+                 and atomic.dryCommittedPaint(oldPaint,quest,false,false) then return end
+-            d.path,d.selected=oldPaint.snapshot.path,oldPaint.snapshot.selected
+-            if ink and ink.displayLease then d.displayLease=ink.displayLease end
++            -- If the committed child proof failed, leave this unresolved.
++            -- Never promote display-only town ink to a measured route.
++            if not (ink and ink.micro and d.displayOnly) then
++                d.path,d.selected=oldPaint.snapshot.path,oldPaint.snapshot.selected
++                if ink and ink.displayLease then d.displayLease=ink.displayLease end
++            end
+         else
+             d.atomicPending,d.markerGap=nil,nil
+             -- The ordinary marker-only admission is tried first. A
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -4255,7 +4255,7 @@
+         if kind=="waypoint" then
+             local target,owner,raw=call(AT.GetSelectedUserWaypoint)
+             if not (owner==nil and (raw==targetMap or not remote and raw==id) and sameTravelPoint(target,goal)
+-                and call(AT.DoesPublishedWaypointMatch,path,owner,raw)==true) then return false end
++                and stockChartInk.pinMatch(snapshot,owner,raw)==true) then return false end
+         elseif guideWitness then
+             local q,m,x,y=call(AT.GetLevelGuideRoutePoint)
+             if q~=quest or m~=zone or x~=goal.x or y~=goal.y or call(guideWitness)~=true then return false end
+@@ -4287,7 +4287,10 @@
+         -- still projects only vertices belonging to the player's zone.
+         return {project=onChild,current=current,host=host,localOnly=true}
+     elseif AT.CheckPublishedDryWalk then
+-        if call(AT.CheckPublishedDryWalk,path,quest,origin)~=true then return end
++        local published=call(AT.CheckPublishedDryWalk,path,quest,origin)
++        if not clean(published) or published~=true and not (published==false and type(snapshot.metricWitness)=="function"
++            and lines and not lines.revoked and lines.walkPath==path and lines.canvasHost==host
++            and call(snapshot.metricWitness)==true and call(AT.IsCommittedWalkPaintCurrent,path)==true) then return end
+     else
+         local api=call(AT.GetBundledWalkingAPI,origin,false)
+         if not (api and path.navVersion and call(api.NavVersion)==path.navVersion) then return end
