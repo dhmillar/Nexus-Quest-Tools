@@ -259,7 +259,9 @@ local function sharedRosterScope(roster,channel)
         remote,nativeDone,waitingForNativeReset,cache,pending={},{},{},{},{}
         localPublishedHeld=nil
         queuedRefresh,refreshDirty=nil,nil;refreshQuestIDs,refreshDelay={},0
-        sharedScope=valid and {signature=signature,owner=owner,profile=profile} or nil
+        local connected={}
+        for _,guid in ipairs(keys) do connected[guid]=true end
+        sharedScope=valid and {signature=signature,owner=owner,profile=profile,channel=channel,connected=connected,online=#keys} or nil
     end
     return channel and valid and signature or nil
 end
@@ -487,16 +489,25 @@ local function localScopeCurrent(scope,channel)
         or not rawequal(AT.char,scope.owner) or not rawequal(AT.db,scope.profile) or groupChannel()~=channel then return false end
     local count=call(GetNumSubgroupMembers)
     if not number(count) or count<1 or count>4 or count%1~=0 then return false end
-    local roster=partyRoster()
-    if #roster~=count then return false end
-    local keys,seen={},{}
-    for _,m in ipairs(roster) do
-        if seen[m.guid] or not (m.connected or m.offline) then return false end
-        seen[m.guid]=true
-        if m.connected then keys[#keys+1]=m.guid end
+    -- This validation runs twice per published quest. Verify the same
+    -- live fields without constructing four full peer records per check.
+    if not AT.IsQuestPartyProgressActive() or not eq(call(GetNumSubgroupMembers),count) then return false end
+    local first,second,third
+    local online=0
+    for i=1,count do
+        local unit="party"..i
+        local guid=call(UnitGUID,unit)
+        local name=call(GetUnitName,unit,true)
+        if not is(name,"string") then name=call(UnitName,unit) end
+        if not is(guid,"string") or guid=="" or not is(name,"string") or name=="" or guid==first or guid==second or guid==third then return false end
+        if i==1 then first=guid elseif i==2 then second=guid elseif i==3 then third=guid end
+        local connected=call(UnitIsConnected,unit)
+        if eq(connected,true) then
+            if not scope.connected[guid] then return false end
+            online=online+1
+        elseif not eq(connected,false) then return false end
     end
-    table.sort(keys)
-    return scope==sharedScope and groupChannel()==channel and scope.signature==channel.."|"..table.concat(keys,"|")
+    return scope==sharedScope and groupChannel()==channel and online==scope.online and scope.channel==channel
         and ordinary(AT.char) and ordinary(AT.db) and rawequal(AT.char,scope.owner) and rawequal(AT.db,scope.profile)
 end
 local function scanLocal(specificQuest,requiredScope,requiredChannel)
@@ -769,10 +780,40 @@ local function queueLocalBagOrPlayerScan()
     end) and queuedBagScan==ticket then local now=call(GetTime);ticket.expires=number(now) and now+.2 or nil end
 end
 
+-- First ordinary census is synchronous. Repeated generic invalidations in
+-- the same frame get one trailing read of current data, never a saved payload.
+-- Addressed watch, acceptance, removal and completion events remain immediate.
+local lastCensus,queuedCensus
+local function census(force)
+    if not syncCanChat then return end
+    local now=call(GetTime)
+    local scope,channel=sharedScope,groupChannel()
+    local q=C_QuestLog
+    if not force and number(now) and scope and channel and is(q,"table") and lastCensus
+        and lastCensus.at==now and lastCensus.scope==scope and lastCensus.channel==channel
+        and rawequal(lastCensus.q,q) and ordinary(AT.char) and ordinary(AT.db)
+        and rawequal(scope.owner,AT.char) and rawequal(scope.profile,AT.db) then
+        if queuedCensus==lastCensus then return end
+        local ticket=lastCensus
+        queuedCensus=ticket
+        if armAfter(0,function()
+            if queuedCensus~=ticket then return end
+            queuedCensus=nil
+            if ticket~=lastCensus or not syncRunning or not activeSync()
+                or scope~=sharedScope or not ordinary(C_QuestLog) or not rawequal(q,C_QuestLog) then return end
+            ticket.at=call(GetTime)
+            scanLocal(nil,scope,channel)
+        end) then return end
+    end
+    queuedCensus=nil
+    lastCensus=number(now) and scope and channel and is(q,"table") and {at=now,scope=scope,channel=channel,q=q} or nil
+    scanLocal()
+end
+
 local function onSyncEvent(_,event,a,b,c,d)
     if event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" then
         if event=="PLAYER_ENTERING_WORLD" then localWatchDirty={};localPublishedHeld=nil end
-        AT.RefreshQuestPartySync(true)
+        AT.RefreshQuestPartySync(true,event=="PLAYER_ENTERING_WORLD")
         return
     end
     if not syncRunning then if syncSubscriptions then syncSubscriptions(false) end;return end
@@ -808,6 +849,8 @@ local function onSyncEvent(_,event,a,b,c,d)
                 if activeSync() then scanLocal() end
             end) and queuedCompleteScan==ticket then local now=call(GetTime);ticket.expires=number(now) and now+.2 or nil end
         end
+    elseif event=="QUEST_LOG_UPDATE" then
+        census(false)
     elseif event=="BAG_UPDATE_DELAYED" or event=="QUEST_WATCH_LIST_CHANGED" then
         if event=="QUEST_WATCH_LIST_CHANGED" then localWatchDirty={} end
         queueLocalBagOrPlayerScan()
@@ -853,7 +896,7 @@ syncSubscriptions=function(force)
     syncEvents(syncWorkEvents,syncRunning==true and syncCanChat==true)
 end
 
-function AT.RefreshQuestPartySync(rosterEvent)
+function AT.RefreshQuestPartySync(rosterEvent,entering)
     local controls=progressEnabled()
     if not syncFrame then
         -- Native reports still work if addon chat is missing or denied.
@@ -874,7 +917,7 @@ function AT.RefreshQuestPartySync(rosterEvent)
         end
     end
     syncSubscriptions(true)
-    if running and rosterEvent then rosterChanged();scanLocal() end
+    if running and rosterEvent then rosterChanged();census(entering~=false) end
 end
 
 function AT.InitQuestPartySync()
@@ -904,6 +947,7 @@ local function clear(store)
     for key in pairs(store) do store[key]=nil end
 end
 function AT.ClearRankQuestPartyProgress()
+    lastCensus,queuedCensus=nil,nil
     clear(cache);clear(pending);clear(remote);clear(outbound);clear(departed)
     clear(nativeDone);clear(waitingForNativeReset)
     sentFor=nil;sharedScope=nil;localWatchState,localWatchDirty=nil,nil;localPublishedHeld=nil

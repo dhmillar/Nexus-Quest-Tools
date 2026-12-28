@@ -426,12 +426,14 @@ function poison.enabled()
     return ordinary(AT.db) and type(AT.db)=="table" and AT.db.enabled~=false
         and AT.db.smartBuffDruidDebuff==true and shortClass()=="DRUID"
 end
+function poison.readField(t,k) return t[k] end
 function poison.field(t,k)
     if ordinary(t) and type(t)=="table" then
-        local ok,v=pcall(function()return t[k] end)
+        local ok,v=pcall(poison.readField,t,k)
         if ok then return safe(v) end
     end
 end
+poison.restrictionKinds={"Combat","Encounter","ChallengeMode","PvPMatch","Map"}
 local function restrictionsClear(allowMap,readCombat)
     local restricted=C_RestrictedActions
     local get=poison.field(restricted,"GetAddOnRestrictionState")
@@ -439,7 +441,7 @@ local function restrictionsClear(allowMap,readCombat)
     local states=poison.field(Enum,"AddOnRestrictionType")
     if type(get)~="function" or type(inactive)~="number" then return false end
     local map=false
-    for _,key in ipairs({"Combat","Encounter","ChallengeMode","PvPMatch","Map"}) do
+    for _,key in ipairs(poison.restrictionKinds) do
         local kind=poison.field(states,key)
         if type(kind)~="number" then return false end
         local value=call(get,kind)
@@ -906,7 +908,7 @@ end
 -- Secure setup is legal only with a positive ordinary unlocked observation.
 -- A refused native call cannot be treated as an armed clickable action.
 local function frameGetterMatches(frame,key,expected,optional)
-    local known,method=pcall(function()return frame[key]end)
+    local known,method=pcall(poison.readField,frame,key)
     if not known or not ordinary(method) then return false end
     if method==nil then return optional==true end
     if type(method)~="function" then return false end
@@ -1274,7 +1276,7 @@ end
 -- opaque or denied getter never authorizes a visual or secure write.
 function poison.visualMember(obj,key)
     if not ordinary(obj) or (type(obj)~="table" and type(obj)~="userdata") then return false end
-    local ok,fn=pcall(function()return obj[key] end)
+    local ok,fn=pcall(poison.readField,obj,key)
     return ok and ordinary(fn),fn
 end
 function poison.visualRead(obj,key)
@@ -1897,7 +1899,7 @@ end
 
 -- Public information only. This cannot authorize a cast, determine range,
 -- claim cooldown readiness or change any secure frame.
-function poison.combatWarning(owner,profile)
+function poison.combatWarning(owner,profile,changedUnit)
     poison.preview=nil
     if not poison.context(true) then retireDebuff();return end
     local spell=poison.spell()
@@ -1908,9 +1910,12 @@ function poison.combatWarning(owner,profile)
     local provider=C_UnitAuras
     local get=poison.field(provider,"GetAuraDataByIndex")
     local secrets=C_Secrets
-    for i=0,n do
-        local unit=i==0 and "player" or (raid and "raid" or "party")..i
-        local who=poison.recipient(unit,true)
+    -- A change on the current recipient can be checked without probing
+    -- every other group member. Never trust cached aura or identity data.
+    local first=changedUnit and poison.lastNotice and poison.lastNotice.unit==changedUnit and changedUnit
+    for i=first and -1 or 0,n do
+        local unit=i==-1 and first or i==0 and "player" or (raid and "raid" or "party")..i
+        local who=(i==-1 or unit~=first) and poison.recipient(unit,true)
         if who and poison.aura(unit,true,true) and poison.same(who,poison.recipient(unit,true))
             and poison.context(true) and ordinary(C_UnitAuras) and C_UnitAuras==provider
             and poison.field(provider,"GetAuraDataByIndex")==get and ordinary(C_Secrets) and C_Secrets==secrets
@@ -1928,7 +1933,7 @@ function poison.combatWarning(owner,profile)
     retireDebuff()
 end
 
-local function refreshDebuffAction()
+local function refreshDebuffAction(changedUnit)
     if call(InCombatLockdown)==false then pcall(poison.manualTarget) end
     if not poison.ownerPresent() or not poison.enabled() then
         poison.preview=nil;poison.owner=nil;poison.profile=nil
@@ -1942,7 +1947,7 @@ local function refreshDebuffAction()
         if poison.frame and call(InCombatLockdown)==false then poison.position(poison.frame);poison.frame.size=nil end
         retireDebuff()
     end
-    if call(InCombatLockdown)==true then return poison.combatWarning(owner,profile) end
+    if call(InCombatLockdown)==true then return poison.combatWarning(owner,profile,changedUnit) end
     if call(InCombatLockdown)~=false then retireDebuff();return end
     local action,notice=poison.plan()
     if owner~=AT.char or profile~=AT.db or not poison.enabled() then retireDebuff();return end
@@ -1967,11 +1972,11 @@ refreshBuffOnly=function()
     publication.busy=nil;publication.pending=nil
     if not ok or pending then retireBuffAction() end
 end
-local function refreshPoisonOnly()
+local function refreshPoisonOnly(changedUnit)
     if publication.busy then return end
     if poison.refreshing then poison.pending=true;return end
     poison.refreshing=true;poison.pending=nil
-    local ready=pcall(refreshDebuffAction)
+    local ready=pcall(refreshDebuffAction,changedUnit)
     if ready and poison.pending then poison.pending=nil;ready=pcall(refreshDebuffAction) end
     local again=poison.pending
     poison.refreshing=nil;poison.pending=nil
@@ -2166,7 +2171,13 @@ function AT.InitSmartBuff()
     if call(InCombatLockdown)==true and (event=="UNIT_POWER_UPDATE" or event=="SPELL_UPDATE_COOLDOWN" or event=="SPELL_UPDATE_USABLE") then return end
             if event=="UNIT_POWER_UPDATE" and unit~="player" then return end
             if event=="ADDON_RESTRICTION_STATE_CHANGED" then poison.interruptAlert() end
-            if event=="PLAYER_REGEN_DISABLED" or event=="UNIT_CONNECTION" or event=="UNIT_AURA" and (poison.clicker and poison.clicker.bound and poison.clicker.bound.unit==unit or poison.lastNotice and poison.lastNotice.unit==unit) then
+            if event=="UNIT_AURA" and call(InCombatLockdown)==true then
+                if poison.lastNotice and poison.lastNotice.unit==unit then
+                    refreshPoisonOnly(unit)
+                    -- The existing shared queue still updates helpful reminders
+                    -- and priority. A burst must not run the whole planner per hit.
+                end
+            elseif event=="PLAYER_REGEN_DISABLED" or event=="UNIT_CONNECTION" or event=="UNIT_AURA" and (poison.clicker and poison.clicker.bound and poison.clicker.bound.unit==unit or poison.lastNotice and poison.lastNotice.unit==unit) then
                 AT.RefreshSmartBuff();return
             end
         end
