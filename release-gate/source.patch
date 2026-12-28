@@ -1,73 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1443,6 +1443,46 @@
-     if ownVisualWritable(fallback) then ownedWrite(fallback,"Hide") end
- end
- local sampleDrafts=setmetatable({},{__mode="k"})
-+-- SetTexture confirms assignment, not completion of the native load.
-+-- Keep one file-independent outline under the same owner/scale while
-+-- the core is pending. The existing marker and preview updates retire it.
-+local function loadingArt(f,key)
-+    if f.renderer=="native-lines" then return true end
-+    local t=f.core
-+    if not ownedObject(t) or not ownVisualWritable(t) or method(t,"GetParent")~=f then return false end
-+    local ok,get=pcall(function()return t.IsObjectLoaded end)
-+    if not ok or not ordinary(get) then return false end
-+    if get==nil then return f.loadingGroup==nil end -- older adapter, still requires atlas identity
-+    if type(get)~="function" then return false end
-+    local ready=read(get,t)
-+    local group=f.loadingGroup
-+    if ready==true then
-+        if not group then return true end
-+        if not ownVisualWritable(group) or method(group,"GetParent")~=f then return false end
-+        if method(group,"IsShown")==false then return true end
-+        return ownedWrite(group,"Hide") and method(group,"IsShown")==false
-+    end
-+    if ready~=false or not lineCapable(f) then return false end
-+    local r,g,b=AT.GetGathererColor(key)
-+    if not f.loadingReady then
-+        group=lineGroup(f,"loadingGroup")
-+        if not group then return false end
-+        local points=lineVertices[key]
-+        local lines=f.loadingLines or {}
-+        f.loadingLines=lines
-+        for i=1,#points-1 do
-+            if not lineStroke(group,lines,i,"OVERLAY",points[i],points[i+1],3) then return false end
-+        end
-+        f.loadingReady=true
-+    end
-+    if not ownVisualWritable(group) or method(group,"GetParent")~=f then return false end
-+    if f.loadingR~=r or f.loadingG~=g or f.loadingB~=b then
-+        if not lineColor(f.loadingLines,r,g,b,1) then return false end
-+        f.loadingR,f.loadingG,f.loadingB=r,g,b
-+    end
-+    if method(group,"IsShown")==false and not ownedWrite(group,"Show") then return false end
-+    return method(group,"IsShown")==true
-+end
- local function makeArt(owner,key)
-     if not ownedObject(owner) then return nil end
-     local drafts=sampleDrafts[owner]
-@@ -1516,6 +1556,7 @@
-     -- Representative node, centered below the nameplate by the default offset.
-     if anchorIs(f,"CENTER",livePreview,"CENTER",0,-24+y)~=true
-         and not anchor(f,"CENTER",livePreview,"CENTER",0,-24+y) then failed(f);return end
-+    if not loadingArt(f,key) then failed(f);return end
-     livePreview.layoutRetry=nil
-     livePreview.key,livePreview.markerSize=key,size
-     pulseGlow(f,t or 0)
-@@ -1906,6 +1947,11 @@
-     -- Frame; that Frame supplies the actual positive inherited opacity.
-     local effective=method(art,"GetEffectiveAlpha")
-     if method(core,"GetParent")~=art or type(effective)~="number" or effective<=0 then return false end
-+    if not loadingArt(art,key) then return false end
-+    if art.loadingGroup and method(art.loadingGroup,"IsShown")==true then
-+        local opacity=method(art.loadingGroup,"GetEffectiveAlpha")
-+        if type(opacity)~="number" or opacity<=0 or method(art.loadingGroup,"IsVisible")~=true then return false end
-+    end
-     if art.renderer=="native-lines" then
-         local lineAlpha=method(core,"GetEffectiveAlpha")
-         if type(lineAlpha)~="number" or lineAlpha<=0 then return false end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -75,8 +5,228 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2449
-+## Version: 1.5.2450
+-## Version: 1.5.2450
++## Version: 1.5.2451
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -1594,6 +1594,27 @@
+         return number(now) and number(proof.at) and now>=proof.at and now-proof.at<=maxAge
+             and rawequal(proof.settings,AT.db) and rawequal(proof.character,AT.char)
+     end
++    -- Under pressure only the last pending objective slot changes.
++    -- Keep one count and one short example per quest, so removal or a
++    -- new acceptance can revoke just that quest before the send.
++    local function burstMessage(entry)
++        local ids,total={},0
++        for qid,part in pairs(entry.parts) do
++            ids[#ids+1]=qid
++            total=total+part.count
++        end
++        if total==0 then return end
++        table.sort(ids)
++        local text=entry.mark.." "..total..(total==1 and " objective complete" or " objectives complete")
++        for i,qid in ipairs(ids) do
++            local part=entry.parts[qid]
++            local label=#ids<=3 and (": "..part.label) or ""
++            local nextText=text..(i==1 and " - " or "; ").."["..part.title.."] x"..part.count..label
++            if #nextText>220 then return text.." + "..(#ids-i+1).." more quests" end
++            text=nextText
++        end
++        return text
++    end
+     local function sendNext()
+         if not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
+         if announcementExpired(sendPending) then sendPending=nil end
+@@ -1647,7 +1668,10 @@
+         if finalSend~=send or finalChannel~=channel then pause();return end
+         if rosterIdentity()~=rosterKey then reset();return end
+         if not outgoingOpen() then pause();return end
+-        if queue[1]~=entry or not message then return end
++        -- Format after all potentially reentrant native permission reads.
++        if queue[1]~=entry then return end
++        if entry.parts then message=burstMessage(entry) end
++        if not message then return end
+         if not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
+         table.remove(queue,1)
+         diagnostic.attempts=diagnostic.attempts+1;diagnostic.lastChannel=channel;diagnostic.flow="native call attempted"
+@@ -1677,11 +1701,17 @@
+     end
+     -- A rate-limited message belongs to one acceptance of one quest.
+     -- Keep the current send window and the order of all other quests.
+-    local function retireQuest(qid)
++    local function retireQuest(qid,rowsOnly)
+         clearObjectiveRetry(qid)
+         for i=#queue,1,-1 do
+             local entry=queue[i]
+-            if entry.qid==qid then
++            if entry.parts then
++                if entry.parts[qid] then
++                    entry.parts[qid]=nil
++                    entry.partCount=entry.partCount-1
++                end
++                if not next(entry.parts) then table.remove(queue,i) end
++            elseif entry.qid==qid and not (rowsOnly and entry.whole) then
+                 table.remove(queue,i)
+                 -- Removal can precede a real turn-in. The unsent ready
+                 -- notice must not suppress that subsequent event.
+@@ -1723,8 +1753,8 @@
+             diagnostic.whole=diagnostic.whole+1;diagnostic.flow="queued"
+         end
+     end
+-    local function announceCompletion(qid,state,detail,whole)
+-        queue[#queue+1]={qid=qid,whole=whole,message=completionMessage(qid,state,detail)}
++    local function announceCompletion(qid,state,detail,whole,example)
++        queue[#queue+1]={qid=qid,whole=whole,message=completionMessage(qid,state,detail),example=example}
+         if whole then diagnostic.whole=diagnostic.whole+1 else diagnostic.objectives=diagnostic.objectives+1 end
+         diagnostic.flow="queued"
+     end
+@@ -1747,10 +1777,38 @@
+             or field(row,"questID")==qid and (eq(state,false) or eq(state,0)) then return false end
+     end
+     local function objectiveCompleteMessage(qid,state,kind,total,label)
+-        if #queue>=12 then return end
+         if not label then return end
++        if #queue>=12 then
++            for i=#queue,1,-1 do
++                local entry=queue[i]
++                if not entry.whole then
++                    if not entry.parts then
++                        local old=prior[entry.qid]
++                        entry.mark=entry.message:match("^{rt%d}") or "{rt8}"
++                        entry.parts={[entry.qid]={count=1,title=clip(old and old.title or ("Quest #"..entry.qid),29),
++                            label=clip(entry.example,29)}}
++                        entry.partCount=1
++                        entry.qid,entry.message,entry.example=nil,nil,nil
++                    end
++                    local part=entry.parts[qid]
++                    if not part then
++                        -- Match the 512-entry active log scan ceiling even under malformed event floods.
++                        if entry.partCount>=512 then return end
++                        entry.partCount=entry.partCount+1
++                        part={count=0,title=clip(state.title or ("Quest #"..qid),29),label=clip(label,29)}
++                        entry.parts[qid]=part
++                    end
++                    part.count=part.count+1
++                    diagnostic.objectives=diagnostic.objectives+1;diagnostic.flow="queued"
++                    return
++                end
++            end
++            -- A queue consisting solely of independent Ready/paid notices
++            -- has no objective slot yet. Never replace a turn-in receipt.
++        end
++        local example=label
+         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
+-        announceCompletion(qid,state,clip(label,138).." (complete)")
++        announceCompletion(qid,state,clip(label,138).." (complete)",nil,example)
+     end
+     -- Ready and objective credit can arrive in the same scan. Include
+     -- every proven last-row transition, folding Ready into the last notice.
+@@ -2220,6 +2278,10 @@
+                 if eq(held,true) then
+                     if observe(qid,allow)==false then return end
+                 elseif not departed[qid] then
++                    -- A full log publication may precede QUEST_REMOVED.
++                    -- Withdraw this quest's pending rows only on an explicit
++                    -- negative held result. Preserve independent paid/Ready.
++                    if eq(held,false) then retireQuest(qid,true) end
+                     if eq(held,false) or type(rosterKey)~="string" or rosterIdentity()~=rosterKey then prior[qid]=nil end
+                 end
+             end
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -713,6 +713,41 @@
+         and call(f.IsVisible,f)==true and finite(alpha) and alpha>0
+ end
+ 
++-- Zoom changes stroke weight, not the certified centerline. Keep the
++-- visible pair and confirm its new native width before caching the scale.
++-- Only called on a changed scale, after the normal handoff checks.
++function stockChartInk.zoom(pool,used,scale)
++    if pool.sizing then return true end
++    local tick,host=pool.paintTick,overlay
++    local function current()
++        return pool==lines and pool.paintTick==tick and not pool.revoked and host==overlay
++    end
++    local function weight(r,wanted)
++        if not current() or not stockChartInk.movable(r,host) then return false end
++        local old=call(r.GetThickness,r)
++        if not finite(old) or old<=0 or not current() then return false end
++        if math.abs(old-wanted)<.00001 then return true end
++        local ok,result=pcall(r.SetThickness,r,wanted)
++        if not current() or not stockChartInk.movable(r,host) then return false end
++        local actual=call(r.GetThickness,r)
++        if finite(actual) and actual<=0 and current() then pcall(r.SetThickness,r,old) end
++        return ok and clean(result) and result~=false and finite(actual) and actual>0 and math.abs(actual-wanted)<.00001
++    end
++    for i=1,used do
++        local r=pool[i]
++        if r.nqtScale~=scale then
++            r.nqtScale=nil -- a partial resize must retry even if the zoom reverses
++            pool.sizing=true
++            local ran,ok=pcall(weight,r,1.65/scale)
++            if ran and ok then ran,ok=pcall(weight,r.autoTrackGlow,4/scale) end
++            pool.sizing=nil
++            if not current() or pool[i]~=r then return false end
++            r.nqtScale=ran and ok and scale or nil
++        end
++    end
++    return current()
++end
++
+ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
+     local x,y,u,v=clip(ax,ay,bx,by,bounds)
+     if not x or (controller and x==u and y==v)
+@@ -748,11 +783,16 @@
+             stockChartInk.guardBody(path)
+             -- The accepted world path is stationary. Defer movement of
+             -- its leading point until all chart and owner checks pass.
+-            if i==1 and (lines.walkPath==path or lines.continues==path) and lines.canvasHost==canvas and lines.chartW==w and lines.chartH==h
+-                and region.nqtStyle==style and region.nqtScale==artScale and region.nqtEndX==c and region.nqtEndY==d
++            if (i==1 or region.nqtX==a and region.nqtY==b and region.nqtScale~=artScale)
++                and (lines.walkPath==path or lines.continues==path) and lines.canvasHost==canvas and lines.chartW==w and lines.chartH==h
++                and region.nqtStyle==style and region.nqtEndX==c and region.nqtEndY==d
++                and (region.nqtScale==artScale or lines.zoomChart)
+                 and (a~=c or b~=d) and lines.visibleHost and not lines.sliding
+-                and stockChartInk.movable(region,overlay) and stockChartInk.movable(region.autoTrackGlow,overlay) then
+-                lines.leading,lines.leadX,lines.leadY=region,a,b
++                and stockChartInk.movable(region,overlay) and stockChartInk.movable(region.autoTrackGlow,overlay)
++                and (region.nqtScale==artScale or type(region.GetThickness)=="function"
++                    and type(region.autoTrackGlow.GetThickness)=="function") then
++                if region.nqtScale~=artScale then lines.zoomPending=true end
++                if i==1 and (a~=region.nqtX or b~=region.nqtY) then lines.leading,lines.leadX,lines.leadY=region,a,b end
+                 return true
+             end
+             local spare=math.max(i+1,lines.spare)
+@@ -4740,6 +4780,10 @@
+         and lines.chart==id and lines.mapHost==map and lines.canvasHost==canvas
+         and lines.chartW==w and lines.chartH==h and snapshot.path or nil
+     lines.visibleHost=call(overlay.IsVisible,overlay)==true
++    lines.paintTick=(lines.paintTick or 0)+1
++    lines.zoomPending=nil
++    lines.zoomChart=walk and lines.chart==id and lines.mapHost==map and not changedSurface
++        and not (pad or m or ownCanvas) and snapshot.path.current71542Graph==true
+     lines.revoked,lines.revealed,lines.guard=nil,nil,nil
+     lines.leading=nil
+     local clippedStrokes
+@@ -5570,7 +5614,7 @@
+     else
+         stockChartInk.paint=nil
+     end
+-    if walk and (lines.revealed or lines.leading) then
++    if walk and (lines.revealed or lines.leading or lines.zoomPending) then
+         if directStockPin then
+             local p,o,raw=call(AT.GetSelectedUserWaypoint)
+             if not (clean(o) and o==nil and finite(raw) and raw==directStockPin.map
+@@ -5617,6 +5661,7 @@
+         end
+         pool.leading=nil
+     end
++    if lines.zoomPending and not stockChartInk.zoom(lines,used,artScale) then return end
+     lines.walkPath=walk and snapshot.path or nil
+     lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
+     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
