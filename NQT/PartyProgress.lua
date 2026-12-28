@@ -2236,7 +2236,8 @@ do
                         -- A scoped native objective wake may publish a partial
                         -- count first, including when another row completes.
                         -- Retain only this exact monotonic ordinary row.
-                        earlyRows[i]={row=previous,label=label,count=count,advanced=count>previous.observedCount}
+                        earlyRows[i]={row=previous,label=label,count=count,advanced=count>previous.observedCount,
+                            heldBefore=previous.heldSample}
                     end
                     if previous and (previous.observedCount~=count or complete~=previous.completed) then changed=true end
                 end
@@ -2321,7 +2322,12 @@ do
         if earlyRows and not state.completed and prior[qid]==state
             and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat() then
             for i,slot in pairs(earlyRows) do
-                if (not changed or slot.advanced) and rows[i]==slot.row and slot.row.completed==false and slot.row.earlyWakeCount~=slot.count then
+                -- A scoped quest wake can publish one finished row before a
+                -- sibling. Preserve the same bounded early check for that
+                -- already-held unfinished sibling. Only a fresh matching
+                -- full count and finished flag can grant objective credit.
+                if (not changed or slot.advanced or finalTransition and slot.heldBefore)
+                    and rows[i]==slot.row and slot.row.completed==false and slot.row.earlyWakeCount~=slot.count then
                     retryObjective(qid,state,i,slot.row,slot.label,slot.count)
                 end
             end
