@@ -2110,7 +2110,7 @@ do
     local function publishWatch(qid,state,guard)
         if guard() and not prior[qid] and not departed[qid] and not accepting[qid] and eq(call(Q.IsOnQuest,qid),true) and guard() and not prior[qid] and not departed[qid] and not accepting[qid] then prior[qid]=state end
     end
-    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume,logProgress)
+    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume,logProgress,baselineOnly)
         if not partyChat() then pause();return false end
         if not id(qid) or departed[qid] or guard and (prior[qid] or accepting[qid]) then return end
         local quiet=accepting[qid]
@@ -2146,6 +2146,7 @@ do
         if not inertCurrent(state) then reset();return false end
         local complete=eq(ready,true) or eq(ready,1)
         local incomplete=eq(ready,false) or eq(ready,0)
+        if baselineOnly and complete then return end
         if state and state.inertReady then
             if complete then
                 -- Whole ready may be the last objective completing during
@@ -2607,8 +2608,28 @@ do
         if event=="UNIT_QUEST_LOG_CHANGED" and not eq(a,"player") then return end
         if event=="QUEST_LOG_CRITERIA_UPDATE" and not id(a) then return end
         if event=="QUEST_DATA_LOAD_RESULT" and (not id(a) or not eq(b,true)
-            or not active or not prior[a] or departed[a] or accepting[a] or prior[a].completed or prior[a].metadataWoken
+            or not active or not prior[a] or departed[a] or prior[a].completed or prior[a].metadataWoken
             or type(rosterKey)~="string" or not partyChat() or not sameProof(sessionProof) or rosterIdentity()~=rosterKey) then return end
+        if event=="QUEST_DATA_LOAD_RESULT" and accepting[a] then
+            -- A successful publication can be the only readable baseline
+            -- between acceptance and the first kill/loot update. Sample once
+            -- without consuming either early log read. Never grant progress from it.
+            local ticket,state=accepting[a],prior[a]
+            local function current()
+                return active and not ticket.quietOnly and ticket.held==true
+                    and rawequal(sessionSettings,AT.db) and rawequal(sessionChar,AT.char)
+                    and ticket.roster==rosterKey and ticket.rowProof and sameProof(ticket.rowProof)
+                    and acceptanceReadersCurrent(ticket) and partyChat() and eq(call(Q.IsOnQuest,a),true)
+                    and partyChat() and rosterIdentity()==rosterKey
+                    and accepting[a]==ticket and prior[a]==state and not departed[a]
+                    and partyChat() and not state.completed and not next(state.rows)
+            end
+            if state and not ticket.dataRead and current() then
+                ticket.dataRead=true
+                observe(a,false,nil,true,nil,nil,current,nil,true)
+            end
+            return
+        end
         if is(event,"string") and diagnosticEvents[event] then diagnostic.event=event;diagnostic.flow="event observed" end
         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
         if type(partyChat())~="function" then

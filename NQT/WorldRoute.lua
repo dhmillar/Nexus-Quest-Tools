@@ -628,10 +628,27 @@ end
 -- A cooperative replan can release Walking's publication one render
 -- before the replacement exists. Only the retained local native-pin bank
 -- may bridge that interval. Never use this to bless a new goal or path.
+function stockChartInk.providerAbsent(key)
+    local ok,value=pcall(frameMember,_G,key)
+    return ok and clean(value) and value==nil
+end
 function stockChartInk.pinMatch(snapshot,owner,raw)
     local path=snapshot.path
     local match=call(AT.DoesPublishedWaypointMatch,path,owner,raw)
     if match==nil and type(snapshot.metricWitness)=="function" and path.current71542Graph then return false end
+    -- A stock child-to-zone change drops every old pixel. Only the
+    -- previously painted local pin may use the committed minimap proof
+    -- to start a fresh projection onto its own verified parent chart.
+    if match==false and owner==nil and finite(raw) and type(snapshot.metricWitness)=="function"
+        and path.current71542Graph==true and not path.caveLayered and snapshot.selected and snapshot.selected.map==raw
+        and lines and lines.parentPin==path and measurable(WorldMapFrame) and measurable(canvas)
+        and rawequal(lines.mapHost,WorldMapFrame) and rawequal(lines.canvasHost,canvas)
+        and stockChartInk.providerAbsent("OpenMapAPI") and stockChartInk.providerAbsent("OpenMap") and stockChartInk.providerAbsent("MapWiseAPI")
+        and call(WorldMapFrame.IsVisible,WorldMapFrame)==true
+        and call(canvas.IsVisible,canvas)==true and call(WorldMapFrame.GetCanvas,WorldMapFrame)==canvas
+        and call(WorldMapFrame.GetMapID,WorldMapFrame)==raw and call(AT.GetOutdoorMicroRouteParent,lines.chart)==raw
+        and call(C_Map.GetBestMapForUnit,"player")==raw and call(snapshot.metricWitness)==true
+        and call(AT.IsCommittedWalkPaintCurrent,path)==true and lines and lines.parentPin==path then return true end
     if match~=false or type(snapshot.metricWitness)~="function" or owner~=nil or not finite(raw) or path.current71542Graph~=true
         or path.caveLayered or not lines or lines.revoked or lines.walkPath~=path
         or lines.canvasHost~=canvas or not snapshot.selected or snapshot.selected.map~=raw then return match end
@@ -1215,6 +1232,10 @@ function AT.GetWorldRouteDisplayStatus()
 end
 
 function AT.HideWorldQuestRoute(reason)
+    if lines then
+        lines.parentPin,lines.childPin=nil,nil
+        lines.withdrawal=(lines.withdrawal or 0)+1
+    end
     stockTravelLegend=nil
     stockChartInk.paint,stockChartInk.quest=nil,nil
     stockChartInk.returnLease,stockChartInk.returning=nil,nil
@@ -1418,7 +1439,13 @@ function AT.WithdrawChangedWorldChart(map,path)
     if not measurable(map) or call(map.GetMapID,map)~=projectedMap
         or displayedArt(map)~=chart.stockArt
         or chart.firstDirect and not stockChartInk.directCurrent(chart,projectedMap) then
+        local bank=lines
+        local revision=bank and not bank.revoked and bank.walkPath==path and bank.childPin==path
+            and (bank.withdrawal or 0)
         suspendWorldProjection("world-map chart changed")
+        if revision and bank==lines and bank.revoked and bank.withdrawal==revision+1 then
+            bank.parentPin=path
+        end
     elseif chart.firstDirect then
         -- A map change can precede the new conversions. Confirm once
         -- on the next ordinary paint, even if the view never moved.
@@ -5741,6 +5768,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         pool.leading=nil
     end
     if lines.zoomPending and not stockChartInk.zoom(lines,used,artScale) then return end
+    lines.parentPin=nil
+    lines.childPin=walk and child and directStockPin and not layered and used>0 and snapshot.path or nil
     lines.walkPath=walk and snapshot.path or nil
     lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
