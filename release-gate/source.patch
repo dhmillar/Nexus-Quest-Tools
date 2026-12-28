@@ -5,441 +5,318 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2432
-+## Version: 1.5.2433
+-## Version: 1.5.2433
++## Version: 1.5.2434
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -2035,13 +2035,15 @@
-         and region.nqtPixelEpoch==ink.pixelEpoch
-     if x~=region.nqtX or y~=region.nqtY then
-         if not same or not samePixel(x,region.nqtX) or not samePixel(y,region.nqtY) then
--            region:SetStartPoint("CENTER",frame,x,y)
-+            local result=region:SetStartPoint("CENTER",frame,x,y)
-+            if not ordinary(result) or result==false then error("route start refused") end
-             region.nqtX,region.nqtY=x,y
-         end
-     end
-     if u~=region.nqtEndX or v~=region.nqtEndY then
-         if not same or not samePixel(u,region.nqtEndX) or not samePixel(v,region.nqtEndY) then
--            region:SetEndPoint("CENTER",frame,u,v)
-+            local result=region:SetEndPoint("CENTER",frame,u,v)
-+            if not ordinary(result) or result==false then error("route end refused") end
-             region.nqtEndX,region.nqtEndY=u,v
-         end
-     end
-@@ -2052,7 +2054,12 @@
- -- Confirm local visibility only on hidden -> shown, never on anchor moves.
- function watchedSwitch.ink.present(region)
-     region:Show()
--    local shown=region:IsShown()
-+    local shown
-+    if watchedSwitch.ink.plan and watchedSwitch.ink.visibleHost and type(region.IsVisible)=="function" then
-+        shown=region:IsVisible()
-+    else
-+        shown=region:IsShown()
-+    end
-     if not ordinary(shown) or shown~=true then
-         local plan=watchedSwitch.ink.plan
-         if not plan then error("minimap stroke presentation refused") end
-@@ -2161,6 +2168,7 @@
-         table.remove(spare,slot)
-         if accepted then return r end
-         if r then
-+            ink.poolDenied=true
-             if not ink.quarantine then ink.quarantine=setmetatable({},{__mode="k"}) end
-             ink.quarantine[r]=true
-         end
-@@ -2221,16 +2229,35 @@
-     end
-     return clean
- end
-+-- Only rotate banks at movement cadence if native lines support
-+-- the pool's existing hidden-region checks. Never accumulate unusable spares.
-+function watchedSwitch.ink.motionReady()
-+    local ink=watchedSwitch.ink
-+    if not (frame and lines and lines[1]) or ink.poolDenied then return false end
-+    if ink.checkedHost~=frame then
-+        local ok,result=pcall(function(r) return type(r.IsProtected) end,lines[1])
-+        if not ok or result~="function" then return false end
-+        ink.checkedHost=frame
-+    end
-+    return call(frame.IsShown,frame)==true
-+end
-+function watchedSwitch.ink.bankCurrent()
-+    local ink=watchedSwitch.ink
-+    return frame==ink.host and lines==ink.ownerPool and ink.plan~=nil and not ink.retiring
-+end
- function watchedSwitch.ink.begin()
-     local ink=watchedSwitch.ink
-     if ink.host~=frame or ink.ownerPool~=lines then
-+        ink.poolDenied=nil
-         ink.spare={};ink.host=frame;ink.ownerPool=lines;ink.idlePlan=nil
-     end
-     -- Only recycle committed numeric drafts, never aborted or
-     -- in-flight plans. An immediate retry owns the original plan.
-     local plan=ink.idlePlan or {}
-     plan.batch=(plan.batch or 0)+1
--    ink.plan,ink.idlePlan,ink.staged,ink.retiring=plan,nil,{},nil
-+    ink.visibleHost=frame and call(frame.IsVisible,frame)==true or nil
-+    ink.plan,ink.idlePlan,ink.staged,ink.retiring=plan,nil,ink.idleStage or {},nil
-+    ink.idleStage=nil
- end
- function watchedSwitch.ink.commit(count,valid,repeatDry)
-     local ink=watchedSwitch.ink
-@@ -2241,7 +2268,11 @@
-     -- Delay replacement bookkeeping until a slot really differs.
-     -- An exact repeat still requires current source, owner and host.
-     local nextLines,retained,free=nil,nil,ink.spare or {}
--    if count~=lines.used or count~=#lines then nextLines,retained={},{} end
-+    local function acquire()
-+        nextLines,retained=ink.idleLines or {},ink.idleMarks or {}
-+        ink.idleLines,ink.idleMarks=nil,nil
-+    end
-+    if count~=lines.used or count~=#lines then acquire() end
-     -- Only spare strokes may be re-anchored. Inactive slots in the
-     -- old active pool are reclaimed after a successful commit.
-     for i=1,count do
-@@ -2260,7 +2291,7 @@
-             if nextLines then nextLines[i]=old;retained[old]=true end
-         else
-             if not nextLines then
--                nextLines,retained={},{}
-+                acquire()
-                 for j=1,i-1 do nextLines[j]=lines[j];retained[lines[j]]=true end
-             end
-             local r=ink.takeSpare() or createStroke()
-@@ -2276,13 +2307,15 @@
-     -- No replacement was staged. The fresh full validation above
-     -- already proved this very same dry path and shown host after
-     -- projection. Avoid a no-op Show and its post-mutation work.
--    if repeatDry and not nextLines and ink.plan==plan and not ink.retiring then
-+    if repeatDry and not nextLines and ink.plan==plan and not ink.retiring and call(frame.IsShown,frame)==true then
-+        ink.idleStage=ink.staged
-         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
-         return true
-     end
-     frame:Show()
--    if call(valid)~=true then return false end
-+    if call(valid)~=true or ink.visibleHost and call(frame.IsVisible,frame)~=true then return false end
-     if not nextLines then
-+        ink.idleStage=ink.staged
-         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
-         return true
-     end
-@@ -2303,7 +2336,11 @@
-     end
-     for i=(lines.used or 0)+1,#lines do free[#free+1]=lines[i] end
-     nextLines.used=count
-+    for i=#lines,1,-1 do retained[lines[i]]=nil;lines[i]=nil end
-+    ink.idleLines,ink.idleMarks=lines,retained
-     lines=nextLines;ink.ownerPool=lines;ink.spare=free
-+    for i=#ink.staged,1,-1 do ink.staged[i]=nil end
-+    ink.idleStage=ink.staged
-     ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
-     return true
- end
-@@ -4501,6 +4538,9 @@
- 
- function watchedSwitch.ink.markerCurrent(t,goal,permitGap)
-     if not (t and t.log and ordinary(t.next) and type(t.next)=="function" and ordinary(t.scoped) and type(t.scoped)=="function"
-+        and rawequal(C_QuestLog,t.log) and ordinary(t.log.GetNextWaypoint) and rawequal(t.next,t.log.GetNextWaypoint)
-+        and ordinary(t.log.GetNextWaypointForMap) and rawequal(t.scoped,t.log.GetNextWaypointForMap)
-+        and ordinary(t.log.IsOnQuest) and rawequal(t.held,t.log.IsOnQuest)
-         and ordinary(goal) and type(goal)=="table") then return end
-     local a,G,X,Y=pcall(t.next,t.quest)
-     local b,U,V=pcall(t.scoped,t.quest,goal.map)
-@@ -4634,6 +4674,23 @@
-             if rows and finite(at) then
-                 t.markerReceipt={at=at,rows=rows,reader=t.log.GetQuestObjectives,
-                     ready=t.log.ReadyForTurnIn,complete=t.log.IsComplete}
-+            end
-+        else
-+            -- A progress repaint can publish the same path while both native markers
-+            -- are empty. Carry the original evidence, never renew its timestamp.
-+            local prior=watchedSwitch.ink.committed
-+            local old=prior and prior.atomicInk
-+            local snap=prior and prior.snapshot
-+            local goal=snap and snap.selected
-+            if old and old.markerReceipt and snap.path==d.path and goal and d.selected
-+                and goal.map==d.selected.map and goal.x==d.selected.x and goal.y==d.selected.y
-+                and old.quest==t.quest and old.source==t.source and old.guid==t.guid
-+                and old.character==t.character and old.settings==t.settings and old.side==t.side
-+                and old.nav==t.nav and old.log==t.log and old.stock==t.stock and old.maps==t.maps
-+                and old.held==t.held and old.next==t.next and old.scoped==t.scoped
-+                and old.complete==t.complete and old.world==t.world and old.terrain==t.terrain
-+                and watchedSwitch.ink.markerCurrent(old,d.selected,true)=="gap" then
-+                t.markerReceipt=old.markerReceipt
-             end
-         end
-     end
-@@ -5286,6 +5343,11 @@
-     clearTurnCue()
-     watchedSwitch.frozenInk=true
-     mapRoute,travelDetail,routeStatus=nil,nil,p.status
-+    local state=p.layeredOwnerGapState
-+    if state and state.x==origin.x and state.y==origin.y and state.seg==seg and state.fraction==fraction
-+        and WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
-+        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=seg,fraction=fraction,metricWitness=current}
-+    end
-     return true
- end
- 
-@@ -5409,14 +5471,46 @@
-     -- A proved dry chart gap is display-only. Forward the committed trim
-     -- for this draw alone, without publishing a target or distance.
-     local state=p.committedDryState
--    if d.blankChart and ownerOnly and t.source=="nearby" and state
-+    if state
-         and state.x==d.origin.x and state.y==d.origin.y and state.segment==segment and state.fraction==fraction
-         and WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
--        return true,{quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=valid}
-+        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=valid}
-+        return true,watchedSwitch.displayGap
-     end
-     return true
- end
- 
-+function watchedSwitch.ink.nativeGap(d,quest)
-+    local ink=watchedSwitch.ink
-+    local blocked=ink.withdrawn
-+    if blocked and blocked.path~=d.path then ink.withdrawn,blocked=nil,nil end
-+    if scopeWaypoint or scopeGuide or scopeTurnIn then return false end
-+    local p=ink.committed
-+    local t=p and p.atomicInk
-+    if not (t and t.markerReceipt and t.quest==quest and t.source==selectionSource
-+        and p.snapshot.path==d.path and d.path.current71542Graph and not d.path.caveLayered) then
-+        if not blocked then return false end
-+        local log=C_QuestLog
-+        if log and blocked.quest==quest and call(log.IsOnQuest,quest)==true
-+            and ink.markerCurrent({quest=quest,log=log,held=log.IsOnQuest,next=log.GetNextWaypoint,
-+                scoped=log.GetNextWaypointForMap},blocked.goal,false)=="current"
-+            and call(AT.IsCompletedNativeQuestObjectivePoint,quest,blocked.goal.map,blocked.goal.x,blocked.goal.y)==false
-+            and ink.objectiveRows(log,quest) then
-+            ink.withdrawn=nil
-+            return false
+diff --git a/NQT/QuestMenu.lua b/NQT/QuestMenu.lua
+--- a/NQT/QuestMenu.lua
++++ b/NQT/QuestMenu.lua
+@@ -1019,9 +1019,59 @@
+ -- This is NQT-owned artwork, never a stock POI, native pin, or click target.
+ do
+     local canvas,frame,markers,lastPaint,activeChart
++    local activeView
++    local function pointReadModule(mod,key)
++        local fn=readFrame(mod,key)
++        if type(fn)=="function" then
++            local ok,value=pcall(fn)
++            if ok and readable(value) then return value end
 +        end
-+    else
-+        local marker=ink.markerCurrent(t,p.snapshot.selected,true)
-+        if marker=="current" then return false end
-+        if marker=="gap" and ink.dryCommittedPaint(p,quest,false,false) then return true end
-+        if marker=="gap" then return false end
 +    end
-+    ink.withdrawn=blocked or {path=d.path,quest=quest,goal=p.snapshot.selected}
-+    painted,mapRoute,travelDetail,currentPath=nil,nil,nil,nil
-+    routeStatus="objective_missing"
-+    hide("cached-objective-no-longer-current","native marker or objective changed")
-+    return true
-+end
- function watchedSwitch.ink.tryCommitted(quest)
-     local ink=watchedSwitch.ink
-     local p=ink.committed
-@@ -6938,6 +7032,9 @@
-     -- projector. Never hold a frozen past-player line, and never retain
-     -- an old path after authority/terrain/position changes.
-     local atomic=watchedSwitch.ink
-+    -- A provider can repeat the accepted path for several polls after its native
-+    -- objective disappears. That is display authority only, never a fresh target.
-+    if d.path and atomic.nativeGap(d,quest) then return end
-     if not d.path and (d.reason=="planning" or d.reason=="loading" or d.reason=="objective_missing"
-         or d.reason=="unreachable" or d.reason=="offmesh" or d.reason=="budget" or d.reason=="provider_missing" or d.reason=="replan") and oldPaint then
-         d.atomicPending=true
-@@ -7082,6 +7179,12 @@
-                 and "positive owner/chart/target change" or "old dry proof unproved")
-         end
-     end
-+    -- Stage motion as well as route replacement. Unchanged strokes are shared
-+    -- read-only. Only the new projection is allowed to write spare regions.
-+    local progressBank=atomic.motionReady() and not atomic.plan and minimapScale and oldPaint and oldPaint.snapshot
-+        and oldPaint.snapshot.path==d.path and oldPaint.snapshot.quest==quest and oldPaint.map==d.origin.map
-+        and (d.path.current71542Graph or d.path.caveLayered) and not d.atomicPending
-+    if progressBank then atomic.begin() end
-     local drawn,count,routeWait=pcall(walk,d,minimapScale,xLimit,yLimit,minimapMask)
-     if not drawn then
-         -- Ordinary progress updates reuse their existing strokes. A
-@@ -7202,6 +7305,11 @@
-     end
-     if atomic.plan then
-         local function valid()
-+            if progressBank then
-+                return scopeQuest==quest and currentPath==d.path and painted and painted.snapshot==mapRoute
-+                    and mapRoute and mapRoute.path==d.path and atomic.bankCurrent()
-+                    and (not d.blankXY or atomic.current(oldPaint,d,false,true))
-+            end
-             if committedReplacement then return call(committedReplacement)==true end
-             if fixedLift then return call(fixedLift)==true end
-             if detour then
-@@ -7402,7 +7510,11 @@
-     lastRefreshAt=call(GetTime)
-     local perf=call(AT.PerfBegin)
-     distanceSource,drawFailure,watchedSwitch.travelCardDraw,watchedSwitch.frozenInk=nil,nil,nil,nil
-+    watchedSwitch.displayGap=nil
-     local ok,err,blockedOwner,blockedEpoch,blockedPin,gapVisual = pcall(draw,diagnostic)
-+    gapVisual=gapVisual or watchedSwitch.displayGap
-+    watchedSwitch.displayGap=nil
-+    if watchedSwitch.ink.plan then watchedSwitch.ink.abort() end
-     if padOpenWake.finishRetiredNativeRefresh(nativeEpoch,perf) then return end
-     local cardDraw=ok and watchedSwitch.travelCardDraw
-     watchedSwitch.travelCardDraw=nil
-@@ -8215,6 +8327,9 @@
-     d.minimapRecovering=earlier~=nil or p.minimapRecovering
-     local proof=accepted or pending
-     local count
-+    local bank=watchedSwitch.ink
-+    local staged=bank.motionReady() and not bank.plan and (d.path.current71542Graph or d.path.caveLayered)
-+    if staged then bank.begin() end
-     if proof and not d.minimapRecovering and segment==trimSegment and pct==trimFraction then
-         local leg,f=shortCorner.current(d,proof,now,trimSegment,trimFraction,scale,xLimit,yLimit,mask)
-         if leg then
-@@ -8231,14 +8346,22 @@
-         end
-         if not count then count=paintMinimapFromBody(d,scale,xLimit,yLimit,segment,pct,mask) end
-     end
--    if not count then return false end
-+    if not count then if staged then bank.abort() end;return false end
-+    if staged then
-+        local function valid()
-+            return painted==p and currentPath==d.path and p.snapshot.path==d.path
-+                and bank.bankCurrent() and scopeQuest==p.snapshot.quest
++    local function number(v)
++        return readable(v) and type(v)=="number" and v==v and math.abs(v)<math.huge
++    end
++    local function worldModule()
++        local fn=readFrame(OpenMap,"GetModule")
++        if type(fn)=="function" then
++            local ok,mod=pcall(fn,OpenMap,"worldmap")
++            if ok and readable(mod) and type(mod)=="table" then return mod end
 +        end
-+        local ok,done=pcall(bank.commit,count,valid,true)
-+        if not ok or not done then bank.abort();return false end
 +    end
-     p.shortVisible=p.shortProven~=nil
-     p.bodyX,p.bodyY=d.bodyPainted and bodyX or nil,d.bodyPainted and bodyY or nil
-     p.cornerX,p.cornerY=d.cornerPainted and bodyX or nil,d.cornerPainted and bodyY or nil
-     if earlier then p.minimapRecovering=true end
-     if not p.minimapRecovering then trimSegment,trimFraction=segment,pct end
-     p.minimapSegment,p.minimapFraction=segment,pct
--    clearLines(count+1)
-+    if not staged then clearLines(count+1) end
-     watchedSwitch.diag.show(count,d.path,"trim",map,p.snapshot.selected,now)
-     p.minimapAt,p.minimapScale,p.xLimit,p.yLimit,p.minimapMask,p.defaultRound=now,scale,xLimit,yLimit,mask,defaultRound==true or nil
-     p.minimapOrigin,p.minimapCosine,p.minimapSine,p.minimapRotating=d.origin,cosine,sine,rotating
-@@ -8323,6 +8446,7 @@
-         and watchedSwitch.ink.holdHeading(painted,statusQuest) then return end
-     if not selectionPrepared and not repaintWorld and not headingFrozen then
-         local ok,cached=pcall(fastMinimap)
-+        if not ok and watchedSwitch.ink.plan then watchedSwitch.ink.abort() end
-         if ok and cached then pcall(padOpenWake.meterCoexistence);return end
-     end
-     local priorStatus,priorPath,priorQuest=routeStatus,currentPath,statusQuest
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -590,15 +590,21 @@
- -- once, on this same region. Permanent failures still withdraw the overlay.
- function stockChartInk.write(r,fn,...)
-     local ok,result=pcall(fn,r,...)
-+    if ok and not clean(result) then error("world route stroke unavailable") end
-     if ok and result~=false then return end
--    if fn(r,...)==false then error("world route stroke refused") end
-+    result=fn(r,...)
-+    if not clean(result) or result==false then error("world route stroke refused") end
- end
- function stockChartInk.reveal(r)
--    stockChartInk.write(r,r.Show)
--    if r.IsShown and r:IsShown()~=true then
--        r:Show()
--        if r:IsShown()~=true then error("world route stroke hidden") end
--    end
-+    for attempt=1,2 do
-+        stockChartInk.write(r,r.Show)
-+        local shown
-+        if lines.visibleHost and type(r.IsVisible)=="function" then shown=r:IsVisible() else shown=r:IsShown() end
-+        if not clean(shown) then error("world route visibility unavailable") end
-+        if shown==true then return true end
-+        if shown~=false then error("world route visibility unavailable") end
++    local function stitchedView(api,mod)
++        if not rawequal(OpenMapAPI,api) or not rawequal(worldModule(),mod) or readFrame(api,"major")~=1 or readFrame(api,"version")~=7
++            or invoke(api,"Showing")~="stitched" or invoke(api,"IsStitched")~=true
++            or pointReadModule(mod,"OwnViewOn")~=false or pointReadModule(mod,"DungeonViewShown")~=false then return end
++        local get=readFrame(api,"GetView")
++        if type(get)~="function" then return end
++        local ok,u,v,z=pcall(get)
++        local top=invoke(api,"ArtTopLevel")
++        if ok and number(u) and number(v) and number(z) and z>0 and number(top) and top>=0 and top<9990 then
++            return u,v,z,top
++        end
 +    end
-+    return false
- end
- -- Only sample during a dry-graph handoff, never on an unchanged
- -- contour or an ordinary leading trim. The walking owner remains
-@@ -647,7 +653,7 @@
-     -- Find the retained end once near the head, then try that same
-     -- offset in constant time. Only unconsumed slots on this canvas
-     -- may swap. The normal checks below still apply both exact anchors.
--    if i==1 then lines.shift,lines.spare=nil,1 end
-+    if i==1 then lines.shift,lines.spare,lines.trimSlot=nil,1,nil end
-     if region and region.nqtShown and (region.nqtEndX~=c or region.nqtEndY~=d) then
-         local shift=lines.shift
-         local last=shift or (i<=3 and 8 or 0)
-@@ -663,18 +669,18 @@
-         end
++    local function sameView(view)
++        local a,b,c,d=stitchedView(view.api,view.mod)
++        return a==view.u and b==view.v and c==view.z and d==view.top
++            and rawequal(view.addon,OpenMap) and rawequal(view.project,readFrame(view.api,"CanvasFromWorldPos"))
++    end
++    local function projectApproaches(api)
++        local mod=worldModule()
++        local project=readFrame(api,"CanvasFromWorldPos")
++        local u,v,z,top=stitchedView(api,mod)
++        if not u or type(project)~="function" then return end
++        local points={}
++        for _,p in ipairs(AT.GetStitchedPickupApproaches())do
++            local ok,x,y=pcall(project,p.world,p.wx,p.wy)
++            if ok and number(x) and number(y) and x>0 and x<1 and y>0 and y<1 then
++                p.x,p.y=x,y;points[#points+1]=p
++            end
++        end
++        local view={api=api,addon=OpenMap,mod=mod,project=project,u=u,v=v,z=z,top=top}
++        if sameView(view) then return points,view end
++    end
+     local charts={[1411]=true,[1412]=true,[1413]=true,[1417]=true,[1421]=true,[1424]=true,[1426]=true,[1432]=true,[1433]=true,[1436]=true,[1437]=true,[1439]=true,[1440]=true,[1450]=true,[1453]=true,[1454]=true,[1458]=true,[2521]=true}
+     function AT.HideTrialLakeMapMarkers()
+-        lastPaint,activeChart=nil,nil
++        lastPaint,activeChart,activeView=nil,nil,nil
+         if frame and invoke(frame,"IsShown")~=false then pcall(frame.Hide,frame) end
      end
-     if path and region and region.nqtShown then
--        -- Only the freshly projected leading start is allowed to move
--        -- on a live stroke. This keeps progress cheap on a stable walk.
--        -- All other unequal geometry is built on a hidden spare pair.
--        local trim=i==1 and lines.walkPath==path
-+        -- Even the first moving endpoint belongs to the visible bank until
-+        -- the complete new walk has passed projection and ownership checks.
-         if region.nqtScale~=artScale or region.nqtStyle~=style
-             or region.nqtEndX~=c or region.nqtEndY~=d
--            or not trim and (region.nqtX~=a or region.nqtY~=b) then
-+            or region.nqtX~=a or region.nqtY~=b then
-             stockChartInk.guardBody(path)
-             local spare=math.max(i+1,lines.spare)
-             while lines[spare] and lines[spare].nqtShown do spare=spare+1 end
-             lines.spare=spare+1
-             local replacement=lines[spare] or stockChartInk.newPair()
-+            if i==1 and lines.walkPath==path and region.nqtEndX==c and region.nqtEndY==d
-+                and region.nqtStyle==style and region.nqtScale==artScale then lines.trimSlot=spare end
-             lines[spare],lines[i]=region,replacement
-             region=replacement
+     local function pointRead(fn,...)
+@@ -1033,21 +1083,33 @@
+         local map=WorldMapFrame
+         local chart=invoke(map,"GetMapID")
+         if not questMenusEnabled() or not map or invoke(map,"IsShown")~=true
+-            or not (charts[chart] or type(AT.IsObjectiveTriggerMap)=="function" and AT.IsObjectiveTriggerMap(chart)
+-                or type(AT.IsObservedPickupMap)=="function" and AT.IsObservedPickupMap(chart))
++            or not validID(chart)
+             or type(AT.GetClassRiteMapMarkers)~="function"
+             or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then AT.HideTrialLakeMapMarkers();return end
+-        -- Never project world-zone coordinates onto a continent/stitched
+-        -- or provider-specific surface whose chart does not match.
+-        if readable(OpenMapAPI) and type(OpenMapAPI)=="table" and type(readFrame(OpenMapAPI,"Showing"))=="function" then
+-            local showing=pointRead(readFrame(OpenMapAPI,"Showing"))
+-            if showing=="stitched" or showing=="pad" then AT.HideTrialLakeMapMarkers();return end
++        local points,view
++        local api=OpenMapAPI
++        if not readable(api) then AT.HideTrialLakeMapMarkers();return end
++        if type(api)=="table" and type(readFrame(api,"Showing"))=="function" then
++            local ok,showing=pcall(readFrame(api,"Showing"))
++            if not ok or not readable(showing) then AT.HideTrialLakeMapMarkers();return end
++            if showing=="pad" or showing~="stitched" and invoke(api,"IsStitched")==true then AT.HideTrialLakeMapMarkers();return end
++            if showing=="stitched" then
++                points,view=projectApproaches(api)
++                if not points then AT.HideTrialLakeMapMarkers();return end
++            end
          end
-@@ -4624,6 +4630,7 @@
-     end
-     stockChartInk.anchorCaption(w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
-     local used,x,y,text=0
-+    lines.visibleHost=call(overlay.IsVisible,overlay)==true
-     lines.revoked,lines.revealed,lines.guard=nil,nil,nil
-     local clippedStrokes
-     local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
-@@ -5188,8 +5195,24 @@
-             local r=lines[i]
-             if not r.nqtShown then
-                 r.nqtShown=true -- include both parts in error cleanup
--                stockChartInk.reveal(r.autoTrackGlow)
--                stockChartInk.reveal(r)
-+                if not stockChartInk.reveal(r.autoTrackGlow) or not stockChartInk.reveal(r) then
-+                    -- A refused reveal is not a commit. The prior first stroke is
-+                    -- valid only on the same chart, scale, path and end vertex.
-+                    local slot=i==1 and lines.trimSlot
-+                    local previous=slot and lines[slot]
-+                    if not (previous and slot>used and previous.nqtShown and lines.walkPath==snapshot.path
-+                        and previous.nqtEndX==r.nqtEndX and previous.nqtEndY==r.nqtEndY
-+                        and lines.chart==id and lines.mapHost==map and lines.canvasHost==canvas
-+                        and lines.artID==stockArt and lines.chartW==w and lines.chartH==h
-+                        and not (pad or stitch or m or ownCanvas or lines.revoked)
-+                        and call(previous.IsVisible,previous)==true) then
-+                        suspendWorldProjection("world stroke unavailable")
-+                        return
+         local mapWiseUI=readFrame(readFrame(MapWiseAPI,"UI"),"frame")
+         if mapWiseUI and invoke(mapWiseUI,"IsVisible")==true then AT.HideTrialLakeMapMarkers();return end
+-        local points=AT.GetClassRiteMapMarkers(chart)
++        if not points then
++            if not (charts[chart] or type(AT.IsObjectiveTriggerMap)=="function" and AT.IsObjectiveTriggerMap(chart)
++                or type(AT.IsObservedPickupMap)=="function" and AT.IsObservedPickupMap(chart)) then AT.HideTrialLakeMapMarkers();return end
++            points=AT.GetClassRiteMapMarkers(chart)
++        end
+         if type(points)~="table" or #points==0 then AT.HideTrialLakeMapMarkers();return end
+         local host=invoke(map,"GetCanvas")
++        if view and (invoke(host,"IsForbidden")~=false or invoke(host,"CanBeAccessedInContext")~=true
++            or invoke(host,"IsProtected")~=false or invoke(host,"IsAnchoringRestricted")~=false
++            or invoke(host,"IsVisible")~=true or not sameView(view)) then AT.HideTrialLakeMapMarkers();return end
+         local w,h=invoke(host,"GetWidth"),invoke(host,"GetHeight")
+         if not host or invoke(host,"IsForbidden")==true or invoke(host,"CanBeAccessedInContext")==false
+             or invoke(host,"IsAnchoringRestricted")==true
+@@ -1067,6 +1129,7 @@
+                     if elapsed<.05 then return end;elapsed=0
+                     local live=WorldMapFrame
+                     if live~=map or invoke(live,"GetMapID")~=activeChart or invoke(live,"GetCanvas")~=host
++                        or activeView and not sameView(activeView)
+                         or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then
+                         lastPaint=nil;self:Hide()
+                     end
+@@ -1078,11 +1141,13 @@
+             canvas,frame,markers=host,f,{}
+             lastPaint=nil
+         end
+-        local signature={tostring(chart),tostring(w),tostring(h)}
++        local signature={tostring(chart),tostring(w),tostring(h),view and tostring(view.top) or "stock"}
+         for _,p in ipairs(points)do signature[#signature+1]=p.kind..":"..p.x..":"..p.y..":"..p.label..":"..tostring(p.rx)..":"..tostring(p.ry) end
+         signature=table.concat(signature,"|")
+-        if lastPaint==signature and invoke(frame,"IsShown")==true then return end
++        if lastPaint==signature and invoke(frame,"IsShown")==true then activeView=view;return end
+         local ok=pcall(function()
++            local level=invoke(host,"GetFrameLevel")
++            if number(level) then frame:SetFrameLevel(math.max(level+16,view and view.top+2 or 0)) end
+             for i,p in ipairs(points) do
+                 local v=markers[i]
+                 if not v then
+@@ -1114,6 +1179,16 @@
+                     v.frame:SetSize(size,size);v.edge:Show();v.dot:Show()
+                     if v.ring then v.ring:Hide() end
+                 end
++                -- Keep nearby labels on opposite sides of their sampled points.
++                local left=false
++                if p.kind=="pickup-approach" then
++                    left=p.x*w>w-130
++                    for _,other in ipairs(points)do
++                        if other.x>p.x and (other.x-p.x)*w<145 and math.abs(other.y-p.y)*h<21 then left=true;break end
 +                    end
-+                    r:Hide();r.autoTrackGlow:Hide();r.nqtShown=false
-+                    lines[i],lines[slot]=previous,r
-+                    r=previous
 +                end
-                 r.nqtShown,lines.revealed=true,true
++                v.caption:ClearAllPoints()
++                v.caption:SetPoint(left and "RIGHT" or "LEFT",v.frame,left and "LEFT" or "RIGHT",left and -4 or 4,0)
+                 local green=p.kind=="turn-in"
+                 local blue=p.kind=="search" or p.kind=="loot-observed"
+                 v.dot:SetColorTexture(green and .23 or blue and .27 or 1,green and 1 or blue and .75 or .77,green and .42 or blue and 1 or .24,.95)
+@@ -1132,7 +1207,7 @@
+             for i=#points+1,#markers do markers[i].frame:Hide() end
+             frame:Show()
+         end)
+-        if ok then lastPaint,activeChart=signature,chart else AT.HideTrialLakeMapMarkers() end
++        if ok then lastPaint,activeChart,activeView=signature,chart,view else AT.HideTrialLakeMapMarkers() end
+     end
+ end
+ 
+@@ -1156,7 +1231,7 @@
+ end
+ function AT.RefreshQuestOrderBadges()
+     local enabled=questMenusEnabled()
+-    pcall(AT.RefreshTrialLakeMapMarkers)
++    if not pcall(AT.RefreshTrialLakeMapMarkers) then pcall(AT.HideTrialLakeMapMarkers) end
+     if not enabled then
+         nativeLogClick=nil
+         clearStitchedChoice()
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -4683,6 +4683,17 @@
+         [92500]={"A Bit of the Sky",1,"ffffffffffffffff",0,{{272974,472539,1,"The Jewel of the Horizon",2482,1,4931.7,-2580.5,0.4773,0.593}}},
+         [97617]={"Safety Checks",3,"55155555b1354c4d",1,{{278402,476219,8,"Unstudied Artifact",1418,0,-6991.4,-3365.5,0.5171,0.6644},{278402,476219,8,"Unstudied Artifact",1418,0,-7001.4,-3328.4,0.5022,0.6705},{278403,476220,1,"Explorers' League Mining Helmet",1418,0,-6460.2,-3400,0.531,0.3441},{278404,476221,1,"Pristine Mattock",1418,0,-7022,-3302.7,0.4919,0.6829},{278402,476219,8,"Unstudied Artifact",1418,0,-7026.6,-3370.6,0.5192,0.6856,"source","Stonevault Bonesnapper"},{278402,476219,8,"Unstudied Artifact",1418,0,-7014.3,-3359.3,0.5146,0.6782,"source","Stonevault Bonesnapper"},{278402,476219,8,"Unstudied Artifact",1418,0,-6986.5,-3350.2,0.511,0.6615,"source","Stonevault Bonesnapper"}}},
+         [98233]={"Sword in the Slime",1,"55155555b1354c4d",1,{{280203,477094,1,"Jameson's Training Sword",1445,1,-3917.3,-3751.7,0.5289,0.5383,"source","Corrosive Swamp Ooze"},{280203,477094,1,"Jameson's Training Sword",1445,1,-3913.4,-3745,0.5276,0.5372,"source","Corrosive Swamp Ooze"}}},
++        -- Exact 71619 item and associated object IDs, Efficient Games (CC BY 4.0).
++        -- JIVESCORP/eg-link-output-wowf 90987a854059664e4dcffbda9fe8007c44d137fc
++        -- quests.enUS + object_details.enUS. Coordinates come exclusively from
++        -- NQTDB's historical pickup approaches, never a spawn or floor assertion.
++        [3444]={"The Stone Circle",1,"ffffffffffffffff",0,{{10556,382202,1,"Stone Circle",1413,1,149036}},approach=true},
++        [3741]={"Hilary's Necklace",1,"ffffffffffffffff",1,{{10958,380364,1,"Hilary's Necklace",1433,0,154357}},approach=true},
++        [4821]={"Alien Egg",1,"ffffffffffffffff",2,{{12467,383567,1,"Alien Egg",1441,1,175565}},approach=true},
++        [5064]={"Grimtotem Spying",3,"ffffffffffffffff",2,{
++            {12765,382410,1,"Secret Note #1",1441,1,176344},
++            {12766,382411,1,"Secret Note #2",1441,1,654507},
++            {12768,382412,1,"Secret Note #3",1441,1,654508}},approach=true},
+     }
+     local charts={}
+     for q,r in pairs(records)do
+@@ -4700,12 +4711,22 @@
+         if r[4]~=0 then
+             local side=call(UnitFactionGroup,"player")
+             local _,_,race=call(UnitRace,"player")
+-            if side~="Alliance" or call(AT.QuestCatalogRaceAllows,r[3],race,1)~=true then return end
++            local expected=r[4]==1 and "Alliance" or r[4]==2 and "Horde"
++            if not expected or side~=expected or call(AT.QuestCatalogRaceAllows,r[3],race,r[4])~=true then return end
++        end
++        if r.approach and r[4]==0 then
++            local side=call(UnitFactionGroup,"player")
++            if side~="Alliance" and side~="Horde" then return end
+         end
+         local index=call(Q.GetLogIndexForQuestID,q)
++        if r.approach and index==nil and type(Q.GetLogIndexForQuestID)~="function" then index=call(Q.GetQuestLogIndexByID,q) end
+         local info=validID(index) and call(Q.GetInfo,index)
+         if field(info,"questID")~=q or field(info,"title")~=r[1] or field(info,"isHeader")~=false
+             or field(info,"isHidden")==true then return end
++        if r.approach then
++            local visible,hidden=pcall(function()return info.isHidden end)
++            if not visible or not ordinary(hidden) or hidden~=nil and hidden~=false then return end
++        end
+         local list=call(Q.GetQuestObjectives,q)
+         if not isType(list,"table") or #list~=r[2] then return end
+         local known={}
+@@ -4745,6 +4766,14 @@
+                 end
+             end
+             if not matched or seen[matched] then return end
++            if r.approach then
++                local label=exactObservedCreditLabel(o)
++                if label then
++                    for item,p in pairs(known)do
++                        if item~=matched and label:lower()==p[4]:lower() then return end
++                    end
++                end
++            end
+             seen[matched]=true
+             if not done then result[matched]=true end
+         end
+@@ -4764,7 +4793,48 @@
+         return {map=m,x=a,y=b,quest=q,kind=credit and "objective-credit" or source and "loot-source" or "loot-observed",
+             label=first and (credit and "Observed objective progress · "..p[4] or source and "Observed source location · "..p[12] or "Observed pickup · "..p[4]) or ""}
+     end
+-    function AT.GetObservedPickupMapMarkers(map)
++    local function approaches(out,q,p)
++        local db=AT.NQTDB
++        local objects=db and db.NamedObjectPickups and db.NamedObjectPickups[q]
++        local names=objects and objects[p[1]]
++        local samples=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[q]
++        if not (samples and names and #names==1 and names[1] and names[1][1]==p[7]) then return end
++        local match
++        for _,r in pairs(samples) do
++            if r[1]=="item" and r[2]==p[1] then
++                if match or r[3]~=p[3] or r[6] and r[6]~=p[2] then return end
++                match=r[4]
++            end
++        end
++        if not match then return end
++        local info=call(M.GetMapInfo,p[5])
++        if field(info,"mapID")~=p[5] or field(info,"parentMapID")~=(p[6]==1 and 1414 or 1415) then return end
++        local first=#out+1
++        for _,point in ipairs(match) do
++            local m,x,y=point[1],point[2],point[3]
++            if m==p[5] and xyValid(x,y) then
++                local world,a,b=worldPosition(m,x,y)
++                if world==p[6] then
++                    local id,v=call(M.GetMapPosFromWorldPos,world,call(CreateVector2D,a,b),m)
++                    local u,w=call(function()return v:GetXY()end)
++                    if id==m and xyValid(u,w) and math.abs(x-u)<.00001 and math.abs(y-w)<.00001 then
++                        -- Collapse observations within eight yards of an existing
++                        -- sample for this item only. Never invent a centroid.
++                        local duplicate=false
++                        for j=first,#out do
++                            local old=out[j]
++                            if (a-old.wx)^2+(b-old.wy)^2<=64 then duplicate=true;break end
++                        end
++                        if not duplicate then
++                            out[#out+1]={map=m,x=x,y=y,world=world,wx=a,wy=b,quest=q,item=p[1],
++                                kind="pickup-approach",label="~ "..p[4]}
++                        end
++                    end
++                end
++            end
++        end
++    end
++    function AT.GetObservedPickupMapMarkers(map,approachOnly)
+         local rows=validID(map) and charts[map]
+         if not rows or not Q or not M or Q~=C_QuestLog or M~=C_Map or call(IsInInstance)~=false or zoneID(map)~=map then return end
+         local version,build=call(GetBuildInfo)
+@@ -4773,10 +4843,12 @@
+         local out,ids={},{}
+         for q in pairs(rows)do ids[#ids+1]=q end;table.sort(ids)
+         for _,q in ipairs(ids)do
+-            local r=rows[q];local need=pending(q,r);local labeled={}
++            local r=rows[q];local need=(not approachOnly or r.approach) and pending(q,r);local labeled={}
+             if need then
+                 for _,p in ipairs(r[5])do
+-                    if p[5]==map and need[p[1]] then
++                    if r.approach and p[5]==map and need[p[1]] then
++                        approaches(out,q,p)
++                    elseif p[5]==map and need[p[1]] then
+                         local key=p[11]=="source" and tostring(p[1])..":"..p[12] or p[1]
+                         local m=marker(p,q,not labeled[key])
+                         if m then out[#out+1]=m;labeled[key]=true end
+@@ -4785,6 +4857,19 @@
              end
          end
-@@ -5450,7 +5473,7 @@
+         if #out>0 then return out end
++    end
++    function AT.GetStitchedPickupApproaches()
++        local out,seen={},{}
++        for _,record in pairs(records)do
++            if record.approach then
++                local m=record[5][1][5]
++                if not seen[m] then
++                    seen[m]=true
++                    for _,p in ipairs(AT.GetObservedPickupMapMarkers(m,true) or {})do out[#out+1]=p end
++                end
++            end
++        end
++        return out
      end
-     if lines.revoked then suspendWorldProjection("world route withdrawn during paint");return end
-     lines.walkPath=walk and snapshot.path or nil
--    stockChartInk.retire(used)
-+    lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
-     local mute=quest==5863 and kind=="selected" and walk and not (pad or m or stitch or ownCanvas)
-         and call(AT.IsDunemaulDisplayMuted,snapshot.path)==true or false
-     if mute~=(overlay.nqtDunemaulMuted==true) then
-@@ -5461,6 +5484,7 @@
-         stockTravelLegend={leg=directLeg,map=map,canvas=canvas,overlay=overlay}
-     end
-     if text or used>0 then overlay:Show() else overlay:Hide() end
-+    stockChartInk.retire(used)
-     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
-     if used>0 and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
-         and status=="routed" and walk and id==1449 and not (turnIn or guide or flight or pad or m or stitch or ownCanvas
+ end
+ 
