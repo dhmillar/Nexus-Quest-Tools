@@ -5,302 +5,284 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2443
-+## Version: 1.5.2444
+-## Version: 1.5.2444
++## Version: 1.5.2445
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Options.lua b/NQT/Options.lua
---- a/NQT/Options.lua
-+++ b/NQT/Options.lua
-@@ -881,7 +881,7 @@
-     option(druid,"smartBuffDruidPartyThorns","Party Thorns",-31,
-         "Requires Thorns. Include nearby party members (your own subgroup in a raid) in Thorns reminders and Smart Buff. Uncheck to remind and cast Thorns only on yourself.",403,155)
-     option(druid,"smartBuffDruidDebuff","Smart Debuff (Poison)",-65,
--            "Click a confirmed poison alert out of combat. In combat, click the spell icon to cleanse your friendly target. The name is a warning only. Hidden poisons show no name. Set up before combat.",19,250)
-+            "The icon targets your friendly target. Outside combat, a named alert cleanses that person. In combat the name is a warning only. Set up before combat.",19,250)
-     setupButton(druid,"- Size",65,291,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end)
-     setupButton(druid,"+ Size",65,361,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end)
-     poisonPreviewButton=setupButton(druid,"Preview / Move",120,431,-63,function()if AT.SetSmartDebuffPreview then AT.SetSmartDebuffPreview(not AT.IsSmartDebuffPreview());refreshPanel() end end,false,
 diff --git a/NQT/Route.lua b/NQT/Route.lua
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -2271,6 +2271,12 @@
+@@ -2260,6 +2260,34 @@
+     local ink=watchedSwitch.ink
+     return frame==ink.host and lines==ink.ownerPool and ink.plan~=nil and not ink.retiring
+ end
++-- A replacement job can publish fresh tables for the exact same dry walk.
++-- Compare the ordered geometry once, only after the ordinary retained-owner
++-- admission. This is a stroke reuse hint, never path or distance authority.
++function watchedSwitch.ink.continuation(p,d)
++    local ink=watchedSwitch.ink
++    local old=p and p.snapshot
++    local a,b=old and old.path,d.path
++    if not (a and b and a~=b and p==ink.committed and a==ink.livePath
++        and p.atomicInk and p.atomicInk.source==selectionSource and old.quest==d.quest
++        and old.selected and d.selected and old.selected.map==d.selected.map
++        and old.selected.x==d.selected.x and old.selected.y==d.selected.y
++        and p.map==d.origin.map and p.map==d.selected.map
++        and a.current71542Graph and b.current71542Graph and not (a.caveLayered or b.caveLayered)
++        and a.roadAware==false and b.roadAware==false and a.navVersion==b.navVersion
++        and not (d.atomicPending or d.displayOnly or d.blankXY or d.blankChart or d.markerGap)
++        and type(p.atomicInk.displayLease)=="function"
++        and ink.bankCurrent() and ink.plan.routePath==b) then return end
++    local prior,nextPoints=a.waypoints,b.waypoints
++    if not (prior and nextPoints and #nextPoints>=2 and #nextPoints<=512) then return end
++    local skipped=#prior-#nextPoints
++    if skipped<0 or skipped>(p.minimapSegment or old.segment or 1) then return end
++    for i=1,#nextPoints do
++        local x,y=prior[i+skipped],nextPoints[i]
++        if not x or not y or x.map~=p.map or y.map~=x.map or not frac(x.x,x.y)
++            or x.x~=y.x or x.y~=y.y then return end
++    end
++    return a,skipped
++end
+ function watchedSwitch.ink.begin(path)
+     local ink=watchedSwitch.ink
+     if ink.host~=frame or ink.ownerPool~=lines then
+@@ -2270,7 +2298,7 @@
+     -- in-flight plans. An immediate retry owns the original plan.
      local plan=ink.idlePlan or {}
      plan.batch=(plan.batch or 0)+1
-     plan.routePath=path
-+    -- While the minimap itself is hidden the exact local bank can still
-+    -- track motion. Do not swap every segment merely because the ancestor
-+    -- hides it. Nil/denied visibility is never a hidden-host receipt.
-+    ink.hiddenParent=frame and Minimap and rawequal(frame.nqtHost,Minimap)
-+        and ink.receipt(Minimap.IsVisible,Minimap,false) and ink.receipt(frame.IsShown,frame,true)
-+        and ink.receipt(frame.GetParent,frame,Minimap) or nil
-     ink.visibleHost=frame and call(frame.IsVisible,frame)==true or nil
-     ink.plan,ink.idlePlan,ink.staged,ink.retiring=plan,nil,ink.idleStage or {},nil
-     ink.idleStage=nil
-@@ -2291,7 +2297,8 @@
-     if not ordinary(protected) or protected~=false then return false end
-     local parent=r:GetParent()
-     if not ordinary(parent) or not rawequal(parent,host) then return false end
--    local shown=r:IsVisible()
-+    local shown
-+    if watchedSwitch.ink.hiddenParent then shown=r:IsShown() else shown=r:IsVisible() end
-     if not ordinary(shown) or shown~=true then return false end
-     local alpha=r:GetAlpha()
-     return finite(alpha) and alpha>0
-@@ -2325,7 +2332,8 @@
-                 or r.autoTrackGlow.nqtShown and not ink.movable(r.autoTrackGlow,host) then break end
-         end
-         if i==count and call(valid)==true and ink.plan==plan and ink.bankCurrent()
--            and call(host.IsVisible,host)==true then
-+            and (ink.receipt(host.IsVisible,host,true) or ink.hiddenParent and ink.receipt(host.IsShown,host,true)
-+                and rawequal(host.nqtHost,Minimap) and ink.receipt(Minimap.IsVisible,Minimap,false)) then
-             ink.sliding=nil
-             return true
-         end
-@@ -2347,13 +2355,48 @@
-     ink.sliding=nil
-     return false
- end
-+-- Cached coordinates do not prove local visibility. Check just one retained
-+-- body per accepted projection. Never show a parent, defeat an ancestor fade,
-+-- or restore withdrawn art. A native callback can revoke the bank mid-write.
-+function watchedSwitch.ink.receipt(fn,object,value)
-+    local result=call(fn,object)
-+    return ordinary(result) and rawequal(result,value)
-+end
-+function watchedSwitch.ink.localInk(host,parent,bank,count,path)
-+    if not (path and count>0 and host and parent and host==frame and rawequal(parent,Minimap) and bank==lines and watchedSwitch.ink.livePath==path and not dunemaulDisplayMuted) then return end
-+    local index=(bank.nqtProbe or 0)%count+1
-+    bank.nqtProbe=index
-+    local r=bank[index]
-+    if not (r and r.nqtShown) then return end
-+    if host.IsForbidden and not watchedSwitch.ink.receipt(host.IsForbidden,host,false)
-+        or r.IsForbidden and not watchedSwitch.ink.receipt(r.IsForbidden,r,false)
-+        or host.CanBeAccessedInContext and not watchedSwitch.ink.receipt(host.CanBeAccessedInContext,host,true)
-+        or r.CanBeAccessedInContext and not watchedSwitch.ink.receipt(r.CanBeAccessedInContext,r,true) then return end
-+    local layer=host:GetAlpha()
-+    local alpha=r:GetAlpha()
-+    local shown=r:IsShown()
-+    if not (finite(layer) and finite(alpha) and ordinary(shown)) then return end
-+    if layer>0 and alpha>0 and shown==true then return end
-+    local function allowed(f,owner)
-+        return (not f.IsForbidden or watchedSwitch.ink.receipt(f.IsForbidden,f,false))
-+            and (not f.CanBeAccessedInContext or watchedSwitch.ink.receipt(f.CanBeAccessedInContext,f,true))
-+            and watchedSwitch.ink.receipt(f.IsProtected,f,false) and watchedSwitch.ink.receipt(f.GetParent,f,owner)
-+    end
-+    local function current()
-+        return allowed(host,parent) and allowed(r,host) and watchedSwitch.ink.receipt(host.IsVisible,host,true)
-+            and host==frame and rawequal(parent,Minimap) and bank==lines and watchedSwitch.ink.livePath==path and not dunemaulDisplayMuted and bank[index]==r and r.nqtShown
-+    end
-+    if layer==0 and current() then host:SetAlpha(1) end
-+    if alpha==0 and current() then r:SetAlpha(1) end
-+    if shown==false and current() then r:Show() end
-+end
- function watchedSwitch.ink.commit(count,valid,repeatDry)
-     local ink=watchedSwitch.ink
-     local plan=ink.plan
+-    plan.routePath=path
++    plan.routePath,plan.previous=path,nil
+     -- While the minimap itself is hidden the exact local bank can still
+     -- track motion. Do not swap every segment merely because the ancestor
+     -- hides it. Nil/denied visibility is never a hidden-host receipt.
+@@ -2396,7 +2424,7 @@
      if not plan then return true end
      plan.refused=nil
      if not finite(count) or count<=0 or count>minimapScanBudget*2+2 then ink.abort();return false end
--    local flexible=plan.routePath and ink.livePath==plan.routePath and ink.visibleHost
-+    local flexible=plan.routePath and ink.livePath==plan.routePath and (ink.visibleHost or ink.hiddenParent)
+-    local flexible=plan.routePath and ink.livePath==plan.routePath and (ink.visibleHost or ink.hiddenParent)
++    local flexible=plan.routePath and (ink.livePath==plan.routePath or plan.previous and ink.livePath==plan.previous) and (ink.visibleHost or ink.hiddenParent)
          and not ink.sliding and ink.bankCurrent()
      local motion=false
      -- Delay replacement bookkeeping until a slot really differs.
-@@ -2406,13 +2449,15 @@
-     if repeatDry and not nextLines and ink.plan==plan and not ink.retiring and call(frame.IsShown,frame)==true then
-         ink.idleStage=ink.staged
-         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
-+        if not motion then pcall(ink.localInk,frame,Minimap,lines,count,plan.routePath) end
-         return true
+@@ -3716,6 +3744,15 @@
+     if d.path ~= currentPath then
+         local sameGeometry=currentPath and d.path.caveLayered and currentPath.caveLayered
+             and currentPath.waypoints==d.path.waypoints
++        if d.continues and finite(cursor) and d.continues==currentPath and currentProjectionMap==d.origin.map then
++            -- Keep the cursor on the same physical edge. Reproject from
++            -- the newly approved vertices; no cross-job pixel cache.
++            cursor=math.max(1,cursor-d.skipped)
++            if trimSegment and trimSegment>d.skipped then trimSegment=trimSegment-d.skipped
++            else trimSegment,trimFraction=nil,nil end
++            projected,measure,projectionWaitAt,worldRetread={},nil,nil,nil
++            sameGeometry=true
++        end
+         currentPath=d.path
+         if not sameGeometry then cursor,currentProjectionMap=1,nil;worldRetread=nil;trimSegment,trimFraction=nil,nil end
      end
--    if not ink.visibleHost then frame:Show() end
-+    if not ink.visibleHost and not ink.hiddenParent then frame:Show() end
-     if call(valid)~=true or ink.visibleHost and call(frame.IsVisible,frame)~=true then return false end
-     if not nextLines then
-         ink.idleStage=ink.staged
-         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
-+        if not motion then pcall(ink.localInk,frame,Minimap,lines,count,plan.routePath) end
-         return true
-     end
-     -- A successful Show is not proof of visible body art. Check staged
-diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
---- a/NQT/SmartBuff.lua
-+++ b/NQT/SmartBuff.lua
-@@ -1575,8 +1575,8 @@
-     poison.position(f);poison.draft=nil
-     return f
+@@ -4747,6 +4784,7 @@
+     t.headingWidth=Minimap.GetWidth
+     t.headingHeight=Minimap.GetHeight
+     t.headingRadius=C_Minimap and C_Minimap.GetViewRadius
++    t.pinMatch=AT.DoesPublishedWaypointMatch
+     t.provider=AT.GetBundledWalkingAPI
+     t.chartProvider=AT.GetRetainedDryChartInkAPI
+     t.xyProvider=AT.GetRetainedDryWalkAPI
+@@ -4861,6 +4899,24 @@
+     if not ok or not ordinary(q) or not ordinary(source) then return nil,nil,false end
+     if q==nil and source==nil and watchedSwitch.ink.ownerLeaseCurrent(t,d) then return t.quest,t.source,true end
+     return q,source,false
++end
++-- The same blank-UV proof used by a published native walk, now bound
++-- to the last display receipt while the solver has no publication.
++-- Never substitute an API after an exception or positive disagreement.
++function watchedSwitch.ink.pinUV(t,path,d,goal)
++    if not (t and t.source=="waypoint" and d.quest==-1 and d.atomicPending
++        and t.xyProvider and t.xyProvider==AT.GetRetainedDryWalkAPI and t.provider==AT.GetBundledWalkingAPI
++        and t.pinMatch==AT.DoesPublishedWaypointMatch and type(t.displayLease)=="function") then return false end
++    local saved=call(t.displayLease,path,-1,d.origin,goal)
++    if not saved then return false end
++    local ok,normal=pcall(t.provider,d.origin,false)
++    if not ok or not ordinary(normal) or normal~=nil then return false end
++    local api=call(t.xyProvider,d.origin)
++    if not ordinary(api) or not api or not rawequal(api,saved.api) then return false end
++    local version=call(api.NavVersion)
++    local read,xy=pcall(t.position,d.origin.map,"player")
++    return ordinary(version) and version==saved.nav and read and ordinary(xy) and xy==nil
++        and call(t.displayLease,path,-1,d.origin,goal)==saved
  end
--function poison.prepare(notice,entry)
--    if not poison.enabled() or not poison.ownerPresent() or not notice and not poison.preview then
-+function poison.prepare(notice,entry,idle)
-+    if not poison.enabled() or not poison.ownerPresent() or not notice and not poison.preview and not idle then
-         if not poison.enabled() or not poison.ownerPresent() then poison.preview=nil end
-         if poison.frame and poison.ownsVisual(poison.frame,poison.frame) then
-             local f=poison.frame
-@@ -1618,7 +1618,7 @@
-     poison.ensureLayout(f,"label");poison.ensureLayout(f,"status")
-     poison.ensureArt(f,"icon");poison.ensureArt(f,"glow")
-     poison.paintOpacity(f,notice~=nil,true)
--    local name=poison.preview and "Move poison alert" or notice and notice.name or ""
-+    local name=not poison.preview and notice and notice.name or ""
-     local safeSurface=poison.ensureLabel(f,name)
-     poison.visualProperty(f,"frameShown",f,"IsShown","SetShown",safeSurface)
-     return f
-@@ -1633,7 +1633,7 @@
-         f.glowing=glowing
-         if glowing then f:SetBackdropBorderColor(.32,1,.25,1) else f:SetBackdropBorderColor(.25,.30,.25,.9) end
+ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
+     local t=p and p.atomicInk
+@@ -5037,7 +5093,9 @@
+         end,d.ownerGap and function()return watchedSwitch.ink.ownerLeaseCurrent(t,d)end or nil,d.blankXY~=nil,d.markerGap~=nil,t.displayLease)
+         chartInk=ordinary(chartInk) and chartInk==true and ordinary(chartOwner) and type(chartOwner)=="function"
      end
--    local status=poison.preview and "Drag, then Done Moving" or hint or armed and "Click to cleanse" or ""
-+    local status=poison.preview and "Drag, then Done Moving" or ""
-     poison.visualProperty(f,"statusText",f.status,"GetText","SetText",status)
-     local mouse=poison.preview==true or not (armed or hint)
-     if call(f.IsMouseEnabled,f)~=mouse then poison.visualWrite(f,f,"EnableMouse",mouse) end
-@@ -1858,7 +1858,10 @@
-     local size=AT.GetSmartDebuffSize()
-     local art=spell and (poison.cureIconAsset(spell.id) or spell.icon)
-     if not poison.number(art) or art<=0 or art%1~=0 then spell=nil end
--    if b and poison.manualReady and spell and poison.manualReady==spell.name
-+    -- Keep the manual action below the HIGH reminder and its exact
-+    -- out-of-combat clicker. Moving the preview hides the old hitbox.
-+    local driver=poison.preview and "[combat] show; hide" or "show"
-+    if poison.driver==driver and b and poison.manualReady and spell and poison.manualReady==spell.name
-         and poison.manualX==x and poison.manualY==y and poison.manualSize==size and poison.manualArt==art then return end
-     if not spell and not poison.driver and not poison.manualReady then return end
-     poison.manualReady=nil
-@@ -1877,7 +1880,7 @@
-     if not spell then return end
-     if not secureCall(b.SetSize,b,size,size) or not secureCall(b.ClearAllPoints,b)
-         or not secureCall(b.SetPoint,b,"CENTER",UIParent,"CENTER",x,y)
--        or not secureCall(b.SetClampedToScreen,b,true) or not secureCall(b.SetFrameStrata,b,"DIALOG")
-+        or not secureCall(b.SetClampedToScreen,b,true) or not secureCall(b.SetFrameStrata,b,"MEDIUM")
-         or not secureCall(b.SetBackdrop,b,{bgFile="Interface/Buttons/WHITE8X8"})
-         or not secureCall(b.SetBackdropColor,b,.06,.13,.07,.96) then return end
-     -- Secure icon stays at the preview position. The independent HIGH
-@@ -1888,16 +1891,7 @@
-     if not icon or not frameGetterMatches(icon,"IsForbidden",false,false)
-         or not frameGetterMatches(icon,"GetParent",b,false)
-         or call(icon.GetTexture,icon)~=art then return end
--    if not poison.manualLabel and call(InCombatLockdown)==false then
--        poison.manualLabel=call(b.CreateFontString,b,nil,"OVERLAY","GameFontNormal")
--    end
--    local label=poison.manualLabel
--    if not label or call(InCombatLockdown)~=false or not frameGetterMatches(label,"IsForbidden",false,false)
--        or not frameGetterMatches(label,"GetParent",b,false) then return end
--    label:SetPoint("BOTTOM",b,"TOP",0,3)
--    if call(InCombatLockdown)~=false then return end
--    label:SetText("Friendly target")
--    if call(label.GetText,label)~="Friendly target" or not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
-+    if not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
-         or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit","target")
-         or not secureAttribute(b,"helpbutton1","cleanse")
-         or not secureAttribute(b,"spell-cleanse",spell.name)
-@@ -1906,10 +1900,11 @@
-         or not secureMouse(b,true) or not poison.enabled() or not poison.ownerPresent()
-         or not secureAttribute(b,"alt-type-cleanse","spell")
-         or not secureAttribute(b,"type-cleanse","spell") then return end
--    poison.driver=true
--    if not secureCall(RegisterStateDriver,b,"visibility","[combat] show; hide") then
-+    poison.driver=driver
-+    if not secureCall(RegisterStateDriver,b,"visibility",driver) then
-         secureAttribute(b,"type-cleanse",nil);secureAttribute(b,"alt-type-cleanse",nil);return
+-    local displayOnly=not published and not chartGap and not d.blankXY and not dual and not chartInk
++    local pinUV=scopeWaypoint and not published and not chartGap and retainedXY and cleanBlank
++        and watchedSwitch.ink.pinUV(t,path,d,goal)
++    local displayOnly=pinUV or not published and not chartGap and not d.blankXY and not dual and not chartInk
+         and type(t.displayLease)=="function" and call(AT.CheckPersistentDryDisplayInk,path,t.quest,d.origin,goal,t.displayLease)==true
+     if not published and not replacement and not dual and not chartInk and not displayOnly then return watchedSwitch.diag.reject("atomic-publication-receipt") end
+     if replacement then
+@@ -5095,7 +5153,10 @@
+                             if not (receipt and (marker=="current" or d.markerGap==receipt and marker=="gap")
+                                 and call(watchedSwitch.ink.objectiveRows,t.log,q,receipt.rows)==receipt.rows) then return watchedSwitch.diag.reject("atomic-display-marker-rows") end
+                         end
+-                        if call(AT.CheckPersistentDryDisplayInk,path,q,d.origin,goal,t.displayLease)~=true then return watchedSwitch.diag.reject("atomic-display-receipt") end
++                        if pinUV and not watchedSwitch.ink.pinUV(t,path,d,goal)
++                            or not pinUV and call(AT.CheckPersistentDryDisplayInk,path,q,d.origin,goal,t.displayLease)~=true then
++                            return watchedSwitch.diag.reject("atomic-display-receipt")
++                        end
+                         local body2,a,b,c,e=pcall(t.body,"player")
+                         local q3,s3=watchedSwitch.ink.ownerNow(t,d)
+                         if not (body2 and finite(a) and finite(b) and finite(c) and finite(e) and a==x and b==y and c==z and e==w
+@@ -5103,7 +5164,12 @@
+                             and scopeQuest==q and selectionSource==source and AT.char==t.character and AT.db==t.settings
+                             and C_Map==t.maps and AT.NQTDB==t.atlas and AT.GetCaveWorldReaders==t.reader
+                             and t.atlas.Current71542Worlds[w]==t.terrain) then return watchedSwitch.diag.reject("atomic-display-late-body") end
+-                        d.displayLease=t.displayLease;d.displayOnly=true
++                        -- This proof belongs to the old pixels only. Do not
++                        -- stamp a newly published path with the old lease or
++                        -- exempt it from its own final provider validation.
++                        if not d.path or d.path==path then
++                            d.displayLease=t.displayLease;d.displayOnly=true
++                        end
+                         return true
+                     end
+                     if ownerGap and not replacement and not dual then
+@@ -5681,6 +5747,7 @@
+     local ink=watchedSwitch.ink
+     local p=ink.committed
+     if not (p and p.snapshot.path==path and p.atomicInk and not ink.retiring and not ink.plan) then return false end
++    if p.atomicInk.source=="waypoint" and not rawequal(p.atomicInk.pinMatch,AT.DoesPublishedWaypointMatch) then return false end
+     local ok,q,kind=pcall(p.atomicInk.nav)
+     if not ok or not ordinary(q) or not ordinary(kind) then return false end
+     return ink.dryCommittedPaint(p,p.snapshot.quest,true,q==nil and kind==nil)==true
+@@ -7242,6 +7309,9 @@
+     -- A provider can repeat the accepted path for several polls after its native
+     -- objective disappears. That is display authority only, never a fresh target.
+     if d.path and atomic.nativeGap(d,quest) then return end
++    if scopeWaypoint and d.path and (d.blankChart or d.blankXY) and oldPaint and oldPaint==atomic.committed
++        and d.path==oldPaint.snapshot.path and call(AT.DoesPublishedWaypointMatch,d.path,nil,d.origin.map)==false
++        and atomic.dryCommittedPaint(oldPaint,quest,false,false) then return end
+     if not d.path and (d.reason=="planning" or d.reason=="loading" or d.reason=="objective_missing"
+         or d.reason=="unreachable" or d.reason=="offmesh" or d.reason=="budget" or d.reason=="provider_missing" or d.reason=="replan") and oldPaint then
+         d.atomicPending=true
+@@ -7252,6 +7322,11 @@
+             d.markerGap=ink.markerReceipt
+         end
+         if (d.reason~="objective_missing" or d.markerGap) and atomic.current(oldPaint,d,false) then
++            -- The solver has no publication. Reproject the already certified
++            -- display under its own lease without issuing travel metrics or
++            -- overwriting the last committed snapshot with a pending job.
++            if d.displayOnly and oldPaint==atomic.committed
++                and atomic.dryCommittedPaint(oldPaint,quest,false,false) then return end
+             d.path,d.selected=oldPaint.snapshot.path,oldPaint.snapshot.selected
+             if ink and ink.displayLease then d.displayLease=ink.displayLease end
+         else
+@@ -7370,7 +7445,13 @@
+         committedReplacement=atomic.committedReplacement(d,minimapScale,xLimit,yLimit,minimapMask,defaultRound)
+         if committedReplacement then retain=true end
      end
-+    if not poison.preview and call(InCombatLockdown)==false then secureCall(b.Show,b) end
-     poison.manualSize,poison.manualArt=size,art
-     poison.manualReady,poison.manualX,poison.manualY=spell.name,x,y
- end
-@@ -1933,15 +1928,17 @@
-     for i=first and -1 or 0,n do
-         local unit=i==-1 and first or i==0 and "player" or (raid and "raid" or "party")..i
-         local who=(i==-1 or unit~=first) and poison.recipient(unit,true)
--        if who and poison.aura(unit,true,true) and poison.same(who,poison.recipient(unit,true))
-+        if who and poison.aura(unit,true,true)
-+            and (unit=="player" or call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)==true)
-+            and poison.same(who,poison.recipient(unit,true))
-             and poison.context(true) and ordinary(C_UnitAuras) and C_UnitAuras==provider
-             and poison.field(provider,"GetAuraDataByIndex")==get and ordinary(C_Secrets) and C_Secrets==secrets
-             and owner==AT.char and profile==AT.db and poison.enabled() then
--            local hint=poison.manualReady==spell.name and "Target ally, then click" or "Cleanse manually"
--            poison.draw(who,spell,false,hint)
-+            poison.draw(who,spell,false,true)
-             if not poison.context(true) or not ordinary(C_Secrets) or secrets~=C_Secrets
-                 or not ordinary(C_UnitAuras) or provider~=C_UnitAuras or poison.field(provider,"GetAuraDataByIndex")~=get
-                 or not poison.same(who,poison.recipient(unit,true))
-+                or unit~="player" and call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)~=true
-                 or owner~=AT.char or profile~=AT.db or not poison.enabled()
-                 or not poison.iconReady(poison.frame) or not poison.labelReady(poison.frame,{who=who.name}) then retireDebuff() end
-             return
-@@ -1995,6 +1992,19 @@
-     poison.refreshing=true;poison.pending=nil
-     local ready=pcall(refreshDebuffAction,changedUnit)
-     if ready and poison.pending then poison.pending=nil;ready=pcall(refreshDebuffAction) end
-+    -- A reload in combat cannot arm a protected button. Display the
-+    -- learned icon without mouse input or a recipient until setup is legal.
-+    if ready and not poison.pending and not poison.preview and not poison.lastNotice
-+        and not poison.manualReady and poison.enabled() and poison.ownerPresent() then
-+        ready=pcall(function()
-+            local spell=poison.spell()
-+            local f=spell and poison.prepare(nil,spell,true)
-+            if f then
-+                poison.visualProperty(f,"statusText",f.status,"GetText","SetText","")
-+                poison.visualWrite(f,f,"EnableMouse",false)
-+            end
-+        end)
-+    end
-     local again=poison.pending
-     poison.refreshing=nil;poison.pending=nil
-     if not ready or again then retireDebuff() end
+-    if retain then atomic.begin(d.path)
++    if retain then
++        atomic.begin(d.path)
++        if not (fixedLift or detour) and oldPaint and oldPaint.snapshot.path~=d.path then
++            local previous,skipped=atomic.continuation(oldPaint,d)
++            atomic.plan.previous=previous
++            d.continues,d.skipped=previous,skipped
++        end
+     elseif correction and frame and call(frame.IsShown,frame)==true and oldPaint.snapshot.path~=d.path then
+         local oldPath,oldGoal=oldPaint.snapshot.path,oldPaint.snapshot.selected
+         -- Retire a replaced owner or known stale provider immediately.
+@@ -7565,6 +7646,7 @@
+         clearLines(count+1)
+         if not atomic.chartRoundoff or call(frame.IsShown,frame)~=true then frame:Show() end
+     end
++    if d.continues and mapRoute and mapRoute.path==d.path then mapRoute.previousInkPath=d.continues end
+     atomic.capture(painted,d)
+     atomic.recordCommitted(painted)
+     watchedSwitch.diag.show(count,d.path,"full",d.origin.map,d.selected,now)
 diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
 --- a/NQT/WorldRoute.lua
 +++ b/NQT/WorldRoute.lua
-@@ -635,6 +635,41 @@
-     region.autoTrackGlow=acquire("ARTWORK")
-     lines.partial=nil
-     return region
+@@ -609,6 +609,20 @@
+ -- Only sample during a dry-graph handoff, never on an unchanged
+ -- contour or an ordinary leading trim. The walking owner remains
+ -- responsible for certifying the path and segment.
++-- A cooperative replan can release Walking's publication one render
++-- before the replacement exists. Only the retained local native-pin bank
++-- may bridge that interval. Never use this to bless a new goal or path.
++function stockChartInk.pinMatch(snapshot,owner,raw)
++    local path=snapshot.path
++    local match=call(AT.DoesPublishedWaypointMatch,path,owner,raw)
++    if match==nil and type(snapshot.metricWitness)=="function" and path.current71542Graph then return false end
++    if match~=false or type(snapshot.metricWitness)~="function" or owner~=nil or not finite(raw) or path.current71542Graph~=true
++        or path.caveLayered or not lines or lines.revoked or lines.walkPath~=path
++        or lines.canvasHost~=canvas or not snapshot.selected or snapshot.selected.map~=raw then return match end
++    return call(AT.IsCommittedWalkPaintCurrent,path)==true and lines and not lines.revoked
++        and lines.walkPath==path or false
 +end
-+-- Cached coordinates do not prove local visibility. Check just one retained
-+-- body per accepted projection. Never show a parent, defeat an ancestor fade,
-+-- or restore withdrawn art. A native callback can revoke the bank mid-write.
-+function stockChartInk.receipt(fn,object,value)
-+    local result=call(fn,object)
-+    return clean(result) and rawequal(result,value)
-+end
-+function stockChartInk.localInk(host,parent,bank,count,path)
-+    if not (path and count>0 and host and parent and host==overlay and parent==canvas and bank==lines and bank.walkPath==path and not bank.revoked and not host.nqtDunemaulMuted) then return end
-+    local index=(bank.nqtProbe or 0)%count+1
-+    bank.nqtProbe=index
-+    local r=bank[index]
-+    if not (r and r.nqtShown) then return end
-+    if host.IsForbidden and not stockChartInk.receipt(host.IsForbidden,host,false)
-+        or r.IsForbidden and not stockChartInk.receipt(r.IsForbidden,r,false)
-+        or host.CanBeAccessedInContext and not stockChartInk.receipt(host.CanBeAccessedInContext,host,true)
-+        or r.CanBeAccessedInContext and not stockChartInk.receipt(r.CanBeAccessedInContext,r,true) then return end
-+    local layer=host:GetAlpha()
-+    local alpha=r:GetAlpha()
-+    local shown=r:IsShown()
-+    if not (finite(layer) and finite(alpha) and clean(shown)) then return end
-+    if layer>0 and alpha>0 and shown==true then return end
-+    local function allowed(f,owner)
-+        return (not f.IsForbidden or stockChartInk.receipt(f.IsForbidden,f,false))
-+            and (not f.CanBeAccessedInContext or stockChartInk.receipt(f.CanBeAccessedInContext,f,true))
-+            and stockChartInk.receipt(f.IsProtected,f,false) and stockChartInk.receipt(f.GetParent,f,owner)
-+    end
-+    local function current()
-+        return allowed(host,parent) and allowed(r,host) and stockChartInk.receipt(host.IsVisible,host,true)
-+            and host==overlay and parent==canvas and bank==lines and bank.walkPath==path and not bank.revoked and not host.nqtDunemaulMuted and bank[index]==r and r.nqtShown
-+    end
-+    if layer==0 and current() then host:SetAlpha(1) end
-+    if alpha==0 and current() then r:SetAlpha(1) end
-+    if shown==false and current() then r:Show() end
- end
- function stockChartInk.retire(used)
-     for i=used+1,#lines do
-@@ -5579,6 +5614,7 @@
-         if call(overlay.IsShown,overlay)~=true then overlay:Show() end
-     else overlay:Hide() end
-     stockChartInk.retire(used)
-+    if walk and not mute then pcall(stockChartInk.localInk,overlay,canvas,lines,used,snapshot.path) end
-     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
-     if used>0 and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
-         and status=="routed" and walk and id==1449 and not (turnIn or guide or flight or pad or m or stitch or ownCanvas
++
+ function stockChartInk.guardBody(path)
+     if not path.current71542Graph or lines.guard then return end
+     local x,y,z,w=call(UnitPosition,"player")
+@@ -734,7 +748,7 @@
+             stockChartInk.guardBody(path)
+             -- The accepted world path is stationary. Defer movement of
+             -- its leading point until all chart and owner checks pass.
+-            if i==1 and lines.walkPath==path and lines.canvasHost==canvas and lines.chartW==w and lines.chartH==h
++            if i==1 and (lines.walkPath==path or lines.continues==path) and lines.canvasHost==canvas and lines.chartW==w and lines.chartH==h
+                 and region.nqtStyle==style and region.nqtScale==artScale and region.nqtEndX==c and region.nqtEndY==d
+                 and (a~=c or b~=d) and lines.visibleHost and not lines.sliding
+                 and stockChartInk.movable(region,overlay) and stockChartInk.movable(region.autoTrackGlow,overlay) then
+@@ -4472,7 +4486,7 @@
+         -- same resolved destination before reusing its geometry.
+         local selected=snapshot.selected
+         local current,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
+-        local match=layered and call(AT.IsCavePathCurrent,snapshot.path) or call(AT.DoesPublishedWaypointMatch,snapshot.path,openOwner,rawChart)
++        local match=layered and call(AT.IsCavePathCurrent,snapshot.path) or stockChartInk.pinMatch(snapshot,openOwner,rawChart)
+         if pad and match==true and clean(current) and type(current)=="table"
+             and call(AT.IsActiveTownServiceWaypoint,current)==true then
+             pad.town=call(captureControllerTownWalk,pad,snapshot.path,current,rawChart,openOwner)
+@@ -4720,6 +4734,11 @@
+     end
+     stockChartInk.anchorCaption(w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
+     local used,x,y,text=0
++    -- Only the immediately preceding verified bank can be remapped.
++    -- Reproject normally and require the same canvas and exact end vertex.
++    lines.continues=walk and snapshot.previousInkPath and snapshot.previousInkPath==lines.walkPath
++        and lines.chart==id and lines.mapHost==map and lines.canvasHost==canvas
++        and lines.chartW==w and lines.chartH==h and snapshot.path or nil
+     lines.visibleHost=call(overlay.IsVisible,overlay)==true
+     lines.revoked,lines.revealed,lines.guard=nil,nil,nil
+     lines.leading=nil
+@@ -5479,7 +5498,7 @@
+             if waypoint then
+                 local current,owner,raw=call(AT.GetSelectedUserWaypoint)
+                 if not (directStockPin and owner==nil and sameTravelPoint(current,snapshot.selected)
+-                    and raw==directStockPin.map and call(AT.DoesPublishedWaypointMatch,snapshot.path,owner,raw)==true) then
++                    and raw==directStockPin.map and stockChartInk.pinMatch(snapshot,owner,raw)==true) then
+                     suspendWorldProjection("world-map waypoint changed")
+                     return
+                 end
+@@ -5557,7 +5576,7 @@
+             if not (clean(o) and o==nil and finite(raw) and raw==directStockPin.map
+                 and sameTravelPoint(p,snapshot.selected)
+                 and (layered and call(AT.IsCavePathCurrent,snapshot.path)==true
+-                    or not layered and call(AT.DoesPublishedWaypointMatch,snapshot.path,o,raw)==true)) then
++                    or not layered and stockChartInk.pinMatch(snapshot,o,raw)==true)) then
+                 suspendWorldProjection("waypoint changed during stroke handoff")
+                 return
+             end
+@@ -5580,7 +5599,7 @@
+         local glow,x,y=r.autoTrackGlow,lines.leadX,lines.leadY
+         local function current()
+             return lines==pool and not pool.revoked and pool.leading==r and pool[1]==r
+-                and pool.canvasHost==canvas and pool.walkPath==snapshot.path
++                and pool.canvasHost==canvas and (pool.walkPath==snapshot.path or pool.continues==snapshot.path)
+         end
+         if current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
+             pool.sliding=true
