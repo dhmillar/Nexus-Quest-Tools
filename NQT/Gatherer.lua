@@ -2118,12 +2118,17 @@ end
 -- gathering cursor art. Require independent ordinary identity on both
 -- sides of the probe. A missing or refused cursor is never a category.
 function world.cursorBinding(r,u,epoch)
-    return world.units[u]==true and not world.unitsOverflow and r.guid
+    -- ADD can precede object classification or world entry. Keep its
+    -- original hint immutable. Only fresh matching identity, range and
+    -- host proofs on both sides of the cursor read authorize its use.
+    local hint=world.units[u]
+    return r.guid and (hint==true or hint==arrivalHint or hint=="" or hint==r.guid)
+        and not world.unitsOverflow
         and pendingReadable(u) and read(UnitIsGameObject,u)==true
         and read(UnitIsInInteractRange,SOFT)==true and read(UnitIsInInteractRange,u)==true
         and pendingObject(SOFT)==r.guid and pendingObject(u)==r.guid and read(UnitIsUnit,SOFT,u)==true
         and inquiry(r.api,r.get,u)==r.plate and current(r,true)
-        and world.unitEpoch==epoch and world.units[u]==true
+        and world.unitEpoch==epoch and world.units[u]==hint
 end
 local function evaluate()
     local external=lueurConflict()
