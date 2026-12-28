@@ -872,6 +872,7 @@ local function listingReady(row,parent)
         and observed(row.selectionArt,"IsShown")==receipt.selected
 end
 local function clearListingSelection(f)
+    f.filteredIdentity=nil
     f.selected,f.selectedIdentity=nil,nil
     for _,action in ipairs({f.ready,f.invite}) do
         action.entry=nil
@@ -903,7 +904,7 @@ local function inviteSelected(f)
         if not active() or not listingWritable(f.invite,f) or observed(f.invite,"IsEnabled")~=true
             or observed(f.invite,"IsVisible")~=true or f.invite.entry~=row or f.selectedIdentity~=identity
             or f.selected~=row.id or not selectedIdentity(row,identity) then return false end
-        -- Off-page selection retains the same explicit native identity.
+        -- Off-screen selection retains the same explicit native identity.
         for _,visible in ipairs(f.rows) do
             if visible.entry==row and not listingReady(visible,f) then return false end
         end
@@ -970,9 +971,44 @@ local function menu(button,options,getter,setter)
         end
     end)
 end
+-- The viewport is bounded. Its row buttons are rebound to exact listing
+-- receipts, never used as identities. Scroll only through the filtered data.
+local panelWidth,rowPitch=684,44
+local function larger(region)
+    local font,height,flags=region:GetFont()
+    if public(font) and public(height) and public(flags) and type(font)=="string" and finite(height) and height>0 then
+        region:SetFont(font,height*1.20,flags or "")
+    end
+end
+local function classSymbol(key)
+    local t=field(CLASS_ICON_TCOORDS,key)
+    if t==nil then
+        for _,token in ipairs(classes) do
+            if token==key then return "|A:classicon-"..token:lower()..":28:28|a " end
+        end
+        return ""
+    end
+    local a,b,c,d=field(t,1),field(t,2),field(t,3),field(t,4)
+    if finite(a) and finite(b) and finite(c) and finite(d) and a>=0 and a<b and b<=1 and c>=0 and c<d and d<=1 then
+        return ("|TInterface\\GLUES\\CHARACTERCREATE\\UI-CharacterCreate-Classes:28:28:0:0:256:256:%d:%d:%d:%d|t "):format(
+            math.floor(a*256),math.floor(b*256),math.floor(c*256),math.floor(d*256))
+    end
+    return ""
+end
 local function makePanel()
     local f=CreateFrame("Frame",nil,UIParent,"BackdropTemplate")
-    f:SetSize(530,410);f:SetPoint("CENTER",UIParent,"CENTER",310,0)
+    local h=call(UIParent.GetHeight,UIParent)
+    local count=finite(h) and math.max(4,math.min(10,math.floor((h-244)/rowPitch))) or 9
+    local barY=160+count*rowPitch
+    f:SetSize(panelWidth,barY+68);f:SetPoint("CENTER",UIParent,"CENTER",310,0)
+    f.fit=function()
+        local w,h=call(UIParent.GetWidth,UIParent),call(UIParent.GetHeight,UIParent)
+        if finite(w) and finite(h) and w>16 and h>16 and writable(f) then
+            local scale=math.min(1,(w-16)/panelWidth,(h-16)/(barY+68))
+            if f.uiScale~=scale and ownWrite(f,"SetScale",scale) then f.uiScale=scale end
+        end
+    end
+    f.fit()
     f:SetFrameStrata("DIALOG")
     f:SetClampedToScreen(true);f:SetMovable(true);f:EnableMouse(true);f:EnableMouseWheel(true)
     f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1})
@@ -981,17 +1017,19 @@ local function makePanel()
     local function label(font,x,y)
         local l=f:CreateFontString(nil,"OVERLAY",font)
         l:SetPoint("TOPLEFT",f,"TOPLEFT",x,y)
-        l:SetJustifyH("LEFT");return l
+        l:SetJustifyH("LEFT");larger(l);return l
     end
     local function button(name,width,x,y,fn)
         local b=CreateFrame("Button",nil,f,"UIPanelButtonTemplate")
-        b:SetSize(width,22);b:SetPoint("TOPLEFT",f,"TOPLEFT",x,y);b:SetText(name)
+        b:SetSize(width,32);b:SetPoint("TOPLEFT",f,"TOPLEFT",x,y);b:SetText(name)
+        local text=call(b.GetFontString,b)
+        if text then larger(text);text:SetWordWrap(false) end
         b:SetScript("OnClick",function() if active() then fn() end end)
         return b
     end
     local title=label("GameFontNormalLarge",16,-15);title:SetText("NQT  /  Group Finder Filters")
     local drag=CreateFrame("Frame",nil,f)
-    drag:SetPoint("TOPLEFT",f,"TOPLEFT",0,0);drag:SetSize(479,37);drag:EnableMouse(true);drag:RegisterForDrag("LeftButton")
+    drag:SetPoint("TOPLEFT",f,"TOPLEFT",0,0);drag:SetSize(630,39);drag:EnableMouse(true);drag:RegisterForDrag("LeftButton")
     drag:SetScript("OnDragStart",function()
         if active() and not f.nqtDragging and ownWrite(f,"StartMoving") then f.nqtDragging=true end
     end)
@@ -999,13 +1037,13 @@ local function makePanel()
     local close=CreateFrame("Button",nil,f,"UIPanelCloseButton")
     close:SetPoint("TOPRIGHT",f,"TOPRIGHT",-4,-4)
     close:SetScript("OnClick",function() if not active() then return end;f.dismissed=true;f.manual=nil;hideOwn(f) end)
-    f.subtitle=label("GameFontHighlightSmall",16,-41)
-    f.subtitle:SetWidth(490);f.subtitle:SetWordWrap(false)
+    f.subtitle=label("GameFontHighlightSmall",16,-44)
+    f.subtitle:SetWidth(650);f.subtitle:SetWordWrap(false)
     local function pick(x,w)
         local b=CreateFrame("DropdownButton",nil,f,"WowStyle1DropdownTemplate")
-        b:SetPoint("TOPLEFT",f,"TOPLEFT",x,-65);b:SetWidth(w);return b
+        b:SetScale(1.2);b:SetPoint("TOPLEFT",f,"TOPLEFT",x/1.2,-66/1.2);b:SetWidth(w/1.2);return b
     end
-    f.role=pick(15,112);f.class=pick(135,133)
+    f.role=pick(15,148);f.class=pick(171,182)
     menu(f.role,function()return roles end,function()return role end,function(k)if role~=k then f.classChoiceRole=nil end;role=k;f.offset=1 end)
     menu(f.class,function()
         local options={}
@@ -1013,7 +1051,7 @@ local function makePanel()
         return options
     end,function()return class end,function(k)class=k;f.classChoiceRole=k~="ALL" and role or nil;f.offset=1 end)
     f.search=CreateFrame("EditBox",nil,f,"SearchBoxTemplate")
-    f.search:SetSize(240,20);f.search:SetPoint("TOPLEFT",f,"TOPLEFT",274,-67)
+    f.search:SetSize(304,26);f.search:SetPoint("TOPLEFT",f,"TOPLEFT",364,-69);larger(f.search)
     f.search:SetAutoFocus(false);f.search:SetMaxLetters(80)
     f.search:HookScript("OnTextChanged",function(self)
         if not active() then return end
@@ -1025,9 +1063,9 @@ local function makePanel()
     end)
     f.search:HookScript("OnEnterPressed",function(self)self:ClearFocus()end)
     local zone=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
-    zone:SetSize(20,20);zone:SetPoint("TOPLEFT",f,"TOPLEFT",15,-102)
-    zone:SetHitRectInsets(0,-50,0,0);zone:SetChecked(inZone)
-    local scope=label("GameFontHighlightSmall",37,-107);scope:SetText("In Zone")
+    zone:SetSize(26,26);zone:SetPoint("TOPLEFT",f,"TOPLEFT",15,-110)
+    zone:SetHitRectInsets(0,-64,0,0);zone:SetChecked(inZone)
+    local scope=label("GameFontHighlightSmall",44,-116);scope:SetText("In Zone")
     f.zone=zone
     zone:SetScript("OnClick",function(self)
         if not active() then return end
@@ -1037,35 +1075,53 @@ local function makePanel()
     end)
     for i,spec in ipairs(roleTotals) do
         local key,labelText=spec[1],spec[2]
-        local b=button(labelText,114,117+(i-1)*120,-101,function()
+        local b=button(labelText,176,122+(i-1)*185,-107,function()
             f.classChoiceRole=nil;role=role==key and "ALL" or key;f.offset=1;repaint(false)
         end)
-        f.buttons[key]={button=b,label=labelText}
+        f.buttons[key]={button=b,label="|A:"..spec[3]..":24:24|a  "..labelText}
     end
-    local function shift(delta)
-        if not active() then return end
-        f.offset=math.max(1,f.offset+delta);repaint(false)
+    local slider=CreateFrame("Slider",nil,f)
+    f.slider=slider
+    slider:SetPoint("TOPRIGHT",f,"TOPRIGHT",-14,-151)
+    slider:SetSize(16,count*rowPitch-2);slider:SetOrientation("VERTICAL")
+    slider:EnableMouse(true);slider:SetValueStep(1);slider:SetObeyStepOnDrag(true)
+    local track=slider:CreateTexture(nil,"BACKGROUND")
+    track:SetAllPoints(slider);track:SetColorTexture(.16,.13,.12,1)
+    local thumb=slider:CreateTexture(nil,"OVERLAY")
+    thumb:SetSize(14,36);thumb:SetColorTexture(.84,.63,.29,1)
+    slider:SetThumbTexture(thumb)
+    local function scroll(offset)
+        if f.syncing or not active() or not f.maxOffset then return end
+        local nextRow=math.max(1,math.min(f.maxOffset,offset))
+        if nextRow==f.offset then return end
+        f.offset=nextRow;f.scrollAnchor=nil;repaint(false)
     end
-    f:SetScript("OnMouseWheel",function(_,delta)
-        if public(delta) and type(delta)=="number" and delta==delta and delta~=0 and math.abs(delta)<math.huge then shift(delta>0 and -1 or 1) end
+    slider:SetScript("OnValueChanged",function(_,value)
+        if public(value) and finite(value) then scroll(math.floor(value+.5)) end
     end)
-    for i=1,8 do
+    local function wheel(_,delta)
+        if public(delta) and finite(delta) and delta~=0 then scroll(f.offset+(delta>0 and -1 or 1)) end
+    end
+    f:SetScript("OnMouseWheel",wheel)
+    slider:EnableMouseWheel(true);slider:SetScript("OnMouseWheel",wheel)
+    for i=1,count do
         local b=CreateFrame("Button",nil,f)
-        b:SetPoint("TOPLEFT",f,"TOPLEFT",14,-133-(i-1)*27)
-        b:SetSize(502,25)
+        b:SetPoint("TOPLEFT",f,"TOPLEFT",14,-151-(i-1)*rowPitch)
+        b:SetSize(632,rowPitch-2);b:EnableMouseWheel(true);b:SetScript("OnMouseWheel",wheel)
         local back=b:CreateTexture(nil,"BACKGROUND");back:SetAllPoints();back:SetColorTexture(.13,.11,.15,.68)
         local selected=b:CreateTexture(nil,"ARTWORK");selected:SetAllPoints(b);selected:SetColorTexture(.35,.44,.65,.70);selected:Hide()
         b.selectionArt=selected
         local hover=b:CreateTexture(nil,"HIGHLIGHT");hover:SetAllPoints();hover:SetColorTexture(.49,.34,.20,.38)
         local icons=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-        icons:SetPoint("LEFT",b,"LEFT",8,0);icons:SetWidth(46);icons:SetJustifyH("LEFT");icons:SetWordWrap(false)
+        icons:SetPoint("LEFT",b,"LEFT",8,0);icons:SetWidth(128);icons:SetJustifyH("LEFT");icons:SetWordWrap(false)
         local name=b:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-        name:SetPoint("LEFT",b,"LEFT",60,6);name:SetWidth(194);name:SetJustifyH("LEFT");name:SetWordWrap(false)
+        name:SetPoint("LEFT",b,"LEFT",142,9);name:SetWidth(226);name:SetJustifyH("LEFT");name:SetWordWrap(false)
         local location=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-        location:SetPoint("LEFT",b,"LEFT",60,-7);location:SetWidth(194);location:SetJustifyH("LEFT");location:SetWordWrap(false)
+        location:SetPoint("LEFT",b,"LEFT",142,-9);location:SetWidth(226);location:SetJustifyH("LEFT");location:SetWordWrap(false)
         location:SetTextColor(.64,.73,.76)
         local activity=b:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-        activity:SetPoint("LEFT",b,"LEFT",262,0);activity:SetWidth(232);activity:SetJustifyH("LEFT");activity:SetWordWrap(false)
+        activity:SetPoint("LEFT",b,"LEFT",380,0);activity:SetWidth(244);activity:SetJustifyH("LEFT");activity:SetWordWrap(false)
+        larger(name);larger(location);larger(activity)
         b.caption,b.activity,b.roleIcons,b.location=name,activity,icons,location
         b:SetScript("OnClick",function(self)
             local entry=self.entry
@@ -1087,14 +1143,13 @@ local function makePanel()
         end)
         f.rows[i]=b
     end
-    f.empty=label("GameFontDisable",19,-144)
-    f.page=label("GameFontHighlightSmall",94,-370)
-    button("<",28,16,-362,function()shift(-8)end)
-    button(">",28,49,-362,function()shift(8)end)
-    f.ready=button("Ask to join",104,410,-362,function()
+    f.empty=label("GameFontDisable",19,-164)
+    f.summary=label("GameFontHighlightSmall",17,-barY-9)
+    f.summary:SetWidth(380);f.summary:SetWordWrap(false)
+    f.ready=button("Ask to join",146,522,-barY,function()
         local row=f.ready.entry
         -- A presently visible selected row must still show its data. An
-        -- ordinary off-page selection retains the existing explicit identity.
+        -- ordinary off-screen selection retains the existing explicit identity.
         if row then
             for _,visibleRow in ipairs(f.rows) do
                 if visibleRow.entry==row and not listingReady(visibleRow,f) then
@@ -1105,12 +1160,12 @@ local function makePanel()
         local _,reason=sendReady(row)
         f.footer:SetText(reason)
     end)
-    f.invite=button("Invite",84,320,-362,function()
+    f.invite=button("Invite",110,404,-barY,function()
         local _,reason=inviteSelected(f)
         f.footer:SetText(reason)
     end)
-    f.footer=label("GameFontDisableSmall",17,-391)
-    f.footer:SetWidth(490);f.footer:SetWordWrap(false)
+    f.footer=label("GameFontDisableSmall",17,-barY-42)
+    f.footer:SetWidth(650);f.footer:SetWordWrap(false)
     f:SetScript("OnHide",function()
         f.raidLeaderHints=nil
         stopDrag(f)
@@ -1126,14 +1181,16 @@ local function layoutNear(f,parent)
     local left,right,top=call(parent.GetLeft,parent),call(parent.GetRight,parent),call(parent.GetTop,parent)
     if not finite(w) or not finite(left) or not finite(right) or not finite(top)
         or w<=0 or left>right or not writable(f) then return end
-    if (w-right)<550 and left<550 then return end
+    local scale=f.uiScale or 1
+    local width=panelWidth*scale
+    if (w-right)<width+20 and left<width+20 then return end
     if observed(f,"GetNumPoints")~=1 then return end
     local ok,a,relative,relativePoint,x,y=pcall(method(f,"GetPoint"),f,1)
     if not ok or not public(a) or not public(relative) or not public(relativePoint) or not public(x) or not public(y)
         or a~="CENTER" or relative~=UIParent or relativePoint~="CENTER" or not finite(x) or not finite(y) then return end
     if not ownWrite(f,"ClearAllPoints") or observed(f,"GetNumPoints")~=0 then return end
-    local px=(w-right)>=550 and right+12 or left-542
-    ownWrite(f,"SetPoint","TOPLEFT",UIParent,"BOTTOMLEFT",px,top)
+    local px=(w-right)>=width+20 and right+12 or left-width-12
+    ownWrite(f,"SetPoint","TOPLEFT",UIParent,"BOTTOMLEFT",px/scale,top/scale)
     -- If the native setter left our own frame genuinely unanchored, restore
     -- the exact default point. Do not overwrite an unexpected current point.
     if observed(f,"GetNumPoints")==0 then ownWrite(f,"SetPoint",a,relative,relativePoint,x,y) end
@@ -1142,6 +1199,7 @@ end
 repaint=function(force)
     if not panel or not shown(panel) or not enabled() then return end
     local f=panel
+    f.fit()
     local browse,cat,raid,categoryState=knownBrowse()
     local state=nativeSearchState(browse)
     local searching,failed=state=="pending",state=="failed"
@@ -1218,16 +1276,56 @@ repaint=function(force)
         or cat and "Dungeons  /  Filter WoW’s current Browse results." or "Use the stock Group Finder to choose a category and search."
     f.subtitle:SetText(subtitle)
     for k,x in pairs(f.buttons) do
-        x.button:SetText((role==k and "* " or "")..x.label..": "..(totals and totals[k] or "--"))
+        x.button:SetText(x.label..(role==k and " *" or "")..": "..(totals and totals[k] or "--"))
     end
     rows=rows or {}
-    f.offset=math.min(f.offset,math.max(1,#rows-#f.rows+1))
-    local selected
-    local identity=f.selectedIdentity
-    for _,entry in ipairs(rows) do
-        if entry.id==f.selected and selectedIdentity(entry,identity) then selected=entry;break end
+    local selected,top,selectedIndex
+    local identity=f.selectedIdentity or f.filteredIdentity
+    local anchor=f.scrollAnchor
+    local waiting=searching and browse and cat and not locked()
+    local restore=anchor and anchor.key==key
+    if identity or (restore and anchor.entry) then
+        for index,entry in ipairs(rows) do
+            if identity and selectedIdentity(entry,identity) then selected,selectedIndex=entry,index end
+            if restore and selectedIdentity(entry,anchor.entry) then top=index end
+        end
     end
-    if not selected then f.selected,f.selectedIdentity=nil,nil end
+    f.filteredIdentity=nil
+    if selected then
+        f.selected,f.selectedIdentity=selected.id,identity
+        if anchor and anchor.key~=key then
+            f.offset=math.max(1,selectedIndex-1)
+        end
+    else
+        -- A filtered-out row has no actionable selection. Only remember it
+        -- while the exact native party still exists in this category.
+        if identity and waiting then
+            f.filteredIdentity=identity
+        elseif identity and not mode and f.evidence and not locked() then
+            for _,entry in ipairs(f.evidence.data.all) do
+                if selectedIdentity(entry,identity) then f.filteredIdentity=identity;break end
+            end
+        end
+        f.selected,f.selectedIdentity=nil,nil
+    end
+    f.maxOffset=math.max(1,#rows-#f.rows+1)
+    if restore and selectedIndex and anchor.selectedSlot and anchor.selected==selected.id then
+        top=math.max(1,selectedIndex-anchor.selectedSlot+1)
+    end
+    f.offset=math.min(top or f.offset,f.maxOffset)
+    local slot=selectedIndex and selectedIndex-f.offset+1
+    if not waiting then
+        f.scrollAnchor={key=key,entry=rows[f.offset],selected=f.selected,
+            selectedSlot=slot and slot>=1 and slot<=#f.rows and slot or nil}
+    end
+    f.syncing=true
+    if f.sliderMax~=f.maxOffset then
+        f.sliderMax=f.maxOffset
+        f.slider:SetMinMaxValues(1,math.max(2,f.maxOffset))
+        f.slider:SetShown(f.maxOffset>1)
+    end
+    if call(f.slider.GetValue,f.slider)~=f.offset then f.slider:SetValue(f.offset) end
+    f.syncing=nil
     local selectedPaintFailed=false
     -- A cached, previously public label must not survive a newly locked
     -- result provider. Other existing filters/contact rules stay unchanged.
@@ -1243,10 +1341,10 @@ repaint=function(force)
             local icons={}
             for _,spec in ipairs(roleTotals) do
                 if displayReadable and entry.displayRoles and entry.displayRoles[spec[1]] then
-                    icons[#icons+1]="|A:"..spec[3]..":14:14|a"
+                    icons[#icons+1]="|A:"..spec[3]..":28:28|a"
                 end
             end
-            local roleIcons=table.concat(icons)
+            local roleIcons=(displayReadable and entry.displayRoles and classSymbol(entry.class) or "")..table.concat(icons)
             local location=displayReadable and entry.location and ((entry.solo and "At: " or "Leader at: ")..entry.location) or "Location unavailable"
             if listingWritable(b,f) and drawListingText(b.caption,name)
                 and accepted(method(b.caption,"SetTextColor"),b.caption,c and c.r or .94,c and c.g or .88,c and c.b or .81)
@@ -1264,8 +1362,9 @@ repaint=function(force)
     local msg=mode or (why and "No readable search results yet.")
         or (zoneUnavailable and "Your current zone is unavailable.")
         or (cat and #rows==0 and (raid and "No raid listings match these filters." or "No dungeon listings match these filters."))
-    f.empty:SetText(msg or "");f.empty:SetShown(msg~=nil)
-    f.page:SetText(#rows==0 and "" or ("%d–%d of %d"):format(f.offset,math.min(#rows,f.offset+#f.rows-1),#rows))
+    f.empty:SetText(msg or "");f.empty:SetShown(type(msg)=="string")
+    f.summary:SetText(("%d listing%s"):format(#rows,#rows==1 and "" or "s")..
+        (selected and displayReadable and ("   /   Selected: "..selected.name) or ""))
     f.ready.entry=selected and selected.solo and not selected.recoveredOnly and selected.contactGUID and selected.destination and selected or nil
     if listingWritable(f.ready,f) then
         if not listingEnabled(f.ready,f.ready.entry~=nil) then f.ready.entry=nil end
@@ -1286,6 +1385,7 @@ local function observe(force)
             panel.wasNative,panel.dismissed,panel.observedCategory,panel.categoryState,panel.hadSupported=nil,nil,nil,nil,nil
             if lostBrowse then
                 panel.raidLeaderHints=nil
+                panel.scrollAnchor,panel.filteredIdentity=nil,nil
                 panel.offset,panel.selected,panel.selectedIdentity,panel.cache,panel.cacheKey,panel.evidence,panel.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
                 clearListingSelection(panel)
                 for _,row in ipairs(panel.rows) do retireListingRow(row,panel) end
@@ -1307,6 +1407,7 @@ local function observe(force)
     f.nativeState=state
     if changed then
         f.raidLeaderHints=nil
+        f.scrollAnchor,f.filteredIdentity=nil,nil
         f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
     end
     f.wasNative,f.observedCategory,f.categoryState=browse,category,categoryState
@@ -1339,7 +1440,7 @@ function AT.OpenDungeonFinderTools()
 end
 local clock,dirty=0,false
 local watchEvents={"LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED","LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_ACTIVE_ENTRY_UPDATE",
-    "ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD","ADDON_LOADED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","GROUP_ROSTER_UPDATE"}
+    "DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","ZONE_CHANGED","ZONE_CHANGED_NEW_AREA","PLAYER_ENTERING_WORLD","ADDON_LOADED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","GROUP_ROSTER_UPDATE"}
 local watchPending,watchRetryAt=false,nil
 local watchScripts,stopWatch
 local parentHooks=setmetatable({},{__mode="k"})
@@ -1557,6 +1658,7 @@ function AT.RefreshDungeonFinderTools()
         if f and not f.paused then
             f.paused=true
             -- Retain choices only. A listing ID can be reused by a new search.
+            f.scrollAnchor,f.filteredIdentity=nil,nil
             f.offset,f.selected,f.selectedIdentity,f.cache,f.cacheKey,f.evidence,f.refreshRetryAt=1,nil,nil,nil,nil,nil,nil
             f.manual,f.wasNative,f.observedCategory,f.dismissed,f.nativeState,f.categoryState,f.hadSupported=nil,nil,nil,nil,nil,nil,nil
             clearListingSelection(f)
