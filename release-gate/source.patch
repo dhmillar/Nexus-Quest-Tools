@@ -1,3 +1,127 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1658,9 +1658,13 @@
+ -- A nameplate ADD can precede the native object bit. Keep only an
+ -- ordinary unresolved token or an exact GameObject identity. Never keep
+ -- a creature/player, or treat this event as evidence that a node exists.
++-- ADD and REMOVED delimit the native plate binding. ENTERING_WORLD
++-- does not promise to replay an ADD received during loading. Carry only
++-- its bounded token, never an old plate, classification or permission.
++local arrivalHint={}
+ local function forgetUnit(unit)
+     if not world.units[unit] then return end
+-    if world.units[unit]~=true then world.waiting=world.waiting-1 end
++    if type(world.units[unit])=="string" then world.waiting=world.waiting-1 end
+     world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1
+ end
+ local function pendingObject(u)
+@@ -1708,7 +1712,7 @@
+         local aliasPlate,aliasOK=inquiry(r.api,r.get,r.alias)
+         if not aliasOK or aliasPlate~=nil and aliasPlate~=r.plate then return false end
+         if (r.addHint or r.coldAlias) and not pendingReadable(r.unit) then return false end
+-        if r.coldAlias and r.nativeToken and r.nativeToken~=r.unit then return false end
++        if (r.coldAlias or r.addHint) and r.nativeToken and r.nativeToken~=r.unit then return false end
+         local tg,tok=fingerprint(r.unit)
+         if not tok or tg~=r.tokenGUID then return false end
+         if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias or r.addHint) then return false end
+@@ -1739,7 +1743,7 @@
+     if screenOnly and direct and not token and alias==SOFT and g and not world.unitsOverflow then
+         local epoch=world.unitEpoch
+         for candidate,hint in pairs(world.units) do
+-            if (hint==true or hint=="" or hint==g) and inquiry(api,get,candidate)==p then
++            if (hint==true or hint==arrivalHint or hint=="" or hint==g) and inquiry(api,get,candidate)==p then
+                 if r.eventToken then return end
+                 r.eventToken=candidate
+             end
+@@ -1801,7 +1805,7 @@
+     end
+     local found
+     for u,hint in pairs(world.units)do
+-        local pending=type(hint)=="string" and hint or nil
++        local pending=hint==arrivalHint and "" or type(hint)=="string" and hint or nil
+         local tg,tok
+         if not pending or g and (pending=="" or pending==g) and read(UnitIsGameObject,u)==true and pendingReadable(u) then
+             tg,tok=fingerprint(u)
+@@ -2083,8 +2087,35 @@
+         or type(AT.db.gathererCVarRestore)=="table" and AT.db.gathererCVarRestore[spec[1]])
+         and cget(spec[1])=="0"
+ end
++-- The preference controls only our lease. Neither an opt-in nor an
++-- external provider proves that the native object feed is actually on.
++function AT.GetGathererFeedChoice()
++    return cvars.objectOpted()==true and not cvars.feedBlocked()
++end
++function AT.GetGathererFeedStatus()
++    if not enabled() or not inWorld then return "Gatherer inactive",false end
++    local provider=C_CVar
++    if not ordinary(provider) or type(provider)~="table" then return "Native feed unverified",false end
++    local loaded=skillField(provider,"AreCVarsLoaded")
++    local getter=skillField(provider,"GetCVar")
++    if type(getter)~="function" or read(loaded)~=true then return "Native feed unverified",false end
++    local interact=read(getter,"SoftTargetInteract")
++    local icon=read(getter,"SoftTargetIconGameObject")
++    if not ordinary(C_CVar) or provider~=C_CVar or getter~=skillField(provider,"GetCVar") then return "Native feed unverified",false end
++    local external=lueurState()
++    if interact==nil or icon==nil then return "Native feed unverified",false end
++    if interact=="0" or interact==0 then return "Enable Interact in WoW",false end
++    if interact~=3 and interact~="3" then return "Check WoW Interact mode",false end
++    if icon==0 or icon=="0" then
++        if external==nil then return "Feed off - owner unknown",false end
++        return external and "Feed off - check Lueur" or "Native object feed off",false
++    end
++    if icon~=1 and icon~="1" then return "Native feed unverified",false end
++    return external~=false and "Feed on - existing plates only" or "Native object feed on",true
++end
+ function AT.GetGathererObjectFeed()
+-    return cvars.objectOpted()==true and not cvars.feedBlocked()
++    local _,ready=AT.GetGathererFeedStatus()
++    return cvars.objectOpted()==true and ready
+ end
+ function AT.SetGathererObjectFeed(value)
+     if not AT.db or type(value)~="boolean" then return end
+@@ -2153,7 +2184,7 @@
+     local msg=("NQT Gatherer %s %dpx offset %d; preview=%s; HUD=%s (%s); herb=%s ore=%s; Interact=%s ObjectIcon=%s; object feed=%s"):format(
+         key,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),showState(preview),mode,showState(art),
+         learnedGathering.herbEvidence or "unchecked",learnedGathering.oreEvidence or "unchecked",
+-        cget("SoftTargetInteract") or "unreadable",cget("SoftTargetIconGameObject") or "unreadable",AT.GetGathererObjectFeed() and "on" or cvars.objectOpted() and "blocked" or "off")
++        cget("SoftTargetInteract") or "unreadable",cget("SoftTargetIconGameObject") or "unreadable",(AT.GetGathererFeedStatus()))
+     if lueurConflict() then msg=msg.." (Lueur loaded/unknown; existing native feed only)" end
+     if AT.Say then AT.Say(msg) elseif print then print(msg) end
+ end
+@@ -2165,13 +2196,23 @@
+         if event=="CVAR_UPDATE" then
+             if not changing and inWorld then observeNativeChoices(unit) end
+             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
++            if not changing and AT.RefreshGathererFeedStatus and ordinary(unit) and type(unit)=="string" then
++                local key=unit:lower()
++                if key=="softtargetinteract" or key=="softtargeticongameobject" then AT.RefreshGathererFeedStatus() end
++            end
+             return
+         elseif event=="PLAYER_LOGOUT" then clearUpdateRetry();hide();restore();return
+         elseif event=="PLAYER_LEAVING_WORLD" then
+             world.serial=world.serial+1;world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
+             inWorld=false;clearUpdateRetry();hide();return
+         elseif event=="PLAYER_ENTERING_WORLD" then
+-            inWorld=true;world.serial=world.serial+1;world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
++            inWorld=true;world.serial=world.serial+1;world.unitEpoch=world.unitEpoch+1;world.direct=false
++            -- LEAVING_WORLD already dropped the previous world. Revalidate
++            -- current ADDs as cold hints (exact GUID + positive UnitIsUnit,
++            -- restricted-token checks and fresh public mapping in resolve).
++            for token,hint in pairs(world.units) do
++                if hint==true then world.units[token]=arrivalHint end
++            end
+             AT.RefreshGatherer();return
+         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_DEVICE_INTERFACE_TRANSITION" then AT.RefreshGatherer();return
+         elseif event=="PLAYER_REGEN_DISABLED" then world.serial=world.serial+1;hide();evaluate();return
+@@ -2191,6 +2232,7 @@
+                 if not world.units[unit] then
+                     if world.count-world.waiting<128 then world.units[unit]=true;world.count=world.count+1
+                     else world.unitsOverflow=true end
++                elseif world.units[unit]==arrivalHint then world.units[unit]=true
+                 elseif world.units[unit]~=true then
+                     if world.count-world.waiting>=128 then world.unitsOverflow=true
+                     else world.waiting=world.waiting-1;world.units[unit]=true end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,272 +129,48 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2446
-+## Version: 1.5.2447
+-## Version: 1.5.2447
++## Version: 1.5.2448
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/Options.lua b/NQT/Options.lua
 --- a/NQT/Options.lua
 +++ b/NQT/Options.lua
-@@ -600,6 +600,10 @@
-                 if AT.SetGathererObjectFeed then AT.SetGathererObjectFeed(self:GetChecked() and true or false) end
-                 refreshPanel();return
-             end
-+            if key=="smartDebuffWaterTotems" then
-+                if AT.SetSmartDebuffWaterTotems then AT.SetSmartDebuffWaterTotems(self:GetChecked() and true or false) end
-+                refreshPanel();return
-+            end
-             local was=AT.db[key]
-             local checked=self:GetChecked() and true or false
-             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
-@@ -686,7 +690,8 @@
-         "Choose Druid buffs and configure Smart Shift.",
-     }
-     local classPages,classTabs={},{}
--    local classContentHeights={636,515,255,255,610}
-+    local water=AT.HasShamanDispelControls and AT.HasShamanDispelControls()
-+    local classContentHeights={water and 688 or 636,515,255,255,610}
-     local function showClassPage(which)
-         pageHeights[6](classContentHeights[which])
-         for i,page in ipairs(classPages) do
-@@ -801,7 +806,7 @@
-     setupButton(smartBuff,"Add",59,400,-259,function()savePetNames(true)end)
-     setupButton(smartBuff,"Save list",91,468,-259,function()savePetNames(false)end)
- 
--    card(smartBuff,-430,136,"Friendly dispels")
-+    card(smartBuff,-430,water and 188 or 136,"Friendly dispels")
-     option(smartBuff,"smartBuffDruidDebuff","Smart Debuff",-347,
-             "The icon targets your friendly target. Outside combat, a named alert cleanses that person. In combat the name is a warning only. Set up before combat.",19,250)
-     setupButton(smartBuff,"- Size",65,291,-345,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end,false,"Shrink dispel icons by 8 pixels.")
-@@ -810,6 +815,12 @@
-         "Drag a learned dispel icon in preview, then click Done Moving. Leave combat to move or resize.")
-     makeText(smartBuff,"GameFontHighlightSmall",-378,"Click a named alert outside combat. In combat, target an ally and click the icon." )
-     makeText(smartBuff,"GameFontHighlightSmall",-401,"Each learned dispel covers its own effects. Combat names are warnings only.")
-+
-+    if water then
-+        option(smartBuff,"smartDebuffWaterTotems","Shaman cleansing totems (requires Smart Debuff)",-422,
-+            "Lower row, left to right: Poison and Disease Cleansing Totems. Each click places a Water Totem at your feet and can replace another. Set up outside combat.",19,520)
-+        makeText(smartBuff,"GameFontHighlightSmall",-448,"Lower row: poison, disease. Each click can replace your Water Totem.")
+@@ -5,6 +5,12 @@
+ local playerILVLOpen
+ local ammoPreviewButton
+ local gatherStyleButtons={}
++local gatherFeedStatus
++function AT.RefreshGathererFeedStatus()
++    if gatherFeedStatus and gatherFeedStatus:IsVisible() and AT.GetGathererFeedStatus then
++        gatherFeedStatus:SetText((AT.GetGathererFeedStatus()))
 +    end
- 
-     card(hunter,-43,174,"Hunter tools")
-     option(hunter, "hunterDeadzone", "Hunter Deadzone", -2,
-diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
---- a/NQT/SmartBuff.lua
-+++ b/NQT/SmartBuff.lua
-@@ -1902,6 +1902,34 @@
-         if owner~=AT.char or profile~=AT.db or normalGuard and command~=idleMacro and not normalGuard() then retireBuffAction() end
-     end
- end
-+-- Optional party actions. Use the player spellbook only. No recipient,
-+-- pet bar slot, aura scan, macro, target swap or automatic totem selection.
-+function AT.HasShamanDispelControls()
-+    return shortClass()=="SHAMAN"
 +end
-+function AT.SetSmartDebuffWaterTotems(value)
-+    if not ordinary(value) or type(value)~="boolean" or not poison.ownerPresent()
-+        or not AT.HasShamanDispelControls() or call(InCombatLockdown)~=false then return false end
-+    AT.db.smartDebuffWaterTotems=value
-+    AT.RefreshSmartBuff()
-+    return true
-+end
-+function poison.waterSpell(id)
-+    if not poison.ownerPresent() or not poison.enabled() or shortClass()~="SHAMAN"
-+        or safe(AT.db.smartDebuffWaterTotems)~=true then return end
-+    local version,build=call(GetBuildInfo)
-+    local book,api=C_SpellBook,C_Spell
-+    local bank=poison.field(poison.field(Enum,"SpellBookSpellBank"),"Player")
-+    if version~="1.60.1" or (build~="71619" and build~=71619) or not poison.number(bank)
-+        or call(poison.field(book,"IsSpellKnown"),id,bank)~=true
-+        or call(poison.field(book,"IsSpellInSpellBook"),id,bank,false)~=true
-+        or call(poison.field(api,"IsSpellPassive"),id)~=false
-+        or poison.field(call(poison.field(api,"GetSpellInfo"),id),"spellID")~=id then return end
-+    local name=spellName(id)
-+    local icon=call(poison.field(api,"GetSpellTexture"),id)
-+    if type(name)=="string" and #name>0 and ordinary(C_SpellBook) and book==C_SpellBook
-+        and ordinary(C_Spell) and api==C_Spell then return {id=id,name=name,icon=icon} end
-+end
- local function bindDispelControls(poison)
- local function retireDebuff()
-     poison.interruptAlert()
-@@ -1921,6 +1949,12 @@
-     x=x+poison.offset()
-     local art=spell and (poison.cureIconAsset(spell.id) or spell.icon)
-     if not poison.number(art) or art<=0 or art%1~=0 then spell=nil end
-+    if poison.water and spell then
-+        y=y-size-12
-+        -- Never clamp an extra action over an existing cure at a screen edge.
-+        local w,h=call(UIParent.GetWidth,UIParent),call(UIParent.GetHeight,UIParent)
-+        if not poison.number(w) or not poison.number(h) or math.abs(x)*2+size>w or math.abs(y)*2+size>h then spell=nil end
-+    end
-     -- Keep the manual action below the HIGH reminder and its exact
-     -- out-of-combat clicker. Moving the preview hides the old hitbox.
-     local driver=poison.preview and "[combat] show; hide" or "show"
-@@ -1934,7 +1968,8 @@
-     end
-     if not b or not frameGetterMatches(b,"IsForbidden",false,false)
-         or not frameGetterMatches(b,"GetParent",UIParent,false) then return end
--    if not secureCall(b.Hide,b) or not secureAttribute(b,"type-cleanse",nil)
-+    if not secureCall(b.Hide,b) or (poison.water and not secureAttribute(b,"type1",nil))
-+        or not secureAttribute(b,"type-cleanse",nil)
-         or not secureAttribute(b,"alt-type-cleanse",nil) then return end
-     if poison.driver then
-         if not secureCall(RegisterStateDriver,b,"visibility","hide") then return end
-@@ -1943,7 +1978,7 @@
-     if not spell then return end
-     if not secureCall(b.SetSize,b,size,size) or not secureCall(b.ClearAllPoints,b)
-         or not secureCall(b.SetPoint,b,"CENTER",UIParent,"CENTER",x,y)
--        or not secureCall(b.SetClampedToScreen,b,true) or not secureCall(b.SetFrameStrata,b,"MEDIUM")
-+        or not secureCall(b.SetClampedToScreen,b,not poison.water) or not secureCall(b.SetFrameStrata,b,"MEDIUM")
-         or not secureCall(b.SetBackdrop,b,{bgFile="Interface/Buttons/WHITE8X8"})
-         or not secureCall(b.SetBackdropColor,b,.06,.13,.07,.96) then return end
-     -- Secure icon stays at the preview position. The independent HIGH
-@@ -1954,18 +1989,31 @@
-     if not icon or not frameGetterMatches(icon,"IsForbidden",false,false)
-         or not frameGetterMatches(icon,"GetParent",b,false)
-         or call(icon.GetTexture,icon)~=art then return end
--    if not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
--        or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit","target")
--        or not secureAttribute(b,"helpbutton1","cleanse")
--        or not secureAttribute(b,"spell-cleanse",spell.name)
--        or not secureAttribute(b,"alt-helpbutton1","cleanse")
--        or not secureAttribute(b,"alt-spell-cleanse",spell.name)
--        or not secureMouse(b,true) or not poison.enabled() or not poison.ownerPresent()
--        or not secureAttribute(b,"alt-type-cleanse","spell")
--        or not secureAttribute(b,"type-cleanse","spell") then return end
-+    if poison.water then
-+        if not secureCall(b.RegisterForClicks,b,"LeftButtonUp") or not secureAttribute(b,"useOnKeyDown",false)
-+            or not secureAttribute(b,"unit","player") or not secureAttribute(b,"spell1",spell.id)
-+            or not secureMouse(b,true) or not poison.waterSpell(spell.id)
-+            or not secureAttribute(b,"type1","spell") then return end
-+    else
-+        if not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
-+            or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit","target")
-+            or not secureAttribute(b,"helpbutton1","cleanse")
-+            or not secureAttribute(b,"spell-cleanse",spell.name)
-+            or not secureAttribute(b,"alt-helpbutton1","cleanse")
-+            or not secureAttribute(b,"alt-spell-cleanse",spell.name)
-+            or not secureMouse(b,true) or not poison.enabled() or not poison.ownerPresent()
-+            or not secureAttribute(b,"alt-type-cleanse","spell")
-+            or not secureAttribute(b,"type-cleanse","spell") then return end
-+    end
-     poison.driver=driver
-     if not secureCall(RegisterStateDriver,b,"visibility",driver) then
-+        if poison.water then secureAttribute(b,"type1",nil) end
-         secureAttribute(b,"type-cleanse",nil);secureAttribute(b,"alt-type-cleanse",nil);return
-+    end
-+    if poison.water and not poison.waterSpell(spell.id) then
-+        secureAttribute(b,"type1",nil)
-+        secureCall(b.Hide,b)
-+        return
-     end
-     if not poison.preview and call(InCombatLockdown)==false then secureCall(b.Show,b) end
-     poison.manualSize,poison.manualArt=size,art
-@@ -2084,6 +2132,32 @@
-     poison.refreshing=nil;poison.pending=nil
-     if not ready or again then retireDebuff() end
- end
-+function poison.refreshWater()
-+    if call(InCombatLockdown)~=false then return end
-+    if poison.waterBusy then poison.waterPending=true;return end
-+    local active=poison.ownerPresent() and safe(AT.db.smartDebuffWaterTotems)==true
-+        and shortClass()=="SHAMAN" and poison.enabled()
-+    if not active and not poison.waterSlots then return end
-+    if not poison.waterSlots then
-+        poison.waterSlots={}
-+        for column,id in ipairs({8166,8170}) do
-+            local slot=setmetatable({water=true,offset=channels[column].offset,cureIconAsset=channels[column].cureIconAsset,
-+                spell=function() return poison.waterSpell(id) end},{__index=poison})
-+            bindDispelControls(slot)
-+            poison.waterSlots[column]=slot
-+        end
-+    end
-+    poison.waterBusy=true
-+    for attempt=1,2 do
-+        poison.waterPending=nil
-+        for _,slot in ipairs(poison.waterSlots) do
-+            slot.preview=AT.IsSmartDebuffPreview()
-+            pcall(slot.manualTarget)
-+        end
-+        if not poison.waterPending then break end
-+    end
-+    poison.waterBusy=nil
-+end
- local function refreshPoisonOnly(changedUnit)
-     if publication.busy then return end
-     for _,slot in ipairs(channels) do
-@@ -2091,6 +2165,7 @@
-             refreshColumn(slot,changedUnit)
-         end
-     end
-+    if not changedUnit then poison.refreshWater() end
- end
- function AT.RefreshSmartBuff()
-     refreshBuffOnly()
-diff --git a/NQT/TownServices.lua b/NQT/TownServices.lua
---- a/NQT/TownServices.lua
-+++ b/NQT/TownServices.lua
-@@ -118,6 +118,39 @@
- local merchantRoleOrder={"general","ammunition","food","reagent","weapons","armor"}
- local merchantRoleLabel={general="General goods",ammunition="Ammo",food="Food & drink",reagent="Reagents",
-     weapons="Weapons",armor="Armor"}
-+-- Published town pins can spell out a specialty on a generic vendor.
-+-- Normalize only explicit stock categories, never words in the NPC name.
-+-- The Ammo and Bows search includes the separate Bows and Arrows group.
-+local shopGroups={
-+    reagents="reagent",ammo="ammunition",["bows and arrows"]="ammunition",
-+    weapons="weapons",armor="armor",["general goods"]="general",["general supplies"]="general",
-+    ["food and drink"]="food",["food & drink"]="food",
-+}
-+local shopTitles={
-+    ["general goods merchant"]="general",["general goods vendor"]="general",
-+    ["engineering & general goods supplier"]="general",
-+    ["food & drink vendor"]="food",["food and drinks"]="food",["fruit vendor"]="food",
-+    ["drink vendor"]="food",["meat vendor"]="food",["bread vendor"]="food",
-+    ["bread merchant"]="food",baker="food",butcher="food",bartender="food",
-+    ["reagent vendor"]="reagent",["reagent merchant"]="reagent",["reagent supplier"]="reagent",
-+    ["reagents vendor"]="reagent",["weapons merchant"]="weapons",["weapon merchant"]="weapons",
-+    ["armor merchant"]="armor",["ammunition vendor"]="ammunition",
-+}
-+local function publishedRole(r,db)
-+    if r.role~="vendor" or r.object or not finite(r.id) or r.id<=0 or r.id%1~=0 then return r.role end
-+    local group=clean(r.group)
-+    if group~="" then return shopGroups[group] or r.role end
-+    if not plain(r.group) or r.group~=nil and type(r.group)~="string" then return r.role end
-+    -- Only fill an absent group from the same named and faction-bound NPC.
-+    -- Never import an older location, faction, or a live merchant receipt.
-+    local v=db.VerifiedVendorServices and db.VerifiedVendorServices[r.id]
-+    if v and v[3]==r.faction and type(v[1])=="string" and v[1]~=""
-+        and (v[1]==r.name or v[1]==r.nameEN) then
-+        local title=clean(v[2])
-+        return shopGroups[title] or shopTitles[title] or r.role
-+    end
-+    return r.role
-+end
- local index
- local function displayName(name)
-     if type(name)~="string" or name=="" or name:match("^%?+$") then return end
-@@ -183,6 +216,13 @@
-         local k=table.concat({map,role,actorKey,math.floor(x*10000+.5),math.floor(y*10000+.5),faction or 0,groupKey},":")
-         if seen[k] then return end
-         seen[k]=true
-+        -- A published shop still occupies its generic vendor alias. Suppress
-+        -- only a later anonymous guide copy at that exact named placement.
-+        if (publishedRecord and aliases[role] and finite(id) and id>0)
-+            or ((role=="vendor" or aliases[role]) and not id) then
-+            local alias=table.concat({"shop",map,name,x,y,faction or 0},":")
-+            if id then seen[alias]=true elseif seen[alias] then return end
-+        end
-         local row={map=map,id=id,name=name,role=role,x=x,y=y,faction=faction or 0,group=group,city=capital,
-             shop=shop,trainerBuild=trainerBuild,repairBuild=repairBuild,merchantBuild=merchantBuild,
-             publishedMerchantRole=publishedRecord and aliases[role]=="vendor" and finite(id) and id>0 and role or nil}
-@@ -197,7 +237,7 @@
-         local m=byMap[map] or {};byMap[map]=m;m[#m+1]=row
-     end
-     for _,r in ipairs(AT.TownServiceData or {}) do
--        add(r.map,r.id,displayName(r.name) or displayName(r.nameEN),r.role,r.x,r.y,r.faction,r.group,r.city,r.shop,nil,nil,nil,not r.object)
-+        add(r.map,r.id,displayName(r.name) or displayName(r.nameEN),publishedRole(r,db),r.x,r.y,r.faction,r.group,r.city,r.shop,nil,nil,nil,not r.object)
-     end
-     for id,r in pairs(verifiedNative or {}) do
-         add(r[5],id,r[1],r[2],r[6],r[7],r[4],r[3],nil,nil,b)
+ local killShapeButtons={}
+ local gatherColorSwatches={}
+ local stoneNames={off="Off",spellstone="Spellstone",firestone="Firestone"}
+@@ -44,7 +50,9 @@
+     if not panel or not panel:IsShown() then return end
+     if (minimapHiddenByUs or minimapLayoutDirty) and updateMinimap then updateMinimap(nil,minimapHiddenByUs and "recovery" or "layout") end
+     for key, check in pairs(checks) do
+-        if key=="gathererObjectFeed" and AT.GetGathererObjectFeed then check:SetChecked(AT.GetGathererObjectFeed())
++        if key=="gathererObjectFeed" and AT.GetGathererFeedChoice then
++            check:SetChecked(AT.GetGathererFeedChoice())
++            AT.RefreshGathererFeedStatus()
+         else check:SetChecked(AT.db[key]) end
+         local subDungeon = key == "dungeonMapMinimap" or key == "dungeonPositionAutoOpen" or key == "dungeonPositionShowSelf" or key == "dungeonPositionShowParty"
+         check:SetEnabled(key == "enabled" or AT.db.enabled and (not subDungeon or AT.db.dungeonPositionEnabled == true)
+@@ -1127,8 +1135,10 @@
+         "Only game objects confirmed by the native active quest relationship.",291,267)
+     option(gather,"gathererLootables","Also highlight lootable objects",-299,
+         "Only world objects with an explicit native loot cursor.",291,267)
+-    option(gather,"gathererObjectFeed","Enable native object marker feed",-335,
+-        "Required when WoW does not expose gathering-object plates. On by default while Gatherer is enabled; enables only the native game-object icon. The stock icon may remain visible. Restores your previous value when turned off.",291,267)
++    option(gather,"gathererObjectFeed","Request native object feed",-335,
++        "Requests the game-object icon while Gatherer is enabled. The stock icon may remain visible. When Lueur is loaded or its status is unknown, NQT only uses existing native plates. Check Interact in WoW and the feed in Lueur.",291,267)
++    gatherFeedStatus=shellText(gather,"",300,controlY(-375),12,{.89,.78,.56})
++    gather:HookScript("OnShow",AT.RefreshGathererFeedStatus)
+     shellText(gather,"Align the marker with the node",300,controlY(-404),13,{.89,.78,.56})
+     shellText(gather,"Adjust vertical position if needed.",300,controlY(-426),12,{.72,.68,.56})
+     makeText(gather,"GameFontHighlightSmall",-466,"One native Interact target at a time, within about 15 yards.")
