@@ -2137,7 +2137,7 @@ end
 -- Fast minimap growth can follow an atomic shrink. Both paint
 -- consumers share the same hidden, exact overlay-owned spare pairs.
 -- Native shown/protected/parent readback must certify both pieces.
-function watchedSwitch.ink.readHidden(region,host)
+function watchedSwitch.ink.readHidden(region,host,allowShown)
     local forbidden,access=region.IsForbidden,region.CanBeAccessedInContext
     if not ordinary(forbidden) or not ordinary(access) then return false end
     if forbidden~=nil then
@@ -2153,7 +2153,7 @@ function watchedSwitch.ink.readHidden(region,host)
     local protected=region:IsProtected()
     if not ordinary(protected) or protected~=false then return false end
     local shown=region:IsShown()
-    if not ordinary(shown) or shown~=false then return false end
+    if not ordinary(shown) or shown~=false and not (allowShown and shown==true) then return false end
     local parent=region:GetParent()
     return ordinary(parent) and rawequal(parent,host)
 end
@@ -2337,9 +2337,17 @@ function watchedSwitch.ink.movable(r,host)
 end
 function watchedSwitch.ink.canMove(a,r,g,lit)
     local ink=watchedSwitch.ink
-    if not (r and r.nqtShown and r.nqtStyle==a.style and r.nqtAlpha==a.alpha and g.nqtShown==lit
+    if not (r and r.nqtShown and r.nqtStyle==a.style and r.nqtAlpha==a.alpha
         and (a.x~=a.u or a.y~=a.v) and (a.x~=r.nqtEndX or a.y~=r.nqtEndY)
-        and ink.movable(r,frame) and (not lit or ink.movable(g,frame))) then return false end
+        and ink.movable(r,frame) and (not g.nqtShown or ink.movable(g,frame))) then return false end
+    -- A wider halo clips sooner at the rim. Its transition alone must
+    -- not replace a usable body. Check the hidden leaf before relighting.
+    a.toggle=g.nqtShown~=lit
+    if a.toggle and lit then
+        local ok,hidden=pcall(ink.readHidden,g,frame)
+        if not ok or not hidden then return false end
+    end
+    a.wasLit=g.nqtShown
     a.ox,a.oy,a.ou,a.ov=r.nqtX,r.nqtY,r.nqtEndX,r.nqtEndY
     a.px,a.py,a.pu,a.pv=g.nqtX,g.nqtY,g.nqtEndX,g.nqtEndY
     a.move=true
@@ -2356,7 +2364,9 @@ function watchedSwitch.ink.slide(plan,count,valid)
         if a.move then
             moved=i
             if not pcall(place,r,a.x,a.y,a.u,a.v,a.gx,a.gy,a.gu,a.gv)
-                or ink.plan~=plan or not ink.bankCurrent() or not ink.movable(r,host)
+                or ink.plan~=plan or not ink.bankCurrent() or plan.refused==plan.batch
+                or a.toggle and a.wasLit and not ink.receipt(r.autoTrackGlow.IsShown,r.autoTrackGlow,false)
+                or not ink.movable(r,host)
                 or r.autoTrackGlow.nqtShown and not ink.movable(r.autoTrackGlow,host) then break end
         end
         if i==count and call(valid)==true and ink.plan==plan and ink.bankCurrent()
@@ -2373,7 +2383,20 @@ function watchedSwitch.ink.slide(plan,count,valid)
                 r.nqtX,r.nqtEndX=nil,nil
                 pcall(anchorStroke,r,a.ox,a.oy,a.ou,a.ov)
                 local g=r.autoTrackGlow
-                if ink.plan==plan and ink.bankCurrent() and g.nqtShown and ink.movable(g,host) then
+                if a.toggle and ink.plan==plan and ink.bankCurrent() then
+                    local ok,owned=pcall(ink.readHidden,g,host,true)
+                    if ok and owned and ink.plan==plan and ink.bankCurrent() then
+                        if a.wasLit then
+                            g.nqtX,g.nqtEndX=nil,nil
+                            if pcall(anchorStroke,g,a.px,a.py,a.pu,a.pv) and ink.plan==plan and ink.bankCurrent() then
+                                pcall(g.Show,g)
+                            end
+                        else
+                            pcall(g.Hide,g)
+                        end
+                        g.nqtShown=ink.receipt(g.IsShown,g,true)
+                    end
+                elseif ink.plan==plan and ink.bankCurrent() and g.nqtShown and ink.movable(g,host) then
                     g.nqtX,g.nqtEndX=nil,nil
                     pcall(anchorStroke,g,a.px,a.py,a.pu,a.pv)
                 end

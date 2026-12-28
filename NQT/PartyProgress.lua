@@ -1951,6 +1951,7 @@ do
         -- The first accepted already-ready state remains silent. Once
         -- an ordinary incomplete baseline exists, a real subsequent
         -- objective/ready event is not suppressed by the quiet window.
+        local rowWake=allow and quiet and state and not state.completed and not quiet.quietOnly
         allow=allow and (not accepting[qid] or state and state.readyKnown==false and acceptedCurrent(accepting[qid]))
         local ready=observedReady(qid,guard)
         if not partyChat() then pause();return false end
@@ -2012,13 +2013,28 @@ do
             end
         end
         if allow and newComplete then announceFinal(qid,state,held) end
-        if state.completed then if guard then publishWatch(qid,state,guard) end;return end
+        -- Quest-wide readiness and native objective credit are independent.
+        -- A first Ready cannot authorize a whole-quest notice, but the same
+        -- event can finish a previously witnessed held objective.
+        local rowOnly=complete and not newComplete and rowWake and quiet.heldRows
+        if state.completed and not rowOnly then if guard then publishWatch(qid,state,guard) end;return end
         if guard and not guard() then return end
         local list=call(Q.GetQuestObjectives,qid)
         if not partyChat() then pause();return false end
         if guard and not guard() then return end
         if not inertCurrent(state) then reset();return false end
         if not is(list,"table") then if guard then publishWatch(qid,state,guard) end;return end
+        -- Attach witnesses to this short-lived acceptance ticket only.
+        -- Neither a cold IsOnQuest nor a new log reader/party grants credit.
+        local receipts
+        if quiet and quiet.rowProof and eq(held,true) and type(quiet.roster)=="string"
+            and quiet.roster==rosterKey and sameProof(quiet.rowProof)
+            and rosterIdentity()==quiet.roster and partyChat() and eq(call(Q.IsOnQuest,qid),true)
+            and sameProof(quiet.rowProof) and accepting[qid]==quiet and not departed[qid]
+            and prior[qid]==state and quiet.roster==rosterKey then
+            quiet.heldRows=quiet.heldRows or {}
+            receipts=quiet.heldRows
+        end
         local rows=state.rows
         local earlyRows,changed,finalTransition
         if scopeWake and allow and eq(held,true) and not accepting[qid] and not state.inertProof
@@ -2065,7 +2081,8 @@ do
                     previous.completed=complete;previous.label=label or previous.label
                 elseif complete==true and previous.completed==false then
                     previous.completed=true;previous.inert=nil
-                    if allow and not state.completed then
+                    if (allow and not state.completed) or (rowWake and receipts and receipts[i]==previous
+                        and accepting[qid]==quiet and prior[qid]==state and not departed[qid]) then
                         finalTransition=true
                         objectiveCompleteMessage(qid,state,kind,total,label)
                     end
@@ -2093,6 +2110,9 @@ do
                         previous.label=label
                         if complete==false then previous.inert=nil end
                     end
+                end
+                if receipts and complete==false and count>=0 and count<=total and label and not state.completed then
+                    receipts[i]=rows[i]
                 end
                 if rows[i] then rows[i].observedCount=count end
             end
@@ -2403,6 +2423,7 @@ do
                 -- after acceptance. Establish this quest's baseline silently.
                 local ticket=announcementTicket(.2)
                 ticket.roster=rosterKey
+                ticket.rowProof=sessionProof
                 ticket.log,ticket.ready,ticket.complete=Q,Q.ReadyForTurnIn,Q.IsComplete
                 ticket.index,ticket.info,ticket.heldRead=Q.GetLogIndexForQuestID,Q.GetInfo,Q.IsOnQuest
                 ticket.held=is(ticket.heldRead,"function") and eq(call(ticket.heldRead,qid),true)
