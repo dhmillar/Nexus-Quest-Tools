@@ -1443,6 +1443,46 @@ local function selectArt(owner,pool,key)
     if ownVisualWritable(fallback) then ownedWrite(fallback,"Hide") end
 end
 local sampleDrafts=setmetatable({},{__mode="k"})
+-- SetTexture confirms assignment, not completion of the native load.
+-- Keep one file-independent outline under the same owner/scale while
+-- the core is pending. The existing marker and preview updates retire it.
+local function loadingArt(f,key)
+    if f.renderer=="native-lines" then return true end
+    local t=f.core
+    if not ownedObject(t) or not ownVisualWritable(t) or method(t,"GetParent")~=f then return false end
+    local ok,get=pcall(function()return t.IsObjectLoaded end)
+    if not ok or not ordinary(get) then return false end
+    if get==nil then return f.loadingGroup==nil end -- older adapter, still requires atlas identity
+    if type(get)~="function" then return false end
+    local ready=read(get,t)
+    local group=f.loadingGroup
+    if ready==true then
+        if not group then return true end
+        if not ownVisualWritable(group) or method(group,"GetParent")~=f then return false end
+        if method(group,"IsShown")==false then return true end
+        return ownedWrite(group,"Hide") and method(group,"IsShown")==false
+    end
+    if ready~=false or not lineCapable(f) then return false end
+    local r,g,b=AT.GetGathererColor(key)
+    if not f.loadingReady then
+        group=lineGroup(f,"loadingGroup")
+        if not group then return false end
+        local points=lineVertices[key]
+        local lines=f.loadingLines or {}
+        f.loadingLines=lines
+        for i=1,#points-1 do
+            if not lineStroke(group,lines,i,"OVERLAY",points[i],points[i+1],3) then return false end
+        end
+        f.loadingReady=true
+    end
+    if not ownVisualWritable(group) or method(group,"GetParent")~=f then return false end
+    if f.loadingR~=r or f.loadingG~=g or f.loadingB~=b then
+        if not lineColor(f.loadingLines,r,g,b,1) then return false end
+        f.loadingR,f.loadingG,f.loadingB=r,g,b
+    end
+    if method(group,"IsShown")==false and not ownedWrite(group,"Show") then return false end
+    return method(group,"IsShown")==true
+end
 local function makeArt(owner,key)
     if not ownedObject(owner) then return nil end
     local drafts=sampleDrafts[owner]
@@ -1516,6 +1556,7 @@ local function updateLivePreview()
     -- Representative node, centered below the nameplate by the default offset.
     if anchorIs(f,"CENTER",livePreview,"CENTER",0,-24+y)~=true
         and not anchor(f,"CENTER",livePreview,"CENTER",0,-24+y) then failed(f);return end
+    if not loadingArt(f,key) then failed(f);return end
     livePreview.layoutRetry=nil
     livePreview.key,livePreview.markerSize=key,size
     pulseGlow(f,t or 0)
@@ -1906,6 +1947,11 @@ local function coreVisible(m,key,repair)
     -- Frame; that Frame supplies the actual positive inherited opacity.
     local effective=method(art,"GetEffectiveAlpha")
     if method(core,"GetParent")~=art or type(effective)~="number" or effective<=0 then return false end
+    if not loadingArt(art,key) then return false end
+    if art.loadingGroup and method(art.loadingGroup,"IsShown")==true then
+        local opacity=method(art.loadingGroup,"GetEffectiveAlpha")
+        if type(opacity)~="number" or opacity<=0 or method(art.loadingGroup,"IsVisible")~=true then return false end
+    end
     if art.renderer=="native-lines" then
         local lineAlpha=method(core,"GetEffectiveAlpha")
         if type(lineAlpha)~="number" or lineAlpha<=0 then return false end
