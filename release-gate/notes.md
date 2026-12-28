@@ -1,9 +1,10 @@
-# Nexus Quest Tools 1.5.2428 (Forever)
+# Nexus Quest Tools 1.5.2429 (Forever)
 
-## Gatherer
-- Retain a bounded set of ordinary unresolved native nameplate ADD hints separately from confirmed objects. When the client's object identity arrives after ADD, marker admission can recover without waiting for an additional ADD or scanning unrelated plates.
-- Recognize a proven native game object even when UnitExists returns ordinary false, consistent with the current native nameplate visibility implementation. An exact matching native object GUID, positive object predicate, positive alias match and accessible current native host are still required.
-- Continue to reject inaccessible, protected, secret, conflicting and withdrawn or recycled native targets. Preserve all three marker graphics, color/size/position controls, the native feed preference and other addon artwork. No automated gathering or new native feed writes.
+## Routing continuity
+- Verify that replacement minimap strokes are actually shown before retiring previous valid geometry. An unsuccessful replacement on the same certified camera and position no longer consumes a good frame.
+- Recheck a temporarily unavailable minimap projection on the next normal minimap update rather than leaving the route blank after valid camera measurements return. No new timer or solver calls.
+- Keep the current visible world-map route through ordinary automatic-quest chart identity gaps when the same path, world, floor, and committed current projection remain positively verified. This is display-only: no stale distance or ETA is published, and incompatible owner/goal/floor, withdrawn pins, completed objectives, inaccessible measurements, and invalid provider state still clear.
+- Retain the existing controls on genuine invalidation. No changes to quest targeting, live client restrictions, or other features.
 
 ## Verification
-Actual Astra 6.3 medium authored the source on the official .2426 Gatherer baseline (byte-identical in .2427). Independently verified exact .2428 archive against Lueur 2.3.0's released source and documented current native APIs, including 36 delayed-identity cases, 24 persistent-false cases, adverse/withdrawal and 300-transition controls, plus previous Gatherer regression suites. No live game testing or confirmation.
+Actual Astra 6.3 medium authored both revisions. Independent offline Lua reproduction found 46 unnecessary blank minimap updates after valid camera recovery on the old version, zero on the candidate. Native-shaped replacement refusal preserves 16 existing strokes when the geometry remains valid; automatic quest full-map gaps from ordinary chart identity loss fall from 70/120 to zero. A zero map width or unavailable view radius is still not a trustworthy current projection. Tested without opening or interacting with the game; live flashing remains unverified.

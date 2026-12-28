@@ -1,164 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1555,7 +1555,7 @@
- -- Direct target lifecycle: one reusable owned child, only on the ordinary
- -- game-object nameplate that the native client currently exposes. This is
- -- Lueur's direct target/Attach/Release model, with explicit safe receipts.
--local world={units={},count=0,serial=0,focusEpoch=0,unitEpoch=0,stage="idle",direct=false}
-+local world={units={},waiting=0,count=0,serial=0,focusEpoch=0,unitEpoch=0,stage="idle",direct=false}
- local function host(p)
-     if not ownedObject(p) or method(p,"IsForbidden")~=false or not plateAccess(p,true)
-         or method(p,"IsProtected")~=false or method(p,"IsAnchoringSecret")~=false
-@@ -1649,6 +1649,37 @@
-     if object~=nil and type(object)~="boolean" then return false end
-     return true
- end
-+-- A nameplate ADD can precede the native object bit. Keep only an
-+-- ordinary unresolved token or an exact GameObject identity. Never keep
-+-- a creature/player, or treat this event as evidence that a node exists.
-+local function forgetUnit(unit)
-+    if not world.units[unit] then return end
-+    if world.units[unit]~=true then world.waiting=world.waiting-1 end
-+    world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1
-+end
-+local function pendingObject(u)
-+    if not enabled() or not inWorld or type(UnitGUID)~="function" then return end
-+    local secrets=C_Secrets
-+    if not ordinary(secrets) or type(secrets)~="table" then return end
-+    local has=read(skillField(secrets,"HasSecretRestrictions"))
-+    if has~=false and (has~=true or read(skillField(secrets,"ShouldUnitIdentityBeSecret"),u)~=false) then return end
-+    local g,ok=identityValue(UnitGUID,u)
-+    if ok and (g==nil or objectID(g)) then return g or "" end
-+end
-+local function pendingReadable(u)
-+    -- 71619 CompactUnitFrame_UpdateVisible handles game objects separately
-+    -- from UnitExists. A false unit result still needs a positive object,
-+    -- fresh matching GUIDs, UnitIsUnit and an accessible current host.
-+    local exists=read(UnitExists,u)
-+    if exists~=true and (exists~=false or read(UnitIsGameObject,u)~=true) then return false end
-+    local secrets=C_Secrets
-+    if not ordinary(secrets) then return false end
-+    if type(secrets)~="table" then return false end
-+    if read(skillField(secrets,"CanCompareUnitTokens"),SOFT,u)~=true then return false end
-+    local has=read(skillField(secrets,"HasSecretRestrictions"))
-+    return has==false or has==true and read(skillField(secrets,"ShouldUnitIdentityBeSecret"),u)==false
-+        and read(skillField(secrets,"ShouldUnitComparisonBeSecret"),SOFT,u)==false
-+end
- local function current(r,full)
-     if read(InCombatLockdown)~=r.combat or not enabled() or not inWorld or hasInputStyle(1)
-         or r.serial~=world.serial then return false end
-@@ -1662,9 +1693,10 @@
-         if world.unitsOverflow or r.unitEpoch~=world.unitEpoch then return false end
-         local aliasPlate,aliasOK=inquiry(r.api,r.get,r.alias)
-         if not aliasOK or aliasPlate~=nil and aliasPlate~=r.plate then return false end
-+        if r.addHint and not pendingReadable(r.unit) then return false end
-         local tg,tok=fingerprint(r.unit)
-         if not tok or tg~=r.tokenGUID then return false end
--        if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias) then return false end
-+        if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias or r.addHint) then return false end
-     end
-     if full then
-         local tok,tokenOK=nativeTokenOf(r.plate)
-@@ -1677,7 +1709,7 @@
-     return r.serial==world.serial and ordinary(C_NamePlate) and rawequal(C_NamePlate,r.api)
-         and rawequal(skillField(r.api,"GetNamePlateForUnit"),r.get)
- end
--local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias)
-+local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias,addHint)
-     local retired=world.retired
-     if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then return end
-     local combat=read(InCombatLockdown);if type(combat)~="boolean" then return end
-@@ -1685,7 +1717,7 @@
-     if not yes or a==0 and (combat or not direct or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
-     local token,tokenOK=nativeTokenOf(p)
-     if not tokenOK or not exactToken(api,get,p,alias,g,token) or not nativeCenter(p,combat) then return end
--    local r={api=api,get=get,alias=alias,unit=u,plate=p,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias}
-+    local r={api=api,get=get,alias=alias,unit=u,plate=p,addHint=addHint,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias}
-     if current(r,true) then return r end
- end
- local function resolve()
-@@ -1730,12 +1762,17 @@
-         end
-     end
-     local found
--    for u in pairs(world.units)do
--        local tg,tok=fingerprint(u)
--        if tok and sameObjectAlias(alias,u,g,tg,coldAlias) and (not g or not tg or g==tg) then
-+    for u,hint in pairs(world.units)do
-+        local pending=type(hint)=="string" and hint or nil
-+        local tg,tok
-+        if not pending or g and (pending=="" or pending==g) and read(UnitIsGameObject,u)==true and pendingReadable(u) then
-+            tg,tok=fingerprint(u)
-+        end
-+        if tok and (not pending or tg==g)
-+            and sameObjectAlias(alias,u,g,tg,coldAlias or pending) and (not g or not tg or g==tg) then
-             local mapped,positive=inquiry(api,get,u)
-             if positive and mapped then
--                local r=newReceipt(api,get,alias,u,mapped,g,name,false,tg,coldAlias)
-+                local r=newReceipt(api,get,alias,u,mapped,g,name,false,tg,coldAlias,pending)
-                 if r then
-                     if found and found.plate~=r.plate then return nil,"native-host-ambiguous" end
-                     found=r
-@@ -2022,7 +2059,7 @@
-         cursorIDAttempts,cursorIDRetryAt=0,0;probeRetryAt=nil
-     end
-     hide()
--    if not enabled() then world.units={};world.count=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil;syncUpdate(false,reset==true);restore();return end
-+    if not enabled() then world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil;syncUpdate(false,reset==true);restore();return end
-     syncUpdate(true,reset==true)
-     if lueurConflict() then
-         -- Use only the native host already exposed. No foreign effect
-@@ -2064,10 +2101,10 @@
-             return
-         elseif event=="PLAYER_LOGOUT" then clearUpdateRetry();hide();restore();return
-         elseif event=="PLAYER_LEAVING_WORLD" then
--            world.serial=world.serial+1;world.units={};world.count=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
-+            world.serial=world.serial+1;world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
-             inWorld=false;clearUpdateRetry();hide();return
-         elseif event=="PLAYER_ENTERING_WORLD" then
--            inWorld=true;world.serial=world.serial+1;world.units={};world.count=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
-+            inWorld=true;world.serial=world.serial+1;world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
-             AT.RefreshGatherer();return
-         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_DEVICE_INTERFACE_TRANSITION" then AT.RefreshGatherer();return
-         elseif event=="PLAYER_REGEN_DISABLED" then world.serial=world.serial+1;hide();evaluate();return
-@@ -2085,24 +2122,33 @@
-                 end
-                 world.unitEpoch=world.unitEpoch+1
-                 if not world.units[unit] then
--                    if world.count<128 then world.units[unit]=true;world.count=world.count+1
-+                    if world.count-world.waiting<128 then world.units[unit]=true;world.count=world.count+1
-                     else world.unitsOverflow=true end
-+                elseif world.units[unit]~=true then
-+                    if world.count-world.waiting>=128 then world.unitsOverflow=true
-+                    else world.waiting=world.waiting-1;world.units[unit]=true end
-                 end
-             else
-                 -- A tracked native fallback token can be pooled into a
-                 -- non-object before the soft alias catches up. Retire
-                 -- only our exact old own-art receipt on that event; no
-                 -- native mutation and no guessed new identity.
--                if world.units[unit] then world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1 end
-+                forgetUnit(unit)
-                 local r=world.receipt
-                 if r and (r.unit==unit or r.nativeToken==unit) then
-                     if objectOK and object==false then world.retired={plate=r.plate,token=unit,guid=r.guid} end
-                     world.serial=world.serial+1;hide()
-+                elseif objectOK and object==false and world.waiting<16 then
-+                    local hint=pendingObject(unit)
-+                    if hint then
-+                        world.units[unit]=hint;world.waiting=world.waiting+1;world.count=world.count+1
-+                        world.unitEpoch=world.unitEpoch+1
-+                    end
-                 end
-                 return
-             end
-         elseif event=="NAME_PLATE_UNIT_REMOVED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
--            if world.units[unit] then world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1 end
-+            forgetUnit(unit)
-             local r=world.receipt
-             if r then
-                 local exact=r.unit==unit or r.nativeToken==unit
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -166,8 +5,148 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2427
-+## Version: 1.5.2428
+-## Version: 1.5.2428
++## Version: 1.5.2429
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -2048,6 +2048,17 @@
+     region.nqtPixelEpoch=ink.pixelEpoch
+ end
+ 
++-- A successful Lua call alone does not confirm that new ink is shown.
++-- Confirm local visibility only on hidden -> shown, never on anchor moves.
++function watchedSwitch.ink.present(region)
++    region:Show()
++    local shown=region:IsShown()
++    if not ordinary(shown) or shown~=true then
++        local plan=watchedSwitch.ink.plan
++        if not plan then error("minimap stroke presentation refused") end
++        plan.refused=plan.batch
++    end
++end
+ local function place(line,x,y,u,v,gx,gy,gu,gv)
+     if line.atomicInk then
+         line.x,line.y,line.u,line.v,line.gx,line.gy,line.gu,line.gv=x,y,u,v,gx,gy,gu,gv
+@@ -2061,10 +2072,10 @@
+         else anchorStroke(glow,x,y,u,v) end
+     end
+     if glow.nqtShown~=lit then
+-        if lit then glow:Show() else glow:Hide() end
++        if lit then watchedSwitch.ink.present(glow) else glow:Hide() end
+         glow.nqtShown=lit
+     end
+-    if not line.nqtShown then line:Show();line.nqtShown=true end
++    if not line.nqtShown then watchedSwitch.ink.present(line);line.nqtShown=true end
+ end
+ 
+ local function createStroke()
+@@ -2225,6 +2236,7 @@
+     local ink=watchedSwitch.ink
+     local plan=ink.plan
+     if not plan then return true end
++    plan.refused=nil
+     if not finite(count) or count<=0 or count>minimapScanBudget*2+2 then ink.abort();return false end
+     -- Delay replacement bookkeeping until a slot really differs.
+     -- An exact repeat still requires current source, owner and host.
+@@ -2260,7 +2272,7 @@
+     end
+     -- A Show failure cannot retire the previous frame. Do this before
+     -- hiding any obsolete stroke, even if the frame is already shown.
+-    if type(valid)~="function" or call(valid)~=true then return false end
++    if plan.refused==plan.batch or type(valid)~="function" or call(valid)~=true then return false end
+     -- No replacement was staged. The fresh full validation above
+     -- already proved this very same dry path and shown host after
+     -- projection. Avoid a no-op Show and its post-mutation work.
+@@ -5377,6 +5389,10 @@
+         if ok then done,committed=pcall(ink.commit,count,valid) end
+         if not done or not committed then
+             if ink.retiring or not ink.abort() or not valid() then return false end
++            -- Route ownership alone cannot certify old pixels after a move or turn.
++            local origin=p.minimapOrigin or p.minimapData and p.minimapData.origin
++            if not origin or origin.map~=d.origin.map or origin.x~=d.origin.x or origin.y~=d.origin.y
++                or not heldMinimapProjectionMatches(p,true) then return false end
+         else
+             p.committedDryState={x=d.origin.x,y=d.origin.y,segment=segment,fraction=fraction,
+                 W=W,H=H,R=R,shape=shape,rotating=rotating,facing=facing}
+@@ -5390,6 +5406,14 @@
+     clearTurnCue()
+     watchedSwitch.frozenInk=true
+     mapRoute,travelDetail,routeStatus=nil,nil,p.status
++    -- A proved dry chart gap is display-only. Forward the committed trim
++    -- for this draw alone, without publishing a target or distance.
++    local state=p.committedDryState
++    if d.blankChart and ownerOnly and t.source=="nearby" and state
++        and state.x==d.origin.x and state.y==d.origin.y and state.segment==segment and state.fraction==fraction
++        and WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
++        return true,{quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=valid}
++    end
+     return true
+ end
+ 
+@@ -6649,7 +6673,9 @@
+             local ok,raw=pcall(t.best,"player")
+             if ok and ordinary(raw) and raw==nil then call(AT.GetAutomaticChartGapRouteOwner) end
+         end
+-        if watchedSwitch.ink.layeredOwnerGap(p,old) or watchedSwitch.ink.dryCommittedPaint(p,old,false,true) then return end
++        if watchedSwitch.ink.layeredOwnerGap(p,old) then return end
++        local held,visual=watchedSwitch.ink.dryCommittedPaint(p,old,false,true)
++        if held then return nil,nil,nil,nil,visual end
+     end
+     if navOK and quest==nil and origin==nil and oldPaint and oldPaint.atomicInk
+         and (oldSource=="nearby" or oldSource=="watched")
+@@ -7162,7 +7188,16 @@
+         atomic.abort()
+         -- World-map progress continues; retain the last minimap geometry
+         -- only briefly when rotation data, not the whole path, drops out.
+-        if not minimapAt and not atomic.tryCommitted(quest) then hide("no-minimap-projection","unproved") end
++        if not minimapAt and not atomic.tryCommitted(quest) then
++            -- A fresh camera sample is required. Keep the previous cadence for
++            -- one beat only, without carrying over geometry or plan authority.
++            if painted and oldPaint and oldPaint.minimapAt and oldPaint.snapshot
++                and oldPaint.snapshot.path==d.path and oldPaint.snapshot.quest==quest
++                and oldPaint.map==d.origin.map and not minimapScale then
++                painted.recheckProjection=true
++            end
++            hide("no-minimap-projection","unproved")
++        end
+         return
+     end
+     if atomic.plan then
+@@ -7367,7 +7402,7 @@
+     lastRefreshAt=call(GetTime)
+     local perf=call(AT.PerfBegin)
+     distanceSource,drawFailure,watchedSwitch.travelCardDraw,watchedSwitch.frozenInk=nil,nil,nil,nil
+-    local ok,err,blockedOwner,blockedEpoch,blockedPin = pcall(draw,diagnostic)
++    local ok,err,blockedOwner,blockedEpoch,blockedPin,gapVisual = pcall(draw,diagnostic)
+     if padOpenWake.finishRetiredNativeRefresh(nativeEpoch,perf) then return end
+     local cardDraw=ok and watchedSwitch.travelCardDraw
+     watchedSwitch.travelCardDraw=nil
+@@ -7421,6 +7456,8 @@
+     end
+     if AT.RenderWorldQuestRoute then
+         local visual=mapRoute
++        if not visual and ok and not headingBlocked and watchedSwitch.frozenInk and gapVisual
++            and routeStatus=="routed" and gapVisual.quest==statusQuest then visual=gapVisual end
+         local proof=mapRoute and mapRoute.worldRetread
+         if proof and routeStatus=="routed" and call(worldRetreadPaint,mapRoute,proof)==true then
+             visual={path=mapRoute.path,selected=mapRoute.selected,quest=mapRoute.quest,
+@@ -7814,6 +7851,7 @@
+     -- Lightweight positive taxi-state/landing check; the full walking
+     -- renderer is not needed on every in-flight tick.
+     if padOpenWake.taxiIdle then return .5 end
++    if painted and painted.recheckProjection then return minimapPeriod end
+     -- Detached prior display is never a current fast-trim receipt.
+     -- Keep the same normal pending-solve cadence as a hidden old route.
+     if painted and painted.detourHold then return refreshPeriod end
+@@ -8261,6 +8299,7 @@
+ end
+ 
+ local function pulseRoute()
++    if painted then painted.recheckProjection=nil end
+     if padOpenWake.taxiIdleCurrent() then return end
+     -- A native selection event may have a proved replacement queued for
+     -- this same frame. Let the ordinary poll use that receipt before it
