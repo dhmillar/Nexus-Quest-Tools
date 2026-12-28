@@ -5,253 +5,441 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2431
-+## Version: 1.5.2432
+-## Version: 1.5.2432
++## Version: 1.5.2433
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -259,7 +259,9 @@
-         remote,nativeDone,waitingForNativeReset,cache,pending={},{},{},{},{}
-         localPublishedHeld=nil
-         queuedRefresh,refreshDirty=nil,nil;refreshQuestIDs,refreshDelay={},0
--        sharedScope=valid and {signature=signature,owner=owner,profile=profile} or nil
-+        local connected={}
-+        for _,guid in ipairs(keys) do connected[guid]=true end
-+        sharedScope=valid and {signature=signature,owner=owner,profile=profile,channel=channel,connected=connected,online=#keys} or nil
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -2035,13 +2035,15 @@
+         and region.nqtPixelEpoch==ink.pixelEpoch
+     if x~=region.nqtX or y~=region.nqtY then
+         if not same or not samePixel(x,region.nqtX) or not samePixel(y,region.nqtY) then
+-            region:SetStartPoint("CENTER",frame,x,y)
++            local result=region:SetStartPoint("CENTER",frame,x,y)
++            if not ordinary(result) or result==false then error("route start refused") end
+             region.nqtX,region.nqtY=x,y
+         end
      end
-     return channel and valid and signature or nil
- end
-@@ -487,16 +489,25 @@
-         or not rawequal(AT.char,scope.owner) or not rawequal(AT.db,scope.profile) or groupChannel()~=channel then return false end
-     local count=call(GetNumSubgroupMembers)
-     if not number(count) or count<1 or count>4 or count%1~=0 then return false end
--    local roster=partyRoster()
--    if #roster~=count then return false end
--    local keys,seen={},{}
--    for _,m in ipairs(roster) do
--        if seen[m.guid] or not (m.connected or m.offline) then return false end
--        seen[m.guid]=true
--        if m.connected then keys[#keys+1]=m.guid end
--    end
--    table.sort(keys)
--    return scope==sharedScope and groupChannel()==channel and scope.signature==channel.."|"..table.concat(keys,"|")
-+    -- This validation runs twice per published quest. Verify the same
-+    -- live fields without constructing four full peer records per check.
-+    if not AT.IsQuestPartyProgressActive() or not eq(call(GetNumSubgroupMembers),count) then return false end
-+    local first,second,third
-+    local online=0
-+    for i=1,count do
-+        local unit="party"..i
-+        local guid=call(UnitGUID,unit)
-+        local name=call(GetUnitName,unit,true)
-+        if not is(name,"string") then name=call(UnitName,unit) end
-+        if not is(guid,"string") or guid=="" or not is(name,"string") or name=="" or guid==first or guid==second or guid==third then return false end
-+        if i==1 then first=guid elseif i==2 then second=guid elseif i==3 then third=guid end
-+        local connected=call(UnitIsConnected,unit)
-+        if eq(connected,true) then
-+            if not scope.connected[guid] then return false end
-+            online=online+1
-+        elseif not eq(connected,false) then return false end
+     if u~=region.nqtEndX or v~=region.nqtEndY then
+         if not same or not samePixel(u,region.nqtEndX) or not samePixel(v,region.nqtEndY) then
+-            region:SetEndPoint("CENTER",frame,u,v)
++            local result=region:SetEndPoint("CENTER",frame,u,v)
++            if not ordinary(result) or result==false then error("route end refused") end
+             region.nqtEndX,region.nqtEndY=u,v
+         end
+     end
+@@ -2052,7 +2054,12 @@
+ -- Confirm local visibility only on hidden -> shown, never on anchor moves.
+ function watchedSwitch.ink.present(region)
+     region:Show()
+-    local shown=region:IsShown()
++    local shown
++    if watchedSwitch.ink.plan and watchedSwitch.ink.visibleHost and type(region.IsVisible)=="function" then
++        shown=region:IsVisible()
++    else
++        shown=region:IsShown()
 +    end
-+    return scope==sharedScope and groupChannel()==channel and online==scope.online and scope.channel==channel
-         and ordinary(AT.char) and ordinary(AT.db) and rawequal(AT.char,scope.owner) and rawequal(AT.db,scope.profile)
+     if not ordinary(shown) or shown~=true then
+         local plan=watchedSwitch.ink.plan
+         if not plan then error("minimap stroke presentation refused") end
+@@ -2161,6 +2168,7 @@
+         table.remove(spare,slot)
+         if accepted then return r end
+         if r then
++            ink.poolDenied=true
+             if not ink.quarantine then ink.quarantine=setmetatable({},{__mode="k"}) end
+             ink.quarantine[r]=true
+         end
+@@ -2221,16 +2229,35 @@
+     end
+     return clean
  end
- local function scanLocal(specificQuest,requiredScope,requiredChannel)
-@@ -769,10 +780,40 @@
-     end) and queuedBagScan==ticket then local now=call(GetTime);ticket.expires=number(now) and now+.2 or nil end
- end
- 
-+-- First ordinary census is synchronous. Repeated generic invalidations in
-+-- the same frame get one trailing read of current data, never a saved payload.
-+-- Addressed watch, acceptance, removal and completion events remain immediate.
-+local lastCensus,queuedCensus
-+local function census(force)
-+    if not syncCanChat then return end
-+    local now=call(GetTime)
-+    local scope,channel=sharedScope,groupChannel()
-+    local q=C_QuestLog
-+    if not force and number(now) and scope and channel and is(q,"table") and lastCensus
-+        and lastCensus.at==now and lastCensus.scope==scope and lastCensus.channel==channel
-+        and rawequal(lastCensus.q,q) and ordinary(AT.char) and ordinary(AT.db)
-+        and rawequal(scope.owner,AT.char) and rawequal(scope.profile,AT.db) then
-+        if queuedCensus==lastCensus then return end
-+        local ticket=lastCensus
-+        queuedCensus=ticket
-+        if armAfter(0,function()
-+            if queuedCensus~=ticket then return end
-+            queuedCensus=nil
-+            if ticket~=lastCensus or not syncRunning or not activeSync()
-+                or scope~=sharedScope or not ordinary(C_QuestLog) or not rawequal(q,C_QuestLog) then return end
-+            ticket.at=call(GetTime)
-+            scanLocal(nil,scope,channel)
-+        end) then return end
++-- Only rotate banks at movement cadence if native lines support
++-- the pool's existing hidden-region checks. Never accumulate unusable spares.
++function watchedSwitch.ink.motionReady()
++    local ink=watchedSwitch.ink
++    if not (frame and lines and lines[1]) or ink.poolDenied then return false end
++    if ink.checkedHost~=frame then
++        local ok,result=pcall(function(r) return type(r.IsProtected) end,lines[1])
++        if not ok or result~="function" then return false end
++        ink.checkedHost=frame
 +    end
-+    queuedCensus=nil
-+    lastCensus=number(now) and scope and channel and is(q,"table") and {at=now,scope=scope,channel=channel,q=q} or nil
-+    scanLocal()
++    return call(frame.IsShown,frame)==true
 +end
-+
- local function onSyncEvent(_,event,a,b,c,d)
-     if event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" then
-         if event=="PLAYER_ENTERING_WORLD" then localWatchDirty={};localPublishedHeld=nil end
--        AT.RefreshQuestPartySync(true)
-+        AT.RefreshQuestPartySync(true,event=="PLAYER_ENTERING_WORLD")
-         return
++function watchedSwitch.ink.bankCurrent()
++    local ink=watchedSwitch.ink
++    return frame==ink.host and lines==ink.ownerPool and ink.plan~=nil and not ink.retiring
++end
+ function watchedSwitch.ink.begin()
+     local ink=watchedSwitch.ink
+     if ink.host~=frame or ink.ownerPool~=lines then
++        ink.poolDenied=nil
+         ink.spare={};ink.host=frame;ink.ownerPool=lines;ink.idlePlan=nil
      end
-     if not syncRunning then if syncSubscriptions then syncSubscriptions(false) end;return end
-@@ -808,6 +849,8 @@
-                 if activeSync() then scanLocal() end
-             end) and queuedCompleteScan==ticket then local now=call(GetTime);ticket.expires=number(now) and now+.2 or nil end
-         end
-+    elseif event=="QUEST_LOG_UPDATE" then
-+        census(false)
-     elseif event=="BAG_UPDATE_DELAYED" or event=="QUEST_WATCH_LIST_CHANGED" then
-         if event=="QUEST_WATCH_LIST_CHANGED" then localWatchDirty={} end
-         queueLocalBagOrPlayerScan()
-@@ -853,7 +896,7 @@
-     syncEvents(syncWorkEvents,syncRunning==true and syncCanChat==true)
+     -- Only recycle committed numeric drafts, never aborted or
+     -- in-flight plans. An immediate retry owns the original plan.
+     local plan=ink.idlePlan or {}
+     plan.batch=(plan.batch or 0)+1
+-    ink.plan,ink.idlePlan,ink.staged,ink.retiring=plan,nil,{},nil
++    ink.visibleHost=frame and call(frame.IsVisible,frame)==true or nil
++    ink.plan,ink.idlePlan,ink.staged,ink.retiring=plan,nil,ink.idleStage or {},nil
++    ink.idleStage=nil
  end
- 
--function AT.RefreshQuestPartySync(rosterEvent)
-+function AT.RefreshQuestPartySync(rosterEvent,entering)
-     local controls=progressEnabled()
-     if not syncFrame then
-         -- Native reports still work if addon chat is missing or denied.
-@@ -874,7 +917,7 @@
-         end
+ function watchedSwitch.ink.commit(count,valid,repeatDry)
+     local ink=watchedSwitch.ink
+@@ -2241,7 +2268,11 @@
+     -- Delay replacement bookkeeping until a slot really differs.
+     -- An exact repeat still requires current source, owner and host.
+     local nextLines,retained,free=nil,nil,ink.spare or {}
+-    if count~=lines.used or count~=#lines then nextLines,retained={},{} end
++    local function acquire()
++        nextLines,retained=ink.idleLines or {},ink.idleMarks or {}
++        ink.idleLines,ink.idleMarks=nil,nil
++    end
++    if count~=lines.used or count~=#lines then acquire() end
+     -- Only spare strokes may be re-anchored. Inactive slots in the
+     -- old active pool are reclaimed after a successful commit.
+     for i=1,count do
+@@ -2260,7 +2291,7 @@
+             if nextLines then nextLines[i]=old;retained[old]=true end
+         else
+             if not nextLines then
+-                nextLines,retained={},{}
++                acquire()
+                 for j=1,i-1 do nextLines[j]=lines[j];retained[lines[j]]=true end
+             end
+             local r=ink.takeSpare() or createStroke()
+@@ -2276,13 +2307,15 @@
+     -- No replacement was staged. The fresh full validation above
+     -- already proved this very same dry path and shown host after
+     -- projection. Avoid a no-op Show and its post-mutation work.
+-    if repeatDry and not nextLines and ink.plan==plan and not ink.retiring then
++    if repeatDry and not nextLines and ink.plan==plan and not ink.retiring and call(frame.IsShown,frame)==true then
++        ink.idleStage=ink.staged
+         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
+         return true
      end
-     syncSubscriptions(true)
--    if running and rosterEvent then rosterChanged();scanLocal() end
-+    if running and rosterEvent then rosterChanged();census(entering~=false) end
- end
- 
- function AT.InitQuestPartySync()
-@@ -904,6 +947,7 @@
-     for key in pairs(store) do store[key]=nil end
- end
- function AT.ClearRankQuestPartyProgress()
-+    lastCensus,queuedCensus=nil,nil
-     clear(cache);clear(pending);clear(remote);clear(outbound);clear(departed)
-     clear(nativeDone);clear(waitingForNativeReset)
-     sentFor=nil;sharedScope=nil;localWatchState,localWatchDirty=nil,nil;localPublishedHeld=nil
-diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
---- a/NQT/SmartBuff.lua
-+++ b/NQT/SmartBuff.lua
-@@ -426,12 +426,14 @@
-     return ordinary(AT.db) and type(AT.db)=="table" and AT.db.enabled~=false
-         and AT.db.smartBuffDruidDebuff==true and shortClass()=="DRUID"
- end
-+function poison.readField(t,k) return t[k] end
- function poison.field(t,k)
-     if ordinary(t) and type(t)=="table" then
--        local ok,v=pcall(function()return t[k] end)
-+        local ok,v=pcall(poison.readField,t,k)
-         if ok then return safe(v) end
+     frame:Show()
+-    if call(valid)~=true then return false end
++    if call(valid)~=true or ink.visibleHost and call(frame.IsVisible,frame)~=true then return false end
+     if not nextLines then
++        ink.idleStage=ink.staged
+         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
+         return true
      end
- end
-+poison.restrictionKinds={"Combat","Encounter","ChallengeMode","PvPMatch","Map"}
- local function restrictionsClear(allowMap,readCombat)
-     local restricted=C_RestrictedActions
-     local get=poison.field(restricted,"GetAddOnRestrictionState")
-@@ -439,7 +441,7 @@
-     local states=poison.field(Enum,"AddOnRestrictionType")
-     if type(get)~="function" or type(inactive)~="number" then return false end
-     local map=false
--    for _,key in ipairs({"Combat","Encounter","ChallengeMode","PvPMatch","Map"}) do
-+    for _,key in ipairs(poison.restrictionKinds) do
-         local kind=poison.field(states,key)
-         if type(kind)~="number" then return false end
-         local value=call(get,kind)
-@@ -906,7 +908,7 @@
- -- Secure setup is legal only with a positive ordinary unlocked observation.
- -- A refused native call cannot be treated as an armed clickable action.
- local function frameGetterMatches(frame,key,expected,optional)
--    local known,method=pcall(function()return frame[key]end)
-+    local known,method=pcall(poison.readField,frame,key)
-     if not known or not ordinary(method) then return false end
-     if method==nil then return optional==true end
-     if type(method)~="function" then return false end
-@@ -1274,7 +1276,7 @@
- -- opaque or denied getter never authorizes a visual or secure write.
- function poison.visualMember(obj,key)
-     if not ordinary(obj) or (type(obj)~="table" and type(obj)~="userdata") then return false end
--    local ok,fn=pcall(function()return obj[key] end)
-+    local ok,fn=pcall(poison.readField,obj,key)
-     return ok and ordinary(fn),fn
- end
- function poison.visualRead(obj,key)
-@@ -1897,7 +1899,7 @@
- 
- -- Public information only. This cannot authorize a cast, determine range,
- -- claim cooldown readiness or change any secure frame.
--function poison.combatWarning(owner,profile)
-+function poison.combatWarning(owner,profile,changedUnit)
-     poison.preview=nil
-     if not poison.context(true) then retireDebuff();return end
-     local spell=poison.spell()
-@@ -1908,9 +1910,12 @@
-     local provider=C_UnitAuras
-     local get=poison.field(provider,"GetAuraDataByIndex")
-     local secrets=C_Secrets
--    for i=0,n do
--        local unit=i==0 and "player" or (raid and "raid" or "party")..i
--        local who=poison.recipient(unit,true)
-+    -- A change on the current recipient can be checked without probing
-+    -- every other group member. Never trust cached aura or identity data.
-+    local first=changedUnit and poison.lastNotice and poison.lastNotice.unit==changedUnit and changedUnit
-+    for i=first and -1 or 0,n do
-+        local unit=i==-1 and first or i==0 and "player" or (raid and "raid" or "party")..i
-+        local who=(i==-1 or unit~=first) and poison.recipient(unit,true)
-         if who and poison.aura(unit,true,true) and poison.same(who,poison.recipient(unit,true))
-             and poison.context(true) and ordinary(C_UnitAuras) and C_UnitAuras==provider
-             and poison.field(provider,"GetAuraDataByIndex")==get and ordinary(C_Secrets) and C_Secrets==secrets
-@@ -1928,7 +1933,7 @@
-     retireDebuff()
- end
- 
--local function refreshDebuffAction()
-+local function refreshDebuffAction(changedUnit)
-     if call(InCombatLockdown)==false then pcall(poison.manualTarget) end
-     if not poison.ownerPresent() or not poison.enabled() then
-         poison.preview=nil;poison.owner=nil;poison.profile=nil
-@@ -1942,7 +1947,7 @@
-         if poison.frame and call(InCombatLockdown)==false then poison.position(poison.frame);poison.frame.size=nil end
-         retireDebuff()
+@@ -2303,7 +2336,11 @@
      end
--    if call(InCombatLockdown)==true then return poison.combatWarning(owner,profile) end
-+    if call(InCombatLockdown)==true then return poison.combatWarning(owner,profile,changedUnit) end
-     if call(InCombatLockdown)~=false then retireDebuff();return end
-     local action,notice=poison.plan()
-     if owner~=AT.char or profile~=AT.db or not poison.enabled() then retireDebuff();return end
-@@ -1967,11 +1972,11 @@
-     publication.busy=nil;publication.pending=nil
-     if not ok or pending then retireBuffAction() end
+     for i=(lines.used or 0)+1,#lines do free[#free+1]=lines[i] end
+     nextLines.used=count
++    for i=#lines,1,-1 do retained[lines[i]]=nil;lines[i]=nil end
++    ink.idleLines,ink.idleMarks=lines,retained
+     lines=nextLines;ink.ownerPool=lines;ink.spare=free
++    for i=#ink.staged,1,-1 do ink.staged[i]=nil end
++    ink.idleStage=ink.staged
+     ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
+     return true
  end
--local function refreshPoisonOnly()
-+local function refreshPoisonOnly(changedUnit)
-     if publication.busy then return end
-     if poison.refreshing then poison.pending=true;return end
-     poison.refreshing=true;poison.pending=nil
--    local ready=pcall(refreshDebuffAction)
-+    local ready=pcall(refreshDebuffAction,changedUnit)
-     if ready and poison.pending then poison.pending=nil;ready=pcall(refreshDebuffAction) end
-     local again=poison.pending
-     poison.refreshing=nil;poison.pending=nil
-@@ -2166,7 +2171,13 @@
-     if call(InCombatLockdown)==true and (event=="UNIT_POWER_UPDATE" or event=="SPELL_UPDATE_COOLDOWN" or event=="SPELL_UPDATE_USABLE") then return end
-             if event=="UNIT_POWER_UPDATE" and unit~="player" then return end
-             if event=="ADDON_RESTRICTION_STATE_CHANGED" then poison.interruptAlert() end
--            if event=="PLAYER_REGEN_DISABLED" or event=="UNIT_CONNECTION" or event=="UNIT_AURA" and (poison.clicker and poison.clicker.bound and poison.clicker.bound.unit==unit or poison.lastNotice and poison.lastNotice.unit==unit) then
-+            if event=="UNIT_AURA" and call(InCombatLockdown)==true then
-+                if poison.lastNotice and poison.lastNotice.unit==unit then
-+                    refreshPoisonOnly(unit)
-+                    -- The existing shared queue still updates helpful reminders
-+                    -- and priority. A burst must not run the whole planner per hit.
-+                end
-+            elseif event=="PLAYER_REGEN_DISABLED" or event=="UNIT_CONNECTION" or event=="UNIT_AURA" and (poison.clicker and poison.clicker.bound and poison.clicker.bound.unit==unit or poison.lastNotice and poison.lastNotice.unit==unit) then
-                 AT.RefreshSmartBuff();return
+@@ -4501,6 +4538,9 @@
+ 
+ function watchedSwitch.ink.markerCurrent(t,goal,permitGap)
+     if not (t and t.log and ordinary(t.next) and type(t.next)=="function" and ordinary(t.scoped) and type(t.scoped)=="function"
++        and rawequal(C_QuestLog,t.log) and ordinary(t.log.GetNextWaypoint) and rawequal(t.next,t.log.GetNextWaypoint)
++        and ordinary(t.log.GetNextWaypointForMap) and rawequal(t.scoped,t.log.GetNextWaypointForMap)
++        and ordinary(t.log.IsOnQuest) and rawequal(t.held,t.log.IsOnQuest)
+         and ordinary(goal) and type(goal)=="table") then return end
+     local a,G,X,Y=pcall(t.next,t.quest)
+     local b,U,V=pcall(t.scoped,t.quest,goal.map)
+@@ -4634,6 +4674,23 @@
+             if rows and finite(at) then
+                 t.markerReceipt={at=at,rows=rows,reader=t.log.GetQuestObjectives,
+                     ready=t.log.ReadyForTurnIn,complete=t.log.IsComplete}
++            end
++        else
++            -- A progress repaint can publish the same path while both native markers
++            -- are empty. Carry the original evidence, never renew its timestamp.
++            local prior=watchedSwitch.ink.committed
++            local old=prior and prior.atomicInk
++            local snap=prior and prior.snapshot
++            local goal=snap and snap.selected
++            if old and old.markerReceipt and snap.path==d.path and goal and d.selected
++                and goal.map==d.selected.map and goal.x==d.selected.x and goal.y==d.selected.y
++                and old.quest==t.quest and old.source==t.source and old.guid==t.guid
++                and old.character==t.character and old.settings==t.settings and old.side==t.side
++                and old.nav==t.nav and old.log==t.log and old.stock==t.stock and old.maps==t.maps
++                and old.held==t.held and old.next==t.next and old.scoped==t.scoped
++                and old.complete==t.complete and old.world==t.world and old.terrain==t.terrain
++                and watchedSwitch.ink.markerCurrent(old,d.selected,true)=="gap" then
++                t.markerReceipt=old.markerReceipt
              end
          end
+     end
+@@ -5286,6 +5343,11 @@
+     clearTurnCue()
+     watchedSwitch.frozenInk=true
+     mapRoute,travelDetail,routeStatus=nil,nil,p.status
++    local state=p.layeredOwnerGapState
++    if state and state.x==origin.x and state.y==origin.y and state.seg==seg and state.fraction==fraction
++        and WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
++        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=seg,fraction=fraction,metricWitness=current}
++    end
+     return true
+ end
+ 
+@@ -5409,14 +5471,46 @@
+     -- A proved dry chart gap is display-only. Forward the committed trim
+     -- for this draw alone, without publishing a target or distance.
+     local state=p.committedDryState
+-    if d.blankChart and ownerOnly and t.source=="nearby" and state
++    if state
+         and state.x==d.origin.x and state.y==d.origin.y and state.segment==segment and state.fraction==fraction
+         and WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
+-        return true,{quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=valid}
++        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=valid}
++        return true,watchedSwitch.displayGap
+     end
+     return true
+ end
+ 
++function watchedSwitch.ink.nativeGap(d,quest)
++    local ink=watchedSwitch.ink
++    local blocked=ink.withdrawn
++    if blocked and blocked.path~=d.path then ink.withdrawn,blocked=nil,nil end
++    if scopeWaypoint or scopeGuide or scopeTurnIn then return false end
++    local p=ink.committed
++    local t=p and p.atomicInk
++    if not (t and t.markerReceipt and t.quest==quest and t.source==selectionSource
++        and p.snapshot.path==d.path and d.path.current71542Graph and not d.path.caveLayered) then
++        if not blocked then return false end
++        local log=C_QuestLog
++        if log and blocked.quest==quest and call(log.IsOnQuest,quest)==true
++            and ink.markerCurrent({quest=quest,log=log,held=log.IsOnQuest,next=log.GetNextWaypoint,
++                scoped=log.GetNextWaypointForMap},blocked.goal,false)=="current"
++            and call(AT.IsCompletedNativeQuestObjectivePoint,quest,blocked.goal.map,blocked.goal.x,blocked.goal.y)==false
++            and ink.objectiveRows(log,quest) then
++            ink.withdrawn=nil
++            return false
++        end
++    else
++        local marker=ink.markerCurrent(t,p.snapshot.selected,true)
++        if marker=="current" then return false end
++        if marker=="gap" and ink.dryCommittedPaint(p,quest,false,false) then return true end
++        if marker=="gap" then return false end
++    end
++    ink.withdrawn=blocked or {path=d.path,quest=quest,goal=p.snapshot.selected}
++    painted,mapRoute,travelDetail,currentPath=nil,nil,nil,nil
++    routeStatus="objective_missing"
++    hide("cached-objective-no-longer-current","native marker or objective changed")
++    return true
++end
+ function watchedSwitch.ink.tryCommitted(quest)
+     local ink=watchedSwitch.ink
+     local p=ink.committed
+@@ -6938,6 +7032,9 @@
+     -- projector. Never hold a frozen past-player line, and never retain
+     -- an old path after authority/terrain/position changes.
+     local atomic=watchedSwitch.ink
++    -- A provider can repeat the accepted path for several polls after its native
++    -- objective disappears. That is display authority only, never a fresh target.
++    if d.path and atomic.nativeGap(d,quest) then return end
+     if not d.path and (d.reason=="planning" or d.reason=="loading" or d.reason=="objective_missing"
+         or d.reason=="unreachable" or d.reason=="offmesh" or d.reason=="budget" or d.reason=="provider_missing" or d.reason=="replan") and oldPaint then
+         d.atomicPending=true
+@@ -7082,6 +7179,12 @@
+                 and "positive owner/chart/target change" or "old dry proof unproved")
+         end
+     end
++    -- Stage motion as well as route replacement. Unchanged strokes are shared
++    -- read-only. Only the new projection is allowed to write spare regions.
++    local progressBank=atomic.motionReady() and not atomic.plan and minimapScale and oldPaint and oldPaint.snapshot
++        and oldPaint.snapshot.path==d.path and oldPaint.snapshot.quest==quest and oldPaint.map==d.origin.map
++        and (d.path.current71542Graph or d.path.caveLayered) and not d.atomicPending
++    if progressBank then atomic.begin() end
+     local drawn,count,routeWait=pcall(walk,d,minimapScale,xLimit,yLimit,minimapMask)
+     if not drawn then
+         -- Ordinary progress updates reuse their existing strokes. A
+@@ -7202,6 +7305,11 @@
+     end
+     if atomic.plan then
+         local function valid()
++            if progressBank then
++                return scopeQuest==quest and currentPath==d.path and painted and painted.snapshot==mapRoute
++                    and mapRoute and mapRoute.path==d.path and atomic.bankCurrent()
++                    and (not d.blankXY or atomic.current(oldPaint,d,false,true))
++            end
+             if committedReplacement then return call(committedReplacement)==true end
+             if fixedLift then return call(fixedLift)==true end
+             if detour then
+@@ -7402,7 +7510,11 @@
+     lastRefreshAt=call(GetTime)
+     local perf=call(AT.PerfBegin)
+     distanceSource,drawFailure,watchedSwitch.travelCardDraw,watchedSwitch.frozenInk=nil,nil,nil,nil
++    watchedSwitch.displayGap=nil
+     local ok,err,blockedOwner,blockedEpoch,blockedPin,gapVisual = pcall(draw,diagnostic)
++    gapVisual=gapVisual or watchedSwitch.displayGap
++    watchedSwitch.displayGap=nil
++    if watchedSwitch.ink.plan then watchedSwitch.ink.abort() end
+     if padOpenWake.finishRetiredNativeRefresh(nativeEpoch,perf) then return end
+     local cardDraw=ok and watchedSwitch.travelCardDraw
+     watchedSwitch.travelCardDraw=nil
+@@ -8215,6 +8327,9 @@
+     d.minimapRecovering=earlier~=nil or p.minimapRecovering
+     local proof=accepted or pending
+     local count
++    local bank=watchedSwitch.ink
++    local staged=bank.motionReady() and not bank.plan and (d.path.current71542Graph or d.path.caveLayered)
++    if staged then bank.begin() end
+     if proof and not d.minimapRecovering and segment==trimSegment and pct==trimFraction then
+         local leg,f=shortCorner.current(d,proof,now,trimSegment,trimFraction,scale,xLimit,yLimit,mask)
+         if leg then
+@@ -8231,14 +8346,22 @@
+         end
+         if not count then count=paintMinimapFromBody(d,scale,xLimit,yLimit,segment,pct,mask) end
+     end
+-    if not count then return false end
++    if not count then if staged then bank.abort() end;return false end
++    if staged then
++        local function valid()
++            return painted==p and currentPath==d.path and p.snapshot.path==d.path
++                and bank.bankCurrent() and scopeQuest==p.snapshot.quest
++        end
++        local ok,done=pcall(bank.commit,count,valid,true)
++        if not ok or not done then bank.abort();return false end
++    end
+     p.shortVisible=p.shortProven~=nil
+     p.bodyX,p.bodyY=d.bodyPainted and bodyX or nil,d.bodyPainted and bodyY or nil
+     p.cornerX,p.cornerY=d.cornerPainted and bodyX or nil,d.cornerPainted and bodyY or nil
+     if earlier then p.minimapRecovering=true end
+     if not p.minimapRecovering then trimSegment,trimFraction=segment,pct end
+     p.minimapSegment,p.minimapFraction=segment,pct
+-    clearLines(count+1)
++    if not staged then clearLines(count+1) end
+     watchedSwitch.diag.show(count,d.path,"trim",map,p.snapshot.selected,now)
+     p.minimapAt,p.minimapScale,p.xLimit,p.yLimit,p.minimapMask,p.defaultRound=now,scale,xLimit,yLimit,mask,defaultRound==true or nil
+     p.minimapOrigin,p.minimapCosine,p.minimapSine,p.minimapRotating=d.origin,cosine,sine,rotating
+@@ -8323,6 +8446,7 @@
+         and watchedSwitch.ink.holdHeading(painted,statusQuest) then return end
+     if not selectionPrepared and not repaintWorld and not headingFrozen then
+         local ok,cached=pcall(fastMinimap)
++        if not ok and watchedSwitch.ink.plan then watchedSwitch.ink.abort() end
+         if ok and cached then pcall(padOpenWake.meterCoexistence);return end
+     end
+     local priorStatus,priorPath,priorQuest=routeStatus,currentPath,statusQuest
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -590,15 +590,21 @@
+ -- once, on this same region. Permanent failures still withdraw the overlay.
+ function stockChartInk.write(r,fn,...)
+     local ok,result=pcall(fn,r,...)
++    if ok and not clean(result) then error("world route stroke unavailable") end
+     if ok and result~=false then return end
+-    if fn(r,...)==false then error("world route stroke refused") end
++    result=fn(r,...)
++    if not clean(result) or result==false then error("world route stroke refused") end
+ end
+ function stockChartInk.reveal(r)
+-    stockChartInk.write(r,r.Show)
+-    if r.IsShown and r:IsShown()~=true then
+-        r:Show()
+-        if r:IsShown()~=true then error("world route stroke hidden") end
+-    end
++    for attempt=1,2 do
++        stockChartInk.write(r,r.Show)
++        local shown
++        if lines.visibleHost and type(r.IsVisible)=="function" then shown=r:IsVisible() else shown=r:IsShown() end
++        if not clean(shown) then error("world route visibility unavailable") end
++        if shown==true then return true end
++        if shown~=false then error("world route visibility unavailable") end
++    end
++    return false
+ end
+ -- Only sample during a dry-graph handoff, never on an unchanged
+ -- contour or an ordinary leading trim. The walking owner remains
+@@ -647,7 +653,7 @@
+     -- Find the retained end once near the head, then try that same
+     -- offset in constant time. Only unconsumed slots on this canvas
+     -- may swap. The normal checks below still apply both exact anchors.
+-    if i==1 then lines.shift,lines.spare=nil,1 end
++    if i==1 then lines.shift,lines.spare,lines.trimSlot=nil,1,nil end
+     if region and region.nqtShown and (region.nqtEndX~=c or region.nqtEndY~=d) then
+         local shift=lines.shift
+         local last=shift or (i<=3 and 8 or 0)
+@@ -663,18 +669,18 @@
+         end
+     end
+     if path and region and region.nqtShown then
+-        -- Only the freshly projected leading start is allowed to move
+-        -- on a live stroke. This keeps progress cheap on a stable walk.
+-        -- All other unequal geometry is built on a hidden spare pair.
+-        local trim=i==1 and lines.walkPath==path
++        -- Even the first moving endpoint belongs to the visible bank until
++        -- the complete new walk has passed projection and ownership checks.
+         if region.nqtScale~=artScale or region.nqtStyle~=style
+             or region.nqtEndX~=c or region.nqtEndY~=d
+-            or not trim and (region.nqtX~=a or region.nqtY~=b) then
++            or region.nqtX~=a or region.nqtY~=b then
+             stockChartInk.guardBody(path)
+             local spare=math.max(i+1,lines.spare)
+             while lines[spare] and lines[spare].nqtShown do spare=spare+1 end
+             lines.spare=spare+1
+             local replacement=lines[spare] or stockChartInk.newPair()
++            if i==1 and lines.walkPath==path and region.nqtEndX==c and region.nqtEndY==d
++                and region.nqtStyle==style and region.nqtScale==artScale then lines.trimSlot=spare end
+             lines[spare],lines[i]=region,replacement
+             region=replacement
+         end
+@@ -4624,6 +4630,7 @@
+     end
+     stockChartInk.anchorCaption(w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
+     local used,x,y,text=0
++    lines.visibleHost=call(overlay.IsVisible,overlay)==true
+     lines.revoked,lines.revealed,lines.guard=nil,nil,nil
+     local clippedStrokes
+     local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
+@@ -5188,8 +5195,24 @@
+             local r=lines[i]
+             if not r.nqtShown then
+                 r.nqtShown=true -- include both parts in error cleanup
+-                stockChartInk.reveal(r.autoTrackGlow)
+-                stockChartInk.reveal(r)
++                if not stockChartInk.reveal(r.autoTrackGlow) or not stockChartInk.reveal(r) then
++                    -- A refused reveal is not a commit. The prior first stroke is
++                    -- valid only on the same chart, scale, path and end vertex.
++                    local slot=i==1 and lines.trimSlot
++                    local previous=slot and lines[slot]
++                    if not (previous and slot>used and previous.nqtShown and lines.walkPath==snapshot.path
++                        and previous.nqtEndX==r.nqtEndX and previous.nqtEndY==r.nqtEndY
++                        and lines.chart==id and lines.mapHost==map and lines.canvasHost==canvas
++                        and lines.artID==stockArt and lines.chartW==w and lines.chartH==h
++                        and not (pad or stitch or m or ownCanvas or lines.revoked)
++                        and call(previous.IsVisible,previous)==true) then
++                        suspendWorldProjection("world stroke unavailable")
++                        return
++                    end
++                    r:Hide();r.autoTrackGlow:Hide();r.nqtShown=false
++                    lines[i],lines[slot]=previous,r
++                    r=previous
++                end
+                 r.nqtShown,lines.revealed=true,true
+             end
+         end
+@@ -5450,7 +5473,7 @@
+     end
+     if lines.revoked then suspendWorldProjection("world route withdrawn during paint");return end
+     lines.walkPath=walk and snapshot.path or nil
+-    stockChartInk.retire(used)
++    lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
+     local mute=quest==5863 and kind=="selected" and walk and not (pad or m or stitch or ownCanvas)
+         and call(AT.IsDunemaulDisplayMuted,snapshot.path)==true or false
+     if mute~=(overlay.nqtDunemaulMuted==true) then
+@@ -5461,6 +5484,7 @@
+         stockTravelLegend={leg=directLeg,map=map,canvas=canvas,overlay=overlay}
+     end
+     if text or used>0 then overlay:Show() else overlay:Hide() end
++    stockChartInk.retire(used)
+     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
+     if used>0 and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
+         and status=="routed" and walk and id==1449 and not (turnIn or guide or flight or pad or m or stitch or ownCanvas
