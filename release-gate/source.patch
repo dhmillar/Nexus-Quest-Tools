@@ -5,123 +5,502 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2474
-+## Version: 1.5.2475
+-## Version: 1.5.2475
++## Version: 1.5.2476
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -2110,7 +2110,7 @@
-     local function publishWatch(qid,state,guard)
-         if guard() and not prior[qid] and not departed[qid] and not accepting[qid] and eq(call(Q.IsOnQuest,qid),true) and guard() and not prior[qid] and not departed[qid] and not accepting[qid] then prior[qid]=state end
+diff --git a/NQT/Options.lua b/NQT/Options.lua
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -816,18 +816,18 @@
+ 
+     card(smartBuff,-430,water and 188 or 136,"Friendly dispels")
+     option(smartBuff,"smartBuffDruidDebuff","Smart Debuff",-347,
+-            "The icon targets your friendly target. Outside combat, a named alert cleanses that person. In combat the name is a warning only. Set up before combat.",19,250)
+-    setupButton(smartBuff,"- Size",65,291,-345,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end,false,"Shrink dispel icons by 8 pixels.")
+-    setupButton(smartBuff,"+ Size",65,361,-345,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end,false,"Enlarge dispel icons by 8 pixels.")
++            "Click a named alert outside combat to cast on that ally. In combat, select a friendly target. Hover the icon for the spell and Shift-click option. Set up before combat.",19,250)
++    setupButton(smartBuff,"- Size",65,291,-345,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end,false,"Shrink the dispel icon by 8 pixels.")
++    setupButton(smartBuff,"+ Size",65,361,-345,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end,false,"Enlarge the dispel icon by 8 pixels.")
+     poisonPreviewButton=setupButton(smartBuff,"Preview / Move",120,431,-345,function()if AT.SetSmartDebuffPreview then AT.SetSmartDebuffPreview(not AT.IsSmartDebuffPreview());refreshPanel() end end,false,
+-        "Drag a learned dispel icon in preview, then click Done Moving. Leave combat to move or resize.")
++        "Drag the dispel icon in preview, then click Done Moving. Leave combat to move or resize.")
+     makeText(smartBuff,"GameFontHighlightSmall",-378,"Click a named alert outside combat. In combat, target an ally and click the icon." )
+-    makeText(smartBuff,"GameFontHighlightSmall",-401,"Each learned dispel covers its own effects. Combat names are warnings only.")
++    makeText(smartBuff,"GameFontHighlightSmall",-401,"Hover for controls. Shift-click uses a second dispel if learned.")
+ 
+     if water then
+         option(smartBuff,"smartDebuffWaterTotems","Shaman cleansing totems (requires Smart Debuff)",-422,
+-            "Lower row, left to right: Poison and Disease Cleansing Totems. Each click places a Water Totem at your feet and can replace another. Set up outside combat.",19,520)
+-        makeText(smartBuff,"GameFontHighlightSmall",-448,"Lower row: poison, disease. Each click can replace your Water Totem.")
++            "Right-click Smart Debuff for Poison Cleansing Totem. Shift-right-click for Disease Cleansing Totem. Each replaces your Water Totem. Set up before combat.",19,520)
++        makeText(smartBuff,"GameFontHighlightSmall",-448,"Right-click for poison, Shift-right-click for disease. Replaces your Water Totem.")
      end
--    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume,logProgress)
-+    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume,logProgress,baselineOnly)
-         if not partyChat() then pause();return false end
-         if not id(qid) or departed[qid] or guard and (prior[qid] or accepting[qid]) then return end
-         local quiet=accepting[qid]
-@@ -2146,6 +2146,7 @@
-         if not inertCurrent(state) then reset();return false end
-         local complete=eq(ready,true) or eq(ready,1)
-         local incomplete=eq(ready,false) or eq(ready,0)
-+        if baselineOnly and complete then return end
-         if state and state.inertReady then
-             if complete then
-                 -- Whole ready may be the last objective completing during
-@@ -2607,8 +2608,28 @@
-         if event=="UNIT_QUEST_LOG_CHANGED" and not eq(a,"player") then return end
-         if event=="QUEST_LOG_CRITERIA_UPDATE" and not id(a) then return end
-         if event=="QUEST_DATA_LOAD_RESULT" and (not id(a) or not eq(b,true)
--            or not active or not prior[a] or departed[a] or accepting[a] or prior[a].completed or prior[a].metadataWoken
-+            or not active or not prior[a] or departed[a] or prior[a].completed or prior[a].metadataWoken
-             or type(rosterKey)~="string" or not partyChat() or not sameProof(sessionProof) or rosterIdentity()~=rosterKey) then return end
-+        if event=="QUEST_DATA_LOAD_RESULT" and accepting[a] then
-+            -- A successful publication can be the only readable baseline
-+            -- between acceptance and the first kill/loot update. Sample once
-+            -- without consuming either early log read. Never grant progress from it.
-+            local ticket,state=accepting[a],prior[a]
-+            local function current()
-+                return active and not ticket.quietOnly and ticket.held==true
-+                    and rawequal(sessionSettings,AT.db) and rawequal(sessionChar,AT.char)
-+                    and ticket.roster==rosterKey and ticket.rowProof and sameProof(ticket.rowProof)
-+                    and acceptanceReadersCurrent(ticket) and partyChat() and eq(call(Q.IsOnQuest,a),true)
-+                    and partyChat() and rosterIdentity()==rosterKey
-+                    and accepting[a]==ticket and prior[a]==state and not departed[a]
-+                    and partyChat() and not state.completed and not next(state.rows)
-+            end
-+            if state and not ticket.dataRead and current() then
-+                ticket.dataRead=true
-+                observe(a,false,nil,true,nil,nil,current,nil,true)
-+            end
-+            return
-+        end
-         if is(event,"string") and diagnosticEvents[event] then diagnostic.event=event;diagnostic.flow="event observed" end
-         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
-         if type(partyChat())~="function" then
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -628,10 +628,27 @@
- -- A cooperative replan can release Walking's publication one render
- -- before the replacement exists. Only the retained local native-pin bank
- -- may bridge that interval. Never use this to bless a new goal or path.
-+function stockChartInk.providerAbsent(key)
-+    local ok,value=pcall(frameMember,_G,key)
-+    return ok and clean(value) and value==nil
+ 
+     card(hunter,-43,174,"Hunter tools")
+@@ -911,7 +911,7 @@
+         "Requires Thorns. Include nearby party members (your own subgroup in a raid) in Thorns reminders and Smart Buff. Uncheck to remind and cast Thorns only on yourself.",403,155)
+     setupButton(druid,"Smart Debuff settings",172,19,-65,function()showClassPage(1)end,false,
+         "Open the shared dispel controls below Pet health.")
+-    makeText(druid,"GameFontHighlightSmall",-94,"Learned poison and curse spells have separate buttons.")
++    makeText(druid,"GameFontHighlightSmall",-94,"In combat with both learned, Shift-click to remove curses.")
+     setupButton(druid,"Place Smart Buff macro",172,19,-119,placeSmartBuff)
+     setupButton(druid,"Smart Buff settings",145,205,-119,function()showClassPage(1)end,false,
+         "Open the shared Smart Buff options to turn on reminders and the macro.")
+diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
+--- a/NQT/SmartBuff.lua
++++ b/NQT/SmartBuff.lua
+@@ -422,9 +422,8 @@
+     return ordinary(AT.char) and type(AT.char)=="table"
+         and ordinary(AT.db) and type(AT.db)=="table"
+ end
+--- Forever player spells only. Each column owns an independent, stable
+--- manual target button and a separate out-of-combat recipient clicker.
+--- In priority order within a column, never across unrelated schools.
++-- One visible control. Each school keeps its own learned-spell and
++-- recipient proofs. Prefer the first actionable school, then the second.
+ local dispels={
+     DRUID={{{8946,"Poison"},{2893,"Poison"}},{{2782,"Curse","Bane"}}},
+     MAGE={{{475,"Curse","Bane"}}},
+@@ -1095,7 +1094,7 @@
+         if debuff then
+             -- This click is only for the exact visible, confirmed recipient.
+             -- Never republish a different target during the same mouse press.
+-            if not before or not before.poison or not poison.confirm(before)
++            if not before or not before.poison or not entryCurrent(before)
+                 or not poison.iconReady(poison.frame) or not poison.labelReady(poison.frame,before)
+                 or not attributeMatches(self,"state-nqtbuffcombat","free")
+                 or not attributeMatches(self,"type1","spell")
+@@ -1136,10 +1135,11 @@
+         if not GameTooltip then return end
+         GameTooltip:SetOwner(self,"ANCHOR_TOP")
+         if self.bound and self.bound.poison then
+-            GameTooltip:SetText("Cleanse poison: "..self.bound.who)
+-            GameTooltip:AddLine("Click once to cast "..self.bound.name..".")
++            GameTooltip:SetText(self.bound.name.." - "..self.bound.who)
++            GameTooltip:AddLine("Left-click to cast on the named ally.")
++            poison.waterHint(self)
+         else GameTooltip:SetText("Click to cast") end
+-        if AT.IsSmartBuffPaladin() then GameTooltip:AddLine("Right-click to assign this character's blessing.") end
++        if not debuff and AT.IsSmartBuffPaladin() then GameTooltip:AddLine("Right-click to assign this character's blessing.") end
+         GameTooltip:Show()
+     end) then return end
+     if not secureCall(b.SetScript,b,"OnLeave",function(self)
+@@ -1299,27 +1299,24 @@
+     AT.RefreshSmartBuff()
+     return true
+ end
+-function AT.IsSmartDebuffPreview() return channels[1].preview==true or channels[2].preview==true end
++function AT.IsSmartDebuffPreview() return channels[1].preview==true end
+ function AT.SetSmartDebuffPreview(state)
+     if call(InCombatLockdown)~=false or not poison.enabled() then return false end
+     for _,slot in ipairs(channels) do
+         if not state and slot.frame and slot.frame.moving then slot.frame.finishDrag() end
+-        slot.preview=state==true and slot.spell()~=nil
++        slot.preview=state==true and slot.displaySpell()~=nil
+     end
+     AT.RefreshSmartBuff()
+     return true
+ end
+ local function bindDispelArt(poison)
+-function poison.offset()
+-    return (poison.column-1)*(AT.GetSmartDebuffSize()+12)
+-end
+ function poison.position(f)
+     local p=AT.db and safe(AT.db.smartDebuffPosition)
+     f:ClearAllPoints()
+     if type(p)=="table" and type(safe(p.x))=="number" and type(safe(p.y))=="number"
+         and p.x==p.x and p.y==p.y and math.abs(p.x)<10000 and math.abs(p.y)<10000 then
+-        f:SetPoint("CENTER",UIParent,"CENTER",p.x+poison.offset(),p.y)
+-    else f:SetPoint("CENTER",UIParent,"CENTER",poison.offset(),-160) end
++        f:SetPoint("CENTER",UIParent,"CENTER",p.x,p.y)
++    else f:SetPoint("CENTER",UIParent,"CENTER",0,-160) end
+ end
+ -- Every surface below is NQT-owned. Ordinary positive readbacks repair
+ -- missing native art/opacity through the existing reminder refresh; an
+@@ -1463,9 +1460,8 @@
+             elseif point=="BOTTOMRIGHT" and not bottom and poison.sameVisual(x,-inset) and poison.sameVisual(y,inset) then bottom=true
+             else return false end
+         elseif slot=="label" then
+-            local first=poison.column==1
+-            return point==(first and "RIGHT" or "LEFT") and relative==f and relativePoint==(first and "LEFT" or "RIGHT")
+-                and poison.sameVisual(x,first and -8 or 8) and poison.sameVisual(y,3)
++            return point=="RIGHT" and relative==f and relativePoint=="LEFT"
++                and poison.sameVisual(x,-8) and poison.sameVisual(y,3)
+         else
+             return point=="TOPLEFT" and relative==f.label and relativePoint=="BOTTOMLEFT" and poison.sameVisual(x,0) and poison.sameVisual(y,-3)
+         end
+@@ -1486,8 +1482,7 @@
+                 and poison.visualWrite(f,obj,"SetPoint","BOTTOMRIGHT",f,"BOTTOMRIGHT",-5,5)
+         elseif slot=="glow" then wrote=poison.visualWrite(f,obj,"SetAllPoints",f)
+         elseif slot=="label" then
+-            local first=poison.column==1
+-            wrote=poison.visualWrite(f,obj,"SetPoint",first and "RIGHT" or "LEFT",f,first and "LEFT" or "RIGHT",first and -8 or 8,3)
++            wrote=poison.visualWrite(f,obj,"SetPoint","RIGHT",f,"LEFT",-8,3)
+         else wrote=poison.visualWrite(f,obj,"SetPoint","TOPLEFT",f.label,"BOTTOMLEFT",0,-3) end
+     end
+     local after,legacy=poison.layoutReceipt(f,slot)
+@@ -1613,10 +1608,7 @@
+         if call(InCombatLockdown)~=false or not poison.enabled() then return end
+         local x,y=call(f.GetCenter,f);local a,b=call(UIParent.GetCenter,UIParent)
+         if type(x)=="number" and type(y)=="number" and type(a)=="number" and type(b)=="number" then
+-            AT.db.smartDebuffPosition={x=x-a-poison.offset(),y=y-b}
+-            for _,slot in ipairs(channels) do
+-                if slot~=poison and slot.frame and not slot.frame.moving then slot.position(slot.frame) end
+-            end
++            AT.db.smartDebuffPosition={x=x-a,y=y-b}
+         end
+         poison.position(f)
+     end
+@@ -1624,7 +1616,7 @@
+     f:SetScript("OnEnter",function(self)
+         if not GameTooltip then return end
+         GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Smart Debuff")
+-        GameTooltip:AddLine("Out of combat, click the alert. In combat, click the spell icon to cleanse your current living friendly target.",1,1,1,true)
++        GameTooltip:AddLine("Drag to move. Click Done Moving before using Smart Debuff.",1,1,1,true)
+         GameTooltip:Show()
+     end)
+     f:SetScript("OnLeave",function(self)if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+@@ -1666,7 +1658,7 @@
+             if row.ready and f.size~=size then f.size=size;poison.position(f) end
+         end
+     end
+-    local chosen=entry or poison.spell()
++    local chosen=entry or poison.displaySpell()
+     if not chosen then return end
+     local wanted=chosen.id
+     if f.iconSpell~=wanted then
+@@ -1693,6 +1685,9 @@
+         if glowing then f:SetBackdropBorderColor(.32,1,.25,1) else f:SetBackdropBorderColor(.25,.30,.25,.9) end
+     end
+     local status=poison.preview and "Drag, then Done Moving" or ""
++    if hint and notice and entry and poison.manualReady and poison.manualShift and entry.id==poison.manualShift.id then
++        status="Shift-click target"
++    end
+     poison.visualProperty(f,"statusText",f.status,"GetText","SetText",status)
+     local mouse=poison.preview==true or not (armed or hint)
+     if call(f.IsMouseEnabled,f)~=mouse then poison.visualWrite(f,f,"EnableMouse",mouse) end
+@@ -1858,7 +1853,7 @@
+     local class=shortClass()
+     local hunter=AT.db.enabled~=false and class=="HUNTER"
+     local fighting=call(InCombatLockdown)~=false
+-    refreshBuffWatch(enabled or poison.enabled(),hunter,fighting and (syncedBody~=nil or clicker~=nil or channels[1].manual~=nil or channels[2].manual~=nil or channels[1].clicker~=nil or channels[2].clicker~=nil),poison.enabled())
++    refreshBuffWatch(enabled or poison.enabled(),hunter,fighting and (syncedBody~=nil or clicker~=nil or channels[1].manual~=nil or channels[1].clicker~=nil),poison.enabled())
+     local snapshots={}
+     -- Helpful planning is identical whether the separate poison alert is on or off.
+     local normalGuard,mapGuard
+@@ -1930,55 +1925,80 @@
+     if type(name)=="string" and #name>0 and ordinary(C_SpellBook) and book==C_SpellBook
+         and ordinary(C_Spell) and api==C_Spell then return {id=id,name=name,icon=icon} end
+ end
++-- Right-clicks on the same physical icon are reserved for explicitly
++-- enabled Water Totems. Never change the button because an aura appeared.
++function poison.waterHint(button)
++    if button.nqtPoisonWater then GameTooltip:AddLine("Right-click: Poison Cleansing Totem") end
++    if button.nqtDiseaseWater then GameTooltip:AddLine("Shift-right-click: Disease Cleansing Totem") end
++    if button.nqtPoisonWater or button.nqtDiseaseWater then
++        GameTooltip:AddLine("Placed at your feet. Replaces your Water Totem.",1,.8,.3,true)
++    end
 +end
- function stockChartInk.pinMatch(snapshot,owner,raw)
-     local path=snapshot.path
-     local match=call(AT.DoesPublishedWaypointMatch,path,owner,raw)
-     if match==nil and type(snapshot.metricWitness)=="function" and path.current71542Graph then return false end
-+    -- A stock child-to-zone change drops every old pixel. Only the
-+    -- previously painted local pin may use the committed minimap proof
-+    -- to start a fresh projection onto its own verified parent chart.
-+    if match==false and owner==nil and finite(raw) and type(snapshot.metricWitness)=="function"
-+        and path.current71542Graph==true and not path.caveLayered and snapshot.selected and snapshot.selected.map==raw
-+        and lines and lines.parentPin==path and measurable(WorldMapFrame) and measurable(canvas)
-+        and rawequal(lines.mapHost,WorldMapFrame) and rawequal(lines.canvasHost,canvas)
-+        and stockChartInk.providerAbsent("OpenMapAPI") and stockChartInk.providerAbsent("OpenMap") and stockChartInk.providerAbsent("MapWiseAPI")
-+        and call(WorldMapFrame.IsVisible,WorldMapFrame)==true
-+        and call(canvas.IsVisible,canvas)==true and call(WorldMapFrame.GetCanvas,WorldMapFrame)==canvas
-+        and call(WorldMapFrame.GetMapID,WorldMapFrame)==raw and call(AT.GetOutdoorMicroRouteParent,lines.chart)==raw
-+        and call(C_Map.GetBestMapForUnit,"player")==raw and call(snapshot.metricWitness)==true
-+        and call(AT.IsCommittedWalkPaintCurrent,path)==true and lines and lines.parentPin==path then return true end
-     if match~=false or type(snapshot.metricWitness)~="function" or owner~=nil or not finite(raw) or path.current71542Graph~=true
-         or path.caveLayered or not lines or lines.revoked or lines.walkPath~=path
-         or lines.canvasHost~=canvas or not snapshot.selected or snapshot.selected.map~=raw then return match end
-@@ -1215,6 +1232,10 @@
++function poison.bindWater(b,p,d)
++    if not b.nqtWaterDirty and b.nqtPoisonWater==p and b.nqtDiseaseWater==d then return true end
++    b.nqtWaterDirty=true
++    if not secureAttribute(b,"type2",nil) or not secureAttribute(b,"shift-type2",nil)
++        or not secureAttribute(b,"unit2","player") or not secureAttribute(b,"shift-unit2","player")
++        or not secureAttribute(b,"spell2",p) or not secureAttribute(b,"shift-spell2",d)
++        or p and (not poison.waterSpell(p) or not secureAttribute(b,"type2","spell"))
++        or d and (not poison.waterSpell(d) or not secureAttribute(b,"shift-type2","spell")) then return false end
++    b.nqtPoisonWater,b.nqtDiseaseWater,b.nqtWaterDirty=p,d,nil
++    return true
++end
+ local function bindDispelControls(poison)
++function poison.displaySpell()
++    local first,second=poison.spell(),poison.other.spell()
++    if first then return first,second end
++    return second or poison.waterSpell(8166) or poison.waterSpell(8170)
++end
+ local function retireDebuff()
+     poison.interruptAlert()
+     if poison.clicker and call(InCombatLockdown)==false then clearReminderClick(poison.clicker) end
+ end
+--- Never bind a combat click to the alert recipient. The secure driver uses
+--- only a hardware click and the player's current living friendly target.
++-- Never bind combat actions to the alert recipient. The player selects
++-- a friendly target for direct spells and the client decides cast legality.
+ function poison.manualTarget()
+     if call(InCombatLockdown)~=false then return end
+     local b=poison.manual
+-    local spell=poison.ownerPresent() and poison.enabled() and poison.spell()
++    local spell,second
++    if poison.ownerPresent() and poison.enabled() then spell,second=poison.displaySpell() end
++    local pID=spell and poison.waterSpell(8166) and 8166 or nil
++    local dID=spell and poison.waterSpell(8170) and 8170 or nil
++    local direct=spell and spell.spec~=nil
+     local x,y=0,-160
+     local p=spell and safe(AT.db.smartDebuffPosition)
+     if type(p)=="table" and type(safe(p.x))=="number" and type(safe(p.y))=="number"
+         and math.abs(p.x)<10000 and math.abs(p.y)<10000 then x,y=p.x,p.y end
+     local size=AT.GetSmartDebuffSize()
+-    x=x+poison.offset()
+     local art=spell and (poison.cureIconAsset(spell.id) or spell.icon)
+     if not poison.number(art) or art<=0 or art%1~=0 then spell=nil end
+-    if poison.water and spell then
+-        y=y-size-12
+-        -- Never clamp an extra action over an existing cure at a screen edge.
+-        local w,h=call(UIParent.GetWidth,UIParent),call(UIParent.GetHeight,UIParent)
+-        if not poison.number(w) or not poison.number(h) or math.abs(x)*2+size>w or math.abs(y)*2+size>h then spell=nil end
+-    end
+     -- Keep the manual action below the HIGH reminder and its exact
+     -- out-of-combat clicker. Moving the preview hides the old hitbox.
+     local driver=poison.preview and "[combat] show; hide" or "show"
+     if poison.driver==driver and b and poison.manualReady and spell and poison.manualReady==spell.name
++        and poison.manualID==spell.id and (poison.manualShift and poison.manualShift.id)==(second and second.id)
++        and (poison.manualShift and poison.manualShift.name)==(second and second.name)
++        and b.nqtPoisonWater==pID and b.nqtDiseaseWater==dID
+         and poison.manualX==x and poison.manualY==y and poison.manualSize==size and poison.manualArt==art then return end
+     if not spell and not poison.driver and not poison.manualReady then return end
+-    poison.manualReady=nil
++    poison.manualReady,poison.manualID,poison.manualShift=nil,nil,nil
+     if not b and spell and type(RegisterStateDriver)=="function" then
+         b=call(CreateFrame,"Button",nil,UIParent,"SecureActionButtonTemplate,BackdropTemplate")
+         poison.manual=b
+     end
+     if not b or not frameGetterMatches(b,"IsForbidden",false,false)
+         or not frameGetterMatches(b,"GetParent",UIParent,false) then return end
+-    if not secureCall(b.Hide,b) or (poison.water and not secureAttribute(b,"type1",nil))
++    if not secureCall(b.Hide,b) or not secureAttribute(b,"shift-type-cleanse",nil)
+         or not secureAttribute(b,"type-cleanse",nil)
+         or not secureAttribute(b,"alt-type-cleanse",nil) then return end
+     if poison.driver then
+         if not secureCall(RegisterStateDriver,b,"visibility","hide") then return end
+         poison.driver=nil
+     end
+-    if not spell then return end
++    if not poison.bindWater(b,pID,dID) or not spell then return end
+     if not secureCall(b.SetSize,b,size,size) or not secureCall(b.ClearAllPoints,b)
+         or not secureCall(b.SetPoint,b,"CENTER",UIParent,"CENTER",x,y)
+-        or not secureCall(b.SetClampedToScreen,b,not poison.water) or not secureCall(b.SetFrameStrata,b,"MEDIUM")
++        or not secureCall(b.SetClampedToScreen,b,true) or not secureCall(b.SetFrameStrata,b,"MEDIUM")
+         or not secureCall(b.SetBackdrop,b,{bgFile="Interface/Buttons/WHITE8X8"})
+         or not secureCall(b.SetBackdropColor,b,.06,.13,.07,.96) then return end
+     -- Secure icon stays at the preview position. The independent HIGH
+@@ -1989,32 +2009,46 @@
+     if not icon or not frameGetterMatches(icon,"IsForbidden",false,false)
+         or not frameGetterMatches(icon,"GetParent",b,false)
+         or call(icon.GetTexture,icon)~=art then return end
+-    if poison.water then
+-        if not secureCall(b.RegisterForClicks,b,"LeftButtonUp") or not secureAttribute(b,"useOnKeyDown",false)
+-            or not secureAttribute(b,"unit","player") or not secureAttribute(b,"spell1",spell.id)
+-            or not secureMouse(b,true) or not poison.waterSpell(spell.id)
+-            or not secureAttribute(b,"type1","spell") then return end
+-    else
+-        if not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
+-            or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit","target")
+-            or not secureAttribute(b,"helpbutton1","cleanse")
+-            or not secureAttribute(b,"spell-cleanse",spell.name)
+-            or not secureAttribute(b,"alt-helpbutton1","cleanse")
+-            or not secureAttribute(b,"alt-spell-cleanse",spell.name)
+-            or not secureMouse(b,true) or not poison.enabled() or not poison.ownerPresent()
+-            or not secureAttribute(b,"alt-type-cleanse","spell")
+-            or not secureAttribute(b,"type-cleanse","spell") then return end
+-    end
++    if not secureCall(b.RegisterForClicks,b,"LeftButtonUp","RightButtonUp")
++        or not secureCall(b.SetScript,b,"OnEnter",function(self)
++            if not GameTooltip or not poison.manualReady then return end
++            GameTooltip:SetOwner(self,"ANCHOR_TOP")
++            GameTooltip:SetText("Smart Debuff")
++            if direct then
++                GameTooltip:AddLine("Left-click: "..spell.name)
++                if second then GameTooltip:AddLine("Shift-left-click: "..second.name) end
++                GameTooltip:AddLine("Select a friendly target. Combat names are alerts only.",1,1,1,true)
++            end
++            poison.waterHint(self)
++            GameTooltip:Show()
++        end)
++        or not secureCall(b.SetScript,b,"OnLeave",function(self)
++            if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
++        end)
++        or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit","target")
++        or not secureAttribute(b,"helpbutton1","cleanse")
++        or not secureAttribute(b,"alt-helpbutton1","cleanse")
++        or not secureAttribute(b,"shift-helpbutton1","cleanse")
++        or not secureAttribute(b,"spell-cleanse",direct and spell.name or nil)
++        or not secureAttribute(b,"alt-spell-cleanse",direct and spell.name or nil)
++        or not secureAttribute(b,"shift-spell-cleanse",second and second.name)
++        or not secureMouse(b,true) or not poison.enabled() or not poison.ownerPresent() then return end
++    if direct and (not secureAttribute(b,"alt-type-cleanse","spell")
++        or second and not secureAttribute(b,"shift-type-cleanse","spell")
++        or not secureAttribute(b,"type-cleanse","spell")) then return end
+     poison.driver=driver
+     if not secureCall(RegisterStateDriver,b,"visibility",driver) then
+-        if poison.water then secureAttribute(b,"type1",nil) end
+-        secureAttribute(b,"type-cleanse",nil);secureAttribute(b,"alt-type-cleanse",nil);return
+-    end
+-    if poison.water and not poison.waterSpell(spell.id) then
+-        secureAttribute(b,"type1",nil)
++        secureAttribute(b,"type-cleanse",nil);secureAttribute(b,"alt-type-cleanse",nil)
++        secureAttribute(b,"shift-type-cleanse",nil);poison.bindWater(b,nil,nil);return
++    end
++    if (pID and not poison.waterSpell(pID)) or (dID and not poison.waterSpell(dID))
++        or not poison.enabled() or not poison.ownerPresent() then
++        secureCall(RegisterStateDriver,b,"visibility","hide")
+         secureCall(b.Hide,b)
++        poison.bindWater(b,nil,nil)
+         return
+     end
++    poison.manualID,poison.manualShift=spell.id,second
+     if not poison.preview and call(InCombatLockdown)==false then secureCall(b.Show,b) end
+     poison.manualSize,poison.manualArt=size,art
+     poison.manualReady,poison.manualX,poison.manualY=spell.name,x,y
+@@ -2025,8 +2059,8 @@
+ function poison.combatWarning(owner,profile,changedUnit)
+     poison.preview=nil
+     if not poison.context(true) then retireDebuff();return end
+-    local spell=poison.spell()
+-    if not spell then retireDebuff();return end
++    local primary,second=poison.displaySpell()
++    if not primary or not primary.spec then retireDebuff();return end
+     local raid=call(IsInRaid)
+     local n=raid==true and call(GetNumGroupMembers) or raid==false and call(GetNumSubgroupMembers)
+     if not validThornsIndex(n,raid and 40 or 4) then n=0 end
+@@ -2036,25 +2070,29 @@
+     -- A change on the current recipient can be checked without probing
+     -- every other group member. Never trust cached aura or identity data.
+     local first=changedUnit and poison.lastNotice and poison.lastNotice.unit==changedUnit and changedUnit
+-    for i=first and -1 or 0,n do
+-        local unit=i==-1 and first or i==0 and "player" or (raid and "raid" or "party")..i
+-        local who=(i==-1 or unit~=first) and poison.recipient(unit,true)
+-        if who and poison.aura(unit,true,true,spell)
+-            and (unit=="player" or call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)==true)
+-            and poison.same(who,poison.recipient(unit,true))
+-            and poison.context(true) and ordinary(C_UnitAuras) and C_UnitAuras==provider
+-            and poison.field(provider,"GetAuraDataByIndex")==get and ordinary(C_Secrets) and C_Secrets==secrets
+-            and owner==AT.char and profile==AT.db and poison.enabled() then
+-            poison.draw(who,spell,false,true)
+-            if not poison.context(true) or not ordinary(C_Secrets) or secrets~=C_Secrets
+-                or not ordinary(C_UnitAuras) or provider~=C_UnitAuras or poison.field(provider,"GetAuraDataByIndex")~=get
+-                or not poison.same(who,poison.recipient(unit,true))
+-                or unit~="player" and call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)~=true
+-                or owner~=AT.char or profile~=AT.db or not poison.enabled()
+-                or not poison.iconReady(poison.frame) or not poison.labelReady(poison.frame,{who=who.name}) then retireDebuff() end
+-            return
+-        end
+-    end
++    local function warn(spell)
++        if poison.manualReady and spell.id~=poison.manualID and not (poison.manualShift and spell.id==poison.manualShift.id) then return end
++        for i=first and -1 or 0,n do
++            local unit=i==-1 and first or i==0 and "player" or (raid and "raid" or "party")..i
++            local who=(i==-1 or unit~=first) and poison.recipient(unit,true)
++            if who and poison.aura(unit,true,true,spell)
++                and (unit=="player" or call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)==true)
++                and poison.same(who,poison.recipient(unit,true))
++                and poison.context(true) and ordinary(C_UnitAuras) and C_UnitAuras==provider
++                and poison.field(provider,"GetAuraDataByIndex")==get and ordinary(C_Secrets) and C_Secrets==secrets
++                and owner==AT.char and profile==AT.db and poison.enabled() then
++                poison.draw(who,spell,false,true)
++                if not poison.context(true) or not ordinary(C_Secrets) or secrets~=C_Secrets
++                    or not ordinary(C_UnitAuras) or provider~=C_UnitAuras or poison.field(provider,"GetAuraDataByIndex")~=get
++                    or not poison.same(who,poison.recipient(unit,true))
++                    or unit~="player" and call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)~=true
++                    or owner~=AT.char or profile~=AT.db or not poison.enabled()
++                    or not poison.iconReady(poison.frame) or not poison.labelReady(poison.frame,{who=who.name}) then retireDebuff() end
++                return true
++            end
++        end
++    end
++    if warn(primary) or second and warn(second) then return end
+     retireDebuff()
  end
  
- function AT.HideWorldQuestRoute(reason)
-+    if lines then
-+        lines.parentPin,lines.childPin=nil,nil
-+        lines.withdrawal=(lines.withdrawal or 0)+1
-+    end
-     stockTravelLegend=nil
-     stockChartInk.paint,stockChartInk.quest=nil,nil
-     stockChartInk.returnLease,stockChartInk.returning=nil,nil
-@@ -1418,7 +1439,13 @@
-     if not measurable(map) or call(map.GetMapID,map)~=projectedMap
-         or displayedArt(map)~=chart.stockArt
-         or chart.firstDirect and not stockChartInk.directCurrent(chart,projectedMap) then
-+        local bank=lines
-+        local revision=bank and not bank.revoked and bank.walkPath==path and bank.childPin==path
-+            and (bank.withdrawal or 0)
-         suspendWorldProjection("world-map chart changed")
-+        if revision and bank==lines and bank.revoked and bank.withdrawal==revision+1 then
-+            bank.parentPin=path
-+        end
-     elseif chart.firstDirect then
-         -- A map change can precede the new conversions. Confirm once
-         -- on the next ordinary paint, even if the view never moved.
-@@ -5741,6 +5768,8 @@
-         pool.leading=nil
+@@ -2074,16 +2112,23 @@
      end
-     if lines.zoomPending and not stockChartInk.zoom(lines,used,artScale) then return end
-+    lines.parentPin=nil
-+    lines.childPin=walk and child and directStockPin and not layered and used>0 and snapshot.path or nil
-     lines.walkPath=walk and snapshot.path or nil
-     lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
-     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
+     if call(InCombatLockdown)==true then return poison.combatWarning(owner,profile,changedUnit) end
+     if call(InCombatLockdown)~=false then retireDebuff();return end
+-    if poison.preview and not poison.spell() then poison.preview=nil end
++    if poison.preview and not poison.displaySpell() then poison.preview=nil end
+     local action,notice=poison.plan()
++    if not action then action,notice=poison.other.plan() end
+     if owner~=AT.char or profile~=AT.db or not poison.enabled() then retireDebuff();return end
+     local visual=poison.prepare(action and notice,action)
+     if action and visual and not poison.preview and poison.iconReady(visual) and poison.labelReady(visual,action) and not poison.clicker then
+         poison.clicker=createReminderClicker(visual,true,poison)
+     end
++    if action and poison.clicker then
++        local b=poison.manualReady and poison.manual
++        if not poison.bindWater(poison.clicker,b and b.nqtPoisonWater or nil,b and b.nqtDiseaseWater or nil) then
++            clearReminderClick(poison.clicker);retireDebuff();return
++        end
++    end
+     updateReminderClick(poison.clicker,action,true,poison)
+     local armed=action~=nil and poison.clicker and poison.clicker.bound==action and not poison.preview
+-        and owner==AT.char and profile==AT.db and poison.confirm(action)
++        and owner==AT.char and profile==AT.db and entryCurrent(action)
+     poison.draw(notice,action,armed)
+     if not poison.preview and (not armed or not poison.iconReady(visual) or not poison.labelReady(visual,action)) then retireDebuff() end
+ end
+@@ -2102,9 +2147,11 @@
+     publication.busy=nil;publication.pending=nil
+     if not ok or pending then retireBuffAction() end
+ end
+-for i=1,2 do
+-    local slot=setmetatable({column=i},{__index=poison})
+-    channels[i]=slot
++do
++    local slot=setmetatable({column=1},{__index=poison})
++    channels[1]=slot
++    slot.other=setmetatable({column=2},{__index=poison})
++    bindDispelPlan(slot.other)
+     bindDispelPlan(slot)
+     bindDispelArt(slot)
+     bindDispelControls(slot)
+@@ -2120,7 +2167,7 @@
+     if ready and not poison.pending and not poison.preview and not poison.lastNotice
+         and not poison.manualReady and poison.enabled() and poison.ownerPresent() then
+         ready=pcall(function()
+-            local spell=poison.spell()
++            local spell=poison.displaySpell()
+             local f=spell and poison.prepare(nil,spell,true)
+             if f then
+                 poison.visualProperty(f,"statusText",f.status,"GetText","SetText","")
+@@ -2131,32 +2178,6 @@
+     local again=poison.pending
+     poison.refreshing=nil;poison.pending=nil
+     if not ready or again then retireDebuff() end
+-end
+-function poison.refreshWater()
+-    if call(InCombatLockdown)~=false then return end
+-    if poison.waterBusy then poison.waterPending=true;return end
+-    local active=poison.ownerPresent() and safe(AT.db.smartDebuffWaterTotems)==true
+-        and shortClass()=="SHAMAN" and poison.enabled()
+-    if not active and not poison.waterSlots then return end
+-    if not poison.waterSlots then
+-        poison.waterSlots={}
+-        for column,id in ipairs({8166,8170}) do
+-            local slot=setmetatable({water=true,offset=channels[column].offset,cureIconAsset=channels[column].cureIconAsset,
+-                spell=function() return poison.waterSpell(id) end},{__index=poison})
+-            bindDispelControls(slot)
+-            poison.waterSlots[column]=slot
+-        end
+-    end
+-    poison.waterBusy=true
+-    for attempt=1,2 do
+-        poison.waterPending=nil
+-        for _,slot in ipairs(poison.waterSlots) do
+-            slot.preview=AT.IsSmartDebuffPreview()
+-            pcall(slot.manualTarget)
+-        end
+-        if not poison.waterPending then break end
+-    end
+-    poison.waterBusy=nil
+ end
+ local function refreshPoisonOnly(changedUnit)
+     if publication.busy then return end
+@@ -2165,7 +2186,6 @@
+             refreshColumn(slot,changedUnit)
+         end
+     end
+-    if not changedUnit then poison.refreshWater() end
+ end
+ function AT.RefreshSmartBuff()
+     refreshBuffOnly()
