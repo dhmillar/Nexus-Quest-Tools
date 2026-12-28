@@ -1658,9 +1658,13 @@ end
 -- A nameplate ADD can precede the native object bit. Keep only an
 -- ordinary unresolved token or an exact GameObject identity. Never keep
 -- a creature/player, or treat this event as evidence that a node exists.
+-- ADD and REMOVED delimit the native plate binding. ENTERING_WORLD
+-- does not promise to replay an ADD received during loading. Carry only
+-- its bounded token, never an old plate, classification or permission.
+local arrivalHint={}
 local function forgetUnit(unit)
     if not world.units[unit] then return end
-    if world.units[unit]~=true then world.waiting=world.waiting-1 end
+    if type(world.units[unit])=="string" then world.waiting=world.waiting-1 end
     world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1
 end
 local function pendingObject(u)
@@ -1708,7 +1712,7 @@ local function current(r,full)
         local aliasPlate,aliasOK=inquiry(r.api,r.get,r.alias)
         if not aliasOK or aliasPlate~=nil and aliasPlate~=r.plate then return false end
         if (r.addHint or r.coldAlias) and not pendingReadable(r.unit) then return false end
-        if r.coldAlias and r.nativeToken and r.nativeToken~=r.unit then return false end
+        if (r.coldAlias or r.addHint) and r.nativeToken and r.nativeToken~=r.unit then return false end
         local tg,tok=fingerprint(r.unit)
         if not tok or tg~=r.tokenGUID then return false end
         if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias or r.addHint) then return false end
@@ -1739,7 +1743,7 @@ local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias,addHint)
     if screenOnly and direct and not token and alias==SOFT and g and not world.unitsOverflow then
         local epoch=world.unitEpoch
         for candidate,hint in pairs(world.units) do
-            if (hint==true or hint=="" or hint==g) and inquiry(api,get,candidate)==p then
+            if (hint==true or hint==arrivalHint or hint=="" or hint==g) and inquiry(api,get,candidate)==p then
                 if r.eventToken then return end
                 r.eventToken=candidate
             end
@@ -1801,7 +1805,7 @@ local function resolve()
     end
     local found
     for u,hint in pairs(world.units)do
-        local pending=type(hint)=="string" and hint or nil
+        local pending=hint==arrivalHint and "" or type(hint)=="string" and hint or nil
         local tg,tok
         if not pending or g and (pending=="" or pending==g) and read(UnitIsGameObject,u)==true and pendingReadable(u) then
             tg,tok=fingerprint(u)
@@ -2083,8 +2087,35 @@ function cvars.feedBlocked()
         or type(AT.db.gathererCVarRestore)=="table" and AT.db.gathererCVarRestore[spec[1]])
         and cget(spec[1])=="0"
 end
-function AT.GetGathererObjectFeed()
+-- The preference controls only our lease. Neither an opt-in nor an
+-- external provider proves that the native object feed is actually on.
+function AT.GetGathererFeedChoice()
     return cvars.objectOpted()==true and not cvars.feedBlocked()
+end
+function AT.GetGathererFeedStatus()
+    if not enabled() or not inWorld then return "Gatherer inactive",false end
+    local provider=C_CVar
+    if not ordinary(provider) or type(provider)~="table" then return "Native feed unverified",false end
+    local loaded=skillField(provider,"AreCVarsLoaded")
+    local getter=skillField(provider,"GetCVar")
+    if type(getter)~="function" or read(loaded)~=true then return "Native feed unverified",false end
+    local interact=read(getter,"SoftTargetInteract")
+    local icon=read(getter,"SoftTargetIconGameObject")
+    if not ordinary(C_CVar) or provider~=C_CVar or getter~=skillField(provider,"GetCVar") then return "Native feed unverified",false end
+    local external=lueurState()
+    if interact==nil or icon==nil then return "Native feed unverified",false end
+    if interact=="0" or interact==0 then return "Enable Interact in WoW",false end
+    if interact~=3 and interact~="3" then return "Check WoW Interact mode",false end
+    if icon==0 or icon=="0" then
+        if external==nil then return "Feed off - owner unknown",false end
+        return external and "Feed off - check Lueur" or "Native object feed off",false
+    end
+    if icon~=1 and icon~="1" then return "Native feed unverified",false end
+    return external~=false and "Feed on - existing plates only" or "Native object feed on",true
+end
+function AT.GetGathererObjectFeed()
+    local _,ready=AT.GetGathererFeedStatus()
+    return cvars.objectOpted()==true and ready
 end
 function AT.SetGathererObjectFeed(value)
     if not AT.db or type(value)~="boolean" then return end
@@ -2153,7 +2184,7 @@ local function gathererDiagnostic()
     local msg=("NQT Gatherer %s %dpx offset %d; preview=%s; HUD=%s (%s); herb=%s ore=%s; Interact=%s ObjectIcon=%s; object feed=%s"):format(
         key,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),showState(preview),mode,showState(art),
         learnedGathering.herbEvidence or "unchecked",learnedGathering.oreEvidence or "unchecked",
-        cget("SoftTargetInteract") or "unreadable",cget("SoftTargetIconGameObject") or "unreadable",AT.GetGathererObjectFeed() and "on" or cvars.objectOpted() and "blocked" or "off")
+        cget("SoftTargetInteract") or "unreadable",cget("SoftTargetIconGameObject") or "unreadable",(AT.GetGathererFeedStatus()))
     if lueurConflict() then msg=msg.." (Lueur loaded/unknown; existing native feed only)" end
     if AT.Say then AT.Say(msg) elseif print then print(msg) end
 end
@@ -2165,13 +2196,23 @@ function AT.InitGatherer()
         if event=="CVAR_UPDATE" then
             if not changing and inWorld then observeNativeChoices(unit) end
             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
+            if not changing and AT.RefreshGathererFeedStatus and ordinary(unit) and type(unit)=="string" then
+                local key=unit:lower()
+                if key=="softtargetinteract" or key=="softtargeticongameobject" then AT.RefreshGathererFeedStatus() end
+            end
             return
         elseif event=="PLAYER_LOGOUT" then clearUpdateRetry();hide();restore();return
         elseif event=="PLAYER_LEAVING_WORLD" then
             world.serial=world.serial+1;world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
             inWorld=false;clearUpdateRetry();hide();return
         elseif event=="PLAYER_ENTERING_WORLD" then
-            inWorld=true;world.serial=world.serial+1;world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
+            inWorld=true;world.serial=world.serial+1;world.unitEpoch=world.unitEpoch+1;world.direct=false
+            -- LEAVING_WORLD already dropped the previous world. Revalidate
+            -- current ADDs as cold hints (exact GUID + positive UnitIsUnit,
+            -- restricted-token checks and fresh public mapping in resolve).
+            for token,hint in pairs(world.units) do
+                if hint==true then world.units[token]=arrivalHint end
+            end
             AT.RefreshGatherer();return
         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_DEVICE_INTERFACE_TRANSITION" then AT.RefreshGatherer();return
         elseif event=="PLAYER_REGEN_DISABLED" then world.serial=world.serial+1;hide();evaluate();return
@@ -2191,6 +2232,7 @@ function AT.InitGatherer()
                 if not world.units[unit] then
                     if world.count-world.waiting<128 then world.units[unit]=true;world.count=world.count+1
                     else world.unitsOverflow=true end
+                elseif world.units[unit]==arrivalHint then world.units[unit]=true
                 elseif world.units[unit]~=true then
                     if world.count-world.waiting>=128 then world.unitsOverflow=true
                     else world.waiting=world.waiting-1;world.units[unit]=true end

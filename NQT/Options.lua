@@ -5,6 +5,12 @@ local deadzonePreviewButton, deadzonePreviewHint, buffPreviewButton, buffScaleTe
 local playerILVLOpen
 local ammoPreviewButton
 local gatherStyleButtons={}
+local gatherFeedStatus
+function AT.RefreshGathererFeedStatus()
+    if gatherFeedStatus and gatherFeedStatus:IsVisible() and AT.GetGathererFeedStatus then
+        gatherFeedStatus:SetText((AT.GetGathererFeedStatus()))
+    end
+end
 local killShapeButtons={}
 local gatherColorSwatches={}
 local stoneNames={off="Off",spellstone="Spellstone",firestone="Firestone"}
@@ -44,7 +50,9 @@ local function refreshPanel()
     if not panel or not panel:IsShown() then return end
     if (minimapHiddenByUs or minimapLayoutDirty) and updateMinimap then updateMinimap(nil,minimapHiddenByUs and "recovery" or "layout") end
     for key, check in pairs(checks) do
-        if key=="gathererObjectFeed" and AT.GetGathererObjectFeed then check:SetChecked(AT.GetGathererObjectFeed())
+        if key=="gathererObjectFeed" and AT.GetGathererFeedChoice then
+            check:SetChecked(AT.GetGathererFeedChoice())
+            AT.RefreshGathererFeedStatus()
         else check:SetChecked(AT.db[key]) end
         local subDungeon = key == "dungeonMapMinimap" or key == "dungeonPositionAutoOpen" or key == "dungeonPositionShowSelf" or key == "dungeonPositionShowParty"
         check:SetEnabled(key == "enabled" or AT.db.enabled and (not subDungeon or AT.db.dungeonPositionEnabled == true)
@@ -1127,8 +1135,10 @@ local function buildPanel()
         "Only game objects confirmed by the native active quest relationship.",291,267)
     option(gather,"gathererLootables","Also highlight lootable objects",-299,
         "Only world objects with an explicit native loot cursor.",291,267)
-    option(gather,"gathererObjectFeed","Enable native object marker feed",-335,
-        "Required when WoW does not expose gathering-object plates. On by default while Gatherer is enabled; enables only the native game-object icon. The stock icon may remain visible. Restores your previous value when turned off.",291,267)
+    option(gather,"gathererObjectFeed","Request native object feed",-335,
+        "Requests the game-object icon while Gatherer is enabled. The stock icon may remain visible. When Lueur is loaded or its status is unknown, NQT only uses existing native plates. Check Interact in WoW and the feed in Lueur.",291,267)
+    gatherFeedStatus=shellText(gather,"",300,controlY(-375),12,{.89,.78,.56})
+    gather:HookScript("OnShow",AT.RefreshGathererFeedStatus)
     shellText(gather,"Align the marker with the node",300,controlY(-404),13,{.89,.78,.56})
     shellText(gather,"Adjust vertical position if needed.",300,controlY(-426),12,{.72,.68,.56})
     makeText(gather,"GameFontHighlightSmall",-466,"One native Interact target at a time, within about 15 yards.")
