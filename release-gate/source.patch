@@ -1,32 +1,39 @@
 diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
 --- a/NQT/Gatherer.lua
 +++ b/NQT/Gatherer.lua
-@@ -2427,9 +2427,22 @@
-                 elseif retired and retired.guid and enabled() and inWorld then
-                     local epoch=world.unitEpoch
-                     local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
--                    if type(get)=="function" and inquiry(api,get,unit)==retired.plate
--                        and pendingObject(unit)==retired.guid and world.retired==retired and world.unitEpoch==epoch then
--                        retired.rebound,retired.api,retired.reader=unit,api,get
-+                    if type(get)=="function" and inquiry(api,get,unit)==retired.plate then
-+                        local hint=pendingObject(unit)
-+                        -- The returning token's GUID may still be ordinary nil.
-+                        -- A positive, comparable alias on this same plate can
-+                        -- identify the ADD. newReceipt still requires both live
-+                        -- GUIDs to match before it releases the removal guard.
-+                        local matched=hint==retired.guid
-+                        if hint=="" and type(canaccessvalue)=="function" and read(canaccessvalue,unit)==true
-+                            and host(retired.plate) and pendingReadable(unit) and pendingObject(SOFT)==retired.guid
-+                            and read(UnitIsGameObject,SOFT)==true and inquiry(api,get,SOFT)==retired.plate
-+                            and read(UnitIsUnit,SOFT,unit)==true and world.retired==retired and world.unitEpoch==epoch then
-+                            matched=true
-+                        end
-+                        if matched and world.retired==retired and world.unitEpoch==epoch then
-+                            retired.rebound,retired.api,retired.reader=unit,api,get
-+                        end
-                     end
-                 end
-                 world.unitEpoch=world.unitEpoch+1
+@@ -2114,6 +2114,17 @@
+     m.size,m.offset=size,offset
+     world.stage="marker-visible"
+ end
++-- A direct plate may remain current while only its ADD token has
++-- gathering cursor art. Require independent ordinary identity on both
++-- sides of the probe. A missing or refused cursor is never a category.
++function world.cursorBinding(r,u,epoch)
++    return world.units[u]==true and not world.unitsOverflow and r.guid
++        and pendingReadable(u) and read(UnitIsGameObject,u)==true
++        and read(UnitIsInInteractRange,SOFT)==true and read(UnitIsInInteractRange,u)==true
++        and pendingObject(SOFT)==r.guid and pendingObject(u)==r.guid and read(UnitIsUnit,SOFT,u)==true
++        and inquiry(r.api,r.get,u)==r.plate and current(r,true)
++        and world.unitEpoch==epoch and world.units[u]==true
++end
+ local function evaluate()
+     local external=lueurConflict()
+     if not enabled() or not inWorld or sessionPaused and not external or hasInputStyle(1)
+@@ -2133,6 +2144,14 @@
+         and current(r,true,true) then
+         k=classify(SOFT)
+         if k and not current(r,true,true) then k=nil end
++    elseif noCursor and r.direct and r.alias==SOFT and r.nativeToken
++        and (learnedGathering.herb or learnedGathering.ore) then
++        local token,epoch=r.nativeToken,world.unitEpoch
++        if world.cursorBinding(r,token,epoch) then
++            local category,_,cursor=classify(token)
++            if cursor==true and (category=="herb" or category=="ore")
++                and world.cursorBinding(r,token,epoch) then k=category end
++        end
+     end
+     if not k or not eligibleKind(k) then hide();world.stage="not-eligible-category";return end
+     if not current(r,false) then hide();world.stage="native-owner-changed";return end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -34,25 +41,55 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2472
-+## Version: 1.5.2473
+-## Version: 1.5.2473
++## Version: 1.5.2474
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -4984,6 +4984,13 @@
-     end
-     local function currentChart()
-         if t.micro then
-+            -- Returning from the outdoor child to the actual graph zone
-+            -- does not change this local path. Require a live zone sample
-+            -- and the same verified ancestry before checking body and goal.
-+            if d.rawPlayerChart==p.map then
-+                return not (chartGap or d.blankXY or d.markerGap or d.ownerGap)
-+                    and call(AT.GetOutdoorMicroRouteParent,t.micro)==p.map and call(t.best,"player")==p.map
-+            end
-             return d.rawPlayerChart==t.micro and not (chartGap or d.blankXY or d.markerGap or d.ownerGap)
-                 and watchedSwitch.ink.outdoorChild(d)
-         end
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -2127,6 +2127,12 @@
+         if guard and not guard() then return end
+         if proof then proof.held=eq(held,true) end
+         local state=prior[qid]
++        -- An acceptance row cannot authorize later timer or full-log
++        -- credit through an unknown held result or a different reader.
++        local accepted=state and state.acceptedReader
++        if accepted and (not eq(held,true) or not rawequal(accepted.log,C_QuestLog)
++            or not rawequal(accepted.heldRead,Q.IsOnQuest)
++            or not rawequal(accepted.objectives,Q.GetQuestObjectives)) then return end
+         if not inertCurrent(state) then reset();return false end
+         -- The first accepted already-ready state remains silent. Once
+         -- an ordinary incomplete baseline exists, a real subsequent
+@@ -2358,6 +2364,7 @@
+                     end
+                 end
+                 if receipts and complete==false and count>=0 and count<=total and label and not state.completed then
++                    state.acceptedReader=quiet.rowProof
+                     receipts[i]=rows[i]
+                 end
+                 if rows[i] then
+@@ -2809,15 +2816,20 @@
+                     -- Bound progress reads to two positive publications per
+                     -- acceptance; never miss the ordinary held wake after a
+                     -- burst of cold events. No broad immediate scan or timer.
++                    -- Held membership can precede the first objective list.
++                    -- Use this same bounded window until a row exists. Keep
++                    -- any independently witnessed whole-quest transition.
++                    local waitingRows=ticket.held==true and prior[qid] and not next(prior[qid].rows)
+                     if (event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED") and not ticket.quietOnly
+-                        and ticket.held~=true and (ticket.earlyReads or 0)<2
++                        and (ticket.earlyReads or 0)<2
++                        and (ticket.held~=true or waitingRows and ticket.rowProof and sameProof(ticket.rowProof))
+                         and not (prior[qid] and prior[qid].completed)
+                         and type(ticket.roster)=="string" and ticket.roster==rosterKey then
+                         if not partyChat() then pause();return end
+                         if eq(call(Q.IsOnQuest,qid),true) and accepting[qid]==ticket
+                             and acceptanceReadersCurrent(ticket) and rosterIdentity()==rosterKey then
+                             ticket.earlyReads=(ticket.earlyReads or 0)+1
+-                            if observe(qid,false,nil,true)==false then return end
++                            if observe(qid,waitingRows==true,nil,true)==false then return end
+                         end
+                     end
+                     if ticket.fallback then

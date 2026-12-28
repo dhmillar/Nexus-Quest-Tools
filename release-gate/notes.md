@@ -1,9 +1,9 @@
-## Routing
-- Preserve both committed route lines when the player leaves an outdoor subzone during recalculation while the displayed chart remains the same.
-- Require compatible native ancestry, current body, destination and terrain proof before retaining geometry. Never substitute unverifiable geometry or stale walking distance.
+## Quest objective announcements
+- Capture the first ordinary incomplete objective publication after quest acceptance using the existing bounded read window.
+- Prevent stale announcements when the held-quest receipt or objective reader is no longer confirmed. Existing native permission, audience and one-attempt safeguards remain.
 
 ## Gatherer
-- Recover valid returned gatherable markers when the pooled nameplate receives its ordinary GUID after the ADD event.
-- Use only exact same-host and positively comparable identity evidence; no artwork before the full current GUID receipt and no new native settings writes.
+- Recover herb and ore markers when the native nameplate token, but not the direct soft-interact alias, supplies the gathering cursor.
+- Require exact current identity, range, host and learned profession before and after one bounded probe; no new polling, native settings or stock visual writes.
 
-Offline validation only; actual in-game marker visibility and route continuity are not yet verified. A change of displayed world-map chart requires new compatible geometry.
+Offline validation only; actual in-game marker and party chat delivery are not yet verified.
