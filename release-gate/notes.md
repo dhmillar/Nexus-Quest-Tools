@@ -1,4 +1,4 @@
-## 1.5.2480
-- Recover gathering-object markers when a native nameplate is created before the object's classification or cursor information is available. Re-evaluate only the unchanged, positively identified native object, including world-entry readiness.
-- Preserve learned profession checks, gathering/quest-object settings, all marker styles, native restrictions, and immediate removal on lost, changed or refused object identity. No automatic interaction or enemy nameplate changes.
-- Offline delayed-cursor tests recovered all 144 modeled positive herb/ore marker cases, plus 48 fresh paired delayed-readiness/withdrawal cases. Actual in-world results remain unverified.
+## 1.5.2481
+- Added a dedicated selected-quest objective panel in Quest Search, including chain steps, using the native objective information and existing verified quest data when available.
+- Opening the Level Guide or Quest Search now spreads expensive initial filtering, ranking and result preparation across bounded cooperative work instead of one large synchronous step. Discard outdated generation work on navigation, filter, and map changes, and preserve complete ordered results.
+- Guard unfinished results during cold loading, pagination and resizing. Offline tests cover slow readiness, close/reopen, resizing, requery, result ordering and all 5,653 search results. Final atomic paint may still be noticeable; live client performance is not yet verified.
