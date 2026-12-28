@@ -4683,6 +4683,17 @@ do
         [92500]={"A Bit of the Sky",1,"ffffffffffffffff",0,{{272974,472539,1,"The Jewel of the Horizon",2482,1,4931.7,-2580.5,0.4773,0.593}}},
         [97617]={"Safety Checks",3,"55155555b1354c4d",1,{{278402,476219,8,"Unstudied Artifact",1418,0,-6991.4,-3365.5,0.5171,0.6644},{278402,476219,8,"Unstudied Artifact",1418,0,-7001.4,-3328.4,0.5022,0.6705},{278403,476220,1,"Explorers' League Mining Helmet",1418,0,-6460.2,-3400,0.531,0.3441},{278404,476221,1,"Pristine Mattock",1418,0,-7022,-3302.7,0.4919,0.6829},{278402,476219,8,"Unstudied Artifact",1418,0,-7026.6,-3370.6,0.5192,0.6856,"source","Stonevault Bonesnapper"},{278402,476219,8,"Unstudied Artifact",1418,0,-7014.3,-3359.3,0.5146,0.6782,"source","Stonevault Bonesnapper"},{278402,476219,8,"Unstudied Artifact",1418,0,-6986.5,-3350.2,0.511,0.6615,"source","Stonevault Bonesnapper"}}},
         [98233]={"Sword in the Slime",1,"55155555b1354c4d",1,{{280203,477094,1,"Jameson's Training Sword",1445,1,-3917.3,-3751.7,0.5289,0.5383,"source","Corrosive Swamp Ooze"},{280203,477094,1,"Jameson's Training Sword",1445,1,-3913.4,-3745,0.5276,0.5372,"source","Corrosive Swamp Ooze"}}},
+        -- Exact 71619 item and associated object IDs, Efficient Games (CC BY 4.0).
+        -- JIVESCORP/eg-link-output-wowf 90987a854059664e4dcffbda9fe8007c44d137fc
+        -- quests.enUS + object_details.enUS. Coordinates come exclusively from
+        -- NQTDB's historical pickup approaches, never a spawn or floor assertion.
+        [3444]={"The Stone Circle",1,"ffffffffffffffff",0,{{10556,382202,1,"Stone Circle",1413,1,149036}},approach=true},
+        [3741]={"Hilary's Necklace",1,"ffffffffffffffff",1,{{10958,380364,1,"Hilary's Necklace",1433,0,154357}},approach=true},
+        [4821]={"Alien Egg",1,"ffffffffffffffff",2,{{12467,383567,1,"Alien Egg",1441,1,175565}},approach=true},
+        [5064]={"Grimtotem Spying",3,"ffffffffffffffff",2,{
+            {12765,382410,1,"Secret Note #1",1441,1,176344},
+            {12766,382411,1,"Secret Note #2",1441,1,654507},
+            {12768,382412,1,"Secret Note #3",1441,1,654508}},approach=true},
     }
     local charts={}
     for q,r in pairs(records)do
@@ -4700,12 +4711,22 @@ do
         if r[4]~=0 then
             local side=call(UnitFactionGroup,"player")
             local _,_,race=call(UnitRace,"player")
-            if side~="Alliance" or call(AT.QuestCatalogRaceAllows,r[3],race,1)~=true then return end
+            local expected=r[4]==1 and "Alliance" or r[4]==2 and "Horde"
+            if not expected or side~=expected or call(AT.QuestCatalogRaceAllows,r[3],race,r[4])~=true then return end
+        end
+        if r.approach and r[4]==0 then
+            local side=call(UnitFactionGroup,"player")
+            if side~="Alliance" and side~="Horde" then return end
         end
         local index=call(Q.GetLogIndexForQuestID,q)
+        if r.approach and index==nil and type(Q.GetLogIndexForQuestID)~="function" then index=call(Q.GetQuestLogIndexByID,q) end
         local info=validID(index) and call(Q.GetInfo,index)
         if field(info,"questID")~=q or field(info,"title")~=r[1] or field(info,"isHeader")~=false
             or field(info,"isHidden")==true then return end
+        if r.approach then
+            local visible,hidden=pcall(function()return info.isHidden end)
+            if not visible or not ordinary(hidden) or hidden~=nil and hidden~=false then return end
+        end
         local list=call(Q.GetQuestObjectives,q)
         if not isType(list,"table") or #list~=r[2] then return end
         local known={}
@@ -4745,6 +4766,14 @@ do
                 end
             end
             if not matched or seen[matched] then return end
+            if r.approach then
+                local label=exactObservedCreditLabel(o)
+                if label then
+                    for item,p in pairs(known)do
+                        if item~=matched and label:lower()==p[4]:lower() then return end
+                    end
+                end
+            end
             seen[matched]=true
             if not done then result[matched]=true end
         end
@@ -4764,7 +4793,48 @@ do
         return {map=m,x=a,y=b,quest=q,kind=credit and "objective-credit" or source and "loot-source" or "loot-observed",
             label=first and (credit and "Observed objective progress · "..p[4] or source and "Observed source location · "..p[12] or "Observed pickup · "..p[4]) or ""}
     end
-    function AT.GetObservedPickupMapMarkers(map)
+    local function approaches(out,q,p)
+        local db=AT.NQTDB
+        local objects=db and db.NamedObjectPickups and db.NamedObjectPickups[q]
+        local names=objects and objects[p[1]]
+        local samples=db and db.ObjectPickupApproaches and db.ObjectPickupApproaches[q]
+        if not (samples and names and #names==1 and names[1] and names[1][1]==p[7]) then return end
+        local match
+        for _,r in pairs(samples) do
+            if r[1]=="item" and r[2]==p[1] then
+                if match or r[3]~=p[3] or r[6] and r[6]~=p[2] then return end
+                match=r[4]
+            end
+        end
+        if not match then return end
+        local info=call(M.GetMapInfo,p[5])
+        if field(info,"mapID")~=p[5] or field(info,"parentMapID")~=(p[6]==1 and 1414 or 1415) then return end
+        local first=#out+1
+        for _,point in ipairs(match) do
+            local m,x,y=point[1],point[2],point[3]
+            if m==p[5] and xyValid(x,y) then
+                local world,a,b=worldPosition(m,x,y)
+                if world==p[6] then
+                    local id,v=call(M.GetMapPosFromWorldPos,world,call(CreateVector2D,a,b),m)
+                    local u,w=call(function()return v:GetXY()end)
+                    if id==m and xyValid(u,w) and math.abs(x-u)<.00001 and math.abs(y-w)<.00001 then
+                        -- Collapse observations within eight yards of an existing
+                        -- sample for this item only. Never invent a centroid.
+                        local duplicate=false
+                        for j=first,#out do
+                            local old=out[j]
+                            if (a-old.wx)^2+(b-old.wy)^2<=64 then duplicate=true;break end
+                        end
+                        if not duplicate then
+                            out[#out+1]={map=m,x=x,y=y,world=world,wx=a,wy=b,quest=q,item=p[1],
+                                kind="pickup-approach",label="~ "..p[4]}
+                        end
+                    end
+                end
+            end
+        end
+    end
+    function AT.GetObservedPickupMapMarkers(map,approachOnly)
         local rows=validID(map) and charts[map]
         if not rows or not Q or not M or Q~=C_QuestLog or M~=C_Map or call(IsInInstance)~=false or zoneID(map)~=map then return end
         local version,build=call(GetBuildInfo)
@@ -4773,10 +4843,12 @@ do
         local out,ids={},{}
         for q in pairs(rows)do ids[#ids+1]=q end;table.sort(ids)
         for _,q in ipairs(ids)do
-            local r=rows[q];local need=pending(q,r);local labeled={}
+            local r=rows[q];local need=(not approachOnly or r.approach) and pending(q,r);local labeled={}
             if need then
                 for _,p in ipairs(r[5])do
-                    if p[5]==map and need[p[1]] then
+                    if r.approach and p[5]==map and need[p[1]] then
+                        approaches(out,q,p)
+                    elseif p[5]==map and need[p[1]] then
                         local key=p[11]=="source" and tostring(p[1])..":"..p[12] or p[1]
                         local m=marker(p,q,not labeled[key])
                         if m then out[#out+1]=m;labeled[key]=true end
@@ -4785,6 +4857,19 @@ do
             end
         end
         if #out>0 then return out end
+    end
+    function AT.GetStitchedPickupApproaches()
+        local out,seen={},{}
+        for _,record in pairs(records)do
+            if record.approach then
+                local m=record[5][1][5]
+                if not seen[m] then
+                    seen[m]=true
+                    for _,p in ipairs(AT.GetObservedPickupMapMarkers(m,true) or {})do out[#out+1]=p end
+                end
+            end
+        end
+        return out
     end
 end
 
