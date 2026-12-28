@@ -122,8 +122,12 @@ end
 local function project(point)
     if not point or not finite(point.map) or not finite(point.x) or not finite(point.y)
         or not(CreateVector2D and C_Map) then return end
-    local world,v=call(C_Map.GetWorldPosFromMapPos,point.map,CreateVector2D(point.x,point.y))
-    if not finite(world) or not v or issecretvalue and issecretvalue(v) then return end
+    local reader=C_Map.GetWorldPosFromMapPos
+    if type(reader)~="function" then return end
+    local ok,world,v=pcall(reader,point.map,CreateVector2D(point.x,point.y))
+    if not ok or issecretvalue and (issecretvalue(world) or issecretvalue(v)) then return end
+    if world==nil and v==nil then return nil,nil,nil,true end
+    if not finite(world) or not v then return end
     local x,y=call(v.GetXY,v)
     if finite(x) and finite(y) then return world,x,y end
 end
@@ -184,8 +188,26 @@ end
 local zephrasLead={}
 function AT.IsFactionWalkSegmentSafe(from,to,minimapLead)
     if not(AT.NQTDB and AT.NQTDB.FactionSettlementHazards) then return true end
-    local w,x,y=project(from)
-    local v,X,Y=project(to)
+    local maps=C_Map
+    local reader=maps and maps.GetWorldPosFromMapPos
+    local origin=from and rawequal(from,to) and not minimapLead
+    local map,px,py=origin and from.map,origin and from.x,origin and from.y
+    local w,x,y,firstGap=project(from)
+    local v,X,Y,lastGap=project(to)
+    -- The walking origin is a point check. If just one native projection
+    -- returned nothing, require two matching positive reads of that same
+    -- point before running the settlement test. Never extend a segment.
+    if origin and (firstGap and v or lastGap and w) then
+        local function sameOrigin()
+            return maps and rawequal(maps,C_Map) and rawequal(reader,maps.GetWorldPosFromMapPos)
+                and finite(map) and finite(px) and finite(py)
+                and finite(from.map) and from.map==map and finite(from.x) and from.x==px
+                and finite(from.y) and from.y==py
+        end
+        if not sameOrigin() then return false end
+        if firstGap then w,x,y=project(from) else v,X,Y=project(to) end
+        if not sameOrigin() or w~=v or x~=X or y~=Y or x==0 and y==0 then return false end
+    end
     if not w or w~=v then return false end
     local h=factionHazards(w)
     if h and intersects(h.rows,x,y,X,Y) then return false end

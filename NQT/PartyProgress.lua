@@ -2091,7 +2091,7 @@ do
     local function publishWatch(qid,state,guard)
         if guard() and not prior[qid] and not departed[qid] and not accepting[qid] and eq(call(Q.IsOnQuest,qid),true) and guard() and not prior[qid] and not departed[qid] and not accepting[qid] then prior[qid]=state end
     end
-    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume)
+    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume,logProgress)
         if not partyChat() then pause();return false end
         if not id(qid) or departed[qid] or guard and (prior[qid] or accepting[qid]) then return end
         local quiet=accepting[qid]
@@ -2260,7 +2260,31 @@ do
                     rows[i]={kind=kind,total=total,completed=complete,label=label,observedCount=count}
                 elseif previous.completed==nil then
                     previous.completed=complete;previous.label=label or previous.label
+                elseif previous.quietAt and (scopeWake or logProgress or complete~=true) then
+                    -- The silent acceptance scan saw credit before the native
+                    -- progress wake. Consume its hint once. Only a fresh exact
+                    -- held completion in the same short confirmation window
+                    -- and audience can now announce that objective.
+                    local at=previous.quietAt
+                    previous.quietAt=nil
+                    local now=call(GetTime)
+                    if (scopeWake or logProgress) and allow and not quiet and not state.completed and incomplete and not state.inertProof
+                        and complete==true and count==total and eq(held,true)
+                        and number(now) and now>=at and now-at<=2 and type(rosterKey)=="string"
+                        and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat()
+                        and eq(call(Q.IsOnQuest,qid),true) and sameProof(sessionProof)
+                        and rows[i]==previous and prior[qid]==state and not departed[qid] and not accepting[qid] then
+                        finalTransition=true
+                        objectiveCompleteMessage(qid,state,kind,total,label,i)
+                    end
                 elseif complete==true and previous.completed==false then
+                    if not allow and quiet and not quiet.progress and not quiet.quietOnly
+                        and receipts and receipts[i]==previous and previous.heldSample and incomplete
+                        and total>0 and count==total and number(previous.observedCount)
+                        and previous.observedCount>=0 and previous.observedCount<total and acceptedCurrent(quiet) then
+                        local at=call(GetTime)
+                        if number(at) then previous.quietAt=at end
+                    end
                     previous.completed=true;previous.inert=nil
                     if (allow and not state.completed) or (rowWake and receipts and receipts[i]==previous
                         and accepting[qid]==quiet and prior[qid]==state and not departed[qid]) then
@@ -2405,7 +2429,7 @@ do
         if watchReading==ticket then watchReading=nil end
         if complete and current() then watchDirty=nil end
     end
-    local function activeQuestScan(allow)
+    local function activeQuestScan(allow,logProgress)
         if not Q then return end
         if not partyChat() then pause();return end
         local count=call(Q.GetNumQuestLogEntries)
@@ -2416,7 +2440,7 @@ do
             local qid=field(row,"questID")
             if field(row,"isHeader")==false and id(qid) then
                 seen[qid]=true
-                if observe(qid,allow,cleanChatText(field(row,"title")))==false then return end
+                if observe(qid,allow,cleanChatText(field(row,"title")),nil,nil,nil,nil,logProgress)==false then return end
             end
         end
         discoverWatched(seen)
@@ -2429,7 +2453,7 @@ do
                 if not partyChat() then pause();return end
                 local held=call(Q.IsOnQuest,qid)
                 if eq(held,true) then
-                    if observe(qid,allow)==false then return end
+                    if observe(qid,allow,nil,nil,nil,nil,nil,logProgress)==false then return end
                 elseif not departed[qid] then
                     -- A full log publication may precede QUEST_REMOVED.
                     -- Withdraw this quest's pending rows only on an explicit
@@ -2855,7 +2879,7 @@ do
         ticket.logWake=logWake
         if event=="QUEST_LOG_CRITERIA_UPDATE" then ticket.criteria={[a]=true};ticket.criteriaCount=1 end
         local function scan()
-            if not ticket.criteria then activeQuestScan(true);return end
+            if not ticket.criteria then activeQuestScan(true,ticket.logWake);return end
             for qid in pairs(ticket.criteria) do
                 if observe(qid,true,nil,true)==false then return end
             end
