@@ -5,230 +5,114 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2438
-+## Version: 1.5.2439
+-## Version: 1.5.2439
++## Version: 1.5.2440
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -2318,6 +2318,14 @@
-         ink.idleStage=ink.staged
-         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
-         return true
-+    end
-+    -- A successful Show is not proof of visible body art. Check staged
-+    -- bodies after the last potentially reentrant validation, before retirement.
-+    for i=1,#ink.staged do
-+        local body=ink.staged[i]
-+        local alpha=call(body.GetAlpha,body)
-+        if not finite(alpha) or alpha<=0 or ink.plan~=plan or ink.retiring
-+            or ink.visibleHost and call(body.IsVisible,body)~=true then return false end
-     end
-     for i=1,lines.used or 0 do
-         local r=lines[i]
-@@ -4786,6 +4794,10 @@
-             if not (ordinary(ready) and ready==false and ordinary(complete) and complete==false) then return watchedSwitch.diag.reject("atomic-objective-ready") end
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -1341,6 +1341,16 @@
          end
-         local permitDual=d.blankXY~=nil and t.markerReceipt~=nil and not scopeWaypoint
-+        if (blankPosition or d.blankXY) and t.markerReceipt
-+            and call(watchedSwitch.ink.objectiveRows,t.log,q,t.markerReceipt.rows)~=t.markerReceipt.rows then
-+            return watchedSwitch.diag.reject("atomic-xy-objectives-changed")
+         if not number(home) or not number(instance) or home==instance then return end
+         local h,i=call(IsInGroup,home),call(IsInGroup,instance)
++        -- With a smaller home party inside a larger instance group, the
++        -- active party tokens cannot attest to the home audience. Require
++        -- exact per-GUID instance membership in rosterIdentity as well.
++        if eq(h,true) and eq(i,true) and eq(call(IsInRaid,home),false)
++            and eq(call(IsInRaid,instance),false) then
++            local n,a,b=call(GetNumSubgroupMembers),call(GetNumSubgroupMembers,home),call(GetNumSubgroupMembers,instance)
++            if id(n) and id(a) and id(b) and a<n and n==b and n<=4 then
++                return "INSTANCE_CHAT",instance,true
++            end
 +        end
-         local marker=watchedSwitch.ink.markerCurrent(t,goal,d.markerGap~=nil and t.markerReceipt==d.markerGap or permitDual)
-         if marker=="gap" and permitDual then
-             d.markerGap=t.markerReceipt
-@@ -4839,21 +4851,22 @@
-         and (d.atomicPending or d.path and d.path~=path)
-         and type(t.replacementInk)=="function" and call(t.replacementInk,d.origin,goal)==true
-     local dual,dualOwner
--    if not published and not replacement and d.dualGap==true and cleanBlank
--        and d.blankXY==t.xyAt and retainedXY and not scopeWaypoint
--        and d.markerGap~=nil and d.markerGap==t.markerReceipt then
-+    local confirmedMarker=d.committedDry and not chartGap and cleanBlank and not d.markerGap
-+        and t.markerReceipt and not scopeWaypoint and watchedSwitch.ink.markerCurrent(t,goal,false)=="current"
-+    if not published and not replacement and cleanBlank and retainedXY and not scopeWaypoint
-+        and (confirmedMarker or d.dualGap==true and d.markerGap~=nil and d.markerGap==t.markerReceipt) then
-         dual,dualOwner=call(AT.CheckRetainedDualGapInk,path,t.quest,d.origin,goal,function()
-             -- Both original prior-positive receipts are fixed. A restored or
-             -- changed native reader requires normal reconciliation.
-             local at=call(GetTime)
-             local receipt=t.markerReceipt
-             return finite(at) and finite(t.xyAt) and at>=t.xyAt
--                and receipt==d.markerGap and finite(receipt.at) and at>=receipt.at
-+                and (confirmedMarker or receipt==d.markerGap) and finite(receipt.at) and at>=receipt.at
-                 and rawequal(t.log.GetQuestObjectives,receipt.reader)
-                 and rawequal(t.log.ReadyForTurnIn,receipt.ready)
-                 and rawequal(t.log.IsComplete,receipt.complete)
-                 and call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows
--        end,d.ownerGap and function()return watchedSwitch.ink.ownerLeaseCurrent(t,d)end or nil,t.displayLease)
-+        end,d.ownerGap and function()return watchedSwitch.ink.ownerLeaseCurrent(t,d)end or nil,t.displayLease,confirmedMarker)
-         dual=ordinary(dual) and dual==true and ordinary(dualOwner) and type(dualOwner)=="function"
+         if eq(h,true) and (eq(i,false) or eq(i,true)) and eq(call(IsInRaid,home),false) then return "PARTY",home,i==true end
+         if eq(h,false) and eq(i,true) and eq(call(IsInRaid,instance),false) then return "INSTANCE_CHAT",instance end
      end
-     local chartInk,chartOwner
-@@ -4983,7 +4996,8 @@
-                             and x2==x and y2==y and z2==z and w2==w
-                             and finite(q2) and q2==q and ordinary(s2) and s2==source
-                             and finite(at) and at>=t.xyAt
--                            and receipt==d.markerGap and call(watchedSwitch.ink.markerCurrent,t,goal,true)=="gap"
-+                    and (confirmedMarker or receipt==d.markerGap)
-+                    and call(watchedSwitch.ink.markerCurrent,t,goal,true)==(confirmedMarker and "current" or "gap")
-                             and finite(chart) and chart==p.map and ordinary(has) and has==false
-                             and AT.char==t.character and AT.db==t.settings and C_Map==t.maps and C_QuestLog==t.log
-                         if not valid or call(dualOwner)~=true then return watchedSwitch.diag.reject("atomic-marker-late") end
-@@ -5411,7 +5425,16 @@
-         and frame and call(frame.IsShown,frame)==true and (lines.used or 0)>0 then
-         if not t.committedProjectionCache then t.committedProjectionCache={} end
-         ink.committed=p
--    else ink.committed=nil end
-+    else
-+        -- A transient UV gap may paint a verified same-path sample that
-+        -- cannot itself issue a new lease. Never erase the previous lease
-+        -- just because that sample succeeded. Reprove it against live data.
-+        local prior=ink.committed
-+        if not (prior and prior.snapshot.path==path and prior.snapshot.quest==p.snapshot.quest
-+            and p.status=="routed" and call(AT.IsCommittedWalkPaintCurrent,path)==true) then
-+            ink.committed=nil
+@@ -1414,6 +1424,14 @@
+     local function objectiveLabel(row)
+         local label=cleanChatText(field(row,"text"))
+         if label then
++            -- Localized objectives can have a suffix after the live count.
++            -- Remove an interior ratio only when the native row agrees.
++            local n,total=field(row,"numFulfilled"),field(row,"numRequired")
++            if number(n) and number(total) and label:find("%D%d+%s*/%s*%d+%s+%S") then
++                label=label:gsub("(%d+)%s*/%s*(%d+)",function(a,b)
++                    if tonumber(a)==n and tonumber(b)==total then return " " end
++                end,1):gsub("%s+"," "):gsub("^ ",""):gsub(" $","")
++            end
+             label=label:gsub("^%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*[:%-]?%s*","")
+                 :gsub("%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*$",""):gsub("[%s:]+$","")
+         end
+@@ -1734,6 +1752,33 @@
+         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
+         announceCompletion(qid,state,clip(label,138).." (complete)")
+     end
++    -- Ready and objective credit can arrive in the same scan. Include
++    -- every proven last-row transition, folding Ready into the last notice.
++    local function announceFinal(qid,state,held)
++        local rows=eq(held,true) and next(state.rows) and call(Q.GetQuestObjectives,qid)
++        if prior[qid]~=state or departed[qid] or not active then return end
++        local last
++        if is(rows,"table") and not state.inertProof and eq(call(Q.IsOnQuest,qid),true)
++            and prior[qid]==state and not departed[qid] then
++            for i=1,math.min(#rows,32) do
++                local old,row=state.rows[i],field(rows,i)
++                local count=field(row,"numFulfilled")
++                if old and old.completed==false and old.label and not old.inert
++                    and old.kind==field(row,"type") and old.total==field(row,"numRequired")
++                    and number(count) and count%1==0 and count>=old.total
++                    and field(row,"finished")==true and old.label==objectiveLabel(row) then
++                    if last then objectiveCompleteMessage(qid,state,last.kind,last.total,last.label) end
++                    last=old
++                end
++            end
 +        end
++        local detail="Quest complete!"
++        if last then
++            local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
++            detail=clip(last.label..amount,125).." - "..detail
++        end
++        announceCompletion(qid,state,detail,true)
 +    end
- end
- 
- function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
-@@ -5493,10 +5516,31 @@
-     -- A proved dry chart gap is display-only. Forward the committed trim
-     -- for this draw alone, without publishing a target or distance.
-     if WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
--        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=geometryCurrent}
-+        -- The map may paint after another movement sample. Validate the
-+        -- committed chain against *current* body, chart and native marker,
-+        -- without requiring the body to be frozen at the minimap sample.
-+        local function worldCurrent()
-+            if ink.committed~=p or p.atomicInk~=t or scopeQuest~=quest or selectionSource~=t.source then return false end
-+            local ok,id,kind=pcall(t.nav)
-+            if not ok or not ordinary(id) or not ordinary(kind) then return false end
-+            local now=ink.blankChartData(p,quest,id==nil and kind==nil,true)
-+            return now~=nil and ink.current(p,now,false) and ink.committed==p and p.atomicInk==t
-+        end
-+        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=worldCurrent}
-         return true,watchedSwitch.displayGap
-     end
-     return true
-+end
-+
-+-- Narrow read-only witness for an ordinary movement sample during a
-+-- world stroke handoff. No route creation, publication or owner change.
-+function AT.IsCommittedWalkPaintCurrent(path)
-+    local ink=watchedSwitch.ink
-+    local p=ink.committed
-+    if not (p and p.snapshot.path==path and p.atomicInk and not ink.retiring and not ink.plan) then return false end
-+    local ok,q,kind=pcall(p.atomicInk.nav)
-+    if not ok or not ordinary(q) or not ordinary(kind) then return false end
-+    return ink.dryCommittedPaint(p,p.snapshot.quest,true,q==nil and kind==nil)==true
- end
- 
- function watchedSwitch.ink.nativeGap(d,quest)
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -4212,11 +4212,11 @@
-     return clean(nav) and nav==saved.nav and safe(lease,path,quest,from,goal)==saved
- end
- 
---- Retain only a currently published ordinary local dry path when both
---- stock XY and its exact native objective marker briefly return clean nil.
-+-- Retain the same local dry path when player UV is missing and the
-+-- native marker is either cleanly missing or positively unchanged.
- -- The renderer must retain unrenewed prior-positive receipts for both;
- -- this read-only check never authorizes a new solve or movement.
--function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof,ownerLease,displayLease)
-+function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof,ownerLease,displayLease,confirmedMarker)
-     local saved,epoch,generation=displayPublication(path,quest,from,goal,displayLease),nativePinPlacementRevision,warmNativeGeneration
-     local maps,log=C_Map,C_QuestLog
-     local owner,settings=AT.char,AT.db
-@@ -4258,8 +4258,17 @@
-         local a,pos=pcall(position,from.map,"player")
-         local b,M,X,Y=pcall(nextMarker,quest)
-         local c,U,V=pcall(scoped,quest,goal.map)
--        return a and b and c and clean(pos) and pos==nil and clean(M) and clean(X) and clean(Y)
--            and clean(U) and clean(V) and M==nil and X==nil and Y==nil and U==nil and V==nil
-+        local same
-+        if confirmedMarker then
-+            -- The body still resolves against the retained provider even when
-+            -- player UV is cold and the native objective marker is current.
-+            local marker=safe(AT.ClassifyRouteObjectiveMarker,goal.map,goal.x,goal.y,b,M,X,Y,c,U,V)
-+            same=clean(marker) and marker=="current"
-+        else
-+            same=b and c and clean(M) and clean(X) and clean(Y) and clean(U) and clean(V)
-+                and M==nil and X==nil and Y==nil and U==nil and V==nil
-+        end
-+        return a and clean(pos) and pos==nil and same
-             and rawequal(C_Map,maps) and rawequal(C_QuestLog,log)
-             and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetPlayerMapPosition,position)
-             and rawequal(maps.HasUserWaypoint,has) and rawequal(log.GetNextWaypoint,nextMarker)
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -614,10 +614,12 @@
-     local x,y,z,w=call(UnitPosition,"player")
-     lines.guard={x,y,z,w,UnitPosition,C_Map,AT.CheckPublishedDryWalk,AT.GetBundledWalkingAPI}
- end
--function stockChartInk.sameBody(g)
-+function stockChartInk.sameBody(g,path)
-     local x,y,z,w=call(UnitPosition,"player")
-     return finite(x) and finite(y) and finite(z) and finite(w)
--        and x==g[1] and y==g[2] and z==g[3] and w==g[4]
-+        and finite(g[1]) and finite(g[2]) and finite(g[3]) and finite(g[4]) and w==g[4]
-+        and (x==g[1] and y==g[2] and z==g[3] or (x~=g[1] or y~=g[2])
-+            and (x-g[1])^2+(y-g[2])^2<=3.5^2 and call(AT.IsCommittedWalkPaintCurrent,path)==true)
-         and UnitPosition==g[5] and C_Map==g[6] and AT.CheckPublishedDryWalk==g[7]
-         and AT.GetBundledWalkingAPI==g[8]
- end
-@@ -5215,16 +5217,28 @@
-             local r=lines[i]
-             if not r.nqtShown then
-                 r.nqtShown=true -- include both parts in error cleanup
--                if not stockChartInk.reveal(r.autoTrackGlow) or not stockChartInk.reveal(r) then
-+                local shown=stockChartInk.reveal(r.autoTrackGlow) and stockChartInk.reveal(r)
-+                local alpha=shown and call(r.GetAlpha,r)
-+                if not shown or not finite(alpha) or alpha<=0 then
-                     -- A refused reveal is not a commit. The prior first stroke is
-                     -- valid only on the same chart, scale, path and end vertex.
-                     local slot=i==1 and lines.trimSlot
-                     local previous=slot and lines[slot]
-+                    local basis=stitch and points and points.stitchedBasis
-+                    local sameView=not stitch and not lines.stitchedView
-+                    if basis and basis==lines.stitchedView and basis.api==stitch
-+                        and basis.project==stitch.CanvasFromWorldPos and finite(basis.zoom)
-+                        and call(stitch.Showing)=="stitched" and call(stitch.IsStitched)==true then
-+                        local u,v,z=call(stitch.GetView)
-+                        sameView=finite(u) and finite(v) and finite(z) and u==basis.u and v==basis.v and z==basis.zoom
-+                    end
-+                    local priorAlpha=previous and call(previous.GetAlpha,previous)
-                     if not (previous and slot>used and previous.nqtShown and lines.walkPath==snapshot.path
-                         and previous.nqtEndX==r.nqtEndX and previous.nqtEndY==r.nqtEndY
-                         and lines.chart==id and lines.mapHost==map and lines.canvasHost==canvas
-                         and lines.artID==stockArt and lines.chartW==w and lines.chartH==h
--                        and not (pad or stitch or m or ownCanvas or lines.revoked)
-+                        and not (pad or m or ownCanvas or lines.revoked) and sameView
-+                        and finite(priorAlpha) and priorAlpha>0
-                         and call(previous.IsVisible,previous)==true) then
-                         suspendWorldProjection("world stroke unavailable")
-                         return
-@@ -5479,7 +5493,7 @@
+     -- Native Ready can settle after the last visible objective is already
+     -- finished. A whole-quest wake needs every ordinary current objective
+     -- and the same earlier observed row identity, not full counts alone.
+@@ -1826,7 +1871,7 @@
+                 local newComplete=state.readyKnown==false
+                 state.completed,state.readyKnown=true,true
+                 finish()
+-                if newComplete then announceCompletion(qid,state,"Quest complete!",true);sendNext() end
++                if newComplete then announceFinal(qid,state,true);sendNext() end
                  return
              end
+             local list=call(Q.GetQuestObjectives,qid)
+@@ -1966,7 +2011,7 @@
+                 quiet.baselineProof=proof
+             end
          end
--        if lines.guard and not stockChartInk.sameBody(lines.guard) then
-+        if lines.guard and not stockChartInk.sameBody(lines.guard,snapshot.path) then
-             suspendWorldProjection("walking position changed during stroke handoff")
-             return
-         end
-@@ -5493,6 +5507,7 @@
-     end
-     if lines.revoked then suspendWorldProjection("world route withdrawn during paint");return end
-     lines.walkPath=walk and snapshot.path or nil
-+    lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
-     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
-     local mute=quest==5863 and kind=="selected" and walk and not (pad or m or stitch or ownCanvas)
-         and call(AT.IsDunemaulDisplayMuted,snapshot.path)==true or false
+-        if allow and newComplete then announceCompletion(qid,state,"Quest complete!",true) end
++        if allow and newComplete then announceFinal(qid,state,held) end
+         if state.completed then if guard then publishWatch(qid,state,guard) end;return end
+         if guard and not guard() then return end
+         local list=call(Q.GetQuestObjectives,qid)
+@@ -2025,7 +2070,17 @@
+                         objectiveCompleteMessage(qid,state,kind,total,label)
+                     end
+                 elseif previous.completed==false then
+-                    if count<total then previous.retryUsed=nil end
++                    if count<total then
++                        previous.retryUsed=nil
++                        -- A full log update may be the only wake on an
++                        -- untracked quest. Only an actual advance on the
++                        -- same readable unfinished row earns a bounded retry.
++                        if not scopeWake and allow and complete==false and eq(held,true)
++                            and number(previous.observedCount) and count>previous.observedCount
++                            and not state.inertProof and prior[qid]==state and sameProof(sessionProof) then
++                            retryObjective(qid,state,i,previous,label,count)
++                        end
++                    end
+                     if allow and total>0 and count>=total and label and previous.label==label then
+                         -- A full ordinary counter is only a bounded wake,
+                         -- never the native completion credit itself.
