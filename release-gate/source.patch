@@ -1,3 +1,29 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -2284,7 +2284,21 @@
+         cursorIDAttempts,cursorIDRetryAt=0,0;probeRetryAt=nil
+     end
+     hide()
+-    if not enabled() then world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil;syncUpdate(false,reset==true);restore();return end
++    if not enabled() then
++        -- Toggling the option does not replay native ADD. Keep only bounded
++        -- tokens from positive object events, never a host, GUID or permission.
++        -- Reuse the world-entry proof on enable. REMOVED and LEAVING_WORLD
++        -- still retire these hints while the update script is stopped.
++        for token,hint in pairs(world.units) do
++            if not world.unitsOverflow and (hint==true or hint==arrivalHint) then
++                world.units[token]=arrivalHint
++            else
++                forgetUnit(token)
++            end
++        end
++        world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
++        syncUpdate(false,reset==true);restore();return
++    end
+     syncUpdate(true,reset==true)
+     if lueurConflict() then
+         -- Use only the native host already exposed. No foreign effect
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,130 +31,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2464
-+## Version: 1.5.2465
+-## Version: 1.5.2465
++## Version: 1.5.2466
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -1949,7 +1949,9 @@
-         else
-             previous.retryUsed=true
-             if early~=nil then previous.earlyWakeCount=early end
--            local late=early==nil and ticket.attempt==2 and not ticket.slots[index]
-+            local priorSlot=ticket.slots[index]
-+            local late=early==nil and ticket.attempt==2 and (not priorSlot
-+                or priorSlot.early and priorSlot.row==previous and priorSlot.label==label)
-             ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early,late=late}
-         end
-         if ticket.attempt~=0 then return end
-@@ -2286,6 +2288,18 @@
-                         -- never the native completion credit itself.
-                         local readOK,value=pcall(function()return row.finished end)
-                         if readOK and ordinary(value) and (value==false or value==nil) then
-+                            -- A partial counter can spend its confirmation before
-+                            -- this same row reaches the total. Only that positive
-+                            -- advance earns a full-counter check. The observed
-+                            -- count below prevents repeat wakes at the total.
-+                            if (scopeWake or not requireHeld) and value==false and count==total
-+                                and eq(held,true) and previous.heldSample
-+                                and number(previous.observedCount) and previous.observedCount>=0
-+                                and previous.observedCount<total and previous.earlyWakeCount==previous.observedCount
-+                                and not state.inertProof and not quiet and prior[qid]==state
-+                                and sameProof(sessionProof) then
-+                                previous.retryUsed=nil
-+                            end
-                             retryObjective(qid,state,i,previous,label)
-                         end
-                     end
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -412,9 +412,9 @@
-     return sharedPin.check(current,true)==true
- end
- 
--local function nativeForRouting(proveEmpty)
-+local function nativeForRouting(proveEmpty,paintPoint)
-     local expectedMaps,expectedGet,expectedHas
--    if proveEmpty then
-+    if proveEmpty or paintPoint then
-         expectedMaps=C_Map
-         if clean(expectedMaps) and expectedMaps then
-             expectedGet,expectedHas=expectedMaps.GetUserWaypoint,expectedMaps.HasUserWaypoint
-@@ -428,6 +428,8 @@
-     if placement then nativePlacementReading=placement end
-     local event=nativeEventGuard
-     local beforeEpoch=nativePinPlacementRevision
-+    local paintOwner=paintPoint and nativeRoutingOwner
-+    local paintDB=paintPoint and AT.db
-     local eventMaps,eventGet,eventHas,eventGuid
-     if event then
-         eventMaps=C_Map
-@@ -435,6 +437,31 @@
-         eventGuid=UnitGUID
-     end
-     local pin,chart,getterFault,definiteNil=rawNativeWaypoint()
-+    -- Only the world painter revalidating an already selected native point
-+    -- may confirm a single ordinary empty read. Never supply cached coordinates.
-+    if paintOwner and definiteNil and not getterFault and not event and not placement and not reading
-+        and not nativePendingOwner and not explicit71427.held and not nativeBudgetOwner
-+        and clean(expectedHas) and type(expectedHas)=="function" and clean(expectedGet) and type(expectedGet)=="function"
-+        and rawequal(paintOwner.maps,expectedMaps) and rawequal(paintOwner.get,expectedGet)
-+        and rawequal(paintOwner.has,expectedHas) and rawequal(paintOwner.owner,AT.char) then
-+        local function stable()
-+            return beforeEpoch==nativePinPlacementRevision and not nativeEventGuard and not nativePlacementPending
-+                and rawequal(nativeRoutingOwner,paintOwner) and rawequal(paintOwner.owner,AT.char)
-+                and rawequal(AT.db,paintDB) and paintDB and paintDB.enabled~=false and paintDB.showQuestRoute~=false
-+                and rawequal(C_Map,expectedMaps) and rawequal(expectedMaps.GetUserWaypoint,expectedGet)
-+                and rawequal(expectedMaps.HasUserWaypoint,expectedHas)
-+        end
-+        local function placed()
-+            if not stable() then return false end
-+            local value=safe(expectedHas)
-+            return clean(value) and value==true and stable()
-+        end
-+        if not placed() then return nil,nil,true,true end
-+        local fresh=rawNativeWaypoint()
-+        if not fresh or fresh.map~=paintPoint.map or fresh.x~=paintPoint.x or fresh.y~=paintPoint.y
-+            or not placed() then return nil,nil,true,true end
-+        pin,definiteNil=fresh,nil
-+    end
-     local explicit=explicit71427.held
-     if explicit and not explicit.exact(pin) then explicit71427.stop() end
-     local maps=C_Map
-@@ -1092,8 +1119,9 @@
-     return child
- end
- 
--function AT.GetSelectedUserWaypoint(zeppelinArrival)
--    local pin,chart,present,held=nativeForRouting()
-+function AT.GetSelectedUserWaypoint(zeppelinArrival,paintPoint)
-+    if not (clean(paintPoint) and type(paintPoint)=="table" and goodPlace(paintPoint)) then paintPoint=nil end
-+    local pin,chart,present,held=nativeForRouting(nil,paintPoint)
-     if held then return end
-     -- Placement owns priority even while its coordinates cannot be read.
-     -- Do not substitute an older service or OpenMap target for a new pin.
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -4535,7 +4535,7 @@
-         -- move between the walking update and world painting; require the
-         -- same resolved destination before reusing its geometry.
-         local selected=snapshot.selected
--        local current,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
-+        local current,openOwner,rawChart=call(AT.GetSelectedUserWaypoint,nil,not pad and not layered and selected or nil)
-         local match=layered and call(AT.IsCavePathCurrent,snapshot.path) or stockChartInk.pinMatch(snapshot,openOwner,rawChart)
-         if pad and match==true and clean(current) and type(current)=="table"
-             and call(AT.IsActiveTownServiceWaypoint,current)==true then
-@@ -5637,7 +5637,7 @@
-     end
-     if walk and (lines.revealed or lines.leading or lines.zoomPending) then
-         if directStockPin then
--            local p,o,raw=call(AT.GetSelectedUserWaypoint)
-+            local p,o,raw=call(AT.GetSelectedUserWaypoint,nil,not layered and directStockPin or nil)
-             if not (clean(o) and o==nil and finite(raw) and raw==directStockPin.map
-                 and sameTravelPoint(p,snapshot.selected)
-                 and (layered and call(AT.IsCavePathCurrent,snapshot.path)==true
