@@ -1,9 +1,9 @@
 ## Routing
-- Maintain both existing route lines during a local outdoor subzone replan when native child and parent position projections and current ownership agree.
-- Retain compatible committed geometry until the replacement is ready; never present unproved distance or preserve a withdrawn destination.
+- Preserve both committed route lines when the player leaves an outdoor subzone during recalculation while the displayed chart remains the same.
+- Require compatible native ancestry, current body, destination and terrain proof before retaining geometry. Never substitute unverifiable geometry or stale walking distance.
 
-## Quest objective announcements
-- Recover a pending player quest-log scan interrupted by temporary chat restrictions, using only previously confirmed quest candidates and fresh ordinary permission, group and held-objective proof.
-- No protected chat bypass, extra polling, or resend attempts.
+## Gatherer
+- Recover valid returned gatherable markers when the pooled nameplate receives its ordinary GUID after the ADD event.
+- Use only exact same-host and positively comparable identity evidence; no artwork before the full current GUID receipt and no new native settings writes.
 
-Offline validation only; real in-game visibility and chat delivery still require client confirmation.
+Offline validation only; actual in-game marker visibility and route continuity are not yet verified. A change of displayed world-map chart requires new compatible geometry.
