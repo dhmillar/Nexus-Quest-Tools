@@ -1,3 +1,84 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1692,7 +1692,8 @@
+     local yes,a,screenOnly=host(r.plate)
+     if not yes or screenOnly~=r.screenOnly or a==0 and (r.combat or not r.direct or r.alias~=SOFT or read(UnitIsInInteractRange,r.alias)~=true) then return false end
+     if screenOnly then
+-        local unit=r.nativeToken or not r.direct and r.unit
++        local unit=r.nativeToken or r.eventToken or not r.direct and r.unit
++        if r.eventToken and (world.unitsOverflow or r.unitEpoch~=world.unitEpoch or not world.units[r.eventToken]) then return false end
+         if r.alias~=SOFT or not unit or not r.guid or not r.screen or r.coldAlias
+             or not r.direct and r.unit~=unit or not pendingReadable(unit)
+             or read(UnitIsGameObject,unit)~=true or read(UnitGUID,unit)~=r.guid
+@@ -1726,14 +1727,38 @@
+ end
+ local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias,addHint)
+     local retired=world.retired
+-    if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then return end
+     local combat=read(InCombatLockdown);if type(combat)~="boolean" then return end
+     local yes,a,screenOnly=host(p)
+     if not yes or a==0 and (combat or not direct or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
+     local token,tokenOK=nativeTokenOf(p)
+     if not tokenOK or not exactToken(api,get,p,alias,g,token) or not nativeCenter(p,combat or screenOnly) then return end
+     local r={api=api,get=get,alias=alias,unit=u,plate=p,addHint=addHint,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias,screenOnly=screenOnly,screen=screenOnly}
+-    if current(r,true) then return r end
++    -- A public direct soft mapping can precede the plate mixin's GetUnit.
++    -- Only join a single current ADD for that exact host. No plate mutation.
++    if screenOnly and direct and not token and alias==SOFT and g and not world.unitsOverflow then
++        local epoch=world.unitEpoch
++        for candidate,hint in pairs(world.units) do
++            if (hint==true or hint=="" or hint==g) and inquiry(api,get,candidate)==p then
++                if r.eventToken then return end
++                r.eventToken=candidate
++            end
++        end
++        if epoch~=world.unitEpoch then return end
++    end
++    if not current(r,true) then return end
++    if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then
++        -- REMOVED stays authoritative unless a fresh ADD for this token
++        -- matured after the event. Require current, independent evidence.
++        local t=retired.token
++        local hint=world.units[t]
++        if not g or alias~=SOFT or not (hint=="" or hint==g) or world.unitsOverflow
++            or (token or r.eventToken or not direct and u)~=t or not pendingReadable(t)
++            or read(UnitIsGameObject,t)~=true or read(UnitGUID,t)~=g
++            or read(UnitIsUnit,SOFT,t)~=true or inquiry(api,get,t)~=p
++            or world.retired~=retired or r.unitEpoch~=world.unitEpoch or r.serial~=world.serial then return end
++        world.retired=nil
++    end
++    return r
+ end
+ local function resolve()
+     local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
+@@ -1754,8 +1779,6 @@
+     if not pOK then return nil,"native-host-unreadable" end
+     if p then
+         if coldAlias then return nil,"native-alias-object-pending" end
+-        local retired=world.retired
+-        if retired and retired.plate==p and (retired.guid==nil or g==retired.guid) then return nil,"native-host-retired" end
+         local r=newReceipt(api,get,alias,alias,p,g,name,true)
+         if r then if alias==SOFT then world.direct={guid=g,focusEpoch=world.focusEpoch,direct=true} end;return r end
+         return nil,"native-host-unavailable"
+@@ -2175,7 +2198,7 @@
+                 -- native mutation and no guessed new identity.
+                 forgetUnit(unit)
+                 local r=world.receipt
+-                if r and (r.unit==unit or r.nativeToken==unit) then
++                if r and (r.unit==unit or r.nativeToken==unit or r.eventToken==unit) then
+                     if objectOK and object==false then world.retired={plate=r.plate,token=unit,guid=r.guid} end
+                     world.serial=world.serial+1;hide()
+                 elseif objectOK and object==false and world.waiting<16 then
+@@ -2191,7 +2214,7 @@
+             forgetUnit(unit)
+             local r=world.receipt
+             if r then
+-                local exact=r.unit==unit or r.nativeToken==unit
++                local exact=r.unit==unit or r.nativeToken==unit or r.eventToken==unit
+                 if not exact and r.nativeToken==nil then
+                     local removed,ok=inquiry(r.api,r.get,unit)
+                     exact=ok and removed==r.plate
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,221 +86,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2436
-+## Version: 1.5.2437
+-## Version: 1.5.2437
++## Version: 1.5.2438
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -5133,7 +5133,7 @@
-     local rotating=rotateEnabled()
-     if not ordinary(rotating) or type(rotating)~="boolean" then return end
-     local facing=0
--    if rotating then facing=call(GetPlayerFacing) end
-+    if rotating and not committed then facing=call(GetPlayerFacing) end
-     if not finite(facing) then return end
-     return {quest=quest,path=path,selected=old.selected,origin={map=p.map,x=u,y=v},w=width,h=height,
-         cosine=math.cos(facing),sine=math.sin(facing),rotating=rotating,minimapProjection=true,
-@@ -5251,16 +5251,24 @@
-             and rawequal(Minimap.GetHeight,t.headingHeight) and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)
-             and rawequal(C_CVar and C_CVar.GetCVarBool or GetCVarBool,t.rotationGetter)
-             and rawequal(C_Minimap and C_Minimap.IsRotateMinimapIgnored,t.rotationIgnored)) then return end
--        local w,h=call(t.headingWidth,t.host),call(t.headingHeight,t.host)
--        local yards=call(t.headingRadius)
-+        local a,w=pcall(t.headingWidth,t.host)
-+        local b,h=pcall(t.headingHeight,t.host)
-+        local c,yards=pcall(t.headingRadius)
-         local shape=GetMinimapShape==nil and "ROUND" or call(GetMinimapShape)
-         local rotating,uncertain=rotateEnabled()
--        if not (finite(w) and finite(h) and math.min(w,h)>=42 and finite(yards) and yards>0
-+        if not (a and b and c and ordinary(w) and ordinary(h) and ordinary(yards)
-+            and (w==nil or finite(w) and w>=0) and (h==nil or finite(h) and h>=0)
-+            and (yards==nil or finite(yards) and yards>0)
-             and ordinary(shape) and type(shape)=="string" and (shape=="ROUND" or shape=="SQUARE" or masks[shape])
-             and ordinary(rotating) and type(rotating)=="boolean" and not uncertain) then return end
--        local facing=0
--        if rotating then facing=call(t.facing) end
--        if not finite(facing) then return end
-+        local ok,facing=true,0
-+        if rotating then ok,facing=pcall(t.facing) end
-+        if not ok or not ordinary(facing) or facing~=nil and not finite(facing) then return end
-+        if not w or not h or w==0 or h==0 or not yards or not facing then
-+            -- No transform is licensed. Preserve only already committed artwork.
-+            return w or 0,h,yards,shape,rotating,facing,nil,nil,nil,nil,true
-+        end
-+        if math.min(w,h)<42 then return end
-         local radius=math.min(w,h)*.5
-         local scale=radius/yards
-         local mask=masks[shape]
-@@ -5298,8 +5306,9 @@
-     -- terrain path: project the old remaining geometry into a complete
-     -- fresh camera receipt before atomically replacing its pixels.
-     local function camera() return ink.readCommittedCamera(t) end
--    local W,H,R,shape,rotating,facing,scale,xlim,ylim,mask=camera()
-+    local W,H,R,shape,rotating,facing,scale,xlim,ylim,mask,gap=camera()
-     local function cameraCurrent()
-+        if gap then return true end
-         local a,b,c,d,e,f=camera()
-         return a==W and b==H and c==R and d==shape and e==rotating and f==facing
-     end
-@@ -5307,14 +5316,20 @@
-     if not (finite(W) and origin and origin.map==p.map and frac(origin.x,origin.y) and finite(seg) and finite(fraction)
-         and scope() and cameraCurrent()) then return false end
-     if checkOnly then return true end
--    local function current(commit)
-+    local function geometryCurrent(commit)
-         if not scope() then return false end
-         local a,b,c=call(t.layeredNearbyGap,commit,seg,fraction)
-         return a and a.map==origin.map and a.x==origin.x and a.y==origin.y and b==seg and c==fraction
--            and ink.committed==p and cameraCurrent()
-+            and ink.committed==p and scope()
-+    end
-+    local function current(commit)
-+        return geometryCurrent(commit) and cameraCurrent()
-     end
-     local last=p.layeredOwnerGapState
--    if not (last and last.x==origin.x and last.y==origin.y and last.seg==seg and last.fraction==fraction
-+    if gap then
-+        if not current(true) then return false end
-+        p.layeredOwnerGapState=nil
-+    elseif not (last and last.x==origin.x and last.y==origin.y and last.seg==seg and last.fraction==fraction
-         and last.W==W and last.H==H and last.R==R and last.shape==shape
-         and last.rotating==rotating and last.facing==facing) then
-         local w,h=routeMapSize(p.map)
-@@ -5343,10 +5358,8 @@
-     clearTurnCue()
-     watchedSwitch.frozenInk=true
-     mapRoute,travelDetail,routeStatus=nil,nil,p.status
--    local state=p.layeredOwnerGapState
--    if state and state.x==origin.x and state.y==origin.y and state.seg==seg and state.fraction==fraction
--        and WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
--        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=seg,fraction=fraction,metricWitness=current}
-+    if WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
-+        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=seg,fraction=fraction,metricWitness=geometryCurrent}
-     end
-     return true
- end
-@@ -5412,14 +5425,22 @@
-         and not (scopeGuide or scopeTurnIn or exteriorWake)) then return false end
-     local d=ink.blankChartData(p,quest,ownerOnly,true)
-     if not d then return false end
--    local W,H,R,shape,rotating,facing,scale,xlim,ylim,mask=ink.readCommittedCamera(t)
-+    local W,H,R,shape,rotating,facing,scale,xlim,ylim,mask,gap=ink.readCommittedCamera(t)
-     if not finite(W) then return false end
--    d.cosine,d.sine,d.rotating=math.cos(facing),math.sin(facing),rotating
-+    -- Nearest-segment distance is invariant under rotation. Use chart axes
-+    -- only for progress math during a camera gap. Never draw with this basis.
-+    d.cosine,d.sine,d.rotating=gap and 1 or math.cos(facing),gap and 0 or math.sin(facing),rotating
-+    -- World projection uses the proven player/owner/path, never the
-+    -- minimap camera. A rotation between surfaces isn't a floor conflict.
-+    local function geometryCurrent()
-+        return ink.current(p,d,false) and ink.committed==p and p.atomicInk==t
-+            and scopeQuest==quest and selectionSource==t.source
-+    end
-     local function valid()
--        if not ink.current(p,d,false) then return false end
-+        if not geometryCurrent() then return false end
-+        if gap then return true end
-         local w,h,r,m,rot,a=ink.readCommittedCamera(t)
--        return ink.committed==p and p.atomicInk==t and scopeQuest==quest and selectionSource==t.source
--            and w==W and h==H and r==R and m==shape and rot==rotating and a==facing
-+        return w==W and h==H and r==R and m==shape and rot==rotating and a==facing
-     end
-     if not valid() then return false end
-     if checkOnly then return true end
-@@ -5441,7 +5462,9 @@
-     end
-     if not best or best>3.5^2 then return false end
-     local last=p.committedDryState
--    if not (last and last.x==d.origin.x and last.y==d.origin.y and last.segment==segment and last.fraction==fraction
-+    if gap then
-+        p.committedDryState=nil
-+    elseif not (last and last.x==d.origin.x and last.y==d.origin.y and last.segment==segment and last.fraction==fraction
-         and last.W==W and last.H==H and last.R==R and last.shape==shape
-         and last.rotating==rotating and last.facing==facing) then
-         ink.begin()
-@@ -5451,10 +5474,9 @@
-         if ok then done,committed=pcall(ink.commit,count,valid) end
-         if not done or not committed then
-             if ink.retiring or not ink.abort() or not valid() then return false end
--            -- Route ownership alone cannot certify old pixels after a move or turn.
--            local origin=p.minimapOrigin or p.minimapData and p.minimapData.origin
--            if not origin or origin.map~=d.origin.map or origin.x~=d.origin.x or origin.y~=d.origin.y
--                or not heldMinimapProjectionMatches(p,true) then return false end
-+            -- The old bank is intact. Only the world view gets the fresh trim
-+            -- until a complete minimap replacement can be committed.
-+            p.committedDryState=nil
-         else
-             p.committedDryState={x=d.origin.x,y=d.origin.y,segment=segment,fraction=fraction,
-                 W=W,H=H,R=R,shape=shape,rotating=rotating,facing=facing}
-@@ -5470,11 +5492,8 @@
-     mapRoute,travelDetail,routeStatus=nil,nil,p.status
-     -- A proved dry chart gap is display-only. Forward the committed trim
-     -- for this draw alone, without publishing a target or distance.
--    local state=p.committedDryState
--    if state
--        and state.x==d.origin.x and state.y==d.origin.y and state.segment==segment and state.fraction==fraction
--        and WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
--        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=valid}
-+    if WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
-+        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=geometryCurrent}
-         return true,watchedSwitch.displayGap
-     end
-     return true
-@@ -5671,6 +5690,7 @@
-     -- Current native angle cannot produce a new geometry, and the exact
-     -- last-render pose/owner/projection receipt was rejected. Do not let
-     -- the older generic 1.25s projection hold resurrect these pixels.
-+    if ok and ordinary(angle) and angle==nil and watchedSwitch.ink.tryCommitted(scopeQuest) then return true end
-     local goal=p.snapshot and p.snapshot.selected
-     if ordinary(goal) and type(goal)=="table" and finite(goal.map) and frac(goal.x,goal.y) and p.atomicInk then watchedSwitch.latestHeadingRevoked={quest=p.snapshot.quest,source=p.atomicInk.source,map=goal.map,x=goal.x,y=goal.y} end
-     p.latestHeadingPose,p.headingFrozen,p.minimapAt=nil,nil,nil
-@@ -7150,6 +7170,7 @@
-     -- without an independently validated atomic visual transaction.
-     if (d.dualGap or d.blankChart or d.ownerGap) and not retain then
-         if oldPaint and painted==oldPaint and atomic.freezeLast(oldPaint,quest) then return end
-+        if atomic.tryCommitted(quest) then return end
-         painted,currentPath,mapRoute,travelDetail=nil,nil,nil,nil
-         routeStatus=steadyStatus("position",d.origin.map)
-         hide("gap-atomic-reproof-failed","unproved");return
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -4203,6 +4203,26 @@
-     end
-     return {host=host,project=projectPoint,current=current,localOnly=true,layered=true}
- end
-+-- A scroll-child resize can temporarily leave one dimension cold even
-+-- while its actual, scaled canvas rectangle is still fully available.
-+-- Never substitute the previous size, a guessed chart or a different host.
-+function stockChartInk.dimensions(host,path,id,map)
-+    local a,w=pcall(host.GetWidth,host)
-+    local b,h=pcall(host.GetHeight,host)
-+    if not (a and b and clean(w) and clean(h)) then return end
-+    if finite(w) and w>0 and finite(h) and h>0 then return w,h end
-+    if not (path and path.current71542Graph and path==lines.walkPath and host==canvas
-+        and host==lines.canvasHost and id==lines.chart and map==lines.mapHost
-+        and (w==nil or finite(w) and w>=0) and (h==nil or finite(h) and h>=0)
-+        and permitsMeasurement(host,"IsAnchoringSecret",false) and call(host.IsVisible,host)==true
-+        and call(map.GetCanvas,map)==host and map.ScrollContainer and measurable(map.ScrollContainer)
-+        and type(map.ScrollContainer.GetRect)=="function") then return end
-+    local x,y,r,s=call(host.GetRect,host)
-+    if finite(x) and finite(y) and finite(r) and finite(s) and r>0 and s>0
-+        and (not w or w==0 or w==r) and (not h or h==0 or h==s)
-+        and r==lines.chartW and s==lines.chartH then return r,s end
-+end
-+
- function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
-     stockTravelLegend=nil
-     stockChartInk.quest=nil
-@@ -4532,7 +4552,7 @@
-     local parent=pad and pad.host or m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
-     local sizeHost=m and m.canvas or parent
-     if not measurable(parent) or not measurable(sizeHost) then suspendWorldProjection("world-map canvas unavailable");return end
--    local w,h=call(sizeHost.GetWidth,sizeHost),call(sizeHost.GetHeight,sizeHost)
-+    local w,h=stockChartInk.dimensions(sizeHost,walk and not (pad or m or ownCanvas) and snapshot.path,id,map)
-     if not finite(w) or not finite(h) or w<1 or h<1 then suspendWorldProjection("world-map dimensions unavailable");return end
-     local changedSurface=parent~=canvas
-     if not setup(parent) then AT.HideWorldQuestRoute();return end
