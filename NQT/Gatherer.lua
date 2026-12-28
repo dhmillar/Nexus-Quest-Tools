@@ -506,7 +506,12 @@ function cvars.objectFeed()
     if type(getter)~="function" then return end
     if C_CVar and C_CVar.AreCVarsLoaded and read(C_CVar.AreCVarsLoaded)~=true then return end
     local wanted=cvars.objectOpted() and enabled() and inWorld and started
-        and cget("SoftTargetInteract")=="3"
+    if wanted then
+        local interact=cget("SoftTargetInteract")
+        -- A cold/refused read isn't an instruction to drop a verified lease.
+        if interact~="0" and interact~="1" and interact~="2" and interact~="3" then return end
+        wanted=interact=="3"
+    end
     if not wanted then
         if type(row)=="table" and row.original=="0" and row.applied=="1" then
             local current=cget(k)
@@ -535,18 +540,13 @@ function cvars.objectFeed()
     end
     local profile=AT.db
     local current=cget(k)
-    -- First migration is the new explicit object-feed preference. Retire
-    -- only this key's pre-feature legacy opt-out, once a real supported
-    -- ordinary feed is available. Every subsequent manual off remains
-    -- persistent; a disabled Gatherer or active/unknown Lueur never
-    -- consumes this migration or writes native CVars.
+    -- Initialize the feed option once without discarding an existing
+    -- native-off preference. Only an explicit Enable may release it.
     if profile.gathererObjectFeed==nil and (current=="0" or current=="1")
         and AT.db==profile and enabled() and inWorld and started
         and ordinary(C_CVar) and rawequal(C_CVar,provider)
         and ordinary(C_AddOns) and rawequal(C_AddOns,addons) then
         profile.gathererObjectFeed=true
-        local choices=profile.gathererNativePreferences
-        if type(choices)=="table" then choices[k]=nil end
         cvarNotes[k]=nil
     end
     if nativePreference(spec) then return end
@@ -1557,12 +1557,17 @@ end
 -- Lueur's direct target/Attach/Release model, with explicit safe receipts.
 local world={units={},waiting=0,count=0,serial=0,focusEpoch=0,unitEpoch=0,stage="idle",direct=false}
 local function host(p)
-    if not ownedObject(p) or method(p,"IsForbidden")~=false or not plateAccess(p,true)
-        or method(p,"IsProtected")~=false or method(p,"IsAnchoringSecret")~=false
-        or method(p,"IsAnchoringRestricted")~=false or method(p,"IsShown")~=true
-        or method(p,"IsVisible")~=true then return false end
+    if not ownedObject(p) or method(p,"IsForbidden")~=false or not plateAccess(p,true) then return false end
+    local ok,protected,explicit=pcall(function()return p:IsProtected() end)
+    if not ok or not ordinary(protected) or type(protected)~="boolean" or not ordinary(explicit)
+        or protected and (type(explicit)~="boolean" or not outOfCombat())
+        or not protected and explicit~=nil and explicit~=false
+        or method(p,"IsAnchoringSecret")~=false or method(p,"IsAnchoringRestricted")~=false
+        or method(p,"IsShown")~=true or method(p,"IsVisible")~=true then return false end
+    -- Protection is never permission to attach. Only use an exposed ordinary
+    -- centre out of combat, on a completely independent UIParent marker.
     local a=method(p,"GetEffectiveAlpha")
-    return type(a)=="number" and a>=0 and a<=1,a
+    return type(a)=="number" and a>=0 and a<=1 and (not protected or a>0),a,protected
 end
 local function inquiry(api,get,u)
     local ok,p=pcall(get,u,false)
@@ -1626,7 +1631,8 @@ local function nativeCenter(p,screen)
     if type(ps)~="number" or type(us)~="number" or ps<=0 or us<=0
         or type(w)~="number" or type(h)~="number" then return not screen end
     x,y=x*ps/us,y*ps/us
-    if x<0 or y<0 or x>w or y>h then return false end
+    if not (w>0 and w<math.huge and h>0 and h<math.huge and ps<math.huge and us<math.huge
+        and x>=0 and y>=0 and x<=w and y<=h) then return false end
     return true,x,y
 end
 local function matchingGUID(x,y) return x and y and x==y end
@@ -1683,8 +1689,15 @@ end
 local function current(r,full)
     if read(InCombatLockdown)~=r.combat or not enabled() or not inWorld or hasInputStyle(1)
         or r.serial~=world.serial then return false end
-    local yes,a=host(r.plate)
-    if not yes or a==0 and (r.combat or not r.direct or r.alias~=SOFT or read(UnitIsInInteractRange,r.alias)~=true) then return false end
+    local yes,a,screenOnly=host(r.plate)
+    if not yes or screenOnly~=r.screenOnly or a==0 and (r.combat or not r.direct or r.alias~=SOFT or read(UnitIsInInteractRange,r.alias)~=true) then return false end
+    if screenOnly then
+        local unit=r.nativeToken or not r.direct and r.unit
+        if r.alias~=SOFT or not unit or not r.guid or not r.screen or r.coldAlias
+            or not r.direct and r.unit~=unit or not pendingReadable(unit)
+            or read(UnitIsGameObject,unit)~=true or read(UnitGUID,unit)~=r.guid
+            or read(UnitIsUnit,SOFT,unit)~=true or inquiry(r.api,r.get,unit)~=r.plate then return false end
+    end
     local g,ok,name=(r.coldAlias and coldAliasFingerprint or fingerprint)(r.alias)
     if not ok or g~=r.guid or name~=r.name then return false end
     local p,ordinaryLookup=inquiry(r.api,r.get,r.direct and r.alias or r.unit)
@@ -1701,7 +1714,9 @@ local function current(r,full)
     if full then
         local tok,tokenOK=nativeTokenOf(r.plate)
         if not tokenOK or tok~=r.nativeToken or not exactToken(r.api,r.get,r.plate,r.alias,g,tok)
-            or not nativeCenter(r.plate,r.combat or r.screen) or not host(r.plate) then return false end
+            or not nativeCenter(r.plate,r.combat or r.screen) then return false end
+        local visible,_,screenOnly=host(r.plate)
+        if not visible or screenOnly~=r.screenOnly then return false end
         local post,postOK,postName=(r.coldAlias and coldAliasFingerprint or fingerprint)(r.alias)
         local mapped,mappedOK=inquiry(r.api,r.get,r.direct and r.alias or r.unit)
         if not postOK or post~=r.guid or postName~=r.name or not mappedOK or mapped~=r.plate then return false end
@@ -1713,11 +1728,11 @@ local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias,addHint)
     local retired=world.retired
     if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then return end
     local combat=read(InCombatLockdown);if type(combat)~="boolean" then return end
-    local yes,a=host(p)
+    local yes,a,screenOnly=host(p)
     if not yes or a==0 and (combat or not direct or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
     local token,tokenOK=nativeTokenOf(p)
-    if not tokenOK or not exactToken(api,get,p,alias,g,token) or not nativeCenter(p,combat) then return end
-    local r={api=api,get=get,alias=alias,unit=u,plate=p,addHint=addHint,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias}
+    if not tokenOK or not exactToken(api,get,p,alias,g,token) or not nativeCenter(p,combat or screenOnly) then return end
+    local r={api=api,get=get,alias=alias,unit=u,plate=p,addHint=addHint,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias,screenOnly=screenOnly,screen=screenOnly}
     if current(r,true) then return r end
 end
 local function resolve()
@@ -1957,8 +1972,8 @@ local function tick(_,dt)
         local valid
         if r.combat or r.screen or r.coldAlias then valid=current(r,false)
         else
-            local yes,a=host(r.plate)
-            valid=yes and (a>0 or r.direct and r.alias==SOFT and read(UnitIsInInteractRange,r.alias)==true)
+            local yes,a,screenOnly=host(r.plate)
+            valid=yes and not screenOnly and (a>0 or r.direct and r.alias==SOFT and read(UnitIsInInteractRange,r.alias)==true)
                 and r.serial==world.serial and ordinary(C_NamePlate) and rawequal(C_NamePlate,r.api)
                 and rawequal(skillField(r.api,"GetNamePlateForUnit"),r.get)
                 and read(UnitIsGameObject,r.alias)==true
@@ -2032,10 +2047,28 @@ end
 function AT.RefreshGathererAppearance()
     updateLivePreview();if watch then evaluate() end
 end
-function AT.GetGathererObjectFeed()return cvars.objectOpted()==true end
+-- A stored opt-in is not proof that the native feed is still on. Surface
+-- a preserved manual off or a refused attempt so the next click is Enable.
+function cvars.feedBlocked()
+    if not enabled() or not inWorld or lueurConflict() then return false end
+    local spec=cvars.objectFeedSpec
+    return (nativePreference(spec) or cvars.objectAttempted or AT.db.gathererObjectFeedSawNative==true
+        or type(AT.db.gathererCVarRestore)=="table" and AT.db.gathererCVarRestore[spec[1]])
+        and cget(spec[1])=="0"
+end
+function AT.GetGathererObjectFeed()
+    return cvars.objectOpted()==true and not cvars.feedBlocked()
+end
 function AT.SetGathererObjectFeed(value)
     if not AT.db or type(value)~="boolean" then return end
-    if (cvars.objectOpted()==true)==value then return end
+    local rearm=value and cvars.feedBlocked()
+    if (cvars.objectOpted()==true)==value and not rearm then return end
+    if rearm then
+        -- The native value is already back to zero. A stale lease must not
+        -- consume the explicit click as a second observation of manual off.
+        local ledger=AT.db.gathererCVarRestore
+        if type(ledger)=="table" then ledger[cvars.objectFeedSpec[1]]=nil end
+    end
     AT.db.gathererObjectFeed=value
     AT.db.gathererObjectFeedSawNative=nil
     cvars.objectAttempted=false;cvars.objectRestoreAttempted=false
@@ -2047,6 +2080,13 @@ function AT.SetGathererObjectFeed(value)
         cvars.objectAttempted=true -- permit pending ordinary restore on existing wake
     end
     AT.RefreshGatherer()
+    if value and enabled() and inWorld and not lueurConflict() then
+        if cget("SoftTargetInteract")=="0" then
+            notify("Gatherer needs native Interact enabled. Your Interact setting was left unchanged.")
+        elseif cvars.feedBlocked() and outOfCombat() then
+            notify("The native object feed is still off. You can retry Enable in Gatherer.")
+        end
+    end
 end
 function AT.RefreshGatherer(reset)
     if not watch or not AT.db then return end
@@ -2086,7 +2126,7 @@ local function gathererDiagnostic()
     local msg=("NQT Gatherer %s %dpx offset %d; preview=%s; HUD=%s (%s); herb=%s ore=%s; Interact=%s ObjectIcon=%s; object feed=%s"):format(
         key,AT.GetGathererMarkerSize(),AT.GetGathererMarkerOffset(),showState(preview),mode,showState(art),
         learnedGathering.herbEvidence or "unchecked",learnedGathering.oreEvidence or "unchecked",
-        cget("SoftTargetInteract") or "unreadable",cget("SoftTargetIconGameObject") or "unreadable",cvars.objectOpted() and "on" or "off")
+        cget("SoftTargetInteract") or "unreadable",cget("SoftTargetIconGameObject") or "unreadable",AT.GetGathererObjectFeed() and "on" or cvars.objectOpted() and "blocked" or "off")
     if lueurConflict() then msg=msg.." (Lueur loaded/unknown; existing native feed only)" end
     if AT.Say then AT.Say(msg) elseif print then print(msg) end
 end
