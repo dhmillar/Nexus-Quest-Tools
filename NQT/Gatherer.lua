@@ -1555,7 +1555,7 @@ end
 -- Direct target lifecycle: one reusable owned child, only on the ordinary
 -- game-object nameplate that the native client currently exposes. This is
 -- Lueur's direct target/Attach/Release model, with explicit safe receipts.
-local world={units={},count=0,serial=0,focusEpoch=0,unitEpoch=0,stage="idle",direct=false}
+local world={units={},waiting=0,count=0,serial=0,focusEpoch=0,unitEpoch=0,stage="idle",direct=false}
 local function host(p)
     if not ownedObject(p) or method(p,"IsForbidden")~=false or not plateAccess(p,true)
         or method(p,"IsProtected")~=false or method(p,"IsAnchoringSecret")~=false
@@ -1649,6 +1649,37 @@ local function exactToken(api,get,p,alias,g,token)
     if object~=nil and type(object)~="boolean" then return false end
     return true
 end
+-- A nameplate ADD can precede the native object bit. Keep only an
+-- ordinary unresolved token or an exact GameObject identity. Never keep
+-- a creature/player, or treat this event as evidence that a node exists.
+local function forgetUnit(unit)
+    if not world.units[unit] then return end
+    if world.units[unit]~=true then world.waiting=world.waiting-1 end
+    world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1
+end
+local function pendingObject(u)
+    if not enabled() or not inWorld or type(UnitGUID)~="function" then return end
+    local secrets=C_Secrets
+    if not ordinary(secrets) or type(secrets)~="table" then return end
+    local has=read(skillField(secrets,"HasSecretRestrictions"))
+    if has~=false and (has~=true or read(skillField(secrets,"ShouldUnitIdentityBeSecret"),u)~=false) then return end
+    local g,ok=identityValue(UnitGUID,u)
+    if ok and (g==nil or objectID(g)) then return g or "" end
+end
+local function pendingReadable(u)
+    -- 71619 CompactUnitFrame_UpdateVisible handles game objects separately
+    -- from UnitExists. A false unit result still needs a positive object,
+    -- fresh matching GUIDs, UnitIsUnit and an accessible current host.
+    local exists=read(UnitExists,u)
+    if exists~=true and (exists~=false or read(UnitIsGameObject,u)~=true) then return false end
+    local secrets=C_Secrets
+    if not ordinary(secrets) then return false end
+    if type(secrets)~="table" then return false end
+    if read(skillField(secrets,"CanCompareUnitTokens"),SOFT,u)~=true then return false end
+    local has=read(skillField(secrets,"HasSecretRestrictions"))
+    return has==false or has==true and read(skillField(secrets,"ShouldUnitIdentityBeSecret"),u)==false
+        and read(skillField(secrets,"ShouldUnitComparisonBeSecret"),SOFT,u)==false
+end
 local function current(r,full)
     if read(InCombatLockdown)~=r.combat or not enabled() or not inWorld or hasInputStyle(1)
         or r.serial~=world.serial then return false end
@@ -1662,9 +1693,10 @@ local function current(r,full)
         if world.unitsOverflow or r.unitEpoch~=world.unitEpoch then return false end
         local aliasPlate,aliasOK=inquiry(r.api,r.get,r.alias)
         if not aliasOK or aliasPlate~=nil and aliasPlate~=r.plate then return false end
+        if r.addHint and not pendingReadable(r.unit) then return false end
         local tg,tok=fingerprint(r.unit)
         if not tok or tg~=r.tokenGUID then return false end
-        if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias) then return false end
+        if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias or r.addHint) then return false end
     end
     if full then
         local tok,tokenOK=nativeTokenOf(r.plate)
@@ -1677,7 +1709,7 @@ local function current(r,full)
     return r.serial==world.serial and ordinary(C_NamePlate) and rawequal(C_NamePlate,r.api)
         and rawequal(skillField(r.api,"GetNamePlateForUnit"),r.get)
 end
-local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias)
+local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias,addHint)
     local retired=world.retired
     if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then return end
     local combat=read(InCombatLockdown);if type(combat)~="boolean" then return end
@@ -1685,7 +1717,7 @@ local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias)
     if not yes or a==0 and (combat or not direct or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
     local token,tokenOK=nativeTokenOf(p)
     if not tokenOK or not exactToken(api,get,p,alias,g,token) or not nativeCenter(p,combat) then return end
-    local r={api=api,get=get,alias=alias,unit=u,plate=p,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias}
+    local r={api=api,get=get,alias=alias,unit=u,plate=p,addHint=addHint,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias}
     if current(r,true) then return r end
 end
 local function resolve()
@@ -1730,12 +1762,17 @@ local function resolve()
         end
     end
     local found
-    for u in pairs(world.units)do
-        local tg,tok=fingerprint(u)
-        if tok and sameObjectAlias(alias,u,g,tg,coldAlias) and (not g or not tg or g==tg) then
+    for u,hint in pairs(world.units)do
+        local pending=type(hint)=="string" and hint or nil
+        local tg,tok
+        if not pending or g and (pending=="" or pending==g) and read(UnitIsGameObject,u)==true and pendingReadable(u) then
+            tg,tok=fingerprint(u)
+        end
+        if tok and (not pending or tg==g)
+            and sameObjectAlias(alias,u,g,tg,coldAlias or pending) and (not g or not tg or g==tg) then
             local mapped,positive=inquiry(api,get,u)
             if positive and mapped then
-                local r=newReceipt(api,get,alias,u,mapped,g,name,false,tg,coldAlias)
+                local r=newReceipt(api,get,alias,u,mapped,g,name,false,tg,coldAlias,pending)
                 if r then
                     if found and found.plate~=r.plate then return nil,"native-host-ambiguous" end
                     found=r
@@ -2022,7 +2059,7 @@ function AT.RefreshGatherer(reset)
         cursorIDAttempts,cursorIDRetryAt=0,0;probeRetryAt=nil
     end
     hide()
-    if not enabled() then world.units={};world.count=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil;syncUpdate(false,reset==true);restore();return end
+    if not enabled() then world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil;syncUpdate(false,reset==true);restore();return end
     syncUpdate(true,reset==true)
     if lueurConflict() then
         -- Use only the native host already exposed. No foreign effect
@@ -2064,10 +2101,10 @@ function AT.InitGatherer()
             return
         elseif event=="PLAYER_LOGOUT" then clearUpdateRetry();hide();restore();return
         elseif event=="PLAYER_LEAVING_WORLD" then
-            world.serial=world.serial+1;world.units={};world.count=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
+            world.serial=world.serial+1;world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
             inWorld=false;clearUpdateRetry();hide();return
         elseif event=="PLAYER_ENTERING_WORLD" then
-            inWorld=true;world.serial=world.serial+1;world.units={};world.count=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
+            inWorld=true;world.serial=world.serial+1;world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
             AT.RefreshGatherer();return
         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_DEVICE_INTERFACE_TRANSITION" then AT.RefreshGatherer();return
         elseif event=="PLAYER_REGEN_DISABLED" then world.serial=world.serial+1;hide();evaluate();return
@@ -2085,24 +2122,33 @@ function AT.InitGatherer()
                 end
                 world.unitEpoch=world.unitEpoch+1
                 if not world.units[unit] then
-                    if world.count<128 then world.units[unit]=true;world.count=world.count+1
+                    if world.count-world.waiting<128 then world.units[unit]=true;world.count=world.count+1
                     else world.unitsOverflow=true end
+                elseif world.units[unit]~=true then
+                    if world.count-world.waiting>=128 then world.unitsOverflow=true
+                    else world.waiting=world.waiting-1;world.units[unit]=true end
                 end
             else
                 -- A tracked native fallback token can be pooled into a
                 -- non-object before the soft alias catches up. Retire
                 -- only our exact old own-art receipt on that event; no
                 -- native mutation and no guessed new identity.
-                if world.units[unit] then world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1 end
+                forgetUnit(unit)
                 local r=world.receipt
                 if r and (r.unit==unit or r.nativeToken==unit) then
                     if objectOK and object==false then world.retired={plate=r.plate,token=unit,guid=r.guid} end
                     world.serial=world.serial+1;hide()
+                elseif objectOK and object==false and world.waiting<16 then
+                    local hint=pendingObject(unit)
+                    if hint then
+                        world.units[unit]=hint;world.waiting=world.waiting+1;world.count=world.count+1
+                        world.unitEpoch=world.unitEpoch+1
+                    end
                 end
                 return
             end
         elseif event=="NAME_PLATE_UNIT_REMOVED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
-            if world.units[unit] then world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1 end
+            forgetUnit(unit)
             local r=world.receipt
             if r then
                 local exact=r.unit==unit or r.nativeToken==unit
