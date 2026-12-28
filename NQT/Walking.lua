@@ -116,7 +116,7 @@ local function rawNativeWaypoint()
 end
 
 local nativeEventGuard,nativeClearedReceipt
-local nativePinPlacementRevision=0
+local nativePinPlacementRevision,claimedPinRevision=0,0
 function AT.GetNativeUserWaypoint()
     local event=nativeEventGuard
     local epoch=nativePinPlacementRevision
@@ -4162,6 +4162,24 @@ function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld,readyWi
         and nativePinPlacementRevision==epoch and (readyWitness==nil or safe(readyWitness)==true)
 end
 
+-- Pin events can coalesce before the walking reader takes ownership.
+-- A quest-only display may survive those revisions only when no event
+-- revoked an owner and both original readers now prove an empty pin.
+local function displayPlacementCurrent(epoch,waypoint,maps,has,get)
+    local revision=nativePinPlacementRevision
+    if revision==epoch then return true end
+    if waypoint or claimedPinRevision>epoch or nativeRoutingOwner or nativePendingOwner or nativeEventGuard
+        or not clean(has) or not clean(get) or type(has)~="function" or type(get)~="function"
+        or not rawequal(maps.HasUserWaypoint,has) or not rawequal(maps.GetUserWaypoint,get) then return false end
+    local ok,present=pcall(has)
+    if not ok or not clean(present) or present~=false or not rawequal(C_Map,maps)
+        or not rawequal(maps.GetUserWaypoint,get) then return false end
+    local read,pin=pcall(get)
+    return read and clean(pin) and pin==nil and revision==nativePinPlacementRevision
+        and not nativeRoutingOwner and not nativePendingOwner and not nativeEventGuard
+        and rawequal(C_Map,maps) and rawequal(maps.HasUserWaypoint,has) and rawequal(maps.GetUserWaypoint,get)
+end
+
 -- Immutable renderer-only receipt for a positively published local dry
 -- path. Solver generations and subsequent request results are not display
 -- ownership. This closure is never used to plan, advance or commit a path.
@@ -4181,6 +4199,8 @@ function AT.CapturePersistentDryDisplayInk(path,quest,from,goal)
             or path.nearbyApproach or path.genericApproach or path.gromgolApproach or path.freewindApproach
             or path.continentProjectionCarrier or path.verifiedDryFeeder)) then return end
     local owner,settings,epoch=AT.char,AT.db,nativePinPlacementRevision
+    if not clean(C_Map) or not C_Map then return end
+    local has,get=C_Map.HasUserWaypoint,C_Map.GetUserWaypoint
     goal={map=goal.map,x=goal.x,y=goal.y}
     local points,costs,yards=path.waypoints,path.cumulativeYards,path.yards
     local provider,chartProvider,xyProvider=AT.GetBundledWalkingAPI,AT.GetRetainedDryChartInkAPI,AT.GetRetainedDryWalkAPI
@@ -4191,7 +4211,7 @@ function AT.CapturePersistentDryDisplayInk(path,quest,from,goal)
             and rawequal(points,path.waypoints) and rawequal(costs,path.cumulativeYards) and yards==path.yards
             and path.navVersion==saved.nav and rawequal(AT.char,owner) and rawequal(AT.db,settings)
             and settings and settings.enabled~=false and settings.showQuestRoute~=false
-            and nativePinPlacementRevision==epoch and rawequal(C_Map,maps) and rawequal(AT.NQTDB,atlas)
+            and rawequal(C_Map,maps) and displayPlacementCurrent(epoch,waypoint,maps,has,get) and rawequal(AT.NQTDB,atlas)
             and rawequal(AT.GetBundledWalkingAPI,provider) and rawequal(AT.GetRetainedDryChartInkAPI,chartProvider)
             and rawequal(AT.GetRetainedDryWalkAPI,xyProvider) and walkingFaction(saved.api)==saved.faction) then return end
         if waypoint and (not rawequal(saved.nativeOwner,nativeRoutingOwner)
@@ -6008,6 +6028,7 @@ function AT.RevokeStationaryNativePinHold(explicit)
         or lastPublished and lastPublished.nativeOwner or state and state.nativeOwner or recent and cleared or nil
     nativeClearedReceipt=nil
     nativePinPlacementRevision=nativePinPlacementRevision+1
+    if hadNative or explicit~=true then claimedPinRevision=nativePinPlacementRevision end
     local version,build=safe(GetBuildInfo)
     local retire=hadNative~=nil and clean(version) and clean(build)
         and version=="1.60.1" and (build=="71619" or build==71619)

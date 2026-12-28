@@ -1843,7 +1843,8 @@ local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias,addHint)
         -- a new token. Only a post-removal ADD for that exact host and
         -- GUID may replace the old token, with full live proof below.
         local rebound=token and token==retired.rebound and retired.guid==g
-            and world.units[token]==true and rawequal(retired.reader,get) and rawequal(retired.api,api)
+            and (world.units[token]==true or world.units[token]==g)
+            and rawequal(retired.reader,get) and rawequal(retired.api,api)
         local t=rebound and token or retired.token
         local hint=world.units[t]
         if not g or alias~=SOFT or not (rebound or hint=="" or hint==g) or world.unitsOverflow
@@ -2360,6 +2361,18 @@ function AT.InitGatherer()
                     if hint and epoch==world.unitEpoch and not world.units[unit] then
                         world.units[unit]=hint;world.waiting=world.waiting+1;world.count=world.count+1
                         world.unitEpoch=world.unitEpoch+1
+                        -- A returning plate can have its new token and exact
+                        -- GameObject GUID before its object bit becomes true.
+                        -- Bind only the ADD hint. newReceipt still requires
+                        -- a fresh object, alias, GUID, token and host match.
+                        if retired and retired==world.retired and retired.token~=unit and hint==retired.guid then
+                            local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
+                            local stamp=world.unitEpoch
+                            if type(get)=="function" and inquiry(api,get,unit)==retired.plate
+                                and world.retired==retired and world.unitEpoch==stamp then
+                                retired.rebound,retired.api,retired.reader=unit,api,get
+                            end
+                        end
                     end
                 end
                 return
