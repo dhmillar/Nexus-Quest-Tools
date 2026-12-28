@@ -1,59 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1780,7 +1780,17 @@
-             or read(UnitIsInInteractRange,r.alias)~=true then return false end
-     end
-     local yes,a,screenOnly=host(r.plate)
--    if not yes or screenOnly~=r.screenOnly or a==0 and (r.combat or not r.direct or r.alias~=SOFT or read(UnitIsInInteractRange,r.alias)~=true) then return false end
-+    if not yes or screenOnly~=r.screenOnly then return false end
-+    local faded=a==0 and not r.direct
-+    if a==0 and (r.combat or r.alias~=SOFT or read(UnitIsInInteractRange,SOFT)~=true) then return false end
-+    -- A shown host can fade independently of its in-range object. Only
-+    -- our attached child ignores alpha. Require the exact live ADD,
-+    -- both range receipts, GUID and native token on every faded sample.
-+    if faded then
-+        if r.screen or r.nativeToken~=r.unit or not r.guid or not world.units[r.unit]
-+            or not pendingReadable(r.unit) or read(UnitIsInInteractRange,r.unit)~=true then return false end
-+        full=true
-+    end
-     if screenOnly then
-         local unit=r.nativeToken or r.eventToken or not r.direct and r.unit
-         if r.eventToken and (world.unitsOverflow or r.unitEpoch~=world.unitEpoch or not world.units[r.eventToken]) then return false end
-@@ -1801,12 +1811,12 @@
-         if (r.coldAlias or r.addHint) and r.nativeToken and r.nativeToken~=r.unit then return false end
-         local tg,tok=fingerprint(r.unit)
-         if not tok or tg~=r.tokenGUID then return false end
--        if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias or r.addHint) then return false end
-+        if not sameObjectAlias(r.alias,r.unit,g,tg,faded or r.coldAlias or r.addHint) then return false end
-     end
-     if full then
-         local tok,tokenOK=nativeTokenOf(r.plate)
-         if not tokenOK or tok~=r.nativeToken or not exactToken(r.api,r.get,r.plate,r.alias,g,tok)
--            or not nativeCenter(r.plate,r.combat or r.screen) then return false end
-+            or not nativeCenter(r.plate,faded or r.combat or r.screen) then return false end
-         local visible,_,screenOnly=host(r.plate)
-         if not visible or screenOnly~=r.screenOnly then return false end
-         local post,postOK,postName=(r.coldAlias and coldAliasFingerprint or fingerprint)(r.alias)
-@@ -1820,7 +1830,7 @@
-     local retired=world.retired
-     local combat=read(InCombatLockdown);if type(combat)~="boolean" then return end
-     local yes,a,screenOnly=host(p)
--    if not yes or a==0 and (combat or not direct or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
-+    if not yes or a==0 and (combat or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
-     local token,tokenOK=nativeTokenOf(p)
-     if not tokenOK or not exactToken(api,get,p,alias,g,token) or not nativeCenter(p,combat or screenOnly) then return end
-     local r={api=api,get=get,alias=alias,unit=u,plate=p,addHint=addHint,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias,screenOnly=screenOnly,screen=screenOnly}
-@@ -2100,7 +2110,8 @@
-         if r.combat or r.screen or r.coldAlias then valid=current(r,false)
-         else
-             local yes,a,screenOnly=host(r.plate)
--            valid=yes and not screenOnly and (a>0 or r.direct and r.alias==SOFT and read(UnitIsInInteractRange,r.alias)==true)
-+            valid=yes and not screenOnly and (a>0 or not r.direct and current(r,true)
-+                or r.direct and r.alias==SOFT and read(UnitIsInInteractRange,r.alias)==true)
-                 and r.serial==world.serial and ordinary(C_NamePlate) and rawequal(C_NamePlate,r.api)
-                 and rawequal(skillField(r.api,"GetNamePlateForUnit"),r.get)
-                 and read(UnitIsGameObject,r.alias)==true
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -61,8 +5,108 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2460
-+## Version: 1.5.2461
+-## Version: 1.5.2461
++## Version: 1.5.2462
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -216,8 +216,16 @@
+ -- Use the same outdoor micro-chart classification as the route UI.
+ -- A town sub-chart does not own a different terrain graph.
+ local function currentLiveZone()
+-    local raw=call(C_Map and C_Map.GetBestMapForUnit,"player")
+-    if not finite(raw) then return end
++    local maps=C_Map
++    local read=maps and maps.GetBestMapForUnit
++    if type(read)~="function" then return end
++    local ok,raw=pcall(read,"player")
++    if not ok then return end
++    if not finite(raw) then
++        if (not issecretvalue or not issecretvalue(raw)) and raw==nil
++            and rawequal(maps,C_Map) and rawequal(read,maps.GetBestMapForUnit) then return nil,nil,true end
++        return
++    end
+     local parent=call(AT.GetOutdoorMicroRouteParent,raw)
+     return finite(parent) and parent or raw,raw
+ end
+@@ -1409,7 +1417,10 @@
+ local verified=setmetatable({},{__mode="k"})
+ local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,GetFactionContext=playerSide,NavVersion=function()
+     if geometryEvidenceBuild()=="71542" then
+-        local map=currentLiveZone()
++        local map,_,gap=currentLiveZone()
++        -- Keep the normal unmatched version. Only the display consumer
++        -- can use a clean missing-chart receipt to reprove existing ink.
++        if gap then return "NQTDB-dry-multiworld-faction-1","chart-gap" end
+         if finite(map) and map==2521 then return "NQTDB-zephras71542-strict-1" end
+         if currentZone(map,0) then return "NQTDB-world0-71542-strict-1" end
+         if currentZone(map,1) then return "NQTDB-world1-71542-strict-1" end
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -2256,6 +2256,16 @@
+                         objectiveCompleteMessage(qid,state,kind,total,label,i)
+                     end
+                 elseif previous.completed==false then
++                    -- A held, untracked row can advance solely through the
++                    -- coalesced log scan. Allow one later data publication
++                    -- to recheck credit, just as for a scoped watch wake.
++                    -- A metadata read itself must never rearm this gate.
++                    if state.metadataWoken and not requireHeld and not quiet and allow and complete==false
++                        and eq(held,true) and not state.inertProof and number(previous.observedCount)
++                        and previous.observedCount>=0 and count>previous.observedCount and count<=total
++                        and prior[qid]==state and sameProof(sessionProof) then
++                        state.metadataWoken=nil
++                    end
+                     if count<total then
+                         previous.retryUsed=nil
+                         -- A full log update may be the only wake on an
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -7433,9 +7433,23 @@
+             return
+         end
+     end
+-    if d.path.current71542Graph and not d.dualGap and not d.blankChart and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true
+-        and not ((d.replacementInk or d.displayOnly) and atomic.current(oldPaint,d,false)) then
+-        -- Keep the solve across a transient chart gap, never its pixels.
++    local published,publicationReason=true,nil
++    if d.path.current71542Graph and not d.dualGap and not d.blankChart then
++        published,publicationReason=call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)
++    end
++    if (not ordinary(published) or published~=true) and not ((d.replacementInk or d.displayOnly) and atomic.current(oldPaint,d,false)) then
++        -- A nil best map during the final version read is not permission
++        -- to publish. Revalidate only the exact committed path for display.
++        if ordinary(publicationReason) and publicationReason=="chart-gap" and oldPaint and oldPaint==atomic.committed
++            and oldPaint.snapshot and oldPaint.snapshot.path==d.path and currentPath==d.path
++            and oldPaint.atomicInk then
++            local t=oldPaint.atomicInk
++            local marker=t.markerReceipt
++            if (scopeWaypoint and t.source=="waypoint" or not scopeWaypoint and marker
++                and rawequal(t.log.GetQuestObjectives,marker.reader)
++                and call(atomic.objectiveRows,t.log,t.quest,marker.rows)==marker.rows)
++                and atomic.tryCommitted(quest) then return end
++        end
+         painted,currentPath,routeStatus,arrival=nil,nil,"position",nil
+         hide("published-route-receipt-failed","unproved")
+         return
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -4157,7 +4157,11 @@
+             return false
+         end
+     end
+-    local nav=safe(api.NavVersion)
++    local nav,reason=safe(api.NavVersion)
++    if clean(reason) and reason=="chart-gap" and clean(nav) and nav=="NQTDB-dry-multiworld-faction-1"
++        and nav~=saved.nav and walkingFaction(api)==saved.faction
++        and not remoteGoal and not readyWitness and not proof and lastPublished==saved
++        and nativePinPlacementRevision==epoch then return false,"chart-gap" end
+     return clean(nav) and nav==saved.nav and walkingFaction(api)==saved.faction and lastPublished==saved
+         and nativePinPlacementRevision==epoch and (readyWitness==nil or safe(readyWitness)==true)
+ end

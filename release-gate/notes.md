@@ -1,5 +1,9 @@
-Gatherer marker continuity on a transparent but still visible native host
+## Routing
+- Preserve the already validated route while a final ordinary map/version read temporarily returns nil. This distinguishes a transient unavailable reading from a contradictory or protected reading, and revalidates the exact previous path/ownership for display only. Invalid paths are still withdrawn.
+- No estimated distance is displayed from an unproved current reading.
 
-- A current in-range herb or ore whose shown nameplate became transparent could lose NQT's token-resolved gathering marker, while the equivalent direct focus retained it. NQT's own attached marker now follows the existing ignore-parent-alpha behavior only on a verified visible, nonprotected host out of combat. Require the same current object GUID, native ADD/token/host, alias equality, both in-range checks, ordinary on-screen center and full repeated validation. Detached fallback, hidden/protected hosts and unavailable identity remain excluded. No new native writes, timers, settings or drawing changes to other nameplates.
-- Offline actual source replays improved from 48/96 to 96/96 modeled markers, matching the Lueur comparison under modeled opacity conditions. 120 safety cases, 240 fades, and 2,880 independent mixed opacity/host movement and hide/show transitions with zero new frames or writes. Earlier 13 suites retained, 374 Lua files compiled, exact 419 CRC and forward/reverse verified; 279 historical route cases bind to the same unchanged 260 loaded modules. Static diagnostics unchanged (20 gather scope).
-- The reported real behavior remains unconfirmed: offline model results are not live game or GPU measurements. No routing changes in this release.
+## Quest objective announcements
+- Allow a single subsequent quest metadata refresh after witnessed progress on an untracked, held, unfinished objective, including inventory and general quest-log updates.
+- Preserve confirmed completion, exact party audience, existing throttling, and protections against duplicate announcements.
+
+Offline replay and packaging checks only; actual client rendering and chat delivery have not been verified.
