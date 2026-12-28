@@ -1767,6 +1767,14 @@ end
 local function current(r,full)
     if read(InCombatLockdown)~=r.combat or not enabled() or not inWorld or hasInputStyle(1)
         or r.serial~=world.serial then return false end
+    -- Mouseover is a fallback, not an independent focus lease. Its plate
+    -- may remain valid after softinteract settles on another object or
+    -- the hovered object leaves range. Recheck the admission conditions.
+    if r.alias=="mouseover" then
+        local object,ok=identityValue(UnitIsGameObject,SOFT)
+        if not ok or (object~=nil and object~=false) or read(UnitExists,SOFT)~=false
+            or read(UnitIsInInteractRange,r.alias)~=true then return false end
+    end
     local yes,a,screenOnly=host(r.plate)
     if not yes or screenOnly~=r.screenOnly or a==0 and (r.combat or not r.direct or r.alias~=SOFT or read(UnitIsInInteractRange,r.alias)~=true) then return false end
     if screenOnly then

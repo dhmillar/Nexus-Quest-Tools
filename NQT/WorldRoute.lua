@@ -4337,12 +4337,15 @@ end
 -- A scroll-child resize can temporarily leave one dimension cold even
 -- while its actual, scaled canvas rectangle is still fully available.
 -- Never substitute the previous size, a guessed chart or a different host.
-function stockChartInk.dimensions(host,path,id,map)
+function stockChartInk.dimensions(host,path,id,map,previous)
     local a,w=pcall(host.GetWidth,host)
     local b,h=pcall(host.GetHeight,host)
     if not (a and b and clean(w) and clean(h)) then return end
     if finite(w) and w>0 and finite(h) and h>0 then return w,h end
-    if not (path and path.current71542Graph and path==lines.walkPath and host==canvas
+    -- A same-owner replan can replace the path between layout passes.
+    -- Accept only a live matching rectangle against the last painted bank.
+    if not (path and path.current71542Graph and (path==lines.walkPath
+        or previous and previous==lines.walkPath and lines.artID~=nil and displayedArt(map)==lines.artID) and host==canvas
         and host==lines.canvasHost and id==lines.chart and map==lines.mapHost
         and (w==nil or finite(w) and w>=0) and (h==nil or finite(h) and h>=0)
         and permitsMeasurement(host,"IsAnchoringSecret",false) and call(host.IsVisible,host)==true
@@ -4683,7 +4686,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     local parent=pad and pad.host or m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
     local sizeHost=m and m.canvas or parent
     if not measurable(parent) or not measurable(sizeHost) then suspendWorldProjection("world-map canvas unavailable");return end
-    local w,h=stockChartInk.dimensions(sizeHost,walk and not (pad or m or ownCanvas) and snapshot.path,id,map)
+    local w,h=stockChartInk.dimensions(sizeHost,walk and not (pad or m or ownCanvas) and snapshot.path,id,map,walk and not nextStitch and snapshot.previousInkPath)
     if not finite(w) or not finite(h) or w<1 or h<1 then suspendWorldProjection("world-map dimensions unavailable");return end
     local changedSurface=parent~=canvas
     if not setup(parent) then AT.HideWorldQuestRoute();return end

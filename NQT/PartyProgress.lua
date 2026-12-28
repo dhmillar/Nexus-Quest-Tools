@@ -2144,11 +2144,28 @@ do
         local rowOnly=complete and not newComplete and rowWake and quiet.heldRows
         if state.completed and not rowOnly then if guard then publishWatch(qid,state,guard) end;return end
         if guard and not guard() then return end
-        local list=call(Q.GetQuestObjectives,qid)
+        local readOK,list=pcall(Q.GetQuestObjectives,qid)
         if not partyChat() then pause();return false end
         if guard and not guard() then return end
         if not inertCurrent(state) then reset();return false end
-        if not is(list,"table") then if guard then publishWatch(qid,state,guard) end;return end
+        if not readOK or not is(list,"table") then
+            if guard then publishWatch(qid,state,guard)
+            -- A scoped native wake can precede the entire objective list.
+            -- Use the existing bounded early check only for a witnessed
+            -- unfinished counter. A missing result never grants credit.
+            elseif readOK and ordinary(list) and list==nil and scopeWake and allow and eq(held,true)
+                and not quiet and not state.inertProof and type(rosterKey)=="string"
+                and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat()
+                and prior[qid]==state and not departed[qid] and not accepting[qid] then
+                for i,row in pairs(state.rows) do
+                    if row.completed==false and row.label and number(row.observedCount)
+                        and row.observedCount<row.total and row.earlyWakeCount~=row.observedCount then
+                        retryObjective(qid,state,i,row,row.label,row.observedCount)
+                    end
+                end
+            end
+            return
+        end
         -- Attach witnesses to this short-lived acceptance ticket only.
         -- Neither a cold IsOnQuest nor a new log reader/party grants credit.
         local receipts
