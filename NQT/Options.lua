@@ -600,6 +600,10 @@ local function buildPanel()
                 if AT.SetGathererObjectFeed then AT.SetGathererObjectFeed(self:GetChecked() and true or false) end
                 refreshPanel();return
             end
+            if key=="smartDebuffWaterTotems" then
+                if AT.SetSmartDebuffWaterTotems then AT.SetSmartDebuffWaterTotems(self:GetChecked() and true or false) end
+                refreshPanel();return
+            end
             local was=AT.db[key]
             local checked=self:GetChecked() and true or false
             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
@@ -686,7 +690,8 @@ local function buildPanel()
         "Choose Druid buffs and configure Smart Shift.",
     }
     local classPages,classTabs={},{}
-    local classContentHeights={636,515,255,255,610}
+    local water=AT.HasShamanDispelControls and AT.HasShamanDispelControls()
+    local classContentHeights={water and 688 or 636,515,255,255,610}
     local function showClassPage(which)
         pageHeights[6](classContentHeights[which])
         for i,page in ipairs(classPages) do
@@ -801,7 +806,7 @@ local function buildPanel()
     setupButton(smartBuff,"Add",59,400,-259,function()savePetNames(true)end)
     setupButton(smartBuff,"Save list",91,468,-259,function()savePetNames(false)end)
 
-    card(smartBuff,-430,136,"Friendly dispels")
+    card(smartBuff,-430,water and 188 or 136,"Friendly dispels")
     option(smartBuff,"smartBuffDruidDebuff","Smart Debuff",-347,
             "The icon targets your friendly target. Outside combat, a named alert cleanses that person. In combat the name is a warning only. Set up before combat.",19,250)
     setupButton(smartBuff,"- Size",65,291,-345,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end,false,"Shrink dispel icons by 8 pixels.")
@@ -810,6 +815,12 @@ local function buildPanel()
         "Drag a learned dispel icon in preview, then click Done Moving. Leave combat to move or resize.")
     makeText(smartBuff,"GameFontHighlightSmall",-378,"Click a named alert outside combat. In combat, target an ally and click the icon." )
     makeText(smartBuff,"GameFontHighlightSmall",-401,"Each learned dispel covers its own effects. Combat names are warnings only.")
+
+    if water then
+        option(smartBuff,"smartDebuffWaterTotems","Shaman cleansing totems (requires Smart Debuff)",-422,
+            "Lower row, left to right: Poison and Disease Cleansing Totems. Each click places a Water Totem at your feet and can replace another. Set up outside combat.",19,520)
+        makeText(smartBuff,"GameFontHighlightSmall",-448,"Lower row: poison, disease. Each click can replace your Water Totem.")
+    end
 
     card(hunter,-43,174,"Hunter tools")
     option(hunter, "hunterDeadzone", "Hunter Deadzone", -2,

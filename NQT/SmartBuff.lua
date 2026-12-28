@@ -1902,6 +1902,34 @@ local function refreshBuffAction()
         if owner~=AT.char or profile~=AT.db or normalGuard and command~=idleMacro and not normalGuard() then retireBuffAction() end
     end
 end
+-- Optional party actions. Use the player spellbook only. No recipient,
+-- pet bar slot, aura scan, macro, target swap or automatic totem selection.
+function AT.HasShamanDispelControls()
+    return shortClass()=="SHAMAN"
+end
+function AT.SetSmartDebuffWaterTotems(value)
+    if not ordinary(value) or type(value)~="boolean" or not poison.ownerPresent()
+        or not AT.HasShamanDispelControls() or call(InCombatLockdown)~=false then return false end
+    AT.db.smartDebuffWaterTotems=value
+    AT.RefreshSmartBuff()
+    return true
+end
+function poison.waterSpell(id)
+    if not poison.ownerPresent() or not poison.enabled() or shortClass()~="SHAMAN"
+        or safe(AT.db.smartDebuffWaterTotems)~=true then return end
+    local version,build=call(GetBuildInfo)
+    local book,api=C_SpellBook,C_Spell
+    local bank=poison.field(poison.field(Enum,"SpellBookSpellBank"),"Player")
+    if version~="1.60.1" or (build~="71619" and build~=71619) or not poison.number(bank)
+        or call(poison.field(book,"IsSpellKnown"),id,bank)~=true
+        or call(poison.field(book,"IsSpellInSpellBook"),id,bank,false)~=true
+        or call(poison.field(api,"IsSpellPassive"),id)~=false
+        or poison.field(call(poison.field(api,"GetSpellInfo"),id),"spellID")~=id then return end
+    local name=spellName(id)
+    local icon=call(poison.field(api,"GetSpellTexture"),id)
+    if type(name)=="string" and #name>0 and ordinary(C_SpellBook) and book==C_SpellBook
+        and ordinary(C_Spell) and api==C_Spell then return {id=id,name=name,icon=icon} end
+end
 local function bindDispelControls(poison)
 local function retireDebuff()
     poison.interruptAlert()
@@ -1921,6 +1949,12 @@ function poison.manualTarget()
     x=x+poison.offset()
     local art=spell and (poison.cureIconAsset(spell.id) or spell.icon)
     if not poison.number(art) or art<=0 or art%1~=0 then spell=nil end
+    if poison.water and spell then
+        y=y-size-12
+        -- Never clamp an extra action over an existing cure at a screen edge.
+        local w,h=call(UIParent.GetWidth,UIParent),call(UIParent.GetHeight,UIParent)
+        if not poison.number(w) or not poison.number(h) or math.abs(x)*2+size>w or math.abs(y)*2+size>h then spell=nil end
+    end
     -- Keep the manual action below the HIGH reminder and its exact
     -- out-of-combat clicker. Moving the preview hides the old hitbox.
     local driver=poison.preview and "[combat] show; hide" or "show"
@@ -1934,7 +1968,8 @@ function poison.manualTarget()
     end
     if not b or not frameGetterMatches(b,"IsForbidden",false,false)
         or not frameGetterMatches(b,"GetParent",UIParent,false) then return end
-    if not secureCall(b.Hide,b) or not secureAttribute(b,"type-cleanse",nil)
+    if not secureCall(b.Hide,b) or (poison.water and not secureAttribute(b,"type1",nil))
+        or not secureAttribute(b,"type-cleanse",nil)
         or not secureAttribute(b,"alt-type-cleanse",nil) then return end
     if poison.driver then
         if not secureCall(RegisterStateDriver,b,"visibility","hide") then return end
@@ -1943,7 +1978,7 @@ function poison.manualTarget()
     if not spell then return end
     if not secureCall(b.SetSize,b,size,size) or not secureCall(b.ClearAllPoints,b)
         or not secureCall(b.SetPoint,b,"CENTER",UIParent,"CENTER",x,y)
-        or not secureCall(b.SetClampedToScreen,b,true) or not secureCall(b.SetFrameStrata,b,"MEDIUM")
+        or not secureCall(b.SetClampedToScreen,b,not poison.water) or not secureCall(b.SetFrameStrata,b,"MEDIUM")
         or not secureCall(b.SetBackdrop,b,{bgFile="Interface/Buttons/WHITE8X8"})
         or not secureCall(b.SetBackdropColor,b,.06,.13,.07,.96) then return end
     -- Secure icon stays at the preview position. The independent HIGH
@@ -1954,18 +1989,31 @@ function poison.manualTarget()
     if not icon or not frameGetterMatches(icon,"IsForbidden",false,false)
         or not frameGetterMatches(icon,"GetParent",b,false)
         or call(icon.GetTexture,icon)~=art then return end
-    if not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
-        or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit","target")
-        or not secureAttribute(b,"helpbutton1","cleanse")
-        or not secureAttribute(b,"spell-cleanse",spell.name)
-        or not secureAttribute(b,"alt-helpbutton1","cleanse")
-        or not secureAttribute(b,"alt-spell-cleanse",spell.name)
-        or not secureMouse(b,true) or not poison.enabled() or not poison.ownerPresent()
-        or not secureAttribute(b,"alt-type-cleanse","spell")
-        or not secureAttribute(b,"type-cleanse","spell") then return end
+    if poison.water then
+        if not secureCall(b.RegisterForClicks,b,"LeftButtonUp") or not secureAttribute(b,"useOnKeyDown",false)
+            or not secureAttribute(b,"unit","player") or not secureAttribute(b,"spell1",spell.id)
+            or not secureMouse(b,true) or not poison.waterSpell(spell.id)
+            or not secureAttribute(b,"type1","spell") then return end
+    else
+        if not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
+            or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit","target")
+            or not secureAttribute(b,"helpbutton1","cleanse")
+            or not secureAttribute(b,"spell-cleanse",spell.name)
+            or not secureAttribute(b,"alt-helpbutton1","cleanse")
+            or not secureAttribute(b,"alt-spell-cleanse",spell.name)
+            or not secureMouse(b,true) or not poison.enabled() or not poison.ownerPresent()
+            or not secureAttribute(b,"alt-type-cleanse","spell")
+            or not secureAttribute(b,"type-cleanse","spell") then return end
+    end
     poison.driver=driver
     if not secureCall(RegisterStateDriver,b,"visibility",driver) then
+        if poison.water then secureAttribute(b,"type1",nil) end
         secureAttribute(b,"type-cleanse",nil);secureAttribute(b,"alt-type-cleanse",nil);return
+    end
+    if poison.water and not poison.waterSpell(spell.id) then
+        secureAttribute(b,"type1",nil)
+        secureCall(b.Hide,b)
+        return
     end
     if not poison.preview and call(InCombatLockdown)==false then secureCall(b.Show,b) end
     poison.manualSize,poison.manualArt=size,art
@@ -2084,6 +2132,32 @@ local function refreshColumn(poison,changedUnit)
     poison.refreshing=nil;poison.pending=nil
     if not ready or again then retireDebuff() end
 end
+function poison.refreshWater()
+    if call(InCombatLockdown)~=false then return end
+    if poison.waterBusy then poison.waterPending=true;return end
+    local active=poison.ownerPresent() and safe(AT.db.smartDebuffWaterTotems)==true
+        and shortClass()=="SHAMAN" and poison.enabled()
+    if not active and not poison.waterSlots then return end
+    if not poison.waterSlots then
+        poison.waterSlots={}
+        for column,id in ipairs({8166,8170}) do
+            local slot=setmetatable({water=true,offset=channels[column].offset,cureIconAsset=channels[column].cureIconAsset,
+                spell=function() return poison.waterSpell(id) end},{__index=poison})
+            bindDispelControls(slot)
+            poison.waterSlots[column]=slot
+        end
+    end
+    poison.waterBusy=true
+    for attempt=1,2 do
+        poison.waterPending=nil
+        for _,slot in ipairs(poison.waterSlots) do
+            slot.preview=AT.IsSmartDebuffPreview()
+            pcall(slot.manualTarget)
+        end
+        if not poison.waterPending then break end
+    end
+    poison.waterBusy=nil
+end
 local function refreshPoisonOnly(changedUnit)
     if publication.busy then return end
     for _,slot in ipairs(channels) do
@@ -2091,6 +2165,7 @@ local function refreshPoisonOnly(changedUnit)
             refreshColumn(slot,changedUnit)
         end
     end
+    if not changedUnit then poison.refreshWater() end
 end
 function AT.RefreshSmartBuff()
     refreshBuffOnly()

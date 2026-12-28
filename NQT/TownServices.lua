@@ -118,6 +118,39 @@ local aliases={food="vendor",general="vendor",ammunition="vendor",reagent="vendo
 local merchantRoleOrder={"general","ammunition","food","reagent","weapons","armor"}
 local merchantRoleLabel={general="General goods",ammunition="Ammo",food="Food & drink",reagent="Reagents",
     weapons="Weapons",armor="Armor"}
+-- Published town pins can spell out a specialty on a generic vendor.
+-- Normalize only explicit stock categories, never words in the NPC name.
+-- The Ammo and Bows search includes the separate Bows and Arrows group.
+local shopGroups={
+    reagents="reagent",ammo="ammunition",["bows and arrows"]="ammunition",
+    weapons="weapons",armor="armor",["general goods"]="general",["general supplies"]="general",
+    ["food and drink"]="food",["food & drink"]="food",
+}
+local shopTitles={
+    ["general goods merchant"]="general",["general goods vendor"]="general",
+    ["engineering & general goods supplier"]="general",
+    ["food & drink vendor"]="food",["food and drinks"]="food",["fruit vendor"]="food",
+    ["drink vendor"]="food",["meat vendor"]="food",["bread vendor"]="food",
+    ["bread merchant"]="food",baker="food",butcher="food",bartender="food",
+    ["reagent vendor"]="reagent",["reagent merchant"]="reagent",["reagent supplier"]="reagent",
+    ["reagents vendor"]="reagent",["weapons merchant"]="weapons",["weapon merchant"]="weapons",
+    ["armor merchant"]="armor",["ammunition vendor"]="ammunition",
+}
+local function publishedRole(r,db)
+    if r.role~="vendor" or r.object or not finite(r.id) or r.id<=0 or r.id%1~=0 then return r.role end
+    local group=clean(r.group)
+    if group~="" then return shopGroups[group] or r.role end
+    if not plain(r.group) or r.group~=nil and type(r.group)~="string" then return r.role end
+    -- Only fill an absent group from the same named and faction-bound NPC.
+    -- Never import an older location, faction, or a live merchant receipt.
+    local v=db.VerifiedVendorServices and db.VerifiedVendorServices[r.id]
+    if v and v[3]==r.faction and type(v[1])=="string" and v[1]~=""
+        and (v[1]==r.name or v[1]==r.nameEN) then
+        local title=clean(v[2])
+        return shopGroups[title] or shopTitles[title] or r.role
+    end
+    return r.role
+end
 local index
 local function displayName(name)
     if type(name)~="string" or name=="" or name:match("^%?+$") then return end
@@ -183,6 +216,13 @@ local function dataset()
         local k=table.concat({map,role,actorKey,math.floor(x*10000+.5),math.floor(y*10000+.5),faction or 0,groupKey},":")
         if seen[k] then return end
         seen[k]=true
+        -- A published shop still occupies its generic vendor alias. Suppress
+        -- only a later anonymous guide copy at that exact named placement.
+        if (publishedRecord and aliases[role] and finite(id) and id>0)
+            or ((role=="vendor" or aliases[role]) and not id) then
+            local alias=table.concat({"shop",map,name,x,y,faction or 0},":")
+            if id then seen[alias]=true elseif seen[alias] then return end
+        end
         local row={map=map,id=id,name=name,role=role,x=x,y=y,faction=faction or 0,group=group,city=capital,
             shop=shop,trainerBuild=trainerBuild,repairBuild=repairBuild,merchantBuild=merchantBuild,
             publishedMerchantRole=publishedRecord and aliases[role]=="vendor" and finite(id) and id>0 and role or nil}
@@ -197,7 +237,7 @@ local function dataset()
         local m=byMap[map] or {};byMap[map]=m;m[#m+1]=row
     end
     for _,r in ipairs(AT.TownServiceData or {}) do
-        add(r.map,r.id,displayName(r.name) or displayName(r.nameEN),r.role,r.x,r.y,r.faction,r.group,r.city,r.shop,nil,nil,nil,not r.object)
+        add(r.map,r.id,displayName(r.name) or displayName(r.nameEN),publishedRole(r,db),r.x,r.y,r.faction,r.group,r.city,r.shop,nil,nil,nil,not r.object)
     end
     for id,r in pairs(verifiedNative or {}) do
         add(r[5],id,r[1],r[2],r[6],r[7],r[4],r[3],nil,nil,b)
