@@ -1899,6 +1899,26 @@ local function resolve()
     if alias~=SOFT or world.unitsOverflow then return nil,"native-host-pending" end
     if prior and not (p and coldAlias and prior.guid==g) then
         if prior.direct then
+            -- A former direct lookup is no longer authoritative after
+            -- REMOVED and a fresh ADD on the same host with a new token.
+            -- Only reprove that specific binding, never sweep other plates.
+            local retired=world.retired
+            local unit=retired and retired.rebound
+            local epoch=world.unitEpoch
+            if not p and not coldAlias and g and g==prior.guid and unit and retired.directLease==prior
+                and retired.guid==g and rawequal(retired.reader,get) and rawequal(retired.api,api)
+                and (world.units[unit]==true or world.units[unit]==g) and pendingReadable(unit)
+                and read(UnitIsInInteractRange,alias)==true and read(UnitIsInInteractRange,unit)==true
+                and inquiry(api,get,unit)==retired.plate and world.retired==retired
+                and world.unitEpoch==epoch and world.direct==prior then
+                local r=newReceipt(api,get,alias,unit,retired.plate,g,name,false,g,false,g)
+                if r and r.nativeToken==unit and world.unitEpoch==epoch and world.direct==prior and not world.retired then
+                    -- Keep the exact GUID and strict alias checks on later evaluations.
+                    world.units[unit]=g
+                    world.direct={guid=g,focusEpoch=world.focusEpoch,direct=false}
+                    return r
+                end
+            end
             if world.focusEpoch<=prior.focusEpoch or not g or g==prior.guid then return nil,"native-host-pending" end
         elseif prior.guid and prior.guid~=g and (world.focusEpoch<=prior.focusEpoch or not g) then
             return nil,"native-host-pending"
@@ -2407,7 +2427,8 @@ function AT.InitGatherer()
                     exact=ok and removed==r.plate
                 end
                 if exact then
-                    world.retired={plate=r.plate,token=unit,guid=r.guid}
+                    world.retired={plate=r.plate,token=unit,guid=r.guid,
+                        directLease=r.direct and r.alias==SOFT and r.nativeToken==unit and world.direct or nil}
                     world.serial=world.serial+1;hide();return
                 elseif not current(r,false) then world.serial=world.serial+1;hide();return end
             end
