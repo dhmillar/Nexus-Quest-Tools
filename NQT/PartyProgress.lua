@@ -1552,7 +1552,7 @@ do
             return
         end
         if live~=rosterKey then reset();return end
-        paused=true
+        paused=paused or true
         scanPending,scanFallbackAt=nil,nil
         for qid,ticket in pairs(accepting) do
             local state=prior[qid]
@@ -2080,7 +2080,7 @@ do
     local function publishWatch(qid,state,guard)
         if guard() and not prior[qid] and not departed[qid] and not accepting[qid] and eq(call(Q.IsOnQuest,qid),true) and guard() and not prior[qid] and not departed[qid] and not accepting[qid] then prior[qid]=state end
     end
-    local function observe(qid,allow,title,requireHeld,guard,scopeWake)
+    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume)
         if not partyChat() then pause();return false end
         if not id(qid) or departed[qid] or guard and (prior[qid] or accepting[qid]) then return end
         local quiet=accepting[qid]
@@ -2104,6 +2104,7 @@ do
         local rowWake=allow and quiet and state and not state.completed and not quiet.quietOnly
         allow=allow and (not accepting[qid] or state and state.readyKnown==false and acceptedCurrent(accepting[qid]))
         local ready=observedReady(qid,guard)
+        if resume and not resume() then return end
         if not partyChat() then pause();return false end
         if guard and not guard() then return end
         if not inertCurrent(state) then reset();return false end
@@ -2170,6 +2171,7 @@ do
         if state.completed and not rowOnly then if guard then publishWatch(qid,state,guard) end;return end
         if guard and not guard() then return end
         local readOK,list=pcall(Q.GetQuestObjectives,qid)
+        if resume and not resume() then return end
         if not partyChat() then pause();return false end
         if guard and not guard() then return end
         if not inertCurrent(state) then reset();return false end
@@ -2476,6 +2478,20 @@ do
                 end
                 return
             end
+            -- Record only the ID and prior ordinary owner of a blocked
+            -- native wake. Never read quest progress during the pause.
+            if paused and (event=="QUEST_WATCH_UPDATE" or event=="QUEST_LOG_CRITERIA_UPDATE")
+                and id(a) and prior[a] and not prior[a].completed and not prior[a].inertProof
+                and not accepting[a] and not departed[a] and type(rosterKey)=="string"
+                and (paused==true or not paused.ids[a]) and sameProof(sessionProof) then
+                local now=call(GetTime)
+                if number(now) and paused then
+                    if paused==true then paused={at=now,proof=sessionProof,ids={},count=0} end
+                    if paused.count<32 and not paused.ids[a] then
+                        paused.ids[a]=prior[a];paused.count=paused.count+1
+                    end
+                end
+            end
             if event=="QUEST_WATCH_LIST_CHANGED" then watchDirty={} end
             -- Acceptance/removal/paid identities can change while the
             -- reader is paused. Retire their prior receipt, never read
@@ -2503,6 +2519,7 @@ do
             end
             return
         end
+        local resumed
         if unknownPause then
             local ticket=unknownPause
             local now=call(GetTime)
@@ -2513,7 +2530,7 @@ do
         elseif paused then
             local live=rosterIdentity()
             if type(live)~="string" or live~=rosterKey then reset()
-            else paused=nil end
+            else resumed,paused=paused,nil end
         end
         if event=="QUEST_LOG_CRITERIA_UPDATE" and not eq(call(Q.IsOnQuest,a),true) then return end
         if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false) and queue[1] and sendPending then
@@ -2552,6 +2569,26 @@ do
         if event=="GROUP_ROSTER_UPDATE" then
             local live=rosterIdentity()
             if type(live)=="string" and live==rosterKey then
+                -- Regen can precede chat permission. A same-party roster
+                -- update may be the first open event and normally skips
+                -- the log. Consume the interrupted wakes exactly once.
+                if type(resumed)=="table" and resumed.proof==sessionProof then
+                    local now=call(GetTime)
+                    if number(now) and now>=resumed.at and now-resumed.at<=120 then
+                        for qid,state in pairs(resumed.ids) do
+                            if not active or paused or live~=rosterKey or not sameProof(resumed.proof)
+                                or rosterIdentity()~=live or not partyChat() then return end
+                            local function current()
+                                return active and not paused and live==rosterKey and resumed.proof==sessionProof
+                                    and sameProof(resumed.proof) and rosterIdentity()==live and partyChat()
+                                    and eq(call(Q.IsOnQuest,qid),true) and prior[qid]==state
+                                    and not departed[qid] and not accepting[qid]
+                            end
+                            if prior[qid]==state and not state.completed and not departed[qid] and not accepting[qid]
+                                and observe(qid,true,nil,true,nil,nil,current)==false then return end
+                        end
+                    end
+                end
                 if queue[1] then sendNext() end
                 return
             end

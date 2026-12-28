@@ -1742,7 +1742,7 @@ end
 local arrivalHint={}
 local function forgetUnit(unit)
     if not world.units[unit] then return end
-    if type(world.units[unit])=="string" then world.waiting=world.waiting-1 end
+    if world.units[unit]=="" then world.waiting=world.waiting-1 end
     world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1
 end
 local function pendingObject(u)
@@ -2336,8 +2336,8 @@ function AT.InitGatherer()
                 if not world.units[unit] then
                     if world.count-world.waiting<128 then world.units[unit]=true;world.count=world.count+1
                     else world.unitsOverflow=true end
-                elseif world.units[unit]==arrivalHint then world.units[unit]=true
-                elseif world.units[unit]~=true then
+                elseif world.units[unit]~="" then world.units[unit]=true
+                else
                     if world.count-world.waiting>=128 then world.unitsOverflow=true
                     else world.waiting=world.waiting-1;world.units[unit]=true end
                 end
@@ -2356,10 +2356,18 @@ function AT.InitGatherer()
                 -- ADD can rebind an active token before its new object bit.
                 -- Retire the prior graphic first. Keep this ADD as a pending
                 -- hint only, subject to the same full fresh proof as cold ADD.
-                if objectOK and object==false and world.waiting<16 and epoch==world.unitEpoch and not world.units[unit] then
+                if objectOK and object==false and epoch==world.unitEpoch and not world.units[unit] then
                     local hint=pendingObject(unit)
+                    -- Reserve the 16 anonymous slots for unresolved GUIDs.
+                    -- An exact GameObject GUID uses the 128 object slots even
+                    -- while its bit is cold. Keep the hint (not true) so that
+                    -- matching the full GUID and live alias is still mandatory.
                     if hint and epoch==world.unitEpoch and not world.units[unit] then
-                        world.units[unit]=hint;world.waiting=world.waiting+1;world.count=world.count+1
+                        if hint=="" then
+                            if world.waiting>=16 then return end
+                            world.waiting=world.waiting+1
+                        elseif world.count-world.waiting>=128 then return end
+                        world.units[unit]=hint;world.count=world.count+1
                         world.unitEpoch=world.unitEpoch+1
                         -- A returning plate can have its new token and exact
                         -- GameObject GUID before its object bit becomes true.
