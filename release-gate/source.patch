@@ -1,3 +1,43 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1899,6 +1899,26 @@
+     if alias~=SOFT or world.unitsOverflow then return nil,"native-host-pending" end
+     if prior and not (p and coldAlias and prior.guid==g) then
+         if prior.direct then
++            -- A former direct lookup is no longer authoritative after
++            -- REMOVED and a fresh ADD on the same host with a new token.
++            -- Only reprove that specific binding, never sweep other plates.
++            local retired=world.retired
++            local unit=retired and retired.rebound
++            local epoch=world.unitEpoch
++            if not p and not coldAlias and g and g==prior.guid and unit and retired.directLease==prior
++                and retired.guid==g and rawequal(retired.reader,get) and rawequal(retired.api,api)
++                and (world.units[unit]==true or world.units[unit]==g) and pendingReadable(unit)
++                and read(UnitIsInInteractRange,alias)==true and read(UnitIsInInteractRange,unit)==true
++                and inquiry(api,get,unit)==retired.plate and world.retired==retired
++                and world.unitEpoch==epoch and world.direct==prior then
++                local r=newReceipt(api,get,alias,unit,retired.plate,g,name,false,g,false,g)
++                if r and r.nativeToken==unit and world.unitEpoch==epoch and world.direct==prior and not world.retired then
++                    -- Keep the exact GUID and strict alias checks on later evaluations.
++                    world.units[unit]=g
++                    world.direct={guid=g,focusEpoch=world.focusEpoch,direct=false}
++                    return r
++                end
++            end
+             if world.focusEpoch<=prior.focusEpoch or not g or g==prior.guid then return nil,"native-host-pending" end
+         elseif prior.guid and prior.guid~=g and (world.focusEpoch<=prior.focusEpoch or not g) then
+             return nil,"native-host-pending"
+@@ -2407,7 +2427,8 @@
+                     exact=ok and removed==r.plate
+                 end
+                 if exact then
+-                    world.retired={plate=r.plate,token=unit,guid=r.guid}
++                    world.retired={plate=r.plate,token=unit,guid=r.guid,
++                        directLease=r.direct and r.alias==SOFT and r.nativeToken==unit and world.direct or nil}
+                     world.serial=world.serial+1;hide();return
+                 elseif not current(r,false) then world.serial=world.serial+1;hide();return end
+             end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,108 +45,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2461
-+## Version: 1.5.2462
+-## Version: 1.5.2462
++## Version: 1.5.2463
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -216,8 +216,16 @@
- -- Use the same outdoor micro-chart classification as the route UI.
- -- A town sub-chart does not own a different terrain graph.
- local function currentLiveZone()
--    local raw=call(C_Map and C_Map.GetBestMapForUnit,"player")
--    if not finite(raw) then return end
-+    local maps=C_Map
-+    local read=maps and maps.GetBestMapForUnit
-+    if type(read)~="function" then return end
-+    local ok,raw=pcall(read,"player")
-+    if not ok then return end
-+    if not finite(raw) then
-+        if (not issecretvalue or not issecretvalue(raw)) and raw==nil
-+            and rawequal(maps,C_Map) and rawequal(read,maps.GetBestMapForUnit) then return nil,nil,true end
-+        return
-+    end
-     local parent=call(AT.GetOutdoorMicroRouteParent,raw)
-     return finite(parent) and parent or raw,raw
- end
-@@ -1409,7 +1417,10 @@
- local verified=setmetatable({},{__mode="k"})
- local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,GetFactionContext=playerSide,NavVersion=function()
-     if geometryEvidenceBuild()=="71542" then
--        local map=currentLiveZone()
-+        local map,_,gap=currentLiveZone()
-+        -- Keep the normal unmatched version. Only the display consumer
-+        -- can use a clean missing-chart receipt to reprove existing ink.
-+        if gap then return "NQTDB-dry-multiworld-faction-1","chart-gap" end
-         if finite(map) and map==2521 then return "NQTDB-zephras71542-strict-1" end
-         if currentZone(map,0) then return "NQTDB-world0-71542-strict-1" end
-         if currentZone(map,1) then return "NQTDB-world1-71542-strict-1" end
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -2256,6 +2256,16 @@
-                         objectiveCompleteMessage(qid,state,kind,total,label,i)
-                     end
-                 elseif previous.completed==false then
-+                    -- A held, untracked row can advance solely through the
-+                    -- coalesced log scan. Allow one later data publication
-+                    -- to recheck credit, just as for a scoped watch wake.
-+                    -- A metadata read itself must never rearm this gate.
-+                    if state.metadataWoken and not requireHeld and not quiet and allow and complete==false
-+                        and eq(held,true) and not state.inertProof and number(previous.observedCount)
-+                        and previous.observedCount>=0 and count>previous.observedCount and count<=total
-+                        and prior[qid]==state and sameProof(sessionProof) then
-+                        state.metadataWoken=nil
-+                    end
-                     if count<total then
-                         previous.retryUsed=nil
-                         -- A full log update may be the only wake on an
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -7433,9 +7433,23 @@
-             return
-         end
-     end
--    if d.path.current71542Graph and not d.dualGap and not d.blankChart and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true
--        and not ((d.replacementInk or d.displayOnly) and atomic.current(oldPaint,d,false)) then
--        -- Keep the solve across a transient chart gap, never its pixels.
-+    local published,publicationReason=true,nil
-+    if d.path.current71542Graph and not d.dualGap and not d.blankChart then
-+        published,publicationReason=call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)
-+    end
-+    if (not ordinary(published) or published~=true) and not ((d.replacementInk or d.displayOnly) and atomic.current(oldPaint,d,false)) then
-+        -- A nil best map during the final version read is not permission
-+        -- to publish. Revalidate only the exact committed path for display.
-+        if ordinary(publicationReason) and publicationReason=="chart-gap" and oldPaint and oldPaint==atomic.committed
-+            and oldPaint.snapshot and oldPaint.snapshot.path==d.path and currentPath==d.path
-+            and oldPaint.atomicInk then
-+            local t=oldPaint.atomicInk
-+            local marker=t.markerReceipt
-+            if (scopeWaypoint and t.source=="waypoint" or not scopeWaypoint and marker
-+                and rawequal(t.log.GetQuestObjectives,marker.reader)
-+                and call(atomic.objectiveRows,t.log,t.quest,marker.rows)==marker.rows)
-+                and atomic.tryCommitted(quest) then return end
-+        end
-         painted,currentPath,routeStatus,arrival=nil,nil,"position",nil
-         hide("published-route-receipt-failed","unproved")
-         return
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -4157,7 +4157,11 @@
-             return false
-         end
-     end
--    local nav=safe(api.NavVersion)
-+    local nav,reason=safe(api.NavVersion)
-+    if clean(reason) and reason=="chart-gap" and clean(nav) and nav=="NQTDB-dry-multiworld-faction-1"
-+        and nav~=saved.nav and walkingFaction(api)==saved.faction
-+        and not remoteGoal and not readyWitness and not proof and lastPublished==saved
-+        and nativePinPlacementRevision==epoch then return false,"chart-gap" end
-     return clean(nav) and nav==saved.nav and walkingFaction(api)==saved.faction and lastPublished==saved
-         and nativePinPlacementRevision==epoch and (readyWitness==nil or safe(readyWitness)==true)
- end

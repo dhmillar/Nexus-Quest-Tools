@@ -1,9 +1,6 @@
-## Routing
-- Preserve the already validated route while a final ordinary map/version read temporarily returns nil. This distinguishes a transient unavailable reading from a contradictory or protected reading, and revalidates the exact previous path/ownership for display only. Invalid paths are still withdrawn.
-- No estimated distance is displayed from an unproved current reading.
+## Gatherer
+- Recover a previously visible herb or mining object marker after the same native host is removed and positively returns with a new unit token, even when the direct soft-interact lookup temporarily becomes unavailable.
+- Recheck only that exact former object and current native binding, not unrelated nameplates. Require confirmed identity, range, valid host and marker eligibility; preserve normal restrictions.
+- Existing marker styles, object feed settings and native host presentation are unchanged.
 
-## Quest objective announcements
-- Allow a single subsequent quest metadata refresh after witnessed progress on an untracked, held, unfinished objective, including inventory and general quest-log updates.
-- Preserve confirmed completion, exact party audience, existing throttling, and protections against duplicate announcements.
-
-Offline replay and packaging checks only; actual client rendering and chat delivery have not been verified.
+Offline model and release checks passed; actual in-game marker behavior remains unverified.
