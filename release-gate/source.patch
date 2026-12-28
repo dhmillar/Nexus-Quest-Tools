@@ -1,47 +1,59 @@
 diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
 --- a/NQT/Gatherer.lua
 +++ b/NQT/Gatherer.lua
-@@ -1742,7 +1742,7 @@
- local arrivalHint={}
- local function forgetUnit(unit)
-     if not world.units[unit] then return end
--    if type(world.units[unit])=="string" then world.waiting=world.waiting-1 end
-+    if world.units[unit]=="" then world.waiting=world.waiting-1 end
-     world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1
- end
- local function pendingObject(u)
-@@ -2336,8 +2336,8 @@
-                 if not world.units[unit] then
-                     if world.count-world.waiting<128 then world.units[unit]=true;world.count=world.count+1
-                     else world.unitsOverflow=true end
--                elseif world.units[unit]==arrivalHint then world.units[unit]=true
--                elseif world.units[unit]~=true then
-+                elseif world.units[unit]~="" then world.units[unit]=true
-+                else
-                     if world.count-world.waiting>=128 then world.unitsOverflow=true
-                     else world.waiting=world.waiting-1;world.units[unit]=true end
-                 end
-@@ -2356,10 +2356,18 @@
-                 -- ADD can rebind an active token before its new object bit.
-                 -- Retire the prior graphic first. Keep this ADD as a pending
-                 -- hint only, subject to the same full fresh proof as cold ADD.
--                if objectOK and object==false and world.waiting<16 and epoch==world.unitEpoch and not world.units[unit] then
-+                if objectOK and object==false and epoch==world.unitEpoch and not world.units[unit] then
-                     local hint=pendingObject(unit)
-+                    -- Reserve the 16 anonymous slots for unresolved GUIDs.
-+                    -- An exact GameObject GUID uses the 128 object slots even
-+                    -- while its bit is cold. Keep the hint (not true) so that
-+                    -- matching the full GUID and live alias is still mandatory.
-                     if hint and epoch==world.unitEpoch and not world.units[unit] then
--                        world.units[unit]=hint;world.waiting=world.waiting+1;world.count=world.count+1
-+                        if hint=="" then
-+                            if world.waiting>=16 then return end
-+                            world.waiting=world.waiting+1
-+                        elseif world.count-world.waiting>=128 then return end
-+                        world.units[unit]=hint;world.count=world.count+1
-                         world.unitEpoch=world.unitEpoch+1
-                         -- A returning plate can have its new token and exact
-                         -- GameObject GUID before its object bit becomes true.
+@@ -1780,7 +1780,17 @@
+             or read(UnitIsInInteractRange,r.alias)~=true then return false end
+     end
+     local yes,a,screenOnly=host(r.plate)
+-    if not yes or screenOnly~=r.screenOnly or a==0 and (r.combat or not r.direct or r.alias~=SOFT or read(UnitIsInInteractRange,r.alias)~=true) then return false end
++    if not yes or screenOnly~=r.screenOnly then return false end
++    local faded=a==0 and not r.direct
++    if a==0 and (r.combat or r.alias~=SOFT or read(UnitIsInInteractRange,SOFT)~=true) then return false end
++    -- A shown host can fade independently of its in-range object. Only
++    -- our attached child ignores alpha. Require the exact live ADD,
++    -- both range receipts, GUID and native token on every faded sample.
++    if faded then
++        if r.screen or r.nativeToken~=r.unit or not r.guid or not world.units[r.unit]
++            or not pendingReadable(r.unit) or read(UnitIsInInteractRange,r.unit)~=true then return false end
++        full=true
++    end
+     if screenOnly then
+         local unit=r.nativeToken or r.eventToken or not r.direct and r.unit
+         if r.eventToken and (world.unitsOverflow or r.unitEpoch~=world.unitEpoch or not world.units[r.eventToken]) then return false end
+@@ -1801,12 +1811,12 @@
+         if (r.coldAlias or r.addHint) and r.nativeToken and r.nativeToken~=r.unit then return false end
+         local tg,tok=fingerprint(r.unit)
+         if not tok or tg~=r.tokenGUID then return false end
+-        if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias or r.addHint) then return false end
++        if not sameObjectAlias(r.alias,r.unit,g,tg,faded or r.coldAlias or r.addHint) then return false end
+     end
+     if full then
+         local tok,tokenOK=nativeTokenOf(r.plate)
+         if not tokenOK or tok~=r.nativeToken or not exactToken(r.api,r.get,r.plate,r.alias,g,tok)
+-            or not nativeCenter(r.plate,r.combat or r.screen) then return false end
++            or not nativeCenter(r.plate,faded or r.combat or r.screen) then return false end
+         local visible,_,screenOnly=host(r.plate)
+         if not visible or screenOnly~=r.screenOnly then return false end
+         local post,postOK,postName=(r.coldAlias and coldAliasFingerprint or fingerprint)(r.alias)
+@@ -1820,7 +1830,7 @@
+     local retired=world.retired
+     local combat=read(InCombatLockdown);if type(combat)~="boolean" then return end
+     local yes,a,screenOnly=host(p)
+-    if not yes or a==0 and (combat or not direct or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
++    if not yes or a==0 and (combat or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
+     local token,tokenOK=nativeTokenOf(p)
+     if not tokenOK or not exactToken(api,get,p,alias,g,token) or not nativeCenter(p,combat or screenOnly) then return end
+     local r={api=api,get=get,alias=alias,unit=u,plate=p,addHint=addHint,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias,screenOnly=screenOnly,screen=screenOnly}
+@@ -2100,7 +2110,8 @@
+         if r.combat or r.screen or r.coldAlias then valid=current(r,false)
+         else
+             local yes,a,screenOnly=host(r.plate)
+-            valid=yes and not screenOnly and (a>0 or r.direct and r.alias==SOFT and read(UnitIsInInteractRange,r.alias)==true)
++            valid=yes and not screenOnly and (a>0 or not r.direct and current(r,true)
++                or r.direct and r.alias==SOFT and read(UnitIsInInteractRange,r.alias)==true)
+                 and r.serial==world.serial and ordinary(C_NamePlate) and rawequal(C_NamePlate,r.api)
+                 and rawequal(skillField(r.api,"GetNamePlateForUnit"),r.get)
+                 and read(UnitIsGameObject,r.alias)==true
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -49,110 +61,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2459
-+## Version: 1.5.2460
+-## Version: 1.5.2460
++## Version: 1.5.2461
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -1552,7 +1552,7 @@
-             return
-         end
-         if live~=rosterKey then reset();return end
--        paused=true
-+        paused=paused or true
-         scanPending,scanFallbackAt=nil,nil
-         for qid,ticket in pairs(accepting) do
-             local state=prior[qid]
-@@ -2080,7 +2080,7 @@
-     local function publishWatch(qid,state,guard)
-         if guard() and not prior[qid] and not departed[qid] and not accepting[qid] and eq(call(Q.IsOnQuest,qid),true) and guard() and not prior[qid] and not departed[qid] and not accepting[qid] then prior[qid]=state end
-     end
--    local function observe(qid,allow,title,requireHeld,guard,scopeWake)
-+    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume)
-         if not partyChat() then pause();return false end
-         if not id(qid) or departed[qid] or guard and (prior[qid] or accepting[qid]) then return end
-         local quiet=accepting[qid]
-@@ -2104,6 +2104,7 @@
-         local rowWake=allow and quiet and state and not state.completed and not quiet.quietOnly
-         allow=allow and (not accepting[qid] or state and state.readyKnown==false and acceptedCurrent(accepting[qid]))
-         local ready=observedReady(qid,guard)
-+        if resume and not resume() then return end
-         if not partyChat() then pause();return false end
-         if guard and not guard() then return end
-         if not inertCurrent(state) then reset();return false end
-@@ -2170,6 +2171,7 @@
-         if state.completed and not rowOnly then if guard then publishWatch(qid,state,guard) end;return end
-         if guard and not guard() then return end
-         local readOK,list=pcall(Q.GetQuestObjectives,qid)
-+        if resume and not resume() then return end
-         if not partyChat() then pause();return false end
-         if guard and not guard() then return end
-         if not inertCurrent(state) then reset();return false end
-@@ -2476,6 +2478,20 @@
-                 end
-                 return
-             end
-+            -- Record only the ID and prior ordinary owner of a blocked
-+            -- native wake. Never read quest progress during the pause.
-+            if paused and (event=="QUEST_WATCH_UPDATE" or event=="QUEST_LOG_CRITERIA_UPDATE")
-+                and id(a) and prior[a] and not prior[a].completed and not prior[a].inertProof
-+                and not accepting[a] and not departed[a] and type(rosterKey)=="string"
-+                and (paused==true or not paused.ids[a]) and sameProof(sessionProof) then
-+                local now=call(GetTime)
-+                if number(now) and paused then
-+                    if paused==true then paused={at=now,proof=sessionProof,ids={},count=0} end
-+                    if paused.count<32 and not paused.ids[a] then
-+                        paused.ids[a]=prior[a];paused.count=paused.count+1
-+                    end
-+                end
-+            end
-             if event=="QUEST_WATCH_LIST_CHANGED" then watchDirty={} end
-             -- Acceptance/removal/paid identities can change while the
-             -- reader is paused. Retire their prior receipt, never read
-@@ -2503,6 +2519,7 @@
-             end
-             return
-         end
-+        local resumed
-         if unknownPause then
-             local ticket=unknownPause
-             local now=call(GetTime)
-@@ -2513,7 +2530,7 @@
-         elseif paused then
-             local live=rosterIdentity()
-             if type(live)~="string" or live~=rosterKey then reset()
--            else paused=nil end
-+            else resumed,paused=paused,nil end
-         end
-         if event=="QUEST_LOG_CRITERIA_UPDATE" and not eq(call(Q.IsOnQuest,a),true) then return end
-         if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false) and queue[1] and sendPending then
-@@ -2552,6 +2569,26 @@
-         if event=="GROUP_ROSTER_UPDATE" then
-             local live=rosterIdentity()
-             if type(live)=="string" and live==rosterKey then
-+                -- Regen can precede chat permission. A same-party roster
-+                -- update may be the first open event and normally skips
-+                -- the log. Consume the interrupted wakes exactly once.
-+                if type(resumed)=="table" and resumed.proof==sessionProof then
-+                    local now=call(GetTime)
-+                    if number(now) and now>=resumed.at and now-resumed.at<=120 then
-+                        for qid,state in pairs(resumed.ids) do
-+                            if not active or paused or live~=rosterKey or not sameProof(resumed.proof)
-+                                or rosterIdentity()~=live or not partyChat() then return end
-+                            local function current()
-+                                return active and not paused and live==rosterKey and resumed.proof==sessionProof
-+                                    and sameProof(resumed.proof) and rosterIdentity()==live and partyChat()
-+                                    and eq(call(Q.IsOnQuest,qid),true) and prior[qid]==state
-+                                    and not departed[qid] and not accepting[qid]
-+                            end
-+                            if prior[qid]==state and not state.completed and not departed[qid] and not accepting[qid]
-+                                and observe(qid,true,nil,true,nil,nil,current)==false then return end
-+                        end
-+                    end
-+                end
-                 if queue[1] then sendNext() end
-                 return
-             end
