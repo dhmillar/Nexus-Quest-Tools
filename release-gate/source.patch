@@ -5,114 +5,328 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2439
-+## Version: 1.5.2440
+-## Version: 1.5.2440
++## Version: 1.5.2441
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -1341,6 +1341,16 @@
-         end
-         if not number(home) or not number(instance) or home==instance then return end
-         local h,i=call(IsInGroup,home),call(IsInGroup,instance)
-+        -- With a smaller home party inside a larger instance group, the
-+        -- active party tokens cannot attest to the home audience. Require
-+        -- exact per-GUID instance membership in rosterIdentity as well.
-+        if eq(h,true) and eq(i,true) and eq(call(IsInRaid,home),false)
-+            and eq(call(IsInRaid,instance),false) then
-+            local n,a,b=call(GetNumSubgroupMembers),call(GetNumSubgroupMembers,home),call(GetNumSubgroupMembers,instance)
-+            if id(n) and id(a) and id(b) and a<n and n==b and n<=4 then
-+                return "INSTANCE_CHAT",instance,true
-+            end
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -579,7 +579,7 @@
+ end
+ 
+ local function hide(reason,authority)
+-    watchedSwitch.ink.committed=nil
++    watchedSwitch.ink.committed=nil;watchedSwitch.ink.livePath=nil
+     watchedSwitch.diag.drop(reason or "unclassified-hide",authority)
+     watchedSwitch.ink.pixelPath,watchedSwitch.ink.pixelFrame,watchedSwitch.ink.chartRoundoff=nil,nil,nil
+     local ink=watchedSwitch.ink
+@@ -2245,7 +2245,7 @@
+     local ink=watchedSwitch.ink
+     return frame==ink.host and lines==ink.ownerPool and ink.plan~=nil and not ink.retiring
+ end
+-function watchedSwitch.ink.begin()
++function watchedSwitch.ink.begin(path)
+     local ink=watchedSwitch.ink
+     if ink.host~=frame or ink.ownerPool~=lines then
+         ink.poolDenied=nil
+@@ -2255,9 +2255,82 @@
+     -- in-flight plans. An immediate retry owns the original plan.
+     local plan=ink.idlePlan or {}
+     plan.batch=(plan.batch or 0)+1
++    plan.routePath=path
+     ink.visibleHost=frame and call(frame.IsVisible,frame)==true or nil
+     ink.plan,ink.idlePlan,ink.staged,ink.retiring=plan,nil,ink.idleStage or {},nil
+     ink.idleStage=nil
++end
++-- Persistent projection. Validate a complete draft before changing any
++-- visible point. The reusable numeric draft doubles as the rollback log.
++function watchedSwitch.ink.moveReceipt(r,host)
++    if not r or not r.nqtShown then return false end
++    if r.IsForbidden then
++        local denied=r:IsForbidden()
++        if not ordinary(denied) or denied~=false then return false end
++    end
++    if r.CanBeAccessedInContext then
++        local access=r:CanBeAccessedInContext()
++        if not ordinary(access) or access~=true then return false end
++    end
++    local protected=r:IsProtected()
++    if not ordinary(protected) or protected~=false then return false end
++    local parent=r:GetParent()
++    if not ordinary(parent) or not rawequal(parent,host) then return false end
++    local shown=r:IsVisible()
++    if not ordinary(shown) or shown~=true then return false end
++    local alpha=r:GetAlpha()
++    return finite(alpha) and alpha>0
++end
++function watchedSwitch.ink.movable(r,host)
++    local ok,yes=pcall(watchedSwitch.ink.moveReceipt,r,host)
++    return ok and yes==true
++end
++function watchedSwitch.ink.canMove(a,r,g,lit)
++    local ink=watchedSwitch.ink
++    if not (r and r.nqtShown and r.nqtStyle==a.style and r.nqtAlpha==a.alpha and g.nqtShown==lit
++        and (a.x~=a.u or a.y~=a.v) and (a.x~=r.nqtEndX or a.y~=r.nqtEndY)
++        and ink.movable(r,frame) and (not lit or ink.movable(g,frame))) then return false end
++    a.ox,a.oy,a.ou,a.ov=r.nqtX,r.nqtY,r.nqtEndX,r.nqtEndY
++    a.px,a.py,a.pu,a.pv=g.nqtX,g.nqtY,g.nqtEndX,g.nqtEndY
++    a.move=true
++    return true
++end
++function watchedSwitch.ink.slide(plan,count,valid)
++    local ink=watchedSwitch.ink
++    local pool,host=lines,frame
++    if ink.sliding or ink.plan~=plan or not ink.bankCurrent() then return false end
++    ink.sliding=true
++    local moved=0
++    for i=1,count do
++        local a,r=plan[i],pool[i]
++        if a.move then
++            moved=i
++            if not pcall(place,r,a.x,a.y,a.u,a.v,a.gx,a.gy,a.gu,a.gv)
++                or ink.plan~=plan or not ink.bankCurrent() or not ink.movable(r,host)
++                or r.autoTrackGlow.nqtShown and not ink.movable(r.autoTrackGlow,host) then break end
 +        end
-         if eq(h,true) and (eq(i,false) or eq(i,true)) and eq(call(IsInRaid,home),false) then return "PARTY",home,i==true end
-         if eq(h,false) and eq(i,true) and eq(call(IsInRaid,instance),false) then return "INSTANCE_CHAT",instance end
-     end
-@@ -1414,6 +1424,14 @@
-     local function objectiveLabel(row)
-         local label=cleanChatText(field(row,"text"))
-         if label then
-+            -- Localized objectives can have a suffix after the live count.
-+            -- Remove an interior ratio only when the native row agrees.
-+            local n,total=field(row,"numFulfilled"),field(row,"numRequired")
-+            if number(n) and number(total) and label:find("%D%d+%s*/%s*%d+%s+%S") then
-+                label=label:gsub("(%d+)%s*/%s*(%d+)",function(a,b)
-+                    if tonumber(a)==n and tonumber(b)==total then return " " end
-+                end,1):gsub("%s+"," "):gsub("^ ",""):gsub(" $","")
-+            end
-             label=label:gsub("^%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*[:%-]?%s*","")
-                 :gsub("%s*[(]?%s*%d+%s*/%s*%d+%s*[)]?%s*$",""):gsub("[%s:]+$","")
-         end
-@@ -1734,6 +1752,33 @@
-         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
-         announceCompletion(qid,state,clip(label,138).." (complete)")
-     end
-+    -- Ready and objective credit can arrive in the same scan. Include
-+    -- every proven last-row transition, folding Ready into the last notice.
-+    local function announceFinal(qid,state,held)
-+        local rows=eq(held,true) and next(state.rows) and call(Q.GetQuestObjectives,qid)
-+        if prior[qid]~=state or departed[qid] or not active then return end
-+        local last
-+        if is(rows,"table") and not state.inertProof and eq(call(Q.IsOnQuest,qid),true)
-+            and prior[qid]==state and not departed[qid] then
-+            for i=1,math.min(#rows,32) do
-+                local old,row=state.rows[i],field(rows,i)
-+                local count=field(row,"numFulfilled")
-+                if old and old.completed==false and old.label and not old.inert
-+                    and old.kind==field(row,"type") and old.total==field(row,"numRequired")
-+                    and number(count) and count%1==0 and count>=old.total
-+                    and field(row,"finished")==true and old.label==objectiveLabel(row) then
-+                    if last then objectiveCompleteMessage(qid,state,last.kind,last.total,last.label) end
-+                    last=old
++        if i==count and call(valid)==true and ink.plan==plan and ink.bankCurrent()
++            and call(host.IsVisible,host)==true then
++            ink.sliding=nil
++            return true
++        end
++    end
++    if ink.plan==plan and pool==lines and host==frame and not ink.retiring then
++        for i=moved,1,-1 do
++            local a,r=plan[i],pool[i]
++            if a.move and ink.plan==plan and ink.bankCurrent() and ink.movable(r,host) then
++                r.nqtX,r.nqtEndX=nil,nil
++                pcall(anchorStroke,r,a.ox,a.oy,a.ou,a.ov)
++                local g=r.autoTrackGlow
++                if ink.plan==plan and ink.bankCurrent() and g.nqtShown and ink.movable(g,host) then
++                    g.nqtX,g.nqtEndX=nil,nil
++                    pcall(anchorStroke,g,a.px,a.py,a.pu,a.pv)
 +                end
 +            end
 +        end
-+        local detail="Quest complete!"
-+        if last then
-+            local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
-+            detail=clip(last.label..amount,125).." - "..detail
-+        end
-+        announceCompletion(qid,state,detail,true)
 +    end
-     -- Native Ready can settle after the last visible objective is already
-     -- finished. A whole-quest wake needs every ordinary current objective
-     -- and the same earlier observed row identity, not full counts alone.
-@@ -1826,7 +1871,7 @@
-                 local newComplete=state.readyKnown==false
-                 state.completed,state.readyKnown=true,true
-                 finish()
--                if newComplete then announceCompletion(qid,state,"Quest complete!",true);sendNext() end
-+                if newComplete then announceFinal(qid,state,true);sendNext() end
-                 return
-             end
-             local list=call(Q.GetQuestObjectives,qid)
-@@ -1966,7 +2011,7 @@
-                 quiet.baselineProof=proof
-             end
++    ink.sliding=nil
++    return false
+ end
+ function watchedSwitch.ink.commit(count,valid,repeatDry)
+     local ink=watchedSwitch.ink
+@@ -2265,6 +2338,9 @@
+     if not plan then return true end
+     plan.refused=nil
+     if not finite(count) or count<=0 or count>minimapScanBudget*2+2 then ink.abort();return false end
++    local flexible=plan.routePath and ink.livePath==plan.routePath and ink.visibleHost
++        and not ink.sliding and ink.bankCurrent()
++    local motion=false
+     -- Delay replacement bookkeeping until a slot really differs.
+     -- An exact repeat still requires current source, owner and host.
+     local nextLines,retained,free=nil,nil,ink.spare or {}
+@@ -2273,14 +2349,15 @@
+         ink.idleLines,ink.idleMarks=nil,nil
+     end
+     if count~=lines.used or count~=#lines then acquire() end
+-    -- Only spare strokes may be re-anchored. Inactive slots in the
+-    -- old active pool are reclaimed after a successful commit.
++    -- Reuse matching body/glow pairs even when a tail enters or leaves
++    -- the viewport. Only new topology or changed styles need spare art.
+     for i=1,count do
+         local spec,old=plan[i],lines[i]
+         if not spec or spec.batch~=plan.batch or not finite(spec.x) or not finite(spec.y)
+             or not finite(spec.u) or not finite(spec.v) then
+             ink.abort();return false
          end
--        if allow and newComplete then announceCompletion(qid,state,"Quest complete!",true) end
-+        if allow and newComplete then announceFinal(qid,state,held) end
-         if state.completed then if guard then publishWatch(qid,state,guard) end;return end
-         if guard and not guard() then return end
-         local list=call(Q.GetQuestObjectives,qid)
-@@ -2025,7 +2070,17 @@
-                         objectiveCompleteMessage(qid,state,kind,total,label)
-                     end
-                 elseif previous.completed==false then
--                    if count<total then previous.retryUsed=nil end
-+                    if count<total then
-+                        previous.retryUsed=nil
-+                        -- A full log update may be the only wake on an
-+                        -- untracked quest. Only an actual advance on the
-+                        -- same readable unfinished row earns a bounded retry.
-+                        if not scopeWake and allow and complete==false and eq(held,true)
-+                            and number(previous.observedCount) and count>previous.observedCount
-+                            and not state.inertProof and prior[qid]==state and sameProof(sessionProof) then
-+                            retryObjective(qid,state,i,previous,label,count)
-+                        end
-+                    end
-                     if allow and total>0 and count>=total and label and previous.label==label then
-                         -- A full ordinary counter is only a bounded wake,
-                         -- never the native completion credit itself.
++        spec.move=nil
+         local lit=spec.style<=4 and not spec.alpha and spec.gx~=false
+         local glow=old and old.autoTrackGlow
+         local gx,gy,gu,gv=spec.gx or spec.x,spec.gy or spec.y,spec.gu or spec.u,spec.gv or spec.v
+@@ -2288,6 +2365,9 @@
+             and old.nqtX==spec.x and old.nqtY==spec.y and old.nqtEndX==spec.u and old.nqtEndY==spec.v
+             and glow.nqtShown==(lit and true or false)
+             and (not lit or glow.nqtX==gx and glow.nqtY==gy and glow.nqtEndX==gu and glow.nqtEndY==gv) then
++            if nextLines then nextLines[i]=old;retained[old]=true end
++        elseif flexible and ink.canMove(spec,old,glow,lit and true or false) then
++            motion=true
+             if nextLines then nextLines[i]=old;retained[old]=true end
+         else
+             if not nextLines then
+@@ -2304,6 +2384,7 @@
+     -- A Show failure cannot retire the previous frame. Do this before
+     -- hiding any obsolete stroke, even if the frame is already shown.
+     if plan.refused==plan.batch or type(valid)~="function" or call(valid)~=true then return false end
++    if motion and not nextLines and not ink.slide(plan,count,valid) then return false end
+     -- No replacement was staged. The fresh full validation above
+     -- already proved this very same dry path and shown host after
+     -- projection. Avoid a no-op Show and its post-mutation work.
+@@ -2312,7 +2393,7 @@
+         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
+         return true
+     end
+-    frame:Show()
++    if not ink.visibleHost then frame:Show() end
+     if call(valid)~=true or ink.visibleHost and call(frame.IsVisible,frame)~=true then return false end
+     if not nextLines then
+         ink.idleStage=ink.staged
+@@ -2327,6 +2408,7 @@
+         if not finite(alpha) or alpha<=0 or ink.plan~=plan or ink.retiring
+             or ink.visibleHost and call(body.IsVisible,body)~=true then return false end
+     end
++    if motion and not ink.slide(plan,count,valid) then return false end
+     for i=1,lines.used or 0 do
+         local r=lines[i]
+         if not retained[r] then
+@@ -2343,6 +2425,7 @@
+         end
+     end
+     for i=(lines.used or 0)+1,#lines do free[#free+1]=lines[i] end
++    ink.livePath=plan.routePath
+     nextLines.used=count
+     for i=#lines,1,-1 do retained[lines[i]]=nil;lines[i]=nil end
+     ink.idleLines,ink.idleMarks=lines,retained
+@@ -5350,7 +5433,7 @@
+         if not(finite(w) and w>0 and finite(h) and h>0 and current()) then return false end
+         local d={quest=quest,path=path,selected=snap.selected,origin=origin,w=w,h=h,
+             cosine=math.cos(facing),sine=math.sin(facing),rotating=rotating,minimapProjection=true,rawPlayerChart=p.map,committedProjectionCache=t.committedProjectionCache}
+-        ink.begin()
++        ink.begin(path)
+         local ok,count=pcall(paintMinimap,d,scale,xlim,ylim,seg,fraction,mask)
+         local done,committed
+         if ok and (not finite(count) or count<=0) then ink.abort();return false end
+@@ -5424,7 +5507,7 @@
+     if t and path and (t.layeredNearbyGap or path.current71542Graph==true and not path.caveLayered and type(t.displayLease)=="function")
+         and frame and call(frame.IsShown,frame)==true and (lines.used or 0)>0 then
+         if not t.committedProjectionCache then t.committedProjectionCache={} end
+-        ink.committed=p
++        ink.committed=p;ink.livePath=path
+     else
+         -- A transient UV gap may paint a verified same-path sample that
+         -- cannot itself issue a new lease. Never erase the previous lease
+@@ -5490,7 +5573,7 @@
+     elseif not (last and last.x==d.origin.x and last.y==d.origin.y and last.segment==segment and last.fraction==fraction
+         and last.W==W and last.H==H and last.R==R and last.shape==shape
+         and last.rotating==rotating and last.facing==facing) then
+-        ink.begin()
++        ink.begin(path)
+         local ok,count=pcall(paintMinimap,d,scale,xlim,ylim,segment,fraction,mask)
+         if ok and (not finite(count) or count<=0) then ink.abort();return false end
+         local done,committed
+@@ -7227,7 +7310,7 @@
+         committedReplacement=atomic.committedReplacement(d,minimapScale,xLimit,yLimit,minimapMask,defaultRound)
+         if committedReplacement then retain=true end
+     end
+-    if retain then atomic.begin()
++    if retain then atomic.begin(d.path)
+     elseif correction and frame and call(frame.IsShown,frame)==true and oldPaint.snapshot.path~=d.path then
+         local oldPath,oldGoal=oldPaint.snapshot.path,oldPaint.snapshot.selected
+         -- Retire a replaced owner or known stale provider immediately.
+@@ -7249,7 +7332,7 @@
+     local progressBank=atomic.motionReady() and not atomic.plan and minimapScale and oldPaint and oldPaint.snapshot
+         and oldPaint.snapshot.path==d.path and oldPaint.snapshot.quest==quest and oldPaint.map==d.origin.map
+         and (d.path.current71542Graph or d.path.caveLayered) and not d.atomicPending
+-    if progressBank then atomic.begin() end
++    if progressBank then atomic.begin(d.path) end
+     local drawn,count,routeWait=pcall(walk,d,minimapScale,xLimit,yLimit,minimapMask)
+     if not drawn then
+         -- Ordinary progress updates reuse their existing strokes. A
+@@ -8394,7 +8477,7 @@
+     local count
+     local bank=watchedSwitch.ink
+     local staged=bank.motionReady() and not bank.plan and (d.path.current71542Graph or d.path.caveLayered)
+-    if staged then bank.begin() end
++    if staged then bank.begin(d.path) end
+     if proof and not d.minimapRecovering and segment==trimSegment and pct==trimFraction then
+         local leg,f=shortCorner.current(d,proof,now,trimSegment,trimFraction,scale,xLimit,yLimit,mask)
+         if leg then
+diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
+--- a/NQT/WorldRoute.lua
++++ b/NQT/WorldRoute.lua
+@@ -644,6 +644,14 @@
+         end
+     end
+ end
++function stockChartInk.movable(f,host)
++    if f.IsForbidden and call(f.IsForbidden,f)~=false then return false end
++    if f.CanBeAccessedInContext and call(f.CanBeAccessedInContext,f)~=true then return false end
++    local alpha=call(f.GetAlpha,f)
++    return call(f.IsProtected,f)==false and rawequal(call(f.GetParent,f),host)
++        and call(f.IsVisible,f)==true and finite(alpha) and alpha>0
++end
++
+ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
+     local x,y,u,v=clip(ax,ay,bx,by,bounds)
+     if not x or (controller and x==u and y==v)
+@@ -677,6 +685,15 @@
+             or region.nqtEndX~=c or region.nqtEndY~=d
+             or region.nqtX~=a or region.nqtY~=b then
+             stockChartInk.guardBody(path)
++            -- The accepted world path is stationary. Defer movement of
++            -- its leading point until all chart and owner checks pass.
++            if i==1 and lines.walkPath==path and lines.canvasHost==canvas and lines.chartW==w and lines.chartH==h
++                and region.nqtStyle==style and region.nqtScale==artScale and region.nqtEndX==c and region.nqtEndY==d
++                and (a~=c or b~=d) and lines.visibleHost and not lines.sliding
++                and stockChartInk.movable(region,overlay) and stockChartInk.movable(region.autoTrackGlow,overlay) then
++                lines.leading,lines.leadX,lines.leadY=region,a,b
++                return true
++            end
+             local spare=math.max(i+1,lines.spare)
+             while lines[spare] and lines[spare].nqtShown do spare=spare+1 end
+             lines.spare=spare+1
+@@ -4654,6 +4671,7 @@
+     local used,x,y,text=0
+     lines.visibleHost=call(overlay.IsVisible,overlay)==true
+     lines.revoked,lines.revealed,lines.guard=nil,nil,nil
++    lines.leading=nil
+     local clippedStrokes
+     local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
+         and walk and #snapshot.path.waypoints<=128 and snapshot.selected and snapshot.selected.map==id
+@@ -5482,7 +5500,7 @@
+     else
+         stockChartInk.paint=nil
+     end
+-    if walk and lines.revealed then
++    if walk and (lines.revealed or lines.leading) then
+         if directStockPin then
+             local p,o,raw=call(AT.GetSelectedUserWaypoint)
+             if not (clean(o) and o==nil and finite(raw) and raw==directStockPin.map
+@@ -5506,6 +5524,28 @@
+         end
+     end
+     if lines.revoked then suspendWorldProjection("world route withdrawn during paint");return end
++    if lines.leading and used>0 and lines[1]==lines.leading then
++        local pool,r=lines,lines.leading
++        local glow,x,y=r.autoTrackGlow,lines.leadX,lines.leadY
++        local function current()
++            return lines==pool and not pool.revoked and pool.leading==r and pool[1]==r
++                and pool.canvasHost==canvas and pool.walkPath==snapshot.path
++        end
++        if current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
++            pool.sliding=true
++            local ok=pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,x,y)
++            if ok and current() then ok=pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,x,y) end
++            if ok and current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
++                r.nqtX,r.nqtY=x,y
++            elseif current() then
++                if stockChartInk.movable(glow,overlay) then pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,r.nqtX,r.nqtY) end
++                if current() and stockChartInk.movable(r,overlay) then pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,r.nqtX,r.nqtY) end
++            end
++            pool.sliding=nil
++            if not current() then return end
++        end
++        pool.leading=nil
++    end
+     lines.walkPath=walk and snapshot.path or nil
+     lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
+     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
+@@ -5518,7 +5558,9 @@
+     if directLeg and used==0 and flight and not (pad or m or stitch or ownCanvas) and worldRouteDisplay=="travel advice only" then
+         stockTravelLegend={leg=directLeg,map=map,canvas=canvas,overlay=overlay}
+     end
+-    if text or used>0 then overlay:Show() else overlay:Hide() end
++    if text or used>0 then
++        if call(overlay.IsShown,overlay)~=true then overlay:Show() end
++    else overlay:Hide() end
+     stockChartInk.retire(used)
+     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
+     if used>0 and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
