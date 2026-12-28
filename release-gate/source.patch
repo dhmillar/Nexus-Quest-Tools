@@ -1,3 +1,66 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1881,6 +1881,14 @@
+     end
+     local g,gOK,name=(coldAlias and coldAliasFingerprint or fingerprint)(alias)
+     if not gOK then return nil,"native-object-identity-unreadable" end
++    -- A synchronous focus change can precede the alias readback. Do not
++    -- spend its epoch by binding the outgoing object again. The event
++    -- cannot identify a host or authorize any marker on its own.
++    local lease=world.direct
++    if alias==SOFT and lease and lease.awaiting and lease.awaiting~=g then
++        lease.lagged=true
++        return nil,"native-host-pending"
++    end
+     local p,pOK=inquiry(api,get,alias)
+     if not pOK then return nil,"native-host-unreadable" end
+     if p and not coldAlias then
+@@ -1927,6 +1935,9 @@
+     local found
+     for u,hint in pairs(world.units)do
+         local pending=hint==arrivalHint and "" or type(hint)=="string" and hint or nil
++        -- After a stale alias, even an ordinary ADD must prove identity
++        -- again with a current native token comparison and matching GUIDs.
++        if hint==true and prior and prior.lagged and prior.awaiting then pending=prior.awaiting end
+         local tg,tok
+         if not pending or g and (pending=="" or pending==g) and read(UnitIsGameObject,u)==true and pendingReadable(u) then
+             tg,tok=fingerprint(u)
+@@ -2333,7 +2344,7 @@
+     if watch then return end
+     if type(SlashCmdList)=="table" then SLASH_NQTGATHERDIAG1="/nqtgatherdiag";SlashCmdList.NQTGATHERDIAG=gathererDiagnostic end
+     watch=CreateFrame("Frame")
+-    watch:SetScript("OnEvent",function(_,event,unit)
++    watch:SetScript("OnEvent",function(_,event,unit,newTarget)
+         if event=="CVAR_UPDATE" then
+             if not changing and inWorld then observeNativeChoices(unit) end
+             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
+@@ -2359,7 +2370,24 @@
+         elseif event=="PLAYER_REGEN_DISABLED" then world.serial=world.serial+1;hide();evaluate();return
+         elseif event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then professionDirty=true
+         elseif event=="PLAYER_SOFT_INTERACT_CHANGED" then
+-            -- No payload GUID use; native current object/host is re-read.
++            -- Only ordinary GameObject-to-GameObject transitions with the
++            -- same outgoing owner may veto stale alias data. Never inspect
++            -- restricted GUIDs. A subsequent event supersedes this veto.
++            local lease=world.direct
++            if lease then
++                local outgoing=lease.awaiting or lease.guid
++                lease.awaiting,lease.lagged=nil,nil
++                if type(canaccessvalue)=="function" and ordinary(unit) and ordinary(newTarget) then
++                    local ok,matched=pcall(function()
++                        if canaccessvalue(unit) and canaccessvalue(newTarget)
++                            and objectID(unit) and objectID(newTarget) then
++                            return unit==outgoing and unit~=newTarget
++                        end
++                        return false
++                    end)
++                    if ok and matched and world.direct==lease then lease.awaiting=newTarget end
++                end
++            end
+             world.focusEpoch=world.focusEpoch+1;world.serial=world.serial+1;hide()
+         elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
+             local object,objectOK=identityValue(UnitIsGameObject,unit)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,102 +68,105 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2466
-+## Version: 1.5.2467
+-## Version: 1.5.2467
++## Version: 1.5.2468
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -2236,7 +2236,8 @@
-                         -- A scoped native objective wake may publish a partial
-                         -- count first, including when another row completes.
-                         -- Retain only this exact monotonic ordinary row.
--                        earlyRows[i]={row=previous,label=label,count=count,advanced=count>previous.observedCount}
-+                        earlyRows[i]={row=previous,label=label,count=count,advanced=count>previous.observedCount,
-+                            heldBefore=previous.heldSample}
-                     end
-                     if previous and (previous.observedCount~=count or complete~=previous.completed) then changed=true end
-                 end
-@@ -2321,7 +2322,12 @@
-         if earlyRows and not state.completed and prior[qid]==state
-             and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat() then
-             for i,slot in pairs(earlyRows) do
--                if (not changed or slot.advanced) and rows[i]==slot.row and slot.row.completed==false and slot.row.earlyWakeCount~=slot.count then
-+                -- A scoped quest wake can publish one finished row before a
-+                -- sibling. Preserve the same bounded early check for that
-+                -- already-held unfinished sibling. Only a fresh matching
-+                -- full count and finished flag can grant objective credit.
-+                if (not changed or slot.advanced or finalTransition and slot.heldBefore)
-+                    and rows[i]==slot.row and slot.row.completed==false and slot.row.earlyWakeCount~=slot.count then
-                     retryObjective(qid,state,i,slot.row,slot.label,slot.count)
-                 end
-             end
+diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
+--- a/NQT/NQTDBWalking.lua
++++ b/NQT/NQTDBWalking.lua
+@@ -204,14 +204,24 @@
+ end
+ -- Independent build-71542 ordinary-zone chart admission. Never use a
+ -- mainland bake for city/interior, overview or alternate-world charts.
++local function zoneParent(map)
++    if not finite(map) or map>=1453 and map<=1458 then return end
++    local maps=C_Map
++    local read=maps and maps.GetMapInfo
++    if type(read)~="function" then return end
++    local ok,info=pcall(read,map)
++    if not ok or issecretvalue and issecretvalue(info) or not rawequal(maps,C_Map)
++        or not rawequal(read,maps.GetMapInfo) then return end
++    if info==nil then return nil,true end
++    if type(info)~="table" then return end
++    local id,kind,parent,flags=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID"),rawget(info,"flags")
++    if finite(id) and id==map and finite(kind) and kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
++        and finite(parent) and (parent==1415 or parent==1414)
++        and (not issecretvalue or not issecretvalue(flags))
++        and (flags==nil or finite(flags) and floor(flags/128)%2==0 and floor(flags/1048576)%2==0) then return parent end
++end
+ local function currentZone(map,world)
+-    if not finite(map) or not (world==0 or world==1) or map>=1453 and map<=1458 then return false end
+-    local info=call(C_Map and C_Map.GetMapInfo,map)
+-    if not info or issecretvalue and issecretvalue(info) or type(info)~="table" then return false end
+-    local id,kind,parent,flags=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID"),rawget(info,"flags")
+-    return finite(id) and id==map and finite(kind) and kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
+-        and finite(parent) and parent==(world==0 and 1415 or 1414)
+-        and (flags==nil or finite(flags) and floor(flags/128)%2==0 and floor(flags/1048576)%2==0)
++    return (world==0 or world==1) and zoneParent(map)==(world==0 and 1415 or 1414)
+ end
+ -- Use the same outdoor micro-chart classification as the route UI.
+ -- A town sub-chart does not own a different terrain graph.
+@@ -1440,8 +1450,12 @@
+         -- can use a clean missing-chart receipt to reprove existing ink.
+         if gap then return "NQTDB-dry-multiworld-faction-1","chart-gap" end
+         if finite(map) and map==2521 then return "NQTDB-zephras71542-strict-1" end
+-        if currentZone(map,0) then return "NQTDB-world0-71542-strict-1" end
+-        if currentZone(map,1) then return "NQTDB-world1-71542-strict-1" end
++        -- Resolve both continents from one receipt. Missing metadata
++        -- cannot publish a path. Only committed ink can seek fresh proof.
++        local parent,missing=zoneParent(map)
++        if missing then return "NQTDB-dry-multiworld-faction-1","zone-gap",map end
++        if parent==1415 then return "NQTDB-world0-71542-strict-1" end
++        if parent==1414 then return "NQTDB-world1-71542-strict-1" end
+     end
+     return "NQTDB-dry-multiworld-faction-1"
+ end}
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -4197,8 +4197,9 @@
+             return false
+         end
+     end
+-    local nav,reason=safe(api.NavVersion)
+-    if clean(reason) and reason=="chart-gap" and clean(nav) and nav=="NQTDB-dry-multiworld-faction-1"
++    local nav,reason,zone=safe(api.NavVersion)
++    if clean(reason) and (reason=="chart-gap" or reason=="zone-gap" and finite(zone) and zone==saved.map)
++        and clean(nav) and nav=="NQTDB-dry-multiworld-faction-1"
+         and nav~=saved.nav and walkingFaction(api)==saved.faction
+         and not remoteGoal and not readyWitness and not proof and lastPublished==saved
+         and nativePinPlacementRevision==epoch then return false,"chart-gap" end
 diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
 --- a/NQT/WorldRoute.lua
 +++ b/NQT/WorldRoute.lua
-@@ -4337,6 +4337,52 @@
- -- A scroll-child resize can temporarily leave one dimension cold even
- -- while its actual, scaled canvas rectangle is still fully available.
- -- Never substitute the previous size, a guessed chart or a different host.
-+-- GetRect may return no values during layout. Distinguish that case
-+-- from a failed, partial or restricted read before confirming the pair.
-+function stockChartInk.rectResult(ok,...)
-+    if not ok then return end
-+    if select("#",...)==0 then return nil,nil,nil,nil,true end
-+    local x,y,w,h=...
-+    if finite(x) and finite(y) and finite(w) and finite(h) and w>0 and h>0 then
-+        return x,y,w,h,false
+@@ -130,8 +130,17 @@
+ local function fraction(x,y)
+     return finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
+ end
+-local function mapKind(id)
+-    local info=C_Map and call(C_Map.GetMapInfo,id)
++local function mapKind(id,recheck)
++    local maps=C_Map
++    local read=maps and maps.GetMapInfo
++    if type(read)~="function" then return end
++    local ok,info=pcall(read,id)
++    if not ok or not clean(info) then return end
++    if info==nil and recheck and rawequal(maps,C_Map) and rawequal(read,maps.GetMapInfo) then
++        -- An already painted stock chart still needs positive current metadata.
++        info=call(read,id)
++        if not rawequal(maps,C_Map) or not rawequal(read,maps.GetMapInfo) then return end
 +    end
-+end
-+function stockChartInk.viewportPair(map,id,port,host,w,h,path,previous)
-+    local pr,cr=port.GetRect,host.GetRect
-+    if not (path and path.current71542Graph and lines.walkPath) then
-+        local left,bottom,width,height=call(pr,port)
-+        local x,y,_,size=call(cr,host)
-+        return left,bottom,width,height,x,y,size
-+    end
-+    local l,b,pw,ph,pm=stockChartInk.rectResult(pcall(pr,port))
-+    local cl,cb,cw,ch,cm=stockChartInk.rectResult(pcall(cr,host))
-+    if pm==nil or cm==nil then return end
-+    if pm or cm then
-+        -- Only an existing compatible walking bank can request this second
-+        -- sample. Never mix old scroll bounds with a new canvas or vice versa.
-+        if not ((path==lines.walkPath or previous==lines.walkPath) and not lines.revoked
-+            and map==lines.mapHost and id==lines.chart and host==lines.canvasHost
-+            and measurable(map) and measurable(port) and measurable(host)
-+            and permitsMeasurement(port,"IsAnchoringSecret",false)
-+            and permitsMeasurement(host,"IsAnchoringSecret",false)
-+            and rawequal(map.ScrollContainer,port) and call(map.GetCanvas,map)==host
-+            and call(map.GetMapID,map)==id and call(map.IsVisible,map)==true
-+            and call(port.IsVisible,port)==true and call(host.IsVisible,host)==true
-+            and rawequal(pr,port.GetRect) and rawequal(cr,host.GetRect)) then return end
-+        l,b,pw,ph=call(pr,port)
-+        if not (finite(l) and finite(b) and finite(pw) and finite(ph) and pw>0 and ph>0
-+            and measurable(host) and permitsMeasurement(host,"IsAnchoringSecret",false)
-+            and rawequal(cr,host.GetRect)) then return end
-+        cl,cb,cw,ch=call(cr,host)
-+        if not (finite(cw) and cw==w and finite(ch) and ch==h
-+            and measurable(map) and measurable(port) and measurable(host)
-+            and rawequal(map.ScrollContainer,port) and call(map.GetCanvas,map)==host
-+            and call(map.GetMapID,map)==id and canvas==host
-+            and rawequal(pr,port.GetRect) and rawequal(cr,host.GetRect)) then return end
-+    end
-+    return l,b,pw,ph,cl,cb,ch
-+end
-+
- function stockChartInk.dimensions(host,path,id,map,previous)
-     local a,w=pcall(host.GetWidth,host)
-     local b,h=pcall(host.GetHeight,host)
-@@ -4745,8 +4791,8 @@
-         end
-         local hasRectAPI=port and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
-         if hasRectAPI then
--            local l,b,pw,ph=call(port.GetRect,port)
--            local cl,cb,_,ch=call(canvas.GetRect,canvas)
-+            local l,b,pw,ph,cl,cb,ch=stockChartInk.viewportPair(map,id,port,canvas,w,h,
-+                walk and not ownCanvas and snapshot.path,walk and snapshot.previousInkPath)
-             local ps,cs=call(port.GetEffectiveScale,port),call(canvas.GetEffectiveScale,canvas)
-             if finite(l) and finite(b) and finite(pw) and finite(ph) and pw>0 and ph>0
-                 and finite(cl) and finite(cb) and finite(ch) and finite(ps) and ps>0 and finite(cs) and cs>0 then
+     if clean(info) and type(info)=="table" then
+         local kind=call(frameMember,info,"mapType")
+         if finite(kind) then return kind,call(frameMember,info,"parentMapID") end
+@@ -4699,7 +4708,7 @@
+     if not finite(id) and m then id=call(C_Map.GetBestMapForUnit,"player") end
+     if not finite(id) then AT.HideWorldQuestRoute();return end
+     local kinds=Enum and Enum.UIMapType
+-    local kindOnMap,parentOnMap=mapKind(id)
++    local kindOnMap,parentOnMap=mapKind(id,not pad and map and lines and lines.mapHost==map and lines.chart==id)
+     -- A visible map can publish its numeric ID before its chart metadata.
+     -- No world-map drawing until we can rule out an instance/cave surface.
+     -- The minimap and walking snapshot do not depend on the displayed chart.
