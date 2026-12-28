@@ -1,5 +1,5 @@
-Gatherer object feed and marker visibility
+Map and minimap route continuity
 
-- Repair explicit re-enabling of a blocked object feed, retaining later manual native-off choices rather than forcing an icon back on. Maintain a confirmed feed lease through ordinary temporary unreadable Interact samples.
-- Use independently owned screen-positioned artwork for a positively identified current gathering object when its documented native read APIs explicitly permit an ordinary screen position, outside combat. Never attach to a protected host or manipulate native frames. Preserve existing profession, quest and loot eligibility, and all three visual styles.
-- Offline 0/18 to 18/18 visible markers in modeled permitted read-only host cases; 66 withdrawals and 600 recycled-object updates checked. 227 paired historical cases (three intentional explicit-feed changes); all 374 Lua files compiled, 419 ZIP members verified. Actual in-game visibility remains unverified.
+- Preserve already validated route artwork through temporary loss of heading, radius, or viewport dimensions. Separate the route geometry from the camera transform; replace minimap artwork only when a complete compatible replacement draws.
+- Validate world-map route geometry independently of minimap orientation changes. Reproject when valid camera data returns, without publishing stale ETA or guessing a transform. Preserve explicit clear/disable and invalid owner, floor, or protected context withdrawal.
+- Offline actual module replay: 5,070 modeled movement updates across all three route ownership modes and three view types, with zero unexpected blank samples on either map. 2,158 existing transactional assertions and 279 paired historical cases, nine intended behavior improvements and no unexpected changes. 374 Lua files compiled, 419 ZIP files verified. Live gameplay still unverified.
