@@ -1060,8 +1060,12 @@ local function classify(unit)
     local known,contradiction=catalogKind(unit,kind=="quest" or kind=="loot")
     if contradiction then return nil end
     if known then return known,blocked==true end
-    if not hasCursor then return nil end
-    if AT.db.gathererQuestObjects==true and read(C_QuestLog and C_QuestLog.UnitIsRelatedToActiveQuest,unit)==true then return "quest",blocked end
+    -- A cursor is an artwork receipt, not a quest relationship. With
+    -- ordinary false, require a positively identified interactable object
+    -- and native active-quest evidence. Never infer loot from this path.
+    if not hasCursor and not (AT.db.gathererQuestObjects==true
+        and objectID(read(UnitGUID,unit)) and read(UnitIsInteractable,unit)==true) then return nil end
+    if AT.db.gathererQuestObjects==true and read(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),unit)==true then return "quest",blocked end
     if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked end
 end
 local function plateAccess(p,explicit)

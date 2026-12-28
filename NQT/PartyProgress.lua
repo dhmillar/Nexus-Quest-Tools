@@ -1786,7 +1786,7 @@ do
         if eq(ready,false) or eq(ready,0) or eq(complete,false) or eq(complete,0)
             or field(row,"questID")==qid and (eq(state,false) or eq(state,0)) then return false end
     end
-    local function objectiveCompleteMessage(qid,state,kind,total,label)
+    local function objectiveCompleteMessage(qid,state,kind,total,label,index)
         if not label then return end
         if #queue>=12 then
             for i=#queue,1,-1 do
@@ -1818,7 +1818,8 @@ do
         end
         local example=label
         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
-        announceCompletion(qid,state,clip(label,138).." (complete)",nil,example)
+        local entry=announceCompletion(qid,state,clip(label,138).." (complete)",nil,example)
+        entry.index,entry.credit=index,state.rows[index]
     end
     local function finalCredit(old,row)
         local count=field(row,"numFulfilled")
@@ -1867,14 +1868,14 @@ do
         if eq(held,true) and next(state.rows) then ok,rows=pcall(Q.GetQuestObjectives,qid) end
         if not ok then rows=nil end
         if prior[qid]~=state or departed[qid] or not active then return end
-        local last
+        local last,lastIndex
         if is(rows,"table") and not state.inertProof and eq(call(Q.IsOnQuest,qid),true)
             and prior[qid]==state and not departed[qid] then
             for i=1,math.min(#rows,32) do
                 local old,row=state.rows[i],field(rows,i)
                 if finalCredit(old,row) then
-                    if last then objectiveCompleteMessage(qid,state,last.kind,last.total,last.label) end
-                    last=old
+                    if last then objectiveCompleteMessage(qid,state,last.kind,last.total,last.label,lastIndex) end
+                    last,lastIndex=old,i
                 end
             end
         end
@@ -1884,6 +1885,7 @@ do
             detail=clip(last.label..amount,125).." - "..detail
         end
         local entry=announceCompletion(qid,state,detail,true)
+        entry.index,entry.credit=lastIndex,last
         if ok and ordinary(rows) and rows==nil and not state.inertProof and not accepting[qid]
             and type(rosterKey)=="string" and sessionProof and (sendPending or queue[1]~=entry or sendBlocked) then
             local at=call(GetTime)
@@ -2014,7 +2016,7 @@ do
                     local count,finished=field(row,"numFulfilled"),field(row,"finished")
                     if number(count) and count%1==0 and count>=previous.total and finished==true then
                         previous.completed=true;transition=true
-                        objectiveCompleteMessage(qid,state,previous.kind,previous.total,slot.label)
+                        objectiveCompleteMessage(qid,state,previous.kind,previous.total,slot.label,i)
                         ticket.slots[i]=nil
                     elseif number(count) and count%1==0 and (count>=previous.total or slot.early and number(slot.earlyCount) and count>=slot.earlyCount) then
                         local ok,raw=pcall(function()return row.finished end)
@@ -2226,7 +2228,7 @@ do
                     if (allow and not state.completed) or (rowWake and receipts and receipts[i]==previous
                         and accepting[qid]==quiet and prior[qid]==state and not departed[qid]) then
                         finalTransition=true
-                        objectiveCompleteMessage(qid,state,kind,total,label)
+                        objectiveCompleteMessage(qid,state,kind,total,label,i)
                     end
                 elseif previous.completed==false then
                     if count<total then
@@ -2380,7 +2382,54 @@ do
             activeQuestScan(false)
         else diagnostic.flow="inactive" end
     end
+    -- An ordinary loading screen is not a login. Keep the silent new
+    -- baseline, but let the original pacing timer finish exact unsent
+    -- objective credits if the new held log confirms them independently.
+    local transfer
+    local function enterWorld()
+        local resume={}
+        transfer=resume
+        local pending,old,key,proof=sendPending,queue,rosterKey,sessionProof
+        local settings,character=sessionSettings,sessionChar
+        local at=call(GetTime)
+        local keep=pending and old[1] and number(pending.started) and number(at)
+            and at>=pending.started and at-pending.started<=pending.delay+.6
+            and type(key)=="string" and sameProof(proof) and rosterIdentity()==key
+            and partyChat() and queue==old and sendPending==pending
+        AT.RefreshRankQuestAnnouncements()
+        if transfer~=resume or not keep or not active or rosterKey~=key or not sameProof(proof)
+            or not rawequal(settings,AT.db) or not rawequal(character,AT.char)
+            or queue[1] or sendPending or not partyChat() then return end
+        local fresh=queue
+        for i=1,math.min(#old,12) do
+            if transfer~=resume or fresh~=queue or sendPending or fresh[1] then return end
+            local entry=old[i]
+            local q,credit=entry.qid,entry.credit
+            local state=prior[q]
+            if credit and state and not departed[q] and not accepting[q]
+                and (not entry.whole or state.completed) and eq(call(Q.IsOnQuest,q),true)
+                and partyChat() and rosterIdentity()==key and sameProof(proof) then
+                local row=state.rows[entry.index]
+                local verified=row and row.completed and row.kind==credit.kind
+                    and row.total==credit.total and row.label==credit.label
+                if state.completed then
+                    local current=field(call(Q.GetQuestObjectives,q),entry.index)
+                    local count=field(current,"numFulfilled")
+                    verified=field(current,"finished")==true and field(current,"type")==credit.kind
+                        and field(current,"numRequired")==credit.total and objectiveLabel(current)==credit.label
+                        and number(count) and count%1==0 and count>=credit.total
+                end
+                if verified and prior[q]==state then resume[#resume+1]=entry end
+            end
+        end
+        if resume[1] and active and partyChat() and sameProof(proof) and rosterIdentity()==key
+            and rawequal(settings,AT.db) and rawequal(character,AT.char) and rosterKey==key
+            and transfer==resume and queue==fresh and not fresh[1] and not sendPending then
+            queue,sendPending=resume,pending
+        end
+    end
     local function onEvent(_,event,a,b)
+        transfer=nil
         -- Synchronous native unit updates include other party members.
         -- Only the player's own ordinary event may wake visible local chat.
         if event=="UNIT_QUEST_LOG_CHANGED" and not eq(a,"player") then return end
@@ -2444,6 +2493,11 @@ do
             else paused=nil end
         end
         if event=="QUEST_LOG_CRITERIA_UPDATE" and not eq(call(Q.IsOnQuest,a),true) then return end
+        if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false) and queue[1] and sendPending then
+            enterWorld()
+            transfer=nil
+            return
+        end
         if not active or event=="PLAYER_ENTERING_WORLD" then
             AT.RefreshRankQuestAnnouncements()
             if event~="QUEST_ACCEPTED" then return end
