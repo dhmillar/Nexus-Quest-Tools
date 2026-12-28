@@ -2024,6 +2024,17 @@ end
 local function samePixel(a,b)
     return a==b or finite(a) and finite(b) and math.abs(a-b)<=1e-8
 end
+-- SimpleLine setters return nothing. Confirm changed body anchors before
+-- publishing the cache. Allow single-precision UI-unit roundoff only.
+function watchedSwitch.ink.endpoint(region,get,expected,host,x,y)
+    if not ordinary(get) then error("opaque line reader") end
+    if get==nil then return end -- legacy line adapters without readback
+    if type(get)~="function" then error("invalid line reader") end
+    local point,relative,u,v=get(region)
+    if not ordinary(point) or point~=expected or not ordinary(relative) or not rawequal(relative,host)
+        or not finite(u) or not finite(v) or math.abs(u-x)>1e-6*math.max(1,math.abs(x))
+        or math.abs(v-y)>1e-6*math.max(1,math.abs(y)) then error("line anchor not confirmed") end
+end
 local function anchorStroke(region,x,y,u,v)
     local ink=watchedSwitch.ink
     local path=currentPath
@@ -2035,15 +2046,19 @@ local function anchorStroke(region,x,y,u,v)
         and region.nqtPixelEpoch==ink.pixelEpoch
     if x~=region.nqtX or y~=region.nqtY then
         if not same or not samePixel(x,region.nqtX) or not samePixel(y,region.nqtY) then
+            region.nqtX=nil -- a failed readback cannot validate the prior cached point
             local result=region:SetStartPoint("CENTER",frame,x,y)
             if not ordinary(result) or result==false then error("route start refused") end
+            if region.autoTrackGlow then ink.endpoint(region,region.GetStartPoint,"CENTER",frame,x,y) end
             region.nqtX,region.nqtY=x,y
         end
     end
     if u~=region.nqtEndX or v~=region.nqtEndY then
         if not same or not samePixel(u,region.nqtEndX) or not samePixel(v,region.nqtEndY) then
+            region.nqtEndX=nil
             local result=region:SetEndPoint("CENTER",frame,u,v)
             if not ordinary(result) or result==false then error("route end refused") end
+            if region.autoTrackGlow then ink.endpoint(region,region.GetEndPoint,"CENTER",frame,u,v) end
             region.nqtEndX,region.nqtEndY=u,v
         end
     end

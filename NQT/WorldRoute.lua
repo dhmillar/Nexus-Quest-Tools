@@ -644,6 +644,18 @@ function stockChartInk.retire(used)
         end
     end
 end
+-- SimpleLine setters return nothing. Confirm changed body anchors before
+-- publishing the cache. Allow single-precision UI-unit roundoff only.
+function stockChartInk.endpoint(region,key,expected,host,x,y)
+    local get=region[key]
+    if not clean(get) then error("opaque line reader") end
+    if get==nil then return end -- legacy line adapters without readback
+    if type(get)~="function" then error("invalid line reader") end
+    local point,relative,u,v=get(region)
+    if not clean(point) or point~=expected or not clean(relative) or not rawequal(relative,host)
+        or not finite(u) or not finite(v) or math.abs(u-x)>1e-6*math.max(1,math.abs(x))
+        or math.abs(v-y)>1e-6*math.max(1,math.abs(y)) then error("line anchor not confirmed") end
+end
 function stockChartInk.movable(f,host)
     if f.IsForbidden and call(f.IsForbidden,f)~=false then return false end
     if f.CanBeAccessedInContext and call(f.CanBeAccessedInContext,f)~=true then return false end
@@ -740,13 +752,17 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
     -- Existing lines usually retain all or most of their geometry. Avoid
     -- resetting native anchor points every refresh just to redraw them.
     if a~=region.nqtX or b~=region.nqtY then
+        region.nqtX=nil -- force a fresh write if a draft fails after native mutation
         stockChartInk.write(glow,glow.SetStartPoint,"TOPLEFT",canvas,a,b)
         stockChartInk.write(region,region.SetStartPoint,"TOPLEFT",canvas,a,b)
+        stockChartInk.endpoint(region,"GetStartPoint","TOPLEFT",canvas,a,b)
         region.nqtX,region.nqtY=a,b
     end
     if c~=region.nqtEndX or d~=region.nqtEndY then
+        region.nqtEndX=nil
         stockChartInk.write(glow,glow.SetEndPoint,"TOPLEFT",canvas,c,d)
         stockChartInk.write(region,region.SetEndPoint,"TOPLEFT",canvas,c,d)
+        stockChartInk.endpoint(region,"GetEndPoint","TOPLEFT",canvas,c,d)
         region.nqtEndX,region.nqtEndY=c,d
     end
     if not path and not region.nqtShown then
@@ -5535,6 +5551,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             pool.sliding=true
             local ok=pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,x,y)
             if ok and current() then ok=pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,x,y) end
+            if ok and current() then ok=pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",canvas,x,y) end
             if ok and current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
                 r.nqtX,r.nqtY=x,y
             elseif current() then

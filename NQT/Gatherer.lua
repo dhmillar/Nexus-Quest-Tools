@@ -2201,13 +2201,18 @@ function AT.InitGatherer()
                 -- only our exact old own-art receipt on that event; no
                 -- native mutation and no guessed new identity.
                 forgetUnit(unit)
+                local epoch=world.unitEpoch
                 local r=world.receipt
                 if r and (r.unit==unit or r.nativeToken==unit or r.eventToken==unit) then
                     if objectOK and object==false then world.retired={plate=r.plate,token=unit,guid=r.guid} end
                     world.serial=world.serial+1;hide()
-                elseif objectOK and object==false and world.waiting<16 then
+                end
+                -- ADD can rebind an active token before its new object bit.
+                -- Retire the prior graphic first. Keep this ADD as a pending
+                -- hint only, subject to the same full fresh proof as cold ADD.
+                if objectOK and object==false and world.waiting<16 and epoch==world.unitEpoch and not world.units[unit] then
                     local hint=pendingObject(unit)
-                    if hint then
+                    if hint and epoch==world.unitEpoch and not world.units[unit] then
                         world.units[unit]=hint;world.waiting=world.waiting+1;world.count=world.count+1
                         world.unitEpoch=world.unitEpoch+1
                     end
