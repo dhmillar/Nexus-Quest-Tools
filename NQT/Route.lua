@@ -579,7 +579,7 @@ local function manualMapMetrics(map,u,v)
 end
 
 local function hide(reason,authority)
-    watchedSwitch.ink.committed=nil
+    watchedSwitch.ink.committed=nil;watchedSwitch.ink.livePath=nil
     watchedSwitch.diag.drop(reason or "unclassified-hide",authority)
     watchedSwitch.ink.pixelPath,watchedSwitch.ink.pixelFrame,watchedSwitch.ink.chartRoundoff=nil,nil,nil
     local ink=watchedSwitch.ink
@@ -2245,7 +2245,7 @@ function watchedSwitch.ink.bankCurrent()
     local ink=watchedSwitch.ink
     return frame==ink.host and lines==ink.ownerPool and ink.plan~=nil and not ink.retiring
 end
-function watchedSwitch.ink.begin()
+function watchedSwitch.ink.begin(path)
     local ink=watchedSwitch.ink
     if ink.host~=frame or ink.ownerPool~=lines then
         ink.poolDenied=nil
@@ -2255,9 +2255,82 @@ function watchedSwitch.ink.begin()
     -- in-flight plans. An immediate retry owns the original plan.
     local plan=ink.idlePlan or {}
     plan.batch=(plan.batch or 0)+1
+    plan.routePath=path
     ink.visibleHost=frame and call(frame.IsVisible,frame)==true or nil
     ink.plan,ink.idlePlan,ink.staged,ink.retiring=plan,nil,ink.idleStage or {},nil
     ink.idleStage=nil
+end
+-- Persistent projection. Validate a complete draft before changing any
+-- visible point. The reusable numeric draft doubles as the rollback log.
+function watchedSwitch.ink.moveReceipt(r,host)
+    if not r or not r.nqtShown then return false end
+    if r.IsForbidden then
+        local denied=r:IsForbidden()
+        if not ordinary(denied) or denied~=false then return false end
+    end
+    if r.CanBeAccessedInContext then
+        local access=r:CanBeAccessedInContext()
+        if not ordinary(access) or access~=true then return false end
+    end
+    local protected=r:IsProtected()
+    if not ordinary(protected) or protected~=false then return false end
+    local parent=r:GetParent()
+    if not ordinary(parent) or not rawequal(parent,host) then return false end
+    local shown=r:IsVisible()
+    if not ordinary(shown) or shown~=true then return false end
+    local alpha=r:GetAlpha()
+    return finite(alpha) and alpha>0
+end
+function watchedSwitch.ink.movable(r,host)
+    local ok,yes=pcall(watchedSwitch.ink.moveReceipt,r,host)
+    return ok and yes==true
+end
+function watchedSwitch.ink.canMove(a,r,g,lit)
+    local ink=watchedSwitch.ink
+    if not (r and r.nqtShown and r.nqtStyle==a.style and r.nqtAlpha==a.alpha and g.nqtShown==lit
+        and (a.x~=a.u or a.y~=a.v) and (a.x~=r.nqtEndX or a.y~=r.nqtEndY)
+        and ink.movable(r,frame) and (not lit or ink.movable(g,frame))) then return false end
+    a.ox,a.oy,a.ou,a.ov=r.nqtX,r.nqtY,r.nqtEndX,r.nqtEndY
+    a.px,a.py,a.pu,a.pv=g.nqtX,g.nqtY,g.nqtEndX,g.nqtEndY
+    a.move=true
+    return true
+end
+function watchedSwitch.ink.slide(plan,count,valid)
+    local ink=watchedSwitch.ink
+    local pool,host=lines,frame
+    if ink.sliding or ink.plan~=plan or not ink.bankCurrent() then return false end
+    ink.sliding=true
+    local moved=0
+    for i=1,count do
+        local a,r=plan[i],pool[i]
+        if a.move then
+            moved=i
+            if not pcall(place,r,a.x,a.y,a.u,a.v,a.gx,a.gy,a.gu,a.gv)
+                or ink.plan~=plan or not ink.bankCurrent() or not ink.movable(r,host)
+                or r.autoTrackGlow.nqtShown and not ink.movable(r.autoTrackGlow,host) then break end
+        end
+        if i==count and call(valid)==true and ink.plan==plan and ink.bankCurrent()
+            and call(host.IsVisible,host)==true then
+            ink.sliding=nil
+            return true
+        end
+    end
+    if ink.plan==plan and pool==lines and host==frame and not ink.retiring then
+        for i=moved,1,-1 do
+            local a,r=plan[i],pool[i]
+            if a.move and ink.plan==plan and ink.bankCurrent() and ink.movable(r,host) then
+                r.nqtX,r.nqtEndX=nil,nil
+                pcall(anchorStroke,r,a.ox,a.oy,a.ou,a.ov)
+                local g=r.autoTrackGlow
+                if ink.plan==plan and ink.bankCurrent() and g.nqtShown and ink.movable(g,host) then
+                    g.nqtX,g.nqtEndX=nil,nil
+                    pcall(anchorStroke,g,a.px,a.py,a.pu,a.pv)
+                end
+            end
+        end
+    end
+    ink.sliding=nil
+    return false
 end
 function watchedSwitch.ink.commit(count,valid,repeatDry)
     local ink=watchedSwitch.ink
@@ -2265,6 +2338,9 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
     if not plan then return true end
     plan.refused=nil
     if not finite(count) or count<=0 or count>minimapScanBudget*2+2 then ink.abort();return false end
+    local flexible=plan.routePath and ink.livePath==plan.routePath and ink.visibleHost
+        and not ink.sliding and ink.bankCurrent()
+    local motion=false
     -- Delay replacement bookkeeping until a slot really differs.
     -- An exact repeat still requires current source, owner and host.
     local nextLines,retained,free=nil,nil,ink.spare or {}
@@ -2273,14 +2349,15 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
         ink.idleLines,ink.idleMarks=nil,nil
     end
     if count~=lines.used or count~=#lines then acquire() end
-    -- Only spare strokes may be re-anchored. Inactive slots in the
-    -- old active pool are reclaimed after a successful commit.
+    -- Reuse matching body/glow pairs even when a tail enters or leaves
+    -- the viewport. Only new topology or changed styles need spare art.
     for i=1,count do
         local spec,old=plan[i],lines[i]
         if not spec or spec.batch~=plan.batch or not finite(spec.x) or not finite(spec.y)
             or not finite(spec.u) or not finite(spec.v) then
             ink.abort();return false
         end
+        spec.move=nil
         local lit=spec.style<=4 and not spec.alpha and spec.gx~=false
         local glow=old and old.autoTrackGlow
         local gx,gy,gu,gv=spec.gx or spec.x,spec.gy or spec.y,spec.gu or spec.u,spec.gv or spec.v
@@ -2288,6 +2365,9 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
             and old.nqtX==spec.x and old.nqtY==spec.y and old.nqtEndX==spec.u and old.nqtEndY==spec.v
             and glow.nqtShown==(lit and true or false)
             and (not lit or glow.nqtX==gx and glow.nqtY==gy and glow.nqtEndX==gu and glow.nqtEndY==gv) then
+            if nextLines then nextLines[i]=old;retained[old]=true end
+        elseif flexible and ink.canMove(spec,old,glow,lit and true or false) then
+            motion=true
             if nextLines then nextLines[i]=old;retained[old]=true end
         else
             if not nextLines then
@@ -2304,6 +2384,7 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
     -- A Show failure cannot retire the previous frame. Do this before
     -- hiding any obsolete stroke, even if the frame is already shown.
     if plan.refused==plan.batch or type(valid)~="function" or call(valid)~=true then return false end
+    if motion and not nextLines and not ink.slide(plan,count,valid) then return false end
     -- No replacement was staged. The fresh full validation above
     -- already proved this very same dry path and shown host after
     -- projection. Avoid a no-op Show and its post-mutation work.
@@ -2312,7 +2393,7 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
         return true
     end
-    frame:Show()
+    if not ink.visibleHost then frame:Show() end
     if call(valid)~=true or ink.visibleHost and call(frame.IsVisible,frame)~=true then return false end
     if not nextLines then
         ink.idleStage=ink.staged
@@ -2327,6 +2408,7 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
         if not finite(alpha) or alpha<=0 or ink.plan~=plan or ink.retiring
             or ink.visibleHost and call(body.IsVisible,body)~=true then return false end
     end
+    if motion and not ink.slide(plan,count,valid) then return false end
     for i=1,lines.used or 0 do
         local r=lines[i]
         if not retained[r] then
@@ -2343,6 +2425,7 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
         end
     end
     for i=(lines.used or 0)+1,#lines do free[#free+1]=lines[i] end
+    ink.livePath=plan.routePath
     nextLines.used=count
     for i=#lines,1,-1 do retained[lines[i]]=nil;lines[i]=nil end
     ink.idleLines,ink.idleMarks=lines,retained
@@ -5350,7 +5433,7 @@ function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly)
         if not(finite(w) and w>0 and finite(h) and h>0 and current()) then return false end
         local d={quest=quest,path=path,selected=snap.selected,origin=origin,w=w,h=h,
             cosine=math.cos(facing),sine=math.sin(facing),rotating=rotating,minimapProjection=true,rawPlayerChart=p.map,committedProjectionCache=t.committedProjectionCache}
-        ink.begin()
+        ink.begin(path)
         local ok,count=pcall(paintMinimap,d,scale,xlim,ylim,seg,fraction,mask)
         local done,committed
         if ok and (not finite(count) or count<=0) then ink.abort();return false end
@@ -5424,7 +5507,7 @@ function watchedSwitch.ink.recordCommitted(p)
     if t and path and (t.layeredNearbyGap or path.current71542Graph==true and not path.caveLayered and type(t.displayLease)=="function")
         and frame and call(frame.IsShown,frame)==true and (lines.used or 0)>0 then
         if not t.committedProjectionCache then t.committedProjectionCache={} end
-        ink.committed=p
+        ink.committed=p;ink.livePath=path
     else
         -- A transient UV gap may paint a verified same-path sample that
         -- cannot itself issue a new lease. Never erase the previous lease
@@ -5490,7 +5573,7 @@ function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
     elseif not (last and last.x==d.origin.x and last.y==d.origin.y and last.segment==segment and last.fraction==fraction
         and last.W==W and last.H==H and last.R==R and last.shape==shape
         and last.rotating==rotating and last.facing==facing) then
-        ink.begin()
+        ink.begin(path)
         local ok,count=pcall(paintMinimap,d,scale,xlim,ylim,segment,fraction,mask)
         if ok and (not finite(count) or count<=0) then ink.abort();return false end
         local done,committed
@@ -7227,7 +7310,7 @@ local function draw(diagnostic)
         committedReplacement=atomic.committedReplacement(d,minimapScale,xLimit,yLimit,minimapMask,defaultRound)
         if committedReplacement then retain=true end
     end
-    if retain then atomic.begin()
+    if retain then atomic.begin(d.path)
     elseif correction and frame and call(frame.IsShown,frame)==true and oldPaint.snapshot.path~=d.path then
         local oldPath,oldGoal=oldPaint.snapshot.path,oldPaint.snapshot.selected
         -- Retire a replaced owner or known stale provider immediately.
@@ -7249,7 +7332,7 @@ local function draw(diagnostic)
     local progressBank=atomic.motionReady() and not atomic.plan and minimapScale and oldPaint and oldPaint.snapshot
         and oldPaint.snapshot.path==d.path and oldPaint.snapshot.quest==quest and oldPaint.map==d.origin.map
         and (d.path.current71542Graph or d.path.caveLayered) and not d.atomicPending
-    if progressBank then atomic.begin() end
+    if progressBank then atomic.begin(d.path) end
     local drawn,count,routeWait=pcall(walk,d,minimapScale,xLimit,yLimit,minimapMask)
     if not drawn then
         -- Ordinary progress updates reuse their existing strokes. A
@@ -8394,7 +8477,7 @@ local function fastMinimap()
     local count
     local bank=watchedSwitch.ink
     local staged=bank.motionReady() and not bank.plan and (d.path.current71542Graph or d.path.caveLayered)
-    if staged then bank.begin() end
+    if staged then bank.begin(d.path) end
     if proof and not d.minimapRecovering and segment==trimSegment and pct==trimFraction then
         local leg,f=shortCorner.current(d,proof,now,trimSegment,trimFraction,scale,xLimit,yLimit,mask)
         if leg then

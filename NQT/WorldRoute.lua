@@ -644,6 +644,14 @@ function stockChartInk.retire(used)
         end
     end
 end
+function stockChartInk.movable(f,host)
+    if f.IsForbidden and call(f.IsForbidden,f)~=false then return false end
+    if f.CanBeAccessedInContext and call(f.CanBeAccessedInContext,f)~=true then return false end
+    local alpha=call(f.GetAlpha,f)
+    return call(f.IsProtected,f)==false and rawequal(call(f.GetParent,f),host)
+        and call(f.IsVisible,f)==true and finite(alpha) and alpha>0
+end
+
 local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
     local x,y,u,v=clip(ax,ay,bx,by,bounds)
     if not x or (controller and x==u and y==v)
@@ -677,6 +685,15 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
             or region.nqtEndX~=c or region.nqtEndY~=d
             or region.nqtX~=a or region.nqtY~=b then
             stockChartInk.guardBody(path)
+            -- The accepted world path is stationary. Defer movement of
+            -- its leading point until all chart and owner checks pass.
+            if i==1 and lines.walkPath==path and lines.canvasHost==canvas and lines.chartW==w and lines.chartH==h
+                and region.nqtStyle==style and region.nqtScale==artScale and region.nqtEndX==c and region.nqtEndY==d
+                and (a~=c or b~=d) and lines.visibleHost and not lines.sliding
+                and stockChartInk.movable(region,overlay) and stockChartInk.movable(region.autoTrackGlow,overlay) then
+                lines.leading,lines.leadX,lines.leadY=region,a,b
+                return true
+            end
             local spare=math.max(i+1,lines.spare)
             while lines[spare] and lines[spare].nqtShown do spare=spare+1 end
             lines.spare=spare+1
@@ -4654,6 +4671,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     local used,x,y,text=0
     lines.visibleHost=call(overlay.IsVisible,overlay)==true
     lines.revoked,lines.revealed,lines.guard=nil,nil,nil
+    lines.leading=nil
     local clippedStrokes
     local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
         and walk and #snapshot.path.waypoints<=128 and snapshot.selected and snapshot.selected.map==id
@@ -5482,7 +5500,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     else
         stockChartInk.paint=nil
     end
-    if walk and lines.revealed then
+    if walk and (lines.revealed or lines.leading) then
         if directStockPin then
             local p,o,raw=call(AT.GetSelectedUserWaypoint)
             if not (clean(o) and o==nil and finite(raw) and raw==directStockPin.map
@@ -5506,6 +5524,28 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         end
     end
     if lines.revoked then suspendWorldProjection("world route withdrawn during paint");return end
+    if lines.leading and used>0 and lines[1]==lines.leading then
+        local pool,r=lines,lines.leading
+        local glow,x,y=r.autoTrackGlow,lines.leadX,lines.leadY
+        local function current()
+            return lines==pool and not pool.revoked and pool.leading==r and pool[1]==r
+                and pool.canvasHost==canvas and pool.walkPath==snapshot.path
+        end
+        if current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
+            pool.sliding=true
+            local ok=pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,x,y)
+            if ok and current() then ok=pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,x,y) end
+            if ok and current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
+                r.nqtX,r.nqtY=x,y
+            elseif current() then
+                if stockChartInk.movable(glow,overlay) then pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,r.nqtX,r.nqtY) end
+                if current() and stockChartInk.movable(r,overlay) then pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,r.nqtX,r.nqtY) end
+            end
+            pool.sliding=nil
+            if not current() then return end
+        end
+        pool.leading=nil
+    end
     lines.walkPath=walk and snapshot.path or nil
     lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
@@ -5518,7 +5558,9 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     if directLeg and used==0 and flight and not (pad or m or stitch or ownCanvas) and worldRouteDisplay=="travel advice only" then
         stockTravelLegend={leg=directLeg,map=map,canvas=canvas,overlay=overlay}
     end
-    if text or used>0 then overlay:Show() else overlay:Hide() end
+    if text or used>0 then
+        if call(overlay.IsShown,overlay)~=true then overlay:Show() end
+    else overlay:Hide() end
     stockChartInk.retire(used)
     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
     if used>0 and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
