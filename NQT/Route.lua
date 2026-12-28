@@ -7477,6 +7477,15 @@ local function draw(diagnostic)
         end
     elseif correction and frame and call(frame.IsShown,frame)==true and oldPaint.snapshot.path~=d.path then
         local oldPath,oldGoal=oldPaint.snapshot.path,oldPaint.snapshot.selected
+        -- A replacement can publish between the solver and the next usable
+        -- minimap sample. Reprove the committed display BEFORE hide revokes
+        -- its lease. This does not adopt the new path or publish a distance.
+        if not minimapScale and oldPaint==atomic.committed and oldSource==origin
+            and oldPaint.map==d.origin.map and oldGoal and d.selected
+            and oldGoal.map==d.selected.map and oldGoal.x==d.selected.x and oldGoal.y==d.selected.y
+            and oldPath and oldPath.current71542Graph and not oldPath.caveLayered
+            and d.path.current71542Graph and not d.path.caveLayered
+            and atomic.tryCommitted(quest) then return end
         -- Retire a replaced owner or known stale provider immediately.
         -- A layered suffix from the same source chain that cannot use the
         -- narrow atomic proof keeps the existing normal redraw behavior.

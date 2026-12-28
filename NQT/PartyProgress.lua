@@ -1903,18 +1903,33 @@ do
             if not eq(held,true) or not current() then finish();return end
             local ready=observedReady(qid,current)
             if not current() then finish();return end
+            -- GetQuestObjectives may return nothing during publication.
+            -- Keep the existing second check only for an ordinary missing
+            -- result. Never grant credit, restart a spent ticket or retry
+            -- through a denied reader, a changed audience or stale owner.
+            local function readRows()
+                local ok,list=pcall(ticket.proof.objectives,qid)
+                if ok and ordinary(list) and current() then
+                    if type(list)=="table" then return list end
+                    if list==nil and ticket.attempt<2 then
+                        ticket.attempt=ticket.attempt+1
+                        if armAfter(.65,settle) then return end
+                    end
+                end
+                finish()
+            end
             if eq(ready,true) or eq(ready,1) then
                 local fullWitness
                 if ticket.wholeRows then
-                    local list=call(Q.GetQuestObjectives,qid)
-                    if not current() then finish();return end
+                    local list=readRows()
+                    if not list then return end
                     fullWitness=sameFinishedQuest(state,ticket.wholeRows,list)
                     if not fullWitness then ticket.wholeRows=nil end
                 end
                 for _,slot in pairs(ticket.slots) do if not slot.early then fullWitness=true;break end end
                 if not fullWitness then
-                    local list=call(Q.GetQuestObjectives,qid)
-                    if not current() then finish();return end
+                    local list=readRows()
+                    if not list then return end
                     local matched=false
                     for i,slot in pairs(ticket.slots) do
                         local row=field(list,i)
@@ -1932,9 +1947,8 @@ do
                 if newComplete then announceFinal(qid,state,true);sendNext() end
                 return
             end
-            local list=call(Q.GetQuestObjectives,qid)
-            if not current() then finish();return end
-            if not is(list,"table") then finish();return end
+            local list=readRows()
+            if not list then return end
             local pending,transition=false,false
             for i=1,32 do
                 local slot=ticket.slots[i]
