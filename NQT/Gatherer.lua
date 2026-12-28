@@ -2114,6 +2114,17 @@ local function present(r,k)
     m.size,m.offset=size,offset
     world.stage="marker-visible"
 end
+-- A direct plate may remain current while only its ADD token has
+-- gathering cursor art. Require independent ordinary identity on both
+-- sides of the probe. A missing or refused cursor is never a category.
+function world.cursorBinding(r,u,epoch)
+    return world.units[u]==true and not world.unitsOverflow and r.guid
+        and pendingReadable(u) and read(UnitIsGameObject,u)==true
+        and read(UnitIsInInteractRange,SOFT)==true and read(UnitIsInInteractRange,u)==true
+        and pendingObject(SOFT)==r.guid and pendingObject(u)==r.guid and read(UnitIsUnit,SOFT,u)==true
+        and inquiry(r.api,r.get,u)==r.plate and current(r,true)
+        and world.unitEpoch==epoch and world.units[u]==true
+end
 local function evaluate()
     local external=lueurConflict()
     if not enabled() or not inWorld or sessionPaused and not external or hasInputStyle(1)
@@ -2133,6 +2144,14 @@ local function evaluate()
         and current(r,true,true) then
         k=classify(SOFT)
         if k and not current(r,true,true) then k=nil end
+    elseif noCursor and r.direct and r.alias==SOFT and r.nativeToken
+        and (learnedGathering.herb or learnedGathering.ore) then
+        local token,epoch=r.nativeToken,world.unitEpoch
+        if world.cursorBinding(r,token,epoch) then
+            local category,_,cursor=classify(token)
+            if cursor==true and (category=="herb" or category=="ore")
+                and world.cursorBinding(r,token,epoch) then k=category end
+        end
     end
     if not k or not eligibleKind(k) then hide();world.stage="not-eligible-category";return end
     if not current(r,false) then hide();world.stage="native-owner-changed";return end

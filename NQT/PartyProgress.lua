@@ -2127,6 +2127,12 @@ do
         if guard and not guard() then return end
         if proof then proof.held=eq(held,true) end
         local state=prior[qid]
+        -- An acceptance row cannot authorize later timer or full-log
+        -- credit through an unknown held result or a different reader.
+        local accepted=state and state.acceptedReader
+        if accepted and (not eq(held,true) or not rawequal(accepted.log,C_QuestLog)
+            or not rawequal(accepted.heldRead,Q.IsOnQuest)
+            or not rawequal(accepted.objectives,Q.GetQuestObjectives)) then return end
         if not inertCurrent(state) then reset();return false end
         -- The first accepted already-ready state remains silent. Once
         -- an ordinary incomplete baseline exists, a real subsequent
@@ -2358,6 +2364,7 @@ do
                     end
                 end
                 if receipts and complete==false and count>=0 and count<=total and label and not state.completed then
+                    state.acceptedReader=quiet.rowProof
                     receipts[i]=rows[i]
                 end
                 if rows[i] then
@@ -2809,15 +2816,20 @@ do
                     -- Bound progress reads to two positive publications per
                     -- acceptance; never miss the ordinary held wake after a
                     -- burst of cold events. No broad immediate scan or timer.
+                    -- Held membership can precede the first objective list.
+                    -- Use this same bounded window until a row exists. Keep
+                    -- any independently witnessed whole-quest transition.
+                    local waitingRows=ticket.held==true and prior[qid] and not next(prior[qid].rows)
                     if (event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED") and not ticket.quietOnly
-                        and ticket.held~=true and (ticket.earlyReads or 0)<2
+                        and (ticket.earlyReads or 0)<2
+                        and (ticket.held~=true or waitingRows and ticket.rowProof and sameProof(ticket.rowProof))
                         and not (prior[qid] and prior[qid].completed)
                         and type(ticket.roster)=="string" and ticket.roster==rosterKey then
                         if not partyChat() then pause();return end
                         if eq(call(Q.IsOnQuest,qid),true) and accepting[qid]==ticket
                             and acceptanceReadersCurrent(ticket) and rosterIdentity()==rosterKey then
                             ticket.earlyReads=(ticket.earlyReads or 0)+1
-                            if observe(qid,false,nil,true)==false then return end
+                            if observe(qid,waitingRows==true,nil,true)==false then return end
                         end
                     end
                     if ticket.fallback then
