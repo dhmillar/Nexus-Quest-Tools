@@ -881,7 +881,7 @@ local function buildPanel()
     option(druid,"smartBuffDruidPartyThorns","Party Thorns",-31,
         "Requires Thorns. Include nearby party members (your own subgroup in a raid) in Thorns reminders and Smart Buff. Uncheck to remind and cast Thorns only on yourself.",403,155)
     option(druid,"smartBuffDruidDebuff","Smart Debuff (Poison)",-65,
-            "Click a confirmed poison alert out of combat. In combat, click the spell icon to cleanse your friendly target. The name is a warning only. Hidden poisons show no name. Set up before combat.",19,250)
+            "The icon targets your friendly target. Outside combat, a named alert cleanses that person. In combat the name is a warning only. Set up before combat.",19,250)
     setupButton(druid,"- Size",65,291,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end)
     setupButton(druid,"+ Size",65,361,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end)
     poisonPreviewButton=setupButton(druid,"Preview / Move",120,431,-63,function()if AT.SetSmartDebuffPreview then AT.SetSmartDebuffPreview(not AT.IsSmartDebuffPreview());refreshPanel() end end,false,

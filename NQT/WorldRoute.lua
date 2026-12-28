@@ -636,6 +636,41 @@ function stockChartInk.newPair()
     lines.partial=nil
     return region
 end
+-- Cached coordinates do not prove local visibility. Check just one retained
+-- body per accepted projection. Never show a parent, defeat an ancestor fade,
+-- or restore withdrawn art. A native callback can revoke the bank mid-write.
+function stockChartInk.receipt(fn,object,value)
+    local result=call(fn,object)
+    return clean(result) and rawequal(result,value)
+end
+function stockChartInk.localInk(host,parent,bank,count,path)
+    if not (path and count>0 and host and parent and host==overlay and parent==canvas and bank==lines and bank.walkPath==path and not bank.revoked and not host.nqtDunemaulMuted) then return end
+    local index=(bank.nqtProbe or 0)%count+1
+    bank.nqtProbe=index
+    local r=bank[index]
+    if not (r and r.nqtShown) then return end
+    if host.IsForbidden and not stockChartInk.receipt(host.IsForbidden,host,false)
+        or r.IsForbidden and not stockChartInk.receipt(r.IsForbidden,r,false)
+        or host.CanBeAccessedInContext and not stockChartInk.receipt(host.CanBeAccessedInContext,host,true)
+        or r.CanBeAccessedInContext and not stockChartInk.receipt(r.CanBeAccessedInContext,r,true) then return end
+    local layer=host:GetAlpha()
+    local alpha=r:GetAlpha()
+    local shown=r:IsShown()
+    if not (finite(layer) and finite(alpha) and clean(shown)) then return end
+    if layer>0 and alpha>0 and shown==true then return end
+    local function allowed(f,owner)
+        return (not f.IsForbidden or stockChartInk.receipt(f.IsForbidden,f,false))
+            and (not f.CanBeAccessedInContext or stockChartInk.receipt(f.CanBeAccessedInContext,f,true))
+            and stockChartInk.receipt(f.IsProtected,f,false) and stockChartInk.receipt(f.GetParent,f,owner)
+    end
+    local function current()
+        return allowed(host,parent) and allowed(r,host) and stockChartInk.receipt(host.IsVisible,host,true)
+            and host==overlay and parent==canvas and bank==lines and bank.walkPath==path and not bank.revoked and not host.nqtDunemaulMuted and bank[index]==r and r.nqtShown
+    end
+    if layer==0 and current() then host:SetAlpha(1) end
+    if alpha==0 and current() then r:SetAlpha(1) end
+    if shown==false and current() then r:Show() end
+end
 function stockChartInk.retire(used)
     for i=used+1,#lines do
         local hidden=lines[i]
@@ -5579,6 +5614,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         if call(overlay.IsShown,overlay)~=true then overlay:Show() end
     else overlay:Hide() end
     stockChartInk.retire(used)
+    if walk and not mute then pcall(stockChartInk.localInk,overlay,canvas,lines,used,snapshot.path) end
     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
     if used>0 and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
         and status=="routed" and walk and id==1449 and not (turnIn or guide or flight or pad or m or stitch or ownCanvas

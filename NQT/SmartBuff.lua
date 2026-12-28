@@ -1575,8 +1575,8 @@ function poison.create()
     poison.position(f);poison.draft=nil
     return f
 end
-function poison.prepare(notice,entry)
-    if not poison.enabled() or not poison.ownerPresent() or not notice and not poison.preview then
+function poison.prepare(notice,entry,idle)
+    if not poison.enabled() or not poison.ownerPresent() or not notice and not poison.preview and not idle then
         if not poison.enabled() or not poison.ownerPresent() then poison.preview=nil end
         if poison.frame and poison.ownsVisual(poison.frame,poison.frame) then
             local f=poison.frame
@@ -1618,7 +1618,7 @@ function poison.prepare(notice,entry)
     poison.ensureLayout(f,"label");poison.ensureLayout(f,"status")
     poison.ensureArt(f,"icon");poison.ensureArt(f,"glow")
     poison.paintOpacity(f,notice~=nil,true)
-    local name=poison.preview and "Move poison alert" or notice and notice.name or ""
+    local name=not poison.preview and notice and notice.name or ""
     local safeSurface=poison.ensureLabel(f,name)
     poison.visualProperty(f,"frameShown",f,"IsShown","SetShown",safeSurface)
     return f
@@ -1633,7 +1633,7 @@ function poison.draw(notice,entry,armed,hint)
         f.glowing=glowing
         if glowing then f:SetBackdropBorderColor(.32,1,.25,1) else f:SetBackdropBorderColor(.25,.30,.25,.9) end
     end
-    local status=poison.preview and "Drag, then Done Moving" or hint or armed and "Click to cleanse" or ""
+    local status=poison.preview and "Drag, then Done Moving" or ""
     poison.visualProperty(f,"statusText",f.status,"GetText","SetText",status)
     local mouse=poison.preview==true or not (armed or hint)
     if call(f.IsMouseEnabled,f)~=mouse then poison.visualWrite(f,f,"EnableMouse",mouse) end
@@ -1858,7 +1858,10 @@ function poison.manualTarget()
     local size=AT.GetSmartDebuffSize()
     local art=spell and (poison.cureIconAsset(spell.id) or spell.icon)
     if not poison.number(art) or art<=0 or art%1~=0 then spell=nil end
-    if b and poison.manualReady and spell and poison.manualReady==spell.name
+    -- Keep the manual action below the HIGH reminder and its exact
+    -- out-of-combat clicker. Moving the preview hides the old hitbox.
+    local driver=poison.preview and "[combat] show; hide" or "show"
+    if poison.driver==driver and b and poison.manualReady and spell and poison.manualReady==spell.name
         and poison.manualX==x and poison.manualY==y and poison.manualSize==size and poison.manualArt==art then return end
     if not spell and not poison.driver and not poison.manualReady then return end
     poison.manualReady=nil
@@ -1877,7 +1880,7 @@ function poison.manualTarget()
     if not spell then return end
     if not secureCall(b.SetSize,b,size,size) or not secureCall(b.ClearAllPoints,b)
         or not secureCall(b.SetPoint,b,"CENTER",UIParent,"CENTER",x,y)
-        or not secureCall(b.SetClampedToScreen,b,true) or not secureCall(b.SetFrameStrata,b,"DIALOG")
+        or not secureCall(b.SetClampedToScreen,b,true) or not secureCall(b.SetFrameStrata,b,"MEDIUM")
         or not secureCall(b.SetBackdrop,b,{bgFile="Interface/Buttons/WHITE8X8"})
         or not secureCall(b.SetBackdropColor,b,.06,.13,.07,.96) then return end
     -- Secure icon stays at the preview position. The independent HIGH
@@ -1888,16 +1891,7 @@ function poison.manualTarget()
     if not icon or not frameGetterMatches(icon,"IsForbidden",false,false)
         or not frameGetterMatches(icon,"GetParent",b,false)
         or call(icon.GetTexture,icon)~=art then return end
-    if not poison.manualLabel and call(InCombatLockdown)==false then
-        poison.manualLabel=call(b.CreateFontString,b,nil,"OVERLAY","GameFontNormal")
-    end
-    local label=poison.manualLabel
-    if not label or call(InCombatLockdown)~=false or not frameGetterMatches(label,"IsForbidden",false,false)
-        or not frameGetterMatches(label,"GetParent",b,false) then return end
-    label:SetPoint("BOTTOM",b,"TOP",0,3)
-    if call(InCombatLockdown)~=false then return end
-    label:SetText("Friendly target")
-    if call(label.GetText,label)~="Friendly target" or not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
+    if not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
         or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit","target")
         or not secureAttribute(b,"helpbutton1","cleanse")
         or not secureAttribute(b,"spell-cleanse",spell.name)
@@ -1906,10 +1900,11 @@ function poison.manualTarget()
         or not secureMouse(b,true) or not poison.enabled() or not poison.ownerPresent()
         or not secureAttribute(b,"alt-type-cleanse","spell")
         or not secureAttribute(b,"type-cleanse","spell") then return end
-    poison.driver=true
-    if not secureCall(RegisterStateDriver,b,"visibility","[combat] show; hide") then
+    poison.driver=driver
+    if not secureCall(RegisterStateDriver,b,"visibility",driver) then
         secureAttribute(b,"type-cleanse",nil);secureAttribute(b,"alt-type-cleanse",nil);return
     end
+    if not poison.preview and call(InCombatLockdown)==false then secureCall(b.Show,b) end
     poison.manualSize,poison.manualArt=size,art
     poison.manualReady,poison.manualX,poison.manualY=spell.name,x,y
 end
@@ -1933,15 +1928,17 @@ function poison.combatWarning(owner,profile,changedUnit)
     for i=first and -1 or 0,n do
         local unit=i==-1 and first or i==0 and "player" or (raid and "raid" or "party")..i
         local who=(i==-1 or unit~=first) and poison.recipient(unit,true)
-        if who and poison.aura(unit,true,true) and poison.same(who,poison.recipient(unit,true))
+        if who and poison.aura(unit,true,true)
+            and (unit=="player" or call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)==true)
+            and poison.same(who,poison.recipient(unit,true))
             and poison.context(true) and ordinary(C_UnitAuras) and C_UnitAuras==provider
             and poison.field(provider,"GetAuraDataByIndex")==get and ordinary(C_Secrets) and C_Secrets==secrets
             and owner==AT.char and profile==AT.db and poison.enabled() then
-            local hint=poison.manualReady==spell.name and "Target ally, then click" or "Cleanse manually"
-            poison.draw(who,spell,false,hint)
+            poison.draw(who,spell,false,true)
             if not poison.context(true) or not ordinary(C_Secrets) or secrets~=C_Secrets
                 or not ordinary(C_UnitAuras) or provider~=C_UnitAuras or poison.field(provider,"GetAuraDataByIndex")~=get
                 or not poison.same(who,poison.recipient(unit,true))
+                or unit~="player" and call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)~=true
                 or owner~=AT.char or profile~=AT.db or not poison.enabled()
                 or not poison.iconReady(poison.frame) or not poison.labelReady(poison.frame,{who=who.name}) then retireDebuff() end
             return
@@ -1995,6 +1992,19 @@ local function refreshPoisonOnly(changedUnit)
     poison.refreshing=true;poison.pending=nil
     local ready=pcall(refreshDebuffAction,changedUnit)
     if ready and poison.pending then poison.pending=nil;ready=pcall(refreshDebuffAction) end
+    -- A reload in combat cannot arm a protected button. Display the
+    -- learned icon without mouse input or a recipient until setup is legal.
+    if ready and not poison.pending and not poison.preview and not poison.lastNotice
+        and not poison.manualReady and poison.enabled() and poison.ownerPresent() then
+        ready=pcall(function()
+            local spell=poison.spell()
+            local f=spell and poison.prepare(nil,spell,true)
+            if f then
+                poison.visualProperty(f,"statusText",f.status,"GetText","SetText","")
+                poison.visualWrite(f,f,"EnableMouse",false)
+            end
+        end)
+    end
     local again=poison.pending
     poison.refreshing=nil;poison.pending=nil
     if not ready or again then retireDebuff() end

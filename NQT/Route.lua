@@ -2271,6 +2271,12 @@ function watchedSwitch.ink.begin(path)
     local plan=ink.idlePlan or {}
     plan.batch=(plan.batch or 0)+1
     plan.routePath=path
+    -- While the minimap itself is hidden the exact local bank can still
+    -- track motion. Do not swap every segment merely because the ancestor
+    -- hides it. Nil/denied visibility is never a hidden-host receipt.
+    ink.hiddenParent=frame and Minimap and rawequal(frame.nqtHost,Minimap)
+        and ink.receipt(Minimap.IsVisible,Minimap,false) and ink.receipt(frame.IsShown,frame,true)
+        and ink.receipt(frame.GetParent,frame,Minimap) or nil
     ink.visibleHost=frame and call(frame.IsVisible,frame)==true or nil
     ink.plan,ink.idlePlan,ink.staged,ink.retiring=plan,nil,ink.idleStage or {},nil
     ink.idleStage=nil
@@ -2291,7 +2297,8 @@ function watchedSwitch.ink.moveReceipt(r,host)
     if not ordinary(protected) or protected~=false then return false end
     local parent=r:GetParent()
     if not ordinary(parent) or not rawequal(parent,host) then return false end
-    local shown=r:IsVisible()
+    local shown
+    if watchedSwitch.ink.hiddenParent then shown=r:IsShown() else shown=r:IsVisible() end
     if not ordinary(shown) or shown~=true then return false end
     local alpha=r:GetAlpha()
     return finite(alpha) and alpha>0
@@ -2325,7 +2332,8 @@ function watchedSwitch.ink.slide(plan,count,valid)
                 or r.autoTrackGlow.nqtShown and not ink.movable(r.autoTrackGlow,host) then break end
         end
         if i==count and call(valid)==true and ink.plan==plan and ink.bankCurrent()
-            and call(host.IsVisible,host)==true then
+            and (ink.receipt(host.IsVisible,host,true) or ink.hiddenParent and ink.receipt(host.IsShown,host,true)
+                and rawequal(host.nqtHost,Minimap) and ink.receipt(Minimap.IsVisible,Minimap,false)) then
             ink.sliding=nil
             return true
         end
@@ -2347,13 +2355,48 @@ function watchedSwitch.ink.slide(plan,count,valid)
     ink.sliding=nil
     return false
 end
+-- Cached coordinates do not prove local visibility. Check just one retained
+-- body per accepted projection. Never show a parent, defeat an ancestor fade,
+-- or restore withdrawn art. A native callback can revoke the bank mid-write.
+function watchedSwitch.ink.receipt(fn,object,value)
+    local result=call(fn,object)
+    return ordinary(result) and rawequal(result,value)
+end
+function watchedSwitch.ink.localInk(host,parent,bank,count,path)
+    if not (path and count>0 and host and parent and host==frame and rawequal(parent,Minimap) and bank==lines and watchedSwitch.ink.livePath==path and not dunemaulDisplayMuted) then return end
+    local index=(bank.nqtProbe or 0)%count+1
+    bank.nqtProbe=index
+    local r=bank[index]
+    if not (r and r.nqtShown) then return end
+    if host.IsForbidden and not watchedSwitch.ink.receipt(host.IsForbidden,host,false)
+        or r.IsForbidden and not watchedSwitch.ink.receipt(r.IsForbidden,r,false)
+        or host.CanBeAccessedInContext and not watchedSwitch.ink.receipt(host.CanBeAccessedInContext,host,true)
+        or r.CanBeAccessedInContext and not watchedSwitch.ink.receipt(r.CanBeAccessedInContext,r,true) then return end
+    local layer=host:GetAlpha()
+    local alpha=r:GetAlpha()
+    local shown=r:IsShown()
+    if not (finite(layer) and finite(alpha) and ordinary(shown)) then return end
+    if layer>0 and alpha>0 and shown==true then return end
+    local function allowed(f,owner)
+        return (not f.IsForbidden or watchedSwitch.ink.receipt(f.IsForbidden,f,false))
+            and (not f.CanBeAccessedInContext or watchedSwitch.ink.receipt(f.CanBeAccessedInContext,f,true))
+            and watchedSwitch.ink.receipt(f.IsProtected,f,false) and watchedSwitch.ink.receipt(f.GetParent,f,owner)
+    end
+    local function current()
+        return allowed(host,parent) and allowed(r,host) and watchedSwitch.ink.receipt(host.IsVisible,host,true)
+            and host==frame and rawequal(parent,Minimap) and bank==lines and watchedSwitch.ink.livePath==path and not dunemaulDisplayMuted and bank[index]==r and r.nqtShown
+    end
+    if layer==0 and current() then host:SetAlpha(1) end
+    if alpha==0 and current() then r:SetAlpha(1) end
+    if shown==false and current() then r:Show() end
+end
 function watchedSwitch.ink.commit(count,valid,repeatDry)
     local ink=watchedSwitch.ink
     local plan=ink.plan
     if not plan then return true end
     plan.refused=nil
     if not finite(count) or count<=0 or count>minimapScanBudget*2+2 then ink.abort();return false end
-    local flexible=plan.routePath and ink.livePath==plan.routePath and ink.visibleHost
+    local flexible=plan.routePath and ink.livePath==plan.routePath and (ink.visibleHost or ink.hiddenParent)
         and not ink.sliding and ink.bankCurrent()
     local motion=false
     -- Delay replacement bookkeeping until a slot really differs.
@@ -2406,13 +2449,15 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
     if repeatDry and not nextLines and ink.plan==plan and not ink.retiring and call(frame.IsShown,frame)==true then
         ink.idleStage=ink.staged
         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
+        if not motion then pcall(ink.localInk,frame,Minimap,lines,count,plan.routePath) end
         return true
     end
-    if not ink.visibleHost then frame:Show() end
+    if not ink.visibleHost and not ink.hiddenParent then frame:Show() end
     if call(valid)~=true or ink.visibleHost and call(frame.IsVisible,frame)~=true then return false end
     if not nextLines then
         ink.idleStage=ink.staged
         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
+        if not motion then pcall(ink.localInk,frame,Minimap,lines,count,plan.routePath) end
         return true
     end
     -- A successful Show is not proof of visible body art. Check staged
