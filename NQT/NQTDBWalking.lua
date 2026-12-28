@@ -204,14 +204,24 @@ local function approachSafe(D,h,p,x,y)
 end
 -- Independent build-71542 ordinary-zone chart admission. Never use a
 -- mainland bake for city/interior, overview or alternate-world charts.
-local function currentZone(map,world)
-    if not finite(map) or not (world==0 or world==1) or map>=1453 and map<=1458 then return false end
-    local info=call(C_Map and C_Map.GetMapInfo,map)
-    if not info or issecretvalue and issecretvalue(info) or type(info)~="table" then return false end
+local function zoneParent(map)
+    if not finite(map) or map>=1453 and map<=1458 then return end
+    local maps=C_Map
+    local read=maps and maps.GetMapInfo
+    if type(read)~="function" then return end
+    local ok,info=pcall(read,map)
+    if not ok or issecretvalue and issecretvalue(info) or not rawequal(maps,C_Map)
+        or not rawequal(read,maps.GetMapInfo) then return end
+    if info==nil then return nil,true end
+    if type(info)~="table" then return end
     local id,kind,parent,flags=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID"),rawget(info,"flags")
-    return finite(id) and id==map and finite(kind) and kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
-        and finite(parent) and parent==(world==0 and 1415 or 1414)
-        and (flags==nil or finite(flags) and floor(flags/128)%2==0 and floor(flags/1048576)%2==0)
+    if finite(id) and id==map and finite(kind) and kind==(Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3)
+        and finite(parent) and (parent==1415 or parent==1414)
+        and (not issecretvalue or not issecretvalue(flags))
+        and (flags==nil or finite(flags) and floor(flags/128)%2==0 and floor(flags/1048576)%2==0) then return parent end
+end
+local function currentZone(map,world)
+    return (world==0 or world==1) and zoneParent(map)==(world==0 and 1415 or 1414)
 end
 -- Use the same outdoor micro-chart classification as the route UI.
 -- A town sub-chart does not own a different terrain graph.
@@ -1440,8 +1450,12 @@ local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,GetFact
         -- can use a clean missing-chart receipt to reprove existing ink.
         if gap then return "NQTDB-dry-multiworld-faction-1","chart-gap" end
         if finite(map) and map==2521 then return "NQTDB-zephras71542-strict-1" end
-        if currentZone(map,0) then return "NQTDB-world0-71542-strict-1" end
-        if currentZone(map,1) then return "NQTDB-world1-71542-strict-1" end
+        -- Resolve both continents from one receipt. Missing metadata
+        -- cannot publish a path. Only committed ink can seek fresh proof.
+        local parent,missing=zoneParent(map)
+        if missing then return "NQTDB-dry-multiworld-faction-1","zone-gap",map end
+        if parent==1415 then return "NQTDB-world0-71542-strict-1" end
+        if parent==1414 then return "NQTDB-world1-71542-strict-1" end
     end
     return "NQTDB-dry-multiworld-faction-1"
 end}

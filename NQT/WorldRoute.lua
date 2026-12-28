@@ -130,8 +130,17 @@ end
 local function fraction(x,y)
     return finite(x) and finite(y) and x>=0 and x<=1 and y>=0 and y<=1 and (x~=0 or y~=0)
 end
-local function mapKind(id)
-    local info=C_Map and call(C_Map.GetMapInfo,id)
+local function mapKind(id,recheck)
+    local maps=C_Map
+    local read=maps and maps.GetMapInfo
+    if type(read)~="function" then return end
+    local ok,info=pcall(read,id)
+    if not ok or not clean(info) then return end
+    if info==nil and recheck and rawequal(maps,C_Map) and rawequal(read,maps.GetMapInfo) then
+        -- An already painted stock chart still needs positive current metadata.
+        info=call(read,id)
+        if not rawequal(maps,C_Map) or not rawequal(read,maps.GetMapInfo) then return end
+    end
     if clean(info) and type(info)=="table" then
         local kind=call(frameMember,info,"mapType")
         if finite(kind) then return kind,call(frameMember,info,"parentMapID") end
@@ -4699,7 +4708,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     if not finite(id) and m then id=call(C_Map.GetBestMapForUnit,"player") end
     if not finite(id) then AT.HideWorldQuestRoute();return end
     local kinds=Enum and Enum.UIMapType
-    local kindOnMap,parentOnMap=mapKind(id)
+    local kindOnMap,parentOnMap=mapKind(id,not pad and map and lines and lines.mapHost==map and lines.chart==id)
     -- A visible map can publish its numeric ID before its chart metadata.
     -- No world-map drawing until we can rule out an instance/cave surface.
     -- The minimap and walking snapshot do not depend on the displayed chart.

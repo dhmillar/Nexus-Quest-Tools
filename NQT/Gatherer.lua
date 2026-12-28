@@ -1881,6 +1881,14 @@ local function resolve()
     end
     local g,gOK,name=(coldAlias and coldAliasFingerprint or fingerprint)(alias)
     if not gOK then return nil,"native-object-identity-unreadable" end
+    -- A synchronous focus change can precede the alias readback. Do not
+    -- spend its epoch by binding the outgoing object again. The event
+    -- cannot identify a host or authorize any marker on its own.
+    local lease=world.direct
+    if alias==SOFT and lease and lease.awaiting and lease.awaiting~=g then
+        lease.lagged=true
+        return nil,"native-host-pending"
+    end
     local p,pOK=inquiry(api,get,alias)
     if not pOK then return nil,"native-host-unreadable" end
     if p and not coldAlias then
@@ -1927,6 +1935,9 @@ local function resolve()
     local found
     for u,hint in pairs(world.units)do
         local pending=hint==arrivalHint and "" or type(hint)=="string" and hint or nil
+        -- After a stale alias, even an ordinary ADD must prove identity
+        -- again with a current native token comparison and matching GUIDs.
+        if hint==true and prior and prior.lagged and prior.awaiting then pending=prior.awaiting end
         local tg,tok
         if not pending or g and (pending=="" or pending==g) and read(UnitIsGameObject,u)==true and pendingReadable(u) then
             tg,tok=fingerprint(u)
@@ -2333,7 +2344,7 @@ function AT.InitGatherer()
     if watch then return end
     if type(SlashCmdList)=="table" then SLASH_NQTGATHERDIAG1="/nqtgatherdiag";SlashCmdList.NQTGATHERDIAG=gathererDiagnostic end
     watch=CreateFrame("Frame")
-    watch:SetScript("OnEvent",function(_,event,unit)
+    watch:SetScript("OnEvent",function(_,event,unit,newTarget)
         if event=="CVAR_UPDATE" then
             if not changing and inWorld then observeNativeChoices(unit) end
             if not changing and not enabled() and AT.db and AT.db.gathererCVarRestore then restore() end
@@ -2359,7 +2370,24 @@ function AT.InitGatherer()
         elseif event=="PLAYER_REGEN_DISABLED" then world.serial=world.serial+1;hide();evaluate();return
         elseif event=="SKILL_LINES_CHANGED" or event=="SPELLS_CHANGED" then professionDirty=true
         elseif event=="PLAYER_SOFT_INTERACT_CHANGED" then
-            -- No payload GUID use; native current object/host is re-read.
+            -- Only ordinary GameObject-to-GameObject transitions with the
+            -- same outgoing owner may veto stale alias data. Never inspect
+            -- restricted GUIDs. A subsequent event supersedes this veto.
+            local lease=world.direct
+            if lease then
+                local outgoing=lease.awaiting or lease.guid
+                lease.awaiting,lease.lagged=nil,nil
+                if type(canaccessvalue)=="function" and ordinary(unit) and ordinary(newTarget) then
+                    local ok,matched=pcall(function()
+                        if canaccessvalue(unit) and canaccessvalue(newTarget)
+                            and objectID(unit) and objectID(newTarget) then
+                            return unit==outgoing and unit~=newTarget
+                        end
+                        return false
+                    end)
+                    if ok and matched and world.direct==lease then lease.awaiting=newTarget end
+                end
+            end
             world.focusEpoch=world.focusEpoch+1;world.serial=world.serial+1;hide()
         elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
             local object,objectOK=identityValue(UnitIsGameObject,unit)
