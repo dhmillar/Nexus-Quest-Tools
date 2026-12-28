@@ -1,3 +1,73 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1443,6 +1443,46 @@
+     if ownVisualWritable(fallback) then ownedWrite(fallback,"Hide") end
+ end
+ local sampleDrafts=setmetatable({},{__mode="k"})
++-- SetTexture confirms assignment, not completion of the native load.
++-- Keep one file-independent outline under the same owner/scale while
++-- the core is pending. The existing marker and preview updates retire it.
++local function loadingArt(f,key)
++    if f.renderer=="native-lines" then return true end
++    local t=f.core
++    if not ownedObject(t) or not ownVisualWritable(t) or method(t,"GetParent")~=f then return false end
++    local ok,get=pcall(function()return t.IsObjectLoaded end)
++    if not ok or not ordinary(get) then return false end
++    if get==nil then return f.loadingGroup==nil end -- older adapter, still requires atlas identity
++    if type(get)~="function" then return false end
++    local ready=read(get,t)
++    local group=f.loadingGroup
++    if ready==true then
++        if not group then return true end
++        if not ownVisualWritable(group) or method(group,"GetParent")~=f then return false end
++        if method(group,"IsShown")==false then return true end
++        return ownedWrite(group,"Hide") and method(group,"IsShown")==false
++    end
++    if ready~=false or not lineCapable(f) then return false end
++    local r,g,b=AT.GetGathererColor(key)
++    if not f.loadingReady then
++        group=lineGroup(f,"loadingGroup")
++        if not group then return false end
++        local points=lineVertices[key]
++        local lines=f.loadingLines or {}
++        f.loadingLines=lines
++        for i=1,#points-1 do
++            if not lineStroke(group,lines,i,"OVERLAY",points[i],points[i+1],3) then return false end
++        end
++        f.loadingReady=true
++    end
++    if not ownVisualWritable(group) or method(group,"GetParent")~=f then return false end
++    if f.loadingR~=r or f.loadingG~=g or f.loadingB~=b then
++        if not lineColor(f.loadingLines,r,g,b,1) then return false end
++        f.loadingR,f.loadingG,f.loadingB=r,g,b
++    end
++    if method(group,"IsShown")==false and not ownedWrite(group,"Show") then return false end
++    return method(group,"IsShown")==true
++end
+ local function makeArt(owner,key)
+     if not ownedObject(owner) then return nil end
+     local drafts=sampleDrafts[owner]
+@@ -1516,6 +1556,7 @@
+     -- Representative node, centered below the nameplate by the default offset.
+     if anchorIs(f,"CENTER",livePreview,"CENTER",0,-24+y)~=true
+         and not anchor(f,"CENTER",livePreview,"CENTER",0,-24+y) then failed(f);return end
++    if not loadingArt(f,key) then failed(f);return end
+     livePreview.layoutRetry=nil
+     livePreview.key,livePreview.markerSize=key,size
+     pulseGlow(f,t or 0)
+@@ -1906,6 +1947,11 @@
+     -- Frame; that Frame supplies the actual positive inherited opacity.
+     local effective=method(art,"GetEffectiveAlpha")
+     if method(core,"GetParent")~=art or type(effective)~="number" or effective<=0 then return false end
++    if not loadingArt(art,key) then return false end
++    if art.loadingGroup and method(art.loadingGroup,"IsShown")==true then
++        local opacity=method(art.loadingGroup,"GetEffectiveAlpha")
++        if type(opacity)~="number" or opacity<=0 or method(art.loadingGroup,"IsVisible")~=true then return false end
++    end
+     if art.renderer=="native-lines" then
+         local lineAlpha=method(core,"GetEffectiveAlpha")
+         if type(lineAlpha)~="number" or lineAlpha<=0 then return false end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,151 +75,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2448
-+## Version: 1.5.2449
+-## Version: 1.5.2449
++## Version: 1.5.2450
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -1951,6 +1951,7 @@
-         -- The first accepted already-ready state remains silent. Once
-         -- an ordinary incomplete baseline exists, a real subsequent
-         -- objective/ready event is not suppressed by the quiet window.
-+        local rowWake=allow and quiet and state and not state.completed and not quiet.quietOnly
-         allow=allow and (not accepting[qid] or state and state.readyKnown==false and acceptedCurrent(accepting[qid]))
-         local ready=observedReady(qid,guard)
-         if not partyChat() then pause();return false end
-@@ -2012,13 +2013,28 @@
-             end
-         end
-         if allow and newComplete then announceFinal(qid,state,held) end
--        if state.completed then if guard then publishWatch(qid,state,guard) end;return end
-+        -- Quest-wide readiness and native objective credit are independent.
-+        -- A first Ready cannot authorize a whole-quest notice, but the same
-+        -- event can finish a previously witnessed held objective.
-+        local rowOnly=complete and not newComplete and rowWake and quiet.heldRows
-+        if state.completed and not rowOnly then if guard then publishWatch(qid,state,guard) end;return end
-         if guard and not guard() then return end
-         local list=call(Q.GetQuestObjectives,qid)
-         if not partyChat() then pause();return false end
-         if guard and not guard() then return end
-         if not inertCurrent(state) then reset();return false end
-         if not is(list,"table") then if guard then publishWatch(qid,state,guard) end;return end
-+        -- Attach witnesses to this short-lived acceptance ticket only.
-+        -- Neither a cold IsOnQuest nor a new log reader/party grants credit.
-+        local receipts
-+        if quiet and quiet.rowProof and eq(held,true) and type(quiet.roster)=="string"
-+            and quiet.roster==rosterKey and sameProof(quiet.rowProof)
-+            and rosterIdentity()==quiet.roster and partyChat() and eq(call(Q.IsOnQuest,qid),true)
-+            and sameProof(quiet.rowProof) and accepting[qid]==quiet and not departed[qid]
-+            and prior[qid]==state and quiet.roster==rosterKey then
-+            quiet.heldRows=quiet.heldRows or {}
-+            receipts=quiet.heldRows
-+        end
-         local rows=state.rows
-         local earlyRows,changed,finalTransition
-         if scopeWake and allow and eq(held,true) and not accepting[qid] and not state.inertProof
-@@ -2065,7 +2081,8 @@
-                     previous.completed=complete;previous.label=label or previous.label
-                 elseif complete==true and previous.completed==false then
-                     previous.completed=true;previous.inert=nil
--                    if allow and not state.completed then
-+                    if (allow and not state.completed) or (rowWake and receipts and receipts[i]==previous
-+                        and accepting[qid]==quiet and prior[qid]==state and not departed[qid]) then
-                         finalTransition=true
-                         objectiveCompleteMessage(qid,state,kind,total,label)
-                     end
-@@ -2093,6 +2110,9 @@
-                         previous.label=label
-                         if complete==false then previous.inert=nil end
-                     end
-+                end
-+                if receipts and complete==false and count>=0 and count<=total and label and not state.completed then
-+                    receipts[i]=rows[i]
-                 end
-                 if rows[i] then rows[i].observedCount=count end
-             end
-@@ -2403,6 +2423,7 @@
-                 -- after acceptance. Establish this quest's baseline silently.
-                 local ticket=announcementTicket(.2)
-                 ticket.roster=rosterKey
-+                ticket.rowProof=sessionProof
-                 ticket.log,ticket.ready,ticket.complete=Q,Q.ReadyForTurnIn,Q.IsComplete
-                 ticket.index,ticket.info,ticket.heldRead=Q.GetLogIndexForQuestID,Q.GetInfo,Q.IsOnQuest
-                 ticket.held=is(ticket.heldRead,"function") and eq(call(ticket.heldRead,qid),true)
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -2137,7 +2137,7 @@
- -- Fast minimap growth can follow an atomic shrink. Both paint
- -- consumers share the same hidden, exact overlay-owned spare pairs.
- -- Native shown/protected/parent readback must certify both pieces.
--function watchedSwitch.ink.readHidden(region,host)
-+function watchedSwitch.ink.readHidden(region,host,allowShown)
-     local forbidden,access=region.IsForbidden,region.CanBeAccessedInContext
-     if not ordinary(forbidden) or not ordinary(access) then return false end
-     if forbidden~=nil then
-@@ -2153,7 +2153,7 @@
-     local protected=region:IsProtected()
-     if not ordinary(protected) or protected~=false then return false end
-     local shown=region:IsShown()
--    if not ordinary(shown) or shown~=false then return false end
-+    if not ordinary(shown) or shown~=false and not (allowShown and shown==true) then return false end
-     local parent=region:GetParent()
-     return ordinary(parent) and rawequal(parent,host)
- end
-@@ -2337,9 +2337,17 @@
- end
- function watchedSwitch.ink.canMove(a,r,g,lit)
-     local ink=watchedSwitch.ink
--    if not (r and r.nqtShown and r.nqtStyle==a.style and r.nqtAlpha==a.alpha and g.nqtShown==lit
-+    if not (r and r.nqtShown and r.nqtStyle==a.style and r.nqtAlpha==a.alpha
-         and (a.x~=a.u or a.y~=a.v) and (a.x~=r.nqtEndX or a.y~=r.nqtEndY)
--        and ink.movable(r,frame) and (not lit or ink.movable(g,frame))) then return false end
-+        and ink.movable(r,frame) and (not g.nqtShown or ink.movable(g,frame))) then return false end
-+    -- A wider halo clips sooner at the rim. Its transition alone must
-+    -- not replace a usable body. Check the hidden leaf before relighting.
-+    a.toggle=g.nqtShown~=lit
-+    if a.toggle and lit then
-+        local ok,hidden=pcall(ink.readHidden,g,frame)
-+        if not ok or not hidden then return false end
-+    end
-+    a.wasLit=g.nqtShown
-     a.ox,a.oy,a.ou,a.ov=r.nqtX,r.nqtY,r.nqtEndX,r.nqtEndY
-     a.px,a.py,a.pu,a.pv=g.nqtX,g.nqtY,g.nqtEndX,g.nqtEndY
-     a.move=true
-@@ -2356,7 +2364,9 @@
-         if a.move then
-             moved=i
-             if not pcall(place,r,a.x,a.y,a.u,a.v,a.gx,a.gy,a.gu,a.gv)
--                or ink.plan~=plan or not ink.bankCurrent() or not ink.movable(r,host)
-+                or ink.plan~=plan or not ink.bankCurrent() or plan.refused==plan.batch
-+                or a.toggle and a.wasLit and not ink.receipt(r.autoTrackGlow.IsShown,r.autoTrackGlow,false)
-+                or not ink.movable(r,host)
-                 or r.autoTrackGlow.nqtShown and not ink.movable(r.autoTrackGlow,host) then break end
-         end
-         if i==count and call(valid)==true and ink.plan==plan and ink.bankCurrent()
-@@ -2373,7 +2383,20 @@
-                 r.nqtX,r.nqtEndX=nil,nil
-                 pcall(anchorStroke,r,a.ox,a.oy,a.ou,a.ov)
-                 local g=r.autoTrackGlow
--                if ink.plan==plan and ink.bankCurrent() and g.nqtShown and ink.movable(g,host) then
-+                if a.toggle and ink.plan==plan and ink.bankCurrent() then
-+                    local ok,owned=pcall(ink.readHidden,g,host,true)
-+                    if ok and owned and ink.plan==plan and ink.bankCurrent() then
-+                        if a.wasLit then
-+                            g.nqtX,g.nqtEndX=nil,nil
-+                            if pcall(anchorStroke,g,a.px,a.py,a.pu,a.pv) and ink.plan==plan and ink.bankCurrent() then
-+                                pcall(g.Show,g)
-+                            end
-+                        else
-+                            pcall(g.Hide,g)
-+                        end
-+                        g.nqtShown=ink.receipt(g.IsShown,g,true)
-+                    end
-+                elseif ink.plan==plan and ink.bankCurrent() and g.nqtShown and ink.movable(g,host) then
-                     g.nqtX,g.nqtEndX=nil,nil
-                     pcall(anchorStroke,g,a.px,a.py,a.pu,a.pv)
-                 end
