@@ -600,7 +600,129 @@ function lifecycle.heldClassQuest(qid,title,header,info,tag,localClass,token,cla
     end
     return false
 end
-local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex,legacyView)
+-- Only an acceptance event can enrol a quest. Keep the reload receipt in
+-- per-character storage, never the account profile or quest completion history.
+do
+    local owner,session,seen,waiting,entered
+    local function bind(reload)
+        if not is(AT.char,"table") then return end
+        owner,session,seen,waiting=AT.char,{arrived={}}, {},{}
+        local saved=reload and owner.rankQuestRecentSession
+        if is(saved,"table") then
+            for i=1,math.min(#saved,500) do
+                local q=saved[i]
+                if id(q) and not seen[q] then
+                    session[#session+1]=q;seen[q]=true;waiting[q]=true
+                    local at=field(saved.arrived,q)
+                    if at==true or id(at) then session.arrived[q]=at end
+                end
+            end
+        end
+        owner.rankQuestRecentSession=session
+        if Q then
+            local rows=visibleQuestLog()
+            for q in pairs(rows) do seen[q]=true end
+        end
+    end
+    local function retire(q)
+        if not waiting[q] then return end
+        waiting[q]=nil;session.arrived[q]=nil
+        for i=#session,1,-1 do
+            if session[i]==q then table.remove(session,i);return end
+        end
+    end
+    -- The HUD can be created after login or temporarily disabled. This listener
+    -- only records identity. No map work, polling or layout per acceptance.
+    local listener=CreateFrame and CreateFrame("Frame")
+    if listener then
+        listener:SetScript("OnEvent",function(_,event,a,b)
+            if event=="PLAYER_ENTERING_WORLD" then
+                if not entered or not rawequal(owner,AT.char) or is(a,"boolean") and a then
+                    bind(not entered and is(a,"boolean") and not a and is(b,"boolean") and b)
+                    entered=owner~=nil
+                end
+                return
+            end
+            if not entered or not rawequal(owner,AT.char) then return end
+            if event=="QUEST_ACCEPTED" then
+                if not ordinary(a) or not ordinary(b) or b~=nil and not id(b) then return end
+                local q=b or a
+                if id(q) and not seen[q] and #session<500 then
+                    seen[q]=true;waiting[q]=true;session[#session+1]=q
+                    removedQuests[q]=nil
+                end
+            elseif id(a) then
+                retire(a);seen[a]=nil
+            end
+        end)
+        for _,event in ipairs({"PLAYER_ENTERING_WORLD","QUEST_ACCEPTED","QUEST_REMOVED","QUEST_TURNED_IN"}) do
+            call(listener.RegisterEvent,listener,event)
+        end
+    end
+    function lifecycle.updateRecent(data,poi)
+        if not entered or not rawequal(owner,AT.char) or not rawequal(data.orderOwner,owner) or #session==0 then return end
+        local outdoor,dungeon=data.currentOutdoor,data.currentDungeon
+        local z=outdoor and outdoor.key
+        local recent={}
+        data.recent=recent
+        for i=#session,1,-1 do
+            local q=session[i]
+            local row=data.rows[q]
+            if row and not row.partyOnly and not removedQuests[q] then
+                local held=call(Q.IsOnQuest,q)
+                if is(held,"boolean") and held or type(Q.IsOnQuest)~="function"
+                    and field(call(Q.GetInfo,row.logIndex),"questID")==q then
+                    local arrived=dungeon and dungeon.rows[q]~=nil
+                    if z and (not session.arrived[q] or not outdoor.rows[q] or row.origin==z) then
+                        -- Pickup origin and quest-log category alone are not objectives.
+                        local p=poi[q]
+                        local pm=field(p,"uiMapID") or field(p,"mapID")
+                        arrived=row.verifiedDisplayDestination==z
+                            or field(p,"inProgress")==true and id(pm) and zone(pm,true)==z
+                            or row.dungeon and outdoor.rows[q]~=nil
+                        if not arrived and not row.dungeon and not (row.destination and row.destination~=z and row.complete) then
+                            if not row.complete then
+                                arrived=zone(row.targetMap,true)==z or not row.destination and zone(call(Q.GetQuestUiMapID,q,false),true)==z
+                            end
+                            if not arrived and (not session.arrived[q] or session.arrived[q]==z) then
+                                arrived=dungeonStageInZone(row,z)
+                            end
+                        end
+                        if not arrived and session.arrived[q] and row.recorded and row.origin==z
+                            and session.arrived[q]~=z and not row.complete then
+                            outdoor.rows[q]=nil
+                        end
+                        if arrived and not outdoor.rows[q] then
+                            local e={row=row,kind="destination"}
+                            outdoor.rows[q]=e;data.zones[z].rows[q]=e
+                        end
+                    end
+                    if arrived then session.arrived[q]=z or true
+                    elseif not session.arrived[q] then recent[#recent+1]={row=row,kind="unassigned"} end
+                end
+            end
+        end
+    end
+    function lifecycle.partitionRecent(data,ordered,classOnly,filtered,entries)
+        local rows={}
+        if not data.recent or not rawequal(data.orderOwner,AT.char) or not rawequal(owner,AT.char) then return rows end
+        local matching
+        if filtered then
+            matching={}
+            for _,e in ipairs(entries) do matching[e.row.id]=true end
+        end
+        for _,e in ipairs(data.recent) do
+            local q=e.row.id
+            if waiting[q] and not session.arrived[q] and not ordered[q] and not removedQuests[q] then
+                ordered[q]=true
+                if (not classOnly or e.row.classQuest) and (not matching or matching[q]) then rows[#rows+1]=e end
+            end
+        end
+        return rows
+    end
+end
+
+local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex,legacyView,renderHUD)
     local result={zones={},rows={},dungeons={},classQuests={key=CLASS_QUESTS,name="Class Quests",rows={}},
         remoteReadyZones={},current=zoneID,total=0,orderOwner=AT.char}
     if not Q then return result end
@@ -820,6 +942,7 @@ local function build(zoneID,zoneName,playerMap,captureZoneLog,watchOutdoorIndex,
             end
         end
     end
+    if renderHUD then lifecycle.updateRecent(result,poi) end
     if zoneLog then return result,zoneLog end
     return result
 end
@@ -9762,11 +9885,12 @@ local function arrange(freshZoneLog)
     -- explicit tracking order first and never render the same quest twice.
     local classRows,ordered,remaining={},{},{}
     for _,e in ipairs(orderRows) do if e.row then ordered[e.row.id]=true end end
+    local recentRows=lifecycle.partitionRecent(model,ordered,classView,searching or itemView or selectedDungeon or id(viewedZone),entries)
     for qid,e in pairs(model.classQuests.rows) do
         if not ordered[qid] then classRows[#classRows+1]=e end
     end
     for _,e in ipairs(entries) do
-        if not model.classQuests.rows[e.row.id] then remaining[#remaining+1]=e end
+        if not ordered[e.row.id] and not model.classQuests.rows[e.row.id] then remaining[#remaining+1]=e;ordered[e.row.id]=true end
     end
     entries=remaining
     local function compareEntries(a,b)
@@ -9786,7 +9910,7 @@ local function arrange(freshZoneLog)
     hud.zoneName:SetText(classView and "Class Quests" or searching and "Search Results" or allZones and "All Zones" or (selected and selected.name or "Finding your zone"))
     local groupWord=(selectedDungeon or currentDungeonView) and "dungeon" or "zone"
     local progress,completed={},{}
-    local owned=orderOwned+#classRows
+    local owned=orderOwned+#recentRows+#classRows
     for _,e in ipairs(entries) do
         -- Completed means this character can turn it in, even if a party
         -- member is still working on it. Never show a party row twice.
@@ -9804,7 +9928,7 @@ local function arrange(freshZoneLog)
     hud.empty:SetText(classView and "No active class quests." or searching and "No matching quests."
         or (namedDungeonPending or outdoorPending) and "Waiting for quest log data."
         or ("No quests" .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
-    hud.empty:SetShown(#orderRows+#classRows+#progress+#completed==0)
+    hud.empty:SetShown(#orderRows+#recentRows+#classRows+#progress+#completed==0)
     hud.empty:ClearAllPoints()
     hud.empty:SetPoint("TOPLEFT",hud.scroll,"TOPLEFT",11,-16)
     local pinnedID=call(AT.GetQuestHUDManualFocus)
@@ -9880,6 +10004,9 @@ local function arrange(freshZoneLog)
     if #orderRows>0 then
         visual[#visual+1]={group={name="Tracking Order",entries=orderRows},indent=0}
         for _,entry in ipairs(orderRows) do visual[#visual+1]=entry end
+    end
+    if #recentRows>0 and addBranch({name="Recent",entries=recentRows},"recent:session",0) then
+        for _,entry in ipairs(recentRows) do visual[#visual+1]={row=entry.row,kind=entry.kind,indent=6} end
     end
     if #classRows>0 then
         -- Class quests stay outside geographic/status filters and own a
@@ -10667,7 +10794,7 @@ function AT.RefreshQuestHUD()
     local introChart=(chart==1422 or chart==1447) and rawMap==chart and chart or nil
     local capture=not AT.db.questHUDCollapsed and (chart==1422 or chart==1440 or chart==1423 or introChart)
     model,zoneLog=build(pos,name,rawMap,capture,
-        not (selectedDungeon or viewedZone or instanceKey) and pos~=nil and rawMap==pos)
+        not (selectedDungeon or viewedZone or instanceKey) and pos~=nil and rawMap==pos,nil,true)
     if zoneLog then zoneLog.introChart=introChart end
     model.zoneProgressLog=zoneLog
     if hover and tooltipTicker and call(AT.IsQuestPartyProgressActive)~=true then stopQuestHover() end
@@ -11358,7 +11485,7 @@ function AT.InitQuestHUD()
         end
         if event=="QUEST_TURNED_IN" and id(first) and partyRetained[first] then partyTurnedIn[first]=true end
         if event=="QUEST_ACCEPTED" and AT.db.questHUDEnabled then
-            local qid=id(second) and second or first
+            local qid=ordinary(first) and ordinary(second) and (second==nil and first or second)
             if id(qid) then partyTurnedIn[qid]=nil;removedQuests[qid]=nil end
             local z=playerZone()
             if id(qid) and id(z) then
