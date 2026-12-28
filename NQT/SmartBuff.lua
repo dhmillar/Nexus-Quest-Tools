@@ -422,9 +422,26 @@ function poison.ownerPresent()
     return ordinary(AT.char) and type(AT.char)=="table"
         and ordinary(AT.db) and type(AT.db)=="table"
 end
+-- Forever player spells only. Each column owns an independent, stable
+-- manual target button and a separate out-of-combat recipient clicker.
+-- In priority order within a column, never across unrelated schools.
+local dispels={
+    DRUID={{{8946,"Poison"},{2893,"Poison"}},{{2782,"Curse","Bane"}}},
+    MAGE={{{475,"Curse","Bane"}}},
+    PALADIN={{{4987,"Magic","Disease","Poison"},{1152,"Disease","Poison"}}},
+    PRIEST={{{988,"Magic"},{527,"Magic"}},{{552,"Disease"},{528,"Disease"}}},
+    SHAMAN={{{526,"Poison"}},{{2870,"Disease"}}},
+}
+local channels={}
+local function affected(unit)
+    for _,slot in ipairs(channels) do
+        if slot.lastNotice and slot.lastNotice.unit==unit or slot.clicker and slot.clicker.bound
+            and slot.clicker.bound.unit==unit then return true end
+    end
+end
 function poison.enabled()
     return ordinary(AT.db) and type(AT.db)=="table" and AT.db.enabled~=false
-        and AT.db.smartBuffDruidDebuff==true and shortClass()=="DRUID"
+        and AT.db.smartBuffDruidDebuff==true and dispels[shortClass()]~=nil
 end
 function poison.readField(t,k) return t[k] end
 function poison.field(t,k)
@@ -585,7 +602,13 @@ end
 function poison.same(a,b)
     return a and b and a.unit==b.unit and a.guid==b.guid and a.name==b.name and a.realm==b.realm and a.raid==b.raid
 end
-function poison.aura(unit,dispellable,readCombat)
+local function bindDispelPlan(poison)
+function poison.rules()
+    local list=dispels[shortClass()]
+    return list and list[poison.column]
+end
+function poison.aura(unit,dispellable,readCombat,spell)
+    if not spell then return end
     -- Pinned Blizzard AuraUtil's RAID filter is the current player's
     -- dispellable harmful subset, not merely the type of a debuff.
     local filter=dispellable and "HARMFUL|RAID" or "HARMFUL"
@@ -604,7 +627,9 @@ function poison.aura(unit,dispellable,readCombat)
             or not ordinary(C_UnitAuras) or C_UnitAuras~=p or poison.field(p,"GetAuraDataByIndex")~=get
             or not ordinary(C_Secrets) or C_Secrets~=secret or not poison.context(readCombat) then return end
         local dispel=poison.field(a,"dispelName")
-        if dispel=="Poison" and poison.field(a,"isHarmful")==true then
+        local spec=spell.spec
+        if dispel and (dispel==spec[2] or dispel==spec[3] or dispel==spec[4])
+            and poison.field(a,"isHarmful")==true then
             local instance,id=poison.field(a,"auraInstanceID"),poison.field(a,"spellId")
             local ending,duration=poison.field(a,"expirationTime"),poison.field(a,"duration")
             local now=call(GetTime)
@@ -617,13 +642,23 @@ function poison.aura(unit,dispellable,readCombat)
     end
 end
 function poison.spell(wanted)
-    -- Forever Druid training: Cure Poison 8946, Abolish Poison 2893.
-    -- Learned status and localized spell name are taken from this client.
-    for _,id in ipairs({8946,2893}) do
-        if (not wanted or wanted==id) and known(id) and call(poison.field(C_Spell,"IsSpellPassive"),id)==false then
+    local list=poison.rules()
+    if not list then return end
+    local version,build=call(GetBuildInfo)
+    local api=C_Spell
+    for _,spec in ipairs(list) do
+        local id=spec[1]
+        local original=id==8946 or id==2893
+        if (not wanted or wanted==id) and known(id) and call(poison.field(api,"IsSpellPassive"),id)==false
+            and (original or version=="1.60.1" and (build=="71619" or build==71619)
+                and call(poison.field(api,"IsSpellHelpful"),id)==true
+                and poison.field(call(poison.field(api,"GetSpellInfo"),id),"spellID")==id) then
             local name=spellName(id)
             if type(name)=="string" and #name>0 and #name<=160 and not name:find("[%c%[%];/|!]") then
-                return {id=id,name=name,icon=call(poison.field(C_Spell,"GetSpellTexture"),id)}
+                local icon=call(poison.field(api,"GetSpellTexture"),id)
+                if ordinary(C_Spell) and api==C_Spell and list==poison.rules() then
+                    return {id=id,name=name,icon=icon,spec=spec}
+                end
             end
         end
     end
@@ -650,13 +685,19 @@ function poison.confirm(entry)
     if not poison.same(who,entry.poisonReceipt) then return false end
     local spell=poison.spell(entry.id)
     if not spell or spell.id~=entry.id or spell.name~=entry.name or not poison.ready(spell,entry.unit) then return false end
-    local aura,id,ending=poison.aura(entry.unit,true)
+    local aura,id,ending=poison.aura(entry.unit,true,false,spell)
     return aura~=nil and aura==entry.poisonAura and id==entry.poisonID and ending==entry.poisonEnd
         and poison.same(who,poison.recipient(entry.unit)) and poison.context()
         and entry.profile==AT.db and entry.owner==AT.char
 end
 function poison.plan()
     if not poison.enabled() or not poison.context() then return nil,nil end
+    local rules=poison.rules()
+    if not rules then return end
+    local primary=poison.spell()
+    if not primary then return end
+    local alt=rules[2] and primary.id~=rules[2][1] and poison.spell(rules[2][1])
+    local spells={primary,alt}
     local owner,profile=AT.char,AT.db
     local units={"player"}
     local raid=call(IsInRaid)
@@ -664,13 +705,12 @@ function poison.plan()
     if (raid==true or raid==false) and validThornsIndex(count,raid and 40 or 4) then
         for i=1,count do units[#units+1]=(raid and "raid" or "party")..i end
     end
-    local spells={poison.spell(8946),poison.spell(2893)}
     local notice
     for _,unit in ipairs(units) do
         if owner~=AT.char or profile~=AT.db then return nil,nil end
         local who=poison.recipient(unit)
         if who then
-            local aura,id,ending=poison.aura(unit)
+            local aura,id,ending=poison.aura(unit,false,false,primary)
             if aura and poison.same(who,poison.recipient(unit)) and poison.context() then
                 if not notice then
                     notice=who;notice.aura,notice.spellID,notice.ending=aura,id,ending
@@ -678,9 +718,9 @@ function poison.plan()
                 for i=1,2 do
                     local spell=spells[i]
                     if spell and poison.ready(spell,unit) then
-                    local castAura,castID,castEnd=poison.aura(unit,true)
+                    local castAura,castID,castEnd=poison.aura(unit,true,false,spell)
                     if castAura then
-                    local entry={poison=true,owner=owner,profile=profile,poisonReceipt=who,poisonAura=castAura,poisonID=castID,poisonEnd=castEnd,
+                    local entry={poison=true,channel=poison,owner=owner,profile=profile,poisonReceipt=who,poisonAura=castAura,poisonID=castID,poisonEnd=castEnd,
                         id=spell.id,name=spell.name,icon=spell.icon,unit=unit,identity=nameKey(who.name,who.realm),
                         recipientName=who.name,recipientRealm=who.realm,recipientGUID=who.guid,who=who.name}
                     if poison.confirm(entry) then return entry,who end
@@ -692,13 +732,15 @@ function poison.plan()
     end
     if owner~=AT.char or profile~=AT.db or not poison.context() then return nil,nil end
     if notice then
-        local aura,id,ending=poison.aura(notice.unit)
+        local aura,id,ending=poison.aura(notice.unit,false,false,primary)
         if aura~=notice.aura or id~=notice.spellID or ending~=notice.ending
             or not poison.same(notice,poison.recipient(notice.unit)) or not poison.context()
             or owner~=AT.char or profile~=AT.db then notice=nil end
     end
     return nil,notice
 end
+
+end -- bindDispelPlan
 
 local function warlockStoneReminder()
     local stone=stones[AT.GetSmartBuffWarlockStone()]
@@ -931,7 +973,7 @@ local function secureMouse(frame,enabled)
     return secureCall(frame.EnableMouse,frame,enabled) and mouseMatches(frame,enabled)
 end
 local function entryCurrent(entry)
-    if entry and entry.poison then return poison.confirm(entry) end
+    if entry and entry.poison then return entry.channel and entry.channel.confirm(entry) end
     if entry and entry.mapBuffGuard and not entry.mapBuffGuard(entry.unit) then return false end
     if not entry or type(entry.unit)~="string" or type(entry.id)~="number" or type(entry.name)~="string" or entry.name=="" then return false end
     if entry.unit=="player" then return call(UnitIsDeadOrGhost,"player")==false end
@@ -981,7 +1023,8 @@ local function secureGeometryMatches(frame,x,y,w,h)
     local width,height=call(frame.GetSize,frame)
     return near(width,w) and near(height,h)
 end
-local function updateReminderClick(clicker,entry,debuff)
+local function updateReminderClick(clicker,entry,debuff,channel)
+    local poison=channel or poison
     if not clicker or call(InCombatLockdown)~=false then return end
     if not frameGetterMatches(clicker,"GetParent",UIParent,false)
         or not attributeMatches(clicker,"state-nqtbuffcombat","free") then clearReminderClick(clicker);return end
@@ -1023,7 +1066,8 @@ local function updateReminderClick(clicker,entry,debuff)
         or ((changed or moving or not mouseMatches(clicker,true)) and not secureMouse(clicker,true)) then clearReminderClick(clicker);return end
     clicker.bound=entry
 end
-local function createReminderClicker(visual,debuff)
+local function createReminderClicker(visual,debuff,channel)
+    local poison=channel or poison
     if type(RegisterStateDriver)~="function" or call(InCombatLockdown)~=false then return end
     local draft
     if debuff then draft=poison.clickerDraft else draft=clickerDraft end
@@ -1255,21 +1299,27 @@ function AT.SetSmartDebuffSize(n)
     AT.RefreshSmartBuff()
     return true
 end
-function AT.IsSmartDebuffPreview() return poison.preview==true end
+function AT.IsSmartDebuffPreview() return channels[1].preview==true or channels[2].preview==true end
 function AT.SetSmartDebuffPreview(state)
     if call(InCombatLockdown)~=false or not poison.enabled() then return false end
-    if not state and poison.frame and poison.frame.moving then poison.frame.finishDrag() end
-    poison.preview=state==true
+    for _,slot in ipairs(channels) do
+        if not state and slot.frame and slot.frame.moving then slot.frame.finishDrag() end
+        slot.preview=state==true and slot.spell()~=nil
+    end
     AT.RefreshSmartBuff()
     return true
+end
+local function bindDispelArt(poison)
+function poison.offset()
+    return (poison.column-1)*(AT.GetSmartDebuffSize()+12)
 end
 function poison.position(f)
     local p=AT.db and safe(AT.db.smartDebuffPosition)
     f:ClearAllPoints()
     if type(p)=="table" and type(safe(p.x))=="number" and type(safe(p.y))=="number"
         and p.x==p.x and p.y==p.y and math.abs(p.x)<10000 and math.abs(p.y)<10000 then
-        f:SetPoint("CENTER",UIParent,"CENTER",p.x,p.y)
-    else f:SetPoint("CENTER",UIParent,"CENTER",0,-160) end
+        f:SetPoint("CENTER",UIParent,"CENTER",p.x+poison.offset(),p.y)
+    else f:SetPoint("CENTER",UIParent,"CENTER",poison.offset(),-160) end
 end
 -- Every surface below is NQT-owned. Ordinary positive readbacks repair
 -- missing native art/opacity through the existing reminder refresh; an
@@ -1336,10 +1386,10 @@ function poison.visualProperty(f,key,obj,reader,writer,want)
     row.failed=not row.ready;row.at=call(GetTime)
     return row.ready
 end
--- Show the original icon of the verified action. Preview defaults to Cure Poison.
+-- Show the original icon of the verified action.
 poison.glowAtlas="ui-debuff-border-poison-noicon"
 function poison.cureIconAsset(id)
-    id=id or 8946
+    if not id then return end
     local api=C_Spell
     if not ordinary(api) or type(api)~="table" then return end
     local texture=poison.field(api,"GetSpellTexture")
@@ -1413,7 +1463,9 @@ function poison.layoutReceipt(f,slot)
             elseif point=="BOTTOMRIGHT" and not bottom and poison.sameVisual(x,-inset) and poison.sameVisual(y,inset) then bottom=true
             else return false end
         elseif slot=="label" then
-            return point=="LEFT" and relative==f and relativePoint=="RIGHT" and poison.sameVisual(x,8) and poison.sameVisual(y,3)
+            local first=poison.column==1
+            return point==(first and "RIGHT" or "LEFT") and relative==f and relativePoint==(first and "LEFT" or "RIGHT")
+                and poison.sameVisual(x,first and -8 or 8) and poison.sameVisual(y,3)
         else
             return point=="TOPLEFT" and relative==f.label and relativePoint=="BOTTOMLEFT" and poison.sameVisual(x,0) and poison.sameVisual(y,-3)
         end
@@ -1433,7 +1485,9 @@ function poison.ensureLayout(f,slot)
             wrote=poison.visualWrite(f,obj,"SetPoint","TOPLEFT",f,"TOPLEFT",5,-5)
                 and poison.visualWrite(f,obj,"SetPoint","BOTTOMRIGHT",f,"BOTTOMRIGHT",-5,5)
         elseif slot=="glow" then wrote=poison.visualWrite(f,obj,"SetAllPoints",f)
-        elseif slot=="label" then wrote=poison.visualWrite(f,obj,"SetPoint","LEFT",f,"RIGHT",8,3)
+        elseif slot=="label" then
+            local first=poison.column==1
+            wrote=poison.visualWrite(f,obj,"SetPoint",first and "RIGHT" or "LEFT",f,first and "LEFT" or "RIGHT",first and -8 or 8,3)
         else wrote=poison.visualWrite(f,obj,"SetPoint","TOPLEFT",f.label,"BOTTOMLEFT",0,-3) end
     end
     local after,legacy=poison.layoutReceipt(f,slot)
@@ -1559,14 +1613,17 @@ function poison.create()
         if call(InCombatLockdown)~=false or not poison.enabled() then return end
         local x,y=call(f.GetCenter,f);local a,b=call(UIParent.GetCenter,UIParent)
         if type(x)=="number" and type(y)=="number" and type(a)=="number" and type(b)=="number" then
-            AT.db.smartDebuffPosition={x=x-a,y=y-b}
+            AT.db.smartDebuffPosition={x=x-a-poison.offset(),y=y-b}
+            for _,slot in ipairs(channels) do
+                if slot~=poison and slot.frame and not slot.frame.moving then slot.position(slot.frame) end
+            end
         end
         poison.position(f)
     end
     f:SetScript("OnDragStop",f.finishDrag)
     f:SetScript("OnEnter",function(self)
         if not GameTooltip then return end
-        GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Smart Debuff (Poison)")
+        GameTooltip:SetOwner(self,"ANCHOR_TOP");GameTooltip:SetText("Smart Debuff")
         GameTooltip:AddLine("Out of combat, click the alert. In combat, click the spell icon to cleanse your current living friendly target.",1,1,1,true)
         GameTooltip:Show()
     end)
@@ -1609,7 +1666,9 @@ function poison.prepare(notice,entry,idle)
             if row.ready and f.size~=size then f.size=size;poison.position(f) end
         end
     end
-    local wanted=entry and entry.id or 8946
+    local chosen=entry or poison.spell()
+    if not chosen then return end
+    local wanted=chosen.id
     if f.iconSpell~=wanted then
         f.iconSpell=wanted;f.iconAsset=nil
         if f.visualReceipts then f.visualReceipts["asset-icon"]=nil end
@@ -1654,6 +1713,8 @@ function poison.interruptAlert()
     poison.paintOpacity(f,false,false)
     f:SetBackdropBorderColor(.25,.30,.25,.9)
 end
+
+end -- bindDispelArt
 
 local reminderTicker,callbackGen,watching= nil,0,{}
 local function watchState(event)
@@ -1734,7 +1795,7 @@ local function refreshBuffWatch(reminders,hunter,restore,debuff)
         reminderTicker=ticket
         local ok,handle=pcall(C_Timer.NewTicker,2,function()
             if reminderTicker==ticket and ticket.handle then
-                if (publication.owner or publication.profile or publication.orphaned or poison.owner) and not poison.ownerPresent() then AT.RefreshSmartBuff()
+                if (publication.owner or publication.profile or publication.orphaned or channels[1].owner) and not poison.ownerPresent() then AT.RefreshSmartBuff()
                 elseif ordinary(AT.db) and type(AT.db)=="table" and AT.db.enabled~=false
                     and (AT.db.smartBuffEnabled==true or poison.enabled()) then AT.RefreshSmartBuff() end
             end
@@ -1797,7 +1858,7 @@ local function refreshBuffAction()
     local class=shortClass()
     local hunter=AT.db.enabled~=false and class=="HUNTER"
     local fighting=call(InCombatLockdown)~=false
-    refreshBuffWatch(enabled or poison.enabled(),hunter,fighting and (syncedBody~=nil or clicker~=nil or poison.clicker~=nil),poison.enabled())
+    refreshBuffWatch(enabled or poison.enabled(),hunter,fighting and (syncedBody~=nil or clicker~=nil or channels[1].manual~=nil or channels[2].manual~=nil or channels[1].clicker~=nil or channels[2].clicker~=nil),poison.enabled())
     local snapshots={}
     -- Helpful planning is identical whether the separate poison alert is on or off.
     local normalGuard,mapGuard
@@ -1841,6 +1902,7 @@ local function refreshBuffAction()
         if owner~=AT.char or profile~=AT.db or normalGuard and command~=idleMacro and not normalGuard() then retireBuffAction() end
     end
 end
+local function bindDispelControls(poison)
 local function retireDebuff()
     poison.interruptAlert()
     if poison.clicker and call(InCombatLockdown)==false then clearReminderClick(poison.clicker) end
@@ -1856,6 +1918,7 @@ function poison.manualTarget()
     if type(p)=="table" and type(safe(p.x))=="number" and type(safe(p.y))=="number"
         and math.abs(p.x)<10000 and math.abs(p.y)<10000 then x,y=p.x,p.y end
     local size=AT.GetSmartDebuffSize()
+    x=x+poison.offset()
     local art=spell and (poison.cureIconAsset(spell.id) or spell.icon)
     if not poison.number(art) or art<=0 or art%1~=0 then spell=nil end
     -- Keep the manual action below the HIGH reminder and its exact
@@ -1928,7 +1991,7 @@ function poison.combatWarning(owner,profile,changedUnit)
     for i=first and -1 or 0,n do
         local unit=i==-1 and first or i==0 and "player" or (raid and "raid" or "party")..i
         local who=(i==-1 or unit~=first) and poison.recipient(unit,true)
-        if who and poison.aura(unit,true,true)
+        if who and poison.aura(unit,true,true,spell)
             and (unit=="player" or call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)==true)
             and poison.same(who,poison.recipient(unit,true))
             and poison.context(true) and ordinary(C_UnitAuras) and C_UnitAuras==provider
@@ -1963,18 +2026,23 @@ local function refreshDebuffAction(changedUnit)
     end
     if call(InCombatLockdown)==true then return poison.combatWarning(owner,profile,changedUnit) end
     if call(InCombatLockdown)~=false then retireDebuff();return end
+    if poison.preview and not poison.spell() then poison.preview=nil end
     local action,notice=poison.plan()
     if owner~=AT.char or profile~=AT.db or not poison.enabled() then retireDebuff();return end
     local visual=poison.prepare(action and notice,action)
     if action and visual and not poison.preview and poison.iconReady(visual) and poison.labelReady(visual,action) and not poison.clicker then
-        poison.clicker=createReminderClicker(visual,true)
+        poison.clicker=createReminderClicker(visual,true,poison)
     end
-    updateReminderClick(poison.clicker,action,true)
+    updateReminderClick(poison.clicker,action,true,poison)
     local armed=action~=nil and poison.clicker and poison.clicker.bound==action and not poison.preview
         and owner==AT.char and profile==AT.db and poison.confirm(action)
     poison.draw(notice,action,armed)
     if not poison.preview and (not armed or not poison.iconReady(visual) or not poison.labelReady(visual,action)) then retireDebuff() end
 end
+    poison.retire=retireDebuff
+    poison.refresh=refreshDebuffAction
+end -- bindDispelControls
+
 refreshBuffOnly=function()
     -- Native secure or macro writes may synchronously dispatch refresh events.
     -- Coalesce at most one retry. Poison callbacks cannot change the buff body.
@@ -1986,8 +2054,15 @@ refreshBuffOnly=function()
     publication.busy=nil;publication.pending=nil
     if not ok or pending then retireBuffAction() end
 end
-local function refreshPoisonOnly(changedUnit)
-    if publication.busy then return end
+for i=1,2 do
+    local slot=setmetatable({column=i},{__index=poison})
+    channels[i]=slot
+    bindDispelPlan(slot)
+    bindDispelArt(slot)
+    bindDispelControls(slot)
+end
+local function refreshColumn(poison,changedUnit)
+    local refreshDebuffAction,retireDebuff=poison.refresh,poison.retire
     if poison.refreshing then poison.pending=true;return end
     poison.refreshing=true;poison.pending=nil
     local ready=pcall(refreshDebuffAction,changedUnit)
@@ -2008,6 +2083,14 @@ local function refreshPoisonOnly(changedUnit)
     local again=poison.pending
     poison.refreshing=nil;poison.pending=nil
     if not ready or again then retireDebuff() end
+end
+local function refreshPoisonOnly(changedUnit)
+    if publication.busy then return end
+    for _,slot in ipairs(channels) do
+        if not changedUnit or slot.lastNotice and slot.lastNotice.unit==changedUnit then
+            refreshColumn(slot,changedUnit)
+        end
+    end
 end
 function AT.RefreshSmartBuff()
     refreshBuffOnly()
@@ -2173,7 +2256,7 @@ function AT.InitSmartBuff()
     watcher=CreateFrame("Frame")
     watcherHandler=function(_,event,unit,_,spellID)
         if not poison.ownerPresent() then
-            if publication.owner or publication.profile or publication.orphaned or poison.owner then AT.RefreshSmartBuff() end
+            if publication.owner or publication.profile or publication.orphaned or channels[1].owner then AT.RefreshSmartBuff() end
             return
         end
         local debuff=poison.enabled()
@@ -2197,14 +2280,14 @@ function AT.InitSmartBuff()
         if debuff then
     if call(InCombatLockdown)==true and (event=="UNIT_POWER_UPDATE" or event=="SPELL_UPDATE_COOLDOWN" or event=="SPELL_UPDATE_USABLE") then return end
             if event=="UNIT_POWER_UPDATE" and unit~="player" then return end
-            if event=="ADDON_RESTRICTION_STATE_CHANGED" then poison.interruptAlert() end
+            if event=="ADDON_RESTRICTION_STATE_CHANGED" then for _,slot in ipairs(channels) do slot.interruptAlert() end end
             if event=="UNIT_AURA" and call(InCombatLockdown)==true then
-                if poison.lastNotice and poison.lastNotice.unit==unit then
+                if affected(unit) then
                     refreshPoisonOnly(unit)
                     -- The existing shared queue still updates helpful reminders
                     -- and priority. A burst must not run the whole planner per hit.
                 end
-            elseif event=="PLAYER_REGEN_DISABLED" or event=="UNIT_CONNECTION" or event=="UNIT_AURA" and (poison.clicker and poison.clicker.bound and poison.clicker.bound.unit==unit or poison.lastNotice and poison.lastNotice.unit==unit) then
+            elseif event=="PLAYER_REGEN_DISABLED" or event=="UNIT_CONNECTION" or event=="UNIT_AURA" and affected(unit) then
                 AT.RefreshSmartBuff();return
             end
         end
@@ -2222,7 +2305,7 @@ function AT.InitSmartBuff()
             elseif now<queued.started or now-queued.started>=.6 then queued=nil end
         end
         if (not enabled and not hunter) or queued then return end
-    local missed=debuff and event=="UNIT_AURA" and not poison.lastNotice
+    local missed=debuff and event=="UNIT_AURA" and not affected(unit)
     if not (C_Timer and C_Timer.After) then
         if missed then missedPoisonAura(now) end
         return

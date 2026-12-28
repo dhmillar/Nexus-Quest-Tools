@@ -679,14 +679,14 @@ local function buildPanel()
     option(general, "enabled", "Enable Nexus Quest Tools", -2, "Turn NQT features on or pause them without resetting your settings.")
     local classNames={"Smart Buff","Hunter","Paladin","Warlock","Druid"}
     local classHelp={
-        "Configure shared buff reminders, the Smart Buff macro, and pet health bars.",
+        "Configure buff reminders, the Smart Buff macro, pet health bars and Smart Debuff.",
         "Set up the Hunter Deadzone warning, pet XP, and ammo reminders.",
         "Choose blessing assignments for your Paladin.",
         "Choose a weapon-stone reminder for your Warlock.",
         "Choose Druid buffs and configure Smart Shift.",
     }
     local classPages,classTabs={},{}
-    local classContentHeights={480,515,255,255,610}
+    local classContentHeights={636,515,255,255,610}
     local function showClassPage(which)
         pageHeights[6](classContentHeights[which])
         for i,page in ipairs(classPages) do
@@ -801,6 +801,16 @@ local function buildPanel()
     setupButton(smartBuff,"Add",59,400,-259,function()savePetNames(true)end)
     setupButton(smartBuff,"Save list",91,468,-259,function()savePetNames(false)end)
 
+    card(smartBuff,-430,136,"Friendly dispels")
+    option(smartBuff,"smartBuffDruidDebuff","Smart Debuff",-347,
+            "The icon targets your friendly target. Outside combat, a named alert cleanses that person. In combat the name is a warning only. Set up before combat.",19,250)
+    setupButton(smartBuff,"- Size",65,291,-345,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end,false,"Shrink dispel icons by 8 pixels.")
+    setupButton(smartBuff,"+ Size",65,361,-345,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end,false,"Enlarge dispel icons by 8 pixels.")
+    poisonPreviewButton=setupButton(smartBuff,"Preview / Move",120,431,-345,function()if AT.SetSmartDebuffPreview then AT.SetSmartDebuffPreview(not AT.IsSmartDebuffPreview());refreshPanel() end end,false,
+        "Drag a learned dispel icon in preview, then click Done Moving. Leave combat to move or resize.")
+    makeText(smartBuff,"GameFontHighlightSmall",-378,"Click a named alert outside combat. In combat, target an ally and click the icon." )
+    makeText(smartBuff,"GameFontHighlightSmall",-401,"Each learned dispel covers its own effects. Combat names are warnings only.")
+
     card(hunter,-43,174,"Hunter tools")
     option(hunter, "hunterDeadzone", "Hunter Deadzone", -2,
         "Shows a crossed-out bow when your current enemy is in melee range during Hunter combat and Auto Shot is not in range.")
@@ -880,13 +890,9 @@ local function buildPanel()
         "Track and cast Thorns independently of Mark of the Wild. By default, Thorns reminders and casts are only for you.",291,106)
     option(druid,"smartBuffDruidPartyThorns","Party Thorns",-31,
         "Requires Thorns. Include nearby party members (your own subgroup in a raid) in Thorns reminders and Smart Buff. Uncheck to remind and cast Thorns only on yourself.",403,155)
-    option(druid,"smartBuffDruidDebuff","Smart Debuff (Poison)",-65,
-            "The icon targets your friendly target. Outside combat, a named alert cleanses that person. In combat the name is a warning only. Set up before combat.",19,250)
-    setupButton(druid,"- Size",65,291,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end)
-    setupButton(druid,"+ Size",65,361,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end)
-    poisonPreviewButton=setupButton(druid,"Preview / Move",120,431,-63,function()if AT.SetSmartDebuffPreview then AT.SetSmartDebuffPreview(not AT.IsSmartDebuffPreview());refreshPanel() end end,false,
-        "Drag the poison alert while moving, then click Done Moving. Leave combat to move or resize.")
-    makeText(druid,"GameFontHighlightSmall",-94,"In combat the icon cleanses your friendly target." )
+    setupButton(druid,"Smart Debuff settings",172,19,-65,function()showClassPage(1)end,false,
+        "Open the shared dispel controls below Pet health.")
+    makeText(druid,"GameFontHighlightSmall",-94,"Learned poison and curse spells have separate buttons.")
     setupButton(druid,"Place Smart Buff macro",172,19,-119,placeSmartBuff)
     setupButton(druid,"Smart Buff settings",145,205,-119,function()showClassPage(1)end,false,
         "Open the shared Smart Buff options to turn on reminders and the macro.")
