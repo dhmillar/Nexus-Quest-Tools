@@ -1826,11 +1826,15 @@ local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias,addHint)
     end
     if not current(r,true) then return end
     if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then
-        -- REMOVED stays authoritative unless a fresh ADD for this token
-        -- matured after the event. Require current, independent evidence.
-        local t=retired.token
+        -- REMOVED stays authoritative until a fresh ADD matures.
+        -- The same object may return on the same physical host under
+        -- a new token. Only a post-removal ADD for that exact host and
+        -- GUID may replace the old token, with full live proof below.
+        local rebound=token and token==retired.rebound and retired.guid==g
+            and world.units[token]==true and rawequal(retired.reader,get) and rawequal(retired.api,api)
+        local t=rebound and token or retired.token
         local hint=world.units[t]
-        if not g or alias~=SOFT or not (hint=="" or hint==g) or world.unitsOverflow
+        if not g or alias~=SOFT or not (rebound or hint=="" or hint==g) or world.unitsOverflow
             or (token or r.eventToken or not direct and u)~=t or not pendingReadable(t)
             or read(UnitIsGameObject,t)~=true or read(UnitGUID,t)~=g
             or read(UnitIsUnit,SOFT,t)~=true or inquiry(api,get,t)~=p
@@ -2301,11 +2305,19 @@ function AT.InitGatherer()
             world.focusEpoch=world.focusEpoch+1;world.serial=world.serial+1;hide()
         elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
             local object,objectOK=identityValue(UnitIsGameObject,unit)
+            local retired=world.retired
+            if retired and retired.rebound==unit then retired.rebound=nil end
             if objectOK and object==true then
-                local retired=world.retired
                 if retired and retired.token==unit then
                     local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
                     if type(get)=="function" and read(get,unit,false)==retired.plate then world.retired=nil end
+                elseif retired and retired.guid and enabled() and inWorld then
+                    local epoch=world.unitEpoch
+                    local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
+                    if type(get)=="function" and inquiry(api,get,unit)==retired.plate
+                        and pendingObject(unit)==retired.guid and world.retired==retired and world.unitEpoch==epoch then
+                        retired.rebound,retired.api,retired.reader=unit,api,get
+                    end
                 end
                 world.unitEpoch=world.unitEpoch+1
                 if not world.units[unit] then
@@ -2341,6 +2353,7 @@ function AT.InitGatherer()
                 return
             end
         elseif event=="NAME_PLATE_UNIT_REMOVED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
+            if world.retired and world.retired.rebound==unit then world.retired.rebound=nil end
             forgetUnit(unit)
             local r=world.receipt
             if r then
