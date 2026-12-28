@@ -1,27 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -2201,13 +2201,18 @@
-                 -- only our exact old own-art receipt on that event; no
-                 -- native mutation and no guessed new identity.
-                 forgetUnit(unit)
-+                local epoch=world.unitEpoch
-                 local r=world.receipt
-                 if r and (r.unit==unit or r.nativeToken==unit or r.eventToken==unit) then
-                     if objectOK and object==false then world.retired={plate=r.plate,token=unit,guid=r.guid} end
-                     world.serial=world.serial+1;hide()
--                elseif objectOK and object==false and world.waiting<16 then
-+                end
-+                -- ADD can rebind an active token before its new object bit.
-+                -- Retire the prior graphic first. Keep this ADD as a pending
-+                -- hint only, subject to the same full fresh proof as cold ADD.
-+                if objectOK and object==false and world.waiting<16 and epoch==world.unitEpoch and not world.units[unit] then
-                     local hint=pendingObject(unit)
--                    if hint then
-+                    if hint and epoch==world.unitEpoch and not world.units[unit] then
-                         world.units[unit]=hint;world.waiting=world.waiting+1;world.count=world.count+1
-                         world.unitEpoch=world.unitEpoch+1
-                     end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -29,97 +5,302 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2442
-+## Version: 1.5.2443
+-## Version: 1.5.2443
++## Version: 1.5.2444
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
+diff --git a/NQT/Options.lua b/NQT/Options.lua
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -881,7 +881,7 @@
+     option(druid,"smartBuffDruidPartyThorns","Party Thorns",-31,
+         "Requires Thorns. Include nearby party members (your own subgroup in a raid) in Thorns reminders and Smart Buff. Uncheck to remind and cast Thorns only on yourself.",403,155)
+     option(druid,"smartBuffDruidDebuff","Smart Debuff (Poison)",-65,
+-            "Click a confirmed poison alert out of combat. In combat, click the spell icon to cleanse your friendly target. The name is a warning only. Hidden poisons show no name. Set up before combat.",19,250)
++            "The icon targets your friendly target. Outside combat, a named alert cleanses that person. In combat the name is a warning only. Set up before combat.",19,250)
+     setupButton(druid,"- Size",65,291,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()-8) end end)
+     setupButton(druid,"+ Size",65,361,-63,function()if AT.SetSmartDebuffSize then AT.SetSmartDebuffSize(AT.GetSmartDebuffSize()+8) end end)
+     poisonPreviewButton=setupButton(druid,"Preview / Move",120,431,-63,function()if AT.SetSmartDebuffPreview then AT.SetSmartDebuffPreview(not AT.IsSmartDebuffPreview());refreshPanel() end end,false,
 diff --git a/NQT/Route.lua b/NQT/Route.lua
 --- a/NQT/Route.lua
 +++ b/NQT/Route.lua
-@@ -2024,6 +2024,17 @@
- local function samePixel(a,b)
-     return a==b or finite(a) and finite(b) and math.abs(a-b)<=1e-8
+@@ -2271,6 +2271,12 @@
+     local plan=ink.idlePlan or {}
+     plan.batch=(plan.batch or 0)+1
+     plan.routePath=path
++    -- While the minimap itself is hidden the exact local bank can still
++    -- track motion. Do not swap every segment merely because the ancestor
++    -- hides it. Nil/denied visibility is never a hidden-host receipt.
++    ink.hiddenParent=frame and Minimap and rawequal(frame.nqtHost,Minimap)
++        and ink.receipt(Minimap.IsVisible,Minimap,false) and ink.receipt(frame.IsShown,frame,true)
++        and ink.receipt(frame.GetParent,frame,Minimap) or nil
+     ink.visibleHost=frame and call(frame.IsVisible,frame)==true or nil
+     ink.plan,ink.idlePlan,ink.staged,ink.retiring=plan,nil,ink.idleStage or {},nil
+     ink.idleStage=nil
+@@ -2291,7 +2297,8 @@
+     if not ordinary(protected) or protected~=false then return false end
+     local parent=r:GetParent()
+     if not ordinary(parent) or not rawequal(parent,host) then return false end
+-    local shown=r:IsVisible()
++    local shown
++    if watchedSwitch.ink.hiddenParent then shown=r:IsShown() else shown=r:IsVisible() end
+     if not ordinary(shown) or shown~=true then return false end
+     local alpha=r:GetAlpha()
+     return finite(alpha) and alpha>0
+@@ -2325,7 +2332,8 @@
+                 or r.autoTrackGlow.nqtShown and not ink.movable(r.autoTrackGlow,host) then break end
+         end
+         if i==count and call(valid)==true and ink.plan==plan and ink.bankCurrent()
+-            and call(host.IsVisible,host)==true then
++            and (ink.receipt(host.IsVisible,host,true) or ink.hiddenParent and ink.receipt(host.IsShown,host,true)
++                and rawequal(host.nqtHost,Minimap) and ink.receipt(Minimap.IsVisible,Minimap,false)) then
+             ink.sliding=nil
+             return true
+         end
+@@ -2347,13 +2355,48 @@
+     ink.sliding=nil
+     return false
  end
-+-- SimpleLine setters return nothing. Confirm changed body anchors before
-+-- publishing the cache. Allow single-precision UI-unit roundoff only.
-+function watchedSwitch.ink.endpoint(region,get,expected,host,x,y)
-+    if not ordinary(get) then error("opaque line reader") end
-+    if get==nil then return end -- legacy line adapters without readback
-+    if type(get)~="function" then error("invalid line reader") end
-+    local point,relative,u,v=get(region)
-+    if not ordinary(point) or point~=expected or not ordinary(relative) or not rawequal(relative,host)
-+        or not finite(u) or not finite(v) or math.abs(u-x)>1e-6*math.max(1,math.abs(x))
-+        or math.abs(v-y)>1e-6*math.max(1,math.abs(y)) then error("line anchor not confirmed") end
++-- Cached coordinates do not prove local visibility. Check just one retained
++-- body per accepted projection. Never show a parent, defeat an ancestor fade,
++-- or restore withdrawn art. A native callback can revoke the bank mid-write.
++function watchedSwitch.ink.receipt(fn,object,value)
++    local result=call(fn,object)
++    return ordinary(result) and rawequal(result,value)
 +end
- local function anchorStroke(region,x,y,u,v)
++function watchedSwitch.ink.localInk(host,parent,bank,count,path)
++    if not (path and count>0 and host and parent and host==frame and rawequal(parent,Minimap) and bank==lines and watchedSwitch.ink.livePath==path and not dunemaulDisplayMuted) then return end
++    local index=(bank.nqtProbe or 0)%count+1
++    bank.nqtProbe=index
++    local r=bank[index]
++    if not (r and r.nqtShown) then return end
++    if host.IsForbidden and not watchedSwitch.ink.receipt(host.IsForbidden,host,false)
++        or r.IsForbidden and not watchedSwitch.ink.receipt(r.IsForbidden,r,false)
++        or host.CanBeAccessedInContext and not watchedSwitch.ink.receipt(host.CanBeAccessedInContext,host,true)
++        or r.CanBeAccessedInContext and not watchedSwitch.ink.receipt(r.CanBeAccessedInContext,r,true) then return end
++    local layer=host:GetAlpha()
++    local alpha=r:GetAlpha()
++    local shown=r:IsShown()
++    if not (finite(layer) and finite(alpha) and ordinary(shown)) then return end
++    if layer>0 and alpha>0 and shown==true then return end
++    local function allowed(f,owner)
++        return (not f.IsForbidden or watchedSwitch.ink.receipt(f.IsForbidden,f,false))
++            and (not f.CanBeAccessedInContext or watchedSwitch.ink.receipt(f.CanBeAccessedInContext,f,true))
++            and watchedSwitch.ink.receipt(f.IsProtected,f,false) and watchedSwitch.ink.receipt(f.GetParent,f,owner)
++    end
++    local function current()
++        return allowed(host,parent) and allowed(r,host) and watchedSwitch.ink.receipt(host.IsVisible,host,true)
++            and host==frame and rawequal(parent,Minimap) and bank==lines and watchedSwitch.ink.livePath==path and not dunemaulDisplayMuted and bank[index]==r and r.nqtShown
++    end
++    if layer==0 and current() then host:SetAlpha(1) end
++    if alpha==0 and current() then r:SetAlpha(1) end
++    if shown==false and current() then r:Show() end
++end
+ function watchedSwitch.ink.commit(count,valid,repeatDry)
      local ink=watchedSwitch.ink
-     local path=currentPath
-@@ -2035,15 +2046,19 @@
-         and region.nqtPixelEpoch==ink.pixelEpoch
-     if x~=region.nqtX or y~=region.nqtY then
-         if not same or not samePixel(x,region.nqtX) or not samePixel(y,region.nqtY) then
-+            region.nqtX=nil -- a failed readback cannot validate the prior cached point
-             local result=region:SetStartPoint("CENTER",frame,x,y)
-             if not ordinary(result) or result==false then error("route start refused") end
-+            if region.autoTrackGlow then ink.endpoint(region,region.GetStartPoint,"CENTER",frame,x,y) end
-             region.nqtX,region.nqtY=x,y
-         end
+     local plan=ink.plan
+     if not plan then return true end
+     plan.refused=nil
+     if not finite(count) or count<=0 or count>minimapScanBudget*2+2 then ink.abort();return false end
+-    local flexible=plan.routePath and ink.livePath==plan.routePath and ink.visibleHost
++    local flexible=plan.routePath and ink.livePath==plan.routePath and (ink.visibleHost or ink.hiddenParent)
+         and not ink.sliding and ink.bankCurrent()
+     local motion=false
+     -- Delay replacement bookkeeping until a slot really differs.
+@@ -2406,13 +2449,15 @@
+     if repeatDry and not nextLines and ink.plan==plan and not ink.retiring and call(frame.IsShown,frame)==true then
+         ink.idleStage=ink.staged
+         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
++        if not motion then pcall(ink.localInk,frame,Minimap,lines,count,plan.routePath) end
+         return true
      end
-     if u~=region.nqtEndX or v~=region.nqtEndY then
-         if not same or not samePixel(u,region.nqtEndX) or not samePixel(v,region.nqtEndY) then
-+            region.nqtEndX=nil
-             local result=region:SetEndPoint("CENTER",frame,u,v)
-             if not ordinary(result) or result==false then error("route end refused") end
-+            if region.autoTrackGlow then ink.endpoint(region,region.GetEndPoint,"CENTER",frame,u,v) end
-             region.nqtEndX,region.nqtEndY=u,v
-         end
+-    if not ink.visibleHost then frame:Show() end
++    if not ink.visibleHost and not ink.hiddenParent then frame:Show() end
+     if call(valid)~=true or ink.visibleHost and call(frame.IsVisible,frame)~=true then return false end
+     if not nextLines then
+         ink.idleStage=ink.staged
+         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
++        if not motion then pcall(ink.localInk,frame,Minimap,lines,count,plan.routePath) end
+         return true
      end
+     -- A successful Show is not proof of visible body art. Check staged
+diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
+--- a/NQT/SmartBuff.lua
++++ b/NQT/SmartBuff.lua
+@@ -1575,8 +1575,8 @@
+     poison.position(f);poison.draft=nil
+     return f
+ end
+-function poison.prepare(notice,entry)
+-    if not poison.enabled() or not poison.ownerPresent() or not notice and not poison.preview then
++function poison.prepare(notice,entry,idle)
++    if not poison.enabled() or not poison.ownerPresent() or not notice and not poison.preview and not idle then
+         if not poison.enabled() or not poison.ownerPresent() then poison.preview=nil end
+         if poison.frame and poison.ownsVisual(poison.frame,poison.frame) then
+             local f=poison.frame
+@@ -1618,7 +1618,7 @@
+     poison.ensureLayout(f,"label");poison.ensureLayout(f,"status")
+     poison.ensureArt(f,"icon");poison.ensureArt(f,"glow")
+     poison.paintOpacity(f,notice~=nil,true)
+-    local name=poison.preview and "Move poison alert" or notice and notice.name or ""
++    local name=not poison.preview and notice and notice.name or ""
+     local safeSurface=poison.ensureLabel(f,name)
+     poison.visualProperty(f,"frameShown",f,"IsShown","SetShown",safeSurface)
+     return f
+@@ -1633,7 +1633,7 @@
+         f.glowing=glowing
+         if glowing then f:SetBackdropBorderColor(.32,1,.25,1) else f:SetBackdropBorderColor(.25,.30,.25,.9) end
+     end
+-    local status=poison.preview and "Drag, then Done Moving" or hint or armed and "Click to cleanse" or ""
++    local status=poison.preview and "Drag, then Done Moving" or ""
+     poison.visualProperty(f,"statusText",f.status,"GetText","SetText",status)
+     local mouse=poison.preview==true or not (armed or hint)
+     if call(f.IsMouseEnabled,f)~=mouse then poison.visualWrite(f,f,"EnableMouse",mouse) end
+@@ -1858,7 +1858,10 @@
+     local size=AT.GetSmartDebuffSize()
+     local art=spell and (poison.cureIconAsset(spell.id) or spell.icon)
+     if not poison.number(art) or art<=0 or art%1~=0 then spell=nil end
+-    if b and poison.manualReady and spell and poison.manualReady==spell.name
++    -- Keep the manual action below the HIGH reminder and its exact
++    -- out-of-combat clicker. Moving the preview hides the old hitbox.
++    local driver=poison.preview and "[combat] show; hide" or "show"
++    if poison.driver==driver and b and poison.manualReady and spell and poison.manualReady==spell.name
+         and poison.manualX==x and poison.manualY==y and poison.manualSize==size and poison.manualArt==art then return end
+     if not spell and not poison.driver and not poison.manualReady then return end
+     poison.manualReady=nil
+@@ -1877,7 +1880,7 @@
+     if not spell then return end
+     if not secureCall(b.SetSize,b,size,size) or not secureCall(b.ClearAllPoints,b)
+         or not secureCall(b.SetPoint,b,"CENTER",UIParent,"CENTER",x,y)
+-        or not secureCall(b.SetClampedToScreen,b,true) or not secureCall(b.SetFrameStrata,b,"DIALOG")
++        or not secureCall(b.SetClampedToScreen,b,true) or not secureCall(b.SetFrameStrata,b,"MEDIUM")
+         or not secureCall(b.SetBackdrop,b,{bgFile="Interface/Buttons/WHITE8X8"})
+         or not secureCall(b.SetBackdropColor,b,.06,.13,.07,.96) then return end
+     -- Secure icon stays at the preview position. The independent HIGH
+@@ -1888,16 +1891,7 @@
+     if not icon or not frameGetterMatches(icon,"IsForbidden",false,false)
+         or not frameGetterMatches(icon,"GetParent",b,false)
+         or call(icon.GetTexture,icon)~=art then return end
+-    if not poison.manualLabel and call(InCombatLockdown)==false then
+-        poison.manualLabel=call(b.CreateFontString,b,nil,"OVERLAY","GameFontNormal")
+-    end
+-    local label=poison.manualLabel
+-    if not label or call(InCombatLockdown)~=false or not frameGetterMatches(label,"IsForbidden",false,false)
+-        or not frameGetterMatches(label,"GetParent",b,false) then return end
+-    label:SetPoint("BOTTOM",b,"TOP",0,3)
+-    if call(InCombatLockdown)~=false then return end
+-    label:SetText("Friendly target")
+-    if call(label.GetText,label)~="Friendly target" or not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
++    if not secureCall(b.RegisterForClicks,b,"LeftButtonUp")
+         or not secureAttribute(b,"useOnKeyDown",false) or not secureAttribute(b,"unit","target")
+         or not secureAttribute(b,"helpbutton1","cleanse")
+         or not secureAttribute(b,"spell-cleanse",spell.name)
+@@ -1906,10 +1900,11 @@
+         or not secureMouse(b,true) or not poison.enabled() or not poison.ownerPresent()
+         or not secureAttribute(b,"alt-type-cleanse","spell")
+         or not secureAttribute(b,"type-cleanse","spell") then return end
+-    poison.driver=true
+-    if not secureCall(RegisterStateDriver,b,"visibility","[combat] show; hide") then
++    poison.driver=driver
++    if not secureCall(RegisterStateDriver,b,"visibility",driver) then
+         secureAttribute(b,"type-cleanse",nil);secureAttribute(b,"alt-type-cleanse",nil);return
+     end
++    if not poison.preview and call(InCombatLockdown)==false then secureCall(b.Show,b) end
+     poison.manualSize,poison.manualArt=size,art
+     poison.manualReady,poison.manualX,poison.manualY=spell.name,x,y
+ end
+@@ -1933,15 +1928,17 @@
+     for i=first and -1 or 0,n do
+         local unit=i==-1 and first or i==0 and "player" or (raid and "raid" or "party")..i
+         local who=(i==-1 or unit~=first) and poison.recipient(unit,true)
+-        if who and poison.aura(unit,true,true) and poison.same(who,poison.recipient(unit,true))
++        if who and poison.aura(unit,true,true)
++            and (unit=="player" or call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)==true)
++            and poison.same(who,poison.recipient(unit,true))
+             and poison.context(true) and ordinary(C_UnitAuras) and C_UnitAuras==provider
+             and poison.field(provider,"GetAuraDataByIndex")==get and ordinary(C_Secrets) and C_Secrets==secrets
+             and owner==AT.char and profile==AT.db and poison.enabled() then
+-            local hint=poison.manualReady==spell.name and "Target ally, then click" or "Cleanse manually"
+-            poison.draw(who,spell,false,hint)
++            poison.draw(who,spell,false,true)
+             if not poison.context(true) or not ordinary(C_Secrets) or secrets~=C_Secrets
+                 or not ordinary(C_UnitAuras) or provider~=C_UnitAuras or poison.field(provider,"GetAuraDataByIndex")~=get
+                 or not poison.same(who,poison.recipient(unit,true))
++                or unit~="player" and call(poison.field(C_Spell,"IsSpellInRange"),spell.id,unit)~=true
+                 or owner~=AT.char or profile~=AT.db or not poison.enabled()
+                 or not poison.iconReady(poison.frame) or not poison.labelReady(poison.frame,{who=who.name}) then retireDebuff() end
+             return
+@@ -1995,6 +1992,19 @@
+     poison.refreshing=true;poison.pending=nil
+     local ready=pcall(refreshDebuffAction,changedUnit)
+     if ready and poison.pending then poison.pending=nil;ready=pcall(refreshDebuffAction) end
++    -- A reload in combat cannot arm a protected button. Display the
++    -- learned icon without mouse input or a recipient until setup is legal.
++    if ready and not poison.pending and not poison.preview and not poison.lastNotice
++        and not poison.manualReady and poison.enabled() and poison.ownerPresent() then
++        ready=pcall(function()
++            local spell=poison.spell()
++            local f=spell and poison.prepare(nil,spell,true)
++            if f then
++                poison.visualProperty(f,"statusText",f.status,"GetText","SetText","")
++                poison.visualWrite(f,f,"EnableMouse",false)
++            end
++        end)
++    end
+     local again=poison.pending
+     poison.refreshing=nil;poison.pending=nil
+     if not ready or again then retireDebuff() end
 diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
 --- a/NQT/WorldRoute.lua
 +++ b/NQT/WorldRoute.lua
-@@ -644,6 +644,18 @@
-         end
-     end
- end
-+-- SimpleLine setters return nothing. Confirm changed body anchors before
-+-- publishing the cache. Allow single-precision UI-unit roundoff only.
-+function stockChartInk.endpoint(region,key,expected,host,x,y)
-+    local get=region[key]
-+    if not clean(get) then error("opaque line reader") end
-+    if get==nil then return end -- legacy line adapters without readback
-+    if type(get)~="function" then error("invalid line reader") end
-+    local point,relative,u,v=get(region)
-+    if not clean(point) or point~=expected or not clean(relative) or not rawequal(relative,host)
-+        or not finite(u) or not finite(v) or math.abs(u-x)>1e-6*math.max(1,math.abs(x))
-+        or math.abs(v-y)>1e-6*math.max(1,math.abs(y)) then error("line anchor not confirmed") end
+@@ -635,6 +635,41 @@
+     region.autoTrackGlow=acquire("ARTWORK")
+     lines.partial=nil
+     return region
 +end
- function stockChartInk.movable(f,host)
-     if f.IsForbidden and call(f.IsForbidden,f)~=false then return false end
-     if f.CanBeAccessedInContext and call(f.CanBeAccessedInContext,f)~=true then return false end
-@@ -740,13 +752,17 @@
-     -- Existing lines usually retain all or most of their geometry. Avoid
-     -- resetting native anchor points every refresh just to redraw them.
-     if a~=region.nqtX or b~=region.nqtY then
-+        region.nqtX=nil -- force a fresh write if a draft fails after native mutation
-         stockChartInk.write(glow,glow.SetStartPoint,"TOPLEFT",canvas,a,b)
-         stockChartInk.write(region,region.SetStartPoint,"TOPLEFT",canvas,a,b)
-+        stockChartInk.endpoint(region,"GetStartPoint","TOPLEFT",canvas,a,b)
-         region.nqtX,region.nqtY=a,b
-     end
-     if c~=region.nqtEndX or d~=region.nqtEndY then
-+        region.nqtEndX=nil
-         stockChartInk.write(glow,glow.SetEndPoint,"TOPLEFT",canvas,c,d)
-         stockChartInk.write(region,region.SetEndPoint,"TOPLEFT",canvas,c,d)
-+        stockChartInk.endpoint(region,"GetEndPoint","TOPLEFT",canvas,c,d)
-         region.nqtEndX,region.nqtEndY=c,d
-     end
-     if not path and not region.nqtShown then
-@@ -5535,6 +5551,7 @@
-             pool.sliding=true
-             local ok=pcall(stockChartInk.write,glow,glow.SetStartPoint,"TOPLEFT",canvas,x,y)
-             if ok and current() then ok=pcall(stockChartInk.write,r,r.SetStartPoint,"TOPLEFT",canvas,x,y) end
-+            if ok and current() then ok=pcall(stockChartInk.endpoint,r,"GetStartPoint","TOPLEFT",canvas,x,y) end
-             if ok and current() and stockChartInk.movable(r,overlay) and stockChartInk.movable(glow,overlay) then
-                 r.nqtX,r.nqtY=x,y
-             elseif current() then
++-- Cached coordinates do not prove local visibility. Check just one retained
++-- body per accepted projection. Never show a parent, defeat an ancestor fade,
++-- or restore withdrawn art. A native callback can revoke the bank mid-write.
++function stockChartInk.receipt(fn,object,value)
++    local result=call(fn,object)
++    return clean(result) and rawequal(result,value)
++end
++function stockChartInk.localInk(host,parent,bank,count,path)
++    if not (path and count>0 and host and parent and host==overlay and parent==canvas and bank==lines and bank.walkPath==path and not bank.revoked and not host.nqtDunemaulMuted) then return end
++    local index=(bank.nqtProbe or 0)%count+1
++    bank.nqtProbe=index
++    local r=bank[index]
++    if not (r and r.nqtShown) then return end
++    if host.IsForbidden and not stockChartInk.receipt(host.IsForbidden,host,false)
++        or r.IsForbidden and not stockChartInk.receipt(r.IsForbidden,r,false)
++        or host.CanBeAccessedInContext and not stockChartInk.receipt(host.CanBeAccessedInContext,host,true)
++        or r.CanBeAccessedInContext and not stockChartInk.receipt(r.CanBeAccessedInContext,r,true) then return end
++    local layer=host:GetAlpha()
++    local alpha=r:GetAlpha()
++    local shown=r:IsShown()
++    if not (finite(layer) and finite(alpha) and clean(shown)) then return end
++    if layer>0 and alpha>0 and shown==true then return end
++    local function allowed(f,owner)
++        return (not f.IsForbidden or stockChartInk.receipt(f.IsForbidden,f,false))
++            and (not f.CanBeAccessedInContext or stockChartInk.receipt(f.CanBeAccessedInContext,f,true))
++            and stockChartInk.receipt(f.IsProtected,f,false) and stockChartInk.receipt(f.GetParent,f,owner)
++    end
++    local function current()
++        return allowed(host,parent) and allowed(r,host) and stockChartInk.receipt(host.IsVisible,host,true)
++            and host==overlay and parent==canvas and bank==lines and bank.walkPath==path and not bank.revoked and not host.nqtDunemaulMuted and bank[index]==r and r.nqtShown
++    end
++    if layer==0 and current() then host:SetAlpha(1) end
++    if alpha==0 and current() then r:SetAlpha(1) end
++    if shown==false and current() then r:Show() end
+ end
+ function stockChartInk.retire(used)
+     for i=used+1,#lines do
+@@ -5579,6 +5614,7 @@
+         if call(overlay.IsShown,overlay)~=true then overlay:Show() end
+     else overlay:Hide() end
+     stockChartInk.retire(used)
++    if walk and not mute then pcall(stockChartInk.localInk,overlay,canvas,lines,used,snapshot.path) end
+     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
+     if used>0 and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
+         and status=="routed" and walk and id==1449 and not (turnIn or guide or flight or pad or m or stitch or ownCanvas
