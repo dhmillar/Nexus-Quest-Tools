@@ -1949,7 +1949,9 @@ do
         else
             previous.retryUsed=true
             if early~=nil then previous.earlyWakeCount=early end
-            local late=early==nil and ticket.attempt==2 and not ticket.slots[index]
+            local priorSlot=ticket.slots[index]
+            local late=early==nil and ticket.attempt==2 and (not priorSlot
+                or priorSlot.early and priorSlot.row==previous and priorSlot.label==label)
             ticket.slots[index]={row=previous,label=label,early=early~=nil,earlyCount=early,late=late}
         end
         if ticket.attempt~=0 then return end
@@ -2286,6 +2288,18 @@ do
                         -- never the native completion credit itself.
                         local readOK,value=pcall(function()return row.finished end)
                         if readOK and ordinary(value) and (value==false or value==nil) then
+                            -- A partial counter can spend its confirmation before
+                            -- this same row reaches the total. Only that positive
+                            -- advance earns a full-counter check. The observed
+                            -- count below prevents repeat wakes at the total.
+                            if (scopeWake or not requireHeld) and value==false and count==total
+                                and eq(held,true) and previous.heldSample
+                                and number(previous.observedCount) and previous.observedCount>=0
+                                and previous.observedCount<total and previous.earlyWakeCount==previous.observedCount
+                                and not state.inertProof and not quiet and prior[qid]==state
+                                and sameProof(sessionProof) then
+                                previous.retryUsed=nil
+                            end
                             retryObjective(qid,state,i,previous,label)
                         end
                     end

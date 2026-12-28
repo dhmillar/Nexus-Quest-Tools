@@ -4535,7 +4535,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         -- move between the walking update and world painting; require the
         -- same resolved destination before reusing its geometry.
         local selected=snapshot.selected
-        local current,openOwner,rawChart=call(AT.GetSelectedUserWaypoint)
+        local current,openOwner,rawChart=call(AT.GetSelectedUserWaypoint,nil,not pad and not layered and selected or nil)
         local match=layered and call(AT.IsCavePathCurrent,snapshot.path) or stockChartInk.pinMatch(snapshot,openOwner,rawChart)
         if pad and match==true and clean(current) and type(current)=="table"
             and call(AT.IsActiveTownServiceWaypoint,current)==true then
@@ -5637,7 +5637,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     end
     if walk and (lines.revealed or lines.leading or lines.zoomPending) then
         if directStockPin then
-            local p,o,raw=call(AT.GetSelectedUserWaypoint)
+            local p,o,raw=call(AT.GetSelectedUserWaypoint,nil,not layered and directStockPin or nil)
             if not (clean(o) and o==nil and finite(raw) and raw==directStockPin.map
                 and sameTravelPoint(p,snapshot.selected)
                 and (layered and call(AT.IsCavePathCurrent,snapshot.path)==true

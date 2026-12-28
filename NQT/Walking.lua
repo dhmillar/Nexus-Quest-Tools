@@ -412,9 +412,9 @@ function AT.IsNativeWaypointClearVeto(point)
     return sharedPin.check(current,true)==true
 end
 
-local function nativeForRouting(proveEmpty)
+local function nativeForRouting(proveEmpty,paintPoint)
     local expectedMaps,expectedGet,expectedHas
-    if proveEmpty then
+    if proveEmpty or paintPoint then
         expectedMaps=C_Map
         if clean(expectedMaps) and expectedMaps then
             expectedGet,expectedHas=expectedMaps.GetUserWaypoint,expectedMaps.HasUserWaypoint
@@ -428,6 +428,8 @@ local function nativeForRouting(proveEmpty)
     if placement then nativePlacementReading=placement end
     local event=nativeEventGuard
     local beforeEpoch=nativePinPlacementRevision
+    local paintOwner=paintPoint and nativeRoutingOwner
+    local paintDB=paintPoint and AT.db
     local eventMaps,eventGet,eventHas,eventGuid
     if event then
         eventMaps=C_Map
@@ -435,6 +437,31 @@ local function nativeForRouting(proveEmpty)
         eventGuid=UnitGUID
     end
     local pin,chart,getterFault,definiteNil=rawNativeWaypoint()
+    -- Only the world painter revalidating an already selected native point
+    -- may confirm a single ordinary empty read. Never supply cached coordinates.
+    if paintOwner and definiteNil and not getterFault and not event and not placement and not reading
+        and not nativePendingOwner and not explicit71427.held and not nativeBudgetOwner
+        and clean(expectedHas) and type(expectedHas)=="function" and clean(expectedGet) and type(expectedGet)=="function"
+        and rawequal(paintOwner.maps,expectedMaps) and rawequal(paintOwner.get,expectedGet)
+        and rawequal(paintOwner.has,expectedHas) and rawequal(paintOwner.owner,AT.char) then
+        local function stable()
+            return beforeEpoch==nativePinPlacementRevision and not nativeEventGuard and not nativePlacementPending
+                and rawequal(nativeRoutingOwner,paintOwner) and rawequal(paintOwner.owner,AT.char)
+                and rawequal(AT.db,paintDB) and paintDB and paintDB.enabled~=false and paintDB.showQuestRoute~=false
+                and rawequal(C_Map,expectedMaps) and rawequal(expectedMaps.GetUserWaypoint,expectedGet)
+                and rawequal(expectedMaps.HasUserWaypoint,expectedHas)
+        end
+        local function placed()
+            if not stable() then return false end
+            local value=safe(expectedHas)
+            return clean(value) and value==true and stable()
+        end
+        if not placed() then return nil,nil,true,true end
+        local fresh=rawNativeWaypoint()
+        if not fresh or fresh.map~=paintPoint.map or fresh.x~=paintPoint.x or fresh.y~=paintPoint.y
+            or not placed() then return nil,nil,true,true end
+        pin,definiteNil=fresh,nil
+    end
     local explicit=explicit71427.held
     if explicit and not explicit.exact(pin) then explicit71427.stop() end
     local maps=C_Map
@@ -1092,8 +1119,9 @@ local function routingPin(point,source,arrival)
     return child
 end
 
-function AT.GetSelectedUserWaypoint(zeppelinArrival)
-    local pin,chart,present,held=nativeForRouting()
+function AT.GetSelectedUserWaypoint(zeppelinArrival,paintPoint)
+    if not (clean(paintPoint) and type(paintPoint)=="table" and goodPlace(paintPoint)) then paintPoint=nil end
+    local pin,chart,present,held=nativeForRouting(nil,paintPoint)
     if held then return end
     -- Placement owns priority even while its coordinates cannot be read.
     -- Do not substitute an older service or OpenMap target for a new pin.
