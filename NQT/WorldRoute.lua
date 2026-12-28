@@ -614,10 +614,12 @@ function stockChartInk.guardBody(path)
     local x,y,z,w=call(UnitPosition,"player")
     lines.guard={x,y,z,w,UnitPosition,C_Map,AT.CheckPublishedDryWalk,AT.GetBundledWalkingAPI}
 end
-function stockChartInk.sameBody(g)
+function stockChartInk.sameBody(g,path)
     local x,y,z,w=call(UnitPosition,"player")
     return finite(x) and finite(y) and finite(z) and finite(w)
-        and x==g[1] and y==g[2] and z==g[3] and w==g[4]
+        and finite(g[1]) and finite(g[2]) and finite(g[3]) and finite(g[4]) and w==g[4]
+        and (x==g[1] and y==g[2] and z==g[3] or (x~=g[1] or y~=g[2])
+            and (x-g[1])^2+(y-g[2])^2<=3.5^2 and call(AT.IsCommittedWalkPaintCurrent,path)==true)
         and UnitPosition==g[5] and C_Map==g[6] and AT.CheckPublishedDryWalk==g[7]
         and AT.GetBundledWalkingAPI==g[8]
 end
@@ -5215,16 +5217,28 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             local r=lines[i]
             if not r.nqtShown then
                 r.nqtShown=true -- include both parts in error cleanup
-                if not stockChartInk.reveal(r.autoTrackGlow) or not stockChartInk.reveal(r) then
+                local shown=stockChartInk.reveal(r.autoTrackGlow) and stockChartInk.reveal(r)
+                local alpha=shown and call(r.GetAlpha,r)
+                if not shown or not finite(alpha) or alpha<=0 then
                     -- A refused reveal is not a commit. The prior first stroke is
                     -- valid only on the same chart, scale, path and end vertex.
                     local slot=i==1 and lines.trimSlot
                     local previous=slot and lines[slot]
+                    local basis=stitch and points and points.stitchedBasis
+                    local sameView=not stitch and not lines.stitchedView
+                    if basis and basis==lines.stitchedView and basis.api==stitch
+                        and basis.project==stitch.CanvasFromWorldPos and finite(basis.zoom)
+                        and call(stitch.Showing)=="stitched" and call(stitch.IsStitched)==true then
+                        local u,v,z=call(stitch.GetView)
+                        sameView=finite(u) and finite(v) and finite(z) and u==basis.u and v==basis.v and z==basis.zoom
+                    end
+                    local priorAlpha=previous and call(previous.GetAlpha,previous)
                     if not (previous and slot>used and previous.nqtShown and lines.walkPath==snapshot.path
                         and previous.nqtEndX==r.nqtEndX and previous.nqtEndY==r.nqtEndY
                         and lines.chart==id and lines.mapHost==map and lines.canvasHost==canvas
                         and lines.artID==stockArt and lines.chartW==w and lines.chartH==h
-                        and not (pad or stitch or m or ownCanvas or lines.revoked)
+                        and not (pad or m or ownCanvas or lines.revoked) and sameView
+                        and finite(priorAlpha) and priorAlpha>0
                         and call(previous.IsVisible,previous)==true) then
                         suspendWorldProjection("world stroke unavailable")
                         return
@@ -5479,7 +5493,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 return
             end
         end
-        if lines.guard and not stockChartInk.sameBody(lines.guard) then
+        if lines.guard and not stockChartInk.sameBody(lines.guard,snapshot.path) then
             suspendWorldProjection("walking position changed during stroke handoff")
             return
         end
@@ -5493,6 +5507,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     end
     if lines.revoked then suspendWorldProjection("world route withdrawn during paint");return end
     lines.walkPath=walk and snapshot.path or nil
+    lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
     local mute=quest==5863 and kind=="selected" and walk and not (pad or m or stitch or ownCanvas)
         and call(AT.IsDunemaulDisplayMuted,snapshot.path)==true or false

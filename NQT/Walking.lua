@@ -4212,11 +4212,11 @@ function AT.CheckPersistentDryDisplayInk(path,quest,from,goal,lease)
     return clean(nav) and nav==saved.nav and safe(lease,path,quest,from,goal)==saved
 end
 
--- Retain only a currently published ordinary local dry path when both
--- stock XY and its exact native objective marker briefly return clean nil.
+-- Retain the same local dry path when player UV is missing and the
+-- native marker is either cleanly missing or positively unchanged.
 -- The renderer must retain unrenewed prior-positive receipts for both;
 -- this read-only check never authorizes a new solve or movement.
-function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof,ownerLease,displayLease)
+function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof,ownerLease,displayLease,confirmedMarker)
     local saved,epoch,generation=displayPublication(path,quest,from,goal,displayLease),nativePinPlacementRevision,warmNativeGeneration
     local maps,log=C_Map,C_QuestLog
     local owner,settings=AT.char,AT.db
@@ -4258,8 +4258,17 @@ function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof,ownerLease,displa
         local a,pos=pcall(position,from.map,"player")
         local b,M,X,Y=pcall(nextMarker,quest)
         local c,U,V=pcall(scoped,quest,goal.map)
-        return a and b and c and clean(pos) and pos==nil and clean(M) and clean(X) and clean(Y)
-            and clean(U) and clean(V) and M==nil and X==nil and Y==nil and U==nil and V==nil
+        local same
+        if confirmedMarker then
+            -- The body still resolves against the retained provider even when
+            -- player UV is cold and the native objective marker is current.
+            local marker=safe(AT.ClassifyRouteObjectiveMarker,goal.map,goal.x,goal.y,b,M,X,Y,c,U,V)
+            same=clean(marker) and marker=="current"
+        else
+            same=b and c and clean(M) and clean(X) and clean(Y) and clean(U) and clean(V)
+                and M==nil and X==nil and Y==nil and U==nil and V==nil
+        end
+        return a and clean(pos) and pos==nil and same
             and rawequal(C_Map,maps) and rawequal(C_QuestLog,log)
             and rawequal(maps.GetBestMapForUnit,best) and rawequal(maps.GetPlayerMapPosition,position)
             and rawequal(maps.HasUserWaypoint,has) and rawequal(log.GetNextWaypoint,nextMarker)

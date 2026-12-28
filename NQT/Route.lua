@@ -2319,6 +2319,14 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
         return true
     end
+    -- A successful Show is not proof of visible body art. Check staged
+    -- bodies after the last potentially reentrant validation, before retirement.
+    for i=1,#ink.staged do
+        local body=ink.staged[i]
+        local alpha=call(body.GetAlpha,body)
+        if not finite(alpha) or alpha<=0 or ink.plan~=plan or ink.retiring
+            or ink.visibleHost and call(body.IsVisible,body)~=true then return false end
+    end
     for i=1,lines.used or 0 do
         local r=lines[i]
         if not retained[r] then
@@ -4786,6 +4794,10 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
             if not (ordinary(ready) and ready==false and ordinary(complete) and complete==false) then return watchedSwitch.diag.reject("atomic-objective-ready") end
         end
         local permitDual=d.blankXY~=nil and t.markerReceipt~=nil and not scopeWaypoint
+        if (blankPosition or d.blankXY) and t.markerReceipt
+            and call(watchedSwitch.ink.objectiveRows,t.log,q,t.markerReceipt.rows)~=t.markerReceipt.rows then
+            return watchedSwitch.diag.reject("atomic-xy-objectives-changed")
+        end
         local marker=watchedSwitch.ink.markerCurrent(t,goal,d.markerGap~=nil and t.markerReceipt==d.markerGap or permitDual)
         if marker=="gap" and permitDual then
             d.markerGap=t.markerReceipt
@@ -4839,21 +4851,22 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
         and (d.atomicPending or d.path and d.path~=path)
         and type(t.replacementInk)=="function" and call(t.replacementInk,d.origin,goal)==true
     local dual,dualOwner
-    if not published and not replacement and d.dualGap==true and cleanBlank
-        and d.blankXY==t.xyAt and retainedXY and not scopeWaypoint
-        and d.markerGap~=nil and d.markerGap==t.markerReceipt then
+    local confirmedMarker=d.committedDry and not chartGap and cleanBlank and not d.markerGap
+        and t.markerReceipt and not scopeWaypoint and watchedSwitch.ink.markerCurrent(t,goal,false)=="current"
+    if not published and not replacement and cleanBlank and retainedXY and not scopeWaypoint
+        and (confirmedMarker or d.dualGap==true and d.markerGap~=nil and d.markerGap==t.markerReceipt) then
         dual,dualOwner=call(AT.CheckRetainedDualGapInk,path,t.quest,d.origin,goal,function()
             -- Both original prior-positive receipts are fixed. A restored or
             -- changed native reader requires normal reconciliation.
             local at=call(GetTime)
             local receipt=t.markerReceipt
             return finite(at) and finite(t.xyAt) and at>=t.xyAt
-                and receipt==d.markerGap and finite(receipt.at) and at>=receipt.at
+                and (confirmedMarker or receipt==d.markerGap) and finite(receipt.at) and at>=receipt.at
                 and rawequal(t.log.GetQuestObjectives,receipt.reader)
                 and rawequal(t.log.ReadyForTurnIn,receipt.ready)
                 and rawequal(t.log.IsComplete,receipt.complete)
                 and call(watchedSwitch.ink.objectiveRows,t.log,t.quest,receipt.rows)==receipt.rows
-        end,d.ownerGap and function()return watchedSwitch.ink.ownerLeaseCurrent(t,d)end or nil,t.displayLease)
+        end,d.ownerGap and function()return watchedSwitch.ink.ownerLeaseCurrent(t,d)end or nil,t.displayLease,confirmedMarker)
         dual=ordinary(dual) and dual==true and ordinary(dualOwner) and type(dualOwner)=="function"
     end
     local chartInk,chartOwner
@@ -4983,7 +4996,8 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
                             and x2==x and y2==y and z2==z and w2==w
                             and finite(q2) and q2==q and ordinary(s2) and s2==source
                             and finite(at) and at>=t.xyAt
-                            and receipt==d.markerGap and call(watchedSwitch.ink.markerCurrent,t,goal,true)=="gap"
+                    and (confirmedMarker or receipt==d.markerGap)
+                    and call(watchedSwitch.ink.markerCurrent,t,goal,true)==(confirmedMarker and "current" or "gap")
                             and finite(chart) and chart==p.map and ordinary(has) and has==false
                             and AT.char==t.character and AT.db==t.settings and C_Map==t.maps and C_QuestLog==t.log
                         if not valid or call(dualOwner)~=true then return watchedSwitch.diag.reject("atomic-marker-late") end
@@ -5411,7 +5425,16 @@ function watchedSwitch.ink.recordCommitted(p)
         and frame and call(frame.IsShown,frame)==true and (lines.used or 0)>0 then
         if not t.committedProjectionCache then t.committedProjectionCache={} end
         ink.committed=p
-    else ink.committed=nil end
+    else
+        -- A transient UV gap may paint a verified same-path sample that
+        -- cannot itself issue a new lease. Never erase the previous lease
+        -- just because that sample succeeded. Reprove it against live data.
+        local prior=ink.committed
+        if not (prior and prior.snapshot.path==path and prior.snapshot.quest==p.snapshot.quest
+            and p.status=="routed" and call(AT.IsCommittedWalkPaintCurrent,path)==true) then
+            ink.committed=nil
+        end
+    end
 end
 
 function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
@@ -5493,10 +5516,31 @@ function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
     -- A proved dry chart gap is display-only. Forward the committed trim
     -- for this draw alone, without publishing a target or distance.
     if WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
-        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=geometryCurrent}
+        -- The map may paint after another movement sample. Validate the
+        -- committed chain against *current* body, chart and native marker,
+        -- without requiring the body to be frozen at the minimap sample.
+        local function worldCurrent()
+            if ink.committed~=p or p.atomicInk~=t or scopeQuest~=quest or selectionSource~=t.source then return false end
+            local ok,id,kind=pcall(t.nav)
+            if not ok or not ordinary(id) or not ordinary(kind) then return false end
+            local now=ink.blankChartData(p,quest,id==nil and kind==nil,true)
+            return now~=nil and ink.current(p,now,false) and ink.committed==p and p.atomicInk==t
+        end
+        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=worldCurrent}
         return true,watchedSwitch.displayGap
     end
     return true
+end
+
+-- Narrow read-only witness for an ordinary movement sample during a
+-- world stroke handoff. No route creation, publication or owner change.
+function AT.IsCommittedWalkPaintCurrent(path)
+    local ink=watchedSwitch.ink
+    local p=ink.committed
+    if not (p and p.snapshot.path==path and p.atomicInk and not ink.retiring and not ink.plan) then return false end
+    local ok,q,kind=pcall(p.atomicInk.nav)
+    if not ok or not ordinary(q) or not ordinary(kind) then return false end
+    return ink.dryCommittedPaint(p,p.snapshot.quest,true,q==nil and kind==nil)==true
 end
 
 function watchedSwitch.ink.nativeGap(d,quest)
