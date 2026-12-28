@@ -2693,29 +2693,35 @@ do
                 accepting[qid]=nil
             end
         end
+        -- A scoped update for another quest can reopen chat before the
+        -- same-party roster event. Only revisit exact interrupted IDs;
+        -- the incoming scope still owns its own normal observation.
+        if type(resumed)=="table" and (event=="GROUP_ROSTER_UPDATE"
+            or event=="QUEST_LOG_CRITERIA_UPDATE" or event=="QUEST_DATA_LOAD_RESULT") then
+            local live=rosterIdentity()
+            if type(live)=="string" and live==rosterKey and resumed.proof==sessionProof then
+                local now=call(GetTime)
+                if number(now) and now>=resumed.at and now-resumed.at<=120 then
+                    for qid,state in pairs(resumed.ids) do
+                        if not active or paused or live~=rosterKey or not sameProof(resumed.proof)
+                            or rosterIdentity()~=live or not partyChat() then return end
+                        local function current()
+                            return active and not paused and live==rosterKey and resumed.proof==sessionProof
+                                and sameProof(resumed.proof) and rosterIdentity()==live and partyChat()
+                                and eq(call(Q.IsOnQuest,qid),true) and prior[qid]==state
+                                and not departed[qid] and not accepting[qid]
+                        end
+                        if (event=="GROUP_ROSTER_UPDATE" or not eq(qid,a))
+                            and prior[qid]==state and not state.completed and not departed[qid] and not accepting[qid]
+                            and observe(qid,true,nil,true,nil,nil,current)==false then return end
+                    end
+                end
+            end
+            if not active or paused or live~=rosterKey or not partyChat() or rosterIdentity()~=live then return end
+        end
         if event=="GROUP_ROSTER_UPDATE" then
             local live=rosterIdentity()
             if type(live)=="string" and live==rosterKey then
-                -- Regen can precede chat permission. A same-party roster
-                -- update may be the first open event and normally skips
-                -- the log. Consume the interrupted wakes exactly once.
-                if type(resumed)=="table" and resumed.proof==sessionProof then
-                    local now=call(GetTime)
-                    if number(now) and now>=resumed.at and now-resumed.at<=120 then
-                        for qid,state in pairs(resumed.ids) do
-                            if not active or paused or live~=rosterKey or not sameProof(resumed.proof)
-                                or rosterIdentity()~=live or not partyChat() then return end
-                            local function current()
-                                return active and not paused and live==rosterKey and resumed.proof==sessionProof
-                                    and sameProof(resumed.proof) and rosterIdentity()==live and partyChat()
-                                    and eq(call(Q.IsOnQuest,qid),true) and prior[qid]==state
-                                    and not departed[qid] and not accepting[qid]
-                            end
-                            if prior[qid]==state and not state.completed and not departed[qid] and not accepting[qid]
-                                and observe(qid,true,nil,true,nil,nil,current)==false then return end
-                        end
-                    end
-                end
                 if queue[1] then sendNext() end
                 return
             end

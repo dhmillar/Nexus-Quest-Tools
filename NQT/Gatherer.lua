@@ -1063,10 +1063,20 @@ local function classify(unit)
     -- A cursor is an artwork receipt, not a quest relationship. With
     -- ordinary false, require a positively identified interactable object
     -- and native active-quest evidence. Never infer loot from this path.
-    if not hasCursor and not (AT.db.gathererQuestObjects==true
-        and objectID(read(UnitGUID,unit)) and read(UnitIsInteractable,unit)==true) then return nil end
-    if AT.db.gathererQuestObjects==true and read(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),unit)==true then return "quest",blocked end
+    if AT.db.gathererQuestObjects==true then
+        if not hasCursor then
+            local guid,ok=identityValue(UnitGUID,unit)
+            if not ok or not objectID(guid) then return nil end
+            local interactable,readable=identityValue(UnitIsInteractable,unit)
+            if not readable then return nil end
+            if interactable~=true then return nil,nil,nil,true end
+        end
+        local related,ok=identityValue(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),unit)
+        if related==true then return "quest",blocked end
+        if not hasCursor and not ok then return nil end
+    end
     if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked end
+    return nil,nil,nil,not hasCursor
 end
 local function plateAccess(p,explicit)
     if not ordinary(p) or type(p)~="table" and type(p)~="userdata" then return false end
@@ -1768,7 +1778,7 @@ local function pendingReadable(u)
     return has==false or has==true and read(skillField(secrets,"ShouldUnitIdentityBeSecret"),u)==false
         and read(skillField(secrets,"ShouldUnitComparisonBeSecret"),SOFT,u)==false
 end
-local function current(r,full)
+local function current(r,full,requireDirect)
     if read(InCombatLockdown)~=r.combat or not enabled() or not inWorld or hasInputStyle(1)
         or r.serial~=world.serial then return false end
     -- Mouseover is a fallback, not an independent focus lease. Its plate
@@ -1806,7 +1816,7 @@ local function current(r,full)
     if not r.direct then
         if world.unitsOverflow or r.unitEpoch~=world.unitEpoch then return false end
         local aliasPlate,aliasOK=inquiry(r.api,r.get,r.alias)
-        if not aliasOK or aliasPlate~=nil and aliasPlate~=r.plate then return false end
+        if not aliasOK or (requireDirect or aliasPlate~=nil) and aliasPlate~=r.plate then return false end
         if (r.addHint or r.coldAlias) and not pendingReadable(r.unit) then return false end
         if (r.coldAlias or r.addHint) and r.nativeToken and r.nativeToken~=r.unit then return false end
         local tg,tok=fingerprint(r.unit)
@@ -2114,7 +2124,16 @@ local function evaluate()
     local r,why=world.receipt
     if not r or not current(r,true) then r,why=resolve() end
     if not r then hide();world.stage=why;return end
-    local k=classify(r.unit)
+    local k,_blocked,_cursor,noCursor=classify(r.unit)
+    -- A swept ADD can outlive its cursor when the direct mapping warms.
+    -- Keep the existing anchor and require both mappings around the probe.
+    -- Only ordinary cursor absence qualifies, never a refused/opaque read.
+    if noCursor and not r.direct and not r.coldAlias and r.alias==SOFT
+        and r.guid and r.guid==r.tokenGUID and r.nativeToken==r.unit
+        and current(r,true,true) then
+        k=classify(SOFT)
+        if k and not current(r,true,true) then k=nil end
+    end
     if not k or not eligibleKind(k) then hide();world.stage="not-eligible-category";return end
     if not current(r,false) then hide();world.stage="native-owner-changed";return end
     local m=world.activeRoot
