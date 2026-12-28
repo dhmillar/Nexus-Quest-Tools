@@ -1,21 +1,21 @@
 diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
 --- a/NQT/Gatherer.lua
 +++ b/NQT/Gatherer.lua
-@@ -1767,6 +1767,14 @@
- local function current(r,full)
-     if read(InCombatLockdown)~=r.combat or not enabled() or not inWorld or hasInputStyle(1)
-         or r.serial~=world.serial then return false end
-+    -- Mouseover is a fallback, not an independent focus lease. Its plate
-+    -- may remain valid after softinteract settles on another object or
-+    -- the hovered object leaves range. Recheck the admission conditions.
-+    if r.alias=="mouseover" then
-+        local object,ok=identityValue(UnitIsGameObject,SOFT)
-+        if not ok or (object~=nil and object~=false) or read(UnitExists,SOFT)~=false
-+            or read(UnitIsInInteractRange,r.alias)~=true then return false end
-+    end
-     local yes,a,screenOnly=host(r.plate)
-     if not yes or screenOnly~=r.screenOnly or a==0 and (r.combat or not r.direct or r.alias~=SOFT or read(UnitIsInInteractRange,r.alias)~=true) then return false end
-     if screenOnly then
+@@ -1060,8 +1060,12 @@
+     local known,contradiction=catalogKind(unit,kind=="quest" or kind=="loot")
+     if contradiction then return nil end
+     if known then return known,blocked==true end
+-    if not hasCursor then return nil end
+-    if AT.db.gathererQuestObjects==true and read(C_QuestLog and C_QuestLog.UnitIsRelatedToActiveQuest,unit)==true then return "quest",blocked end
++    -- A cursor is an artwork receipt, not a quest relationship. With
++    -- ordinary false, require a positively identified interactable object
++    -- and native active-quest evidence. Never infer loot from this path.
++    if not hasCursor and not (AT.db.gathererQuestObjects==true
++        and objectID(read(UnitGUID,unit)) and read(UnitIsInteractable,unit)==true) then return nil end
++    if AT.db.gathererQuestObjects==true and read(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),unit)==true then return "quest",blocked end
+     if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked end
+ end
+ local function plateAccess(p,explicit)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -23,72 +23,141 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2455
-+## Version: 1.5.2456
+-## Version: 1.5.2456
++## Version: 1.5.2457
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
 diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
 --- a/NQT/PartyProgress.lua
 +++ b/NQT/PartyProgress.lua
-@@ -2144,11 +2144,28 @@
-         local rowOnly=complete and not newComplete and rowWake and quiet.heldRows
-         if state.completed and not rowOnly then if guard then publishWatch(qid,state,guard) end;return end
-         if guard and not guard() then return end
--        local list=call(Q.GetQuestObjectives,qid)
-+        local readOK,list=pcall(Q.GetQuestObjectives,qid)
-         if not partyChat() then pause();return false end
-         if guard and not guard() then return end
-         if not inertCurrent(state) then reset();return false end
--        if not is(list,"table") then if guard then publishWatch(qid,state,guard) end;return end
-+        if not readOK or not is(list,"table") then
-+            if guard then publishWatch(qid,state,guard)
-+            -- A scoped native wake can precede the entire objective list.
-+            -- Use the existing bounded early check only for a witnessed
-+            -- unfinished counter. A missing result never grants credit.
-+            elseif readOK and ordinary(list) and list==nil and scopeWake and allow and eq(held,true)
-+                and not quiet and not state.inertProof and type(rosterKey)=="string"
-+                and sameProof(sessionProof) and rosterIdentity()==rosterKey and partyChat()
-+                and prior[qid]==state and not departed[qid] and not accepting[qid] then
-+                for i,row in pairs(state.rows) do
-+                    if row.completed==false and row.label and number(row.observedCount)
-+                        and row.observedCount<row.total and row.earlyWakeCount~=row.observedCount then
-+                        retryObjective(qid,state,i,row,row.label,row.observedCount)
-+                    end
+@@ -1786,7 +1786,7 @@
+         if eq(ready,false) or eq(ready,0) or eq(complete,false) or eq(complete,0)
+             or field(row,"questID")==qid and (eq(state,false) or eq(state,0)) then return false end
+     end
+-    local function objectiveCompleteMessage(qid,state,kind,total,label)
++    local function objectiveCompleteMessage(qid,state,kind,total,label,index)
+         if not label then return end
+         if #queue>=12 then
+             for i=#queue,1,-1 do
+@@ -1818,7 +1818,8 @@
+         end
+         local example=label
+         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
+-        announceCompletion(qid,state,clip(label,138).." (complete)",nil,example)
++        local entry=announceCompletion(qid,state,clip(label,138).." (complete)",nil,example)
++        entry.index,entry.credit=index,state.rows[index]
+     end
+     local function finalCredit(old,row)
+         local count=field(row,"numFulfilled")
+@@ -1867,14 +1868,14 @@
+         if eq(held,true) and next(state.rows) then ok,rows=pcall(Q.GetQuestObjectives,qid) end
+         if not ok then rows=nil end
+         if prior[qid]~=state or departed[qid] or not active then return end
+-        local last
++        local last,lastIndex
+         if is(rows,"table") and not state.inertProof and eq(call(Q.IsOnQuest,qid),true)
+             and prior[qid]==state and not departed[qid] then
+             for i=1,math.min(#rows,32) do
+                 local old,row=state.rows[i],field(rows,i)
+                 if finalCredit(old,row) then
+-                    if last then objectiveCompleteMessage(qid,state,last.kind,last.total,last.label) end
+-                    last=old
++                    if last then objectiveCompleteMessage(qid,state,last.kind,last.total,last.label,lastIndex) end
++                    last,lastIndex=old,i
+                 end
+             end
+         end
+@@ -1884,6 +1885,7 @@
+             detail=clip(last.label..amount,125).." - "..detail
+         end
+         local entry=announceCompletion(qid,state,detail,true)
++        entry.index,entry.credit=lastIndex,last
+         if ok and ordinary(rows) and rows==nil and not state.inertProof and not accepting[qid]
+             and type(rosterKey)=="string" and sessionProof and (sendPending or queue[1]~=entry or sendBlocked) then
+             local at=call(GetTime)
+@@ -2014,7 +2016,7 @@
+                     local count,finished=field(row,"numFulfilled"),field(row,"finished")
+                     if number(count) and count%1==0 and count>=previous.total and finished==true then
+                         previous.completed=true;transition=true
+-                        objectiveCompleteMessage(qid,state,previous.kind,previous.total,slot.label)
++                        objectiveCompleteMessage(qid,state,previous.kind,previous.total,slot.label,i)
+                         ticket.slots[i]=nil
+                     elseif number(count) and count%1==0 and (count>=previous.total or slot.early and number(slot.earlyCount) and count>=slot.earlyCount) then
+                         local ok,raw=pcall(function()return row.finished end)
+@@ -2226,7 +2228,7 @@
+                     if (allow and not state.completed) or (rowWake and receipts and receipts[i]==previous
+                         and accepting[qid]==quiet and prior[qid]==state and not departed[qid]) then
+                         finalTransition=true
+-                        objectiveCompleteMessage(qid,state,kind,total,label)
++                        objectiveCompleteMessage(qid,state,kind,total,label,i)
+                     end
+                 elseif previous.completed==false then
+                     if count<total then
+@@ -2380,7 +2382,54 @@
+             activeQuestScan(false)
+         else diagnostic.flow="inactive" end
+     end
++    -- An ordinary loading screen is not a login. Keep the silent new
++    -- baseline, but let the original pacing timer finish exact unsent
++    -- objective credits if the new held log confirms them independently.
++    local transfer
++    local function enterWorld()
++        local resume={}
++        transfer=resume
++        local pending,old,key,proof=sendPending,queue,rosterKey,sessionProof
++        local settings,character=sessionSettings,sessionChar
++        local at=call(GetTime)
++        local keep=pending and old[1] and number(pending.started) and number(at)
++            and at>=pending.started and at-pending.started<=pending.delay+.6
++            and type(key)=="string" and sameProof(proof) and rosterIdentity()==key
++            and partyChat() and queue==old and sendPending==pending
++        AT.RefreshRankQuestAnnouncements()
++        if transfer~=resume or not keep or not active or rosterKey~=key or not sameProof(proof)
++            or not rawequal(settings,AT.db) or not rawequal(character,AT.char)
++            or queue[1] or sendPending or not partyChat() then return end
++        local fresh=queue
++        for i=1,math.min(#old,12) do
++            if transfer~=resume or fresh~=queue or sendPending or fresh[1] then return end
++            local entry=old[i]
++            local q,credit=entry.qid,entry.credit
++            local state=prior[q]
++            if credit and state and not departed[q] and not accepting[q]
++                and (not entry.whole or state.completed) and eq(call(Q.IsOnQuest,q),true)
++                and partyChat() and rosterIdentity()==key and sameProof(proof) then
++                local row=state.rows[entry.index]
++                local verified=row and row.completed and row.kind==credit.kind
++                    and row.total==credit.total and row.label==credit.label
++                if state.completed then
++                    local current=field(call(Q.GetQuestObjectives,q),entry.index)
++                    local count=field(current,"numFulfilled")
++                    verified=field(current,"finished")==true and field(current,"type")==credit.kind
++                        and field(current,"numRequired")==credit.total and objectiveLabel(current)==credit.label
++                        and number(count) and count%1==0 and count>=credit.total
 +                end
++                if verified and prior[q]==state then resume[#resume+1]=entry end
 +            end
++        end
++        if resume[1] and active and partyChat() and sameProof(proof) and rosterIdentity()==key
++            and rawequal(settings,AT.db) and rawequal(character,AT.char) and rosterKey==key
++            and transfer==resume and queue==fresh and not fresh[1] and not sendPending then
++            queue,sendPending=resume,pending
++        end
++    end
+     local function onEvent(_,event,a,b)
++        transfer=nil
+         -- Synchronous native unit updates include other party members.
+         -- Only the player's own ordinary event may wake visible local chat.
+         if event=="UNIT_QUEST_LOG_CHANGED" and not eq(a,"player") then return end
+@@ -2444,6 +2493,11 @@
+             else paused=nil end
+         end
+         if event=="QUEST_LOG_CRITERIA_UPDATE" and not eq(call(Q.IsOnQuest,a),true) then return end
++        if active and event=="PLAYER_ENTERING_WORLD" and eq(a,false) and eq(b,false) and queue[1] and sendPending then
++            enterWorld()
++            transfer=nil
 +            return
 +        end
-         -- Attach witnesses to this short-lived acceptance ticket only.
-         -- Neither a cold IsOnQuest nor a new log reader/party grants credit.
-         local receipts
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -4337,12 +4337,15 @@
- -- A scroll-child resize can temporarily leave one dimension cold even
- -- while its actual, scaled canvas rectangle is still fully available.
- -- Never substitute the previous size, a guessed chart or a different host.
--function stockChartInk.dimensions(host,path,id,map)
-+function stockChartInk.dimensions(host,path,id,map,previous)
-     local a,w=pcall(host.GetWidth,host)
-     local b,h=pcall(host.GetHeight,host)
-     if not (a and b and clean(w) and clean(h)) then return end
-     if finite(w) and w>0 and finite(h) and h>0 then return w,h end
--    if not (path and path.current71542Graph and path==lines.walkPath and host==canvas
-+    -- A same-owner replan can replace the path between layout passes.
-+    -- Accept only a live matching rectangle against the last painted bank.
-+    if not (path and path.current71542Graph and (path==lines.walkPath
-+        or previous and previous==lines.walkPath and lines.artID~=nil and displayedArt(map)==lines.artID) and host==canvas
-         and host==lines.canvasHost and id==lines.chart and map==lines.mapHost
-         and (w==nil or finite(w) and w>=0) and (h==nil or finite(h) and h>=0)
-         and permitsMeasurement(host,"IsAnchoringSecret",false) and call(host.IsVisible,host)==true
-@@ -4683,7 +4686,7 @@
-     local parent=pad and pad.host or m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
-     local sizeHost=m and m.canvas or parent
-     if not measurable(parent) or not measurable(sizeHost) then suspendWorldProjection("world-map canvas unavailable");return end
--    local w,h=stockChartInk.dimensions(sizeHost,walk and not (pad or m or ownCanvas) and snapshot.path,id,map)
-+    local w,h=stockChartInk.dimensions(sizeHost,walk and not (pad or m or ownCanvas) and snapshot.path,id,map,walk and not nextStitch and snapshot.previousInkPath)
-     if not finite(w) or not finite(h) or w<1 or h<1 then suspendWorldProjection("world-map dimensions unavailable");return end
-     local changedSurface=parent~=canvas
-     if not setup(parent) then AT.HideWorldQuestRoute();return end
+         if not active or event=="PLAYER_ENTERING_WORLD" then
+             AT.RefreshRankQuestAnnouncements()
+             if event~="QUEST_ACCEPTED" then return end
