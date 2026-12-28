@@ -590,15 +590,21 @@ end
 -- once, on this same region. Permanent failures still withdraw the overlay.
 function stockChartInk.write(r,fn,...)
     local ok,result=pcall(fn,r,...)
+    if ok and not clean(result) then error("world route stroke unavailable") end
     if ok and result~=false then return end
-    if fn(r,...)==false then error("world route stroke refused") end
+    result=fn(r,...)
+    if not clean(result) or result==false then error("world route stroke refused") end
 end
 function stockChartInk.reveal(r)
-    stockChartInk.write(r,r.Show)
-    if r.IsShown and r:IsShown()~=true then
-        r:Show()
-        if r:IsShown()~=true then error("world route stroke hidden") end
+    for attempt=1,2 do
+        stockChartInk.write(r,r.Show)
+        local shown
+        if lines.visibleHost and type(r.IsVisible)=="function" then shown=r:IsVisible() else shown=r:IsShown() end
+        if not clean(shown) then error("world route visibility unavailable") end
+        if shown==true then return true end
+        if shown~=false then error("world route visibility unavailable") end
     end
+    return false
 end
 -- Only sample during a dry-graph handoff, never on an unchanged
 -- contour or an ordinary leading trim. The walking owner remains
@@ -647,7 +653,7 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
     -- Find the retained end once near the head, then try that same
     -- offset in constant time. Only unconsumed slots on this canvas
     -- may swap. The normal checks below still apply both exact anchors.
-    if i==1 then lines.shift,lines.spare=nil,1 end
+    if i==1 then lines.shift,lines.spare,lines.trimSlot=nil,1,nil end
     if region and region.nqtShown and (region.nqtEndX~=c or region.nqtEndY~=d) then
         local shift=lines.shift
         local last=shift or (i<=3 and 8 or 0)
@@ -663,18 +669,18 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
         end
     end
     if path and region and region.nqtShown then
-        -- Only the freshly projected leading start is allowed to move
-        -- on a live stroke. This keeps progress cheap on a stable walk.
-        -- All other unequal geometry is built on a hidden spare pair.
-        local trim=i==1 and lines.walkPath==path
+        -- Even the first moving endpoint belongs to the visible bank until
+        -- the complete new walk has passed projection and ownership checks.
         if region.nqtScale~=artScale or region.nqtStyle~=style
             or region.nqtEndX~=c or region.nqtEndY~=d
-            or not trim and (region.nqtX~=a or region.nqtY~=b) then
+            or region.nqtX~=a or region.nqtY~=b then
             stockChartInk.guardBody(path)
             local spare=math.max(i+1,lines.spare)
             while lines[spare] and lines[spare].nqtShown do spare=spare+1 end
             lines.spare=spare+1
             local replacement=lines[spare] or stockChartInk.newPair()
+            if i==1 and lines.walkPath==path and region.nqtEndX==c and region.nqtEndY==d
+                and region.nqtStyle==style and region.nqtScale==artScale then lines.trimSlot=spare end
             lines[spare],lines[i]=region,replacement
             region=replacement
         end
@@ -4624,6 +4630,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     end
     stockChartInk.anchorCaption(w*(viewBounds[1]+viewBounds[2])/2,-h*viewBounds[3]-15)
     local used,x,y,text=0
+    lines.visibleHost=call(overlay.IsVisible,overlay)==true
     lines.revoked,lines.revealed,lines.guard=nil,nil,nil
     local clippedStrokes
     local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
@@ -5188,8 +5195,24 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             local r=lines[i]
             if not r.nqtShown then
                 r.nqtShown=true -- include both parts in error cleanup
-                stockChartInk.reveal(r.autoTrackGlow)
-                stockChartInk.reveal(r)
+                if not stockChartInk.reveal(r.autoTrackGlow) or not stockChartInk.reveal(r) then
+                    -- A refused reveal is not a commit. The prior first stroke is
+                    -- valid only on the same chart, scale, path and end vertex.
+                    local slot=i==1 and lines.trimSlot
+                    local previous=slot and lines[slot]
+                    if not (previous and slot>used and previous.nqtShown and lines.walkPath==snapshot.path
+                        and previous.nqtEndX==r.nqtEndX and previous.nqtEndY==r.nqtEndY
+                        and lines.chart==id and lines.mapHost==map and lines.canvasHost==canvas
+                        and lines.artID==stockArt and lines.chartW==w and lines.chartH==h
+                        and not (pad or stitch or m or ownCanvas or lines.revoked)
+                        and call(previous.IsVisible,previous)==true) then
+                        suspendWorldProjection("world stroke unavailable")
+                        return
+                    end
+                    r:Hide();r.autoTrackGlow:Hide();r.nqtShown=false
+                    lines[i],lines[slot]=previous,r
+                    r=previous
+                end
                 r.nqtShown,lines.revealed=true,true
             end
         end
@@ -5450,7 +5473,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     end
     if lines.revoked then suspendWorldProjection("world route withdrawn during paint");return end
     lines.walkPath=walk and snapshot.path or nil
-    stockChartInk.retire(used)
+    lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
     local mute=quest==5863 and kind=="selected" and walk and not (pad or m or stitch or ownCanvas)
         and call(AT.IsDunemaulDisplayMuted,snapshot.path)==true or false
     if mute~=(overlay.nqtDunemaulMuted==true) then
@@ -5461,6 +5484,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         stockTravelLegend={leg=directLeg,map=map,canvas=canvas,overlay=overlay}
     end
     if text or used>0 then overlay:Show() else overlay:Hide() end
+    stockChartInk.retire(used)
     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
     if used>0 and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
         and status=="routed" and walk and id==1449 and not (turnIn or guide or flight or pad or m or stitch or ownCanvas

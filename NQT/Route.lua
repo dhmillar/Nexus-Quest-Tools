@@ -2035,13 +2035,15 @@ local function anchorStroke(region,x,y,u,v)
         and region.nqtPixelEpoch==ink.pixelEpoch
     if x~=region.nqtX or y~=region.nqtY then
         if not same or not samePixel(x,region.nqtX) or not samePixel(y,region.nqtY) then
-            region:SetStartPoint("CENTER",frame,x,y)
+            local result=region:SetStartPoint("CENTER",frame,x,y)
+            if not ordinary(result) or result==false then error("route start refused") end
             region.nqtX,region.nqtY=x,y
         end
     end
     if u~=region.nqtEndX or v~=region.nqtEndY then
         if not same or not samePixel(u,region.nqtEndX) or not samePixel(v,region.nqtEndY) then
-            region:SetEndPoint("CENTER",frame,u,v)
+            local result=region:SetEndPoint("CENTER",frame,u,v)
+            if not ordinary(result) or result==false then error("route end refused") end
             region.nqtEndX,region.nqtEndY=u,v
         end
     end
@@ -2052,7 +2054,12 @@ end
 -- Confirm local visibility only on hidden -> shown, never on anchor moves.
 function watchedSwitch.ink.present(region)
     region:Show()
-    local shown=region:IsShown()
+    local shown
+    if watchedSwitch.ink.plan and watchedSwitch.ink.visibleHost and type(region.IsVisible)=="function" then
+        shown=region:IsVisible()
+    else
+        shown=region:IsShown()
+    end
     if not ordinary(shown) or shown~=true then
         local plan=watchedSwitch.ink.plan
         if not plan then error("minimap stroke presentation refused") end
@@ -2161,6 +2168,7 @@ function watchedSwitch.ink.takeSpare()
         table.remove(spare,slot)
         if accepted then return r end
         if r then
+            ink.poolDenied=true
             if not ink.quarantine then ink.quarantine=setmetatable({},{__mode="k"}) end
             ink.quarantine[r]=true
         end
@@ -2221,16 +2229,35 @@ function watchedSwitch.ink.abort()
     end
     return clean
 end
+-- Only rotate banks at movement cadence if native lines support
+-- the pool's existing hidden-region checks. Never accumulate unusable spares.
+function watchedSwitch.ink.motionReady()
+    local ink=watchedSwitch.ink
+    if not (frame and lines and lines[1]) or ink.poolDenied then return false end
+    if ink.checkedHost~=frame then
+        local ok,result=pcall(function(r) return type(r.IsProtected) end,lines[1])
+        if not ok or result~="function" then return false end
+        ink.checkedHost=frame
+    end
+    return call(frame.IsShown,frame)==true
+end
+function watchedSwitch.ink.bankCurrent()
+    local ink=watchedSwitch.ink
+    return frame==ink.host and lines==ink.ownerPool and ink.plan~=nil and not ink.retiring
+end
 function watchedSwitch.ink.begin()
     local ink=watchedSwitch.ink
     if ink.host~=frame or ink.ownerPool~=lines then
+        ink.poolDenied=nil
         ink.spare={};ink.host=frame;ink.ownerPool=lines;ink.idlePlan=nil
     end
     -- Only recycle committed numeric drafts, never aborted or
     -- in-flight plans. An immediate retry owns the original plan.
     local plan=ink.idlePlan or {}
     plan.batch=(plan.batch or 0)+1
-    ink.plan,ink.idlePlan,ink.staged,ink.retiring=plan,nil,{},nil
+    ink.visibleHost=frame and call(frame.IsVisible,frame)==true or nil
+    ink.plan,ink.idlePlan,ink.staged,ink.retiring=plan,nil,ink.idleStage or {},nil
+    ink.idleStage=nil
 end
 function watchedSwitch.ink.commit(count,valid,repeatDry)
     local ink=watchedSwitch.ink
@@ -2241,7 +2268,11 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
     -- Delay replacement bookkeeping until a slot really differs.
     -- An exact repeat still requires current source, owner and host.
     local nextLines,retained,free=nil,nil,ink.spare or {}
-    if count~=lines.used or count~=#lines then nextLines,retained={},{} end
+    local function acquire()
+        nextLines,retained=ink.idleLines or {},ink.idleMarks or {}
+        ink.idleLines,ink.idleMarks=nil,nil
+    end
+    if count~=lines.used or count~=#lines then acquire() end
     -- Only spare strokes may be re-anchored. Inactive slots in the
     -- old active pool are reclaimed after a successful commit.
     for i=1,count do
@@ -2260,7 +2291,7 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
             if nextLines then nextLines[i]=old;retained[old]=true end
         else
             if not nextLines then
-                nextLines,retained={},{}
+                acquire()
                 for j=1,i-1 do nextLines[j]=lines[j];retained[lines[j]]=true end
             end
             local r=ink.takeSpare() or createStroke()
@@ -2276,13 +2307,15 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
     -- No replacement was staged. The fresh full validation above
     -- already proved this very same dry path and shown host after
     -- projection. Avoid a no-op Show and its post-mutation work.
-    if repeatDry and not nextLines and ink.plan==plan and not ink.retiring then
+    if repeatDry and not nextLines and ink.plan==plan and not ink.retiring and call(frame.IsShown,frame)==true then
+        ink.idleStage=ink.staged
         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
         return true
     end
     frame:Show()
-    if call(valid)~=true then return false end
+    if call(valid)~=true or ink.visibleHost and call(frame.IsVisible,frame)~=true then return false end
     if not nextLines then
+        ink.idleStage=ink.staged
         ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
         return true
     end
@@ -2303,7 +2336,11 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
     end
     for i=(lines.used or 0)+1,#lines do free[#free+1]=lines[i] end
     nextLines.used=count
+    for i=#lines,1,-1 do retained[lines[i]]=nil;lines[i]=nil end
+    ink.idleLines,ink.idleMarks=lines,retained
     lines=nextLines;ink.ownerPool=lines;ink.spare=free
+    for i=#ink.staged,1,-1 do ink.staged[i]=nil end
+    ink.idleStage=ink.staged
     ink.plan,ink.staged,ink.idlePlan=nil,nil,plan
     return true
 end
@@ -4501,6 +4538,9 @@ end
 
 function watchedSwitch.ink.markerCurrent(t,goal,permitGap)
     if not (t and t.log and ordinary(t.next) and type(t.next)=="function" and ordinary(t.scoped) and type(t.scoped)=="function"
+        and rawequal(C_QuestLog,t.log) and ordinary(t.log.GetNextWaypoint) and rawequal(t.next,t.log.GetNextWaypoint)
+        and ordinary(t.log.GetNextWaypointForMap) and rawequal(t.scoped,t.log.GetNextWaypointForMap)
+        and ordinary(t.log.IsOnQuest) and rawequal(t.held,t.log.IsOnQuest)
         and ordinary(goal) and type(goal)=="table") then return end
     local a,G,X,Y=pcall(t.next,t.quest)
     local b,U,V=pcall(t.scoped,t.quest,goal.map)
@@ -4634,6 +4674,23 @@ function watchedSwitch.ink.capture(p,d)
             if rows and finite(at) then
                 t.markerReceipt={at=at,rows=rows,reader=t.log.GetQuestObjectives,
                     ready=t.log.ReadyForTurnIn,complete=t.log.IsComplete}
+            end
+        else
+            -- A progress repaint can publish the same path while both native markers
+            -- are empty. Carry the original evidence, never renew its timestamp.
+            local prior=watchedSwitch.ink.committed
+            local old=prior and prior.atomicInk
+            local snap=prior and prior.snapshot
+            local goal=snap and snap.selected
+            if old and old.markerReceipt and snap.path==d.path and goal and d.selected
+                and goal.map==d.selected.map and goal.x==d.selected.x and goal.y==d.selected.y
+                and old.quest==t.quest and old.source==t.source and old.guid==t.guid
+                and old.character==t.character and old.settings==t.settings and old.side==t.side
+                and old.nav==t.nav and old.log==t.log and old.stock==t.stock and old.maps==t.maps
+                and old.held==t.held and old.next==t.next and old.scoped==t.scoped
+                and old.complete==t.complete and old.world==t.world and old.terrain==t.terrain
+                and watchedSwitch.ink.markerCurrent(old,d.selected,true)=="gap" then
+                t.markerReceipt=old.markerReceipt
             end
         end
     end
@@ -5286,6 +5343,11 @@ function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly)
     clearTurnCue()
     watchedSwitch.frozenInk=true
     mapRoute,travelDetail,routeStatus=nil,nil,p.status
+    local state=p.layeredOwnerGapState
+    if state and state.x==origin.x and state.y==origin.y and state.seg==seg and state.fraction==fraction
+        and WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
+        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=seg,fraction=fraction,metricWitness=current}
+    end
     return true
 end
 
@@ -5409,14 +5471,46 @@ function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
     -- A proved dry chart gap is display-only. Forward the committed trim
     -- for this draw alone, without publishing a target or distance.
     local state=p.committedDryState
-    if d.blankChart and ownerOnly and t.source=="nearby" and state
+    if state
         and state.x==d.origin.x and state.y==d.origin.y and state.segment==segment and state.fraction==fraction
         and WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
-        return true,{quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=valid}
+        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=valid}
+        return true,watchedSwitch.displayGap
     end
     return true
 end
 
+function watchedSwitch.ink.nativeGap(d,quest)
+    local ink=watchedSwitch.ink
+    local blocked=ink.withdrawn
+    if blocked and blocked.path~=d.path then ink.withdrawn,blocked=nil,nil end
+    if scopeWaypoint or scopeGuide or scopeTurnIn then return false end
+    local p=ink.committed
+    local t=p and p.atomicInk
+    if not (t and t.markerReceipt and t.quest==quest and t.source==selectionSource
+        and p.snapshot.path==d.path and d.path.current71542Graph and not d.path.caveLayered) then
+        if not blocked then return false end
+        local log=C_QuestLog
+        if log and blocked.quest==quest and call(log.IsOnQuest,quest)==true
+            and ink.markerCurrent({quest=quest,log=log,held=log.IsOnQuest,next=log.GetNextWaypoint,
+                scoped=log.GetNextWaypointForMap},blocked.goal,false)=="current"
+            and call(AT.IsCompletedNativeQuestObjectivePoint,quest,blocked.goal.map,blocked.goal.x,blocked.goal.y)==false
+            and ink.objectiveRows(log,quest) then
+            ink.withdrawn=nil
+            return false
+        end
+    else
+        local marker=ink.markerCurrent(t,p.snapshot.selected,true)
+        if marker=="current" then return false end
+        if marker=="gap" and ink.dryCommittedPaint(p,quest,false,false) then return true end
+        if marker=="gap" then return false end
+    end
+    ink.withdrawn=blocked or {path=d.path,quest=quest,goal=p.snapshot.selected}
+    painted,mapRoute,travelDetail,currentPath=nil,nil,nil,nil
+    routeStatus="objective_missing"
+    hide("cached-objective-no-longer-current","native marker or objective changed")
+    return true
+end
 function watchedSwitch.ink.tryCommitted(quest)
     local ink=watchedSwitch.ink
     local p=ink.committed
@@ -6938,6 +7032,9 @@ local function draw(diagnostic)
     -- projector. Never hold a frozen past-player line, and never retain
     -- an old path after authority/terrain/position changes.
     local atomic=watchedSwitch.ink
+    -- A provider can repeat the accepted path for several polls after its native
+    -- objective disappears. That is display authority only, never a fresh target.
+    if d.path and atomic.nativeGap(d,quest) then return end
     if not d.path and (d.reason=="planning" or d.reason=="loading" or d.reason=="objective_missing"
         or d.reason=="unreachable" or d.reason=="offmesh" or d.reason=="budget" or d.reason=="provider_missing" or d.reason=="replan") and oldPaint then
         d.atomicPending=true
@@ -7082,6 +7179,12 @@ local function draw(diagnostic)
                 and "positive owner/chart/target change" or "old dry proof unproved")
         end
     end
+    -- Stage motion as well as route replacement. Unchanged strokes are shared
+    -- read-only. Only the new projection is allowed to write spare regions.
+    local progressBank=atomic.motionReady() and not atomic.plan and minimapScale and oldPaint and oldPaint.snapshot
+        and oldPaint.snapshot.path==d.path and oldPaint.snapshot.quest==quest and oldPaint.map==d.origin.map
+        and (d.path.current71542Graph or d.path.caveLayered) and not d.atomicPending
+    if progressBank then atomic.begin() end
     local drawn,count,routeWait=pcall(walk,d,minimapScale,xLimit,yLimit,minimapMask)
     if not drawn then
         -- Ordinary progress updates reuse their existing strokes. A
@@ -7202,6 +7305,11 @@ local function draw(diagnostic)
     end
     if atomic.plan then
         local function valid()
+            if progressBank then
+                return scopeQuest==quest and currentPath==d.path and painted and painted.snapshot==mapRoute
+                    and mapRoute and mapRoute.path==d.path and atomic.bankCurrent()
+                    and (not d.blankXY or atomic.current(oldPaint,d,false,true))
+            end
             if committedReplacement then return call(committedReplacement)==true end
             if fixedLift then return call(fixedLift)==true end
             if detour then
@@ -7402,7 +7510,11 @@ function padOpenWake.refreshBody(periodic,diagnostic)
     lastRefreshAt=call(GetTime)
     local perf=call(AT.PerfBegin)
     distanceSource,drawFailure,watchedSwitch.travelCardDraw,watchedSwitch.frozenInk=nil,nil,nil,nil
+    watchedSwitch.displayGap=nil
     local ok,err,blockedOwner,blockedEpoch,blockedPin,gapVisual = pcall(draw,diagnostic)
+    gapVisual=gapVisual or watchedSwitch.displayGap
+    watchedSwitch.displayGap=nil
+    if watchedSwitch.ink.plan then watchedSwitch.ink.abort() end
     if padOpenWake.finishRetiredNativeRefresh(nativeEpoch,perf) then return end
     local cardDraw=ok and watchedSwitch.travelCardDraw
     watchedSwitch.travelCardDraw=nil
@@ -8215,6 +8327,9 @@ local function fastMinimap()
     d.minimapRecovering=earlier~=nil or p.minimapRecovering
     local proof=accepted or pending
     local count
+    local bank=watchedSwitch.ink
+    local staged=bank.motionReady() and not bank.plan and (d.path.current71542Graph or d.path.caveLayered)
+    if staged then bank.begin() end
     if proof and not d.minimapRecovering and segment==trimSegment and pct==trimFraction then
         local leg,f=shortCorner.current(d,proof,now,trimSegment,trimFraction,scale,xLimit,yLimit,mask)
         if leg then
@@ -8231,14 +8346,22 @@ local function fastMinimap()
         end
         if not count then count=paintMinimapFromBody(d,scale,xLimit,yLimit,segment,pct,mask) end
     end
-    if not count then return false end
+    if not count then if staged then bank.abort() end;return false end
+    if staged then
+        local function valid()
+            return painted==p and currentPath==d.path and p.snapshot.path==d.path
+                and bank.bankCurrent() and scopeQuest==p.snapshot.quest
+        end
+        local ok,done=pcall(bank.commit,count,valid,true)
+        if not ok or not done then bank.abort();return false end
+    end
     p.shortVisible=p.shortProven~=nil
     p.bodyX,p.bodyY=d.bodyPainted and bodyX or nil,d.bodyPainted and bodyY or nil
     p.cornerX,p.cornerY=d.cornerPainted and bodyX or nil,d.cornerPainted and bodyY or nil
     if earlier then p.minimapRecovering=true end
     if not p.minimapRecovering then trimSegment,trimFraction=segment,pct end
     p.minimapSegment,p.minimapFraction=segment,pct
-    clearLines(count+1)
+    if not staged then clearLines(count+1) end
     watchedSwitch.diag.show(count,d.path,"trim",map,p.snapshot.selected,now)
     p.minimapAt,p.minimapScale,p.xLimit,p.yLimit,p.minimapMask,p.defaultRound=now,scale,xLimit,yLimit,mask,defaultRound==true or nil
     p.minimapOrigin,p.minimapCosine,p.minimapSine,p.minimapRotating=d.origin,cosine,sine,rotating
@@ -8323,6 +8446,7 @@ local function pulseRoute()
         and watchedSwitch.ink.holdHeading(painted,statusQuest) then return end
     if not selectionPrepared and not repaintWorld and not headingFrozen then
         local ok,cached=pcall(fastMinimap)
+        if not ok and watchedSwitch.ink.plan then watchedSwitch.ink.abort() end
         if ok and cached then pcall(padOpenWake.meterCoexistence);return end
     end
     local priorStatus,priorPath,priorQuest=routeStatus,currentPath,statusQuest
