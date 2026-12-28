@@ -1619,10 +1619,28 @@ function AT.SampleQuestAreas(ids,previous)
     for id in pairs(lastInsideByQuest) do if not ids[id] then lastInsideByQuest[id]=nil end end
     local position,checkedPosition
     local radius2=ENTER_YARDS^2+1e-6
+    -- On a blocked chart without a local player projection there is
+    -- no turn-in distance. Only an ordinary task/blob transition can
+    -- affect this visual sample. Check readiness just for those rows.
+    if blocked and not parent and (not ctx or not mapPlayer(ctx)) then
+        for id in pairs(ids) do
+            if validID(id) then
+                lastInsideByQuest[id]=nil
+                local _,area=measureProximity(id,ctx,points[id],nil,true)
+                if area and (area~="possible_exit" or previous and previous[id]=="inside") and not completed(id) then
+                    result[id]=area
+                end
+            end
+        end
+        return result
+    end
     for id in pairs(ids) do
         if validID(id) then
-            if blocked or completed(id) or call(Q.IsOnQuest,id)==false then lastInsideByQuest[id]=nil end
-            if completed(id) then
+            -- One readiness receipt for both the visual lease and its
+            -- projection. Never reuse it across HUD samples or for routing.
+            local ready=completed(id)
+            if blocked or ready or call(Q.IsOnQuest,id)==false then lastInsideByQuest[id]=nil end
+            if ready then
                 local d=turnInDistance(id,ctx,points[id],parent,blocked)
                 if d then result[id]=d<=ENTER_YARDS^2+1e-6 and "near" or "outside" end
             else

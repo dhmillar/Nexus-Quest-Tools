@@ -11353,6 +11353,13 @@ function AT.InitQuestHUD()
         "PLAYER_MONEY","QUEST_WATCH_UPDATE","BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYERBANKSLOTS_CHANGED","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","GROUP_ROSTER_UPDATE","QUEST_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED","SCENARIO_UPDATE","SCENARIO_CRITERIA_UPDATE","UNIT_AURA","TRACKED_ACHIEVEMENT_LIST_CHANGED","TRACKED_ACHIEVEMENT_UPDATE","PLAYER_LEVEL_UP","PLAYER_MAP_CHANGED","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","SUPER_TRACKING_CHANGED","GLOBAL_MOUSE_DOWN","CHAT_MSG_SYSTEM","UI_ERROR_MESSAGE","UNIT_QUEST_LOG_CHANGED","PLAYER_TARGET_CHANGED","UNIT_PORTRAIT_UPDATE"}
     lifecycle.eventHandler=function(_,event,first,second)
         if event=="EDIT_MODE_LAYOUTS_UPDATED" then deferStockLayoutSync();return end
+        if event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT" then
+            -- Most item-cache broadcasts belong to other addons. Leave
+            -- ownership, exact pending IDs and name-only resolution below.
+            local interest=lifecycle.metadataInterest
+            if not (pendingItemData and next(pendingItemData)) and
+                (not interest or not next(interest.ids) and (event=="ITEM_DATA_LOAD_RESULT" or not next(interest.labels))) then return end
+        end
         if not lifecycle.wants() then
             if event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_ENTERING_WORLD" then AT.RefreshQuestHUD() end
             return

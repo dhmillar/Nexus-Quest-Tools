@@ -7,6 +7,7 @@ local eventFrame, scheduled, merchantScheduled, recoveryListening
 local customCore,merchantHost,merchantHooks
 local merchantWatched=setmetatable({},{__mode="k"})
 local running=false
+local syncLifecycle,metadataListening
 local eventAccepted,eventRetry={},{}
 local lastAuditAt,lastAuditClock,lastAuditGetter
 local requestTrimAt,requestTrimClock
@@ -173,6 +174,9 @@ local function waitForData(itemID,forMerchant)
     if not is(itemID,"number") or itemID<=0 or itemID>2147483647 or itemID%1~=0 then return end
     local waiting=forMerchant and merchantPending or pending
     waiting[itemID]=true
+    -- Subscribe before the first native request, including a direct
+    -- OnShow repaint that did not come from a full inventory pass.
+    if not metadataListening and running then syncLifecycle(true,false) end
     local t,reader=requestClock()
     local previous=requested[itemID]
     if previous then
@@ -463,6 +467,7 @@ local function visitCustomBags()
 end
 local function clearMerchant()
     merchantPending={}
+    if running and metadataListening and not next(pending) then syncLifecycle(true,false) end
     for _,entry in pairs(merchantEntries) do clear(entry) end
 end
 local function merchantRow(frame,slot,button,perPage)
@@ -534,7 +539,9 @@ local function merchantLayoutChanged()
     if merchantScheduled and merchantScheduled.host~=host then cancelMerchantRefresh() end
     if scheduled or merchantScheduled then return end
     deferRefresh(true,host,function()
-        if running and enabled() and _G.MerchantFrame==host then requestPass=requestPass+1;paintMerchant();trimInactiveRequests() end
+        if running and enabled() and _G.MerchantFrame==host then requestPass=requestPass+1;paintMerchant();trimInactiveRequests()
+            if metadataListening and not next(pending) and not next(merchantPending) then syncLifecycle(true,false) end
+        end
     end)
 end
 local function hookMerchant(frame)
@@ -560,8 +567,9 @@ local events={"ADDON_LOADED","BAG_OPEN","BAG_UPDATE_DELAYED","PLAYER_REGEN_ENABL
     "PLAYER_ENTERING_WORLD","GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT","PLAYER_LEVEL_UP",
     "MERCHANT_SHOW","MERCHANT_CLOSED","MERCHANT_UPDATE"}
 local recoveryEvents={PLAYER_REGEN_ENABLED=true,BAG_UPDATE_DELAYED=true,PLAYER_ENTERING_WORLD=true}
-local function syncLifecycle(want,recovery,irrelevantMetadata)
+syncLifecycle=function(want,recovery,irrelevantMetadata)
     if not eventFrame then return end
+    local need=want and (next(pending)~=nil or next(merchantPending)~=nil) or false
     local changed=running~=want
     if changed then
         lastAuditAt,lastAuditClock,lastAuditGetter=nil,nil,nil
@@ -575,6 +583,7 @@ local function syncLifecycle(want,recovery,irrelevantMetadata)
         else merchantHost=nil end
     end
     recoveryListening=not want and recovery==true or nil
+    metadataListening=need
     local known,getter=member(eventFrame,"IsEventRegistered")
     if not known then return end
     -- Global item-cache broadcasts often concern no visible bag or vendor
@@ -588,7 +597,8 @@ local function syncLifecycle(want,recovery,irrelevantMetadata)
         and plain(clockReader) and rawequal(clockReader,lastAuditClock)
         and rawequal(getter,lastAuditGetter) and now>=lastAuditAt and now-lastAuditAt<.5 then return end
     for _,event in ipairs(events) do
-        local desired=want or recoveryListening==true and recoveryEvents[event]==true or false
+        local metadata=event=="GET_ITEM_INFO_RECEIVED" or event=="ITEM_DATA_LOAD_RESULT"
+        local desired=want and (not metadata or need) or recoveryListening==true and recoveryEvents[event]==true or false
         local actual
         if type(getter)=="function" then actual=call(getter,eventFrame,event) end
         if actual==desired or getter==nil and (eventAccepted[event]==true)==desired then
@@ -654,6 +664,7 @@ function AT.RefreshBagItemLevels()
     cancelMerchantRefresh()
     paintMerchant()
     trimInactiveRequests()
+    if metadataListening and not next(pending) and not next(merchantPending) then syncLifecycle(true,false) end
 end
 function AT.InitBagItemLevels()
     if eventFrame then return end

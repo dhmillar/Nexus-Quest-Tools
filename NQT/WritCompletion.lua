@@ -159,7 +159,7 @@ local function invalidateBags()
     if not enabled() then return end
     for owner in pairs(bagOwners) do hide(owner) end
     bagOwners=setmetatable({}, {__mode="k"})
-    queueRefresh()
+    queueRefresh("bags")
 end
 
 local function visitBag(button)
@@ -171,9 +171,9 @@ local function visitBag(button)
         hooked[button]=true
         hook(button,"Update",paintBag)
         if type(button.HookScript)=="function" then
-            pcall(button.HookScript,button,"OnShow",queueRefresh)
+            pcall(button.HookScript,button,"OnShow",function() queueRefresh("bags") end)
             pcall(button.HookScript,button,"OnHide",function(owner)
-                bagOwners[owner]=nil;hide(owner);queueRefresh()
+                bagOwners[owner]=nil;hide(owner);queueRefresh("bags")
             end)
         end
     end
@@ -396,7 +396,7 @@ end
 local function invalidateModern()
     if not enabled() then return end
     clearModern()
-    queueRefresh()
+    queueRefresh("modern")
 end
 
 local function watchHide(frame, callback)
@@ -426,7 +426,7 @@ local function refreshClassicAuction()
             -- sweep. Drop its old cue immediately; only fresh evidence repaints.
             for owner in pairs(classicIcons) do hide(owner) end
             classicIcons=setmetatable({}, {__mode="k"})
-            queueRefresh()
+            queueRefresh("classic")
         end)
         if ok then classicHook,classicToken=_G.AuctionFrameBrowse_Update,token end
     end
@@ -498,7 +498,7 @@ local function visitCells(row,depth)
                 if enabled() then paintCell(cell,rowKey(data)) end
             end)
             watchHide(row,function(owner)
-                modernOwners[owner]=nil;hide(owner);queueRefresh()
+                modernOwners[owner]=nil;hide(owner);queueRefresh("modern")
             end)
         end
         paintCell(row,rowKey(row.rowData))
@@ -555,7 +555,7 @@ local function visitDisplay(display)
             local owner=modernDisplays[d]
             modernDisplays[d]=nil
             if owner then modernOwners[owner]=nil;hide(owner) end
-            hide(d.ItemButton);queueRefresh()
+            hide(d.ItemButton);queueRefresh("modern")
         end)
     end
     paintDisplay(display)
@@ -589,19 +589,23 @@ local function cancelRefresh()
     if old and old.timer then call(old.timer.Cancel,old.timer) end
 end
 
-queueRefresh=function()
-    if scheduled or not running or not enabled() then return end
-    local ticket={}
+-- Independent dirty domains share one callback. Merge later signals into
+-- the ticket, including bag + auction changes in the same frame.
+queueRefresh=function(domain)
+    if not running or not enabled() then return end
+    local ticket=scheduled or {}
+    if domain then ticket[domain]=true else ticket.all=true end
+    if scheduled then return end
     scheduled=ticket
     local function run()
         if scheduled~=ticket then return end
         scheduled=nil
         if not running or not enabled() then return end
-        hookTooltips()
-        refreshBags()
+        if ticket.all then hookTooltips() end
+        if ticket.all or ticket.bags then refreshBags() end
         if not auctionClosed then
-            refreshClassicAuction()
-            refreshModernAuction()
+            if ticket.all or ticket.classic then refreshClassicAuction() end
+            if ticket.all or ticket.modern then refreshModernAuction() end
         end
     end
     local function arm(fn,needsCancel)
@@ -650,12 +654,25 @@ function AT.RefreshWritCompletion()
     end
     if not eventFrame then
         eventFrame=CreateFrame("Frame")
-        eventFrame:SetScript("OnEvent",function(_,event)
+        eventFrame:SetScript("OnEvent",function(_,event,item)
             if not running or not enabled() then return end
             if event=="AUCTION_HOUSE_CLOSED" then auctionClosed=true;clearAuction();return end
+            if event=="ITEM_KEY_ITEM_INFO_RECEIVED" then
+                -- The stock table builder settles only the matching pending
+                -- item ID. An unrelated cache fill cannot resolve a writ.
+                if not auctionClosed and questID(item) then queueRefresh("modern") end
+                return
+            elseif event=="AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event=="AUCTION_HOUSE_BROWSE_RESULTS_ADDED"
+                or event=="ITEM_SEARCH_RESULTS_UPDATED" then
+                if not auctionClosed then queueRefresh("modern") end
+                return
+            elseif event=="AUCTION_ITEM_LIST_UPDATE" then
+                if not auctionClosed then queueRefresh("classic") end
+                return
+            elseif event=="BAG_UPDATE_DELAYED" then invalidateBags();return
+            elseif event=="BAG_OPEN" then queueRefresh("bags");return end
             if event=="AUCTION_HOUSE_SHOW" then auctionClosed=false end
             if event=="PLAYER_ENTERING_WORLD" then auctionClosed=true;clearAuction();invalidateBags() end
-            if event=="BAG_UPDATE_DELAYED" then invalidateBags() end
             queueRefresh()
         end)
     end
