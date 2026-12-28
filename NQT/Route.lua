@@ -7433,9 +7433,23 @@ local function draw(diagnostic)
             return
         end
     end
-    if d.path.current71542Graph and not d.dualGap and not d.blankChart and call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)~=true
-        and not ((d.replacementInk or d.displayOnly) and atomic.current(oldPaint,d,false)) then
-        -- Keep the solve across a transient chart gap, never its pixels.
+    local published,publicationReason=true,nil
+    if d.path.current71542Graph and not d.dualGap and not d.blankChart then
+        published,publicationReason=call(AT.CheckPublishedDryWalk,d.path,d.quest,d.origin)
+    end
+    if (not ordinary(published) or published~=true) and not ((d.replacementInk or d.displayOnly) and atomic.current(oldPaint,d,false)) then
+        -- A nil best map during the final version read is not permission
+        -- to publish. Revalidate only the exact committed path for display.
+        if ordinary(publicationReason) and publicationReason=="chart-gap" and oldPaint and oldPaint==atomic.committed
+            and oldPaint.snapshot and oldPaint.snapshot.path==d.path and currentPath==d.path
+            and oldPaint.atomicInk then
+            local t=oldPaint.atomicInk
+            local marker=t.markerReceipt
+            if (scopeWaypoint and t.source=="waypoint" or not scopeWaypoint and marker
+                and rawequal(t.log.GetQuestObjectives,marker.reader)
+                and call(atomic.objectiveRows,t.log,t.quest,marker.rows)==marker.rows)
+                and atomic.tryCommitted(quest) then return end
+        end
         painted,currentPath,routeStatus,arrival=nil,nil,"position",nil
         hide("published-route-receipt-failed","unproved")
         return

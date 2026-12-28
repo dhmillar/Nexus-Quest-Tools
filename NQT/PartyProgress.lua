@@ -2256,6 +2256,16 @@ do
                         objectiveCompleteMessage(qid,state,kind,total,label,i)
                     end
                 elseif previous.completed==false then
+                    -- A held, untracked row can advance solely through the
+                    -- coalesced log scan. Allow one later data publication
+                    -- to recheck credit, just as for a scoped watch wake.
+                    -- A metadata read itself must never rearm this gate.
+                    if state.metadataWoken and not requireHeld and not quiet and allow and complete==false
+                        and eq(held,true) and not state.inertProof and number(previous.observedCount)
+                        and previous.observedCount>=0 and count>previous.observedCount and count<=total
+                        and prior[qid]==state and sameProof(sessionProof) then
+                        state.metadataWoken=nil
+                    end
                     if count<total then
                         previous.retryUsed=nil
                         -- A full log update may be the only wake on an

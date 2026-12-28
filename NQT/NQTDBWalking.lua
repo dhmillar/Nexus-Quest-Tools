@@ -216,8 +216,16 @@ end
 -- Use the same outdoor micro-chart classification as the route UI.
 -- A town sub-chart does not own a different terrain graph.
 local function currentLiveZone()
-    local raw=call(C_Map and C_Map.GetBestMapForUnit,"player")
-    if not finite(raw) then return end
+    local maps=C_Map
+    local read=maps and maps.GetBestMapForUnit
+    if type(read)~="function" then return end
+    local ok,raw=pcall(read,"player")
+    if not ok then return end
+    if not finite(raw) then
+        if (not issecretvalue or not issecretvalue(raw)) and raw==nil
+            and rawequal(maps,C_Map) and rawequal(read,maps.GetBestMapForUnit) then return nil,nil,true end
+        return
+    end
     local parent=call(AT.GetOutdoorMicroRouteParent,raw)
     return finite(parent) and parent or raw,raw
 end
@@ -1409,7 +1417,10 @@ end
 local verified=setmetatable({},{__mode="k"})
 local api={version=2,minor=7,progressCallbacks=true,exactSingleGoal=true,GetFactionContext=playerSide,NavVersion=function()
     if geometryEvidenceBuild()=="71542" then
-        local map=currentLiveZone()
+        local map,_,gap=currentLiveZone()
+        -- Keep the normal unmatched version. Only the display consumer
+        -- can use a clean missing-chart receipt to reprove existing ink.
+        if gap then return "NQTDB-dry-multiworld-faction-1","chart-gap" end
         if finite(map) and map==2521 then return "NQTDB-zephras71542-strict-1" end
         if currentZone(map,0) then return "NQTDB-world0-71542-strict-1" end
         if currentZone(map,1) then return "NQTDB-world1-71542-strict-1" end

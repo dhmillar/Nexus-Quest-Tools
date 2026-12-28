@@ -4157,7 +4157,11 @@ function AT.CheckPublishedDryWalk(path,quest,from,remoteGoal,remoteWorld,readyWi
             return false
         end
     end
-    local nav=safe(api.NavVersion)
+    local nav,reason=safe(api.NavVersion)
+    if clean(reason) and reason=="chart-gap" and clean(nav) and nav=="NQTDB-dry-multiworld-faction-1"
+        and nav~=saved.nav and walkingFaction(api)==saved.faction
+        and not remoteGoal and not readyWitness and not proof and lastPublished==saved
+        and nativePinPlacementRevision==epoch then return false,"chart-gap" end
     return clean(nav) and nav==saved.nav and walkingFaction(api)==saved.faction and lastPublished==saved
         and nativePinPlacementRevision==epoch and (readyWitness==nil or safe(readyWitness)==true)
 end
