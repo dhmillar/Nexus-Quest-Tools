@@ -1,9 +1,9 @@
+## Routing
+- Recheck once when an otherwise valid identical origin point has one ordinary absent coordinate projection. Require two matching positive reads with unchanged reader and coordinates before applying the settlement hazard test.
+- Genuine hostile settlement restrictions, explicit route removal, and incomplete or restricted data handling are preserved.
+
 ## Quest objective announcements
-- Keep the already-confirmed native objective list within the same synchronous Ready check to avoid discarding valid kill or loot details if a redundant second read is empty.
-- Each objective still requires matching positive native evidence, and party audience, duplicate and permission safeguards remain unchanged.
+- Preserve a short-lived acceptance-scan hint when a previously held exact incomplete objective becomes fully complete before its actual progress event.
+- Only a later native wake with fresh matching objective, held quest, unchanged party and permissions may announce it; no new timer, polling or inferred credit.
 
-## Gatherer
-- Preserve the exact previous direct binding only to authenticate a later native removal event if the marker has already become hidden. Validate the new object token, identity, host, profession, range and permissions before displaying it.
-- No extrapolated placement, added object discovery, polling or native feed changes.
-
-Offline validation only; actual in-game marker visibility and chat delivery remain unverified.
+Offline verification only; actual in-game route rendering and chat delivery remain unverified.
