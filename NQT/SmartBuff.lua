@@ -432,25 +432,40 @@ function poison.field(t,k)
         if ok then return safe(v) end
     end
 end
-local function restrictionsClear()
+local function restrictionsClear(allowMap)
     local restricted=C_RestrictedActions
     local get=poison.field(restricted,"GetAddOnRestrictionState")
     local inactive=poison.field(poison.field(Enum,"AddOnRestrictionState"),"Inactive")
     local states=poison.field(Enum,"AddOnRestrictionType")
     if type(get)~="function" or type(inactive)~="number" then return false end
+    local map=false
     for _,key in ipairs({"Combat","Encounter","ChallengeMode","PvPMatch","Map"}) do
         local kind=poison.field(states,key)
-        if type(kind)~="number" or call(get,kind)~=inactive then return false end
+        if type(kind)~="number" then return false end
+        local value=call(get,kind)
+        if value~=inactive then
+            local active=poison.field(poison.field(Enum,"AddOnRestrictionState"),"Active")
+            if not allowMap or key~="Map" or type(active)~="number" or value~=active then return false end
+            map=true
+        end
     end
     return ordinary(C_RestrictedActions) and restricted==C_RestrictedActions
-        and poison.field(restricted,"GetAddOnRestrictionState")==get
+        and poison.field(restricted,"GetAddOnRestrictionState")==get,map
 end
 function poison.context()
-    if call(InCombatLockdown)~=false or not restrictionsClear() then return false end
+    if call(InCombatLockdown)~=false then return false end
+    local clear,map=restrictionsClear(true)
+    if not clear then return false end
     local p=C_Secrets
     local has=call(poison.field(p,"HasSecretRestrictions"))
-    return (has==false or has==true and call(poison.field(p,"ShouldAurasBeSecret"))==false)
-        and ordinary(C_Secrets) and p==C_Secrets and restrictionsClear()
+    -- Map alone never authorizes a read. Require explicit aura and cooldown
+    -- permissions, plus the per-index and per-spell checks at point of use.
+    if map and (has~=true or type(poison.field(p,"ShouldUnitAuraIndexBeSecret"))~="function"
+        or type(poison.field(p,"ShouldSpellCooldownBeSecret"))~="function"
+        or call(poison.field(p,"ShouldCooldownsBeSecret"))~=false) then return false end
+    if has~=false and (has~=true or call(poison.field(p,"ShouldAurasBeSecret"))~=false) then return false end
+    local valid,current=restrictionsClear(true)
+    return valid and current==map and ordinary(C_Secrets) and p==C_Secrets
         and call(InCombatLockdown)==false
 end
 -- Preserve the exact helpful-aura map-only proof irrespective of either
@@ -602,7 +617,7 @@ end
 function poison.spell(wanted)
     -- Forever Druid training: Cure Poison 8946, Abolish Poison 2893.
     -- Learned status and localized spell name are taken from this client.
-    for _,id in ipairs({2893,8946}) do
+    for _,id in ipairs({8946,2893}) do
         if (not wanted or wanted==id) and known(id) and call(poison.field(C_Spell,"IsSpellPassive"),id)==false then
             local name=spellName(id)
             if type(name)=="string" and #name>0 and #name<=160 and not name:find("[%c%[%];/|!]") then
@@ -647,7 +662,7 @@ function poison.plan()
     if (raid==true or raid==false) and validThornsIndex(count,raid and 40 or 4) then
         for i=1,count do units[#units+1]=(raid and "raid" or "party")..i end
     end
-    local spells={poison.spell(2893),poison.spell(8946)}
+    local spells={poison.spell(8946),poison.spell(2893)}
     local notice
     for _,unit in ipairs(units) do
         if owner~=AT.char or profile~=AT.db then return nil,nil end
@@ -1319,20 +1334,20 @@ function poison.visualProperty(f,key,obj,reader,writer,want)
     row.failed=not row.ready;row.at=call(GetTime)
     return row.ready
 end
--- Cure Poison's native original spell icon, not the generic raid poison
--- marker or the selected (possibly Abolish Poison) cleansing spell.
+-- Show the original icon of the verified action. Preview defaults to Cure Poison.
 poison.glowAtlas="ui-debuff-border-poison-noicon"
-function poison.cureIconAsset()
+function poison.cureIconAsset(id)
+    id=id or 8946
     local api=C_Spell
     if not ordinary(api) or type(api)~="table" then return end
     local texture=poison.field(api,"GetSpellTexture")
-    local _,original=call(texture,8946)
+    local _,original=call(texture,id)
     if not ordinary(C_Spell) or C_Spell~=api or poison.field(api,"GetSpellTexture")~=texture then return end
     if poison.number(original) and original>0 and original%1==0 then return original end
     local getInfo=poison.field(api,"GetSpellInfo")
-    local info=call(getInfo,8946)
+    local info=call(getInfo,id)
     if not ordinary(C_Spell) or C_Spell~=api or poison.field(api,"GetSpellInfo")~=getInfo
-        or not ordinary(info) or type(info)~="table" or poison.field(info,"spellID")~=8946 then return end
+        or not ordinary(info) or type(info)~="table" or poison.field(info,"spellID")~=id then return end
     original=poison.field(info,"originalIconID")
     if poison.number(original) and original>0 and original%1==0 then return original end
 end
@@ -1353,7 +1368,7 @@ function poison.ensureArt(f,slot)
     local row=poison.visualLease(f,"asset-"..slot,obj,slot)
     if not poison.visualDue(row) then return false end
     if slot=="icon" then
-        local asset=f.iconAsset or poison.cureIconAsset()
+        local asset=f.iconAsset or poison.cureIconAsset(f.iconSpell)
         if asset then
             local wrote=poison.visualWrite(f,obj,"SetTexture",asset)
             local actual,known=poison.visualRead(obj,"GetTexture")
@@ -1558,7 +1573,7 @@ function poison.create()
     poison.position(f);poison.draft=nil
     return f
 end
-function poison.prepare(notice)
+function poison.prepare(notice,entry)
     if not poison.enabled() or not poison.ownerPresent() or not notice and not poison.preview then
         if not poison.enabled() or not poison.ownerPresent() then poison.preview=nil end
         if poison.frame and poison.ownsVisual(poison.frame,poison.frame) then
@@ -1592,6 +1607,11 @@ function poison.prepare(notice)
             if row.ready and f.size~=size then f.size=size;poison.position(f) end
         end
     end
+    local wanted=entry and entry.id or 8946
+    if f.iconSpell~=wanted then
+        f.iconSpell=wanted;f.iconAsset=nil
+        if f.visualReceipts then f.visualReceipts["asset-icon"]=nil end
+    end
     poison.ensureLayout(f,"icon");poison.ensureLayout(f,"glow")
     poison.ensureLayout(f,"label");poison.ensureLayout(f,"status")
     poison.ensureArt(f,"icon");poison.ensureArt(f,"glow")
@@ -1605,7 +1625,7 @@ function poison.draw(notice,entry,armed)
     notice=armed and notice or nil
     poison.lastNotice=notice
     local glowing=notice~=nil
-    local f=poison.prepare(notice)
+    local f=poison.prepare(notice,entry)
     if not f then return end
     if f.glowing~=glowing then
         f.glowing=glowing
@@ -1839,7 +1859,7 @@ local function refreshDebuffAction()
     if call(InCombatLockdown)~=false then retireDebuff();return end
     local action,notice=poison.plan()
     if owner~=AT.char or profile~=AT.db or not poison.enabled() then retireDebuff();return end
-    local visual=poison.prepare(action and notice)
+    local visual=poison.prepare(action and notice,action)
     if action and visual and not poison.preview and poison.iconReady(visual) and poison.labelReady(visual,action) and not poison.clicker then
         poison.clicker=createReminderClicker(visual,true)
     end
@@ -1860,8 +1880,7 @@ refreshBuffOnly=function()
     publication.busy=nil;publication.pending=nil
     if not ok or pending then retireBuffAction() end
 end
-function AT.RefreshSmartBuff()
-    refreshBuffOnly()
+local function refreshPoisonOnly()
     if publication.busy then return end
     if poison.refreshing then poison.pending=true;return end
     poison.refreshing=true;poison.pending=nil
@@ -1870,6 +1889,19 @@ function AT.RefreshSmartBuff()
     local again=poison.pending
     poison.refreshing=nil;poison.pending=nil
     if not ready or again then retireDebuff() end
+end
+function AT.RefreshSmartBuff()
+    refreshBuffOnly()
+    refreshPoisonOnly()
+end
+local function missedPoisonAura(now)
+    -- Only repair refused first-alert timers. Do not rescan the buff plan
+    -- or rewrite its macro for a burst of rejected native callbacks.
+    if not now or call(InCombatLockdown)~=false then return end
+    local last=poison.lastMissed
+    if last and now>=last and now-last<.3 then return end
+    poison.lastMissed=now
+    refreshPoisonOnly()
 end
 function AT.PickupSmartBuffMacro()
     if call(InCombatLockdown)~=false then return false,"Leave combat before setting up Smart Buff." end
@@ -2063,7 +2095,12 @@ function AT.InitSmartBuff()
             if not queued.started then queued.started=now
             elseif now<queued.started or now-queued.started>=.6 then queued=nil end
         end
-        if (not enabled and not hunter) or queued or not (C_Timer and C_Timer.After) then return end
+        if (not enabled and not hunter) or queued then return end
+    local missed=debuff and event=="UNIT_AURA" and not poison.lastNotice
+    if not (C_Timer and C_Timer.After) then
+        if missed then missedPoisonAura(now) end
+        return
+    end
         local ticket,arming={started=now},true
         queued=ticket
         local gen=callbackGen
@@ -2073,7 +2110,10 @@ function AT.InitSmartBuff()
             if not arming then AT.RefreshSmartBuff() end
         end)
         arming=false
-        if queued==ticket and (not ok or not ordinary(result) or result==false) then queued=nil end
+        if queued==ticket and (not ok or not ordinary(result) or result==false) then
+            queued=nil
+            if missed then missedPoisonAura(now) end
+        end
     end
     AT.RefreshSmartBuff()
 end
