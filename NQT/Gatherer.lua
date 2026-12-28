@@ -1692,7 +1692,8 @@ local function current(r,full)
     local yes,a,screenOnly=host(r.plate)
     if not yes or screenOnly~=r.screenOnly or a==0 and (r.combat or not r.direct or r.alias~=SOFT or read(UnitIsInInteractRange,r.alias)~=true) then return false end
     if screenOnly then
-        local unit=r.nativeToken or not r.direct and r.unit
+        local unit=r.nativeToken or r.eventToken or not r.direct and r.unit
+        if r.eventToken and (world.unitsOverflow or r.unitEpoch~=world.unitEpoch or not world.units[r.eventToken]) then return false end
         if r.alias~=SOFT or not unit or not r.guid or not r.screen or r.coldAlias
             or not r.direct and r.unit~=unit or not pendingReadable(unit)
             or read(UnitIsGameObject,unit)~=true or read(UnitGUID,unit)~=r.guid
@@ -1726,14 +1727,38 @@ local function current(r,full)
 end
 local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias,addHint)
     local retired=world.retired
-    if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then return end
     local combat=read(InCombatLockdown);if type(combat)~="boolean" then return end
     local yes,a,screenOnly=host(p)
     if not yes or a==0 and (combat or not direct or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
     local token,tokenOK=nativeTokenOf(p)
     if not tokenOK or not exactToken(api,get,p,alias,g,token) or not nativeCenter(p,combat or screenOnly) then return end
     local r={api=api,get=get,alias=alias,unit=u,plate=p,addHint=addHint,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias,screenOnly=screenOnly,screen=screenOnly}
-    if current(r,true) then return r end
+    -- A public direct soft mapping can precede the plate mixin's GetUnit.
+    -- Only join a single current ADD for that exact host. No plate mutation.
+    if screenOnly and direct and not token and alias==SOFT and g and not world.unitsOverflow then
+        local epoch=world.unitEpoch
+        for candidate,hint in pairs(world.units) do
+            if (hint==true or hint=="" or hint==g) and inquiry(api,get,candidate)==p then
+                if r.eventToken then return end
+                r.eventToken=candidate
+            end
+        end
+        if epoch~=world.unitEpoch then return end
+    end
+    if not current(r,true) then return end
+    if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then
+        -- REMOVED stays authoritative unless a fresh ADD for this token
+        -- matured after the event. Require current, independent evidence.
+        local t=retired.token
+        local hint=world.units[t]
+        if not g or alias~=SOFT or not (hint=="" or hint==g) or world.unitsOverflow
+            or (token or r.eventToken or not direct and u)~=t or not pendingReadable(t)
+            or read(UnitIsGameObject,t)~=true or read(UnitGUID,t)~=g
+            or read(UnitIsUnit,SOFT,t)~=true or inquiry(api,get,t)~=p
+            or world.retired~=retired or r.unitEpoch~=world.unitEpoch or r.serial~=world.serial then return end
+        world.retired=nil
+    end
+    return r
 end
 local function resolve()
     local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
@@ -1754,8 +1779,6 @@ local function resolve()
     if not pOK then return nil,"native-host-unreadable" end
     if p then
         if coldAlias then return nil,"native-alias-object-pending" end
-        local retired=world.retired
-        if retired and retired.plate==p and (retired.guid==nil or g==retired.guid) then return nil,"native-host-retired" end
         local r=newReceipt(api,get,alias,alias,p,g,name,true)
         if r then if alias==SOFT then world.direct={guid=g,focusEpoch=world.focusEpoch,direct=true} end;return r end
         return nil,"native-host-unavailable"
@@ -2175,7 +2198,7 @@ function AT.InitGatherer()
                 -- native mutation and no guessed new identity.
                 forgetUnit(unit)
                 local r=world.receipt
-                if r and (r.unit==unit or r.nativeToken==unit) then
+                if r and (r.unit==unit or r.nativeToken==unit or r.eventToken==unit) then
                     if objectOK and object==false then world.retired={plate=r.plate,token=unit,guid=r.guid} end
                     world.serial=world.serial+1;hide()
                 elseif objectOK and object==false and world.waiting<16 then
@@ -2191,7 +2214,7 @@ function AT.InitGatherer()
             forgetUnit(unit)
             local r=world.receipt
             if r then
-                local exact=r.unit==unit or r.nativeToken==unit
+                local exact=r.unit==unit or r.nativeToken==unit or r.eventToken==unit
                 if not exact and r.nativeToken==nil then
                     local removed,ok=inquiry(r.api,r.get,unit)
                     exact=ok and removed==r.plate
