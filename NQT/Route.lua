@@ -2048,6 +2048,17 @@ local function anchorStroke(region,x,y,u,v)
     region.nqtPixelEpoch=ink.pixelEpoch
 end
 
+-- A successful Lua call alone does not confirm that new ink is shown.
+-- Confirm local visibility only on hidden -> shown, never on anchor moves.
+function watchedSwitch.ink.present(region)
+    region:Show()
+    local shown=region:IsShown()
+    if not ordinary(shown) or shown~=true then
+        local plan=watchedSwitch.ink.plan
+        if not plan then error("minimap stroke presentation refused") end
+        plan.refused=plan.batch
+    end
+end
 local function place(line,x,y,u,v,gx,gy,gu,gv)
     if line.atomicInk then
         line.x,line.y,line.u,line.v,line.gx,line.gy,line.gu,line.gv=x,y,u,v,gx,gy,gu,gv
@@ -2061,10 +2072,10 @@ local function place(line,x,y,u,v,gx,gy,gu,gv)
         else anchorStroke(glow,x,y,u,v) end
     end
     if glow.nqtShown~=lit then
-        if lit then glow:Show() else glow:Hide() end
+        if lit then watchedSwitch.ink.present(glow) else glow:Hide() end
         glow.nqtShown=lit
     end
-    if not line.nqtShown then line:Show();line.nqtShown=true end
+    if not line.nqtShown then watchedSwitch.ink.present(line);line.nqtShown=true end
 end
 
 local function createStroke()
@@ -2225,6 +2236,7 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
     local ink=watchedSwitch.ink
     local plan=ink.plan
     if not plan then return true end
+    plan.refused=nil
     if not finite(count) or count<=0 or count>minimapScanBudget*2+2 then ink.abort();return false end
     -- Delay replacement bookkeeping until a slot really differs.
     -- An exact repeat still requires current source, owner and host.
@@ -2260,7 +2272,7 @@ function watchedSwitch.ink.commit(count,valid,repeatDry)
     end
     -- A Show failure cannot retire the previous frame. Do this before
     -- hiding any obsolete stroke, even if the frame is already shown.
-    if type(valid)~="function" or call(valid)~=true then return false end
+    if plan.refused==plan.batch or type(valid)~="function" or call(valid)~=true then return false end
     -- No replacement was staged. The fresh full validation above
     -- already proved this very same dry path and shown host after
     -- projection. Avoid a no-op Show and its post-mutation work.
@@ -5377,6 +5389,10 @@ function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
         if ok then done,committed=pcall(ink.commit,count,valid) end
         if not done or not committed then
             if ink.retiring or not ink.abort() or not valid() then return false end
+            -- Route ownership alone cannot certify old pixels after a move or turn.
+            local origin=p.minimapOrigin or p.minimapData and p.minimapData.origin
+            if not origin or origin.map~=d.origin.map or origin.x~=d.origin.x or origin.y~=d.origin.y
+                or not heldMinimapProjectionMatches(p,true) then return false end
         else
             p.committedDryState={x=d.origin.x,y=d.origin.y,segment=segment,fraction=fraction,
                 W=W,H=H,R=R,shape=shape,rotating=rotating,facing=facing}
@@ -5390,6 +5406,14 @@ function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
     clearTurnCue()
     watchedSwitch.frozenInk=true
     mapRoute,travelDetail,routeStatus=nil,nil,p.status
+    -- A proved dry chart gap is display-only. Forward the committed trim
+    -- for this draw alone, without publishing a target or distance.
+    local state=p.committedDryState
+    if d.blankChart and ownerOnly and t.source=="nearby" and state
+        and state.x==d.origin.x and state.y==d.origin.y and state.segment==segment and state.fraction==fraction
+        and WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
+        return true,{quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=valid}
+    end
     return true
 end
 
@@ -6649,7 +6673,9 @@ local function draw(diagnostic)
             local ok,raw=pcall(t.best,"player")
             if ok and ordinary(raw) and raw==nil then call(AT.GetAutomaticChartGapRouteOwner) end
         end
-        if watchedSwitch.ink.layeredOwnerGap(p,old) or watchedSwitch.ink.dryCommittedPaint(p,old,false,true) then return end
+        if watchedSwitch.ink.layeredOwnerGap(p,old) then return end
+        local held,visual=watchedSwitch.ink.dryCommittedPaint(p,old,false,true)
+        if held then return nil,nil,nil,nil,visual end
     end
     if navOK and quest==nil and origin==nil and oldPaint and oldPaint.atomicInk
         and (oldSource=="nearby" or oldSource=="watched")
@@ -7162,7 +7188,16 @@ local function draw(diagnostic)
         atomic.abort()
         -- World-map progress continues; retain the last minimap geometry
         -- only briefly when rotation data, not the whole path, drops out.
-        if not minimapAt and not atomic.tryCommitted(quest) then hide("no-minimap-projection","unproved") end
+        if not minimapAt and not atomic.tryCommitted(quest) then
+            -- A fresh camera sample is required. Keep the previous cadence for
+            -- one beat only, without carrying over geometry or plan authority.
+            if painted and oldPaint and oldPaint.minimapAt and oldPaint.snapshot
+                and oldPaint.snapshot.path==d.path and oldPaint.snapshot.quest==quest
+                and oldPaint.map==d.origin.map and not minimapScale then
+                painted.recheckProjection=true
+            end
+            hide("no-minimap-projection","unproved")
+        end
         return
     end
     if atomic.plan then
@@ -7367,7 +7402,7 @@ function padOpenWake.refreshBody(periodic,diagnostic)
     lastRefreshAt=call(GetTime)
     local perf=call(AT.PerfBegin)
     distanceSource,drawFailure,watchedSwitch.travelCardDraw,watchedSwitch.frozenInk=nil,nil,nil,nil
-    local ok,err,blockedOwner,blockedEpoch,blockedPin = pcall(draw,diagnostic)
+    local ok,err,blockedOwner,blockedEpoch,blockedPin,gapVisual = pcall(draw,diagnostic)
     if padOpenWake.finishRetiredNativeRefresh(nativeEpoch,perf) then return end
     local cardDraw=ok and watchedSwitch.travelCardDraw
     watchedSwitch.travelCardDraw=nil
@@ -7421,6 +7456,8 @@ function padOpenWake.refreshBody(periodic,diagnostic)
     end
     if AT.RenderWorldQuestRoute then
         local visual=mapRoute
+        if not visual and ok and not headingBlocked and watchedSwitch.frozenInk and gapVisual
+            and routeStatus=="routed" and gapVisual.quest==statusQuest then visual=gapVisual end
         local proof=mapRoute and mapRoute.worldRetread
         if proof and routeStatus=="routed" and call(worldRetreadPaint,mapRoute,proof)==true then
             visual={path=mapRoute.path,selected=mapRoute.selected,quest=mapRoute.quest,
@@ -7814,6 +7851,7 @@ local function routeDelay()
     -- Lightweight positive taxi-state/landing check; the full walking
     -- renderer is not needed on every in-flight tick.
     if padOpenWake.taxiIdle then return .5 end
+    if painted and painted.recheckProjection then return minimapPeriod end
     -- Detached prior display is never a current fast-trim receipt.
     -- Keep the same normal pending-solve cadence as a hidden old route.
     if painted and painted.detourHold then return refreshPeriod end
@@ -8261,6 +8299,7 @@ function padOpenWake.chartHookChanged(map)
 end
 
 local function pulseRoute()
+    if painted then painted.recheckProjection=nil end
     if padOpenWake.taxiIdleCurrent() then return end
     -- A native selection event may have a proved replacement queued for
     -- this same frame. Let the ordinary poll use that receipt before it
