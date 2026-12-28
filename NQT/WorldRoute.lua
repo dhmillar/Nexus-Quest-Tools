@@ -713,6 +713,41 @@ function stockChartInk.movable(f,host)
         and call(f.IsVisible,f)==true and finite(alpha) and alpha>0
 end
 
+-- Zoom changes stroke weight, not the certified centerline. Keep the
+-- visible pair and confirm its new native width before caching the scale.
+-- Only called on a changed scale, after the normal handoff checks.
+function stockChartInk.zoom(pool,used,scale)
+    if pool.sizing then return true end
+    local tick,host=pool.paintTick,overlay
+    local function current()
+        return pool==lines and pool.paintTick==tick and not pool.revoked and host==overlay
+    end
+    local function weight(r,wanted)
+        if not current() or not stockChartInk.movable(r,host) then return false end
+        local old=call(r.GetThickness,r)
+        if not finite(old) or old<=0 or not current() then return false end
+        if math.abs(old-wanted)<.00001 then return true end
+        local ok,result=pcall(r.SetThickness,r,wanted)
+        if not current() or not stockChartInk.movable(r,host) then return false end
+        local actual=call(r.GetThickness,r)
+        if finite(actual) and actual<=0 and current() then pcall(r.SetThickness,r,old) end
+        return ok and clean(result) and result~=false and finite(actual) and actual>0 and math.abs(actual-wanted)<.00001
+    end
+    for i=1,used do
+        local r=pool[i]
+        if r.nqtScale~=scale then
+            r.nqtScale=nil -- a partial resize must retry even if the zoom reverses
+            pool.sizing=true
+            local ran,ok=pcall(weight,r,1.65/scale)
+            if ran and ok then ran,ok=pcall(weight,r.autoTrackGlow,4/scale) end
+            pool.sizing=nil
+            if not current() or pool[i]~=r then return false end
+            r.nqtScale=ran and ok and scale or nil
+        end
+    end
+    return current()
+end
+
 local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
     local x,y,u,v=clip(ax,ay,bx,by,bounds)
     if not x or (controller and x==u and y==v)
@@ -748,11 +783,16 @@ local function line(i,w,h,ax,ay,bx,by,turnIn,artScale,waypoint,bounds,path)
             stockChartInk.guardBody(path)
             -- The accepted world path is stationary. Defer movement of
             -- its leading point until all chart and owner checks pass.
-            if i==1 and (lines.walkPath==path or lines.continues==path) and lines.canvasHost==canvas and lines.chartW==w and lines.chartH==h
-                and region.nqtStyle==style and region.nqtScale==artScale and region.nqtEndX==c and region.nqtEndY==d
+            if (i==1 or region.nqtX==a and region.nqtY==b and region.nqtScale~=artScale)
+                and (lines.walkPath==path or lines.continues==path) and lines.canvasHost==canvas and lines.chartW==w and lines.chartH==h
+                and region.nqtStyle==style and region.nqtEndX==c and region.nqtEndY==d
+                and (region.nqtScale==artScale or lines.zoomChart)
                 and (a~=c or b~=d) and lines.visibleHost and not lines.sliding
-                and stockChartInk.movable(region,overlay) and stockChartInk.movable(region.autoTrackGlow,overlay) then
-                lines.leading,lines.leadX,lines.leadY=region,a,b
+                and stockChartInk.movable(region,overlay) and stockChartInk.movable(region.autoTrackGlow,overlay)
+                and (region.nqtScale==artScale or type(region.GetThickness)=="function"
+                    and type(region.autoTrackGlow.GetThickness)=="function") then
+                if region.nqtScale~=artScale then lines.zoomPending=true end
+                if i==1 and (a~=region.nqtX or b~=region.nqtY) then lines.leading,lines.leadX,lines.leadY=region,a,b end
                 return true
             end
             local spare=math.max(i+1,lines.spare)
@@ -4740,6 +4780,10 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         and lines.chart==id and lines.mapHost==map and lines.canvasHost==canvas
         and lines.chartW==w and lines.chartH==h and snapshot.path or nil
     lines.visibleHost=call(overlay.IsVisible,overlay)==true
+    lines.paintTick=(lines.paintTick or 0)+1
+    lines.zoomPending=nil
+    lines.zoomChart=walk and lines.chart==id and lines.mapHost==map and not changedSurface
+        and not (pad or m or ownCanvas) and snapshot.path.current71542Graph==true
     lines.revoked,lines.revealed,lines.guard=nil,nil,nil
     lines.leading=nil
     local clippedStrokes
@@ -5570,7 +5614,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     else
         stockChartInk.paint=nil
     end
-    if walk and (lines.revealed or lines.leading) then
+    if walk and (lines.revealed or lines.leading or lines.zoomPending) then
         if directStockPin then
             local p,o,raw=call(AT.GetSelectedUserWaypoint)
             if not (clean(o) and o==nil and finite(raw) and raw==directStockPin.map
@@ -5617,6 +5661,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         end
         pool.leading=nil
     end
+    if lines.zoomPending and not stockChartInk.zoom(lines,used,artScale) then return end
     lines.walkPath=walk and snapshot.path or nil
     lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h

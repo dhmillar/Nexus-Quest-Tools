@@ -1594,6 +1594,27 @@ do
         return number(now) and number(proof.at) and now>=proof.at and now-proof.at<=maxAge
             and rawequal(proof.settings,AT.db) and rawequal(proof.character,AT.char)
     end
+    -- Under pressure only the last pending objective slot changes.
+    -- Keep one count and one short example per quest, so removal or a
+    -- new acceptance can revoke just that quest before the send.
+    local function burstMessage(entry)
+        local ids,total={},0
+        for qid,part in pairs(entry.parts) do
+            ids[#ids+1]=qid
+            total=total+part.count
+        end
+        if total==0 then return end
+        table.sort(ids)
+        local text=entry.mark.." "..total..(total==1 and " objective complete" or " objectives complete")
+        for i,qid in ipairs(ids) do
+            local part=entry.parts[qid]
+            local label=#ids<=3 and (": "..part.label) or ""
+            local nextText=text..(i==1 and " - " or "; ").."["..part.title.."] x"..part.count..label
+            if #nextText>220 then return text.." + "..(#ids-i+1).." more quests" end
+            text=nextText
+        end
+        return text
+    end
     local function sendNext()
         if not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
         if announcementExpired(sendPending) then sendPending=nil end
@@ -1647,7 +1668,10 @@ do
         if finalSend~=send or finalChannel~=channel then pause();return end
         if rosterIdentity()~=rosterKey then reset();return end
         if not outgoingOpen() then pause();return end
-        if queue[1]~=entry or not message then return end
+        -- Format after all potentially reentrant native permission reads.
+        if queue[1]~=entry then return end
+        if entry.parts then message=burstMessage(entry) end
+        if not message then return end
         if not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
         table.remove(queue,1)
         diagnostic.attempts=diagnostic.attempts+1;diagnostic.lastChannel=channel;diagnostic.flow="native call attempted"
@@ -1677,11 +1701,17 @@ do
     end
     -- A rate-limited message belongs to one acceptance of one quest.
     -- Keep the current send window and the order of all other quests.
-    local function retireQuest(qid)
+    local function retireQuest(qid,rowsOnly)
         clearObjectiveRetry(qid)
         for i=#queue,1,-1 do
             local entry=queue[i]
-            if entry.qid==qid then
+            if entry.parts then
+                if entry.parts[qid] then
+                    entry.parts[qid]=nil
+                    entry.partCount=entry.partCount-1
+                end
+                if not next(entry.parts) then table.remove(queue,i) end
+            elseif entry.qid==qid and not (rowsOnly and entry.whole) then
                 table.remove(queue,i)
                 -- Removal can precede a real turn-in. The unsent ready
                 -- notice must not suppress that subsequent event.
@@ -1723,8 +1753,8 @@ do
             diagnostic.whole=diagnostic.whole+1;diagnostic.flow="queued"
         end
     end
-    local function announceCompletion(qid,state,detail,whole)
-        queue[#queue+1]={qid=qid,whole=whole,message=completionMessage(qid,state,detail)}
+    local function announceCompletion(qid,state,detail,whole,example)
+        queue[#queue+1]={qid=qid,whole=whole,message=completionMessage(qid,state,detail),example=example}
         if whole then diagnostic.whole=diagnostic.whole+1 else diagnostic.objectives=diagnostic.objectives+1 end
         diagnostic.flow="queued"
     end
@@ -1747,10 +1777,38 @@ do
             or field(row,"questID")==qid and (eq(state,false) or eq(state,0)) then return false end
     end
     local function objectiveCompleteMessage(qid,state,kind,total,label)
-        if #queue>=12 then return end
         if not label then return end
+        if #queue>=12 then
+            for i=#queue,1,-1 do
+                local entry=queue[i]
+                if not entry.whole then
+                    if not entry.parts then
+                        local old=prior[entry.qid]
+                        entry.mark=entry.message:match("^{rt%d}") or "{rt8}"
+                        entry.parts={[entry.qid]={count=1,title=clip(old and old.title or ("Quest #"..entry.qid),29),
+                            label=clip(entry.example,29)}}
+                        entry.partCount=1
+                        entry.qid,entry.message,entry.example=nil,nil,nil
+                    end
+                    local part=entry.parts[qid]
+                    if not part then
+                        -- Match the 512-entry active log scan ceiling even under malformed event floods.
+                        if entry.partCount>=512 then return end
+                        entry.partCount=entry.partCount+1
+                        part={count=0,title=clip(state.title or ("Quest #"..qid),29),label=clip(label,29)}
+                        entry.parts[qid]=part
+                    end
+                    part.count=part.count+1
+                    diagnostic.objectives=diagnostic.objectives+1;diagnostic.flow="queued"
+                    return
+                end
+            end
+            -- A queue consisting solely of independent Ready/paid notices
+            -- has no objective slot yet. Never replace a turn-in receipt.
+        end
+        local example=label
         label=clip(label,120)..(total>0 and (": "..total.."/"..total) or "")
-        announceCompletion(qid,state,clip(label,138).." (complete)")
+        announceCompletion(qid,state,clip(label,138).." (complete)",nil,example)
     end
     -- Ready and objective credit can arrive in the same scan. Include
     -- every proven last-row transition, folding Ready into the last notice.
@@ -2220,6 +2278,10 @@ do
                 if eq(held,true) then
                     if observe(qid,allow)==false then return end
                 elseif not departed[qid] then
+                    -- A full log publication may precede QUEST_REMOVED.
+                    -- Withdraw this quest's pending rows only on an explicit
+                    -- negative held result. Preserve independent paid/Ready.
+                    if eq(held,false) then retireQuest(qid,true) end
                     if eq(held,false) or type(rosterKey)~="string" or rosterIdentity()~=rosterKey then prior[qid]=nil end
                 end
             end
