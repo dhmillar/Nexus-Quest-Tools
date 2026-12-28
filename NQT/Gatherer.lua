@@ -1893,7 +1893,15 @@ local function resolve()
     if not pOK then return nil,"native-host-unreadable" end
     if p and not coldAlias then
         local r=newReceipt(api,get,alias,alias,p,g,name,true)
-        if r then if alias==SOFT then world.direct={guid=g,focusEpoch=world.focusEpoch,direct=true} end;return r end
+        if r then
+            if alias==SOFT then
+                -- The marker can disappear before REMOVED. Keep only the
+                -- binding needed to recognize that removal, never draw from it.
+                world.direct={guid=g,focusEpoch=world.focusEpoch,direct=true,
+                    token=r.nativeToken,plate=p,api=api,reader=get}
+            end
+            return r
+        end
         return nil,"native-host-unavailable"
     end
     -- Lueur's event-token fallback, but only for the positively same soft
@@ -2460,6 +2468,19 @@ function AT.InitGatherer()
             end
         elseif event=="NAME_PLATE_UNIT_REMOVED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
             if world.retired and world.retired.rebound==unit then world.retired.rebound=nil end
+            local prior=world.direct
+            if not world.receipt and not world.retired and prior and prior.direct
+                and prior.guid and prior.token and world.units[prior.token]
+                and prior.focusEpoch==world.focusEpoch and rawequal(prior.api,C_NamePlate)
+                and rawequal(prior.reader,skillField(prior.api,"GetNamePlateForUnit"))
+                and type(canaccessvalue)=="function" then
+                local ok,removed=pcall(function()
+                    return canaccessvalue(unit) and unit==prior.token
+                end)
+                if ok and removed and world.direct==prior and not world.receipt and not world.retired then
+                    world.retired={plate=prior.plate,token=prior.token,guid=prior.guid,directLease=prior}
+                end
+            end
             forgetUnit(unit)
             local r=world.receipt
             if r then

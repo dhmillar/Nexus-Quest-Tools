@@ -1878,9 +1878,12 @@ do
         entry.index,entry.credit=lastIndex,last
         return entry
     end
-    local function announceFinal(qid,state,held)
-        local ok,rows
-        if eq(held,true) and next(state.rows) then ok,rows=pcall(Q.GetQuestObjectives,qid) end
+    local function announceFinal(qid,state,held,confirmedRows)
+        -- A deferred Ready check may already have proved the last row.
+        -- Use that same synchronous list for detail, never a cached event
+        -- payload or a second potentially empty native read.
+        local ok,rows=confirmedRows~=nil,confirmedRows
+        if not ok and eq(held,true) and next(state.rows) then ok,rows=pcall(Q.GetQuestObjectives,qid) end
         if not ok then rows=nil end
         if prior[qid]~=state or departed[qid] or not active then return end
         local last,lastIndex
@@ -1995,6 +1998,7 @@ do
                     if not fullWitness then ticket.wholeRows=nil end
                 end
                 for _,slot in pairs(ticket.slots) do if not slot.early then fullWitness=true;break end end
+                local confirmedRows
                 if not fullWitness then
                     local list=readRows()
                     if not list then return end
@@ -2008,11 +2012,12 @@ do
                             and count>=slot.row.total then matched=true;break end
                     end
                     if not matched or not current() then finish();return end
+                    confirmedRows=list
                 end
                 local newComplete=state.readyKnown==false
                 state.completed,state.readyKnown=true,true
                 finish()
-                if newComplete then announceFinal(qid,state,true);sendNext() end
+                if newComplete then announceFinal(qid,state,true,confirmedRows);sendNext() end
                 return
             end
             local list=readRows()
