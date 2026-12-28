@@ -2284,7 +2284,21 @@ function AT.RefreshGatherer(reset)
         cursorIDAttempts,cursorIDRetryAt=0,0;probeRetryAt=nil
     end
     hide()
-    if not enabled() then world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil;syncUpdate(false,reset==true);restore();return end
+    if not enabled() then
+        -- Toggling the option does not replay native ADD. Keep only bounded
+        -- tokens from positive object events, never a host, GUID or permission.
+        -- Reuse the world-entry proof on enable. REMOVED and LEAVING_WORLD
+        -- still retire these hints while the update script is stopped.
+        for token,hint in pairs(world.units) do
+            if not world.unitsOverflow and (hint==true or hint==arrivalHint) then
+                world.units[token]=arrivalHint
+            else
+                forgetUnit(token)
+            end
+        end
+        world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
+        syncUpdate(false,reset==true);restore();return
+    end
     syncUpdate(true,reset==true)
     if lueurConflict() then
         -- Use only the native host already exposed. No foreign effect
