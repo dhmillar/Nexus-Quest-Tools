@@ -4203,6 +4203,26 @@ function stockChartInk.layeredChild(map,id,snapshot)
     end
     return {host=host,project=projectPoint,current=current,localOnly=true,layered=true}
 end
+-- A scroll-child resize can temporarily leave one dimension cold even
+-- while its actual, scaled canvas rectangle is still fully available.
+-- Never substitute the previous size, a guessed chart or a different host.
+function stockChartInk.dimensions(host,path,id,map)
+    local a,w=pcall(host.GetWidth,host)
+    local b,h=pcall(host.GetHeight,host)
+    if not (a and b and clean(w) and clean(h)) then return end
+    if finite(w) and w>0 and finite(h) and h>0 then return w,h end
+    if not (path and path.current71542Graph and path==lines.walkPath and host==canvas
+        and host==lines.canvasHost and id==lines.chart and map==lines.mapHost
+        and (w==nil or finite(w) and w>=0) and (h==nil or finite(h) and h>=0)
+        and permitsMeasurement(host,"IsAnchoringSecret",false) and call(host.IsVisible,host)==true
+        and call(map.GetCanvas,map)==host and map.ScrollContainer and measurable(map.ScrollContainer)
+        and type(map.ScrollContainer.GetRect)=="function") then return end
+    local x,y,r,s=call(host.GetRect,host)
+    if finite(x) and finite(y) and finite(r) and finite(s) and r>0 and s>0
+        and (not w or w==0 or w==r) and (not h or h==0 or h==s)
+        and r==lines.chartW and s==lines.chartH then return r,s end
+end
+
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     stockTravelLegend=nil
     stockChartInk.quest=nil
@@ -4532,7 +4552,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     local parent=pad and pad.host or m and m.view or ownCanvas or (map and call(map.GetCanvas,map))
     local sizeHost=m and m.canvas or parent
     if not measurable(parent) or not measurable(sizeHost) then suspendWorldProjection("world-map canvas unavailable");return end
-    local w,h=call(sizeHost.GetWidth,sizeHost),call(sizeHost.GetHeight,sizeHost)
+    local w,h=stockChartInk.dimensions(sizeHost,walk and not (pad or m or ownCanvas) and snapshot.path,id,map)
     if not finite(w) or not finite(h) or w<1 or h<1 then suspendWorldProjection("world-map dimensions unavailable");return end
     local changedSurface=parent~=canvas
     if not setup(parent) then AT.HideWorldQuestRoute();return end

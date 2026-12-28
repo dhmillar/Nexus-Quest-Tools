@@ -5133,7 +5133,7 @@ function watchedSwitch.ink.blankChartData(p,quest,ownerOnly,committed)
     local rotating=rotateEnabled()
     if not ordinary(rotating) or type(rotating)~="boolean" then return end
     local facing=0
-    if rotating then facing=call(GetPlayerFacing) end
+    if rotating and not committed then facing=call(GetPlayerFacing) end
     if not finite(facing) then return end
     return {quest=quest,path=path,selected=old.selected,origin={map=p.map,x=u,y=v},w=width,h=height,
         cosine=math.cos(facing),sine=math.sin(facing),rotating=rotating,minimapProjection=true,
@@ -5251,16 +5251,24 @@ function watchedSwitch.ink.readCommittedCamera(t)
             and rawequal(Minimap.GetHeight,t.headingHeight) and rawequal(C_Minimap and C_Minimap.GetViewRadius,t.headingRadius)
             and rawequal(C_CVar and C_CVar.GetCVarBool or GetCVarBool,t.rotationGetter)
             and rawequal(C_Minimap and C_Minimap.IsRotateMinimapIgnored,t.rotationIgnored)) then return end
-        local w,h=call(t.headingWidth,t.host),call(t.headingHeight,t.host)
-        local yards=call(t.headingRadius)
+        local a,w=pcall(t.headingWidth,t.host)
+        local b,h=pcall(t.headingHeight,t.host)
+        local c,yards=pcall(t.headingRadius)
         local shape=GetMinimapShape==nil and "ROUND" or call(GetMinimapShape)
         local rotating,uncertain=rotateEnabled()
-        if not (finite(w) and finite(h) and math.min(w,h)>=42 and finite(yards) and yards>0
+        if not (a and b and c and ordinary(w) and ordinary(h) and ordinary(yards)
+            and (w==nil or finite(w) and w>=0) and (h==nil or finite(h) and h>=0)
+            and (yards==nil or finite(yards) and yards>0)
             and ordinary(shape) and type(shape)=="string" and (shape=="ROUND" or shape=="SQUARE" or masks[shape])
             and ordinary(rotating) and type(rotating)=="boolean" and not uncertain) then return end
-        local facing=0
-        if rotating then facing=call(t.facing) end
-        if not finite(facing) then return end
+        local ok,facing=true,0
+        if rotating then ok,facing=pcall(t.facing) end
+        if not ok or not ordinary(facing) or facing~=nil and not finite(facing) then return end
+        if not w or not h or w==0 or h==0 or not yards or not facing then
+            -- No transform is licensed. Preserve only already committed artwork.
+            return w or 0,h,yards,shape,rotating,facing,nil,nil,nil,nil,true
+        end
+        if math.min(w,h)<42 then return end
         local radius=math.min(w,h)*.5
         local scale=radius/yards
         local mask=masks[shape]
@@ -5298,8 +5306,9 @@ function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly)
     -- terrain path: project the old remaining geometry into a complete
     -- fresh camera receipt before atomically replacing its pixels.
     local function camera() return ink.readCommittedCamera(t) end
-    local W,H,R,shape,rotating,facing,scale,xlim,ylim,mask=camera()
+    local W,H,R,shape,rotating,facing,scale,xlim,ylim,mask,gap=camera()
     local function cameraCurrent()
+        if gap then return true end
         local a,b,c,d,e,f=camera()
         return a==W and b==H and c==R and d==shape and e==rotating and f==facing
     end
@@ -5307,14 +5316,20 @@ function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly)
     if not (finite(W) and origin and origin.map==p.map and frac(origin.x,origin.y) and finite(seg) and finite(fraction)
         and scope() and cameraCurrent()) then return false end
     if checkOnly then return true end
-    local function current(commit)
+    local function geometryCurrent(commit)
         if not scope() then return false end
         local a,b,c=call(t.layeredNearbyGap,commit,seg,fraction)
         return a and a.map==origin.map and a.x==origin.x and a.y==origin.y and b==seg and c==fraction
-            and ink.committed==p and cameraCurrent()
+            and ink.committed==p and scope()
+    end
+    local function current(commit)
+        return geometryCurrent(commit) and cameraCurrent()
     end
     local last=p.layeredOwnerGapState
-    if not (last and last.x==origin.x and last.y==origin.y and last.seg==seg and last.fraction==fraction
+    if gap then
+        if not current(true) then return false end
+        p.layeredOwnerGapState=nil
+    elseif not (last and last.x==origin.x and last.y==origin.y and last.seg==seg and last.fraction==fraction
         and last.W==W and last.H==H and last.R==R and last.shape==shape
         and last.rotating==rotating and last.facing==facing) then
         local w,h=routeMapSize(p.map)
@@ -5343,10 +5358,8 @@ function watchedSwitch.ink.layeredOwnerGap(p,quest,checkOnly)
     clearTurnCue()
     watchedSwitch.frozenInk=true
     mapRoute,travelDetail,routeStatus=nil,nil,p.status
-    local state=p.layeredOwnerGapState
-    if state and state.x==origin.x and state.y==origin.y and state.seg==seg and state.fraction==fraction
-        and WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
-        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=seg,fraction=fraction,metricWitness=current}
+    if WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
+        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=seg,fraction=fraction,metricWitness=geometryCurrent}
     end
     return true
 end
@@ -5412,14 +5425,22 @@ function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
         and not (scopeGuide or scopeTurnIn or exteriorWake)) then return false end
     local d=ink.blankChartData(p,quest,ownerOnly,true)
     if not d then return false end
-    local W,H,R,shape,rotating,facing,scale,xlim,ylim,mask=ink.readCommittedCamera(t)
+    local W,H,R,shape,rotating,facing,scale,xlim,ylim,mask,gap=ink.readCommittedCamera(t)
     if not finite(W) then return false end
-    d.cosine,d.sine,d.rotating=math.cos(facing),math.sin(facing),rotating
+    -- Nearest-segment distance is invariant under rotation. Use chart axes
+    -- only for progress math during a camera gap. Never draw with this basis.
+    d.cosine,d.sine,d.rotating=gap and 1 or math.cos(facing),gap and 0 or math.sin(facing),rotating
+    -- World projection uses the proven player/owner/path, never the
+    -- minimap camera. A rotation between surfaces isn't a floor conflict.
+    local function geometryCurrent()
+        return ink.current(p,d,false) and ink.committed==p and p.atomicInk==t
+            and scopeQuest==quest and selectionSource==t.source
+    end
     local function valid()
-        if not ink.current(p,d,false) then return false end
+        if not geometryCurrent() then return false end
+        if gap then return true end
         local w,h,r,m,rot,a=ink.readCommittedCamera(t)
-        return ink.committed==p and p.atomicInk==t and scopeQuest==quest and selectionSource==t.source
-            and w==W and h==H and r==R and m==shape and rot==rotating and a==facing
+        return w==W and h==H and r==R and m==shape and rot==rotating and a==facing
     end
     if not valid() then return false end
     if checkOnly then return true end
@@ -5441,7 +5462,9 @@ function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
     end
     if not best or best>3.5^2 then return false end
     local last=p.committedDryState
-    if not (last and last.x==d.origin.x and last.y==d.origin.y and last.segment==segment and last.fraction==fraction
+    if gap then
+        p.committedDryState=nil
+    elseif not (last and last.x==d.origin.x and last.y==d.origin.y and last.segment==segment and last.fraction==fraction
         and last.W==W and last.H==H and last.R==R and last.shape==shape
         and last.rotating==rotating and last.facing==facing) then
         ink.begin()
@@ -5451,10 +5474,9 @@ function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
         if ok then done,committed=pcall(ink.commit,count,valid) end
         if not done or not committed then
             if ink.retiring or not ink.abort() or not valid() then return false end
-            -- Route ownership alone cannot certify old pixels after a move or turn.
-            local origin=p.minimapOrigin or p.minimapData and p.minimapData.origin
-            if not origin or origin.map~=d.origin.map or origin.x~=d.origin.x or origin.y~=d.origin.y
-                or not heldMinimapProjectionMatches(p,true) then return false end
+            -- The old bank is intact. Only the world view gets the fresh trim
+            -- until a complete minimap replacement can be committed.
+            p.committedDryState=nil
         else
             p.committedDryState={x=d.origin.x,y=d.origin.y,segment=segment,fraction=fraction,
                 W=W,H=H,R=R,shape=shape,rotating=rotating,facing=facing}
@@ -5470,11 +5492,8 @@ function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
     mapRoute,travelDetail,routeStatus=nil,nil,p.status
     -- A proved dry chart gap is display-only. Forward the committed trim
     -- for this draw alone, without publishing a target or distance.
-    local state=p.committedDryState
-    if state
-        and state.x==d.origin.x and state.y==d.origin.y and state.segment==segment and state.fraction==fraction
-        and WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
-        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=valid}
+    if WorldMapFrame and call(WorldMapFrame.IsVisible,WorldMapFrame)==true then
+        watchedSwitch.displayGap={quest=quest,path=path,selected=snap.selected,segment=segment,fraction=fraction,metricWitness=geometryCurrent}
         return true,watchedSwitch.displayGap
     end
     return true
@@ -5671,6 +5690,7 @@ function watchedSwitch.ink.revokeLatestHeading(p)
     -- Current native angle cannot produce a new geometry, and the exact
     -- last-render pose/owner/projection receipt was rejected. Do not let
     -- the older generic 1.25s projection hold resurrect these pixels.
+    if ok and ordinary(angle) and angle==nil and watchedSwitch.ink.tryCommitted(scopeQuest) then return true end
     local goal=p.snapshot and p.snapshot.selected
     if ordinary(goal) and type(goal)=="table" and finite(goal.map) and frac(goal.x,goal.y) and p.atomicInk then watchedSwitch.latestHeadingRevoked={quest=p.snapshot.quest,source=p.atomicInk.source,map=goal.map,x=goal.x,y=goal.y} end
     p.latestHeadingPose,p.headingFrozen,p.minimapAt=nil,nil,nil
@@ -7150,6 +7170,7 @@ local function draw(diagnostic)
     -- without an independently validated atomic visual transaction.
     if (d.dualGap or d.blankChart or d.ownerGap) and not retain then
         if oldPaint and painted==oldPaint and atomic.freezeLast(oldPaint,quest) then return end
+        if atomic.tryCommitted(quest) then return end
         painted,currentPath,mapRoute,travelDetail=nil,nil,nil,nil
         routeStatus=steadyStatus("position",d.origin.map)
         hide("gap-atomic-reproof-failed","unproved");return
