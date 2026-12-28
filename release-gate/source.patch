@@ -1,3 +1,164 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1555,7 +1555,7 @@
+ -- Direct target lifecycle: one reusable owned child, only on the ordinary
+ -- game-object nameplate that the native client currently exposes. This is
+ -- Lueur's direct target/Attach/Release model, with explicit safe receipts.
+-local world={units={},count=0,serial=0,focusEpoch=0,unitEpoch=0,stage="idle",direct=false}
++local world={units={},waiting=0,count=0,serial=0,focusEpoch=0,unitEpoch=0,stage="idle",direct=false}
+ local function host(p)
+     if not ownedObject(p) or method(p,"IsForbidden")~=false or not plateAccess(p,true)
+         or method(p,"IsProtected")~=false or method(p,"IsAnchoringSecret")~=false
+@@ -1649,6 +1649,37 @@
+     if object~=nil and type(object)~="boolean" then return false end
+     return true
+ end
++-- A nameplate ADD can precede the native object bit. Keep only an
++-- ordinary unresolved token or an exact GameObject identity. Never keep
++-- a creature/player, or treat this event as evidence that a node exists.
++local function forgetUnit(unit)
++    if not world.units[unit] then return end
++    if world.units[unit]~=true then world.waiting=world.waiting-1 end
++    world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1
++end
++local function pendingObject(u)
++    if not enabled() or not inWorld or type(UnitGUID)~="function" then return end
++    local secrets=C_Secrets
++    if not ordinary(secrets) or type(secrets)~="table" then return end
++    local has=read(skillField(secrets,"HasSecretRestrictions"))
++    if has~=false and (has~=true or read(skillField(secrets,"ShouldUnitIdentityBeSecret"),u)~=false) then return end
++    local g,ok=identityValue(UnitGUID,u)
++    if ok and (g==nil or objectID(g)) then return g or "" end
++end
++local function pendingReadable(u)
++    -- 71619 CompactUnitFrame_UpdateVisible handles game objects separately
++    -- from UnitExists. A false unit result still needs a positive object,
++    -- fresh matching GUIDs, UnitIsUnit and an accessible current host.
++    local exists=read(UnitExists,u)
++    if exists~=true and (exists~=false or read(UnitIsGameObject,u)~=true) then return false end
++    local secrets=C_Secrets
++    if not ordinary(secrets) then return false end
++    if type(secrets)~="table" then return false end
++    if read(skillField(secrets,"CanCompareUnitTokens"),SOFT,u)~=true then return false end
++    local has=read(skillField(secrets,"HasSecretRestrictions"))
++    return has==false or has==true and read(skillField(secrets,"ShouldUnitIdentityBeSecret"),u)==false
++        and read(skillField(secrets,"ShouldUnitComparisonBeSecret"),SOFT,u)==false
++end
+ local function current(r,full)
+     if read(InCombatLockdown)~=r.combat or not enabled() or not inWorld or hasInputStyle(1)
+         or r.serial~=world.serial then return false end
+@@ -1662,9 +1693,10 @@
+         if world.unitsOverflow or r.unitEpoch~=world.unitEpoch then return false end
+         local aliasPlate,aliasOK=inquiry(r.api,r.get,r.alias)
+         if not aliasOK or aliasPlate~=nil and aliasPlate~=r.plate then return false end
++        if r.addHint and not pendingReadable(r.unit) then return false end
+         local tg,tok=fingerprint(r.unit)
+         if not tok or tg~=r.tokenGUID then return false end
+-        if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias) then return false end
++        if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias or r.addHint) then return false end
+     end
+     if full then
+         local tok,tokenOK=nativeTokenOf(r.plate)
+@@ -1677,7 +1709,7 @@
+     return r.serial==world.serial and ordinary(C_NamePlate) and rawequal(C_NamePlate,r.api)
+         and rawequal(skillField(r.api,"GetNamePlateForUnit"),r.get)
+ end
+-local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias)
++local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias,addHint)
+     local retired=world.retired
+     if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then return end
+     local combat=read(InCombatLockdown);if type(combat)~="boolean" then return end
+@@ -1685,7 +1717,7 @@
+     if not yes or a==0 and (combat or not direct or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
+     local token,tokenOK=nativeTokenOf(p)
+     if not tokenOK or not exactToken(api,get,p,alias,g,token) or not nativeCenter(p,combat) then return end
+-    local r={api=api,get=get,alias=alias,unit=u,plate=p,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias}
++    local r={api=api,get=get,alias=alias,unit=u,plate=p,addHint=addHint,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias}
+     if current(r,true) then return r end
+ end
+ local function resolve()
+@@ -1730,12 +1762,17 @@
+         end
+     end
+     local found
+-    for u in pairs(world.units)do
+-        local tg,tok=fingerprint(u)
+-        if tok and sameObjectAlias(alias,u,g,tg,coldAlias) and (not g or not tg or g==tg) then
++    for u,hint in pairs(world.units)do
++        local pending=type(hint)=="string" and hint or nil
++        local tg,tok
++        if not pending or g and (pending=="" or pending==g) and read(UnitIsGameObject,u)==true and pendingReadable(u) then
++            tg,tok=fingerprint(u)
++        end
++        if tok and (not pending or tg==g)
++            and sameObjectAlias(alias,u,g,tg,coldAlias or pending) and (not g or not tg or g==tg) then
+             local mapped,positive=inquiry(api,get,u)
+             if positive and mapped then
+-                local r=newReceipt(api,get,alias,u,mapped,g,name,false,tg,coldAlias)
++                local r=newReceipt(api,get,alias,u,mapped,g,name,false,tg,coldAlias,pending)
+                 if r then
+                     if found and found.plate~=r.plate then return nil,"native-host-ambiguous" end
+                     found=r
+@@ -2022,7 +2059,7 @@
+         cursorIDAttempts,cursorIDRetryAt=0,0;probeRetryAt=nil
+     end
+     hide()
+-    if not enabled() then world.units={};world.count=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil;syncUpdate(false,reset==true);restore();return end
++    if not enabled() then world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil;syncUpdate(false,reset==true);restore();return end
+     syncUpdate(true,reset==true)
+     if lueurConflict() then
+         -- Use only the native host already exposed. No foreign effect
+@@ -2064,10 +2101,10 @@
+             return
+         elseif event=="PLAYER_LOGOUT" then clearUpdateRetry();hide();restore();return
+         elseif event=="PLAYER_LEAVING_WORLD" then
+-            world.serial=world.serial+1;world.units={};world.count=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
++            world.serial=world.serial+1;world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
+             inWorld=false;clearUpdateRetry();hide();return
+         elseif event=="PLAYER_ENTERING_WORLD" then
+-            inWorld=true;world.serial=world.serial+1;world.units={};world.count=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
++            inWorld=true;world.serial=world.serial+1;world.units={};world.count=0;world.waiting=0;world.unitEpoch=world.unitEpoch+1;world.unitsOverflow=nil;world.direct=false;world.retired=nil
+             AT.RefreshGatherer();return
+         elseif event=="PLAYER_REGEN_ENABLED" or event=="INPUT_DEVICE_INTERFACE_TRANSITION" then AT.RefreshGatherer();return
+         elseif event=="PLAYER_REGEN_DISABLED" then world.serial=world.serial+1;hide();evaluate();return
+@@ -2085,24 +2122,33 @@
+                 end
+                 world.unitEpoch=world.unitEpoch+1
+                 if not world.units[unit] then
+-                    if world.count<128 then world.units[unit]=true;world.count=world.count+1
++                    if world.count-world.waiting<128 then world.units[unit]=true;world.count=world.count+1
+                     else world.unitsOverflow=true end
++                elseif world.units[unit]~=true then
++                    if world.count-world.waiting>=128 then world.unitsOverflow=true
++                    else world.waiting=world.waiting-1;world.units[unit]=true end
+                 end
+             else
+                 -- A tracked native fallback token can be pooled into a
+                 -- non-object before the soft alias catches up. Retire
+                 -- only our exact old own-art receipt on that event; no
+                 -- native mutation and no guessed new identity.
+-                if world.units[unit] then world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1 end
++                forgetUnit(unit)
+                 local r=world.receipt
+                 if r and (r.unit==unit or r.nativeToken==unit) then
+                     if objectOK and object==false then world.retired={plate=r.plate,token=unit,guid=r.guid} end
+                     world.serial=world.serial+1;hide()
++                elseif objectOK and object==false and world.waiting<16 then
++                    local hint=pendingObject(unit)
++                    if hint then
++                        world.units[unit]=hint;world.waiting=world.waiting+1;world.count=world.count+1
++                        world.unitEpoch=world.unitEpoch+1
++                    end
+                 end
+                 return
+             end
+         elseif event=="NAME_PLATE_UNIT_REMOVED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
+-            if world.units[unit] then world.units[unit]=nil;world.count=world.count-1;world.unitEpoch=world.unitEpoch+1 end
++            forgetUnit(unit)
+             local r=world.receipt
+             if r then
+                 local exact=r.unit==unit or r.nativeToken==unit
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,207 +166,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2426
-+## Version: 1.5.2427
+-## Version: 1.5.2427
++## Version: 1.5.2428
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
---- a/NQT/SmartBuff.lua
-+++ b/NQT/SmartBuff.lua
-@@ -432,25 +432,40 @@
-         if ok then return safe(v) end
-     end
- end
--local function restrictionsClear()
-+local function restrictionsClear(allowMap)
-     local restricted=C_RestrictedActions
-     local get=poison.field(restricted,"GetAddOnRestrictionState")
-     local inactive=poison.field(poison.field(Enum,"AddOnRestrictionState"),"Inactive")
-     local states=poison.field(Enum,"AddOnRestrictionType")
-     if type(get)~="function" or type(inactive)~="number" then return false end
-+    local map=false
-     for _,key in ipairs({"Combat","Encounter","ChallengeMode","PvPMatch","Map"}) do
-         local kind=poison.field(states,key)
--        if type(kind)~="number" or call(get,kind)~=inactive then return false end
-+        if type(kind)~="number" then return false end
-+        local value=call(get,kind)
-+        if value~=inactive then
-+            local active=poison.field(poison.field(Enum,"AddOnRestrictionState"),"Active")
-+            if not allowMap or key~="Map" or type(active)~="number" or value~=active then return false end
-+            map=true
-+        end
-     end
-     return ordinary(C_RestrictedActions) and restricted==C_RestrictedActions
--        and poison.field(restricted,"GetAddOnRestrictionState")==get
-+        and poison.field(restricted,"GetAddOnRestrictionState")==get,map
- end
- function poison.context()
--    if call(InCombatLockdown)~=false or not restrictionsClear() then return false end
-+    if call(InCombatLockdown)~=false then return false end
-+    local clear,map=restrictionsClear(true)
-+    if not clear then return false end
-     local p=C_Secrets
-     local has=call(poison.field(p,"HasSecretRestrictions"))
--    return (has==false or has==true and call(poison.field(p,"ShouldAurasBeSecret"))==false)
--        and ordinary(C_Secrets) and p==C_Secrets and restrictionsClear()
-+    -- Map alone never authorizes a read. Require explicit aura and cooldown
-+    -- permissions, plus the per-index and per-spell checks at point of use.
-+    if map and (has~=true or type(poison.field(p,"ShouldUnitAuraIndexBeSecret"))~="function"
-+        or type(poison.field(p,"ShouldSpellCooldownBeSecret"))~="function"
-+        or call(poison.field(p,"ShouldCooldownsBeSecret"))~=false) then return false end
-+    if has~=false and (has~=true or call(poison.field(p,"ShouldAurasBeSecret"))~=false) then return false end
-+    local valid,current=restrictionsClear(true)
-+    return valid and current==map and ordinary(C_Secrets) and p==C_Secrets
-         and call(InCombatLockdown)==false
- end
- -- Preserve the exact helpful-aura map-only proof irrespective of either
-@@ -602,7 +617,7 @@
- function poison.spell(wanted)
-     -- Forever Druid training: Cure Poison 8946, Abolish Poison 2893.
-     -- Learned status and localized spell name are taken from this client.
--    for _,id in ipairs({2893,8946}) do
-+    for _,id in ipairs({8946,2893}) do
-         if (not wanted or wanted==id) and known(id) and call(poison.field(C_Spell,"IsSpellPassive"),id)==false then
-             local name=spellName(id)
-             if type(name)=="string" and #name>0 and #name<=160 and not name:find("[%c%[%];/|!]") then
-@@ -647,7 +662,7 @@
-     if (raid==true or raid==false) and validThornsIndex(count,raid and 40 or 4) then
-         for i=1,count do units[#units+1]=(raid and "raid" or "party")..i end
-     end
--    local spells={poison.spell(2893),poison.spell(8946)}
-+    local spells={poison.spell(8946),poison.spell(2893)}
-     local notice
-     for _,unit in ipairs(units) do
-         if owner~=AT.char or profile~=AT.db then return nil,nil end
-@@ -1319,20 +1334,20 @@
-     row.failed=not row.ready;row.at=call(GetTime)
-     return row.ready
- end
---- Cure Poison's native original spell icon, not the generic raid poison
---- marker or the selected (possibly Abolish Poison) cleansing spell.
-+-- Show the original icon of the verified action. Preview defaults to Cure Poison.
- poison.glowAtlas="ui-debuff-border-poison-noicon"
--function poison.cureIconAsset()
-+function poison.cureIconAsset(id)
-+    id=id or 8946
-     local api=C_Spell
-     if not ordinary(api) or type(api)~="table" then return end
-     local texture=poison.field(api,"GetSpellTexture")
--    local _,original=call(texture,8946)
-+    local _,original=call(texture,id)
-     if not ordinary(C_Spell) or C_Spell~=api or poison.field(api,"GetSpellTexture")~=texture then return end
-     if poison.number(original) and original>0 and original%1==0 then return original end
-     local getInfo=poison.field(api,"GetSpellInfo")
--    local info=call(getInfo,8946)
-+    local info=call(getInfo,id)
-     if not ordinary(C_Spell) or C_Spell~=api or poison.field(api,"GetSpellInfo")~=getInfo
--        or not ordinary(info) or type(info)~="table" or poison.field(info,"spellID")~=8946 then return end
-+        or not ordinary(info) or type(info)~="table" or poison.field(info,"spellID")~=id then return end
-     original=poison.field(info,"originalIconID")
-     if poison.number(original) and original>0 and original%1==0 then return original end
- end
-@@ -1353,7 +1368,7 @@
-     local row=poison.visualLease(f,"asset-"..slot,obj,slot)
-     if not poison.visualDue(row) then return false end
-     if slot=="icon" then
--        local asset=f.iconAsset or poison.cureIconAsset()
-+        local asset=f.iconAsset or poison.cureIconAsset(f.iconSpell)
-         if asset then
-             local wrote=poison.visualWrite(f,obj,"SetTexture",asset)
-             local actual,known=poison.visualRead(obj,"GetTexture")
-@@ -1558,7 +1573,7 @@
-     poison.position(f);poison.draft=nil
-     return f
- end
--function poison.prepare(notice)
-+function poison.prepare(notice,entry)
-     if not poison.enabled() or not poison.ownerPresent() or not notice and not poison.preview then
-         if not poison.enabled() or not poison.ownerPresent() then poison.preview=nil end
-         if poison.frame and poison.ownsVisual(poison.frame,poison.frame) then
-@@ -1592,6 +1607,11 @@
-             if row.ready and f.size~=size then f.size=size;poison.position(f) end
-         end
-     end
-+    local wanted=entry and entry.id or 8946
-+    if f.iconSpell~=wanted then
-+        f.iconSpell=wanted;f.iconAsset=nil
-+        if f.visualReceipts then f.visualReceipts["asset-icon"]=nil end
-+    end
-     poison.ensureLayout(f,"icon");poison.ensureLayout(f,"glow")
-     poison.ensureLayout(f,"label");poison.ensureLayout(f,"status")
-     poison.ensureArt(f,"icon");poison.ensureArt(f,"glow")
-@@ -1605,7 +1625,7 @@
-     notice=armed and notice or nil
-     poison.lastNotice=notice
-     local glowing=notice~=nil
--    local f=poison.prepare(notice)
-+    local f=poison.prepare(notice,entry)
-     if not f then return end
-     if f.glowing~=glowing then
-         f.glowing=glowing
-@@ -1839,7 +1859,7 @@
-     if call(InCombatLockdown)~=false then retireDebuff();return end
-     local action,notice=poison.plan()
-     if owner~=AT.char or profile~=AT.db or not poison.enabled() then retireDebuff();return end
--    local visual=poison.prepare(action and notice)
-+    local visual=poison.prepare(action and notice,action)
-     if action and visual and not poison.preview and poison.iconReady(visual) and poison.labelReady(visual,action) and not poison.clicker then
-         poison.clicker=createReminderClicker(visual,true)
-     end
-@@ -1860,8 +1880,7 @@
-     publication.busy=nil;publication.pending=nil
-     if not ok or pending then retireBuffAction() end
- end
--function AT.RefreshSmartBuff()
--    refreshBuffOnly()
-+local function refreshPoisonOnly()
-     if publication.busy then return end
-     if poison.refreshing then poison.pending=true;return end
-     poison.refreshing=true;poison.pending=nil
-@@ -1870,6 +1889,19 @@
-     local again=poison.pending
-     poison.refreshing=nil;poison.pending=nil
-     if not ready or again then retireDebuff() end
-+end
-+function AT.RefreshSmartBuff()
-+    refreshBuffOnly()
-+    refreshPoisonOnly()
-+end
-+local function missedPoisonAura(now)
-+    -- Only repair refused first-alert timers. Do not rescan the buff plan
-+    -- or rewrite its macro for a burst of rejected native callbacks.
-+    if not now or call(InCombatLockdown)~=false then return end
-+    local last=poison.lastMissed
-+    if last and now>=last and now-last<.3 then return end
-+    poison.lastMissed=now
-+    refreshPoisonOnly()
- end
- function AT.PickupSmartBuffMacro()
-     if call(InCombatLockdown)~=false then return false,"Leave combat before setting up Smart Buff." end
-@@ -2063,7 +2095,12 @@
-             if not queued.started then queued.started=now
-             elseif now<queued.started or now-queued.started>=.6 then queued=nil end
-         end
--        if (not enabled and not hunter) or queued or not (C_Timer and C_Timer.After) then return end
-+        if (not enabled and not hunter) or queued then return end
-+    local missed=debuff and event=="UNIT_AURA" and not poison.lastNotice
-+    if not (C_Timer and C_Timer.After) then
-+        if missed then missedPoisonAura(now) end
-+        return
-+    end
-         local ticket,arming={started=now},true
-         queued=ticket
-         local gen=callbackGen
-@@ -2073,7 +2110,10 @@
-             if not arming then AT.RefreshSmartBuff() end
-         end)
-         arming=false
--        if queued==ticket and (not ok or not ordinary(result) or result==false) then queued=nil end
-+        if queued==ticket and (not ok or not ordinary(result) or result==false) then
-+            queued=nil
-+            if missed then missedPoisonAura(now) end
-+        end
-     end
-     AT.RefreshSmartBuff()
- end
