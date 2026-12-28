@@ -1780,7 +1780,17 @@ local function current(r,full)
             or read(UnitIsInInteractRange,r.alias)~=true then return false end
     end
     local yes,a,screenOnly=host(r.plate)
-    if not yes or screenOnly~=r.screenOnly or a==0 and (r.combat or not r.direct or r.alias~=SOFT or read(UnitIsInInteractRange,r.alias)~=true) then return false end
+    if not yes or screenOnly~=r.screenOnly then return false end
+    local faded=a==0 and not r.direct
+    if a==0 and (r.combat or r.alias~=SOFT or read(UnitIsInInteractRange,SOFT)~=true) then return false end
+    -- A shown host can fade independently of its in-range object. Only
+    -- our attached child ignores alpha. Require the exact live ADD,
+    -- both range receipts, GUID and native token on every faded sample.
+    if faded then
+        if r.screen or r.nativeToken~=r.unit or not r.guid or not world.units[r.unit]
+            or not pendingReadable(r.unit) or read(UnitIsInInteractRange,r.unit)~=true then return false end
+        full=true
+    end
     if screenOnly then
         local unit=r.nativeToken or r.eventToken or not r.direct and r.unit
         if r.eventToken and (world.unitsOverflow or r.unitEpoch~=world.unitEpoch or not world.units[r.eventToken]) then return false end
@@ -1801,12 +1811,12 @@ local function current(r,full)
         if (r.coldAlias or r.addHint) and r.nativeToken and r.nativeToken~=r.unit then return false end
         local tg,tok=fingerprint(r.unit)
         if not tok or tg~=r.tokenGUID then return false end
-        if not sameObjectAlias(r.alias,r.unit,g,tg,r.coldAlias or r.addHint) then return false end
+        if not sameObjectAlias(r.alias,r.unit,g,tg,faded or r.coldAlias or r.addHint) then return false end
     end
     if full then
         local tok,tokenOK=nativeTokenOf(r.plate)
         if not tokenOK or tok~=r.nativeToken or not exactToken(r.api,r.get,r.plate,r.alias,g,tok)
-            or not nativeCenter(r.plate,r.combat or r.screen) then return false end
+            or not nativeCenter(r.plate,faded or r.combat or r.screen) then return false end
         local visible,_,screenOnly=host(r.plate)
         if not visible or screenOnly~=r.screenOnly then return false end
         local post,postOK,postName=(r.coldAlias and coldAliasFingerprint or fingerprint)(r.alias)
@@ -1820,7 +1830,7 @@ local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias,addHint)
     local retired=world.retired
     local combat=read(InCombatLockdown);if type(combat)~="boolean" then return end
     local yes,a,screenOnly=host(p)
-    if not yes or a==0 and (combat or not direct or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
+    if not yes or a==0 and (combat or alias~=SOFT or read(UnitIsInInteractRange,alias)~=true) then return end
     local token,tokenOK=nativeTokenOf(p)
     if not tokenOK or not exactToken(api,get,p,alias,g,token) or not nativeCenter(p,combat or screenOnly) then return end
     local r={api=api,get=get,alias=alias,unit=u,plate=p,addHint=addHint,guid=g,name=name,direct=direct,tokenGUID=tg,nativeToken=token,serial=world.serial,combat=combat,unitEpoch=world.unitEpoch,coldAlias=coldAlias,screenOnly=screenOnly,screen=screenOnly}
@@ -2100,7 +2110,8 @@ local function tick(_,dt)
         if r.combat or r.screen or r.coldAlias then valid=current(r,false)
         else
             local yes,a,screenOnly=host(r.plate)
-            valid=yes and not screenOnly and (a>0 or r.direct and r.alias==SOFT and read(UnitIsInInteractRange,r.alias)==true)
+            valid=yes and not screenOnly and (a>0 or not r.direct and current(r,true)
+                or r.direct and r.alias==SOFT and read(UnitIsInInteractRange,r.alias)==true)
                 and r.serial==world.serial and ordinary(C_NamePlate) and rawequal(C_NamePlate,r.api)
                 and rawequal(skillField(r.api,"GetNamePlateForUnit"),r.get)
                 and read(UnitIsGameObject,r.alias)==true
