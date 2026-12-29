@@ -593,11 +593,33 @@ function cvars.objectFeed()
     if row or AT.db.gathererObjectFeedSawNative==true or note and (note.state=="native-ready" or note.state=="owned") then
         preservePreference(spec,current);return
     end
-    if cvars.objectAttempted then return end
+    -- An essential startup retry re-enters apply(), which rolls back old
+    -- leases. Don't let it undo a newly acquired feed on the next tick.
+    if initialRetry or cvars.objectAttempted then return end
     cvars.objectAttempted=true
+    local function sample(ok,...)
+        if ok and select("#",...)==1 then return true,... end
+        return false,nil
+    end
+    local function confirms(key,expected)
+        if not ordinary(C_CVar) or not rawequal(C_CVar,provider)
+            or not rawequal(skillField(provider,"GetCVar"),getter) then return false end
+        local ok,value=sample(pcall(getter,key))
+        if not ok or not ordinary(value)
+            or type(canaccessvalue)=="function" and read(canaccessvalue,value)~=true then return false end
+        -- GetCVar is nilable. No setter ran if a preflight sample was
+        -- missing. Allow two fresh validations on existing wakes only.
+        if type(value)=="nil" and (cvars.feedDeferrals or 0)<2
+            and AT.db==profile and ordinary(C_CVar) and rawequal(C_CVar,provider)
+            and rawequal(skillField(provider,"GetCVar"),getter) then
+            cvars.feedDeferrals=(cvars.feedDeferrals or 0)+1
+            cvars.objectAttempted=false
+        end
+        return type(value)=="string" and rawequal(value,expected)
+    end
     -- Exactly one explicit-attempt ordinary current baseline; no steady
     -- setter retries, and never override a later user/native preference.
-    if cget(k)~="0" or cget("SoftTargetInteract")~="3"
+    if not confirms(k,"0") or not confirms("SoftTargetInteract","3")
         or AT.db~=profile or not cvars.objectOpted() or not enabled()
         or not ordinary(C_CVar) or not rawequal(C_CVar,provider)
         or not rawequal(skillField(provider,"GetCVar"),getter)
@@ -605,7 +627,7 @@ function cvars.objectFeed()
         or not rawequal(skillField(addons,"IsAddOnLoaded"),loaded)
         or read(loaded,"Lueur")~=false then return end
     local applied,accepted,actual=cset(k,"1",function()
-        return read(getter,k)=="0" and read(getter,"SoftTargetInteract")=="3"
+        return confirms(k,"0") and confirms("SoftTargetInteract","3")
             and read(loaded,"Lueur")==false and hasInputStyle(0) and outOfCombat()
             and AT.db==profile and cvars.objectOpted() and enabled() and inWorld
             and ordinary(C_CVar) and rawequal(C_CVar,provider)
@@ -787,7 +809,13 @@ local function observeNativeChoices(eventName)
         if event or not key and (row or note and not retired and not nativePreference(spec)) then
             local current=cget(k)
             if current then
-                if type(row)=="table" and type(row.applied)=="string" and not sameValue(current,row.applied)
+                -- A native off event during the short preflight gap wins
+                -- even though we don't yet have an ownership receipt.
+                if event and spec==cvars.objectFeedSpec and not row and current=="0"
+                    and enabled() and cvars.objectOpted() and not cvars.objectAttempted
+                    and (initialRetry or (cvars.feedDeferrals or 0)>0) then
+                    preservePreference(spec,current);changed=true
+                elseif type(row)=="table" and type(row.applied)=="string" and not sameValue(current,row.applied)
                     or not row and not retired and not nativePreference(spec)
                         and (event and not cvarDesired(spec,current)
                             or note and note.value~=nil and not sameValue(current,note.value) and not cvarDesired(spec,current)) then
@@ -2319,6 +2347,7 @@ function AT.SetGathererObjectFeed(value)
         local ledger=AT.db.gathererCVarRestore
         if type(ledger)=="table" then ledger[cvars.objectFeedSpec[1]]=nil end
     end
+    cvars.feedDeferrals=0
     AT.db.gathererObjectFeed=value
     AT.db.gathererObjectFeedSawNative=nil
     cvars.objectAttempted=false;cvars.objectRestoreAttempted=false
@@ -2341,7 +2370,7 @@ end
 function AT.RefreshGatherer(reset)
     if not watch or not AT.db then return end
     professionDirty=true;cvars.objectRestoreAttempted=false
-    if not enabled() then cvars.objectAttempted=false end
+    if not enabled() then cvars.objectAttempted=false;cvars.feedDeferrals=0 end
     if reset then
         sessionPaused=false;pausedNotice=false;initialRetry=false;restorePendingNotice=false;pendingRestore=false
         recoveryCount,recoveryAt,recoveryWindow=0,0,0

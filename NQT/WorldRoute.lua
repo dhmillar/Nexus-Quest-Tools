@@ -632,6 +632,37 @@ function stockChartInk.providerAbsent(key)
     local ok,value=pcall(frameMember,_G,key)
     return ok and clean(value) and value==nil
 end
+-- An installed OpenMap can be inactive while Blizzard owns the map.
+-- This exception is only for reopening an already painted stock zone.
+function stockChartInk.stockReopen()
+    if not stockChartInk.providerAbsent("MapWiseAPI") then return false end
+    if stockChartInk.providerAbsent("OpenMapAPI") and stockChartInk.providerAbsent("OpenMap") then return true end
+    local function member(obj,key)
+        local ok,value=pcall(frameMember,obj,key)
+        if ok and clean(value) then return value end
+    end
+    local api,addon=member(_G,"OpenMapAPI"),member(_G,"OpenMap")
+    if type(api)~="table" or type(addon)~="table" or member(api,"major")~=1 or member(api,"version")~=7
+        or lines.artID==nil or lines.stitchedView or not measurable(canvas) then return false end
+    local ok,art=pcall(frameMember,WorldMapFrame,"mapArtID")
+    if not ok or not clean(art) or not (art==nil and lines.artID==false or finite(art) and art==lines.artID) then return false end
+    local get=member(addon,"GetModule")
+    local mod=call(get,addon,"worldmap",true)
+    local port=member(WorldMapFrame,"ScrollContainer")
+    if type(mod)~="table" or not measurable(port) or not rawequal(member(port,"Child"),canvas)
+        or not rawequal(call(member(canvas,"GetParent"),canvas),port)
+        or call(member(port,"IsVisible"),port)~=true then return false end
+    local aspect=Enum and Enum.SecretAspect and Enum.SecretAspect.Alpha
+    if not finite(aspect) then return false end
+    if not (call(member(api,"Showing"))==false
+        and call(member(api,"IsStitched"))==false and call(member(mod,"OwnViewOn"))==false
+        and call(member(mod,"PadViewShown"))==false and call(member(mod,"DungeonViewShown"))==false
+        and rawequal(member(_G,"OpenMapAPI"),api) and rawequal(member(_G,"OpenMap"),addon)
+        and rawequal(call(get,addon,"worldmap",true),mod) and stockChartInk.providerAbsent("MapWiseAPI")) then return false end
+    if call(member(canvas,"HasSecretAspect"),canvas,aspect)~=false then return false end
+    local alpha=call(member(canvas,"GetEffectiveAlpha"),canvas)
+    return finite(alpha) and alpha>0
+end
 function stockChartInk.pinMatch(snapshot,owner,raw)
     local path=snapshot.path
     local match=call(AT.DoesPublishedWaypointMatch,path,owner,raw)
@@ -644,8 +675,7 @@ function stockChartInk.pinMatch(snapshot,owner,raw)
         and snapshot.selected and snapshot.selected.map==raw and lines and not lines.walkPath
         and lines.closedPin==path and lines.chart==raw and lines.mapHost==WorldMapFrame and lines.canvasHost==canvas
         and measurable(WorldMapFrame) and measurable(canvas)
-        and stockChartInk.providerAbsent("OpenMapAPI") and stockChartInk.providerAbsent("OpenMap")
-        and stockChartInk.providerAbsent("MapWiseAPI") and call(WorldMapFrame.IsVisible,WorldMapFrame)==true
+        and call(stockChartInk.stockReopen)==true and call(WorldMapFrame.IsVisible,WorldMapFrame)==true
         and call(canvas.IsVisible,canvas)==true and call(WorldMapFrame.GetCanvas,WorldMapFrame)==canvas
         and call(WorldMapFrame.GetMapID,WorldMapFrame)==raw and call(C_Map.GetBestMapForUnit,"player")==raw
         and call(snapshot.metricWitness)==true and call(AT.IsCommittedWalkPaintCurrent,path)==true
