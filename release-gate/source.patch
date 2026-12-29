@@ -1,3 +1,109 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -287,14 +287,17 @@
+     local ok,v=pcall(f,...)
+     if ok and ordinary(v) then return v end
+ end
++-- Reuse the accessor, never a native value. Look up the current member
++-- inside each protected call, including on pooled plate and marker frames.
++local function member(object,key) return object[key] end
+ local function method(obj,k,...)
+     if not ordinary(obj) or not obj then return nil end
+-    local ok,fn=pcall(function() return obj[k] end)
++    local ok,fn=pcall(member,obj,k)
+     if ok and ordinary(fn) then return read(fn,obj,...) end
+ end
+ local function skillField(row,key)
+     if not ordinary(row) or type(row)~="table" then return nil end
+-    local ok,v=pcall(function() return row[key] end)
++    local ok,v=pcall(member,row,key)
+     if ok and ordinary(v) then return v end
+ end
+ local function learnedLine(id)
+@@ -1108,7 +1111,7 @@
+ end
+ local function plateAccess(p,explicit)
+     if not ordinary(p) or type(p)~="table" and type(p)~="userdata" then return false end
+-    local ok,access=pcall(function()return p.CanBeAccessedInContext end)
++    local ok,access=pcall(member,p,"CanBeAccessedInContext")
+     return ok and ordinary(access) and (access==nil and not explicit or read(access,p)==true)
+ end
+ local assets={
+@@ -1134,7 +1137,7 @@
+ -- explicitly refused/opaque receipt is never a completed layout.
+ local function ownedWrite(obj,k,...)
+     if not ordinary(obj) or not obj then return false end
+-    local ok,fn=pcall(function()return obj[k]end)
++    local ok,fn=pcall(member,obj,k)
+     if not ok or not ordinary(fn) or type(fn)~="function" then return false end
+     local called,result=pcall(fn,obj,...)
+     return called and ordinary(result) and result~=false
+@@ -1654,7 +1657,7 @@
+     return preview
+ end
+ anchorIs=function(obj,point,relative,relativePoint,x,y)
+-    local ok,fn=pcall(function()return obj.GetPoint end)
++    local ok,fn=pcall(member,obj,"GetPoint")
+     if not ok or not ordinary(fn) then return false end
+     if fn==nil then return nil end -- old ordinary absent native getter
+     if type(fn)~="function" then return false end
+@@ -1711,34 +1714,34 @@
+     return g,true,name
+ end
+ local function nativeTokenOf(p)
+-    local ok,get=pcall(function()return p.GetUnit end)
++    local ok,get=pcall(member,p,"GetUnit")
+     if not ok or not ordinary(get) or get~=nil and type(get)~="function" then return nil,false end
+     if get==nil then return nil,true end -- direct public lookup is sufficient
+     local got,u=pcall(get,p)
+     if not got or not ordinary(u) or u~=nil and (type(u)~="string" or not u:match("^nameplate%d+$")) then return nil,false end
+     return u,true
+ end
++local function screenMetric(o,k)
++    local got,fn=pcall(member,o,k)
++    if not got or not ordinary(fn) or fn~=nil and type(fn)~="function" then return nil,false end
++    if not fn then return nil,true end
++    local ok,v=pcall(fn,o)
++    if not ok or not ordinary(v) then return nil,false end
++    return v,true
++end
+ -- Native relative anchoring does not require screen coordinates (Lueur
+ -- Attach). Inspect an optional ordinary center only to reject a concrete
+ -- offscreen host or explicitly withheld geometry; never invent a location.
+ local function nativeCenter(p,screen)
+-    local got,fn=pcall(function()return p.GetCenter end)
++    local got,fn=pcall(member,p,"GetCenter")
+     if not got or not ordinary(fn) or fn~=nil and type(fn)~="function" then return false end
+     if fn==nil then return not screen end
+     local ok,x,y=pcall(fn,p)
+     if not ok or not ordinary(x) or not ordinary(y) then return false end
+     if x==nil and y==nil then return not screen end
+     if type(x)~="number" or type(y)~="number" or x~=x or y~=y then return false end
+-    local function metric(o,k)
+-        local got,fn=pcall(function()return o[k]end)
+-        if not got or not ordinary(fn) or fn~=nil and type(fn)~="function" then return nil,false end
+-        if not fn then return nil,true end
+-        local ok,v=pcall(fn,o)
+-        if not ok or not ordinary(v) then return nil,false end
+-        return v,true
+-    end
+-    local ps,a=metric(p,"GetEffectiveScale");local us,b=metric(UIParent,"GetEffectiveScale")
+-    local w,c=metric(UIParent,"GetWidth");local h,d=metric(UIParent,"GetHeight")
++    local ps,a=screenMetric(p,"GetEffectiveScale");local us,b=screenMetric(UIParent,"GetEffectiveScale")
++    local w,c=screenMetric(UIParent,"GetWidth");local h,d=screenMetric(UIParent,"GetHeight")
+     if not a or not b or not c or not d then return false end
+     if type(ps)~="number" or type(us)~="number" or ps<=0 or us<=0
+         or type(w)~="number" or type(h)~="number" then return not screen end
+@@ -1969,7 +1972,7 @@
+ end
+ local function ownAttempt(m,k,...)
+     if not ownVisualWritable(m) then return false,false end
+-    local ok,fn=pcall(function()return m[k]end)
++    local ok,fn=pcall(member,m,k)
+     if not ok or not ordinary(fn) or type(fn)~="function" then return false,false end
+     local got,v=pcall(fn,m,...)
+     if not got or not ordinary(v) then return false,false end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,59 +111,71 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2506
-+## Version: 1.5.2507
+-## Version: 1.5.2507
++## Version: 1.5.2508
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -20,9 +20,12 @@
-     return ordinary(v) and type(v) == t
- end
- 
-+-- Keep table access inside pcall without capturing each quest row and key.
-+local function readField(value, key) return value[key] end
-+
- local function field(value, key)
-     if not isType(value, "table") then return end
--    local ok, result = pcall(function() return value[key] end)
-+    local ok, result = pcall(readField, value, key)
-     if ok and ordinary(result) then return result end
- end
- 
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -38,11 +38,18 @@
- local function frameMember(frame,key)
-     return frame[key]
- end
-+-- These checks compare only the first return, including IsProtected's
-+-- primary flag. Discard unused results before checking the observed value.
-+function stockChartInk.receipt(fn,object,value)
-+    if type(fn)~="function" then return false end
-+    local ok,result=pcall(fn,object)
-+    return ok and clean(result) and rawequal(result,value)
-+end
- local function permitsMeasurement(frame,key,expected)
-     local ok,fn=pcall(frameMember,frame,key)
-     if not ok or not clean(fn) then return false end
-     if fn==nil then return true end -- Older clients may not expose this predicate.
--    return call(fn,frame)==expected
-+    return stockChartInk.receipt(fn,frame,expected)
- end
- local function measurable(frame)
-     if not clean(frame) then return false end
-@@ -741,10 +748,6 @@
- -- Cached coordinates do not prove local visibility. Check just one retained
- -- body per accepted projection. Never show a parent, defeat an ancestor fade,
- -- or restore withdrawn art. A native callback can revoke the bank mid-write.
--function stockChartInk.receipt(fn,object,value)
--    local result=call(fn,object)
--    return clean(result) and rawequal(result,value)
--end
- function stockChartInk.localInk(host,parent,bank,count,path)
-     if not (path and count>0 and host and parent and host==overlay and parent==canvas and bank==lines and bank.walkPath==path and not bank.revoked and not host.nqtDunemaulMuted) then return end
-     local index=(bank.nqtProbe or 0)%count+1
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -1864,6 +1864,31 @@
+             sendBlocked=number(now) and now+1 or true;sendBlockedArm=nil
+         end
+     end
++    -- Removal cancels queued rows. If Ready already owns the final row,
++    -- fold this acceptance's other unsent credits into that same notice.
++    -- Use only queued, sanitized text. No native reads during chat lockdown.
++    local function exitDetail(qid,entry)
++        if not entry.finalBytes then return entry.message end
++        local count,extra=1,nil
++        for _,pending in ipairs(queue) do
++            local part=pending.parts and pending.parts[qid]
++            local row=pending.qid==qid and not pending.whole and pending.credit
++            if part or row then
++                count=count+(part and part.count or 1)
++                if not extra then extra={} end
++                if #extra<4 then
++                    local label=part and part.label or row.label
++                    if row and row.total>0 then label=label..": "..row.total.."/"..row.total end
++                    extra[#extra+1]=clip(label,46)
++                end
++            end
++        end
++        if not extra then return entry.message end
++        local last=entry.credit
++        local amount=last.total>0 and (": "..last.total.."/"..last.total) or ""
++        local summary=count.." objectives complete - "..clip(last.label..amount,46)..", "..table.concat(extra,", ")
++        return entry.message:sub(1,-entry.finalBytes-1)..clip(summary,125).." - Quest complete!"
++    end
+     -- A rate-limited message belongs to one acceptance of one quest.
+     -- Keep the current send window and the order of all other quests.
+     local function retireQuest(qid,rowsOnly)
+@@ -1878,6 +1903,10 @@
+                 end
+                 if not next(entry.parts) then table.remove(queue,i) end
+             elseif entry.qid==qid and rowsOnly and entry.whole then
++                if entry.finalBytes then
++                    entry.message=exitDetail(qid,entry)
++                    entry.finalBytes=nil
++                end
+                 pendingWhole=true
+             elseif entry.qid==qid then
+                 table.remove(queue,i)
+@@ -1899,7 +1928,7 @@
+         local now=call(GetTime)
+         if number(now) and type(rosterKey)=="string" and rosterIdentity()==rosterKey and is(GetTime,"function") then
+             return {title=state and state.title,roster=rosterKey,at=now,clock=GetTime,settings=AT.db,character=AT.char,
+-                finalText=queued and queued.credit and queued.message,source=sessionProof}
++                finalText=queued and queued.credit and exitDetail(qid,queued),source=sessionProof}
+         end
+     end
+     local function rememberRemoved(qid,proof)
+@@ -2033,6 +2062,7 @@
+         end
+         local entry=announceCompletion(qid,state,detail,true)
+         entry.index,entry.credit=lastIndex,last
++        if last then entry.finalBytes=#detail end
+         return entry
+     end
+     local function announceFinal(qid,state,held,confirmedRows)

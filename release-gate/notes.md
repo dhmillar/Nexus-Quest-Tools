@@ -1,6 +1,6 @@
-## Nexus Quest Tools 1.5.2507 (Forever)
-- Quests: reuse a guarded table reader rather than creating a temporary closure for every quest field read. This reduces transient allocations without retaining quest records or changing permission checks or event behavior.
-- World map: remove redundant secrecy-result checks for single-value renderer predicates while preserving native permission checks, safe ownership and the previous route's visible geometry.
-- Retains the Gatherer and quest-announcement fixes and map/minimap continuity protections.
+## Nexus Quest Tools 1.5.2508 (Forever)
+- Party announcements: preserve verified unsent objective completion details in an already queued final quest notice during rapid turn-in. No added message, retries or bypass of native chat permissions.
+- Gatherer: avoid repeatedly allocating temporary protected-access closures during active marker evaluation, preserving native lookup order, visibility, settings and current safety guards.
+- Retains the prior adaptive route continuity and quest allocation improvements.
 
-Offline benchmarks show lower allocation churn and fewer renderer checks, with exact paired output and retained regressions. These changes do not establish sustained in-game performance or confirm that the reported stutter is resolved.
+Offline paired regressions check objective order, message length, native refusal, marker eligibility, and both route surfaces. Actual realm delivery, live graphics and performance remain subject to player confirmation.
