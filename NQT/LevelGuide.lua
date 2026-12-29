@@ -13859,9 +13859,12 @@ function AT.BuildLevelGuide(playerLevel,size,checkpoint)
                 -- None of these records create a start, route or pickup.
                 if fieldPoints.top10Eligible and d and plausible then
                     p.top10Catalog=p.top10Catalog or {}
+                    -- Eight common fields fit one Lua 5.1 hash size class.
+                    -- Reserve additional slots only for actual tier or repeat evidence.
                     p.top10Catalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,top10Eligible=true,
-                        locked=not not (pendingChain or fieldPoints.darrowshirePending or fieldPoints.hordeAttunementPending or fieldPoints.signedTraceForecastPending),held=h~=nil,offered=liveOffer==true,
-                        randomTierAssigned=fieldPoints.randomTierAssigned,currentRepeatXP=fieldPoints.chenCurrentRepeatXP}
+                        locked=not not (pendingChain or fieldPoints.darrowshirePending or fieldPoints.hordeAttunementPending or fieldPoints.signedTraceForecastPending),held=h~=nil,offered=liveOffer==true}
+                    if fieldPoints.randomTierAssigned~=nil then p.top10Catalog[q].randomTierAssigned=fieldPoints.randomTierAssigned end
+                    if fieldPoints.chenCurrentRepeatXP~=nil then p.top10Catalog[q].currentRepeatXP=fieldPoints.chenCurrentRepeatXP end
                     if fieldPoints.zinMalorPending~=nil then
                         p.top10Catalog[q].locked=not not fieldPoints.zinMalorPending
                         p.top10Catalog[q].zinMalorReceipt=true
