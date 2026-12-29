@@ -5,71 +5,65 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2516
-+## Version: 1.5.2517
+-## Version: 1.5.2517
++## Version: 1.5.2518
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -4613,6 +4613,24 @@
-         return x,y,w,h,false
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -5957,13 +5957,22 @@
+         return ink.current(p,d,false) and ink.committed==p and p.atomicInk==t
+             and scopeQuest==quest and selectionSource==t.source
      end
- end
-+-- A stock scroll child may return no rectangle during a resize. Use
-+-- only current, independently measured edges. Never use a previous pan
-+-- or a partial, refused or secret rectangle as layout information.
-+function stockChartInk.edgeRect(f)
-+    if not measurable(f) or not stockChartInk.receipt(f.IsAnchoringSecret,f,false)
-+        or not stockChartInk.receipt(f.IsVisible,f,true) then return end
-+    local l,b=call(f.GetLeft,f),call(f.GetBottom,f)
-+    local r,t=call(f.GetRight,f),call(f.GetTop,f)
-+    local w,h=call(f.GetWidth,f),call(f.GetHeight,f)
-+    local scale=call(f.GetEffectiveScale,f)
-+    if finite(l) and finite(b) and finite(r) and finite(t) and finite(w) and finite(h)
-+        and finite(scale) and scale>0 and w>0 and h>0 and r>l and t>b
-+        and math.abs(r-l-w)<.001 and math.abs(t-b-h)<.001 then return l,b,w,h,scale end
-+end
-+function stockChartInk.sameEdges(f,x,y,w,h,scale)
-+    local l,b,a,c,s=stockChartInk.edgeRect(f)
-+    return l~=nil and x==l and y==b and w==a and h==c and scale==s
-+end
- function stockChartInk.viewportPair(map,id,port,host,w,h,path,previous)
-     local pr,cr=port.GetRect,host.GetRect
-     if not (path and path.current71542Graph and lines.walkPath) then
-@@ -4635,11 +4653,29 @@
-             and call(map.GetMapID,map)==id and call(map.IsVisible,map)==true
-             and call(port.IsVisible,port)==true and call(host.IsVisible,host)==true
-             and rawequal(pr,port.GetRect) and rawequal(cr,host.GetRect)) then return end
--        l,b,pw,ph=call(pr,port)
--        if not (finite(l) and finite(b) and finite(pw) and finite(ph) and pw>0 and ph>0
--            and measurable(host) and permitsMeasurement(host,"IsAnchoringSecret",false)
--            and rawequal(cr,host.GetRect)) then return end
--        cl,cb,cw,ch=call(cr,host)
-+        l,b,pw,ph,pm=stockChartInk.rectResult(pcall(pr,port))
-+        if pm==nil or not measurable(host) or not permitsMeasurement(host,"IsAnchoringSecret",false)
-+            or not rawequal(cr,host.GetRect) then return end
-+        cl,cb,cw,ch,cm=stockChartInk.rectResult(pcall(cr,host))
-+        if cm==nil then return end
-+        if pm or cm then
-+            if stitch or mapWise or controller or not rawequal(map,WorldMapFrame)
-+                or not rawequal(port.Child,host) or call(host.GetParent,host)~=port
-+                or call(port.GetParent,port)~=map then return end
-+            local x,y,a,c,s=stockChartInk.edgeRect(port)
-+            local u,v,d,e,z=stockChartInk.edgeRect(host)
-+            if not x or not u or d~=w or e~=h
-+                or not pm and (l~=x or b~=y or pw~=a or ph~=c)
-+                or not cm and (cl~=u or cb~=v or cw~=d or ch~=e)
-+                or not stockChartInk.sameEdges(port,x,y,a,c,s)
-+                or not stockChartInk.sameEdges(host,u,v,d,e,z)
-+                or lines.revoked or not (path==lines.walkPath or previous==lines.walkPath)
-+                or map~=lines.mapHost or id~=lines.chart or host~=lines.canvasHost
-+                or not rawequal(map,WorldMapFrame) or not rawequal(port.Child,host)
-+                or call(host.GetParent,host)~=port or call(port.GetParent,port)~=map
-+                or call(map.IsVisible,map)~=true then return end
-+            l,b,pw,ph,cl,cb,cw,ch=x,y,a,c,u,v,d,e
-+        end
-         if not (finite(cw) and cw==w and finite(ch) and ch==h
-             and measurable(map) and measurable(port) and measurable(host)
-             and rawequal(map.ScrollContainer,port) and call(map.GetCanvas,map)==host
++    -- A second GetPlayerFacing sample can become ordinary nil after a
++    -- usable first one. It cannot authorize a transform or commit, but
++    -- the existing strokes may survive on the independently proved walk.
++    local lostFacing=false
+     local function valid()
+-        if not geometryCurrent() then return false end
++        if lostFacing or not geometryCurrent() then return false end
+         if gap then return true end
+         local w,h,r,m,rot,a=ink.readCommittedCamera(t)
+-        return w==W and h==H and r==R and m==shape and rot==rotating and a==facing
+-    end
+-    if not valid() then return false end
++        if w~=W or h~=H or r~=R or m~=shape or rot~=rotating then return false end
++        lostFacing=rot==true and a==nil
++        return not lostFacing and a==facing
++    end
++    local function canKeep()
++        return valid() or lostFacing and geometryCurrent()
++    end
++    if not canKeep() then return false end
+     if checkOnly then return true end
+     local previous=p.minimapSegment or snap.segment
+     if not finite(previous) then return false end
+@@ -5983,7 +5992,7 @@
+     end
+     if not best or best>3.5^2 and not (d.headOnly and segment==1 and fraction==0) then return false end
+     local last=p.committedDryState
+-    if gap then
++    if gap or lostFacing then
+         p.committedDryState=nil
+     elseif not (last and last.x==d.origin.x and last.y==d.origin.y and last.segment==segment and last.fraction==fraction
+         and last.W==W and last.H==H and last.R==R and last.shape==shape
+@@ -5994,7 +6003,7 @@
+         local done,committed
+         if ok then done,committed=pcall(ink.commit,count,valid) end
+         if not done or not committed then
+-            if ink.retiring or not ink.abort() or not valid() then return false end
++            if ink.retiring or not ink.abort() or not canKeep() then return false end
+             -- The old bank is intact. Only the world view gets the fresh trim
+             -- until a complete minimap replacement can be committed.
+             p.committedDryState=nil
+@@ -6006,7 +6015,7 @@
+             p.minimapRotating,p.minimapCosine,p.minimapSine=rotating,d.cosine,d.sine
+             p.minimapOrigin=d.origin;p.minimapAt=call(GetTime)
+         end
+-    elseif not valid() then return false end
++    elseif not canKeep() then return false end
+     p.turn,p.turnBasis=nil,nil
+     clearTurnCue()
+     watchedSwitch.frozenInk=true
