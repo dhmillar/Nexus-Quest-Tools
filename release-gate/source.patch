@@ -1,57 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1885,6 +1885,8 @@
-         if epoch~=world.unitEpoch then return end
-     end
-     if not current(r,true) then return end
-+    -- A recycled host cannot release a known removal on an empty alias.
-+    if retired and retired.plate==p and retired.guid and not g then return end
-     if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then
-         -- REMOVED stays authoritative until a fresh ADD matures.
-         -- The same object may return on the same physical host under
-@@ -1893,6 +1895,8 @@
-         local rebound=token and token==retired.rebound and retired.guid==g
-             and (world.units[token]==true or world.units[token]==g)
-             and rawequal(retired.reader,get) and rawequal(retired.api,api)
-+        if rebound and retired.awaitGUID and (pendingObject(SOFT)~=g or pendingObject(token)~=g
-+            or read(UnitIsInInteractRange,SOFT)~=true or read(UnitIsInInteractRange,token)~=true) then return end
-         local t=rebound and token or retired.token
-         local hint=world.units[t]
-         if not g or alias~=SOFT or not (rebound or hint=="" or hint==g) or world.unitsOverflow
-@@ -2475,7 +2479,7 @@
-         elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
-             local object,objectOK=identityValue(UnitIsGameObject,unit)
-             local retired=world.retired
--            if retired and retired.rebound==unit then retired.rebound=nil end
-+            if retired and retired.rebound==unit then retired.rebound=nil;retired.awaitGUID=nil end
-             if objectOK and object==true then
-                 if retired and retired.token==unit then
-                     local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
-@@ -2490,13 +2494,21 @@
-                         -- identify the ADD. newReceipt still requires both live
-                         -- GUIDs to match before it releases the removal guard.
-                         local matched=hint==retired.guid
-+                        local awaitGUID=false
-                         if hint=="" and type(canaccessvalue)=="function" and read(canaccessvalue,unit)==true
--                            and host(retired.plate) and pendingReadable(unit) and pendingObject(SOFT)==retired.guid
-+                            and host(retired.plate) and pendingReadable(unit)
-                             and read(UnitIsGameObject,SOFT)==true and inquiry(api,get,SOFT)==retired.plate
-                             and read(UnitIsUnit,SOFT,unit)==true and world.retired==retired and world.unitEpoch==epoch then
--                            matched=true
-+                            local focus=pendingObject(SOFT)
-+                            -- A fresh ADD can identify the same current pair before
-+                            -- either GUID is available. Remember only its token.
-+                            -- Require the retired GUID on BOTH readers at repaint.
-+                            awaitGUID=focus=="" and rawequal(nativeTokenOf(retired.plate),unit)
-+                                and read(UnitIsInInteractRange,SOFT)==true and read(UnitIsInInteractRange,unit)==true
-+                            matched=focus==retired.guid or awaitGUID
-                         end
-                         if matched and world.retired==retired and world.unitEpoch==epoch then
-+                            retired.awaitGUID=awaitGUID
-                             retired.rebound,retired.api,retired.reader=unit,api,get
-                         end
-                     end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -59,101 +5,132 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2491
-+## Version: 1.5.2492
+-## Version: 1.5.2492
++## Version: 1.5.2493
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/QuestHUD.lua b/NQT/QuestHUD.lua
---- a/NQT/QuestHUD.lua
-+++ b/NQT/QuestHUD.lua
-@@ -5283,7 +5283,7 @@
-     local owner,settings=AT.char,AT.db
-     local readers={}
-     for _,key in ipairs({"GetTitleForQuestID","IsOnQuest","IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted",
--        "ReadyForTurnIn","GetLogIndexForQuestID","GetInfo","GetQuestObjectives"}) do
-+        "ReadyForTurnIn","IsComplete","GetLogIndexForQuestID","GetInfo","GetQuestObjectives"}) do
-         readers[key]=Q[key]
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -2767,6 +2767,13 @@
+         if auto~=true or not rank or type(lineage)~="table" or rank.quest~=id or rank.area~=map or not rank.measured or rank.ready
+             or rank.owner~=char or rank.settings~=db or oldFocus~=id or oldArea~=map then return end
      end
-     local buildReader,groupReader=GetBuildInfo,IsInGroup
-@@ -5301,31 +5301,52 @@
- 
-     local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
-     local title=d and d[9]
--    local nativeTitle=call(readers.GetTitleForQuestID,qid)
--    if not is(title,"string") or not is(nativeTitle,"string") or nativeTitle~=title then return end
-+    -- Both 71619 readers can explicitly return nil. A failed call, an
-+    -- empty return list or an inaccessible value is never such a receipt.
-+    local function nullable(ok,...)
-+        if ok and select("#",...)==1 then
-+            local value=...
-+            if not ordinary(value) then return end
-+            if canaccessvalue then
-+                local read,allowed=pcall(canaccessvalue,value)
-+                if not read or not is(allowed,"boolean") or not allowed then return end
++    -- For display continuity only. IsComplete, held state, failure,
++    -- disabled state and the original rank/owner still have to agree.
++    local function turnInClear(ok,...)
++        if not ok or select("#",...)~=1 then return false end
++        local value=...
++        return ordinary(value) and (value==false or value==nil)
++    end
+     local function current()
+         local V,B=call(GetBuildInfo)
+         if V~=version or B~=build or not (db==AT.db and char==AT.char and db.enabled==true and db.showQuestRoute~=false
+@@ -2780,7 +2787,7 @@
+             and maps.HasUserWaypoint==has and call(has)==false and AT.GetLevelGuideRoutePoint==guide
+             and call(AT.HasPriorityWaypoint)==false
+             and not AT.IsQuestExcluded(id) and not runtime.questRouteBlocked(id)
+-            and call(held,id)==true and call(ready,id)==false and call(complete,id)==false
++            and call(held,id)==true and turnInClear(pcall(ready,id)) and call(complete,id)==false
+             and call(failed,id)==false and call(disabled,id)==false) then return false end
+         if guide then local ok,activeGuide=pcall(guide);if not ok or not ordinary(activeGuide) or activeGuide~=nil then return false end end
+         local order=char.trackingOrder
+@@ -2799,7 +2806,7 @@
+                 and live.owner==char and live.settings==db and live.measured and not live.ready) then return false end
+         elseif focus~=oldFocus or autoFocusArea~=oldArea or ownedWatch~=oldWatch or ownedSuper~=oldSuper then return false end
+         return AT.db==db and AT.char==char and Q==log and M==maps and S==stock and call(held,id)==true
+-            and call(ready,id)==false and call(complete,id)==false
++            and turnInClear(pcall(ready,id)) and call(complete,id)==false
+             and (source~="nearby" or runtime.autoRank==live and focus==id and autoFocusArea==map
+                 and ownedWatch==oldWatch and ownedSuper==oldSuper and not focusTurnIn)
+     end
+diff --git a/NQT/Route.lua b/NQT/Route.lua
+--- a/NQT/Route.lua
++++ b/NQT/Route.lua
+@@ -4718,13 +4718,27 @@
+ -- A short marker cache gap is not a new target if native quest ownership,
+ -- current progress and the existing signed path are independently proved.
+ -- Snapshot only ordinary native rows; no inferred or frozen progress.
++-- ReadyForTurnIn is nullable on 71619. A successful explicit nil
++-- can revalidate retained ink only against positive incomplete rows.
++function watchedSwitch.ink.incomplete(allowCold,completeReader,q,ok,...)
++    if not ok or select("#",...)~=1 then return false end
++    local ready=...
++    if not ordinary(ready) or not (ready==false or allowCold and ready==nil) then return false end
++    local complete=call(completeReader,q)
++    return ordinary(complete) and complete==false,ready==nil
++end
+ function watchedSwitch.ink.objectiveRows(log,q,prior)
+     if not ordinary(log) or type(log)~="table" then return end
+     local reader,readyReader,completeReader=log.GetQuestObjectives,log.ReadyForTurnIn,log.IsComplete
+     if not (ordinary(reader) and type(reader)=="function" and ordinary(readyReader)
+         and type(readyReader)=="function" and ordinary(completeReader) and type(completeReader)=="function") then return end
+-    local ready,complete=call(readyReader,q),call(completeReader,q)
+-    if not (ordinary(ready) and ordinary(complete) and ready==false and complete==false) then return end
++    local incomplete,cold=watchedSwitch.ink.incomplete(true,completeReader,q,pcall(readyReader,q))
++    if not incomplete then return end
++    if cold then
++        local held,failed,disabled=call(log.IsOnQuest,q),call(log.IsFailed,q),call(log.IsQuestDisabledForSession,q)
++        if not (ordinary(held) and held==true and ordinary(failed) and failed==false
++            and ordinary(disabled) and disabled==false) then return end
++    end
+     local ok,rows=pcall(reader,q)
+     if not ok or not ordinary(rows) or type(rows)~="table" or #rows<1 or #rows>32
+         or prior and #prior~=#rows then return end
+@@ -4738,7 +4752,7 @@
+             or not ordinary(done) or type(done)~="boolean" or not finite(got) or not finite(need)
+             or got<0 or need<1 or got>need or not ordinary(objectiveType)
+             or objectiveType~=nil and not finite(objectiveType) then return end
+-        if not done then unfinished=true end
++        if not done and (not cold or got<need) then unfinished=true end
+         if prior then
+             local r=prior[i]
+             if kind~=r[1] or text~=r[2] or done~=r[3] or got~=r[4] or need~=r[5] or objectiveType~=r[6] then return end
+@@ -5047,8 +5061,9 @@
+             if not (ordinary(t.xyReady) and type(t.xyReady)=="function" and ordinary(t.xyComplete)
+                 and type(t.xyComplete)=="function" and rawequal(t.log.ReadyForTurnIn,t.xyReady)
+                 and rawequal(t.log.IsComplete,t.xyComplete)) then return watchedSwitch.diag.reject("atomic-objective-reader") end
+-            local ready,complete=call(t.xyReady,q),call(t.xyComplete,q)
+-            if not (ordinary(ready) and ready==false and ordinary(complete) and complete==false) then return watchedSwitch.diag.reject("atomic-objective-ready") end
++            if not watchedSwitch.ink.incomplete(t.markerReceipt~=nil,t.xyComplete,q,pcall(t.xyReady,q)) then
++                return watchedSwitch.diag.reject("atomic-objective-ready")
 +            end
-+            return true,value
-+        end
-+    end
-+    local titleRead,nativeTitle=nullable(pcall(readers.GetTitleForQuestID,qid))
-+    if not titleRead or not is(title,"string") or title=="" or nativeTitle~=nil and nativeTitle~=title then return end
-+    local function logMatch(required)
-+        local indexRead,index=pcall(readers.GetLogIndexForQuestID,qid)
-+        if not indexRead or not ordinary(index) then return end
-+        -- A collapsed header may have no index. In that case the
-+        -- dedicated title reader must have identified the quest.
-+        if index==nil then return not required end
-+        if not id(index) then return end
-+        local info=call(readers.GetInfo,index)
-+        if field(info,"questID")~=qid or field(info,"title")~=title then return end
-+        for _,key in ipairs({"isHeader","isTask","isBounty","isAutoComplete","isHidden"}) do
-+            local v=info[key]
-+            if not ordinary(v) or v~=nil and v~=false then return end
-+        end
-+        return true
-+    end
-     local function statuses()
-         local held=call(readers.IsOnQuest,qid)
-         if not is(held,"boolean") or not held then return end
--        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","ReadyForTurnIn"}) do
-+        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
-             local state=call(readers[key],qid)
-             if not is(state,"boolean") or state then return end
          end
-+        local ok,ready=nullable(pcall(readers.ReadyForTurnIn,qid))
-+        if not ok or ready~=nil and ready~=false then return end
-+        if ready==nil or nativeTitle==nil then
-+            local read,complete=nullable(pcall(readers.IsComplete,qid))
-+            if not read or complete~=false then return end
-+        end
-         return true
-     end
--    if not statuses() then return end
--    local indexRead,index=pcall(readers.GetLogIndexForQuestID,qid)
--    if not indexRead or not ordinary(index) or index~=nil and not id(index) then return end
--    -- A collapsed header can leave the native log index legitimately nil.
--    -- Positive held state, title and a unique current objective below are
--    -- still required. An unreadable or contradictory row is not a fallback.
--    if index then
--        local info=call(readers.GetInfo,index)
--        if field(info,"questID")~=qid or field(info,"title")~=title then return end
--        for _,key in ipairs({"isHeader","isTask","isBounty","isAutoComplete"}) do
--            local v=info[key]
--            if not ordinary(v) or v~=nil and v~=false then return end
--        end
--    end
-+    if not statuses() or not logMatch(nativeTitle==nil) then return end
- 
-     local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
-     local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
-@@ -5404,6 +5425,10 @@
-         if not sameProviders() then return end
-         local currentGroup=call(groupReader)
-         if not is(currentGroup,"boolean") or currentGroup~=group or not statuses() then return end
-+        if nativeTitle==nil then
-+            local ok,now=nullable(pcall(readers.GetTitleForQuestID,qid))
-+            if not ok or now~=nil and now~=title or not logMatch(true) then return end
-+        end
-         return sameProviders()
-     end
-     if matches~=1 or not current() then return end
+         local permitDual=d.blankXY~=nil and t.markerReceipt~=nil and not scopeWaypoint
+         if (blankPosition or d.blankXY) and t.markerReceipt
+diff --git a/NQT/Walking.lua b/NQT/Walking.lua
+--- a/NQT/Walking.lua
++++ b/NQT/Walking.lua
+@@ -4292,6 +4292,13 @@
+ -- native marker is either cleanly missing or positively unchanged.
+ -- The renderer must retain unrenewed prior-positive receipts for both;
+ -- this read-only check never authorizes a new solve or movement.
++-- Both display-only readers separately require IsComplete false and
++-- the original objective-row proof. Preserve explicit nil vs no result.
++local function retainedTurnInClear(ok,...)
++    if not ok or select("#",...)~=1 then return false end
++    local value=...
++    return clean(value) and (value==nil or value==false)
++end
+ function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof,ownerLease,displayLease,confirmedMarker)
+     local saved,epoch,generation=displayPublication(path,quest,from,goal,displayLease),nativePinPlacementRevision,warmNativeGeneration
+     local maps,log=C_Map,C_QuestLog
+@@ -4328,7 +4335,7 @@
+         local chart=safe(best,"player")
+         if not finite(q) or q~=quest or not clean(source) or source~=saved.source
+             or (source~="selected" and source~="nearby" and source~="hud" and source~="order" and source~="watched")
+-            or not flag(held,true,quest) or not flag(ready,false,quest) or not flag(complete,false,quest)
++            or not flag(held,true,quest) or not retainedTurnInClear(pcall(ready,quest)) or not flag(complete,false,quest)
+             or not flag(priority,false) or not flag(turn,false,quest) or not flag(current,false,quest,goal.map,goal.x,goal.y)
+             or not flag(has,false) or not finite(chart) or chart~=from.map then return false end
+         local a,pos=pcall(position,from.map,"player")
+@@ -4426,7 +4433,7 @@
+         end
+         if not finite(q) or q~=quest or not clean(source) or source~=saved.source
+             or (source~="selected" and source~="nearby" and source~="hud" and source~="order" and source~="watched")
+-            or not flag(held,true,quest) or not flag(ready,false,quest) or not flag(complete,false,quest)
++            or not flag(held,true,quest) or not retainedTurnInClear(pcall(ready,quest)) or not flag(complete,false,quest)
+             or not flag(priority,false) or not flag(turn,false,quest) or not flag(current,false,quest,goal.map,goal.x,goal.y)
+             or not flag(has,false) or not readableChart or not clean(chart) or chart~=nil then return false end
+         local a,pos=pcall(position,from.map,"player")
