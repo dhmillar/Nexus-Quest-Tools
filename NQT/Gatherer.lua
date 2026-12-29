@@ -1803,13 +1803,40 @@ function world.reset()
     world.units,world.lookup,world.unknown={},{},{}
     world.count,world.waiting=0,0
 end
+-- A positive object ADD can precede its GUID. Reclaim one pending
+-- slot only under pressure, without evicting a still-unresolved token.
+-- Indexing never substitutes for the current alias, host and range checks.
+function world.promote()
+    if world.block or world.count>=128 then return end
+    local epoch=world.epoch
+    for token,entry in pairs(world.unknown) do
+        if entry.positive then
+            local guid=pendingObject(token)
+            local current=guid and guid~="" and read(UnitIsGameObject,token)==true
+            if world.epoch~=epoch or world.unknown[token]~=entry or world.units[token]~=entry then return end
+            if current then
+                world.unknown[token]=nil
+                world.waiting=world.waiting-1
+                entry.guid=guid
+                local bucket=world.lookup[guid] or {}
+                bucket[token]=entry
+                world.lookup[guid]=bucket
+                world.count=world.count+1
+                return true
+            end
+        end
+    end
+end
 function world.add(u)
     world.forget(u)
     local bit,ok=identityValue(UnitIsGameObject,u)
     if not ok or (bit~=false and bit~=true) then return end
     local guid=pendingObject(u)
     if not guid and bit~=true then return end
-    if guid=="" then guid=nil end
+    if guid=="" then
+        if world.waiting>=16 and bit==true and not world.promote() then return end
+        guid=nil
+    end
     local e={guid=guid,positive=bit,epoch=world.epoch}
     if guid then
         if world.count>=128 then world.block=true;return end
@@ -2125,9 +2152,12 @@ function world.change(u,add)
     return true
 end
 local function tick(_,dt)
-    if not enabled() or not inWorld or hasInputStyle(1) then
+    if not enabled() or not inWorld then
         hide();if not enabled() then syncUpdate(false,false) end;return
     end
+    -- No style-dependent work between evaluations without artwork.
+    -- resolve checks style itself before any new marker can appear.
+    if (world.activeRoot or cvarElapsed+dt>=.5) and hasInputStyle(1) then hide();return end
     elapsed=elapsed+dt;cvarElapsed=cvarElapsed+dt;professionElapsed=professionElapsed+dt
     if professionElapsed>=.5 then professionDirty=true end
     if cvarElapsed>=.5 then

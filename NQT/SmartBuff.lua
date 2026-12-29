@@ -2354,9 +2354,18 @@ function AT.InitSmartBuff()
             if publication.owner or publication.profile or publication.orphaned or channels[1].owner then AT.RefreshSmartBuff() end
             return
         end
+        local playerAura=false
+        if event=="UNIT_AURA" then
+            if not ordinary(unit) or type(unit)~="string" then return end
+            playerAura=unit=="player"
+            if not playerAura and not (unit:match("^party%d+$") or unit:match("^raid%d+$")) then return end
+        end
         local debuff=poison.enabled()
         local enabled=AT.db.enabled~=false and (AT.db.smartBuffEnabled==true or debuff)
-        local hunter=AT.db.enabled~=false and shortClass()=="HUNTER"
+        -- With reminders active, other members' auras always use the shared
+        -- queue. Only a player aura can require an immediate aspect refresh.
+        local hunter=AT.db.enabled~=false and (not enabled or event~="UNIT_AURA" or playerAura)
+            and shortClass()=="HUNTER"
         if not enabled and not hunter and not (event=="PLAYER_REGEN_ENABLED" and watcherRestore) then return end
         if event=="PLAYER_DEAD" then recentAspect=nil;return end
         if event=="UNIT_SPELLCAST_SUCCEEDED" then
@@ -2370,10 +2379,10 @@ function AT.InitSmartBuff()
                 end
             end
         end
-        if event=="UNIT_AURA" and (not ordinary(unit) or type(unit)~="string" or not (unit=="player" or unit:match("^party%d+$") or unit:match("^raid%d+$"))) then return end
         if event=="PLAYER_REGEN_ENABLED" or event=="GROUP_ROSTER_UPDATE" then AT.RefreshSmartBuff();return end
         if debuff then
-    if call(InCombatLockdown)==true and (event=="UNIT_POWER_UPDATE" or event=="SPELL_UPDATE_COOLDOWN" or event=="SPELL_UPDATE_USABLE") then return end
+            if (event=="UNIT_POWER_UPDATE" or event=="SPELL_UPDATE_COOLDOWN" or event=="SPELL_UPDATE_USABLE")
+                and call(InCombatLockdown)==true then return end
             if event=="UNIT_POWER_UPDATE" and unit~="player" then return end
             if event=="ADDON_RESTRICTION_STATE_CHANGED" then for _,slot in ipairs(channels) do slot.interruptAlert() end end
             if event=="UNIT_AURA" and call(InCombatLockdown)==true then
@@ -2386,7 +2395,7 @@ function AT.InitSmartBuff()
                 AT.RefreshSmartBuff();return
             end
         end
-        if hunter and (event=="UNIT_AURA" and unit=="player" or AT.db.smartBuffEnabled and
+        if hunter and (playerAura or AT.db.smartBuffEnabled and
             (event=="PLAYER_TARGET_CHANGED" or event=="UNIT_TARGET" and unit=="target")) then
             AT.RefreshSmartBuff();return
         end

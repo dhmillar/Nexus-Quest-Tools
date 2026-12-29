@@ -431,10 +431,13 @@ local function receive(payload,channel,sender)
 end
 
 local function announce(qid,state,progress,valid)
-    local channel=groupChannel()
-    if not channel or not questID(qid) then return end
+    if not questID(qid) then return end
     local payload=state..":"..qid..(progress and (":"..progress) or "")
+    -- An exact duplicate cannot send. Keep the second check after
+    -- sampling the channel in case that read re-enters group handling.
     if #payload>220 or outbound[qid]==payload then return end
+    local channel=groupChannel()
+    if not channel or outbound[qid]==payload then return end
     local send=field(C_ChatInfo,"SendAddonMessage")
     if type(send)~="function" or groupChannel()~=channel or not outgoingOpen() then return end
     if valid and (call(valid)~=true or groupChannel()~=channel or not outgoingOpen() or field(C_ChatInfo,"SendAddonMessage")~=send) then return end
@@ -445,19 +448,23 @@ end
 
 local function encodeProgress(objectives)
     if not is(objectives,"table") then return end
-    local counts,partial,needs={},#objectives>12,false
+    local first,counts,partial,needs=nil,nil,#objectives>12,false
     for i=1,math.min(#objectives,12) do
         local entry=objectives[i]
         local current,total=objective(entry)
         if eq(field(entry,"finished"),false) then needs=true end
         if number(current) and number(total) and current%1==0 and total%1==0 and total<=100000 then
-            counts[#counts+1]=i.."/"..current.."/"..total..","
+            local part=i.."/"..current.."/"..total..","
+            if first then
+                counts=counts or {first}
+                counts[#counts+1]=part
+            else first=part end
             if current<total then needs=true end
         else
             partial=true
         end
     end
-    if #counts>0 then return (partial and "1" or "0")..(needs and "1" or "0")..":"..table.concat(counts) end
+    if first then return (partial and "1" or "0")..(needs and "1" or "0")..":"..(counts and table.concat(counts) or first) end
 end
 
 local function rosterChanged()
@@ -1467,7 +1474,7 @@ do
         if category~=nil and not eq(call(GetNumSubgroupMembers),count) then return end
         local owner=call(UnitGUID,"player")
         if not is(owner,"string") or not owner:match("^Player%-[%w%-]+$") then return end
-        local members,seen={}, {[owner]=true}
+        local a,b,c,d
         local partyAPI,memberRead
         if dual then
             partyAPI=C_PartyInfo
@@ -1477,10 +1484,9 @@ do
         end
         for i=1,count do
             local guid=call(UnitGUID,"party"..i)
-            if not is(guid,"string") or not guid:match("^Player%-[%w%-]+$") or seen[guid] then return end
+            if not is(guid,"string") or not guid:match("^Player%-[%w%-]+$") or guid==owner or guid==a or guid==b or guid==c then return end
             if dual and not eq(call(memberRead,guid,category),true) then return end
-            seen[guid]=true
-            members[#members+1]=guid
+            if i==1 then a=guid elseif i==2 then b=guid elseif i==3 then c=guid else d=guid end
         end
         if dual then
             local ch,cat,both=announcementChannel()
@@ -1490,11 +1496,26 @@ do
                 or not eq(call(GetNumSubgroupMembers,category),count)
                 or not eq(call(GetNumSubgroupMembers),count) then return end
         end
-        table.sort(members)
-        return channel..":"..owner..":"..table.concat(members,"|")
+        -- At most four validated peers. Sort the current values in locals
+        -- so even a nested roster read needs no scratch tables or cache.
+        if b and b<a then a,b=b,a end
+        if d and d<c then c,d=d,c end
+        if c and c<a then a,c=c,a end
+        if d and d<b then b,d=d,b end
+        if c and c<b then b,c=c,b end
+        local peers
+        if d then peers=a.."|"..b.."|"..c.."|"..d
+        elseif c then peers=a.."|"..b.."|"..c
+        elseif b then peers=a.."|"..b
+        else peers=a end
+        return channel..":"..owner..":"..peers
     end
     local function cleanChatText(text)
         if not is(text,"string") then return end
+        -- Already clean single-spaced native titles and objectives.
+        if text=="" then return end
+        if not text:find("[^ -~]") and not text:find("[|{}]") and not text:find("^ ")
+            and not text:find(" $") and not text:find("  ",1,true) then return text end
         text=text:gsub("|H.-|h(.-)|h","%1"):gsub("|[TA].-|[ta]","")
             :gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
             :gsub("[%c|{}]"," "):gsub("%s+"," "):match("^%s*(.-)%s*$")
