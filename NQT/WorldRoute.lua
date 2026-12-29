@@ -287,7 +287,16 @@ function stockChartInk.rectangle(src,dst,chart)
             and math.floor(flags/1048576)%2==0
     end
     if not typed(src,3,root) or not typed(root,2,947) or dst==947 and not typed(dst,1,0) then return end
-    local l,r,t,b=call(chart.rect,src,dst)
+    if chart.rect==nil then return nil,nil,nil,nil,true end
+    if type(chart.rect)~="function" then return end
+    local function bounds(ok,...)
+        if not ok then return end
+        if select("#",...)==0 then return nil,nil,nil,nil,true end
+        if select("#",...)~=4 then return end
+        return ...
+    end
+    local l,r,t,b,missing=bounds(pcall(chart.rect,src,dst))
+    if missing then return nil,nil,nil,nil,true end
     if finite(l) and finite(r) and finite(t) and finite(b) and 0<=l and l<r and r<=1 and 0<=t and t<b and b<=1 then
         return l,r,t,b
     end
@@ -1512,24 +1521,45 @@ function stockChartInk.cachedContinent(chart,dst,snapshot)
         and lines.chart==dst and lines.canvasHost==canvas and lines.walkPath==snapshot.path
         and lines.artID==chart.stockArt and lines.mapHost==WorldMapFrame
         and chart.firstDirect and chart.lastDirect and chart.firstDirect.src==chart.lastDirect.src
-        and chart.boundRect and rawequal(chart.boundRect,chart.rect)
+        and clean(chart.boundRect) and rawequal(chart.boundRect,chart.rect)
         and rawequal(chart.boundInfo,chart.info) and rawequal(chart.boundPlayer,C_Map.GetPlayerMapPosition)) then return false end
     local src=chart.firstDirect.src
-    local l,r,t,b=stockChartInk.rectangle(src,dst,chart)
-    if not l then return false end
+    -- Direct-only stock views can lack the optional rectangle reader.
+    -- Reuse only the two witnessed endpoints of the same drawn bank, on
+    -- the same canvas. Pan/zoom transforms the canvas, not its map UVs.
+    local l,r,t,b,direct=stockChartInk.rectangle(src,dst,chart)
+    if direct then
+        if not (chart.directBounds and chart.directW==lines.chartW and chart.directH==lines.chartH
+            and lines.visibleHost and call(canvas.GetWidth,canvas)==lines.chartW and call(canvas.GetHeight,canvas)==lines.chartH
+            and call(chart.stockMaps.GetBestMapForUnit,"player")==src and chart.verifiedDirect==chart.lastDirect) then return false end
+    elseif not l then return false end
     local function matches(x,y,u,v)
         return fraction(x,y) and fraction(u,v) and math.abs(l+x*(r-l)-u)<=1e-6 and math.abs(t+y*(b-t)-v)<=1e-6
     end
     local function empty(ok,...) return ok and select("#",...)==0 end
+    -- An exact live inverse is stronger than an absent one. Verify the
+    -- complete cached pair in both charts; never construct new points.
+    local inverseState
+    local function inverse(map,x,y,ok,...)
+        if not ok then return false end
+        local count=select("#",...)
+        if count~=0 and count~=2 or inverseState and count~=inverseState then return false end
+        inverseState=count
+        if count==0 then return true end
+        local id,vec=...
+        if not finite(id) or id~=map or not clean(vec) or not vec then return false end
+        local u,v=call(call(frameMember,vec,"GetXY"),vec)
+        return fraction(u,v) and math.abs(x-u)<=1e-6 and math.abs(y-v)<=1e-6
+    end
     local function vacant(p)
-        if not matches(p.x,p.y,p.u,p.v) or p.world~=(dst==1414 and 1 or 0) then return false end
+        if not (direct and fraction(p.x,p.y) and fraction(p.u,p.v) or not direct and matches(p.x,p.y,p.u,p.v)) or p.world~=(dst==1414 and 1 or 0) then return false end
         local at=call(chart.vector,p.wx,p.wy)
         local from=call(chart.vector,p.x,p.y)
         local to=call(chart.vector,p.u,p.v)
         return at and from and to and empty(pcall(chart.stockForward,src,from))
             and empty(pcall(chart.stockForward,dst,to))
-            and empty(pcall(chart.stockInverse,p.world,at,src))
-            and empty(pcall(chart.stockInverse,p.world,at,dst))
+            and inverse(src,p.x,p.y,pcall(chart.stockInverse,p.world,at,src))
+            and inverse(dst,p.u,p.v,pcall(chart.stockInverse,p.world,at,dst))
     end
     local function player(m)
         local v=call(chart.boundPlayer,m,"player")
@@ -1537,6 +1567,11 @@ function stockChartInk.cachedContinent(chart,dst,snapshot)
     end
     if not vacant(chart.firstDirect) or not vacant(chart.lastDirect) then return false end
     local x,y=player(src)
+    if direct then
+        local _,_,_,_,missing=stockChartInk.rectangle(src,dst,chart)
+        return missing==true and inverseState==0 and fraction(x,y) and call(snapshot.metricWitness)==true
+            and stockChartInk.rectangleCurrent(dst,chart)==true
+    end
     local u,v=player(dst)
     if not matches(x,y,u,v) then return false end
     local left,right,top,bottom=stockChartInk.rectangle(src,dst,chart)
@@ -1598,6 +1633,7 @@ function stockChartInk.directCurrent(chart,dst,snapshot)
     ok=ok and stable() and rawequal(read,AT.GetSignedOverviewPinEpoch)
         and finite(revision) and revision==latest and rawequal(owner,current)
     chart.directChecking=nil
+    if ok and not blank then chart.verifiedDirect=chart.lastDirect end
     chart.checkAgain=ok and blank or nil
     return ok
 end
@@ -4611,6 +4647,54 @@ function stockChartInk.dimensions(host,path,id,map,previous)
         and r==lines.chartW and s==lines.chartH then return r,s end
 end
 
+-- Do not collapse a restricted read into an ordinary missing owner.
+-- Only the same already committed path can authorize a display fallback.
+function stockChartInk.readOwner(snapshot,quest)
+    local read=AT.GetWalkingNavigationID or AT.GetQuestNavigationID
+    if type(read)~="function" then return end
+    local ok,q,kind=pcall(read)
+    if not clean(q) or not clean(kind) then return end
+    if ok and (q~=nil or kind~=nil) then return q,kind end
+    if snapshot and snapshot.quest==quest and snapshot.path and snapshot.path.current71542Graph then
+        return call(AT.ReadCommittedPaintOwner,snapshot.path,quest,snapshot.selected)
+    end
+end
+
+-- A failed dispatch cannot revoke a still-current, untouched world bank.
+-- An interrupted bank edit, changed view, or lost authority cannot use it.
+function AT.HasCommittedWorldPaint(snapshot,quest)
+    local bank,map,host,layer=lines,WorldMapFrame,canvas,overlay
+    local path=snapshot and snapshot.path
+    if not (path and path.current71542Graph and not path.caveLayered and snapshot.quest==quest
+        and bank and not bank.revoked and not bank.sliding and not bank.sizing and not bank.combatCanvas
+        and bank.walkPath==path and bank.mapHost==map and bank.canvasHost==host
+        and measurable(map) and measurable(host) and call(map.IsVisible,map)==true
+        and call(map.GetCanvas,map)==host and call(map.GetMapID,map)==bank.chart
+        and call(host.GetWidth,host)==bank.chartW and call(host.GetHeight,host)==bank.chartH
+        and layer and stockChartInk.movable(layer,host)
+        and stockChartInk.providerAbsent("MapWiseAPI")) then return false end
+    local basis=bank.stitchedView
+    if basis then
+        local api,other,_,_,blocked=openMapSurface(map,false)
+        if blocked or other or not api or api~=basis.api or not clean(api.CanvasFromWorldPos) or not rawequal(api.CanvasFromWorldPos,basis.project)
+            or call(api.Showing)~="stitched" or call(api.IsStitched)~=true then return false end
+        local u,v,z=call(api.GetView)
+        if not (finite(u) and finite(v) and finite(z) and u==basis.u and v==basis.v and z==basis.zoom) then return false end
+    elseif bank.artID==nil or displayedArt(map)~=bank.artID or not stockChartInk.stockReopen() then return false end
+    local visible=false
+    for _,r in ipairs(bank) do
+        if r.nqtShown then
+            if not stockChartInk.movable(r,layer) or not (finite(r.nqtX) and finite(r.nqtY)
+                and finite(r.nqtEndX) and finite(r.nqtEndY) and (r.nqtX~=r.nqtEndX or r.nqtY~=r.nqtEndY)) then return false end
+            stockChartInk.endpoint(r,"GetStartPoint","TOPLEFT",host,r.nqtX,r.nqtY)
+            stockChartInk.endpoint(r,"GetEndPoint","TOPLEFT",host,r.nqtEndX,r.nqtEndY)
+            visible=true
+        end
+    end
+    return visible and call(AT.ReadCommittedPaintOwner,path,quest,snapshot.selected)==quest
+        and lines==bank and not bank.revoked and bank.walkPath==path and overlay==layer and canvas==host
+end
+
 function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
     stockTravelLegend=nil
     stockChartInk.quest=nil
@@ -4651,7 +4735,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         and type(AT.ReadIdleWalkingNavigationID)=="function" then
         nav,kind=call(AT.ReadIdleWalkingNavigationID,idle)
     else
-        nav,kind=call(AT.GetWalkingNavigationID or AT.GetQuestNavigationID)
+        nav,kind=stockChartInk.readOwner(snapshot,quest)
     end
     local waypoint=kind=="waypoint" and finite(nav) and nav==quest
     if not (chartInk or modeInk) and AT.ObserveReadyQuestFlightScope then AT.ObserveReadyQuestFlightScope(nav,kind,status) end
@@ -5929,7 +6013,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             return
         end
         if snapshot.path.current71542Graph and nav==quest then
-            local current,source=call(AT.GetWalkingNavigationID)
+            local current,source=stockChartInk.readOwner(snapshot,quest)
             if not finite(current) or current~=nav or not clean(source) or source~=kind then
                 suspendWorldProjection("route owner changed during stroke handoff")
                 return
