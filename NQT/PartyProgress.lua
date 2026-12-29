@@ -193,6 +193,10 @@ local function parse(qid,roster,checkOmission)
                 end
             elseif sameQuest and kind==types.QuestObjective and active then
                 local current,total,desc=objective(line)
+                -- An unreadable numeric field is not permission to use its
+                -- rendered text as proof that a completed count regressed.
+                if not ordinary(line.numFulfilled) or not ordinary(line.numRequired)
+                    or not ordinary(line.leftText) or not ordinary(line.rightText) then active.opaqueCount=true end
                 if readyLine(line) then
                     active.ready=true
                 elseif number(current) and number(total) and total>0 and current<=total then
@@ -746,7 +750,12 @@ local function nativePeerChanged(unit)
     if not sharedRosterScope(roster,channel) then return end
     local involved={}
     local shared=remote[guid]
-    for qid in pairs(shared or {}) do if questID(qid) then involved[qid]=true end end
+    for qid,receipt in pairs(shared or {}) do
+        if questID(qid) then
+            involved[qid]=true
+            if type(receipt)=="table" and receipt.covered then receipt.covered.changed=true end
+        end
+    end
     for qid,entries in pairs(pending) do if questID(qid) and entries[guid] then involved[qid]=true end end
     for qid,entry in pairs(cache) do
         if questID(qid) and entry.value then
@@ -1029,6 +1038,39 @@ local function reconcileNativeCounts(shared,native,localObjectives,localSource,l
     end
 end
 
+-- A completed native count can fall again (for example, a lost quest
+-- item). Never resurrect the earlier packet. Require a subsequent event
+-- for this peer and two comparable, exact, complete sets of native rows.
+local function reopenedCounts(qid,member,shared,native,scope,channel)
+    local prior=shared.covered
+    if not prior or not prior.changed or not native or not native.needs or native.ready
+        or not native.exactActor or native.hasUnknown or native.opaqueCount or native.nativeTooltip~=prior.nativeTooltip
+        or native.nativeReader~=prior.nativeReader or #native.counts~=#prior.counts then return false end
+    local quests=C_QuestLog
+    local reader=field(quests,"GetQuestObjectives")
+    local onQuest=field(quests,"IsUnitOnQuest")
+    if not is(reader,"function") or not is(onQuest,"function") or not rawequal(prior.quests,quests)
+        or not rawequal(prior.objectives,reader) or not rawequal(prior.onQuest,onQuest) then return false end
+    local rows=call(reader,qid)
+    if not is(rows,"table") or #rows~=#native.counts or #rows~=#shared.counts or #rows>12 then return false end
+    for i,o in ipairs(shared.counts) do
+        local old,new=prior.counts[i],native.counts[i]
+        local label,kind=exactObjective(rows,i,o.total)
+        local previous=shared.objectiveIDs and shared.objectiveIDs[i]
+        if not label or o.index~=i or old.total~=o.total or new.total~=o.total
+            or old.current~=o.total or not number(new.current) or new.current%1~=0
+            or objectiveIdentity({text=old.desc,numRequired=old.total,numFulfilled=old.current})~=label
+            or objectiveIdentity({text=new.desc,numRequired=new.total,numFulfilled=new.current})~=label
+            or previous and (previous.invalid or previous.label~=label or previous.kind~=kind) then return false end
+    end
+    return eq(call(UnitIsVisible,member.unit),true) and eq(call(onQuest,member.unit,qid),true)
+        and eq(call(UnitGUID,member.unit),member.guid) and eq(call(UnitIsConnected,member.unit),true)
+        and groupChannel()==channel and sharedScope==scope and remote[member.guid] and remote[member.guid][qid]==shared
+        and ordinary(C_QuestLog) and rawequal(quests,C_QuestLog) and rawequal(reader,field(quests,"GetQuestObjectives"))
+        and rawequal(onQuest,field(quests,"IsUnitOnQuest")) and ordinary(C_TooltipInfo)
+        and rawequal(native.nativeTooltip,C_TooltipInfo) and rawequal(native.nativeReader,field(C_TooltipInfo,"GetQuestPartyProgress"))
+end
+
 function AT.GetQuestPartySnapshot(qid,force)
     if not number(qid) or qid<=0 then return end
     local roster=partyRoster()
@@ -1092,6 +1134,27 @@ function AT.GetQuestPartySnapshot(qid,force)
         local mayUseNative=not (blocked and blocked[qid])
         local nativeReady=mayUseNative and native and native.ready
         local nativeCompletes=liveCounts and mayUseNative and coversSharedObjectives(native,shared)
+        if liveCounts and member.connected and mayUseNative then
+            if nativeReady or nativeCompletes then
+                local prior=shared.covered
+                shared.covered=nativeCompletes and not nativeReady and native.exactActor and not native.opaqueCount
+                    and shared.needs and not shared.hasUnknown and native or nil
+                if shared.covered and is(C_QuestLog,"table") then
+                    native.quests=C_QuestLog
+                    native.objectives=field(C_QuestLog,"GetQuestObjectives")
+                    native.onQuest=field(C_QuestLog,"IsUnitOnQuest")
+                end
+                -- The immediate HUD read may still see the previous full
+                -- count before the existing deferred peer refresh runs.
+                if shared.covered and prior and prior.changed and prior.nativeReader==native.nativeReader
+                    and prior.nativeTooltip==native.nativeTooltip and prior.quests==native.quests
+                    and prior.objectives==native.objectives and prior.onQuest==native.onQuest then native.changed=true end
+            elseif seenDone and seenDone[qid] and reopenedCounts(qid,member,shared,native,scope,channel) then
+                remote[member.guid][qid]=nil
+                shared,liveCounts=nil,false
+                remembered[member.guid]=nil
+            end
+        end
         if not member.offline and (nativeReady or nativeCompletes) then
             if not seenDone then seenDone={};nativeDone[member.guid]=seenDone end
             seenDone[qid]=true
