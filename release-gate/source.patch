@@ -5,132 +5,104 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2492
-+## Version: 1.5.2493
+-## Version: 1.5.2493
++## Version: 1.5.2494
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Quests.lua b/NQT/Quests.lua
---- a/NQT/Quests.lua
-+++ b/NQT/Quests.lua
-@@ -2767,6 +2767,13 @@
-         if auto~=true or not rank or type(lineage)~="table" or rank.quest~=id or rank.area~=map or not rank.measured or rank.ready
-             or rank.owner~=char or rank.settings~=db or oldFocus~=id or oldArea~=map then return end
-     end
-+    -- For display continuity only. IsComplete, held state, failure,
-+    -- disabled state and the original rank/owner still have to agree.
-+    local function turnInClear(ok,...)
-+        if not ok or select("#",...)~=1 then return false end
-+        local value=...
-+        return ordinary(value) and (value==false or value==nil)
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -193,6 +193,10 @@
+                 end
+             elseif sameQuest and kind==types.QuestObjective and active then
+                 local current,total,desc=objective(line)
++                -- An unreadable numeric field is not permission to use its
++                -- rendered text as proof that a completed count regressed.
++                if not ordinary(line.numFulfilled) or not ordinary(line.numRequired)
++                    or not ordinary(line.leftText) or not ordinary(line.rightText) then active.opaqueCount=true end
+                 if readyLine(line) then
+                     active.ready=true
+                 elseif number(current) and number(total) and total>0 and current<=total then
+@@ -746,7 +750,12 @@
+     if not sharedRosterScope(roster,channel) then return end
+     local involved={}
+     local shared=remote[guid]
+-    for qid in pairs(shared or {}) do if questID(qid) then involved[qid]=true end end
++    for qid,receipt in pairs(shared or {}) do
++        if questID(qid) then
++            involved[qid]=true
++            if type(receipt)=="table" and receipt.covered then receipt.covered.changed=true end
++        end
 +    end
-     local function current()
-         local V,B=call(GetBuildInfo)
-         if V~=version or B~=build or not (db==AT.db and char==AT.char and db.enabled==true and db.showQuestRoute~=false
-@@ -2780,7 +2787,7 @@
-             and maps.HasUserWaypoint==has and call(has)==false and AT.GetLevelGuideRoutePoint==guide
-             and call(AT.HasPriorityWaypoint)==false
-             and not AT.IsQuestExcluded(id) and not runtime.questRouteBlocked(id)
--            and call(held,id)==true and call(ready,id)==false and call(complete,id)==false
-+            and call(held,id)==true and turnInClear(pcall(ready,id)) and call(complete,id)==false
-             and call(failed,id)==false and call(disabled,id)==false) then return false end
-         if guide then local ok,activeGuide=pcall(guide);if not ok or not ordinary(activeGuide) or activeGuide~=nil then return false end end
-         local order=char.trackingOrder
-@@ -2799,7 +2806,7 @@
-                 and live.owner==char and live.settings==db and live.measured and not live.ready) then return false end
-         elseif focus~=oldFocus or autoFocusArea~=oldArea or ownedWatch~=oldWatch or ownedSuper~=oldSuper then return false end
-         return AT.db==db and AT.char==char and Q==log and M==maps and S==stock and call(held,id)==true
--            and call(ready,id)==false and call(complete,id)==false
-+            and turnInClear(pcall(ready,id)) and call(complete,id)==false
-             and (source~="nearby" or runtime.autoRank==live and focus==id and autoFocusArea==map
-                 and ownedWatch==oldWatch and ownedSuper==oldSuper and not focusTurnIn)
+     for qid,entries in pairs(pending) do if questID(qid) and entries[guid] then involved[qid]=true end end
+     for qid,entry in pairs(cache) do
+         if questID(qid) and entry.value then
+@@ -1029,6 +1038,39 @@
      end
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -4718,13 +4718,27 @@
- -- A short marker cache gap is not a new target if native quest ownership,
- -- current progress and the existing signed path are independently proved.
- -- Snapshot only ordinary native rows; no inferred or frozen progress.
-+-- ReadyForTurnIn is nullable on 71619. A successful explicit nil
-+-- can revalidate retained ink only against positive incomplete rows.
-+function watchedSwitch.ink.incomplete(allowCold,completeReader,q,ok,...)
-+    if not ok or select("#",...)~=1 then return false end
-+    local ready=...
-+    if not ordinary(ready) or not (ready==false or allowCold and ready==nil) then return false end
-+    local complete=call(completeReader,q)
-+    return ordinary(complete) and complete==false,ready==nil
+ end
+ 
++-- A completed native count can fall again (for example, a lost quest
++-- item). Never resurrect the earlier packet. Require a subsequent event
++-- for this peer and two comparable, exact, complete sets of native rows.
++local function reopenedCounts(qid,member,shared,native,scope,channel)
++    local prior=shared.covered
++    if not prior or not prior.changed or not native or not native.needs or native.ready
++        or not native.exactActor or native.hasUnknown or native.opaqueCount or native.nativeTooltip~=prior.nativeTooltip
++        or native.nativeReader~=prior.nativeReader or #native.counts~=#prior.counts then return false end
++    local quests=C_QuestLog
++    local reader=field(quests,"GetQuestObjectives")
++    local onQuest=field(quests,"IsUnitOnQuest")
++    if not is(reader,"function") or not is(onQuest,"function") or not rawequal(prior.quests,quests)
++        or not rawequal(prior.objectives,reader) or not rawequal(prior.onQuest,onQuest) then return false end
++    local rows=call(reader,qid)
++    if not is(rows,"table") or #rows~=#native.counts or #rows~=#shared.counts or #rows>12 then return false end
++    for i,o in ipairs(shared.counts) do
++        local old,new=prior.counts[i],native.counts[i]
++        local label,kind=exactObjective(rows,i,o.total)
++        local previous=shared.objectiveIDs and shared.objectiveIDs[i]
++        if not label or o.index~=i or old.total~=o.total or new.total~=o.total
++            or old.current~=o.total or not number(new.current) or new.current%1~=0
++            or objectiveIdentity({text=old.desc,numRequired=old.total,numFulfilled=old.current})~=label
++            or objectiveIdentity({text=new.desc,numRequired=new.total,numFulfilled=new.current})~=label
++            or previous and (previous.invalid or previous.label~=label or previous.kind~=kind) then return false end
++    end
++    return eq(call(UnitIsVisible,member.unit),true) and eq(call(onQuest,member.unit,qid),true)
++        and eq(call(UnitGUID,member.unit),member.guid) and eq(call(UnitIsConnected,member.unit),true)
++        and groupChannel()==channel and sharedScope==scope and remote[member.guid] and remote[member.guid][qid]==shared
++        and ordinary(C_QuestLog) and rawequal(quests,C_QuestLog) and rawequal(reader,field(quests,"GetQuestObjectives"))
++        and rawequal(onQuest,field(quests,"IsUnitOnQuest")) and ordinary(C_TooltipInfo)
++        and rawequal(native.nativeTooltip,C_TooltipInfo) and rawequal(native.nativeReader,field(C_TooltipInfo,"GetQuestPartyProgress"))
 +end
- function watchedSwitch.ink.objectiveRows(log,q,prior)
-     if not ordinary(log) or type(log)~="table" then return end
-     local reader,readyReader,completeReader=log.GetQuestObjectives,log.ReadyForTurnIn,log.IsComplete
-     if not (ordinary(reader) and type(reader)=="function" and ordinary(readyReader)
-         and type(readyReader)=="function" and ordinary(completeReader) and type(completeReader)=="function") then return end
--    local ready,complete=call(readyReader,q),call(completeReader,q)
--    if not (ordinary(ready) and ordinary(complete) and ready==false and complete==false) then return end
-+    local incomplete,cold=watchedSwitch.ink.incomplete(true,completeReader,q,pcall(readyReader,q))
-+    if not incomplete then return end
-+    if cold then
-+        local held,failed,disabled=call(log.IsOnQuest,q),call(log.IsFailed,q),call(log.IsQuestDisabledForSession,q)
-+        if not (ordinary(held) and held==true and ordinary(failed) and failed==false
-+            and ordinary(disabled) and disabled==false) then return end
-+    end
-     local ok,rows=pcall(reader,q)
-     if not ok or not ordinary(rows) or type(rows)~="table" or #rows<1 or #rows>32
-         or prior and #prior~=#rows then return end
-@@ -4738,7 +4752,7 @@
-             or not ordinary(done) or type(done)~="boolean" or not finite(got) or not finite(need)
-             or got<0 or need<1 or got>need or not ordinary(objectiveType)
-             or objectiveType~=nil and not finite(objectiveType) then return end
--        if not done then unfinished=true end
-+        if not done and (not cold or got<need) then unfinished=true end
-         if prior then
-             local r=prior[i]
-             if kind~=r[1] or text~=r[2] or done~=r[3] or got~=r[4] or need~=r[5] or objectiveType~=r[6] then return end
-@@ -5047,8 +5061,9 @@
-             if not (ordinary(t.xyReady) and type(t.xyReady)=="function" and ordinary(t.xyComplete)
-                 and type(t.xyComplete)=="function" and rawequal(t.log.ReadyForTurnIn,t.xyReady)
-                 and rawequal(t.log.IsComplete,t.xyComplete)) then return watchedSwitch.diag.reject("atomic-objective-reader") end
--            local ready,complete=call(t.xyReady,q),call(t.xyComplete,q)
--            if not (ordinary(ready) and ready==false and ordinary(complete) and complete==false) then return watchedSwitch.diag.reject("atomic-objective-ready") end
-+            if not watchedSwitch.ink.incomplete(t.markerReceipt~=nil,t.xyComplete,q,pcall(t.xyReady,q)) then
-+                return watchedSwitch.diag.reject("atomic-objective-ready")
++
+ function AT.GetQuestPartySnapshot(qid,force)
+     if not number(qid) or qid<=0 then return end
+     local roster=partyRoster()
+@@ -1092,6 +1134,27 @@
+         local mayUseNative=not (blocked and blocked[qid])
+         local nativeReady=mayUseNative and native and native.ready
+         local nativeCompletes=liveCounts and mayUseNative and coversSharedObjectives(native,shared)
++        if liveCounts and member.connected and mayUseNative then
++            if nativeReady or nativeCompletes then
++                local prior=shared.covered
++                shared.covered=nativeCompletes and not nativeReady and native.exactActor and not native.opaqueCount
++                    and shared.needs and not shared.hasUnknown and native or nil
++                if shared.covered and is(C_QuestLog,"table") then
++                    native.quests=C_QuestLog
++                    native.objectives=field(C_QuestLog,"GetQuestObjectives")
++                    native.onQuest=field(C_QuestLog,"IsUnitOnQuest")
++                end
++                -- The immediate HUD read may still see the previous full
++                -- count before the existing deferred peer refresh runs.
++                if shared.covered and prior and prior.changed and prior.nativeReader==native.nativeReader
++                    and prior.nativeTooltip==native.nativeTooltip and prior.quests==native.quests
++                    and prior.objectives==native.objectives and prior.onQuest==native.onQuest then native.changed=true end
++            elseif seenDone and seenDone[qid] and reopenedCounts(qid,member,shared,native,scope,channel) then
++                remote[member.guid][qid]=nil
++                shared,liveCounts=nil,false
++                remembered[member.guid]=nil
 +            end
-         end
-         local permitDual=d.blankXY~=nil and t.markerReceipt~=nil and not scopeWaypoint
-         if (blankPosition or d.blankXY) and t.markerReceipt
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -4292,6 +4292,13 @@
- -- native marker is either cleanly missing or positively unchanged.
- -- The renderer must retain unrenewed prior-positive receipts for both;
- -- this read-only check never authorizes a new solve or movement.
-+-- Both display-only readers separately require IsComplete false and
-+-- the original objective-row proof. Preserve explicit nil vs no result.
-+local function retainedTurnInClear(ok,...)
-+    if not ok or select("#",...)~=1 then return false end
-+    local value=...
-+    return clean(value) and (value==nil or value==false)
-+end
- function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof,ownerLease,displayLease,confirmedMarker)
-     local saved,epoch,generation=displayPublication(path,quest,from,goal,displayLease),nativePinPlacementRevision,warmNativeGeneration
-     local maps,log=C_Map,C_QuestLog
-@@ -4328,7 +4335,7 @@
-         local chart=safe(best,"player")
-         if not finite(q) or q~=quest or not clean(source) or source~=saved.source
-             or (source~="selected" and source~="nearby" and source~="hud" and source~="order" and source~="watched")
--            or not flag(held,true,quest) or not flag(ready,false,quest) or not flag(complete,false,quest)
-+            or not flag(held,true,quest) or not retainedTurnInClear(pcall(ready,quest)) or not flag(complete,false,quest)
-             or not flag(priority,false) or not flag(turn,false,quest) or not flag(current,false,quest,goal.map,goal.x,goal.y)
-             or not flag(has,false) or not finite(chart) or chart~=from.map then return false end
-         local a,pos=pcall(position,from.map,"player")
-@@ -4426,7 +4433,7 @@
-         end
-         if not finite(q) or q~=quest or not clean(source) or source~=saved.source
-             or (source~="selected" and source~="nearby" and source~="hud" and source~="order" and source~="watched")
--            or not flag(held,true,quest) or not flag(ready,false,quest) or not flag(complete,false,quest)
-+            or not flag(held,true,quest) or not retainedTurnInClear(pcall(ready,quest)) or not flag(complete,false,quest)
-             or not flag(priority,false) or not flag(turn,false,quest) or not flag(current,false,quest,goal.map,goal.x,goal.y)
-             or not flag(has,false) or not readableChart or not clean(chart) or chart~=nil then return false end
-         local a,pos=pcall(position,from.map,"player")
++        end
+         if not member.offline and (nativeReady or nativeCompletes) then
+             if not seenDone then seenDone={};nativeDone[member.guid]=seenDone end
+             seenDone[qid]=true
