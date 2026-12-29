@@ -1,3 +1,58 @@
+diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
+--- a/NQT/Gatherer.lua
++++ b/NQT/Gatherer.lua
+@@ -1097,10 +1097,10 @@
+             if not ok or not objectID(guid) then return nil end
+             local interactable,readable=identityValue(UnitIsInteractable,unit)
+             if not readable then return nil end
+-            if interactable~=true then return nil,nil,nil,true end
++            if interactable~=true then return nil,nil,nil,true,interactable==false end
+         end
+         local related,ok=identityValue(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),unit)
+-        if related==true then return "quest",blocked end
++        if related==true then return "quest",blocked,hasCursor and (kind=="quest" or kind=="loot") end
+         if not hasCursor and not ok then return nil end
+     end
+     if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked,true end
+@@ -2172,7 +2172,7 @@
+     local r,why=world.receipt
+     if not r or not current(r,true) then r,why=resolve() end
+     if not r then hide();world.stage=why;return end
+-    local k,_blocked,_cursor,noCursor=classify(r.unit)
++    local k,_blocked,_cursor,noCursor,questProbe=classify(r.unit)
+     -- A swept ADD can outlive its cursor when the direct mapping warms.
+     -- Keep the existing anchor and require both mappings around the probe.
+     -- Only ordinary cursor absence qualifies, never a refused/opaque read.
+@@ -2182,15 +2182,26 @@
+         k=classify(SOFT)
+         if k and not current(r,true,true) then k=nil end
+     elseif noCursor and r.direct and r.alias==SOFT and (r.nativeToken or r.eventToken)
+-        and (learnedGathering.herb or learnedGathering.ore or AT.db.gathererLootables==true) then
++        and (learnedGathering.herb or learnedGathering.ore or AT.db.gathererLootables==true or questProbe) then
+         -- A detached receipt may already have a unique, verified ADD while
+         -- the stock mixin has no token yet. Reprove both mappings as usual.
+         local token,epoch=r.nativeToken or r.eventToken,world.unitEpoch
+         if world.cursorBinding(r,token,epoch) then
+             local category,_,cursor=classify(token)
+-            if cursor==true and (category=="herb" or category=="ore"
++            -- The direct alias can lack both cursor and interaction while
++            -- the current ADD token still carries the quest pickup. Require
++            -- the same positive relationship on both sides of that binding.
++            local quest=false
++            if cursor==true and category=="quest" and questProbe and AT.db.gathererQuestObjects==true then
++                local log=C_QuestLog
++                local related=skillField(log,"UnitIsRelatedToActiveQuest")
++                quest=read(UnitIsInteractable,token)==true and read(related,SOFT)==true and read(related,token)==true
++                    and ordinary(C_QuestLog) and rawequal(log,C_QuestLog)
++                    and rawequal(related,skillField(log,"UnitIsRelatedToActiveQuest"))
++            end
++            if cursor==true and (category=="herb" or category=="ore" or quest
+                 or category=="loot" and AT.db.gathererLootables==true)
+-                and world.cursorBinding(r,token,epoch) then k=category end
++                and world.cursorBinding(r,token,epoch) and (not quest or AT.db.gathererQuestObjects==true) then k=category end
+         end
+     end
+     if not k or not eligibleKind(k) then hide();world.stage="not-eligible-category";return end
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,41 +60,27 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2494
-+## Version: 1.5.2495
+-## Version: 1.5.2495
++## Version: 1.5.2496
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -3829,7 +3829,16 @@
-     -- The strict graph has no player-to-line connector. Even an
-     -- interior leg can be completely outside the minimap after a detour.
-     -- Use the existing near-leg budget only on ordinary dry walks.
--    local checkDetour=best and best>12^2+.000001 and trimSegment and d.path.current71542Graph and d.path.roadAware==false
-+    -- A replacement resets the trim cursor. Check its first sample
-+    -- against the same dry corridor as subsequent movement, before it
-+    -- can retire an independently validated, still usable display.
-+    local committed=ink.plan and ink.committed and ink.committed.snapshot
-+    local checkSource=trimSegment or committed and committed.path and committed.path~=d.path
-+        and committed.path.current71542Graph and d.path.roadAware==false
-+        and not committed.path.caveLayered and not d.path.caveLayered
-+        and not (d.path.nearbyApproach or d.path.measuredFloorOrigin or d.path.surveyedNarrowOrigin
-+            or d.path.freewindApproach or d.path.gromgolApproach or d.caveStaging or d.coldGround)
-+    local checkDetour=best and best>12^2+.000001 and checkSource and d.path.current71542Graph and d.path.roadAware==false
-         and not (d.metricWitness or nearbyIncomplete or d.recoveredOrigin and d.rawPlayerChart==d.origin.map)
-         and not (d.path.nearbyApproach or d.path.measuredFloorOrigin or d.path.surveyedNarrowOrigin
-             or d.path.freewindApproach or d.path.gromgolApproach or d.caveStaging or d.coldGround)
-@@ -3871,9 +3880,9 @@
-     end
-     local detached=checkDetour and best>12^2+.000001
-     local backOnGraph=false
--    if d.path.current71542Graph and trimSegment and not (d.metricWitness or nearbyIncomplete)
-+    if d.path.current71542Graph and checkSource and not (d.metricWitness or nearbyIncomplete)
-         and (not d.recoveredOrigin or d.rawPlayerChart~=d.origin.map)
--        and (candidate<trimSegment or candidate==trimSegment and fraction<trimFraction
-+        and (trimSegment and (candidate<trimSegment or candidate==trimSegment and fraction<trimFraction)
-             or detached or candidate==1 and fraction==0 and best>12^2)
-         and d.path.waypoints[candidate].map==d.origin.map and d.path.waypoints[candidate+1].map==d.origin.map then
-         -- Origin admission already checked the terrain. Do not move a trim
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -1774,7 +1774,14 @@
+         if entry.paid then
+             -- The ordinary native paid event was retained while sending
+             -- was blocked. Resolve title/marker only after permission.
+-            message=completionMessage(entry.qid,entry.paid,"Quest complete!")
++            -- A paid event can arrive while the verified final objective
++            -- is waiting for chat permission. Keep its detail only for
++            -- the same audience and unchanged native readers.
++            if entry.paid.finalText and entry.paid.source==sessionProof and sameProof(sessionProof) then
++                message=entry.paid.finalText
++            else
++                message=completionMessage(entry.qid,entry.paid,"Quest complete!")
++            end
+             if queue[1]~=entry or not paidCurrent(entry.paid,120) then return end
+         end
+         if entry.coldFinal then
