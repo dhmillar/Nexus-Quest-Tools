@@ -2218,7 +2218,7 @@ do
     local function publishWatch(qid,state,guard)
         if guard() and not prior[qid] and not departed[qid] and not accepting[qid] and eq(call(Q.IsOnQuest,qid),true) and guard() and not prior[qid] and not departed[qid] and not accepting[qid] then prior[qid]=state end
     end
-    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume,logProgress,baselineOnly)
+    local function observe(qid,allow,title,requireHeld,guard,scopeWake,resume,logProgress,baselineOnly,finalWake)
         if not partyChat() then pause();return false end
         if not id(qid) or departed[qid] or guard and (prior[qid] or accepting[qid]) then return end
         local quiet=accepting[qid]
@@ -2237,6 +2237,7 @@ do
         local state=prior[qid]
         -- An acceptance row cannot authorize later timer or full-log
         -- credit through an unknown held result or a different reader.
+        if state and state.confirmingReady then return end
         local accepted=state and state.acceptedReader
         if accepted and (not eq(held,true) or not rawequal(accepted.log,C_QuestLog)
             or not rawequal(accepted.heldRead,Q.IsOnQuest)
@@ -2285,6 +2286,54 @@ do
         if guard and state then return end -- a newer native event already owns this quest
         if not state then state={rows={}};if not guard then prior[qid]=state end end
         state.title=title or state.title
+        -- A quiet acceptance timer can see the last kill before the
+        -- native progress event. Do not consume an already proven held
+        -- incomplete baseline on that silent read. A paid turn-in still
+        -- follows the normal independent event path.
+        if newComplete and not allow and quiet and not quiet.progress and not quiet.quietOnly
+            and quiet.heldRows and eq(held,true) and type(rosterKey)=="string" and quiet.roster==rosterKey
+            and quiet.rowProof==sessionProof and sameProof(sessionProof) and acceptedCurrent(quiet) then
+            for i,old in pairs(quiet.heldRows) do
+                if old==state.rows[i] and old.heldSample and old.completed==false and old.label
+                    and number(old.observedCount) and old.observedCount<old.total then
+                    local now=call(GetTime)
+                    if number(now) and prior[qid]==state and accepting[qid]==quiet and not departed[qid] then
+                        state.quietReady=now
+                        return
+                    end
+                end
+            end
+        end
+        local confirmed
+        if state.quietReady then
+            -- Only an actual scoped or player-log wake can confirm this
+            -- transition. Unrelated scans, timers and metadata cannot.
+            if not (scopeWake or logProgress or finalWake) then return end
+            local at=state.quietReady
+            if newComplete then
+                local now=call(GetTime)
+                if allow and not quiet and not state.inertProof and eq(held,true)
+                    and number(now) and now>=at and now-at<=2 and sameProof(sessionProof)
+                    and partyChat() and rosterIdentity()==rosterKey and partyChat() then
+                    state.confirmingReady=true
+                    local list=call(Q.GetQuestObjectives,qid)
+                    state.confirmingReady=nil
+                    if is(list,"table") then
+                        for i,old in pairs(state.rows) do
+                            if old.heldSample and number(old.observedCount) and old.observedCount<old.total
+                                and finalCredit(old,field(list,i)) then confirmed=list;break end
+                        end
+                    end
+                end
+                if not partyChat() then pause();return false end
+                if prior[qid]~=state or departed[qid] or accepting[qid] or state.completed then return end
+                allow=confirmed and eq(call(Q.IsOnQuest,qid),true) and sameProof(sessionProof)
+                    and rosterIdentity()==rosterKey and partyChat() and prior[qid]==state and not departed[qid]
+                    and not state.completed
+                if not allow and number(now) and now>=at and now-at<=2 then return end
+            elseif not incomplete then return end
+            state.quietReady=nil
+        end
         if complete then state.completed,state.readyKnown=true,true
         elseif incomplete then
             state.readyKnown=false
@@ -2308,7 +2357,7 @@ do
                 quiet.baselineProof=proof
             end
         end
-        if allow and newComplete then announceFinal(qid,state,held) end
+        if allow and newComplete then announceFinal(qid,state,held,confirmed) end
         -- Quest-wide readiness and native objective credit are independent.
         -- A first Ready cannot authorize a whole-quest notice, but the same
         -- event can finish a previously witnessed held objective.
@@ -2564,7 +2613,7 @@ do
         if watchReading==ticket then watchReading=nil end
         if complete and current() then watchDirty=nil end
     end
-    local function activeQuestScan(allow,logProgress)
+    local function activeQuestScan(allow,logProgress,finalWake)
         if not Q then return end
         if not partyChat() then pause();return end
         local count=call(Q.GetNumQuestLogEntries)
@@ -2575,7 +2624,7 @@ do
             local qid=field(row,"questID")
             if field(row,"isHeader")==false and id(qid) then
                 seen[qid]=true
-                if observe(qid,allow,cleanChatText(field(row,"title")),nil,nil,nil,nil,logProgress)==false then return end
+                if observe(qid,allow,cleanChatText(field(row,"title")),nil,nil,nil,nil,logProgress,nil,finalWake)==false then return end
             end
         end
         discoverWatched(seen)
@@ -2588,7 +2637,7 @@ do
                 if not partyChat() then pause();return end
                 local held=call(Q.IsOnQuest,qid)
                 if eq(held,true) then
-                    if observe(qid,allow,nil,nil,nil,nil,nil,logProgress)==false then return end
+                    if observe(qid,allow,nil,nil,nil,nil,nil,logProgress,nil,finalWake)==false then return end
                 elseif not departed[qid] then
                     -- A full log publication may precede QUEST_REMOVED.
                     -- Withdraw this quest's pending rows only on an explicit
@@ -3118,12 +3167,13 @@ do
             return
         elseif (event=="QUEST_WATCH_UPDATE" or event=="QUEST_AUTOCOMPLETE" or event=="QUEST_LOG_CRITERIA_UPDATE")
             and id(a) and eq(call(Q.IsOnQuest,a),true) then
-            observe(a,true,nil,true,nil,event~="QUEST_AUTOCOMPLETE")
+            observe(a,true,nil,true,nil,event~="QUEST_AUTOCOMPLETE",nil,nil,nil,true)
             sendNext()
         end
         local logWake=event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED" or event=="BAG_UPDATE_DELAYED"
         local playerLog=event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED"
         if scanPending then
+            if event=="QUEST_COMPLETE" then scanPending.finalWake=true end
             if playerLog then scanPending.playerLog=true end
             if logWake then scanPending.logWake=true end
             -- An exact criteria-only wake must not authorize unrelated
@@ -3150,9 +3200,10 @@ do
         local ticket=announcementTicket(.2)
         ticket.logWake=logWake
         ticket.playerLog=playerLog
+        ticket.finalWake=event=="QUEST_COMPLETE"
         if event=="QUEST_LOG_CRITERIA_UPDATE" then ticket.criteria={[a]=true};ticket.criteriaCount=1 end
         local function scan()
-            if not ticket.criteria then activeQuestScan(true,ticket.logWake);return end
+            if not ticket.criteria then activeQuestScan(true,ticket.logWake,ticket.finalWake);return end
             for qid in pairs(ticket.criteria) do
                 if observe(qid,true,nil,true)==false then return end
             end

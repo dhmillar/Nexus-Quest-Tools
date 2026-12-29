@@ -8973,8 +8973,12 @@ local function questHasBagItem(row)
         or uses(AT.ForeverProvidedQuestUses) or uses(AT.ForeverInstructedQuestUses) or false
 end
 
+lifecycle.completedScope={}
+function lifecycle.readyToTurnIn(row)
+    return row.complete and not row.partyOnly
+end
 local zoneMenuLayout={buttonFromTop=35,buttonHeight=20,gap=3,bottom=3}
-local function arrangeZonesMenu(theme,offset,allZones,itemCount)
+local function arrangeZonesMenu(theme,offset,allZones,itemCount,readyCount)
     local menu=hud.zoneMenu
     menu:SetShown(popupOpen)
     if not popupOpen then
@@ -9019,8 +9023,8 @@ local function arrangeZonesMenu(theme,offset,allZones,itemCount)
     for _,bucket in pairs(model.dungeons) do
         allDungeonCount=allDungeonCount+ownedCount(bucket,seenDungeons)
     end
-    local counts={ownedCount(model.currentDungeon or model.currentOutdoor),model.total,allDungeonCount,ownedCount(model.classQuests)}
-    local choices={not selectedDungeon and not viewedZone,allZones,selectedDungeon==ALL_DUNGEONS,not selectedDungeon and viewedZone==CLASS_QUESTS}
+    local counts={ownedCount(model.currentDungeon or model.currentOutdoor),model.total,allDungeonCount,ownedCount(model.classQuests),readyCount}
+    local choices={not selectedDungeon and not viewedZone,allZones,selectedDungeon==ALL_DUNGEONS,not selectedDungeon and viewedZone==CLASS_QUESTS,not selectedDungeon and viewedZone==lifecycle.completedScope}
     for i,option in ipairs(hud.scopeRows) do
         option:ClearAllPoints()
         option:SetPoint("TOPLEFT",menu,"TOPLEFT",6,-6-(i-1)*step)
@@ -9791,13 +9795,14 @@ local function arrange(freshZoneLog)
             for questID,entry in pairs(dungeon.rows) do selected.rows[questID]=entry end
         end
     end
-    local function readyToTurnIn(row) return row.complete and not row.partyOnly end
+    local completedView=not selectedDungeon and viewedZone==lifecycle.completedScope
     local classView=not selectedDungeon and viewedZone==CLASS_QUESTS
     if classView then selected=model.classQuests end
     local itemView=not selectedDungeon and viewedZone==QUEST_ITEMS
-    local itemRows,itemCount={},0
+    local itemRows,itemCount,readyCount={},0,0
     if itemView or popupOpen then
         for qid,row in pairs(model.rows) do
+            if popupOpen and lifecycle.readyToTurnIn(row) then readyCount=readyCount+1 end
             if questHasBagItem(row) then itemRows[qid]={row=row,kind="unassigned"};itemCount=itemCount+1 end
         end
     end
@@ -9839,13 +9844,13 @@ local function arrange(freshZoneLog)
     hud.count:SetPoint("TOPRIGHT",hud.body,"TOPRIGHT",-13,-82+contentShift)
     hud.zoneProgress:ClearAllPoints()
     hud.zoneProgress:SetPoint("TOPLEFT",hud.body,"TOPLEFT",13,-82+contentShift)
-    local progressZone=not classView and not selectedDungeon and (id(viewedZone) and viewedZone or not model.currentDungeon and model.current)
+    local progressZone=not completedView and not classView and not selectedDungeon and (id(viewedZone) and viewedZone or not model.currentDungeon and model.current)
     local zoneLog=freshZoneLog or model.zoneProgressLog
     local done,total=call(AT.GetZoneQuestProgress,progressZone,zoneLog,freshZoneLog~=nil)
     if freshZoneLog and not freshZoneLog.guid and model.zoneProgressLog==freshZoneLog then
         model.zoneProgressLog=nil
     end
-    hud.zoneProgress:SetText(not classView and is(done,"number") and is(total,"number") and ("%d/%d Zone Quests"):format(done,total) or "")
+    hud.zoneProgress:SetText(not completedView and not classView and is(done,"number") and is(total,"number") and ("%d/%d Zone Quests"):format(done,total) or "")
     color(hud.searchBack,a.map and .10 or .045,a.map and .065 or .055,a.map and .035 or .065,.94)
     for _,control in ipairs({hud.palette,hud.collapse,hud.smaller,hud.larger,hud.zoneButton,hud.guideButton,hud.tab}) do
         applyTypography(control.label,a,10,"GameFontHighlightSmall")
@@ -9880,7 +9885,16 @@ local function arrange(freshZoneLog)
     hud.scroll:SetPoint("TOPLEFT",hud.body,"TOPLEFT",13,-102+contentShift)
     hud.scroll:SetPoint("BOTTOMRIGHT",hud.body,"BOTTOMRIGHT",-13,15)
     local entries={}
-    if classView then
+    if completedView then
+        -- One held log row per ID regardless of zone, class, tracking
+        -- order or a party member still working on this quest.
+        local index=searching and questSearchIndex(model)
+        for qid,row in pairs(model.rows) do
+            if lifecycle.readyToTurnIn(row) and (not index or index[qid] and matchesSearch(index[qid])) then
+                entries[#entries+1]={row=row,kind="unassigned"}
+            end
+        end
+    elseif classView then
         -- The dedicated filter never imports an unrelated quest (including
         -- ordered and automatically selected quests); class rows are added
         -- from the owned-log bucket below.
@@ -9903,24 +9917,28 @@ local function arrange(freshZoneLog)
             entries[#entries+1]=e
         end
     end
-    if automaticTurnIn and not classView then
+    if automaticTurnIn and not classView and not completedView then
         entries[#entries+1]={row=model.rows[automaticTurnIn],kind="unassigned"}
     end
-    local orderRows,orderOwned
-    orderRows,entries,orderOwned=lifecycle.partitionTrackingOrder(model,entries,classView)
-    -- Promote all owned class quests to a single always-visible section,
-    -- independent of geographic, dungeon, item and search filters. Keep
-    -- explicit tracking order first and never render the same quest twice.
-    local classRows,ordered,remaining={},{},{}
-    for _,e in ipairs(orderRows) do if e.row then ordered[e.row.id]=true end end
-    local recentRows=lifecycle.partitionRecent(model,ordered,classView,searching or itemView or selectedDungeon or id(viewedZone),entries)
-    for qid,e in pairs(model.classQuests.rows) do
-        if not ordered[qid] then classRows[#classRows+1]=e end
+    local orderRows,orderOwned,classRows,recentRows={},0,{},{}
+    if completedView then
+        lifecycle.priorityRoster=nil
+    else
+        orderRows,entries,orderOwned=lifecycle.partitionTrackingOrder(model,entries,classView)
+        -- Promote all owned class quests to a single always-visible section,
+        -- independent of geographic, dungeon, item and search filters. Keep
+        -- explicit tracking order first and never render the same quest twice.
+        local ordered,remaining={},{}
+        for _,e in ipairs(orderRows) do if e.row then ordered[e.row.id]=true end end
+        recentRows=lifecycle.partitionRecent(model,ordered,classView,searching or itemView or selectedDungeon or id(viewedZone),entries)
+        for qid,e in pairs(model.classQuests.rows) do
+            if not ordered[qid] then classRows[#classRows+1]=e end
+        end
+        for _,e in ipairs(entries) do
+            if not ordered[e.row.id] and not model.classQuests.rows[e.row.id] then remaining[#remaining+1]=e;ordered[e.row.id]=true end
+        end
+        entries=remaining
     end
-    for _,e in ipairs(entries) do
-        if not ordered[e.row.id] and not model.classQuests.rows[e.row.id] then remaining[#remaining+1]=e;ordered[e.row.id]=true end
-    end
-    entries=remaining
     local function compareEntries(a,b)
         local qa,qb=a.row,b.row
         local pa,pb=questSortPriority(qa,activeID),questSortPriority(qb,activeID)
@@ -9934,8 +9952,8 @@ local function arrange(freshZoneLog)
         if a.row.complete~=b.row.complete then return not a.row.complete end
         return compareEntries(a,b)
     end)
-    hud.shownZone=not allZones and selected and selected.key
-    hud.zoneName:SetText(classView and "Class Quests" or searching and "Search Results" or allZones and "All Zones" or (selected and selected.name or "Finding your zone"))
+    hud.shownZone=not completedView and not allZones and selected and selected.key
+    hud.zoneName:SetText(completedView and "Completed" or classView and "Class Quests" or searching and "Search Results" or allZones and "All Zones" or (selected and selected.name or "Finding your zone"))
     local groupWord=(selectedDungeon or currentDungeonView) and "dungeon" or "zone"
     local progress,completed={},{}
     local owned=orderOwned+#recentRows+#classRows
@@ -9943,7 +9961,7 @@ local function arrange(freshZoneLog)
         -- Completed means this character can turn it in, even if a party
         -- member is still working on it. Never show a party row twice.
         local row=e.row
-        local target=readyToTurnIn(row) and completed
+        local target=lifecycle.readyToTurnIn(row) and completed
             or (not row.complete or row.partyPending) and progress
         if target then
             target[#target+1]=e
@@ -9953,7 +9971,8 @@ local function arrange(freshZoneLog)
     local outdoorPending=#progress+#completed==0 and not (searching or selectedDungeon or viewedZone or currentDungeonView)
         and selected and selected==model.currentOutdoor and currentZone==model.current
         and model.outdoorLogPendingOwner and rawequal(model.outdoorLogPendingOwner,AT.char)
-    hud.empty:SetText(classView and "No active class quests." or searching and "No matching quests."
+    hud.empty:SetText(completedView and (searching and "No matching completed quests." or "No quests ready to turn in.")
+        or classView and "No active class quests." or searching and "No matching quests."
         or (namedDungeonPending or outdoorPending) and "Waiting for quest log data."
         or ("No quests" .. (itemView and " with quest items in your bags." or allZones and "." or (" for this " .. groupWord .. "."))))
     hud.empty:SetShown(#orderRows+#recentRows+#classRows+#progress+#completed==0)
@@ -10044,7 +10063,11 @@ local function arrange(freshZoneLog)
         end
     end
     drawTree("progress","In Progress",progress)
-    drawTree("completed","Completed",completed)
+    if completedView then
+        for _,entry in ipairs(completed) do visual[#visual+1]=entry end
+    else
+        drawTree("completed","Completed",completed)
+    end
     local paintRoster,rosterRevision
     local feeView={maximum=0}
     lifecycle.feeView=feeView
@@ -10263,7 +10286,7 @@ local function arrange(freshZoneLog)
     end
     setExtent(hud.scroll,hud.content,yOffset)
     lifecycle.clockViewport()
-    arrangeZonesMenu(a,offset,allZones,itemCount)
+    arrangeZonesMenu(a,offset,allZones,itemCount,readyCount)
     if AT.SetRankQuestItemTargets then AT.SetRankQuestItemTargets(hud.rows,hud.scroll,verifiedQuestItem) end
 end
 local function browse(z)
@@ -10812,7 +10835,7 @@ function AT.RefreshQuestHUD()
     local instanceKey=insideDungeon and (dungeon or true)
     if pos~=currentZone or instanceKey~=currentDungeon then
         currentZone,currentDungeon=pos,instanceKey
-        if viewedZone~=ALL_ZONES and viewedZone~=CLASS_QUESTS then viewedZone=nil end
+        if viewedZone~=ALL_ZONES and viewedZone~=CLASS_QUESTS and viewedZone~=lifecycle.completedScope then viewedZone=nil end
         if selectedDungeon~=ALL_DUNGEONS then selectedDungeon,selectedDungeonOwner=nil,nil end
         popupOpen=false
         hud.zoneMenuScroll:SetVerticalScroll(0)
@@ -10888,7 +10911,7 @@ function AT.SearchRankQuestItem(qid,itemLabel)
     end
     local search=hud.search
     AT.db.questHUDCollapsed=false
-    if viewedZone==CLASS_QUESTS then viewedZone=nil end -- a deliberate bag-item lookup opens the global results
+    if viewedZone==CLASS_QUESTS or viewedZone==lifecycle.completedScope then viewedZone=nil end -- a deliberate bag-item lookup opens the global results
     itemSearchQuestID,settingItemSearch,itemSearchCollapsed=targets,true,{}
     search:SetText(title)
     settingItemSearch=nil
@@ -11112,7 +11135,10 @@ function AT.InitQuestHUD()
     end
     local resumeAuto=button(body,"",0,0,26,28,function(self)
         hideAutoTip(self)
-        if call(AT.ResumeNearestQuestTracking) then pushRefresh() end
+        if call(AT.ResumeNearestQuestTracking) then
+            if viewedZone==lifecycle.completedScope then browse(nil) end
+            pushRefresh()
+        end
     end)
     resumeAuto:ClearAllPoints()
     resumeAuto:SetPoint("RIGHT",openSearch,"LEFT",-4,0)
@@ -11348,6 +11374,12 @@ function AT.InitQuestHUD()
         if not popupOpen then return end
         lifecycle.leaveGlobalTextSearch()
         browse(CLASS_QUESTS)
+    end)
+    scope(5,"Completed",function()
+        if not popupOpen or call(AT.IsRankQuestItemLayoutLocked) then return end
+        itemSearchQuestID,itemSearchCollapsed=nil,nil
+        lifecycle.leaveGlobalTextSearch()
+        browse(lifecycle.completedScope)
     end)
     hud.zonesHeading=text(menuContent,"GameFontNormalSmall");hud.zonesHeading:SetText("ZONES")
     hud.dungeonsHeading=text(menuContent,"GameFontNormalSmall");hud.dungeonsHeading:SetText("DUNGEONS")

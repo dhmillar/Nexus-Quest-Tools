@@ -1502,7 +1502,49 @@ end
 -- coordinate conversion changes. On a scene transition, compare only
 -- two cached vertices against the same physical points. A mismatch
 -- invalidates pixels only. The normal projection must earn them again.
-function stockChartInk.directCurrent(chart,dst)
+-- A pan can require a new audit of already projected continent points
+-- while the native conversions return no values. Check the cached pair
+-- against independent stock UVs; this cannot create or repair a vertex.
+function stockChartInk.cachedContinent(chart,dst,snapshot)
+    if not (snapshot and snapshot.metricWitness and chart.root==dst and chart.dryOverview
+        and not (chart.zoneWorld or chart.rectUsed or chart.directAdded or lines.revoked)
+        and projectedMap==dst and rawequal(snapshot.path,projectedPath)
+        and lines.chart==dst and lines.canvasHost==canvas and lines.walkPath==snapshot.path
+        and lines.artID==chart.stockArt and lines.mapHost==WorldMapFrame
+        and chart.firstDirect and chart.lastDirect and chart.firstDirect.src==chart.lastDirect.src
+        and chart.boundRect and rawequal(chart.boundRect,chart.rect)
+        and rawequal(chart.boundInfo,chart.info) and rawequal(chart.boundPlayer,C_Map.GetPlayerMapPosition)) then return false end
+    local src=chart.firstDirect.src
+    local l,r,t,b=stockChartInk.rectangle(src,dst,chart)
+    if not l then return false end
+    local function matches(x,y,u,v)
+        return fraction(x,y) and fraction(u,v) and math.abs(l+x*(r-l)-u)<=1e-6 and math.abs(t+y*(b-t)-v)<=1e-6
+    end
+    local function empty(ok,...) return ok and select("#",...)==0 end
+    local function vacant(p)
+        if not matches(p.x,p.y,p.u,p.v) or p.world~=(dst==1414 and 1 or 0) then return false end
+        local at=call(chart.vector,p.wx,p.wy)
+        local from=call(chart.vector,p.x,p.y)
+        local to=call(chart.vector,p.u,p.v)
+        return at and from and to and empty(pcall(chart.stockForward,src,from))
+            and empty(pcall(chart.stockForward,dst,to))
+            and empty(pcall(chart.stockInverse,p.world,at,src))
+            and empty(pcall(chart.stockInverse,p.world,at,dst))
+    end
+    local function player(m)
+        local v=call(chart.boundPlayer,m,"player")
+        if v then return call(call(frameMember,v,"GetXY"),v) end
+    end
+    if not vacant(chart.firstDirect) or not vacant(chart.lastDirect) then return false end
+    local x,y=player(src)
+    local u,v=player(dst)
+    if not matches(x,y,u,v) then return false end
+    local left,right,top,bottom=stockChartInk.rectangle(src,dst,chart)
+    return left==l and right==r and top==t and bottom==b and rawequal(chart.boundPlayer,C_Map.GetPlayerMapPosition)
+        and call(snapshot.metricWitness)==true and stockChartInk.rectangleCurrent(dst,chart)==true
+end
+
+function stockChartInk.directCurrent(chart,dst,snapshot)
     if not chart or chart.directChecking then return false end
     if not chart.firstDirect then return true end
     chart.directChecking=true
@@ -1515,11 +1557,16 @@ function stockChartInk.directCurrent(chart,dst)
             and rawequal(chart.stockInverse,C_Map.GetMapPosFromWorldPos)
             and rawequal(vector,CreateVector2D)
     end
+    local blank=false
     local function same(p,map,x,y)
         local v=call(vector,x,y)
         if not v then return false end
-        local w,out=call(forward,map,v)
-        if not finite(w) or w~=p.world or not out then return false end
+        local function result(ok,...)
+            if ok and p==chart.firstDirect and map==p.src and select("#",...)==0 then blank=true end
+            if ok then return ... end
+        end
+        local w,out=result(pcall(forward,map,v))
+        if not finite(w) or w~=p.world or not clean(out) or not out then return false end
         local a,b=call(call(frameMember,out,"GetXY"),out)
         return finite(a) and finite(b) and (a-p.wx)^2+(b-p.wy)^2<=.10^2
     end
@@ -1542,8 +1589,8 @@ function stockChartInk.directCurrent(chart,dst)
         end
         return axes
     end
-    local ok=stable() and verified(chart.firstDirect)
-        and (not chart.lastDirect or verified(chart.lastDirect))
+    local ok=stable() and (verified(chart.firstDirect)
+        and (not chart.lastDirect or verified(chart.lastDirect)) or blank and stockChartInk.cachedContinent(chart,dst,snapshot))
         and map and rawequal(map,WorldMapFrame) and displayedArt(map)==chart.stockArt
         and call(map.GetMapID,map)==dst and rawequal(call(map.GetCanvas,map),canvas)
     if ok and chart.zoneBinding then ok=call(chart.zoneBinding)==true end
@@ -1551,6 +1598,7 @@ function stockChartInk.directCurrent(chart,dst)
     ok=ok and stable() and rawequal(read,AT.GetSignedOverviewPinEpoch)
         and finite(revision) and revision==latest and rawequal(owner,current)
     chart.directChecking=nil
+    chart.checkAgain=ok and blank or nil
     return ok
 end
 
@@ -5201,6 +5249,8 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
         end
         if child or path~=projectedPath or id~=projectedMap or changed or points and points.dryOverview~=dryOverview or pad and (pad.autoSource=="guide" or pad.explicitReady or pad.town or pad.nativeObjective or pad.cave or pad.nativeStage) then
             projectedPath,projectedMap,points=path,id,{coldForward=path.coldForwardWaypoint==true,
+                boundRect=dryOverview and maps.GetMapRectOnMap,boundInfo=dryOverview and maps.GetMapInfo,
+                boundPlayer=dryOverview and maps.GetPlayerMapPosition,
                 stockArt=stockArt,dryOverview=dryOverview,recoverPending=recoverPending==true,stockRoundTrip=stockRoundTrip,
                 zoneWorld=zoneWorld,directVector=zoneWorld and CreateVector2D or nil,
                 stockMaps=(stockRoundTrip or dryOverview or zoneWorld) and maps or nil,
@@ -5767,7 +5817,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
             or points.directW~=w or points.directH~=h or points.directScale~=artScale or points.directFirst~=snapshot.segment
             or points.directBounds[1]~=viewBounds[1] or points.directBounds[2]~=viewBounds[2]
             or points.directBounds[3]~=viewBounds[3] or points.directBounds[4]~=viewBounds[4]) then
-            if not stockChartInk.directCurrent(points,id) or points.zoneWorld and
+            if not stockChartInk.directCurrent(points,id,snapshot) or points.zoneWorld and
                 (not measurable(canvas) or call(canvas.IsVisible,canvas)~=true
                     or call(canvas.GetWidth,canvas)~=w or call(canvas.GetHeight,canvas)~=h
                     or not rawequal(port,map.ScrollContainer) or port and
@@ -5775,7 +5825,7 @@ function AT.RenderWorldQuestRoute(status,quest,snapshot,idle)
                 suspendWorldProjection("world-map projection changed")
                 return
             end
-            points.directPending,points.directAdded,points.directBounds=points.directAdded,nil,viewBounds
+            points.directPending,points.directAdded,points.directBounds=points.directAdded or points.checkAgain,nil,viewBounds
             points.directW,points.directH,points.directScale,points.directFirst=w,h,artScale,snapshot.segment
         end
         local c=points.rectUsed and points.basis

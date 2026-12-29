@@ -601,8 +601,12 @@ local function buildMeter()
         self.age=0
         local s=meter.session
         if s and s.owner==AT.char then
-            self.pace=pace(s.level,s.xp,s.cap)
-            labels.rate:SetText(self.pace)
+            local current=pace(s.level,s.xp,s.cap)
+            if current~=self.pace then
+                self.pace=current
+                labels.rate:SetText(current)
+                if labels.reflow then labels.reflow() end
+            end
         end
     end)
     return f
@@ -706,27 +710,61 @@ local function paintMeter(allowMask)
     if not meter.frame then meter.frame=buildMeter() end
     local f=meter.frame
     local labels=meter.labels
-    local function layout(size)
-        local line=size+gap*2
-        local block=2*(line+gap)
+    -- Measure the actual strings in UI units. Use one common size, keeping
+    -- the complete pace text at the opposite edge of the same baseline.
+    local function layout()
+        local left,right=labels.progress,labels.rate
+        local size=textSize
+        local function measure(label)
+            local font=label:GetFont()
+            label:SetFont(font,size,"OUTLINE")
+            return number(read(label.GetUnboundedStringWidth,label))
+        end
+        local a,b=measure(left),measure(right)
+        local reserve=math_max(6,4*gap)+4
+        local function pairFits()
+            return a and b and a>0 and (b>0 or f.pace=="") and a+b+reserve<=inner
+        end
+        if not pairFits() and a and b and a>0 and b>0 then
+            size=math_max(8,math_min(size,math_floor(size*(inner-reserve)/(a+b))))
+            a,b=measure(left),measure(right)
+            -- Font hinting can round individual glyphs up at the new size.
+            if not pairFits() and size>8 then
+                size=size-1
+                a,b=measure(left),measure(right)
+            end
+        end
+        local shared=pairFits()
+        if not shared then
+            local longest=math_max(a or 0,b or 0)
+            if longest>inner then
+                size=math_max(8,math_floor(size*(inner-2)/longest))
+                a,b=measure(left),measure(right)
+            end
+        end
+        local function fit(label,span)
+            label:SetWidth(shared and span+2 or inner)
+            label:SetWordWrap(not shared)
+            if label.SetNonSpaceWrap then label:SetNonSpaceWrap(not shared) end
+            return math_max(size+gap*2,number(read(label.GetStringHeight,label)) or 0)
+        end
+        local first,second=fit(left,a or 0),fit(right,b or 0)
+        local step=shared and 0 or first+gap
+        local block=gap+math_max(first,step+second)
         local offset=inverted and block or 0
-        if f.width~=w or f.settings~=db or labels.fill~=fill or labels.size~=size
-            or labels.offset~=offset or labels.gap~=gap then
+        if f.width~=w or f.settings~=db or labels.fill~=fill or labels.block~=block
+            or labels.offset~=offset or labels.gap~=gap or labels.step~=step then
             f:SetSize(w,fill+block)
             if not f.dragDB then position(f) end
             f.width,f.settings=w,db
-            labels.fill,labels.size,labels.offset,labels.gap=fill,size,offset,gap
-            for _,label in ipairs({labels.progress,labels.rate}) do
-                local font=label:GetFont()
-                label:SetFont(font,size,"OUTLINE")
-                label:SetWidth(inner)
-                label:ClearAllPoints()
-            end
-            local left=inverted and "TOPLEFT" or "BOTTOMLEFT"
-            local right=inverted and "TOPRIGHT" or "BOTTOMRIGHT"
-            local direction=inverted and -1 or 1
-            labels.progress:SetPoint(left,f,left,gap,direction*(fill+gap))
-            labels.rate:SetPoint(right,f,right,-gap,direction*(fill+line+2*gap))
+            labels.fill,labels.block,labels.offset,labels.gap,labels.step=fill,block,offset,gap,step
+            left:ClearAllPoints()
+            right:ClearAllPoints()
+            local start=inverted and "TOPLEFT" or "BOTTOMLEFT"
+            local finish=inverted and "TOPRIGHT" or "BOTTOMRIGHT"
+            local y=inverted and -1 or 1
+            left:SetPoint(start,f,start,gap,y*(fill+gap))
+            right:SetPoint(finish,f,finish,-gap,y*(fill+gap+step))
         end
         return offset
     end
@@ -756,14 +794,15 @@ local function paintMeter(allowMask)
     end
     labels.progress:SetText(summary)
     labels.rate:SetText(f.pace)
-    local offset=layout(textSize)
-    local longest=math_max(number(read(labels.progress.GetUnboundedStringWidth,labels.progress)) or 0,
-        number(read(labels.rate.GetUnboundedStringWidth,labels.rate)) or 0)
-    if longest>inner then offset=layout(math_max(8,math_floor(textSize*(inner-2)/longest))) end
-    strip(f.edge,0,w,fill,offset)
-    strip(f.current,0,boundary,fill,offset)
-    strip(f.ready,boundary,length*math_min(cap-xp,meter.reward or 0)/cap,fill,offset)
-    strip(f.rest,boundary,length*math_min(cap-xp,rested)/cap,fill*2/7,offset+fill*5/7)
+    local function reflow()
+        local offset=layout()
+        strip(f.edge,0,w,fill,offset)
+        strip(f.current,0,boundary,fill,offset)
+        strip(f.ready,boundary,length*math_min(cap-xp,meter.reward or 0)/cap,fill,offset)
+        strip(f.rest,boundary,length*math_min(cap-xp,rested)/cap,fill*2/7,offset+fill*5/7)
+    end
+    labels.reflow=reflow
+    reflow()
     f:Show()
     if read(f.IsVisible,f)~=true or (number(read(f.GetEffectiveAlpha,f)) or 0)<=0 then return end
     if mask and bar then

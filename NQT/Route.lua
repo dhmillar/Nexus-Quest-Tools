@@ -4953,6 +4953,7 @@ function watchedSwitch.ink.capture(p,d)
             end
         end
     end
+    watchedSwitch.ink.bindAxes(p,t,d.path)
 end
 
 -- A nil planner owner is not itself a cancellation. The last positively
@@ -4988,6 +4989,72 @@ function watchedSwitch.ink.pinUV(t,path,d,goal)
     return ordinary(version) and version==saved.nav and read and ordinary(xy) and xy==nil
         and call(t.displayLease,path,-1,d.origin,goal)==saved
 end
+-- A dry display may lose both conversion results while the independent
+-- player UV and measured world body are still live. Bind the stock zone's
+-- sampled axes to this commit. Never use these samples to build a path.
+function watchedSwitch.ink.bindAxes(p,t,path)
+    if not t.xyAt or not t.displayLease or t.micro or path.caveLayered or not p.minimapData then return end
+    local previous=watchedSwitch.ink.committed
+    local prior=previous and previous.atomicInk
+    local size=t.maps.GetMapWorldSize
+    if not ordinary(size) or type(size)~="function" then return end
+    local a
+    if prior and prior.zoneAxes and previous.map==p.map and prior.world==t.world
+        and prior.maps==t.maps and prior.forward==t.forward and prior.inverse==t.inverse
+        and prior.vector==t.vector and prior.info==t.info and prior.zoneSize==size
+        and previous.snapshot.path==path then
+        a=prior.zoneAxes
+    else
+        a=call(zoneChart,p.map,{})
+    end
+    local d=p.minimapData
+    if not (a and a[8]==t.world and a[9]==p.map and d and d.origin and d.origin.map==p.map
+        and finite(d.w) and finite(d.h) and math.abs(a[3])<=.05 and math.abs(a[6])<=.05
+        and math.abs(a[4]+d.w)<=.05 and math.abs(a[5]+d.h)<=.05) then return end
+    local dx,dy=d.origin.x-.25,d.origin.y-.25
+    if (a[1]+a[3]*dx+a[5]*dy-t.x)^2+(a[2]+a[4]*dx+a[6]*dy-t.y)^2<=.10^2 then
+        t.zoneAxes,t.zoneSize=a,size
+    end
+end
+
+function watchedSwitch.ink.pairedBody(p,t,d,path,goal,x,y,z,w)
+    local a=t.zoneAxes
+    if not (a and t.world==w and not d.ownerGap and not d.markerGap and not d.blankXY
+        and not d.blankChart and d.rawPlayerChart==p.map and watchedSwitch.ink.committed==p
+        and rawequal(t.zoneSize,t.maps.GetMapWorldSize)
+        and finite(p.map) and not (p.map>=1453 and p.map<=1458)) then return false end
+    local info=call(t.info,p.map)
+    if not ordinary(info) or type(info)~="table" then return false end
+    local id,kind,parent,flags=rawget(info,"mapID"),rawget(info,"mapType"),rawget(info,"parentMapID"),rawget(info,"flags")
+    if not (finite(id) and id==p.map and finite(kind) and kind==3 and finite(parent)
+        and parent==(w==0 and 1415 or 1414) and ordinary(flags) and (flags==nil or finite(flags)
+            and math.floor(flags/128)%2==0 and math.floor(flags/1048576)%2==0)) then return false end
+    local u,v=d.origin.x,d.origin.y
+    local dx,dy=u-.25,v-.25
+    if (a[1]+a[3]*dx+a[5]*dy-x)^2+(a[2]+a[4]*dx+a[6]*dy-y)^2>.10^2 then return false end
+    if not scopeWaypoint and (not t.markerReceipt or not rawequal(t.log.ReadyForTurnIn,t.xyReady)
+        or not rawequal(t.log.IsComplete,t.xyComplete)
+        or not watchedSwitch.ink.incomplete(false,t.xyComplete,t.quest,pcall(t.xyReady,t.quest))) then return false end
+    local saved=call(t.displayLease,path,t.quest,d.origin,goal)
+    if not saved or not saved.api or not ordinary(saved.nav) or type(saved.nav)~="string" then return false end
+    local nav=call(saved.api.NavVersion)
+    if not ordinary(nav) or nav~=saved.nav or saved.nav~=path.navVersion then return false end
+    local terrain=t.terrain
+    local read,safeEdge=call(t.reader,w)
+    local safe=call(safeEdge,x,y,x,y)
+    if not (terrain and terrain.cells==67 and terrain.navigationBuild==71542
+        and type(read)=="function" and type(safeEdge)=="function" and ordinary(safe) and safe==true) then return false end
+    local step=(1600/3)/terrain.cells
+    local mask,height=call(read,math.floor(x/step-terrain.tx*terrain.cells),math.floor(y/step-terrain.ty*terrain.cells))
+    if not (finite(mask) and mask>0 and finite(height) and math.abs(z-height)<=4) then return false end
+    local uv=call(t.position,p.map,"player")
+    if not ordinary(uv) or type(uv)~="table" and type(uv)~="userdata" then return false end
+    local U,V=call(uv.GetXY,uv)
+    return finite(U) and finite(V) and U==u and V==v and t.maps==C_Map
+        and rawequal(t.zoneSize,t.maps.GetMapWorldSize) and t.reader==AT.GetCaveWorldReaders
+        and call(t.displayLease,path,t.quest,d.origin,goal)==saved
+end
+
 function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
     local t=p and p.atomicInk
     local old=p and p.snapshot
@@ -5121,13 +5188,12 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
         return watchedSwitch.diag.reject("atomic-body-stock-projection")
     end
     if blankPosition and not cleanBlank then return watchedSwitch.diag.reject("atomic-stock-not-blank") end
-    -- Map.GetMapPosFromWorldPos may return nothing. Only an existing
-    -- display lease on the current chart can use the independent live
-    -- player UV and its forward match to the measured body in that case.
+    -- Zero returns only. With both directions missing, the committed
+    -- display must also pass the independent pairedBody proof below.
     local inverseGap=false
     local function inverseReceipt(ok,...)
         if not ok then return false end
-        if not forwardGap and select("#",...)==0 and d.committedDry and d.atomicPending and not stationary
+        if select("#",...)==0 and d.committedDry and d.atomicPending and not stationary
             and not blankPosition and not path.caveLayered and not d.markerGap
             and (not chartGap and d.rawPlayerChart==p.map or chartGap and not t.micro and d.rawPlayerChart==nil)
             and watchedSwitch.ink.committed==p and t.displayLease then inverseGap=true;return true end
@@ -5208,8 +5274,15 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
     end
     local pinUV=scopeWaypoint and not published and not chartGap and retainedXY and cleanBlank
         and watchedSwitch.ink.pinUV(t,path,d,goal)
+    local function displayValid()
+        if inverseGap and forwardGap then
+            if type(x)~="number" then return false end
+            return watchedSwitch.ink.pairedBody(p,t,d,path,goal,x,y,z,w)
+        end
+        return call(AT.CheckPersistentDryDisplayInk,path,t.quest,d.origin,goal,t.displayLease,inverseGap,forwardGap)==true
+    end
     local displayOnly=pinUV or not published and not chartGap and not d.blankXY and not dual and not chartInk
-        and type(t.displayLease)=="function" and call(AT.CheckPersistentDryDisplayInk,path,t.quest,d.origin,goal,t.displayLease,inverseGap,forwardGap)==true
+        and type(t.displayLease)=="function" and displayValid()
     if not published and not replacement and not dual and not chartInk and not displayOnly then return watchedSwitch.diag.reject("atomic-publication-receipt") end
     if replacement then
         local receipt=t.markerReceipt
@@ -5275,7 +5348,7 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
                                 and call(watchedSwitch.ink.objectiveRows,t.log,q,receipt.rows)==receipt.rows) then return watchedSwitch.diag.reject("atomic-display-marker-rows") end
                         end
                         if pinUV and not watchedSwitch.ink.pinUV(t,path,d,goal)
-                            or not pinUV and call(AT.CheckPersistentDryDisplayInk,path,q,d.origin,goal,t.displayLease,inverseGap,forwardGap)~=true then
+                            or not pinUV and not displayValid() then
                             return watchedSwitch.diag.reject("atomic-display-receipt")
                         end
                         local body2,a,b,c,e=pcall(t.body,"player")
