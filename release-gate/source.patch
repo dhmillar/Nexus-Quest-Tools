@@ -5,162 +5,207 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2489
-+## Version: 1.5.2490
+-## Version: 1.5.2490
++## Version: 1.5.2491
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -8953,7 +8953,7 @@
+diff --git a/NQT/QuestMenu.lua b/NQT/QuestMenu.lua
+--- a/NQT/QuestMenu.lua
++++ b/NQT/QuestMenu.lua
+@@ -1079,6 +1079,11 @@
+         local ok,v=pcall(fn,...)
+         if ok and readable(v) then return v end
      end
- end
- 
--local routeEvents={"SUPER_TRACKING_CHANGED","SUPER_TRACKING_PATH_UPDATED","WAYPOINT_UPDATE","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
-+local routeEvents={"PLAYER_REGEN_DISABLED","SUPER_TRACKING_CHANGED","SUPER_TRACKING_PATH_UPDATED","WAYPOINT_UPDATE","QUEST_WATCH_LIST_CHANGED","PLAYER_MAP_CHANGED","ZONE_CHANGED_NEW_AREA"}
- local function updateObserver()
-     if not observer then return end
-     local active=not not wantRoute()
-@@ -10387,7 +10387,26 @@
-             end
++    local function stockOverview()
++        local api,addon,wise=_G["OpenMapAPI"],_G["OpenMap"],_G["MapWiseAPI"]
++        return readable(api) and readable(addon) and readable(wise)
++            and api==nil and addon==nil and wise==nil
++    end
+     function AT.RefreshTrialLakeMapMarkers()
+         local map=WorldMapFrame
+         local chart=invoke(map,"GetMapID")
+@@ -1100,13 +1105,21 @@
          end
+         local mapWiseUI=readFrame(readFrame(MapWiseAPI,"UI"),"frame")
+         if mapWiseUI and invoke(mapWiseUI,"IsVisible")==true then AT.HideTrialLakeMapMarkers();return end
+-        if not points then
++        local overview=not points and (chart==1414 or chart==1415)
++        if overview then
++            if not stockOverview() then AT.HideTrialLakeMapMarkers();return end
++            points=AT.GetContinentPickupApproaches(chart)
++        elseif not points then
+             if not (charts[chart] or type(AT.IsObjectiveTriggerMap)=="function" and AT.IsObjectiveTriggerMap(chart)
+                 or type(AT.IsObservedPickupMap)=="function" and AT.IsObservedPickupMap(chart)) then AT.HideTrialLakeMapMarkers();return end
+             points=AT.GetClassRiteMapMarkers(chart)
+         end
+         if type(points)~="table" or #points==0 then AT.HideTrialLakeMapMarkers();return end
+         local host=invoke(map,"GetCanvas")
++        if overview and (not stockOverview() or WorldMapFrame~=map or invoke(map,"GetMapID")~=chart
++            or invoke(host,"IsForbidden")~=false or invoke(host,"CanBeAccessedInContext")~=true
++            or invoke(host,"IsProtected")~=false or invoke(host,"IsAnchoringRestricted")~=false
++            or invoke(host,"IsVisible")~=true) then AT.HideTrialLakeMapMarkers();return end
+         if view and (invoke(host,"IsForbidden")~=false or invoke(host,"CanBeAccessedInContext")~=true
+             or invoke(host,"IsProtected")~=false or invoke(host,"IsAnchoringRestricted")~=false
+             or invoke(host,"IsVisible")~=true or not sameView(view)) then AT.HideTrialLakeMapMarkers();return end
+@@ -1130,6 +1143,7 @@
+                     local live=WorldMapFrame
+                     if live~=map or invoke(live,"GetMapID")~=activeChart or invoke(live,"GetCanvas")~=host
+                         or activeView and not sameView(activeView)
++                        or not activeView and (activeChart==1414 or activeChart==1415) and not stockOverview()
+                         or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then
+                         lastPaint=nil;self:Hide()
+                     end
+@@ -1148,6 +1162,11 @@
+         local ok=pcall(function()
+             local level=invoke(host,"GetFrameLevel")
+             if number(level) then frame:SetFrameLevel(math.max(level+16,view and view.top+2 or 0)) end
++            local lanes
++            if overview then
++                lanes={}
++                table.sort(points,function(a,b)return a.y<b.y or a.y==b.y and a.x<b.x end)
++            end
+             for i,p in ipairs(points) do
+                 local v=markers[i]
+                 if not v then
+@@ -1175,7 +1194,7 @@
+                     end
+                     v.ring:SetAlpha(.78);v.ring:Show();v.dot:Hide()
+                 else
+-                    local size=(source or credit) and 8 or 14
++                    local size=overview and 7 or (source or credit) and 8 or 14
+                     v.frame:SetSize(size,size);v.edge:Show();v.dot:Show()
+                     if v.ring then v.ring:Hide() end
+                 end
+@@ -1187,8 +1206,22 @@
+                         if other.x>p.x and (other.x-p.x)*w<145 and math.abs(other.y-p.y)*h<21 then left=true;break end
+                     end
+                 end
++                -- Separate clustered overview captions, never move the observed dots.
++                local dy=0
++                if lanes then
++                    local x,y=p.x*w,p.y*h
++                    if x<130 then left=false end
++                    local edge=left and x-8 or x+8
++                    local start=left and edge-130 or edge
++                    local line=y
++                    for _,prior in ipairs(lanes) do
++                        if math.abs(start-prior.x)<130 then line=math.max(line,prior.y+15) end
++                    end
++                    lanes[#lanes+1]={x=start,y=line}
++                    dy=y-line
++                end
+                 v.caption:ClearAllPoints()
+-                v.caption:SetPoint(left and "RIGHT" or "LEFT",v.frame,left and "LEFT" or "RIGHT",left and -4 or 4,0)
++                v.caption:SetPoint(left and "RIGHT" or "LEFT",v.frame,left and "LEFT" or "RIGHT",left and -4 or 4,dy)
+                 local green=p.kind=="turn-in"
+                 local blue=p.kind=="search" or p.kind=="loot-observed"
+                 v.dot:SetColorTexture(green and .23 or blue and .27 or 1,green and 1 or blue and .75 or .77,green and .42 or blue and 1 or .24,.95)
+diff --git a/NQT/Quests.lua b/NQT/Quests.lua
+--- a/NQT/Quests.lua
++++ b/NQT/Quests.lua
+@@ -4876,14 +4876,42 @@
+         end
+         if #out>0 then return out end
      end
-+    function selectedTaxiEvents.combatEntry()
-+        -- The provider can switch the visible canvas later in this
-+        -- same dispatch. Wake the normal checked refresh only after
-+        -- a real handoff, without changing the quest-event batch.
-+        if routePolling and C_Timer
-+            and call(AT.GetWorldRouteDisplayStatus)=="walking path (OpenMap)" then
-+            local ticket={}
-+            local function checkCanvas()
-+                if padOpenWake.combatCanvas~=ticket then return end
-+                padOpenWake.combatCanvas=nil
-+                if routePolling and wantRoute() and call(AT.IsStitchedCombatCanvasPending)==true then
-+                    AT.RefreshQuestRoute()
+-    function AT.GetStitchedPickupApproaches()
++    local function collectApproaches(world)
+         local out,seen={},{}
+         for _,record in pairs(records)do
+-            if record.approach then
++            if record.approach and (world==nil or record[5][1][6]==world) then
+                 local m=record[5][1][5]
+                 if not seen[m] then
+                     seen[m]=true
+                     for _,p in ipairs(AT.GetObservedPickupMapMarkers(m,true) or {})do out[#out+1]=p end
 +                end
 +            end
-+            padOpenWake.combatCanvas=ticket
-+            if not pcall(C_Timer.After,0,checkCanvas) then padOpenWake.combatCanvas=nil end
 +        end
++        return out
 +    end
-     local function onEvent(_,event,questID,nextMap)
-+        if event=="PLAYER_REGEN_DISABLED" then return selectedTaxiEvents.combatEntry() end
-         selectedTaxiEvents.watch.diag.event=selectedTaxiEvents.watch.diag.text(event)
-         if event=="ADDON_LOADED" or event=="PLAYER_ENTERING_WORLD" then return selectedTaxiEvents.frameReady() end
-         if selectedTaxiEvents.ignorePacedNotice(event,questID,nextMap) then return end
-diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
---- a/NQT/WorldRoute.lua
-+++ b/NQT/WorldRoute.lua
-@@ -663,10 +663,12 @@
-     local alpha=call(member(canvas,"GetEffectiveAlpha"),canvas)
-     return finite(alpha) and alpha>0
- end
--function stockChartInk.pinMatch(snapshot,owner,raw)
-+function stockChartInk.pinMatch(snapshot,owner,raw,combatPin)
-     local path=snapshot.path
-     local match=call(AT.DoesPublishedWaypointMatch,path,owner,raw)
-     if match==nil and type(snapshot.metricWitness)=="function" and path.current71542Graph then return false end
-+    if combatPin and match==false and owner==nil and raw==snapshot.selected.map
-+        and call(combatPin)==true then return true end
-     -- Closing a chart retires its pixels. Reopening that same stock
-     -- chart can reproject the independently current minimap lease while
-     -- the walking provider is waiting for a coordinate conversion.
-@@ -1137,6 +1139,71 @@
- end
- 
- local worldRouteDisplay="hidden"
-+
-+-- OpenMap's stitched combat view takes over without hiding the map
-+-- or changing the displayed map ID. A wake is not projection authority.
-+function stockChartInk.combatSurface(map,old,destination,expected)
-+    if not (expected and measurable(map) and call(map.IsVisible,map)==true and measurable(old)) then return false end
-+    local api,own=openMapSurface(map,false)
-+    local port=call(frameMember,map,"ScrollContainer")
-+    local stock=call(map.GetCanvas,map)
-+    local nextCanvas=own or stock
-+    local aspect=Enum and Enum.SecretAspect and Enum.SecretAspect.Alpha
-+    if not (rawequal(api,expected) and measurable(nextCanvas) and not rawequal(nextCanvas,old)
-+        and (not destination or rawequal(destination,nextCanvas)) and measurable(stock)
-+        and measurable(port) and rawequal(call(frameMember,port,"Child"),stock)
-+        and call(port.IsVisible,port)==true and call(nextCanvas.IsVisible,nextCanvas)==true
-+        and finite(aspect) and call(stock.HasSecretAspect,stock,aspect)==false
-+        and call(nextCanvas.HasSecretAspect,nextCanvas,aspect)==false
-+        and call(stock.GetAlpha,stock)==(own and 0 or 1)
-+        and (own and rawequal(old,stock) or not own and call(old.IsVisible,old)==false)) then return false end
-+    local alpha=call(nextCanvas.GetEffectiveAlpha,nextCanvas)
-+    if not (finite(alpha) and alpha>0 and call(nextCanvas.IsProtected,nextCanvas)==false
-+        and call(api.Showing)=="stitched") then return false end
-+    local addon=call(frameMember,_G,"OpenMap")
-+    local mod=type(addon)=="table" and call(addon.GetModule,addon,"worldmap",true)
-+    return type(mod)=="table" and call(mod.PadViewShown)==false and call(mod.DungeonViewShown)==false
-+        and call(mod.OwnViewOn)==(own~=nil) and (not own or rawequal(call(mod.OwnCanvas),nextCanvas))
-+        and rawequal(call(frameMember,_G,"OpenMapAPI"),api) and rawequal(map,WorldMapFrame)
-+end
-+
-+function AT.IsStitchedCombatCanvasPending()
-+    return worldRouteDisplay=="walking path (OpenMap)" and measurable(WorldMapFrame)
-+        and rawequal(call(WorldMapFrame.GetCanvas,WorldMapFrame),canvas)
-+        and stockChartInk.combatSurface(WorldMapFrame,canvas,nil,stitch)
-+end
-+
-+-- setup() revokes the outgoing bank before the new strokes commit.
-+-- Carry only its same-pin proof across that one synchronous bank swap.
-+function stockChartInk.combatPin(snapshot,map,id,parent,api)
-+    local bank,old,path=lines,canvas,snapshot.path
-+    local basis=bank and bank.stitchedView
-+    if not (basis and not bank.revoked and bank.walkPath==path and bank.canvasHost==old
-+        and bank.mapHost==map and bank.chart==id and snapshot.selected.map==id
-+        and path.current71542Graph==true and not path.caveLayered
-+        and type(snapshot.metricWitness)=="function" and rawequal(api,stitch)
-+        and not (path.sw71542 or path.explicit71427)
-+        and rawequal(api,basis.api) and stockChartInk.combatSurface(map,old,parent,api)) then return end
-+    local stock=call(map.GetCanvas,map)
-+    if not (rawequal(stock,old) or rawequal(stock,parent) and bank.combatCanvas) then return end
-+    local revision=bank.withdrawal or 0
-+    return function()
-+        if not (canvas==parent and lines~=bank and not lines.revoked and bank.revoked
-+            and bank.withdrawal==revision+1 and rawequal(stitch,api) and snapshot.path==path
-+            and rawequal(map,WorldMapFrame) and measurable(map) and call(map.GetMapID,map)==id
-+            and rawequal(call(map.GetCanvas,map),stock) and call(map.IsVisible,map)==true
-+            and rawequal(C_Map,basis.maps) and rawequal(C_Map.GetWorldPosFromMapPos,basis.forward)
-+            and rawequal(api.CanvasFromWorldPos,basis.project) and call(api.Showing)=="stitched"
-+            and call(C_Map.GetBestMapForUnit,"player")==id and call(snapshot.metricWitness)==true
-+            and call(AT.IsCommittedWalkPaintCurrent,path)==true) then return false end
-+        if not stockChartInk.combatSurface(map,old,parent,api) then return false end
-+        local view=points and points.stitchedBasis
-+        local u,v,z=call(api.GetView)
-+        return view and view.api==api
-+            and finite(u) and finite(v) and finite(z) and u==view.u and v==view.v and z==view.zoom
-+            and canvas==parent and not lines.revoked and bank.withdrawal==revision+1
++    function AT.GetStitchedPickupApproaches()
++        return collectApproaches(nil)
 +    end
-+end
- 
- local function clearStitchedWake()
-     local r=stitchedWake.pending
-@@ -4828,6 +4895,8 @@
-     local w,h=stockChartInk.dimensions(sizeHost,walk and not (pad or m or ownCanvas) and snapshot.path,id,map,walk and not nextStitch and snapshot.previousInkPath)
-     if not finite(w) or not finite(h) or w<1 or h<1 then suspendWorldProjection("world-map dimensions unavailable");return end
-     local changedSurface=parent~=canvas
-+    local combatPin=changedSurface and nextStitch and directStockPin and not layered
-+        and stockChartInk.combatPin(snapshot,map,id,parent,nextStitch)
-     if not setup(parent) then AT.HideWorldQuestRoute();return end
-     local nextKey=m and (tostring(parent)..":"..tostring(db.map)..":"..tostring(db.mode)..":"..tostring(m.active)
-         ..":"..tostring(mw.PaperAtlas and mw.PaperAtlas.state)..":"..tostring(mw.Seamless and mw.Seamless.state))
-@@ -5800,7 +5869,7 @@
-             if not (clean(o) and o==nil and finite(raw) and raw==directStockPin.map
-                 and sameTravelPoint(p,snapshot.selected)
-                 and (layered and call(AT.IsCavePathCurrent,snapshot.path)==true
--                    or not layered and stockChartInk.pinMatch(snapshot,o,raw)==true)) then
-+                    or not layered and stockChartInk.pinMatch(snapshot,o,raw,combatPin)==true)) then
-                 suspendWorldProjection("waypoint changed during stroke handoff")
-                 return
++    -- Only a native continent with a verified direct zone child can
++    -- display its pickup observations. Keep the zone records immutable.
++    function AT.GetContinentPickupApproaches(chart)
++        local world=chart==1414 and 1 or chart==1415 and 0
++        if not world or not M or M~=C_Map then return end
++        local info=call(M.GetMapInfo,chart)
++        if field(info,"mapID")~=chart or field(info,"mapType")~=2 then return end
++        local out={}
++        for _,p in ipairs(collectApproaches(world)) do
++            if p.world==world and finite(p.wx) and finite(p.wy) then
++                local point=call(CreateVector2D,p.wx,p.wy)
++                if point then
++                    local id,v=call(M.GetMapPosFromWorldPos,world,point,chart)
++                    local x,y=call(function()return v:GetXY()end)
++                    if id==chart and xyValid(x,y) and x>0 and x<1 and y>0 and y<1 then
++                        local w,a,b=worldPosition(chart,x,y)
++                        if w==world and finite(a) and finite(b) and (a-p.wx)^2+(b-p.wy)^2<=.25^2 then
++                            out[#out+1]={map=chart,x=x,y=y,quest=p.quest,item=p.item,kind=p.kind,label=p.label}
++                        end
++                    end
+                 end
              end
-@@ -5845,6 +5914,7 @@
-     lines.parentPin=nil
-     lines.childPin=walk and child and directStockPin and not layered and used>0 and snapshot.path or nil
-     lines.closedPin=nil
-+    lines.combatCanvas=ownCanvas~=nil
-     lines.walkPath=walk and snapshot.path or nil
-     lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
-     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
+         end
+diff --git a/NQT/TownServices.lua b/NQT/TownServices.lua
+--- a/NQT/TownServices.lua
++++ b/NQT/TownServices.lua
+@@ -101,18 +101,24 @@
+     if t and not r.classicReference and r.id==t.id and r.map==t.map and r.role==t.role
+         and r.x==t.x and r.y==t.y and r.group==t.group then return t.label end
+ end
+-local function classOfTitle(title)
++local function classOfTitle(title,guideName)
+     local t=clean(title)
+-    if t:find("innkeeper",1,true) then return "innkeeper" end
++    -- Guide column five is a name. Only whole service words count there.
++    -- Keep the existing compound matches for actual merchant titles.
++    local function has(word)
++        if guideName then return t:find("%f[%a]"..word.."s?%f[%A]") end
++        return t:find(word,1,true)
++    end
++    if has("innkeeper") then return "innkeeper" end
+     for _,word in ipairs({"food","drink","baker","butcher","bread","cheese","fruit","bartender","meat vendor"}) do
+-        if t:find(word,1,true) then return "food" end
+-    end
+-    if t:find("general goods",1,true) or t:find("general supplies",1,true) then return "general" end
+-    if t:find("reagent",1,true) then return "reagent" end
+-    if t:find("ammo",1,true) or t:find("ammunition",1,true) or t:find("bowyer",1,true)
+-        or t:find("gunsmith",1,true) or t:find("fletcher",1,true) then return "ammunition" end
+-    if t:find("weapon",1,true) then return "weapons" end
+-    if t:find("armor",1,true) or t:find("armour",1,true) then return "armor" end
++        if has(word) then return "food" end
++    end
++    if has("general goods") or has("general supplies") then return "general" end
++    if has("reagent") then return "reagent" end
++    if has("ammo") or has("ammunition") or has("bowyer")
++        or has("gunsmith") or has("fletcher") then return "ammunition" end
++    if has("weapon") then return "weapons" end
++    if has("armor") or has("armour") then return "armor" end
+ end
+ local aliases={food="vendor",general="vendor",ammunition="vendor",reagent="vendor",weapons="vendor",armor="vendor"}
+ local merchantRoleOrder={"general","ammunition","food","reagent","weapons","armor"}
+@@ -275,7 +281,7 @@
+         for map,rows in pairs(set or {}) do
+             for _,r in ipairs(rows) do
+                 local role=guideRoles[r[1]]
+-                if role=="vendor" then role=classOfTitle(r[5]) or role end
++                if role=="vendor" then role=classOfTitle(r[5],true) or role end
+                 local id=r[6]
+                 local trainer=(db.VerifiedTrainerServices or {})[id]
+                 local group=trainer and (role=="class" or role=="profession") and trainer[2] or nil
+@@ -509,7 +515,11 @@
+     return lists,false,direct,now
+ end
+ local function inGroup(r,filter)
+-    return filter=="" or clean(r.group)==filter or clean(r.name):find(filter,1,true)
++    if filter=="" or clean(r.group)==filter then return true end
++    -- Match canonical merchant roles and their established title aliases
++    -- before falling back to literal NPC name searches.
++    if aliases[r.role] and (filter==r.role or filter==r.role.." vendor" or filter==r.role.." merchant") then return true end
++    return clean(r.name):find(filter,1,true)
+ end
+ local function findServices(lists,role,group)
+     local out,seen={},{}
