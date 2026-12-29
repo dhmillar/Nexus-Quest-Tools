@@ -343,13 +343,82 @@ local function guardedClick(self,mouse,...)
     local owner=captureOffer()
     if not sameOffer(owner) or not manualOffer(id) or not sameOffer(owner) then return end
     pending={id=id,mouse=mouse,button=button,callback=original,owner=owner}
-    local shown=read(StaticPopup_Show,KEY,label..": "..title,nil,pending)
-    if not shown then pending=nil;say("Confirmation window was unavailable. Click Accept again after closing other dialogs.") end
+    local confirmationShown=read(StaticPopup_Show,KEY,label..": "..title,nil,pending)
+    if not confirmationShown then pending=nil;say("Confirmation window was unavailable. Click Accept again after closing other dialogs.") end
 end
 wrapper=guardedClick
+-- A group-start invitation uses Blizzard's QUEST_ACCEPT popup instead of
+-- QUEST_DETAIL. Match its live sender/title to the synchronous event. Only
+-- announce a positive escort ID; never replace or forward the native click.
+local invitation,announced
+local function accessible(value)
+    if not ordinary(value) then return false end
+    return type(canaccessvalue)=="function" and read(canaccessvalue,value)==true
+end
+local function readablePopup(obj)
+    return accessible(obj) and obj and method(obj,"IsForbidden")==false
+        and method(obj,"CanBeAccessedInContext")==true and method(obj,"IsProtected")==false
+end
+local function popupField(obj,key) return obj[key] end
+local function matchingDialog(find,r)
+    local dialog=read(find,"QUEST_ACCEPT")
+    if not readablePopup(dialog) or method(dialog,"IsVisible")~=true then return end
+    local label=read(popupField,dialog,"Text")
+    if not readablePopup(label) or method(label,"IsVisible")~=true then return end
+    local sender,title=read(popupField,label,"text_arg1"),read(popupField,label,"text_arg2")
+    if not accessible(sender) or not accessible(title) or sender~=r.sender or title~=r.title then return end
+    return dialog
+end
+local function warnInvitation()
+    local r=invitation
+    if not r then return end
+    local find=read(popupField,_G,"StaticPopup_FindVisible")
+    local dialog=matchingDialog(find,r)
+    if not dialog or rawequal(announced,dialog) then return end
+    r.dialog=dialog
+    local now=read(GetTime)
+    if type(now)~="number" or not (now>=r.time and now-r.time<=1) or not enabled()
+        or not rawequal(r.db,AT.db) or not rawequal(r.char,AT.char) or grouped()~=true
+        or not rawequal(r.log,C_QuestLog) or read(r.log.IsOnQuest,r.id)~=false
+        or AT.GetGroupEscortReason(r.id,nil)~="escort" then return end
+    if not rawequal(find,(read(popupField,_G,"StaticPopup_FindVisible")))
+        or not rawequal(dialog,(matchingDialog(find,r))) or invitation~=r then return end
+    invitation=nil
+    announced=dialog
+    local msg="Escort quest: "..r.title:gsub("|","||")..". Make sure your group is ready before accepting."
+    say(msg)
+    method(UIErrorsFrame,"AddMessage",msg,1,.75,.2,1)
+end
+local function sharedOffer(sender,title,id)
+    invitation=nil
+    if not enabled() or not accessible(id) or not qid(id) or not accessible(sender) or not accessible(title)
+        or type(sender)~="string" or sender=="" or type(title)~="string" or title==""
+        or title:find("%c") or grouped()~=true or not ordinary(C_QuestLog) or not C_QuestLog
+        or type(C_QuestLog.GetNumQuestLogEntries)~="function" then return end
+    -- The full-log dialog is a different stock offer flow.
+    local limit=read(popupField,_G,"MAX_QUESTS")
+    local ok,_,count=pcall(C_QuestLog.GetNumQuestLogEntries)
+    if not ok or not accessible(count) or type(count)~="number" or count<0 or count%1~=0
+        or not accessible(limit) or not qid(limit) or count>=limit then return end
+    local now=read(GetTime)
+    if type(now)~="number" or not (now>=0 and now<math.huge) then return end
+    local r={sender=sender,title=title,id=id,db=AT.db,char=AT.char,log=C_QuestLog,time=now}
+    invitation=r
+    warnInvitation()
+    -- NQT can precede Blizzard's listener. PopupOpened handles that order
+    -- immediately. Expire any unmatched receipt on the next frame.
+    if invitation~=r then return end
+    local function finish()
+        if invitation==r then warnInvitation() end
+        if invitation==r then invitation=nil end
+    end
+    local armed,result=pcall(C_Timer and C_Timer.After,0,finish)
+    if invitation==r and (not armed or not ordinary(result) or result==false) then invitation=nil end
+end
 function AT.RefreshEscortConfirm()
     if not frame then return end
     if not enabled() then
+        invitation,announced=nil,nil
         guardedEscortId=nil
         clear()
         if button and read(InCombatLockdown)==false and safeButton(button)
@@ -384,9 +453,24 @@ end
 function AT.InitEscortConfirm()
     if frame then return end
     frame=CreateFrame("Frame")
-    frame:SetScript("OnEvent",function(_,event)
+    local popups=read(popupField,_G,"PopupEventManager")
+    local register=popups and read(popupField,popups,"RegisterCallback")
+    if type(register)=="function" then
+        pcall(register,popups,"PopupOpened",warnInvitation,frame)
+        pcall(register,popups,"PopupClosed",function(_,dialog)
+            if (announced or invitation) and accessible(dialog) then
+                if rawequal(dialog,announced) then announced=nil end
+                if invitation and rawequal(dialog,invitation.dialog) then invitation=nil end
+            end
+        end,frame)
+    end
+    frame:SetScript("OnEvent",function(_,event,sender,title,offerID)
+        if event=="QUEST_ACCEPT_CONFIRM" then sharedOffer(sender,title,offerID);return end
+        if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEAVING_WORLD" then announced=nil end
+        if event~="PLAYER_REGEN_ENABLED" and event~="GROUP_ROSTER_UPDATE" then invitation=nil end
         if event=="PLAYER_REGEN_ENABLED" then AT.RefreshEscortConfirm();return end
         if event=="GROUP_ROSTER_UPDATE" then
+            if invitation and grouped()~=true then invitation=nil end
             clear()
             -- The grouped dialog was the only warning. If the player
             -- leaves the party with that offer open, the next click is solo.
@@ -434,7 +518,7 @@ function AT.InitEscortConfirm()
         -- Native QUEST_ACCEPT_CONFIRM is intentionally not intercepted.
         clear()
     end)
-    for _,event in ipairs({"QUEST_DETAIL","QUEST_FINISHED","QUEST_ACCEPTED","QUEST_GREETING","QUEST_PROGRESS","QUEST_COMPLETE",
+    for _,event in ipairs({"QUEST_ACCEPT_CONFIRM","QUEST_DETAIL","QUEST_FINISHED","QUEST_ACCEPTED","QUEST_GREETING","QUEST_PROGRESS","QUEST_COMPLETE",
         "GOSSIP_SHOW","QUEST_TURNED_IN","QUEST_REMOVED","GROUP_ROSTER_UPDATE","PLAYER_REGEN_ENABLED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD"}) do
         pcall(frame.RegisterEvent,frame,event)
     end
