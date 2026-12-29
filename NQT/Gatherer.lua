@@ -2508,15 +2508,26 @@ function AT.InitGatherer()
                         local awaitGUID=false
                         if hint=="" and type(canaccessvalue)=="function" and read(canaccessvalue,unit)==true
                             and host(retired.plate) and pendingReadable(unit)
-                            and read(UnitIsGameObject,SOFT)==true and inquiry(api,get,SOFT)==retired.plate
-                            and read(UnitIsUnit,SOFT,unit)==true and world.retired==retired and world.unitEpoch==epoch then
-                            local focus=pendingObject(SOFT)
-                            -- A fresh ADD can identify the same current pair before
-                            -- either GUID is available. Remember only its token.
-                            -- Require the retired GUID on BOTH readers at repaint.
-                            awaitGUID=focus=="" and rawequal(nativeTokenOf(retired.plate),unit)
+                            and read(UnitIsGameObject,SOFT)==true then
+                            local mapped,available=inquiry(api,get,SOFT)
+                            if mapped==retired.plate
+                                and read(UnitIsUnit,SOFT,unit)==true and world.retired==retired and world.unitEpoch==epoch then
+                                local focus=pendingObject(SOFT)
+                                -- A fresh ADD can identify the same current pair before
+                                -- either GUID is available. Remember only its token.
+                                -- Require the retired GUID on BOTH readers at repaint.
+                                awaitGUID=focus=="" and rawequal(nativeTokenOf(retired.plate),unit)
+                                    and read(UnitIsInInteractRange,SOFT)==true and read(UnitIsInInteractRange,unit)==true
+                                matched=focus==retired.guid or awaitGUID
+                            elseif available and not mapped and world.direct and world.direct.direct==false
+                                and world.direct.guid==retired.guid and world.direct.focusEpoch==world.focusEpoch
+                                and pendingObject(SOFT)==retired.guid and rawequal(nativeTokenOf(retired.plate),unit)
                                 and read(UnitIsInInteractRange,SOFT)==true and read(UnitIsInInteractRange,unit)==true
-                            matched=focus==retired.guid or awaitGUID
+                                and read(UnitIsUnit,SOFT,unit)==true then
+                                -- A token-only plate can return before its new token has a GUID.
+                                -- Keep only the ADD hint. Reprove both GUIDs and ranges at paint.
+                                matched,awaitGUID=true,true
+                            end
                         end
                         if matched and world.retired==retired and world.unitEpoch==epoch then
                             retired.awaitGUID=awaitGUID
