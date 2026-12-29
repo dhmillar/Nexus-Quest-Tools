@@ -5957,13 +5957,22 @@ function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
         return ink.current(p,d,false) and ink.committed==p and p.atomicInk==t
             and scopeQuest==quest and selectionSource==t.source
     end
+    -- A second GetPlayerFacing sample can become ordinary nil after a
+    -- usable first one. It cannot authorize a transform or commit, but
+    -- the existing strokes may survive on the independently proved walk.
+    local lostFacing=false
     local function valid()
-        if not geometryCurrent() then return false end
+        if lostFacing or not geometryCurrent() then return false end
         if gap then return true end
         local w,h,r,m,rot,a=ink.readCommittedCamera(t)
-        return w==W and h==H and r==R and m==shape and rot==rotating and a==facing
+        if w~=W or h~=H or r~=R or m~=shape or rot~=rotating then return false end
+        lostFacing=rot==true and a==nil
+        return not lostFacing and a==facing
     end
-    if not valid() then return false end
+    local function canKeep()
+        return valid() or lostFacing and geometryCurrent()
+    end
+    if not canKeep() then return false end
     if checkOnly then return true end
     local previous=p.minimapSegment or snap.segment
     if not finite(previous) then return false end
@@ -5983,7 +5992,7 @@ function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
     end
     if not best or best>3.5^2 and not (d.headOnly and segment==1 and fraction==0) then return false end
     local last=p.committedDryState
-    if gap then
+    if gap or lostFacing then
         p.committedDryState=nil
     elseif not (last and last.x==d.origin.x and last.y==d.origin.y and last.segment==segment and last.fraction==fraction
         and last.W==W and last.H==H and last.R==R and last.shape==shape
@@ -5994,7 +6003,7 @@ function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
         local done,committed
         if ok then done,committed=pcall(ink.commit,count,valid) end
         if not done or not committed then
-            if ink.retiring or not ink.abort() or not valid() then return false end
+            if ink.retiring or not ink.abort() or not canKeep() then return false end
             -- The old bank is intact. Only the world view gets the fresh trim
             -- until a complete minimap replacement can be committed.
             p.committedDryState=nil
@@ -6006,7 +6015,7 @@ function watchedSwitch.ink.dryCommittedPaint(p,quest,checkOnly,ownerOnly)
             p.minimapRotating,p.minimapCosine,p.minimapSine=rotating,d.cosine,d.sine
             p.minimapOrigin=d.origin;p.minimapAt=call(GetTime)
         end
-    elseif not valid() then return false end
+    elseif not canKeep() then return false end
     p.turn,p.turnBasis=nil,nil
     clearTurnCue()
     watchedSwitch.frozenInk=true
