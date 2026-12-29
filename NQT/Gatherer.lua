@@ -1075,7 +1075,7 @@ local function classify(unit)
         if related==true then return "quest",blocked end
         if not hasCursor and not ok then return nil end
     end
-    if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked end
+    if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked,true end
     return nil,nil,nil,not hasCursor
 end
 local function plateAccess(p,explicit)
@@ -2149,12 +2149,15 @@ local function evaluate()
         and current(r,true,true) then
         k=classify(SOFT)
         if k and not current(r,true,true) then k=nil end
-    elseif noCursor and r.direct and r.alias==SOFT and r.nativeToken
-        and (learnedGathering.herb or learnedGathering.ore) then
-        local token,epoch=r.nativeToken,world.unitEpoch
+    elseif noCursor and r.direct and r.alias==SOFT and (r.nativeToken or r.eventToken)
+        and (learnedGathering.herb or learnedGathering.ore or AT.db.gathererLootables==true) then
+        -- A detached receipt may already have a unique, verified ADD while
+        -- the stock mixin has no token yet. Reprove both mappings as usual.
+        local token,epoch=r.nativeToken or r.eventToken,world.unitEpoch
         if world.cursorBinding(r,token,epoch) then
             local category,_,cursor=classify(token)
-            if cursor==true and (category=="herb" or category=="ore")
+            if cursor==true and (category=="herb" or category=="ore"
+                or category=="loot" and AT.db.gathererLootables==true)
                 and world.cursorBinding(r,token,epoch) then k=category end
         end
     end

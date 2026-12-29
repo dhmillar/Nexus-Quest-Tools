@@ -1508,7 +1508,7 @@ do
     -- observed, ordinary baseline and already queued permitted messages
     -- can survive a temporary restriction with the exact same party.
     -- Do not read quest progress or originate messages while paused.
-    local function pause(logEvent)
+    local function pause(logEvent,bagEvent)
         diagnostic.flow="paused"
         local live=rosterIdentity()
         if not partySession() or not active or not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char) then reset();return end
@@ -1568,6 +1568,31 @@ do
                         and not accepting[qid] and not departed[qid] and next(state.rows or {}) then
                         paused.ids[qid]=state
                         paused.count=paused.count+1
+                    end
+                end
+            end
+        end
+        -- A bag notification is a narrower wake than a player log change.
+        -- Keep only previously held, incomplete item owners. Never consult
+        -- the quest API during a restriction, even on a bag-event storm.
+        if (bagEvent or scanPending and scanPending.logWake) and (paused==true or not paused.items and not paused.playerLog)
+            and sameProof(sessionProof) then
+            local now=call(GetTime)
+            if number(now) and paused then
+                if paused==true then paused={at=now,proof=sessionProof,ids={},count=0} end
+                local items,count={},0
+                paused.items=items
+                for qid,state in pairs(prior) do
+                    if count>=32 then break end
+                    if not state.completed and not state.inertProof and not accepting[qid] and not departed[qid] then
+                        for _,old in pairs(state.rows or {}) do
+                            if old.kind=="item" and old.heldSample and old.completed==false and old.label
+                                and number(old.observedCount) and old.observedCount>=0 and old.observedCount<old.total then
+                                items[qid]=state
+                                count=count+1
+                                break
+                            end
+                        end
                     end
                 end
             end
@@ -2629,6 +2654,42 @@ do
             queue,sendPending=resume,pending
         end
     end
+    -- A same-party roster wake can be the only event after chat reopens.
+    -- It normally skips the full quest scan. Reconcile exact item rows
+    -- only, without consuming unrelated kill or exploration transitions.
+    local function resumeItems(ticket,live)
+        for qid,state in pairs(ticket.items) do
+            local function current()
+                return active and not paused and ticket.proof==sessionProof and sameProof(ticket.proof)
+                    and live==rosterKey and partyChat() and rosterIdentity()==live and partyChat()
+                    and prior[qid]==state and not state.completed and not state.inertProof
+                    and not accepting[qid] and not departed[qid]
+                    and rawequal(AT.db,sessionSettings) and rawequal(AT.char,sessionChar)
+            end
+            if not ticket.ids[qid] and current() and eq(call(Q.IsOnQuest,qid),true) and current() then
+                local rows=call(Q.GetQuestObjectives,qid)
+                if is(rows,"table") and current() then
+                    for i=1,math.min(#rows,32) do
+                        local old,row=state.rows[i],field(rows,i)
+                        if old and old.kind=="item" and old.heldSample and number(old.observedCount)
+                            and old.observedCount>=0 and old.observedCount<old.total and finalCredit(old,row)
+                            and field(row,"numFulfilled")==old.total then
+                            local ready=observedReady(qid,current)
+                            if not current() or not eq(call(Q.IsOnQuest,qid),true) or not current()
+                                or state.rows[i]~=old or not finalCredit(old,row) then break end
+                            if state.readyKnown==false and (eq(ready,true) or eq(ready,1)) then
+                                state.completed,state.readyKnown=true,true
+                                announceFinal(qid,state,true,rows)
+                                break
+                            end
+                            old.completed,old.observedCount=true,old.total
+                            objectiveCompleteMessage(qid,state,old.kind,old.total,old.label,i)
+                        end
+                    end
+                end
+            end
+        end
+    end
     local function onEvent(_,event,a,b)
         if event=="PARTY_MEMBER_ENABLE" or event=="UNIT_CONNECTION" or event=="UNIT_NAME_UPDATE" then
             if coldAudience and (event~="UNIT_CONNECTION" or eq(b,true))
@@ -2669,7 +2730,7 @@ do
         if active and (not rawequal(sessionSettings,AT.db) or not rawequal(sessionChar,AT.char)) then reset() end
         if type(partyChat())~="function" then
             if event=="PLAYER_ENTERING_WORLD" then reset();return end
-            pause(event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED")
+            pause(event=="QUEST_LOG_UPDATE" or event=="UNIT_QUEST_LOG_CHANGED",event=="BAG_UPDATE_DELAYED")
             if unknownPause then
                 if event=="GROUP_ROSTER_UPDATE" then reset();return end
                 local qid=event=="QUEST_ACCEPTED" and (id(b) and b or a) or a
@@ -2789,6 +2850,9 @@ do
             if type(live)=="string" and live==rosterKey and resumed.proof==sessionProof then
                 local now=call(GetTime)
                 if number(now) and now>=resumed.at and now-resumed.at<=120 then
+                    if event=="GROUP_ROSTER_UPDATE" and resumed.items and not resumed.playerLog then
+                        resumeItems(resumed,live)
+                    end
                     for qid,state in pairs(resumed.ids) do
                         if not active or paused or live~=rosterKey or not sameProof(resumed.proof)
                             or rosterIdentity()~=live or not partyChat() then return end
@@ -2994,7 +3058,7 @@ do
             if type(partyChat())=="function" then
                 if rosterIdentity()~=rosterKey then reset();return end
                 scan()
-            else pause(ticket.playerLog) end
+            else pause(ticket.playerLog,ticket.logWake) end
         end) and scanPending==ticket then
             scanPending=nil
             -- Rejected/inline registration cannot strand the current
