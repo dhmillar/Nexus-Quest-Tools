@@ -60,11 +60,11 @@ function AT.IsQuestPartyProgressActive()
     return progressEnabled() and eq(call(IsInGroup),true) and eq(call(IsInRaid),false)
 end
 
-local function partyRoster()
-    local roster={}
-    if not AT.IsQuestPartyProgressActive() then return roster end
+local function partyRoster(storage)
+    if not AT.IsQuestPartyProgressActive() then return {} end
     local count=call(GetNumSubgroupMembers)
-    if not number(count) then return roster end
+    if not number(count) then return {} end
+    local roster,used=storage or {},0
     for i=1,math.min(count,4) do
         local unit="party"..i
         local guid=call(UnitGUID,unit)
@@ -72,10 +72,17 @@ local function partyRoster()
         if not is(name,"string") then name=call(UnitName,unit) end
         if is(guid,"string") and is(name,"string") and guid~="" and name~="" then
             local connected=call(UnitIsConnected,unit)
-            local member={unit=unit,guid=guid,name=name,offline=eq(connected,false),connected=eq(connected,true)}
-            roster[#roster+1]=member
+            used=used+1
+            local member=roster[used]
+            if member then
+                member.unit,member.guid,member.name=unit,guid,name
+                member.offline,member.connected=eq(connected,false),eq(connected,true)
+            else
+                roster[used]={unit=unit,guid=guid,name=name,offline=eq(connected,false),connected=eq(connected,true)}
+            end
         end
     end
+    for i=used+1,#roster do roster[i]=nil end
     return roster
 end
 
@@ -1106,9 +1113,14 @@ local function reopenedCounts(qid,member,shared,native,scope,channel)
         and rawequal(native.nativeTooltip,C_TooltipInfo) and rawequal(native.nativeReader,field(C_TooltipInfo,"GetQuestPartyProgress"))
 end
 
+-- Only recycle an unpublished cache-hit probe. Detach before the first
+-- native read so reentrant observers cannot share a mutable roster.
+local spareProbe
 function AT.GetQuestPartySnapshot(qid,force)
     if not number(qid) or qid<=0 then return end
-    local roster=partyRoster()
+    local storage=spareProbe
+    spareProbe=nil
+    local roster=partyRoster(storage)
     if #roster==0 then AT.ClearRankQuestPartyProgress(); return end
     local channel=groupChannel()
     sharedRosterScope(roster,channel)
@@ -1127,7 +1139,14 @@ function AT.GetQuestPartySnapshot(qid,force)
         and (not oldCache.expires or now<=oldCache.expires) and ordinary(GetTime)
         and rawequal(oldCache.clock,GetTime) and ordinary(IsInGroup) and rawequal(oldCache.groupReader,IsInGroup)
         and ordinary(UnitGUID) and rawequal(oldCache.guidReader,UnitGUID)
-        and ordinary(UnitIsConnected) and rawequal(oldCache.connectionReader,UnitIsConnected) then return oldCache.value end
+        and ordinary(UnitIsConnected) and rawequal(oldCache.connectionReader,UnitIsConnected) then
+        for i=1,#roster do
+            local member=roster[i]
+            member.unit,member.guid,member.name,member.offline,member.connected=nil,nil,nil,nil,nil
+        end
+        spareProbe=roster
+        return oldCache.value
+    end
     local reported,currentOmission=parse(qid,roster,checkOmission)
     if scope~=sharedScope or not scope or not ordinary(AT.char) or not ordinary(AT.db)
         or not rawequal(AT.char,scope.owner) or not rawequal(AT.db,scope.profile)
