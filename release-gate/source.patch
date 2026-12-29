@@ -1,58 +1,41 @@
 diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
 --- a/NQT/Gatherer.lua
 +++ b/NQT/Gatherer.lua
-@@ -1097,10 +1097,10 @@
-             if not ok or not objectID(guid) then return nil end
-             local interactable,readable=identityValue(UnitIsInteractable,unit)
-             if not readable then return nil end
--            if interactable~=true then return nil,nil,nil,true end
-+            if interactable~=true then return nil,nil,nil,true,interactable==false end
-         end
-         local related,ok=identityValue(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),unit)
--        if related==true then return "quest",blocked end
-+        if related==true then return "quest",blocked,hasCursor and (kind=="quest" or kind=="loot") end
-         if not hasCursor and not ok then return nil end
-     end
-     if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked,true end
-@@ -2172,7 +2172,7 @@
-     local r,why=world.receipt
-     if not r or not current(r,true) then r,why=resolve() end
-     if not r then hide();world.stage=why;return end
--    local k,_blocked,_cursor,noCursor=classify(r.unit)
-+    local k,_blocked,_cursor,noCursor,questProbe=classify(r.unit)
-     -- A swept ADD can outlive its cursor when the direct mapping warms.
-     -- Keep the existing anchor and require both mappings around the probe.
-     -- Only ordinary cursor absence qualifies, never a refused/opaque read.
-@@ -2182,15 +2182,26 @@
-         k=classify(SOFT)
-         if k and not current(r,true,true) then k=nil end
-     elseif noCursor and r.direct and r.alias==SOFT and (r.nativeToken or r.eventToken)
--        and (learnedGathering.herb or learnedGathering.ore or AT.db.gathererLootables==true) then
-+        and (learnedGathering.herb or learnedGathering.ore or AT.db.gathererLootables==true or questProbe) then
-         -- A detached receipt may already have a unique, verified ADD while
-         -- the stock mixin has no token yet. Reprove both mappings as usual.
-         local token,epoch=r.nativeToken or r.eventToken,world.unitEpoch
-         if world.cursorBinding(r,token,epoch) then
-             local category,_,cursor=classify(token)
--            if cursor==true and (category=="herb" or category=="ore"
-+            -- The direct alias can lack both cursor and interaction while
-+            -- the current ADD token still carries the quest pickup. Require
-+            -- the same positive relationship on both sides of that binding.
-+            local quest=false
-+            if cursor==true and category=="quest" and questProbe and AT.db.gathererQuestObjects==true then
-+                local log=C_QuestLog
-+                local related=skillField(log,"UnitIsRelatedToActiveQuest")
-+                quest=read(UnitIsInteractable,token)==true and read(related,SOFT)==true and read(related,token)==true
-+                    and ordinary(C_QuestLog) and rawequal(log,C_QuestLog)
-+                    and rawequal(related,skillField(log,"UnitIsRelatedToActiveQuest"))
-+            end
-+            if cursor==true and (category=="herb" or category=="ore" or quest
-                 or category=="loot" and AT.db.gathererLootables==true)
--                and world.cursorBinding(r,token,epoch) then k=category end
-+                and world.cursorBinding(r,token,epoch) and (not quest or AT.db.gathererQuestObjects==true) then k=category end
-         end
-     end
-     if not k or not eligibleKind(k) then hide();world.stage="not-eligible-category";return end
+@@ -2508,15 +2508,26 @@
+                         local awaitGUID=false
+                         if hint=="" and type(canaccessvalue)=="function" and read(canaccessvalue,unit)==true
+                             and host(retired.plate) and pendingReadable(unit)
+-                            and read(UnitIsGameObject,SOFT)==true and inquiry(api,get,SOFT)==retired.plate
+-                            and read(UnitIsUnit,SOFT,unit)==true and world.retired==retired and world.unitEpoch==epoch then
+-                            local focus=pendingObject(SOFT)
+-                            -- A fresh ADD can identify the same current pair before
+-                            -- either GUID is available. Remember only its token.
+-                            -- Require the retired GUID on BOTH readers at repaint.
+-                            awaitGUID=focus=="" and rawequal(nativeTokenOf(retired.plate),unit)
++                            and read(UnitIsGameObject,SOFT)==true then
++                            local mapped,available=inquiry(api,get,SOFT)
++                            if mapped==retired.plate
++                                and read(UnitIsUnit,SOFT,unit)==true and world.retired==retired and world.unitEpoch==epoch then
++                                local focus=pendingObject(SOFT)
++                                -- A fresh ADD can identify the same current pair before
++                                -- either GUID is available. Remember only its token.
++                                -- Require the retired GUID on BOTH readers at repaint.
++                                awaitGUID=focus=="" and rawequal(nativeTokenOf(retired.plate),unit)
++                                    and read(UnitIsInInteractRange,SOFT)==true and read(UnitIsInInteractRange,unit)==true
++                                matched=focus==retired.guid or awaitGUID
++                            elseif available and not mapped and world.direct and world.direct.direct==false
++                                and world.direct.guid==retired.guid and world.direct.focusEpoch==world.focusEpoch
++                                and pendingObject(SOFT)==retired.guid and rawequal(nativeTokenOf(retired.plate),unit)
+                                 and read(UnitIsInInteractRange,SOFT)==true and read(UnitIsInInteractRange,unit)==true
+-                            matched=focus==retired.guid or awaitGUID
++                                and read(UnitIsUnit,SOFT,unit)==true then
++                                -- A token-only plate can return before its new token has a GUID.
++                                -- Keep only the ADD hint. Reprove both GUIDs and ranges at paint.
++                                matched,awaitGUID=true,true
++                            end
+                         end
+                         if matched and world.retired==retired and world.unitEpoch==epoch then
+                             retired.awaitGUID=awaitGUID
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -60,27 +43,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2495
-+## Version: 1.5.2496
+-## Version: 1.5.2496
++## Version: 1.5.2497
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -1774,7 +1774,14 @@
-         if entry.paid then
-             -- The ordinary native paid event was retained while sending
-             -- was blocked. Resolve title/marker only after permission.
--            message=completionMessage(entry.qid,entry.paid,"Quest complete!")
-+            -- A paid event can arrive while the verified final objective
-+            -- is waiting for chat permission. Keep its detail only for
-+            -- the same audience and unchanged native readers.
-+            if entry.paid.finalText and entry.paid.source==sessionProof and sameProof(sessionProof) then
-+                message=entry.paid.finalText
-+            else
-+                message=completionMessage(entry.qid,entry.paid,"Quest complete!")
-+            end
-             if queue[1]~=entry or not paidCurrent(entry.paid,120) then return end
-         end
-         if entry.coldFinal then
