@@ -5283,7 +5283,7 @@ function lifecycle.historicalLootIdentity71619(qid,item,o)
     local owner,settings=AT.char,AT.db
     local readers={}
     for _,key in ipairs({"GetTitleForQuestID","IsOnQuest","IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted",
-        "ReadyForTurnIn","GetLogIndexForQuestID","GetInfo","GetQuestObjectives"}) do
+        "ReadyForTurnIn","IsComplete","GetLogIndexForQuestID","GetInfo","GetQuestObjectives"}) do
         readers[key]=Q[key]
     end
     local buildReader,groupReader=GetBuildInfo,IsInGroup
@@ -5301,31 +5301,52 @@ function lifecycle.historicalLootIdentity71619(qid,item,o)
 
     local d=AT.ForeverLevelGuideQuests and AT.ForeverLevelGuideQuests[qid]
     local title=d and d[9]
-    local nativeTitle=call(readers.GetTitleForQuestID,qid)
-    if not is(title,"string") or not is(nativeTitle,"string") or nativeTitle~=title then return end
-    local function statuses()
-        local held=call(readers.IsOnQuest,qid)
-        if not is(held,"boolean") or not held then return end
-        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted","ReadyForTurnIn"}) do
-            local state=call(readers[key],qid)
-            if not is(state,"boolean") or state then return end
+    -- Both 71619 readers can explicitly return nil. A failed call, an
+    -- empty return list or an inaccessible value is never such a receipt.
+    local function nullable(ok,...)
+        if ok and select("#",...)==1 then
+            local value=...
+            if not ordinary(value) then return end
+            if canaccessvalue then
+                local read,allowed=pcall(canaccessvalue,value)
+                if not read or not is(allowed,"boolean") or not allowed then return end
+            end
+            return true,value
         end
-        return true
     end
-    if not statuses() then return end
-    local indexRead,index=pcall(readers.GetLogIndexForQuestID,qid)
-    if not indexRead or not ordinary(index) or index~=nil and not id(index) then return end
-    -- A collapsed header can leave the native log index legitimately nil.
-    -- Positive held state, title and a unique current objective below are
-    -- still required. An unreadable or contradictory row is not a fallback.
-    if index then
+    local titleRead,nativeTitle=nullable(pcall(readers.GetTitleForQuestID,qid))
+    if not titleRead or not is(title,"string") or title=="" or nativeTitle~=nil and nativeTitle~=title then return end
+    local function logMatch(required)
+        local indexRead,index=pcall(readers.GetLogIndexForQuestID,qid)
+        if not indexRead or not ordinary(index) then return end
+        -- A collapsed header may have no index. In that case the
+        -- dedicated title reader must have identified the quest.
+        if index==nil then return not required end
+        if not id(index) then return end
         local info=call(readers.GetInfo,index)
         if field(info,"questID")~=qid or field(info,"title")~=title then return end
-        for _,key in ipairs({"isHeader","isTask","isBounty","isAutoComplete"}) do
+        for _,key in ipairs({"isHeader","isTask","isBounty","isAutoComplete","isHidden"}) do
             local v=info[key]
             if not ordinary(v) or v~=nil and v~=false then return end
         end
+        return true
     end
+    local function statuses()
+        local held=call(readers.IsOnQuest,qid)
+        if not is(held,"boolean") or not held then return end
+        for _,key in ipairs({"IsFailed","IsQuestDisabledForSession","IsQuestFlaggedCompleted"}) do
+            local state=call(readers[key],qid)
+            if not is(state,"boolean") or state then return end
+        end
+        local ok,ready=nullable(pcall(readers.ReadyForTurnIn,qid))
+        if not ok or ready~=nil and ready~=false then return end
+        if ready==nil or nativeTitle==nil then
+            local read,complete=nullable(pcall(readers.IsComplete,qid))
+            if not read or complete~=false then return end
+        end
+        return true
+    end
+    if not statuses() or not logMatch(nativeTitle==nil) then return end
 
     local containers=AT.NQTDB and AT.NQTDB.ContainerOnlyQuestItems
     local origin=AT.ForeverQuestItemOrigins and AT.ForeverQuestItemOrigins[item]
@@ -5404,6 +5425,10 @@ function lifecycle.historicalLootIdentity71619(qid,item,o)
         if not sameProviders() then return end
         local currentGroup=call(groupReader)
         if not is(currentGroup,"boolean") or currentGroup~=group or not statuses() then return end
+        if nativeTitle==nil then
+            local ok,now=nullable(pcall(readers.GetTitleForQuestID,qid))
+            if not ok or now~=nil and now~=title or not logMatch(true) then return end
+        end
         return sameProviders()
     end
     if matches~=1 or not current() then return end

@@ -1885,6 +1885,8 @@ local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias,addHint)
         if epoch~=world.unitEpoch then return end
     end
     if not current(r,true) then return end
+    -- A recycled host cannot release a known removal on an empty alias.
+    if retired and retired.plate==p and retired.guid and not g then return end
     if retired and retired.plate==p and (retired.guid==nil or retired.guid==g) then
         -- REMOVED stays authoritative until a fresh ADD matures.
         -- The same object may return on the same physical host under
@@ -1893,6 +1895,8 @@ local function newReceipt(api,get,alias,u,p,g,name,direct,tg,coldAlias,addHint)
         local rebound=token and token==retired.rebound and retired.guid==g
             and (world.units[token]==true or world.units[token]==g)
             and rawequal(retired.reader,get) and rawequal(retired.api,api)
+        if rebound and retired.awaitGUID and (pendingObject(SOFT)~=g or pendingObject(token)~=g
+            or read(UnitIsInInteractRange,SOFT)~=true or read(UnitIsInInteractRange,token)~=true) then return end
         local t=rebound and token or retired.token
         local hint=world.units[t]
         if not g or alias~=SOFT or not (rebound or hint=="" or hint==g) or world.unitsOverflow
@@ -2475,7 +2479,7 @@ function AT.InitGatherer()
         elseif event=="NAME_PLATE_UNIT_ADDED" and ordinary(unit) and type(unit)=="string" and unit:match("^nameplate%d+$") then
             local object,objectOK=identityValue(UnitIsGameObject,unit)
             local retired=world.retired
-            if retired and retired.rebound==unit then retired.rebound=nil end
+            if retired and retired.rebound==unit then retired.rebound=nil;retired.awaitGUID=nil end
             if objectOK and object==true then
                 if retired and retired.token==unit then
                     local api=C_NamePlate;local get=skillField(api,"GetNamePlateForUnit")
@@ -2490,13 +2494,21 @@ function AT.InitGatherer()
                         -- identify the ADD. newReceipt still requires both live
                         -- GUIDs to match before it releases the removal guard.
                         local matched=hint==retired.guid
+                        local awaitGUID=false
                         if hint=="" and type(canaccessvalue)=="function" and read(canaccessvalue,unit)==true
-                            and host(retired.plate) and pendingReadable(unit) and pendingObject(SOFT)==retired.guid
+                            and host(retired.plate) and pendingReadable(unit)
                             and read(UnitIsGameObject,SOFT)==true and inquiry(api,get,SOFT)==retired.plate
                             and read(UnitIsUnit,SOFT,unit)==true and world.retired==retired and world.unitEpoch==epoch then
-                            matched=true
+                            local focus=pendingObject(SOFT)
+                            -- A fresh ADD can identify the same current pair before
+                            -- either GUID is available. Remember only its token.
+                            -- Require the retired GUID on BOTH readers at repaint.
+                            awaitGUID=focus=="" and rawequal(nativeTokenOf(retired.plate),unit)
+                                and read(UnitIsInInteractRange,SOFT)==true and read(UnitIsInInteractRange,unit)==true
+                            matched=focus==retired.guid or awaitGUID
                         end
                         if matched and world.retired==retired and world.unitEpoch==epoch then
+                            retired.awaitGUID=awaitGUID
                             retired.rebound,retired.api,retired.reader=unit,api,get
                         end
                     end
