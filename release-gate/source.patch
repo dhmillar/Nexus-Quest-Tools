@@ -1,3 +1,14 @@
+diff --git a/NQT/Core.lua b/NQT/Core.lua
+--- a/NQT/Core.lua
++++ b/NQT/Core.lua
+@@ -89,6 +89,7 @@
+     smartDebuffSize = 56,
+     smartShiftBear = true,
+     smartShiftCat = false,
++    smartShiftTravel = false,
+     gathererEnabled = false,
+     groupEscortConfirm = true,
+     gathererStyle = "arrow",
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -5,423 +16,308 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2482
-+## Version: 1.5.2483
+-## Version: 1.5.2483
++## Version: 1.5.2484
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/NQTDBWalking.lua b/NQT/NQTDBWalking.lua
---- a/NQT/NQTDBWalking.lua
-+++ b/NQT/NQTDBWalking.lua
-@@ -119,14 +119,21 @@
-     hotKey,hotSource,hotBytes=id,tile,bytes
-     return bytes
- end
--local function project(point)
-+local function projectionResult(ok,...)
-+    local world,point=...
-+    return ok,world,point,ok and select("#",...)==0
-+end
-+local function project(point,checkGap)
-     if not point or not finite(point.map) or not finite(point.x) or not finite(point.y)
-         or not(CreateVector2D and C_Map) then return end
-     local reader=C_Map.GetWorldPosFromMapPos
-     if type(reader)~="function" then return end
--    local ok,world,v=pcall(reader,point.map,CreateVector2D(point.x,point.y))
-+    local ok,world,v,empty
-+    if checkGap then
-+        ok,world,v,empty=projectionResult(pcall(reader,point.map,CreateVector2D(point.x,point.y)))
-+    else ok,world,v=pcall(reader,point.map,CreateVector2D(point.x,point.y)) end
-     if not ok or issecretvalue and (issecretvalue(world) or issecretvalue(v)) then return end
--    if world==nil and v==nil then return nil,nil,nil,true end
-+    if world==nil and v==nil then return nil,nil,nil,true,empty end
-     if not finite(world) or not v then return end
-     local x,y=call(v.GetXY,v)
-     if finite(x) and finite(y) then return world,x,y end
-@@ -192,8 +199,13 @@
-     local reader=maps and maps.GetWorldPosFromMapPos
-     local origin=from and rawequal(from,to) and not minimapLead
-     local map,px,py=origin and from.map,origin and from.x,origin and from.y
--    local w,x,y,firstGap=project(from)
--    local v,X,Y,lastGap=project(to)
-+    local w,x,y,firstGap,missingStart=project(from,origin)
-+    local v,X,Y,lastGap,missingEnd=project(to,origin)
-+    if origin and missingStart and missingEnd and rawequal(maps,C_Map)
-+        and rawequal(reader,maps.GetWorldPosFromMapPos) and finite(from.map) and finite(from.x) and finite(from.y)
-+        and from.map==map and from.x==px and from.y==py then
-+        return false,"forward-gap"
-+    end
-     -- The walking origin is a point check. If just one native projection
-     -- returned nothing, require two matching positive reads of that same
-     -- point before running the settlement test. Never extend a segment.
-@@ -269,8 +281,9 @@
-     return no(IsIndoors) and no(IsInInstance) and no(IsSwimming) and no(IsFlying)
-         and no(UnitOnTaxi,"player") and no(UnitInVehicle,"player") and playerSide()~=0
- end
--local function data(point)
--    local world=project(point)
-+local function data(point,checkPosition)
-+    local world,_,_,_,empty=project(point,checkPosition)
-+    if checkPosition and empty then return nil,"forward-gap" end
-     local db=AT.NQTDB
-     if not db or not world then return end
-     if world==2991 and geometryEvidenceBuild()=="71542" then
-@@ -603,7 +616,20 @@
-             if point.map~=2521 or liveMap~=2521 then return end
-         elseif not currentZone(point.map,world) or not currentZone(liveMap,world)
-             or asOrigin and point.map~=liveMap then return end
--        local map,pos=call(maps.GetMapPosFromWorldPos,world,CreateVector2D(x,y),point.map)
-+        local map,pos
-+        if checkPosition and asOrigin and rawMap==liveMap and point.map==liveMap and not narrow and (world==0 or world==1) then
-+            local function unpackInverse(ok,...)
-+                if not ok then return end
-+                if select("#",...)==0 then return nil,nil,true end
-+                local id,uv=...
-+                return id,uv,false
+diff --git a/NQT/Options.lua b/NQT/Options.lua
+--- a/NQT/Options.lua
++++ b/NQT/Options.lua
+@@ -597,6 +597,14 @@
+                 refreshPanel()
+                 return
+             end
++            if key=="smartShiftTravel" then
++                if AT.SetSmartShiftTravel then
++                    local _,why=AT.SetSmartShiftTravel(self:GetChecked() and true or false)
++                    if why and AT.Say then AT.Say(why) end
++                end
++                refreshPanel()
++                return
 +            end
-+            local absent
-+            map,pos,absent=unpackInverse(pcall(maps.GetMapPosFromWorldPos,world,CreateVector2D(x,y),point.map))
-+            if absent then return nil,nil,nil,nil,nil,"inverse-gap" end
+             if key=="smartShiftBear" or key=="smartShiftCat" then
+                 if AT.SetSmartShiftPreference then
+                     local choose=self:GetChecked() and key or (key=="smartShiftBear" and "smartShiftCat" or "smartShiftBear")
+@@ -617,6 +625,14 @@
+             local was=AT.db[key]
+             local checked=self:GetChecked() and true or false
+             if key=="enabled" then setGlobalEnabled(checked) else AT.db[key]=checked end
++            if key=="xpMeter" then
++                if AT.RefreshPlayerXPBar then
++                    local shown,why=AT.RefreshPlayerXPBar()
++                    if checked and not shown and AT.Say then AT.Say(why or "Enable NQT to show the XP bar.") end
++                elseif checked and AT.Say then AT.Say("XP bar module unavailable.") end
++                refreshPanel()
++                return
++            end
+             if key=="groupEscortConfirm" then
+                 if AT.RefreshEscortConfirm then AT.RefreshEscortConfirm() end
+                 refreshPanel();return
+@@ -664,7 +680,14 @@
+         if check.SetHitRectInsets and text.GetStringWidth then
+             check:SetHitRectInsets(0, -(width and width-30 or 5+text:GetStringWidth()), 0, 0)
+         end
+-        AT.AttachSettingsTooltip(check, label, hint)
++        if key=="xpMeter" then
++            AT.AttachSettingsTooltip(check,function()
++                local why=AT.db.xpMeter and AT.GetXPMeterStatus and AT.GetXPMeterStatus()
++                return why and (label.." - "..why) or label
++            end,hint)
 +        else
-+            map,pos=call(maps.GetMapPosFromWorldPos,world,CreateVector2D(x,y),point.map)
++            AT.AttachSettingsTooltip(check, label, hint)
 +        end
-         local u,v
-         if pos and (not issecretvalue or not issecretvalue(pos)) then u,v=call(pos.GetXY,pos) end
-         if not (finite(map) and map==point.map and finite(u) and finite(v)
-@@ -14539,8 +14565,9 @@
-     C_Timer.After(0,collect)
-     return function() stopped=true;if cancel then cancel() end end
- end
--local function eligible(origin,diagnostic)
--    local D=data(origin)
-+local function eligible(origin,diagnostic,checkPosition)
-+    local D,gap=data(origin,checkPosition)
-+    if gap then return nil,nil,gap end
-     if not D or not C_Timer or type(C_Timer.After)~="function" or not C_Map or not C_Map.GetMapPosFromWorldPos then return end
-     local build=geometryEvidenceBuild()
-     if D.world==2991 then
-@@ -15123,7 +15150,8 @@
+         checks[key] = check
+     end
+     local function characterCard(top,bottom,label)
+@@ -926,13 +949,15 @@
+         "Prefer Bear (Dire Bear when learned). Falls back to Cat until learned.",19)
+     option(druid,"smartShiftCat","Cat priority",-264,
+         "Prefer Cat. Falls back to Bear until learned.",291)
++    option(druid,"smartShiftTravel","Travel Priority",-300,
++        "Prefer learned Travel Form outdoors out of combat. Off keeps Bear or Cat priority. Aquatic still comes first when swimming.",291,220)
+     setupButton(druid,"Place Smart Shift macro",180,19,-300,function()
+         if not AT.PickupSmartShiftMacro then return end
+         local ok,why=AT.PickupSmartShiftMacro()
+         if not ok and why and AT.Say then AT.Say(why) end
+     end,false,"Drag the native Smart Shift macro to your action bar. Its tooltip/icon follows the next eligible cast.")
+     makeText(druid,"GameFontHighlightSmall",-333,"Water: Aquatic ↔ preferred. Combat: Bear ↔ Cat.")
+-    makeText(druid,"GameFontHighlightSmall",-354,"Out of combat: Travel; press again to return to your preferred form.")
++    makeText(druid,"GameFontHighlightSmall",-354,"Travel Priority: outdoors out of combat. Press again to return.")
+ 
+     option(nameplates, "vendorIcons", "Vendor Icons", -12, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
+     option(nameplates, "friendlyNames", "Friendly Names", -109,
+@@ -1081,7 +1106,7 @@
+         end,false,"Set the shape of the Kill-to-Level Counter. Position, size and calibrated XP are retained.")
+     end
+     option(general,"xpMeter","Replace XP Bar",-329,
+-        "Show a double-size XP bar with ready quest XP, rested XP and session pace. Drag to move or right-click to lock. Disable Wowdee's XP bar first. Off by default.",310,220)
++        "Show a double-size XP bar with ready quest XP, rested XP and session pace. Drag to move or right-click to lock. If Wowdee's XP bar is visible, turn it off first. Off by default.",310,220)
+     option(general,"groupEscortConfirm","Confirm group escort quests",-291,
+         "Ask Yes or No before starting escort or group-event quests from the normal quest Accept button. Uncataloged group offers are also confirmed. On by default.",310,250)
+     option(general,"dungeonFinderTools","Enable LFG Filters",-257,
+diff --git a/NQT/PlayerXPBar.lua b/NQT/PlayerXPBar.lua
+--- a/NQT/PlayerXPBar.lua
++++ b/NQT/PlayerXPBar.lua
+@@ -559,21 +559,48 @@
+     local level=number(read(UnitLevel,"player"))
+     local cap=number(read(UnitXPMax,"player"))
+     local xp=number(read(UnitXP,"player"))
+-    local maxLevel=number(read(GetMaxPlayerLevel))
++    if not level or level<=0 then return nil,"Waiting for readable player level." end
++    local known,capReader=member(ordinaryTable(GameRulesUtil),"IsPlayerAtEffectiveMaxLevel")
++    local atCap=read(capReader)
++    if known and capReader==nil then
++        local maxLevel=number(read(GetMaxPlayerLevel))
++        if maxLevel and maxLevel>0 then atCap=level>=maxLevel end
++    end
++    local disabled=read(IsXPUserDisabled)
++    if atCap==true then return nil,"XP bar hidden at maximum level." end
++    if disabled==true then return nil,"XP gain is disabled." end
++    if atCap~=false or disabled~=false or not cap or cap<=0 or not xp or xp<0 or xp>=cap then
++        return nil,"Waiting for readable player XP."
++    end
+     local other=_G["WowdeeXPBar"]
+-    if not ordinary(other) or other and (not accessible(other) or read(other.IsVisible,other)~=false)
+-        or not level or not maxLevel or level>=maxLevel or not cap or cap<=0 or not xp or xp<0 or xp>=cap
+-        or read(IsXPUserDisabled)==true then return end
++    if ordinary(other) and other and accessible(other) and read(other.IsVisible,other)==true then
++        local opacity=number(read(other.GetEffectiveAlpha,other))
++        if not opacity or opacity>0 then
++            return nil,"Wowdee's XP bar is visible. Turn off its XP bar, then recheck Replace XP Bar."
++        end
++    end
++    -- A missing, hidden or already transparent stock bar needs no mask.
++    -- Only adopt an ordinary visible Experience slot after our own paint succeeds.
+     local bar,parent,index=playerBar()
+-    if not bar or not writable(bar) then return end
+     local lease=meter.mask
+     if lease and (lease.bar~=bar or lease.container~=parent) then
+         releaseMeter()
+-        if meter.mask then return end
++        if meter.mask then return nil,"Waiting to restore the previous XP bar." end
+         lease=nil
+     end
+-    if lease and alpha(bar)~=0 then meter.mask=nil;return end
+-    if not lease and (read(InCombatLockdown)~=false or alpha(bar)~=1) then return end
++    local mask=false
++    if bar then
++        local opacity=alpha(bar)
++        if lease and opacity~=0 then
++            if opacity then meter.mask=nil end
++            return nil,"The stock XP bar changed. Waiting for its next update."
++        end
++        if not lease and opacity~=0 then
++            if read(InCombatLockdown)~=false then return nil,"XP replacement will retry after combat." end
++            if opacity~=1 or not writable(bar) then return nil,"The visible stock XP bar cannot be safely replaced." end
++            mask=true
++        end
++    end
+     local width=number(read(UIParent.GetWidth,UIParent))
+     if not width or width<100 then return end
+     local w=math_min(840,width-24)
+@@ -627,7 +654,7 @@
+     labels.progress:SetWidth(w-right-14)
+     f:Show()
+     if read(f.IsVisible,f)~=true or (number(read(f.GetEffectiveAlpha,f)) or 0)<=0 then return end
+-    if not lease then
++    if mask and bar then
+         meter.mask={bar=bar,container=parent,index=index,original=1}
+         if not writeAlpha(bar,0) then return end
+     end
+@@ -635,7 +662,11 @@
  end
  
- function AT.GetBundledWalkingAPI(origin,snapshot,goal,pinTarget,diagnostic,prefix,checkPosition)
--    local D,unverified=eligible(origin,diagnostic)
-+    local D,unverified,gap=eligible(origin,diagnostic,checkPosition)
-+    if gap then return nil,nil,nil,gap end
-     if unverified then return nil,unverified end
-     if origin and origin.surveyedNarrowOrigin then
-         if D and goal and pinTarget and surveyedLeg(origin,goal,true,true,nil,nil,true) then return api end
-@@ -15134,6 +15162,7 @@
-     if D then
-         local x,_,_,_,_,receipt=transform(D,origin,not snapshot,true,nil,checkPosition)
-         if x then return api end
-+        if checkPosition and receipt=="inverse-gap" then return nil,nil,nil,receipt end
-         if checkPosition and type(receipt)=="function" then return nil,nil,receipt end
-     end
-     if D and D.navigationBuild==71542 then return end
-@@ -15142,6 +15171,51 @@
-         local _,_,witness=q1Origin(D,origin,true,true)
-         if witness and witness[8]=="measured-floor" then return api end
-     end
+ local meterEvents={"QUEST_LOG_UPDATE","QUEST_WATCH_UPDATE","UPDATE_EXHAUSTION","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED","ENABLE_XP_GAIN","DISABLE_XP_GAIN"}
++function AT.GetXPMeterStatus()
++    return meter.reason
 +end
-+-- Existing paint only. No endpoint, graph search or recovered distance.
-+-- Require the native zone UV and measured body to agree on one ordinary
-+-- ground cell even when the optional inverse produces zero results.
-+function AT.CheckCommittedZoneInk(origin,expected,forwardGap)
-+    if not rawequal(expected,api) then return false end
-+    if type(UnitPosition)~="function" then return end
-+    local bodyOK,px,py,pz,pw=pcall(UnitPosition,"player")
-+    if not bodyOK or not finite(px) or not finite(py) or type(px)~="number" or type(py)~="number" then return end
-+    local D
-+    if forwardGap then
-+        if not (finite(pw) and (pw==0 or pw==1) and C_Timer and type(C_Timer.After)=="function"
-+            and C_Map and AT.NQTDB and AT.NQTDB.Current71542Worlds and finite(px) and finite(py)) then return end
-+        local hazards=factionHazards(pw)
-+        if not hazards or intersects(hazards.rows,px,py,px,py) then return end
-+        D=AT.NQTDB.Current71542Worlds[pw]
-+        if not (D and D.world==pw and D.components) then return end
-+    else D=eligible(origin) end
-+    if not (D and D.navigationBuild==71542 and geometryEvidenceBuild()=="71542"
-+        and (D.world==0 or D.world==1) and currentOnFoot()) then return end
-+    local zone,raw=currentLiveZone()
-+    if not (finite(zone) and finite(raw) and zone==raw and raw==origin.map and currentZone(zone,D.world)) then return end
-+    local world,x,y,_,empty=project(origin,forwardGap)
-+    if forwardGap then
-+        if not empty then return end
-+        world,x,y=pw,px,py
-+    end
-+    if not (world==D.world and finite(x) and finite(y) and finite(px) and finite(py)
-+        and finite(pz) and pz~=0 and finite(pw) and pw==world and (px-x)^2+(py-y)^2<=.20^2) then return end
-+    local X,Y=floor(x/TILE*D.cells-D.tx*D.cells),floor(y/TILE*D.cells-D.ty*D.cells)
-+    local mask,z,layered,narrow=bits(D,X,Y)
-+    if not (mask and not layered and not narrow and finite(z) and abs(pz-z)<=4
-+        and floor(px/TILE*D.cells-D.tx*D.cells)==X and floor(py/TILE*D.cells-D.ty*D.cells)==Y) then return end
-+    local point=call(C_Map.GetPlayerMapPosition,zone,"player")
-+    if issecretvalue and issecretvalue(point) or not point then return end
-+    local u,v=call(point.GetXY,point)
-+    if not (finite(u) and finite(v) and u==origin.x and v==origin.y) then return end
-+    if forwardGap then
-+        local id,uv=call(C_Map.GetMapPosFromWorldPos,world,CreateVector2D(px,py),zone)
-+        if not finite(id) or id~=zone or issecretvalue and issecretvalue(uv) or not uv then return end
-+        local a,b=call(uv.GetXY,uv)
-+        return finite(a) and finite(b) and abs(a-u)<=.000001 and abs(b-v)<=.000001
-+    end
-+    local function missing(ok,...)return ok and select("#",...)==0 end
-+    return missing(pcall(C_Map.GetMapPosFromWorldPos,world,CreateVector2D(px,py),zone))
- end
- -- This does not admit new path searches. The caller must already hold
- -- the exact published path, provider, navigation epoch and owner.
-diff --git a/NQT/Route.lua b/NQT/Route.lua
---- a/NQT/Route.lua
-+++ b/NQT/Route.lua
-@@ -5075,16 +5075,46 @@
-     local retainedXY=d.blankXY~=nil and finite(t.xyAt) and d.blankXY==t.xyAt
-         and finite(now) and now>=t.xyAt
-     local cleanBlank=blankPosition and (stationary or retainedXY) and posOK and ordinary(vec) and vec==nil
--    local W,world=call(t.forward,p.map,call(t.vector,d.origin.x,d.origin.y))
-+    local function readForward(ok,...)
-+        if not ok then return end
-+        local id,pos=...
-+        return id,pos,select("#",...)==0
-+    end
-+    local uv=call(t.vector,d.origin.x,d.origin.y)
-+    if not ordinary(uv) or not uv then return false end
-+    local W,world,forwardGap=readForward(pcall(t.forward,p.map,uv))
-     local X,Y=vectorXY(world)
--    if not (bodyOK and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and finite(W) and w==t.world and W==w
--        and finite(X) and finite(Y) and (x-X)^2+(y-Y)^2<=.20^2
-+    if not (bodyOK and finite(x) and finite(y) and finite(z) and z~=0 and finite(w) and w==t.world
-         and (cleanBlank or finite(u) and finite(v) and u==d.origin.x and v==d.origin.y)) then return watchedSwitch.diag.reject("atomic-body-stock-projection") end
-+    if forwardGap then
-+        local width,height=call(t.maps.GetMapWorldSize,p.map)
-+        if not (finite(width) and finite(height) and width==d.w and height==d.h
-+            and d.committedDry and d.atomicPending and not stationary and not chartGap and not blankPosition
-+            and not path.caveLayered and not d.markerGap and d.rawPlayerChart==p.map
-+            and watchedSwitch.ink.committed==p and t.displayLease and finite(d.w) and finite(d.h)
-+            and d.w>0 and d.h>0 and p.minimapData and d.w==p.minimapData.w and d.h==p.minimapData.h) then return false end
-+    elseif not (finite(W) and W==w and finite(X) and finite(Y) and (x-X)^2+(y-Y)^2<=.20^2) then
-+        return watchedSwitch.diag.reject("atomic-body-stock-projection")
-+    end
-     if blankPosition and not cleanBlank then return watchedSwitch.diag.reject("atomic-stock-not-blank") end
--    local M,position=call(t.inverse,w,call(t.vector,x,y),p.map)
--    local a,b=vectorXY(position)
--    if not finite(M) or M~=p.map or not finite(a) or not finite(b)
--        or math.abs(a-d.origin.x)>1e-6 or math.abs(b-d.origin.y)>1e-6 then return watchedSwitch.diag.reject("atomic-forward-inverse") end
-+    -- Map.GetMapPosFromWorldPos may return nothing. Only an existing
-+    -- display lease on the current chart can use the independent live
-+    -- player UV and its forward match to the measured body in that case.
-+    local inverseGap=false
-+    local function inverseReceipt(ok,...)
-+        if not ok then return false end
-+        if not forwardGap and select("#",...)==0 and d.committedDry and d.atomicPending and not stationary
-+            and not chartGap and not blankPosition and not path.caveLayered and not d.markerGap
-+            and d.rawPlayerChart==p.map and watchedSwitch.ink.committed==p and t.displayLease then inverseGap=true;return true end
-+        local M,position=...
-+        local a,b=vectorXY(position)
-+        return finite(M) and M==p.map and finite(a) and finite(b)
-+            and math.abs(a-d.origin.x)<=1e-6 and math.abs(b-d.origin.y)<=1e-6
-+    end
-+    local point=call(t.vector,x,y)
-+    if not (ordinary(point) and point and inverseReceipt(pcall(t.inverse,w,point,p.map))) then
-+        return watchedSwitch.diag.reject("atomic-forward-inverse")
-+    end
-     if stationary then
-         local origin=p.minimapOrigin or p.minimapData and p.minimapData.origin
-         if not origin or origin.map~=d.origin.map or origin.x~=d.origin.x or origin.y~=d.origin.y
-@@ -5103,8 +5133,8 @@
-             and call(AT.IsCavePathCurrent,nextPath)==true or false
-     end
-     if call(IsIndoors)~=false or path.current71542Graph~=true then return watchedSwitch.diag.reject("atomic-dry-mode") end
--    local published=not d.dualGap and not chartGap and call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)==true
--    local replacement=not published and not chartGap and not scopeWaypoint and not d.blankXY and not d.markerGap
-+    local published=not forwardGap and not d.dualGap and not chartGap and call(AT.CheckPublishedDryWalk,path,t.quest,d.origin)==true
-+    local replacement=not forwardGap and not published and not chartGap and not scopeWaypoint and not d.blankXY and not d.markerGap
-         and (d.atomicPending or d.path and d.path~=path)
-         and type(t.replacementInk)=="function" and call(t.replacementInk,d.origin,goal)==true
-     local dual,dualOwner
-@@ -5154,7 +5184,7 @@
-     local pinUV=scopeWaypoint and not published and not chartGap and retainedXY and cleanBlank
-         and watchedSwitch.ink.pinUV(t,path,d,goal)
-     local displayOnly=pinUV or not published and not chartGap and not d.blankXY and not dual and not chartInk
--        and type(t.displayLease)=="function" and call(AT.CheckPersistentDryDisplayInk,path,t.quest,d.origin,goal,t.displayLease)==true
-+        and type(t.displayLease)=="function" and call(AT.CheckPersistentDryDisplayInk,path,t.quest,d.origin,goal,t.displayLease,inverseGap,forwardGap)==true
-     if not published and not replacement and not dual and not chartInk and not displayOnly then return watchedSwitch.diag.reject("atomic-publication-receipt") end
-     if replacement then
-         local receipt=t.markerReceipt
-@@ -5177,8 +5207,16 @@
-         local points=path.waypoints
-         local segment=d.committedDry and (p.minimapSegment or old.segment) or trimSegment or old.segment
-         if not ordinary(points) or type(points)~="table" or not finite(segment) then return watchedSwitch.diag.reject("atomic-old-chain") end
-+        -- Use only unchanged same-zone metric axes for the proximity
-+        -- check. Never synthesize world vertices or join other charts.
-+        local bx,by=x,y
-+        if forwardGap then bx,by=0,0 end
-         local function ground(pt)
-             if ordinary(pt) and type(pt)=="table" and finite(pt.map) and frac(pt.x,pt.y) then
-+                if forwardGap then
-+                    if pt.map==p.map then return relative(d,pt.x,pt.y) end
-+                    return
-+                end
-                 local W,P=call(t.forward,pt.map,call(t.vector,pt.x,pt.y))
-                 local X,Y=vectorXY(P)
-                 if finite(W) and W==w and finite(X) and finite(Y) then return X,Y end
-@@ -5189,8 +5227,8 @@
-             if X and A then
-                 local dx,dy=A-X,B-Y
-                 local len=dx*dx+dy*dy
--                local f=len>0 and math.max(0,math.min(1,((x-X)*dx+(y-Y)*dy)/len)) or 0
--                if (x-X-dx*f)^2+(y-Y-dy*f)^2<=3.5^2 then
-+                local f=len>0 and math.max(0,math.min(1,((bx-X)*dx+(by-Y)*dy)/len)) or 0
-+                if (bx-X-dx*f)^2+(by-Y-dy*f)^2<=3.5^2 then
-                     if chartInk then
-                         if call(chartOwner)~=true or not currentChart() then return watchedSwitch.diag.reject("atomic-chart-owner") end
-                         local ok2,x2,y2,z2,w2=pcall(t.body,"player")
-@@ -5212,7 +5250,7 @@
-                                 and call(watchedSwitch.ink.objectiveRows,t.log,q,receipt.rows)==receipt.rows) then return watchedSwitch.diag.reject("atomic-display-marker-rows") end
-                         end
-                         if pinUV and not watchedSwitch.ink.pinUV(t,path,d,goal)
--                            or not pinUV and call(AT.CheckPersistentDryDisplayInk,path,q,d.origin,goal,t.displayLease)~=true then
-+                            or not pinUV and call(AT.CheckPersistentDryDisplayInk,path,q,d.origin,goal,t.displayLease,inverseGap,forwardGap)~=true then
-                             return watchedSwitch.diag.reject("atomic-display-receipt")
-                         end
-                         local body2,a,b,c,e=pcall(t.body,"player")
-@@ -7439,7 +7477,7 @@
-         routeStatus=steadyStatus(routeStatus,d.origin.map)
-         painted=nil
-         if (routeStatus=="planning" or routeStatus=="loading" or routeStatus=="objective_missing" or routeStatus=="replan"
--            or routeStatus=="unreachable" or routeStatus=="offmesh" or routeStatus=="budget" or routeStatus=="provider_missing")
-+            or routeStatus=="unreachable" or routeStatus=="offmesh" or routeStatus=="budget" or routeStatus=="provider_missing" or d.reason=="forward-gap")
-             and atomic.tryCommitted(quest) then return end
-         hide("provider-no-path","unproved")
-         watchedSwitch.paintCityApproach(d)
-@@ -7479,7 +7517,7 @@
-     if (not ordinary(published) or published~=true) and not ((d.replacementInk or d.displayOnly) and atomic.current(oldPaint,d,false)) then
-         -- A missing chart or an exact pose returning mid-check cannot
-         -- publish a solve. Revalidate only the committed path for display.
--        if ordinary(publicationReason) and (publicationReason=="chart-gap" or publicationReason=="position-restored")
-+        if ordinary(publicationReason) and (publicationReason=="chart-gap" or publicationReason=="position-restored" or publicationReason=="inverse-gap" or publicationReason=="forward-gap")
-             and oldPaint and oldPaint==atomic.committed
-             and oldPaint.snapshot and oldPaint.snapshot.path==d.path and currentPath==d.path
-             and oldPaint.atomicInk then
-diff --git a/NQT/Walking.lua b/NQT/Walking.lua
---- a/NQT/Walking.lua
-+++ b/NQT/Walking.lua
-@@ -4133,7 +4133,7 @@
-         and saved.map==from.map and saved.road==false and saved.api and saved.nav==path.navVersion
-         and (saved.faction==1 or saved.faction==2)) then return false end
-     local positionMaps=C_Map
--    local api,_,missingReader=safe(AT.GetBundledWalkingAPI,from,false,nil,nil,nil,nil,true)
-+    local api,_,missingReader,projectionGap=safe(AT.GetBundledWalkingAPI,from,false,nil,nil,nil,nil,true)
-     if clean(api) and api==nil and not (path.measuredFloorOrigin or path.surveyedNarrowOrigin or path.signedAlternative
-         or path.nearbyApproach or path.genericApproach or path.gromgolApproach or path.freewindApproach
-         or path.continentProjectionCarrier or path.verifiedDryFeeder) then
-@@ -4165,6 +4165,11 @@
-                 and m==target.map and x==target.x and y==target.y and u==x and v==y
+ function AT.RefreshPlayerXPBar()
++    meter.reason=nil
+     local db = AT.db
+     local wanted = not not (db and db.enabled ~= false and db.playerXPPercent)
+     local replace=db and db.enabled~=false and db.xpMeter==true or false
+@@ -651,12 +682,17 @@
+         local edit=EditModeManagerFrame
+         local editing=edit and read(edit.IsEditModeActive,edit)
+         if not edit or editing==false then
+-            local ok,painted=pcall(paintMeter)
+-            if ok and painted then return end
++            local ok,painted,reason=pcall(paintMeter)
++            if ok and painted then return true end
++            releaseMeter()
++            watchRecovery()
++            meter.reason=ok and reason or "XP bar could not be displayed. Check the interface layout."
++            return false,meter.reason
          end
-         if ownerCurrent() then
-+            if clean(projectionGap) and (projectionGap=="inverse-gap" or projectionGap=="forward-gap") and not remoteGoal and not readyWitness
-+                and not saved.remoteChart and rawequal(positionMaps,C_Map)
-+                and lastPublished==saved and nativePinPlacementRevision==epoch then
-+                return false,projectionGap
-+            end
-             local retained=AT.GetRetainedDryWalkAPI
-             local receipt
-             api,receipt=safe(retained,from)
-@@ -4248,6 +4253,7 @@
-     local has,get=C_Map.HasUserWaypoint,C_Map.GetUserWaypoint
-     goal={map=goal.map,x=goal.x,y=goal.y}
-     local points,costs,yards=path.waypoints,path.cumulativeYards,path.yards
-+    local zoneInk=AT.CheckCommittedZoneInk
-     local provider,chartProvider,xyProvider=AT.GetBundledWalkingAPI,AT.GetRetainedDryChartInkAPI,AT.GetRetainedDryWalkAPI
-     local maps,atlas=C_Map,AT.NQTDB
-     return function(candidate,id,pose,target)
-@@ -4258,6 +4264,7 @@
-             and settings and settings.enabled~=false and settings.showQuestRoute~=false
-             and rawequal(C_Map,maps) and displayPlacementCurrent(epoch,waypoint,maps,has,get) and rawequal(AT.NQTDB,atlas)
-             and rawequal(AT.GetBundledWalkingAPI,provider) and rawequal(AT.GetRetainedDryChartInkAPI,chartProvider)
-+            and rawequal(AT.CheckCommittedZoneInk,zoneInk)
-             and rawequal(AT.GetRetainedDryWalkAPI,xyProvider) and walkingFaction(saved.api)==saved.faction) then return end
-         if waypoint and (not rawequal(saved.nativeOwner,nativeRoutingOwner)
-             or safe(maps.HasUserWaypoint)~=true or not exactDryRetryGoal(rawNativeWaypoint(),goal)) then return end
-@@ -4269,10 +4276,14 @@
-     if saved and saved.path==path then return saved end
-     return safe(lease,path,quest,from,goal)
- end
--function AT.CheckPersistentDryDisplayInk(path,quest,from,goal,lease)
-+function AT.CheckPersistentDryDisplayInk(path,quest,from,goal,lease,inverseGap,forwardGap)
-     local saved=safe(lease,path,quest,from,goal)
-     if not saved then return false end
--    local api=safe(AT.GetBundledWalkingAPI,from,false)
-+    local api
-+    if inverseGap or forwardGap then
-+        if safe(AT.CheckCommittedZoneInk,from,saved.api,forwardGap)~=true then return false end
-+        api=saved.api
-+    else api=safe(AT.GetBundledWalkingAPI,from,false) end
-     local nav=clean(api) and rawequal(api,saved.api) and safe(api.NavVersion)
-     return clean(nav) and nav==saved.nav and safe(lease,path,quest,from,goal)==saved
- end
-@@ -9161,9 +9172,13 @@
-         AT.CancelQuestWalking()
-         return nil,nil,suspended
+         releaseMeter()
+         watchRecovery()
+-        return
++        meter.reason="Exit Edit Mode to show the XP bar."
++        return false,meter.reason
+     elseif meter.frame or meter.mask then
+         releaseMeter()
+         meter.dirty,meter.session=true,nil
+diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
+--- a/NQT/SmartBuff.lua
++++ b/NQT/SmartBuff.lua
+@@ -2445,7 +2445,8 @@
+         local _,_,_,id=call(GetShapeshiftFormInfo,i)
+         if type(id)~="number" or id<=0 or id%1~=0 then return nil,"Shapeshift forms are still loading." end
+         local key=shiftIDs[id]
+-        if key then
++        -- Keep native stance indices intact even when Travel is opted out.
++        if key and (key~="travel" or AT.db and safe(AT.db.smartShiftTravel)==true) then
+             local name=spellName(id)
+             if type(name)~="string" or name=="" or #name>160 or name:find("[%c%[%];/|!]") then
+                 return nil,"A learned form's spell name is not ready."
+@@ -2555,12 +2556,20 @@
      end
--    if AT.IsFactionWalkSegmentSafe and not AT.IsFactionWalkSegmentSafe(from,from) then
--        AT.CancelQuestWalking()
--        return nil,nil,"hostile_settlement"
-+    if AT.IsFactionWalkSegmentSafe then
-+        local clear,reason=AT.IsFactionWalkSegmentSafe(from,from)
-+        if not clear then
-+            AT.CancelQuestWalking()
-+            if clean(reason) and reason=="forward-gap" then return nil,nil,"forward-gap" end
-+            return nil,nil,"hostile_settlement"
-+        end
-     end
-     local saved=lastPublished
-     local _,source=safe(AT.GetWalkingNavigationID)
+     return AT.SyncSmartShiftAction(command,false)
+ end
++local function shiftPreferenceChanged()
++    if call(InCombatLockdown)~=false then return true,"Smart Shift preference saved. The macro will update when combat ends." end
++    local ok,why=AT.RefreshSmartShift()
++    return true,ok==false and why or nil
++end
+ function AT.SetSmartShiftPreference(key)
+     if not AT.db or not ordinary(key) or key~="bear" and key~="cat" then return false,"Choose Bear or Cat." end
+     normalizeShiftPreference(key)
+-    if call(InCombatLockdown)~=false then return true,"Smart Shift preference saved. The macro will update when combat ends." end
+-    local ok,why=AT.RefreshSmartShift()
+-    return true,ok==false and why or nil
++    return shiftPreferenceChanged()
++end
++function AT.SetSmartShiftTravel(enabled)
++    if not AT.db or not ordinary(enabled) or type(enabled)~="boolean" then return false end
++    AT.db.smartShiftTravel=enabled
++    return shiftPreferenceChanged()
+ end
+ function AT.PickupSmartShiftMacro()
+     if not AT.db or AT.db.enabled==false then return false,"Enable NQT first." end
 diff --git a/NQT/WorldRoute.lua b/NQT/WorldRoute.lua
 --- a/NQT/WorldRoute.lua
 +++ b/NQT/WorldRoute.lua
-@@ -636,6 +636,20 @@
-     local path=snapshot.path
-     local match=call(AT.DoesPublishedWaypointMatch,path,owner,raw)
-     if match==nil and type(snapshot.metricWitness)=="function" and path.current71542Graph then return false end
-+    -- Closing a chart retires its pixels. Reopening that same stock
-+    -- chart can reproject the independently current minimap lease while
-+    -- the walking provider is waiting for a coordinate conversion.
-+    if match==false and owner==nil and finite(raw) and type(snapshot.metricWitness)=="function"
-+        and snapshot.quest==-1 and path.current71542Graph==true and not path.caveLayered
-+        and snapshot.selected and snapshot.selected.map==raw and lines and not lines.walkPath
-+        and lines.closedPin==path and lines.chart==raw and lines.mapHost==WorldMapFrame and lines.canvasHost==canvas
-+        and measurable(WorldMapFrame) and measurable(canvas)
-+        and stockChartInk.providerAbsent("OpenMapAPI") and stockChartInk.providerAbsent("OpenMap")
-+        and stockChartInk.providerAbsent("MapWiseAPI") and call(WorldMapFrame.IsVisible,WorldMapFrame)==true
-+        and call(canvas.IsVisible,canvas)==true and call(WorldMapFrame.GetCanvas,WorldMapFrame)==canvas
-+        and call(WorldMapFrame.GetMapID,WorldMapFrame)==raw and call(C_Map.GetBestMapForUnit,"player")==raw
-+        and call(snapshot.metricWitness)==true and call(AT.IsCommittedWalkPaintCurrent,path)==true
-+        and lines and lines.closedPin==path then return true end
-     -- A stock child-to-zone change drops every old pixel. Only the
-     -- previously painted local pin may use the committed minimap proof
-     -- to start a fresh projection onto its own verified parent chart.
-@@ -1233,6 +1247,16 @@
- 
- function AT.HideWorldQuestRoute(reason)
-     if lines then
-+        if lines.walkPath then
-+            lines.closedPin=WorldMapFrame and canvas and lines.mapHost==WorldMapFrame and lines.canvasHost==canvas
-+                and measurable(WorldMapFrame) and measurable(canvas)
-+                and (call(WorldMapFrame.IsVisible,WorldMapFrame)==false or call(canvas.IsVisible,canvas)==false)
-+                and lines.walkPath or nil
-+        elseif lines.closedPin and (not WorldMapFrame or not canvas or lines.mapHost~=WorldMapFrame
-+            or lines.canvasHost~=canvas or not measurable(WorldMapFrame) or not measurable(canvas)
-+            or call(WorldMapFrame.IsVisible,WorldMapFrame)~=false and call(canvas.IsVisible,canvas)~=false) then
-+            lines.closedPin=nil
+@@ -4905,7 +4905,7 @@
+         and not (pad or m or ownCanvas) and snapshot.path.current71542Graph==true
+     lines.revoked,lines.revealed,lines.guard=nil,nil,nil
+     lines.leading=nil
+-    local clippedStrokes
++    local clippedStrokes,outsidePort
+     local watchClipped=stitch and not (pad or m or ownCanvas or flight) and port and waypoint and status=="routed"
+         and walk and #snapshot.path.waypoints<=128 and snapshot.selected and snapshot.selected.map==id
+         and finite(stitch.version) and stitch.version>=7 and type(port.GetRect)=="function" and type(canvas.GetRect)=="function"
+@@ -5345,10 +5345,30 @@
+             if p then return p[1],p[2],p[3] end
+         end
+         local a,b,edge=at(first)
++        -- A stock ScrollFrame already clips its child continuously during pan.
++        -- Keep bounded, verified same-chart runs on that child between paints.
++        -- Custom canvases and larger paths retain software viewport clipping.
++        local nativeBounds
++        if viewBounds~=stockChartInk.full and not (pad or m or stitch or ownCanvas or child or layered or flight)
++            and path.current71542Graph==true and last-first<=64 and snapshot.selected and snapshot.selected.map==id
++            and measurable(port) and measurable(canvas) and rawequal(port.Child,canvas)
++            and stockChartInk.receipt(port.IsProtected,port,false)
++            and stockChartInk.receipt(call(frameMember,port,"GetScrollChild"),port,canvas)
++            and stockChartInk.receipt(canvas.GetParent,canvas,port) then
++            nativeBounds=stockChartInk.full
++            for i=first,last do
++                if path.waypoints[i].map~=id then nativeBounds=nil;break end
++            end
++            if nativeBounds then outsidePort=true end
 +        end
-         lines.parentPin,lines.childPin=nil,nil
-         lines.withdrawal=(lines.withdrawal or 0)+1
+         local headX,headY,tailX,tailY
+         local function flush()
+             if headX then
+-                if line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint,nil,path) then
++                if line(used+1,w,h,headX,headY,tailX,tailY,turnIn,artScale,waypoint,nativeBounds,path) then
++                    if outsidePort then
++                        local x1,y1,x2,y2=clip(headX,headY,tailX,tailY)
++                        if x1 and math.abs(x1-x2)+math.abs(y1-y2)>=.00001 then outsidePort=nil end
++                    end
+                     used=used+1
+                     clippedStrokes=nil
+                 elseif watchClipped and used==0 then
+@@ -5412,7 +5432,7 @@
+             -- The existing stock commit rechecks this after the final rectangle read.
+             stockWitness=window.current
+         end
+-        if used>0 then
++        if used>0 and not outsidePort then
+             text=(path.transitLeg and "WALK TO TRANSIT  |  DOTTED = NEXT TERRAIN POINT" or path.caveLayered and "MULTI-LEVEL WALK  |  DOTTED = NEXT TERRAIN POINT" or path.gromgolApproach and "ZEPPELIN APPROACH ONLY  |  TOWER WALK NOT VERIFIED"
+                 or path.freewindApproach and "LIFT APPROACH ONLY  |  PLATFORM NOT VERIFIED" or snapshot.caveStaging and "CAVE STAGING POINT ONLY" or waypoint and "WALK TO WAYPOINT" or guide and "WALK TO QUEST START" or path.verifiedTurnInApproach and "WALK TO VERIFIED TURN-IN" or path.observedApproach and "WALK TO OBSERVED QUEST AREA" or status=="road" and "ROAD-AWARE WALK" or "WALKING ROUTE")
+             if path.swApproach or path.current71542Approach then
+@@ -5713,7 +5733,7 @@
+     elseif flight then stockChartInk.tint(2,.62,.88,1)
+     elseif waypoint then stockChartInk.tint(3,.40,.75,1)
+     elseif turnIn then stockChartInk.tint(4,.42,1,.38) else stockChartInk.tint(5,1,.85,.30) end
+-    worldRouteDisplay=used>0 and ((bearing and "direct bearing only (" or "walking path (")..(pad and "OpenMap controller" or m and "MapWise" or stitch and "OpenMap" or "Blizzard")..")")
++    worldRouteDisplay=used>0 and not outsidePort and ((bearing and "direct bearing only (" or "walking path (")..(pad and "OpenMap controller" or m and "MapWise" or stitch and "OpenMap" or "Blizzard")..")")
+         or walk and "path outside view or projection unavailable"
+         or pad and pad.caveLabel and "cave staging (OpenMap controller)"
+         or flight and "travel advice only"
+@@ -5729,7 +5749,7 @@
+         and rawequal(map,returnLease.old.map) and rawequal(snapshot.path,returnLease.old.path)) then
+         stockChartInk.returnLease=nil
      end
-@@ -5770,6 +5794,7 @@
-     if lines.zoomPending and not stockChartInk.zoom(lines,used,artScale) then return end
-     lines.parentPin=nil
-     lines.childPin=walk and child and directStockPin and not layered and used>0 and snapshot.path or nil
-+    lines.closedPin=nil
-     lines.walkPath=walk and snapshot.path or nil
-     lines.stitchedView=walk and stitch and points and points.stitchedBasis or nil
-     lines.chart,lines.mapHost,lines.canvasHost,lines.artID,lines.chartW,lines.chartH=id,map,canvas,stockArt,w,h
+-    if used>0 and waypoint and walk and status=="routed" and not (pad or m or stitch or ownCanvas or flight) then
++    if used>0 and not outsidePort and waypoint and walk and status=="routed" and not (pad or m or stitch or ownCanvas or flight) then
+         local record=stockChartInk.paint or {}
+         if record.path~=snapshot.path then
+             record.character,record.settings=AT.char,AT.db
+@@ -5813,12 +5833,12 @@
+     stockChartInk.retire(used)
+     if walk and not mute then pcall(stockChartInk.localInk,overlay,canvas,lines,used,snapshot.path) end
+     if used>0 and pad and pad.commitNativeItemPaint then call(pad.commitNativeItemPaint) end
+-    if used>0 and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
++    if used>0 and not outsidePort and kind=="selected" and nav==quest and (quest==4290 or quest==3881)
+         and status=="routed" and walk and id==1449 and not (turnIn or guide or flight or pad or m or stitch or ownCanvas
+             or chartInk or modeInk or recoveryUsed or snapshot.caveStaging or snapshot.metricWitness) then
+         call(AT.RecordStockItemWatchPrior,snapshot,map,canvas)
+     end
+-    if used>0 and (kind=="nearby" or kind=="hud") and nav==quest and status=="routed" and walk
++    if used>0 and not outsidePort and (kind=="nearby" or kind=="hud") and nav==quest and status=="routed" and walk
+         and not (turnIn or guide or flight or pad or m or stitch or ownCanvas or chartInk or modeInk
+             or recoveryUsed or snapshot.caveStaging or snapshot.zeppelinStop or snapshot.metricWitness)
+         and ordinaryStockNil(OpenMapAPI) and ordinaryStockNil(OpenMap) and ordinaryStockNil(MapWiseAPI)

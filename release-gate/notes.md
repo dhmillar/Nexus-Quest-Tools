@@ -1,5 +1,5 @@
-## 1.5.2483
-- Keep previously drawn, compatible route strokes on the minimap and world map during ordinary temporary loss of either native forward or inverse map projection. Re-use existing signed route geometry and independently validated live player position; do not publish a new route or distance from the exception.
-- Restore drawing when a previously painted native map is reopened, only if the same chart, canvas, route owner and independently validated position still match.
-- Preserve safe withdrawal for explicit clear/disable, incompatible maps, changed targets, hostile or layered ambiguity and contradictory or inaccessible native data. No new polling, no automatic interactions, and no enemy nameplate changes.
-- Offline movement, alternating projection-loss, host visibility, reopened maps and adverse rejection scenarios showed no new blank samples in compatible visible routes. Actual in-game flashing remains unverified.
+## 1.5.2484
+- Make Replace XP Bar work when the original stock Experience bar is already hidden, absent or transparent; create the independent meter from readable player XP, masking and restoring only an eligible ordinary stock Experience bar. The setting responds directly and reports why the bar cannot be shown, including a genuinely visible Wowdee XP meter. No other addon's settings or protected bars are modified.
+- Added Classes > Druid > Travel Priority, unchecked by default. Checking prefers learned Travel Form during normal outdoor noncombat movement; unchecking removes Travel Form from Smart Shift's automatic form preference. Existing Aquatic, Bear/Cat, combat, macro ownership, and manual one-press behavior remain intact.
+- Preserve verified stock world-map canvas strokes during pans outside the viewport so returning can expose the current path immediately. Only bounded, same-chart, ordinary native scroll hosts use this path; original safeguards and other map behavior remain.
+- Offline combined settings, XP lifecycle, 7,424 modeled Smart Shift presses, six SmartBuff/Debuff suites, route pan-return and adverse regressions passed. Actual in-game confirmation remains pending.
