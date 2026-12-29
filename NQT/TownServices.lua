@@ -101,18 +101,24 @@ local function resultTrainerType(r)
     if t and not r.classicReference and r.id==t.id and r.map==t.map and r.role==t.role
         and r.x==t.x and r.y==t.y and r.group==t.group then return t.label end
 end
-local function classOfTitle(title)
+local function classOfTitle(title,guideName)
     local t=clean(title)
-    if t:find("innkeeper",1,true) then return "innkeeper" end
-    for _,word in ipairs({"food","drink","baker","butcher","bread","cheese","fruit","bartender","meat vendor"}) do
-        if t:find(word,1,true) then return "food" end
+    -- Guide column five is a name. Only whole service words count there.
+    -- Keep the existing compound matches for actual merchant titles.
+    local function has(word)
+        if guideName then return t:find("%f[%a]"..word.."s?%f[%A]") end
+        return t:find(word,1,true)
     end
-    if t:find("general goods",1,true) or t:find("general supplies",1,true) then return "general" end
-    if t:find("reagent",1,true) then return "reagent" end
-    if t:find("ammo",1,true) or t:find("ammunition",1,true) or t:find("bowyer",1,true)
-        or t:find("gunsmith",1,true) or t:find("fletcher",1,true) then return "ammunition" end
-    if t:find("weapon",1,true) then return "weapons" end
-    if t:find("armor",1,true) or t:find("armour",1,true) then return "armor" end
+    if has("innkeeper") then return "innkeeper" end
+    for _,word in ipairs({"food","drink","baker","butcher","bread","cheese","fruit","bartender","meat vendor"}) do
+        if has(word) then return "food" end
+    end
+    if has("general goods") or has("general supplies") then return "general" end
+    if has("reagent") then return "reagent" end
+    if has("ammo") or has("ammunition") or has("bowyer")
+        or has("gunsmith") or has("fletcher") then return "ammunition" end
+    if has("weapon") then return "weapons" end
+    if has("armor") or has("armour") then return "armor" end
 end
 local aliases={food="vendor",general="vendor",ammunition="vendor",reagent="vendor",weapons="vendor",armor="vendor"}
 local merchantRoleOrder={"general","ammunition","food","reagent","weapons","armor"}
@@ -275,7 +281,7 @@ local function dataset()
         for map,rows in pairs(set or {}) do
             for _,r in ipairs(rows) do
                 local role=guideRoles[r[1]]
-                if role=="vendor" then role=classOfTitle(r[5]) or role end
+                if role=="vendor" then role=classOfTitle(r[5],true) or role end
                 local id=r[6]
                 local trainer=(db.VerifiedTrainerServices or {})[id]
                 local group=trainer and (role=="class" or role=="profession") and trainer[2] or nil
@@ -509,7 +515,11 @@ local function queryServices(observeMap,bindChart)
     return lists,false,direct,now
 end
 local function inGroup(r,filter)
-    return filter=="" or clean(r.group)==filter or clean(r.name):find(filter,1,true)
+    if filter=="" or clean(r.group)==filter then return true end
+    -- Match canonical merchant roles and their established title aliases
+    -- before falling back to literal NPC name searches.
+    if aliases[r.role] and (filter==r.role or filter==r.role.." vendor" or filter==r.role.." merchant") then return true end
+    return clean(r.name):find(filter,1,true)
 end
 local function findServices(lists,role,group)
     local out,seen={},{}

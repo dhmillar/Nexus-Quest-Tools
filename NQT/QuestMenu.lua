@@ -1079,6 +1079,11 @@ do
         local ok,v=pcall(fn,...)
         if ok and readable(v) then return v end
     end
+    local function stockOverview()
+        local api,addon,wise=_G["OpenMapAPI"],_G["OpenMap"],_G["MapWiseAPI"]
+        return readable(api) and readable(addon) and readable(wise)
+            and api==nil and addon==nil and wise==nil
+    end
     function AT.RefreshTrialLakeMapMarkers()
         local map=WorldMapFrame
         local chart=invoke(map,"GetMapID")
@@ -1100,13 +1105,21 @@ do
         end
         local mapWiseUI=readFrame(readFrame(MapWiseAPI,"UI"),"frame")
         if mapWiseUI and invoke(mapWiseUI,"IsVisible")==true then AT.HideTrialLakeMapMarkers();return end
-        if not points then
+        local overview=not points and (chart==1414 or chart==1415)
+        if overview then
+            if not stockOverview() then AT.HideTrialLakeMapMarkers();return end
+            points=AT.GetContinentPickupApproaches(chart)
+        elseif not points then
             if not (charts[chart] or type(AT.IsObjectiveTriggerMap)=="function" and AT.IsObjectiveTriggerMap(chart)
                 or type(AT.IsObservedPickupMap)=="function" and AT.IsObservedPickupMap(chart)) then AT.HideTrialLakeMapMarkers();return end
             points=AT.GetClassRiteMapMarkers(chart)
         end
         if type(points)~="table" or #points==0 then AT.HideTrialLakeMapMarkers();return end
         local host=invoke(map,"GetCanvas")
+        if overview and (not stockOverview() or WorldMapFrame~=map or invoke(map,"GetMapID")~=chart
+            or invoke(host,"IsForbidden")~=false or invoke(host,"CanBeAccessedInContext")~=true
+            or invoke(host,"IsProtected")~=false or invoke(host,"IsAnchoringRestricted")~=false
+            or invoke(host,"IsVisible")~=true) then AT.HideTrialLakeMapMarkers();return end
         if view and (invoke(host,"IsForbidden")~=false or invoke(host,"CanBeAccessedInContext")~=true
             or invoke(host,"IsProtected")~=false or invoke(host,"IsAnchoringRestricted")~=false
             or invoke(host,"IsVisible")~=true or not sameView(view)) then AT.HideTrialLakeMapMarkers();return end
@@ -1130,6 +1143,7 @@ do
                     local live=WorldMapFrame
                     if live~=map or invoke(live,"GetMapID")~=activeChart or invoke(live,"GetCanvas")~=host
                         or activeView and not sameView(activeView)
+                        or not activeView and (activeChart==1414 or activeChart==1415) and not stockOverview()
                         or (InCombatLockdown and pointRead(InCombatLockdown)~=false) then
                         lastPaint=nil;self:Hide()
                     end
@@ -1148,6 +1162,11 @@ do
         local ok=pcall(function()
             local level=invoke(host,"GetFrameLevel")
             if number(level) then frame:SetFrameLevel(math.max(level+16,view and view.top+2 or 0)) end
+            local lanes
+            if overview then
+                lanes={}
+                table.sort(points,function(a,b)return a.y<b.y or a.y==b.y and a.x<b.x end)
+            end
             for i,p in ipairs(points) do
                 local v=markers[i]
                 if not v then
@@ -1175,7 +1194,7 @@ do
                     end
                     v.ring:SetAlpha(.78);v.ring:Show();v.dot:Hide()
                 else
-                    local size=(source or credit) and 8 or 14
+                    local size=overview and 7 or (source or credit) and 8 or 14
                     v.frame:SetSize(size,size);v.edge:Show();v.dot:Show()
                     if v.ring then v.ring:Hide() end
                 end
@@ -1187,8 +1206,22 @@ do
                         if other.x>p.x and (other.x-p.x)*w<145 and math.abs(other.y-p.y)*h<21 then left=true;break end
                     end
                 end
+                -- Separate clustered overview captions, never move the observed dots.
+                local dy=0
+                if lanes then
+                    local x,y=p.x*w,p.y*h
+                    if x<130 then left=false end
+                    local edge=left and x-8 or x+8
+                    local start=left and edge-130 or edge
+                    local line=y
+                    for _,prior in ipairs(lanes) do
+                        if math.abs(start-prior.x)<130 then line=math.max(line,prior.y+15) end
+                    end
+                    lanes[#lanes+1]={x=start,y=line}
+                    dy=y-line
+                end
                 v.caption:ClearAllPoints()
-                v.caption:SetPoint(left and "RIGHT" or "LEFT",v.frame,left and "LEFT" or "RIGHT",left and -4 or 4,0)
+                v.caption:SetPoint(left and "RIGHT" or "LEFT",v.frame,left and "LEFT" or "RIGHT",left and -4 or 4,dy)
                 local green=p.kind=="turn-in"
                 local blue=p.kind=="search" or p.kind=="loot-observed"
                 v.dot:SetColorTexture(green and .23 or blue and .27 or 1,green and 1 or blue and .75 or .77,green and .42 or blue and 1 or .24,.95)

@@ -4876,14 +4876,42 @@ do
         end
         if #out>0 then return out end
     end
-    function AT.GetStitchedPickupApproaches()
+    local function collectApproaches(world)
         local out,seen={},{}
         for _,record in pairs(records)do
-            if record.approach then
+            if record.approach and (world==nil or record[5][1][6]==world) then
                 local m=record[5][1][5]
                 if not seen[m] then
                     seen[m]=true
                     for _,p in ipairs(AT.GetObservedPickupMapMarkers(m,true) or {})do out[#out+1]=p end
+                end
+            end
+        end
+        return out
+    end
+    function AT.GetStitchedPickupApproaches()
+        return collectApproaches(nil)
+    end
+    -- Only a native continent with a verified direct zone child can
+    -- display its pickup observations. Keep the zone records immutable.
+    function AT.GetContinentPickupApproaches(chart)
+        local world=chart==1414 and 1 or chart==1415 and 0
+        if not world or not M or M~=C_Map then return end
+        local info=call(M.GetMapInfo,chart)
+        if field(info,"mapID")~=chart or field(info,"mapType")~=2 then return end
+        local out={}
+        for _,p in ipairs(collectApproaches(world)) do
+            if p.world==world and finite(p.wx) and finite(p.wy) then
+                local point=call(CreateVector2D,p.wx,p.wy)
+                if point then
+                    local id,v=call(M.GetMapPosFromWorldPos,world,point,chart)
+                    local x,y=call(function()return v:GetXY()end)
+                    if id==chart and xyValid(x,y) and x>0 and x<1 and y>0 and y<1 then
+                        local w,a,b=worldPosition(chart,x,y)
+                        if w==world and finite(a) and finite(b) and (a-p.wx)^2+(b-p.wy)^2<=.25^2 then
+                            out[#out+1]={map=chart,x=x,y=y,quest=p.quest,item=p.item,kind=p.kind,label=p.label}
+                        end
+                    end
                 end
             end
         end
