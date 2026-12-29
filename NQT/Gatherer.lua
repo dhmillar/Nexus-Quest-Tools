@@ -1790,6 +1790,13 @@ end
 -- A hint is only an address. Each display needs a current focus and host.
 local world={stage="idle",epoch=0,units={},lookup={},unknown={},count=0,waiting=0}
 local combatMarker
+-- Negative evidence only. Once a token has any ADD or REMOVE in this
+-- world, its event history is authoritative. Saturation closes this
+-- startup path without changing ordinary event-indexed classification.
+world.seen,world.seenCount={},0
+function world.unseen(u)
+    return world.seenCount<128 and not world.seen[u]
+end
 function world.forget(u)
     local e=world.units[u]
     if not e then return end
@@ -1805,6 +1812,7 @@ function world.reset()
     world.last,world.removed,world.await,world.block,world.focusChanged=nil,nil,nil,nil,nil
     world.units,world.lookup,world.unknown={},{},{}
     world.count,world.waiting=0,0
+    world.seen,world.seenCount={},0
 end
 -- A positive object ADD can precede its GUID. Reclaim one pending
 -- slot only under pressure, without evicting a still-unresolved token.
@@ -1952,7 +1960,10 @@ function world.valid(r)
     local token,tokenOK=nativeTokenOf(r.plate)
     if not tokenOK or token~=r.token or not exactToken(r.api,r.get,r.plate,r.alias,g,token) then return false end
     if r.unit and (world.units[r.unit]~=r.entry or not world.join(r,r.unit,r.plate)) then return false end
-    if detached and not r.unit and not world.join(r,token,r.plate) then return false end
+    if r.cursorReader and (not ordinary(SetUnitCursorTexture) or not rawequal(r.cursorReader,SetUnitCursorTexture)
+        or not world.unseen(token) or world.units[token] or world.removed or read(canaccessvalue,token)~=true
+        or not world.join(r,token,r.plate)) then return false end
+    if detached and not r.unit and not r.cursorReader and not world.join(r,token,r.plate) then return false end
     return nativeCenter(r.plate,r.screen or alpha==0) and r.epoch==world.epoch
 end
 function world.category(r)
@@ -1972,6 +1983,17 @@ function world.category(r)
             if read(UnitIsInteractable,other)==true and read(related,other)==true and read(related,first)==true
                 and rawequal(related,skillField(C_QuestLog,"UnitIsRelatedToActiveQuest")) then k=alt end
         end
+    end
+    if not k and empty and r.alias==SOFT and r.direct and not r.cold and not r.unit
+        and r.token and world.unseen(r.token) and not world.units[r.token] and not world.removed
+        and ordinary(SetUnitCursorTexture) and type(SetUnitCursorTexture)=="function" then
+        -- A direct plate can already expose GetUnit before we receive ADD.
+        -- Read only this plate's current token after proving the full join.
+        -- Never synthesize an ADD or transfer a previous object's cursor.
+        r.cursorReader=SetUnitCursorTexture
+        if not world.valid(r) then return end
+        local alt,_,cursor=classify(r.token)
+        if cursor and (alt=="herb" or alt=="ore") then k=alt end
     end
     if k=="quest" and AT.db.gathererQuestObjects~=true or k=="loot" and AT.db.gathererLootables~=true then return end
     if k and eligibleKind(k) and world.valid(r) then return k end
@@ -2124,6 +2146,10 @@ local function evaluate()
     if not ok or not visible then hide() end
 end
 function world.change(u,add)
+    if world.unseen(u) then
+        world.seen[u]=true
+        world.seenCount=world.seenCount+1
+    end
     local r=world.last
     local active=r and (r.token==u or r.unit==u or not r.token and inquiry(r.api,r.get,u)==r.plate)
     if not add and not active and not world.units[u] then return false end

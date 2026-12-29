@@ -29,13 +29,21 @@ end
 local function eq(a,v)
     return ordinary(a) and a==v
 end
+-- Reuse the accessors, never the native values. Every read still runs
+-- under its own pcall with the original ordinary-value checks.
+local function chatMember(name)
+    return C_ChatInfo and C_ChatInfo[name]
+end
+local function checkedMember(row,key)
+    return row[key]
+end
 -- The current Forever native APIs expose two ordinary, non-nil chat
 -- security states. A restricted or unreadable state must not initiate an
 -- outgoing request. Older clients without these APIs keep only their
 -- existing native send path; the native client still owns enforcement.
 local function chatGateOpen(name)
     if not ordinary(C_ChatInfo) or (C_ChatInfo~=nil and type(C_ChatInfo)~="table") then return false end
-    local ok,gate=pcall(function()return C_ChatInfo and C_ChatInfo[name] end)
+    local ok,gate=pcall(chatMember,name)
     if not ok or not ordinary(gate) then return false end
     if type(gate)=="function" then return eq(call(gate),false) end
     if gate~=nil then return false end
@@ -1445,7 +1453,7 @@ do
         if not AT.db or AT.db.enabled==false or AT.db.rankQuestPartyAnnouncements~=true
             or not eq(call(IsInGroup),true) or not eq(call(IsInRaid),false)
             or not ordinary(C_ChatInfo) or (C_ChatInfo~=nil and type(C_ChatInfo)~="table") then return end
-        local ok,send=pcall(function()return C_ChatInfo and C_ChatInfo.SendChatMessage end)
+        local ok,send=pcall(chatMember,"SendChatMessage")
         if not ok or not ordinary(send) then return end
         if send==nil then send=SendChatMessage end
         if is(send,"function") then
@@ -1546,7 +1554,7 @@ do
     local function acceptanceReadersCurrent(ticket)
         if not (ticket and ticket.log==Q and ordinary(C_QuestLog) and rawequal(Q,C_QuestLog)) then return false end
         local function same(key,name)
-            local ok,reader=pcall(function()return Q[name]end)
+            local ok,reader=pcall(checkedMember,Q,name)
             return ok and ordinary(reader) and ordinary(ticket[key]) and rawequal(reader,ticket[key])
         end
         return same("ready","ReadyForTurnIn") and same("complete","IsComplete")
@@ -1571,19 +1579,22 @@ do
         for qid in pairs(objectiveRetries) do clearObjectiveRetry(qid) end
         for qid in pairs(lateRetries) do clearObjectiveRetry(qid) end
     end
+    local function membershipReader(info)
+        return info and info.IsGUIDInGroup
+    end
     local function proofSource()
         local send,channel,category=partySession()
         local chat,partyInfo=C_ChatInfo,C_PartyInfo
         if not is(send,"function") or not is(channel,"string") or not number(category) or not is(chat,"table")
             or not ordinary(partyInfo) or partyInfo~=nil and type(partyInfo)~="table" then return end
-        local ok,membership=pcall(function()return partyInfo and partyInfo.IsGUIDInGroup end)
+        local ok,membership=pcall(membershipReader,partyInfo)
         if not ok or not ordinary(membership) or membership~=nil and type(membership)~="function" then return end
-        local indexOK,index=pcall(function()return Q.GetLogIndexForQuestID end)
+        local indexOK,index=pcall(checkedMember,Q,"GetLogIndexForQuestID")
         if not indexOK or not ordinary(index) or index~=nil and type(index)~="function" then return end
         local r={send=send,channel=channel,category=category,log=Q,chat=chat,group=IsInGroup,raid=IsInRaid,count=GetNumSubgroupMembers,guid=UnitGUID,clock=GetTime,
             partyInfo=partyInfo or false,membership=membership or false,
             ready=Q.ReadyForTurnIn,complete=Q.IsComplete,index=index or false,info=Q.GetInfo,heldRead=Q.IsOnQuest,objectives=Q.GetQuestObjectives,
-            restriction=field(chat,"AreOutgoingAddonChatMessagesRestricted"),lock=field(chat,"InChatMessagingLockdown")}
+            restriction=call(checkedMember,chat,"AreOutgoingAddonChatMessagesRestricted"),lock=call(checkedMember,chat,"InChatMessagingLockdown")}
         for _,k in ipairs({"group","raid","count","guid","clock","ready","complete","info","heldRead","objectives","restriction","lock"}) do
             if not is(r[k],"function") then return end
         end
@@ -2232,7 +2243,7 @@ do
                         objectiveCompleteMessage(qid,state,previous.kind,previous.total,slot.label,i)
                         ticket.slots[i]=nil
                     elseif number(count) and count%1==0 and (count>=previous.total or slot.early and number(slot.earlyCount) and count>=slot.earlyCount) then
-                        local ok,raw=pcall(function()return row.finished end)
+                        local ok,raw=pcall(checkedMember,row,"finished")
                         if ok and ordinary(raw) and (raw==false or raw==nil) then
                             pending=true
                             -- A different full counter may have joined just before
@@ -2569,7 +2580,7 @@ do
                     if allow and total>0 and count>=total and label and previous.label==label then
                         -- A full ordinary counter is only a bounded wake,
                         -- never the native completion credit itself.
-                        local readOK,value=pcall(function()return row.finished end)
+                        local readOK,value=pcall(checkedMember,row,"finished")
                         if readOK and ordinary(value) and (value==false or value==nil) then
                             -- A partial counter can spend its confirmation before
                             -- this same row reaches the total. Only that positive
