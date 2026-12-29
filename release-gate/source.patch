@@ -1,69 +1,21 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1790,6 +1790,13 @@
- -- A hint is only an address. Each display needs a current focus and host.
- local world={stage="idle",epoch=0,units={},lookup={},unknown={},count=0,waiting=0}
- local combatMarker
-+-- Negative evidence only. Once a token has any ADD or REMOVE in this
-+-- world, its event history is authoritative. Saturation closes this
-+-- startup path without changing ordinary event-indexed classification.
-+world.seen,world.seenCount={},0
-+function world.unseen(u)
-+    return world.seenCount<128 and not world.seen[u]
-+end
- function world.forget(u)
-     local e=world.units[u]
-     if not e then return end
-@@ -1805,6 +1812,7 @@
-     world.last,world.removed,world.await,world.block,world.focusChanged=nil,nil,nil,nil,nil
-     world.units,world.lookup,world.unknown={},{},{}
-     world.count,world.waiting=0,0
-+    world.seen,world.seenCount={},0
- end
- -- A positive object ADD can precede its GUID. Reclaim one pending
- -- slot only under pressure, without evicting a still-unresolved token.
-@@ -1952,7 +1960,10 @@
-     local token,tokenOK=nativeTokenOf(r.plate)
-     if not tokenOK or token~=r.token or not exactToken(r.api,r.get,r.plate,r.alias,g,token) then return false end
-     if r.unit and (world.units[r.unit]~=r.entry or not world.join(r,r.unit,r.plate)) then return false end
--    if detached and not r.unit and not world.join(r,token,r.plate) then return false end
-+    if r.cursorReader and (not ordinary(SetUnitCursorTexture) or not rawequal(r.cursorReader,SetUnitCursorTexture)
-+        or not world.unseen(token) or world.units[token] or world.removed or read(canaccessvalue,token)~=true
-+        or not world.join(r,token,r.plate)) then return false end
-+    if detached and not r.unit and not r.cursorReader and not world.join(r,token,r.plate) then return false end
-     return nativeCenter(r.plate,r.screen or alpha==0) and r.epoch==world.epoch
- end
- function world.category(r)
-@@ -1972,6 +1983,17 @@
-             if read(UnitIsInteractable,other)==true and read(related,other)==true and read(related,first)==true
-                 and rawequal(related,skillField(C_QuestLog,"UnitIsRelatedToActiveQuest")) then k=alt end
-         end
-+    end
-+    if not k and empty and r.alias==SOFT and r.direct and not r.cold and not r.unit
-+        and r.token and world.unseen(r.token) and not world.units[r.token] and not world.removed
-+        and ordinary(SetUnitCursorTexture) and type(SetUnitCursorTexture)=="function" then
-+        -- A direct plate can already expose GetUnit before we receive ADD.
-+        -- Read only this plate's current token after proving the full join.
-+        -- Never synthesize an ADD or transfer a previous object's cursor.
-+        r.cursorReader=SetUnitCursorTexture
-+        if not world.valid(r) then return end
-+        local alt,_,cursor=classify(r.token)
-+        if cursor and (alt=="herb" or alt=="ore") then k=alt end
-     end
-     if k=="quest" and AT.db.gathererQuestObjects~=true or k=="loot" and AT.db.gathererLootables~=true then return end
-     if k and eligibleKind(k) and world.valid(r) then return k end
-@@ -2124,6 +2146,10 @@
-     if not ok or not visible then hide() end
- end
- function world.change(u,add)
-+    if world.unseen(u) then
-+        world.seen[u]=true
-+        world.seenCount=world.seenCount+1
-+    end
-     local r=world.last
-     local active=r and (r.token==u or r.unit==u or not r.token and inquiry(r.api,r.get,u)==r.plate)
-     if not add and not active and not world.units[u] then return false end
+diff --git a/NQT/LevelGuide.lua b/NQT/LevelGuide.lua
+--- a/NQT/LevelGuide.lua
++++ b/NQT/LevelGuide.lua
+@@ -13859,9 +13859,12 @@
+                 -- None of these records create a start, route or pickup.
+                 if fieldPoints.top10Eligible and d and plausible then
+                     p.top10Catalog=p.top10Catalog or {}
++                    -- Eight common fields fit one Lua 5.1 hash size class.
++                    -- Reserve additional slots only for actual tier or repeat evidence.
+                     p.top10Catalog[q]={id=q,name=d[9],min=minLevel,level=qLevel,top10Eligible=true,
+-                        locked=not not (pendingChain or fieldPoints.darrowshirePending or fieldPoints.hordeAttunementPending or fieldPoints.signedTraceForecastPending),held=h~=nil,offered=liveOffer==true,
+-                        randomTierAssigned=fieldPoints.randomTierAssigned,currentRepeatXP=fieldPoints.chenCurrentRepeatXP}
++                        locked=not not (pendingChain or fieldPoints.darrowshirePending or fieldPoints.hordeAttunementPending or fieldPoints.signedTraceForecastPending),held=h~=nil,offered=liveOffer==true}
++                    if fieldPoints.randomTierAssigned~=nil then p.top10Catalog[q].randomTierAssigned=fieldPoints.randomTierAssigned end
++                    if fieldPoints.chenCurrentRepeatXP~=nil then p.top10Catalog[q].currentRepeatXP=fieldPoints.chenCurrentRepeatXP end
+                     if fieldPoints.zinMalorPending~=nil then
+                         p.top10Catalog[q].locked=not not fieldPoints.zinMalorPending
+                         p.top10Catalog[q].zinMalorReceipt=true
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -71,96 +23,8 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2510
-+## Version: 1.5.2511
+-## Version: 1.5.2511
++## Version: 1.5.2512
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
---- a/NQT/PartyProgress.lua
-+++ b/NQT/PartyProgress.lua
-@@ -29,13 +29,21 @@
- local function eq(a,v)
-     return ordinary(a) and a==v
- end
-+-- Reuse the accessors, never the native values. Every read still runs
-+-- under its own pcall with the original ordinary-value checks.
-+local function chatMember(name)
-+    return C_ChatInfo and C_ChatInfo[name]
-+end
-+local function checkedMember(row,key)
-+    return row[key]
-+end
- -- The current Forever native APIs expose two ordinary, non-nil chat
- -- security states. A restricted or unreadable state must not initiate an
- -- outgoing request. Older clients without these APIs keep only their
- -- existing native send path; the native client still owns enforcement.
- local function chatGateOpen(name)
-     if not ordinary(C_ChatInfo) or (C_ChatInfo~=nil and type(C_ChatInfo)~="table") then return false end
--    local ok,gate=pcall(function()return C_ChatInfo and C_ChatInfo[name] end)
-+    local ok,gate=pcall(chatMember,name)
-     if not ok or not ordinary(gate) then return false end
-     if type(gate)=="function" then return eq(call(gate),false) end
-     if gate~=nil then return false end
-@@ -1445,7 +1453,7 @@
-         if not AT.db or AT.db.enabled==false or AT.db.rankQuestPartyAnnouncements~=true
-             or not eq(call(IsInGroup),true) or not eq(call(IsInRaid),false)
-             or not ordinary(C_ChatInfo) or (C_ChatInfo~=nil and type(C_ChatInfo)~="table") then return end
--        local ok,send=pcall(function()return C_ChatInfo and C_ChatInfo.SendChatMessage end)
-+        local ok,send=pcall(chatMember,"SendChatMessage")
-         if not ok or not ordinary(send) then return end
-         if send==nil then send=SendChatMessage end
-         if is(send,"function") then
-@@ -1546,7 +1554,7 @@
-     local function acceptanceReadersCurrent(ticket)
-         if not (ticket and ticket.log==Q and ordinary(C_QuestLog) and rawequal(Q,C_QuestLog)) then return false end
-         local function same(key,name)
--            local ok,reader=pcall(function()return Q[name]end)
-+            local ok,reader=pcall(checkedMember,Q,name)
-             return ok and ordinary(reader) and ordinary(ticket[key]) and rawequal(reader,ticket[key])
-         end
-         return same("ready","ReadyForTurnIn") and same("complete","IsComplete")
-@@ -1571,19 +1579,22 @@
-         for qid in pairs(objectiveRetries) do clearObjectiveRetry(qid) end
-         for qid in pairs(lateRetries) do clearObjectiveRetry(qid) end
-     end
-+    local function membershipReader(info)
-+        return info and info.IsGUIDInGroup
-+    end
-     local function proofSource()
-         local send,channel,category=partySession()
-         local chat,partyInfo=C_ChatInfo,C_PartyInfo
-         if not is(send,"function") or not is(channel,"string") or not number(category) or not is(chat,"table")
-             or not ordinary(partyInfo) or partyInfo~=nil and type(partyInfo)~="table" then return end
--        local ok,membership=pcall(function()return partyInfo and partyInfo.IsGUIDInGroup end)
-+        local ok,membership=pcall(membershipReader,partyInfo)
-         if not ok or not ordinary(membership) or membership~=nil and type(membership)~="function" then return end
--        local indexOK,index=pcall(function()return Q.GetLogIndexForQuestID end)
-+        local indexOK,index=pcall(checkedMember,Q,"GetLogIndexForQuestID")
-         if not indexOK or not ordinary(index) or index~=nil and type(index)~="function" then return end
-         local r={send=send,channel=channel,category=category,log=Q,chat=chat,group=IsInGroup,raid=IsInRaid,count=GetNumSubgroupMembers,guid=UnitGUID,clock=GetTime,
-             partyInfo=partyInfo or false,membership=membership or false,
-             ready=Q.ReadyForTurnIn,complete=Q.IsComplete,index=index or false,info=Q.GetInfo,heldRead=Q.IsOnQuest,objectives=Q.GetQuestObjectives,
--            restriction=field(chat,"AreOutgoingAddonChatMessagesRestricted"),lock=field(chat,"InChatMessagingLockdown")}
-+            restriction=call(checkedMember,chat,"AreOutgoingAddonChatMessagesRestricted"),lock=call(checkedMember,chat,"InChatMessagingLockdown")}
-         for _,k in ipairs({"group","raid","count","guid","clock","ready","complete","info","heldRead","objectives","restriction","lock"}) do
-             if not is(r[k],"function") then return end
-         end
-@@ -2232,7 +2243,7 @@
-                         objectiveCompleteMessage(qid,state,previous.kind,previous.total,slot.label,i)
-                         ticket.slots[i]=nil
-                     elseif number(count) and count%1==0 and (count>=previous.total or slot.early and number(slot.earlyCount) and count>=slot.earlyCount) then
--                        local ok,raw=pcall(function()return row.finished end)
-+                        local ok,raw=pcall(checkedMember,row,"finished")
-                         if ok and ordinary(raw) and (raw==false or raw==nil) then
-                             pending=true
-                             -- A different full counter may have joined just before
-@@ -2569,7 +2580,7 @@
-                     if allow and total>0 and count>=total and label and previous.label==label then
-                         -- A full ordinary counter is only a bounded wake,
-                         -- never the native completion credit itself.
--                        local readOK,value=pcall(function()return row.finished end)
-+                        local readOK,value=pcall(checkedMember,row,"finished")
-                         if readOK and ordinary(value) and (value==false or value==nil) then
-                             -- A partial counter can spend its confirmation before
-                             -- this same row reaches the total. Only that positive
