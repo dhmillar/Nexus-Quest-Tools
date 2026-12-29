@@ -194,7 +194,7 @@ local function compactActive()
 end
 local overlays,epochs={},{}
 local nameEntries,compactLabels,freeLabels,mutedStock={},{},{},{}
--- Only NQT-owned captions are shifted. Service and raid artwork anchored
+-- Only NQT-owned captions are shifted. Service artwork anchored
 -- to them compensates this exact ordinary offset, not native geometry.
 local captionHeight=setmetatable({},{__mode="k"})
 -- Exact current native NPC health/level leases are independent of the
@@ -2361,6 +2361,7 @@ function npcHealth.clearReceipt(plate,stock,token,guid)
                 npcHealth.release(region,row,true)
             end
         end
+        if receipt.mark then npcHealth.releaseMark(receipt,true) end
         if npcHealth.restoreCaption then npcHealth.restoreCaption(stock,parent,receipt,independentClear) end
         if not independentClear and npcHealth.retirePlate then npcHealth.retirePlate(parent,receipt) end
     end)
@@ -3253,6 +3254,100 @@ local function raidIndexFor(token,plate)
     end
     return index,opaque
 end
+-- Exact Blizzard stock path. The base can be a read-only identity
+-- anchor. Only the ordinary attached raid texture can lend its alpha.
+-- The detached copy follows the actual current caption, including Y offset.
+function npcHealth.releaseMark(receipt,cleared)
+    local m=receipt.mark
+    if not m then return end
+    m.marker:Hide()
+    if not cleared then
+        if not combatKnown() or safe(UnitGUID,m.token)~=m.guid
+            or safe(npcHealth.read(m.stock,"GetParent"),m.stock)~=m.plate
+            or npcHealth.read(m.stock,"unit")~=m.token then return end
+    end
+    if not cursorEditable(m.stock) or npcHealth.read(m.stock,"RaidTargetFrame")~=m.host
+        or not npcHealth.captionChild(m.host,m.stock,"Frame")
+        or npcHealth.read(m.host,"RaidTargetIcon")~=m.art
+        or not npcHealth.captionChild(m.art,m.host,"Texture") then return end
+    local alpha=npcHealth.alpha(m.art)
+    if alpha and (alpha~=0 or npcHealth.setAlpha(m.art,m.alpha) and npcHealth.alpha(m.art)==m.alpha) then
+        receipt.mark=nil
+    end
+end
+function npcHealth.centerMark(token,plate,guid,stock,receipt,seen)
+    local host=npcHealth.read(stock,"RaidTargetFrame")
+    if not npcHealth.captionChild(host,stock,"Frame") or safe(host.IsVisible,host)~=true then return end
+    local art=npcHealth.read(host,"RaidTargetIcon")
+    if not npcHealth.captionChild(art,host,"Texture") or safe(art.IsVisible,art)~=true then return end
+    local old=receipt.mark
+    if old and (old.token~=token or old.guid~=guid or old.plate~=plate or old.art~=art or old.host~=host) then return end
+    local alpha=npcHealth.alpha(art)
+    if not alpha or alpha==0 and not old then return end
+    local reaction=safe(UnitReaction,token,"player")
+    if type(reaction)~="number" or not (reaction>=5 and reaction<=8) then return end
+    for _,key in ipairs({"unitFramePlater","unitFrame"}) do
+        local ok,other=cursorMember(plate,key)
+        if not ok or other and other~=stock then return end
+    end
+    local name=npcHealth.read(stock,"name")
+    if not npcHealth.captionChild(name,stock,"FontString") then return end
+    local compact=compactLabels[name]
+    local label=compact and compact.text or name
+    local value=clean(safe(UnitName,token))
+    if not value or value=="" or clean(safe(label.GetText,label))~=value
+        or safe(label.IsVisible,label)~=true or safe(label.IsAnchoringRestricted,label)~=false then return end
+    local visible=safe(label.GetEffectiveAlpha,label)
+    local parentAlpha=safe(host.GetEffectiveAlpha,host)
+    if type(visible)~="number" or not (visible>0 and visible<=1)
+        or type(parentAlpha)~="number" or not (parentAlpha>0 and parentAlpha<=1) then return end
+    local index,opaque=raidIndexFor(token,plate)
+    if not opaque and not index or type(SetRaidTargetIconTexture)~="function" then return end
+    local row=independentRaid[plate]
+    if not row then
+        local holder=safe(CreateFrame,"Frame",nil,UIParent)
+        if not holder then return end
+        holder:EnableMouse(false);holder:SetFrameStrata("MEDIUM");holder:SetFrameLevel(8)
+        holder:SetSize(1,1);holder:SetPoint("CENTER",UIParent,"CENTER")
+        row={frame=holder};independentRaid[plate]=row
+    end
+    local icon=row.marker
+    if not icon then
+        icon=row.frame:CreateTexture(nil,"OVERLAY",nil,1);icon:Hide()
+        row.marker=icon
+    end
+    if not row.stockReady then
+        if not captionWrite(icon,"SetTexture","Interface\\TargetingFrame\\UI-RaidTargetingIcons")
+            or not captionWrite(icon,"SetSize",44,44) then return end
+        local texture=safe(icon.GetTexture,icon)
+        local ok,width,height=pcall(icon.GetSize,icon)
+        if not ok or not plain(width) or not plain(height) or width~=44 or height~=44
+            or not (type(texture)=="string" and texture~="" or type(texture)=="number" and texture>0) then return end
+        row.stockReady=true
+    end
+    if not captionPointMatches(icon,"BOTTOM",label,"TOP",0,5)
+        and not captionPoint(icon,"BOTTOM",label,"TOP",0,5) then return end
+    -- 71619 SetRaidTargetIconTexture forwards the index to SetSpriteSheetCell.
+    -- Never compare, persist or infer a secret cell from resulting coordinates.
+    local ok,result=pcall(SetRaidTargetIconTexture,icon,index)
+    if not ok or not plain(result) or result==false then return end
+    icon:Show()
+    local opacity=safe(icon.GetEffectiveAlpha,icon)
+    if safe(icon.IsVisible,icon)~=true or type(opacity)~="number" or not (opacity>0 and opacity<=1)
+        or not npcHealth.npc(token,plate,guid) or not npcHealth.exact(plate,stock,token,receipt.method)
+        or receipt.cleared or npcHealth.read(stock,"RaidTargetFrame")~=host
+        or npcHealth.read(host,"RaidTargetIcon")~=art or safe(art.IsVisible,art)~=true
+        or npcHealth.alpha(art)~=alpha or safe(InCombatLockdown)~=false then icon:Hide();return end
+    if alpha>0 then
+        local mark={marker=icon,host=host,art=art,stock=stock,plate=plate,token=token,guid=guid,alpha=alpha}
+        receipt.mark=mark
+        local applied,reply=npcHealth.setAlpha(art,0)
+        if not applied or not plain(reply) or reply==false or npcHealth.alpha(art)~=0 or receipt.mark~=mark then
+            icon:Hide();return
+        end
+    end
+    seen[plate]=true
+end
 local function syncNPCRaidMarker(row,token,plate,seen,caption)
     local function clearMarker() if row and row.marker then row.marker:Hide() end end
     if not seen then return clearMarker() end
@@ -3327,15 +3422,14 @@ local function syncNPCRaidMarker(row,token,plate,seen,caption)
     -- Anchor to the visible name's top center, not a Blizzard frame
     -- whose side offset/anchor permissions change in the close layout.
     local anchor=caption or plate
-    local height=captionHeight[anchor] or 0
-    if row.markerAnchor~=anchor or row.markerPlate~=plate or row.markerHeight~=height then
+    if row.markerAnchor~=anchor or row.markerPlate~=plate then
         row.marker:ClearAllPoints()
-        local ok,result=pcall(row.marker.SetPoint,row.marker,"BOTTOM",anchor,"TOP",0,4-height)
+        local ok,result=pcall(row.marker.SetPoint,row.marker,"BOTTOM",anchor,"TOP",0,4)
         if not ok or result==false then
-            row.markerAnchor,row.markerPlate,row.markerHeight=nil,nil,nil
+            row.markerAnchor,row.markerPlate=nil,nil
             return clearMarker()
         end
-        row.markerAnchor,row.markerPlate,row.markerHeight=anchor,plate,height
+        row.markerAnchor,row.markerPlate=anchor,plate
     end
     local size=44
     if size~=row.markerSize then row.marker:SetSize(size,size);row.markerSize=size end
@@ -3656,12 +3750,29 @@ local function syncCompactNames()
                             end
                         end
                     end
-                    if not raidRow then raidRow=independentRaid[e.plate];raidSeen[e.plate]=true end
-                    syncNPCRaidMarker(raidRow,token,e.plate,duplicates,raidCaption)
+                    if not exactCurrent and friendlyColorProofs[token] then
+                        if not raidRow then raidRow=independentRaid[e.plate];raidSeen[e.plate]=true end
+                        syncNPCRaidMarker(raidRow,token,e.plate,duplicates,raidCaption)
+                    end
                 elseif raidRow then syncNPCRaidMarker(raidRow,token,e.plate) end
             end
             end
         end
+    end
+    if combat==false then
+        for token,guid in pairs(friendlyColorProofs) do
+            local entry=nameEntries[token]
+            local plate=entry and entry.plate
+            local stock=plate and npcHealth.read(plate,"UnitFrame")
+            local receipt=stock and npcHealth.clears[stock]
+            if receipt and receipt.plate==plate and receipt.guid==guid and receipt.token==token
+                and not receipt.cleared and cursorEditable(stock) then
+                npcHealth.centerMark(token,plate,guid,stock,receipt,raidSeen)
+            end
+        end
+    end
+    for _,receipt in pairs(npcHealth.clears) do
+        if receipt.mark and not raidSeen[receipt.mark.plate] then npcHealth.releaseMark(receipt) end
     end
     npcHealth.finish(healthSeen)
     for plate,row in pairs(captionFallback) do

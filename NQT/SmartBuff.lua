@@ -2489,13 +2489,18 @@ end
 -- addon code. Stance numbers come from the current learned shapeshift bar.
 local shiftIDs={[5487]="bear",[9634]="bear",[768]="cat",[1066]="aquatic",[783]="travel"}
 local shiftFrame
+local priority={}
 local shiftIdle="#showtooltip\n/stopmacro"
 local shiftTooLong="Smart Shift exceeds WoW's macro limit in this language."
 function AT.GetSmartShiftPreference()
+    local saved=AT.char and safe(AT.char.smartShiftPriority)
+    if saved=="bear" or saved=="cat" then return saved end
     return AT.db and safe(AT.db.smartShiftCat)==true and safe(AT.db.smartShiftBear)~=true and "cat" or "bear"
 end
 local function normalizeShiftPreference(key)
     if not AT.db then return end
+    -- Migrate legacy account settings once, then keep different Druids independent.
+    if AT.char then AT.char.smartShiftPriority=key;return end
     AT.db.smartShiftBear=key=="bear"
     AT.db.smartShiftCat=key=="cat"
 end
@@ -2532,6 +2537,8 @@ function AT.BuildSmartShiftMacro()
     if shortClass()~="DRUID" then return nil,"Smart Shift is available to Druids." end
     local forms,why=shiftForms()
     if not forms then return nil,why end
+    priority.bear=forms.bear and forms.bear.id
+    priority.cat=forms.cat and forms.cat.id
     local preferred=forms[AT.GetSmartShiftPreference()] or forms.bear or forms.cat
     local clauses={}
     local function indices(form)
@@ -2604,7 +2611,113 @@ function AT.BuildSmartShiftMacro()
     if #command+#"# NQT:smart-shift:v1"+1>255 then return nil,shiftTooLong end
     return command
 end
-function AT.RefreshSmartShift()
+-- An ordinary preference button. Only the existing, separate action-bar
+-- macro can shift. No action attributes or secure template on this frame.
+function AT.SmartShiftIconEnabled()
+    return AT.char and safe(AT.char.smartShiftIcon)==true or false
+end
+function priority.enabled()
+    return AT.db and AT.db.enabled~=false and AT.SmartShiftIconEnabled() and shortClass()=="DRUID"
+end
+function priority.number(v)
+    return ordinary(v) and type(v)=="number" and v>-100000 and v<100000
+end
+function priority.place(x,y)
+    local f=priority.button
+    f:ClearAllPoints()
+    f:SetPoint("CENTER",UIParent,"CENTER",x,y)
+end
+function priority.stop()
+    local d=priority.drag
+    if not d then return end
+    priority.drag=nil
+    local f=priority.button
+    f:SetScript("OnUpdate",nil)
+    if d.owner~=AT.char then return end
+    local x,y=call(f.GetCenter,f)
+    local a,b=call(UIParent.GetCenter,UIParent)
+    if priority.number(x) and priority.number(y) and priority.number(a) and priority.number(b) then
+        AT.char.smartShiftX,AT.char.smartShiftY=x-a,y-b
+    end
+end
+function priority.move()
+    local d=priority.drag
+    if not d then return end
+    if d.owner~=AT.char or call(InCombatLockdown)~=false then priority.stop();return end
+    local x,y=call(GetCursorPosition)
+    if priority.number(x) and priority.number(y) then
+        priority.place(d.x+(x-d.mx)/d.scale,d.y+(y-d.my)/d.scale)
+    end
+end
+function priority.begin(f)
+    priority.block=true
+    if not priority.enabled() or call(IsControlKeyDown)~=true or call(InCombatLockdown)~=false then return end
+    local x,y=call(f.GetCenter,f)
+    local a,b=call(UIParent.GetCenter,UIParent)
+    local mx,my=call(GetCursorPosition)
+    local scale=call(UIParent.GetEffectiveScale,UIParent)
+    if not (priority.number(x) and priority.number(y) and priority.number(a) and priority.number(b)
+        and priority.number(mx) and priority.number(my) and priority.number(scale) and scale>0) then return end
+    priority.drag={owner=AT.char,x=x-a,y=y-b,mx=mx,my=my,scale=scale}
+    f:SetScript("OnUpdate",priority.move)
+end
+function priority.make()
+    local f=CreateFrame("Button",nil,UIParent)
+    priority.button=f
+    f:SetSize(40,40);f:SetClampedToScreen(true);f:SetFrameStrata("MEDIUM")
+    local border=f:CreateTexture(nil,"BACKGROUND")
+    border:SetAllPoints();border:SetColorTexture(.82,.61,.23,.95)
+    local icon=f:CreateTexture(nil,"ARTWORK")
+    icon:SetPoint("TOPLEFT",2,-2);icon:SetPoint("BOTTOMRIGHT",-2,2);icon:SetTexCoord(.07,.93,.07,.93)
+    priority.icon=icon
+    local label=f:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
+    label:SetPoint("TOP",f,"BOTTOM",0,-2);priority.label=label
+    f:RegisterForClicks("LeftButtonUp");f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart",priority.begin)
+    f:SetScript("OnDragStop",priority.stop)
+    f:SetScript("OnHide",priority.stop)
+    f:SetScript("OnMouseDown",function() priority.block=call(IsControlKeyDown)~=false end)
+    f:SetScript("OnClick",function(_,mouse)
+        if not ordinary(mouse) or mouse~="LeftButton" or priority.block or priority.drag
+            or call(IsControlKeyDown)~=false or not priority.enabled() or priority.owner~=AT.char then return end
+        AT.SetSmartShiftPreference(AT.GetSmartShiftPreference()=="bear" and "cat" or "bear")
+    end)
+    if AT.AttachSettingsTooltip then
+        AT.AttachSettingsTooltip(f,"Smart Shift priority","Left-click to switch Bear and Cat priority. Ctrl-left-drag to move. Use your Smart Shift macro to change form.")
+    end
+end
+function priority.paint()
+    if not priority.enabled() then
+        if priority.button then priority.button:Hide();priority.owner=nil end
+        return
+    end
+    if not priority.button then
+        if call(InCombatLockdown)~=false or not UIParent or not CreateFrame then return end
+        priority.make()
+    end
+    if priority.owner~=AT.char then
+        priority.stop()
+        priority.owner=AT.char
+        local x,y=AT.char.smartShiftX,AT.char.smartShiftY
+        priority.place(priority.number(x) and x or -172,priority.number(y) and y or -136)
+    end
+    local key=AT.GetSmartShiftPreference()
+    local id=priority[key] or (key=="cat" and 768 or 5487)
+    local texture=call(C_Spell and C_Spell.GetSpellTexture or GetSpellTexture,id)
+    local caption=key=="cat" and "Cat" or "Bear"
+    if type(texture)~="number" or texture<=0 then texture=134400 end
+    local text=priority.pending and caption.." pending" or not priority[key] and caption.." unlearned"
+        or priority.missing and "Place macro" or ""
+    if priority.texture~=texture then priority.icon:SetTexture(texture);priority.texture=texture end
+    if priority.text~=text then priority.label:SetText(text);priority.text=text end
+    if not priority.button:IsShown() then priority.button:Show() end
+end
+function AT.SetSmartShiftIcon(value)
+    if not AT.char or not ordinary(value) or type(value)~="boolean" or shortClass()~="DRUID" then return end
+    AT.char.smartShiftIcon=value
+    priority.paint()
+end
+local function syncShift()
     if not AT.db or shortClass()~="DRUID" or call(InCombatLockdown)~=false or not AT.SyncSmartShiftAction then return end
     if AT.db.enabled==false then return AT.SyncSmartShiftAction(shiftIdle,false) end
     local command,why=AT.BuildSmartShiftMacro()
@@ -2618,8 +2731,22 @@ function AT.RefreshSmartShift()
     end
     return AT.SyncSmartShiftAction(command,false)
 end
+function AT.RefreshSmartShift()
+    local ok,why,id,name=syncShift()
+    if ok~=nil then
+        priority.pending=ok~=true
+        priority.missing=ok==true and not id
+    end
+    priority.paint()
+    return ok,why,id,name
+end
 local function shiftPreferenceChanged()
-    if call(InCombatLockdown)~=false then return true,"Smart Shift preference saved. The macro will update when combat ends." end
+    if AT.RefreshShiftChecks then AT.RefreshShiftChecks() end
+    priority.pending=true
+    if call(InCombatLockdown)~=false then
+        priority.paint()
+        return true,"Smart Shift preference saved. The macro will update when combat ends."
+    end
     local ok,why=AT.RefreshSmartShift()
     return true,ok==false and why or nil
 end
@@ -2639,14 +2766,19 @@ function AT.PickupSmartShiftMacro()
     local command,why=AT.BuildSmartShiftMacro()
     if not command or command==shiftIdle then return false,why end
     if not AT.SyncSmartShiftAction then return false,"WoW's macro editor is unavailable." end
-    return AT.SyncSmartShiftAction(command,true)
+    local ok,reason,id,name=AT.SyncSmartShiftAction(command,true)
+    if ok then priority.missing=false;priority.pending=false;priority.paint() end
+    return ok,reason,id,name
 end
 function AT.InitSmartShift()
-    if AT.db then normalizeShiftPreference(AT.GetSmartShiftPreference()) end
+    if AT.db and shortClass()=="DRUID" then normalizeShiftPreference(AT.GetSmartShiftPreference()) end
     if shiftFrame or shortClass()~="DRUID" or not CreateFrame then return end
     shiftFrame=CreateFrame("Frame")
-    shiftFrame:SetScript("OnEvent",function() AT.RefreshSmartShift() end)
-    for _,event in ipairs({"PLAYER_ENTERING_WORLD","SPELLS_CHANGED","UPDATE_SHAPESHIFT_FORMS","PLAYER_REGEN_ENABLED"}) do
+    shiftFrame:SetScript("OnEvent",function(_,event)
+        if event=="PLAYER_REGEN_DISABLED" then priority.stop();return end
+        AT.RefreshSmartShift()
+    end)
+    for _,event in ipairs({"PLAYER_ENTERING_WORLD","SPELLS_CHANGED","UPDATE_SHAPESHIFT_FORMS","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED"}) do
         pcall(shiftFrame.RegisterEvent,shiftFrame,event)
     end
     AT.RefreshSmartShift()

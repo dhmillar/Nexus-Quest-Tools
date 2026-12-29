@@ -47,6 +47,13 @@ local function questTitle(id)
     local ok,title=pcall(getter,id)
     if ok and (not issecretvalue or not issecretvalue(title)) and type(title)=="string" and title~="" then return title end
 end
+function AT.RefreshShiftChecks()
+    if not checks or not AT.GetSmartShiftPreference then return end
+    local chosen=AT.GetSmartShiftPreference()
+    if checks.smartShiftBear then checks.smartShiftBear:SetChecked(chosen=="bear") end
+    if checks.smartShiftCat then checks.smartShiftCat:SetChecked(chosen=="cat") end
+    if checks.smartShiftIcon and AT.SmartShiftIconEnabled then checks.smartShiftIcon:SetChecked(AT.SmartShiftIconEnabled()) end
+end
 local function refreshPanel()
     if not panel or not panel:IsShown() then return end
     if (minimapHiddenByUs or minimapLayoutDirty) and updateMinimap then updateMinimap(nil,minimapHiddenByUs and "recovery" or "layout") end
@@ -59,6 +66,7 @@ local function refreshPanel()
         check:SetEnabled(key == "enabled" or AT.db.enabled and (not subDungeon or AT.db.dungeonPositionEnabled == true)
             and (key ~= "bossMarkPing" or AT.db.bossAutoMark == true))
     end
+    AT.RefreshShiftChecks()
     if checks.playerILVLFloating then
         local active=AT.db.enabled and AT.db.playerILVLEnabled
         checks.playerILVLFloating:SetEnabled(not not active)
@@ -631,6 +639,11 @@ local function buildPanel()
                 refreshPanel()
                 return
             end
+            if key=="smartShiftIcon" then
+                if AT.SetSmartShiftIcon then AT.SetSmartShiftIcon(self:GetChecked() and true or false) end
+                AT.RefreshShiftChecks()
+                return
+            end
             if key=="smartShiftTravel" then
                 if AT.SetSmartShiftTravel then
                     local _,why=AT.SetSmartShiftTravel(self:GetChecked() and true or false)
@@ -761,7 +774,7 @@ local function buildPanel()
     }
     local classPages,classTabs={},{}
     local water=AT.HasShamanDispelControls and AT.HasShamanDispelControls()
-    local classContentHeights={water and 708 or 656,515,255,255,610}
+    local classContentHeights={water and 708 or 656,515,255,255,630}
     local function showClassPage(which)
         pageHeights[6](classContentHeights[which])
         for i,page in ipairs(classPages) do
@@ -981,7 +994,7 @@ local function buildPanel()
         "Open the shared Smart Buff options to turn on reminders and the macro.")
     makeText(druid,"GameFontHighlightSmall",-153,"Smart Debuff is independent of Smart Buff reminders.")
 
-    card(druid,-311,212,"Druid Smart Shift")
+    card(druid,-311,253,"Druid Smart Shift")
     makeText(druid,"GameFontHighlightSmall",-239,"Choose your preferred combat and travel exit form.")
     option(druid,"smartShiftBear","Bear priority",-264,
         "Prefer Bear (Dire Bear when learned). Falls back to Cat until learned.",19)
@@ -994,8 +1007,10 @@ local function buildPanel()
         local ok,why=AT.PickupSmartShiftMacro()
         if not ok and why and AT.Say then AT.Say(why) end
     end,false,"Drag the native Smart Shift macro to your action bar. Its tooltip/icon follows the next eligible cast.")
-    makeText(druid,"GameFontHighlightSmall",-333,"Water: Aquatic ↔ preferred. Combat: Bear ↔ Cat.")
-    makeText(druid,"GameFontHighlightSmall",-354,"Travel Priority: outdoors out of combat. Press again to return.")
+    option(druid,"smartShiftIcon","Show Bear / Cat priority icon",-334,
+        "Left-click to switch priority. Ctrl-left-drag to move. The Smart Shift macro still requires a separate press. Combat changes apply after combat.",19,515)
+    makeText(druid,"GameFontHighlightSmall",-365,"Water: Aquatic ↔ preferred. Combat: Bear ↔ Cat.")
+    makeText(druid,"GameFontHighlightSmall",-386,"Travel Priority: outdoors out of combat. Press again to return.")
 
     option(nameplates, "vendorIcons", "Vendor Icons", -36, "Show service icons for vendors and trainers with usable nameplates. Includes fixed-size NPC names and subtitles where WoW provides editable nameplates. The quest marker is untouched.")
     option(nameplates, "friendlyNames", "Friendly Names", -163,
