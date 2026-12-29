@@ -287,14 +287,17 @@ local function read(f,...)
     local ok,v=pcall(f,...)
     if ok and ordinary(v) then return v end
 end
+-- Reuse the accessor, never a native value. Look up the current member
+-- inside each protected call, including on pooled plate and marker frames.
+local function member(object,key) return object[key] end
 local function method(obj,k,...)
     if not ordinary(obj) or not obj then return nil end
-    local ok,fn=pcall(function() return obj[k] end)
+    local ok,fn=pcall(member,obj,k)
     if ok and ordinary(fn) then return read(fn,obj,...) end
 end
 local function skillField(row,key)
     if not ordinary(row) or type(row)~="table" then return nil end
-    local ok,v=pcall(function() return row[key] end)
+    local ok,v=pcall(member,row,key)
     if ok and ordinary(v) then return v end
 end
 local function learnedLine(id)
@@ -1108,7 +1111,7 @@ local function classify(unit)
 end
 local function plateAccess(p,explicit)
     if not ordinary(p) or type(p)~="table" and type(p)~="userdata" then return false end
-    local ok,access=pcall(function()return p.CanBeAccessedInContext end)
+    local ok,access=pcall(member,p,"CanBeAccessedInContext")
     return ok and ordinary(access) and (access==nil and not explicit or read(access,p)==true)
 end
 local assets={
@@ -1134,7 +1137,7 @@ end
 -- explicitly refused/opaque receipt is never a completed layout.
 local function ownedWrite(obj,k,...)
     if not ordinary(obj) or not obj then return false end
-    local ok,fn=pcall(function()return obj[k]end)
+    local ok,fn=pcall(member,obj,k)
     if not ok or not ordinary(fn) or type(fn)~="function" then return false end
     local called,result=pcall(fn,obj,...)
     return called and ordinary(result) and result~=false
@@ -1654,7 +1657,7 @@ function AT.CreateGathererLivePreview(owner)
     return preview
 end
 anchorIs=function(obj,point,relative,relativePoint,x,y)
-    local ok,fn=pcall(function()return obj.GetPoint end)
+    local ok,fn=pcall(member,obj,"GetPoint")
     if not ok or not ordinary(fn) then return false end
     if fn==nil then return nil end -- old ordinary absent native getter
     if type(fn)~="function" then return false end
@@ -1711,34 +1714,34 @@ local function coldAliasFingerprint(u)
     return g,true,name
 end
 local function nativeTokenOf(p)
-    local ok,get=pcall(function()return p.GetUnit end)
+    local ok,get=pcall(member,p,"GetUnit")
     if not ok or not ordinary(get) or get~=nil and type(get)~="function" then return nil,false end
     if get==nil then return nil,true end -- direct public lookup is sufficient
     local got,u=pcall(get,p)
     if not got or not ordinary(u) or u~=nil and (type(u)~="string" or not u:match("^nameplate%d+$")) then return nil,false end
     return u,true
 end
+local function screenMetric(o,k)
+    local got,fn=pcall(member,o,k)
+    if not got or not ordinary(fn) or fn~=nil and type(fn)~="function" then return nil,false end
+    if not fn then return nil,true end
+    local ok,v=pcall(fn,o)
+    if not ok or not ordinary(v) then return nil,false end
+    return v,true
+end
 -- Native relative anchoring does not require screen coordinates (Lueur
 -- Attach). Inspect an optional ordinary center only to reject a concrete
 -- offscreen host or explicitly withheld geometry; never invent a location.
 local function nativeCenter(p,screen)
-    local got,fn=pcall(function()return p.GetCenter end)
+    local got,fn=pcall(member,p,"GetCenter")
     if not got or not ordinary(fn) or fn~=nil and type(fn)~="function" then return false end
     if fn==nil then return not screen end
     local ok,x,y=pcall(fn,p)
     if not ok or not ordinary(x) or not ordinary(y) then return false end
     if x==nil and y==nil then return not screen end
     if type(x)~="number" or type(y)~="number" or x~=x or y~=y then return false end
-    local function metric(o,k)
-        local got,fn=pcall(function()return o[k]end)
-        if not got or not ordinary(fn) or fn~=nil and type(fn)~="function" then return nil,false end
-        if not fn then return nil,true end
-        local ok,v=pcall(fn,o)
-        if not ok or not ordinary(v) then return nil,false end
-        return v,true
-    end
-    local ps,a=metric(p,"GetEffectiveScale");local us,b=metric(UIParent,"GetEffectiveScale")
-    local w,c=metric(UIParent,"GetWidth");local h,d=metric(UIParent,"GetHeight")
+    local ps,a=screenMetric(p,"GetEffectiveScale");local us,b=screenMetric(UIParent,"GetEffectiveScale")
+    local w,c=screenMetric(UIParent,"GetWidth");local h,d=screenMetric(UIParent,"GetHeight")
     if not a or not b or not c or not d then return false end
     if type(ps)~="number" or type(us)~="number" or ps<=0 or us<=0
         or type(w)~="number" or type(h)~="number" then return not screen end
@@ -1969,7 +1972,7 @@ function world.category(r)
 end
 local function ownAttempt(m,k,...)
     if not ownVisualWritable(m) then return false,false end
-    local ok,fn=pcall(function()return m[k]end)
+    local ok,fn=pcall(member,m,k)
     if not ok or not ordinary(fn) or type(fn)~="function" then return false,false end
     local got,v=pcall(fn,m,...)
     if not got or not ordinary(v) then return false,false end
