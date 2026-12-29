@@ -1735,6 +1735,7 @@ do
         return ("{rt%d} [%s] %s"):format(mark,clip(quest,85),detail)
     end
     local function paidCurrent(proof,maxAge)
+        if proof and proof.logExit and (proof.source~=sessionProof or not sameProof(proof.source)) then return false end
         local reader=GetTime
         if not (proof and type(rosterKey)=="string" and proof.roster==rosterKey
             and rawequal(proof.settings,AT.db) and rawequal(proof.character,AT.char)
@@ -2266,6 +2267,7 @@ do
         end
         local held=call(Q.IsOnQuest,qid)
         if eq(held,false) or requireHeld and not eq(held,true) then return end
+        if removedProof[qid] and removedProof[qid].logExit then removedProof[qid]=nil end
         -- A native held query can itself be followed by a new restriction.
         -- Recheck before asking any native readiness/goal questions.
         if not partyChat() then pause();return false end
@@ -2374,6 +2376,7 @@ do
         if complete then state.completed,state.readyKnown=true,true
         elseif incomplete then
             state.readyKnown=false
+            state.exitSource=eq(held,true) and sessionProof or nil
             -- QUEST_ACCEPTED may precede publication of the held quest.
             -- The first later ordinary held + incomplete observation can
             -- establish the same acceptance's baseline, never a first-ready
@@ -2681,6 +2684,19 @@ do
                     -- negative held result. Preserve independent paid/Ready.
                     if eq(held,false) then
                         local state=prior[qid]
+                        -- A full log can drop a held quest before its reward
+                        -- event arrives during chat lockdown. Keep only its
+                        -- short-lived audience witness, never credit removal.
+                        if state and state.exitSource and state.exitSource==sessionProof and state.readyKnown==false
+                            and not state.completed and not state.inertProof
+                            and not accepting[qid] and sameProof(sessionProof) then
+                            local witness=knownPaidWitness(qid)
+                            if witness and witness.source==sessionProof and not witness.finalText
+                                and prior[qid]==state and not departed[qid] then
+                                witness.logExit=true
+                                rememberRemoved(qid,witness)
+                            end
+                        end
                         local pending=retireQuest(qid,true)
                         prior[qid]=nil
                         if state and state.completed then
@@ -3098,7 +3114,8 @@ do
         if event=="QUEST_TURNED_IN" then
             if id(a) and departed[a]~="turned-in" then
                 clearObjectiveRetry(a)
-                local removed=paidCurrent(removedProof[a],10) and removedProof[a]
+                local removed=removedProof[a]
+                if removed and (removed.logExit or not paidCurrent(removed,10)) then removed=nil end
                 local state=prior[a] or removed or {}
                 if departed[a]~="removed-complete" and not state.completed and (not accepting[a] or state.readyKnown==false and acceptedCurrent(accepting[a])) then
                     local entry=announceCompletion(a,state,"Quest complete!",true)

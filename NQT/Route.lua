@@ -4353,16 +4353,16 @@ do
     padOpenWake.meterReadout=readout
     function readout.captionText(t)
         if not ordinary(t) or type(t)~="string" or #t>80 then return end
+        if not t:find("|",1,true) then return t end
         return t:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
     end
+    -- Both predicates consume the same ordinary, stripped caption.
     function readout.distanceText(t)
-        t=readout.captionText(t)
         if not t then return false end
         return t:match("^%s*~?%d[%d,.]*%s*[yY][dD][sS]?%s*$")~=nil
             or t:match("^%s*~?%d[%d,.]*%s*[yY][aA][rR][dD][sS]?%s*$")~=nil
     end
     function readout.coordinateText(t)
-        t=readout.captionText(t)
         if not t then return false end
         -- A bounded comma/slash pair also covers integer coordinate
         -- widgets. Unseparated pairs still require decimal precision.
@@ -4391,8 +4391,25 @@ do
         if not (finite(l) and finite(r) and finite(b) and finite(t) and r>l and t>b) then return end
         return l*scale,r*scale,b*scale,t*scale
     end
-    function readout.visible(f)
-        if not readout.readable(f) or call(f.IsVisible,f)~=true then return false end
+    function readout.same(a,b)
+        return a==b or finite(a) and finite(b) and math.abs(a-b)<.01
+    end
+    function readout.horizontal(x,y,left,right)
+        return left and math.min(right,y)>math.max(left,x)
+    end
+    function readout.overlaps(row,left,right,bottom,top,dy,gap)
+        return readout.horizontal(row.left,row.right,left,right)
+            and row.top+gap>bottom+dy and row.bottom-gap<top+dy
+    end
+    function readout.visible(f,fontOnly)
+        if not readout.readable(f) then return false end
+        local shown=call(f.IsVisible,f)
+        if not ordinary(shown) or shown~=true then return false end
+        -- Text is the only regional obstacle. Skip alpha queries for artwork.
+        if fontOnly then
+            local kind=call(f.GetObjectType,f)
+            if not ordinary(kind) or kind~="FontString" then return false end
+        end
         local a=call(f.GetEffectiveAlpha,f)
         if not finite(a) then a=call(f.GetAlpha,f) end
         return finite(a) and a>.05
@@ -4430,9 +4447,7 @@ function padOpenWake.meterCoexistence()
             -- No census on every yard tick. A change in actual text extent,
             -- anchor/scale, status-vs-numeric mode, or cue visibility must
             -- invalidate immediately rather than overlap for a full tick.
-            local function same(a,b)
-                return a==b or finite(a) and finite(b) and math.abs(a-b)<.01
-            end
+            local same=readout.same
             if rawequal(meter.collisionHost,host) and old and finite(now)
                 and finite(meter.collisionAt) and now>=meter.collisionAt and now-meter.collisionAt<.35
                 and same(old.l,l) and same(old.r,r) and same(old.b,b) and same(old.t,t)
@@ -4449,9 +4464,7 @@ function padOpenWake.meterCoexistence()
             local scanTop=finite(hostTop) and math.max(high+25*scale,hostTop) or high+64*scale
             local visited,count,regions={},0,0
             local rows={}
-            local function horizontal(x,y,left,right)
-                return left and math.min(right,y)>math.max(left,x)
-            end
+            local horizontal=readout.horizontal
             local function record(x,y,z,w,yards)
                 if x and (horizontal(x,y,l,r) or horizontal(x,y,cl,cr))
                     and w>=low-2*scale and z<=scanTop then
@@ -4479,9 +4492,8 @@ function padOpenWake.meterCoexistence()
                     regions=regions+1
                     local region
                     if list then region=list[i] elseif i==1 then region=first elseif i==2 then region=second else region=third end
-                    if not rawequal(region,label) and not rawequal(region,cue) and visible(region)
-                        and call(region.GetObjectType,region)=="FontString" then
-                        local text=call(region.GetText,region)
+                    if not rawequal(region,label) and not rawequal(region,cue) and visible(region,true) then
+                        local text=captionText(call(region.GetText,region))
                         local yards=distanceText(text)
                         if yards or coordinateText(text) then
                             local x,y,z,w=rect(region,root);record(x,y,z,w,yards==true)
@@ -4513,10 +4525,7 @@ function padOpenWake.meterCoexistence()
             local parent=call(host.GetParent,host)
             if readable(parent) and not rawequal(parent,UIParent) and not rawequal(parent,host) then scan(parent,1) end
             local margin=2*scale
-            local function overlaps(row,left,right,bottom,top,dy,gap)
-                return horizontal(row.left,row.right,left,right)
-                    and row.top+gap>bottom+dy and row.bottom-gap<top+dy
-            end
+            local overlaps=readout.overlaps
             -- The monotonically increasing lift clears at least one more
             -- finite row each time. Bound by the observed row count; never
             -- suppress a status/cue or hide someone else's coordinates.
