@@ -293,9 +293,8 @@ local function construct()
         or not writeUI(art.ClearAllPoints,art)
         or not writeUI(art.SetPoint,art,"TOPLEFT",status,"TOPLEFT",0,0) then return false end
     if not rect("readout",art,"BORDER",{.035,.018,.007,1}) then return false end
-    local feather=ownRegion("feather",art.CreateTexture,art,nil,"ARTWORK")
     local bar=ownRegion("bar",CreateFrame,"StatusBar",nil,art)
-    if not (feather and writeUI(feather.SetTexture,feather,"Interface\\Icons\\INV_Feather_02") and bar
+    if not (bar
         and label("header",art,"GameFontNormal",15,color.gold)
         and label("to",art,"GameFontHighlight",14,color.ink)
         and label("time",bar,"GameFontHighlightSmall",11,{1,1,1,1})
@@ -398,26 +397,31 @@ local function layout(t,unit,note,countdown)
     local width=340
     local art=widgets.flightArt
     local rawFrom,rawTo,early=trip.fromName,trip.toName,trip.early==true
-    if trip.titleChecked~=true or not status.titleAt or t<status.titleAt or t-status.titleAt>=1 then
-        trip.titleChecked,status.titleAt=true,t
+    -- Only the taxi receipt describes this flight. A quest can change
+    -- independently, and an early landing can supersede the booking.
+    if not status.layoutAt or t<status.layoutAt or t-status.layoutAt>=1 then
+        status.layoutAt=t
         reanchor=true
-        status.questTitle=safe(NQT.GetTransitDisplayTitle) or "Flight Path"
     end
-    local heading=status.questTitle
+    local to=rawTo and rawTo:gsub("|","||") or "Destination unavailable"
+    local heading=rawTo and not early and "Flying to "..to or "Flight Path"
     if status.layoutWidth and status.artHeight and status.rawFrom==rawFrom and status.rawTo==rawTo and status.earlyRequest==early
         and status.title==heading and status.unit==unit and status.note==note and status.countdown==countdown then
         return not reanchor or fitDisplay(width,status.artHeight,viewport)
     end
     local from=rawFrom and rawFrom:gsub("|","||") or "Departure unavailable"
-    local to=rawTo and rawTo:gsub("|","||") or "Destination unavailable"
-    local caption=early and "Landing early" or rawTo and "Flying to "..to or "In flight"
+    local caption
+    if early then caption="Landing early"
+    elseif not rawTo then
+        caption=countdown and "Destination unavailable" or "Destination unavailable · Duration unavailable"
+    elseif not countdown then caption="Duration unavailable"
+    else caption=unit=="EST. TIME LEFT" and "Estimated time remaining" or "Time remaining" end
     local inner=width-20
     local th=fitRoute(widgets.header,heading,inner)
     local dh=fitRoute(widgets.to,caption,inner)
     if not th or not dh then return false end
-    local y=27
-    if not at(widgets.feather,art,(width-24)/2,1,24,24)
-        or not at(widgets.header,art,10,y,inner,th) then return false end
+    local y=2
+    if not at(widgets.header,art,10,y,inner,th) then return false end
     y=y+th+3
     local w=math.min(126,inner)
     local x=(width-w)/2
@@ -1166,7 +1170,11 @@ local function snapshot(opening,expected)
     end
     local observedAt,observedClock=clock()
     local observed = { origin = origin, originName = originName, slots = slots, at = observedAt }
-    if currentBuild and type(NQT.char)=="table" and TaxiFrame then
+    -- The stock FlightMap is loaded on demand. Its normal pins book
+    -- through TakeTaxiNode even when the legacy TaxiFrame is absent.
+    local shownMap=FlightMapFrame and safe(FlightMapFrame.IsShown,FlightMapFrame)==true
+        and safe(getMap,FlightMapFrame)==map
+    if currentBuild and type(NQT.char)=="table" and (TaxiFrame or shownMap) then
         local side=faction()
         if side then
             observed.booking={map=map,chartSource=chartSource,nativeCount=safe(NumTaxiNodes),clockReader=observedClock,character=NQT.char,settings=NQT.db,side=side,taxiFrame=TaxiFrame,
@@ -1357,7 +1365,11 @@ recoverSlots=function(board)
         local fresh=snapshot(false,{map=b.map,retry=request})
         local proof=fresh and fresh.booking
         if not proof or not valid() or request~=board.incomplete or proof.guid~=b.guid or proof.side~=b.side
-            or proof.chartSource~=b.chartSource then board.incomplete=nil;return end
+            or proof.chartSource~=b.chartSource and not (
+                b.chartSource=="native" and proof.chartSource=="view" and proof.map==b.map
+                and safe(b.fallbackReader)==b.map and safe(b.mapReader,b.flightFrame)==b.map
+                and b.flightFrame and safe(b.flightFrame.IsShown,b.flightFrame)==true)
+            then board.incomplete=nil;return end
         -- A positively different board also invalidates the cached names.
         -- Never discard a successor installed by a synchronous native event.
         local function changed()
@@ -1874,7 +1886,21 @@ local function resumePartial(resumed)
     end
 end
 
+-- Only bridge a short same-session loading screen on a ride that was
+-- positively boarded. Never infer an itinerary from UnitOnTaxi alone.
+local loadingRide
+local function continuing(ride)
+    local t,reader=clock()
+    if not (ride and ride.confirmed and ride.booking and ride.key and ride.toName
+        and currentBuild and build=="71619" and not ride.early and not ride.dismissed and not ride.cancelled
+        and not ride.absent and not ride.ownerGap and not ride.gainedAt and not ride.arrivalUnknown
+        and t and reader==ride.clockReader and ride.lastClock and t>=ride.lastClock and t-ride.lastClock<=8
+        and UnitOnTaxi==ride.taxiReader and UnitGUID==ride.guidReader and UnitFactionGroup==ride.sideReader
+        and sameBookingOwner(ride.booking) and onTaxi()==true) then return false end
+    return ride.duration and ride.since and t-ride.since<ride.duration
+end
 flightEvent=function(_, event)
+    if loadingRide and event~="PLAYER_ENTERING_WORLD" and event~="ADDON_LOADED" then loadingRide=nil end
     if not listening or not enabled() then return end
     if not trip or trip.dismissed then hideEndedDisplay(trip) end
     if updateWanted then syncUpdate(true) end
@@ -2101,11 +2127,20 @@ flightEvent=function(_, event)
             end
         end
     elseif event == "PLAYER_ENTERING_WORLD" then
-        if crossing then
+        local riding=loadingRide
+        loadingRide=nil
+        if crossing and not trip and not pending and continuing(riding) then
+            crossing=nil
+            riding.key,riding.speedReceipt,riding.ownsDisplay=nil,nil,nil
+            riding.departureObserved=false
+            trip=riding
+            armTicks()
+        elseif crossing then
             waitForRide(clock(),crossing)
             crossing=nil
         else resumePartial() end
     elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_DEAD" then
+        if event=="PLAYER_LEAVING_WORLD" and continuing(trip) then loadingRide=trip end
         crossing=event=="PLAYER_LEAVING_WORLD" and trip and onTaxi()==true
             and (trip.dismissed and "dismissed" or "active")
         current, boardOpen, coldBoard = nil, nil, nil
@@ -2158,7 +2193,7 @@ function NQT.RefreshFlightTimer(resumed)
         statusColdBooking=nil
         statusBookingRevision=statusBookingRevision+1
         if changed or trip or pending or dormant or resumeProbe or unidentifiedAt then
-            current, boardOpen, crossing, coldBoard = nil, nil, nil, nil
+            current, boardOpen, crossing, coldBoard, loadingRide = nil, nil, nil, nil, nil
             endTrip()
         else
             syncUpdate(false)
