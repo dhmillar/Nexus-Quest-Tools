@@ -1,82 +1,3 @@
-diff --git a/NQT/Gatherer.lua b/NQT/Gatherer.lua
---- a/NQT/Gatherer.lua
-+++ b/NQT/Gatherer.lua
-@@ -1801,6 +1801,10 @@
-     local e=world.units[u]
-     if not e then return end
-     world.units[u]=nil
-+    -- A repeated ADD or a second REMOVE invalidates the candidate address,
-+    -- even if it was never drawable. It cannot block the next assignment.
-+    local old=world.removed
-+    if old and old.successor==e then old.successor,old.host,old.awaitingGUID=nil,nil,nil end
-     if e.guid then
-         local rows=world.lookup[e.guid]
-         rows[u]=nil;if not next(rows) then world.lookup[e.guid]=nil end
-@@ -1844,7 +1848,8 @@
-     if not ok or (bit~=false and bit~=true) then return end
-     local guid=pendingObject(u)
-     if not guid and bit~=true then return end
--    if guid=="" then
-+    local awaitingGUID=guid==""
-+    if awaitingGUID then
-         if world.waiting>=16 and bit==true and not world.promote() then return end
-         guid=nil
-     end
-@@ -1861,6 +1866,7 @@
-         world.unknown[u]=e;world.waiting=world.waiting+1
-     end
-     world.units[u]=e
-+    return awaitingGUID
- end
- function world.focus()
-     local bit,ok=identityValue(UnitIsGameObject,SOFT)
-@@ -1938,7 +1944,10 @@
-         if p~=removed.plate then
-             -- A new plate must still own the fresh ADD address. The join
-             -- above rechecks the current object, both GUIDs and both ranges.
-+            -- A late identity needs that same direct mapping as well as
-+            -- the full live GUID, range, token and comparison proof above.
-             if entry~=removed.successor or p~=removed.host or token~=unit or r.cold
-+                or removed.awaitingGUID and r.direct~=p
-                 or world.units[removed.token] or read(canaccessvalue,unit)~=true then return end
-         elseif not entry.admitted or (token~=unit and (not r.direct or token or removed.hadToken)) then return end
-         if not r.direct and removed.direct and removed.token==unit
-@@ -2168,8 +2177,9 @@
-     local r=world.last
-     local active=r and (r.token==u or r.unit==u or not r.token and inquiry(r.api,r.get,u)==r.plate)
-     if not add and not active and not world.units[u] then return false end
-+    local awaitingGUID
-     if add then
--        world.add(u)
-+        awaitingGUID=world.add(u)
-         if not world.units[u] and not active then return false end
-     else world.forget(u) end
-     world.epoch=world.epoch+1
-@@ -2187,11 +2197,19 @@
-     local e=world.units[u]
-     local incoming=add and old and old.trusted and e and inquiry(old.api,old.get,u)
-     if incoming and incoming~=old.plate and old.alias==SOFT and old.token~=u
--        and e.positive and e.guid==old.guid and read(canaccessvalue,u)==true then
--        -- Plate bases are assigned per ADD. Bind one replacement only to
--        -- this removal, never to a GUID cache or to a different native API.
--        e.epoch=world.epoch
--        old.successor,old.host=e,incoming
-+        and e.positive and read(canaccessvalue,u)==true then
-+        -- ADD carries only a token. With an ordinary nil GUID, retain one
-+        -- address only if the exact current soft object already maps to this
-+        -- new base. No cursor or identity is inherited from the removed plate.
-+        local waiting=awaitingGUID and not old.successor and old.hadToken==old.token
-+            and pendingReadable(u) and pendingObject(SOFT)==old.guid
-+            and read(UnitIsGameObject,SOFT)==true and inquiry(old.api,old.get,SOFT)==incoming
-+            and host(incoming) and nativeTokenOf(incoming)==u
-+            and read(UnitIsInInteractRange,u)==true and read(UnitIsInInteractRange,SOFT)==true
-+        if (e.guid==old.guid or waiting) and world.removed==old and world.units[u]==e then
-+            e.epoch=world.epoch
-+            old.successor,old.host,old.awaitingGUID=e,incoming,waiting
-+        end
-     elseif incoming and incoming==old.plate then
-         e.epoch=world.epoch
-         local focus=pendingObject(SOFT)
 diff --git a/NQT/NQT.toc b/NQT/NQT.toc
 --- a/NQT/NQT.toc
 +++ b/NQT/NQT.toc
@@ -84,171 +5,43 @@ diff --git a/NQT/NQT.toc b/NQT/NQT.toc
  ## IconTexture: Interface\AddOns\NQT\MinimapAT.tga
  ## Notes: Closest-quest tracking and a reusable named-target macro.
  ## Author: Dennis
--## Version: 1.5.2523
-+## Version: 1.5.2524
+-## Version: 1.5.2524
++## Version: 1.5.2525
  ## SavedVariables: AutoTrackDB
  ## SavedVariablesPerCharacter: AutoTrackCharDB
  ## OptionalDeps: ForeverDungeonJournal
-diff --git a/NQT/SmartBuff.lua b/NQT/SmartBuff.lua
---- a/NQT/SmartBuff.lua
-+++ b/NQT/SmartBuff.lua
-@@ -2627,39 +2627,66 @@
-     f:ClearAllPoints()
-     f:SetPoint("CENTER",UIParent,"CENTER",x,y)
- end
--function priority.stop()
--    local d=priority.drag
--    if not d then return end
-+function priority.restore()
-+    local owner=priority.owner
-+    if not owner then return end
-+    local x,y=owner.smartShiftX,owner.smartShiftY
-+    priority.place(priority.number(x) and x or -172,priority.number(y) and y or -136)
-+end
-+function priority.stop(save)
-+    local owner=priority.drag
-+    if not owner and not priority.cleanup then return end
-+    local f=priority.button
-     priority.drag=nil
--    local f=priority.button
-     f:SetScript("OnUpdate",nil)
--    if d.owner~=AT.char then return end
--    local x,y=call(f.GetCenter,f)
--    local a,b=call(UIParent.GetCenter,UIParent)
--    if priority.number(x) and priority.number(y) and priority.number(a) and priority.number(b) then
--        AT.char.smartShiftX,AT.char.smartShiftY=x-a,y-b
--    end
--end
--function priority.move()
--    local d=priority.drag
--    if not d then return end
--    if d.owner~=AT.char or call(InCombatLockdown)~=false then priority.stop();return end
--    local x,y=call(GetCursorPosition)
--    if priority.number(x) and priority.number(y) then
--        priority.place(d.x+(x-d.mx)/d.scale,d.y+(y-d.my)/d.scale)
--    end
--end
--function priority.begin(f)
--    priority.block=true
--    if not priority.enabled() or call(IsControlKeyDown)~=true or call(InCombatLockdown)~=false then return end
--    local x,y=call(f.GetCenter,f)
--    local a,b=call(UIParent.GetCenter,UIParent)
--    local mx,my=call(GetCursorPosition)
--    local scale=call(UIParent.GetEffectiveScale,UIParent)
--    if not (priority.number(x) and priority.number(y) and priority.number(a) and priority.number(b)
--        and priority.number(mx) and priority.number(my) and priority.number(scale) and scale>0) then return end
--    priority.drag={owner=AT.char,x=x-a,y=y-b,mx=mx,my=my,scale=scale}
--    f:SetScript("OnUpdate",priority.move)
-+    -- A combat interruption cancels the gesture. Finish native cleanup
-+    -- only after lockdown, without committing an interrupted position.
-+    if call(InCombatLockdown)~=false then
-+        priority.cleanup=true
-+        f:SetMovable(false)
-+        return
-+    end
-+    local ok,result=pcall(f.StopMovingOrSizing,f)
-+    if not ok or not ordinary(result) or result==false then
-+        priority.cleanup=true
-+        f:SetMovable(false)
-+        return
-+    end
-+    priority.cleanup=nil
-+    f:SetUserPlaced(false)
-+    if save and owner and owner==AT.char and priority.enabled() then
-+        local x,y=call(f.GetCenter,f)
-+        local a,b=call(UIParent.GetCenter,UIParent)
-+        local w,h=call(UIParent.GetWidth,UIParent),call(UIParent.GetHeight,UIParent)
-+        if priority.number(x) and priority.number(y) and priority.number(a) and priority.number(b)
-+            and priority.number(w) and priority.number(h) and w>=40 and h>=40 then
-+            owner.smartShiftX=math.max(20-w/2,math.min(w/2-20,x-a))
-+            owner.smartShiftY=math.max(20-h/2,math.min(h/2-20,y-b))
-+        end
-+    end
-+    priority.restore()
-+end
-+function priority.cancel()
-+    priority.click=nil
-+    priority.stop(false)
-+end
-+function priority.watch()
-+    if priority.drag~=AT.char or call(InCombatLockdown)~=false then priority.cancel();return end
-+    local held=call(IsMouseButtonDown,"LeftButton")
-+    if held~=true then priority.stop(held==false) end
-+end
-+function priority.begin(f,mouse)
-+    priority.click=nil
-+    if not ordinary(mouse) or mouse~="LeftButton" or priority.drag or priority.cleanup
-+        or not priority.enabled() or priority.owner~=AT.char then return end
-+    local ctrl=call(IsControlKeyDown)
-+    if ctrl==false and call(IsModifierKeyDown)==false then priority.click=AT.char;return end
-+    if ctrl~=true or call(InCombatLockdown)~=false then return end
-+    f:SetMovable(true)
-+    local ok,result=pcall(f.StartMoving,f)
-+    if not ok or not ordinary(result) or result==false then return end
-+    priority.drag=AT.char
-+    f:SetScript("OnUpdate",priority.watch)
- end
- function priority.make()
-     local f=CreateFrame("Button",nil,UIParent)
-@@ -2672,21 +2699,27 @@
-     priority.icon=icon
-     local label=f:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
-     label:SetPoint("TOP",f,"BOTTOM",0,-2);priority.label=label
--    f:RegisterForClicks("LeftButtonUp");f:RegisterForDrag("LeftButton")
--    f:SetScript("OnDragStart",priority.begin)
--    f:SetScript("OnDragStop",priority.stop)
--    f:SetScript("OnHide",priority.stop)
--    f:SetScript("OnMouseDown",function() priority.block=call(IsControlKeyDown)~=false end)
-+    f:EnableMouse(true)
-+    f:RegisterForClicks("LeftButtonUp")
-+    f:SetScript("OnMouseDown",priority.begin)
-+    f:SetScript("OnMouseUp",function(_,mouse)
-+        if not ordinary(mouse) then priority.cancel()
-+        elseif mouse=="LeftButton" then priority.stop(true) end
-+    end)
-+    f:SetScript("OnHide",priority.cancel)
-     f:SetScript("OnClick",function(_,mouse)
--        if not ordinary(mouse) or mouse~="LeftButton" or priority.block or priority.drag
--            or call(IsControlKeyDown)~=false or not priority.enabled() or priority.owner~=AT.char then return end
-+        local owner=priority.click
-+        priority.click=nil
-+        if not owner or owner~=AT.char or not ordinary(mouse) or mouse~="LeftButton"
-+            or call(IsModifierKeyDown)~=false or not priority.enabled() or priority.owner~=owner then return end
-         AT.SetSmartShiftPreference(AT.GetSmartShiftPreference()=="bear" and "cat" or "bear")
-     end)
-     if AT.AttachSettingsTooltip then
--        AT.AttachSettingsTooltip(f,"Smart Shift priority","Left-click to switch Bear and Cat priority. Ctrl-left-drag to move. Use your Smart Shift macro to change form.")
-+        AT.AttachSettingsTooltip(f,"Smart Shift priority","Left-click to switch Bear and Cat priority. Hold Ctrl and the left mouse button to move. Release the button to save. Use your Smart Shift macro to change form.")
-     end
- end
- function priority.paint()
-+    if priority.cleanup and call(InCombatLockdown)==false then priority.stop(false) end
-     if not priority.enabled() then
-         if priority.button then priority.button:Hide();priority.owner=nil end
-         return
-@@ -2696,10 +2729,9 @@
-         priority.make()
-     end
-     if priority.owner~=AT.char then
--        priority.stop()
-+        priority.cancel()
-         priority.owner=AT.char
--        local x,y=AT.char.smartShiftX,AT.char.smartShiftY
--        priority.place(priority.number(x) and x or -172,priority.number(y) and y or -136)
-+        priority.restore()
-     end
-     local key=AT.GetSmartShiftPreference()
-     local id=priority[key] or (key=="cat" and 768 or 5487)
-@@ -2775,10 +2807,10 @@
-     if shiftFrame or shortClass()~="DRUID" or not CreateFrame then return end
-     shiftFrame=CreateFrame("Frame")
-     shiftFrame:SetScript("OnEvent",function(_,event)
--        if event=="PLAYER_REGEN_DISABLED" then priority.stop();return end
-+        if event=="PLAYER_REGEN_DISABLED" or event=="PLAYER_LEAVING_WORLD" then priority.cancel();return end
-         AT.RefreshSmartShift()
-     end)
--    for _,event in ipairs({"PLAYER_ENTERING_WORLD","SPELLS_CHANGED","UPDATE_SHAPESHIFT_FORMS","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED"}) do
-+    for _,event in ipairs({"PLAYER_ENTERING_WORLD","SPELLS_CHANGED","UPDATE_SHAPESHIFT_FORMS","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","PLAYER_LEAVING_WORLD"}) do
-         pcall(shiftFrame.RegisterEvent,shiftFrame,event)
-     end
-     AT.RefreshSmartShift()
+diff --git a/NQT/PartyProgress.lua b/NQT/PartyProgress.lua
+--- a/NQT/PartyProgress.lua
++++ b/NQT/PartyProgress.lua
+@@ -2254,7 +2254,15 @@
+             local pending,transition,late=false,false,nil
+             for i=1,32 do
+                 local slot=ticket.slots[i]
+-                if slot then
++                local sibling=not slot and ticket.attempt<=2 and ticket.siblings and ticket.siblings[i]
++                if sibling and sibling.heldBefore and not sibling.advanced and sibling.count>=0
++                    and state.rows[i]==sibling.row and sibling.row.heldSample
++                    and sibling.row.observedCount==sibling.count and sibling.row.label==sibling.label
++                    and finalCredit(sibling.row,field(list,i)) then
++                    if not current() then finish();return end
++                    sibling.row.completed=true;transition=true
++                    objectiveCompleteMessage(qid,state,sibling.row.kind,sibling.row.total,sibling.label,i)
++                elseif slot then
+                 if not current() then finish();return end
+                 local row=field(list,i)
+                 local previous=state.rows[i]
+@@ -2646,6 +2654,14 @@
+                 if (not changed or slot.advanced or finalTransition and slot.heldBefore)
+                     and rows[i]==slot.row and slot.row.completed==false and slot.row.earlyWakeCount~=slot.count then
+                     retryObjective(qid,state,i,slot.row,slot.label,slot.count)
++                    -- A partial publication can precede another row's credit.
++                    -- Share only this already armed read. Do not consume a
++                    -- sibling's future wake or schedule another confirmation.
++                    local ticket=objectiveRetries[qid]
++                    if slot.advanced and slot.heldBefore and not finalTransition and ticket
++                        and ticket.state==state and ticket.slots[i] and ticket.slots[i].row==slot.row then
++                        ticket.siblings=earlyRows
++                    end
+                 end
+             end
+         end
