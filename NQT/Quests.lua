@@ -2767,6 +2767,13 @@ function AT.CaptureRetainedQuestInkOwner(id,source,map)
         if auto~=true or not rank or type(lineage)~="table" or rank.quest~=id or rank.area~=map or not rank.measured or rank.ready
             or rank.owner~=char or rank.settings~=db or oldFocus~=id or oldArea~=map then return end
     end
+    -- For display continuity only. IsComplete, held state, failure,
+    -- disabled state and the original rank/owner still have to agree.
+    local function turnInClear(ok,...)
+        if not ok or select("#",...)~=1 then return false end
+        local value=...
+        return ordinary(value) and (value==false or value==nil)
+    end
     local function current()
         local V,B=call(GetBuildInfo)
         if V~=version or B~=build or not (db==AT.db and char==AT.char and db.enabled==true and db.showQuestRoute~=false
@@ -2780,7 +2787,7 @@ function AT.CaptureRetainedQuestInkOwner(id,source,map)
             and maps.HasUserWaypoint==has and call(has)==false and AT.GetLevelGuideRoutePoint==guide
             and call(AT.HasPriorityWaypoint)==false
             and not AT.IsQuestExcluded(id) and not runtime.questRouteBlocked(id)
-            and call(held,id)==true and call(ready,id)==false and call(complete,id)==false
+            and call(held,id)==true and turnInClear(pcall(ready,id)) and call(complete,id)==false
             and call(failed,id)==false and call(disabled,id)==false) then return false end
         if guide then local ok,activeGuide=pcall(guide);if not ok or not ordinary(activeGuide) or activeGuide~=nil then return false end end
         local order=char.trackingOrder
@@ -2799,7 +2806,7 @@ function AT.CaptureRetainedQuestInkOwner(id,source,map)
                 and live.owner==char and live.settings==db and live.measured and not live.ready) then return false end
         elseif focus~=oldFocus or autoFocusArea~=oldArea or ownedWatch~=oldWatch or ownedSuper~=oldSuper then return false end
         return AT.db==db and AT.char==char and Q==log and M==maps and S==stock and call(held,id)==true
-            and call(ready,id)==false and call(complete,id)==false
+            and turnInClear(pcall(ready,id)) and call(complete,id)==false
             and (source~="nearby" or runtime.autoRank==live and focus==id and autoFocusArea==map
                 and ownedWatch==oldWatch and ownedSuper==oldSuper and not focusTurnIn)
     end

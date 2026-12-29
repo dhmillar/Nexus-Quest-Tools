@@ -4718,13 +4718,27 @@ end
 -- A short marker cache gap is not a new target if native quest ownership,
 -- current progress and the existing signed path are independently proved.
 -- Snapshot only ordinary native rows; no inferred or frozen progress.
+-- ReadyForTurnIn is nullable on 71619. A successful explicit nil
+-- can revalidate retained ink only against positive incomplete rows.
+function watchedSwitch.ink.incomplete(allowCold,completeReader,q,ok,...)
+    if not ok or select("#",...)~=1 then return false end
+    local ready=...
+    if not ordinary(ready) or not (ready==false or allowCold and ready==nil) then return false end
+    local complete=call(completeReader,q)
+    return ordinary(complete) and complete==false,ready==nil
+end
 function watchedSwitch.ink.objectiveRows(log,q,prior)
     if not ordinary(log) or type(log)~="table" then return end
     local reader,readyReader,completeReader=log.GetQuestObjectives,log.ReadyForTurnIn,log.IsComplete
     if not (ordinary(reader) and type(reader)=="function" and ordinary(readyReader)
         and type(readyReader)=="function" and ordinary(completeReader) and type(completeReader)=="function") then return end
-    local ready,complete=call(readyReader,q),call(completeReader,q)
-    if not (ordinary(ready) and ordinary(complete) and ready==false and complete==false) then return end
+    local incomplete,cold=watchedSwitch.ink.incomplete(true,completeReader,q,pcall(readyReader,q))
+    if not incomplete then return end
+    if cold then
+        local held,failed,disabled=call(log.IsOnQuest,q),call(log.IsFailed,q),call(log.IsQuestDisabledForSession,q)
+        if not (ordinary(held) and held==true and ordinary(failed) and failed==false
+            and ordinary(disabled) and disabled==false) then return end
+    end
     local ok,rows=pcall(reader,q)
     if not ok or not ordinary(rows) or type(rows)~="table" or #rows<1 or #rows>32
         or prior and #prior~=#rows then return end
@@ -4738,7 +4752,7 @@ function watchedSwitch.ink.objectiveRows(log,q,prior)
             or not ordinary(done) or type(done)~="boolean" or not finite(got) or not finite(need)
             or got<0 or need<1 or got>need or not ordinary(objectiveType)
             or objectiveType~=nil and not finite(objectiveType) then return end
-        if not done then unfinished=true end
+        if not done and (not cold or got<need) then unfinished=true end
         if prior then
             local r=prior[i]
             if kind~=r[1] or text~=r[2] or done~=r[3] or got~=r[4] or need~=r[5] or objectiveType~=r[6] then return end
@@ -5047,8 +5061,9 @@ function watchedSwitch.ink.current(p,d,stationary,blankPosition,duplicateGap)
             if not (ordinary(t.xyReady) and type(t.xyReady)=="function" and ordinary(t.xyComplete)
                 and type(t.xyComplete)=="function" and rawequal(t.log.ReadyForTurnIn,t.xyReady)
                 and rawequal(t.log.IsComplete,t.xyComplete)) then return watchedSwitch.diag.reject("atomic-objective-reader") end
-            local ready,complete=call(t.xyReady,q),call(t.xyComplete,q)
-            if not (ordinary(ready) and ready==false and ordinary(complete) and complete==false) then return watchedSwitch.diag.reject("atomic-objective-ready") end
+            if not watchedSwitch.ink.incomplete(t.markerReceipt~=nil,t.xyComplete,q,pcall(t.xyReady,q)) then
+                return watchedSwitch.diag.reject("atomic-objective-ready")
+            end
         end
         local permitDual=d.blankXY~=nil and t.markerReceipt~=nil and not scopeWaypoint
         if (blankPosition or d.blankXY) and t.markerReceipt

@@ -4292,6 +4292,13 @@ end
 -- native marker is either cleanly missing or positively unchanged.
 -- The renderer must retain unrenewed prior-positive receipts for both;
 -- this read-only check never authorizes a new solve or movement.
+-- Both display-only readers separately require IsComplete false and
+-- the original objective-row proof. Preserve explicit nil vs no result.
+local function retainedTurnInClear(ok,...)
+    if not ok or select("#",...)~=1 then return false end
+    local value=...
+    return clean(value) and (value==nil or value==false)
+end
 function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof,ownerLease,displayLease,confirmedMarker)
     local saved,epoch,generation=displayPublication(path,quest,from,goal,displayLease),nativePinPlacementRevision,warmNativeGeneration
     local maps,log=C_Map,C_QuestLog
@@ -4328,7 +4335,7 @@ function AT.CheckRetainedDualGapInk(path,quest,from,goal,proof,ownerLease,displa
         local chart=safe(best,"player")
         if not finite(q) or q~=quest or not clean(source) or source~=saved.source
             or (source~="selected" and source~="nearby" and source~="hud" and source~="order" and source~="watched")
-            or not flag(held,true,quest) or not flag(ready,false,quest) or not flag(complete,false,quest)
+            or not flag(held,true,quest) or not retainedTurnInClear(pcall(ready,quest)) or not flag(complete,false,quest)
             or not flag(priority,false) or not flag(turn,false,quest) or not flag(current,false,quest,goal.map,goal.x,goal.y)
             or not flag(has,false) or not finite(chart) or chart~=from.map then return false end
         local a,pos=pcall(position,from.map,"player")
@@ -4426,7 +4433,7 @@ function AT.CheckRetainedDryChartInk(path,quest,from,goal,proof,ownerLease,xyGap
         end
         if not finite(q) or q~=quest or not clean(source) or source~=saved.source
             or (source~="selected" and source~="nearby" and source~="hud" and source~="order" and source~="watched")
-            or not flag(held,true,quest) or not flag(ready,false,quest) or not flag(complete,false,quest)
+            or not flag(held,true,quest) or not retainedTurnInClear(pcall(ready,quest)) or not flag(complete,false,quest)
             or not flag(priority,false) or not flag(turn,false,quest) or not flag(current,false,quest,goal.map,goal.x,goal.y)
             or not flag(has,false) or not readableChart or not clean(chart) or chart~=nil then return false end
         local a,pos=pcall(position,from.map,"player")
