@@ -1097,10 +1097,10 @@ local function classify(unit)
             if not ok or not objectID(guid) then return nil end
             local interactable,readable=identityValue(UnitIsInteractable,unit)
             if not readable then return nil end
-            if interactable~=true then return nil,nil,nil,true end
+            if interactable~=true then return nil,nil,nil,true,interactable==false end
         end
         local related,ok=identityValue(skillField(C_QuestLog,"UnitIsRelatedToActiveQuest"),unit)
-        if related==true then return "quest",blocked end
+        if related==true then return "quest",blocked,hasCursor and (kind=="quest" or kind=="loot") end
         if not hasCursor and not ok then return nil end
     end
     if kind=="loot" and AT.db.gathererLootables==true then return kind,blocked,true end
@@ -2172,7 +2172,7 @@ local function evaluate()
     local r,why=world.receipt
     if not r or not current(r,true) then r,why=resolve() end
     if not r then hide();world.stage=why;return end
-    local k,_blocked,_cursor,noCursor=classify(r.unit)
+    local k,_blocked,_cursor,noCursor,questProbe=classify(r.unit)
     -- A swept ADD can outlive its cursor when the direct mapping warms.
     -- Keep the existing anchor and require both mappings around the probe.
     -- Only ordinary cursor absence qualifies, never a refused/opaque read.
@@ -2182,15 +2182,26 @@ local function evaluate()
         k=classify(SOFT)
         if k and not current(r,true,true) then k=nil end
     elseif noCursor and r.direct and r.alias==SOFT and (r.nativeToken or r.eventToken)
-        and (learnedGathering.herb or learnedGathering.ore or AT.db.gathererLootables==true) then
+        and (learnedGathering.herb or learnedGathering.ore or AT.db.gathererLootables==true or questProbe) then
         -- A detached receipt may already have a unique, verified ADD while
         -- the stock mixin has no token yet. Reprove both mappings as usual.
         local token,epoch=r.nativeToken or r.eventToken,world.unitEpoch
         if world.cursorBinding(r,token,epoch) then
             local category,_,cursor=classify(token)
-            if cursor==true and (category=="herb" or category=="ore"
+            -- The direct alias can lack both cursor and interaction while
+            -- the current ADD token still carries the quest pickup. Require
+            -- the same positive relationship on both sides of that binding.
+            local quest=false
+            if cursor==true and category=="quest" and questProbe and AT.db.gathererQuestObjects==true then
+                local log=C_QuestLog
+                local related=skillField(log,"UnitIsRelatedToActiveQuest")
+                quest=read(UnitIsInteractable,token)==true and read(related,SOFT)==true and read(related,token)==true
+                    and ordinary(C_QuestLog) and rawequal(log,C_QuestLog)
+                    and rawequal(related,skillField(log,"UnitIsRelatedToActiveQuest"))
+            end
+            if cursor==true and (category=="herb" or category=="ore" or quest
                 or category=="loot" and AT.db.gathererLootables==true)
-                and world.cursorBinding(r,token,epoch) then k=category end
+                and world.cursorBinding(r,token,epoch) and (not quest or AT.db.gathererQuestObjects==true) then k=category end
         end
     end
     if not k or not eligibleKind(k) then hide();world.stage="not-eligible-category";return end

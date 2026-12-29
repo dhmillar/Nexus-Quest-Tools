@@ -1774,7 +1774,14 @@ do
         if entry.paid then
             -- The ordinary native paid event was retained while sending
             -- was blocked. Resolve title/marker only after permission.
-            message=completionMessage(entry.qid,entry.paid,"Quest complete!")
+            -- A paid event can arrive while the verified final objective
+            -- is waiting for chat permission. Keep its detail only for
+            -- the same audience and unchanged native readers.
+            if entry.paid.finalText and entry.paid.source==sessionProof and sameProof(sessionProof) then
+                message=entry.paid.finalText
+            else
+                message=completionMessage(entry.qid,entry.paid,"Quest complete!")
+            end
             if queue[1]~=entry or not paidCurrent(entry.paid,120) then return end
         end
         if entry.coldFinal then
