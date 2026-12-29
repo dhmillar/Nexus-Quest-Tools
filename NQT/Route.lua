@@ -3829,7 +3829,16 @@ local function walk(d, scale, xLimit, yLimit, mask)
     -- The strict graph has no player-to-line connector. Even an
     -- interior leg can be completely outside the minimap after a detour.
     -- Use the existing near-leg budget only on ordinary dry walks.
-    local checkDetour=best and best>12^2+.000001 and trimSegment and d.path.current71542Graph and d.path.roadAware==false
+    -- A replacement resets the trim cursor. Check its first sample
+    -- against the same dry corridor as subsequent movement, before it
+    -- can retire an independently validated, still usable display.
+    local committed=ink.plan and ink.committed and ink.committed.snapshot
+    local checkSource=trimSegment or committed and committed.path and committed.path~=d.path
+        and committed.path.current71542Graph and d.path.roadAware==false
+        and not committed.path.caveLayered and not d.path.caveLayered
+        and not (d.path.nearbyApproach or d.path.measuredFloorOrigin or d.path.surveyedNarrowOrigin
+            or d.path.freewindApproach or d.path.gromgolApproach or d.caveStaging or d.coldGround)
+    local checkDetour=best and best>12^2+.000001 and checkSource and d.path.current71542Graph and d.path.roadAware==false
         and not (d.metricWitness or nearbyIncomplete or d.recoveredOrigin and d.rawPlayerChart==d.origin.map)
         and not (d.path.nearbyApproach or d.path.measuredFloorOrigin or d.path.surveyedNarrowOrigin
             or d.path.freewindApproach or d.path.gromgolApproach or d.caveStaging or d.coldGround)
@@ -3871,9 +3880,9 @@ local function walk(d, scale, xLimit, yLimit, mask)
     end
     local detached=checkDetour and best>12^2+.000001
     local backOnGraph=false
-    if d.path.current71542Graph and trimSegment and not (d.metricWitness or nearbyIncomplete)
+    if d.path.current71542Graph and checkSource and not (d.metricWitness or nearbyIncomplete)
         and (not d.recoveredOrigin or d.rawPlayerChart~=d.origin.map)
-        and (candidate<trimSegment or candidate==trimSegment and fraction<trimFraction
+        and (trimSegment and (candidate<trimSegment or candidate==trimSegment and fraction<trimFraction)
             or detached or candidate==1 and fraction==0 and best>12^2)
         and d.path.waypoints[candidate].map==d.origin.map and d.path.waypoints[candidate+1].map==d.origin.map then
         -- Origin admission already checked the terrain. Do not move a trim
