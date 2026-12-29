@@ -86,10 +86,14 @@ end
 
 -- Some native tooltip rows report their progress in the displayed columns.
 -- Only accept an unambiguous integer current/total on a typed quest objective.
-local function objective(line)
+local function objective(line,countsOnly)
     local current,total=field(line,"numFulfilled"),field(line,"numRequired")
+    -- Numeric sync packets never consume a description. Only skip text
+    -- after validating the counts, preserving the ambiguous-row fallback.
+    local counted=number(current) and number(total) and total>0 and current<=total
+    if countsOnly and counted then return current,total end
     local desc=plain(field(line,"leftText")) or plain(field(line,"text"))
-    if number(current) and number(total) and total>0 and current<=total then
+    if counted then
         return current,total,desc
     end
     local right=plain(field(line,"rightText"))
@@ -459,7 +463,7 @@ local function encodeProgress(objectives)
     local first,counts,partial,needs=nil,nil,#objectives>12,false
     for i=1,math.min(#objectives,12) do
         local entry=objectives[i]
-        local current,total=objective(entry)
+        local current,total=objective(entry,true)
         if eq(field(entry,"finished"),false) then needs=true end
         if number(current) and number(total) and current%1==0 and total%1==0 and total<=100000 then
             local part=i.."/"..current.."/"..total..","
