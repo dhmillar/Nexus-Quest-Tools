@@ -613,8 +613,11 @@ local function build(checkpoint)
             if development then key,label="internal","Internal catalog records" end
             key,label=key or "unknown",label or unknown
             if not id(level) then level=nil end
+            local priorBuild=older[q]
             local row={id=q,title=name,zoneKey=key,zoneLabel=label,level=level,previewMap=not development and field(place,"previewMap") or nil,
-                source=development and "internal" or older[q] and "archive" or "catalog",observedBuild=older[q],normalized=fold(name)}
+                source=development and "internal" or priorBuild and "archive" or "catalog",normalized=fold(name)}
+            -- Keep the common eight-field record compact in Lua 5.1.
+            if priorBuild~=nil then row.observedBuild=priorBuild end
             byID[q]=row
             if not development then
                 ordered[#ordered+1]=row
@@ -735,8 +738,14 @@ local function build(checkpoint)
             end
             return
         end
-        local e={from=from,to=to,kind=kind,group=group,optionSide=optionSide,targetSide=targetSide,
-            witnessBuild=kind=="sequence" and (AT.QuestSearchPriorWitness or {})[from] or nil}
+        local e={from=from,to=to,kind=kind}
+        if group~=nil then e.group=group end
+        if optionSide~=nil then e.optionSide=optionSide end
+        if targetSide~=nil then e.targetSide=targetSide end
+        if kind=="sequence" then
+            local witness=(AT.QuestSearchPriorWitness or {})[from]
+            if witness then e.witnessBuild=witness end
+        end
         for _,n in ipairs({from,to}) do byNode[n]=byNode[n] or {};byNode[n][#byNode[n]+1]=e end
         if kind=="hard_any" then
             local refs=alternativesFrom[from]

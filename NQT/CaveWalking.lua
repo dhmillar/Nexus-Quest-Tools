@@ -168,14 +168,14 @@ local function rows(D,i,j)
     baseEpoch(D)
     local key=D.world*100000000+k*5000+c
     local old=baseCache[key]
-    if old then return old.rows end
+    if old~=nil then return old or nil end
     local m,z
     if D.baseReader then m,z=D.baseReader(i,j) else m,z=call(AT.ReadNQTCaveBaseNode,D.world,i,j) end
     local r=m and finite(z) and {{layer=0,z=z,mask=m,advisory=0,extra={},ox=.5,oy=.5}} or nil
     baseRingPos=baseRingPos%8192+1
     local prior=baseRing[baseRingPos]
     if prior then baseCache[prior]=nil end
-    baseRing[baseRingPos]=key;baseCache[key]={rows=r}
+    baseRing[baseRingPos]=key;baseCache[key]=r or false
     return r
 end
 -- Zephras' strict ordinary walking graph intentionally omits these 98
@@ -2391,6 +2391,28 @@ local function clearZephras()
     local z=zephrasState;zephrasState=nil
     zephrasEpoch=zephrasEpoch+1
     if z and type(z.cancel)=="function" then call(z.cancel) end
+end
+-- Drop only cold decoded cells on a confirmed party-instance transition.
+-- Retain recent hits (including negative lookups) for a quick exit. Jobs,
+-- signed data, receipts, node graphs and both render banks stay untouched.
+function AT.TrimDungeonCaveCells()
+    if active or (#ring<=2048 and #baseRing<=2048) or not worldOK() then return end
+    local inside,kind=call(IsInInstance)
+    if inside~=true or kind~="party" or call(InCombatLockdown)~=false or active then return end
+    local function compact(cache,order,last)
+        if #order<=2048 then return cache,order,last end
+        local keep,keys={},{}
+        for age=1023,0,-1 do
+            local key=order[(last-1-age)%8192+1]
+            if key and cache[key]~=nil and keep[key]==nil then
+                keep[key]=cache[key]
+                keys[#keys+1]=key
+            end
+        end
+        return keep,keys,#keys
+    end
+    cellCache,ring,ringPos=compact(cellCache,ring,ringPos)
+    baseCache,baseRing,baseRingPos=compact(baseCache,baseRing,baseRingPos)
 end
 -- Called once when walking guidance is deliberately suspended for a
 -- confirmed taxi ride or switched off. The immutable packed graph remains
